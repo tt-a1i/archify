@@ -732,10 +732,10 @@
       "engineeringProfile": null,
       "nodeCount": 10,
       "edgeCount": 10,
-      "artifactBytes": 943109,
-      "artifactSha256": "307e793f063fa757c8e9c67241b7301dd3a9e6ee618b0d23e95d5162caf8cfd0",
-      "sourceBytes": 5035,
-      "sourceSha256": "8a635db9e51a5b1a8d2955b9d66f5b9a450e0a298432ce8f2e2f0be11f372e05",
+      "artifactBytes": 943090,
+      "artifactSha256": "38b4cbfb278f7452c5530425678e462d9df3dfabd67e0384519bcb6dea3305df",
+      "sourceBytes": 5024,
+      "sourceSha256": "659c6550b4110f15a9c97e823c21b467383e82fdc2d3d8f1979fdcb07d6814b7",
       "checks": [
         {
           "name": "single_svg",

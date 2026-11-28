@@ -463,6 +463,7 @@ const placementRouteLimit = components.size >= 24 || connections.length >= 28 ? 
 let remainingPlacementRoutes = placementRouteLimit;
 let routedFrameLaneCandidates = 0;
 let routedStructuredCandidates = 0;
+let routedAuthoredSideCandidates = 0;
 function routePlacement(boxes, bounds, options) {
   if (!remainingPlacementRoutes) return null;
   remainingPlacementRoutes -= 1;
@@ -665,7 +666,7 @@ function facingGapLabelPlacement(routes, labels, boxes) {
   };
 }
 
-function resolveConnectionComposition(boxes, routeFor, measuredBoundaries = boundsFor(boxes)) {
+function resolveConnectionComposition(boxes, routeFor, measuredBoundaries = boundsFor(boxes), fixedScene) {
   const routes = connections.flatMap((relation, relationIndex) => {
     if (!boxes.has(relation.from) || !boxes.has(relation.to)) return [];
     const routed = routeFor(relation);
@@ -681,9 +682,10 @@ function resolveConnectionComposition(boxes, routeFor, measuredBoundaries = boun
   // Include route extents too. Fitting cards and labels alone can clip an
   // explicit via route even when every browser overflow check passes.
   const geometry = [...labels, ...routes.flatMap(({ points }) => points.map(([x, y]) => ({ x, y, width: 0, height: 0 })))];
-  const titles = resolveBoundaryTitles({ boxes, connectionLabels: labels, titleRouteSegments }, geometry, measuredBoundaries);
+  const titles = fixedScene?.titles
+    ?? resolveBoundaryTitles({ boxes, connectionLabels: labels, titleRouteSegments }, geometry, measuredBoundaries);
   const boundaries = titles.boundaries;
-  const viewBox = arch.meta?.viewBox || autoViewBoxFor(boxes, boundaries, geometry);
+  const viewBox = fixedScene?.viewBox ?? (arch.meta?.viewBox || autoViewBoxFor(boxes, boundaries, geometry));
   const protectedEndpoints = new Map(whollyInferred ? routes
     .filter(({ relation }) => relation.label && hasAutomaticRouteGeometry(relation))
     .map(route => [route.relationIndex, endpointLabelZones(route)]) : []);
@@ -857,12 +859,16 @@ function measureCandidateScene(scene, crossings = measuredCrossingPairs(scene.ro
 }
 
 function validatesCandidateScene(scene, candidate, allowDiagnostic = () => false) {
+  return sceneValidationDiagnostics(scene, candidate).every(allowDiagnostic);
+}
+
+function sceneValidationDiagnostics(scene, candidate) {
   try {
     withIsolatedDiagnosticRecording(() => validateArchitecture(scene, candidate));
-    return true;
+    return [];
   } catch (error) {
     if (!error.archifyDiagnostics?.length) throw error;
-    return error.archifyDiagnostics.every(allowDiagnostic);
+    return error.archifyDiagnostics;
   }
 }
 
@@ -1254,12 +1260,12 @@ function repairFixedCanvasLabels(scene) {
 }
 
 const automaticComposition = chooseAutomaticPlacement();
-function simplifyFinishedComposition(initial, sceneRouter = router) {
+function simplifyFinishedComposition(initial, sceneRouter = router, { tryIncidentRepairs = false } = {}) {
   const straight = new Set(initial.routes.filter(({ points }) => points.length === 2).map(({ relation }) => relation));
   const boxes = [...initial.boxes.values()];
   const blockedStraightLabels = new Set(initial.labels.filter(label =>
     straight.has(label.relation) && boxes.some(box => rectsOverlap(label, box, -2))).map(label => label.relation));
-  let current = blockedStraightLabels.size ? finishAutomaticLabels(initial, true, {
+  let current = !tryIncidentRepairs && blockedStraightLabels.size ? finishAutomaticLabels(initial, true, {
     canMove: label => blockedStraightLabels.has(label.relation), sideOnly: true,
   }) : initial;
   let beforeProblems;
@@ -1334,16 +1340,18 @@ function simplifyFinishedComposition(initial, sceneRouter = router) {
     current = candidate;
     return true;
   }
-  sceneRouter.simplifyFinishedRoutes(initial.viewBox, borders, (conn, routed, sides, clearsFrame) =>
-    acceptRoutes([{ conn, routed, sides }], clearsFrame));
-  const labelsByRelation = new Map(current.labels.map(label => [label.relation, label]));
-  for (const route of current.routes) {
-    if (route.points.length !== 2) continue;
-    const label = labelsByRelation.get(route.relation);
-    if (label && labelGap(route, label) > label.height * 2) detached.set(route.relation, label);
+  if (!tryIncidentRepairs) {
+    sceneRouter.simplifyFinishedRoutes(initial.viewBox, borders, (conn, routed, sides, clearsFrame) =>
+      acceptRoutes([{ conn, routed, sides }], clearsFrame));
+    const labelsByRelation = new Map(current.labels.map(label => [label.relation, label]));
+    for (const route of current.routes) {
+      if (route.points.length !== 2) continue;
+      const label = labelsByRelation.get(route.relation);
+      if (label && labelGap(route, label) > label.height * 2) detached.set(route.relation, label);
+    }
+    if (detached.size) sceneRouter.simplifyFinishedRoutes(initial.viewBox, borders, (conn, routed, sides) =>
+      acceptRoutes([{ conn, routed, sides }], false, true), detached);
   }
-  if (detached.size) sceneRouter.simplifyFinishedRoutes(initial.viewBox, borders, (conn, routed, sides) =>
-    acceptRoutes([{ conn, routed, sides }], false, true), detached);
   const routeBounds = [...current.viewBox];
   if (arch.meta?.viewBox) {
     // A fixed canvas may have empty space reserved by the author. Do not
@@ -1356,7 +1364,7 @@ function simplifyFinishedComposition(initial, sceneRouter = router) {
     }
     routeBounds[1] = Math.min(routeBounds[1], bottom);
   }
-  sceneRouter.repairFinishedRoutes(routeBounds, borders, acceptRoutes);
+  sceneRouter.repairFinishedRoutes(routeBounds, borders, acceptRoutes, { tryIncidentRepairs });
   return current;
 }
 
@@ -1367,16 +1375,16 @@ function candidateLabelCheck(scene, measure = drawnLabelProblems) {
 
 function evaluateCandidateScene(boxes, {
   bounds = boundsFor(boxes), routingOptions, useAllowance = false, repairFixedCanvas = true, labelOptions,
-  checkDesktopFloor = false, checkEnclosures = false, checkLabels,
+  checkDesktopFloor = false, checkEnclosures = false, checkRoundedComponents = false, tryIncidentRepairs = false, checkLabels,
 }) {
   const candidate = (useAllowance ? routePlacement : makeRouter)(boxes, bounds, routingOptions);
   const composed = resolveConnectionComposition(boxes, candidate.pathFor, bounds);
   const placed = finishAutomaticLabels(composed, repairFixedCanvas, labelOptions?.(composed));
-  const next = simplifyFinishedComposition(placed, candidate);
+  const next = { ...simplifyFinishedComposition(placed, candidate, { tryIncidentRepairs }), routingOptions };
   return { candidate, next, ...measureCandidateScene(next), isValid: () =>
     preservesDirectedColumns(boxes)
     && (!checkDesktopFloor || meetsDesktopTextFloor(next))
-    && candidate.planIsClear(next.viewBox, { checkProvisionalLabels: false })
+    && candidate.planIsClear(next.viewBox, { checkProvisionalLabels: false, checkRoundedComponents })
     && (!checkEnclosures || !frameEnclosures(boxes, next.titles.boundaries).length)
     && checkLabels(next) && validatesCandidateScene(next, candidate) };
 }
@@ -1416,8 +1424,9 @@ function alignNearlyFacingCards(initial) {
   return current;
 }
 
-function drawnLabelProblems(scene, { allowOwnShaftMask = false } = {}) {
-  const problems = labelProblems({ ...scene, arrowheads: routeArrowheads(scene.routes) }, automaticLabelOwnershipMargin);
+function drawnLabelProblems(scene, { allowOwnShaftMask = false, checkDrawnOwnership = false, checkTitleStrokes = false } = {}) {
+  const problems = labelProblems({ ...scene, arrowheads: routeArrowheads(scene.routes) },
+    automaticLabelOwnershipMargin, checkDrawnOwnership);
   const outlines = forRouting(scene.titles.boundaries).map(frameOutline);
   for (const { points, relation, relationIndex } of scene.routes) {
     const path = prepareCrossingPath(roundedPathSegments(points, 8));
@@ -1427,6 +1436,12 @@ function drawnLabelProblems(scene, { allowOwnShaftMask = false } = {}) {
       const drawn = corners && label.relationIndex === relationIndex ? corners : path;
       const clearance = drawnPathRectClearance(drawn, label, halfWidth);
       if (clearance < halfWidth) problems.set(`stroke/${label.relationIndex}/${relationIndex}`, halfWidth - clearance);
+    }
+    if (checkTitleStrokes) {
+      for (const [index, { title }] of scene.titles.boundaries.entries()) {
+        const clearance = drawnPathRectClearance(path, title, halfWidth);
+        if (clearance < halfWidth) problems.set(`title-stroke/${index}/${relationIndex}`, halfWidth - clearance);
+      }
     }
   }
   for (const label of scene.labels) {
@@ -2002,7 +2017,180 @@ const settledComposition = structuredReflow === compactedComposition
   ? balanceFanOutPlacement(directReflow,
     reduceDenseCrossings(directReflow, directReflow !== structuredReflow ? structuredReflow : undefined))
   : { next: directReflow, candidate: router };
-const { next: composition, candidate: compositionRouter } = refineStructuredPlacement(harmonizeColumnWidths(settledComposition));
+
+function preservesEdgeBudgets(before, after) {
+  const budgets = new Map(before.routes.map(route => [route.relation, sceneBudget([route])]));
+  return after.routes.every(route => budgets.has(route.relation)
+    && !exceedsRouteBudget(budgets.get(route.relation), sceneBudget([route])));
+}
+
+function finishedLabelCheck(scene) {
+  return candidateLabelCheck(scene, next => drawnLabelProblems(next, { checkDrawnOwnership: true, checkTitleStrokes: true }));
+}
+
+function retryCompactFanOut(finished) {
+  const { next: initial } = finished;
+  if (!automaticComposition || !whollyInferred) return finished;
+  const oldBudget = sceneBudget(initial.routes);
+  if (!oldBudget.routesOverSuggestedBends) return finished;
+  const proposal = evaluateCandidateScene(initial.boxes, {
+    routingOptions: { ...initial.routingOptions, separateRuns: true, compactFanOutChannels: true },
+    checkDesktopFloor: true, checkEnclosures: true, checkRoundedComponents: true, tryIncidentRepairs: true,
+    checkLabels: finishedLabelCheck(initial),
+  });
+  if (exceedsRouteBudget(oldBudget, proposal.budget)
+      || (proposal.budget.routesOverSuggestedBends === oldBudget.routesOverSuggestedBends
+        && proposal.bends >= junctionBends(initial).bends)
+      || addsCrossings(measuredCrossingPairs(initial.routes), proposal.crossings)
+      || !preservesEdgeBudgets(initial, proposal.next) || !proposal.isValid()) return finished;
+  return proposal;
+}
+
+function freeLoopSpine(finished) {
+  const { next: initial, candidate } = finished;
+  if (!automaticPositions || !connections.some(conn => conn.from === conn.to)) return finished;
+  const conflicts = candidate.loopSpineConflicts();
+  if (!conflicts.length) return finished;
+  const proposal = evaluateCandidateScene(initial.boxes, {
+    routingOptions: { ...initial.routingOptions, moveLoopsFromSpine: true },
+    checkDesktopFloor: true, checkEnclosures: true, checkRoundedComponents: true, checkLabels: finishedLabelCheck(initial),
+  });
+  const clearsSpine = conflicts.some(({ conn, endpoint, loop }) => {
+    const { fromSide, toSide } = proposal.candidate.connectionSides(loop);
+    return fromSide === toSide && fromSide !== 'top'
+      && proposal.candidate.connectionEndpointSide(conn, endpoint) === 'top';
+  });
+  if (proposal.candidate.loopSpineConflicts().length >= conflicts.length
+      || !clearsSpine
+      || addsCrossings(measuredCrossingPairs(initial.routes), proposal.crossings)
+      || !preservesEdgeBudgets(initial, proposal.next) || !proposal.isValid()) return finished;
+  return proposal;
+}
+
+function* crossingSidePreferences(crossings, candidate, allowExplicitAuto = true) {
+  for (const conn of new Set(crossings.flat())) {
+    if (!hasAutomaticRouteGeometry(conn)) continue;
+    for (const [endpoint, field] of [['source', 'fromSide'], ['target', 'toSide']]) {
+      if (conn[field] && (!allowExplicitAuto || conn[field] !== 'auto')) continue;
+      const current = candidate.connectionEndpointSide(conn, endpoint);
+      for (const side of ['right', 'bottom', 'left', 'top']) {
+        if (side !== current) yield (other, end) => other === conn && end === endpoint ? side : undefined;
+      }
+    }
+  }
+}
+
+function refineAuthoredSidePlacement(initial, initialRouter) {
+  let best = { next: initial, candidate: initialRouter };
+  if (!whollyInferred || components.size > 16 || connections.length > 24 || rawBoundaries.length > 6
+      || !connections.every(conn => canRoute(conn) && hasAutomaticRouteGeometry(conn)
+        && ['labelAt', 'labelDx', 'labelDy', 'labelSegment'].every(key => conn[key] === undefined))
+      || !connections.some(conn => ['fromSide', 'toSide'].some(key => conn[key] && conn[key] !== 'auto'))) return best;
+  const crossings = measuredCrossingPairs(initial.routes);
+  if (!crossings.length) return best;
+  const baseline = measureCandidateScene(initial, crossings);
+  const checkLabels = finishedLabelCheck(initial);
+  const score = scene => [scene.crossings.length, scene.budget.routesOverSuggestedBends, scene.spans.length];
+  best = { ...best, ...baseline };
+  const acceptable = proposal => !exceedsRouteBudget(baseline.budget, proposal.budget)
+    && preservesEdgeBudgets(initial, proposal.next) && proposal.isValid();
+  const frames = initial.titles.boundaries;
+  const affected = new Set(crossings.flat().flatMap(({ from, to }) => [from, to]));
+  const moves = [];
+  for (const proposals of [crossingPlacementCandidates(initial.boxes, connections, frames, crossings),
+    frameAttachmentCandidates(initial.boxes, connections, frames, crossings)]) {
+    for (const moved of proposals) {
+      if (moves.length === 6) break;
+      moves.push(moved);
+    }
+  }
+  moves.push(...frameLanePlacements(initial, connections, affected, boundsFor).slice(0, 4));
+  for (const moved of moves) {
+    routedAuthoredSideCandidates += 1;
+    const proposal = evaluateCandidateScene(refitBoxesToMargin(moved, boundsFor(moved)), {
+      routingOptions: { separateRuns: true }, checkDesktopFloor: true, checkEnclosures: true, checkRoundedComponents: true, checkLabels,
+    });
+    if (betterScore(score(proposal), score(best)) && acceptable(proposal)) best = proposal;
+  }
+  const sideBaseline = best;
+  let attempts = 12;
+  for (const sideFor of crossingSidePreferences(sideBaseline.crossings, sideBaseline.candidate)) {
+    if (!attempts-- || !best.crossings.length) break;
+    routedAuthoredSideCandidates += 1;
+    const proposal = evaluateCandidateScene(sideBaseline.next.boxes, {
+      routingOptions: { separateRuns: true, sideFor }, checkDesktopFloor: true, checkEnclosures: true, checkRoundedComponents: true, checkLabels,
+    });
+    if (proposal.crossings.length < best.crossings.length && acceptable(proposal)) best = proposal;
+  }
+  return best;
+}
+
+function pinnedLabelsPreserved(before, after) {
+  const nextLabels = new Map(after.labels.map(label => [label.relation, label]));
+  const paths = scene => new Map(scene.routes.map(({ relation, points }) =>
+    [relation, prepareCrossingPath(roundedPathSegments(points, 8))]));
+  const oldPaths = paths(before);
+  const newPaths = paths(after);
+  return before.labels.every(label => {
+    if (label.relation.labelAt === undefined) return true;
+    const next = nextLabels.get(label.relation);
+    if (!next || JSON.stringify([next.lx, next.ly]) !== JSON.stringify([label.lx, label.ly])) return false;
+    const own = drawnPathRectClearance(oldPaths.get(label.relation), label);
+    if (own <= 20 && drawnPathRectClearance(newPaths.get(label.relation), next) > own + 0.0001) return false;
+    for (const [relation, path] of oldPaths) {
+      if (relation === label.relation) continue;
+      const gap = drawnPathRectClearance(path, label, own);
+      if (gap < own && drawnPathRectClearance(newPaths.get(relation), next, gap + 0.0001) + 0.0001 < gap) return false;
+    }
+    return true;
+  });
+}
+
+function reducePinnedLabelCrossings(initial, initialRouter) {
+  let best = { next: initial, candidate: initialRouter };
+  if (!auto || components.size > 16 || connections.length > 24
+      || !connections.some(conn => conn.labelAt !== undefined)) return best;
+  const crossings = measuredCrossingPairs(initial.routes);
+  if (!crossings.length) return best;
+  const diagnosticCode = ({ code, message }) =>
+    message.startsWith('[composition/desktop-readability]') ? 'composition/desktop-readability' : code;
+  const errors = new Set(sceneValidationDiagnostics(initial, initialRouter)
+    .filter(diagnostic => diagnostic.severity === 'error').map(diagnosticCode));
+  if ([...errors].some(code => code !== 'composition/desktop-readability')) return best;
+  const baselineBudget = sceneBudget(initial.routes);
+  const checkLabels = finishedLabelCheck(initial);
+  const bounds = boundsFor(initial.boxes);
+  const authored = initial.routes.filter(({ relation }) => !hasAutomaticRouteGeometry(relation));
+  let bestCrossings = crossings;
+  let attempts = 12;
+  for (const sideFor of crossingSidePreferences(crossings, initialRouter, false)) {
+    if (!attempts-- || !bestCrossings.length) break;
+    const routingOptions = { ...initial.routingOptions, sideFor };
+    const candidate = makeRouter(initial.boxes, bounds, routingOptions);
+    const composed = resolveConnectionComposition(initial.boxes, candidate.pathFor, bounds, initial);
+    const next = finishAutomaticLabels(composed, true, { canMove: label => label.relation.labelAt === undefined });
+    const nextCrossings = measuredCrossingPairs(next.routes);
+    if (nextCrossings.length >= bestCrossings.length || addsCrossings(bestCrossings, nextCrossings)
+        || exceedsRouteBudget(baselineBudget, sceneBudget(next.routes)) || !preservesEdgeBudgets(initial, next)
+        || authored.some(route => JSON.stringify(candidate.pathFor(route.relation).points) !== JSON.stringify(route.points))
+        || !candidate.planIsClear(next.viewBox, { checkProvisionalLabels: false, checkRoundedComponents: true })
+        || !checkLabels(next) || !pinnedLabelsPreserved(initial, next)
+        || !validatesCandidateScene(next, candidate, diagnostic =>
+          diagnostic.severity !== 'error' || errors.has(diagnosticCode(diagnostic)))) continue;
+    best = { next, candidate };
+    bestCrossings = nextCrossings;
+  }
+  return best;
+}
+
+const compactFanOut = retryCompactFanOut(freeLoopSpine(refineStructuredPlacement(harmonizeColumnWidths(settledComposition))));
+const authoredSides = refineAuthoredSidePlacement(compactFanOut.next, compactFanOut.candidate);
+const { next: placedRoutes, candidate: compositionRouter } = reducePinnedLabelCrossings(authoredSides.next, authoredSides.candidate);
+// Preserve the routing contract of manually placed diagrams.
+// Run incident repairs after placement so they cannot change how boxes are ranked.
+const composition = auto
+  ? simplifyFinishedComposition(placedRoutes, compositionRouter, { tryIncidentRepairs: true })
+  : placedRoutes;
 router = compositionRouter;
 for (const [id, box] of composition.boxes) components.set(id, box);
 const {
@@ -2600,7 +2788,7 @@ function buildLayoutReport() {
     diagram_type: 'architecture',
     layout: grid ?? { mode: automaticPositions ? 'auto' : 'free' },
     ...(automaticPositions ? {
-      routedPlacementCandidates: placementRouteLimit - remainingPlacementRoutes + routedFrameLaneCandidates + routedStructuredCandidates,
+      routedPlacementCandidates: placementRouteLimit - remainingPlacementRoutes + routedFrameLaneCandidates + routedStructuredCandidates + routedAuthoredSideCandidates,
     } : {}),
     viewBox,
     components: [...components.values()].map(componentBox),

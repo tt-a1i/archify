@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { compositionImbalance } from '../archify/renderers/architecture/automatic-placement-candidates.mjs';
-import { normalizeRoutePoints } from '../archify/renderers/shared/geometry.mjs';
+import { createArchitectureRouter } from '../archify/renderers/architecture/routing.mjs';
+import { normalizeRoutePoints, routeBudgetMetrics } from '../archify/renderers/shared/geometry.mjs';
 import { layoutReportFromSvg } from '../archify/renderers/shared/layout-report.mjs';
 import { extractCanonicalSvg } from '../archify/renderers/shared/svg-bake.mjs';
 import { denseArchitecture } from './helpers/dense-architecture.mjs';
@@ -319,6 +320,241 @@ test('a cyclic dual-hub service topology resolves its K2,3 spoke and satellite c
   const { metrics, issues } = diagram.check();
   assert.equal(metrics.properCrossings + metrics.resolvedCrossovers, 0);
   assert.deepEqual(issues.filter((issue) => issue.severity === 'error'), []);
+});
+
+function measuredBoxes(cards) {
+  return new Map(cards.map(([id, x, y, width, height]) =>
+    [id, { id, x, y, width, height, cx: x + width / 2, cy: y + height / 2 }]));
+}
+
+test('a 68px fan-out gap can use narrow rails when both ordinary channels are blocked', () => {
+  const boxes = measuredBoxes([
+    ['hub', 60, 60, 120, 60], ['near', 60, 188, 120, 60],
+    ['middle', 230, 188, 120, 60], ['far', 400, 188, 120, 60],
+  ]);
+  const connections = ['near', 'middle', 'far'].map(to =>
+    ({ from: 'hub', to, fromSide: 'bottom', toSide: 'top' }));
+  const frames = [
+    { x: 144, y: 144, width: 44, height: 10, radius: 0 },
+    { x: 200, y: 154, width: 40, height: 10, radius: 0 },
+  ];
+  const options = { frames, automaticPlacement: true, separateRuns: true };
+  const bendDebt = router => routeBudgetMetrics({
+    routedRelations: connections.map(conn => router.pathFor(conn)),
+  }).routesOverSuggestedBends;
+  assert.equal(bendDebt(createArchitectureRouter(boxes, connections, options)), 1);
+  const compact = createArchitectureRouter(boxes, connections, { ...options, compactFanOutChannels: true });
+  assert.equal(bendDebt(compact), 0);
+  assert.deepEqual(compact.crossingPairs(), []);
+  assert.ok(compact.planIsClear([1000, 600]));
+});
+
+test('renderer compact fan-out retry eliminates an over-bend detour on inferred row fan-outs', t => {
+  const diagram = renderDense(t, {
+    schema_version: 1,
+    diagram_type: 'architecture',
+    layout: { mode: 'auto' },
+    meta: { title: 'Workspace execution fan-out', output: 'chart.html', quality_profile: 'showcase' },
+    components: [
+      ['web', 'Web UI', [150, 64]], ['api', 'API Server', [140, 64]], ['cli', 'CLI Client', [160, 64]],
+      ['workspace', 'Workspace', [160, 64]], ['runner', 'Task Runner', [165, 64]],
+      ['harvest', 'Collector', [175, 64]], ['sources', 'Data Sources', [251, 64]],
+      ['intelligence', 'Analyzer', [185, 64]], ['storage', 'Local Store', [176, 64]],
+      ['quant', 'Scorer', [255, 64]], ['agent', 'Coordinator', [190, 64]],
+    ].map(([id, label, size]) => ({ id, label, type: 'backend', size })),
+    connections: [
+      ['web', 'api', 'HTTP API', 'emphasis'],
+      ['api', 'workspace', 'Manage', 'emphasis'],
+      ['cli', 'workspace', 'Invoke', 'emphasis'],
+      ['workspace', 'runner', 'Dispatch', 'emphasis'],
+      ['runner', 'harvest', 'Fetch', 'emphasis'],
+      ['harvest', 'sources', 'Query feed'],
+      ['runner', 'intelligence', 'Inspect', 'emphasis'],
+      ['workspace', 'storage', 'Read state'],
+      ['runner', 'storage', 'Persist run'],
+      ['workspace', 'quant', 'Rank items'],
+      ['workspace', 'agent', 'Plan tasks'],
+    ].map(([from, to, label, variant]) => ({ from, to, label, ...(variant ? { variant } : {}) })),
+  });
+  const { metrics, issues } = diagram.check();
+  assert.equal(metrics.properCrossings + metrics.resolvedCrossovers, 0);
+  assert.equal(metrics.routesOverSuggestedBends, 0);
+  assert.deepEqual(issues.filter(issue => issue.severity === 'error'), []);
+});
+
+test('rounded component clearance accounts for wide relationship strokes', () => {
+  const boxes = measuredBoxes([
+    ['from', 40, 96, 100, 68],
+    ['to', 360, 96, 100, 68],
+    ['nearby', 200, 133, 100, 60],
+  ]);
+  const wide = { from: 'from', to: 'to', width: 12 };
+  const router = createArchitectureRouter(boxes, [wide], { automaticPlacement: true });
+  // Centerline at y=130 is 3px above nearby (y=133), so a 12px stroke (halfWidth=6) intrudes 3px into nearby.
+  assert.equal(router.planIsClear([600, 300], { checkProvisionalLabels: false, checkRoundedComponents: true }), false);
+});
+
+test('sliding the incident dogleg opens a two-bend bypass beside a shared card', () => {
+  const boxes = measuredBoxes([
+    ['client', 516, 292, 116, 60], ['producer', 96, 382, 116, 84], ['queue', 212, 92, 140, 84],
+    ['relay', 504, 492, 140, 72], ['store', 504, 182, 116, 60],
+  ]);
+  const connections = [
+    ['publish', 'producer', 'queue'], ['restore', 'store', 'relay'], ['archive', 'relay', 'store'],
+    ['retry', 'relay', 'queue'], ['deliver', 'relay', 'client'],
+  ].map(([id, from, to], index) => ({ id: `route-${index}-${id}`, from, to, variant: 'emphasis' }));
+  const [, bypass, , dogleg] = connections;
+  const router = createArchitectureRouter(boxes, connections, { automaticPlacement: true });
+  assert.equal(router.pathFor(bypass).points.length, 5);
+  const before = router.pathFor(dogleg).points;
+  const sides = router.connectionSides(dogleg);
+  const paired = [];
+  router.repairFinishedRoutes([800, 660], [], changes => {
+    if (changes.length === 2) paired.push(changes.map(({ conn }) => conn.id));
+    return true;
+  });
+  assert.ok(paired.some(pair => pair.includes(bypass.id) && pair.includes(dogleg.id)));
+  assert.deepEqual(router.connectionSides(bypass), { fromSide: 'left', toSide: 'left' });
+  assert.equal(router.pathFor(bypass).points.length, 4);
+  assert.deepEqual(router.connectionSides(dogleg), sides);
+  assert.equal(router.pathFor(dogleg).points.length, before.length);
+  assert.notEqual(router.pathFor(dogleg).points[0][1], before[0][1]);
+  assert.deepEqual(router.crossingPairs(), []);
+  assert.ok(router.planIsClear([800, 660]));
+});
+
+test('a straight route and its crossing dogleg slide together on their authored faces', () => {
+  const boxes = measuredBoxes([
+    ['source', 75, 230, 120, 60], ['hub', 360, 230, 120, 60], ['sink', 250, 350, 120, 60],
+  ]);
+  const line = { from: 'source', to: 'hub', fromSide: 'right', toSide: 'left' };
+  const dogleg = { from: 'hub', to: 'sink', fromSide: 'left', toSide: 'top' };
+  const router = createArchitectureRouter(boxes, [line, dogleg], {
+    automaticPlacement: true, portOrderFor: conn => Number(conn === line),
+  });
+  const before = router.pathFor(line).points;
+  assert.equal(before.length, 2);
+  assert.equal(router.pathFor(dogleg).points.length, 3);
+  assert.equal(router.crossingPairs().length, 1);
+  router.repairFinishedRoutes([750, 620], [], changes =>
+    changes.length === 2 && changes.every(({ conn }) => conn === line || conn === dogleg));
+  const after = router.pathFor(line).points;
+  assert.equal(after.length, 2);
+  assert.notEqual(after[0][1], before[0][1]);
+  assert.equal(after[0][1], after[1][1]);
+  assert.equal(router.pathFor(dogleg).points.length, 3);
+  assert.deepEqual(router.connectionSides(line), { fromSide: 'right', toSide: 'left' });
+  assert.deepEqual(router.connectionSides(dogleg), { fromSide: 'left', toSide: 'top' });
+  assert.deepEqual(router.crossingPairs(), []);
+  assert.ok(router.planIsClear([750, 620]));
+});
+
+test('a pinned self-loop leaves its neighboring port outside the loop', () => {
+  const boxes = measuredBoxes([['source', 240, 112, 100, 60], ['worker', 240, 240, 92, 60]]);
+  const loop = { id: 'loop', from: 'worker', to: 'worker', fromSide: 'top', toSide: 'top' };
+  const input = { id: 'input', from: 'source', to: 'worker' };
+  const router = createArchitectureRouter(boxes, [loop, input], { automaticPlacement: true });
+  const path = router.pathFor(loop).points;
+  const contacts = [path[0][0], path.at(-1)[0]];
+  const x = router.pathFor(input).points.at(-1)[0];
+  assert.ok(x < Math.min(...contacts) || x > Math.max(...contacts));
+  assert.deepEqual(router.connectionSides(loop), { fromSide: 'top', toSide: 'top' });
+  assert.deepEqual(router.crossingPairs(), []);
+  assert.ok(router.planIsClear([700, 600]));
+});
+
+test('an unpinned loop leaves a blocked vertical spine for a clear side face', t => {
+  const diagram = renderDense(t, {
+    schema_version: 1,
+    diagram_type: 'architecture',
+    layout: { mode: 'auto' },
+    meta: { title: 'Worker retry loop', output: 'chart.html', viewBox: [700, 600] },
+    components: [
+      ['source', 'Up', [263, 112], [40, 60]],
+      ['worker', 'Worker', [240, 240], [92, 60]],
+      ['sink', 'Sink', [240, 326], [92, 60]],
+    ].map(([id, label, pos, size]) => ({ id, label, type: 'backend', pos, size })),
+    connections: [
+      { id: 'loop', from: 'worker', to: 'worker' },
+      { id: 'spine', from: 'source', to: 'worker' },
+      { id: 'down', from: 'worker', to: 'sink' },
+    ],
+  });
+  const [loop, spine] = diagram.layout().connections;
+  assert.equal(loop.points.length, 4);
+  assert.equal(loop.points[0][0], loop.points.at(-1)[0]);
+  assert.ok(loop.points[0][0] === 240 || loop.points[0][0] === 332);
+  assert.equal(spine.points.length, 2);
+  assert.equal(spine.points.at(-1)[1], 240);
+  const { metrics } = diagram.check();
+  assert.equal(metrics.resolvedCrossovers + metrics.properCrossings, 0);
+});
+
+test('inferred placement removes a crossing while honoring authored endpoint sides', t => {
+  const diagram = renderDense(t, {
+    schema_version: 1,
+    diagram_type: 'architecture',
+    layout: { mode: 'auto' },
+    meta: { title: 'Message routing', output: 'chart.html' },
+    components: [
+      ['source', 132], ['router', 152], ['transform', 132], ['store', 152], ['queue', 132], ['reader', 132],
+    ].map(([id, width]) => ({ id, label: id, type: 'backend', size: [width, 60] })),
+    connections: [
+      { from: 'transform', to: 'source', fromSide: 'bottom', toSide: 'bottom' },
+      { from: 'reader', to: 'store' },
+      { from: 'router', to: 'source' },
+      { from: 'source', to: 'queue' },
+      { from: 'source', to: 'transform', fromSide: 'right' },
+      { from: 'store', to: 'reader' },
+      { from: 'queue', to: 'source', toSide: 'bottom' },
+    ],
+  });
+  const { metrics } = diagram.check();
+  assert.equal(metrics.resolvedCrossovers + metrics.properCrossings, 0);
+  const layoutReport = diagram.layout();
+  assert.ok(layoutReport.routedPlacementCandidates > 0);
+  const { components, connections } = layoutReport;
+  const boxes = new Map(components.map(card => [card.id, card]));
+  const [returnPath, , , , forwardPath, , dequeue] = connections;
+  const bottom = id => boxes.get(id).y + boxes.get(id).height;
+  assert.equal(returnPath.points[0][1], bottom('transform'));
+  assert.equal(returnPath.points.at(-1)[1], bottom('source'));
+  assert.equal(dequeue.points.at(-1)[1], bottom('source'));
+  assert.equal(forwardPath.points[0][0], boxes.get('source').x + boxes.get('source').width);
+});
+
+test('removing a crossing leaves a pinned label and fixed diagram coordinates in place', t => {
+  const viewBox = [1166, 500];
+  const labelAt = [450, 289];
+  const components = [
+    ['source', 740, 48, 112], ['router', 740, 204, 112], ['transform', 944, 204, 112],
+    ['store', 516, 204, 132], ['queue', 292, 204, 132], ['reader', 48, 204, 152],
+  ].map(([id, x, y, width]) => ({ id, label: id, type: 'backend', pos: [x, y], size: [width, 60] }));
+  const diagram = renderDense(t, {
+    schema_version: 1,
+    diagram_type: 'architecture',
+    layout: { mode: 'auto' },
+    meta: { title: 'Acknowledgment route', output: 'chart.html', viewBox },
+    components,
+    connections: [
+      { from: 'reader', to: 'store', fromSide: 'left', label: 'Ack', labelAt },
+      { from: 'router', to: 'transform' },
+      { from: 'queue', to: 'store' },
+      { from: 'queue', to: 'source', fromSide: 'top' },
+      { from: 'store', to: 'source', fromSide: 'left' },
+      { from: 'reader', to: 'queue', fromSide: 'right', toSide: 'bottom' },
+      { from: 'store', to: 'router' },
+    ],
+  });
+  const { metrics } = diagram.check();
+  // The original fixed layout has two visible crossings.
+  assert.ok(metrics.resolvedCrossovers + metrics.properCrossings <= 1);
+  assert.equal(metrics.labelRouteClearanceIssues, 0);
+  const layout = diagram.layout();
+  assert.deepEqual(layout.viewBox, viewBox);
+  assert.deepEqual(layout.components.map(card => [card.x, card.y]), components.map(card => card.pos));
+  assert.deepEqual(layout.labels[0].labelAt, labelAt);
+  assert.equal(layout.connections[0].points[0][0], 48);
 });
 
 function renderDense(t, spec) {
