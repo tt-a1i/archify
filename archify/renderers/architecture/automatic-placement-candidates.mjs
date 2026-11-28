@@ -1214,3 +1214,138 @@ export function* pendantSubtreeCandidates({ boxes, routes, titles }) {
     }
   }
 }
+
+// Planar embedding for unframed cyclic graphs built around two hubs sharing
+// three spokes (K_{2,3}) with optional degree-1/2 satellites between spokes.
+export function* dualHubBipartiteCandidates({ boxes, routes, titles }) {
+  if (titles.boundaries.length || boxes.size < 5 || boxes.size > 10) return;
+  const ids = [...boxes.keys()];
+  const adj = new Map(ids.map((id) => [id, new Set()]));
+  const netOut = new Map(ids.map((id) => [id, 0]));
+  for (const { relation: { from, to } } of routes) {
+    if (!adj.has(from) || !adj.has(to) || from === to) continue;
+    adj.get(from).add(to);
+    adj.get(to).add(from);
+    netOut.set(from, netOut.get(from) + 1);
+    netOut.set(to, netOut.get(to) - 1);
+  }
+
+  for (let i = 0; i < ids.length; i += 1) {
+    for (let j = i + 1; j < ids.length; j += 1) {
+      const a = ids[i];
+      const b = ids[j];
+      if (adj.get(a).has(b)) continue;
+      const common = [...adj.get(a)].filter((id) => id !== b && adj.get(b).has(id));
+      if (common.length !== 3) continue;
+      if (common.some((u) => common.some((v) => u !== v && adj.get(u).has(v)))) continue;
+      const others = ids.filter((id) => id !== a && id !== b && !common.includes(id));
+      if (others.some((id) => {
+        const deg = adj.get(id).size;
+        return deg < 1 || deg > 2 || ![...adj.get(id)].every((n) => common.includes(n));
+      })) continue;
+
+      const sortedCommon = [...common].sort((u, v) => boxes.get(u).cy - boxes.get(v).cy);
+      const perms = [
+        [sortedCommon[0], sortedCommon[1], sortedCommon[2]],
+        [sortedCommon[0], sortedCommon[2], sortedCommon[1]],
+        [sortedCommon[1], sortedCommon[0], sortedCommon[2]],
+        [sortedCommon[1], sortedCommon[2], sortedCommon[0]],
+        [sortedCommon[2], sortedCommon[0], sortedCommon[1]],
+        [sortedCommon[2], sortedCommon[1], sortedCommon[0]],
+      ];
+      const order = perms.find(([s0, s1, s2]) => {
+        let pair01 = 0;
+        let pair12 = 0;
+        for (const sat of others) {
+          const ns = adj.get(sat);
+          if (ns.size === 2) {
+            if (ns.has(s0) && ns.has(s1)) pair01 += 1;
+            else if (ns.has(s1) && ns.has(s2)) pair12 += 1;
+            else return false;
+          }
+        }
+        return pair01 <= 1 && pair12 <= 1;
+      });
+      if (!order) continue;
+
+      const [s0, s1, s2] = order;
+      const sat01 = others.find((id) => adj.get(id).size === 2 && adj.get(id).has(s0) && adj.get(id).has(s1));
+      const sat12 = others.find((id) => adj.get(id).size === 2 && adj.get(id).has(s1) && adj.get(id).has(s2));
+      const deg1 = others.filter((id) => adj.get(id).size === 1);
+      const [leftHub, rightHub] = netOut.get(b) <= netOut.get(a) ? [a, b] : [b, a];
+
+      // Candidate 1: Compact 3-row spine with degree-2 satellites nestled in a sub-column.
+      if ((sat01 || sat12) && deg1.length === 0) {
+        const leftBox = boxes.get(leftHub);
+        const rightBox = boxes.get(rightHub);
+        const spokeBoxes = [s0, s1, s2].map((id) => boxes.get(id));
+        const satBoxes = [sat01, sat12].filter(Boolean).map((id) => boxes.get(id));
+        const spokeW = Math.max(...spokeBoxes.map((box) => box.width));
+        const satW = Math.max(...satBoxes.map((box) => box.width));
+        const maxSatH = Math.max(...satBoxes.map((box) => box.height));
+        const rowGap = Math.max(76, maxSatH + 14);
+        const col0X = 48;
+        const col1Center = col0X + leftBox.width + 112 + spokeW / 2;
+        const col2Center = col1Center + spokeW / 2 + 96 + satW / 2;
+        const col3X = col2Center + satW / 2 + 96;
+
+        const y0 = 48;
+        const y1 = y0 + spokeBoxes[0].height + rowGap;
+        const y2 = y1 + spokeBoxes[1].height + rowGap;
+        const moved = new Map(boxes);
+        moved.set(s0, move(spokeBoxes[0], col1Center - spokeBoxes[0].width / 2, y0));
+        moved.set(s1, move(spokeBoxes[1], col1Center - spokeBoxes[1].width / 2, y1));
+        moved.set(s2, move(spokeBoxes[2], col1Center - spokeBoxes[2].width / 2, y2));
+        const c0 = moved.get(s0).cy;
+        const c1 = moved.get(s1).cy;
+        const c2 = moved.get(s2).cy;
+        moved.set(leftHub, move(leftBox, col0X, c1 - leftBox.height / 2));
+        moved.set(rightHub, move(rightBox, col3X, c1 - rightBox.height / 2));
+        if (sat01) {
+          const sb = boxes.get(sat01);
+          moved.set(sat01, move(sb, col2Center - sb.width / 2, (c0 + c1) / 2 - sb.height / 2));
+        }
+        if (sat12) {
+          const sb = boxes.get(sat12);
+          moved.set(sat12, move(sb, col2Center - sb.width / 2, (c1 + c2) / 2 - sb.height / 2));
+        }
+        yield { boxes: moved };
+      }
+
+      // Candidate 2: 3-column interleaved chain (leftHub | spokes + satellites | rightHub).
+      {
+        const topDeg1 = deg1.filter((id) => adj.get(id).has(s0));
+        const midDeg1 = deg1.filter((id) => adj.get(id).has(s1));
+        const botDeg1 = deg1.filter((id) => adj.get(id).has(s2));
+        const chain = [
+          ...topDeg1,
+          s0,
+          ...(sat01 ? [sat01] : []),
+          ...midDeg1,
+          s1,
+          ...(sat12 ? [sat12] : []),
+          s2,
+          ...botDeg1,
+        ];
+        const leftBox = boxes.get(leftHub);
+        const rightBox = boxes.get(rightHub);
+        const chainBoxes = chain.map((id) => boxes.get(id));
+        const midW = Math.max(...chainBoxes.map((box) => box.width));
+        const col0X = 48;
+        const midCenter = col0X + leftBox.width + 116 + midW / 2;
+        const col2X = midCenter + midW / 2 + 116;
+        const moved = new Map(boxes);
+        let cursorY = 48;
+        for (const box of chainBoxes) {
+          moved.set(box.id, move(box, midCenter - box.width / 2, cursorY));
+          cursorY += box.height + 54;
+        }
+        const midCy = (48 + cursorY - 54) / 2;
+        moved.set(leftHub, move(leftBox, col0X, midCy - leftBox.height / 2));
+        moved.set(rightHub, move(rightBox, col2X, midCy - rightBox.height / 2));
+        yield { boxes: moved };
+      }
+      return;
+    }
+  }
+}

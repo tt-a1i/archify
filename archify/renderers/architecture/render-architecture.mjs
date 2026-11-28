@@ -19,7 +19,7 @@ import { frameLanePlacements } from './frame-lane-placement.mjs';
 import { facingLabelSpacingCandidate, labelBesideStraightShaft, sideCardPortPreferences } from './label-spacing-placement.mjs';
 import { placeCrossedLeaf, placeCrossedSinks, facingFramePlacements } from './crossed-leaf-placement.mjs';
 import { blockedLinkCount, centeredFanOutCandidates, chainReflowCandidates, compositionImbalance, crossingPlacementCandidates, directLinkCandidates, foldedChain, frameAttachmentCandidates, frameEnclosureCandidates, groupMoveCanPreserveRoutes, groupMovePreservesRoutes, measuredCrossingPairs, nearAlignmentCandidates, pendantSubtreeCandidates, routeSpanMeasures, sharedNeighborCandidates, sharedSinkColumnCandidates, strongestLayerOrder, terminalBranchCandidates } from './automatic-placement-candidates.mjs';
-import { cardsHaveClearance, directedColumnCandidates, spineShortcutCandidates } from './automatic-placement-candidates.mjs';
+import { cardsHaveClearance, directedColumnCandidates, dualHubBipartiteCandidates, spineShortcutCandidates } from './automatic-placement-candidates.mjs';
 import {
   closeReciprocalLanes, createArchitectureRouter, connectionLabelBoxAt, parallelFrameRunLength,
   MIN_PARALLEL_DEPARTURE, parallelRunMeasures, READABLE_FRAME_GAP, READABLE_PORT_GAP,
@@ -1755,6 +1755,7 @@ function refineStructuredPlacement(finished) {
     ...[...sharedFrameTargetPlacements(initial, baseline.crossings)].map(boxes => ({ boxes })),
     ...spineShortcutCandidates(initial, baseline.crossings),
     ...columnGroups.flatMap(group => [...directedColumnCandidates(initial.boxes, inferredBoxes, group)]),
+    ...(columnGroups.length ? [] : [...dualHubBipartiteCandidates(initial)]),
   ];
   for (const { boxes: moved, sideFor, portOrderFor } of proposals) {
     if (routedStructuredCandidates >= 8) break;

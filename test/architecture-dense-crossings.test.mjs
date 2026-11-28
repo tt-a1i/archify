@@ -287,6 +287,40 @@ test('a crossed framed scene with an unknown boundary member still emits its lay
   assert.ok(Array.isArray(report.diagnostics) && report.diagnostics.length > 0);
 });
 
+test('a cyclic dual-hub service topology resolves its K2,3 spoke and satellite connections without crossings', t => {
+  const diagram = renderDense(t, {
+    schema_version: 1,
+    diagram_type: 'architecture',
+    layout: { mode: 'auto' },
+    meta: { title: 'Federated social instance', output: 'chart.html', quality_profile: 'showcase' },
+    components: [
+      { id: 'clients', type: 'frontend', label: 'Web Clients', sublabel: 'Browser & REST API' },
+      { id: 'web', type: 'backend', label: 'Web App', sublabel: 'REST & Inbox' },
+      { id: 'db', type: 'database', label: 'PostgreSQL', sublabel: 'Accounts & statuses' },
+      { id: 'bus', type: 'messagebus', label: 'Redis', sublabel: 'Queues & Pub/Sub' },
+      { id: 'worker', type: 'backend', label: 'Worker', sublabel: 'Async delivery' },
+      { id: 'stream', type: 'backend', label: 'Streaming', sublabel: 'WebSocket / SSE' },
+      { id: 'peers', type: 'external', label: 'Remote Peers', sublabel: 'ActivityPub Inbox' },
+    ],
+    connections: [
+      { id: 'c-rest', from: 'clients', to: 'web', label: 'REST requests', variant: 'emphasis' },
+      { id: 'w-db', from: 'web', to: 'db', label: 'Read & write posts', variant: 'emphasis' },
+      { id: 'w-bus', from: 'web', to: 'bus', label: 'Enqueue & timeline', variant: 'dashed' },
+      { id: 'bus-wk', from: 'bus', to: 'worker', label: 'Dequeue jobs', variant: 'dashed' },
+      { id: 'wk-db', from: 'worker', to: 'db', label: 'Persist records' },
+      { id: 'wk-bus', from: 'worker', to: 'bus', label: 'Publish fanout', variant: 'dashed' },
+      { id: 'bus-st', from: 'bus', to: 'stream', label: 'Subscribe events', variant: 'dashed' },
+      { id: 'st-db', from: 'stream', to: 'db', label: 'Verify token', variant: 'security' },
+      { id: 'st-c', from: 'stream', to: 'clients', label: 'WebSocket / SSE', variant: 'emphasis' },
+      { id: 'p-in', from: 'peers', to: 'web', label: 'Signed activities' },
+      { id: 'wk-out', from: 'worker', to: 'peers', label: 'Signed POST', variant: 'dashed' },
+    ],
+  });
+  const { metrics, issues } = diagram.check();
+  assert.equal(metrics.properCrossings + metrics.resolvedCrossovers, 0);
+  assert.deepEqual(issues.filter((issue) => issue.severity === 'error'), []);
+});
+
 function renderDense(t, spec) {
   const directory = mkdtempSync(join(tmpdir(), 'archify-dense-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
