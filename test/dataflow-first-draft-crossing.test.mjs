@@ -29,6 +29,7 @@ function routes(html) {
   return [...html.matchAll(/<path\b[^>]*data-composition-points="[^"]*"[^>]*>/g)].map((match) => attrs(match[0]))
     .filter((route) => route['data-edge-from'])
     .map((route) => ({
+      id: route['data-edge-id'],
       from: route['data-edge-from'],
       to: route['data-edge-to'],
       points: route['data-composition-points'].split(';').map((pair) => pair.split(',').map(Number)),
@@ -99,6 +100,24 @@ for (const [name, pin] of [['without a crossing', {}], ['with a source side pin'
   });
 }
 
+test('a distant foreign pinned label still allows a crossing-free lookup bypass', t => {
+  const diagram = JSON.parse(fs.readFileSync(fixture, 'utf8'));
+  const accounts = diagram.flows.find(flow => flow.label === 'accounts');
+  accounts.labelAt = [165, 440];
+  const result = render(diagram);
+  t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const checked = spawnSync(process.execPath, [cli, 'check', result.output, '--json'], { encoding: 'utf8' });
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+  const metrics = JSON.parse(checked.stdout).composition.metrics;
+  assert.equal(metrics.properCrossings, 0);
+  assert.equal(metrics.resolvedCrossovers, 0);
+  const label = result.html.match(/<text\b[^>]*>accounts<\/text>/);
+  assert.ok(label, 'the accounts label is drawn');
+  const { x, y } = attrs(label[0]);
+  assert.deepEqual([Number(x), Number(y)], accounts.labelAt);
+});
+
 test('a lookup bypass cannot cross an authored straight run at a redundant waypoint', t => {
   const diagram = JSON.parse(fs.readFileSync(fixture, 'utf8'));
   diagram.nodes.push({ id: 'archive', type: 'database', label: 'Archive', stage: 0, row: 4 });
@@ -162,6 +181,63 @@ test('automatic crossing optimization does not replace a readable port bridge wi
     }
   }
 });
+
+test('ordinary routing treats a straight-through authored via as the interior of its line', t => {
+  const diagram = {
+    schema_version: 1, diagram_type: 'dataflow',
+    meta: { title: 'Independent routes', output: 'routes.html', quality_profile: 'showcase' },
+    stages: ['First', 'Middle', 'Last'].map(label => ({ label })),
+    nodes: [['a', 0, 1], ['b', 2, 1], ['c', 1, 0], ['d', 1, 2]]
+      .map(([id, stage, row]) => ({ id, type: 'backend', label: id.toUpperCase(), stage, row })),
+    flows: [
+      { id: 'across', from: 'a', to: 'b', label: 'Across', via: [[315, 271]] },
+      { id: 'down', from: 'c', to: 'd', label: 'Down' },
+    ],
+  };
+  const automatic = render(diagram);
+  t.after(() => fs.rmSync(path.dirname(automatic.input), { recursive: true, force: true }));
+  assert.equal(automatic.status, 0, automatic.stdout + automatic.stderr);
+  const [across, down] = routes(automatic.html);
+  assert.deepEqual(across.points.slice(1, -1), diagram.flows[0].via);
+  const [start, end] = [across.points[0], across.points.at(-1)];
+  assert.ok(down.points.slice(1).every((point, index) =>
+    !properSegmentIntersection(start, end, down.points[index], point)),
+  'the automatic flow detours around the authored straight run');
+
+  diagram.flows[1].route = 'straight';
+  const authored = render(diagram);
+  t.after(() => fs.rmSync(path.dirname(authored.input), { recursive: true, force: true }));
+  assert.notEqual(authored.status, 0);
+  assert.match(authored.stderr, /composition\/proper-crossing[^\n]*at \[315, 271\]/);
+
+  diagram.meta.quality_profile = 'standard';
+  diagram.flows[1].labelAt = [315, 201];
+  const standard = render(diagram);
+  t.after(() => fs.rmSync(path.dirname(standard.input), { recursive: true, force: true }));
+  assert.equal(standard.status, 0, standard.stdout + standard.stderr);
+  const checked = spawnSync(process.execPath, [cli, 'check', standard.output, '--json'], { encoding: 'utf8' });
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+  assert.equal(JSON.parse(checked.stdout).composition.metrics.properCrossings, 1);
+});
+
+for (const name of ['vertical-label-corridor', 'mixed-port-recovery']) {
+  test(`the ${name} first draft fits with at most one crossover`, t => {
+    const input = path.join(path.dirname(fixture), `${name}.dataflow.json`);
+    const result = render(JSON.parse(fs.readFileSync(input, 'utf8')));
+    t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const checked = spawnSync(process.execPath, [cli, 'check', result.output, '--json'], { encoding: 'utf8' });
+    assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+    const metrics = JSON.parse(checked.stdout).composition.metrics;
+    assert.ok(metrics.resolvedCrossovers <= 1, `found ${metrics.resolvedCrossovers} crossover pairs`);
+    if (name === 'vertical-label-corridor') {
+      assert.ok(metrics.routesOverSuggestedBends <= 2, `found ${metrics.routesOverSuggestedBends} routes with more than two bends`);
+      const { points } = routes(result.html).find(route => route.id === 'flow3');
+      assert.equal(points.length, 2);
+      assert.equal(points[0][0], points[1][0], 'flow3 remains a straight vertical connector');
+    }
+  });
+}
 
 test('a pinned dataflow route keeps its geometry and its crossing diagnostic', () => {
   const diagram = JSON.parse(fs.readFileSync(fixture, 'utf8'));

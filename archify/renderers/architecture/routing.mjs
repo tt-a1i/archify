@@ -3066,11 +3066,43 @@ export function createRouter(components, connections = [], {
     });
   }
 
+  function* pinnedLabelRouteCandidates(conn, pins, viewBox, routeFor = pathFor) {
+    const { points: before } = routeFor(conn);
+    const sides = connectionSides(conn);
+    const { fromSide, toSide } = sides;
+    const from = components.get(conn.from);
+    const to = components.get(conn.to);
+    const others = routedEntries().filter(other => other.conn !== conn)
+      .map(other => ({ ...other, ...routeFor(other.conn) }));
+    const clearance = 4 + relationshipStroke(conn) / 2;
+    for (const [index, start] of before.slice(0, -1).entries()) {
+      const end = before[index + 1];
+      const axis = start[0] === end[0] ? 0 : 1;
+      if (start[axis] !== end[axis]) continue;
+      for (const pin of pins) {
+        if (segmentRectClearanceWithin({ start, end }, pin, clearance) >= clearance) continue;
+        const [low, high] = axis === 0 ? [pin.x, pin.x + pin.width] : [pin.y, pin.y + pin.height];
+        for (const lane of [low - clearance - 1, high + clearance + 1]) {
+          const points = normalizeRoutePoints(before.map((point, i) => i === index || i === index + 1
+            ? (axis === 0 ? [lane, point[1]] : [point[0], lane]) : point));
+          const next = { conn, points, sides };
+          if (!points.every(([x, y]) => x >= 0 && y >= 0 && x <= viewBox[0] && y <= viewBox[1])
+              || !portHasCornerClearance(from, fromSide, points[0])
+              || !portHasCornerClearance(to, toSide, points.at(-1))
+              || !endpointSlotsClear([next], others, other => connectionSides(other), { points: before, sides })
+              || !routeIsClear(conn, next, { from, to, ...sides }, others, [])
+              || !roundedPathClearsComponents(next)) continue;
+          yield { points, d: roundedPath(points, 8) };
+        }
+      }
+    }
+  }
+
   function routingMetrics() {
     planRoutes();
     return { ...planningMetrics };
   }
 
   return { ports: automaticPorts, pathFor, connectionSides, inferredSides, connectionEndpointSide, routingMetrics,
-    crossingPairs, loopSpineConflicts, planIsClear, repairMaskedApproach, simplifyFinishedRoutes, repairFinishedRoutes };
+    crossingPairs, loopSpineConflicts, planIsClear, pinnedLabelRouteCandidates, repairMaskedApproach, simplifyFinishedRoutes, repairFinishedRoutes };
 }

@@ -406,7 +406,9 @@ if (svgBlocks.length === 1) {
     diagramType: svgAttrs['data-diagram-type'] || null,
   });
   const architecture = svgAttrs['data-diagram-type'] === 'architecture' || svgAttrs['data-reader-primary-text'] === '14';
-  const arrows = collectArrows(beforeLegend, workflowV2, architecture);
+  // Dataflow exports identify their SVG with the stream choreography marker.
+  const dataflow = svgAttrs['data-motion-choreography'] === 'stream';
+  const arrows = collectArrows(beforeLegend, { useActualPoints: workflowV2, architecture, dataflow });
   const diagonal = arrows.flatMap((arrow) => diagonalStraightSegments(arrow).map((segment) => ({ arrow, ...segment })));
   addCheck(
     'orthogonal_arrows',
@@ -747,7 +749,7 @@ console.log(JSON.stringify({ ok, file: htmlPath, artifact, checks, composition,
 // Let pending stdout writes drain: large receipts are asynchronous when piped.
 process.exitCode = ok ? 0 : 1;
 
-function collectArrows(fragment, useActualPoints = false, architecture = false) {
+function collectArrows(fragment, { useActualPoints, architecture, dataflow }) {
   const arrows = [];
   let index = 0;
   let pathIndex = 0;
@@ -820,6 +822,8 @@ function collectArrows(fragment, useActualPoints = false, architecture = false) 
       segments,
       ...(architecture ? { visiblePaths: line ? [prepareCrossingPath(segments)]
         : parsed.subpaths.map(part => prepareCrossingPath(part.commands)) } : {}),
+      ...(dataflow ? { visibleRouteSubpaths: line ? continuousRoutePoints(segments)
+        : parsed.subpaths.flatMap(part => continuousRoutePoints(part.segments)) } : {}),
       borderSegments,
       routePoints: routeSubpaths.length === 1 ? routeSubpaths[0] : [],
       routeSubpaths,
@@ -1102,12 +1106,21 @@ function collectRelationshipCrossings(
   segmentPairLimit = DEFAULT_MAX_CROSSING_SEGMENT_PAIR_CHECKS,
   architecture = false,
 ) {
-  const relationships = arrows.filter((arrow) => arrow.from && arrow.to).map(arrow => ({
-    ...arrow,
+  const relationships = arrows.filter((arrow) => arrow.from && arrow.to).map(arrow => {
+    // A straight-through Dataflow via is part of the visible line's interior.
+    if (arrow.visibleRouteSubpaths) {
+      const segments = arrow.visibleRouteSubpaths.flatMap(subpath => {
+        const points = normalizeRoutePoints(subpath);
+        return points.slice(1).map((end, index) => ({ start: points[index], end }));
+      });
+      return { ...arrow, segments };
+    }
     // Readable-v2 routePoints come from the visible path, never its metadata.
     // A straight-through via is not a visual endpoint; preserve real bends.
-    segments: includeSharedEndpoints ? arrow.routeSubpaths.flatMap(forwardCollinearAnalysisSegments) : arrow.segments,
-  })).filter((arrow) => arrow.segments.length);
+    return includeSharedEndpoints
+      ? { ...arrow, segments: arrow.routeSubpaths.flatMap(forwardCollinearAnalysisSegments) }
+      : arrow;
+  }).filter((arrow) => arrow.segments.length);
   const crossings = [];
   let attemptedPairs = 0;
   let attemptedSegmentPairs = 0;

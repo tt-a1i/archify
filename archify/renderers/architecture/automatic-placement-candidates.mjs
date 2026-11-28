@@ -688,6 +688,46 @@ export function* coordinatedFrameSwapCandidates(boxes, connections, frames, cros
   }
 }
 
+export function compactTerminalPlacement(boxes, connections) {
+  const incoming = new Map([...boxes.keys()].map(id => [id, 0]));
+  const outgoing = new Map([...boxes.keys()].map(id => [id, []]));
+  for (const { from, to } of connections) {
+    incoming.set(to, incoming.get(to) + 1);
+    outgoing.get(from).push(to);
+  }
+  const sources = [...boxes.values()].filter(({ id }) => incoming.get(id) === 0 && outgoing.get(id).length === 1);
+  if (sources.length < 6) return;
+  const targets = sources.map(({ id }) => boxes.get(outgoing.get(id)[0]));
+  const origin = sources[0].cx;
+  const track = targets[0].cy;
+  // A vertical spine gives a wide diagram room for one incoming source on
+  // either side of each target and keeps the terminal routes independent.
+  if (sources.some(source => source.cx !== origin)
+      || targets.some(target => target.cy !== track || target.cx <= origin)
+      || new Set(targets).size < 3) return;
+  const byTarget = new Map(targets.map(box => [box, []]));
+  for (const [index, source] of sources.entries()) byTarget.get(targets[index]).push(source);
+  const spine = [...boxes.values()].filter(({ id }) => incoming.get(id) !== 0)
+    .sort((a, b) => a.cx - b.cx);
+  if (sources.length + spine.length === boxes.size && spine.every((box, index) => box.cy === track && outgoing.get(box.id).length === (index < spine.length - 1 ? 1 : 0)
+      && outgoing.get(box.id)[0] === spine[index + 1]?.id)
+      && [...byTarget.values()].every(group => group.length <= 2)) {
+    const gap = 96;
+    const moved = new Map(boxes);
+    let rowY = 0;
+    for (const target of spine) {
+      const [left, right] = (byTarget.get(target) ?? []).sort((a, b) => a.cy - b.cy);
+      const rowHeight = Math.max(target.height, left?.height ?? 0, right?.height ?? 0);
+      const place = (box, x) => move(box, x, rowY + (rowHeight - box.height) / 2);
+      moved.set(target.id, place(target, -target.width / 2));
+      if (left) moved.set(left.id, place(left, -target.width / 2 - gap - left.width));
+      if (right) moved.set(right.id, place(right, target.width / 2 + gap));
+      rowY += rowHeight + gap;
+    }
+    return moved;
+  }
+}
+
 export function strongestLayerOrder(components, connections, frames) {
   return [true, false].flatMap(vertical => layerOrder(components, connections, frames, vertical, true))
     .sort((a, b) => b.improvement - a.improvement)[0]?.moved;
