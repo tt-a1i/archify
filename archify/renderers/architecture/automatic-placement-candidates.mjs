@@ -568,6 +568,110 @@ export function strongestLayerOrder(components, connections, frames) {
     .sort((a, b) => b.improvement - a.improvement)[0]?.moved;
 }
 
+export function* directedColumnCandidates(boxes, original, { columns, links }) {
+  const sinks = columns.at(-1).map(id => original.get(id)).sort((a, b) => a.cy - b.cy);
+  const branches = columns.at(-2).map(id => original.get(id)).sort((a, b) => a.cy - b.cy);
+  if (sinks.length < 2 || sinks.length > 5 || branches.length < 3 || branches.length > 5) return;
+  const incoming = id => links.filter(edge => edge.to === id);
+  const orders = [sinks];
+  for (let i = 1; i < sinks.length; i++) {
+    if (incoming(sinks[i - 1].id).length < 2 || incoming(sinks[i].id).length < 2) continue;
+    const swapped = [...sinks];
+    [swapped[i - 1], swapped[i]] = [swapped[i], swapped[i - 1]];
+    orders.unshift(swapped);
+  }
+  const center = (branches[0].cy + branches.at(-1).cy) / 2;
+  const middle = branches.reduce((best, box) => Math.abs(box.cy - center) < Math.abs(best.cy - center) ? box : best);
+  const centerLink = incoming(middle.id).find(({ from }) => from === columns.at(-3)[0]);
+  const centerPorts = (edge, end) => edge === centerLink ? (end === 'source' ? 'right' : 'left') : undefined;
+  const gap = Math.max(...sinks.map(box => box.height)) + 84;
+  for (const ordered of orders) {
+    const insets = ordered.some((box, index) =>
+      incoming(box.id).length === 1 && index !== (ordered.length - 1) / 2,
+    ) ? [40, 0] : [0];
+    for (const inset of insets) {
+      const moved = new Map(boxes);
+      for (const id of columns.flat()) moved.set(id, original.get(id));
+      for (const [index, box] of ordered.entries()) {
+        const offset = (index - (ordered.length - 1) / 2) * gap;
+        // Pull in singly owned satellites while leaving room for the shared
+        // sinks' side approaches in the middle of the column.
+        const trim = incoming(box.id).length === 1 ? Math.sign(offset) * inset : 0;
+        moved.set(box.id, move(box, box.x + 8, center + offset - trim - box.height / 2));
+      }
+      for (const ids of columns.slice(0, -2)) {
+        if (ids.length !== 1) continue;
+        const box = original.get(ids[0]);
+        moved.set(box.id, move(box, box.x, center - 24 - box.height / 2));
+      }
+      yield { boxes: moved, sideFor: centerPorts };
+    }
+  }
+}
+
+export function* spineShortcutCandidates({ boxes, routes, titles }, crossings) {
+  if (titles.boundaries.length) return;
+  const relations = routes.map(({ relation }) => relation);
+  const crossed = new Set(crossings.flat());
+  const outgoing = id => relations.filter(({ from }) => from === id);
+  const follows = (a, b) => a.y + a.height <= b.y && Math.abs(a.cx - b.cx) <= Math.min(a.width, b.width) / 4;
+  for (const shortcut of relations) {
+    const start = boxes.get(shortcut.from);
+    const end = boxes.get(shortcut.to);
+    if (!follows(start, end)) continue;
+    for (const step of outgoing(start.id)) {
+      const middle = boxes.get(step.to);
+      if (!follows(start, middle) || !follows(middle, end)
+          || !outgoing(middle.id).some(edge => edge.to === end.id)) continue;
+      const branches = outgoing(middle.id).filter(edge => edge.to !== end.id);
+      if (!branches.length) continue;
+      if (crossed.has(shortcut)) {
+        for (const side of ['left', 'right']) {
+          yield { boxes, sideFor: edge => edge === shortcut ? side : undefined };
+        }
+      }
+
+      const feedback = outgoing(end.id).find(edge => follows(boxes.get(edge.to), start));
+      const bypasses = branches.filter(edge => outgoing(edge.to).some(next => next.to === end.id));
+      const leaves = branches.filter(edge => !outgoing(edge.to).length);
+      const startBranches = outgoing(start.id).filter(edge => edge !== shortcut && edge !== step);
+      if (!feedback || bypasses.length !== 1 || leaves.length !== 1 || branches.length !== 2
+          || startBranches.length > 1 || startBranches.some(edge => outgoing(edge.to).length)) continue;
+      // A previous routing pass may clear the shortcut by pushing a branch
+      // into the bypass's arrival, leaving a crossing in the same corridor.
+      const bypassExit = outgoing(bypasses[0].to).find(edge => edge.to === end.id);
+      if (![shortcut, feedback, bypassExit, ...branches].some(edge => crossed.has(edge))) continue;
+      const bypass = boxes.get(bypasses[0].to);
+      const leaf = boxes.get(leaves[0].to);
+      // Put the lateral branches together and reserve the opposite side for
+      // the nested shortcut and return. At their shared card the outer
+      // return departs below the inner shortcut's arrival.
+      const direction = Math.sign(bypass.cx - middle.cx) || 1;
+      const side = direction > 0 ? 'left' : 'right';
+      const sideFor = edge => edge === shortcut || edge === feedback ? side : undefined;
+      const portOrderFor = (edge, endpoint, face) => {
+        if (face !== side) return undefined;
+        if (edge === shortcut && endpoint === 'target') return -Infinity;
+        if (edge === feedback && endpoint === 'source') return Infinity;
+      };
+      const outside = (box, gap) => middle.cx + direction * ((middle.width + box.width) / 2 + gap);
+      const put = (moved, box, cx, cy) => moved.set(box.id, move(box, cx - box.width / 2, cy - box.height / 2));
+      for (const bypassGap of [44, -44]) {
+        const moved = new Map(boxes);
+        put(moved, leaf, outside(leaf, 60), middle.cy - 12);
+        const bypassY = middle.y + middle.height + 28 + bypass.height / 2;
+        put(moved, bypass, outside(bypass, bypassGap), bypassY);
+        put(moved, end, end.cx, bypassY + (bypass.height + end.height) / 2 + 28);
+        for (const edge of startBranches) {
+          const branch = boxes.get(edge.to);
+          put(moved, branch, outside(branch, 64), start.cy + 28);
+        }
+        yield { boxes: moved, sideFor, portOrderFor };
+      }
+    }
+  }
+}
+
 export function* frameAttachmentCandidates(components, connections, frames, crossingPairs) {
   const gap = 16;
   const endpoints = new Set(crossingPairs.flatMap(pair => pair.flatMap(({ from, to }) => [from, to])));

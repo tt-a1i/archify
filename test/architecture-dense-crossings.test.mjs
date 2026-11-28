@@ -7,6 +7,8 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { compositionImbalance } from '../archify/renderers/architecture/automatic-placement-candidates.mjs';
 import { normalizeRoutePoints } from '../archify/renderers/shared/geometry.mjs';
+import { layoutReportFromSvg } from '../archify/renderers/shared/layout-report.mjs';
+import { extractCanonicalSvg } from '../archify/renderers/shared/svg-bake.mjs';
 import { denseArchitecture } from './helpers/dense-architecture.mjs';
 
 const renderer = fileURLToPath(new URL('../archify/renderers/architecture/render-architecture.mjs', import.meta.url));
@@ -116,6 +118,106 @@ test('compacting a shared sink opens a slot for a crossed leaf', t => {
   assert.equal(metrics.resolvedCrossovers + metrics.properCrossings, 0);
 });
 
+test('labeled shared targets use a compact canvas outside their common source frame', t => {
+  const wraps = ['request', 'worker'];
+  const cards = [
+    ['client', 128], ['request', 120], ['worker', 135], ['queue', 120],
+    ['records', 120], ['files', 120], ['service', 135],
+  ];
+  const diagram = renderDense(t, {
+    schema_version: 1,
+    diagram_type: 'architecture',
+    layout: { mode: 'auto' },
+    meta: { title: 'Processing runtime', output: 'chart.html', quality_profile: 'showcase' },
+    components: cards.map(([id, width]) => ({ id, label: id, type: 'backend', size: [width, 60] })),
+    boundaries: [{ kind: 'region', label: 'Runtime', wraps }],
+    connections: [
+      ['client', 'request', 'HTTP call', 'emphasis'],
+      ['request', 'queue', 'Add task', 'dashed'],
+      ['worker', 'queue', 'Take tasks', 'dashed'],
+      ['request', 'records', 'Read row'],
+      ['worker', 'records', 'Store results'],
+      ['request', 'files', 'Save files'],
+      ['worker', 'files', 'Read or write files'],
+      ['worker', 'service', 'Analyze job payload'],
+      ['request', 'service', 'Analyze cache misses'],
+    ].map(([from, to, label, variant]) => ({ from, to, label, variant })),
+  });
+  const { metrics } = diagram.check();
+  assert.equal(metrics.resolvedCrossovers + metrics.properCrossings, 0);
+  assert.equal(metrics.routesOverSuggestedBends + metrics.routesOverSuggestedStretch, 0);
+  const { viewBox: [width, height], nodes } = diagram.drawn();
+  const cardArea = nodes.reduce((area, card) => area + card.width * card.height, 0);
+  assert.ok(cardArea / (width * height) > 0.11, 'the cards should occupy more than 11% of the canvas');
+
+  const padded = renderDense(t, {
+    schema_version: 1,
+    diagram_type: 'architecture',
+    layout: { mode: 'auto' },
+    meta: { title: 'Padded processing runtime', output: 'chart.html', quality_profile: 'showcase' },
+    components: cards.map(([id, cardWidth]) => ({ id, label: id, type: 'backend', size: [cardWidth, 60] })),
+    boundaries: [{ kind: 'region', label: 'Runtime', wraps, pad: 90 }],
+    connections: [
+      ['client', 'request', 'HTTP call', 'emphasis'],
+      ['request', 'queue', 'Add task', 'dashed'],
+      ['worker', 'queue', 'Take tasks', 'dashed'],
+      ['request', 'records', 'Read row'],
+      ['worker', 'records', 'Store results'],
+      ['request', 'files', 'Save files'],
+      ['worker', 'files', 'Read or write files'],
+      ['worker', 'service', 'Analyze job payload'],
+      ['request', 'service', 'Analyze cache misses'],
+    ].map(([from, to, label, variant]) => ({ from, to, label, variant })),
+  });
+  const paddedMetrics = padded.check().metrics;
+  assert.equal(paddedMetrics.resolvedCrossovers + paddedMetrics.properCrossings, 0);
+  const { boundaries: [runtimeFrame], components: paddedNodes } = padded.layout();
+  const client = paddedNodes.find(card => card.id === 'client');
+  assert.ok(
+    client.x + client.width + 24 <= runtimeFrame.x
+      || client.x >= runtimeFrame.x + runtimeFrame.width + 24
+      || client.y + client.height + 24 <= runtimeFrame.y
+      || client.y >= runtimeFrame.y + runtimeFrame.height + 24,
+    'external entry card must stay outside the padded frame border',
+  );
+});
+
+test('a labeled forward shortcut and its return clear both branches of the request spine', t => {
+  const cards = [
+    ['server', 174], ['dispatch', 192], ['table', 192], ['register', 210],
+    ['handle', 210], ['decode', 178], ['format', 210], ['reply', 192],
+  ];
+  const diagram = renderDense(t, {
+    schema_version: 1,
+    diagram_type: 'architecture',
+    layout: { mode: 'auto' },
+    meta: { title: 'Request processing', output: 'chart.html', quality_profile: 'showcase' },
+    components: cards.map(([id, width]) => ({ id, label: id, type: 'backend', size: [width, 72] })),
+    connections: [
+      ['server', 'dispatch', 'Start HTTP', 'emphasis'],
+      ['dispatch', 'table', 'Find matching path'],
+      ['register', 'table', 'Install rules'],
+      ['dispatch', 'handle', 'Run matched handler', 'emphasis'],
+      ['handle', 'decode', 'Bind data'],
+      ['handle', 'format', 'Render now', 'emphasis'],
+      ['handle', 'reply', 'Direct write'],
+      ['dispatch', 'reply', 'Redirect canonical URL'],
+      ['format', 'reply', 'Send body', 'emphasis'],
+      ['reply', 'server', 'HTTP reply', 'emphasis'],
+    ].map(([from, to, label, variant]) => ({ from, to, label, variant })),
+  });
+  const { metrics } = diagram.check();
+  assert.equal(metrics.resolvedCrossovers + metrics.properCrossings, 0);
+  assert.equal(metrics.routesOverSuggestedBends + metrics.routesOverSuggestedStretch, 0);
+  const { nodes } = diagram.drawn();
+  const spine = ['server', 'dispatch', 'handle', 'reply'].map(id => nodes.find(card => card.id === id));
+  const verticalSpine = spine.slice(1).every((card, index) => card.y >= spine[index].y + spine[index].height)
+    && Math.max(...spine.map(card => card.x)) < Math.min(...spine.map(card => card.x + card.width));
+  const horizontalSpine = spine.slice(1).every((card, index) => card.x >= spine[index].x + spine[index].width)
+    && Math.max(...spine.map(card => card.y)) < Math.min(...spine.map(card => card.y + card.height));
+  assert.ok(verticalSpine || horizontalSpine, 'the request spine should stay aligned and ordered along one axis');
+});
+
 test('a nine-card fan-out keeps the entry above the bottom band and fills the leading region', t => {
   const cards = [
     ['client', 135], ['entry', 156], ['collect', 120], ['search', 120], ['update', 128],
@@ -143,13 +245,20 @@ test('a nine-card fan-out keeps the entry above the bottom band and fills the le
     components: cards.map(([id, width]) => ({ id, label: id, type: 'backend', size: [width, 60] })),
     connections: links.map(([from, to, label, variant]) => ({ from, to, label, variant })),
   };
-  const layout = renderDense(t, spec).layout();
-  const boxes = new Map(layout.components.map(card => [card.id, { ...card, cy: card.y + card.height / 2 }]));
+  const diagram = renderDense(t, spec);
+  const { metrics } = diagram.check();
+  assert.ok(metrics.resolvedCrossovers + metrics.properCrossings <= 1);
+  const { nodes, edges, viewBox } = diagram.drawn();
+  const boxes = new Map(nodes.map(card => [card.id, { ...card, cy: card.y + card.height / 2 }]));
+  for (const { from, to } of spec.connections) {
+    const source = boxes.get(from);
+    assert.ok(source.x + source.width <= boxes.get(to).x, `${from} must be in a column before ${to}`);
+  }
   const scene = { boxes, routes: spec.connections.map(relation => ({ relation })),
-    titles: { boundaries: [] }, viewBox: layout.viewBox };
+    titles: { boundaries: [] }, viewBox };
   assert.deepEqual(compositionImbalance(scene), { leadingVoid: 0, sunkenRoots: 0, score: 0 });
   const routePoints = (from, to) => normalizeRoutePoints(
-    layout.connections.find(conn => conn.from === from && conn.to === to).points,
+    edges.find(conn => conn.from === from && conn.to === to).points,
   );
   assert.equal(routePoints('collect', 'samples').length, 2);
   assert.equal(routePoints('update', 'history').length, 2);
@@ -184,10 +293,20 @@ function renderDense(t, spec) {
   const input = join(directory, 'input.json');
   const output = join(directory, 'chart.html');
   writeFileSync(input, JSON.stringify(spec));
+  let rendered = false;
+  const render = () => {
+    if (rendered) return;
+    run(renderer, input, output);
+    rendered = true;
+  };
   return {
     check() {
-      run(renderer, input, output);
+      render();
       return JSON.parse(run(checker, output, '--json')).composition;
+    },
+    drawn() {
+      render();
+      return layoutReportFromSvg(extractCanonicalSvg(readFileSync(output, 'utf8')), 'architecture');
     },
     layout: () => JSON.parse(run(renderer, input, '--layout-json')),
   };

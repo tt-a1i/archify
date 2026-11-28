@@ -40,6 +40,41 @@ function membersOf(items, neighbors) {
   return groups;
 }
 
+// A weak component whose original edges all run between disjoint columns
+// has a left-to-right topological order. Record it before local repairs.
+export function directedColumns(boxes, connections) {
+  const neighbors = new Map([...boxes.keys()].map(id => [id, new Set()]));
+  const incoming = new Map([...boxes.keys()].map(id => [id, []]));
+  for (const edge of connections) {
+    if (!boxes.has(edge.from) || !boxes.has(edge.to)) continue;
+    neighbors.get(edge.from).add(edge.to);
+    neighbors.get(edge.to).add(edge.from);
+    incoming.get(edge.to).push(edge);
+  }
+  const groups = [];
+  for (const ids of membersOf(boxes.keys(), neighbors)) {
+    if (ids.length < 5) continue;
+    const links = ids.flatMap(id => incoming.get(id));
+    if (links.some(({ from, to }) => boxes.get(from).x + boxes.get(from).width > boxes.get(to).x)) continue;
+    const rank = new Map();
+    const columns = [];
+    for (const id of ids.sort((a, b) => boxes.get(a).x - boxes.get(b).x)) {
+      const level = Math.max(0, ...incoming.get(id).map(({ from }) => rank.get(from) + 1));
+      rank.set(id, level);
+      (columns[level] ??= []).push(id);
+    }
+    if (columns.length < 4) continue;
+    const sources = new Set(links.map(({ from }) => from));
+    const sharedSinks = ids.flatMap(id => {
+      if (sources.has(id)) return [];
+      const parents = new Set(incoming.get(id).map(({ from }) => from));
+      return parents.size > 1 ? [{ id, parents }] : [];
+    });
+    if (sharedSinks.length) groups.push({ columns, links, sharedSinks });
+  }
+  return groups;
+}
+
 function edgePriority(edge) {
   if (edge.variant === 'emphasis') return emphasisPriority;
   if (edge.variant === 'dashed') return 0;

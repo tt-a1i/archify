@@ -168,6 +168,7 @@ export function* closeReciprocalLanes(points, otherPoints) {
 export function createArchitectureRouter(components, connections, {
   frames = [], fixedCanvas = false, automaticPlacement = false, acceptSimplification,
   readablePorts = false, spreadLanes = false, frameClearance = 0, separateRuns = false, sideFor = null,
+  portOrderFor = null,
 } = {}) {
   return createRouter(components, connections, {
     distinctAutomaticPorts: true,
@@ -179,6 +180,7 @@ export function createArchitectureRouter(components, connections, {
     frameClearance,
     separateRuns,
     sideFor,
+    portOrderFor,
     acceptSimplification,
     // Intrinsic canvases can use one outward stub without shrinking their text.
     readabilityBottomMargin: fixedCanvas ? 0 : 24,
@@ -211,6 +213,8 @@ export function createArchitectureRouter(components, connections, {
  *   endpoint side of a relationship whose author did not pin one, for a type
  *   that reads its layout on a different axis than architecture's row fan-out;
  *   an endpoint this hook leaves undefined keeps the shared inference
+ * @param {(conn: object, endpoint: 'source'|'target', side: string) => number|undefined} [options.portOrderFor]
+ *   coordinate used to sort an inferred port instead of its peer's center
  * @param {number} [options.maxPortSpacing] widest spacing the automatic port
  *   spread may use on a shared side; a type whose endpoint glyphs are taller
  *   than the default raises this so two symbols never draw over each other
@@ -258,6 +262,7 @@ export function createRouter(components, connections = [], {
   countSharedEndpointCrossings = false,
   preferReadableRoutes = false,
   sideFor = null,
+  portOrderFor = null,
   maxPortSpacing = null,
   minimumPortSpacing = 0,
   preferredCandidates = null,
@@ -934,6 +939,7 @@ export function createRouter(components, connections = [], {
   }
   const automaticPorts = automaticPortSpread(connections, components, {
     sideFor: inferredSide,
+    orderFor: portOrderFor,
     ...(maxPortSpacing === null ? {} : { maxSpacing: maxPortSpacing }),
     // Preserve the established initial placement for ordinary markers; only
     // widen groups whose arrowheads cannot fit the legacy 14px slots.
