@@ -116,6 +116,25 @@ test('main path is one row, loops arc above it and other states sit one row per 
   assert.equal((result.svg.match(/style="fill: none" stroke-width="1"/g) || []).length, 2, 'done and archived are final');
 });
 
+test('parallel backward transitions reserve enough vertical space for both notes', () => {
+  const returns = [
+    { id: 'override', from: 'review', to: 'intake', label: 'Revise', note: 'after a manual override' },
+    { id: 'reopen', from: 'review', to: 'intake', label: 'Reopen', note: 'requested by the reviewer' },
+  ];
+  const result = render(base({
+    mainPath: ['intake', 'review'],
+    states: [state('intake', 'start'), state('review')],
+    transitions: [{ from: 'intake', to: 'review' }, ...returns],
+  }));
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.check.ok, true, JSON.stringify(result.check.composition.issues));
+  const labels = edgeLabels(result.svg);
+  for (const { id, note } of returns) {
+    assert.ok(labels.find(label => label.id === id)?.markup.includes(`>${note}</text>`));
+  }
+  assert.equal(result.check.composition.metrics.resolvedCrossovers, 0);
+});
+
 test('a crowded return to the initial state leaves the branch routes clear', () => {
   const result = render(base({
     mainPath: ['queued', 'submitted', 'working', 'idle'],

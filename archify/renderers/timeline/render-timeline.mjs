@@ -11,7 +11,7 @@ import {
   writeDiagram,
 } from '../shared/cli.mjs';
 import { throwDiagnosticProblems } from '../shared/diagnostics.mjs';
-import { legendFootprint, measureLegend, resolveLegend, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
+import { legendFootprint, resolveLegend, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
 import {
   changeFrameAttrs,
   changeLegendEntries,
@@ -26,6 +26,12 @@ import {
 import { nodeTextFit } from '../shared/text-fit.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { asArray } from '../shared/geometry.mjs';
+import {
+  DECLARED_WIDE_READER_RATIO,
+  DESKTOP_READER_DIAGRAM_WIDTH,
+  MIN_PROJECTED_NODE_TEXT_PX,
+  meetsDesktopReadabilityFloor,
+} from '../shared/desktop-readability.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const layoutJsonMode = process.argv.includes('--layout-json');
@@ -41,6 +47,7 @@ const ADVANCE = nodeTextFit.widthFactor;
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
+const READER_MIN_TEXT = 7.5;
 
 const layout = {
   margin: 28,
@@ -51,11 +58,12 @@ const layout = {
   laneLabelW: asArray(tl.lanes).length
     ? Math.ceil(Math.max(88, ...tl.lanes.map((lane) => textUnits(lane.label) * 13 * nodeTextFit.widthFactor * 1.06 + 24)))
     : 0,
-  axisWidth: tl.layout?.width ?? 960,
   edgePad: 72,
   breakW: 60,
   laneGap: 10,
   lanePad: 14,
+  minimumLaneHeight: 56,
+  cardChromeHeight: 9 + 12 + 7,
   // Room between the lane's time line and the nearest card on either side,
   // which the stem crosses.
   stemGap: 16,
@@ -66,6 +74,7 @@ const layout = {
   titleFont: 12.5,
   titleLine: 15,
   timeFont: 10.5,
+  legendFont: 11,
   minTickPx: 84,
 };
 
@@ -207,61 +216,67 @@ const SEGMENT_FLOOR = 28;
 const candidates = tl.layout?.breaks === 'none' ? [] : gaps
   .filter((gap) => gap.length > 8 * medianGap && gap.length > 0.1 * span)
   .sort((a, b) => b.length - a.length)
-  .slice(0, 8);
+  .slice(0, 8)
+  .map((gap) => {
+    const label = `≈ ${approximateDuration(gap.length)}`;
+    const width = Math.max(layout.breakW, Math.ceil(textUnits(label) * 10.5 * ADVANCE + 18));
+    return { ...gap, label, width };
+  });
 
-// Reserve room for proportional time before accepting a break. If fixed-width
-// labels would exhaust the authored axis, leave shorter quiet periods on the
-// linear scale instead of collapsing all distinct instants to one position.
-const breaks = [];
-let fixedWidth = layout.edgePad * 2 + SEGMENT_FLOOR;
-for (const gap of candidates) {
-  gap.label = `≈ ${approximateDuration(gap.length)}`;
-  gap.width = Math.max(layout.breakW, Math.ceil(textUnits(gap.label) * 10.5 * ADVANCE + 18));
-  const addedWidth = gap.width + SEGMENT_FLOOR;
-  if (fixedWidth + addedWidth + layout.minTickPx > layout.axisWidth) continue;
-  breaks.push(gap);
-  fixedWidth += addedWidth;
-}
-breaks.sort((a, b) => a.from - b.from);
-
-const segments = [];
-{
-  let start = first;
-  for (const gap of breaks) {
-    segments.push({ start, end: gap.from });
-    start = gap.to;
-  }
-  segments.push({ start, end: last });
-}
-const linearTime = segments.reduce((sum, segment) => sum + (segment.end - segment.start), 0);
 const axisX0 = layout.margin + layout.laneLabelW;
-// A break is as wide as its duration label; every segment gets a small floor
-// width so a lone event between two breaks never shares their x, and the rest
-// of the axis is shared in proportion to time. Inside a segment the scale is
-// one constant, so distances there are exact.
-const drawable = layout.axisWidth - layout.edgePad * 2
-  - breaks.reduce((sum, gap) => sum + gap.width, 0) - SEGMENT_FLOOR * segments.length;
-const scale = linearTime > 0 ? Math.max(0, drawable) / linearTime : 0;
-{
-  let x = axisX0 + layout.edgePad;
-  const share = linearTime > 0 ? 0 : Math.max(0, drawable) / segments.length;
-  for (const [index, segment] of segments.entries()) {
-    const inner = (segment.end - segment.start) * scale + share;
-    segment.x0 = x + SEGMENT_FLOOR / 2 + (segment.end === segment.start ? inner / 2 : 0);
-    segment.x1 = segment.end === segment.start ? segment.x0 : segment.x0 + inner;
-    x += SEGMENT_FLOOR + inner;
-    if (index < breaks.length) {
-      breaks[index].x0 = x;
-      breaks[index].x1 = x + breaks[index].width;
-      x += breaks[index].width;
+function layoutAxis(axisWidth) {
+  // Reserve room for proportional time before accepting a break. If fixed-width
+  // labels would exhaust the authored axis, leave shorter quiet periods on the
+  // linear scale instead of collapsing all distinct instants to one position.
+  const breaks = [];
+  let fixedWidth = layout.edgePad * 2 + SEGMENT_FLOOR;
+  for (const gap of candidates) {
+    const addedWidth = gap.width + SEGMENT_FLOOR;
+    if (fixedWidth + addedWidth + layout.minTickPx > axisWidth) continue;
+    breaks.push({ ...gap });
+    fixedWidth += addedWidth;
+  }
+  breaks.sort((a, b) => a.from - b.from);
+
+  const segments = [];
+  {
+    let start = first;
+    for (const gap of breaks) {
+      segments.push({ start, end: gap.from });
+      start = gap.to;
+    }
+    segments.push({ start, end: last });
+  }
+  const linearTime = segments.reduce((sum, segment) => sum + (segment.end - segment.start), 0);
+  // A break is as wide as its duration label; every segment gets a small floor
+  // width so a lone event between two breaks never shares their x, and the rest
+  // of the axis is shared in proportion to time. Inside a segment the scale is
+  // one constant, so distances there are exact.
+  const drawable = axisWidth - layout.edgePad * 2
+    - breaks.reduce((sum, gap) => sum + gap.width, 0) - SEGMENT_FLOOR * segments.length;
+  const scale = linearTime > 0 ? Math.max(0, drawable) / linearTime : 0;
+  {
+    let x = axisX0 + layout.edgePad;
+    const share = linearTime > 0 ? 0 : Math.max(0, drawable) / segments.length;
+    for (const [index, segment] of segments.entries()) {
+      const inner = (segment.end - segment.start) * scale + share;
+      segment.x0 = x + SEGMENT_FLOOR / 2 + (segment.end === segment.start ? inner / 2 : 0);
+      segment.x1 = segment.end === segment.start ? segment.x0 : segment.x0 + inner;
+      x += SEGMENT_FLOOR + inner;
+      if (index < breaks.length) {
+        breaks[index].x0 = x;
+        breaks[index].x1 = x + breaks[index].width;
+        x += breaks[index].width;
+      }
     }
   }
-}
-const axisX1 = axisX0 + layout.axisWidth;
+  const axisX1 = axisX0 + axisWidth;
 
-function xOf(time) {
-  const segment = segments.find((candidate) => time >= candidate.start && time <= candidate.end) ?? segments[0];
-  return Math.round((segment.x0 + (time - segment.start) * scale) * 100) / 100;
+  function xOf(time) {
+    const segment = segments.find((candidate) => time >= candidate.start && time <= candidate.end) ?? segments[0];
+    return Math.round((segment.x0 + (time - segment.start) * scale) * 100) / 100;
+  }
+  return { breaks, segments, scale, axisX1, xOf };
 }
 
 // Ticks fall on the display zone's wall clock, so a +05:30 zone still ticks
@@ -285,21 +300,6 @@ function wallClockTicks(start, end, interval) {
   }
   return [...candidates].sort((left, right) => left - right);
 }
-
-const ticks = [];
-for (const segment of segments) {
-  const length = segment.end - segment.start;
-  if (length <= 0 || scale <= 0) {
-    ticks.push({ t: segment.start, x: segment.x0 });
-    continue;
-  }
-  const interval = TICKS.find((candidate) => candidate * scale >= layout.minTickPx) ?? TICKS.at(-1);
-  const before = ticks.length;
-  for (const t of wallClockTicks(segment.start, segment.end, interval)) ticks.push({ t, x: xOf(t), interval });
-  // A segment too short for a regular tick still states where it starts.
-  if (ticks.length === before) ticks.push({ t: segment.start, x: segment.x0, interval });
-}
-const tickSeconds = ticks.some((tick) => tick.interval < MINUTE);
 
 // ---- Lanes and event cards ------------------------------------------------------
 const lanes = asArray(tl.lanes).length ? tl.lanes : [{ id: '__all', label: '' }];
@@ -326,17 +326,14 @@ function wrapTitle(text, maxWidth) {
   return lines;
 }
 
-const cards = events.map((event) => {
+const measuredCards = events.map((event) => {
   const time = clockLabel(event.t);
   const padLeft = layout.cardAccent + 2;
   const natural = Math.max(textUnits(event.title) * layout.titleFont * ADVANCE * 1.05, textUnits(time) * layout.timeFont * ADVANCE);
   const width = Math.ceil(Math.min(layout.cardMaxW, natural + padLeft + layout.cardPadX));
   const lines = wrapTitle(event.title, width - padLeft - layout.cardPadX);
-  const height = 9 + 12 + lines.length * layout.titleLine + 7;
-  const x = xOf(event.t);
-  // The card is centred on its instant but never leaves the axis area.
-  const left = Math.min(Math.max(x - width / 2, axisX0 + 4), axisX1 - width - 4);
-  return { ...event, time, width, height, lines, x, left, padLeft };
+  const height = layout.cardChromeHeight + lines.length * layout.titleLine;
+  return { ...event, time, width, height, lines, padLeft };
 });
 
 // Within a lane, cards sit on either side of the lane's time line and pack
@@ -356,11 +353,33 @@ const changeReview = changeReviewFor({ nodes: events, frames: laneFrames });
 const laneRowGap = changeReview.active ? 12 : layout.rowGap;
 const laneStemGap = changeReview.active ? 18 : layout.stemGap;
 
-const laneLayout = [];
-{
+// ---- Legend ---------------------------------------------------------------------
+const KIND_TONE = { default: 'external', change: 'frontend', alert: 'security', action: 'messagebus', recovery: 'backend' };
+const kindOf = (event) => event.kind || 'default';
+const semanticLegendEntries = resolveLegend(tl.meta?.legend,
+  Object.keys(KIND_TONE).map((kind) => ({ kind, label: i18nText(locale, `legend.timeline.${kind}`), interactive: false })),
+  new Set(events.map(kindOf)))
+  .filter((entry, _, all) => all.length > 1);
+const legendEntries = [
+  ...semanticLegendEntries,
+  ...changeLegendEntries(changeReview, tl.meta?.legend, locale),
+];
+
+function placeTimeline(axisWidth) {
+  const axis = layoutAxis(axisWidth);
+  const membersByLane = new Map(lanes.map((lane) => [lane.id, []]));
+  const cards = measuredCards.map((card) => {
+    const x = axis.xOf(card.t);
+    // Centre the card on its instant, clamped to the axis area.
+    const left = Math.min(Math.max(x - card.width / 2, axisX0 + 4), axis.axisX1 - card.width - 4);
+    const placed = { ...card, x, left };
+    membersByLane.get(laneOf(card)).push(placed);
+    return placed;
+  });
+  const laneLayout = [];
   let y = layout.top + layout.axisH;
   for (const lane of lanes) {
-    const members = cards.filter((card) => laneOf(card) === lane.id);
+    const members = membersByLane.get(lane.id);
     const sides = { above: { ends: [], heights: [] }, below: { ends: [], heights: [] } };
     const fit = (side, card) => {
       const index = sides[side].ends.findIndex((end) => card.left >= end + 10);
@@ -392,32 +411,83 @@ const laneLayout = [];
       card.top = card.side === 'above' ? lineY - aboveOffset[card.row] - card.height : lineY + belowOffset[card.row];
     }
     const bottom = sides.below.heights.length ? lineY + belowOffset.at(-1) + sides.below.heights.at(-1) : lineY + 10;
-    const height = Math.max(56, bottom - y + layout.lanePad);
+    const height = Math.max(layout.minimumLaneHeight, bottom - y + layout.lanePad);
     laneLayout.push({ ...lane, y, height, lineY });
     y += height + layout.laneGap;
   }
+
+  const contentBottom = laneLayout.at(-1).y + laneLayout.at(-1).height;
+  const width = Math.ceil(axis.axisX1 + layout.margin);
+  const legendHeight = legendEntries.length
+    ? 34 + legendFootprint(legendEntries, { width: width - layout.margin * 2, fontSize: layout.legendFont }).extraHeight
+    : 0;
+  const height = Math.ceil(contentBottom + layout.margin + legendHeight);
+  return { ...axis, cards, laneLayout, contentBottom, viewBox: [width, height] };
 }
 
-// ---- Legend ---------------------------------------------------------------------
-const KIND_TONE = { default: 'external', change: 'frontend', alert: 'security', action: 'messagebus', recovery: 'backend' };
-const kindOf = (event) => event.kind || 'default';
-const semanticLegendEntries = resolveLegend(tl.meta?.legend,
-  Object.keys(KIND_TONE).map((kind) => ({ kind, label: i18nText(locale, `legend.timeline.${kind}`), interactive: false })),
-  new Set(events.map(kindOf)))
-  .filter((entry, _, all) => all.length > 1);
-const legendEntries = [
-  ...semanticLegendEntries,
-  ...changeLegendEntries(changeReview, tl.meta?.legend, locale),
-];
+function chooseTimelinePlacement() {
+  const defaultWidth = 960;
+  const initial = placeTimeline(tl.layout?.width ?? defaultWidth);
+  if (tl.layout?.width != null || meetsDesktopReadabilityFloor(initial.viewBox, layout.titleFont, READER_MIN_TEXT)) return initial;
 
-const contentBottom = laneLayout.at(-1).y + laneLayout.at(-1).height;
-const width = Math.ceil(axisX1 + layout.margin);
-const footprint = legendFootprint(legendEntries, { width: width - layout.margin * 2, fontSize: 11 });
-const height = Math.ceil(contentBottom + layout.margin + (legendEntries.length ? 34 + footprint.extraHeight : 0));
-const viewBox = [width, height];
+  const canvasOverhead = layout.margin * 2 + layout.laneLabelW;
+  const maxLegacyCanvas = DESKTOP_READER_DIAGRAM_WIDTH * layout.titleFont / MIN_PROJECTED_NODE_TEXT_PX;
+  const legacyAxisWidth = Math.min(defaultWidth - 1, Math.floor(maxLegacyCanvas - canvasOverhead));
+  const isWide = ([width, height]) => width / height >= DECLARED_WIDE_READER_RATIO;
+  const initialIsWide = isWide(initial.viewBox);
+  if (!initialIsWide && legacyAxisWidth < 420) return initial;
+
+  const { minWidth: legendMinWidth } = legendFootprint(legendEntries, { width: Infinity, fontSize: layout.legendFont });
+  const minAxisWidth = Math.max(420, legendMinWidth - layout.laneLabelW);
+
+  if (initialIsWide) {
+    // Above the legacy cap, layouts need both the wide aspect ratio and
+    // enough text at the wide Reader's viewport cap.
+    let low = Math.max(minAxisWidth, legacyAxisWidth + 1);
+    let high = defaultWidth - 1;
+    let widestReadable;
+    while (low <= high) {
+      const axisWidth = Math.floor((low + high) / 2);
+      const candidate = placeTimeline(axisWidth);
+      if (!isWide(candidate.viewBox)) {
+        low = axisWidth + 1;
+      } else if (meetsDesktopReadabilityFloor(candidate.viewBox, layout.titleFont, READER_MIN_TEXT)) {
+        widestReadable = candidate;
+        low = axisWidth + 1;
+      } else {
+        high = axisWidth - 1;
+      }
+    }
+    if (widestReadable) return widestReadable;
+  }
+
+  if (legacyAxisWidth >= minAxisWidth) {
+    const candidate = placeTimeline(legacyAxisWidth);
+    if (meetsDesktopReadabilityFloor(candidate.viewBox, layout.titleFont, READER_MIN_TEXT)) return candidate;
+  }
+  return initial;
+}
+
+const { breaks, segments, scale, axisX1, xOf, cards, laneLayout, contentBottom, viewBox } = chooseTimelinePlacement();
+const [width, height] = viewBox;
+
+const ticks = [];
+for (const segment of segments) {
+  const length = segment.end - segment.start;
+  if (length <= 0 || scale <= 0) {
+    ticks.push({ t: segment.start, x: segment.x0 });
+    continue;
+  }
+  const interval = TICKS.find((candidate) => candidate * scale >= layout.minTickPx) ?? TICKS.at(-1);
+  const before = ticks.length;
+  for (const t of wallClockTicks(segment.start, segment.end, interval)) ticks.push({ t, x: xOf(t), interval });
+  // A segment too short for a regular tick still states where it starts.
+  if (ticks.length === before) ticks.push({ t: segment.start, x: segment.x0, interval });
+}
+const tickSeconds = ticks.some((tick) => tick.interval < MINUTE);
 
 function legendLayout() {
-  return { x: layout.margin, baselineY: height - 16, width: width - layout.margin * 2, fontSize: 11, minTitleY: contentBottom + 8, diagramType: 'timeline' };
+  return { x: layout.margin, baselineY: height - 16, width: width - layout.margin * 2, fontSize: layout.legendFont, minTitleY: contentBottom + 8, diagramType: 'timeline' };
 }
 
 // ---- Rendering ------------------------------------------------------------------
@@ -535,7 +605,7 @@ function legendSwatch(entry) {
 }
 
 function renderSvg() {
-  return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(tl.meta)} data-motion-choreography="sweep" data-timeline-ui="" data-reader-fit="intrinsic-height" data-reader-min-text="7.5">
+  return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(tl.meta)} data-motion-choreography="sweep" data-timeline-ui="" data-reader-fit="intrinsic-height" data-reader-min-text="${READER_MIN_TEXT}">
 ${svgAccessibleText(tl.meta, 'timeline')}
 ${renderDefinitions(breaks.length ? `
           <pattern id="tl-break-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" class="tl-hatch" stroke-width="1"/></pattern>` : '')}

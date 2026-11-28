@@ -81,6 +81,13 @@ export function declaredWideReadabilityBudget({
   };
 }
 
+// For renderers that emit an eligible Reader fit and minimum text declaration.
+export function meetsDesktopReadabilityFloor([viewBoxWidth, viewBoxHeight], minimumSourceTextPx, requestedMinimumTextPx) {
+  const declared = declaredWideReadabilityBudget({ viewBoxWidth, viewBoxHeight, minimumSourceTextPx, requestedMinimumTextPx });
+  return declared?.hardFloorMet
+    ?? projectedNodeTextPx(minimumSourceTextPx, viewBoxWidth) >= MIN_PROJECTED_NODE_TEXT_PX;
+}
+
 // Vertical chrome that always stacks with the SVG at the 1440x900 desktop
 // viewport, measured from the delivered Viewer with the shortest one-line
 // header and no cards: body padding 12, header 39, diagram padding/border 75.

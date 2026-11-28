@@ -376,10 +376,10 @@ function layout({ spineGap, rowGap, drop, firstTrack, ports: portMode }) {
   const dx = MARGIN_X - minX;
   for (const state of states.values()) { state.x += dx; state.cx += dx; }
 
-  const arcs = assignArcLevels();
-  const maxLevel = Math.max(0, ...arcs.map((arc) => arc.level));
+  const arcs = assignArcHeights();
+  const arcRise = Math.max(0, ...arcs.map((arc) => arc.rise));
   const arcLabelReserve = arcs.some((arc) => hasLabel(arc.transition)) ? 12 : 0;
-  const spineTop = MARGIN_TOP + (maxLevel ? ARC_BASE + (maxLevel - 1) * ARC_STEP + arcLabelReserve : 0);
+  const spineTop = MARGIN_TOP + arcRise + arcLabelReserve;
 
   const ports = new Map();
   const portOf = (id, side, key) => ports.get(`${id}|${side}`)?.get(key);
@@ -538,7 +538,7 @@ function layout({ spineGap, rowGap, drop, firstTrack, ports: portMode }) {
     const { transition } = arc;
     const out = portOf(transition.from, 'top', `${arc.key}:out`).x;
     const inn = portOf(transition.to, 'top', `${arc.key}:in`).x;
-    const y = spineTop - ARC_BASE - (arc.level - 1) * ARC_STEP;
+    const y = spineTop - arc.rise;
     routes.set(transition, { points: [[out, spineTop], [out, y], [inn, y], [inn, spineTop]], segment: 1, labelMode: 'on' });
   }
   for (const run of runs) {
@@ -766,7 +766,7 @@ function placeRow(row, rowGap) {
 }
 
 // Arcs nest by span: a shorter arc stays lower; overlapping spans never share a level.
-function assignArcLevels() {
+function assignArcHeights() {
   const arcs = ofKind('arc').map((transition, index) => {
     const a = spineIndex.get(transition.from);
     const b = spineIndex.get(transition.to);
@@ -774,10 +774,13 @@ function assignArcLevels() {
   });
   const sorted = [...arcs].sort((left, right) => (left.hi - left.lo) - (right.hi - right.lo) || left.lo - right.lo || left.index - right.index);
   for (const arc of sorted) {
-    const blocking = sorted.filter((other) => other !== arc && other.level
+    const blocking = sorted.filter((other) => other.rise !== undefined
       && ((other.lo < arc.hi && arc.lo < other.hi) || (other.lo === other.hi && arc.lo < other.lo && other.lo < arc.hi)
         || (other.lo === arc.lo && other.hi === arc.hi)));
-    arc.level = 1 + Math.max(0, ...blocking.map((other) => other.level));
+    arc.labelHeight = hasLabel(arc.transition) ? labelBox(arc.transition).height : 0;
+    // Adjacent rails must clear both halves of a two-line label and note.
+    arc.rise = Math.max(ARC_BASE, ...blocking.map((other) =>
+      other.rise + Math.max(ARC_STEP, (other.labelHeight + arc.labelHeight) / 2 + 4)));
   }
   return arcs;
 }
@@ -787,7 +790,7 @@ function assignArcLevels() {
 // Nested arcs put the outer (higher) arc's port furthest out and spread evenly;
 // every other port moves toward its partner so connectors can drop straight.
 function distributePorts(ports, arcs, mode) {
-  const arcLevel = new Map(arcs.flatMap((arc) => [[`${arc.key}:out`, arc.level], [`${arc.key}:in`, arc.level]]));
+  const arcRise = new Map(arcs.flatMap((arc) => [[`${arc.key}:out`, arc.rise], [`${arc.key}:in`, arc.rise]]));
   // Lower-row tops follow the upper ports they connect to, so place them last.
   const lowerTop = ([slot]) => slot.endsWith('|top') && !onSpine(slot.split('|')[0]);
   const slots = [...ports].sort((a, b) => lowerTop(a) - lowerTop(b));
@@ -805,11 +808,11 @@ function distributePorts(ports, arcs, mode) {
       const leftDirection = Math.sign(left.otherX - state.cx);
       const rightDirection = Math.sign(right.otherX - state.cx);
       if (leftDirection !== rightDirection) return leftDirection - rightDirection;
-      const leftLevel = arcLevel.get(left.key);
-      const rightLevel = arcLevel.get(right.key);
-      if (leftLevel !== undefined && rightLevel !== undefined && leftLevel !== rightLevel) {
+      const leftRise = arcRise.get(left.key);
+      const rightRise = arcRise.get(right.key);
+      if (leftRise !== undefined && rightRise !== undefined && leftRise !== rightRise) {
         // An outer arc's riser must stay outside every inner span it rises past.
-        return leftDirection < 0 ? leftLevel - rightLevel : rightLevel - leftLevel;
+        return leftDirection < 0 ? leftRise - rightRise : rightRise - leftRise;
       }
       return left.otherX - right.otherX || left.order - right.order;
     });

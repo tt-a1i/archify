@@ -24,6 +24,7 @@ import {
 import { nodeTextFit } from '../shared/text-fit.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { asArray } from '../shared/geometry.mjs';
+import { meetsDesktopReadabilityFloor } from '../shared/desktop-readability.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const layoutJsonMode = process.argv.includes('--layout-json');
@@ -35,6 +36,7 @@ const { diagram: wf, template, outPath, sourceEvidence } = loadDiagram({
   argv: cliArgs,
 });
 const locale = wf.meta.locale;
+const READER_MIN_TEXT = 7.5;
 const unit = wf.meta.unit || 'ms';
 // The schema spells microseconds `us` for ASCII input; the canvas uses µs.
 const unitLabel = unit === 'us' ? 'µs' : unit;
@@ -49,7 +51,7 @@ const layout = {
   indent: 18,
   nameFont: 12.5,
   durationFont: 11,
-  axisWidth: wf.layout?.width ?? 760,
+  legendFont: 11,
   columnGap: 28,
   minTickPx: 80,
 };
@@ -184,21 +186,78 @@ const diffGutter = changeReview.active ? 20 : 0;
 const NAME_DOT = 14;
 const nameWidth = (row) => diffGutter + row.depth * layout.indent + NAME_DOT + textUnits(row.name) * layout.nameFont * ADVANCE * 1.04;
 const labelW = Math.ceil(Math.max(140, ...rows.map(nameWidth)));
+const LABEL_GAP = 7;
+for (const row of rows) {
+  const duration = formatDuration(row.duration);
+  row.label = row.open ? i18nText(locale, 'waterfall.incomplete', { duration }) : duration;
+  row.labelWidth = textUnits(row.label) * layout.durationFont * ADVANCE + 4;
+}
 const axisX0 = layout.margin + labelW + layout.columnGap;
-const axisX1 = axisX0 + layout.axisWidth;
-const scale = wall > 0 ? layout.axisWidth / wall : 0;
+const scaleFor = (axisWidth) => wall > 0 ? axisWidth / wall : 0;
+const timeX = (t, scale) => Math.round((axisX0 + (t - t0) * scale) * 100) / 100;
+
+// ---- Legend -----------------------------------------------------------
+// The legend names the services (when more than one does work) and any status
+// that changes a bar's paint; a single-service trace with only ok spans needs
+// no key.
+const presentStatuses = new Set(rows.map((row) => row.status));
+// Past five services the palette repeats. Services that share a colour share
+// one entry, so the key never claims a colour belongs to a single service.
+const serviceLegendEntries = [...services.reduce((byTone, service) => {
+  const tone = serviceTone(service);
+  byTone.set(tone, [...(byTone.get(tone) || []), service]);
+  return byTone;
+}, new Map())].map(([tone, owners]) => ({ kind: `service:${owners[0]}`, label: owners.join(' · '), tone, interactive: false }));
+const legendEntries = [
+  ...(wf.meta?.legend?.mode !== 'hidden' && services.length > 1 ? serviceLegendEntries : []),
+  ...resolveLegend(wf.meta?.legend, ['error', 'cancelled', 'incomplete'].map((kind) => ({ kind, label: i18nText(locale, `legend.waterfall.${kind}`), tone: STATUS_TONE[kind] ?? 'external', interactive: false })), presentStatuses),
+  ...changeLegendEntries(changeReview, wf.meta?.legend, locale),
+];
+
+const rowsTop = layout.top + layout.axisH;
+const contentBottom = rowsTop + rows.length * layout.rowH + 8;
+function measureCanvas(axisWidth) {
+  const scale = scaleFor(axisWidth);
+  const labelRight = Math.max(...rows.map(row => timeX(row.end, scale) + LABEL_GAP + row.labelWidth));
+  const axisEnd = axisX0 + axisWidth;
+  const labelRoom = Math.ceil(labelRight - axisEnd);
+  const width = Math.ceil(axisEnd + Math.max(24, labelRoom) + layout.margin);
+  const legendWidth = width - layout.margin * 2;
+  const footprint = legendFootprint(legendEntries, { width: legendWidth, fontSize: layout.legendFont });
+  const legendHeight = legendEntries.length ? 34 + footprint.extraHeight : 0;
+  const height = Math.ceil(contentBottom + layout.margin + legendHeight);
+  return { axisWidth, viewBox: [width, height], legendFits: footprint.minWidth <= legendWidth };
+}
+
+function chooseWaterfallPlacement() {
+  const defaultWidth = 760;
+  const initial = measureCanvas(wf.layout?.width ?? defaultWidth);
+  if (wf.layout?.width != null || meetsDesktopReadabilityFloor(initial.viewBox, layout.nameFont, READER_MIN_TEXT)) return initial;
+
+  // The legend can wrap and change Reader fit as the axis narrows.
+  for (let axisWidth = defaultWidth - 1; axisWidth >= 420; axisWidth -= 1) {
+    const candidate = measureCanvas(axisWidth);
+    if (!candidate.legendFits) break;
+    if (meetsDesktopReadabilityFloor(candidate.viewBox, layout.nameFont, READER_MIN_TEXT)) return candidate;
+  }
+  return initial;
+}
+
+const { axisWidth, viewBox } = chooseWaterfallPlacement();
+const [width, height] = viewBox;
+const axisX1 = axisX0 + axisWidth;
+const scale = scaleFor(axisWidth);
 if (!Number.isFinite(scale)) {
   fail('waterfall/invalid-timing', 'The recorded range cannot form a finite axis scale.',
     { path: '/spans' }, { start: t0, end: t1, wall }, ['Rescale the recorded timing and unit to a representable range.']);
   throwDiagnosticProblems('Waterfall validation failed', problems, { diagnostics: details });
 }
-const xOf = (t) => Math.round((axisX0 + (t - t0) * scale) * 100) / 100;
-const rowsTop = layout.top + layout.axisH;
+const xOf = (t) => timeX(t, scale);
 
 const NICE = [1, 2, 2.5, 5];
 const tickStep = (() => {
   if (!wall) return 1;
-  const target = (layout.minTickPx / layout.axisWidth) * wall;
+  const target = (layout.minTickPx / axisWidth) * wall;
   let magnitude = 10 ** Math.floor(Math.log10(target));
   for (;;) {
     for (const factor of NICE) if (factor * magnitude >= target) return factor * magnitude;
@@ -226,41 +285,18 @@ function timeNumber(value) {
   return Number.isFinite(rounded) ? rounded.toString() : value.toString();
 }
 
-const LABEL_GAP = 7;
 const parentIds = new Set(rows.map((row) => row.parent).filter((id) => id !== undefined));
 const placed = rows.map((row, index) => {
   const y = rowsTop + index * layout.rowH;
   const x0 = xOf(row.start);
   const x1 = xOf(row.end);
   const width = Math.max(2, x1 - x0);
-  const label = row.open ? i18nText(locale, 'waterfall.incomplete', { duration: formatDuration(row.duration) }) : formatDuration(row.duration);
-  const labelWidth = textUnits(label) * layout.durationFont * ADVANCE + 4;
   // Every duration reads at the same place, just after its bar; the canvas
   // reserves room past the axis for the widest one, so a short operation and
   // a bar that ends at the wall-clock edge are labelled the same way.
-  return { ...row, y, x0, x1, width, label, labelWidth, placement: 'after', tone: toneOf(row), parentBar: parentIds.has(row.id) };
+  return { ...row, y, x0, x1, width, placement: 'after', tone: toneOf(row), parentBar: parentIds.has(row.id) };
 });
 
-// ---- Legend & canvas -----------------------------------------------------------
-// The legend names the services (when more than one does work) and any status
-// that changes a bar's paint; a single-service trace with only ok spans needs
-// no key.
-const presentStatuses = new Set(placed.map((row) => row.status));
-// Past five services the palette repeats. Services that share a colour share
-// one entry, so the key never claims a colour belongs to a single service.
-const serviceLegendEntries = [...services.reduce((byTone, service) => {
-  const tone = serviceTone(service);
-  byTone.set(tone, [...(byTone.get(tone) || []), service]);
-  return byTone;
-}, new Map())].map(([tone, owners]) => ({ kind: `service:${owners[0]}`, label: owners.join(' · '), tone, interactive: false }));
-const legendEntries = [
-  ...(wf.meta?.legend?.mode !== 'hidden' && services.length > 1 ? serviceLegendEntries : []),
-  ...resolveLegend(wf.meta?.legend, ['error', 'cancelled', 'incomplete'].map((kind) => ({ kind, label: i18nText(locale, `legend.waterfall.${kind}`), tone: STATUS_TONE[kind] ?? 'external', interactive: false })), presentStatuses),
-  ...changeLegendEntries(changeReview, wf.meta?.legend, locale),
-];
-const contentBottom = rowsTop + placed.length * layout.rowH + 8;
-const labelRoom = Math.ceil(Math.max(...placed.map((row) => row.x1 + LABEL_GAP + row.labelWidth)) - axisX1);
-const width = Math.ceil(axisX1 + Math.max(24, labelRoom) + layout.margin);
 const axisLabels = ticks.map(tick => {
   const text = `${timeNumber(tick.t)} ${unitLabel}`;
   const halfWidth = (textUnits(text) * 10.5 * ADVANCE + 4) / 2;
@@ -289,10 +325,6 @@ for (const [index, label] of axisLabels.entries()) {
   label.visible = true;
   previousLabelRight = label.right;
 }
-const footprint = legendFootprint(legendEntries, { width: width - layout.margin * 2, fontSize: 11 });
-const height = Math.ceil(contentBottom + layout.margin + (legendEntries.length ? 34 + footprint.extraHeight : 0));
-const viewBox = [width, height];
-
 // ---- Rendering -----------------------------------------------------------------
 function renderHeader() {
   const evidence = i18nText(locale, `waterfall.evidence.${wf.meta.evidence}`);
@@ -371,7 +403,7 @@ function legendSwatch(entry) {
 const SOLID_TONES = ['frontend', 'backend', 'database', 'cloud', 'messagebus', 'security', 'external'];
 
 function renderSvg() {
-  return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(wf.meta)} data-motion-choreography="replay" data-waterfall-ui="" data-waterfall-unit="${esc(unit)}" data-reader-fit="width-first" data-reader-min-text="7.5">
+  return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(wf.meta)} data-motion-choreography="replay" data-waterfall-ui="" data-waterfall-unit="${esc(unit)}" data-reader-fit="width-first" data-reader-min-text="${READER_MIN_TEXT}">
 ${svgAccessibleText(wf.meta, 'waterfall')}
 ${renderDefinitions()}
         <style>
@@ -418,7 +450,7 @@ ${renderGuides()}
 ${placed.map(renderRow).join('\n')}
 
         <!-- Legend -->
-${legendEntries.length ? renderResolvedLegend({ entries: legendEntries, locale, layout: { x: layout.margin, baselineY: height - 16, width: width - layout.margin * 2, fontSize: 11, minTitleY: contentBottom + 8, diagramType: 'waterfall' }, renderSwatch: legendSwatch }) : ''}
+${legendEntries.length ? renderResolvedLegend({ entries: legendEntries, locale, layout: { x: layout.margin, baselineY: height - 16, width: width - layout.margin * 2, fontSize: layout.legendFont, minTitleY: contentBottom + 8, diagramType: 'waterfall' }, renderSwatch: legendSwatch }) : ''}
       </svg>`;
 }
 

@@ -1,4 +1,4 @@
-import { proposeWorkflowPlacement } from './workflow-placement-repair.mjs';
+import { cloneWorkflowForRepair, proposeWorkflowPlacement } from './workflow-placement-repair.mjs';
 import { createSpatialGrid } from '../shared/spatial-grid.mjs';
 import { shortestOrthogonalGridRoute } from '../shared/route-quality.mjs';
 import { esc, renderDefinitions, renderSemanticSigil, textUnits } from '../shared/utils.mjs';
@@ -791,10 +791,6 @@ function stableValueKey(value) {
     return `{${Object.keys(value).sort(stableCompare).map((key) => `${JSON.stringify(key)}:${stableValueKey(value[key])}`).join(',')}}`;
   }
   return JSON.stringify(value);
-}
-
-function cloneWorkflow(value) {
-  return JSON.parse(JSON.stringify(value));
 }
 
 function compareWorkflowEdges(left, right) {
@@ -1722,12 +1718,7 @@ const edgeIndexByEdge = new Map(asArray(workflow.edges).map((edge, index) => [ed
   const fixResults = new Map();
   function acceptsFix(mutator) {
     if (!discoverFixes) return false;
-    const candidate = cloneWorkflow(workflow);
-    // Migration projections carry geometry provenance outside their JSON.
-    // Keep that metadata without making ordinary authored pins sticky.
-    for (const symbol of Object.getOwnPropertySymbols(workflow)) {
-      candidate[symbol] = workflow[symbol];
-    }
+    const candidate = cloneWorkflowForRepair(workflow);
     mutator(candidate);
     const key = JSON.stringify(candidate);
     if (fixResults.has(key)) return fixResults.get(key);
@@ -6108,8 +6099,7 @@ function compileWithLayoutFeedback({ workflow, qualityProfile, sourceEvidence, d
 function compileWorkflowWithFeedback({ workflow, qualityProfile, sourceEvidence, discoverFixes = true } = {}) {
   const options = { workflow, qualityProfile, sourceEvidence, discoverFixes };
   let result = compileWithLayoutFeedback(options);
-  // Keep successful output and authored geometry exactly as before. Check the
-  // original migration policy before cloning, since its Symbol is not JSON.
+  // Keep successful output and authored geometry exactly as before.
   if (result.ok || workflow?.schema_version !== 2
     || (qualityProfile || workflow.meta?.quality_profile) !== 'showcase'
     || preservesWorkflowAbsoluteGeometry(workflow)) return result;
@@ -6147,7 +6137,7 @@ function compileWorkflowWithFeedback({ workflow, qualityProfile, sourceEvidence,
       changed = true;
     }
     if (!changed) break;
-    repairWorkflow ||= cloneWorkflow(workflow);
+    repairWorkflow ||= cloneWorkflowForRepair(workflow);
     result = compileWithLayoutFeedback({ ...options, workflow: repairWorkflow, widthOverrides });
   }
   return result;
@@ -6172,8 +6162,7 @@ function addVerifiedCrossingRepair(result, options) {
     const key = JSON.stringify(removals);
     if (!removals.length || seen.has(key)) continue;
     seen.add(key);
-    const candidate = cloneWorkflow(workflow);
-    for (const symbol of Object.getOwnPropertySymbols(workflow)) candidate[symbol] = workflow[symbol];
+    const candidate = cloneWorkflowForRepair(workflow);
     for (const { index, field } of removals) delete candidate.edges[index][field];
     const verified = withDiagnosticRecordingSuppressed(() => compileWorkflowWithFeedback({
       ...options, workflow: candidate, discoverFixes: false,
@@ -6197,10 +6186,14 @@ function addVerifiedPlacementRepair(result, options) {
     || (qualityProfile || workflow.meta?.quality_profile) !== 'showcase'
     || preservesWorkflowAbsoluteGeometry(workflow)) return result;
   const errors = result.diagnostics.filter(({ severity }) => severity !== 'warning');
-  if (!errors.length || errors.some(({ code, evidence }) =>
-    !ROUTE_ORDER_CODES.has(code) || evidence?.verifiedRepair)) return result;
+  if (!errors.length || errors.some(({ evidence }) => evidence?.verifiedRepair)) return result;
+  // Node overlaps stop validation before the routing pass, so they are
+  // reported separately from route conflicts.
+  const routeConflict = errors.every(({ code }) => ROUTE_ORDER_CODES.has(code));
+  const nodeOverlap = errors.every(({ code }) => code === 'workflow/node-overlap');
+  if (!routeConflict && !nodeOverlap) return result;
   const proposal = proposeWorkflowPlacement(workflow);
-  if (!proposal.eligible || !proposal.changes.length) return result;
+  if (!proposal.eligible || !proposal.changes.length || (nodeOverlap && proposal.rails.left)) return result;
   const verified = withDiagnosticRecordingSuppressed(() => compileWorkflowWithFeedback({
     ...options, workflow: proposal.proposed, discoverFixes: false,
   }));

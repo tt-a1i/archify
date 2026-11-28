@@ -196,3 +196,80 @@ test('waterfall: services past the five colours share a legend entry instead of 
   assert.ok(labels.includes('auth · postgres'), labels.join(' | '));
   assert.ok(labels.includes('cart'), labels.join(' | '));
 });
+
+test('waterfall: the default axis preserves a wide service legend in a standard trace', () => {
+  const diagram = {
+    schema_version: 1,
+    diagram_type: 'waterfall',
+    meta: { title: 'Many services', evidence: 'illustrative', quality_profile: 'standard' },
+    spans: Array.from({ length: 100 }, (_, index) => ({
+      id: `s${index}`,
+      name: index === 0 ? 'Downstream service operation '.repeat(5).trim() : 'Operation',
+      service: `backend-service-${String(index % 50).padStart(5, '0')}`,
+      start: 0,
+      duration: 1_000_000_000,
+    })),
+  };
+  const result = run(diagram);
+  assert.equal(result.status, 0, result.stderr);
+  const html = fs.readFileSync(result.output, 'utf8');
+  assert.equal([...html.matchAll(/data-legend-semantic-kind="service:/g)].length, 5);
+  const { axis } = layoutOf(diagram);
+  assert.equal(axis.x1 - axis.x0, 760);
+});
+
+function nestedTrace() {
+  const diagram = clone(small);
+  delete diagram.layout;
+  diagram.spans = Array.from({ length: 45 }, (_, i) => ({ id: `s${i}`, name: 'Nested service operation', start: 0, duration: 1_000_000_000, ...(i ? { parent: `s${i - 1}` } : {}) }));
+  return diagram;
+}
+
+test('waterfall: wide-reader deep names retain proportional timing and default axis', () => {
+  const diagram = nestedTrace();
+  const automatic = layoutOf(diagram);
+  assert.ok(automatic.axis.x1 - automatic.axis.x0 >= 420);
+  assert.ok(automatic.rows.every((row) => row.x0 === automatic.axis.x0 && row.x1 === automatic.axis.x1 && row.label === '1,000,000,000 ms'));
+  diagram.layout = { width: 760 };
+  const explicit = layoutOf(diagram);
+  assert.equal(explicit.axis.x1 - explicit.axis.x0, 760);
+  assert.equal(explicit.viewBox[0], automatic.viewBox[0]);
+});
+
+test('waterfall: a service legend makes a deeply nested trace use the legacy desktop budget', () => {
+  const diagram = nestedTrace();
+  diagram.spans.forEach((span, index) => { span.service = index % 2 ? 'api' : 'worker'; });
+  const result = run(diagram);
+  assert.equal(result.status, 0, result.stderr);
+  const receipt = JSON.parse(spawnSync(process.execPath, [checker, result.output], { encoding: 'utf8' }).stdout);
+  assert.equal(receipt.composition.desktopReadability.budgetBasis, 'legacy-930');
+  assert.equal(receipt.composition.desktopReadability.hardFloorMet, true);
+  const { axis } = layoutOf(diagram);
+  assert.ok(axis.x1 - axis.x0 >= 420);
+  const explicit = run({ ...diagram, layout: { width: 760 } });
+  assert.equal(explicit.status, 0, explicit.stderr);
+  const original = JSON.parse(spawnSync(process.execPath, [checker, explicit.output], { encoding: 'utf8' }).stdout);
+  assert.equal(original.composition.desktopReadability.hardFloorMet, false);
+});
+
+test('waterfall: a tall diagram with a wide name passes the desktop text floor', () => {
+  const diagram = clone(small);
+  delete diagram.layout;
+  diagram.spans = Array.from({ length: 100 }, (_, i) => ({ id: `s${i}`, name: i ? 'Operation' : 'Nested service operation '.repeat(6), start: 0, duration: 1000 }));
+  diagram.spans.push({ id: 'short', name: 'Short operation', start: 500, duration: 0.01 });
+  const report = layoutOf(diagram);
+  const short = report.rows.find((row) => row.id === 'short');
+  assert.equal(short.label, '0.01 ms');
+  assert.ok(Math.abs(short.x0 - (report.axis.x0 + 500 * report.pxPerUnit)) < 0.01);
+  assert.ok(report.ticks.length >= 2);
+  const result = run(diagram);
+  assert.equal(result.status, 0, result.stderr);
+  const receipt = JSON.parse(spawnSync(process.execPath, [checker, result.output], { encoding: 'utf8' }).stdout);
+  assert.equal(receipt.composition.desktopReadability.budgetBasis, 'legacy-930');
+  assert.equal(receipt.composition.desktopReadability.hardFloorMet, true);
+  diagram.layout = { width: 760 };
+  const explicit = run(diagram);
+  assert.equal(explicit.status, 0, explicit.stderr);
+  const original = JSON.parse(spawnSync(process.execPath, [checker, explicit.output], { encoding: 'utf8' }).stdout);
+  assert.equal(original.composition.desktopReadability.hardFloorMet, false);
+});

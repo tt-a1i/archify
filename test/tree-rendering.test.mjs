@@ -102,6 +102,88 @@ test('tree: three or more sibling leaves going down become one stacked list', ()
   assert.ok(!report.nodes.find((node) => node.id === 'r_shared').stacked);
 });
 
+test('tree: a wide parent of a leaf stack and branch clears the preceding sibling', () => {
+  const diagram = {
+    schema_version: 1, diagram_type: 'tree', meta: { title: 'Mixed branches' },
+    layout: { direction: 'down', gapX: 16 },
+    nodes: [
+      { id: 'root', label: 'Root' },
+      { id: 'prev', parent: 'root', label: 'Overview' },
+      { id: 'mixed', parent: 'root', label: 'W'.repeat(44) },
+      ...Array.from({ length: 3 }, (_, index) => ({ id: `entry${index}`, parent: 'mixed', label: `Entry ${index}` })),
+      { id: 'branch', parent: 'mixed', label: 'Other records' },
+      { id: 'child', parent: 'branch', label: 'Record' },
+    ],
+  };
+  const report = layoutOf(diagram);
+  const [, prev, mixed] = report.nodes;
+  assert.ok(mixed.x - (prev.x + prev.width) >= diagram.layout.gapX - 1,
+    `preceding node ends at ${prev.x + prev.width}, mixed parent starts at ${mixed.x}`);
+  assert.equal(report.nodes.filter(({ stacked }) => stacked).length, 3);
+  assert.deepEqual(report.edges.map(({ from, to }) => ({ from, to })),
+    diagram.nodes.slice(1).map(({ id, parent }) => ({ from: parent, to: id })));
+});
+
+test('tree: a deep rightward automatic layout can make context readable by tightening default gaps', () => {
+  const diagram = {
+    schema_version: 1, diagram_type: 'tree', meta: { title: 'Review workflow' },
+    layout: { direction: 'right' },
+    nodes: [
+      { id: 'root', label: 'Root' },
+      ...Array.from({ length: 13 }, (_, index) => ({
+        id: `step${index}`, parent: index ? `step${index - 1}` : 'root',
+        label: `Review stage ${index + 1}`, sublabel: 'A context summary',
+      })),
+    ],
+  };
+  const automatic = layoutOf(diagram);
+  const explicit = layoutOf({ ...diagram, layout: { ...diagram.layout, gapX: 48 } });
+  const authored = layoutOf({ ...diagram, meta: { ...diagram.meta, viewBox: [3000, 650] } });
+  assert.deepEqual(authored.nodes, explicit.nodes, 'an authored canvas keeps the established default spacing');
+  assert.ok(automatic.viewBox[0] < explicit.viewBox[0]);
+  // An 11px context label must project to at least 6px in the 1346px desktop SVG.
+  assert.ok(11 * 1346 / automatic.viewBox[0] >= 6);
+  assert.deepEqual(automatic.nodes.map(({ id, y, width, height }) => ({ id, y, width, height })),
+    explicit.nodes.map(({ id, y, width, height }) => ({ id, y, width, height })));
+  for (let index = 1; index < automatic.nodes.length; index++) {
+    const prior = automatic.nodes[index - 1], node = automatic.nodes[index];
+    assert.ok(node.x - prior.x - prior.width >= 24);
+  }
+});
+
+test('tree: a nine-edge rightward branch with 28 root leaves fits the legacy desktop reader', () => {
+  const diagram = {
+    schema_version: 1, diagram_type: 'tree', meta: { title: 'Review workflow' },
+    layout: { direction: 'right' },
+    nodes: [
+      { id: 'root', label: 'Root' },
+      ...Array.from({ length: 9 }, (_, index) => ({
+        id: `step${index}`, parent: index ? `step${index - 1}` : 'root',
+        label: `Stage ${index + 1}`, sublabel: 'Context',
+      })),
+      ...Array.from({ length: 28 }, (_, index) => ({
+        id: `leaf${index}`, parent: 'root', label: `Leaf ${index + 1}`,
+      })),
+    ],
+  };
+  const result = run(diagram);
+  assert.equal(result.status, 0, result.stderr);
+  const receipt = JSON.parse(spawnSync(process.execPath, [checker, result.output], { encoding: 'utf8' }).stdout);
+  assert.equal(receipt.composition.desktopReadability.budgetBasis, 'legacy-930');
+  assert.equal(receipt.composition.desktopReadability.hardFloorMet, true);
+  const { nodes } = layoutOf(diagram);
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  for (const node of nodes) {
+    if (!node.parent) continue;
+    const parent = byId.get(node.parent);
+    assert.ok(node.x - parent.x - parent.width >= 24);
+  }
+  const explicit = run({ ...diagram, layout: { ...diagram.layout, gapX: 48 } });
+  assert.equal(explicit.status, 0, explicit.stderr);
+  const original = JSON.parse(spawnSync(process.execPath, [checker, explicit.output], { encoding: 'utf8' }).stdout);
+  assert.equal(original.composition.desktopReadability.hardFloorMet, false);
+});
+
 test('tree: an automatic downward tree reuses space across generations', () => {
   const diagram = {
     schema_version: 1,

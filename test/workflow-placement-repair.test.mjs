@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { prepareDiagramBrandMarks } from '../archify/renderers/shared/brand-marks.mjs';
 import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
 
 function fixture() {
@@ -105,4 +106,80 @@ test('a proposed route repair that still fails text checks is not advertised as 
   const result = compileWorkflow({ workflow: input, qualityProfile: 'showcase' });
   assert.equal(result.ok, false);
   assert.equal(findRepair(result), undefined);
+});
+
+function applicationBranch(columns, laneIds, branches) {
+  const ids = ['submit', 'review', 'approve', 'notify', 'inspect', 'reject'];
+  return {
+    schema_version: 2, diagram_type: 'workflow',
+    meta: { title: 'Review an application', output: 'application.html', quality_profile: 'showcase' },
+    lanes: ['intake', 'review', 'notify'].map(id => ({ id, label: id })),
+    mainPath: ids.slice(0, 4),
+    nodes: ids.map((id, index) => ({
+      id, col: columns[index], lane: laneIds[index], label: id, type: 'backend', width: 100, height: 52,
+    })),
+    edges: [
+      ['submit', 'review', ''], ['review', 'approve', 'Approved'], ['approve', 'notify', ''],
+      ...branches,
+    ].map(([from, to, label]) => ({ id: `${from}-${to}`, from, to, label })),
+  };
+}
+
+const sameLaneBranches = ['intake', 'review', 'review', 'notify', 'review', 'review'];
+function nodeOverlapFixture() {
+  return applicationBranch([0, 1, 1, 2, 1, 0], [...sameLaneBranches.slice(0, -1), 'intake'], [
+    ['review', 'inspect', 'Check'], ['submit', 'reject', 'Withdrawn'],
+  ]);
+}
+
+test('a placement repair must pass the resolved brand top rail check', async () => {
+  const input = nodeOverlapFixture();
+  const repair = findRepair(compileWorkflow({ workflow: input }));
+  assert.ok(repair);
+  Object.assign(input.nodes[0], { brand: 'github', label: 'Application UI' });
+  const repaired = applyRepair(input, repair);
+  await prepareDiagramBrandMarks('workflow', input);
+  await prepareDiagramBrandMarks('workflow', repaired);
+
+  const result = compileWorkflow({ workflow: input });
+  assert.equal(result.ok, false);
+  assert.ok(result.diagnostics.some(({ code }) => code === 'workflow/node-overlap'));
+  const repairedResult = compileWorkflow({ workflow: repaired });
+  assert.equal(repairedResult.ok, false);
+  assert.ok(repairedResult.diagnostics.some(({ message }) => /brand top rail leaves 52px.*Application UI/.test(message)));
+  assert.equal(findRepair(result), undefined);
+});
+
+test('acyclic branches can receive verified placement suggestions for layout conflicts', async t => {
+  const cases = [
+    {
+      code: 'composition/proper-crossing',
+      input: applicationBranch([1, 1, 3, 4, 2, 4], sameLaneBranches, [
+        ['review', 'inspect', 'Check'], ['inspect', 'notify', 'Clear'], ['review', 'reject', 'Declined'],
+      ]),
+    },
+    {
+      code: 'composition/ambiguous-corridor',
+      input: applicationBranch([2, 3, 4, 4, 2, 1], sameLaneBranches, [
+        ['submit', 'inspect', 'Check'], ['inspect', 'approve', 'Clear'], ['review', 'reject', 'Declined'],
+      ]),
+    },
+    {
+      code: 'workflow/node-overlap',
+      input: nodeOverlapFixture(),
+    },
+  ];
+  for (const { code, input } of cases) {
+    await t.test(code, () => {
+      const original = structuredClone(input);
+      const result = compileWorkflow({ workflow: input });
+      assert.equal(result.ok, false);
+      assert.deepEqual(input, original);
+      assert.ok(result.diagnostics.some(diagnostic => diagnostic.code === code));
+      const repair = findRepair(result);
+      assert.ok(repair, JSON.stringify(result.diagnostics));
+      const repaired = compileWorkflow({ workflow: applyRepair(input, repair) });
+      assert.equal(repaired.ok, true, JSON.stringify(repaired.diagnostics));
+    });
+  }
 });

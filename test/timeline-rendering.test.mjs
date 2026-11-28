@@ -209,3 +209,57 @@ test('timeline: automatic breaks leave room for proportional time on a narrow ax
   const receipt = JSON.parse(spawnSync(process.execPath, [checker, result.output], { encoding: 'utf8' }).stdout);
   assert.equal(receipt.ok, true, JSON.stringify(receipt.checks.filter((entry) => !entry.ok)));
 });
+
+test('timeline: wide-reader lane labels keep their default axis', () => {
+  const diagram = clone(small);
+  delete diagram.layout;
+  diagram.lanes[0].label = 'Payment incident response and escalation coordination team '.repeat(2);
+  const automatic = layoutOf(diagram);
+  assert.ok(automatic.segments[0].x1 > automatic.segments[0].x0);
+  assert.ok(automatic.events.every((card, index, cards) => cards.every((other, j) => index === j || !overlap(card, other))));
+  diagram.layout = { width: 960 };
+  const explicit = layoutOf(diagram);
+  assert.equal(explicit.viewBox[0], automatic.viewBox[0]);
+});
+
+test('timeline: a tall diagram with a wide lane passes the desktop text floor', () => {
+  const diagram = clone(small);
+  delete diagram.layout;
+  diagram.lanes[0].label = 'Payment incident response and escalation coordination team '.repeat(2);
+  diagram.events = Array.from({ length: 80 }, (_, i) => ({ id: `e${i}`, at: '2026-10-01T10:00:00Z', title: `Event ${i}`, lane: 'release' }));
+  diagram.events.push({ id: 'later', at: '2026-10-01T10:10:00Z', title: 'Later', lane: 'release' });
+  const report = layoutOf(diagram);
+  assert.ok(report.events.at(-1).x > report.events[0].x);
+  assert.ok(report.ticks.length >= 2);
+  const result = run(diagram);
+  assert.equal(result.status, 0, result.stderr);
+  const receipt = JSON.parse(spawnSync(process.execPath, [checker, result.output], { encoding: 'utf8' }).stdout);
+  assert.equal(receipt.composition.desktopReadability.budgetBasis, 'legacy-930');
+  assert.equal(receipt.composition.desktopReadability.hardFloorMet, true);
+  diagram.layout = { width: 960 };
+  const explicit = run(diagram);
+  assert.equal(explicit.status, 0, explicit.stderr);
+  const original = JSON.parse(spawnSync(process.execPath, [checker, explicit.output], { encoding: 'utf8' }).stdout);
+  assert.equal(original.composition.desktopReadability.hardFloorMet, false);
+});
+
+for (const laneCount of [14, 30]) test(`timeline: ${laneCount} occupied lanes with separate events meet the desktop text floor`, () => {
+  const diagram = clone(small);
+  delete diagram.layout;
+  diagram.lanes = Array.from({ length: laneCount }, (_, i) => ({ id: `l${i}`, label: i ? `Lane ${i}` : 'Payment incident response and escalation coordination team '.repeat(2) }));
+  diagram.events = diagram.lanes.map((lane, i) => ({ id: `e${i}`, lane: lane.id, at: new Date(Date.UTC(2026, 9, 1, 0, i)).toISOString(), title: `Event ${i}` }));
+  const result = run(diagram);
+  assert.equal(result.status, 0, result.stderr);
+  const receipt = JSON.parse(spawnSync(process.execPath, [checker, result.output], { encoding: 'utf8' }).stdout);
+  assert.equal(receipt.composition.desktopReadability.budgetBasis, 'legacy-930');
+  assert.equal(receipt.composition.desktopReadability.hardFloorMet, true);
+  const automatic = layoutOf(diagram);
+  diagram.layout = { width: 960 };
+  const authored = layoutOf(diagram);
+  const automaticAxisWidth = diagram.layout.width + automatic.viewBox[0] - authored.viewBox[0];
+  assert.ok(automaticAxisWidth >= 420);
+  const explicit = run(diagram);
+  assert.equal(explicit.status, 0, explicit.stderr);
+  const original = JSON.parse(spawnSync(process.execPath, [checker, explicit.output], { encoding: 'utf8' }).stdout);
+  assert.equal(original.composition.desktopReadability.hardFloorMet, false);
+});

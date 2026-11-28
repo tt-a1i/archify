@@ -14,6 +14,7 @@ import {
 import { throwDiagnosticProblems } from '../shared/diagnostics.mjs';
 import { legendFootprint, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
 import { nodeTextFit } from '../shared/text-fit.mjs';
+import { meetsDesktopReadabilityFloor } from '../shared/desktop-readability.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { changeEdgeAttrs, changeLegendEntries, changeNodeAttrs, changeReviewFor, isChangeMarked, nodeChangeBadgePos, renderChangeBadge, renderChangeLegendSwatch } from '../shared/change-marks.mjs';
 import { asArray, roundedPath, routePointsValue } from '../shared/geometry.mjs';
@@ -31,6 +32,7 @@ const locale = tree.meta.locale;
 const direction = tree.layout?.direction === 'right' ? 'right' : 'down';
 const down = direction === 'down';
 const authoredCanvas = Array.isArray(tree.meta?.viewBox);
+const READER_MIN_TEXT = 10;
 
 const layout = {
   margin: 32,
@@ -248,17 +250,11 @@ for (const group of new Set(stackOf.values())) {
 const breadthSize = (node) => (down ? node.width : node.height);
 const depthSize = (node) => (down ? node.height : node.width);
 const breadthGap = down ? layout.gapX : layout.gapY;
-const depthGap = down ? layout.gapY : layout.gapX;
 const CENTER_SNAP = 24;
 
 const maxDepth = Math.max(...[...measured.values()].map((node) => node.depth));
 const bandSize = Array.from({ length: maxDepth + 1 }, () => 0);
 for (const node of measured.values()) if (!node.stacked) bandSize[node.depth] = Math.max(bandSize[node.depth], depthSize(node));
-const bandStart = [];
-bandSize.reduce((offset, size, depth) => {
-  bandStart[depth] = offset;
-  return offset + size + depthGap;
-}, down ? layout.top : layout.margin);
 
 // Nodes of one generation share their band's size along the depth axis (the
 // same height going down, the same width going right), so a generation reads
@@ -314,65 +310,111 @@ function measureRows(id) {
 if (compactRows) measureRows(authoredRoot.id);
 else measureSpan(authoredRoot.id);
 
-// A tall rightward tree reads as an outline. Starting each branch at its
-// first child keeps the root and first path near the start of page scroll.
-const rightWidth = bandStart.at(-1) + bandSize.at(-1) + layout.margin + layout.toggleR + 4;
-const topAligned = !down && !authoredCanvas
-  && layout.top + span.get(authoredRoot.id) + layout.margin > rightWidth;
+const edges = asArray(tree.nodes).filter((node) => node.parent !== undefined).map((node, index) => ({
+  from: node.parent,
+  to: node.id,
+  index,
+  ...(node.change === 'added' || node.change === 'removed' ? { change: node.change } : {}),
+}));
+const changeReview = changeReviewFor({ nodes: asArray(tree.nodes), edges });
+const legendEntries = changeLegendEntries(changeReview, tree.meta?.legend, locale);
 
-const placed = new Map();
-// Where a group meets its parent's crossbar: a single child at its centre, a
-// stacked run at its spine.
-const attachOf = (group) => (group.stack ? group.spine : centerOf(group.single));
-(function place(id, start) {
-  const node = measured.get(id);
-  const groups = groupsOf.get(id);
-  if (compactRows) {
-    for (const group of groups) place(group.single, start + group.offset);
-    const x = start + rowCenter.get(id) - node.width / 2;
-    placed.set(id, { ...node, x: Math.round(x), y: Math.round(bandStart[node.depth]), toggleAt: null });
-    return;
-  }
-  // A parent whose only children are one stacked run sits at the run's left
-  // edge, with the spine dropping straight out of it.
-  const onlyStack = groups.length === 1 && groups[0].stack;
-  let cursor = onlyStack ? start : start + (span.get(id) - groupsSpan(groups)) / 2;
-  for (const group of groups) {
-    if (group.stack) {
-      group.spine = cursor + group.spineOffset;
-      let y = bandStart[node.depth + 1];
-      for (const child of group.stack) {
-        const leaf = measured.get(child);
-        placed.set(child, { ...leaf, x: Math.round(cursor + group.indent), y: Math.round(y) });
-        y += leaf.height + STACK_GAP;
-      }
-    } else place(group.single, cursor);
-    cursor += groupSpan(group) + breadthGap;
-  }
-  let center = groups.length ? (attachOf(groups[0]) + attachOf(groups.at(-1))) / 2 : start + span.get(id) / 2;
-  // A middle child a few px off the midpoint would put a small jog in the
-  // stem; the parent sits exactly over it instead.
-  const half = breadthSize(node) / 2;
-  const middle = groups.slice(1, -1).map(attachOf)
-    .find((attach) => Math.abs(attach - center) < CENTER_SNAP && attach - half >= start && attach + half <= start + span.get(id));
-  if (middle !== undefined) center = middle;
-  if (topAligned && groups.length) {
-    center = Math.max(start + half, Math.min(start + span.get(id) - half, attachOf(groups[0])));
-  }
-  const breadth = onlyStack ? start : center - breadthSize(node) / 2;
-  // A row going down centres each node in its band; a column going right
-  // left-aligns them so every link into the column has the same stub.
-  const depth = bandStart[node.depth] + (down ? (bandSize[node.depth] - depthSize(node)) / 2 : 0);
-  const [x, y] = down ? [breadth, depth] : [depth, breadth];
-  placed.set(id, { ...node, x: Math.round(x), y: Math.round(y), toggleAt: onlyStack ? Math.round(groups[0].spine) : null });
-}(authoredRoot.id, down ? layout.margin : layout.top));
+function placeTree(depthGap) {
+  const bandStart = [];
+  bandSize.reduce((offset, size, depth) => {
+    bandStart[depth] = offset;
+    return offset + size + depthGap;
+  }, down ? layout.top : layout.margin);
 
-function centerOf(id) {
-  const node = placed.get(id);
-  return down ? node.x + node.width / 2 : node.y + node.height / 2;
+  function centerOf(id) {
+    const node = placed.get(id);
+    return down ? node.x + node.width / 2 : node.y + node.height / 2;
+  }
+
+  // A tall rightward tree reads as an outline. Starting each branch at its
+  // first child keeps the root and first path near the start of page scroll.
+  const rightWidth = bandStart.at(-1) + bandSize.at(-1) + layout.margin + layout.toggleR + 4;
+  const topAligned = !down && !authoredCanvas
+    && layout.top + span.get(authoredRoot.id) + layout.margin > rightWidth;
+
+  const placed = new Map();
+  // Where a group meets its parent's crossbar: a single child at its centre, a
+  // stacked run at its spine.
+  const attachOf = (group) => (group.stack ? group.spine : centerOf(group.single));
+  function place(id, start) {
+    const node = measured.get(id);
+    const groups = groupsOf.get(id);
+    if (compactRows) {
+      for (const group of groups) place(group.single, start + group.offset);
+      const x = start + rowCenter.get(id) - node.width / 2;
+      placed.set(id, { ...node, x: Math.round(x), y: Math.round(bandStart[node.depth]), toggleAt: null });
+      return;
+    }
+    // A parent whose only children are one stacked run sits at the run's left
+    // edge, with the spine dropping straight out of it.
+    const onlyStack = groups.length === 1 && groups[0].stack;
+    let cursor = onlyStack ? start : start + (span.get(id) - groupsSpan(groups)) / 2;
+    for (const group of groups) {
+      if (group.stack) {
+        group.spine = cursor + group.spineOffset;
+        let y = bandStart[node.depth + 1];
+        for (const child of group.stack) {
+          const leaf = measured.get(child);
+          placed.set(child, { ...leaf, x: Math.round(cursor + group.indent), y: Math.round(y) });
+          y += leaf.height + STACK_GAP;
+        }
+      } else place(group.single, cursor);
+      cursor += groupSpan(group) + breadthGap;
+    }
+    let center = groups.length ? (attachOf(groups[0]) + attachOf(groups.at(-1))) / 2 : start + span.get(id) / 2;
+    // A middle child a few px off the midpoint would put a small jog in the
+    // stem; the parent sits exactly over it instead.
+    const half = breadthSize(node) / 2;
+    const middle = groups.slice(1, -1).map(attachOf)
+      .find((attach) => Math.abs(attach - center) < CENTER_SNAP && attach - half >= start && attach + half <= start + span.get(id));
+    if (middle !== undefined) center = middle;
+    if (topAligned && groups.length) center = attachOf(groups[0]);
+    // A mixed leaf stack attaches at its spine, to the left of the cards. Its
+    // midpoint can pull a wide parent into the preceding sibling's span.
+    if (topAligned || down && !authoredCanvas) {
+      center = Math.max(start + half, Math.min(start + span.get(id) - half, center));
+    }
+    const breadth = onlyStack ? start : center - breadthSize(node) / 2;
+    // A row going down centres each node in its band; a column going right
+    // left-aligns them so every link into the column has the same stub.
+    const depth = bandStart[node.depth] + (down ? (bandSize[node.depth] - depthSize(node)) / 2 : 0);
+    const [x, y] = down ? [breadth, depth] : [depth, breadth];
+    placed.set(id, { ...node, x: Math.round(x), y: Math.round(y), toggleAt: onlyStack ? Math.round(groups[0].spine) : null });
+  }
+  place(authoredRoot.id, down ? layout.margin : layout.top);
+
+  const all = asArray(tree.nodes).map((node) => placed.get(node.id));
+  const toggleSpace = layout.toggleR + 4;
+  const contentBottom = Math.ceil(Math.max(...all.map((node) => node.y + node.height)) + (down ? toggleSpace : 0));
+  const width = Math.max(320, Math.ceil(Math.max(...all.map((node) => node.x + node.width)) + layout.margin + (down ? 0 : toggleSpace)));
+  const legendHeight = legendEntries.length
+    ? 34 + legendFootprint(legendEntries, { width: Math.max(1, width - layout.margin * 2), fontSize: 11 }).extraHeight
+    : 0;
+  const height = Math.max(240, Math.ceil(contentBottom + layout.margin + legendHeight));
+  return { depthGap, bandStart, placed, all, contentBottom, viewBox: authoredCanvas ? tree.meta.viewBox : [width, height] };
 }
 
-const all = asArray(tree.nodes).map((node) => placed.get(node.id));
+function chooseTreePlacement() {
+  const initial = placeTree(down ? layout.gapY : layout.gapX);
+  if (down || authoredCanvas || tree.layout?.gapX !== undefined || maxDepth === 0) return initial;
+
+  const minimumFont = Math.min(...initial.all.map((node) => node.sublabelLines.length ? layout.sublabelFont : node.labelFont));
+  if (meetsDesktopReadabilityFloor(initial.viewBox, minimumFont, READER_MIN_TEXT)) return initial;
+  // Leave enough room for the toggle and elbow. Recheck the aspect ratio at
+  // each gap because narrowing can switch the canvas to the legacy budget.
+  for (let gap = layout.gapX - 1; gap >= 24; gap -= 1) {
+    const candidate = placeTree(gap);
+    if (meetsDesktopReadabilityFloor(candidate.viewBox, minimumFont, READER_MIN_TEXT)) return candidate;
+  }
+  return initial;
+}
+
+const { depthGap, bandStart, placed, all, contentBottom, viewBox } = chooseTreePlacement();
 
 // ---- Edges ---------------------------------------------------------------------
 // One elbow per parent-child link: out of the parent's toggle side, across at
@@ -412,25 +454,9 @@ function edgePoints(parent, child) {
   return [start, [midX, start[1]], [midX, end[1]], end];
 }
 
-const edges = all.filter((node) => node.parent !== undefined).map((node, index) => ({
-  from: node.parent,
-  to: node.id,
-  index,
-  ...(node.change === 'added' || node.change === 'removed' ? { change: node.change } : {}),
-  points: edgePoints(placed.get(node.parent), node),
-}));
-
-const changeReview = changeReviewFor({ nodes: all, edges });
-const legendEntries = changeLegendEntries(changeReview, tree.meta?.legend, locale);
-const autoWidth = Math.max(320, Math.ceil(Math.max(...all.map((node) => node.x + node.width)) + layout.margin + (down ? 0 : layout.toggleR + 4)));
-const contentBottom = Math.ceil(Math.max(...all.map((node) => node.y + node.height)) + (down ? layout.toggleR + 4 : 0));
-const legendFoot = legendEntries.length
-  ? legendFootprint(legendEntries, { width: Math.max(1, (authoredCanvas ? tree.meta.viewBox[0] : autoWidth) - layout.margin * 2), fontSize: 11 })
-  : null;
-const viewBox = authoredCanvas ? tree.meta.viewBox : [
-  autoWidth,
-  Math.max(240, Math.ceil(contentBottom + layout.margin + (legendFoot ? 34 + legendFoot.extraHeight : 0))),
-];
+for (const edge of edges) {
+  edge.points = edgePoints(placed.get(edge.from), placed.get(edge.to));
+}
 
 function ancestorsOf(id) {
   const chain = [];
@@ -563,7 +589,7 @@ function renderEdge(edge) {
 }
 
 function renderSvg() {
-  const readerFit = authoredCanvas ? '' : ' data-reader-fit="intrinsic-height" data-reader-min-text="10"';
+  const readerFit = authoredCanvas ? '' : ` data-reader-fit="intrinsic-height" data-reader-min-text="${READER_MIN_TEXT}"`;
   const expandAll = esc(i18nText(locale, 'tree.expandAll'));
   return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(tree.meta)} data-tree-ui="" data-tree-direction="${direction}"${readerFit}>
 ${svgAccessibleText(tree.meta, 'tree')}

@@ -286,6 +286,32 @@ test('compact automatic sequence includes full message and segment label footpri
   }
 });
 
+test('automatic spread widens for timeline labels even when eight headings already fit', () => {
+  const messageLabel = '向清算系统返回交易状态和手续费明细并附凭证';
+  const segmentLabel = '付款确认后的余额预留与账目核对包括订单请求身份校验余额检查额度冻结重试与异常回滚支付结果发布审计记录生成以及最终向客户端返回支付凭证，并将交易结果推送到下游系统。';
+  const doc = {
+    schema_version: 1, diagram_type: 'sequence',
+    meta: { title: 'Settlement timeline', quality_profile: 'showcase' },
+    participants: Array.from({ length: 8 }, (_, index) => ({
+      id: `p${index}`, type: 'backend', label: `P${index}`, sublabel: 'Stage',
+    })),
+    messages: [{ id: 'request', from: 'p6', to: 'p7', y: 200, label: 'Process request' }],
+  };
+  const withMessage = structuredClone(doc);
+  Object.assign(withMessage.messages[0], { label: messageLabel, change: 'added' });
+  const withSegment = { ...doc, segments: [{ from: 160, to: 270, label: segmentLabel }] };
+  for (const [candidate, fullLabel] of [[withMessage, messageLabel], [withSegment, segmentLabel]]) {
+    const html = render(candidate, true);
+    const width = Number(html.match(/<svg viewBox="0 0 (\d+) /)[1]);
+    assert.ok(width > 920 && width <= 1085, `readable canvas width: ${width}`);
+    assert.ok(html.includes(fullLabel));
+    assert.match(html, /<path[^>]*d="M [\d.]+ 200 L [\d.]+ 200"/);
+    const authored = renderOutcome({ ...candidate, meta: { ...candidate.meta, viewBox: [920, 480] } }, true);
+    assert.notEqual(authored.code, 0, 'the authored canvas remains authoritative');
+    assert.match(authored.stderr, /label-canvas-containment|exceeds the segment frame/);
+  }
+});
+
 test('automatic timeline height includes late content when its legend is empty', () => {
   for (const legend of [{ mode: 'hidden' }, { entries: { default: { visible: false } } }]) {
     const doc = compactSequence();

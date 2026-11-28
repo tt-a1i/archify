@@ -43,10 +43,12 @@ export function proposeWorkflowPlacement(input) {
     components.push({ ids: component, cyclic });
   }
   const leftRail = components.some(c => c.cyclic);
-  if (!leftRail) return { eligible: false, reason: 'No return cycle connected to the main path.' };
+  if (!leftRail && !input.edges.some(e => mainIndex.has(e.from) && offIds.has(e.to))) {
+    return { eligible: false, reason: 'No branch connected to the main path.' };
+  }
   const rightRail = components.some(c => !c.cyclic && c.ids.length > 1);
   const start = leftRail ? 1 : 0, end = rightRail ? 4 : 5;
-  const proposed = structuredClone(input), moved = new Map(proposed.nodes.map(n => [n.id, n]));
+  const proposed = cloneWorkflowForRepair(input), moved = new Map(proposed.nodes.map(n => [n.id, n]));
   let col = start;
   for (let i = 0; i < main.length; i++) {
     const current = moved.get(main[i]), previous = moved.get(main[i - 1]);
@@ -91,4 +93,19 @@ export function proposeWorkflowPlacement(input) {
     if (input.nodes[i][field] !== proposed.nodes[i][field]) changes.push({op: field in input.nodes[i] ? 'replace' : 'add', path: `/nodes/${i}/${field}`, value: proposed.nodes[i][field]});
   }
   return {eligible: true, proposed, changes, components, rails: {left: leftRail, right: rightRail}};
+}
+
+export function cloneWorkflowForRepair(input) {
+  const clone = structuredClone(input);
+  const copySymbols = (original, target) => {
+    for (const symbol of Object.getOwnPropertySymbols(original)) {
+      Object.defineProperty(target, symbol, Object.getOwnPropertyDescriptor(original, symbol));
+    }
+  };
+  // Geometry provenance and resolved brand marks live outside the JSON.
+  copySymbols(input, clone);
+  for (const key of ['nodes', 'lanes', 'edges']) {
+    input[key]?.forEach((item, index) => copySymbols(item, clone[key][index]));
+  }
+  return clone;
 }

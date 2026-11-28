@@ -67,102 +67,116 @@ function legendEntries() {
 const LEGEND_CONTENT_GAP = 12;
 const LEGEND_BLOCK_HEIGHT = 86;
 
-// A renderer-sized spread canvas widens until every participant label fits,
-// but never past the width where 7px sublabels would project below the
-// desktop reading minimum; an inherently crowded row still fails below.
-const spreadParticipantWidth = (canvasWidth) => Math.max(86,
-  Math.min(190, Math.round((canvasWidth - 124) / Math.max(1, asArray(sequence.participants).length)) - 24));
-function spreadColumnGeometry(canvasWidth, width = spreadParticipantWidth(canvasWidth)) {
-  const count = Math.max(1, asArray(sequence.participants).length);
-  const span = count * width + (count - 1) * 16;
-  const margin = Math.max(40, Math.min(62, canvasWidth - 40 - span));
-  return { width, margin, gap: count > 1 ? Math.max(width + 16, (canvasWidth - 40 - margin - width) / (count - 1)) : 108 };
-}
-// Evaluate the same spread coordinates and full masks used by the renderer;
-// short participant names alone do not imply a compact timeline will fit.
-function timelineLabelsFit(canvasWidth) {
-  const { width, margin, gap } = spreadColumnGeometry(canvasWidth);
-  const centers = new Map(asArray(sequence.participants).map((participant, index) => [participant.id, margin + width / 2 + index * gap]));
-  const unitWidth = sequence.meta?.quality_profile === 'showcase' ? 6.6 : 5.2;
-  return asArray(sequence.messages).every((message) => {
-    if (!centers.has(message.from) || !centers.has(message.to)) return true;
-    const center = (centers.get(message.from) + centers.get(message.to)) / 2;
-    const halfWidth = Math.max(34, textUnits(message.label) * unitWidth + 12) / 2;
-    return center - halfWidth >= 0 && center + halfWidth <= canvasWidth;
-  }) && asArray(sequence.segments).every((segment) => 56 + Math.max(42, textUnits(segment.label) * 5.2 + 14) <= canvasWidth - 48);
-}
-const readableCanvasWidth = Math.floor(DESKTOP_READER_DIAGRAM_WIDTH * participantTextFit.sublabelPreferred / MIN_PROJECTED_NODE_TEXT_PX);
-function automaticCanvasWidth() {
-  const participantsFit = (width) => asArray(sequence.participants).every((participant) => (
-    textUnits(participant.label) * 6.8 <= width + 6
-    && (!participant.sublabel || minimumNodeTextWidth(participant.sublabel, participantTextFit.sublabelMinimum) <= availableNodeTextWidth(width))
-  ));
-  const count = Math.max(1, asArray(sequence.participants).length);
-  const columnFitMode = sequence.meta?.column_fit || 'spread';
-  if (columnFitMode !== 'spread') return 920;
-  if (participantsFit(spreadParticipantWidth(920))) {
-    // Few-participant automatic canvases: keep readable box sizes but drop the
-    // empty gutters a 920px spread leaves beside 2–3 lifelines. Authored
-    // viewBoxes and the widen-for-labels path below are unchanged.
-    if (count <= 3) {
-      for (const candidate of [560, 640, 720, 800, 920]) {
-        const box = spreadParticipantWidth(candidate);
-        const span = count * box + (count - 1) * 16;
-        if (box >= 86 && participantsFit(box) && candidate - 80 >= span && timelineLabelsFit(candidate)) return candidate;
-      }
-    }
-    return 920;
-  }
-  const needed = Math.max(...asArray(sequence.participants).map((participant) => Math.max(
-    textUnits(participant.label) * 6.8 - 6,
-    participant.sublabel ? minimumNodeTextWidth(participant.sublabel, participantTextFit.sublabelPreferred) + 86 - availableNodeTextWidth(86) : 0,
-  )));
-  return Math.min(readableCanvasWidth, Math.max(920, Math.ceil((Math.min(190, needed) + 25) * count + 124)));
-}
-const automaticWidth = sequence.meta?.viewBox ? null : automaticCanvasWidth();
-
-// Column geometry depends only on the canvas width, which is known before the
-// automatic height is: notes wrap inside lane gaps, and their wrapped height
-// feeds that automatic height.
-// `column_fit: "spread"` widens the lanes with the viewBox instead of keeping
-// the fixed 108px gap, so a wide canvas gains column distance and label room
-// rather than dead space on the right. Spread is the default on both automatic
-// and authored canvases; explicit fixed retains historical coordinates.
-const canvasWidth = sequence.meta?.viewBox?.[0] ?? automaticWidth;
+const participantList = asArray(sequence.participants);
+const participantCount = Math.max(1, participantList.length);
+const participantIndexById = new Map(participantList.map((participant, index) => [participant.id, index]));
 const columnFit = sequence.meta?.column_fit || 'spread';
-const participantCount = Math.max(1, asArray(sequence.participants).length);
-// Resolve the actual final-canvas text floor before choosing header geometry.
-// Notes and automatic height must use the resulting column gaps below.
+// Showcase is the fast-authoring default; standard retains legacy label geometry.
 const readableMessages = sequence.meta?.quality_profile === 'showcase';
 const messageUnitWidth = readableMessages ? 6.6 : 5.2;
 const messageLabelHeight = readableMessages ? 18 : 16;
-const readableAutomaticSublabel = readableMessages && automaticWidth !== null && columnFit === 'spread';
-const readableSublabelMinimum = readableAutomaticSublabel
-  ? Math.max(participantTextFit.sublabelMinimum, Math.ceil(minimumReadableSourceTextPx(canvasWidth) * 10) / 10)
-  : participantTextFit.sublabelMinimum;
+const messageLabelWidth = (message) => Math.max(34, textUnits(message.label) * messageUnitWidth + 12) + changeEdgeLabelExtraWidth(message);
+const segmentLabelWidth = (segment) => Math.max(42, textUnits(segment.label) * 5.2 + 14);
+const readableCanvasWidth = Math.floor(DESKTOP_READER_DIAGRAM_WIDTH * participantTextFit.sublabelPreferred / MIN_PROJECTED_NODE_TEXT_PX);
+
+const spreadParticipantWidth = (canvasWidth) => Math.max(86,
+  Math.min(190, Math.round((canvasWidth - 124) / participantCount) - 24));
+function spreadColumnGeometry(canvasWidth, width = spreadParticipantWidth(canvasWidth)) {
+  const span = participantCount * width + (participantCount - 1) * 16;
+  const margin = Math.max(40, Math.min(62, canvasWidth - 40 - span));
+  return { width, margin, gap: participantCount > 1
+    ? Math.max(width + 16, (canvasWidth - 40 - margin - width) / (participantCount - 1)) : 108 };
+}
+
+const readableAutomaticSublabel = readableMessages && !sequence.meta?.viewBox && columnFit === 'spread';
+function sublabelMinimumAt(canvasWidth) {
+  return readableAutomaticSublabel
+    ? Math.max(participantTextFit.sublabelMinimum, Math.ceil(minimumReadableSourceTextPx(canvasWidth) * 10) / 10)
+    : participantTextFit.sublabelMinimum;
+}
+
+function timelineLabelWidths() {
+  const messages = asArray(sequence.messages).flatMap((message) => {
+    const from = participantIndexById.get(message.from);
+    const to = participantIndexById.get(message.to);
+    return from === undefined || to === undefined || from === to ? []
+      : [{ column: (from + to) / 2, halfWidth: messageLabelWidth(message) / 2 }];
+  });
+  const minimumSegmentWidth = Math.max(0, ...asArray(sequence.segments).map((segment) => 56 + segmentLabelWidth(segment) + 48));
+  return { messages, minimumSegmentWidth };
+}
+
+function timelineLabelsFit(canvasWidth, labels, { width, margin, gap } = participantSpreadGeometry(canvasWidth)) {
+  if (labels.minimumSegmentWidth > canvasWidth) return false;
+  return labels.messages.every(({ column, halfWidth }) => {
+    const center = margin + width / 2 + column * gap;
+    return center - halfWidth >= 0 && center + halfWidth <= canvasWidth;
+  });
+}
+
+function automaticCanvasWidth() {
+  if (columnFit !== 'spread') return 920;
+  const labels = timelineLabelWidths();
+  const participantsFit = (width, minimum = participantTextFit.sublabelMinimum) => participantList.every((participant) => (
+    textUnits(participant.label) * 6.8 <= width + 6
+    && (!participant.sublabel || minimumNodeTextWidth(participant.sublabel, minimum) <= availableNodeTextWidth(width))
+  ));
+  let participantWidth = 920;
+  if (participantsFit(spreadParticipantWidth(920))) {
+    // Few participants can pack below the normal 920px canvas.
+    if (participantCount <= 3) {
+      for (const candidate of [560, 640, 720, 800, 920]) {
+        const box = spreadParticipantWidth(candidate);
+        const span = participantCount * box + (participantCount - 1) * 16;
+        if (participantsFit(box) && candidate - 80 >= span && timelineLabelsFit(candidate, labels)) return candidate;
+      }
+    }
+  } else {
+    const needed = Math.max(...participantList.map((participant) => Math.max(
+      textUnits(participant.label) * 6.8 - 6,
+      participant.sublabel ? minimumNodeTextWidth(participant.sublabel, participantTextFit.sublabelPreferred) + 86 - availableNodeTextWidth(86) : 0,
+    )));
+    participantWidth = Math.min(readableCanvasWidth, Math.max(920, Math.ceil((Math.min(190, needed) + 25) * participantCount + 124)));
+  }
+  if (timelineLabelsFit(participantWidth, labels)) return participantWidth;
+
+  // Check integer candidates within the existing readable budget. A wide
+  // timeline label alone must never make a previously fitting header fail.
+  for (let candidate = Math.max(participantWidth + 1, Math.ceil(labels.minimumSegmentWidth)); candidate <= readableCanvasWidth; candidate += 1) {
+    const geometry = participantSpreadGeometry(candidate);
+    if (geometry.margin + geometry.width / 2 + (participantCount - 1) * geometry.gap + geometry.width / 2 > candidate - 40) continue;
+    if (timelineLabelsFit(candidate, labels, geometry)
+      && participantsFit(geometry.width, sublabelMinimumAt(candidate))
+      && !participantList.some((participant) => brandTopRailProblem(participant, geometry.width, 8, 'Participant'))) return candidate;
+  }
+  return participantWidth;
+}
+const automaticWidth = sequence.meta?.viewBox ? null : automaticCanvasWidth();
+
+// Notes wrap inside the final column gaps; their wrapped height feeds the
+// automatic height. Authored canvases and fixed columns keep their geometry.
+const canvasWidth = sequence.meta?.viewBox?.[0] ?? automaticWidth;
+const readableSublabelMinimum = sublabelMinimumAt(canvasWidth);
 const readableSublabelPreferred = Math.max(participantTextFit.sublabelPreferred, readableSublabelMinimum);
 
-function participantSpreadGeometry() {
+function participantSpreadGeometry(canvasWidth) {
   const nominal = spreadColumnGeometry(canvasWidth);
-  const participants = asArray(sequence.participants);
   // Preserve every already-fitting row and all authored/fixed geometry. Only
   // a failed primary label opens this bounded use of spare horizontal room.
-  if (automaticWidth === null || columnFit !== 'spread'
-    || !participants.some((participant) => textUnits(participant.label) * 6.8 > nominal.width + 6)) return nominal;
-  const required = Math.ceil(Math.max(nominal.width, ...participants.map((participant) => Math.max(
+  if (sequence.meta?.viewBox || columnFit !== 'spread'
+    || !participantList.some((participant) => textUnits(participant.label) * 6.8 > nominal.width + 6)) return nominal;
+  const required = Math.ceil(Math.max(nominal.width, ...participantList.map((participant) => Math.max(
     textUnits(participant.label) * 6.8 - 6,
-    participant.sublabel ? minimumNodeTextWidth(participant.sublabel, readableSublabelMinimum)
+    participant.sublabel ? minimumNodeTextWidth(participant.sublabel, sublabelMinimumAt(canvasWidth))
       + nominal.width - availableNodeTextWidth(nominal.width) : 0,
   ))));
   const capacity = Math.floor(Math.min(190, (canvasWidth - 80 - (participantCount - 1) * 16) / participantCount));
-  // Keep the existing real failures if ordinary text or the brand rail cannot
-  // fit the minimum candidate. Do not clamp a demand into infeasible geometry.
-  if (required > capacity || participants.some((participant) => brandTopRailProblem(participant, required, 8, 'Participant'))) return nominal;
+  if (required > capacity || participantList.some((participant) => brandTopRailProblem(participant, required, 8, 'Participant'))) return nominal;
   return spreadColumnGeometry(canvasWidth, required);
 }
 
 const preferredSideMargin = 62;
-const spreadGeometry = participantSpreadGeometry();
+const spreadGeometry = participantSpreadGeometry(canvasWidth);
 const participantW = columnFit === 'spread' ? spreadGeometry.width : 86;
 // Narrow feasible frames can reduce the left margin, while ordinary frames
 // keep 62px. Compute card width first so this does not change its sizing rule.
@@ -175,7 +189,6 @@ const colGap = columnFit === 'spread' && participantCount > 1
   ? spreadGeometry.gap
   : 108;
 const leftX = columnFit === 'spread' ? sideMargin + participantW / 2 : sideMargin;
-const participantIndexById = new Map(asArray(sequence.participants).map((participant, index) => [participant.id, index]));
 
 function participantX(index) {
   return leftX + index * colGap;
@@ -462,7 +475,7 @@ function messageGeometry(message) {
 function messageLabelBox(message, relationIndex = null) {
   const geometry = messageGeometry(message);
   if (!geometry) return null;
-  const width = Math.max(34, textUnits(message.label) * messageUnitWidth + 12) + changeEdgeLabelExtraWidth(message);
+  const width = messageLabelWidth(message);
   return {
     relation: message,
     relationIndex,
@@ -496,7 +509,7 @@ function segmentLabelOccupants() {
 }
 
 function legacySegmentLabelBox(segment) {
-  const labelW = Math.max(42, textUnits(segment.label) * 5.2 + 14);
+  const labelW = segmentLabelWidth(segment);
   const occupied = segmentLabelOccupants();
   const label = { x: 56, y: segment.from - 22, width: labelW, height: 18 };
   for (let attempt = 0; attempt < 4; attempt += 1) {
@@ -511,7 +524,7 @@ function legacySegmentLabelBox(segment) {
   // Another segment's title normally sits on that segment's own top border,
   // so its strip is taken too.
   const otherTitles = asArray(sequence.segments).filter((other) => other !== segment)
-    .map((other) => ({ x: 56, y: other.from - 22, width: Math.max(42, textUnits(other.label) * 5.2 + 14), height: 18 }));
+    .map((other) => ({ x: 56, y: other.from - 22, width: segmentLabelWidth(other), height: 18 }));
   const inside = { x: 56, y: segment.from + 4, width: labelW, height: 18 };
   for (let attempt = 0; attempt < 4 && inside.y + inside.height <= segment.to - 2; attempt += 1) {
     if (!segmentLabelMisplaced(inside, segment)
@@ -686,8 +699,7 @@ function validateSequence() {
   }
 
   const messageList = asArray(sequence.messages);
-  const participantList = asArray(sequence.participants);
-  const participantOrder = new Map(participantList.map((p, index) => [p.id, index]));
+  const participantOrder = participantIndexById;
   for (const message of messageList) {
     const messageIndex = messageList.indexOf(message);
     for (const [field, endpoint] of [['from', 'source'], ['to', 'target']]) {
@@ -1102,7 +1114,7 @@ function messageLabel(message, x1, x2) {
   const box = messageLabelBox(message);
   const center = box ? box.x + box.width / 2 : (x1 + x2) / 2;
   const y = message.y - 10;
-  const labelW = box?.width || (Math.max(34, textUnits(message.label) * messageUnitWidth + 12) + changeEdgeLabelExtraWidth(message));
+  const labelW = box?.width || messageLabelWidth(message);
   // A colored line gets a label in the same color, as in the legend swatches.
   // Gray lines (default and return) keep the readable muted text color.
   const accent = ['emphasis', 'security', 'dashed'].includes(message.variant) ? edgeLabelAccent(message.variant) : 't-muted';
