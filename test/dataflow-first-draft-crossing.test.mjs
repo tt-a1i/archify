@@ -48,26 +48,79 @@ function properCrossings(html) {
   return crossings;
 }
 
-test('an automatic dataflow keeps a stage-skipping flow short with a verifiable crossover', () => {
+for (const [name, pin] of [['without a crossing', {}], ['with a source side pin', { fromSide: 'right' }],
+  ['with a target side pin', { toSide: 'left' }],
+  ['with an explicit zero label offset', { labelDx: 0 }]]) {
+  test(`a stage-skipping flow remains readable ${name}`, t => {
+    const diagram = JSON.parse(fs.readFileSync(fixture, 'utf8'));
+    Object.assign(diagram.flows.find(flow => flow.from === 'store' && flow.to === 'serve'), pin);
+    const result = render(diagram);
+    t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.ok(routes(result.html).length >= diagram.flows.length);
+    const lookup = routes(result.html).find(route => route.from === 'store' && route.to === 'serve');
+    const length = lookup.points.slice(1).reduce((total, point, index) => total
+      + Math.abs(point[0] - lookup.points[index][0]) + Math.abs(point[1] - lookup.points[index][1]), 0);
+    const direct = Math.abs(lookup.points.at(-1)[0] - lookup.points[0][0])
+      + Math.abs(lookup.points.at(-1)[1] - lookup.points[0][1]);
+    assert.ok(length <= direct * 1.35, `lookup detour is ${length / direct} times its direct distance`);
+    assert.ok(lookup.points.length <= 4, 'lookup should not take a four-bend perimeter detour');
+    const checked = spawnSync(process.execPath, [cli, 'check', result.output, '--json'], { encoding: 'utf8' });
+    assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+    const metrics = JSON.parse(checked.stdout).composition.metrics;
+    assert.equal(metrics.properCrossings, 0);
+    if (pin.fromSide || pin.toSide) {
+      const from = pin.fromSide !== undefined;
+      const nodeId = from ? lookup.from : lookup.to;
+      const nodeRect = result.html.match(new RegExp(`data-node-id="${nodeId}"[^>]*>[\\s\\S]*?<rect\\b[^>]*>`));
+      assert.ok(nodeRect, `the ${nodeId} node is drawn`);
+      const { x, width } = attrs(nodeRect[0]);
+      assert.equal(lookup.points.at(from ? 0 : -1)[0], Number(x) + (from ? Number(width) : 0),
+        `the lookup uses the authored ${pin.fromSide || pin.toSide} side of ${nodeId}`);
+    } else if (pin.labelDx === 0) {
+      const label = result.html.match(/<text\b[^>]*>online lookup<\/text>/);
+      assert.ok(label, 'the lookup label is drawn');
+      const { x, y } = attrs(label[0]);
+      const [a, b] = lookup.points.slice(lookup.points.length === 2 ? 0 : 1);
+      const baseY = lookup.points.length === 2 ? a[1] : (a[1] + b[1]) / 2;
+      assert.deepEqual([Number(x), Number(y)], [(a[0] + b[0]) / 2, baseY - 10],
+        'the lookup keeps the authored zero-offset label anchor');
+    } else {
+      assert.equal(metrics.resolvedCrossovers, 0, 'the automatic choice fits a clear short route');
+      const [start, lowerStart, lowerEnd, end] = lookup.points;
+      assert.equal(start[0], lowerStart[0]);
+      assert.equal(end[0], lowerEnd[0]);
+      assert.equal(lowerStart[1], lowerEnd[1]);
+      assert.ok(lowerStart[1] > Math.max(start[1], end[1]), 'the route leaves and enters from below');
+    }
+    assert.equal(properCrossings(result.html).length, metrics.resolvedCrossovers);
+    const validation = spawnSync(process.execPath, [cli, 'validate', 'dataflow', result.input, '--quality', 'showcase', '--json'], { encoding: 'utf8' });
+    assert.equal(validation.status, 0, validation.stdout + validation.stderr);
+  });
+}
+
+test('a lookup bypass cannot cross an authored straight run at a redundant waypoint', t => {
   const diagram = JSON.parse(fs.readFileSync(fixture, 'utf8'));
+  diagram.nodes.push({ id: 'archive', type: 'database', label: 'Archive', stage: 0, row: 4 });
+  const waypoint = [530, 552];
+  diagram.flows.push({
+    from: 'registry', to: 'archive', label: 'archive', labelSegment: 2,
+    fromSide: 'bottom', toSide: 'right', via: [waypoint, [530, 613]],
+  });
   const result = render(diagram);
+  t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.ok(routes(result.html).length >= diagram.flows.length);
-  const lookup = routes(result.html).find(route => route.from === 'store' && route.to === 'serve');
-  const length = lookup.points.slice(1).reduce((total, point, index) => total
-    + Math.abs(point[0] - lookup.points[index][0]) + Math.abs(point[1] - lookup.points[index][1]), 0);
-  const direct = Math.abs(lookup.points.at(-1)[0] - lookup.points[0][0])
-    + Math.abs(lookup.points.at(-1)[1] - lookup.points[0][1]);
-  assert.ok(length <= direct * 1.35, `lookup detour is ${length / direct} times its direct distance`);
-  assert.ok(lookup.points.length <= 4, 'lookup should not take a four-bend perimeter detour');
-  const checked = spawnSync(process.execPath, [cli, 'check', result.output, '--json'], { encoding: 'utf8' });
-  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
-  const metrics = JSON.parse(checked.stdout).composition.metrics;
-  assert.equal(metrics.properCrossings, 0);
-  assert.ok(metrics.resolvedCrossovers > 0, 'the crossing needs actual matching halo geometry');
-  assert.equal(properCrossings(result.html).length, metrics.resolvedCrossovers);
-  const validation = spawnSync(process.execPath, [cli, 'validate', 'dataflow', result.input, '--quality', 'showcase', '--json'], { encoding: 'utf8' });
-  assert.equal(validation.status, 0, validation.stdout + validation.stderr);
+  const rendered = routes(result.html);
+  const pinned = rendered.find(route => route.from === 'registry' && route.to === 'archive');
+  const lookup = rendered.find(route => route.from === 'store' && route.to === 'serve');
+  const [start, interior, turn] = pinned.points;
+  assert.deepEqual(interior, waypoint);
+  assert.equal(start[0], interior[0]);
+  assert.equal(turn[0], interior[0]);
+  assert.ok(start[1] < interior[1] && interior[1] < turn[1], 'the waypoint is inside the straight run');
+  assert.ok(lookup.points.slice(1).every((end, i) => !properSegmentIntersection(
+    lookup.points[i], end, start, turn,
+  )), 'the lookup must avoid the pinned straight run, which cannot use a crossover halo');
 });
 
 test('automatic crossing optimization does not replace a readable port bridge with a micro jog', t => {

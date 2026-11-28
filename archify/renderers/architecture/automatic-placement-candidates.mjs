@@ -3,12 +3,20 @@ import { analyzeSvgPath } from '../shared/svg-path-analysis.mjs';
 import { prepareCrossingPath, visibleCrossings } from '../shared/route-crossings.mjs';
 import { facingPortCorridor, horizontalLabelClearance, READABLE_PORT_GAP } from './routing.mjs';
 
-export function measuredCrossingPairs(routes) {
+export function measuredCrossingPairs(routes, { countAll = false } = {}) {
   const paths = routes.map(({ d }) => analyzeSvgPath(d).subpaths
     .map(({ commands }) => prepareCrossingPath(commands)));
-  return routes.flatMap(({ relation }, index) => routes.slice(index + 1).flatMap(({ relation: other }, offset) =>
-    paths[index].some(a => paths[index + offset + 1].some(b => visibleCrossings(a, b, 1).length))
-      ? [[relation, other]] : []));
+  return routes.flatMap(({ relation }, index) => routes.slice(index + 1).flatMap(({ relation: other }, offset) => {
+    const otherPaths = paths[index + offset + 1];
+    let count = 0;
+    for (const a of paths[index]) {
+      for (const b of otherPaths) {
+        count += visibleCrossings(a, b, countAll ? Infinity : 1).length;
+        if (count && !countAll) return [[relation, other]];
+      }
+    }
+    return count ? [[relation, other, count]] : [];
+  }));
 }
 
 function move(box, x, y) {
@@ -1463,6 +1471,58 @@ export function* dualHubBipartiteCandidates({ boxes, routes, titles }) {
         yield { boxes: moved };
       }
       return;
+    }
+  }
+}
+
+export function* authoredFacePlacementCandidates({ boxes, routes }) {
+  const degree = new Map();
+  for (const { relation: { from, to } } of routes) {
+    degree.set(from, (degree.get(from) ?? 0) + 1);
+    degree.set(to, (degree.get(to) ?? 0) + 1);
+  }
+  for (const { relation, points } of routes) {
+    const { from, to, fromSide, toSide } = relation;
+    const fromBox = boxes.get(from);
+    const toBox = boxes.get(to);
+    if (from === to || normalizeRoutePoints(points).length <= 4
+        || ![fromSide, toSide].every(side => lateralSide(side) || verticalSide(side))) continue;
+    const horizontalFrom = lateralSide(fromSide);
+    if (horizontalFrom === lateralSide(toSide)) {
+      if (fromSide === toSide) continue;
+      // If two opposing faces point away from the other box, move only an
+      // unshared terminal onto the side its peer's port actually faces.
+      const axis = horizontalFrom ? 'x' : 'y';
+      const size = horizontalFrom ? 'width' : 'height';
+      const center = horizontalFrom ? 'cx' : 'cy';
+      const direction = fromSide === 'right' || fromSide === 'bottom' ? 1 : -1;
+      if ((toBox[center] - fromBox[center]) * direction >= 0) continue;
+      const gap = horizontalFrom ? Math.max(92, horizontalLabelClearance(relation)) : 96;
+      for (const [box, peer, sign] of [[toBox, fromBox, direction], [fromBox, toBox, -direction]]) {
+        if (degree.get(box.id) !== 1) continue;
+        const position = sign > 0 ? peer[axis] + peer[size] + gap : peer[axis] - box[size] - gap;
+        const moved = new Map(boxes).set(box.id, move(box,
+          horizontalFrom ? position : box.x, horizontalFrom ? box.y : position));
+        if (cardsHaveClearance(moved)) yield moved;
+      }
+    } else {
+      const horizontal = horizontalFrom ? fromBox : toBox;
+      const vertical = horizontalFrom ? toBox : fromBox;
+      const verticalSign = (horizontalFrom ? toSide : fromSide) === 'bottom' ? 1 : -1;
+      const horizontalSign = (horizontalFrom ? fromSide : toSide) === 'right' ? 1 : -1;
+      // A one-corner route needs a clear line along both authored faces.
+      const edgeY = verticalSign > 0 ? vertical.y + vertical.height : vertical.y;
+      const targetY = edgeY + verticalSign * 24 - horizontal.height / 2;
+      const y = verticalSign * (horizontal.cy - edgeY) >= 24 ? horizontal.y : targetY;
+      const edgeX = horizontalSign > 0 ? vertical.x : vertical.x + vertical.width;
+      const labelGap = Math.max(24, horizontalLabelClearance(relation));
+      const x = gap => horizontalSign > 0 ? edgeX - horizontal.width - gap : edgeX + gap;
+      for (const movedX of new Set([x(labelGap), x(24), horizontal.x])) {
+        if (horizontalSign * (vertical.cx - (movedX + horizontal.width / 2)) <= 0
+            || (movedX === horizontal.x && y === horizontal.y)) continue;
+        const moved = new Map(boxes).set(horizontal.id, move(horizontal, movedX, y));
+        if (cardsHaveClearance(moved)) yield moved;
+      }
     }
   }
 }

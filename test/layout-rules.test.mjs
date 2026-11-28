@@ -2204,3 +2204,146 @@ test('sequence: segment label boundary containment within canvas vs segment fram
 });
 
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
+
+function assertRepairMaskFits(result, bottom) {
+  const html = fs.readFileSync(result.outPath, 'utf8');
+  const mask = html.match(/<g\b[^>]*data-edge-id="label"[^>]*>\s*<rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"/);
+  assert.ok(mask, 'the repaired relationship label has a visible mask');
+  const [x, y, width, height] = mask.slice(1).map(Number);
+  assert.ok(x >= 0 && x + width <= 800 && y >= 0 && y + height <= bottom,
+    'the complete mask is inside the canvas and above the next box');
+}
+
+test('class: obstacle hints keep label masks inside the canvas and clear of marker and type boxes', () => {
+  const type = (id, pos, width = 120) => ({ id, label: id, kind: 'class', pos, width });
+  const diagram = {
+    schema_version: 1,
+    diagram_type: 'class',
+    meta: { title: 'Label repair', quality_profile: 'showcase', viewBox: [800, 500] },
+    types: [type('a', [40, 40]), type('b', [300, 40]), type('right', [610, 230], 160), type('top', [630, 100])],
+    relationships: [
+      { id: 'label', from: 'a', to: 'b', kind: 'association', label: '1234567890123456', labelAt: [760, 250] },
+      { id: 'glyph', from: 'top', to: 'right', kind: 'inheritance' },
+    ],
+  };
+  const failure = render('class', diagram);
+  assert.notEqual(failure.code, 0);
+  assert.match(failure.stderr, /overlaps type "right"/);
+  assert.deepEqual(suggestedLabelAts(failure.stderr), [[747, 278]]);
+  const applied = structuredClone(diagram);
+  applied.relationships[0].labelAt = [747, 278];
+  const repaired = render('class', applied);
+  assert.equal(repaired.code, 0, repaired.stderr);
+
+  diagram.types.push(type('below', [610, 281], 160));
+  const blocked = render('class', diagram);
+  assert.match(blocked.stderr, /no placement directly above or below "right" stays clear inside the 800x500 viewBox/);
+  assert.deepEqual(suggestedLabelAts(blocked.stderr), []);
+
+  // The integer anchor clears the lower type, but rounding the replacement
+  // offset lands a quarter pixel lower than that anchor.
+  diagram.types[0].pos[1] = 40.25;
+  diagram.types[1].pos[1] = 40.25;
+  diagram.types.at(-1).pos[1] = 282.125;
+  delete diagram.relationships[0].labelAt;
+  Object.assign(diagram.relationships[0], { labelDx: 530.125, labelDy: 198.875 });
+  const fractional = render('class', diagram);
+  assert.match(fractional.stderr, /overlaps type "right"/);
+  assert.deepEqual(suggestedLabelAts(fractional.stderr), [[747, 278]]);
+  assert.doesNotMatch(fractional.stderr, /or set labelD[xy]/);
+  diagram.relationships[0].labelAt = [747, 278];
+  const repairedFractional = render('class', diagram);
+  assert.equal(repairedFractional.code, 0, repairedFractional.stderr);
+  assertRepairMaskFits(repairedFractional, diagram.types.at(-1).pos[1]);
+
+  // Without the neighbor, the same rounded replacement is valid and offered.
+  diagram.types.pop();
+  delete diagram.relationships[0].labelAt;
+  const clear = render('class', diagram);
+  assert.match(clear.stderr, /or set labelDx 517 with labelDy 227/);
+  Object.assign(diagram.relationships[0], { labelDx: 517, labelDy: 227 });
+  const repairedRelative = render('class', diagram);
+  assert.equal(repairedRelative.code, 0, repairedRelative.stderr);
+});
+
+test('class: an incoming composition leaves a clear label repair above its target', () => {
+  const type = (id, pos, width = 120) => ({ id, label: id, kind: 'class', pos, width });
+  const diagram = {
+    schema_version: 1,
+    diagram_type: 'class',
+    meta: { title: 'Label repair by a composition target', quality_profile: 'showcase', viewBox: [800, 500] },
+    types: [type('a', [40, 40]), type('b', [300, 40]), type('right', [610, 230], 160),
+      type('top', [630, 100]), type('below', [610, 281], 160)],
+    relationships: [
+      { id: 'label', from: 'a', to: 'b', kind: 'association', label: 'owns', labelAt: [716, 250] },
+      { id: 'glyph', from: 'top', to: 'right', kind: 'composition' },
+    ],
+  };
+  const failure = render('class', diagram);
+  assert.notEqual(failure.code, 0);
+  assert.match(failure.stderr, /overlaps type "right"/);
+  const suggestions = suggestedLabelAts(failure.stderr);
+  assert.deepEqual(suggestions, [[716, 222]]);
+  diagram.relationships[0].labelAt = suggestions[0];
+  const repaired = validateCli('class', diagram);
+  assert.equal(repaired.code, 0, JSON.stringify(repaired.result));
+});
+
+test('ERD: obstacle hints keep label masks inside the canvas and clear of domain captions and other tables', () => {
+  const table = (id, placement) => ({
+    id, label: id, width: 120, ...placement,
+    attributes: [{ name: 'id', type: 'int', key: 'pk' }],
+  });
+  const diagram = {
+    schema_version: 1,
+    diagram_type: 'erd',
+    meta: { title: 'Label repair', quality_profile: 'showcase', viewBox: [800, 500] },
+    layout: { mode: 'grid', gapX: 100, gapY: 80 },
+    entities: [
+      table('a', { row: 0, col: 0 }),
+      table('b', { row: 0, col: 1 }),
+      table('right', { row: 1, col: 2, width: 160, tag: 'A long caption for the right box' }),
+    ],
+    relationships: [{
+      id: 'label', from: 'a', to: 'b', label: '1234567890'.repeat(6),
+      labelAt: [750, 200], fromCardinality: 'many', toCardinality: 'one',
+    }],
+  };
+  const failure = render('erd', diagram);
+  assert.notEqual(failure.code, 0);
+  assert.match(failure.stderr, /overlaps entity "right"/);
+  assert.deepEqual(suggestedLabelAts(failure.stderr), [[627, 246]]);
+  const applied = structuredClone(diagram);
+  applied.relationships[0].labelAt = [627, 246];
+  const repaired = render('erd', applied);
+  assert.equal(repaired.code, 0, repaired.stderr);
+
+  diagram.entities.push(table('below', { pos: [600, 249] }));
+  const blocked = render('erd', diagram);
+  assert.match(blocked.stderr, /no placement directly above or below "right" stays clear inside the 800x500 viewBox/);
+  assert.deepEqual(suggestedLabelAts(blocked.stderr), []);
+
+  // The rounded relative form lands at y=246.25, even though the measured
+  // free slot under the named entity ends at a y=246.125 anchor.
+  diagram.layout.origin = [32, 40.25];
+  diagram.entities.at(-1).pos[1] = 250.125;
+  delete diagram.relationships[0].labelAt;
+  Object.assign(diagram.relationships[0], { labelDx: 548.125, labelDy: 141.875 });
+  const fractional = render('erd', diagram);
+  assert.match(fractional.stderr, /overlaps entity "right"/);
+  assert.deepEqual(suggestedLabelAts(fractional.stderr), [[627, 246]]);
+  assert.doesNotMatch(fractional.stderr, /or set labelD[xy]/);
+  diagram.relationships[0].labelAt = [627, 246];
+  const repairedFractional = render('erd', diagram);
+  assert.equal(repairedFractional.code, 0, repairedFractional.stderr);
+  assertRepairMaskFits(repairedFractional, diagram.entities.at(-1).pos[1]);
+
+  // Without the neighbor, the same rounded replacement is valid and offered.
+  diagram.entities.pop();
+  delete diagram.relationships[0].labelAt;
+  const clear = render('erd', diagram);
+  assert.match(clear.stderr, /or set labelDx 425 with labelDy 188/);
+  Object.assign(diagram.relationships[0], { labelDx: 425, labelDy: 188 });
+  const repairedRelative = render('erd', diagram);
+  assert.equal(repairedRelative.code, 0, repairedRelative.stderr);
+});

@@ -840,6 +840,17 @@ test('a vertical label keeps clear of another flow leaving the same node', t => 
   assert.ok(points.slice(1).every((end, index) => segmentRectClearanceWithin(
     { start: points[index], end }, { x, y, width, height }, 4) + 0.0001 >= 4),
   'the complete label must not mask the neighbouring relationship');
+  assert.equal(points.length, 4, 'the side bypass reaches the later row in two bends');
+  const [, railStart, railEnd] = points;
+  assert.equal(railStart[0], railEnd[0], 'the bypass uses a vertical rail');
+
+  diagram.flows.find(flow => flow.id === 'f4').width = 16;
+  const thick = renderedFootprint(t, diagram);
+  const target = verticalChannelPaths(thick.html).f4;
+  if (target.length === 4 && target[1][0] === target[2][0]) {
+    assert.ok(Math.abs(target[2][0] - target[3][0]) > 16,
+      'a 16px stroke and its arrowhead cannot use the narrow side bypass');
+  }
 });
 
 test('a crowded exit label and its blocking corridors settle together without dropping content', t => {

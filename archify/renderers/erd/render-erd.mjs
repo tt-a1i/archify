@@ -1544,10 +1544,14 @@ function validateEr({ pathFor, inferredSides, connectionEndpointSide, erLabelPoi
       ly,
     });
   }
+  const labelObstacles = [...entities.values(), ...domainCaptions];
   for (const rect of labelRects) {
     for (const entity of entities.values()) {
       if (!rectsOverlap(rect, entity, -2)) continue;
-      problems.push(`Label "${rect.label}" overlaps entity "${entity.id}" — adjust labelDx/labelDy/labelSegment or set labelAt.\n${suggestLabelObstacleFix(rect, rect.lx, rect.ly, entity, 'entity')}`);
+      const hint = suggestLabelObstacleFix(rect, rect.lx, rect.ly, entity, 'entity', viewBox, labelObstacles, {
+        strictObstacles: true,
+      });
+      problems.push(`Label "${rect.label}" overlaps entity "${entity.id}" — adjust labelDx/labelDy/labelSegment or set labelAt.\n${hint}`);
     }
   }
   problems.push(...cleanLabelRouteClearanceProblems({

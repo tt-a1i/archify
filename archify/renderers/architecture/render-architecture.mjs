@@ -19,7 +19,7 @@ import { frameLanePlacements } from './frame-lane-placement.mjs';
 import { facingLabelSpacingCandidate, labelBesideStraightShaft, sideCardPortPreferences } from './label-spacing-placement.mjs';
 import { placeCrossedLeaf, placeCrossedSinks, facingFramePlacements } from './crossed-leaf-placement.mjs';
 import { blockedLinkCount, centeredFanOutCandidates, chainReflowCandidates, compositionImbalance, crossingPlacementCandidates, directLinkCandidates, foldedChain, frameAttachmentCandidates, frameEnclosureCandidates, groupMoveCanPreserveRoutes, groupMovePreservesRoutes, measuredCrossingPairs, nearAlignmentCandidates, pendantSubtreeCandidates, routeSpanMeasures, sharedNeighborCandidates, sharedSinkColumnCandidates, strongestLayerOrder, terminalBranchCandidates } from './automatic-placement-candidates.mjs';
-import { cardsHaveClearance, directedColumnCandidates, dualHubBipartiteCandidates, spineShortcutCandidates } from './automatic-placement-candidates.mjs';
+import { authoredFacePlacementCandidates, cardsHaveClearance, directedColumnCandidates, dualHubBipartiteCandidates, spineShortcutCandidates } from './automatic-placement-candidates.mjs';
 import { coordinatedFrameSwapCandidates, overBudgetPerpendicularRoutes, perpendicularSideFoldCandidates } from './automatic-placement-candidates.mjs';
 import {
   closeReciprocalLanes, createArchitectureRouter, connectionLabelBoxAt, parallelFrameRunLength,
@@ -1391,7 +1391,8 @@ function evaluateCandidateScene(boxes, {
 }
 
 function addsCrossings(before, after) {
-  return after.some(([a, b]) => !before.some(([x, y]) => a === x && b === y));
+  return after.some(([a, b, count = 1]) =>
+    !before.some(([x, y, previousCount = 1]) => a === x && b === y && count <= previousCount));
 }
 
 function alignNearlyFacingCards(initial) {
@@ -2216,7 +2217,50 @@ const finishedRoutes = auto
   ? simplifyFinishedComposition(placedRoutes, compositionRouter, { tryIncidentRepairs: true })
   : placedRoutes;
 const finished = { next: finishedRoutes, candidate: compositionRouter };
-const { next: composition, candidate: finishedRouter } = auto ? retryCompactFanOut(finished) : finished;
+function refineAuthoredFaceOrder(finished) {
+  if (!whollyInferred || components.size > 16 || connections.length > 24
+      || connections.some(conn => !canRoute(conn) || !hasAutomaticRouteGeometry(conn)
+        || ['labelAt', 'labelDx', 'labelDy', 'labelSegment'].some(key => conn[key] !== undefined))
+      || !connections.some(({ fromSide, toSide }) =>
+        [fromSide, toSide].every(side => side && side !== 'auto'))) return finished;
+  let best = finished;
+  let attempts = 12;
+  while (attempts > 0) {
+    const initial = best.next;
+    const measured = measureCandidateScene(initial, measuredCrossingPairs(initial.routes, { countAll: true }));
+    if (!measured.budget.routesOverSuggestedBends) break;
+    const checkLabels = finishedLabelCheck(initial);
+    const placements = authoredFacePlacementCandidates(initial);
+    while (attempts > 0) {
+      const { value: boxes, done } = placements.next();
+      if (done) break;
+      attempts -= 1;
+      routedAuthoredSideCandidates += 1;
+      const proposal = evaluateCandidateScene(boxes, {
+        routingOptions: { ...initial.routingOptions, separateRuns: true }, checkDesktopFloor: true,
+        checkEnclosures: true, checkRoundedComponents: true, tryIncidentRepairs: true, checkLabels,
+      });
+      if (proposal.budget.routesOverSuggestedBends >= measured.budget.routesOverSuggestedBends
+          || proposal.budget.routesOverSuggestedStretch > measured.budget.routesOverSuggestedStretch
+          || proposal.budget.shortInteriorSegmentCount > measured.budget.shortInteriorSegmentCount
+          || proposal.budget.microSegmentCount > measured.budget.microSegmentCount
+          || (proposal.crossings.length > 0
+            && addsCrossings(measured.crossings, measuredCrossingPairs(proposal.next.routes, { countAll: true })))
+          || proposal.next.viewBox.some((size, axis) => size > initial.viewBox[axis])
+          || proposal.spans.length > measured.spans.length + 0.0001
+          || proposal.spans.longest > measured.spans.longest + 0.0001
+          || !preservesEdgeBudgets(initial, proposal.next) || !proposal.isValid()) continue;
+      if (best.next !== initial && !betterScore(
+        [proposal.budget.routesOverSuggestedBends, proposal.spans.length],
+        [best.budget.routesOverSuggestedBends, best.spans.length])) continue;
+      best = proposal;
+    }
+    if (best.next === initial) break;
+  }
+  return best;
+}
+const refinedFaces = refineAuthoredFaceOrder(finished);
+const { next: composition, candidate: finishedRouter } = auto ? retryCompactFanOut(refinedFaces) : refinedFaces;
 router = finishedRouter;
 for (const [id, box] of composition.boxes) components.set(id, box);
 const {

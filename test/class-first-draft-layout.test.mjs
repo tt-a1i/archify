@@ -51,12 +51,12 @@ function typeBoxes(html) {
   return boxes;
 }
 
-function properCrossings(html) {
+function properCrossings(html, { includeSharedEndpoints = false } = {}) {
   const all = routes(html);
   const crossings = [];
   for (const [index, left] of all.entries()) {
     for (const right of all.slice(index + 1)) {
-      if ([left.from, left.to].some((id) => id === right.from || id === right.to)) continue;
+      if (!includeSharedEndpoints && [left.from, left.to].some((id) => id === right.from || id === right.to)) continue;
       const crosses = left.points.slice(1).some((end, i) => right.points.slice(1).some((otherEnd, j) => (
         properSegmentIntersection(left.points[i], end, right.points[j], otherEnd))));
       if (crosses) crossings.push([left.id, right.id]);
@@ -66,7 +66,7 @@ function properCrossings(html) {
 }
 
 for (const name of ['notifications', 'repository', 'shapes']) {
-  test(`unpinned class first draft "${name}" passes showcase without a crossing or a repair`, () => {
+  test(`unpinned class first draft "${name}" passes showcase without a crossing or a repair`, t => {
     const diagram = JSON.parse(fs.readFileSync(path.join(fixtures, `${name}.class.json`), 'utf8'));
     assert.equal(diagram.meta.quality_profile, 'showcase');
     const result = render(diagram);
@@ -75,6 +75,17 @@ for (const name of ['notifications', 'repository', 'shapes']) {
     // shapes used to run 3 units along the Shape type, notifications along
     // EmailChannel: a detour keeps a readable gap from the types it passes.
     assert.deepEqual(routeHugs(routes(result.html), typeBoxes(result.html)), []);
+    if (name === 'notifications') {
+      const storeRoute = routes(result.html).find(route => route.id === 'r_store');
+      assert.equal(storeRoute.points.length, 2, 'the facing contact lane fits a straight relationship');
+      assert.deepEqual(properCrossings(result.html, { includeSharedEndpoints: true }), []);
+      const explicitAuto = structuredClone(diagram);
+      explicitAuto.relationships.find(relationship => relationship.id === 'r_store').route = 'auto';
+      const automatic = render(explicitAuto);
+      t.after(() => fs.rmSync(path.dirname(automatic.input), { recursive: true, force: true }));
+      assert.equal(automatic.status, 0, automatic.stdout + automatic.stderr);
+      assert.deepEqual(routes(automatic.html).find(route => route.id === 'r_store').points, storeRoute.points);
+    }
     assert.ok(labelBoxes(result.html).length > 0, 'the fixture draws relationship labels');
     const validation = spawnSync(process.execPath, [cli, 'validate', 'class', result.input, '--quality', 'showcase', '--json'], { encoding: 'utf8' });
     assert.equal(validation.status, 0, validation.stdout + validation.stderr);

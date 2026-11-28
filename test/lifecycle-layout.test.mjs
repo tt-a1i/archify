@@ -474,6 +474,10 @@ test('dense automatic exit notes pass public readability validation without losi
   const result = render(doc);
   assert.equal(result.code, 0, result.stderr);
   assert.equal(result.check.ok, true, JSON.stringify(result.check.composition.issues));
+  const { metrics, routeReview } = result.check.composition;
+  assert.ok(metrics.resolvedCrossovers <= 5, 'the terminal lane removes at least four crossing pairs');
+  assert.ok(new Set(routeReview.crossings.map(({ point }) => point.join(','))).size <= 4);
+  assert.ok(metrics.minSegmentPx >= 16 && metrics.maxStretch <= 1.35);
   for (const item of doc.states) {
     assert.match(result.svg, new RegExp(`data-node-id="${item.id}"`));
     assert.ok(result.svg.includes(`>${item.label}</text>`));

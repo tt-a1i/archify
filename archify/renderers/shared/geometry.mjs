@@ -1995,8 +1995,12 @@ function clampAnchorToCanvas(anchorValue, offset, size, extent) {
  * `obstacles` is every box the callers' own overlap loop tests (defaults to
  * the named obstacle alone): a placement that merely traded the named obstacle
  * for its neighbor would fail the same rule again when applied.
+ * The strictObstacles option disallows even partial overlap, including after
+ * rounding relative offsets. Other callers keep their two-pixel tolerance.
  */
-export function suggestLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKind = 'component', viewBox, obstacles) {
+export function suggestLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKind = 'component', viewBox, obstacles, {
+  strictObstacles = false,
+} = {}) {
   // Renderer canvases are origin-zero [width, height] by schema, but read a
   // 4-number [min-x, min-y, width, height] the same way the containment
   // collector does — degraded no-ajv runs must not clamp against the origin
@@ -2009,20 +2013,18 @@ export function suggestLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKin
   // The placement anchors are derived from the label's own rect, not from the
   // obstacle alone: an obstacle-only "above" anchor assumes the 14px
   // single-line rect and lands a 27px two-line rect (dataflow classification,
-  // lifecycle note) back on the obstacle it must clear. The overlap filter
-  // uses the callers' own detection call, so a surviving hint cannot re-raise
-  // the problem it repairs.
+  // lifecycle note) back on the obstacle it must clear.
   const blockers = obstacles ? [...obstacles] : [obstacle];
+  const clearsObstacles = (x, y) => {
+    const rect = { x: x + xOffset, y: y + yOffset, width: labelRect.width, height: labelRect.height };
+    return blockers.every((blocker) => !rectsOverlap(rect, blocker, strictObstacles ? 0 : -2));
+  };
   const placements = [
     { name: 'below', y: Math.round(obstacle.y + obstacle.height + 4 - yOffset) },
     { name: 'above', y: Math.round(obstacle.y - 4 - labelRect.height - yOffset) },
   ].filter(({ y }) => anchorX !== null
     && anchorFitsCanvas(y, yOffset, labelRect.height, canvasHeight)
-    && blockers.every((blocker) => !rectsOverlap(
-      { x: anchorX + xOffset, y: y + yOffset, width: labelRect.width, height: labelRect.height },
-      blocker,
-      -2,
-    )));
+    && clearsObstacles(anchorX, y));
   const lines = [
     `  label rect: ${formatRect(labelRect)}`,
     `  ${obstacleKind} "${obstacle.id}" rect: ${formatRect(obstacle)}`,
@@ -2052,6 +2054,7 @@ export function suggestLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKin
     const landsAtY = ly - authoredDy + dy;
     if (!anchorFitsCanvas(landsAtX, xOffset, labelRect.width, canvasWidth)) return null;
     if (!anchorFitsCanvas(landsAtY, yOffset, labelRect.height, canvasHeight)) return null;
+    if (strictObstacles && !clearsObstacles(landsAtX, landsAtY)) return null;
     return movesX
       ? `set labelDx ${formatValue(dx)} with labelDy ${formatValue(dy)}`
       : `set labelDy ${formatValue(dy)}`;

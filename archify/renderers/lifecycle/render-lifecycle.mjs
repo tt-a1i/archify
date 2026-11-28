@@ -9,8 +9,14 @@ import { brandLabelFitWidth, brandMarkFor, brandMetadataFor, brandTopRailProblem
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { layoutReportFromSvg } from '../shared/layout-report.mjs';
 import { changeEdgeAttrs, changeEdgeLabelExtraWidth, changeLegendEntries, changeMarkerDefinitions, changeMarkerFor, changeNodeAttrs, changeReviewFor, reviewLegendEntries, nodeChangeBadgePos, renderChangeBadge, renderChangeEdgePrefix, renderChangeLegendSwatch } from '../shared/change-marks.mjs';
+import { arrowheadTriangle, maskCoversArrowhead } from '../shared/arrowhead.mjs';
 import { DESKTOP_READER_DIAGRAM_WIDTH, MIN_PROJECTED_NODE_TEXT_PX } from '../shared/desktop-readability.mjs';
-import { asArray, rectsOverlap, properSegmentIntersection, segmentRectClearance, roundedPath, routePointsValue, arrowClassMap, edgeLabelAccent } from '../shared/geometry.mjs';
+import {
+  asArray, collectAmbiguousCorridors, collectRouteRhythmIssues, rectsOverlap, properSegmentIntersection,
+  segmentRectClearance, roundedPath, roundedPathSegments, routePointsValue, arrowClassMap, edgeLabelAccent,
+} from '../shared/geometry.mjs';
+import { drawnPathRectClearance, prepareCrossingPath, visibleCrossings } from '../shared/route-crossings.mjs';
+import { routeInkStaysClear } from '../shared/route-proposal-clearance.mjs';
 
 // Lifecycle v3 draws one shape: the main path as a left-to-right row, loops
 // back to earlier phases as arcs above it, and every other state (exits,
@@ -241,6 +247,125 @@ function routeCost(routes) {
     }
   }
   return cost;
+}
+
+function terminalExitBypass(scene, viewBox, heightFor) {
+  if (rowCount < 2 || transitions.length > 80 || scene.unplacedLabels.length) return null;
+  const eligible = ofKind('between').filter(transition => !bracketOf.has(transition)
+    && !outgoing.has(transition.to) && depthOf(transition.to) === rowCount - 1
+    && depthOf(transition.from) === rowCount - 2);
+  if (!eligible.length) return null;
+
+  const drawn = new Map([...scene.routes].map(([transition, route]) => [transition, drawnTransition(transition, route.points)]));
+  const proposals = [];
+  const rail = scene.contentBottom + 28;
+  const distance = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]);
+  for (const transition of eligible) {
+    const peers = [...drawn].filter(([other]) => other !== transition);
+    const crossings = path => peers.map(([, peer]) => visibleCrossings(path, peer.path).length);
+    const before = crossings(drawn.get(transition).path);
+    if (before.reduce((sum, count) => sum + count, 0) < 3) continue;
+    const from = states.get(transition.from);
+    const to = states.get(transition.to);
+    const [startX, startY] = scene.routes.get(transition).points[0];
+    const end = [to.cx, to.y + to.height];
+    const portIsFree = (id, [x, y]) => peers.every(([other]) => {
+      const { points } = scene.routes.get(other);
+      return [[other.from, points[0]], [other.to, points.at(-1)]].every(([node, [px, py]]) =>
+        node !== id || py !== y || Math.abs(px - x) >= 16);
+    });
+    if (!portIsFree(to.id, end)) continue;
+    for (const x of new Set([startX, from.x + PORT_PAD, from.x + from.width - PORT_PAD])) {
+      const start = [x, startY];
+      if (!portIsFree(from.id, start)) continue;
+      const points = [start, [x, rail], [end[0], rail], end];
+      const lengths = points.slice(1).map((point, index) => distance(point, points[index]));
+      if (lengths.some(length => length < 16) || lengths.reduce((sum, length) => sum + length, 0) > distance(start, end) * 1.35) continue;
+      const ink = drawnTransition(transition, points);
+      const after = crossings(ink.path);
+      const reduction = before.reduce((sum, count, index) => sum + count - after[index], 0);
+      if (reduction > 0 && after.every((count, index) => count <= before[index])) {
+        proposals.push({ transition, points, ink, reduction });
+      }
+    }
+  }
+
+  const stateRight = Math.max(...[...states.values()].map(state => state.x + state.width));
+  proposals.sort((left, right) => right.reduction - left.reduction);
+  for (const { transition, points, ink } of proposals.slice(0, 4)) {
+    const routes = new Map(scene.routes);
+    routes.set(transition, { points, segment: 1, labelMode: 'above' });
+    const placed = placeLabels({ routes, contentRight: stateRight });
+    if (placed.unplacedLabels.length) continue;
+    const labels = [...placed.placedLabels.values()];
+    const contentRight = Math.max(stateRight, ...labels.map(label => label.x + label.width));
+    if (contentRight > scene.contentRight) continue;
+    const contentBottom = Math.max(rail, ...labels.map(label => label.y + label.height));
+    const candidate = { ...scene, ...placed, routes, contentRight, contentBottom };
+    const candidateViewBox = [viewBox[0], heightFor(contentBottom)];
+    const paths = new Map(drawn).set(transition, ink);
+    if (terminalExitSceneIsClear(candidate, candidateViewBox, transition, paths)) return candidate;
+  }
+  return null;
+}
+
+function drawnTransition(transition, points) {
+  const markerStroke = transitionStrokeWidth(transition);
+  const segments = roundedPathSegments(points, CORNER);
+  const last = segments.at(-1);
+  return {
+    segments,
+    path: prepareCrossingPath(segments),
+    stroke: markerStroke + 4,
+    markerStroke,
+    marker: arrowheadTriangle(last.end, last.control || last.start, markerStroke),
+  };
+}
+
+function terminalExitSceneIsClear(scene, [width, height], transition, paths) {
+  // Lifecycle uses intrinsic-height Reader fit. Its text budget depends on
+  // canvas width, which the bypass keeps fixed.
+  if (width > readableWidthBudget || !Number.isFinite(height)) return false;
+  const contains = ({ x, y, width: w, height: h }, inset = 0) =>
+    x >= inset && y >= inset && x + w <= width - inset && y + h <= height - inset;
+  const boxes = [...states.values()];
+  const junctions = scene.junctions.map(([x, y]) => ({ x: x - 2.6, y: y - 2.6, width: 5.2, height: 5.2 }));
+  const initial = states.get(mainPath[0]);
+  const initialMarker = { x: initial.x - 30.5, y: initial.cy - 4.5, width: 29.5, height: 9 };
+  const labelObstacles = [...boxes, ...junctions, initialMarker];
+  const fixed = [...labelObstacles, ...scene.frames];
+  if (fixed.some(box => !contains(box))) return false;
+  const routedRelations = [...scene.routes].map(([edge, route]) => ({
+    relation: { ...edge, junction: route.bracket?.key }, points: route.points,
+  }));
+  if (collectRouteRhythmIssues({ routedRelations }).length
+      || collectAmbiguousCorridors({ routedRelations, includeSharedEndpoints: () => true }).length) return false;
+
+  const labels = [...scene.placedLabels];
+  const ink = paths.get(transition);
+  if (!routeInkStaysClear({ ...ink, from: transition.from, to: transition.to,
+    nodes: fixed, frames: [], labels: labels.map(([owner, rect]) => ({ rect, belongsToRoute: owner === transition })),
+  })) return false;
+
+  const clears = (path, rect, gap) => drawnPathRectClearance(path, rect, gap) + 0.0001 >= gap;
+  for (const [edge, peer] of paths) {
+    const [left, top, right, bottom] = peer.path.bounds;
+    if (!contains({ x: left, y: top, width: right - left, height: bottom - top }, peer.stroke / 2)
+        || (peer.marker && !contains(peer.marker.bounds))) return false;
+    if (edge !== transition && (!clears(peer.path, ink.marker.bounds, peer.stroke / 2)
+        || (peer.marker && (!clears(ink.path, peer.marker.bounds, ink.stroke / 2)
+          || maskCoversArrowhead(peer.marker.bounds, ink.marker))))) return false;
+  }
+  for (const [index, [owner, rect]] of labels.entries()) {
+    if (!contains(rect) || labelObstacles.some(box => rectsOverlap(rect, box, 4))
+        || labels.slice(index + 1).some(([, other]) => rectsOverlap(rect, other, 4))) return false;
+    const route = scene.routes.get(owner);
+    for (const [edge, { path, marker }] of paths) {
+      const ownsRoute = owner === edge || (route.bracket && route.bracket === scene.routes.get(edge).bracket && owner.to === edge.to);
+      if (maskCoversArrowhead(rect, marker) || ((!ownsRoute || route.labelMode !== 'on') && !clears(path, rect, 4))) return false;
+    }
+  }
+  return true;
 }
 
 function layout({ spineGap, rowGap, drop, firstTrack, ports: portMode }) {
@@ -1030,8 +1155,14 @@ function legendCatalog() {
 const legendEntries = legendCatalog();
 const canvasWidth = Math.max(640, Math.ceil(geometry.contentRight + MARGIN_X));
 const legend = legendFootprint(legendEntries, { width: canvasWidth - 80 });
-const viewBox = [canvasWidth, Math.ceil(geometry.contentBottom + (legendEntries.length ? 78 + legend.extraHeight : 32))];
+const heightFor = bottom => Math.ceil(bottom + (legendEntries.length ? 78 + legend.extraHeight : 32));
+let viewBox = [canvasWidth, heightFor(geometry.contentBottom)];
 validateLayout();
+const bypass = terminalExitBypass(geometry, viewBox, heightFor);
+if (bypass) {
+  geometry = bypass;
+  viewBox = [canvasWidth, heightFor(geometry.contentBottom)];
+}
 
 const stateSteps = new Map();
 mainPath.forEach((id, index) => stateSteps.set(id, index));
@@ -1100,11 +1231,15 @@ function variantOf(transition) {
   return kindOf.get(transition) === 'spine' ? 'emphasis' : 'default';
 }
 
+function transitionStrokeWidth(transition) {
+  return variantOf(transition) === 'emphasis' ? 1.8 : 1.2;
+}
+
 function renderTransition(transition, index) {
   const route = geometry.routes.get(transition);
   const variant = variantOf(transition);
   const [cls, marker] = arrowClassMap[variant] || arrowClassMap.default;
-  const strokeWidth = variant === 'emphasis' ? 1.8 : 1.2;
+  const strokeWidth = transitionStrokeWidth(transition);
   const d = roundedPath(route.points, CORNER);
   const junction = route.bracket ? ` data-composition-junction="${esc(route.bracket.key.replaceAll('\u0000', '+'))}"` : '';
   const edge = `          <path ${focusEdgeAttrs(transition.from, transition.to, transition.label || transition.note, index, transition.id)}${changeEdgeAttrs(changeReview, transition)} data-composition-points="${routePointsValue(route.points)}" data-composition-crossover="halo" data-composition-independent="true"${junction} d="${d}" class="${cls}"${animateAttr(lifecycle.meta, 'edge', index)} stroke-width="${strokeWidth}" marker-end="url(#${changeMarkerFor(transition, marker, changeReview)})"/>`;

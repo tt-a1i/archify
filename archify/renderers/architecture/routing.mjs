@@ -2518,7 +2518,7 @@ export function createRouter(components, connections = [], {
 
   // Work on the finished plan. Changing a port during the greedy pass can
   // steal a later route's corridor or change an authored route's fallback.
-  function simplifyFinishedRoutes(viewBox, borders, accept, detachedLabels) {
+  function simplifyFinishedRoutes(viewBox, borders, accept, detachedLabels, shouldConsider = () => true) {
     const entries = routedEntries();
     const withLane = (point, axis, lane) => axis ? [point[0], lane] : [lane, point[1]];
     const frameRuns = points => borders.flatMap(border => [...closeParallelRuns(points, [border.start, border.end], 8)]
@@ -2527,7 +2527,7 @@ export function createRouter(components, connections = [], {
     for (const entry of entries) {
       const { conn, points } = entry;
       if (!compositions) break;
-      if (conn.from === conn.to || hasAuthoredRouteGeometry(conn) || hasAuthoredLabelPlacement(conn)
+      if (!shouldConsider(entry) || conn.from === conn.to || hasAuthoredRouteGeometry(conn) || hasAuthoredLabelPlacement(conn)
           || [conn.fromSide, conn.toSide].some(side => side && side !== 'auto')) continue;
       const runs = frameRuns(points);
       const detached = points.length === 2 ? detachedLabels?.get(conn) : null;

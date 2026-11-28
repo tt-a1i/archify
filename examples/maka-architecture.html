@@ -5161,7 +5161,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <!-- Main Diagram -->
     <div class="diagram-container" data-detail-level="read"
          data-preset-badge-editorial-plate="ARCHIFY / PLATE 04">
-      <svg viewBox="0 0 1200 608" role="img" lang="en" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-preset="classic" data-quality-profile="standard" data-quality-gates="advisory" data-node-ui="" data-reader-fit="intrinsic-height" data-reader-min-text="7.5" data-reader-primary-text="14">
+      <svg viewBox="0 0 1180 668" role="img" lang="en" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-preset="classic" data-quality-profile="standard" data-quality-gates="advisory" data-node-ui="" data-reader-fit="intrinsic-height" data-reader-min-text="7.5" data-reader-primary-text="14">
         <title id="archify-diagram-title">Maka</title>
         <desc id="archify-diagram-description">Local-first desktop AI workbench — sessions, tools, permissions, recovery</desc>
         <!-- Definitions -->
@@ -5208,9 +5208,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <rect width="100%" height="100%" fill="url(#grid)" />
 
         <!-- Boundaries (behind everything) -->
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="0" data-composition-frame-label="Electron app + packages/runtime" x="170" y="110" width="970" height="410" rx="12" class="c-region" stroke-width="1"/>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="0" data-composition-frame-label="Electron app + packages/runtime" x="170" y="270" width="970" height="250" rx="12" class="c-region" stroke-width="1"/>
 
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="security-group" data-composition-frame-id="1" data-composition-frame-label="trust boundary" x="550" y="110" width="400" height="410" rx="8" class="c-security-group" stroke-width="1"/>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="security-group" data-composition-frame-id="1" data-composition-frame-label="trust boundary" x="350" y="410" width="400" height="110" rx="8" class="c-security-group" stroke-width="1"/>
 
         <!-- Connection paths (before components for correct z-order) -->
         <g data-graph-role="automatic-crossover" style="--step:0">
@@ -5242,22 +5242,22 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <path data-edge-from="bots" data-edge-to="session" data-edge-key="6" data-composition-points="655,200;655,300" data-composition-crossover="halo" data-composition-independent="true" d="M 655 200 L 655 300" class="a-dashed" data-animate="edge" style="--step:6" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:7">
-          <path data-graph-role="automatic-crossover-underlay" d="M 850 300 L 850 200" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="agentrun" data-edge-to="permission" data-edge-key="7" data-composition-points="850,300;850,200" data-composition-crossover="halo" data-composition-independent="true" d="M 850 300 L 850 200" class="a-security" data-animate="edge" style="--step:7" stroke-width="1.5" marker-end="url(#arrowhead-security)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 843 360 L 843 392 Q 843 400 835 400 L 658 400 Q 650 400 650 408 L 650 440" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="agentrun" data-edge-to="permission" data-edge-key="7" data-composition-points="843,360;843,400;650,400;650,440" data-composition-crossover="halo" data-composition-independent="true" d="M 843 360 L 843 392 Q 843 400 835 400 L 658 400 Q 650 400 650 408 L 650 440" class="a-security" data-animate="edge" style="--step:7" stroke-width="1.5" marker-end="url(#arrowhead-security)"/>
         </g>
-        <g data-graph-role="automatic-crossover" style="--step:8">
-          <path data-graph-role="automatic-crossover-underlay" d="M 655 360 L 655 440" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="session" data-edge-to="storage" data-edge-key="8" data-composition-points="655,360;655,440" data-composition-crossover="halo" data-composition-independent="true" d="M 655 360 L 655 440" class="a-dashed" data-animate="edge" style="--step:8" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
-        </g>
+        <path data-edge-from="session" data-edge-to="storage" data-edge-key="8" data-composition-points="655,360;655,382;455,382;455,440" d="M 655 360 L 655 374 Q 655 382 647 382 L 463 382 Q 455 382 455 390 L 455 440" class="a-dashed" data-animate="edge" style="--step:8" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         <g data-graph-role="automatic-crossover" style="--step:9">
-          <path data-graph-role="automatic-crossover-underlay" d="M 850 360 L 850 440" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="agentrun" data-edge-to="toolrt" data-edge-key="9" data-composition-points="850,360;850,440" data-composition-crossover="halo" data-composition-independent="true" d="M 850 360 L 850 440" class="a-default" data-animate="edge" style="--step:9" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 857 360 L 857 440" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="agentrun" data-edge-to="toolrt" data-edge-key="9" data-composition-points="857,360;857,440" data-composition-crossover="halo" data-composition-independent="true" d="M 857 360 L 857 440" class="a-default" data-animate="edge" style="--step:9" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:10">
-          <path data-graph-role="automatic-crossover-underlay" d="M 920 470 L 970 470" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="toolrt" data-edge-to="tools" data-edge-key="10" data-composition-points="920,470;970,470" data-composition-crossover="halo" data-composition-independent="true" d="M 920 470 L 970 470" class="a-emphasis" data-animate="edge" style="--step:10" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 850 500 L 850 540" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="toolrt" data-edge-to="tools" data-edge-key="10" data-composition-points="850,500;850,540" data-composition-crossover="halo" data-composition-independent="true" d="M 850 500 L 850 540" class="a-emphasis" data-animate="edge" style="--step:10" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         </g>
-        <path data-edge-from="toolrt" data-edge-to="permission" data-edge-key="11" data-composition-points="850,500;850,540;1160,540;1160,100;850,100;850,140" d="M 850 500 L 850 532 Q 850 540 858 540 L 1152 540 Q 1160 540 1160 532 L 1160 108 Q 1160 100 1152 100 L 858 100 Q 850 100 850 108 L 850 140" class="a-security" data-animate="edge" style="--step:11" stroke-width="1.5" marker-end="url(#arrowhead-security)"/>
+        <g data-graph-role="automatic-crossover" style="--step:11">
+          <path data-graph-role="automatic-crossover-underlay" d="M 780 470 L 720 470" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="toolrt" data-edge-to="permission" data-edge-key="11" data-composition-points="780,470;720,470" data-composition-crossover="halo" data-composition-independent="true" d="M 780 470 L 720 470" class="a-security" data-animate="edge" style="--step:11" stroke-width="1.5" marker-end="url(#arrowhead-security)"/>
+        </g>
 
         <!-- Components -->
         <g id="node-user" data-node-id="user" data-node-label="You" tabindex="0" role="button" aria-label="Focus You, desktop user, Architecture component" aria-pressed="false" data-node-kind="external" data-node-sublabel="desktop user" data-node-context="Architecture component">
@@ -5356,27 +5356,27 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
         <g id="node-permission" data-node-id="permission" data-node-label="Permission" tabindex="0" role="button" aria-label="Focus Permission, policy engine, Electron app + packages/runtime › trust boundary" aria-pressed="false" data-node-kind="security" data-node-sublabel="policy engine" data-node-tag="fail-closed" data-node-context="Electron app + packages/runtime › trust boundary">
           <title>Permission · policy engine · Electron app + packages/runtime › trust boundary · fail-closed</title>
-          <rect x="780" y="140" width="140" height="60" rx="8" class="c-mask"/>
-          <rect x="780" y="140" width="140" height="60" rx="8" class="c-security" data-animate="node" style="--step:8" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(786 146) scale(0.6875)">
+          <rect x="580" y="440" width="140" height="60" rx="8" class="c-mask"/>
+          <rect x="580" y="440" width="140" height="60" rx="8" class="c-security" data-animate="node" style="--step:8" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(586 446) scale(0.6875)">
             <path d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/>
             <path d="m5.8 8 1.5 1.5 3-3"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="850" y="168" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Permission</text>
-        <text data-detail="context" x="850" y="184" class="t-muted" font-size="9" text-anchor="middle">policy engine</text>
-        <text data-detail="fine" x="850" y="192" class="t-security" font-size="7" text-anchor="middle">fail-closed</text>
+          <text data-node-label="" data-detail-anchor="" x="650" y="468" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Permission</text>
+        <text data-detail="context" x="650" y="484" class="t-muted" font-size="9" text-anchor="middle">policy engine</text>
+        <text data-detail="fine" x="650" y="492" class="t-security" font-size="7" text-anchor="middle">fail-closed</text>
         </g>
 
         <g id="node-storage" data-node-id="storage" data-node-label="Local Storage" tabindex="0" role="button" aria-label="Focus Local Storage, userData JSONL, Electron app + packages/runtime › trust boundary" aria-pressed="false" data-node-kind="database" data-node-sublabel="userData JSONL" data-node-context="Electron app + packages/runtime › trust boundary">
           <title>Local Storage · userData JSONL · Electron app + packages/runtime › trust boundary</title>
-          <rect x="580" y="440" width="150" height="60" rx="8" class="c-mask"/>
-          <rect x="580" y="440" width="150" height="60" rx="8" class="c-database" data-animate="node" style="--step:9" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(586 446) scale(0.6875)">
+          <rect x="380" y="440" width="150" height="60" rx="8" class="c-mask"/>
+          <rect x="380" y="440" width="150" height="60" rx="8" class="c-database" data-animate="node" style="--step:9" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(386 446) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="655" y="468" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Local Storage</text>
-        <text data-detail="context" x="655" y="484" class="t-muted" font-size="9" text-anchor="middle">userData JSONL</text>
+          <text data-node-label="" data-detail-anchor="" x="455" y="468" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Local Storage</text>
+        <text data-detail="context" x="455" y="484" class="t-muted" font-size="9" text-anchor="middle">userData JSONL</text>
         </g>
 
         <g id="node-toolrt" data-node-id="toolrt" data-node-label="ToolRuntime" tabindex="0" role="button" aria-label="Focus ToolRuntime, validate · abort, Electron app + packages/runtime" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="validate · abort" data-node-context="Electron app + packages/runtime">
@@ -5395,28 +5395,28 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
         <g id="node-tools" data-node-id="tools" data-node-label="Local Tools" tabindex="0" role="button" aria-label="Focus Local Tools, Read · Write · Bash, Architecture component" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="Read · Write · Bash" data-node-context="Architecture component">
           <title>Local Tools · Read · Write · Bash · Architecture component</title>
-          <rect x="970" y="440" width="140" height="60" rx="8" class="c-mask"/>
-          <rect x="970" y="440" width="140" height="60" rx="8" class="c-frontend" data-animate="node" style="--step:11" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(976 446) scale(0.6875)">
+          <rect x="780" y="540" width="140" height="60" rx="8" class="c-mask"/>
+          <rect x="780" y="540" width="140" height="60" rx="8" class="c-frontend" data-animate="node" style="--step:11" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(786 546) scale(0.6875)">
             <rect x="2" y="3" width="12" height="10" rx="2"/>
             <path d="M2 6.5h12"/>
             <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
             <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="1040" y="468" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Local Tools</text>
-        <text data-detail="context" x="1040" y="484" class="t-muted" font-size="9" text-anchor="middle">Read · Write · Bash</text>
+          <text data-node-label="" data-detail-anchor="" x="850" y="568" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Local Tools</text>
+        <text data-detail="context" x="850" y="584" class="t-muted" font-size="9" text-anchor="middle">Read · Write · Bash</text>
         </g>
 
         <!-- Connection labels -->
 
         <g data-detail="context" data-edge-from="ui" data-edge-to="main" data-edge-label="IPC" data-edge-key="1">
-          <rect x="350" y="310" width="30" height="14" rx="3" class="c-mask"/>
-          <text x="365" y="320" class="t-edge-emphasis" font-size="8" text-anchor="middle">IPC</text>
+          <rect x="350" y="294" width="30" height="14" rx="3" class="c-mask"/>
+          <text x="365" y="304" class="t-edge-emphasis" font-size="8" text-anchor="middle">IPC</text>
         </g>
 
         <g data-detail="context" data-edge-from="session" data-edge-to="agentrun" data-edge-label="turn" data-edge-key="3">
-          <rect x="740" y="310" width="30" height="14" rx="3" class="c-mask"/>
-          <text x="755" y="320" class="t-edge-emphasis" font-size="8" text-anchor="middle">turn</text>
+          <rect x="740" y="294" width="30" height="14" rx="3" class="c-mask"/>
+          <text x="755" y="304" class="t-edge-emphasis" font-size="8" text-anchor="middle">turn</text>
         </g>
 
         <g data-detail="context" data-edge-from="model" data-edge-to="providers" data-edge-label="stream" data-edge-key="5">
@@ -5432,45 +5432,45 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
         <!-- Boundary labels (foreground masks keep routes out of titles) -->
         <g data-graph-role="structural-frame-label" data-composition-frame-id="0" data-composition-frame-kind="region" data-composition-frame-label="Electron app + packages/runtime">
-          <rect data-graph-role="structural-frame-label-mask" x="174" y="120" width="177.4" height="16" rx="3" class="c-mask"/>
-          <text data-boundary-label="" x="178" y="133" class="t-cloud" font-size="9" font-weight="600">Electron app + packages/runtime</text>
+          <rect data-graph-role="structural-frame-label-mask" x="174" y="280" width="177.4" height="16" rx="3" class="c-mask"/>
+          <text data-boundary-label="" x="178" y="293" class="t-cloud" font-size="9" font-weight="600">Electron app + packages/runtime</text>
         </g>
 
         <g data-graph-role="structural-frame-label" data-composition-frame-id="1" data-composition-frame-kind="security-group" data-composition-frame-label="trust boundary">
-          <rect data-graph-role="structural-frame-label-mask" x="554" y="120" width="85.6" height="16" rx="3" class="c-mask"/>
-          <text data-boundary-label="" x="558" y="133" class="t-security" font-size="9" font-weight="600">trust boundary</text>
+          <rect data-graph-role="structural-frame-label-mask" x="354" y="420" width="85.6" height="16" rx="3" class="c-mask"/>
+          <text data-boundary-label="" x="358" y="433" class="t-security" font-size="9" font-weight="600">trust boundary</text>
         </g>
 
         <!-- Legend -->
         <g data-legend="" data-legend-bridge="">
-          <text x="40" y="572" class="t-primary" font-size="12" font-weight="650">Legend</text>
-          <g data-legend-semantic-kind="frontend" data-legend-kind="frontend" data-legend-label="Frontend" data-legend-x="40" data-legend-baseline="592" data-legend-width="93">
-            <rect x="40" y="583" width="16" height="10" rx="2.5" class="c-frontend" stroke-width="1"/>
-            <text x="62" y="592" class="t-muted" font-size="10" font-weight="500">Frontend</text>
+          <text x="40" y="632" class="t-primary" font-size="12" font-weight="650">Legend</text>
+          <g data-legend-semantic-kind="frontend" data-legend-kind="frontend" data-legend-label="Frontend" data-legend-x="40" data-legend-baseline="652" data-legend-width="93">
+            <rect x="40" y="643" width="16" height="10" rx="2.5" class="c-frontend" stroke-width="1"/>
+            <text x="62" y="652" class="t-muted" font-size="10" font-weight="500">Frontend</text>
           </g>
-          <g data-legend-semantic-kind="backend" data-legend-kind="backend" data-legend-label="Backend" data-legend-x="155" data-legend-baseline="592" data-legend-width="87">
-            <rect x="155" y="583" width="16" height="10" rx="2.5" class="c-backend" stroke-width="1"/>
-            <text x="177" y="592" class="t-muted" font-size="10" font-weight="500">Backend</text>
+          <g data-legend-semantic-kind="backend" data-legend-kind="backend" data-legend-label="Backend" data-legend-x="155" data-legend-baseline="652" data-legend-width="87">
+            <rect x="155" y="643" width="16" height="10" rx="2.5" class="c-backend" stroke-width="1"/>
+            <text x="177" y="652" class="t-muted" font-size="10" font-weight="500">Backend</text>
           </g>
-          <g data-legend-semantic-kind="database" data-legend-kind="database" data-legend-label="Database" data-legend-x="264" data-legend-baseline="592" data-legend-width="93">
-            <rect x="264" y="583" width="16" height="10" rx="2.5" class="c-database" stroke-width="1"/>
-            <text x="286" y="592" class="t-muted" font-size="10" font-weight="500">Database</text>
+          <g data-legend-semantic-kind="database" data-legend-kind="database" data-legend-label="Database" data-legend-x="264" data-legend-baseline="652" data-legend-width="93">
+            <rect x="264" y="643" width="16" height="10" rx="2.5" class="c-database" stroke-width="1"/>
+            <text x="286" y="652" class="t-muted" font-size="10" font-weight="500">Database</text>
           </g>
-          <g data-legend-semantic-kind="cloud" data-legend-kind="cloud" data-legend-label="Cloud" data-legend-x="379" data-legend-baseline="592" data-legend-width="74">
-            <rect x="379" y="583" width="16" height="10" rx="2.5" class="c-cloud" stroke-width="1"/>
-            <text x="401" y="592" class="t-muted" font-size="10" font-weight="500">Cloud</text>
+          <g data-legend-semantic-kind="cloud" data-legend-kind="cloud" data-legend-label="Cloud" data-legend-x="379" data-legend-baseline="652" data-legend-width="74">
+            <rect x="379" y="643" width="16" height="10" rx="2.5" class="c-cloud" stroke-width="1"/>
+            <text x="401" y="652" class="t-muted" font-size="10" font-weight="500">Cloud</text>
           </g>
-          <g data-legend-semantic-kind="security" data-legend-kind="security" data-legend-label="Security" data-legend-x="475" data-legend-baseline="592" data-legend-width="93">
-            <rect x="475" y="583" width="16" height="10" rx="2.5" class="c-security" stroke-width="1"/>
-            <text x="497" y="592" class="t-muted" font-size="10" font-weight="500">Security</text>
+          <g data-legend-semantic-kind="security" data-legend-kind="security" data-legend-label="Security" data-legend-x="475" data-legend-baseline="652" data-legend-width="93">
+            <rect x="475" y="643" width="16" height="10" rx="2.5" class="c-security" stroke-width="1"/>
+            <text x="497" y="652" class="t-muted" font-size="10" font-weight="500">Security</text>
           </g>
-          <g data-legend-semantic-kind="messagebus" data-legend-kind="messagebus" data-legend-label="Message bus" data-legend-x="590" data-legend-baseline="592" data-legend-width="112">
-            <rect x="590" y="583" width="16" height="10" rx="2.5" class="c-messagebus" stroke-width="1"/>
-            <text x="612" y="592" class="t-muted" font-size="10" font-weight="500">Message bus</text>
+          <g data-legend-semantic-kind="messagebus" data-legend-kind="messagebus" data-legend-label="Message bus" data-legend-x="590" data-legend-baseline="652" data-legend-width="112">
+            <rect x="590" y="643" width="16" height="10" rx="2.5" class="c-messagebus" stroke-width="1"/>
+            <text x="612" y="652" class="t-muted" font-size="10" font-weight="500">Message bus</text>
           </g>
-          <g data-legend-semantic-kind="external" data-legend-kind="external" data-legend-label="External" data-legend-x="724" data-legend-baseline="592" data-legend-width="93">
-            <rect x="724" y="583" width="16" height="10" rx="2.5" class="c-external" stroke-width="1"/>
-            <text x="746" y="592" class="t-muted" font-size="10" font-weight="500">External</text>
+          <g data-legend-semantic-kind="external" data-legend-kind="external" data-legend-label="External" data-legend-x="724" data-legend-baseline="652" data-legend-width="93">
+            <rect x="724" y="643" width="16" height="10" rx="2.5" class="c-external" stroke-width="1"/>
+            <text x="746" y="652" class="t-muted" font-size="10" font-weight="500">External</text>
           </g>
         </g>
       </svg>

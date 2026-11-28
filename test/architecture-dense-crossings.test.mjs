@@ -568,6 +568,46 @@ test('inferred placement removes a crossing while honoring authored endpoint sid
   assert.equal(forwardPath.points[0][0], boxes.get('source').x + boxes.get('source').width);
 });
 
+for (const { name, cards, links, maxBends } of [
+  {
+    name: 'an outward-facing hub link moves its terminal across the hub',
+    cards: ['source', 'hub', 'leaf-1', 'leaf-2'],
+    links: [
+      ['source', 'hub'], ['hub', 'leaf-1'], ['hub', 'leaf-2', 'left', 'right', 'Send'],
+    ],
+    maxBends: 2,
+  },
+  {
+    name: 'staggering a reciprocal pair clears a perpendicular return',
+    cards: ['sender', 'receiver', 'side', 'spare'],
+    links: [
+      ['sender', 'receiver'], ['receiver', 'sender', 'left', 'bottom', 'Reply'],
+      ['side', 'receiver'], ['spare', 'receiver'],
+    ],
+    maxBends: 1,
+  },
+]) {
+  test(name, t => {
+    const connections = links.map(([from, to, fromSide, toSide, label]) => ({ from, to, fromSide, toSide, label }));
+    const authoredIndex = connections.findIndex(({ fromSide }) => fromSide);
+    const { fromSide, toSide } = connections[authoredIndex];
+    const diagram = renderDense(t, {
+      schema_version: 1,
+      diagram_type: 'architecture',
+      layout: { mode: 'auto' },
+      meta: { title: 'Message flow', output: 'chart.html' },
+      components: cards.map(id => ({ id, label: id, type: 'backend', size: [120, 60] })),
+      connections,
+    });
+    const { metrics } = diagram.check();
+    assert.equal(metrics.resolvedCrossovers + metrics.properCrossings, 0);
+    assert.equal(metrics.routesOverSuggestedBends, 0);
+    const { points } = diagram.layout().connections[authoredIndex];
+    assert.ok(normalizeRoutePoints(points).length - 2 <= maxBends);
+    assert.ok(routeHonorsEndpointSides(points, fromSide, toSide));
+  });
+}
+
 for (const { name, widths, spineLength, links, maxBends } of [
   {
     name: 'return links',
