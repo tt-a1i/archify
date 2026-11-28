@@ -5086,7 +5086,8 @@ function readableAutomaticRoute(edge, from, to, primarySides, primaryPorts) {
     }
     plans.push(...readableFreeSpacePlans(edge, plans[0], from, to, naturalFromSide, naturalToSide));
     plans.sort((a, b) => compareCost(a.cost, b.cost));
-    if (independentAutomaticRoute(edge) && plans[0].points.length > 4
+    let selected = plans[0];
+    if (independentAutomaticRoute(edge) && selected.points.length > 4
       && from.lane !== to.lane && from.col === to.col
       && ['labelDx', 'labelDy', 'labelSegment', 'bias'].every(field => edge[field] === undefined)) {
       const low = Math.max(from.x, to.x) + 16;
@@ -5103,13 +5104,11 @@ function readableAutomaticRoute(edge, from, to, primarySides, primaryPorts) {
         const points = [[x, startY], [x, endY]];
         if (!clearsSourcePort(points[0]) || !clearsTargetPort(points[1])
           || !readableCandidateIsFeasible(edge, points, from, to, fromSide, toSide)) continue;
-        const cost = readableCandidateCost(edge, points, plans[0].cost.stableCandidateOrdinal,
+        const cost = readableCandidateCost(edge, points, selected.cost.stableCandidateOrdinal,
           naturalFromSide, naturalToSide);
-        plans.push({ points, fromSide, toSide, cost });
+        if (compareCost(cost, selected.cost) < 0) selected = { points, fromSide, toSide, cost };
       }
-      plans.sort((a, b) => compareCost(a.cost, b.cost));
     }
-    const selected = plans[0];
     return {
       points: selected.points,
       fromSide: selected.fromSide,

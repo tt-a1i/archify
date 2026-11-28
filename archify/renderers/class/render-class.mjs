@@ -48,7 +48,7 @@ import {
 import { createRouter } from '../architecture/routing.mjs';
 import { placeAutomaticLabels } from '../shared/automatic-labels.mjs';
 import { connectionPath as relationshipPath } from '../shared/layout-report.mjs';
-import { drawnPathRectClearance, prepareCrossingPath, visibleCrossings } from '../shared/route-crossings.mjs';
+import { drawnPathViolatesClearance, prepareCrossingPath, visibleCrossings } from '../shared/route-crossings.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const layoutJsonMode = process.argv.includes('--layout-json');
@@ -587,11 +587,7 @@ function relationshipLabelWidth(relationship) {
 // A label sits on the segment with the most room unless the author picks one:
 // above a horizontal run, beside a vertical one, so it never covers its own
 // line or lands on the box the relationship leaves.
-let labelPlacement;
-function relationshipLabelPoint(relationship) {
-  return labelPlacement.points.get(relationship) ?? defaultRelationshipLabelPoint(relationship);
-}
-function defaultRelationshipLabelPoint(relationship, routes = pathFor) {
+function defaultRelationshipLabelPoint(relationship, routes) {
   if (relationship.labelAt) return relationship.labelAt;
   const points = routes(relationship).points;
   const width = relationshipLabelWidth(relationship);
@@ -609,7 +605,7 @@ function defaultRelationshipLabelPoint(relationship, routes = pathFor) {
   if (vertical(index)) return [a[0] + width / 2 + 6 + dx, (a[1] + b[1]) / 2 + 4 + dy];
   return [(a[0] + b[0]) / 2 + dx, a[1] - 6 + dy];
 }
-function relationshipLabelBox(relationship, [lx, ly] = relationshipLabelPoint(relationship)) {
+function relationshipLabelBox(relationship, [lx, ly]) {
   const width = relationshipLabelWidth(relationship);
   return { x: lx - width / 2, y: ly - 10, width, height: 14 };
 }
@@ -642,13 +638,12 @@ function endpointMarkerBoxes(relationship, routeFor, sideFor) {
 }
 
 function placeRelationshipLabels(routeFor, sideFor) {
-  const points = new Map();
   const labels = routable.filter((relationship) => relationship.label).map((relationship) => {
     const [lx, ly] = defaultRelationshipLabelPoint(relationship, routeFor);
     return { relation: relationship, relationIndex: relationships.indexOf(relationship), label: relationship.label,
       ...relationshipLabelBox(relationship, [lx, ly]), lx, ly };
   });
-  if (!labels.length) return { points, labels };
+  if (!labels.length) return { labels, markers: [] };
   const markers = relationshipMarkers(routeFor, sideFor);
   const footprint = legendEntries.length
     ? layout.legendH + legendFootprint(legendEntries, { width: Math.max(1, viewBox[0] - layout.margin * 2) }).extraHeight
@@ -662,10 +657,7 @@ function placeRelationshipLabels(routeFor, sideFor) {
     placementBottom: viewBox[1] - footprint,
     keepFallbackNearRoute: true,
   });
-  placed.forEach((rect, index) => {
-    if (rect !== labels[index]) points.set(rect.relation, [rect.lx, rect.ly]);
-  });
-  return { points, labels: placed, markers };
+  return { labels: placed, markers };
 }
 
 function simplifiesClassRoute(relationship, candidate, sides) {
@@ -683,24 +675,23 @@ function simplifiesClassRoute(relationship, candidate, sides) {
   const drawn = points => prepareCrossingPath(roundedPathSegments(points, 8));
   const path = drawn(candidate.points);
   const markerBoxes = endpointMarkerBoxes(relationship, routes, endpoints);
-  const coversStroke = (path, box) => drawnPathRectClearance(path, box, halfStroke) < halfStroke - 0.0001;
   if (markerBoxes.some(box => foreignTypes.some(type => rectsOverlap(box, type)))) return false;
   for (const relation of routable) {
     if (relation === relationship) continue;
     const { points } = pathFor(relation);
     if (classRoutesConflict(moved, { relation, points })) return false;
     const peer = drawn(points);
-    if (visibleCrossings(path, peer, 1).length || markerBoxes.some(box => coversStroke(peer, box))) return false;
-    if (endpointMarkerBoxes(relation, pathFor, connectionEndpointSide).some(box => coversStroke(path, box)
+    if (visibleCrossings(path, peer, 1).length || markerBoxes.some(box => drawnPathViolatesClearance(peer, box, halfStroke))) return false;
+    if (endpointMarkerBoxes(relation, pathFor, connectionEndpointSide).some(box => drawnPathViolatesClearance(path, box, halfStroke)
       || markerBoxes.some(marker => rectsOverlap(marker, box)))) return false;
   }
   const placement = placeRelationshipLabels(routes, endpoints);
-  const { labels, markers = [] } = placement;
+  const { labels, markers } = placement;
   if (labels.some((rect, index) => rect.relation !== relationship
       && (rect.lx !== labelPlacement.labels[index].lx || rect.ly !== labelPlacement.labels[index].ly))) return false;
   const obstacles = [...types.values(), ...markers];
   const ownLabel = labels.find(rect => rect.relation === relationship);
-  if ((ownLabel && (coversStroke(path, ownLabel)
+  if ((ownLabel && (drawnPathViolatesClearance(path, ownLabel, halfStroke)
       || labels.some(rect => rect !== ownLabel && rectsOverlap(rect, ownLabel))))
       || labels.some(rect => obstacles.some(box => rectsOverlap(rect, box)))
       || collectLabelCanvasOverflow({ labels, viewBox }).length
@@ -718,11 +709,12 @@ function simplifiesClassRoute(relationship, candidate, sides) {
   return true;
 }
 
-labelPlacement = placeRelationshipLabels(pathFor, connectionEndpointSide);
+let labelPlacement = placeRelationshipLabels(pathFor, connectionEndpointSide);
 router.simplifyFinishedRoutes(viewBox, [], simplifiesClassRoute, undefined, ({ conn, points }) =>
   points.length > 4 && !busPaths.has(conn)
   && ['fromSide', 'toSide', 'labelAt', 'labelDx', 'labelDy', 'labelSegment']
     .every(key => conn[key] === undefined));
+const finalLabelRects = new Map(labelPlacement.labels.map(rect => [rect.relation, rect]));
 
 // ---- Validation ----------------------------------------------------------------
 function detail(code, message, subject, evidence, supportedFixes) {
@@ -904,13 +896,8 @@ function validateClassDiagram() {
   problems.push(...cleanAmbiguousCorridorProblems({ ...shared, routeHint: 'give the relationships different sides, or move a type so their corridors differ' }));
   problems.push(...cleanRouteRhythmProblems({ ...shared, routeHint: 'widen layout.gapX/gapY so every turn has room to read' }));
 
-  const labels = [];
-  for (const [index, relationship] of relationships.entries()) {
-    if (!relationship.label || !renderableRelationship(relationship)) continue;
-    const [lx, ly] = relationshipLabelPoint(relationship);
-    labels.push({ relation: relationship, relationIndex: index, label: relationship.label, ...relationshipLabelBox(relationship), lx, ly });
-  }
-  const labelObstacles = labels.length ? [...types.values(), ...relationshipMarkers(pathFor, connectionEndpointSide)] : [];
+  const { labels, markers } = labelPlacement;
+  const labelObstacles = [...types.values(), ...markers];
   for (const rect of labels) {
     for (const type of types.values()) {
       if (!rectsOverlap(rect, type, -2)) continue;
@@ -1114,9 +1101,9 @@ function renderRelationshipPath(relationship, index) {
 }
 
 function renderRelationshipLabel(relationship, index) {
-  if (!relationship.label) return '';
-  const [lx, ly] = relationshipLabelPoint(relationship);
-  const box = relationshipLabelBox(relationship);
+  const box = finalLabelRects.get(relationship);
+  if (!box) return '';
+  const { lx, ly } = box;
   return `        <g data-detail="context" ${focusEdgeAttrs(relationship.from, relationship.to, relationship.label, index, relationship.id)}${changeEdgeAttrs(changeReview, relationship)} data-class-relationship="${relationship.kind}">
           <rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" rx="${box.height / 2}" class="c-mask cl-label-box"/>
           <text x="${lx}" y="${ly}" class="t-muted" font-size="${RELATIONSHIP_LABEL_FONT}" text-anchor="middle">${renderChangeEdgePrefix(relationship)}${esc(relationship.label)}</text>
@@ -1141,7 +1128,7 @@ const LEGEND_HOVER_RULES = RELATIONSHIP_KINDS.map((kind) => `          svg[data-
 function renderLegend() {
   const obstacles = relationshipLegendObstacles(routable, {
     pointsFor: (relationship) => pathFor(relationship).points,
-    labelRectFor: (relationship) => (relationship.label ? relationshipLabelBox(relationship) : null),
+    labelRectFor: (relationship) => finalLabelRects.get(relationship),
   });
   return renderResolvedLegend({
     entries: legendEntries,

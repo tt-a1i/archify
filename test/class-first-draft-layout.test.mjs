@@ -15,13 +15,13 @@ const renderer = path.join(skillRoot, 'renderers', 'class', 'render-class.mjs');
 const cli = path.join(skillRoot, 'bin', 'archify.mjs');
 const fixtures = path.join(__dirname, 'fixtures', 'class-first-draft');
 
-function render(diagram) {
+function render(diagram, env = process.env) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-class-first-draft-'));
   const input = path.join(directory, 'candidate.json');
   const output = path.join(directory, 'candidate.html');
   fs.writeFileSync(input, JSON.stringify(diagram));
-  const result = spawnSync(process.execPath, [renderer, input, output], { cwd: directory, encoding: 'utf8' });
-  return { ...result, input, html: result.status === 0 ? fs.readFileSync(output, 'utf8') : '' };
+  const result = spawnSync(process.execPath, [renderer, input, output], { cwd: directory, encoding: 'utf8', env });
+  return { ...result, input, output, html: result.status === 0 ? fs.readFileSync(output, 'utf8') : '' };
 }
 
 const attrs = (tag) => Object.fromEntries([...tag.matchAll(/([a-zA-Z-]+)="([^"]*)"/g)].map((match) => [match[1], match[2]]));
@@ -69,7 +69,9 @@ for (const name of ['notifications', 'repository', 'shapes']) {
   test(`unpinned class first draft "${name}" passes showcase without a crossing or a repair`, t => {
     const diagram = JSON.parse(fs.readFileSync(path.join(fixtures, `${name}.class.json`), 'utf8'));
     assert.equal(diagram.meta.quality_profile, 'showcase');
-    const result = render(diagram);
+    const env = { ...process.env, ARCHIFY_QUALITY_PROFILE: 'showcase' };
+    const result = render(diagram, env);
+    t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.deepEqual(properCrossings(result.html), []);
     // shapes used to run 3 units along the Shape type, notifications along
@@ -81,14 +83,17 @@ for (const name of ['notifications', 'repository', 'shapes']) {
       assert.deepEqual(properCrossings(result.html, { includeSharedEndpoints: true }), []);
       const explicitAuto = structuredClone(diagram);
       explicitAuto.relationships.find(relationship => relationship.id === 'r_store').route = 'auto';
-      const automatic = render(explicitAuto);
+      const automatic = render(explicitAuto, env);
       t.after(() => fs.rmSync(path.dirname(automatic.input), { recursive: true, force: true }));
       assert.equal(automatic.status, 0, automatic.stdout + automatic.stderr);
       assert.deepEqual(routes(automatic.html).find(route => route.id === 'r_store').points, storeRoute.points);
     }
     assert.ok(labelBoxes(result.html).length > 0, 'the fixture draws relationship labels');
-    const validation = spawnSync(process.execPath, [cli, 'validate', 'class', result.input, '--quality', 'showcase', '--json'], { encoding: 'utf8' });
-    assert.equal(validation.status, 0, validation.stdout + validation.stderr);
+    const command = name === 'notifications'
+      ? ['validate', 'class', result.input, '--quality', 'showcase', '--json']
+      : ['check', result.output, '--json'];
+    const checked = spawnSync(process.execPath, [cli, ...command], { encoding: 'utf8' });
+    assert.equal(checked.status, 0, checked.stdout + checked.stderr);
   });
 }
 

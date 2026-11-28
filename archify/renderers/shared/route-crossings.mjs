@@ -119,6 +119,10 @@ function curveTerms({ start, control, end }) {
   return [first.map(value => 2 * value), subtract(last, first)];
 }
 
+export function drawnPathViolatesClearance(path, rect, clearance) {
+  return drawnPathRectClearance(path, rect, clearance) < clearance - 0.0001;
+}
+
 export function drawnPathRectClearance({ segments, bounds }, rect, limit = Infinity) {
   const low = [rect.x, rect.y];
   const high = [rect.x + rect.width, rect.y + rect.height];

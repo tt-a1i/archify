@@ -4,17 +4,30 @@ import { drawnPathRectClearance, prepareCrossingPath } from './route-crossings.m
 
 const EPSILON = 1e-6;
 
+export function prepareRouteInk(segments, stroke, markerStroke = stroke) {
+  const last = segments.at(-1);
+  return {
+    segments, stroke, markerStroke,
+    path: prepareCrossingPath(segments),
+    marker: last ? arrowheadTriangle(last.end, last.control || last.start, markerStroke) : null,
+  };
+}
+
 export function routeInkStaysClear({
-  segments, stroke, markerStroke = stroke, from, to, nodes, frames, labels, viewBox, requireMarkerStub = true,
+  ink, segments: rawSegments, stroke: rawStroke, markerStroke: rawMarkerStroke = rawStroke,
+  from, to, nodes, frames, labels, viewBox, requireMarkerStub = true,
 }) {
+  const { segments, stroke, markerStroke } = ink ?? {
+    segments: rawSegments, stroke: rawStroke, markerStroke: rawMarkerStroke,
+  };
   if (!segments.length) return false;
   const [first] = segments;
   const last = segments.at(-1);
-  const marker = arrowheadTriangle(last.end, last.start, markerStroke);
+  const marker = ink ? ink.marker : arrowheadTriangle(last.end, last.start, markerStroke);
   if (!marker || last.control
     || (requireMarkerStub && Math.hypot(last.end[0] - last.start[0], last.end[1] - last.start[1]) + EPSILON < 9 * markerStroke)) return false;
 
-  const path = prepareCrossingPath(segments);
+  const path = ink ? ink.path : prepareCrossingPath(segments);
   const halfWidth = stroke / 2;
   if (viewBox) {
     const [left, top, right, bottom] = path.bounds;

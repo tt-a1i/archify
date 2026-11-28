@@ -912,7 +912,6 @@ function planTrunkAssignments(inferredSides, ports) {
   const trunkAssignments = new Map();
   const fanIn = new Map();
   const fanOut = new Map();
-  const resolvedSides = new Map();
   const push = (map, key, entry) => {
     const list = map.get(key) || [];
     list.push(entry);
@@ -921,10 +920,9 @@ function planTrunkAssignments(inferredSides, ports) {
   for (const [index, relationship] of relationships.entries()) {
     if (!relationshipAutoRouted(relationship)) continue;
     const { fromSide, toSide } = inferredSides(relationship);
-    resolvedSides.set(relationship, { fromSide, toSide });
     const styleKey = markerStyleOf(relationship);
-    push(fanIn, `${relationship.to}\u0000${toSide}\u0000${styleKey}`, { index, relationship });
-    push(fanOut, `${relationship.from}\u0000${fromSide}\u0000${styleKey}`, { index, relationship });
+    push(fanIn, `${relationship.to}\u0000${toSide}\u0000${styleKey}`, { index, relationship, side: toSide });
+    push(fanOut, `${relationship.from}\u0000${fromSide}\u0000${styleKey}`, { index, relationship, side: fromSide });
   }
   const taken = new Set();
   const buildGroups = (map, role) => {
@@ -934,19 +932,15 @@ function planTrunkAssignments(inferredSides, ports) {
     for (const list of grouped) {
       const members = list.filter((entry) => !taken.has(entry.relationship));
       if (members.length < 2) continue;
-      const head = members[0].relationship;
-      const sides = resolvedSides.get(head);
+      const { relationship: head, side } = members[0];
       const group = {
         role,
         entity: entities.get(role === 'in' ? head.to : head.from),
-        side: role === 'in' ? sides.toSide : sides.fromSide,
+        side,
         styleKey: markerStyleOf(head),
         members: members.map((entry) => entry.relationship),
       };
-      for (const entry of members) {
-        taken.add(entry.relationship);
-        trunkAssignments.set(entry.relationship, { group });
-      }
+      for (const { relationship } of members) taken.add(relationship);
       trunkGroups.push(group);
     }
   };
@@ -995,19 +989,17 @@ function planTrunkAssignments(inferredSides, ports) {
       group.coordinate = near ? near.coordinate : candidate;
       break;
     }
-    if (group.coordinate === undefined) {
-      for (const relationship of group.members) trunkAssignments.delete(relationship);
-      continue;
-    }
+    if (group.coordinate === undefined) continue;
+    for (const relationship of group.members) trunkAssignments.set(relationship, group);
     chosenLines.push({ axis: group.axis, coordinate: group.coordinate, styleKey: group.styleKey });
   }
   return trunkAssignments;
 }
 
 function trunkCandidateShape({ conn, start, end, fromSide, toSide }, trunkAssignments) {
-  const assignment = trunkAssignments.get(conn);
-  if (!assignment) return null;
-  const { axis, coordinate } = assignment.group;
+  const group = trunkAssignments.get(conn);
+  if (!group) return null;
+  const { axis, coordinate } = group;
   const sideOffset = (side) => (side === 'right' || side === 'bottom' ? 1 : -1);
   if (axis === 0) {
     const startHorizontal = isHorizontalSide(fromSide);
@@ -1041,9 +1033,9 @@ function trunkCandidateShape({ conn, start, end, fromSide, toSide }, trunkAssign
 // — while the logical points keep it, so every gate, label, and legend check
 // still reasons about the full route.
 function relationshipTrunkRuns(relationship, trunkAssignments, pathFor, connectionEndpointSide) {
-  const assignment = trunkAssignments.get(relationship);
-  if (!assignment) return [];
-  const { axis, coordinate, role, side } = assignment.group;
+  const group = trunkAssignments.get(relationship);
+  if (!group) return [];
+  const { axis, coordinate, role, side } = group;
   // The readability sweep may move a member to another table side after the
   // groups were formed. Such a route no longer leaves through the shared side,
   // so it is drawn whole instead of losing a coincidental stretch to the bus.
@@ -1096,7 +1088,7 @@ function bundledTrunkPaths() {
   for (const relationship of relationships) {
     const runs = trunkRunsFor(relationship);
     if (!runs.length) continue;
-    const { axis, coordinate } = trunkAssignments.get(relationship).group;
+    const { axis, coordinate } = trunkAssignments.get(relationship);
     const styleKey = markerStyleOf(relationship);
     // Style is part of the cluster key so differently styled groups can never
     // share one trunk path even if their coordinates ever coincide.

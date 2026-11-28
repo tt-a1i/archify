@@ -1826,6 +1826,10 @@ export function chosenSide(side, fallback) {
   return side && side !== 'auto' ? side : fallback;
 }
 
+export function polylineSegments(points) {
+  return points.slice(1).map((end, index) => ({ start: points[index], end }));
+}
+
 export function polylinePath(points) {
   return points.map(([x, y], index) => `${index === 0 ? 'M' : 'L'} ${x} ${y}`).join(' ');
 }

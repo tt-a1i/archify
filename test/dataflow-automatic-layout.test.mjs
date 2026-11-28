@@ -9,7 +9,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const cli = fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url));
-function inspect(t, diagram, { quality, envQuality } = {}) {
+function inspect(t, diagram, { quality, envQuality, withLayout = false } = {}) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-dataflow-auto-'));
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
   const input = path.join(cwd, 'source.json');
@@ -19,7 +19,8 @@ function inspect(t, diagram, { quality, envQuality } = {}) {
   delete env.ARCHIFY_QUALITY_PROFILE;
   if (envQuality !== undefined) env.ARCHIFY_QUALITY_PROFILE = envQuality;
   const qualityArgs = quality ? ['--quality', quality] : [];
-  const result = spawnSync(process.execPath, [cli, 'validate', 'dataflow', input, '--json', ...qualityArgs], { encoding: 'utf8', env });
+  const layoutArgs = withLayout ? ['--with-layout'] : [];
+  const result = spawnSync(process.execPath, [cli, 'validate', 'dataflow', input, '--json', ...qualityArgs, ...layoutArgs], { encoding: 'utf8', env });
   assert.equal(fs.readFileSync(input, 'utf8'), source, 'automatic layout must not rewrite authored input');
   const receipt = JSON.parse(result.stdout);
   return { result, receipt, input, output: path.join(cwd, 'diagram.html'), env, qualityArgs };
@@ -98,6 +99,7 @@ function renderedFootprint(t, diagram) {
   const html = fs.readFileSync(output, 'utf8');
   return {
     html,
+    metrics: receipt.composition.metrics,
     width: Number(html.match(/<svg viewBox="0 0 (\d+) /)[1]),
     plates: [...html.matchAll(/<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="16" rx="4" class="c-mask"/g)].map(match => match.slice(1).map(Number)),
     nodes: [...html.matchAll(/<rect x="[\d.]+" y="(?:128|242)" width="112" height="58"[^>]*>/g)].map(match => match[0]),
@@ -480,16 +482,21 @@ function verticalChannelPaths(svg) {
     .map(([, id, points]) => [id, points.split(';').map(point => point.split(',').map(Number))]));
 }
 
+function inspectVerticalChannelPaths(t, diagram) {
+  const { result, receipt } = inspect(t, diagram, { withLayout: true });
+  assert.equal(result.status, 0, JSON.stringify(receipt));
+  const paths = Object.fromEntries(receipt.layout.edges.map(({ id, points }) => [id, points]));
+  return { paths, receipt };
+}
+
 test('overlapping vertical-channel presets separate in their stage gutter regardless of flow order', t => {
   const diagram = verticalChannelDiagram();
-  const { result, receipt } = inspect(t, diagram);
-  assert.equal(result.status, 0, JSON.stringify(receipt));
+  const { paths, receipt } = inspectVerticalChannelPaths(t, diagram);
   const { metrics } = receipt.composition;
   assert.equal(metrics.ambiguousCorridors, 0);
   assert.equal(metrics.properCrossings, 0);
   assert.equal(metrics.maxStretch, 1);
   assert.ok(metrics.minLabelRouteClearance >= 4, JSON.stringify(metrics));
-  const paths = verticalChannelPaths(footprintSvg(t, diagram));
   assert.deepEqual(Object.keys(paths).sort(), ['lower', 'upper']);
   for (const [id, startY, endY] of [['upper', 157, 385], ['lower', 271, 499]]) {
     const rail = paths[id][1][0];
@@ -498,13 +505,13 @@ test('overlapping vertical-channel presets separate in their stage gutter regard
   }
   assert.notEqual(paths.upper[1][0], paths.lower[1][0]);
   diagram.flows.reverse();
-  assert.deepEqual(verticalChannelPaths(footprintSvg(t, diagram)), paths);
+  assert.deepEqual(inspectVerticalChannelPaths(t, diagram).paths, paths);
 });
 
 test('an authored vertical-channel rail keeps its channelX', t => {
   const diagram = verticalChannelDiagram();
   diagram.flows[0].channelX = 224;
-  const paths = verticalChannelPaths(footprintSvg(t, diagram));
+  const paths = inspectVerticalChannelPaths(t, diagram).paths;
   assert.deepEqual(paths.upper, [[156, 157], [224, 157], [224, 385], [259, 385]]);
   assert.deepEqual(paths.lower, [[156, 271], [200, 271], [200, 499], [259, 499]]);
 });
@@ -524,7 +531,7 @@ test('a vertical channel to an undeclared stage reports the valid stage range', 
 test('an unpinned vertical channel moves away from a conflicting authored channelX', t => {
   const diagram = verticalChannelDiagram();
   diagram.flows[0].channelX = 200;
-  const paths = verticalChannelPaths(footprintSvg(t, diagram));
+  const paths = inspectVerticalChannelPaths(t, diagram).paths;
   assert.equal(paths.upper[1][0], 200);
   assert.equal(paths.upper[2][0], 200);
   assert.notEqual(paths.lower[1][0], 200);
@@ -540,7 +547,7 @@ for (const [name, width, pinned, channelX, automatic] of [
     for (const flow of diagram.flows) flow.width = width;
     diagram.flows.find(flow => flow.id === pinned).channelX = channelX;
 
-    const paths = verticalChannelPaths(footprintSvg(t, diagram));
+    const paths = inspectVerticalChannelPaths(t, diagram).paths;
     assert.equal(paths[pinned][1][0], channelX);
     assert.equal(paths[pinned][2][0], channelX);
     const [, [automaticX], [endX]] = paths[automatic];
@@ -560,7 +567,7 @@ test('vertical channels too wide for the gutter keep the overlap diagnostic', t 
 test('disjoint vertical-channel intervals keep the same default rail', t => {
   const diagram = verticalChannelDiagram();
   [diagram.nodes[1].row, diagram.nodes[2].row] = [2, 1];
-  const paths = verticalChannelPaths(footprintSvg(t, diagram));
+  const paths = inspectVerticalChannelPaths(t, diagram).paths;
   assert.deepEqual(paths.upper, [[156, 157], [200, 157], [200, 271], [259, 271]]);
   assert.deepEqual(paths.lower, [[156, 385], [200, 385], [200, 499], [259, 499]]);
 });
@@ -815,7 +822,9 @@ test('crowded dataflow inputs keep clearance from a taller authored neighbour', 
 
 test('a crowded vertical flow renders its complete first-draft label without a repair pin', t => {
   const diagram = JSON.parse(fs.readFileSync(new URL('./fixtures/dataflow-first-draft/vertical-label-corridor.dataflow.json', import.meta.url), 'utf8'));
-  const { html } = renderedFootprint(t, diagram);
+  const { html, metrics } = renderedFootprint(t, diagram);
+  assert.ok(metrics.resolvedCrossovers <= 1, JSON.stringify(metrics));
+  assert.ok(metrics.routesOverSuggestedBends <= 2, JSON.stringify(metrics));
   for (const flow of diagram.flows) assert.ok(html.includes(flow.label), flow.label);
   const points = html.match(/<path[^>]*data-edge-id="flow3"[^>]*data-composition-points="([^"]+)"/)[1]
     .split(';').map(point => point.split(',').map(Number));
@@ -900,6 +909,7 @@ test('a rejected corridor search recovers a complete classified label without au
 
 function mixedPortDiagram({ omitReturn = false, omitRelease = false } = {}) {
   const diagram = JSON.parse(fs.readFileSync(new URL('./fixtures/dataflow-first-draft/mixed-port-recovery.dataflow.json', import.meta.url), 'utf8'));
+  if (!omitReturn && !omitRelease) return diagram;
   if (omitReturn) {
     diagram.nodes = diagram.nodes.filter(node => node.id !== 'n0');
     diagram.flows = diagram.flows.filter(flow => flow.id !== 'e3');
@@ -913,7 +923,8 @@ function mixedPortDiagram({ omitReturn = false, omitRelease = false } = {}) {
 
 test('a crowded mixed input and output side recovers without authored port or label repairs', t => {
   const diagram = mixedPortDiagram();
-  const { html } = renderedFootprint(t, diagram);
+  const { html, metrics } = renderedFootprint(t, diagram);
+  assert.ok(metrics.resolvedCrossovers <= 1, JSON.stringify(metrics));
   for (const node of diagram.nodes) assert.ok(html.includes(`data-node-id="${node.id}"`));
   for (const flow of diagram.flows) {
     assert.ok(html.includes(`data-edge-id="${flow.id}"`));

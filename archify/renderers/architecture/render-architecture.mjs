@@ -22,12 +22,13 @@ import { blockedLinkCount, centeredFanOutCandidates, chainReflowCandidates, comp
 import { authoredFacePlacementCandidates, cardsHaveClearance, directedColumnCandidates, dualHubBipartiteCandidates, spineShortcutCandidates } from './automatic-placement-candidates.mjs';
 import { coordinatedFrameSwapCandidates, overBudgetPerpendicularRoutes, perpendicularSideFoldCandidates } from './automatic-placement-candidates.mjs';
 import {
-  closeReciprocalLanes, createArchitectureRouter, connectionLabelBoxAt, parallelFrameRunLength,
+  closeReciprocalLanes, createArchitectureRouter, connectionLabelBoxAt, hasAuthoredLabelPlacement, parallelFrameRunLength,
+  pinnedLabelClearance, pinnedLabelLaneObstacles, routeLabelDistance, routeStrokeWidth,
   MIN_PARALLEL_DEPARTURE, parallelRunMeasures, READABLE_FRAME_GAP, READABLE_PORT_GAP,
 } from './routing.mjs';
 import { placeAutomaticLabels } from '../shared/automatic-labels.mjs';
 import { arrowheadTriangle, maskCoversArrowhead } from '../shared/arrowhead.mjs';
-import { drawnPathRectClearance, prepareCrossingPath, visibleCrossings } from '../shared/route-crossings.mjs';
+import { drawnPathRectClearance, drawnPathViolatesClearance, prepareCrossingPath, visibleCrossings } from '../shared/route-crossings.mjs';
 import { cleanRouteDetourProblems } from '../shared/route-quality.mjs';
 import {
   asArray,
@@ -42,6 +43,7 @@ import {
   routeBudgetMetrics,
   frameBorderSegments,
   roundedPathSegments,
+  polylineSegments,
   collectLabelRouteClearance,
   segmentRectClearanceWithin,
   cleanBorderRunProblems,
@@ -433,7 +435,7 @@ const routingFrames = forRouting(rawBoundaries);
 const connections = asArray(arch.connections);
 const inferredStructure = whollyInferred && connections.every(conn => hasAutomaticRouteGeometry(conn)
   && ['fromSide', 'toSide'].every(key => !conn[key] || conn[key] === 'auto')
-  && ['labelAt', 'labelDx', 'labelDy', 'labelSegment'].every(key => conn[key] === undefined));
+  && !hasAuthoredLabelPlacement(conn));
 const inferredBoxes = inferredStructure ? new Map(components) : null;
 const columnGroups = inferredBoxes && !rawBoundaries.length ? directedColumns(inferredBoxes, connections) : [];
 const sharedSinks = columnGroups.flatMap(group => group.sharedSinks);
@@ -553,12 +555,6 @@ function resolveBoundaryTitles(scene, connectionGeometry, rawBoundaries) {
   };
 }
 
-// Run the same title, canvas and label placement for a route proposal and
-// for the SVG. The router's provisional label reservations only prune probes.
-function routeStrokeWidth(relation) {
-  return relation.width || (relation.variant === 'emphasis' ? 1.8 : 1.5);
-}
-
 function routeMarkerScale(points, stroke) {
   // Keep the standard markers and their short approaches unchanged.
   const maxScale = 2.4;
@@ -668,6 +664,8 @@ function facingGapLabelPlacement(routes, labels, boxes) {
   };
 }
 
+// Run the same title, canvas and label placement for a route proposal and
+// for the SVG. The router's provisional label reservations only prune probes.
 function resolveConnectionComposition(boxes, routeFor, measuredBoundaries = boundsFor(boxes), fixedScene) {
   const routes = connections.flatMap((relation, relationIndex) => {
     if (!boxes.has(relation.from) || !boxes.has(relation.to)) return [];
@@ -679,15 +677,19 @@ function resolveConnectionComposition(boxes, routeFor, measuredBoundaries = boun
     relation, relationIndex, label: relation.label,
     ...connectionLabelBoxAt(relation, labelAt || labelPoint(relation, points)),
   }] : []);
-  const titleRouteSegments = routes.flatMap(({ points }) =>
-    points.slice(1).map((end, index) => ({ start: points[index], end })));
-  // Include route extents too. Fitting cards and labels alone can clip an
-  // explicit via route even when every browser overflow check passes.
-  const geometry = [...labels, ...routes.flatMap(({ points }) => points.map(([x, y]) => ({ x, y, width: 0, height: 0 })))];
-  const titles = fixedScene?.titles
-    ?? resolveBoundaryTitles({ boxes, connectionLabels: labels, titleRouteSegments }, geometry, measuredBoundaries);
+  let { titles, viewBox } = fixedScene ?? {};
+  if (titles == null || viewBox == null) {
+    // Include route extents too. Fitting cards and labels alone can clip an
+    // explicit via route even when every browser overflow check passes.
+    const geometry = [...labels, ...routes.flatMap(({ points }) => points.map(([x, y]) => ({ x, y, width: 0, height: 0 })))];
+    titles ??= resolveBoundaryTitles({
+      boxes,
+      connectionLabels: labels,
+      titleRouteSegments: routes.flatMap(({ points }) => polylineSegments(points)),
+    }, geometry, measuredBoundaries);
+    viewBox ??= arch.meta?.viewBox || autoViewBoxFor(boxes, titles.boundaries, geometry);
+  }
   const boundaries = titles.boundaries;
-  const viewBox = fixedScene?.viewBox ?? (arch.meta?.viewBox || autoViewBoxFor(boxes, boundaries, geometry));
   const protectedEndpoints = new Map(whollyInferred ? routes
     .filter(({ relation }) => relation.label && hasAutomaticRouteGeometry(relation))
     .map(route => [route.relationIndex, endpointLabelZones(route)]) : []);
@@ -715,25 +717,20 @@ function resolveConnectionComposition(boxes, routeFor, measuredBoundaries = boun
   return { routes, labels: placed, titles, viewBox, boxes, protectedEndpoints, arrowheads };
 }
 
+function roundedRoutePaths(routes) {
+  return new Map(routes.map(({ relationIndex, points }) =>
+    [relationIndex, prepareCrossingPath(roundedPathSegments(points, 8))]));
+}
+
 function labelProblems({ routes, labels, titles, viewBox, boxes, protectedEndpoints, arrowheads }, ownershipMargin = 0,
-  drawnOwnership = false, pinnedOwnershipTieTolerance) {
+  drawn, pinnedOwnershipTieTolerance) {
   const problems = new Map();
   // Use the same measurements as the composition gate. Compare distances
   // per label and relationship so an existing defect cannot mask a new one.
   for (const hit of collectLabelRouteClearance({ labels, routedRelations: routes, threshold: 4 })) {
     problems.set(`clearance/${hit.labelRelationIndex}/${hit.otherRelationIndex}`, 4 - hit.clearance);
   }
-  const distance = (points, rect, limit) => {
-    let distance = Infinity;
-    for (let index = 1; index < points.length; index += 1) {
-      distance = Math.min(distance, segmentRectClearanceWithin({ start: points[index - 1], end: points[index] }, rect, Math.min(distance, limit)));
-    }
-    return distance;
-  };
   const byIndex = new Map(routes.map(route => [route.relationIndex, route]));
-  const drawn = drawnOwnership && new Map(routes.map(route => [
-    route.relationIndex, prepareCrossingPath(roundedPathSegments(route.points, 8)),
-  ]));
   const canvas = { x: 0, y: 0, width: viewBox[0], height: viewBox[1] };
   for (const [index, label] of labels.entries()) {
     const { relationIndex } = label;
@@ -744,8 +741,8 @@ function labelProblems({ routes, labels, titles, viewBox, boxes, protectedEndpoi
       if (maskCoversArrowhead(label, marker)) problems.set(`marker/${relationIndex}/${otherIndex}`, 1);
     }
     const owner = byIndex.get(relationIndex);
-    const own = distance(owner.points, label, Infinity);
-    const pinned = ['labelAt', 'labelDx', 'labelDy', 'labelSegment'].some(key => label.relation[key] !== undefined);
+    const own = routeLabelDistance(owner.points, label, Infinity);
+    const pinned = hasAuthoredLabelPlacement(label.relation);
     const margin = pinned ? 0 : ownershipMargin;
     const required = own + margin;
     const drawnRequired = drawn && drawnPathRectClearance(drawn.get(relationIndex), label) + margin;
@@ -754,7 +751,7 @@ function labelProblems({ routes, labels, titles, viewBox, boxes, protectedEndpoi
       ? gap + 0.0001 < requiredGap : gap <= requiredGap + tieTolerance;
     for (const other of routes) {
       if (other === owner) continue;
-      const gap = distance(other.points, label, required + (tieTolerance ?? 0));
+      const gap = routeLabelDistance(other.points, label, required + (tieTolerance ?? 0));
       if (competes(gap, required)) problems.set(`ownership/${relationIndex}/${other.relationIndex}`, Math.max(0, required - gap));
       if (!drawn) continue;
       const drawnGap = drawnPathRectClearance(drawn.get(other.relationIndex), label, drawnRequired + (tieTolerance ?? 0));
@@ -883,7 +880,7 @@ function chooseAutomaticPlacement() {
       || [...components.values()].some(box => box.pos)
       || connections.some(conn => !canRoute(conn) || !hasAutomaticRouteGeometry(conn)
         || ['fromSide', 'toSide'].some(key => conn[key] && conn[key] !== 'auto')
-        || ['labelAt', 'labelDx', 'labelDy', 'labelSegment'].some(key => conn[key] !== undefined))) return null;
+        || hasAuthoredLabelPlacement(conn))) return null;
   const initial = resolveConnectionComposition(components, pathFor, rawBoundaries);
   const enclosures = arch.meta?.quality_profile === 'showcase'
     ? frameEnclosures(components, initial.titles.boundaries) : [];
@@ -1093,7 +1090,7 @@ function finishAutomaticLabels(scene, repairFixedCanvas = false, { canMove, side
     // The quadratic outline approximates the SVG's round corners within
     // the same two-pixel frame clearance used for straight borders.
     coversFrame: frameOutlines.length ? label => frameOutlines.some(path =>
-      drawnPathRectClearance(path, label, 2) < 2 - 0.0001) : undefined,
+      drawnPathViolatesClearance(path, label, 2)) : undefined,
     coversOwnShaft: repairFixedCanvas ? label => {
       const { path, halfWidth } = strokesByIndex.get(label.relationIndex);
       return drawnPathRectClearance(path, label, halfWidth) < halfWidth;
@@ -1127,15 +1124,8 @@ function fixedCanvasComposition(initial) {
     }
     return 0;
   };
-  function errorsFor(scene, candidate) {
-    try {
-      withIsolatedDiagnosticRecording(() => validateArchitecture(scene, candidate));
-      return 0;
-    } catch (error) {
-      if (!error.archifyDiagnostics?.length) throw error;
-      return error.archifyDiagnostics.filter(diagnostic => diagnostic.severity === 'error').length;
-    }
-  }
+  const errorsFor = (scene, candidate) =>
+    sceneValidationDiagnostics(scene, candidate).filter(diagnostic => diagnostic.severity === 'error').length;
   let passing;
   let fewestErrors;
   let labelRescues = 2;
@@ -1259,12 +1249,7 @@ function repairFixedCanvasLabels(scene) {
         connectionEndpointSide: (relation, end) => relation === label.relation
           ? sides[end === 'source' ? 'fromSide' : 'toSide'] : router.connectionEndpointSide(relation, end),
       };
-      try {
-        withIsolatedDiagnosticRecording(() => validateArchitecture(candidate, proposedRouter));
-      } catch (error) {
-        if (!error.archifyDiagnostics?.length) throw error;
-        return false;
-      }
+      if (!validatesCandidateScene(candidate, proposedRouter)) return false;
       repaired = candidate;
       return true;
     }, blocked);
@@ -1300,8 +1285,7 @@ function simplifyFinishedComposition(initial, sceneRouter = router, { tryInciden
     const blocked = titles.boundaries.filter(({ title }) => coversStroke(title));
     if (blocked.length) {
       if (!clearsFrame || !auto) return false;
-      const titleRouteSegments = routes.flatMap(({ points }) =>
-        points.slice(1).map((end, index) => ({ start: points[index], end })));
+      const titleRouteSegments = routes.flatMap(({ points }) => polylineSegments(points));
       const boundaries = [...titles.boundaries];
       for (const frame of blocked) {
         const title = { ...frame.title };
@@ -1332,23 +1316,19 @@ function simplifyFinishedComposition(initial, sceneRouter = router, { tryInciden
     })) return false;
     for (const ownLabel of candidate.labels.filter(label => updates.has(label.relation))) {
       outlines ??= forRouting(initial.titles.boundaries).map(frameOutline);
-      if (outlines.some(outline => drawnPathRectClearance(outline, ownLabel, 2) < 2 - 0.0001)
+      if (outlines.some(outline => drawnPathViolatesClearance(outline, ownLabel, 2))
           || arrowheads.some(({ marker }) => maskCoversArrowhead(ownLabel, marker))) return false;
     }
-    beforeProblems ??= labelProblems({ ...current, arrowheads: routeArrowheads(current.routes) }, automaticLabelOwnershipMargin, true);
-    const afterProblems = labelProblems(candidate, automaticLabelOwnershipMargin, true);
+    beforeProblems ??= labelProblems({ ...current, arrowheads: routeArrowheads(current.routes) },
+      automaticLabelOwnershipMargin, roundedRoutePaths(current.routes));
+    const afterProblems = labelProblems(candidate, automaticLabelOwnershipMargin, roundedRoutePaths(candidate.routes));
     if (!preservesLabels(beforeProblems, afterProblems)) return false;
     const proposedRouter = {
       pathFor: other => updates.get(other)?.routed ?? sceneRouter.pathFor(other),
       connectionEndpointSide: (other, end) => updates.get(other)?.sides[end === 'source' ? 'fromSide' : 'toSide']
         ?? sceneRouter.connectionEndpointSide(other, end),
     };
-    try {
-      withIsolatedDiagnosticRecording(() => validateArchitecture(candidate, proposedRouter));
-    } catch (error) {
-      if (!error.archifyDiagnostics?.length) throw error;
-      return false;
-    }
+    if (!validatesCandidateScene(candidate, proposedRouter)) return false;
     beforeProblems = afterProblems;
     current = candidate;
     return true;
@@ -1388,13 +1368,15 @@ function candidateLabelCheck(scene, measure = drawnLabelProblems) {
 
 function evaluateCandidateScene(boxes, {
   bounds = boundsFor(boxes), routingOptions, useAllowance = false, repairFixedCanvas = true, labelOptions,
-  checkDesktopFloor = false, checkEnclosures = false, checkRoundedComponents = false, tryIncidentRepairs = false, checkLabels,
+  checkDesktopFloor = false, checkEnclosures = false, checkRoundedComponents = false, tryIncidentRepairs = false,
+  countAllCrossings = false, checkLabels,
 }) {
   const candidate = (useAllowance ? routePlacement : makeRouter)(boxes, bounds, routingOptions);
   const composed = resolveConnectionComposition(boxes, candidate.pathFor, bounds);
   const placed = finishAutomaticLabels(composed, repairFixedCanvas, labelOptions?.(composed));
   const next = { ...simplifyFinishedComposition(placed, candidate, { tryIncidentRepairs }), routingOptions };
-  return { candidate, next, ...measureCandidateScene(next), isValid: () =>
+  const crossings = measuredCrossingPairs(next.routes, { countAll: countAllCrossings });
+  return { candidate, next, ...measureCandidateScene(next, crossings), isValid: () =>
     preservesDirectedColumns(boxes)
     && (!checkDesktopFloor || meetsDesktopTextFloor(next))
     && candidate.planIsClear(next.viewBox, { checkProvisionalLabels: false, checkRoundedComponents })
@@ -1441,11 +1423,12 @@ function alignNearlyFacingCards(initial) {
 function drawnLabelProblems(scene, {
   allowOwnShaftMask = false, checkDrawnOwnership = false, checkTitleStrokes = false, pinnedOwnershipTieTolerance,
 } = {}) {
+  const routePaths = roundedRoutePaths(scene.routes);
   const problems = labelProblems({ ...scene, arrowheads: routeArrowheads(scene.routes) },
-    automaticLabelOwnershipMargin, checkDrawnOwnership, pinnedOwnershipTieTolerance);
+    automaticLabelOwnershipMargin, checkDrawnOwnership ? routePaths : undefined, pinnedOwnershipTieTolerance);
   const outlines = forRouting(scene.titles.boundaries).map(frameOutline);
-  for (const { points, relation, relationIndex } of scene.routes) {
-    const path = prepareCrossingPath(roundedPathSegments(points, 8));
+  for (const { relation, relationIndex } of scene.routes) {
+    const path = routePaths.get(relationIndex);
     const corners = allowOwnShaftMask && { ...path, segments: path.segments.filter(segment => segment.control) };
     const halfWidth = routeStrokeWidth(relation) / 2;
     for (const label of scene.labels) {
@@ -1576,7 +1559,7 @@ function tryFacingLabelSpacing(current, { moved, relations }, bounds, routingOpt
 function reserveFacingLabelSpace(initial) {
   if (!whollyInferred || !remainingPlacementRoutes || !initial.labels.length
       || connections.some(conn => !canRoute(conn) || !hasAutomaticRouteGeometry(conn)
-        || ['fromSide', 'toSide', 'labelAt', 'labelDx', 'labelDy', 'labelSegment'].some(key => conn[key] !== undefined))) return initial;
+        || ['fromSide', 'toSide'].some(key => conn[key] !== undefined) || hasAuthoredLabelPlacement(conn))) return initial;
   let current = initial;
   function applySpacing(spacing, options) {
     if (!spacing) return false;
@@ -2100,7 +2083,7 @@ function refineAuthoredSidePlacement(initial, initialRouter) {
   let best = { next: initial, candidate: initialRouter };
   if (!whollyInferred || components.size > 16 || connections.length > 24 || rawBoundaries.length > 6
       || !connections.every(conn => canRoute(conn) && hasAutomaticRouteGeometry(conn)
-        && ['labelAt', 'labelDx', 'labelDy', 'labelSegment'].every(key => conn[key] === undefined))
+        && !hasAuthoredLabelPlacement(conn))
       || !connections.some(conn => ['fromSide', 'toSide'].some(key => conn[key] && conn[key] !== 'auto'))) return best;
   const crossings = measuredCrossingPairs(initial.routes);
   const perpendicularDebt = overBudgetPerpendicularRoutes(initial.routes);
@@ -2234,14 +2217,15 @@ const finished = { next: finishedRoutes, candidate: compositionRouter };
 function refineAuthoredFaceOrder(finished) {
   if (!whollyInferred || components.size > 16 || connections.length > 24
       || connections.some(conn => !canRoute(conn) || !hasAutomaticRouteGeometry(conn)
-        || ['labelAt', 'labelDx', 'labelDy', 'labelSegment'].some(key => conn[key] !== undefined))
+        || hasAuthoredLabelPlacement(conn))
       || !connections.some(({ fromSide, toSide }) =>
         [fromSide, toSide].every(side => side && side !== 'auto'))) return finished;
   let best = finished;
   let attempts = 12;
   while (attempts > 0) {
     const initial = best.next;
-    const measured = measureCandidateScene(initial, measuredCrossingPairs(initial.routes, { countAll: true }));
+    const measured = best === finished
+      ? measureCandidateScene(initial, measuredCrossingPairs(initial.routes, { countAll: true })) : best;
     if (!measured.budget.routesOverSuggestedBends) break;
     const checkLabels = finishedLabelCheck(initial);
     const placements = authoredFacePlacementCandidates(initial);
@@ -2252,14 +2236,13 @@ function refineAuthoredFaceOrder(finished) {
       routedAuthoredSideCandidates += 1;
       const proposal = evaluateCandidateScene(boxes, {
         routingOptions: { ...initial.routingOptions, separateRuns: true }, checkDesktopFloor: true,
-        checkEnclosures: true, checkRoundedComponents: true, tryIncidentRepairs: true, checkLabels,
+        checkEnclosures: true, checkRoundedComponents: true, tryIncidentRepairs: true, countAllCrossings: true, checkLabels,
       });
       if (proposal.budget.routesOverSuggestedBends >= measured.budget.routesOverSuggestedBends
           || proposal.budget.routesOverSuggestedStretch > measured.budget.routesOverSuggestedStretch
           || proposal.budget.shortInteriorSegmentCount > measured.budget.shortInteriorSegmentCount
           || proposal.budget.microSegmentCount > measured.budget.microSegmentCount
-          || (proposal.crossings.length > 0
-            && addsCrossings(measured.crossings, measuredCrossingPairs(proposal.next.routes, { countAll: true })))
+          || addsCrossings(measured.crossings, proposal.crossings)
           || proposal.next.viewBox.some((size, axis) => size > initial.viewBox[axis])
           || proposal.spans.length > measured.spans.length + 0.0001
           || proposal.spans.longest > measured.spans.longest + 0.0001
@@ -2277,9 +2260,9 @@ function routesObscuringPinnedLabels(scene, pins) {
   return scene.routes.flatMap(({ relation, points }) => {
     if (!hasAutomaticRouteGeometry(relation)) return [];
     const path = prepareCrossingPath(roundedPathSegments(points, 8));
-    const clearance = 4 + routeStrokeWidth(relation) / 2;
+    const clearance = pinnedLabelClearance(relation);
     const blocked = pins.filter(pin => pin.relation !== relation
-      && drawnPathRectClearance(path, pin, clearance) < clearance - 0.0001);
+      && drawnPathViolatesClearance(path, pin, clearance));
     return blocked.length ? [{ relation, points, blocked }] : [];
   });
 }
@@ -2287,17 +2270,10 @@ function routesObscuringPinnedLabels(scene, pins) {
 function* pinnedLabelTranslations(blockedRoutes) {
   const offsets = [[0, 0], [0, 0]];
   for (const { relation, points, blocked } of blockedRoutes) {
-    const clearance = 4 + routeStrokeWidth(relation) / 2;
-    for (const [index, end] of points.slice(1).entries()) {
-      const start = points[index];
-      const axis = start[0] === end[0] ? 0 : 1;
-      if (start[axis] !== end[axis]) continue;
-      for (const pin of blocked) {
-        if (segmentRectClearanceWithin({ start, end }, pin, clearance) >= clearance) continue;
-        const [low, high] = axis === 0 ? [pin.x, pin.x + pin.width] : [pin.y, pin.y + pin.height];
-        offsets[axis][0] = Math.min(offsets[axis][0], Math.floor(low - clearance - start[axis]));
-        offsets[axis][1] = Math.max(offsets[axis][1], Math.ceil(high + clearance - start[axis]));
-      }
+    for (const { index, axis, low, high, clearance } of pinnedLabelLaneObstacles(relation, points, blocked)) {
+      const lane = points[index][axis];
+      offsets[axis][0] = Math.min(offsets[axis][0], Math.floor(low - clearance - lane));
+      offsets[axis][1] = Math.max(offsets[axis][1], Math.ceil(high + clearance - lane));
     }
   }
   // Try the smallest move first. A small perpendicular shift can keep the
@@ -2923,7 +2899,7 @@ function validateArchitecture({
   const labelRects = connectionLabels;
   for (const rect of labelRects) {
     const blockedComponents = [...components.values()].filter(c => rectsOverlap(rect, c, -2));
-    const labelPinned = ['labelAt', 'labelDx', 'labelDy', 'labelSegment'].some(key => rect.relation[key] !== undefined);
+    const labelPinned = hasAuthoredLabelPlacement(rect.relation);
     const points = pathFor(rect.relation).points;
     const shortHorizontalGap = points.length === 2 && Math.abs(points[0][1] - points[1][1]) < 0.0001
       ? Math.abs(points[1][0] - points[0][0]) : null;

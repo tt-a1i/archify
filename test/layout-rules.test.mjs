@@ -122,12 +122,12 @@ function workflowEdgePoints(html, id) {
   return pointsAttribute.split(';').map((point) => point.split(',').map(Number));
 }
 
-function workflowNodeRect(html, id) {
+function renderedNodeRect(html, id) {
   const escapedId = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const match = html.match(new RegExp(
     `<g id="node-${escapedId}"[^>]*>[\\s\\S]*?<rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"`,
   ));
-  assert.ok(match, `expected rendered workflow node rect for ${id}`);
+  assert.ok(match, `expected rendered node rectangle for ${id}`);
   const [, x, y, width, height] = match.map(Number);
   return { x, y, width, height };
 }
@@ -202,7 +202,7 @@ function assertRelationshipsAvoidAllNodeBorders(html, relationships, diagramNode
     const edgeId = edge.id || `edge-${edgeIndex}`;
     const points = workflowEdgePoints(html, edgeId);
     for (const node of diagramNodes) {
-      const hits = workflowNodeBorderOverlap(points, workflowNodeRect(html, node.id));
+      const hits = workflowNodeBorderOverlap(points, renderedNodeRect(html, node.id));
       assert.deepEqual(
         hits,
         [],
@@ -378,8 +378,8 @@ test('workflow: exact 8px clearance retains the floating-point tolerance (#583)'
   const rendered = render('workflow', doc);
   assert.equal(rendered.code, 0, rendered.stderr);
   const html = fs.readFileSync(rendered.outPath, 'utf8');
-  const left = workflowNodeRect(html, 'a4');
-  const right = workflowNodeRect(html, 'a5');
+  const left = renderedNodeRect(html, 'a4');
+  const right = renderedNodeRect(html, 'a5');
   assert.ok(Math.abs(right.x - (left.x + left.width) - 8) < 1e-6);
   assert.ok(left.x + left.width + 8 > right.x, 'the pair must need the floating-point tolerance');
 });
@@ -420,8 +420,8 @@ test('workflow: same-lane nodes the solver separated by its exact minimum keep p
   const rendered = render('workflow', doc);
   assert.equal(rendered.code, 0, rendered.stderr);
   const html = fs.readFileSync(rendered.outPath, 'utf8');
-  const left = workflowNodeRect(html, 'a4');
-  const right = workflowNodeRect(html, 'a5');
+  const left = renderedNodeRect(html, 'a4');
+  const right = renderedNodeRect(html, 'a5');
   const paintedGap = right.x - (left.x + left.width);
   assert.ok(
     Math.abs(paintedGap - 32) < 1e-6,
@@ -532,8 +532,8 @@ test('architecture: boundary labels reserve readable space above wrapped compone
   assert.ok(label, 'expected the security boundary label');
   const labelBaseline = Number(label[1]);
   const firstWrappedNodeY = Math.min(
-    workflowNodeRect(html, 'lb').y,
-    workflowNodeRect(html, 'api').y,
+    renderedNodeRect(html, 'lb').y,
+    renderedNodeRect(html, 'api').y,
   );
   assert.ok(
     labelBaseline <= firstWrappedNodeY - 4,
@@ -612,7 +612,7 @@ test('architecture: nested boundary title rails stay inside frames and avoid lab
     );
     for (const component of d.components) {
       assert.equal(
-        rectanglesOverlap(mask, workflowNodeRect(html, component.id)),
+        rectanglesOverlap(mask, renderedNodeRect(html, component.id)),
         false,
         `boundary title mask ${mask.index} overlaps component ${component.id}`,
       );
@@ -815,7 +815,7 @@ test('workflow: automatic routing uses one bend and avoids every node border', (
   assert.equal(code, 0, stderr);
   const html = fs.readFileSync(outPath, 'utf8');
   const points = workflowEdgePoints(html, 'stdin');
-  const target = workflowNodeRect(html, 'team_send');
+  const target = renderedNodeRect(html, 'team_send');
   assert.equal(points.length, 3, `expected one bend, received ${JSON.stringify(points)}`);
   assert.equal(points[0][0], points[1][0], 'edge must leave the source vertically');
   assert.ok(points[1][1] < points[0][1], 'edge must leave the source through its top side');
@@ -2205,13 +2205,52 @@ test('sequence: segment label boundary containment within canvas vs segment fram
 
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
 
-function assertRepairMaskFits(result, bottom) {
+function renderedClassMarkerRect(html) {
+  const route = html.match(/<path\b[^>]*data-edge-id="glyph"[^>]*data-composition-points="([^"]+)"[^>]*marker-end="url\(#cl-triangle\)"/);
+  assert.ok(route, 'expected the inheritance route with its triangle marker');
+  const points = route[1].split(';').map((point) => point.split(',').map(Number));
+  const [previousX, previousY] = points.at(-2);
+  const [endX, endY] = points.at(-1);
+  assert.ok(previousX === endX && previousY < endY, 'the inheritance route ends pointing down');
+
+  const marker = html.match(/<marker id="cl-triangle" markerWidth="([^"]+)" markerHeight="([^"]+)" refX="([^"]+)" refY="([^"]+)" orient="auto"/);
+  assert.ok(marker, 'expected the triangle marker dimensions and reference point');
+  const [, width, height, refX, refY] = marker.map(Number);
+  // A downward path rotates the marker viewport 90 degrees around its reference point.
+  return { x: endX + refY - height, y: endY - refX, width: height, height: width };
+}
+
+function renderedErdCaptionRect(html) {
+  const caption = html.match(/<rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"[^>]*class="er-band-pill"/);
+  assert.ok(caption, 'expected the rendered domain caption pill');
+  const [, x, y, width, height] = caption.map(Number);
+  return { x, y, width, height };
+}
+
+function assertLabelAtRepair(mode, diagram, stderr, bottom = diagram.meta.viewBox[1]) {
+  const suggestions = suggestedLabelAts(stderr);
+  assert.equal(suggestions.length, 1, stderr);
+  const applied = structuredClone(diagram);
+  applied.relationships[0].labelAt = suggestions[0];
+  const result = render(mode, applied);
+  assert.equal(result.code, 0, result.stderr);
+
   const html = fs.readFileSync(result.outPath, 'utf8');
-  const mask = html.match(/<g\b[^>]*data-edge-id="label"[^>]*>\s*<rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"/);
-  assert.ok(mask, 'the repaired relationship label has a visible mask');
-  const [x, y, width, height] = mask.slice(1).map(Number);
-  assert.ok(x >= 0 && x + width <= 800 && y >= 0 && y + height <= bottom,
-    'the complete mask is inside the canvas and above the next box');
+  const match = html.match(/<g\b[^>]*data-edge-id="label"[^>]*>\s*<rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"/);
+  assert.ok(match, 'the repaired relationship label has a visible mask');
+  const [, x, y, width, height] = match.map(Number);
+  const mask = { x, y, width, height };
+  assert.ok(rectContainsRect({ x: 0, y: 0, width: diagram.meta.viewBox[0], height: bottom }, mask),
+    'the complete mask fits inside the available canvas area');
+
+  const obstacle = mode === 'class'
+    ? ['UML marker', renderedClassMarkerRect(html)]
+    : ['domain caption', renderedErdCaptionRect(html)];
+  const cards = mode === 'class' ? diagram.types : diagram.entities;
+  const obstacles = [obstacle, ...cards.map(({ id }) => [`card "${id}"`, renderedNodeRect(html, id)])];
+  for (const [name, rect] of obstacles) {
+    assert.equal(rectanglesOverlap(mask, rect), false, `the repaired label mask overlaps the ${name}`);
+  }
 }
 
 test('class: obstacle hints keep label masks inside the canvas and clear of marker and type boxes', () => {
@@ -2229,11 +2268,7 @@ test('class: obstacle hints keep label masks inside the canvas and clear of mark
   const failure = render('class', diagram);
   assert.notEqual(failure.code, 0);
   assert.match(failure.stderr, /overlaps type "right"/);
-  assert.deepEqual(suggestedLabelAts(failure.stderr), [[747, 278]]);
-  const applied = structuredClone(diagram);
-  applied.relationships[0].labelAt = [747, 278];
-  const repaired = render('class', applied);
-  assert.equal(repaired.code, 0, repaired.stderr);
+  assertLabelAtRepair('class', diagram, failure.stderr);
 
   diagram.types.push(type('below', [610, 281], 160));
   const blocked = render('class', diagram);
@@ -2249,16 +2284,11 @@ test('class: obstacle hints keep label masks inside the canvas and clear of mark
   Object.assign(diagram.relationships[0], { labelDx: 530.125, labelDy: 198.875 });
   const fractional = render('class', diagram);
   assert.match(fractional.stderr, /overlaps type "right"/);
-  assert.deepEqual(suggestedLabelAts(fractional.stderr), [[747, 278]]);
   assert.doesNotMatch(fractional.stderr, /or set labelD[xy]/);
-  diagram.relationships[0].labelAt = [747, 278];
-  const repairedFractional = render('class', diagram);
-  assert.equal(repairedFractional.code, 0, repairedFractional.stderr);
-  assertRepairMaskFits(repairedFractional, diagram.types.at(-1).pos[1]);
+  assertLabelAtRepair('class', diagram, fractional.stderr, diagram.types.at(-1).pos[1]);
 
   // Without the neighbor, the same rounded replacement is valid and offered.
   diagram.types.pop();
-  delete diagram.relationships[0].labelAt;
   const clear = render('class', diagram);
   assert.match(clear.stderr, /or set labelDx 517 with labelDy 227/);
   Object.assign(diagram.relationships[0], { labelDx: 517, labelDy: 227 });
@@ -2312,11 +2342,7 @@ test('ERD: obstacle hints keep label masks inside the canvas and clear of domain
   const failure = render('erd', diagram);
   assert.notEqual(failure.code, 0);
   assert.match(failure.stderr, /overlaps entity "right"/);
-  assert.deepEqual(suggestedLabelAts(failure.stderr), [[627, 246]]);
-  const applied = structuredClone(diagram);
-  applied.relationships[0].labelAt = [627, 246];
-  const repaired = render('erd', applied);
-  assert.equal(repaired.code, 0, repaired.stderr);
+  assertLabelAtRepair('erd', diagram, failure.stderr);
 
   diagram.entities.push(table('below', { pos: [600, 249] }));
   const blocked = render('erd', diagram);
@@ -2331,16 +2357,11 @@ test('ERD: obstacle hints keep label masks inside the canvas and clear of domain
   Object.assign(diagram.relationships[0], { labelDx: 548.125, labelDy: 141.875 });
   const fractional = render('erd', diagram);
   assert.match(fractional.stderr, /overlaps entity "right"/);
-  assert.deepEqual(suggestedLabelAts(fractional.stderr), [[627, 246]]);
   assert.doesNotMatch(fractional.stderr, /or set labelD[xy]/);
-  diagram.relationships[0].labelAt = [627, 246];
-  const repairedFractional = render('erd', diagram);
-  assert.equal(repairedFractional.code, 0, repairedFractional.stderr);
-  assertRepairMaskFits(repairedFractional, diagram.entities.at(-1).pos[1]);
+  assertLabelAtRepair('erd', diagram, fractional.stderr, diagram.entities.at(-1).pos[1]);
 
   // Without the neighbor, the same rounded replacement is valid and offered.
   diagram.entities.pop();
-  delete diagram.relationships[0].labelAt;
   const clear = render('erd', diagram);
   assert.match(clear.stderr, /or set labelDx 425 with labelDy 188/);
   Object.assign(diagram.relationships[0], { labelDx: 425, labelDy: 188 });

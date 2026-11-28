@@ -9,9 +9,9 @@ import { changeEdgeAttrs, changeLegendEntries, changeMarkerDefinitions, changeMa
 import { DECLARED_WIDE_READER_RATIO, minimumReadableSourceTextPx, predictedFixedWidthOverflow } from '../shared/desktop-readability.mjs';
 import { placeAutomaticLabels } from '../shared/automatic-labels.mjs';
 import { shortestOrthogonalGridRoute } from '../shared/route-quality.mjs';
-import { routeInkStaysClear } from '../shared/route-proposal-clearance.mjs';
-import { arrowheadTriangle, maskCoversArrowhead } from '../shared/arrowhead.mjs';
-import { drawnPathRectClearance, prepareCrossingPath } from '../shared/route-crossings.mjs';
+import { prepareRouteInk, routeInkStaysClear } from '../shared/route-proposal-clearance.mjs';
+import { maskCoversArrowhead } from '../shared/arrowhead.mjs';
+import { drawnPathRectClearance, drawnPathViolatesClearance } from '../shared/route-crossings.mjs';
 import { repairLabelRoutes } from './joint-label-routing.mjs';
 import { FLOW_LABEL_HEIGHT, flowLabelSize, wrapBlockedFlowLabels } from './label-capacity.mjs';
 import {
@@ -40,6 +40,7 @@ import {
   segmentRectClearanceWithin,
   routeHonorsEndpointSides,
   normalizeRoutePoints,
+  polylineSegments as segmentsOf,
   legacyDefaultFromSide as defaultFromSide,
   legacyDefaultToSide as defaultToSide,
   chosenSide,
@@ -731,7 +732,6 @@ export function compileDataflow({ dataflow, sourceEvidence, qualityProfile: requ
 
     const resolvedCrossoverFlows = new Set();
     const routable = asArray(dataflow.flows).filter(flow => nodes.has(flow.from) && nodes.has(flow.to));
-    const segmentsOf = points => points.slice(1).map((end, index) => ({ start: points[index], end }));
     const related = (left, right) => [left.from, left.to].some(id => id === right.from || id === right.to);
     // A forward-collinear via is interior to the drawn line. Keep the original
     // points for rendering and labelSegment, and merge only for route analysis.
@@ -1821,10 +1821,8 @@ ${renderLegend()}
 
     function bypassInkIsClear(routes, labels) {
       const footprint = rect => rect && [rect.lx, rect.ly, rect.width, rect.height, rect.lines];
-      const paths = new Map([...routes].map(([flow, { points, markerStroke }]) => [flow, {
-        path: prepareCrossingPath(segmentsOf(points)),
-        marker: arrowheadTriangle(points.at(-1), points.at(-2), markerStroke),
-      }]));
+      const paths = new Map([...routes].map(([flow, { points, stroke, markerStroke }]) =>
+        [flow, prepareRouteInk(segmentsOf(points), stroke, markerStroke)]));
       const components = [...nodes.values()];
       const movedLabels = [...labels].filter(([flow, rect]) =>
         !geometryMatches(footprint(probe.baseline.routes.get(flow).rect), footprint(rect)));
@@ -1844,13 +1842,13 @@ ${renderLegend()}
           if (drawnPathRectClearance(bypassPath, rect, limit) + 0.0001 < limit) return false;
         }
       }
-      const coversStroke = (path, box, stroke) => drawnPathRectClearance(path, box, stroke / 2) < stroke / 2 - 0.0001;
-      for (const [flow, { points, rect, stroke, markerStroke }] of routes) {
+      for (const [flow, { points, stroke }] of routes) {
         const previous = probe.baseline.routes.get(flow);
         const routeMoved = !geometryMatches(previous.points, points);
         const labelMoved = movedLabels.some(([owner]) => owner === flow);
         if ((routeMoved || labelMoved) && hasPinnedFlowGeometry(flow)) return false;
-        if (routeMoved || stroke > previous.stroke) {
+        const inkChanged = routeMoved || stroke > previous.stroke;
+        if (inkChanged) {
           const { path, marker } = paths.get(flow);
           for (const [other, peer] of routes) {
             if (other === flow) continue;
@@ -1859,19 +1857,19 @@ ${renderLegend()}
               includeSharedEndpoints: () => true,
             }).length) return false;
             const ink = paths.get(other);
-            if (!marker || coversStroke(ink.path, marker.bounds, peer.stroke)
-                || (ink.marker && (coversStroke(path, ink.marker.bounds, stroke)
+            if (!marker || drawnPathViolatesClearance(ink.path, marker.bounds, peer.stroke / 2)
+                || (ink.marker && (drawnPathViolatesClearance(path, ink.marker.bounds, stroke / 2)
                   || maskCoversArrowhead(ink.marker.bounds, marker)))) return false;
           }
         }
         // Existing labels may deliberately sit on their own lines. A new
         // bypass label must stay clear, and no shaft may lose a foreign label.
-        const checkWholeRoute = routeMoved || labelMoved || stroke > previous.stroke;
+        const checkWholeRoute = inkChanged || labelMoved;
         const checkedLabels = checkWholeRoute ? [...labels] : movedLabels;
         if (!checkWholeRoute && !checkedLabels.length) continue;
         const wasOnRoute = previous.rect && segmentsOf(previous.points).some(segment => segmentIntersectsRect(segment, previous.rect));
         if (!routeInkStaysClear({
-          segments: segmentsOf(points), from: flow.from, to: flow.to, stroke, markerStroke,
+          ink: paths.get(flow), from: flow.from, to: flow.to,
           nodes: checkWholeRoute ? components : [], frames: checkWholeRoute ? compositionFrames : [],
           viewBox, requireMarkerStub: routeMoved,
           labels: checkedLabels.map(([owner, label]) => ({
@@ -1898,18 +1896,17 @@ ${renderLegend()}
   function buildWithBypass(rebalancePorts) {
     const baseline = {};
     const svg = attempt(rebalancePorts, null, baseline);
-    for (const proposal of baseline.options?.slice(0, 4) ?? []) {
+    for (const proposal of baseline.options ?? []) {
       const candidate = {};
       try {
         const proposalSvg = attempt(rebalancePorts, { ...proposal, baseline }, candidate);
         if (proposalSvg === null) continue;
         const before = baseline.routes.get(proposal.flow), after = candidate.routes.get(proposal.flow);
-        if (candidate.crossings <= baseline.crossings && candidate.bends <= baseline.bends
-          && candidate.width <= baseline.width && candidate.height <= baseline.height + 36
+        if (candidate.width <= baseline.width && candidate.height <= baseline.height + 36
           && [...candidate.crossedPairs].every(([pair, count]) => count <= (baseline.crossedPairs.get(pair) ?? 0))
           && [...candidate.routes].every(([flow, route]) => route.bends <= baseline.routes.get(flow).bends
             && route.stretch <= Math.max(1.35, baseline.routes.get(flow).stretch) + 0.0001)
-          && after.bends <= before.bends && after.bends <= 2
+          && after.bends <= 2
           && after.length <= before.length * 1.38
           && (candidate.crossings < baseline.crossings || candidate.bends < baseline.bends)) return proposalSvg;
       } catch (error) {

@@ -15,8 +15,8 @@ import { denseArchitecture } from './helpers/dense-architecture.mjs';
 const renderer = fileURLToPath(new URL('../archify/renderers/architecture/render-architecture.mjs', import.meta.url));
 const checker = fileURLToPath(new URL('../archify/scripts/check-render-output.mjs', import.meta.url));
 
-function run(script, ...args) {
-  const result = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
+function run(script, args, env = process.env) {
+  const result = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', env });
   assert.equal(result.status, 0, result.error?.message ?? (result.stderr || result.stdout));
   return result.stdout;
 }
@@ -41,14 +41,14 @@ for (const { cards, seed, previous, improved } of cases) {
     const input = join(directory, 'input.json');
     const output = join(directory, 'chart.html');
     writeFileSync(input, JSON.stringify(denseArchitecture(seed, cards)));
-    run(renderer, input, output);
-    const { composition: { metrics } } = JSON.parse(run(checker, output, '--json'));
+    run(renderer, [input, output]);
+    const { composition: { metrics } } = JSON.parse(run(checker, [output, '--json']));
     const crossings = metrics.resolvedCrossovers + metrics.properCrossings;
     assert.ok(crossings <= previous, `previously ${previous} crossings, now ${crossings}`);
     if (improved) assert.ok(crossings < previous, 'a misplaced shared store should no longer cross the other route');
 
     const first = readFileSync(output, 'utf8');
-    run(renderer, input, output);
+    run(renderer, [input, output]);
     assert.equal(readFileSync(output, 'utf8'), first);
   });
 }
@@ -722,22 +722,28 @@ function renderDense(t, spec) {
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const input = join(directory, 'input.json');
   const output = join(directory, 'chart.html');
+  const report = join(directory, 'layout.json');
   writeFileSync(input, JSON.stringify(spec));
   let rendered = false;
   const render = () => {
     if (rendered) return;
-    run(renderer, input, output);
+    // Use the same report sidecar as public validate --with-layout so the
+    // artifact and placement assertions examine a single routing pass.
+    run(renderer, [input, output], { ...process.env, ARCHIFY_LAYOUT_REPORT_PATH: report });
     rendered = true;
   };
   return {
     check() {
       render();
-      return JSON.parse(run(checker, output, '--json')).composition;
+      return JSON.parse(run(checker, [output, '--json'])).composition;
     },
     drawn() {
       render();
       return layoutReportFromSvg(extractCanonicalSvg(readFileSync(output, 'utf8')), 'architecture');
     },
-    layout: () => JSON.parse(run(renderer, input, '--layout-json')),
+    layout() {
+      render();
+      return JSON.parse(readFileSync(report, 'utf8'));
+    },
   };
 }

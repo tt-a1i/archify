@@ -9,14 +9,14 @@ import { brandLabelFitWidth, brandMarkFor, brandMetadataFor, brandTopRailProblem
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { layoutReportFromSvg } from '../shared/layout-report.mjs';
 import { changeEdgeAttrs, changeEdgeLabelExtraWidth, changeLegendEntries, changeMarkerDefinitions, changeMarkerFor, changeNodeAttrs, changeReviewFor, reviewLegendEntries, nodeChangeBadgePos, renderChangeBadge, renderChangeEdgePrefix, renderChangeLegendSwatch } from '../shared/change-marks.mjs';
-import { arrowheadTriangle, maskCoversArrowhead } from '../shared/arrowhead.mjs';
+import { maskCoversArrowhead } from '../shared/arrowhead.mjs';
 import { DESKTOP_READER_DIAGRAM_WIDTH, MIN_PROJECTED_NODE_TEXT_PX } from '../shared/desktop-readability.mjs';
 import {
   asArray, collectAmbiguousCorridors, collectRouteRhythmIssues, rectsOverlap, properSegmentIntersection,
-  segmentRectClearance, roundedPath, roundedPathSegments, routePointsValue, arrowClassMap, edgeLabelAccent,
+  segmentRectClearance, polylineSegments, roundedPath, roundedPathSegments, routePointsValue, arrowClassMap, edgeLabelAccent,
 } from '../shared/geometry.mjs';
-import { drawnPathRectClearance, prepareCrossingPath, visibleCrossings } from '../shared/route-crossings.mjs';
-import { routeInkStaysClear } from '../shared/route-proposal-clearance.mjs';
+import { drawnPathRectClearance, visibleCrossings } from '../shared/route-crossings.mjs';
+import { prepareRouteInk, routeInkStaysClear } from '../shared/route-proposal-clearance.mjs';
 
 // Lifecycle v3 draws one shape: the main path as a left-to-right row, loops
 // back to earlier phases as arcs above it, and every other state (exits,
@@ -311,15 +311,7 @@ function terminalExitBypass(scene, viewBox, heightFor) {
 
 function drawnTransition(transition, points) {
   const markerStroke = transitionStrokeWidth(transition);
-  const segments = roundedPathSegments(points, CORNER);
-  const last = segments.at(-1);
-  return {
-    segments,
-    path: prepareCrossingPath(segments),
-    stroke: markerStroke + 4,
-    markerStroke,
-    marker: arrowheadTriangle(last.end, last.control || last.start, markerStroke),
-  };
+  return prepareRouteInk(roundedPathSegments(points, CORNER), markerStroke + 4, markerStroke);
 }
 
 function terminalExitSceneIsClear(scene, [width, height], transition, paths) {
@@ -343,7 +335,7 @@ function terminalExitSceneIsClear(scene, [width, height], transition, paths) {
 
   const labels = [...scene.placedLabels];
   const ink = paths.get(transition);
-  if (!routeInkStaysClear({ ...ink, from: transition.from, to: transition.to,
+  if (!routeInkStaysClear({ ink, from: transition.from, to: transition.to,
     nodes: fixed, frames: [], labels: labels.map(([owner, rect]) => ({ rect, belongsToRoute: owner === transition })),
   })) return false;
 
@@ -629,9 +621,8 @@ function placeLabelsWithOutsideReturn(routes, frames, contentRight) {
   const original = routes.get(transition);
   if (!original || original.points.length < 4) return place();
 
-  const segments = (points) => points.slice(1).map((end, index) => ({ start: points[index], end }));
-  const obstacles = [...new Set([...routes.values()].filter((route) => route !== original).map(({ points }) => points))].map(segments);
-  const originalSegments = segments(original.points);
+  const obstacles = [...new Set([...routes.values()].filter((route) => route !== original).map(({ points }) => points))].map(polylineSegments);
+  const originalSegments = polylineSegments(original.points);
   const crossed = obstacles.filter((route) => originalSegments.some((a) =>
     route.some((b) => properSegmentIntersection(a.start, a.end, b.start, b.end))));
   if (crossed.length < 3) return place();
@@ -650,7 +641,7 @@ function placeLabelsWithOutsideReturn(routes, frames, contentRight) {
   const points = [[from.cx, from.y + from.height], [from.cx, bottom], [rail, bottom], [rail, entry], [initial.x, entry]];
   const otherStates = [...states.values()].filter((state) => state !== from && state !== initial);
   const obstaclesOutside = [...otherStates, ...frames, ...routeBoxes];
-  if (segments(points).some((segment) => obstaclesOutside.some((box) => segmentRectClearance(segment, box) < CLEARANCE))) return place();
+  if (polylineSegments(points).some((segment) => obstaclesOutside.some((box) => segmentRectClearance(segment, box) < CLEARANCE))) return place();
 
   routes.set(transition, { points, segment: 1, labelMode: 'on' });
   const placed = place();
@@ -964,10 +955,7 @@ function countCrossings(runs, assignment) {
 function placeLabels({ routes, contentRight }) {
   const placedLabels = new Map();
   const unplacedLabels = [];
-  const segmentsOf = (transition) => {
-    const points = routes.get(transition)?.points || [];
-    return points.slice(1).map((end, index) => ({ start: points[index], end }));
-  };
+  const segmentsOf = transition => polylineSegments(routes.get(transition)?.points || []);
   const siblings = (transition) => {
     const bracket = routes.get(transition)?.bracket;
     return bracket ? bracket.transitions.filter((other) => other.to === transition.to) : [transition];

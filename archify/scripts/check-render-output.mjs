@@ -8,7 +8,7 @@ import { arrowheadTriangle, maskCoversArrowhead } from '../renderers/shared/arro
 import { textUnits } from '../renderers/shared/utils.mjs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { collectAmbiguousCorridors, collectArrowheadCollisions, collectBorderRuns, collectLabelCanvasOverflow, collectLabelRouteClearance, collectRouteRhythmIssues, describeLabelCanvasOverflow, formatRect, forwardCollinearAnalysisSegments, minimumLabelRouteClearance, normalizeRoutePoints, routeBudgetMetrics } from '../renderers/shared/geometry.mjs';
+import { collectAmbiguousCorridors, collectArrowheadCollisions, collectBorderRuns, collectLabelCanvasOverflow, collectLabelRouteClearance, collectRouteRhythmIssues, describeLabelCanvasOverflow, formatRect, forwardCollinearAnalysisSegments, minimumLabelRouteClearance, normalizeRoutePoints, polylineSegments, routeBudgetMetrics } from '../renderers/shared/geometry.mjs';
 import {
   DESKTOP_READABILITY_VIEWPORT,
   DESKTOP_READER_DIAGRAM_WIDTH,
@@ -1109,10 +1109,7 @@ function collectRelationshipCrossings(
   const relationships = arrows.filter((arrow) => arrow.from && arrow.to).map(arrow => {
     // A straight-through Dataflow via is part of the visible line's interior.
     if (arrow.visibleRouteSubpaths) {
-      const segments = arrow.visibleRouteSubpaths.flatMap(subpath => {
-        const points = normalizeRoutePoints(subpath);
-        return points.slice(1).map((end, index) => ({ start: points[index], end }));
-      });
+      const segments = arrow.visibleRouteSubpaths.flatMap(points => polylineSegments(normalizeRoutePoints(points)));
       return { ...arrow, segments };
     }
     // Readable-v2 routePoints come from the visible path, never its metadata.

@@ -19,6 +19,7 @@ import {
   rectsOverlap,
   roundedPath,
   roundedPathSegments,
+  polylineSegments,
   collectBorderRuns,
   collectRouteRhythmIssues,
   routeBudgetMetrics,
@@ -29,9 +30,13 @@ import { shortestOrthogonalGridRoute } from '../shared/route-quality.mjs';
 import { textUnits } from '../shared/utils.mjs';
 import { reservedLabelRect } from '../shared/automatic-labels.mjs';
 import { changeEdgeLabelExtraWidth } from '../shared/change-marks.mjs';
-import { drawnPathRectClearance, prepareCrossingPath, visibleCrossings } from '../shared/route-crossings.mjs';
+import { drawnPathRectClearance, drawnPathViolatesClearance, prepareCrossingPath, visibleCrossings } from '../shared/route-crossings.mjs';
 
-function labelDistance(points, rect, limit) {
+function withCoordinate(point, axis, value) {
+  return axis ? [point[0], value] : [value, point[1]];
+}
+
+export function routeLabelDistance(points, rect, limit) {
   let distance = Infinity;
   for (let index = 1; index < points.length; index += 1) {
     distance = Math.min(distance, segmentRectClearanceWithin({ start: points[index - 1], end: points[index] }, rect, Math.min(limit, distance)));
@@ -40,8 +45,8 @@ function labelDistance(points, rect, limit) {
 }
 
 function labelFollowsRoute(rect, points, others) {
-  const distance = labelDistance(points, rect, 20);
-  return distance <= 20 && others.every(other => labelDistance(other.points, rect, distance) > distance);
+  const distance = routeLabelDistance(points, rect, 20);
+  return distance <= 20 && others.every(other => routeLabelDistance(other.points, rect, distance) > distance);
 }
 
 export function connectionLabelBoxAt(conn, [lx, ly]) {
@@ -55,18 +60,8 @@ export function horizontalLabelClearance(conn) {
 
 export function parallelFrameRunLength(points, borders, clearance = 8) {
   let total = 0;
-  for (const [index, end] of points.slice(1).entries()) {
-    const start = points[index];
-    const axis = start[1] === end[1] ? 0 : 1;
-    const across = 1 - axis;
-    if (start[across] !== end[across]) continue;
-    for (const border of borders) {
-      if (border.start[across] !== border.end[across]
-          || Math.abs(start[across] - border.start[across]) >= clearance) continue;
-      const overlap = Math.min(Math.max(start[axis], end[axis]), Math.max(border.start[axis], border.end[axis]))
-        - Math.max(Math.min(start[axis], end[axis]), Math.min(border.start[axis], border.end[axis]));
-      if (overlap >= 24) total += overlap;
-    }
+  for (const { overlap } of parallelSegmentRuns(points, borders, clearance)) {
+    if (overlap >= 24) total += overlap;
   }
   return total;
 }
@@ -104,31 +99,57 @@ function reciprocalPair(left, right) {
   return left.from === right.to && left.to === right.from;
 }
 
-function relationshipStroke(relation) {
+export function routeStrokeWidth(relation) {
   return relation.width || (relation.variant === 'emphasis' ? 1.8 : 1.5);
 }
 
-export function* closeParallelRuns(points, otherPoints, gap) {
+export function hasAuthoredLabelPlacement(conn) {
+  return ['labelAt', 'labelDx', 'labelDy', 'labelSegment'].some(field => conn?.[field] !== undefined);
+}
+
+export function pinnedLabelClearance(conn) {
+  return 4 + routeStrokeWidth(conn) / 2;
+}
+
+export function* pinnedLabelLaneObstacles(conn, points, pins) {
+  const clearance = pinnedLabelClearance(conn);
+  for (const [index, start] of points.slice(0, -1).entries()) {
+    const end = points[index + 1];
+    const axis = start[0] === end[0] ? 0 : 1;
+    if (start[axis] !== end[axis]) continue;
+    for (const pin of pins) {
+      if (segmentRectClearanceWithin({ start, end }, pin, clearance) >= clearance) continue;
+      const [low, high] = axis === 0 ? [pin.x, pin.x + pin.width] : [pin.y, pin.y + pin.height];
+      yield { index, axis, low, high, clearance };
+    }
+  }
+}
+
+function* parallelSegmentRuns(points, peerSegments, gap) {
   for (let index = 0; index + 1 < points.length; index += 1) {
     const start = points[index];
     const end = points[index + 1];
     const axis = start[1] === end[1] ? 0 : 1;
     const across = 1 - axis;
     if (start[across] !== end[across]) continue;
-    for (let peerIndex = 0; peerIndex + 1 < otherPoints.length; peerIndex += 1) {
-      const peerStart = otherPoints[peerIndex];
-      const peerEnd = otherPoints[peerIndex + 1];
+    for (const { start: peerStart, end: peerEnd } of peerSegments) {
       const separation = start[across] - peerStart[across];
-      if (peerStart[across] !== peerEnd[across] || Math.abs(separation) >= gap - 0.0001) continue;
+      if (peerStart[across] !== peerEnd[across] || Math.abs(separation) >= gap) continue;
       const overlap = Math.min(Math.max(start[axis], end[axis]), Math.max(peerStart[axis], peerEnd[axis]))
         - Math.max(Math.min(start[axis], end[axis]), Math.min(peerStart[axis], peerEnd[axis]));
-      if (overlap > 0.0001) yield { index, across, separation, overlap, gap };
+      if (overlap > 0.0001) yield { index, across, separation, overlap };
     }
   }
 }
 
+export function* closeParallelRuns(points, otherPoints, gap) {
+  for (const run of parallelSegmentRuns(points, polylineSegments(otherPoints), gap - 0.0001)) {
+    yield { ...run, gap };
+  }
+}
+
 function parallelGap(left, right) {
-  const arrowheadWidth = 3.5 * (relationshipStroke(left) + relationshipStroke(right));
+  const arrowheadWidth = 3.5 * (routeStrokeWidth(left) + routeStrokeWidth(right));
   return Math.max(reciprocalPair(left, right) ? 28 : 18, arrowheadWidth + 4);
 }
 
@@ -148,19 +169,8 @@ export function parallelRunMeasures(routes) {
 }
 
 export function* closeReciprocalLanes(points, otherPoints) {
-  for (const [index, end] of points.slice(1).entries()) {
-    const start = points[index];
-    const axis = start[1] === end[1] ? 0 : 1;
-    const across = 1 - axis;
-    if (start[across] !== end[across]) continue;
-    for (const [peerIndex, peerEnd] of otherPoints.slice(1).entries()) {
-      const peerStart = otherPoints[peerIndex];
-      const separation = start[across] - peerStart[across];
-      if (peerStart[across] !== peerEnd[across] || Math.abs(separation) >= READABLE_PORT_GAP) continue;
-      const overlap = Math.min(Math.max(start[axis], end[axis]), Math.max(peerStart[axis], peerEnd[axis]))
-        - Math.max(Math.min(start[axis], end[axis]), Math.min(peerStart[axis], peerEnd[axis]));
-      if (overlap >= 32) yield { index, across, separation, overlap };
-    }
+  for (const run of parallelSegmentRuns(points, polylineSegments(otherPoints), READABLE_PORT_GAP)) {
+    if (run.overlap >= 32) yield run;
   }
 }
 
@@ -707,7 +717,7 @@ export function createRouter(components, connections = [], {
           ...(nearParallelPorts ? sideSafe : sideAware),
         ];
         const isInferredRowFanOut = compactFanOutChannels
-          && fanOutSide(conn, 'source') === fromSide && fanOutSide(conn, 'target') === toSide;
+          && matchesRowFanOut(conn, fromSide, toSide);
         const clearsComponentsRelocatingSiblings = (points) => {
           if (routeClearsComponents(conn, points)) return () => {};
           if (!isInferredRowFanOut || !labelRectFor || !honourReservedLabels) return null;
@@ -987,8 +997,7 @@ export function createRouter(components, connections = [], {
 
   const pathCache = new Map();
   const selectedSides = new Map();
-  const stroke = (relation) => relation.width || (relation.variant === 'emphasis' ? 1.8 : 1.5);
-  const markerSpacing = (left, right) => 3.5 * (stroke(left) + stroke(right));
+  const markerSpacing = (left, right) => 3.5 * (routeStrokeWidth(left) + routeStrokeWidth(right));
   const portSpacing = (left, right) => minimumPortSpacing || Math.max(readablePorts ? READABLE_PORT_GAP : 14, markerSpacing(left, right) + 3.5);
   const reserveAutomaticPorts = distinctAutomaticPorts || minimumPortSpacing > 0;
   const incidentEndpoints = new Map();
@@ -1023,6 +1032,11 @@ export function createRouter(components, connections = [], {
         : { x: low, y, width: high - low, height: 0 };
       return [...components.values()].every(other => other === box || !rectsOverlap(loopBar, other, 8));
     });
+  }
+
+  function matchesRowFanOut(conn, fromSide, toSide) {
+    const sides = rowFanOutSides(components.get(conn.from), components.get(conn.to));
+    return sides?.fromSide === fromSide && sides?.toSide === toSide;
   }
 
   function fanOutSide(conn, endpoint) {
@@ -1078,11 +1092,6 @@ export function createRouter(components, connections = [], {
       || conn?.channelX !== undefined
       || conn?.channelY !== undefined
     );
-  }
-
-  function hasAuthoredLabelPlacement(conn) {
-    return ['labelAt', 'labelDx', 'labelDy', 'labelSegment']
-      .some((field) => conn?.[field] !== undefined);
   }
 
   function occupiedPortLanes(conn, rect, side, includePinned = false) {
@@ -1196,7 +1205,7 @@ export function createRouter(components, connections = [], {
     }
     const ports = { from: source.spread, to: target.spread };
     const preserveFanOutOrder = compactFanOutChannels && source.spread
-      && fanOutSide(conn, 'source') === fromSide && fanOutSide(conn, 'target') === toSide;
+      && matchesRowFanOut(conn, fromSide, toSide);
     const { start, end } = preserveFanOutOrder
       ? { start: source.point, end: target.point }
       : alignFacingPorts(
@@ -1282,9 +1291,9 @@ export function createRouter(components, connections = [], {
 
   function roundedPathClearsComponents({ conn, points }) {
     const path = crossingPath(points);
-    const clearance = Math.max(2, relationshipStroke(conn) / 2);
+    const clearance = Math.max(2, routeStrokeWidth(conn) / 2);
     for (const box of components.values()) {
-      if (box.id !== conn.from && box.id !== conn.to && drawnPathRectClearance(path, box, clearance) < clearance - 0.0001) return false;
+      if (box.id !== conn.from && box.id !== conn.to && drawnPathViolatesClearance(path, box, clearance)) return false;
     }
     return true;
   }
@@ -1754,19 +1763,16 @@ export function createRouter(components, connections = [], {
               || hasAuthoredRouteGeometry(conn) || hasAuthoredLabelPlacement(conn)) continue;
           const from = components.get(conn.from);
           const to = components.get(conn.to);
-          const facing = from.x + from.width <= to.x ? { fromSide: 'right', toSide: 'left' }
-            : to.x + to.width <= from.x ? { fromSide: 'left', toSide: 'right' }
-              : from.y + from.height <= to.y ? { fromSide: 'bottom', toSide: 'top' }
-                : to.y + to.height <= from.y ? { fromSide: 'top', toSide: 'bottom' } : null;
+          const facing = facingSides(from, to);
           if (!facing) continue;
-          const axis = facing.fromSide === 'right' || facing.fromSide === 'left' ? 1 : 0;
+          const { axis } = facing;
           const [origin, size] = axis === 1 ? ['y', 'height'] : ['x', 'width'];
           const low = Math.max(from[origin], to[origin]) + AUTOMATIC_PORT_CORNER_GUTTER;
           const high = Math.min(from[origin] + from[size], to[origin] + to[size]) - AUTOMATIC_PORT_CORNER_GUTTER;
           if (high < low
               || (conn.fromSide && conn.fromSide !== 'auto' && conn.fromSide !== facing.fromSide)
               || (conn.toSide && conn.toSide !== 'auto' && conn.toSide !== facing.toSide)) continue;
-          const sides = facing;
+          const sides = { fromSide: facing.fromSide, toSide: facing.toSide };
           const geometry = connectionGeometry(conn, sides);
           const start = geometry.start;
           const end = geometry.end;
@@ -1805,7 +1811,6 @@ export function createRouter(components, connections = [], {
         const maximumCandidates = 16384;
         const horizontal = side => side === 'left' || side === 'right';
         const direction = side => side === 'right' || side === 'bottom' ? 1 : -1;
-        const withCoordinate = (point, axis, value) => axis === 0 ? [value, point[1]] : [point[0], value];
         // The SVG origin is fixed. A label in blank space above or left of
         // the scene can still fit in the same viewBox.
         const labelInBounds = ([x, y]) => x >= 0 && x <= bounds.right && y >= 0 && y <= bounds.bottom;
@@ -1824,7 +1829,7 @@ export function createRouter(components, connections = [], {
           const others = resolvedRoutes.filter(other => other !== entry);
           const previousCrossings = others.map(other => crossingPoints(entry.points, other));
           const crossingTotal = previousCrossings.reduce((total, count) => total + count, 0);
-          if (pinned && (!crossingTotal || labelDistance(entry.points, pinned, 20) <= 20)) continue;
+          if (pinned && (!crossingTotal || routeLabelDistance(entry.points, pinned, 20) <= 20)) continue;
           const length = routeLength(entry.points) + (pinned ? 3 * interiorSegmentPx : 0);
           const labels = reservedLabels.filter(label => label.conn !== conn);
           const routes = others.map(other => other.points);
@@ -1843,8 +1848,8 @@ export function createRouter(components, connections = [], {
           let remaining = Math.min(maximumCandidatesPerRoute, maximumCandidates - planningMetrics.residualCandidateCount);
           if (!remaining) break;
           const ownedLabels = labels.flatMap(({ conn: owner, rect }) => {
-            const distance = labelDistance(pathCache.get(owner).points, rect, 20);
-            return distance <= 20 && labelDistance(entry.points, rect, distance) > distance
+            const distance = routeLabelDistance(pathCache.get(owner).points, rect, 20);
+            return distance <= 20 && routeLabelDistance(entry.points, rect, distance) > distance
               ? [{ rect, distance }] : [];
           });
           const slots = (rect, side, preferred) => {
@@ -1925,7 +1930,7 @@ export function createRouter(components, connections = [], {
               planningMetrics.residualCandidateCount += 1;
               const span = routeLength(points);
               if (span > length + 0.0001 || !points.every(withinScene)) return;
-              const labelGap = pinned ? labelDistance(points,
+              const labelGap = pinned ? routeLabelDistance(points,
                 { x: pinned.lx, y: pinned.ly, width: 0, height: 0 }, Infinity) : 0;
               const order = best ? points.length - best.points.length
                 || labelGap - best.labelGap
@@ -1945,7 +1950,7 @@ export function createRouter(components, connections = [], {
               const rect = pinned ?? labelRectFor?.(conn, points, { routes: [...routes, points], labels: labels.map(label => label.rect) });
               if (!labelClears(rect, conn, others, labels, labelInBounds)
                   || (rect && !labelFollowsRoute(rect, points, others))
-                  || ownedLabels.some(({ rect, distance }) => labelDistance(points, rect, distance) <= distance)) return;
+                  || ownedLabels.some(({ rect, distance }) => routeLabelDistance(points, rect, distance) <= distance)) return;
               best = { points, sides, rect, length: span, drift, crossings, labelGap };
             };
             for (const fromValue of new Set(starts)) {
@@ -2520,7 +2525,6 @@ export function createRouter(components, connections = [], {
   // steal a later route's corridor or change an authored route's fallback.
   function simplifyFinishedRoutes(viewBox, borders, accept, detachedLabels, shouldConsider = () => true) {
     const entries = routedEntries();
-    const withLane = (point, axis, lane) => axis ? [point[0], lane] : [lane, point[1]];
     const frameRuns = points => borders.flatMap(border => [...closeParallelRuns(points, [border.start, border.end], 8)]
       .filter(run => run.overlap >= 8));
     let compositions = 48;
@@ -2576,21 +2580,21 @@ export function createRouter(components, connections = [], {
             lanes.sort((a, b) => Math.abs(a - center) - Math.abs(b - center));
           }
           for (const lane of new Set(lanes.map(value => Math.max(low, Math.min(high, value))))) {
-            add([withLane(start, axis, lane), withLane(end, axis, lane)], { fromSide, toSide });
+            add([withCoordinate(start, axis, lane), withCoordinate(end, axis, lane)], { fromSide, toSide });
           }
         }
       }
       for (const { offset, axis } of wiggles) {
         const [a, , , d] = points.slice(offset, offset + 4);
         for (const lane of [a[1 - axis], d[1 - axis]]) {
-          add([...points.slice(0, offset), withLane(a, 1 - axis, lane),
-            withLane(d, 1 - axis, lane), ...points.slice(offset + 4)]);
+          add([...points.slice(0, offset), withCoordinate(a, 1 - axis, lane),
+            withCoordinate(d, 1 - axis, lane), ...points.slice(offset + 4)]);
         }
       }
       for (const { index, across, separation, gap } of runs) {
         const border = points[index][across] - separation;
         for (const lane of [border - READABLE_FRAME_GAP, border + READABLE_FRAME_GAP, border - gap, border + gap]) {
-          add(points.map((point, i) => i === index || i === index + 1 ? withLane(point, across, lane) : point));
+          add(points.map((point, i) => i === index || i === index + 1 ? withCoordinate(point, across, lane) : point));
         }
       }
       if (points.length >= 4) {
@@ -2603,10 +2607,10 @@ export function createRouter(components, connections = [], {
           const end = anchor(to, toSide);
           const ports = (point, box, side, across, previous, oldSide) => [...new Set([
             point[across], ...(side === oldSide ? [previous[across]] : []), ...portLaneLimits(box, across),
-          ])].map(lane => withLane(point, across, lane));
+          ])].map(lane => withCoordinate(point, across, lane));
           for (const first of ports(start, from, fromSide, 1 - axis, points[0], oldSides.fromSide)) {
             for (const last of ports(end, to, toSide, axis, points.at(-1), oldSides.toSide)) {
-              add([first, withLane(first, axis, last[axis]), last], { fromSide, toSide });
+              add([first, withCoordinate(first, axis, last[axis]), last], { fromSide, toSide });
             }
           }
         }
@@ -2615,7 +2619,7 @@ export function createRouter(components, connections = [], {
       const oldBudget = routeBudgetMetrics({ routedRelations: [entry] });
       const oldLength = routeLength(points);
       const approach = path => routeLength(path.slice(-2));
-      const minApproach = Math.min(approach(points), runs.length ? microSegmentPx : Math.max(16, 9 * relationshipStroke(conn)));
+      const minApproach = Math.min(approach(points), runs.length ? microSegmentPx : Math.max(16, 9 * routeStrokeWidth(conn)));
       let crossings;
       const seen = new Set();
       let attempts = 8;
@@ -2671,8 +2675,7 @@ export function createRouter(components, connections = [], {
 
     const terminal = points => routeLength(points.slice(-2));
     const axisOf = side => Number(side === 'left' || side === 'right');
-    const onLane = (port, axis, lane) => axis ? [port[0], lane] : [lane, port[1]];
-    const minimumApproachFor = ({ conn, points }) => Math.min(terminal(points), Math.max(16, 9 * relationshipStroke(conn)));
+    const minimumApproachFor = ({ conn, points }) => Math.min(terminal(points), Math.max(16, 9 * routeStrokeWidth(conn)));
     const inScene = ([x, y]) => x >= 0 && y >= 0 && x <= viewBox[0] && y <= viewBox[1];
     const sideOf = conn => selectedSides.get(conn);
     const endpoints = ({ conn, points, sides = sideOf(conn) }) => [
@@ -2777,7 +2780,7 @@ export function createRouter(components, connections = [], {
         const cuts = [before[index - 2]?.[axis], before[index + 1][axis], ...offsets.map(offset => lane + offset)];
         for (const cut of cuts) {
           if (cut === undefined) continue;
-          consider(before.map((point, i) => i === index - 1 || i === index ? onLane(point, axis, cut) : point),
+          consider(before.map((point, i) => i === index - 1 || i === index ? withCoordinate(point, axis, cut) : point),
             oldSides, fromBox, toBox);
         }
       }
@@ -2796,8 +2799,8 @@ export function createRouter(components, connections = [], {
           };
           for (const source of nearBypass(fromBox, before[0])) {
             for (const target of nearBypass(toBox, before.at(-1))) {
-              consider([onLane(before[0], axis, source), onLane(before[1], axis, source),
-                before[2], before[3], onLane(before[4], axis, target), onLane(before[5], axis, target)],
+              consider([withCoordinate(before[0], axis, source), withCoordinate(before[1], axis, source),
+                before[2], before[3], withCoordinate(before[4], axis, target), withCoordinate(before[5], axis, target)],
               oldSides, fromBox, toBox);
             }
           }
@@ -2815,7 +2818,7 @@ export function createRouter(components, connections = [], {
         if (sourceAxis === targetAxis) {
           const [low, high] = portLaneLimits(to, targetAxis);
           for (const lane of starts) if (lane >= low && lane <= high) {
-            consider([onLane(start, sourceAxis, lane), onLane(end, targetAxis, lane)], sides, from, to);
+            consider([withCoordinate(start, sourceAxis, lane), withCoordinate(end, targetAxis, lane)], sides, from, to);
           }
         }
         const launch = outwardStub(start, fromSide, interiorSegmentPx);
@@ -2826,22 +2829,22 @@ export function createRouter(components, connections = [], {
         // beyond its first bridge without reopening the full obstacle grid.
         consider(routedForGeometryWithoutGrid(conn, peers, { from, to, start, end, ...sides }).points, sides, from, to);
         for (const source of starts) for (const target of ends) {
-          const first = onLane(start, sourceAxis, source);
-          const last = onLane(end, targetAxis, target);
+          const first = withCoordinate(start, sourceAxis, source);
+          const last = withCoordinate(end, targetAxis, target);
           if (sourceAxis !== targetAxis) {
-            consider([first, onLane(first, along, last[along]), last], sides, from, to);
+            consider([first, withCoordinate(first, along, last[along]), last], sides, from, to);
             if (maxPoints >= 5 && (crossed.size || stretch || joint)) {
               const firstStub = outwardStub(first, fromSide, interiorSegmentPx);
               const lastStub = outwardStub(last, toSide, Math.max(interiorSegmentPx, minimumApproach));
               for (const distance of [0, interiorSegmentPx]) {
                 const firstTurn = outwardStub(firstStub, fromSide, distance);
                 const lastTurn = outwardStub(lastStub, toSide, distance);
-                consider([first, firstTurn, onLane(firstTurn, sourceAxis, lastTurn[sourceAxis]), lastTurn, last], sides, from, to);
+                consider([first, firstTurn, withCoordinate(firstTurn, sourceAxis, lastTurn[sourceAxis]), lastTurn, last], sides, from, to);
               }
             }
           } else {
             for (const channel of channels) {
-              consider([first, onLane(first, along, channel), onLane(last, along, channel), last], sides, from, to);
+              consider([first, withCoordinate(first, along, channel), withCoordinate(last, along, channel), last], sides, from, to);
             }
           }
         }
@@ -2883,7 +2886,7 @@ export function createRouter(components, connections = [], {
         for (const slot of new Set([wanted - gap, wanted + gap, low, high])) {
           if (slot < low || slot > high || Math.abs(slot - lane) < 0.0001) continue;
           const shifted = normalizeRoutePoints(points.map((point, index) =>
-            index === contact.index || index === adjacent ? onLane(point, axis, slot) : point));
+            index === contact.index || index === adjacent ? withCoordinate(point, axis, slot) : point));
           if (!shifted.every(inScene) || terminal(shifted) < minimumApproachFor(peer)
               || parallelFrameRunLength(shifted, borders)) continue;
           const metrics = budget({ points: shifted });
@@ -2994,7 +2997,6 @@ export function createRouter(components, connections = [], {
     const currentLength = routeLength(current.points);
     const candidates = [];
     const verticalFace = side => side === 'top' || side === 'bottom';
-    const withLane = (point, axis, lane) => axis ? [point[0], lane] : [lane, point[1]];
     const add = (points, fromSide, toSide) => {
       candidates.push({ points, sides: { fromSide, toSide }, length: routeLength(points) });
     };
@@ -3004,7 +3006,7 @@ export function createRouter(components, connections = [], {
     if (sides.fromSide !== sides.toSide && verticalFace(sides.fromSide) === verticalFace(sides.toSide)) {
       const axis = verticalFace(sides.fromSide) ? 0 : 1;
       for (const lane of new Set([last[axis], first[axis]])) {
-        add([withLane(first, axis, lane), withLane(last, axis, lane)], sides.fromSide, sides.toSide);
+        add([withCoordinate(first, axis, lane), withCoordinate(last, axis, lane)], sides.fromSide, sides.toSide);
       }
     }
     // An outside lane can expose a label that cannot fit inside the facing
@@ -3018,9 +3020,9 @@ export function createRouter(components, connections = [], {
         + outward * AUTOMATIC_PORT_CORNER_GUTTER;
       for (const fromLane of [start[axis], ...portLaneLimits(from, axis)]) {
         for (const toLane of [end[axis], ...portLaneLimits(to, axis)]) {
-          const source = withLane(start, axis, fromLane);
-          const target = withLane(end, axis, toLane);
-          add([source, withLane(source, 1 - axis, lane), withLane(target, 1 - axis, lane), target], side, side);
+          const source = withCoordinate(start, axis, fromLane);
+          const target = withCoordinate(end, axis, toLane);
+          add([source, withCoordinate(source, 1 - axis, lane), withCoordinate(target, 1 - axis, lane), target], side, side);
         }
       }
     }
@@ -3074,26 +3076,18 @@ export function createRouter(components, connections = [], {
     const to = components.get(conn.to);
     const others = routedEntries().filter(other => other.conn !== conn)
       .map(other => ({ ...other, ...routeFor(other.conn) }));
-    const clearance = 4 + relationshipStroke(conn) / 2;
-    for (const [index, start] of before.slice(0, -1).entries()) {
-      const end = before[index + 1];
-      const axis = start[0] === end[0] ? 0 : 1;
-      if (start[axis] !== end[axis]) continue;
-      for (const pin of pins) {
-        if (segmentRectClearanceWithin({ start, end }, pin, clearance) >= clearance) continue;
-        const [low, high] = axis === 0 ? [pin.x, pin.x + pin.width] : [pin.y, pin.y + pin.height];
-        for (const lane of [low - clearance - 1, high + clearance + 1]) {
-          const points = normalizeRoutePoints(before.map((point, i) => i === index || i === index + 1
-            ? (axis === 0 ? [lane, point[1]] : [point[0], lane]) : point));
-          const next = { conn, points, sides };
-          if (!points.every(([x, y]) => x >= 0 && y >= 0 && x <= viewBox[0] && y <= viewBox[1])
-              || !portHasCornerClearance(from, fromSide, points[0])
-              || !portHasCornerClearance(to, toSide, points.at(-1))
-              || !endpointSlotsClear([next], others, other => connectionSides(other), { points: before, sides })
-              || !routeIsClear(conn, next, { from, to, ...sides }, others, [])
-              || !roundedPathClearsComponents(next)) continue;
-          yield { points, d: roundedPath(points, 8) };
-        }
+    for (const { index, axis, low, high, clearance } of pinnedLabelLaneObstacles(conn, before, pins)) {
+      for (const lane of [low - clearance - 1, high + clearance + 1]) {
+        const points = normalizeRoutePoints(before.map((point, i) => i === index || i === index + 1
+          ? withCoordinate(point, axis, lane) : point));
+        const next = { conn, points, sides };
+        if (!points.every(([x, y]) => x >= 0 && y >= 0 && x <= viewBox[0] && y <= viewBox[1])
+            || !portHasCornerClearance(from, fromSide, points[0])
+            || !portHasCornerClearance(to, toSide, points.at(-1))
+            || !endpointSlotsClear([next], others, other => connectionSides(other), { points: before, sides })
+            || !routeIsClear(conn, next, { from, to, ...sides }, others, [])
+            || !roundedPathClearsComponents(next)) continue;
+        yield { points, d: roundedPath(points, 8) };
       }
     }
   }
