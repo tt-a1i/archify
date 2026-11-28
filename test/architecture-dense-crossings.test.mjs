@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { compositionImbalance } from '../archify/renderers/architecture/automatic-placement-candidates.mjs';
 import { createArchitectureRouter } from '../archify/renderers/architecture/routing.mjs';
-import { normalizeRoutePoints, routeBudgetMetrics } from '../archify/renderers/shared/geometry.mjs';
+import { normalizeRoutePoints, routeBudgetMetrics, routeHonorsEndpointSides } from '../archify/renderers/shared/geometry.mjs';
 import { layoutReportFromSvg } from '../archify/renderers/shared/layout-report.mjs';
 import { extractCanonicalSvg } from '../archify/renderers/shared/svg-bake.mjs';
 import { denseArchitecture } from './helpers/dense-architecture.mjs';
@@ -382,6 +382,51 @@ test('renderer compact fan-out retry eliminates an over-bend detour on inferred 
   assert.deepEqual(issues.filter(issue => issue.severity === 'error'), []);
 });
 
+test('compact fan-out retry leaves finished incident repairs in budget', t => {
+  const diagram = renderDense(t, {
+    schema_version: 1,
+    diagram_type: 'architecture',
+    layout: { mode: 'auto' },
+    meta: { title: 'A', output: 'chart.html', quality_profile: 'showcase' },
+    components: [
+      ['s03', 'external', 'Stage 1', [122, 60]],
+      ['s04', 'cloud', 'Stage 2', [126, 60], 'Available'],
+      ['s06', 'security', 'Stage 3', [128, 60], 'Standard'],
+      ['s00', 'backend', 'Stage 4', [136, 62], 'Standard'],
+      ['s01', 'backend', 'Stage 5', [136, 62], 'Standard'],
+      ['s09', 'database', 'Stage 6', [126, 62], 'Standard'],
+      ['s08', 'database', 'Stage 7', [126, 62], 'Available'],
+      ['s05', 'messagebus', 'Stage 8', [126, 60], 'Standard'],
+      ['s11', 'backend', 'Stage 9', [126, 60], 'Standard'],
+      ['s10', 'database', 'Stage 10', [126, 62], 'Available'],
+      ['s02', 'cloud', 'Stage 11', [126, 62], 'Standard'],
+      ['s07', 'external', 'Stage 12', [126, 62], 'One'],
+    ].map(([id, type, label, size, tag]) => ({ id, type, label, size, tag })),
+    connections: [
+      { id: 'e00', from: 's03', to: 's04', variant: 'emphasis', label: 'Link 1' },
+      { id: 'e01', from: 's04', to: 's06', variant: 'security', label: 'Link 2' },
+      { id: 'e04', from: 's06', to: 's00', variant: 'emphasis', label: 'Link 3' },
+      { id: 'e05', from: 's06', to: 's01', variant: 'emphasis', label: 'Link 4' },
+      { id: 'e06', from: 's00', to: 's09', label: 'Link 5' },
+      { id: 'e07', from: 's01', to: 's08', label: 'Link 6' },
+      { id: 'e08', from: 's00', to: 's05', variant: 'dashed', label: 'Link 7' },
+      { id: 'e09', from: 's01', to: 's05', variant: 'dashed' },
+      { id: 'e10', from: 's05', to: 's11', variant: 'emphasis' },
+      { id: 'e11', from: 's08', to: 's10', variant: 'security', label: 'Link 10' },
+      { id: 'e02', from: 's11', to: 's02', variant: 'dashed', label: 'Link 11' },
+      { id: 'e03', from: 's11', to: 's07', variant: 'dashed', label: 'Link 12' },
+    ],
+    boundaries: [
+      { kind: 'region', label: 'Scope 1', wraps: ['s04', 's06', 's00', 's01', 's09', 's08', 's05', 's11', 's02'] },
+      { kind: 'security-group', label: 'Scope 2', wraps: ['s00', 's01', 's09', 's08', 's05', 's11'] },
+      { kind: 'region', label: 'Scope 3', wraps: ['s10'] },
+      { kind: 'security-group', pad: 14, label: 'Scope 4', wraps: ['s10'] },
+    ],
+  });
+  const { metrics } = diagram.check();
+  assert.equal(metrics.routesOverSuggestedBends, 0);
+});
+
 test('rounded component clearance accounts for wide relationship strokes', () => {
   const boxes = measuredBoxes([
     ['from', 40, 96, 100, 68],
@@ -521,6 +566,81 @@ test('inferred placement removes a crossing while honoring authored endpoint sid
   assert.equal(returnPath.points.at(-1)[1], bottom('source'));
   assert.equal(dequeue.points.at(-1)[1], bottom('source'));
   assert.equal(forwardPath.points[0][0], boxes.get('source').x + boxes.get('source').width);
+});
+
+for (const { name, widths, spineLength, links, maxBends } of [
+  {
+    name: 'return links',
+    widths: [150, 160, 170, 180, 180, 170],
+    spineLength: 6,
+    links: [[5, 3, 'bottom', 'right'], [4, 2, 'left', 'bottom']],
+    maxBends: 3,
+  },
+  {
+    name: 'a side branch',
+    widths: [170, 160, 170, 165, 165, 170],
+    spineLength: 5,
+    links: [[2, 5, 'bottom', 'top'], [5, 4, 'right', 'bottom']],
+    maxBends: 2,
+  },
+]) {
+  test(`a vertical spine folds to clear over-budget routes with ${name}`, t => {
+    const components = widths.map((width, index) => ({
+      id: `n${index + 1}`, label: `Stage ${index + 1}`, type: 'backend', size: [width, 70],
+    }));
+    const spine = components.slice(1, spineLength).map((to, index) => ({ from: components[index].id, to: to.id }));
+    const authored = links.map(([from, to, fromSide, toSide]) => ({
+      from: components[from].id, to: components[to].id, fromSide, toSide,
+    }));
+    const diagram = renderDense(t, {
+      schema_version: 1,
+      diagram_type: 'architecture',
+      layout: { mode: 'auto' },
+      meta: { title: 'Folded stages', output: 'chart.html', quality_profile: 'showcase' },
+      components, connections: [...spine, ...authored],
+    });
+    const { metrics } = diagram.check();
+    assert.equal(metrics.resolvedCrossovers + metrics.properCrossings, 0);
+    assert.equal(metrics.routesOverSuggestedBends, 0);
+    const layout = diagram.layout();
+    assert.ok(layout.routedPlacementCandidates > 0);
+    const routes = layout.connections.map(({ points }) => normalizeRoutePoints(points));
+    assert.ok(routes.reduce((total, points) => total + points.length - 2, 0) <= maxBends);
+    for (const [index, { fromSide, toSide }] of authored.entries()) {
+      const points = routes[spine.length + index];
+      assert.ok(routeHonorsEndpointSides(points, fromSide, toSide));
+      if (fromSide !== 'bottom' || toSide !== 'top') assert.equal(points.length, 3);
+    }
+  });
+}
+
+test('adjacent framed sources and their staggered terminal slots trade places to clear a crossing', t => {
+  const diagram = renderDense(t, {
+    schema_version: 1,
+    diagram_type: 'architecture',
+    layout: { mode: 'auto' },
+    meta: { title: 'Folded stages', output: 'chart.html', quality_profile: 'showcase' },
+    components: [
+      ['Stage 1 mark', 'Sample step mark'], ['Stage 2 mark', 'Sample'], ['Stage 3 ma', 'Sample ste'],
+      ['Stage 4', 'Sample step m'], ['Stage 5 ma', 'Sample step'], ['Stage 6 mar', 'Sample step'],
+      ['Stage', 'Sample step mark'], ['Stage 8 marke', 'Sample step marker l'], ['Stage 9 mark', 'Sample step ma'],
+    ].map(([label, sublabel], index) => ({
+      id: `n${index + 1}`, label, sublabel, type: 'backend', size: [index === 7 ? 170 : 150, 64],
+    })),
+    connections: [
+      ['n1', 'n2', 'Link 1 mar'], ['n2', 'n3', 'Link 2 marke'], ['n3', 'n4', 'Link 3 m'],
+      ['n2', 'n8', 'Link 4 m'], ['n3', 'n8', 'Link 5 m'], ['n2', 'n7', 'Link 6 m'],
+      ['n5', 'n6', 'Link 7 m', 'bottom'], ['n6', 'n8', 'Link 8 m'], ['n6', 'n7', 'Link 9 marker'],
+    ].map(([from, to, label, side], index) => ({ id: `e${index + 1}`, from, to, label, fromSide: side, toSide: side })),
+    boundaries: [{ kind: 'region', label: 'Group', wraps: ['n2', 'n3', 'n6'] }],
+  });
+  const { metrics } = diagram.check();
+  assert.equal(metrics.resolvedCrossovers + metrics.properCrossings, 0);
+  assert.equal(metrics.routesOverSuggestedBends, 0);
+  const layout = diagram.layout();
+  assert.ok(layout.viewBox[0] <= 980 && layout.viewBox[1] <= 516, JSON.stringify(layout.viewBox));
+  const authored = layout.connections.find(({ from, to }) => from === 'n5' && to === 'n6');
+  assert.ok(routeHonorsEndpointSides(authored.points, 'bottom', 'bottom'));
 });
 
 test('removing a crossing leaves a pinned label and fixed diagram coordinates in place', t => {

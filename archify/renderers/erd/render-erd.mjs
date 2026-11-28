@@ -11,7 +11,7 @@ import {
   svgRootAttrs,
   writeDiagram,
 } from '../shared/cli.mjs';
-import { throwDiagnosticProblems } from '../shared/diagnostics.mjs';
+import { throwDiagnosticProblems, withDiagnosticRecordingSuppressed } from '../shared/diagnostics.mjs';
 import {
   legendFootprint,
   measureLegend,
@@ -33,18 +33,22 @@ import {
 } from './grid.mjs';
 import {
   asArray,
+  automaticPortSpread,
   arrowClassMap,
+  chosenSide,
   cleanAmbiguousCorridorProblems,
   cleanCrossingProblems,
   cleanEndpointSideProblems,
   cleanFlowProblems,
   cleanLabelRouteClearanceProblems,
   cleanRouteRhythmProblems,
+  collectLabelCanvasOverflow,
   labelPoint,
   legacyDefaultFromSide,
   legacyDefaultToSide,
   rectsOverlap,
   roundedPath,
+  routeBudgetMetrics,
   routePointsValue,
   segmentIntersectsRect,
   suggestComponentSeparation,
@@ -315,6 +319,17 @@ function domainBandCaption(box) {
   return { x: box.x + 10, y: box.y + 13 };
 }
 
+function domainCaptionRect(box, tag) {
+  return {
+    x: domainBandCaption(box).x - 2,
+    y: box.y - 7,
+    width: Math.ceil(textUnits(tag) * (9 * nodeTextFit.widthFactor + 0.8) + 14),
+    height: 15,
+  };
+}
+
+const domainCaptions = domainGroups.map(({ tag, members }) => domainCaptionRect(domainBandBox(members), tag));
+
 // Each domain owns one hue that its band and its tables share, so a table's
 // domain reads from its header before the band caption is found. Untagged
 // tables keep the schema's database hue.
@@ -330,11 +345,11 @@ function renderDomainBands() {
   return domainGroups.map(({ tag, members }) => {
     const box = domainBandBox(members);
     const caption = domainBandCaption(box);
-    const pillWidth = Math.ceil(textUnits(tag) * (9 * nodeTextFit.widthFactor + 0.8) + 14);
+    const pill = domainCaptionRect(box, tag);
     return `        <g data-domain-band="${esc(tag)}" class="${hueClassOf(tag)}">
           <rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" rx="12" class="c-lane er-band" stroke-width="1"/>
-          <rect x="${caption.x - 2}" y="${box.y - 7}" width="${pillWidth}" height="15" rx="7.5" class="c-mask"/>
-          <rect x="${caption.x - 2}" y="${box.y - 7}" width="${pillWidth}" height="15" rx="7.5" class="er-band-pill"/>
+          <rect x="${pill.x}" y="${pill.y}" width="${pill.width}" height="${pill.height}" rx="7.5" class="c-mask"/>
+          <rect x="${pill.x}" y="${pill.y}" width="${pill.width}" height="${pill.height}" rx="7.5" class="er-band-pill"/>
           <text data-domain-label="" x="${caption.x + 5}" y="${box.y + 3.6}" class="t-muted er-band-label" font-size="9" font-weight="700">${esc(tag)}</text>
         </g>`;
   }).join('\n');
@@ -593,8 +608,7 @@ const viewBox = Array.isArray(er.meta?.viewBox) ? er.meta.viewBox : autoViewBox(
 // skipped and the shared candidate families run unchanged.
 const LANE_STEP = 12;
 
-function relationshipLabelBox(relationship) {
-  const [lx, ly] = erLabelPoint(relationship);
+function relationshipLabelBox(relationship, [lx, ly]) {
   const width = relationshipLabelWidth(relationship.label, relationship);
   return { x: lx - width / 2, y: ly - 10, width, height: 14 };
 }
@@ -603,6 +617,154 @@ function relationshipLabelBox(relationship) {
 // table side must sit at least this far apart: the shared 14px spread put them
 // close enough to read as one shape. The trunk bridge below is derived from it.
 const ERD_PORT_SPACING = 24;
+const PORT_INSET = 16;
+const GLYPH_HALF_HEIGHT = 10;
+
+// The shared router defaults to dominant-axis inference. ERDs use horizontal
+// faces for tables in different columns so their fan-in shares one face.
+function legacySide(relationship, endpoint) {
+  const from = entities.get(relationship.from);
+  const to = entities.get(relationship.to);
+  if (!from || !to) return undefined;
+  return endpoint === 'source' ? legacyDefaultFromSide(from, to) : legacyDefaultToSide(from, to);
+}
+
+function outerRowRoutes() {
+  const routes = new Map();
+  const reservedPorts = new Map();
+  if (!autoGridGeometry) return { routes, reservedPorts };
+  const tables = [...entities.values()].filter(table => Number.isInteger(table.row) && Number.isInteger(table.col));
+  const minRow = Math.min(...tables.map(table => table.row));
+  const maxRow = Math.max(...tables.map(table => table.row));
+  const eligible = relationships.filter(relationship => {
+    if (!relationshipAutoRouted(relationship) || relationship.fromSide || relationship.toSide
+        || ['labelDx', 'labelDy', 'labelSegment'].some(key => relationship[key] !== undefined)) return false;
+    const from = entities.get(relationship.from);
+    const to = entities.get(relationship.to);
+    if (from.row !== to.row || (from.row !== minRow && from.row !== maxRow)) return false;
+    const facing = { start: sideAnchor(from, legacySide(relationship, 'source')),
+      end: sideAnchor(to, legacySide(relationship, 'target')) };
+    return tables.some(table => table.row === from.row && (table.col - from.col) * (table.col - to.col) < 0
+      && segmentIntersectsRect(facing, table));
+  });
+  if (!eligible.length) return { routes, reservedPorts };
+
+  // Keep the existing spread on faces that gain a bypass. It gives the
+  // reservation pass and the router the same occupied slots.
+  const legacyPorts = automaticPortSpread(relationships, entities, { sideFor: legacySide, maxSpacing: ERD_PORT_SPACING });
+  const slots = new Map();
+  const faceKey = (table, side) => `${table.id}\u0000${side}`;
+  function addSlot(relationship, field, table, side, point) {
+    const key = faceKey(table, side);
+    if (!slots.has(key)) slots.set(key, []);
+    slots.get(key).push({ relationship, field, point, side });
+  }
+  for (const relationship of relationships.filter(renderableRelationship)) {
+    for (const [field, endpoint, sideField] of [['from', 'source', 'fromSide'], ['to', 'target', 'toSide']]) {
+      const table = entities.get(relationship[field]);
+      const side = chosenSide(relationship[sideField], legacySide(relationship, endpoint));
+      addSlot(relationship, field, table, side, legacyPorts.get(relationship)?.[field] ?? sideAnchor(table, side));
+    }
+  }
+  const affectedFaces = new Set();
+  for (const relationship of eligible) {
+    const from = entities.get(relationship.from);
+    const to = entities.get(relationship.to);
+    const sides = from.row === minRow ? (from.row === maxRow ? ['top', 'bottom'] : ['top']) : ['bottom'];
+    const halfStroke = relationshipStrokeWidth(relationship) / 2;
+    const captionGapX = Math.max(GLYPH_HALF_HEIGHT, halfStroke + 4);
+    const captionGapY = Math.max(6, Math.ceil(halfStroke + 4));
+    const tableGap = halfStroke + 2;
+    const obstacles = [
+      ...domainCaptions.map(({ x, y, width, height }) => ({
+        x: x - captionGapX, y: y - captionGapY,
+        width: width + captionGapX * 2, height: height + captionGapY * 2,
+      })),
+      ...tables.filter(table => table !== from && table !== to).map(({ x, y, width, height }) => ({
+        x: x - tableGap, y: y - tableGap, width: width + tableGap * 2, height: height + tableGap * 2,
+      })),
+      ...[...routes.values()].flatMap(rail => {
+        const gap = rail.halfStroke + halfStroke + 4;
+        const [fromX, fromY] = rail.from;
+        const [toX, toY] = rail.to;
+        return [segmentBox(fromX, fromY, fromX, rail.y, gap),
+          segmentBox(fromX, rail.y, toX, rail.y, gap), segmentBox(toX, rail.y, toX, toY, gap)];
+      }),
+      ...[...slots.values()].flat().filter(slot => slot.relationship !== relationship)
+        .map(slot => cardinalityGlyphBox(slot.point, slot.side)),
+    ];
+    for (const side of sides) {
+      const route = outerRail(from, to, side, obstacles, halfStroke,
+        slots.get(faceKey(from, side)) ?? [], slots.get(faceKey(to, side)) ?? []);
+      if (!route) continue;
+      // Reserve the full path so a later bypass can use another rail only if
+      // its legs and rail can clear the paint of the previous bypass.
+      routes.set(relationship, { side, ...route, halfStroke });
+      for (const [field, table] of [['from', from], ['to', to]]) {
+        const legacyKey = faceKey(table, legacySide(relationship, field === 'from' ? 'source' : 'target'));
+        slots.set(legacyKey, slots.get(legacyKey).filter(slot => slot.relationship !== relationship));
+        affectedFaces.add(faceKey(table, side));
+        addSlot(relationship, field, table, side, route[field]);
+      }
+      break;
+    }
+  }
+  for (const key of affectedFaces) {
+    for (const { relationship, field, point } of slots.get(key)) {
+      const endpoints = reservedPorts.get(relationship) ?? {};
+      endpoints[field] = point;
+      reservedPorts.set(relationship, endpoints);
+    }
+  }
+  return { routes, reservedPorts };
+}
+
+function segmentBox(x, y, otherX, otherY, gap = 0) {
+  return {
+    x: Math.min(x, otherX) - gap, y: Math.min(y, otherY) - gap,
+    width: Math.abs(x - otherX) + gap * 2, height: Math.abs(y - otherY) + gap * 2,
+  };
+}
+
+function outerWaypoints({ from, to, y }) {
+  return [[from[0], y], [to[0], y]];
+}
+
+function outerRail(from, to, side, obstacles, halfStroke, sourceSlots, targetSlots) {
+  const top = side === 'top';
+  const direction = top ? -1 : 1;
+  const fromY = sideAnchor(from, side)[1];
+  const toY = sideAnchor(to, side)[1];
+  const nearRail = (top ? Math.min(fromY, toY) : Math.max(fromY, toY)) + direction * ERD_PORT_SPACING;
+  const outwardRails = [nearRail, ...obstacles.map(rect => top ? rect.y : rect.y + rect.height)]
+    .filter(y => y >= halfStroke && y <= viewBox[1] - halfStroke && direction * (y - nearRail) >= 0)
+    .sort((a, b) => direction * (a - b));
+  const portPositions = (table, other, occupied) => {
+    const low = table.x + PORT_INSET;
+    const high = table.x + table.width - PORT_INSET;
+    const toward = table.cx < other.cx ? 1 : -1;
+    return [...new Set([low, high,
+      ...obstacles.flatMap(rect => [rect.x, rect.x + rect.width]),
+      ...occupied.flatMap(({ point: [x] }) => [x - ERD_PORT_SPACING, x + ERD_PORT_SPACING]),
+    ])].filter(x => x >= low && x <= high && x >= halfStroke && x <= viewBox[0] - halfStroke
+      && occupied.every(({ point }) => Math.abs(point[0] - x) >= ERD_PORT_SPACING))
+      .sort((a, b) => toward * (b - a));
+  };
+  const clear = (x, y, otherX, otherY) => {
+    const segment = segmentBox(x, y, otherX, otherY);
+    return obstacles.every(rect => !rectsOverlap(segment, rect));
+  };
+  const sourceXs = portPositions(from, to, sourceSlots);
+  const targetXs = portPositions(to, from, targetSlots);
+  for (const y of new Set(outwardRails)) {
+    const launches = sourceXs.filter(x => clear(x, fromY, x, y));
+    const arrivals = targetXs.filter(x => clear(x, toY, x, y));
+    for (const x of launches) {
+      const otherX = arrivals.find(candidate => clear(x, y, candidate, y));
+      if (otherX !== undefined) return { from: [x, fromY], to: [otherX, toY], y };
+    }
+  }
+}
 
 const bandKey = (entity) => (
   Number.isInteger(entity.row) && Number.isInteger(entity.col)
@@ -610,47 +772,65 @@ const bandKey = (entity) => (
     : `p${Math.round(entity.x || 0)},${Math.round(entity.y || 0)}`
 );
 
-const { ports, pathFor, inferredSides, connectionEndpointSide } = createRouter(entities, relationships, {
-  // Horizontal-first, like every other non-architecture type: a relationship
-  // leaves and enters on the left/right when the tables sit side by side and
-  // only falls back to a top/bottom port when they share a column. The shared
-  // router defaults to architecture's dominant-axis inference, which would flip
-  // the side of a relationship whose targets happen to sit further apart
-  // vertically, splitting one fan-in into two groups nobody authored.
-  sideFor: (relationship, endpoint) => {
-    const from = entities.get(relationship.from);
-    const to = entities.get(relationship.to);
-    if (!from || !to) return undefined;
-    return endpoint === 'source' ? legacyDefaultFromSide(from, to) : legacyDefaultToSide(from, to);
-  },
-  preferredCandidates: (context) => [...trunkCandidates(context), ...laneCandidates(context)],
-  // A bundled trunk is drawn as one bus path and the trunk stretch is removed
-  // from each branch's drawn route, so the router's rhythm floors — which
-  // describe a route drawn exactly as planned — do not describe what this
-  // renderer draws. The composition gate still measures the drawn result.
-  compositionFloors: false,
-  // A cardinality glyph is 14 units tall, so ports must clear it (see
-  // ERD_PORT_SPACING, which the trunk bridge is derived from).
-  maxPortSpacing: ERD_PORT_SPACING,
-  minimumPortSpacing: Math.ceil(MARKER_HEIGHT + MARKER_STROKE_WIDTH),
-  // Greedy planning routes each relationship against only the earlier ones, so
-  // a later route could cross an earlier corridor while an empty side of the
-  // table was free. Architecture's bounded readability sweep re-plans one
-  // route at a time against the complete scene and keeps a change only when it
-  // removes crossings or bends at bounded extra length.
-  preferReadableRoutes: true,
-  // A proper crossing fails the showcase gate, so a relationship that needs
-  // the obstacle search first looks for a detour that crosses nothing.
-  crossingFreeGridFirst: true,
-  // A detour keeps a readable gap from every table it only passes instead of
-  // running along its border at the grid's 2-unit clearance.
-  componentGapPx: 10,
-  // Corners are drawn with a 6-unit radius; an end segment shorter than the
-  // radius plus the 8-unit micro-segment floor fails the drawn-route gate.
-  minimumTerminalSegmentPx: 14,
-});
+function planRelationships({ routes: outerRoutes = new Map(), reservedPorts = [] } = {}) {
+  const { ports, pathFor, inferredSides, connectionEndpointSide } = createRouter(entities, relationships, {
+    sideFor: (relationship, endpoint) => outerRoutes.get(relationship)?.side ?? legacySide(relationship, endpoint),
+    preferredCandidates: (context) => {
+      const outer = outerRoutes.get(context.conn);
+      const trunk = trunkCandidateShape(context, trunkAssignments);
+      const candidates = [...(trunk ? [trunk] : []), ...laneCandidates(context, laneOffsets)];
+      if (outer && context.fromSide === outer.side && context.toSide === outer.side
+          && context.start[0] === outer.from[0] && context.end[0] === outer.to[0]) {
+        candidates.unshift(outerWaypoints(outer));
+      }
+      return candidates;
+    },
+    // A bundled trunk is drawn as one bus path and the trunk stretch is removed
+    // from each branch's drawn route, so the router's rhythm floors — which
+    // describe a route drawn exactly as planned — do not describe what this
+    // renderer draws. The composition gate still measures the drawn result.
+    compositionFloors: false,
+    // A cardinality glyph is 14 units tall, so ports must clear it (see
+    // ERD_PORT_SPACING, which the trunk bridge is derived from).
+    maxPortSpacing: ERD_PORT_SPACING,
+    minimumPortSpacing: Math.ceil(MARKER_HEIGHT + MARKER_STROKE_WIDTH),
+    // Greedy planning routes each relationship against only the earlier ones, so
+    // a later route could cross an earlier corridor while an empty side of the
+    // table was free. Architecture's bounded readability sweep re-plans one
+    // route at a time against the complete scene and keeps a change only when it
+    // removes crossings or bends at bounded extra length.
+    preferReadableRoutes: true,
+    // A proper crossing fails the showcase gate, so a relationship that needs
+    // the obstacle search first looks for a detour that crosses nothing.
+    crossingFreeGridFirst: true,
+    // A detour keeps a readable gap from every table it only passes instead of
+    // running along its border at the grid's 2-unit clearance.
+    componentGapPx: 10,
+    // Corners are drawn with a 6-unit radius; an end segment shorter than the
+    // radius plus the 8-unit micro-segment floor fails the drawn-route gate.
+    minimumTerminalSegmentPx: 14,
+  });
+  for (const [relationship, endpoints] of reservedPorts) {
+    ports.set(relationship, { ...ports.get(relationship), ...endpoints });
+  }
+  const laneOffsets = planLaneOffsets(inferredSides);
+  const trunkAssignments = planTrunkAssignments(inferredSides, ports);
+  const trunkRunCache = new Map();
+  const trunkRunsFor = relationship => {
+    if (!trunkRunCache.has(relationship)) {
+      trunkRunCache.set(relationship, relationshipTrunkRuns(relationship, trunkAssignments, pathFor, connectionEndpointSide));
+    }
+    return trunkRunCache.get(relationship);
+  };
+  // Bundled labels default to the source stub so they don't annotate the bus.
+  const defaultLabelPoint = relationship => labelPoint(trunkAssignments.has(relationship)
+    ? { ...relationship, labelSegment: relationship.labelSegment ?? 0 } : relationship, pathFor(relationship).points);
+  const resolvedLabelPoints = placeRelationshipLabels({ pathFor, connectionEndpointSide, trunkRunsFor, defaultLabelPoint });
+  const erLabelPoint = relationship => resolvedLabelPoints.get(relationship) ?? defaultLabelPoint(relationship);
+  return { pathFor, inferredSides, connectionEndpointSide, trunkAssignments, trunkRunsFor, resolvedLabelPoints, erLabelPoint };
+}
 
-function corridorKey(relationship) {
+function corridorKey(relationship, inferredSides) {
   const from = entities.get(relationship.from);
   const to = entities.get(relationship.to);
   if (!from || !to) return null;
@@ -664,11 +844,11 @@ function corridorKey(relationship) {
   return `${horizontalPorts ? 'h' : 'v'}:${bandKey(ordered[0])}|${bandKey(ordered[1])}`;
 }
 
-const laneOffsets = new Map();
-{
+function planLaneOffsets(inferredSides) {
+  const laneOffsets = new Map();
   const groups = new Map();
   for (const relationship of relationships) {
-    const key = corridorKey(relationship);
+    const key = corridorKey(relationship, inferredSides);
     if (!key) continue;
     const list = groups.get(key) || [];
     list.push(relationship);
@@ -685,6 +865,7 @@ const laneOffsets = new Map();
       laneOffsets.set(relationship, index - (list.length - 1) / 2);
     }
   }
+  return laneOffsets;
 }
 
 // ---- Bundled fan-in / fan-out trunks ------------------------------------------
@@ -726,9 +907,9 @@ function sideAnchor(entity, side) {
   return [entity.cx, entity.y + entity.height];
 }
 
-const trunkGroups = [];
-const trunkAssignments = new Map();
-{
+function planTrunkAssignments(inferredSides, ports) {
+  const trunkGroups = [];
+  const trunkAssignments = new Map();
   const fanIn = new Map();
   const fanOut = new Map();
   const resolvedSides = new Map();
@@ -820,14 +1001,10 @@ const trunkAssignments = new Map();
     }
     chosenLines.push({ axis: group.axis, coordinate: group.coordinate, styleKey: group.styleKey });
   }
+  return trunkAssignments;
 }
 
-function trunkCandidates(context) {
-  const candidate = trunkCandidateShape(context);
-  return candidate ? [candidate] : [];
-}
-
-function trunkCandidateShape({ conn, start, end, fromSide, toSide }) {
+function trunkCandidateShape({ conn, start, end, fromSide, toSide }, trunkAssignments) {
   const assignment = trunkAssignments.get(conn);
   if (!assignment) return null;
   const { axis, coordinate } = assignment.group;
@@ -863,19 +1040,14 @@ function trunkCandidateShape({ conn, start, end, fromSide, toSide }) {
 // The rendered `d` skips each trunk stretch — one shared trunk path carries it
 // — while the logical points keep it, so every gate, label, and legend check
 // still reasons about the full route.
-const trunkRunCache = new Map();
-function relationshipTrunkRuns(relationship) {
+function relationshipTrunkRuns(relationship, trunkAssignments, pathFor, connectionEndpointSide) {
   const assignment = trunkAssignments.get(relationship);
   if (!assignment) return [];
-  if (trunkRunCache.has(relationship)) return trunkRunCache.get(relationship);
   const { axis, coordinate, role, side } = assignment.group;
   // The readability sweep may move a member to another table side after the
   // groups were formed. Such a route no longer leaves through the shared side,
   // so it is drawn whole instead of losing a coincidental stretch to the bus.
-  if (connectionEndpointSide(relationship, role === 'in' ? 'target' : 'source') !== side) {
-    trunkRunCache.set(relationship, []);
-    return [];
-  }
+  if (connectionEndpointSide(relationship, role === 'in' ? 'target' : 'source') !== side) return [];
   const points = pathFor(relationship).points;
   const runs = [];
   for (let index = 0; index < points.length - 1; index += 1) {
@@ -892,7 +1064,6 @@ function relationshipTrunkRuns(relationship) {
       runs.push({ startIndex: index, endIndex: index + 1, low, high });
     }
   }
-  trunkRunCache.set(relationship, runs);
   return runs;
 }
 
@@ -923,7 +1094,7 @@ function bundledRelationshipD(routed, runs) {
 function bundledTrunkPaths() {
   const clusters = new Map();
   for (const relationship of relationships) {
-    const runs = relationshipTrunkRuns(relationship);
+    const runs = trunkRunsFor(relationship);
     if (!runs.length) continue;
     const { axis, coordinate } = trunkAssignments.get(relationship).group;
     const styleKey = markerStyleOf(relationship);
@@ -992,19 +1163,6 @@ function bundledTrunkPaths() {
   return paths.join('\n');
 }
 
-// Bundled labels default to the source-side stub so they never sit on the
-// shared trunk, where they would read as annotating every branch at once.
-function defaultErLabelPoint(relationship) {
-  const points = pathFor(relationship).points;
-  if (!trunkAssignments.get(relationship)) return labelPoint(relationship, points);
-  return labelPoint({ ...relationship, labelSegment: relationship.labelSegment ?? 0 }, points);
-}
-
-const resolvedLabelPoints = new Map();
-function erLabelPoint(relationship) {
-  return resolvedLabelPoints.get(relationship) ?? defaultErLabelPoint(relationship);
-}
-
 // ---- Automatic label placement ----------------------------------------------
 // The default point is the midpoint of one segment, which knows nothing about
 // the tables, glyphs, or other routes around it: a vertical relationship put
@@ -1017,7 +1175,6 @@ function erLabelPoint(relationship) {
 // bus or covers a crow's foot.
 // Half the glyph's 16-unit height plus the 2-unit overlap the shared placer
 // tolerates before it moves a label, so even a default spot keeps clear ink.
-const GLYPH_HALF_HEIGHT = 10;
 function cardinalityGlyphBox(point, side) {
   const [x, y] = point;
   const reach = MARKER_GLYPH_WIDTH;
@@ -1027,14 +1184,14 @@ function cardinalityGlyphBox(point, side) {
   return { x: x - GLYPH_HALF_HEIGHT, y, width: GLYPH_HALF_HEIGHT * 2, height: reach };
 }
 
-{
+function placeRelationshipLabels({ pathFor, connectionEndpointSide, trunkRunsFor, defaultLabelPoint }) {
+  const resolvedLabelPoints = new Map();
   const placeable = relationships.filter(renderableRelationship);
   const labels = placeable.filter((relationship) => relationship.label).map((relationship) => {
-    const [lx, ly] = defaultErLabelPoint(relationship);
-    const width = relationshipLabelWidth(relationship.label, relationship);
+    const [lx, ly] = defaultLabelPoint(relationship);
     return {
       relation: relationship, relationIndex: relationships.indexOf(relationship), label: relationship.label,
-      x: lx - width / 2, y: ly - 10, width, height: 14, lx, ly,
+      ...relationshipLabelBox(relationship, [lx, ly]), lx, ly,
     };
   });
   if (labels.length) {
@@ -1045,7 +1202,7 @@ function cardinalityGlyphBox(point, side) {
       const { points } = pathFor(relationship);
       glyphs.push(cardinalityGlyphBox(points[0], connectionEndpointSide(relationship, 'source')));
       glyphs.push(cardinalityGlyphBox(points.at(-1), connectionEndpointSide(relationship, 'target')));
-      const runs = relationshipTrunkRuns(relationship);
+      const runs = trunkRunsFor(relationship);
       if (!runs.length) {
         routes.push({ relationIndex, points });
         return;
@@ -1063,16 +1220,12 @@ function cardinalityGlyphBox(point, side) {
       }
       if (piece.length > 1) routes.push({ relationIndex, points: piece });
     });
-    const titles = domainGroups.map(({ tag, members }) => {
-      const caption = domainBandCaption(domainBandBox(members));
-      return { x: caption.x - 2, y: caption.y - 10, width: textUnits(tag) * 9 * 0.65 + 4, height: 13 };
-    });
     const footprint = legendFootprint(erLegendEntries, { width: Math.max(1, viewBox[0] - layout.margin * 2) });
     const placed = placeAutomaticLabels({
       labels,
       routes,
       components: [...entities.values(), ...glyphs],
-      titles,
+      titles: domainCaptions,
       viewBox,
       placementBottom: viewBox[1] - layout.legendH - footprint.extraHeight,
       keepFallbackNearRoute: true,
@@ -1081,6 +1234,7 @@ function cardinalityGlyphBox(point, side) {
       if (rect !== labels[index]) resolvedLabelPoints.set(rect.relation, [rect.lx, rect.ly]);
     });
   }
+  return resolvedLabelPoints;
 }
 
 function channelFallback({ conn, start, end, fromSide, toSide }) {
@@ -1094,7 +1248,7 @@ function channelFallback({ conn, start, end, fromSide, toSide }) {
   return { axis, toPoints, low: Math.min(start[axis], end[axis]), high: Math.max(start[axis], end[axis]) };
 }
 
-function laneCandidates(context) {
+function laneCandidates(context, laneOffsets) {
   const lane = laneOffsets.get(context.conn);
   if (lane === undefined) return [];
   const channel = channelFallback(context);
@@ -1127,7 +1281,7 @@ function entityHeader(entity) {
   return { labelFont, labelY: 19, labelX };
 }
 
-function validateEr() {
+function validateEr({ pathFor, inferredSides, connectionEndpointSide, erLabelPoint }, { probe = false } = {}) {
   const problems = [];
   // A self-relationship is reported once below; route checks skip it so they
   // do not suggest side or route repairs for a line that is never drawn.
@@ -1354,7 +1508,8 @@ function validateEr() {
     pathFor,
     diagramType: 'erd',
     relationCollection: 'relationships',
-    profile: er.meta?.quality_profile,
+    profile: probe ? 'showcase' : er.meta?.quality_profile,
+    profileIsAuthoritative: probe,
     routeHint: 'move the entities so unrelated relationships use separate corridors — put a junction beside both parents inside one solid domain rectangle',
   }));
   problems.push(...cleanAmbiguousCorridorProblems({
@@ -1384,7 +1539,7 @@ function validateEr() {
       relation: relationship,
       relationIndex: index,
       label: relationship.label,
-      ...relationshipLabelBox(relationship),
+      ...relationshipLabelBox(relationship, [lx, ly]),
       lx,
       ly,
     });
@@ -1405,6 +1560,7 @@ function validateEr() {
     profile: er.meta?.quality_profile,
   }));
 
+  if (probe) return problems.length === 0 && collectLabelCanvasOverflow({ labels: labelRects, viewBox }).length === 0;
   if (problems.length) {
     throwDiagnosticProblems('Entity-relationship layout validation failed', problems, {
       code: 'layout/constraint',
@@ -1505,7 +1661,7 @@ ${rows}${changeBadge ? `\n          ${changeBadge}` : ''}
 function renderRelationshipPath(relationship, index) {
   const [cls] = arrowClassMap[markerStyleOf(relationship)] || arrowClassMap.default;
   const routed = pathFor(relationship);
-  const d = bundledRelationshipD(routed, relationshipTrunkRuns(relationship));
+  const d = bundledRelationshipD(routed, trunkRunsFor(relationship));
   const strokeWidth = relationshipStrokeWidth(relationship);
   return `        <path ${focusEdgeAttrs(relationship.from, relationship.to, relationship.label, index, relationship.id)}${changeEdgeAttrs(changeReview, relationship)} data-er-ends="${relationshipEnds(relationship).join(' ')}" data-composition-points="${routePointsValue(routed.points)}" d="${d}" class="${cls}"${animateAttr(er.meta, 'edge', index)} stroke-width="${strokeWidth}" marker-start="url(#${cardinalityMarkerId(relationship, 'from')})" marker-end="url(#${cardinalityMarkerId(relationship, 'to')})"/>`;
 }
@@ -1513,7 +1669,7 @@ function renderRelationshipPath(relationship, index) {
 function renderRelationshipLabel(relationship, index) {
   if (!relationship.label) return '';
   const [lx, ly] = erLabelPoint(relationship);
-  const box = relationshipLabelBox(relationship);
+  const box = relationshipLabelBox(relationship, [lx, ly]);
   return `        <g data-detail="context" ${focusEdgeAttrs(relationship.from, relationship.to, relationship.label, index, relationship.id)}${changeEdgeAttrs(changeReview, relationship)} data-er-ends="${relationshipEnds(relationship).join(' ')}">
           <rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" rx="3" class="c-mask"/>
           <text x="${lx}" y="${ly}" class="${variantAccent(relationship.variant)}" font-size="${RELATIONSHIP_LABEL_FONT}" text-anchor="middle">${renderChangeEdgePrefix(relationship)}${esc(relationship.label)}</text>
@@ -1555,19 +1711,23 @@ const LEGEND_HOVER_RULES = [
           svg[data-erd-ui="cards"]:has([data-legend-semantic-kind="${kind}"]:is(:hover, :focus-within)) marker${marker} { stroke: var(--database-stroke) !important; stroke-width: 2.25; }`),
 ].join('\n');
 
-function renderLegend() {
+function relationshipLegendLayout({ pathFor, erLabelPoint }) {
   const relationshipObstacles = relationshipLegendObstacles(relationships, {
     pointsFor: (relationship) => (renderableRelationship(relationship) ? pathFor(relationship).points : []),
     labelRectFor: (relationship) => (
       relationship.label && renderableRelationship(relationship)
-        ? relationshipLabelBox(relationship)
+        ? relationshipLabelBox(relationship, erLabelPoint(relationship))
         : null
     ),
   });
+  return legendLayout(viewBox[0], viewBox[1], { obstacles: relationshipObstacles });
+}
+
+function renderLegend() {
   return renderResolvedLegend({
     entries: erLegendEntries,
     locale: er.meta.locale,
-    layout: legendLayout(viewBox[0], viewBox[1], { obstacles: relationshipObstacles }),
+    layout: relationshipLegendLayout({ pathFor, erLabelPoint }),
     renderSwatch: legendSwatch,
     labelClass: 't-primary',
     labelWeight: 600,
@@ -1649,7 +1809,53 @@ ${renderLegend()}
       </svg>`;
 }
 
-validateEr();
+function selectRelationshipPlan() {
+  const outer = outerRowRoutes();
+  if (!outer.routes.size) return planRelationships();
+
+  const candidate = planRelationships(outer);
+  const routable = relationships.filter(relationship => renderableRelationship(relationship) && relationship.from !== relationship.to);
+  const followsReservedRails = [...outer.routes].every(([relationship, rail]) => {
+    const expected = [rail.from, ...outerWaypoints(rail), rail.to];
+    const { points } = candidate.pathFor(relationship);
+    return points.length === expected.length && points.every(([x, y], index) => (
+      x === expected[index][0] && y === expected[index][1]
+    ));
+  });
+  const strokesFitCanvas = routable.every(relationship => {
+    const halfStroke = relationshipStrokeWidth(relationship) / 2;
+    return candidate.pathFor(relationship).points.every(([x, y]) => (
+      x >= halfStroke && x <= viewBox[0] - halfStroke && y >= halfStroke && y <= viewBox[1] - halfStroke
+    ));
+  });
+  // Changing a side also changes port spread, trunks, and labels for other
+  // relationships. Check the finished scene before keeping any bypasses.
+  if (!followsReservedRails || !strokesFitCanvas
+      || !withDiagnosticRecordingSuppressed(() => validateEr(candidate, { probe: true }))
+      || !measureLegend(erLegendEntries, { ...relationshipLegendLayout(candidate), unfit: 'hide' })) {
+    return planRelationships();
+  }
+
+  const facing = planRelationships();
+  const introducesCaptionOverlap = domainCaptions.length && routable.some(relationship => {
+    if (!relationship.label) return false;
+    const mask = relationshipLabelBox(relationship, candidate.erLabelPoint(relationship));
+    const baselineMask = relationshipLabelBox(relationship, facing.erLabelPoint(relationship));
+    return domainCaptions.some(caption => rectsOverlap(mask, caption) && !rectsOverlap(baselineMask, caption));
+  });
+  if (introducesCaptionOverlap) return facing;
+
+  const budget = plan => routeBudgetMetrics({ routedRelations: routable.map(plan.pathFor) });
+  const proposed = budget(candidate);
+  const baseline = budget(facing);
+  if (proposed.routesOverSuggestedBends > baseline.routesOverSuggestedBends
+      || proposed.routesOverSuggestedStretch > baseline.routesOverSuggestedStretch) return facing;
+  return candidate;
+}
+
+const relationshipPlan = selectRelationshipPlan();
+const { pathFor, trunkAssignments, trunkRunsFor, resolvedLabelPoints, erLabelPoint } = relationshipPlan;
+validateEr(relationshipPlan);
 if (layoutJsonMode) {
   // No process.exit() here: let the write drain first, since exit would
   // discard the part of the report still buffered for a pipe.

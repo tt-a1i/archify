@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { segmentIntersectsRect } from '../archify/renderers/shared/geometry.mjs';
+import { collectAmbiguousCorridors, rectsOverlap, segmentIntersectsRect } from '../archify/renderers/shared/geometry.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
@@ -49,6 +49,11 @@ function artifactReceipt(htmlPath) {
 
 function attrs(tag) {
   return Object.fromEntries([...tag.matchAll(/([a-zA-Z-]+)="([^"]*)"/g)].map((match) => [match[1], match[2]]));
+}
+
+function rectOfTag(tag) {
+  const { x, y, width, height } = attrs(tag);
+  return { x: Number(x), y: Number(y), width: Number(width), height: Number(height) };
 }
 
 function entityBoxes(html) {
@@ -142,6 +147,220 @@ test('an entity between two aligned anchors is routed around, never through', ()
   assert.ok(spanning.points.length > 2, 'the blocked relationship needs a detour, not a straight line');
   const { status: checkStatus } = artifactReceipt(output);
   assert.equal(checkStatus, 0, 'the detour must still satisfy every artifact check');
+});
+
+function outerRowDiagram(row) {
+  return {
+    schema_version: 1,
+    diagram_type: 'erd',
+    meta: { title: 'Outer row routing', quality_profile: 'showcase' },
+    layout: { mode: 'grid' },
+    entities: [
+      ['origin', row, 0], ['blocker', row, 1, 'Reference tables'],
+      ['finish', row, 2, 'Results'], ['remote', 1 - row, 0],
+    ].map(([id, row, col, tag]) => ({
+      id, label: id, row, col, ...(tag ? { tag } : {}),
+      attributes: [{ name: 'id', type: 'int', key: 'pk' }],
+    })),
+    relationships: [{ id: 'link', from: 'origin', to: 'finish', fromCardinality: 'many', toCardinality: 'one' }],
+  };
+}
+
+function renderOuterRow(diagram) {
+  const directory = createScratchDirectory(path.join(os.tmpdir(), 'archify-er-outer-row-'));
+  const result = render(diagram, directory);
+  assert.equal(result.status, 0, result.stderr);
+  const html = fs.readFileSync(result.output, 'utf8');
+  const { status, receipt } = artifactReceipt(result.output);
+  assert.equal(status, 0, JSON.stringify(receipt.composition.issues));
+  const [{ points }] = relationshipRoutes(html);
+  return { html, points, boxes: entityBoxes(html) };
+}
+
+function rowRoutingDiagram(tables, links, origin) {
+  return {
+    schema_version: 1,
+    diagram_type: 'erd',
+    meta: { title: 'Outer row relationships', quality_profile: 'showcase' },
+    layout: { mode: 'grid', ...(origin ? { origin } : {}) },
+    entities: tables.map(([id, row, col, count]) => ({
+      id, label: id.toUpperCase(), row, col,
+      attributes: Array.from({ length: count }, (_, index) => ({ name: `field${index}`, type: 'int' })),
+    })),
+    relationships: links.map(([from, to, options]) => ({
+      from, to, fromCardinality: 'many', toCardinality: 'one', ...options,
+    })),
+  };
+}
+
+test('an outer ERD bypass keeps the complete showcase diagram free of crossings', () => {
+  const diagram = rowRoutingDiagram(
+    [['a', 0, 0, 3], ['b', 0, 1, 4], ['c', 0, 2, 5], ['d', 0, 3, 1], ['g', 1, 2, 4]],
+    [['a', 'c', { label: 'A to C' }], ['b', 'd', { label: 'B to D' }], ['c', 'g', { label: 'C to G' }]],
+  );
+  const directory = createScratchDirectory(path.join(os.tmpdir(), 'archify-er-crossing-'));
+  const { status, stderr, output } = render(diagram, directory);
+  assert.equal(status, 0, stderr);
+  const checked = artifactReceipt(output);
+  assert.equal(checked.status, 0, JSON.stringify(checked.receipt.composition.issues));
+  assert.equal(checked.receipt.composition.metrics.properCrossings, 0);
+});
+
+function wideOuterRow(origin) {
+  return rowRoutingDiagram(['a', 'b', 'c', 'd', 'e'].map((id, col) => [id, 0, col, 1]),
+    [['b', 'd', { width: 6 }], ['a', 'e', { width: 6 }]], origin);
+}
+
+function assertParallelStrokeClearance(first, second, axes, gap = 0) {
+  const minimumClearance = (Number(attrs(first.raw)['stroke-width']) + Number(attrs(second.raw)['stroke-width'])) / 2 + gap;
+  const segments = ({ points }) => points.slice(1).map((end, index) => [points[index], end]);
+  for (const axis of axes) {
+    const perpendicular = 1 - axis;
+    for (const [start, end] of segments(first)) {
+      for (const [otherStart, otherEnd] of segments(second)) {
+        if (start[axis] !== end[axis] || otherStart[axis] !== otherEnd[axis]) continue;
+        const overlap = Math.min(Math.max(start[perpendicular], end[perpendicular]), Math.max(otherStart[perpendicular], otherEnd[perpendicular]))
+          - Math.max(Math.min(start[perpendicular], end[perpendicular]), Math.min(otherStart[perpendicular], otherEnd[perpendicular]));
+        if (overlap <= 0) continue;
+        assert.ok(Math.abs(start[axis] - otherStart[axis]) >= minimumClearance,
+          JSON.stringify({ start, end, otherStart, otherEnd, minimumClearance }));
+      }
+    }
+  }
+}
+
+test('wide ERD outer-row relationships leave space between their painted strokes', () => {
+  const diagram = wideOuterRow();
+  const { html, boxes } = renderOuterRow(diagram);
+  const [first, second] = relationshipRoutes(html);
+  const isOuter = ({ from, to, points }) => points[0][1] === points.at(-1)[1]
+    && [boxes.get(from), boxes.get(to)].every(box => (
+      points[0][1] === box.y || points[0][1] === box.y + box.height
+    ));
+  assertParallelStrokeClearance(first, second, [0, 1], isOuter(first) && isOuter(second) ? 4 : 0);
+});
+
+function assertWideStrokesFitCanvas(html, routes, halfStroke = 3) {
+  const [, width, height] = html.match(/<svg viewBox="0 0 ([\d.]+) ([\d.]+)"/).map(Number);
+  for (const { from, to, points } of routes) {
+    for (const [x, y] of points) {
+      assert.ok(x - halfStroke >= 0 && x + halfStroke <= width, `${from} to ${to} clips at x=${x}`);
+      assert.ok(y - halfStroke >= 0 && y + halfStroke <= height, `${from} to ${to} clips at y=${y}`);
+    }
+  }
+}
+
+test('a single ERD row with no room above uses a two-bend bypass below', () => {
+  const diagram = rowRoutingDiagram(
+    [['a', 0, 0, 1], ['b', 0, 1, 1], ['c', 0, 2, 1]], [['a', 'c', { width: 6 }]], [32, 24],
+  );
+  const { html, points, boxes } = renderOuterRow(diagram);
+  assert.equal(points.length, 4);
+  for (const [id, point] of [['a', points[0]], ['c', points.at(-1)]]) {
+    const box = boxes.get(id);
+    assert.equal(point[1], box.y + box.height);
+  }
+  assert.ok(points[1][1] > Math.max(points[0][1], points.at(-1)[1]));
+  assert.deepEqual(crossingsOfUnrelatedEntities(html), []);
+  assertWideStrokesFitCanvas(html, relationshipRoutes(html));
+});
+
+test('a top ERD row with no room above keeps facing ports when another row is below', () => {
+  const diagram = rowRoutingDiagram(
+    [['a', 0, 0, 1], ['b', 0, 1, 1], ['c', 0, 2, 1], ['d', 1, 1, 1]],
+    [['a', 'c', { width: 6 }]], [32, 24],
+  );
+  const { html, points, boxes } = renderOuterRow(diagram);
+  assert.equal(points[0][0], boxes.get('a').x + boxes.get('a').width);
+  assert.equal(points.at(-1)[0], boxes.get('c').x);
+  assertWideStrokesFitCanvas(html, relationshipRoutes(html));
+});
+
+test('an ERD bypass cannot push another relationship stroke off the canvas', () => {
+  const { html } = renderOuterRow(wideOuterRow([32, 28]));
+  assertWideStrokesFitCanvas(html, relationshipRoutes(html));
+});
+
+for (const [row, side] of [[0, 'top'], [1, 'bottom']]) {
+  test(`a blocked ${side} row uses a two-bend ERD route clear of tables and captions`, () => {
+    const { html, points, boxes } = renderOuterRow(outerRowDiagram(row));
+    assert.equal(points.length, 4);
+    const face = id => boxes.get(id).y + (row ? boxes.get(id).height : 0);
+    const [start, first, last, end] = points;
+    assert.equal(start[1], face('origin'));
+    assert.equal(end[1], face('finish'));
+    assert.equal(first[0], start[0]);
+    assert.equal(last[0], end[0]);
+    assert.equal(first[1], last[1]);
+    assert.ok(row ? first[1] > Math.max(start[1], end[1]) : first[1] < Math.min(start[1], end[1]));
+    assert.deepEqual(crossingsOfUnrelatedEntities(html), []);
+    const captions = [...html.matchAll(/<rect\b[^>]*class="er-band-pill"[^>]*>/g)].map(([rect]) => rectOfTag(rect));
+    assert.equal(captions.length, 2);
+    for (const rect of captions) {
+      for (const [index, end] of points.slice(1).entries()) {
+        assert.equal(segmentIntersectsRect({ start: points[index], end }, rect), false);
+      }
+    }
+  });
+}
+
+test('a labeled ERD top-row bypass keeps its mask clear of domain captions', () => {
+  const diagram = outerRowDiagram(0);
+  diagram.entities[0].tag = 'Core business contracts';
+  diagram.relationships[0].label = 'reads contract';
+
+  const { html, points, boxes } = renderOuterRow(diagram);
+  assert.equal(points.length, 4);
+  assert.equal(points[0][1], boxes.get('origin').y);
+  assert.equal(points.at(-1)[1], boxes.get('finish').y);
+  const [, mask] = html.match(/<g\b[^>]*data-edge-id="link"[^>]*>\s*(<rect\b[^>]*class="c-mask"[^>]*>)/);
+  const captions = [...html.matchAll(/<rect\b[^>]*class="er-band-pill"[^>]*>/g)].map(([rect]) => rectOfTag(rect));
+  assert.equal(captions.length, 3);
+  for (const caption of captions) assert.equal(rectsOverlap(rectOfTag(mask), caption), false);
+});
+
+test('a wide ERD top-row bypass clears the destination domain caption', () => {
+  const diagram = outerRowDiagram(0);
+  diagram.layout.origin = [32, 100];
+  delete diagram.entities[1].tag;
+  diagram.relationships[0].width = 26;
+
+  const { html, points, boxes } = renderOuterRow(diagram);
+  const [start, first, last, end] = points;
+  assert.equal(points.length, 4);
+  assert.equal(start[1], boxes.get('origin').y);
+  assert.equal(end[1], boxes.get('finish').y);
+  assert.equal(first[1], last[1]);
+
+  const caption = rectOfTag(html.match(/<rect\b[^>]*class="er-band-pill"[^>]*>/)[0]);
+  assert.ok(first[0] < caption.x && last[0] > caption.x + caption.width, 'the rail spans the caption');
+  const halfStroke = diagram.relationships[0].width / 2;
+  for (const [index, end] of points.slice(1).entries()) {
+    assert.equal(segmentIntersectsRect({ start: points[index], end }, caption, halfStroke), false,
+      `the painted stroke overlaps the domain caption on segment ${index}`);
+  }
+  assertWideStrokesFitCanvas(html, relationshipRoutes(html), halfStroke);
+});
+
+test('an ERD caption covering the entire launch interval keeps the facing ports', () => {
+  const diagram = outerRowDiagram(0);
+  Object.assign(diagram.entities[0], { width: 120, tag: 'Primary records and references' });
+  const { html, points, boxes } = renderOuterRow(diagram);
+  const origin = boxes.get('origin');
+  const { x, width } = attrs(html.match(/<rect\b[^>]*class="er-band-pill"[^>]*>/)[0]);
+  assert.ok(Number(x) <= origin.x + 16 && Number(x) + Number(width) >= origin.x + origin.width - 16);
+  assert.equal(points[0][0], origin.x + origin.width);
+  assert.equal(points.at(-1)[0], boxes.get('finish').x);
+});
+
+test('explicit ERD sides keep their facing ports on a blocked outer row', () => {
+  const diagram = outerRowDiagram(0);
+  Object.assign(diagram.relationships[0], { fromSide: 'right', toSide: 'left' });
+  const { points, boxes } = renderOuterRow(diagram);
+  assert.equal(points[0][0], boxes.get('origin').x + boxes.get('origin').width);
+  assert.equal(points.at(-1)[0], boxes.get('finish').x);
+  assert.equal(points[0][1], points[1][1]);
+  assert.equal(points.at(-1)[1], points.at(-2)[1]);
 });
 
 test('an author-forced through-box route fails with the clean-flow diagnostic', () => {
@@ -291,6 +510,24 @@ test('automatic route changes clear cardinality glyphs and authored waypoints re
   assert.deepEqual(port.point, authoredRoutes[0].points.at(-1));
   assert.deepEqual(port.ends.map(({ relationship, glyph, sideField }) => [relationship.id, glyph, sideField]),
     [['near_parent', 'one', 'toSide'], ['far_parent', 'one', 'toSide']]);
+});
+
+test('differently styled parallel foreign keys use separate corridor lanes', () => {
+  const diagram = rowRoutingDiagram(
+    [['parent', 0, 0, 1], ['child', 1, 1, 2]],
+    [['child', 'parent', { id: 'primary_parent' }],
+      ['child', 'parent', { id: 'backup_parent', identifying: false }]],
+  );
+  const directory = createScratchDirectory(path.join(os.tmpdir(), 'archify-er-parallel-'));
+  const { status, stderr, output } = render(diagram, directory);
+  assert.equal(status, 0, stderr);
+  const routes = relationshipRoutes(fs.readFileSync(output, 'utf8'));
+  assert.equal(routes.length, 2);
+  assert.deepEqual(collectAmbiguousCorridors({
+    routedRelations: routes.map(({ from, to, points }) => ({ relation: { from, to }, points })),
+    includeSharedEndpoints: () => true,
+  }), []);
+  assertParallelStrokeClearance(...routes, [0], 2);
 });
 
 test('differently styled fan-in groups never share one trunk coordinate', () => {

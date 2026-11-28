@@ -732,10 +732,10 @@
       "engineeringProfile": null,
       "nodeCount": 10,
       "edgeCount": 10,
-      "artifactBytes": 943090,
-      "artifactSha256": "38b4cbfb278f7452c5530425678e462d9df3dfabd67e0384519bcb6dea3305df",
-      "sourceBytes": 5024,
-      "sourceSha256": "659c6550b4110f15a9c97e823c21b467383e82fdc2d3d8f1979fdcb07d6814b7",
+      "artifactBytes": 943056,
+      "artifactSha256": "7353df7ea08993371ca6c326f400345da88ac14caa94095a51ed08713dd728ad",
+      "sourceBytes": 5001,
+      "sourceSha256": "87fc96f3e821e1700e886a3b2cf14ca2e2afd190419f93f4d3bffce8d71647ea",
       "checks": [
         {
           "name": "single_svg",
@@ -794,12 +794,12 @@
           "desktopReadabilityIssues": 0,
           "viewportHeightIssues": 0,
           "minProjectedNodeTextPx": 6.027777777777779,
-          "maxBends": 3,
-          "routesOverSuggestedBends": 1,
-          "maxStretch": 1.369,
-          "routesOverSuggestedStretch": 1,
-          "minSegmentPx": 24,
-          "minInteriorSegmentPx": 45,
+          "maxBends": 2,
+          "routesOverSuggestedBends": 0,
+          "maxStretch": 1,
+          "routesOverSuggestedStretch": 0,
+          "minSegmentPx": 49,
+          "minInteriorSegmentPx": 114,
           "shortSegmentCount": 0,
           "shortEndpointSegmentCount": 0,
           "shortInteriorSegmentCount": 0,
@@ -813,20 +813,7 @@
         },
         "routeReview": {
           "crossings": [],
-          "detours": [
-            {
-              "relationship": {
-                "id": "consent-enrichment",
-                "from": "edge",
-                "to": "consent",
-                "label": "identity + consent",
-                "collectionIndex": 2,
-                "artifactIndex": 3
-              },
-              "bends": 3,
-              "stretch": 1.369
-            }
-          ]
+          "detours": []
         },
         "leadingSpace": {
           "measured": false,
@@ -1019,10 +1006,10 @@
       "engineeringProfile": null,
       "nodeCount": 12,
       "edgeCount": 12,
-      "artifactBytes": 947029,
-      "artifactSha256": "dfb00b03e0425e5c25abea74cbc78326ece66193a6f9f7e928e43563b64da600",
-      "sourceBytes": 4769,
-      "sourceSha256": "3bdd77674282009c7c68d588cf8a3c495bc98a3be1b9c45327fd1801a6f83a23",
+      "artifactBytes": 946980,
+      "artifactSha256": "273229693f459e7af9facd81dd93c790534fe2adc5202582c6eb3a5134fb553b",
+      "sourceBytes": 4907,
+      "sourceSha256": "801a28b8a4f592295e05d963ffb5dde842784e3eeb2e4ec1652b9f3be52c527f",
       "checks": [
         {
           "name": "single_svg",
@@ -1067,7 +1054,7 @@
         "status": "pass",
         "summary": {
           "errors": 0,
-          "warnings": 1
+          "warnings": 0
         },
         "metrics": {
           "properCrossings": 0,
@@ -1077,18 +1064,18 @@
           "containerBorderRuns": 0,
           "labelRouteClearanceIssues": 0,
           "labelCanvasOverflowIssues": 0,
-          "minLabelRouteClearance": 9,
+          "minLabelRouteClearance": 13.5,
           "desktopReadabilityIssues": 0,
-          "viewportHeightIssues": 1,
+          "viewportHeightIssues": 0,
           "minProjectedNodeTextPx": 6.027777777777779,
-          "maxBends": 4,
-          "routesOverSuggestedBends": 1,
-          "maxStretch": 2.663,
+          "maxBends": 2,
+          "routesOverSuggestedBends": 0,
+          "maxStretch": 1.773,
           "routesOverSuggestedStretch": 1,
-          "minSegmentPx": 34,
-          "minInteriorSegmentPx": 103,
-          "shortSegmentCount": 0,
-          "shortEndpointSegmentCount": 0,
+          "minSegmentPx": 9,
+          "minInteriorSegmentPx": 46,
+          "shortSegmentCount": 1,
+          "shortEndpointSegmentCount": 1,
           "shortInteriorSegmentCount": 0,
           "microSegmentCount": 0
         },
@@ -1103,14 +1090,14 @@
           "detours": [
             {
               "relationship": {
-                "from": "validate",
+                "from": "enrich",
                 "to": "dlq",
-                "label": "invalid event",
-                "collectionIndex": 8,
-                "artifactIndex": 9
+                "label": "poison event",
+                "collectionIndex": 9,
+                "artifactIndex": 10
               },
-              "bends": 4,
-              "stretch": 2.663
+              "bends": 2,
+              "stretch": 1.773
             }
           ]
         },
@@ -1136,25 +1123,7 @@
           "minimumProjectedTextPx": 6.027777777777779,
           "semanticTextCount": 36
         },
-        "issues": [
-          {
-            "severity": "warning",
-            "code": "composition/viewport-height",
-            "readerFit": null,
-            "viewBoxWidth": 1080,
-            "viewBoxHeight": 780,
-            "viewportWidth": 1440,
-            "viewportHeight": 900,
-            "ratio": 1.38,
-            "wideRatio": 1.55,
-            "svgWidthPx": 1346,
-            "svgHeightPx": 972,
-            "fixedChromePx": 126,
-            "pageHeightPx": 1098,
-            "overflowPx": 198,
-            "detail": "[composition/viewport-height] Preserve every node, relationship, and label. This 1080x780 canvas (ratio 1.38) declares no intrinsic-height fit and is below the 1.55 wide ratio, so the desktop Reader can neither narrow it nor accept vertical scroll: it renders 972px tall at the full 1346px width and the page reaches 1098px before cards against 900px, a certain visual-check failure. Either compact vertical spacing so meta.viewBox height is at most 696 at this width, or spread content sideways so the width is at least 1209 at this height; for architecture and readable-v2 workflow, omitting meta.viewBox lets the renderer size the canvas and declare the fit."
-          }
-        ]
+        "issues": []
       }
     },
     {
@@ -1415,10 +1384,10 @@
       "engineeringProfile": null,
       "nodeCount": 10,
       "edgeCount": 9,
-      "artifactBytes": 945807,
-      "artifactSha256": "806d0ea14d7171344e1f23e94886822d1e87fd279a490874b99ae55079cf59a2",
-      "sourceBytes": 3197,
-      "sourceSha256": "95e051b27a9e4a3307e194c0f666fca4af51470be7e2228d400ff48aea5b353b",
+      "artifactBytes": 946193,
+      "artifactSha256": "2249a2ae9d2a7dc4835b1b2d05094bbd758cb5b087013b6811676a0a37de771b",
+      "sourceBytes": 3135,
+      "sourceSha256": "490b72be25ad2377ae1285b74eb411b0e7e83bc9d037210443d10e5c615d6b52",
       "checks": [
         {
           "name": "single_svg",
@@ -1473,16 +1442,16 @@
           "containerBorderRuns": 0,
           "labelRouteClearanceIssues": 0,
           "labelCanvasOverflowIssues": 0,
-          "minLabelRouteClearance": 20,
+          "minLabelRouteClearance": 55.2,
           "desktopReadabilityIssues": 0,
           "viewportHeightIssues": 0,
           "minProjectedNodeTextPx": 7.75,
-          "maxBends": 3,
-          "routesOverSuggestedBends": 1,
+          "maxBends": 2,
+          "routesOverSuggestedBends": 0,
           "maxStretch": 1,
           "routesOverSuggestedStretch": 0,
-          "minSegmentPx": 54,
-          "minInteriorSegmentPx": 104,
+          "minSegmentPx": 24,
+          "minInteriorSegmentPx": 181,
           "shortSegmentCount": 0,
           "shortEndpointSegmentCount": 0,
           "shortInteriorSegmentCount": 0,
@@ -1496,20 +1465,7 @@
         },
         "routeReview": {
           "crossings": [],
-          "detours": [
-            {
-              "relationship": {
-                "id": "jwt-verification",
-                "from": "auth",
-                "to": "api",
-                "label": "verify JWT",
-                "collectionIndex": 1,
-                "artifactIndex": 2
-              },
-              "bends": 3,
-              "stretch": 1
-            }
-          ]
+          "detours": []
         },
         "leadingSpace": {
           "measured": true,
@@ -1542,36 +1498,7 @@
           "minimumProjectedTextPx": 7.75,
           "semanticTextCount": 28
         },
-        "issues": [
-          {
-            "severity": "info",
-            "code": "composition/label-arrowhead-mask",
-            "label": "read-through",
-            "labelRelationship": {
-              "id": "cache-read-through",
-              "from": "api",
-              "to": "cache",
-              "label": "read-through",
-              "collectionIndex": 5,
-              "artifactIndex": 6
-            },
-            "otherRelationship": {
-              "id": "cache-read-through",
-              "from": "api",
-              "to": "cache",
-              "label": "read-through",
-              "collectionIndex": 5,
-              "artifactIndex": 6
-            },
-            "labelRect": {
-              "x": 701.2,
-              "y": 212,
-              "width": 67.6,
-              "height": 14
-            },
-            "detail": "Label \"read-through\" covers an arrowhead of relationship id \"cache-read-through\" (\"api\" -> \"cache\")."
-          }
-        ]
+        "issues": []
       }
     },
     {

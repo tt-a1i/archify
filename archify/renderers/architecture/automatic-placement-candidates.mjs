@@ -1,7 +1,7 @@
 import { normalizeRoutePoints, properSegmentIntersection, rectsOverlap } from '../shared/geometry.mjs';
 import { analyzeSvgPath } from '../shared/svg-path-analysis.mjs';
 import { prepareCrossingPath, visibleCrossings } from '../shared/route-crossings.mjs';
-import { facingPortCorridor, horizontalLabelClearance } from './routing.mjs';
+import { facingPortCorridor, horizontalLabelClearance, READABLE_PORT_GAP } from './routing.mjs';
 
 export function measuredCrossingPairs(routes) {
   const paths = routes.map(({ d }) => analyzeSvgPath(d).subpaths
@@ -559,6 +559,123 @@ export function* crossingPlacementCandidates(components, connections, frames, cr
       if (seen.has(signature)) continue;
       seen.add(signature);
       yield moved;
+    }
+  }
+}
+
+const lateralSide = side => side === 'left' || side === 'right';
+const verticalSide = side => side === 'top' || side === 'bottom';
+
+export function overBudgetPerpendicularRoutes(routes) {
+  return routes.filter(({ relation: { fromSide, toSide }, points }) =>
+    ((lateralSide(fromSide) && verticalSide(toSide)) || (verticalSide(fromSide) && lateralSide(toSide)))
+    && normalizeRoutePoints(points).length > 4);
+}
+
+export function* perpendicularSideFoldCandidates({ boxes, routes }, overBudget) {
+  const links = routes.map(({ relation }) => relation);
+  for (const { relation } of overBudget) {
+    const horizontalFrom = lateralSide(relation.fromSide);
+    const horizontalEnd = boxes.get(horizontalFrom ? relation.from : relation.to);
+    const verticalEnd = boxes.get(horizontalFrom ? relation.to : relation.from);
+    const columnDirection = (horizontalFrom ? relation.fromSide : relation.toSide) === 'right' ? 1 : -1;
+    const rowDirection = (horizontalFrom ? relation.toSide : relation.fromSide) === 'bottom' ? 1 : -1;
+    // Trace the aligned spine back from the vertical port. Exclude lateral
+    // links and stop when the predecessor cannot be identified uniquely.
+    const spine = [verticalEnd];
+    for (;;) {
+      const next = spine[0];
+      const predecessors = links.filter(({ from, to, fromSide, toSide }) => {
+        if (to !== next.id || lateralSide(fromSide) || lateralSide(toSide)) return false;
+        const box = boxes.get(from);
+        return rowDirection * (next.cy - box.cy) >= (box.height + next.height) / 2
+          && Math.abs(next.cx - box.cx) <= Math.min(box.width, next.width) / 4;
+      });
+      if (predecessors.length !== 1) break;
+      spine.unshift(boxes.get(predecessors[0].from));
+    }
+    // A return moves its old spine junction to the last slot. A side branch
+    // keeps its junction and takes that slot itself.
+    const returnIndex = spine.indexOf(horizontalEnd);
+    const junctionIndex = returnIndex >= 0 ? returnIndex : spine.findIndex(box =>
+      links.some(link => link !== relation && link.from === box.id && link.to === horizontalEnd.id));
+    if (junctionIndex < 0 || junctionIndex === spine.length - 1) continue;
+    const fixed = spine.slice(0, junctionIndex + Number(returnIndex < 0));
+    if (!fixed.length) continue;
+    const folded = spine.slice(junctionIndex + 1);
+    const ordered = [...fixed, ...folded, horizontalEnd];
+    const spineX = Math.min(...spine.map(box => box.x));
+    const fixedWidth = Math.max(...[...fixed, horizontalEnd].map(box => box.width));
+    const foldWidth = Math.max(...folded.map(box => box.width));
+    const gap = Math.min(...spine.slice(1).map((box, index) =>
+      Math.abs(box.cy - spine[index].cy) - (box.height + spine[index].height) / 2));
+    const crossLinks = links.filter(({ from, to }) =>
+      folded.some(box => box.id === from) !== folded.some(box => box.id === to));
+    const labelGap = Math.max(28, ...crossLinks.map(horizontalLabelClearance));
+    for (const rowGap of new Set([Math.max(48, gap - READABLE_PORT_GAP), Math.max(48, gap)])) {
+      for (const columnGap of new Set([labelGap, Math.max(labelGap, Math.round(gap / 2))])) {
+        const foldX = spineX + (columnDirection > 0 ? fixedWidth + columnGap : -foldWidth - columnGap);
+        const moved = new Map(boxes);
+        let row = rowDirection > 0 ? ordered[0].y : ordered[0].y + ordered[0].height;
+        for (const box of ordered) {
+          moved.set(box.id, move(box, folded.includes(box) ? foldX : spineX, rowDirection > 0 ? row : row - box.height));
+          row += rowDirection * (box.height + rowGap);
+        }
+        if (cardsHaveClearance(moved)) yield moved;
+      }
+    }
+  }
+}
+
+export function* coordinatedFrameSwapCandidates(boxes, connections, frames, crossingPairs) {
+  if (!crossingPairs.length) return;
+  const crossed = new Set(crossingPairs.flat());
+  const outgoing = id => connections.filter(({ from }) => from === id);
+  const sameFrames = (a, b) => frames.every(frame => frame.wraps.includes(a) === frame.wraps.includes(b));
+  const sameRow = (a, b) => Math.abs(a.cy - b.cy) <= Math.min(a.height, b.height) / 4;
+  const seen = new Set();
+  for (const frame of frames) {
+    const members = frame.wraps.map(id => boxes.get(id)).filter(Boolean).sort((a, b) => a.cx - b.cx);
+    for (const left of members) {
+      const right = members.find(box => box.cx > left.cx && sameRow(left, box));
+      if (!right || !sameFrames(left.id, right.id)) continue;
+      const links = [...outgoing(left.id), ...outgoing(right.id)];
+      const terminals = [...new Set(links.map(({ to }) => to))]
+        .filter(id => !frame.wraps.includes(id) && !outgoing(id).length);
+      for (const [index, first] of terminals.entries()) {
+        for (const second of terminals.slice(index + 1)) {
+          if (!sameFrames(first, second)) continue;
+          const feeds = id => outgoing(id).filter(({ to }) => to === first || to === second);
+          const feedsBoth = edges => edges.some(({ to }) => to === first) && edges.some(({ to }) => to === second);
+          const a = feeds(left.id);
+          const b = feeds(right.id);
+          if (!a.length || !b.length || (!feedsBoth(a) && !feedsBoth(b))) continue;
+          const fanOut = new Set([left.id, right.id]);
+          const fanLinks = [...a, ...b];
+          // A third source in the frame can complete the fan-out when one
+          // of the two adjacent sources only reaches one terminal.
+          const peers = members.filter(box => !fanOut.has(box.id) && feedsBoth(feeds(box.id)));
+          if (!(feedsBoth(a) && feedsBoth(b)) && !peers.length) continue;
+          for (const peer of peers) {
+            fanOut.add(peer.id);
+            fanLinks.push(...feeds(peer.id));
+          }
+          if (!fanLinks.some(edge => crossed.has(edge))) continue;
+          if (!connections.some(({ from, to, fromSide, toSide }) =>
+            (fanOut.has(from) || fanOut.has(to)) && ((fromSide === 'bottom' && toSide === 'bottom')
+              || (from !== to && sameRow(boxes.get(from), boxes.get(to)))))) continue;
+          const key = JSON.stringify([left.id, right.id, ...[first, second].sort()]);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          // Swap the full terminal slots, including their rows when staggered.
+          const moved = new Map(boxes);
+          for (const [one, two] of [[left, right], [boxes.get(first), boxes.get(second)]]) {
+            moved.set(one.id, move(one, two.x, two.y));
+            moved.set(two.id, move(two, one.x, one.y));
+          }
+          yield moved;
+        }
+      }
     }
   }
 }

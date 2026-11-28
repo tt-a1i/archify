@@ -759,6 +759,59 @@ export function compileDataflow({ dataflow, sourceEvidence, qualityProfile: requ
       return length(points) + Math.max(0, points.length - 2) * 48 + crossingFlows(flow, points).length * 160;
     }
 
+    // Check nearby simple corridors before accepting a grid detour. Coordinate
+    // thinning can discard an open two-bend corridor beside an occupied one.
+    // Bound these candidates; the grid still handles routes around obstacles.
+    function compactCorridors(flow, frames, { railBounds, occupiedRails = [] } = {}) {
+      const { fromSide, toSide } = flowSides(flow);
+      const axis = fromSide === 'right' && toSide === 'left' ? 0
+        : fromSide === 'left' && toSide === 'right' ? 0
+        : fromSide === 'bottom' && toSide === 'top' ? 1
+        : fromSide === 'top' && toSide === 'bottom' ? 1 : -1;
+      if (axis < 0) return [];
+      const [start, end] = [pathFor(flow).points[0], pathFor(flow).points.at(-1)];
+      const low = Math.min(start[axis], end[axis]) + ENDPOINT_STUB;
+      const high = Math.max(start[axis], end[axis]) - ENDPOINT_STUB;
+      if (low > high) return [];
+      const middle = (low + high) / 2;
+      const coordinates = new Set([low, middle, high, ...(railBounds ?? [])]);
+      for (const { points: [[x]], clearance } of occupiedRails) {
+        coordinates.add(x - Math.ceil(clearance));
+        coordinates.add(x + Math.ceil(clearance));
+      }
+      const others = routable.filter(other => other !== flow);
+      for (const other of others) {
+        for (const segment of segmentsOf(pathFor(other).points)) {
+          if (segment.start[axis] === segment.end[axis]) {
+            coordinates.add(segment.start[axis] - 8);
+            coordinates.add(segment.start[axis] + 8);
+            if (railBounds) {
+              coordinates.add(segment.start[axis] - 24);
+              coordinates.add(segment.start[axis] + 24);
+            }
+          }
+        }
+      }
+      return [...coordinates].filter(value => value >= low && value <= high
+        && (!railBounds || (value >= railBounds[0] && value <= railBounds[1]))
+        && occupiedRails.every(({ points: [[x]], clearance }) => Math.abs(value - x) >= clearance))
+        .sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle) || (railBounds ? a - b : 0)).slice(0, 16)
+        .map(value => {
+          const a = [...start], b = [...end];
+          a[axis] = b[axis] = value;
+          return normalizeRoutePoints([start, a, b, end]);
+        }).filter(points => routeHonorsEndpointSides(points, fromSide, toSide)
+          && !intrudesNode(flow, points)
+          && !collectRouteRhythmIssues({ routedRelations: [{ points }] }).length
+          && !collectBorderRuns({ routedRelations: [{ points }], frames })
+            .some(hit => railBounds !== undefined || hit.side !== 'bottom')
+          && crossingFlows(flow, points).every(supportsAutomaticCrossover)
+          && !others.some(other => collectAmbiguousCorridors({
+            routedRelations: [{ relation: flow, points }, { relation: other, points: pathFor(other).points }],
+            includeSharedEndpoints: () => true,
+          }).length));
+    }
+
     // Preset paths can cross unrelated flows. Prefer a short clear detour, but
     // give resolved crossings the same finite reading cost as Architecture rather
     // than forcing a perimeter excursion. Crossings with authored routes still
@@ -772,48 +825,6 @@ export function compileDataflow({ dataflow, sourceEvidence, qualityProfile: requ
         ...stageFrame(stage, index), height: routingBottom - layout.stageY,
       }));
       const stageBorders = routingFrames.flatMap(frame => frameBorderSegments(frame).filter(border => border.side !== 'bottom'));
-      // Check nearby simple corridors before accepting a grid detour. Coordinate
-      // thinning can discard an open two-bend corridor beside an occupied one.
-      // Bound these candidates; the grid still handles routes around obstacles.
-      function compactCorridors(flow) {
-        const { fromSide, toSide } = flowSides(flow);
-        const axis = fromSide === 'right' && toSide === 'left' ? 0
-          : fromSide === 'left' && toSide === 'right' ? 0
-          : fromSide === 'bottom' && toSide === 'top' ? 1
-          : fromSide === 'top' && toSide === 'bottom' ? 1 : -1;
-        if (axis < 0) return [];
-        const [start, end] = [pathFor(flow).points[0], pathFor(flow).points.at(-1)];
-        const low = Math.min(start[axis], end[axis]) + ENDPOINT_STUB;
-        const high = Math.max(start[axis], end[axis]) - ENDPOINT_STUB;
-        if (low > high) return [];
-        const middle = (low + high) / 2;
-        const coordinates = new Set([low, middle, high]);
-        const others = routable.filter(other => other !== flow);
-        for (const other of others) {
-          for (const segment of segmentsOf(pathFor(other).points)) {
-            if (segment.start[axis] === segment.end[axis]) {
-              coordinates.add(segment.start[axis] - 8);
-              coordinates.add(segment.start[axis] + 8);
-            }
-          }
-        }
-        return [...coordinates].filter(value => value >= low && value <= high)
-          .sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle)).slice(0, 16)
-          .map(value => {
-            const a = [...start], b = [...end];
-            a[axis] = b[axis] = value;
-            return normalizeRoutePoints([start, a, b, end]);
-          }).filter(points => routeHonorsEndpointSides(points, fromSide, toSide)
-            && !intrudesNode(flow, points)
-            && !collectRouteRhythmIssues({ routedRelations: [{ points }] }).length
-            && !collectBorderRuns({ routedRelations: [{ points }], frames: routingFrames })
-              .some(hit => hit.side !== 'bottom')
-            && crossingFlows(flow, points).every(supportsAutomaticCrossover)
-            && !others.some(other => collectAmbiguousCorridors({
-              routedRelations: [{ relation: flow, points }, { relation: other, points: pathFor(other).points }],
-              includeSharedEndpoints: () => true,
-            }).length));
-      }
       function gridDetour(flow, allowAvoidedCrossings = false, deferred = new Set()) {
         const { points } = pathFor(flow);
         const { fromSide, toSide } = flowSides(flow);
@@ -899,7 +910,7 @@ export function compileDataflow({ dataflow, sourceEvidence, qualityProfile: requ
               && intrudesNode(other, pathFor(other).points)));
             if (deferred.size) candidates = candidatesFor(deferred);
           }
-          candidates.push(...compactCorridors(flow));
+          candidates.push(...compactCorridors(flow, routingFrames));
           candidates.sort((left, right) => readingCost(flow, left) - readingCost(flow, right));
           if (candidates.length && JSON.stringify(candidates[0]) !== JSON.stringify(current)) {
             pathCache.set(flow, { d: polylinePath(candidates[0]), points: candidates[0] });
@@ -1026,9 +1037,9 @@ export function compileDataflow({ dataflow, sourceEvidence, qualityProfile: requ
 
     function extraLabelLineMasksRoute(rect, points) {
       if (rect.height <= layout.labelH) return false;
-      const segments = segmentsOf(points);
-      return segments.some(segment => segmentIntersectsRect(segment, rect))
-        && !segments.some(segment => segmentIntersectsRect(segment, { ...rect, height: layout.labelH }));
+      const singleLine = { ...rect, height: layout.labelH };
+      return segmentsOf(points).some(segment => segmentIntersectsRect(segment, rect)
+        && !segmentIntersectsRect(segment, singleLine));
     }
 
     const resolvedLabelPoints = new Map();
@@ -1319,6 +1330,89 @@ export function compileDataflow({ dataflow, sourceEvidence, qualityProfile: requ
         pathCache.set(flow, { points, d: polylinePath(points) });
         resolvedLabelRects[index] = placedLabel;
         resolvedLabelPoints.set(flow, [placedLabel.lx, placedLabel.ly]);
+      }
+
+      // Only an unpinned preset may move. Every vertical segment in the gap
+      // occupies space, including authored rails and waypoints.
+      const movableChannels = routable.flatMap(flow => {
+        if (flow.route !== 'vertical-channel' || flow.via || flow.channelX !== undefined || flow.channelY !== undefined
+          || ['labelAt', 'labelDx', 'labelDy', 'labelSegment'].some(key => flow[key] !== undefined)) return [];
+        const from = nodes.get(flow.from), to = nodes.get(flow.to);
+        const leftStage = Math.min(from.stage, to.stage);
+        const points = pathFor(flow).points;
+        if (Math.abs(from.stage - to.stage) !== 1 || points.length !== 4 || points[1][0] !== points[2][0]) return [];
+        const leftFrame = compositionFrames[leftStage], rightFrame = compositionFrames[leftStage + 1];
+        if (!leftFrame || !rightFrame) return [];
+        const leftBorder = leftFrame.x + leftFrame.width;
+        const rightBorder = rightFrame.x;
+        if (points[1][0] < leftBorder || points[1][0] > rightBorder) return [];
+        return [{ flow, leftStage, leftBorder, rightBorder }];
+      }).sort((a, b) => a.leftStage - b.leftStage
+        || pathFor(a.flow).points[0][1] - pathFor(b.flow).points[0][1]
+        || pathFor(a.flow).points.at(-1)[1] - pathFor(b.flow).points.at(-1)[1]
+        || a.flow.from.localeCompare(b.flow.from) || a.flow.to.localeCompare(b.flow.to)
+        || (a.flow.id ?? '').localeCompare(b.flow.id ?? '')
+        || (a.flow.label ?? '').localeCompare(b.flow.label ?? '')
+        || (a.flow.classification ?? '').localeCompare(b.flow.classification ?? ''));
+      for (const { flow, leftBorder, rightBorder } of movableChannels) {
+        const rail = pathFor(flow).points.slice(1, 3);
+        const [[railX, y1], [, y2]] = rail;
+        const halfStroke = flowStrokeWidth(flow) / 2;
+        const occupiedRails = routable.filter(other => other !== flow).flatMap(other => (
+          segmentsOf(pathFor(other).points).filter(({ start, end }) => (
+            start[0] === end[0] && start[1] !== end[1] && start[0] >= leftBorder && start[0] <= rightBorder
+          )).map(({ start, end }) => ({
+            relation: other,
+            points: [start, end],
+            clearance: halfStroke + flowStrokeWidth(other) / 2 + 2,
+            overlap: Math.min(Math.max(y1, y2), Math.max(start[1], end[1]))
+              - Math.max(Math.min(y1, y2), Math.min(start[1], end[1])),
+          }))
+        )).filter(other => other.overlap > 0);
+        const overlaps = occupiedRails.some(other => (
+          (other.overlap >= 8 && Math.abs(railX - other.points[0][0]) < other.clearance)
+          || collectAmbiguousCorridors({ routedRelations: [{ relation: flow, points: rail }, other] }).length
+        ));
+        if (!overlaps) continue;
+        const labelIndex = resolvedLabelRects.findIndex(rect => rect.relation === flow);
+        const borderClearance = halfStroke + 4;
+        const railBounds = [leftBorder + borderClearance, rightBorder - borderClearance];
+        const candidates = compactCorridors(flow, compositionFrames, { railBounds, occupiedRails })
+          .sort((a, b) => Math.abs(b[1][0] - railX) - Math.abs(a[1][0] - railX));
+        for (const points of candidates) {
+          if (points.length !== 4 || points[1][0] !== points[2][0]
+            || routable.some(other => other !== flow && intersectionCount(points, pathFor(other).points))
+            || resolvedLabelRects.some(rect => rect.relation !== flow && masksLabel(points, rect))) continue;
+          if (labelIndex >= 0) {
+            const [lx, ly] = labelPoint(flow, points);
+            const rect = resolvedLabelRects[labelIndex];
+            const placementBottom = viewBox[1] - layout.stageBottomPad;
+            const labelFits = candidate => candidate.x >= 0 && candidate.y >= 0
+              && candidate.x + candidate.width <= viewBox[0] && candidate.y + candidate.height <= placementBottom
+              && ![...nodes.values(), ...titles].some(obstacle => rectsOverlap(candidate, obstacle, 2))
+              && !resolvedLabelRects.some((other, index) => index !== labelIndex && rectsOverlap(candidate, other, 2))
+              && !routable.some(other => other !== flow && masksLabel(pathFor(other).points, candidate))
+              && nearOwnRoute(candidate, points) && !extraLabelLineMasksRoute(candidate, points);
+            let candidate = { ...rect, x: lx - rect.width / 2, y: ly - 11, lx, ly };
+            if (!labelFits(candidate)) {
+              // Moving the rail may leave the default label on its neighbour.
+              // Keep a clear existing plate or search near the moved route.
+              if (labelFits(rect)) candidate = rect;
+              else {
+                const [placed] = placeAutomaticLabels({ labels: [{ ...candidate, ly: ly - 1 }],
+                  routes: [{ relationIndex: rect.relationIndex, points }], components: [...nodes.values()], titles,
+                  viewBox, placementBottom, maxOwnRouteDistance: 36,
+                  requiresPlacement: placed => !labelFits(placed), allowsPlacement: labelFits });
+                candidate = { ...placed, ly: placed.ly + 1 };
+                if (!labelFits(candidate)) continue;
+              }
+            }
+            resolvedLabelRects[labelIndex] = candidate;
+            resolvedLabelPoints.set(flow, [candidate.lx, candidate.ly]);
+          }
+          pathCache.set(flow, { points, d: polylinePath(points) });
+          break;
+        }
       }
       for (const [index, left] of routable.entries()) {
         for (const right of routable.slice(index + 1)) {

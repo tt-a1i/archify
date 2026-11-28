@@ -55,7 +55,7 @@ function render(mode, doc) {
   }
 }
 
-function validateCli(mode, doc, quality = 'showcase') {
+function validateCli(mode, doc, quality = 'showcase', ...options) {
   const input = path.join(tmp, `${mode}-cli-${Math.abs(hash(JSON.stringify(doc)))}.json`);
   const cliDoc = structuredClone(doc);
   cliDoc.meta = { ...cliDoc.meta, output: `${mode}-validation.html` };
@@ -69,6 +69,7 @@ function validateCli(mode, doc, quality = 'showcase') {
       '--quality',
       quality,
       '--json',
+      ...options,
     ], { encoding: 'utf8' });
     return { code: 0, result: JSON.parse(stdout) };
   } catch (err) {
@@ -1105,6 +1106,48 @@ test('architecture: showcase rejects a connection label that hides another route
   assert.notEqual(code, 0, `expected non-zero exit; stderr:\n${stderr}`);
   assert.match(stderr, /\[composition\/label-route-clearance\] showcase architecture/);
   assert.match(stderr, /HTTPS.*lb-to-api/);
+});
+
+test('architecture: label clearance suggests releasing the label owner’s optional position first', () => {
+  const diagram = {
+    schema_version: 1,
+    diagram_type: 'architecture',
+    layout: { mode: 'auto' },
+    meta: { title: 'Label clearance', quality_profile: 'showcase' },
+    components: ['a', 'b', 'c', 'd'].map(id => ({ id, type: 'backend', label: id.toUpperCase() })),
+    connections: [
+      { from: 'a', to: 'b', label: 'First', labelAt: [618, 78] },
+      { from: 'c', to: 'd', route: 'straight', fromSide: 'right', toSide: 'left' },
+    ],
+  };
+  const clearance = ({ result }) => result.diagnostics.find(issue => issue.code === 'composition/label-route-clearance');
+  const failed = validateCli('architecture', diagram);
+  assert.equal(failed.code, 1);
+  const issue = clearance(failed);
+  assert.equal(issue.supportedFixes[0], 'If the label position is optional, remove labelAt from connections[0] and validate again.');
+  assert.equal(issue.supportedFixes.length, 2);
+  assert.match(issue.supportedFixes[1], /otherwise preserve that intent/);
+  assert.deepEqual(issue.evidence.otherRelationship, {
+    diagramType: 'architecture', collection: 'connections', index: 1, from: 'c', to: 'd',
+  });
+
+  const withOffset = structuredClone(diagram);
+  withOffset.connections[0].labelDx = 0;
+  const pinned = validateCli('architecture', withOffset);
+  assert.equal(pinned.code, 1);
+  assert.deepEqual(clearance(pinned).supportedFixes, [issue.supportedFixes[1].replace('labelAt', 'labelAt/labelDx')]);
+
+  delete diagram.connections[0].labelAt;
+  const repaired = validateCli('architecture', diagram, 'showcase', '--with-layout');
+  assert.equal(repaired.code, 0, JSON.stringify(repaired.result.diagnostics));
+  const { components, connections } = repaired.result.layout;
+  const c = components.find(({ id }) => id === 'c');
+  const d = components.find(({ id }) => id === 'd');
+  const { points } = connections[1];
+  assert.equal(points.length, 2);
+  assert.equal(points[0][1], points[1][1]);
+  assert.equal(points[0][0], c.x + c.width);
+  assert.equal(points[1][0], d.x);
 });
 
 test('workflow: showcase rejects an edge label that hides another route', () => {

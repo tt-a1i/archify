@@ -4668,9 +4668,7 @@ if (layoutFeedback.reverseSourcePorts) {
   }
 }
 
-function automaticPortCandidates(edge, node, side, preferred, counterpart) {
-  if ((!independentAutomaticRoute(edge) && !layoutFeedback.reverseSourcePorts)
-    || !isReadableAutomaticRoute(edge) || edge.labelAt) return [preferred];
+function automaticPortClearance(edge, node, side) {
   const verticalSide = side === 'left' || side === 'right';
   const axis = verticalSide ? 1 : 0;
   const center = anchor(node, side);
@@ -4686,8 +4684,17 @@ function automaticPortCandidates(edge, node, side, preferred, counterpart) {
       }
     }
   }
-  const clear = (point) => occupied.every(({ coordinate, clearance }) => Math.abs(coordinate - point[axis]) >= clearance - 0.0001);
+  return point => occupied.every(({ coordinate, clearance }) => Math.abs(coordinate - point[axis]) >= clearance - 0.0001);
+}
+
+function automaticPortCandidates(edge, node, side, preferred, counterpart) {
+  if ((!independentAutomaticRoute(edge) && !layoutFeedback.reverseSourcePorts)
+    || !isReadableAutomaticRoute(edge) || edge.labelAt) return [preferred];
+  const clear = automaticPortClearance(edge, node, side);
   if (clear(preferred)) return [preferred];
+  const verticalSide = side === 'left' || side === 'right';
+  const axis = verticalSide ? 1 : 0;
+  const center = anchor(node, side);
   const candidates = [];
   const extent = verticalSide ? node.height : node.width;
   const direction = (verticalSide ? counterpart.cy : counterpart.cx) >= center[axis] ? 1 : -1;
@@ -5079,6 +5086,29 @@ function readableAutomaticRoute(edge, from, to, primarySides, primaryPorts) {
     }
     plans.push(...readableFreeSpacePlans(edge, plans[0], from, to, naturalFromSide, naturalToSide));
     plans.sort((a, b) => compareCost(a.cost, b.cost));
+    if (independentAutomaticRoute(edge) && plans[0].points.length > 4
+      && from.lane !== to.lane && from.col === to.col
+      && ['labelDx', 'labelDy', 'labelSegment', 'bias'].every(field => edge[field] === undefined)) {
+      const low = Math.max(from.x, to.x) + 16;
+      const high = Math.min(from.x + from.width, to.x + to.width) - 16;
+      const down = to.cy > from.cy;
+      const fromSide = down ? 'bottom' : 'top';
+      const toSide = down ? 'top' : 'bottom';
+      const [, startY] = anchor(from, fromSide);
+      const [, endY] = anchor(to, toSide);
+      const clearsSourcePort = automaticPortClearance(edge, from, fromSide);
+      const clearsTargetPort = automaticPortClearance(edge, to, toSide);
+      for (const x of new Set([from.cx, to.cx, low, high])) {
+        if (x < low || x > high) continue;
+        const points = [[x, startY], [x, endY]];
+        if (!clearsSourcePort(points[0]) || !clearsTargetPort(points[1])
+          || !readableCandidateIsFeasible(edge, points, from, to, fromSide, toSide)) continue;
+        const cost = readableCandidateCost(edge, points, plans[0].cost.stableCandidateOrdinal,
+          naturalFromSide, naturalToSide);
+        plans.push({ points, fromSide, toSide, cost });
+      }
+      plans.sort((a, b) => compareCost(a.cost, b.cost));
+    }
     const selected = plans[0];
     return {
       points: selected.points,

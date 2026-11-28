@@ -20,6 +20,7 @@ import { facingLabelSpacingCandidate, labelBesideStraightShaft, sideCardPortPref
 import { placeCrossedLeaf, placeCrossedSinks, facingFramePlacements } from './crossed-leaf-placement.mjs';
 import { blockedLinkCount, centeredFanOutCandidates, chainReflowCandidates, compositionImbalance, crossingPlacementCandidates, directLinkCandidates, foldedChain, frameAttachmentCandidates, frameEnclosureCandidates, groupMoveCanPreserveRoutes, groupMovePreservesRoutes, measuredCrossingPairs, nearAlignmentCandidates, pendantSubtreeCandidates, routeSpanMeasures, sharedNeighborCandidates, sharedSinkColumnCandidates, strongestLayerOrder, terminalBranchCandidates } from './automatic-placement-candidates.mjs';
 import { cardsHaveClearance, directedColumnCandidates, dualHubBipartiteCandidates, spineShortcutCandidates } from './automatic-placement-candidates.mjs';
+import { coordinatedFrameSwapCandidates, overBudgetPerpendicularRoutes, perpendicularSideFoldCandidates } from './automatic-placement-candidates.mjs';
 import {
   closeReciprocalLanes, createArchitectureRouter, connectionLabelBoxAt, parallelFrameRunLength,
   MIN_PARALLEL_DEPARTURE, parallelRunMeasures, READABLE_FRAME_GAP, READABLE_PORT_GAP,
@@ -2087,7 +2088,8 @@ function refineAuthoredSidePlacement(initial, initialRouter) {
         && ['labelAt', 'labelDx', 'labelDy', 'labelSegment'].every(key => conn[key] === undefined))
       || !connections.some(conn => ['fromSide', 'toSide'].some(key => conn[key] && conn[key] !== 'auto'))) return best;
   const crossings = measuredCrossingPairs(initial.routes);
-  if (!crossings.length) return best;
+  const perpendicularDebt = overBudgetPerpendicularRoutes(initial.routes);
+  if (!crossings.length && !perpendicularDebt.length) return best;
   const baseline = measureCandidateScene(initial, crossings);
   const checkLabels = finishedLabelCheck(initial);
   const score = scene => [scene.crossings.length, scene.budget.routesOverSuggestedBends, scene.spans.length];
@@ -2095,22 +2097,27 @@ function refineAuthoredSidePlacement(initial, initialRouter) {
   const acceptable = proposal => !exceedsRouteBudget(baseline.budget, proposal.budget)
     && preservesEdgeBudgets(initial, proposal.next) && proposal.isValid();
   const frames = initial.titles.boundaries;
-  const affected = new Set(crossings.flat().flatMap(({ from, to }) => [from, to]));
-  const moves = [];
-  for (const proposals of [crossingPlacementCandidates(initial.boxes, connections, frames, crossings),
-    frameAttachmentCandidates(initial.boxes, connections, frames, crossings)]) {
-    for (const moved of proposals) {
-      if (moves.length === 6) break;
-      moves.push(moved);
-    }
-  }
-  moves.push(...frameLanePlacements(initial, connections, affected, boundsFor).slice(0, 4));
-  for (const moved of moves) {
+  const routePlacementCandidate = boxes => {
     routedAuthoredSideCandidates += 1;
-    const proposal = evaluateCandidateScene(refitBoxesToMargin(moved, boundsFor(moved)), {
+    return evaluateCandidateScene(boxes, {
       routingOptions: { separateRuns: true }, checkDesktopFloor: true, checkEnclosures: true, checkRoundedComponents: true, checkLabels,
     });
-    if (betterScore(score(proposal), score(best)) && acceptable(proposal)) best = proposal;
+  };
+  if (crossings.length) {
+    const affected = new Set(crossings.flat().flatMap(({ from, to }) => [from, to]));
+    const moves = [];
+    for (const proposals of [crossingPlacementCandidates(initial.boxes, connections, frames, crossings),
+      frameAttachmentCandidates(initial.boxes, connections, frames, crossings)]) {
+      for (const moved of proposals) {
+        if (moves.length === 6) break;
+        moves.push(moved);
+      }
+    }
+    moves.push(...frameLanePlacements(initial, connections, affected, boundsFor).slice(0, 4));
+    for (const moved of moves) {
+      const proposal = routePlacementCandidate(refitBoxesToMargin(moved, boundsFor(moved)));
+      if (betterScore(score(proposal), score(best)) && acceptable(proposal)) best = proposal;
+    }
   }
   const sideBaseline = best;
   let attempts = 12;
@@ -2121,6 +2128,23 @@ function refineAuthoredSidePlacement(initial, initialRouter) {
       routingOptions: { separateRuns: true, sideFor }, checkDesktopFloor: true, checkEnclosures: true, checkRoundedComponents: true, checkLabels,
     });
     if (proposal.crossings.length < best.crossings.length && acceptable(proposal)) best = proposal;
+  }
+  const foldScore = scene => [scene.crossings.length, scene.budget.routesOverSuggestedBends, scene.bends, scene.spans.length];
+  let foldAttempts = 6;
+  for (const moved of perpendicularSideFoldCandidates(initial, perpendicularDebt)) {
+    if (!foldAttempts--) break;
+    const proposal = routePlacementCandidate(refitBoxesToMargin(moved, boundsFor(moved)));
+    if (betterScore(foldScore(proposal), foldScore(best))
+        && !addsCrossings(crossings, proposal.crossings) && acceptable(proposal)) best = proposal;
+  }
+  const swapBaseline = best;
+  let swapAttempts = 6;
+  for (const moved of coordinatedFrameSwapCandidates(swapBaseline.next.boxes, connections,
+    swapBaseline.next.titles.boundaries, swapBaseline.crossings)) {
+    if (!swapAttempts-- || !best.crossings.length) break;
+    const proposal = routePlacementCandidate(moved);
+    if (proposal.crossings.length < best.crossings.length && !addsCrossings(swapBaseline.crossings, proposal.crossings)
+        && preservesEdgeBudgets(swapBaseline.next, proposal.next) && acceptable(proposal)) best = proposal;
   }
   return best;
 }
@@ -2183,15 +2207,17 @@ function reducePinnedLabelCrossings(initial, initialRouter) {
   return best;
 }
 
-const compactFanOut = retryCompactFanOut(freeLoopSpine(refineStructuredPlacement(harmonizeColumnWidths(settledComposition))));
-const authoredSides = refineAuthoredSidePlacement(compactFanOut.next, compactFanOut.candidate);
+const structuredPlacement = freeLoopSpine(refineStructuredPlacement(harmonizeColumnWidths(settledComposition)));
+const authoredSides = refineAuthoredSidePlacement(structuredPlacement.next, structuredPlacement.candidate);
 const { next: placedRoutes, candidate: compositionRouter } = reducePinnedLabelCrossings(authoredSides.next, authoredSides.candidate);
 // Preserve the routing contract of manually placed diagrams.
 // Run incident repairs after placement so they cannot change how boxes are ranked.
-const composition = auto
+const finishedRoutes = auto
   ? simplifyFinishedComposition(placedRoutes, compositionRouter, { tryIncidentRepairs: true })
   : placedRoutes;
-router = compositionRouter;
+const finished = { next: finishedRoutes, candidate: compositionRouter };
+const { next: composition, candidate: finishedRouter } = auto ? retryCompactFanOut(finished) : finished;
+router = finishedRouter;
 for (const [id, box] of composition.boxes) components.set(id, box);
 const {
   titles: { boundaries }, labels: connectionLabels, viewBox,

@@ -460,6 +460,111 @@ for (const [name, flow, expectedPoints, expectedHeight] of [
   });
 }
 
+function verticalChannelDiagram() {
+  return {
+    schema_version: 1, diagram_type: 'dataflow',
+    meta: { title: 'Channel separation', output: 'diagram.html', quality_profile: 'showcase' },
+    stages: [{ label: 'Sources' }, { label: 'Sinks' }],
+    nodes: ['a', 'b', 'c', 'd'].map((id, row) => ({
+      id, type: 'backend', label: id, stage: row < 2 ? 0 : 1, row,
+    })),
+    flows: [
+      { id: 'upper', from: 'a', to: 'c', label: 'upper', route: 'vertical-channel' },
+      { id: 'lower', from: 'b', to: 'd', label: 'lower', route: 'vertical-channel' },
+    ],
+  };
+}
+
+function verticalChannelPaths(svg) {
+  return Object.fromEntries([...svg.matchAll(/<path\b[^>]*data-edge-id="([^"]+)"[^>]*data-composition-points="([^"]+)"/g)]
+    .map(([, id, points]) => [id, points.split(';').map(point => point.split(',').map(Number))]));
+}
+
+test('overlapping vertical-channel presets separate in their stage gutter regardless of flow order', t => {
+  const diagram = verticalChannelDiagram();
+  const { result, receipt } = inspect(t, diagram);
+  assert.equal(result.status, 0, JSON.stringify(receipt));
+  const { metrics } = receipt.composition;
+  assert.equal(metrics.ambiguousCorridors, 0);
+  assert.equal(metrics.properCrossings, 0);
+  assert.equal(metrics.maxStretch, 1);
+  assert.ok(metrics.minLabelRouteClearance >= 4, JSON.stringify(metrics));
+  const paths = verticalChannelPaths(footprintSvg(t, diagram));
+  assert.deepEqual(Object.keys(paths).sort(), ['lower', 'upper']);
+  for (const [id, startY, endY] of [['upper', 157, 385], ['lower', 271, 499]]) {
+    const rail = paths[id][1][0];
+    assert.deepEqual(paths[id], [[156, startY], [rail, startY], [rail, endY], [259, endY]]);
+    assert.ok(rail >= 184 + 4 && rail <= 231 - 4, String(rail));
+  }
+  assert.notEqual(paths.upper[1][0], paths.lower[1][0]);
+  diagram.flows.reverse();
+  assert.deepEqual(verticalChannelPaths(footprintSvg(t, diagram)), paths);
+});
+
+test('an authored vertical-channel rail keeps its channelX', t => {
+  const diagram = verticalChannelDiagram();
+  diagram.flows[0].channelX = 224;
+  const paths = verticalChannelPaths(footprintSvg(t, diagram));
+  assert.deepEqual(paths.upper, [[156, 157], [224, 157], [224, 385], [259, 385]]);
+  assert.deepEqual(paths.lower, [[156, 271], [200, 271], [200, 499], [259, 499]]);
+});
+
+test('a vertical channel to an undeclared stage reports the valid stage range', t => {
+  const diagram = verticalChannelDiagram();
+  diagram.nodes.find(node => node.id === 'a').stage = 1;
+  diagram.nodes.find(node => node.id === 'c').stage = 2;
+  diagram.flows = [diagram.flows[0]];
+  const { result, receipt } = inspect(t, diagram);
+  assert.notEqual(result.status, 0);
+  assert.ok(receipt.diagnostics.some(diagnostic => diagnostic.code === 'layout/constraint'
+    && /Node "c" uses invalid stage 2 .*valid stages are 0\.\.1/.test(diagnostic.message)), JSON.stringify(receipt.diagnostics));
+  assert.ok(receipt.diagnostics.every(diagnostic => diagnostic.code !== 'internal/unclassified'));
+});
+
+test('an unpinned vertical channel moves away from a conflicting authored channelX', t => {
+  const diagram = verticalChannelDiagram();
+  diagram.flows[0].channelX = 200;
+  const paths = verticalChannelPaths(footprintSvg(t, diagram));
+  assert.equal(paths.upper[1][0], 200);
+  assert.equal(paths.upper[2][0], 200);
+  assert.notEqual(paths.lower[1][0], 200);
+  assert.equal(paths.lower[1][0], paths.lower[2][0]);
+});
+
+for (const [name, width, pinned, channelX, automatic] of [
+  ['offset 6px strokes separate before their centerlines coincide', 6, 'upper', 201, 'lower'],
+  ['14px strokes find a clear rail inside the stage gutter', 14, 'lower', 200, 'upper'],
+]) {
+  test(name, t => {
+    const diagram = verticalChannelDiagram();
+    for (const flow of diagram.flows) flow.width = width;
+    diagram.flows.find(flow => flow.id === pinned).channelX = channelX;
+
+    const paths = verticalChannelPaths(footprintSvg(t, diagram));
+    assert.equal(paths[pinned][1][0], channelX);
+    assert.equal(paths[pinned][2][0], channelX);
+    const [, [automaticX], [endX]] = paths[automatic];
+    assert.equal(automaticX, endX);
+    assert.ok(Math.abs(automaticX - channelX) >= width + 2, JSON.stringify(paths));
+  });
+}
+
+test('vertical channels too wide for the gutter keep the overlap diagnostic', t => {
+  const diagram = verticalChannelDiagram();
+  for (const flow of diagram.flows) flow.width = 26;
+  const { result, receipt } = inspect(t, diagram);
+  assert.notEqual(result.status, 0);
+  assert.ok(receipt.diagnostics.some(diagnostic => diagnostic.code === 'composition/ambiguous-corridor'), JSON.stringify(receipt.diagnostics));
+});
+
+test('disjoint vertical-channel intervals keep the same default rail', t => {
+  const diagram = verticalChannelDiagram();
+  [diagram.nodes[1].row, diagram.nodes[2].row] = [2, 1];
+  const paths = verticalChannelPaths(footprintSvg(t, diagram));
+  assert.deepEqual(paths.upper, [[156, 157], [200, 157], [200, 271], [259, 271]]);
+  assert.deepEqual(paths.lower, [[156, 385], [200, 385], [200, 499], [259, 499]]);
+});
+
 // Frozen public SVG bytes from dev e23fc2c5, with only the legend row
 // re-measured at its rendered font size. The complete HTML/receipt byte
 // comparison is recorded in the PR evidence; SVG isolates renderer behavior
