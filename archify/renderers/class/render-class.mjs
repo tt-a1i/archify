@@ -24,6 +24,7 @@ import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { changeEdgeAttrs, changeEdgeLabelExtraWidth, changeItemAttrs, changeLegendEntries, changeNodeAttrs, changeReviewFor, isChangeMarked, nodeChangeBadgePos, renderChangeBadge, renderChangeEdgePrefix, renderChangeLegendSwatch } from '../shared/change-marks.mjs';
 import { bandedLayout, resolveEntityPos } from '../erd/grid.mjs';
 import {
+  anchor,
   asArray,
   cleanAmbiguousCorridorProblems,
   cleanCrossingProblems,
@@ -34,10 +35,13 @@ import {
   collectAmbiguousCorridors,
   collectLabelCanvasOverflow,
   collectLabelRouteClearance,
+  collectRouteRhythmIssues,
   legacyDefaultFromSide,
   legacyDefaultToSide,
+  normalizeRoutePoints,
   properSegmentIntersection,
   rectsOverlap,
+  routeHonorsEndpointSides,
   roundedPath,
   roundedPathSegments,
   routePointsValue,
@@ -45,7 +49,7 @@ import {
   suggestComponentSeparation,
   suggestLabelObstacleFix,
 } from '../shared/geometry.mjs';
-import { createRouter } from '../architecture/routing.mjs';
+import { createRouter, hasAuthoredLabelPlacement } from '../architecture/routing.mjs';
 import { placeAutomaticLabels } from '../shared/automatic-labels.mjs';
 import { connectionPath as relationshipPath } from '../shared/layout-report.mjs';
 import { drawnPathViolatesClearance, prepareCrossingPath, visibleCrossings } from '../shared/route-crossings.mjs';
@@ -564,17 +568,24 @@ for (;;) {
     }
   }
 }
+const routeOverrides = new Map();
 function pathFor(relationship) {
+  const override = routeOverrides.get(relationship);
+  if (override) return override.routed;
   const points = busPaths.get(relationship);
   return points ? { points, d: roundedPath(points, 8) } : router.pathFor(relationship);
 }
 // A bus drop leaves the subtype's top and the trunk enters the supertype's
 // bottom; every other relationship keeps the router's resolved sides.
 function connectionEndpointSide(relationship, endpoint) {
+  const override = routeOverrides.get(relationship);
+  if (override) return override.sides[endpoint === 'source' ? 'fromSide' : 'toSide'];
   if (busPaths.has(relationship)) return endpoint === 'source' ? 'top' : 'bottom';
   return router.connectionEndpointSide(relationship, endpoint);
 }
 function inferredSides(relationship) {
+  const override = routeOverrides.get(relationship);
+  if (override) return override.sides;
   if (busPaths.has(relationship)) return { fromSide: 'top', toSide: 'bottom' };
   return router.inferredSides(relationship);
 }
@@ -660,11 +671,10 @@ function placeRelationshipLabels(routeFor, sideFor) {
   return { labels: placed, markers };
 }
 
-function simplifiesClassRoute(relationship, candidate, sides) {
+function acceptsClassRoute(relationship, candidate, sides) {
   const routes = other => other === relationship ? candidate : pathFor(other);
   const endpoints = (other, end) => other === relationship
     ? sides[end === 'source' ? 'fromSide' : 'toSide'] : connectionEndpointSide(other, end);
-  if (candidate.points.length >= pathFor(relationship).points.length) return false;
   const halfStroke = 0.75;
   if (!candidate.points.every(([x, y]) => x >= halfStroke && y >= halfStroke
     && x <= viewBox[0] - halfStroke && y <= viewBox[1] - halfStroke)) return false;
@@ -710,10 +720,74 @@ function simplifiesClassRoute(relationship, candidate, sides) {
 }
 
 let labelPlacement = placeRelationshipLabels(pathFor, connectionEndpointSide);
-router.simplifyFinishedRoutes(viewBox, [], simplifiesClassRoute, undefined, ({ conn, points }) =>
+router.simplifyFinishedRoutes(viewBox, [], (conn, routed, sides) =>
+  routed.points.length < pathFor(conn).points.length && acceptsClassRoute(conn, routed, sides), undefined, ({ conn, points }) =>
   points.length > 4 && !busPaths.has(conn)
   && ['fromSide', 'toSide', 'labelAt', 'labelDx', 'labelDy', 'labelSegment']
     .every(key => conn[key] === undefined));
+// Shorten an automatic obstacle bypass or separate two independent corridor
+// lines without moving a type or putting either relationship on an authored port.
+function improveClassCorridors() {
+  const length = points => points.slice(1).reduce((sum, [x, y], index) =>
+    sum + Math.abs(x - points[index][0]) + Math.abs(y - points[index][1]), 0);
+  const shifted = (point, axis, value) => point.map((coordinate, index) => index === axis ? value : coordinate);
+  const eligible = routable.filter(conn => !busPaths.has(conn)
+    && (!conn.route || conn.route === 'auto') && !conn.via && conn.channelX === undefined && conn.channelY === undefined
+    && [conn.fromSide, conn.toSide].every(side => !side || side === 'auto') && !hasAuthoredLabelPlacement(conn));
+  for (const conn of eligible) {
+    const before = pathFor(conn).points;
+    if (before.length < 4) continue;
+    const currentSides = { fromSide: connectionEndpointSide(conn, 'source'), toSide: connectionEndpointSide(conn, 'target') };
+    const candidates = [];
+    const from = types.get(conn.from);
+    const to = types.get(conn.to);
+    // A same-side bypass would change a stacked generalization's endpoint faces.
+    const verticalGeneralization = GENERALIZATION.has(conn.kind) && ['top', 'bottom'].includes(currentSides.fromSide);
+    if (before.length > 4 && !verticalGeneralization) {
+      for (const [side, axis, sign] of [['top', 1, -1], ['bottom', 1, 1], ['left', 0, -1], ['right', 0, 1]]) {
+        const start = anchor(from, side);
+        const end = anchor(to, side);
+        const extreme = sign < 0 ? Math.min : Math.max;
+        const corridor = extreme(start[axis], end[axis]) + sign * MARKER_REACH;
+        const near = 1 - axis;
+        const contact = (point, type, peer) => {
+          const size = near ? type.height : type.width;
+          return shifted(point, near, point[near] + Math.sign(peer[near] - point[near]) * Math.max(0, size / 2 - MARKER_HEIGHT));
+        };
+        for (const [first, last] of [[start, end], [contact(start, from, end), contact(end, to, start)]]) {
+          candidates.push({ points: [first, shifted(first, axis, corridor), shifted(last, axis, corridor), last],
+            sides: { fromSide: side, toSide: side } });
+        }
+      }
+    }
+    if (before.length === 4 && routable.some(peer => peer !== conn && !busPaths.has(peer)
+      && collectAmbiguousCorridors({
+        routedRelations: [{ relation: conn, points: before }, { relation: peer, points: pathFor(peer).points }],
+        includeSharedEndpoints: () => true,
+      }).length)) {
+      const axis = Number(before[1][1] === before[2][1]);
+      for (const offset of [-MARKER_HEIGHT, MARKER_HEIGHT]) {
+        const lane = before[1][axis] + offset;
+        candidates.push({ points: [before[0], shifted(before[1], axis, lane), shifted(before[2], axis, lane), before[3]],
+          sides: currentSides });
+      }
+    }
+    for (const { points: raw, sides } of candidates.sort((a, b) => length(a.points) - length(b.points))) {
+      const points = normalizeRoutePoints(raw);
+      if ((before.length > 4 && length(points) > length(before) + 0.0001)
+        || !routeHonorsEndpointSides(points, sides.fromSide, sides.toSide)
+        || collectRouteRhythmIssues({ routedRelations: [{ points }] }).length
+        || points.slice(1).some((end, index) => [from, to].some((type, endpoint) =>
+          index !== (endpoint === 0 ? 0 : points.length - 2)
+          && segmentIntersectsRect({ start: points[index], end }, type)))) continue;
+      const routed = { points, d: roundedPath(points, 8) };
+      if (!acceptsClassRoute(conn, routed, sides)) continue;
+      routeOverrides.set(conn, { routed, sides });
+      break;
+    }
+  }
+}
+improveClassCorridors();
 const finalLabelRects = new Map(labelPlacement.labels.map(rect => [rect.relation, rect]));
 
 // ---- Validation ----------------------------------------------------------------

@@ -25,6 +25,13 @@ function render(diagram, env = process.env) {
 
 const attrs = (tag) => Object.fromEntries([...tag.matchAll(/([a-zA-Z-]+)="([^"]*)"/g)].map((match) => [match[1], match[2]]));
 
+function nodeBox(html, id) {
+  const match = html.match(new RegExp(`data-node-id="${id}"[^>]*>[\\s\\S]*?<rect\\b[^>]*>`));
+  assert.ok(match, `the ${id} node is drawn`);
+  const { x, y, width, height } = attrs(match[0]);
+  return { x: Number(x), y: Number(y), width: Number(width), height: Number(height) };
+}
+
 function routes(html) {
   return [...html.matchAll(/<path\b[^>]*data-composition-points="[^"]*"[^>]*>/g)].map((match) => attrs(match[0]))
     .filter((route) => route['data-edge-from'])
@@ -74,10 +81,8 @@ for (const [name, pin] of [['without a crossing', {}], ['with a source side pin'
     if (pin.fromSide || pin.toSide) {
       const from = pin.fromSide !== undefined;
       const nodeId = from ? lookup.from : lookup.to;
-      const nodeRect = result.html.match(new RegExp(`data-node-id="${nodeId}"[^>]*>[\\s\\S]*?<rect\\b[^>]*>`));
-      assert.ok(nodeRect, `the ${nodeId} node is drawn`);
-      const { x, width } = attrs(nodeRect[0]);
-      assert.equal(lookup.points.at(from ? 0 : -1)[0], Number(x) + (from ? Number(width) : 0),
+      const { x, width } = nodeBox(result.html, nodeId);
+      assert.equal(lookup.points.at(from ? 0 : -1)[0], x + (from ? width : 0),
         `the lookup uses the authored ${pin.fromSide || pin.toSide} side of ${nodeId}`);
     } else if (pin.labelDx === 0) {
       const label = result.html.match(/<text\b[^>]*>online lookup<\/text>/);
@@ -380,4 +385,166 @@ test('automatic detours cross stage frames without following their borders', () 
     diagram.flows.map(({ from, to }) => [from, to]));
   const checked = spawnSync(process.execPath, [cli, 'check', result.output, '--json'], { encoding: 'utf8' });
   assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+});
+
+test('omitted rows align independent branches while explicit rows and flow pins stay authoritative', t => {
+  const diagram = {
+    schema_version: 1, diagram_type: 'dataflow',
+    meta: { title: 'Two independent branches', output: 'branches.html', quality_profile: 'showcase' },
+    stages: ['Input', 'Worker', 'Output'].map(label => ({ label })),
+    nodes: [['a', 0, 0], ['b', 0, 2], ['y', 1], ['idle', 1, 1], ['x', 1], ['c', 2, 0], ['d', 2, 2]]
+      .map(([id, stage, row]) => ({ id, stage, row, type: 'backend', label: id })),
+    flows: [['a', 'x'], ['b', 'y'], ['x', 'c'], ['y', 'd']]
+      .map(([from, to]) => ({ from, to, label: from + to, route: 'auto' })),
+  };
+  function draw(input) {
+    const result = render(input);
+    t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
+    assert.equal(result.status, 0, result.stderr);
+    return result.html;
+  }
+  const declared = { ...diagram, nodes: diagram.nodes.map(node => ({
+    ...node, row: node.row ?? (node.id === 'y' ? 0 : 2),
+  })) };
+  const explicit = draw(declared);
+  const automatic = draw(diagram);
+  assert.ok(nodeBox(automatic, 'x').y < nodeBox(automatic, 'y').y);
+  for (const node of diagram.nodes.filter(node => node.row !== undefined)) {
+    assert.deepEqual(nodeBox(automatic, node.id), nodeBox(explicit, node.id));
+  }
+  assert.deepEqual(properCrossings(automatic), []);
+  const branches = routes(automatic);
+  assert.deepEqual(branches.map(({ from, to }) => [from, to]),
+    diagram.flows.map(({ from, to }) => [from, to]));
+  for (const { from, to, points } of branches) {
+    assert.equal(points.length, 2, `${from} → ${to} stays straight`);
+    assert.equal(points[0][1], points[1][1], `${from} → ${to} stays horizontal`);
+  }
+
+  // An authored label offset keeps the declaration-order rows.
+  diagram.flows[0].labelDx = 0;
+  const pinned = draw(diagram);
+  assert.ok(nodeBox(pinned, 'y').y < nodeBox(pinned, 'x').y);
+  for (const node of diagram.nodes) assert.deepEqual(nodeBox(pinned, node.id), nodeBox(explicit, node.id));
+});
+
+test('automatic placement skips a row blocked by a taller pinned node', t => {
+  const result = render({
+    schema_version: 1, diagram_type: 'dataflow',
+    meta: { title: 'Tall input', output: 'tall.html', quality_profile: 'showcase' },
+    stages: [{ label: 'Prepare' }, { label: 'Finish' }],
+    nodes: [
+      { id: 'tall', type: 'backend', label: 'Tall', stage: 0, row: 0, height: 150 },
+      { id: 'next', type: 'backend', label: 'Next', stage: 0 },
+    ],
+    flows: [],
+  });
+  t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
+  assert.equal(result.status, 0, result.stderr);
+  const tall = nodeBox(result.html, 'tall');
+  const next = nodeBox(result.html, 'next');
+  assert.equal(tall.y, 128);
+  assert.equal(tall.height, 150);
+  assert.equal(next.y, 356, 'the automatic node uses row 2');
+  assert.ok(next.y - (tall.y + tall.height) >= 10);
+});
+
+for (const { name, nodes, expected, viewBox } of [
+  {
+    name: 'backtracks before declaring a stage full',
+    nodes: [{ id: 'short' }, { id: 'tall', height: 180 }, { id: 'pin2', row: 2 }, { id: 'pin4', row: 4 }],
+    expected: { short: 470, tall: 128, pin2: 356, pin4: 584 },
+  },
+  {
+    name: 'skips a row above the readable area',
+    nodes: [{ id: 'offset', yOffset: -65 }, { id: 'pin', stage: 1, row: 0 }],
+    expected: { offset: 177, pin: 128 },
+  },
+  {
+    name: 'clears a pinned node in another stage',
+    nodes: [{ id: 'pin', row: 0 }, { id: 'wide', stage: 1, width: 320 }],
+    expected: { pin: 128, wide: 242 },
+  },
+  {
+    name: 'backtracks to fit an authored canvas height',
+    nodes: [{ id: 'short' }, { id: 'tall', height: 100 }],
+    expected: { short: 242, tall: 128 },
+    viewBox: [480, 400],
+  },
+]) {
+  test(`automatic placement ${name}`, t => {
+    const result = render({
+      schema_version: 1, diagram_type: 'dataflow',
+      meta: { title: 'Automatic placement', output: 'rows.html', quality_profile: 'showcase', viewBox },
+      stages: [{ label: 'Prepare' }, { label: 'Finish' }],
+      nodes: nodes.map(node => ({ type: 'backend', stage: 0, label: node.id, ...node })),
+      flows: [],
+    });
+    t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
+    assert.equal(result.status, 0, result.stderr);
+    for (const [id, y] of Object.entries(expected)) assert.equal(nodeBox(result.html, id).y, y, id);
+  });
+}
+
+test('automatic row swaps preserve clearance from pinned and movable nodes', t => {
+  for (const fixed of [false, true]) {
+    for (const yOffset of [5, 4]) {
+      const nodes = [
+        { id: 'a', stage: 0, row: 0 },
+        { id: 'b', stage: 0, row: fixed ? 2 : 1 },
+        { id: 'short', stage: 1 },
+        ...(fixed ? [{ id: 'pinned', stage: 1, row: 1 }] : []),
+        { id: 'tall', stage: 1, height: 100, yOffset },
+      ];
+      const result = render({
+        schema_version: 1, diagram_type: 'dataflow',
+        meta: { title: 'Row swaps', output: 'swaps.html', quality_profile: 'showcase' },
+        stages: [{ label: 'Input' }, { label: 'Output' }],
+        nodes: nodes.map(node => ({ type: 'backend', label: node.id, ...node })),
+        flows: [{ from: 'a', to: 'tall', label: 'A' }, { from: 'b', to: 'short', label: 'B' }],
+      });
+      t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(nodeBox(result.html, 'a').y, 128);
+      assert.equal(nodeBox(result.html, 'b').y, fixed ? 356 : 242);
+      if (fixed) assert.equal(nodeBox(result.html, 'pinned').y, 242);
+      if (!fixed && yOffset === 5) {
+        assert.ok(nodeBox(result.html, 'tall').y < nodeBox(result.html, 'short').y,
+          'the branches can align using a different pair of rows');
+      }
+      const output = nodes.filter(node => node.stage === 1).map(node => nodeBox(result.html, node.id))
+        .sort((a, b) => a.y - b.y);
+      for (let i = 1; i < output.length; i++) {
+        assert.ok(output[i].y - (output[i - 1].y + output[i - 1].height) >= 10);
+      }
+    }
+  }
+});
+
+test('an overfull automatic stage identifies the node without an available row', t => {
+  const nodes = [
+    ...Array.from({ length: 5 }, (_, i) => ({ id: `prepare${i}`, stage: 0 })),
+    ...Array.from({ length: 6 }, (_, i) => ({ id: `n${i}`, stage: 1 })),
+    { id: 'later', stage: 0 },
+  ].map(node => ({ type: 'backend', label: 'Node', ...node }));
+  const result = render({
+    schema_version: 1, diagram_type: 'dataflow',
+    meta: { title: 'Full stage', output: 'full.html', quality_profile: 'showcase' },
+    stages: [{ label: 'Prepare' }, { label: 'Finish' }],
+    nodes,
+    flows: [],
+  });
+  t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /No free row for node "n5" in stage 1/);
+  const validation = spawnSync(process.execPath, [cli, 'validate', 'dataflow', result.input, '--json'], { encoding: 'utf8' });
+  assert.notEqual(validation.status, 0);
+  const { diagnostics } = JSON.parse(validation.stdout);
+  const capacity = diagnostics.find(diagnostic => diagnostic.code === 'dataflow/stage-capacity');
+  assert.ok(capacity, JSON.stringify(diagnostics));
+  assert.deepEqual(capacity.subject, { diagramType: 'dataflow', path: '/nodes/10', nodeId: 'n5' });
+  assert.equal(capacity.evidence.stage, 1);
+  assert.deepEqual(capacity.evidence.occupiedRows, [0, 1, 2, 3, 4]);
+  assert.deepEqual(capacity.evidence.candidateRows.map(row => row.occupiedBy), [['n0'], ['n1'], ['n2'], ['n3'], ['n4']]);
+  assert.ok(capacity.supportedFixes.some(fix => /move.*n5.*stage/i.test(fix)));
 });

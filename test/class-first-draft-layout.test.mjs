@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { properSegmentIntersection, rectsOverlap } from '../archify/renderers/shared/geometry.mjs';
+import { collectAmbiguousCorridors, properSegmentIntersection, rectsOverlap } from '../archify/renderers/shared/geometry.mjs';
 import { routeHugs } from './helpers/route-hugs.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -118,4 +118,78 @@ test('a pinned label point is never moved by the automatic placer', () => {
   const [moved] = labelBoxes(pinned.html).filter((box) => box.id === relationship.id);
   assert.equal(moved.x, authored.x + 4);
   assert.equal(moved.y, authored.y);
+});
+
+function gridDiagram(title, cells, relationships) {
+  return {
+    schema_version: 1, diagram_type: 'class', meta: { title, quality_profile: 'showcase' },
+    layout: { mode: 'grid' },
+    types: cells.map(([id, label, row, col]) => ({
+      id, label, row, col, kind: 'class', methods: [{ name: 'run', returns: 'Result' }],
+    })),
+    relationships: relationships.map(([id, from, to, kind, label]) => ({ id, from, to, kind, ...(label && { label }) })),
+  };
+}
+
+test('an automatic route around a single row blocker passes in two bends', t => {
+  const diagram = gridDiagram('Invoice recovery across an archive', [
+    ['invoice', 'InvoiceService', 0, 0], ['archive', 'ArchiveSnapshot', 0, 1], ['recover', 'RecoveryWorker', 0, 2],
+  ], [['requests_recovery', 'invoice', 'recover', 'dependency', 'requests recovery']]);
+  const result = render(diagram);
+  t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal(routes(result.html)[0].points.length, 4);
+  assert.deepEqual(routeHugs(routes(result.html), typeBoxes(result.html)), []);
+
+  const explicit = diagram.relationships[0];
+  explicit.fromSide = 'right';
+  explicit.toSide = 'left';
+  explicit.via = [[342, 72], [342, 27], [663, 27], [663, 72]];
+  const pinned = render(diagram);
+  t.after(() => fs.rmSync(path.dirname(pinned.input), { recursive: true, force: true }));
+  assert.equal(pinned.status, 0, pinned.stdout + pinned.stderr);
+  assert.deepEqual(routes(pinned.html)[0].points, [[227, 72], ...explicit.via, [687, 72]]);
+  assert.deepEqual(typeBoxes(pinned.html), typeBoxes(result.html));
+});
+
+test('stacked generalizations keep vertical endpoints around an intervening class', t => {
+  for (const kind of ['inheritance', 'realization']) {
+    const diagram = gridDiagram('Stacked hierarchy', [
+      ['parent', 'Parent', 0, 0], ['middle', 'Middle', 1, 0], ['child', 'Child', 2, 0],
+    ], [['generalizes', 'child', 'parent', kind]]);
+    if (kind === 'realization') diagram.types[0].kind = 'interface';
+    const result = render(diagram);
+    t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const [route] = routes(result.html);
+    const boxes = typeBoxes(result.html);
+    const child = boxes.get('child'), parent = boxes.get('parent');
+    const [start, exit] = route.points;
+    const [approach, end] = route.points.slice(-2);
+    assert.equal(start[1], child.y, `${kind} leaves the child's top face`);
+    assert.equal(end[1], parent.y + parent.height, `${kind} enters the parent's bottom face`);
+    assert.equal(start[0], exit[0]);
+    assert.equal(approach[0], end[0]);
+    assert.ok(exit[1] < start[1] && approach[1] > end[1]);
+  }
+});
+
+test('opposite directions keep distinct lanes between offset classes', t => {
+  const diagram = gridDiagram('Nested store references', [
+    ['store', 'DocumentStore', 0, 1], ['preview', 'DocumentPreview', 1, 0],
+    ['library', 'DocumentLibrary', 1, 1], ['document', 'DocumentRevision', 1, 2],
+  ], [
+    ['a_document', 'store', 'document', 'dependency', 'reads revision'],
+    ['b_library', 'store', 'library', 'dependency', 'lists files'],
+    ['c_preview', 'store', 'preview', 'dependency', 'loads preview'],
+    ['d_preview', 'preview', 'store', 'association', 'references storage'],
+    ['e_document', 'document', 'store', 'association', 'references storage'],
+  ]);
+  const result = render(diagram);
+  t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const routeEntries = routes(result.html).map(route => ({ relation: route, points: route.points }));
+  assert.equal(routeEntries.length, diagram.relationships.length);
+  assert.deepEqual(collectAmbiguousCorridors({ routedRelations: routeEntries, includeSharedEndpoints: () => true }), []);
+  assert.deepEqual(properCrossings(result.html, { includeSharedEndpoints: true }), []);
 });

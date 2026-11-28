@@ -864,7 +864,9 @@ test('a vertical label keeps clear of another flow leaving the same node', t => 
 
 test('a crowded exit label and its blocking corridors settle together without dropping content', t => {
   const diagram = JSON.parse(fs.readFileSync(new URL('./fixtures/dataflow-first-draft/joint-label-routing.dataflow.json', import.meta.url), 'utf8'));
-  const { html } = renderedFootprint(t, diagram);
+  const { html, metrics } = renderedFootprint(t, diagram);
+  assert.ok(metrics.maxStretch <= 2, 'compacting the longer routes removes the perimeter detours');
+  assert.ok(metrics.resolvedCrossovers <= 12, 'compacting routes must reduce crossing clutter');
   const routes = diagram.flows.map(flow => {
     assert.ok(html.includes(flow.label), flow.label);
     if (flow.classification) assert.ok(html.includes(flow.classification), flow.classification);

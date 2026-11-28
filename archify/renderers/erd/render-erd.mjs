@@ -46,16 +46,20 @@ import {
   labelPoint,
   legacyDefaultFromSide,
   legacyDefaultToSide,
+  properSegmentIntersection,
   rectsOverlap,
   roundedPath,
+  roundedPathSegments,
   routeBudgetMetrics,
   routePointsValue,
   segmentIntersectsRect,
+  segmentRectClearance,
   suggestComponentSeparation,
   suggestLabelObstacleFix,
   variantAccent,
 } from '../shared/geometry.mjs';
 import { createRouter } from '../architecture/routing.mjs';
+import { drawnPathRectClearance, prepareCrossingPath, visibleCrossings } from '../shared/route-crossings.mjs';
 import { placeAutomaticLabels } from '../shared/automatic-labels.mjs';
 import { entityBox, connectionPath as relationshipPath } from '../shared/layout-report.mjs';
 
@@ -629,7 +633,24 @@ function legacySide(relationship, endpoint) {
   return endpoint === 'source' ? legacyDefaultFromSide(from, to) : legacyDefaultToSide(from, to);
 }
 
-function outerRowRoutes() {
+function depthOrderedPorts() {
+  const ranks = Object.fromEntries(['cx', 'cy'].map(axis => {
+    const coordinates = [...new Set([...entities.values()].map(table => table[axis]))].sort((a, b) => a - b);
+    return [axis, new Map(coordinates.map((value, rank) => [value, rank]))];
+  }));
+  return (relationship, endpoint, side) => {
+    const table = entities.get(endpoint === 'source' ? relationship.from : relationship.to);
+    const peer = entities.get(endpoint === 'source' ? relationship.to : relationship.from);
+    const [along, depth] = isHorizontalSide(side) ? ['cy', 'cx'] : ['cx', 'cy'];
+    const position = ranks[along].get(peer[along]);
+    const separation = Math.abs(ranks[depth].get(peer[depth]) - ranks[depth].get(table[depth]));
+    // The closer peer needs the port toward that row or column when two peers
+    // align. Leave the primary order intact for peers that do not align.
+    return position * (2 * entities.size) - Math.sign(peer[along] - table[along]) * separation;
+  };
+}
+
+function outerRowRoutes(portOrderFor) {
   const routes = new Map();
   const reservedPorts = new Map();
   if (!autoGridGeometry) return { routes, reservedPorts };
@@ -651,7 +672,9 @@ function outerRowRoutes() {
 
   // Keep the existing spread on faces that gain a bypass. It gives the
   // reservation pass and the router the same occupied slots.
-  const legacyPorts = automaticPortSpread(relationships, entities, { sideFor: legacySide, maxSpacing: ERD_PORT_SPACING });
+  const legacyPorts = automaticPortSpread(relationships, entities, {
+    sideFor: legacySide, maxSpacing: ERD_PORT_SPACING, orderFor: portOrderFor,
+  });
   const slots = new Map();
   const faceKey = (table, side) => `${table.id}\u0000${side}`;
   function addSlot(relationship, field, table, side, point) {
@@ -772,9 +795,10 @@ const bandKey = (entity) => (
     : `p${Math.round(entity.x || 0)},${Math.round(entity.y || 0)}`
 );
 
-function planRelationships({ routes: outerRoutes = new Map(), reservedPorts = [] } = {}) {
+function planRelationships({ routes: outerRoutes = new Map(), reservedPorts = [] } = {}, portOrderFor = null) {
   const { ports, pathFor, inferredSides, connectionEndpointSide } = createRouter(entities, relationships, {
     sideFor: (relationship, endpoint) => outerRoutes.get(relationship)?.side ?? legacySide(relationship, endpoint),
+    portOrderFor,
     preferredCandidates: (context) => {
       const outer = outerRoutes.get(context.conn);
       const trunk = trunkCandidateShape(context, trunkAssignments);
@@ -1805,11 +1829,11 @@ ${renderLegend()}
       </svg>`;
 }
 
-function selectRelationshipPlan() {
-  const outer = outerRowRoutes();
-  if (!outer.routes.size) return planRelationships();
+function selectRelationshipPlan(portOrderFor = null) {
+  const outer = outerRowRoutes(portOrderFor);
+  if (!outer.routes.size) return planRelationships(undefined, portOrderFor);
 
-  const candidate = planRelationships(outer);
+  const candidate = planRelationships(outer, portOrderFor);
   const routable = relationships.filter(relationship => renderableRelationship(relationship) && relationship.from !== relationship.to);
   const followsReservedRails = [...outer.routes].every(([relationship, rail]) => {
     const expected = [rail.from, ...outerWaypoints(rail), rail.to];
@@ -1829,10 +1853,10 @@ function selectRelationshipPlan() {
   if (!followsReservedRails || !strokesFitCanvas
       || !withDiagnosticRecordingSuppressed(() => validateEr(candidate, { probe: true }))
       || !measureLegend(erLegendEntries, { ...relationshipLegendLayout(candidate), unfit: 'hide' })) {
-    return planRelationships();
+    return planRelationships(undefined, portOrderFor);
   }
 
-  const facing = planRelationships();
+  const facing = planRelationships(undefined, portOrderFor);
   const introducesCaptionOverlap = domainCaptions.length && routable.some(relationship => {
     if (!relationship.label) return false;
     const mask = relationshipLabelBox(relationship, candidate.erLabelPoint(relationship));
@@ -1849,7 +1873,192 @@ function selectRelationshipPlan() {
   return candidate;
 }
 
-const relationshipPlan = selectRelationshipPlan();
+// A bypass can cross a second approach on their shared table face. Keep its
+// departure and end directly on the face that already borders the bypass.
+function shortenCrossingApproach(plan) {
+  if (!autoGridGeometry) return plan;
+  const routable = relationships.filter(relationship => renderableRelationship(relationship)
+    && relationship.from !== relationship.to);
+  const segmentsFor = points => points.slice(1).map((end, index) => ({ start: points[index], end }));
+  for (const relationship of routable) {
+    if (!relationshipAutoRouted(relationship) || relationship.fromSide || relationship.toSide
+        || relationship.labelDx !== undefined || relationship.labelDy !== undefined
+        || relationship.labelSegment !== undefined || plan.trunkRunsFor(relationship).length) continue;
+    const routed = plan.pathFor(relationship);
+    if (routed.points.length !== 6) continue;
+    const [start, turn, rail] = routed.points;
+    const target = entities.get(relationship.to);
+    const fromSide = plan.connectionEndpointSide(relationship, 'source');
+    const oldToSide = plan.connectionEndpointSide(relationship, 'target');
+    const axis = Number(isHorizontalSide(fromSide));
+    if (isHorizontalSide(oldToSide) !== isHorizontalSide(fromSide)
+        || turn[axis] === rail[axis] || start[axis] !== turn[axis]) continue;
+    const [lowSide, highSide] = axis === 1 ? ['top', 'bottom'] : ['left', 'right'];
+    const direction = Math.sign(rail[axis] - turn[axis]);
+    const toSide = direction < 0 ? lowSide : highSide;
+    const targetCenter = sideAnchor(target, toSide);
+    if (direction * (rail[axis] - targetCenter[axis]) <= 0) continue;
+
+    const peers = routable.filter(other => other !== relationship).map(other => {
+      const { points } = plan.pathFor(other);
+      return { other, points, segments: segmentsFor(points) };
+    });
+    const oldSegments = segmentsFor(routed.points);
+    if (!peers.some(({ other, segments }) => [other.from, other.to].includes(relationship.to)
+        && segments.some(({ start: a, end: b }) => oldSegments.some(({ start: c, end: d }) => (
+          properSegmentIntersection(a, b, c, d)))))) continue;
+
+    const halfStroke = relationshipStrokeWidth(relationship) / 2;
+    const glyphs = peers.flatMap(({ other, points }) => [
+      cardinalityGlyphBox(points[0], plan.connectionEndpointSide(other, 'source')),
+      cardinalityGlyphBox(points.at(-1), plan.connectionEndpointSide(other, 'target')),
+    ]);
+    const peerInk = peers.flatMap(({ other, points }) => prepareCrossingPath(roundedPathSegments(points, 8))
+      .segments.map(({ box: [left, top, right, bottom] }) => (
+        segmentBox(left, top, right, bottom, relationshipStrokeWidth(other) / 2))));
+    const otherTables = [...entities.values()].filter(table => table.id !== relationship.from && table.id !== relationship.to);
+    const labelsByRelationship = new Map(routable.filter(other => other.label)
+      .map(other => [other, relationshipLabelBox(other, plan.erLabelPoint(other))]));
+    const label = labelsByRelationship.get(relationship);
+    const obstacles = [...domainCaptions, ...labelsByRelationship.values(), ...glyphs, ...peerInk, ...otherTables];
+    const [position, size] = axis === 1 ? ['y', 'height'] : ['x', 'width'];
+    const clearance = halfStroke + 2;
+    const terminal = MARKER_GLYPH_WIDTH + 8;
+    const channels = [rail[axis], targetCenter[axis] + direction * terminal, ...domainCaptions.map(caption => direction < 0
+      ? caption[position] - clearance - 1 : caption[position] + caption[size] + clearance + 1)]
+      .filter(value => direction * (value - rail[axis]) >= 0)
+      .sort((a, b) => direction * (a - b));
+    const along = 1 - axis;
+    const [portPosition, portSize] = along === 0 ? ['x', 'width'] : ['y', 'height'];
+    const firstPort = target[portPosition] + PORT_INSET;
+    const lastPort = target[portPosition] + target[portSize] - PORT_INSET;
+    const ports = [firstPort, lastPort, targetCenter[along], ...domainCaptions.flatMap(caption => [
+      caption[portPosition] - GLYPH_HALF_HEIGHT - 1,
+      caption[portPosition] + caption[portSize] + GLYPH_HALF_HEIGHT + 1,
+    ])].filter(value => value >= firstPort && value <= lastPort)
+      .sort((a, b) => Math.abs(a - rail[along]) - Math.abs(b - rail[along]));
+    const approaches = [...new Set(ports)].flatMap(port => [...new Set(channels)].map(channel => ({ port, channel })));
+    for (const { port, channel } of approaches) {
+      const end = [...targetCenter];
+      end[along] = port;
+      if (direction * (channel - end[axis]) < terminal) continue;
+      const railStart = [...rail];
+      const railEnd = [...end];
+      railStart[axis] = railEnd[axis] = channel;
+      const points = [start, turn, railStart, railEnd, end];
+      const glyph = cardinalityGlyphBox(end, toSide);
+      const ink = prepareCrossingPath(roundedPathSegments(points, 8));
+      if (!points.every(point => point.every((value, index) => (
+        value >= halfStroke && value <= viewBox[index] - halfStroke)))
+          || obstacles.some(rect => rectsOverlap(glyph, rect))
+          || obstacles.some(rect => drawnPathRectClearance(ink, rect, clearance) < clearance)) continue;
+      if (label) {
+        const distance = routeSegments => Math.min(...routeSegments.map(segment => segmentRectClearance(segment, label)));
+        if (distance(segmentsFor(points)) > distance(oldSegments)) continue;
+      }
+      const stretch = route => routeBudgetMetrics({ routedRelations: [route] }).maxStretch;
+      if (stretch({ points }) > stretch(routed)) continue;
+
+      const candidate = {
+        ...plan,
+        pathFor: other => other === relationship ? { points, d: roundedPath(points, 8) } : plan.pathFor(other),
+        connectionEndpointSide: (other, endpoint) => other === relationship && endpoint === 'target'
+          ? toSide : plan.connectionEndpointSide(other, endpoint),
+        inferredSides: other => other === relationship ? { fromSide, toSide } : plan.inferredSides(other),
+      };
+      if (!withDiagnosticRecordingSuppressed(() => validateEr(candidate, { probe: true }))
+          || !measureLegend(erLegendEntries, { ...relationshipLegendLayout(candidate), unfit: 'hide' })) continue;
+      // Keep the accepted label attached to the departure the bypass retained.
+      if (relationship.label) candidate.resolvedLabelPoints.set(relationship, plan.erLabelPoint(relationship));
+      return candidate;
+    }
+  }
+  return plan;
+}
+
+function relationshipInk(plan, relationship) {
+  return prepareCrossingPath(roundedPathSegments(plan.pathFor(relationship).points, 8));
+}
+
+function hasCrossingAtAlignedPorts(plan, routable) {
+  const faces = new Map();
+  for (const relationship of routable) {
+    if (plan.trunkRunsFor(relationship).length) continue;
+    for (const [tableId, peerId, endpoint] of [[relationship.from, relationship.to, 'source'],
+      [relationship.to, relationship.from, 'target']]) {
+      const side = plan.connectionEndpointSide(relationship, endpoint);
+      const [along, depth] = isHorizontalSide(side) ? ['cy', 'cx'] : ['cx', 'cy'];
+      const peer = entities.get(peerId);
+      if (peer[along] === entities.get(tableId)[along]) continue;
+      const key = `${tableId}|${side}|${peer[along]}`;
+      const occupants = faces.get(key) ?? [];
+      if (occupants.some(other => other.peer[depth] !== peer[depth]
+          && visibleCrossings(relationshipInk(plan, relationship), relationshipInk(plan, other.relationship), 1).length)) return true;
+      occupants.push({ relationship, peer });
+      faces.set(key, occupants);
+    }
+  }
+  return false;
+}
+
+function depthOrderStaysClear(plan, routable) {
+  const scene = routable.map(relationship => {
+    const { points } = plan.pathFor(relationship);
+    const fromSide = plan.connectionEndpointSide(relationship, 'source');
+    const toSide = plan.connectionEndpointSide(relationship, 'target');
+    const glyphs = [
+      { table: relationship.from, rect: cardinalityGlyphBox(points[0], fromSide) },
+      { table: relationship.to, rect: cardinalityGlyphBox(points.at(-1), toSide) },
+    ];
+    return { relationship, points, glyphs, ink: relationshipInk(plan, relationship),
+      label: relationship.label ? relationshipLabelBox(relationship, plan.erLabelPoint(relationship)) : null };
+  });
+  const labels = scene.flatMap(({ label }) => label ? [label] : []);
+  const glyphObstacles = [...domainCaptions, ...labels];
+  const tables = [...entities.values()];
+  return scene.every(({ relationship, points, glyphs, ink, label }, index) => {
+    const halfStroke = relationshipStrokeWidth(relationship) / 2;
+    const peers = scene.filter(peer => peer.relationship !== relationship);
+    const foreignTables = tables.filter(table => table.id !== relationship.from && table.id !== relationship.to);
+    if (label && [...domainCaptions, ...tables, ...peers.map(peer => peer.label).filter(Boolean)]
+      .some(obstacle => rectsOverlap(label, obstacle))) return false;
+    if (!points.every(point => point.every((value, axis) => value >= halfStroke && value <= viewBox[axis] - halfStroke))) return false;
+    const clearance = halfStroke + 2;
+    if ([...domainCaptions, ...foreignTables].some(rect => drawnPathRectClearance(ink, rect, clearance) < clearance)) return false;
+    if (scene.slice(index + 1).some(peer => visibleCrossings(ink, peer.ink, 1).length)) return false;
+    for (const { table, rect } of glyphs) {
+      if (glyphObstacles.some(obstacle => rectsOverlap(rect, obstacle))) return false;
+      if (tables.some(entity => entity.id !== table && rectsOverlap(rect, entity))) return false;
+      if (peers.some(peer => {
+        const peerHalfStroke = relationshipStrokeWidth(peer.relationship) / 2;
+        return peer.glyphs.some(glyph => rectsOverlap(rect, glyph.rect))
+          || drawnPathRectClearance(peer.ink, rect, peerHalfStroke) < peerHalfStroke;
+      })) return false;
+    }
+    return true;
+  });
+}
+
+function selectDepthOrder(baseline) {
+  if (!autoGridGeometry || relationships.some(relationship => [
+    'fromSide', 'toSide', 'labelDx', 'labelDy', 'labelSegment',
+  ].some(field => relationship[field] !== undefined))) return baseline;
+  const routable = relationships.filter(relationship => renderableRelationship(relationship)
+    && relationship.from !== relationship.to);
+  if (!hasCrossingAtAlignedPorts(baseline, routable)) return baseline;
+  const candidate = selectRelationshipPlan(depthOrderedPorts());
+  const budget = plan => routeBudgetMetrics({ routedRelations: routable.map(plan.pathFor) });
+  const before = budget(baseline);
+  const after = budget(candidate);
+  if (after.maxBends > before.maxBends || after.routesOverSuggestedBends > before.routesOverSuggestedBends
+      || after.maxStretch > before.maxStretch || after.routesOverSuggestedStretch > before.routesOverSuggestedStretch
+      || !depthOrderStaysClear(candidate, routable)
+      || !withDiagnosticRecordingSuppressed(() => validateEr(candidate, { probe: true }))
+      || !measureLegend(erLegendEntries, { ...relationshipLegendLayout(candidate), unfit: 'hide' })) return baseline;
+  return candidate;
+}
+
+const relationshipPlan = shortenCrossingApproach(selectDepthOrder(selectRelationshipPlan()));
 const { pathFor, trunkAssignments, trunkRunsFor, resolvedLabelPoints, erLabelPoint } = relationshipPlan;
 validateEr(relationshipPlan);
 if (layoutJsonMode) {
