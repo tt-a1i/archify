@@ -208,7 +208,7 @@ export function validateContributors(data) {
   for (const person of data.people) {
     const where = `contributors: ${person?.login ?? '?'}`;
     // The slug is the permanent card URL; the login may later differ after an account rename.
-    if (!SLUG_PATTERN.test(person.slug)) failures.push(`${where}: invalid slug "${person.slug}"`);
+    if (typeof person.slug !== 'string' || !SLUG_PATTERN.test(person.slug)) failures.push(`${where}: invalid slug "${person.slug}"`);
     if (typeof person.login !== 'string' || !SLUG_PATTERN.test(person.login.toLowerCase())) failures.push(`${where}: invalid login`);
     if (typeof person.id !== 'string' || !person.id || ids.has(person.id)) failures.push(`${where}: missing or duplicate account id`);
     ids.add(person.id);
