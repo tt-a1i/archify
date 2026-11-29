@@ -3605,9 +3605,18 @@ function routeMeetsHardRhythm(points) {
   return true;
 }
 
+function labelRoutingEdge(edge) {
+  if (!independentAutomaticRoute(edge)
+    || (edge.labelDx === undefined && edge.labelDy === undefined)) return edge;
+  const routingEdge = { ...edge };
+  delete routingEdge.labelDx;
+  delete routingEdge.labelDy;
+  return routingEdge;
+}
+
 function routeLabelClearsNodes(edge, points) {
   if (!edge.label || edge.labelAt) return true;
-  const [lx, ly] = workflowEdgeLabelPoint(edge, points);
+  const [lx, ly] = workflowEdgeLabelPoint(labelRoutingEdge(edge), points);
   const width = workflowLabelWidth(edge.label, edge);
   const rect = { x: lx - width / 2, y: ly - EDGE_LABEL_ASCENT, width, height: EDGE_LABEL_HEIGHT };
   // The comparison shrinks the rect by two pixels, so only nodes inside the
@@ -3625,7 +3634,7 @@ function routeLabelClearsNodes(edge, points) {
 
 function candidateLabelRect(edge, points) {
   if (!edge.label) return null;
-  const [lx, ly] = workflowEdgeLabelPoint(edge, points);
+  const [lx, ly] = workflowEdgeLabelPoint(labelRoutingEdge(edge), points);
   const width = workflowLabelWidth(edge.label, edge);
   return { x: lx - width / 2, y: ly - EDGE_LABEL_ASCENT, width, height: EDGE_LABEL_HEIGHT };
 }
@@ -5278,8 +5287,9 @@ function registerRouted(edge, routed) {
   const index = edgeIndexByEdge.get(edge);
   const label = index === undefined ? null : labelRectFor(edge, index);
   if (label) {
-    obstacleGrid.insert(rectToBounds(label), { kind: 'label', edge, rect: label, sequence });
-    rightmostRoutedEdge = Math.max(rightmostRoutedEdge, label.x + label.width);
+    const published = candidateLabelRect(edge, routed.points) ?? label;
+    obstacleGrid.insert(rectToBounds(published), { kind: 'label', edge, rect: published, sequence });
+    rightmostRoutedEdge = Math.max(rightmostRoutedEdge, published.x + published.width);
   }
   return routed;
 }
