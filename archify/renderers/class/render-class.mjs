@@ -1,6 +1,5 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkRenderOutputHtml } from '../../scripts/check-render-output.mjs';
 import { esc, renderDefinitions, textUnits } from '../shared/utils.mjs';
 import {
   animateAttr,
@@ -8,13 +7,12 @@ import {
   focusNodeAttrs,
   focusNodeTitle,
   loadDiagram,
-  renderDiagramHtml,
   svgAccessibleText,
   svgRootAttrs,
   writeDiagram,
 } from '../shared/cli.mjs';
 import { duplicateDeclarationDiagnostics, rendererFailure, throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
-import { addReferenceBundles, oneEditAway, referenceProbe } from '../shared/reference-repair.mjs';
+import { addReferenceBundles, oneEditAway, referenceProbe, verifyExactScene } from '../shared/reference-repair.mjs';
 import { svgPathIsOrthogonal } from '../shared/svg-path-analysis.mjs';
 import {
   legendFootprint,
@@ -1063,26 +1061,14 @@ function compileClass(cd, { discoverFixes = true } = {}) {
   function verifyClassRepair(edit) {
     if (!canVerifyClassRepair()) return false;
     exactEditProbes += 1;
-    return withIsolatedDiagnosticRecording(() => {
-      const diagram = structuredClone(cd);
-      edit(diagram);
-      try {
-        const candidate = compileClass(diagram, { discoverFixes: false });
-        candidate.validateClassDiagram();
-        if (!candidate.repairSceneFits() || !pinnedClassLabelsPreserved(candidate.plan, candidate.relationships)) return false;
-        const svg = candidate.renderSvg();
-        if (hasVisibleLegend() && !svg.includes(' data-legend=""')) return false;
-        const checked = checkRenderOutputHtml(renderDiagramHtml({
-          template, diagramType: 'class', meta: diagram.meta, cards: diagram.cards, sourceEvidence, diagram, svg,
-        }));
-        const { metrics } = checked.composition;
-        return checked.ok && (qualityProfile !== 'showcase'
-          || (metrics.desktopReadabilityIssues === 0 && metrics.viewportHeightIssues === 0));
-      } catch (error) {
-        if (!error.archifyDiagnostics?.length) throw error;
-        return false;
-      }
-    }, { capture: true });
+    return verifyExactScene(cd, edit, diagram => {
+      const candidate = compileClass(diagram, { discoverFixes: false });
+      candidate.validateClassDiagram();
+      if (!candidate.repairSceneFits() || !pinnedClassLabelsPreserved(candidate.plan, candidate.relationships)) return false;
+      const svg = candidate.renderSvg();
+      if (hasVisibleLegend() && !svg.includes(' data-legend=""')) return false;
+      return svg;
+    }, { template, diagramType: 'class', sourceEvidence, qualityProfile });
   }
 
   const gridColumns = (col) => new Set([Math.floor(col), Math.ceil(col)]);

@@ -3845,11 +3845,7 @@ function applyFrameRepairChanges(original, changes) {
     components: original.components.map(component => ({ ...component })),
     ...(original.connections && { connections: original.connections.map(connection => ({ ...connection })) }),
   };
-  for (const { op, path, value } of changes) {
-    const [, collection, index, field] = path.split('/');
-    if (op === 'remove') delete diagram[collection][index][field];
-    else diagram[collection][index][field] = [...value];
-  }
+  applyRepairChanges(diagram, changes);
   return diagram;
 }
 

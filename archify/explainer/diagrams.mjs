@@ -9,6 +9,7 @@ import { textUnits, SEMANTIC_SIGIL_FOOTPRINT } from '../renderers/shared/utils.m
 import { minimumNodeTextWidth } from '../renderers/shared/text-fit.mjs';
 import { throwDiagnosticError, withIsolatedDiagnosticRecording } from '../renderers/shared/diagnostics.mjs';
 import { createOwnedTempDirectory } from '../renderers/shared/owned-temp-directory.mjs';
+import { jointEditList } from '../renderers/shared/repair-text.mjs';
 
 const runFile = promisify(execFile);
 const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -519,11 +520,8 @@ function repairInstruction(fix, { kind, changes }, rebased) {
   }[kind];
   const condition = jointCondition && fix.match(jointCondition)?.[0];
   if (condition) {
-    const jointEdit = change => change.op === 'add'
-      ? `add ${JSON.stringify(change.value)} at ${change.path}` : edit(change);
-    const prefix = condition + 'apply these edits together: ';
-    const list = prefix + changes.map(jointEdit).join(', ');
-    if (fix.startsWith(list)) return rebased ? prefix + rebased.map(jointEdit).join(', ') + fix.slice(list.length) : null;
+    const list = condition + jointEditList(changes);
+    if (fix.startsWith(list)) return rebased ? condition + jointEditList(rebased) + fix.slice(list.length) : null;
   }
   const paths = list => list.map(({ path }) => path).join(', ');
   const formats = [

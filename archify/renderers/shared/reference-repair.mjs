@@ -4,6 +4,7 @@ import { renderDiagramHtml, validateCrossCollectionContracts } from './cli.mjs';
 import { withIsolatedDiagnosticRecording } from './diagnostics.mjs';
 import { validateEngineeringProfile } from './engineering-profiles.mjs';
 import { hasAuthoredLabelPlacement, normalizeRoutePoints, routeHonorsEndpointSides } from './geometry.mjs';
+import { jointEditList } from './repair-text.mjs';
 import { drawnPathRectClearance, hasNewPinnedLabelCompetitor, pinnedLabelFitsNewRoute } from './route-crossings.mjs';
 import { validateSchema } from './validator.mjs';
 
@@ -74,6 +75,27 @@ export function repairOutputIsClean(html, qualityProfile) {
   return checked.ok === true && (qualityProfile === 'showcase'
     ? issues.length === 0 && metrics.desktopReadabilityIssues === 0 && metrics.viewportHeightIssues === 0
     : issues.every(issue => issue.severity !== 'error'));
+}
+
+export function verifyExactScene(diagram, edit, renderCandidate, { template, diagramType, sourceEvidence, qualityProfile }) {
+  return withIsolatedDiagnosticRecording(() => {
+    const candidate = structuredClone(diagram);
+    edit(candidate);
+    try {
+      const svg = renderCandidate(candidate);
+      if (svg === false) return false;
+      const checked = checkRenderOutputHtml(renderDiagramHtml({
+        template, diagramType, meta: candidate.meta, cards: candidate.cards,
+        sourceEvidence, diagram: candidate, svg,
+      }));
+      const { metrics } = checked.composition;
+      return checked.ok && (qualityProfile !== 'showcase'
+        || (metrics.desktopReadabilityIssues === 0 && metrics.viewportHeightIssues === 0));
+    } catch (error) {
+      if (!error.archifyDiagnostics?.length) throw error;
+      return false;
+    }
+  }, { capture: true });
 }
 
 function referenceLabelsPreserved(authoredLabels, before, after, preserveOwnBends) {
@@ -166,10 +188,7 @@ export function applyRepairChanges(candidate, changes) {
 
 function repairInstruction(condition, changes) {
   if (changes.length > 8) return `${condition}apply all changes in evidence.verifiedRepair together.`;
-  const edits = changes.map(({ op, path, value }) => op === 'add'
-    ? `add ${JSON.stringify(value)} at ${path}`
-    : op === 'remove' ? `remove ${path}` : `set ${path} to ${JSON.stringify(value)}`);
-  return `${condition}apply these edits together: ${edits.join(', ')}.`;
+  return `${condition}${jointEditList(changes)}.`;
 }
 
 function compareAuthoredPointers(diagram, left, right) {
@@ -337,23 +356,16 @@ export function addReferenceBundles(diagram, collection, diagnostics, {
       applyRepairChanges(candidate, edits);
       return valid?.(candidate, edits);
     })) continue;
-    const [primaryPath] = paths;
-    const verifiedRepair = { kind: 'optional-reference-bundle', scope: `complete-${diagram.diagram_type}-compile`, changes };
-    const condition = `If ${JSON.stringify(id)} is the intended ${role} in the source, `;
-    const primaryFix = repairInstruction(condition, changes);
-    const siblingFix = `${condition}apply the verifiedRepair bundle on ${primaryPath} together.`;
-    for (const [index, path] of paths.entries()) {
+    const affected = paths.map(path => {
       const { diagnostic, verifiedEvidence } = sites.get(path);
       diagnostic.evidence[verifiedField] = id;
       if (verifiedEvidence) Object.assign(diagnostic.evidence, verifiedEvidence(id));
-      if (index === 0) {
-        diagnostic.evidence.verifiedRepair = verifiedRepair;
-        diagnostic.supportedFixes.unshift(primaryFix);
-      } else {
-        diagnostic.evidence.verifiedRepairAt = primaryPath;
-        diagnostic.supportedFixes.unshift(siblingFix);
-      }
-    }
+      return diagnostic;
+    });
+    addVerifiedSceneRepair(diagram, diagnostics, {
+      kind: 'optional-reference-bundle', changes, affected,
+      condition: `If ${JSON.stringify(id)} is the intended ${role} in the source, `,
+    });
   }
   return repeated;
 }

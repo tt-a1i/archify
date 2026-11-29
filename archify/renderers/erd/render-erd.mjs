@@ -1,6 +1,5 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkRenderOutputHtml } from '../../scripts/check-render-output.mjs';
 import { esc, renderDefinitions, renderSemanticSigil, textUnits } from '../shared/utils.mjs';
 import {
   animateAttr,
@@ -8,13 +7,12 @@ import {
   focusNodeAttrs,
   focusNodeTitle,
   loadDiagram,
-  renderDiagramHtml,
   svgAccessibleText,
   svgRootAttrs,
   writeDiagram,
 } from '../shared/cli.mjs';
 import { duplicateDeclarationDiagnostics, throwDiagnosticProblems, withDiagnosticRecordingSuppressed, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
-import { addReferenceBundles, oneEditAway, referenceProbe } from '../shared/reference-repair.mjs';
+import { addReferenceBundles, oneEditAway, referenceProbe, verifyExactScene } from '../shared/reference-repair.mjs';
 import { svgPathIsOrthogonal } from '../shared/svg-path-analysis.mjs';
 import {
   meetsDesktopReadabilityFloor,
@@ -1359,25 +1357,13 @@ function compileErd(er, { discoverFixes = true } = {}) {
   }
 
   function verifySceneEdit(edit) {
-    return withIsolatedDiagnosticRecording(() => {
-      const diagram = structuredClone(er);
-      edit(diagram);
-      try {
-        const candidate = compileErd(diagram, { discoverFixes: false });
-        if (!candidate.repairSceneFits(relationshipRepairGeometry(relationshipPlan))) return false;
-        const svg = candidate.renderSvg();
-        if (erLegendEntries.length && !svg.includes(' data-legend=""')) return false;
-        const checked = checkRenderOutputHtml(renderDiagramHtml({
-          template, diagramType: 'erd', meta: diagram.meta, cards: diagram.cards, sourceEvidence, diagram, svg,
-        }));
-        const { metrics } = checked.composition;
-        return checked.ok && (!showcaseQuality
-          || (metrics.desktopReadabilityIssues === 0 && metrics.viewportHeightIssues === 0));
-      } catch (error) {
-        if (!error.archifyDiagnostics?.length) throw error;
-        return false;
-      }
-    }, { capture: true });
+    return verifyExactScene(er, edit, diagram => {
+      const candidate = compileErd(diagram, { discoverFixes: false });
+      if (!candidate.repairSceneFits(relationshipRepairGeometry(relationshipPlan))) return false;
+      const svg = candidate.renderSvg();
+      if (erLegendEntries.length && !svg.includes(' data-legend=""')) return false;
+      return svg;
+    }, { template, diagramType: 'erd', sourceEvidence, qualityProfile });
   }
 
   function bandGridRepair(scene, details) {
