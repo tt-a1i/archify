@@ -75,6 +75,9 @@ test('card faces escape contributor-supplied text and keep long titles inside th
   assert.ok(fitted.endsWith('…') && textWidth(fitted, 'inter', 15) <= 606);
   const front = frontSvgBody({ ...person, login: 'a"b<c' }, { lang: 'zh', avatar: 'https://example.com/a"b.png' });
   assert.ok(!front.includes('a"b<c') && !front.includes('a"b.png'));
+  // GitHub's longest login, in the widest glyph, is truncated instead of running into the contribution map.
+  const longest = frontSvgBody({ ...person, login: 'w'.repeat(39) }, { lang: 'en' });
+  assert.ok(!longest.includes('W'.repeat(39)) && longest.includes('…'));
 });
 
 test('built site publishes a card page in both languages, a social image and a sitemap entry for every contributor', () => {

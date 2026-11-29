@@ -8,7 +8,6 @@
 // outputs, so CI never calls GitHub.
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CARD_HEIGHT, CARD_WIDTH, frontSvgBody } from '../src/data/contributor-card.mjs';
@@ -170,7 +169,7 @@ svg{width:${width}px;height:${height}px;filter:drop-shadow(0 30px 50px rgba(0,0,
 }
 
 async function renderImages(people) {
-  const { PipeCdp, stopChrome } = await import(pathToFileURL(path.join(repoRoot, 'scripts/build-readme-showcase.mjs')).href);
+  const { PipeCdp, stopChrome, withCaptureDirectory } = await import(pathToFileURL(path.join(repoRoot, 'scripts/build-readme-showcase.mjs')).href);
   const fontDir = path.join(websiteRoot, 'public/fonts');
   const fonts = [
     ['JetBrains Mono', 'jetbrains-mono-normal-latin.woff2', '100 800'],
@@ -178,39 +177,40 @@ async function renderImages(people) {
     ['Inter', 'inter-normal-latin.woff2', '100 900'],
   ].map(([family, file, weight]) => `@font-face{font-family:"${family}";src:url(${dataUrl(path.join(fontDir, file), 'font/woff2')}) format("woff2");font-weight:${weight}}`).join('\n');
   fs.mkdirSync(IMAGE_DIR, { recursive: true });
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-contributors-'));
-  const chrome = spawn(findChrome(), [
-    '--headless=new', '--remote-debugging-pipe', '--disable-gpu', '--hide-scrollbars', '--no-first-run',
-    '--no-default-browser-check', '--force-device-scale-factor=1', `--window-size=${OG_WIDTH},${OG_HEIGHT}`,
-    `--user-data-dir=${path.join(temp, 'profile')}`, 'about:blank',
-  ], { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
-  const cdp = new PipeCdp(chrome);
-  try {
-    const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
-    const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
-    await cdp.send('Page.enable', {}, sessionId);
-    await cdp.send('Emulation.setDeviceMetricsOverride', { width: OG_WIDTH, height: OG_HEIGHT, deviceScaleFactor: 1, mobile: false }, sessionId);
-    for (const person of people) {
-      let avatar = '';
-      try {
-        const response = await fetch(`https://avatars.githubusercontent.com/${encodeURIComponent(person.login)}?s=192`);
-        if (response.ok) avatar = `data:${response.headers.get('content-type') || 'image/png'};base64,${Buffer.from(await response.arrayBuffer()).toString('base64')}`;
-      } catch {
-        // The card falls back to the contributor's initial.
+  // withCaptureDirectory keeps the profile if Chrome does not confirm shutdown.
+  await withCaptureDirectory(async temp => {
+    const chrome = spawn(findChrome(), [
+      '--headless=new', '--remote-debugging-pipe', '--disable-gpu', '--hide-scrollbars', '--no-first-run',
+      '--no-default-browser-check', '--force-device-scale-factor=1', `--window-size=${OG_WIDTH},${OG_HEIGHT}`,
+      `--user-data-dir=${path.join(temp, 'profile')}`, 'about:blank',
+    ], { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
+    const cdp = new PipeCdp(chrome);
+    try {
+      const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
+      const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
+      await cdp.send('Page.enable', {}, sessionId);
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width: OG_WIDTH, height: OG_HEIGHT, deviceScaleFactor: 1, mobile: false }, sessionId);
+      for (const person of people) {
+        let avatar = '';
+        try {
+          const response = await fetch(`https://avatars.githubusercontent.com/${encodeURIComponent(person.login)}?s=192`);
+          if (response.ok) avatar = `data:${response.headers.get('content-type') || 'image/png'};base64,${Buffer.from(await response.arrayBuffer()).toString('base64')}`;
+        } catch {
+          // The card falls back to the contributor's initial.
+        }
+        const file = path.join(temp, `${person.slug}.html`);
+        fs.writeFileSync(file, socialImageHtml(person, avatar, fonts));
+        const loaded = cdp.waitFor('Page.loadEventFired', sessionId);
+        await cdp.send('Page.navigate', { url: pathToFileURL(file).href }, sessionId);
+        await loaded;
+        await cdp.send('Runtime.evaluate', { expression: 'document.fonts.ready.then(() => true)', awaitPromise: true }, sessionId);
+        const shot = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 86, clip: { x: 0, y: 0, width: OG_WIDTH, height: OG_HEIGHT, scale: 1 } }, sessionId);
+        fs.writeFileSync(path.join(IMAGE_DIR, `${person.slug}.jpg`), Buffer.from(shot.data, 'base64'));
       }
-      const file = path.join(temp, `${person.slug}.html`);
-      fs.writeFileSync(file, socialImageHtml(person, avatar, fonts));
-      const loaded = cdp.waitFor('Page.loadEventFired', sessionId);
-      await cdp.send('Page.navigate', { url: pathToFileURL(file).href }, sessionId);
-      await loaded;
-      await cdp.send('Runtime.evaluate', { expression: 'document.fonts.ready.then(() => true)', awaitPromise: true }, sessionId);
-      const shot = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 86, clip: { x: 0, y: 0, width: OG_WIDTH, height: OG_HEIGHT, scale: 1 } }, sessionId);
-      fs.writeFileSync(path.join(IMAGE_DIR, `${person.slug}.jpg`), Buffer.from(shot.data, 'base64'));
+    } finally {
+      await stopChrome(chrome, path.join(temp, 'profile'));
     }
-  } finally {
-    await stopChrome(chrome, path.join(temp, 'profile')).catch(() => {});
-    fs.rmSync(temp, { recursive: true, force: true });
-  }
+  });
   const keep = new Set(people.map(person => `${person.slug}.jpg`));
   for (const file of fs.readdirSync(IMAGE_DIR)) if (!keep.has(file)) fs.rmSync(path.join(IMAGE_DIR, file));
 }
