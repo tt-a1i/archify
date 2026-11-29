@@ -202,11 +202,15 @@ export const pullUrl = (repository, number) => `https://github.com/${repository}
 // slug that is not a plain GitHub login (it becomes a file path).
 export function validateContributors(data) {
   const failures = [];
-  const numbers = new Set(), slugs = new Set();
+  const numbers = new Set(), slugs = new Set(), ids = new Set();
   if (!data || !Array.isArray(data.people) || !data.timeline?.start || !data.timeline?.end) throw new Error('contributors: missing people or timeline');
   for (const person of data.people) {
     const where = `contributors: ${person?.login ?? '?'}`;
-    if (!SLUG_PATTERN.test(person.slug) || person.slug !== person.login.toLowerCase()) failures.push(`${where}: invalid slug "${person.slug}"`);
+    // The slug is the permanent card URL; the login may later differ after an account rename.
+    if (!SLUG_PATTERN.test(person.slug)) failures.push(`${where}: invalid slug "${person.slug}"`);
+    if (typeof person.login !== 'string' || !SLUG_PATTERN.test(person.login.toLowerCase())) failures.push(`${where}: invalid login`);
+    if (typeof person.id !== 'string' || !person.id || ids.has(person.id)) failures.push(`${where}: missing or duplicate account id`);
+    ids.add(person.id);
     if (!Number.isInteger(person.no) || person.no < 1 || numbers.has(person.no)) failures.push(`${where}: invalid or duplicate number ${person.no}`);
     if (slugs.has(person.slug)) failures.push(`${where}: duplicate slug`);
     numbers.add(person.no); slugs.add(person.slug);

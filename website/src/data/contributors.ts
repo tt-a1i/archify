@@ -5,7 +5,7 @@ import { validateContributors } from './contributor-card.mjs';
 
 export interface ContributorPull { number: number; title: string; release: string; domain: string; date: string }
 export interface Contributor {
-  no: number; slug: string; login: string; prs: number; releases: number; since: string; firstMerged: string;
+  no: number; slug: string; id: string; login: string; prs: number; releases: number; since: string; firstMerged: string;
   domains: Record<string, number>; list: ContributorPull[];
 }
 

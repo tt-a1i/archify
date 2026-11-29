@@ -33,6 +33,20 @@ test('contributor numbers stay stable across refreshes and newcomers follow firs
   assert.deepEqual(ada.domains, { docs: 1, renderers: 1 });
 });
 
+test('a renamed account keeps its number and card URL, and a newcomer cannot take a published slug', () => {
+  const first = buildContributors([pull('ada', 1, '2026-08-01T00:00:00Z', { id: 'U_1' }), pull('bob', 2, '2026-08-02T00:00:00Z', { id: 'U_2' })]);
+  const renamed = buildContributors([
+    pull('ada', 1, '2026-08-01T00:00:00Z', { id: 'U_1' }), pull('ada-dev', 3, '2026-09-01T00:00:00Z', { id: 'U_1' }),
+    pull('bob', 2, '2026-08-02T00:00:00Z', { id: 'U_2' }),
+  ], first);
+  const ada = renamed.find(person => person.id === 'U_1');
+  assert.deepEqual([ada.no, ada.slug, ada.login, ada.prs], [1, 'ada', 'ada-dev', 2]);
+  // Records written before ids were stored are matched by login once, then carry the id.
+  const legacy = first.map(({ id, ...person }) => person);
+  assert.deepEqual(buildContributors([pull('bob', 2, '2026-08-02T00:00:00Z', { id: 'U_2' })], legacy).map(person => [person.no, person.id]), [[2, 'U_2']]);
+  assert.throws(() => buildContributors([pull('ada-dev', 3, '2026-09-01T00:00:00Z', { id: 'U_1' }), pull('ada', 9, '2026-10-01T00:00:00Z', { id: 'U_9' })], renamed), /published card slug/);
+});
+
 test('a PR is classified by its authored files, not generated proofs or its tests', () => {
   assert.equal(pullRequestDomain(['archify/renderers/sequence/layout.mjs', 'test/sequence.test.mjs', 'test/geometry.test.mjs']), 'renderers');
   assert.equal(pullRequestDomain(['archify/modules/code-analysis/src/a.mjs', 'docs/gallery/artifacts/a.html', 'docs/gallery/artifacts/b.html', 'archify.zip']), 'analysis');
@@ -47,6 +61,7 @@ test('committed card data is valid and refuses unsafe or inconsistent records', 
   assert.throws(() => validateContributors({ ...data, people: [{ ...person, slug: '../index', login: '../index' }] }), /invalid slug/);
   assert.throws(() => validateContributors({ ...data, people: [person, { ...structuredClone(data.people[1]), no: person.no }] }), /duplicate number/);
   assert.throws(() => validateContributors({ ...data, people: [{ ...person, prs: person.prs + 1 }] }), /PR count/);
+  assert.throws(() => validateContributors({ ...data, people: [person, { ...structuredClone(data.people[1]), id: person.id }] }), /duplicate account id/);
 });
 
 test('card faces escape contributor-supplied text and keep long titles inside the card', () => {

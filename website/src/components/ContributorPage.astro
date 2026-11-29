@@ -7,7 +7,7 @@ import { jsonScript } from '../data/site';
 import { canonicalOrigin } from '../data/site-urls.mjs';
 import {
   CARD_HEIGHT, CARD_WIDTH, DOMAINS, backSvgBody, contributorImagePath, contributorMeta, contributorPath, frontSvgBody,
-  padNumber, pullUrl, shareText,
+  padNumber, pullUrl, shareText, sortedDomains,
 } from '../data/contributor-card.mjs';
 import css from '../styles/contributor.css?raw';
 import script from '../scripts/contributor-card.js?raw';
@@ -23,8 +23,8 @@ const front = frontSvgBody(person, { lang, avatar, animate: true });
 const back = backSvgBody(person, { lang, timeline, site: 'archify.si', path: contributorPath(person.slug, 'en') });
 const share = `https://x.com/intent/post?text=${encodeURIComponent(shareText(person, lang))}&url=${encodeURIComponent(url)}`;
 const t = zh
-  ? { flip: '翻面', flipLabel: `${person.login} 的贡献者卡片，点击翻面`, save: '保存图片', copy: '复制链接', share: '分享到 X', merged: '合并的 PR', github: 'GitHub 主页', all: '全部贡献者' }
-  : { flip: 'Flip', flipLabel: `${person.login}'s contributor card, select to flip`, save: 'Save image', copy: 'Copy link', share: 'Share on X', merged: 'Merged pull requests', github: 'GitHub profile', all: 'All contributors' };
+  ? { flip: '翻面', flipLabel: `${person.login} 的贡献者卡片，点击翻面`, save: '保存图片', copy: '复制链接', share: '分享到 X', merged: '合并的 PR', modules: '按模块', github: 'GitHub 主页', all: '全部贡献者' }
+  : { flip: 'Flip', flipLabel: `${person.login}'s contributor card, select to flip`, save: 'Save image', copy: 'Copy link', share: 'Share on X', merged: 'Merged pull requests', modules: 'By module', github: 'GitHub profile', all: 'All contributors' };
 const config = {
   url,
   filename: `archify-contributor-${padNumber(person.no)}-${person.slug}`,
@@ -84,12 +84,21 @@ const schema = {
       <section class="cc-record">
         <h1>{person.login}<small>No. {padNumber(person.no)} · {meta.title}</small></h1>
         <p>{summary}</p>
+        <h2>{t.modules}</h2>
+        <ul class="cc-modules">
+          {sortedDomains(person).map(([key, count]) => (
+            <li style={`--release:${DOMAINS[key as keyof typeof DOMAINS].color}`}>
+              <span>{DOMAINS[key as keyof typeof DOMAINS][lang]}</span>{' '}<b>{count}</b>
+            </li>
+          ))}
+        </ul>
         <h2>{t.merged}</h2>
         <ol class="cc-pulls">
           {person.list.map(item => (
             <li>
               <a href={pullUrl(repository, item.number)} target="_blank" rel="noopener noreferrer">#{item.number}</a>
               <span class="cc-release" style={`--release:${DOMAINS[item.domain as keyof typeof DOMAINS].color}`}>{item.release}</span>
+              <time datetime={item.date}>{item.date}</time>
               <span>{item.title}</span>
             </li>
           ))}
