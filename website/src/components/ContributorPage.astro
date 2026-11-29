@@ -2,7 +2,7 @@
 import ContributorLayout from '../layouts/ContributorLayout.astro';
 import ContributorTop from './ContributorTop.astro';
 import { contributorLinks } from '../data/contributor-links';
-import { repository, timeline, type Contributor } from '../data/contributors';
+import { eras, repository, timeline, type Contributor } from '../data/contributors';
 import { jsonScript } from '../data/site';
 import { canonicalOrigin } from '../data/site-urls.mjs';
 import {
@@ -20,7 +20,7 @@ const url = new URL(path, canonicalOrigin).href;
 const meta = contributorMeta(person, lang);
 const avatar = `https://avatars.githubusercontent.com/${encodeURIComponent(person.login)}?s=192`;
 const front = frontSvgBody(person, { lang, avatar, animate: true });
-const back = backSvgBody(person, { lang, timeline, site: 'archify.si', path: contributorPath(person.slug, 'en') });
+const back = backSvgBody(person, { lang, timeline, eras, site: 'archify.si', path: contributorPath(person.slug, 'en') });
 const share = `https://x.com/intent/post?text=${encodeURIComponent(shareText(person, lang))}&url=${encodeURIComponent(url)}`;
 const t = zh
   ? { flip: '翻面', flipLabel: `${person.login} 的贡献者卡片，点击翻面`, save: '保存图片', copy: '复制链接', share: '分享到 X', merged: '合并的 PR', modules: '按模块', github: 'GitHub 主页', all: '全部贡献者' }
@@ -68,7 +68,7 @@ const schema = {
         <button class="cc-card" id="cc-card" type="button" aria-pressed="false" aria-label={t.flipLabel}>
           <span class="cc-ground" aria-hidden="true"></span>
           <span class="cc-flip">
-            <span class="cc-face cc-front" id="cc-front"><svg xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${CARD_WIDTH} ${CARD_HEIGHT}`} aria-hidden="true" set:html={front}></svg><span class="cc-foil"></span><span class="cc-glare"></span><span class="cc-sheen"></span></span>
+            <span class="cc-face cc-front" id="cc-front"><svg xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${CARD_WIDTH} ${CARD_HEIGHT}`} aria-hidden="true" set:html={front}></svg><span class="cc-glare"></span><span class="cc-sheen"></span></span>
             <span class="cc-face cc-back" id="cc-back"><svg xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${CARD_WIDTH} ${CARD_HEIGHT}`} aria-hidden="true" set:html={back}></svg><span class="cc-glare"></span><span class="cc-sheen"></span></span>
           </span>
         </button>

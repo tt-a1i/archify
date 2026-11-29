@@ -50,14 +50,9 @@ a { color: inherit; }
 }
 .cc-face.cc-back { transform: rotateY(180deg); }
 .cc-face svg { display: block; width: 100%; height: 100%; }
-.cc-sheen, .cc-glare, .cc-foil { position: absolute; inset: 0; pointer-events: none; }
+.cc-sheen, .cc-glare { position: absolute; inset: 0; pointer-events: none; }
 .cc-sheen { background: radial-gradient(circle at var(--mx) var(--my), rgba(255, 255, 255, .14), rgba(255, 255, 255, 0) 42%); mix-blend-mode: screen; opacity: var(--hover); }
 .cc-glare { background: linear-gradient(105deg, transparent calc(var(--gx) - 24%), rgba(255, 255, 255, .16) var(--gx), transparent calc(var(--gx) + 24%)); mix-blend-mode: screen; opacity: calc(.25 + var(--hover) * .75); }
-.cc-foil {
-  background: conic-gradient(from calc(var(--gx) * 3.6deg) at var(--mx) var(--my), #22D3EE, #A78BFA, #34D399, #FBBF24, #FB7185, #22D3EE);
-  mix-blend-mode: color-dodge; opacity: calc(var(--hover) * .1);
-  -webkit-mask-image: linear-gradient(90deg, transparent 52%, #000 70%); mask-image: linear-gradient(90deg, transparent 52%, #000 70%);
-}
 .cc-hint {
   position: absolute; left: 0; top: 0; z-index: 5; pointer-events: none;
   font: 600 11px/1 var(--mono); letter-spacing: .08em; color: var(--ink);
@@ -66,10 +61,14 @@ a { color: inherit; }
 }
 .cc-stage.is-hovering .cc-hint { opacity: 1; }
 .cc-flow { animation: cc-flow 1.6s linear infinite; }
-@keyframes cc-flow { to { stroke-dashoffset: -20; } }
-.cc-draw { stroke-dasharray: 400; stroke-dashoffset: 400; animation: cc-draw 1.1s cubic-bezier(.3, .7, .2, 1) forwards; }
+@keyframes cc-flow { to { stroke-dashoffset: -29; } }
+/* The reveal runs only once the page renders frames (.cc-animate is added in the
+   first animation frame), so a renderer that never animates still shows the card. */
+.cc-animate .cc-draw { stroke-dasharray: 400; stroke-dashoffset: 400; animation: cc-draw 1.1s cubic-bezier(.3, .7, .2, 1) forwards; }
 @keyframes cc-draw { to { stroke-dashoffset: 0; } }
-.cc-pop { opacity: 0; animation: cc-pop .6s cubic-bezier(.2, .9, .3, 1.2) forwards; transform-box: fill-box; transform-origin: left center; }
+.cc-animate .cc-pop { opacity: 0; animation: cc-pop .6s cubic-bezier(.2, .9, .3, 1.2) forwards; transform-box: fill-box; transform-origin: left center; }
+.cc-pulse { transform-box: fill-box; transform-origin: center; animation: cc-pulse 2.6s cubic-bezier(.2, .6, .3, 1) infinite; }
+@keyframes cc-pulse { 0% { transform: scale(.94); opacity: .9; } 100% { transform: scale(1.35); opacity: 0; } }
 @keyframes cc-pop { from { opacity: 0; transform: translateX(-6px) scale(.96); } to { opacity: 1; transform: none; } }
 
 .cc-actions { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
@@ -129,7 +128,7 @@ a { color: inherit; }
 }
 @media (prefers-reduced-motion: reduce) {
   .cc-flip { transition: none; }
-  .cc-flow, .cc-draw, .cc-pop { animation: none; stroke-dashoffset: 0; opacity: 1; }
+  .cc-flow, .cc-animate .cc-draw, .cc-animate .cc-pop, .cc-pulse { animation: none; stroke-dashoffset: 0; opacity: 1; }
   .cc-tile a { transition: none; }
 }
 @media (hover: none) { .cc-hint { display: none; } }
