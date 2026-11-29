@@ -1522,14 +1522,20 @@ function renderSequence(sequence, { discoverFixes = true } = {}) {
     hasVisibleLegend: result.hasVisibleLegend || result.expectsVisibleLegend,
   });
   addReferenceRepairs(sequence, diagnostics, verifyReference);
-  addCardBackedLabelRepair(sequence, 'participants',
-    diagnostics.filter(({ code }) => code === 'sequence/participant-label-overflow'), {
+  const canProbe = canProbeSceneRepairs(sequence, { template, discoverFixes });
+  let presentationRepaired = canProbe && addPresentationRepair(sequence, diagnostics, result, verifyReference, verifyHeightRepair);
+  if (!presentationRepaired) {
+    addCardBackedLabelRepair(sequence, 'participants',
+      diagnostics.filter(({ code }) => code === 'sequence/participant-label-overflow'), {
+        role: 'participant', verifyReference,
+        fits: (participant, { evidence }) => textUnits(participant.id) * 6.8 <= evidence.availableWidth
+          && minimumNodeTextWidth(participant.id, 8) <= availableNodeTextWidth(brandLabelFitWidth(participant, evidence.participantWidth)),
+      });
+    presentationRepaired = canProbe && addCardBackedSublabelRepair(sequence, 'participants', diagnostics, {
       role: 'participant', verifyReference,
-      fits: (participant, { evidence }) => textUnits(participant.id) * 6.8 <= evidence.availableWidth
-        && minimumNodeTextWidth(participant.id, 8) <= availableNodeTextWidth(brandLabelFitWidth(participant, evidence.participantWidth)),
+      affected: diagnostics.filter(({ code }) => code === 'sequence/participant-sublabel-overflow'),
     });
-  const presentationRepaired = canProbeSceneRepairs(sequence, { template, discoverFixes })
-    && addPresentationRepair(sequence, diagnostics, result, verifyReference, verifyHeightRepair);
+  }
   const messages = asArray(sequence.messages);
   const ids = new Set(asArray(sequence.participants).map(participant => participant.id));
   if (!presentationRepaired && messages.length > 0 && messages.length <= 64
@@ -1560,14 +1566,11 @@ function addPresentationRepair(sequence, diagnostics, result, verifyReference, v
       'If the authored canvas height is flexible, ', verifyHeightRepair)) return true;
   }
 
-  const overflow = diagnostics.filter(({ code }) => code === 'sequence/participant-sublabel-overflow');
-  if (!overflow.length) return false;
-  if (sequence.meta?.column_fit === 'fixed' && tryRepair(overflow, 'optional-column-fit',
-    [{ op: 'replace', path: '/meta/column_fit', value: 'spread' }], 'If the authored column fit is flexible, ')) return true;
-
-  return addCardBackedSublabelRepair(sequence, 'participants', diagnostics, {
-    role: 'participant', verifyReference, affected: overflow,
-  });
+  const overflow = errors.filter(({ code }) =>
+    code === 'sequence/participant-label-overflow' || code === 'sequence/participant-sublabel-overflow');
+  return sequence.meta?.column_fit === 'fixed' && overflow.length > 0
+    && tryRepair(overflow, 'optional-column-fit',
+      [{ op: 'replace', path: '/meta/column_fit', value: 'spread' }], 'If the authored column fit is flexible, ');
 }
 
 function addReferenceRepairs(sequence, diagnostics, verifyReference) {

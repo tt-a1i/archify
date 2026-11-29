@@ -56,6 +56,34 @@ function pipeline() {
   };
 }
 
+test('automatic Showcase fits primary labels within their stages on the first draft', t => {
+  const diagram = {
+    schema_version: 1, diagram_type: 'dataflow',
+    meta: { title: 'Reconciliation', output: 'diagram.html' },
+    stages: ['Input', 'Process', 'Output'].map(label => ({ label })),
+    nodes: [
+      { id: 'input', type: 'backend', label: 'Batch', stage: 0, row: 1 },
+      { id: 'process', type: 'backend', label: 'Customer reconciliation', stage: 1, row: 1 },
+      { id: 'output', type: 'database', label: '客戶交易對帳與後續處理', stage: 2, row: 1 },
+    ],
+    flows: [{ from: 'input', to: 'process', label: 'Load' }, { from: 'process', to: 'output', label: 'Save' }],
+  };
+  const { receipt } = inspect(t, diagram, { quality: 'showcase', withLayout: true });
+  assert.equal(receipt.ok, true, JSON.stringify(receipt.diagnostics));
+  assert.deepEqual(receipt.layout.nodes.map(({ label }) => label), [
+    'Batch', 'Customer reconciliation', '客戶交易對帳與後續處理',
+  ]);
+  const [batch, latin, han] = receipt.layout.nodes;
+  assert.equal(batch.width, 112);
+  assert.ok(latin.width > 112 && latin.width <= 168);
+  assert.ok(han.width > 112 && han.width <= 168);
+
+  diagram.flows[0].fromSide = 'right';
+  const pinned = inspect(t, diagram, { quality: 'showcase' }).receipt;
+  assert.ok(pinned.diagnostics.some(({ code, evidence }) =>
+    code === 'dataflow/node-label-overflow' && evidence.widthPx === 112), JSON.stringify(pinned.diagnostics));
+});
+
 test('automatic dataflow width contains a nearby authored label without moving its pin', t => {
   const diagram = {
     schema_version: 1, diagram_type: 'dataflow',

@@ -501,6 +501,7 @@ const cardBackedSublabelCondition = /^(If readers may find the full (?:participa
 // The authored diagnostic owns the actionable copy of these repairs.
 const presentationRepairConditions = {
   'optional-node-width': /^If the authored node widths are flexible, /u,
+  'optional-node-and-canvas-width': /^If the authored node and canvas widths are flexible, /u,
   'optional-label-segment': /^If the connection label segment is flexible, /u,
   'optional-route-preset': /^If the authored route preset is flexible, /u,
   'optional-viewbox-width': /^If the authored canvas width is flexible, /u,

@@ -1312,6 +1312,32 @@ test('explicit viewBox capacity names the rank and label constraints that requir
   assert.ok(diagnostic.evidence.contributors.includes('edge ab label mask'));
 });
 
+test('Workflow verifies canvas growth without shrinking an authored dimension', t => {
+  const validate = showcase(t, 'workflow');
+  const example = readJson(path.join(skillRoot, 'examples', 'agent-tool-call.workflow.json'));
+  for (const [viewBox, quality, size] of [
+    [[800, 500], 'showcase', [1096, 684]],
+    [[1600, 300], 'standard', [1600, 684]],
+    [[1600, 300], 'showcase', undefined],
+  ]) {
+    const workflow = { ...example, meta: { ...example.meta, viewBox } };
+    const issue = failedDiagnostic(validate(workflow, quality), 'workflow/viewbox-capacity');
+    const repair = issue.evidence.verifiedRepair;
+    if (size) {
+      assert.equal(repair?.kind, 'optional-viewbox-size');
+      assert.deepEqual(repair.changes, [{ op: 'replace', path: '/meta/viewBox', value: size }]);
+    } else {
+      assert.equal(repair?.kind, 'optional-viewbox-removal');
+      assert.deepEqual(repair.changes, [{ op: 'remove', path: '/meta/viewBox' }]);
+      const resized = { ...workflow, meta: { ...workflow.meta, viewBox: [1600, 684] } };
+      failedDiagnostic(validate(resized, quality), 'composition/desktop-readability');
+    }
+    applyRepairChanges(workflow, repair.changes);
+    const retried = validate(workflow, quality);
+    assert.equal(retried.ok, true, JSON.stringify(retried.diagnostics));
+  }
+});
+
 test('explicit viewBox capacity names the rank and authored node widths that require more width', () => {
   const result = compileWorkflow({
     workflow: adjacentWorkflow({

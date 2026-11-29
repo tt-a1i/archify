@@ -93,6 +93,56 @@ test('Sequence prefers spread when it keeps the complete sublabel in place', t =
   assert.ok(diagramCheck(t, 'sequence')(candidate, { legend: true }).includes(`>${detail}</text>`));
 });
 
+test('Sequence prefers spread over cards for fixed-column participant titles', t => {
+  const validate = showcase(t, 'sequence');
+  const check = diagramCheck(t, 'sequence');
+  const label = 'Settlement processor';
+  const sublabel = 'scheduled reconciliation job';
+  for (const withSublabel of [false, true]) {
+    const diagram = twoParticipantSequence({ column_fit: 'fixed' });
+    Object.assign(diagram.participants[0], { label, ...(withSublabel && { sublabel }) });
+    const receipt = validate(diagram);
+    const primary = failedDiagnostic(receipt, 'sequence/participant-label-overflow');
+    assert.equal(primary.evidence.verifiedRepair?.kind, 'optional-column-fit');
+    assert.equal(receipt.diagnostics.filter(({ evidence }) => evidence.verifiedRepair).length, 1);
+    if (withSublabel) {
+      const detail = failedDiagnostic(receipt, 'sequence/participant-sublabel-overflow');
+      assert.equal(detail.evidence.verifiedRepairAt, primary.subject.path);
+    }
+    const changes = primary.evidence.verifiedRepair.changes;
+    assert.deepEqual(changes, [{ op: 'replace', path: '/meta/column_fit', value: 'spread' }]);
+    const candidate = structuredClone(diagram);
+    applyRepairChanges(candidate, changes);
+    assert.equal(validate(candidate).ok, true);
+    const html = check(candidate, { legend: true });
+    assert.ok(html.includes(`>${label}</text>`));
+    if (withSublabel) assert.ok(html.includes(`>${sublabel}</text>`));
+  }
+
+  const blocked = twoParticipantSequence({ column_fit: 'fixed' });
+  blocked.participants[0].label = label;
+  blocked.messages[0].to = 'api';
+  const issue = failedDiagnostic(validate(blocked), 'sequence/participant-label-overflow');
+  assert.equal(issue.evidence.verifiedRepair, undefined);
+
+  const oversized = twoParticipantSequence({ column_fit: 'fixed' });
+  oversized.participants[0].label = 'A'.repeat(87);
+  const fallback = failedDiagnostic(validate(oversized), 'sequence/participant-label-overflow').evidence.verifiedRepair;
+  assert.equal(fallback?.kind, 'optional-card-backed-label');
+  applyRepairChanges(oversized, fallback.changes);
+  assert.equal(validate(oversized).ok, true);
+
+  const branded = twoParticipantSequence({ column_fit: 'fixed' });
+  Object.assign(branded.participants[0], { brand: 'github', label: 'GitHub actions', sublabel });
+  const brandedReceipt = validate(branded);
+  const brandedPrimary = failedDiagnostic(brandedReceipt, 'sequence/participant-label-overflow');
+  const brandedSibling = failedDiagnostic(brandedReceipt, 'sequence/participant-sublabel-overflow');
+  assert.equal(brandedPrimary.evidence.verifiedRepair?.kind, 'optional-column-fit');
+  assert.equal(brandedSibling.evidence.verifiedRepairAt, brandedPrimary.subject.path);
+  applyRepairChanges(branded, brandedPrimary.evidence.verifiedRepair.changes);
+  assert.equal(validate(branded).ok, true);
+});
+
 test('Sequence offers an exact detail card only for an unambiguous participant label', t => {
   const validate = showcase(t, 'sequence');
   const diagram = twoParticipantSequence({ column_fit: 'fixed' });

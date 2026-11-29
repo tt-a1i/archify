@@ -6575,6 +6575,15 @@ function addVerifiedWorkflowPresentationRepair(result, options) {
     return true;
   }
 
+  const [error] = errors;
+  if (errors.length === 1 && error.code === 'workflow/viewbox-capacity' && Array.isArray(workflow.meta?.viewBox)) {
+    const value = workflow.meta.viewBox.map((dim, index) => Math.max(dim, error.evidence.requiredViewBox[index]));
+    if (!offer('optional-viewbox-size', [{ op: 'replace', path: '/meta/viewBox', value }], 'If the canvas can grow, ')) {
+      offer('optional-viewbox-removal', [{ op: 'remove', path: '/meta/viewBox' }], 'If the canvas dimensions can change, ');
+    }
+    return;
+  }
+
   const nodeList = asArray(workflow.nodes);
   const nodeIds = nodeList.map(node => node?.id);
   const duplicateNodes = new Set(nodeIds).size !== nodeIds.length;
@@ -6609,7 +6618,6 @@ function addVerifiedWorkflowPresentationRepair(result, options) {
     return;
   }
 
-  const [error] = errors;
   if (errors.length !== 1 || error.code !== 'workflow/route-preset-conflict') return;
   const { subject: { path }, evidence: { invariant, points } } = error;
   const edge = workflow.edges[Number(path.split('/')[2])];

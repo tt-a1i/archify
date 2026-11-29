@@ -96,6 +96,7 @@ function measureDataflow(dataflow, qualityProfile) {
   const automaticShowcase = qualityProfile === 'showcase'
     && dataflow.meta?.viewBox === undefined
     && !asArray(dataflow.nodes).some(node => node.width !== undefined);
+  const unpinnedFlows = automaticShowcase && !asArray(dataflow.flows).some(hasPinnedFlowGeometry);
   const stageRight = stageX(asArray(dataflow.stages).length - 1) + layout.stageW / 2;
   const nodeRights = asArray(dataflow.nodes).map(node =>
     stageX(node.stage) + (node.width || layout.nodeW) / 2).filter(Number.isFinite);
@@ -112,9 +113,11 @@ function measureDataflow(dataflow, qualityProfile) {
     // Expand only automatic showcase widths, within the stage and canvas.
     const contextWidth = Math.max(0, ...[node.sublabel, node.tag].map(text =>
       text ? minimumNodeTextWidth(text, Math.max(7, contextFontMinimum)) + 8 : 0));
+    const maxAutoWidth = Math.min(layout.stageW, (cx - 24) * 2, (initialViewBox[0] - 24 - cx) * 2);
+    const requiredLabel = unpinnedFlows && !node.brand ? Math.ceil(textUnits(node.label) * 6.2 - 6) : 0;
+    const labelWidth = unpinnedFlows && !node.brand && requiredLabel <= maxAutoWidth ? requiredLabel : 0;
     const width = node.width || (automaticShowcase
-      ? Math.max(layout.nodeW, Math.min(layout.stageW,
-        (cx - 24) * 2, (initialViewBox[0] - 24 - cx) * 2, Math.ceil(contextWidth)))
+      ? Math.max(layout.nodeW, labelWidth, Math.min(maxAutoWidth, Math.ceil(contextWidth)))
       : layout.nodeW);
     const { y, height } = stageRowBounds(node, row);
     return { ...node, row, width, height, cx, cy: y + height / 2, x: cx - width / 2, y };
@@ -329,6 +332,9 @@ function addPresentationRepair(error, options) {
   const widthProblems = diagnostics.filter(({ code }) => NODE_WIDTH_CODES.has(code));
   const stageProblem = diagnostics.find(({ code }) => code === STAGE_WIDTH_CODE);
   if (!widthProblems.length && !stageProblem) return;
+  const errors = diagnostics.filter(({ severity }) => severity === 'error');
+  const isHorizontalOverflow = ({ code, evidence }) =>
+    code === HORIZONTAL_BOUNDS_CODE && evidence.requiredViewBoxWidthPx;
   const baseline = error.measureNodeEditGeometry();
 
   function verify(changes, onViewportHeightIssue) {
@@ -352,6 +358,19 @@ function addPresentationRepair(error, options) {
     }
   }
 
+  function verifyCanvasWidth(floor, widthEdits = []) {
+    const [, height] = dataflow.meta.viewBox;
+    const edit = width => [...widthEdits, { op: 'replace', path: '/meta/viewBox', value: [width, height] }];
+    let sawViewportHeightIssue = false;
+    const changes = edit(floor);
+    if (verify(changes, () => { sawViewportHeightIssue = true; })) return changes;
+    if (qualityProfile !== 'showcase' || !sawViewportHeightIssue) return;
+    const wider = Math.max(floor, Math.ceil(DECLARED_WIDE_READER_RATIO * height));
+    if (wider === floor) return;
+    const retry = edit(wider);
+    if (verify(retry)) return retry;
+  }
+
   const widths = new Map();
   for (const { subject, evidence } of widthProblems) {
     const index = Number(subject.path.split('/')[2]);
@@ -359,10 +378,11 @@ function addPresentationRepair(error, options) {
     widths.set(index, Math.max(widths.get(index) ?? 0, required));
   }
   if (widths.size && widths.size <= 8) {
-    const changes = [...widths].map(([index, value]) => ({
+    const changes = [...widths].sort(([a], [b]) => a - b).map(([index, value]) => ({
       op: dataflow.nodes[index].width === undefined ? 'add' : 'replace', path: `/nodes/${index}/width`, value,
     }));
-    if (verify(changes)) {
+    let widthSawViewportIssue = false;
+    if (!stageProblem && verify(changes, () => { widthSawViewportIssue = true; })) {
       const singleBrand = changes.length === 1 && changes[0].op === 'replace'
         ? widthProblems.find(({ code }) => code === 'layout/brand-top-rail') : undefined;
       addVerifiedSceneRepair(dataflow, diagnostics, {
@@ -373,9 +393,28 @@ function addPresentationRepair(error, options) {
       if (singleBrand) singleBrand.supportedFixes = [`set ${changes[0].path} to ${changes[0].value}`];
       return;
     }
+    if (Array.isArray(dataflow.meta?.viewBox) && errors.every(diagnostic =>
+      widthProblems.includes(diagnostic) || diagnostic === stageProblem || isHorizontalOverflow(diagnostic))) {
+      const [oldWidth, height] = dataflow.meta.viewBox;
+      const horizontalFloors = errors.filter(isHorizontalOverflow).map(({ evidence }) => evidence.requiredViewBoxWidthPx);
+      const canvasFloor = Math.max(oldWidth, stageProblem?.evidence.requiredWidthPx ?? 0,
+        ...horizontalFloors,
+        ...[...widths].map(([index, width]) => Math.ceil(stageX(dataflow.nodes[index].stage) + width / 2 + 24)),
+        widthSawViewportIssue && qualityProfile === 'showcase' ? Math.ceil(DECLARED_WIDE_READER_RATIO * height) : 0);
+      if (canvasFloor > oldWidth) {
+        const combined = verifyCanvasWidth(canvasFloor, changes);
+        if (combined) {
+          addVerifiedSceneRepair(dataflow, diagnostics, {
+            affected: errors, primary: stageProblem ?? widthProblems[0],
+            kind: 'optional-node-and-canvas-width', changes: combined,
+            condition: 'If the authored node and canvas widths are flexible, ',
+          });
+          return;
+        }
+      }
+    }
   }
 
-  const errors = diagnostics.filter(({ severity }) => severity === 'error');
   if (errors.length && errors.every(({ code }) => code === 'dataflow/node-label-overflow')) {
     addCardBackedLabelRepair(dataflow, 'nodes', errors, {
       role: 'node', fits: () => true, verifyReference: changes => verify(changes),
@@ -387,20 +426,10 @@ function addPresentationRepair(error, options) {
   }
 
   if (!stageProblem || !Array.isArray(dataflow.meta?.viewBox)) return;
-  const [, height] = dataflow.meta.viewBox;
-  const floor = stageProblem.evidence.requiredWidthPx;
-  const wider = Math.max(floor, Math.ceil(DECLARED_WIDE_READER_RATIO * height));
-  const edit = width => [{ op: 'replace', path: '/meta/viewBox', value: [width, height] }];
-  let sawViewportHeightIssue = false;
-  let changes = edit(floor);
-  if (!verify(changes, () => { sawViewportHeightIssue = true; })) {
-    if (qualityProfile !== 'showcase' || !sawViewportHeightIssue || wider === floor) return;
-    changes = edit(wider);
-    if (!verify(changes)) return;
-  }
+  const changes = verifyCanvasWidth(stageProblem.evidence.requiredWidthPx);
+  if (!changes) return;
   addVerifiedSceneRepair(dataflow, diagnostics, {
-    affected: diagnostics.filter(diagnostic => diagnostic === stageProblem
-      || (diagnostic.code === HORIZONTAL_BOUNDS_CODE && diagnostic.evidence.requiredViewBoxWidthPx)),
+    affected: diagnostics.filter(diagnostic => diagnostic === stageProblem || isHorizontalOverflow(diagnostic)),
     primary: stageProblem, kind: 'optional-viewbox-width', changes, condition: 'If the authored canvas width is flexible, ',
   });
 }

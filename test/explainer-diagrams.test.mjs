@@ -540,6 +540,79 @@ function applyNativeChanges(document, changes) {
   return edited;
 }
 
+test('native canvas repairs for Dataflow, Workflow and Tree target the owning Explainer source', async t => {
+  const baseDir = fs.mkdtempSync(path.join(os.tmpdir(), 'explainer-canvas-ownership-'));
+  t.after(() => fs.rmSync(baseDir, { recursive: true, force: true }));
+  const options = { baseDir, sourcePath: path.join(baseDir, 'explainer.json'), quality: 'showcase' };
+  const workflow = JSON.parse(fs.readFileSync(path.join(root, 'archify/examples/agent-tool-call.workflow.json'), 'utf8'));
+  workflow.meta.viewBox = [800, 500];
+  const dataflow = {
+    schema_version: 1, diagram_type: 'dataflow', meta: { title: 'Record flow', output: 'flow.html', viewBox: [540, 400] },
+    stages: ['Source', 'Transform', 'Store'].map(label => ({ label })),
+    nodes: ['source', 'transform', 'store'].map((id, stage) => ({ id, label: id, type: 'backend', stage, row: 1 })),
+    flows: [{ from: 'source', to: 'transform', label: 'Load' }, { from: 'transform', to: 'store', label: 'Save' }],
+  };
+  Object.assign(dataflow.nodes[1], { width: 64, label: 'Transformation' });
+  const tree = {
+    schema_version: 1, diagram_type: 'tree', meta: { title: 'Tree', output: 'tree.html', viewBox: [910, 240] },
+    layout: { direction: 'right' },
+    nodes: Array.from({ length: 12 }, (_, index) => ({
+      id: `step-${index}`, label: `Step ${index + 1}`, ...(index && { parent: `step-${index - 1}` }),
+    })),
+  };
+  for (const [spec, code, kind, expected] of [
+    [dataflow, 'dataflow/stage-canvas-width', 'optional-node-and-canvas-width', [
+      { op: 'replace', path: '/nodes/1/width', value: 81 },
+      { op: 'replace', path: '/meta/viewBox', value: [638, 400] },
+    ]],
+    [workflow, 'workflow/viewbox-capacity', 'optional-viewbox-size', [
+      { op: 'replace', path: '/meta/viewBox', value: [1096, 684] },
+    ]],
+    [tree, 'tree/canvas-overflow', 'optional-viewbox-removal', [{ op: 'remove', path: '/meta/viewBox' }]],
+  ]) {
+    const type = spec.diagram_type;
+    const input = path.join(baseDir, `${type}.json`);
+    for (const external of [false, true]) {
+      if (external) fs.writeFileSync(input, JSON.stringify(spec));
+      const block = external
+        ? { id: type, type: 'diagram', diagramType: type, source: path.basename(input) }
+        : blockOf(type, spec);
+      const document = documentOf([block]);
+      const prefix = external ? '' : '/panels/0/blocks/0/spec';
+      const owner = external ? input : options.sourcePath;
+      let changes;
+      await assert.rejects(prepareExplainerDiagrams(document, options), error => {
+        const diagnostics = error.archifyDiagnostics;
+        const primaries = diagnostics.filter(({ evidence }) => evidence.verifiedRepair);
+        assert.equal(primaries.length, 1, JSON.stringify(diagnostics));
+        const [primary] = primaries;
+        assert.equal(primary.evidence.native.code, code);
+        assert.equal(primary.subject.input, owner);
+        assert.equal(primary.subject.path, prefix + '/meta/viewBox');
+        assert.equal(primary.evidence.verifiedRepair.kind, kind);
+        changes = primary.evidence.verifiedRepair.changes;
+        assert.deepEqual(changes, expected.map(edit => ({ ...edit, path: prefix + edit.path })));
+        for (const diagnostic of diagnostics) {
+          const { evidence: { native, verifiedRepairAt }, subject } = diagnostic;
+          assert.equal(subject.input, owner);
+          assert.equal(native.evidence.verifiedRepair, undefined);
+          assert.equal(native.evidence.verifiedRepairAt, undefined);
+          assert.equal(native.evidence.verifiedRepairIndex, undefined);
+          if (diagnostic !== primary) {
+            assert.equal(verifiedRepairAt, primary.subject.path);
+            assert.ok(diagnostic.supportedFixes[0].includes(primary.subject.path));
+          }
+        }
+        for (const edit of changes) assert.ok(primary.supportedFixes[0].includes(edit.path), primary.supportedFixes[0]);
+        return true;
+      });
+      if (external) fs.writeFileSync(input, JSON.stringify(applyNativeChanges(spec, changes)));
+      const retried = await prepareExplainerDiagrams(external ? document : applyNativeChanges(document, changes), options);
+      assert.equal(retried.diagrams[type].checks.check.ok, true);
+    }
+  }
+});
+
 test('inline presentation repairs rebase add, remove and replace operations without editing quoted text', async () => {
   const dataflow = {
     schema_version: 1, diagram_type: 'dataflow', meta: { title: 'Record flow', output: 'flow.html' },

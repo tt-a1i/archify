@@ -537,10 +537,11 @@ export function compileTree(tree, {
         ? [`Set /meta/viewBox to ${JSON.stringify(candidate)} if the canvas can grow. This keeps the authored layout and fits every node.`]
         : [];
       const autoPlacement = chooseTreePlacement();
-      if (autoPlacement.viewBox.every(Number.isFinite)
+      const fitsAuto = autoPlacement.viewBox.every(Number.isFinite)
+        && autoPlacement.all.every(node => fitsCanvas(node, autoPlacement.viewBox));
+      if (fitsAuto
           && (!showcase || meetsDesktopReadabilityFloor(autoPlacement.viewBox, minimumFont, READER_MIN_TEXT))
-          && autoPlacement.viewBox[0] - layout.margin * 2 >= legend.minWidth
-          && autoPlacement.all.every(node => fitsCanvas(node, autoPlacement.viewBox))) {
+          && autoPlacement.viewBox[0] - layout.margin * 2 >= legend.minWidth) {
         fixes.push('Remove /meta/viewBox to let the renderer fit the tree if the canvas dimensions may change.');
       }
       const message = `Tree nodes ${outside.map((node) => `"${node.id}"`).join(', ')} lie outside the authored meta.viewBox ${viewBox.join('x')}.`
@@ -551,13 +552,16 @@ export function compileTree(tree, {
         evidence: { nodes: outside.map((node) => node.id), viewBox, ...(fitsResize ? { containingViewBox: candidate } : {}) },
         supportedFixes: fixes,
       }];
-      if (fitsResize && discoverFixes) {
-        const changes = [{ op: 'replace', path: '/meta/viewBox', value: candidate }];
+      if (discoverFixes) {
         const probe = referenceProbe(tree, 'nodes', compileTree, {
           template, sourceEvidence, qualityProfile, discoverFixes, hasVisibleLegend: legendEntries.length > 0,
         });
-        if (probe(changes, applyRepairChanges)) {
-          addVerifiedSceneRepair(tree, diagnostics, { kind: 'optional-viewbox-size', changes, condition: 'If the canvas can grow, ' });
+        const resize = [{ op: 'replace', path: '/meta/viewBox', value: candidate }];
+        const remove = [{ op: 'remove', path: '/meta/viewBox' }];
+        if (fitsResize && probe(resize, applyRepairChanges)) {
+          addVerifiedSceneRepair(tree, diagnostics, { kind: 'optional-viewbox-size', changes: resize, condition: 'If the canvas can grow, ' });
+        } else if (fitsAuto && probe(remove, applyRepairChanges)) {
+          addVerifiedSceneRepair(tree, diagnostics, { kind: 'optional-viewbox-removal', changes: remove, condition: 'If the canvas dimensions can change, ' });
         }
       }
       throwDiagnosticError(message, diagnostics);

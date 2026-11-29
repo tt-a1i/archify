@@ -80,6 +80,82 @@ test('Dataflow verifies width alone for an authored canvas and checks showcase h
   }
 });
 
+test('Dataflow verifies node and canvas widths together, including the Showcase height retry', t => {
+  const validate = showcase(t, 'dataflow');
+  for (const height of [400, 490]) {
+    const diagram = { ...threeStageFlow(), meta: { viewBox: [540, height] } };
+    Object.assign(diagram.nodes[1], { width: 64, label: 'Transformation' });
+    const receipt = validate(diagram);
+    const stage = failedDiagnostic(receipt, 'dataflow/stage-canvas-width');
+    const repair = stage.evidence.verifiedRepair;
+    assert.equal(repair?.kind, 'optional-node-and-canvas-width');
+    assert.equal(receipt.diagnostics.filter(({ evidence }) => evidence.verifiedRepair).length, 1);
+    const [nodeEdit, canvasEdit] = repair.changes;
+    const floor = stage.evidence.requiredWidthPx;
+    assert.deepEqual(nodeEdit, { op: 'replace', path: '/nodes/1/width', value: 81 });
+    assert.deepEqual([canvasEdit.op, canvasEdit.path, canvasEdit.value[1]], ['replace', '/meta/viewBox', height]);
+    if (height === 400) assert.equal(canvasEdit.value[0], floor);
+    else assert.ok(canvasEdit.value[0] > floor);
+    for (const issue of receipt.diagnostics.filter(issue => issue !== stage && issue.severity === 'error')) {
+      assert.equal(issue.evidence.verifiedRepairAt, stage.subject.path);
+    }
+    const candidate = structuredClone(diagram);
+    applyRepairChanges(candidate, repair.changes);
+    assert.equal(validate(candidate).ok, true);
+
+    diagram.nodes[1].height = 450;
+    const blocked = validate(diagram);
+    failedDiagnostic(blocked, 'dataflow/node-below-area');
+    assert.ok(blocked.diagnostics.every(({ evidence }) => !evidence.verifiedRepair));
+  }
+});
+
+test('Dataflow grows a canvas that would clip a widened rightmost node', t => {
+  const validate = showcase(t, 'dataflow');
+  const diagram = { ...threeStageFlow(), meta: { viewBox: [638, 400] } };
+  Object.assign(diagram.nodes[2], { width: 64, label: 'Quarterly customer reconciliation' });
+  const receipt = validate(diagram);
+  const issue = failedDiagnostic(receipt, 'dataflow/node-label-overflow');
+  assert.ok(receipt.diagnostics.every(({ code }) => code !== 'dataflow/stage-canvas-width'));
+  const repair = issue.evidence.verifiedRepair;
+  assert.equal(repair?.kind, 'optional-node-and-canvas-width');
+  assert.deepEqual(repair.changes, [
+    { op: 'replace', path: '/nodes/2/width', value: 199 },
+    { op: 'replace', path: '/meta/viewBox', value: [654, 400] },
+  ]);
+  applyRepairChanges(diagram, repair.changes);
+  assert.equal(validate(diagram).ok, true);
+
+  const alreadyClippedRight = { ...threeStageFlow(), meta: { viewBox: [638, 400] } };
+  Object.assign(alreadyClippedRight.nodes[1], { width: 64, label: 'Transformation' });
+  alreadyClippedRight.nodes[2].width = 200;
+  const clippedReceipt = validate(alreadyClippedRight);
+  const clippedPrimary = failedDiagnostic(clippedReceipt, 'dataflow/node-label-overflow');
+  assert.equal(clippedPrimary.evidence.verifiedRepair?.kind, 'optional-node-and-canvas-width');
+  applyRepairChanges(alreadyClippedRight, clippedPrimary.evidence.verifiedRepair.changes);
+  assert.equal(validate(alreadyClippedRight).ok, true);
+
+  const heightBound = { ...threeStageFlow(), meta: { viewBox: [638, 490] } };
+  Object.assign(heightBound.nodes[1], { width: 64, label: 'Transformation' });
+  const heightIssue = failedDiagnostic(validate(heightBound), 'dataflow/node-label-overflow');
+  assert.equal(heightIssue.evidence.verifiedRepair?.kind, 'optional-node-and-canvas-width');
+  applyRepairChanges(heightBound, heightIssue.evidence.verifiedRepair.changes);
+  assert.equal(validate(heightBound).ok, true);
+});
+
+test('Dataflow keeps the default width for a primary label that cannot fit its stage', t => {
+  const validate = showcase(t, 'dataflow');
+  const diagram = threeStageFlow();
+  const label = 'A'.repeat(84);
+  diagram.nodes[1].label = label;
+  const issue = failedDiagnostic(validate(diagram), 'dataflow/node-label-overflow');
+  assert.equal(issue.evidence.widthPx, 112);
+  assert.equal(issue.evidence.verifiedRepair?.kind, 'optional-card-backed-label');
+  applyRepairChanges(diagram, issue.evidence.verifiedRepair.changes);
+  assert.deepEqual(diagram.cards[0].items, [label]);
+  assert.equal(validate(diagram).ok, true);
+});
+
 test('Dataflow keeps width first, then verifies lossless card fallbacks for node text', t => {
   const validate = showcase(t, 'dataflow');
   for (const field of ['label', 'sublabel']) {
