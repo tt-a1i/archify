@@ -43,13 +43,26 @@ test('standalone workbench keeps Atlas alongside evidence, both locales/themes a
   })`);
   const viewport = (width, height) => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
   const motion = value => send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] });
-  const point = selector => run(`(() => {
+  const point = selector => run(`new Promise((resolve, reject) => {
     const node = document.querySelector(${JSON.stringify(selector)});
     node.scrollIntoView({ block: 'nearest' });
-    const r = node.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`);
+    const deadline = Date.now() + 4000;
+    let previous, stableSince = 0;
+    // Back transitions reveal a different scrollable panel; allow its layout
+    // to settle without delaying the other controls in the workflow.
+    const settleMs = /(?:source-back|#bauify-detail \.back)$/.test(${JSON.stringify(selector)}) ? 250 : 0;
+    function poll() {
+      const r = node.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      const hit = document.elementFromPoint(x, y), valid = r.width > 0 && r.height > 0 && node.contains(hit);
+      if (!valid || !previous || previous.x !== x || previous.y !== y) stableSince = Date.now();
+      else if (Date.now() - stableSince >= settleMs) return resolve({ x, y });
+      if (Date.now() >= deadline) return reject(new Error('Target is not stable and clickable: ' + ${JSON.stringify(selector)}));
+      previous = { x, y }; requestAnimationFrame(poll);
+    }
+    requestAnimationFrame(poll);
+  })`);
   const clickAt = async p => {
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...p });
     for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...p, button: 'left', clickCount: 1 });
   };
   const click = async selector => clickAt(await point(selector));
@@ -130,16 +143,16 @@ test('standalone workbench keeps Atlas alongside evidence, both locales/themes a
     assert.equal(await run("document.activeElement.selectionStart === 0 && document.activeElement.selectionEnd === window.__copied.length"), true);
     await run("document.querySelector('.priority-card .ai-task').open = false; document.getElementById('bauify-overview').scrollTop = 0");
 
-    // Each locale/theme iteration verifies a return to an empty Atlas, rather
-    // than inheriting the selection left by the preceding iteration.
-    await run("document.querySelector('#bauify-atlas .atlas-clear').click()");
-    await run(`(() => { const atlas = window.__archifyAtlas, original = atlas.saveSelection; window.__atlasSaved = []; atlas.saveSelection = function (...args) { const value = original.apply(this, args); window.__atlasSaved.push(value); return value; }; })()`);
-    assert.equal(await run(selectedFinding + " || ''"), '', 'the Atlas is clear before opening the overview finding');
     const id = await run("document.querySelector('.priority-card [data-finding]').dataset.finding");
     await click(priority);
     assert.equal(await run(selectedFinding), id);
     assert.match(await run(`document.querySelector('${details} .finding-location').innerText`), /packages\/domain-\d+\/src\/index\.ts:\d+/);
     assert.match(await run(`document.querySelector('${details} .level').innerText`), /domain-\d+/);
+    await click(`${details} .back`);
+    await wait("!document.getElementById('bauify-overview').hidden && document.getElementById('bauify-detail').hidden", 'Back did not return the reader to overview');
+    assert.equal(await run(selectedFinding), '', 'returning directly to the overview restores its initial selection');
+    assert.equal(await run("!document.querySelector('.atlas-selection .selected')"), true);
+    await click(priority);
     await click('.atlas-evidence');
     assert.equal(await run("!document.getElementById('bauify-detail').hidden && !document.getElementById('bauify-atlas').hidden"), true);
     const selected = atlas.findings.find(f => f.id === id);
@@ -154,9 +167,9 @@ test('standalone workbench keeps Atlas alongside evidence, both locales/themes a
       && ${readerWidthSettled}`, 'finding reader did not return from source');
     assert.equal(await run(selectedFinding), id, 'returning from source keeps the detail selected');
     await click(`${details} .back`);
-    assert.equal(await run("document.getElementById('bauify-overview').hidden"), false, 'Back opens the overview');
-    assert.equal(await run(selectedFinding), '', 'returning to the overview restores no selection; saved Atlas state: ' + JSON.stringify(await run('window.__atlasSaved')));
-    assert.equal(await run("!document.querySelector('.atlas-selection .selected')"), true);
+    await wait("!document.getElementById('bauify-overview').hidden && document.getElementById('bauify-detail').hidden", 'Back did not return the reader to overview');
+    assert.equal(await run(selectedFinding), id, 'the explicit Atlas opener replaces the earlier overview return context');
+    assert.equal(await run("Boolean(document.querySelector('.atlas-selection .selected'))"), true);
 
     // Selecting a captured file replaces a prior finding, and module/clear
     // selections replace that file. Protect the actual browser transitions.
@@ -226,7 +239,10 @@ test('standalone workbench keeps Atlas alongside evidence, both locales/themes a
     await run("const group = document.querySelector('.atlas-side details[data-group]'); group.open = true");
     const readSide = () => run(`({ scroll: document.querySelector('.atlas-side').scrollTop, modules: document.querySelector('${list}').scrollTop, groups: Array.from(document.querySelectorAll('.atlas-side details[data-group][open]'), e => e.dataset.group) })`);
     const sideBefore = await readSide();
+    await run(`document.querySelector(${JSON.stringify(priority)}).scrollIntoView({ block: 'nearest' })`);
+    await wait(`(() => { const el = document.querySelector(${JSON.stringify(priority)}), r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return hit && el.contains(hit); })()`, 'overview finding is not clickable');
     await click(priority);
+    await wait(`${selectedFinding} === ${JSON.stringify(id)}`, 'overview finding did not select on the map');
     assert.equal(await run(selectedFinding), id);
     await click(`${details} .close`);
     await wait(drawSettled, 'restored sector zoom did not settle');

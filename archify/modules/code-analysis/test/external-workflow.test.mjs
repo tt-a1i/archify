@@ -115,7 +115,13 @@ test('external workflow: incomplete TypeScript projects still produce a new-only
   fs.writeFileSync(path.join(website, 'entry.ts'), 'export const unavailable = 1;\n');
   f.config.include = ['src/**/*.ts', 'website/**/*.ts'];
   write(f.configFile, f.config);
+  const packageDir = path.join(website, 'node_modules', 'shared-config');
+  fs.mkdirSync(packageDir, { recursive: true });
+  write(path.join(packageDir, 'package.json'), { name: 'shared-config', version: '1.0.0' });
+  write(path.join(packageDir, 'strict.json'), { compilerOptions: { strict: true } });
+  fs.writeFileSync(path.join(website, 'entry.ts'), "import '../src/main'; export const unavailable = 1;\n");
   await f.prepareComparison();
+  fs.rmSync(packageDir, { recursive: true });
   const out = path.join(f.dir, 'partial-comparison');
   const result = f.check(['--compare', path.join(f.out, 'findings.json'), '--new-only', '--fail-on', 'never', '--out', out]);
   assert.equal(result.status, 'incomplete');

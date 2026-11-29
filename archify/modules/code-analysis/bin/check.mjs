@@ -151,7 +151,7 @@ async function finishCheck({ root, out, options, irDoc, mapDoc, baselineFile, ex
   const { reviewFindings, isOpen } = await import('../lib/review.mjs');
   const { buildOverview, findingWhere } = await import('../overlay/overview.mjs');
   const { alignDiagram, findingModules } = await import('../overlay/inject.mjs');
-  const gateFile = out && options['--new-only'] && !options['--compare'] ? path.join(out, 'gate-findings.json') : null;
+  const gateFile = out && options['--new-only'] ? path.join(out, 'gate-findings.json') : null;
   const pendingGate = gateFile ? gateFile + '.pending' : null;
   let previous = explicitPrevious;
   if (!previous && out && !options['--compare']) {
@@ -162,7 +162,8 @@ async function finishCheck({ root, out, options, irDoc, mapDoc, baselineFile, ex
   const review = reviewFindings(findings.diagnostics, { baseline: loadBaseline(baselineFile), previous, analysis: findings.analysis, files: [...facts.files, ...(findings.externalEvidence || [])].map((f) => f.path) });
   if (options['--new-only'] && review.comparison && (findings.analysis.external?.length || previous?.analysis?.external?.length)
     && review.comparison.comparable !== true
-    && review.comparison.reasons.some(reason => reason.code !== 'typescript-project-coverage-incomplete')) {
+    && review.comparison.reasons.some(reason => reason.code !== 'typescript-project-coverage-incomplete'
+      && !(reason.code === 'typescript-project-scope-changed' && (facts.languageScope?.unavailableProjects?.length || previous?.analysis?.coverage?.unavailableTypeScriptFiles)))) {
     fail('external/comparison-unverified', 'New-only gating requires comparable external reports.', { evidence: { reasons: review.comparison.reasons }, supportedFixes: ['provide matching tool versions, rule configuration, complete scan scope and source-bound reports', 'run a full check without --new-only to inspect the available diagnostics'] });
   }
   const run = { rules: findings.rules, suppressed: config.ignore || [], exclude: config.exclude || [], otherLanguages, boundaries: config.boundaries || null, duplicates: findings.analysis?.duplicates || null, external: findings.analysis?.external || [], review };
@@ -260,7 +261,7 @@ async function finishCheck({ root, out, options, irDoc, mapDoc, baselineFile, ex
     const files = documents.map(([name, doc]) => [`${name}.json`, stableJson(doc)]);
     const promotionGate = out && newOnly ? path.join(out, 'gate-findings.json') : null;
     const gateExists = promotionGate && outputEntry(promotionGate);
-    let nextGate = gateFile && !gateExists && previous && !previous.analysis?.coverage?.unavailableTypeScriptFiles ? previous : null;
+    let nextGate = gateFile && !gateExists && previous && eligibleComparison && !previous.analysis?.coverage?.unavailableTypeScriptFiles ? previous : null;
     if (promotionGate && eligibleComparison && !incomplete && failOn !== 'never' && !failing.length) nextGate = findings;
     if (nextGate) files.unshift(['gate-findings.json', stableJson(nextGate)]);
     else if (gateFile && !gateExists) files.unshift(['gate-findings.json.pending', 'No complete passing gate comparator yet.\n']);
