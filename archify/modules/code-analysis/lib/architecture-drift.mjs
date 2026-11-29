@@ -2,6 +2,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fail } from '../core/index.mjs';
 import { resolveMapping } from './diagram-mapping.mjs';
+import { skippedDriftDirectory } from './drift-capture.mjs';
 
 export const DRIFT_EVIDENCE_LIMIT = 8;
 const order = (a, b) => a < b ? -1 : a > b ? 1 : 0;
@@ -101,13 +102,18 @@ const empty = () => ({ count: 0, locations: [] });
 const differs = (a = new Set(), b = new Set()) => a.size !== b.size || [...a].some(x => !b.has(x));
 
 export function compareArchitectureDrift({ base, head, ir, map, pins, inputs, locale }) {
-  const left = project(base, ir, map), right = project(head, ir, map);
+  // A lookup on either side can depend on an omitted entry on the other side.
+  const resolutionInput = file => base.resolutionInputs.has(file) || head.resolutionInputs.has(file);
+  const retainOmissions = capture => new Map([...capture.omitted].filter(([file]) =>
+    !skippedDriftDirectory(file.split('/')) || resolutionInput(file)));
+  const left = project({ ...base, omitted: retainOmissions(base) }, ir, map);
+  const right = project({ ...head, omitted: retainOmissions(head) }, ir, map);
   const declared = new Set(ir.connections.map(e => pair(e.from, e.to)));
   const changedOmissions = [...new Set([...left.omitted.keys(), ...right.omitted.keys()])].filter(file => left.omitted.get(file) !== right.omitted.get(file));
   // Omitted manifests and configs can affect imports across component boundaries.
   const resolutionOmitted = changedOmissions.some(file =>
     ['package.json', 'tsconfig.json', 'jsconfig.json'].includes(path.posix.basename(file)) ||
-    base.resolutionInputs.has(file) || head.resolutionInputs.has(file));
+    resolutionInput(file));
   // Files read for resolution can differ naturally as imports move. A
   // different value for a shared resolution input makes absence ambiguous.
   const resolutionChanged = [...base.resolutionInputs].some(([file, digest]) =>

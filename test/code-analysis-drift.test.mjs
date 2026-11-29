@@ -251,6 +251,52 @@ test('pinned review treats a removed package manifest symlink outside the edge a
   assert.ok(edge.reasons.includes('skipped-tree-entries-changed'));
 });
 
+test('pinned drift retains a skipped package manifest reached through tsconfig paths', t => {
+  const f = driftFixture(t);
+  const git = (...args) => {
+    const result = spawnSync('git', ['-C', f.repo, ...args], { encoding: 'utf8', windowsHide: true });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  const link = 'node_modules/vendor/package.json';
+  const target = path.join(f.dir, 'manifest-link');
+  fs.writeFileSync(target, '../../src/db/manifest.json');
+  const oid = git('hash-object', '-w', target);
+  git('reset', '--hard', f.base);
+  f.write('src/db/manifest.json', JSON.stringify({ main: '../../src/db/module.ts' }));
+  f.write('tsconfig.json', JSON.stringify({ compilerOptions: {
+    moduleResolution: 'node', baseUrl: '.', paths: { '@db': ['./node_modules/vendor', './src/ui/module.ts'] },
+  } }));
+  f.write('src/app/main.ts', "import '@db';\n");
+  git('add', 'src/app/main.ts', 'src/db/manifest.json', 'tsconfig.json');
+  git('update-index', '--add', '--cacheinfo', '120000', oid, link);
+  git('commit', '-qm', 'base alias with package manifest symlink');
+  const base = git('rev-parse', 'HEAD');
+  f.write('src/app/main.ts', "import '../db/module.js';\n");
+  git('add', 'src/app/main.ts');
+  git('update-index', '--force-remove', link);
+  git('commit', '-qm', 'head direct dependency');
+  const head = git('rev-parse', 'HEAD');
+
+  const cli = fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url));
+  const run = spawnSync(process.execPath, [cli, 'code-analysis', 'prepare', f.repo,
+    '--base', base, '--head', head, '--ir', f.ir, '--map', f.map, '--language', 'ts', '--out', path.join(f.dir, 'alias-review')],
+  { encoding: 'utf8', timeout: 90000, env: { ...process.env, ARCHIFY_UPDATE_CHECK_DISABLED: '1' } });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const html = fs.readFileSync(JSON.parse(run.stdout).html, 'utf8');
+  const { pullRequest } = JSON.parse(html.match(/id="bauify-analysis">([\s\S]*?)<\/script>/u)[1]);
+  assert.equal(pullRequest.omitted.base[0].path, link);
+  const edge = pullRequest.componentDrift.edges.find(item => item.from === 'app' && item.to === 'db');
+  assert.equal(edge?.state, 'inconclusive');
+  assert.ok(edge.reasons.includes('skipped-tree-entries-changed'));
+
+  const { p, result } = f.analyze({ b: base, h: head });
+  assert.equal(p.status, 0, p.stdout + p.stderr);
+  const driftEdge = result.edges.find(item => item.from === 'app' && item.to === 'db');
+  assert.equal(driftEdge?.state, 'inconclusive');
+  assert.ok(driftEdge.reasons.includes('skipped-tree-entries-changed'));
+});
+
 test('pinned diagram delivery disables updates without an ambient offline flag', t => {
   const f = driftFixture(t);
   const cli = fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url));
