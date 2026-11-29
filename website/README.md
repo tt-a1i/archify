@@ -142,4 +142,4 @@ node scripts/refresh-contributors.mjs --images
 git add src/data/contributors.json public/assets/contributors
 ```
 
-The data covers merged PRs to `tt-a1i/archify` by anyone except the maintainer and bot accounts. Existing card numbers never change; new contributors are numbered after everyone else in order of their first merge. A card's title comes from the module its contributor changed most (`scripts/refresh-contributors.mjs` documents the weighting), and `src/data/contributor-card.mjs` owns the card faces.
+The data covers merged PRs to `tt-a1i/archify` by anyone except the maintainer and bot accounts. Contributors are matched by GitHub account id, so card numbers and card URLs never change, even after a username change (the card then shows the new name). New contributors are numbered after everyone else in order of their first merge; if a newcomer's username is a slug another account already published, the refresh stops for a maintainer decision. A card's title comes from the module its contributor changed most (`scripts/refresh-contributors.mjs` documents the weighting), and `src/data/contributor-card.mjs` owns the card faces.

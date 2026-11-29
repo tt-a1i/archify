@@ -91,11 +91,15 @@ a { color: inherit; }
 .cc-record h2 { margin: 10px 0 0; font: 700 11px/1 var(--mono); letter-spacing: .14em; color: var(--muted); text-transform: uppercase; }
 .cc-record h2:lang(zh-Hans) { letter-spacing: .06em; }
 .cc-pulls { list-style: none; margin: 0; padding: 0; display: grid; }
-.cc-pulls li { display: grid; grid-template-columns: 64px 76px 1fr; gap: 12px; align-items: baseline; padding: 10px 0; border-bottom: 1px solid rgba(30, 41, 59, .6); }
+.cc-pulls li { display: grid; grid-template-columns: 64px 76px 84px 1fr; gap: 12px; align-items: baseline; padding: 10px 0; border-bottom: 1px solid rgba(30, 41, 59, .6); }
 .cc-pulls a { font: 500 12px/1.4 var(--mono); color: var(--dim); text-decoration: none; }
 .cc-pulls a:hover { color: var(--ink); }
 .cc-pulls .cc-release { justify-self: start; font: 500 10px/1 var(--mono); color: var(--release, var(--muted)); border: 1px solid color-mix(in srgb, var(--release, var(--muted)) 50%, transparent); border-radius: 999px; padding: 4px 8px; }
+.cc-pulls time { font: 500 11px/1.4 var(--mono); color: var(--dim); }
 .cc-pulls span:last-child { font-size: 14px; line-height: 1.45; color: #E2E8F0; overflow-wrap: anywhere; }
+.cc-modules { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.cc-modules li { display: inline-flex; align-items: baseline; gap: 8px; padding: 6px 11px; border: 1px solid color-mix(in srgb, var(--release) 40%, transparent); border-radius: 999px; font: 500 12px/1.2 var(--mono); color: #CBD5E1; }
+.cc-modules b { color: var(--release); font-weight: 600; }
 .cc-links { display: flex; flex-wrap: wrap; gap: 18px; font: 500 13px/1.4 var(--mono); }
 .cc-links a { color: var(--muted); }
 .cc-links a:hover { color: var(--ink); }
@@ -120,7 +124,7 @@ a { color: inherit; }
 .cc-note { margin: 22px 0 0; font: 400 12px/1.6 var(--mono); color: var(--dim); max-width: 80ch; }
 
 @media (max-width: 560px) {
-  .cc-pulls li { grid-template-columns: 56px 1fr; }
+  .cc-pulls li { grid-template-columns: 56px auto 1fr; }
   .cc-pulls li span:last-child { grid-column: 1 / -1; }
 }
 @media (prefers-reduced-motion: reduce) {

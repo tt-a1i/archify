@@ -55,28 +55,51 @@ const compareVersions = (a, b) => {
   return 0;
 };
 
-// Pure: build card records from merged PRs. `previous` keeps numbers stable;
-// newcomers are numbered after everyone else in first-merge order.
+// Pure: build card records from merged PRs. A contributor is keyed by their
+// GitHub account id, so a renamed account keeps its number and its published
+// slug (the card URL); only the displayed login follows the rename. `previous`
+// keeps numbers stable; newcomers are numbered after everyone else in
+// first-merge order.
 export function buildContributors(pulls, previous = []) {
-  const byLogin = new Map();
+  const accountKey = pull => (pull.id ? `id:${pull.id}` : `login:${pull.login.toLowerCase()}`);
+  const byAccount = new Map();
   for (const pull of pulls) {
-    const key = pull.login.toLowerCase();
-    if (!byLogin.has(key)) byLogin.set(key, []);
-    byLogin.get(key).push(pull);
+    const key = accountKey(pull);
+    if (!byAccount.has(key)) byAccount.set(key, []);
+    byAccount.get(key).push(pull);
   }
   const firstMerge = items => items.reduce((min, item) => (item.mergedAt < min ? item.mergedAt : min), items[0].mergedAt);
-  const known = new Map(previous.map(person => [person.slug, person.no]));
+  const newest = items => [...items].sort((a, b) => b.mergedAt.localeCompare(a.mergedAt) || b.number - a.number)[0];
+  const priorById = new Map(previous.filter(person => person.id).map(person => [person.id, person]));
+  const priorBySlug = new Map(previous.map(person => [person.slug, person]));
+  const assigned = new Map();
+  for (const [key, items] of byAccount) {
+    const { id, login } = newest(items);
+    // Records written before ids were stored are matched once by login.
+    const sameLogin = priorBySlug.get(login.toLowerCase());
+    const prior = (id && priorById.get(id)) || (sameLogin && (!sameLogin.id || !id) ? sameLogin : null);
+    if (prior) assigned.set(key, { no: prior.no, slug: prior.slug });
+  }
+  const taken = new Set([...assigned.values()].map(value => value.slug));
   let next = Math.max(0, ...previous.map(person => person.no)) + 1;
-  const newcomers = [...byLogin.keys()].filter(key => !known.has(key)).sort((a, b) => firstMerge(byLogin.get(a)).localeCompare(firstMerge(byLogin.get(b))) || a.localeCompare(b));
-  for (const key of newcomers) known.set(key, next++);
-  return [...byLogin].map(([slug, items]) => {
+  const newcomers = [...byAccount.keys()].filter(key => !assigned.has(key))
+    .sort((a, b) => firstMerge(byAccount.get(a)).localeCompare(firstMerge(byAccount.get(b))) || a.localeCompare(b));
+  for (const key of newcomers) {
+    const slug = newest(byAccount.get(key)).login.toLowerCase();
+    if (taken.has(slug) || priorBySlug.has(slug)) throw new Error(`contributors: "${slug}" is the published card slug of another account; choose a slug for the newcomer by hand`);
+    taken.add(slug);
+    assigned.set(key, { no: next++, slug });
+  }
+  return [...byAccount].map(([key, items]) => {
+    const { no, slug } = assigned.get(key);
     const list = [...items].sort((a, b) => b.mergedAt.localeCompare(a.mergedAt) || b.number - a.number);
     const releases = [...new Set(list.map(item => item.release).filter(Boolean))].sort(compareVersions);
     const domains = {};
     for (const item of list) domains[item.domain] = (domains[item.domain] || 0) + 1;
     return {
-      no: known.get(slug),
+      no,
       slug,
+      ...(list[0].id ? { id: list[0].id } : {}),
       login: list[0].login,
       prs: list.length,
       releases: releases.length,
@@ -108,7 +131,7 @@ function collectPulls() {
         // A merge commit missing from this clone keeps the PR with no files.
       }
     }
-    return { login: pull.author.login, number: pull.number, title: pull.title.trim(), mergedAt: pull.mergedAt, release, domain: pullRequestDomain(files) };
+    return { id: pull.author.id, login: pull.author.login, number: pull.number, title: pull.title.trim(), mergedAt: pull.mergedAt, release, domain: pullRequestDomain(files) };
   });
   return { pulls, timeline: { start: all.reduce((a, b) => (a < b ? a : b)).slice(0, 10), end: all.reduce((a, b) => (a > b ? a : b)).slice(0, 10) } };
 }
