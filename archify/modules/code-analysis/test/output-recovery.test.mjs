@@ -550,3 +550,25 @@ test('an empty output lock cannot be reclaimed during another claim', async t =>
     error => error.diagnostics?.[0]?.code === 'analysis/output-busy');
   assert.deepEqual(fs.readdirSync(path.join(f.out, '.archify-analysis.lock')), []);
 });
+
+test('a failed owner installation removes both the public lock and the private claim', async t => {
+  const f = fixture(t);
+  const lock = path.join(f.out, '.archify-analysis.lock');
+  const { renameSync } = fs;
+  const failedInstall = ioError();
+  fs.renameSync = (from, to) => {
+    if (path.dirname(to) === lock && path.basename(path.dirname(from)).startsWith('.archify-analysis.claim-')) {
+      assert.deepEqual(fs.readdirSync(lock), []);
+      throw failedInstall;
+    }
+    return renameSync(from, to);
+  };
+  try {
+    await assert.rejects(withAnalysisOutput(f.out, () => assert.fail('entered without an owner')), error => error === failedInstall);
+  } finally {
+    fs.renameSync = renameSync;
+  }
+  assert.deepEqual(fs.readdirSync(f.out), []);
+  await withAnalysisOutput(f.out, workspace => assert.equal(path.dirname(workspace), lock));
+  assert.deepEqual(fs.readdirSync(f.out), []);
+});
