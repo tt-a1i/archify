@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { compileDataflow } from '../archify/renderers/dataflow/dataflow-compiler.mjs';
+import { hasPinnedFlowGeometry } from '../archify/renderers/dataflow/joint-label-routing.mjs';
 import { renderDiagramHtml } from '../archify/renderers/shared/cli.mjs';
 import { recordDiagnostic, withIsolatedDiagnosticRecording } from '../archify/renderers/shared/diagnostics.mjs';
 import { labelPoint, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
@@ -14,6 +15,16 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const cli = fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url));
+
+test('explicit zero-valued geometry and empty waypoints pin a Dataflow route', () => {
+  const flow = { from: 'a', to: 'b', route: 'auto' };
+  assert.equal(hasPinnedFlowGeometry(flow), false);
+  for (const key of ['labelDx', 'labelDy', 'labelSegment', 'channelX', 'channelY']) {
+    assert.equal(hasPinnedFlowGeometry({ ...flow, [key]: 0 }), true, key);
+  }
+  assert.equal(hasPinnedFlowGeometry({ ...flow, via: [] }), true);
+});
+
 function inspect(t, diagram, { quality, envQuality, withLayout = false } = {}) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-dataflow-auto-'));
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));

@@ -17,7 +17,7 @@ import { paintedRouteStrokeWidth, prepareRouteInk, routeInkStaysClear } from '..
 import { arrowheadForPath, fixedArrowheadScales, labelArrowheadMaskPairs, maskCoversArrowhead } from '../shared/arrowhead.mjs';
 import { drawnPathRectClearance, drawnPathViolatesClearance, hasNewPinnedLabelCompetitor, prepareCrossingPath } from '../shared/route-crossings.mjs';
 import { assignStageRows, nodeGap, rowTops, stageRowBounds } from './stage-rows.mjs';
-import { repairLabelRoutes } from './joint-label-routing.mjs';
+import { hasPinnedFlowGeometry, repairLabelRoutes } from './joint-label-routing.mjs';
 import { FLOW_LABEL_HEIGHT, flowLabelSize, wrapBlockedFlowLabels } from './label-capacity.mjs';
 import {
   asArray,
@@ -67,10 +67,6 @@ const nodeTextFit = {
   tagPreferred: 7,
   tagMinimum: 6,
 };
-
-const hasPinnedFlowGeometry = flow => flow.via || (flow.route && flow.route !== 'auto')
-  || ['fromSide', 'toSide', 'channelX', 'channelY', 'labelAt', 'labelDx', 'labelDy', 'labelSegment']
-    .some(key => flow[key] !== undefined);
 
 const layoutFailure = error => error?.archifyDiagnostics?.length
   && error.message.startsWith('Data-flow layout validation failed:');

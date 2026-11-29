@@ -61,9 +61,46 @@ test('scanner ignores markup inside raw JSON and gives actionable HTML positions
  const scanned=scanHtml('<script type="application/json">{"text":"<div id=\"fake\">"}</script><p id="real">real</p>');assert.deepEqual(scanned.elements.filter(e=>e.attrs.id).map(e=>e.attrs.id),['real']);
 });
 
-test('scanner line locations include skipped raw payload lines without recounting prefixes',()=>{
- const html='<!doctype html>\n<style>\ntext{fill:red}\n</style>\n<script type="application/json">\n{"content":"<p>not an element</p>"}\n</script>\n<p id="last">Text</p>\n<a href="#last">Link</a>';
- const scan=scanHtml(html);assert.deepEqual(scan.elements.map(e=>[e.tag,e.line]),[['style',2],['script',5],['p',8],['a',9]]);
+test('scanner preserves element and script positions across raw text and comments', () => {
+  const style = '<style>\ntext{fill:red}\n</style>';
+  const scriptText = '\n{"content":"<p>not an element</p>"}\n';
+  const script = `<script type="application/json">${scriptText}</script>`;
+  const comment = '<!--\n<div id="ignored">\n-->';
+  const html = ['<!doctype html>', style, script, comment, '<p id="last">Text</p>',
+    '<a href="#last">Link</a>'].join('\n');
+  const elements = [
+    { tag: 'style', attrs: {}, line: 2, index: html.indexOf(style) },
+    { tag: 'script', attrs: { type: 'application/json' }, line: 5, index: html.indexOf(script) },
+    { tag: 'p', attrs: { id: 'last' }, line: 11, index: html.indexOf('<p id="last">') },
+    { tag: 'a', attrs: { href: '#last' }, line: 12, index: html.indexOf('<a href="#last">') },
+  ];
+  assert.deepEqual(scanHtml(html), { elements, scripts: [{ ...elements[1], text: scriptText }] });
+});
+
+test('scanner does not repeat newline searches for elements on the same line', () => {
+  const count = 4000;
+  const tag = '<path d="M0 0H16V16H0Z" fill="none"/>';
+  const html = `${tag.repeat(count)}\n<p id="after">ok</p>`;
+  const elements = [
+    ...Array.from({ length: count }, (_, i) => ({
+      tag: 'path', attrs: { d: 'M0 0H16V16H0Z', fill: 'none' }, line: 1, index: i * tag.length,
+    })),
+    { tag: 'p', attrs: { id: 'after' }, line: 2, index: count * tag.length + 1 },
+  ];
+  const originalIndexOf = String.prototype.indexOf;
+  let newlineSearches = 0;
+  String.prototype.indexOf = function countedIndexOf(searchString, position) {
+    if (searchString === '\n') newlineSearches += 1;
+    return originalIndexOf.call(this, searchString, position);
+  };
+  let scanned;
+  try {
+    scanned = scanHtml(html);
+  } finally {
+    String.prototype.indexOf = originalIndexOf;
+  }
+  assert.deepEqual(scanned, { elements, scripts: [] });
+  assert.equal(newlineSearches, 2);
 });
 
 for (const valid of [true, false]) {

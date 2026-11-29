@@ -23,7 +23,8 @@ export function scanHtml(html) {
   const elements = [];
   const scripts = [];
   const token = /<!--[\s\S]*?(?:-->|$)|<![^>]*>|<(\/?)([a-z][\w:-]*)(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
-  let match, line = 1, lineOffset = 0;
+  let match, line = 1;
+  let nextNewline = html.indexOf('\n');
   while ((match = token.exec(html))) {
     if (!match[2] || match[1]) continue;
     const tag = match[2].toLowerCase();
@@ -34,8 +35,10 @@ export function scanHtml(html) {
     while ((a = attr.exec(raw))) attrs[a[1].toLowerCase()] = decode(a[2] ?? a[3] ?? a[4] ?? '');
     // Advance once through the input, including skipped raw text, instead of
     // recounting every preceding line for each element of a large native SVG.
-    for (let newline = html.indexOf('\n', lineOffset); newline >= 0 && newline < match.index; newline = html.indexOf('\n', newline + 1)) line++;
-    lineOffset = match.index;
+    while (nextNewline >= 0 && nextNewline < match.index) {
+      line++;
+      nextNewline = html.indexOf('\n', nextNewline + 1);
+    }
     const element = {tag,attrs,line,index:match.index};
     elements.push(element);
     if (['script','style','textarea','title'].includes(tag)) {
