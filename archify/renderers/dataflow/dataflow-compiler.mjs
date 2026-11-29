@@ -321,6 +321,7 @@ const NODE_WIDTH_CODES = new Set([
 ]);
 const STAGE_WIDTH_CODE = 'dataflow/stage-canvas-width';
 const HORIZONTAL_BOUNDS_CODE = 'layout/constraint';
+const VERTICAL_BOUNDS_CODES = new Set(['dataflow/node-above-area', 'dataflow/node-below-area']);
 
 function addPresentationRepair(error, options) {
   const { dataflow, verifyRenderedSvg, qualityProfile } = options;
@@ -328,8 +329,11 @@ function addPresentationRepair(error, options) {
   const diagnostics = error.archifyDiagnostics;
   const widthProblems = diagnostics.filter(({ code }) => NODE_WIDTH_CODES.has(code));
   const stageProblem = diagnostics.find(({ code }) => code === STAGE_WIDTH_CODE);
-  if (!widthProblems.length && !stageProblem) return;
   const errors = diagnostics.filter(({ severity }) => severity === 'error');
+  const verticalOnly = errors.length > 0 && errors.length <= 8
+    && errors.every(({ code }) => VERTICAL_BOUNDS_CODES.has(code))
+    && !dataflow.flows.some(hasPinnedFlowGeometry);
+  if (!widthProblems.length && !stageProblem && !verticalOnly) return;
   const isHorizontalOverflow = ({ code, evidence }) =>
     code === HORIZONTAL_BOUNDS_CODE && evidence.requiredViewBoxWidthPx;
   const baseline = error.measureNodeEditGeometry();
@@ -353,6 +357,34 @@ function addPresentationRepair(error, options) {
       if (!proposalError.archifyDiagnostics?.length) throw proposalError;
       return false;
     }
+  }
+
+  if (verticalOnly) {
+    const paths = [...new Set(errors.map(({ subject }) => subject.path))];
+    if (paths.every(pointer => pointer.endsWith('/yOffset'))) {
+      const changes = paths.sort((a, b) => Number(a.split('/')[2]) - Number(b.split('/')[2]))
+        .map(path => ({ op: 'remove', path }));
+      if (verify(changes)) {
+        addVerifiedSceneRepair(dataflow, diagnostics, {
+          kind: 'optional-y-offset-removal', changes, condition: 'If the authored vertical offsets are flexible, ', affected: errors,
+        });
+        return;
+      }
+    }
+    const viewBox = dataflow.meta?.viewBox;
+    if (Array.isArray(viewBox) && errors.every(({ code }) => code === 'dataflow/node-below-area')) {
+      const [viewBoxWidth, height] = viewBox;
+      const nextHeight = Math.max(...errors.map(({ evidence }) => Math.ceil(evidence.requiredViewBoxHeight)));
+      if (nextHeight > height && predictedFixedWidthOverflow({
+        viewBoxWidth, viewBoxHeight: nextHeight, readerFit: null, diagramType: null,
+      }) === null) {
+        const changes = [{ op: 'replace', path: '/meta/viewBox', value: [viewBoxWidth, nextHeight] }];
+        if (verify(changes)) addVerifiedSceneRepair(dataflow, diagnostics, {
+          kind: 'optional-viewbox-height', changes, condition: 'If the authored canvas height is flexible, ', affected: errors,
+        });
+      }
+    }
+    return;
   }
 
   function verifyCanvasWidth(floor, widthEdits = []) {
@@ -723,7 +755,8 @@ function compileAtRows({
             code: 'dataflow/node-above-area',
             severity: 'error',
             message,
-            subject: { diagramType: 'dataflow', node: node.id },
+            subject: { diagramType: 'dataflow', node: node.id,
+              path: `/nodes/${index}${Object.hasOwn(dataflow.nodes[index], 'yOffset') ? '/yOffset' : ''}` },
             evidence: { y: node.y, areaTop: diagramAreaTop, yOffset: node.yOffset || 0 },
             supportedFixes: [
               `raise or remove the negative yOffset on node "${node.id}"`,
@@ -799,7 +832,8 @@ function compileAtRows({
             code: 'dataflow/node-below-area',
             severity: 'error',
             message,
-            subject: { diagramType: 'dataflow', node: node.id },
+            subject: { diagramType: 'dataflow', node: node.id,
+              path: `/nodes/${index}${Object.hasOwn(dataflow.nodes[index], 'yOffset') ? '/yOffset' : ''}` },
             evidence: {
               y: node.y,
               height: node.height,
@@ -2360,7 +2394,8 @@ ${renderLegend()}
       validateDataflow();
     } catch (error) {
       const measureEdit = (verifyNodeRowEdit && qualityProfile === 'showcase')
-        || (measurePresentationEdit && error.archifyDiagnostics?.some(({ code }) => NODE_WIDTH_CODES.has(code) || code === STAGE_WIDTH_CODE));
+        || (measurePresentationEdit && error.archifyDiagnostics?.some(({ code }) =>
+          NODE_WIDTH_CODES.has(code) || code === STAGE_WIDTH_CODE || VERTICAL_BOUNDS_CODES.has(code)));
       const needsLabelGeometry = template && error.archifyDiagnostics?.some(({ code }) =>
         code === 'dataflow/unknown-endpoint' || code === 'clean-flow/endpoint-side-direction');
       if (layoutFailure(error) && (measureSpreadLegend || (discoverFixes && (measureEdit || needsLabelGeometry)))) {

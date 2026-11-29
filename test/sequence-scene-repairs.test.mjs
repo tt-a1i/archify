@@ -1,7 +1,67 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { test } from 'node:test';
-import { applyVerifiedRepair } from './helpers/scene-repairs.mjs';
+import { renderSequence } from '../archify/renderers/sequence/render-sequence.mjs';
+import { applyVerifiedRepair, diagramCheck } from './helpers/scene-repairs.mjs';
 import { failedDiagnostic, showcase } from './helpers/showcase-validation.mjs';
+
+test('renderSequence applies qualityProfile consistently to layout, validation, and SVG output', () => {
+  const scanToPay = JSON.parse(fs.readFileSync(new URL('./fixtures/sequence-first-draft/scan-to-pay.sequence.json', import.meta.url), 'utf8'));
+  const standardSvg = renderSequence(scanToPay, { qualityProfile: 'standard' });
+  assert.match(standardSvg, /data-quality-profile="standard"/);
+
+  const asStandard = { ...structuredClone(scanToPay), meta: { ...scanToPay.meta, quality_profile: 'standard' } };
+  assert.throws(() => renderSequence(asStandard, { qualityProfile: 'showcase' }), error => {
+    assert.ok(error.archifyDiagnostics.some(({ code }) => code === 'sequence/note-overlap'));
+    return true;
+  });
+});
+
+test('Sequence verifies canvas growth for both column fits and preserves the lifelines and legend', t => {
+  const validate = showcase(t, 'sequence');
+  const check = diagramCheck(t, 'sequence');
+  const code = 'sequence/participant-canvas-width';
+  for (const columnFit of ['spread', 'fixed']) {
+    const diagram = {
+      schema_version: 1, diagram_type: 'sequence',
+      meta: { title: 'Participant capacity', viewBox: [640, 480], column_fit: columnFit, quality_profile: 'showcase' },
+      participants: Array.from({ length: 7 }, (_, i) => ({ id: `p${i}`, label: `P${i}`, type: 'backend' })),
+      messages: [{ from: 'p0', to: 'p1', label: 'Send', y: 180 }],
+    };
+    const issue = failedDiagnostic(validate(diagram), code);
+    assert.deepEqual(issue.subject, { diagramType: 'sequence', path: '/meta/viewBox' });
+    const width = issue.evidence.requiredViewBoxWidthPx;
+    assert.ok(Number.isInteger(width) && width > 640);
+    assert.deepEqual([issue.evidence.viewBoxWidth, issue.evidence.columnFit], [640, columnFit]);
+    const changes = [{ op: 'replace', path: '/meta/viewBox', value: [width, 480] }];
+    const resized = applyVerifiedRepair(diagram, issue, 'sequence', 'optional-viewbox-width', changes);
+    assert.equal(validate(resized).ok, true);
+    const html = check(resized, { legend: true });
+    assert.ok(resized.participants.every(({ id }) => html.includes(`data-node-id="${id}"`)));
+    assert.match(html, new RegExp(`<svg viewBox="0 0 ${width} 480" data-sequence-column-fit="${columnFit}"`));
+    assert.match(renderSequence(resized, { discoverFixes: false, qualityProfile: 'standard' }), /data-quality-profile="standard"/);
+
+    assert.throws(() => renderSequence(diagram, { discoverFixes: false }), error => {
+      assert.equal(error.archifyDiagnostics[0].code, code);
+      assert.equal(error.archifyDiagnostics[0].evidence.verifiedRepair, undefined);
+      return true;
+    });
+
+    const self = structuredClone(diagram);
+    self.messages[0].to = self.messages[0].from;
+    const blocked = validate(self);
+    assert.ok(blocked.diagnostics.some(({ code }) => code === 'sequence/self-message-unsupported'));
+    assert.equal(failedDiagnostic(blocked, code).evidence.verifiedRepair, undefined);
+
+    const tall = { ...diagram, meta: { ...diagram.meta, viewBox: [640, 700] } };
+    const tooTall = validate(tall);
+    assert.deepEqual(tooTall.diagnostics.map(({ code }) => code), [code]);
+    assert.equal(tooTall.diagnostics[0].evidence.verifiedRepair, undefined);
+    tall.meta.viewBox[0] = width;
+    const resizedTall = validate(tall);
+    assert.ok(resizedTall.composition.issues.some(({ code }) => code === 'composition/viewport-height'));
+  }
+});
 
 test('Sequence: clipped activations share verified growth that preserves their timing', t => {
   const validate = showcase(t, 'sequence');

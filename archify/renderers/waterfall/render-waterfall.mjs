@@ -70,6 +70,7 @@ export function compileWaterfall(wf, {
     details.push({ code, severity: 'error', message, subject: { diagramType: 'waterfall', ...subject }, evidence, supportedFixes });
   }
   const raw = asArray(wf.spans);
+  const spanIndex = new Map(raw.map((span, index) => [span, index]));
   const byId = new Map();
   const duplicateIds = new Set();
   for (const [index, span] of raw.entries()) {
@@ -105,21 +106,27 @@ export function compileWaterfall(wf, {
   }
   {
     const reported = new Set();
-    for (const [index, span] of raw.entries()) {
+    const settled = new Set();
+    for (const span of raw) {
       const chain = [];
+      const chainIndex = new Map();
       let current = span;
-      while (current && current.parent !== undefined && !chain.includes(current.id)) {
-        chain.push(current.id);
+      while (current && current.parent !== undefined && !settled.has(current) && !chainIndex.has(current)
+        && !duplicateIds.has(current.id) && !duplicateIds.has(current.parent)) {
+        chainIndex.set(current, chain.length);
+        chain.push(current);
         current = byId.get(current.parent);
       }
-      if (current && chain.includes(current.id)) {
-        const cycle = chain.slice(chain.indexOf(current.id));
-        const key = [...cycle].sort().join('|');
-        if (reported.has(key)) continue;
-        reported.add(key);
-        fail('waterfall/cycle', `Parent links form a cycle: ${[...cycle, cycle[0]].map((id) => `"${id}"`).join(' -> ')}.`,
-          { path: `/spans/${index}/parent`, nodeId: span.id }, { cycle }, ['Point one span in the cycle at a parent outside it.']);
-      }
+      for (const entry of chain) settled.add(entry);
+      if (!chainIndex.has(current)) continue;
+      const declarations = chain.slice(chainIndex.get(current));
+      const key = declarations[0];
+      if (reported.has(key)) continue;
+      reported.add(key);
+      const cycle = declarations.map(({ id }) => id);
+      const parentPaths = declarations.map(entry => `/spans/${spanIndex.get(entry)}/parent`);
+      fail('waterfall/cycle', `Parent links form a cycle: ${[...cycle, cycle[0]].map((id) => `"${id}"`).join(' -> ')}.`,
+        { path: parentPaths[0], nodeId: cycle[0] }, { cycle, parentPaths }, ['Point one span in the cycle at a parent outside it.']);
     }
   }
   if (problems.length) {

@@ -38,6 +38,8 @@ import { sameEntry } from '../shared/path-semantics.mjs';
 import { addReferenceBundles, addVerifiedSceneRepair, applyRepairChanges, referenceCandidates,
   referenceProbe, referenceSceneSize } from '../shared/reference-repair.mjs';
 
+let graphemeSegmenter;
+
 export function compileTimeline(tl, {
   template, sourceEvidence, qualityProfile = tl.meta?.quality_profile, discoverFixes = true,
 } = {}) {
@@ -350,12 +352,22 @@ export function compileTimeline(tl, {
       if (textUnits((current + word).trim()) <= limit) { current += word; continue; }
       if (current.trim()) lines.push(current.trim());
       current = word.trimStart();
-      while (textUnits(current) > limit) {
-        const chars = Array.from(current);
-        let cut = 0;
-        for (let units = 0; cut < chars.length && units + textUnits(chars[cut]) <= limit; cut += 1) units += textUnits(chars[cut]);
-        lines.push(chars.slice(0, Math.max(1, cut)).join(''));
-        current = chars.slice(Math.max(1, cut)).join('');
+      if (textUnits(current) > limit) {
+        graphemeSegmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+        let piece = '';
+        let pieceUnits = 0;
+        for (const { segment } of graphemeSegmenter.segment(current)) {
+          const segUnits = textUnits(segment);
+          if (piece && pieceUnits + segUnits > limit) {
+            lines.push(piece);
+            piece = segment;
+            pieceUnits = segUnits;
+          } else {
+            piece += segment;
+            pieceUnits += segUnits;
+          }
+        }
+        current = piece;
       }
     }
     if (current.trim()) lines.push(current.trim());

@@ -19,6 +19,23 @@ const small = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'check
 const large = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'example-rebuild.waterfall.json'), 'utf8'));
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
+test('Waterfall attributes a parent cycle to its first member after the tail', () => {
+  const spans = ['n1', 'n2', 'n3', 'n2'].map((parent, index) => ({
+    id: `n${index}`, name: `Span ${index}`, parent, start: 0, duration: 10,
+  }));
+  const diagram = { meta: { title: 'Trace', evidence: 'illustrative' }, spans };
+  assert.throws(() => compileWaterfall(diagram), error => {
+    const [issue] = error.archifyDiagnostics;
+    assert.equal(error.archifyDiagnostics.length, 1);
+    assert.equal(issue.code, 'waterfall/cycle');
+    assert.deepEqual(issue.subject, { diagramType: 'waterfall', nodeId: 'n2', path: '/spans/2/parent' });
+    assert.deepEqual(issue.evidence, { cycle: ['n2', 'n3'], parentPaths: ['/spans/2/parent', '/spans/3/parent'] });
+    return true;
+  });
+  delete spans[2].parent;
+  assert.match(compileWaterfall(diagram).renderSvg(), /data-node-id="n0"/);
+});
+
 test('waterfall: verifies a single-edit parent while preserving trace timing and the visible legend', t => {
   const draft = clone(small);
   draft.spans[1].parent = 'requst';

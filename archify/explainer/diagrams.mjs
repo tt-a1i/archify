@@ -508,6 +508,7 @@ const presentationRepairConditions = {
   'optional-column-fit': /^If the authored column fit is flexible, /u,
   'optional-card-backed-sublabel': cardBackedSublabelCondition,
   'optional-viewbox-height': /^If the authored canvas height is flexible, /u,
+  'optional-y-offset-removal': /^If the authored vertical offsets are flexible, /u,
   'optional-step-edge-dedup': /^To keep each selected edge once in its original order, /u,
   'optional-endpoint-sides': /^If the authored endpoint sides are flexible, /u,
   'optional-viewbox-size': /^If the canvas can grow, /u,

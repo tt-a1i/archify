@@ -5,12 +5,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { renderSequence } from '../archify/renderers/sequence/render-sequence.mjs';
+import { renderDiagramHtml } from '../archify/renderers/shared/cli.mjs';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 import { failedDiagnostic, showcase } from './helpers/showcase-validation.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const renderer = path.resolve(__dirname, '..', 'archify', 'renderers', 'sequence', 'render-sequence.mjs');
 const cli = path.resolve(__dirname, '..', 'archify', 'bin', 'archify.mjs');
+const template = fs.readFileSync(new URL('../archify/assets/template.html', import.meta.url), 'utf8');
 // An unedited first draft with two abutting segments (140-300, 300-520). On
 // dev the first label climbed behind the participant headers and the second
 // climbed into the first segment, where it named the wrong phase.
@@ -81,13 +83,29 @@ function spacedScanToPay() {
 }
 
 function render(diagram, publicCli = false) {
+  if (!publicCli) {
+    try {
+      const svg = renderSequence(diagram, { template });
+      const html = renderDiagramHtml({
+        template, svg, diagram, diagramType: 'sequence', meta: diagram.meta, cards: diagram.cards,
+      });
+      return { status: 0, stdout: '', stderr: '', html };
+    } catch (error) {
+      if (!error.archifyDiagnostics?.length) throw error;
+      return { status: 1, stdout: '', stderr: error.message, html: '', diagnostics: error.archifyDiagnostics };
+    }
+  }
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-sequence-segments-'));
-  const input = path.join(directory, 'candidate.json');
-  const output = path.join(directory, 'candidate.html');
-  fs.writeFileSync(input, JSON.stringify(diagram));
-  const args = publicCli ? [cli, 'render', 'sequence', input, output] : [renderer, input, output];
-  const result = spawnSync(process.execPath, args, { cwd: directory, encoding: 'utf8' });
-  return { ...result, input, html: result.status === 0 ? fs.readFileSync(output, 'utf8') : '' };
+  try {
+    const input = path.join(directory, 'candidate.json');
+    const output = path.join(directory, 'candidate.html');
+    fs.writeFileSync(input, JSON.stringify(diagram));
+    const result = spawnSync(process.execPath, [cli, 'render', 'sequence', input, output],
+      { cwd: directory, encoding: 'utf8' });
+    return { ...result, html: result.status === 0 ? fs.readFileSync(output, 'utf8') : '' };
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
 }
 
 const labels = (html) => [...html.matchAll(/data-segment-id="(\d+)">\s*<rect x="([\d.]+)" y="([\d.-]+)" width="([\d.]+)" height="([\d.]+)"/g)]
@@ -281,7 +299,7 @@ for (const profile of ['standard', 'showcase']) {
     else {
       assert.notEqual(result.status, 0);
       assert.match(result.stdout + result.stderr, /bottom edge at y 202 runs along message "ping"/);
-      const validated = spawnSync(process.execPath, [cli, 'validate', 'sequence', result.input, '--json'], { encoding: 'utf8' });
+      const validated = validateScheduleOnCli(diagram);
       const diagnostic = JSON.parse(validated.stdout).diagnostics.find(entry => entry.code === 'sequence/segment-message-border-run');
       assert.equal(diagnostic.subject.path, '/segments/0/to');
       assert.equal(diagnostic.evidence.borderY, 202);
@@ -299,7 +317,7 @@ test('the unedited payment draft reports its note overlap with a valid spacing r
   const diagram = JSON.parse(fs.readFileSync(fixture, 'utf8'));
   const rejected = render(diagram, true);
   assert.notEqual(rejected.status, 0);
-  const validated = spawnSync(process.execPath, [cli, 'validate', 'sequence', rejected.input, '--json'], { encoding: 'utf8' });
+  const validated = validateScheduleOnCli(diagram);
   const diagnostic = JSON.parse(validated.stdout).diagnostics.find(entry => entry.code === 'sequence/note-overlap');
   assert.ok(diagnostic, validated.stdout);
   assert.equal(diagnostic.subject.path, '/messages/5/note');
@@ -308,7 +326,7 @@ test('the unedited payment draft reports its note overlap with a valid spacing r
   assert.equal(repair?.kind, 'optional-vertical-schedule', validated.stdout);
   assert.equal(repair.scope, 'complete-sequence-compile');
   assert.deepEqual(repair.changes.map(({ path }) => path), ['/messages/6/y', '/messages/7/y']);
-  const plain = spawnSync(process.execPath, [cli, 'validate', 'sequence', rejected.input], { encoding: 'utf8' });
+  const plain = validateScheduleOnCli(diagram, { json: false });
   assert.equal(plain.status, 1);
   for (const { path, value } of repair.changes) {
     assert.ok(plain.stderr.includes(`${path} to ${value}`), plain.stderr);
@@ -330,6 +348,15 @@ test('the unedited payment draft reports its note overlap with a valid spacing r
 });
 
 function validateSchedule(diagram, { json = true } = {}) {
+  if (!json) return validateScheduleOnCli(diagram, { json });
+  const rendered = render(diagram);
+  const receipt = rendered.status === 0
+    ? checkRenderOutputHtml(rendered.html)
+    : { ok: false, diagnostics: rendered.diagnostics };
+  return { status: receipt.ok ? 0 : 1, stdout: JSON.stringify(receipt), stderr: rendered.stderr };
+}
+
+function validateScheduleOnCli(diagram, { json = true } = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-sequence-schedule-'));
   try {
     const input = path.join(directory, 'input.json');

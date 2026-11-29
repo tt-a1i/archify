@@ -1,9 +1,5 @@
 import { createHash } from 'node:crypto';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { checkRenderOutputHtml } from '../scripts/check-render-output.mjs';
 import { parseExplainer } from './parse.mjs';
 import { computeExplainerRevision } from './revision.mjs';
 import { unpackPageBundle } from './page-bundle.mjs';
@@ -53,8 +49,12 @@ export function scanHtml(html) {
   return {elements,scripts};
 }
 
+const MAX_NATIVE_CHILD_HTML_BYTES = 16 * 1024 * 1024;
+
 export function checkExplainerHtml(html, {
-  file = '<html>', checkNative = true, completeNative = false, artifact = { sha256: hash(html), bytes: Buffer.byteLength(html) },
+  file = '<html>', checkNative = true, completeNative = false,
+  checkNativeChild = checkRenderOutputHtml,
+  artifact = { sha256: hash(html), bytes: Buffer.byteLength(html) },
 } = {}) {
   const {elements,scripts} = scanHtml(html);
   const diagnostics = [];
@@ -153,17 +153,25 @@ export function checkExplainerHtml(html, {
     if (typeof child.html!=='string' || hash(child.html || '')!==child.sha256 || Buffer.byteLength(child.html || '')!==child.bytes || binding?.sha256!==child.sha256 || binding?.bytes!==child.bytes) { issue('native-hash',`Native diagram payload is corrupt: ${id}.`,'Re-render the native diagram and freeze its original HTML bytes.',ids.get(id),'diagram'); continue; }
     if (isExplainerHtml(child.html)) {issue('native-family',`Nested explainers are not native diagrams: ${id}.`,'Use an existing Archify native diagram type.',ids.get(id),'diagram');continue;}
     if (checkNative) {
-      const directory=fs.mkdtempSync(path.join(os.tmpdir(),'archify-explainer-check-'));
-      try {
-        const artifactPath=path.join(directory,'child.html'); fs.writeFileSync(artifactPath,child.html);
-        const run=spawnSync(process.execPath,[fileURLToPath(new URL('../scripts/check-render-output.mjs',import.meta.url)),artifactPath],{encoding:'utf8',maxBuffer:8*1024*1024,timeout:60000});
-        let receipt; try {receipt=JSON.parse(run.stdout);} catch {receipt=null;}
-        childReceipts.push({id,receipt});
-        const { issues, metrics } = receipt?.composition || {};
-        const incomplete = completeNative && receipt?.composition?.profile === 'showcase'
-          && (issues?.length !== 0 || metrics?.desktopReadabilityIssues !== 0 || metrics?.viewportHeightIssues !== 0);
-        if (run.status!==0 || !receipt?.ok || receipt.artifact?.sha256!==child.sha256 || receipt.composition?.profile!==(bundle?.quality || document?.meta?.quality_profile || 'standard') || incomplete) issue('native-check',`Native diagram failed its existing composition checks: ${id}.`,'Fix the nested diagram using the native checker diagnostics.',ids.get(id),'diagram');
-      } finally {fs.rmSync(directory,{recursive:true,force:true});}
+      let receipt = null;
+      if (child.bytes <= MAX_NATIVE_CHILD_HTML_BYTES) {
+        try {
+          receipt = checkNativeChild(child.html, {
+            file: `<explainer:${id}>`, artifact: { sha256: child.sha256, bytes: child.bytes },
+          });
+        } catch {
+          receipt = null;
+        }
+      }
+      childReceipts.push({ id, receipt });
+      const { issues, metrics } = receipt?.composition || {};
+      const incomplete = completeNative && receipt?.composition?.profile === 'showcase'
+        && (issues?.length !== 0 || metrics?.desktopReadabilityIssues !== 0 || metrics?.viewportHeightIssues !== 0);
+      if (!receipt?.ok || receipt.artifact?.sha256 !== child.sha256
+        || receipt.composition?.profile !== (bundle?.quality || document?.meta?.quality_profile || 'standard') || incomplete) {
+        issue('native-check', `Native diagram failed its existing composition checks: ${id}.`,
+          'Fix the nested diagram using the native checker diagnostics.', ids.get(id), 'diagram');
+      }
     }
   }
   add('explainer_native_diagrams',before,childReceipts.map(({id,receipt})=>`${id}: ${receipt?.ok ? 'pass':'fail'}`));

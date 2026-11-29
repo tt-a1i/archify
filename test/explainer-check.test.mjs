@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {checkExplainerHtml,scanHtml} from '../archify/explainer/check.mjs';
+import {checkRenderOutputHtml} from '../archify/scripts/check-render-output.mjs';
 import {computeExplainerRevision} from '../archify/explainer/revision.mjs';
 const hash=text=>createHash('sha256').update(text).digest('hex');
 const json=value=>JSON.stringify(value).replace(/[<>&]/g,c=>`\\u${c.charCodeAt(0).toString(16).padStart(4,'0')}`);
@@ -40,9 +41,25 @@ test('each frozen native diagram receives the existing native geometry checks',(
  const child={html:native,sha256:hash(native),bytes:Buffer.byteLength(native)};
  const receipt=checkExplainerHtml(fixture({children:{diagram:child}}));assert.equal(receipt.ok,true,JSON.stringify(receipt.diagnostics));assert.equal(receipt.composition.nativeDiagrams.length,1);assert.ok(receipt.composition.nativeDiagrams[0].receipt.checks.some(c=>c.name==='single_svg'));
  const multiple=checkExplainerHtml(fixture({children:{first:child,second:child}}));assert.equal(multiple.ok,true,JSON.stringify(multiple.diagnostics));assert.equal(multiple.composition.nativeDiagrams.length,2);assert.ok(multiple.composition.nativeDiagrams.every(c=>c.receipt.ok&&c.receipt.artifact.sha256===child.sha256));
+ assert.deepEqual(multiple.composition.nativeDiagrams.map(({id,receipt})=>[id,receipt.file,receipt.artifact]),[
+  ['first','<explainer:first>',{sha256:child.sha256,bytes:child.bytes}],['second','<explainer:second>',{sha256:child.sha256,bytes:child.bytes}],
+ ]);
  const corrupt='<html><body>No SVG</body></html>';
  const bad={html:corrupt,sha256:hash(corrupt),bytes:Buffer.byteLength(corrupt)};
  assert.ok(checkExplainerHtml(fixture({children:{diagram:bad}})).diagnostics.some(d=>d.code==='explainer/native-check'));
+ const twoChildren=fixture({children:{'diagram-0':child,'diagram-1':child}});
+ const isolated=checkExplainerHtml(twoChildren,{
+  checkNativeChild:(childHtml,opts)=>{
+   if(opts.file==='<explainer:diagram-0>')throw new Error('simulated checker crash');
+   return checkRenderOutputHtml(childHtml,opts);
+  },
+ });
+ assert.equal(isolated.ok,false);
+ assert.equal(isolated.composition.nativeDiagrams.length,2);
+ assert.equal(isolated.composition.nativeDiagrams[0].receipt,null);
+ assert.equal(isolated.composition.nativeDiagrams[1].receipt.ok,true);
+ assert.ok(isolated.diagnostics.some(d=>d.code==='explainer/native-check'&&d.message.includes('diagram-0')));
+ assert.ok(!isolated.diagnostics.some(d=>d.message.includes('diagram-1')));
 });
 test('a recomputed prepared-bundle digest cannot retain a stale content revision after resource changes',()=>{
  const original=fixture(),script=scanHtml(original).scripts.find(s=>s.attrs.id==='archify-explainer-prepared'),bundle=JSON.parse(script.text),bytes=Buffer.from('new frozen resource');

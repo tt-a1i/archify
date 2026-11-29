@@ -2,10 +2,81 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {parseExplainer} from '../archify/explainer/parse.mjs';
 import {validateExplainer} from '../archify/explainer/validate.mjs';
+import {prepareExplainer} from '../archify/explainer/prepare.mjs';
+import {renderExplainer} from '../archify/explainer/render.mjs';
+import {checkExplainerHtml} from '../archify/explainer/check.mjs';
+import {applyRepairChanges} from '../archify/renderers/shared/reference-repair.mjs';
 
 const base=()=>({schema_version:1,diagram_type:'explainer',meta:{id:'artifact',title:'Cache explanation'},answer:{summary:'Read the cache first.'},panels:[{id:'reasoning',title:'Why does it work?',blocks:[{id:'claim',type:'prose',text:'A cache stores a temporary copy.'}]}],sources:[{id:'evidence',title:'Stated facts'}]});
 const blocks=document=>document.panels[0].blocks;
 const check=(document,code)=>{const result=validateExplainer(document);assert.equal(result.ok,false);const issue=result.diagnostics.find(issue=>issue.code===`explainer/${code}`);assert.ok(issue,JSON.stringify(result.diagnostics));assert.ok(issue.subject.line>=1);assert.ok(issue.subject.component);assert.ok(issue.evidence.reason);assert.ok(issue.evidence.example);return issue;};
+
+test('Explainer verifies one page-level repair for duplicate edge references in two steps', async () => {
+  const draft = base();
+  const native = {
+    schema_version: 1, diagram_type: 'dataflow',
+    meta: { title: 'Record flow', output: 'record-flow.html' },
+    stages: ['Source', 'Transform', 'Store'].map(label => ({ label })),
+    nodes: ['source', 'transform', 'store'].map((id, stage) => ({ id, label: id, type: 'backend', stage, row: 1 })),
+    flows: [
+      { id: 'load', from: 'source', to: 'transform', label: 'Load' },
+      { id: 'save', from: 'transform', to: 'store', label: 'Save' },
+    ],
+  };
+  const step = (id, edges) => ({ id, text: 'Follow the selected flows.', target: { diagram: 'record-flow', edges } });
+  const items = [step('first', ['save', 'load', 'save', 'load']), step('second', ['load', 'save', 'load'])];
+  blocks(draft).push({ id: 'record-flow', type: 'diagram', diagramType: 'dataflow', spec: native },
+    { id: 'steps', type: 'steps', items });
+  const prepare = document => prepareExplainer(JSON.stringify(document, null, 2), {
+    inputPath: 'record.explainer.json', quality: 'showcase',
+  });
+
+  let repair;
+  await assert.rejects(prepare(draft), error => {
+    const diagnostics = error.archifyDiagnostics;
+    assert.ok(diagnostics.every(({ code }) => code === 'explainer/duplicate-reference'), JSON.stringify(diagnostics));
+    const [primary, ...others] = diagnostics.filter(({ evidence }) => evidence.verifiedRepair);
+    assert.equal(others.length, 0);
+    assert.ok(primary);
+    repair = primary.evidence.verifiedRepair;
+    assert.deepEqual(repair, { kind: 'optional-step-edge-dedup', scope: 'complete-explainer-compile', changes: [
+      { op: 'replace', path: '/panels/0/blocks/2/items/0/target/edges', value: ['save', 'load'] },
+      { op: 'replace', path: '/panels/0/blocks/2/items/1/target/edges', value: ['load', 'save'] },
+    ] });
+    assert.equal(diagnostics.length, 3);
+    for (const { evidence } of diagnostics.filter(issue => issue !== primary)) {
+      assert.equal(evidence.verifiedRepairAt, primary.subject.path);
+    }
+    return true;
+  });
+  const repaired = structuredClone(draft);
+  applyRepairChanges(repaired, repair.changes);
+  const prepared = await prepare(repaired);
+  assert.deepEqual(blocks(prepared.document)[2].items, blocks(repaired)[2].items);
+  const receipt = checkExplainerHtml(renderExplainer(prepared.document, { ...prepared, preparedBundle: prepared }));
+  assert.equal(receipt.ok, true, JSON.stringify(receipt.diagnostics));
+  assert.equal(receipt.composition.nativeDiagrams[0].receipt.ok, true);
+
+  const overLimit = structuredClone(draft);
+  blocks(overLimit)[2].items = Array.from({ length: 9 }, (_, index) => step(`step-${index}`, ['load', 'load']));
+  await assert.rejects(prepare(overLimit), error => {
+    assert.equal(error.archifyDiagnostics.length, 9);
+    assert.ok(error.archifyDiagnostics.every(({ code, evidence }) =>
+      code === 'explainer/duplicate-reference' && !evidence.verifiedRepair));
+    return true;
+  });
+
+  native.flows[0].to = 'missing-transform';
+  await assert.rejects(prepare(draft), error => {
+    assert.equal(error.archifyDiagnostics.length, 3);
+    assert.ok(error.archifyDiagnostics.every(({ code, evidence }) =>
+      code === 'explainer/duplicate-reference' && !evidence.verifiedRepair && !evidence.verifiedRepairAt));
+    return true;
+  });
+  applyRepairChanges(draft, repair.changes);
+  await assert.rejects(prepare(draft), error =>
+    error.archifyDiagnostics.some(({ evidence }) => evidence.native?.code === 'dataflow/unknown-endpoint'));
+});
 
 test('generated schema rejects injected execution, resources and author approval fields',()=>{
   for(const [path,property,value]of [['document','preparedSources',{}],['source','verified',true],['block','html','<script>bad()</script>']]) {

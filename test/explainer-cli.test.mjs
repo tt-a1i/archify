@@ -19,7 +19,7 @@ function temporary(t) {const dir=fs.mkdtempSync(path.join(os.tmpdir(),'archify-e
 function write(dir,document=fixture()) {const input=path.join(dir,'author-draft.json');fs.writeFileSync(input,JSON.stringify(document,null,2)+'\n');return input;}
 function bundle(file) {const scripts=scanHtml(fs.readFileSync(file,'utf8')).scripts;return JSON.parse(scripts.find(script=>script.attrs.id==='archify-explainer-prepared').text);}
 
-test('inline diagram repairs rebase the subject, bundle, and prose to the authored Explainer spec', t => {
+test('inline diagram repairs rebase the subject, bundle, and prose to the authored Explainer spec', async t => {
   const dir = temporary(t);
   const document = fixture();
   const component = (id, pos) => ({ id, pos, label: id, type: 'backend', size: [120, 60] });
@@ -233,6 +233,33 @@ test('inline diagram repairs rebase the subject, bundle, and prose to the author
       edits: [{ op: 'remove', path: '/types/0/width' }],
     },
     {
+      type: 'class', kind: 'optional-position-clamp', subject: '/types/0/pos',
+      spec: { types: [classType('service', { pos: [-64, 32] })], relationships: [] },
+      edits: [{ op: 'replace', path: '/types/0/pos', value: [2, 32] }],
+    },
+    {
+      type: 'dataflow', kind: 'optional-y-offset-removal', subject: '/nodes/0/yOffset', sibling: '/nodes/2/yOffset',
+      spec: {
+        meta: { viewBox: [920, 400] },
+        stages: [{ label: 'Sources' }, { label: 'Processing' }, { label: 'Storage' }],
+        nodes: ['source', 'transform', 'store'].map((id, stage) => ({
+          id, label: id, type: stage ? 'database' : 'backend', stage, row: 1,
+          ...([{ yOffset: -140 }, {}, { yOffset: 180 }][stage]),
+        })),
+        flows: [{ from: 'source', to: 'transform', label: 'Load' }, { from: 'transform', to: 'store', label: 'Save' }],
+      },
+      edits: [{ op: 'remove', path: '/nodes/0/yOffset' }, { op: 'remove', path: '/nodes/2/yOffset' }],
+    },
+    {
+      type: 'sequence', kind: 'optional-viewbox-width', subject: '/meta/viewBox',
+      spec: {
+        meta: { viewBox: [640, 480] },
+        participants: Array.from({ length: 7 }, (_, i) => ({ id: `p${i}`, label: `P${i}`, type: 'backend' })),
+        messages: [{ from: 'p0', to: 'p1', label: 'Send', y: 180 }],
+      },
+      edits: [{ op: 'replace', path: '/meta/viewBox', value: [778, 480] }],
+    },
+    {
       type: 'class', kind: 'optional-type-grid-cell', subject: '/types/1/col',
       spec: { layout: { mode: 'grid', gapX: 150 }, relationships: [], types: [
         classType('service', { row: 0, col: 0.5 }), classType('store', { row: 0, col: 1 }), classType('audit', { row: 1, col: 1 }),
@@ -248,19 +275,28 @@ test('inline diagram repairs rebase the subject, bundle, and prose to the author
     })),
   ];
   const prefix = '/panels/0/blocks/1/spec';
-  const validate = () => run(['validate', 'explainer', write(dir, document), '--quality', 'showcase', '--json']);
+  const prepare = () => prepareExplainer(JSON.stringify(document), {
+    inputPath: path.join(dir, 'study.explainer.json'), quality: 'showcase',
+  });
+  const rejectedDiagnostics = async () => {
+    let diagnostics;
+    await assert.rejects(prepare(), error => {
+      assert.ok(error.archifyDiagnostics?.length, error.message);
+      diagnostics = error.archifyDiagnostics;
+      return true;
+    });
+    return diagnostics;
+  };
   for (const { type, kind, spec, subject, sibling, edits, dynamicEdits, withhold } of cases) {
     const block = { id: 'native', type: 'diagram', diagramType: type, spec: {
       schema_version: type === 'lifecycle' ? 3 : 1, diagram_type: type, ...structuredClone(spec),
       meta: { title: 'Native study', output: 'diagram.html', ...spec.meta },
     } };
     document.panels[0].blocks[1] = block;
-    const failed = validate();
-    assert.equal(failed.status, 1, failed.stdout + failed.stderr);
-    const { diagnostics } = JSON.parse(failed.stdout);
+    const diagnostics = await rejectedDiagnostics();
     const [primary] = diagnostics.filter(({ evidence }) => evidence.verifiedRepair);
-    assert.equal(primary?.evidence.verifiedRepair.kind, kind, failed.stdout);
-    if (['erd', 'class', 'workflow'].includes(type)) assert.equal(primary.evidence.verifiedRepair.scope, `complete-${type}-compile`);
+    assert.equal(primary?.evidence.verifiedRepair.kind, kind, JSON.stringify(diagnostics));
+    assert.equal(primary.evidence.verifiedRepair.scope, `complete-${type}-compile`);
     assert.equal(primary.subject.path, prefix + subject);
     const actualChanges = primary.evidence.verifiedRepair.changes;
     const changes = dynamicEdits
@@ -284,7 +320,7 @@ test('inline diagram repairs rebase the subject, bundle, and prose to the author
     }
     if (sibling) {
       const linked = diagnostics.find(({ subject: target }) => target.path === prefix + sibling);
-      assert.equal(linked?.evidence.verifiedRepairAt, primary.subject.path, failed.stdout);
+      assert.equal(linked?.evidence.verifiedRepairAt, primary.subject.path, JSON.stringify(diagnostics));
       assert.ok(linked.supportedFixes[0].endsWith(`on ${primary.subject.path} together.`));
     }
     for (const { evidence } of diagnostics) {
@@ -297,15 +333,14 @@ test('inline diagram repairs rebase the subject, bundle, and prose to the author
     applyRepairChanges(expected.panels[0].blocks[1].spec, changes.map(change => ({ ...change, path: change.path.slice(prefix.length) })));
     applyRepairChanges(document, primary.evidence.verifiedRepair.changes);
     assert.deepEqual(document, expected);
-    const repaired = validate();
-    assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
+    const repaired = await prepare();
+    assert.deepEqual(repaired.document.panels[0].blocks[1].spec, expected.panels[0].blocks[1].spec);
     if (withhold) {
       block.spec = structuredClone(spec);
       withhold(block.spec);
-      const collision = validate();
-      assert.equal(collision.status, 1, collision.stdout + collision.stderr);
-      const issue = JSON.parse(collision.stdout).diagnostics.find(issue => issue.subject.path === prefix + subject);
-      assert.ok(issue, collision.stdout);
+      const collision = await rejectedDiagnostics();
+      const issue = collision.find(issue => issue.subject.path === prefix + subject);
+      assert.ok(issue, JSON.stringify(collision));
       assert.equal(issue.evidence.verifiedRepair, undefined);
     }
   }

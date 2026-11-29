@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applyExactFix, diagramCheck } from './helpers/scene-repairs.mjs';
+import { applyExactFix, applyVerifiedRepair, diagramCheck } from './helpers/scene-repairs.mjs';
 import { failedDiagnostic, showcase } from './helpers/showcase-validation.mjs';
 import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
 
@@ -16,6 +16,64 @@ function threeStageFlow() {
     flows: [{ from: 'source', to: 'transform', label: 'Load' }, { from: 'transform', to: 'store', label: 'Save' }],
   };
 }
+
+test('Dataflow verifies a joint removal of the offsets that cross the vertical bounds', t => {
+  const validate = showcase(t, 'dataflow');
+  const diagram = { ...threeStageFlow(), meta: { viewBox: [920, 400] } };
+  diagram.nodes[0].yOffset = -140;
+  diagram.nodes[2].yOffset = 180;
+  const receipt = validate(diagram);
+  const top = failedDiagnostic(receipt, 'dataflow/node-above-area');
+  const bottom = failedDiagnostic(receipt, 'dataflow/node-below-area');
+  assert.equal(top.subject.path, '/nodes/0/yOffset');
+  assert.equal(bottom.subject.path, '/nodes/2/yOffset');
+  assert.equal(bottom.evidence.verifiedRepairAt, top.subject.path);
+  const changes = [top, bottom].map(({ subject: { path } }) => ({ op: 'remove', path }));
+  const repaired = applyVerifiedRepair(diagram, top, 'dataflow', 'optional-y-offset-removal', changes);
+  assert.equal(validate(repaired).ok, true);
+  assert.deepEqual(repaired.flows, diagram.flows);
+  diagramCheck(t, 'dataflow')(repaired, { legend: true });
+
+  diagram.flows[0].fromSide = 'right';
+  const pinned = validate(diagram);
+  failedDiagnostic(pinned, 'dataflow/node-above-area');
+  failedDiagnostic(pinned, 'dataflow/node-below-area');
+  assert.ok(pinned.diagnostics.every(({ evidence }) => !evidence.verifiedRepair));
+
+  const collision = { ...threeStageFlow(), meta: { viewBox: [920, 400] } };
+  collision.nodes.push(flowNode('backup', 0, 1, { yOffset: -140 }));
+  const separate = failedDiagnostic(validate(collision), 'dataflow/node-above-area');
+  assert.equal(separate.evidence.verifiedRepair, undefined);
+  delete collision.nodes.at(-1).yOffset;
+  failedDiagnostic(validate(collision), 'dataflow/node-overlap');
+});
+
+test('Dataflow grows an authored canvas to the tallest node that would clip when it fits the viewport', t => {
+  const validate = showcase(t, 'dataflow');
+  const diagram = { ...threeStageFlow(), meta: { viewBox: [920, 360] } };
+  diagram.nodes.slice(1).forEach(node => { node.height = 110; });
+  const receipt = validate(diagram);
+  const issue = failedDiagnostic(receipt, 'dataflow/node-below-area');
+  assert.deepEqual(receipt.diagnostics.map(({ subject }) => subject.path), ['/nodes/0', '/nodes/1', '/nodes/2']);
+  assert.deepEqual(receipt.diagnostics.map(({ evidence }) => evidence.requiredViewBoxHeight), [374, 426, 426]);
+  assert.equal(receipt.diagnostics[1].evidence.verifiedRepairAt, issue.subject.path);
+  assert.equal(receipt.diagnostics[2].evidence.verifiedRepairAt, issue.subject.path);
+  const changes = [{ op: 'replace', path: '/meta/viewBox', value: [920, 426] }];
+  assert.equal(validate(applyVerifiedRepair(diagram, issue, 'dataflow', 'optional-viewbox-height', changes)).ok, true);
+
+  // When every node has an offset, removing those fields alone still clips the nodes.
+  diagram.nodes.forEach(node => { node.yOffset = 0; });
+  const offset = failedDiagnostic(validate(diagram), 'dataflow/node-below-area');
+  const repaired = applyVerifiedRepair(diagram, offset, 'dataflow', 'optional-viewbox-height', changes);
+  diagramCheck(t, 'dataflow')(repaired, { legend: true });
+
+  diagram.meta.viewBox[0] = 640;
+  diagram.nodes.forEach(node => { node.height = 300; });
+  const tooTall = validate(diagram);
+  const blocked = failedDiagnostic(tooTall, 'dataflow/node-below-area');
+  assert.equal(blocked.evidence.requiredViewBoxFitsViewport, false);
+  assert.ok(tooTall.diagnostics.every(({ evidence }) => !evidence.verifiedRepair));
+});
 
 test('Dataflow verifies one width per overflowing node in a single repair', t => {
   const validate = showcase(t, 'dataflow');

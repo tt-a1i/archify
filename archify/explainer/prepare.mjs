@@ -105,23 +105,37 @@ export async function prepareExplainer(sourceText, options = {}) {
 async function addVerifiedStepEdgeDeduplication(sourceText, diagnostics, options) {
   const errors = diagnostics.filter(({ severity }) => severity === 'error');
   const edgesPath = ({ subject }) => subject.path?.match(/^(\/panels\/\d+\/blocks\/\d+\/items\/\d+\/target\/edges)\/\d+$/u)?.[1];
-  const path = errors[0] && edgesPath(errors[0]);
-  if (!path || !errors.every(entry => entry.code === 'explainer/duplicate-reference' && edgesPath(entry) === path)) return;
+  if (!errors.length || !errors.every(entry => entry.code === 'explainer/duplicate-reference' && edgesPath(entry))) return;
+  const uniquePaths = [...new Set(errors.map(edgesPath))];
+  if (uniquePaths.length > 8) return;
 
   const { document, format, sourceMap } = parseExplainer(sourceText, options);
-  const edges = path.slice(1).split('/').reduce((value, key) => value[key], document);
-  const value = [...new Set(edges)];
-  const changes = [{ op: 'replace', path, value }];
-  const { start, end } = sourceMap[path];
-  let replacement = JSON.stringify(value);
+  if (format === 'markdown' && uniquePaths.length !== 1) return;
+  if (uniquePaths.some(pointer => !sourceMap[pointer])) return;
+  const changes = uniquePaths.map(path => {
+    const edges = path.slice(1).split('/').reduce((value, key) => value[key], document);
+    return { op: 'replace', path, value: [...new Set(edges)] };
+  });
+  let candidate = sourceText;
   if (format === 'markdown') {
+    const [{ path, value }] = changes;
+    const { start, end } = sourceMap[path];
     // The source map covers the step row. Edge IDs occupy its final cell.
     const row = sourceText.slice(start, end);
     const lastCell = /(?<prefix>\|[ \t]*)(?<edges>[^|\r\n]*?)(?<suffix>[ \t]*\|?[ \t]*(?:\r?\n)?$)/u;
     if (!lastCell.test(row)) return;
-    replacement = row.replace(lastCell, (_, prefix, _edges, suffix) => prefix + value.join(', ') + suffix);
+    const replacement = row.replace(lastCell, (_, prefix, _edges, suffix) => prefix + value.join(', ') + suffix);
+    candidate = sourceText.slice(0, start) + replacement + sourceText.slice(end);
+  } else {
+    const replacements = changes.map(({ path, value }) => ({ ...sourceMap[path], value }))
+      .sort((a, b) => b.start - a.start);
+    let boundary = sourceText.length;
+    for (const { start, end, value } of replacements) {
+      if (end > boundary) return;
+      candidate = candidate.slice(0, start) + JSON.stringify(value) + candidate.slice(end);
+      boundary = start;
+    }
   }
-  const candidate = sourceText.slice(0, start) + replacement + sourceText.slice(end);
   const verified = await withAsyncDiagnosticSuppression(async () => {
     try {
       const prepared = await prepareExplainer(candidate, { ...options, discoverFixes: false });
@@ -149,7 +163,7 @@ async function addVerifiedStepEdgeDeduplication(sourceText, diagnostics, options
   });
   if (format === 'markdown') {
     const primary = errors.find(({ evidence }) => evidence.verifiedRepair);
-    primary.supportedFixes.push(`Set the edge IDs cell on line ${primary.subject.line} to ${value.join(', ')}.`);
+    primary.supportedFixes.push(`Set the edge IDs cell on line ${primary.subject.line} to ${changes[0].value.join(', ')}.`);
   }
 }
 export function assertPreparedDependencies(bundle) {

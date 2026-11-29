@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkRenderOutputHtml } from '../../scripts/check-render-output.mjs';
@@ -13,6 +14,7 @@ import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth } from
 import { brandLabelFitWidth, brandMetadataFor, brandTopRailProblem, renderBrandMark } from '../shared/brand-marks.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { layoutReportFromSvg } from '../shared/layout-report.mjs';
+import { sameEntry } from '../shared/path-semantics.mjs';
 import { changeEdgeAttrs, changeEdgeLabelExtraWidth, changeFrameAttrs, changeLegendEntries, changeMarkerDefinitions, changeMarkerFor, changeNodeAttrs, centredTextBox, changeReviewFor, reviewLegendEntries, frameChangeBadgePos, nodeChangeBadgePos, renderChangeBadge, renderChangeEdgePrefix, renderChangeLegendSwatch } from '../shared/change-marks.mjs';
 import { DESKTOP_READER_DIAGRAM_WIDTH, MIN_PROJECTED_NODE_TEXT_PX, minimumReadableSourceTextPx } from '../shared/desktop-readability.mjs';
 
@@ -21,14 +23,9 @@ const participantTextFit = {
   sublabelMinimum: 6,
 };
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const { diagram: authoredSequence, template, outPath, sourceEvidence } = await loadDiagramWithBrandMarks({
-  rendererDir: __dirname,
-  diagramType: 'sequence',
-  defaultExample: 'cache-miss-request.sequence.json'
-});
+let defaultTemplate;
 
-function evaluateSequence(sequence, { discoverFixes = false } = {}) {
+function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = sequence.meta?.quality_profile } = {}) {
   let exceedsTimelineHeight = false;
   const LEGEND_CATALOG = [
     { kind: 'emphasis', className: 'a-emphasis', marker: 'arrowhead-emphasis', strokeWidth: 1.8 },
@@ -78,7 +75,7 @@ function evaluateSequence(sequence, { discoverFixes = false } = {}) {
   const participantIndexById = new Map(participantList.map((participant, index) => [participant.id, index]));
   const columnFit = sequence.meta?.column_fit || 'spread';
   // Showcase is the fast-authoring default; standard retains legacy label geometry.
-  const readableMessages = sequence.meta?.quality_profile === 'showcase';
+  const readableMessages = qualityProfile === 'showcase';
   const messageUnitWidth = readableMessages ? 6.6 : 5.2;
   const messageLabelHeight = readableMessages ? 18 : 16;
   const messageLabelWidth = (message) => Math.max(34, textUnits(message.label) * messageUnitWidth + 12) + changeEdgeLabelExtraWidth(message);
@@ -797,7 +794,7 @@ function evaluateSequence(sequence, { discoverFixes = false } = {}) {
       pathFor: messagePath,
       diagramType: 'sequence',
       relationCollection: 'messages',
-      profile: sequence.meta?.quality_profile,
+      profile: qualityProfile,
       routeHint: 'separate the message y values; lifeline crossings remain allowed'
     }));
     problems.push(...cleanAmbiguousCorridorProblems({
@@ -806,7 +803,7 @@ function evaluateSequence(sequence, { discoverFixes = false } = {}) {
       pathFor: messagePath,
       diagramType: 'sequence',
       relationCollection: 'messages',
-      profile: sequence.meta?.quality_profile,
+      profile: qualityProfile,
       routeHint: 'separate the message y values so unrelated messages do not visually merge'
     }));
     problems.push(...cleanBorderRunProblems({
@@ -816,7 +813,7 @@ function evaluateSequence(sequence, { discoverFixes = false } = {}) {
       pathFor: messagePath,
       diagramType: 'sequence',
       relationCollection: 'messages',
-      profile: sequence.meta?.quality_profile,
+      profile: qualityProfile,
       routeHint: 'move the message y so it crosses a segment boundary perpendicularly or stays clearly inside the segment'
     }));
     problems.push(...cleanRouteRhythmProblems({
@@ -825,7 +822,7 @@ function evaluateSequence(sequence, { discoverFixes = false } = {}) {
       pathFor: messagePath,
       diagramType: 'sequence',
       relationCollection: 'messages',
-      profile: sequence.meta?.quality_profile,
+      profile: qualityProfile,
       routeHint: 'increase participant spacing or simplify message routing so every turn has room to read'
     }));
 
@@ -875,7 +872,7 @@ function evaluateSequence(sequence, { discoverFixes = false } = {}) {
       pathFor: messagePath,
       diagramType: 'sequence',
       relationCollection: 'messages',
-      profile: sequence.meta?.quality_profile,
+      profile: qualityProfile,
       routeHint: 'spread the message y values, shorten the label, or reorder participants so the adjacent route stays visible'
     }));
     problems.push(...cleanLabelCanvasContainmentProblems({
@@ -883,7 +880,7 @@ function evaluateSequence(sequence, { discoverFixes = false } = {}) {
       viewBox,
       diagramType: 'sequence',
       relationCollection: 'messages',
-      profile: sequence.meta?.quality_profile,
+      profile: qualityProfile,
       routeHint: 'shorten the label, reorder participants, or enlarge meta.viewBox',
     }));
 
@@ -966,7 +963,7 @@ function evaluateSequence(sequence, { discoverFixes = false } = {}) {
       // A frame edge may pass behind a masked message label, but an edge that
       // runs along the arrow itself leaves the reader unable to tell which phase
       // the message belongs to.
-      if (sequence.meta?.quality_profile === 'showcase') {
+      if (readableMessages) {
         for (const edge of ['from', 'to']) {
           const border = segment[edge];
           const cut = asArray(sequence.messages).filter((message) => typeof message.y === 'number'
@@ -1068,13 +1065,18 @@ function evaluateSequence(sequence, { discoverFixes = false } = {}) {
     const lastParticipant = asArray(sequence.participants)[asArray(sequence.participants).length - 1];
     if (lastParticipant && participants.get(lastParticipant.id).cx + layout.participantW / 2 > viewBox[0] - 40) {
       const requiredWidth = Math.ceil(participants.get(lastParticipant.id).cx + layout.participantW / 2 + 40);
-      problems.push(`Participants exceed viewBox width — set meta.viewBox[0] to at least ${requiredWidth} or remove a participant.`);
+      report(`Participants exceed viewBox width (${viewBox[0]}px) — set meta.viewBox[0] to at least ${requiredWidth}.`, {
+        code: 'sequence/participant-canvas-width',
+        subject: { diagramType: 'sequence', path: '/meta/viewBox' },
+        evidence: { viewBoxWidth: viewBox[0], requiredViewBoxWidthPx: requiredWidth, columnFit },
+        supportedFixes: ['Grow /meta/viewBox width to fit every participant without dropping lifelines.'],
+      });
     }
 
     // Showcase must not silently drop the implicit legend because late content
     // leaves no room for it; give the exact canvas height instead.
     const legendHeight = legendRequiredHeight(viewBox[0]);
-    if (sequence.meta?.quality_profile === 'showcase' && sequence.meta?.legend === undefined
+    if (readableMessages && sequence.meta?.legend === undefined
       && legendHeight > viewBox[1] && !measureLegend(legendEntries(), legendLayout())) {
       exceedsTimelineHeight = true;
       reportHeight(`Sequence content ends at y=${contentBottom}, leaving no room for the legend below it — set meta.viewBox[1] to at least ${legendHeight} or omit meta.viewBox so the canvas grows.`);
@@ -1345,7 +1347,7 @@ ${messageLabel(message, start, end)}${noteBackdrop(message)}${note}
     // ratio, so without intrinsic-height the desktop Reader can neither narrow
     // nor scroll it and every default sequence fails the browser gate.
     const readerFit = sequence.meta?.viewBox ? '' : ' data-reader-fit="width-first"';
-    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" data-sequence-column-fit="${columnFit}"${readerFit} ${svgRootAttrs(sequence.meta)} data-motion-choreography="sequence">
+    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" data-sequence-column-fit="${columnFit}"${readerFit} ${svgRootAttrs(sequence.meta, qualityProfile)} data-motion-choreography="sequence">
 ${svgAccessibleText(sequence.meta, 'sequence')}
 ${renderDefinitions(changeMarkerDefinitions(changeReview))}
 
@@ -1502,13 +1504,17 @@ const VERTICAL_PROBLEMS = new Set([
   'composition/label-route-clearance', 'composition/container-border-run', 'composition/ambiguous-corridor',
 ]);
 
-function renderSequence(sequence, { discoverFixes = true } = {}) {
-  const result = evaluateSequence(sequence, { discoverFixes });
+export function renderSequence(sequence, {
+  discoverFixes = true, template: customTemplate, sourceEvidence, qualityProfile = sequence.meta?.quality_profile,
+} = {}) {
+  const result = evaluateSequence(sequence, { discoverFixes, qualityProfile });
   const { svg, error } = result;
   if (!error) return svg;
   const diagnostics = error.archifyDiagnostics;
   if (!discoverFixes) throw error;
-  const qualityProfile = process.env.ARCHIFY_QUALITY_PROFILE || sequence.meta?.quality_profile;
+  const template = customTemplate === undefined
+    ? (defaultTemplate ??= fs.readFileSync(new URL('../../assets/template.html', import.meta.url), 'utf8'))
+    : customTemplate;
   const compileProbe = (candidate, options) => {
     const { svg, error, hasVisibleLegend } = evaluateSequence(candidate, options);
     if (error) throw error;
@@ -1538,11 +1544,11 @@ function renderSequence(sequence, { discoverFixes = true } = {}) {
   }
   const messages = asArray(sequence.messages);
   const ids = new Set(asArray(sequence.participants).map(participant => participant.id));
-  if (!presentationRepaired && messages.length > 0 && messages.length <= 64
+  if (template && !presentationRepaired && messages.length > 0 && messages.length <= 64
       && messages.every(({ from, to, y }, i) => ids.has(from) && ids.has(to) && from !== to
         && Number.isFinite(y) && (i === 0 || messages[i - 1].y <= y))
       && diagnostics.every(({ code }) => VERTICAL_PROBLEMS.has(code))) {
-    addVerifiedSchedule(sequence, diagnostics, result);
+    addVerifiedSchedule(sequence, diagnostics, result, { template, sourceEvidence, qualityProfile });
   }
   throwDiagnosticError(error.message, diagnostics);
 }
@@ -1558,6 +1564,15 @@ function addPresentationRepair(sequence, diagnostics, result, verifyReference, v
   const heightProblems = errors.filter(({ code }) =>
     code === 'sequence/timeline-height' || code === 'sequence/note-canvas-limit' || code === 'legend/vertical-overflow');
   const viewBox = sequence.meta?.viewBox;
+  if (Array.isArray(viewBox)) {
+    const widthProblems = errors.filter(({ code }) => code === 'sequence/participant-canvas-width');
+    if (widthProblems.length > 0 && widthProblems.length === errors.length) {
+      const requiredWidth = Math.max(...widthProblems.map(({ evidence }) => evidence.requiredViewBoxWidthPx));
+      const changes = [{ op: 'replace', path: '/meta/viewBox', value: [requiredWidth, viewBox[1]] }];
+      if (tryRepair(widthProblems, 'optional-viewbox-width', changes,
+        'If the authored canvas width is flexible, ', verifyHeightRepair)) return true;
+    }
+  }
   if (Array.isArray(viewBox) && result.requiredHeight > viewBox[1] && heightProblems.length
     && heightProblems.length === errors.length
     && (result.exceedsTimelineHeight || heightProblems.some(({ code }) => code === 'legend/vertical-overflow'))) {
@@ -1621,14 +1636,16 @@ function addReferenceRepairs(sequence, diagnostics, verifyReference) {
 
 function addVerifiedSchedule(sequence, diagnostics, {
   proposeSchedule, canShareScheduleRow, getNoteRects, layout, hasVisibleLegend: initialHasVisibleLegend, renderUncheckedSvg,
-}) {
+}, { template, sourceEvidence, qualityProfile }) {
   const rows = groupScheduleRows(sequence.messages, canShareScheduleRow);
   const segments = asArray(sequence.segments);
   const originalNotes = segments.length ? getNoteRects() : [];
   let originalNoteBorderKeys;
   const noteBorderKey = ({ subject, evidence }) => `${subject.path}:${evidence.segment.path}`;
   const checkArtifact = (diagram, svg) => checkRenderOutputHtml(renderDiagramHtml({
-    template, diagramType: 'sequence', meta: diagram.meta, cards: diagram.cards, sourceEvidence, diagram, svg,
+    template, diagramType: 'sequence',
+    meta: qualityProfile ? { ...diagram.meta, quality_profile: qualityProfile } : diagram.meta,
+    cards: diagram.cards, sourceEvidence, diagram, svg,
   }));
 
   function preservesRegions(candidate, candidateNotes) {
@@ -1651,7 +1668,7 @@ function addVerifiedSchedule(sequence, diagnostics, {
 
   function verify(candidate) {
     if (!candidate.messages.every((message, i) => i === 0 || candidate.messages[i - 1].y <= message.y)) return {};
-    const result = evaluateSequence(candidate);
+    const result = evaluateSequence(candidate, { qualityProfile });
     if (initialHasVisibleLegend && !result.hasVisibleLegend) return { heightLimited: true };
     if (!result.svg) {
       const heightLimited = result.exceedsTimelineHeight
@@ -1728,19 +1745,21 @@ function addVerifiedSchedule(sequence, diagnostics, {
   );
 }
 
-const svg = renderSequence(authoredSequence);
-if (process.argv.includes('--layout-json')) {
-  console.log(JSON.stringify(layoutReportFromSvg(svg, 'sequence'), null, 2));
-} else {
-  writeDiagram({
-    outPath,
-    template,
+if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match') {
+  const { diagram, template, outPath, sourceEvidence } = await loadDiagramWithBrandMarks({
+    rendererDir: path.dirname(fileURLToPath(import.meta.url)),
     diagramType: 'sequence',
-    meta: authoredSequence.meta,
-    svg,
-    cards: authoredSequence.cards,
-    sourceEvidence,
-    diagram: authoredSequence,
-    layoutReport: () => layoutReportFromSvg(svg, 'sequence'),
+    defaultExample: 'cache-miss-request.sequence.json',
   });
+  const svg = renderSequence(diagram, {
+    template, sourceEvidence, qualityProfile: process.env.ARCHIFY_QUALITY_PROFILE || diagram.meta?.quality_profile,
+  });
+  if (process.argv.includes('--layout-json')) {
+    console.log(JSON.stringify(layoutReportFromSvg(svg, 'sequence'), null, 2));
+  } else {
+    writeDiagram({
+      outPath, template, diagramType: 'sequence', meta: diagram.meta, svg, cards: diagram.cards, sourceEvidence, diagram,
+      layoutReport: () => layoutReportFromSvg(svg, 'sequence'),
+    });
+  }
 }

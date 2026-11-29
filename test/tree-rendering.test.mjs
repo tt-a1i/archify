@@ -644,6 +644,33 @@ test('tree: cycle diagnostic points into the cycle after entering from a descend
   assert.deepEqual([...diagnostic.evidence.parentPaths].sort(), ['/nodes/1/parent', '/nodes/2/parent']);
 });
 
+test('Tree and Waterfall visit a 1024-declaration chain with bounded work', () => {
+  const count = 1024;
+  for (const [type, collection, compile] of [
+    ['tree', 'nodes', compileTree], ['waterfall', 'spans', compileWaterfall],
+  ]) {
+    let parentReads = 0;
+    const entries = Array.from({ length: count }, (_, index) => ({
+      id: `n${index}`, label: `Node ${index}`, start: 0, duration: 10,
+      get parent() {
+        parentReads += 1;
+        return `n${index === count - 1 ? count - 2 : index + 1}`;
+      },
+    }));
+    if (type === 'tree') entries.push({ id: 'root', label: 'Root' });
+    assert.throws(() => compile({ meta: { title: 'Long parent chain' }, [collection]: entries }, { discoverFixes: false }), error => {
+      const [issue] = error.archifyDiagnostics;
+      assert.equal(error.archifyDiagnostics.length, 1);
+      assert.equal(issue.code, `${type}/cycle`);
+      assert.deepEqual(issue.evidence.cycle, ['n1022', 'n1023']);
+      assert.deepEqual(issue.evidence.parentPaths, [`/${collection}/1022/parent`, `/${collection}/1023/parent`]);
+      assert.equal(issue.subject.path, issue.evidence.parentPaths[0]);
+      return true;
+    });
+    assert.ok(parentReads < 12 * count, `${type} read parent fields ${parentReads} times for ${count} declarations`);
+  }
+});
+
 test('tree: duplicate IDs do not produce a cycle diagnostic for a missing parent field', (t) => {
   const validate = showcase(t, 'tree');
   const receipt = validate({

@@ -23,6 +23,8 @@ import { sameEntry } from '../shared/path-semantics.mjs';
 import { addReferenceBundles, addVerifiedSceneRepair, applyRepairChanges, parentCandidates,
   referenceProbe, referenceSceneSize } from '../shared/reference-repair.mjs';
 
+let graphemeSegmenter;
+
 export function compileTree(tree, {
   template, sourceEvidence, qualityProfile = tree.meta?.quality_profile, discoverFixes = true,
 } = {}) {
@@ -95,21 +97,24 @@ export function compileTree(tree, {
     }
     // Walk each parent chain until it ends, repeats or reaches an ambiguous ID.
     const reported = new Set();
+    const settled = new Set();
     for (const node of nodes) {
       const chain = [];
+      const chainIndex = new Map();
       let current = node;
-      while (current && current.parent !== undefined && !chain.includes(current)
+      while (current && current.parent !== undefined && !settled.has(current) && !chainIndex.has(current)
         && !duplicateIds.has(current.id) && !duplicateIds.has(current.parent)) {
+        chainIndex.set(current, chain.length);
         chain.push(current);
         current = byId.get(current.parent);
       }
-      const start = chain.indexOf(current);
-      if (start === -1) continue;
-      const declarations = chain.slice(start);
-      const cycle = declarations.map(({ id }) => id);
-      const key = [...cycle].sort().join('|');
+      for (const entry of chain) settled.add(entry);
+      if (!chainIndex.has(current)) continue;
+      const declarations = chain.slice(chainIndex.get(current));
+      const key = declarations[0];
       if (reported.has(key)) continue;
       reported.add(key);
+      const cycle = declarations.map(({ id }) => id);
       const parentPaths = declarations.map((entry) => `/nodes/${nodeIndex.get(entry)}/parent`);
       fail('tree/cycle', `Parent links form a cycle: ${[...cycle, cycle[0]].map((id) => `"${id}"`).join(' -> ')}.`,
         { path: parentPaths[0], nodeId: cycle[0] }, { cycle, parentPaths },
@@ -152,10 +157,35 @@ export function compileTree(tree, {
   // so a long name grows the node downward instead of overflowing or being cut.
   const ADVANCE = nodeTextFit.widthFactor;
 
+  const CJK_GRAPHEME_RE = /^[\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF]/u;
+
+  function tokenizeTreeLabel(text) {
+    graphemeSegmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+    const tokens = [];
+    let word = '';
+    let inTrailingSpace = false;
+    for (const { segment } of graphemeSegmenter.segment(String(text))) {
+      const isSpace = /^\s+$/u.test(segment);
+      if (!isSpace && CJK_GRAPHEME_RE.test(segment)) {
+        if (word) { tokens.push(word); word = ''; inTrailingSpace = false; }
+        tokens.push(segment);
+      } else if (isSpace) {
+        if (word) { word += segment; inTrailingSpace = true; }
+        else if (tokens.length && /^\s+$/u.test(tokens[tokens.length - 1])) tokens[tokens.length - 1] += segment;
+        else tokens.push(segment);
+      } else {
+        if (inTrailingSpace) { tokens.push(word); word = ''; inTrailingSpace = false; }
+        word += segment;
+      }
+    }
+    if (word) tokens.push(word);
+    return tokens.length ? tokens : [String(text)];
+  }
+
   function wrapText(text, font, maxWidth) {
     const limit = Math.max(4, Math.floor(maxWidth / (font * ADVANCE)));
     if (textUnits(text) <= limit) return [text];
-    const tokens = String(text).match(/[\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF]|[^\s\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF]+\s*|\s+/g) || [text];
+    const tokens = tokenizeTreeLabel(text);
     const lines = [];
     let current = '';
     for (const token of tokens) {
@@ -165,12 +195,24 @@ export function compileTree(tree, {
       }
       if (current.trim()) lines.push(current.trimEnd());
       current = token.trimStart();
-      while (textUnits(current.trimEnd()) > limit) {
-        const chars = Array.from(current);
-        let cut = 0;
-        for (let units = 0; cut < chars.length && units + textUnits(chars[cut]) <= limit; cut += 1) units += textUnits(chars[cut]);
-        lines.push(chars.slice(0, Math.max(1, cut)).join(''));
-        current = chars.slice(Math.max(1, cut)).join('');
+      const trimmed = current.trimEnd();
+      if (textUnits(trimmed) > limit) {
+        const trailing = current.slice(trimmed.length);
+        graphemeSegmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+        let piece = '';
+        let pieceUnits = 0;
+        for (const { segment } of graphemeSegmenter.segment(trimmed)) {
+          const segUnits = textUnits(segment);
+          if (piece && pieceUnits + segUnits > limit) {
+            lines.push(piece);
+            piece = segment;
+            pieceUnits = segUnits;
+          } else {
+            piece += segment;
+            pieceUnits += segUnits;
+          }
+        }
+        current = piece + trailing;
       }
     }
     if (current.trim()) lines.push(current.trimEnd());
