@@ -1394,10 +1394,6 @@ function pointSegmentDistanceXY(px, py, start, end) {
   return Math.hypot(px - (start[0] + t * dx), py - (start[1] + t * dy));
 }
 
-function pointSegmentDistance(point, start, end) {
-  return pointSegmentDistanceXY(point[0], point[1], start, end);
-}
-
 function collinearForward(a, b, c) {
   if (Math.abs(crossProduct(a, b, c)) > 0.0001) return false;
   return (b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1]) >= -0.0001;

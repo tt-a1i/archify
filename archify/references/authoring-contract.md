@@ -288,6 +288,8 @@ Compare diagnostics by code, subject, and stage instead of total count alone.
 
 After every edit, rerun the complete `finalize` as the delivery contract requires; use `validate` only for focused diagnosis between finalize runs. Consume `diagnostics[]` by stable `code`, exact `subject`, measured `evidence`, and `supportedFixes`. If the diagnostic gives `labelAt`, use that point instead of estimating another offset.
 
+If a diagnostic supplies `evidence.verifiedRepair`, read its condition before editing. Confirm reference changes against the source. Apply all listed changes together, in order, to the indicated document; sibling diagnostics can point to the same repair by path (`verifiedRepairAt`) or diagnostic index (`verifiedRepairIndex`). A successful candidate check does not establish author intent or replace finalization. Without a bundle, use the measured evidence and supported advice; do not assume every suggestion passes the whole diagram.
+
 ## Mode placement
 
 ### Architecture

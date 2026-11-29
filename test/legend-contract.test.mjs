@@ -7,6 +7,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { failedDiagnostic, showcase } from './helpers/showcase-validation.mjs';
 import { applyVerifiedRepair } from './helpers/scene-repairs.mjs';
+import { withIsolatedDiagnosticRecording } from '../archify/renderers/shared/diagnostics.mjs';
+import { validateSchema } from '../archify/renderers/shared/validator.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
@@ -312,7 +314,6 @@ test('strict per-renderer schemas reject malformed legend contracts with path-pr
     architecture: 'frontend', workflow: 'frontend', sequence: 'default', dataflow: 'default', lifecycle: 'start',
   };
   const cases = [
-    [{ mode: 'sometimes' }, '/meta/legend/mode'],
     [{ entries: { unknown_kind: { visible: true } } }, '/meta/legend/entries'],
     [(type) => ({ entries: { [known[type]]: { label: '' } } }), '/meta/legend/entries/'],
     [(type) => ({ entries: { [known[type]]: { visible: 'yes' } } }), '/meta/legend/entries/'],
@@ -320,13 +321,18 @@ test('strict per-renderer schemas reject malformed legend contracts with path-pr
     [{ mode: 'auto', extra: true }, '/meta/legend'],
   ];
   for (const type of Object.keys(FIXTURES)) {
+    const failure = validateFailure(type, withLegend(type, { mode: 'sometimes' }));
+    assert.ok(failure.diagnostics.some(({ subject }) => subject.path.startsWith('/meta/legend/mode')),
+      `${type}: expected a diagnostic under /meta/legend/mode: ${JSON.stringify(failure.diagnostics)}`);
     for (const [legendOrFactory, pathPrefix] of cases) {
       const legend = typeof legendOrFactory === 'function' ? legendOrFactory(type) : legendOrFactory;
-      const failure = validateFailure(type, withLegend(type, legend));
-      assert.ok(
-        failure.diagnostics.some((diagnostic) => diagnostic.subject.path.startsWith(pathPrefix)),
-        `${type}: expected a diagnostic under ${pathPrefix}: ${JSON.stringify(failure.diagnostics)}`,
-      );
+      assert.throws(() => withIsolatedDiagnosticRecording(() => validateSchema(type, withLegend(type, legend))),
+        error => {
+          const diagnostics = error.archifyDiagnostics;
+          assert.ok(diagnostics?.some(({ subject }) => subject.path.startsWith(pathPrefix)),
+            `${type}: expected a diagnostic under ${pathPrefix}: ${JSON.stringify(diagnostics)}`);
+          return true;
+        });
     }
   }
 });

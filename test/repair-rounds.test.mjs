@@ -189,12 +189,14 @@ test('verified endpoint suggestions repair the dangling-edge fixtures in one rou
 
 test('rules apply verified lossless label repairs after the relevant diagnostic surfaces', () => {
   const expected = new Map([
+    ['arch-long-label', [1, 'architecture/component-label-overflow']],
     ['seq-long-label', [1, 'sequence/participant-label-overflow']],
     ['df-long-label', [1, 'dataflow/node-label-overflow']],
     ['lc-long-label', [1, 'lifecycle/state-text-too-long']],
     ['seq-mixed-staged', [2, 'sequence/participant-label-overflow']],
   ]);
-  const result = run(['run', '--manifest', manifest, '--command', 'validate',
+  const workDir = path.join(tmp, 'lossless-labels');
+  const result = run(['run', '--manifest', manifest, '--command', 'validate', '--work-dir', workDir,
     ...[...expected.keys()].flatMap(id => ['--case', id])]);
   assert.equal(result.status, 0, result.stderr || result.stdout);
   const receipts = result.stdout.trim().split('\n').map(line => JSON.parse(line));
@@ -208,6 +210,18 @@ test('rules apply verified lossless label repairs after the relevant diagnostic 
     const round = receipt.rounds[firstSeenRound - 1];
     assert.ok(round.diagnostics.some(d => d.code === code && d.evidenceKeys.includes('verifiedRepair')));
     assert.deepEqual(round.repairs.applied.map(repair => repair.code), [code]);
+    if (receipt.caseId === 'arch-long-label') {
+      assert.deepEqual(receipt.rounds.map(({ ok }) => ok), [false, true]);
+      assert.equal(receipt.totals.unactionable, 0);
+      const candidate = JSON.parse(fs.readFileSync(path.join(workDir, receipt.caseId, 'candidate.json'), 'utf8'));
+      const expected = JSON.parse(fs.readFileSync(path.join(repoRoot, receipt.fixture), 'utf8'));
+      expected.components[1].label = 'auth';
+      expected.cards.push({
+        dot: 'slate', title: 'auth',
+        items: ['Quarterly Cross-Regional Compliance Reconciliation And Settlement Orchestration Service'],
+      });
+      assert.deepEqual(candidate, expected);
+    }
     if (receipt.caseId === 'df-long-label') assert.equal(receipt.totals.unactionable, 0);
   }
 });

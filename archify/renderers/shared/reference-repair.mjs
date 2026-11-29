@@ -86,25 +86,6 @@ function exactSceneCheck(checked, qualityProfile) {
     || (metrics.desktopReadabilityIssues === 0 && metrics.viewportHeightIssues === 0));
 }
 
-export function verifyExactScene(diagram, edit, renderCandidate, { template, diagramType, sourceEvidence, qualityProfile }) {
-  return withIsolatedDiagnosticRecording(() => {
-    const candidate = structuredClone(diagram);
-    edit(candidate);
-    try {
-      const svg = renderCandidate(candidate);
-      if (svg === false) return false;
-      const checked = checkRenderOutputHtml(renderDiagramHtml({
-        template, diagramType, meta: candidate.meta, cards: candidate.cards,
-        sourceEvidence, diagram: candidate, svg,
-      }));
-      return exactSceneCheck(checked, qualityProfile);
-    } catch (error) {
-      if (!error.archifyDiagnostics?.length) throw error;
-      return false;
-    }
-  }, { capture: true });
-}
-
 function referenceLabelsPreserved(authoredLabels, before, after, preserveOwnBends) {
   for (const pair of after.arrowheadMasks ?? []) {
     if (!before.arrowheadMasks?.has(pair)) return false;

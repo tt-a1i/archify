@@ -829,11 +829,13 @@ test('inline Explainer rebases endpoint removals, replacements, sizes, and their
       repair = primary.evidence.verifiedRepair;
       assert.deepEqual(repair.changes.map(change => change.path), paths.map(path => prefix + path));
       assert.ok(repair.changes.every(change => change.op === op));
+      assert.equal(primary.evidence.native.evidence.verifiedRepair, undefined);
       for (const { path } of repair.changes) assert.ok(primary.supportedFixes[0].includes(path), path);
       const siblings = diagnostics.filter(entry => entry.evidence.verifiedRepairAt !== undefined);
       assert.equal(siblings.length, kind === 'optional-component-size' ? 2 : 1);
       for (const sibling of siblings) {
         assert.equal(sibling.evidence.verifiedRepairAt, primary.subject.path);
+        assert.equal(sibling.evidence.native.evidence.verifiedRepairAt, undefined);
         assert.ok(sibling.supportedFixes[0].endsWith(`on ${primary.subject.path} together.`));
       }
       return true;

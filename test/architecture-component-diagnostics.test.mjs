@@ -195,6 +195,78 @@ test('Architecture also grows height when the widened card cannot fit its rows',
   assert.equal(validate(diagram).ok, true);
 });
 
+test('Architecture verifies an authored size for each isolated overflowing row', t => {
+  const validate = showcase(t, 'architecture');
+  for (const [field, text] of [
+    ['label', 'Customer approval service'], ['sublabel', 'S'.repeat(47)], ['tag', 'T'.repeat(67)],
+  ]) {
+    const component = { id: 'approval', type: 'backend', label: 'Approval', pos: [70, 70], size: [80, 76], [field]: text };
+    const diagram = { components: [component], connections: [] };
+    const receipt = validate(diagram);
+    assert.equal(receipt.diagnostics.filter(({ severity }) => severity === 'error').length, 1);
+    const issue = failedDiagnostic(receipt, `architecture/component-${field}-overflow`);
+    assert.equal(issue.subject.path, `/components/0/${field}`);
+    const [change] = issue.evidence.verifiedRepair.changes;
+    assert.ok(change.value[0] > component.size[0]);
+    assert.equal(change.value[1], component.size[1]);
+    const repaired = applyVerifiedRepair(diagram, issue, 'architecture', 'optional-component-size', [
+      { op: 'replace', path: '/components/0/size', value: change.value },
+    ]);
+    assert.equal(repaired.components[0][field], text);
+    assert.equal(validate(repaired).ok, true);
+  }
+});
+
+test('Architecture keeps the full label in a card when widening would cut a frame', t => {
+  const validate = showcase(t, 'architecture');
+  const diagram = JSON.parse(fs.readFileSync(new URL('../archify/examples/web-app.architecture.json', import.meta.url)));
+  const auth = diagram.components[1];
+  const label = 'Quarterly Cross-Regional Compliance Reconciliation And Settlement Orchestration Service';
+  auth.label = label;
+  const issue = failedDiagnostic(validate(diagram), 'architecture/component-label-overflow');
+  assert.equal(issue.subject.path, '/components/1/label');
+
+  const widen = issue.supportedFixes.find(fix => fix.startsWith('or widen component "auth"'));
+  assert.ok(widen, JSON.stringify(issue.supportedFixes));
+  const widenedRight = auth.pos[0] + Number(widen.match(/(\d+)px/)?.[1]);
+  assert.ok(widenedRight > diagram.components[2].pos[0] && auth.pos[1] + auth.size[1] > diagram.components[5].pos[1],
+    'widening auth extends across wrapped AWS region components');
+
+  const repaired = applyVerifiedRepair(diagram, issue, 'architecture', 'optional-card-backed-label', [
+    { op: 'replace', path: '/components/1/label', value: 'auth' },
+    { op: 'add', path: '/cards/3', value: { dot: 'slate', title: 'auth', items: [label] } },
+  ]);
+  assert.deepEqual(repaired.components[1].size, auth.size);
+  assert.equal(validate(repaired).ok, true);
+});
+
+test('Architecture moves overflowing automatic card text verbatim when the card title is available', t => {
+  const validate = showcase(t, 'architecture');
+  const text = 'Long reconciliation details '.repeat(5).trimEnd();
+  for (const field of ['label', 'sublabel']) {
+    const diagram = {
+      layout: { mode: 'auto' },
+      components: [{ id: 'api', type: 'backend', label: 'API service', [field]: text }],
+      connections: [],
+    };
+    const code = `architecture/component-${field}-overflow`;
+    const issue = failedDiagnostic(validate(diagram), code);
+    const path = `/components/0/${field}`;
+    assert.equal(issue.subject.path, path);
+    const title = field === 'label' ? 'api' : 'API service';
+    const repaired = applyVerifiedRepair(diagram, issue, 'architecture', `optional-card-backed-${field}`, [
+      field === 'label' ? { op: 'replace', path, value: title } : { op: 'remove', path },
+      { op: 'add', path: '/cards', value: [{ dot: 'slate', title, items: [text] }] },
+    ]);
+    assert.equal(validate(repaired).ok, true);
+
+    diagram.cards = [{ dot: 'slate', title, items: ['Existing card'] }];
+    const blocked = failedDiagnostic(validate(diagram), code);
+    assert.equal(blocked.evidence.verifiedRepair, undefined);
+    assert.equal(blocked.subject.path, path);
+  }
+});
+
 test('explicit showcase quality diagnoses unreadable card height and gives an executable repair', t => {
   const { cwd, input, diagram } = setup(t, [
     { id: 'short', type: 'backend', label: 'UI', sublabel: 'API', tag: 'R', pos: [30, 70], size: [84, 16] },
@@ -209,10 +281,16 @@ test('explicit showcase quality diagnoses unreadable card height and gives an ex
   const diagnostic = receipt.diagnostics.find(item => item.code === 'architecture/component-text-height');
   assert.equal(diagnostic?.subject.nodeId, 'short');
   assert.equal(diagnostic.evidence.bounds.height, 16);
-  const fix = diagnostic.supportedFixes[0].match(/size to \[(84), (\d+)\]/);
-  assert.ok(fix, diagnostic.supportedFixes[0]);
-  diagram.components[0].size = fix.slice(1).map(Number);
-  rewrite(input, diagram);
+  assert.equal(receipt.diagnostics.filter(({ severity }) => severity === 'error').length, 1);
+  assert.equal(diagnostic.subject.path, '/components/0/size');
+  const [change] = diagnostic.evidence.verifiedRepair.changes;
+  assert.equal(change.value[0], 84);
+  assert.ok(change.value[1] > 16);
+  assert.ok(diagnostic.supportedFixes.some(fix => /size to \[84, \d+\]/.test(fix) && !fix.startsWith('If the authored')));
+  const repaired = applyVerifiedRepair(diagram, diagnostic, 'architecture', 'optional-component-size', [
+    { op: 'replace', path: '/components/0/size', value: change.value },
+  ]);
+  rewrite(input, repaired);
   const delivered = spawnSync(process.execPath, [cli, 'deliver', 'architecture', input, path.join(cwd, 'fixed.html'), '--json', '--quality', 'showcase'], { cwd, encoding: 'utf8' });
   assert.equal(delivered.status, 0, delivered.stdout + delivered.stderr);
 });
@@ -354,8 +432,8 @@ test('tag overflow reports and its widen fix clears it', t => {
   assert.equal(tag.evidence.minimumFontPx, 6);
   assert.equal(tag.evidence.availableWidthPx, 48);
   assert.ok(!receipt.diagnostics.some(d => d.code === 'layout/constraint'));
-  const widen = tag.supportedFixes[1].match(/tag keeps at least (\d+)px of text width/);
-  assert.ok(widen, tag.supportedFixes[1]);
+  const widen = tag.supportedFixes.join('\n').match(/tag keeps at least (\d+)px of text width/);
+  assert.ok(widen, JSON.stringify(tag.supportedFixes));
   // The advised text width plus the renderer's horizontal padding, read back
   // from evidence so a padding retune cannot break this test spuriously.
   const horizontalPadding = 56 - tag.evidence.availableWidthPx;
@@ -369,8 +447,8 @@ test('the label widen branch clears the label diagnostic', t => {
     { id: 'narrow', type: 'backend', label: 'A Deliberately Long Label', pos: [40, 40], size: [56, 80] },
   ]);
   const label = validate(input, cwd).diagnostics.find(d => d.code === 'architecture/component-label-overflow');
-  const widen = label.supportedFixes[1].match(/widen component "narrow" to at least (\d+)px/);
-  assert.ok(widen, label.supportedFixes[1]);
+  const widen = label.supportedFixes.join('\n').match(/widen component "narrow" to at least (\d+)px/);
+  assert.ok(widen, JSON.stringify(label.supportedFixes));
   diagram.components[0].size = [Number(widen[1]), 80];
   rewrite(input, diagram);
   assert.equal(validate(input, cwd).ok, true);
@@ -671,8 +749,8 @@ test('inferred cards accept titles that fit at the rendered font and reject over
     const oversized = validate(input, cwd);
     const diagnostic = oversized.diagnostics.find(d => d.code === 'architecture/component-label-overflow');
     assert.ok(diagnostic, 'an oversized inferred title is rejected');
-    const suggestedSize = diagnostic.supportedFixes[1].match(/size to \[(\d+), (\d+)\]/);
-    assert.ok(suggestedSize, diagnostic.supportedFixes[1]);
+    const suggestedSize = diagnostic.supportedFixes.join('\n').match(/size to \[(\d+), (\d+)\]/);
+    assert.ok(suggestedSize, JSON.stringify(diagnostic.supportedFixes));
     diagram.components[0].size = suggestedSize.slice(1).map(Number);
     rewrite(input, diagram);
     const repaired = validate(input, cwd);

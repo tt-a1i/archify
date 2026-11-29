@@ -101,15 +101,28 @@ test('Class: unknown endpoints get a joint verified pair and cycles withhold the
   const validate = showcase(t, 'class');
   const check = diagramCheck(t, 'class');
   const types = [classType('invoice', [40, 90]), classType('store', [420, 90])];
-  const diagram = { types, relationships: [{ from: 'invoic', to: 'strore', kind: 'dependency', label: 'stores' }] };
-  const receipt = validate(diagram);
-  const issues = receipt.diagnostics.filter(({ code }) => code === 'class/unknown-endpoint');
-  assert.deepEqual(issues.map(({ subject }) => subject.path), ['/relationships/0/from', '/relationships/0/to']);
-  assert.deepEqual(issues.map(({ evidence }) => evidence.verifiedTypeIds), [['invoice'], ['store']]);
-  assert.deepEqual(issues[0].evidence.verifiedPairs, [{ from: 'invoice', to: 'store' }]);
-  assert.deepEqual(issues[0].supportedFixes, issues[1].supportedFixes);
-  const html = check(applyExactFix(diagram, issues[0].supportedFixes[0]), { legend: true });
-  assert.ok(html.includes('data-edge-label="stores"'));
+  for (const endpoints of [{ from: 'invoic', to: 'strore' }, { to: 'strore', from: 'invoic' }]) {
+    const diagram = { types, relationships: [{ ...endpoints, kind: 'dependency', label: 'stores' }] };
+    const expected = { from: 'invoice', to: 'store' };
+    const changes = Object.keys(endpoints).map(field => ({
+      op: 'replace', path: `/relationships/0/${field}`, value: expected[field],
+    }));
+    const receipt = validate(diagram);
+    const issues = receipt.diagnostics.filter(({ code }) => code === 'class/unknown-endpoint');
+    assert.deepEqual(issues.map(({ subject }) => subject.path), changes.map(({ path }) => path));
+    const [primary, sibling] = issues;
+    assert.equal(sibling.evidence.verifiedRepairAt, primary.subject.path);
+    assert.equal(sibling.evidence.verifiedRepair, undefined);
+    assert.match(primary.supportedFixes[0], /^If confirmed by the source model, /);
+    const exact = changes.map(({ path, value }) => `set ${path} to ${JSON.stringify(value)}`).join(' and ');
+    for (const [index, issue] of issues.entries()) {
+      assert.deepEqual(issue.evidence.verifiedTypeIds, [changes[index].value]);
+      assert.deepEqual(issue.evidence.verifiedPairs, [expected]);
+      assert.ok(issue.supportedFixes.includes(exact));
+    }
+    const repaired = applyVerifiedRepair(diagram, primary, 'class', 'source-confirmed-reference', changes);
+    assert.match(check(repaired, { legend: true }), /data-edge-label="stores"/);
+  }
 
   const cyclic = { types, relationships: [
     { from: 'invoic', to: 'store', kind: 'inheritance' },
@@ -117,6 +130,22 @@ test('Class: unknown endpoints get a joint verified pair and cycles withhold the
   ] };
   const invalid = failedDiagnostic(validate(cyclic), 'class/unknown-endpoint');
   assert.deepEqual(invalid.supportedFixes, []);
+});
+
+test('Class: a single valid endpoint keeps exact advice when several declared spellings match', t => {
+  const validate = showcase(t, 'class');
+  const diagram = {
+    types: [
+      classType('invoice', [40, 90]), classType('store', [420, 90]),
+      classType('invoick', [40, 230], { kind: 'interface' }),
+    ],
+    relationships: [{ from: 'invoic', to: 'store', kind: 'inheritance' }],
+  };
+  const issue = failedDiagnostic(validate(diagram), 'class/unknown-endpoint');
+  assert.deepEqual(issue.evidence.candidates, ['invoice', 'invoick']);
+  assert.deepEqual(issue.evidence.verifiedTypeIds, ['invoice']);
+  assert.deepEqual(issue.supportedFixes, ['set /relationships/0/from to "invoice"']);
+  assert.equal(issue.evidence.verifiedRepair, undefined);
 });
 
 test('Class: a repaired endpoint must give the authored label a clear, nearby route', t => {
@@ -138,7 +167,10 @@ test('Class: a repaired endpoint must give the authored label a clear, nearby ro
   relationship.labelAt = [410, 95];
   const attached = failedDiagnostic(validate(diagram), 'class/unknown-endpoint');
   assert.deepEqual(attached.evidence.verifiedTypeIds, ['invoice']);
-  const repaired = applyExactFix(diagram, attached.supportedFixes[0]);
+  assert.ok(attached.supportedFixes.includes('set /relationships/0/from to "invoice"'));
+  const repaired = applyVerifiedRepair(diagram, attached, 'class', 'source-confirmed-reference', [
+    { op: 'replace', path: '/relationships/0/from', value: 'invoice' },
+  ]);
   assert.deepEqual(repaired.relationships[0].labelAt, [410, 95]);
   diagramCheck(t, 'class')(repaired, { legend: true });
 

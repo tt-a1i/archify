@@ -6,7 +6,8 @@ import { NODE_CARD_ATTR, nodeCardStyle } from '../shared/node-card-style.mjs';
 import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, loadDiagramWithBrandMarks, renderDiagramHtml, renderDrilldownMark, resolveNodeDrilldowns, wrapSingleChildAnchor, writeDiagram, svgAccessibleText, svgRootAttrs } from '../shared/cli.mjs';
 import { componentBox, boundaryBox, connectionPath } from '../shared/layout-report.mjs';
 import { duplicateDeclarationDiagnostics, recordDiagnostic, rendererFailure, throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
-import { addEndpointReferenceRepairs, addEndpointSideRepair, addReferenceBundles, addVerifiedSceneRepair,
+import { addCardBackedLabelRepair, addCardBackedSublabelRepair,
+  addEndpointReferenceRepairs, addEndpointSideRepair, addReferenceBundles, addVerifiedSceneRepair,
   applyRepairChanges, canProbeSceneRepairs, endpointReferenceSearch, oneEditAway, referenceProbe,
   repeatedReferenceDiagnostics } from '../shared/reference-repair.mjs';
 import { svgPathIsOrthogonal } from '../shared/svg-path-analysis.mjs';
@@ -4223,28 +4224,47 @@ function addComponentSizeRepair(diagnostics, options) {
   const byId = new Map();
   for (const diagnostic of errors) {
     const { nodeId } = diagnostic.subject;
+    if (!nodeId) return;
     if (!byId.has(nodeId)) byId.set(nodeId, []);
     byId.get(nodeId).push(diagnostic);
   }
-  if (![...byId.values()].some(entries => entries.length >= 2)) return;
-  const changes = [];
+  const indices = new Map();
   for (const [index, component] of arch.components.entries()) {
-    const entries = byId.get(component.id);
-    if (!entries) continue;
-    if (!Array.isArray(component.size)) return;
-    const value = compiled.componentCapacitySize(index, entries.some(({ code }) => capacityFields.get(code) === 'size'));
-    if (!value) return;
-    changes.push({ op: 'replace', path: `/components/${index}/size`, value });
+    if (!byId.has(component.id)) continue;
+    if (indices.has(component.id)) return;
+    indices.set(component.id, index);
   }
-  if (!verifyGeometryRepair(changes, options)) return;
-  for (const [index, component] of arch.components.entries()) {
-    for (const diagnostic of byId.get(component.id) ?? []) {
-      diagnostic.subject.path = `/components/${index}/${capacityFields.get(diagnostic.code)}`;
+  if (indices.size !== byId.size) return;
+
+  for (const { code, subject } of errors) {
+    subject.path = `/components/${indices.get(subject.nodeId)}/${capacityFields.get(code)}`;
+  }
+
+  const probe = referenceProbe(arch, 'connections', compileRepairCandidate, {
+    ...options, preserveOwnBends: true, verifyCompiled: preservesFrameClearance, maxProbes: 8,
+  });
+  const verifyReference = changes => probe(changes, applyRepairChanges);
+  if ([...indices.values()].every(index => Array.isArray(arch.components[index].size))) {
+    const changes = [...indices].map(([id, index]) => ({
+      op: 'replace', path: `/components/${index}/size`,
+      value: compiled.componentCapacitySize(index, byId.get(id).some(({ code }) => capacityFields.get(code) === 'size')),
+    }));
+    if (changes.every(({ value }) => value) && verifyReference(changes)) {
+      addVerifiedSceneRepair(arch, errors, {
+        kind: 'optional-component-size', changes, condition: 'If the authored component sizes are flexible, ',
+      });
+      return;
     }
   }
-  addVerifiedSceneRepair(arch, errors, {
-    kind: 'optional-component-size', changes, condition: 'If the authored component sizes are flexible, ',
-  });
+
+  const field = capacityFields.get(errors[0].code);
+  if ((field !== 'label' && field !== 'sublabel') || !errors.every(({ code }) => capacityFields.get(code) === field)) return;
+  if (field === 'label') {
+    // The full candidate compile checks whether the ID fits the card.
+    addCardBackedLabelRepair(arch, 'components', errors, { role: 'component', fits: () => true, verifyReference });
+  } else {
+    addCardBackedSublabelRepair(arch, 'components', errors, { role: 'component', verifyReference });
+  }
 }
 
 function addComponentBoundsRepair(diagnostics, options) {
@@ -4365,7 +4385,8 @@ function validateWithRepairs() {
   const components = asArray(arch.components);
   const legacyDiscovery = components.length <= 40 && connections.length <= 64
     && (canProbeFrameRepair(arch) || connections.some(conn => Object.hasOwn(conn, 'labelAt')));
-  const sceneDiscovery = canProbeSceneRepairs(arch, { template }) && (connections.some(conn =>
+  const sceneDiscovery = canProbeSceneRepairs(arch, { template });
+  const overlapDiscovery = sceneDiscovery && (connections.some(conn =>
     Object.hasOwn(conn, 'fromSide') || Object.hasOwn(conn, 'toSide')) || Array.isArray(arch.meta?.viewBox)
     || components.some(c => Array.isArray(c.size) || Array.isArray(c.pos)));
   const repairOptions = () => ({
@@ -4375,7 +4396,7 @@ function validateWithRepairs() {
   const validate = () => {
     compiled.validateArchitecture(undefined, undefined, {
       repairReferences: addReferenceRepairs,
-      repairOverlaps: sceneDiscovery ? (errors, moves) => addJointOverlapRepair(errors, moves, repairOptions()) : undefined,
+      repairOverlaps: overlapDiscovery ? (errors, moves) => addJointOverlapRepair(errors, moves, repairOptions()) : undefined,
     });
     if (!layoutJsonMode) return renderSvg();
     if (Array.isArray(arch.meta?.viewBox) && arch.meta.legend !== undefined) compiled.renderLegend();

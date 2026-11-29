@@ -12,7 +12,7 @@ import {
   writeDiagram,
 } from '../shared/cli.mjs';
 import { duplicateDeclarationDiagnostics, rendererFailure, throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
-import { addReferenceBundles, addVerifiedSceneRepair, applyRepairChanges, oneEditAway, referenceProbe, verifyExactScene } from '../shared/reference-repair.mjs';
+import { addReferenceBundles, addVerifiedSceneRepair, applyRepairChanges, oneEditAway, referenceProbe } from '../shared/reference-repair.mjs';
 import { svgPathIsOrthogonal } from '../shared/svg-path-analysis.mjs';
 import {
   legendFootprint,
@@ -1064,18 +1064,6 @@ function compileClass(cd, { discoverFixes = true } = {}) {
     if (candidate.repairSceneFits() && pinnedClassLabelsPreserved(candidate.plan, candidate.relationships)) return candidate;
   }
 
-  function verifyClassRepair(edit) {
-    if (!canVerifyClassRepair()) return false;
-    exactEditProbes += 1;
-    return verifyExactScene(cd, edit, diagram => {
-      const candidate = compileRepairCandidate(diagram, { discoverFixes: false });
-      if (!candidate) return false;
-      const svg = candidate.renderSvg();
-      if (hasVisibleLegend() && !svg.includes(' data-legend=""')) return false;
-      return svg;
-    }, { template, diagramType: 'class', sourceEvidence, qualityProfile });
-  }
-
   let classEditProbe;
   function verifyClassChanges(changes) {
     if (!canVerifyClassRepair()) return { exact: false, verified: false };
@@ -1117,19 +1105,20 @@ function compileClass(cd, { discoverFixes = true } = {}) {
     return types.has(id) ? [id] : [...types.keys()].filter(typeId => oneEditAway(id, typeId)).sort().slice(0, 3);
   }
 
-  function verifiedClassEndpoints({ from: sources, to: targets }, index) {
+  function verifiedClassEndpoints({ from: sources, to: targets }, issues) {
     if (!canVerifyClassRepair()) return [];
     const candidates = [];
     let attempted = 0;
     for (const from of sources) {
       for (const to of targets) {
         if (from === to) continue;
+        const endpoints = { from, to };
+        const changes = issues.flatMap(({ subject, evidence: { endpoint, unknownTypeId } }) =>
+          endpoints[endpoint] === unknownTypeId ? [] : [{ op: 'replace', path: subject.path, value: endpoints[endpoint] }]);
+        if (!changes.length) continue;
         if (attempted === 4) return candidates;
         attempted += 1;
-        const edits = { from, to };
-        if (verifyClassRepair(candidate => Object.assign(candidate.relationships[index], edits))) {
-          candidates.push(edits);
-        }
+        candidates.push({ endpoints, changes, ...verifyClassChanges(changes) });
       }
     }
     return candidates;
@@ -1151,14 +1140,22 @@ function compileClass(cd, { discoverFixes = true } = {}) {
     // A single relationship edit cannot resolve a typo elsewhere. A repeated
     // typo on both ends of one relationship would create a self-relationship.
     if (repeated.size) return;
-    for (const { choices, index, issues } of referenceIssues) {
-      const candidates = verifiedClassEndpoints(choices, index);
+    for (const { choices, issues } of referenceIssues) {
+      const results = verifiedClassEndpoints(choices, issues);
+      const candidates = results.filter(({ exact }) => exact).map(({ endpoints }) => endpoints);
       const fixes = candidates.map(edits => issues.map(({ subject, evidence }) =>
         `set ${subject.path} to ${JSON.stringify(edits[evidence.endpoint])}`).join(' and '));
       for (const { evidence, supportedFixes } of issues) {
         evidence.verifiedTypeIds = [...new Set(candidates.map(edits => edits[evidence.endpoint]))];
         if (issues.length === 2) evidence.verifiedPairs = candidates;
         supportedFixes.push(...fixes);
+      }
+      const verified = results.find(result => result.verified);
+      if (verified && issues.every(({ evidence: { endpoint } }) => choices[endpoint].length === 1)) {
+        addVerifiedSceneRepair(cd, issues, {
+          kind: 'source-confirmed-reference', changes: verified.changes,
+          condition: 'If confirmed by the source model, ', affected: issues,
+        });
       }
     }
   }
@@ -1339,7 +1336,8 @@ function compileClass(cd, { discoverFixes = true } = {}) {
       const from = types.get(relationship.from);
       const to = types.get(relationship.to);
       if (!from || !to) {
-        const unknown = ['from', 'to'].filter(field => !types.has(relationship[field]));
+        const unknown = Object.keys(cd.relationships[index]).filter(field =>
+          (field === 'from' || field === 'to') && !types.has(relationship[field]));
         const choices = { from: classEndpointChoices(relationship.from), to: classEndpointChoices(relationship.to) };
         const issues = unknown.map(field =>
           detail('class/unknown-endpoint',
@@ -1352,7 +1350,7 @@ function compileClass(cd, { discoverFixes = true } = {}) {
               verifiedTypeIds: [],
               ...(unknown.length === 2 && { verifiedPairs: [] }),
             }, []));
-        referenceIssues.push({ choices, index, issues });
+        referenceIssues.push({ choices, issues });
         issues.forEach(issue => fail(issue));
         continue;
       }

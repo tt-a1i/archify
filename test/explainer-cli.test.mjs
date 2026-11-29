@@ -92,6 +92,21 @@ test('inline diagram repairs rebase the subject, bundle, and prose to the author
         { op: 'add', path: '/cards', value: [{ dot: 'slate', title: lifecycle.states[0].label, items: [detail] }] },
       ],
     },
+    ...['label', 'sublabel'].map(field => {
+      const pointer = `/components/0/${field}`;
+      return {
+        type: 'architecture', kind: `optional-card-backed-${field}`, subject: pointer,
+        spec: {
+          layout: { mode: 'auto' },
+          components: [{ id: 'api', label: 'API service', type: 'backend', [field]: detail }],
+          connections: [],
+        },
+        edits: [
+          field === 'label' ? { op: 'replace', path: pointer, value: 'api' } : { op: 'remove', path: pointer },
+          { op: 'add', path: '/cards', value: [{ dot: 'slate', title: field === 'label' ? 'api' : 'API service', items: [detail] }] },
+        ],
+      };
+    }),
     {
       type: 'architecture', kind: 'optional-component-position', subject: '/components/0/pos', sibling: '/components/2/pos',
       spec: { meta: { viewBox: [640, 480] }, components: [
@@ -199,6 +214,17 @@ test('inline diagram repairs rebase the subject, bundle, and prose to the author
         erEntity('customer', { pos: [430, 90], width: 175, attributes: [{ name: 'id', key: 'pk' }] }),
       ], relationships: [erLink('invoice', 'customer')] },
       edits: [{ op: 'replace', path: '/entities/0/attributes/0/references', value: 'customer.id' }],
+    },
+    {
+      type: 'class', kind: 'source-confirmed-reference', subject: '/relationships/0/to', sibling: '/relationships/0/from',
+      spec: {
+        types: [classType('invoice', { pos: [40, 90] }), classType('store', { pos: [420, 90] })],
+        relationships: [{ to: 'strore', from: 'invoic', kind: 'dependency', label: 'stores' }],
+      },
+      edits: [
+        { op: 'replace', path: '/relationships/0/to', value: 'store' },
+        { op: 'replace', path: '/relationships/0/from', value: 'invoice' },
+      ],
     },
     {
       type: 'class', kind: 'optional-type-width', subject: '/types/0/width',

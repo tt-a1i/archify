@@ -495,6 +495,9 @@ function rebaseEditOperands(fix, rebase, editable) {
   return rewritten + fix.slice(cursor);
 }
 
+const cardBackedLabelCondition = /^(If showing "(?:[^"\\]|\\.)*" on the (?:participant|state|node|component) with the full label )in a detail card( is acceptable, )/u;
+const cardBackedSublabelCondition = /^(If readers may find the full (?:participant|node|state|component) detail )in cards below the diagram, /u;
+
 // The authored diagnostic owns the actionable copy of these repairs.
 const presentationRepairConditions = {
   'optional-node-width': /^If the authored node widths are flexible, /u,
@@ -502,32 +505,31 @@ const presentationRepairConditions = {
   'optional-route-preset': /^If the authored route preset is flexible, /u,
   'optional-viewbox-width': /^If the authored canvas width is flexible, /u,
   'optional-column-fit': /^If the authored column fit is flexible, /u,
-  'optional-card-backed-sublabel': /^If readers may find the full (?:participant|node|state) detail in cards below the diagram, /u,
+  'optional-card-backed-sublabel': cardBackedSublabelCondition,
   'optional-viewbox-height': /^If the authored canvas height is flexible, /u,
   'optional-step-edge-dedup': /^To keep each selected edge once in its original order, /u,
   'optional-endpoint-sides': /^If the authored endpoint sides are flexible, /u,
   'optional-viewbox-size': /^If the canvas can grow, /u,
   'optional-component-position': /^If the component positions are flexible, /u,
+  'optional-component-size': /^If the authored component sizes are flexible, /u,
   'optional-layout-width': /^If the time axis can grow, /u,
   'optional-hidden-legend': /^If a visible service key is optional, /u,
   'optional-domain-grid-layout': /^If the authored domain grid placement is flexible, /u,
   'optional-entity-width': /^If the authored entity widths are flexible, /u,
   'optional-type-width': /^If the authored type widths are flexible, /u,
   'optional-type-grid-cell': /^If the authored grid cell placement is flexible, /u,
-  'source-confirmed-reference': /^If (?:confirmed by the source schema|"(?:[^"\\]|\\.)*" is the intended parent in the source hierarchy|span "(?:[^"\\]|\\.)*" is the recorded parent in the trace|event "(?:[^"\\]|\\.)*" belongs to lane "(?:[^"\\]|\\.)*" in the source timeline), /u,
+  'source-confirmed-reference': /^If (?:confirmed by the source schema|confirmed by the source model|"(?:[^"\\]|\\.)*" is the intended parent in the source hierarchy|span "(?:[^"\\]|\\.)*" is the recorded parent in the trace|event "(?:[^"\\]|\\.)*" belongs to lane "(?:[^"\\]|\\.)*" in the source timeline), /u,
   'source-confirmed-supertype': /^If the source confirms that (?:this type implements the target interface|these same endpoints express extension), /u,
 };
-
-const cardBackedLabelCondition = /^If showing "(?:[^"\\]|\\.)*" on the (?:participant|state|node) with the full label in a detail card is acceptable, /u;
 
 function explainerCardCondition(text) {
   return text
     .replace(
-      /^(If readers may find the full (?:participant|node|state) detail )in cards below the diagram, /u,
+      cardBackedSublabelCondition,
       '$1only in the Explore viewer\'s cards (omitted from the static page and print/image exports), ',
     )
     .replace(
-      /^(If showing "(?:[^"\\]|\\.)*" on the (?:participant|state|node) with the full label )in a detail card( is acceptable, )/u,
+      cardBackedLabelCondition,
       '$1only in an Explore viewer detail card (omitted from the static page and print/image exports)$2',
     );
 }
@@ -539,7 +541,6 @@ function repairInstruction(fix, { kind, changes }, rebased) {
   const jointCondition = {
     'optional-reference-bundle': /^If "(?:[^"\\]|\\.)*" is the intended [^,]+ in the source, /u,
     'optional-card-backed-label': cardBackedLabelCondition,
-    'optional-component-size': /^If the authored component sizes are flexible, /u,
     'optional-node-placement': /^If the authored row offsets are flexible, /u,
     ...presentationRepairConditions,
   }[kind];
@@ -615,11 +616,11 @@ function authoredDiagnostic(context, entry, reason) {
   const nativePath = entry.subject?.path || '/';
   const evidence = { reason, example: `Use a valid native ${context.diagramType || 'diagram'} JSON specification.`, native: entry };
   const repairKind = entry.evidence?.verifiedRepair?.kind;
-  const dataflow = entry.subject?.diagramType === 'dataflow';
+  const presentationCard = ['dataflow', 'architecture', 'workflow'].includes(entry.subject?.diagramType);
   const presentationRepair = Object.hasOwn(presentationRepairConditions, repairKind)
-    || (dataflow && repairKind === 'optional-card-backed-label')
+    || (presentationCard && repairKind === 'optional-card-backed-label')
     || ((entry.evidence?.verifiedRepairAt || Number.isInteger(entry.evidence?.verifiedRepairIndex))
-      && entry.supportedFixes?.some(fix => (dataflow && cardBackedLabelCondition.test(fix))
+      && entry.supportedFixes?.some(fix => (presentationCard && cardBackedLabelCondition.test(fix))
         || Object.values(presentationRepairConditions).some(condition => condition.test(fix))));
   if (presentationRepair || context.frozenPanel || context.external?.editable === false) {
     const { verifiedRepair, verifiedRepairAt, verifiedRepairIndex, ...nativeEvidence } = entry.evidence || {};

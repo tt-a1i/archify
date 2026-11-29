@@ -197,6 +197,8 @@ Field rows: `entity.field | type | keys? | references?`, keys `pk`, `fk`, `uk` c
 
 Other native types (`dataflow`, `lifecycle`, `class`, `waterfall`) and diagrams that need explicit geometry use a same-directory spec file: `@diagram dataflow source=events.dataflow.json`, written with the Skill's native authoring workflow.
 
+For an inline diagram, edit the reported spec path; for an editable source file, edit that file. Correct shorthand on the indicated line; replace a frozen panel rather than editing its retained source. A native detail card is available in Explore, not in the static page or its print/image exports.
+
 ## Charts
 
 A ```` ```mermaid ```` fence draws a chart from numbers: `pie`, `xychart-beta` (bar and line), `quadrantChart`, `sankey-beta`, `radar-beta` or `venn-beta`. The page renders it to static SVG in the page theme. An optional `title="..."` becomes the caption.
