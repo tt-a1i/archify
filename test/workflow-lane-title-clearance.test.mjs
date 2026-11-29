@@ -165,6 +165,56 @@ test('authored absolute geometry keeps the lane-title shift', () => {
   }
 });
 
+test('a wide straight inward label stays inside the canvas', () => {
+  const workflow = {
+    schema_version: 2,
+    diagram_type: 'workflow',
+    meta: { title: 'Wide label', output: 'wide.html', legend: { mode: 'hidden' } },
+    lanes: [{ id: 'pipe', label: 'Release Pipeline' }],
+    nodes: [
+      { id: 'compile', lane: 'pipe', col: 0, type: 'backend', label: 'Compile', yOffset: -80 },
+      { id: 'test', lane: 'pipe', col: 0, type: 'backend', label: 'Test', yOffset: 80 },
+    ],
+    edges: [{
+      id: 'ab',
+      from: 'compile',
+      to: 'test',
+      fromSide: 'bottom',
+      toSide: 'top',
+      route: 'straight',
+      label: 'Run integration tests and verify build artifacts',
+    }],
+  };
+  for (const qualityProfile of ['standard', 'showcase']) {
+    const result = compileWorkflow({ workflow: structuredClone(workflow), qualityProfile });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  }
+});
+
+test('cross-lane routes beside an inward stack stay valid', () => {
+  const workflow = {
+    schema_version: 2,
+    diagram_type: 'workflow',
+    meta: { title: 'Cross lane beside stack', output: 'cross.html', legend: { mode: 'hidden' } },
+    lanes: [{ id: 'rp', label: 'Release Pipeline' }, { id: 'pay', label: 'Payments' }],
+    nodes: [
+      { id: 'review', lane: 'rp', col: 0, type: 'backend', label: 'Review', yOffset: -60 },
+      { id: 'approve', lane: 'rp', col: 0, type: 'backend', label: 'Approve', yOffset: 42 },
+      { id: 'notify', lane: 'pay', col: 1, type: 'backend', label: 'Notify', yOffset: 0 },
+      { id: 'reconcile', lane: 'pay', col: 0, type: 'backend', label: 'Reconcile', yOffset: 70 },
+    ],
+    edges: [
+      { id: 'ab', from: 'review', to: 'approve', fromSide: 'bottom', toSide: 'top', label: 'Transfer requested' },
+      { id: 'handoff', from: 'review', to: 'notify' },
+      { id: 'ret', from: 'reconcile', to: 'review', fromSide: 'bottom' },
+    ],
+  };
+  for (const qualityProfile of ['standard', 'showcase']) {
+    const result = compileWorkflow({ workflow: structuredClone(workflow), qualityProfile });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  }
+});
+
 test('public validation accepts the reported same-column stack', (t) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-lane-title-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
