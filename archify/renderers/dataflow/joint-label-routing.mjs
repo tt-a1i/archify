@@ -75,7 +75,8 @@ export function repairLabelRoutes({ labels, routes, nodes, titles, frames, viewB
         ys.add(y - label.height - 4); ys.add(y + 4);
       }
     }
-    const neighbours = [...rectangles, ...currentLabels.filter((_, index) => index !== labelIndex)];
+    const fixedLabels = currentLabels.filter((_, index) => index !== labelIndex);
+    const neighbours = [...rectangles, ...fixedLabels];
     for (const rect of neighbours) {
       xs.add(rect.x - label.width - 2); xs.add(rect.x + rect.width + 2);
       ys.add(rect.y - label.height - 2); ys.add(rect.y + rect.height + 2);
@@ -87,6 +88,9 @@ export function repairLabelRoutes({ labels, routes, nodes, titles, frames, viewB
     const xPoints = [...ownOptions.values()].flatMap(points => points.map(point => point[0]));
     const yPoints = [...ownOptions.values()].flatMap(points => points.map(point => point[1]));
     const candidates = [];
+    // The moving label's distance is checked per slot. The remaining route
+    // constraints depend only on the bridge and the obstacles in this search.
+    const bridgeClearance = new Map();
     for (const x of xs) {
       if (x + label.width < Math.min(...xPoints) - 36 || x > Math.max(...xPoints) + 36) continue;
       for (const y of ys) {
@@ -95,9 +99,13 @@ export function repairLabelRoutes({ labels, routes, nodes, titles, frames, viewB
         if (!clearRect(rect, labelIndex)) continue;
         for (const points of ownOptions.values()) {
           const ownDistance = distance(points, rect);
-          if (ownDistance < 4 || ownDistance > 36) continue;
-          const nextLabels = currentLabels.map((other, index) => index === labelIndex ? rect : other);
-          if (!routeClear(own, points, nextLabels, currentRoutes, placementBottom)) continue;
+          if (!(ownDistance >= 4 && ownDistance <= 36)) continue;
+          let bridgeClear = bridgeClearance.get(points);
+          if (bridgeClear === undefined) {
+            bridgeClear = routeClear(own, points, fixedLabels, currentRoutes, placementBottom);
+            bridgeClearance.set(points, bridgeClear);
+          }
+          if (!bridgeClear) continue;
           const blocked = currentRoutes.filter(route => route !== own && masks(route.points, rect));
           if (blocked.length > 4 || blocked.some(route => pinned(route.relation))) continue;
           const stableDistance = Math.min(...currentRoutes.filter(route => route !== own && !blocked.includes(route))

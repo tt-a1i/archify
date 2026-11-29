@@ -65,16 +65,31 @@ export function isSelfClosingTag(token) {
   return false;
 }
 
-function* attrEntries(tag) {
+function attrMatches(tag) {
   // Legacy callers also pass the attribute text alone.
   const start = tag.match(/^<\/?[A-Za-z][\w:-]*/)?.[0].length ?? 0;
-  for (const [, name, doubleQuoted, singleQuoted, unquoted] of tag.slice(start).matchAll(SVG_ATTRIBUTE)) {
+  return tag.slice(start).matchAll(SVG_ATTRIBUTE);
+}
+
+function* attrEntries(tag) {
+  for (const [, name, doubleQuoted, singleQuoted, unquoted] of attrMatches(tag)) {
     yield [name, doubleQuoted ?? singleQuoted ?? unquoted];
   }
 }
 
 export function parseAttrs(tag) {
-  return Object.fromEntries([...attrEntries(tag)].filter(([, value]) => value !== undefined));
+  const attrs = {};
+  for (const match of attrMatches(tag)) {
+    const name = match[1];
+    const value = match[2] ?? match[3] ?? match[4];
+    if (value === undefined) continue;
+    if (name === '__proto__') {
+      Object.defineProperty(attrs, name, { value, writable: true, enumerable: true, configurable: true });
+    } else {
+      attrs[name] = value;
+    }
+  }
+  return attrs;
 }
 
 export function* htmlSvgAttrEntries(tag) {

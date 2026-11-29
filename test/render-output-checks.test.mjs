@@ -7,11 +7,30 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compactFinalizeReceipt } from '../archify/bin/finalize.mjs';
+import { parseAttrs, parseHtmlSvgAttrs } from '../archify/renderers/shared/svg-tags.mjs';
+import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-output-checks-'));
 const checker = path.join(skillRoot, 'scripts/check-render-output.mjs');
+
+test('SVG attribute parsers preserve their duplicate, case, and bare attribute rules', () => {
+  const tag = `<path bare ID='first' id=lower data-note=it's __proto__=initial ID="last" __proto__="final"/>`;
+  const legacy = parseAttrs(tag);
+  assert.deepEqual(Object.entries(legacy), [
+    ['ID', 'last'], ['id', 'lower'], ['data-note', "it's"], ['__proto__', 'final'],
+  ]);
+  assert.equal(Object.getPrototypeOf(legacy), Object.prototype);
+  assert.deepEqual(Object.getOwnPropertyDescriptor(legacy, '__proto__'), {
+    value: 'final', writable: true, enumerable: true, configurable: true,
+  });
+  assert.deepEqual(Object.entries(parseHtmlSvgAttrs(tag)), [
+    ['bare', ''], ['id', 'first'], ['data-note', "it's"], ['__proto__', 'initial'],
+  ]);
+  const attributes = ` bare data-flag data-flag="" data-note=it's/`;
+  assert.deepEqual(parseAttrs(attributes), { 'data-flag': '', 'data-note': "it's/" });
+});
 
 test('render output check: finite_svg preserves slashes in unquoted HTML attribute values', () => {
   for (const [markup, expected] of [
@@ -323,6 +342,27 @@ test('render output check: rejects a diagonal segment inside a polyline', () => 
   assert.equal(check.ok, false);
   assert.match(check.details[0], /path 1/);
   assert.match(check.details[0], /segment 1/);
+});
+
+test('render output check: frame and arrow diagnostics keep their path ordinals', () => {
+  const marker = ' marker-end="url(#arrowhead)"';
+  const html = `<svg viewBox="0 0 240 154">
+    <path d="M 1 1 L 10 1"/>
+    <path id="unfinished-frame" d="M 1 1 L" data-composition-frame-kind="stage"/>
+    <path id="unfinished-edge" d="M 1 1 L" class="a-default"${marker}/>
+    <path d="M 20 20 L 120 80" class="a-default"${marker}/>
+  </svg>`;
+  const frame = { role: 'structural-frame', pathIndex: 2, id: 'unfinished-frame' };
+  const withArrows = checkRenderOutputHtml(html);
+  assert.deepEqual(withArrows.diagnostics.map(item => item.subject), [
+    { role: 'relationship', pathIndex: 3, id: 'unfinished-edge' }, frame,
+  ]);
+  assert.match(withArrows.checks.find(item => item.name === 'orthogonal_arrows').details[0], /^path 2 segment 1:/);
+
+  const withoutArrows = checkRenderOutputHtml(html.replaceAll(marker, ''));
+  assert.deepEqual(withoutArrows.diagnostics.map(item => item.subject), [frame]);
+  assert.equal(withoutArrows.checks.find(item => item.name === 'svg_path_data').ok, false);
+  assert.equal(withoutArrows.checks.find(item => item.name === 'orthogonal_arrows').ok, true);
 });
 
 test('render output check: measures a non-Latin legend label with the shared text model', () => {
@@ -1020,6 +1060,19 @@ test('render output check: finite_svg covers root content after a nested svg clo
   assert.deepEqual(check.details, ['rect x="NaN"']);
 });
 
+test('render output check: encoded-only non-finite tokens follow nested SVG context', () => {
+  const html = `<svg viewBox="0 0 240 154">
+    <foreignObject><div x="&#78;aN">
+      <svg><rect x="&#x4e;aN"/></svg>
+      <span x="&#78;aN"></span>
+    </div></foreignObject>
+    <rect x="&#78;aN"/>
+  </svg>`;
+  const finite = source => checkRenderOutputHtml(source).checks.find(item => item.name === 'finite_svg');
+  assert.deepEqual(finite(html).details, ['rect x="&#x4e;aN"', 'rect x="&#78;aN"']);
+  assert.equal(finite(html.replaceAll('&#78;aN', '10').replaceAll('&#x4e;aN', '10')).ok, true);
+});
+
 test('render output check: single_svg ignores svg markup inside HTML comments', () => {
   const { result } = checkRawHtml('comment-svg', `<!doctype html><html><body>
 <!-- previous draft: <svg viewBox="0 0 10 10"></svg> -->
@@ -1039,6 +1092,21 @@ test('render output check: single_svg still rejects two root svg elements', () =
   const single = result.checks.find(item => item.name === 'single_svg');
   assert.equal(single.ok, false);
   assert.deepEqual(single.details, ['found 2 <svg> block(s)']);
+});
+
+test('render output check: single_svg checks possible suffix openers in context', () => {
+  const root = '<svg viewBox="0 0 240 154"></svg>';
+  const ignored = `<!-- <svg></svg> --><div data-note="<svg></svg>"></div><svg\u00a0></svg>`;
+  for (const [suffix, count] of [
+    ['<div>no additional diagram</div>', 1],
+    [ignored, 1],
+    [`${ignored}<SVG\fviewBox="0 0 240 154"></SVG>`, 2],
+  ]) {
+    const result = checkRenderOutputHtml(`${root}${suffix}`);
+    assert.deepEqual(result.checks[0], {
+      name: 'single_svg', ok: count === 1, details: [`found ${count} <svg> block(s)`],
+    });
+  }
 });
 
 test('render output check: single_svg keeps a root with a quoted slash-gt inside an attribute', () => {

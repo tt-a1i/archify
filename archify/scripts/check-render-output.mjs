@@ -141,7 +141,7 @@ function endOfTag(source, from) {
 // as <svg>. A regex tokenizer is not used here: it retries its tag pattern
 // at every '<', so on a truncated candidate ending in unterminated quoted
 // tags each retry rescans the remaining suffix (quadratic overall), while
-// this scan consumes every position once.
+// this scan consumes each position it visits once.
 function extractSvgBlocks(source) {
   const blocks = [];
   let depth = 0;
@@ -236,7 +236,12 @@ function extractSvgBlocks(source) {
     i = gt + 1;
     if (name.toLowerCase() !== 'svg') continue;
     if (closing) {
-      if (depth > 0 && --depth === 0) blocks.push(source.slice(start, gt + 1));
+      if (depth > 0 && --depth === 0) {
+        blocks.push(source.slice(start, gt + 1));
+        // A possible opener still needs the contextual scan. Check the
+        // suffix only once so documents with many roots stay linear.
+        if (blocks.length === 1 && !/<svg(?=[ \t\n\f\r/>])/i.test(source.slice(i))) break;
+      }
     } else if (isSelfClosingTag(token)) {
       if (depth === 0) blocks.push(token);
     } else {
@@ -688,12 +693,12 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact } = {}
   if (pathDiagnostics.length) addCheck('svg_path_data', false, pathDiagnostics.map(item => item.message));
 
   const ok = checks.every((check) => check.ok) && composition.status !== 'fail';
+  if (artifact == null) {
+    const bytes = Buffer.from(html, 'utf8');
+    artifact = { sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length };
+  }
   return {
-    ok, file,
-    artifact: artifact ?? {
-      sha256: createHash('sha256').update(html, 'utf8').digest('hex'),
-      bytes: Buffer.byteLength(html, 'utf8'),
-    },
+    ok, file, artifact,
     checks, composition,
     ...(pathDiagnostics.length ? { diagnostics: pathDiagnostics } : {}),
   };
@@ -701,6 +706,7 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact } = {}
 
 function collectArrows(fragment, { useActualPoints, architecture, dataflow, inspectedPath }) {
   const arrows = [];
+  if (!fragment.includes('marker-end=')) return arrows;
   let index = 0;
   let pathIndex = 0;
   let previousTag = null;
@@ -1237,13 +1243,16 @@ function relationshipRecord(arrow) {
 
 function collectCompositionFrames(fragment, inspectedPath) {
   const frames = [];
+  const kindAttribute = 'data-composition-frame-kind';
+  if (!fragment.includes(kindAttribute)) return frames;
   let pathIndex = 0;
   for (const match of fragment.matchAll(SVG_TAG_TOKEN)) {
     const name = match[2]?.toLowerCase();
     if (match[1] || !['rect', 'path', 'line'].includes(name)) continue;
     if (name === 'path') pathIndex += 1;
+    if (!match[0].includes(kindAttribute)) continue;
     const attrs = parseAttrs(match[0]);
-    const kind = attrs['data-composition-frame-kind'];
+    const kind = attrs[kindAttribute];
     if (!kind) continue;
     const identity = attrs['data-composition-frame-id'] || frames.length;
     if (name === 'rect') {
@@ -1778,6 +1787,8 @@ function padBox(box, padding) {
 // mention "NaN" or "Infinity" without any coordinate being non-finite.
 function collectNonFiniteAttrs(svg) {
   const details = [];
+  // Numeric references can spell a non-finite token absent from the raw SVG.
+  if (!svg.includes('&#') && !/NaN|undefined|Infinity/.test(svg)) return details;
   const stack = [];
   for (const match of svg.matchAll(SVG_TAG_TOKEN)) {
     if (!match[2]) continue;
