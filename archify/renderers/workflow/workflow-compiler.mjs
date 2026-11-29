@@ -1,4 +1,4 @@
-import { cloneWorkflowForRepair, proposeWorkflowPlacement } from './workflow-placement-repair.mjs';
+import { cloneWorkflowForRepair, proposeWorkflowPlacement, rankedWorkflowPlacement } from './workflow-placement-repair.mjs';
 import { createSpatialGrid } from '../shared/spatial-grid.mjs';
 import { shortestOrthogonalGridRoute } from '../shared/route-quality.mjs';
 import { arrowheadForPath, fixedArrowheadScales, labelArrowheadMaskPairs } from '../shared/arrowhead.mjs';
@@ -6379,25 +6379,33 @@ function addVerifiedPlacementRepair(result, options) {
   const routeConflict = errors.every(({ code }) => ROUTE_ORDER_CODES.has(code));
   const nodeOverlap = errors.every(({ code }) => code === 'workflow/node-overlap');
   if (!routeConflict && !nodeOverlap) return result;
-  const proposal = proposeWorkflowPlacement(workflow);
-  if (!proposal.eligible || !proposal.changes.length || (nodeOverlap && proposal.rails.left)) return result;
-  const verified = withDiagnosticRecordingSuppressed(() => compileWorkflowWithFeedback({
-    ...options, workflow: proposal.proposed, discoverFixes: false,
-  }));
-  const geometry = verifiedCandidateGeometry(verified, options.verifyRenderedSvg);
-  if (!preservesRepairGeometry(geometry, result.measureRepairGeometry)) return result;
-  const diagnostic = errors[0];
-  diagnostic.evidence = {
-    ...diagnostic.evidence,
-    verifiedRepair: {
-      scope: 'complete-workflow-compile', kind: 'optional-node-placement',
-      changes: proposal.changes,
-    },
-  };
-  diagnostic.supportedFixes = [
-    'if node columns and row offsets are flexible, apply the complete optional-node-placement changes in evidence.verifiedRepair together; this workflow then passes compilation with every node, relationship, lane, condition and mainPath preserved (browser verification and visual review still required)',
-    ...diagnostic.supportedFixes,
+  const proposals = [
+    proposeWorkflowPlacement,
+    rankedWorkflowPlacement,
+    input => rankedWorkflowPlacement(input, { resetMovedOffsets: true }),
   ];
+  for (const propose of proposals) {
+    const proposal = propose(workflow);
+    if (!proposal.eligible || !proposal.changes.length || (nodeOverlap && proposal.rails?.left)) continue;
+    const verified = withDiagnosticRecordingSuppressed(() => compileWorkflowWithFeedback({
+      ...options, workflow: proposal.proposed, discoverFixes: false,
+    }));
+    const geometry = verifiedCandidateGeometry(verified, options.verifyRenderedSvg);
+    if (!preservesRepairGeometry(geometry, result.measureRepairGeometry)) continue;
+    const diagnostic = errors[0];
+    diagnostic.evidence = {
+      ...diagnostic.evidence,
+      verifiedRepair: {
+        scope: 'complete-workflow-compile', kind: 'optional-node-placement',
+        changes: proposal.changes,
+      },
+    };
+    diagnostic.supportedFixes = [
+      'if node columns and row offsets are flexible, apply the complete optional-node-placement changes in evidence.verifiedRepair together; this workflow then passes compilation with every node, relationship, lane, condition and mainPath preserved (browser verification and visual review still required)',
+      ...diagnostic.supportedFixes,
+    ];
+    break;
+  }
   return result;
 }
 

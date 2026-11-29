@@ -183,3 +183,31 @@ test('acyclic branches can receive verified placement suggestions for layout con
     });
   }
 });
+
+for (const hasMainPath of [true, false]) {
+  test(`acyclic predecessor placement repairs multiple branches ${hasMainPath ? 'with' : 'without'} a main path`, () => {
+    const input = applicationBranch([0, 0, 0, 0, 0, 0],
+      ['intake', 'review', 'review', 'notify', 'notify', 'intake'], [
+        ['review', 'inspect', 'Check'], ['submit', 'reject', 'Withdrawn'],
+      ]);
+    input.nodes.find(node => node.id === 'notify').yOffset = 50;
+    input.semanticChecks = { allowedRoots: ['submit'], allowedTerminals: ['notify', 'inspect', 'reject'] };
+    if (!hasMainPath) delete input.mainPath;
+    const original = structuredClone(input);
+    const result = compileWorkflow({ workflow: input, verifyRenderedSvg: () => false });
+    assert.equal(findRepair(result), undefined, 'a rejected artifact cannot be advertised as repaired');
+    const failed = compileWorkflow({ workflow: input });
+    assert.equal(failed.ok, false);
+    const repair = findRepair(failed);
+    assert.ok(repair, JSON.stringify(failed.diagnostics));
+    assert.deepEqual(input, original);
+    const repaired = applyRepair(input, repair);
+    const verified = compileWorkflow({ workflow: repaired });
+    assert.equal(verified.ok, true, JSON.stringify(verified.diagnostics));
+    if (!hasMainPath) {
+      const notifyIndex = input.nodes.findIndex(node => node.id === 'notify');
+      assert.equal(repaired.nodes[notifyIndex].yOffset, original.nodes[notifyIndex].yOffset,
+        'the verified placement keeps the authored offset');
+    }
+  });
+}

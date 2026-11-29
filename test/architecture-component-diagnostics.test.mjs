@@ -812,7 +812,8 @@ test('a label pinned onto its destination gets a source-addressed repair beside 
   const diagnosis = validate(input, cwd).diagnostics.find(d => d.code === 'architecture/connection-label-overlap');
   assert.equal(diagnosis?.subject.id, 'query-db');
   assert.equal(diagnosis.subject.index, 0);
-  const edit = diagnosis.supportedFixes[0].match(/^set \/connections\/0\/labelAt to (\[.*\])$/);
+  assert.equal(diagnosis.evidence.verifiedRepair, undefined, 'labelDy keeps this anchor pinned');
+  const edit = diagnosis.supportedFixes[0]?.match(/^set \/connections\/0\/labelAt to (\[.*\])$/);
   assert.ok(edit, JSON.stringify(diagnosis));
   const [x, y] = JSON.parse(edit[1]);
   assert.ok(x > 180 && x < 335 && Math.abs(y - 180) <= 14, 'the label stays close to its connection');
@@ -942,8 +943,9 @@ test('an automatic architecture label repair rejects a pin detached by rerouting
   const issue = failedDiagnostic(original, 'architecture/connection-label-overlap');
   const coordinates = text => [...text.matchAll(/set (?:\/connections\/0\/)?labelAt (?:to )?(\[[^\]]+\])/g)]
     .map(([, point]) => JSON.parse(point));
+  assert.match(issue.supportedFixes[0], /^set \/connections\/0\/labelAt to /);
+  assert.match(issue.supportedFixes.at(-1), /^if those connection label anchors are flexible/);
   const suggested = issue.supportedFixes.flatMap(coordinates);
-  assert.equal(suggested.length, issue.supportedFixes.length, JSON.stringify(issue.supportedFixes));
   for (const [x, y] of coordinates(issue.message)) {
     assert.ok(suggested.some(([fixX, fixY]) => fixX === x && fixY === y),
       `[${x}, ${y}] is missing from the structured fixes`);
@@ -976,7 +978,7 @@ test('an architecture label blocked at the route midpoint gets a verified obstac
   const issue = failedDiagnostic(validate(input, cwd, '--quality', 'showcase'), 'architecture/connection-label-overlap');
   const points = [...issue.message.matchAll(/set labelAt (\[[^\]]+\])/g)].map(([, point]) => point);
   assert.ok(points.length >= 1, issue.message);
-  assert.deepEqual(issue.supportedFixes, points.map(point => `set /connections/0/labelAt to ${point}`));
+  assert.deepEqual(issue.supportedFixes.slice(0, points.length), points.map(point => `set /connections/0/labelAt to ${point}`));
   for (const point of points) {
     diagram.connections[0].labelAt = JSON.parse(point);
     rewrite(input, diagram);
@@ -1010,11 +1012,10 @@ test('an architecture label repair stays beside the vertical run of an elbow rou
     }],
   };
   const issue = failedDiagnostic(validate(diagram), 'architecture/connection-label-overlap');
-  assert.ok(issue.supportedFixes.length, JSON.stringify(issue));
+  assert.match(issue.supportedFixes[0], /^set \/connections\/0\/labelAt to /);
   const coordinates = text => [...text.matchAll(/set (?:\/connections\/0\/)?labelAt (?:to )?(\[[^\]]+\])/g)]
     .map(([, point]) => JSON.parse(point));
   const structured = issue.supportedFixes.flatMap(coordinates);
-  assert.equal(structured.length, issue.supportedFixes.length);
   for (const [x, y] of [...structured, ...coordinates(issue.message)]) {
     const gap = Math.abs(x - 300) - issue.evidence.labelRect.width / 2;
     assert.ok(gap >= 2 && gap <= 20 && y > 150 && y < 310, `[${x}, ${y}] should clear the vertical stroke`);

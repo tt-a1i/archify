@@ -2,7 +2,7 @@
 // checks render small public inputs and inspect the artifact, so they hold the
 // layout contract (rows, arcs, shared exits) rather than exact coordinates.
 
-import { failedDiagnostic, showcase } from './helpers/showcase-validation.mjs';
+import { failedDiagnostic, renderedArrowheadMasks, showcase } from './helpers/showcase-validation.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -134,6 +134,25 @@ test('parallel backward transitions reserve enough vertical space for both notes
     assert.ok(labels.find(label => label.id === id)?.markup.includes(`>${note}</text>`));
   }
   assert.equal(result.check.composition.metrics.resolvedCrossovers, 0);
+});
+
+test('parallel return labels share the width needed by their main-path gap', () => {
+  const returns = [
+    { id: 'revise', from: 'b', to: 'a', label: 'Revise after review '.repeat(4) },
+    { id: 'reopen', from: 'b', to: 'a', label: 'Reopen after retry. '.repeat(4) },
+  ];
+  const result = render(base({
+    mainPath: ['a', 'b'],
+    states: [state('a', 'start', 'A'), state('b', 'active', 'B')],
+    transitions: [{ from: 'a', to: 'b' }, ...returns],
+  }));
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.check.ok, true, JSON.stringify(result.check.composition.issues));
+  for (const { id, label } of returns) {
+    assert.ok(edgeLabels(result.svg).find(placed => placed.id === id)?.markup.includes(label.trimEnd()), id);
+  }
+  const width = Number(result.svg.match(/viewBox="0 0 (\d+) /)[1]);
+  assert.ok(width <= 800, `the two return arcs should fit a single widened gap, got ${width}px`);
 });
 
 test('a crowded return to the initial state leaves the branch routes clear', () => {
@@ -514,6 +533,57 @@ test('dense automatic exit notes pass public readability validation without losi
   }
   assert.equal(fs.readFileSync(fixture, 'utf8'), bytes);
 });
+
+test('an emphasized terminal exit can take the clean lower bypass with its fixed-scale marker', () => {
+  const doc = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/lifecycle-dense-exit-notes.json'), 'utf8'));
+  Object.assign(doc.transitions.find(transition => transition.id === 'cancel-2'), { variant: 'emphasis', emphasis: true });
+  const result = render(doc);
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.check.ok, true, JSON.stringify(result.check.composition.issues));
+  assert.match(edgePath(result.svg, 'cancel-2'), /marker-end="url\(#arrowhead-emphasis-fixed\)"/);
+  const { metrics } = result.check.composition;
+  assert.equal(metrics.properCrossings, 0);
+  assert.equal(metrics.arrowheadCollisions, 0);
+  assert.ok(metrics.resolvedCrossovers <= 5, 'keep at most five resolved crossings on the marked exit');
+  assert.deepEqual(renderedArrowheadMasks(result.svg), []);
+});
+
+for (const [name, mainPath, lowerStates, labeled] of [
+  ['lower loops sharing a rail', ['a', 'b', 'c'], ['v', 'w', 'x'], [
+    { from: 'v', to: 'x', label: 'retry', note: 'condition 0' },
+    { from: 'v', to: 'x', label: 'retry', note: 'condition 1' },
+  ]],
+  ['a wide one-hop return', ['a', 'b', 'c'], [], [
+    { from: 'b', to: 'a', label: 'restore the most recent deployment after the review has been completed successfully' },
+    { from: 'c', to: 'b', label: 'reject' },
+  ]],
+  ['a self-loop at the endpoint of a return arc', ['a', 'b', 'c', 'd'], [], [
+    { from: 'a', to: 'a', label: 'retry', note: 'retry allowed' },
+    { from: 'b', to: 'a', label: 'retry', note: 'retry allowed' },
+  ]],
+]) {
+  test(`failure-only label clearance fits ${name}`, () => {
+    const doc = base({
+      mainPath,
+      states: [...mainPath, ...lowerStates].map(id => state(id)),
+      transitions: [
+        ...mainPath.slice(1).map((to, i) => ({ from: mainPath[i], to })),
+        ...lowerStates.map((to, i) => ({ from: mainPath[i], to })),
+        ...labeled.map((edge, i) => ({ ...edge, id: `labeled-${i}` })),
+      ],
+    });
+    const result = render(doc);
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(result.check.ok, true, JSON.stringify(result.check.composition.issues));
+    assert.equal(result.check.composition.metrics.desktopReadabilityIssues, 0);
+    assert.equal(result.check.composition.metrics.labelRouteClearanceIssues, 0);
+    for (const [i, edge] of labeled.entries()) {
+      const label = edgeLabels(result.svg).find(({ id }) => id === `labeled-${i}`);
+      assert.ok(label?.markup.includes(`>${edge.label}</text>`));
+      if (edge.note) assert.ok(label.markup.includes(`>${edge.note}</text>`));
+    }
+  });
+}
 
 test('long transition notes are identified in width and placement diagnostics without discarding conditions', () => {
   const condition = 'Only proceed when the request is confirmed and the worker owns the active lease. ';

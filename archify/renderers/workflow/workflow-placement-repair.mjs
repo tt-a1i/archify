@@ -109,3 +109,75 @@ export function cloneWorkflowForRepair(input) {
   }
   return clone;
 }
+
+export function rankedWorkflowPlacement(input, { resetMovedOffsets = false } = {}) {
+  if (input.schema_version !== 2 || input.nodes.length > 64 || input.meta?.viewBox
+    || input.groups?.length || input.phases?.length
+    || input.edges.some(edge => ['via', 'channelX', 'channelY', 'labelAt'].some(key => edge[key] !== undefined))) {
+    return { eligible: false };
+  }
+
+  const proposed = cloneWorkflowForRepair(input);
+  const nodeById = new Map(proposed.nodes.map(node => [node.id, node]));
+  const laneIndex = new Map(proposed.lanes.map((lane, index) => [lane.id, index]));
+  const successors = new Map(proposed.nodes.map(node => [node.id, []]));
+  const remainingParents = new Map(proposed.nodes.map(node => [node.id, 0]));
+  for (const { from, to } of proposed.edges) {
+    if (!nodeById.has(from) || !nodeById.has(to)) return { eligible: false };
+    successors.get(from).push(to);
+    remainingParents.set(to, remainingParents.get(to) + 1);
+  }
+
+  const ordered = proposed.nodes.filter(node => remainingParents.get(node.id) === 0);
+  const ranks = new Map(proposed.nodes.map(node => [node.id, 0]));
+  const laneRanks = new Map(ranks);
+  for (const node of ordered) {
+    for (const child of successors.get(node.id)) {
+      ranks.set(child, Math.max(ranks.get(child), ranks.get(node.id) + 1));
+      const lowerLane = laneIndex.get(nodeById.get(child).lane) > laneIndex.get(node.lane);
+      laneRanks.set(child, Math.max(laneRanks.get(child), laneRanks.get(node.id) + (lowerLane ? 0 : 1)));
+      remainingParents.set(child, remainingParents.get(child) - 1);
+      if (remainingParents.get(child) === 0) ordered.push(nodeById.get(child));
+    }
+  }
+  if (ordered.length !== proposed.nodes.length) return { eligible: false };
+  // Only downward lane changes may share a column with their predecessors.
+  const columns = Math.max(...ranks.values()) <= 5 ? ranks : laneRanks;
+  if (Math.max(...columns.values()) > 5) return { eligible: false };
+
+  const groups = new Map();
+  for (const [index, node] of proposed.nodes.entries()) {
+    node.col = columns.get(node.id);
+    const key = `${node.lane}:${node.col}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push({ node, original: input.nodes[index] });
+  }
+  let resetOffset = false;
+  for (const peers of groups.values()) {
+    if (peers.length === 1) {
+      const [{ node, original }] = peers;
+      if (resetMovedOffsets && node.col !== original.col && original.yOffset) {
+        node.yOffset = 0;
+        resetOffset = true;
+      }
+      continue;
+    }
+    const total = peers.reduce((sum, { node }) => sum + (node.height || 52), 0) + 40 * (peers.length - 1);
+    let top = -total / 2;
+    for (const { node } of peers) {
+      const height = node.height || 52;
+      node.yOffset = top + height / 2;
+      top += height + 40;
+    }
+  }
+  if (resetMovedOffsets && !resetOffset) return { eligible: false };
+  const changes = proposed.nodes.flatMap((node, index) => ['col', 'yOffset'].flatMap(field => {
+    const original = input.nodes[index];
+    return original[field] === node[field] ? [] : [{
+      op: field in original ? 'replace' : 'add',
+      path: `/nodes/${index}/${field}`,
+      value: node[field],
+    }];
+  }));
+  return { eligible: true, proposed, changes };
+}

@@ -1124,18 +1124,24 @@ test('architecture: label clearance suggests releasing the label owner’s optio
   const failed = validateCli('architecture', diagram);
   assert.equal(failed.code, 1);
   const issue = clearance(failed);
-  assert.equal(issue.supportedFixes[0], 'If the label position is optional, remove labelAt from connections[0] and validate again.');
+  const [releaseHint, geometryHint] = issue.supportedFixes;
+  assert.deepEqual(issue.evidence.verifiedRepair?.changes, [{ op: 'remove', path: '/connections/0/labelAt' }]);
+  assert.equal(releaseHint, 'If the label position is optional, remove labelAt from connections[0] and validate again.');
   assert.equal(issue.supportedFixes.length, 2);
-  assert.match(issue.supportedFixes[1], /otherwise preserve that intent/);
+  assert.match(geometryHint, /otherwise preserve that intent/);
   assert.deepEqual(issue.evidence.otherRelationship, {
     diagramType: 'architecture', collection: 'connections', index: 1, from: 'c', to: 'd',
   });
 
-  const withOffset = structuredClone(diagram);
-  withOffset.connections[0].labelDx = 0;
-  const pinned = validateCli('architecture', withOffset);
-  assert.equal(pinned.code, 1);
-  assert.deepEqual(clearance(pinned).supportedFixes, [issue.supportedFixes[1].replace('labelAt', 'labelAt/labelDx')]);
+  for (const field of ['labelDx', 'labelDy', 'labelSegment']) {
+    const withPin = structuredClone(diagram);
+    withPin.connections[0][field] = 0;
+    const pinned = validateCli('architecture', withPin);
+    assert.equal(pinned.code, 1);
+    const pinnedIssue = clearance(pinned);
+    assert.equal(pinnedIssue.evidence.verifiedRepair, undefined);
+    assert.deepEqual(pinnedIssue.supportedFixes, [geometryHint.replace('labelAt', `labelAt/${field}`)]);
+  }
 
   delete diagram.connections[0].labelAt;
   const repaired = validateCli('architecture', diagram, 'showcase', '--with-layout');

@@ -1,10 +1,11 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkRenderOutputHtml } from '../../scripts/check-render-output.mjs';
 import { esc, renderDefinitions, renderSemanticSigil, textUnits } from '../shared/utils.mjs';
 import { NODE_CARD_ATTR, nodeCardStyle } from '../shared/node-card-style.mjs';
-import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, loadDiagramWithBrandMarks, renderDrilldownMark, resolveNodeDrilldowns, wrapSingleChildAnchor, writeDiagram, svgAccessibleText, svgRootAttrs } from '../shared/cli.mjs';
+import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, loadDiagramWithBrandMarks, renderDiagramHtml, renderDrilldownMark, resolveNodeDrilldowns, wrapSingleChildAnchor, writeDiagram, svgAccessibleText, svgRootAttrs } from '../shared/cli.mjs';
 import { componentBox, boundaryBox, connectionPath } from '../shared/layout-report.mjs';
-import { rendererFailure, throwDiagnosticProblems, withDiagnosticRecordingSuppressed, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
+import { recordDiagnostic, rendererFailure, throwDiagnosticProblems, withDiagnosticRecordingSuppressed, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
 import { svgPathIsOrthogonal } from '../shared/svg-path-analysis.mjs';
 import { legendFootprint, measureLegend, relationshipLegendObstacles, resolveLegend, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
 import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth, nodeTextFit } from '../shared/text-fit.mjs';
@@ -3205,9 +3206,14 @@ function compileArchitecture(arch) {
       if (enforcesBoundaryTitleComposition) {
         for (const boundary of boundaries) {
           if (!rectsOverlap(boundary.title, rect)) continue;
-          problems.push(
-            `Boundary label "${boundary.label}" overlaps connection label "${rect.label}" — move the boundary title rail by adjusting wrapped component positions, or move the connection label with labelAt/labelDx/labelDy/labelSegment.`,
-          );
+          const message = `Boundary label "${boundary.label}" overlaps connection label "${rect.label}" — move the boundary title rail by adjusting wrapped component positions, or move the connection label with labelAt/labelDx/labelDy/labelSegment.`;
+          problems.push(message);
+          diagnostics.push({
+            code: 'architecture/boundary-connection-label-overlap',
+            message,
+            subject: { diagramType: 'architecture', collection: 'connections', index: rect.relationIndex },
+            evidence: { boundaryLabel: boundary.label },
+          });
         }
       }
     }
@@ -3621,13 +3627,111 @@ ${renderLegend()}
       </svg>`;
   }
 
-  return { validateArchitecture, labelRepairDiagnostics, hasValidFixedLegendLayout, buildLayoutReport, renderSvg };
+  function verifyLabelAnchorRelease(original) {
+    validateArchitecture(composition, router, { offerOverlapRepairs: false });
+    // Existing labels may sit on their own straight shaft. Check that case against the original below.
+    if (drawnLabelProblems(composition, { checkDrawnOwnership: true, allowOwnShaftMask: true }).size) return false;
+    const labels = new Map(composition.labels.map(label => [label.relationIndex, label]));
+    const previousPaths = roundedRoutePaths(original.routes);
+    const nextPaths = roundedRoutePaths(composition.routes);
+    return legendFits(composition, pathFor) && !frameEnclosures(components, boundaries).length
+      && original.labels.every(label => {
+        const next = labels.get(label.relationIndex);
+        if (!next) return false;
+        const distance = drawnPathRectClearance(nextPaths.get(label.relationIndex), next);
+        const oldDistance = drawnPathRectClearance(previousPaths.get(label.relationIndex), label);
+        const halfStroke = paintedRouteStrokeWidth(label.relation, routeStrokeWidth(label.relation)) / 2;
+        if (distance < Math.min(halfStroke, oldDistance)) return false;
+        if (label.relation.labelAt === undefined) return true;
+        if (next.relation !== label.relation) return distance <= 20;
+        return next.lx === label.lx && next.ly === label.ly && (oldDistance > 20 || distance <= 20);
+      });
+  }
+
+  return { validateArchitecture, labelRepairDiagnostics, hasValidFixedLegendLayout, buildLayoutReport, renderSvg,
+    composition, verifyLabelAnchorRelease };
 }
 
-const { validateArchitecture, buildLayoutReport, renderSvg } = compileArchitecture(arch);
+const LABEL_CONFLICTS = new Set([
+  'architecture/connection-label-overlap', 'architecture/boundary-connection-label-overlap',
+  'composition/label-gap', 'composition/label-route-clearance', 'composition/label-canvas-containment',
+  'composition/label-arrowhead-mask', 'composition/label-route-ownership',
+]);
+
+function addVerifiedLabelAnchorRelease(error, original) {
+  const diagnostics = error.archifyDiagnostics;
+  if (!diagnostics?.length || !diagnostics.every(({ code }) => LABEL_CONFLICTS.has(code))) return;
+  const conflicting = new Set();
+  for (const { subject } of diagnostics) {
+    // A route that passes under someone else's label is not a label conflict
+    // for the relationship whose shaft is obscured.
+    if (subject.collection !== 'connections') continue;
+    const connection = arch.connections[subject.index];
+    if (connection?.labelAt !== undefined
+      && ['labelDx', 'labelDy', 'labelSegment'].every(field => connection[field] === undefined)) {
+      conflicting.add(subject.index);
+    }
+  }
+  if (!conflicting.size || conflicting.size > 6) return;
+  const connections = arch.connections.map((connection, i) => {
+    if (!conflicting.has(i)) return connection;
+    const { labelAt, ...released } = connection;
+    return released;
+  });
+  const diagram = { ...arch, connections };
+  const verified = withIsolatedDiagnosticRecording(() => {
+    try {
+      const candidate = compileArchitecture(diagram);
+      if (!candidate.verifyLabelAnchorRelease(original)) return false;
+      const checked = checkRenderOutputHtml(renderDiagramHtml({
+        template, diagramType: 'architecture', meta: diagram.meta, cards: diagram.cards,
+        sourceEvidence, diagram, svg: candidate.renderSvg(),
+      }));
+      return checked.ok && checked.composition.metrics.desktopReadabilityIssues === 0
+        && checked.composition.metrics.viewportHeightIssues === 0
+        && !checked.composition.issues.some(({ code, labelRelationship }) =>
+          code === 'composition/label-arrowhead-mask'
+          || (code === 'composition/label-route-ownership' && conflicting.has(labelRelationship?.collectionIndex)));
+    } catch (candidateError) {
+      if (!candidateError.archifyDiagnostics?.length) throw candidateError;
+      return false;
+    }
+  });
+  if (!verified) return;
+  const primary = diagnostics.find(({ subject }) => conflicting.has(subject.index));
+  const changes = [...conflicting].sort((a, b) => a - b)
+    .map(index => ({ op: 'remove', path: `/connections/${index}/labelAt` }));
+  primary.evidence.verifiedRepair = {
+    kind: 'optional-release-conflicting-label-anchors',
+    scope: 'complete-architecture-compile',
+    changes,
+  };
+  if (changes.length === 1 && primary.supportedFixes.some(fix =>
+    fix.startsWith(`If the label position is optional, remove labelAt from connections[${primary.subject.index}]`))) return;
+  primary.supportedFixes.push(
+    `if those connection label anchors are flexible, apply evidence.verifiedRepair together (remove ${changes.map(({ path }) => path).join(', ')}) to allow automatic label placement while preserving nodes, route settings, sides, and remaining anchors`,
+  );
+}
+
+const compiled = compileArchitecture(arch);
+const { buildLayoutReport, renderSvg } = compiled;
+function validateWithRepairs() {
+  const connections = asArray(arch.connections);
+  const discoverFixes = asArray(arch.components).length <= 40 && connections.length <= 64
+    && connections.some(conn => Object.hasOwn(conn, 'labelAt'));
+  if (!discoverFixes) return compiled.validateArchitecture();
+  try {
+    return withIsolatedDiagnosticRecording(compiled.validateArchitecture, { capture: true });
+  } catch (error) {
+    addVerifiedLabelAnchorRelease(error, compiled.composition);
+    for (const diagnostic of error.archifyDiagnostics ?? []) recordDiagnostic(diagnostic);
+    throw error;
+  }
+}
+
 if (layoutJsonMode) {
   try {
-    validateArchitecture();
+    validateWithRepairs();
   } catch (error) {
     // A rejected layout is still useful repair evidence. Input/implementation
     // failures must retain their existing failure boundary, not partial geometry.
@@ -3641,7 +3745,7 @@ if (layoutJsonMode) {
   }
   if (!process.exitCode) console.log(JSON.stringify(buildLayoutReport(), null, 2));
 } else {
-  validateArchitecture();
+  validateWithRepairs();
   writeDiagram({
     outPath,
     template,

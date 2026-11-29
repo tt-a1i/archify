@@ -347,6 +347,28 @@ test('eight participants fit the automatic 920px canvas with default and explici
   const fixedBoxes = participantBoxes(render({ ...doc, meta: { ...doc.meta, column_fit: 'fixed' } }, true));
   assert.deepEqual(fixedBoxes, Array.from({ length: 8 }, (_, index) => ({ x: 19 + index * 108, width: 86 })));
 });
+for (const count of [9, 10]) {
+  test(`an automatic showcase canvas fits ${count} participant headers`, () => {
+    const doc = {
+      schema_version: 1, diagram_type: 'sequence',
+      meta: { title: 'Event delivery', quality_profile: 'showcase' },
+      participants: ['Client', 'Gateway', 'Cache', 'Store', 'Audit', 'Queue', 'Service', 'Worker', 'Replica', 'Agent']
+        .slice(0, count).map((label, i) => ({ id: `p${i}`, type: 'backend', label })),
+      messages: [{ from: 'p0', to: 'p1', label: 'Request', y: 200 }, { from: 'p1', to: `p${count - 1}`, label: 'Authorize', y: 260 }],
+    };
+    const html = render(doc);
+    const width = Number(html.match(/<svg viewBox="0 0 (\d+) /)[1]);
+    const boxes = participantBoxes(html);
+    assert.ok(width >= 80 + count * 86 + (count - 1) * 16 && width <= 1085, `canvas width ${width}`);
+    assert.equal(boxes.length, count);
+    assert.ok(boxes[0].x >= 40 && boxes.at(-1).x + boxes.at(-1).width <= width - 40);
+    for (let i = 1; i < boxes.length; i++) {
+      assert.ok(boxes[i].x - boxes[i - 1].x - boxes[i - 1].width >= 16);
+    }
+    for (const { label } of doc.participants) assert.ok(html.includes(`>${label}</text>`), label);
+  });
+}
+
 // The Viewer fit declaration is independent of fixed/spread column geometry.
 test('automatic sequence declares width-first fit; authored viewBox does not', () => {
   for (const columnFit of [undefined, 'fixed', 'spread']) {

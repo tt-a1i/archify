@@ -1956,6 +1956,7 @@ ${renderLegend()}
       const routes = new Map(), crossedPairs = new Map();
       const crossedFlows = new Set();
       const labels = new Map(resolvedLabelRects.map(rect => [rect.relation, rect]));
+      const markerScales = fixedArrowheadScales(changeMarkers);
       for (const [index, flow] of routable.entries()) {
         const points = pathFor(flow).points;
         const routeBends = Math.max(0, normalizeRoutePoints(points).length - 2);
@@ -1971,10 +1972,12 @@ ${renderLegend()}
         }
         const direct = length([points[0], points.at(-1)]);
         const distance = length(points);
-        const markerStroke = flowStrokeWidth(flow);
+        const strokeWidth = flowStrokeWidth(flow);
+        const markerScale = markerScales.get(flowMarkerId(flow)) ?? strokeWidth;
+        const stroke = Math.max(paintedRouteStrokeWidth(flow, strokeWidth),
+          resolvedCrossoverFlows.has(flow) ? strokeWidth + 4 : 0);
         routes.set(flow, { points, sides: flowSides(flow), rect: labels.get(flow), length: distance, bends: routeBends,
-          stretch: direct > 0 ? distance / direct : Infinity, markerStroke,
-          stroke: markerStroke + (resolvedCrossoverFlows.has(flow) ? 4 : 0) });
+          stretch: direct > 0 ? distance / direct : Infinity, markerScale, stroke });
       }
       if (probe && !bypassInkIsClear(routes, labels)) return null;
       for (const [flow, { bends }] of routes) {
@@ -2053,8 +2056,8 @@ ${renderLegend()}
 
     function bypassInkIsClear(routes, labels) {
       const footprint = rect => rect && [rect.lx, rect.ly, rect.width, rect.height, rect.lines];
-      const paths = new Map([...routes].map(([flow, { points, stroke, markerStroke }]) =>
-        [flow, prepareRouteInk(segmentsOf(points), stroke, markerStroke)]));
+      const paths = new Map([...routes].map(([flow, { points, stroke, markerScale }]) =>
+        [flow, prepareRouteInk(segmentsOf(points), stroke, markerScale)]));
       const components = [...nodes.values()];
       const movedLabels = [...labels].filter(([flow, rect]) =>
         !geometryMatches(footprint(probe.baseline.routes.get(flow).rect), footprint(rect)));

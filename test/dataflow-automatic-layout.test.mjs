@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { labelPoint, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
+import { renderedArrowheadMasks } from './helpers/showcase-validation.mjs';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -860,6 +861,21 @@ test('a vertical label keeps clear of another flow leaving the same node', t => 
     assert.ok(Math.abs(target[2][0] - target[3][0]) > 16,
       'a 16px stroke and its arrowhead cannot use the narrow side bypass');
   }
+});
+
+test('a width-two emphasized flow uses at most two bends with its rendered marker', t => {
+  const diagram = JSON.parse(fs.readFileSync(new URL('./fixtures/dataflow-first-draft/vertical-label-neighbour.dataflow.json', import.meta.url), 'utf8'));
+  Object.assign(diagram.flows.find(flow => flow.id === 'f4'), { width: 2, emphasis: true });
+  const { html, metrics } = renderedFootprint(t, diagram);
+  const route = html.match(/<path[^>]*data-edge-id="f4"[^>]*>/)[0];
+  assert.match(route, /marker-end="url\(#arrowhead-fixed\)"/);
+  const points = route.match(/data-composition-points="([^"]+)"/)[1].split(';');
+  assert.ok(points.length >= 2 && points.length <= 4);
+  assert.ok(metrics.maxStretch <= 1.2, metrics.maxStretch);
+  for (const metric of ['properCrossings', 'resolvedCrossovers', 'arrowheadCollisions', 'labelRouteClearanceIssues']) {
+    assert.equal(metrics[metric], 0, metric);
+  }
+  assert.deepEqual(renderedArrowheadMasks(html.match(/<svg\b[\s\S]*?<\/svg>/)[0]), []);
 });
 
 test('a crowded exit label and its blocking corridors settle together without dropping content', t => {

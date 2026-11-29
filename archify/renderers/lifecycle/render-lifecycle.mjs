@@ -9,7 +9,7 @@ import { brandLabelFitWidth, brandMarkFor, brandMetadataFor, brandTopRailProblem
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { layoutReportFromSvg } from '../shared/layout-report.mjs';
 import { changeEdgeAttrs, changeEdgeLabelExtraWidth, changeLegendEntries, changeMarkerDefinitions, changeMarkerFor, changeNodeAttrs, changeReviewFor, reviewLegendEntries, nodeChangeBadgePos, renderChangeBadge, renderChangeEdgePrefix, renderChangeLegendSwatch } from '../shared/change-marks.mjs';
-import { maskCoversArrowhead } from '../shared/arrowhead.mjs';
+import { fixedArrowheadScales, maskCoversArrowhead } from '../shared/arrowhead.mjs';
 import { DESKTOP_READER_DIAGRAM_WIDTH, MIN_PROJECTED_NODE_TEXT_PX } from '../shared/desktop-readability.mjs';
 import {
   asArray, collectAmbiguousCorridors, collectRouteRhythmIssues, rectsOverlap, properSegmentIntersection,
@@ -213,8 +213,10 @@ const isFinal = (state) => !outgoing.has(state.id);
 
 // Each round tries ports pulled toward their partners and ports spread evenly,
 // and keeps the placed layout with the fewest bends and short jogs.
-let spacing = { spineGap: 72, rowGap: 44, drop: 58, firstTrack: 34 };
+const baseSpacing = { spineGap: 72, rowGap: 44, drop: 58, firstTrack: 34 };
+let spacing = baseSpacing;
 let geometry;
+let round0Geometry;
 // Labels that could not be placed at tighter spacing and prompted retries.
 const spacingWideners = new Set();
 for (let round = 0; round < SPACING_ROUNDS; round += 1) {
@@ -223,6 +225,7 @@ for (let round = 0; round < SPACING_ROUNDS; round += 1) {
   const best = placed.sort((a, b) => routeCost(a.routes) - routeCost(b.routes))[0] || candidates[0];
   // layout() positions the shared states, so the winner is laid out again.
   geometry = best === candidates.at(-1) ? best : layout({ ...spacing, ports: best.ports });
+  if (round === 0) round0Geometry = geometry;
   if (placed.length) break;
   if (round === 0) {
     const closest = [...candidates].sort((a, b) => a.unplacedLabels.length - b.unplacedLabels.length)[0];
@@ -235,6 +238,59 @@ for (let round = 0; round < SPACING_ROUNDS; round += 1) {
     + minimumSpineGaps.reduce((sum, minimum) => sum + Math.max(nextSpineGap, minimum), 0);
   spacing = { spineGap: nextMainPathWidth > readableWidthBudget ? spacing.spineGap : nextSpineGap,
     rowGap: spacing.rowGap + 28, drop: spacing.drop + 14, firstTrack: spacing.firstTrack + 6 };
+}
+
+if (geometry.unplacedLabels.length) {
+  const originalFailureGeometry = geometry;
+  const originalStates = [...states.values()].map(state => ({ ...state }));
+  geometry = retryLabelClearance(round0Geometry) ?? originalFailureGeometry;
+  if (geometry === originalFailureGeometry) {
+    for (const state of originalStates) Object.assign(states.get(state.id), state);
+  }
+}
+
+function retryLabelClearance(initialGeometry) {
+  const minMainPathWidth = 2 * MARGIN_X + mainPathStateWidth
+    + minimumSpineGaps.reduce((sum, gap) => sum + Math.max(baseSpacing.spineGap, gap), 0);
+  if (minMainPathWidth > readableWidthBudget) return null;
+
+  const spineGaps = [...minimumSpineGaps];
+  const { spineGap } = baseSpacing;
+  for (const edge of initialGeometry.unplacedLabels) {
+    const from = spineIndex.get(edge.from);
+    const to = spineIndex.get(edge.to);
+    if (kindOf.get(edge) !== 'arc' || Math.abs(from - to) !== 1) continue;
+    const [p, q] = initialGeometry.routes.get(edge).points.slice(1, 3);
+    const delta = labelBox(edge).width + 2 * CORNER - Math.abs(p[0] - q[0]);
+    if (delta <= 0) continue;
+    const index = Math.min(from, to);
+    const baseGap = Math.max(spineGap, minimumSpineGaps[index]);
+    const requiredGap = Math.ceil(baseGap + delta);
+    const widerGap = Math.max(spineGaps[index], requiredGap);
+    const width = 2 * MARGIN_X + mainPathStateWidth + spineGaps.reduce(
+      (sum, gap, i) => sum + Math.max(spineGap, i === index ? widerGap : gap), 0);
+    if (width <= readableWidthBudget) spineGaps[index] = widerGap;
+  }
+
+  let retrySpacing = baseSpacing;
+  for (let round = 0; round < SPACING_ROUNDS; round += 1) {
+    const options = { ...retrySpacing, spineGaps, clearanceRetry: true };
+    const candidates = ['partner', 'even'].map(ports => ({ ports, ...layout({ ...options, ports }) }));
+    const best = candidates.filter(candidate => !candidate.unplacedLabels.length
+        && Math.max(640, Math.ceil(candidate.contentRight + MARGIN_X)) <= readableWidthBudget)
+      .sort((a, b) => routeCost(a.routes) - routeCost(b.routes))[0];
+    if (best) return best === candidates.at(-1) ? best : layout({ ...options, ports: best.ports });
+    const nextSpineGap = retrySpacing.spineGap + 28;
+    const nextWidth = 2 * MARGIN_X + mainPathStateWidth
+      + spineGaps.reduce((sum, gap) => sum + Math.max(nextSpineGap, gap), 0);
+    retrySpacing = {
+      spineGap: nextWidth <= readableWidthBudget ? nextSpineGap : retrySpacing.spineGap,
+      rowGap: retrySpacing.rowGap + 28,
+      drop: retrySpacing.drop + 14,
+      firstTrack: retrySpacing.firstTrack + 6,
+    };
+  }
+  return null;
 }
 
 function routeCost(routes) {
@@ -310,8 +366,10 @@ function terminalExitBypass(scene, viewBox, heightFor) {
 }
 
 function drawnTransition(transition, points) {
-  const markerStroke = transitionStrokeWidth(transition);
-  return prepareRouteInk(roundedPathSegments(points, CORNER), markerStroke + 4, markerStroke);
+  const stroke = transitionStrokeWidth(transition);
+  const [, marker] = arrowClassMap[variantOf(transition)] || arrowClassMap.default;
+  const markerScale = transitionMarkerScales.get(changeMarkerFor(transition, marker, changeReview)) ?? stroke;
+  return prepareRouteInk(roundedPathSegments(points, CORNER), stroke + 4, markerScale);
 }
 
 function terminalExitSceneIsClear(scene, [width, height], transition, paths) {
@@ -360,14 +418,14 @@ function terminalExitSceneIsClear(scene, [width, height], transition, paths) {
   return true;
 }
 
-function layout({ spineGap, rowGap, drop, firstTrack, ports: portMode }) {
+function layout({ spineGap, rowGap, drop, firstTrack, ports: portMode, spineGaps = minimumSpineGaps, clearanceRetry = false }) {
   // Main-path x positions: each gap fits its row label.
   let cursor = MARGIN_X;
   mainPath.forEach((id, index) => {
     const state = states.get(id);
     state.x = cursor;
     state.cx = cursor + state.width / 2;
-    cursor += state.width + Math.max(spineGap, minimumSpineGaps[index] ?? 26);
+    cursor += state.width + Math.max(spineGap, spineGaps[index] ?? 26);
   });
   for (let row = 1; row < rowCount; row += 1) placeRow(row, rowGap);
 
@@ -376,7 +434,7 @@ function layout({ spineGap, rowGap, drop, firstTrack, ports: portMode }) {
   const dx = MARGIN_X - minX;
   for (const state of states.values()) { state.x += dx; state.cx += dx; }
 
-  const arcs = assignArcHeights();
+  const arcs = assignArcHeights(clearanceRetry);
   const arcRise = Math.max(0, ...arcs.map((arc) => arc.rise));
   const arcLabelReserve = arcs.some((arc) => hasLabel(arc.transition)) ? 12 : 0;
   const spineTop = MARGIN_TOP + arcRise + arcLabelReserve;
@@ -520,7 +578,24 @@ function layout({ spineGap, rowGap, drop, firstTrack, ports: portMode }) {
       state.cy = rowTop[row] + state.height / 2;
     }
     const bottom = rowTop[row] + rowHeights[row];
-    const count = assignTracks(runs.filter((run) => run.connector.gap === row));
+    const active = runs.filter(run => run.connector.gap === row);
+    const count = assignTracks(active);
+    if (clearanceRetry && count) {
+      const heights = Array(count).fill(0);
+      for (const { track, connector } of active) {
+        if (connector.kind === 'loop' && hasLabel(connector.transition)) {
+          heights[track] = Math.max(heights[track], labelBox(connector.transition).height);
+        }
+      }
+      const y = [bottom + Math.max(firstTrack, heights[0] / 2 + CLEARANCE)];
+      for (let i = 1; i < count; i += 1) {
+        y.push(y[i - 1] + Math.max(TRACK_STEP, (heights[i - 1] + heights[i]) / 2 + 4,
+          Math.max(heights[i - 1], heights[i]) / 2 + CLEARANCE));
+      }
+      trackY[row] = track => y[track];
+      if (row + 1 < rowCount) rowTop.push(y.at(-1) + Math.max(drop, heights.at(-1) / 2 + CLEARANCE));
+      continue;
+    }
     trackY[row] = (track) => bottom + firstTrack + track * TRACK_STEP;
     if (row + 1 < rowCount) rowTop.push((count ? trackY[row](count - 1) : bottom + firstTrack) + drop);
   }
@@ -766,7 +841,7 @@ function placeRow(row, rowGap) {
 }
 
 // Arcs nest by span: a shorter arc stays lower; overlapping spans never share a level.
-function assignArcHeights() {
+function assignArcHeights(clearanceRetry) {
   const arcs = ofKind('arc').map((transition, index) => {
     const a = spineIndex.get(transition.from);
     const b = spineIndex.get(transition.to);
@@ -776,7 +851,9 @@ function assignArcHeights() {
   for (const arc of sorted) {
     const blocking = sorted.filter((other) => other.rise !== undefined
       && ((other.lo < arc.hi && arc.lo < other.hi) || (other.lo === other.hi && arc.lo < other.lo && other.lo < arc.hi)
-        || (other.lo === arc.lo && other.hi === arc.hi)));
+        || (other.lo === arc.lo && other.hi === arc.hi)
+        || (clearanceRetry && ((other.lo === other.hi && arc.lo <= other.lo && other.lo <= arc.hi)
+          || ((other.hi === arc.lo || arc.hi === other.lo) && hasLabel(other.transition) && hasLabel(arc.transition))))));
     arc.labelHeight = hasLabel(arc.transition) ? labelBox(arc.transition).height : 0;
     // Adjacent rails must clear both halves of a two-line label and note.
     arc.rise = Math.max(ARC_BASE, ...blocking.map((other) =>
@@ -1164,6 +1241,7 @@ const legend = legendFootprint(legendEntries, { width: canvasWidth - 80 });
 const heightFor = bottom => Math.ceil(bottom + (legendEntries.length ? 78 + legend.extraHeight : 32));
 let viewBox = [canvasWidth, heightFor(geometry.contentBottom)];
 validateLayout();
+const transitionMarkerScales = fixedArrowheadScales(changeMarkerDefinitions(changeReview));
 const bypass = terminalExitBypass(geometry, viewBox, heightFor);
 if (bypass) {
   geometry = bypass;
