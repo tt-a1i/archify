@@ -556,3 +556,71 @@ test('verification history retains the previous report when current output is ab
   assert.ok(history.some(item => item.repository.snapshotId === before.repository.snapshotId));
   assert.deepEqual(read(path.join(previous, 'findings.json')), before, 'recovery preserves the previous report');
 });
+
+test('an empty output lock cannot be reclaimed during another claim', async t => {
+  const f = fixture(t);
+  fs.mkdirSync(path.join(f.out, '.archify-analysis.lock'), { recursive: true });
+  await assert.rejects(withAnalysisOutput(f.out, () => assert.fail('entered an unowned lock')),
+    error => error.diagnostics?.[0]?.code === 'analysis/output-busy');
+  assert.deepEqual(fs.readdirSync(path.join(f.out, '.archify-analysis.lock')), []);
+});
+
+test('a failed owner installation removes both the public lock and the private claim', async t => {
+  const f = fixture(t);
+  const lock = path.join(f.out, '.archify-analysis.lock');
+  const { renameSync } = fs;
+  for (const code of ['EIO', 'EACCES']) {
+    const failedInstall = Object.assign(ioError(), { code });
+    fs.renameSync = (from, to) => {
+      if (path.dirname(to) === lock && path.basename(path.dirname(from)).startsWith('.archify-analysis.claim-')) {
+        assert.deepEqual(fs.readdirSync(lock), []);
+        throw failedInstall;
+      }
+      return renameSync(from, to);
+    };
+    try {
+      await assert.rejects(withAnalysisOutput(f.out, () => assert.fail('entered without an owner')), error => error === failedInstall);
+    } finally {
+      fs.renameSync = renameSync;
+    }
+    assert.deepEqual(fs.readdirSync(f.out), []);
+  }
+  await withAnalysisOutput(f.out, workspace => assert.equal(path.dirname(workspace), lock));
+  assert.deepEqual(fs.readdirSync(f.out), []);
+});
+
+test('an older claimant keeps sole ownership when it replaces the empty lock', async t => {
+  const f = fixture(t);
+  const lock = path.join(f.out, '.archify-analysis.lock');
+  const olderClaim = path.join(f.directory, 'older-claim');
+  const olderOwner = 'older-owner';
+  fs.mkdirSync(path.join(olderClaim, olderOwner), { recursive: true });
+  fs.writeFileSync(path.join(olderClaim, olderOwner, 'staged.txt'), 'older report');
+  const { renameSync } = fs;
+  fs.renameSync = (from, to) => {
+    if (path.dirname(to) === lock && path.basename(path.dirname(from)).startsWith('.archify-analysis.claim-')) {
+      fs.rmdirSync(lock);
+      renameSync(olderClaim, lock);
+    }
+    return renameSync(from, to);
+  };
+  try {
+    await assert.rejects(withAnalysisOutput(f.out, () => assert.fail('entered another command’s lock')),
+      error => error.diagnostics?.[0]?.code === 'analysis/output-busy');
+  } finally {
+    fs.renameSync = renameSync;
+  }
+  assert.deepEqual(fs.readdirSync(f.out), ['.archify-analysis.lock']);
+  assert.deepEqual(fs.readdirSync(lock), [olderOwner]);
+  assert.equal(fs.readFileSync(path.join(lock, olderOwner, 'staged.txt'), 'utf8'), 'older report');
+});
+
+test('a new output lock grants access only to its owner on POSIX', {
+  skip: process.platform === 'win32',
+}, async t => {
+  const f = fixture(t);
+  await withAnalysisOutput(f.out, workspace => {
+    const mode = fs.statSync(path.dirname(workspace)).mode;
+    assert.equal(mode & 0o077, 0);
+  });
+});

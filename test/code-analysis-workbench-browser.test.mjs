@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ChromeVisualBrowser, findChrome } from '../archify/bin/visual-check.mjs';
 import { buildOverlay } from '../archify/modules/code-analysis/overlay/inject.mjs';
@@ -38,6 +39,10 @@ test('prepared workbench localizes, copies first-screen evidence, keeps comparis
     assert.equal(result.status, 0, result.stderr + result.stdout);
     return JSON.parse(result.stdout);
   };
+  // Start the first capture after the repository's creation-time window.
+  const { birthtimeMs } = fs.statSync(root);
+  const attributionTime = Math.floor(birthtimeMs) + 1001;
+  while (Date.now() < attributionTime) await delay(attributionTime - Date.now());
   const first = prepare('en');
   assert.equal(first.status, 'ok');
   assert.match(first.resume.command, / start /);
