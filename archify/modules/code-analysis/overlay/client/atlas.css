@@ -248,7 +248,11 @@ html[data-theme="dark"] #bauify-atlas.atlas-page { --atlas-amber: #fbbf24; }
 @media (max-width: 1100px) {
   #bauify-atlas.atlas-page .atlas-help, #bauify-atlas.atlas-page .atlas-legend span:nth-child(n+4) { display: none; }
   #bauify-atlas.atlas-page .atlas-focus, #bauify-atlas.atlas-page:not([data-fly="closed"]) .atlas-focus { max-width: calc(100% - 40px); top: 60px; left: 50%; }
-  #bauify-atlas.atlas-page { --atlas-shift: 0px !important; }
+  #bauify-atlas.atlas-page:not([data-fly="closed"]) { --atlas-shift: 0px; }
+}
+@media (760px < width <= 1100px) {
+  #bauify-atlas.atlas-page:not([data-fly="closed"]) .atlas-stage { right: calc(var(--atlas-fly) + 24px); }
+  #bauify-atlas.atlas-page:not([data-fly="closed"]) .atlas-focus { left: calc((100% - var(--atlas-fly) - 24px) / 2); max-width: calc(100% - var(--atlas-fly) - 64px); }
 }
 @media (max-width: 760px) {
   html:not([data-analysis-mode="standalone"]) #bauify-atlas.atlas-page { height: clamp(560px, calc(100vh - 120px), 820px); }

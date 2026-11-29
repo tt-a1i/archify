@@ -5,6 +5,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ChromeVisualBrowser, findChrome } from '../archify/bin/visual-check.mjs';
 import { buildOverlay } from '../archify/modules/code-analysis/overlay/inject.mjs';
@@ -39,6 +40,10 @@ test('prepared workbench localizes, copies first-screen evidence, keeps comparis
     assert.equal(result.status, 0, result.stderr + result.stdout);
     return JSON.parse(result.stdout);
   };
+  // Start the first capture after the repository's creation-time window.
+  const { birthtimeMs } = fs.statSync(root);
+  const attributionTime = Math.floor(birthtimeMs) + 1001;
+  while (Date.now() < attributionTime) await delay(attributionTime - Date.now());
   const first = prepare('en');
   assert.equal(first.status, 'ok');
   assert.match(first.resume.command, / start /);
@@ -191,7 +196,17 @@ test('prepared workbench localizes, copies first-screen evidence, keeps comparis
   assert.match(await run("document.querySelector('.comparison-banner').textContent"), /不代表已证实修复/);
   assert.match(await run("document.querySelector('.health-summary').textContent"), /无错误级/);
 
+  // A second re-analysis replaces the adjacent capture with the fixed revision.
+  // The old task still addresses the initial capture, in the CLI and in the report.
+  await open(prepare('zh-CN').html);
+  const current = JSON.parse(fs.readFileSync(path.join(analysisDir, 'findings.json')));
+  const immediate = JSON.parse(fs.readFileSync(path.join(out, 'analysis.previous', 'findings.json')));
+  assert.equal(current.repository.snapshotId, immediate.repository.snapshotId);
+  assert.notEqual(immediate.repository.snapshotId, task.source.snapshotId);
   const template = command('verify-change', analysisDir, '--task', taskFile, '--checks-template');
+  assert.equal(template.before.snapshotId, task.source.snapshotId);
+  assert.equal(template.before.analysisSha256, task.source.analysisSha256);
+  assert.equal(template.after.snapshotId, current.repository.snapshotId);
   const checks = path.join(dir, 'checks.json');
   fs.writeFileSync(checks, JSON.stringify({ ...template, checks: [{ name: '<img id="check-injection">', status: 'failed' }] }));
   const expectedReceipt = command('verify-change', analysisDir, '--task', taskFile, '--checks', checks);
@@ -345,14 +360,38 @@ test('prepared workbench localizes, copies first-screen evidence, keeps comparis
     const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.01;
     return leaders.length === 2 && window.__importCurves.some(curve => near(leaders[0], curve[0]) && near(leaders[1], curve[1]));
   })()`), true, 'both numbered leaders meet the focused dependency curve endpoints');
+  for (const [width, height] of [[1440, 900], [1101, 900], [1100, 900], [1024, 900], [900, 900], [800, 900], [761, 900], [760, 900], [390, 667]]) {
+    await run('window.__importLabelPoints = []');
+    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    await focusFunction('src/alpha/a.ts');
+    await run('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+    assert.equal(await run(`(() => {
+      const canvas = document.querySelector('#bauify-atlas canvas'), box = canvas.getBoundingClientRect();
+      const points = (window.__importLabelPoints || []).slice(-2);
+      return points.length === 2 && points.map(p => p.text).join('') === '①②' && points.every(p => {
+        const x = box.left + p.x / p.width * box.width, y = box.top + p.y / p.height * box.height;
+        const hit = document.elementFromPoint(x, y);
+        return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom && x >= 0 && x < innerWidth && y >= 0 && y < innerHeight && (hit === canvas || canvas.contains(hit));
+      });
+    })()`), true, `both numbered endpoints are visible and unobstructed at ${width} × ${height}`);
+  }
+  await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await run("document.querySelector('.atlas-imports select').focus()");
-  for (const type of ['keyDown', 'keyUp']) {
-    await send('Input.dispatchKeyEvent', { type, key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
+  // Native select typeahead works with the menu closed on all platforms.
+  for (const text of '→ src/beta/helper.ts') {
+    await send('Input.dispatchKeyEvent', { type: 'char', text });
   }
   assert.deepEqual(await paths(), ['src/alpha/a.ts', 'src/beta/helper.ts']);
   await click('.atlas-evidence');
   await click('#bauify-detail .back');
-  assert.deepEqual(await paths(), ['src/alpha/a.ts', 'src/beta/helper.ts'], 'returning from evidence restores the second selected import');
+  assert.deepEqual(await paths(), ['src/alpha/a.ts', 'src/beta/helper.ts'], 'Back restores the second selected import');
+  await click('.atlas-evidence');
+  for (const type of ['keyDown', 'keyUp']) {
+    await send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  }
+  await run('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+  assert.deepEqual(await paths(), ['src/alpha/a.ts', 'src/beta/helper.ts'], 'Escape restores the second selected import');
+  assert.equal(await run("document.activeElement.matches('.atlas-evidence')"), true, 'Escape restores focus to the Atlas evidence button');
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
   await run('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
   assert.equal(await run(`(() => {
@@ -360,20 +399,6 @@ test('prepared workbench localizes, copies first-screen evidence, keeps comparis
     const details = document.querySelector('#bauify-atlas .atlas-side').getBoundingClientRect();
     return map.bottom <= details.top + 1 && map.height >= 200;
   })()`), true, 'the finding panel leaves the narrow map and import endpoints visible');
-  await run('window.__importLabelPoints = []');
-  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 667, deviceScaleFactor: 1, mobile: false });
-  await focusFunction('src/alpha/a.ts');
-  await run('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
-  assert.equal(await run(`(() => {
-    const canvas = document.querySelector('#bauify-atlas canvas'), box = canvas.getBoundingClientRect();
-    const points = (window.__importLabelPoints || []).slice(-2);
-    return points.length === 2 && points.map(p => p.text).join('') === '①②' && points.every(p => {
-      const x = box.left + p.x / p.width * box.width, y = box.top + p.y / p.height * box.height;
-      const hit = document.elementFromPoint(x, y);
-      return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom && x >= 0 && x < innerWidth && y >= 0 && y < innerHeight && (hit === canvas || canvas.contains(hit));
-    });
-  })()`), true, 'both numbered endpoints are visible and unobstructed on a short narrow viewport');
-  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
   assert.equal(await run(`(() => {
     const paths = document.querySelector('.atlas-import-paths');
     paths.scrollIntoView({ block: 'center' });
