@@ -450,6 +450,19 @@ test('Code Analysis marks baseline findings, re-analyzes without a restart, and 
     write('bindings.mjs', 'const onCancel = () => 1;\nconst onSave = () => 2;\n');
     await refreshFromCurrentFocus();
     assert.equal(await run('window.__archifyAtlas3d.view.saveSelection()'), null, 'copying the old body under a different binding does not switch selection');
+    write('property-binding.mjs', 'const first = {}, second = {};\nfirst.run = () => 1;\n');
+    await refreshFromCurrentFocus();
+    await run(`(() => {
+      const atlas = JSON.parse(document.getElementById('bauify-atlas-data').textContent);
+      const index = atlas.functions.findIndex(fn => atlas.files[fn[0]][0] === 'property-binding.mjs');
+      if (index < 0) throw Error('property assignment missing from fixture');
+      window.__archifyAtlas3d.view.select({ type: 'function', index });
+    })()`);
+    assert.equal(await run('window.__archifyAtlas3d.view.saveSelection()?.file'), 'property-binding.mjs');
+    write('property-binding.mjs', 'const first = {}, second = {};\nsecond.run = () => 1;\n');
+    await refreshFromCurrentFocus();
+    assert.equal(await run('window.__archifyAtlas3d.view.saveSelection()'), null, 'an identical function assigned to a different receiver does not inherit the old selection');
+    assert.match(await run("document.querySelector('.analysis-refresh-status').textContent"), /selection is no longer available/);
     write('callbacks.mjs', 'app.use(() => 1);\n');
     await refreshFromCurrentFocus();
     const callback = await run(`(() => {

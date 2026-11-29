@@ -132,7 +132,7 @@ async function createAnalysisSession({ root, ir, out, options, irBytes, doc, loc
     const deliveryInput = path.join(out, `.analysis-input-${randomBytes(12).toString('hex')}.json`);
     fs.writeFileSync(deliveryInput, options['--locale'] ? JSON.stringify(doc) : irBytes, { flag: 'wx' });
     try {
-      await execute(process.execPath, [archify, 'deliver', 'architecture', deliveryInput, delivered, '--quality', quality, ...evidenceArgs, '--json'], { maxBuffer: 16 * 1024 * 1024 });
+      await execute(process.execPath, [archify, 'deliver', 'architecture', deliveryInput, delivered, '--quality', quality, ...evidenceArgs, '--json'], { maxBuffer: 16 * 1024 * 1024, ...(pullRequest?.local ? { env: { ...process.env, ARCHIFY_UPDATE_CHECK_DISABLED: '1' } } : {}) });
     } catch (error) {
       // Archify refused the diagram. Show its receipt, not a bare "command failed": the IR needs
       // repair (validate → fix what the diagnostics point at → validate again) before it can be served.
@@ -199,6 +199,8 @@ export async function runSessionAnalysis({ root, ir, doc, locale, delivered, out
       pullRequest: capture ? { pr: capture.pr, scope: capture.scope, changedFiles: capture.changedFiles, manifests: capture.manifests, sourceRoot: capture.roots.head, baseSourceRoot: capture.roots.base, sourceGitRoot: capture.sourceGitRoot } : null,
       map: options['--map'] ? path.resolve(options['--map']) : null, baseline: fs.existsSync(baselineFile) ? baselineFile : null,
       previous: capture ? path.join(next, 'base/findings.json') : path.join(current ? analysisDir : previousDir, 'findings.json'),
+      previousHeadDir: capture ? (current ? analysisDir : previousDir) : null,
+      retainBaselines: !capture,
     }, { offline });
     // Read what the caller will return while the old pair is still in place.
     const html = fs.readFileSync(path.join(next, 'repo.analysis.html'), 'utf8');
