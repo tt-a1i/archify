@@ -1,5 +1,5 @@
 import { cloneWorkflowForRepair, proposeWorkflowPlacement, rankedWorkflowPlacement, separateWorkflowCellPeers } from './workflow-placement-repair.mjs';
-import { addVerifiedSceneRepair, applyRepairChanges } from '../shared/reference-repair.mjs';
+import { addCardBackedLabelRepair, addCardBackedSublabelRepair, addVerifiedSceneRepair, applyRepairChanges } from '../shared/reference-repair.mjs';
 import { createSpatialGrid } from '../shared/spatial-grid.mjs';
 import { shortestOrthogonalGridRoute } from '../shared/route-quality.mjs';
 import { arrowheadForPath, fixedArrowheadScales, labelArrowheadMaskPairs } from '../shared/arrowhead.mjs';
@@ -1165,13 +1165,16 @@ function measureWorkflowNodes(workflow, layout, laneGeometry) {
 function measureWorkflowNodeText(node, nodeTextFit) {
   const problems = [];
   const secondaryProblems = [];
+  const overflows = [];
   const estLabelW = textUnits(node.label) * 6.8;
   let ordinaryRequiredWidthPx = estLabelW - 6;
   const brandRail = measureBrandTopRailProblem(node, node.width, nodeTextFit.labelMinimum);
   if (brandRail) {
     problems.push(brandRail.message);
   } else if (estLabelW > node.width + 6) {
-    problems.push(`Label "${node.label}" (~${Math.round(estLabelW)}px) is wider than component "${node.id}" (${node.width}px) — shorten the label or increase node.width.`);
+    const message = `Label "${node.label}" (~${Math.round(estLabelW)}px) is wider than component "${node.id}" (${node.width}px) — shorten the label or increase node.width.`;
+    problems.push(message);
+    overflows.push({ field: 'label', message, requiredWidthPx: Math.ceil(estLabelW - 6) });
   }
   const availableTextW = availableNodeTextWidth(node.width);
   for (const [field, value, minimum] of [
@@ -1181,13 +1184,16 @@ function measureWorkflowNodeText(node, nodeTextFit) {
     if (!value) continue;
     const minimumW = minimumNodeTextWidth(value, minimum);
     if (minimumW > availableTextW) {
-      ordinaryRequiredWidthPx = Math.max(ordinaryRequiredWidthPx, minimumW + (node.width - availableTextW));
-      const message = `${field} "${value}" needs ~${Math.ceil(minimumW)}px at the ${minimum}px legible minimum, but node "${node.id}" provides ${availableTextW}px — shorten the ${field.toLowerCase()} or increase node.width.`;
+      const requiredWidth = minimumW + (node.width - availableTextW);
+      ordinaryRequiredWidthPx = Math.max(ordinaryRequiredWidthPx, requiredWidth);
+      const key = field.toLowerCase();
+      const message = `${field} "${value}" needs ~${Math.ceil(minimumW)}px at the ${minimum}px legible minimum, but node "${node.id}" provides ${availableTextW}px — shorten the ${key} or increase node.width.`;
       problems.push(message);
       secondaryProblems.push(message);
+      if (!brandRail) overflows.push({ field: key, message, requiredWidthPx: Math.ceil(requiredWidth) });
     }
   }
-  return { problems, secondaryProblems, brandRail, ordinaryRequiredWidthPx: Math.ceil(ordinaryRequiredWidthPx) };
+  return { problems, secondaryProblems, overflows, brandRail, ordinaryRequiredWidthPx: Math.ceil(ordinaryRequiredWidthPx) };
 }
 
 // Step indexes: where each edge and node sits on the main path. Lifted out so
@@ -3080,6 +3086,21 @@ function validateWorkflow() {
       problems.push(message);
     } else {
       problems.push(...text.problems);
+      if (text.overflows.length) {
+        const index = workflow.nodes.findLastIndex(({ id }) => id === node.id);
+        const authoredIndex = sourceIndexes.nodes.get(workflow.nodes[index]);
+        const authoredPath = authoredIndex === undefined ? undefined : `/nodes/${authoredIndex}`;
+        for (const { field, message, requiredWidthPx } of text.overflows) {
+          workflowDiagnostics.push({
+            code: `workflow/node-${field}-overflow`,
+            severity: 'error',
+            message,
+            subject: { diagramType: 'workflow', node: node.id, ...(authoredPath && { path: `${authoredPath}/${field}` }) },
+            evidence: { widthPx: node.width, requiredWidthPx },
+            supportedFixes: [],
+          });
+        }
+      }
     }
 
     const top = laneTop(node.lane);
@@ -5853,6 +5874,7 @@ function validateReadableNodeText() {
         maximumCanvasWidthPx: maximumCanvasWidth,
         requiredTextWidthPx: minimumW,
         availableTextWidthPx: availableNodeTextWidth(node.width),
+        widthPx: node.width,
       },
       supportedFixes: fontBudgetExceeded
         ? [`compact column spacing or node widths until the implicit canvas is at most ${maximumCanvasWidth}px wide, preserving every node and relationship`]
@@ -6500,14 +6522,34 @@ function addVerifiedPlacementRepair(result, options) {
   return result;
 }
 
-function addVerifiedBrandOrPresetRepair(result, options) {
+const WORKFLOW_NODE_OVERFLOW_CODES = new Set([
+  'workflow/node-label-overflow', 'workflow/node-sublabel-overflow', 'workflow/node-tag-overflow',
+]);
+
+function sublabelFitsFontBudget({ code, evidence }) {
+  return code === 'workflow/sublabel-readability' && evidence.requiredFontPx <= evidence.maximumSlotFontPx;
+}
+
+function requiredWorkflowNodeWidth(error) {
+  const { code, evidence } = error;
+  if (code === 'layout/brand-top-rail') return evidence.minimumWidthPx;
+  if (WORKFLOW_NODE_OVERFLOW_CODES.has(code)) return evidence.requiredWidthPx;
+  if (sublabelFitsFontBudget(error)) {
+    return Math.ceil(evidence.requiredTextWidthPx + (evidence.widthPx - evidence.availableTextWidthPx));
+  }
+}
+
+function addVerifiedWorkflowPresentationRepair(result, options) {
   const { workflow, qualityProfile, verifyRenderedSvg } = options;
   if (result.ok || !verifyRenderedSvg || !workflow || typeof workflow !== 'object') return;
   const errors = result.diagnostics.filter(({ severity }) => severity === 'error');
   if (!errors.length || errors.some(({ evidence }) => evidence?.verifiedRepair)) return;
 
   const showcase = (qualityProfile || workflow.meta?.quality_profile) === 'showcase';
+  let remainingProbes = 6;
   function verifyCompleteFix(changes) {
+    if (remainingProbes === 0) return false;
+    remainingProbes -= 1;
     // Structured repairs must verify the authored patch independently of the
     // weaker prose probes cached by acceptsFix.
     return withDiagnosticRecordingSuppressed(() => {
@@ -6522,7 +6564,7 @@ function addVerifiedBrandOrPresetRepair(result, options) {
       const verified = compileWorkflowWithFeedback({ ...options, workflow: candidate, discoverFixes: false });
       const geometry = verifiedCandidateGeometry(verified, svg =>
         (!result.expectsVisibleLegend || svg.includes(' data-legend=""'))
-        && (showcase ? verifyRenderedSvg(svg, { complete: true }) : verifyRenderedSvg(svg)));
+        && verifyRenderedSvg(svg, { ...(showcase && { complete: true }), diagram: candidate }));
       return preservesRepairGeometry(geometry, result.measureRepairGeometry);
     });
   }
@@ -6533,13 +6575,37 @@ function addVerifiedBrandOrPresetRepair(result, options) {
     return true;
   }
 
-  if (errors.length <= 4 && errors.every(({ code }) => code === 'layout/brand-top-rail')) {
-    const changes = errors.map(({ subject: { path }, evidence }) => ({
-      index: Number(path.split('/')[2]), path, value: evidence.minimumWidthPx,
-    })).sort((a, b) => a.index - b.index).map(({ index, path, value }) => ({
-      op: Object.hasOwn(workflow.nodes[index], 'width') ? 'replace' : 'add', path, value,
-    }));
-    offer('optional-node-width', changes, 'If the authored node widths are flexible, ');
+  const nodeList = asArray(workflow.nodes);
+  const nodeIds = nodeList.map(node => node?.id);
+  const duplicateNodes = new Set(nodeIds).size !== nodeIds.length;
+  const brandOnly = errors.length <= 4 && errors.every(({ code }) => code === 'layout/brand-top-rail');
+  const withinTextSceneLimit = nodeList.length <= 32 && asArray(workflow.edges).length <= 48;
+  const nodeIndexes = errors.map(({ subject }) => {
+    const match = /^\/nodes\/(0|[1-9]\d*)\/(?:width|label|sublabel|tag)$/u.exec(subject?.path);
+    return match ? Number(match[1]) : -1;
+  });
+  if (!duplicateNodes && (brandOnly || withinTextSceneLimit) && nodeIndexes.every(index => nodeList[index])) {
+    const requiredWidths = errors.map(requiredWorkflowNodeWidth);
+    if (errors.length <= 8 && requiredWidths.every(Number.isFinite)) {
+      const widths = new Map();
+      for (const [offset, index] of nodeIndexes.entries()) {
+        widths.set(index, Math.max(widths.get(index) ?? 0, requiredWidths[offset]));
+      }
+      const changes = [...widths].sort(([a], [b]) => a - b).map(([index, value]) => ({
+        op: Object.hasOwn(nodeList[index], 'width') ? 'replace' : 'add', path: `/nodes/${index}/width`, value,
+      }));
+      if (offer('optional-node-width', changes, 'If the authored node widths are flexible, ')) return;
+    }
+    if (!withinTextSceneLimit) return;
+    if (errors.every(({ code }) => code === 'workflow/node-label-overflow')) {
+      addCardBackedLabelRepair(workflow, 'nodes', errors, {
+        role: 'node', fits: () => true, verifyReference: verifyCompleteFix,
+      });
+    } else if (errors.every(error => error.code === 'workflow/node-sublabel-overflow' || sublabelFitsFontBudget(error))) {
+      addCardBackedSublabelRepair(workflow, 'nodes', result.diagnostics, {
+        role: 'node', verifyReference: verifyCompleteFix, affected: errors,
+      });
+    }
     return;
   }
 
@@ -6562,7 +6628,7 @@ function addVerifiedBrandOrPresetRepair(result, options) {
 export function compileWorkflow({ workflow, qualityProfile, sourceEvidence, verifyRenderedSvg } = {}) {
   const options = { workflow, qualityProfile, sourceEvidence, verifyRenderedSvg, fixResults: new Map() };
   const result = addVerifiedPlacementRepair(addVerifiedCrossingRepair(compileWorkflowWithFeedback(options), options), options);
-  addVerifiedBrandOrPresetRepair(result, options);
+  addVerifiedWorkflowPresentationRepair(result, options);
   delete result.measureRepairGeometry;
   delete result.expectsVisibleLegend;
   return result;

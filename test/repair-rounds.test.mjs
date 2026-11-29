@@ -190,6 +190,7 @@ test('verified endpoint suggestions repair the dangling-edge fixtures in one rou
 test('rules apply verified lossless label repairs after the relevant diagnostic surfaces', () => {
   const expected = new Map([
     ['arch-long-label', [1, 'architecture/component-label-overflow']],
+    ['flow-long-label', [1, 'workflow/node-label-overflow']],
     ['seq-long-label', [1, 'sequence/participant-label-overflow']],
     ['df-long-label', [1, 'dataflow/node-label-overflow']],
     ['lc-long-label', [1, 'lifecycle/state-text-too-long']],
@@ -210,17 +211,21 @@ test('rules apply verified lossless label repairs after the relevant diagnostic 
     const round = receipt.rounds[firstSeenRound - 1];
     assert.ok(round.diagnostics.some(d => d.code === code && d.evidenceKeys.includes('verifiedRepair')));
     assert.deepEqual(round.repairs.applied.map(repair => repair.code), [code]);
-    if (receipt.caseId === 'arch-long-label') {
+    if (receipt.caseId === 'arch-long-label' || receipt.caseId === 'flow-long-label') {
       assert.deepEqual(receipt.rounds.map(({ ok }) => ok), [false, true]);
       assert.equal(receipt.totals.unactionable, 0);
       const candidate = JSON.parse(fs.readFileSync(path.join(workDir, receipt.caseId, 'candidate.json'), 'utf8'));
-      const expected = JSON.parse(fs.readFileSync(path.join(repoRoot, receipt.fixture), 'utf8'));
-      expected.components[1].label = 'auth';
-      expected.cards.push({
-        dot: 'slate', title: 'auth',
+      const original = JSON.parse(fs.readFileSync(path.join(repoRoot, receipt.fixture), 'utf8'));
+      const collection = receipt.caseId === 'flow-long-label' ? 'nodes' : 'components';
+      const title = collection === 'nodes' ? 'chat' : 'auth';
+      original[collection][1].label = title;
+      const card = {
+        dot: 'slate', title,
         items: ['Quarterly Cross-Regional Compliance Reconciliation And Settlement Orchestration Service'],
-      });
-      assert.deepEqual(candidate, expected);
+      };
+      original.cards.push(card);
+      if (collection === 'nodes') assert.deepEqual(candidate.cards[2], card);
+      assert.deepEqual(candidate, original);
     }
     if (receipt.caseId === 'df-long-label') assert.equal(receipt.totals.unactionable, 0);
   }

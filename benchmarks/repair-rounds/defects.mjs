@@ -79,6 +79,7 @@ export const DEFECTS = {
     appliesTo: ALL_TYPES,
     expectedCodes: {
       architecture: ['architecture/component-label-overflow'],
+      workflow: ['workflow/node-label-overflow'],
       sequence: ['sequence/participant-label-overflow'],
       dataflow: ['dataflow/node-label-overflow'],
       lifecycle: ['lifecycle/state-text-too-long'],

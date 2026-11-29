@@ -711,31 +711,138 @@ test('authored canvases and standard workflows preserve bounded sublabel fonts',
   compileSuccessfully(document, 'standard');
 });
 
-test('readable-v2 sublabels must fit at the size that stays readable on the final canvas', () => {
+test('Workflow widens nodes to preserve label and tag text when the full artifact passes', t => {
+  const validate = showcase(t, 'workflow');
+  const workflow = adjacentWorkflow({ widths: [64, 92], nodeLabels: ['Request interface', 'B'] });
+  const label = failedDiagnostic(validate(workflow), 'workflow/node-label-overflow');
+  assert.equal(label.subject.path, '/nodes/0/label');
+  assert.equal(label.evidence.widthPx, 64);
+  assert.ok(label.evidence.requiredWidthPx > 64);
+  assert.equal(label.evidence.verifiedRepair?.kind, 'optional-node-width');
+  assert.equal(label.evidence.verifiedRepair.changes[0].path, '/nodes/0/width');
+  assert.ok(label.evidence.verifiedRepair.changes[0].value >= label.evidence.requiredWidthPx);
+  applyRepairChanges(workflow, label.evidence.verifiedRepair.changes);
+  assert.match(compileSuccessfully(workflow, 'showcase').svg, />Request interface<\/text>/u);
+
+  Object.assign(workflow.nodes[0], { width: 64, tag: 'structured result and context' });
+  const combined = validate(workflow);
+  const primary = failedDiagnostic(combined, 'workflow/node-label-overflow');
+  const tag = failedDiagnostic(combined, 'workflow/node-tag-overflow');
+  assert.equal(tag.subject.path, '/nodes/0/tag');
+  assert.equal(tag.evidence.verifiedRepairAt, primary.subject.path);
+  assert.deepEqual(primary.evidence.verifiedRepair.changes, [
+    { op: 'replace', path: '/nodes/0/width', value: tag.evidence.requiredWidthPx },
+  ]);
+  applyRepairChanges(workflow, primary.evidence.verifiedRepair.changes);
+  assert.equal(validate(workflow).ok, true);
+
+  const large = {
+    schema_version: 2,
+    lanes: Array.from({ length: 6 }, (_, i) => ({ id: `lane-${i}`, label: `Lane ${i}` })),
+    nodes: Array.from({ length: 33 }, (_, i) => ({
+      id: `n${i}`, lane: `lane-${i % 6}`, col: Math.floor(i / 6), type: 'backend', label: `Step ${i}`,
+      ...(i === 0 && { brand: 'github', label: 'GitHub release job', width: 80 }),
+    })),
+    edges: [],
+  };
+  const largeRail = failedDiagnostic(validate(large), 'layout/brand-top-rail');
+  assert.equal(largeRail.evidence.verifiedRepair?.kind, 'optional-node-width');
+});
+
+test('Workflow card fallbacks preserve text and use authored paths after v2 node reordering', t => {
+  const validate = showcase(t, 'workflow');
+  const example = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples/agent-tool-call.workflow.json'), 'utf8'));
+  const detail = 'Node ids must be unique: quarterly "cross-regional" compliance reconciliation and settlement orchestration service. '.repeat(2).trimEnd();
+  for (const field of ['label', 'sublabel']) {
+    for (const explicitWidth of [true, false]) {
+      const workflow = structuredClone(example);
+      const [chat] = workflow.nodes.splice(1, 1);
+      const index = workflow.nodes.push(chat) - 1;
+      if (!explicitWidth) delete chat.width;
+      delete workflow.cards;
+      const title = field === 'label' ? chat.id : chat.label;
+      chat[field] = detail;
+      const diagnostic = failedDiagnostic(validate(workflow), `workflow/node-${field}-overflow`);
+      const pointer = `/nodes/${index}/${field}`;
+      const card = { dot: 'slate', title, items: [detail] };
+      assert.equal(diagnostic.subject.path, pointer);
+      assert.deepEqual(diagnostic.evidence.verifiedRepair, {
+        kind: `optional-card-backed-${field}`, scope: 'complete-workflow-compile',
+        changes: [
+          field === 'label' ? { op: 'replace', path: pointer, value: title } : { op: 'remove', path: pointer },
+          { op: 'add', path: '/cards', value: [card] },
+        ],
+      });
+      if (field === 'label' && explicitWidth) {
+        const widened = structuredClone(workflow);
+        widened.nodes[index].width = diagnostic.evidence.requiredWidthPx;
+        failedDiagnostic(compileWorkflow({ workflow: widened }), 'workflow/sublabel-readability');
+
+        const checked = [];
+        const rejected = compileWorkflow({ workflow, verifyRenderedSvg(svg, { diagram, complete }) {
+          assert.ok(complete);
+          assert.match(svg, />chat<\/text>/u);
+          checked.push(diagram.cards);
+          return false;
+        } });
+        assert.deepEqual(checked, [[card]]);
+        assert.equal(failedDiagnostic(rejected, 'workflow/node-label-overflow').evidence.verifiedRepair, undefined);
+      }
+      const repaired = structuredClone(workflow);
+      applyRepairChanges(repaired, diagnostic.evidence.verifiedRepair.changes);
+      assert.equal(validate(repaired).ok, true);
+
+      if (!explicitWidth) {
+        workflow.cards = [{ dot: 'slate', title: ` ${title} `, items: ['Existing detail'] }];
+        const collision = failedDiagnostic(validate(workflow), diagnostic.code);
+        assert.equal(collision.subject.path, pointer);
+        assert.equal(collision.evidence.verifiedRepair, undefined);
+      }
+    }
+  }
+});
+
+test('readable-v2 sublabels must fit at the size that stays readable on the final canvas', t => {
+  const validate = showcase(t, 'workflow');
   const workflow = adjacentWorkflow({ widths: [132, 200] });
   workflow.nodes[1].col = 5;
   workflow.nodes[0].sublabel = 'chain / debate / synthesis 调度';
   for (const col of [0, 2, 3, 4]) {
     workflow.nodes.push({ id: `wide-${col}`, lane: 'main', col, type: 'backend', label: `Step ${col}`, width: 200 });
   }
-  const result = compileWorkflow({ workflow, qualityProfile: 'showcase' });
-  assert.equal(result.ok, false, 'expected a readable-size failure on a canvas wider than the reader');
-  assert.match(JSON.stringify(result.diagnostics), /minimum that stays readable on this \d+px canvas/);
+  const tooWide = failedDiagnostic(validate(workflow), 'workflow/sublabel-readability');
+  assert.ok(tooWide.evidence.requiredFontPx > tooWide.evidence.maximumSlotFontPx);
+  assert.equal(tooWide.evidence.verifiedRepair, undefined);
+  // Two narrower ranks bring the same sublabel into the font budget. The
+  // measured width repair would exceed that budget again.
+  workflow.nodes[2].width = 132;
+  workflow.nodes[3].width = 132;
+  const diagnostic = failedDiagnostic(validate(workflow), 'workflow/sublabel-readability');
+  assert.match(diagnostic.message, /minimum that stays readable on this \d+px canvas/u);
+  assert.ok(diagnostic.evidence.requiredFontPx <= diagnostic.evidence.maximumSlotFontPx);
+  const { verifiedRepair } = diagnostic.evidence;
+  assert.equal(verifiedRepair.kind, 'optional-card-backed-sublabel');
+  assert.deepEqual(verifiedRepair.changes, [
+    { op: 'remove', path: '/nodes/0/sublabel' },
+    { op: 'add', path: '/cards', value: [{ dot: 'slate', title: 'A', items: [workflow.nodes[0].sublabel] }] },
+  ]);
+  applyRepairChanges(workflow, verifiedRepair.changes);
+  assert.equal(validate(workflow).ok, true);
 });
 
-test('automatic showcase rejects a sublabel floor above the fixed row font budget', () => {
+test('automatic showcase rejects a sublabel floor above the fixed row font budget', t => {
   const workflow = adjacentWorkflow({ fromCol: 0, widths: [400, 400] });
   workflow.nodes[0].sublabel = 'x';
   workflow.nodes[1].col = 5;
   for (const col of [2, 3, 4]) workflow.nodes.push({ id: `wide-${col}`, lane: 'main', col, type: 'backend', label: `Step ${col}`, width: 400 });
-  const result = compileWorkflow({ workflow, qualityProfile: 'showcase' });
-  assert.equal(result.ok, false);
-  assert.match(JSON.stringify(result.diagnostics), /above the supported 8px text row/);
-  const diagnostic = result.diagnostics.find(({ code }) => code === 'workflow/sublabel-readability');
+  const result = showcase(t, 'workflow')(workflow);
+  const diagnostic = failedDiagnostic(result, 'workflow/sublabel-readability');
+  assert.match(diagnostic.message, /above the supported 8px text row/u);
   assert.equal(diagnostic.subject.path, '/nodes/0/sublabel');
   assert.ok(diagnostic.evidence.requiredFontPx > diagnostic.evidence.maximumSlotFontPx);
   assert.equal(diagnostic.evidence.maximumSlotFontPx, 8);
   assert.ok(diagnostic.supportedFixes.some(fix => /compact column spacing/.test(fix)));
+  assert.ok(result.diagnostics.every(({ evidence }) => !evidence.verifiedRepair));
   compileSuccessfully(workflow, 'standard');
 });
 

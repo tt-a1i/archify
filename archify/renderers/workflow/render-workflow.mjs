@@ -22,8 +22,10 @@ try {
     workflow,
     qualityProfile: process.env.ARCHIFY_QUALITY_PROFILE || workflow.meta?.quality_profile,
     sourceEvidence,
-    verifyRenderedSvg(candidateSvg, { complete = false } = {}) {
-      const checked = checkRenderOutputHtml(renderDiagramHtml({ ...artifact, svg: candidateSvg }));
+    verifyRenderedSvg(candidateSvg, { complete = false, diagram = workflow } = {}) {
+      const checked = checkRenderOutputHtml(renderDiagramHtml({
+        ...artifact, meta: diagram.meta, cards: diagram.cards, diagram, svg: candidateSvg,
+      }));
       const { metrics, issues } = checked.composition;
       return checked.ok && (!complete || (issues.length === 0
         && metrics.desktopReadabilityIssues === 0 && metrics.viewportHeightIssues === 0));

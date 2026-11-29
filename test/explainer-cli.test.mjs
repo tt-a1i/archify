@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { prepareExplainer, writePreparedBundle } from '../archify/explainer/prepare.mjs';
 import { scanHtml } from '../archify/explainer/check.mjs';
 import { compileExplainerDiagram } from '../archify/explainer/diagrams.mjs';
+import { unpackPageBundle } from '../archify/explainer/page-bundle.mjs';
 import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
 const cli = path.resolve('archify/bin/archify.mjs');
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -307,6 +308,56 @@ test('inline diagram repairs rebase the subject, bundle, and prose to the author
       assert.ok(issue, collision.stdout);
       assert.equal(issue.evidence.verifiedRepair, undefined);
     }
+  }
+});
+
+test('inline and external Workflow card repairs target the authored source and keep the full text in Explore', t => {
+  const dir = temporary(t);
+  const document = fixture();
+  const child = path.join(dir, 'workflow.json');
+  const output = path.join(dir, 'explainer.html');
+  const detail = 'Quarterly "cross-regional" compliance reconciliation and settlement orchestration service. '.repeat(2).trimEnd();
+  const blockPointer = '/panels/0/blocks/1';
+  for (const external of [false, true]) {
+    const field = external ? 'label' : 'sublabel';
+    const spec = JSON.parse(fs.readFileSync(new URL('../archify/examples/agent-tool-call.workflow.json', import.meta.url)));
+    const node = spec.nodes[1];
+    const title = external ? node.id : node.label;
+    node[field] = detail;
+    document.panels[0].blocks[1] = {
+      id: 'tool-flow', type: 'diagram', diagramType: 'workflow',
+      ...(external ? { source: 'workflow.json' } : { spec }),
+    };
+    if (external) fs.writeFileSync(child, JSON.stringify(spec));
+    const input = write(dir, document);
+    const failed = run(['validate', 'explainer', input, '--quality', 'showcase', '--json']);
+    assert.equal(failed.status, 1, failed.stdout + failed.stderr);
+    const { diagnostics } = JSON.parse(failed.stdout);
+    const repairs = diagnostics.filter(({ evidence }) => evidence.verifiedRepair);
+    assert.equal(repairs.length, 1, failed.stdout);
+    const [{ subject, evidence, supportedFixes }] = repairs;
+    const prefix = external ? '' : `${blockPointer}/spec`;
+    assert.equal(subject.path, `${prefix}/nodes/1/${field}`);
+    assert.equal(subject.input, external ? child : input);
+    if (external) assert.equal(evidence.origin.path, `${blockPointer}/source`);
+    assert.equal(evidence.native.evidence.verifiedRepair, undefined);
+    assert.deepEqual(evidence.native.supportedFixes, []);
+    assert.match(supportedFixes[0], /only in .*Explore viewer.*omitted from the static page and print\/image exports/u);
+    assert.equal(evidence.verifiedRepair.kind, `optional-card-backed-${field}`);
+    const { changes } = evidence.verifiedRepair;
+    const card = { dot: 'slate', title, items: [detail] };
+    assert.deepEqual(changes, [
+      external ? { op: 'replace', path: subject.path, value: node.id } : { op: 'remove', path: subject.path },
+      { op: 'add', path: `${prefix}/cards/2`, value: card },
+    ]);
+    for (const { path: pointer } of changes) assert.ok(supportedFixes[0].includes(pointer));
+
+    applyRepairChanges(external ? spec : document, changes);
+    if (external) fs.writeFileSync(child, JSON.stringify(spec));
+    const rendered = run(['render', 'explainer', write(dir, document), output, '--quality', 'showcase']);
+    assert.equal(rendered.status, 0, rendered.stdout + rendered.stderr);
+    const { html } = unpackPageBundle(bundle(output)).preparedDiagrams.diagrams['tool-flow'];
+    assert.ok(html.includes(`<li>${detail.replaceAll('"', '&quot;')}</li>`));
   }
 });
 
