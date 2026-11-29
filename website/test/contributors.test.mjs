@@ -59,6 +59,8 @@ test('committed card data is valid and refuses unsafe or inconsistent records', 
   assert.equal(new Set(data.people.map(person => person.no)).size, data.people.length);
   const person = structuredClone(data.people[0]);
   assert.throws(() => validateContributors({ ...data, people: [{ ...person, slug: '../index', login: '../index' }] }), /invalid slug/);
+  // RegExp.test(undefined) tests the string "undefined", so a missing slug must be rejected explicitly.
+  assert.throws(() => validateContributors({ ...data, people: [{ ...person, slug: undefined }] }), /invalid slug/);
   assert.throws(() => validateContributors({ ...data, people: [person, { ...structuredClone(data.people[1]), no: person.no }] }), /duplicate number/);
   assert.throws(() => validateContributors({ ...data, people: [{ ...person, prs: person.prs + 1 }] }), /PR count/);
   assert.throws(() => validateContributors({ ...data, people: [person, { ...structuredClone(data.people[1]), id: person.id }] }), /duplicate account id/);
