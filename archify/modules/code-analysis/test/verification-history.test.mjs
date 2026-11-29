@@ -20,6 +20,8 @@ function workspace(t) {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-verification-history-'));
   t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
   testRoot = scratch;
+  const now = Date.now;
+  t.mock.method(Date, 'now', () => now() + 2000);
   return (name) => { const dir = path.join(scratch, String(name)); fs.mkdirSync(dir, { recursive: true }); return dir; };
 }
 
@@ -99,8 +101,22 @@ test('history does not cross repositories sharing one output directory', t => {
   assert.deepEqual(retainVerificationBaselines(b, a, capture(2), capture(3), repoB), []);
   assert.equal(fs.existsSync(historyFile(b)), false);
   fs.rmdirSync(repoA); fs.mkdirSync(repoA);
+  Date.now.mock.restore();
   const replaced = directory('replaced');
-  assert.deepEqual(retainVerificationBaselines(replaced, a, capture(2), capture(3), repoA), [], 'a replacement directory at the same path is a different repository');
+  assert.deepEqual(retainVerificationBaselines(replaced, a, capture(2), capture(3), repoA), [], 'a fresh replacement at the same path cannot inherit history');
+  assert.equal(sameVerificationRepository(replaced, a), false);
+});
+
+test('a capture made within the directory creation window cannot later establish ownership', t => {
+  const directory = workspace(t);
+  const repo = directory('repo'), first = directory('first'), later = directory('later');
+  const created = Math.ceil(fs.statSync(repo).birthtimeMs);
+  Date.now.mock.mockImplementation(() => created);
+  assert.deepEqual(retainVerificationBaselines(first, first, null, capture(1), repo), []);
+  assert.equal(sameVerificationRepository(first, first), false);
+  Date.now.mock.mockImplementation(() => created + 2000);
+  assert.deepEqual(retainVerificationBaselines(later, first, capture(1), capture(2), repo), []);
+  assert.equal(sameVerificationRepository(later, later), true);
 });
 
 test('captures differing only in supplemental evidence use one task identity', t => {

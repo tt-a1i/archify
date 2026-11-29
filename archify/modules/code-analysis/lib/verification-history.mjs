@@ -14,8 +14,11 @@ const ownerName = 'verification-owner.json';
 function repositoryIdentity(root) {
   const resolved = fs.realpathSync.native(root);
   const canonical = process.platform === 'win32' ? resolved.toLowerCase() : resolved;
-  const stat = fs.statSync(resolved);
-  return createHash('sha256').update(JSON.stringify([canonical, stat.dev, stat.ino, stat.birthtimeMs])).digest('hex');
+  const { dev, ino, birthtimeNs } = fs.statSync(resolved, { bigint: true });
+  // Some filesystems can reuse an inode within one creation-time tick.
+  // Leave new directories unattributed until the clock has advanced.
+  if (ino === 0n || birthtimeNs <= 0n || BigInt(Date.now() - 1000) * 1_000_000n <= birthtimeNs) return null;
+  return createHash('sha256').update(JSON.stringify([canonical, String(dev), String(ino), String(birthtimeNs)])).digest('hex');
 }
 
 export function sameVerificationRepository(currentDir, previousDir) {
@@ -72,7 +75,7 @@ function distinctCaptures(current, captures) {
 export function retainVerificationBaselines(dir, previousDir, previous, current, root) {
   const identity = repositoryIdentity(root);
   fs.writeFileSync(path.join(dir, ownerName), JSON.stringify({ identity }));
-  const same = sameVerificationRepository(dir, previousDir);
+  const same = identity !== null && sameVerificationRepository(dir, previousDir);
   const history = same ? readHistory(previousDir) : [];
   // Keep the earlier byte-exact representative for an existing task identity.
   // Checks exported against that capture must survive supplemental-only edits.

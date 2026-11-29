@@ -546,6 +546,7 @@ test('a prepare process killed during publication leaves both previous reports f
 test('verification history retains the previous report when current output is absent', async t => {
   const f = fixture(t);
   const current = path.join(f.out, 'analysis'), previous = path.join(f.out, 'analysis.previous');
+  await pause(1100); // The baseline is captured after the repository creation window.
   await prepareAnalysisView(f.args);
   const before = read(path.join(current, 'findings.json'));
   fs.renameSync(current, previous);
