@@ -9,9 +9,89 @@ import { routeStrokeWidth } from '../archify/renderers/architecture/routing.mjs'
 import { rectsOverlap, roundedPathSegments } from '../archify/renderers/shared/geometry.mjs';
 import { drawnPathRectClearance, prepareCrossingPath } from '../archify/renderers/shared/route-crossings.mjs';
 import { failedDiagnostic, showcase } from './helpers/showcase-validation.mjs';
+import { inlineDiagramDiagnostic } from '../archify/explainer/diagrams.mjs';
 
 const root = fileURLToPath(new URL('../archify/', import.meta.url));
 const cli = path.join(root, 'bin/archify.mjs');
+
+test('Architecture matches connection and boundary member typos before ranking, then verifies the complete scene', t => {
+  const validate = showcase(t, 'architecture');
+  const good = JSON.parse(fs.readFileSync(new URL('../archify/examples/web-app.architecture.json', import.meta.url), 'utf8'));
+  assert.equal(validate(good).ok, true);
+  for (const [field, typo, id] of [['from', 'usersx', 'users'], ['to', 'cdnx', 'cdn']]) {
+    const draft = structuredClone(good);
+    draft.connections[0][field] = typo;
+    const issue = failedDiagnostic(validate(draft), 'architecture/unknown-endpoint');
+    const path = `/connections/0/${field}`;
+    assert.equal(issue.subject.path, path);
+    assert.deepEqual(issue.evidence.candidates, [id]);
+    assert.equal(issue.evidence.verifiedNodeId, id);
+    assert.equal(issue.supportedFixes.length, 1);
+    assert.match(issue.supportedFixes[0], new RegExp(`^if .*, set ${path} to verified node id "${id}"$`));
+    assert.equal(inlineDiagramDiagnostic(issue, '/blocks/0', draft).supportedFixes[0],
+      issue.supportedFixes[0].replace(path, `/blocks/0/spec${path}`));
+
+    draft.components[1].pos = draft.components[0].pos;
+    const broken = validate(draft);
+    failedDiagnostic(broken, 'layout/component-overlap');
+    const blocked = failedDiagnostic(broken, 'architecture/unknown-endpoint');
+    assert.deepEqual(blocked.evidence.candidates, [id]);
+    assert.equal(blocked.evidence.verifiedNodeId, undefined);
+    assert.doesNotMatch(blocked.supportedFixes.join(' '), /verified node id/);
+  }
+
+  const shaftDraft = structuredClone(good);
+  shaftDraft.connections[3].to = 's3x';
+  assert.equal(failedDiagnostic(validate(shaftDraft), 'architecture/unknown-endpoint').evidence.verifiedNodeId, 's3');
+
+  const draft = structuredClone(good);
+  draft.boundaries[1].wraps[1] = 'aip';
+  const code = 'architecture/unknown-boundary-member';
+  const issue = failedDiagnostic(validate(draft), code);
+  const path = '/boundaries/1/wraps/1';
+  assert.deepEqual(issue.subject, { diagramType: 'architecture', boundary: 'sg-api :443/:8000', path });
+  assert.deepEqual(issue.evidence.candidates, ['api']);
+  assert.equal(issue.evidence.verifiedComponentId, 'api');
+  assert.equal(issue.supportedFixes.length, 1);
+  assert.match(issue.supportedFixes[0], new RegExp(`^if .*, set ${path} to "api"$`));
+  assert.equal(inlineDiagramDiagnostic(issue, '/blocks/0', draft).supportedFixes[0],
+    issue.supportedFixes[0].replace(path, `/blocks/0/spec${path}`));
+
+  const withoutConnections = structuredClone(draft);
+  delete withoutConnections.connections;
+  assert.equal(failedDiagnostic(validate(withoutConnections), code).evidence.verifiedComponentId, 'api');
+
+  draft.components[1].pos = draft.components[0].pos;
+  const blocked = failedDiagnostic(validate(draft), code);
+  assert.deepEqual(blocked.evidence.candidates, ['api']);
+  assert.equal(blocked.evidence.verifiedComponentId, undefined);
+  assert.doesNotMatch(blocked.supportedFixes.join(' '), /set \//);
+
+  draft.boundaries[1].wraps[1] = 'lbx';
+  assert.deepEqual(failedDiagnostic(validate(draft), code).evidence.candidates, []);
+});
+
+test('Architecture withholds endpoint repairs that leave an authored label detached or masking an arrowhead', t => {
+  const validate = showcase(t, 'architecture');
+  const diagram = {
+    meta: { viewBox: [640, 420] },
+    components: [
+      { id: 'client', type: 'frontend', label: 'Client', pos: [40, 64] },
+      { id: 'orders', type: 'backend', label: 'Orders', pos: [420, 64] },
+    ],
+    connections: [{ from: 'client', to: 'orders', label: 'fetch', labelAt: [295, 332] }],
+  };
+  assert.equal(validate(diagram, 'standard').ok, true);
+  for (const labelAt of [[295, 332], [398, 94]]) {
+    diagram.connections[0].labelAt = labelAt;
+    diagram.connections[0].to = 'ordres';
+    const issue = failedDiagnostic(validate(diagram, 'standard'), 'architecture/unknown-endpoint');
+    assert.deepEqual(issue.evidence.candidates, ['orders']);
+    assert.equal(issue.evidence.verifiedNodeId, undefined);
+    assert.doesNotMatch(issue.supportedFixes.join(' '), /set \/connections/);
+    diagram.connections[0].to = 'orders';
+  }
+});
 
 // Component-level failures are the highest-traffic hand-placement mistakes.
 // Their messages already carried the repair; these tests pin the structured

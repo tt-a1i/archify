@@ -611,6 +611,61 @@ test('structure errors are typed diagnostics with fixes', () => {
   assert.match(wide.stderr, /\[lifecycle\/too-wide\]/);
 });
 
+test('Lifecycle verifies transition and main-path typos only when the corrected path is connected', t => {
+  const validate = showcase(t, 'lifecycle');
+  const good = {
+    mainPath: ['queued', 'build', 'ready'],
+    states: [state('queued', 'start'), state('build'), state('ready', 'success')],
+    transitions: [{ from: 'queued', to: 'build' }, { from: 'build', to: 'ready' }],
+  };
+  assert.equal(validate(good).ok, true);
+  for (const [index, field] of [[0, 'to'], [1, 'from']]) {
+    const draft = structuredClone(good);
+    draft.transitions[index][field] = 'biuld';
+    const issue = failedDiagnostic(validate(draft), 'lifecycle/unknown-endpoint');
+    const path = `/transitions/${index}/${field}`;
+    assert.equal(issue.subject.path, path);
+    assert.deepEqual(issue.evidence.candidates, ['build']);
+    assert.equal(issue.evidence.verifiedNodeId, 'build');
+    assert.equal(issue.supportedFixes.length, 1);
+    assert.match(issue.supportedFixes[0], new RegExp(`^if .*, set ${path} to verified node id "build"$`));
+    draft.states[1].label = 'W'.repeat(110);
+    const blocked = failedDiagnostic(validate(draft), 'lifecycle/unknown-endpoint');
+    assert.deepEqual(blocked.evidence.candidates, ['build']);
+    assert.equal(blocked.evidence.verifiedNodeId, undefined);
+    assert.doesNotMatch(blocked.supportedFixes.join(' '), /verified node id/);
+  }
+
+  const draft = structuredClone(good);
+  draft.mainPath[1] = 'biuld';
+  const issue = failedDiagnostic(validate(draft), 'lifecycle/unknown-main-path-state');
+  assert.equal(issue.subject.path, '/mainPath/1');
+  assert.deepEqual(issue.evidence.candidates, ['build']);
+  assert.equal(issue.evidence.verifiedStateId, 'build');
+  assert.match(issue.supportedFixes[0], /^if .*, set \/mainPath\/1 to "build"$/);
+
+  const oversized = {
+    states: Array.from({ length: 250 }, (_, index) => state(`s${index}`, index ? 'active' : 'start')),
+    mainPath: ['s0', 's1'],
+    transitions: [{ from: 's0', to: 's1' }, ...Array.from({ length: 250 }, (_, index) => ({ from: 's0', to: `bad${index}` }))],
+  };
+  const largeReceipt = validate(oversized);
+  const firstSkipped = failedDiagnostic(largeReceipt, 'lifecycle/unknown-endpoint');
+  assert.equal(firstSkipped.evidence.repairSearchSkipped, 'scene-size-limit');
+  assert.equal(firstSkipped.evidence.availableNodeIds.length, 24);
+  assert.equal(firstSkipped.evidence.availableNodeCount, 250);
+  assert.ok(JSON.stringify(largeReceipt).length < 250_000);
+
+  draft.transitions.pop();
+  const gap = failedDiagnostic(validate(draft), 'lifecycle/unknown-main-path-state');
+  assert.deepEqual(gap.evidence.candidates, ['build']);
+  assert.equal(gap.evidence.verifiedStateId, undefined);
+  assert.doesNotMatch(gap.supportedFixes.join(' '), /set \/mainPath/);
+
+  draft.mainPath[1] = 'reaady';
+  assert.deepEqual(failedDiagnostic(validate(draft), 'lifecycle/unknown-main-path-state').evidence.candidates, []);
+});
+
 test('only states a reader should notice get a default corner sigil', () => {
   const types = ['start', 'active', 'waiting', 'decision', 'success', 'failure', 'neutral', 'external'];
   const states = types.map((type) => ({ ...state(type, type), step: '01' }));
@@ -808,6 +863,27 @@ test('lifecycle: a repeated phase suggests the connected unique path and keeps t
   assert.equal(unknown.subject.path, '/mainPath/1');
   assert.doesNotMatch(unknown.supportedFixes.join(' '), /set \/mainPath/i);
   assert.equal(missing.diagnostics.some(({ code }) => code === 'lifecycle/main-path-gap'), false);
+});
+
+test('lifecycle: a repaired return transition can remove the final-state legend', t => {
+  const validate = showcase(t, 'lifecycle');
+  const diagram = {
+    meta: { legend: { entries: { start: { visible: false }, active: { visible: false }, final: { visible: true } } } },
+    mainPath: ['idle', 'busy'],
+    states: [
+      { id: 'idle', type: 'start', label: 'Idle' },
+      { id: 'busy', type: 'active', label: 'Busy' },
+    ],
+    transitions: [{ from: 'idle', to: 'busy' }, { from: 'busy', to: 'idle' }],
+  };
+  const corrected = render(base({ ...diagram, meta: { title: 'Lifecycle', ...diagram.meta } }));
+  assert.equal(corrected.code, 0, corrected.stderr);
+  assert.doesNotMatch(corrected.svg, / data-legend=""/);
+  diagram.transitions[1].from = 'bsuy';
+  const issue = failedDiagnostic(validate(diagram), 'lifecycle/unknown-endpoint');
+  assert.deepEqual(issue.evidence.candidates, ['busy']);
+  assert.equal(issue.evidence.verifiedNodeId, 'busy');
+  assert.match(issue.supportedFixes[0], /set \/transitions\/1\/from to verified node id "busy"/);
 });
 
 test('lifecycle: a card repair retains the full state detail and passes validation', (t) => {

@@ -190,6 +190,21 @@ test('ERD: a unique typo repair is conditional on schema confirmation and surviv
   assert.deepEqual(tallCanvas.supportedFixes, []);
 });
 
+test('ERD: a transposed table id can be repaired when its scene passes', t => {
+  const diagram = {
+    entities: [
+      { id: 'invoice', label: 'Invoice', pos: [45, 90], attributes: [erColumn()] },
+      { id: 'order', label: 'Order', pos: [430, 90], attributes: [erColumn()] },
+    ],
+    relationships: [erLink('invoice', 'roder')],
+  };
+  const issue = failedDiagnostic(showcase(t, 'erd')(diagram), 'layout/constraint');
+  assert.equal(issue.subject.path, '/relationships/0/to');
+  assert.deepEqual(issue.evidence.candidates, ['order']);
+  assert.equal(issue.evidence.verifiedValue, 'order');
+  diagramCheck(t, 'erd')(applyExactFix(diagram, issue.supportedFixes[0]));
+});
+
 test('ERD: an endpoint repair must keep an offset label with its own relationship', t => {
   const validate = showcase(t, 'erd');
   const diagram = {

@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
+import { failedDiagnostic, showcase } from './helpers/showcase-validation.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const renderer = path.resolve(__dirname, '..', 'archify', 'renderers', 'sequence', 'render-sequence.mjs');
@@ -15,6 +16,59 @@ const cli = path.resolve(__dirname, '..', 'archify', 'bin', 'archify.mjs');
 // climbed into the first segment, where it named the wrong phase.
 const fixture = path.join(__dirname, 'fixtures', 'sequence-first-draft', 'scan-to-pay.sequence.json');
 const PARTICIPANT_BOTTOM = 72 + 60;
+
+test('Sequence verifies message and activation typos against the full timeline', t => {
+  const validate = showcase(t, 'sequence');
+  const good = JSON.parse(fs.readFileSync(new URL('../archify/examples/cache-miss-request.sequence.json', import.meta.url), 'utf8'));
+  assert.equal(validate(good).ok, true);
+  for (const [collection, field, typo, expected, suffix, evidenceKey, pattern] of [
+    ['messages', 'from', 'uesr', 'user', 'unknown-endpoint', 'verifiedNodeId',
+      /^if .*, set \/messages\/0\/from to verified node id "user"$/],
+    ['messages', 'to', 'wbe', 'web', 'unknown-endpoint', 'verifiedNodeId',
+      /^if .*, set \/messages\/0\/to to verified node id "web"$/],
+    ['activations', 'participant', 'wbe', 'web', 'unknown-activation-participant', 'verifiedParticipantId',
+      /^if .*, set \/activations\/0\/participant to "web"$/],
+  ]) {
+    const draft = structuredClone(good);
+    draft[collection][0][field] = typo;
+    const code = `sequence/${suffix}`;
+    const issue = failedDiagnostic(validate(draft), code);
+    assert.equal(issue.subject.path, `/${collection}/0/${field}`);
+    assert.deepEqual(issue.evidence.candidates, [expected]);
+    assert.equal(issue.evidence[evidenceKey], expected);
+    assert.equal(issue.supportedFixes.length, 1);
+    assert.match(issue.supportedFixes[0], pattern);
+    draft.messages.at(-1).y = 9999;
+    const blocked = failedDiagnostic(validate(draft), code);
+    assert.deepEqual(blocked.evidence.candidates, [expected]);
+    assert.equal(blocked.evidence[evidenceKey], undefined);
+    assert.doesNotMatch(blocked.supportedFixes.join(' '), /set \//);
+  }
+});
+
+test('Sequence endpoint choices exclude the opposite endpoint and duplicate declarations', t => {
+  const validate = showcase(t, 'sequence');
+  const diagram = {
+    participants: ['ba', 'ab', 'bax'].map(id => ({ id, label: id, type: 'backend' })),
+    messages: [{ from: 'ba', to: 'bax', label: 'Send', y: 170 }],
+  };
+  diagram.messages[0].to = 'bac';
+  const self = failedDiagnostic(validate(diagram), 'sequence/unknown-endpoint');
+  assert.deepEqual(self.evidence.candidates, ['bax']);
+  assert.equal(self.evidence.verifiedNodeId, 'bax');
+
+  diagram.messages[0] = { ...diagram.messages[0], from: 'sender', to: 'ba' };
+  diagram.participants[0] = { id: 'sender', label: 'Sender', type: 'backend' };
+  const ambiguous = failedDiagnostic(validate(diagram), 'sequence/unknown-endpoint');
+  assert.deepEqual(ambiguous.evidence.candidates, ['ab', 'bax']);
+  assert.doesNotMatch(ambiguous.supportedFixes.join(' '), /set \//);
+
+  diagram.participants.push({ ...diagram.participants[1] });
+  const duplicate = failedDiagnostic(validate(diagram), 'sequence/unknown-endpoint');
+  assert.deepEqual(duplicate.evidence.candidates, ['bax']);
+  assert.equal(duplicate.evidence.verifiedNodeId, undefined);
+  assert.doesNotMatch(duplicate.supportedFixes.join(' '), /set \//);
+});
 
 // The draft's note at y320 touches the reply label at y352. Title-placement
 // cases retain the annotation and give that reply plus later messages 12px

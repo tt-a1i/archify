@@ -8,10 +8,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compileTree } from '../archify/renderers/tree/render-tree.mjs';
+import { compileWaterfall } from '../archify/renderers/waterfall/render-waterfall.mjs';
+import { brandMarkFor, prepareDiagramBrandMarks } from '../archify/renderers/shared/brand-marks.mjs';
 import { renderDiagramHtml } from '../archify/renderers/shared/cli.mjs';
 import { rendererFailure, withIsolatedDiagnosticRecording } from '../archify/renderers/shared/diagnostics.mjs';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
-import { referenceCandidates } from '../archify/renderers/shared/reference-repair.mjs';
+import { referenceCandidates, referenceProbe } from '../archify/renderers/shared/reference-repair.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
@@ -23,24 +25,23 @@ const clone = (value) => JSON.parse(JSON.stringify(value));
 
 test('tree: a unique single-edit parent repair requires source confirmation and a passing scene', t => {
   const draft = clone(small);
-  draft.nodes[4].parent = 'ordrs';
+  draft.nodes[4].parent = 'ordres';
   const validate = showcase(t, 'tree');
   const diagnostic = failedDiagnostic(validate(draft), 'tree/missing-parent');
   assert.equal(diagnostic.subject.path, '/nodes/4/parent');
   assert.deepEqual(diagnostic.evidence.candidates, ['orders']);
   assert.equal(diagnostic.evidence.verifiedParentId, 'orders');
   assert.equal(diagnostic.supportedFixes[0], 'if "orders" is the intended parent in the source hierarchy, set /nodes/4/parent to "orders"');
-  assert.equal(draft.nodes[4].parent, 'ordrs');
+  assert.equal(draft.nodes[4].parent, 'ordres');
   draft.nodes[4].parent = diagnostic.evidence.verifiedParentId;
   assert.deepEqual(draft, small);
   assert.equal(validate(draft).ok, true);
 });
 
-test('tree: parent candidates exclude ties, transpositions, and invalid ancestor chains', () => {
+test('tree: parent repairs withhold exact fixes for ties and invalid ancestor chains', () => {
   const template = fs.readFileSync(path.join(skillRoot, 'assets/template.html'), 'utf8');
   for (const [knownParent, extra, typo, candidates] of [
     ['platform', [{ id: 'ordr', label: 'Order', parent: 'platform' }], 'ordrs', ['orders', 'ordr']],
-    ['platform', [], 'ordres', []],
     ['create_order', [], 'ordrs', []],
     ['undeclared', [], 'ordrs', []],
     ['platform', [{ id: 'orders', label: 'Duplicate', parent: 'platform' }], 'ordrs', []],
@@ -57,6 +58,86 @@ test('tree: parent candidates exclude ties, transpositions, and invalid ancestor
       return true;
     });
   }
+});
+
+test('tree: a transposition and an insertion are ambiguous even when both repaired trees pass', t => {
+  const validate = showcase(t, 'tree');
+  const draft = { nodes: [
+    { id: 'root', label: 'Customers' },
+    { id: 'ab', label: 'Accounts', parent: 'root' },
+    { id: 'bax', label: 'Billing', parent: 'root' },
+    { id: 'leaf', label: 'Leaf', parent: 'ba' },
+  ] };
+  const issue = failedDiagnostic(validate(draft), 'tree/missing-parent');
+  assert.deepEqual(issue.evidence.candidates, ['ab', 'bax']);
+  assert.equal(issue.evidence.verifiedParentId, undefined);
+  assert.doesNotMatch(issue.supportedFixes.join(' '), /set \/nodes/);
+  for (const parent of issue.evidence.candidates) {
+    draft.nodes[3].parent = parent;
+    assert.equal(validate(draft).ok, true);
+  }
+});
+
+test('tree: a self-parent candidate does not hide a valid spelling repair', t => {
+  const validate = showcase(t, 'tree');
+  for (const [root, child, typo] of [['team', 'tear', 'teal'], ['cat', 'cot', 'cut']]) {
+    const diagram = { nodes: [{ id: root, label: root }, { id: child, label: child, parent: typo }] };
+    const issue = failedDiagnostic(validate(diagram), 'tree/missing-parent');
+    assert.deepEqual(issue.evidence.candidates, [root]);
+    assert.equal(issue.evidence.verifiedParentId, root);
+    assert.ok(issue.supportedFixes[0].includes(`set /nodes/1/parent to "${root}"`));
+    diagram.nodes[1].parent = root;
+    assert.equal(validate(diagram).ok, true);
+  }
+});
+
+test('waterfall: a transposed parent can be verified against the full trace', () => {
+  const template = fs.readFileSync(path.join(skillRoot, 'assets/template.html'), 'utf8');
+  const draft = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'checkout-request.waterfall.json'), 'utf8'));
+  draft.spans[1].parent = 'requset';
+  assert.throws(() => compileWaterfall(draft, { template }), error => {
+    const issue = error.archifyDiagnostics.find(({ code }) => code === 'waterfall/missing-parent');
+    assert.deepEqual(issue.evidence.candidates, ['request']);
+    assert.equal(issue.evidence.verifiedParentId, 'request');
+    return true;
+  });
+});
+
+test('reference probes share four attempts across edit paths and preserve resolved brand marks', async () => {
+  const diagram = {
+    schema_version: 1, diagram_type: 'architecture', meta: { title: 'Brand probe', output: 'brand.html' },
+    components: [
+      { id: 'github', type: 'external', label: 'GitHub', brand: 'github', pos: [40, 40] },
+      { id: 'api', type: 'backend', label: 'API', pos: [300, 40] },
+    ],
+    connections: [{ from: 'githbu', to: 'api' }],
+    boundaries: [{ kind: 'region', label: 'Service', wraps: ['aip'] }],
+  };
+  await prepareDiagramBrandMarks('architecture', diagram);
+  const mark = brandMarkFor(diagram.components[0]);
+  assert.ok(mark);
+  const template = fs.readFileSync(path.join(skillRoot, 'assets/template.html'), 'utf8');
+  let attempts = 0;
+  const compile = (candidate, options) => {
+    attempts++;
+    assert.equal(options.discoverFixes, false);
+    assert.equal(brandMarkFor(candidate.components[0]), mark);
+    assert.ok(candidate.connections[0].from === 'github' || candidate.boundaries[0].wraps[0] === 'api');
+    throw Object.assign(new Error('The other reference is still unresolved'), { archifyDiagnostics: [{}] });
+  };
+  const verify = referenceProbe(diagram, 'connections', compile, { template });
+  const editWrap = (candidate, id) => { candidate.boundaries[0].wraps[0] = id; };
+  for (let index = 0; index < 3; index++) {
+    assert.equal(verify(['github'], 0, 'from'), false);
+    assert.equal(verify('api', editWrap), false);
+  }
+  assert.equal(attempts, 4);
+  assert.equal(diagram.connections[0].from, 'githbu');
+  assert.equal(diagram.boundaries[0].wraps[0], 'aip');
+
+  const oversized = { ...diagram, connections: Array(199).fill(diagram.connections[0]) };
+  assert.equal(referenceProbe(oversized, 'connections', compile, { template })(['github'], 0, 'from'), false);
+  assert.equal(attempts, 4);
 });
 
 test('tree: scene probes reject showcase viewport overflow and isolate failures from the original diagnostic', () => {

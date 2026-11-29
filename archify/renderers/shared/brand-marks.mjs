@@ -691,6 +691,16 @@ export function brandMarkFor(node) {
   return node?.[RESOLVED_MARK] || RESOLVED_BY_NODE.get(node) || null;
 }
 
+export function cloneDiagramWithBrandMarks(diagram) {
+  const clone = structuredClone(diagram);
+  const collection = COLLECTIONS[diagram.diagram_type];
+  diagram[collection]?.forEach((node, index) => {
+    const mark = brandMarkFor(node);
+    if (mark) clone[collection][index][RESOLVED_MARK] = mark;
+  });
+  return clone;
+}
+
 export function brandMetadataFor(node) {
   const mark = brandMarkFor(node);
   return mark ? {

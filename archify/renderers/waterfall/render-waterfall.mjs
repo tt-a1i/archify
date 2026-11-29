@@ -29,7 +29,7 @@ import {
 } from '../shared/desktop-readability.mjs';
 
 import { sameEntry } from '../shared/path-semantics.mjs';
-import { parentCandidates, referenceProbe } from '../shared/reference-repair.mjs';
+import { parentCandidates, referenceProbe, referenceSceneSize } from '../shared/reference-repair.mjs';
 
 export function compileWaterfall(wf, {
   template, sourceEvidence, qualityProfile = wf.meta?.quality_profile, discoverFixes = true,
@@ -92,7 +92,7 @@ export function compileWaterfall(wf, {
       timing('has neither end nor duration. A span without a recorded end must be marked status "incomplete".', ['Add the recorded end or duration.', 'Set status to "incomplete" if the trace has no end for it.']);
     }
   }
-  const findParentCandidates = parentCandidates(byId, duplicateIds, raw.length);
+  const findParentCandidates = parentCandidates(byId, duplicateIds, referenceSceneSize(wf));
   for (const [index, span] of raw.entries()) {
     if (span.parent !== undefined && !byId.has(span.parent)) {
       const candidates = findParentCandidates(span);

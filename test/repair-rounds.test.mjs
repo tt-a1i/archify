@@ -167,6 +167,24 @@ test('reports diagnostics the manifest cannot attribute to an injected defect', 
   assert.equal(summary.overall.diagnostics.unattributed, expectedUnattributed);
 });
 
+test('verified endpoint suggestions repair the dangling-edge fixtures in one round', () => {
+  const expected = new Map([
+    ['arch-dangling-edge', 'set /connections/0/to to "cdn"'],
+    ['seq-dangling-edge', 'set /messages/0/to to "web"'],
+    ['df-dangling-edge', 'set /flows/0/to to "edge"'],
+    ['lc-dangling-edge', 'set /transitions/0/to to "building"'],
+  ]);
+  const result = run(['run', '--manifest', manifest, '--command', 'validate',
+    ...[...expected.keys()].flatMap(id => ['--case', id])]);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const receipts = result.stdout.trim().split('\n').map(line => JSON.parse(line));
+  assert.equal(receipts.length, expected.size);
+  for (const receipt of receipts) {
+    assert.deepEqual(receipt.rounds.map(round => round.ok), [false, true], receipt.caseId);
+    assert.deepEqual(receipt.rounds[0].repairs.applied.map(repair => repair.detail), [expected.get(receipt.caseId)], receipt.caseId);
+  }
+});
+
 test('a staged second defect surfaces only after the first is repaired', () => {
   const file = miniManifest('arch-staged', 'architecture', [
     { class: 'meta-missing-output' },

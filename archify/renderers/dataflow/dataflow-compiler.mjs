@@ -1,6 +1,7 @@
 import { esc, renderDefinitions, renderSemanticSigil, textUnits } from '../shared/utils.mjs';
 import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, renderDrilldownMark, resolveNodeDrilldowns, wrapSingleChildAnchor, svgAccessibleText, svgRootAttrs } from '../shared/cli.mjs';
 import { throwDiagnosticProblems, withIsolatedDiagnosticRecording, rendererFailure } from '../shared/diagnostics.mjs';
+import { addEndpointReferenceRepairs, endpointReferenceSearch, referenceProbe } from '../shared/reference-repair.mjs';
 import { resolveLegend, renderLegend as renderResolvedLegend, legendFootprint, measureLegend } from '../shared/legend.mjs';
 import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth, nodeLabelLayout } from '../shared/text-fit.mjs';
 import { brandLabelFitWidth, brandMarkFor, brandMetadataFor, measureBrandTopRailProblem, renderBrandMark } from '../shared/brand-marks.mjs';
@@ -128,14 +129,39 @@ export function compileDataflow(options) {
     && !nodes.some(node => node.yOffset !== undefined)
     && !flows.some(flow => ['via', 'channelX', 'channelY', 'labelAt', 'labelDx', 'labelDy', 'labelSegment', 'fromSide', 'toSide']
       .some(field => flow[field] !== undefined));
-  if (!eligible) return compileDataflowScene(options).svg;
-
   try {
-    return withIsolatedDiagnosticRecording(() => compileDataflowScene(options), { capture: true }).svg;
+    return eligible
+      ? withIsolatedDiagnosticRecording(() => compileDataflowScene(options), { capture: true }).svg
+      : compileDataflowScene(options).svg;
   } catch (error) {
-    if (layoutFailure(error)) addVerifiedStageRowRepair(error, options);
+    if (layoutFailure(error)) {
+      if (eligible) addVerifiedStageRowRepair(error, options);
+      if (options.discoverFixes !== false) addReferenceRepairs(error, options);
+    }
     throw error;
   }
+}
+
+function addReferenceRepairs(error, { dataflow, template, sourceEvidence, qualityProfile }) {
+  const diagnostics = error.archifyDiagnostics;
+  if (!diagnostics.some(({ code }) => code === 'dataflow/unknown-endpoint')) return;
+  const search = endpointReferenceSearch(dataflow, 'nodes');
+  const stageById = new Map(dataflow.nodes.map(({ id, stage }) => [id, stage]));
+  const verifyReference = referenceProbe(dataflow, 'flows', (candidate, options) => {
+    const { svg, referenceLabelGeometry } = compileDataflowScene({ ...options, dataflow: candidate });
+    return { renderSvg: () => svg, referenceLabelGeometry };
+  }, {
+    template, sourceEvidence, qualityProfile, hasVisibleLegend: error.visibleLegend,
+    baselineLabelGeometry: error.referenceLabelGeometry,
+  });
+  addEndpointReferenceRepairs(diagnostics, {
+    diagramType: 'dataflow', ...search, verifyReference, allowSelfEdges: true,
+    rank(eligible, { field, otherId }) {
+      const anchorStage = stageById.get(otherId);
+      const delta = id => anchorStage === undefined ? 0 : (stageById.get(id) - anchorStage) * (field === 'to' ? 1 : -1);
+      return eligible.sort((a, b) => Number(delta(b) > 0) - Number(delta(a) > 0) || delta(a) - delta(b));
+    },
+  });
 }
 
 function addVerifiedStageRowRepair(error, { dataflow, qualityProfile, sourceEvidence, verifyRenderedSvg }) {
@@ -339,7 +365,7 @@ function compileDataflowScene({ verifyRenderedSvg, discoverFixes = true, measure
   return original;
 }
 
-function compileAtRows({ dataflow, sourceEvidence, qualityProfile, discoverFixes, verifyNodeEdit, measureNodeEditGeometry }, geometry, compareRows = false) {
+function compileAtRows({ dataflow, template, sourceEvidence, qualityProfile, discoverFixes, verifyNodeEdit, measureNodeEditGeometry }, geometry, compareRows = false) {
   const { automaticShowcase, initialViewBox, contextFontMinimum, measureNode } = geometry;
   function build(rebalancePorts, probe = null, capture = null) {
     // Mirrors the authored minimum in schemas/dataflow.schema.json: a repair that
@@ -683,28 +709,10 @@ function compileAtRows({ dataflow, sourceEvidence, qualityProfile, discoverFixes
         problems.push(message);
       }
 
-      const flowList = asArray(dataflow.flows);
-      const stageById = new Map(asArray(dataflow.nodes).map((node) => [node.id, node.stage]));
-      for (const flow of flowList) {
-        const flowIndex = flowList.indexOf(flow);
+      for (const [flowIndex, flow] of asArray(dataflow.flows).entries()) {
         for (const [field, endpoint] of [['from', 'source'], ['to', 'target']]) {
           if (nodes.has(flow[field])) continue;
           const problem = `Flow "${flow.label || flow[field]}" references unknown ${endpoint} "${flow[field]}".`;
-          const anchorStage = stageById.get(flow[field === 'from' ? 'to' : 'from']);
-          const anchorId = flow[field === 'from' ? 'to' : 'from'];
-          const stageDelta = (id) => (anchorStage === undefined || stageById.get(id) === undefined
-            ? 0
-            : field === 'to'
-              ? stageById.get(id) - anchorStage
-              : anchorStage - stageById.get(id));
-          const candidates = [...stageById.keys()]
-            .filter((id) => id !== anchorId)
-            .sort((a, b) => {
-              const da = stageDelta(a);
-              const db = stageDelta(b);
-              const forwardDiff = (db > 0) - (da > 0);
-              return forwardDiff !== 0 ? forwardDiff : da - db;
-            });
           diagnostics.push({
             code: 'dataflow/unknown-endpoint', severity: 'error', message: problem,
             subject: {
@@ -714,8 +722,7 @@ function compileAtRows({ dataflow, sourceEvidence, qualityProfile, discoverFixes
               from: flow.from,
               to: flow.to,
             },
-            evidence: { endpoint, unknownNodeId: flow[field], availableNodeIds: candidates },
-            supportedFixes: candidates.slice(0, 3).map((id) => `set /flows/${flowIndex}/${field} to verified node id "${id}"`),
+            evidence: { endpoint, unknownNodeId: flow[field] },
           });
           problems.push(problem);
         }
@@ -2068,10 +2075,7 @@ ${renderLegend()}
     }
 
     let measuredNodeEditGeometry;
-    function nodeEditGeometry() {
-      if (measuredNodeEditGeometry) return measuredNodeEditGeometry;
-      const labels = resolvedLabelRects.map(rect =>
-        ({ relationIndex: rect.relationIndex, ...flowLabelMask(rect.relation, rect) }));
+    function currentArrowheadMasks(labels) {
       const markerScales = fixedArrowheadScales(changeMarkers);
       const arrowheads = dataflow.flows.flatMap((flow, relationIndex) => {
         if (!nodes.has(flow.from) || !nodes.has(flow.to)) return [];
@@ -2079,7 +2083,40 @@ ${renderLegend()}
         const scale = markerScales.get(flowMarkerId(flow)) ?? flowStrokeWidth(flow);
         return [{ relationIndex, marker: arrowheadForPath(segmentsOf(points), scale) }];
       });
-      const arrowheadMasks = new Set(labelArrowheadMaskPairs(labels, arrowheads));
+      return new Set(labelArrowheadMaskPairs(labels, arrowheads));
+    }
+
+    function referenceLabelGeometry() {
+      const paths = new Map();
+      for (const [index, flow] of dataflow.flows.entries()) {
+        if (nodes.has(flow.from) && nodes.has(flow.to)) {
+          paths.set(index, prepareCrossingPath(segmentsOf(pathFor(flow).points)));
+        }
+      }
+      const maskedLabels = resolvedLabelRects.map(rect =>
+        ({ relationIndex: rect.relationIndex, ...flowLabelMask(rect.relation, rect) }));
+      return {
+        paths,
+        labels: new Map(maskedLabels.map(label => [label.relationIndex, label])),
+        arrowheadMasks: currentArrowheadMasks(maskedLabels),
+        halfStroke(index) {
+          const flow = dataflow.flows[index];
+          return paintedRouteStrokeWidth(flow, flowStrokeWidth(flow)) / 2;
+        },
+        coversOwnBend(index, rect, halfStroke) {
+          const points = normalizeRoutePoints(pathFor(dataflow.flows[index]).points);
+          return points.slice(1, -1).some(([x, y]) =>
+            Math.hypot(Math.max(rect.x - x, 0, x - rect.x - rect.width),
+              Math.max(rect.y - y, 0, y - rect.y - rect.height)) < halfStroke);
+        },
+      };
+    }
+
+    function nodeEditGeometry() {
+      if (measuredNodeEditGeometry) return measuredNodeEditGeometry;
+      const labels = resolvedLabelRects.map(rect =>
+        ({ relationIndex: rect.relationIndex, ...flowLabelMask(rect.relation, rect) }));
+      const arrowheadMasks = currentArrowheadMasks(labels);
       const paths = new Map();
       const pinnedLabels = new Map();
       const pinned = resolvedLabelRects.filter(({ relation }) => Array.isArray(relation.labelAt));
@@ -2097,11 +2134,14 @@ ${renderLegend()}
     try {
       validateDataflow();
     } catch (error) {
-      if (discoverFixes && verifyNodeEdit && qualityProfile === 'showcase' && layoutFailure(error)) {
+      const measureEdit = discoverFixes && verifyNodeEdit && qualityProfile === 'showcase';
+      const referenceFailure = template && error.archifyDiagnostics?.some(({ code }) => code === 'dataflow/unknown-endpoint');
+      if (discoverFixes && layoutFailure(error) && (measureEdit || referenceFailure)) {
         ensureAutoLegendFits();
         const legend = measureLegend(legendEntries(), { ...legendLayout(), unfit: 'hide' });
         error.visibleLegend = Boolean(legend?.entries.length);
-        error.measureNodeEditGeometry = nodeEditGeometry;
+        if (measureEdit) error.measureNodeEditGeometry = nodeEditGeometry;
+        if (referenceFailure) error.referenceLabelGeometry = referenceLabelGeometry;
       }
       throw error;
     }
@@ -2194,7 +2234,7 @@ ${renderLegend()}
     }
     const svg = renderSvg();
     const repairGeometry = measureNodeEditGeometry ? nodeEditGeometry() : undefined;
-    if (!compareRows) return { svg, nodeEditGeometry: repairGeometry };
+    if (!compareRows) return { svg, referenceLabelGeometry, nodeEditGeometry: repairGeometry };
     // Measure the final routes, including any accepted bypass. A better layer
     // ordering can still produce exactly the same crossings around labels.
     let crossings = 0, adjacentCrossings = 0;
@@ -2211,7 +2251,7 @@ ${renderLegend()}
         if (stage >= 0 && boundary(other) === stage) adjacentCrossings += count;
       }
     }
-    return { svg, nodeEditGeometry: repairGeometry, crossings, adjacentCrossings,
+    return { svg, referenceLabelGeometry, nodeEditGeometry: repairGeometry, crossings, adjacentCrossings,
       budget: routeBudgetMetrics({ routedRelations: routable.map(pathFor) }) };
 
     function bypassInkIsClear(routes, labels) {

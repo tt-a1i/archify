@@ -1893,8 +1893,11 @@ function walkRoundedPath(points, radius, append) {
   if (points.length > 1) append(points.at(-1), undefined, points.length - 2);
 }
 
-// Shared by edges/flows/transitions: all carry the same optional
-// labelAt/labelDx/labelDy/labelSegment knobs.
+export function hasAuthoredLabelPlacement(edge) {
+  return ['labelAt', 'labelDx', 'labelDy', 'labelSegment'].some(field => edge?.[field] !== undefined);
+}
+
+// Resolve the label anchor from an absolute point or a route-relative placement.
 export function labelPoint(item, points) {
   if (item.labelAt) return item.labelAt;
   if (points.length === 2) {

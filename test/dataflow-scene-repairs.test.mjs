@@ -8,6 +8,151 @@ function flowNode(id, stage, row, extra = {}) {
   return { id, type: stage ? 'database' : 'backend', label: id, stage, row, ...extra };
 }
 
+test('Dataflow verifies flow endpoint typos only when the complete scene passes', t => {
+  const validate = showcase(t, 'dataflow');
+  const good = {
+    stages,
+    nodes: [flowNode('source', 0, 0), flowNode('orders', 1, 0)],
+    flows: [{ from: 'source', to: 'orders', label: 'Orders' }],
+  };
+  assert.equal(validate(good).ok, true);
+  for (const [field, typo, id] of [['from', 'soucre', 'source'], ['to', 'ordres', 'orders']]) {
+    const draft = structuredClone(good);
+    draft.flows[0][field] = typo;
+    const issue = failedDiagnostic(validate(draft), 'dataflow/unknown-endpoint');
+    const path = `/flows/0/${field}`;
+    assert.equal(issue.subject.path, path);
+    assert.deepEqual(issue.evidence.candidates, [id]);
+    assert.equal(issue.evidence.verifiedNodeId, id);
+    assert.equal(issue.supportedFixes.length, 1);
+    assert.match(issue.supportedFixes[0], new RegExp(`^if .*, set ${path} to verified node id "${id}"$`));
+
+    draft.nodes.push(flowNode('overlap', 1, 0));
+    const broken = validate(draft);
+    failedDiagnostic(broken, 'dataflow/node-overlap');
+    const blocked = failedDiagnostic(broken, 'dataflow/unknown-endpoint');
+    assert.deepEqual(blocked.evidence.candidates, [id]);
+    assert.equal(blocked.evidence.verifiedNodeId, undefined);
+    assert.doesNotMatch(blocked.supportedFixes.join(' '), /verified node id/);
+  }
+
+  good.flows[0].to = 'benchmark-ghost-node';
+  good.nodes.push(flowNode('overlap', 1, 0));
+  const fallback = failedDiagnostic(validate(good), 'dataflow/unknown-endpoint');
+  assert.ok(fallback.evidence.candidates.length > 0);
+  assert.doesNotMatch(fallback.supportedFixes.join(' '), /set \//);
+
+  const retry = {
+    stages,
+    nodes: [flowNode('orders', 0, 0), flowNode('orders2', 1, 0)],
+    flows: [{ from: 'orders', to: 'orders', label: 'Retry', fromSide: 'bottom', toSide: 'right', via: [[100, 224], [208, 224], [208, 157]] }],
+  };
+  assert.equal(validate(retry).ok, true);
+  retry.flows[0].to = 'ordres';
+  const selfIssue = failedDiagnostic(validate(retry), 'dataflow/unknown-endpoint');
+  assert.deepEqual(selfIssue.evidence.candidates, ['orders']);
+  assert.equal(selfIssue.evidence.verifiedNodeId, 'orders');
+});
+
+test('Dataflow withholds a reference repair when the corrected scene is too tall for showcase', t => {
+  const validate = showcase(t, 'dataflow');
+  const diagram = {
+    meta: { viewBox: [630, 765] }, stages,
+    nodes: [flowNode('source', 0, 0), flowNode('orders', 1, 0)],
+    flows: [{ from: 'source', to: 'orders', label: 'Orders' }],
+  };
+  diagramCheck(t, 'dataflow')(diagram, { viewportHeightIssues: 1 });
+  diagram.flows[0].to = 'ordres';
+  const showcaseIssue = failedDiagnostic(validate(diagram), 'dataflow/unknown-endpoint');
+  assert.deepEqual(showcaseIssue.evidence.candidates, ['orders']);
+  assert.equal(showcaseIssue.evidence.verifiedNodeId, undefined);
+  assert.doesNotMatch(showcaseIssue.supportedFixes.join(' '), /verified node id/);
+  assert.equal(failedDiagnostic(validate(diagram, 'standard'), 'dataflow/unknown-endpoint').evidence.verifiedNodeId, 'orders');
+});
+
+test('Dataflow verifies a repaired endpoint only when its authored label belongs to the new route', t => {
+  const validate = showcase(t, 'dataflow');
+  const diagram = {
+    stages,
+    nodes: [
+      flowNode('source', 0, 0), flowNode('orders', 1, 0),
+      flowNode('events', 0, 1), flowNode('archive', 1, 1),
+    ],
+    flows: [
+      { from: 'source', to: 'orders', label: 'Orders' },
+      { from: 'events', to: 'archive', label: 'Archive' },
+    ],
+  };
+  const flow = diagram.flows[0];
+  // The two routes run at y=157 and y=271. A label at y=243 is closer
+  // to the second route, even though the rendered Dataflow passes showcase.
+  for (const placement of [{ labelAt: [220, 243] }, { labelDy: 96 }]) {
+    Object.assign(flow, placement);
+    const repaired = validate(diagram);
+    assert.equal(repaired.ok, true, JSON.stringify(repaired.diagnostics));
+    flow.to = 'ordres';
+    const issue = failedDiagnostic(validate(diagram), 'dataflow/unknown-endpoint');
+    assert.deepEqual(issue.evidence.candidates, ['orders']);
+    assert.equal(issue.evidence.verifiedNodeId, undefined);
+    assert.doesNotMatch(issue.supportedFixes.join(' '), /set \/flows/);
+    flow.to = 'orders';
+    delete flow[Object.keys(placement)[0]];
+  }
+  flow.to = 'ordres';
+  flow.labelAt = [220.25, 147.5];
+  const issue = failedDiagnostic(validate(diagram), 'dataflow/unknown-endpoint');
+  assert.equal(issue.evidence.verifiedNodeId, 'orders');
+
+  flow.labelAt = [220, 157];
+  assert.equal(failedDiagnostic(validate(diagram), 'dataflow/unknown-endpoint').evidence.verifiedNodeId, 'orders');
+
+  flow.labelAt = [295, 157];
+  assert.equal(failedDiagnostic(validate(diagram), 'dataflow/unknown-endpoint').evidence.verifiedNodeId, undefined);
+
+  flow.via = [[220, 157], [220, 210]];
+  flow.toSide = 'bottom';
+  flow.labelAt = [220, 157];
+  assert.equal(failedDiagnostic(validate(diagram), 'dataflow/unknown-endpoint').evidence.verifiedNodeId, undefined);
+});
+
+test('Dataflow withholds an endpoint repair when the new route competes for an existing pinned label', t => {
+  const validate = showcase(t, 'dataflow');
+  const diagram = {
+    stages,
+    nodes: [
+      flowNode('source', 0, 0), flowNode('orders', 1, 0),
+      flowNode('events', 0, 1), flowNode('archive', 1, 1),
+    ],
+    flows: [
+      { from: 'source', to: 'orders', label: 'Orders' },
+      { from: 'events', to: 'archive', label: 'Archive', labelAt: [220, 209] },
+    ],
+  };
+  assert.equal(validate(diagram).ok, true);
+  diagram.flows[0].to = 'ordres';
+  const issue = failedDiagnostic(validate(diagram), 'dataflow/unknown-endpoint');
+  assert.deepEqual(issue.evidence.candidates, ['orders']);
+  assert.equal(issue.evidence.verifiedNodeId, undefined);
+  assert.doesNotMatch(issue.supportedFixes.join(' '), /set \/flows/);
+
+  diagram.flows[1].labelAt[1] = 261;
+  assert.equal(failedDiagnostic(validate(diagram), 'dataflow/unknown-endpoint').evidence.verifiedNodeId, 'orders');
+});
+
+test('Dataflow reports declared endpoint IDs when its repair search exceeds the scene limit', t => {
+  const validate = showcase(t, 'dataflow');
+  const issue = failedDiagnostic(validate({
+    stages,
+    nodes: [flowNode('source', 0, 0), flowNode('orders', 1, 0)],
+    flows: Array.from({ length: 199 }, () => ({ from: 'source', to: 'ordres', label: 'Orders' })),
+  }), 'dataflow/unknown-endpoint');
+  assert.deepEqual(issue.evidence.availableNodeIds, ['source', 'orders']);
+  assert.equal(issue.evidence.repairSearchSkipped, 'scene-size-limit');
+  assert.equal(issue.evidence.candidates, undefined);
+  assert.equal(issue.evidence.verifiedNodeId, undefined);
+  assert.doesNotMatch(issue.supportedFixes.join(' '), /set \//);
+});
+
 function stageRepair(receipt) {
   return receipt.diagnostics.find(diagnostic =>
     diagnostic.evidence.verifiedRepair?.kind === 'optional-stage-row-placement')?.evidence.verifiedRepair;

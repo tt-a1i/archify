@@ -14,6 +14,7 @@ import {
   writeDiagram,
 } from '../shared/cli.mjs';
 import { throwDiagnosticProblems, withDiagnosticRecordingSuppressed, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
+import { oneEditAway } from '../shared/reference-repair.mjs';
 import { svgPathIsOrthogonal } from '../shared/svg-path-analysis.mjs';
 import {
   meetsDesktopReadabilityFloor,
@@ -1433,16 +1434,6 @@ function compileErd(er, { discoverFixes = true } = {}) {
       }
     }
     return gapX;
-  }
-
-  // A one-edit candidate is a close match among declared identifiers. Leave
-  // ambiguous names unresolved so layout success cannot decide which is true.
-  function oneEditAway(left, right) {
-    if (left === right || Math.abs(left.length - right.length) > 1) return false;
-    if (left.length > right.length) [left, right] = [right, left];
-    let index = 0;
-    while (index < left.length && left[index] === right[index]) index += 1;
-    return left.slice(index + Number(left.length === right.length)) === right.slice(index + 1);
   }
 
   function referenceCandidates(targetId, targetColumn, entities) {

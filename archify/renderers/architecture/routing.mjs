@@ -24,6 +24,7 @@ import {
   collectRouteRhythmIssues,
   routeBudgetMetrics,
   frameBorderSegments,
+  hasAuthoredLabelPlacement,
   labelPoint,
 } from '../shared/geometry.mjs';
 import { shortestOrthogonalGridRoute } from '../shared/route-quality.mjs';
@@ -103,9 +104,7 @@ export function routeStrokeWidth(relation) {
   return relation.width || (relation.variant === 'emphasis' ? 1.8 : 1.5);
 }
 
-export function hasAuthoredLabelPlacement(conn) {
-  return ['labelAt', 'labelDx', 'labelDy', 'labelSegment'].some(field => conn?.[field] !== undefined);
-}
+export { hasAuthoredLabelPlacement };
 
 export function pinnedLabelClearance(conn) {
   return 4 + routeStrokeWidth(conn) / 2;

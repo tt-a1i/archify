@@ -471,7 +471,7 @@ function targetsSyntheticField(pointer, original, rendered) {
 
 // Consume quoted values before looking for native edit clauses so label text
 // cannot introduce another operand.
-const editTokens = /"(?:[^"\\]|\\.)*"|\x60[^\x60]*\x60|(^|, | and | or | to )((?:[Ss]et |[Rr]emove |Shorten )?)(\/(?:components|connections|nodes|edges|flows|stages|participants|messages|segments|activations|notes|states|transitions|entities|relationships|types|lanes|events|spans|phases|mainPath|layout|meta|cards)(?:\/[^\s,;)"']*)?)(?=$|[\s,;).])/gu;
+const editTokens = /"(?:[^"\\]|\\.)*"|\x60[^\x60]*\x60|(^|, | and | or | to )((?:[Ss]et |[Rr]emove |Shorten )?)(\/(?:components|connections|boundaries|nodes|edges|flows|stages|participants|messages|segments|activations|notes|states|transitions|entities|relationships|types|lanes|events|spans|phases|mainPath|layout|meta|cards)(?:\/[^\s,;)"']*)?)(?=$|[\s,;).])/gu;
 
 function rebaseEditOperands(fix, rebase, editable) {
   const conditional = /^[Ii]f /u.test(fix);

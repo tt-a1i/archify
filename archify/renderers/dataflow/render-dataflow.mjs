@@ -22,6 +22,7 @@ let svg;
 try {
   svg = compileDataflow({
     dataflow,
+    template,
     sourceEvidence,
     qualityProfile,
     verifyRenderedSvg(candidateSvg, diagram, { complete = false } = {}) {

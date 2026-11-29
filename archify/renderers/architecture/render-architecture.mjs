@@ -6,6 +6,7 @@ import { NODE_CARD_ATTR, nodeCardStyle } from '../shared/node-card-style.mjs';
 import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, loadDiagramWithBrandMarks, renderDiagramHtml, renderDrilldownMark, resolveNodeDrilldowns, wrapSingleChildAnchor, writeDiagram, svgAccessibleText, svgRootAttrs } from '../shared/cli.mjs';
 import { componentBox, boundaryBox, connectionPath } from '../shared/layout-report.mjs';
 import { recordDiagnostic, rendererFailure, throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
+import { addEndpointReferenceRepairs, endpointReferenceSearch, oneEditAway, referenceProbe } from '../shared/reference-repair.mjs';
 import { svgPathIsOrthogonal } from '../shared/svg-path-analysis.mjs';
 import { legendFootprint, measureLegend, relationshipLegendObstacles, resolveLegend, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
 import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth, nodeTextFit } from '../shared/text-fit.mjs';
@@ -45,6 +46,7 @@ import {
   collectArrowheadCollisions,
   routeBudgetMetrics,
   frameBorderSegments,
+  normalizeRoutePoints,
   roundedPathSegments,
   polylineSegments,
   collectLabelRouteClearance,
@@ -2432,7 +2434,9 @@ function compileArchitecture(arch, { discoverFixes = true } = {}) {
     };
   }
 
-  function validateArchitecture(originalScene = composition, candidate = router, { offerOverlapRepairs = discoverFixes } = {}) {
+  function validateArchitecture(originalScene = composition, candidate = router, {
+    offerOverlapRepairs = discoverFixes, repairReferences,
+  } = {}) {
     const { boxes: components, labels: connectionLabels, titles: resolvedBoundaryTitles, viewBox, routes } = originalScene;
     const { boundaries } = resolvedBoundaryTitles;
     const { connectionEndpointSide } = candidate;
@@ -2774,9 +2778,17 @@ function compileArchitecture(arch, { discoverFixes = true } = {}) {
     }
 
     // Boundaries: every wrapped id must exist; the computed box must stay in view.
-    for (const boundary of asArray(arch.boundaries)) {
-      for (const id of asArray(boundary.wraps)) {
-        if (!components.has(id)) problems.push(`Boundary "${boundary.label}" wraps unknown component "${id}".`);
+    for (const [boundaryIndex, boundary] of asArray(arch.boundaries).entries()) {
+      for (const [wrapIndex, id] of asArray(boundary.wraps).entries()) {
+        if (components.has(id)) continue;
+        const message = `Boundary "${boundary.label}" wraps unknown component "${id}".`;
+        problems.push(message);
+        diagnostics.push({
+          code: 'architecture/unknown-boundary-member', severity: 'error', message,
+          subject: { diagramType: 'architecture', boundary: boundary.label ?? null, path: `/boundaries/${boundaryIndex}/wraps/${wrapIndex}` },
+          evidence: { unknownComponentId: id, candidates: [] },
+          supportedFixes: ['Check the source for the intended member of this boundary.'],
+        });
       }
     }
     const viewBoxRect = { x: 0, y: 0, width: viewBox[0], height: viewBox[1] };
@@ -2933,22 +2945,10 @@ function compileArchitecture(arch, { discoverFixes = true } = {}) {
     }
 
     const connectionList = asArray(arch.connections);
-    const knownComponentIds = [...components.keys()].sort();
-    for (const conn of connectionList) {
-      const connIndex = connectionList.indexOf(conn);
+    for (const [connIndex, conn] of connectionList.entries()) {
       for (const [field, endpoint] of [['from', 'source'], ['to', 'target']]) {
         if (components.has(conn[field])) continue;
         const message = `Connection "${conn.label || conn[field]}" references unknown ${endpoint} "${conn[field]}".`;
-        const otherId = conn[field === 'from' ? 'to' : 'from'];
-        const neighbors = new Set();
-        for (const edge of connectionList) {
-          if (edge === conn) continue;
-          if (edge.from === otherId) neighbors.add(edge.to);
-          if (edge.to === otherId) neighbors.add(edge.from);
-        }
-        const candidates = knownComponentIds
-          .filter((id) => id !== otherId)
-          .sort((a, b) => (neighbors.has(b) - neighbors.has(a)) || a.localeCompare(b));
         diagnostics.push({
           code: 'architecture/unknown-endpoint', severity: 'error', message,
           subject: {
@@ -2958,8 +2958,7 @@ function compileArchitecture(arch, { discoverFixes = true } = {}) {
             from: conn.from,
             to: conn.to,
           },
-          evidence: { endpoint, unknownNodeId: conn[field], availableNodeIds: knownComponentIds },
-          supportedFixes: candidates.slice(0, 3).map((id) => `set /connections/${connIndex}/${field} to verified node id "${id}"`),
+          evidence: { endpoint, unknownNodeId: conn[field] },
         });
         problems.push(message);
         problems.push(`Connection "${conn.label || conn[field]}" endpoint "${conn[field]}" does not name a declared component.`);
@@ -3240,6 +3239,7 @@ function compileArchitecture(arch, { discoverFixes = true } = {}) {
     }));
 
     if (problems.length) {
+      repairReferences?.(diagnostics);
       throwDiagnosticProblems('Architecture layout validation failed', problems, {
         subject: { diagramType: 'architecture' },
         diagnostics,
@@ -3678,6 +3678,30 @@ ${renderLegend()}
 
   return {
     validateArchitecture, labelRepairDiagnostics, hasValidFixedLegendLayout, buildLayoutReport, renderSvg,
+    hasVisibleLegend: () => architectureLegendEntries.length > 0 && legendFits(composition, pathFor),
+    referenceLabelGeometry: () => ({
+      paths: roundedRoutePaths(composition.routes),
+      labels: new Map(connectionLabels.map(label => [label.relationIndex, label])),
+      arrowheadMasks: new Set(labelArrowheadMaskPairs(connectionLabels, routeArrowheads(composition.routes, true))),
+      halfStroke(index) {
+        const connection = connections[index];
+        return paintedRouteStrokeWidth(connection, routeStrokeWidth(connection)) / 2;
+      },
+      coversOwnBend(index, rect, halfStroke) {
+        const route = composition.routes.find(entry => entry.relationIndex === index);
+        if (!route) return false;
+        const points = normalizeRoutePoints(route.points);
+        const corners = prepareCrossingPath(roundedPathSegments(points, 8).filter(segment => segment.control));
+        if (corners.segments.length && drawnPathRectClearance(corners, rect, halfStroke) < halfStroke) return true;
+        return points.slice(1, -1).some(([x, y], turnIndex) => {
+          const prev = points[turnIndex];
+          const next = points[turnIndex + 2];
+          return Math.min(Math.hypot(x - prev[0], y - prev[1]), Math.hypot(next[0] - x, next[1] - y)) < 2
+            && Math.hypot(Math.max(rect.x - x, 0, x - rect.x - rect.width),
+              Math.max(rect.y - y, 0, y - rect.y - rect.height)) < halfStroke;
+        });
+      },
+    }),
     composition, verifyLabelAnchorRelease, frameRepairSceneFits,
     repairDiagnostics: () => sceneValidationDiagnostics(composition, router),
     enclosures: () => frameEnclosures(composition.boxes, composition.titles.boundaries),
@@ -4019,13 +4043,71 @@ function probeFrameRepair(error, baseline) {
 
 const compiled = compileArchitecture(arch);
 const { buildLayoutReport, renderSvg } = compiled;
+function addReferenceRepairs(diagnostics) {
+  if (!diagnostics.some(({ code }) => code === 'architecture/unknown-endpoint' || code === 'architecture/unknown-boundary-member')) return;
+  const search = endpointReferenceSearch(arch, 'components');
+  const { ids, repairSearchSkipped } = search;
+  const verifyReference = referenceProbe(arch, 'connections', (candidate, options) => {
+    const proposal = compileArchitecture(candidate, options);
+    proposal.validateArchitecture();
+    return proposal;
+  }, {
+    template, sourceEvidence, qualityProfile: process.env.ARCHIFY_QUALITY_PROFILE || arch.meta?.quality_profile,
+    hasVisibleLegend: !repairSearchSkipped && ids.length > 0 && compiled.hasVisibleLegend(),
+    baselineLabelGeometry: compiled.referenceLabelGeometry,
+  });
+  addEndpointReferenceRepairs(diagnostics, {
+    diagramType: 'architecture', ...search, verifyReference, allowSelfEdges: true,
+    rank(eligible, { index, otherId }) {
+      if (!eligible.length) return eligible;
+      const neighbors = new Set();
+      for (const [edgeIndex, edge] of arch.connections.entries()) {
+        if (edgeIndex === index) continue;
+        if (edge.from === otherId) neighbors.add(edge.to);
+        if (edge.to === otherId) neighbors.add(edge.from);
+      }
+      const { boxes } = compiled.composition;
+      const anchor = boxes.get(otherId);
+      const distance = id => {
+        if (!anchor) return 0;
+        const box = boxes.get(id);
+        const dx = Math.max(0, anchor.x - box.x - box.width, box.x - anchor.x - anchor.width);
+        const dy = Math.max(0, anchor.y - box.y - box.height, box.y - anchor.y - anchor.height);
+        return Math.hypot(dx, dy);
+      };
+      return eligible.filter(id => id !== otherId).sort((a, b) =>
+        Number(neighbors.has(b)) - Number(neighbors.has(a)) || distance(a) - distance(b) || a.localeCompare(b));
+    },
+  });
+  for (const diagnostic of diagnostics) {
+    if (diagnostic.code !== 'architecture/unknown-boundary-member') continue;
+    const { subject: { boundary, path }, evidence } = diagnostic;
+    if (repairSearchSkipped) {
+      evidence.repairSearchSkipped = repairSearchSkipped;
+      continue;
+    }
+    const [, , boundaryIndex, , wrapIndex] = path.split('/');
+    const { wraps } = arch.boundaries[boundaryIndex];
+    const candidates = ids.filter(id => !wraps.includes(id) && oneEditAway(evidence.unknownComponentId, id));
+    evidence.candidates = candidates;
+    const [id] = candidates;
+    if (candidates.length === 1 && verifyReference(id, (candidate, value) => {
+      candidate.boundaries[boundaryIndex].wraps[wrapIndex] = value;
+    })) {
+      evidence.verifiedComponentId = id;
+      diagnostic.supportedFixes = [`if ${JSON.stringify(id)} belongs in boundary ${JSON.stringify(boundary)} in the source, set ${path} to ${JSON.stringify(id)}`];
+    }
+  }
+}
+
 function validateWithRepairs() {
   const connections = asArray(arch.connections);
   const discoverFixes = asArray(arch.components).length <= 40 && connections.length <= 64
     && (canProbeFrameRepair(arch) || connections.some(conn => Object.hasOwn(conn, 'labelAt')));
-  if (!discoverFixes) return compiled.validateArchitecture();
+  const validate = () => compiled.validateArchitecture(undefined, undefined, { repairReferences: addReferenceRepairs });
+  if (!discoverFixes) return validate();
   try {
-    return withIsolatedDiagnosticRecording(compiled.validateArchitecture, { capture: true });
+    return withIsolatedDiagnosticRecording(validate, { capture: true });
   } catch (error) {
     probeFrameRepair(error, compiled);
     addVerifiedLabelAnchorRelease(error, compiled.composition);

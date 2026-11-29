@@ -20,7 +20,7 @@ import { changeEdgeAttrs, changeLegendEntries, changeNodeAttrs, changeReviewFor,
 import { asArray, roundedPath, routePointsValue } from '../shared/geometry.mjs';
 
 import { sameEntry } from '../shared/path-semantics.mjs';
-import { parentCandidates, referenceProbe } from '../shared/reference-repair.mjs';
+import { parentCandidates, referenceProbe, referenceSceneSize } from '../shared/reference-repair.mjs';
 
 export function compileTree(tree, {
   template, sourceEvidence, qualityProfile = tree.meta?.quality_profile, discoverFixes = true,
@@ -74,7 +74,7 @@ export function compileTree(tree, {
       }
       byId.set(node.id, node);
     }
-    const findParentCandidates = parentCandidates(byId, duplicateIds, nodes.length);
+    const findParentCandidates = parentCandidates(byId, duplicateIds, referenceSceneSize(tree));
     for (const [index, node] of nodes.entries()) {
       if (node.parent !== undefined && !byId.has(node.parent)) {
         const candidates = findParentCandidates(node);

@@ -35,7 +35,7 @@ import {
 } from '../shared/desktop-readability.mjs';
 
 import { sameEntry } from '../shared/path-semantics.mjs';
-import { referenceCandidates, referenceProbe } from '../shared/reference-repair.mjs';
+import { referenceCandidates, referenceProbe, referenceSceneSize } from '../shared/reference-repair.mjs';
 
 export function compileTimeline(tl, {
   template, sourceEvidence, qualityProfile = tl.meta?.quality_profile, discoverFixes = true,
@@ -117,7 +117,7 @@ export function compileTimeline(tl, {
       laneIds.add(lane.id);
     }
     const lanes = [...laneIds];
-    const findLaneCandidates = referenceCandidates(laneIds, authoredEvents.length);
+    const findLaneCandidates = referenceCandidates(laneIds, referenceSceneSize(tl));
     const seen = new Set();
     for (const [index, event] of authoredEvents.entries()) {
       if (seen.has(event.id)) fail('timeline/duplicate-id', `Event id "${event.id}" is declared twice.`, { path: `/events/${index}/id` }, { id: event.id }, ['Give every event a unique id.']);

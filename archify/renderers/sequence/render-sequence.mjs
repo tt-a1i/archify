@@ -4,6 +4,7 @@ import { checkRenderOutputHtml } from '../../scripts/check-render-output.mjs';
 import { esc, renderDefinitions, renderSemanticSigil, textUnits } from '../shared/utils.mjs';
 import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, loadDiagramWithBrandMarks, renderDiagramHtml, renderDrilldownMark, resolveNodeDrilldowns, wrapSingleChildAnchor, writeDiagram, svgAccessibleText, svgRootAttrs } from '../shared/cli.mjs';
 import { throwDiagnosticError, throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
+import { addEndpointReferenceRepairs, endpointReferenceSearch, oneEditAway, referenceProbe } from '../shared/reference-repair.mjs';
 import { legendFootprint, measureLegend, resolveLegend, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
 import { componentFill, arrowClassMap, rectsOverlap, cleanFlowProblems, cleanCrossingProblems, cleanAmbiguousCorridorProblems, cleanBorderRunProblems, cleanRouteRhythmProblems, cleanLabelRouteClearanceProblems, cleanLabelCanvasContainmentProblems, routePointsValue, asArray, isFinitePoint, edgeLabelAccent } from '../shared/geometry.mjs';
 import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth } from '../shared/text-fit.mjs';
@@ -709,17 +710,10 @@ function evaluateSequence(sequence, { discoverFixes = false } = {}) {
     }
 
     const messageList = asArray(sequence.messages);
-    const participantOrder = participantIndexById;
-    for (const message of messageList) {
-      const messageIndex = messageList.indexOf(message);
+    for (const [messageIndex, message] of messageList.entries()) {
       for (const [field, endpoint] of [['from', 'source'], ['to', 'target']]) {
         if (participants.has(message[field])) continue;
         const problem = `Message "${message.label}" references unknown ${endpoint} "${message[field]}".`;
-        const otherField = field === 'from' ? 'to' : 'from';
-        const anchorOrder = participantOrder.get(message[otherField]) ?? 0;
-        const candidates = [...participantOrder.keys()]
-          .filter((id) => id !== message[otherField])
-          .sort((a, b) => Math.abs(participantOrder.get(a) - anchorOrder) - Math.abs(participantOrder.get(b) - anchorOrder));
         diagnostics.push({
           code: 'sequence/unknown-endpoint', severity: 'error', message: problem,
           subject: {
@@ -729,8 +723,7 @@ function evaluateSequence(sequence, { discoverFixes = false } = {}) {
             from: message.from,
             to: message.to,
           },
-          evidence: { endpoint, unknownNodeId: message[field], availableNodeIds: candidates },
-          supportedFixes: candidates.slice(0, 3).map((id) => `set /messages/${messageIndex}/${field} to verified node id "${id}"`),
+          evidence: { endpoint, unknownNodeId: message[field] },
         });
         problems.push(problem);
       }
@@ -1015,8 +1008,17 @@ function evaluateSequence(sequence, { discoverFixes = false } = {}) {
       }
     });
 
-    for (const activation of asArray(sequence.activations)) {
-      if (!participants.has(activation.participant)) problems.push(`Activation references unknown participant "${activation.participant}".`);
+    for (const [index, activation] of asArray(sequence.activations).entries()) {
+      if (!participants.has(activation.participant)) {
+        const message = `Activation references unknown participant "${activation.participant}".`;
+        problems.push(message);
+        diagnostics.push({
+          code: 'sequence/unknown-activation-participant', severity: 'error', message,
+          subject: { diagramType: 'sequence', path: `/activations/${index}/participant` },
+          evidence: { unknownParticipantId: activation.participant, candidates: [] },
+          supportedFixes: ['Check the source for the intended participant for this activation.'],
+        });
+      }
       if (activation.to <= activation.from) problems.push(`Activation for "${activation.participant}" has invalid time range — "to" must be greater than "from".`);
     }
 
@@ -1459,6 +1461,7 @@ function renderSequence(sequence) {
   const { svg, error } = result;
   if (!error) return svg;
   const diagnostics = error.archifyDiagnostics;
+  addReferenceRepairs(sequence, diagnostics, result.hasVisibleLegend);
   const messages = asArray(sequence.messages);
   const ids = new Set(asArray(sequence.participants).map(participant => participant.id));
   if (messages.length > 0 && messages.length <= 64
@@ -1468,6 +1471,42 @@ function renderSequence(sequence) {
     addVerifiedSchedule(sequence, diagnostics, result);
   }
   throwDiagnosticError(error.message, diagnostics);
+}
+
+function addReferenceRepairs(sequence, diagnostics, hasVisibleLegend) {
+  if (!diagnostics.some(({ code }) => code === 'sequence/unknown-endpoint' || code === 'sequence/unknown-activation-participant')) return;
+  const search = endpointReferenceSearch(sequence, 'participants');
+  const { ids, repairSearchSkipped } = search;
+  const verifyReference = referenceProbe(sequence, 'messages', (candidate, options) => {
+    const { svg, error } = evaluateSequence(candidate, options);
+    if (error) throw error;
+    return { renderSvg: () => svg };
+  }, { template, sourceEvidence, qualityProfile: process.env.ARCHIFY_QUALITY_PROFILE || sequence.meta?.quality_profile, hasVisibleLegend });
+
+  const participantOrder = new Map(ids.map((id, index) => [id, index]));
+  addEndpointReferenceRepairs(diagnostics, {
+    diagramType: 'sequence', ...search, verifyReference,
+    rank(eligible, { otherId }) {
+      const anchor = participantOrder.get(otherId) ?? 0;
+      return eligible.sort((a, b) => Math.abs(participantOrder.get(a) - anchor) - Math.abs(participantOrder.get(b) - anchor));
+    },
+  });
+  for (const diagnostic of diagnostics) {
+    if (diagnostic.code !== 'sequence/unknown-activation-participant') continue;
+    const { subject: { path }, evidence } = diagnostic;
+    if (repairSearchSkipped) {
+      evidence.repairSearchSkipped = repairSearchSkipped;
+      continue;
+    }
+    const index = Number(path.split('/')[2]);
+    const candidates = ids.filter(id => oneEditAway(evidence.unknownParticipantId, id));
+    evidence.candidates = candidates;
+    const [id] = candidates;
+    if (candidates.length === 1 && verifyReference(id, (candidate, value) => { candidate.activations[index].participant = value; })) {
+      evidence.verifiedParticipantId = id;
+      diagnostic.supportedFixes = [`if ${JSON.stringify(id)} is the intended participant in the source, set ${path} to ${JSON.stringify(id)}`];
+    }
+  }
 }
 
 function addVerifiedSchedule(sequence, diagnostics, {
