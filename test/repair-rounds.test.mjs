@@ -156,6 +156,7 @@ test('reports diagnostics the manifest cannot attribute to an injected defect', 
   const result = run(['run', '--manifest', file, '--command', 'validate']);
   assert.equal(result.status, 0, result.stderr || result.stdout);
   const receipt = JSON.parse(result.stdout.split('\n')[0]);
+  assert.deepEqual(receipt.rounds[0].attributions, [{ defect: 0, code: 'layout/constraint' }]);
   assert.deepEqual(receipt.rounds[0].unattributed.map((d) => d.code),
     ['architecture/unknown-endpoint', 'layout/constraint']);
   const resultsFile = path.join(tmp, 'unattributed-results.jsonl');
@@ -189,6 +190,7 @@ test('verified endpoint suggestions repair the dangling-edge fixtures in one rou
 test('rules apply verified lossless label repairs after the relevant diagnostic surfaces', () => {
   const expected = new Map([
     ['seq-long-label', [1, 'sequence/participant-label-overflow']],
+    ['df-long-label', [1, 'dataflow/node-label-overflow']],
     ['lc-long-label', [1, 'lifecycle/state-text-too-long']],
     ['seq-mixed-staged', [2, 'sequence/participant-label-overflow']],
   ]);
@@ -206,6 +208,7 @@ test('rules apply verified lossless label repairs after the relevant diagnostic 
     const round = receipt.rounds[firstSeenRound - 1];
     assert.ok(round.diagnostics.some(d => d.code === code && d.evidenceKeys.includes('verifiedRepair')));
     assert.deepEqual(round.repairs.applied.map(repair => repair.code), [code]);
+    if (receipt.caseId === 'df-long-label') assert.equal(receipt.totals.unactionable, 0);
   }
 });
 
@@ -295,6 +298,7 @@ test('duplicate declarations with no verified edits stall the rules loop', () =>
   for (const receipt of receipts) {
     assert.equal(receipt.stalled, true, receipt.caseId);
     assert.equal(receipt.passed, false, receipt.caseId);
+    assert.equal(receipt.defects.find(defect => defect.class === 'node-duplicate-id').detected, true, receipt.caseId);
     assert.ok(receipt.totals.unactionable > 0, receipt.caseId);
     assert.ok(receipt.rounds.every(round => round.diagnostics.every(entry => !entry.evidenceKeys.includes('verifiedRepair'))), receipt.caseId);
   }

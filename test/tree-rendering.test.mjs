@@ -31,9 +31,12 @@ test('tree: a unique single-edit parent repair requires source confirmation and 
   assert.equal(diagnostic.subject.path, '/nodes/4/parent');
   assert.deepEqual(diagnostic.evidence.candidates, ['orders']);
   assert.equal(diagnostic.evidence.verifiedParentId, 'orders');
-  assert.equal(diagnostic.supportedFixes[0], 'if "orders" is the intended parent in the source hierarchy, set /nodes/4/parent to "orders"');
+  assert.match(diagnostic.supportedFixes[0], /^If "orders" is the intended parent in the source hierarchy, /);
+  const repair = diagnostic.evidence.verifiedRepair;
+  assert.equal(repair.kind, 'source-confirmed-reference');
+  assert.deepEqual(repair.changes, [{ op: 'replace', path: '/nodes/4/parent', value: 'orders' }]);
   assert.equal(draft.nodes[4].parent, 'ordres');
-  draft.nodes[4].parent = diagnostic.evidence.verifiedParentId;
+  applyRepairChanges(draft, repair.changes);
   assert.deepEqual(draft, small);
   assert.equal(validate(draft).ok, true);
 });
@@ -54,6 +57,7 @@ test('tree: parent repairs withhold exact fixes for ties and invalid ancestor ch
       const diagnostic = error.archifyDiagnostics.find(item => item.subject.path === '/nodes/4/parent');
       assert.deepEqual(diagnostic.evidence.candidates, candidates);
       assert.equal(diagnostic.evidence.verifiedParentId, undefined);
+      assert.equal(diagnostic.evidence.verifiedRepair, undefined);
       assert.doesNotMatch(diagnostic.supportedFixes.join(' '), /(?:set|remove) \/nodes\/4\/parent/);
       return true;
     });

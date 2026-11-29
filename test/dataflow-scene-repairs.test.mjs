@@ -80,6 +80,49 @@ test('Dataflow verifies width alone for an authored canvas and checks showcase h
   }
 });
 
+test('Dataflow keeps width first, then verifies lossless card fallbacks for node text', t => {
+  const validate = showcase(t, 'dataflow');
+  for (const field of ['label', 'sublabel']) {
+    const diagram = threeStageFlow();
+    const node = diagram.nodes[1];
+    node.width = 64;
+    const code = `dataflow/node-${field}-overflow`;
+    node[field] = field === 'label' ? 'Transform records' : 'Regional replication policy';
+    const width = failedDiagnostic(validate(diagram), code).evidence.verifiedRepair;
+    assert.equal(width?.kind, 'optional-node-width');
+
+    const detail = 'Quarterly cross-regional compliance reconciliation and settlement orchestration service'.repeat(2);
+    const title = field === 'label' ? node.id : 'Café';
+    if (field === 'sublabel') node.label = title;
+    node[field] = detail;
+    diagram.cards = [{ dot: 'cyan', title: 'Overview', items: ['Existing context'] }];
+    const repair = failedDiagnostic(validate(diagram), code).evidence.verifiedRepair;
+    assert.equal(repair?.kind, `optional-card-backed-${field}`);
+    assert.deepEqual(repair.changes, [
+      field === 'label' ? { op: 'replace', path: '/nodes/1/label', value: node.id } : { op: 'remove', path: '/nodes/1/sublabel' },
+      { op: 'add', path: '/cards/1', value: { dot: 'slate', title, items: [detail] } },
+    ]);
+    const candidate = structuredClone(diagram);
+    applyRepairChanges(candidate, repair.changes);
+    assert.deepEqual(candidate.flows, diagram.flows);
+    assert.deepEqual(candidate.cards[0], diagram.cards[0]);
+    assert.equal(validate(candidate).ok, true);
+
+    const collidingTitle = ` ${title.normalize('NFD')} `;
+    const collision = structuredClone(diagram);
+    collision.cards[0].title = collidingTitle;
+    assert.equal(failedDiagnostic(validate(collision), code).evidence.verifiedRepair, undefined);
+    const duplicate = structuredClone(diagram);
+    duplicate.nodes[2].label = collidingTitle;
+    assert.equal(failedDiagnostic(validate(duplicate), code).evidence.verifiedRepair, undefined);
+
+    diagram.flows[1].to = 'undeclared';
+    const mixed = validate(diagram);
+    failedDiagnostic(mixed, 'dataflow/unknown-endpoint');
+    assert.equal(failedDiagnostic(mixed, code).evidence.verifiedRepair, undefined);
+  }
+});
+
 test('Dataflow verifies flow endpoint typos only when the complete scene passes', t => {
   const validate = showcase(t, 'dataflow');
   const good = {

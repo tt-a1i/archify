@@ -33,9 +33,12 @@ test('timeline: verifies a single-edit lane and an omitted lane with one declara
     assert.equal(diagnostic.subject.path, '/events/0/lane');
     assert.deepEqual(diagnostic.evidence.candidates, ['release']);
     assert.equal(diagnostic.evidence.verifiedLaneId, 'release');
-    assert.equal(diagnostic.supportedFixes[0], 'if event "deploy" belongs to lane "release" in the source timeline, set /events/0/lane to "release"');
+    assert.match(diagnostic.supportedFixes[0], /^If event "deploy" belongs to lane "release" in the source timeline, /);
+    const repair = diagnostic.evidence.verifiedRepair;
+    assert.equal(repair.kind, 'source-confirmed-reference');
+    assert.deepEqual(repair.changes, [{ op: lane === undefined ? 'add' : 'replace', path: '/events/0/lane', value: 'release' }]);
     assert.equal(draft.events[0].lane, lane);
-    draft.events[0].lane = diagnostic.evidence.verifiedLaneId;
+    applyRepairChanges(draft, repair.changes);
     const rendered = run(draft);
     assert.equal(rendered.status, 0, rendered.stderr);
     const html = fs.readFileSync(rendered.output, 'utf8');
@@ -59,6 +62,7 @@ test('timeline: ties, duplicate lane declarations, and a second error withhold a
       const diagnostic = error.archifyDiagnostics.find(item => item.code === 'timeline/unknown-lane');
       assert.deepEqual(diagnostic.evidence.candidates, candidates);
       assert.equal(diagnostic.evidence.verifiedLaneId, undefined);
+      assert.equal(diagnostic.evidence.verifiedRepair, undefined);
       assert.doesNotMatch(diagnostic.supportedFixes.join(' '), /set \/events\/0\/lane/);
       return true;
     });

@@ -147,11 +147,16 @@ export function compileTimeline(tl, {
           });
           for (const diagnostic of missingLanes) {
             if (repeated.has(diagnostic)) continue;
-            const { subject: { path, nodeId }, evidence, supportedFixes } = diagnostic;
-            if (verifyReference(evidence.candidates, Number(path.split('/')[2]), 'lane')) {
+            const { subject: { path, nodeId }, evidence } = diagnostic;
+            const index = Number(path.split('/')[2]);
+            if (verifyReference(evidence.candidates, index, 'lane')) {
               const [id] = evidence.candidates;
               evidence.verifiedLaneId = id;
-              supportedFixes.unshift(`if event "${nodeId}" belongs to lane "${id}" in the source timeline, set ${path} to "${id}"`);
+              addVerifiedSceneRepair(tl, [diagnostic], {
+                kind: 'source-confirmed-reference',
+                changes: [{ op: Object.hasOwn(authoredEvents[index], 'lane') ? 'replace' : 'add', path, value: id }],
+                condition: `If event ${JSON.stringify(nodeId)} belongs to lane ${JSON.stringify(id)} in the source timeline, `,
+              });
             }
           }
         }

@@ -2443,7 +2443,7 @@ function compileArchitecture(arch, { discoverFixes = true } = {}) {
   }
 
   function validateArchitecture(originalScene = composition, candidate = router, {
-    offerOverlapRepairs = discoverFixes, repairReferences,
+    offerOverlapRepairs = discoverFixes, repairReferences, repairOverlaps,
   } = {}) {
     const { boxes: components, labels: connectionLabels, titles: resolvedBoundaryTitles, viewBox, routes } = originalScene;
     const { boundaries } = resolvedBoundaryTitles;
@@ -2645,6 +2645,7 @@ function compileArchitecture(arch, { discoverFixes = true } = {}) {
     let remainingBoxSeparationPairs = 16;
     let remainingOverlapRouteProbes = 8;
     const maxReportedOverlapPairs = 256;
+    const proposedMove = repairOverlaps && new Map();
     let totalOverlaps = 0;
     for (let i = 0; i < list.length; i += 1) {
       for (let j = i + 1; j < list.length; j += 1) {
@@ -2769,12 +2770,14 @@ function compileArchitecture(arch, { discoverFixes = true } = {}) {
             ? `\n  Suggested fix: ${supportedFixes.map(fix => fix.replace(/^move component /, 'move ')).join(' or ')}. Revalidate routes and boundaries.`
             : ' Review the component positions and any pinned routes before moving either component.';
           const message = `Components "${a.id}" and "${b.id}" are less than 8px apart. "${a.id}" ${formattedBoxes[i]}; "${b.id}" ${formattedBoxes[j]}.${detail}`;
-          diagnostics.push({
+          const diagnostic = {
             code: 'layout/component-overlap', severity: 'error', message,
             subject: { diagramType: 'architecture', nodeId: a.id },
             evidence: { otherId: b.id, minimumGapPx: 8, boxes: [diagnosticBoxes[i], diagnosticBoxes[j]] },
             supportedFixes,
-          });
+          };
+          diagnostics.push(diagnostic);
+          if (proposedMove && placements.length) proposedMove.set(diagnostic, placements);
           problems.push(message);
         }
       }
@@ -3252,6 +3255,10 @@ function compileArchitecture(arch, { discoverFixes = true } = {}) {
 
     if (problems.length) {
       repairReferences?.(diagnostics);
+      // Shared checks may add messages without adding to the local details.
+      if (proposedMove?.size === problems.length && diagnostics.length === problems.length) {
+        repairOverlaps(diagnostics, proposedMove);
+      }
       throwDiagnosticProblems('Architecture layout validation failed', problems, {
         subject: { diagramType: 'architecture' },
         diagnostics,
@@ -3712,7 +3719,7 @@ ${renderLegend()}
   }
 
   return {
-    validateArchitecture, labelRepairDiagnostics, hasValidFixedLegendLayout, buildLayoutReport, renderSvg,
+    validateArchitecture, labelRepairDiagnostics, hasValidFixedLegendLayout, buildLayoutReport, renderSvg, renderLegend,
     componentCapacitySize,
     endpointRoute(index) {
       const connection = connections[index];
@@ -4105,6 +4112,111 @@ function preservesFrameClearance(proposal) {
   });
 }
 
+function authoredPositionChange(id, value) {
+  const index = arch.components.findIndex(component => component.id === id);
+  if (!Array.isArray(arch.components[index]?.pos)
+    || asArray(arch.connections).some(edge => (edge.from === id || edge.to === id) && Object.hasOwn(edge, 'via'))) return null;
+  return { op: 'replace', path: `/components/${index}/pos`, value };
+}
+
+function verifyGeometryRepair(changes, options) {
+  const probe = referenceProbe(arch, 'connections', compileRepairCandidate, {
+    ...options, preserveOwnBends: true, verifyCompiled: preservesFrameClearance,
+  });
+  return probe(changes, applyRepairChanges);
+}
+
+function addJointOverlapRepair(errors, proposedMove, options) {
+  if (errors.length < 1 || errors.length > 4
+    || !errors.every(diagnostic => diagnostic.code === 'layout/component-overlap' && proposedMove.has(diagnostic))) return;
+  const subjectIndices = errors.map(({ subject }) => arch.components.findIndex(component => component.id === subject.nodeId));
+  if (subjectIndices.some(index => index < 0)) return;
+  const perError = errors.map(diagnostic =>
+    proposedMove.get(diagnostic).map(({ box, pos }) => authoredPositionChange(box.id, pos)).filter(Boolean));
+  if (perError.some(choices => !choices.length)) return;
+
+  const assignments = [];
+  const seenKeys = new Set();
+  const buildAssignments = (errorIndex, current) => {
+    if (errorIndex === perError.length) {
+      const edits = [...current.values()];
+      const key = JSON.stringify(edits);
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
+        assignments.push(edits);
+      }
+      return;
+    }
+    for (const change of perError[errorIndex]) {
+      const existing = current.get(change.path);
+      if (existing && (existing.value[0] !== change.value[0] || existing.value[1] !== change.value[1])) continue;
+      const next = new Map(current);
+      next.set(change.path, change);
+      buildAssignments(errorIndex + 1, next);
+    }
+  };
+  buildAssignments(0, new Map());
+  assignments.sort((a, b) => a.length - b.length);
+  const probe = referenceProbe(arch, 'connections', compileRepairCandidate, {
+    ...options, preserveOwnBends: true, verifyCompiled: preservesFrameClearance,
+  });
+  for (const edits of assignments.slice(0, 2)) {
+    if (!probe(edits, applyRepairChanges)) continue;
+    errors.forEach((diagnostic, index) => {
+      const subjectIndex = subjectIndices[index];
+      diagnostic.subject.path = `/components/${subjectIndex}${Array.isArray(arch.components[subjectIndex]?.pos) ? '/pos' : ''}`;
+    });
+    addVerifiedSceneRepair(arch, errors, {
+      kind: 'optional-component-position', changes: edits, condition: 'If the component positions are flexible, ',
+    });
+    return;
+  }
+}
+
+function addDirectLabelGapRepair(errors, options) {
+  if (errors.length !== 1 || errors[0].code !== 'composition/label-gap'
+    || (arch.layout?.mode && arch.layout.mode !== 'free')) return;
+  const [diagnostic] = errors;
+  const { index } = diagnostic.subject;
+  const { from, to } = arch.connections[index];
+  const { points } = compiled.endpointRoute(index);
+  if (points.length !== 2) return;
+  const [start, end] = points;
+  const dx = end[0] - start[0], dy = end[1] - start[1];
+  const axis = Math.abs(dy) < 0.0001 && Math.abs(dx) >= 0.0001 ? 0
+    : Math.abs(dx) < 0.0001 && Math.abs(dy) >= 0.0001 ? 1 : -1;
+  if (axis < 0) return;
+  const id = end[axis] > start[axis] ? to : from;
+  const pos = arch.components.find(component => component.id === id)?.pos;
+  if (!Array.isArray(pos)) return;
+  const { minimumGapPx, clearGapPx } = diagnostic.evidence;
+  const value = [...pos];
+  value[axis] += Math.ceil(minimumGapPx - clearGapPx);
+  const change = authoredPositionChange(id, value);
+  if (!change || !verifyGeometryRepair([change], options)) return;
+  diagnostic.subject.path = `/connections/${index}/label`;
+  addVerifiedSceneRepair(arch, errors, {
+    kind: 'optional-component-position', changes: [change], condition: 'If the component positions are flexible, ',
+  });
+}
+
+function addFixedLegendHeightRepair(errors, options) {
+  if (errors.length !== 1 || !Array.isArray(arch.meta?.viewBox)) return;
+  const [diagnostic] = errors;
+  if (diagnostic.code !== 'legend/vertical-overflow' && diagnostic.code !== 'legend/content-overlap') return;
+  const [width, oldHeight] = arch.meta.viewBox;
+  const prefix = `If the canvas height can change, set /meta/viewBox to [${width}, `;
+  const proposed = diagnostic.supportedFixes.find(fix => fix.startsWith(prefix));
+  if (!proposed) return;
+  const height = Number(proposed.slice(prefix.length, proposed.indexOf(']', prefix.length)));
+  if (!Number.isFinite(height) || height <= oldHeight) return;
+  const changes = [{ op: 'replace', path: '/meta/viewBox', value: [width, height] }];
+  if (!verifyGeometryRepair(changes, { ...options, hasVisibleLegend: true })) return;
+  addVerifiedSceneRepair(arch, errors, {
+    kind: 'optional-viewbox-size', changes, condition: 'If the canvas can grow, ',
+  });
+}
+
 function addComponentSizeRepair(diagnostics, options) {
   const errors = diagnostics.filter(({ severity }) => severity === 'error');
   if (!errors.length || !errors.every(({ code }) => capacityFields.has(code))) return;
@@ -4124,10 +4236,7 @@ function addComponentSizeRepair(diagnostics, options) {
     if (!value) return;
     changes.push({ op: 'replace', path: `/components/${index}/size`, value });
   }
-  const probe = referenceProbe(arch, 'connections', compileRepairCandidate, {
-    ...options, preserveOwnBends: true, verifyCompiled: preservesFrameClearance,
-  });
-  if (!probe(changes, applyRepairChanges)) return;
+  if (!verifyGeometryRepair(changes, options)) return;
   for (const [index, component] of arch.components.entries()) {
     for (const diagnostic of byId.get(component.id) ?? []) {
       diagnostic.subject.path = `/components/${index}/${capacityFields.get(diagnostic.code)}`;
@@ -4167,10 +4276,7 @@ function addComponentBoundsRepair(diagnostics, options) {
     }
   }
 
-  const probe = referenceProbe(arch, 'connections', compileRepairCandidate, {
-    ...options, preserveOwnBends: true, verifyCompiled: preservesFrameClearance,
-  });
-  if (!probe(changes, applyRepairChanges)) return;
+  if (!verifyGeometryRepair(changes, options)) return;
   for (const [index, diagnostic] of errors.entries()) {
     diagnostic.subject.path = `/components/${indices[index]}${overflowsOrigin ? '/pos' : ''}`;
   }
@@ -4262,7 +4368,18 @@ function validateWithRepairs() {
   const sceneDiscovery = canProbeSceneRepairs(arch, { template }) && (connections.some(conn =>
     Object.hasOwn(conn, 'fromSide') || Object.hasOwn(conn, 'toSide')) || Array.isArray(arch.meta?.viewBox)
     || components.some(c => Array.isArray(c.size) || Array.isArray(c.pos)));
-  const validate = () => compiled.validateArchitecture(undefined, undefined, { repairReferences: addReferenceRepairs });
+  const repairOptions = () => ({
+    template, sourceEvidence, qualityProfile: process.env.ARCHIFY_QUALITY_PROFILE || arch.meta?.quality_profile,
+    hasVisibleLegend: compiled.hasVisibleLegend(), baselineLabelGeometry: compiled.referenceLabelGeometry,
+  });
+  const validate = () => {
+    compiled.validateArchitecture(undefined, undefined, {
+      repairReferences: addReferenceRepairs,
+      repairOverlaps: sceneDiscovery ? (errors, moves) => addJointOverlapRepair(errors, moves, repairOptions()) : undefined,
+    });
+    if (!layoutJsonMode) return renderSvg();
+    if (Array.isArray(arch.meta?.viewBox) && arch.meta.legend !== undefined) compiled.renderLegend();
+  };
   if (!legacyDiscovery && !sceneDiscovery) return validate();
   try {
     return withIsolatedDiagnosticRecording(validate, { capture: true });
@@ -4272,13 +4389,13 @@ function validateWithRepairs() {
       addVerifiedLabelAnchorRelease(error, compiled.composition);
     }
     if (sceneDiscovery && error.archifyDiagnostics?.length) {
-      const options = {
-        template, sourceEvidence, qualityProfile: process.env.ARCHIFY_QUALITY_PROFILE || arch.meta?.quality_profile,
-        hasVisibleLegend: compiled.hasVisibleLegend(), baselineLabelGeometry: compiled.referenceLabelGeometry,
-      };
+      const options = repairOptions();
       addEndpointSideRepair(arch, 'connections', error.archifyDiagnostics, compileRepairCandidate, options);
       addComponentSizeRepair(error.archifyDiagnostics, options);
       addComponentBoundsRepair(error.archifyDiagnostics, options);
+      const errors = error.archifyDiagnostics.filter(({ severity }) => severity === 'error');
+      addDirectLabelGapRepair(errors, options);
+      addFixedLegendHeightRepair(errors, options);
     }
     for (const diagnostic of error.archifyDiagnostics ?? []) recordDiagnostic(diagnostic);
     throw error;
@@ -4301,13 +4418,13 @@ if (layoutJsonMode) {
   }
   if (!process.exitCode) console.log(JSON.stringify(buildLayoutReport(), null, 2));
 } else {
-  validateWithRepairs();
+  const svg = validateWithRepairs();
   writeDiagram({
     outPath,
     template,
     diagramType: 'architecture',
     meta: arch.meta,
-    svg: renderSvg(),
+    svg,
     cards: arch.cards,
     sourceEvidence,
     diagram: arch,

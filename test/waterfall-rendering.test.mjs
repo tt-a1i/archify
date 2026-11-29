@@ -26,9 +26,12 @@ test('waterfall: verifies a single-edit parent while preserving trace timing and
   assert.equal(diagnostic.subject.path, '/spans/1/parent');
   assert.deepEqual(diagnostic.evidence.candidates, ['request']);
   assert.equal(diagnostic.evidence.verifiedParentId, 'request');
-  assert.equal(diagnostic.supportedFixes[0], 'if span "request" is the recorded parent in the trace, set /spans/1/parent to "request"');
+  assert.match(diagnostic.supportedFixes[0], /^If span "request" is the recorded parent in the trace, /);
+  const repair = diagnostic.evidence.verifiedRepair;
+  assert.equal(repair.kind, 'source-confirmed-reference');
+  assert.deepEqual(repair.changes, [{ op: 'replace', path: '/spans/1/parent', value: 'request' }]);
   assert.equal(draft.spans[1].parent, 'requst');
-  draft.spans[1].parent = diagnostic.evidence.verifiedParentId;
+  applyRepairChanges(draft, repair.changes);
   assert.deepEqual(draft, small);
   const rendered = run(draft);
   assert.equal(rendered.status, 0, rendered.stderr);
@@ -55,6 +58,7 @@ test('waterfall: a parent correction cannot introduce a cycle or certify conflic
     const timing = error.archifyDiagnostics.find(item => item.code === 'waterfall/invalid-timing');
     assert.deepEqual(parent.evidence.candidates, ['request']);
     assert.equal(parent.evidence.verifiedParentId, undefined);
+    assert.equal(parent.evidence.verifiedRepair, undefined);
     assert.match(timing.message, /disagree/);
     assert.equal(timing.evidence.verifiedRepair, undefined);
     return true;

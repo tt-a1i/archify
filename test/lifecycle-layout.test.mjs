@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { nodeLabelLayout } from '../archify/renderers/shared/text-fit.mjs';
+import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
 import { SOURCE_BADGE_FOOTPRINT } from '../archify/renderers/shared/utils.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -925,20 +926,31 @@ test('lifecycle: a card repair retains the full state detail and passes validati
     meta: { locale: 'zh-CN' },
     mainPath: ['checking', 'refunded'],
     states: [
-      { id: 'checking', type: 'start', label: '复核', sublabel: detail },
+      { id: 'checking', type: 'start', label: 'Café', sublabel: detail },
       { id: 'refunded', type: 'success', label: '已退款' },
     ],
     transitions: [{ from: 'checking', to: 'refunded' }],
   };
-  const diagnostic = failedDiagnostic(validate(diagram), 'lifecycle/state-text-too-long');
-  const suggestion = diagnostic.supportedFixes.join(' ').match(/add (\{.*\}) to \/cards and remove \/states\/0\/sublabel/);
-  assert.ok(suggestion, JSON.stringify(diagnostic));
-  const card = JSON.parse(suggestion[1]);
-  assert.deepEqual(card.items, [detail]);
-  assert.equal(card.title, diagram.states[0].label);
-  diagram.cards = [card];
-  delete diagram.states[0].sublabel;
-  assert.equal(validate(diagram).ok, true);
+  const issue = draft => failedDiagnostic(validate(draft), 'lifecycle/state-text-too-long');
+  const repair = issue(diagram).evidence.verifiedRepair;
+  assert.equal(repair?.kind, 'optional-card-backed-sublabel');
+  const card = { dot: 'slate', title: 'Café', items: [detail] };
+  assert.deepEqual(repair.changes, [
+    { op: 'remove', path: '/states/0/sublabel' },
+    { op: 'add', path: '/cards', value: [card] },
+  ]);
+  const candidate = structuredClone(diagram);
+  applyRepairChanges(candidate, repair.changes);
+  assert.deepEqual(candidate.transitions, diagram.transitions);
+  assert.equal(candidate.states[0].label, diagram.states[0].label);
+  assert.equal(validate(candidate).ok, true);
+
+  const collidingTitle = ' Cafe\u0301 ';
+  const duplicate = structuredClone(diagram);
+  duplicate.states[1].label = collidingTitle;
+  assert.equal(issue(duplicate).evidence.verifiedRepair, undefined);
+  assert.equal(issue({ ...diagram, cards: [{ ...card, title: collidingTitle }] }).evidence.verifiedRepair, undefined);
+  assert.equal(issue({ ...diagram, transitions: [{ from: 'checking', to: 'unknown' }] }).evidence.verifiedRepair, undefined);
 });
 
 test('lifecycle: dual loops on the first state of a seven-state path use an in-bounds aligned caption', t => {

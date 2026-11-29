@@ -388,10 +388,40 @@ export function addReferenceBundles(diagram, collection, diagnostics, {
   return repeated;
 }
 
-export function appendCardChanges(diagram, cards) {
+function appendCardChanges(diagram, cards) {
   return diagram.cards === undefined
     ? [{ op: 'add', path: '/cards', value: cards }]
     : cards.map((card, offset) => ({ op: 'add', path: `/cards/${diagram.cards.length + offset}`, value: card }));
+}
+
+const normalizedCardTitle = text => text.normalize('NFC').trim().replace(/\s+/gu, ' ');
+
+export function addCardBackedSublabelRepair(diagram, collection, diagnostics, { role, verifyReference, affected = diagnostics }) {
+  if (!affected.length || referenceSceneSize(diagram) > REPAIR_LIMIT) return false;
+  if (diagram.cards !== undefined && !Array.isArray(diagram.cards)) return false;
+  const declarations = diagram[collection];
+  const counts = new Map();
+  for (const { label } of declarations) {
+    const title = normalizedCardTitle(label);
+    counts.set(title, (counts.get(title) ?? 0) + 1);
+  }
+  const titles = new Set((diagram.cards ?? []).map(({ title }) => normalizedCardTitle(title)));
+  const changes = [], cards = [];
+  for (const { subject: { path } } of affected) {
+    const { label, sublabel } = declarations[Number(path.split('/')[2])];
+    const title = normalizedCardTitle(label);
+    if (!title || counts.get(title) !== 1 || titles.has(title)) return false;
+    titles.add(title);
+    changes.push({ op: 'remove', path });
+    cards.push({ dot: 'slate', title: label, items: [sublabel] });
+  }
+  changes.push(...appendCardChanges(diagram, cards));
+  if (!verifyReference(changes, applyRepairChanges)) return false;
+  addVerifiedSceneRepair(diagram, diagnostics, {
+    kind: 'optional-card-backed-sublabel', changes, affected,
+    condition: `If readers may find the full ${role} detail in cards below the diagram, `,
+  });
+  return true;
 }
 
 export function addCardBackedLabelRepair(diagram, collection, diagnostics, { role, fits, verifyReference }) {
@@ -399,20 +429,19 @@ export function addCardBackedLabelRepair(diagram, collection, diagnostics, { rol
   if (diagram.cards !== undefined && !Array.isArray(diagram.cards)) return;
   const declarations = diagram[collection] ?? [];
   const overflow = new Map(diagnostics.map(diagnostic => [diagnostic.subject.path, diagnostic]));
-  const visibleText = value => value.trim().replace(/\s+/gu, ' ');
   const labelCounts = new Map();
   for (const [index, { id, label }] of declarations.entries()) {
-    const finalLabel = visibleText(overflow.has(`/${collection}/${index}/label`) ? id : label);
+    const finalLabel = normalizedCardTitle(overflow.has(`/${collection}/${index}/label`) ? id : label);
     labelCounts.set(finalLabel, (labelCounts.get(finalLabel) ?? 0) + 1);
   }
-  const cardTitles = new Set((diagram.cards ?? []).map(card => visibleText(card.title)));
+  const cardTitles = new Set((diagram.cards ?? []).map(card => normalizedCardTitle(card.title)));
   const changes = [], cards = [], repaired = [];
   for (const [index, declaration] of declarations.entries()) {
     const { id, label } = declaration;
     const path = `/${collection}/${index}/label`;
     const diagnostic = overflow.get(path);
     if (!diagnostic) continue;
-    const compact = visibleText(id);
+    const compact = normalizedCardTitle(id);
     if (id === label || !fits(declaration, diagnostic) || labelCounts.get(compact) !== 1 || cardTitles.has(compact)) return;
     changes.push({ op: 'replace', path, value: id });
     cards.push({ dot: 'slate', title: id, items: [label] });

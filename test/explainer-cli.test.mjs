@@ -25,7 +25,74 @@ test('inline diagram repairs rebase the subject, bundle, and prose to the author
   const classType = (id, fields) => ({ id, label: id, kind: 'class', ...fields });
   const erEntity = (id, fields) => ({ id, label: id, ...fields });
   const erLink = (from, to, fields) => ({ from, to, fromCardinality: 'many', toCardinality: 'one', ...fields });
+  const example = name => JSON.parse(fs.readFileSync(new URL(`../archify/examples/${name}.json`, import.meta.url)));
+  const dataflow = example('product-analytics.dataflow');
+  const lifecycle = example('deployment-release.lifecycle');
+  const detail = 'Quarterly cross-regional compliance reconciliation and settlement orchestration service'.repeat(2);
+  const tree = example('payment-platform.tree');
+  tree.nodes[4].parent = 'ordres';
+  const timeline = example('payment-incident.timeline');
+  timeline.lanes = timeline.lanes.slice(0, 1);
+  timeline.events = timeline.events.slice(0, 1);
+  delete timeline.events[0].lane;
+  const waterfall = example('checkout-request.waterfall');
+  waterfall.spans[1].parent = 'requst';
   const cases = [
+    ...['label', 'sublabel'].map(field => {
+      const spec = structuredClone(dataflow);
+      const node = spec.nodes[1];
+      node[field] = detail;
+      return {
+        type: 'dataflow', kind: `optional-card-backed-${field}`, subject: `/nodes/1/${field}`, spec,
+        edits: [
+          field === 'label' ? { op: 'replace', path: '/nodes/1/label', value: node.id } : { op: 'remove', path: '/nodes/1/sublabel' },
+          { op: 'add', path: `/cards/${spec.cards.length}`, value: { dot: 'slate', title: field === 'label' ? node.id : node.label, items: [detail] } },
+        ],
+        withhold(spec) {
+          spec.cards.push({ dot: 'slate', title: field === 'label' ? node.id : node.label, items: ['Another topic'] });
+        },
+      };
+    }),
+    {
+      type: 'lifecycle', kind: 'optional-card-backed-sublabel', subject: '/states/0/sublabel',
+      spec: { ...lifecycle, cards: undefined, states: lifecycle.states.map((state, index) => index === 0 ? { ...state, sublabel: detail } : state) },
+      edits: [
+        { op: 'remove', path: '/states/0/sublabel' },
+        { op: 'add', path: '/cards', value: [{ dot: 'slate', title: lifecycle.states[0].label, items: [detail] }] },
+      ],
+    },
+    {
+      type: 'architecture', kind: 'optional-component-position', subject: '/components/0/pos', sibling: '/components/2/pos',
+      spec: { meta: { viewBox: [640, 480] }, components: [
+        component('a1', [80, 80]), component('b1', [85, 80]),
+        component('a2', [360, 270]), component('b2', [365, 270]),
+      ], connections: [] },
+      dynamicEdits: /^\/components\/[0-3]\/pos$/,
+    },
+    {
+      type: 'architecture', kind: 'optional-component-position', subject: '/connections/0/label',
+      spec: {
+        components: [
+          { ...component('client', [45, 55]), type: 'frontend', label: 'Client', size: [180, 72] },
+          { ...component('gateway', [310, 55]), type: 'cloud', label: 'Gateway', size: [220, 72] },
+        ],
+        connections: [{ from: 'client', to: 'gateway', label: '登录 · 配对 · 加密帧', id: 'login' }],
+      },
+      edits: [{ op: 'replace', path: '/components/1/pos', value: [347, 55] }],
+    },
+    {
+      type: 'architecture', kind: 'optional-viewbox-size', subject: '/meta/legend',
+      spec: { meta: { viewBox: [520, 320], legend: { mode: 'auto' } },
+        components: [{ ...component('policy', [56, 218.5]), label: 'Authorization policy', size: [160, 58] }], connections: [] },
+      edits: [{ op: 'replace', path: '/meta/viewBox', value: [520, 331] }],
+    },
+    ...[
+      ['tree', tree, 'replace', '/nodes/4/parent', 'orders'],
+      ['timeline', timeline, 'add', '/events/0/lane', 'release'],
+      ['waterfall', waterfall, 'replace', '/spans/1/parent', 'request'],
+    ].map(([type, spec, op, subject, value]) => ({
+      type, kind: 'source-confirmed-reference', subject, spec, edits: [{ op, path: subject, value }],
+    })),
     {
       type: 'architecture', kind: 'optional-viewbox-size', subject: '/components/0', sibling: '/components/1',
       spec: { meta: { viewBox: [640, 360] }, components: [component('right', [550, 60]), component('bottom', [60, 330])], connections: [] },
@@ -124,9 +191,10 @@ test('inline diagram repairs rebase the subject, bundle, and prose to the author
   ];
   const prefix = '/panels/0/blocks/1/spec';
   const validate = () => run(['validate', 'explainer', write(dir, document), '--quality', 'showcase', '--json']);
-  for (const { type, kind, spec, subject, sibling, edits, dynamicEdits } of cases) {
+  for (const { type, kind, spec, subject, sibling, edits, dynamicEdits, withhold } of cases) {
     const block = { id: 'native', type: 'diagram', diagramType: type, spec: {
-      schema_version: 1, diagram_type: type, ...spec, meta: { title: 'Native study', output: 'diagram.html', ...spec.meta },
+      schema_version: type === 'lifecycle' ? 3 : 1, diagram_type: type, ...structuredClone(spec),
+      meta: { title: 'Native study', output: 'diagram.html', ...spec.meta },
     } };
     document.panels[0].blocks[1] = block;
     const failed = validate();
@@ -153,6 +221,9 @@ test('inline diagram repairs rebase the subject, bundle, and prose to the author
     const operandList = changes.map(({ op, path: pointer, value }) => op === 'add' ? `add ${JSON.stringify(value)} at ${pointer}`
       : op === 'remove' ? `remove ${pointer}` : `set ${pointer} to ${JSON.stringify(value)}`).join(', ');
     assert.ok(primary.supportedFixes[0].endsWith(`${operandList}.`), primary.supportedFixes[0]);
+    if (kind.startsWith('optional-card-backed-')) {
+      assert.match(primary.supportedFixes[0], /Explore viewer.*omitted from the static page and print\/image exports/u);
+    }
     if (sibling) {
       const linked = diagnostics.find(({ subject: target }) => target.path === prefix + sibling);
       assert.equal(linked?.evidence.verifiedRepairAt, primary.subject.path, failed.stdout);
@@ -170,6 +241,15 @@ test('inline diagram repairs rebase the subject, bundle, and prose to the author
     assert.deepEqual(document, expected);
     const repaired = validate();
     assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
+    if (withhold) {
+      block.spec = structuredClone(spec);
+      withhold(block.spec);
+      const collision = validate();
+      assert.equal(collision.status, 1, collision.stdout + collision.stderr);
+      const issue = JSON.parse(collision.stdout).diagnostics.find(issue => issue.subject.path === prefix + subject);
+      assert.ok(issue, collision.stdout);
+      assert.equal(issue.evidence.verifiedRepair, undefined);
+    }
   }
 });
 

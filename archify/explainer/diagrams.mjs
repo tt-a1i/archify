@@ -498,7 +498,7 @@ const presentationRepairConditions = {
   'optional-node-width': /^If the authored node widths are flexible, /u,
   'optional-viewbox-width': /^If the authored canvas width is flexible, /u,
   'optional-column-fit': /^If the authored column fit is flexible, /u,
-  'optional-card-backed-sublabel': /^If readers may find the full participant detail in cards below the diagram, /u,
+  'optional-card-backed-sublabel': /^If readers may find the full (?:participant|node|state) detail in cards below the diagram, /u,
   'optional-viewbox-height': /^If the authored canvas height is flexible, /u,
   'optional-step-edge-dedup': /^To keep each selected edge once in its original order, /u,
   'optional-endpoint-sides': /^If the authored endpoint sides are flexible, /u,
@@ -510,9 +510,23 @@ const presentationRepairConditions = {
   'optional-entity-width': /^If the authored entity widths are flexible, /u,
   'optional-type-width': /^If the authored type widths are flexible, /u,
   'optional-type-grid-cell': /^If the authored grid cell placement is flexible, /u,
-  'source-confirmed-reference': /^If confirmed by the source schema, /u,
+  'source-confirmed-reference': /^If (?:confirmed by the source schema|"(?:[^"\\]|\\.)*" is the intended parent in the source hierarchy|span "(?:[^"\\]|\\.)*" is the recorded parent in the trace|event "(?:[^"\\]|\\.)*" belongs to lane "(?:[^"\\]|\\.)*" in the source timeline), /u,
   'source-confirmed-supertype': /^If the source confirms that (?:this type implements the target interface|these same endpoints express extension), /u,
 };
+
+const cardBackedLabelCondition = /^If showing "(?:[^"\\]|\\.)*" on the (?:participant|state|node) with the full label in a detail card is acceptable, /u;
+
+function explainerCardCondition(text) {
+  return text
+    .replace(
+      /^(If readers may find the full (?:participant|node|state) detail )in cards below the diagram, /u,
+      '$1only in the Explore viewer\'s cards (omitted from the static page and print/image exports), ',
+    )
+    .replace(
+      /^(If showing "(?:[^"\\]|\\.)*" on the (?:participant|state|node) with the full label )in a detail card( is acceptable, )/u,
+      '$1only in an Explore viewer detail card (omitted from the static page and print/image exports)$2',
+    );
+}
 
 function repairInstruction(fix, { kind, changes }, rebased) {
   // Match the entire generated operand list, including values and separators.
@@ -520,7 +534,7 @@ function repairInstruction(fix, { kind, changes }, rebased) {
   const edit = ({ op, path, value }) => op === 'remove' ? `remove ${path}` : `set ${path} to ${JSON.stringify(value)}`;
   const jointCondition = {
     'optional-reference-bundle': /^If "(?:[^"\\]|\\.)*" is the intended [^,]+ in the source, /u,
-    'optional-card-backed-label': /^If showing "(?:[^"\\]|\\.)*" on the (?:participant|state) with the full label in a detail card is acceptable, /u,
+    'optional-card-backed-label': cardBackedLabelCondition,
     'optional-component-size': /^If the authored component sizes are flexible, /u,
     'optional-node-placement': /^If the authored row offsets are flexible, /u,
     ...presentationRepairConditions,
@@ -574,16 +588,19 @@ export function inlineDiagramDiagnostic(entry, blockPointer, original, rendered 
   const siblingSuffix = repairAt ? `, apply the verifiedRepair bundle on ${repairAt} together.` : undefined;
   const supportedFixes = (entry.supportedFixes || []).flatMap(fix => {
     const list = repair?.changes?.length ? repairInstruction(fix, repair, verifiedRepair?.changes) : undefined;
-    if (list !== undefined) return list === null ? [] : [list];
+    if (list !== undefined) return list === null ? [] : [explainerCardCondition(list)];
     if (siblingSuffix && fix.endsWith(siblingSuffix)) {
-      return verifiedRepairAt ? [fix.slice(0, -siblingSuffix.length) + `, apply the verifiedRepair bundle on ${verifiedRepairAt} together.`] : [];
+      return verifiedRepairAt ? [explainerCardCondition(fix.slice(0, -siblingSuffix.length) + `, apply the verifiedRepair bundle on ${verifiedRepairAt} together.`)] : [];
+    }
+    if (Number.isInteger(entry.evidence?.verifiedRepairIndex) && /^If /u.test(fix)) {
+      return [explainerCardCondition(fix)];
     }
     if (nativePath && ((entry.code === 'schema/type' && fix === `use ${JSON.stringify(entry.evidence?.type)} at ${nativePath}`)
       || (entry.code === 'schema/false schema' && fix === `remove unsupported value at ${nativePath}`))) {
       return editable(nativePath) ? [fix.slice(0, -nativePath.length) + rebase(nativePath)] : [];
     }
     const instruction = rebaseEditOperands(fix, rebase, editable);
-    return instruction === null ? [] : [instruction];
+    return instruction === null ? [] : [explainerCardCondition(instruction)];
   });
   return { pointer: rebase(nativePath), verifiedRepair, verifiedRepairAt, supportedFixes };
 }
@@ -593,9 +610,13 @@ function authoredDiagnostic(context, entry, reason) {
   const identity = { diagramType: context.diagramType, diagram: context.id };
   const nativePath = entry.subject?.path || '/';
   const evidence = { reason, example: `Use a valid native ${context.diagramType || 'diagram'} JSON specification.`, native: entry };
-  const presentationRepair = Object.hasOwn(presentationRepairConditions, entry.evidence?.verifiedRepair?.kind)
+  const repairKind = entry.evidence?.verifiedRepair?.kind;
+  const dataflow = entry.subject?.diagramType === 'dataflow';
+  const presentationRepair = Object.hasOwn(presentationRepairConditions, repairKind)
+    || (dataflow && repairKind === 'optional-card-backed-label')
     || ((entry.evidence?.verifiedRepairAt || Number.isInteger(entry.evidence?.verifiedRepairIndex))
-      && entry.supportedFixes?.some(fix => Object.values(presentationRepairConditions).some(condition => condition.test(fix))));
+      && entry.supportedFixes?.some(fix => (dataflow && cardBackedLabelCondition.test(fix))
+        || Object.values(presentationRepairConditions).some(condition => condition.test(fix))));
   if (presentationRepair || context.frozenPanel || context.external?.editable === false) {
     const { verifiedRepair, verifiedRepairAt, verifiedRepairIndex, ...nativeEvidence } = entry.evidence || {};
     evidence.native = { ...entry, evidence: nativeEvidence, supportedFixes: [] };
@@ -628,7 +649,7 @@ function authoredDiagnostic(context, entry, reason) {
       if (entry.evidence?.verifiedRepair) evidence.verifiedRepair = structuredClone(entry.evidence.verifiedRepair);
       if (entry.evidence?.verifiedRepairAt) evidence.verifiedRepairAt = entry.evidence.verifiedRepairAt;
       if (Number.isInteger(entry.evidence?.verifiedRepairIndex)) evidence.verifiedRepairIndex = entry.evidence.verifiedRepairIndex;
-      supportedFixes = entry.supportedFixes;
+      supportedFixes = entry.supportedFixes?.map(explainerCardCondition);
     } else {
       target = subject(context, sourcePointer, identity);
       supportedFixes = ['Update the diagram source in a replacement panel, or rebuild the Explainer from the corrected source file.'];

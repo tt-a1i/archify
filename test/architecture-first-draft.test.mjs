@@ -284,6 +284,9 @@ test('architecture: the queue first draft gives a complete boundary repair and n
   assert.equal(status, 1);
   const issue = receipt.diagnostics.find((entry) => entry.code === 'layout/self-loop-ports');
   assert.ok(issue, JSON.stringify(receipt.diagnostics, null, 2));
+  const gap = receipt.diagnostics.find(({ code }) => code === 'composition/label-gap');
+  assert.ok(gap);
+  assert.equal(gap.evidence.verifiedRepair, undefined);
   assert.equal(issue.subject.id, 'retry');
   assert.match(issue.message, /remove fromSide\/toSide/);
   assert.doesNotMatch(issue.message, /farther apart/);

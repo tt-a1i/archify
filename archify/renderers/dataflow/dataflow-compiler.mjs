@@ -1,7 +1,7 @@
 import { esc, renderDefinitions, renderSemanticSigil, textUnits } from '../shared/utils.mjs';
 import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, renderDrilldownMark, resolveNodeDrilldowns, validateCrossCollectionContracts, wrapSingleChildAnchor, svgAccessibleText, svgRootAttrs } from '../shared/cli.mjs';
 import { duplicateDeclarationDiagnostics, throwDiagnosticProblems, withIsolatedDiagnosticRecording, rendererFailure } from '../shared/diagnostics.mjs';
-import { addEndpointReferenceRepairs, addEndpointSideRepair, addReferenceBundles, endpointReferenceSearch,
+import { addCardBackedLabelRepair, addCardBackedSublabelRepair, addEndpointReferenceRepairs, addEndpointSideRepair, addReferenceBundles, endpointReferenceSearch,
   addVerifiedSceneRepair, applyRepairChanges, canProbeSceneRepairs, referenceProbe, repeatedReferenceDiagnostics } from '../shared/reference-repair.mjs';
 import { resolveLegend, renderLegend as renderResolvedLegend, legendFootprint, measureLegend } from '../shared/legend.mjs';
 import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth, nodeLabelLayout } from '../shared/text-fit.mjs';
@@ -373,6 +373,17 @@ function addPresentationRepair(error, options) {
       if (singleBrand) singleBrand.supportedFixes = [`set ${changes[0].path} to ${changes[0].value}`];
       return;
     }
+  }
+
+  const errors = diagnostics.filter(({ severity }) => severity === 'error');
+  if (errors.length && errors.every(({ code }) => code === 'dataflow/node-label-overflow')) {
+    addCardBackedLabelRepair(dataflow, 'nodes', errors, {
+      role: 'node', fits: () => true, verifyReference: changes => verify(changes),
+    });
+  } else if (errors.length && errors.every(({ code }) => code === 'dataflow/node-sublabel-overflow')) {
+    addCardBackedSublabelRepair(dataflow, 'nodes', diagnostics, {
+      role: 'node', verifyReference: changes => verify(changes), affected: errors,
+    });
   }
 
   if (!stageProblem || !Array.isArray(dataflow.meta?.viewBox)) return;

@@ -131,11 +131,16 @@ export function compileWaterfall(wf, {
       });
       for (const diagnostic of missingParents) {
         if (repeated.has(diagnostic)) continue;
-        const { subject: { path }, evidence, supportedFixes } = diagnostic;
-        if (verifyReference(evidence.candidates, Number(path.split('/')[2]), 'parent')) {
+        const { subject: { path }, evidence } = diagnostic;
+        const index = Number(path.split('/')[2]);
+        if (verifyReference(evidence.candidates, index, 'parent')) {
           const [id] = evidence.candidates;
           evidence.verifiedParentId = id;
-          supportedFixes.unshift(`if span "${id}" is the recorded parent in the trace, set ${path} to "${id}"`);
+          addVerifiedSceneRepair(wf, [diagnostic], {
+            kind: 'source-confirmed-reference',
+            changes: [{ op: Object.hasOwn(raw[index], 'parent') ? 'replace' : 'add', path, value: id }],
+            condition: `If span ${JSON.stringify(id)} is the recorded parent in the trace, `,
+          });
         }
       }
     }

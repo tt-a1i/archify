@@ -4,8 +4,8 @@ import { checkRenderOutputHtml } from '../../scripts/check-render-output.mjs';
 import { esc, renderDefinitions, renderSemanticSigil, textUnits } from '../shared/utils.mjs';
 import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, loadDiagramWithBrandMarks, renderDiagramHtml, renderDrilldownMark, resolveNodeDrilldowns, wrapSingleChildAnchor, writeDiagram, svgAccessibleText, svgRootAttrs } from '../shared/cli.mjs';
 import { duplicateDeclarationDiagnostics, throwDiagnosticError, throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
-import { addCardBackedLabelRepair, addEndpointReferenceRepairs, addReferenceBundles, addVerifiedSceneRepair,
-  appendCardChanges, applyRepairChanges, canProbeSceneRepairs, endpointReferenceSearch, oneEditAway,
+import { addCardBackedLabelRepair, addCardBackedSublabelRepair, addEndpointReferenceRepairs, addReferenceBundles, addVerifiedSceneRepair,
+  applyRepairChanges, canProbeSceneRepairs, endpointReferenceSearch, oneEditAway,
   referenceProbe, repeatedReferenceDiagnostics } from '../shared/reference-repair.mjs';
 import { legendFootprint, measureLegend, resolveLegend, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
 import { componentFill, arrowClassMap, rectsOverlap, cleanFlowProblems, cleanCrossingProblems, cleanAmbiguousCorridorProblems, cleanBorderRunProblems, cleanRouteRhythmProblems, cleanLabelRouteClearanceProblems, cleanLabelCanvasContainmentProblems, routePointsValue, asArray, isFinitePoint, edgeLabelAccent } from '../shared/geometry.mjs';
@@ -1536,23 +1536,9 @@ function addPresentationRepair(sequence, diagnostics, result, verifyReference, v
   if (sequence.meta?.column_fit === 'fixed' && tryRepair(overflow, 'optional-column-fit',
     [{ op: 'replace', path: '/meta/column_fit', value: 'spread' }], 'If the authored column fit is flexible, ')) return true;
 
-  const visibleText = text => text.normalize('NFC').trim().replace(/\s+/gu, ' ');
-  const counts = new Map();
-  for (const { label } of sequence.participants) {
-    const title = visibleText(label);
-    counts.set(title, (counts.get(title) ?? 0) + 1);
-  }
-  const titles = new Set((sequence.cards ?? []).map(({ title }) => visibleText(title)));
-  const changes = [], cards = [];
-  for (const { subject: { path } } of overflow) {
-    const { label, sublabel } = sequence.participants[Number(path.split('/')[2])];
-    const title = visibleText(label);
-    if (!title || counts.get(title) !== 1 || titles.has(title)) return false;
-    changes.push({ op: 'remove', path });
-    cards.push({ dot: 'slate', title: label, items: [sublabel] });
-  }
-  return tryRepair(overflow, 'optional-card-backed-sublabel', [...changes, ...appendCardChanges(sequence, cards)],
-    'If readers may find the full participant detail in cards below the diagram, ');
+  return addCardBackedSublabelRepair(sequence, 'participants', diagnostics, {
+    role: 'participant', verifyReference, affected: overflow,
+  });
 }
 
 function addReferenceRepairs(sequence, diagnostics, verifyReference) {

@@ -80,6 +80,7 @@ export const DEFECTS = {
     expectedCodes: {
       architecture: ['architecture/component-label-overflow'],
       sequence: ['sequence/participant-label-overflow'],
+      dataflow: ['dataflow/node-label-overflow'],
       lifecycle: ['lifecycle/state-text-too-long'],
       default: ['layout/constraint'],
     },
@@ -94,8 +95,11 @@ export const DEFECTS = {
   'node-duplicate-id': {
     appliesTo: ALL_TYPES,
     expectedCodes: {
+      architecture: ['architecture/duplicate-id', 'layout/constraint'],
       workflow: ['workflow/duplicate-node-id'],
-      default: ['layout/constraint', 'clean-flow/edge-through-node', 'clean-flow/endpoint-side-direction', 'composition/proper-crossing', 'composition/label-route-clearance'],
+      sequence: ['sequence/duplicate-participant', 'layout/constraint'],
+      dataflow: ['dataflow/duplicate-id', 'layout/constraint'],
+      lifecycle: ['lifecycle/duplicate-state'],
     },
     inject(doc, { type, nodeIndex } = {}) {
       const nodes = doc[COLLECTIONS[type].nodes];
@@ -108,8 +112,9 @@ export const DEFECTS = {
   'edge-dangling-target': {
     appliesTo: ALL_TYPES,
     expectedCodes: {
+      architecture: ['architecture/unknown-endpoint'],
       workflow: ['workflow/unknown-edge-endpoint'],
-      default: ['layout/constraint', 'sequence/unknown-endpoint', 'dataflow/unknown-endpoint', 'lifecycle/unknown-endpoint'],
+      default: ['sequence/unknown-endpoint', 'dataflow/unknown-endpoint', 'lifecycle/unknown-endpoint'],
     },
     inject(doc, { type, edgeIndex } = {}) {
       const edges = doc[COLLECTIONS[type].edges];

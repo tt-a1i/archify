@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { failedDiagnostic, showcase } from './helpers/showcase-validation.mjs';
+import { applyVerifiedRepair } from './helpers/scene-repairs.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
@@ -109,7 +110,7 @@ function withLegend(type, legend) {
   return doc;
 }
 
-function run(type, doc, command = 'render') {
+function run(type, doc, command = 'render', env = {}) {
   const id = sequence++;
   const input = path.join(tmp, `${id}-${type}.json`);
   const output = path.join(tmp, `${id}-${type}.html`);
@@ -118,8 +119,8 @@ function run(type, doc, command = 'render') {
   fs.writeFileSync(input, JSON.stringify(source));
   const args = command === 'render'
     ? [cli, 'render', type, input, output]
-    : [cli, 'validate', type, input, '--json'];
-  const result = spawnSync(process.execPath, args, { cwd: skillRoot, encoding: 'utf8' });
+    : [cli, 'validate', type, input, command === 'layout' ? '--layout-json' : '--json'];
+  const result = spawnSync(process.execPath, args, { cwd: skillRoot, encoding: 'utf8', env: { ...process.env, ...env } });
   return {
     ...result,
     html: result.status === 0 && command === 'render' ? fs.readFileSync(output, 'utf8') : '',
@@ -357,6 +358,15 @@ test('measured legends fail explicitly instead of wrapping into diagram content'
   assert.notEqual(renderFailure.status, 0);
   assert.match(renderFailure.stderr, /legend\/content-overlap/);
   assert.equal(renderFailure.html, '');
+  const issue = failedDiagnostic(validateFailure('architecture', routed), 'legend/content-overlap');
+  const repair = issue.evidence.verifiedRepair;
+  assert.equal(repair?.kind, 'optional-viewbox-size');
+  const [heightEdit] = repair.changes;
+  assert.equal(heightEdit.path, '/meta/viewBox');
+  assert.equal(heightEdit.value[0], routed.meta.viewBox[0]);
+  assert.ok(heightEdit.value[1] > routed.meta.viewBox[1]);
+  routed.meta.viewBox = heightEdit.value;
+  assert.match(render('architecture', routed), / data-legend=""/);
 });
 
 test('explicit Architecture viewBox rejects legend title rectangles that overlap content', () => {
@@ -438,13 +448,16 @@ test('a fixed Architecture canvas offers a measured height for a fractional lege
   const doc = withLegend('architecture', { mode: 'auto' });
   doc.meta.viewBox = [520, 320];
   doc.components = [{ id: 'policy', type: 'backend', label: 'Authorization policy', pos: [56, 218.5], size: [160, 58] }];
-  const failure = validateFailure('architecture', doc);
-  const fix = failure.diagnostics.find(d => d.code === 'legend/vertical-overflow').supportedFixes[0];
-  const proposed = fix.match(/set \/meta\/viewBox to (\[[\d, ]+\])/);
-  assert.ok(proposed, fix);
-  doc.meta.viewBox = JSON.parse(proposed[1]);
-  assert.deepEqual(doc.meta.viewBox, [520, 331]);
-  assert.equal(run('architecture', doc, 'validate').status, 0);
+  for (const command of ['validate', 'layout', 'render']) {
+    const result = run('architecture', doc, command, { ARCHIFY_DIAGNOSTIC_FORMAT: 'json' });
+    assert.equal(result.status, 1, command);
+    const receipt = JSON.parse(command === 'render' ? result.stderr : result.stdout);
+    const issue = failedDiagnostic(receipt, 'legend/vertical-overflow');
+    const candidate = applyVerifiedRepair(doc, issue, 'architecture', 'optional-viewbox-size', [
+      { op: 'replace', path: '/meta/viewBox', value: [520, 331] },
+    ]);
+    assert.match(render('architecture', candidate), / data-legend=""/);
+  }
 });
 
 test('an exact Architecture legend height must still fit after automatic layout reflows', () => {
@@ -457,6 +470,8 @@ test('an exact Architecture legend height must still fit after automatic layout 
     { id: 'store', type: 'database', label: 'Store', size: [100, 60] },
   ];
   doc.connections = [{ from: 'ui', to: 'api' }, { from: 'api', to: 'store' }];
+  const blocked = failedDiagnostic(validateFailure('architecture', doc), 'legend/vertical-overflow');
+  assert.equal(blocked.evidence.verifiedRepair, undefined);
   function verifyExactRepairs() {
     const issue = failedDiagnostic(validateFailure('architecture', doc), 'legend/vertical-overflow');
     const exactRepairs = issue.supportedFixes.flatMap(fix => {

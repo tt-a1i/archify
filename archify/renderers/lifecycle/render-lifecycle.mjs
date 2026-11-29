@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { esc, renderDefinitions, renderSemanticSigil, textUnits, SEMANTIC_SIGIL_FOOTPRINT, SOURCE_BADGE_FOOTPRINT } from '../shared/utils.mjs';
 import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, loadDiagramWithBrandMarks, renderDiagramHtml, renderDrilldownMark, resolveNodeDrilldowns, wrapSingleChildAnchor, writeDiagram, svgAccessibleText, svgRootAttrs } from '../shared/cli.mjs';
 import { throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
-import { addCardBackedLabelRepair, addEndpointReferenceRepairs, addReferenceBundles, endpointReferenceSearch,
+import { addCardBackedLabelRepair, addCardBackedSublabelRepair, addEndpointReferenceRepairs, addReferenceBundles, endpointReferenceSearch,
   oneEditAway, referenceProbe, repairOutputIsClean, repeatedReferenceDiagnostics } from '../shared/reference-repair.mjs';
 import { legendFootprint, resolveLegend, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
 import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth, nodeLabelLayout, nodeTextFit } from '../shared/text-fit.mjs';
@@ -1255,6 +1255,11 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
           fits: state => minimumNodeTextWidth(state.id, TEXT.labelMinimum)
             <= availableNodeTextWidth(STATE_MAX_W) - (brandMarkFor(state) ? 26 : 0),
         });
+        const errors = diagnostics.filter(({ severity }) => severity === 'error');
+        if (errors.length && errors.every(({ code, subject }) =>
+          code === 'lifecycle/state-text-too-long' && subject.path.endsWith('/sublabel'))) {
+          addCardBackedSublabelRepair(lifecycle, 'states', diagnostics, { role: 'state', verifyReference, affected: errors });
+        }
       }
       throwDiagnosticProblems('Lifecycle validation failed', problems, { subject: { diagramType: 'lifecycle' }, diagnostics });
     }

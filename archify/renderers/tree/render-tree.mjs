@@ -124,11 +124,16 @@ export function compileTree(tree, {
         });
         for (const diagnostic of missingParents) {
           if (repeated.has(diagnostic)) continue;
-          const { subject: { path }, evidence, supportedFixes } = diagnostic;
-          if (verifyReference(evidence.candidates, Number(path.split('/')[2]), 'parent')) {
+          const { subject: { path }, evidence } = diagnostic;
+          const index = Number(path.split('/')[2]);
+          if (verifyReference(evidence.candidates, index, 'parent')) {
             const [id] = evidence.candidates;
             evidence.verifiedParentId = id;
-            supportedFixes.unshift(`if "${id}" is the intended parent in the source hierarchy, set ${path} to "${id}"`);
+            addVerifiedSceneRepair(tree, [diagnostic], {
+              kind: 'source-confirmed-reference',
+              changes: [{ op: Object.hasOwn(tree.nodes[index], 'parent') ? 'replace' : 'add', path, value: id }],
+              condition: `If ${JSON.stringify(id)} is the intended parent in the source hierarchy, `,
+            });
           }
         }
       }
