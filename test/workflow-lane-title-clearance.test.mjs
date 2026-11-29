@@ -131,6 +131,40 @@ test('a cross-lane top route still moves farther for a wider lane title', () => 
   assert.ok(wide.receipt.columns[0] > narrow.receipt.columns[0]);
 });
 
+test('authored absolute geometry keeps the lane-title shift', () => {
+  // An inward pin here supplies the only shift, so exempting it would move the
+  // cards away from the authored `via` points of another edge.
+  const workflow = {
+    schema_version: 2,
+    diagram_type: 'workflow',
+    meta: { title: 'Mixed pins', output: 'mixed.html', legend: { mode: 'hidden' } },
+    lanes: [{ id: 'pipe', label: 'Pipeline owner' }],
+    nodes: [
+      { id: 'compile', lane: 'pipe', col: 0, type: 'backend', label: 'Compile', yOffset: -90 },
+      { id: 'test', lane: 'pipe', col: 0, type: 'backend', label: 'Test', yOffset: 0 },
+      { id: 'deploy', lane: 'pipe', col: 1, type: 'backend', label: 'Deploy', yOffset: 90 },
+    ],
+    edges: [
+      { id: 'ab', from: 'compile', to: 'test', fromSide: 'bottom', toSide: 'top' },
+      {
+        id: 'bz',
+        from: 'test',
+        to: 'deploy',
+        fromSide: 'bottom',
+        toSide: 'left',
+        via: [[173.8, 244], [224.8, 244], [224.8, 292]],
+      },
+    ],
+  };
+  for (const qualityProfile of ['standard', 'showcase']) {
+    const result = compileWorkflow({ workflow: structuredClone(workflow), qualityProfile });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const route = result.receipt.edges.find((edge) => edge.id === 'bz').points;
+    assert.equal(route[0][0], result.receipt.columns[0]);
+    assert.equal(route[0][0], route[1][0], 'the authored first segment must stay vertical');
+  }
+});
+
 test('public validation accepts the reported same-column stack', (t) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-lane-title-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));

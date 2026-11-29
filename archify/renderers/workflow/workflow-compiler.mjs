@@ -521,7 +521,12 @@ function createReadableLayout(workflow, layoutFeedback = {}) {
   const verticalCenter = (node) => nodeOffsets?.get(node.id) ?? (Number(node.yOffset) || 0);
   // The top port of an inward same-column gap faces the other card, not the
   // lane title. Reserve heading clearance only for the remaining top ports.
+  // A document with absolute geometry already keeps its historical plan, and
+  // its authored points are placed against those column positions, so leave
+  // the shift in place there instead of relocating its columns.
+  const keepsAbsoluteGeometry = preservesWorkflowAbsoluteGeometry(workflow);
   const sameColumnInwardGap = (edge) => {
+    if (keepsAbsoluteGeometry) return false;
     const from = nodesById.get(edge.from);
     const to = nodesById.get(edge.to);
     if (!from || !to || from.lane !== to.lane || from.col !== to.col) return false;
