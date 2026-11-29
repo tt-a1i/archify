@@ -13,7 +13,8 @@ import {
   svgRootAttrs,
   writeDiagram,
 } from '../shared/cli.mjs';
-import { rendererFailure, throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
+import { duplicateDeclarationDiagnostics, rendererFailure, throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
+import { addReferenceBundles, oneEditAway, referenceProbe } from '../shared/reference-repair.mjs';
 import { svgPathIsOrthogonal } from '../shared/svg-path-analysis.mjs';
 import {
   legendFootprint,
@@ -1105,21 +1106,8 @@ function compileClass(cd, { discoverFixes = true } = {}) {
     return [];
   }
 
-  // Plausible spellings are one insertion, deletion, substitution or adjacent
-  // transposition away. The complete candidate still has to pass validation.
-  function resemblesClassId(unknown, id) {
-    if (unknown === id || Math.abs(unknown.length - id.length) > 1) return false;
-    let offset = 0;
-    while (offset < Math.min(unknown.length, id.length) && unknown[offset] === id[offset]) offset += 1;
-    if (unknown.length < id.length) return unknown.slice(offset) === id.slice(offset + 1);
-    if (unknown.length > id.length) return unknown.slice(offset + 1) === id.slice(offset);
-    return unknown.slice(offset + 1) === id.slice(offset + 1)
-      || (unknown[offset] === id[offset + 1] && unknown[offset + 1] === id[offset]
-        && unknown.slice(offset + 2) === id.slice(offset + 2));
-  }
-
   function classEndpointChoices(id) {
-    return types.has(id) ? [id] : [...types.keys()].filter(typeId => resemblesClassId(id, typeId)).sort().slice(0, 3);
+    return types.has(id) ? [id] : [...types.keys()].filter(typeId => oneEditAway(id, typeId)).sort().slice(0, 3);
   }
 
   function verifiedClassEndpoints({ from: sources, to: targets }, index) {
@@ -1140,6 +1128,36 @@ function compileClass(cd, { discoverFixes = true } = {}) {
     return candidates;
   }
 
+  function addRelationshipRepairs(referenceIssues) {
+    if (!referenceIssues.length || !canVerifyClassRepair()) return;
+    const verifyReference = referenceProbe(cd, 'relationships', (diagram, options) => {
+      exactEditProbes += 1;
+      const candidate = compileClass(diagram, options);
+      candidate.validateClassDiagram();
+      if (candidate.repairSceneFits() && pinnedClassLabelsPreserved(candidate.plan, candidate.relationships)) return candidate;
+    }, { template, sourceEvidence, qualityProfile, hasVisibleLegend: hasVisibleLegend() });
+    const repeated = addReferenceBundles(cd, 'types', referenceIssues.flatMap(({ issues }) => issues), {
+      role: 'type', verifiedField: 'verifiedTarget',
+      verifyReference: (...args) => canVerifyClassRepair() && verifyReference(...args),
+      reference: ({ evidence }) => ({
+        id: evidence.unknownTypeId, verifiedEvidence: id => ({ verifiedTypeIds: [id] }),
+      }),
+    });
+    // A single relationship edit cannot resolve a typo elsewhere. A repeated
+    // typo on both ends of one relationship would create a self-relationship.
+    if (repeated.size) return;
+    for (const { choices, index, issues } of referenceIssues) {
+      const candidates = verifiedClassEndpoints(choices, index);
+      const fixes = candidates.map(edits => issues.map(({ subject, evidence }) =>
+        `set ${subject.path} to ${JSON.stringify(edits[evidence.endpoint])}`).join(' and '));
+      for (const { evidence, supportedFixes } of issues) {
+        evidence.verifiedTypeIds = [...new Set(candidates.map(edits => edits[evidence.endpoint]))];
+        if (issues.length === 2) evidence.verifiedPairs = candidates;
+        supportedFixes.push(...fixes);
+      }
+    }
+  }
+
   function validateClassDiagram() {
     const problems = [];
     const details = [];
@@ -1151,15 +1169,14 @@ function compileClass(cd, { discoverFixes = true } = {}) {
       details.push(entry);
     };
 
-    const seen = new Set();
+    for (const duplicate of duplicateDeclarationDiagnostics('class', 'types', asArray(cd.types),
+      id => `Type ids must be unique; "${id}" is declared twice.`)) fail(duplicate);
     const cells = new Map();
     const occupied = new Set();
     for (const type of asArray(cd.types).filter(placedByGrid)) {
       for (const col of gridColumns(type.col)) occupied.add(gridKey(type.row, col));
     }
     for (const [index, type] of asArray(cd.types).entries()) {
-      if (seen.has(type.id)) problems.push(`Type ids must be unique; "${type.id}" is declared twice.`);
-      seen.add(type.id);
       if (placedByGrid(type)) {
         if (!Number.isInteger(type.row) || !Number.isInteger(type.col * 2)) {
           problems.push(`Type "${type.id}" needs grid row/col (col may be a half step, e.g. 1.5) or an absolute pos [x,y].`);
@@ -1302,6 +1319,7 @@ function compileClass(cd, { discoverFixes = true } = {}) {
         {}, { totalOverlaps, omittedOverlapPairs }, []));
     }
 
+    const referenceIssues = [];
     for (const [index, relationship] of relationships.entries()) {
       const id = relationship.id ? ` id "${relationship.id}"` : '';
       const from = types.get(relationship.from);
@@ -1309,21 +1327,19 @@ function compileClass(cd, { discoverFixes = true } = {}) {
       if (!from || !to) {
         const unknown = ['from', 'to'].filter(field => !types.has(relationship[field]));
         const choices = { from: classEndpointChoices(relationship.from), to: classEndpointChoices(relationship.to) };
-        const candidates = verifiedClassEndpoints(choices, index);
-        const fixes = candidates.map(edits => unknown.map(field =>
-          `set /relationships/${index}/${field} to ${JSON.stringify(edits[field])}`).join(' and '));
-        for (const field of unknown) {
-          fail(detail('class/unknown-endpoint',
+        const issues = unknown.map(field =>
+          detail('class/unknown-endpoint',
             `Relationship ${index}${id} references unknown type "${relationship[field]}" in ${field}. Confirm the intended type before editing.`,
             { path: `/relationships/${index}/${field}`, relationshipIndex: index },
             {
               endpoint: field,
               unknownTypeId: relationship[field],
               candidates: choices[field],
-              verifiedTypeIds: [...new Set(candidates.map(edits => edits[field]))],
-              ...(unknown.length === 2 && { verifiedPairs: candidates }),
-            }, fixes));
-        }
+              verifiedTypeIds: [],
+              ...(unknown.length === 2 && { verifiedPairs: [] }),
+            }, []));
+        referenceIssues.push({ choices, index, issues });
+        issues.forEach(fail);
         continue;
       }
       if (relationship.from === relationship.to) {
@@ -1417,6 +1433,7 @@ function compileClass(cd, { discoverFixes = true } = {}) {
     problems.push(...cleanLabelRouteClearanceProblems({ ...shared, labels }));
 
     if (problems.length) {
+      addRelationshipRepairs(referenceIssues);
       throwDiagnosticProblems('Class diagram validation failed', problems, {
         code: 'layout/constraint',
         subject: { diagramType: 'class' },

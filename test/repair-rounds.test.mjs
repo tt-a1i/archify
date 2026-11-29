@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { repairFromDiagnostics } from '../benchmarks/repair-rounds/repairs.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(here, '..', 'archify');
@@ -185,6 +186,64 @@ test('verified endpoint suggestions repair the dangling-edge fixtures in one rou
   }
 });
 
+test('rules apply verified lossless label repairs after the relevant diagnostic surfaces', () => {
+  const expected = new Map([
+    ['seq-long-label', [1, 'sequence/participant-label-overflow']],
+    ['lc-long-label', [1, 'lifecycle/state-text-too-long']],
+    ['seq-mixed-staged', [2, 'sequence/participant-label-overflow']],
+  ]);
+  const result = run(['run', '--manifest', manifest, '--command', 'validate',
+    ...[...expected.keys()].flatMap(id => ['--case', id])]);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const receipts = result.stdout.trim().split('\n').map(line => JSON.parse(line));
+  assert.equal(receipts.length, expected.size);
+  for (const receipt of receipts) {
+    const [firstSeenRound, code] = expected.get(receipt.caseId);
+    const label = receipt.defects.find(defect => defect.class === 'node-long-label');
+    assert.equal(label.firstSeenRound, firstSeenRound, receipt.caseId);
+    assert.equal(receipt.passed, true, receipt.caseId);
+    assert.equal(receipt.totals.rounds, firstSeenRound + 1, receipt.caseId);
+    const round = receipt.rounds[firstSeenRound - 1];
+    assert.ok(round.diagnostics.some(d => d.code === code && d.evidenceKeys.includes('verifiedRepair')));
+    assert.deepEqual(round.repairs.applied.map(repair => repair.code), [code]);
+  }
+});
+
+test('rules apply each joint repair once and leave the input intact if an edit cannot be applied', () => {
+  const doc = { messages: [{ from: 'weeb', to: 'api' }, { from: 'api', to: 'weeb' }], participants: [{ label: 'Long label' }] };
+  const repair = (code, kind, changes) => ({ code, evidence: { verifiedRepair: { kind, changes } } });
+  const refs = {
+    subject: { path: '/messages/0/from' },
+    ...repair('sequence/unknown-endpoint', 'optional-reference-bundle', [
+      { op: 'replace', path: '/messages/0/from', value: 'web' },
+      { op: 'replace', path: '/messages/1/to', value: 'web' },
+    ]),
+  };
+  const siblingRef = {
+    code: 'sequence/unknown-endpoint',
+    subject: { path: '/messages/1/to' },
+    evidence: { verifiedRepairAt: '/messages/0/from' },
+  };
+  const newCards = [{ dot: 'slate', title: 'web', items: ['Long label'] }];
+  const label = repair('sequence/participant-label-overflow', 'optional-card-backed-label', [
+    { op: 'replace', path: '/participants/0/label', value: 'web' },
+    { op: 'add', path: '/cards', value: newCards },
+  ]);
+  const context = { type: 'sequence', nodes: 'participants' };
+  const result = repairFromDiagnostics(doc, [refs, siblingRef, structuredClone(refs), label], context);
+  assert.deepEqual(result.applied.map(({ code }) => code), [refs.code, label.code]);
+  assert.deepEqual(result.unactionable, []);
+  assert.deepEqual(doc, {
+    messages: [{ from: 'web', to: 'api' }, { from: 'api', to: 'web' }],
+    participants: [{ label: 'web' }], cards: newCards,
+  });
+  const before = structuredClone(doc);
+  label.evidence.verifiedRepair.changes[0].value = 'Stale edit';
+  const blocked = repairFromDiagnostics(doc, [label], context);
+  assert.equal(blocked.applied.length, 0);
+  assert.deepEqual(doc, before);
+});
+
 test('a staged second defect surfaces only after the first is repaired', () => {
   const file = miniManifest('arch-staged', 'architecture', [
     { class: 'meta-missing-output' },
@@ -227,14 +286,18 @@ test('advertised fixes repoint every reference verification rewrote', () => {
   assert.equal(receipt.rounds[0].repairs.applied[0].detail.includes('/mainPath/0'), true);
 });
 
-test('diagnostics the rules cannot map are counted as unactionable and stall the loop', () => {
-  const file = miniManifest('arch-duplicate-id', 'architecture', [{ class: 'node-duplicate-id' }]);
-  const result = run(['run', '--manifest', file, '--command', 'validate']);
+test('duplicate declarations with no verified edits stall the rules loop', () => {
+  const cases = ['arch-duplicate-id', 'seq-duplicate-id', 'df-duplicate-id', 'lc-duplicate-id', 'df-mixed-staged'];
+  const result = run(['run', '--manifest', manifest, '--command', 'validate', ...cases.flatMap(id => ['--case', id])]);
   assert.equal(result.status, 0, result.stderr || result.stdout);
-  const receipt = JSON.parse(result.stdout.split('\n')[0]);
-  assert.equal(receipt.stalled, true);
-  assert.equal(receipt.passed, false);
-  assert.equal(receipt.totals.unactionable > 0, true);
+  const receipts = result.stdout.trim().split('\n').map(line => JSON.parse(line));
+  assert.equal(receipts.length, cases.length);
+  for (const receipt of receipts) {
+    assert.equal(receipt.stalled, true, receipt.caseId);
+    assert.equal(receipt.passed, false, receipt.caseId);
+    assert.ok(receipt.totals.unactionable > 0, receipt.caseId);
+    assert.ok(receipt.rounds.every(round => round.diagnostics.every(entry => !entry.evidenceKeys.includes('verifiedRepair'))), receipt.caseId);
+  }
 });
 
 test('a header overflow is detected at the browser-check gate, where measurement is authoritative', { skip: !chromeAvailable }, () => {

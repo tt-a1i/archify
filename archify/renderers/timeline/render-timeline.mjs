@@ -35,7 +35,7 @@ import {
 } from '../shared/desktop-readability.mjs';
 
 import { sameEntry } from '../shared/path-semantics.mjs';
-import { referenceCandidates, referenceProbe, referenceSceneSize } from '../shared/reference-repair.mjs';
+import { addReferenceBundles, referenceCandidates, referenceProbe, referenceSceneSize } from '../shared/reference-repair.mjs';
 
 export function compileTimeline(tl, {
   template, sourceEvidence, qualityProfile = tl.meta?.quality_profile, discoverFixes = true,
@@ -130,18 +130,33 @@ export function compileTimeline(tl, {
         const candidates = findLaneCandidates(event.lane).filter(id => !duplicateLaneIds.has(id));
         const evidence = { lane: event.lane ?? null, lanes, candidates };
         const supportedFixes = ['Set lane to one of the declared lane ids.', 'Declare the missing lane.'];
-        if (verifyReference(candidates, index, 'lane')) {
-          const [candidate] = candidates;
-          evidence.verifiedLaneId = candidate;
-          supportedFixes.unshift(`if event "${event.id}" belongs to lane "${candidate}" in the source timeline, set /events/${index}/lane to "${candidate}"`);
-        }
         fail('timeline/unknown-lane', event.lane === undefined
           ? `Event "${event.id}" has no lane, but the timeline declares lanes.`
           : `Event "${event.id}" names lane "${event.lane}", which is not declared.`,
         { path: `/events/${index}/lane`, nodeId: event.id }, evidence, supportedFixes);
       }
     }
-    if (problems.length) throwDiagnosticProblems('Timeline validation failed', problems, { code: 'timeline/input', subject: { diagramType: 'timeline' }, diagnostics: details });
+    if (problems.length) {
+      if (discoverFixes) {
+        const missingLanes = details.filter(({ code }) => code === 'timeline/unknown-lane');
+        if (missingLanes.length) {
+          const repeated = addReferenceBundles(tl, 'lanes', missingLanes, {
+            role: 'lane', verifiedField: 'verifiedLaneId', verifyReference,
+            reference: ({ evidence }) => ({ id: evidence.lane }),
+          });
+          for (const diagnostic of missingLanes) {
+            if (repeated.has(diagnostic)) continue;
+            const { subject: { path, nodeId }, evidence, supportedFixes } = diagnostic;
+            if (verifyReference(evidence.candidates, Number(path.split('/')[2]), 'lane')) {
+              const [id] = evidence.candidates;
+              evidence.verifiedLaneId = id;
+              supportedFixes.unshift(`if event "${nodeId}" belongs to lane "${id}" in the source timeline, set ${path} to "${id}"`);
+            }
+          }
+        }
+      }
+      throwDiagnosticProblems('Timeline validation failed', problems, { code: 'timeline/input', subject: { diagramType: 'timeline' }, diagnostics: details });
+    }
   }
 
   // ---- Time zone formatting ------------------------------------------------------

@@ -3,8 +3,8 @@ import { fileURLToPath } from 'node:url';
 import { checkRenderOutputHtml } from '../../scripts/check-render-output.mjs';
 import { esc, renderDefinitions, renderSemanticSigil, textUnits } from '../shared/utils.mjs';
 import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, loadDiagramWithBrandMarks, renderDiagramHtml, renderDrilldownMark, resolveNodeDrilldowns, wrapSingleChildAnchor, writeDiagram, svgAccessibleText, svgRootAttrs } from '../shared/cli.mjs';
-import { throwDiagnosticError, throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
-import { addEndpointReferenceRepairs, endpointReferenceSearch, oneEditAway, referenceProbe } from '../shared/reference-repair.mjs';
+import { duplicateDeclarationDiagnostics, throwDiagnosticError, throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
+import { addCardBackedLabelRepair, addEndpointReferenceRepairs, addReferenceBundles, endpointReferenceSearch, oneEditAway, referenceProbe, repeatedReferenceDiagnostics } from '../shared/reference-repair.mjs';
 import { legendFootprint, measureLegend, resolveLegend, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
 import { componentFill, arrowClassMap, rectsOverlap, cleanFlowProblems, cleanCrossingProblems, cleanAmbiguousCorridorProblems, cleanBorderRunProblems, cleanRouteRhythmProblems, cleanLabelRouteClearanceProblems, cleanLabelCanvasContainmentProblems, routePointsValue, asArray, isFinitePoint, edgeLabelAccent } from '../shared/geometry.mjs';
 import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth } from '../shared/text-fit.mjs';
@@ -666,7 +666,11 @@ function evaluateSequence(sequence, { discoverFixes = false } = {}) {
       problems.push(problem);
       diagnostics.push({ severity: 'error', message: problem, ...detail });
     };
-    if (participants.size !== asArray(sequence.participants).length) problems.push('Participant ids must be unique.');
+    if (participants.size !== participantList.length) {
+      for (const detail of duplicateDeclarationDiagnostics('sequence', 'participants', participantList, () => 'Participant ids must be unique.')) {
+        report(detail.message, detail);
+      }
+    }
 
     if (layout.lifelineBottom - layout.lifelineTop < 120) {
       problems.push(`viewBox height ${viewBox[1]} leaves under 120px of timeline — set meta.viewBox[1] to at least ${layout.lifelineTop + 120 + 65}.`);
@@ -751,7 +755,7 @@ function evaluateSequence(sequence, { discoverFixes = false } = {}) {
             },
             evidence: {
               participant: message.from,
-              participantPath: `/participants/${participantOrder.get(message.from)}`,
+              participantPath: `/participants/${participantIndexById.get(message.from)}`,
               y: message.y,
               supportedMessageGeometry: 'horizontal-between-distinct-participants',
             },
@@ -1461,7 +1465,21 @@ function renderSequence(sequence) {
   const { svg, error } = result;
   if (!error) return svg;
   const diagnostics = error.archifyDiagnostics;
-  addReferenceRepairs(sequence, diagnostics, result.hasVisibleLegend);
+  const verifyReference = referenceProbe(sequence, 'messages', (candidate, options) => {
+    const { svg, error } = evaluateSequence(candidate, options);
+    if (error) throw error;
+    return { renderSvg: () => svg };
+  }, {
+    template, sourceEvidence, qualityProfile: process.env.ARCHIFY_QUALITY_PROFILE || sequence.meta?.quality_profile,
+    hasVisibleLegend: result.hasVisibleLegend,
+  });
+  addReferenceRepairs(sequence, diagnostics, verifyReference);
+  addCardBackedLabelRepair(sequence, 'participants',
+    diagnostics.filter(({ code }) => code === 'sequence/participant-label-overflow'), {
+      role: 'participant', verifyReference,
+      fits: (participant, { evidence }) => textUnits(participant.id) * 6.8 <= evidence.availableWidth
+        && minimumNodeTextWidth(participant.id, 8) <= availableNodeTextWidth(brandLabelFitWidth(participant, evidence.participantWidth)),
+    });
   const messages = asArray(sequence.messages);
   const ids = new Set(asArray(sequence.participants).map(participant => participant.id));
   if (messages.length > 0 && messages.length <= 64
@@ -1473,19 +1491,20 @@ function renderSequence(sequence) {
   throwDiagnosticError(error.message, diagnostics);
 }
 
-function addReferenceRepairs(sequence, diagnostics, hasVisibleLegend) {
+function addReferenceRepairs(sequence, diagnostics, verifyReference) {
   if (!diagnostics.some(({ code }) => code === 'sequence/unknown-endpoint' || code === 'sequence/unknown-activation-participant')) return;
   const search = endpointReferenceSearch(sequence, 'participants');
   const { ids, repairSearchSkipped } = search;
-  const verifyReference = referenceProbe(sequence, 'messages', (candidate, options) => {
-    const { svg, error } = evaluateSequence(candidate, options);
-    if (error) throw error;
-    return { renderSvg: () => svg };
-  }, { template, sourceEvidence, qualityProfile: process.env.ARCHIFY_QUALITY_PROFILE || sequence.meta?.quality_profile, hasVisibleLegend });
+  const reference = ({ code, evidence }) => ({
+    id: code === 'sequence/unknown-endpoint' ? evidence.unknownNodeId
+      : code === 'sequence/unknown-activation-participant' ? evidence.unknownParticipantId : undefined,
+    verifiedEvidence: code === 'sequence/unknown-endpoint' ? id => ({ verifiedNodeId: id }) : undefined,
+  });
+  const skipVerify = repeatedReferenceDiagnostics(diagnostics, reference);
 
   const participantOrder = new Map(ids.map((id, index) => [id, index]));
   addEndpointReferenceRepairs(diagnostics, {
-    diagramType: 'sequence', ...search, verifyReference,
+    diagramType: 'sequence', ...search, verifyReference, skipVerify,
     rank(eligible, { otherId }) {
       const anchor = participantOrder.get(otherId) ?? 0;
       return eligible.sort((a, b) => Math.abs(participantOrder.get(a) - anchor) - Math.abs(participantOrder.get(b) - anchor));
@@ -1494,6 +1513,7 @@ function addReferenceRepairs(sequence, diagnostics, hasVisibleLegend) {
   for (const diagnostic of diagnostics) {
     if (diagnostic.code !== 'sequence/unknown-activation-participant') continue;
     const { subject: { path }, evidence } = diagnostic;
+    diagnostic.supportedFixes ??= ['Check the source for the intended participant before replacing this activation reference.'];
     if (repairSearchSkipped) {
       evidence.repairSearchSkipped = repairSearchSkipped;
       continue;
@@ -1501,12 +1521,20 @@ function addReferenceRepairs(sequence, diagnostics, hasVisibleLegend) {
     const index = Number(path.split('/')[2]);
     const candidates = ids.filter(id => oneEditAway(evidence.unknownParticipantId, id));
     evidence.candidates = candidates;
+    if (candidates.length > 1) {
+      diagnostic.supportedFixes = [`Check the source to distinguish the declared ids ${candidates.map(id => JSON.stringify(id)).join(', ')}.`];
+      continue;
+    }
     const [id] = candidates;
-    if (candidates.length === 1 && verifyReference(id, (candidate, value) => { candidate.activations[index].participant = value; })) {
+    if (candidates.length === 1 && !skipVerify.has(diagnostic)
+      && verifyReference(id, (candidate, value) => { candidate.activations[index].participant = value; })) {
       evidence.verifiedParticipantId = id;
       diagnostic.supportedFixes = [`if ${JSON.stringify(id)} is the intended participant in the source, set ${path} to ${JSON.stringify(id)}`];
     }
   }
+  addReferenceBundles(sequence, 'participants', diagnostics, {
+    role: 'participant', verifiedField: 'verifiedParticipantId', verifyReference, reference,
+  });
 }
 
 function addVerifiedSchedule(sequence, diagnostics, {

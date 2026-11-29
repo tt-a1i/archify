@@ -13,8 +13,8 @@ import {
   svgRootAttrs,
   writeDiagram,
 } from '../shared/cli.mjs';
-import { throwDiagnosticProblems, withDiagnosticRecordingSuppressed, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
-import { oneEditAway } from '../shared/reference-repair.mjs';
+import { duplicateDeclarationDiagnostics, throwDiagnosticProblems, withDiagnosticRecordingSuppressed, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
+import { addReferenceBundles, oneEditAway, referenceProbe } from '../shared/reference-repair.mjs';
 import { svgPathIsOrthogonal } from '../shared/svg-path-analysis.mjs';
 import {
   meetsDesktopReadabilityFloor,
@@ -87,7 +87,8 @@ const { diagram, template, outPath, sourceEvidence } = loadDiagram({
 
 function compileErd(er, { discoverFixes = true } = {}) {
   const grid = erGridLayout(er);
-  const showcaseQuality = (process.env.ARCHIFY_QUALITY_PROFILE || er.meta?.quality_profile) === 'showcase';
+  const qualityProfile = process.env.ARCHIFY_QUALITY_PROFILE || er.meta?.quality_profile;
+  const showcaseQuality = qualityProfile === 'showcase';
   const readerMinimumTextPx = 7.5;
   const ENTITY_OVERLAP_PADDING = 0;
 
@@ -1673,6 +1674,8 @@ function compileErd(er, { discoverFixes = true } = {}) {
     const attributeDetails = [];
     const overlapDetails = [];
     const referenceDetails = [];
+    const duplicates = duplicateDeclarationDiagnostics('erd', 'entities', asArray(er.entities),
+      id => `Entity ids must be unique; "${id}" is declared twice.`);
     const finiteEntityGeometry = [...entities.values()].every(({ x, y, width, height }) => isFinitePoint(x, y, width, height));
     const canProbe = offerFixes && finiteEntityGeometry
       && measuredEntities.length <= 24 && relationships.length <= 48;
@@ -1813,11 +1816,8 @@ function compileErd(er, { discoverFixes = true } = {}) {
     const gridProblems = [];
     validateErGridPlacement({ ...er, entities: measuredEntities }, grid, bands, gridProblems);
     addGeometryProblems(gridProblems);
-    const seenEntityIds = new Set();
+    problems.push(...duplicates.map(({ message }) => message));
     for (const [entityIndex, entity] of asArray(er.entities).entries()) {
-      if (seenEntityIds.has(entity.id)) problems.push(`Entity ids must be unique; "${entity.id}" is declared twice.`);
-      seenEntityIds.add(entity.id);
-
       if (!Number.isFinite(entity.width) && entity.width !== undefined) {
         problems.push(`Entity "${entity.id}" width must be a finite number.`);
       }
@@ -1886,24 +1886,17 @@ function compileErd(er, { discoverFixes = true } = {}) {
       problems.push(message);
     }
 
-    let remainingReferenceProbes = canProbe ? 4 : 0;
+    const singleReferenceEdits = new Map();
     const addReferenceProblem = (message, originalValue, path, candidates, subject, edit) => {
       problems.push(message);
       if (probe) return;
-      const supportedFixes = [];
-      const evidence = { value: originalValue, candidates };
-      if (candidates.length === 1 && remainingReferenceProbes > 0) {
-        remainingReferenceProbes -= 1;
-        const [value] = candidates;
-        if (verifySceneEdit(candidate => edit(candidate, value))) {
-          evidence.verifiedValue = value;
-          supportedFixes.push(`set ${path} to ${JSON.stringify(value)} if confirmed by the source schema`);
-        }
-      }
-      referenceDetails.push({
+      const detail = {
         code: 'layout/constraint', severity: 'error', message,
-        subject: { diagramType: 'erd', path, ...subject }, evidence, supportedFixes,
-      });
+        subject: { diagramType: 'erd', path, ...subject },
+        evidence: { value: originalValue, candidates }, supportedFixes: [],
+      };
+      referenceDetails.push(detail);
+      singleReferenceEdits.set(detail, edit);
     };
 
     for (const [index, relationship] of relationships.entries()) {
@@ -2085,6 +2078,41 @@ function compileErd(er, { discoverFixes = true } = {}) {
       return problems.length === 0 && overflow.length === 0;
     }
     if (problems.length) {
+      if (canProbe && referenceDetails.length) {
+        let baselineGeometry;
+        let remainingReferenceProbes = 4;
+        const verifyReference = referenceProbe(er, 'relationships', (diagram, options) => {
+          const candidate = compileErd(diagram, options);
+          if (candidate.repairSceneFits(baselineGeometry ??= relationshipRepairGeometry(relationshipPlan))) return candidate;
+        }, { template, sourceEvidence, qualityProfile, hasVisibleLegend: erLegendEntries.length > 0 });
+        const repeated = addReferenceBundles(er, 'entities', referenceDetails, {
+          role: 'entity', verifiedField: 'verifiedTarget',
+          verifyReference: (...args) => {
+            if (!remainingReferenceProbes) return false;
+            remainingReferenceProbes -= 1;
+            return verifyReference(...args);
+          },
+          reference: ({ subject, evidence }) => {
+            if (subject.attributeIndex === undefined) {
+              return { id: evidence.value, verifiedEvidence: id => ({ verifiedValue: id }) };
+            }
+            const [id, column, ...rest] = evidence.value.split('.');
+            if (!column || rest.length) return undefined;
+            const suffix = `.${column}`;
+            return { id, suffix, verifiedEvidence: id => ({ verifiedValue: id + suffix }) };
+          },
+        });
+        for (const [detail, edit] of singleReferenceEdits) {
+          const { subject: { path }, evidence, supportedFixes } = detail;
+          if (repeated.has(detail) || evidence.candidates.length !== 1 || remainingReferenceProbes <= 0) continue;
+          remainingReferenceProbes -= 1;
+          const [value] = evidence.candidates;
+          if (verifySceneEdit(candidate => edit(candidate, value))) {
+            evidence.verifiedValue = value;
+            supportedFixes.push(`set ${path} to ${JSON.stringify(value)} if confirmed by the source schema`);
+          }
+        }
+      }
       const gridPatch = canProbe && bandGridRepair(scene, domainDetails);
       if (gridPatch) {
         const fix = er.layout
@@ -2098,7 +2126,7 @@ function compileErd(er, { discoverFixes = true } = {}) {
       throwDiagnosticProblems('Entity-relationship layout validation failed', problems, {
         code: 'layout/constraint',
         subject: { diagramType: 'erd' },
-        diagnostics: [...headerDetails, ...domainDetails, ...portSpacingDetails, ...attributeDetails, ...overlapDetails, ...referenceDetails],
+        diagnostics: [...duplicates, ...headerDetails, ...domainDetails, ...portSpacingDetails, ...attributeDetails, ...overlapDetails, ...referenceDetails],
       });
     }
   }

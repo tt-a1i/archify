@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { esc, renderDefinitions, renderSemanticSigil, textUnits, SEMANTIC_SIGIL_FOOTPRINT, SOURCE_BADGE_FOOTPRINT } from '../shared/utils.mjs';
 import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, loadDiagramWithBrandMarks, renderDrilldownMark, resolveNodeDrilldowns, wrapSingleChildAnchor, writeDiagram, svgAccessibleText, svgRootAttrs } from '../shared/cli.mjs';
 import { throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
-import { addEndpointReferenceRepairs, endpointReferenceSearch, oneEditAway, referenceProbe } from '../shared/reference-repair.mjs';
+import { addCardBackedLabelRepair, addEndpointReferenceRepairs, addReferenceBundles, endpointReferenceSearch, oneEditAway, referenceProbe, repeatedReferenceDiagnostics } from '../shared/reference-repair.mjs';
 import { legendFootprint, resolveLegend, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
 import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth, nodeLabelLayout, nodeTextFit } from '../shared/text-fit.mjs';
 import { brandLabelFitWidth, brandMarkFor, brandMetadataFor, brandTopRailProblem, renderBrandMark } from '../shared/brand-marks.mjs';
@@ -1204,17 +1204,31 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
       }
     });
     if (problems.length) {
-      if (discoverFixes) addReferenceRepairs(diagnostics);
+      if (discoverFixes) {
+        const verifyReference = referenceProbe(lifecycle, 'transitions', compileLifecycle,
+          { template, sourceEvidence, qualityProfile });
+        addReferenceRepairs(diagnostics, verifyReference);
+        addCardBackedLabelRepair(lifecycle, 'states', diagnostics.filter(({ code, subject }) =>
+          code === 'lifecycle/state-text-too-long' && subject.path.endsWith('/label')), {
+          role: 'state', verifyReference,
+          fits: state => minimumNodeTextWidth(state.id, TEXT.labelMinimum)
+            <= availableNodeTextWidth(STATE_MAX_W) - (brandMarkFor(state) ? 26 : 0),
+        });
+      }
       throwDiagnosticProblems('Lifecycle validation failed', problems, { subject: { diagramType: 'lifecycle' }, diagnostics });
     }
   }
 
-  function addReferenceRepairs(diagnostics) {
+  function addReferenceRepairs(diagnostics, verifyReference) {
     if (!diagnostics.some(({ code }) => code === 'lifecycle/unknown-endpoint' || code === 'lifecycle/unknown-main-path-state')) return;
     const search = endpointReferenceSearch(lifecycle, 'states');
     const { ids, repairSearchSkipped } = search;
-    const verifyReference = referenceProbe(lifecycle, 'transitions', compileLifecycle,
-      { template, sourceEvidence, qualityProfile });
+    const reference = ({ code, evidence }) => ({
+      id: code === 'lifecycle/unknown-endpoint' ? evidence.unknownNodeId
+        : code === 'lifecycle/unknown-main-path-state' ? evidence.unknownStateId : undefined,
+      verifiedEvidence: code === 'lifecycle/unknown-endpoint' ? id => ({ verifiedNodeId: id }) : undefined,
+    });
+    const skipVerify = repeatedReferenceDiagnostics(diagnostics, reference);
     for (const diagnostic of diagnostics) {
       if (diagnostic.code !== 'lifecycle/unknown-main-path-state') continue;
       const { subject: { path }, evidence, supportedFixes } = diagnostic;
@@ -1225,19 +1239,27 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
       const index = Number(path.split('/').at(-1));
       const candidates = ids.filter(id => !spineIndex.has(id) && oneEditAway(evidence.unknownStateId, id));
       evidence.candidates = candidates;
+      if (candidates.length > 1) {
+        supportedFixes.unshift(`Check the source to distinguish the declared ids ${candidates.map(id => JSON.stringify(id)).join(', ')}.`);
+        continue;
+      }
       const [id] = candidates;
-      if (candidates.length === 1 && verifyReference(id, (candidate, value) => { candidate.mainPath[index] = value; })) {
+      if (candidates.length === 1 && !skipVerify.has(diagnostic)
+        && verifyReference(id, (candidate, value) => { candidate.mainPath[index] = value; })) {
         evidence.verifiedStateId = id;
         supportedFixes.unshift(`if ${JSON.stringify(id)} is the intended main-path state in the source, set ${path} to ${JSON.stringify(id)}`);
       }
     }
     addEndpointReferenceRepairs(diagnostics, {
-      diagramType: 'lifecycle', ...search, verifyReference, allowSelfEdges: true,
+      diagramType: 'lifecycle', ...search, verifyReference, allowSelfEdges: true, skipVerify,
       rank(eligible, { field, otherId }) {
         const pathIndex = spineIndex.get(otherId);
         const adjacent = pathIndex === undefined ? undefined : mainPath[pathIndex + (field === 'from' ? -1 : 1)];
         return eligible.sort((a, b) => Number(b === adjacent) - Number(a === adjacent));
       },
+    });
+    addReferenceBundles(lifecycle, 'states', diagnostics, {
+      role: 'state', verifiedField: 'verifiedStateId', verifyReference, reference,
     });
   }
 

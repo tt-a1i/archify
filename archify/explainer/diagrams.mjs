@@ -492,10 +492,23 @@ function rebaseEditOperands(fix, rebase, editable) {
   return rewritten + fix.slice(cursor);
 }
 
-function repairInstruction(fix, changes, rebased) {
+function repairInstruction(fix, { kind, changes }, rebased) {
   // Match the entire generated operand list, including values and separators.
   // This preserves the original condition and prose after the list.
   const edit = ({ op, path, value }) => op === 'remove' ? `remove ${path}` : `set ${path} to ${JSON.stringify(value)}`;
+  const jointCondition = kind === 'optional-reference-bundle'
+    ? /^If "(?:[^"\\]|\\.)*" is the intended [^,]+ in the source, /u
+    : kind === 'optional-card-backed-label'
+      ? /^If showing "(?:[^"\\]|\\.)*" on the (?:participant|state) with the full label in a detail card is acceptable, /u
+      : undefined;
+  const condition = jointCondition && fix.match(jointCondition)?.[0];
+  if (condition) {
+    const jointEdit = change => change.op === 'add'
+      ? `add ${JSON.stringify(change.value)} at ${change.path}` : edit(change);
+    const prefix = condition + 'apply these edits together: ';
+    const list = prefix + changes.map(jointEdit).join(', ');
+    if (fix.startsWith(list)) return rebased ? prefix + rebased.map(jointEdit).join(', ') + fix.slice(list.length) : null;
+  }
   const paths = list => list.map(({ path }) => path).join(', ');
   const formats = [
     [/^If (?:the authored rows|the listed positions, label anchors, and loop sides) are flexible, apply these edits together: /u,
@@ -512,6 +525,7 @@ function repairInstruction(fix, changes, rebased) {
     if (fix.startsWith(list)) return rebased ? start + operands(rebased) + fix.slice(list.length) : null;
   }
   const longRepair = [
+    ...(condition ? [[condition, 'apply all changes in evidence.verifiedRepair together.']] : []),
     ['if message and region y coordinates are flexible, ', 'run validate sequence <input> --json and apply all changes in evidence.verifiedRepair together'],
     ['If the listed positions, label anchors, and loop sides are flexible, ', 'run `validate architecture <input> --quality showcase --json` and apply the edits in evidence.verifiedRepair together'],
     ['if node columns and row offsets are flexible, ', 'apply the complete optional-node-placement changes in evidence.verifiedRepair together'],
@@ -526,16 +540,23 @@ export function inlineDiagramDiagnostic(entry, blockPointer, original, rendered 
   const nativePath = entry.subject?.path;
   const rebase = pointer => inlineSpecPointer(blockPointer, pointer);
   const repair = entry.evidence?.verifiedRepair;
+  const repairAt = entry.evidence?.verifiedRepairAt;
   const editable = pointer => !targetsSyntheticField(pointer, original, rendered);
+  const verifiedRepairAt = typeof repairAt === 'string' && /^\/(?:[^~]|~[01])*$/u.test(repairAt) && editable(repairAt)
+    ? rebase(repairAt) : undefined;
   let verifiedRepair;
   if (repair?.changes?.length && repair.changes.every(change =>
     typeof change.path === 'string' && /^\/(?:[^~]|~[01])*$/u.test(change.path) && editable(change.path))) {
     verifiedRepair = structuredClone(repair);
     for (const change of verifiedRepair.changes) change.path = rebase(change.path);
   }
+  const siblingSuffix = repairAt ? `, apply the verifiedRepair bundle on ${repairAt} together.` : undefined;
   const supportedFixes = (entry.supportedFixes || []).flatMap(fix => {
-    const list = repair?.changes?.length ? repairInstruction(fix, repair.changes, verifiedRepair?.changes) : undefined;
+    const list = repair?.changes?.length ? repairInstruction(fix, repair, verifiedRepair?.changes) : undefined;
     if (list !== undefined) return list === null ? [] : [list];
+    if (siblingSuffix && fix.endsWith(siblingSuffix)) {
+      return verifiedRepairAt ? [fix.slice(0, -siblingSuffix.length) + `, apply the verifiedRepair bundle on ${verifiedRepairAt} together.`] : [];
+    }
     if (nativePath && ((entry.code === 'schema/type' && fix === `use ${JSON.stringify(entry.evidence?.type)} at ${nativePath}`)
       || (entry.code === 'schema/false schema' && fix === `remove unsupported value at ${nativePath}`))) {
       return editable(nativePath) ? [fix.slice(0, -nativePath.length) + rebase(nativePath)] : [];
@@ -543,7 +564,7 @@ export function inlineDiagramDiagnostic(entry, blockPointer, original, rendered 
     const instruction = rebaseEditOperands(fix, rebase, editable);
     return instruction === null ? [] : [instruction];
   });
-  return { pointer: rebase(nativePath), verifiedRepair, supportedFixes };
+  return { pointer: rebase(nativePath), verifiedRepair, verifiedRepairAt, supportedFixes };
 }
 
 function authoredDiagnostic(context, entry, reason) {
@@ -552,7 +573,7 @@ function authoredDiagnostic(context, entry, reason) {
   const nativePath = entry.subject?.path || '/';
   const evidence = { reason, example: `Use a valid native ${context.diagramType || 'diagram'} JSON specification.`, native: entry };
   if (context.frozenPanel || context.external?.editable === false) {
-    const { verifiedRepair, ...nativeEvidence } = entry.evidence || {};
+    const { verifiedRepair, verifiedRepairAt, ...nativeEvidence } = entry.evidence || {};
     evidence.native = { ...entry, evidence: nativeEvidence, supportedFixes: [] };
   }
   if (context.external?.editable === false) evidence.retainedSource = { path: context.external.path, editable: false };
@@ -581,6 +602,7 @@ function authoredDiagnostic(context, entry, reason) {
     if (editable) {
       target = { ...identity, component: 'diagram', ...(context.panelId ? { panelId: context.panelId } : {}), input: path, path: nativePath };
       if (entry.evidence?.verifiedRepair) evidence.verifiedRepair = structuredClone(entry.evidence.verifiedRepair);
+      if (entry.evidence?.verifiedRepairAt) evidence.verifiedRepairAt = entry.evidence.verifiedRepairAt;
       supportedFixes = entry.supportedFixes;
     } else {
       target = subject(context, sourcePointer, identity);
@@ -590,6 +612,7 @@ function authoredDiagnostic(context, entry, reason) {
     const inline = inlineDiagramDiagnostic(entry, blockPointer, context.original || {}, context.rendered);
     target = subject(context, inline.pointer, identity);
     if (inline.verifiedRepair) evidence.verifiedRepair = inline.verifiedRepair;
+    if (inline.verifiedRepairAt) evidence.verifiedRepairAt = inline.verifiedRepairAt;
     supportedFixes = inline.supportedFixes;
   }
   const assembledPointer = context.blockContext?.assembledPointer || context.assembledPointer;

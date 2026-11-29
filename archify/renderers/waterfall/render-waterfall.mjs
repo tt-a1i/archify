@@ -29,7 +29,7 @@ import {
 } from '../shared/desktop-readability.mjs';
 
 import { sameEntry } from '../shared/path-semantics.mjs';
-import { parentCandidates, referenceProbe, referenceSceneSize } from '../shared/reference-repair.mjs';
+import { addReferenceBundles, parentCandidates, referenceProbe, referenceSceneSize } from '../shared/reference-repair.mjs';
 
 export function compileWaterfall(wf, {
   template, sourceEvidence, qualityProfile = wf.meta?.quality_profile, discoverFixes = true,
@@ -98,11 +98,6 @@ export function compileWaterfall(wf, {
       const candidates = findParentCandidates(span);
       const evidence = { parent: span.parent, candidates };
       const supportedFixes = ['Check the trace and name its declared parent span.'];
-      if (verifyReference(candidates, index, 'parent')) {
-        const [candidate] = candidates;
-        evidence.verifiedParentId = candidate;
-        supportedFixes.unshift(`if span "${candidate}" is the recorded parent in the trace, set /spans/${index}/parent to "${candidate}"`);
-      }
       fail('waterfall/missing-parent', `Span "${span.id}" names parent "${span.parent}", which is not declared.`,
         { path: `/spans/${index}/parent`, nodeId: span.id }, evidence, supportedFixes);
     }
@@ -126,7 +121,25 @@ export function compileWaterfall(wf, {
       }
     }
   }
-  if (problems.length) throwDiagnosticProblems('Waterfall validation failed', problems, { code: 'waterfall/input', subject: { diagramType: 'waterfall' }, diagnostics: details });
+  if (problems.length) {
+    if (discoverFixes) {
+      const missingParents = details.filter(({ code }) => code === 'waterfall/missing-parent');
+      const repeated = addReferenceBundles(wf, 'spans', missingParents, {
+        role: 'parent span', verifiedField: 'verifiedParentId', verifyReference,
+        reference: ({ evidence }) => ({ id: evidence.parent }),
+      });
+      for (const diagnostic of missingParents) {
+        if (repeated.has(diagnostic)) continue;
+        const { subject: { path }, evidence, supportedFixes } = diagnostic;
+        if (verifyReference(evidence.candidates, Number(path.split('/')[2]), 'parent')) {
+          const [id] = evidence.candidates;
+          evidence.verifiedParentId = id;
+          supportedFixes.unshift(`if span "${id}" is the recorded parent in the trace, set ${path} to "${id}"`);
+        }
+      }
+    }
+    throwDiagnosticProblems('Waterfall validation failed', problems, { code: 'waterfall/input', subject: { diagramType: 'waterfall' }, diagnostics: details });
+  }
 
   // ---- Timing model --------------------------------------------------------------
   const recordedEnd = (span) => (Number.isFinite(span.end) ? span.end : Number.isFinite(span.duration) ? span.start + span.duration : null);

@@ -453,6 +453,58 @@ test('a long sequence schedule repair can be applied from the flat Explainer rec
   assert.equal(retried.diagrams.sequence.checks.check.ok, true);
 });
 
+test('inline Explainer rebases joint reference repairs and lossless label repairs', async () => {
+  for (const [type, kind, long, target, typo] of [
+    ['sequence', 'optional-reference-bundle', false, 'web', 'weeb'],
+    ['sequence', 'optional-reference-bundle', true, 'api', 'aip'],
+    ['sequence', 'optional-card-backed-label', false],
+    ['sequence', 'optional-card-backed-label', true],
+    ['lifecycle', 'optional-card-backed-label', false],
+  ]) {
+    const fixture = type === 'lifecycle' ? 'deployment-release.lifecycle' : 'cache-miss-request.sequence';
+    const spec = JSON.parse(fs.readFileSync(new URL(`../archify/examples/${fixture}.json`, import.meta.url), 'utf8'));
+    if (target) {
+      for (const message of spec.messages) {
+        for (const field of ['from', 'to']) if (message[field] === target) message[field] = typo;
+      }
+      for (const activation of spec.activations) if (activation.participant === target) activation.participant = typo;
+    } else {
+      if (type === 'lifecycle') delete spec.cards;
+      for (const node of (spec.participants ?? spec.states).slice(0, long ? 5 : 1)) {
+        node.label = `Details for "${node.id}", including literal set /cards/0 to "example". `.repeat(7);
+      }
+    }
+    const document = documentOf([blockOf(type, spec)]);
+    const prefix = '/panels/0/blocks/0/spec';
+    let repair;
+    await assert.rejects(prepareExplainerDiagrams(document), error => {
+      const issue = error.archifyDiagnostics.find(entry => entry.evidence.verifiedRepair?.kind === kind);
+      assert.ok(issue, JSON.stringify(error.archifyDiagnostics));
+      repair = issue.evidence.verifiedRepair;
+      const siblings = error.archifyDiagnostics.filter(entry => entry.evidence.verifiedRepairAt !== undefined);
+      for (const sibling of siblings) {
+        assert.equal(sibling.evidence.verifiedRepairAt, issue.subject.path);
+        assert.match(sibling.supportedFixes[0], new RegExp(`apply the verifiedRepair bundle on ${issue.subject.path} together`));
+      }
+      const native = issue.evidence.native.evidence.verifiedRepair;
+      assert.equal(repair.changes.length > 8, long);
+      assert.deepEqual(repair.changes, native.changes.map(change => ({ ...change, path: prefix + change.path })));
+      const [fix] = issue.supportedFixes;
+      if (long) {
+        assert.match(fix, /evidence\.verifiedRepair from this Explainer diagnostic receipt.*rerun Explainer validation or delivery/u);
+        assert.doesNotMatch(fix, /set \/(?:messages|participants)/u);
+      } else {
+        for (const { path } of repair.changes) assert.ok(fix.includes(path), path);
+        if (!target) assert.match(fix, /literal set \/cards\/0 to/u);
+      }
+      return true;
+    });
+    const edited = applyNativeChanges(document, repair.changes);
+    const retried = await prepareExplainerDiagrams(edited);
+    assert.equal(retried.diagrams[type].checks.check.ok, true);
+  }
+});
+
 test('diagram preparation reports invalid authored metadata before applying render overrides', async () => {
   const spec = { schema_version: 1, diagram_type: 'tree', meta: { title: 'Hierarchy', output: 7 }, nodes: [{ id: 'root', label: 'Root' }] };
   await assert.rejects(prepareExplainerDiagrams(documentOf([blockOf('tree', spec)])), error => {

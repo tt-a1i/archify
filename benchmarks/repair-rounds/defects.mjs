@@ -77,7 +77,12 @@ export const DEFECTS = {
   },
   'node-long-label': {
     appliesTo: ALL_TYPES,
-    expectedCodes: { architecture: ['architecture/component-label-overflow'], default: ['layout/constraint'] },
+    expectedCodes: {
+      architecture: ['architecture/component-label-overflow'],
+      sequence: ['sequence/participant-label-overflow'],
+      lifecycle: ['lifecycle/state-text-too-long'],
+      default: ['layout/constraint'],
+    },
     inject(doc, { type, nodeIndex } = {}) {
       const nodes = doc[COLLECTIONS[type].nodes];
       const node = nodeAt(doc, type, nodeIndex);

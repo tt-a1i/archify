@@ -5,8 +5,8 @@ import { esc, renderDefinitions, renderSemanticSigil, textUnits } from '../share
 import { NODE_CARD_ATTR, nodeCardStyle } from '../shared/node-card-style.mjs';
 import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, loadDiagramWithBrandMarks, renderDiagramHtml, renderDrilldownMark, resolveNodeDrilldowns, wrapSingleChildAnchor, writeDiagram, svgAccessibleText, svgRootAttrs } from '../shared/cli.mjs';
 import { componentBox, boundaryBox, connectionPath } from '../shared/layout-report.mjs';
-import { recordDiagnostic, rendererFailure, throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
-import { addEndpointReferenceRepairs, endpointReferenceSearch, oneEditAway, referenceProbe } from '../shared/reference-repair.mjs';
+import { duplicateDeclarationDiagnostics, recordDiagnostic, rendererFailure, throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
+import { addEndpointReferenceRepairs, addReferenceBundles, endpointReferenceSearch, oneEditAway, referenceProbe, repeatedReferenceDiagnostics } from '../shared/reference-repair.mjs';
 import { svgPathIsOrthogonal } from '../shared/svg-path-analysis.mjs';
 import { legendFootprint, measureLegend, relationshipLegendObstacles, resolveLegend, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
 import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth, nodeTextFit } from '../shared/text-fit.mjs';
@@ -2453,7 +2453,11 @@ function compileArchitecture(arch, { discoverFixes = true } = {}) {
     if (resolvedBoundaryTitles.readabilityProblem) {
       problems.push(resolvedBoundaryTitles.readabilityProblem);
     }
-    if (components.size !== asArray(arch.components).length) problems.push('Component ids must be unique.');
+    if (components.size !== asArray(arch.components).length) {
+      const duplicates = duplicateDeclarationDiagnostics('architecture', 'components', arch.components, () => 'Component ids must be unique.');
+      diagnostics.push(...duplicates);
+      problems.push(...duplicates.map(({ message }) => message));
+    }
     if (grid) {
       validateGridPlacement(arch, grid, problems);
     }
@@ -4056,8 +4060,14 @@ function addReferenceRepairs(diagnostics) {
     hasVisibleLegend: !repairSearchSkipped && ids.length > 0 && compiled.hasVisibleLegend(),
     baselineLabelGeometry: compiled.referenceLabelGeometry,
   });
+  const reference = ({ code, evidence }) => ({
+    id: code === 'architecture/unknown-endpoint' ? evidence.unknownNodeId
+      : code === 'architecture/unknown-boundary-member' ? evidence.unknownComponentId : undefined,
+    verifiedEvidence: code === 'architecture/unknown-endpoint' ? id => ({ verifiedNodeId: id }) : undefined,
+  });
+  const skipVerify = repeatedReferenceDiagnostics(diagnostics, reference);
   addEndpointReferenceRepairs(diagnostics, {
-    diagramType: 'architecture', ...search, verifyReference, allowSelfEdges: true,
+    diagramType: 'architecture', ...search, verifyReference, allowSelfEdges: true, skipVerify,
     rank(eligible, { index, otherId }) {
       if (!eligible.length) return eligible;
       const neighbors = new Set();
@@ -4082,6 +4092,7 @@ function addReferenceRepairs(diagnostics) {
   for (const diagnostic of diagnostics) {
     if (diagnostic.code !== 'architecture/unknown-boundary-member') continue;
     const { subject: { boundary, path }, evidence } = diagnostic;
+    diagnostic.supportedFixes ??= ['Check the source for the intended component before replacing this boundary member.'];
     if (repairSearchSkipped) {
       evidence.repairSearchSkipped = repairSearchSkipped;
       continue;
@@ -4090,14 +4101,27 @@ function addReferenceRepairs(diagnostics) {
     const { wraps } = arch.boundaries[boundaryIndex];
     const candidates = ids.filter(id => !wraps.includes(id) && oneEditAway(evidence.unknownComponentId, id));
     evidence.candidates = candidates;
+    if (candidates.length > 1) {
+      diagnostic.supportedFixes = [`Check the source to distinguish the declared ids ${candidates.map(id => JSON.stringify(id)).join(', ')}.`];
+      continue;
+    }
     const [id] = candidates;
-    if (candidates.length === 1 && verifyReference(id, (candidate, value) => {
+    if (candidates.length === 1 && !skipVerify.has(diagnostic) && verifyReference(id, (candidate, value) => {
       candidate.boundaries[boundaryIndex].wraps[wrapIndex] = value;
     })) {
       evidence.verifiedComponentId = id;
       diagnostic.supportedFixes = [`if ${JSON.stringify(id)} belongs in boundary ${JSON.stringify(boundary)} in the source, set ${path} to ${JSON.stringify(id)}`];
     }
   }
+  addReferenceBundles(arch, 'components', diagnostics, {
+    role: 'component', verifiedField: 'verifiedComponentId', verifyReference, reference,
+    valid: (candidate, changes) => changes.every(({ path }) => {
+      const [, collection, index] = path.split('/');
+      if (collection !== 'boundaries') return true;
+      const { wraps } = candidate.boundaries[index];
+      return new Set(wraps).size === wraps.length;
+    }),
+  });
 }
 
 function validateWithRepairs() {

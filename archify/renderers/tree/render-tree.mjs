@@ -20,7 +20,7 @@ import { changeEdgeAttrs, changeLegendEntries, changeNodeAttrs, changeReviewFor,
 import { asArray, roundedPath, routePointsValue } from '../shared/geometry.mjs';
 
 import { sameEntry } from '../shared/path-semantics.mjs';
-import { parentCandidates, referenceProbe, referenceSceneSize } from '../shared/reference-repair.mjs';
+import { addReferenceBundles, parentCandidates, referenceProbe, referenceSceneSize } from '../shared/reference-repair.mjs';
 
 export function compileTree(tree, {
   template, sourceEvidence, qualityProfile = tree.meta?.quality_profile, discoverFixes = true,
@@ -80,11 +80,6 @@ export function compileTree(tree, {
         const candidates = findParentCandidates(node);
         const evidence = { parent: node.parent, candidates };
         const supportedFixes = ['Check the source hierarchy and name its declared parent.'];
-        if (verifyReference(candidates, index, 'parent')) {
-          const [candidate] = candidates;
-          evidence.verifiedParentId = candidate;
-          supportedFixes.unshift(`if "${candidate}" is the intended parent in the source hierarchy, set /nodes/${index}/parent to "${candidate}"`);
-        }
         fail('tree/missing-parent', `Node "${node.id}" names parent "${node.parent}", which is not declared.`,
           { path: `/nodes/${index}/parent`, nodeId: node.id }, evidence, supportedFixes);
       }
@@ -120,6 +115,22 @@ export function compileTree(tree, {
         ['Check the source hierarchy and correct the parent of the affected cycle member.']);
     }
     if (problems.length) {
+      if (discoverFixes) {
+        const missingParents = details.filter(({ code }) => code === 'tree/missing-parent');
+        const repeated = addReferenceBundles(tree, 'nodes', missingParents, {
+          role: 'parent', verifiedField: 'verifiedParentId', verifyReference,
+          reference: ({ evidence }) => ({ id: evidence.parent }),
+        });
+        for (const diagnostic of missingParents) {
+          if (repeated.has(diagnostic)) continue;
+          const { subject: { path }, evidence, supportedFixes } = diagnostic;
+          if (verifyReference(evidence.candidates, Number(path.split('/')[2]), 'parent')) {
+            const [id] = evidence.candidates;
+            evidence.verifiedParentId = id;
+            supportedFixes.unshift(`if "${id}" is the intended parent in the source hierarchy, set ${path} to "${id}"`);
+          }
+        }
+      }
       throwDiagnosticProblems('Tree structure validation failed', problems, { code: 'tree/structure', subject: { diagramType: 'tree' }, diagnostics: details });
     }
     return { byId, root: roots[0] };

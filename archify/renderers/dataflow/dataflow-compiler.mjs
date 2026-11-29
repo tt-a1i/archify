@@ -1,7 +1,7 @@
 import { esc, renderDefinitions, renderSemanticSigil, textUnits } from '../shared/utils.mjs';
 import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, renderDrilldownMark, resolveNodeDrilldowns, wrapSingleChildAnchor, svgAccessibleText, svgRootAttrs } from '../shared/cli.mjs';
-import { throwDiagnosticProblems, withIsolatedDiagnosticRecording, rendererFailure } from '../shared/diagnostics.mjs';
-import { addEndpointReferenceRepairs, endpointReferenceSearch, referenceProbe } from '../shared/reference-repair.mjs';
+import { duplicateDeclarationDiagnostics, throwDiagnosticProblems, withIsolatedDiagnosticRecording, rendererFailure } from '../shared/diagnostics.mjs';
+import { addEndpointReferenceRepairs, addReferenceBundles, endpointReferenceSearch, referenceProbe, repeatedReferenceDiagnostics } from '../shared/reference-repair.mjs';
 import { resolveLegend, renderLegend as renderResolvedLegend, legendFootprint, measureLegend } from '../shared/legend.mjs';
 import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth, nodeLabelLayout } from '../shared/text-fit.mjs';
 import { brandLabelFitWidth, brandMarkFor, brandMetadataFor, measureBrandTopRailProblem, renderBrandMark } from '../shared/brand-marks.mjs';
@@ -154,13 +154,18 @@ function addReferenceRepairs(error, { dataflow, template, sourceEvidence, qualit
     template, sourceEvidence, qualityProfile, hasVisibleLegend: error.visibleLegend,
     baselineLabelGeometry: error.referenceLabelGeometry,
   });
+  const reference = ({ code, evidence }) => code === 'dataflow/unknown-endpoint' && { id: evidence.unknownNodeId };
+  const skipVerify = repeatedReferenceDiagnostics(diagnostics, reference);
   addEndpointReferenceRepairs(diagnostics, {
-    diagramType: 'dataflow', ...search, verifyReference, allowSelfEdges: true,
+    diagramType: 'dataflow', ...search, verifyReference, allowSelfEdges: true, skipVerify,
     rank(eligible, { field, otherId }) {
       const anchorStage = stageById.get(otherId);
       const delta = id => anchorStage === undefined ? 0 : (stageById.get(id) - anchorStage) * (field === 'to' ? 1 : -1);
       return eligible.sort((a, b) => Number(delta(b) > 0) - Number(delta(a) > 0) || delta(a) - delta(b));
     },
+  });
+  addReferenceBundles(dataflow, 'nodes', diagnostics, {
+    role: 'node', verifiedField: 'verifiedNodeId', verifyReference, reference,
   });
 }
 
@@ -493,7 +498,11 @@ function compileAtRows({ dataflow, template, sourceEvidence, qualityProfile, dis
     function validateDataflow() {
       const problems = [];
       const diagnostics = [];
-      if (nodes.size !== asArray(dataflow.nodes).length) problems.push('Node ids must be unique.');
+      if (nodes.size !== asArray(dataflow.nodes).length) {
+        const duplicates = duplicateDeclarationDiagnostics('dataflow', 'nodes', dataflow.nodes, () => 'Node ids must be unique.');
+        diagnostics.push(...duplicates);
+        problems.push(...duplicates.map(({ message }) => message));
+      }
 
       const stageCount = asArray(dataflow.stages).length;
       for (const node of nodes.values()) {

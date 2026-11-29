@@ -78,6 +78,24 @@ export function throwDiagnosticError(message, diagnostics) {
   throw error;
 }
 
+export function duplicateDeclarationDiagnostics(diagramType, collection, declarations, messageForId) {
+  const firstIndices = new Map();
+  const diagnostics = [];
+  for (const [index, { id }] of declarations.entries()) {
+    if (firstIndices.has(id)) {
+      const path = `/${collection}/${index}/id`;
+      diagnostics.push({
+        code: 'layout/constraint', severity: 'error', message: messageForId(id),
+        subject: { diagramType, path },
+        evidence: { duplicateId: id, firstPath: `/${collection}/${firstIndices.get(id)}/id`, duplicatePath: path },
+      });
+    } else {
+      firstIndices.set(id, index);
+    }
+  }
+  return diagnostics;
+}
+
 export function throwDiagnosticProblems(prefix, problems, { code = 'layout/constraint', subject = {}, diagnostics: details = [] } = {}) {
   const messages = (problems || []).map((problem) => String(problem));
   // Consume matching details in emission order: repeated messages map to

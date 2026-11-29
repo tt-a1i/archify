@@ -106,14 +106,18 @@ export function referenceProbe(diagram, collection, compile, options) {
     probes++;
     return withIsolatedDiagnosticRecording(() => {
       const candidate = cloneDiagramWithBrandMarks(diagram);
-      if (customEdit) indexOrMutate(candidate, value);
-      else candidate[collection][indexOrMutate][field] = value;
+      if (customEdit) {
+        if (indexOrMutate(candidate, value) === false) return false;
+      } else {
+        candidate[collection][indexOrMutate][field] = value;
+      }
       const diagramType = candidate.diagram_type;
       try {
         validateSchema(diagramType, candidate);
         validateCrossCollectionContracts(diagramType, candidate);
         validateEngineeringProfile(diagramType, candidate);
         const compiled = compile(candidate, { ...options, discoverFixes: false });
+        if (!compiled) return false;
         if (baselineLabelGeometry && !referenceLabelsPreserved(authoredLabels,
           baselineLabels ??= baselineLabelGeometry(), compiled.referenceLabelGeometry())) return false;
         const svg = compiled.renderSvg();
@@ -133,12 +137,156 @@ export function referenceProbe(diagram, collection, compile, options) {
   };
 }
 
+function applyRepairChanges(candidate, changes) {
+  for (const { path, value } of changes) {
+    const parts = path.slice(1).split('/');
+    const field = parts.pop();
+    const target = parts.reduce((entry, key) => entry[key], candidate);
+    target[field] = value;
+  }
+}
+
+function repairInstruction(condition, changes) {
+  if (changes.length > 8) return `${condition}apply all changes in evidence.verifiedRepair together.`;
+  const edits = changes.map(({ op, path, value }) => op === 'add'
+    ? `add ${JSON.stringify(value)} at ${path}`
+    : `set ${path} to ${JSON.stringify(value)}`);
+  return `${condition}apply these edits together: ${edits.join(', ')}.`;
+}
+
+function compareAuthoredPointers(diagram, left, right) {
+  const leftParts = left.slice(1).split('/');
+  const rightParts = right.slice(1).split('/');
+  let owner = diagram;
+  for (const [index, key] of leftParts.entries()) {
+    const other = rightParts[index];
+    if (key !== other) {
+      if (Array.isArray(owner)) return Number(key) - Number(other);
+      const keys = Object.keys(owner);
+      return keys.indexOf(key) - keys.indexOf(other);
+    }
+    owner = owner[key];
+  }
+  return 0;
+}
+
+export function repeatedReferenceDiagnostics(diagnostics, reference) {
+  const byMissingId = new Map();
+  for (const diagnostic of diagnostics) {
+    const id = reference(diagnostic)?.id;
+    if (typeof id !== 'string' || !id) continue;
+    if (!byMissingId.has(id)) byMissingId.set(id, new Map());
+    byMissingId.get(id).set(diagnostic.subject.path, diagnostic);
+  }
+  const repeated = new Set();
+  for (const sites of byMissingId.values()) {
+    if (sites.size >= 2) for (const diagnostic of sites.values()) repeated.add(diagnostic);
+  }
+  return repeated;
+}
+
+export function addReferenceBundles(diagram, collection, diagnostics, {
+  reference, role, verifiedField, verifyReference, valid,
+}) {
+  const repeated = new Set();
+  const declared = diagram[collection] ?? [];
+  if (!diagnostics.length || !declared.length || referenceSceneSize(diagram) > REPAIR_LIMIT) return repeated;
+  const ids = new Set(declared.map(({ id }) => id));
+  if (declared.length !== ids.size) return repeated;
+
+  const byMissingId = new Map();
+  for (const diagnostic of diagnostics) {
+    const site = reference(diagnostic);
+    if (!site || typeof site.id !== 'string' || !site.id || ids.has(site.id)) continue;
+    if (!byMissingId.has(site.id)) byMissingId.set(site.id, new Map());
+    byMissingId.get(site.id).set(diagnostic.subject.path, { diagnostic, ...site });
+  }
+  for (const [missingId, sites] of byMissingId) {
+    if (sites.size < 2) continue;
+    for (const { diagnostic } of sites.values()) {
+      repeated.add(diagnostic);
+      diagnostic.supportedFixes ??= [`Check the source for the intended ${role} before replacing this reference.`];
+    }
+    const spellingCandidates = [...ids].filter(id => oneEditAway(missingId, id));
+    if (spellingCandidates.length !== 1) continue;
+    const [id] = spellingCandidates;
+    const paths = [...sites.keys()].sort((a, b) => compareAuthoredPointers(diagram, a, b));
+    const changes = paths.map(path => ({ op: 'replace', path, value: id + (sites.get(path).suffix ?? '') }));
+    if (!verifyReference(changes, (candidate, edits) => {
+      applyRepairChanges(candidate, edits);
+      return valid?.(candidate, edits);
+    })) continue;
+    const [primaryPath] = paths;
+    const verifiedRepair = { kind: 'optional-reference-bundle', scope: `complete-${diagram.diagram_type}-compile`, changes };
+    const condition = `If ${JSON.stringify(id)} is the intended ${role} in the source, `;
+    const primaryFix = repairInstruction(condition, changes);
+    const siblingFix = `${condition}apply the verifiedRepair bundle on ${primaryPath} together.`;
+    for (const [index, path] of paths.entries()) {
+      const { diagnostic, verifiedEvidence } = sites.get(path);
+      diagnostic.evidence[verifiedField] = id;
+      if (verifiedEvidence) Object.assign(diagnostic.evidence, verifiedEvidence(id));
+      if (index === 0) {
+        diagnostic.evidence.verifiedRepair = verifiedRepair;
+        diagnostic.supportedFixes.unshift(primaryFix);
+      } else {
+        diagnostic.evidence.verifiedRepairAt = primaryPath;
+        diagnostic.supportedFixes.unshift(siblingFix);
+      }
+    }
+  }
+  return repeated;
+}
+
+export function addCardBackedLabelRepair(diagram, collection, diagnostics, { role, fits, verifyReference }) {
+  if (!diagnostics.length || referenceSceneSize(diagram) > REPAIR_LIMIT) return;
+  if (diagram.cards !== undefined && !Array.isArray(diagram.cards)) return;
+  const declarations = diagram[collection] ?? [];
+  const overflow = new Map(diagnostics.map(diagnostic => [diagnostic.subject.path, diagnostic]));
+  const visibleText = value => value.trim().replace(/\s+/gu, ' ');
+  const labelCounts = new Map();
+  for (const [index, { id, label }] of declarations.entries()) {
+    const finalLabel = visibleText(overflow.has(`/${collection}/${index}/label`) ? id : label);
+    labelCounts.set(finalLabel, (labelCounts.get(finalLabel) ?? 0) + 1);
+  }
+  const cardTitles = new Set((diagram.cards ?? []).map(card => visibleText(card.title)));
+  const changes = [], cards = [], repaired = [];
+  for (const [index, declaration] of declarations.entries()) {
+    const { id, label } = declaration;
+    const path = `/${collection}/${index}/label`;
+    const diagnostic = overflow.get(path);
+    if (!diagnostic) continue;
+    const compact = visibleText(id);
+    if (id === label || !fits(declaration, diagnostic) || labelCounts.get(compact) !== 1 || cardTitles.has(compact)) return;
+    changes.push({ op: 'replace', path, value: id });
+    cards.push({ dot: 'slate', title: id, items: [label] });
+    repaired.push({ diagnostic, path, id });
+  }
+  if (repaired.length !== overflow.size) return;
+  if (diagram.cards === undefined) changes.push({ op: 'add', path: '/cards', value: cards });
+  else cards.forEach((card, offset) => changes.push({ op: 'add', path: `/cards/${diagram.cards.length + offset}`, value: card }));
+  if (!verifyReference(changes, applyRepairChanges)) return;
+  const [primaryPath] = repaired.map(({ path }) => path);
+  const verifiedRepair = { kind: 'optional-card-backed-label', scope: `complete-${diagram.diagram_type}-compile`, changes };
+  for (const [index, { diagnostic, id }] of repaired.entries()) {
+    const condition = `If showing ${JSON.stringify(id)} on the ${role} with the full label in a detail card is acceptable, `;
+    if (index === 0) {
+      diagnostic.evidence.verifiedRepair = verifiedRepair;
+      diagnostic.supportedFixes.unshift(repairInstruction(condition, changes));
+    } else {
+      diagnostic.evidence.verifiedRepairAt = primaryPath;
+      diagnostic.supportedFixes.unshift(`${condition}apply the verifiedRepair bundle on ${primaryPath} together.`);
+    }
+  }
+}
+
 function assignAvailableIds(evidence, list) {
   evidence.availableNodeIds = list.length > MAX_AVAILABLE_IDS ? list.slice(0, MAX_AVAILABLE_IDS) : list;
   if (list.length > MAX_AVAILABLE_IDS) evidence.availableNodeCount = list.length;
 }
 
-export function addEndpointReferenceRepairs(diagnostics, { diagramType, ids, repairSearchSkipped, verifyReference, rank, allowSelfEdges = false }) {
+export function addEndpointReferenceRepairs(diagnostics, {
+  diagramType, ids, repairSearchSkipped, verifyReference, rank, allowSelfEdges = false, skipVerify = null,
+}) {
   for (const diagnostic of diagnostics) {
     if (diagnostic.code !== `${diagramType}/unknown-endpoint`) continue;
     const { subject: { path, from, to }, evidence } = diagnostic;
@@ -164,7 +312,7 @@ export function addEndpointReferenceRepairs(diagnostics, { diagramType, ids, rep
     const candidates = spellingCandidates.length ? spellingCandidates
       : rank(eligible.filter(id => id !== otherId), { index: Number(index), field, otherId }).slice(0, 3);
     evidence.candidates = candidates;
-    const verified = candidates.filter(id => verifyReference([id], Number(index), field));
+    const verified = skipVerify?.has(diagnostic) ? [] : candidates.filter(id => verifyReference([id], Number(index), field));
     if (spellingCandidates.length && verified.length) [evidence.verifiedNodeId] = verified;
     diagnostic.supportedFixes = verified.length
       ? verified.map(id => `if ${JSON.stringify(id)} is the intended ${endpoint} in the source, set ${path} to verified node id ${JSON.stringify(id)}`)

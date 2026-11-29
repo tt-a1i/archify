@@ -44,7 +44,31 @@ function uniqueId(doc, base, collection) {
   return candidate;
 }
 
+const JOINT_REPAIRS = new Set(['optional-reference-bundle', 'optional-card-backed-label']);
+
+function applyJointRepair(doc, { changes }) {
+  if (!changes?.length) return null;
+  const candidate = structuredClone(doc);
+  for (const { op, path, value } of changes) {
+    if (op === 'replace' && getByPointer(candidate, path) !== undefined) {
+      if (!setByPointer(candidate, path, value)) return null;
+    } else if (op === 'add' && path === '/cards' && candidate.cards === undefined && Array.isArray(value)) {
+      candidate.cards = value;
+    } else if (op === 'add' && Array.isArray(candidate.cards) && path === `/cards/${candidate.cards.length}`) {
+      candidate.cards.push(value);
+    } else {
+      return null;
+    }
+  }
+  Object.assign(doc, candidate);
+  return { detail: `applied verified edits at ${changes.map(({ path }) => path).join(', ')}` };
+}
+
 const RULES = [
+  {
+    match: (diagnostic) => JOINT_REPAIRS.has(diagnostic.evidence?.verifiedRepair?.kind),
+    apply: (diagnostic, doc) => applyJointRepair(doc, diagnostic.evidence.verifiedRepair),
+  },
   {
     match: (diagnostic) => diagnostic.code === 'schema/required'
       && diagnostic.subject?.path && diagnostic.evidence?.missingProperty,
@@ -84,8 +108,7 @@ const RULES = [
   },
   {
     // "Label "X" (~475px) is wider than component "users" (120px)"
-    // Architecture reports this failure as architecture/component-label-overflow;
-    // every other renderer still classifies it as layout/constraint.
+    // Match legacy width diagnostics and the architecture component diagnostic.
     match: (diagnostic) => (diagnostic.code === 'layout/constraint' || diagnostic.code === 'architecture/component-label-overflow')
       && /Label "(.+)" \(~[\d.]+px\) is wider than component "([^"]+)" \(([\d.]+)px\)/.test(diagnostic.message || ''),
     apply(diagnostic, doc, context) {
@@ -165,7 +188,13 @@ export function repairFromDiagnostics(doc, diagnostics, { type, nodes }) {
   const context = { type, nodes };
   const applied = [];
   const unactionable = [];
+  const appliedJointRepairs = new Set();
+  const appliedJointPaths = new Set();
   for (const diagnostic of diagnostics || []) {
+    const repair = diagnostic.evidence?.verifiedRepair;
+    const repairAt = diagnostic.evidence?.verifiedRepairAt;
+    const jointKey = JOINT_REPAIRS.has(repair?.kind) ? JSON.stringify(repair) : undefined;
+    if (appliedJointRepairs.has(jointKey) || (repairAt && appliedJointPaths.has(repairAt))) continue;
     const rule = RULES.find((candidate) => candidate.match(diagnostic));
     let action = null;
     if (rule) {
@@ -175,7 +204,13 @@ export function repairFromDiagnostics(doc, diagnostics, { type, nodes }) {
         action = null;
       }
     }
-    if (action) applied.push({ code: diagnostic.code, ...action });
+    if (action) {
+      applied.push({ code: diagnostic.code, ...action });
+      if (jointKey) {
+        appliedJointRepairs.add(jointKey);
+        if (diagnostic.subject?.path) appliedJointPaths.add(diagnostic.subject.path);
+      }
+    }
     else unactionable.push({ code: diagnostic.code, message: diagnostic.message });
   }
   return { applied, unactionable };
