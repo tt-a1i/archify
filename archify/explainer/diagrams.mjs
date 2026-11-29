@@ -492,6 +492,15 @@ function rebaseEditOperands(fix, rebase, editable) {
   return rewritten + fix.slice(cursor);
 }
 
+const presentationRepairConditions = {
+  'optional-node-width': /^If the authored node widths are flexible, /u,
+  'optional-viewbox-width': /^If the authored canvas width is flexible, /u,
+  'optional-column-fit': /^If the authored column fit is flexible, /u,
+  'optional-card-backed-sublabel': /^If readers may find the full participant detail in cards below the diagram, /u,
+  'optional-viewbox-height': /^If the authored canvas height is flexible, /u,
+  'optional-step-edge-dedup': /^To keep each selected edge once in its original order, /u,
+};
+
 function repairInstruction(fix, { kind, changes }, rebased) {
   // Match the entire generated operand list, including values and separators.
   // This preserves the original condition and prose after the list.
@@ -502,6 +511,7 @@ function repairInstruction(fix, { kind, changes }, rebased) {
     'optional-endpoint-sides': /^If the authored endpoint sides are flexible, /u,
     'optional-component-size': /^If the authored component sizes are flexible, /u,
     'optional-node-placement': /^If the authored row offsets are flexible, /u,
+    ...presentationRepairConditions,
   }[kind];
   const condition = jointCondition && fix.match(jointCondition)?.[0];
   if (condition) {
@@ -574,7 +584,10 @@ function authoredDiagnostic(context, entry, reason) {
   const identity = { diagramType: context.diagramType, diagram: context.id };
   const nativePath = entry.subject?.path || '/';
   const evidence = { reason, example: `Use a valid native ${context.diagramType || 'diagram'} JSON specification.`, native: entry };
-  if (context.frozenPanel || context.external?.editable === false) {
+  const presentationRepair = Object.hasOwn(presentationRepairConditions, entry.evidence?.verifiedRepair?.kind)
+    || ((entry.evidence?.verifiedRepairAt || Number.isInteger(entry.evidence?.verifiedRepairIndex))
+      && entry.supportedFixes?.some(fix => Object.values(presentationRepairConditions).some(condition => condition.test(fix))));
+  if (presentationRepair || context.frozenPanel || context.external?.editable === false) {
     const { verifiedRepair, verifiedRepairAt, verifiedRepairIndex, ...nativeEvidence } = entry.evidence || {};
     evidence.native = { ...entry, evidence: nativeEvidence, supportedFixes: [] };
   }

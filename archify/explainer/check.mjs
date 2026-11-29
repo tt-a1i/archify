@@ -51,7 +51,7 @@ export function scanHtml(html) {
 }
 
 export function checkExplainerHtml(html, {
-  file = '<html>', checkNative = true, artifact = { sha256: hash(html), bytes: Buffer.byteLength(html) },
+  file = '<html>', checkNative = true, completeNative = false, artifact = { sha256: hash(html), bytes: Buffer.byteLength(html) },
 } = {}) {
   const {elements,scripts} = scanHtml(html);
   const diagnostics = [];
@@ -156,7 +156,10 @@ export function checkExplainerHtml(html, {
         const run=spawnSync(process.execPath,[fileURLToPath(new URL('../scripts/check-render-output.mjs',import.meta.url)),artifactPath],{encoding:'utf8',maxBuffer:8*1024*1024,timeout:60000});
         let receipt; try {receipt=JSON.parse(run.stdout);} catch {receipt=null;}
         childReceipts.push({id,receipt});
-        if (run.status!==0 || !receipt?.ok || receipt.artifact?.sha256!==child.sha256 || receipt.composition?.profile!==(bundle?.quality || document?.meta?.quality_profile || 'standard')) issue('native-check',`Native diagram failed its existing composition checks: ${id}.`,'Fix the nested diagram using the native checker diagnostics.',ids.get(id),'diagram');
+        const { issues, metrics } = receipt?.composition || {};
+        const incomplete = completeNative && receipt?.composition?.profile === 'showcase'
+          && (issues?.length !== 0 || metrics?.desktopReadabilityIssues !== 0 || metrics?.viewportHeightIssues !== 0);
+        if (run.status!==0 || !receipt?.ok || receipt.artifact?.sha256!==child.sha256 || receipt.composition?.profile!==(bundle?.quality || document?.meta?.quality_profile || 'standard') || incomplete) issue('native-check',`Native diagram failed its existing composition checks: ${id}.`,'Fix the nested diagram using the native checker diagnostics.',ids.get(id),'diagram');
       } finally {fs.rmSync(directory,{recursive:true,force:true});}
     }
   }

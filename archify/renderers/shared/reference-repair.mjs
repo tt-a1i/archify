@@ -154,11 +154,13 @@ export function referenceProbe(diagram, collection, compile, options) {
 
 export function applyRepairChanges(candidate, changes) {
   for (const { op, path, value } of changes) {
-    const parts = path.slice(1).split('/');
+    const parts = path.slice(1).split('/').map(key => key.replaceAll('~1', '/').replaceAll('~0', '~'));
     const field = parts.pop();
     const target = parts.reduce((entry, key) => entry[key], candidate);
-    if (op === 'remove') delete target[field];
-    else target[field] = value;
+    if (Array.isArray(target) && op === 'remove') target.splice(Number(field), 1);
+    else if (Array.isArray(target) && op === 'add') target.splice(field === '-' ? target.length : Number(field), 0, structuredClone(value));
+    else if (op === 'remove') delete target[field];
+    else target[field] = structuredClone(value);
   }
 }
 
@@ -186,23 +188,25 @@ function compareAuthoredPointers(diagram, left, right) {
   return 0;
 }
 
-export function addVerifiedSceneRepair(diagram, diagnostics, { kind, changes, condition }) {
-  const ordered = [...diagnostics].sort((a, b) => compareAuthoredPointers(diagram, a.subject.path, b.subject.path));
-  const primaryPath = ordered[0].subject.path;
-  const primaryIndex = diagnostics.indexOf(ordered[0]);
-  const sharedPrimaryPath = ordered.some((diagnostic, index) => index > 0 && diagnostic.subject.path === primaryPath);
-  ordered.forEach((diagnostic, index) => {
-    if (index === 0) {
+export function addVerifiedSceneRepair(diagram, diagnostics, { kind, changes, condition, affected = diagnostics, primary }) {
+  const ordered = [...affected].sort((a, b) => compareAuthoredPointers(diagram, a.subject.path, b.subject.path));
+  primary ??= ordered[0];
+  const primaryPointer = primary.subject.path;
+  const primaryIndex = diagnostics.indexOf(primary);
+  const sharedPrimaryPointer = diagnostics.some(({ subject: { path: pointer } }, index) =>
+    index !== primaryIndex && pointer === primaryPointer);
+  for (const diagnostic of ordered) {
+    if (diagnostic === primary) {
       diagnostic.evidence.verifiedRepair = { kind, scope: `complete-${diagram.diagram_type}-compile`, changes };
       diagnostic.supportedFixes.unshift(repairInstruction(condition, changes));
-    } else if (sharedPrimaryPath) {
+    } else if (sharedPrimaryPointer) {
       diagnostic.evidence.verifiedRepairIndex = primaryIndex;
       diagnostic.supportedFixes.unshift(`${condition}apply the verifiedRepair bundle in diagnostics[${primaryIndex}] together.`);
     } else {
-      diagnostic.evidence.verifiedRepairAt = primaryPath;
-      diagnostic.supportedFixes.unshift(`${condition}apply the verifiedRepair bundle on ${primaryPath} together.`);
+      diagnostic.evidence.verifiedRepairAt = primaryPointer;
+      diagnostic.supportedFixes.unshift(`${condition}apply the verifiedRepair bundle on ${primaryPointer} together.`);
     }
-  });
+  }
 }
 
 const endpointSides = new Set(['top', 'bottom', 'left', 'right']);
@@ -317,6 +321,12 @@ export function addReferenceBundles(diagram, collection, diagnostics, {
   return repeated;
 }
 
+export function appendCardChanges(diagram, cards) {
+  return diagram.cards === undefined
+    ? [{ op: 'add', path: '/cards', value: cards }]
+    : cards.map((card, offset) => ({ op: 'add', path: `/cards/${diagram.cards.length + offset}`, value: card }));
+}
+
 export function addCardBackedLabelRepair(diagram, collection, diagnostics, { role, fits, verifyReference }) {
   if (!diagnostics.length || referenceSceneSize(diagram) > REPAIR_LIMIT) return;
   if (diagram.cards !== undefined && !Array.isArray(diagram.cards)) return;
@@ -342,8 +352,7 @@ export function addCardBackedLabelRepair(diagram, collection, diagnostics, { rol
     repaired.push({ diagnostic, path, id });
   }
   if (repaired.length !== overflow.size) return;
-  if (diagram.cards === undefined) changes.push({ op: 'add', path: '/cards', value: cards });
-  else cards.forEach((card, offset) => changes.push({ op: 'add', path: `/cards/${diagram.cards.length + offset}`, value: card }));
+  changes.push(...appendCardChanges(diagram, cards));
   if (!verifyReference(changes, applyRepairChanges)) return;
   const [primaryPath] = repaired.map(({ path }) => path);
   const verifiedRepair = { kind: 'optional-card-backed-label', scope: `complete-${diagram.diagram_type}-compile`, changes };

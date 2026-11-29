@@ -4,7 +4,9 @@ import { checkRenderOutputHtml } from '../../scripts/check-render-output.mjs';
 import { esc, renderDefinitions, renderSemanticSigil, textUnits } from '../shared/utils.mjs';
 import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, loadDiagramWithBrandMarks, renderDiagramHtml, renderDrilldownMark, resolveNodeDrilldowns, wrapSingleChildAnchor, writeDiagram, svgAccessibleText, svgRootAttrs } from '../shared/cli.mjs';
 import { duplicateDeclarationDiagnostics, throwDiagnosticError, throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
-import { addCardBackedLabelRepair, addEndpointReferenceRepairs, addReferenceBundles, endpointReferenceSearch, oneEditAway, referenceProbe, repeatedReferenceDiagnostics } from '../shared/reference-repair.mjs';
+import { addCardBackedLabelRepair, addEndpointReferenceRepairs, addReferenceBundles, addVerifiedSceneRepair,
+  appendCardChanges, applyRepairChanges, canProbeSceneRepairs, endpointReferenceSearch, oneEditAway,
+  referenceProbe, repeatedReferenceDiagnostics } from '../shared/reference-repair.mjs';
 import { legendFootprint, measureLegend, resolveLegend, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
 import { componentFill, arrowClassMap, rectsOverlap, cleanFlowProblems, cleanCrossingProblems, cleanAmbiguousCorridorProblems, cleanBorderRunProblems, cleanRouteRhythmProblems, cleanLabelRouteClearanceProblems, cleanLabelCanvasContainmentProblems, routePointsValue, asArray, isFinitePoint, edgeLabelAccent } from '../shared/geometry.mjs';
 import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth } from '../shared/text-fit.mjs';
@@ -666,6 +668,10 @@ function evaluateSequence(sequence, { discoverFixes = false } = {}) {
       problems.push(problem);
       diagnostics.push({ severity: 'error', message: problem, ...detail });
     };
+    const reportHeight = message => report(message, {
+      code: 'sequence/timeline-height',
+      subject: { diagramType: 'sequence', path: '/meta/viewBox' },
+    });
     if (participants.size !== participantList.length) {
       for (const detail of duplicateDeclarationDiagnostics('sequence', 'participants', participantList, () => 'Participant ids must be unique.')) {
         report(detail.message, detail);
@@ -733,8 +739,11 @@ function evaluateSequence(sequence, { discoverFixes = false } = {}) {
       }
       if (typeof message.y !== 'number') problems.push(`Message "${message.label}" must provide a numeric y.`);
       if (message.y < layout.lifelineTop + 18 || message.y > layout.lifelineBottom - 18) {
-        exceedsTimelineHeight ||= message.y > layout.lifelineBottom - 18;
-        problems.push(`Message "${message.label}" sits outside the readable timeline — keep y between ${layout.lifelineTop + 18} and ${layout.lifelineBottom - 18}.`);
+        const problem = `Message "${message.label}" sits outside the readable timeline — keep y between ${layout.lifelineTop + 18} and ${layout.lifelineBottom - 18}.`;
+        if (message.y > layout.lifelineBottom - 18) {
+          exceedsTimelineHeight = true;
+          reportHeight(problem);
+        } else problems.push(problem);
       }
       if (participants.has(message.from) && participants.has(message.to)) {
         if (message.from === message.to) {
@@ -947,8 +956,11 @@ function evaluateSequence(sequence, { discoverFixes = false } = {}) {
         problems.push(`Segment "${segment.label}" has invalid y range (from ${segment.from} to ${segment.to}) — "to" must be greater than "from".`);
       }
       if (segment.from < layout.topY || segment.to > layout.lifelineBottom + 20) {
-        exceedsTimelineHeight ||= segment.to > layout.lifelineBottom + 20;
-        problems.push(`Segment "${segment.label}" extends outside the canvas — keep its y range between ${layout.topY} and ${layout.lifelineBottom + 20}.`);
+        const problem = `Segment "${segment.label}" extends outside the canvas — keep its y range between ${layout.topY} and ${layout.lifelineBottom + 20}.`;
+        if (segment.to > layout.lifelineBottom + 20) {
+          exceedsTimelineHeight = true;
+          reportHeight(problem);
+        } else problems.push(problem);
       }
       // A frame edge may pass behind a masked message label, but an edge that
       // runs along the arrow itself leaves the reader unable to tell which phase
@@ -1038,7 +1050,7 @@ function evaluateSequence(sequence, { discoverFixes = false } = {}) {
     if (sequence.meta?.quality_profile === 'showcase' && sequence.meta?.legend === undefined
       && legendHeight > viewBox[1] && !measureLegend(legendEntries(), legendLayout())) {
       exceedsTimelineHeight = true;
-      problems.push(`Sequence content ends at y=${contentBottom}, leaving no room for the legend below it — set meta.viewBox[1] to at least ${legendHeight} or omit meta.viewBox so the canvas grows.`);
+      reportHeight(`Sequence content ends at y=${contentBottom}, leaving no room for the legend below it — set meta.viewBox[1] to at least ${legendHeight} or omit meta.viewBox so the canvas grows.`);
     }
 
     if (problems.length) {
@@ -1349,7 +1361,10 @@ ${legend}
     const legend = renderLegend('hide');
     const hasVisibleLegend = Boolean(legend.trim());
     const renderUncheckedSvg = () => renderSvg(legend);
-    return { error, hasVisibleLegend, proposeSchedule, canShareScheduleRow, getNoteRects, layout, exceedsTimelineHeight, renderUncheckedSvg };
+    const expectsVisibleLegend = legendEntries().length > 0;
+    const requiredHeight = Math.ceil(Math.max(SEQUENCE_MIN_AUTO_HEIGHT, timelineRequiredHeight, legendRequiredHeight(viewBox[0])));
+    return { error, hasVisibleLegend, expectsVisibleLegend, proposeSchedule, canShareScheduleRow, getNoteRects,
+      layout, exceedsTimelineHeight, requiredHeight, renderUncheckedSvg };
   }
 }
 
@@ -1460,18 +1475,24 @@ const VERTICAL_PROBLEMS = new Set([
   'composition/label-route-clearance', 'composition/container-border-run', 'composition/ambiguous-corridor',
 ]);
 
-function renderSequence(sequence) {
-  const result = evaluateSequence(sequence, { discoverFixes: true });
+function renderSequence(sequence, { discoverFixes = true } = {}) {
+  const result = evaluateSequence(sequence, { discoverFixes });
   const { svg, error } = result;
   if (!error) return svg;
   const diagnostics = error.archifyDiagnostics;
-  const verifyReference = referenceProbe(sequence, 'messages', (candidate, options) => {
-    const { svg, error } = evaluateSequence(candidate, options);
+  if (!discoverFixes) throw error;
+  const qualityProfile = process.env.ARCHIFY_QUALITY_PROFILE || sequence.meta?.quality_profile;
+  const compileProbe = (candidate, options) => {
+    const { svg, error, hasVisibleLegend } = evaluateSequence(candidate, options);
     if (error) throw error;
-    return { renderSvg: () => svg };
-  }, {
-    template, sourceEvidence, qualityProfile: process.env.ARCHIFY_QUALITY_PROFILE || sequence.meta?.quality_profile,
-    hasVisibleLegend: result.hasVisibleLegend,
+    return { renderSvg: () => svg, hasVisibleLegend };
+  };
+  const verifyReference = referenceProbe(sequence, 'messages', compileProbe, {
+    template, sourceEvidence, qualityProfile, hasVisibleLegend: result.hasVisibleLegend,
+  });
+  const verifyHeightRepair = referenceProbe(sequence, 'messages', compileProbe, {
+    template, sourceEvidence, qualityProfile,
+    hasVisibleLegend: result.hasVisibleLegend || result.expectsVisibleLegend,
   });
   addReferenceRepairs(sequence, diagnostics, verifyReference);
   addCardBackedLabelRepair(sequence, 'participants',
@@ -1480,15 +1501,58 @@ function renderSequence(sequence) {
       fits: (participant, { evidence }) => textUnits(participant.id) * 6.8 <= evidence.availableWidth
         && minimumNodeTextWidth(participant.id, 8) <= availableNodeTextWidth(brandLabelFitWidth(participant, evidence.participantWidth)),
     });
+  const presentationRepaired = canProbeSceneRepairs(sequence, { template, discoverFixes })
+    && addPresentationRepair(sequence, diagnostics, result, verifyReference, verifyHeightRepair);
   const messages = asArray(sequence.messages);
   const ids = new Set(asArray(sequence.participants).map(participant => participant.id));
-  if (messages.length > 0 && messages.length <= 64
+  if (!presentationRepaired && messages.length > 0 && messages.length <= 64
       && messages.every(({ from, to, y }, i) => ids.has(from) && ids.has(to) && from !== to
         && Number.isFinite(y) && (i === 0 || messages[i - 1].y <= y))
       && diagnostics.every(({ code }) => VERTICAL_PROBLEMS.has(code))) {
     addVerifiedSchedule(sequence, diagnostics, result);
   }
   throwDiagnosticError(error.message, diagnostics);
+}
+
+function addPresentationRepair(sequence, diagnostics, result, verifyReference, verifyHeightRepair = verifyReference) {
+  function tryRepair(affected, kind, changes, condition, probe = verifyReference) {
+    if (!probe(changes, applyRepairChanges)) return false;
+    addVerifiedSceneRepair(sequence, diagnostics, { affected, kind, changes, condition });
+    return true;
+  }
+
+  const heightProblems = diagnostics.filter(({ code }) =>
+    code === 'sequence/timeline-height' || code === 'sequence/note-canvas-limit' || code === 'legend/vertical-overflow');
+  const viewBox = sequence.meta?.viewBox;
+  if (Array.isArray(viewBox) && result.requiredHeight > viewBox[1] && heightProblems.length
+    && (result.exceedsTimelineHeight || heightProblems.some(({ code }) => code === 'legend/vertical-overflow'))) {
+    const changes = [{ op: 'replace', path: '/meta/viewBox', value: [viewBox[0], result.requiredHeight] }];
+    if (tryRepair(heightProblems, 'optional-viewbox-height', changes,
+      'If the authored canvas height is flexible, ', verifyHeightRepair)) return true;
+  }
+
+  const overflow = diagnostics.filter(({ code }) => code === 'sequence/participant-sublabel-overflow');
+  if (!overflow.length) return false;
+  if (sequence.meta?.column_fit === 'fixed' && tryRepair(overflow, 'optional-column-fit',
+    [{ op: 'replace', path: '/meta/column_fit', value: 'spread' }], 'If the authored column fit is flexible, ')) return true;
+
+  const visibleText = text => text.normalize('NFC').trim().replace(/\s+/gu, ' ');
+  const counts = new Map();
+  for (const { label } of sequence.participants) {
+    const title = visibleText(label);
+    counts.set(title, (counts.get(title) ?? 0) + 1);
+  }
+  const titles = new Set((sequence.cards ?? []).map(({ title }) => visibleText(title)));
+  const changes = [], cards = [];
+  for (const { subject: { path } } of overflow) {
+    const { label, sublabel } = sequence.participants[Number(path.split('/')[2])];
+    const title = visibleText(label);
+    if (!title || counts.get(title) !== 1 || titles.has(title)) return false;
+    changes.push({ op: 'remove', path });
+    cards.push({ dot: 'slate', title: label, items: [sublabel] });
+  }
+  return tryRepair(overflow, 'optional-card-backed-sublabel', [...changes, ...appendCardChanges(sequence, cards)],
+    'If readers may find the full participant detail in cards below the diagram, ');
 }
 
 function addReferenceRepairs(sequence, diagnostics, verifyReference) {

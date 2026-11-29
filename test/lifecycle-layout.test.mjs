@@ -279,15 +279,24 @@ test('a self-loop retry preserves clear unlabeled loops and shared exit buses', 
   assert.equal(withSharedExit.check.composition.metrics.resolvedCrossovers, 0);
 });
 
-test('a rejected self-loop retry reports the original label collision', t => {
-  const validate = showcase(t, 'lifecycle');
-  const rejected = validate(mainPathDiagram(['a', 'b', 'c', 'd'], [
+test('repeated self-loops keep their full captions on distinct rails', () => {
+  const result = render(mainPathDiagram(['a', 'b', 'c', 'd'], [
     { from: 'c', to: 'c', label: 'resolve after request review', note: 'condition 0' },
     { from: 'c', to: 'c', label: 'resolve after request review', note: 'condition 1' },
   ]));
-  const { subject } = failedDiagnostic(rejected, 'lifecycle/label-unplaced');
-  assert.equal(rejected.diagnostics.length, 1);
-  assert.deepEqual([subject.index, subject.from, subject.to], [3, 'c', 'c']);
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(result.check.composition.issues, []);
+  const loops = allPoints(result.svg, 'c', 'c');
+  assert.equal(loops.length, 2);
+  assert.notEqual(loops[0][1][1], loops[1][1][1]);
+  const captions = new Map([...result.svg.matchAll(/<g data-detail="context" data-edge-from="c" data-edge-to="c"[^>]*data-edge-key="(\d+)"[^>]*>([\s\S]*?)<\/g>/g)]
+    .map(([, key, contents]) => [Number(key), contents]));
+  assert.deepEqual([...captions.keys()], [3, 4]);
+  for (const [key, contents] of captions) {
+    assert.match(contents, />resolve after request review<\/text>/);
+    assert.ok(contents.includes(`>condition ${key - 3}</text>`));
+  }
+  assert.deepEqual(renderedArrowheadMasks(result.svg), []);
 });
 
 test('a self-loop retry rejects a crossing between two unrelated routes', t => {
@@ -929,5 +938,20 @@ test('lifecycle: a card repair retains the full state detail and passes validati
   assert.equal(card.title, diagram.states[0].label);
   diagram.cards = [card];
   delete diagram.states[0].sublabel;
+  assert.equal(validate(diagram).ok, true);
+});
+
+test('lifecycle: dual loops on the first state of a seven-state path use an in-bounds aligned caption', t => {
+  const validate = showcase(t, 'lifecycle');
+  const ids = ['s0', 's1', 's2', 's3', 's4', 's5', 's6'];
+  const diagram = {
+    mainPath: ids,
+    states: ids.map(id => ({ id, label: id.toUpperCase(), type: 'active' })),
+    transitions: [
+      ...ids.slice(0, -1).map((from, index) => ({ from, to: ids[index + 1] })),
+      { from: 's0', to: 's0', label: 'resolve after request review', note: 'condition 0' },
+      { from: 's0', to: 's0', label: 'rollback if the review deadline expires', note: 'condition 1' },
+    ],
+  };
   assert.equal(validate(diagram).ok, true);
 });

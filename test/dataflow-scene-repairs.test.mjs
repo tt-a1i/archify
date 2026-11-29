@@ -2,11 +2,83 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { applyExactFix, diagramCheck } from './helpers/scene-repairs.mjs';
 import { failedDiagnostic, showcase } from './helpers/showcase-validation.mjs';
+import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
 
 const stages = [{ label: 'Sources' }, { label: 'Processing' }];
 function flowNode(id, stage, row, extra = {}) {
   return { id, type: stage ? 'database' : 'backend', label: id, stage, row, ...extra };
 }
+
+function threeStageFlow() {
+  return {
+    stages: [...stages, { label: 'Storage' }],
+    nodes: [flowNode('source', 0, 1), flowNode('transform', 1, 1), flowNode('store', 2, 1)],
+    flows: [{ from: 'source', to: 'transform', label: 'Load' }, { from: 'transform', to: 'store', label: 'Save' }],
+  };
+}
+
+test('Dataflow verifies one width per overflowing node in a single repair', t => {
+  const validate = showcase(t, 'dataflow');
+  const diagram = threeStageFlow();
+  Object.assign(diagram.nodes[1], {
+    width: 64, label: 'Transformation', sublabel: 'regional replication policy', tag: 'customer ownership policy',
+  });
+  Object.assign(diagram.nodes[2], { width: 64, label: 'GitHub job', brand: 'github' });
+  const receipt = validate(diagram);
+  const affected = ['label', 'sublabel', 'tag'].map(field =>
+    failedDiagnostic(receipt, `dataflow/node-${field}-overflow`));
+  assert.deepEqual(affected.map(({ subject }) => subject.path), ['/nodes/1/label', '/nodes/1/sublabel', '/nodes/1/tag']);
+  affected.push(failedDiagnostic(receipt, 'layout/brand-top-rail'));
+  const [primary, ...extra] = receipt.diagnostics.filter(({ evidence }) => evidence.verifiedRepair);
+  assert.ok(primary);
+  assert.deepEqual(extra, []);
+  const repair = primary.evidence.verifiedRepair;
+  assert.equal(repair.kind, 'optional-node-width');
+  assert.deepEqual(repair.changes.map(({ op, path }) => [op, path]), [
+    ['replace', '/nodes/1/width'], ['replace', '/nodes/2/width'],
+  ]);
+  for (const diagnostic of affected.filter(entry => entry !== primary)) {
+    assert.equal(diagnostic.evidence.verifiedRepairAt, primary.subject.path);
+  }
+  const candidate = structuredClone(diagram);
+  applyRepairChanges(candidate, repair.changes);
+  assert.equal(validate(candidate).ok, true);
+  diagramCheck(t, 'dataflow')(candidate, { legend: true });
+
+  diagram.nodes[2].tag = 'An exceptionally long context line that cannot fit inside this stage. '.repeat(4);
+  const blocked = validate(diagram);
+  failedDiagnostic(blocked, 'dataflow/node-tag-overflow');
+  assert.ok(blocked.diagnostics.every(({ evidence }) => !evidence.verifiedRepair));
+});
+
+test('Dataflow verifies width alone for an authored canvas and checks showcase height', t => {
+  const validate = showcase(t, 'dataflow');
+  const check = diagramCheck(t, 'dataflow');
+  for (const height of [400, 490]) {
+    const diagram = { ...threeStageFlow(), meta: { viewBox: [540, height] } };
+    const stage = failedDiagnostic(validate(diagram), 'dataflow/stage-canvas-width');
+    assert.equal(stage.subject.path, '/meta/viewBox');
+    assert.equal(stage.evidence.verifiedRepair?.kind, 'optional-viewbox-width');
+    const [edit] = stage.evidence.verifiedRepair.changes;
+    const [width, nextHeight] = edit.value;
+    const floor = stage.evidence.requiredWidthPx;
+    assert.deepEqual([edit.op, edit.path, nextHeight], ['replace', '/meta/viewBox', height]);
+    if (height === 400) assert.equal(width, floor);
+    else {
+      assert.ok(width > floor);
+      check({ ...diagram, meta: { viewBox: [floor, height] } }, { viewportHeightIssues: 1 });
+    }
+    applyRepairChanges(diagram, [edit]);
+    assert.equal(validate(diagram).ok, true);
+    check(diagram, { legend: true });
+
+    diagram.meta.viewBox[0] = 540;
+    diagram.nodes[1].height = 450;
+    const blocked = validate(diagram);
+    failedDiagnostic(blocked, 'dataflow/node-below-area');
+    assert.ok(blocked.diagnostics.every(({ evidence }) => !evidence.verifiedRepair));
+  }
+});
 
 test('Dataflow verifies flow endpoint typos only when the complete scene passes', t => {
   const validate = showcase(t, 'dataflow');

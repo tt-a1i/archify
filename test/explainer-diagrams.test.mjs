@@ -284,6 +284,84 @@ function applyNativeChanges(document, changes) {
   return edited;
 }
 
+test('inline presentation repairs rebase add, remove and replace operations without editing quoted text', async () => {
+  const dataflow = {
+    schema_version: 1, diagram_type: 'dataflow', meta: { title: 'Record flow', output: 'flow.html' },
+    stages: ['Source', 'Transform', 'Store'].map(label => ({ label })),
+    nodes: ['source', 'transform', 'store'].map((id, stage) => ({ id, label: id, type: 'backend', stage, row: 1 })),
+    flows: [{ from: 'source', to: 'transform', label: 'Load' }, { from: 'transform', to: 'store', label: 'Save' }],
+  };
+  dataflow.nodes[1].tag = 'data retention settings and ownership information';
+  const literalTitle = 'API"/cards/0"';
+  const detail = 'Retain "request" and /cards/0 with the original reconciliation and audit details.';
+  const sequence = {
+    schema_version: 1, diagram_type: 'sequence', meta: { title: 'Record requests', output: 'requests.html', column_fit: 'fixed' },
+    participants: [
+      { id: 'api', label: literalTitle, type: 'backend', sublabel: detail },
+      { id: 'db', label: 'Store', type: 'database', sublabel: 'retain the complete record context for downstream auditing and replay' },
+    ],
+    messages: [{ id: 'request', from: 'api', to: 'db', label: 'Query', y: 190 }],
+    cards: [{ dot: 'slate', title: 'Retention', items: ['Keep the original card.'] }],
+  };
+  const late = {
+    ...sequence, meta: { title: 'Late messages', output: 'messages.html', viewBox: [960, 480] },
+    participants: sequence.participants.map(({ sublabel, ...participant }) => participant),
+    messages: [{ ...sequence.messages[0], y: 435 },
+      { id: 'reply', from: 'db', to: 'api', label: 'Reply', y: 470, variant: 'return' }],
+  };
+  const prefix = '/panels/0/blocks/0/spec';
+  const cases = [
+    [dataflow, 'optional-node-width', [['add', '/nodes/1/width']]],
+    [sequence, 'optional-card-backed-sublabel', [
+      ['remove', '/participants/0/sublabel'], ['remove', '/participants/1/sublabel'], ['add', '/cards/1'], ['add', '/cards/2'],
+    ]],
+    [late, 'optional-viewbox-height', [['replace', '/meta/viewBox']]],
+  ];
+  for (const [spec, kind, operations] of cases) {
+    const type = spec.diagram_type;
+    const document = { ...documentOf([blockOf(type, spec)]), meta: { locale: 'en' } };
+    const before = structuredClone(document);
+    let repair;
+    await assert.rejects(prepareExplainerDiagrams(document, { quality: 'showcase' }), error => {
+      const diagnostics = error.archifyDiagnostics;
+      const [primary, ...extra] = diagnostics.filter(({ evidence }) => evidence.verifiedRepair);
+      assert.ok(primary, JSON.stringify(diagnostics));
+      assert.deepEqual(extra, []);
+      assert.ok(diagnostics.every(({ evidence }) => !evidence.native.evidence.verifiedRepair));
+      repair = primary.evidence.verifiedRepair;
+      assert.equal(repair.kind, kind);
+      assert.deepEqual(repair.changes.map(({ op, path }) => [op, path]), operations.map(([op, path]) => [op, prefix + path]));
+      for (const { path } of repair.changes) assert.ok(primary.supportedFixes[0].includes(path), path);
+      if (spec === sequence) {
+        const sibling = diagnostics.find(({ evidence }) => evidence.verifiedRepairAt === primary.subject.path);
+        assert.ok(sibling?.supportedFixes[0].includes(primary.subject.path));
+        assert.ok(primary.supportedFixes[0].includes(JSON.stringify(literalTitle)));
+        assert.ok(primary.supportedFixes[0].includes(JSON.stringify(detail)));
+      }
+      if (spec === late) {
+        const sibling = diagnostics.find(({ evidence }) => Number.isInteger(evidence.verifiedRepairIndex));
+        assert.ok(sibling);
+        assert.equal(diagnostics[sibling.evidence.verifiedRepairIndex], primary);
+      }
+      return true;
+    });
+    const edited = applyNativeChanges(document, repair.changes);
+    const prepared = await prepareExplainerDiagrams(edited, { quality: 'showcase' });
+    const child = prepared.diagrams[type];
+    assert.deepEqual(child.checks.check.composition.issues, []);
+    const editedSpec = edited.panels[0].blocks[0].spec;
+    assert.deepEqual(child.spec, editedSpec);
+    assert.equal(editedSpec.meta.locale, undefined);
+    assert.equal(editedSpec.meta.quality_profile, undefined);
+    assert.match(child.svg, /data-quality-profile="showcase"/);
+    if (spec === sequence) {
+      assert.deepEqual(editedSpec.cards.slice(0, 1), spec.cards);
+      assert.deepEqual(editedSpec.cards[1], { dot: 'slate', title: literalTitle, items: [detail] });
+    }
+    assert.deepEqual(document, before);
+  }
+});
+
 test('inline and external Explainer repairs target one editable document and pass on retry', async t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'explainer-verified-repairs-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));

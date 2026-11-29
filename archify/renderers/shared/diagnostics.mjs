@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -8,6 +9,9 @@ let recordedByMessage = new Map();
 const boundaryKey = Symbol.for('archify.renderer-diagnostic-boundary');
 let recordingSuppressionDepth = 0;
 let isolatedCaptureDepth = 0;
+let asyncSuppression = null;
+
+const diagnosticKey = ({ code, message, subject }) => `${code}\u0000${message}\u0000${JSON.stringify(subject)}`;
 
 function plainObject(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
@@ -32,14 +36,18 @@ function normalizedDiagnostic(diagnostic) {
 }
 
 export function recordDiagnostic(diagnostic) {
-  if ((!DIAGNOSTIC_MODE && isolatedCaptureDepth === 0) || recordingSuppressionDepth > 0) return;
+  if ((!DIAGNOSTIC_MODE && isolatedCaptureDepth === 0) || recordingSuppressionDepth > 0 || asyncSuppression?.getStore()) return;
   const normalized = normalizedDiagnostic(diagnostic);
   // Identical messages can describe different subjects; only exact repeats dedupe.
-  const key = `${normalized.code}\u0000${normalized.message}\u0000${JSON.stringify(normalized.subject)}`;
+  const key = diagnosticKey(normalized);
   if (recordedKeys.has(key)) return;
   recordedKeys.add(key);
   recorded.push(normalized);
   if (!recordedByMessage.has(normalized.message)) recordedByMessage.set(normalized.message, normalized);
+}
+
+export function withAsyncDiagnosticSuppression(callback) {
+  return (asyncSuppression ??= new AsyncLocalStorage()).run(true, callback);
 }
 
 export function withDiagnosticRecordingSuppressed(callback) {
@@ -141,7 +149,7 @@ export function rendererFailure(error) {
     : [];
   // Earlier diagnostics do not classify a later, unrelated implementation error.
   const diagnostics = attached.length
-    ? (recorded.length ? recorded : attached)
+    ? (recorded.length ? recorded.map(rebaseRepairIndex) : attached)
     : [fallbackDiagnostic(error)];
   return {
     schemaVersion: 1,
@@ -150,6 +158,23 @@ export function rendererFailure(error) {
     error: error?.message || 'Renderer failed without a diagnostic.',
     diagnostics,
   };
+
+  function rebaseRepairIndex(diagnostic) {
+    const originalIndex = diagnostic.evidence.verifiedRepairIndex;
+    if (!Number.isInteger(originalIndex)) return diagnostic;
+    const primary = attached[originalIndex];
+    if (!primary?.evidence.verifiedRepair) return diagnostic;
+    // Earlier warnings and deduplicated entries can shift the primary in the receipt.
+    const key = diagnosticKey(primary);
+    const index = recorded.findIndex(entry => diagnosticKey(entry) === key);
+    if (index < 0 || index === originalIndex) return diagnostic;
+    return {
+      ...diagnostic,
+      evidence: { ...diagnostic.evidence, verifiedRepairIndex: index },
+      supportedFixes: diagnostic.supportedFixes.map(fix =>
+        fix.replace(`verifiedRepair bundle in diagnostics[${originalIndex}]`, `verifiedRepair bundle in diagnostics[${index}]`)),
+    };
+  }
 }
 
 // Match the public CLI's text format without making its standalone doctor

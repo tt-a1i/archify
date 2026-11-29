@@ -25,9 +25,12 @@ try {
     template,
     sourceEvidence,
     qualityProfile,
-    verifyRenderedSvg(candidateSvg, diagram, { complete = false } = {}) {
-      const checked = checkRenderOutputHtml(renderDiagramHtml({ ...artifact, diagram, svg: candidateSvg }));
+    verifyRenderedSvg(candidateSvg, diagram, { complete = false, onViewportHeightIssue } = {}) {
+      const checked = checkRenderOutputHtml(renderDiagramHtml({
+        ...artifact, diagram, meta: diagram.meta, cards: diagram.cards, svg: candidateSvg,
+      }));
       const { metrics, issues } = checked.composition;
+      if (metrics.viewportHeightIssues > 0) onViewportHeightIssue?.();
       return checked.ok && (qualityProfile !== 'showcase' || metrics.viewportHeightIssues === 0)
         && (!complete || (metrics.desktopReadabilityIssues === 0 && issues.length === 0));
     },

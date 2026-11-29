@@ -6,7 +6,10 @@ import { validateExplainer } from './validate.mjs';
 import { resolveExplainerSources } from './sources.mjs';
 import { parseInline } from './inline.mjs';
 import { prepareExplainerDiagrams, validateExplainerDiagramTarget } from './diagrams.mjs';
-import { throwDiagnosticError } from '../renderers/shared/diagnostics.mjs';
+import { renderExplainer } from './render.mjs';
+import { checkExplainerHtml } from './check.mjs';
+import { throwDiagnosticError, withAsyncDiagnosticSuppression, withIsolatedDiagnosticRecording } from '../renderers/shared/diagnostics.mjs';
+import { addVerifiedSceneRepair } from '../renderers/shared/reference-repair.mjs';
 
 const MAX_BUNDLE_BYTES = 64 * 1024 * 1024;
 const MAX_SOURCE_BYTES = 16 * 1024 * 1024;
@@ -72,7 +75,16 @@ export function declaredExplainerInputPaths(sourceText, inputPath) {
 
 export async function prepareExplainer(sourceText, options = {}) {
   const inputPath = path.resolve(options.inputPath);
-  const parsed = parseValidatedExplainer(sourceText, { ...options, inputPath });
+  let parsed;
+  try {
+    parsed = withIsolatedDiagnosticRecording(() => parseValidatedExplainer(sourceText, { ...options, inputPath }));
+  } catch (error) {
+    if (!error.archifyDiagnostics?.length) throw error;
+    if (options.discoverFixes !== false) {
+      await addVerifiedStepEdgeDeduplication(sourceText, error.archifyDiagnostics, { ...options, inputPath });
+    }
+    throwDiagnosticError(error.message, error.archifyDiagnostics);
+  }
   const baseDir = options.baseDir || path.dirname(inputPath);
   const quality = options.quality || parsed.document.meta?.quality_profile || 'standard';
   const common = { repoRoot: options.repoRoot, baseDir, sourceMap: parsed.sourceMap, sourcePath: inputPath, quality };
@@ -88,6 +100,57 @@ export async function prepareExplainer(sourceText, options = {}) {
   bundle.digest = digest(bundle);
   assertPreparedDependencies(bundle);
   return bundle;
+}
+
+async function addVerifiedStepEdgeDeduplication(sourceText, diagnostics, options) {
+  const errors = diagnostics.filter(({ severity }) => severity === 'error');
+  const edgesPath = ({ subject }) => subject.path?.match(/^(\/panels\/\d+\/blocks\/\d+\/items\/\d+\/target\/edges)\/\d+$/u)?.[1];
+  const path = errors[0] && edgesPath(errors[0]);
+  if (!path || !errors.every(entry => entry.code === 'explainer/duplicate-reference' && edgesPath(entry) === path)) return;
+
+  const { document, format, sourceMap } = parseExplainer(sourceText, options);
+  const edges = path.slice(1).split('/').reduce((value, key) => value[key], document);
+  const value = [...new Set(edges)];
+  const changes = [{ op: 'replace', path, value }];
+  const { start, end } = sourceMap[path];
+  let replacement = JSON.stringify(value);
+  if (format === 'markdown') {
+    // The source map covers the step row. Edge IDs occupy its final cell.
+    const row = sourceText.slice(start, end);
+    const lastCell = /(?<prefix>\|[ \t]*)(?<edges>[^|\r\n]*?)(?<suffix>[ \t]*\|?[ \t]*(?:\r?\n)?$)/u;
+    if (!lastCell.test(row)) return;
+    replacement = row.replace(lastCell, (_, prefix, _edges, suffix) => prefix + value.join(', ') + suffix);
+  }
+  const candidate = sourceText.slice(0, start) + replacement + sourceText.slice(end);
+  const verified = await withAsyncDiagnosticSuppression(async () => {
+    try {
+      const prepared = await prepareExplainer(candidate, { ...options, discoverFixes: false });
+      if (Buffer.byteLength(JSON.stringify(prepared)) > MAX_BUNDLE_BYTES) return false;
+      for (const child of Object.values(prepared.preparedDiagrams.diagrams)) {
+        const receipt = child.checks?.check;
+        const { issues, metrics } = receipt?.composition || {};
+        if (!receipt?.ok || receipt.artifact?.sha256 !== child.sha256
+          || receipt.composition?.profile !== prepared.quality
+          || (prepared.quality === 'showcase'
+            && (issues?.length !== 0 || metrics?.desktopReadabilityIssues !== 0 || metrics?.viewportHeightIssues !== 0))) {
+          return false;
+        }
+      }
+      const html = renderExplainer(prepared.document, { ...prepared, preparedBundle: prepared });
+      return checkExplainerHtml(html, { checkNative: false }).ok;
+    } catch (error) {
+      if (!error.archifyDiagnostics?.length) throw error;
+      return false;
+    }
+  });
+  if (!verified) return;
+  addVerifiedSceneRepair(document, diagnostics, {
+    affected: errors, kind: 'optional-step-edge-dedup', changes, condition: 'To keep each selected edge once in its original order, ',
+  });
+  if (format === 'markdown') {
+    const primary = errors.find(({ evidence }) => evidence.verifiedRepair);
+    primary.supportedFixes.push(`Set the edge IDs cell on line ${primary.subject.line} to ${value.join(', ')}.`);
+  }
 }
 export function assertPreparedDependencies(bundle) {
   for (const dependency of bundle.dependencies || []) {

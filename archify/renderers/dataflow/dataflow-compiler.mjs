@@ -1,11 +1,13 @@
 import { esc, renderDefinitions, renderSemanticSigil, textUnits } from '../shared/utils.mjs';
-import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, renderDrilldownMark, resolveNodeDrilldowns, wrapSingleChildAnchor, svgAccessibleText, svgRootAttrs } from '../shared/cli.mjs';
+import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, renderDrilldownMark, resolveNodeDrilldowns, validateCrossCollectionContracts, wrapSingleChildAnchor, svgAccessibleText, svgRootAttrs } from '../shared/cli.mjs';
 import { duplicateDeclarationDiagnostics, throwDiagnosticProblems, withIsolatedDiagnosticRecording, rendererFailure } from '../shared/diagnostics.mjs';
 import { addEndpointReferenceRepairs, addEndpointSideRepair, addReferenceBundles, endpointReferenceSearch,
-  referenceProbe, repeatedReferenceDiagnostics } from '../shared/reference-repair.mjs';
+  addVerifiedSceneRepair, applyRepairChanges, canProbeSceneRepairs, referenceProbe, repeatedReferenceDiagnostics } from '../shared/reference-repair.mjs';
 import { resolveLegend, renderLegend as renderResolvedLegend, legendFootprint, measureLegend } from '../shared/legend.mjs';
 import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth, nodeLabelLayout } from '../shared/text-fit.mjs';
-import { brandLabelFitWidth, brandMarkFor, brandMetadataFor, measureBrandTopRailProblem, renderBrandMark } from '../shared/brand-marks.mjs';
+import { brandLabelFitWidth, brandMarkFor, brandMetadataFor, cloneDiagramWithBrandMarks, measureBrandTopRailProblem, renderBrandMark } from '../shared/brand-marks.mjs';
+import { validateEngineeringProfile } from '../shared/engineering-profiles.mjs';
+import { validateSchema } from '../shared/validator.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { changeEdgeAttrs, changeLegendEntries, changeMarkerDefinitions, changeMarkerFor, changeNodeAttrs, changeReviewFor, reviewLegendEntries, nodeChangeBadgePos, renderChangeBadge, renderChangeEdgePrefix, renderChangeLegendSwatch } from '../shared/change-marks.mjs';
 import { DECLARED_WIDE_READER_RATIO, minimumReadableSourceTextPx, predictedFixedWidthOverflow } from '../shared/desktop-readability.mjs';
@@ -138,6 +140,7 @@ export function compileDataflow(options) {
     if (layoutFailure(error)) {
       if (eligible) addVerifiedStageRowRepair(error, options);
       if (options.discoverFixes !== false) {
+        addPresentationRepair(error, options);
         addReferenceRepairs(error, options);
         addEndpointSideRepair(dataflow, 'flows', error.archifyDiagnostics, compileRepairCandidate, {
           ...options, hasVisibleLegend: error.visibleLegend, baselineLabelGeometry: error.referenceLabelGeometry,
@@ -303,14 +306,92 @@ function nodeEditPreservesLabels(before, after) {
   for (const pair of after.arrowheadMasks) {
     if (!before.arrowheadMasks.has(pair)) return false;
   }
-  for (const [flow, label] of before.pinnedLabels) {
-    const next = after.pinnedLabels.get(flow);
+  for (const [index, label] of before.pinnedLabels) {
+    const next = after.pinnedLabels.get(index);
     if (!next || (label.distance <= MAX_OWN_ROUTE_DISTANCE && next.distance > Math.max(16, label.distance + 2))
       || (label.distance >= label.halfStroke && next.distance < label.halfStroke)
-      || hasNewPinnedLabelCompetitor(flow, { ...label, paths: before.paths },
+      || hasNewPinnedLabelCompetitor(index, { ...label, paths: before.paths },
         { ...next, paths: after.paths }, MAX_OWN_ROUTE_DISTANCE)) return false;
   }
   return true;
+}
+
+const NODE_WIDTH_CODES = new Set([
+  'dataflow/node-label-overflow', 'dataflow/node-sublabel-overflow', 'dataflow/node-tag-overflow', 'layout/brand-top-rail',
+]);
+const STAGE_WIDTH_CODE = 'dataflow/stage-canvas-width';
+const HORIZONTAL_BOUNDS_CODE = 'layout/constraint';
+
+function addPresentationRepair(error, options) {
+  const { dataflow, verifyRenderedSvg, qualityProfile } = options;
+  if (!verifyRenderedSvg || !error.measureNodeEditGeometry || !canProbeSceneRepairs(dataflow, options)) return;
+  const diagnostics = error.archifyDiagnostics;
+  const widthProblems = diagnostics.filter(({ code }) => NODE_WIDTH_CODES.has(code));
+  const stageProblem = diagnostics.find(({ code }) => code === STAGE_WIDTH_CODE);
+  if (!widthProblems.length && !stageProblem) return;
+  const baseline = error.measureNodeEditGeometry();
+
+  function verify(changes, onViewportHeightIssue) {
+    const candidate = cloneDiagramWithBrandMarks(dataflow);
+    applyRepairChanges(candidate, changes);
+    try {
+      return withIsolatedDiagnosticRecording(() => {
+        validateSchema('dataflow', candidate);
+        validateCrossCollectionContracts('dataflow', candidate);
+        validateEngineeringProfile('dataflow', candidate);
+        const { svg, nodeEditGeometry } = compileDataflowScene({
+          ...options, dataflow: candidate, discoverFixes: false, measureNodeEditGeometry: true,
+        });
+        return (!error.visibleLegend || svg.includes(' data-legend=""'))
+          && nodeEditPreservesLabels(baseline, nodeEditGeometry)
+          && verifyRenderedSvg(svg, candidate, { complete: true, onViewportHeightIssue });
+      }, { capture: true });
+    } catch (proposalError) {
+      if (!proposalError.archifyDiagnostics?.length) throw proposalError;
+      return false;
+    }
+  }
+
+  const widths = new Map();
+  for (const { subject, evidence } of widthProblems) {
+    const index = Number(subject.path.split('/')[2]);
+    const required = evidence.requiredWidthPx ?? evidence.minimumWidthPx;
+    widths.set(index, Math.max(widths.get(index) ?? 0, required));
+  }
+  if (widths.size && widths.size <= 8) {
+    const changes = [...widths].map(([index, value]) => ({
+      op: dataflow.nodes[index].width === undefined ? 'add' : 'replace', path: `/nodes/${index}/width`, value,
+    }));
+    if (verify(changes)) {
+      const singleBrand = changes.length === 1 && changes[0].op === 'replace'
+        ? widthProblems.find(({ code }) => code === 'layout/brand-top-rail') : undefined;
+      addVerifiedSceneRepair(dataflow, diagnostics, {
+        affected: widthProblems, primary: singleBrand,
+        kind: 'optional-node-width', changes, condition: 'If the authored node widths are flexible, ',
+      });
+      // Preserve the existing single brand-width instruction for callers that use it.
+      if (singleBrand) singleBrand.supportedFixes = [`set ${changes[0].path} to ${changes[0].value}`];
+      return;
+    }
+  }
+
+  if (!stageProblem || !Array.isArray(dataflow.meta?.viewBox)) return;
+  const [, height] = dataflow.meta.viewBox;
+  const floor = stageProblem.evidence.requiredWidthPx;
+  const wider = Math.max(floor, Math.ceil(DECLARED_WIDE_READER_RATIO * height));
+  const edit = width => [{ op: 'replace', path: '/meta/viewBox', value: [width, height] }];
+  let sawViewportHeightIssue = false;
+  let changes = edit(floor);
+  if (!verify(changes, () => { sawViewportHeightIssue = true; })) {
+    if (qualityProfile !== 'showcase' || !sawViewportHeightIssue || wider === floor) return;
+    changes = edit(wider);
+    if (!verify(changes)) return;
+  }
+  addVerifiedSceneRepair(dataflow, diagnostics, {
+    affected: diagnostics.filter(diagnostic => diagnostic === stageProblem
+      || (diagnostic.code === HORIZONTAL_BOUNDS_CODE && diagnostic.evidence.requiredViewBoxWidthPx)),
+    primary: stageProblem, kind: 'optional-viewbox-width', changes, condition: 'If the authored canvas width is flexible, ',
+  });
 }
 
 function assignMissingStageRows(dataflow, geometry, { canReorder = !dataflow.flows.some(hasPinnedFlowGeometry) } = {}) {
@@ -324,15 +405,14 @@ function assignMissingStageRows(dataflow, geometry, { canReorder = !dataflow.flo
 
 function compileDataflowScene({ verifyRenderedSvg, discoverFixes = true, measureNodeEditGeometry = false, ...options }) {
   const { nodes } = options.dataflow;
-  const testedEdits = { row: new Map(), width: new Map() };
-  const verifyNodeEdit = discoverFixes && verifyRenderedSvg ? (index, field, value, measureBaseline) => {
-    const tested = testedEdits[field];
-    const key = `${index}/${value}`;
+  const tested = new Map();
+  const verifyNodeRowEdit = discoverFixes && verifyRenderedSvg ? (index, row, measureBaseline) => {
+    const key = `${index}/${row}`;
     if (!tested.has(key)) {
-      if (tested.size >= (field === 'row' ? (rowTops.length - 1) * 2 : 1)) return false;
+      if (tested.size >= (rowTops.length - 1) * 2) return false;
       const dataflow = {
         ...options.dataflow,
-        nodes: nodes.map((node, i) => i === index ? { ...node, [field]: value } : node),
+        nodes: nodes.map((node, i) => i === index ? { ...node, row } : node),
       };
       let nextGeometry = null;
       try {
@@ -351,7 +431,8 @@ function compileDataflowScene({ verifyRenderedSvg, discoverFixes = true, measure
     const nextGeometry = tested.get(key);
     return Boolean(nextGeometry && nodeEditPreservesLabels(measureBaseline(), nextGeometry));
   } : null;
-  const compilation = { ...options, discoverFixes, verifyNodeEdit, measureNodeEditGeometry };
+  const measurePresentationEdit = Boolean(verifyRenderedSvg && canProbeSceneRepairs(options.dataflow, { ...options, discoverFixes }));
+  const compilation = { ...options, discoverFixes, verifyNodeRowEdit, measureNodeEditGeometry, measurePresentationEdit };
   const geometry = measureDataflow(options.dataflow, options.qualityProfile);
   if (!nodes.some(node => node.row === undefined)) return compileAtRows(compilation, geometry);
   const { baseline, ordered } = assignMissingStageRows(options.dataflow, geometry);
@@ -378,7 +459,9 @@ function compileDataflowScene({ verifyRenderedSvg, discoverFixes = true, measure
   return original;
 }
 
-function compileAtRows({ dataflow, template, sourceEvidence, qualityProfile, discoverFixes, verifyNodeEdit, measureNodeEditGeometry }, geometry, compareRows = false) {
+function compileAtRows({
+  dataflow, template, sourceEvidence, qualityProfile, discoverFixes, verifyNodeRowEdit, measureNodeEditGeometry, measurePresentationEdit,
+}, geometry, compareRows = false) {
   const { automaticShowcase, initialViewBox, contextFontMinimum, measureNode } = geometry;
   function build(rebalancePorts, probe = null, capture = null) {
     // Mirrors the authored minimum in schemas/dataflow.schema.json: a repair that
@@ -513,7 +596,9 @@ function compileAtRows({ dataflow, template, sourceEvidence, qualityProfile, dis
       }
 
       const stageCount = asArray(dataflow.stages).length;
+      const nodeIndices = new Map(dataflow.nodes.map(({ id }, index) => [id, index]));
       for (const node of nodes.values()) {
+        const index = nodeIndices.get(node.id);
         if (typeof node.stage !== 'number' || node.stage < 0 || node.stage >= stageCount) {
           problems.push(`Node "${node.id}" uses invalid stage ${node.stage} — valid stages are 0..${stageCount - 1}.`);
         }
@@ -525,7 +610,14 @@ function compileAtRows({ dataflow, template, sourceEvidence, qualityProfile, dis
           continue;
         }
         if (node.x < 24 || node.x + node.width > viewBox[0] - 24) {
-          problems.push(`Node "${node.id}" exceeds the horizontal bounds of the viewBox — reduce node.width or increase meta.viewBox[0].`);
+          const message = `Node "${node.id}" exceeds the horizontal bounds of the viewBox — reduce node.width or increase meta.viewBox[0].`;
+          problems.push(message);
+          diagnostics.push({
+            code: HORIZONTAL_BOUNDS_CODE, severity: 'error', message,
+            subject: { diagramType: 'dataflow', node: node.id, path: `/nodes/${index}/width` },
+            evidence: node.x >= 24 ? { requiredViewBoxWidthPx: Math.ceil(node.x + node.width + 24) } : {},
+            supportedFixes: [],
+          });
         }
         const diagramAreaBottom = viewBox[1] - layout.stageBottomPad;
         // y is the node's top edge, so the top bound moves only with yOffset —
@@ -630,8 +722,16 @@ function compileAtRows({ dataflow, template, sourceEvidence, qualityProfile, dis
         }
         const estLabelW = textUnits(node.label) * 6.2;
         let ordinaryRequiredWidthPx = estLabelW - 6;
+        const widthProblem = (field, message, requiredWidthPx) => {
+          problems.push(message);
+          diagnostics.push({
+            code: `dataflow/node-${field}-overflow`, severity: 'error', message,
+            subject: { diagramType: 'dataflow', node: node.id, path: `/nodes/${index}/${field}` },
+            evidence: { widthPx: node.width, requiredWidthPx: Math.ceil(requiredWidthPx) }, supportedFixes: [],
+          });
+        };
         if (estLabelW > node.width + 6) {
-          problems.push(`Label "${node.label}" (~${Math.round(estLabelW)}px) is wider than component "${node.id}" (${node.width}px) — shorten the label or increase node.width.`);
+          widthProblem('label', `Label "${node.label}" (~${Math.round(estLabelW)}px) is wider than component "${node.id}" (${node.width}px) — shorten the label or increase node.width.`, ordinaryRequiredWidthPx);
         }
         const rail = measureBrandTopRailProblem(node, node.width, 8);
         if (rail) problems.push(rail.message);
@@ -645,25 +745,22 @@ function compileAtRows({ dataflow, template, sourceEvidence, qualityProfile, dis
           if (!value) continue;
           const minimumW = minimumNodeTextWidth(value, minimum);
           if (minimumW > availableTextW) {
-            ordinaryRequiredWidthPx = Math.max(ordinaryRequiredWidthPx, minimumW + (node.width - availableTextW));
-            problems.push(`${field} "${value}" needs ~${Math.ceil(minimumW)}px at the ${minimum}px legible minimum, but node "${node.id}" provides ${availableTextW}px — shorten the ${field.toLowerCase()} or increase node.width.`);
+            const required = minimumW + (node.width - availableTextW);
+            ordinaryRequiredWidthPx = Math.max(ordinaryRequiredWidthPx, required);
+            widthProblem(field.toLowerCase(), `${field} "${value}" needs ~${Math.ceil(minimumW)}px at the ${minimum}px legible minimum, but node "${node.id}" provides ${availableTextW}px — shorten the ${field.toLowerCase()} or increase node.width.`, required);
           }
         }
         if (rail) {
           const { message, widthPx } = rail;
           const requiredWidthPx = Math.max(rail.minimumWidthPx, Math.ceil(ordinaryRequiredWidthPx));
-          const index = asArray(dataflow.nodes).findLastIndex(({ id }) => id === node.id);
           const path = `/nodes/${index}/width`;
-          // Dataflow's schema allows widths from 48px with no upper bound.
-          // Recompile before suggesting a width that may move nearby routes.
-          const repair = verifyNodeEdit?.(index, 'width', requiredWidthPx, nodeEditGeometry);
           diagnostics.push({
             code: 'layout/brand-top-rail',
             severity: 'error',
             message,
             subject: { diagramType: 'dataflow', node: node.id, path },
             evidence: { widthPx, minimumWidthPx: requiredWidthPx },
-            supportedFixes: repair ? [`set ${path} to ${requiredWidthPx}`] : [],
+            supportedFixes: [],
           });
         }
       }
@@ -685,13 +782,13 @@ function compileAtRows({ dataflow, template, sourceEvidence, qualityProfile, dis
         }
       }
       let verifiedEdit;
-      if (verifyNodeEdit) {
+      if (verifyNodeRowEdit) {
         for (const index of sharedCandidates) {
           const node = nodes.get(nodeList[index].id);
           const row = rowTops.map((_, row) => row)
             .filter(row => row !== node.row)
             .sort((left, right) => Math.abs(left - node.row) - Math.abs(right - node.row))
-            .find(row => verifyNodeEdit(index, 'row', row, nodeEditGeometry));
+            .find(row => verifyNodeRowEdit(index, row, nodeEditGeometry));
           if (row === undefined) continue;
           verifiedEdit = { index, row };
           break;
@@ -857,7 +954,14 @@ function compileAtRows({ dataflow, template, sourceEvidence, qualityProfile, dis
 
       const lastStageX = stageX(asArray(dataflow.stages).length - 1);
       if (lastStageX + layout.stageW / 2 > viewBox[0] - 24) {
-        problems.push(`Stages exceed viewBox width — set meta.viewBox[0] to at least ${Math.ceil(lastStageX + layout.stageW / 2 + 24)}.`);
+        const requiredWidthPx = Math.ceil(lastStageX + layout.stageW / 2 + 24);
+        const message = `Stages exceed viewBox width — set meta.viewBox[0] to at least ${requiredWidthPx}.`;
+        problems.push(message);
+        diagnostics.push({
+          code: STAGE_WIDTH_CODE, severity: 'error', message,
+          subject: { diagramType: 'dataflow', path: '/meta/viewBox' },
+          evidence: { widthPx: viewBox[0], requiredWidthPx }, supportedFixes: [],
+        });
       }
 
       if (problems.length) {
@@ -2138,11 +2242,15 @@ ${renderLegend()}
       const pinnedLabels = new Map();
       const pinned = resolvedLabelRects.filter(({ relation }) => Array.isArray(relation.labelAt));
       if (pinned.length) {
-        for (const flow of routable) paths.set(flow, prepareCrossingPath(segmentsOf(pathFor(flow).points)));
+        for (const [index, flow] of dataflow.flows.entries()) {
+          if (nodes.has(flow.from) && nodes.has(flow.to)) {
+            paths.set(index, prepareCrossingPath(segmentsOf(pathFor(flow).points)));
+          }
+        }
         for (const rect of pinned) {
-          const flow = rect.relation;
-          const distance = drawnPathRectClearance(paths.get(flow), rect);
-          pinnedLabels.set(flow, { rect, distance, halfStroke: paintedRouteStrokeWidth(flow, flowStrokeWidth(flow)) / 2 });
+          const { relation: flow, relationIndex: index } = rect;
+          const distance = drawnPathRectClearance(paths.get(index), rect);
+          pinnedLabels.set(index, { rect, distance, halfStroke: paintedRouteStrokeWidth(flow, flowStrokeWidth(flow)) / 2 });
         }
       }
       measuredNodeEditGeometry = { paths, pinnedLabels, arrowheadMasks };
@@ -2151,7 +2259,8 @@ ${renderLegend()}
     try {
       validateDataflow();
     } catch (error) {
-      const measureEdit = discoverFixes && verifyNodeEdit && qualityProfile === 'showcase';
+      const measureEdit = (verifyNodeRowEdit && qualityProfile === 'showcase')
+        || (measurePresentationEdit && error.archifyDiagnostics?.some(({ code }) => NODE_WIDTH_CODES.has(code) || code === STAGE_WIDTH_CODE));
       const needsLabelGeometry = template && error.archifyDiagnostics?.some(({ code }) =>
         code === 'dataflow/unknown-endpoint' || code === 'clean-flow/endpoint-side-direction');
       if (discoverFixes && layoutFailure(error) && (measureEdit || needsLabelGeometry)) {

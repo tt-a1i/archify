@@ -17,6 +17,80 @@ function temporary(t) {const dir=fs.mkdtempSync(path.join(os.tmpdir(),'archify-e
 function write(dir,document=fixture()) {const input=path.join(dir,'author-draft.json');fs.writeFileSync(input,JSON.stringify(document,null,2)+'\n');return input;}
 function bundle(file) {const scripts=scanHtml(fs.readFileSync(file,'utf8')).scripts;return JSON.parse(scripts.find(script=>script.attrs.id==='archify-explainer-prepared').text);}
 
+test('inline Dataflow step selections resolve flow IDs and offer stable deduplication only for a clean page', t => {
+  const dir = temporary(t);
+  const document = fixture();
+  const blocks = document.panels[0].blocks;
+  const native = {
+    schema_version: 1, diagram_type: 'dataflow', meta: { title: 'Record flow', output: 'flow.html' },
+    stages: ['Source', 'Transform', 'Store'].map(label => ({ label })),
+    nodes: ['source', 'transform', 'store'].map((id, stage) => ({ id, label: id, type: 'backend', stage, row: 1 })),
+    flows: [
+      { id: 'load', from: 'source', to: 'transform', label: 'Load' },
+      { id: 'save', from: 'transform', to: 'store', label: 'Save' },
+    ],
+  };
+  const target = { diagram: 'record-flow', edges: ['save', 'load'] };
+  blocks.push({ id: 'record-flow', type: 'diagram', diagramType: 'dataflow', spec: native },
+    { id: 'steps', type: 'steps', items: [{ id: 'selected-flow', text: 'Follow the selected flows.', target }] });
+  const validate = () => run(['validate', 'explainer', write(dir, document), '--quality', 'showcase', '--json']);
+  const check = () => {
+    const validation = validate();
+    assert.equal(validation.status, 0, validation.stdout + validation.stderr);
+    const out = path.join(dir, 'record.html');
+    const render = run(['render', 'explainer', write(dir, document), out, '--quality', 'showcase']);
+    assert.equal(render.status, 0, render.stdout + render.stderr);
+    const checked = run(['check', out, '--json']);
+    assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+    assert.deepEqual(JSON.parse(checked.stdout).composition.issues, []);
+    assert.deepEqual(bundle(out).document.panels[0].blocks[2].items[0].target, target);
+  };
+  check();
+
+  target.edges = ['save', 'load', 'save', 'load'];
+  const failure = validate();
+  assert.equal(failure.status, 1);
+  const { diagnostics } = JSON.parse(failure.stdout);
+  const [primary, ...extra] = diagnostics.filter(({ evidence }) => evidence.verifiedRepair);
+  assert.deepEqual(extra, []);
+  assert.equal(primary.code, 'explainer/duplicate-reference');
+  const repair = primary.evidence.verifiedRepair;
+  assert.equal(repair.kind, 'optional-step-edge-dedup');
+  const edgesPath = '/panels/0/blocks/2/items/0/target/edges';
+  assert.deepEqual(repair.changes, [{ op: 'replace', path: edgesPath, value: ['save', 'load'] }]);
+  assert.ok(primary.supportedFixes.some(fix => fix.includes(edgesPath)));
+  assert.equal(diagnostics.find(entry => entry.subject.path === `${edgesPath}/3`).evidence.verifiedRepairAt, primary.subject.path);
+  target.edges = repair.changes[0].value;
+  check();
+
+  target.edges = ['load', 'missing', 'load'];
+  const unknown = JSON.parse(validate().stdout).diagnostics;
+  assert.ok(unknown.some(({ code }) => code === 'explainer/unresolved-reference'));
+  assert.ok(unknown.every(({ evidence }) => !evidence.verifiedRepair));
+
+  target.edges = ['load', 'load'];
+  blocks.push({ id: 'missing-asset', type: 'image', path: 'missing.png', alt: 'Missing file' });
+  const missingAsset = JSON.parse(validate().stdout).diagnostics;
+  assert.ok(missingAsset.some(({ code }) => code === 'explainer/duplicate-reference'));
+  assert.ok(missingAsset.every(({ evidence }) => !evidence.verifiedRepair));
+
+  fs.writeFileSync(path.join(dir, 'flow.json'), JSON.stringify(native));
+  const markdown = path.join(dir, 'record.md');
+  const row = '| markdown-step | Follow `a|b` through the flow. | | record-flow | | | save, load, save |';
+  const source = ['# Where is the record?', '', 'The transformer prepares the record.', '',
+    '## Follow the record', '', '@dataflow id=record-flow source=flow.json', '', '@steps id=selected-steps', row, ''].join('\n');
+  fs.writeFileSync(markdown, source);
+  const markdownFailure = run(['validate', 'explainer', markdown, '--quality', 'showcase', '--json']);
+  assert.equal(markdownFailure.status, 1, markdownFailure.stdout + markdownFailure.stderr);
+  const markdownIssue = JSON.parse(markdownFailure.stdout).diagnostics.find(({ evidence }) => evidence.verifiedRepair);
+  assert.equal(markdownIssue?.evidence.verifiedRepair.kind, 'optional-step-edge-dedup');
+  assert.ok(markdownIssue.supportedFixes.some(fix => /edge IDs cell.*save, load/u.test(fix)));
+  assert.equal(fs.readFileSync(markdown, 'utf8'), source);
+  fs.writeFileSync(markdown, source.replace('save, load, save', 'save, load'));
+  const markdownRetry = run(['validate', 'explainer', markdown, '--quality', 'showcase', '--json']);
+  assert.equal(markdownRetry.status, 0, markdownRetry.stdout + markdownRetry.stderr);
+});
+
 test('compact cyclic diagrams remain deliverable with a stricter quality override',t=>{
   const dir=temporary(t),input=path.join(dir,'ring.archify.md'),output=path.join(dir,'ring.html');
   const examples=[{type:'architecture',rows:[...Array.from({length:10},(_,i)=>`n${i} | Node ${i}`),...Array.from({length:10},(_,i)=>`n${i} > n${(i+1)%10}`)]},
@@ -199,4 +273,30 @@ test('page title links validate against prepared external native targets',async 
     assert.match(issue.message,/absent/);
     return true;
   });
+});
+
+test('failed speculative step-edge deduplication does not leak child diagnostics into render-explainer JSON output',t=>{
+  const dir=temporary(t),document=fixture();
+  const badDataflow={
+    schema_version:1,diagram_type:'dataflow',
+    meta:{title:'Flow',output:'flow.html',quality_profile:'showcase'},
+    stages:[{label:'Input'},{label:'Output'}],
+    nodes:[
+      {id:'src',type:'backend',label:'Source',stage:0,row:0,width:64,tag:'T'.repeat(40)},
+      {id:'dst',type:'database',label:'Store',stage:1,row:0},
+    ],
+    flows:[{id:'load',from:'src',to:'dst',label:'load'}],
+  };
+  fs.writeFileSync(path.join(dir,'flow.json'),JSON.stringify(badDataflow));
+  document.panels[0].blocks=[
+    {id:'flow-view',type:'diagram',diagramType:'dataflow',source:'flow.json'},
+    {id:'steps',type:'steps',items:[{id:'s1',text:'Load',target:{diagram:'flow-view',edges:['load','load']}}]},
+  ];
+  const input=write(dir,document),output=path.join(dir,'out.html');
+  const result=run(['validate','explainer',input,'--quality','showcase','--json']);
+  assert.notEqual(result.status,0);
+  const receipt=JSON.parse(result.stdout);
+  assert.ok(receipt.diagnostics.every(d=>d.code==='explainer/duplicate-reference'),JSON.stringify(receipt.diagnostics));
+  assert.ok(receipt.diagnostics.every(d=>d.evidence?.verifiedRepair===undefined));
+  void output;
 });

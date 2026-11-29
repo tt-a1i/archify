@@ -452,6 +452,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
   function layout({
     spineGap, rowGap, drop, firstTrack, ports: portMode,
     spineGaps = minimumSpineGaps, clearanceRetry = false, topSelfLoops = null,
+    loopLanes = false, leftPad = 0, rightPad = 0,
   }) {
     // Main-path x positions: each gap fits its row label.
     let cursor = MARGIN_X;
@@ -465,10 +466,10 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
 
     // Shift horizontally so the leftmost element keeps the margin.
     const minX = Math.min(...[...states.values()].map((state) => state.x));
-    const dx = MARGIN_X - minX;
+    const dx = MARGIN_X - minX + leftPad;
     for (const state of states.values()) { state.x += dx; state.cx += dx; }
 
-    const arcs = assignArcHeights(clearanceRetry, topSelfLoops);
+    const arcs = assignArcHeights(clearanceRetry, topSelfLoops, loopLanes);
     const arcRise = Math.max(0, ...arcs.map((arc) => arc.rise));
     const arcLabelReserve = arcs.some((arc) => hasLabel(arc.transition)) ? 12 : 0;
     const spineTop = MARGIN_TOP + arcRise + arcLabelReserve;
@@ -652,6 +653,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
         points: [[out, spineTop], [out, y], [inn, y], [inn, spineTop]],
         segment: 1,
         labelMode: topSelfLoops?.has(transition) ? 'above' : 'on',
+        alignLoopLabel: loopLanes && topSelfLoops.has(transition),
       });
     }
     for (const run of runs) {
@@ -712,7 +714,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     }
 
     const stateRight = Math.max(...[...states.values()].map((state) => state.x + state.width));
-    const placed = placeLabelsWithOutsideReturn(routes, frames, stateRight);
+    const placed = placeLabelsWithOutsideReturn(routes, frames, stateRight + rightPad);
     const boxes = [...states.values(), ...placed.placedLabels.values()];
     const contentBottom = Math.max(
       ...boxes.map((box) => box.y + box.height),
@@ -879,7 +881,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
   }
 
   // Arcs nest by span: a shorter arc stays lower; overlapping spans never share a level.
-  function assignArcHeights(clearanceRetry, topSelfLoops) {
+  function assignArcHeights(clearanceRetry, topSelfLoops, loopLanes) {
     const arcs = ofKind('arc').map((transition, index) => {
       const a = spineIndex.get(transition.from);
       const b = spineIndex.get(transition.to);
@@ -887,20 +889,34 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     });
     const isLoop = ({ lo, hi }) => lo === hi;
     const isRaised = arc => isLoop(arc) && Boolean(topSelfLoops?.has(arc.transition));
+    const span = arc => arc.hi - arc.lo;
+    const encloses = (outer, inner) => outer.lo < inner.lo && inner.hi < outer.hi;
+    // Keep each raised loop above short incident arcs and below the shortest enclosing arc.
+    if (loopLanes) {
+      for (const arc of arcs) {
+        arc.rank = isRaised(arc)
+          ? Math.min(mainPath.length, ...arcs.filter(other => encloses(other, arc)).map(other => span(other) - 0.5))
+          : span(arc);
+      }
+    }
     const sorted = [...arcs].sort((left, right) =>
-      (Number(isRaised(left)) - Number(isRaised(right)))
-      || (left.hi - left.lo) - (right.hi - right.lo) || left.lo - right.lo || left.index - right.index);
+      (loopLanes ? left.rank - right.rank : Number(isRaised(left)) - Number(isRaised(right)))
+      || span(left) - span(right) || left.lo - right.lo || left.index - right.index);
     for (const arc of sorted) {
       const blocking = sorted.filter((other) => other.rise !== undefined
-        && ((isRaised(arc) && other.lo <= arc.lo && arc.lo <= other.hi)
+        && ((loopLanes && isRaised(other) && encloses(arc, other))
+          || (isRaised(arc) && other.lo <= arc.lo && arc.lo <= other.hi)
           || (other.lo < arc.hi && arc.lo < other.hi) || (isLoop(other) && !isRaised(other) && arc.lo < other.lo && other.lo < arc.hi)
           || (other.lo === arc.lo && other.hi === arc.hi)
           || (clearanceRetry && ((other.lo === other.hi && !isRaised(other) && arc.lo <= other.lo && other.lo <= arc.hi)
             || ((other.hi === arc.lo || arc.hi === other.lo) && hasLabel(other.transition) && hasLabel(arc.transition))))));
       arc.labelHeight = hasLabel(arc.transition) ? labelBox(arc.transition).height : 0;
-      // Adjacent rails must clear both halves of a two-line label and note.
-      arc.rise = Math.max(ARC_BASE, ...blocking.map((other) =>
-        other.rise + Math.max(ARC_STEP, (other.labelHeight + arc.labelHeight) / 2 + 4)));
+      arc.rise = Math.max(ARC_BASE, ...blocking.map((other) => {
+        const centeredClearance = (other.labelHeight + arc.labelHeight) / 2 + 4;
+        // A raised loop reserves its entire mask above the lower rail.
+        const aboveClearance = loopLanes && isRaised(other) ? LABEL_GAP + other.labelHeight + arc.labelHeight / 2 + CORNER : 0;
+        return other.rise + Math.max(ARC_STEP, centeredClearance, aboveClearance);
+      }));
     }
     return arcs;
   }
@@ -1078,6 +1094,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
   function placeLabels({ routes, contentRight }) {
     const placedLabels = new Map();
     const unplacedLabels = [];
+    const horizontalOnly = new Set();
     const arrowheads = compactSpine ? new Map([...routes].map(([edge, route]) =>
       [edge, drawnTransition(edge, route.points).marker])) : null;
     const markers = arrowheads && [...arrowheads.values()];
@@ -1097,6 +1114,11 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
       if (route.labelMode === 'above') {
         const mid = (start[0] + end[0]) / 2;
         candidates.push(at(mid, start[1] - LABEL_GAP - height / 2), at(mid, start[1] + LABEL_GAP + height / 2));
+        if (route.alignLoopLabel) {
+          // Align the mask with either end of the rail to clear taller risers.
+          const shift = Math.max(0, (width - Math.abs(end[0] - start[0])) / 2);
+          if (shift) for (const x of [mid - shift, mid + shift]) candidates.push(at(x, start[1] - LABEL_GAP - height / 2));
+        }
         // A short spine gap can put the label beside the wide end of the
         // arrowhead. In the compact layout, also try beyond the marker.
         const marker = arrowheads?.get(transition);
@@ -1129,20 +1151,23 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
       }
       const otherSegments = others(transition).flatMap(segmentsOf);
       const ownSegments = siblings(transition).flatMap(segmentsOf);
-      const free = (rect) => rect.x >= 8 && rect.x + rect.width <= contentRight + MARGIN_X - 8 && rect.y >= 4
+      const inX = rect => rect.x >= 8 && rect.x + rect.width <= contentRight + MARGIN_X - 8;
+      const clear = rect => rect.y >= 4
         && [...states.values()].every((state) => !rectsOverlap(rect, state, 4))
         && [...placedLabels.values()].every((other) => !rectsOverlap(rect, other, 4))
         && !markers?.some(marker => maskCoversArrowhead(rect, marker))
         && otherSegments.every((segment) => (segmentRectClearance(segment, rect) ?? Infinity) >= CLEARANCE)
         && (route.labelMode === 'on' || ownSegments.every((segment) => (segmentRectClearance(segment, rect) ?? Infinity) >= LABEL_GAP - 1));
-      const chosen = candidates.find(free);
+      const chosen = candidates.find(rect => inX(rect) && clear(rect));
+      const clearLoopLabel = !chosen && route.alignLoopLabel ? candidates.find(clear) : undefined;
       if (chosen) placedLabels.set(transition, chosen);
       else {
         unplacedLabels.push(transition);
-        placedLabels.set(transition, candidates[0]);
+        if (clearLoopLabel) horizontalOnly.add(transition);
+        placedLabels.set(transition, clearLoopLabel || candidates[0]);
       }
     }
-    return { placedLabels, unplacedLabels };
+    return { placedLabels, unplacedLabels, horizontalOnly };
   }
 
   // ---------------------------------------------------------------- validate
@@ -1397,6 +1422,40 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
   function widthFor(scene) {
     return Math.max(640, Math.ceil(scene.contentRight + MARGIN_X));
   }
+  function layoutLoopLanes(ports, failedLoops) {
+    const failedStates = new Set(failedLoops.map(edge => edge.from));
+    const topSelfLoops = new Set(ofKind('arc').filter(edge => edge.from === edge.to && hasLabel(edge) && failedStates.has(edge.from)));
+    const options = { ...baseSpacing, ports, clearanceRetry: true, topSelfLoops, loopLanes: true,
+      spineGaps: minimumSpineGaps.map(gap => Math.max(baseSpacing.spineGap, gap)), leftPad: 0, rightPad: 0 };
+    let scene;
+    for (let round = 0; round < SPACING_ROUNDS; round++) {
+      scene = layout(options);
+      let leftDelta = 0, rightDelta = 0;
+      const nextGaps = [...options.spineGaps];
+      const right = Math.max(...[...states.values()].map(state => state.x + state.width));
+      for (const edge of scene.horizontalOnly) {
+        const { x, width } = scene.placedLabels.get(edge);
+        leftDelta = Math.max(leftDelta, Math.ceil(8 - x));
+        rightDelta = Math.max(rightDelta, Math.ceil(x + width + 8 - right - MARGIN_X - options.rightPad));
+      }
+      if (round === 0) {
+        for (const [edge, route] of scene.routes) {
+          const from = spineIndex.get(edge.from), to = spineIndex.get(edge.to);
+          if (kindOf.get(edge) !== 'arc' || !hasLabel(edge) || Math.abs(from - to) !== 1) continue;
+          const gap = Math.min(from, to);
+          const [, start, end] = route.points;
+          const deficit = Math.ceil(labelBox(edge).width + 2 * CORNER + 16 - Math.abs(start[0] - end[0]));
+          nextGaps[gap] = Math.max(nextGaps[gap], options.spineGaps[gap] + deficit);
+        }
+      }
+      if (widthFor(scene) > readableWidthBudget ||
+          (!leftDelta && !rightDelta && nextGaps.every((gap, index) => gap === options.spineGaps[index]))) break;
+      options.leftPad += leftDelta;
+      options.rightPad += rightDelta;
+      options.spineGaps = nextGaps;
+    }
+    return scene;
+  }
   function legendFor(width) {
     return legendFootprint(legendEntries, { width: width - 80 });
   }
@@ -1431,6 +1490,47 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     }, { capture: true });
     if (recovered) return recovered;
   }
+  const stateSteps = new Map();
+  mainPath.forEach((id, index) => stateSteps.set(id, index));
+  for (const [index, transition] of transitions.entries()) {
+    if (!stateSteps.has(transition.to)) stateSteps.set(transition.to, index + 1);
+  }
+
+  const failedLoops = geometry.unplacedLabels.filter(edge => edge.from === edge.to && kindOf.get(edge) === 'arc');
+  if (!compactSpine && failedLoops.length && transitions.length <= 80) {
+    const original = geometry;
+    const originalViewBox = viewBox;
+    const originalStates = [...states.values()].map(state => ({ ...state }));
+    for (const ports of ['partner', 'even']) {
+      const svg = withIsolatedDiagnosticRecording(() => {
+        try {
+          const candidate = layoutLoopLanes(ports, failedLoops);
+          const width = widthFor(candidate);
+          if (candidate.unplacedLabels.length || width > readableWidthBudget) return null;
+          const candidateLegend = legendFor(width);
+          const height = bottom => heightWithLegend(bottom, candidateLegend);
+          geometry = terminalExitBypass(candidate, [width, height(candidate.contentBottom)], height) ?? candidate;
+          viewBox = [width, height(geometry.contentBottom)];
+          const paths = new Map([...geometry.routes].map(([edge, route]) => [edge, drawnTransition(edge, route.points)]));
+          if (!routeSceneIsClear(geometry, viewBox, paths)) return null;
+          const svg = renderSvg();
+          if (legendEntries.length && !svg.includes(' data-legend=""')) return null;
+          if (template && !repairOutputIsClean(renderDiagramHtml({
+            template, diagramType: 'lifecycle', meta: lifecycle.meta, cards: lifecycle.cards,
+            sourceEvidence, diagram: lifecycle, svg,
+          }), qualityProfile)) return null;
+          return svg;
+        } catch (error) {
+          if (!error.archifyDiagnostics?.length) throw error;
+          return null;
+        }
+      }, { capture: true });
+      if (svg) return { renderSvg: () => svg, hasVisibleLegend: legendEntries.length > 0 };
+    }
+    geometry = original;
+    viewBox = originalViewBox;
+    for (const state of originalStates) Object.assign(states.get(state.id), state);
+  }
   validateLayout();
   const bypass = terminalExitBypass(geometry, viewBox, heightFor);
   if (bypass) {
@@ -1440,12 +1540,6 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
   if (compactSpine) {
     const paths = new Map([...geometry.routes].map(([edge, route]) => [edge, drawnTransition(edge, route.points)]));
     if (!routeSceneIsClear(geometry, viewBox, paths)) return null;
-  }
-
-  const stateSteps = new Map();
-  mainPath.forEach((id, index) => stateSteps.set(id, index));
-  for (const [index, transition] of transitions.entries()) {
-    if (!stateSteps.has(transition.to)) stateSteps.set(transition.to, index + 1);
   }
 
   // ---------------------------------------------------------------- render
