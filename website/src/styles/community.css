@@ -221,3 +221,4 @@
     .method-link:hover { border-color:var(--accent); color:var(--accent); }
 
     .submission-link { margin-top: 1.25rem; }
+    .contributors-link { margin-left: .5rem; }

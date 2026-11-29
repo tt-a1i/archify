@@ -8,7 +8,7 @@ import { parse, parseFragment } from 'parse5';
 import { CASES } from '../src/data/gallery-presentation.mjs';
 import { PUBLISHED_CASES } from '../src/data/published-cases.mjs';
 import { canonicalPath, canonicalUrl, sitePages } from '../src/data/site-urls.mjs';
-import { publishSeo, selectedArtifacts, caseMetadata, SEO_BLOCK_START, SEO_BLOCK_END, stripPublishedArtifactMetadata } from '../scripts/publish-seo.mjs';
+import { contributorPaths, publishSeo, selectedArtifacts, caseMetadata, SEO_BLOCK_START, SEO_BLOCK_END, stripPublishedArtifactMetadata } from '../scripts/publish-seo.mjs';
 
 const docs = fileURLToPath(new URL('../../docs/', import.meta.url));
 function fixture() {
@@ -21,6 +21,10 @@ function fixture() {
     fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     fs.writeFileSync(path.join(root, file), `<html><head><link rel="canonical" href="${canonicalUrl(page, lang)}"></head></html>`);
   }
+  for (const route of contributorPaths()) {
+    fs.mkdirSync(path.dirname(path.join(root, `${route}.html`)), { recursive: true });
+    fs.writeFileSync(path.join(root, `${route}.html`), `<html><head><link rel="canonical" href="https://archify.si${route}"></head></html>`);
+  }
   return root;
 }
 
@@ -28,8 +32,10 @@ for (const name of ['cloudflare', 'github']) test(`${name}: published discovery 
   const root = fixture();
   try {
     const urls = publishSeo(root, { name });
-    assert.equal(urls.length, sitePages.length * 2 + CASES.length + PUBLISHED_CASES.length);
-    assert.equal(urls.length, 42, '16 localized pages, 16 gallery artifacts and 10 standalone cases');
+    const contributors = contributorPaths();
+    assert.equal(urls.length, sitePages.length * 2 + CASES.length + PUBLISHED_CASES.length + contributors.length);
+    assert.equal(urls.length - contributors.length, 42, '16 localized pages, 16 gallery artifacts and 10 standalone cases');
+    for (const route of contributors) assert.ok(urls.includes(`https://archify.si${route}`), route);
     assert.equal(new Set(urls).size, urls.length);
     for (const page of sitePages) for (const lang of ['en', 'zh']) assert.ok(urls.includes(canonicalUrl(page, lang)));
     const sitemap = fs.readFileSync(path.join(root, 'sitemap.xml'), 'utf8');
