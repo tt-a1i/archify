@@ -91,8 +91,9 @@ export function frontSvgBody(person, { lang = 'en', avatar = '', animate = false
   const domains = sortedDomains(person);
   const primary = DOMAINS[domains[0][0]];
   const [titleMain, titleAlt] = lang === 'zh' ? [primary.title[1], primary.title[0]] : [primary.title[0].toUpperCase(), primary.title[1]];
-  const login = person.login.toUpperCase();
-  const loginSize = fitSize(login, 'grotesk', 38, 22, 392);
+  const loginSize = fitSize(person.login.toUpperCase(), 'grotesk', 38, 22, 392);
+  // Up to 39 characters fit GitHub's limit; the longest still need truncating at the minimum size.
+  const login = fitText(person.login.toUpperCase(), 'grotesk', loginSize, 392);
   const zh = lang === 'zh';
 
   const shown = domains.slice(0, 5);

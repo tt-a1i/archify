@@ -79,7 +79,10 @@
         return asDataUrl(new URL(font.url, document.baseURI).href).then(function (data) {
           return '@font-face{font-family:"' + font.family + '";src:url(' + data + ') format("woff2");font-weight:' + font.weight + ';}';
         });
-      })).then(function (rules) { return rules.join(''); });
+      })).then(function (rules) { return rules.join(''); }, function (error) {
+        fontFaces = null; // let the next Save image retry the fonts
+        throw error;
+      });
     }
     return fontFaces;
   }
