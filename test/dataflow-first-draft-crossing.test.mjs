@@ -6,13 +6,75 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { compileDataflow } from '../archify/renderers/dataflow/dataflow-compiler.mjs';
+import { prepareDiagramBrandMarks } from '../archify/renderers/shared/brand-marks.mjs';
 import { collectAmbiguousCorridors, properSegmentIntersection } from '../archify/renderers/shared/geometry.mjs';
+import { failedDiagnostic, renderedArrowheadMasks, showcase } from './helpers/showcase-validation.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
 const renderer = path.join(skillRoot, 'renderers', 'dataflow', 'render-dataflow.mjs');
 const cli = path.join(skillRoot, 'bin', 'archify.mjs');
 const fixture = path.join(__dirname, 'fixtures', 'dataflow-first-draft', 'ml-features.dataflow.json');
+
+test('Dataflow brand width repairs do not put an arrowhead under a label', async t => {
+  const validate = showcase(t, 'dataflow');
+  const diagram = {
+    meta: { title: 'Publish data', output: 'diagram.html' },
+    stages: [{ label: 'Source' }, { label: 'Process' }],
+    nodes: [
+      { id: 'source', label: 'Source', type: 'backend', stage: 0, row: 0 },
+      { id: 'publish', label: 'GitHub release job', type: 'backend', brand: 'github', stage: 1, row: 0, width: 80 },
+    ],
+    flows: [{ from: 'source', to: 'publish', label: 'data', labelAt: [232, 162] }],
+  };
+  const rail = failedDiagnostic(validate(diagram), 'layout/brand-top-rail');
+  assert.equal(rail.evidence.minimumWidthPx, 135);
+  assert.deepEqual(rail.supportedFixes, []);
+
+  // Offsets still render a mask, even when the node-edit verifier has no labelAt to check.
+  const { labelAt, ...flow } = diagram.flows[0];
+  const offset = { ...diagram, flows: [{ ...flow, labelDx: 28, labelDy: 15 }] };
+  await prepareDiagramBrandMarks('dataflow', offset);
+  assert.throws(() => compileDataflow({ dataflow: offset, qualityProfile: 'showcase', verifyRenderedSvg: () => true }), error => {
+    assert.deepEqual(error.archifyDiagnostics?.find(({ code }) => code === 'layout/brand-top-rail')?.supportedFixes, []);
+    return true;
+  });
+
+  diagram.nodes[1].width = 135;
+  const masked = validate(diagram);
+  assert.ok(masked.ok, JSON.stringify(masked.diagnostics));
+  assert.deepEqual(await dataflowArrowheadMasks(diagram), [['0', '0']]);
+});
+
+test('Dataflow brand width repairs preserve an unrelated existing arrowhead mask', async t => {
+  const validate = showcase(t, 'dataflow');
+  const diagram = {
+    stages: [{ label: 'Source' }, { label: 'Process' }],
+    nodes: [
+      { id: 'source', label: 'Source', type: 'backend', stage: 0, row: 0 },
+      { id: 'publish', label: 'GitHub release job', type: 'backend', brand: 'github', stage: 1, row: 0, width: 80 },
+      { id: 'read', label: 'Read', type: 'backend', stage: 0, row: 2 },
+      { id: 'store', label: 'Store', type: 'backend', stage: 1, row: 2, width: 80 },
+    ],
+    flows: [
+      { from: 'source', to: 'publish', label: 'data' },
+      { from: 'read', to: 'store', label: 'record', labelAt: [253, 390] },
+    ],
+  };
+  const rail = failedDiagnostic(validate(diagram), 'layout/brand-top-rail');
+  assert.deepEqual(rail.supportedFixes, ['set /nodes/1/width to 135']);
+  diagram.nodes[1].width = 135;
+  const repaired = validate(diagram);
+  assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+  assert.deepEqual(await dataflowArrowheadMasks(diagram), [['1', '1']]);
+});
+
+async function dataflowArrowheadMasks(diagram) {
+  const dataflow = { ...diagram, meta: { title: 'Width repair', output: 'diagram.html', ...diagram.meta } };
+  await prepareDiagramBrandMarks('dataflow', dataflow);
+  return renderedArrowheadMasks(compileDataflow({ dataflow, qualityProfile: 'showcase' }));
+}
 
 function render(diagram, env = process.env) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-dataflow-first-draft-'));
@@ -547,4 +609,183 @@ test('an overfull automatic stage identifies the node without an available row',
   assert.deepEqual(capacity.evidence.occupiedRows, [0, 1, 2, 3, 4]);
   assert.deepEqual(capacity.evidence.candidateRows.map(row => row.occupiedBy), [['n0'], ['n1'], ['n2'], ['n3'], ['n4']]);
   assert.ok(capacity.supportedFixes.some(fix => /move.*n5.*stage/i.test(fix)));
+});
+
+test('a duplicate Dataflow row offers an exact edit only if its routes also validate', t => {
+  const dataflow = {
+    schema_version: 1, diagram_type: 'dataflow',
+    meta: { title: 'Meter archive and usage table', output: 'meters.html' },
+    stages: ['Produce', 'Ingest', 'Store'].map(label => ({ label })),
+    nodes: [
+      { id: 'meter', type: 'backend', label: 'Meter', stage: 0, row: 0 },
+      { id: 'collector', type: 'backend', label: 'Collector', stage: 1, row: 0 },
+      { id: 'usage', type: 'database', label: 'Usage table', stage: 2, row: 0 },
+      { id: 'archive', type: 'database', label: 'Reading archive', stage: 2, row: 0 },
+    ],
+    flows: [
+      { from: 'meter', to: 'collector', label: 'readings' },
+      { from: 'collector', to: 'usage', label: 'usage totals' },
+      { from: 'collector', to: 'archive', label: 'raw records' },
+    ],
+  };
+  const { input } = render(dataflow);
+  t.after(() => fs.rmSync(path.dirname(input), { recursive: true, force: true }));
+  function validate(document) {
+    fs.writeFileSync(input, JSON.stringify(document));
+    const result = spawnSync(process.execPath, [cli, 'validate', 'dataflow', input, '--quality', 'showcase', '--json'], { encoding: 'utf8' });
+    return JSON.parse(result.stdout);
+  }
+  const rejected = validate(dataflow);
+  assert.equal(rejected.ok, false);
+  const diagnosis = rejected.diagnostics.find(d => d.code === 'dataflow/node-overlap');
+  assert.deepEqual(diagnosis?.subject, { diagramType: 'dataflow', node: 'archive', path: '/nodes/3/row' });
+  const match = diagnosis.supportedFixes[0].match(/^set \/nodes\/3\/row to verified row (\d+)$/);
+  assert.ok(match, JSON.stringify(diagnosis));
+  const repaired = structuredClone(dataflow);
+  repaired.nodes[3].row = Number(match[1]);
+  assert.equal(validate(repaired).ok, true, 'the emitted row clears both node and route failures');
+
+  dataflow.meta.viewBox = [725, 485];
+  const couldNotRepair = validate(dataflow);
+  const pinned = couldNotRepair.diagnostics.find(d => d.code === 'dataflow/node-overlap');
+  assert.deepEqual(pinned?.supportedFixes, [], 'the fixed canvas prevents any standalone row repair from passing');
+});
+
+test('an isolated Dataflow overlap can be fixed by moving the first node', t => {
+  const validate = showcase(t, 'dataflow');
+  const diagram = {
+    meta: { viewBox: [800, 395] },
+    stages: [{ label: 'Prepare' }, { label: 'Finish' }],
+    nodes: [
+      { id: 'short', type: 'backend', label: 'Short', stage: 0, row: 0 },
+      { id: 'tall', type: 'backend', label: 'Tall', stage: 0, row: 0, height: 100 },
+    ],
+    flows: [],
+  };
+  const issue = failedDiagnostic(validate(diagram), 'dataflow/node-overlap');
+  assert.deepEqual(issue.subject, { diagramType: 'dataflow', node: 'short', path: '/nodes/0/row' });
+  assert.equal(issue.evidence.otherId, 'tall');
+  assert.equal(issue.evidence.stage, 0);
+  assert.equal(issue.evidence.row, 0);
+  assert.match(issue.message, /Node "short" can move/);
+  const edit = issue.supportedFixes[0]?.match(/^set \/nodes\/0\/row to verified row (\d+)$/);
+  assert.ok(edit, JSON.stringify(issue));
+  diagram.nodes[0].row = Number(edit[1]);
+  const repaired = validate(diagram);
+  assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+});
+
+test('moving one tall Dataflow node repairs both of its overlaps', t => {
+  const validate = showcase(t, 'dataflow');
+  const diagram = {
+    stages: [{ label: 'Prepare' }, { label: 'Finish' }],
+    nodes: [
+      { id: 'tall', type: 'backend', label: 'Tall', stage: 0, row: 0, height: 190 },
+      { id: 'first', type: 'backend', label: 'First', stage: 0, row: 0 },
+      { id: 'second', type: 'backend', label: 'Second', stage: 0, row: 1 },
+    ],
+    flows: [],
+  };
+  const result = validate(diagram);
+  assert.equal(result.ok, false);
+  const overlaps = result.diagnostics.filter(({ code }) => code === 'dataflow/node-overlap');
+  assert.equal(overlaps.length, 2, JSON.stringify(result.diagnostics));
+  const { subject, supportedFixes } = overlaps[0];
+  assert.deepEqual(subject, { diagramType: 'dataflow', node: 'tall', path: '/nodes/0/row' });
+  assert.equal(supportedFixes.length, 1);
+  const edit = supportedFixes[0].match(/^set \/nodes\/0\/row to verified row (\d+)$/);
+  assert.ok(edit, JSON.stringify(overlaps[0]));
+  for (const overlap of overlaps) {
+    assert.deepEqual(overlap.subject, subject);
+    assert.deepEqual(overlap.supportedFixes, supportedFixes);
+  }
+  const [, row] = edit;
+  diagram.nodes[0].row = Number(row);
+  const repaired = validate(diagram);
+  assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+});
+
+test('independent Dataflow overlaps give manual repair guidance for both stages', t => {
+  const validate = showcase(t, 'dataflow');
+  const diagram = {
+    stages: [{ label: 'Prepare' }, { label: 'Finish' }],
+    nodes: [
+      { id: 'prepare-task', type: 'backend', label: 'Task', stage: 0, row: 0 },
+      { id: 'prepare-review', type: 'backend', label: 'Review', stage: 0, row: 0 },
+      { id: 'finish-task', type: 'backend', label: 'Task', stage: 1, row: 0 },
+      { id: 'finish-review', type: 'backend', label: 'Review', stage: 1, row: 0 },
+    ],
+    flows: [],
+  };
+  const result = validate(diagram);
+  assert.equal(result.ok, false);
+  const overlaps = result.diagnostics.filter(({ code }) => code === 'dataflow/node-overlap');
+  assert.deepEqual(overlaps.map(({ evidence }) => evidence.stage).sort(), [0, 1]);
+  for (const overlap of overlaps) {
+    assert.deepEqual(overlap.supportedFixes, []);
+    assert.match(overlap.message, /stage\/row|yOffset/);
+    assert.match(overlap.message, /revalidate/i);
+  }
+  diagram.nodes[1].row = 1;
+  diagram.nodes[3].row = 1;
+  const repaired = validate(diagram);
+  assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+});
+
+test('a Dataflow row repair keeps a pinned label beside its flow', t => {
+  const validate = showcase(t, 'dataflow');
+  const diagram = {
+    meta: { viewBox: [800, 475] },
+    stages: ['A', 'B', 'C'].map(label => ({ label })),
+    nodes: ['a', 'b', 'c'].map((id, index) => ({ id, type: 'backend', label: id, stage: index === 2 ? 2 : 0, row: 0 })),
+    // The label is 22px from b -> c, within Dataflow's 36px proximity limit.
+    flows: [{ from: 'b', to: 'c', label: 'audit', labelAt: [205, 130] }],
+  };
+  const issue = failedDiagnostic(validate(diagram), 'dataflow/node-overlap');
+  assert.equal(issue.subject.node, 'a');
+  assert.deepEqual(issue.supportedFixes, ['set /nodes/0/row to verified row 1']);
+  diagram.nodes[0].row = 1;
+  const repaired = validate(diagram);
+  assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+});
+
+test('CLI validate, deliver and finalize retain the overlap receipt for 540 co-located Dataflow nodes', t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-dataflow-dense-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const input = path.join(directory, 'candidate.json');
+  const nodes = Array.from({ length: 540 }, (_, index) => ({
+    id: `node-${index}`, type: 'backend', label: 'Task', stage: 0, row: 0,
+  }));
+  fs.writeFileSync(input, JSON.stringify({
+    schema_version: 1, diagram_type: 'dataflow', meta: { title: 'Dense placement', output: 'diagram.html' },
+    stages: [{ label: 'Prepare' }, { label: 'Finish' }], nodes, flows: [],
+  }));
+  const totalOverlaps = nodes.length * (nodes.length - 1) / 2;
+  const summaryEvidence = { totalOverlaps, omittedOverlapPairs: totalOverlaps - 256 };
+  for (const command of ['validate', 'deliver', 'finalize']) {
+    const output = command === 'validate' ? [] : [`${command}.html`];
+    const flags = command === 'finalize' ? ['--no-update-notice'] : [];
+    const result = spawnSync(process.execPath,
+      [cli, command, 'dataflow', input, ...output, '--quality', 'standard', '--json', ...flags],
+      { cwd: directory, encoding: 'utf8' });
+    assert.ifError(result.error);
+    assert.equal(result.status, 1, result.stderr);
+    assert.ok(Buffer.byteLength(result.stdout) < 1024 * 1024, `${command} stdout fits within 1 MiB`);
+    const receipt = JSON.parse(result.stdout);
+    failedDiagnostic(receipt, 'dataflow/node-overlap');
+    assert.deepEqual(failedDiagnostic(receipt, 'dataflow/node-overlap-summary').evidence, summaryEvidence);
+    let diagnostics = receipt.diagnostics;
+    if (command === 'finalize') {
+      assert.equal(receipt.failedStage, 'validate');
+      const full = JSON.parse(fs.readFileSync(receipt.evidence.receipt, 'utf8'));
+      diagnostics = full.stages.validate.receipt.diagnostics;
+    }
+    assert.equal(diagnostics.length, 257, command);
+    const pairs = diagnostics.filter(({ code }) => code === 'dataflow/node-overlap');
+    assert.equal(pairs.length, 256, command);
+    assert.deepEqual(pairs[0].subject, { diagramType: 'dataflow', node: 'node-1', path: '/nodes/1/row' });
+    assert.equal(pairs[0].evidence.otherId, 'node-0');
+    assert.ok(pairs.every(({ supportedFixes }) => supportedFixes.length === 0), command);
+    assert.deepEqual(diagnostics.at(-1).evidence, summaryEvidence);
+  }
 });

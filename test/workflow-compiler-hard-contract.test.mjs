@@ -2067,7 +2067,7 @@ test('readable-v2 reports unknown edge endpoints with a precise semantic diagnos
     endpoint: 'target',
     unknownNodeId: 'ghost',
     availableNodeIds: ['a', 'b'],
-    fixVerification: 'each candidate was verified by applying every listed repoint together and recompiling',
+    fixVerification: 'Returned suggestions were verified by applying all repoints for each suggested ID together and recompiling.',
   });
 });
 

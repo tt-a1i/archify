@@ -1984,7 +1984,7 @@ function clampAnchorToCanvas(anchorValue, offset, size, extent) {
 }
 
 /**
- * Actionable hint when an edge label rect hits a node/component box (#7).
+ * Actionable hint and absolute placements when an edge label rect hits a node/component box (#7).
  * Every suggested value is a replacement for the authored field, not an
  * increment, and has to survive being applied to the document:
  * - the absolute form is nudged along x so the rect stays on the canvas, and a
@@ -2002,8 +2002,8 @@ function clampAnchorToCanvas(anchorValue, offset, size, extent) {
  * The strictObstacles option disallows even partial overlap, including after
  * rounding relative offsets. Other callers keep their two-pixel tolerance.
  */
-export function suggestLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKind = 'component', viewBox, obstacles, {
-  strictObstacles = false,
+export function measureLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKind = 'component', viewBox, obstacles, {
+  strictObstacles = false, placementFits, exactOnly = false,
 } = {}) {
   // Renderer canvases are origin-zero [width, height] by schema, but read a
   // 4-number [min-x, min-y, width, height] the same way the containment
@@ -2028,7 +2028,8 @@ export function suggestLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKin
     { name: 'above', y: Math.round(obstacle.y - 4 - labelRect.height - yOffset) },
   ].filter(({ y }) => anchorX !== null
     && anchorFitsCanvas(y, yOffset, labelRect.height, canvasHeight)
-    && clearsObstacles(anchorX, y));
+    && clearsObstacles(anchorX, y)
+    && (!placementFits || placementFits(anchorX, y)));
   const lines = [
     `  label rect: ${formatRect(labelRect)}`,
     `  ${obstacleKind} "${obstacle.id}" rect: ${formatRect(obstacle)}`,
@@ -2038,14 +2039,16 @@ export function suggestLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKin
     // unclaimed spot elsewhere may still exist — never assert that none does.
     lines.push(anchorX === null
       ? `  Suggested fix: the ${Math.round(labelRect.width)}px label rect cannot fit the ${canvasWidth}x${canvasHeight} viewBox at any anchor — shorten the label or enlarge meta.viewBox`
-      : `  Suggested fix: no placement directly above or below "${obstacle.id}" stays clear inside the ${canvasWidth}x${canvasHeight} viewBox — move the label to an open area with labelAt, shorten the label, move the ${obstacleKind}, or enlarge meta.viewBox`);
-    return lines.join('\n');
+      : exactOnly
+        ? `  Suggested fix: move the label to an open area with labelAt and revalidate, shorten the label, move the ${obstacleKind}, or enlarge meta.viewBox`
+        : `  Suggested fix: no placement directly above or below "${obstacle.id}" stays clear inside the ${canvasWidth}x${canvasHeight} viewBox — move the label to an open area with labelAt, shorten the label, move the ${obstacleKind}, or enlarge meta.viewBox`);
+    return { message: lines.join('\n'), placements: [] };
   }
   const authored = labelRect.relation || {};
   const authoredDx = Number.isFinite(authored.labelDx) ? authored.labelDx : 0;
   const authoredDy = Number.isFinite(authored.labelDy) ? authored.labelDy : 0;
   const relativeHint = (y) => {
-    if (Array.isArray(authored.labelAt)) return null;
+    if (exactOnly || Array.isArray(authored.labelAt)) return null;
     // Both replacements are measured from the automatic label point that the
     // authored offsets are applied to, and against the unrounded anchor: a
     // rounded base would shift the applied label by up to a pixel.
@@ -2059,6 +2062,7 @@ export function suggestLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKin
     if (!anchorFitsCanvas(landsAtX, xOffset, labelRect.width, canvasWidth)) return null;
     if (!anchorFitsCanvas(landsAtY, yOffset, labelRect.height, canvasHeight)) return null;
     if (strictObstacles && !clearsObstacles(landsAtX, landsAtY)) return null;
+    if (placementFits && !placementFits(landsAtX, landsAtY)) return null;
     return movesX
       ? `set labelDx ${formatValue(dx)} with labelDy ${formatValue(dy)}`
       : `set labelDy ${formatValue(dy)}`;
@@ -2070,7 +2074,11 @@ export function suggestLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKin
     })
     .join('; or ');
   lines.push(`  Suggested fix: ${hint}`);
-  return lines.join('\n');
+  return { message: lines.join('\n'), placements: placements.map(({ y }) => [anchorX, y]) };
+}
+
+export function suggestLabelObstacleFix(...args) {
+  return measureLabelObstacleFix(...args).message;
 }
 
 /** Hint when two edge labels collide. */

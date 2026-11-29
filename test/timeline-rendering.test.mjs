@@ -1,3 +1,4 @@
+import { failedDiagnostic, showcase, suggestedAxisWidth } from './helpers/showcase-validation.mjs';
 import { test } from 'node:test';
 import { createScratchDirectory } from './helpers/scratch-directory.mjs';
 import assert from 'node:assert/strict';
@@ -262,4 +263,121 @@ for (const laneCount of [14, 30]) test(`timeline: ${laneCount} occupied lanes wi
   assert.equal(explicit.status, 0, explicit.stderr);
   const original = JSON.parse(spawnSync(process.execPath, [checker, explicit.output], { encoding: 'utf8' }).stdout);
   assert.equal(original.composition.desktopReadability.hardFloorMet, false);
+});
+
+test('timeline: widen for every overflowing translation without replacing any translation', (t) => {
+  const validate = showcase(t, 'timeline');
+  const diagram = {
+    meta: { evidence: 'illustrative', locale: 'zh-TW', translations: {
+      'legend.timeline.change': '將資料欄位與同步規則移轉到新版服務，以便各區域繼續查詢與處理生產資料庫版本2',
+      'legend.timeline.recovery': '讀取暫存備份並還原資料的同步與查詢服務'.repeat(3),
+    } },
+    layout: { width: 480 },
+    events: [
+      { id: 'switch', at: '2026-10-04T01:29:00+08:00', title: '開始移轉', kind: 'change' },
+      { id: 'restored', at: '2026-10-04T02:36:00+08:00', title: '完成移轉', kind: 'recovery' },
+    ],
+  };
+  const diagnostic = failedDiagnostic(validate(diagram), 'legend/label-too-wide');
+  assert.equal(diagnostic.subject.path, '/meta/translations/legend.timeline.change');
+  assert.ok(diagnostic.evidence.minimumLegendWidthPx > diagnostic.evidence.measuredWidthPx);
+  diagram.layout.width = suggestedAxisWidth(diagnostic);
+  assert.equal(validate(diagram).ok, true);
+  diagram.layout.width = 480;
+  diagram.meta.translations['legend.timeline.recovery'] = '正在讀取備份並還原資料庫中'.repeat(15);
+  const tooLarge = failedDiagnostic(validate(diagram), 'legend/label-too-wide');
+  assert.equal(tooLarge.subject.path, '/meta/translations/legend.timeline.recovery');
+  assert.match(tooLarge.supportedFixes.join(' '), /^Shorten \/meta\/translations\/legend\.timeline\.recovery\b/);
+  diagram.meta.translations['legend.timeline.recovery'] = '完成資料還原';
+  diagram.layout.width = suggestedAxisWidth(failedDiagnostic(validate(diagram), 'legend/label-too-wide'));
+  const repaired = validate(diagram);
+  assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+});
+
+test('timeline: a 14-lane legend can widen into the wide Reader without shortening translations', (t) => {
+  const validate = showcase(t, 'timeline');
+  const lanes = Array.from({ length: 14 }, (_, index) => ({ id: `lane-${index}`, label: `Lane ${index + 1}` }));
+  const diagram = {
+    meta: { evidence: 'illustrative', locale: 'zh-TW', translations: {
+      'legend.timeline.change': '資料欄位與同步規則正式移轉',
+      'legend.timeline.recovery': '讀取暫存備份並還原資料的同步與查詢服務'.repeat(6) + '（備份服務）',
+    } },
+    layout: { width: 480 },
+    lanes,
+    events: lanes.map(({ id: lane }, index) => ({
+      id: `event-${index}`, title: '資料移轉', lane, kind: index ? 'recovery' : 'change',
+      at: new Date(Date.UTC(2026, 9, 4, 0, index)).toISOString(),
+    })),
+  };
+  const standard = failedDiagnostic(validate(diagram, 'standard'), 'legend/label-too-wide');
+  failedDiagnostic(validate({ ...diagram, layout: { width: suggestedAxisWidth(standard) } }), 'composition/desktop-readability');
+
+  const issue = failedDiagnostic(validate(diagram), 'legend/label-too-wide');
+  assert.ok(issue.evidence.legendWidthProbes > 0 && issue.evidence.legendWidthProbes <= 12);
+  const width = suggestedAxisWidth(issue);
+  const repaired = validate({ ...diagram, layout: { width } });
+  assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+  assert.equal(repaired.composition.desktopReadability.budgetBasis, 'recognized-declared-wide');
+});
+
+test('timeline: 10,000 events concentrated at one instant rule out an unreadable legend repair without repacking', (t) => {
+  const validate = showcase(t, 'timeline');
+  const key = 'legend.timeline.change';
+  const diagram = {
+    meta: { evidence: 'illustrative', locale: 'zh-TW', translations: {
+      [key]: '資料同步與備份流程 Phase complete'.repeat(10),
+    } },
+    layout: { width: 480 },
+    events: Array.from({ length: 10_000 }, (_, index) => ({
+      id: `event-${index}`, at: '2026-10-04T01:29:00Z', title: 'Milestone',
+      kind: index === 0 ? 'recovery' : 'change',
+    })),
+  };
+  for (const lastTimestamp of ['2026-10-04T01:29:00Z', '2026-10-04T01:30:00Z']) {
+    diagram.events.at(-1).at = lastTimestamp;
+    const issue = failedDiagnostic(validate(diagram), 'legend/label-too-wide');
+    assert.equal(issue.subject.path, `/meta/translations/${key}`);
+    assert.equal(issue.evidence.legendWidthProbes, 0, lastTimestamp);
+    assert.match(issue.supportedFixes.join(' '), /^Shorten \/meta\/translations\/legend\.timeline\.change\b/);
+  }
+});
+
+test('timeline: a 9,999-event millisecond burst rules out an unreadable legend repair without repacking', (t) => {
+  const validate = showcase(t, 'timeline');
+  const key = 'legend.timeline.change';
+  const start = Date.UTC(2026, 10, 1);
+  const diagram = {
+    meta: { evidence: 'observed', locale: 'en', translations: { [key]: 'Long legend '.repeat(22) } },
+    layout: { width: 480, breaks: 'none' },
+    events: Array.from({ length: 10_000 }, (_, index) => ({
+      id: `e${index}`,
+      at: new Date(start + (index === 9999 ? 86_400_000 : index)).toISOString(),
+      title: 'Event',
+      kind: index === 0 ? 'alert' : 'change',
+    })),
+  };
+  const before = performance.now();
+  const issue = failedDiagnostic(validate(diagram), 'legend/label-too-wide');
+  const elapsedMs = Math.round(performance.now() - before);
+  t.diagnostic(`Showcase validation took ${elapsedMs} ms`);
+  assert.equal(issue.subject.path, `/meta/translations/${key}`);
+  assert.equal(issue.evidence.legendWidthProbes, 0);
+});
+
+test('timeline: an unreadably wide change legend points to its authored translation', (t) => {
+  const validate = showcase(t, 'timeline');
+  const key = 'legend.change.added';
+  const diagram = {
+    meta: { evidence: 'illustrative', locale: 'zh-TW', translations: { [key]: '新增資料同步與備份流程'.repeat(30) } },
+    layout: { width: 480 },
+    events: [{ id: 'start', title: '開始移轉', at: '2026-10-04T01:29:00+08:00', change: 'added' }],
+  };
+  const issue = failedDiagnostic(validate(diagram), 'legend/label-too-wide');
+  assert.equal(issue.subject.path, `/meta/translations/${key}`);
+  assert.match(issue.supportedFixes.join(' '), /^Shorten \/meta\/translations\/legend\.change\.added\b/);
+  const standard = failedDiagnostic(validate(diagram, 'standard'), 'legend/label-too-wide');
+  assert.equal(validate({ ...diagram, layout: { width: suggestedAxisWidth(standard) } }, 'standard').ok, true);
+  diagram.meta.translations[key] = '新增同步流程';
+  const repaired = validate(diagram);
+  assert.equal(repaired.ok, true, JSON.stringify(repaired.diagnostics));
 });

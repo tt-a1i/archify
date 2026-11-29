@@ -701,17 +701,24 @@ export function brandMetadataFor(node) {
   } : {};
 }
 
+const brandLabelReservePx = 48;
+
 export function brandLabelFitWidth(node, width) {
-  return brandMarkFor(node) ? Math.max(1, width - 48) : width;
+  return brandMarkFor(node) ? Math.max(1, width - brandLabelReservePx) : width;
 }
 
-export function brandTopRailProblem(node, width, minimumFontSize, subject = 'Node') {
+export function measureBrandTopRailProblem(node, width, minimumFontSize, subject = 'Node') {
   if (!brandMarkFor(node)) return null;
-  const available = width - 48;
+  const available = width - brandLabelReservePx;
   const required = textUnits(node.label) * minimumFontSize * 0.6;
   if (available >= required) return null;
-  return `${subject} "${node.id}" brand top rail leaves ${Math.max(0, available)}px for its label, but `
+  const message = `${subject} "${node.id}" brand top rail leaves ${Math.max(0, available)}px for its label, but `
     + `"${node.label}" needs ~${Math.ceil(required)}px at the ${minimumFontSize}px legible minimum — widen the node or shorten the label.`;
+  return { message, widthPx: width, minimumWidthPx: Math.ceil(required) + brandLabelReservePx };
+}
+
+export function brandTopRailProblem(node, width, minimumFontSize, subject) {
+  return measureBrandTopRailProblem(node, width, minimumFontSize, subject)?.message ?? null;
 }
 
 function markAttrs(mark) {

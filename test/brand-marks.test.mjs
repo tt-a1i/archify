@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { failedDiagnostic, showcase } from './helpers/showcase-validation.mjs';
 import { BRAND_MARKS } from '../archify/renderers/shared/generated-brand-marks.mjs';
 import { isPrivateBrandAddress, prepareDiagramBrandMarks } from '../archify/renderers/shared/brand-marks.mjs';
 import {
@@ -824,3 +825,165 @@ test('viewer exposes brand identity to Passport and Finder with sources in the F
 });
 
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
+
+test('Workflow and Dataflow publish an exact branded label width only if it recompiles', t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-brand-width-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  function validate(document) {
+    const input = path.join(directory, `${document.diagram_type}.json`);
+    fs.writeFileSync(input, JSON.stringify(document));
+    const result = spawnSync(process.execPath, [
+      cli, 'validate', document.diagram_type, input, '--json', '--quality', 'showcase',
+    ], { cwd: directory, encoding: 'utf8' });
+    assert.equal(result.stderr, '', result.stderr);
+    return JSON.parse(result.stdout);
+  }
+
+  for (const type of ['workflow', 'dataflow']) {
+    const workflow = type === 'workflow';
+    const original = {
+      schema_version: workflow ? 2 : 1,
+      diagram_type: type,
+      meta: { title: 'Publish records', output: 'publish.html', ...(!workflow && { viewBox: [800, 400] }) },
+      ...(workflow
+        ? { lanes: [{ id: 'team', label: 'Team' }] }
+        : { stages: ['Source', 'Process', 'Store'].map(label => ({ label })) }),
+      nodes: ['read', 'publish', 'store'].map((id, index) => ({
+        id, type: 'backend', label: id,
+        ...(workflow ? { lane: 'team', col: index } : { stage: index, row: 0 }),
+      })),
+      [workflow ? 'edges' : 'flows']: [
+        { from: 'read', to: 'publish', label: 'Read' },
+        { from: 'publish', to: 'store', label: 'Publish' },
+      ],
+    };
+    Object.assign(original.nodes[1], {
+      brand: 'github',
+      width: workflow ? 122 : 105,
+      label: workflow ? 'GitHub release job' : '客服事件日誌處理',
+    });
+    const result = validate(original);
+    assert.equal(result.ok, false, type);
+    const rail = result.diagnostics.find(({ code }) => code === 'layout/brand-top-rail');
+    assert.deepEqual(rail?.subject, { diagramType: type, node: 'publish', path: '/nodes/1/width' });
+    const width = Number(rail.supportedFixes[0]?.match(/^set \/nodes\/1\/width to (\d+)$/)?.[1]);
+    assert.ok(width > original.nodes[1].width, JSON.stringify(rail));
+    const repaired = structuredClone(original);
+    repaired.nodes[1].width = width;
+    const verified = validate(repaired);
+    assert.equal(verified.ok, true, JSON.stringify(verified.diagnostics));
+
+    original.nodes[2].label = 'Unrelated destination label width problem '.repeat(3);
+    original.nodes[2].width = 48;
+    const competing = validate(original);
+    const blocked = competing.diagnostics.find(({ code }) => code === 'layout/brand-top-rail');
+    assert.deepEqual(blocked?.supportedFixes, [], type);
+
+    if (!workflow) {
+      Object.assign(repaired.nodes[0], { brand: 'github', width: 148, label: '客服事件日誌與查詢處理器' });
+      const outside = validate(repaired).diagnostics.find(({ code }) => code === 'layout/brand-top-rail');
+      assert.equal(outside?.subject.path, '/nodes/0/width');
+      assert.deepEqual(outside.supportedFixes, []);
+      repaired.nodes[0].width = outside.evidence.minimumWidthPx;
+      const applied = validate(repaired);
+      assert.equal(applied.ok, false);
+      assert.ok(applied.diagnostics.some(({ message }) => /exceeds the horizontal bounds/.test(message)));
+    }
+  }
+});
+
+for (const [type, width] of [['dataflow', 335], ['workflow', 368]]) {
+  test(`${type}: a brand width repair also fits the ordinary node label`, t => {
+    const validate = showcase(t, type);
+    const workflow = type === 'workflow';
+    const diagram = {
+      schema_version: workflow ? 2 : 1,
+      ...(workflow
+        ? { lanes: [{ id: 'team', label: 'Team' }], edges: [] }
+        : { stages: [{ label: 'Source' }, { label: 'Process' }], flows: [] }),
+      nodes: [
+        { id: 'source', label: 'Source', type: 'backend',
+          ...(workflow ? { lane: 'team', col: 0 } : { stage: 0, row: 1 }) },
+        { id: 'publish', label: 'A'.repeat(55), type: 'backend', brand: 'github', width: 105,
+          ...(workflow ? { lane: 'team', col: 1 } : { stage: 1, row: 0 }) },
+      ],
+    };
+    const rail = failedDiagnostic(validate(diagram), 'layout/brand-top-rail');
+    assert.equal(rail.evidence.minimumWidthPx, width);
+    assert.equal(rail.supportedFixes[0], `set /nodes/1/width to ${width}`);
+    diagram.nodes[1].width = Number(rail.supportedFixes[0].split(' ').at(-1));
+    const repaired = validate(diagram);
+    assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+  });
+}
+
+test('Dataflow withholds a brand width that makes another node unreadable in showcase', t => {
+  const validate = showcase(t, 'dataflow');
+  const diagram = {
+    stages: ['Collect', 'Ingest', 'Process', 'Index', 'Serve'].map(label => ({ label })),
+    nodes: [
+      { id: 'collect', type: 'backend', label: 'Collect', stage: 0, row: 0 },
+      { id: 'ingest', type: 'backend', label: '客服事件日誌處理', brand: 'github', stage: 1, row: 0 },
+      { id: 'process', type: 'backend', label: 'Process', stage: 2, row: 0, sublabel: 'Preserve every source record' },
+      { id: 'index', type: 'backend', label: 'Index', stage: 3, row: 0 },
+      { id: 'serve', type: 'backend', label: 'Serve', stage: 4, row: 0 },
+    ],
+    flows: [],
+  };
+  const rail = failedDiagnostic(validate(diagram), 'layout/brand-top-rail');
+  assert.equal(rail.subject.path, '/nodes/1/width');
+  assert.deepEqual(rail.supportedFixes, []);
+  diagram.nodes[1].width = rail.evidence.minimumWidthPx;
+  const readability = failedDiagnostic(validate(diagram), 'composition/desktop-readability');
+  assert.equal(readability.subject.nodeId, 'process');
+  assert.ok(readability.evidence.projectedFontPx < 6, JSON.stringify(readability));
+});
+
+test('Workflow withholds a brand width that fails desktop readability in showcase', t => {
+  const validate = showcase(t, 'workflow');
+  const diagram = {
+    schema_version: 2,
+    meta: { viewBox: [1420, 600] },
+    lanes: [{ id: 'team', label: 'Team' }],
+    nodes: [
+      { id: 'publish', label: 'GitHub release job', brand: 'github', type: 'backend', lane: 'team', col: 0, width: 122 },
+    ],
+    edges: [],
+  };
+  const rail = failedDiagnostic(validate(diagram), 'layout/brand-top-rail');
+  assert.equal(rail.evidence.minimumWidthPx, 146);
+  assert.deepEqual(rail.supportedFixes, []);
+  diagram.nodes[0].width = rail.evidence.minimumWidthPx;
+  failedDiagnostic(validate(diagram), 'composition/desktop-readability');
+});
+
+test('Workflow attributes a duplicate node’s branded width to the last declaration', t => {
+  const validate = showcase(t, 'workflow');
+  const result = validate({
+    lanes: [{ id: 'team', label: 'Team' }],
+    nodes: [
+      { id: 'publish', label: 'Publish', type: 'backend', lane: 'team', col: 0 },
+      { id: 'publish', label: 'GitHub release job', brand: 'github', type: 'backend', lane: 'team', col: 1, width: 48 },
+    ],
+    edges: [],
+  });
+  const rail = failedDiagnostic(result, 'layout/brand-top-rail');
+  assert.equal(rail.subject.path, '/nodes/1/width');
+  assert.deepEqual(rail.supportedFixes, []);
+  assert.ok(result.diagnostics.some(({ message }) => /Node ids must be unique/.test(message)));
+});
+
+test('Dataflow attributes a duplicate node’s branded width to the last declaration', t => {
+  const validate = showcase(t, 'dataflow');
+  const result = validate({
+    stages: [{ label: 'Collect' }, { label: 'Store' }],
+    nodes: [
+      { id: 'collector', label: 'Collector', type: 'backend', stage: 0, row: 0 },
+      { id: 'collector', label: '客服事件日誌處理', brand: 'github', type: 'backend', stage: 0, row: 1, width: 105 },
+    ],
+    flows: [],
+  });
+  const rail = failedDiagnostic(result, 'layout/brand-top-rail');
+  assert.equal(rail.subject.path, '/nodes/1/width');
+  assert.ok(result.diagnostics.some(({ message }) => /Node ids must be unique/.test(message)));
+});

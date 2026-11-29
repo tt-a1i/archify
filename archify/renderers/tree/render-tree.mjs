@@ -11,10 +11,10 @@ import {
   svgRootAttrs,
   writeDiagram,
 } from '../shared/cli.mjs';
-import { throwDiagnosticProblems } from '../shared/diagnostics.mjs';
-import { legendFootprint, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
+import { throwDiagnosticError, throwDiagnosticProblems } from '../shared/diagnostics.mjs';
+import { legendFootprint, measureLegend, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
 import { nodeTextFit } from '../shared/text-fit.mjs';
-import { meetsDesktopReadabilityFloor } from '../shared/desktop-readability.mjs';
+import { meetsDesktopReadabilityFloor, MIN_PROJECTED_NODE_TEXT_PX, predictedFixedWidthOverflow, projectedNodeTextPx } from '../shared/desktop-readability.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { changeEdgeAttrs, changeLegendEntries, changeNodeAttrs, changeReviewFor, isChangeMarked, nodeChangeBadgePos, renderChangeBadge, renderChangeLegendSwatch } from '../shared/change-marks.mjs';
 import { asArray, roundedPath, routePointsValue } from '../shared/geometry.mjs';
@@ -32,6 +32,7 @@ const locale = tree.meta.locale;
 const direction = tree.layout?.direction === 'right' ? 'right' : 'down';
 const down = direction === 'down';
 const authoredCanvas = Array.isArray(tree.meta?.viewBox);
+const qualityProfile = process.env.ARCHIFY_QUALITY_PROFILE || tree.meta?.quality_profile || 'standard';
 const READER_MIN_TEXT = 10;
 
 const layout = {
@@ -66,8 +67,11 @@ function validateStructure() {
   };
   const nodes = asArray(tree.nodes);
   const byId = new Map();
+  const duplicateIds = new Set();
+  const nodeIndex = new Map(nodes.map((node, index) => [node, index]));
   for (const [index, node] of nodes.entries()) {
     if (byId.has(node.id)) {
+      duplicateIds.add(node.id);
       fail('tree/duplicate-id', `Node id "${node.id}" is declared twice.`, { path: `/nodes/${index}/id` }, { id: node.id }, ['Give every node a unique id.']);
     }
     byId.set(node.id, node);
@@ -87,27 +91,27 @@ function validateStructure() {
     { path: '/nodes' }, { roots: roots.map((node) => node.id) },
     roots.length ? ['Give all but one of these nodes a parent.', 'Add a single root that the top-level nodes name as parent.'] : ['Remove parent from the root node.']);
   }
-  // Walk each node's parent chain. With one root and every parent declared,
-  // the only way a node can fail to reach the root is a cycle in its chain,
-  // which also accounts for every node hanging beneath that cycle.
+  // Walk each parent chain until it ends, repeats or reaches an ambiguous ID.
   const reported = new Set();
-  for (const [index, node] of nodes.entries()) {
+  for (const node of nodes) {
     const chain = [];
     let current = node;
-    while (current && current.parent !== undefined && !chain.includes(current.id)) {
-      chain.push(current.id);
+    while (current && current.parent !== undefined && !chain.includes(current)
+      && !duplicateIds.has(current.id) && !duplicateIds.has(current.parent)) {
+      chain.push(current);
       current = byId.get(current.parent);
     }
-    if (current && chain.includes(current.id)) {
-      const cycle = chain.slice(chain.indexOf(current.id));
-      const key = [...cycle].sort().join('|');
-      if (!reported.has(key)) {
-        reported.add(key);
-        fail('tree/cycle', `Parent links form a cycle: ${[...cycle, cycle[0]].map((id) => `"${id}"`).join(' -> ')}.`,
-          { path: `/nodes/${index}/parent`, nodeId: node.id }, { cycle },
-          ['Point one node in the cycle at a parent outside it.']);
-      }
-    }
+    const start = chain.indexOf(current);
+    if (start === -1) continue;
+    const declarations = chain.slice(start);
+    const cycle = declarations.map(({ id }) => id);
+    const key = [...cycle].sort().join('|');
+    if (reported.has(key)) continue;
+    reported.add(key);
+    const parentPaths = declarations.map((entry) => `/nodes/${nodeIndex.get(entry)}/parent`);
+    fail('tree/cycle', `Parent links form a cycle: ${[...cycle, cycle[0]].map((id) => `"${id}"`).join(' -> ')}.`,
+      { path: parentPaths[0], nodeId: cycle[0] }, { cycle, parentPaths },
+      ['Check the source hierarchy and correct the parent of the affected cycle member.']);
   }
   if (problems.length) {
     throwDiagnosticProblems('Tree structure validation failed', problems, { code: 'tree/structure', subject: { diagramType: 'tree' }, diagnostics: details });
@@ -264,9 +268,6 @@ for (const [id, node] of measured) {
   measured.set(id, down ? { ...node, height: bandSize[node.depth] } : { ...node, width: bandSize[node.depth] });
 }
 
-// The full span reserves space for stacked lists that extend across depths.
-// Authored canvases also retain this placement and their existing margins.
-const compactRows = down && !stackOf.size && !authoredCanvas;
 const groupSpan = (group) => (group.stack ? group.indent + group.width : span.get(group.single));
 const groupsSpan = (groups) => groups.reduce((sum, group, index) => sum + groupSpan(group) + (index ? breadthGap : 0), 0);
 const span = new Map();
@@ -307,9 +308,6 @@ function measureRows(id) {
   rowCenter.set(id, result.center);
   return result;
 }
-if (compactRows) measureRows(authoredRoot.id);
-else measureSpan(authoredRoot.id);
-
 const edges = asArray(tree.nodes).filter((node) => node.parent !== undefined).map((node, index) => ({
   from: node.parent,
   to: node.id,
@@ -319,7 +317,14 @@ const edges = asArray(tree.nodes).filter((node) => node.parent !== undefined).ma
 const changeReview = changeReviewFor({ nodes: asArray(tree.nodes), edges });
 const legendEntries = changeLegendEntries(changeReview, tree.meta?.legend, locale);
 
-function placeTree(depthGap) {
+function automaticCanvasHeight(contentBottom, width) {
+  const legendHeight = legendEntries.length
+    ? 34 + legendFootprint(legendEntries, { width: Math.max(1, width - layout.margin * 2), fontSize: 11 }).extraHeight
+    : 0;
+  return Math.max(240, Math.ceil(contentBottom + layout.margin + legendHeight));
+}
+
+function placeTree(depthGap, fixedViewBox, compactRows) {
   const bandStart = [];
   bandSize.reduce((offset, size, depth) => {
     bandStart[depth] = offset;
@@ -334,7 +339,7 @@ function placeTree(depthGap) {
   // A tall rightward tree reads as an outline. Starting each branch at its
   // first child keeps the root and first path near the start of page scroll.
   const rightWidth = bandStart.at(-1) + bandSize.at(-1) + layout.margin + layout.toggleR + 4;
-  const topAligned = !down && !authoredCanvas
+  const topAligned = !down && !fixedViewBox
     && layout.top + span.get(authoredRoot.id) + layout.margin > rightWidth;
 
   const placed = new Map();
@@ -376,7 +381,7 @@ function placeTree(depthGap) {
     if (topAligned && groups.length) center = attachOf(groups[0]);
     // A mixed leaf stack attaches at its spine, to the left of the cards. Its
     // midpoint can pull a wide parent into the preceding sibling's span.
-    if (topAligned || down && !authoredCanvas) {
+    if (topAligned || down && !fixedViewBox) {
       center = Math.max(start + half, Math.min(start + span.get(id) - half, center));
     }
     const breadth = onlyStack ? start : center - breadthSize(node) / 2;
@@ -392,29 +397,38 @@ function placeTree(depthGap) {
   const toggleSpace = layout.toggleR + 4;
   const contentBottom = Math.ceil(Math.max(...all.map((node) => node.y + node.height)) + (down ? toggleSpace : 0));
   const width = Math.max(320, Math.ceil(Math.max(...all.map((node) => node.x + node.width)) + layout.margin + (down ? 0 : toggleSpace)));
-  const legendHeight = legendEntries.length
-    ? 34 + legendFootprint(legendEntries, { width: Math.max(1, width - layout.margin * 2), fontSize: 11 }).extraHeight
-    : 0;
-  const height = Math.max(240, Math.ceil(contentBottom + layout.margin + legendHeight));
-  return { depthGap, bandStart, placed, all, contentBottom, viewBox: authoredCanvas ? tree.meta.viewBox : [width, height] };
+  const height = automaticCanvasHeight(contentBottom, width);
+  return { depthGap, bandStart, placed, all, contentBottom, viewBox: fixedViewBox ?? [width, height] };
 }
 
-function chooseTreePlacement() {
-  const initial = placeTree(down ? layout.gapY : layout.gapX);
-  if (down || authoredCanvas || tree.layout?.gapX !== undefined || maxDepth === 0) return initial;
+function chooseTreePlacement(fixedViewBox) {
+  // Stacked lists extend across depths and need the full subtree span.
+  const compactRows = down && !stackOf.size && !fixedViewBox;
+  if (compactRows) measureRows(authoredRoot.id);
+  else measureSpan(authoredRoot.id);
+
+  const initial = placeTree(down ? layout.gapY : layout.gapX, fixedViewBox, compactRows);
+  if (down || fixedViewBox || tree.layout?.gapX !== undefined || maxDepth === 0) return initial;
 
   const minimumFont = Math.min(...initial.all.map((node) => node.sublabelLines.length ? layout.sublabelFont : node.labelFont));
   if (meetsDesktopReadabilityFloor(initial.viewBox, minimumFont, READER_MIN_TEXT)) return initial;
   // Leave enough room for the toggle and elbow. Recheck the aspect ratio at
   // each gap because narrowing can switch the canvas to the legacy budget.
   for (let gap = layout.gapX - 1; gap >= 24; gap -= 1) {
-    const candidate = placeTree(gap);
+    const candidate = placeTree(gap, fixedViewBox, compactRows);
     if (meetsDesktopReadabilityFloor(candidate.viewBox, minimumFont, READER_MIN_TEXT)) return candidate;
   }
   return initial;
 }
 
-const { depthGap, bandStart, placed, all, contentBottom, viewBox } = chooseTreePlacement();
+const { depthGap, bandStart, placed, all, contentBottom, viewBox } = chooseTreePlacement(tree.meta?.viewBox);
+
+function legendLayout([width, height]) {
+  return {
+    x: layout.margin, baselineY: height - 16, width: width - layout.margin * 2,
+    fontSize: 11, minTitleY: contentBottom + 8, diagramType: 'tree',
+  };
+}
 
 // ---- Edges ---------------------------------------------------------------------
 // One elbow per parent-child link: out of the parent's toggle side, across at
@@ -469,16 +483,52 @@ function descendantCount(id) {
 }
 
 // ---- Canvas checks -------------------------------------------------------------
-{
-  const problems = [];
-  if (authoredCanvas) {
-    for (const node of all) {
-      if (node.x + node.width + layout.margin / 2 > viewBox[0] || node.y + node.height + layout.margin / 2 > viewBox[1]) {
-        problems.push(`Node "${node.id}" lies outside the authored meta.viewBox ${viewBox.join('x')} — remove meta.viewBox or enlarge it.`);
-      }
+if (authoredCanvas) {
+  const [width, height] = viewBox;
+  const inset = layout.margin / 2;
+  const fitsWidth = (node, w) => node.x >= 0 && node.x + node.width + inset <= w;
+  const fitsCanvas = (node, [w, h]) => fitsWidth(node, w) && node.y >= 0 && node.y + node.height <= h - inset;
+  const outside = all.filter(node => !fitsCanvas(node, viewBox));
+  if (outside.length) {
+    const legend = legendFootprint(legendEntries, { width: Infinity, fontSize: 11 });
+    const minLegendWidth = legend.minWidth + layout.margin * 2;
+    const requiredNodeWidth = Math.ceil(Math.max(0, ...all.map(node => node.x + node.width + inset)));
+    const newWidth = width >= minLegendWidth && all.every(node => fitsWidth(node, width))
+      ? width : Math.max(width, requiredNodeWidth, minLegendWidth);
+    let newHeight = all.every(node => fitsCanvas(node, [newWidth, height]))
+      ? height : Math.max(height, Math.ceil(contentBottom + inset));
+    if (legendEntries.length) {
+      const { extraHeight } = legendFootprint(legendEntries, legendLayout([newWidth, newHeight]));
+      // The legend's top is 46px plus its extra rows above the canvas bottom.
+      // Leave another 8px between the content and the legend.
+      newHeight = Math.max(newHeight, Math.ceil(contentBottom + 54 + extraHeight));
     }
+    const candidate = [newWidth, newHeight];
+    const fitsResize = candidate.every(Number.isFinite)
+      && all.every(node => fitsCanvas(node, candidate))
+      && measureLegend(legendEntries, { ...legendLayout(candidate), unfit: 'hide' }) !== null;
+    const minimumFont = Math.min(...all.map((node) => node.sublabelLines.length ? layout.sublabelFont : node.labelFont));
+    const showcase = qualityProfile === 'showcase';
+    const fixes = fitsResize && (!showcase || (projectedNodeTextPx(minimumFont, newWidth) >= MIN_PROJECTED_NODE_TEXT_PX
+      && !predictedFixedWidthOverflow({ viewBoxWidth: newWidth, viewBoxHeight: newHeight })))
+      ? [`Set /meta/viewBox to ${JSON.stringify(candidate)} if the canvas can grow. This keeps the authored layout and fits every node.`]
+      : [];
+    const autoPlacement = chooseTreePlacement();
+    if (autoPlacement.viewBox.every(Number.isFinite)
+        && (!showcase || meetsDesktopReadabilityFloor(autoPlacement.viewBox, minimumFont, READER_MIN_TEXT))
+        && autoPlacement.viewBox[0] - layout.margin * 2 >= legend.minWidth
+        && autoPlacement.all.every(node => fitsCanvas(node, autoPlacement.viewBox))) {
+      fixes.push('Remove /meta/viewBox to let the renderer fit the tree if the canvas dimensions may change.');
+    }
+    const message = `Tree nodes ${outside.map((node) => `"${node.id}"`).join(', ')} lie outside the authored meta.viewBox ${viewBox.join('x')}.`
+      + (fixes.length ? '' : ' Review layout.gapX and layout.gapY alongside /meta/viewBox to fit the tree at a readable size.');
+    throwDiagnosticError(message, [{
+      code: 'tree/canvas-overflow', severity: 'error', message,
+      subject: { diagramType: 'tree', path: '/meta/viewBox' },
+      evidence: { nodes: outside.map((node) => node.id), viewBox, ...(fitsResize ? { containingViewBox: candidate } : {}) },
+      supportedFixes: fixes,
+    }]);
   }
-  if (problems.length) throwDiagnosticProblems('Tree layout validation failed', problems, { code: 'layout/constraint', subject: { diagramType: 'tree' } });
 }
 
 function buildLayoutReport() {
@@ -662,7 +712,7 @@ ${all.map(renderToggle).filter(Boolean).join('\n')}
         <g data-tree-expand-all="" role="button" tabindex="0" aria-label="${expandAll}">
           <rect x="${layout.margin}" y="18" width="${Math.ceil(textUnits(expandAll) * 10.5 * ADVANCE + 24)}" height="24" rx="12" stroke-width="1.2"/>
           <text x="${layout.margin + 12}" y="34" class="t-primary" font-size="10.5" font-weight="650">${expandAll}</text>
-        </g>${legendEntries.length ? `\n\n        <!-- Legend -->\n${renderResolvedLegend({ entries: legendEntries, locale, layout: { x: layout.margin, baselineY: viewBox[1] - 16, width: viewBox[0] - layout.margin * 2, fontSize: 11, minTitleY: contentBottom + 8, diagramType: 'tree' }, renderSwatch: renderChangeLegendSwatch })}` : ''}
+        </g>${legendEntries.length ? `\n\n        <!-- Legend -->\n${renderResolvedLegend({ entries: legendEntries, locale, layout: legendLayout(viewBox), renderSwatch: renderChangeLegendSwatch })}` : ''}
       </svg>`;
 }
 

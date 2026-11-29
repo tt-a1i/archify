@@ -11,7 +11,8 @@ import {
   svgRootAttrs,
   writeDiagram,
 } from '../shared/cli.mjs';
-import { throwDiagnosticProblems } from '../shared/diagnostics.mjs';
+import { rendererFailure, throwDiagnosticProblems, withDiagnosticRecordingSuppressed } from '../shared/diagnostics.mjs';
+import { svgPathIsOrthogonal } from '../shared/svg-path-analysis.mjs';
 import {
   legendFootprint,
   measureLegend,
@@ -22,6 +23,7 @@ import {
 import { nodeTextFit } from '../shared/text-fit.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { changeEdgeAttrs, changeEdgeLabelExtraWidth, changeItemAttrs, changeLegendEntries, changeNodeAttrs, changeReviewFor, isChangeMarked, nodeChangeBadgePos, renderChangeBadge, renderChangeEdgePrefix, renderChangeLegendSwatch } from '../shared/change-marks.mjs';
+import { paintedRouteStrokeWidth } from '../shared/route-proposal-clearance.mjs';
 import { bandedLayout, resolveEntityPos } from '../erd/grid.mjs';
 import {
   anchor,
@@ -33,12 +35,16 @@ import {
   cleanLabelRouteClearanceProblems,
   cleanRouteRhythmProblems,
   collectAmbiguousCorridors,
+  collectArrowheadCollisions,
   collectLabelCanvasOverflow,
   collectLabelRouteClearance,
   collectRouteRhythmIssues,
+  componentSeparationOptions,
+  isFinitePoint,
   legacyDefaultFromSide,
   legacyDefaultToSide,
   normalizeRoutePoints,
+  polylineSegments,
   properSegmentIntersection,
   rectsOverlap,
   routeHonorsEndpointSides,
@@ -46,13 +52,15 @@ import {
   roundedPathSegments,
   routePointsValue,
   segmentIntersectsRect,
-  suggestComponentSeparation,
   suggestLabelObstacleFix,
 } from '../shared/geometry.mjs';
 import { createRouter, hasAuthoredLabelPlacement } from '../architecture/routing.mjs';
-import { placeAutomaticLabels } from '../shared/automatic-labels.mjs';
+import { fallbackLabelRouteDistance, placeAutomaticLabels } from '../shared/automatic-labels.mjs';
 import { connectionPath as relationshipPath } from '../shared/layout-report.mjs';
-import { drawnPathViolatesClearance, prepareCrossingPath, visibleCrossings } from '../shared/route-crossings.mjs';
+import { drawnPathRectClearance, drawnPathViolatesClearance, prepareCrossingPath, visibleCrossings } from '../shared/route-crossings.mjs';
+import {
+  meetsDesktopReadabilityFloor, MIN_PROJECTED_NODE_TEXT_PX, predictedFixedWidthOverflow, projectedNodeTextPx,
+} from '../shared/desktop-readability.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const layoutJsonMode = process.argv.includes('--layout-json');
@@ -64,6 +72,8 @@ const { diagram: cd, template, outPath, sourceEvidence } = loadDiagram({
   argv: cliArgs,
 });
 const locale = cd.meta.locale;
+const readerMinimumTextPx = 7.5;
+const RELATIONSHIP_STROKE_WIDTH = 1.5;
 
 // The grid is always on: a type without `pos` is placed by its row/col cell.
 // Gaps are wider than the ERD's because a relationship here carries a marker
@@ -86,6 +96,7 @@ const layout = {
   nameFont: 13.5,
   stereotypeFont: 9.5,
   memberFont: 11,
+  memberChangeBadgeFont: 9,
   rowH: 20,
   compartmentPad: 5,
   minRelationshipLength: 28,
@@ -385,29 +396,34 @@ const legendEntries = [
   ...changeLegendEntries(changeReview, cd.meta?.legend, locale),
 ];
 
-function contentBounds() {
-  const placed = [...types.values()].filter((type) => Number.isFinite(type.x) && Number.isFinite(type.y));
+function contentBounds(boxes = types) {
+  const placed = [...boxes.values()].filter((type) => Number.isFinite(type.x) && Number.isFinite(type.y));
   return {
     maxX: Math.max(0, ...placed.map((type) => type.x + type.width)),
     maxY: Math.max(0, ...placed.map((type) => type.y + type.height)),
   };
 }
 
-function legendLayout(width, height, { obstacles = [], unfit = 'error' } = {}) {
+function legendLayout(width, height, {
+  obstacles = [], unfit = 'error', contentBottom = contentBounds().maxY, canRemoveViewBox,
+} = {}) {
   return {
     x: layout.margin,
+    fixedViewBox: cd.meta?.viewBox,
+    qualityProfile: cd.meta?.quality_profile,
+    canRemoveViewBox,
     baselineY: height - LEGEND_BASELINE_GAP,
     width: width - layout.margin * 2,
     fontSize: LEGEND_FONT_SIZE,
-    minTitleY: contentBounds().maxY + 8,
+    minTitleY: contentBottom + 8,
     obstacles,
     unfit,
     diagramType: 'class',
   };
 }
 
-function autoViewBox() {
-  const { maxX, maxY } = contentBounds();
+function autoViewBox(boxes = types) {
+  const { maxX, maxY } = contentBounds(boxes);
   let width = Math.ceil(maxX + layout.margin);
   let footprint = legendFootprint(legendEntries, { width: Math.max(1, width - layout.margin * 2) });
   if (footprint.minWidth > width - layout.margin * 2) {
@@ -416,7 +432,7 @@ function autoViewBox() {
   }
   let height = Math.ceil(maxY + layout.margin + (legendEntries.length ? layout.legendH + footprint.extraHeight : 0));
   for (let attempt = 0; legendEntries.length && attempt < 4; attempt += 1) {
-    if (measureLegend(legendEntries, legendLayout(width, height, { unfit: 'hide' }))) break;
+    if (measureLegend(legendEntries, legendLayout(width, height, { unfit: 'hide', contentBottom: maxY }))) break;
     height += layout.legendH;
   }
   return [Math.max(320, width), Math.max(240, height)];
@@ -429,9 +445,9 @@ const viewBox = Array.isArray(cd.meta?.viewBox) ? cd.meta.viewBox : autoViewBox(
 // side: the supertype above, its subtypes below, which is how a reader expects
 // a hierarchy to stand. Other relationships keep the shared horizontal-first
 // inference, and stacked types always use their facing top/bottom sides.
-function sideFor(relationship, endpoint) {
-  const from = types.get(relationship.from);
-  const to = types.get(relationship.to);
+function sideFor(relationship, endpoint, boxes) {
+  const from = boxes.get(relationship.from);
+  const to = boxes.get(relationship.to);
   if (!from || !to) return undefined;
   const overlapX = from.x < to.x + to.width && to.x < from.x + from.width;
   const overlapY = from.y < to.y + to.height && to.y < from.y + from.height;
@@ -462,9 +478,43 @@ function autoRouted(relationship) {
     && !relationship.fromSide && !relationship.toSide && !relationship.labelAt;
 }
 
-const busPaths = new Map();
-const busGroups = new Map();
-{
+function ordinaryRouter(boxes, relations, separateFallbackRoutes) {
+  return createRouter(boxes, relations, {
+    sideFor: (relationship, endpoint) => sideFor(relationship, endpoint, boxes),
+    maxPortSpacing: PORT_SPACING,
+    distinctAutomaticPorts: separateFallbackRoutes,
+    // As for the ERD: re-plan a route against the complete scene when it crosses
+    // or bends needlessly, and look for a detour that crosses nothing before the
+    // obstacle search that may cross earlier routes. The showcase gate rejects
+    // any proper crossing, so the shorter crossing route only buys a repair.
+    preferReadableRoutes: true,
+    crossingFreeGridFirst: true,
+    // A detour keeps a readable gap from every type it only passes instead of
+    // running along its border at the grid's 2-unit clearance.
+    componentGapPx: 10,
+  });
+}
+
+function classRoutesConflict(left, right) {
+  for (const [leftField, leftPoint] of [['from', left.points[0]], ['to', left.points.at(-1)]]) {
+    for (const [rightField, rightPoint] of [['from', right.points[0]], ['to', right.points.at(-1)]]) {
+      if (left.relation[leftField] === right.relation[rightField]
+        && Math.hypot(leftPoint[0] - rightPoint[0], leftPoint[1] - rightPoint[1]) < MARKER_HEIGHT - 0.0001) return true;
+    }
+  }
+  if (collectAmbiguousCorridors({
+    routedRelations: [left, right],
+    includeSharedEndpoints: () => true,
+  }).length) return true;
+  return left.points.slice(1).some((end, index) => right.points.slice(1)
+    .some((otherEnd, otherIndex) => properSegmentIntersection(
+      left.points[index], end, right.points[otherIndex], otherEnd,
+    )));
+}
+
+function buildClassRouter(types) {
+  const busPaths = new Map();
+  const busGroups = new Map();
   const groups = new Map();
   for (const relationship of routable) {
     if (!GENERALIZATION.has(relationship.kind) || !autoRouted(relationship)) continue;
@@ -499,95 +549,62 @@ const busGroups = new Map();
       busGroups.set(relationship, members);
     });
   }
-}
 
-let separateFallbackRoutes = false;
-function ordinaryRouter() {
-  return createRouter(types, routable.filter((relationship) => !busPaths.has(relationship)), {
-    sideFor,
-    maxPortSpacing: PORT_SPACING,
-    distinctAutomaticPorts: separateFallbackRoutes,
-    // As for the ERD: re-plan a route against the complete scene when it crosses
-    // or bends needlessly, and look for a detour that crosses nothing before the
-    // obstacle search that may cross earlier routes. The showcase gate rejects
-    // any proper crossing, so the shorter crossing route only buys a repair.
-    preferReadableRoutes: true,
-    crossingFreeGridFirst: true,
-    // A detour keeps a readable gap from every type it only passes instead of
-    // running along its border at the grid's 2-unit clearance.
-    componentGapPx: 10,
-  });
-}
-
-function classRoutesConflict(left, right) {
-  for (const [leftField, leftPoint] of [['from', left.points[0]], ['to', left.points.at(-1)]]) {
-    for (const [rightField, rightPoint] of [['from', right.points[0]], ['to', right.points.at(-1)]]) {
-      if (left.relation[leftField] === right.relation[rightField]
-        && Math.hypot(leftPoint[0] - rightPoint[0], leftPoint[1] - rightPoint[1]) < MARKER_HEIGHT - 0.0001) return true;
+  let separateFallbackRoutes = false;
+  let router;
+  for (;;) {
+    router = ordinaryRouter(types, routable.filter(relationship => !busPaths.has(relationship)), separateFallbackRoutes);
+    if (!busPaths.size) break;
+    const routes = routable.map((relation) => ({
+      relation, points: busPaths.get(relation) || router.pathFor(relation).points,
+    }));
+    const rejected = new Set();
+    for (let leftIndex = 0; leftIndex < routes.length; leftIndex += 1) {
+      const left = routes[leftIndex];
+      const leftGroup = busGroups.get(left.relation);
+      for (let rightIndex = leftIndex + 1; rightIndex < routes.length; rightIndex += 1) {
+        const right = routes[rightIndex];
+        const rightGroup = busGroups.get(right.relation);
+        // 只有同一主干组可以共享端口和线段；其他路线仍保留各自的关系符号。
+        if ((!leftGroup && !rightGroup) || leftGroup === rightGroup) continue;
+        if (!classRoutesConflict(left, right)) continue;
+        if (leftGroup) rejected.add(leftGroup);
+        if (rightGroup) rejected.add(rightGroup);
+      }
+    }
+    if (!rejected.size) break;
+    // 回退后的独立关系即使共享目标，也不能重新合并成没有语义归属的走廊。
+    separateFallbackRoutes = true;
+    // 整组回退后重新规划，避免新路线撞到剩余主干；每轮只删除组，次数有界。
+    for (const group of rejected) {
+      for (const relationship of group) {
+        busPaths.delete(relationship);
+        busGroups.delete(relationship);
+      }
     }
   }
-  if (collectAmbiguousCorridors({
-    routedRelations: [left, right],
-    includeSharedEndpoints: () => true,
-  }).length) return true;
-  return left.points.slice(1).some((end, index) => right.points.slice(1)
-    .some((otherEnd, otherIndex) => properSegmentIntersection(
-      left.points[index], end, right.points[otherIndex], otherEnd,
-    )));
-}
-
-let router;
-for (;;) {
-  router = ordinaryRouter();
-  if (!busPaths.size) break;
-  const routes = routable.map((relation) => ({
-    relation, points: busPaths.get(relation) || router.pathFor(relation).points,
-  }));
-  const rejected = new Set();
-  for (let leftIndex = 0; leftIndex < routes.length; leftIndex += 1) {
-    const left = routes[leftIndex];
-    const leftGroup = busGroups.get(left.relation);
-    for (let rightIndex = leftIndex + 1; rightIndex < routes.length; rightIndex += 1) {
-      const right = routes[rightIndex];
-      const rightGroup = busGroups.get(right.relation);
-      // 只有同一主干组可以共享端口和线段；其他路线仍保留各自的关系符号。
-      if ((!leftGroup && !rightGroup) || leftGroup === rightGroup) continue;
-      if (!classRoutesConflict(left, right)) continue;
-      if (leftGroup) rejected.add(leftGroup);
-      if (rightGroup) rejected.add(rightGroup);
-    }
+  const routeOverrides = new Map();
+  function pathFor(relationship) {
+    const override = routeOverrides.get(relationship);
+    if (override) return override.routed;
+    const points = busPaths.get(relationship);
+    return points ? { points, d: roundedPath(points, 8) } : router.pathFor(relationship);
   }
-  if (!rejected.size) break;
-  // 回退后的独立关系即使共享目标，也不能重新合并成没有语义归属的走廊。
-  separateFallbackRoutes = true;
-  // 整组回退后重新规划，避免新路线撞到剩余主干；每轮只删除组，次数有界。
-  for (const group of rejected) {
-    for (const relationship of group) {
-      busPaths.delete(relationship);
-      busGroups.delete(relationship);
-    }
+  // A bus drop leaves the subtype's top and the trunk enters the supertype's
+  // bottom; every other relationship keeps the router's resolved sides.
+  function connectionEndpointSide(relationship, endpoint) {
+    const override = routeOverrides.get(relationship);
+    if (override) return override.sides[endpoint === 'source' ? 'fromSide' : 'toSide'];
+    if (busPaths.has(relationship)) return endpoint === 'source' ? 'top' : 'bottom';
+    return router.connectionEndpointSide(relationship, endpoint);
   }
-}
-const routeOverrides = new Map();
-function pathFor(relationship) {
-  const override = routeOverrides.get(relationship);
-  if (override) return override.routed;
-  const points = busPaths.get(relationship);
-  return points ? { points, d: roundedPath(points, 8) } : router.pathFor(relationship);
-}
-// A bus drop leaves the subtype's top and the trunk enters the supertype's
-// bottom; every other relationship keeps the router's resolved sides.
-function connectionEndpointSide(relationship, endpoint) {
-  const override = routeOverrides.get(relationship);
-  if (override) return override.sides[endpoint === 'source' ? 'fromSide' : 'toSide'];
-  if (busPaths.has(relationship)) return endpoint === 'source' ? 'top' : 'bottom';
-  return router.connectionEndpointSide(relationship, endpoint);
-}
-function inferredSides(relationship) {
-  const override = routeOverrides.get(relationship);
-  if (override) return override.sides;
-  if (busPaths.has(relationship)) return { fromSide: 'top', toSide: 'bottom' };
-  return router.inferredSides(relationship);
+  function inferredSides(relationship) {
+    const override = routeOverrides.get(relationship);
+    if (override) return override.sides;
+    if (busPaths.has(relationship)) return { fromSide: 'top', toSide: 'bottom' };
+    return router.inferredSides(relationship);
+  }
+  return { router, busPaths, routeOverrides, pathFor, connectionEndpointSide, inferredSides };
 }
 
 const RELATIONSHIP_LABEL_FONT = 9.5;
@@ -641,153 +658,169 @@ function relationshipMarkers(routeFor, sideFor) {
 
 function endpointMarkerBoxes(relationship, routeFor, sideFor) {
   const { points } = routeFor(relationship);
+  if (points.length < 2) return [];
   const notation = NOTATION[relationship.kind];
   const boxes = [];
-  if (notation?.start) boxes.push(markerBox(points[0], sideFor(relationship, 'source')));
-  if (notation?.end) boxes.push(markerBox(points.at(-1), sideFor(relationship, 'target')));
+  if (notation?.start) boxes.push({
+    ...markerBox(points[0], sideFor(relationship, 'source')), typeId: relationship.from,
+  });
+  if (notation?.end) boxes.push({
+    ...markerBox(points.at(-1), sideFor(relationship, 'target')), typeId: relationship.to,
+  });
   return boxes;
 }
 
-function placeRelationshipLabels(routeFor, sideFor) {
+function placeRelationshipLabels(routeFor, sideFor, boxes, canvas) {
   const labels = routable.filter((relationship) => relationship.label).map((relationship) => {
     const [lx, ly] = defaultRelationshipLabelPoint(relationship, routeFor);
     return { relation: relationship, relationIndex: relationships.indexOf(relationship), label: relationship.label,
       ...relationshipLabelBox(relationship, [lx, ly]), lx, ly };
   });
-  if (!labels.length) return { labels, markers: [] };
   const markers = relationshipMarkers(routeFor, sideFor);
+  if (!labels.length) return { labels, markers };
   const footprint = legendEntries.length
-    ? layout.legendH + legendFootprint(legendEntries, { width: Math.max(1, viewBox[0] - layout.margin * 2) }).extraHeight
+    ? layout.legendH + legendFootprint(legendEntries, { width: Math.max(1, canvas[0] - layout.margin * 2) }).extraHeight
     : 0;
   const placed = placeAutomaticLabels({
     labels,
     routes: routable.map((relationship) => ({ relationIndex: relationships.indexOf(relationship), points: routeFor(relationship).points })),
-    components: [...types.values(), ...markers],
+    components: [...boxes.values(), ...markers],
     titles: [],
-    viewBox,
-    placementBottom: viewBox[1] - footprint,
+    viewBox: canvas,
+    placementBottom: canvas[1] - footprint,
     keepFallbackNearRoute: true,
   });
   return { labels: placed, markers };
 }
 
-function acceptsClassRoute(relationship, candidate, sides) {
-  const routes = other => other === relationship ? candidate : pathFor(other);
-  const endpoints = (other, end) => other === relationship
-    ? sides[end === 'source' ? 'fromSide' : 'toSide'] : connectionEndpointSide(other, end);
+function routeFitsCanvas(points, viewBox) {
   const halfStroke = 0.75;
-  if (!candidate.points.every(([x, y]) => x >= halfStroke && y >= halfStroke
-    && x <= viewBox[0] - halfStroke && y <= viewBox[1] - halfStroke)) return false;
-  const foreignTypes = [...types.values()].filter(type => type.id !== relationship.from && type.id !== relationship.to);
-  if (candidate.points.slice(1).some((end, i) => foreignTypes.some(type =>
-    segmentIntersectsRect({ start: candidate.points[i], end }, type, 10)))) return false;
-  const moved = { relation: relationship, points: candidate.points };
-  const drawn = points => prepareCrossingPath(roundedPathSegments(points, 8));
-  const path = drawn(candidate.points);
-  const markerBoxes = endpointMarkerBoxes(relationship, routes, endpoints);
-  if (markerBoxes.some(box => foreignTypes.some(type => rectsOverlap(box, type)))) return false;
-  for (const relation of routable) {
-    if (relation === relationship) continue;
-    const { points } = pathFor(relation);
-    if (classRoutesConflict(moved, { relation, points })) return false;
-    const peer = drawn(points);
-    if (visibleCrossings(path, peer, 1).length || markerBoxes.some(box => drawnPathViolatesClearance(peer, box, halfStroke))) return false;
-    if (endpointMarkerBoxes(relation, pathFor, connectionEndpointSide).some(box => drawnPathViolatesClearance(path, box, halfStroke)
-      || markerBoxes.some(marker => rectsOverlap(marker, box)))) return false;
-  }
-  const placement = placeRelationshipLabels(routes, endpoints);
-  const { labels, markers } = placement;
-  if (labels.some((rect, index) => rect.relation !== relationship
-      && (rect.lx !== labelPlacement.labels[index].lx || rect.ly !== labelPlacement.labels[index].ly))) return false;
-  const obstacles = [...types.values(), ...markers];
-  const ownLabel = labels.find(rect => rect.relation === relationship);
-  if ((ownLabel && (drawnPathViolatesClearance(path, ownLabel, halfStroke)
-      || labels.some(rect => rect !== ownLabel && rectsOverlap(rect, ownLabel))))
-      || labels.some(rect => obstacles.some(box => rectsOverlap(rect, box)))
-      || collectLabelCanvasOverflow({ labels, viewBox }).length
-      || collectLabelRouteClearance({
-        labels, threshold: 4,
-        routedRelations: routable.map((relation) => ({ relation, relationIndex: relationships.indexOf(relation), points: routes(relation).points })),
-      }).length) return false;
-  const legendObstacles = relationshipLegendObstacles(routable, {
-    pointsFor: (relation) => routes(relation).points,
-    labelRectFor: (relation) => labels.find(rect => rect.relation === relation),
-  });
-  if (legendEntries.length && !measureLegend(legendEntries,
-    legendLayout(viewBox[0], viewBox[1], { obstacles: legendObstacles, unfit: 'hide' }))) return false;
-  labelPlacement = placement;
-  return true;
+  return points.every(point => point.every((value, axis) => value >= halfStroke && value <= viewBox[axis] - halfStroke));
 }
 
-let labelPlacement = placeRelationshipLabels(pathFor, connectionEndpointSide);
-router.simplifyFinishedRoutes(viewBox, [], (conn, routed, sides) =>
-  routed.points.length < pathFor(conn).points.length && acceptsClassRoute(conn, routed, sides), undefined, ({ conn, points }) =>
-  points.length > 4 && !busPaths.has(conn)
-  && ['fromSide', 'toSide', 'labelAt', 'labelDx', 'labelDy', 'labelSegment']
-    .every(key => conn[key] === undefined));
-// Shorten an automatic obstacle bypass or separate two independent corridor
-// lines without moving a type or putting either relationship on an authored port.
-function improveClassCorridors() {
-  const length = points => points.slice(1).reduce((sum, [x, y], index) =>
-    sum + Math.abs(x - points[index][0]) + Math.abs(y - points[index][1]), 0);
-  const shifted = (point, axis, value) => point.map((coordinate, index) => index === axis ? value : coordinate);
-  const eligible = routable.filter(conn => !busPaths.has(conn)
-    && (!conn.route || conn.route === 'auto') && !conn.via && conn.channelX === undefined && conn.channelY === undefined
-    && [conn.fromSide, conn.toSide].every(side => !side || side === 'auto') && !hasAuthoredLabelPlacement(conn));
-  for (const conn of eligible) {
-    const before = pathFor(conn).points;
-    if (before.length < 4) continue;
-    const currentSides = { fromSide: connectionEndpointSide(conn, 'source'), toSide: connectionEndpointSide(conn, 'target') };
-    const candidates = [];
-    const from = types.get(conn.from);
-    const to = types.get(conn.to);
-    // A same-side bypass would change a stacked generalization's endpoint faces.
-    const verticalGeneralization = GENERALIZATION.has(conn.kind) && ['top', 'bottom'].includes(currentSides.fromSide);
-    if (before.length > 4 && !verticalGeneralization) {
-      for (const [side, axis, sign] of [['top', 1, -1], ['bottom', 1, 1], ['left', 0, -1], ['right', 0, 1]]) {
-        const start = anchor(from, side);
-        const end = anchor(to, side);
-        const extreme = sign < 0 ? Math.min : Math.max;
-        const corridor = extreme(start[axis], end[axis]) + sign * MARKER_REACH;
-        const near = 1 - axis;
-        const contact = (point, type, peer) => {
-          const size = near ? type.height : type.width;
-          return shifted(point, near, point[near] + Math.sign(peer[near] - point[near]) * Math.max(0, size / 2 - MARKER_HEIGHT));
-        };
-        for (const [first, last] of [[start, end], [contact(start, from, end), contact(end, to, start)]]) {
-          candidates.push({ points: [first, shifted(first, axis, corridor), shifted(last, axis, corridor), last],
-            sides: { fromSide: side, toSide: side } });
+function planClassRelationships(types, viewBox) {
+  const { router, busPaths, routeOverrides, pathFor, connectionEndpointSide, inferredSides } = buildClassRouter(types);
+
+  function acceptsClassRoute(relationship, candidate, sides) {
+    const routes = other => other === relationship ? candidate : pathFor(other);
+    const endpoints = (other, end) => other === relationship
+      ? sides[end === 'source' ? 'fromSide' : 'toSide'] : connectionEndpointSide(other, end);
+    const halfStroke = 0.75;
+    if (!routeFitsCanvas(candidate.points, viewBox)) return false;
+    const foreignTypes = [...types.values()].filter(type => type.id !== relationship.from && type.id !== relationship.to);
+    if (candidate.points.slice(1).some((end, i) => foreignTypes.some(type =>
+      segmentIntersectsRect({ start: candidate.points[i], end }, type, 10)))) return false;
+    const moved = { relation: relationship, points: candidate.points };
+    const drawn = points => prepareCrossingPath(roundedPathSegments(points, 8));
+    const path = drawn(candidate.points);
+    const markerBoxes = endpointMarkerBoxes(relationship, routes, endpoints);
+    if (markerBoxes.some(box => foreignTypes.some(type => rectsOverlap(box, type)))) return false;
+    for (const relation of routable) {
+      if (relation === relationship) continue;
+      const { points } = pathFor(relation);
+      if (classRoutesConflict(moved, { relation, points })) return false;
+      const peer = drawn(points);
+      if (visibleCrossings(path, peer, 1).length || markerBoxes.some(box => drawnPathViolatesClearance(peer, box, halfStroke))) return false;
+      if (endpointMarkerBoxes(relation, pathFor, connectionEndpointSide).some(box => drawnPathViolatesClearance(path, box, halfStroke)
+        || markerBoxes.some(marker => rectsOverlap(marker, box)))) return false;
+    }
+    const placement = placeRelationshipLabels(routes, endpoints, types, viewBox);
+    const { labels, markers } = placement;
+    if (labels.some((rect, index) => rect.relation !== relationship
+        && (rect.lx !== labelPlacement.labels[index].lx || rect.ly !== labelPlacement.labels[index].ly))) return false;
+    const obstacles = [...types.values(), ...markers];
+    const ownLabel = labels.find(rect => rect.relation === relationship);
+    if ((ownLabel && (drawnPathViolatesClearance(path, ownLabel, halfStroke)
+        || labels.some(rect => rect !== ownLabel && rectsOverlap(rect, ownLabel))))
+        || labels.some(rect => obstacles.some(box => rectsOverlap(rect, box)))
+        || collectLabelCanvasOverflow({ labels, viewBox }).length
+        || collectLabelRouteClearance({
+          labels, threshold: 4,
+          routedRelations: routable.map((relation) => ({ relation, relationIndex: relationships.indexOf(relation), points: routes(relation).points })),
+        }).length) return false;
+    const legendObstacles = relationshipLegendObstacles(routable, {
+      pointsFor: (relation) => routes(relation).points,
+      labelRectFor: (relation) => labels.find(rect => rect.relation === relation),
+    });
+    if (legendEntries.length && !measureLegend(legendEntries,
+      legendLayout(viewBox[0], viewBox[1], { obstacles: legendObstacles, unfit: 'hide', contentBottom: contentBounds(types).maxY }))) return false;
+    labelPlacement = placement;
+    return true;
+  }
+
+  let labelPlacement = placeRelationshipLabels(pathFor, connectionEndpointSide, types, viewBox);
+  router.simplifyFinishedRoutes(viewBox, [], (conn, routed, sides) =>
+    routed.points.length < pathFor(conn).points.length && acceptsClassRoute(conn, routed, sides), undefined, ({ conn, points }) =>
+    points.length > 4 && !busPaths.has(conn)
+    && ['fromSide', 'toSide', 'labelAt', 'labelDx', 'labelDy', 'labelSegment']
+      .every(key => conn[key] === undefined));
+  // Shorten an automatic obstacle bypass or separate two independent corridor
+  // lines without moving a type or putting either relationship on an authored port.
+  function improveClassCorridors() {
+    const length = points => points.slice(1).reduce((sum, [x, y], index) =>
+      sum + Math.abs(x - points[index][0]) + Math.abs(y - points[index][1]), 0);
+    const shifted = (point, axis, value) => point.map((coordinate, index) => index === axis ? value : coordinate);
+    const eligible = routable.filter(conn => !busPaths.has(conn)
+      && (!conn.route || conn.route === 'auto') && !conn.via && conn.channelX === undefined && conn.channelY === undefined
+      && [conn.fromSide, conn.toSide].every(side => !side || side === 'auto') && !hasAuthoredLabelPlacement(conn));
+    for (const conn of eligible) {
+      const before = pathFor(conn).points;
+      if (before.length < 4) continue;
+      const currentSides = { fromSide: connectionEndpointSide(conn, 'source'), toSide: connectionEndpointSide(conn, 'target') };
+      const candidates = [];
+      const from = types.get(conn.from);
+      const to = types.get(conn.to);
+      // A same-side bypass would change a stacked generalization's endpoint faces.
+      const verticalGeneralization = GENERALIZATION.has(conn.kind) && ['top', 'bottom'].includes(currentSides.fromSide);
+      if (before.length > 4 && !verticalGeneralization) {
+        for (const [side, axis, sign] of [['top', 1, -1], ['bottom', 1, 1], ['left', 0, -1], ['right', 0, 1]]) {
+          const start = anchor(from, side);
+          const end = anchor(to, side);
+          const extreme = sign < 0 ? Math.min : Math.max;
+          const corridor = extreme(start[axis], end[axis]) + sign * MARKER_REACH;
+          const near = 1 - axis;
+          const contact = (point, type, peer) => {
+            const size = near ? type.height : type.width;
+            return shifted(point, near, point[near] + Math.sign(peer[near] - point[near]) * Math.max(0, size / 2 - MARKER_HEIGHT));
+          };
+          for (const [first, last] of [[start, end], [contact(start, from, end), contact(end, to, start)]]) {
+            candidates.push({ points: [first, shifted(first, axis, corridor), shifted(last, axis, corridor), last],
+              sides: { fromSide: side, toSide: side } });
+          }
         }
       }
-    }
-    if (before.length === 4 && routable.some(peer => peer !== conn && !busPaths.has(peer)
-      && collectAmbiguousCorridors({
-        routedRelations: [{ relation: conn, points: before }, { relation: peer, points: pathFor(peer).points }],
-        includeSharedEndpoints: () => true,
-      }).length)) {
-      const axis = Number(before[1][1] === before[2][1]);
-      for (const offset of [-MARKER_HEIGHT, MARKER_HEIGHT]) {
-        const lane = before[1][axis] + offset;
-        candidates.push({ points: [before[0], shifted(before[1], axis, lane), shifted(before[2], axis, lane), before[3]],
-          sides: currentSides });
+      if (before.length === 4 && routable.some(peer => peer !== conn && !busPaths.has(peer)
+        && collectAmbiguousCorridors({
+          routedRelations: [{ relation: conn, points: before }, { relation: peer, points: pathFor(peer).points }],
+          includeSharedEndpoints: () => true,
+        }).length)) {
+        const axis = Number(before[1][1] === before[2][1]);
+        for (const offset of [-MARKER_HEIGHT, MARKER_HEIGHT]) {
+          const lane = before[1][axis] + offset;
+          candidates.push({ points: [before[0], shifted(before[1], axis, lane), shifted(before[2], axis, lane), before[3]],
+            sides: currentSides });
+        }
+      }
+      for (const { points: raw, sides } of candidates.sort((a, b) => length(a.points) - length(b.points))) {
+        const points = normalizeRoutePoints(raw);
+        if ((before.length > 4 && length(points) > length(before) + 0.0001)
+          || !routeHonorsEndpointSides(points, sides.fromSide, sides.toSide)
+          || collectRouteRhythmIssues({ routedRelations: [{ points }] }).length
+          || points.slice(1).some((end, index) => [from, to].some((type, endpoint) =>
+            index !== (endpoint === 0 ? 0 : points.length - 2)
+            && segmentIntersectsRect({ start: points[index], end }, type)))) continue;
+        const routed = { points, d: roundedPath(points, 8) };
+        if (!acceptsClassRoute(conn, routed, sides)) continue;
+        routeOverrides.set(conn, { routed, sides });
+        break;
       }
     }
-    for (const { points: raw, sides } of candidates.sort((a, b) => length(a.points) - length(b.points))) {
-      const points = normalizeRoutePoints(raw);
-      if ((before.length > 4 && length(points) > length(before) + 0.0001)
-        || !routeHonorsEndpointSides(points, sides.fromSide, sides.toSide)
-        || collectRouteRhythmIssues({ routedRelations: [{ points }] }).length
-        || points.slice(1).some((end, index) => [from, to].some((type, endpoint) =>
-          index !== (endpoint === 0 ? 0 : points.length - 2)
-          && segmentIntersectsRect({ start: points[index], end }, type)))) continue;
-      const routed = { points, d: roundedPath(points, 8) };
-      if (!acceptsClassRoute(conn, routed, sides)) continue;
-      routeOverrides.set(conn, { routed, sides });
-      break;
-    }
   }
+  improveClassCorridors();
+  return { busPaths, pathFor, connectionEndpointSide, inferredSides, labelPlacement };
 }
-improveClassCorridors();
+
+const { busPaths, pathFor, connectionEndpointSide, inferredSides, labelPlacement } = planClassRelationships(types, viewBox);
 const finalLabelRects = new Map(labelPlacement.labels.map(rect => [rect.relation, rect]));
 
 // ---- Validation ----------------------------------------------------------------
@@ -824,9 +857,174 @@ function generalizationCycle() {
   return null;
 }
 
+// Busy sides can leave less room than a marker is tall. A bus uses a
+// shared trunk, so only ordinary relationship ends count separately.
+function hasMarkerCapacityViolation(boxes, sideLookup, activeBusPaths, reportViolation) {
+  const ordinary = routable.filter(relationship => !activeBusPaths.has(relationship));
+  let violation = false;
+  for (const [typeId, type] of boxes) {
+    const sides = new Map();
+    for (const relationship of ordinary) {
+      const { fromSide, toSide } = sideLookup(relationship);
+      if (relationship.from === typeId) sides.set(fromSide, (sides.get(fromSide) || 0) + 1);
+      if (relationship.to === typeId) sides.set(toSide, (sides.get(toSide) || 0) + 1);
+    }
+    for (const [side, count] of sides) {
+      if (count < 2) continue;
+      const extent = side === 'left' || side === 'right' ? type.height : type.width;
+      const spacing = Math.min(PORT_SPACING, Math.max(0, extent - 32) / (count - 1));
+      if (spacing >= MARKER_HEIGHT) continue;
+      if (!reportViolation) return true;
+      reportViolation({ typeId, side, count, spacing, extent });
+      violation = true;
+    }
+  }
+  return violation;
+}
+
+function minimumClassSourceTextPx(labels) {
+  return Math.min(
+    layout.nameFont,
+    [...types.values()].some(type => type.height > headerHeight(type)) ? layout.memberFont : Infinity,
+    typesWithChangedMembers.size ? layout.memberChangeBadgeFont : Infinity,
+    labels.length ? RELATIONSHIP_LABEL_FONT : Infinity,
+  );
+}
+
+const maxOverlapProbes = 8;
+const maxBoxSeparationPairs = 16;
+const maxReportedOverlapPairs = 256;
+let routedOverlapProbes = 0;
+let boxSeparationPairs = 0;
+
+function moveClearsRelationships(moved, minimumSourceTextPx, needsScene) {
+  if (!needsScene && minimumSourceTextPx == null) return true;
+  const boxes = new Map(types).set(moved.id, moved);
+  const canvas = cd.meta?.viewBox ?? autoViewBox(boxes);
+  if (minimumSourceTextPx != null) {
+    const readable = cd.meta?.viewBox
+      ? projectedNodeTextPx(minimumSourceTextPx, canvas[0]) >= MIN_PROJECTED_NODE_TEXT_PX
+      : meetsDesktopReadabilityFloor(canvas, minimumSourceTextPx, readerMinimumTextPx);
+    if (!readable) return false;
+  }
+
+  // An unrelated box can change routing or block a hierarchy bus.
+  if (!needsScene) return true;
+  routedOverlapProbes += 1;
+  return classRelationshipSceneFits(planClassRelationships(boxes, canvas), boxes, canvas);
+}
+
+let pinnedLabelClearances;
+function pinnedClassLabelsPreserved(candidate) {
+  const pinned = labelPlacement.labels.filter(({ relation }) => Array.isArray(relation.labelAt));
+  if (!pinned.length) return true;
+  const tieTolerance = 0.0001;
+  const paths = routeFor => new Map(routable.map(relation => [relation,
+    prepareCrossingPath(roundedPathSegments(routeFor(relation).points, 8))]));
+  if (!pinnedLabelClearances) {
+    const baseline = paths(pathFor);
+    pinnedLabelClearances = pinned.map(label => {
+      const own = drawnPathRectClearance(baseline.get(label.relation), label);
+      const competingRoutes = new Map();
+      for (const [relation, path] of baseline) {
+        if (relation === label.relation) continue;
+        const gap = drawnPathRectClearance(path, label, own + tieTolerance);
+        if (gap <= own + tieTolerance) competingRoutes.set(relation, gap);
+      }
+      return { label, own, competingRoutes };
+    });
+  }
+  const nextPaths = paths(candidate.pathFor);
+  const nextLabels = new Map(candidate.labelPlacement.labels.map(label => [label.relation, label]));
+  return pinnedLabelClearances.every(({ label, own, competingRoutes }) => {
+    const halfStroke = paintedRouteStrokeWidth(label.relation, RELATIONSHIP_STROKE_WIDTH, { removedOverridesEmphasis: true }) / 2;
+    const next = nextLabels.get(label.relation);
+    if (!next || next.lx !== label.lx || next.ly !== label.ly) return false;
+    const nearOwnRoute = own <= fallbackLabelRouteDistance(label);
+    const limit = Math.max(own + 0.5, 16);
+    const nextOwn = drawnPathRectClearance(nextPaths.get(label.relation), next, nearOwnRoute ? limit : Infinity);
+    if (own >= halfStroke && nextOwn < halfStroke) return false;
+    if (nearOwnRoute && nextOwn > limit) return false;
+    const nextLimit = nextOwn + tieTolerance;
+    for (const [relation, nextPath] of nextPaths) {
+      if (relation === label.relation) continue;
+      const gap = competingRoutes.get(relation);
+      if (gap !== undefined) {
+        const wasTied = gap + tieTolerance >= own;
+        const nextGap = drawnPathRectClearance(nextPath, next, wasTied ? Math.max(gap, nextOwn) : gap);
+        if (nextGap + tieTolerance < gap || (wasTied && nextGap + tieTolerance < nextOwn)) return false;
+      } else if (nearOwnRoute && drawnPathRectClearance(nextPath, next, nextLimit) <= nextLimit) {
+        return false;
+      }
+    }
+    return true;
+  });
+}
+
+function classRelationshipSceneFits(candidate, boxes, canvas) {
+  const { pathFor, connectionEndpointSide, labelPlacement: { labels, markers } } = candidate;
+  if (hasMarkerCapacityViolation(boxes, candidate.inferredSides, candidate.busPaths)) return false;
+  for (const relationship of routable) {
+    const { points, d } = pathFor(relationship);
+    if (points.length < 2 || !routeFitsCanvas(points, canvas) || !svgPathIsOrthogonal(d)) return false;
+    const [sx, sy] = points[0];
+    const [tx, ty] = points.at(-1);
+    if (Math.hypot(sx - tx, sy - ty) < layout.minRelationshipLength) return false;
+  }
+  const typeBoxes = [...boxes.values()];
+  if (markers.some(marker => typeBoxes.some(box => box.id !== marker.typeId && rectsOverlap(marker, box)))) return false;
+  if (collectLabelCanvasOverflow({ labels, viewBox: canvas, tolerance: 0 }).length
+    || labels.some((label, index) => typeBoxes.some(box => rectsOverlap(label, box, -2))
+      || markers.some(box => rectsOverlap(label, box))
+      || labels.slice(index + 1).some(other => rectsOverlap(label, other, -2)))) return false;
+  const shared = {
+    relations: routable,
+    endpointIds: new Set(boxes.keys()),
+    pathFor,
+    diagramType: 'class',
+    relationCollection: 'relationships',
+    profile: cd.meta?.quality_profile,
+  };
+  const hasRouteProblems = withDiagnosticRecordingSuppressed(() => (
+    cleanEndpointSideProblems({
+      ...shared,
+      fromSideFor: relationship => connectionEndpointSide(relationship, 'source'),
+      toSideFor: relationship => connectionEndpointSide(relationship, 'target'),
+    }).length
+    || cleanFlowProblems({ ...shared, obstacles: boxes.values(), obstacleKind: 'type' }).length
+    || cleanCrossingProblems(shared).length
+    || cleanCrossingProblems({
+      ...shared,
+      visiblePathFor: ({ points }) => prepareCrossingPath(roundedPathSegments(points, 8)),
+      visibleCrossingFor: (left, right) => visibleCrossings(left, right, 1)[0],
+    }).length
+    || cleanAmbiguousCorridorProblems(shared).length
+    || cleanRouteRhythmProblems(shared).length
+    || cleanLabelRouteClearanceProblems({ ...shared, labels }).length
+  ));
+  if (hasRouteProblems || !pinnedClassLabelsPreserved(candidate)) return false;
+  if ((process.env.ARCHIFY_QUALITY_PROFILE || cd.meta?.quality_profile) === 'showcase'
+    && collectArrowheadCollisions({
+      routedRelations: routable
+        .filter(relation => NOTATION[relation.kind]?.end && !candidate.busPaths.has(relation))
+        .map(relation => ({ relation, points: pathFor(relation).points })),
+    }).length) return false;
+
+  if (legendEntries.length) {
+    const obstacles = classLegendObstacles(pathFor, new Map(labels.map(label => [label.relation, label])));
+    return Boolean(measureLegend(legendEntries, legendLayout(...canvas, {
+      obstacles, unfit: 'hide', contentBottom: contentBounds(boxes).maxY,
+    })));
+  }
+  return true;
+}
+
 function validateClassDiagram() {
   const problems = [];
   const details = [];
+  const { labels, markers } = labelPlacement;
+  const checkReadability = (process.env.ARCHIFY_QUALITY_PROFILE || cd.meta?.quality_profile) === 'showcase';
+  const minimumSourceTextPx = checkReadability ? minimumClassSourceTextPx(labels) : null;
   const fail = (entry) => {
     problems.push(entry.message);
     details.push(entry);
@@ -866,11 +1064,101 @@ function validateClassDiagram() {
     }
   }
 
+  const needsScene = routable.length > 0 || legendEntries.length > 0;
+  const canProbeScene = types.size <= 24 && routable.length <= 48;
+  const typeBoxes = [...types.values()];
+  const finiteTypeGeometry = typeBoxes.every(({ x, y, width, height }) => isFinitePoint(x, y, width, height));
+  const canProbeBoxSeparation = finiteTypeGeometry && types.size <= 64 && (!needsScene || canProbeScene);
+  const typeIndexes = new Map(measuredTypes.map(({ id }, index) => [id, index]));
+  const pairKey = (from, to) => JSON.stringify(from < to ? [from, to] : [to, from]);
+  const connectedPairKeys = new Set();
+  const incidentByType = new Map();
+  const pinnedTypeIds = new Set();
+  for (const relationship of relationships) {
+    const { from, to, via, labelAt } = relationship;
+    connectedPairKeys.add(pairKey(from, to));
+    if (via?.length || Array.isArray(labelAt)) {
+      pinnedTypeIds.add(from);
+      pinnedTypeIds.add(to);
+    }
+    if (!canProbeScene || !renderableRelationship(relationship)) continue;
+    for (const id of [from, to]) {
+      if (!incidentByType.has(id)) incidentByType.set(id, []);
+      incidentByType.get(id).push(relationship);
+    }
+  }
+  const linked = (left, right) => connectedPairKeys.has(pairKey(left, right));
+  let totalOverlaps = 0;
   for (const type of types.values()) {
     for (const other of types.values()) {
       if (type.id >= other.id || !rectsOverlap(type, other, 0)) continue;
-      problems.push(`Type "${type.id}" overlaps type "${other.id}".\n${suggestComponentSeparation(type, other)}`);
+      totalOverlaps += 1;
+      if (totalOverlaps > maxReportedOverlapPairs) continue;
+      const gap = linked(type.id, other.id) ? layout.minRelationshipLength : 8;
+      const absoluteTypes = [other, type].filter(box => !placedByGrid(box));
+      const movableTypes = absoluteTypes.filter(box => !pinnedTypeIds.has(box.id));
+      let target = movableTypes[0] ?? absoluteTypes[0] ?? other;
+      let options = [];
+      const probePair = canProbeBoxSeparation && movableTypes.length && boxSeparationPairs < maxBoxSeparationPairs
+        && (!needsScene || routedOverlapProbes < maxOverlapProbes);
+      if (probePair) boxSeparationPairs += 1;
+      for (const moving of probePair ? movableTypes : []) {
+        if (needsScene && routedOverlapProbes >= maxOverlapProbes) break;
+        const stationary = moving === other ? type : other;
+        const foreignSegments = routable
+          .filter(({ from, to }) => from !== moving.id && to !== moving.id)
+          .flatMap((relationship) => polylineSegments(pathFor(relationship).points));
+        const fits = ({ pos: [x, y] }) => {
+          if (needsScene && routedOverlapProbes >= maxOverlapProbes) return false;
+          const moved = { ...moving, x, y, cx: x + moving.width / 2, cy: y + moving.height / 2 };
+          const clearsObstacles = isFinitePoint(x, y) && x >= 0 && y >= 0
+            && (!cd.meta?.viewBox || (x + moved.width <= viewBox[0] && y + moved.height <= viewBox[1]))
+            && typeBoxes.every(box => box === moving
+              || !rectsOverlap(moved, box, linked(moving.id, box.id) ? layout.minRelationshipLength : 8))
+            && !foreignSegments.some(segment => segmentIntersectsRect(segment, moved, 2));
+          if (!clearsObstacles) return false;
+          return moveClearsRelationships(moved, minimumSourceTextPx, needsScene);
+        };
+        options = componentSeparationOptions(stationary, moving, gap).filter(fits);
+        if (!options.length && incidentByType.get(moving.id)?.some(({ from, to, route, via }) =>
+          route === 'straight' && !via?.length && (from === stationary.id || to === stationary.id))) {
+          const aligned = { ...moving, x: stationary.cx - moving.width / 2, y: stationary.cy - moving.height / 2 };
+          const [right, below] = componentSeparationOptions(stationary, aligned, gap);
+          options = [
+            { pos: [right.pos[0], aligned.y] },
+            { pos: [aligned.x, below.pos[1]] },
+            { pos: [Math.floor(stationary.x - moving.width - gap), aligned.y] },
+            { pos: [aligned.x, Math.floor(stationary.y - moving.height - gap)] },
+          ].filter(fits);
+        }
+        if (!options.length) {
+          options = [
+            { pos: [Math.floor(stationary.x - moving.width - gap), Math.round(moving.y)] },
+            { pos: [Math.round(moving.x), Math.floor(stationary.y - moving.height - gap)] },
+          ].filter(fits);
+        }
+        if (options.length) {
+          target = moving;
+          break;
+        }
+      }
+      const blockedBy = target === other ? type : other;
+      const path = `/types/${typeIndexes.get(target.id)}/${placedByGrid(target) ? 'row' : 'pos'}`;
+      const supportedFixes = options.map(({ pos }) => `set ${path} to [${pos.join(', ')}]`);
+      const message = `Type "${type.id}" overlaps type "${other.id}".`
+        + (supportedFixes.length ? ` Separate the boxes: ${supportedFixes.join(' or ')}.`
+          : ' Separate the boxes while preserving any authored route coordinates.');
+      fail(detail('class/type-overlap', message,
+        { path, typeId: target.id },
+        { blockedBy: blockedBy.id, bounds: [target.x, target.y, target.width, target.height], minimumGap: gap },
+        supportedFixes));
     }
+  }
+  if (totalOverlaps > maxReportedOverlapPairs) {
+    const omittedOverlapPairs = totalOverlaps - maxReportedOverlapPairs;
+    fail(detail('class/type-overlap-summary',
+      `${omittedOverlapPairs} additional type overlap pairs omitted. Separate the affected types and validate again.`,
+      {}, { totalOverlaps, omittedOverlapPairs }, []));
   }
 
   for (const [index, relationship] of relationships.entries()) {
@@ -918,30 +1206,13 @@ function validateClassDiagram() {
       ['Remove or reverse one inheritance relationship in the cycle.']));
   }
 
-  // Busy sides can leave less room than a marker is tall: the router spreads
-  // ports by min(PORT_SPACING, available / (n - 1)).
-  for (const [typeId, type] of types) {
-    const sides = new Map();
-    // A bus enters its supertype through one shared trunk, which is one port.
-    for (const relationship of routable.filter((candidate) => !busPaths.has(candidate))) {
-      const { fromSide, toSide } = inferredSides(relationship);
-      if (relationship.from === typeId) sides.set(fromSide, (sides.get(fromSide) || 0) + 1);
-      if (relationship.to === typeId) sides.set(toSide, (sides.get(toSide) || 0) + 1);
-    }
-    for (const [side, count] of sides) {
-      if (count < 2) continue;
-      const extent = side === 'left' || side === 'right' ? type.height : type.width;
-      const spacing = Math.min(PORT_SPACING, Math.max(0, extent - 32) / (count - 1));
-      if (spacing >= MARKER_HEIGHT) continue;
-      fail({
-        ...detail('layout/marker-capacity',
-          `Type "${typeId}" shares its ${side} side with ${count} relationship ends ${Math.round(spacing)}px apart, under the ${MARKER_HEIGHT}px a relationship marker needs, so the markers overlap. Spread the relationships across sides or place the related types so they arrive from different directions.`,
-          { path: `/types/${typeId}` },
-          { type: typeId, side, relationshipEnds: count, spacingPx: Math.round(spacing), markerHeightPx: MARKER_HEIGHT, sideExtentPx: extent },
-          ['Spread the relationships across sides with room.', 'Move related types so they approach from different sides.']),
-      });
-    }
-  }
+  hasMarkerCapacityViolation(types, inferredSides, busPaths, ({ typeId, side, count, spacing, extent }) => {
+    fail(detail('layout/marker-capacity',
+      `Type "${typeId}" shares its ${side} side with ${count} relationship ends ${Math.round(spacing)}px apart, under the ${MARKER_HEIGHT}px a relationship marker needs, so the markers overlap. Spread the relationships across sides or place the related types so they arrive from different directions.`,
+      { path: `/types/${typeId}` },
+      { type: typeId, side, relationshipEnds: count, spacingPx: Math.round(spacing), markerHeightPx: MARKER_HEIGHT, sideExtentPx: extent },
+      ['Spread the relationships across sides with room.', 'Move related types so they approach from different sides.']));
+  });
 
   const shared = {
     relations: routable,
@@ -970,15 +1241,15 @@ function validateClassDiagram() {
   problems.push(...cleanAmbiguousCorridorProblems({ ...shared, routeHint: 'give the relationships different sides, or move a type so their corridors differ' }));
   problems.push(...cleanRouteRhythmProblems({ ...shared, routeHint: 'widen layout.gapX/gapY so every turn has room to read' }));
 
-  const { labels, markers } = labelPlacement;
   const labelObstacles = [...types.values(), ...markers];
   for (const rect of labels) {
     for (const type of types.values()) {
       if (!rectsOverlap(rect, type, -2)) continue;
-      const hint = suggestLabelObstacleFix(rect, rect.lx, rect.ly, type, 'type', viewBox, labelObstacles, {
-        strictObstacles: true,
-      });
-      problems.push(`Label "${rect.label}" overlaps type "${type.id}" — adjust labelDx/labelDy/labelSegment or set labelAt.\n${hint}`);
+      const hint = finiteTypeGeometry
+        ? `\n${suggestLabelObstacleFix(rect, rect.lx, rect.ly, type, 'type', viewBox, labelObstacles, {
+          strictObstacles: true,
+        })}` : '';
+      problems.push(`Label "${rect.label}" overlaps type "${type.id}" — adjust labelDx/labelDy/labelSegment or set labelAt.${hint}`);
     }
   }
   problems.push(...cleanLabelRouteClearanceProblems({ ...shared, labels }));
@@ -997,6 +1268,8 @@ function buildLayoutReport() {
     ok: true,
     diagram_type: 'class',
     viewBox,
+    routedOverlapProbes,
+    boxSeparationPairs,
     types: [...types.values()].map((type) => ({
       id: type.id,
       label: type.label,
@@ -1092,7 +1365,10 @@ function renderMembers(type) {
       const chip = glyph ? visibilityChip(glyph, x0, rowTop + layout.rowH - 5) : '';
       const textX = glyph ? x0 + VIS_CHIP + VIS_GAP : x0;
       const itemAttrs = changeItemAttrs(member);
-      const rowBadge = renderChangeBadge(member, { x: type.x + layout.padX + 7, y: rowTop + layout.rowH - 9, size: 'row' });
+      const rowBadge = renderChangeBadge(member, {
+        x: type.x + layout.padX + 7, y: rowTop + layout.rowH - 9,
+        size: 'row', fontSize: layout.memberChangeBadgeFont,
+      });
       const wrapRow = (content) => (itemAttrs ? `<g data-class-row=""${itemAttrs}>${content}${rowBadge}</g>` : content);
       if (lines.length === 1) {
         const baseline = top + layout.compartmentPad + (line += 1) * layout.rowH - 5;
@@ -1171,7 +1447,7 @@ function renderRelationshipPath(relationship, index) {
   const reversed = busPaths.has(relationship);
   const d = reversed ? roundedPath([...routed.points].reverse(), 8) : routed.d;
   const bus = reversed ? ` data-class-bus="${esc(relationship.to)}" data-motion-path="${esc(routed.d)}"` : '';
-  return `        <path ${focusEdgeAttrs(relationship.from, relationship.to, relationship.label, index, relationship.id)}${changeEdgeAttrs(changeReview, relationship)} data-class-relationship="${relationship.kind}"${bus} data-composition-points="${routePointsValue(routed.points)}" d="${d}" class="${relationshipClass(relationship.kind)}"${animateAttr(cd.meta, 'edge', index)} stroke-width="1.5"${markerAttrs(relationship, { reversed })}/>`;
+  return `        <path ${focusEdgeAttrs(relationship.from, relationship.to, relationship.label, index, relationship.id)}${changeEdgeAttrs(changeReview, relationship)} data-class-relationship="${relationship.kind}"${bus} data-composition-points="${routePointsValue(routed.points)}" d="${d}" class="${relationshipClass(relationship.kind)}"${animateAttr(cd.meta, 'edge', index)} stroke-width="${RELATIONSHIP_STROKE_WIDTH}"${markerAttrs(relationship, { reversed })}/>`;
 }
 
 function renderRelationshipLabel(relationship, index) {
@@ -1199,15 +1475,32 @@ function legendSwatch(entry) {
 
 const LEGEND_HOVER_RULES = RELATIONSHIP_KINDS.map((kind) => `          svg[data-class-ui]:has([data-legend-semantic-kind="${kind}"]:is(:hover, :focus-within)) [data-class-relationship]:not([data-class-relationship="${kind}"]) { opacity: .15; }`).join('\n');
 
-function renderLegend() {
-  const obstacles = relationshipLegendObstacles(routable, {
-    pointsFor: (relationship) => pathFor(relationship).points,
-    labelRectFor: (relationship) => finalLabelRects.get(relationship),
+function classLegendObstacles(routeFor, labelsByRelationship) {
+  return relationshipLegendObstacles(routable, {
+    pointsFor: relationship => routeFor(relationship).points,
+    labelRectFor: relationship => labelsByRelationship.get(relationship),
   });
+}
+
+function renderLegend() {
+  const obstacles = classLegendObstacles(pathFor, finalLabelRects);
+  const canRemoveViewBox = () => {
+    const autoCanvas = autoViewBox(types);
+    const autoPlan = planClassRelationships(types, autoCanvas);
+    return classRelationshipSceneFits(autoPlan, types, autoCanvas)
+      && !predictedFixedWidthOverflow({
+        viewBoxWidth: autoCanvas[0], viewBoxHeight: autoCanvas[1], readerFit: 'intrinsic-height', diagramType: 'class',
+      })
+      && ((process.env.ARCHIFY_QUALITY_PROFILE || cd.meta?.quality_profile) !== 'showcase'
+        || meetsDesktopReadabilityFloor(autoCanvas, minimumClassSourceTextPx(autoPlan.labelPlacement.labels), readerMinimumTextPx));
+  };
   return renderResolvedLegend({
     entries: legendEntries,
     locale,
-    layout: legendLayout(viewBox[0], viewBox[1], { obstacles }),
+    layout: {
+      ...legendLayout(...viewBox, { obstacles, canRemoveViewBox }),
+      fixedMinimumTextPx: cd.meta?.viewBox ? minimumClassSourceTextPx(labelPlacement.labels) : undefined,
+    },
     renderSwatch: legendSwatch,
   });
 }
@@ -1215,7 +1508,7 @@ function renderLegend() {
 function renderSvg() {
   // Like the ERD, an automatic canvas lets the reader scroll a tall model
   // instead of shrinking member rows past legibility.
-  const readerFit = cd.meta?.viewBox ? '' : ' data-reader-fit="intrinsic-height" data-reader-min-text="7.5"';
+  const readerFit = cd.meta?.viewBox ? '' : ` data-reader-fit="intrinsic-height" data-reader-min-text="${readerMinimumTextPx}"`;
   return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(cd.meta)} data-class-ui=""${readerFit}>
 ${svgAccessibleText(cd.meta, 'class')}
 ${renderDefinitions(renderMarkerDefs())}
@@ -1283,12 +1576,21 @@ ${renderLegend()}
       </svg>`;
 }
 
-validateClassDiagram();
 if (layoutJsonMode) {
+  let report;
+  try {
+    validateClassDiagram();
+    report = buildLayoutReport();
+  } catch (error) {
+    if (!error.archifyDiagnostics?.length) throw error;
+    report = { ...buildLayoutReport(), ...rendererFailure(error), contract: 'archify-class-layout-v1' };
+    process.exitCode = 1;
+  }
   // No process.exit() here: let the write drain first, since exit would
   // discard the part of the report still buffered for a pipe.
-  process.stdout.write(`${JSON.stringify(buildLayoutReport(), null, 2)}\n`);
+  process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
 } else {
+  validateClassDiagram();
   writeDiagram({
     outPath,
     template,

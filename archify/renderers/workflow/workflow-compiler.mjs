@@ -1,6 +1,8 @@
 import { cloneWorkflowForRepair, proposeWorkflowPlacement } from './workflow-placement-repair.mjs';
 import { createSpatialGrid } from '../shared/spatial-grid.mjs';
 import { shortestOrthogonalGridRoute } from '../shared/route-quality.mjs';
+import { arrowheadForPath, fixedArrowheadScales, labelArrowheadMaskPairs } from '../shared/arrowhead.mjs';
+import { drawnPathRectClearance, hasNewPinnedLabelCompetitor, prepareCrossingPath } from '../shared/route-crossings.mjs';
 import { esc, renderDefinitions, renderSemanticSigil, textUnits } from '../shared/utils.mjs';
 import { NODE_CARD_ATTR, nodeCardStyle } from '../shared/node-card-style.mjs';
 import {
@@ -29,9 +31,10 @@ import {
   renderLegend as renderResolvedLegend,
 } from '../shared/legend.mjs';
 import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth, nodeLabelLayout } from '../shared/text-fit.mjs';
-import { brandLabelFitWidth, brandMarkFor, brandMetadataFor, brandTopRailProblem, renderBrandMark } from '../shared/brand-marks.mjs';
+import { brandLabelFitWidth, brandMarkFor, brandMetadataFor, measureBrandTopRailProblem, renderBrandMark } from '../shared/brand-marks.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { changeEdgeAttrs, changeEdgeLabelExtraWidth, changeFrameAttrs, changeLegendEntries, changeMarkerDefinitions, changeMarkerFor, changeNodeAttrs, centredTextBox, changeReviewFor, reviewLegendEntries, frameChangeBadgePos, frameTitleBox, nodeChangeBadgePos, renderChangeBadge, renderChangeEdgePrefix, renderChangeLegendSwatch } from '../shared/change-marks.mjs';
+import { paintedRouteStrokeWidth } from '../shared/route-proposal-clearance.mjs';
 import { DESKTOP_READER_DIAGRAM_WIDTH, MIN_PROJECTED_NODE_TEXT_PX, minimumReadableSourceTextPx, predictedFixedWidthOverflow } from '../shared/desktop-readability.mjs';
 import {
   createMappedWorkflowCandidate,
@@ -78,7 +81,8 @@ import {
   arrowClassMap,
   variantAccent,
   edgeLabelAccent,
-  roundedPath
+  roundedPath,
+  roundedPathSegments,
 } from '../shared/geometry.mjs';
 
 const LEGACY_COLUMN_CENTERS = Object.freeze([88, 220, 300, 430, 500, 625]);
@@ -100,6 +104,10 @@ const READABLE_CANDIDATE_COST_PRIORITY = Object.freeze([
   'stableCandidateOrdinal',
 ]);
 const MAX_READABLE_LAYOUT_FEEDBACK_ROUNDS = 3;
+const MAX_FIX_PROBES = 8;
+const MAX_ENDPOINT_FIX_PROBES = 6;
+const MAX_ENDPOINT_SUGGESTIONS = 3;
+const ENDPOINT_FIX_VERIFICATION = 'Returned suggestions were verified by applying all repoints for each suggested ID together and recompiling.';
 const GROUP_FRAME_TOP_INSET = 8;
 const GROUP_FRAME_BOTTOM_INSET = 4;
 const GROUP_LABEL_BASELINE_OFFSET = -2;
@@ -108,6 +116,7 @@ const GROUP_LABEL_MASK_H = 14;
 const GROUP_NODE_INSET = 4;
 const EDGE_LABEL_ASCENT = 10;
 const EDGE_LABEL_HEIGHT = 14;
+const MAX_PINNED_LABEL_ROUTE_DISTANCE = 20;
 // Shared arrow markers end at refX=9 in stroke-width units.
 const ARROWHEAD_BACK_LENGTH = 9;
 
@@ -1151,14 +1160,15 @@ function measureWorkflowNodes(workflow, layout, laneGeometry) {
   return { measureNode, nodeTextFit, nodes };
 }
 
-function workflowNodeTextProblems(node, nodeTextFit) {
+function measureWorkflowNodeText(node, nodeTextFit) {
   const problems = [];
   const estLabelW = textUnits(node.label) * 6.8;
+  let ordinaryRequiredWidthPx = estLabelW - 6;
   if (estLabelW > node.width + 6) {
     problems.push(`Label "${node.label}" (~${Math.round(estLabelW)}px) is wider than component "${node.id}" (${node.width}px) — shorten the label or increase node.width.`);
   }
-  const brandRailProblem = brandTopRailProblem(node, node.width, nodeTextFit.labelMinimum);
-  if (brandRailProblem) problems.push(brandRailProblem);
+  const brandRail = measureBrandTopRailProblem(node, node.width, nodeTextFit.labelMinimum);
+  if (brandRail) problems.push(brandRail.message);
   const availableTextW = availableNodeTextWidth(node.width);
   for (const [field, value, minimum] of [
     ['Sublabel', node.sublabel, nodeTextFit.sublabelMinimum],
@@ -1167,10 +1177,11 @@ function workflowNodeTextProblems(node, nodeTextFit) {
     if (!value) continue;
     const minimumW = minimumNodeTextWidth(value, minimum);
     if (minimumW > availableTextW) {
+      ordinaryRequiredWidthPx = Math.max(ordinaryRequiredWidthPx, minimumW + (node.width - availableTextW));
       problems.push(`${field} "${value}" needs ~${Math.ceil(minimumW)}px at the ${minimum}px legible minimum, but node "${node.id}" provides ${availableTextW}px — shorten the ${field.toLowerCase()} or increase node.width.`);
     }
   }
-  return problems;
+  return { problems, brandRail, ordinaryRequiredWidthPx: Math.ceil(ordinaryRequiredWidthPx) };
 }
 
 // Step indexes: where each edge and node sits on the main path. Lifted out so
@@ -1492,13 +1503,40 @@ function createAutomaticSideSelection({
   return { automaticOneBendSides };
 }
 
+function verifiedCandidateGeometry(candidate, verifyRenderedSvg) {
+  if (!candidate.ok || (verifyRenderedSvg && !verifyRenderedSvg(candidate.svg))) return null;
+  return candidate.measureRepairGeometry();
+}
+
+function preservesRepairGeometry(candidate, measureBaseline) {
+  if (!candidate) return false;
+  if (!candidate.arrowheadMasks.size && !candidate.pinnedLabels.size) return true;
+  const baseline = measureBaseline?.();
+  for (const pair of candidate.arrowheadMasks) {
+    if (!baseline?.arrowheadMasks.has(pair)) return false;
+  }
+  for (const [index, after] of candidate.pinnedLabels) {
+    const before = baseline?.pinnedLabels.get(index);
+    if (!before) continue;
+    if (before.distance >= before.halfStroke && after.distance < after.halfStroke) return false;
+    if (before.distance > MAX_PINNED_LABEL_ROUTE_DISTANCE) continue;
+    if (after.distance > Math.max(16, before.distance + 2)
+      || hasNewPinnedLabelCompetitor(index, { ...before, paths: baseline.paths },
+        { ...after, paths: candidate.paths }, MAX_PINNED_LABEL_ROUTE_DISTANCE)) return false;
+  }
+  return true;
+}
+
 function compileWorkflowInternal({
   workflow: inputWorkflow,
   qualityProfile,
   sourceEvidence,
+  verifyRenderedSvg,
+  fixResults,
   discoverFixes = true,
   layoutFeedback = {},
   widthOverrides,
+  baselineRouting,
 } = {}) {
   if (!inputWorkflow || typeof inputWorkflow !== 'object' || Array.isArray(inputWorkflow)) {
     const diagnostics = [{
@@ -1713,22 +1751,34 @@ function workflowSceneLabelObstacles() {
 const { mainPathSteps, edgeSteps, nodeStep } = createWorkflowStepIndexes(workflow);
 const edgeIndexByEdge = new Map(asArray(workflow.edges).map((edge, index) => [edge, index]));
 
-  // Several rejected routes can propose the same document edit. Reuse its
-  // full verification within this compilation, with a bounded local cache.
-  const fixResults = new Map();
+  // Cache verified candidate geometry across layout and routing retries. The
+  // baseline can move between retries, so compare it with the candidate here.
   function acceptsFix(mutator) {
     if (!discoverFixes) return false;
     const candidate = cloneWorkflowForRepair(workflow);
     mutator(candidate);
+    // Mutators address the canonical order. Restore source indexes so an
+    // edit that changes the sort order still compares the same edge pairs.
+    const authoredEdges = [];
+    workflow.edges.forEach((edge, index) => {
+      authoredEdges[sourceIndexes.edges.get(edge)] = candidate.edges[index];
+    });
+    candidate.edges = authoredEdges;
     const key = JSON.stringify(candidate);
-    if (fixResults.has(key)) return fixResults.get(key);
-    const accepted = withDiagnosticRecordingSuppressed(() => compileWorkflowWithFeedback({
-      workflow: candidate,
-      qualityProfile: resolvedQualityProfile,
-      discoverFixes: false,
-    }).ok);
-    if (fixResults.size < 128) fixResults.set(key, accepted);
-    return accepted;
+    if (!fixResults.has(key)) {
+      if (fixResults.size >= MAX_FIX_PROBES) return false;
+      const geometry = withDiagnosticRecordingSuppressed(() => {
+        const result = compileWorkflowWithFeedback({
+          workflow: candidate,
+          qualityProfile: resolvedQualityProfile,
+          sourceEvidence,
+          discoverFixes: false,
+        });
+        return verifiedCandidateGeometry(result, verifyRenderedSvg);
+      });
+      fixResults.set(key, geometry);
+    }
+    return preservesRepairGeometry(fixResults.get(key), measureBaselineRepairGeometry);
   }
 
   function repointReferences(document, unknownId, nodeId) {
@@ -1756,6 +1806,59 @@ const edgeIndexByEdge = new Map(asArray(workflow.edges).map((edge, index) => [ed
       if (id === unknownId) fixes.push(`set /mainPath/${index} to verified node id "${nodeId}"`);
     });
     return fixes;
+  }
+
+  function verifiedEndpointFixes(unknownId, candidates) {
+    if (!discoverFixes) return [];
+    const affectedEdges = workflow.edges.filter(({ from, to }) => from === unknownId || to === unknownId);
+    const invalidSelfLoopEndpoints = new Set(affectedEdges
+      .filter(({ route }) => workflow.schema_version !== 1 || route !== 'return-left')
+      .map(({ from, to }) => from === unknownId ? to : from));
+    if (workflow.schema_version !== 1 && invalidSelfLoopEndpoints.has(unknownId)) return [];
+
+    const mainPath = asArray(workflow.mainPath);
+    const onMainPath = mainPathSteps.has(unknownId);
+    const pathPairs = onMainPath
+      ? mainPath.slice(1).map((to, index) => [mainPath[index], to])
+        .filter(([from, to]) => from === unknownId || to === unknownId)
+      : [];
+    const edgeKey = (from, to) => `${from}\0${to}`;
+    const edgePairs = new Set(onMainPath ? workflow.edges.map(({ from, to }) => edgeKey(from, to)) : []);
+    const directions = affectedEdges.map(({ from, to, route }) => ({
+      other: nodes.get(from === unknownId ? to : from),
+      direction: (from === unknownId ? 1 : -1) * (route === 'return-left' ? -1 : 1),
+    }));
+
+    const ranked = candidates.map(id => {
+      const { col } = nodes.get(id);
+      const pathConflicts = pathPairs.filter(([from, to]) => {
+        const source = from === unknownId ? id : from;
+        const target = to === unknownId ? id : to;
+        return nodes.get(source)?.col > nodes.get(target)?.col
+          || (!edgePairs.has(edgeKey(from, to)) && !edgePairs.has(edgeKey(source, target)));
+      }).length;
+      // Same-column routes are plausible, but a route with room to run in
+      // its expected direction should reach the verifier first.
+      const directionScore = directions.reduce((score, { other, direction }) =>
+        score + (other ? Math.sign(other.col - col) * direction : 0), 0);
+      let prefix = 0;
+      while (prefix < unknownId.length && id[prefix] === unknownId[prefix]) prefix += 1;
+      return { id, pathConflicts, repeatsStep: onMainPath && mainPathSteps.has(id), directionScore, prefix };
+    }).sort((a, b) => a.pathConflicts - b.pathConflicts
+      || Number(a.repeatsStep) - Number(b.repeatsStep)
+      || Number(invalidSelfLoopEndpoints.has(a.id)) - Number(invalidSelfLoopEndpoints.has(b.id))
+      || b.directionScore - a.directionScore
+      || b.prefix - a.prefix
+      || stableCompare(a.id, b.id));
+
+    const verified = [];
+    for (const { id: nodeId } of ranked.slice(0, MAX_ENDPOINT_FIX_PROBES)) {
+      if (acceptsFix(document => repointReferences(document, unknownId, nodeId))) {
+        verified.push(nodeId);
+        if (verified.length === MAX_ENDPOINT_SUGGESTIONS) break;
+      }
+    }
+    return verified.flatMap(nodeId => unknownIdReferenceFixes(unknownId, nodeId));
   }
 
 const { enforceLegacyColumnCapacity } = createLegacyCapacityRepair({
@@ -2879,6 +2982,7 @@ function validateWorkflow() {
     problems.push('Group ids must be unique.');
   }
 
+  const brandRailFailures = [];
   for (const node of nodes.values()) {
     if (!laneIds.has(node.lane)) {
       problems.push(`Node "${node.id}" uses unknown lane "${node.lane}".`);
@@ -2892,7 +2996,12 @@ function validateWorkflow() {
       problems.push(`Node "${node.id}" produced non-finite coordinates — check col, width, height, and yOffset are numbers.`);
       continue;
     }
-    problems.push(...workflowNodeTextProblems(node, nodeTextFit));
+    const text = measureWorkflowNodeText(node, nodeTextFit);
+    if (text.brandRail) {
+      const requiredWidthPx = Math.max(text.brandRail.minimumWidthPx, text.ordinaryRequiredWidthPx);
+      brandRailFailures.push({ node, rail: text.brandRail, requiredWidthPx });
+    }
+    problems.push(...text.problems);
 
     const top = laneTop(node.lane);
     const contentTop = top + layout.laneTitleH + laneGroupHeaderH(node.lane);
@@ -3107,12 +3216,9 @@ function validateWorkflow() {
           evidence: {
             unknownNodeId: id,
             availableNodeIds: candidates,
-            fixVerification: 'each candidate was verified by applying every listed repoint together and recompiling',
+            fixVerification: ENDPOINT_FIX_VERIFICATION,
           },
-          supportedFixes: candidates
-            .filter((nodeId) => acceptsFix((document) => repointReferences(document, id, nodeId)))
-            .slice(0, 3)
-            .flatMap((nodeId) => unknownIdReferenceFixes(id, nodeId)),
+          supportedFixes: verifiedEndpointFixes(id, candidates),
         });
       }
     }
@@ -3178,6 +3284,24 @@ function validateWorkflow() {
       profile: workflow.meta?.quality_profile,
       profileIsAuthoritative: true,
     }));
+  }
+
+  for (const { node, rail: { message, widthPx }, requiredWidthPx } of brandRailFailures) {
+    const index = workflow.nodes.findLastIndex(({ id }) => id === node.id);
+    const path = `/nodes/${sourceIndexes.nodes.get(workflow.nodes[index])}/width`;
+    // The 48px brand reserve already exceeds the Workflow schema's 32px
+    // minimum, and the schema sets no upper bound. Verify the resulting layout.
+    const repair = brandRailFailures.length === 1 && acceptsFix(document => {
+      document.nodes[index].width = requiredWidthPx;
+    });
+    workflowDiagnostics.push({
+      code: 'layout/brand-top-rail',
+      severity: 'error',
+      message,
+      subject: { diagramType: 'workflow', node: node.id, path },
+      evidence: { widthPx, minimumWidthPx: requiredWidthPx },
+      supportedFixes: repair ? [`set ${path} to ${requiredWidthPx}`] : [],
+    });
   }
 
   measuredPlanReady = hasCompleteMeasuredPlan();
@@ -3266,10 +3390,7 @@ function validateReadableInputsBeforeRouting() {
     for (const [field, endpoint] of [['from', 'source'], ['to', 'target']]) {
       if (nodes.has(edge[field])) continue;
       const message = `Workflow edge "${workflowEdgeName(edge)}" references unknown ${endpoint} "${edge[field]}".`;
-      const supportedFixes = availableNodeIds
-        .filter((nodeId) => acceptsFix((document) => repointReferences(document, edge[field], nodeId)))
-        .slice(0, 3)
-        .flatMap((nodeId) => unknownIdReferenceFixes(edge[field], nodeId));
+      const supportedFixes = verifiedEndpointFixes(edge[field], availableNodeIds);
       fail({
         code: 'workflow/unknown-edge-endpoint',
         severity: 'error',
@@ -3285,7 +3406,7 @@ function validateReadableInputsBeforeRouting() {
           endpoint,
           unknownNodeId: edge[field],
           availableNodeIds,
-          fixVerification: 'each candidate was verified by applying every listed repoint together and recompiling',
+          fixVerification: ENDPOINT_FIX_VERIFICATION,
         },
         supportedFixes,
       });
@@ -3305,7 +3426,13 @@ function validateReadableInputsBeforeRouting() {
     if (!laneIds.has(node.lane)) {
       const message = `Workflow node "${node.id}" uses unknown lane "${node.lane}".`;
       const canonicalNodeIndex = workflow.nodes.findIndex((candidate) => candidate.id === node.id);
-      const supportedFixes = availableLaneIds.flatMap((laneId) => (
+      // Prefer lanes where this column and vertical band have room. Recompile
+      // only a short list because changing lanes can affect routing anywhere.
+      const occupiedLanes = new Set([...nodes.values()]
+        .filter(other => other.id !== node.id && other.col === node.col && verticalIntervalsOverlap(node, other, 8))
+        .map(other => other.lane));
+      const candidates = [...availableLaneIds].sort((a, b) => occupiedLanes.has(a) - occupiedLanes.has(b));
+      const supportedFixes = candidates.slice(0, 6).flatMap((laneId) => (
         acceptsFix((document) => {
           document.nodes[canonicalNodeIndex].lane = laneId;
         })
@@ -5703,14 +5830,62 @@ function renderNode(node) {
 
 // Rounded corners must leave every visible straight segment above the
 // artifact check's 8px floor, including short arrow attachment stubs.
-function roundedWorkflowPath(points) {
+function workflowCornerRadius(points) {
   let radius = 8;
   for (let index = 1; index < points.length; index += 1) {
     const length = Math.hypot(points[index][0] - points[index - 1][0], points[index][1] - points[index - 1][1]);
     const corners = (index > 1 ? 1 : 0) + (index < points.length - 1 ? 1 : 0);
     if (corners) radius = Math.min(radius, Math.max(0, (length - 8) / corners));
   }
-  return roundedPath(points, radius);
+  return radius;
+}
+
+function routedRepairGeometry() {
+  const labels = [];
+  const pinnedLabels = new Map();
+  const paths = new Map();
+  for (const [edge, routed] of pathCache) {
+    const rect = LABEL_RECT_CACHE.get(routed);
+    if (!rect) continue;
+    const index = sourceIndexes.edges.get(edge);
+    labels.push({ ...rect, relationIndex: index });
+    if (Array.isArray(edge.labelAt)) {
+      pinnedLabels.set(index, { rect, halfStroke: paintedRouteStrokeWidth(edge, workflowEdgeStrokeWidth(edge)) / 2 });
+    }
+  }
+  const geometry = { arrowheadMasks: new Set(), pinnedLabels, paths };
+  if (!labels.length) return geometry;
+  const markerScales = fixedArrowheadScales(changeMarkerDefinitions(changeReview));
+  const arrowheads = Array.from(pathCache, ([edge, { points }]) => {
+    const index = sourceIndexes.edges.get(edge);
+    const segments = roundedPathSegments(points, workflowCornerRadius(points));
+    if (pinnedLabels.size) paths.set(index, prepareCrossingPath(segments));
+    const [, fallback] = arrowClassMap[edge.variant || 'default'] || arrowClassMap.default;
+    const scale = markerScales.get(changeMarkerFor(edge, fallback, changeReview)) ?? workflowEdgeStrokeWidth(edge);
+    return { relationIndex: index, marker: arrowheadForPath(segments, scale) };
+  });
+  for (const [index, label] of pinnedLabels) {
+    label.distance = drawnPathRectClearance(paths.get(index), label.rect);
+  }
+  geometry.arrowheadMasks = new Set(labelArrowheadMaskPairs(labels, arrowheads));
+  return geometry;
+}
+
+let baselineRepairGeometry;
+function measureBaselineRepairGeometry() {
+  if (!baselineRepairGeometry || baselineRepairGeometry.routeCount !== pathCache.size) {
+    const geometry = pathCache.size === workflow.edges.length ? routedRepairGeometry()
+      : withDiagnosticRecordingSuppressed(() => compileWorkflowInternal({
+        workflow: qualityResolvedWorkflow,
+        sourceEvidence,
+        discoverFixes: false,
+        layoutFeedback,
+        widthOverrides,
+        baselineRouting: { pathCache, readableSideCache },
+      }).repairGeometry);
+    baselineRepairGeometry = { routeCount: pathCache.size, geometry };
+  }
+  return baselineRepairGeometry.geometry;
 }
 
 function renderEdgePath(edge, index) {
@@ -5719,7 +5894,7 @@ function renderEdgePath(edge, index) {
   const strokeWidth = workflowEdgeStrokeWidth(edge);
   const routing = independentAutomaticRoute(edge) ? ' data-composition-routing="workflow-v2-auto"' : '';
   const role = workflow.schema_version === 2 ? ` data-edge-role="${esc(edge.role || '')}"` : '';
-  return `        <path ${focusEdgeAttrs(edge.from, edge.to, edge.label, index, edge.id)}${changeEdgeAttrs(changeReview, edge)}${routing}${role} data-composition-points="${routePointsValue(routed.points)}" d="${roundedWorkflowPath(routed.points)}" class="${cls}"${animateAttr(workflow.meta, 'edge', edgeSteps.get(edge))} stroke-width="${strokeWidth}" marker-end="url(#${changeMarkerFor(edge, marker, changeReview)})"/>`;
+  return `        <path ${focusEdgeAttrs(edge.from, edge.to, edge.label, index, edge.id)}${changeEdgeAttrs(changeReview, edge)}${routing}${role} data-composition-points="${routePointsValue(routed.points)}" d="${roundedPath(routed.points, workflowCornerRadius(routed.points))}" class="${cls}"${animateAttr(workflow.meta, 'edge', edgeSteps.get(edge))} stroke-width="${strokeWidth}" marker-end="url(#${changeMarkerFor(edge, marker, changeReview)})"/>`;
 }
 
 function renderEdgeLabel(edge, index) {
@@ -5849,10 +6024,10 @@ function absoluteGeometrySizingDiagnostic() {
     const node = nodes.get(authored.id);
     const automaticWidth = automaticNodeWidth(authored);
     if (!node || !automaticWidth || automaticWidth <= node.width) return [];
-    const problems = workflowNodeTextProblems(node, nodeTextFit);
+    const { problems } = measureWorkflowNodeText(node, nodeTextFit);
     // Report only intrinsic text failures that automatic sizing would resolve.
     // Final-canvas readability still belongs to its later measured check.
-    if (!problems.length || workflowNodeTextProblems({ ...node, width: automaticWidth }, nodeTextFit).length) return [];
+    if (!problems.length || measureWorkflowNodeText({ ...node, width: automaticWidth }, nodeTextFit).problems.length) return [];
     return [{
       node: node.id,
       path: `/nodes/${sourceIndexes.nodes.get(authored)}/width`,
@@ -5879,6 +6054,23 @@ function absoluteGeometrySizingDiagnostic() {
   };
 }
 
+  if (baselineRouting) {
+    // Early diagnostics can precede routing. Measure the remaining routable
+    // edges in isolation, preserving routes already chosen by this attempt.
+    for (const [edge, sides] of baselineRouting.readableSideCache) readableSideCache.set(edge, sides);
+    for (const [edge, routed] of baselineRouting.pathCache) registerRouted(edge, routed);
+    const routableNode = node => node && laneIndex.has(node.lane) && isFinitePoint(node.x, node.y, node.cx, node.cy);
+    for (const edge of workflow.edges) {
+      if (pathCache.has(edge) || !routableNode(nodes.get(edge.from)) || !routableNode(nodes.get(edge.to))) continue;
+      try {
+        pathFor(edge);
+      } catch (error) {
+        if (!(error instanceof WorkflowLayoutFeedback) && !Array.isArray(error?.archifyDiagnostics)) throw error;
+      }
+    }
+    return { repairGeometry: routedRepairGeometry() };
+  }
+
   try {
     validateReadableInputsBeforeRouting();
     validateReadablePinnedGeometry();
@@ -5889,7 +6081,7 @@ function absoluteGeometrySizingDiagnostic() {
     measuredPlanReady = false;
     const svg = renderSvg();
     const receipt = measuredPlanReceipt(workflowDiagnostics, requiredViewBox);
-    return { ok: true, svg, receipt };
+    return { ok: true, svg, receipt, measureRepairGeometry: routedRepairGeometry };
   } catch (error) {
     if (!Array.isArray(error?.archifyDiagnostics)) throw error;
     const diagnostics = error.archifyDiagnostics.map((diagnostic) => ({ ...diagnostic }));
@@ -5900,6 +6092,7 @@ function absoluteGeometrySizingDiagnostic() {
     ].includes(code)) ? absoluteGeometrySizingDiagnostic() : null;
     if (sizing) diagnostics.push(sizing);
     const failure = compilerFailure(layout.contract, diagnostics, sizing ? `${error.message}\n${sizing.message}` : error.message);
+    failure.measureRepairGeometry = measureBaselineRepairGeometry;
     if (measuredPlanReady) {
       try {
         const footprint = measuredPlanFootprint();
@@ -6038,18 +6231,11 @@ function compileWithRouteOrderFeedback(options) {
   return best;
 }
 
-function compileWithLayoutFeedback({ workflow, qualityProfile, sourceEvidence, discoverFixes, widthOverrides }) {
+function compileWithLayoutFeedback(options) {
   let layoutFeedback = {};
   for (let attempt = 0; attempt <= MAX_READABLE_LAYOUT_FEEDBACK_ROUNDS; attempt += 1) {
     try {
-      return compileWithRouteOrderFeedback({
-        workflow,
-        qualityProfile,
-        sourceEvidence,
-        discoverFixes,
-        layoutFeedback,
-        widthOverrides,
-      });
+      return compileWithRouteOrderFeedback({ ...options, layoutFeedback });
     } catch (error) {
       if (!(error instanceof WorkflowLayoutFeedback)) throw error;
       const request = error.request;
@@ -6096,8 +6282,8 @@ function compileWithLayoutFeedback({ workflow, qualityProfile, sourceEvidence, d
   throw new Error('unreachable readable-v2 layout feedback state');
 }
 
-function compileWorkflowWithFeedback({ workflow, qualityProfile, sourceEvidence, discoverFixes = true } = {}) {
-  const options = { workflow, qualityProfile, sourceEvidence, discoverFixes };
+function compileWorkflowWithFeedback({ workflow, qualityProfile, ...feedbackOptions } = {}) {
+  const options = { workflow, qualityProfile, ...feedbackOptions };
   let result = compileWithLayoutFeedback(options);
   // Keep successful output and authored geometry exactly as before.
   if (result.ok || workflow?.schema_version !== 2
@@ -6167,7 +6353,8 @@ function addVerifiedCrossingRepair(result, options) {
     const verified = withDiagnosticRecordingSuppressed(() => compileWorkflowWithFeedback({
       ...options, workflow: candidate, discoverFixes: false,
     }));
-    if (!verified.ok) continue;
+    const geometry = verifiedCandidateGeometry(verified, options.verifyRenderedSvg);
+    if (!preservesRepairGeometry(geometry, result.measureRepairGeometry)) continue;
     const changes = removals.map(({ index, field }) => ({ op: 'remove', path: `/edges/${index}/${field}` }));
     const fix = `if these endpoint sides and route presets are optional, remove ${changes.map(({ path }) => path).join(', ')} together; this complete workflow passes compilation with those edits (browser verification still required)`;
     diagnostic.evidence = {
@@ -6197,7 +6384,8 @@ function addVerifiedPlacementRepair(result, options) {
   const verified = withDiagnosticRecordingSuppressed(() => compileWorkflowWithFeedback({
     ...options, workflow: proposal.proposed, discoverFixes: false,
   }));
-  if (!verified.ok) return result;
+  const geometry = verifiedCandidateGeometry(verified, options.verifyRenderedSvg);
+  if (!preservesRepairGeometry(geometry, result.measureRepairGeometry)) return result;
   const diagnostic = errors[0];
   diagnostic.evidence = {
     ...diagnostic.evidence,
@@ -6213,7 +6401,9 @@ function addVerifiedPlacementRepair(result, options) {
   return result;
 }
 
-export function compileWorkflow({ workflow, qualityProfile, sourceEvidence } = {}) {
-  const options = { workflow, qualityProfile, sourceEvidence };
-  return addVerifiedPlacementRepair(addVerifiedCrossingRepair(compileWorkflowWithFeedback(options), options), options);
+export function compileWorkflow({ workflow, qualityProfile, sourceEvidence, verifyRenderedSvg } = {}) {
+  const options = { workflow, qualityProfile, sourceEvidence, verifyRenderedSvg, fixResults: new Map() };
+  const result = addVerifiedPlacementRepair(addVerifiedCrossingRepair(compileWorkflowWithFeedback(options), options), options);
+  delete result.measureRepairGeometry;
+  return result;
 }

@@ -2,6 +2,10 @@ import { normalizeRoutePoints, rectsOverlap, segmentRectClearanceWithin } from '
 import { createSpatialGrid } from './spatial-grid.mjs';
 import { maskCoversArrowhead } from './arrowhead.mjs';
 
+export function fallbackLabelRouteDistance(label) {
+  return label.height * 2;
+}
+
 // A bounded fallback for an unpinned label whose usual position collides.
 // It never routes an edge, moves a node, expands the canvas, or rewrites input.
 export function placeAutomaticLabels({
@@ -515,10 +519,11 @@ export function placeAutomaticLabels({
       [-(label.width + 20), -76], [label.width + 20, -76],
       [-(label.width + 20), 86], [label.width + 20, 86],
     ];
+    const fallbackDistance = fallbackLabelRouteDistance(label);
     const fallback = baseAnchors.flatMap(([baseX, baseY]) => (
       ringOffsets.map(([dx, dy]) => rectAt(label, baseX + dx, baseY + dy))
     )).find(rect => clear(rect, index) && (!keepFallbackNearRoute || ownSegments.some(segment => (
-      segmentRectClearanceWithin(segment, rect, label.height * 2) <= label.height * 2
+      segmentRectClearanceWithin(segment, rect, fallbackDistance) <= fallbackDistance
     ))));
     if (fallback) placed[index] = fallback;
   };

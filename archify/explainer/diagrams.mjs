@@ -538,7 +538,8 @@ function layoutCost(spec) {
 
 function retryableLayoutFailure(result) {
   const diagnostics = (result.diagnostics || result.archifyDiagnostics || []).filter(entry => entry.severity !== 'warning');
-  if (diagnostics.length) return diagnostics.every(entry => /^(?:layout|composition|clean-flow|workflow)\//u.test(entry.code));
+  if (diagnostics.length) return diagnostics.every(({ code }) =>
+    /^(?:layout|composition|clean-flow|workflow)\//u.test(code) || code === 'architecture/connection-label-overlap');
   return result.composition?.status === 'fail' && result.checks?.every(check => check.ok
     || !['file_readable', 'single_svg', 'finite_svg', 'svg_path_data'].includes(check.name));
 }

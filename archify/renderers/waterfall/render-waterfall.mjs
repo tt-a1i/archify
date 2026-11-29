@@ -12,7 +12,7 @@ import {
   writeDiagram,
 } from '../shared/cli.mjs';
 import { throwDiagnosticProblems } from '../shared/diagnostics.mjs';
-import { legendFootprint, resolveLegend, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
+import { findReadableLegendAxisWidth, legendFootprint, resolveLegend, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
 import {
   changeEdgeAttrs,
   changeLegendEntries,
@@ -24,7 +24,9 @@ import {
 import { nodeTextFit } from '../shared/text-fit.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { asArray } from '../shared/geometry.mjs';
-import { meetsDesktopReadabilityFloor } from '../shared/desktop-readability.mjs';
+import {
+  DESKTOP_READER_DIAGRAM_WIDTH, MIN_PROJECTED_NODE_TEXT_PX, maxWideReaderCanvasWidth, meetsDesktopReadabilityFloor,
+} from '../shared/desktop-readability.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const layoutJsonMode = process.argv.includes('--layout-json');
@@ -36,6 +38,7 @@ const { diagram: wf, template, outPath, sourceEvidence } = loadDiagram({
   argv: cliArgs,
 });
 const locale = wf.meta.locale;
+const qualityProfile = process.env.ARCHIFY_QUALITY_PROFILE || wf.meta?.quality_profile || 'standard';
 const READER_MIN_TEXT = 7.5;
 const unit = wf.meta.unit || 'ms';
 // The schema spells microseconds `us` for ASCII input; the canvas uses µs.
@@ -207,7 +210,7 @@ const serviceLegendEntries = [...services.reduce((byTone, service) => {
   const tone = serviceTone(service);
   byTone.set(tone, [...(byTone.get(tone) || []), service]);
   return byTone;
-}, new Map())].map(([tone, owners]) => ({ kind: `service:${owners[0]}`, label: owners.join(' · '), tone, interactive: false }));
+}, new Map())].map(([tone, owners]) => ({ kind: `service:${owners[0]}`, label: owners.join(' · '), owners, tone, interactive: false }));
 const legendEntries = [
   ...(wf.meta?.legend?.mode !== 'hidden' && services.length > 1 ? serviceLegendEntries : []),
   ...resolveLegend(wf.meta?.legend, ['error', 'cancelled', 'incomplete'].map((kind) => ({ kind, label: i18nText(locale, `legend.waterfall.${kind}`), tone: STATUS_TONE[kind] ?? 'external', interactive: false })), presentStatuses),
@@ -216,29 +219,56 @@ const legendEntries = [
 
 const rowsTop = layout.top + layout.axisH;
 const contentBottom = rowsTop + rows.length * layout.rowH + 8;
-function measureCanvas(axisWidth) {
+const minimumCanvasOverhead = axisX0 + 24 + layout.margin;
+
+function canvasWidthAt(axisWidth) {
   const scale = scaleFor(axisWidth);
+  // Widths past the finite scale limit bound the search from above.
+  if (!Number.isFinite(scale)) return Infinity;
   const labelRight = Math.max(...rows.map(row => timeX(row.end, scale) + LABEL_GAP + row.labelWidth));
   const axisEnd = axisX0 + axisWidth;
   const labelRoom = Math.ceil(labelRight - axisEnd);
-  const width = Math.ceil(axisEnd + Math.max(24, labelRoom) + layout.margin);
-  const legendWidth = width - layout.margin * 2;
-  const footprint = legendFootprint(legendEntries, { width: legendWidth, fontSize: layout.legendFont });
-  const legendHeight = legendEntries.length ? 34 + footprint.extraHeight : 0;
-  const height = Math.ceil(contentBottom + layout.margin + legendHeight);
-  return { axisWidth, viewBox: [width, height], legendFits: footprint.minWidth <= legendWidth };
+  return Math.ceil(axisEnd + Math.max(24, labelRoom) + layout.margin);
 }
 
-function chooseWaterfallPlacement() {
-  const defaultWidth = 760;
-  const initial = measureCanvas(wf.layout?.width ?? defaultWidth);
-  if (wf.layout?.width != null || meetsDesktopReadabilityFloor(initial.viewBox, layout.nameFont, READER_MIN_TEXT)) return initial;
+function measureCanvas(axisWidth, entries = legendEntries) {
+  const width = canvasWidthAt(axisWidth);
+  const legendWidth = width - layout.margin * 2;
+  const footprint = legendFootprint(entries, { width: legendWidth, fontSize: layout.legendFont });
+  const legendHeight = entries.length ? 34 + footprint.extraHeight : 0;
+  const height = Math.ceil(contentBottom + layout.margin + legendHeight);
+  const viewBox = [width, height];
+  const canvasFinite = viewBox.every(Number.isFinite);
+  return { axisWidth, viewBox, canvasFinite, legendFits: footprint.minWidth <= legendWidth };
+}
 
-  // The legend can wrap and change Reader fit as the axis narrows.
-  for (let axisWidth = defaultWidth - 1; axisWidth >= 420; axisWidth -= 1) {
-    const candidate = measureCanvas(axisWidth);
-    if (!candidate.legendFits) break;
-    if (meetsDesktopReadabilityFloor(candidate.viewBox, layout.nameFont, READER_MIN_TEXT)) return candidate;
+function chooseWaterfallPlacement(entries = legendEntries) {
+  const defaultWidth = 760;
+  const initial = measureCanvas(wf.layout?.width ?? defaultWidth, entries);
+  if (wf.layout?.width != null) return initial;
+  if (initial.canvasFinite && (!initial.legendFits
+    || meetsDesktopReadabilityFloor(initial.viewBox, layout.nameFont, READER_MIN_TEXT))) return initial;
+
+  // As the axis grows, the canvas gets wider and the legend can only get
+  // shorter. Try the widest axis under each Reader's text limit.
+  const maxLegacyCanvasW = Math.floor(DESKTOP_READER_DIAGRAM_WIDTH * layout.nameFont / MIN_PROJECTED_NODE_TEXT_PX);
+  for (const limit of [maxWideReaderCanvasWidth(layout.nameFont), maxLegacyCanvasW]) {
+    let low = 420;
+    let high = Math.min(defaultWidth - 1, limit - minimumCanvasOverhead);
+    let axisWidth;
+    while (low <= high) {
+      const mid = Math.floor((low + high) / 2);
+      if (canvasWidthAt(mid) <= limit) {
+        axisWidth = mid;
+        low = mid + 1;
+      } else {
+        high = mid - 1;
+      }
+    }
+    if (axisWidth === undefined) continue;
+    const candidate = measureCanvas(axisWidth, entries);
+    if (candidate.canvasFinite && candidate.legendFits
+      && meetsDesktopReadabilityFloor(candidate.viewBox, layout.nameFont, READER_MIN_TEXT)) return candidate;
   }
   return initial;
 }
@@ -400,6 +430,68 @@ function legendSwatch(entry) {
   return `<rect x="${entry.x}" y="${entry.baseline - 10}" width="14" height="10" rx="2.5" class="c-${entry.tone} ${paint}" stroke-width="1.2"/>`;
 }
 
+function legendLayout() {
+  return {
+    x: layout.margin, baselineY: height - 16, width: width - layout.margin * 2,
+    fontSize: layout.legendFont, minTitleY: contentBottom + 8, diagramType: 'waterfall',
+    widthRepair: ({ entry, widestEntry, minimumWidth }) => {
+      // Duration labels can add canvas width. Find the first axis that fits
+      // the legend using width alone before measuring the full canvas.
+      const targetCanvasW = minimumWidth + layout.margin * 2;
+      const guaranteedAxisWidth = Math.max(360, Math.ceil(targetCanvasW - minimumCanvasOverhead));
+      const maxReadableCanvasW = maxWideReaderCanvasWidth(layout.nameFont);
+      const showcase = qualityProfile === 'showcase';
+      let lower = 360;
+      let upper = showcase
+        ? Math.min(guaranteedAxisWidth, maxReadableCanvasW - minimumCanvasOverhead) : guaranteedAxisWidth;
+      while (lower < upper && Number.isSafeInteger(upper)) {
+        const mid = lower + Math.floor((upper - lower) / 2);
+        if (canvasWidthAt(mid) >= targetCanvasW) upper = mid;
+        else lower = mid + 1;
+      }
+      const axisWidth = !Number.isSafeInteger(upper) || (showcase && (targetCanvasW > maxReadableCanvasW
+        || lower > upper || canvasWidthAt(lower) < targetCanvasW)) ? guaranteedAxisWidth : lower;
+      let readableWidth, probes;
+      if (showcase) {
+        ({ readableWidth, probes } = findReadableLegendAxisWidth({
+          axisWidth, canvasOverhead: minimumCanvasOverhead, measureCanvas,
+          sourceTextPx: layout.nameFont, readerMinimumTextPx: READER_MIN_TEXT,
+          minimumCanvasHeight: contentBottom + layout.margin + 34,
+        }));
+      } else {
+        const candidate = measureCanvas(axisWidth);
+        readableWidth = candidate.canvasFinite && candidate.legendFits ? axisWidth : null;
+      }
+      const limitingEntry = readableWidth === null ? widestEntry : entry;
+      const translationKey = limitingEntry.kind.startsWith('change-')
+        ? `legend.change.${limitingEntry.kind.slice('change-'.length)}` : `legend.waterfall.${limitingEntry.kind}`;
+      const sourcePaths = limitingEntry.owners
+        ? raw.flatMap((span, index) => limitingEntry.owners.includes(span.service) ? [`/spans/${index}/service`] : [])
+        : wf.meta.translations?.[translationKey] === limitingEntry.label
+          ? [`/meta/translations/${translationKey}`] : [];
+      const hiddenPlacement = readableWidth === null && limitingEntry.owners && wf.meta?.legend?.mode !== 'hidden'
+        ? chooseWaterfallPlacement([]) : null;
+      const canHideServiceLegend = Boolean(hiddenPlacement?.canvasFinite && Number.isFinite(scaleFor(hiddenPlacement.axisWidth))
+        && (!showcase || meetsDesktopReadabilityFloor(hiddenPlacement.viewBox, layout.nameFont, READER_MIN_TEXT)));
+      return {
+        entry: limitingEntry,
+        subject: { path: sourcePaths[0] ?? '/layout/width' },
+        evidence: {
+          sourcePaths, minimumLegendWidthPx: minimumWidth, candidateAxisWidthPx: readableWidth ?? axisWidth,
+          ...(probes === undefined ? {} : { legendWidthProbes: probes }),
+        },
+        supportedFixes: readableWidth !== null
+          ? [`Set /layout/width to ${readableWidth} if the time axis can grow. This fits every legend entry.`]
+          : sourcePaths[0]?.startsWith('/meta/translations/')
+            ? [`Shorten ${sourcePaths[0]} while preserving its meaning.`
+              + (showcase ? ' Widening the axis enough to fit the full legend would make span text too small.' : '')]
+            : canHideServiceLegend
+              ? ['Set /meta/legend/mode to "hidden" if a visible color key is optional; each span still exposes its service.'] : [],
+      };
+    },
+  };
+}
+
 const SOLID_TONES = ['frontend', 'backend', 'database', 'cloud', 'messagebus', 'security', 'external'];
 
 function renderSvg() {
@@ -450,7 +542,7 @@ ${renderGuides()}
 ${placed.map(renderRow).join('\n')}
 
         <!-- Legend -->
-${legendEntries.length ? renderResolvedLegend({ entries: legendEntries, locale, layout: { x: layout.margin, baselineY: height - 16, width: width - layout.margin * 2, fontSize: layout.legendFont, minTitleY: contentBottom + 8, diagramType: 'waterfall' }, renderSwatch: legendSwatch }) : ''}
+${legendEntries.length ? renderResolvedLegend({ entries: legendEntries, locale, layout: legendLayout(), renderSwatch: legendSwatch }) : ''}
       </svg>`;
 }
 

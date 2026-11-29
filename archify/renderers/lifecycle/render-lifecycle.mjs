@@ -1019,6 +1019,11 @@ function structureProblem(code, message, subject, supportedFixes) {
 }
 
 function validateStructure() {
+  const authoredStates = asArray(lifecycle.states);
+  const stateLabelCounts = new Map();
+  for (const { label } of authoredStates) {
+    stateLabelCounts.set(label, (stateLabelCounts.get(label) ?? 0) + 1);
+  }
   const diagnostics = [];
   const problems = [];
   const add = (...args) => {
@@ -1026,36 +1031,41 @@ function validateStructure() {
     diagnostics.push(diagnostic);
     problems.push(diagnostic.message);
   };
-  if (states.size !== asArray(lifecycle.states).length) {
+  if (states.size !== authoredStates.length) {
     add('lifecycle/duplicate-state', 'State ids must be unique.', { collection: 'states' }, ['give every state a unique id']);
   }
-  const ids = [...states.keys()];
   mainPath.forEach((id, index) => {
     if (!states.has(id)) {
       add('lifecycle/unknown-main-path-state', `mainPath[${index}] "${id}" is not a state.`, { path: `/mainPath/${index}` },
-        ids.slice(0, 3).map((known) => `set /mainPath/${index} to state id "${known}"`));
+        ['Check the source for the intended main-path state before replacing this reference.']);
     }
   });
-  if (new Set(mainPath).size !== mainPath.length) {
+  const distinctPath = [...new Set(mainPath)];
+  if (distinctPath.length !== mainPath.length) {
+    const connected = distinctPath.every((id, index) => states.has(id) && (!index
+      || transitions.some(({ from, to }) => from === distinctPath[index - 1] && to === id)));
     add('lifecycle/repeated-main-path-state', 'mainPath lists a state more than once; a return to an earlier phase is a transition, not a repeated step.',
-      { path: '/mainPath' }, ['list each main-path state once and keep the return as a transition']);
+      { path: '/mainPath' }, distinctPath.length >= 2 && connected
+        ? [`Set /mainPath to ${JSON.stringify(distinctPath)} if it is the intended happy path. Keep all existing transitions.`]
+        : ['Check the source for the intended happy path. Each state needs one position, and returning to a state needs a transition.']);
   }
   transitions.forEach((transition, index) => {
     for (const field of ['from', 'to']) {
       if (states.has(transition[field])) continue;
       add('lifecycle/unknown-endpoint', `Transition ${index} references unknown ${field === 'from' ? 'source' : 'target'} "${transition[field]}".`,
         { collection: 'transitions', path: `/transitions/${index}/${field}`, transition: transition.id ?? null },
-        ids.slice(0, 3).map((known) => `set /transitions/${index}/${field} to state id "${known}"`));
+        ['Check the source for the intended state before replacing this endpoint.']);
     }
   });
   for (let index = 0; index + 1 < mainPath.length; index += 1) {
     const [from, to] = [mainPath[index], mainPath[index + 1]];
+    if (!states.has(from) || !states.has(to)) continue;
     if (!transitions.some((transition) => transition.from === from && transition.to === to)) {
       add('lifecycle/main-path-gap', `mainPath step "${from}" -> "${to}" has no transition.`, { path: `/mainPath/${index}` },
         [`add a transition from "${from}" to "${to}"`, 'remove the state from mainPath if it is not on the happy path']);
     }
   }
-  asArray(lifecycle.states).forEach((state, index) => {
+  authoredStates.forEach((state, index) => {
     const brandRail = brandTopRailProblem(state, preferredWidth(state), TEXT.labelMinimum, 'State');
     if (brandRail) problems.push(brandRail);
     for (const [field, name, minimum] of [['label', 'Label', TEXT.labelMinimum], ['sublabel', 'Sublabel', TEXT.sublabelMinimum], ['tag', 'Tag', TEXT.tagMinimum]]) {
@@ -1063,9 +1073,14 @@ function validateStructure() {
       const needed = Math.ceil(minimumNodeTextWidth(value || '', minimum));
       const available = availableNodeTextWidth(STATE_MAX_W) - (field === 'label' && brandMarkFor(state) ? 26 : 0);
       if (value && needed > available) {
+        const path = `/states/${index}/${field}`;
+        const card = { dot: 'slate', title: state.label, items: [value] };
         add('lifecycle/state-text-too-long',
-          `${name} "${value}" of state "${state.id}" is wider than the widest ${STATE_MAX_W}px state: it needs ~${needed}px at the ${minimum}px legible minimum, but ${available}px fit — shorten the ${field} and move detail into a card.`,
-          { collection: 'states', path: `/states/${index}/${field}` }, [`shorten the ${field} and move detail into a card`]);
+          `${name} "${value}" of state "${state.id}" is wider than the widest ${STATE_MAX_W}px state: it needs ~${needed}px at the ${minimum}px legible minimum, but ${available}px fit.`,
+          { collection: 'states', path },
+          field === 'sublabel' && stateLabelCounts.get(state.label) === 1
+            ? [`If readers may find the complete detail in a card below the diagram, add ${JSON.stringify(card)} to /cards and remove ${path}. Keep the state label and all transitions. If the detail must stay on the state, shorten the sublabel while preserving its meaning.`]
+            : [`To fit this text on the state, shorten the ${field} while preserving its meaning and keeping any detail that readers need there.`]);
       }
     }
   });

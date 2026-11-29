@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { failedDiagnostic, showcase } from './helpers/showcase-validation.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
@@ -431,4 +432,179 @@ test('legend entries reserve the width of their rendered label font', async () =
   const fontSize = Number(svg.match(/<text x="[\d.]+" y="[\d.]+" class="t-muted" font-size="([\d.]+)"/)[1]);
   // Monospace label text advances 0.6em per ASCII character after the swatch.
   assert.ok(second - first >= 14 + 8 + label.length * fontSize * 0.6, JSON.stringify({ first, second, fontSize }));
+});
+
+test('a fixed Architecture canvas offers a measured height for a fractional legend shortage', () => {
+  const doc = withLegend('architecture', { mode: 'auto' });
+  doc.meta.viewBox = [520, 320];
+  doc.components = [{ id: 'policy', type: 'backend', label: 'Authorization policy', pos: [56, 218.5], size: [160, 58] }];
+  const failure = validateFailure('architecture', doc);
+  const fix = failure.diagnostics.find(d => d.code === 'legend/vertical-overflow').supportedFixes[0];
+  const proposed = fix.match(/set \/meta\/viewBox to (\[[\d, ]+\])/);
+  assert.ok(proposed, fix);
+  doc.meta.viewBox = JSON.parse(proposed[1]);
+  assert.deepEqual(doc.meta.viewBox, [520, 331]);
+  assert.equal(run('architecture', doc, 'validate').status, 0);
+});
+
+test('an exact Architecture legend height must still fit after automatic layout reflows', () => {
+  const doc = withLegend('architecture', { mode: 'auto' });
+  doc.meta.viewBox = [400, 240];
+  doc.layout = { mode: 'auto' };
+  doc.components = [
+    { id: 'ui', type: 'frontend', label: 'UI', pos: [50, 80], size: [100, 60] },
+    { id: 'api', type: 'backend', label: 'API', size: [100, 60] },
+    { id: 'store', type: 'database', label: 'Store', size: [100, 60] },
+  ];
+  doc.connections = [{ from: 'ui', to: 'api' }, { from: 'api', to: 'store' }];
+  function verifyExactRepairs() {
+    const issue = failedDiagnostic(validateFailure('architecture', doc), 'legend/vertical-overflow');
+    const exactRepairs = issue.supportedFixes.flatMap(fix => {
+      const proposed = fix.match(/set \/meta\/viewBox to (\[[\d, ]+\])/);
+      return proposed ? [JSON.parse(proposed[1])] : [];
+    });
+    for (const viewBox of exactRepairs) {
+      const result = run('architecture', { ...doc, meta: { ...doc.meta, viewBox } }, 'validate');
+      assert.equal(result.status, 0, result.stdout || result.stderr);
+    }
+    return exactRepairs;
+  }
+  verifyExactRepairs();
+
+  doc.meta.viewBox = [520, 240];
+  doc.meta.quality_profile = 'showcase';
+  doc.components[0].pos = [50, 148];
+  assert.ok(verifyExactRepairs().length, 'a height that fits should still be offered in showcase');
+});
+
+test('a standard ERD legend offers the measured height despite a viewport advisory', (t) => {
+  const validate = showcase(t, 'erd');
+  const doc = {
+    meta: { viewBox: [480, 320], legend: { mode: 'all' } },
+    layout: { mode: 'grid', origin: [32, 210] },
+    entities: [{ id: 'purchase', label: 'Purchase', row: 0, col: 0, width: 120,
+      attributes: [{ name: 'id', type: 'int', key: 'pk' }] }],
+    relationships: [],
+  };
+  const issue = failedDiagnostic(validate(doc, 'standard'), 'legend/vertical-overflow');
+  assert.equal(issue.evidence.rowCount, 2);
+  const proposed = issue.supportedFixes[0].match(/set \/meta\/viewBox to (\[[\d, ]+\])/);
+  assert.ok(proposed, JSON.stringify(issue));
+  doc.meta.viewBox = JSON.parse(proposed[1]);
+  assert.deepEqual(doc.meta.viewBox, [480, 342]);
+  const repaired = validate(doc, 'standard');
+  assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+  assert.ok(repaired.composition.issues.some(({ code, severity }) =>
+    code === 'composition/viewport-height' && severity === 'warning'));
+});
+
+test('a class legend height repair accounts for the fixed-width desktop Reader', () => {
+  const doc = {
+    schema_version: 1, diagram_type: 'class',
+    meta: { title: 'Purchase', viewBox: [480, 320], legend: { mode: 'all' }, quality_profile: 'showcase' },
+    types: [{ id: 'purchase', label: 'Purchase', kind: 'class', pos: [48, 175],
+      attributes: ['id', 'state', 'total'].map(name => ({ name, type: 'string' })) }],
+    relationships: [],
+  };
+  // A narrow canvas exceeds the Reader's height budget. A very wide one
+  // stays within that budget but shrinks the member text below the floor.
+  for (const width of [480, 2400]) {
+    doc.meta.viewBox[0] = width;
+    const issue = failedDiagnostic(validateFailure('class', doc), 'legend/vertical-overflow');
+    assert.match(issue.supportedFixes[0], /remove \/meta\/viewBox/);
+  }
+  delete doc.meta.viewBox;
+  assert.equal(run('class', doc, 'validate').status, 0);
+});
+
+test('a class legend height repair verifies pinned routes against the automatic canvas', () => {
+  const doc = {
+    schema_version: 1, diagram_type: 'class',
+    meta: { title: 'Pinned association', viewBox: [380, 240], legend: { mode: 'all' }, quality_profile: 'showcase' },
+    types: [
+      { id: 'a', label: 'A', kind: 'class', pos: [32, 140], width: 120 },
+      { id: 'b', label: 'B', kind: 'class', pos: [220, 140], width: 120 },
+    ],
+    relationships: [{
+      from: 'a', to: 'b', kind: 'association', fromSide: 'bottom', toSide: 'bottom',
+      via: [[92, 237], [280, 237]],
+    }],
+  };
+  const issue = validateFailure('class', doc).diagnostics.find(d => d.code === 'legend/vertical-overflow');
+  assert.ok(issue);
+  delete doc.meta.viewBox;
+  assert.ok(validateFailure('class', doc).diagnostics.some(d => d.code === 'legend/content-overlap'));
+  assert.doesNotMatch(issue.supportedFixes.join('\n'), /remove \/meta\/viewBox/i);
+});
+
+for (const type of ['class', 'erd']) {
+  test(`a ${type} legend height repair preserves pinned labels on the canvas`, () => {
+    const boxes = [
+      { id: 'a', label: 'A', pos: [40, 240], width: 120 },
+      { id: 'b', label: 'B', pos: [260, 240], width: 120 },
+    ];
+    const doc = {
+      schema_version: 1, diagram_type: type,
+      meta: { title: 'Pinned relationship label', viewBox: [540, 320], legend: { mode: 'all' }, quality_profile: 'showcase' },
+      ...(type === 'class'
+        ? { types: boxes.map(box => ({ ...box, kind: 'class' })) }
+        : { entities: boxes.map(box => ({ ...box, attributes: [{ name: 'id', type: 'int', key: 'pk' }] })) }),
+      relationships: [{
+        from: 'a', to: 'b', label: 'links', labelAt: [485, 160],
+        ...(type === 'class' ? { kind: 'association' } : { fromCardinality: 'one', toCardinality: 'many' }),
+      }],
+    };
+    const failure = validateFailure(type, doc);
+    assert.deepEqual(failure.diagnostics.map(({ code }) => code), ['legend/vertical-overflow']);
+    delete doc.meta.viewBox;
+    assert.ok(validateFailure(type, doc).diagnostics.some(({ code }) => code === 'composition/label-canvas-containment'));
+    assert.doesNotMatch(failure.diagnostics[0].supportedFixes.join('\n'), /remove \/meta\/viewBox/i);
+
+    doc.meta.viewBox = [540, 320];
+    doc.relationships[0].labelAt = [340, 160];
+    const safeRepair = validateFailure(type, doc).diagnostics.find(({ code }) => code === 'legend/vertical-overflow');
+    assert.ok(safeRepair);
+    assert.match(safeRepair.supportedFixes.join('\n'), /remove \/meta\/viewBox/i);
+    delete doc.meta.viewBox;
+    assert.equal(run(type, doc, 'validate').status, 0);
+  });
+}
+
+test('an ERD legend height repair preserves domain captions on the canvas', () => {
+  const doc = {
+    schema_version: 1, diagram_type: 'erd',
+    meta: { title: 'Domain legend', viewBox: [480, 320], legend: { mode: 'all' }, quality_profile: 'showcase' },
+    entities: [
+      { id: 'accounts', label: 'Accounts', row: 0, col: 0, width: 120,
+        tag: 'Accounts receivable and settlement reconciliation',
+        attributes: [{ name: 'id', type: 'int', key: 'pk' }] },
+      { id: 'journal', label: 'Journal', pos: [32, 240], width: 120,
+        attributes: [{ name: 'id', type: 'int', key: 'pk' }] },
+    ],
+    relationships: [],
+  };
+  const failure = validateFailure('erd', doc);
+  assert.deepEqual(failure.diagnostics.map(({ code }) => code), ['legend/vertical-overflow']);
+  assert.doesNotMatch(failure.diagnostics[0].supportedFixes.join('\n'), /remove \/meta\/viewBox/i);
+
+  doc.entities[0].tag = 'Accounts';
+  const shortCaption = validateFailure('erd', doc).diagnostics.find(({ code }) => code === 'legend/vertical-overflow');
+  assert.ok(shortCaption);
+  assert.match(shortCaption.supportedFixes.join('\n'), /remove \/meta\/viewBox/i);
+  delete doc.meta.viewBox;
+  const svg = canonicalSvg(render('erd', doc));
+  const band = svg.match(/<g\b[^>]*data-domain-band="Accounts"[^>]*>[\s\S]*?<\/g>/)?.[0];
+  assert.ok(band, 'Expected the Accounts domain band');
+  assert.match(band, /<text\b[^>]*data-domain-label=""[^>]*>Accounts<\/text>/);
+  const caption = band.match(/<rect\b[^>]*class="er-band-pill"[^>]*\/>/)?.[0];
+  assert.ok(caption, 'Expected the Accounts caption rectangle');
+
+  const [left, top, canvasWidth, canvasHeight] = attrValues(svg.match(/<svg\b[^>]*>/)[0], 'viewBox')[0]
+    .split(/\s+/).map(Number);
+  const [x, y, width, height] = ['x', 'y', 'width', 'height'].map(attr => Number(attrValues(caption, attr)[0]));
+  assert.ok(width > 0 && height > 0, caption);
+  assert.ok(x >= left && y >= top && x + width <= left + canvasWidth && y + height <= top + canvasHeight,
+    `Accounts caption extends outside the viewBox: ${caption}`);
+  const validation = run('erd', doc, 'validate');
+  assert.equal(validation.status, 0, validation.stderr || validation.stdout);
 });

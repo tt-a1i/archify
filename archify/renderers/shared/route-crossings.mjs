@@ -175,6 +175,23 @@ export function drawnPathRectClearance({ segments, bounds }, rect, limit = Infin
   return nearest;
 }
 
+export function hasNewPinnedLabelCompetitor(owner, before, after, maxDistance = 20) {
+  if (before.distance > maxDistance) return false;
+  const tolerance = 0.0001;
+  const beforeLimit = before.distance + tolerance;
+  const afterLimit = after.distance + tolerance;
+  for (const [route, path] of after.paths) {
+    if (route === owner) continue;
+    const nextGap = drawnPathRectClearance(path, after.rect, afterLimit);
+    if (nextGap > afterLimit) continue;
+    const previous = before.paths.get(route);
+    const prevGap = previous ? drawnPathRectClearance(previous, before.rect, beforeLimit) : Infinity;
+    if (prevGap > beforeLimit || nextGap + tolerance < prevGap
+      || (prevGap + tolerance >= before.distance && nextGap + tolerance < after.distance)) return true;
+  }
+  return false;
+}
+
 function lineCurveRoots(line, curve, consume) {
   const u = subtract(line.end, line.start);
   const axis = Math.abs(u[0]) >= Math.abs(u[1]) ? 0 : 1;

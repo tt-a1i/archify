@@ -23,6 +23,18 @@ test('zero native diagrams is a valid explainer family and CLI check dispatch',(
  const html=fixture();assert.equal(checkExplainerHtml(html).ok,true);
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'explainer-check-test-'));try {const file=path.join(dir,'page.html');fs.writeFileSync(file,html);const run=spawnSync(process.execPath,['archify/scripts/check-render-output.mjs',file],{encoding:'utf8'});assert.equal(run.status,0,run.stdout+run.stderr);assert.equal(JSON.parse(run.stdout).family,'explainer');}finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+test('explainer checker receipts identify the raw stdin bytes', () => {
+  const input = Buffer.concat([Buffer.from(fixture() + '<!--'), Buffer.from([0xff]), Buffer.from('-->')]);
+  const run = spawnSync(process.execPath, ['archify/scripts/check-render-output.mjs', '--stdin'], {
+    input, encoding: 'utf8',
+  });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const receipt = JSON.parse(run.stdout);
+  assert.equal(receipt.family, 'explainer');
+  assert.equal(receipt.ok, true);
+  assert.deepEqual(receipt.artifact, { sha256: hash(input), bytes: input.length });
+});
+
 test('each frozen native diagram receives the existing native geometry checks',()=>{
  const native=fs.readFileSync(new URL('../examples/erd-orders-rendered.html',import.meta.url),'utf8');
  const child={html:native,sha256:hash(native),bytes:Buffer.byteLength(native)};

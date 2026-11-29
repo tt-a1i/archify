@@ -12,6 +12,13 @@ import {
   writeDiagram,
 } from '../shared/cli.mjs';
 import { throwDiagnosticProblems, withDiagnosticRecordingSuppressed } from '../shared/diagnostics.mjs';
+import { svgPathIsOrthogonal } from '../shared/svg-path-analysis.mjs';
+import {
+  meetsDesktopReadabilityFloor,
+  MIN_PROJECTED_NODE_TEXT_PX,
+  predictedFixedWidthOverflow,
+  projectedNodeTextPx,
+} from '../shared/desktop-readability.mjs';
 import {
   legendFootprint,
   measureLegend,
@@ -22,6 +29,7 @@ import {
 import { nodeTextFit, fittedNodeFontSize } from '../shared/text-fit.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { changeEdgeAttrs, changeEdgeLabelExtraWidth, changeItemAttrs, changeLegendEntries, changeNodeAttrs, changeReviewFor, changeStrokeVar, isChangeMarked, nodeChangeBadgePos, renderChangeBadge, renderChangeEdgePrefix, renderChangeLegendSwatch } from '../shared/change-marks.mjs';
+import { paintedRouteStrokeWidth } from '../shared/route-proposal-clearance.mjs';
 import {
   DEFAULT_ER_GRID,
   bandedLayout,
@@ -43,6 +51,7 @@ import {
   cleanLabelRouteClearanceProblems,
   cleanRouteRhythmProblems,
   collectLabelCanvasOverflow,
+  isFinitePoint,
   labelPoint,
   legacyDefaultFromSide,
   legacyDefaultToSide,
@@ -58,9 +67,9 @@ import {
   suggestLabelObstacleFix,
   variantAccent,
 } from '../shared/geometry.mjs';
-import { createRouter } from '../architecture/routing.mjs';
-import { drawnPathRectClearance, prepareCrossingPath, visibleCrossings } from '../shared/route-crossings.mjs';
-import { placeAutomaticLabels } from '../shared/automatic-labels.mjs';
+import { createRouter, routeLabelDistance } from '../architecture/routing.mjs';
+import { drawnPathRectClearance, hasNewPinnedLabelCompetitor, prepareCrossingPath, visibleCrossings } from '../shared/route-crossings.mjs';
+import { fallbackLabelRouteDistance, placeAutomaticLabels } from '../shared/automatic-labels.mjs';
 import { entityBox, connectionPath as relationshipPath } from '../shared/layout-report.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -74,6 +83,8 @@ const { diagram: er, template, outPath, sourceEvidence } = loadDiagram({
 });
 
 const grid = erGridLayout(er);
+const readerMinimumTextPx = 7.5;
+const ENTITY_OVERLAP_PADDING = 0;
 
 const layout = {
   margin: 24,
@@ -96,6 +107,8 @@ const KEY_ACCENT = { pk: 't-database', fk: 't-messagebus', uk: 't-muted' };
 const KEY_BADGE_W = 22;
 const KEY_BADGE_GAP = 3;
 const KEY_BADGE_INSET = 2;
+const DOMAIN_CAPTION_FONT = 9;
+const ROW_CHANGE_BADGE_FONT = 9;
 
 // A column can carry more than one key role: a junction table's tenant_id is
 // both part of the primary key and a foreign key to tenant.id, and stating only
@@ -144,11 +157,12 @@ const metrics = grid ?? DEFAULT_ER_GRID;
 
 // Widening a table moves grid columns and route endpoints, just like widening
 // a relationship-label gap. Leave those coordinates alone when they are pinned.
-const autoGridGeometry = grid && !Array.isArray(er.meta?.viewBox)
+const gridOwnsGeometry = grid
   && !asArray(er.entities).some((entity) => Array.isArray(entity.pos))
   && !asArray(er.relationships).some((relationship) => relationship.via?.length || relationship.labelAt
     || (relationship.route && relationship.route !== 'auto')
     || relationship.channelX !== undefined || relationship.channelY !== undefined);
+const autoGridGeometry = gridOwnsGeometry && !Array.isArray(er.meta?.viewBox);
 
 function rowTextWidth(attribute) {
   const nameWidth = textUnits(attribute.name) * nodeTextFit.widthFactor * layout.rowFont;
@@ -219,11 +233,14 @@ function labelColumnGaps() {
 
 const bands = grid ? bandedLayout(measuredEntities, grid, { columnGaps: labelColumnGaps() }) : null;
 
-const entities = new Map(measuredEntities.map((entity) => {
-  const [x, y] = resolveEntityPos(entity, grid, bands);
-  return [entity.id, { ...entity, x, y, cx: x + entity.width / 2, cy: y + entity.height / 2 }];
-}));
+function placeEntities(tables, bands) {
+  return new Map(tables.map((entity) => {
+    const [x, y] = resolveEntityPos(entity, grid, bands);
+    return [entity.id, { ...entity, x, y, cx: x + entity.width / 2, cy: y + entity.height / 2 }];
+  }));
+}
 
+const entities = placeEntities(measuredEntities, bands);
 const relationships = asArray(er.relationships);
 
 // ---- Domain bands ------------------------------------------------------------
@@ -327,12 +344,16 @@ function domainCaptionRect(box, tag) {
   return {
     x: domainBandCaption(box).x - 2,
     y: box.y - 7,
-    width: Math.ceil(textUnits(tag) * (9 * nodeTextFit.widthFactor + 0.8) + 14),
+    width: Math.ceil(textUnits(tag) * (DOMAIN_CAPTION_FONT * nodeTextFit.widthFactor + 0.8) + 14),
     height: 15,
   };
 }
 
-const domainCaptions = domainGroups.map(({ tag, members }) => domainCaptionRect(domainBandBox(members), tag));
+function rectContains(outer, inner) {
+  return inner.x >= outer.x && inner.y >= outer.y
+    && inner.x + inner.width <= outer.x + outer.width
+    && inner.y + inner.height <= outer.y + outer.height;
+}
 
 // Each domain owns one hue that its band and its tables share, so a table's
 // domain reads from its header before the band caption is found. Untagged
@@ -354,7 +375,7 @@ function renderDomainBands() {
           <rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" rx="12" class="c-lane er-band" stroke-width="1"/>
           <rect x="${pill.x}" y="${pill.y}" width="${pill.width}" height="${pill.height}" rx="7.5" class="c-mask"/>
           <rect x="${pill.x}" y="${pill.y}" width="${pill.width}" height="${pill.height}" rx="7.5" class="er-band-pill"/>
-          <text data-domain-label="" x="${caption.x + 5}" y="${box.y + 3.6}" class="t-muted er-band-label" font-size="9" font-weight="700">${esc(tag)}</text>
+          <text data-domain-label="" x="${caption.x + 5}" y="${box.y + 3.6}" class="t-muted er-band-label" font-size="${DOMAIN_CAPTION_FONT}" font-weight="700">${esc(tag)}</text>
         </g>`;
   }).join('\n');
 }
@@ -562,10 +583,12 @@ const erLegendEntries = [
 // One layout object for the reserved legend band, shared by the sizing probe
 // and the render call so the drawing area is never sized against a different
 // strip than the one the legend is placed into.
-function legendLayout(width, height, { obstacles = [], unfit = 'error' } = {}) {
-  const contentBottom = Math.max(0, ...[...entities.values()].map((entity) => entity.y + entity.height));
+function legendLayout(width, height, { obstacles = [], unfit = 'error', contentBottom, canRemoveViewBox } = {}) {
   return {
     x: layout.margin,
+    fixedViewBox: er.meta?.viewBox,
+    qualityProfile: er.meta?.quality_profile,
+    canRemoveViewBox,
     baselineY: height - LEGEND_BASELINE_GAP,
     width: width - layout.margin * 2,
     fontSize: LEGEND_FONT_SIZE,
@@ -580,9 +603,9 @@ function legendLayout(width, height, { obstacles = [], unfit = 'error' } = {}) {
 // sized to hold it: a reserved strip that is a few units short grows the
 // canvas instead of dropping the key. An authored `meta.viewBox` is a fixed
 // area, and there the same measurement raises the capacity diagnostic.
-function autoViewBox() {
-  const maxX = Math.max(0, ...[...entities.values()].map((entity) => entity.x + entity.width));
-  const maxY = Math.max(0, ...[...entities.values()].map((entity) => entity.y + entity.height));
+function autoViewBox(tables) {
+  const maxX = Math.max(0, ...tables.map((entity) => entity.x + entity.width));
+  const maxY = Math.max(0, ...tables.map((entity) => entity.y + entity.height));
   let width = Math.ceil(maxX + layout.margin);
   let footprint = legendFootprint(erLegendEntries, { width: Math.max(1, width - layout.margin * 2) });
   if (footprint.minWidth > width - layout.margin * 2) {
@@ -593,7 +616,7 @@ function autoViewBox() {
   // The shared measurement decides whether the strip fits; each attempt adds a
   // whole band, so the loop ends after at most a few rounds.
   for (let attempt = 0; attempt < 4; attempt += 1) {
-    if (measureLegend(erLegendEntries, legendLayout(width, height, { unfit: 'hide' }))) break;
+    if (measureLegend(erLegendEntries, legendLayout(width, height, { unfit: 'hide', contentBottom: maxY }))) break;
     height += layout.legendH;
   }
   return [width, height];
@@ -603,7 +626,19 @@ function autoViewBox() {
 // the probe covers the sizing failure modes — label width and band height. A
 // route or label that later collides with the placed band is a real capacity
 // failure and keeps its diagnostic.
-const viewBox = Array.isArray(er.meta?.viewBox) ? er.meta.viewBox : autoViewBox();
+function layoutScene(measuredEntities, bands, entities, domainGroups) {
+  return {
+    measuredEntities,
+    bands,
+    entities,
+    domainGroups,
+    domainCaptions: domainGroups.map(({ tag, members }) => domainCaptionRect(domainBandBox(members), tag)),
+    viewBox: er.meta?.viewBox ?? autoViewBox([...entities.values()]),
+  };
+}
+
+const scene = layoutScene(measuredEntities, bands, entities, domainGroups);
+const { viewBox } = scene;
 
 // ---- Routing -----------------------------------------------------------------
 // Relationships that would share one corridor get a deterministic lane each, so
@@ -626,14 +661,14 @@ const GLYPH_HALF_HEIGHT = 10;
 
 // The shared router defaults to dominant-axis inference. ERDs use horizontal
 // faces for tables in different columns so their fan-in shares one face.
-function legacySide(relationship, endpoint) {
+function legacySide(relationship, endpoint, entities) {
   const from = entities.get(relationship.from);
   const to = entities.get(relationship.to);
   if (!from || !to) return undefined;
   return endpoint === 'source' ? legacyDefaultFromSide(from, to) : legacyDefaultToSide(from, to);
 }
 
-function depthOrderedPorts() {
+function depthOrderedPorts(entities) {
   const ranks = Object.fromEntries(['cx', 'cy'].map(axis => {
     const coordinates = [...new Set([...entities.values()].map(table => table[axis]))].sort((a, b) => a - b);
     return [axis, new Map(coordinates.map((value, rank) => [value, rank]))];
@@ -650,10 +685,11 @@ function depthOrderedPorts() {
   };
 }
 
-function outerRowRoutes(portOrderFor) {
+function outerRowRoutes({ entities, domainCaptions, viewBox }, portOrderFor) {
   const routes = new Map();
   const reservedPorts = new Map();
   if (!autoGridGeometry) return { routes, reservedPorts };
+  const sideFor = (relationship, endpoint) => legacySide(relationship, endpoint, entities);
   const tables = [...entities.values()].filter(table => Number.isInteger(table.row) && Number.isInteger(table.col));
   const minRow = Math.min(...tables.map(table => table.row));
   const maxRow = Math.max(...tables.map(table => table.row));
@@ -663,8 +699,8 @@ function outerRowRoutes(portOrderFor) {
     const from = entities.get(relationship.from);
     const to = entities.get(relationship.to);
     if (from.row !== to.row || (from.row !== minRow && from.row !== maxRow)) return false;
-    const facing = { start: sideAnchor(from, legacySide(relationship, 'source')),
-      end: sideAnchor(to, legacySide(relationship, 'target')) };
+    const facing = { start: sideAnchor(from, sideFor(relationship, 'source')),
+      end: sideAnchor(to, sideFor(relationship, 'target')) };
     return tables.some(table => table.row === from.row && (table.col - from.col) * (table.col - to.col) < 0
       && segmentIntersectsRect(facing, table));
   });
@@ -673,7 +709,7 @@ function outerRowRoutes(portOrderFor) {
   // Keep the existing spread on faces that gain a bypass. It gives the
   // reservation pass and the router the same occupied slots.
   const legacyPorts = automaticPortSpread(relationships, entities, {
-    sideFor: legacySide, maxSpacing: ERD_PORT_SPACING, orderFor: portOrderFor,
+    sideFor, maxSpacing: ERD_PORT_SPACING, orderFor: portOrderFor,
   });
   const slots = new Map();
   const faceKey = (table, side) => `${table.id}\u0000${side}`;
@@ -685,7 +721,7 @@ function outerRowRoutes(portOrderFor) {
   for (const relationship of relationships.filter(renderableRelationship)) {
     for (const [field, endpoint, sideField] of [['from', 'source', 'fromSide'], ['to', 'target', 'toSide']]) {
       const table = entities.get(relationship[field]);
-      const side = chosenSide(relationship[sideField], legacySide(relationship, endpoint));
+      const side = chosenSide(relationship[sideField], sideFor(relationship, endpoint));
       addSlot(relationship, field, table, side, legacyPorts.get(relationship)?.[field] ?? sideAnchor(table, side));
     }
   }
@@ -717,14 +753,14 @@ function outerRowRoutes(portOrderFor) {
         .map(slot => cardinalityGlyphBox(slot.point, slot.side)),
     ];
     for (const side of sides) {
-      const route = outerRail(from, to, side, obstacles, halfStroke,
+      const route = outerRail(viewBox, from, to, side, obstacles, halfStroke,
         slots.get(faceKey(from, side)) ?? [], slots.get(faceKey(to, side)) ?? []);
       if (!route) continue;
       // Reserve the full path so a later bypass can use another rail only if
       // its legs and rail can clear the paint of the previous bypass.
       routes.set(relationship, { side, ...route, halfStroke });
       for (const [field, table] of [['from', from], ['to', to]]) {
-        const legacyKey = faceKey(table, legacySide(relationship, field === 'from' ? 'source' : 'target'));
+        const legacyKey = faceKey(table, sideFor(relationship, field === 'from' ? 'source' : 'target'));
         slots.set(legacyKey, slots.get(legacyKey).filter(slot => slot.relationship !== relationship));
         affectedFaces.add(faceKey(table, side));
         addSlot(relationship, field, table, side, route[field]);
@@ -753,7 +789,7 @@ function outerWaypoints({ from, to, y }) {
   return [[from[0], y], [to[0], y]];
 }
 
-function outerRail(from, to, side, obstacles, halfStroke, sourceSlots, targetSlots) {
+function outerRail(viewBox, from, to, side, obstacles, halfStroke, sourceSlots, targetSlots) {
   const top = side === 'top';
   const direction = top ? -1 : 1;
   const fromY = sideAnchor(from, side)[1];
@@ -795,9 +831,10 @@ const bandKey = (entity) => (
     : `p${Math.round(entity.x || 0)},${Math.round(entity.y || 0)}`
 );
 
-function planRelationships({ routes: outerRoutes = new Map(), reservedPorts = [] } = {}, portOrderFor = null) {
+function planRelationships(scene, { routes: outerRoutes = new Map(), reservedPorts = [] } = {}, portOrderFor = null) {
+  const { entities } = scene;
   const { ports, pathFor, inferredSides, connectionEndpointSide } = createRouter(entities, relationships, {
-    sideFor: (relationship, endpoint) => outerRoutes.get(relationship)?.side ?? legacySide(relationship, endpoint),
+    sideFor: (relationship, endpoint) => outerRoutes.get(relationship)?.side ?? legacySide(relationship, endpoint, entities),
     portOrderFor,
     preferredCandidates: (context) => {
       const outer = outerRoutes.get(context.conn);
@@ -837,8 +874,8 @@ function planRelationships({ routes: outerRoutes = new Map(), reservedPorts = []
   for (const [relationship, endpoints] of reservedPorts) {
     ports.set(relationship, { ...ports.get(relationship), ...endpoints });
   }
-  const laneOffsets = planLaneOffsets(inferredSides);
-  const trunkAssignments = planTrunkAssignments(inferredSides, ports);
+  const laneOffsets = planLaneOffsets(inferredSides, entities);
+  const trunkAssignments = planTrunkAssignments(inferredSides, ports, entities);
   const trunkRunCache = new Map();
   const trunkRunsFor = relationship => {
     if (!trunkRunCache.has(relationship)) {
@@ -846,15 +883,20 @@ function planRelationships({ routes: outerRoutes = new Map(), reservedPorts = []
     }
     return trunkRunCache.get(relationship);
   };
+  const collapsedRoutes = new Set(relationships.filter(relationship =>
+    renderableRelationship(relationship) && pathFor(relationship).points.length < 2));
   // Bundled labels default to the source stub so they don't annotate the bus.
   const defaultLabelPoint = relationship => labelPoint(trunkAssignments.has(relationship)
     ? { ...relationship, labelSegment: relationship.labelSegment ?? 0 } : relationship, pathFor(relationship).points);
-  const resolvedLabelPoints = placeRelationshipLabels({ pathFor, connectionEndpointSide, trunkRunsFor, defaultLabelPoint });
-  const erLabelPoint = relationship => resolvedLabelPoints.get(relationship) ?? defaultLabelPoint(relationship);
-  return { pathFor, inferredSides, connectionEndpointSide, trunkAssignments, trunkRunsFor, resolvedLabelPoints, erLabelPoint };
+  const resolvedLabelPoints = placeRelationshipLabels({
+    pathFor, connectionEndpointSide, trunkRunsFor, defaultLabelPoint, collapsedRoutes,
+  }, scene);
+  const erLabelPoint = relationship => collapsedRoutes.has(relationship)
+    ? null : resolvedLabelPoints.get(relationship) ?? defaultLabelPoint(relationship);
+  return { pathFor, inferredSides, connectionEndpointSide, trunkAssignments, trunkRunsFor, resolvedLabelPoints, erLabelPoint, collapsedRoutes };
 }
 
-function corridorKey(relationship, inferredSides) {
+function corridorKey(relationship, inferredSides, entities) {
   const from = entities.get(relationship.from);
   const to = entities.get(relationship.to);
   if (!from || !to) return null;
@@ -868,11 +910,11 @@ function corridorKey(relationship, inferredSides) {
   return `${horizontalPorts ? 'h' : 'v'}:${bandKey(ordered[0])}|${bandKey(ordered[1])}`;
 }
 
-function planLaneOffsets(inferredSides) {
+function planLaneOffsets(inferredSides, entities) {
   const laneOffsets = new Map();
   const groups = new Map();
   for (const relationship of relationships) {
-    const key = corridorKey(relationship, inferredSides);
+    const key = corridorKey(relationship, inferredSides, entities);
     if (!key) continue;
     const list = groups.get(key) || [];
     list.push(relationship);
@@ -931,7 +973,7 @@ function sideAnchor(entity, side) {
   return [entity.cx, entity.y + entity.height];
 }
 
-function planTrunkAssignments(inferredSides, ports) {
+function planTrunkAssignments(inferredSides, ports, entities) {
   const trunkGroups = [];
   const trunkAssignments = new Map();
   const fanIn = new Map();
@@ -1200,9 +1242,10 @@ function cardinalityGlyphBox(point, side) {
   return { x: x - GLYPH_HALF_HEIGHT, y, width: GLYPH_HALF_HEIGHT * 2, height: reach };
 }
 
-function placeRelationshipLabels({ pathFor, connectionEndpointSide, trunkRunsFor, defaultLabelPoint }) {
+function placeRelationshipLabels({ pathFor, connectionEndpointSide, trunkRunsFor, defaultLabelPoint, collapsedRoutes }, { entities, domainCaptions, viewBox }) {
   const resolvedLabelPoints = new Map();
-  const placeable = relationships.filter(renderableRelationship);
+  const placeable = relationships.filter(relationship =>
+    renderableRelationship(relationship) && !collapsedRoutes.has(relationship));
   const labels = placeable.filter((relationship) => relationship.label).map((relationship) => {
     const [lx, ly] = defaultLabelPoint(relationship);
     return {
@@ -1286,7 +1329,9 @@ function entityHeader(entity) {
   const titleWidth = entity.width - titleInset - layout.padX;
   const labelFont = fittedNodeFontSize(entity.label, titleWidth + nodeTextFit.horizontalPadding, layout.headerFont, layout.headerFontMinimum);
   const labelWidth = textUnits(entity.label) * labelFont * nodeTextFit.widthFactor;
-  if (labelWidth > titleWidth) return { problem: true, titleWidth };
+  if (labelWidth > titleWidth) {
+    return { problem: true, titleWidth, requiredEntityWidth: Math.ceil(titleInset + labelWidth + layout.padX) };
+  }
   // The title is centered on the table's own center line. It is measured against
   // a narrower interval than the box — the sigil porch on the left, the padding
   // on the right — so a title that nearly fills that interval is held inside it
@@ -1297,25 +1342,202 @@ function entityHeader(entity) {
   return { labelFont, labelY: 19, labelX };
 }
 
-function validateEr({ pathFor, inferredSides, connectionEndpointSide, erLabelPoint }, { probe = false } = {}) {
+function headerResizeResult(entityIndex, width, original, originalPlan) {
+  const { measuredEntities, domainGroups } = original;
+  const tables = measuredEntities.map((table, index) => index === entityIndex ? { ...table, width } : table);
+  // A wider grid column can move the other tables with it.
+  const candidateBands = grid && bandedLayout(tables, grid, { columnGaps: labelColumnGaps() });
+  const placed = placeEntities(tables, candidateBands);
+  if ([...placed.values()].some(({ x, y, width, height }) => !isFinitePoint(x, y, width, height))) return 'unverified';
+  const resizedId = tables[entityIndex].id;
+  const resized = placed.get(resizedId);
+  for (const other of placed.values()) {
+    if (other.id === resizedId) continue;
+    if (rectsOverlap(resized, other, ENTITY_OVERLAP_PADDING)) return 'blocked';
+  }
+  const groups = domainGroups.map(({ tag, members }) => ({ tag, members: members.map(member => placed.get(member.id)) }));
+  const candidate = layoutScene(tables, candidateBands, placed, groups);
+
+  return withDiagnosticRecordingSuppressed(() => {
+    const showcaseQuality = (process.env.ARCHIFY_QUALITY_PROFILE || er.meta?.quality_profile) === 'showcase';
+    const options = { probe: true, rejectCrossings: showcaseQuality, resizedEntityId: resizedId };
+    const plan = buildRelationshipPlan(candidate);
+    if ([...plan.collapsedRoutes].some(relationship => !originalPlan.collapsedRoutes.has(relationship))) return 'blocked';
+    const routable = relationships.filter(relationship => renderableRelationship(relationship)
+      && relationship.from !== relationship.to);
+    const pathsFor = routePlan => new Map(routable
+      .filter(relationship => !routePlan.collapsedRoutes.has(relationship))
+      .map(relationship => [relationship, relationshipInk(routePlan, relationship)]));
+    let beforePaths, afterPaths;
+    const displacesPinnedLabel = routable.some(relationship => {
+      if (!relationship.label || !Array.isArray(relationship.labelAt)) return false;
+      const label = relationshipLabelBox(relationship, relationship.labelAt);
+      const before = routeLabelDistance(originalPlan.pathFor(relationship).points, label, Infinity);
+      const after = routeLabelDistance(plan.pathFor(relationship).points, label, Infinity);
+      if (Number.isFinite(before) && after > Math.max(before + 2, 14)) return true;
+      if (originalPlan.collapsedRoutes.has(relationship)) return false;
+      beforePaths ??= pathsFor(originalPlan);
+      afterPaths ??= pathsFor(plan);
+      const halfStroke = paintedRouteStrokeWidth(relationship, relationshipStrokeWidth(relationship)) / 2;
+      const beforeOwn = drawnPathRectClearance(beforePaths.get(relationship), label);
+      const afterOwn = drawnPathRectClearance(afterPaths.get(relationship), label);
+      if (beforeOwn >= halfStroke && afterOwn < halfStroke) return true;
+      return hasNewPinnedLabelCompetitor(relationship,
+        { paths: beforePaths, rect: label, distance: beforeOwn },
+        { paths: afterPaths, rect: label, distance: afterOwn }, fallbackLabelRouteDistance(label));
+    });
+    if (displacesPinnedLabel) return 'blocked';
+    const geometryConflicts = [...headerResizeGeometryConflicts(plan, candidate, showcaseQuality)];
+    const valid = validateEr(plan, candidate, { ...options, geometryConflicts });
+    if (!geometryConflicts.length) return valid ? 'fits' : 'unverified';
+
+    // An existing conflict elsewhere cannot tell the author to move this table.
+    // Compare the failed checks and the geometry of the objects they involve.
+    const originalConflicts = [...headerResizeGeometryConflicts(originalPlan, original, showcaseQuality)];
+    validateEr(originalPlan, original, { ...options, geometryConflicts: originalConflicts });
+    const originalKeys = new Set(originalConflicts.map(conflict => JSON.stringify(conflict)));
+    return geometryConflicts.some(conflict => !originalKeys.has(JSON.stringify(conflict))) ? 'blocked' : 'unverified';
+  });
+}
+
+function rectGeometry({ id, x, y, width, height }) {
+  return [id, x, y, width, height];
+}
+
+function canvasOverflow({ x, y, width, height }, [canvasWidth, canvasHeight]) {
+  return [Math.max(0, -x), Math.max(0, -y),
+    Math.max(0, x + width - canvasWidth), Math.max(0, y + height - canvasHeight)];
+}
+
+function* headerResizeGeometryConflicts(plan, scene, showcaseQuality) {
+  const { entities, domainGroups, domainCaptions, viewBox } = scene;
+  const [width, height] = viewBox;
+  const canvas = { x: 0, y: 0, width, height };
+  for (const table of entities.values()) {
+    if (!rectContains(canvas, table)) yield ['table-outside-canvas', table.id, canvasOverflow(table, viewBox)];
+  }
+  for (const [index, { tag, members }] of domainGroups.entries()) {
+    const band = domainBandBox(members);
+    if (!rectContains(canvas, band)) yield ['band-outside-canvas', tag, canvasOverflow(band, viewBox)];
+    const caption = domainCaptions[index];
+    if (!rectContains(canvas, caption)) yield ['caption-outside-canvas', tag, canvasOverflow(caption, viewBox)];
+  }
+
+  const routable = relationships.filter(relationship => renderableRelationship(relationship)
+    && relationship.from !== relationship.to && !plan.collapsedRoutes.has(relationship));
+  for (const [index, relationship] of routable.entries()) {
+    if (!relationshipPathIsOrthogonal(plan, relationship)) yield ['diagonal-route', index, plan.pathFor(relationship).points];
+  }
+  yield* relationshipGeometryConflicts(plan, routable, scene, { rejectCrossings: showcaseQuality });
+
+  const legend = relationshipLegendLayout(plan, scene);
+  const measure = overrides => measureLegend(erLegendEntries, { ...legend, ...overrides, unfit: 'hide' });
+  if (!measure()) {
+    // Isolate the capacity checks so an existing legend problem cannot mask
+    // a new route or label intruding into the legend band.
+    const noObstacles = { obstacles: [], minTitleY: -Infinity };
+    if (!measure(noObstacles)) {
+      yield ['legend-width', legend.width];
+    } else {
+      if (!measure({ obstacles: [] })) yield ['legend-height', legend.width, legend.baselineY, legend.minTitleY];
+      for (const obstacle of legend.obstacles) {
+        if (!measure({ ...noObstacles, obstacles: [obstacle] })) {
+          yield ['legend-obstacle', legend.width, legend.baselineY, obstacle];
+        }
+      }
+    }
+  }
+
+  if (showcaseQuality) {
+    const minimumFont = minimumErSourceTextPx(scene);
+    const readable = er.meta?.viewBox
+      ? projectedNodeTextPx(minimumFont, width) >= MIN_PROJECTED_NODE_TEXT_PX
+      : meetsDesktopReadabilityFloor(viewBox, minimumFont, readerMinimumTextPx);
+    if (!readable) yield ['desktop-readability', viewBox, minimumFont];
+  }
+}
+
+function relationshipPathIsOrthogonal(plan, relationship) {
+  return svgPathIsOrthogonal(bundledRelationshipD(plan.pathFor(relationship), plan.trunkRunsFor(relationship)));
+}
+
+function minimumErSourceTextPx({ entities, domainGroups }) {
+  let minimumFont = domainGroups.length ? DOMAIN_CAPTION_FONT : Infinity;
+  if (relationships.filter(renderableRelationship).some(relationship => relationship.label)) minimumFont = Math.min(minimumFont, RELATIONSHIP_LABEL_FONT);
+  for (const table of entities.values()) {
+    // An overfull header on another table has no fitted label font.
+    minimumFont = Math.min(minimumFont, entityHeader(table).labelFont ?? Infinity);
+    const nameX = attributeNameX(table);
+    for (const attribute of table.attributes) {
+      const typeText = attributeTypeText(attribute);
+      minimumFont = Math.min(minimumFont, attributeNameFont(table, attribute, typeText, nameX));
+      if (typeText) minimumFont = Math.min(minimumFont, layout.typeFont);
+      if (keyRoles(attribute).length) minimumFont = Math.min(minimumFont, layout.keyFont);
+      if (isChangeMarked(attribute)) minimumFont = Math.min(minimumFont, ROW_CHANGE_BADGE_FONT);
+    }
+  }
+  return minimumFont;
+}
+
+function validateEr(plan, scene, {
+  probe = false, rejectCrossings = probe, resizedEntityId, geometryConflicts,
+} = {}) {
+  const { pathFor, inferredSides, connectionEndpointSide, erLabelPoint, collapsedRoutes } = plan;
+  const { measuredEntities, bands, entities, domainGroups, domainCaptions, viewBox } = scene;
   const problems = [];
-  // A self-relationship is reported once below; route checks skip it so they
-  // do not suggest side or route repairs for a line that is never drawn.
+  const addGeometryProblems = (messages, evidence) => {
+    problems.push(...messages);
+    if (geometryConflicts) {
+      for (const message of messages) geometryConflicts.push(['validation', message, evidence]);
+    }
+  };
+  // Report self-relationships and collapsed routes below. The other route
+  // checks need a drawable line.
   const routableRelationships = relationships.map((relationship) => (
-    relationship.from === relationship.to ? null : relationship));
+    relationship.from === relationship.to || collapsedRoutes.has(relationship) ? null : relationship));
   const headerDetails = [];
   const domainDetails = [];
   const attributeDetails = [];
+  const overlapDetails = [];
+  const finiteEntityGeometry = [...entities.values()].every(({ x, y, width, height }) => isFinitePoint(x, y, width, height));
+  const canProbeHeaders = !probe && finiteEntityGeometry
+    && measuredEntities.length <= 24 && relationships.length <= 48;
+  let remainingHeaderProbes = canProbeHeaders ? 4 : 0;
   for (const entity of entities.values()) {
+    if (resizedEntityId !== undefined && entity.id !== resizedEntityId) continue;
     const header = entityHeader(entity);
     if (!header.problem) continue;
-    const message = `Entity "${entity.id}" title does not fit the header at a readable size — widen the entity or shorten the title.`;
+    if (probe) {
+      if (!geometryConflicts) return false;
+      addGeometryProblems([`Entity "${entity.id}" title does not fit the header at a readable size`], rectGeometry(entity));
+      continue;
+    }
+    const entityIndex = measuredEntities.findLastIndex(({ id }) => id === entity.id);
+    const path = `/entities/${entityIndex}/width`;
+    const probed = remainingHeaderProbes > 0;
+    if (probed) remainingHeaderProbes -= 1;
+    const resize = probed ? headerResizeResult(entityIndex, header.requiredEntityWidth, scene, plan) : 'unverified';
+    const problem = `Entity "${entity.id}" title does not fit the header at a readable size`;
+    const verifyNote = probed ? ' The width change could not be verified until other reported errors are resolved.' : '';
+    const message = resize === 'fits'
+      ? `${problem} — widen the entity to at least ${header.requiredEntityWidth}px or shorten the title.`
+      : resize === 'blocked'
+        ? `${problem}. Widening it to at least ${header.requiredEntityWidth}px requires adjusting nearby layout or canvas space, or you can shorten a display-only title.`
+        : `${problem}.${verifyNote} Widen the entity to at least ${header.requiredEntityWidth}px and revalidate the layout, or shorten a display-only title.`;
+    const widthFix = resize === 'fits'
+      ? `set ${path} to ${header.requiredEntityWidth}`
+      : resize === 'blocked'
+        ? 'Widen the entity while preserving clearance from nearby tables, routes, relationship labels, and domain bands and keeping the canvas readable.'
+        : `Widen the entity to at least ${header.requiredEntityWidth}px and revalidate the layout.`;
     problems.push(message);
     headerDetails.push({
       code: 'erd/header-text-capacity', severity: 'error', message,
-      subject: { diagramType: 'erd', entityId: entity.id },
-      evidence: { label: entity.label, availableWidth: header.titleWidth, headerHeight: metrics.headerH },
-      supportedFixes: ['Widen the entity.', 'Shorten the title.'],
+      subject: { diagramType: 'erd', entityId: entity.id, path },
+      evidence: { label: entity.label, availableWidth: header.titleWidth, requiredEntityWidth: header.requiredEntityWidth, headerHeight: metrics.headerH },
+      supportedFixes: [
+        widthFix,
+        'For a display-only title, consider shortening it.',
+      ],
     });
   }
   for (const domain of unlabelableDomains) {
@@ -1347,7 +1569,7 @@ function validateEr({ pathFor, inferredSides, connectionEndpointSide, erLabelPoi
     if (caption.x >= 4 && caption.y >= 4 && caption.y <= viewBox[1] - 4 && caption.x <= viewBox[0] - 4) continue;
     const listed = members.map((entity) => `"${entity.id}"`).join(', ');
     const message = `Domain "${tag}" is named but cannot be drawn: the canvas does not reach the band caption for ${listed} at (${caption.x}, ${caption.y}). Move the domain clear of the canvas edge, or drop the tag.`;
-    problems.push(message);
+    addGeometryProblems([message], [tag, caption, viewBox]);
     domainDetails.push({
       code: 'erd/domain-not-drawn', severity: 'error', message,
       subject: { diagramType: 'erd', entityId: members[0].id, domain: tag },
@@ -1361,10 +1583,17 @@ function validateEr({ pathFor, inferredSides, connectionEndpointSide, erLabelPoi
   for (const { tag, members } of domainGroups) {
     const memberIds = new Set(members.map((entity) => entity.id));
     const box = domainBandBox(members);
-    const intruder = [...entities.values()].find((entity) => !memberIds.has(entity.id)
+    const intrudes = (entity) => !memberIds.has(entity.id)
       && entity.x < box.x + box.width && entity.x + entity.width > box.x
-      && entity.y < box.y + box.height && entity.y + entity.height > box.y);
+      && entity.y < box.y + box.height && entity.y + entity.height > box.y;
+    const tables = [...entities.values()];
+    const intruder = tables.find(intrudes);
     if (!intruder) continue;
+    if (geometryConflicts) {
+      for (const table of tables.filter(intrudes)) {
+        geometryConflicts.push(['band-intrusion', tag, box, rectGeometry(table)]);
+      }
+    }
     const listed = members.map((entity) => `"${entity.id}"`).join(', ');
     const message = `Domain "${tag}" is named but cannot be drawn: its band would cover the unrelated table "${intruder.id}". Widen layout.gapX/gapY past the band padding, or split the tag.`;
     problems.push(message);
@@ -1375,7 +1604,9 @@ function validateEr({ pathFor, inferredSides, connectionEndpointSide, erLabelPoi
       supportedFixes: ['Widen layout.gapX/gapY past the band padding.', 'Split the tag so each band covers only its own tables.'],
     });
   }
-  validateErGridPlacement({ ...er, entities: measuredEntities }, grid, bands, problems);
+  const gridProblems = [];
+  validateErGridPlacement({ ...er, entities: measuredEntities }, grid, bands, gridProblems);
+  addGeometryProblems(gridProblems);
   const seenEntityIds = new Set();
   for (const [entityIndex, entity] of asArray(er.entities).entries()) {
     if (seenEntityIds.has(entity.id)) problems.push(`Entity ids must be unique; "${entity.id}" is declared twice.`);
@@ -1418,12 +1649,29 @@ function validateEr({ pathFor, inferredSides, connectionEndpointSide, erLabelPoi
     }
   }
 
+  const maxReportedOverlapPairs = 256;
+  let totalOverlaps = 0;
   for (const entity of entities.values()) {
     for (const other of entities.values()) {
       if (entity.id >= other.id) continue;
-      if (!rectsOverlap(entity, other, 0)) continue;
-      problems.push(`Entity "${entity.id}" overlaps entity "${other.id}".\n${suggestComponentSeparation(entity, other)}`);
+      if (!rectsOverlap(entity, other, ENTITY_OVERLAP_PADDING)) continue;
+      totalOverlaps += 1;
+      // Header resize probes compare every pair so they can detect a new conflict.
+      if (totalOverlaps > maxReportedOverlapPairs && !geometryConflicts) continue;
+      addGeometryProblems(
+        [`Entity "${entity.id}" overlaps entity "${other.id}".\n${suggestComponentSeparation(entity, other)}`],
+        [rectGeometry(entity), rectGeometry(other)],
+      );
     }
+  }
+  if (totalOverlaps > maxReportedOverlapPairs && !geometryConflicts) {
+    const omittedOverlapPairs = totalOverlaps - maxReportedOverlapPairs;
+    const message = `${omittedOverlapPairs} additional entity overlap pairs omitted. Separate the affected entities and validate again.`;
+    overlapDetails.push({
+      code: 'erd/entity-overlap-summary', severity: 'error', message,
+      subject: { diagramType: 'erd' }, evidence: { totalOverlaps, omittedOverlapPairs }, supportedFixes: [],
+    });
+    problems.push(message);
   }
 
   for (const [index, relationship] of relationships.entries()) {
@@ -1442,9 +1690,12 @@ function validateEr({ pathFor, inferredSides, connectionEndpointSide, erLabelPoi
     }
     const routed = pathFor(relationship);
     const [start, end] = [routed.points[0], routed.points[routed.points.length - 1]];
-    const distance = Math.hypot(end[0] - start[0], end[1] - start[1]);
+    const distance = collapsedRoutes.has(relationship) ? 0 : Math.hypot(end[0] - start[0], end[1] - start[1]);
     if (distance < layout.minRelationshipLength) {
-      problems.push(`Relationship ${index}${id} "${relationship.from}" -> "${relationship.to}" is too short (${Math.round(distance)}px; minimum ${layout.minRelationshipLength}px) — place the entities farther apart.`);
+      addGeometryProblems(
+        [`Relationship ${index}${id} "${relationship.from}" -> "${relationship.to}" is too short (${Math.round(distance)}px; minimum ${layout.minRelationshipLength}px) — place the entities farther apart.`],
+        [start, end],
+      );
     }
   }
 
@@ -1483,7 +1734,7 @@ function validateEr({ pathFor, inferredSides, connectionEndpointSide, erLabelPoi
       const spacing = Math.min(ERD_PORT_SPACING, Math.max(0, extent - 32) / (count - 1));
       if (spacing >= MARKER_HEIGHT) continue;
       const message = `Entity "${entityId}" shares its ${side} side with ${count} relationship ends: their ports would sit ${Math.round(spacing)}px apart, under the ${MARKER_HEIGHT}px a cardinality glyph is tall, so the symbols overlap. Give the table more rows so that side is taller, spread the relationships across sides with room, or reduce the fan-in.`;
-      problems.push(message);
+      addGeometryProblems([message], spacing);
       portSpacingDetails.push({
         code: 'layout/marker-capacity',
         severity: 'error',
@@ -1499,7 +1750,7 @@ function validateEr({ pathFor, inferredSides, connectionEndpointSide, erLabelPoi
     }
   }
 
-  problems.push(...cleanEndpointSideProblems({
+  addGeometryProblems(cleanEndpointSideProblems({
     relations: routableRelationships,
     endpointIds: new Set(entities.keys()),
     pathFor,
@@ -1509,7 +1760,7 @@ function validateEr({ pathFor, inferredSides, connectionEndpointSide, erLabelPoi
     toSideFor: (relationship) => connectionEndpointSide(relationship, 'target'),
     routeHint: 'keep automatic routing so the renderer can use a side-aware bridge, or set truthful fromSide/toSide',
   }));
-  problems.push(...cleanFlowProblems({
+  addGeometryProblems(cleanFlowProblems({
     relations: routableRelationships,
     obstacles: entities.values(),
     pathFor,
@@ -1518,17 +1769,17 @@ function validateEr({ pathFor, inferredSides, connectionEndpointSide, erLabelPoi
     obstacleKind: 'entity',
     routeHint: 'adjust fromSide/toSide, set route/via, or move the entity',
   }));
-  problems.push(...cleanCrossingProblems({
+  addGeometryProblems(cleanCrossingProblems({
     relations: routableRelationships,
     endpointIds: new Set(entities.keys()),
     pathFor,
     diagramType: 'erd',
     relationCollection: 'relationships',
-    profile: probe ? 'showcase' : er.meta?.quality_profile,
-    profileIsAuthoritative: probe,
+    profile: rejectCrossings ? 'showcase' : er.meta?.quality_profile,
+    profileIsAuthoritative: rejectCrossings,
     routeHint: 'move the entities so unrelated relationships use separate corridors — put a junction beside both parents inside one solid domain rectangle',
   }));
-  problems.push(...cleanAmbiguousCorridorProblems({
+  addGeometryProblems(cleanAmbiguousCorridorProblems({
     relations: routableRelationships,
     endpointIds: new Set(entities.keys()),
     pathFor,
@@ -1537,7 +1788,7 @@ function validateEr({ pathFor, inferredSides, connectionEndpointSide, erLabelPoi
     profile: er.meta?.quality_profile,
     routeHint: 'give the relationships different fromSide/toSide targets, or move an entity so their corridors differ',
   }));
-  problems.push(...cleanRouteRhythmProblems({
+  addGeometryProblems(cleanRouteRhythmProblems({
     relations: routableRelationships,
     endpointIds: new Set(entities.keys()),
     pathFor,
@@ -1549,7 +1800,7 @@ function validateEr({ pathFor, inferredSides, connectionEndpointSide, erLabelPoi
 
   const labelRects = [];
   for (const [index, relationship] of relationships.entries()) {
-    if (!relationship.label || !renderableRelationship(relationship)) continue;
+    if (!relationship.label || !renderableRelationship(relationship) || collapsedRoutes.has(relationship)) continue;
     const [lx, ly] = erLabelPoint(relationship);
     labelRects.push({
       relation: relationship,
@@ -1564,13 +1815,17 @@ function validateEr({ pathFor, inferredSides, connectionEndpointSide, erLabelPoi
   for (const rect of labelRects) {
     for (const entity of entities.values()) {
       if (!rectsOverlap(rect, entity, -2)) continue;
-      const hint = suggestLabelObstacleFix(rect, rect.lx, rect.ly, entity, 'entity', viewBox, labelObstacles, {
-        strictObstacles: true,
-      });
-      problems.push(`Label "${rect.label}" overlaps entity "${entity.id}" — adjust labelDx/labelDy/labelSegment or set labelAt.\n${hint}`);
+      const hint = finiteEntityGeometry
+        ? `\n${suggestLabelObstacleFix(rect, rect.lx, rect.ly, entity, 'entity', viewBox, labelObstacles, {
+          strictObstacles: true,
+        })}` : '';
+      addGeometryProblems(
+        [`Label "${rect.label}" overlaps entity "${entity.id}" — adjust labelDx/labelDy/labelSegment or set labelAt.${hint}`],
+        [rect.relationIndex, rectGeometry(rect), rectGeometry(entity)],
+      );
     }
   }
-  problems.push(...cleanLabelRouteClearanceProblems({
+  addGeometryProblems(cleanLabelRouteClearanceProblems({
     relations: routableRelationships,
     labels: labelRects,
     endpointIds: new Set(entities.keys()),
@@ -1580,12 +1835,21 @@ function validateEr({ pathFor, inferredSides, connectionEndpointSide, erLabelPoi
     profile: er.meta?.quality_profile,
   }));
 
-  if (probe) return problems.length === 0 && collectLabelCanvasOverflow({ labels: labelRects, viewBox }).length === 0;
+  if (probe) {
+    if (problems.length && !geometryConflicts) return false;
+    const overflow = collectLabelCanvasOverflow({ labels: labelRects, viewBox });
+    if (geometryConflicts) {
+      for (const hit of overflow) {
+        geometryConflicts.push(['label-outside-canvas', hit.relationIndex, rectGeometry(hit.rect), hit.overflowPx]);
+      }
+    }
+    return problems.length === 0 && overflow.length === 0;
+  }
   if (problems.length) {
     throwDiagnosticProblems('Entity-relationship layout validation failed', problems, {
       code: 'layout/constraint',
       subject: { diagramType: 'erd' },
-      diagnostics: [...headerDetails, ...domainDetails, ...portSpacingDetails, ...attributeDetails],
+      diagnostics: [...headerDetails, ...domainDetails, ...portSpacingDetails, ...attributeDetails, ...overlapDetails],
     });
   }
 }
@@ -1614,9 +1878,24 @@ function attributeTypeText(attribute) {
   return attribute.previousType ? `${attribute.previousType} \u2192 ${attribute.type}` : attribute.type;
 }
 
+function attributeNameX(entity, diffGutter = entityDiffGutter(entity)) {
+  return entity.x + layout.padX + diffGutter + keyColumnWidth(entity);
+}
+
+function attributeNameFont(entity, attribute, typeText, nameX) {
+  const typeSpace = typeText ? textUnits(typeText) * layout.typeFont * nodeTextFit.widthFactor : 0;
+  const available = Math.max(40, entity.x + entity.width - layout.padX - typeSpace - (typeSpace ? 8 : 0) - nameX);
+  return fittedNodeFontSize(
+    attribute.name,
+    available + nodeTextFit.horizontalPadding,
+    layout.rowFont,
+    layout.rowFontMinimum,
+  );
+}
+
 function renderEntityColumnRows(entity) {
-  const keyColumn = keyColumnWidth(entity);
   const diffGutter = entityDiffGutter(entity);
+  const nameX = attributeNameX(entity, diffGutter);
   return entity.attributes.map((attribute, index) => {
     const rowTop = entity.y + metrics.headerH + index * metrics.rowH;
     const baseline = rowTop + metrics.rowH - 5;
@@ -1625,17 +1904,9 @@ function renderEntityColumnRows(entity) {
     // level themselves, so a field that is only context inside a group would be
     // shrunk past the readable floor on a tall schema.
     const keyGlyph = renderKeyGlyphs(attribute, entity.x + layout.padX + diffGutter, baseline);
-    const nameX = entity.x + layout.padX + diffGutter + keyColumn;
     const typeText = attributeTypeText(attribute);
-    const typeSpace = typeText ? textUnits(typeText) * layout.typeFont * nodeTextFit.widthFactor : 0;
-    const changeBadge = renderChangeBadge(attribute, { x: entity.x + layout.padX + 7, y: baseline - 4, size: 'row' });
-    const nameAvailable = Math.max(40, entity.x + entity.width - layout.padX - typeSpace - (typeSpace ? 8 : 0) - nameX);
-    const nameFontSize = fittedNodeFontSize(
-      attribute.name,
-      nameAvailable + nodeTextFit.horizontalPadding,
-      layout.rowFont,
-      layout.rowFontMinimum,
-    );
+    const changeBadge = renderChangeBadge(attribute, { x: entity.x + layout.padX + 7, y: baseline - 4, size: 'row', fontSize: ROW_CHANGE_BADGE_FONT });
+    const nameFontSize = attributeNameFont(entity, attribute, typeText, nameX);
     const type = typeText
       ? `<text data-detail="context" x="${entity.x + entity.width - layout.padX}" y="${baseline}" class="er-type"${attribute.previousType ? ' data-er-type-change=""' : ''} font-size="${layout.typeFont}" text-anchor="end">${esc(typeText)}</text>`
       : '';
@@ -1731,23 +2002,69 @@ const LEGEND_HOVER_RULES = [
           svg[data-erd-ui="cards"]:has([data-legend-semantic-kind="${kind}"]:is(:hover, :focus-within)) marker${marker} { stroke: var(--database-stroke) !important; stroke-width: 2.25; }`),
 ].join('\n');
 
-function relationshipLegendLayout({ pathFor, erLabelPoint }) {
-  const relationshipObstacles = relationshipLegendObstacles(relationships, {
+function erLegendObstacles({ pathFor, erLabelPoint, collapsedRoutes }) {
+  return relationshipLegendObstacles(relationships, {
     pointsFor: (relationship) => (renderableRelationship(relationship) ? pathFor(relationship).points : []),
     labelRectFor: (relationship) => (
-      relationship.label && renderableRelationship(relationship)
+      relationship.label && renderableRelationship(relationship) && !collapsedRoutes.has(relationship)
         ? relationshipLabelBox(relationship, erLabelPoint(relationship))
         : null
     ),
   });
-  return legendLayout(viewBox[0], viewBox[1], { obstacles: relationshipObstacles });
+}
+
+function relationshipLegendLayout(plan, scene) {
+  const { entities, viewBox } = scene;
+  const relationshipObstacles = erLegendObstacles(plan);
+  const contentBottom = Math.max(0, ...[...entities.values()].map(entity => entity.y + entity.height));
+  const canRemoveViewBox = () => {
+    // Removing the canvas can enable grid remeasurement. This probe uses the
+    // current table geometry, so only verify the edit when that geometry stays fixed.
+    if (gridOwnsGeometry) return false;
+    const autoCanvas = autoViewBox([...entities.values()]);
+    const autoScene = { ...scene, viewBox: autoCanvas };
+    const canvas = { x: 0, y: 0, width: autoCanvas[0], height: autoCanvas[1] };
+    if (autoScene.domainCaptions.some(caption => !rectContains(canvas, caption))
+      || autoScene.domainGroups.some(({ members }) => !rectContains(canvas, domainBandBox(members)))) return false;
+    const autoPlan = buildRelationshipPlan(autoScene);
+    if (autoPlan.collapsedRoutes.size) return false;
+    const labelAndGlyphBoxes = [];
+    for (const relationship of relationships.filter(renderableRelationship)) {
+      const { points } = autoPlan.pathFor(relationship);
+      if (!relationshipPathIsOrthogonal(autoPlan, relationship)) return false;
+      const trunkWidth = autoPlan.trunkRunsFor(relationship).length ? DEFAULT_RELATIONSHIP_STROKE_WIDTH : 0;
+      const halfStroke = Math.max(relationshipStrokeWidth(relationship), trunkWidth) / 2;
+      if (!points.every(point => point.every((value, axis) => (
+        value >= halfStroke && value <= autoCanvas[axis] - halfStroke
+      )))) return false;
+      labelAndGlyphBoxes.push(
+        cardinalityGlyphBox(points[0], autoPlan.connectionEndpointSide(relationship, 'source')),
+        cardinalityGlyphBox(points.at(-1), autoPlan.connectionEndpointSide(relationship, 'target')),
+      );
+      if (relationship.label) labelAndGlyphBoxes.push(relationshipLabelBox(relationship, autoPlan.erLabelPoint(relationship)));
+    }
+    if (collectLabelCanvasOverflow({ labels: labelAndGlyphBoxes, viewBox: autoCanvas, tolerance: 0 }).length
+      || !withDiagnosticRecordingSuppressed(() => validateEr(autoPlan, autoScene, { probe: true }))
+      || predictedFixedWidthOverflow({
+        viewBoxWidth: autoCanvas[0], viewBoxHeight: autoCanvas[1], readerFit: 'intrinsic-height', diagramType: 'erd',
+      })) return false;
+    return Boolean(measureLegend(erLegendEntries, {
+      ...legendLayout(...autoCanvas, { obstacles: erLegendObstacles(autoPlan), contentBottom, unfit: 'hide' }),
+      fixedViewBox: undefined,
+    })) && ((process.env.ARCHIFY_QUALITY_PROFILE || er.meta?.quality_profile) !== 'showcase'
+      || meetsDesktopReadabilityFloor(autoCanvas, minimumErSourceTextPx(autoScene), readerMinimumTextPx));
+  };
+  return legendLayout(...viewBox, { obstacles: relationshipObstacles, contentBottom, canRemoveViewBox });
 }
 
 function renderLegend() {
   return renderResolvedLegend({
     entries: erLegendEntries,
     locale: er.meta.locale,
-    layout: relationshipLegendLayout({ pathFor, erLabelPoint }),
+    layout: {
+      ...relationshipLegendLayout(relationshipPlan, scene),
+      fixedMinimumTextPx: er.meta?.viewBox ? minimumErSourceTextPx(scene) : undefined,
+    },
     renderSwatch: legendSwatch,
     labelClass: 't-primary',
     labelWeight: 600,
@@ -1761,7 +2078,7 @@ function renderSvg() {
   // instead of shrinking the tables. An authored meta.viewBox stays
   // authoritative and keeps the established Viewer contract.
   const readerFit = er.meta?.viewBox ? '' : ' data-reader-fit="intrinsic-height"';
-  const readerMinimumText = er.meta?.viewBox ? '' : ' data-reader-min-text="7.5"';
+  const readerMinimumText = er.meta?.viewBox ? '' : ` data-reader-min-text="${readerMinimumTextPx}"`;
   return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(er.meta)} data-erd-ui="cards"${readerFit}${readerMinimumText}>
 ${svgAccessibleText(er.meta, 'erd')}
 ${renderDefinitions(renderCardinalityDefs())}
@@ -1829,11 +2146,13 @@ ${renderLegend()}
       </svg>`;
 }
 
-function selectRelationshipPlan(portOrderFor = null) {
-  const outer = outerRowRoutes(portOrderFor);
-  if (!outer.routes.size) return planRelationships(undefined, portOrderFor);
+function selectRelationshipPlan(scene, portOrderFor = null) {
+  const { domainCaptions, viewBox } = scene;
+  const outer = outerRowRoutes(scene, portOrderFor);
+  if (!outer.routes.size) return planRelationships(scene, undefined, portOrderFor);
 
-  const candidate = planRelationships(outer, portOrderFor);
+  const candidate = planRelationships(scene, outer, portOrderFor);
+  if (candidate.collapsedRoutes.size) return planRelationships(scene, undefined, portOrderFor);
   const routable = relationships.filter(relationship => renderableRelationship(relationship) && relationship.from !== relationship.to);
   const followsReservedRails = [...outer.routes].every(([relationship, rail]) => {
     const expected = [rail.from, ...outerWaypoints(rail), rail.to];
@@ -1851,12 +2170,13 @@ function selectRelationshipPlan(portOrderFor = null) {
   // Changing a side also changes port spread, trunks, and labels for other
   // relationships. Check the finished scene before keeping any bypasses.
   if (!followsReservedRails || !strokesFitCanvas
-      || !withDiagnosticRecordingSuppressed(() => validateEr(candidate, { probe: true }))
-      || !measureLegend(erLegendEntries, { ...relationshipLegendLayout(candidate), unfit: 'hide' })) {
-    return planRelationships(undefined, portOrderFor);
+      || !withDiagnosticRecordingSuppressed(() => validateEr(candidate, scene, { probe: true }))
+      || !measureLegend(erLegendEntries, { ...relationshipLegendLayout(candidate, scene), unfit: 'hide' })) {
+    return planRelationships(scene, undefined, portOrderFor);
   }
 
-  const facing = planRelationships(undefined, portOrderFor);
+  const facing = planRelationships(scene, undefined, portOrderFor);
+  if (facing.collapsedRoutes.size) return candidate;
   const introducesCaptionOverlap = domainCaptions.length && routable.some(relationship => {
     if (!relationship.label) return false;
     const mask = relationshipLabelBox(relationship, candidate.erLabelPoint(relationship));
@@ -1875,8 +2195,9 @@ function selectRelationshipPlan(portOrderFor = null) {
 
 // A bypass can cross a second approach on their shared table face. Keep its
 // departure and end directly on the face that already borders the bypass.
-function shortenCrossingApproach(plan) {
+function shortenCrossingApproach(plan, scene) {
   if (!autoGridGeometry) return plan;
+  const { entities, domainCaptions, viewBox } = scene;
   const routable = relationships.filter(relationship => renderableRelationship(relationship)
     && relationship.from !== relationship.to);
   const segmentsFor = points => points.slice(1).map((end, index) => ({ start: points[index], end }));
@@ -1966,8 +2287,8 @@ function shortenCrossingApproach(plan) {
           ? toSide : plan.connectionEndpointSide(other, endpoint),
         inferredSides: other => other === relationship ? { fromSide, toSide } : plan.inferredSides(other),
       };
-      if (!withDiagnosticRecordingSuppressed(() => validateEr(candidate, { probe: true }))
-          || !measureLegend(erLegendEntries, { ...relationshipLegendLayout(candidate), unfit: 'hide' })) continue;
+      if (!withDiagnosticRecordingSuppressed(() => validateEr(candidate, scene, { probe: true }))
+          || !measureLegend(erLegendEntries, { ...relationshipLegendLayout(candidate, scene), unfit: 'hide' })) continue;
       // Keep the accepted label attached to the departure the bypass retained.
       if (relationship.label) candidate.resolvedLabelPoints.set(relationship, plan.erLabelPoint(relationship));
       return candidate;
@@ -1980,7 +2301,7 @@ function relationshipInk(plan, relationship) {
   return prepareCrossingPath(roundedPathSegments(plan.pathFor(relationship).points, 8));
 }
 
-function hasCrossingAtAlignedPorts(plan, routable) {
+function hasCrossingAtAlignedPorts(plan, routable, entities) {
   const faces = new Map();
   for (const relationship of routable) {
     if (plan.trunkRunsFor(relationship).length) continue;
@@ -2001,8 +2322,12 @@ function hasCrossingAtAlignedPorts(plan, routable) {
   return false;
 }
 
-function depthOrderStaysClear(plan, routable) {
-  const scene = routable.map(relationship => {
+function relationshipGeometryStaysClear(plan, routable, scene) {
+  return relationshipGeometryConflicts(plan, routable, scene).next().done;
+}
+
+function* relationshipGeometryConflicts(plan, routable, { entities, domainCaptions, viewBox }, { rejectCrossings = true } = {}) {
+  const routes = routable.map((relationship, index) => {
     const { points } = plan.pathFor(relationship);
     const fromSide = plan.connectionEndpointSide(relationship, 'source');
     const toSide = plan.connectionEndpointSide(relationship, 'target');
@@ -2010,57 +2335,90 @@ function depthOrderStaysClear(plan, routable) {
       { table: relationship.from, rect: cardinalityGlyphBox(points[0], fromSide) },
       { table: relationship.to, rect: cardinalityGlyphBox(points.at(-1), toSide) },
     ];
-    return { relationship, points, glyphs, ink: relationshipInk(plan, relationship),
+    return { index, relationship, points, glyphs, ink: relationshipInk(plan, relationship),
       label: relationship.label ? relationshipLabelBox(relationship, plan.erLabelPoint(relationship)) : null };
   });
-  const labels = scene.flatMap(({ label }) => label ? [label] : []);
-  const glyphObstacles = [...domainCaptions, ...labels];
+  const labels = routes.filter(({ label }) => label !== null);
+  const captions = domainCaptions.map((rect, index) => ({ rect, key: ['caption', index, rectGeometry(rect)] }));
   const tables = [...entities.values()];
-  return scene.every(({ relationship, points, glyphs, ink, label }, index) => {
+  const tableObstacles = tables.map(rect => ({ rect, key: ['table', rectGeometry(rect)] }));
+  const labelObstacles = labels.map(({ index, label: rect }) => ({ rect, key: ['label', index, rectGeometry(rect)] }));
+  const glyphObstacles = [...captions, ...labelObstacles];
+  for (const { relationship, points, glyphs, ink, label, index } of routes) {
     const halfStroke = relationshipStrokeWidth(relationship) / 2;
-    const peers = scene.filter(peer => peer.relationship !== relationship);
-    const foreignTables = tables.filter(table => table.id !== relationship.from && table.id !== relationship.to);
-    if (label && [...domainCaptions, ...tables, ...peers.map(peer => peer.label).filter(Boolean)]
-      .some(obstacle => rectsOverlap(label, obstacle))) return false;
-    if (!points.every(point => point.every((value, axis) => value >= halfStroke && value <= viewBox[axis] - halfStroke))) return false;
-    const clearance = halfStroke + 2;
-    if ([...domainCaptions, ...foreignTables].some(rect => drawnPathRectClearance(ink, rect, clearance) < clearance)) return false;
-    if (scene.slice(index + 1).some(peer => visibleCrossings(ink, peer.ink, 1).length)) return false;
-    for (const { table, rect } of glyphs) {
-      if (glyphObstacles.some(obstacle => rectsOverlap(rect, obstacle))) return false;
-      if (tables.some(entity => entity.id !== table && rectsOverlap(rect, entity))) return false;
-      if (peers.some(peer => {
-        const peerHalfStroke = relationshipStrokeWidth(peer.relationship) / 2;
-        return peer.glyphs.some(glyph => rectsOverlap(rect, glyph.rect))
-          || drawnPathRectClearance(peer.ink, rect, peerHalfStroke) < peerHalfStroke;
-      })) return false;
+    const peers = routes.filter(peer => peer.index !== index);
+    const foreignTables = tableObstacles.filter(({ rect }) => rect.id !== relationship.from && rect.id !== relationship.to);
+    if (label) {
+      for (const { rect, key } of [...captions, ...tableObstacles, ...labelObstacles]) {
+        if (rect !== label && rectsOverlap(label, rect)) yield ['label-overlap', index, rectGeometry(label), key];
+      }
     }
-    return true;
-  });
+    for (const [pointIndex, point] of points.entries()) {
+      if (!point.every((value, axis) => value >= halfStroke && value <= viewBox[axis] - halfStroke)) {
+        const [x, y] = point;
+        const strokeBox = { x: x - halfStroke, y: y - halfStroke, width: halfStroke * 2, height: halfStroke * 2 };
+        yield ['route-outside-canvas', index, pointIndex, canvasOverflow(strokeBox, viewBox)];
+      }
+    }
+    const clearance = halfStroke + 2;
+    for (const { rect, key } of [...captions, ...foreignTables]) {
+      if (drawnPathRectClearance(ink, rect, clearance) < clearance) yield ['route-clearance', index, points, key];
+    }
+    if (rejectCrossings) {
+      for (const peer of routes.slice(index + 1)) {
+        if (visibleCrossings(ink, peer.ink, 1).length) yield ['route-crossing', index, points, peer.index, peer.points];
+      }
+    }
+    for (const { table, rect } of glyphs) {
+      for (const obstacle of [...glyphObstacles, ...tableObstacles]) {
+        if (obstacle.rect.id !== table && rectsOverlap(rect, obstacle.rect)) {
+          yield ['glyph-overlap', index, table, rectGeometry(rect), obstacle.key];
+        }
+      }
+      for (const peer of peers) {
+        for (const glyph of peer.glyphs) {
+          if (rectsOverlap(rect, glyph.rect)) {
+            yield ['glyph-pair-overlap', index, table, rectGeometry(rect), peer.index, glyph.table, rectGeometry(glyph.rect)];
+          }
+        }
+        const peerHalfStroke = relationshipStrokeWidth(peer.relationship) / 2;
+        if (drawnPathRectClearance(peer.ink, rect, peerHalfStroke) < peerHalfStroke) {
+          yield ['route-glyph-overlap', index, table, rectGeometry(rect), peer.index, peer.points];
+        }
+      }
+    }
+  }
 }
 
-function selectDepthOrder(baseline) {
+function selectDepthOrder(baseline, scene) {
   if (!autoGridGeometry || relationships.some(relationship => [
     'fromSide', 'toSide', 'labelDx', 'labelDy', 'labelSegment',
   ].some(field => relationship[field] !== undefined))) return baseline;
   const routable = relationships.filter(relationship => renderableRelationship(relationship)
     && relationship.from !== relationship.to);
-  if (!hasCrossingAtAlignedPorts(baseline, routable)) return baseline;
-  const candidate = selectRelationshipPlan(depthOrderedPorts());
+  if (!hasCrossingAtAlignedPorts(baseline, routable, scene.entities)) return baseline;
+  const candidate = selectRelationshipPlan(scene, depthOrderedPorts(scene.entities));
+  if (candidate.collapsedRoutes.size) return baseline;
   const budget = plan => routeBudgetMetrics({ routedRelations: routable.map(plan.pathFor) });
   const before = budget(baseline);
   const after = budget(candidate);
   if (after.maxBends > before.maxBends || after.routesOverSuggestedBends > before.routesOverSuggestedBends
       || after.maxStretch > before.maxStretch || after.routesOverSuggestedStretch > before.routesOverSuggestedStretch
-      || !depthOrderStaysClear(candidate, routable)
-      || !withDiagnosticRecordingSuppressed(() => validateEr(candidate, { probe: true }))
-      || !measureLegend(erLegendEntries, { ...relationshipLegendLayout(candidate), unfit: 'hide' })) return baseline;
+      || !relationshipGeometryStaysClear(candidate, routable, scene)
+      || !withDiagnosticRecordingSuppressed(() => validateEr(candidate, scene, { probe: true }))
+      || !measureLegend(erLegendEntries, { ...relationshipLegendLayout(candidate, scene), unfit: 'hide' })) return baseline;
   return candidate;
 }
 
-const relationshipPlan = shortenCrossingApproach(selectDepthOrder(selectRelationshipPlan()));
+function buildRelationshipPlan(scene) {
+  const plan = selectRelationshipPlan(scene);
+  if (plan.collapsedRoutes.size) return plan;
+  return shortenCrossingApproach(selectDepthOrder(plan, scene), scene);
+}
+
+const relationshipPlan = buildRelationshipPlan(scene);
 const { pathFor, trunkAssignments, trunkRunsFor, resolvedLabelPoints, erLabelPoint } = relationshipPlan;
-validateEr(relationshipPlan);
+validateEr(relationshipPlan, scene);
 if (layoutJsonMode) {
   // No process.exit() here: let the write drain first, since exit would
   // discard the part of the report still buffered for a pipe.

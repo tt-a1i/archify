@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadDiagramWithBrandMarks, writeDiagram } from '../shared/cli.mjs';
+import { checkRenderOutputHtml } from '../../scripts/check-render-output.mjs';
+import { loadDiagramWithBrandMarks, renderDiagramHtml, writeDiagram } from '../shared/cli.mjs';
 import { recordDiagnostic, throwDiagnosticError, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
 import { compileWorkflow } from './workflow-compiler.mjs';
 
@@ -11,12 +12,17 @@ const { diagram: workflow, template, outPath, sourceEvidence } = await loadDiagr
   defaultExample: 'agent-tool-call.workflow.json'
 });
 
+const artifact = {
+  template, diagramType: 'workflow', meta: workflow.meta,
+  cards: workflow.cards, sourceEvidence, diagram: workflow,
+};
 let compiled;
 try {
   compiled = withIsolatedDiagnosticRecording(() => compileWorkflow({
     workflow,
     qualityProfile: process.env.ARCHIFY_QUALITY_PROFILE || workflow.meta?.quality_profile,
     sourceEvidence,
+    verifyRenderedSvg: candidateSvg => checkRenderOutputHtml(renderDiagramHtml({ ...artifact, svg: candidateSvg })).ok,
   }));
 } catch (error) {
   // The scope has restored the caller's recording. Keep a typed escape visible
@@ -37,14 +43,9 @@ if (layoutJson) {
   throwDiagnosticError(compiled.error || 'Workflow compilation failed.', compiled.diagnostics);
 } else {
   writeDiagram({
+    ...artifact,
     outPath,
-    template,
-    diagramType: 'workflow',
-    meta: workflow.meta,
     svg: compiled.svg,
-    cards: workflow.cards,
-    sourceEvidence,
-    diagram: workflow,
     layoutReport,
   });
 }

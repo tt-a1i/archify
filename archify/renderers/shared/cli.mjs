@@ -230,10 +230,8 @@ function stageRenderedHtml(outputPath, html, mode) {
   throw error;
 }
 
-// Common CLI tail: fill the template and write the standalone HTML file.
-export function writeDiagram({ outPath, template, diagramType, meta, svg, cards, sourceEvidence = null, diagram = null, layoutReport = null }) {
-  if (!START_TYPES.has(diagramType)) throw new Error(`writeDiagram: unknown diagram type ${JSON.stringify(diagramType)}`);
-  const html = applyTemplate(template, {
+export function renderDiagramHtml({ template, diagramType, meta, svg, cards, sourceEvidence = null, diagram = null }) {
+  return applyTemplate(template, {
     title: meta.title,
     subtitle: meta.subtitle,
     svg,
@@ -246,11 +244,16 @@ export function writeDiagram({ outPath, template, diagramType, meta, svg, cards,
     explanations: diagram ? collectExplanations(diagramType, diagram) : null,
     payloads: diagram ? collectPayloads(diagramType, diagram) : null,
   });
-  publishOutputAtomically(outPath, html);
+}
+
+// Common CLI tail: fill the template and write the standalone HTML file.
+export function writeDiagram({ outPath, layoutReport = null, ...content }) {
+  if (!START_TYPES.has(content.diagramType)) throw new Error(`writeDiagram: unknown diagram type ${JSON.stringify(content.diagramType)}`);
+  publishOutputAtomically(outPath, renderDiagramHtml(content));
   // The CLI supplies this private path only for an owned validation directory.
   const layoutReportPath = process.env.ARCHIFY_LAYOUT_REPORT_PATH;
   if (layoutReportPath) {
-    if (typeof layoutReport !== 'function') throw new Error(`writeDiagram: ${diagramType} provides no layout report`);
+    if (typeof layoutReport !== 'function') throw new Error(`writeDiagram: ${content.diagramType} provides no layout report`);
     fs.writeFileSync(layoutReportPath, `${JSON.stringify(layoutReport(), null, 2)}\n`, { flag: 'wx' });
   }
   console.log(outPath);

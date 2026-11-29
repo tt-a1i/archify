@@ -2,12 +2,15 @@
 
 import fs from 'node:fs';
 import { isExplainerHtml, checkExplainerHtml } from '../explainer/check.mjs';
-import { analyzeSvgPath } from '../renderers/shared/svg-path-analysis.mjs';
+import { analyzeSvgPath, isDiagonalSegment, isDirectStraightPath } from '../renderers/shared/svg-path-analysis.mjs';
 import { drawnPathRectClearance, prepareCrossingPath, visibleCrossings } from '../renderers/shared/route-crossings.mjs';
-import { arrowheadTriangle, maskCoversArrowhead } from '../renderers/shared/arrowhead.mjs';
+import { arrowheadMarkerDefinitions, arrowheadTriangle, markerApproach, maskCoversArrowhead } from '../renderers/shared/arrowhead.mjs';
+import { decodeNumericReferences, htmlSvgAttrEntries, isSelfClosingTag, parseAttrs, parseHtmlSvgAttrs, parseSvgLength, svgTagsWithViewports, SVG_TAG_TOKEN } from '../renderers/shared/svg-tags.mjs';
 import { textUnits } from '../renderers/shared/utils.mjs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { sameEntry } from '../renderers/shared/path-semantics.mjs';
 import { collectAmbiguousCorridors, collectArrowheadCollisions, collectBorderRuns, collectLabelCanvasOverflow, collectLabelRouteClearance, collectRouteRhythmIssues, describeLabelCanvasOverflow, formatRect, forwardCollinearAnalysisSegments, minimumLabelRouteClearance, normalizeRoutePoints, polylineSegments, routeBudgetMetrics } from '../renderers/shared/geometry.mjs';
 import {
   DESKTOP_READABILITY_VIEWPORT,
@@ -20,94 +23,13 @@ import {
   projectedNodeTextPx,
 } from '../renderers/shared/desktop-readability.mjs';
 
-const input = process.argv[2];
 const DEFAULT_MAX_CROSSING_PAIR_CHECKS = 50_000;
 const DEFAULT_MAX_CROSSING_SEGMENT_PAIR_CHECKS = 3_000_000;
-const maxCrossingPairChecks = positiveIntegerEnvironment(
-  'ARCHIFY_CHECK_MAX_CROSSING_PAIR_CHECKS',
-  DEFAULT_MAX_CROSSING_PAIR_CHECKS,
-);
-const maxCrossingSegmentPairChecks = positiveIntegerEnvironment(
-  'ARCHIFY_CHECK_MAX_CROSSING_SEGMENT_PAIR_CHECKS',
-  DEFAULT_MAX_CROSSING_SEGMENT_PAIR_CHECKS,
-);
-
-if (!input || input === '-h' || input === '--help') {
-  console.error('Usage: node scripts/check-render-output.mjs <diagram.html>');
-  process.exit(input ? 0 : 2);
-}
-
-const htmlPath = path.resolve(input);
-let html;
-let artifact;
-try {
-  const bytes = fs.readFileSync(htmlPath);
-  html = bytes.toString('utf8');
-  artifact = { sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.byteLength };
-} catch (err) {
-  console.error(JSON.stringify({
-    ok: false,
-    file: htmlPath,
-    checks: [{ name: 'file_readable', ok: false, details: [err.message] }],
-  }, null, 2));
-  process.exit(1);
-}
-
-if (isExplainerHtml(html)) {
-  const result = checkExplainerHtml(html, { file: htmlPath });
-  // Piped stdout is asynchronous on macOS. Exit only after the full receipt
-  // has flushed, and keep the diagram path below from emitting a second one.
-  process.stdout.write(`${JSON.stringify(result, null, 2)}\n`, () => {
-    process.exit(result.ok ? 0 : 1);
-  });
-  await new Promise(() => {});
-}
-
-const checks = [];
-const pathDiagnostics = [];
-const pathAnalyses = new Map();
-let composition = {
-  schemaVersion: 1,
-  profile: 'standard',
-  status: 'pass',
-  summary: { errors: 0, warnings: 0 },
-  metrics: {
-    properCrossings: 0,
-    resolvedCrossovers: 0,
-    ambiguousCorridors: 0,
-    containerBorderRuns: 0,
-    labelRouteClearanceIssues: 0,
-    minLabelRouteClearance: null,
-    labelCanvasOverflowIssues: 0,
-    maxBends: 0,
-    routesOverSuggestedBends: 0,
-    maxStretch: null,
-    routesOverSuggestedStretch: 0,
-    minSegmentPx: null,
-    minInteriorSegmentPx: null,
-    shortSegmentCount: 0,
-    shortEndpointSegmentCount: 0,
-    shortInteriorSegmentCount: 0,
-    microSegmentCount: 0,
-    desktopReadabilityIssues: 0,
-    minProjectedNodeTextPx: null,
-  },
-  suggestedLimits: { bendsPerRelationship: 2, stretch: 1.35, segmentPx: 16, microSegmentPx: 8 },
-  issues: [],
-};
 
 const NON_FINITE_TOKEN = /\b(?:NaN|undefined|Infinity)\b/;
-// Consume comments/CDATA as whole tokens, including any tag-like prose.
-// A quote opens a quoted attribute value only right after '='; anywhere
-// else (for example the apostrophe in data-note=it's) it is literal text,
-// so the tag pattern anchors quoted spans to '=' and lets a lone quote
-// through as an ordinary character.
-const SVG_TAG_TOKEN = /<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[[\s\S]*?(?:\]\]>|$)|<(\/?)([A-Za-z][\w:-]*)(?=[\s/>])(?:=\s*"[^"]*"|=\s*'[^']*'|[^>"']|["'])*>/g;
 const AUTOMATIC_CROSSOVER_UNDERLAY_TAG = /<path\b[^>]*\bdata-graph-role="automatic-crossover-underlay"[^>]*\/>/i;
 const HTML_VOID_ELEMENTS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
 const SVG_HTML_INTEGRATION_POINTS = new Set(['foreignobject', 'desc', 'title']);
-const HTML_ATTRIBUTE = /([A-Za-z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
-const readerContract = readerContractFromHtml(html);
 const NUMERIC_ATTRS = new Set([
   'x', 'y', 'x1', 'y1', 'x2', 'y2', 'dx', 'dy', 'cx', 'cy', 'r', 'rx', 'ry', 'fx', 'fy',
   'fr', 'width', 'height', 'd', 'points', 'pathlength', 'transform', 'viewbox', 'offset',
@@ -127,63 +49,6 @@ const ELEMENT_NUMERIC_ATTRS = new Map([
   ['fepointlight', new Set(['z'])],
   ['fespotlight', new Set(['z'])],
 ]);
-
-function addCheck(name, ok, details = []) {
-  checks.push({ name, ok, details });
-}
-
-// A '/' that ends an unquoted attribute value (for example data-note=value/>)
-// is value text per HTML, not the self-closing flag: parse5 keeps it, and the
-// finite_svg tests document x1="NaN/" for <line x1=NaN/>. A quote inside an
-// unquoted value is literal text too (data-note=it's/>), so a strip-the-quoted-
-// spans shortcut misreads that '/' as the flag. Walk the token with the same
-// value tracking as extractSvgBlocks: the flag is only a '/' that sits outside
-// every attribute value, immediately before the '>'.
-function isSelfClosingTag(token) {
-  let quote = null;
-  let value = 'none'; // 'none' | 'aname' (in attribute name) | 'afterName' (whitespace after a name) | 'pending' (just after '=') | 'unquoted'
-  let slash = false; // the previous char was a '/' outside any attribute value
-  for (let k = 1; k < token.length; k += 1) {
-    const ch = token[k];
-    if (quote !== null) {
-      if (ch === quote) { quote = null; value = 'none'; }
-      slash = false;
-    } else if (ch === '>') {
-      return slash;
-    } else if (value === 'aname') {
-      if (ch === '=') value = 'pending';
-      // Whitespace after a name does not end the attribute: a following '='
-      // still belongs to it (data-note = "a/>b"). Resetting to 'none' here
-      // made '=' start a new attribute, so the quoted '/>' that followed
-      // was read as the self-closing flag and the rest of the root was cut
-      // off. A '/' here can be the self-closing flag when it terminates
-      // the tag name (<svg/>): only a '/' immediately before '>' sets the
-      // flag, so remember it instead of clearing it. A '/' inside an
-      // unquoted value never reaches this branch (it stays 'unquoted'),
-      // and '<svg / >' clears the flag on the space that follows.
-      else if (/[ \t\n\f\r]/.test(ch)) value = 'afterName';
-      else if (ch === '/') value = 'none';
-      slash = ch === '/';
-    } else if (value === 'afterName') {
-      if (ch === '=') value = 'pending';
-      else if (ch === '/') value = 'none';
-      else if (!/[ \t\n\f\r]/.test(ch)) value = 'aname';
-      slash = ch === '/';
-    } else if (value === 'pending') {
-      if (ch === '"' || ch === "'") quote = ch;
-      else if (!/[ \t\n\f\r]/.test(ch)) value = 'unquoted';
-      slash = false;
-    } else if (value === 'unquoted') {
-      if (/[ \t\n\f\r]/.test(ch)) value = 'none';
-      slash = false;
-    } else {
-      if (ch === '=') value = 'aname';
-      else if (!/[ \t\n\f\r/]/.test(ch)) value = 'aname';
-      slash = ch === '/';
-    }
-  }
-  return false;
-}
 
 // The root opener of a block: everything through the first '>' that sits
 // outside a quoted attribute value, walked with the same value tracking as
@@ -382,381 +247,466 @@ function extractSvgBlocks(source) {
   return blocks;
 }
 
-const svgBlocks = extractSvgBlocks(html);
-addCheck('single_svg', svgBlocks.length === 1, [`found ${svgBlocks.length} <svg> block(s)`]);
+export function checkRenderOutputHtml(html, { file = '<memory>', artifact } = {}) {
+  if (isExplainerHtml(html)) return checkExplainerHtml(html, { file, artifact });
 
-if (svgBlocks.length === 1) {
-  const svg = svgBlocks[0];
-  const svgRoot = svgRootTag(svg);
-  const svgAttrs = parseAttrs(svgRoot);
-  const qualityProfile = svgAttrs['data-quality-profile'] || 'standard';
-  const workflowV2 = svgAttrs['data-layout-contract'] === 'readable-v2';
-  const qualityGatesEnforced = svgAttrs['data-quality-gates'] !== 'advisory';
-  const nonFiniteAttrs = collectNonFiniteAttrs(svg);
-  addCheck('finite_svg', nonFiniteAttrs.length === 0, nonFiniteAttrs);
-  const legendStart = svg.indexOf('<!-- Legend -->');
-  const beforeLegend = legendStart >= 0 ? svg.slice(0, legendStart) : svg;
-  const desktopReadability = collectDesktopReadability(svgAttrs, beforeLegend, readerContract);
-  const desktopReadabilityIssue = desktopReadability.issue;
-  // The browser gate measures this later; the geometry is already certain here.
-  const viewportHeightIssue = predictedFixedWidthOverflow({
-    viewBoxWidth: viewBoxSize(svgAttrs)[0],
-    viewBoxHeight: viewBoxSize(svgAttrs)[1],
-    readerFit: svgAttrs['data-reader-fit'] || null,
-    diagramType: svgAttrs['data-diagram-type'] || null,
-  });
-  const architecture = svgAttrs['data-diagram-type'] === 'architecture' || svgAttrs['data-reader-primary-text'] === '14';
-  // Dataflow exports identify their SVG with the stream choreography marker.
-  const dataflow = svgAttrs['data-motion-choreography'] === 'stream';
-  const arrows = collectArrows(beforeLegend, { useActualPoints: workflowV2, architecture, dataflow });
-  const diagonal = arrows.flatMap((arrow) => diagonalStraightSegments(arrow).map((segment) => ({ arrow, ...segment })));
-  addCheck(
-    'orthogonal_arrows',
-    diagonal.length === 0,
-    diagonal.map(({ arrow, segmentIndex }) => `${arrow.kind} ${arrow.index} segment ${segmentIndex + 1}: expected an orthogonal segment or an explicitly authored direct straight route; ${arrow.raw}`),
+  const maxCrossingPairChecks = positiveIntegerEnvironment(
+    'ARCHIFY_CHECK_MAX_CROSSING_PAIR_CHECKS',
+    DEFAULT_MAX_CROSSING_PAIR_CHECKS,
   );
-  const crossingAnalysis = collectRelationshipCrossings(
-    arrows,
-    workflowV2,
-    maxCrossingPairChecks,
-    maxCrossingSegmentPairChecks,
-    architecture,
+  const maxCrossingSegmentPairChecks = positiveIntegerEnvironment(
+    'ARCHIFY_CHECK_MAX_CROSSING_SEGMENT_PAIR_CHECKS',
+    DEFAULT_MAX_CROSSING_SEGMENT_PAIR_CHECKS,
   );
-  const measuredRelationshipCrossings = crossingAnalysis.crossings;
-  const resolvedCrossovers = measuredRelationshipCrossings.filter((hit) => (
-    hit.left.crossoverHalo && hit.right.crossoverHalo
-  ));
-  const relationshipCrossings = measuredRelationshipCrossings.filter((hit) => (
-    !hit.left.crossoverHalo || !hit.right.crossoverHalo
-  ));
-  const compositionFrames = collectCompositionFrames(beforeLegend);
-  const containerBorderRuns = collectBorderRuns({
-    routedRelations: arrows
-      .filter((arrow) => arrow.from && arrow.to && arrow.borderSegments.length)
-      .map((arrow) => ({
-        relation: arrow,
-        relationIndex: arrow.index,
-        segments: arrow.borderSegments,
-      })),
-    frames: compositionFrames,
-  });
-  const routedRelationships = arrows
-    .filter((arrow) => arrow.from && arrow.to && arrow.routeSubpaths.some(points => points.length > 1))
-    .map((arrow) => ({ relation: arrow, relationIndex: arrow.index, points: arrow.routePoints }));
-  const nodeRects = svgAttrs.transform ? [] : collectUntransformedNodeRects(beforeLegend);
-  const routeMetrics = subpathBudgetMetrics(routedRelationships);
-  // Architecture marks only one of its two Reader fits with its type.
-  const crowdedSides = architecture ? crowdedNodeSides(arrows, nodeRects) : [];
-  const routeRhythmIssues = subpathRhythmIssues(routedRelationships);
-  const ambiguousCorridors = subpathCorridors({
-    routedRelations: routedRelationships,
-    includeSharedEndpoints: (left, right) => workflowV2 || (left.independentPorts && right.independentPorts),
-    allowShortWorkflowTrunks: workflowV2,
-    includeSharedEndpointCounterflow: (left, right) => left.automaticWorkflowRoute && right.automaticWorkflowRoute,
-  });
-  const arrowheadCollisions = collectArrowheadCollisions({
-    routedRelations: routedRelationships.filter((entry) => workflowV2 || entry.relation.independentPorts)
-      .flatMap(entry => routeParts(entry).filter(part => part.targetEndpoint)),
-    allowShortWorkflowTrunks: workflowV2,
-  });
-  const cardinalityPorts = svgAttrs['data-erd-ui'] ? coincidentCardinalityPorts(arrows) : [];
-  const relationshipLabels = collectRelationshipLabelMasks(beforeLegend, arrows);
-  const labelArrowheadMasks = architecture ? collectLabelArrowheadMasks(relationshipLabels, arrows, beforeLegend) : [];
-  const labelOwnership = architecture ? collectLabelOwnership(relationshipLabels, arrows) : [];
-  const leadingSpace = collectArchitectureLeadingSpace({
-    svgAttrs, fragment: beforeLegend, nodeRects, frames: compositionFrames,
-    arrows, labels: relationshipLabels,
-  });
-  const sequenceColumnSpace = collectSequenceColumnSpace({ svgAttrs, fragment: beforeLegend, nodeRects, arrows });
-  const sequenceNoteBorders = collectSequenceNoteBorders({ svgAttrs, fragment: beforeLegend, frames: compositionFrames, arrows });
-  const labelClearanceThreshold = qualityProfile === 'showcase' ? 4 : 2;
-  const labelRouteMeasurements = subpathLabelClearance({
-    labels: relationshipLabels,
-    routedRelations: arrows.map((arrow) => ({ relation: arrow, relationIndex: arrow.index, points: arrow.routePoints })),
-    threshold: Number.MAX_VALUE,
-  });
-  const labelRouteClearance = subpathLabelClearance({
-    labels: relationshipLabels,
-    routedRelations: arrows.map((arrow) => ({ relation: arrow, relationIndex: arrow.index, points: arrow.routePoints })),
-    threshold: labelClearanceThreshold,
-  });
-  // The renderers bound their own label rects, but `check` also re-measures an
-  // artifact it did not produce; see collectLabelCanvasOverflow in
-  // shared/geometry.mjs.
-  const labelCanvasOverflow = collectLabelCanvasOverflow({
-    labels: relationshipLabels,
-    viewBox: viewBoxRect(svgAttrs),
-  });
-  const crossingIsError = qualityProfile === 'showcase';
-  const corridorIsError = qualityProfile === 'showcase';
-  const rhythmIsError = qualityProfile === 'showcase';
-  const labelClearanceIsError = qualityProfile === 'showcase';
-  const labelContainmentIsError = qualityProfile === 'showcase';
-  const desktopReadabilityIsError = qualityProfile === 'showcase';
-  // Certain geometry, but new: surface it as evidence first (CONTRIBUTING.md#product-and-compatibility-contracts).
-  const viewportHeightIsError = false;
-  const compositionErrors = (crossingAnalysis.exhausted ? 1 : 0)
-    + (qualityGatesEnforced ? containerBorderRuns.length : 0)
-    + (crossingIsError ? relationshipCrossings.length : 0)
-    + (corridorIsError ? ambiguousCorridors.length + arrowheadCollisions.length : 0)
-    + (labelClearanceIsError ? labelRouteClearance.length : 0)
-    + (labelContainmentIsError ? labelCanvasOverflow.length : 0)
-    + (rhythmIsError ? routeRhythmIssues.length : 0)
-    + (desktopReadabilityIsError && desktopReadabilityIssue ? 1 : 0)
-    + (viewportHeightIsError && viewportHeightIssue ? 1 : 0);
-  const compositionWarnings = (qualityGatesEnforced ? 0 : containerBorderRuns.length)
-    + (crossingIsError ? 0 : relationshipCrossings.length)
-    + (corridorIsError ? 0 : ambiguousCorridors.length + arrowheadCollisions.length)
-    + (labelClearanceIsError ? 0 : labelRouteClearance.length)
-    + (labelContainmentIsError ? 0 : labelCanvasOverflow.length)
-    + (rhythmIsError ? 0 : routeRhythmIssues.length)
-    + (desktopReadabilityIsError || !desktopReadabilityIssue ? 0 : 1)
-    + (viewportHeightIsError || !viewportHeightIssue ? 0 : 1);
-  composition = {
+
+  const checks = [];
+  const pathDiagnostics = [];
+  const pathAnalyses = new Map();
+  let composition = {
     schemaVersion: 1,
-    profile: qualityProfile,
-    status: compositionErrors ? 'fail' : 'pass',
-    summary: {
-      errors: compositionErrors,
-      warnings: compositionWarnings,
-    },
+    profile: 'standard',
+    status: 'pass',
+    summary: { errors: 0, warnings: 0 },
     metrics: {
-      properCrossings: relationshipCrossings.length,
-      resolvedCrossovers: resolvedCrossovers.length,
-      ambiguousCorridors: ambiguousCorridors.length,
-      arrowheadCollisions: arrowheadCollisions.length,
-      ...(cardinalityPorts.length ? { coincidentCardinalityPorts: cardinalityPorts.length } : {}),
-      containerBorderRuns: containerBorderRuns.length,
-      labelRouteClearanceIssues: labelRouteClearance.length,
-      labelCanvasOverflowIssues: labelCanvasOverflow.length,
-      minLabelRouteClearance: minimumLabelRouteClearance(labelRouteMeasurements),
-      desktopReadabilityIssues: desktopReadabilityIssue ? 1 : 0,
-      viewportHeightIssues: viewportHeightIssue ? 1 : 0,
-      minProjectedNodeTextPx: desktopReadability.evidence.minimumProjectedTextPx,
-      ...roundedRouteMetrics(routeMetrics),
+      properCrossings: 0,
+      resolvedCrossovers: 0,
+      ambiguousCorridors: 0,
+      containerBorderRuns: 0,
+      labelRouteClearanceIssues: 0,
+      minLabelRouteClearance: null,
+      labelCanvasOverflowIssues: 0,
+      maxBends: 0,
+      routesOverSuggestedBends: 0,
+      maxStretch: null,
+      routesOverSuggestedStretch: 0,
+      minSegmentPx: null,
+      minInteriorSegmentPx: null,
+      shortSegmentCount: 0,
+      shortEndpointSegmentCount: 0,
+      shortInteriorSegmentCount: 0,
+      microSegmentCount: 0,
+      desktopReadabilityIssues: 0,
+      minProjectedNodeTextPx: null,
     },
     suggestedLimits: { bendsPerRelationship: 2, stretch: 1.35, segmentPx: 16, microSegmentPx: 8 },
-    // Perceptual review needs the affected relationships, not just a total.
-    // These are review evidence, not new pass/fail thresholds: a short, clear
-    // crossover can be preferable to a long crossing-free detour.
-    routeReview: {
-      crossings: resolvedCrossovers.map((hit) => {
-        const shared = [hit.left.from, hit.left.to].find((id) => id && (id === hit.right.from || id === hit.right.to));
-        return {
-          left: relationshipRecord(hit.left),
-          right: relationshipRecord(hit.right),
-          point: hit.point,
-          ...(shared ? { sharedNode: shared } : {}),
-        };
-      }),
-      ...(crowdedSides.length ? { crowdedSides } : {}),
-      ...(cardinalityPorts.length ? { coincidentCardinalityPorts: cardinalityPorts } : {}),
-      detours: routedRelationships.flatMap((entry) => {
-        const metrics = subpathBudgetMetrics([entry]);
-        const blockers = directCorridorBlockers(entry.relation, nodeRects);
-        return metrics.routesOverSuggestedBends || metrics.routesOverSuggestedStretch ? [{
-          relationship: relationshipRecord(entry.relation),
-          bends: metrics.maxBends,
-          stretch: metrics.maxStretch == null ? null : Math.round(metrics.maxStretch * 1000) / 1000,
-          ...(blockers.length ? { directCorridorBlockers: blockers } : {}),
-        }] : [];
-      }),
-    },
-    leadingSpace,
-    ...(sequenceColumnSpace ? { sequenceColumnSpace } : {}),
-    ...(sequenceNoteBorders.length ? { sequenceNoteBorders } : {}),
-    desktopReadability: desktopReadability.evidence,
-    issues: [
-      ...labelArrowheadMasks,
-      ...labelOwnership,
-      ...containerBorderRuns.map((hit) => ({
-        severity: qualityGatesEnforced ? 'error' : 'warning',
-        code: 'composition/container-border-run',
-        relationship: relationshipRecord(hit.relation),
-        frame: frameRecord(hit.frame),
-        side: hit.side,
-        segmentIndex: hit.segmentIndex,
-        overlapLength: Math.round(hit.overlapLength * 10) / 10,
-        from: hit.overlapStart.map((value) => Math.round(value * 10) / 10),
-        to: hit.overlapEnd.map((value) => Math.round(value * 10) / 10),
-      })),
-      ...labelRouteClearance.map((hit) => ({
-        severity: labelClearanceIsError ? 'error' : 'warning',
-        code: 'composition/label-route-clearance',
-        label: hit.label?.label || hit.labelRelation?.label || '',
-        labelRelationship: relationshipRecord(hit.labelRelation),
-        otherRelationship: relationshipRecord(hit.otherRelation),
-        segmentIndex: hit.segmentIndex,
-        labelRect: roundedRect(hit.rect),
-        clearance: Math.round(hit.clearance * 10) / 10,
-        intersectionLength: Math.round((hit.intersectionLength || 0) * 10) / 10,
-        threshold: hit.threshold,
-        from: hit.start.map((value) => Math.round(value * 10) / 10),
-        to: hit.end.map((value) => Math.round(value * 10) / 10),
-      })),
-      ...labelCanvasOverflow.map((hit) => {
-        const label = hit.label?.label || hit.relation?.label || '';
-        return {
-          severity: labelContainmentIsError ? 'error' : 'warning',
-          code: 'composition/label-canvas-containment',
-          label,
-          relationship: relationshipRecord(hit.relation),
-          labelRect: roundedRect(hit.rect),
-          viewBox: hit.viewBox,
-          viewBoxOrigin: hit.viewBoxOrigin,
-          overflowPx: hit.overflowPx,
-          detail: `[composition/label-canvas-containment] ${qualityProfile} label "${label}" on ${relationshipName(hit.relation)} extends past the ${describeLabelCanvasOverflow(hit)} (label rect ${formatRect(hit.rect)}; viewBox ${hit.viewBox[0]}x${hit.viewBox[1]}${hit.viewBoxOrigin.some(Boolean) ? ` at ${hit.viewBoxOrigin[0]},${hit.viewBoxOrigin[1]}` : ''}) — use renderer-supported label controls (shorten the label or reorder participants for sequence; otherwise labelAt, labelDx, labelDy, or labelSegment), or enlarge meta.viewBox.`,
-        };
-      }),
-      ...relationshipCrossings.map((hit) => ({
-        severity: crossingIsError ? 'error' : 'warning',
-        code: 'composition/proper-crossing',
-        relationship: relationshipRecord(hit.left),
-        otherRelationship: relationshipRecord(hit.right),
-        point: hit.point.map((value) => Math.round(value * 10) / 10),
-      })),
-      ...(crossingAnalysis.exhausted ? [{
-        severity: 'error',
-        code: 'composition/crossing-analysis-budget',
-        attemptedPairs: crossingAnalysis.attemptedPairs,
-        attemptedSegmentPairs: crossingAnalysis.attemptedSegmentPairs,
-        pairLimit: maxCrossingPairChecks,
-        segmentPairLimit: maxCrossingSegmentPairChecks,
-        exhaustedBudget: crossingAnalysis.exhaustedBudget,
-        detail: crossingBudgetDetail(crossingAnalysis),
-        supportedFixes: crossingBudgetFixes(crossingAnalysis),
-      }] : []),
-      ...ambiguousCorridors.map((hit) => ({
-        severity: corridorIsError ? 'error' : 'warning',
-        code: 'composition/ambiguous-corridor',
-        relationship: relationshipRecord(hit.left.relation),
-        otherRelationship: relationshipRecord(hit.right.relation),
-        segmentIndex: hit.leftSegment,
-        otherSegmentIndex: hit.rightSegment,
-        overlapLength: Math.round(hit.overlapLength * 10) / 10,
-        from: hit.overlapStart.map((value) => Math.round(value * 10) / 10),
-        to: hit.overlapEnd.map((value) => Math.round(value * 10) / 10),
-      })),
-      ...arrowheadCollisions.map((hit) => ({
-        severity: corridorIsError ? 'error' : 'warning',
-        code: 'composition/arrowhead-collision',
-        relationship: relationshipRecord(hit.left.relation),
-        otherRelationship: relationshipRecord(hit.right.relation),
-        distancePx: hit.distance,
-        minimumPx: hit.minimum,
-        endpoints: [hit.left.tip, hit.right.tip],
-      })),
-      ...routeRhythmIssues.map((hit) => ({
-        severity: rhythmIsError ? 'error' : 'warning',
-        code: hit.code,
-        relationship: relationshipRecord(hit.relation),
-        segmentIndex: hit.segmentIndex,
-        position: hit.position,
-        length: Math.round(hit.length * 10) / 10,
-        from: hit.start.map((value) => Math.round(value * 10) / 10),
-        to: hit.end.map((value) => Math.round(value * 10) / 10),
-      })),
-      ...(desktopReadabilityIssue ? [{
-        severity: desktopReadabilityIsError ? 'error' : 'warning',
-        code: 'composition/desktop-readability',
-        ...(desktopReadabilityIssue.nodeId ? { nodeId: desktopReadabilityIssue.nodeId } : {}),
-        owner: desktopReadabilityIssue.owner,
-        viewportWidth: DESKTOP_READABILITY_VIEWPORT.width,
-        viewportHeight: DESKTOP_READABILITY_VIEWPORT.height,
-        availableDiagramWidth: desktopReadability.evidence.availableDiagramWidth,
-        budgetBasis: desktopReadability.evidence.budgetBasis,
-        readerContract: desktopReadability.evidence.readerContract,
-        requestedTargetPx: desktopReadability.evidence.requestedTargetPx,
-        requestedTargetMet: desktopReadability.evidence.requestedTargetMet,
-        budgetLimit: desktopReadability.evidence.limit,
-        viewBoxWidth: desktopReadabilityIssue.viewBoxWidth,
-        scale: desktopReadabilityIssue.scale,
-        text: desktopReadabilityIssue.text,
-        detail: desktopReadabilityIssue.detail,
-        sourceFontPx: desktopReadabilityIssue.sourceFontPx,
-        projectedFontPx: desktopReadabilityIssue.projectedFontPx,
-        minimumProjectedFontPx: MIN_PROJECTED_NODE_TEXT_PX,
-      }] : []),
-      ...(viewportHeightIssue ? [{
-        severity: viewportHeightIsError ? 'error' : 'warning',
-        code: 'composition/viewport-height',
-        readerFit: svgAttrs['data-reader-fit'] || null,
-        viewBoxWidth: viewBoxSize(svgAttrs)[0],
-        viewBoxHeight: viewBoxSize(svgAttrs)[1],
-        ...viewportHeightIssue,
-        detail: `[composition/viewport-height] ${describeFixedWidthOverflow({ ...viewportHeightIssue, viewBoxWidth: viewBoxSize(svgAttrs)[0], viewBoxHeight: viewBoxSize(svgAttrs)[1] })}`,
-      }] : []),
-    ],
+    issues: [],
   };
-  addCheck(
-    'label_route_clearance',
-    !labelClearanceIsError || labelRouteClearance.length === 0,
-    labelRouteClearance.map((hit) => (
-      `[composition/label-route-clearance] ${qualityProfile} label "${hit.label?.label || hit.labelRelation?.label || ''}" on ${relationshipName(hit.labelRelation)} is ${Math.round(hit.clearance * 10) / 10}px from ${relationshipName(hit.otherRelation)} segment ${hit.segmentIndex} [${formatPoint(hit.start)}] -> [${formatPoint(hit.end)}]${hit.intersectionLength > 0 ? ` with ${Math.round(hit.intersectionLength * 10) / 10}px hidden by the mask` : ''} (minimum ${hit.threshold}px) — use renderer-supported label controls (message y for sequence; otherwise labelAt, labelDx, labelDy, or labelSegment), or adjust the other relationship route/via/channel.`
-    )),
-  );
-  addCheck(
-    'relationship_crossings',
-    !crossingAnalysis.exhausted && (!crossingIsError || relationshipCrossings.length === 0),
-    [...relationshipCrossings.map((hit) => (
-      `[composition/proper-crossing] ${qualityProfile} ${relationshipName(hit.left)} crosses ${relationshipName(hit.right)} at [${formatPoint(hit.point)}]`
-    )), ...(crossingAnalysis.exhausted ? [`[composition/crossing-analysis-budget] ${crossingBudgetDetail(crossingAnalysis)}`] : [])],
-  );
-  addCheck(
-    'relationship_corridors',
-    !corridorIsError || ambiguousCorridors.length + arrowheadCollisions.length === 0,
-    [...ambiguousCorridors.map((hit) => (
-      `[composition/ambiguous-corridor] ${qualityProfile} ${relationshipName(hit.left.relation)} shares a ${Math.round(hit.overlapLength * 10) / 10}px corridor with ${relationshipName(hit.right.relation)} at [${formatPoint(hit.overlapStart)}] -> [${formatPoint(hit.overlapEnd)}]`
-    )), ...arrowheadCollisions.map((hit) => (
-      `[composition/arrowhead-collision] ${qualityProfile} ${relationshipName(hit.left.relation)} and ${relationshipName(hit.right.relation)} have incoming arrowheads ${hit.distance}px apart (minimum ${hit.minimum}px) — enlarge or reposition the destination, or choose separate toSide ports.`
-    ))],
-  );
-  addCheck(
-    'container_border_runs',
-    !qualityGatesEnforced || containerBorderRuns.length === 0,
-    containerBorderRuns.map((hit) => (
-      `[composition/container-border-run] ${relationshipName(hit.relation)} follows ${frameName(hit.frame)} ${hit.side} border for ${Math.round(hit.overlapLength * 10) / 10}px on segment ${hit.segmentIndex} [${formatPoint(hit.overlapStart)}] -> [${formatPoint(hit.overlapEnd)}]`
-    )),
-  );
-  addCheck(
-    'route_rhythm',
-    !rhythmIsError || routeRhythmIssues.length === 0,
-    routeRhythmIssues.map((hit) => (
-      `[${hit.code}] ${qualityProfile} ${relationshipName(hit.relation)} has a ${Math.round(hit.length * 10) / 10}px ${hit.position} segment ${hit.segmentIndex} [${formatPoint(hit.start)}] -> [${formatPoint(hit.end)}]`
-    )),
-  );
 
-  if (legendStart >= 0) {
-    const legendFragment = svg.slice(legendStart);
-    const legendBoxes = collectLegendBoxes(legendFragment);
-    const collisions = collectLegendCollisions(arrows, legendBoxes);
-    addCheck(
-      'legend_clearance',
-      collisions.length === 0,
-      collisions.map((hit) => `${hit.arrow.kind} ${hit.arrow.index} crosses legend ${hit.box.label}`),
-    );
-  } else {
-    addCheck('legend_clearance', true, ['no legend marker found']);
+  const readerContract = readerContractFromHtml(html);
+
+  function addCheck(name, ok, details = []) {
+    checks.push({ name, ok, details });
   }
+
+  function inspectedPath(attrs, offset, pathIndex, role) {
+    if (pathAnalyses.has(offset)) return pathAnalyses.get(offset);
+    const result = analyzeSvgPath(decodeNumericReferences(attrs.d || ''));
+    if (result.ok) {
+      pathAnalyses.set(offset, result);
+      return result;
+    }
+    const { code, ...evidence } = result.error;
+    const id = attrs.id || attrs['data-edge-id'] || attrs['data-composition-frame-id'];
+    pathDiagnostics.push({
+      code,
+      severity: 'error',
+      message: `${role} path ${pathIndex}${id ? ` (${id})` : ''}: ${evidence.reason} at d offset ${evidence.tokenOffset}.`,
+      subject: { role, pathIndex, ...(id ? { id } : {}) },
+      evidence,
+      supportedFixes: [code === 'artifact/svg-path-unsupported'
+        ? 'regenerate the inspected relationship or frame using M/L/H/V/Q/Z commands'
+        : 'correct the path data at the reported offset or regenerate it from the original diagram'],
+    });
+    const invalid = { ok: false, subpaths: [] };
+    pathAnalyses.set(offset, invalid);
+    return invalid;
+  }
+
+  const svgBlocks = extractSvgBlocks(html);
+  addCheck('single_svg', svgBlocks.length === 1, [`found ${svgBlocks.length} <svg> block(s)`]);
+
+  if (svgBlocks.length === 1) {
+    const svg = svgBlocks[0];
+    const svgRoot = svgRootTag(svg);
+    const svgAttrs = parseHtmlSvgAttrs(svgRoot);
+    const qualityProfile = svgAttrs['data-quality-profile'] || 'standard';
+    const workflowV2 = svgAttrs['data-layout-contract'] === 'readable-v2';
+    const qualityGatesEnforced = svgAttrs['data-quality-gates'] !== 'advisory';
+    const nonFiniteAttrs = collectNonFiniteAttrs(svg);
+    addCheck('finite_svg', nonFiniteAttrs.length === 0, nonFiniteAttrs);
+    const legendStart = svg.indexOf('<!-- Legend -->');
+    const beforeLegend = legendStart >= 0 ? svg.slice(0, legendStart) : svg;
+    const desktopReadability = collectDesktopReadability(svgAttrs, beforeLegend, readerContract);
+    const desktopReadabilityIssue = desktopReadability.issue;
+    // The browser gate measures this later; the geometry is already certain here.
+    const viewportHeightIssue = predictedFixedWidthOverflow({
+      viewBoxWidth: viewBoxSize(svgAttrs)[0],
+      viewBoxHeight: viewBoxSize(svgAttrs)[1],
+      readerFit: svgAttrs['data-reader-fit'] || null,
+      diagramType: svgAttrs['data-diagram-type'] || null,
+    });
+    const architecture = svgAttrs['data-diagram-type'] === 'architecture' || svgAttrs['data-reader-primary-text'] === '14';
+    // Dataflow exports identify their SVG with the stream choreography marker.
+    const dataflow = svgAttrs['data-motion-choreography'] === 'stream';
+    const arrows = collectArrows(beforeLegend, {
+      useActualPoints: workflowV2, architecture, dataflow, inspectedPath,
+    });
+    const diagonal = arrows.flatMap((arrow) => diagonalStraightSegments(arrow).map((segment) => ({ arrow, ...segment })));
+    addCheck(
+      'orthogonal_arrows',
+      diagonal.length === 0,
+      diagonal.map(({ arrow, segmentIndex }) => `${arrow.kind} ${arrow.index} segment ${segmentIndex + 1}: expected an orthogonal segment or an explicitly authored direct straight route; ${arrow.raw}`),
+    );
+    const crossingAnalysis = collectRelationshipCrossings(
+      arrows,
+      workflowV2,
+      maxCrossingPairChecks,
+      maxCrossingSegmentPairChecks,
+      architecture,
+    );
+    const crossingBudgetFailure = crossingAnalysis.exhausted
+      ? crossingBudgetDetail(crossingAnalysis, maxCrossingPairChecks, maxCrossingSegmentPairChecks)
+      : null;
+    const measuredRelationshipCrossings = crossingAnalysis.crossings;
+    const resolvedCrossovers = measuredRelationshipCrossings.filter((hit) => (
+      hit.left.crossoverHalo && hit.right.crossoverHalo
+    ));
+    const relationshipCrossings = measuredRelationshipCrossings.filter((hit) => (
+      !hit.left.crossoverHalo || !hit.right.crossoverHalo
+    ));
+    const compositionFrames = collectCompositionFrames(beforeLegend, inspectedPath);
+    const containerBorderRuns = collectBorderRuns({
+      routedRelations: arrows
+        .filter((arrow) => arrow.from && arrow.to && arrow.borderSegments.length)
+        .map((arrow) => ({
+          relation: arrow,
+          relationIndex: arrow.index,
+          segments: arrow.borderSegments,
+        })),
+      frames: compositionFrames,
+    });
+    const routedRelationships = arrows
+      .filter((arrow) => arrow.from && arrow.to && arrow.routeSubpaths.some(points => points.length > 1))
+      .map((arrow) => ({ relation: arrow, relationIndex: arrow.index, points: arrow.routePoints }));
+    const nodeRects = svgAttrs.transform ? [] : collectUntransformedNodeRects(beforeLegend);
+    const routeMetrics = subpathBudgetMetrics(routedRelationships);
+    // Architecture marks only one of its two Reader fits with its type.
+    const crowdedSides = architecture ? crowdedNodeSides(arrows, nodeRects) : [];
+    const routeRhythmIssues = subpathRhythmIssues(routedRelationships);
+    const ambiguousCorridors = subpathCorridors({
+      routedRelations: routedRelationships,
+      includeSharedEndpoints: (left, right) => workflowV2 || (left.independentPorts && right.independentPorts),
+      allowShortWorkflowTrunks: workflowV2,
+      includeSharedEndpointCounterflow: (left, right) => left.automaticWorkflowRoute && right.automaticWorkflowRoute,
+    });
+    const arrowheadCollisions = collectArrowheadCollisions({
+      routedRelations: routedRelationships.filter((entry) => workflowV2 || entry.relation.independentPorts)
+        .flatMap(entry => routeParts(entry).filter(part => part.targetEndpoint)),
+      allowShortWorkflowTrunks: workflowV2,
+    });
+    const cardinalityPorts = svgAttrs['data-erd-ui'] ? coincidentCardinalityPorts(arrows) : [];
+    const relationshipLabels = collectRelationshipLabelMasks(beforeLegend, arrows);
+    const labelArrowheadMasks = architecture ? collectLabelArrowheadMasks(relationshipLabels, arrows, svg) : [];
+    const labelOwnership = architecture ? collectLabelOwnership(relationshipLabels, arrows) : [];
+    const leadingSpace = collectArchitectureLeadingSpace({
+      svgAttrs, fragment: beforeLegend, nodeRects, frames: compositionFrames,
+      arrows, labels: relationshipLabels,
+    });
+    const sequenceColumnSpace = collectSequenceColumnSpace({ svgAttrs, fragment: beforeLegend, nodeRects, arrows });
+    const sequenceNoteBorders = collectSequenceNoteBorders({ svgAttrs, fragment: beforeLegend, frames: compositionFrames, arrows });
+    const labelClearanceThreshold = qualityProfile === 'showcase' ? 4 : 2;
+    const labelRouteMeasurements = subpathLabelClearance({
+      labels: relationshipLabels,
+      routedRelations: arrows.map((arrow) => ({ relation: arrow, relationIndex: arrow.index, points: arrow.routePoints })),
+      threshold: Number.MAX_VALUE,
+    });
+    const labelRouteClearance = subpathLabelClearance({
+      labels: relationshipLabels,
+      routedRelations: arrows.map((arrow) => ({ relation: arrow, relationIndex: arrow.index, points: arrow.routePoints })),
+      threshold: labelClearanceThreshold,
+    });
+    // The renderers bound their own label rects, but `check` also re-measures an
+    // artifact it did not produce; see collectLabelCanvasOverflow in
+    // shared/geometry.mjs.
+    const labelCanvasOverflow = collectLabelCanvasOverflow({
+      labels: relationshipLabels,
+      viewBox: viewBoxRect(svgAttrs),
+    });
+    const crossingIsError = qualityProfile === 'showcase';
+    const corridorIsError = qualityProfile === 'showcase';
+    const rhythmIsError = qualityProfile === 'showcase';
+    const labelClearanceIsError = qualityProfile === 'showcase';
+    const labelContainmentIsError = qualityProfile === 'showcase';
+    const desktopReadabilityIsError = qualityProfile === 'showcase';
+    // Certain geometry, but new: surface it as evidence first (CONTRIBUTING.md#product-and-compatibility-contracts).
+    const viewportHeightIsError = false;
+    const compositionErrors = (crossingAnalysis.exhausted ? 1 : 0)
+      + (qualityGatesEnforced ? containerBorderRuns.length : 0)
+      + (crossingIsError ? relationshipCrossings.length : 0)
+      + (corridorIsError ? ambiguousCorridors.length + arrowheadCollisions.length : 0)
+      + (labelClearanceIsError ? labelRouteClearance.length : 0)
+      + (labelContainmentIsError ? labelCanvasOverflow.length : 0)
+      + (rhythmIsError ? routeRhythmIssues.length : 0)
+      + (desktopReadabilityIsError && desktopReadabilityIssue ? 1 : 0)
+      + (viewportHeightIsError && viewportHeightIssue ? 1 : 0);
+    const compositionWarnings = (qualityGatesEnforced ? 0 : containerBorderRuns.length)
+      + (crossingIsError ? 0 : relationshipCrossings.length)
+      + (corridorIsError ? 0 : ambiguousCorridors.length + arrowheadCollisions.length)
+      + (labelClearanceIsError ? 0 : labelRouteClearance.length)
+      + (labelContainmentIsError ? 0 : labelCanvasOverflow.length)
+      + (rhythmIsError ? 0 : routeRhythmIssues.length)
+      + (desktopReadabilityIsError || !desktopReadabilityIssue ? 0 : 1)
+      + (viewportHeightIsError || !viewportHeightIssue ? 0 : 1);
+    composition = {
+      schemaVersion: 1,
+      profile: qualityProfile,
+      status: compositionErrors ? 'fail' : 'pass',
+      summary: {
+        errors: compositionErrors,
+        warnings: compositionWarnings,
+      },
+      metrics: {
+        properCrossings: relationshipCrossings.length,
+        resolvedCrossovers: resolvedCrossovers.length,
+        ambiguousCorridors: ambiguousCorridors.length,
+        arrowheadCollisions: arrowheadCollisions.length,
+        ...(cardinalityPorts.length ? { coincidentCardinalityPorts: cardinalityPorts.length } : {}),
+        containerBorderRuns: containerBorderRuns.length,
+        labelRouteClearanceIssues: labelRouteClearance.length,
+        labelCanvasOverflowIssues: labelCanvasOverflow.length,
+        minLabelRouteClearance: minimumLabelRouteClearance(labelRouteMeasurements),
+        desktopReadabilityIssues: desktopReadabilityIssue ? 1 : 0,
+        viewportHeightIssues: viewportHeightIssue ? 1 : 0,
+        minProjectedNodeTextPx: desktopReadability.evidence.minimumProjectedTextPx,
+        ...roundedRouteMetrics(routeMetrics),
+      },
+      suggestedLimits: { bendsPerRelationship: 2, stretch: 1.35, segmentPx: 16, microSegmentPx: 8 },
+      // Perceptual review needs the affected relationships, not just a total.
+      // These are review evidence, not new pass/fail thresholds: a short, clear
+      // crossover can be preferable to a long crossing-free detour.
+      routeReview: {
+        crossings: resolvedCrossovers.map((hit) => {
+          const shared = [hit.left.from, hit.left.to].find((id) => id && (id === hit.right.from || id === hit.right.to));
+          return {
+            left: relationshipRecord(hit.left),
+            right: relationshipRecord(hit.right),
+            point: hit.point,
+            ...(shared ? { sharedNode: shared } : {}),
+          };
+        }),
+        ...(crowdedSides.length ? { crowdedSides } : {}),
+        ...(cardinalityPorts.length ? { coincidentCardinalityPorts: cardinalityPorts } : {}),
+        detours: routedRelationships.flatMap((entry) => {
+          const metrics = subpathBudgetMetrics([entry]);
+          const blockers = directCorridorBlockers(entry.relation, nodeRects);
+          return metrics.routesOverSuggestedBends || metrics.routesOverSuggestedStretch ? [{
+            relationship: relationshipRecord(entry.relation),
+            bends: metrics.maxBends,
+            stretch: metrics.maxStretch == null ? null : Math.round(metrics.maxStretch * 1000) / 1000,
+            ...(blockers.length ? { directCorridorBlockers: blockers } : {}),
+          }] : [];
+        }),
+      },
+      leadingSpace,
+      ...(sequenceColumnSpace ? { sequenceColumnSpace } : {}),
+      ...(sequenceNoteBorders.length ? { sequenceNoteBorders } : {}),
+      desktopReadability: desktopReadability.evidence,
+      issues: [
+        ...labelArrowheadMasks,
+        ...labelOwnership,
+        ...containerBorderRuns.map((hit) => ({
+          severity: qualityGatesEnforced ? 'error' : 'warning',
+          code: 'composition/container-border-run',
+          relationship: relationshipRecord(hit.relation),
+          frame: frameRecord(hit.frame),
+          side: hit.side,
+          segmentIndex: hit.segmentIndex,
+          overlapLength: Math.round(hit.overlapLength * 10) / 10,
+          from: hit.overlapStart.map((value) => Math.round(value * 10) / 10),
+          to: hit.overlapEnd.map((value) => Math.round(value * 10) / 10),
+        })),
+        ...labelRouteClearance.map((hit) => ({
+          severity: labelClearanceIsError ? 'error' : 'warning',
+          code: 'composition/label-route-clearance',
+          label: hit.label?.label || hit.labelRelation?.label || '',
+          labelRelationship: relationshipRecord(hit.labelRelation),
+          otherRelationship: relationshipRecord(hit.otherRelation),
+          segmentIndex: hit.segmentIndex,
+          labelRect: roundedRect(hit.rect),
+          clearance: Math.round(hit.clearance * 10) / 10,
+          intersectionLength: Math.round((hit.intersectionLength || 0) * 10) / 10,
+          threshold: hit.threshold,
+          from: hit.start.map((value) => Math.round(value * 10) / 10),
+          to: hit.end.map((value) => Math.round(value * 10) / 10),
+        })),
+        ...labelCanvasOverflow.map((hit) => {
+          const label = hit.label?.label || hit.relation?.label || '';
+          return {
+            severity: labelContainmentIsError ? 'error' : 'warning',
+            code: 'composition/label-canvas-containment',
+            label,
+            relationship: relationshipRecord(hit.relation),
+            labelRect: roundedRect(hit.rect),
+            viewBox: hit.viewBox,
+            viewBoxOrigin: hit.viewBoxOrigin,
+            overflowPx: hit.overflowPx,
+            detail: `[composition/label-canvas-containment] ${qualityProfile} label "${label}" on ${relationshipName(hit.relation)} extends past the ${describeLabelCanvasOverflow(hit)} (label rect ${formatRect(hit.rect)}; viewBox ${hit.viewBox[0]}x${hit.viewBox[1]}${hit.viewBoxOrigin.some(Boolean) ? ` at ${hit.viewBoxOrigin[0]},${hit.viewBoxOrigin[1]}` : ''}) — use renderer-supported label controls (shorten the label or reorder participants for sequence; otherwise labelAt, labelDx, labelDy, or labelSegment), or enlarge meta.viewBox.`,
+          };
+        }),
+        ...relationshipCrossings.map((hit) => ({
+          severity: crossingIsError ? 'error' : 'warning',
+          code: 'composition/proper-crossing',
+          relationship: relationshipRecord(hit.left),
+          otherRelationship: relationshipRecord(hit.right),
+          point: hit.point.map((value) => Math.round(value * 10) / 10),
+        })),
+        ...(crossingAnalysis.exhausted ? [{
+          severity: 'error',
+          code: 'composition/crossing-analysis-budget',
+          attemptedPairs: crossingAnalysis.attemptedPairs,
+          attemptedSegmentPairs: crossingAnalysis.attemptedSegmentPairs,
+          pairLimit: maxCrossingPairChecks,
+          segmentPairLimit: maxCrossingSegmentPairChecks,
+          exhaustedBudget: crossingAnalysis.exhaustedBudget,
+          detail: crossingBudgetFailure,
+          supportedFixes: crossingBudgetFixes(crossingAnalysis),
+        }] : []),
+        ...ambiguousCorridors.map((hit) => ({
+          severity: corridorIsError ? 'error' : 'warning',
+          code: 'composition/ambiguous-corridor',
+          relationship: relationshipRecord(hit.left.relation),
+          otherRelationship: relationshipRecord(hit.right.relation),
+          segmentIndex: hit.leftSegment,
+          otherSegmentIndex: hit.rightSegment,
+          overlapLength: Math.round(hit.overlapLength * 10) / 10,
+          from: hit.overlapStart.map((value) => Math.round(value * 10) / 10),
+          to: hit.overlapEnd.map((value) => Math.round(value * 10) / 10),
+        })),
+        ...arrowheadCollisions.map((hit) => ({
+          severity: corridorIsError ? 'error' : 'warning',
+          code: 'composition/arrowhead-collision',
+          relationship: relationshipRecord(hit.left.relation),
+          otherRelationship: relationshipRecord(hit.right.relation),
+          distancePx: hit.distance,
+          minimumPx: hit.minimum,
+          endpoints: [hit.left.tip, hit.right.tip],
+        })),
+        ...routeRhythmIssues.map((hit) => ({
+          severity: rhythmIsError ? 'error' : 'warning',
+          code: hit.code,
+          relationship: relationshipRecord(hit.relation),
+          segmentIndex: hit.segmentIndex,
+          position: hit.position,
+          length: Math.round(hit.length * 10) / 10,
+          from: hit.start.map((value) => Math.round(value * 10) / 10),
+          to: hit.end.map((value) => Math.round(value * 10) / 10),
+        })),
+        ...(desktopReadabilityIssue ? [{
+          severity: desktopReadabilityIsError ? 'error' : 'warning',
+          code: 'composition/desktop-readability',
+          ...(desktopReadabilityIssue.nodeId ? { nodeId: desktopReadabilityIssue.nodeId } : {}),
+          owner: desktopReadabilityIssue.owner,
+          viewportWidth: DESKTOP_READABILITY_VIEWPORT.width,
+          viewportHeight: DESKTOP_READABILITY_VIEWPORT.height,
+          availableDiagramWidth: desktopReadability.evidence.availableDiagramWidth,
+          budgetBasis: desktopReadability.evidence.budgetBasis,
+          readerContract: desktopReadability.evidence.readerContract,
+          requestedTargetPx: desktopReadability.evidence.requestedTargetPx,
+          requestedTargetMet: desktopReadability.evidence.requestedTargetMet,
+          budgetLimit: desktopReadability.evidence.limit,
+          viewBoxWidth: desktopReadabilityIssue.viewBoxWidth,
+          scale: desktopReadabilityIssue.scale,
+          text: desktopReadabilityIssue.text,
+          detail: desktopReadabilityIssue.detail,
+          sourceFontPx: desktopReadabilityIssue.sourceFontPx,
+          projectedFontPx: desktopReadabilityIssue.projectedFontPx,
+          minimumProjectedFontPx: MIN_PROJECTED_NODE_TEXT_PX,
+        }] : []),
+        ...(viewportHeightIssue ? [{
+          severity: viewportHeightIsError ? 'error' : 'warning',
+          code: 'composition/viewport-height',
+          readerFit: svgAttrs['data-reader-fit'] || null,
+          viewBoxWidth: viewBoxSize(svgAttrs)[0],
+          viewBoxHeight: viewBoxSize(svgAttrs)[1],
+          ...viewportHeightIssue,
+          detail: `[composition/viewport-height] ${describeFixedWidthOverflow({ ...viewportHeightIssue, viewBoxWidth: viewBoxSize(svgAttrs)[0], viewBoxHeight: viewBoxSize(svgAttrs)[1] })}`,
+        }] : []),
+      ],
+    };
+    addCheck(
+      'label_route_clearance',
+      !labelClearanceIsError || labelRouteClearance.length === 0,
+      labelRouteClearance.map((hit) => (
+        `[composition/label-route-clearance] ${qualityProfile} label "${hit.label?.label || hit.labelRelation?.label || ''}" on ${relationshipName(hit.labelRelation)} is ${Math.round(hit.clearance * 10) / 10}px from ${relationshipName(hit.otherRelation)} segment ${hit.segmentIndex} [${formatPoint(hit.start)}] -> [${formatPoint(hit.end)}]${hit.intersectionLength > 0 ? ` with ${Math.round(hit.intersectionLength * 10) / 10}px hidden by the mask` : ''} (minimum ${hit.threshold}px) — use renderer-supported label controls (message y for sequence; otherwise labelAt, labelDx, labelDy, or labelSegment), or adjust the other relationship route/via/channel.`
+      )),
+    );
+    addCheck(
+      'relationship_crossings',
+      !crossingAnalysis.exhausted && (!crossingIsError || relationshipCrossings.length === 0),
+      [...relationshipCrossings.map((hit) => (
+        `[composition/proper-crossing] ${qualityProfile} ${relationshipName(hit.left)} crosses ${relationshipName(hit.right)} at [${formatPoint(hit.point)}]`
+      )), ...(crossingBudgetFailure ? [`[composition/crossing-analysis-budget] ${crossingBudgetFailure}`] : [])],
+    );
+    addCheck(
+      'relationship_corridors',
+      !corridorIsError || ambiguousCorridors.length + arrowheadCollisions.length === 0,
+      [...ambiguousCorridors.map((hit) => (
+        `[composition/ambiguous-corridor] ${qualityProfile} ${relationshipName(hit.left.relation)} shares a ${Math.round(hit.overlapLength * 10) / 10}px corridor with ${relationshipName(hit.right.relation)} at [${formatPoint(hit.overlapStart)}] -> [${formatPoint(hit.overlapEnd)}]`
+      )), ...arrowheadCollisions.map((hit) => (
+        `[composition/arrowhead-collision] ${qualityProfile} ${relationshipName(hit.left.relation)} and ${relationshipName(hit.right.relation)} have incoming arrowheads ${hit.distance}px apart (minimum ${hit.minimum}px) — enlarge or reposition the destination, or choose separate toSide ports.`
+      ))],
+    );
+    addCheck(
+      'container_border_runs',
+      !qualityGatesEnforced || containerBorderRuns.length === 0,
+      containerBorderRuns.map((hit) => (
+        `[composition/container-border-run] ${relationshipName(hit.relation)} follows ${frameName(hit.frame)} ${hit.side} border for ${Math.round(hit.overlapLength * 10) / 10}px on segment ${hit.segmentIndex} [${formatPoint(hit.overlapStart)}] -> [${formatPoint(hit.overlapEnd)}]`
+      )),
+    );
+    addCheck(
+      'route_rhythm',
+      !rhythmIsError || routeRhythmIssues.length === 0,
+      routeRhythmIssues.map((hit) => (
+        `[${hit.code}] ${qualityProfile} ${relationshipName(hit.relation)} has a ${Math.round(hit.length * 10) / 10}px ${hit.position} segment ${hit.segmentIndex} [${formatPoint(hit.start)}] -> [${formatPoint(hit.end)}]`
+      )),
+    );
+
+    if (legendStart >= 0) {
+      const legendFragment = svg.slice(legendStart);
+      const legendBoxes = collectLegendBoxes(legendFragment);
+      const collisions = collectLegendCollisions(arrows, legendBoxes);
+      addCheck(
+        'legend_clearance',
+        collisions.length === 0,
+        collisions.map((hit) => `${hit.arrow.kind} ${hit.arrow.index} crosses legend ${hit.box.label}`),
+      );
+    } else {
+      addCheck('legend_clearance', true, ['no legend marker found']);
+    }
+  }
+
+  if (pathDiagnostics.length) addCheck('svg_path_data', false, pathDiagnostics.map(item => item.message));
+
+  const ok = checks.every((check) => check.ok) && composition.status !== 'fail';
+  return {
+    ok, file,
+    artifact: artifact ?? {
+      sha256: createHash('sha256').update(html, 'utf8').digest('hex'),
+      bytes: Buffer.byteLength(html, 'utf8'),
+    },
+    checks, composition,
+    ...(pathDiagnostics.length ? { diagnostics: pathDiagnostics } : {}),
+  };
 }
 
-if (pathDiagnostics.length) addCheck('svg_path_data', false, pathDiagnostics.map(item => item.message));
-
-const ok = checks.every((check) => check.ok) && composition.status !== 'fail';
-console.log(JSON.stringify({ ok, file: htmlPath, artifact, checks, composition,
-  ...(pathDiagnostics.length ? { diagnostics: pathDiagnostics } : {}),
-}, null, 2));
-// Let pending stdout writes drain: large receipts are asynchronous when piped.
-process.exitCode = ok ? 0 : 1;
-
-function collectArrows(fragment, { useActualPoints, architecture, dataflow }) {
+function collectArrows(fragment, { useActualPoints, architecture, dataflow, inspectedPath }) {
   const arrows = [];
   let index = 0;
   let pathIndex = 0;
   let previousTag = null;
   let previousTagEnd = 0;
 
-  for (const tag of fragment.matchAll(SVG_TAG_TOKEN)) {
+  for (const [tag, viewport] of svgTagsWithViewports(fragment)) {
     const name = tag[2]?.toLowerCase();
     if (tag[1] || !['path', 'line'].includes(name)) continue;
     if (name === 'path') pathIndex += 1;
@@ -777,8 +727,9 @@ function collectArrows(fragment, { useActualPoints, architecture, dataflow }) {
     if (!/\bclass="[^"]*\ba-(?:default|emphasis|security|dashed)\b/.test(raw)) continue;
     if (!/\bmarker-end=/.test(raw)) continue;
     const attrs = parseAttrs(raw);
-    const routeStrokeWidth = numberAttr(attrs, 'stroke-width');
-    const underlayStrokeWidth = precedingUnderlay ? numberAttr(precedingUnderlay, 'stroke-width') : NaN;
+    const strokeWidthPercentageBasis = Math.hypot(...viewport) / Math.SQRT2;
+    const routeStrokeWidth = parseSvgLength(attrs['stroke-width'], strokeWidthPercentageBasis);
+    const underlayStrokeWidth = parseSvgLength(precedingUnderlay?.['stroke-width'], strokeWidthPercentageBasis);
     const verifiedCrossoverHalo = attrs['data-composition-crossover'] === 'halo'
       && precedingUnderlay?.d === attrs.d
       && precedingUnderlay?.fill === 'none'
@@ -787,14 +738,13 @@ function collectArrows(fragment, { useActualPoints, architecture, dataflow }) {
       && Number.isFinite(routeStrokeWidth)
       && Number.isFinite(underlayStrokeWidth)
       && underlayStrokeWidth >= routeStrokeWidth + 3;
-    const line = name === 'line';
-    const parsed = line ? null : inspectedPath(attrs, tag.index, pathIndex, 'relationship');
-    const segments = line ? lineSegments(attrs) : parsed.subpaths.flatMap(part => part.segments);
-    const borderSegments = line ? segments : parsed.subpaths.flatMap(part => part.straightSegments);
-    let routeSubpaths = line ? continuousRoutePoints(segments)
-      : parsed.subpaths.flatMap(part => continuousRoutePoints(part.straightSegments));
+    const subpaths = name === 'path' ? inspectedPath(attrs, tag.index, pathIndex, 'relationship').subpaths : null;
+    const segments = subpaths ? subpaths.flatMap(part => part.segments) : lineSegments(attrs);
+    const borderSegments = subpaths ? subpaths.flatMap(part => part.straightSegments) : segments;
+    let routeSubpaths = subpaths ? subpaths.flatMap(part => continuousRoutePoints(part.straightSegments))
+      : continuousRoutePoints(segments);
     // Legacy single-path metadata remains supported. It cannot bridge actual moveto boundaries.
-    const authoredPoints = !useActualPoints && (line || parsed.subpaths.length === 1)
+    const authoredPoints = !useActualPoints && (!subpaths || subpaths.length === 1)
       ? parseRoutePoints(attrs['data-composition-points']) : null;
     if (authoredPoints) routeSubpaths = [authoredPoints];
     arrows.push({
@@ -806,7 +756,7 @@ function collectArrows(fragment, { useActualPoints, architecture, dataflow }) {
       authoredStraight: attrs['data-composition-route'] === 'straight'
         && Boolean(attrs['data-edge-from'] && attrs['data-edge-to'])
         && segments.length === 1 && borderSegments.length === 1
-        && (name === 'line' || /^\s*M\s+[-+\d.eE]+\s+[-+\d.eE]+\s+L\s+[-+\d.eE]+\s+[-+\d.eE]+\s*$/.test(attrs.d || '')),
+        && (!subpaths || isDirectStraightPath(attrs.d)),
       crossoverHalo: verifiedCrossoverHalo,
       independentPorts: verifiedCrossoverHalo && attrs['data-composition-independent'] === 'true',
       // Compatibility with first-round exports lacking a root layout contract.
@@ -816,14 +766,15 @@ function collectArrows(fragment, { useActualPoints, architecture, dataflow }) {
       junction: attrs['data-composition-junction'] || null,
       width: routeStrokeWidth,
       markerEnd: attrs['marker-end'],
+      markerApproach: markerApproach(subpaths ? subpaths.at(-1)?.commands : segments),
       ...(attrs['data-er-ends'] ? { erMarkers: [attrs['marker-start'], attrs['marker-end']] } : {}),
       variant: raw.match(/\ba-(default|emphasis|security|dashed)\b/)?.[1] || 'default',
       role: attrs['data-edge-role'],
       segments,
-      ...(architecture ? { visiblePaths: line ? [prepareCrossingPath(segments)]
-        : parsed.subpaths.map(part => prepareCrossingPath(part.commands)) } : {}),
-      ...(dataflow ? { visibleRouteSubpaths: line ? continuousRoutePoints(segments)
-        : parsed.subpaths.flatMap(part => continuousRoutePoints(part.segments)) } : {}),
+      ...(architecture ? { visiblePaths: subpaths ? subpaths.map(part => prepareCrossingPath(part.commands))
+        : [prepareCrossingPath(segments)] } : {}),
+      ...(dataflow ? { visibleRouteSubpaths: subpaths ? subpaths.flatMap(part => continuousRoutePoints(part.segments))
+        : continuousRoutePoints(segments) } : {}),
       borderSegments,
       routePoints: routeSubpaths.length === 1 ? routeSubpaths[0] : [],
       routeSubpaths,
@@ -870,23 +821,15 @@ function collectLabelOwnership(labels, arrows) {
 }
 
 function collectLabelArrowheadMasks(labels, arrows, svg) {
-  const boundedScales = new Map();
-  for (const [tag] of svg.matchAll(/<marker\b[^>]*>/g)) {
-    const attrs = parseAttrs(tag);
-    if (!/^arrowhead-bounded-\d+$/.test(attrs.id) || attrs.markerUnits !== 'userSpaceOnUse'
-        || attrs.viewBox !== '0 0 10 7') continue;
-    const scale = numberAttr(attrs, 'markerWidth') / 10;
-    if (scale > 0 && Math.abs(numberAttr(attrs, 'markerHeight') - 7 * scale) < 0.0001) {
-      boundedScales.set(`url(#${attrs.id})`, scale);
-    }
-  }
+  if (!labels.length) return [];
+  const definitions = arrowheadMarkerDefinitions(svg);
   const markers = arrows.flatMap(arrow => {
-    if (!/^url\(#arrowhead(?:-[\w-]+)?\)$/.test(arrow.markerEnd)) return [];
-    const end = arrow.visiblePaths.at(-1)?.segments.at(-1);
-    if (!end) return [];
-    const marker = arrowheadTriangle(end.end, end.control || end.start,
-      boundedScales.get(arrow.markerEnd) ?? (arrow.width || (arrow.variant === 'emphasis' ? 1.8 : 1.5)));
-    return [{ arrow, marker }];
+    const id = arrow.markerEnd?.match(/^url\(#(arrowhead(?:-[\w-]+)?)\)$/)?.[1];
+    const end = arrow.markerApproach;
+    if (!id || !end) return [];
+    const stroke = Number.isFinite(arrow.width) ? arrow.width : (arrow.variant === 'emphasis' ? 1.8 : 1.5);
+    const marker = arrowheadTriangle(end.end, end.start, stroke, definitions.get(id));
+    return marker ? [{ arrow, marker }] : [];
   });
   return labels.flatMap(({ rect, label, relation }) => markers.flatMap(({ arrow, marker }) => (
     maskCoversArrowhead(rect, marker) ? [{
@@ -914,30 +857,6 @@ function continuousRoutePoints(segments) {
   }
   // 保留没有直线的子路径位置，避免把前一片段误认作语义终点。
   return parts.length ? parts : [[]];
-}
-
-function inspectedPath(attrs, offset, pathIndex, role) {
-  if (pathAnalyses.has(offset)) return pathAnalyses.get(offset);
-  const result = analyzeSvgPath(decodeNumericReferences(attrs.d || ''));
-  if (result.ok) {
-    pathAnalyses.set(offset, result);
-    return result;
-  }
-  const { code, ...evidence } = result.error;
-  const id = attrs.id || attrs['data-edge-id'] || attrs['data-composition-frame-id'];
-  pathDiagnostics.push({
-    code,
-    severity: 'error',
-    message: `${role} path ${pathIndex}${id ? ` (${id})` : ''}: ${evidence.reason} at d offset ${evidence.tokenOffset}.`,
-    subject: { role, pathIndex, ...(id ? { id } : {}) },
-    evidence,
-    supportedFixes: [code === 'artifact/svg-path-unsupported'
-      ? 'regenerate the inspected relationship or frame using M/L/H/V/Q/Z commands'
-      : 'correct the path data at the reported offset or regenerate it from the original diagram'],
-  });
-  const invalid = { ok: false, subpaths: [] };
-  pathAnalyses.set(offset, invalid);
-  return invalid;
 }
 
 // Keep relationship identity separate from its disconnected drawing pieces.
@@ -1175,10 +1094,10 @@ function collectRelationshipCrossings(
   return { crossings, attemptedPairs, attemptedSegmentPairs, exhausted: false, exhaustedBudget: null };
 }
 
-function crossingBudgetDetail(analysis) {
+function crossingBudgetDetail(analysis, pairLimit, segmentPairLimit) {
   const attempted = analysis.exhaustedBudget === 'segment-pairs'
-    ? `${analysis.attemptedSegmentPairs} segment pairs (limit ${maxCrossingSegmentPairChecks}) after ${analysis.attemptedPairs} relationship pairs`
-    : `${analysis.attemptedPairs} relationship pairs (limit ${maxCrossingPairChecks}) after ${analysis.attemptedSegmentPairs} segment pairs`;
+    ? `${analysis.attemptedSegmentPairs} segment pairs (limit ${segmentPairLimit}) after ${analysis.attemptedPairs} relationship pairs`
+    : `${analysis.attemptedPairs} relationship pairs (limit ${pairLimit}) after ${analysis.attemptedSegmentPairs} segment pairs`;
   return `Crossing analysis stopped after ${attempted}; inspection is incomplete.`;
 }
 
@@ -1316,7 +1235,7 @@ function relationshipRecord(arrow) {
   };
 }
 
-function collectCompositionFrames(fragment) {
+function collectCompositionFrames(fragment, inspectedPath) {
   const frames = [];
   let pathIndex = 0;
   for (const match of fragment.matchAll(SVG_TAG_TOKEN)) {
@@ -1579,7 +1498,7 @@ function lineSegments(attrs) {
 function diagonalStraightSegments(arrow) {
   if (arrow.authoredStraight) return [];
   return arrow.borderSegments.flatMap(({ start, end }, segmentIndex) => (
-    Math.abs(start[0] - end[0]) > 0.01 && Math.abs(start[1] - end[1]) > 0.01
+    isDiagonalSegment({ start, end })
       ? [{ segmentIndex, start, end }]
       : []
   ));
@@ -1652,7 +1571,7 @@ function textBox(attrs, text, measure = estimatedTextWidth) {
 // A foreign artifact may author a legal non-zero viewBox origin, so containment
 // needs all four numbers; sizing checks read the trailing pair.
 function viewBoxRect(svgAttrs) {
-  const viewBox = String(svgAttrs.viewBox || '').trim().split(/[\s,]+/).map(Number);
+  const viewBox = String(svgAttrs.viewbox || '').trim().split(/[\s,]+/).map(Number);
   return viewBox.length === 4 ? viewBox : [Number.NaN, Number.NaN, Number.NaN, Number.NaN];
 }
 
@@ -1872,9 +1791,10 @@ function collectNonFiniteAttrs(svg) {
     const inSvg = element === 'svg'
       || Boolean(parent?.inSvg && !SVG_HTML_INTEGRATION_POINTS.has(parent.element));
     if (inSvg) {
-      for (const [name, value] of attrEntries(match[0])) {
-        if (!isNumericAttr(element, name) || !NON_FINITE_TOKEN.test(decodeNumericReferences(value))) continue;
-        details.push(`${match[2]} ${name}="${value}"`);
+      for (const [name, value, sourceName] of htmlSvgAttrEntries(match[0])) {
+        if (!(NUMERIC_ATTRS.has(name) || ELEMENT_NUMERIC_ATTRS.get(element)?.has(name))
+            || !NON_FINITE_TOKEN.test(decodeNumericReferences(value))) continue;
+        details.push(`${match[2]} ${sourceName}="${value}"`);
       }
     }
     // HTML void elements do not open a context; SVG self-closing tags do not
@@ -1888,32 +1808,6 @@ function collectNonFiniteAttrs(svg) {
   return details;
 }
 
-function decodeNumericReferences(value) {
-  // Numeric references can encode every letter of NaN/Infinity/undefined.
-  // Decode once, locally: other checks and diagnostic evidence keep raw values.
-  return value.replace(/&#(?:x([0-9a-f]+)|([0-9]+));?/gi, (_, hex, decimal) => {
-    const point = Number.parseInt(hex || decimal, hex ? 16 : 10);
-    return point > 0 && point <= 0x10ffff && !(point >= 0xd800 && point <= 0xdfff)
-      ? String.fromCodePoint(point) : '\uFFFD';
-  });
-}
-
-function isNumericAttr(elementName, attrName) {
-  const normalizedAttr = attrName.toLowerCase();
-  return NUMERIC_ATTRS.has(normalizedAttr)
-    || ELEMENT_NUMERIC_ATTRS.get(elementName.toLowerCase())?.has(normalizedAttr);
-}
-
-function attrEntries(tag) {
-  return [...tag.matchAll(HTML_ATTRIBUTE)].map((match) => [
-    match[1],
-    match[2] ?? match[3] ?? match[4],
-  ]);
-}
-
-function parseAttrs(tag) {
-  return Object.fromEntries(attrEntries(tag));
-}
 
 function numberAttr(attrs, name) {
   return Number.parseFloat(attrs[name]);
@@ -1925,4 +1819,35 @@ function isPoint(point) {
 
 function stripTags(value) {
   return value.replace(/<[^>]*>/g, '');
+}
+
+function main(input) {
+  if (!input || input === '-h' || input === '--help') {
+    console.error('Usage: node scripts/check-render-output.mjs <diagram.html|--stdin>');
+    return input ? 0 : 2;
+  }
+
+  const file = input === '--stdin' ? '<stdin>' : path.resolve(input);
+  let bytes;
+  try {
+    bytes = fs.readFileSync(input === '--stdin' ? 0 : file);
+  } catch (error) {
+    console.error(JSON.stringify({
+      ok: false,
+      file,
+      checks: [{ name: 'file_readable', ok: false, details: [error.message] }],
+    }, null, 2));
+    return 1;
+  }
+
+  const artifact = { sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.byteLength };
+  const html = bytes.toString('utf8');
+  const result = checkRenderOutputHtml(html, { file, artifact });
+  console.log(JSON.stringify(result, null, 2));
+  return result.ok ? 0 : 1;
+}
+
+if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match') {
+  // Let large receipts drain when stdout is piped.
+  process.exitCode = main(process.argv[2]);
 }

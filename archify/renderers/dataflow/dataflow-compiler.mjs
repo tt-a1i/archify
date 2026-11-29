@@ -3,15 +3,15 @@ import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, renderDril
 import { throwDiagnosticProblems, withIsolatedDiagnosticRecording, rendererFailure } from '../shared/diagnostics.mjs';
 import { resolveLegend, renderLegend as renderResolvedLegend, legendFootprint } from '../shared/legend.mjs';
 import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth, nodeLabelLayout } from '../shared/text-fit.mjs';
-import { brandLabelFitWidth, brandMarkFor, brandMetadataFor, brandTopRailProblem, renderBrandMark } from '../shared/brand-marks.mjs';
+import { brandLabelFitWidth, brandMarkFor, brandMetadataFor, measureBrandTopRailProblem, renderBrandMark } from '../shared/brand-marks.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { changeEdgeAttrs, changeLegendEntries, changeMarkerDefinitions, changeMarkerFor, changeNodeAttrs, changeReviewFor, reviewLegendEntries, nodeChangeBadgePos, renderChangeBadge, renderChangeEdgePrefix, renderChangeLegendSwatch } from '../shared/change-marks.mjs';
 import { DECLARED_WIDE_READER_RATIO, minimumReadableSourceTextPx, predictedFixedWidthOverflow } from '../shared/desktop-readability.mjs';
 import { placeAutomaticLabels } from '../shared/automatic-labels.mjs';
 import { shortestOrthogonalGridRoute } from '../shared/route-quality.mjs';
-import { prepareRouteInk, routeInkStaysClear } from '../shared/route-proposal-clearance.mjs';
-import { maskCoversArrowhead } from '../shared/arrowhead.mjs';
-import { drawnPathRectClearance, drawnPathViolatesClearance } from '../shared/route-crossings.mjs';
+import { paintedRouteStrokeWidth, prepareRouteInk, routeInkStaysClear } from '../shared/route-proposal-clearance.mjs';
+import { arrowheadForPath, fixedArrowheadScales, labelArrowheadMaskPairs, maskCoversArrowhead } from '../shared/arrowhead.mjs';
+import { drawnPathRectClearance, drawnPathViolatesClearance, hasNewPinnedLabelCompetitor, prepareCrossingPath } from '../shared/route-crossings.mjs';
 import { assignStageRows, nodeGap, rowTops, stageRowBounds } from './stage-rows.mjs';
 import { repairLabelRoutes } from './joint-label-routing.mjs';
 import { FLOW_LABEL_HEIGHT, flowLabelSize, wrapBlockedFlowLabels } from './label-capacity.mjs';
@@ -83,6 +83,9 @@ const layout = {
 };
 const diagramAreaTop = layout.stageY + layout.stageH + 22;
 const stageX = index => layout.leftX + index * layout.colGap;
+const maxReportedOverlapPairs = 256;
+// Allow a clearance gutter beyond two 16px label heights.
+const MAX_OWN_ROUTE_DISTANCE = 36;
 
 function measureDataflow(dataflow, qualityProfile) {
   // Authored geometry preserves established node sizing and canvas height.
@@ -117,21 +120,61 @@ function measureDataflow(dataflow, qualityProfile) {
 }
 
 export function compileDataflow(options) {
+  return compileDataflowScene(options).svg;
+}
+
+function compileDataflowScene({ verifyRenderedSvg, measureNodeEditGeometry = false, ...options }) {
   const { nodes, flows } = options.dataflow;
+  const testedEdits = { row: new Map(), width: new Map() };
+  const verifyNodeEdit = verifyRenderedSvg ? (index, field, value, measureBaseline) => {
+    const tested = testedEdits[field];
+    const key = `${index}/${value}`;
+    if (!tested.has(key)) {
+      if (tested.size >= (field === 'row' ? (rowTops.length - 1) * 2 : 1)) return false;
+      const candidate = nodes.map((node, i) => i === index ? { ...node, [field]: value } : node);
+      let nextGeometry = null;
+      try {
+        const next = withIsolatedDiagnosticRecording(() => compileDataflowScene({
+          ...options,
+          dataflow: { ...options.dataflow, nodes: candidate },
+          measureNodeEditGeometry: true,
+        }));
+        if (verifyRenderedSvg(next.svg)) nextGeometry = next.nodeEditGeometry;
+      } catch (error) {
+        if (!error.archifyDiagnostics?.length) throw error;
+      }
+      tested.set(key, nextGeometry);
+    }
+    const nextGeometry = tested.get(key);
+    if (!nextGeometry) return false;
+    const nodeEditGeometry = measureBaseline();
+    for (const pair of nextGeometry.arrowheadMasks) {
+      if (!nodeEditGeometry.arrowheadMasks.has(pair)) return false;
+    }
+    for (const [flow, label] of nodeEditGeometry.pinnedLabels) {
+      const next = nextGeometry.pinnedLabels.get(flow);
+      if (!next || (label.distance <= MAX_OWN_ROUTE_DISTANCE && next.distance > Math.max(16, label.distance + 2))
+        || (label.distance >= label.halfStroke && next.distance < label.halfStroke)
+        || hasNewPinnedLabelCompetitor(flow, { ...label, paths: nodeEditGeometry.paths },
+          { ...next, paths: nextGeometry.paths }, MAX_OWN_ROUTE_DISTANCE)) return false;
+    }
+    return true;
+  } : null;
+  const compilation = { ...options, verifyNodeEdit, measureNodeEditGeometry };
   const geometry = measureDataflow(options.dataflow, options.qualityProfile);
-  if (!nodes.some(node => node.row === undefined)) return compileAtRows(options, geometry).svg;
+  if (!nodes.some(node => node.row === undefined)) return compileAtRows(compilation, geometry);
   const { baseline, ordered } = assignStageRows(nodes, flows, {
     canReorder: !flows.some(hasPinnedFlowGeometry),
     measureNode: geometry.measureNode,
     areaTop: diagramAreaTop,
     areaBottom: geometry.automaticShowcase ? Infinity : geometry.initialViewBox[1] - layout.stageBottomPad,
   });
-  const compile = rows => compileAtRows({ ...options, dataflow: { ...options.dataflow, nodes: rows } }, geometry, Boolean(ordered));
-  if (!ordered) return compile(baseline).svg;
+  const compile = rows => compileAtRows({ ...compilation, dataflow: { ...options.dataflow, nodes: rows } }, geometry, Boolean(ordered));
+  if (!ordered) return compile(baseline);
   let original, diagnostic;
   try {
     original = compile(baseline);
-    if (!original.adjacentCrossings) return original.svg;
+    if (!original.adjacentCrossings) return original;
   } catch (error) {
     if (!layoutFailure(error)) throw error;
     diagnostic = error;
@@ -141,15 +184,15 @@ export function compileDataflow(options) {
     if (!original || (candidate.adjacentCrossings < original.adjacentCrossings
       && candidate.crossings <= original.crossings
       && candidate.budget.routesOverSuggestedBends <= original.budget.routesOverSuggestedBends
-      && candidate.budget.maxStretch <= original.budget.maxStretch + 0.0001)) return candidate.svg;
+      && candidate.budget.maxStretch <= original.budget.maxStretch + 0.0001)) return candidate;
   } catch (error) {
     if (!layoutFailure(error)) throw error;
     if (!original) throw diagnostic;
   }
-  return original.svg;
+  return original;
 }
 
-function compileAtRows({ dataflow, sourceEvidence, qualityProfile }, geometry, compareRows = false) {
+function compileAtRows({ dataflow, sourceEvidence, qualityProfile, verifyNodeEdit, measureNodeEditGeometry }, geometry, compareRows = false) {
   const { automaticShowcase, initialViewBox, contextFontMinimum, measureNode } = geometry;
   function build(rebalancePorts, probe = null, capture = null) {
     // Mirrors the authored minimum in schemas/dataflow.schema.json: a repair that
@@ -396,11 +439,12 @@ function compileAtRows({ dataflow, sourceEvidence, qualityProfile }, geometry, c
           problems.push(message);
         }
         const estLabelW = textUnits(node.label) * 6.2;
+        let ordinaryRequiredWidthPx = estLabelW - 6;
         if (estLabelW > node.width + 6) {
           problems.push(`Label "${node.label}" (~${Math.round(estLabelW)}px) is wider than component "${node.id}" (${node.width}px) — shorten the label or increase node.width.`);
         }
-        const brandRailProblem = brandTopRailProblem(node, node.width, 8);
-        if (brandRailProblem) problems.push(brandRailProblem);
+        const rail = measureBrandTopRailProblem(node, node.width, 8);
+        if (rail) problems.push(rail.message);
         // sublabel and tag render as single unwrapped <text> elements; shrink-to-fit
         // handles the ordinary case, this rejects what it cannot rescue.
         const availableTextW = availableNodeTextWidth(node.width);
@@ -411,20 +455,85 @@ function compileAtRows({ dataflow, sourceEvidence, qualityProfile }, geometry, c
           if (!value) continue;
           const minimumW = minimumNodeTextWidth(value, minimum);
           if (minimumW > availableTextW) {
+            ordinaryRequiredWidthPx = Math.max(ordinaryRequiredWidthPx, minimumW + (node.width - availableTextW));
             problems.push(`${field} "${value}" needs ~${Math.ceil(minimumW)}px at the ${minimum}px legible minimum, but node "${node.id}" provides ${availableTextW}px — shorten the ${field.toLowerCase()} or increase node.width.`);
           }
+        }
+        if (rail) {
+          const { message, widthPx } = rail;
+          const requiredWidthPx = Math.max(rail.minimumWidthPx, Math.ceil(ordinaryRequiredWidthPx));
+          const index = asArray(dataflow.nodes).findLastIndex(({ id }) => id === node.id);
+          const path = `/nodes/${index}/width`;
+          // Dataflow's schema allows widths from 48px with no upper bound.
+          // Recompile before suggesting a width that may move nearby routes.
+          const repair = verifyNodeEdit?.(index, 'width', requiredWidthPx, nodeEditGeometry);
+          diagnostics.push({
+            code: 'layout/brand-top-rail',
+            severity: 'error',
+            message,
+            subject: { diagramType: 'dataflow', node: node.id, path },
+            evidence: { widthPx, minimumWidthPx: requiredWidthPx },
+            supportedFixes: repair ? [`set ${path} to ${requiredWidthPx}`] : [],
+          });
         }
       }
 
       const nodeList = asArray(dataflow.nodes);
+      const overlaps = [];
+      let totalOverlaps = 0;
+      let sharedCandidates = [];
       for (let i = 0; i < nodeList.length; i += 1) {
+        const a = nodes.get(nodeList[i].id);
         for (let j = i + 1; j < nodeList.length; j += 1) {
-          const a = nodes.get(nodeList[i].id);
           const b = nodes.get(nodeList[j].id);
-          if (rectsOverlap(a, b, nodeGap)) {
-            problems.push(`Nodes "${a.id}" and "${b.id}" are less than ${nodeGap}px apart — move one to another stage/row or adjust yOffset.`);
-          }
+          if (!rectsOverlap(a, b, nodeGap)) continue;
+          // A single row edit must move a node shared by every overlapping pair.
+          if (totalOverlaps === 0) sharedCandidates = [j, i];
+          else if (sharedCandidates.length) sharedCandidates = sharedCandidates.filter(index => index === i || index === j);
+          totalOverlaps += 1;
+          if (totalOverlaps <= maxReportedOverlapPairs) overlaps.push({ a, b, secondIndex: j });
         }
+      }
+      let verifiedEdit;
+      if (verifyNodeEdit) {
+        for (const index of sharedCandidates) {
+          const node = nodes.get(nodeList[index].id);
+          const row = rowTops.map((_, row) => row)
+            .filter(row => row !== node.row)
+            .sort((left, right) => Math.abs(left - node.row) - Math.abs(right - node.row))
+            .find(row => verifyNodeEdit(index, 'row', row, nodeEditGeometry));
+          if (row === undefined) continue;
+          verifiedEdit = { index, row };
+          break;
+        }
+      }
+      for (const { a, b, secondIndex } of overlaps) {
+        const { index: targetIndex, row } = verifiedEdit ?? { index: secondIndex };
+        const target = nodes.get(nodeList[targetIndex].id);
+        const otherId = target === b ? a.id : b.id;
+        const path = `/nodes/${targetIndex}/row`;
+        const message = `Nodes "${a.id}" and "${b.id}" are less than ${nodeGap}px apart. `
+          + (row === undefined
+            ? 'Move one node in each overlapping pair to another stage/row or adjust yOffset, then revalidate.'
+            : `Node "${target.id}" can move to row ${row} in its current stage.`);
+        diagnostics.push({
+          code: 'dataflow/node-overlap',
+          severity: 'error',
+          message,
+          subject: { diagramType: 'dataflow', node: target.id, path },
+          evidence: { otherId, minimumGapPx: nodeGap, stage: target.stage, row: target.row },
+          supportedFixes: row === undefined ? [] : [`set ${path} to verified row ${row}`],
+        });
+        problems.push(message);
+      }
+      if (totalOverlaps > maxReportedOverlapPairs) {
+        const omittedOverlapPairs = totalOverlaps - maxReportedOverlapPairs;
+        const message = `${omittedOverlapPairs} additional node overlap pairs omitted. Separate the affected nodes and validate again.`;
+        diagnostics.push({
+          code: 'dataflow/node-overlap-summary', severity: 'error', message,
+          subject: { diagramType: 'dataflow' }, evidence: { totalOverlaps, omittedOverlapPairs }, supportedFixes: [],
+        });
+        problems.push(message);
       }
 
       const flowList = asArray(dataflow.flows);
@@ -1139,15 +1248,14 @@ function compileAtRows({ dataflow, sourceEvidence, qualityProfile }, geometry, c
       titles: compositionFrames.map(frame => ({ ...frame, height: layout.stageH })),
       viewBox,
       placementBottom: viewBox[1] - layout.stageBottomPad,
-      maxOwnRouteDistance: 36,
+      maxOwnRouteDistance: MAX_OWN_ROUTE_DISTANCE,
       canMove: rect => !probe || rect.relation === probe.flow,
     }) : initialLabelRects).map(rect => {
-      // Dataflow has compact 16px plates. Permit one clearance gutter beyond
-      // two plate heights (36px), which covers a label immediately above a node,
-      // while rejecting a collision-free island far from the labelled route.
       const ownPoints = pathFor(rect.relation).points;
-      const nearby = ownPoints.slice(1).some((point, index) =>
-        segmentRectClearanceWithin({ start: ownPoints[index], end: point }, rect, 36) <= 36);
+      const nearby = ownPoints.slice(1).some((end, index) => (
+        segmentRectClearanceWithin({ start: ownPoints[index], end }, rect,
+          MAX_OWN_ROUTE_DISTANCE) <= MAX_OWN_ROUTE_DISTANCE
+      ));
       const original = initialLabelRects.find(label => label.relation === rect.relation);
       const kept = nearby ? rect : original;
       const resolved = { ...kept, ly: kept.ly + 1 };
@@ -1188,7 +1296,7 @@ function compileAtRows({ dataflow, sourceEvidence, qualityProfile }, geometry, c
         viewBox,
         placementBottom: viewBox[1] - layout.stageBottomPad,
         keepFallbackNearRoute: true,
-        maxOwnRouteDistance: 36,
+        maxOwnRouteDistance: MAX_OWN_ROUTE_DISTANCE,
       })[index];
       // An exhausted shared search returns its supplied preferred rect. That is
       // not proof of a safe replacement: preserve the previously accepted label
@@ -1202,7 +1310,8 @@ function compileAtRows({ dataflow, sourceEvidence, qualityProfile }, geometry, c
           segmentRectClearanceWithin({ start: route.points[segmentIndex], end }, replacement, 4) >= 4
         )))
         && ownPoints.slice(1).some((end, segmentIndex) => (
-          segmentRectClearanceWithin({ start: ownPoints[segmentIndex], end }, replacement, 36) <= 36
+          segmentRectClearanceWithin({ start: ownPoints[segmentIndex], end }, replacement,
+            MAX_OWN_ROUTE_DISTANCE) <= MAX_OWN_ROUTE_DISTANCE
         ));
       if (!clear) continue;
       const resolved = { ...replacement, ly: replacement.ly + 1 };
@@ -1222,7 +1331,7 @@ function compileAtRows({ dataflow, sourceEvidence, qualityProfile }, geometry, c
       // the diagram. Each accepted move clears one route's label collisions.
       let attempts = 0;
       const nearOwnRoute = (rect, points) => segmentsOf(points)
-        .some(segment => segmentRectClearanceWithin(segment, rect, 36) <= 36);
+        .some(segment => segmentRectClearanceWithin(segment, rect, MAX_OWN_ROUTE_DISTANCE) <= MAX_OWN_ROUTE_DISTANCE);
       const masksLabel = (points, rect) => segmentsOf(points)
         .some(segment => segmentRectClearanceWithin(segment, rect, labelGap) + 0.0001 < labelGap);
       const overlapsNode = rect => [...nodes.values()].some(node => rectsOverlap(rect, node, -2));
@@ -1240,7 +1349,7 @@ function compileAtRows({ dataflow, sourceEvidence, qualityProfile }, geometry, c
         const probe = placeAutomaticLabels({ labels,
           routes: [{ relationIndex: rect.relationIndex, points: pathFor(rect.relation).points }],
           components: [...nodes.values()], titles, viewBox,
-          placementBottom: viewBox[1] - layout.stageBottomPad, maxOwnRouteDistance: 36 })[index];
+          placementBottom: viewBox[1] - layout.stageBottomPad, maxOwnRouteDistance: MAX_OWN_ROUTE_DISTANCE })[index];
         return probe !== labels[index] ? [probe] : [];
       });
       for (const flow of routable) {
@@ -1299,7 +1408,7 @@ function compileAtRows({ dataflow, sourceEvidence, qualityProfile }, geometry, c
               ? [{ relationIndex, points: other === flow ? points : pathFor(other).points }] : []
           ));
           const placed = placeAutomaticLabels({ labels, routes, components: [...nodes.values()], titles,
-            viewBox, placementBottom: viewBox[1] - layout.stageBottomPad, maxOwnRouteDistance: 36 });
+            viewBox, placementBottom: viewBox[1] - layout.stageBottomPad, maxOwnRouteDistance: MAX_OWN_ROUTE_DISTANCE });
           if (placed.some(rect => rect.relation !== flow && masksLabel(points, rect))) continue;
           if (blocked.some(slot => pendingSlots.includes(slot) && overlapsNode(
             placed.find(rect => rect.relation === slot.relation)))) continue;
@@ -1360,7 +1469,7 @@ function compileAtRows({ dataflow, sourceEvidence, qualityProfile }, geometry, c
               : { ...other, ly: other.ly - 1, relation: { ...other.relation, labelAt: [other.lx, other.ly] } });
             const routes = routable.map(other => ({ relationIndex: asArray(dataflow.flows).indexOf(other), points: other === flow ? points : pathFor(other).points }));
             const candidate = placeAutomaticLabels({ labels, routes, components: [...nodes.values()], titles,
-              viewBox, placementBottom: viewBox[1] - layout.stageBottomPad, maxOwnRouteDistance: 36 })[index];
+              viewBox, placementBottom: viewBox[1] - layout.stageBottomPad, maxOwnRouteDistance: MAX_OWN_ROUTE_DISTANCE })[index];
             if (candidate.x < 0 || candidate.y < 0 || candidate.x + candidate.width > viewBox[0]
               || candidate.y + candidate.height > viewBox[1] - layout.stageBottomPad
               || [...nodes.values(), ...titles].some(obstacle => rectsOverlap(candidate, obstacle, 2))
@@ -1448,7 +1557,7 @@ function compileAtRows({ dataflow, sourceEvidence, qualityProfile }, geometry, c
               else {
                 const [placed] = placeAutomaticLabels({ labels: [{ ...candidate, ly: ly - 1 }],
                   routes: [{ relationIndex: rect.relationIndex, points }], components: [...nodes.values()], titles,
-                  viewBox, placementBottom, maxOwnRouteDistance: 36,
+                  viewBox, placementBottom, maxOwnRouteDistance: MAX_OWN_ROUTE_DISTANCE,
                   requiresPlacement: placed => !labelFits(placed), allowsPlacement: labelFits });
                 candidate = { ...placed, ly: placed.ly + 1 };
                 if (!labelFits(candidate)) continue;
@@ -1604,12 +1713,17 @@ function compileAtRows({ dataflow, sourceEvidence, qualityProfile }, geometry, c
       return flow.width || (flow.variant === 'emphasis' ? 1.8 : 1.4);
     }
 
+    function flowMarkerId(flow) {
+      const [, marker] = arrowClassMap[flow.variant || 'default'] || arrowClassMap.default;
+      return changeMarkerFor(flow, marker, changeReview);
+    }
+
     function renderFlowPath(flow, index) {
-      const [cls, marker] = arrowClassMap[flow.variant || 'default'] || arrowClassMap.default;
+      const [cls] = arrowClassMap[flow.variant || 'default'] || arrowClassMap.default;
       const routed = pathFor(flow);
       const strokeWidth = flowStrokeWidth(flow);
       const automatic = resolvedCrossoverFlows.has(flow);
-      const edge = `        <path ${focusEdgeAttrs(flow.from, flow.to, flow.label, index, flow.id)}${changeEdgeAttrs(changeReview, flow)} data-composition-points="${routePointsValue(routed.points)}"${automatic ? ' data-composition-crossover="halo"' : ''}${authoredStraightRouteAttrs(flow, routed.points)} d="${routed.d}" class="${cls}"${animateAttr(dataflow.meta, 'edge', index)} stroke-width="${strokeWidth}" marker-end="url(#${changeMarkerFor(flow, marker, changeReview)})"/>`;
+      const edge = `        <path ${focusEdgeAttrs(flow.from, flow.to, flow.label, index, flow.id)}${changeEdgeAttrs(changeReview, flow)} data-composition-points="${routePointsValue(routed.points)}"${automatic ? ' data-composition-crossover="halo"' : ''}${authoredStraightRouteAttrs(flow, routed.points)} d="${routed.d}" class="${cls}"${animateAttr(dataflow.meta, 'edge', index)} stroke-width="${strokeWidth}" marker-end="url(#${flowMarkerId(flow)})"/>`;
       if (!automatic) return edge;
       return `        <g data-graph-role="automatic-crossover" style="--step:${index}">
           <path data-graph-role="automatic-crossover-underlay" d="${routed.d}" fill="none" stroke="var(--mask)" stroke-width="${strokeWidth + 4}" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
@@ -1617,11 +1731,15 @@ ${edge}
         </g>`;
     }
 
+    function flowLabelMask(flow, rect) {
+      const [lx, ly] = resolvedLabelPoints.get(flow) || labelPoint(flow, pathFor(flow).points);
+      const { width, height } = rect || flowLabelSize(flow);
+      return { x: lx - width / 2, y: ly - 11, width, height, lx, ly };
+    }
+
     function renderFlowLabel(flow, index) {
-      const routed = pathFor(flow);
-      const [lx, ly] = resolvedLabelPoints.get(flow) || labelPoint(flow, routed.points);
       const rect = resolvedLabelRects.find(rect => rect.relation === flow);
-      const { width: labelW, height: labelH } = rect || flowLabelSize(flow);
+      const { x, y, width, height, lx, ly } = flowLabelMask(flow, rect);
       const lines = rect?.lines;
       const prefix = renderChangeEdgePrefix(flow);
       const text = lines
@@ -1631,7 +1749,7 @@ ${edge}
         ? `\n        <text data-detail="fine" x="${lx}" y="${ly + 11 * (lines?.length || 1)}" class="t-dim" font-size="7" text-anchor="middle">${esc(flow.classification)}</text>`
         : '';
       return `        <g data-detail="context" ${focusEdgeAttrs(flow.from, flow.to, flow.label, index, flow.id)}${changeEdgeAttrs(changeReview, flow)}>
-          <rect x="${lx - labelW / 2}" y="${ly - 11}" width="${labelW}" height="${labelH}" rx="4" class="c-mask"/>
+          <rect x="${x}" y="${y}" width="${width}" height="${height}" rx="4" class="c-mask"/>
           <text x="${lx}" y="${ly}" class="${edgeLabelAccent(flow.variant)}" font-size="8" text-anchor="middle">${text}</text>${classification}
         </g>`;
     }
@@ -1648,6 +1766,7 @@ ${edge}
     }));
 
     const changeReview = changeReviewFor({ nodes: asArray(dataflow.nodes), edges: asArray(dataflow.flows) });
+    const changeMarkers = changeMarkerDefinitions(changeReview);
 
     function legendEntries() {
       const presentKinds = new Set(asArray(dataflow.flows).map((flow) => flow.variant || 'default'));
@@ -1701,7 +1820,7 @@ ${edge}
       const readerFit = dataflow.meta?.viewBox ? '' : ' data-reader-fit="intrinsic-height"';
       return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}"${readerFit} ${svgRootAttrs(dataflow.meta)} data-motion-choreography="stream">
 ${svgAccessibleText(dataflow.meta, 'dataflow')}
-${renderDefinitions(changeMarkerDefinitions(changeReview))}
+${renderDefinitions(changeMarkers)}
 
         <!-- Background Grid -->
         <rect width="100%" height="100%" fill="url(#grid)" />
@@ -1798,6 +1917,33 @@ ${renderLegend()}
       return options.sort((a, b) => b.savedCrossings - a.savedCrossings || b.savedLength - a.savedLength).slice(0, 4);
     }
 
+    let measuredNodeEditGeometry;
+    function nodeEditGeometry() {
+      if (measuredNodeEditGeometry) return measuredNodeEditGeometry;
+      const labels = resolvedLabelRects.map(rect =>
+        ({ relationIndex: rect.relationIndex, ...flowLabelMask(rect.relation, rect) }));
+      const markerScales = fixedArrowheadScales(changeMarkers);
+      const arrowheads = dataflow.flows.flatMap((flow, relationIndex) => {
+        if (!nodes.has(flow.from) || !nodes.has(flow.to)) return [];
+        const { points } = pathFor(flow);
+        const scale = markerScales.get(flowMarkerId(flow)) ?? flowStrokeWidth(flow);
+        return [{ relationIndex, marker: arrowheadForPath(segmentsOf(points), scale) }];
+      });
+      const arrowheadMasks = new Set(labelArrowheadMaskPairs(labels, arrowheads));
+      const paths = new Map();
+      const pinnedLabels = new Map();
+      const pinned = resolvedLabelRects.filter(({ relation }) => Array.isArray(relation.labelAt));
+      if (pinned.length) {
+        for (const flow of routable) paths.set(flow, prepareCrossingPath(segmentsOf(pathFor(flow).points)));
+        for (const rect of pinned) {
+          const flow = rect.relation;
+          const distance = drawnPathRectClearance(paths.get(flow), rect);
+          pinnedLabels.set(flow, { rect, distance, halfStroke: paintedRouteStrokeWidth(flow, flowStrokeWidth(flow)) / 2 });
+        }
+      }
+      measuredNodeEditGeometry = { paths, pinnedLabels, arrowheadMasks };
+      return measuredNodeEditGeometry;
+    }
     validateDataflow();
     if (capture && automaticShowcase && routable.length <= 48) {
       const terminalUses = (node, side) => routable.some(flow => {
@@ -1884,7 +2030,8 @@ ${renderLegend()}
         width: viewBox[0], height: viewBox[1] });
     }
     const svg = renderSvg();
-    if (!compareRows) return { svg };
+    const repairGeometry = measureNodeEditGeometry ? nodeEditGeometry() : undefined;
+    if (!compareRows) return { svg, nodeEditGeometry: repairGeometry };
     // Measure the final routes, including any accepted bypass. A better layer
     // ordering can still produce exactly the same crossings around labels.
     let crossings = 0, adjacentCrossings = 0;
@@ -1901,7 +2048,8 @@ ${renderLegend()}
         if (stage >= 0 && boundary(other) === stage) adjacentCrossings += count;
       }
     }
-    return { svg, crossings, adjacentCrossings, budget: routeBudgetMetrics({ routedRelations: routable.map(pathFor) }) };
+    return { svg, nodeEditGeometry: repairGeometry, crossings, adjacentCrossings,
+      budget: routeBudgetMetrics({ routedRelations: routable.map(pathFor) }) };
 
     function bypassInkIsClear(routes, labels) {
       const footprint = rect => rect && [rect.lx, rect.ly, rect.width, rect.height, rect.lines];
@@ -1915,8 +2063,8 @@ ${renderLegend()}
       const bypassPath = paths.get(probe.flow).path;
       for (const [owner, rect] of labels) {
         if (owner === probe.flow) {
-          const ownDistance = drawnPathRectClearance(paths.get(owner).path, rect, 36);
-          if (ownDistance > 36 || [...paths].some(([other, { path }]) => other !== owner
+          const ownDistance = drawnPathRectClearance(paths.get(owner).path, rect, MAX_OWN_ROUTE_DISTANCE);
+          if (ownDistance > MAX_OWN_ROUTE_DISTANCE || [...paths].some(([other, { path }]) => other !== owner
             && drawnPathRectClearance(path, rect, ownDistance) + 0.0001 < ownDistance)) return false;
         } else {
           const ownDistance = drawnPathRectClearance(paths.get(owner).path, rect);

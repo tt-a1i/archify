@@ -2,6 +2,7 @@
 // checks render small public inputs and inspect the artifact, so they hold the
 // layout contract (rows, arcs, shared exits) rather than exact coordinates.
 
+import { failedDiagnostic, showcase } from './helpers/showcase-validation.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -563,4 +564,55 @@ test('an inherently too-wide lifecycle reports its budget and bounded spacing ad
   assert.match(diagnostic.supportedFixes[0], /main-path gap growth is bounded by the text readability budget/);
   assert.match(diagnostic.supportedFixes[0], /identical labels, notes and variants/);
   assert.doesNotMatch(diagnostic.supportedFixes[0], /every gap widened/);
+});
+
+test('lifecycle: a repeated phase suggests the connected unique path and keeps the return transition', (t) => {
+  const validate = showcase(t, 'lifecycle');
+  const diagram = {
+    mainPath: ['ready', 'checking', 'ready', 'checking', 'approved'],
+    states: [
+      { id: 'ready', type: 'start', label: 'Ready' },
+      { id: 'checking', type: 'decision', label: 'Checking' },
+      { id: 'approved', type: 'success', label: 'Approved' },
+    ],
+    transitions: [
+      { from: 'ready', to: 'checking' },
+      { from: 'checking', to: 'ready', label: 'Retry' },
+      { from: 'checking', to: 'approved', label: 'Pass' },
+    ],
+  };
+  const diagnostic = failedDiagnostic(validate(diagram), 'lifecycle/repeated-main-path-state');
+  const proposed = diagnostic.supportedFixes.join(' ').match(/Set \/mainPath to (\[.*?\]) if it is the intended/);
+  assert.ok(proposed, JSON.stringify(diagnostic));
+  diagram.mainPath = JSON.parse(proposed[1]);
+  assert.equal(validate(diagram).ok, true);
+  diagram.mainPath[1] = 'chek';
+  const missing = validate(diagram);
+  const unknown = failedDiagnostic(missing, 'lifecycle/unknown-main-path-state');
+  assert.equal(unknown.subject.path, '/mainPath/1');
+  assert.doesNotMatch(unknown.supportedFixes.join(' '), /set \/mainPath/i);
+  assert.equal(missing.diagnostics.some(({ code }) => code === 'lifecycle/main-path-gap'), false);
+});
+
+test('lifecycle: a card repair retains the full state detail and passes validation', (t) => {
+  const validate = showcase(t, 'lifecycle');
+  const detail = '核对原始支付单、核验退款申请人、核对审批额度和重复申请';
+  const diagram = {
+    meta: { locale: 'zh-CN' },
+    mainPath: ['checking', 'refunded'],
+    states: [
+      { id: 'checking', type: 'start', label: '复核', sublabel: detail },
+      { id: 'refunded', type: 'success', label: '已退款' },
+    ],
+    transitions: [{ from: 'checking', to: 'refunded' }],
+  };
+  const diagnostic = failedDiagnostic(validate(diagram), 'lifecycle/state-text-too-long');
+  const suggestion = diagnostic.supportedFixes.join(' ').match(/add (\{.*\}) to \/cards and remove \/states\/0\/sublabel/);
+  assert.ok(suggestion, JSON.stringify(diagnostic));
+  const card = JSON.parse(suggestion[1]);
+  assert.deepEqual(card.items, [detail]);
+  assert.equal(card.title, diagram.states[0].label);
+  diagram.cards = [card];
+  delete diagram.states[0].sublabel;
+  assert.equal(validate(diagram).ok, true);
 });

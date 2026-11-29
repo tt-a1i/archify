@@ -11,7 +11,7 @@ import {
   writeDiagram,
 } from '../shared/cli.mjs';
 import { throwDiagnosticProblems } from '../shared/diagnostics.mjs';
-import { legendFootprint, resolveLegend, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
+import { findReadableLegendAxisWidth, legendFootprint, resolveLegend, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
 import {
   changeFrameAttrs,
   changeLegendEntries,
@@ -30,6 +30,7 @@ import {
   DECLARED_WIDE_READER_RATIO,
   DESKTOP_READER_DIAGRAM_WIDTH,
   MIN_PROJECTED_NODE_TEXT_PX,
+  maxWideReaderCanvasWidth,
   meetsDesktopReadabilityFloor,
 } from '../shared/desktop-readability.mjs';
 
@@ -43,6 +44,7 @@ const { diagram: tl, template, outPath, sourceEvidence } = loadDiagram({
   argv: cliArgs,
 });
 const locale = tl.meta.locale;
+const qualityProfile = process.env.ARCHIFY_QUALITY_PROFILE || tl.meta?.quality_profile || 'standard';
 const ADVANCE = nodeTextFit.widthFactor;
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -69,6 +71,7 @@ const layout = {
   stemGap: 16,
   rowGap: 8,
   cardMaxW: 200,
+  cardGap: 10,
   cardPadX: 10,
   cardAccent: 12,
   titleFont: 12.5,
@@ -364,6 +367,7 @@ const legendEntries = [
   ...semanticLegendEntries,
   ...changeLegendEntries(changeReview, tl.meta?.legend, locale),
 ];
+const legendBaseHeight = legendEntries.length ? 34 : 0;
 
 function placeTimeline(axisWidth) {
   const axis = layoutAxis(axisWidth);
@@ -382,7 +386,7 @@ function placeTimeline(axisWidth) {
     const members = membersByLane.get(lane.id);
     const sides = { above: { ends: [], heights: [] }, below: { ends: [], heights: [] } };
     const fit = (side, card) => {
-      const index = sides[side].ends.findIndex((end) => card.left >= end + 10);
+      const index = sides[side].ends.findIndex((end) => card.left >= end + layout.cardGap);
       return index === -1 ? sides[side].ends.length : index;
     };
     for (const card of members) {
@@ -418,11 +422,56 @@ function placeTimeline(axisWidth) {
 
   const contentBottom = laneLayout.at(-1).y + laneLayout.at(-1).height;
   const width = Math.ceil(axis.axisX1 + layout.margin);
-  const legendHeight = legendEntries.length
-    ? 34 + legendFootprint(legendEntries, { width: width - layout.margin * 2, fontSize: layout.legendFont }).extraHeight
-    : 0;
+  const legendWidth = width - layout.margin * 2;
+  const footprint = legendFootprint(legendEntries, { width: legendWidth, fontSize: layout.legendFont });
+  const legendHeight = legendBaseHeight + footprint.extraHeight;
   const height = Math.ceil(contentBottom + layout.margin + legendHeight);
-  return { ...axis, cards, laneLayout, contentBottom, viewBox: [width, height] };
+  const viewBox = [width, height];
+  const legendFits = Number.isFinite(axis.scale) && viewBox.every(Number.isFinite) && footprint.minWidth <= legendWidth;
+  return { ...axis, cards, laneLayout, contentBottom, viewBox, legendFits };
+}
+
+function minimumTimelineCanvasHeight(maxAxisWidth) {
+  const widestAxis = layoutAxis(maxAxisWidth);
+  // A narrower axis can select different breaks. Within each interval between
+  // possible breaks, bound the scale using the most drawable space and least
+  // time any layout can leave uncompressed.
+  const possibleBreaks = widestAxis.breaks.length ? [...candidates].sort((a, b) => a.from - b.from) : [];
+  const minimumLinearTime = span - possibleBreaks.reduce((sum, gap) => sum + gap.length, 0);
+  const maxScale = minimumLinearTime > 0
+    ? (maxAxisWidth - layout.edgePad * 2 - SEGMENT_FLOOR) / minimumLinearTime : 0;
+  const minCardWidth = measuredCards.reduce((width, card) => Math.min(width, card.width), layout.cardMaxW);
+  const rowSeparation = minCardWidth + layout.cardGap;
+  const windows = new Map(lanes.map(({ id }) => [id, { cards: [], left: 0, height: 0, maxHeight: 0 }]));
+  let segment = 0;
+  for (const card of measuredCards) {
+    while (segment < possibleBreaks.length && card.t >= possibleBreaks[segment].to) segment += 1;
+    const x = possibleBreaks.length
+      ? (card.t - (possibleBreaks[segment - 1]?.to ?? first)) * maxScale : widestAxis.xOf(card.t);
+    const window = windows.get(laneOf(card));
+    const height = card.height + laneRowGap;
+    // Each card contains the interval of a minimum-width card clamped at the
+    // same instant. Clamping those equal-width intervals only reduces their
+    // separation. Allow 0.02px for rounding at the widest and narrower widths.
+    while (window.left < window.cards.length) {
+      const left = window.cards[window.left];
+      if (left.segment === segment && x - left.x + 0.02 < rowSeparation) break;
+      window.height -= left.height;
+      window.left += 1;
+    }
+    window.cards.push({ x, segment, height });
+    window.height += height;
+    window.maxHeight = Math.max(window.maxHeight, window.height);
+  }
+  let height = layout.top + layout.axisH + layout.margin + legendBaseHeight
+    + (lanes.length - 1) * layout.laneGap;
+  for (const { maxHeight } of windows.values()) {
+    // Each side of the line can save one row gap. An occupied lane
+    // always has two pads, one stem gap, and at least 10px on the other side.
+    const cardHeight = maxHeight - 2 * laneRowGap + 2 * layout.lanePad + laneStemGap + 10;
+    height += maxHeight ? Math.max(layout.minimumLaneHeight, cardHeight) : layout.minimumLaneHeight;
+  }
+  return height;
 }
 
 function chooseTimelinePlacement() {
@@ -487,7 +536,37 @@ for (const segment of segments) {
 const tickSeconds = ticks.some((tick) => tick.interval < MINUTE);
 
 function legendLayout() {
-  return { x: layout.margin, baselineY: height - 16, width: width - layout.margin * 2, fontSize: layout.legendFont, minTitleY: contentBottom + 8, diagramType: 'timeline' };
+  return {
+    x: layout.margin, baselineY: height - 16, width: width - layout.margin * 2,
+    fontSize: layout.legendFont, minTitleY: contentBottom + 8, diagramType: 'timeline',
+    widthRepair: ({ entry, widestEntry, minimumWidth }) => {
+      const axisWidth = Math.max(480, Math.ceil(minimumWidth - layout.laneLabelW));
+      const canvasOverhead = layout.margin * 2 + layout.laneLabelW;
+      const maxAxisWidth = Math.max(480, Math.floor(maxWideReaderCanvasWidth(layout.titleFont) - canvasOverhead));
+      const { readableWidth, probes } = qualityProfile === 'showcase'
+        ? findReadableLegendAxisWidth({
+          axisWidth, canvasOverhead, measureCanvas: placeTimeline,
+          sourceTextPx: layout.titleFont, readerMinimumTextPx: READER_MIN_TEXT,
+          minimumCanvasHeight: minimumTimelineCanvasHeight(maxAxisWidth),
+        }) : { readableWidth: placeTimeline(axisWidth).legendFits ? axisWidth : null };
+      const limitingEntry = readableWidth === null ? widestEntry : entry;
+      const translationKey = limitingEntry.kind.startsWith('change-')
+        ? `legend.change.${limitingEntry.kind.slice('change-'.length)}` : `legend.timeline.${limitingEntry.kind}`;
+      const hasTranslation = tl.meta.translations?.[translationKey] === limitingEntry.label;
+      const path = hasTranslation ? `/meta/translations/${translationKey}` : '/layout/width';
+      return {
+        entry: limitingEntry,
+        subject: { path },
+        evidence: {
+          minimumLegendWidthPx: minimumWidth, candidateAxisWidthPx: readableWidth ?? axisWidth,
+          ...(probes === undefined ? {} : { legendWidthProbes: probes }),
+        },
+        supportedFixes: readableWidth !== null
+          ? [`Set /layout/width to ${readableWidth} if the time axis can grow. This fits every legend entry.`]
+          : hasTranslation ? [`Shorten ${path} while preserving its meaning. Widening the axis enough to fit the full legend would make event text too small.`] : [],
+      };
+    },
+  };
 }
 
 // ---- Rendering ------------------------------------------------------------------
@@ -605,6 +684,7 @@ function legendSwatch(entry) {
 }
 
 function renderSvg() {
+  const legend = legendEntries.length ? renderResolvedLegend({ entries: legendEntries, locale, layout: legendLayout(), renderSwatch: legendSwatch }) : '';
   return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(tl.meta)} data-motion-choreography="sweep" data-timeline-ui="" data-reader-fit="intrinsic-height" data-reader-min-text="${READER_MIN_TEXT}">
 ${svgAccessibleText(tl.meta, 'timeline')}
 ${renderDefinitions(breaks.length ? `
@@ -662,7 +742,7 @@ ${cards.map((card) => `        <circle data-detail="context" cx="${card.x}" cy="
 ${cards.map(renderEvent).join('\n')}
 
         <!-- Legend -->
-${legendEntries.length ? renderResolvedLegend({ entries: legendEntries, locale, layout: legendLayout(), renderSwatch: legendSwatch }) : ''}
+${legend}
       </svg>`;
 }
 

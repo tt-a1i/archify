@@ -1,3 +1,4 @@
+import { failedDiagnostic, showcase } from './helpers/showcase-validation.mjs';
 import { test } from 'node:test';
 import { createScratchDirectory } from './helpers/scratch-directory.mjs';
 import assert from 'node:assert/strict';
@@ -15,12 +16,12 @@ const small = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'payme
 const large = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'archify-repository.tree.json'), 'utf8'));
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
-function run(diagram, extra = []) {
+function run(diagram, extra = [], timeout) {
   const directory = createScratchDirectory(path.join(os.tmpdir(), 'archify-tree-'));
   const input = path.join(directory, 'candidate.tree.json');
   const output = path.join(directory, 'candidate.html');
   fs.writeFileSync(input, JSON.stringify(diagram));
-  const result = spawnSync(process.execPath, [renderer, input, output, ...extra], { cwd: directory, encoding: 'utf8' });
+  const result = spawnSync(process.execPath, [renderer, input, output, ...extra], { cwd: directory, encoding: 'utf8', timeout });
   return { ...result, output };
 }
 
@@ -295,4 +296,202 @@ test('tree: structural errors are refused instead of inventing a hierarchy', () 
   assert.match(cycle, /tree\/cycle/);
   assert.match(cycle, /"orders" -> "create_order" -> "orders"|"create_order" -> "orders" -> "create_order"/);
   assert.match(failure((d) => { d.nodes[5].id = d.nodes[4].id; }), /tree\/duplicate-id/);
+});
+
+test('tree: authored canvas diagnostic carries one resize that fits all nodes at the existing width', (t) => {
+  const validate = showcase(t, 'tree');
+  const diagram = {
+    meta: { viewBox: [910, 240] },
+    layout: { direction: 'right' },
+    nodes: [
+      { id: 'release', label: 'Release' },
+      ...['dev', 'staging', 'production', 'history'].map((id) => ({ id, label: id, parent: 'release' })),
+    ],
+  };
+  const diagnostic = failedDiagnostic(validate(diagram), 'tree/canvas-overflow');
+  assert.equal(diagnostic.subject.path, '/meta/viewBox');
+  assert.ok(diagnostic.evidence.nodes.includes('history'));
+  const box = diagnostic.supportedFixes.join(' ').match(/Set \/meta\/viewBox to (\[[\d.,]+\])/);
+  assert.ok(box, JSON.stringify(diagnostic));
+  const proposed = JSON.parse(box[1]);
+  assert.equal(proposed[0], diagram.meta.viewBox[0]);
+  diagram.meta.viewBox = proposed;
+  assert.equal(validate(diagram).ok, true);
+});
+
+test('tree: authored canvas overflow with a change legend terminates at extreme gaps', () => {
+  const diagram = {
+    schema_version: 1, diagram_type: 'tree',
+    meta: { title: 'Extreme gap', output: 'tree.html', viewBox: [600, 300] },
+    layout: { direction: 'down', gapY: 1e17 },
+    nodes: [
+      { id: 'root', label: 'Root' },
+      { id: 'child', label: 'Child', parent: 'root', change: 'added' },
+    ],
+  };
+  const result = run(diagram, [], 10_000);
+  assert.ifError(result.error);
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /tree\/canvas-overflow/);
+});
+
+test('tree: width-only overflow preserves a fitting authored height', (t) => {
+  const validate = showcase(t, 'tree');
+  const diagram = {
+    meta: { viewBox: [320, 300] },
+    layout: { direction: 'right', gapX: 146 },
+    nodes: [
+      { id: 'release', label: 'Release' },
+      ...['dev', 'staging', 'production', 'history'].map(id => ({ id, label: id, parent: 'release' })),
+    ],
+  };
+  const diagnostic = failedDiagnostic(validate(diagram), 'tree/canvas-overflow');
+  const proposed = diagnostic.supportedFixes.join(' ').match(/Set \/meta\/viewBox to (\[(\d+),\s*(\d+)\])/);
+  assert.ok(proposed, JSON.stringify(diagnostic));
+  const [, viewBox, suggestedWidth, suggestedHeight] = proposed;
+  assert.ok(Number(suggestedWidth) > 320);
+  assert.equal(Number(suggestedHeight), 300);
+  diagram.meta.viewBox = JSON.parse(viewBox);
+  const repaired = validate(diagram);
+  assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+});
+
+test('tree: height-only overflow preserves an authored width at the showcase readability limit', (t) => {
+  const validate = showcase(t, 'tree');
+  const diagram = {
+    meta: { viewBox: [2015, 240] },
+    layout: { direction: 'right', gapX: 60 },
+    nodes: [
+      ...Array.from({ length: 10 }, (_, index) => ({
+        id: `step-${index}`, label: `Step ${index + 1}`, ...(index && { parent: `step-${index - 1}` }),
+      })),
+      ...['build', 'check', 'publish'].map(id => ({ id, label: id, parent: 'step-0' })),
+    ],
+  };
+  const diagnostic = failedDiagnostic(validate(diagram), 'tree/canvas-overflow');
+  const box = diagnostic.supportedFixes.join(' ').match(/Set \/meta\/viewBox to (\[2015,\d+\])/);
+  assert.ok(box, JSON.stringify(diagnostic));
+  const proposed = JSON.parse(box[1]);
+  assert.ok(proposed[1] > diagram.meta.viewBox[1]);
+  diagram.meta.viewBox = proposed;
+  const repaired = validate(diagram);
+  assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+});
+
+test('tree: an authored canvas accepts a visible root and cannot grow to recover a clipped root', (t) => {
+  const validate = showcase(t, 'tree');
+  const wideLabel = 'W'.repeat(40);
+  const nodes = [
+    { id: 'root', label: wideLabel },
+    { id: 'branch', parent: 'root', label: 'Branch' },
+    ...['a', 'b', 'c'].map(id => ({ id, parent: 'branch', label: wideLabel })),
+  ];
+  const diagram = { meta: { viewBox: [320, 240] }, nodes };
+  const issue = failedDiagnostic(validate(diagram, 'standard'), 'tree/canvas-overflow');
+  assert.ok(issue.evidence.nodes.includes('root'));
+  assert.ok(issue.supportedFixes.length > 0);
+  assert.ok(issue.supportedFixes.every(fix => fix.startsWith('Remove /meta/viewBox')));
+
+  // The fixed placement centers the root over its narrower branch, at x = -63.
+  diagram.meta.viewBox = [432, 513];
+  const resized = failedDiagnostic(validate(diagram, 'standard'), 'tree/canvas-overflow');
+  assert.deepEqual(resized.evidence.nodes, ['root']);
+  assert.equal(resized.evidence.containingViewBox, undefined);
+  assert.ok(resized.supportedFixes.every(fix => !fix.startsWith('Set /meta/viewBox')));
+
+  delete diagram.meta.viewBox;
+  assert.equal(validate(diagram, 'standard').ok, true);
+  const automatic = layoutOf({
+    ...diagram, schema_version: 1, diagram_type: 'tree', meta: { title: 'Tree', output: 'tree.html' },
+  });
+  assert.ok(automatic.nodes.find(node => node.id === 'root').x >= 32);
+  const [width, height] = automatic.viewBox;
+  assert.ok(automatic.nodes.every(node => node.x >= 16 && node.y >= 16
+    && node.x + node.width <= width - 16 && node.y + node.height <= height - 16));
+
+  nodes[0].label = 'W'.repeat(16);
+  const authored = { ...diagram, schema_version: 1, diagram_type: 'tree', meta: { title: 'Tree', output: 'tree.html', viewBox: [720, 560] } };
+  const visible = validate(authored, 'standard');
+  assert.ok(visible.ok, JSON.stringify(visible.diagnostics));
+  const { x } = layoutOf(authored).nodes[0];
+  assert.ok(x > 0 && x < 16, `root x: ${x}`);
+});
+
+test('tree: cycle diagnostic points into the cycle after entering from a descendant', (t) => {
+  const validate = showcase(t, 'tree');
+  const receipt = validate({ nodes: [
+    { id: 'child', label: 'Child', parent: 'alpha' },
+    { id: 'alpha', label: 'Alpha', parent: 'beta' },
+    { id: 'beta', label: 'Beta', parent: 'alpha' },
+    { id: 'root', label: 'Root' },
+  ] });
+  const diagnostic = failedDiagnostic(receipt, 'tree/cycle');
+  assert.ok(['/nodes/1/parent', '/nodes/2/parent'].includes(diagnostic.subject.path));
+  assert.deepEqual([...diagnostic.evidence.parentPaths].sort(), ['/nodes/1/parent', '/nodes/2/parent']);
+});
+
+test('tree: duplicate IDs do not produce a cycle diagnostic for a missing parent field', (t) => {
+  const validate = showcase(t, 'tree');
+  const receipt = validate({
+    nodes: [{ id: 'a', label: 'A', parent: 'a' }, { id: 'a', label: 'A2' }],
+  });
+  assert.equal(failedDiagnostic(receipt, 'tree/duplicate-id').subject.path, '/nodes/1/id');
+  assert.ok(!receipt.diagnostics.some(({ code }) => code === 'tree/cycle'), JSON.stringify(receipt.diagnostics));
+});
+
+test('tree: a duplicate ID does not hide an independent cycle', (t) => {
+  const validate = showcase(t, 'tree');
+  const receipt = validate({ nodes: [
+    { id: 'root', label: 'Root' },
+    { id: 'x', label: 'X', parent: 'root' },
+    { id: 'x', label: 'X2', parent: 'root' },
+    { id: 'a', label: 'A', parent: 'b' },
+    { id: 'b', label: 'B', parent: 'a' },
+  ] });
+  assert.equal(failedDiagnostic(receipt, 'tree/duplicate-id').subject.path, '/nodes/2/id');
+  const cycle = failedDiagnostic(receipt, 'tree/cycle');
+  assert.deepEqual([...cycle.evidence.parentPaths].sort(), ['/nodes/3/parent', '/nodes/4/parent']);
+});
+
+test('tree: a wider authored canvas must keep text readable at the fixed desktop width', (t) => {
+  const validate = showcase(t, 'tree');
+  const diagram = {
+    meta: { viewBox: [910, 240] },
+    layout: { direction: 'right' },
+    nodes: Array.from({ length: 12 }, (_, index) => ({
+      id: `step-${index}`, label: `Step ${index + 1}`, ...(index && { parent: `step-${index - 1}` }),
+    })),
+  };
+  const diagnostic = failedDiagnostic(validate(diagram), 'tree/canvas-overflow');
+  assert.equal(diagnostic.supportedFixes.length, 1, JSON.stringify(diagnostic));
+  assert.match(diagnostic.supportedFixes[0], /^Remove \/meta\/viewBox/);
+  const resized = {
+    ...diagram,
+    meta: { viewBox: diagnostic.evidence.containingViewBox },
+  };
+  failedDiagnostic(validate(resized), 'composition/desktop-readability');
+  delete diagram.meta.viewBox;
+  const repaired = validate(diagram);
+  assert.equal(repaired.ok, true, JSON.stringify(repaired.diagnostics));
+
+  diagram.layout.gapX = 240;
+  diagram.meta.viewBox = [910, 240];
+  const wideGap = failedDiagnostic(validate(diagram), 'tree/canvas-overflow');
+  assert.deepEqual(wideGap.supportedFixes, []);
+  assert.match(wideGap.message, /layout\.gapX/);
+
+  const standard = failedDiagnostic(validate(diagram, 'standard'), 'tree/canvas-overflow');
+  assert.ok(standard.supportedFixes.some(fix =>
+    fix.startsWith(`Set /meta/viewBox to ${JSON.stringify(standard.evidence.containingViewBox)}`)));
+  assert.ok(standard.supportedFixes.some(fix => fix.startsWith('Remove /meta/viewBox')));
+  const resizedWideGap = { ...diagram, meta: { viewBox: standard.evidence.containingViewBox } };
+  for (const candidate of [resizedWideGap, { ...diagram, meta: {} }]) {
+    const repaired = validate(candidate, 'standard');
+    assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+    assert.ok(repaired.composition.issues.some(({ code, severity }) =>
+      code === 'composition/desktop-readability' && severity === 'warning'));
+  }
+
+  delete diagram.meta.viewBox;
+  failedDiagnostic(validate(diagram), 'composition/desktop-readability');
 });

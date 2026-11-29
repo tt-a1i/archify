@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadDiagramWithBrandMarks, writeDiagram } from '../shared/cli.mjs';
+import { checkRenderOutputHtml } from '../../scripts/check-render-output.mjs';
+import { loadDiagramWithBrandMarks, renderDiagramHtml, writeDiagram } from '../shared/cli.mjs';
 import { recordDiagnostic } from '../shared/diagnostics.mjs';
 import { layoutReportFromSvg } from '../shared/layout-report.mjs';
 import { compileDataflow } from './dataflow-compiler.mjs';
@@ -12,10 +13,18 @@ const { diagram: dataflow, template, outPath, sourceEvidence } = await loadDiagr
   defaultExample: 'product-analytics.dataflow.json',
 });
 
+const artifact = {
+  template, diagramType: 'dataflow', meta: dataflow.meta,
+  cards: dataflow.cards, sourceEvidence, diagram: dataflow,
+};
 let svg;
 try {
-  svg = compileDataflow({ dataflow, sourceEvidence,
-    qualityProfile: process.env.ARCHIFY_QUALITY_PROFILE || dataflow.meta?.quality_profile });
+  svg = compileDataflow({
+    dataflow,
+    sourceEvidence,
+    qualityProfile: process.env.ARCHIFY_QUALITY_PROFILE || dataflow.meta?.quality_profile,
+    verifyRenderedSvg: (candidateSvg) => checkRenderOutputHtml(renderDiagramHtml({ ...artifact, svg: candidateSvg })).ok,
+  });
 } catch (error) {
   for (const diagnostic of error?.archifyDiagnostics || []) recordDiagnostic(diagnostic);
   throw error;
@@ -23,7 +32,5 @@ try {
 if (process.argv.includes('--layout-json')) {
   console.log(JSON.stringify(layoutReportFromSvg(svg, 'dataflow'), null, 2));
 } else {
-  writeDiagram({ outPath, template, diagramType: 'dataflow', meta: dataflow.meta,
-    svg, cards: dataflow.cards, sourceEvidence, diagram: dataflow,
-    layoutReport: () => layoutReportFromSvg(svg, 'dataflow') });
+  writeDiagram({ ...artifact, outPath, svg, layoutReport: () => layoutReportFromSvg(svg, 'dataflow') });
 }

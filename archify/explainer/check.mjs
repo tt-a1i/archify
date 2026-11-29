@@ -50,8 +50,9 @@ export function scanHtml(html) {
   return {elements,scripts};
 }
 
-export function checkExplainerHtml(html, { file = '<html>', checkNative = true } = {}) {
-  const bytes = Buffer.from(html);
+export function checkExplainerHtml(html, {
+  file = '<html>', checkNative = true, artifact = { sha256: hash(html), bytes: Buffer.byteLength(html) },
+} = {}) {
   const {elements,scripts} = scanHtml(html);
   const diagnostics = [];
   const checks = [];
@@ -162,6 +163,6 @@ export function checkExplainerHtml(html, { file = '<html>', checkNative = true }
   add('explainer_native_diagrams',before,childReceipts.map(({id,receipt})=>`${id}: ${receipt?.ok ? 'pass':'fail'}`));
   const profile=bundle?.quality || document?.meta?.quality_profile || 'standard';
   const errors=diagnostics.length;
-  return {ok:errors===0,file,family:'explainer',artifact:{sha256:hash(bytes),bytes:bytes.length},checks,composition:{schemaVersion:1,profile,status:errors ? 'fail':'pass',summary:{errors,warnings:0},issues:diagnostics,nativeDiagrams:childReceipts},diagnostics};
+  return {ok:errors===0,file,family:'explainer',artifact,checks,composition:{schemaVersion:1,profile,status:errors ? 'fail':'pass',summary:{errors,warnings:0},issues:diagnostics,nativeDiagrams:childReceipts},diagnostics};
 }
 function decodeURIComponentSafe(value) { try {return decodeURIComponent(value);} catch {return value;} }

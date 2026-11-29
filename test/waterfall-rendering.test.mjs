@@ -1,3 +1,4 @@
+import { failedDiagnostic, showcase, suggestedAxisWidth } from './helpers/showcase-validation.mjs';
 import { test } from 'node:test';
 import { createScratchDirectory } from './helpers/scratch-directory.mjs';
 import assert from 'node:assert/strict';
@@ -84,6 +85,18 @@ test('waterfall: large timestamps terminate when tick increments are below float
   assert.ok(Number.isFinite(report.rows[0].x0));
   assert.ok(Number.isFinite(report.rows[0].x1));
   assert.ok(report.rows[0].x1 > report.rows[0].x0);
+});
+
+test('waterfall: an overflowing default axis retries at a narrower width', t => {
+  const validate = showcase(t, 'waterfall');
+  const diagram = {
+    meta: { evidence: 'measured' },
+    spans: [{ id: 'request', name: 'Request', start: 0, duration: 4.224858988840549e-306 }],
+  };
+  for (const quality of ['standard', 'showcase']) {
+    const receipt = validate(diagram, quality);
+    assert.equal(receipt.ok, true, `${quality}: ${JSON.stringify(receipt.diagnostics)}`);
+  }
 });
 
 test('waterfall: unrepresentable derived timing is rejected without writing invalid geometry', () => {
@@ -272,4 +285,157 @@ test('waterfall: a tall diagram with a wide name passes the desktop text floor',
   assert.equal(explicit.status, 0, explicit.stderr);
   const original = JSON.parse(spawnSync(process.execPath, [checker, explicit.output], { encoding: 'utf8' }).stdout);
   assert.equal(original.composition.desktopReadability.hardFloorMet, false);
+});
+
+test('waterfall: widen a service legend while preserving its full service identifiers', (t) => {
+  const validate = showcase(t, 'waterfall');
+  const services = [
+    'production-edge-order-management-admission-gateway', 'auth', 'pricing', 'inventory', 'orders',
+    'production-regional-order-store-and-event-ledger',
+  ];
+  const diagram = {
+    meta: { evidence: 'measured' },
+    layout: { width: 360 },
+    spans: services.map((service, index) => ({
+      id: `order-${index}`, name: 'Process order', service, start: index * 60, duration: 80,
+    })),
+  };
+  const diagnostic = failedDiagnostic(validate(diagram), 'legend/label-too-wide');
+  assert.equal(diagnostic.subject.path, '/spans/0/service');
+  assert.deepEqual(diagnostic.evidence.sourcePaths, ['/spans/0/service', '/spans/5/service']);
+  diagram.layout.width = suggestedAxisWidth(diagnostic);
+  assert.equal(validate(diagram).ok, true);
+});
+
+test('waterfall: an unreadably wide 40-service legend can be hidden', (t) => {
+  const validate = showcase(t, 'waterfall');
+  const diagram = {
+    meta: { evidence: 'measured' },
+    layout: { width: 360 },
+    spans: Array.from({ length: 40 }, (_, index) => ({
+      id: `s${index}`, name: 'request', start: index * 10, duration: 15,
+      service: `production-fulfillment-inventory-reconciliation-worker-${String(index).padStart(2, '0')}`,
+    })),
+  };
+  const issue = failedDiagnostic(validate(diagram), 'legend/label-too-wide');
+  const { minimumLegendWidthPx, candidateAxisWidthPx } = issue.evidence;
+  assert.ok(minimumLegendWidthPx > candidateAxisWidthPx, JSON.stringify(issue.evidence));
+  assert.ok(minimumLegendWidthPx > 1600, JSON.stringify(issue.evidence));
+  assert.match(issue.supportedFixes.join('\n'), /Set \/meta\/legend\/mode to "hidden" if a visible color key is optional/);
+  diagram.meta.legend = { mode: 'hidden' };
+  const repaired = validate(diagram);
+  assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+});
+
+test('waterfall: duration labels help the full change legend fit a readable axis', (t) => {
+  const validate = showcase(t, 'waterfall');
+  const key = 'legend.change.modified';
+  const translation = 'Modified after the trace capture.'.repeat(10);
+  const diagram = {
+    schema_version: 1,
+    diagram_type: 'waterfall',
+    meta: {
+      title: 'Change legend', evidence: 'measured', quality_profile: 'showcase', locale: 'en',
+      translations: { [key]: translation },
+    },
+    layout: { width: 360 },
+    spans: [{ id: 'request', name: '同步資料', start: 0, duration: 12345678, change: 'modified' }],
+  };
+  const issue = failedDiagnostic(validate(diagram), 'legend/label-too-wide');
+  const minimumWidth = suggestedAxisWidth(issue);
+  diagram.layout.width = minimumWidth - 1;
+  failedDiagnostic(validate(diagram), 'legend/label-too-wide');
+
+  diagram.layout.width = minimumWidth;
+  const repaired = validate(diagram);
+  assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+  const rendered = run(diagram);
+  assert.equal(rendered.status, 0, rendered.stderr);
+  const html = fs.readFileSync(rendered.output, 'utf8');
+  const label = html.match(/data-legend-semantic-kind="change-modified"[\s\S]*?<text[^>]*>([^<]+)<\/text>/)?.[1];
+  assert.equal(label, translation);
+});
+
+test('waterfall: a 51-span legend can widen into the wide Reader without shortening translations', (t) => {
+  const validate = showcase(t, 'waterfall');
+  const diagram = {
+    meta: { evidence: 'measured', locale: 'zh-TW', translations: {
+      'legend.waterfall.error': '資料欄位與同步規則正式移轉',
+      'legend.waterfall.cancelled': '取消同步與查詢資料的服務並重新安排處理'.repeat(6) + '（備份服務）',
+    } },
+    layout: { width: 360 },
+    spans: Array.from({ length: 51 }, (_, index) => ({
+      id: `span-${index}`, name: '同步資料', start: index * 60, duration: 80,
+      status: index ? 'cancelled' : 'error',
+    })),
+  };
+  const standard = failedDiagnostic(validate(diagram, 'standard'), 'legend/label-too-wide');
+  failedDiagnostic(validate({ ...diagram, layout: { width: suggestedAxisWidth(standard) } }), 'composition/desktop-readability');
+
+  const issue = failedDiagnostic(validate(diagram), 'legend/label-too-wide');
+  assert.ok(issue.evidence.legendWidthProbes > 0 && issue.evidence.legendWidthProbes <= 12);
+  const width = suggestedAxisWidth(issue);
+  const repaired = validate({ ...diagram, layout: { width } });
+  assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+  assert.equal(repaired.composition.desktopReadability.budgetBasis, 'recognized-declared-wide');
+});
+
+test('waterfall: standard legend repairs do not suggest a width that overflows the time scale', t => {
+  const validate = showcase(t, 'waterfall');
+  const diagram = {
+    meta: { evidence: 'measured' },
+    layout: { width: 360 },
+    spans: [
+      { id: 'request', name: 'Request', start: 0, duration: 3e-306, service: 'W'.repeat(94) },
+      { id: 'lookup', name: 'Lookup', start: 0, duration: 3e-306, service: 'cache' },
+    ],
+  };
+  const legend = failedDiagnostic(validate(diagram, 'standard'), 'legend/label-too-wide');
+  assert.ok(legend.supportedFixes.every(fix => !fix.startsWith('Set /layout/width')), JSON.stringify(legend));
+  assert.ok(legend.supportedFixes.some(fix => fix.startsWith('Set /meta/legend/mode to "hidden"')), JSON.stringify(legend));
+  diagram.meta.legend = { mode: 'hidden' };
+  const repaired = validate(diagram, 'standard');
+  assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+
+  delete diagram.meta.legend;
+  diagram.spans[0].service = 'W'.repeat(93);
+  const narrowerLegend = failedDiagnostic(validate(diagram, 'standard'), 'legend/label-too-wide');
+  diagram.layout.width = suggestedAxisWidth(narrowerLegend);
+  const widened = validate(diagram, 'standard');
+  assert.ok(widened.ok, JSON.stringify(widened.diagnostics));
+});
+
+test('waterfall: standard validation offers to hide a wide legend when the hidden layout is finite', t => {
+  const validate = showcase(t, 'waterfall');
+  const diagram = {
+    meta: { evidence: 'measured' },
+    layout: { width: 360 },
+    spans: [
+      { id: 'request', name: 'W'.repeat(350), start: 0, duration: 3e-306, service: 'W'.repeat(700) },
+      { id: 'lookup', name: 'Lookup', start: 0, duration: 3e-306, service: 'cache' },
+    ],
+  };
+  const issue = failedDiagnostic(validate(diagram, 'standard'), 'legend/label-too-wide');
+  assert.match(issue.supportedFixes.join('\n'), /^Set \/meta\/legend\/mode to "hidden" /);
+  diagram.meta.legend = { mode: 'hidden' };
+  const repaired = validate(diagram, 'standard');
+  assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+});
+
+test('waterfall: an unreadably wide change legend points to its authored translation', (t) => {
+  const validate = showcase(t, 'waterfall');
+  const key = 'legend.change.modified';
+  const diagram = {
+    meta: { evidence: 'measured', locale: 'zh-TW', translations: { [key]: '更新資料同步與備份流程'.repeat(30) } },
+    layout: { width: 360 },
+    spans: [{ id: 'request', name: '同步資料', start: 0, duration: 80, change: 'modified' }],
+  };
+  const issue = failedDiagnostic(validate(diagram), 'legend/label-too-wide');
+  assert.equal(issue.subject.path, `/meta/translations/${key}`);
+  assert.match(issue.supportedFixes.join(' '), /^Shorten \/meta\/translations\/legend\.change\.modified\b/);
+  const standard = failedDiagnostic(validate(diagram, 'standard'), 'legend/label-too-wide');
+  assert.equal(validate({ ...diagram, layout: { width: suggestedAxisWidth(standard) } }, 'standard').ok, true);
+  diagram.meta.translations[key] = '更新同步流程';
+  const repaired = validate(diagram);
+  assert.equal(repaired.ok, true, JSON.stringify(repaired.diagnostics));
 });

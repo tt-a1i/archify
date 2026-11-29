@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseFragment } from 'parse5';
+import { arrowheadForPath, fixedArrowheadScales, maskCoversArrowhead } from '../../archify/renderers/shared/arrowhead.mjs';
+import { analyzeSvgPath } from '../../archify/renderers/shared/svg-path-analysis.mjs';
+
+const cli = fileURLToPath(new URL('../../archify/bin/archify.mjs', import.meta.url));
+
+export function showcase(t, type) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-showcase-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const input = path.join(directory, 'input.json');
+  return (diagram, quality = 'showcase') => {
+    fs.writeFileSync(input, JSON.stringify({
+      schema_version: type === 'lifecycle' ? 3 : 1,
+      diagram_type: type,
+      ...diagram,
+      meta: { title: 'Diagnostic repair', output: 'diagram.html', ...diagram.meta },
+    }));
+    const result = spawnSync(process.execPath,
+      [cli, 'validate', type, input, '--quality', quality, '--json'],
+      { cwd: directory, encoding: 'utf8' });
+    assert.ifError(result.error);
+    assert.ok(result.stdout, result.stderr);
+    const receipt = JSON.parse(result.stdout);
+    assert.equal(result.status, receipt.ok ? 0 : 1, JSON.stringify(receipt));
+    return receipt;
+  };
+}
+
+export function failedDiagnostic(receipt, code) {
+  assert.equal(receipt.ok, false);
+  const diagnostic = receipt.diagnostics.find((d) => d.code === code);
+  assert.ok(diagnostic, JSON.stringify(receipt.diagnostics));
+  return diagnostic;
+}
+
+// Check rendered repair geometry independently of the artifact checker's diagram-type scope.
+export function renderedArrowheadMasks(svg) {
+  const scales = fixedArrowheadScales(svg);
+  const labels = [];
+  const arrows = [];
+  const nodes = [parseFragment(svg)];
+  const attrs = node => Object.fromEntries(node.attrs.map(({ name, value }) => [name, value]));
+  for (const node of nodes) {
+    nodes.push(...(node.childNodes || []));
+    if (node.tagName !== 'g' && node.tagName !== 'path') continue;
+    const attributes = attrs(node);
+    const key = attributes['data-edge-key'];
+    if (key === undefined) continue;
+    if (node.tagName === 'path') {
+      const markerId = attributes['marker-end']?.match(/^url\(#([^)]*)\)$/)?.[1];
+      if (!markerId) continue;
+      const parsed = analyzeSvgPath(attributes.d);
+      assert.ok(parsed.ok, attributes.d);
+      const scale = scales.get(markerId) ?? Number(attributes['stroke-width']);
+      arrows.push({ key, marker: arrowheadForPath(parsed.subpaths.at(-1)?.commands, scale) });
+    } else if (attributes['data-edge-label']) {
+      const mask = node.childNodes.find(child => child.tagName === 'rect' && attrs(child).class === 'c-mask');
+      assert.ok(mask, `expected a rendered mask for edge ${key}`);
+      const box = attrs(mask);
+      const rect = { x: Number(box.x), y: Number(box.y), width: Number(box.width), height: Number(box.height) };
+      labels.push({ key, rect });
+    }
+  }
+  return labels.flatMap(label => arrows.filter(({ marker }) => maskCoversArrowhead(label.rect, marker))
+    .map(arrow => [label.key, arrow.key]));
+}
+
+export function suggestedAxisWidth(diagnostic) {
+  const width = diagnostic.supportedFixes.join(' ').match(/Set \/layout\/width to (\d+)/)?.[1];
+  assert.ok(width, JSON.stringify(diagnostic));
+  return Number(width);
+}

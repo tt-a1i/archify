@@ -1,15 +1,26 @@
-import { arrowheadTriangle, maskCoversArrowhead } from './arrowhead.mjs';
+import { arrowheadForPath, maskCoversArrowhead } from './arrowhead.mjs';
 import { frameBorderSegments } from './geometry.mjs';
 import { drawnPathRectClearance, prepareCrossingPath } from './route-crossings.mjs';
 
 const EPSILON = 1e-6;
 
+export function paintedRouteStrokeWidth(edge, width, { removedOverridesEmphasis = false } = {}) {
+  // The Viewer template's emphasis rule follows the change rules at equal
+  // specificity. Class has a more specific rule for removed relationships.
+  if (edge.emphasis === true && !(removedOverridesEmphasis && edge.change === 'removed')) return 2.4;
+  switch (edge.change) {
+    case 'added':
+    case 'modified': return 1.75;
+    case 'removed': return 1.6;
+    default: return width;
+  }
+}
+
 export function prepareRouteInk(segments, stroke, markerStroke = stroke) {
-  const last = segments.at(-1);
   return {
     segments, stroke, markerStroke,
     path: prepareCrossingPath(segments),
-    marker: last ? arrowheadTriangle(last.end, last.control || last.start, markerStroke) : null,
+    marker: arrowheadForPath(segments, markerStroke),
   };
 }
 
@@ -23,7 +34,7 @@ export function routeInkStaysClear({
   if (!segments.length) return false;
   const [first] = segments;
   const last = segments.at(-1);
-  const marker = ink ? ink.marker : arrowheadTriangle(last.end, last.start, markerStroke);
+  const marker = ink ? ink.marker : arrowheadForPath(segments, markerStroke);
   if (!marker || last.control
     || (requireMarkerStub && Math.hypot(last.end[0] - last.start[0], last.end[1] - last.start[1]) + EPSILON < 9 * markerStroke)) return false;
 
