@@ -121,7 +121,27 @@ test('a refreshed PR verifies its prior head task while retaining the merge-base
   const result = payload(await refreshed.text());
   assert.equal(result.pullRequest.baseSHA, f.base);
   assert.equal(result.pullRequest.headSHA, f.meta.head.sha);
-  assert.ok((await evaluateVerification(result.verification, task)).receipt, 'the task uses its original PR head as verification baseline');
+  const { receipt } = await evaluateVerification(result.verification, task);
+  assert.ok(receipt, 'the task uses its original PR head as verification baseline');
+
+  const cli = fileURLToPath(new URL('../../../bin/archify.mjs', import.meta.url));
+  const taskFile = path.join(f.dir, 'first-head.task.json');
+  fs.writeFileSync(taskFile, JSON.stringify(task));
+  const verifySaved = () => spawnSync(process.execPath, [cli, 'code-analysis', 'verify-change',
+    path.join(view.out, 'analysis'), '--task', taskFile], {
+    encoding: 'utf8', windowsHide: true, timeout: 30000,
+  });
+  const accepted = verifySaved();
+  assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
+  assert.deepEqual(JSON.parse(accepted.stdout).analysis, receipt.analysis);
+
+  const adjacent = path.join(view.out, 'analysis.previous', 'view-context.json');
+  const unrelated = JSON.parse(fs.readFileSync(adjacent, 'utf8'));
+  unrelated.run.pullRequest.number++;
+  fs.writeFileSync(adjacent, JSON.stringify(unrelated));
+  const rejected = verifySaved();
+  assert.equal(rejected.status, 2, rejected.stdout + rejected.stderr);
+  assert.equal(JSON.parse(rejected.stdout).diagnostics[0].code, 'verification/wrong-task-snapshot');
 });
 
 test('pinned CLI reviews an exact base and head with renamed source and preserves the last complete report', t => {
