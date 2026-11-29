@@ -1658,12 +1658,35 @@ function compileErd(er, { discoverFixes = true } = {}) {
     const attributeDetails = [];
     const overlapDetails = [];
     const referenceDetails = [];
+    const canvasDetails = [];
     const duplicates = duplicateDeclarationDiagnostics('erd', 'entities', asArray(er.entities),
       id => `Entity ids must be unique; "${id}" is declared twice.`);
     const finiteEntityGeometry = [...entities.values()].every(({ x, y, width, height }) => isFinitePoint(x, y, width, height));
     const canProbe = offerFixes && finiteEntityGeometry && withinSceneRepairBudget(scene);
     const crowdedPorts = crowdedMarkerPorts(plan, entities);
     const entityIndices = new Map(measuredEntities.map(({ id }, index) => [id, index]));
+    const outsideEntities = new Set();
+    const fixedCanvas = Array.isArray(er.meta?.viewBox);
+    const canvas = { x: 0, y: 0, width: viewBox[0], height: viewBox[1] };
+    if (fixedCanvas && finiteEntityGeometry) {
+      for (const entity of entities.values()) {
+        if (rectContains(canvas, entity)) continue;
+        if (probe && !geometryConflicts) return false;
+        const { id, x, y, width, height } = entity;
+        outsideEntities.add(id);
+        const message = `Entity "${id}" is clipped by the fixed canvas.`;
+        const [left, top, right, bottom] = canvasOverflow(entity, viewBox);
+        addGeometryProblems([message], [id, left, top, right, bottom]);
+        if (probe) continue;
+        const index = entityIndices.get(id);
+        canvasDetails.push({
+          code: 'erd/entity-outside-canvas', severity: 'error', message,
+          subject: { diagramType: 'erd', entityId: id, path: `/entities/${index}${Array.isArray(er.entities[index]?.pos) ? '/pos' : ''}` },
+          evidence: { bounds: { x, y, width, height }, overflow: { left, top, right, bottom } },
+          supportedFixes: ['Place the full entity inside the canvas and revalidate its relationships and domain.'],
+        });
+      }
+    }
     const widthRepairs = new Map();
     let remainingWidthProbes = canProbe ? 4 : 0;
     const widthRepair = (index) => {
@@ -1754,19 +1777,25 @@ function compileErd(er, { discoverFixes = true } = {}) {
           : ['Give the domain members one solid rectangle of grid cells (a row, a column, or a filled block — not an L).', 'Split the tag so each domain can be drawn as a band.', 'Drop the tag to group nothing.'],
       });
     }
-    // The band draws the domain name, so a band the canvas cannot show would put
-    // the domain back to unnamed. The caption is what has to land inside; it sits
-    // a few units into the band from its top-left corner.
-    for (const { tag, members } of domainGroups) {
-      const caption = domainBandCaption(domainBandBox(members));
-      if (caption.x >= 4 && caption.y >= 4 && caption.y <= viewBox[1] - 4 && caption.x <= viewBox[0] - 4) continue;
+    // Check the full domain artwork on authored canvases. Keep the caption
+    // anchor check for automatically sized canvases.
+    for (const [index, { tag, members }] of domainGroups.entries()) {
+      const band = domainBandBox(members);
+      const caption = domainBandCaption(band);
+      const captionVisible = caption.x >= 4 && caption.y >= 4 && caption.y <= viewBox[1] - 4 && caption.x <= viewBox[0] - 4;
+      const captionBounds = domainCaptions[index];
+      if (fixedCanvas && finiteEntityGeometry) {
+        if (rectContains(canvas, band) && rectContains(canvas, captionBounds) && captionVisible) continue;
+        // The entity diagnostic owns the resize for a clipped member and its domain.
+        if (members.some(({ id }) => outsideEntities.has(id))) continue;
+      } else if (captionVisible) continue;
       const listed = members.map((entity) => `"${entity.id}"`).join(', ');
-      const message = `Domain "${tag}" is named but cannot be drawn: the canvas does not reach the band caption for ${listed} at (${caption.x}, ${caption.y}). Move the domain clear of the canvas edge, or drop the tag.`;
+      const message = `Domain "${tag}" is named but cannot be drawn: the canvas does not contain the full band and caption for ${listed}. Move the domain clear of the canvas edge, or drop the tag.`;
       addGeometryProblems([message], [tag, caption, viewBox]);
       domainDetails.push({
         code: 'erd/domain-not-drawn', severity: 'error', message,
         subject: { diagramType: 'erd', entityId: members[0].id, domain: tag, path: `/entities/${entityIndices.get(members[0].id)}/tag` },
-        evidence: { domain: tag, entities: members.map((entity) => entity.id), reason: 'off-canvas', caption, viewBox },
+        evidence: { domain: tag, entities: members.map((entity) => entity.id), reason: 'off-canvas', caption, band, captionBounds, viewBox },
         supportedFixes: ['Move the domain clear of the canvas edge.', 'Drop the tag to group nothing.'],
       });
     }
@@ -2110,8 +2139,43 @@ function compileErd(er, { discoverFixes = true } = {}) {
       throwDiagnosticProblems('Entity-relationship layout validation failed', problems, {
         code: 'layout/constraint',
         subject: { diagramType: 'erd' },
-        diagnostics: [...duplicates, ...headerDetails, ...domainDetails, ...portSpacingDetails, ...attributeDetails, ...overlapDetails, ...referenceDetails],
+        diagnostics: [...duplicates, ...canvasDetails, ...headerDetails, ...domainDetails, ...portSpacingDetails, ...attributeDetails, ...overlapDetails, ...referenceDetails],
         enrichDiagnostics(diagnostics) {
+          const errors = diagnostics.filter(({ severity }) => severity === 'error');
+          const canGrowCanvas = error => fixedCanvas && ((error.code === 'erd/entity-outside-canvas'
+            && error.evidence.bounds.x >= 0 && error.evidence.bounds.y >= 0)
+            || (error.code === 'erd/domain-not-drawn' && error.evidence.reason === 'off-canvas'
+              && error.evidence.band.x >= 0 && error.evidence.band.y >= 0
+              && error.evidence.captionBounds.x >= 0 && error.evidence.captionBounds.y >= 0
+              && error.evidence.caption.x >= 4 && error.evidence.caption.y >= 4));
+          if (canProbe && errors.length && errors.every(canGrowCanvas)) {
+            const boxes = [...entities.values(), ...domainGroups.map(({ members }) => domainBandBox(members)), ...domainCaptions];
+            // Leave one unit for the outlines around the measured boxes.
+            let [nextWidth, nextHeight] = boxes.reduce(([width, height], box) => [
+              Math.max(width, Math.ceil(box.x + box.width + 1)), Math.max(height, Math.ceil(box.y + box.height + 1)),
+            ], viewBox);
+            for (const { evidence } of errors) {
+              if (evidence.caption) {
+                nextWidth = Math.max(nextWidth, Math.ceil(evidence.caption.x + 4));
+                nextHeight = Math.max(nextHeight, Math.ceil(evidence.caption.y + 4));
+              }
+            }
+            if (erLegendEntries.length) {
+              let footprint = legendFootprint(erLegendEntries, { width: Math.max(1, nextWidth - layout.margin * 2) });
+              if (footprint.minWidth > nextWidth - layout.margin * 2) {
+                nextWidth = Math.ceil(footprint.minWidth + layout.margin * 2);
+                footprint = legendFootprint(erLegendEntries, { width: nextWidth - layout.margin * 2 });
+              }
+              const contentBottom = Math.max(0, ...[...entities.values()].map(entity => entity.y + entity.height));
+              const clearTop = Math.max(contentBottom + 8, ...erLegendObstacles(relationshipPlan).map(obstacle =>
+                (obstacle.start ? Math.max(obstacle.start[1], obstacle.end[1]) : obstacle.y + obstacle.height) + 8));
+              nextHeight = Math.max(nextHeight, Math.ceil(clearTop + LEGEND_BASELINE_GAP + footprint.extraHeight + 30));
+            }
+            const changes = [{ op: 'replace', path: '/meta/viewBox', value: [nextWidth, nextHeight] }];
+            if (sceneProbe(false)(changes, applyRepairChanges)) addVerifiedSceneRepair(er, diagnostics, {
+              kind: 'optional-viewbox-size', changes, condition: 'If the canvas can grow, ', affected: errors,
+            });
+          }
           if (gridRepair?.verified) addVerifiedSceneRepair(er, diagnostics, {
             kind: 'optional-domain-grid-layout', changes: gridRepair.changes,
             condition: 'If the authored domain grid placement is flexible, ',

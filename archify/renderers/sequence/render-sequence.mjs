@@ -404,7 +404,8 @@ function evaluateSequence(sequence, { discoverFixes = false } = {}) {
     ...asArray(sequence.messages).map((message) => (message.note
       ? noteLayout(message)?.bottom ?? message.y + 22
       : message.y + 6)),
-    ...asArray(sequence.activations).map((activation) => activation.to),
+    ...asArray(sequence.activations).filter(({ participant, from, to }) => participantIndexById.has(participant) && to > from)
+      .map(({ to }) => to),
     ...asArray(sequence.segments).map((segment) => segment.to),
   );
   function legendRequiredHeight(width) {
@@ -1025,7 +1026,8 @@ function evaluateSequence(sequence, { discoverFixes = false } = {}) {
     });
 
     for (const [index, activation] of asArray(sequence.activations).entries()) {
-      if (!participants.has(activation.participant)) {
+      const knownParticipant = participants.has(activation.participant);
+      if (!knownParticipant) {
         const message = `Activation references unknown participant "${activation.participant}".`;
         problems.push(message);
         diagnostics.push({
@@ -1036,6 +1038,31 @@ function evaluateSequence(sequence, { discoverFixes = false } = {}) {
         });
       }
       if (activation.to <= activation.from) problems.push(`Activation for "${activation.participant}" has invalid time range — "to" must be greater than "from".`);
+      if (knownParticipant && activation.to > activation.from && activation.from < layout.lifelineTop) {
+        report(`Activation for "${activation.participant}" starts at y=${activation.from}, above the lifeline top y=${layout.lifelineTop}.`, {
+          code: 'sequence/activation-start',
+          subject: { diagramType: 'sequence', path: `/activations/${index}/from` },
+          evidence: {
+            participant: activation.participant, from: activation.from, to: activation.to,
+            lifelineTop: layout.lifelineTop,
+          },
+          supportedFixes: [`Keep the activation start at or below y=${layout.lifelineTop} on the lifeline.`],
+        });
+      }
+      if (Array.isArray(sequence.meta?.viewBox) && knownParticipant
+        && activation.to > activation.from && activation.to > layout.lifelineBottom) {
+        exceedsTimelineHeight = true;
+        report(`Activation for "${activation.participant}" ends at y=${activation.to}, beyond the lifeline bottom y=${layout.lifelineBottom}.`, {
+          code: 'sequence/timeline-height',
+          subject: { diagramType: 'sequence', path: `/activations/${index}/to` },
+          evidence: {
+            participant: activation.participant, from: activation.from, to: activation.to,
+            lifelineBottom: layout.lifelineBottom, viewBoxHeight: viewBox[1],
+            requiredViewBoxHeight: timelineRequiredHeight,
+          },
+          supportedFixes: ['Keep the activation within the timeline or grow the canvas to preserve its timing.'],
+        });
+      }
     }
 
     const lastParticipant = asArray(sequence.participants)[asArray(sequence.participants).length - 1];
@@ -1521,10 +1548,12 @@ function addPresentationRepair(sequence, diagnostics, result, verifyReference, v
     return true;
   }
 
-  const heightProblems = diagnostics.filter(({ code }) =>
+  const errors = diagnostics.filter(({ severity }) => severity === 'error');
+  const heightProblems = errors.filter(({ code }) =>
     code === 'sequence/timeline-height' || code === 'sequence/note-canvas-limit' || code === 'legend/vertical-overflow');
   const viewBox = sequence.meta?.viewBox;
   if (Array.isArray(viewBox) && result.requiredHeight > viewBox[1] && heightProblems.length
+    && heightProblems.length === errors.length
     && (result.exceedsTimelineHeight || heightProblems.some(({ code }) => code === 'legend/vertical-overflow'))) {
     const changes = [{ op: 'replace', path: '/meta/viewBox', value: [viewBox[0], result.requiredHeight] }];
     if (tryRepair(heightProblems, 'optional-viewbox-height', changes,

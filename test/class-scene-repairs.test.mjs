@@ -7,6 +7,51 @@ function classType(id, pos, extra = {}) {
   return { id, label: id, kind: 'class', ...(pos && { pos }), ...extra };
 }
 
+test('Class: fixed canvas growth covers clipped types with one linked repair', t => {
+  const validate = showcase(t, 'class');
+  const diagram = {
+    meta: { viewBox: [960, 480], legend: { mode: 'hidden' } },
+    types: [classType('service', [1020, 100], { width: 249 })],
+    relationships: [],
+  };
+  const code = 'class/type-outside-canvas';
+  const issue = failedDiagnostic(validate(diagram), code);
+  failedDiagnostic(validate(diagram, 'standard'), code);
+  assert.deepEqual(issue.subject, { diagramType: 'class', typeId: 'service', path: '/types/0/pos' });
+  assert.equal(issue.evidence.bounds.width, 249);
+  assert.deepEqual(issue.evidence.overflow, { left: 0, top: 0, right: 309, bottom: 0 });
+  const resized = applyVerifiedRepair(diagram, issue, 'class', 'optional-viewbox-size', [
+    { op: 'replace', path: '/meta/viewBox', value: [1270, 480] },
+  ]);
+  assert.equal(validate(resized).ok, true);
+
+  diagram.types.push(classType('store', [100, 480], { width: 249 }));
+  const receipt = validate(diagram);
+  const primary = failedDiagnostic(receipt, code);
+  const sibling = receipt.diagnostics.find(({ subject }) => subject.typeId === 'store');
+  assert.equal(sibling?.code, code);
+  assert.equal(sibling.evidence.verifiedRepairAt, primary.subject.path);
+  assert.equal(sibling.evidence.verifiedRepair, undefined);
+  const changes = [{ op: 'replace', path: '/meta/viewBox', value: [1270, 481 + sibling.evidence.bounds.height] }];
+  assert.equal(validate(applyVerifiedRepair(diagram, primary, 'class', 'optional-viewbox-size', changes)).ok, true);
+
+  diagram.types[0].pos[0] = -100;
+  const negative = validate(diagram);
+  assert.equal(failedDiagnostic(negative, code).evidence.overflow.left, 100);
+  assert.ok(negative.diagnostics.every(({ evidence }) => evidence.verifiedRepair === undefined));
+
+  const withLegend = {
+    meta: { viewBox: [1080, 480] },
+    types: [classType('source', [40, 470], { width: 140 }), classType('target', [280, 470], { width: 140 })],
+    relationships: [{ from: 'source', to: 'target', kind: 'association' }],
+  };
+  const legendClipped = failedDiagnostic(validate(withLegend), code);
+  const grownWithLegend = applyVerifiedRepair(withLegend, legendClipped, 'class', 'optional-viewbox-size', [
+    { op: 'replace', path: '/meta/viewBox', value: [1080, 558] },
+  ]);
+  assert.equal(validate(grownWithLegend).ok, true);
+});
+
 test('Class: title width edits are verified separately when wrapping can crowd the legend', t => {
   const validate = showcase(t, 'class');
   const check = diagramCheck(t, 'class');

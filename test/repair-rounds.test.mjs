@@ -308,18 +308,33 @@ test('advertised fixes repoint every reference verification rewrote', () => {
   assert.equal(receipt.rounds[0].repairs.applied[0].detail.includes('/mainPath/0'), true);
 });
 
-test('duplicate declarations with no verified edits stall the rules loop', () => {
-  const cases = ['arch-duplicate-id', 'seq-duplicate-id', 'df-duplicate-id', 'lc-duplicate-id', 'df-mixed-staged'];
-  const result = run(['run', '--manifest', manifest, '--command', 'validate', ...cases.flatMap(id => ['--case', id])]);
-  assert.equal(result.status, 0, result.stderr || result.stdout);
-  const receipts = result.stdout.trim().split('\n').map(line => JSON.parse(line));
-  assert.equal(receipts.length, cases.length);
-  for (const receipt of receipts) {
+test('duplicate declarations stall without rule edits and pass when the oracle restores the source ID', () => {
+  const duplicateCases = ['arch-duplicate-id', 'flow-duplicate-id', 'seq-duplicate-id', 'df-duplicate-id', 'lc-duplicate-id'];
+  // This staged case also starts with a duplicate declaration.
+  const blocked = new Set([...duplicateCases, 'df-mixed-staged']);
+  const validate = (mode, cases = []) => {
+    const result = run(['run', '--manifest', manifest, '--command', 'validate', '--repair', mode,
+      ...cases.flatMap(id => ['--case', id])]);
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    return result.stdout.trim().split('\n').map(line => JSON.parse(line));
+  };
+  const rules = validate('rules', [...blocked]);
+  assert.equal(rules.length, blocked.size);
+  for (const receipt of rules) {
     assert.equal(receipt.stalled, true, receipt.caseId);
-    assert.equal(receipt.passed, false, receipt.caseId);
-    assert.equal(receipt.defects.find(defect => defect.class === 'node-duplicate-id').detected, true, receipt.caseId);
+    assert.deepEqual(receipt.rounds.map(({ ok }) => ok), [false], receipt.caseId);
+    assert.deepEqual(receipt.rounds[0].repairs.applied, [], receipt.caseId);
+    assert.equal(receipt.defects.find(({ class: kind }) => kind === 'node-duplicate-id')?.detected, true, receipt.caseId);
     assert.ok(receipt.totals.unactionable > 0, receipt.caseId);
-    assert.ok(receipt.rounds.every(round => round.diagnostics.every(entry => !entry.evidenceKeys.includes('verifiedRepair'))), receipt.caseId);
+    assert.ok(receipt.rounds[0].diagnostics.every(entry => !entry.evidenceKeys.includes('verifiedRepair')), receipt.caseId);
+  }
+  const oracle = validate('oracle', [...blocked]);
+  assert.equal(oracle.length, blocked.size);
+  for (const receipt of oracle) {
+    assert.equal(receipt.passed, true, receipt.caseId);
+    if (!duplicateCases.includes(receipt.caseId)) continue;
+    assert.deepEqual(receipt.rounds.map(({ ok }) => ok), [false, true], receipt.caseId);
+    assert.deepEqual(receipt.rounds[0].repairs.applied, [{ defect: 'node-duplicate-id' }], receipt.caseId);
   }
 });
 

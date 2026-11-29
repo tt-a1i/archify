@@ -11,6 +11,76 @@ function erLink(from, to, extra = {}) {
   return { from, to, fromCardinality: 'many', toCardinality: 'one', ...extra };
 }
 
+test('ERD: fixed canvas growth covers clipped entities with one linked repair', t => {
+  const validate = showcase(t, 'erd');
+  const diagram = {
+    meta: { viewBox: [960, 480], legend: { mode: 'hidden' } },
+    entities: [{ id: 'account', label: 'Account', pos: [1020, 100], width: 240 }],
+    relationships: [],
+  };
+  const code = 'erd/entity-outside-canvas';
+  const issue = failedDiagnostic(validate(diagram), code);
+  failedDiagnostic(validate(diagram, 'standard'), code);
+  assert.deepEqual(issue.subject, { diagramType: 'erd', entityId: 'account', path: '/entities/0/pos' });
+  assert.equal(issue.evidence.bounds.width, 240);
+  assert.deepEqual(issue.evidence.overflow, { left: 0, top: 0, right: 300, bottom: 0 });
+  const resized = applyVerifiedRepair(diagram, issue, 'erd', 'optional-viewbox-size', [
+    { op: 'replace', path: '/meta/viewBox', value: [1261, 480] },
+  ]);
+  assert.equal(validate(resized).ok, true);
+
+  diagram.entities.push({ id: 'audit', label: 'Audit', pos: [100, 480], width: 240 });
+  const receipt = validate(diagram);
+  const primary = failedDiagnostic(receipt, code);
+  const sibling = receipt.diagnostics.find(({ subject }) => subject.entityId === 'audit');
+  assert.equal(sibling?.code, code);
+  assert.equal(sibling.evidence.verifiedRepairAt, primary.subject.path);
+  assert.equal(sibling.evidence.verifiedRepair, undefined);
+  const changes = [{ op: 'replace', path: '/meta/viewBox', value: [1261, 481 + sibling.evidence.bounds.height] }];
+  assert.equal(validate(applyVerifiedRepair(diagram, primary, 'erd', 'optional-viewbox-size', changes)).ok, true);
+
+  diagram.entities[0].pos[0] = -100;
+  const negative = validate(diagram);
+  assert.equal(failedDiagnostic(negative, code).evidence.overflow.left, 100);
+  assert.ok(negative.diagnostics.every(({ evidence }) => evidence.verifiedRepair === undefined));
+});
+
+test('ERD: canvas growth for a clipped grid entity includes its domain band', t => {
+  const validate = showcase(t, 'erd');
+  const diagram = {
+    meta: { viewBox: [960, 480], legend: { mode: 'hidden' } },
+    layout: { mode: 'grid', origin: [1020, 100] },
+    entities: [{ id: 'account', label: 'Account', tag: 'Billing', row: 0, col: 0, width: 240 }],
+    relationships: [],
+  };
+  const issue = failedDiagnostic(validate(diagram), 'erd/entity-outside-canvas');
+  assert.equal(issue.subject.path, '/entities/0');
+  const resized = applyVerifiedRepair(diagram, issue, 'erd', 'optional-viewbox-size', [
+    { op: 'replace', path: '/meta/viewBox', value: [1273, 480] },
+  ]);
+  const html = diagramCheck(t, 'erd')(resized);
+  assert.match(html, /data-domain-band="Billing"/);
+
+  diagram.layout.origin[0] = 710;
+  const bandOnly = failedDiagnostic(validate(diagram), 'erd/domain-not-drawn');
+  assert.equal(bandOnly.evidence.reason, 'off-canvas');
+  const bandResized = applyVerifiedRepair(diagram, bandOnly, 'erd', 'optional-viewbox-size', [
+    { op: 'replace', path: '/meta/viewBox', value: [963, 480] },
+  ]);
+  assert.equal(validate(bandResized).ok, true);
+
+  const withLegend = {
+    meta: { viewBox: [1080, 480] },
+    entities: [{ id: 'orders', label: 'Orders', pos: [40, 470], width: 160, attributes: [erColumn('id', { key: 'pk' })] }],
+    relationships: [],
+  };
+  const legendClipped = failedDiagnostic(validate(withLegend), 'erd/entity-outside-canvas');
+  const grownWithLegend = applyVerifiedRepair(withLegend, legendClipped, 'erd', 'optional-viewbox-size', [
+    { op: 'replace', path: '/meta/viewBox', value: [1080, 580] },
+  ]);
+  assert.equal(validate(grownWithLegend).ok, true);
+});
+
 for (const combined of [false, true]) {
   test(`ERD: ${combined ? 'header, attribute, and marker' : 'bottom-marker'} capacity uses a scene-verified width`, t => {
     const validate = showcase(t, 'erd');

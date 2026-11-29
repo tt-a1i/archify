@@ -1253,6 +1253,22 @@ function compileClass(cd, { discoverFixes = true } = {}) {
     const finiteTypeGeometry = typeBoxes.every(({ x, y, width, height }) => isFinitePoint(x, y, width, height));
     const canProbeBoxSeparation = finiteTypeGeometry && types.size <= 64 && (!needsScene || canProbeScene);
     const typeIndexes = new Map(measuredTypes.map(({ id }, index) => [id, index]));
+    if (Array.isArray(cd.meta?.viewBox)) {
+      for (const { id, x, y, width, height } of typeBoxes) {
+        if (!isFinitePoint(x, y, width, height)) continue;
+        const overflow = {
+          left: Math.max(0, -x), top: Math.max(0, -y),
+          right: Math.max(0, x + width - viewBox[0]), bottom: Math.max(0, y + height - viewBox[1]),
+        };
+        if (!Object.values(overflow).some(value => value > 0)) continue;
+        const index = typeIndexes.get(id);
+        const path = `/types/${index}${Array.isArray(cd.types[index]?.pos) ? '/pos' : ''}`;
+        fail(detail('class/type-outside-canvas',
+          `Type "${id}" is clipped by the fixed canvas.`, { typeId: id, path },
+          { bounds: { x, y, width, height }, overflow },
+          ['Place the full type inside the canvas and revalidate its relationships.']));
+      }
+    }
     const pairKey = (from, to) => JSON.stringify(from < to ? [from, to] : [to, from]);
     const connectedPairKeys = new Set();
     const incidentByType = new Map();
@@ -1476,6 +1492,35 @@ function compileClass(cd, { discoverFixes = true } = {}) {
         code: 'layout/constraint',
         subject: { diagramType: 'class' },
         diagnostics: details,
+        enrichDiagnostics(diagnostics) {
+          const errors = diagnostics.filter(({ severity }) => severity === 'error');
+          if (!finiteTypeGeometry || !canVerifyClassRepair() || !errors.length
+            || errors.some(({ code, evidence }) => code !== 'class/type-outside-canvas'
+              || evidence.bounds.x < 0 || evidence.bounds.y < 0)) return;
+          let [nextWidth, nextHeight] = typeBoxes.reduce(([canvasWidth, canvasHeight], { x, y, width, height, emphasis }) => {
+            // Include the outer half of the type outline, which is wider for emphasis.
+            const margin = emphasis === true ? 1.2 : 1;
+            return [Math.max(canvasWidth, Math.ceil(x + width + margin)),
+              Math.max(canvasHeight, Math.ceil(y + height + margin))];
+          }, viewBox);
+          if (legendEntries.length) {
+            let footprint = legendFootprint(legendEntries, { width: Math.max(1, nextWidth - layout.margin * 2) });
+            if (footprint.minWidth > nextWidth - layout.margin * 2) {
+              nextWidth = Math.ceil(footprint.minWidth + layout.margin * 2);
+              footprint = legendFootprint(legendEntries, { width: nextWidth - layout.margin * 2 });
+            }
+            const obstacles = classLegendObstacles(pathFor, finalLabelRects);
+            const clearTop = Math.max(contentBounds().maxY + 8, ...obstacles.map(obstacle =>
+              (obstacle.start ? Math.max(obstacle.start[1], obstacle.end[1]) : obstacle.y + obstacle.height) + 8));
+            nextHeight = Math.max(nextHeight, Math.ceil(clearTop + LEGEND_BASELINE_GAP + footprint.extraHeight + 30));
+          }
+          const changes = [{ op: 'replace', path: '/meta/viewBox', value: [nextWidth, nextHeight] }];
+          if (verifyClassChanges(changes, { requireVisibleLegend: legendEntries.length > 0 }).verified) {
+            addVerifiedSceneRepair(cd, diagnostics, {
+              kind: 'optional-viewbox-size', changes, condition: 'If the canvas can grow, ', affected: errors,
+            });
+          }
+        },
       });
     }
   }

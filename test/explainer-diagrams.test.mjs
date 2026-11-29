@@ -470,6 +470,64 @@ test('explainer diagrams: source containment rejects traversal, symlinks, mismat
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 });
 
+test('clipped native shapes offer one canvas repair in the owning Explainer source', async t => {
+  const baseDir = fs.mkdtempSync(path.join(os.tmpdir(), 'explainer-canvas-repairs-'));
+  t.after(() => fs.rmSync(baseDir, { recursive: true, force: true }));
+  const options = { baseDir, sourcePath: path.join(baseDir, 'explainer.json'), quality: 'showcase' };
+  const cases = [
+    ['class', 'class/type-outside-canvas', 'optional-viewbox-size', 'types', 'pos', [1270, 480], {
+      types: ['a', 'b'].map((id, index) => ({ id, label: id, kind: 'class', pos: [1020, 80 + 140 * index], width: 249 })),
+      relationships: [],
+    }],
+    ['erd', 'erd/entity-outside-canvas', 'optional-viewbox-size', 'entities', 'pos', [1261, 480], {
+      entities: ['a', 'b'].map((id, index) => ({ id, label: id, pos: [1020, 80 + 140 * index], width: 240 })),
+      relationships: [],
+    }],
+    ['sequence', 'sequence/timeline-height', 'optional-viewbox-height', 'activations', 'to', [1080, 577], {
+      participants: [{ id: 'api', label: 'API', type: 'backend' }, { id: 'db', label: 'Store', type: 'database' }],
+      messages: [{ from: 'api', to: 'db', label: 'Query', y: 178 }],
+      activations: [{ participant: 'db', from: 178, to: 512 }, { participant: 'api', from: 200, to: 450 }],
+    }],
+  ];
+  for (const [type, code, kind, collection, field, size, specFields] of cases) {
+    const spec = { schema_version: 1, diagram_type: type, ...specFields, meta: {
+      title: 'Canvas study', output: 'diagram.html', viewBox: [type === 'sequence' ? 1080 : 960, 480],
+      legend: { mode: 'hidden' },
+    } };
+    for (const external of [false, true]) {
+      const input = path.join(baseDir, `${type}.json`);
+      if (external) fs.writeFileSync(input, JSON.stringify(spec));
+      const block = external
+        ? { id: type, type: 'diagram', diagramType: type, source: path.basename(input) }
+        : blockOf(type, spec);
+      const document = documentOf([block]);
+      const prefix = external ? '' : '/panels/0/blocks/0/spec';
+      let changes;
+      await assert.rejects(prepareExplainerDiagrams(document, options), error => {
+        const diagnostics = error.archifyDiagnostics;
+        assert.deepEqual(diagnostics.map(({ evidence }) => evidence.native.code), [code, code]);
+        const [primary, sibling] = diagnostics;
+        assert.equal(primary.subject.path, `${prefix}/${collection}/0/${field}`);
+        assert.equal(sibling.subject.path, `${prefix}/${collection}/1/${field}`);
+        assert.equal(primary.subject.input, external ? input : options.sourcePath);
+        assert.equal(primary.evidence.verifiedRepair?.kind, kind);
+        changes = primary.evidence.verifiedRepair.changes;
+        assert.deepEqual(changes, [{ op: 'replace', path: prefix + '/meta/viewBox', value: size }]);
+        assert.ok(primary.supportedFixes[0].includes(prefix + '/meta/viewBox'));
+        assert.equal(sibling.evidence.verifiedRepairAt, primary.subject.path);
+        assert.equal(sibling.evidence.verifiedRepair, undefined);
+        assert.ok(diagnostics.every(({ evidence: { native } }) =>
+          native.evidence.verifiedRepair === undefined && native.evidence.verifiedRepairAt === undefined));
+        return true;
+      });
+      if (external) fs.writeFileSync(input, JSON.stringify(applyNativeChanges(spec, changes)));
+      const retried = await prepareExplainerDiagrams(external ? document : applyNativeChanges(document, changes), options);
+      assert.equal(retried.diagrams[type].checks.check.ok, true);
+      assert.deepEqual(retried.diagrams[type].spec[collection], spec[collection]);
+    }
+  }
+});
+
 function applyNativeChanges(document, changes) {
   const edited = structuredClone(document);
   for (const { op, path: pointer, value } of changes) {

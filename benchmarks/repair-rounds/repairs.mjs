@@ -33,17 +33,6 @@ export function setByPointer(doc, pointer, value) {
   return true;
 }
 
-function uniqueId(doc, base, collection) {
-  const used = new Set((doc[collection] || []).map((node) => node.id));
-  let index = 2;
-  let candidate = `${base}-${index}`;
-  while (used.has(candidate)) {
-    index += 1;
-    candidate = `${base}-${index}`;
-  }
-  return candidate;
-}
-
 const JOINT_REPAIRS = new Set(['optional-reference-bundle', 'optional-card-backed-label']);
 
 function applyJointRepair(doc, { changes }) {
@@ -122,17 +111,6 @@ const RULES = [
       if (label.length <= maxChars) return null;
       node.label = label.slice(0, maxChars);
       return { detail: `shortened label of "${node.id}" to ${maxChars} chars` };
-    },
-  },
-  {
-    match: (diagnostic) => diagnostic.code === 'workflow/duplicate-node-id'
-      && diagnostic.evidence?.duplicatePath && diagnostic.evidence?.duplicateNodeId,
-    apply(diagnostic, doc, context) {
-      const pointer = diagnostic.evidence.duplicatePath;
-      const id = uniqueId(doc, diagnostic.evidence.duplicateNodeId, context.nodes);
-      return setByPointer(doc, pointer, id)
-        ? { detail: `renamed duplicate node at ${pointer} to "${id}"` }
-        : null;
     },
   },
   {
