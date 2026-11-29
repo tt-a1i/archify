@@ -1,7 +1,7 @@
 import { esc, renderDefinitions, renderSemanticSigil, textUnits } from '../shared/utils.mjs';
 import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, renderDrilldownMark, resolveNodeDrilldowns, wrapSingleChildAnchor, svgAccessibleText, svgRootAttrs } from '../shared/cli.mjs';
 import { throwDiagnosticProblems, withIsolatedDiagnosticRecording, rendererFailure } from '../shared/diagnostics.mjs';
-import { resolveLegend, renderLegend as renderResolvedLegend, legendFootprint } from '../shared/legend.mjs';
+import { resolveLegend, renderLegend as renderResolvedLegend, legendFootprint, measureLegend } from '../shared/legend.mjs';
 import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth, nodeLabelLayout } from '../shared/text-fit.mjs';
 import { brandLabelFitWidth, brandMarkFor, brandMetadataFor, measureBrandTopRailProblem, renderBrandMark } from '../shared/brand-marks.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
@@ -120,55 +120,202 @@ function measureDataflow(dataflow, qualityProfile) {
 }
 
 export function compileDataflow(options) {
-  return compileDataflowScene(options).svg;
+  const { dataflow, qualityProfile, verifyRenderedSvg } = options;
+  const { nodes, flows, meta } = dataflow;
+  const eligible = options.discoverFixes !== false && verifyRenderedSvg && qualityProfile === 'showcase'
+    && nodes.length <= 40 && flows.length <= 64 && meta?.viewBox === undefined
+    && nodes.some(node => node.row !== undefined)
+    && !nodes.some(node => node.yOffset !== undefined)
+    && !flows.some(flow => ['via', 'channelX', 'channelY', 'labelAt', 'labelDx', 'labelDy', 'labelSegment', 'fromSide', 'toSide']
+      .some(field => flow[field] !== undefined));
+  if (!eligible) return compileDataflowScene(options).svg;
+
+  try {
+    return withIsolatedDiagnosticRecording(() => compileDataflowScene(options), { capture: true }).svg;
+  } catch (error) {
+    if (layoutFailure(error)) addVerifiedStageRowRepair(error, options);
+    throw error;
+  }
 }
 
-function compileDataflowScene({ verifyRenderedSvg, measureNodeEditGeometry = false, ...options }) {
-  const { nodes, flows } = options.dataflow;
+function addVerifiedStageRowRepair(error, { dataflow, qualityProfile, sourceEvidence, verifyRenderedSvg }) {
+  const diagnostics = error.archifyDiagnostics;
+  const overlaps = diagnostics.every(({ code, supportedFixes }) => code === 'dataflow/node-overlap' && !supportedFixes.length);
+  const routeConflicts = diagnostics.every(({ code }) =>
+    code === 'composition/proper-crossing' || code === 'composition/ambiguous-corridor');
+  if (!diagnostics.length || (!overlaps && !routeConflicts)) return;
+
+  const involvedNodes = new Set();
+  const addFlowEndpoints = ({ from, to }) => {
+    involvedNodes.add(from);
+    involvedNodes.add(to);
+  };
+  for (const { subject, evidence } of diagnostics) {
+    if (overlaps) {
+      involvedNodes.add(subject.node);
+      involvedNodes.add(evidence.otherId);
+    } else {
+      addFlowEndpoints(subject);
+      addFlowEndpoints(evidence.otherRelationship);
+    }
+  }
+  const involvedStages = new Set(dataflow.nodes.filter(node => involvedNodes.has(node.id)).map(node => node.stage));
+  const baseline = error.measureNodeEditGeometry();
+  const tested = new Set();
+
+  function verifyChanges(edits) {
+    // Apply exactly the emitted operations to the original input. Missing rows
+    // stay missing and must compile with the new authored rows in place.
+    const patched = { ...dataflow, nodes: [...dataflow.nodes] };
+    for (const { index, row } of edits) patched.nodes[index] = { ...patched.nodes[index], row };
+    try {
+      const { svg, nodeEditGeometry } = withIsolatedDiagnosticRecording(() => compileDataflowScene({
+        dataflow: patched, qualityProfile, sourceEvidence, discoverFixes: false, measureNodeEditGeometry: true,
+      }), { capture: true });
+      return (!error.visibleLegend || svg.includes(' data-legend=""'))
+        && nodeEditPreservesLabels(baseline, nodeEditGeometry)
+        && verifyRenderedSvg(svg, patched, { complete: true });
+    } catch (proposalError) {
+      if (!proposalError.archifyDiagnostics?.length) throw proposalError;
+      return false;
+    }
+  }
+
+  function findVerifiedPlacement(movableStages, movableNodes = null) {
+    const unplaced = { ...dataflow, nodes: dataflow.nodes.map(node => {
+      if (!movableStages.has(node.stage) || (movableNodes && !movableNodes.has(node.id))) return node;
+      return { ...node, row: undefined };
+    }) };
+    let assignments;
+    try {
+      // The repair gate excludes geometry pins. Replay still uses the authored routes.
+      assignments = withIsolatedDiagnosticRecording(() => assignMissingStageRows(
+        unplaced, measureDataflow(unplaced, qualityProfile), { canReorder: true },
+      ));
+    } catch (proposalError) {
+      if (!layoutFailure(proposalError)) throw proposalError;
+      return null;
+    }
+    for (const placement of [assignments.ordered, assignments.baseline]) {
+      if (!placement) continue;
+      const edits = dataflow.nodes.flatMap(({ row }, index) =>
+        row !== undefined && row !== placement[index].row ? [{ index, row: placement[index].row }] : []);
+      const key = JSON.stringify(edits);
+      if (!edits.length || tested.has(key)) continue;
+      tested.add(key);
+      if (verifyChanges(edits)) return edits;
+    }
+    return null;
+  }
+
+  let edits = involvedNodes.size ? findVerifiedPlacement(involvedStages, involvedNodes) : null;
+  if (!edits) edits = findVerifiedPlacement(involvedStages);
+  if (!edits) {
+    const connectedNodes = new Set(involvedNodes);
+    // Follow flow endpoints so two unrelated flows in one stage cannot join their components.
+    for (const id of connectedNodes) {
+      for (const { from, to } of dataflow.flows) {
+        if (from === id) connectedNodes.add(to);
+        if (to === id) connectedNodes.add(from);
+      }
+    }
+    const connectedStages = new Set(dataflow.nodes.filter(node => connectedNodes.has(node.id)).map(node => node.stage));
+    if (connectedStages.size > involvedStages.size) {
+      edits = findVerifiedPlacement(connectedStages, new Set([...dataflow.nodes
+        .filter(node => involvedStages.has(node.stage) || connectedNodes.has(node.id))
+        .map(node => node.id)]));
+    }
+  }
+  if (!edits) return;
+
+  function tryReverting(shouldRevert) {
+    const smaller = edits.filter(edit => !shouldRevert(edit));
+    if (smaller.length && verifyChanges(smaller)) edits = smaller;
+  }
+
+  const editedStages = new Set(edits.map(({ index }) => dataflow.nodes[index].stage));
+  if (editedStages.size <= 5) {
+    const restoreOrder = [...editedStages].sort((a, b) => Number(involvedStages.has(a)) - Number(involvedStages.has(b)));
+    for (const stage of restoreOrder) tryReverting(({ index }) => dataflow.nodes[index].stage === stage);
+  }
+  if (edits.length <= 8) {
+    const priority = ({ index }) => {
+      const { id, stage } = dataflow.nodes[index];
+      return involvedNodes.has(id) ? 2 : Number(involvedStages.has(stage));
+    };
+    for (const edit of [...edits].sort((a, b) => priority(a) - priority(b))) {
+      tryReverting(other => other === edit);
+    }
+  }
+
+  const changes = edits.map(({ index, row }) => ({ op: 'replace', path: `/nodes/${index}/row`, value: row }));
+  const diagnostic = diagnostics[0];
+  diagnostic.evidence.verifiedRepair = {
+    kind: 'optional-stage-row-placement', scope: 'complete-dataflow-compile', changes,
+  };
+  diagnostic.supportedFixes = [
+    `If the authored rows are flexible, apply these edits together: ${changes.map(({ path, value }) =>
+      `set ${path} to ${value}`).join(', ')}. Then run finalize for browser verification`,
+    ...diagnostic.supportedFixes,
+  ];
+}
+
+function nodeEditPreservesLabels(before, after) {
+  for (const pair of after.arrowheadMasks) {
+    if (!before.arrowheadMasks.has(pair)) return false;
+  }
+  for (const [flow, label] of before.pinnedLabels) {
+    const next = after.pinnedLabels.get(flow);
+    if (!next || (label.distance <= MAX_OWN_ROUTE_DISTANCE && next.distance > Math.max(16, label.distance + 2))
+      || (label.distance >= label.halfStroke && next.distance < label.halfStroke)
+      || hasNewPinnedLabelCompetitor(flow, { ...label, paths: before.paths },
+        { ...next, paths: after.paths }, MAX_OWN_ROUTE_DISTANCE)) return false;
+  }
+  return true;
+}
+
+function assignMissingStageRows(dataflow, geometry, { canReorder = !dataflow.flows.some(hasPinnedFlowGeometry) } = {}) {
+  return assignStageRows(dataflow.nodes, dataflow.flows, {
+    canReorder,
+    measureNode: geometry.measureNode,
+    areaTop: diagramAreaTop,
+    areaBottom: geometry.automaticShowcase ? Infinity : geometry.initialViewBox[1] - layout.stageBottomPad,
+  });
+}
+
+function compileDataflowScene({ verifyRenderedSvg, discoverFixes = true, measureNodeEditGeometry = false, ...options }) {
+  const { nodes } = options.dataflow;
   const testedEdits = { row: new Map(), width: new Map() };
-  const verifyNodeEdit = verifyRenderedSvg ? (index, field, value, measureBaseline) => {
+  const verifyNodeEdit = discoverFixes && verifyRenderedSvg ? (index, field, value, measureBaseline) => {
     const tested = testedEdits[field];
     const key = `${index}/${value}`;
     if (!tested.has(key)) {
       if (tested.size >= (field === 'row' ? (rowTops.length - 1) * 2 : 1)) return false;
-      const candidate = nodes.map((node, i) => i === index ? { ...node, [field]: value } : node);
+      const dataflow = {
+        ...options.dataflow,
+        nodes: nodes.map((node, i) => i === index ? { ...node, [field]: value } : node),
+      };
       let nextGeometry = null;
       try {
         const next = withIsolatedDiagnosticRecording(() => compileDataflowScene({
           ...options,
-          dataflow: { ...options.dataflow, nodes: candidate },
+          dataflow,
+          discoverFixes: false,
           measureNodeEditGeometry: true,
         }));
-        if (verifyRenderedSvg(next.svg)) nextGeometry = next.nodeEditGeometry;
+        if (verifyRenderedSvg(next.svg, dataflow)) nextGeometry = next.nodeEditGeometry;
       } catch (error) {
         if (!error.archifyDiagnostics?.length) throw error;
       }
       tested.set(key, nextGeometry);
     }
     const nextGeometry = tested.get(key);
-    if (!nextGeometry) return false;
-    const nodeEditGeometry = measureBaseline();
-    for (const pair of nextGeometry.arrowheadMasks) {
-      if (!nodeEditGeometry.arrowheadMasks.has(pair)) return false;
-    }
-    for (const [flow, label] of nodeEditGeometry.pinnedLabels) {
-      const next = nextGeometry.pinnedLabels.get(flow);
-      if (!next || (label.distance <= MAX_OWN_ROUTE_DISTANCE && next.distance > Math.max(16, label.distance + 2))
-        || (label.distance >= label.halfStroke && next.distance < label.halfStroke)
-        || hasNewPinnedLabelCompetitor(flow, { ...label, paths: nodeEditGeometry.paths },
-          { ...next, paths: nextGeometry.paths }, MAX_OWN_ROUTE_DISTANCE)) return false;
-    }
-    return true;
+    return Boolean(nextGeometry && nodeEditPreservesLabels(measureBaseline(), nextGeometry));
   } : null;
-  const compilation = { ...options, verifyNodeEdit, measureNodeEditGeometry };
+  const compilation = { ...options, discoverFixes, verifyNodeEdit, measureNodeEditGeometry };
   const geometry = measureDataflow(options.dataflow, options.qualityProfile);
   if (!nodes.some(node => node.row === undefined)) return compileAtRows(compilation, geometry);
-  const { baseline, ordered } = assignStageRows(nodes, flows, {
-    canReorder: !flows.some(hasPinnedFlowGeometry),
-    measureNode: geometry.measureNode,
-    areaTop: diagramAreaTop,
-    areaBottom: geometry.automaticShowcase ? Infinity : geometry.initialViewBox[1] - layout.stageBottomPad,
-  });
+  const { baseline, ordered } = assignMissingStageRows(options.dataflow, geometry);
   const compile = rows => compileAtRows({ ...compilation, dataflow: { ...options.dataflow, nodes: rows } }, geometry, Boolean(ordered));
   if (!ordered) return compile(baseline);
   let original, diagnostic;
@@ -192,7 +339,7 @@ function compileDataflowScene({ verifyRenderedSvg, measureNodeEditGeometry = fal
   return original;
 }
 
-function compileAtRows({ dataflow, sourceEvidence, qualityProfile, verifyNodeEdit, measureNodeEditGeometry }, geometry, compareRows = false) {
+function compileAtRows({ dataflow, sourceEvidence, qualityProfile, discoverFixes, verifyNodeEdit, measureNodeEditGeometry }, geometry, compareRows = false) {
   const { automaticShowcase, initialViewBox, contextFontMinimum, measureNode } = geometry;
   function build(rebalancePorts, probe = null, capture = null) {
     // Mirrors the authored minimum in schemas/dataflow.schema.json: a repair that
@@ -1777,19 +1924,22 @@ ${edge}
       ];
     }
 
+    function legendLayout() {
+      return {
+        x: 40,
+        baselineY: viewBox[1] - 36,
+        width: viewBox[0] - 80,
+        minTitleY: viewBox[1] - 66,
+        unfit: dataflow.meta?.legend === undefined ? 'hide' : 'error',
+        diagramType: 'dataflow',
+      };
+    }
+
     function renderLegend() {
-      const entries = legendEntries();
       return renderResolvedLegend({
-        entries,
+        entries: legendEntries(),
         locale: dataflow.meta.locale,
-        layout: {
-          x: 40,
-          baselineY: viewBox[1] - 36,
-          width: viewBox[0] - 80,
-          minTitleY: viewBox[1] - 66,
-          unfit: dataflow.meta?.legend === undefined ? 'hide' : 'error',
-          diagramType: 'dataflow',
-        },
+        layout: legendLayout(),
         renderSwatch: (entry) => renderChangeLegendSwatch(entry) || (entry.kind === 'database'
           ? `<rect x="${entry.x}" y="${entry.baseline - 8}" width="14" height="9" rx="2" class="c-database" stroke-width="1"/>`
           : `<path d="M ${entry.x} ${entry.baseline - 3} L ${entry.x + 34} ${entry.baseline - 3}" class="${entry.className}" stroke-width="${entry.strokeWidth || 1.4}"${entry.dash ? ` stroke-dasharray="${entry.dash}"` : ''} marker-end="url(#${entry.marker})"/>`),
@@ -1944,7 +2094,17 @@ ${renderLegend()}
       measuredNodeEditGeometry = { paths, pinnedLabels, arrowheadMasks };
       return measuredNodeEditGeometry;
     }
-    validateDataflow();
+    try {
+      validateDataflow();
+    } catch (error) {
+      if (discoverFixes && verifyNodeEdit && qualityProfile === 'showcase' && layoutFailure(error)) {
+        ensureAutoLegendFits();
+        const legend = measureLegend(legendEntries(), { ...legendLayout(), unfit: 'hide' });
+        error.visibleLegend = Boolean(legend?.entries.length);
+        error.measureNodeEditGeometry = nodeEditGeometry;
+      }
+      throw error;
+    }
     if (capture && automaticShowcase && routable.length <= 48) {
       const terminalUses = (node, side) => routable.some(flow => {
         const sides = flowSides(flow);

@@ -889,7 +889,7 @@ export function* frameEnclosureCandidates(components, enclosures) {
   }
 
   for (const frame of new Set(enclosures.map(({ frame }) => frame))) {
-    const members = frame.wraps.map(id => components.get(id)).filter(Boolean);
+    const members = [...new Set(frame.wraps)].map(id => components.get(id)).filter(Boolean);
     if (members.length < 2) continue;
     // Bringing an outer member beside its nearest sibling can remove an
     // entire empty bay from the frame, including several enclosed outsiders.

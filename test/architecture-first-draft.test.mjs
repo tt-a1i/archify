@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
+import { failedDiagnostic, showcase } from './helpers/showcase-validation.mjs';
 
 const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'archify');
 const cli = path.join(skillRoot, 'bin/archify.mjs');
@@ -200,13 +202,64 @@ function assertOnlyLabelDefects(receipt) {
       || /^Label ".*" overlaps component /.test(issue.message), JSON.stringify(issue));
   }
 }
+function assertVerifiedBoundaryRepair(t, input, receipt) {
+  const enclosure = receipt.diagnostics.find(({ evidence }) =>
+    evidence.verifiedRepair?.kind === 'optional-boundary-component-placement');
+  assert.ok(enclosure, JSON.stringify(receipt.diagnostics));
+  assert.equal(enclosure.code, 'layout/boundary-encloses-non-member');
+  const { scope, changes } = enclosure.evidence.verifiedRepair;
+  assert.equal(scope, 'complete-architecture-compile');
+  assert.ok(changes.some(change => change.path.startsWith('/components/')));
+  assert.ok(enclosure.supportedFixes.some(fix => fix.includes(changes[0].path) || fix.includes('evidence.verifiedRepair')));
+
+  const original = JSON.parse(fs.readFileSync(input, 'utf8'));
+  const repaired = structuredClone(original);
+  for (const { op, path: pointer, value } of changes) {
+    const [, collection, index, field] = pointer.split('/');
+    const item = repaired[collection][Number(index)];
+    if (collection === 'components') {
+      assert.equal(field, 'pos');
+      assert.equal(op, 'replace');
+    } else {
+      assert.equal(collection, 'connections');
+      if (field === 'labelAt') {
+        assert.ok(['labelDx', 'labelDy', 'labelSegment'].every(pin => item[pin] === undefined));
+      } else {
+        assert.ok(field === 'fromSide' || field === 'toSide');
+        assert.equal(item.from, item.to);
+        assert.equal(op, 'remove');
+      }
+    }
+    assert.equal(Object.hasOwn(item, field), op !== 'add');
+    if (op === 'remove') delete item[field];
+    else item[field] = value;
+  }
+  assert.deepEqual(repaired.boundaries, original.boundaries);
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-boundary-repair-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const patched = path.join(directory, 'repaired.json');
+  const output = path.join(directory, 'repaired.html');
+  fs.writeFileSync(patched, JSON.stringify(repaired));
+  const render = spawnSync(process.execPath, [cli, 'render', 'architecture', patched, output, '--quality', 'showcase'],
+    { cwd: directory, encoding: 'utf8' });
+  assert.ifError(render.error);
+  assert.equal(render.status, 0, render.stdout + render.stderr);
+  const html = fs.readFileSync(output, 'utf8');
+  const checked = checkRenderOutputHtml(html);
+  assert.equal(checked.ok, true, JSON.stringify(checked.composition.issues));
+  assert.deepEqual(checked.composition.issues, []);
+  assert.equal(checked.composition.metrics.desktopReadabilityIssues, 0);
+  assert.equal(checked.composition.metrics.viewportHeightIssues, 0);
+  assert.ok(html.includes(' data-legend=""'));
+}
+
 for (const name of ['audit-luna', 'audit-terra', 'queue-sol']) {
-  test(`architecture: first draft ${name} preserves route floors and reports crowded labels`, () => {
-    const { status, receipt } = validate('architecture', path.join(fixtures, `${name}.architecture.json`));
+  test(`architecture: first draft ${name} fails until its verified boundary repair is applied`, t => {
+    const input = path.join(fixtures, `${name}.architecture.json`);
+    const { status, receipt } = validate('architecture', input);
     assert.equal(status, 1);
     assertOnlyLabelDefects(receipt);
-    // Automatic routes may resolve the old gap defect. Remaining label
-    // collisions must still fail with actionable diagnostics.
+    assertVerifiedBoundaryRepair(t, input, receipt);
   });
 }
 
@@ -225,7 +278,7 @@ test('architecture: an automatic route beside a boundary keeps off the frame bor
   for (const [x] of route.points.slice(1, -1)) assert.notEqual(Math.round(x), Math.round(right));
 });
 
-test('architecture: a self-loop with cramped explicit sides names the loop and the executable fix', () => {
+test('architecture: the queue first draft gives a complete boundary repair and names its cramped self-loop', t => {
   const input = path.join(fixtures, 'queue-luna.architecture.json');
   const { status, receipt } = validate('architecture', input);
   assert.equal(status, 1);
@@ -234,6 +287,7 @@ test('architecture: a self-loop with cramped explicit sides names the loop and t
   assert.equal(issue.subject.id, 'retry');
   assert.match(issue.message, /remove fromSide\/toSide/);
   assert.doesNotMatch(issue.message, /farther apart/);
+  assertVerifiedBoundaryRepair(t, input, receipt);
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-self-loop-'));
   try {
@@ -280,6 +334,65 @@ test('architecture: a component inside a boundary frame it is not wrapped by is 
   assert.equal(issue.subject.boundary.label, 'Queue gateway process');
   const example = validate('architecture', path.join(skillRoot, 'examples', 'production-deployment.architecture.json'));
   assert.equal(example.status, 0, JSON.stringify(example.receipt?.diagnostics));
+});
+
+test('architecture: repeated boundary members preserve the showcase enclosure diagnostic', t => {
+  const validate = showcase(t, 'architecture');
+  const receipt = validate({
+    meta: { quality_profile: 'showcase' },
+    components: [
+      { id: 'a', label: 'Member', type: 'backend', pos: [200, 200], size: [120, 60] },
+      { id: 'b', label: 'Outsider', type: 'backend', pos: [350, 215], size: [80, 50] },
+    ],
+    boundaries: [{ kind: 'region', label: 'Service boundary', wraps: ['a', 'a'], pad: 130 }],
+  });
+  const issue = failedDiagnostic(receipt, 'layout/boundary-encloses-non-member');
+  assert.equal(issue.subject.component, 'b');
+  assert.ok(receipt.diagnostics.every(({ code }) => code !== 'internal/unclassified'));
+});
+
+test('architecture: route-relative label offsets follow a verified boundary repair', t => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-boundary-relative-label-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const input = path.join(tmp, 'relative-label.json');
+  fs.writeFileSync(input, JSON.stringify({
+    schema_version: 1,
+    diagram_type: 'architecture',
+    meta: { title: 'Boundary offset label', output: 'out.html', quality_profile: 'showcase' },
+    components: [
+      { id: 'member', label: 'Member', type: 'backend', pos: [200, 200], size: [120, 60] },
+      { id: 'outsider', label: 'Outsider', type: 'backend', pos: [400, 210], size: [80, 50] },
+    ],
+    boundaries: [{ kind: 'region', label: 'Service boundary', wraps: ['member'], pad: 170 }],
+    connections: [{ id: 'call', from: 'member', to: 'outsider', label: 'calls', labelDy: -8 }],
+  }));
+  const result = validate('architecture', input);
+  assert.equal(result.status, 1);
+  assertVerifiedBoundaryRepair(t, input, result.receipt);
+
+  const detached = path.join(tmp, 'detached-anchor.json');
+  fs.writeFileSync(detached, JSON.stringify({
+    schema_version: 1,
+    diagram_type: 'architecture',
+    meta: { title: 'Detached fixed anchor', output: 'out.html', quality_profile: 'showcase' },
+    components: [
+      { id: 'member', label: 'Member', type: 'backend', pos: [260, 200], size: [120, 60] },
+      { id: 'outsider', label: 'Outsider', type: 'backend', pos: [450, 215], size: [80, 50] },
+      { id: 'sink', label: 'Sink', type: 'backend', pos: [560, 380], size: [120, 60] },
+    ],
+    boundaries: [{ kind: 'region', label: 'Service boundary', wraps: ['member'], pad: 190 }],
+    connections: [{ id: 'call', from: 'outsider', to: 'sink', label: 'writes', labelAt: [528, 350] }],
+  }));
+  const detachedResult = validate('architecture', detached);
+  assert.equal(detachedResult.status, 1);
+  const issue = detachedResult.receipt.diagnostics.find(({ code }) => code === 'layout/boundary-encloses-non-member');
+  assert.ok(issue);
+  if (issue.evidence.verifiedRepair) {
+    const changes = issue.evidence.verifiedRepair.changes;
+    assert.ok(!changes.some(change => change.path === '/components/1/pos' && change.value[0] < 200)
+      || changes.some(change => change.path === '/connections/0/labelAt' && change.op === 'remove'),
+    JSON.stringify(changes));
+  }
 });
 
 test('architecture: non-member enclosure keeps standard compatibility and rejects misleading showcase membership', (t) => {

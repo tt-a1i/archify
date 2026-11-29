@@ -175,8 +175,7 @@ export function drawnPathRectClearance({ segments, bounds }, rect, limit = Infin
   return nearest;
 }
 
-export function hasNewPinnedLabelCompetitor(owner, before, after, maxDistance = 20) {
-  if (before.distance > maxDistance) return false;
+export function hasNewPinnedLabelCompetitor(owner, before, after) {
   const tolerance = 0.0001;
   const beforeLimit = before.distance + tolerance;
   const afterLimit = after.distance + tolerance;
@@ -190,6 +189,15 @@ export function hasNewPinnedLabelCompetitor(owner, before, after, maxDistance = 
       || (prevGap + tolerance >= before.distance && nextGap + tolerance < after.distance)) return true;
   }
   return false;
+}
+
+export function pinnedLabelFitsNewRoute(owner, { rect, distance, paths }, halfStroke, maxDistance) {
+  if (distance < halfStroke || distance > maxDistance) return false;
+  const limit = distance + 0.0001;
+  for (const [route, path] of paths) {
+    if (route !== owner && drawnPathRectClearance(path, rect, limit) <= limit) return false;
+  }
+  return true;
 }
 
 function lineCurveRoots(line, curve, consume) {

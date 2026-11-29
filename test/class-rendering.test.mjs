@@ -471,7 +471,7 @@ test('class: moving a non-endpoint type keeps a pinned label beside its associat
   const labelAt = [481.5, 154];
   const diagram = {
     schema_version: 1, diagram_type: 'class',
-    meta: { title: 'Pinned association', viewBox: [900, 600], legend: { mode: 'hidden' }, quality_profile: 'showcase' },
+    meta: { title: 'Pinned association', viewBox: [940, 600], legend: { mode: 'hidden' }, quality_profile: 'showcase' },
     types: [
       type('source', [40, 220]), type('target', [700, 220]), type('cover', [270, 285]),
       type('obstacle', [300, 175], Array.from({ length: 5 }, (_, i) => ({ name: `attr${i}` }))),
@@ -500,7 +500,7 @@ test('class: overlap repairs do not move the association under its pinned label 
   const validate = showcase(t, 'class');
   const type = (id, pos, attributes = []) => ({ id, label: 'T', kind: 'class', pos, width: 120, attributes });
   const diagram = {
-    meta: { viewBox: [900, 600], legend: { mode: 'hidden' } },
+    meta: { viewBox: [940, 600], legend: { mode: 'hidden' } },
     types: [
       type('source', [40, 220]), type('target', [700, 220]), type('cover', [270, 285]),
       type('obstacle', [300, 175], Array.from({ length: 5 }, (_, i) => ({ name: `attr${i}` }))),

@@ -17,13 +17,19 @@ const artifact = {
   template, diagramType: 'dataflow', meta: dataflow.meta,
   cards: dataflow.cards, sourceEvidence, diagram: dataflow,
 };
+const qualityProfile = process.env.ARCHIFY_QUALITY_PROFILE || dataflow.meta?.quality_profile;
 let svg;
 try {
   svg = compileDataflow({
     dataflow,
     sourceEvidence,
-    qualityProfile: process.env.ARCHIFY_QUALITY_PROFILE || dataflow.meta?.quality_profile,
-    verifyRenderedSvg: (candidateSvg) => checkRenderOutputHtml(renderDiagramHtml({ ...artifact, svg: candidateSvg })).ok,
+    qualityProfile,
+    verifyRenderedSvg(candidateSvg, diagram, { complete = false } = {}) {
+      const checked = checkRenderOutputHtml(renderDiagramHtml({ ...artifact, diagram, svg: candidateSvg }));
+      const { metrics, issues } = checked.composition;
+      return checked.ok && (qualityProfile !== 'showcase' || metrics.viewportHeightIssues === 0)
+        && (!complete || (metrics.desktopReadabilityIssues === 0 && issues.length === 0));
+    },
   });
 } catch (error) {
   for (const diagnostic of error?.archifyDiagnostics || []) recordDiagnostic(diagnostic);

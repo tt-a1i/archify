@@ -5,7 +5,7 @@ import { esc, renderDefinitions, renderSemanticSigil, textUnits } from '../share
 import { NODE_CARD_ATTR, nodeCardStyle } from '../shared/node-card-style.mjs';
 import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, loadDiagramWithBrandMarks, renderDiagramHtml, renderDrilldownMark, resolveNodeDrilldowns, wrapSingleChildAnchor, writeDiagram, svgAccessibleText, svgRootAttrs } from '../shared/cli.mjs';
 import { componentBox, boundaryBox, connectionPath } from '../shared/layout-report.mjs';
-import { recordDiagnostic, rendererFailure, throwDiagnosticProblems, withDiagnosticRecordingSuppressed, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
+import { recordDiagnostic, rendererFailure, throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
 import { svgPathIsOrthogonal } from '../shared/svg-path-analysis.mjs';
 import { legendFootprint, measureLegend, relationshipLegendObstacles, resolveLegend, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
 import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth, nodeTextFit } from '../shared/text-fit.mjs';
@@ -102,7 +102,7 @@ const layout = {
   legendH: 28,
 };
 
-function compileArchitecture(arch) {
+function compileArchitecture(arch, { discoverFixes = true } = {}) {
   const grid = gridLayout(arch);
 
   const LEGEND_CATALOG = [
@@ -2430,7 +2430,7 @@ function compileArchitecture(arch) {
     };
   }
 
-  function validateArchitecture(originalScene = composition, candidate = router, { offerOverlapRepairs = true } = {}) {
+  function validateArchitecture(originalScene = composition, candidate = router, { offerOverlapRepairs = discoverFixes } = {}) {
     const { boxes: components, labels: connectionLabels, titles: resolvedBoundaryTitles, viewBox, routes } = originalScene;
     const { boundaries } = resolvedBoundaryTitles;
     const { connectionEndpointSide } = candidate;
@@ -2710,7 +2710,7 @@ function compileArchitecture(arch) {
                 relationCollection: 'connections',
                 profile: arch.meta?.quality_profile,
               };
-              const invalidRoutes = withDiagnosticRecordingSuppressed(() => (
+              const invalidRoutes = withIsolatedDiagnosticRecording(() => (
                 cleanEndpointSideProblems({
                   ...routeChecks,
                   fromSideFor: conn => proposal.connectionEndpointSide(conn, 'source'),
@@ -3172,7 +3172,7 @@ function compileArchitecture(arch) {
           const labelAt = [candidate.lx, candidate.ly];
           const editedConnections = connections.map((conn, i) => i === index ? { ...conn, labelAt } : conn);
           const candidateProblems = withIsolatedDiagnosticRecording(() => {
-            const proposal = compileArchitecture({ ...arch, connections: editedConnections });
+            const proposal = compileArchitecture({ ...arch, connections: editedConnections }, { discoverFixes: false });
             return proposal.labelRepairDiagnostics(index, legendMustFit);
           });
           return candidateProblems !== null && improvesValidation(candidateProblems);
@@ -3557,11 +3557,13 @@ function compileArchitecture(arch) {
     });
     // A taller fixed canvas can move inferred boxes and reroute their links.
     const reflowAutoPositions = auto && arch.components.some(component => !component.pos);
-    const verifyFixedHeight = arch.meta?.viewBox && reflowAutoPositions ? (height) => {
+    const verifyFixedHeight = discoverFixes && arch.meta?.viewBox && reflowAutoPositions ? (height) => {
       if (arch.components.length > 24 || connections.length > 48) return false;
       try {
         return withIsolatedDiagnosticRecording(() => {
-          const proposal = compileArchitecture({ ...arch, meta: { ...arch.meta, viewBox: [viewBox[0], height] } });
+          const proposal = compileArchitecture(
+            { ...arch, meta: { ...arch.meta, viewBox: [viewBox[0], height] } }, { discoverFixes: false },
+          );
           return proposal.hasValidFixedLegendLayout();
         });
       } catch (error) {
@@ -3648,8 +3650,40 @@ ${renderLegend()}
       });
   }
 
-  return { validateArchitecture, labelRepairDiagnostics, hasValidFixedLegendLayout, buildLayoutReport, renderSvg,
-    composition, verifyLabelAnchorRelease };
+  function frameRepairSceneFits(original) {
+    if (!legendFits(composition, pathFor) || !meetsDesktopTextFloor(composition, arch.meta?.viewBox ? null : readerMinimumTextPx)) {
+      return false;
+    }
+    const previousPaths = roundedRoutePaths(original.routes);
+    const paths = roundedRoutePaths(composition.routes);
+    const labels = new Map(composition.labels.map(label => [label.relationIndex, label]));
+    return original.labels.every(before => {
+      const label = labels.get(before.relationIndex);
+      if (!label) return false;
+      const pinned = hasAuthoredLabelPlacement(label.relation);
+      const wasPinned = hasAuthoredLabelPlacement(before.relation);
+      const fixedAnchor = label.relation.labelAt !== undefined && before.relation.labelAt !== undefined;
+      if (fixedAnchor && (label.lx !== before.lx || label.ly !== before.ly)) return false;
+      if (!pinned && !wasPinned) return true;
+      const clearance = drawnPathRectClearance(paths.get(label.relationIndex), label);
+      const halfStroke = paintedRouteStrokeWidth(label.relation, routeStrokeWidth(label.relation)) / 2;
+      if (!wasPinned || !pinned) return clearance >= halfStroke && clearance <= 20;
+      const oldDistance = drawnPathRectClearance(previousPaths.get(before.relationIndex), before);
+      if (clearance < Math.min(halfStroke, oldDistance)) return false;
+      return clearance <= (oldDistance <= 20 ? 20 : oldDistance + 0.5);
+    });
+  }
+
+  return {
+    validateArchitecture, labelRepairDiagnostics, hasValidFixedLegendLayout, buildLayoutReport, renderSvg,
+    composition, verifyLabelAnchorRelease, frameRepairSceneFits,
+    repairDiagnostics: () => sceneValidationDiagnostics(composition, router),
+    enclosures: () => frameEnclosures(composition.boxes, composition.titles.boundaries),
+    predictedEnclosures: boxes => frameEnclosures(boxes, boundsFor(boxes)).length,
+    finishedLabels: () => finishAutomaticLabels(composition, true, {
+      sideOnly: true, canMove: label => !hasAuthoredLabelPlacement(label.relation),
+    }).labels,
+  };
 }
 
 const LABEL_CONFLICTS = new Set([
@@ -3681,7 +3715,7 @@ function addVerifiedLabelAnchorRelease(error, original) {
   const diagram = { ...arch, connections };
   const verified = withIsolatedDiagnosticRecording(() => {
     try {
-      const candidate = compileArchitecture(diagram);
+      const candidate = compileArchitecture(diagram, { discoverFixes: false });
       if (!candidate.verifyLabelAnchorRelease(original)) return false;
       const checked = checkRenderOutputHtml(renderDiagramHtml({
         template, diagramType: 'architecture', meta: diagram.meta, cards: diagram.cards,
@@ -3713,16 +3747,285 @@ function addVerifiedLabelAnchorRelease(error, original) {
   );
 }
 
+function frameRepairChanges(original, proposal) {
+  const sides = asArray(proposal.connections).flatMap((connection, index) => {
+    const before = original.connections[index];
+    if (before.from !== before.to) return [];
+    return ['fromSide', 'toSide'].filter(field => before[field] !== undefined && connection[field] === undefined)
+      .map(field => ({ op: 'remove', path: `/connections/${index}/${field}` }));
+  });
+  const positions = proposal.components.flatMap(({ pos }, index) =>
+    pos.some((coordinate, axis) => coordinate !== original.components[index].pos[axis])
+      ? [{ op: 'replace', path: `/components/${index}/pos`, value: pos }]
+      : []);
+  const anchors = asArray(proposal.connections).flatMap(({ labelAt }, index) => {
+    const before = original.connections[index].labelAt;
+    if (JSON.stringify(labelAt) === JSON.stringify(before)) return [];
+    const path = `/connections/${index}/labelAt`;
+    if (labelAt === undefined) return [{ op: 'remove', path }];
+    return [{ op: before === undefined ? 'add' : 'replace', path, value: labelAt }];
+  });
+  return [...sides, ...positions, ...anchors];
+}
+
+function applyFrameRepairChanges(original, changes) {
+  // Spreading the components retains any resolved brand marks.
+  const diagram = {
+    ...original,
+    components: original.components.map(component => ({ ...component })),
+    ...(original.connections && { connections: original.connections.map(connection => ({ ...connection })) }),
+  };
+  for (const { op, path, value } of changes) {
+    const [, collection, index, field] = path.split('/');
+    if (op === 'remove') delete diagram[collection][index][field];
+    else diagram[collection][index][field] = [...value];
+  }
+  return diagram;
+}
+
+function* frameRepairPlacements(boxes, enclosures, alignMembers) {
+  const frames = new Set(enclosures.map(({ frame }) => frame));
+  if (alignMembers) {
+    for (const frame of frames) {
+      const members = [...new Set(frame.wraps)];
+      for (const id of members) {
+        const box = boxes.get(id);
+        for (const peer of members) {
+          if (peer === id) continue;
+          for (const axis of ['x', 'y']) {
+            const coordinate = boxes.get(peer)[axis];
+            if (coordinate === box[axis]) continue;
+            const aligned = { ...box, [axis]: coordinate };
+            if ([...boxes.values()].every(other => other === box || !rectsOverlap(aligned, other, 12))) {
+              yield new Map(boxes).set(id, aligned);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  yield* frameEnclosureCandidates(boxes, enclosures);
+  for (const frame of frames) {
+    const outsiders = enclosures.filter(enclosure => enclosure.frame === frame).map(({ box }) => box);
+    for (const { axis, perpendicular, extent, perpendicularExtent } of [
+      { axis: 'x', perpendicular: 'y', extent: 'width', perpendicularExtent: 'height' },
+      { axis: 'y', perpendicular: 'x', extent: 'height', perpendicularExtent: 'width' },
+    ]) {
+      const groups = [outsiders, ...outsiders.map(seed => [...boxes.values()].filter(box =>
+        !frame.wraps.includes(box.id)
+        && Math.abs(box[perpendicular] - seed[perpendicular]) < Math.min(box[perpendicularExtent], seed[perpendicularExtent]) / 2))];
+      for (const group of groups) {
+        const start = Math.min(...group.map(box => box[axis]));
+        const end = Math.max(...group.map(box => box[axis] + box[extent]));
+        const deltas = [frame[axis] + frame[extent] + 24 - start, frame[axis] - 24 - end];
+        for (const delta of deltas) {
+          const translated = group.map(box => ({ ...box, [axis]: box[axis] + delta }));
+          if (translated.some(box => box[axis] < 0 || [...boxes.values()].some(other =>
+            !group.includes(other) && rectsOverlap(box, other, 12)))) continue;
+          const moved = new Map(boxes);
+          for (const box of translated) moved.set(box.id, box);
+          yield moved;
+        }
+      }
+    }
+  }
+}
+
+function labelConflictIndices(diagnostics) {
+  return new Set(diagnostics.filter(({ code }) => LABEL_CONFLICTS.has(code)).map(diagnostic =>
+    diagnostic.labelRelationship?.collectionIndex ?? diagnostic.subject?.index));
+}
+
+function* frameRepairGutters(diagram, boxes, indices) {
+  for (const index of indices) {
+    const relation = diagram.connections?.[index];
+    if (!relation?.label || hasAuthoredLabelPlacement(relation)) continue;
+    const from = boxes.get(relation.from);
+    const to = boxes.get(relation.to);
+    if (!from || !to || from === to) continue;
+    const [left, right] = from.x <= to.x ? [from, to] : [to, from];
+    const gap = right.x - left.x - left.width;
+    const extra = Math.ceil(connectionLabelBoxAt(relation, [0, 0]).width + 28 - gap);
+    if (gap < 0 || extra <= 0) continue;
+    for (const { moves, dx } of [
+      { moves: component => component.id === left.id, dx: -extra },
+      { moves: component => component.pos[0] >= right.x, dx: extra },
+      { moves: component => component.id === right.id, dx: extra },
+    ]) {
+      const components = diagram.components.map(component => moves(component)
+        ? { ...component, pos: [component.pos[0] + dx, component.pos[1]] }
+        : component);
+      if (components.every(({ pos }) => pos[0] >= 0)) yield { ...diagram, components };
+    }
+  }
+}
+
+function frameRepairLabelPlacement(candidate, diagnostics, {
+  allAutomatic = false, releaseAnchors = true, freezeAffected = false,
+} = {}) {
+  const affected = labelConflictIndices(diagnostics);
+  const labels = new Map(candidate.compiled.finishedLabels().map(label => [label.relationIndex, label]));
+  const before = new Map(candidate.compiled.composition.labels.map(label => [label.relationIndex, label]));
+  const connections = asArray(candidate.diagram.connections).map((connection, index) => {
+    if (affected.has(index) && releaseAnchors && connection.labelAt !== undefined
+        && ['labelDx', 'labelDy', 'labelSegment'].every(field => connection[field] === undefined)) {
+      const { labelAt, ...released } = connection;
+      return released;
+    }
+    if (!(allAutomatic || affected.has(index)) || hasAuthoredLabelPlacement(connection)) return connection;
+    const label = labels.get(index);
+    const previous = before.get(index);
+    return label && previous && (freezeAffected || label.lx !== previous.lx || label.ly !== previous.ly)
+      ? { ...connection, labelAt: [label.lx, label.ly] } : connection;
+  });
+  return connections.some((connection, index) => connection !== candidate.diagram.connections[index])
+    ? { ...candidate.diagram, connections } : null;
+}
+
+function canProbeFrameRepair(diagram) {
+  return (process.env.ARCHIFY_QUALITY_PROFILE || diagram.meta?.quality_profile) === 'showcase'
+    && diagram.boundaries?.length && diagram.components.length <= 40 && asArray(diagram.connections).length <= 64
+    && diagram.components.every(component => Array.isArray(component.pos));
+}
+
+function probeFrameRepair(error, baseline) {
+  if (!canProbeFrameRepair(arch)) return;
+  const diagnostics = error.archifyDiagnostics ?? [];
+  const target = diagnostics.find(({ code }) => code === 'layout/boundary-encloses-non-member');
+  if (!target) return;
+  const loops = diagnostics.filter(({ code }) => code === 'layout/self-loop-ports');
+  const loop = loops[0];
+  const loopIndex = loop?.subject.index;
+  const relationships = asArray(arch.connections);
+  const loopRelationship = relationships[loopIndex];
+  const shortSegments = diagnostics.filter(({ code, subject }) => code === 'composition/short-interior-segment'
+    && subject.collection === 'connections' && subject.index === loopIndex);
+  if (loops.length > 1 || (loop && (!loopRelationship || loopRelationship.from !== loopRelationship.to
+    || shortSegments.length !== 1))) return;
+  if (!diagnostics.every(diagnostic => diagnostic.code === target.code || LABEL_CONFLICTS.has(diagnostic.code)
+    || diagnostic === loop || (loop && diagnostic === shortSegments[0]))) return;
+
+  let remainingBuilds = 24;
+  const tried = new Set();
+  const onlyLabelConflicts = (candidate) => candidate?.diagnostics.length
+    && candidate.diagnostics.every(({ code }) => LABEL_CONFLICTS.has(code));
+
+  function evaluate(proposal) {
+    if (!remainingBuilds) return null;
+    const changes = frameRepairChanges(arch, proposal);
+    const key = JSON.stringify(changes);
+    if (!changes.length || tried.has(key)) return null;
+    tried.add(key);
+    remainingBuilds -= 1;
+
+    // Every candidate is the exact patch applied to a fresh copy of the original.
+    const diagram = applyFrameRepairChanges(arch, changes);
+    return withIsolatedDiagnosticRecording(() => {
+      try {
+        const compiled = compileArchitecture(diagram, { discoverFixes: false });
+        const result = { diagram, compiled, changes, diagnostics: compiled.repairDiagnostics() };
+        if (result.diagnostics.length || !compiled.frameRepairSceneFits(baseline.composition)) return result;
+        const checked = checkRenderOutputHtml(renderDiagramHtml({
+          template, diagramType: 'architecture', meta: diagram.meta, cards: diagram.cards,
+          sourceEvidence, diagram, svg: compiled.renderSvg(),
+        }));
+        const { metrics, issues } = checked.composition;
+        result.diagnostics = issues;
+        result.verified = checked.ok && metrics.desktopReadabilityIssues === 0
+          && metrics.viewportHeightIssues === 0 && issues.length === 0;
+        return result;
+      } catch (candidateError) {
+        if (!candidateError.archifyDiagnostics?.length) throw candidateError;
+        return null;
+      }
+    }, { capture: true });
+  }
+
+  function accept(candidate) {
+    if (!candidate?.verified) return false;
+    const { changes } = candidate;
+    target.evidence.verifiedRepair = {
+      kind: 'optional-boundary-component-placement',
+      scope: 'complete-architecture-compile',
+      changes,
+    };
+    const instructions = changes.length <= 8
+      ? `apply these edits together: ${changes.map(({ op, path, value }) =>
+        op === 'remove' ? `remove ${path}` : `set ${path} to ${JSON.stringify(value)}`).join(', ')}`
+      : 'run `validate architecture <input> --quality showcase --json` and apply the edits in evidence.verifiedRepair together';
+    target.supportedFixes.push(`If the listed positions, label anchors, and loop sides are flexible, ${instructions}`);
+    return true;
+  }
+
+  let start = { diagram: arch, compiled: baseline };
+  if (loop) {
+    const connections = relationships.map((connection, index) => {
+      if (index !== loopIndex) return connection;
+      const { fromSide, toSide, ...unpinLoop } = connection;
+      return unpinLoop;
+    });
+    start = evaluate({ ...arch, connections });
+    if (!start) return;
+  }
+
+  for (let depth = 1; depth <= 3 && remainingBuilds; depth += 1) {
+    const { diagram, compiled } = start;
+    const { boxes } = compiled.composition;
+    const enclosures = compiled.enclosures();
+    const placements = [...frameRepairPlacements(boxes, enclosures, Boolean(loop))]
+      .map(moved => ({ moved, predicted: compiled.predictedEnclosures(moved) }))
+      .sort((a, b) => a.predicted - b.predicted);
+    let best;
+    for (const { moved } of placements) {
+      if (!remainingBuilds) break;
+      const components = diagram.components.map(component => {
+        const { x, y } = moved.get(component.id);
+        return { ...component, pos: [x, y] };
+      });
+      const candidate = evaluate({ ...diagram, components });
+      if (accept(candidate)) return;
+      if (!candidate) continue;
+
+      const enclosed = candidate.compiled.enclosures().length;
+      if (!enclosed && onlyLabelConflicts(candidate)) {
+        const indices = new Set([...labelConflictIndices(candidate.diagnostics), ...labelConflictIndices(diagnostics)]);
+        if (depth < 3) {
+          for (const gutter of frameRepairGutters(candidate.diagram, moved, indices)) {
+            const opened = evaluate(gutter);
+            if (accept(opened)) return;
+            if (loop && onlyLabelConflicts(opened)) {
+              const anchored = frameRepairLabelPlacement(opened, opened.diagnostics, { releaseAnchors: false, freezeAffected: true });
+              if (anchored && accept(evaluate(anchored))) return;
+            }
+          }
+        }
+        for (const allAutomatic of [false, true]) {
+          const anchored = frameRepairLabelPlacement(candidate, candidate.diagnostics, { allAutomatic });
+          if (anchored && accept(evaluate(anchored))) return;
+        }
+      }
+      if (enclosed && enclosed < enclosures.length && (!best || enclosed < best.enclosed
+        || (enclosed === best.enclosed && candidate.diagnostics.length < best.diagnostics.length))) {
+        best = { ...candidate, enclosed };
+      }
+    }
+    if (!best) break;
+    start = best;
+  }
+}
+
 const compiled = compileArchitecture(arch);
 const { buildLayoutReport, renderSvg } = compiled;
 function validateWithRepairs() {
   const connections = asArray(arch.connections);
   const discoverFixes = asArray(arch.components).length <= 40 && connections.length <= 64
-    && connections.some(conn => Object.hasOwn(conn, 'labelAt'));
+    && (canProbeFrameRepair(arch) || connections.some(conn => Object.hasOwn(conn, 'labelAt')));
   if (!discoverFixes) return compiled.validateArchitecture();
   try {
     return withIsolatedDiagnosticRecording(compiled.validateArchitecture, { capture: true });
   } catch (error) {
+    probeFrameRepair(error, compiled);
     addVerifiedLabelAnchorRelease(error, compiled.composition);
     for (const diagnostic of error.archifyDiagnostics ?? []) recordDiagnostic(diagnostic);
     throw error;

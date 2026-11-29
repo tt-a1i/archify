@@ -1054,7 +1054,8 @@ test('a side that cannot space its cardinality glyphs is a layout diagnostic', (
   assert.match(message, /layout\/marker-capacity/);
   assert.match(message, /"hub" shares its right side with 5 relationship ends/);
   assert.match(message, /under the 14px a cardinality glyph is tall/);
-  assert.match(message, /add fields to "hub"/);
+  assert.match(message, /spread the relationships across the sides that have room/);
+  assert.doesNotMatch(message, /add fields/);
 });
 
 // The reader's review asked for the default legend to stay in the generated

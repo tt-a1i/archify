@@ -705,7 +705,7 @@ test('moving one tall Dataflow node repairs both of its overlaps', t => {
   assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
 });
 
-test('independent Dataflow overlaps give manual repair guidance for both stages', t => {
+test('independent Dataflow overlaps get one showcase row patch and keep standard guidance', t => {
   const validate = showcase(t, 'dataflow');
   const diagram = {
     stages: [{ label: 'Prepare' }, { label: 'Finish' }],
@@ -717,17 +717,31 @@ test('independent Dataflow overlaps give manual repair guidance for both stages'
     ],
     flows: [],
   };
-  const result = validate(diagram);
-  assert.equal(result.ok, false);
-  const overlaps = result.diagnostics.filter(({ code }) => code === 'dataflow/node-overlap');
+  const original = validate(diagram, 'standard');
+  assert.equal(original.ok, false);
+  const overlaps = original.diagnostics.filter(({ code }) => code === 'dataflow/node-overlap');
   assert.deepEqual(overlaps.map(({ evidence }) => evidence.stage).sort(), [0, 1]);
   for (const overlap of overlaps) {
     assert.deepEqual(overlap.supportedFixes, []);
     assert.match(overlap.message, /stage\/row|yOffset/);
     assert.match(overlap.message, /revalidate/i);
   }
-  diagram.nodes[1].row = 1;
-  diagram.nodes[3].row = 1;
+
+  const showcaseResult = validate(diagram);
+  assert.equal(showcaseResult.ok, false);
+  const repairs = showcaseResult.diagnostics.flatMap(({ evidence }) => evidence.verifiedRepair ?? []);
+  assert.equal(repairs.length, 1);
+  assert.equal(repairs[0].kind, 'optional-stage-row-placement');
+  const changedStages = new Set();
+  for (const { op, path, value } of repairs[0].changes) {
+    const match = path.match(/^\/nodes\/(\d+)\/row$/);
+    assert.ok(match, path);
+    assert.equal(op, 'replace');
+    const node = diagram.nodes[Number(match[1])];
+    changedStages.add(node.stage);
+    node.row = value;
+  }
+  assert.deepEqual([...changedStages].sort(), [0, 1]);
   const repaired = validate(diagram);
   assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
 });

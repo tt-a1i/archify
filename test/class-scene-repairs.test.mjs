@@ -1,0 +1,194 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { applyExactFix, diagramCheck } from './helpers/scene-repairs.mjs';
+import { failedDiagnostic, showcase } from './helpers/showcase-validation.mjs';
+
+function classType(id, pos, extra = {}) {
+  return { id, label: id, kind: 'class', ...(pos && { pos }), ...extra };
+}
+
+test('Class: title width edits are verified separately when wrapping can crowd the legend', t => {
+  const validate = showcase(t, 'class');
+  const check = diagramCheck(t, 'class');
+  const diagram = {
+    meta: { viewBox: [640, 320], legend: { mode: 'all' } },
+    types: [classType('service', [40, 161], {
+      label: 'InvoiceProcessor', width: 120,
+      attributes: [{ name: 'destination', type: 'QualifiedDestinationType' }],
+    })],
+    relationships: [],
+  };
+  const issue = failedDiagnostic(validate(diagram), 'class/title-text-capacity');
+  const exactEdits = issue.supportedFixes.filter(fix => /^(set|remove) \//.test(fix));
+  assert.deepEqual(exactEdits, ['remove /types/0/width']);
+  const html = check(applyExactFix(diagram, exactEdits[0]), { legend: true });
+  for (const text of ['InvoiceProcessor', 'destination', 'QualifiedDestinationType']) assert.ok(html.includes(text));
+});
+
+test('Class: a shared half-column gets an open nearby cell without moving its neighbor', t => {
+  const validate = showcase(t, 'class');
+  const check = diagramCheck(t, 'class');
+  const diagram = {
+    types: [
+      classType('service', null, { row: 0, col: 0.5 }),
+      classType('store', null, { row: 0, col: 1 }),
+      classType('audit', null, { row: 1, col: 1 }),
+    ],
+    relationships: [], layout: { mode: 'grid', gapX: 150 },
+  };
+  const issue = failedDiagnostic(validate(diagram), 'class/shared-grid-cell');
+  assert.equal(issue.subject.path, '/types/1/col');
+  const exact = issue.supportedFixes.find(fix => fix.startsWith('set /types/1/'));
+  assert.ok(exact);
+  const repaired = applyExactFix(diagram, exact);
+  assert.deepEqual(repaired.types[0], diagram.types[0]);
+  const target = repaired.types[1];
+  assert.ok(target.row !== 0 || (Math.floor(target.col) > 1));
+  check(repaired);
+
+  const anchoredVertical = {
+    types: [
+      classType('first', null, { row: 0, col: 2 }),
+      classType('second', null, { row: 0, col: 2 }),
+      classType('sink', [380, 420], { width: 360 }),
+    ],
+    relationships: [{ from: 'second', to: 'sink', kind: 'association', label: 'audit', labelAt: [725, 280] }],
+    layout: { mode: 'grid', gapX: 160, gapY: 80 },
+  };
+  const sharedAnchored = failedDiagnostic(validate(anchoredVertical), 'class/shared-grid-cell');
+  const moveAnchored = sharedAnchored.supportedFixes.find(fix => fix.startsWith('set /types/1/'));
+  assert.ok(moveAnchored);
+  const movedDiagram = applyExactFix(anchoredVertical, moveAnchored);
+  assert.notEqual(movedDiagram.types[1].col, 1);
+  check(movedDiagram);
+});
+
+test('Class: unknown endpoints get a joint verified pair and cycles withhold the correction', t => {
+  const validate = showcase(t, 'class');
+  const check = diagramCheck(t, 'class');
+  const types = [classType('invoice', [40, 90]), classType('store', [420, 90])];
+  const diagram = { types, relationships: [{ from: 'invoic', to: 'strore', kind: 'dependency', label: 'stores' }] };
+  const receipt = validate(diagram);
+  const issues = receipt.diagnostics.filter(({ code }) => code === 'class/unknown-endpoint');
+  assert.deepEqual(issues.map(({ subject }) => subject.path), ['/relationships/0/from', '/relationships/0/to']);
+  assert.deepEqual(issues.map(({ evidence }) => evidence.verifiedTypeIds), [['invoice'], ['store']]);
+  assert.deepEqual(issues[0].evidence.verifiedPairs, [{ from: 'invoice', to: 'store' }]);
+  assert.deepEqual(issues[0].supportedFixes, issues[1].supportedFixes);
+  const html = check(applyExactFix(diagram, issues[0].supportedFixes[0]), { legend: true });
+  assert.ok(html.includes('data-edge-label="stores"'));
+
+  const cyclic = { types, relationships: [
+    { from: 'invoic', to: 'store', kind: 'inheritance' },
+    { from: 'store', to: 'invoice', kind: 'inheritance' },
+  ] };
+  const invalid = failedDiagnostic(validate(cyclic), 'class/unknown-endpoint');
+  assert.deepEqual(invalid.supportedFixes, []);
+});
+
+test('Class: a repaired endpoint must give the authored label a clear, nearby route', t => {
+  const validate = showcase(t, 'class');
+  const relationship = { from: 'invoic', to: 'store', kind: 'dependency', label: 'stores', labelAt: [410, 320] };
+  const diagram = {
+    meta: { viewBox: [1000, 560] },
+    types: [classType('invoice', [40, 90], { label: 'Invoice' }), classType('store', [490, 90], { label: 'Store' })],
+    relationships: [relationship],
+  };
+  for (const labelAt of [[410, 320], [410, 107], [466, 95]]) {
+    relationship.labelAt = labelAt;
+    const issue = failedDiagnostic(validate(diagram), 'class/unknown-endpoint');
+    assert.deepEqual(issue.evidence.candidates, ['invoice']);
+    assert.deepEqual(issue.evidence.verifiedTypeIds, [], JSON.stringify(labelAt));
+    assert.deepEqual(issue.supportedFixes, []);
+  }
+
+  relationship.labelAt = [410, 95];
+  const attached = failedDiagnostic(validate(diagram), 'class/unknown-endpoint');
+  assert.deepEqual(attached.evidence.verifiedTypeIds, ['invoice']);
+  const repaired = applyExactFix(diagram, attached.supportedFixes[0]);
+  assert.deepEqual(repaired.relationships[0].labelAt, [410, 95]);
+  diagramCheck(t, 'class')(repaired, { legend: true });
+
+  relationship.labelAt = [410, 135];
+  const nearOwnRoute = failedDiagnostic(validate(diagram), 'class/unknown-endpoint');
+  assert.deepEqual(nearOwnRoute.evidence.verifiedTypeIds, ['invoice']);
+  diagram.types.push(classType('audit', [40, 134]), classType('queue', [490, 134]));
+  diagram.relationships.push({ from: 'audit', to: 'queue', kind: 'dependency' });
+  const closerToPeer = failedDiagnostic(validate(diagram), 'class/unknown-endpoint');
+  assert.deepEqual(closerToPeer.supportedFixes, []);
+});
+
+test('Class: an endpoint repair must keep offset labels with their own dependencies', t => {
+  const validate = showcase(t, 'class');
+  const diagram = {
+    types: [
+      classType('invoice', [40, 90]), classType('store', [490, 90]),
+      classType('audit', [40, 180]), classType('queue', [490, 180]),
+    ],
+    relationships: [
+      { from: 'invoic', to: 'store', kind: 'dependency', label: 'stores', labelDy: 78 },
+      { from: 'audit', to: 'queue', kind: 'dependency' },
+    ],
+  };
+  // The lines are 90px apart. The label would sit 62px from its own line and 14px from the other.
+  const newLabel = failedDiagnostic(validate(diagram), 'class/unknown-endpoint');
+  assert.equal(newLabel.subject.path, '/relationships/0/from');
+  assert.deepEqual(newLabel.evidence.candidates, ['invoice']);
+  assert.deepEqual(newLabel.evidence.verifiedTypeIds, []);
+  assert.deepEqual(newLabel.supportedFixes, []);
+
+  diagram.relationships[0].from = 'invoice';
+  diagram.relationships[1].from = 'audi';
+  const existingLabel = failedDiagnostic(validate(diagram), 'class/unknown-endpoint');
+  assert.equal(existingLabel.subject.path, '/relationships/1/from');
+  assert.deepEqual(existingLabel.evidence.candidates, ['audit']);
+  assert.deepEqual(existingLabel.evidence.verifiedTypeIds, []);
+  assert.deepEqual(existingLabel.supportedFixes, []);
+
+  delete diagram.relationships[0].labelDy;
+  diagram.relationships[0].labelAt = [375, 186];
+  const distantAnchor = failedDiagnostic(validate(diagram), 'class/unknown-endpoint');
+  assert.deepEqual(distantAnchor.evidence.candidates, ['audit']);
+  assert.deepEqual(distantAnchor.evidence.verifiedTypeIds, []);
+  assert.deepEqual(distantAnchor.supportedFixes, []);
+
+  delete diagram.relationships[0].labelAt;
+  diagram.relationships[0].labelDy = 0;
+  const clear = failedDiagnostic(validate(diagram), 'class/unknown-endpoint');
+  assert.deepEqual(clear.evidence.verifiedTypeIds, ['audit']);
+});
+
+test('Class: only implementation of an interface can produce a verified realization edit', t => {
+  const validate = showcase(t, 'class');
+  const check = diagramCheck(t, 'class');
+  const diagram = {
+    types: [classType('invoice', [40, 100]), classType('store', [420, 95], { kind: 'interface' })],
+    relationships: [{ from: 'invoice', to: 'store', kind: 'inheritance' }],
+  };
+  const issue = failedDiagnostic(validate(diagram), 'class/inheritance-kind');
+  assert.equal(issue.supportedFixes.length, 1);
+  const html = check(applyExactFix(diagram, issue.supportedFixes[0]), { legend: true });
+  assert.match(html, /data-class-relationship="realization"/);
+  diagram.relationships[0] = { from: 'store', to: 'invoice', kind: 'inheritance' };
+  assert.deepEqual(failedDiagnostic(validate(diagram), 'class/inheritance-kind').supportedFixes, []);
+});
+
+test('Class: a showcase height warning withholds both box and title edits', t => {
+  const validate = showcase(t, 'class');
+  const check = diagramCheck(t, 'class');
+  const overlap = {
+    meta: { viewBox: [600, 700] },
+    types: [classType('a', [80, 100], { width: 120 }), classType('b', [160, 100], { width: 120 })],
+    relationships: [],
+  };
+  assert.deepEqual(failedDiagnostic(validate(overlap), 'class/type-overlap').supportedFixes, []);
+  const standard = failedDiagnostic(validate(overlap, 'standard'), 'class/type-overlap');
+  check(applyExactFix(overlap, standard.supportedFixes[0]), { viewportHeightIssues: 1 });
+
+  const narrowTitle = { ...overlap, types: [classType('service', [40, 100], { label: 'InvoiceProcessor', width: 120 })] };
+  const issue = failedDiagnostic(validate(narrowTitle), 'class/title-text-capacity');
+  assert.ok(issue.supportedFixes.every(fix => !/^(set|remove) \//.test(fix)));
+  const standardTitle = failedDiagnostic(validate(narrowTitle, 'standard'), 'class/title-text-capacity');
+  const setWidth = standardTitle.supportedFixes.find(fix => fix.startsWith('set /'));
+  assert.ok(setWidth);
+  check(applyExactFix(narrowTitle, setWidth), { viewportHeightIssues: 1 });
+});
