@@ -108,7 +108,7 @@ function render(diagram, publicCli = false) {
   }
 }
 
-const labels = (html) => [...html.matchAll(/data-segment-id="(\d+)">\s*<rect x="([\d.]+)" y="([\d.-]+)" width="([\d.]+)" height="([\d.]+)"/g)]
+const labels = (html) => [...html.matchAll(/data-segment-id="(\d+)"[^>]*>\s*<rect x="([\d.]+)" y="([\d.-]+)" width="([\d.]+)" height="([\d.]+)"/g)]
   .map((match) => ({ index: +match[1], x: +match[2], y: +match[3], width: +match[4], height: +match[5] }));
 
 test('abutting segment labels stay in their own phase and clear of the participant headers', () => {
@@ -789,4 +789,97 @@ test('an exhausted horizontal strip preserves compatible legacy placement', () =
   assert.ok(title.x + title.width <= 872);
   assert.ok(maskRects(result.html).some((rect) => rect.y === 72 && rectOverlaps(title, rect)),
     'the retained overlap remains unresolved rather than being called repaired');
+
+  Object.assign(diagram.meta, { column_fit: 'fixed', quality_profile: 'standard', viewBox: [920, 760] });
+  diagram.segments[0].change = 'modified';
+  const marked = render(diagram);
+  assert.equal(marked.status, 0, marked.stdout + marked.stderr);
+  const [, badge] = markedSegmentRects(marked.html);
+  assert.ok(badge.x > 700, 'the detached change badge clears the fixed participant headers');
+});
+
+function badgeClearanceDraft() {
+  const diagram = neutralTitleDraft();
+  Object.assign(diagram.meta, { column_fit: 'fixed', viewBox: [920, 760], legend: { mode: 'hidden' } });
+  diagram.segments = [{ from: 200, to: 350, label: 'A'.repeat(22) }];
+  diagram.messages = [{ from: 'b', to: 'c', y: 205, label: 'Send' }];
+  return diagram;
+}
+
+function markedSegmentRects(html) {
+  const markup = html.match(/data-segment-id="0"[^>]*>[\s\S]*?<\/g>/)?.[0] ?? '';
+  return maskRects(markup);
+}
+
+test('an adjacent change badge clears the message label without enlarging its title mask', () => {
+  const diagram = badgeClearanceDraft();
+  const unmarked = render(diagram);
+  assert.equal(unmarked.status, 0, unmarked.stderr);
+  const [title] = labels(unmarked.html);
+  const messageLabel = maskRects(unmarked.html).find(rect => rect.y === 185 && rect.height === 18);
+  assert.ok(messageLabel);
+  assert.ok(!rectOverlaps(title, messageLabel));
+  const nominalBadge = { x: title.x + title.width + 4, y: title.y + 2.5, width: 18, height: 13 };
+  assert.ok(rectOverlaps(nominalBadge, messageLabel));
+
+  diagram.segments[0].change = 'modified';
+  const marked = render(diagram);
+  assert.equal(marked.status, 0, marked.stderr);
+  const [placedTitle, placedBadge] = markedSegmentRects(marked.html);
+  assert.equal(placedTitle.width, title.width);
+  assert.ok(Math.abs(placedBadge.x - placedTitle.x - placedTitle.width - 4) < 0.05);
+  assert.ok(!rectOverlaps(placedTitle, messageLabel) && !rectOverlaps(placedBadge, messageLabel));
+});
+
+test('a detached change badge is checked against a neighboring segment title', t => {
+  const validate = showcase(t, 'sequence');
+  const diagram = badgeClearanceDraft();
+  diagram.messages[0].y = 400;
+  diagram.segments[0] = { from: 210, to: 330, label: 'A'.repeat(150), change: 'modified' };
+  const single = render(diagram);
+  assert.equal(single.status, 0, single.stderr);
+  const [title, badge] = markedSegmentRects(single.html);
+  assert.ok(badge.y < diagram.segments[0].from && badge.y + badge.height > diagram.segments[0].from,
+    'the detached pill is centered on the frame border');
+  assert.ok(badge.x + badge.width <= 920 - 48);
+
+  diagram.segments.push({ from: 229, to: 350, label: 'B'.repeat(149) });
+  const collided = render(diagram);
+  assert.equal(collided.status, 1);
+  assert.match(collided.stderr, /Segment "A+" change badge and segment "B+" label overlap/);
+  const issue = failedDiagnostic(validate(diagram), 'sequence/segment-title-overlap');
+  assert.equal(issue.subject.path, '/segments/0/change');
+  assert.equal(issue.evidence.part, 'change badge');
+  assert.equal(issue.evidence.segmentPath, '/segments/0');
+  assert.equal(issue.evidence.other.part, 'label');
+  assert.equal(issue.evidence.other.path, '/segments/1/label');
+  assert.equal(issue.evidence.other.segmentPath, '/segments/1');
+  assert.ok(issue.evidence.bounds.width > 0 && issue.evidence.other.bounds.width > 0);
+  assert.ok(issue.supportedFixes.length > 0);
+
+  diagram.segments[0].change = 'unchanged';
+  const unmarked = render(diagram);
+  assert.equal(unmarked.status, 0, unmarked.stderr);
+  const [, nextTitle] = labels(unmarked.html);
+  assert.ok(!rectOverlaps(title, nextTitle, 0));
+  assert.ok(rectOverlaps(badge, nextTitle, 0));
+});
+
+test('segment-start repair checks neighboring segment titles before suggesting a new start', t => {
+  const validate = showcase(t, 'sequence');
+  const diagram = badgeClearanceDraft();
+  diagram.messages = [{ from: 'a', to: 'b', y: 160, label: 'Send' }];
+  diagram.segments = [
+    { from: 100, to: 300, label: 'AAA', change: 'modified' },
+    { from: 185, to: 325, label: 'B' },
+  ];
+  const issue = failedDiagnostic(validate(diagram), 'sequence/segment-label-overlap');
+  assert.ok(!issue.supportedFixes.includes('set /segments/0/from to 113'), JSON.stringify(issue));
+  for (const fix of issue.supportedFixes) {
+    const match = /^set \/segments\/0\/from to (\d+)$/.exec(fix);
+    if (!match) continue;
+    const candidate = structuredClone(diagram);
+    candidate.segments[0].from = Number(match[1]);
+    assert.equal(validate(candidate).ok, true, `${fix} must pass validation`);
+  }
 });

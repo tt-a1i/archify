@@ -19,6 +19,56 @@ const small = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'check
 const large = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'example-rebuild.waterfall.json'), 'utf8'));
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
+test('waterfall rejects positive durations lost when added to an epoch timestamp', () => {
+  const start = 1700000000000;
+  const span = { id: 'request', name: 'Request', start, duration: 0.0001 };
+  const diagram = { meta: { title: 'Trace', evidence: 'measured' }, spans: [span] };
+  assert.throws(() => compileWaterfall(diagram), error => {
+    const [issue] = error.archifyDiagnostics;
+    assert.equal(error.archifyDiagnostics.length, 1);
+    assert.equal(issue.code, 'waterfall/invalid-timing');
+    assert.deepEqual(issue.subject, { diagramType: 'waterfall', nodeId: 'request', path: '/spans/0/duration' });
+    assert.deepEqual(issue.evidence, { start, end: null, duration: 0.0001, status: 'ok' });
+    assert.deepEqual(issue.supportedFixes, ['Express span start timestamps relative to a common trace origin so the positive duration remains representable.']);
+    return true;
+  });
+  span.start = 0;
+  assert.match(compileWaterfall(diagram).renderSvg(), /data-waterfall-total="0\.0001"/);
+  for (const timing of [{ duration: 0 }, { end: start }, { status: 'incomplete' }]) {
+    diagram.spans[0] = { id: span.id, name: span.name, start, ...timing };
+    assert.match(compileWaterfall(diagram).renderSvg(), /data-node-id="request"/);
+  }
+});
+
+test('waterfall checks localized operation headings against the first visible tick in showcase', t => {
+  const validate = showcase(t, 'waterfall');
+  const key = 'waterfall.operation';
+  const caption = '完整請求的每一項操作與詳細資訊'.repeat(2);
+  const draft = clone(small);
+  Object.assign(draft.meta, { locale: 'zh-TW', translations: { [key]: caption } });
+  const code = 'waterfall/operation-caption-overlap';
+  const issue = failedDiagnostic(validate(draft), code);
+  assert.deepEqual(issue.subject, { diagramType: 'waterfall', path: `/meta/translations/${key}` });
+  assert.ok(issue.evidence.operationRightPx > issue.evidence.firstTickLeftPx - 4);
+  assert.ok(issue.evidence.firstTickLeftPx < issue.evidence.axisStartX);
+  assert.deepEqual(issue.supportedFixes, ['Shorten /meta/translations/waterfall.operation while preserving its meaning so it clears the first axis tick.']);
+  draft.layout = { width: 480 };
+  assert.deepEqual(failedDiagnostic(validate(draft), code).evidence, issue.evidence);
+  assert.equal(validate(draft, 'standard').ok, true);
+  for (const translation of ['操作', `${caption} {unexpected}`]) {
+    draft.meta.translations[key] = translation;
+    assert.equal(validate(draft).ok, true, translation);
+  }
+  const singleSpan = {
+    meta: { title: 'Trace', locale: 'en', evidence: 'measured', translations: { [key]: 'Completed operations in this trace' } },
+    spans: [{ id: 'request', name: 'Request', start: 0, duration: 100 }],
+  };
+  const asciiOverlap = failedDiagnostic(validate(singleSpan), code);
+  assert.ok(asciiOverlap.evidence.operationRightPx > asciiOverlap.evidence.firstTickLeftPx - 4);
+  singleSpan.meta.translations[key] = `All${' '.repeat(90)}operations`;
+  assert.equal(validate(singleSpan).ok, true);
+});
+
 test('Waterfall attributes a parent cycle to its first member after the tail', () => {
   const spans = ['n1', 'n2', 'n3', 'n2'].map((parent, index) => ({
     id: `n${index}`, name: `Span ${index}`, parent, start: 0, duration: 10,

@@ -884,7 +884,7 @@ test('a width-only lifecycle failure can recover with compact spine gaps', () =>
   assert.match(artifact.svg, />go<\/text>/);
 });
 
-test('lifecycle: a repeated phase suggests the connected unique path and keeps the return transition', (t) => {
+test('lifecycle: a repeated phase gets a verified first-visit path that keeps all transitions', (t) => {
   const validate = showcase(t, 'lifecycle');
   const diagram = {
     mainPath: ['ready', 'checking', 'ready', 'checking', 'approved'],
@@ -900,12 +900,40 @@ test('lifecycle: a repeated phase suggests the connected unique path and keeps t
     ],
   };
   const diagnostic = failedDiagnostic(validate(diagram), 'lifecycle/repeated-main-path-state');
-  const proposed = diagnostic.supportedFixes.join(' ').match(/Set \/mainPath to (\[.*?\]) if it is the intended/);
-  assert.ok(proposed, JSON.stringify(diagnostic));
-  diagram.mainPath = JSON.parse(proposed[1]);
-  assert.equal(validate(diagram).ok, true);
-  diagram.mainPath[1] = 'chek';
-  const missing = validate(diagram);
+  const distinctPath = ['ready', 'checking', 'approved'];
+  assert.deepEqual(diagnostic.evidence.distinctMainPath, distinctPath);
+  const repair = diagnostic.evidence.verifiedRepair;
+  assert.deepEqual(repair, {
+    kind: 'source-confirmed-main-path', scope: 'complete-lifecycle-compile',
+    changes: [{ op: 'replace', path: '/mainPath', value: distinctPath }],
+  });
+  assert.match(diagnostic.supportedFixes[0], /^If first-visit order is the intended happy path in the source, /);
+  const candidate = structuredClone(diagram);
+  applyRepairChanges(candidate, repair.changes);
+  assert.deepEqual(candidate.transitions, diagram.transitions);
+  assert.equal(validate(candidate).ok, true);
+  const rendered = render(base(candidate));
+  assert.equal(rendered.code, 0, rendered.stderr);
+  assert.equal(rendered.check.ok, true);
+  assert.match(rendered.svg, />Retry<\/text>/);
+
+  diagram.states[0].tag = 'W'.repeat(120);
+  const blocked = validate(diagram);
+  assert.equal(failedDiagnostic(blocked, 'lifecycle/state-text-too-long').subject.path, '/states/0/tag');
+  const repeated = failedDiagnostic(blocked, 'lifecycle/repeated-main-path-state');
+  assert.deepEqual(repeated.evidence, { distinctMainPath: distinctPath });
+  assert.deepEqual(repeated.supportedFixes,
+    ['Check the source for the intended happy path. Each state needs one position, and returning to a state needs a transition.']);
+
+  const disconnected = structuredClone(diagram);
+  delete disconnected.states[0].tag;
+  disconnected.mainPath = ['ready', 'checking', 'ready', 'approved'];
+  disconnected.transitions[2].from = 'ready';
+  const disconnectedIssue = failedDiagnostic(validate(disconnected), 'lifecycle/repeated-main-path-state');
+  assert.deepEqual(disconnectedIssue.evidence, { distinctMainPath: distinctPath });
+
+  candidate.mainPath[1] = 'chek';
+  const missing = validate(candidate);
   const unknown = failedDiagnostic(missing, 'lifecycle/unknown-main-path-state');
   assert.equal(unknown.subject.path, '/mainPath/1');
   assert.doesNotMatch(unknown.supportedFixes.join(' '), /set \/mainPath/i);

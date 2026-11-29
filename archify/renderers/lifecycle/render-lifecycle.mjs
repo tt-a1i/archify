@@ -3,7 +3,8 @@ import { fileURLToPath } from 'node:url';
 import { esc, renderDefinitions, renderSemanticSigil, textUnits, SEMANTIC_SIGIL_FOOTPRINT, SOURCE_BADGE_FOOTPRINT } from '../shared/utils.mjs';
 import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, loadDiagramWithBrandMarks, renderDiagramHtml, renderDrilldownMark, resolveNodeDrilldowns, wrapSingleChildAnchor, writeDiagram, svgAccessibleText, svgRootAttrs } from '../shared/cli.mjs';
 import { duplicateDeclarationDiagnostics, throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
-import { addCardBackedLabelRepair, addCardBackedSublabelRepair, addEndpointReferenceRepairs, addReferenceBundles, endpointReferenceSearch,
+import { addCardBackedLabelRepair, addCardBackedSublabelRepair, addEndpointReferenceRepairs, addReferenceBundles, addVerifiedSceneRepair,
+  applyRepairChanges, endpointReferenceSearch,
   oneEditAway, referenceProbe, repairOutputIsClean, repeatedReferenceDiagnostics } from '../shared/reference-repair.mjs';
 import { legendFootprint, resolveLegend, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
 import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth, nodeLabelLayout, nodeTextFit } from '../shared/text-fit.mjs';
@@ -1199,13 +1200,13 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
       }
     });
     const distinctPath = [...new Set(mainPath)];
-    if (distinctPath.length !== mainPath.length) {
-      const connected = distinctPath.every((id, index) => states.has(id) && (!index
-        || transitions.some(({ from, to }) => from === distinctPath[index - 1] && to === id)));
+    const repeated = distinctPath.length !== mainPath.length;
+    const connected = repeated && distinctPath.every((id, index) => states.has(id) && (!index
+      || transitions.some(({ from, to }) => from === distinctPath[index - 1] && to === id)));
+    if (repeated) {
       add('lifecycle/repeated-main-path-state', 'mainPath lists a state more than once; a return to an earlier phase is a transition, not a repeated step.',
-        { path: '/mainPath' }, distinctPath.length >= 2 && connected
-          ? [`Set /mainPath to ${JSON.stringify(distinctPath)} if it is the intended happy path. Keep all existing transitions.`]
-          : ['Check the source for the intended happy path. Each state needs one position, and returning to a state needs a transition.']);
+        { path: '/mainPath' }, ['Check the source for the intended happy path. Each state needs one position, and returning to a state needs a transition.'],
+        { distinctMainPath: distinctPath });
     }
     transitions.forEach((transition, index) => {
       for (const field of ['from', 'to']) {
@@ -1253,6 +1254,15 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
             <= availableNodeTextWidth(STATE_MAX_W) - (brandMarkFor(state) ? 26 : 0),
         });
         const errors = diagnostics.filter(({ severity }) => severity === 'error');
+        if (errors.length === 1 && errors[0].code === 'lifecycle/repeated-main-path-state' && distinctPath.length >= 2 && connected) {
+          const changes = [{ op: 'replace', path: '/mainPath', value: distinctPath }];
+          if (verifyReference(changes, applyRepairChanges)) {
+            addVerifiedSceneRepair(lifecycle, diagnostics, {
+              kind: 'source-confirmed-main-path', changes, affected: errors,
+              condition: 'If first-visit order is the intended happy path in the source, ',
+            });
+          }
+        }
         if (errors.length && errors.every(({ code, subject }) =>
           code === 'lifecycle/state-text-too-long' && subject.path.endsWith('/sublabel'))) {
           addCardBackedSublabelRepair(lifecycle, 'states', diagnostics, { role: 'state', verifyReference, affected: errors });

@@ -81,10 +81,16 @@ export function compileWaterfall(wf, {
     byId.set(span.id, span);
     const hasEnd = Number.isFinite(span.end);
     const hasDuration = Number.isFinite(span.duration);
-    const timing = (message, fixes) => fail('waterfall/invalid-timing', `Span "${span.id}" ${message}`, { path: `/spans/${index}`, nodeId: span.id },
+    const timing = (message, fixes, suffix = '') => fail('waterfall/invalid-timing', `Span "${span.id}" ${message}`, { path: `/spans/${index}${suffix}`, nodeId: span.id },
       { start: span.start, end: span.end ?? null, duration: span.duration ?? null, status: span.status ?? 'ok' }, fixes);
-    if (hasDuration && !Number.isFinite(span.start + span.duration)) {
-      timing('has a derived end outside the finite numeric range.', ['Rescale the recorded timing and unit to a representable range.']);
+    if (hasDuration) {
+      const derivedEnd = span.start + span.duration;
+      if (!Number.isFinite(derivedEnd)) {
+        timing('has a derived end outside the finite numeric range.', ['Rescale the recorded timing and unit to a representable range.']);
+      } else if (span.duration > 0 && derivedEnd === span.start) {
+        timing('has a positive duration that rounds to zero at its recorded start.',
+          ['Express span start timestamps relative to a common trace origin so the positive duration remains representable.'], '/duration');
+      }
     }
     if (hasEnd && span.end < span.start) timing(`ends (${span.end}) before it starts (${span.start}).`, ['Correct start or end from the recorded timing.']);
     if (hasEnd && hasDuration && Math.abs(span.end - span.start - span.duration) > 1e-9) {
@@ -439,6 +445,36 @@ export function compileWaterfall(wf, {
     label.visible = true;
     previousLabelRight = label.right;
   }
+  function renderedWaterfallSvgWidth(text, fontSize, letterSpacingEm = 0) {
+    const collapsed = String(text ?? '').replace(/[ \t\r\n]+/g, ' ').trim();
+    let em = 0;
+    for (const ch of collapsed) {
+      if (/[\u200B-\u200F\u2060\uFE00-\uFE0F\uFEFF]|\p{Mark}/u.test(ch)) continue;
+      em += (textUnits(ch) === 2 ? 1 : 0.6) + letterSpacingEm;
+    }
+    return em * fontSize;
+  }
+
+  const operationCaption = i18nText(locale, 'waterfall.operation');
+  const firstVisible = axisLabels.find(label => label.visible);
+  if (qualityProfile === 'showcase' && firstVisible) {
+    const operationRight = layout.margin + renderedWaterfallSvgWidth(operationCaption, 10, 0.06);
+    const firstTickLeft = firstVisible.x - renderedWaterfallSvgWidth(firstVisible.text, 10.5) / 2;
+    if (Math.ceil(operationRight) > Math.floor(firstTickLeft - 4)) {
+      const key = 'waterfall.operation';
+      const translations = wf.meta.translations;
+      const { unknownKeys, placeholderMismatches } = validateTranslations(translations);
+      const customCaption = Boolean(locale) && Object.hasOwn(translations ?? {}, key)
+        && typeof translations[key] === 'string' && translations[key].length > 0
+        && !unknownKeys.includes(key) && !placeholderMismatches.some(mismatch => mismatch.key === key);
+      fail('waterfall/operation-caption-overlap', 'The waterfall operation heading crowds the first visible axis tick.',
+        { path: customCaption ? `/meta/translations/${key}` : '/meta' },
+        { operationRightPx: Math.ceil(operationRight), firstTickLeftPx: Math.floor(firstTickLeft), axisStartX: axisX0 },
+        customCaption ? ['Shorten /meta/translations/waterfall.operation while preserving its meaning so it clears the first axis tick.']
+          : ['Widen the span name column or shorten the operation heading so it clears the first axis tick.']);
+      throwDiagnosticProblems('Waterfall validation failed', problems, { subject: { diagramType: 'waterfall' }, diagnostics: details });
+    }
+  }
   // ---- Rendering -----------------------------------------------------------------
   function measureHeader() {
     const evidence = i18nText(locale, `waterfall.evidence.${wf.meta.evidence}`);
@@ -470,7 +506,7 @@ export function compileWaterfall(wf, {
   function renderAxis() {
     const lineY = rowsTop - 6;
     return [
-      `        <text x="${layout.margin}" y="${lineY - 10}" class="t-muted wf-caps" font-size="10" font-weight="700">${esc(i18nText(locale, 'waterfall.operation'))}</text>`,
+      `        <text x="${layout.margin}" y="${lineY - 10}" class="t-muted wf-caps" font-size="10" font-weight="700">${esc(operationCaption)}</text>`,
       `        <line x1="${axisX0}" y1="${lineY}" x2="${axisX1}" y2="${lineY}" class="wf-axis" stroke-width="1"/>`,
       ...ticks.map((tick, index) => `        <line x1="${tick.x}" y1="${lineY}" x2="${tick.x}" y2="${contentBottom}" class="wf-grid${index ? '' : ' wf-grid-origin'}" stroke-width="1"/>
         <line x1="${tick.x}" y1="${lineY - 4}" x2="${tick.x}" y2="${lineY}" class="wf-axis" stroke-width="1"/>

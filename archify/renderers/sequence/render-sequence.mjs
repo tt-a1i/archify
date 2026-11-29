@@ -7,7 +7,7 @@ import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, loadDiagra
 import { duplicateDeclarationDiagnostics, throwDiagnosticError, throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
 import { addCardBackedLabelRepair, addCardBackedSublabelRepair, addEndpointReferenceRepairs, addReferenceBundles, addVerifiedSceneRepair,
   applyRepairChanges, canProbeSceneRepairs, endpointReferenceSearch, oneEditAway,
-  referenceProbe, repeatedReferenceDiagnostics } from '../shared/reference-repair.mjs';
+  referenceProbe, repairOutputIsClean, repeatedReferenceDiagnostics } from '../shared/reference-repair.mjs';
 import { legendFootprint, measureLegend, resolveLegend, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
 import { componentFill, arrowClassMap, rectsOverlap, cleanFlowProblems, cleanCrossingProblems, cleanAmbiguousCorridorProblems, cleanBorderRunProblems, cleanRouteRhythmProblems, cleanLabelRouteClearanceProblems, cleanLabelCanvasContainmentProblems, routePointsValue, asArray, isFinitePoint, edgeLabelAccent } from '../shared/geometry.mjs';
 import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth } from '../shared/text-fit.mjs';
@@ -15,7 +15,7 @@ import { brandLabelFitWidth, brandMetadataFor, brandTopRailProblem, renderBrandM
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { layoutReportFromSvg } from '../shared/layout-report.mjs';
 import { sameEntry } from '../shared/path-semantics.mjs';
-import { changeEdgeAttrs, changeEdgeLabelExtraWidth, changeFrameAttrs, changeLegendEntries, changeMarkerDefinitions, changeMarkerFor, changeNodeAttrs, centredTextBox, changeReviewFor, reviewLegendEntries, frameChangeBadgePos, nodeChangeBadgePos, renderChangeBadge, renderChangeEdgePrefix, renderChangeLegendSwatch } from '../shared/change-marks.mjs';
+import { changeEdgeAttrs, changeEdgeLabelExtraWidth, changeFrameAttrs, changeLegendEntries, changeMarkerDefinitions, changeMarkerFor, changeNodeAttrs, centredTextBox, changeReviewFor, reviewLegendEntries, frameChangeBadgePos, isChangeMarked, nodeChangeBadgePos, renderChangeBadge, renderChangeEdgePrefix, renderChangeLegendSwatch } from '../shared/change-marks.mjs';
 import { DESKTOP_READER_DIAGRAM_WIDTH, MIN_PROJECTED_NODE_TEXT_PX, minimumReadableSourceTextPx } from '../shared/desktop-readability.mjs';
 
 const participantTextFit = {
@@ -27,6 +27,7 @@ let defaultTemplate;
 
 function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = sequence.meta?.quality_profile } = {}) {
   let exceedsTimelineHeight = false;
+  const segmentClearCandidates = new Map();
   const LEGEND_CATALOG = [
     { kind: 'emphasis', className: 'a-emphasis', marker: 'arrowhead-emphasis', strokeWidth: 1.8 },
     { kind: 'return', className: 'a-default', marker: 'arrowhead', dash: '3,5' },
@@ -231,12 +232,12 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
     return minimumNodeTextWidth(text, fontSize);
   }
 
-  // Index after the last punctuation break in `piece`, or its full length.
-  function noteBreakIndex(piece) {
-    for (let index = piece.length - 1; index > 0; index -= 1) {
-      if (NOTE_BREAK_AFTER.has(piece[index - 1])) return index;
+  // Break after the last punctuation cluster that leaves a suffix to carry.
+  function noteBreakClusterIndex(clusters) {
+    for (let index = clusters.length - 1; index > 0; index -= 1) {
+      if (NOTE_BREAK_AFTER.has(clusters[index - 1])) return index;
     }
-    return piece.length;
+    return clusters.length;
   }
 
   function wrapNoteText(text, width, fontSize) {
@@ -280,13 +281,15 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
       }
       flush();
       let piece = '';
+      const pieceClusters = [];
       for (const { segment } of noteSegmenter.segment(word)) {
         while (piece && noteTextWidth(piece + segment, fontSize) > width) {
-          const cut = noteBreakIndex(piece);
-          lines.push(piece.slice(0, cut));
-          piece = piece.slice(cut);
+          const prefix = pieceClusters.splice(0, noteBreakClusterIndex(pieceClusters)).join('');
+          lines.push(prefix);
+          piece = piece.slice(prefix.length);
         }
         piece += segment;
+        pieceClusters.push(segment);
       }
       line = piece;
     }
@@ -505,68 +508,113 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
     };
   }
 
+  const legacySegmentLabels = new WeakMap();
+  const segmentLabels = new WeakMap();
+  const headerOccupants = [...participants.entries()].map(([id, rect]) => ({
+    kind: 'participant header', path: `/participants/${rect.index}`, rect, participant: participantList[rect.index].label ?? id,
+  }));
+  const headers = headerOccupants.map(({ rect }) => rect);
+  let cachedOccupants;
+
   // Message labels, routes and notes a segment label must not cover, with the
   // source path of each so a failure can name what it hides.
   function segmentLabelOccupants() {
-    return asArray(sequence.messages).flatMap((message, messageIndex) => [
+    return cachedOccupants ??= asArray(sequence.messages).flatMap((message, messageIndex) => [
       { kind: 'message label', path: `/messages/${messageIndex}/label`, message, rect: messageLabelBox(message) },
       { kind: 'message route', path: `/messages/${messageIndex}/y`, message, rect: messageRouteBox(message) },
       { kind: 'note', path: `/messages/${messageIndex}/note`, message, rect: noteRect(message) },
     ]).filter((occupant) => occupant.rect);
   }
 
+  function segmentLabelPlacement(segment, label) {
+    if (!isChangeMarked(segment)) return { label, rects: [label] };
+    const frame = { x: 48, y: segment.from, width: viewBox[0] - 96, height: segment.to - segment.from };
+    const badgePos = frameChangeBadgePos(label, {
+      maxRight: frame.x + frame.width - 8,
+      fallback: nodeChangeBadgePos(frame, { rx: 10 }),
+    });
+    // The node-sized mask in renderChangeBadge is centred on this point.
+    const badge = { x: badgePos.x - 9, y: badgePos.y - 6.5, width: 18, height: 13 };
+    return { label, badgePos, badge, rects: [label, badge] };
+  }
+
+  const segmentLabelOverlaps = (placement, rect, gap) => placement.rects.some(box => rectsOverlap(box, rect, gap));
+
   function legacySegmentLabelBox(segment) {
+    let placement = legacySegmentLabels.get(segment);
+    if (!placement) {
+      placement = placeLegacySegmentLabel(segment);
+      legacySegmentLabels.set(segment, placement);
+    }
+    return placement;
+  }
+
+  function placeLegacySegmentLabel(segment, sourceSegment = segment) {
     const labelW = segmentLabelWidth(segment);
     const occupied = segmentLabelOccupants();
-    const label = { x: 56, y: segment.from - 22, width: labelW, height: 18 };
+    let label = { x: 56, y: segment.from - 22, width: labelW, height: 18 };
+    let placement = segmentLabelPlacement(segment, label);
     for (let attempt = 0; attempt < 4; attempt += 1) {
-      if (!occupied.some(({ rect }) => rectsOverlap(label, rect, 2))) break;
-      label.y -= 22;
+      if (!occupied.some(({ rect }) => segmentLabelOverlaps(placement, rect, 2))) break;
+      label = { ...label, y: label.y - 22 };
+      placement = segmentLabelPlacement(segment, label);
     }
-    if (!segmentLabelMisplaced(label, segment)) return label;
+    if (!segmentLabelMisplaced(label, segment, sourceSegment)) return placement;
     // Abutting segments can leave no room on the border: the badge climbed
     // behind the participant headers or into the previous segment, where it
     // names the wrong phase. Its own frame's top-left corner, clear of messages,
     // names the right one.
     // Another segment's title normally sits on that segment's own top border,
     // so its strip is taken too.
-    const otherTitles = asArray(sequence.segments).filter((other) => other !== segment)
-      .map((other) => ({ x: 56, y: other.from - 22, width: segmentLabelWidth(other), height: 18 }));
-    const inside = { x: 56, y: segment.from + 4, width: labelW, height: 18 };
-    for (let attempt = 0; attempt < 4 && inside.y + inside.height <= segment.to - 2; attempt += 1) {
-      if (!segmentLabelMisplaced(inside, segment)
-        && ![...occupied.map(({ rect }) => rect), ...otherTitles, ...participants.values()].some((rect) => rectsOverlap(inside, rect, 2))) return inside;
-      inside.y += 22;
+    const otherTitles = asArray(sequence.segments).filter((other) => other !== sourceSegment)
+      .flatMap((other) => segmentLabelPlacement(other, { x: 56, y: other.from - 22, width: segmentLabelWidth(other), height: 18 }).rects);
+    const obstacles = [...occupied.map(({ rect }) => rect), ...otherTitles, ...headers];
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const inside = { x: 56, y: segment.from + 4 + attempt * 22, width: labelW, height: 18 };
+      if (inside.y + inside.height > segment.to - 2) break;
+      const candidate = segmentLabelPlacement(segment, inside);
+      if (!segmentLabelMisplaced(inside, segment, sourceSegment)
+        && !obstacles.some(rect => segmentLabelOverlaps(candidate, rect, 2))) return candidate;
     }
-    return label;
+    return placement;
   }
 
   function segmentLabelBox(segment) {
-    const label = legacySegmentLabelBox(segment);
-    const headers = [...participants.values()];
-    const coveredHeaders = headers.filter((header) => rectsOverlap(label, header, 0));
-    if (!coveredHeaders.length || label.y + label.height > segment.from) return label;
+    let placement = segmentLabels.get(segment);
+    if (!placement) {
+      placement = placeSegmentLabel(segment);
+      segmentLabels.set(segment, placement);
+    }
+    return placement;
+  }
 
-    const others = asArray(sequence.segments).filter((other) => other !== segment);
+  function placeSegmentLabel(segment, sourceSegment = segment) {
+    const legacy = sourceSegment === segment ? legacySegmentLabelBox(segment) : placeLegacySegmentLabel(segment, sourceSegment);
+    const { label } = legacy;
+    const coveredHeaders = headers.filter(header => segmentLabelOverlaps(legacy, header, 0));
+    if (!coveredHeaders.length || label.y + label.height > segment.from) return legacy;
+
+    const others = asArray(sequence.segments).filter((other) => other !== sourceSegment);
     // Only the unique first, non-overlapping phase gets this local adjustment.
     // Nested phases keep their authored bounds and the existing title policy.
     if (others.some((other) => other.from <= segment.from
-      || (other.from < segment.to && other.to > segment.from))) return label;
+      || (other.from < segment.to && other.to > segment.from))) return legacy;
 
     const candidate = { ...label, y: Math.max(...coveredHeaders.map((header) => header.y + header.height)) + 2 };
     const bottom = candidate.y + candidate.height;
     // The badge must still touch its own top border, before the first message;
     // moving it deep into the phase would name the wrong part of the timeline.
-    if (candidate.y > segment.from || bottom < segment.from || bottom > segment.to - 2) return label;
+    if (candidate.y > segment.from || bottom < segment.from || bottom > segment.to - 2) return legacy;
 
     const obstacles = [
       ...segmentLabelOccupants().map(({ rect }) => rect),
       ...headers,
       // Use actual legacy placements: another title may have climbed above its
-      // nominal slot. Calling the unchanged helper keeps this non-recursive.
-      ...others.map(legacySegmentLabelBox),
+      // nominal slot. Using legacy placements keeps this non-recursive.
+      ...others.flatMap(other => legacySegmentLabelBox(other).rects),
     ];
-    if (!obstacles.some((rect) => rectsOverlap(candidate, rect, 2))) return candidate;
+    const placement = segmentLabelPlacement(segment, candidate);
+    if (!obstacles.some(rect => segmentLabelOverlaps(placement, rect, 2))) return placement;
 
     // Only this blocked header-clear strip gains a horizontal fallback. Keep
     // successful legacy placements intact, including their activation policy.
@@ -591,10 +639,10 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
     ])].filter((x) => x >= candidate.x && x + candidate.width <= viewBox[0] - 48)
       .sort((a, b) => a - b);
     for (const x of boundaries) {
-      const shifted = { ...candidate, x };
-      if (!fallbackObstacles.some((rect) => rectsOverlap(shifted, rect, 2))) return shifted;
+      const shifted = segmentLabelPlacement(segment, { ...candidate, x });
+      if (!fallbackObstacles.some(rect => segmentLabelOverlaps(shifted, rect, 2))) return shifted;
     }
-    return label;
+    return legacy;
   }
 
   // Whether moving one message to `y` keeps it readable: inside the timeline,
@@ -623,20 +671,26 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
     });
   }
 
-  // The first occupant the segment label still covers after its upward steps.
-  function segmentLabelBlocker(segment) {
-    const label = segmentLabelBox(segment);
-    return segmentLabelOccupants().find(({ rect }) => rectsOverlap(label, rect, 2)) || null;
+  // The first occupant the segment label (or in standard, only its change pill)
+  // still covers after its upward steps.
+  function segmentLabelBlocker(segment, checkTitle = readableMessages, sourceSegment = segment) {
+    const placement = sourceSegment === segment ? segmentLabelBox(segment) : placeSegmentLabel(segment, sourceSegment);
+    const boxes = checkTitle ? placement.rects : (placement.badge ? [placement.badge] : []);
+    if (!boxes.length) return null;
+    const hits = (rect, gap) => boxes.some(box => rectsOverlap(box, rect, gap));
+    return segmentLabelOccupants().find(({ rect }) => hits(rect, 2))
+      ?? (placement.badge && headerOccupants.find(({ rect }) => rectsOverlap(placement.badge, rect, 0)))
+      ?? null;
   }
 
   // A badge on its frame's top border is the intended title. It stops naming
   // that frame once it hides mostly behind the participant headers, or once
   // message labels pushed it up into another segment.
-  function segmentLabelMisplaced(label, segment) {
+  function segmentLabelMisplaced(label, segment, sourceSegment = segment) {
     const half = label.height / 2;
     if (layout.topY + layout.participantH - label.y > half) return true;
     if (label.y >= segment.from - 22) return false;
-    return asArray(sequence.segments).some((other) => other !== segment
+    return asArray(sequence.segments).some((other) => other !== sourceSegment
       && Math.min(label.y + label.height, other.to) - Math.max(label.y, other.from) > half);
   }
 
@@ -664,7 +718,9 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
     const diagnostics = [];
     const report = (problem, detail) => {
       problems.push(problem);
-      diagnostics.push({ severity: 'error', message: problem, ...detail });
+      const entry = { severity: 'error', message: problem, ...detail };
+      diagnostics.push(entry);
+      return entry;
     };
     const reportHeight = message => report(message, {
       code: 'sequence/timeline-height',
@@ -981,43 +1037,101 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
           }
         }
       }
-      const labelBox = segmentLabelBox(segment);
-      for (const other of asArray(sequence.segments)) {
-        if (other === segment || asArray(sequence.segments).indexOf(other) < asArray(sequence.segments).indexOf(segment)) continue;
-        if (rectsOverlap(labelBox, segmentLabelBox(other), 0)) {
-          problems.push(`Segment labels "${segment.label}" and "${other.label}" overlap — leave more room between the segments' messages near their shared border, or shorten a label.`);
+      const placement = segmentLabelBox(segment);
+      const { label: labelBox, badge } = placement;
+      const ownParts = [['label', labelBox], ...(badge ? [['change badge', badge]] : [])];
+      for (let index = segmentIndex + 1; index < sequence.segments.length; index += 1) {
+        const other = sequence.segments[index];
+        const otherPlacement = segmentLabelBox(other);
+        const otherParts = [['label', otherPlacement.label], ...(otherPlacement.badge ? [['change badge', otherPlacement.badge]] : [])];
+        let collision = null;
+        for (const [ownKind, ownRect] of ownParts) {
+          const hit = otherParts.find(([, otherRect]) => rectsOverlap(ownRect, otherRect, 0));
+          if (hit) {
+            collision = { ownKind, ownRect, otherKind: hit[0], otherRect: hit[1] };
+            break;
+          }
+        }
+        if (collision) {
+          const { ownKind, ownRect, otherKind, otherRect } = collision;
+          const ownPath = ownKind === 'change badge' ? `/segments/${segmentIndex}/change` : `/segments/${segmentIndex}/label`;
+          const otherPath = otherKind === 'change badge' ? `/segments/${index}/change` : `/segments/${index}/label`;
+          const message = ownKind === 'label' && otherKind === 'label'
+            ? `Segment labels "${segment.label}" and "${other.label}" overlap — leave more room between the segments' messages near their shared border, or shorten a label.`
+            : `Segment "${segment.label}" ${ownKind} and segment "${other.label}" ${otherKind} overlap — leave more room between the segments near their shared border, or shorten a label.`;
+          report(message, {
+            code: 'sequence/segment-title-overlap',
+            subject: {
+              diagramType: 'sequence',
+              collection: 'segments',
+              index: segmentIndex,
+              segment: segment.label ?? null,
+              path: ownPath,
+            },
+            evidence: {
+              part: ownKind,
+              path: ownPath,
+              segmentPath: `/segments/${segmentIndex}`,
+              bounds: bounds(ownRect),
+              other: {
+                segment: other.label ?? null,
+                index,
+                part: otherKind,
+                path: otherPath,
+                segmentPath: `/segments/${index}`,
+                bounds: bounds(otherRect),
+              },
+            },
+            supportedFixes: [
+              'Leave more room between the segments near their shared border.',
+              `Shorten /segments/${segmentIndex}/label while preserving its phase meaning.`,
+              `Shorten /segments/${index}/label while preserving its phase meaning.`,
+            ],
+          });
         }
       }
       const availableWidth = Math.max(0, viewBox[0] - 48 - labelBox.x);
-      if (labelBox.x + labelBox.width > viewBox[0] - 48) {
-        const requiredWidth = Math.ceil(labelBox.x + labelBox.width + 48);
-        problems.push(`Segment "${segment.label}" label (~${Math.round(labelBox.width)}px) exceeds the segment frame's available width (${availableWidth}px) — shorten the label or increase meta.viewBox[0] to at least ${requiredWidth}.`);
+      const right = Math.max(...placement.rects.map(rect => rect.x + rect.width));
+      if (right > viewBox[0] - 48) {
+        const requiredWidth = Math.ceil(right + 48);
+        problems.push(`Segment "${segment.label}" label (~${Math.round(right - labelBox.x)}px) exceeds the segment frame's available width (${availableWidth}px) — shorten the label or increase meta.viewBox[0] to at least ${requiredWidth}.`);
       }
       // Segment labels are drawn above messages and notes and step up to stay
-      // clear of them; in showcase, a label left covering any of them fails.
-      const covered = readableMessages ? segmentLabelBlocker(segment) : null;
+      // clear of them. Showcase checks all titles; change pills also need clearance.
+      const covered = readableMessages || badge ? segmentLabelBlocker(segment) : null;
       if (covered) {
-        // Offer the nearest start whose label lands clear, inside the segment.
-        let clearFrom = null;
-        for (let distance = 1; discoverFixes && distance <= 300 && clearFrom === null; distance += 1) {
+        // Offer candidate starts whose label and badge land clear inside the segment.
+        const clearCandidates = [];
+        for (let distance = 1; discoverFixes && distance <= 300 && clearCandidates.length < 4; distance += 1) {
           for (const candidate of [segment.from + distance, segment.from - distance]) {
             if (candidate < layout.topY || candidate >= segment.to) continue;
-            if (!segmentLabelBlocker({ ...segment, from: candidate })) {
-              clearFrom = candidate;
-              break;
-            }
+            if (!messageList.every(m => typeof m.y !== 'number' || m.y === segment.from || (m.y < segment.from) === (m.y < candidate))) continue;
+            if (readableMessages && messageList.some(m => typeof m.y === 'number' && Math.abs(candidate - m.y) < 4)) continue;
+            const moved = { ...segment, from: candidate };
+            if (segmentLabelBlocker(moved, readableMessages, segment)) continue;
+            const movedPlacement = placeSegmentLabel(moved, segment);
+            if (Math.max(...movedPlacement.rects.map(rect => rect.x + rect.width)) > viewBox[0] - 48) continue;
+            if (sequence.segments.some((other, index) => index !== segmentIndex
+              && segmentLabelBox(other).rects.some(rect => segmentLabelOverlaps(movedPlacement, rect, 0)))) continue;
+            clearCandidates.push(candidate);
+            if (clearCandidates.length >= 4) break;
           }
         }
         const fromPath = `/segments/${segmentIndex}/from`;
-        report(`Segment "${segment.label}" label would cover the ${covered.kind} of message "${covered.message.label}" — move the segment start (from: ${segment.from}) or that message so they are further apart${covered.kind === 'note' ? ', or shorten the note' : ''}.`, {
+        const blocker = covered.message ? `the ${covered.kind} of message "${covered.message.label}"` : `participant header "${covered.participant}"`;
+        const fix = covered.message ? ` or that message so they are further apart${covered.kind === 'note' ? ', or shorten the note' : ''}` : ' or shorten its label';
+        segmentClearCandidates.set(fromPath, clearCandidates);
+        report(`Segment "${segment.label}" ${badge ? 'label or change badge' : 'label'} would cover ${blocker} — move the segment start (from: ${segment.from})${fix}.`, {
           code: 'sequence/segment-label-overlap',
           subject: { diagramType: 'sequence', segment: segment.label ?? null, path: fromPath },
           evidence: {
             label: bounds(labelBox),
+            ...(badge ? { badge: bounds(badge) } : {}),
             attempts: 4,
-            covered: { kind: covered.kind, message: covered.message.label ?? null, path: covered.path, bounds: bounds(covered.rect) },
+            covered: { kind: covered.kind, ...(covered.message ? { message: covered.message.label ?? null } : { participant: covered.participant }),
+              path: covered.path, bounds: bounds(covered.rect) },
           },
-          supportedFixes: clearFrom === null ? [] : [`set ${fromPath} to ${clearFrom}`],
+          supportedFixes: clearCandidates.length ? [`set ${fromPath} to ${clearCandidates[0]}`] : [],
         });
       }
     });
@@ -1243,12 +1357,8 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
   }
 
   function renderSegmentLabel(segment, index) {
-    const label = segmentLabelBox(segment);
-    const frame = { x: 48, y: segment.from, width: viewBox[0] - 96, height: segment.to - segment.from };
-    const badge = renderChangeBadge(segment, frameChangeBadgePos(label, {
-      maxRight: frame.x + frame.width - 8,
-      fallback: nodeChangeBadgePos(frame, { rx: 10 }),
-    }));
+    const { label, badgePos } = segmentLabelBox(segment);
+    const badge = renderChangeBadge(segment, badgePos);
     return `        <g data-graph-role="segment-label" data-segment-id="${index}"${changeFrameAttrs(changeReview, segmentFrame(segment))}>
           <rect x="${label.x}" y="${label.y}" width="${label.width}" height="${label.height}" rx="3" class="c-mask"/>
           <text x="${label.x + 6}" y="${label.y + 13}" class="t-muted" font-size="9" font-weight="600">${esc(segment.label)}</text>${badge ? `\n          ${badge}` : ''}
@@ -1393,7 +1503,7 @@ ${legend}
     const expectsVisibleLegend = legendEntries().length > 0;
     const requiredHeight = Math.ceil(Math.max(SEQUENCE_MIN_AUTO_HEIGHT, timelineRequiredHeight, legendRequiredHeight(viewBox[0])));
     return { error, hasVisibleLegend, expectsVisibleLegend, proposeSchedule, canShareScheduleRow, getNoteRects,
-      layout, exceedsTimelineHeight, requiredHeight, renderUncheckedSvg };
+      segmentClearCandidates, layout, exceedsTimelineHeight, requiredHeight, renderUncheckedSvg };
   }
 }
 
@@ -1500,7 +1610,7 @@ function mapScheduleBoundaries(sequence, ys, newY, notes, showcase) {
 
 const VERTICAL_PROBLEMS = new Set([
   'sequence/message-spacing', 'sequence/message-label-overlap', 'sequence/note-overlap',
-  'sequence/segment-message-border-run', 'sequence/segment-label-overlap',
+  'sequence/segment-message-border-run', 'sequence/segment-label-overlap', 'sequence/segment-title-overlap',
   'composition/label-route-clearance', 'composition/container-border-run', 'composition/ambiguous-corridor',
 ]);
 
@@ -1529,6 +1639,26 @@ export function renderSequence(sequence, {
   });
   addReferenceRepairs(sequence, diagnostics, verifyReference);
   const canProbe = canProbeSceneRepairs(sequence, { template, discoverFixes });
+  for (const diagnostic of diagnostics) {
+    if (diagnostic.code !== 'sequence/segment-label-overlap' || !diagnostic.supportedFixes?.length) continue;
+    const segmentIndex = Number(diagnostic.subject.path.split('/')[2]);
+    const candidates = result.segmentClearCandidates?.get(diagnostic.subject.path) ?? [];
+    const verified = canProbe ? candidates.find(value => {
+      const candidate = {
+        ...sequence,
+        segments: asArray(sequence.segments).map((segment, index) => index === segmentIndex ? { ...segment, from: value } : segment),
+      };
+      const candidateResult = evaluateSequence(candidate, { discoverFixes: false, qualityProfile });
+      if (candidateResult.error) return false;
+      if ((result.hasVisibleLegend || candidateResult.hasVisibleLegend) && !candidateResult.svg.includes(' data-legend=""')) return false;
+      return repairOutputIsClean(renderDiagramHtml({
+        template, diagramType: 'sequence',
+        meta: qualityProfile ? { ...candidate.meta, quality_profile: qualityProfile } : candidate.meta,
+        cards: candidate.cards, sourceEvidence, diagram: candidate, svg: candidateResult.svg,
+      }), qualityProfile);
+    }) : undefined;
+    diagnostic.supportedFixes = verified === undefined ? [] : [`set ${diagnostic.subject.path} to ${verified}`];
+  }
   let presentationRepaired = canProbe && addPresentationRepair(sequence, diagnostics, result, verifyReference, verifyHeightRepair);
   if (!presentationRepaired) {
     addCardBackedLabelRepair(sequence, 'participants',

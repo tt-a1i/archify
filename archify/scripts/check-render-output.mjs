@@ -1311,6 +1311,18 @@ function collectArchitectureLeadingSpace({ svgAttrs, fragment, nodeRects, frames
   };
 }
 
+function drilldownMarkFits(transform, box) {
+  const translate = String(transform ?? '').match(/^\s*translate\(\s*([+-]?(?:\d+\.?\d*|\.\d+))(?:[\s,]+([+-]?(?:\d+\.?\d*|\.\d+)))?\s*\)\s*$/);
+  if (!translate || !box) return false;
+  const mx = Number(translate[1]);
+  const my = Number(translate[2] ?? 0);
+  const [x, y, width, height] = box;
+  const tolerance = 0.01;
+  return Number.isFinite(mx) && Number.isFinite(my)
+    && mx - 6 >= x - tolerance && mx + 6 <= x + width + tolerance
+    && my - 6 >= y - tolerance && my + 6 <= y + height + tolerance;
+}
+
 // Advisory only: fixed columns are a compatibility contract. Measure semantic
 // content, including long labels/notes, rather than treating every wide canvas
 // as wasted space. Auto-sized segment frames do not add a participant column.
@@ -1319,23 +1331,31 @@ function collectSequenceColumnSpace({ svgAttrs, fragment, nodeRects, arrows }) {
   if (!['fixed', 'spread'].includes(columnFit)) return null;
   const evidence = { measured: false, reviewSuggested: false, columnFit };
   if (svgAttrs.transform) return evidence;
-  // Brand badges stay inside their participant box. Ignore only that subtree's
-  // transforms, including the preset path or nested fallback icon's scale.
-  const brandGroups = [];
+  // Brand badges stay inside their participant box. Drilldown marks use a
+  // translated 6px-radius icon, whose footprint must also stay inside that box.
+  const participantBoxes = new Map(nodeRects.map(({ id, box }) => [id, box]));
+  const groups = [];
   for (const token of fragment.matchAll(SVG_TAG_TOKEN)) {
     if (!token[2]) continue;
     const name = token[2].toLowerCase();
     if (token[1]) {
-      if (name === 'g') brandGroups.pop();
+      if (name === 'g') groups.pop();
       continue;
     }
     const attrs = parseAttrs(token[0]);
-    const inBrand = brandGroups.at(-1) === true || (name === 'g'
+    const enclosing = groups.at(-1);
+    const group = name === 'g';
+    const participant = group && attrs['data-node-id'] ? participantBoxes.get(attrs['data-node-id']) : enclosing?.participant;
+    const classes = String(attrs.class || '').split(/\s+/);
+    const inBrand = enclosing?.inBrand || (group
       && Boolean(attrs['data-brand-mark'])
-      && String(attrs.class || '').split(/\s+/).includes('brand-mark'));
-    if (!inBrand && attrs.transform && ['g', 'path', 'line', 'rect', 'text'].includes(name)
-        && !(name === 'g' && attrs['data-semantic-sigil'])) return evidence;
-    if (name === 'g' && !/\/\s*>$/.test(token[0])) brandGroups.push(inBrand);
+      && classes.includes('brand-mark'));
+    if (group && classes.includes('archify-drilldown-mark')) {
+      if (!drilldownMarkFits(attrs.transform, enclosing?.participant)) return evidence;
+    } else if (!inBrand && attrs.transform && !(group && attrs['data-semantic-sigil'])) {
+      return evidence;
+    }
+    if (group && !/\/\s*>$/.test(token[0])) groups.push({ inBrand, participant });
   }
   const [originX, , width, height] = viewBoxRect(svgAttrs);
   if (![originX, width, height].every(Number.isFinite) || width <= 0 || height <= 0) return evidence;

@@ -196,6 +196,23 @@ test('inline diagram repairs rebase the subject, bundle, and prose to the author
       type, kind: 'source-confirmed-reference', subject, spec, edits: [{ op, path: subject, value }],
     })),
     {
+      type: 'lifecycle', kind: 'source-confirmed-main-path', subject: '/mainPath',
+      spec: {
+        mainPath: ['ready', 'checking', 'ready', 'checking', 'approved'],
+        states: [
+          { id: 'ready', type: 'start', label: 'Ready' },
+          { id: 'checking', type: 'decision', label: 'Checking' },
+          { id: 'approved', type: 'success', label: 'Approved' },
+        ],
+        transitions: [
+          { from: 'ready', to: 'checking' },
+          { from: 'checking', to: 'ready', label: 'Retry' },
+          { from: 'checking', to: 'approved', label: 'Pass' },
+        ],
+      },
+      edits: [{ op: 'replace', path: '/mainPath', value: ['ready', 'checking', 'approved'] }],
+    },
+    {
       type: 'architecture', kind: 'optional-viewbox-size', subject: '/components/0', sibling: '/components/1',
       spec: { meta: { viewBox: [640, 360] }, components: [component('right', [550, 60]), component('bottom', [60, 330])], connections: [] },
       edits: [{ op: 'replace', path: '/meta/viewBox', value: [670, 390] }],

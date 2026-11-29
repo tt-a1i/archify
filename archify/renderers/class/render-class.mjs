@@ -63,6 +63,8 @@ import {
   meetsDesktopReadabilityFloor, MIN_PROJECTED_NODE_TEXT_PX, predictedFixedWidthOverflow, projectedNodeTextPx,
 } from '../shared/desktop-readability.mjs';
 
+let graphemeSegmenter;
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const layoutJsonMode = process.argv.includes('--layout-json');
 const cliArgs = process.argv.filter((arg) => arg !== '--layout-json');
@@ -173,7 +175,7 @@ function compileClass(cd, { discoverFixes = true } = {}) {
   // that wraps is set the way a formatter sets it: the open parenthesis ends the
   // first line, parameters hang one step deeper, and `): Return` closes it, so
   // every wrapped signature in a diagram has the same shape. A single token
-  // longer than a whole line is split by character, never dropped.
+  // longer than a whole line is split at grapheme boundaries, never dropped.
   const PARAMETER_INDENT = 4;
 
   function fillLines(pieces, limit, firstIndent, indent) {
@@ -188,12 +190,28 @@ function compileClass(cd, { discoverFixes = true } = {}) {
       }
       if (current) push(current.trimEnd());
       current = piece.trimStart();
-      while (textUnits(current) > room()) {
-        const chars = Array.from(current);
-        let cut = 0;
-        for (let units = 0; cut < chars.length && units + textUnits(chars[cut]) <= room(); cut += 1) units += textUnits(chars[cut]);
-        push(chars.slice(0, Math.max(1, cut)).join(''));
-        current = chars.slice(Math.max(1, cut)).join('');
+      if (textUnits(current) > room()) {
+        const ascii = !/[^\x20-\x7e]/.test(current);
+        const chunks = ascii ? current
+          : (graphemeSegmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' })).segment(current);
+        current = '';
+        let units = 0;
+        for (const chunk of chunks) {
+          const grapheme = ascii ? chunk : chunk.segment;
+          const chunkUnits = ascii ? 1 : textUnits(grapheme);
+          if (current && units + chunkUnits > room()) {
+            push(current);
+            current = '';
+            units = 0;
+          }
+          current += grapheme;
+          units += chunkUnits;
+          if (units > room()) {
+            push(current);
+            current = '';
+            units = 0;
+          }
+        }
       }
     }
     if (current) push(current.trimEnd());
@@ -253,15 +271,13 @@ function compileClass(cd, { discoverFixes = true } = {}) {
     }));
   }
 
-  function typeHeight(type) {
-    return headerHeight(type) + compartments(type).reduce((sum, compartment) => sum
-      + compartment.rows.reduce((lines, row) => lines + row.lines.length, 0) * layout.rowH
-      + layout.compartmentPad * 2, 0);
-  }
-
   const measuredTypes = asArray(cd.types).map((type) => {
     const width = resolvedWidth(type);
-    return { ...type, width, height: typeHeight({ ...type, width }) };
+    const memberCompartments = compartments({ ...type, width });
+    const height = headerHeight(type) + memberCompartments.reduce((sum, compartment) => sum
+      + compartment.rows.reduce((lines, row) => lines + row.lines.length, 0) * layout.rowH
+      + layout.compartmentPad * 2, 0);
+    return { ...type, width, height, memberCompartments };
   });
   const bands = bandedLayout(measuredTypes, { ...grid, entityW: grid.typeW });
   // Types are centred in their row band, so a relationship between two types of
@@ -1625,7 +1641,7 @@ function compileClass(cd, { discoverFixes = true } = {}) {
     let top = type.y + headerHeight(type);
     let stripe = 0;
     const diffGutter = typeDiffGutter(type);
-    return compartments(type).map((compartment) => {
+    return type.memberCompartments.map((compartment) => {
       const rule = `<line x1="${type.x}" y1="${top}" x2="${type.x + type.width}" y2="${top}" class="cl-rule" stroke-width="1"/>`;
       let line = 0;
       const rows = compartment.rows.flatMap(({ member, lines }) => {

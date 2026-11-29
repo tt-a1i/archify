@@ -524,6 +524,7 @@ const presentationRepairConditions = {
   'optional-type-grid-cell': /^If the authored grid cell placement is flexible, /u,
   'source-confirmed-reference': /^If (?:confirmed by the source schema|confirmed by the source model|"(?:[^"\\]|\\.)*" is the intended parent in the source hierarchy|span "(?:[^"\\]|\\.)*" is the recorded parent in the trace|event "(?:[^"\\]|\\.)*" belongs to lane "(?:[^"\\]|\\.)*" in the source timeline), /u,
   'source-confirmed-supertype': /^If the source confirms that (?:this type implements the target interface|these same endpoints express extension), /u,
+  'source-confirmed-main-path': /^If first-visit order is the intended happy path in the source, /u,
 };
 
 function explainerCardCondition(text) {
