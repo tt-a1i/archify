@@ -7,6 +7,8 @@
   var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var state = { rx: 0, ry: 0, trx: 0, try: 0, mx: 50, my: 50, tmx: 50, tmy: 50, hover: 0, thover: 0 };
   var frame = 0;
+  var foils = card.querySelectorAll('[data-cc-foil]');
+  window.requestAnimationFrame(function () { card.classList.add('cc-animate'); });
 
   function flipped() { return card.getAttribute('aria-pressed') === 'true'; }
 
@@ -23,6 +25,12 @@
     card.style.setProperty('--gx', x.toFixed(2) + '%');
     card.style.setProperty('--my', state.my.toFixed(2) + '%');
     card.style.setProperty('--hover', state.hover.toFixed(3));
+    // The foil band on the card number slides with the light.
+    var shift = (state.mx - 50) * 4.2, lift = (state.my - 50) * 1.6;
+    for (var i = 0; i < foils.length; i += 1) {
+      foils[i].setAttribute('x1', (40 - shift).toFixed(1)); foils[i].setAttribute('x2', (330 - shift).toFixed(1));
+      foils[i].setAttribute('y1', (150 - lift).toFixed(1)); foils[i].setAttribute('y2', (250 + lift).toFixed(1));
+    }
     var moving = Math.abs(state.trx - state.rx) + Math.abs(state.try - state.ry) + Math.abs(state.thover - state.hover) + Math.abs(state.tmx - state.mx) + Math.abs(state.tmy - state.my);
     frame = moving < 0.01 ? 0 : window.requestAnimationFrame(tick);
   }

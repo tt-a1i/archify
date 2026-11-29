@@ -110,6 +110,26 @@ export function buildContributors(pulls, previous = []) {
   }).sort((a, b) => a.no - b.no);
 }
 
+// Pure: release eras for the card's merge timeline. Each minor release of the
+// current major is its own era; older majors collapse into one era each; merges
+// after the last release fall into "next".
+export function releaseEras(tagDates, end) {
+  const minors = tagDates.filter(({ tag }) => /^v\d+\.\d+\.0$/.test(tag))
+    .sort((a, b) => compareVersions(a.tag, b.tag));
+  if (!minors.length) return [{ label: 'next', end: dayAfter(end) }];
+  const latestMajor = versionKey(minors.at(-1).tag)[0];
+  const eras = [];
+  for (const { tag, date } of minors) {
+    const [major, minor] = versionKey(tag);
+    const label = major < latestMajor ? `v${major}.x` : `v${major}.${minor}`;
+    if (eras.at(-1)?.label === label) eras.at(-1).end = date;
+    else eras.push({ label, end: date });
+  }
+  eras.push({ label: 'next', end: dayAfter(end) });
+  return eras;
+}
+const dayAfter = date => new Date(Date.parse(date) + 86400000).toISOString().slice(0, 10);
+
 const git = (...args) => execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 
 function collectPulls() {
@@ -132,7 +152,9 @@ function collectPulls() {
     }
     return { id: pull.author.id, login: pull.author.login, number: pull.number, title: pull.title.trim(), mergedAt: pull.mergedAt, release, domain: pullRequestDomain(files) };
   });
-  return { pulls, timeline: { start: all.reduce((a, b) => (a < b ? a : b)).slice(0, 10), end: all.reduce((a, b) => (a > b ? a : b)).slice(0, 10) } };
+  const timeline = { start: all.reduce((a, b) => (a < b ? a : b)).slice(0, 10), end: all.reduce((a, b) => (a > b ? a : b)).slice(0, 10) };
+  const tagDates = tags.filter(tag => tag.endsWith('.0')).map(tag => ({ tag, date: git('log', '-1', '--format=%cs', tag).trim() }));
+  return { pulls, timeline, eras: releaseEras(tagDates, timeline.end) };
 }
 
 export function readContributors() {
@@ -217,9 +239,9 @@ async function renderImages(people) {
 
 async function main() {
   const previous = fs.existsSync(DATA_FILE) ? readContributors().people : [];
-  const { pulls, timeline } = collectPulls();
+  const { pulls, timeline, eras } = collectPulls();
   const people = buildContributors(pulls, previous);
-  fs.writeFileSync(DATA_FILE, `${JSON.stringify({ repository: REPOSITORY, timeline, people }, null, 2)}\n`);
+  fs.writeFileSync(DATA_FILE, `${JSON.stringify({ repository: REPOSITORY, timeline, eras, people }, null, 2)}\n`);
   console.log(`Wrote ${people.length} contributors from ${pulls.length} merged pull requests to ${path.relative(repoRoot, DATA_FILE)}`);
   if (process.argv.includes('--images')) {
     await renderImages(people);

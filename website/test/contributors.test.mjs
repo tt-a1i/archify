@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'parse5';
-import { buildContributors, pullRequestDomain } from '../scripts/refresh-contributors.mjs';
+import { buildContributors, pullRequestDomain, releaseEras } from '../scripts/refresh-contributors.mjs';
 import { backSvgBody, contributorRoutes, fitText, frontSvgBody, textWidth, validateContributors } from '../src/data/contributor-card.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -47,6 +47,15 @@ test('a renamed account keeps its number and card URL, and a newcomer cannot tak
   assert.throws(() => buildContributors([pull('ada-dev', 3, '2026-09-01T00:00:00Z', { id: 'U_1' }), pull('ada', 9, '2026-10-01T00:00:00Z', { id: 'U_9' })], renamed), /published card slug/);
 });
 
+test('release eras split the current major by minor release and collapse older majors', () => {
+  const tags = [['v2.9.0', '2026-07-01'], ['v2.16.0', '2026-08-30'], ['v3.0.0', '2026-09-28'], ['v3.0.1', '2026-09-29'], ['v3.1.0', '2026-10-14']]
+    .map(([tag, date]) => ({ tag, date }));
+  assert.deepEqual(releaseEras(tags, '2026-11-29'), [
+    { label: 'v2.x', end: '2026-08-30' }, { label: 'v3.0', end: '2026-09-28' }, { label: 'v3.1', end: '2026-10-14' }, { label: 'next', end: '2026-11-30' },
+  ]);
+  assert.throws(() => validateContributors({ ...data, eras: [{ label: 'v3.1', end: '2026-10-14' }, { label: 'v3.0', end: '2026-09-28' }] }), /ascending/);
+});
+
 test('a PR is classified by its authored files, not generated proofs or its tests', () => {
   assert.equal(pullRequestDomain(['archify/renderers/sequence/layout.mjs', 'test/sequence.test.mjs', 'test/geometry.test.mjs']), 'renderers');
   assert.equal(pullRequestDomain(['archify/modules/code-analysis/src/a.mjs', 'docs/gallery/artifacts/a.html', 'docs/gallery/artifacts/b.html', 'archify.zip']), 'analysis');
@@ -70,7 +79,7 @@ test('card faces escape contributor-supplied text and keep long titles inside th
   const person = structuredClone(data.people[0]);
   const payload = '<img src=x onerror=alert(1)>';
   person.list[0].title = `${payload} ${'a very long pull request title '.repeat(6)}`;
-  const back = backSvgBody(person, { lang: 'en', timeline: data.timeline, path: '/c/x' });
+  const back = backSvgBody(person, { lang: 'en', timeline: data.timeline, eras: data.eras, path: '/c/x' });
   assert.ok(!back.includes(payload), 'PR titles must be escaped');
   assert.ok(back.includes('&lt;img src=x onerror=alert(1)&gt;'));
   const fitted = fitText(person.list[0].title, 'inter', 15, 606);
