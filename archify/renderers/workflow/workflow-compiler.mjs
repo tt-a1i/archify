@@ -518,10 +518,22 @@ function createReadableLayout(workflow, layoutFeedback = {}) {
     }
   }
 
+  const verticalCenter = (node) => nodeOffsets?.get(node.id) ?? (Number(node.yOffset) || 0);
+  // The top port of an inward same-column gap faces the other card, not the
+  // lane title. Reserve heading clearance only for the remaining top ports.
+  const sameColumnInwardGap = (edge) => {
+    const from = nodesById.get(edge.from);
+    const to = nodesById.get(edge.to);
+    if (!from || !to || from.lane !== to.lane || from.col !== to.col) return false;
+    const fromY = verticalCenter(from);
+    const toY = verticalCenter(to);
+    return (edge.fromSide === 'bottom' && edge.toSide === 'top' && toY > fromY)
+      || (edge.fromSide === 'top' && edge.toSide === 'bottom' && toY < fromY);
+  };
   const unpinnedTopEndpointIds = new Set();
   for (const edge of asArray(workflow.edges)) {
     const preservesHorizontalPins = Array.isArray(edge.via) || edge.channelX !== undefined;
-    if (preservesHorizontalPins) continue;
+    if (preservesHorizontalPins || sameColumnInwardGap(edge)) continue;
     if (edge.fromSide === 'top') unpinnedTopEndpointIds.add(edge.from);
     if (edge.toSide === 'top') unpinnedTopEndpointIds.add(edge.to);
   }
