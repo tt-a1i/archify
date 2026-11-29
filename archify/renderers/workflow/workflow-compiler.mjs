@@ -199,7 +199,7 @@ function singleColumnChain(workflow) {
   for (const edge of edges) {
     const { from, to, route = 'auto', fromSide = 'auto', toSide = 'auto' } = edge;
     if (route !== 'auto' || fromSide !== 'auto' || toSide !== 'auto'
-      || ['bias', 'labelDx', 'labelDy', 'labelSegment'].some(field => edge[field] !== undefined)
+      || ['bias', 'labelSegment'].some(field => edge[field] !== undefined)
       || !byId.has(from) || !byId.has(to) || next.has(from) || incoming.has(to)) return null;
     next.set(from, edge);
     incoming.add(to);
@@ -2484,7 +2484,7 @@ function clearStraightAutomaticPlan(edge) {
   // Relative label pins are not absolute, but they still participate in
   // placed-label conflict evidence. Reserving a straight path for them first
   // can change which edge owns the corridor and scramble supportedFixes.
-  if (edge.labelDx !== undefined || edge.labelDy !== undefined || edge.labelSegment !== undefined) {
+  if (edge.labelSegment !== undefined) {
     return null;
   }
   const from = nodes.get(edge.from);
@@ -2535,8 +2535,6 @@ function validateReadablePinnedGeometry() {
   // would reorder corridors and scramble placed-label conflict evidence.
   const hasLabelPins = workflow.edges.some((edge) => (
     edge.labelAt !== undefined
-    || edge.labelDx !== undefined
-    || edge.labelDy !== undefined
     || edge.labelSegment !== undefined
   ));
   if (!hasLabelPins) {
@@ -4032,7 +4030,7 @@ function automaticForwardReversePx(edge, points) {
 const laterArrivalCache = new Map();
 function laterArrivalBlockCount(edge, points) {
   if (!independentAutomaticRoute(edge)
-    || ['labelDx', 'labelDy', 'labelSegment'].some(field => edge[field] !== undefined)) return 0;
+    || ['labelSegment'].some(field => edge[field] !== undefined)) return 0;
   const from = nodes.get(edge.from), to = nodes.get(edge.to);
   if (from.col !== to.col || to.cy >= from.cy) return 0;
   let cached = laterArrivalCache.get(edge);
@@ -4040,7 +4038,7 @@ function laterArrivalBlockCount(edge, points) {
     const arrivals = [];
     const eligible = workflow.edges.filter(incoming => {
       if (incoming === edge || pathCache.has(incoming) || !independentAutomaticRoute(incoming)
-        || ['labelDx', 'labelDy', 'labelSegment'].some(field => incoming[field] !== undefined)) return false;
+        || ['labelSegment'].some(field => incoming[field] !== undefined)) return false;
       const source = nodes.get(incoming.from), target = nodes.get(incoming.to);
       return source && target && target.col === from.col && source.col !== target.col
         && target.cy > to.cy && target.cy < from.cy;
@@ -4704,7 +4702,7 @@ function automaticPortCandidates(edge, node, side, preferred, counterpart) {
 
 function automaticEndpointRepairs(edge, selected, from, to, naturalFromSide, naturalToSide, narrowSlots = false) {
   if (!independentAutomaticRoute(edge)
-    || ['labelDx', 'labelDy', 'labelSegment', 'bias'].some(field => edge[field] !== undefined)
+    || ['labelSegment', 'bias'].some(field => edge[field] !== undefined)
     || selected.cost.properCrossingCount !== 0
     || (!selected.cost.sharedCorridorPx && !selected.cost.unrelatedBendContactCount)
     || selected.points.length < 3) return [];
@@ -4834,7 +4832,7 @@ function readableInternalDetourPlans(edge, selected, from, to, naturalFromSide, 
 // their existing paths. Four side pairs and explicit grid budgets bound work.
 function readableFreeSpacePlans(edge, selected, from, to, naturalFromSide, naturalToSide) {
   if (!independentAutomaticRoute(edge) || from.lane === to.lane
-    || ['labelDx', 'labelDy', 'labelSegment', 'bias'].some(field => edge[field] !== undefined)
+    || ['labelSegment', 'bias'].some(field => edge[field] !== undefined)
     || (!selected.cost.sharedCorridorPx && !selected.cost.properCrossingCount
       && !selected.cost.unrelatedBendContactCount)) return [];
   const obstacles = [];
