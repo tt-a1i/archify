@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
+import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
+import { failedDiagnostic, showcase } from './helpers/showcase-validation.mjs';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -966,29 +968,58 @@ test('readable-v2 preset label repair respects authored zero-valued controls', (
   }
 });
 
-test('workflow validate JSON exposes an executable preset label repair', (t) => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-preset-label-repair-'));
-  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
-  const input = path.join(directory, 'workflow.json');
-  const cli = fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url));
+test('workflow validate prefers a verified label segment on the authored edge index', t => {
+  const validate = showcase(t, 'workflow');
   const document = outsideRightLabelWorkflow();
-  const original = JSON.stringify(document);
-  fs.writeFileSync(input, original);
-  const validate = () => spawnSync(process.execPath, [
-    cli, 'validate', 'workflow', input, '--quality', 'showcase', '--json',
-  ], { encoding: 'utf8' });
-  const failed = validate();
-  assert.equal(failed.status, 1, failed.stdout + failed.stderr);
-  const receipt = JSON.parse(failed.stdout);
-  const diagnostic = receipt.diagnostics.find(({ code }) => code === 'workflow/route-preset-conflict');
-  assert.ok(diagnostic, failed.stdout);
-  assert.equal(fs.readFileSync(input, 'utf8'), original);
-  fs.writeFileSync(input, JSON.stringify(applySegmentSuggestion(document, diagnostic)));
-  const passed = validate();
-  assert.equal(passed.status, 0, passed.stdout + passed.stderr);
-  const verified = JSON.parse(passed.stdout);
+  document.lanes.push({ id: 'other', label: 'Other' });
+  document.nodes.push(
+    { id: 'start', lane: 'other', col: 3, type: 'backend', label: 'Start' },
+    { id: 'finish', lane: 'other', col: 5, type: 'backend', label: 'Finish' },
+  );
+  document.edges.push({ id: 'another', from: 'start', to: 'finish' }); // Routes before "follow-up".
+  const original = clone(document);
+  const bare = presetLabelDiagnostic(compileWorkflow({ workflow: document, qualityProfile: 'showcase' }));
+  assert.equal(bare.evidence.verifiedRepair, undefined);
+  const diagnostic = presetLabelDiagnostic(validate(document));
+  assert.equal(diagnostic.subject.path, '/edges/0/route');
+  assert.deepEqual(diagnostic.supportedFixes.slice(1), bare.supportedFixes);
+  assert.ok(bare.supportedFixes.some(fix => fix.startsWith('remove route ')));
+  const repair = diagnostic.evidence.verifiedRepair;
+  assert.deepEqual(repair, {
+    kind: 'optional-label-segment', scope: 'complete-workflow-compile',
+    changes: [{ op: 'add', path: '/edges/0/labelSegment', value: 1 }],
+  });
+  assert.deepEqual(document, original);
+  applyRepairChanges(document, repair.changes);
+  const verified = validate(document);
   assert.equal(verified.ok, true);
   assert.ok(verified.checks.length > 0 && verified.checks.every((check) => check.ok));
+  assert.equal(document.edges[0].route, 'outside-right');
+  assert.deepEqual(document.edges[1], original.edges[1]);
+});
+
+test('workflow validate verifies removal of only the infeasible straight preset', t => {
+  const validate = showcase(t, 'workflow');
+  const document = workflow({
+    lanes: [{ id: 'source', label: 'Source' }, { id: 'target', label: 'Target' }],
+    nodes: [
+      { id: 'a', lane: 'source', col: 0, type: 'backend', label: 'A' },
+      { id: 'b', lane: 'target', col: 2, type: 'backend', label: 'B' },
+    ],
+    edges: [{ id: 'ab', from: 'a', to: 'b', route: 'straight' }],
+  });
+  const diagnostic = failedDiagnostic(validate(document), 'workflow/route-preset-conflict');
+  assert.equal(diagnostic.subject.path, '/edges/0/route');
+  assert.deepEqual(diagnostic.evidence.verifiedRepair, {
+    kind: 'optional-route-preset', scope: 'complete-workflow-compile',
+    changes: [{ op: 'remove', path: '/edges/0/route' }],
+  });
+  assert.ok(diagnostic.supportedFixes.some(fix => fix.includes('verified preset ')));
+  applyRepairChanges(document, diagnostic.evidence.verifiedRepair.changes);
+  assert.equal(validate(document).ok, true);
+  const missing = compileWorkflow({ workflow: null, verifyRenderedSvg: () => true });
+  assert.equal(missing.ok, false);
+  assert.equal(missing.diagnostics[0]?.code, 'workflow/input-contract');
 });
 
 test('readable-v2 never accepts a same-lane drop through the preset-only fallback', () => {

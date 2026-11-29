@@ -447,7 +447,44 @@ function compileDataflowScene({ verifyRenderedSvg, discoverFixes = true, measure
   const geometry = measureDataflow(options.dataflow, options.qualityProfile);
   if (!nodes.some(node => node.row === undefined)) return compileAtRows(compilation, geometry);
   const { baseline, ordered } = assignMissingStageRows(options.dataflow, geometry);
-  const compile = rows => compileAtRows({ ...compilation, dataflow: { ...options.dataflow, nodes: rows } }, geometry, Boolean(ordered));
+  const eligibleSpread = geometry.automaticShowcase && Boolean(verifyRenderedSvg) && nodes.length <= 24
+    && options.dataflow.flows.length <= 32 && nodes.every(node => node.row === undefined && node.yOffset === undefined)
+    && !options.dataflow.flows.some(hasPinnedFlowGeometry) && !Array.isArray(options.dataflow.meta?.viewBox);
+  const compile = (rows, compareRows = Boolean(ordered)) => compileAtRows({
+    ...compilation, measureSpreadLegend: eligibleSpread, dataflow: { ...options.dataflow, nodes: rows },
+  }, geometry, compareRows);
+  try {
+    return compileInferredRows(baseline, ordered, compile);
+  } catch (failure) {
+    if (!eligibleSpread || !layoutFailure(failure)) throw failure;
+    const stages = new Map();
+    for (const node of nodes) {
+      if (!stages.has(node.stage)) stages.set(node.stage, []);
+      stages.get(node.stage).push(node);
+    }
+    const rowMap = new Map();
+    for (const group of stages.values()) {
+      group.forEach((node, index) => rowMap.set(node,
+        group.length === 1 ? 2 : Math.round(4 * index / (group.length - 1))));
+    }
+    const spread = nodes.map(node => ({ ...node, row: rowMap.get(node) }));
+    const candidate = withIsolatedDiagnosticRecording(() => {
+      try {
+        const result = compile(spread, true);
+        if ((!failure.visibleLegend || result.svg.includes(' data-legend=""'))
+          && verifyRenderedSvg(result.svg, options.dataflow, { complete: true })) return result;
+      } catch (error) {
+        // A failed speculative layout leaves the original diagnostic intact.
+        if (!layoutFailure(error)) throw error;
+      }
+      return null;
+    });
+    if (candidate) return candidate;
+    throw failure;
+  }
+}
+
+function compileInferredRows(baseline, ordered, compile) {
   if (!ordered) return compile(baseline);
   let original, diagnostic;
   try {
@@ -471,7 +508,8 @@ function compileDataflowScene({ verifyRenderedSvg, discoverFixes = true, measure
 }
 
 function compileAtRows({
-  dataflow, template, sourceEvidence, qualityProfile, discoverFixes, verifyNodeRowEdit, measureNodeEditGeometry, measurePresentationEdit,
+  dataflow, template, sourceEvidence, qualityProfile, discoverFixes, verifyNodeRowEdit, measureNodeEditGeometry,
+  measurePresentationEdit, measureSpreadLegend,
 }, geometry, compareRows = false) {
   const { automaticShowcase, initialViewBox, contextFontMinimum, measureNode } = geometry;
   function build(rebalancePorts, probe = null, capture = null) {
@@ -2274,12 +2312,12 @@ ${renderLegend()}
         || (measurePresentationEdit && error.archifyDiagnostics?.some(({ code }) => NODE_WIDTH_CODES.has(code) || code === STAGE_WIDTH_CODE));
       const needsLabelGeometry = template && error.archifyDiagnostics?.some(({ code }) =>
         code === 'dataflow/unknown-endpoint' || code === 'clean-flow/endpoint-side-direction');
-      if (discoverFixes && layoutFailure(error) && (measureEdit || needsLabelGeometry)) {
+      if (layoutFailure(error) && (measureSpreadLegend || (discoverFixes && (measureEdit || needsLabelGeometry)))) {
         ensureAutoLegendFits();
         const legend = measureLegend(legendEntries(), { ...legendLayout(), unfit: 'hide' });
         error.visibleLegend = Boolean(legend?.entries.length);
-        if (measureEdit) error.measureNodeEditGeometry = nodeEditGeometry;
-        if (needsLabelGeometry) error.referenceLabelGeometry = referenceLabelGeometry;
+        if (discoverFixes && measureEdit) error.measureNodeEditGeometry = nodeEditGeometry;
+        if (discoverFixes && needsLabelGeometry) error.referenceLabelGeometry = referenceLabelGeometry;
       }
       throw error;
     }

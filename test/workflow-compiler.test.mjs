@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { prepareDiagramBrandMarks } from '../archify/renderers/shared/brand-marks.mjs';
+import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
 import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
 import { failedDiagnostic, renderedArrowheadMasks, showcase } from './helpers/showcase-validation.mjs';
 
@@ -29,6 +30,7 @@ test('Workflow brand width repairs do not put an arrowhead under a label', async
   const rail = failedDiagnostic(validate(diagram, 'standard'), 'layout/brand-top-rail');
   assert.equal(rail.evidence.minimumWidthPx, 146);
   assert.deepEqual(rail.supportedFixes, []);
+  assert.equal(rail.evidence.verifiedRepair, undefined);
   const workflow = {
     schema_version: 1, diagram_type: 'workflow', meta: { title: 'Width repair', output: 'diagram.html' }, ...diagram,
   };
@@ -43,8 +45,58 @@ test('Workflow brand width repairs do not put an arrowhead under a label', async
 
   diagram.nodes[1].width = 80;
   delete diagram.edges[0].labelAt;
-  const clear = failedDiagnostic(validate(diagram, 'standard'), 'layout/brand-top-rail');
-  assert.deepEqual(clear.supportedFixes, ['set /nodes/1/width to 146']);
+  const expected = {
+    kind: 'optional-node-width', scope: 'complete-workflow-compile',
+    changes: [{ op: 'replace', path: '/nodes/1/width', value: 146 }],
+  };
+  for (const profile of ['standard', 'showcase']) {
+    const clear = failedDiagnostic(validate(diagram, profile), 'layout/brand-top-rail');
+    assert.deepEqual(clear.evidence.verifiedRepair, expected);
+    assert.ok(clear.supportedFixes.includes('set /nodes/1/width to 146'));
+    const repaired = structuredClone(diagram);
+    applyRepairChanges(repaired, clear.evidence.verifiedRepair.changes);
+    assert.equal(validate(repaired, profile).ok, true);
+  }
+  const bare = failedDiagnostic(compileWorkflow({ workflow }), 'layout/brand-top-rail');
+  assert.deepEqual(bare.supportedFixes, ['set /nodes/1/width to 146']);
+  assert.equal(bare.evidence.verifiedRepair, undefined);
+
+  const checks = [];
+  const vetoed = failedDiagnostic(compileWorkflow({
+    workflow, qualityProfile: 'showcase',
+    verifyRenderedSvg(svg, { complete = false } = {}) {
+      assert.match(svg, / data-legend=""/);
+      checks.push(complete);
+      return !complete;
+    },
+  }), 'layout/brand-top-rail');
+  assert.deepEqual(checks, [false, true]);
+  assert.deepEqual(vetoed.supportedFixes, bare.supportedFixes);
+  assert.equal(vetoed.evidence.verifiedRepair, undefined);
+});
+
+test('Workflow bundles branded node widths in authored order, including an omitted width', t => {
+  const validate = showcase(t, 'workflow');
+  const diagram = {
+    lanes: [{ id: 'team', label: 'Team' }, { id: 'release', label: 'Release' }],
+    nodes: [
+      { id: 'publish', type: 'backend', label: 'GitHub release job', brand: 'github', lane: 'release', col: 2 },
+      { id: 'read', type: 'backend', label: 'Read', lane: 'team', col: 0 },
+      { id: 'store', type: 'backend', label: 'GitHub release job', brand: 'github', lane: 'team', col: 2, width: 80 },
+    ],
+    edges: [],
+  };
+  const receipt = validate(diagram);
+  assert.equal(receipt.ok, false);
+  const [primary, sibling] = receipt.diagnostics.filter(({ code }) => code === 'layout/brand-top-rail');
+  assert.equal(primary.subject.path, '/nodes/0/width');
+  assert.equal(sibling.evidence.verifiedRepairAt, '/nodes/0/width');
+  assert.deepEqual(primary.evidence.verifiedRepair.changes, [
+    { op: 'add', path: '/nodes/0/width', value: 146 },
+    { op: 'replace', path: '/nodes/2/width', value: 146 },
+  ]);
+  applyRepairChanges(diagram, primary.evidence.verifiedRepair.changes);
+  assert.equal(validate(diagram).ok, true);
 });
 
 test('Workflow brand width repairs preserve an existing arrowhead mask in another lane', async t => {
@@ -59,13 +111,13 @@ test('Workflow brand width repairs preserve an existing arrowhead mask in anothe
     edges: [{ id: 'data', from: 'read', to: 'store', label: 'data', labelAt: [238, 124] }],
   };
   const rail = failedDiagnostic(validate(diagram, 'standard'), 'layout/brand-top-rail');
-  assert.deepEqual(rail.supportedFixes, ['set /nodes/2/width to 146']);
+  assert.ok(rail.supportedFixes.includes('set /nodes/2/width to 146'));
   const workflow = {
     schema_version: 1, diagram_type: 'workflow', meta: { title: 'Width repair', output: 'diagram.html' }, ...diagram,
   };
   await prepareDiagramBrandMarks('workflow', workflow);
   const compiledRail = failedDiagnostic(compileWorkflow({ workflow }), 'layout/brand-top-rail');
-  assert.deepEqual(compiledRail.supportedFixes, rail.supportedFixes);
+  assert.deepEqual(compiledRail.supportedFixes, ['set /nodes/2/width to 146']);
 
   diagram.nodes[2].width = 146;
   const repaired = validate(diagram, 'standard');
@@ -90,7 +142,7 @@ test('Workflow brand width repairs keep pinned labels beside their return routes
 
   delete diagram.edges[0].labelAt;
   const unpinned = failedDiagnostic(validate(diagram), 'layout/brand-top-rail');
-  assert.deepEqual(unpinned.supportedFixes, ['set /nodes/0/width to 307']);
+  assert.ok(unpinned.supportedFixes.includes('set /nodes/0/width to 307'));
   diagram.nodes[0].width = unpinned.evidence.minimumWidthPx;
   const repaired = validate(diagram);
   assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
@@ -113,7 +165,7 @@ test('Workflow brand width repairs do not move a return route under a distant pi
 
   delete diagram.edges[0].labelAt;
   const automatic = failedDiagnostic(validate(diagram), 'layout/brand-top-rail');
-  assert.deepEqual(automatic.supportedFixes, ['set /nodes/0/width to 307']);
+  assert.ok(automatic.supportedFixes.includes('set /nodes/0/width to 307'));
 });
 
 test('Workflow repairs preserve existing arrowhead masks when validation stops before routing', t => {

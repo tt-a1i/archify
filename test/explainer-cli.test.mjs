@@ -37,7 +37,38 @@ test('inline diagram repairs rebase the subject, bundle, and prose to the author
   delete timeline.events[0].lane;
   const waterfall = example('checkout-request.waterfall');
   waterfall.spans[1].parent = 'requst';
+  const workflowNode = (id, lane, col, fields = {}) => ({ id, lane, col, type: 'backend', label: id, ...fields });
+  const workflowLanes = (...ids) => ids.map(id => ({ id, label: id }));
   const cases = [
+    {
+      type: 'workflow', kind: 'optional-node-width', subject: '/nodes/1/width',
+      spec: {
+        lanes: workflowLanes('team'),
+        nodes: [workflowNode('read', 'team', 0),
+          workflowNode('publish', 'team', 2, { label: 'GitHub release job', brand: 'github', width: 80 })],
+        edges: [{ from: 'read', to: 'publish', label: 'data' }],
+      },
+      edits: [{ op: 'replace', path: '/nodes/1/width', value: 146 }],
+    },
+    {
+      type: 'workflow', kind: 'optional-label-segment', subject: '/edges/0/route',
+      spec: {
+        schema_version: 2, lanes: workflowLanes('undo', 'follow-up'),
+        nodes: [workflowNode('receipt', 'undo', 5, { type: 'database' }), workflowNode('rescan', 'follow-up', 5)],
+        edges: [{ id: 'follow-up', from: 'receipt', to: 'rescan', label: '成功后按需另行 Scan', role: 'branch',
+          variant: 'dashed', route: 'outside-right', fromSide: 'right', toSide: 'right' }],
+      },
+      edits: [{ op: 'add', path: '/edges/0/labelSegment', value: 1 }],
+    },
+    {
+      type: 'workflow', kind: 'optional-route-preset', subject: '/edges/0/route',
+      spec: {
+        schema_version: 2, lanes: workflowLanes('source', 'target'),
+        nodes: [workflowNode('a', 'source', 0), workflowNode('b', 'target', 2)],
+        edges: [{ id: 'ab', from: 'a', to: 'b', route: 'straight' }],
+      },
+      edits: [{ op: 'remove', path: '/edges/0/route' }],
+    },
     ...['label', 'sublabel'].map(field => {
       const spec = structuredClone(dataflow);
       const node = spec.nodes[1];
@@ -202,7 +233,7 @@ test('inline diagram repairs rebase the subject, bundle, and prose to the author
     const { diagnostics } = JSON.parse(failed.stdout);
     const [primary] = diagnostics.filter(({ evidence }) => evidence.verifiedRepair);
     assert.equal(primary?.evidence.verifiedRepair.kind, kind, failed.stdout);
-    if (type === 'erd' || type === 'class') assert.equal(primary.evidence.verifiedRepair.scope, `complete-${type}-compile`);
+    if (['erd', 'class', 'workflow'].includes(type)) assert.equal(primary.evidence.verifiedRepair.scope, `complete-${type}-compile`);
     assert.equal(primary.subject.path, prefix + subject);
     const actualChanges = primary.evidence.verifiedRepair.changes;
     const changes = dynamicEdits

@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import { compileDataflow } from '../archify/renderers/dataflow/dataflow-compiler.mjs';
+import { renderDiagramHtml } from '../archify/renderers/shared/cli.mjs';
+import { recordDiagnostic, withIsolatedDiagnosticRecording } from '../archify/renderers/shared/diagnostics.mjs';
 import { labelPoint, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
+import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 import { renderedArrowheadMasks } from './helpers/showcase-validation.mjs';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -923,6 +927,97 @@ test('a rejected corridor search recovers a complete classified label without au
     <= Math.min(...distances.filter(flow => flow.id !== 'f11').map(flow => flow.distance)) + 0.0001,
   'a recovered label must remain closest to its own connector');
 });
+
+function rowlessDataflow(name) {
+  const dataflow = JSON.parse(fs.readFileSync(new URL(`./fixtures/dataflow-first-draft/${name}.dataflow.json`, import.meta.url), 'utf8'));
+  for (const node of dataflow.nodes) delete node.row;
+  return dataflow;
+}
+
+function dataflowFailure(options) {
+  const diagnostics = [];
+  let failure;
+  assert.throws(() => withIsolatedDiagnosticRecording(() => compileDataflow(options), { capture: true, diagnostics }), error => {
+    assert.match(error.message, /^Data-flow layout validation failed:/);
+    failure = { message: error.message, diagnostics: error.archifyDiagnostics };
+    return true;
+  });
+  return { failure, diagnostics };
+}
+
+test('rowless rejected-grid recovery needs a complete Showcase check and keeps inferred rows off the input', t => {
+  const dataflow = rowlessDataflow('rejected-grid-recovery');
+  const original = structuredClone(dataflow);
+  const options = { dataflow, qualityProfile: 'showcase', discoverFixes: false };
+  const compact = dataflowFailure(options);
+  let rejected = 0;
+  assert.deepEqual(dataflowFailure({
+    ...options,
+    verifyRenderedSvg(_svg, candidate, { complete }) {
+      assert.equal(candidate, dataflow);
+      assert.equal(complete, true);
+      rejected++;
+      recordDiagnostic({ code: 'test/rejected-spread', message: 'This trial is discarded.' });
+      return false;
+    },
+  }), compact);
+  assert.equal(rejected, 1);
+  assert.deepEqual(dataflow, original);
+  assert.throws(() => compileDataflow({
+    ...options,
+    verifyRenderedSvg() {
+      throw new Error('unexpected checker failure');
+    },
+  }), /unexpected checker failure/);
+
+  const { result, receipt } = inspect(t, dataflow, { quality: 'showcase', withLayout: true });
+  assert.equal(result.status, 0, JSON.stringify(receipt));
+  assert.deepEqual(receipt.composition.issues, []);
+  const template = fs.readFileSync(new URL('../archify/assets/template.html', import.meta.url), 'utf8');
+  let checked;
+  const svg = compileDataflow({
+    ...options,
+    verifyRenderedSvg(candidateSvg, candidate, { complete }) {
+      assert.equal(candidate, dataflow);
+      assert.equal(complete, true);
+      checked = checkRenderOutputHtml(renderDiagramHtml({
+        template, diagramType: 'dataflow', diagram: candidate, meta: candidate.meta, cards: candidate.cards, svg: candidateSvg,
+      }));
+      return checked.ok && !checked.composition.issues.length && !checked.composition.metrics.desktopReadabilityIssues
+        && !checked.composition.metrics.viewportHeightIssues;
+    },
+  });
+  assert.ok(checked.ok);
+  assert.match(svg, / data-legend=""/);
+  assert.deepEqual(dataflow, original);
+});
+
+test('a failed spread of rowless joint-label-routing preserves the compact failure and diagnostic recording', () => {
+  const dataflow = rowlessDataflow('joint-label-routing');
+  const options = { dataflow, qualityProfile: 'showcase', discoverFixes: false };
+  const compact = dataflowFailure(options);
+  assert.ok(compact.failure.diagnostics.some(({ code }) => code === 'composition/label-route-clearance'));
+  assert.deepEqual(dataflowFailure({ ...options, verifyRenderedSvg: () => true }), compact);
+});
+
+for (const name of ['ml-features', 'vertical-label-corridor']) {
+  test(`passing rowless ${name} skips spread recovery without changing its SVG`, () => {
+    const dataflow = rowlessDataflow(name);
+    const baseline = compileDataflow({ dataflow, qualityProfile: 'showcase', discoverFixes: false });
+    let completeChecks = 0;
+    const withRecovery = compileDataflow({
+      dataflow: rowlessDataflow(name),
+      qualityProfile: 'showcase',
+      discoverFixes: false,
+      verifyRenderedSvg(_svg, _candidate, { complete = false } = {}) {
+        if (complete) completeChecks += 1;
+        return true;
+      },
+    });
+    assert.equal(completeChecks, 0);
+    assert.equal(withRecovery, baseline);
+  });
+}
 
 
 function mixedPortDiagram({ omitReturn = false, omitRelease = false } = {}) {

@@ -866,7 +866,7 @@ test('Workflow and Dataflow publish an exact branded label width only if it reco
     assert.equal(result.ok, false, type);
     const rail = result.diagnostics.find(({ code }) => code === 'layout/brand-top-rail');
     assert.deepEqual(rail?.subject, { diagramType: type, node: 'publish', path: '/nodes/1/width' });
-    const width = Number(rail.supportedFixes[0]?.match(/^set \/nodes\/1\/width to (\d+)$/)?.[1]);
+    const width = Number(rail.supportedFixes.join('\n').match(/^set \/nodes\/1\/width to (\d+)$/m)?.[1]);
     assert.ok(width > original.nodes[1].width, JSON.stringify(rail));
     const repaired = structuredClone(original);
     repaired.nodes[1].width = width;
@@ -910,8 +910,8 @@ for (const [type, width] of [['dataflow', 335], ['workflow', 368]]) {
     };
     const rail = failedDiagnostic(validate(diagram), 'layout/brand-top-rail');
     assert.equal(rail.evidence.minimumWidthPx, width);
-    assert.equal(rail.supportedFixes[0], `set /nodes/1/width to ${width}`);
-    diagram.nodes[1].width = Number(rail.supportedFixes[0].split(' ').at(-1));
+    assert.ok(rail.supportedFixes.includes(`set /nodes/1/width to ${width}`));
+    diagram.nodes[1].width = width;
     const repaired = validate(diagram);
     assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
   });
@@ -955,6 +955,13 @@ test('Workflow withholds a brand width that fails desktop readability in showcas
   assert.deepEqual(rail.supportedFixes, []);
   diagram.nodes[0].width = rail.evidence.minimumWidthPx;
   failedDiagnostic(validate(diagram), 'composition/desktop-readability');
+
+  diagram.nodes[0].width = 80;
+  diagram.nodes[0].sublabel = 'Preserve every source record across staging and production';
+  const combined = validate(diagram);
+  const combinedRail = failedDiagnostic(combined, 'layout/brand-top-rail');
+  assert.match(combined.error, /Sublabel "Preserve every source record/);
+  assert.match(combinedRail.message, /Sublabel "Preserve every source record/);
 });
 
 test('Workflow attributes a duplicate node’s branded width to the last declaration', t => {
