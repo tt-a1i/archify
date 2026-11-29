@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { validateSchema } from '../renderers/shared/validator.mjs';
 import { textUnits, SEMANTIC_SIGIL_FOOTPRINT } from '../renderers/shared/utils.mjs';
 import { minimumNodeTextWidth } from '../renderers/shared/text-fit.mjs';
-import { throwDiagnosticError, withIsolatedDiagnosticRecording } from '../renderers/shared/diagnostics.mjs';
+import { recordDiagnostic, throwDiagnosticError, withIsolatedDiagnosticRecording } from '../renderers/shared/diagnostics.mjs';
 import { createOwnedTempDirectory } from '../renderers/shared/owned-temp-directory.mjs';
 import { jointEditList } from '../renderers/shared/repair-text.mjs';
 
@@ -19,6 +19,8 @@ const automaticLayouts = new WeakMap();
 const shorthandLocations = new WeakMap();
 const TYPES = new Set(['architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle', 'erd', 'class', 'tree', 'timeline', 'waterfall']);
 const MAX_SPEC_BYTES = 4 * 1024 * 1024;
+const MAX_FIRST_PARALLEL_SPEC_BYTES = 1024 * 1024;
+const MAX_PARALLEL_SPEC_BYTES = 2 * 1024 * 1024;
 const MAX_DIAGRAM_BYTES = 32 * 1024 * 1024;
 const ID = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
 const ROLES = new Set(['frontend', 'backend', 'database', 'cloud', 'security', 'messagebus', 'external']);
@@ -808,13 +810,80 @@ export async function prepareExplainerDiagrams(document, {
   // Legacy flat draft shapes are accepted only as adapter inputs; canonical
   // explainer validation remains the parent pipeline's responsibility.
   for (const [blockIndex, block] of (document.blocks || []).entries()) if (block.type === 'diagram') blocks.push({ block, pointer: `/blocks/${blockIndex}` });
-  for (const entry of blocks) {
+  const seenIds = new Set();
+  let deferred;
+  for (let index = 0; index < blocks.length;) {
+    let first;
+    if (deferred) {
+      for (const diagnostic of deferred.diagnostics) recordDiagnostic(diagnostic);
+      first = deferred.job;
+      deferred = undefined;
+    } else {
+      first = preflight(blocks[index], seenIds);
+    }
+    seenIds.add(first.id);
+    const jobs = [first];
+    let preflightFailure;
+    if (index + 1 < blocks.length && first.originalBytes.length <= MAX_FIRST_PARALLEL_SPEC_BYTES) {
+      const diagnostics = [];
+      try {
+        const second = withIsolatedDiagnosticRecording(() => preflight(blocks[index + 1], seenIds), { capture: true, diagnostics });
+        if (first.originalBytes.length + second.originalBytes.length <= MAX_PARALLEL_SPEC_BYTES) {
+          jobs.push(second);
+        } else {
+          deferred = { job: second, diagnostics };
+        }
+      } catch (error) {
+        // An earlier renderer failure takes precedence over this preflight.
+        preflightFailure = { error, diagnostics };
+      }
+    }
+    // Each job waits for its own cleanup, even if another job fails first.
+    const outcomes = await Promise.all(jobs.map(runPreparedJob));
+    for (const [offset, outcome] of outcomes.entries()) {
+      for (const diagnostic of outcome.diagnostics) recordDiagnostic(diagnostic);
+      if (!outcome.ok) {
+        const cleanupFailures = outcomes.slice(offset + 1)
+          .map((sibling, extra) => ({ sibling, job: jobs[offset + 1 + extra] }))
+          .filter(({ sibling }) => !sibling.ok && sibling.error?.code === 'ARCHIFY_TEMP_CLEANUP');
+        if (cleanupFailures.length) {
+          const retainedPaths = cleanupFailures.map(({ sibling }) => sibling.error.directory).filter(Boolean);
+          const extraDiagnostics = cleanupFailures.map(({ sibling, job }) => ({
+            code: 'ARCHIFY_TEMP_CLEANUP', severity: 'error', message: sibling.error.message,
+            subject: { diagramType: job.block.diagramType, diagram: job.id, component: 'diagram', path: job.blockContext.pointer },
+            evidence: { retainedPath: sibling.error.directory },
+            supportedFixes: ['Remove the retained temporary directory manually after inspecting filesystem permissions.'],
+          }));
+          for (const diagnostic of extraDiagnostics) recordDiagnostic(diagnostic);
+          outcome.error.message += `\n${cleanupFailures.map(({ sibling }) => sibling.error.message).join('\n')}`;
+          outcome.error.cleanupErrors = cleanupFailures.map(({ sibling }) => sibling.error);
+          outcome.error.retainedPaths = retainedPaths;
+          if (Array.isArray(outcome.error.archifyDiagnostics)) {
+            outcome.error.archifyDiagnostics.push(...extraDiagnostics);
+          }
+        }
+        throw outcome.error;
+      }
+      const job = jobs[offset];
+      if (offset > 0) seenIds.add(job.id);
+      dependencies.push(job.dependency);
+      diagrams[job.id] = outcome.diagram;
+    }
+    if (preflightFailure) {
+      for (const diagnostic of preflightFailure.diagnostics) recordDiagnostic(diagnostic);
+      throw preflightFailure.error;
+    }
+    index += jobs.length;
+  }
+  return { diagrams, dependencies };
+
+  function preflight(entry, seenIds) {
     const { block, pointer, panelId } = entry;
     const retained = retainedDiagramSources?.get(block.id);
     const context = { pointer, panelId, sourceMap, sourcePath, id: block.id, diagramType: block.diagramType };
     const blockContext = diagramInputContext(context, diagramOrigins?.get(pointer) || retained?.origin);
     const specContext = retained?.origin && !retained.origin.frozenPanel ? diagramInputContext(context, retained.origin) : blockContext;
-    if (typeof block.id !== 'string' || !block.id || Object.hasOwn(diagrams, block.id)) fail(blockContext, 'diagram-id', 'Diagram blocks need unique stable identities.', '{id:"request",type:"diagram",diagramType:"sequence",spec:{...}}');
+    if (typeof block.id !== 'string' || !block.id || seenIds.has(block.id)) fail(blockContext, 'diagram-id', 'Diagram blocks need unique stable identities.', '{id:"request",type:"diagram",diagramType:"sequence",spec:{...}}');
     if (!TYPES.has(block.diagramType)) fail(blockContext, 'diagram-type', 'Unknown native diagram type.', 'sequence');
     if ((block.spec !== undefined) === (block.source !== undefined)) fail(blockContext, 'diagram-input', 'Provide exactly one inline spec or relative source.', 'source: request.sequence.json');
     const sourceContext = { ...blockContext, pointer: `${blockContext.pointer}/source`,
@@ -840,10 +909,26 @@ export async function prepareExplainerDiagrams(document, {
         rethrowNative(error, { ...specContext, original, shorthand }, 'diagram-schema');
       }
     }
-    dependencies.push({ kind: 'diagram-spec', id: block.id, ...(externalPath ? { path: externalPath, relativePath: block.source } : { inline: true }), ...freezeBytes(originalBytes) });
+    const dependency = { kind: 'diagram-spec', id: block.id, ...(externalPath ? { path: externalPath, relativePath: block.source } : { inline: true }), ...freezeBytes(originalBytes) };
     const automatic = automaticLayouts.get(block.spec);
     const candidates = automatic?.source === originalText
       ? [original, automatic.spec].sort((left, right) => layoutCost(left) - layoutCost(right)) : [original];
+    return { id: block.id, block, original, originalBytes, dependency, candidates, blockContext, specContext, external, inline, shorthand };
+  }
+
+  async function runPreparedJob(job) {
+    const diagnostics = [];
+    try {
+      const diagram = await withIsolatedDiagnosticRecording(() => renderPreparedJob(job), { capture: true, diagnostics });
+      return { ok: true, diagram, diagnostics };
+    } catch (error) {
+      return { ok: false, error, diagnostics };
+    }
+  }
+
+  async function renderPreparedJob({
+    block, original, originalBytes, candidates, blockContext, specContext, external, inline, shorthand,
+  }) {
     const temporary = createOwnedTempDirectory('archify-explainer-diagram-');
     try {
       const failures = [];
@@ -886,11 +971,10 @@ export async function prepareExplainerDiagrams(document, {
           const canonicalSvg = svgMatch[0], semantic = semanticOf(canonicalSvg);
           const svg = changesPreview(canonicalSvg, block.changes, semantic, blockContext);
           // Preview styles are derived from html at render time; storing them again would double the page.
-          diagrams[block.id] = { diagramType: block.diagramType, spec: original, html, svg, sha256: hash(bytes), bytes: bytes.length,
+          return { diagramType: block.diagramType, spec: original, html, svg, sha256: hash(bytes), bytes: bytes.length,
             ...(spec.lanes ? { previewLanes: spec.lanes } : {}),
             specification: freezeBytes(originalBytes), checks: { validate: { ok: true }, render: { ok: true }, check }, semantic,
             ...(block.changes ? { changes: block.changes.map(change => ({ ...change })) } : {}) };
-          break;
         } catch (error) {
           if (!Object.hasOwn(error, 'nativeResult')) throw error;
           const result = error.nativeResult || error;
@@ -898,13 +982,10 @@ export async function prepareExplainerDiagrams(document, {
           failures.push({ candidate, result, stage, nativeContext });
         }
       }
-      if (!diagrams[block.id]) {
-        const failure = failures.find(entry => entry.candidate === original) || failures.at(-1);
-        rethrowNative(failure.result, failure.nativeContext, failure.stage);
-      }
+      const failure = failures.find(entry => entry.candidate === original) || failures.at(-1);
+      rethrowNative(failure.result, failure.nativeContext, failure.stage);
     } finally { await temporary.cleanup(); }
   }
-  return { diagrams, dependencies };
 }
 
 /** Resolve a reference against the actual native SVG graph, including real routes. */

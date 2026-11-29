@@ -3,12 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const DIAGNOSTIC_MODE = process.env.ARCHIFY_DIAGNOSTIC_FORMAT === 'json';
-let recorded = [];
-let recordedKeys = new Set();
-let recordedByMessage = new Map();
+const defaultRecording = { entries: [], keys: new Set(), byMessage: new Map() };
+let isolatedRecording = null;
+const currentRecording = () => isolatedRecording?.getStore() ?? defaultRecording;
 const boundaryKey = Symbol.for('archify.renderer-diagnostic-boundary');
 let recordingSuppressionDepth = 0;
-let isolatedCaptureDepth = 0;
 let asyncSuppression = null;
 
 const diagnosticKey = ({ code, message, subject }) => `${code}\u0000${message}\u0000${JSON.stringify(subject)}`;
@@ -36,14 +35,15 @@ function normalizedDiagnostic(diagnostic) {
 }
 
 export function recordDiagnostic(diagnostic) {
-  if ((!DIAGNOSTIC_MODE && isolatedCaptureDepth === 0) || recordingSuppressionDepth > 0 || asyncSuppression?.getStore()) return;
+  const { capture, entries, keys, byMessage } = currentRecording();
+  if ((!DIAGNOSTIC_MODE && !capture) || recordingSuppressionDepth > 0 || asyncSuppression?.getStore()) return;
   const normalized = normalizedDiagnostic(diagnostic);
   // Identical messages can describe different subjects; only exact repeats dedupe.
   const key = diagnosticKey(normalized);
-  if (recordedKeys.has(key)) return;
-  recordedKeys.add(key);
-  recorded.push(normalized);
-  if (!recordedByMessage.has(normalized.message)) recordedByMessage.set(normalized.message, normalized);
+  if (keys.has(key)) return;
+  keys.add(key);
+  entries.push(normalized);
+  if (!byMessage.has(normalized.message)) byMessage.set(normalized.message, normalized);
 }
 
 export function withAsyncDiagnosticSuppression(callback) {
@@ -59,24 +59,12 @@ export function withDiagnosticRecordingSuppressed(callback) {
   }
 }
 
-// Speculative synchronous work needs typed message lookup without publishing
+// Speculative work needs typed message lookup without publishing
 // its discarded diagnostics into the caller's eventual renderer failure.
-export function withIsolatedDiagnosticRecording(callback, { capture = false } = {}) {
-  const previousRecorded = recorded;
-  const previousKeys = recordedKeys;
-  const previousByMessage = recordedByMessage;
-  recorded = [];
-  recordedKeys = new Set();
-  recordedByMessage = new Map();
-  if (capture) isolatedCaptureDepth += 1;
-  try {
-    return callback();
-  } finally {
-    if (capture) isolatedCaptureDepth -= 1;
-    recorded = previousRecorded;
-    recordedKeys = previousKeys;
-    recordedByMessage = previousByMessage;
-  }
+export function withIsolatedDiagnosticRecording(callback, { capture = false, diagnostics = [] } = {}) {
+  const recording = { entries: diagnostics, keys: new Set(), byMessage: new Map(),
+    capture: capture || currentRecording().capture };
+  return (isolatedRecording ??= new AsyncLocalStorage()).run(recording, callback);
 }
 
 export function throwDiagnosticError(message, diagnostics) {
@@ -121,7 +109,7 @@ export function throwDiagnosticProblems(prefix, problems, {
     const queue = queuesByMessage.get(message);
     // Without a queued detail, reuse the structured diagnostic already
     // recorded under this message rather than attaching a bare fallback.
-    const entry = queue?.length ? queue.shift() : recordedByMessage.get(message);
+    const entry = queue?.length ? queue.shift() : currentRecording().byMessage.get(message);
     return normalizedDiagnostic(entry || {
       code,
       severity: 'error',
@@ -147,6 +135,7 @@ function fallbackDiagnostic(error) {
   });
 }
 export function rendererFailure(error) {
+  const { entries: recorded } = currentRecording();
   const attached = Array.isArray(error?.archifyDiagnostics)
     ? error.archifyDiagnostics.map(normalizedDiagnostic)
     : [];
