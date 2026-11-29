@@ -104,12 +104,12 @@ export function compareArchitectureDrift({ base, head, ir, map, pins, inputs, lo
   const left = project(base, ir, map), right = project(head, ir, map);
   const declared = new Set(ir.connections.map(e => pair(e.from, e.to)));
   const changedOmissions = [...new Set([...left.omitted.keys(), ...right.omitted.keys()])].filter(file => left.omitted.get(file) !== right.omitted.get(file));
-  // Files read for resolution can differ naturally as imports move. A
-  // different value for a shared resolution input makes absence ambiguous.
   // Omitted manifests and configs can affect imports across component boundaries.
   const resolutionOmitted = changedOmissions.some(file =>
     ['package.json', 'tsconfig.json', 'jsconfig.json'].includes(path.posix.basename(file)) ||
     base.resolutionInputs.has(file) || head.resolutionInputs.has(file));
+  // Files read for resolution can differ naturally as imports move. A
+  // different value for a shared resolution input makes absence ambiguous.
   const resolutionChanged = [...base.resolutionInputs].some(([file, digest]) =>
     head.resolutionInputs.has(file) && head.resolutionInputs.get(file) !== digest);
   const adapterChanged = base.facts.repository.adapter !== head.facts.repository.adapter ||

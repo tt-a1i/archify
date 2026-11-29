@@ -147,7 +147,8 @@ async function localFiles(root, base, head, scope) {
 async function validateLocalObjectsAndScope(root, local, scope) {
   const readOptions = { noLazyFetch: true };
   const fixes = ['fetch the missing objects separately, then retry the same pinned comparison'];
-  for (const [side, commit] of Object.entries(local)) {
+  const pins = Object.entries({ base: local.base, head: local.head });
+  for (const [side, commit] of pins) {
     let type;
     try { type = (await git(root, ['cat-file', '-t', commit], readOptions)).toString('ascii').trim(); }
     catch (error) {
@@ -159,7 +160,7 @@ async function validateLocalObjectsAndScope(root, local, scope) {
     if (type !== 'commit') fail('pr/commit-invalid', 'A pinned object must be a commit.', { subject: { side }, evidence: { commit, type } });
   }
   if (scope !== '.') {
-    const listings = await Promise.allSettled(Object.entries(local).map(async ([side, sha]) => {
+    const listings = await Promise.allSettled(pins.map(async ([side, sha]) => {
       try { return await git(root, ['ls-tree', '-rz', '--full-tree', sha, '--', `${scope}/`], readOptions); }
       catch (error) {
         if (error.diagnostics?.[0]?.code !== 'pr/git-failed') throw error;
@@ -174,7 +175,7 @@ async function validateLocalObjectsAndScope(root, local, scope) {
       return listing.value;
     });
     if (entries.every(entry => !entry.length)) fail('pr/scope-invalid', 'The analysis scope has no entries in either pinned commit.', { subject: { scope }, evidence: { scope }, supportedFixes: ['choose a directory present in at least one pinned commit, or use --scope . for the repository root'] });
-    return Object.fromEntries(Object.keys(local).map((side, index) => [side, entries[index]]));
+    return Object.fromEntries(pins.map(([side], index) => [side, entries[index]]));
   }
   return null;
 }
