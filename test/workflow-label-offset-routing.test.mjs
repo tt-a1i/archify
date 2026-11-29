@@ -207,15 +207,30 @@ function platformWorkflow(offset = {}, edgeId = null) {
   };
 }
 
+// One edge per distinct label-anchor path on this document, not all 25. The
+// presence check is document-wide, so every edge exercises the same rule; the
+// anchor (vertical source-relative, horizontal midpoint, multi-bend, return)
+// and whether the offset box lands in a used corridor are the parts that differ.
+// svc1-svc2 and req2-svc2 are the two edges whose offset used to reroute others.
+const PLATFORM_OFFSET_EDGES = [
+  'svc2-svc3-7',
+  'svc1-svc2-6',
+  'req2-svc2-15',
+  'svc5-data5-24',
+  'svc3-data2-17',
+  'svc1-svc3-20',
+  'req4-req3-21',
+];
+
 test('label offsets on the order platform keep every automatic route', () => {
   const plain = compileWorkflow({ workflow: platformWorkflow(), qualityProfile: 'showcase' });
   assert.equal(plain.ok, true, JSON.stringify(diagnosticsOf(plain)));
   for (const offset of [{ labelDy: 4 }, { labelDy: 0 }, { labelDx: 4 }]) {
     const all = compileWorkflow({ workflow: platformWorkflow(offset), qualityProfile: 'showcase' });
     assertRoutesMatch(plain, all);
-    for (const edge of plain.receipt.edges) {
+    for (const edgeId of PLATFORM_OFFSET_EDGES) {
       const one = compileWorkflow({
-        workflow: platformWorkflow(offset, edge.id),
+        workflow: platformWorkflow(offset, edgeId),
         qualityProfile: 'showcase',
       });
       assertRoutesMatch(plain, one);
