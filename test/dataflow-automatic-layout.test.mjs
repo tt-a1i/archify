@@ -67,6 +67,56 @@ function pipeline() {
   };
 }
 
+test('Showcase requires a packed stage heading to fit above its nodes', t => {
+  const label = '客戶交易對帳與後續處理'.repeat(6);
+  const diagram = {
+    schema_version: 1, diagram_type: 'dataflow',
+    meta: { title: 'Reconciliation', output: 'diagram.html' },
+    stages: [{ label }, { label: 'Output' }],
+    nodes: [
+      { id: 'input', type: 'backend', label: 'Batch', stage: 0, row: 0, yOffset: -22 },
+      { id: 'output', type: 'backend', label: 'Output', stage: 1, row: 1 },
+    ],
+    flows: [{ from: 'input', to: 'output', label: 'Save' }],
+  };
+  const packed = inspect(t, diagram, { quality: 'showcase' }).receipt;
+  assert.equal(packed.ok, false);
+  const issue = packed.diagnostics.find(({ code }) => code === 'dataflow/stage-header-overflow');
+  assert.deepEqual(issue?.subject, { diagramType: 'dataflow', stageIndex: 0, path: '/stages/0/label' });
+  assert.ok(issue.evidence.requiredSingleLineWidthPx > issue.evidence.availableWidthPx);
+  assert.ok(issue.evidence.wrappedLines > 1);
+  assert.ok(issue.evidence.lastLineBottomY > issue.evidence.firstNodeY - 4);
+  assert.equal(inspect(t, diagram, { quality: 'standard' }).receipt.ok, true);
+
+  diagram.nodes[0].label = 'Customer reconciliation';
+  diagram.nodes[0].width = 70;
+  const withNarrowNode = inspect(t, diagram, { quality: 'showcase' }).receipt;
+  assert.equal(withNarrowNode.ok, false);
+  assert.ok(withNarrowNode.diagnostics.some(({ code }) => code === 'dataflow/node-label-overflow'));
+  assert.ok(withNarrowNode.diagnostics.some(({ code }) => code === 'dataflow/stage-header-overflow'));
+  assert.ok(withNarrowNode.diagnostics.every(({ evidence }) => evidence.verifiedRepair === undefined));
+
+  diagram.meta.viewBox = [410, 400];
+  const withNarrowCanvas = inspect(t, diagram, { quality: 'showcase' }).receipt;
+  assert.equal(withNarrowCanvas.ok, false);
+  for (const code of ['dataflow/node-label-overflow', 'dataflow/stage-canvas-width', 'dataflow/stage-header-overflow']) {
+    assert.ok(withNarrowCanvas.diagnostics.some(issue => issue.code === code), JSON.stringify(withNarrowCanvas.diagnostics));
+  }
+  assert.ok(withNarrowCanvas.diagnostics.every(({ evidence }) => evidence.verifiedRepair === undefined));
+  delete diagram.meta.viewBox;
+
+  diagram.nodes[0] = { id: 'input', type: 'backend', label: 'Batch', stage: 0, row: 1 };
+  const roomy = inspect(t, diagram, { quality: 'showcase' });
+  assert.equal(roomy.receipt.ok, true, JSON.stringify(roomy.receipt.diagnostics));
+  const rendered = spawnSync(process.execPath, [cli, 'render', 'dataflow', roomy.input, roomy.output, ...roomy.qualityArgs],
+    { encoding: 'utf8', env: roomy.env });
+  assert.equal(rendered.status, 0, rendered.stderr);
+  const html = fs.readFileSync(roomy.output, 'utf8');
+  const heading = html.match(/<text x="100" y="68"[^>]*>([\s\S]*?)<\/text>/)?.[1];
+  assert.match(heading, /<tspan[^>]*dy="11">/);
+  assert.equal(heading.replace(/<[^>]+>/g, ''), `01 / ${label}`);
+});
+
 test('automatic Showcase fits primary labels within their stages on the first draft', t => {
   const diagram = {
     schema_version: 1, diagram_type: 'dataflow',

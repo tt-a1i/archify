@@ -69,6 +69,61 @@ test('timeline: ties, duplicate lane declarations, and a second error withhold a
   }
 });
 
+test('timeline: a localized header needs a verified readable canvas width', t => {
+  const validate = showcase(t, 'timeline');
+  const draft = clone(small);
+  const key = 'timeline.axis';
+  const label = '事件發生與服務恢復時間';
+  draft.layout = { width: 480 };
+  draft.meta.locale = 'zh-TW';
+  draft.meta.translations = { [key]: label.repeat(2), 'timeline.evidence.illustrative': '示意' };
+  assert.equal(validate(draft).ok, true, '22-char Chinese axis caption fits the rendered 480px timeline canvas');
+
+  draft.meta.translations[key] = label.repeat(4);
+  draft.meta.translations['timeline.compressed'] = '无效占位符 {bad}';
+
+  const code = 'timeline/header-overflow';
+  const issue = failedDiagnostic(validate(draft), code);
+  assert.equal(issue.subject.path, `/meta/translations/${key}`);
+  const { minimumRenderedRightPx, headerRightPx, canvasWidthPx, requiredCanvasWidthPx, candidateAxisWidthPx, verifiedRepair } = issue.evidence;
+  assert.ok(minimumRenderedRightPx > canvasWidthPx);
+  assert.ok(headerRightPx >= minimumRenderedRightPx);
+  assert.equal(requiredCanvasWidthPx - headerRightPx, 28);
+  assert.ok(candidateAxisWidthPx > 480);
+  assert.equal(verifiedRepair?.kind, 'optional-layout-width');
+  assert.deepEqual(verifiedRepair.changes, [{ op: 'replace', path: '/layout/width', value: candidateAxisWidthPx }]);
+  assert.equal(suggestedAxisWidth(issue), candidateAxisWidthPx);
+  assert.equal(validate(draft, 'standard').ok, true);
+
+  const rejectedAxisOverride = clone(draft);
+  rejectedAxisOverride.meta.translations = {
+    'timeline.axis': `${label.repeat(6)} {bad}`,
+    'timeline.evidence.illustrative': label.repeat(4),
+  };
+  assert.equal(
+    failedDiagnostic(validate(rejectedAxisOverride), code).subject.path,
+    '/meta/translations/timeline.evidence.illustrative',
+    'rejected placeholder overrides must not be blamed for header overflow',
+  );
+
+  const extreme = clone(draft);
+  extreme.meta.translations[key] = label.repeat(22);
+  const tooWide = failedDiagnostic(validate(extreme), code);
+  assert.equal(tooWide.subject.path, issue.subject.path);
+  assert.equal(tooWide.evidence.verifiedRepair, undefined);
+  assert.deepEqual(tooWide.supportedFixes, [`Shorten /meta/translations/${key} while preserving its meaning.`]);
+
+  applyRepairChanges(draft, verifiedRepair.changes);
+  assert.equal(validate(draft).ok, true);
+  const rendered = run(draft);
+  assert.equal(rendered.status, 0, rendered.stderr);
+  const html = fs.readFileSync(rendered.output, 'utf8');
+  assert.match(html, /data-legend=""/);
+  assert.ok(html.includes(label.repeat(4)));
+  assert.ok(Number(html.match(/<svg viewBox="0 0 (\d+) /)[1]) >= requiredCanvasWidthPx);
+  assert.equal(checkRenderOutputHtml(html).ok, true);
+});
+
 function run(diagram, extra = []) {
   const directory = createScratchDirectory(path.join(os.tmpdir(), 'archify-timeline-'));
   const input = path.join(directory, 'candidate.timeline.json');

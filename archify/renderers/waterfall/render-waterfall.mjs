@@ -21,8 +21,8 @@ import {
   renderChangeBadge,
   renderChangeLegendSwatch,
 } from '../shared/change-marks.mjs';
-import { nodeTextFit } from '../shared/text-fit.mjs';
-import { translateMessage as i18nText } from '../shared/i18n.mjs';
+import { conservativeHeaderTextWidth, minimumRenderedTextWidth, nodeTextFit } from '../shared/text-fit.mjs';
+import { translateMessage as i18nText, validateTranslations } from '../shared/i18n.mjs';
 import { asArray } from '../shared/geometry.mjs';
 import {
   DESKTOP_READER_DIAGRAM_WIDTH, MIN_PROJECTED_NODE_TEXT_PX, maxWideReaderCanvasWidth, meetsDesktopReadabilityFloor,
@@ -345,6 +345,53 @@ export function compileWaterfall(wf, {
     return Number.isFinite(rounded) ? rounded.toString() : value.toString();
   }
 
+  const header = measureHeader();
+  if (qualityProfile === 'showcase' && Math.ceil(header.minimumHeaderRight) > width) {
+    const { minimumHeaderRight, headerRight } = header;
+    const headerRightPx = Math.ceil(headerRight);
+    const requiredWidth = headerRightPx + layout.margin;
+    let low = Math.max(360, Math.ceil(axisWidth + requiredWidth - width));
+    let high = Math.max(low, Math.ceil(requiredWidth - minimumCanvasOverhead));
+    // At the upper bound even the minimum post-axis gutter contains the header.
+    while (low < high) {
+      const mid = low + Math.floor((high - low) / 2);
+      if (canvasWidthAt(mid) < requiredWidth) low = mid + 1;
+      else high = mid;
+    }
+    const candidateAxisWidth = low;
+    const canWidenReadably = Number.isSafeInteger(candidateAxisWidth)
+      && canvasWidthAt(candidateAxisWidth) <= maxWideReaderCanvasWidth(layout.nameFont);
+    const translationKeys = ['waterfall.wall', `waterfall.evidence.${wf.meta.evidence}`];
+    const translations = wf.meta.translations;
+    const { unknownKeys, placeholderMismatches } = validateTranslations(translations);
+    const rejectedKeys = new Set([...unknownKeys, ...placeholderMismatches.map(({ key }) => key)]);
+    const key = translationKeys
+      .filter(candidate => typeof translations?.[candidate] === 'string' && translations[candidate].length > 0 && !rejectedKeys.has(candidate))
+      .sort((a, b) => translations[b].length - translations[a].length)[0];
+    const path = key ? `/meta/translations/${key}` : wf.layout?.width !== undefined ? '/layout/width' : '/meta';
+    const diag = {
+      code: 'waterfall/header-overflow', severity: 'error',
+      message: `The waterfall header reaches at least x=${Math.ceil(minimumHeaderRight)} beyond the ${width}px canvas.`,
+      subject: { diagramType: 'waterfall', path },
+      evidence: { minimumRenderedRightPx: Math.ceil(minimumHeaderRight), headerRightPx, canvasWidthPx: width,
+        requiredCanvasWidthPx: requiredWidth, candidateAxisWidthPx: candidateAxisWidth },
+      supportedFixes: key ? [`Shorten ${path} while preserving its meaning.`]
+        : canWidenReadably ? ['Widen /layout/width so the full header fits within the canvas while keeping span text readable.'] : [],
+    };
+    if (discoverFixes && canWidenReadably) {
+      const changes = [!wf.layout ? { op: 'add', path: '/layout', value: { width: candidateAxisWidth } }
+        : { op: wf.layout.width === undefined ? 'add' : 'replace', path: '/layout/width', value: candidateAxisWidth }];
+      const probe = referenceProbe(wf, 'spans', compileWaterfall, {
+        template, sourceEvidence, qualityProfile, discoverFixes, hasVisibleLegend: legendEntries.length > 0,
+      });
+      if (probe(changes, applyRepairChanges)) {
+        diag.supportedFixes = [`Set /layout/width to ${candidateAxisWidth} if the time axis can grow. This fits the full waterfall header.`];
+        addVerifiedSceneRepair(wf, [diag], { kind: 'optional-layout-width', changes, condition: 'If the time axis can grow, ' });
+      }
+    }
+    throwDiagnosticProblems('Waterfall validation failed', [diag.message], { subject: { diagramType: 'waterfall' }, diagnostics: [diag] });
+  }
+
   const parentIds = new Set(rows.map((row) => row.parent).filter((id) => id !== undefined));
   const placed = rows.map((row, index) => {
     const y = rowsTop + index * layout.rowH;
@@ -386,13 +433,25 @@ export function compileWaterfall(wf, {
     previousLabelRight = label.right;
   }
   // ---- Rendering -----------------------------------------------------------------
-  function renderHeader() {
+  function measureHeader() {
     const evidence = i18nText(locale, `waterfall.evidence.${wf.meta.evidence}`);
     const evidenceW = Math.ceil(textUnits(evidence) * 10.5 * ADVANCE + 24);
     const tone = wf.meta.evidence === 'measured' ? 'backend' : 'messagebus';
     const wallText = i18nText(locale, 'waterfall.wall', { duration: formatDuration(wall) });
     const range = `${timeNumber(t0)} → ${timeNumber(t1)} ${unitLabel}`;
     const wallX = layout.margin + evidenceW + 14;
+    const minimumHeaderRight = wallX
+      + minimumRenderedTextWidth(wallText, 13, { tabularDigits: true })
+      + 10 + minimumRenderedTextWidth(range, 13, { tabularDigits: true });
+    const headerRight = Math.max(
+      minimumHeaderRight,
+      wallX + conservativeHeaderTextWidth(wallText, 13, { bold: true }) + 10 + conservativeHeaderTextWidth(range, 13),
+    );
+    return { evidence, evidenceW, tone, wallText, range, wallX, minimumHeaderRight, headerRight };
+  }
+
+  function renderHeader() {
+    const { evidence, evidenceW, tone, wallText, range, wallX } = header;
     return `        <g data-waterfall-evidence="${esc(wf.meta.evidence)}">
           <rect x="${layout.margin}" y="14" width="${evidenceW}" height="22" rx="11" class="c-${tone}" stroke-width="1"/>
           <circle cx="${layout.margin + 11}" cy="25" r="3" class="t-${tone}"/>

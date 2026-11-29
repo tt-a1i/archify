@@ -23,8 +23,8 @@ import {
   renderChangeBadge,
   renderChangeLegendSwatch,
 } from '../shared/change-marks.mjs';
-import { nodeTextFit } from '../shared/text-fit.mjs';
-import { translateMessage as i18nText } from '../shared/i18n.mjs';
+import { conservativeHeaderTextWidth, minimumRenderedTextWidth, nodeTextFit } from '../shared/text-fit.mjs';
+import { translateMessage as i18nText, validateTranslations } from '../shared/i18n.mjs';
 import { asArray } from '../shared/geometry.mjs';
 import {
   DECLARED_WIDE_READER_RATIO,
@@ -552,6 +552,42 @@ export function compileTimeline(tl, {
 
   const { breaks, segments, scale, axisX1, xOf, cards, laneLayout, contentBottom, viewBox } = chooseTimelinePlacement();
   const [width, height] = viewBox;
+  const header = measureHeader();
+  if (qualityProfile === 'showcase' && Math.ceil(header.minimumHeaderRight) > width) {
+    const { minimumHeaderRight, headerRight } = header;
+    const headerRightPx = Math.ceil(headerRight);
+    const requiredWidth = headerRightPx + layout.margin;
+    const candidateAxisWidth = Math.max(480, Math.ceil(axisX1 - axisX0 + requiredWidth - width));
+    const translationKeys = ['timeline.axis', `timeline.evidence.${tl.meta.evidence}`, ...(breaks.length ? ['timeline.compressed'] : [])];
+    const translations = tl.meta.translations;
+    const { unknownKeys, placeholderMismatches } = validateTranslations(translations);
+    const rejectedKeys = new Set([...unknownKeys, ...placeholderMismatches.map(({ key }) => key)]);
+    const key = translationKeys
+      .filter(candidate => typeof translations?.[candidate] === 'string' && translations[candidate].length > 0 && !rejectedKeys.has(candidate))
+      .sort((a, b) => translations[b].length - translations[a].length)[0];
+    const path = key ? `/meta/translations/${key}` : tl.layout?.width !== undefined ? '/layout/width' : '/meta';
+    const diag = {
+      code: 'timeline/header-overflow', severity: 'error',
+      message: `The timeline header reaches at least x=${Math.ceil(minimumHeaderRight)} beyond the ${width}px canvas.`,
+      subject: { diagramType: 'timeline', path },
+      evidence: { minimumRenderedRightPx: Math.ceil(minimumHeaderRight), headerRightPx, canvasWidthPx: width,
+        requiredCanvasWidthPx: requiredWidth, candidateAxisWidthPx: candidateAxisWidth },
+      supportedFixes: key ? [`Shorten ${path} while preserving its meaning.`]
+        : ['Widen /layout/width so the full header fits within the canvas while keeping event text readable.'],
+    };
+    if (discoverFixes && requiredWidth <= maxWideReaderCanvasWidth(layout.titleFont)) {
+      const changes = [!tl.layout ? { op: 'add', path: '/layout', value: { width: candidateAxisWidth } }
+        : { op: tl.layout.width === undefined ? 'add' : 'replace', path: '/layout/width', value: candidateAxisWidth }];
+      const probe = referenceProbe(tl, 'events', compileTimeline, {
+        template, sourceEvidence, qualityProfile, discoverFixes, hasVisibleLegend: legendEntries.length > 0,
+      });
+      if (probe(changes, applyRepairChanges)) {
+        diag.supportedFixes = [`Set /layout/width to ${candidateAxisWidth} if the time axis can grow. This fits the full timeline header.`];
+        addVerifiedSceneRepair(tl, [diag], { kind: 'optional-layout-width', changes, condition: 'If the time axis can grow, ' });
+      }
+    }
+    throwDiagnosticProblems('Timeline validation failed', [diag.message], { subject: { diagramType: 'timeline' }, diagnostics: [diag] });
+  }
 
   const ticks = [];
   for (const segment of segments) {
@@ -657,7 +693,7 @@ export function compileTimeline(tl, {
     return `${grid}\n${segmentLines}\n${breakMarks}`;
   }
 
-  function renderHeader() {
+  function measureHeader() {
     const evidence = i18nText(locale, `timeline.evidence.${tl.meta.evidence}`);
     const evidenceW = Math.ceil(textUnits(evidence) * 10.5 * ADVANCE + 24);
     const date = multiDay ? '' : ` · ${wall(first).y}-${wall(first).mo}-${wall(first).d}`;
@@ -665,12 +701,20 @@ export function compileTimeline(tl, {
     const disclosure = breaks.length ? ` · ${i18nText(locale, 'timeline.compressed', { count: breaks.length })}` : '';
     const caption = `${i18nText(locale, 'timeline.axis')}: ${zone}${disclosure}`;
     const tone = tl.meta.evidence === 'observed' ? 'backend' : 'messagebus';
+    const captionX = layout.margin + evidenceW + 14;
+    const minimumHeaderRight = captionX + minimumRenderedTextWidth(caption, 11.5);
+    const headerRight = Math.max(minimumHeaderRight, captionX + conservativeHeaderTextWidth(caption, 11.5));
+    return { evidence, evidenceW, caption, tone, captionX, minimumHeaderRight, headerRight };
+  }
+
+  function renderHeader() {
+    const { evidence, evidenceW, caption, tone, captionX } = header;
     return `        <g data-timeline-evidence="${esc(tl.meta.evidence)}">
           <rect x="${layout.margin}" y="14" width="${evidenceW}" height="22" rx="11" class="c-${tone}" stroke-width="1"/>
           <circle cx="${layout.margin + 11}" cy="25" r="3" class="t-${tone}"/>
           <text x="${layout.margin + evidenceW / 2 + 5}" y="29" class="t-${tone}" font-size="10.5" font-weight="700" text-anchor="middle">${esc(evidence)}</text>
         </g>
-        <text data-timeline-axis-caption="" x="${layout.margin + evidenceW + 14}" y="29.5" class="t-muted" font-size="11.5">${esc(caption)}</text>`;
+        <text data-timeline-axis-caption="" x="${captionX}" y="29.5" class="t-muted" font-size="11.5">${esc(caption)}</text>`;
   }
 
   function renderLanes() {

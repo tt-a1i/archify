@@ -65,6 +65,49 @@ test('waterfall: a parent correction cannot introduce a cycle or certify conflic
   });
 });
 
+test('waterfall: a localized header needs a verified readable canvas width', t => {
+  const validate = showcase(t, 'waterfall');
+  const draft = clone(small);
+  const key = 'waterfall.wall';
+  const label = '完整請求的實際經過時間';
+  draft.layout = { width: 480 };
+  draft.meta.locale = 'zh-TW';
+  draft.meta.translations = { [key]: label.repeat(2) + ' {duration}', 'waterfall.evidence.illustrative': '示意' };
+  assert.equal(validate(draft).ok, true, '22-char Chinese wall translation fits the rendered 480px waterfall canvas');
+
+  draft.meta.translations[key] = label.repeat(5) + ' {duration}';
+  draft.meta.translations['waterfall.unit.ms'] = label.repeat(8);
+
+  const code = 'waterfall/header-overflow';
+  const issue = failedDiagnostic(validate(draft), code);
+  assert.equal(issue.subject.path, `/meta/translations/${key}`);
+  const { minimumRenderedRightPx, headerRightPx, canvasWidthPx, requiredCanvasWidthPx, candidateAxisWidthPx, verifiedRepair } = issue.evidence;
+  assert.ok(minimumRenderedRightPx > canvasWidthPx);
+  assert.ok(headerRightPx >= minimumRenderedRightPx);
+  assert.equal(requiredCanvasWidthPx - headerRightPx, 28);
+  assert.ok(candidateAxisWidthPx > 480);
+  assert.equal(verifiedRepair?.kind, 'optional-layout-width');
+  assert.deepEqual(verifiedRepair.changes, [{ op: 'replace', path: '/layout/width', value: candidateAxisWidthPx }]);
+  assert.equal(suggestedAxisWidth(issue), candidateAxisWidthPx);
+  assert.equal(validate(draft, 'standard').ok, true);
+  const extreme = clone(draft);
+  extreme.meta.translations[key] = label.repeat(22) + ' {duration}';
+  const tooWide = failedDiagnostic(validate(extreme), code);
+  assert.equal(tooWide.subject.path, issue.subject.path);
+  assert.equal(tooWide.evidence.verifiedRepair, undefined);
+  assert.deepEqual(tooWide.supportedFixes, [`Shorten /meta/translations/${key} while preserving its meaning.`]);
+
+  applyRepairChanges(draft, verifiedRepair.changes);
+  assert.equal(validate(draft).ok, true);
+  const rendered = run(draft);
+  assert.equal(rendered.status, 0, rendered.stderr);
+  const html = fs.readFileSync(rendered.output, 'utf8');
+  assert.match(html, /data-legend=""/);
+  assert.ok(html.includes(label.repeat(5)));
+  assert.ok(Number(html.match(/<svg viewBox="0 0 (\d+) /)[1]) >= requiredCanvasWidthPx);
+  assert.equal(checkRenderOutputHtml(html).ok, true);
+});
+
 function run(diagram, extra = []) {
   const directory = createScratchDirectory(path.join(os.tmpdir(), 'archify-waterfall-'));
   const input = path.join(directory, 'candidate.waterfall.json');

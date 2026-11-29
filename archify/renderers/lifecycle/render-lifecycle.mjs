@@ -1178,10 +1178,6 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
 
   function validateStructure() {
     const authoredStates = asArray(lifecycle.states);
-    const stateLabelCounts = new Map();
-    for (const { label } of authoredStates) {
-      stateLabelCounts.set(label, (stateLabelCounts.get(label) ?? 0) + 1);
-    }
     const diagnostics = [];
     const problems = [];
     const add = (...args) => {
@@ -1234,13 +1230,10 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
         const available = availableNodeTextWidth(STATE_MAX_W) - (field === 'label' && brandMarkFor(state) ? 26 : 0);
         if (value && needed > available) {
           const path = `/states/${index}/${field}`;
-          const card = { dot: 'slate', title: state.label, items: [value] };
           add('lifecycle/state-text-too-long',
             `${name} "${value}" of state "${state.id}" is wider than the widest ${STATE_MAX_W}px state: it needs ~${needed}px at the ${minimum}px legible minimum, but ${available}px fit.`,
             { collection: 'states', path },
-            field === 'sublabel' && stateLabelCounts.get(state.label) === 1
-              ? [`If readers may find the complete detail in a card below the diagram, add ${JSON.stringify(card)} to /cards and remove ${path}. Keep the state label and all transitions. If the detail must stay on the state, shorten the sublabel while preserving its meaning.`]
-              : [`To fit this text on the state, shorten the ${field} while preserving its meaning and keeping any detail that readers need there.`]);
+            [`To fit this text on the state, shorten the ${field} while preserving its meaning and keeping any detail that readers need there.`]);
         }
       }
     });

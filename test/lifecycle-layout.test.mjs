@@ -949,7 +949,9 @@ test('lifecycle: a card repair retains the full state detail and passes validati
   const duplicate = structuredClone(diagram);
   duplicate.states[1].label = collidingTitle;
   assert.equal(issue(duplicate).evidence.verifiedRepair, undefined);
-  assert.equal(issue({ ...diagram, cards: [{ ...card, title: collidingTitle }] }).evidence.verifiedRepair, undefined);
+  const existingCard = issue({ ...diagram, cards: [{ ...card, title: collidingTitle }] });
+  assert.equal(existingCard.evidence.verifiedRepair, undefined);
+  assert.doesNotMatch(existingCard.supportedFixes.join(' '), /\/cards/);
   assert.equal(issue({ ...diagram, transitions: [{ from: 'checking', to: 'unknown' }] }).evidence.verifiedRepair, undefined);
 });
 

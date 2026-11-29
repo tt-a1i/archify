@@ -608,10 +608,8 @@ function compileErd(er, { discoverFixes = true } = {}) {
   // sized to hold it: a reserved strip that is a few units short grows the
   // canvas instead of dropping the key. An authored `meta.viewBox` is a fixed
   // area, and there the same measurement raises the capacity diagnostic.
-  function autoViewBox(tables) {
-    const maxX = Math.max(0, ...tables.map((entity) => entity.x + entity.width));
-    const maxY = Math.max(0, ...tables.map((entity) => entity.y + entity.height));
-    let width = Math.ceil(maxX + layout.margin);
+  function sizeAutoCanvas(initialWidth, maxY) {
+    let width = initialWidth;
     let footprint = legendFootprint(erLegendEntries, { width: Math.max(1, width - layout.margin * 2) });
     if (footprint.minWidth > width - layout.margin * 2) {
       width = Math.ceil(footprint.minWidth + layout.margin * 2);
@@ -627,18 +625,35 @@ function compileErd(er, { discoverFixes = true } = {}) {
     return [width, height];
   }
 
+  function autoViewBox(tables, domainGroups = [], domainCaptions = []) {
+    const maxX = Math.max(0, ...tables.map((entity) => entity.x + entity.width));
+    const maxY = Math.max(0, ...tables.map((entity) => entity.y + entity.height));
+    const base = sizeAutoCanvas(Math.ceil(maxX + layout.margin), maxY);
+    if (!showcaseQuality || !domainGroups.length) return base;
+    const domainRight = Math.max(
+      base[0],
+      ...domainGroups.map(({ members }) => Math.ceil(domainBandBox(members).x + domainBandBox(members).width + 4)),
+      ...domainCaptions.map((caption) => Math.ceil(caption.x + caption.width + layout.margin)),
+    );
+    if (domainRight <= base[0]) return base;
+    const grown = sizeAutoCanvas(domainRight, maxY);
+    return meetsDesktopReadabilityFloor(grown, minimumErSourceTextPx({ entities, domainGroups }), readerMinimumTextPx)
+      ? grown : base;
+  }
+
   // The legends are measured before routing exists (this runs at module load), so
   // the probe covers the sizing failure modes — label width and band height. A
   // route or label that later collides with the placed band is a real capacity
   // failure and keeps its diagnostic.
   function layoutScene(measuredEntities, bands, entities, domainGroups) {
+    const domainCaptions = domainGroups.map(({ tag, members }) => domainCaptionRect(domainBandBox(members), tag));
     return {
       measuredEntities,
       bands,
       entities,
       domainGroups,
-      domainCaptions: domainGroups.map(({ tag, members }) => domainCaptionRect(domainBandBox(members), tag)),
-      viewBox: er.meta?.viewBox ?? autoViewBox([...entities.values()]),
+      domainCaptions,
+      viewBox: er.meta?.viewBox ?? autoViewBox([...entities.values()], domainGroups, domainCaptions),
     };
   }
 
@@ -1668,13 +1683,13 @@ function compileErd(er, { discoverFixes = true } = {}) {
     const outsideEntities = new Set();
     const fixedCanvas = Array.isArray(er.meta?.viewBox);
     const canvas = { x: 0, y: 0, width: viewBox[0], height: viewBox[1] };
-    if (fixedCanvas && finiteEntityGeometry) {
+    if ((fixedCanvas || showcaseQuality) && finiteEntityGeometry) {
       for (const entity of entities.values()) {
         if (rectContains(canvas, entity)) continue;
         if (probe && !geometryConflicts) return false;
         const { id, x, y, width, height } = entity;
         outsideEntities.add(id);
-        const message = `Entity "${id}" is clipped by the fixed canvas.`;
+        const message = `Entity "${id}" is clipped by the ${fixedCanvas ? 'fixed ' : ''}canvas.`;
         const [left, top, right, bottom] = canvasOverflow(entity, viewBox);
         addGeometryProblems([message], [id, left, top, right, bottom]);
         if (probe) continue;
@@ -1777,26 +1792,31 @@ function compileErd(er, { discoverFixes = true } = {}) {
           : ['Give the domain members one solid rectangle of grid cells (a row, a column, or a filled block — not an L).', 'Split the tag so each domain can be drawn as a band.', 'Drop the tag to group nothing.'],
       });
     }
-    // Check the full domain artwork on authored canvases. Keep the caption
-    // anchor check for automatically sized canvases.
+    // Check the full domain artwork on fixed canvases and in Showcase.
+    // Standard automatic canvases keep the caption anchor check.
     for (const [index, { tag, members }] of domainGroups.entries()) {
       const band = domainBandBox(members);
       const caption = domainBandCaption(band);
       const captionVisible = caption.x >= 4 && caption.y >= 4 && caption.y <= viewBox[1] - 4 && caption.x <= viewBox[0] - 4;
       const captionBounds = domainCaptions[index];
-      if (fixedCanvas && finiteEntityGeometry) {
+      if ((fixedCanvas || showcaseQuality) && finiteEntityGeometry) {
         if (rectContains(canvas, band) && rectContains(canvas, captionBounds) && captionVisible) continue;
         // The entity diagnostic owns the resize for a clipped member and its domain.
         if (members.some(({ id }) => outsideEntities.has(id))) continue;
       } else if (captionVisible) continue;
       const listed = members.map((entity) => `"${entity.id}"`).join(', ');
-      const message = `Domain "${tag}" is named but cannot be drawn: the canvas does not contain the full band and caption for ${listed}. Move the domain clear of the canvas edge, or drop the tag.`;
+      const autoCaptionTooWide = !fixedCanvas && band.x >= 0 && band.y >= 0 && captionBounds.x >= 0 && captionBounds.y >= 0 && captionVisible;
+      const message = autoCaptionTooWide
+        ? `Domain "${tag}" is named but cannot be drawn: its caption (${captionBounds.width}px) exceeds the widest readable automatic canvas (${viewBox[0]}px) for ${listed}. Shorten the domain tag while preserving its meaning, or drop the tag to group nothing.`
+        : `Domain "${tag}" is named but cannot be drawn: the canvas does not contain the full band and caption for ${listed}. Move the domain clear of the canvas edge, or drop the tag.`;
       addGeometryProblems([message], [tag, caption, viewBox]);
       domainDetails.push({
         code: 'erd/domain-not-drawn', severity: 'error', message,
         subject: { diagramType: 'erd', entityId: members[0].id, domain: tag, path: `/entities/${entityIndices.get(members[0].id)}/tag` },
         evidence: { domain: tag, entities: members.map((entity) => entity.id), reason: 'off-canvas', caption, band, captionBounds, viewBox },
-        supportedFixes: ['Move the domain clear of the canvas edge.', 'Drop the tag to group nothing.'],
+        supportedFixes: autoCaptionTooWide
+          ? ['Shorten the domain tag while preserving its meaning.', 'Drop the tag to group nothing.']
+          : ['Move the domain clear of the canvas edge.', 'Drop the tag to group nothing.'],
       });
     }
     // A band claims the box it covers. With gaps smaller than the band padding the
@@ -2142,6 +2162,21 @@ function compileErd(er, { discoverFixes = true } = {}) {
         diagnostics: [...duplicates, ...canvasDetails, ...headerDetails, ...domainDetails, ...portSpacingDetails, ...attributeDetails, ...overlapDetails, ...referenceDetails],
         enrichDiagnostics(diagnostics) {
           const errors = diagnostics.filter(({ severity }) => severity === 'error');
+          if (!fixedCanvas && canProbe && !relationships.length && errors.length && errors.length <= 8
+            && errors.every(({ code, subject, evidence }) =>
+              code === 'erd/entity-outside-canvas' && subject.path.endsWith('/pos')
+              && (evidence.overflow.left > 0 || evidence.overflow.top > 0)
+              && evidence.overflow.right === 0 && evidence.overflow.bottom === 0)) {
+            const changes = errors.map(({ subject: { path } }) => ({
+              op: 'replace', path, value: er.entities[Number(path.split('/')[2])].pos.map(value => value < 0 ? 2 : value),
+            }));
+            if (sceneProbe(false)(changes, applyRepairChanges)) {
+              addVerifiedSceneRepair(er, diagnostics, {
+                kind: 'optional-position-clamp', changes, condition: 'If the negative positions are flexible, ', affected: errors,
+              });
+              return;
+            }
+          }
           const canGrowCanvas = error => fixedCanvas && ((error.code === 'erd/entity-outside-canvas'
             && error.evidence.bounds.x >= 0 && error.evidence.bounds.y >= 0)
             || (error.code === 'erd/domain-not-drawn' && error.evidence.reason === 'off-canvas'

@@ -52,6 +52,28 @@ test('Class: fixed canvas growth covers clipped types with one linked repair', t
   assert.equal(validate(grownWithLegend).ok, true);
 });
 
+test('Class: Showcase clamps an off-canvas automatic position only when the destination is clear', t => {
+  const validate = showcase(t, 'class');
+  const diagram = {
+    types: [classType('service', [-64, 32], { width: 140 })],
+    relationships: [],
+  };
+  const code = 'class/type-outside-canvas';
+  const issue = failedDiagnostic(validate(diagram), code);
+  assert.equal(issue.message, 'Type "service" is clipped by the canvas.');
+  assert.equal(issue.subject.path, '/types/0/pos');
+  assert.deepEqual(issue.evidence.overflow, { left: 64, top: 0, right: 0, bottom: 0 });
+  const changes = [{ op: 'replace', path: '/types/0/pos', value: [2, 32] }];
+  assert.equal(validate(applyVerifiedRepair(diagram, issue, 'class', 'optional-position-clamp', changes)).ok, true);
+  assert.equal(validate(diagram, 'standard').ok, true);
+
+  diagram.types.push(classType('neighbor', [100, 32], { label: 'Store', width: 140 }));
+  const crowded = validate(diagram);
+  assert.equal(failedDiagnostic(crowded, code).evidence.verifiedRepair, undefined);
+  assert.equal(crowded.diagnostics.filter(({ severity }) => severity === 'error').length, 1);
+  assert.doesNotMatch(failedDiagnostic(crowded, code).supportedFixes.join(' '), /If the negative positions are flexible/);
+});
+
 test('Class: title width edits are verified separately when wrapping can crowd the legend', t => {
   const validate = showcase(t, 'class');
   const check = diagramCheck(t, 'class');

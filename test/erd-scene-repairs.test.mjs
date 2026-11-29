@@ -45,6 +45,57 @@ test('ERD: fixed canvas growth covers clipped entities with one linked repair', 
   assert.ok(negative.diagnostics.every(({ evidence }) => evidence.verifiedRepair === undefined));
 });
 
+test('ERD: Showcase clamps an off-canvas automatic position only when the destination is clear', t => {
+  const validate = showcase(t, 'erd');
+  const diagram = {
+    entities: [{ id: 'account', label: 'Account', pos: [-64, 32], width: 120 }],
+    relationships: [],
+  };
+  const code = 'erd/entity-outside-canvas';
+  const issue = failedDiagnostic(validate(diagram), code);
+  assert.equal(issue.message, 'Entity "account" is clipped by the canvas.');
+  assert.equal(issue.subject.path, '/entities/0/pos');
+  assert.deepEqual(issue.evidence.overflow, { left: 64, top: 0, right: 0, bottom: 0 });
+  const changes = [{ op: 'replace', path: '/entities/0/pos', value: [2, 32] }];
+  assert.equal(validate(applyVerifiedRepair(diagram, issue, 'erd', 'optional-position-clamp', changes)).ok, true);
+  assert.equal(validate(diagram, 'standard').ok, true);
+
+  diagram.entities.push({ id: 'audit', label: 'Audit', pos: [90, 32], width: 120 });
+  const crowded = validate(diagram);
+  assert.equal(failedDiagnostic(crowded, code).evidence.verifiedRepair, undefined);
+  assert.equal(crowded.diagnostics.filter(({ severity }) => severity === 'error').length, 1);
+  assert.doesNotMatch(failedDiagnostic(crowded, code).supportedFixes.join(' '), /If the negative positions are flexible/);
+});
+
+test('ERD: Showcase automatic sizing fits readable domain pills and rejects unreadable ones truthfully', t => {
+  const validate = showcase(t, 'erd');
+  const readableDiagram = {
+    layout: { mode: 'grid' },
+    entities: [{ id: 'account', label: 'Account', tag: '客戶帳務資料'.repeat(6), row: 0, col: 0, width: 120 }],
+    relationships: [],
+  };
+  const html = diagramCheck(t, 'erd')(readableDiagram);
+  assert.match(html, /data-domain-band="客戶帳務資料/);
+
+  const diagram = {
+    layout: { mode: 'grid' },
+    entities: [{ id: 'account', label: 'Account', tag: '客戶帳務資料'.repeat(30), row: 0, col: 0, width: 120 }],
+    relationships: [],
+  };
+  const issue = failedDiagnostic(validate(diagram), 'erd/domain-not-drawn');
+  assert.equal(issue.subject.path, '/entities/0/tag');
+  assert.equal(issue.evidence.reason, 'off-canvas');
+  const { band, captionBounds, viewBox: [width] } = issue.evidence;
+  assert.ok(band.x + band.width <= width);
+  assert.ok(captionBounds.x + captionBounds.width > width);
+  assert.equal(issue.evidence.verifiedRepair, undefined);
+  assert.deepEqual(issue.supportedFixes, [
+    'Shorten the domain tag while preserving its meaning.',
+    'Drop the tag to group nothing.',
+  ]);
+  assert.equal(validate(diagram, 'standard').ok, true);
+});
+
 test('ERD: canvas growth for a clipped grid entity includes its domain band', t => {
   const validate = showcase(t, 'erd');
   const diagram = {

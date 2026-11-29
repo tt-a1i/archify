@@ -511,6 +511,7 @@ const presentationRepairConditions = {
   'optional-step-edge-dedup': /^To keep each selected edge once in its original order, /u,
   'optional-endpoint-sides': /^If the authored endpoint sides are flexible, /u,
   'optional-viewbox-size': /^If the canvas can grow, /u,
+  'optional-position-clamp': /^If the negative positions are flexible, /u,
   'optional-viewbox-removal': /^If the canvas dimensions can change, /u,
   'optional-component-position': /^If the component positions are flexible, /u,
   'optional-component-size': /^If the authored component sizes are flexible, /u,
@@ -618,7 +619,7 @@ function authoredDiagnostic(context, entry, reason) {
   const nativePath = entry.subject?.path || '/';
   const evidence = { reason, example: `Use a valid native ${context.diagramType || 'diagram'} JSON specification.`, native: entry };
   const repairKind = entry.evidence?.verifiedRepair?.kind;
-  const presentationCard = ['dataflow', 'architecture', 'workflow'].includes(entry.subject?.diagramType);
+  const presentationCard = ['dataflow', 'architecture', 'workflow', 'sequence', 'lifecycle'].includes(entry.subject?.diagramType);
   const presentationRepair = Object.hasOwn(presentationRepairConditions, repairKind)
     || (presentationCard && repairKind === 'optional-card-backed-label')
     || ((entry.evidence?.verifiedRepairAt || Number.isInteger(entry.evidence?.verifiedRepairIndex))

@@ -57,36 +57,8 @@ const ELEMENT_NUMERIC_ATTRS = new Map([
 // swallows the rest of the tag, the match fails, and every root attribute
 // (data-quality-profile included) is lost.
 function svgRootTag(block) {
-  let quote = null;
-  let value = 'none'; // 'none' | 'aname' (in attribute name) | 'afterName' (whitespace after a name) | 'pending' (just after '=') | 'unquoted'
-  for (let k = 0; k < block.length; k += 1) {
-    const ch = block[k];
-    if (quote !== null) {
-      if (ch === quote) { quote = null; value = 'none'; }
-    } else if (ch === '>') {
-      return block.slice(0, k + 1);
-    } else if (value === 'aname') {
-      if (ch === '=') value = 'pending';
-      else if (/[ \t\n\f\r]/.test(ch)) value = 'afterName';
-      else if (ch === '/') value = 'none';
-    } else if (value === 'afterName') {
-      // Whitespace after a name does not end the attribute: a following
-      // '=' still belongs to it (data-note = "a/>b").
-      if (ch === '=') value = 'pending';
-      else if (ch === '/') value = 'none';
-      else if (!/[ \t\n\f\r]/.test(ch)) value = 'aname';
-    } else if (value === 'pending') {
-      if (ch === '"' || ch === "'") quote = ch;
-      else if (!/[ \t\n\f\r]/.test(ch)) value = 'unquoted';
-    } else if (value === 'unquoted') {
-      if (/[ \t\n\f\r]/.test(ch)) value = 'none';
-    } else if (ch === '=') {
-      value = 'aname';
-    } else if (!/[ \t\n\f\r/]/.test(ch)) {
-      value = 'aname';
-    }
-  }
-  return '';
+  const end = endOfTag(block, 0);
+  return end >= 0 ? block.slice(0, end + 1) : '';
 }
 
 // Consume a tag from `from` (just past its name scan) through its '>',
@@ -341,6 +313,7 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact } = {}
     addCheck('finite_svg', nonFiniteAttrs.length === 0, nonFiniteAttrs);
     const legendStart = svg.indexOf('<!-- Legend -->');
     const beforeLegend = legendStart >= 0 ? svg.slice(0, legendStart) : svg;
+    const legendFragment = legendStart < 0 ? null : svg.slice(legendStart);
     const desktopReadability = collectDesktopReadability(svgAttrs, beforeLegend, readerContract);
     const desktopReadabilityIssue = desktopReadability.issue;
     // The browser gate measures this later; the geometry is already certain here.
@@ -418,7 +391,9 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact } = {}
       arrows, labels: relationshipLabels,
     });
     const sequenceColumnSpace = collectSequenceColumnSpace({ svgAttrs, fragment: beforeLegend, nodeRects, arrows });
-    const sequenceNoteBorders = collectSequenceNoteBorders({ svgAttrs, fragment: beforeLegend, frames: compositionFrames, arrows });
+    const sequenceNoteBorders = collectSequenceNoteBorders({
+      svgAttrs, fragment: beforeLegend, legendFragment, frames: compositionFrames, arrows,
+    });
     const labelClearanceThreshold = qualityProfile === 'showcase' ? 4 : 2;
     const labelRouteMeasurements = subpathLabelClearance({
       labels: relationshipLabels,
@@ -676,8 +651,7 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact } = {}
       )),
     );
 
-    if (legendStart >= 0) {
-      const legendFragment = svg.slice(legendStart);
+    if (legendFragment !== null) {
       const legendBoxes = collectLegendBoxes(legendFragment);
       const collisions = collectLegendCollisions(arrows, legendBoxes);
       addCheck(
@@ -1420,10 +1394,15 @@ function collectSequenceColumnSpace({ svgAttrs, fragment, nodeRects, arrows }) {
 // Sequence notes are direct text children of a semantic message group; message
 // labels use a nested group. Inspect the emitted lines without changing layout.
 // This is advisory: phase ownership still belongs to the author.
-function collectSequenceNoteBorders({ svgAttrs, fragment, frames, arrows }) {
+function collectSequenceNoteBorders({ svgAttrs, fragment, legendFragment, frames, arrows }) {
   if (!svgAttrs['data-sequence-column-fit'] || svgAttrs.transform) return [];
   const segments = frames.filter(frame => frame.kind === 'segment' && !frame.shape);
   if (!segments.length) return [];
+  const automaticCanvas = svgAttrs['data-reader-fit'] === 'width-first';
+  const visibleLegend = (legendFragment ?? fragment).includes(' data-legend=""');
+  const legendGroup = legendFragment?.match(/<g\b[^>]*\sdata-legend=""[^>]*>([\s\S]*?)<\/g>/i);
+  const legendTitle = legendGroup?.[1].match(/<text\b[^>]*>/i);
+  const legendTitleY = legendTitle ? numberAttr(parseAttrs(legendTitle[0]), 'y') : NaN;
   const issues = [], stack = [];
   for (const tag of fragment.matchAll(SVG_TAG_TOKEN)) {
     const name = tag[2]?.toLowerCase();
@@ -1467,9 +1446,12 @@ function collectSequenceNoteBorders({ svgAttrs, fragment, frames, arrows }) {
       const border = frame.y + frame.height;
       if (!(arrowY >= frame.y && arrowY < border && note.y < border && bottom > border + 0.5)) continue;
       const requiredTo = Math.ceil(bottom + 4);
-      // A single-field fix may not swallow another message or stage, or push
-      // the frame beyond an authored canvas. Otherwise ask for a joint review.
-      const safe = /^\d+$/.test(String(frame.id)) && requiredTo <= viewBoxRect(svgAttrs)[1] + viewBoxRect(svgAttrs)[3] - 45
+      // Keep 12px between the frame and the legend band, which starts
+      // 10px above its title baseline.
+      const legendFits = automaticCanvas || !visibleLegend
+        || (Number.isFinite(legendTitleY) && requiredTo + 22 <= legendTitleY);
+      const safe = legendFits && /^\d+$/.test(String(frame.id))
+        && requiredTo <= viewBoxRect(svgAttrs)[1] + viewBoxRect(svgAttrs)[3] - 45
         && !arrows.some(other => other.routePoints.some(point => point[1] > border - 4 && point[1] < requiredTo + 4))
         && !segments.some(other => other !== frame && other.y < requiredTo && other.y + other.height > border);
       const segmentPath = `/segments/${frame.id}/to`;

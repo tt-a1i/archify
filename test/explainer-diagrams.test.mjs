@@ -900,10 +900,21 @@ test('inline Explainer rebases joint reference repairs and lossless label repair
         assert.equal(sibling.evidence.verifiedRepairAt, issue.subject.path);
         assert.match(sibling.supportedFixes[0], new RegExp(`apply the verifiedRepair bundle on ${issue.subject.path} together`));
       }
-      const native = issue.evidence.native.evidence.verifiedRepair;
       assert.equal(repair.changes.length > 8, long);
-      assert.deepEqual(repair.changes, native.changes.map(change => ({ ...change, path: prefix + change.path })));
+      assert.ok(repair.changes.every(({ path }) => path.startsWith(prefix + '/')));
       const [fix] = issue.supportedFixes;
+      if (kind === 'optional-card-backed-label') {
+        assert.equal(error.archifyDiagnostics.filter(entry => entry.evidence.verifiedRepair).length, 1);
+        assert.match(fix, /only in an Explore viewer detail card \(omitted from the static page and print\/image exports\)/u);
+        for (const { evidence: { native } } of [issue, ...siblings]) {
+          assert.deepEqual(native.supportedFixes, []);
+          assert.equal(native.evidence.verifiedRepair, undefined);
+          assert.equal(native.evidence.verifiedRepairAt, undefined);
+        }
+      } else {
+        const native = issue.evidence.native.evidence.verifiedRepair;
+        assert.deepEqual(repair.changes, native.changes.map(change => ({ ...change, path: prefix + change.path })));
+      }
       if (long) {
         assert.match(fix, /evidence\.verifiedRepair from this Explainer diagnostic receipt.*rerun Explainer validation or delivery/u);
         assert.doesNotMatch(fix, /set \/(?:messages|participants)/u);
@@ -917,6 +928,31 @@ test('inline Explainer rebases joint reference repairs and lossless label repair
     const retried = await prepareExplainerDiagrams(edited);
     assert.equal(retried.diagrams[type].checks.check.ok, true);
   }
+});
+
+test('inline Explainer owns the verified automatic position clamp', async () => {
+  const document = documentOf([blockOf('class', {
+    schema_version: 1, diagram_type: 'class', meta: { title: 'Automatic canvas' },
+    types: [{ id: 'service', label: 'Service', kind: 'class', pos: [-64, 32] }],
+    relationships: [],
+  })]);
+  const path = '/panels/0/blocks/0/spec/types/0/pos';
+  let changes;
+  await assert.rejects(prepareExplainerDiagrams(document, { quality: 'showcase' }), error => {
+    const [issue] = error.archifyDiagnostics;
+    assert.equal(issue.evidence.native.code, 'class/type-outside-canvas');
+    assert.equal(issue.subject.path, path);
+    assert.equal(issue.evidence.verifiedRepair?.kind, 'optional-position-clamp');
+    changes = issue.evidence.verifiedRepair.changes;
+    assert.deepEqual(changes, [{ op: 'replace', path, value: [2, 32] }]);
+    assert.match(issue.supportedFixes[0], /^If the negative positions are flexible, /);
+    assert.ok(issue.supportedFixes[0].includes(`set ${path} to [2,32]`));
+    assert.equal(issue.evidence.native.evidence.verifiedRepair, undefined);
+    assert.deepEqual(issue.evidence.native.supportedFixes, []);
+    return true;
+  });
+  const retried = await prepareExplainerDiagrams(applyNativeChanges(document, changes), { quality: 'showcase' });
+  assert.equal(retried.diagrams.class.checks.check.ok, true);
 });
 
 test('inline Explainer rebases endpoint removals, replacements, sizes, and their sibling links', async () => {

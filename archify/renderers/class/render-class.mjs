@@ -1253,7 +1253,8 @@ function compileClass(cd, { discoverFixes = true } = {}) {
     const finiteTypeGeometry = typeBoxes.every(({ x, y, width, height }) => isFinitePoint(x, y, width, height));
     const canProbeBoxSeparation = finiteTypeGeometry && types.size <= 64 && (!needsScene || canProbeScene);
     const typeIndexes = new Map(measuredTypes.map(({ id }, index) => [id, index]));
-    if (Array.isArray(cd.meta?.viewBox)) {
+    const fixedCanvas = Array.isArray(cd.meta?.viewBox);
+    if (fixedCanvas || qualityProfile === 'showcase') {
       for (const { id, x, y, width, height } of typeBoxes) {
         if (!isFinitePoint(x, y, width, height)) continue;
         const overflow = {
@@ -1264,7 +1265,7 @@ function compileClass(cd, { discoverFixes = true } = {}) {
         const index = typeIndexes.get(id);
         const path = `/types/${index}${Array.isArray(cd.types[index]?.pos) ? '/pos' : ''}`;
         fail(detail('class/type-outside-canvas',
-          `Type "${id}" is clipped by the fixed canvas.`, { typeId: id, path },
+          `Type "${id}" is clipped by the ${fixedCanvas ? 'fixed ' : ''}canvas.`, { typeId: id, path },
           { bounds: { x, y, width, height }, overflow },
           ['Place the full type inside the canvas and revalidate its relationships.']));
       }
@@ -1494,8 +1495,23 @@ function compileClass(cd, { discoverFixes = true } = {}) {
         diagnostics: details,
         enrichDiagnostics(diagnostics) {
           const errors = diagnostics.filter(({ severity }) => severity === 'error');
-          if (!finiteTypeGeometry || !canVerifyClassRepair() || !errors.length
-            || errors.some(({ code, evidence }) => code !== 'class/type-outside-canvas'
+          if (!finiteTypeGeometry || !canVerifyClassRepair() || !errors.length) return;
+          if (!fixedCanvas) {
+            if (relationships.length || errors.length > 8 || !errors.every(({ code, subject, evidence }) =>
+              code === 'class/type-outside-canvas' && subject.path.endsWith('/pos')
+              && (evidence.overflow.left > 0 || evidence.overflow.top > 0)
+              && evidence.overflow.right === 0 && evidence.overflow.bottom === 0)) return;
+            const changes = errors.map(({ subject: { path } }) => ({
+              op: 'replace', path, value: cd.types[Number(path.split('/')[2])].pos.map(value => value < 0 ? 2 : value),
+            }));
+            if (verifyClassChanges(changes, { requireVisibleLegend: legendEntries.length > 0 }).verified) {
+              addVerifiedSceneRepair(cd, diagnostics, {
+                kind: 'optional-position-clamp', changes, condition: 'If the negative positions are flexible, ', affected: errors,
+              });
+            }
+            return;
+          }
+          if (errors.some(({ code, evidence }) => code !== 'class/type-outside-canvas'
               || evidence.bounds.x < 0 || evidence.bounds.y < 0)) return;
           let [nextWidth, nextHeight] = typeBoxes.reduce(([canvasWidth, canvasHeight], { x, y, width, height, emphasis }) => {
             // Include the outer half of the type outline, which is wider for emphasis.

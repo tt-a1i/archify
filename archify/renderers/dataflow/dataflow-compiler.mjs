@@ -81,6 +81,7 @@ const layout = {
   nodeW: 112,
   labelH: FLOW_LABEL_HEIGHT,
 };
+let stageHeaderSegmenter;
 const diagramAreaTop = layout.stageY + layout.stageH + 22;
 const stageX = index => layout.leftX + index * layout.colGap;
 const maxReportedOverlapPairs = 256;
@@ -669,7 +670,26 @@ function compileAtRows({
         problems.push(...duplicates.map(({ message }) => message));
       }
 
-      const stageCount = asArray(dataflow.stages).length;
+      const stages = asArray(dataflow.stages);
+      const stageCount = stages.length;
+      if (qualityProfile === 'showcase') {
+        stages.forEach((stage, index) => {
+          const { text, font, available, lines, firstNodeY, lastLineBottom, fitsWrapped } = measureStageHeader(stage, index);
+          if (fitsWrapped) return;
+          const requiredSingleLineWidthPx = Math.ceil(minimumNodeTextWidth(text, font));
+          const lastLineBottomY = Math.ceil(lastLineBottom);
+          const path = `/stages/${index}/label`;
+          const message = `Stage ${index + 1} heading "${text}" overflows its ${layout.stageW}px stage header area: single-line text needs ~${requiredSingleLineWidthPx}px (${available}px available), and wrapping into ${lines.length} lines reaches y=${lastLineBottomY} into node area starting at y=${firstNodeY}.`;
+          problems.push(message);
+          diagnostics.push({
+            code: 'dataflow/stage-header-overflow', severity: 'error', message,
+            subject: { diagramType: 'dataflow', stageIndex: index, path },
+            evidence: { text, fontSize: font, stageWidthPx: layout.stageW, availableWidthPx: available,
+              requiredSingleLineWidthPx, wrappedLines: lines.length, lastLineBottomY, firstNodeY },
+            supportedFixes: [`Shorten ${path} while preserving its meaning, or leave vertical room above the topmost node in stage ${index + 1} so the wrapped heading fits.`],
+          });
+        });
+      }
       const nodeIndices = new Map(dataflow.nodes.map(({ id }, index) => [id, index]));
       for (const node of nodes.values()) {
         const index = nodeIndices.get(node.id);
@@ -1026,7 +1046,7 @@ function compileAtRows({
         profile: dataflow.meta?.quality_profile,
       }));
 
-      const lastStageX = stageX(asArray(dataflow.stages).length - 1);
+      const lastStageX = stageX(stageCount - 1);
       if (lastStageX + layout.stageW / 2 > viewBox[0] - 24) {
         const requiredWidthPx = Math.ceil(lastStageX + layout.stageW / 2 + 24);
         const message = `Stages exceed viewBox width — set meta.viewBox[0] to at least ${requiredWidthPx}.`;
@@ -1973,41 +1993,47 @@ function compileAtRows({
       }
     }
 
-    // Header measurement follows 276970789's #257, including the ordinal.
-    // Long titles wrap at the same legible floor instead of becoming invalid input.
-    function stageHeaderText(stage, index) {
-      return `${String(index + 1).padStart(2, '0')} / ${stage.label}`;
+    const firstNodeYByStage = new Map();
+    for (const { stage, y } of nodes.values()) {
+      firstNodeYByStage.set(stage, Math.min(firstNodeYByStage.get(stage) ?? Infinity, y));
+    }
+
+    // Include the ordinal in the measured heading and wrap at the legible floor.
+    function measureStageHeader(stage, index) {
+      const text = `${String(index + 1).padStart(2, '0')} / ${stage.label}`;
+      const font = fittedNodeFontSize(text, layout.stageW, 9, 7);
+      const available = availableNodeTextWidth(layout.stageW);
+      const fitsSingleLine = minimumNodeTextWidth(text, font) <= available;
+      const lines = [];
+      if (fitsSingleLine) {
+        lines.push(text);
+      } else {
+        let line = '';
+        // Prefer word boundaries and keep each grapheme and all whitespace.
+        stageHeaderSegmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+        for (const word of text.match(/\s+|\S+/gu) || []) {
+          if (line && minimumNodeTextWidth(line + word, font) > available) {
+            lines.push(line); line = '';
+          }
+          for (const { segment } of stageHeaderSegmenter.segment(word)) {
+            if (line && minimumNodeTextWidth(line + segment, font) > available) {
+              lines.push(line); line = '';
+            }
+            line += segment;
+          }
+        }
+        if (line) lines.push(line);
+      }
+      const firstNodeY = Math.min(firstNodeYByStage.get(index) ?? Infinity, viewBox[1] - layout.stageBottomPad);
+      const lastLineBottom = layout.stageY + 22 + (lines.length - 1) * (font + 4) + font * 0.3;
+      const fitsWrapped = fitsSingleLine || lastLineBottom <= firstNodeY - 4;
+      return { text, font, available, lines, firstNodeY, lastLineBottom, fitsSingleLine, fitsWrapped };
     }
 
     function renderStageHeader(stage, index, cx) {
-      const text = stageHeaderText(stage, index);
-      const font = fittedNodeFontSize(text, layout.stageW, 9, 7);
-      const available = availableNodeTextWidth(layout.stageW);
+      const { text, font, lines, fitsSingleLine, fitsWrapped } = measureStageHeader(stage, index);
       const open = `<text x="${cx}" y="${layout.stageY + 22}" class="t-dim" font-size="${font}" font-weight="600" text-anchor="middle">`;
-      if (minimumNodeTextWidth(text, font) <= available) return `${open}${esc(text)}</text>`;
-      const lines = [];
-      let line = '';
-      // Prefer word boundaries; split oversized words and CJK by grapheme, without
-      // dropping whitespace or splitting a combining character/emoji sequence.
-      const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
-      for (const word of text.match(/\s+|\S+/gu) || []) {
-        if (line && minimumNodeTextWidth(line + word, font) > available) {
-          lines.push(line); line = '';
-        }
-        for (const { segment } of segmenter.segment(word)) {
-          if (line && minimumNodeTextWidth(line + segment, font) > available) {
-            lines.push(line); line = '';
-          }
-          line += segment;
-        }
-      }
-      if (line) lines.push(line);
-      // Explicit node geometry is authoritative. Do not turn an old horizontal
-      // overflow into a new collision with nodes when the header area is packed.
-      const firstNodeY = Math.min(...[...nodes.values()].filter(node => node.stage === index).map(node => node.y),
-        viewBox[1] - layout.stageBottomPad);
-      const lastLineBottom = layout.stageY + 22 + (lines.length - 1) * (font + 4) + font * 0.3;
-      if (lastLineBottom > firstNodeY - 4) return `${open}${esc(text)}</text>`;
+      if (fitsSingleLine || !fitsWrapped) return `${open}${esc(text)}</text>`;
       const content = lines.length === 1 ? esc(text) : lines.map((line, i) =>
         `<tspan x="${cx}" dy="${i ? font + 4 : 0}">${esc(line)}</tspan>`).join('');
       return `${open}${content}</text>`;
