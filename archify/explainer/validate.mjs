@@ -4,6 +4,7 @@ import { parseInline } from './inline.mjs';
 import { lintExplainerWriting } from './writing.mjs';
 import { parseExplainerDiff } from './diff.mjs';
 import { compileExplainerChart } from './charts.mjs';
+import { inlineDiagramDiagnostic } from './diagrams.mjs';
 
 const ID = /^[A-Za-z][A-Za-z0-9_-]*$/;
 const READER_IDS = new Set(['board','diagram-dialog','diagram-dialog-title','toast']);
@@ -14,12 +15,12 @@ const at = (document,pointer) => pointer.split('/').slice(1).reduce((value,key)=
 /** Structural and semantic author validation; resource preparation owns byte and Git verification.
  * Deferred references into external native files are checked after prepareExplainerDiagrams.
  */
-export function validateExplainer(document, {sourceMap = {}, inputPath, writingMode = 'warn'} = {}) {
+export function validateExplainer(document, {sourceMap = {}, inputPath, writingMode = 'warn', diagramOrigins} = {}) {
   const diagnostics = [], entries = [];
-  function location(pointer,component,panelId) {
+  function location(pointer,component,panelId,{sourceMap:map=sourceMap,sourcePath:input=inputPath}={}) {
     let key=pointer, value;
-    while(value===undefined) { value=sourceMap instanceof Map?sourceMap.get(key):sourceMap[key]; if(!key)break;key=key.slice(0,key.lastIndexOf('/')); }
-    return {line:value?.line || 1,column:value?.column || 1,component,path:pointer,...(panelId?{panelId}:{}),...(inputPath?{input:inputPath}:{})};
+    while(value===undefined) { value=map instanceof Map?map.get(key):map[key]; if(!key)break;key=key.slice(0,key.lastIndexOf('/')); }
+    return {line:value?.line || 1,column:value?.column || 1,component,path:pointer,...(panelId?{panelId}:{}),...(input?{input}:{})};
   }
   function fail(code,pointer,component,reason,example,panelId) {
     diagnostics.push({code:`explainer/${code}`,severity:'error',message:reason,subject:location(pointer,component,panelId),
@@ -71,7 +72,13 @@ export function validateExplainer(document, {sourceMap = {}, inputPath, writingM
           if(block.spec.diagram_type!==block.diagramType)fail('diagram-type',`${bp}/spec/diagram_type`,block.type,'The native specification must match the declared diagram type.','@sequence source=request.sequence.json',panel.id);
           try{validateSchema(block.diagramType,block.spec);}catch(error){
             invalidNative.add(block);
-            for(const entry of error.archifyDiagnostics||[])diagnostics.push({...entry,code:`explainer/native-${entry.code}`,subject:location(`${bp}/spec${entry.subject?.path==='/'?'':entry.subject?.path||''}`,block.type,panel.id),evidence:{...entry.evidence,reason:entry.message,example:`Use valid native ${block.diagramType} JSON.`}});
+            const origin=diagramOrigins?.get(bp);
+            for(const entry of error.archifyDiagnostics||[]){
+              const {pointer,supportedFixes}=inlineDiagramDiagnostic(entry,origin?.pointer || bp,block.spec);
+              diagnostics.push({...entry,code:`explainer/native-${entry.code}`,subject:location(pointer,block.type,panel.id,origin),
+                evidence:{...entry.evidence,reason:entry.message,example:`Use valid native ${block.diagramType} JSON.`,native:entry,
+                  ...(origin && origin.pointer !== bp ? {assembledPath:bp + pointer.slice(origin.pointer.length)} : {})},supportedFixes});
+            }
           }
         }
       }

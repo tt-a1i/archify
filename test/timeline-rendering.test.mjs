@@ -7,6 +7,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { compileTimeline } from '../archify/renderers/timeline/render-timeline.mjs';
+import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
@@ -15,6 +17,52 @@ const checker = path.join(skillRoot, 'scripts', 'check-render-output.mjs');
 const small = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'payment-incident.timeline.json'), 'utf8'));
 const large = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'archify-dev-activity.timeline.json'), 'utf8'));
 const clone = (value) => JSON.parse(JSON.stringify(value));
+
+test('timeline: verifies a single-edit lane and an omitted lane with one declaration', t => {
+  const draft = clone(small);
+  const validate = showcase(t, 'timeline');
+  for (const lane of ['relese', undefined]) {
+    if (lane === undefined) {
+      draft.lanes = draft.lanes.slice(0, 1);
+      draft.events = draft.events.slice(0, 2);
+      draft.events[1].lane = 'release';
+      delete draft.events[0].lane;
+    } else draft.events[0].lane = lane;
+    const diagnostic = failedDiagnostic(validate(draft), 'timeline/unknown-lane');
+    assert.equal(diagnostic.subject.path, '/events/0/lane');
+    assert.deepEqual(diagnostic.evidence.candidates, ['release']);
+    assert.equal(diagnostic.evidence.verifiedLaneId, 'release');
+    assert.equal(diagnostic.supportedFixes[0], 'if event "deploy" belongs to lane "release" in the source timeline, set /events/0/lane to "release"');
+    assert.equal(draft.events[0].lane, lane);
+    draft.events[0].lane = diagnostic.evidence.verifiedLaneId;
+    const rendered = run(draft);
+    assert.equal(rendered.status, 0, rendered.stderr);
+    const html = fs.readFileSync(rendered.output, 'utf8');
+    assert.equal(checkRenderOutputHtml(html).ok, true);
+    assert.match(html, /data-legend=""/);
+  }
+});
+
+test('timeline: ties, duplicate lane declarations, and a second error withhold a verified edit', () => {
+  const template = fs.readFileSync(path.join(skillRoot, 'assets/template.html'), 'utf8');
+  for (const [extra, invalidDate, candidates] of [
+    [{ id: 'releses', label: 'Alternate' }, false, ['release', 'releses']],
+    [{ id: 'release', label: 'Duplicate' }, false, []],
+    [undefined, true, ['release']],
+  ]) {
+    const draft = clone(small);
+    draft.events[0].lane = 'relese';
+    if (extra) draft.lanes.push(extra);
+    if (invalidDate) draft.events[1].at = '2026-02-30T10:05:00+08:00';
+    assert.throws(() => compileTimeline(draft, { template }), error => {
+      const diagnostic = error.archifyDiagnostics.find(item => item.code === 'timeline/unknown-lane');
+      assert.deepEqual(diagnostic.evidence.candidates, candidates);
+      assert.equal(diagnostic.evidence.verifiedLaneId, undefined);
+      assert.doesNotMatch(diagnostic.supportedFixes.join(' '), /set \/events\/0\/lane/);
+      return true;
+    });
+  }
+});
 
 function run(diagram, extra = []) {
   const directory = createScratchDirectory(path.join(os.tmpdir(), 'archify-timeline-'));

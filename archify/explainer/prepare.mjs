@@ -16,21 +16,48 @@ function fail(code, message, input, reason, example = 'Retry from the unchanged 
   throwDiagnosticError(message, [{ code: `explainer/${code}`, severity: 'error', message,
     subject: { input, line: 1, component: 'document' }, evidence: { reason, example }, supportedFixes: [example] }]);
 }
+export function assertExplainerSourceBudget(sourceText, inputPath) {
+  if (Buffer.byteLength(sourceText) > MAX_SOURCE_BYTES) fail('source-limit', 'Explainer draft exceeds the 16 MiB source budget.', inputPath, 'source-byte-limit',
+    'Reduce the draft below 16 MiB and use relative native diagram sources for large specifications.');
+}
+
+function replacementDiagnostic(entry, span) {
+  // Native schema diagnostics already use the replacement's source map.
+  if (!span || (entry.subject.input === span.sourcePath && entry.evidence?.assembledPath)) return entry;
+  const { startLine, endLine, firstLineColumnOffset = 0, sourcePath, pointerPrefix, panelId, format } = span;
+  const { path, line, column, panelId: subjectPanelId } = entry.subject;
+  if (subjectPanelId && panelId && subjectPanelId !== panelId) return entry;
+  const inPanel = path === pointerPrefix || path?.startsWith(`${pointerPrefix}/`);
+  if (path && path !== '/' && !inPanel) return entry;
+  const matchedPanel = inPanel || Boolean(subjectPanelId && subjectPanelId === panelId);
+  const inSpan = number => (matchedPanel || format !== 'json') && number >= startLine && number <= endLine;
+  if (!matchedPanel && !inSpan(line)) return entry;
+  return { ...entry,
+    subject: { ...entry.subject, input: sourcePath, line: Math.max(1, line - startLine + 1),
+      ...(inPanel ? { path: path.slice(pointerPrefix.length) || '/' } : {}),
+      ...(line === startLine && column ? { column: Math.max(1, column - firstLineColumnOffset) } : {}) },
+    ...(inPanel ? { evidence: { ...entry.evidence, assembledPath: path } } : {}),
+    supportedFixes: entry.supportedFixes.map(fix => fix.replace(/\bline (\d+)\b/gu, (mention, number) =>
+      inSpan(Number(number)) ? `line ${Number(number) - startLine + 1}` : mention)) };
+}
+
 export function parseValidatedExplainer(sourceText, options = {}) {
-  if (Buffer.byteLength(sourceText) > MAX_SOURCE_BYTES) fail('source-limit', 'Explainer draft exceeds the 16 MiB source budget.', options.inputPath, 'source-byte-limit', 'Reduce the draft below 16 MiB and use relative native diagram sources for large specifications.');
+  assertExplainerSourceBudget(sourceText, options.inputPath);
+  const locateDiagnostic = entry => replacementDiagnostic(entry, options.replacementSpan);
   const parsed = parseExplainer(sourceText, { inputPath: options.inputPath, output: options.output });
   if (!parsed.document || parsed.diagnostics.some(entry => entry.severity !== 'warning')) {
-    throwDiagnosticError('Explainer draft could not be parsed.', parsed.diagnostics);
+    throwDiagnosticError('Explainer draft could not be parsed.', parsed.diagnostics.map(locateDiagnostic));
   }
-  const validated = validateExplainer(parsed.document, { sourceMap: parsed.sourceMap, inputPath: options.inputPath, writingMode: options.writingMode });
-  if (!validated.ok) throwDiagnosticError('Explainer draft is invalid.', validated.diagnostics);
-  return { ...parsed, diagnostics: [...parsed.diagnostics, ...validated.diagnostics] };
+  const validated = validateExplainer(parsed.document, { sourceMap: parsed.sourceMap, inputPath: options.inputPath,
+    writingMode: options.writingMode, diagramOrigins: options.diagramOrigins });
+  if (!validated.ok) throwDiagnosticError('Explainer draft is invalid.', validated.diagnostics.map(locateDiagnostic));
+  return { ...parsed, diagnostics: [...parsed.diagnostics, ...validated.diagnostics].map(locateDiagnostic) };
 }
 
 // Discover declared inputs before reading their contents: failed preparation
 // must not overwrite the very JSON resource that made preparation fail.
 export function declaredExplainerInputPaths(sourceText, inputPath) {
-  if (Buffer.byteLength(sourceText) > MAX_SOURCE_BYTES) fail('source-limit', 'Explainer draft exceeds the 16 MiB source budget.', inputPath, 'source-byte-limit');
+  assertExplainerSourceBudget(sourceText, inputPath);
   const parsed = parseExplainer(sourceText, { inputPath });
   if (!parsed.document || parsed.diagnostics.some(entry => entry.severity !== 'warning')) throwDiagnosticError('Explainer inputs could not be inspected.', parsed.diagnostics);
   const inputs = [path.resolve(inputPath)];

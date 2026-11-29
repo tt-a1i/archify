@@ -2,9 +2,50 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {parseExplainer} from '../archify/explainer/parse.mjs';
 import {validateExplainer} from '../archify/explainer/validate.mjs';
+import {prepareExplainerDiagrams} from '../archify/explainer/diagrams.mjs';
 
 const draft = content => `# Cache choice {#cache-choice}\n\nRead the cache first on the request path.\n\n@source docs title="Fixture facts"\n\n## What follows? {#reasoning}\n\n${content}\n`;
 const parse = value => { const result=parseExplainer(value,{inputPath:'answer.md'}); assert.ok(result.document,JSON.stringify(result.diagnostics));return result; };
+
+test('native shorthand failures identify authored rows before and after locale recompilation', async () => {
+  const sequence = draft('@sequence id=trace\n| Client | API | Request |\n| API | Client | Reply | strange |');
+  const schema = parseExplainer(sequence, { inputPath: 'answer.md' }).diagnostics[0];
+  assert.equal(schema.evidence.native.code, 'schema/enum');
+  assert.deepEqual([schema.subject.input, schema.subject.path, schema.subject.line],
+    ['answer.md', '/panels/0/blocks/0', sequence.split('\n').findIndex(line => line.includes('strange')) + 1]);
+
+  const workflow = draft(`@workflow id=workflow
+| api | API | backend |
+| cache | Cache | database |
+| store | Store | database |
+| api > cache | Query |
+| api > store | Persist |
+| api > missing | Dispatch |
+
+@meta locale=en`);
+  const tree = draft('@tree id=tree\n| root | Root |\n| orders | Orders | root |\n| detail | Detail | ordrs |');
+  for (const [text, nativeCode, row] of [
+    [workflow, 'workflow/unknown-edge-endpoint', 'Dispatch'],
+    [tree, 'tree/missing-parent', 'ordrs'],
+  ]) {
+    const { document, sourceMap } = parse(text);
+    const before = JSON.stringify(document);
+    if (text === workflow) assert.match(document.panels[0].blocks[0].spec.lanes[1].label, /^Branch /);
+    await assert.rejects(prepareExplainerDiagrams(document, { sourcePath: 'answer.md', sourceMap }), error => {
+      const diagnostic = error.archifyDiagnostics.find(item => item.evidence.native.code === nativeCode);
+      assert.ok(diagnostic, JSON.stringify(error.archifyDiagnostics));
+      const rowLine = text.split('\n').findIndex(line => line.includes(row)) + 1;
+      assert.deepEqual([diagnostic.subject.input, diagnostic.subject.path, diagnostic.subject.line],
+        ['answer.md', '/panels/0/blocks/0', rowLine]);
+      assert.equal(diagnostic.evidence.verifiedRepair, undefined);
+      assert.match(diagnostic.supportedFixes[0], new RegExp(`line ${rowLine}\\b`));
+      assert.doesNotMatch(diagnostic.supportedFixes.join(' '), /(?:set|remove) \/|\/spec/);
+      if (text === tree) assert.equal(diagnostic.evidence.native.evidence.verifiedParentId, 'orders');
+      return true;
+    });
+    assert.equal(JSON.stringify(document), before);
+  }
+});
 
 test('explainer author families preserve literal values and normalize typed public data',()=>{
   const result=parse(draft(`A **direct** paragraph with [facts](source:docs).

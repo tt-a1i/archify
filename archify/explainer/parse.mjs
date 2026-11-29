@@ -232,9 +232,10 @@ export function parseExplainer(sourceText, { inputPath, output } = {}) {
           }
           if(rows.length&&a.spec===undefined&&a.source===undefined)try{
             const input=rows.map(r=>({cells:r.cells,line:r.line+1}));
-            const options={id:a.id||stable('diagram',`${panel?.id}\0${JSON.stringify(rows.map(r=>r.cells))}`),title:a.title||panel?.title||document.meta.title,line:at+1,quality:document.meta.quality_profile};
+            const options={id:a.id||stable('diagram',`${panel?.id}\0${JSON.stringify(rows.map(r=>r.cells))}`),title:a.title||panel?.title||document.meta.title,line:at+1,quality:document.meta.quality_profile,
+              sourcePath:inputPath,panelId:panel?.id,pointer:panel ? `/panels/${panelIndex}/blocks/${panel.blocks.length}` : '/'};
             block.spec=compileExplainerDiagram(block.diagramType,input,options);
-            if(block.diagramType==='workflow')workflowLocales.push({block,input,options,pointer:`/panels/${panelIndex}/blocks/${panel?.blocks.length}/spec`});
+            if(block.diagramType==='workflow')workflowLocales.push({block,input,options});
           }catch(error){const found=error.archifyDiagnostics||error.diagnostics;if(found?.length)diagnostics.push(...found);else fail(at+1,type,'The diagram shorthand could not compile.','@diagram sequence source=cache.sequence.json');}
           if(a.changes!==undefined)block.changes=csv(a.changes).map(value=>{const [target,change]=value.split(':');return{target,change};});break;
         }
@@ -308,9 +309,15 @@ export function parseExplainer(sourceText, { inputPath, output } = {}) {
     closePanel(sourceText.length);
     // Resolve workflow labels after metadata without changing the original compile
     // options or the automatic block ID already bound to the authored rows.
-    for(const {block,input,options,pointer} of workflowLocales)if(typeof document.meta.locale==='string'&&!document.meta.locale.startsWith('zh')){
-      block.spec=compileExplainerDiagram('workflow',input,{...options,locale:document.meta.locale});
-      if(sourceMap[pointer])map(pointer,block.spec,sourceMap[pointer]);
+    for(const {block,input,options} of workflowLocales)if(typeof document.meta.locale==='string'&&!document.meta.locale.startsWith('zh')){
+      const pointer=`${options.pointer}/spec`;
+      try {
+        block.spec=compileExplainerDiagram('workflow',input,{...options,locale:document.meta.locale});
+        if(sourceMap[pointer])map(pointer,block.spec,sourceMap[pointer]);
+      } catch(error) {
+        if(!error.archifyDiagnostics?.length)throw error;
+        diagnostics.push(...error.archifyDiagnostics);
+      }
     }
 
     if(!titleSeen)fail(1,'title','A document requires one # title.','# What should we choose?');

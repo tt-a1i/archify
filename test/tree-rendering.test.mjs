@@ -7,6 +7,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { compileTree } from '../archify/renderers/tree/render-tree.mjs';
+import { renderDiagramHtml } from '../archify/renderers/shared/cli.mjs';
+import { rendererFailure, withIsolatedDiagnosticRecording } from '../archify/renderers/shared/diagnostics.mjs';
+import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
+import { referenceCandidates } from '../archify/renderers/shared/reference-repair.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
@@ -15,6 +20,102 @@ const checker = path.join(skillRoot, 'scripts', 'check-render-output.mjs');
 const small = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'payment-platform.tree.json'), 'utf8'));
 const large = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'archify-repository.tree.json'), 'utf8'));
 const clone = (value) => JSON.parse(JSON.stringify(value));
+
+test('tree: a unique single-edit parent repair requires source confirmation and a passing scene', t => {
+  const draft = clone(small);
+  draft.nodes[4].parent = 'ordrs';
+  const validate = showcase(t, 'tree');
+  const diagnostic = failedDiagnostic(validate(draft), 'tree/missing-parent');
+  assert.equal(diagnostic.subject.path, '/nodes/4/parent');
+  assert.deepEqual(diagnostic.evidence.candidates, ['orders']);
+  assert.equal(diagnostic.evidence.verifiedParentId, 'orders');
+  assert.equal(diagnostic.supportedFixes[0], 'if "orders" is the intended parent in the source hierarchy, set /nodes/4/parent to "orders"');
+  assert.equal(draft.nodes[4].parent, 'ordrs');
+  draft.nodes[4].parent = diagnostic.evidence.verifiedParentId;
+  assert.deepEqual(draft, small);
+  assert.equal(validate(draft).ok, true);
+});
+
+test('tree: parent candidates exclude ties, transpositions, and invalid ancestor chains', () => {
+  const template = fs.readFileSync(path.join(skillRoot, 'assets/template.html'), 'utf8');
+  for (const [knownParent, extra, typo, candidates] of [
+    ['platform', [{ id: 'ordr', label: 'Order', parent: 'platform' }], 'ordrs', ['orders', 'ordr']],
+    ['platform', [], 'ordres', []],
+    ['create_order', [], 'ordrs', []],
+    ['undeclared', [], 'ordrs', []],
+    ['platform', [{ id: 'orders', label: 'Duplicate', parent: 'platform' }], 'ordrs', []],
+  ]) {
+    const draft = clone(small);
+    draft.nodes[1].parent = knownParent;
+    draft.nodes[4].parent = typo;
+    draft.nodes.push(...extra);
+    assert.throws(() => compileTree(draft, { template }), error => {
+      const diagnostic = error.archifyDiagnostics.find(item => item.subject.path === '/nodes/4/parent');
+      assert.deepEqual(diagnostic.evidence.candidates, candidates);
+      assert.equal(diagnostic.evidence.verifiedParentId, undefined);
+      assert.doesNotMatch(diagnostic.supportedFixes.join(' '), /(?:set|remove) \/nodes\/4\/parent/);
+      return true;
+    });
+  }
+});
+
+test('tree: scene probes reject showcase viewport overflow and isolate failures from the original diagnostic', () => {
+  const template = fs.readFileSync(path.join(skillRoot, 'assets/template.html'), 'utf8');
+  const draft = clone(small);
+  draft.meta.viewBox = [1100, 1000];
+  const svg = compileTree(draft).renderSvg();
+  const checked = checkRenderOutputHtml(renderDiagramHtml({ template, diagramType: 'tree', meta: draft.meta, svg }));
+  assert.equal(checked.ok, true);
+  assert.ok(checked.composition.metrics.viewportHeightIssues > 0);
+  draft.nodes[4].parent = 'ordrs';
+  for (const [qualityProfile, verified] of [['showcase', undefined], ['standard', 'orders']]) {
+    assert.throws(() => compileTree(draft, { template, qualityProfile }), error => {
+      assert.equal(error.archifyDiagnostics[0].evidence.verifiedParentId, verified);
+      return true;
+    });
+  }
+  draft.meta.viewBox = [220, 150];
+  const before = JSON.stringify(draft);
+  withIsolatedDiagnosticRecording(() => {
+    assert.throws(() => compileTree(draft, { template }), error => {
+      const { diagnostics } = rendererFailure(error);
+      assert.deepEqual(diagnostics.map(item => item.code), ['tree/missing-parent']);
+      assert.deepEqual(diagnostics[0].evidence.candidates, ['orders']);
+      assert.equal(diagnostics[0].evidence.verifiedParentId, undefined);
+      return true;
+    });
+  }, { capture: true });
+  assert.equal(JSON.stringify(draft), before);
+});
+
+test('tree: large invalid hierarchies report missing parents without searching for likely fixes', () => {
+  const draft = { ...small, nodes: [
+    { id: 'root', label: 'Root' },
+    ...Array.from({ length: 7999 }, (_, index) => ({ id: `child-${index}`, label: 'Child', parent: 'rot' })),
+  ] };
+  assert.throws(() => compileTree(draft), error => {
+    assert.equal(error.archifyDiagnostics.length, 7999);
+    for (const diagnostic of error.archifyDiagnostics) {
+      assert.equal(diagnostic.code, 'tree/missing-parent');
+      assert.deepEqual(diagnostic.evidence.candidates, []);
+    }
+    return true;
+  });
+});
+
+test('reference spelling matches scan declared IDs once for repeated missing references', () => {
+  const ids = new Set(['root', ...Array.from({ length: 190 }, (_, index) => `child-${index}`)]);
+  let scans = 0;
+  ids.keys = () => {
+    scans++;
+    return ids.values();
+  };
+  const candidates = referenceCandidates(ids, 191);
+  for (let index = 0; index < 190; index++) assert.deepEqual(candidates('rot'), ['root']);
+  assert.equal(scans, 1);
+  assert.deepEqual(referenceCandidates(ids, 201)('rot'), []);
+  assert.equal(scans, 1);
+});
 
 function run(diagram, extra = [], timeout) {
   const directory = createScratchDirectory(path.join(os.tmpdir(), 'archify-tree-'));

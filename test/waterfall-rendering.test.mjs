@@ -7,6 +7,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { compileWaterfall } from '../archify/renderers/waterfall/render-waterfall.mjs';
+import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
@@ -15,6 +17,48 @@ const checker = path.join(skillRoot, 'scripts', 'check-render-output.mjs');
 const small = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'checkout-request.waterfall.json'), 'utf8'));
 const large = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'example-rebuild.waterfall.json'), 'utf8'));
 const clone = (value) => JSON.parse(JSON.stringify(value));
+
+test('waterfall: verifies a single-edit parent while preserving trace timing and the visible legend', t => {
+  const draft = clone(small);
+  draft.spans[1].parent = 'requst';
+  const diagnostic = failedDiagnostic(showcase(t, 'waterfall')(draft), 'waterfall/missing-parent');
+  assert.equal(diagnostic.subject.path, '/spans/1/parent');
+  assert.deepEqual(diagnostic.evidence.candidates, ['request']);
+  assert.equal(diagnostic.evidence.verifiedParentId, 'request');
+  assert.equal(diagnostic.supportedFixes[0], 'if span "request" is the recorded parent in the trace, set /spans/1/parent to "request"');
+  assert.equal(draft.spans[1].parent, 'requst');
+  draft.spans[1].parent = diagnostic.evidence.verifiedParentId;
+  assert.deepEqual(draft, small);
+  const rendered = run(draft);
+  assert.equal(rendered.status, 0, rendered.stderr);
+  const html = fs.readFileSync(rendered.output, 'utf8');
+  assert.equal(checkRenderOutputHtml(html).ok, true);
+  assert.match(html, /data-legend=""/);
+});
+
+test('waterfall: a parent correction cannot introduce a cycle or certify conflicting recorded timing', () => {
+  const template = fs.readFileSync(path.join(skillRoot, 'assets/template.html'), 'utf8');
+  const draft = clone(small);
+  draft.spans[1].parent = 'requst';
+  draft.spans[0].parent = 'auth';
+  assert.throws(() => compileWaterfall(draft, { template }), error => {
+    const diagnostic = error.archifyDiagnostics.find(item => item.code === 'waterfall/missing-parent');
+    assert.deepEqual(diagnostic.evidence.candidates, []);
+    assert.equal(diagnostic.evidence.verifiedParentId, undefined);
+    return true;
+  });
+  delete draft.spans[0].parent;
+  draft.spans[0].duration = 42;
+  assert.throws(() => compileWaterfall(draft, { template }), error => {
+    const parent = error.archifyDiagnostics.find(item => item.code === 'waterfall/missing-parent');
+    const timing = error.archifyDiagnostics.find(item => item.code === 'waterfall/invalid-timing');
+    assert.deepEqual(parent.evidence.candidates, ['request']);
+    assert.equal(parent.evidence.verifiedParentId, undefined);
+    assert.match(timing.message, /disagree/);
+    assert.equal(timing.evidence.verifiedRepair, undefined);
+    return true;
+  });
+});
 
 function run(diagram, extra = []) {
   const directory = createScratchDirectory(path.join(os.tmpdir(), 'archify-waterfall-'));

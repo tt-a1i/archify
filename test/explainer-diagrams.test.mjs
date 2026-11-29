@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { SaxesParser } from 'saxes';
 import { parse } from 'parse5';
-import { compileExplainerDiagram, prepareExplainerDiagrams, validateExplainerDiagramTarget } from '../archify/explainer/diagrams.mjs';
+import { compileExplainerDiagram, inlineDiagramDiagnostic, prepareExplainerDiagrams, validateExplainerDiagramTarget } from '../archify/explainer/diagrams.mjs';
 import { parseExplainer } from '../archify/explainer/parse.mjs';
 import { renderExplainer } from '../archify/explainer/render.mjs';
 import { unpackPageBundle } from '../archify/explainer/page-bundle.mjs';
@@ -228,20 +228,239 @@ test('explainer diagrams: source containment rejects traversal, symlinks, mismat
     fs.writeFileSync(outside, JSON.stringify(compileExplainerDiagram('tree', ['root | Root'])));
     fs.symlinkSync(outside, path.join(baseDir, 'linked.json'));
     fs.mkdirSync(path.join(baseDir, 'sub')); fs.symlinkSync(baseDir, path.join(baseDir, 'sub', 'loop'));
-    const read = source => prepareExplainerDiagrams(documentOf([{ id: 'tree', type: 'diagram', diagramType: 'tree', source }]), { baseDir });
+    const sourcePath = path.join(baseDir, 'draft.md'), pointer = '/panels/0/blocks/0/source';
+    const read = (source, flat = false) => {
+      const blocks = [{ id: 'tree', type: 'diagram', diagramType: 'tree', source }];
+      return prepareExplainerDiagrams(flat ? { blocks } : documentOf(blocks), {
+        baseDir, sourcePath, sourceMap: { [flat ? '/blocks/0/source' : pointer]: { line: 17, column: 9 } },
+      });
+    };
+    const pointsToReference = diagnostic => {
+      assert.equal(diagnostic.subject.input, sourcePath);
+      assert.equal(diagnostic.subject.path, pointer);
+      assert.equal(diagnostic.subject.line, 17);
+      assert.equal(diagnostic.subject.column, 9);
+    };
     for (const source of ['../outside.json', outside, 'linked.json', 'sub/loop/linked.json', 'outside.txt']) {
       await assert.rejects(read(source), error => {
-        assert.match(error.archifyDiagnostics[0].code, /^explainer\/diagram-source-/); return true;
+        assert.match(error.archifyDiagnostics[0].code, /^explainer\/diagram-source-/);
+        pointsToReference(error.archifyDiagnostics[0]); return true;
       });
     }
     fs.writeFileSync(path.join(baseDir, 'invalid.json'), '{ "secret":');
     await assert.rejects(read('invalid.json'), error => {
       assert.equal(error.archifyDiagnostics[0].code, 'explainer/diagram-json');
+      pointsToReference(error.archifyDiagnostics[0]);
       assert.doesNotMatch(JSON.stringify(error.archifyDiagnostics), /secret/); return true;
     });
     fs.writeFileSync(path.join(baseDir, 'mismatch.json'), JSON.stringify({ diagram_type: 'sequence' }));
-    await assert.rejects(read('mismatch.json'), error => error.archifyDiagnostics[0].code === 'explainer/diagram-type-mismatch');
+    await assert.rejects(read('mismatch.json'), error => {
+      assert.equal(error.archifyDiagnostics[0].code, 'explainer/diagram-type-mismatch');
+      pointsToReference(error.archifyDiagnostics[0]); return true;
+    });
+    fs.writeFileSync(path.join(baseDir, 'native.json'), '{"schema_version":1,"diagram_type":"tree","meta":{"title":"Tree"}}');
+    await assert.rejects(read('native.json', true), error => {
+      const diagnostic = error.archifyDiagnostics.find(item => item.evidence.native.code === 'schema/required');
+      assert.equal(diagnostic.subject.input, path.join(baseDir, 'native.json'));
+      assert.equal(diagnostic.subject.path, '/');
+      assert.equal(diagnostic.subject.line, undefined);
+      assert.equal(diagnostic.subject.column, undefined);
+      assert.equal(Object.hasOwn(diagnostic.subject, 'panelId'), false);
+      assert.deepEqual(diagnostic.evidence.origin, { input: sourcePath, path: '/blocks/0/source', line: 17 });
+      return true;
+    });
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+});
+
+function applyNativeChanges(document, changes) {
+  const edited = structuredClone(document);
+  for (const { op, path: pointer, value } of changes) {
+    const keys = pointer.slice(1).split('/').map(key => key.replaceAll('~1', '/').replaceAll('~0', '~'));
+    const key = keys.pop(), owner = keys.reduce((item, part) => item[part], edited);
+    assert.equal(Object.hasOwn(owner, key), op !== 'add', pointer);
+    if (op === 'remove') delete owner[key];
+    else owner[key] = value;
+  }
+  return edited;
+}
+
+test('inline and external Explainer repairs target one editable document and pass on retry', async t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'explainer-verified-repairs-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const read = relative => JSON.parse(fs.readFileSync(new URL(relative, import.meta.url), 'utf8'));
+  const sequence = read('./fixtures/sequence-first-draft/scan-to-pay.sequence.json');
+  const stageNode = (id, stage, row) => ({ id, label: id, type: stage ? 'database' : 'backend', stage, row });
+  const dataflow = {
+    schema_version: 1, diagram_type: 'dataflow', meta: { title: 'Stage rows', output: 'stage.html' },
+    stages: [{ label: 'Sources' }, { label: 'Processing' }],
+    nodes: [stageNode('source', 0), stageNode('events', 0, 2), stageNode('audit', 0, 2),
+      stageNode('store', 1, 0), stageNode('archive', 1, 2), stageNode('history', 1, 2)],
+    flows: [{ from: 'source', to: 'store', label: 'Records' }],
+  };
+  const sourcePath = path.join(directory, 'page.json');
+  for (const [kind, spec, inputForm] of [
+    ['optional-boundary-component-placement', read('./fixtures/architecture-first-draft/queue-luna.architecture.json'), 'panel'],
+    ['optional-stage-row-placement', dataflow, 'panel'],
+    ['optional-vertical-schedule', sequence, 'flat'],
+    ['optional-vertical-schedule', sequence, 'external'],
+  ]) {
+    const external = inputForm === 'external', type = spec.diagram_type;
+    const childPath = path.join(directory, 'child.json');
+    const block = external ? { id: type, type: 'diagram', diagramType: type, source: 'child.json' } : blockOf(type, spec);
+    const document = inputForm === 'flat' ? { blocks: [block] } : documentOf([block]);
+    const blockPointer = inputForm === 'flat' ? '/blocks/0' : '/panels/0/blocks/0';
+    const prefix = external ? '' : `${blockPointer}/spec`;
+    const origin = { input: sourcePath, path: `${blockPointer}/source`, line: 21 };
+    const options = { baseDir: directory, sourcePath, sourceMap: { [blockPointer]: { line: 21, column: 5 } } };
+    const before = JSON.stringify(document), originalChild = JSON.stringify(spec);
+    if (external) fs.writeFileSync(childPath, originalChild);
+    let repair;
+    await assert.rejects(prepareExplainerDiagrams(document, options), error => {
+      const diagnostic = error.archifyDiagnostics.find(item => item.evidence.verifiedRepair?.kind === kind);
+      assert.ok(diagnostic, JSON.stringify(error.archifyDiagnostics));
+      const { subject, evidence, supportedFixes } = diagnostic;
+      const nativePath = evidence.native.subject?.path || '/';
+      assert.equal(subject.path, external ? nativePath : prefix + (nativePath === '/' ? '' : nativePath));
+      assert.equal(subject.input, external ? childPath : sourcePath);
+      assert.equal(subject.line, external ? undefined : 21);
+      assert.equal(subject.column, external ? undefined : 5);
+      if (external) assert.deepEqual(evidence.origin, origin);
+      repair = evidence.verifiedRepair;
+      const nativeRepair = evidence.native.evidence.verifiedRepair;
+      assert.notEqual(repair, nativeRepair);
+      assert.ok(repair.changes.length > 1);
+      assert.deepEqual(repair, { ...nativeRepair, changes: nativeRepair.changes.map(change => ({ ...change, path: prefix + change.path })) });
+      if (external) assert.deepEqual(supportedFixes, evidence.native.supportedFixes);
+      for (const change of repair.changes) assert.ok(supportedFixes.some(fix => fix.includes(change.path)), change.path);
+      if (type === 'architecture') {
+        const pathless = error.archifyDiagnostics.find(item => !item.evidence.native.subject?.path);
+        assert.ok(pathless, 'boundary fixture also emits a pathless native diagnostic');
+        assert.equal(pathless.subject.path, prefix);
+      }
+      return true;
+    });
+    assert.equal(JSON.stringify(document), before);
+    let edited = document;
+    if (external) {
+      assert.equal(fs.readFileSync(childPath, 'utf8'), originalChild);
+      fs.writeFileSync(childPath, JSON.stringify(applyNativeChanges(spec, repair.changes)));
+    } else edited = applyNativeChanges(document, repair.changes);
+    const prepared = await prepareExplainerDiagrams(edited, options);
+    assert.equal(prepared.diagrams[type].checks.check.ok, true);
+    const child = external ? fs.readFileSync(childPath, 'utf8') : JSON.stringify(inputForm === 'flat' ? edited.blocks[0].spec : edited.panels[0].blocks[0].spec);
+    assert.equal(Buffer.from(prepared.diagrams[type].specification.contentBase64, 'base64').toString(), child);
+  }
+});
+
+test('inline edit operands preserve escaped keys, quoted text, and URLs and exclude inherited fields', () => {
+  const prefix = '/panels/1/blocks/2/spec';
+  const original = { meta: { translations: { 'a~/b': 'Old' } } };
+  const rendered = { meta: { output: 'diagram.html', quality_profile: 'showcase', locale: 'en',
+    translations: { ...original.meta.translations, 'viewer.lens.title': 'Compare groups' } } };
+  const entry = { supportedFixes: [
+    'set /nodes/0/label to "https://example.com/nodes/0 and set /nodes/1/label to a/b"',
+    'if "api/v1, set /nodes/1/label" is recorded, set /nodes/0/label to "a/b" and remove /nodes/1/sublabel',
+    'Read https://example.com/nodes/0 and keep "/nodes/0" and api/v1 in the label.',
+  ], evidence: { verifiedRepair: { kind: 'example', scope: 'native', changes: [
+    { op: 'replace', path: '/', value: { label: 'https://example.com/nodes/0' } },
+    { op: 'replace', path: '/meta/translations/a~0~1b', value: 'a/b' },
+  ] } } };
+  const before = JSON.stringify(entry);
+  const diagnostic = inlineDiagramDiagnostic(entry, '/panels/1/blocks/2', original, rendered);
+  assert.equal(diagnostic.pointer, prefix);
+  assert.deepEqual(diagnostic.verifiedRepair.changes, [
+    { op: 'replace', path: prefix, value: { label: 'https://example.com/nodes/0' } },
+    { op: 'replace', path: `${prefix}/meta/translations/a~0~1b`, value: 'a/b' },
+  ]);
+  assert.deepEqual(diagnostic.supportedFixes, [
+    `set ${prefix}/nodes/0/label to "https://example.com/nodes/0 and set /nodes/1/label to a/b"`,
+    `if "api/v1, set /nodes/1/label" is recorded, set ${prefix}/nodes/0/label to "a/b" and remove ${prefix}/nodes/1/sublabel`,
+    entry.supportedFixes[2],
+  ]);
+  assert.equal(JSON.stringify(entry), before);
+  for (const path of ['/meta/output', '/meta/quality_profile', '/meta/locale', '/meta/translations/viewer.lens.title']) {
+    const synthetic = structuredClone(entry);
+    synthetic.evidence.verifiedRepair.changes.push({ op: 'remove', path });
+    synthetic.supportedFixes = [`remove ${path}`, `set /nodes/0/label to "a/b" and remove ${path}`];
+    const projected = inlineDiagramDiagnostic(synthetic, '/panels/1/blocks/2', original, rendered);
+    assert.equal(projected.verifiedRepair, undefined, path);
+    assert.deepEqual(projected.supportedFixes, [], path);
+  }
+});
+
+test('a compound Class endpoint suggestion can be applied to the Explainer and retried', async () => {
+  const spec = {
+    schema_version: 1, diagram_type: 'class', meta: { title: 'Invoice types' },
+    types: [
+      { id: 'invoice', kind: 'class', label: 'Invoice', pos: [80, 130] },
+      { id: 'store', kind: 'class', label: 'Store', pos: [420, 130] },
+    ],
+    relationships: [{ from: 'invoic', to: 'stor', kind: 'dependency' }],
+  };
+  const document = documentOf([blockOf('class', spec)]);
+  let edits;
+  await assert.rejects(prepareExplainerDiagrams(document), error => {
+    const issue = error.archifyDiagnostics.find(entry => entry.evidence.native?.code === 'class/unknown-endpoint');
+    assert.ok(issue, JSON.stringify(error.archifyDiagnostics));
+    const fix = issue.supportedFixes.find(instruction => instruction.includes(' and set '));
+    assert.ok(fix, JSON.stringify(issue));
+    edits = fix.split(' and ').map(clause => {
+      const [, path, value] = clause.match(/^set (\/panels\/0\/blocks\/0\/spec\/relationships\/0\/(?:from|to)) to (".*")$/u);
+      return { op: 'replace', path, value: JSON.parse(value) };
+    });
+    return true;
+  });
+  const repaired = await prepareExplainerDiagrams(applyNativeChanges(document, edits));
+  assert.deepEqual(repaired.diagrams.class.spec.relationships, [{ from: 'invoice', to: 'store', kind: 'dependency' }]);
+  assert.equal(repaired.diagrams.class.checks.check.ok, true);
+});
+
+test('long inline repairs direct authors to the Explainer receipt for the complete edit list', () => {
+  const changes = Array.from({ length: 9 }, (_, index) => ({ op: 'replace', path: `/messages/${index}/y`, value: 100 + index * 30 }));
+  for (const fix of [
+    'if message and region y coordinates are flexible, run validate sequence <input> --json and apply all changes in evidence.verifiedRepair together',
+    'If the listed positions, label anchors, and loop sides are flexible, run `validate architecture <input> --quality showcase --json` and apply the edits in evidence.verifiedRepair together',
+    'if node columns and row offsets are flexible, apply the complete optional-node-placement changes in evidence.verifiedRepair together',
+  ]) {
+    const issue = inlineDiagramDiagnostic({ supportedFixes: [fix], evidence: { verifiedRepair: { changes } } }, '/blocks/0', {});
+    assert.deepEqual(issue.verifiedRepair.changes, changes.map(change => ({ ...change, path: '/blocks/0/spec' + change.path })));
+    assert.match(issue.supportedFixes[0], /evidence\.verifiedRepair from this Explainer diagnostic receipt.*rerun Explainer validation or delivery/u);
+    assert.doesNotMatch(issue.supportedFixes[0], /validate (?:sequence|architecture)|optional-node-placement/u);
+  }
+});
+
+test('a long sequence schedule repair can be applied from the flat Explainer receipt', async () => {
+  const spec = JSON.parse(fs.readFileSync(new URL('./fixtures/sequence-first-draft/scan-to-pay.sequence.json', import.meta.url), 'utf8'));
+  const gap = 26;
+  const firstCrowdedY = spec.messages[5].y;
+  spec.messages.slice(6).forEach((message, index) => { message.y = firstCrowdedY + gap * (index + 1); });
+  const lastY = spec.messages.at(-1).y;
+  spec.messages.push(...Array.from({ length: 5 }, (_, index) =>
+    ({ id: `tail-${index}`, from: 'svc', to: 'pos', y: lastY + gap * (index + 1), label: 'Reply' })));
+  spec.segments[1].to = spec.messages.at(-1).y + 12;
+  const document = { blocks: [blockOf('sequence', spec)] };
+  let repair;
+  await assert.rejects(prepareExplainerDiagrams(document), error => {
+    const issue = error.archifyDiagnostics.find(entry => entry.evidence.verifiedRepair?.kind === 'optional-vertical-schedule');
+    assert.ok(issue, JSON.stringify(error.archifyDiagnostics));
+    repair = issue.evidence.verifiedRepair;
+    assert.ok(repair.changes.length > 8);
+    assert.match(issue.supportedFixes[0], /evidence\.verifiedRepair from this Explainer diagnostic receipt.*rerun Explainer validation or delivery/u);
+    assert.equal(Object.hasOwn(issue.subject, 'panelId'), false);
+    return true;
+  });
+  const retried = await prepareExplainerDiagrams(applyNativeChanges(document, repair.changes));
+  assert.equal(retried.diagrams.sequence.checks.check.ok, true);
+});
+
+test('diagram preparation reports invalid authored metadata before applying render overrides', async () => {
+  const spec = { schema_version: 1, diagram_type: 'tree', meta: { title: 'Hierarchy', output: 7 }, nodes: [{ id: 'root', label: 'Root' }] };
+  await assert.rejects(prepareExplainerDiagrams(documentOf([blockOf('tree', spec)])), error => {
+    const issue = error.archifyDiagnostics.find(entry => entry.code === 'explainer/diagram-schema');
+    assert.equal(issue?.subject.path, '/panels/0/blocks/0/spec/meta/output');
+    assert.deepEqual(issue?.supportedFixes, ['use "string" at /panels/0/blocks/0/spec/meta/output']);
+    return true;
+  });
 });
 
 test('explainer diagrams: short phased workflows form one row with phase labels; long ones wrap into lanes', () => {
@@ -448,6 +667,21 @@ test('automatic alternatives do not override explicit or subsequently edited nat
   edited.components[0].col = 99;
   await assert.rejects(prepareExplainerDiagrams(documentOf([blockOf('architecture',edited)])),
     error=>error.archifyDiagnostics?.length>0);
+});
+
+test('editing a compiled spec invalidates shorthand row locations', async () => {
+  for (const edited of [false, true]) {
+    const spec = compileExplainerDiagram('tree', edited ? ['root | Root'] : ['root | Root', 'child | Child | rot']);
+    if (edited) spec.nodes.unshift({ id: 'child', label: 'Child', parent: 'rot' });
+    await assert.rejects(prepareExplainerDiagrams(documentOf([blockOf('tree', spec)])), error => {
+      const issue = error.archifyDiagnostics.find(entry => entry.evidence.native?.code === 'tree/missing-parent');
+      const blockPointer = '/panels/0/blocks/0';
+      assert.equal(issue?.subject.path, edited ? `${blockPointer}/spec/nodes/0/parent` : blockPointer);
+      if (edited) assert.ok(issue.supportedFixes.every(fix => !fix.includes('shorthand on line')));
+      else assert.match(issue.supportedFixes[0], /shorthand on line 2/u);
+      return true;
+    });
+  }
 });
 
 test('automatic workflow branch labels follow locale without changing authored lanes or topology (#1082)',()=>{

@@ -114,7 +114,12 @@ test('restricted author draft panel patch preserves other authored text and stab
 test('panel patch applies explicit strict writing checks before publishing',t=>{
   const dir=temp(t),{artifact}=deliver(dir),replacement=path.join(dir,'replacement.json'),output=path.join(dir,'patched.html');fs.writeFileSync(output,'last good output');
   const next=fixture().panels[0];next.blocks[0].text='We will perform an analysis of each and every request.';fs.writeFileSync(replacement,JSON.stringify(next));
-  const strict=run(['patch','explainer',artifact,'first',replacement,output,'--writing','strict','--json']);assert.equal(strict.status,1);assert.ok(JSON.parse(strict.stdout).diagnostics.some(d=>d.code.startsWith('explainer/writing-')&&d.severity==='error'));assert.equal(fs.readFileSync(output,'utf8'),'last good output');
+  const strict=run(['patch','explainer',artifact,'first',replacement,output,'--writing','strict','--json']);
+  assert.equal(strict.status,1);
+  const issue=JSON.parse(strict.stdout).diagnostics.find(d=>d.code.startsWith('explainer/writing-')&&d.severity==='error');
+  assert.equal(issue?.subject.input,replacement);
+  assert.equal(issue.subject.line,1);
+  assert.equal(fs.readFileSync(output,'utf8'),'last good output');
   const off=run(['patch','explainer',artifact,'first',replacement,output,'--writing','off','--json']);assert.equal(off.status,0,off.stdout+off.stderr);assert.equal(read(output).writingMode,'off');
 });
 
@@ -150,6 +155,300 @@ test('panel patch quality override validates every native child from frozen inpu
   const check=run(['check',output,'--json','--require-provenance']);assert.equal(check.status,0,check.stdout+check.stderr);
 });
 
+test('change marks on a retained external diagram report the replacement block', async t => {
+  const dir = temp(t), doc = fixture(), source = 'tree.json';
+  const spec = compileExplainerDiagram('tree', ['root | Root']);
+  fs.writeFileSync(path.join(dir, source), JSON.stringify(spec));
+  const block = { id: 'native', type: 'diagram', diagramType: 'tree', source };
+  doc.panels[1].blocks.push(block);
+  const { artifact } = deliver(dir, doc);
+  const replacementPath = path.join(dir, 'replacement.json');
+  block.changes = [{ target: 'missing', change: 'modified' }];
+  const replacement = JSON.stringify(doc.panels[1], null, 2);
+  fs.writeFileSync(replacementPath, replacement);
+  const patch = () => preparePanelPatch({ artifactPath: artifact, panelId: 'second', replacementPath });
+  await assert.rejects(patch(), error => {
+    const issue = error.archifyDiagnostics.find(entry => entry.code === 'explainer/diagram-change-target');
+    assert.equal(issue?.subject.input, replacementPath);
+    assert.equal(issue.subject.path, '/blocks/1');
+    const idLine = replacement.split('\n').findIndex(line => line.includes('"id": "native"')) + 1;
+    assert.equal(issue.subject.line, idLine - 1);
+    assert.equal(issue.evidence.assembledPath, '/panels/1/blocks/1');
+    return true;
+  });
+  fs.writeFileSync(replacementPath, replacement.replace('"missing"', '"root"'));
+  assert.match((await patch()).bundle.preparedDiagrams.diagrams.native.svg, /data-explainer-change="modified"/u);
+});
+
+const sequenceFixture = new URL('./fixtures/sequence-first-draft/scan-to-pay.sequence.json', import.meta.url);
+
+function applyReplacements(document, changes) {
+  for (const { op, path: pointer, value } of changes) {
+    assert.equal(op, 'replace');
+    const keys = pointer.slice(1).split('/');
+    const key = keys.pop(), owner = keys.reduce((item, part) => item[part], document);
+    assert.ok(Object.hasOwn(owner, key), pointer);
+    owner[key] = value;
+  }
+}
+
+test('showcase patch keeps retained diagrams bound to the frozen source even when the live file is fixed', async t => {
+  const dir = temp(t), doc = fixture();
+  const source = 'second.sequence.json', child = path.join(dir, source);
+  fs.copyFileSync(sequenceFixture, child);
+  const panel = doc.panels[1];
+  panel.blocks.push({ id: 'native', type: 'diagram', diagramType: 'sequence', source });
+  const { artifact, input } = deliver(dir, doc);
+  const replacementPath = path.join(dir, 'replacement.json');
+  const replacement = structuredClone(panel);
+  replacement.blocks.unshift({ id: 'added-prose', type: 'prose', text: 'New prose comes before the frozen diagram.' });
+  const replacementText = JSON.stringify(replacement, null, 2);
+  fs.writeFileSync(replacementPath, replacementText);
+  const patch = () => preparePanelPatch({ artifactPath: artifact, panelId: panel.id, replacementPath, quality: 'showcase' });
+  const pointer = '/panels/1/blocks/1/source';
+  const originalLine = read(artifact).sourceMap[pointer].line;
+  const spec = JSON.parse(fs.readFileSync(child, 'utf8'));
+  const fixedSource = 'corrected.sequence.json';
+  fs.writeFileSync(path.join(dir, fixedSource), JSON.stringify(spec));
+  const changed = structuredClone(replacement);
+  changed.blocks[2].source = fixedSource;
+  fs.writeFileSync(replacementPath, JSON.stringify(changed));
+  let repair;
+  await assert.rejects(patch(), error => {
+    repair = error.archifyDiagnostics.find(entry => entry.evidence.verifiedRepair)?.evidence.verifiedRepair;
+    assert.equal(repair?.kind, 'optional-vertical-schedule');
+    return true;
+  });
+  applyReplacements(spec, repair.changes);
+  fs.writeFileSync(child, JSON.stringify(spec));
+  fs.writeFileSync(path.join(dir, fixedSource), JSON.stringify(spec));
+  fs.writeFileSync(replacementPath, replacementText);
+  for (const liveFileExists of [true, false]) {
+    if (!liveFileExists) fs.unlinkSync(child);
+    await assert.rejects(patch(), error => {
+      const d = error.archifyDiagnostics.find(entry => entry.evidence.native?.code === 'sequence/note-overlap');
+      assert.ok(d, JSON.stringify(error.archifyDiagnostics));
+      assert.deepEqual(d.evidence.origin, { input: replacementPath, path: '/blocks/2/source',
+        line: replacementText.split('\n').findIndex(row => row.includes('"source":')) + 1 });
+      assert.equal(d.evidence.assembledPath, '/panels/1/blocks/2/source');
+      assert.equal(d.subject.input, input);
+      assert.equal(d.subject.path, pointer);
+      assert.equal(d.subject.line, originalLine);
+      assert.deepEqual(d.evidence.retainedSource, { path: child, editable: false });
+      assert.equal(d.evidence.verifiedRepair, undefined);
+      assert.equal(d.evidence.native.evidence.verifiedRepair, undefined);
+      assert.deepEqual(d.evidence.native.supportedFixes, []);
+      assert.match(d.supportedFixes.join(' '), /replacement panel.*corrected source file/);
+      return true;
+    });
+  }
+  fs.writeFileSync(replacementPath, JSON.stringify(changed));
+  assert.equal((await patch()).bundle.preparedDiagrams.diagrams.native.checks.check.ok, true);
+});
+
+test('JSON replacement locates inline and external sequence repairs and accepts edits to the reported inputs', t => {
+  const dir = temp(t), doc = fixture();
+  doc.panels[1].blocks.push({ id: 'keep-text', type: 'prose', text: 'A second block precedes the diagram.' });
+  const { artifact, input } = deliver(dir, doc);
+  const original = fs.readFileSync(input, 'utf8');
+  const replacement = structuredClone(doc.panels[1]);
+  const replacementPath = path.join(dir, 'replacement.json');
+  const childPath = path.join(dir, 'child.json');
+  const output = path.join(dir, 'patched.html');
+  const patch = () => run(['patch', 'explainer', artifact, 'second', replacementPath, output, '--quality', 'showcase', '--json']);
+  replacement.blocks[2] = { id: 'native', type: 'diagram', diagramType: 'tree',
+    spec: { schema_version: 1, diagram_type: 'tree', meta: { title: 'Tree', output: 7 }, nodes: [{ id: 'root', label: 'Root' }] } };
+  const invalid = JSON.stringify(replacement, null, 2);
+  fs.writeFileSync(replacementPath, invalid);
+  const schemaRejection = patch();
+  assert.equal(schemaRejection.status, 1, schemaRejection.stdout + schemaRejection.stderr);
+  const schemaIssue = JSON.parse(schemaRejection.stdout).diagnostics.find(entry => entry.code === 'explainer/native-schema/type');
+  assert.equal(schemaIssue?.subject.input, replacementPath);
+  assert.equal(schemaIssue?.subject.path, '/blocks/2/spec/meta/output');
+  assert.equal(schemaIssue?.subject.line, invalid.split('\n').findIndex(row => row.includes('"output":')) + 1);
+  assert.equal(schemaIssue?.evidence.assembledPath, '/panels/1/blocks/2/spec/meta/output');
+  assert.deepEqual(schemaIssue?.supportedFixes, ['use "string" at /blocks/2/spec/meta/output']);
+  for (const external of [false, true]) {
+    const spec = JSON.parse(fs.readFileSync(sequenceFixture, 'utf8'));
+    const child = { id: 'native', type: 'diagram', diagramType: 'sequence', ...(external ? { source: 'child.json' } : { spec }) };
+    replacement.blocks[2] = child;
+    if (external) fs.writeFileSync(childPath, JSON.stringify(spec, null, 2));
+    const text = JSON.stringify(replacement, null, 2);
+    const line = text.split('\n').findIndex(row => row.includes(external ? '"source":' : '"note":')) + 1;
+    fs.writeFileSync(replacementPath, text);
+    const rejection = patch();
+    assert.equal(rejection.status, 1, rejection.stdout + rejection.stderr);
+    const d = JSON.parse(rejection.stdout).diagnostics.find(entry => entry.evidence.verifiedRepair?.kind === 'optional-vertical-schedule');
+    assert.ok(d, rejection.stdout);
+    const authoredPath = '/blocks/2/spec/messages/5/note';
+    assert.equal(d.subject.input, external ? childPath : replacementPath);
+    assert.equal(d.subject.path, external ? '/messages/5/note' : authoredPath);
+    assert.equal(d.subject.line, external ? undefined : line);
+    assert.equal(d.evidence.assembledPath, '/panels/1' + (external ? '/blocks/2/source' : authoredPath));
+    if (external) assert.deepEqual(d.evidence.origin, { input: replacementPath, path: '/blocks/2/source', line });
+    for (const { path } of d.evidence.verifiedRepair.changes) {
+      assert.ok(d.supportedFixes.some(fix => fix.includes(path)), path);
+    }
+    const edited = JSON.parse(fs.readFileSync(d.subject.input, 'utf8'));
+    applyReplacements(edited, d.evidence.verifiedRepair.changes);
+    fs.writeFileSync(d.subject.input, JSON.stringify(edited, null, 2));
+    const result = patch();
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(read(output).preparedDiagrams.diagrams.native.checks.check.ok, true);
+  }
+  assert.equal(fs.readFileSync(input, 'utf8'), original);
+});
+
+test('Markdown replacement locates inline JSON and shorthand on replacement lines and accepts both repairs', t => {
+  const dir = temp(t), input = path.join(dir, 'author.md'), artifact = path.join(dir, 'original.html');
+  const draft = '# What changes? {#patch-document}\n\nOne panel changes.\n\n## Why? {#first}\n\nOld paragraph.\n\n## What stays? {#second}\n\nKeep this paragraph.\n';
+  fs.writeFileSync(input, draft);
+  const delivery = run(['deliver', 'explainer', input, artifact, '--json']);
+  assert.equal(delivery.status, 0, delivery.stdout + delivery.stderr);
+  const replacementPath = path.join(dir, 'replacement.md'), output = path.join(dir, 'patched.html');
+  const patch = () => run(['patch', 'explainer', artifact, 'second', replacementPath, output, '--json']);
+  const spec = { schema_version: 1, diagram_type: 'tree', meta: { title: 'Hierarchy' },
+    nodes: [{ id: 'root', label: 'Root' }, { id: 'child', label: 'Child', parent: 'rot' }] };
+  const start = '## What stays? {#second}\n\nKeep this paragraph.\n\n';
+  for (const [directive, line, pointer, invalidParent] of [
+    [`@tree id=native spec='${JSON.stringify(spec)}'\n`, 5, '/blocks/1/spec/nodes/1/parent', 'rot'],
+    ['@tree id=native\n| root | Root |\n| child | Child | rot |\n', 7, '/blocks/1', 'rot'],
+    ['@tree id=native\n| root | Root |\n| child | Child | 0oops |\n', 7, '/blocks/1', '0oops'],
+  ]) {
+    const replacement = start + directive;
+    fs.writeFileSync(replacementPath, replacement);
+    const rejected = patch();
+    assert.equal(rejected.status, 1, rejected.stdout + rejected.stderr);
+    const d = JSON.parse(rejected.stdout).diagnostics.find(entry => entry.evidence.native?.code === 'tree/missing-parent' || entry.code === 'explainer/diagram-id');
+    assert.ok(d, rejected.stdout);
+    assert.equal(d.subject.input, replacementPath);
+    assert.equal(d.subject.path, pointer);
+    assert.equal(d.subject.line, line);
+    assert.equal(d.evidence.assembledPath, '/panels/1' + pointer);
+    const lines = replacement.split('\n');
+    lines[d.subject.line - 1] = lines[d.subject.line - 1].replace(invalidParent, 'root');
+    fs.writeFileSync(replacementPath, lines.join('\n'));
+    const retried = patch();
+    assert.equal(retried.status, 0, retried.stdout + retried.stderr);
+    assert.equal(read(output).preparedDiagrams.diagrams.native.spec.nodes[1].parent, 'root');
+  }
+  assert.equal(fs.readFileSync(input, 'utf8'), draft);
+});
+
+test('malformed Markdown directives report the replacement file and line', async t => {
+  const dir = temp(t), input = path.join(dir, 'author.md'), artifact = path.join(dir, 'original.html');
+  fs.writeFileSync(input, ['# How? {#page}', '', 'A short answer.', '', '## First? {#first}', '', 'First paragraph.', '',
+    '## Second? {#second}', '', 'Second paragraph.', ''].join('\r\n'));
+  const delivery = run(['deliver', 'explainer', input, artifact, '--json']);
+  assert.equal(delivery.status, 0, delivery.stdout + delivery.stderr);
+  const replacementPath = path.join(dir, 'replacement.md');
+  for (const [body, code, line, pointer] of [
+    ["@tree id=alpha spec='oops'", 'explainer/parse-diagram', 4, '/'],
+    ['@sequence id=alpha\r\n| Client | API | Request | typo |\r\n', 'explainer/diagram-schema', 5, '/blocks/0'],
+  ]) {
+    fs.writeFileSync(replacementPath, '\r\n## Second? {#second}\r\n\r\n' + body);
+    await assert.rejects(preparePanelPatch({ artifactPath: artifact, panelId: 'second', replacementPath }), error => {
+      const issue = error.archifyDiagnostics.find(entry => entry.code === code);
+      assert.equal(issue?.subject.input, replacementPath);
+      assert.equal(issue.subject.line, line);
+      assert.equal(issue.subject.path, pointer);
+      if (pointer !== '/') assert.match(issue.supportedFixes[0], /shorthand on line 5,/u);
+      return true;
+    });
+  }
+});
+
+test('panel patch enforces the assembled UTF-8 budget before parsing the replacement', async t => {
+  const dir = temp(t), doc = fixture(), { artifact } = deliver(dir, doc);
+  const replacementPath = path.join(dir, 'replacement.json');
+  const panel = doc.panels[1];
+  const budget = 16 * 1024 * 1024;
+  const overhead = Buffer.byteLength(JSON.stringify(panel)) - Buffer.byteLength(panel.blocks[0].text);
+  panel.blocks[0].text = 'é'.repeat(Math.floor((budget - overhead) / 2));
+  const replacement = JSON.stringify(panel);
+  fs.writeFileSync(replacementPath, replacement);
+  const parse = t.mock.method(JSON, 'parse');
+  await assert.rejects(preparePanelPatch({ artifactPath: artifact, panelId: 'second', replacementPath }), error =>
+    error.archifyDiagnostics?.[0]?.code === 'explainer/source-limit');
+  assert.ok(!parse.mock.calls.some(call => call.arguments[0] === replacement), 'The over-budget replacement was parsed');
+});
+
+test('showcase failure in an untouched inline panel points to its original draft line', async t => {
+  const dir = temp(t), doc = fixture();
+  const spec = JSON.parse(fs.readFileSync(sequenceFixture, 'utf8'));
+  doc.panels[1].blocks.push({ id: 'native', type: 'diagram', diagramType: 'sequence', spec });
+  const { artifact, input } = deliver(dir, doc);
+  const replacementPath = path.join(dir, 'replacement.json');
+  fs.writeFileSync(replacementPath, JSON.stringify(doc.panels[0]));
+  await assert.rejects(preparePanelPatch({ artifactPath: artifact, panelId: 'first', replacementPath, quality: 'showcase' }), error => {
+    const d = error.archifyDiagnostics.find(entry => entry.evidence.native?.code === 'sequence/note-overlap');
+    const pointer = '/panels/1/blocks/1/spec/messages/5/note';
+    assert.ok(d, JSON.stringify(error.archifyDiagnostics));
+    assert.equal(d.subject.input, input);
+    assert.equal(d.subject.path, pointer);
+    assert.equal(d.subject.line, read(artifact).sourceMap[pointer].line);
+    return true;
+  });
+});
+
+test('successive patches report an untouched diagram against the embedded panel snapshot', async t => {
+  const dir = temp(t), doc = fixture(), { artifact, input } = deliver(dir, doc);
+  const replacementPath = path.join(dir, 'replacement.json'), artifactPath = path.join(dir, 'patched.html');
+  doc.panels[1].blocks.push({ id: 'native', type: 'diagram', diagramType: 'sequence',
+    spec: JSON.parse(fs.readFileSync(sequenceFixture, 'utf8')) });
+  fs.writeFileSync(replacementPath, JSON.stringify(doc.panels[1], null, 2));
+  const patched = run(['patch', 'explainer', artifact, 'second', replacementPath, artifactPath, '--json']);
+  assert.equal(patched.status, 0, patched.stdout + patched.stderr);
+  fs.writeFileSync(replacementPath, JSON.stringify(doc.panels[0]));
+  for (const draftExists of [true, false]) {
+    if (!draftExists) fs.unlinkSync(input);
+    await assert.rejects(preparePanelPatch({ artifactPath, panelId: 'first', replacementPath, quality: 'showcase' }), error => {
+      const issue = error.archifyDiagnostics.find(entry => entry.evidence.native?.code === 'sequence/note-overlap');
+      assert.deepEqual(issue?.subject, { component: 'diagram', panelId: 'second', input: artifactPath,
+        path: '/panels/1/blocks/1/spec/messages/5/note' });
+      assert.deepEqual(issue.evidence.frozenPanel, { artifact: artifactPath, panelId: 'second' });
+      assert.equal(issue.evidence.verifiedRepair, undefined);
+      assert.equal(issue.evidence.native.evidence.verifiedRepair, undefined);
+      assert.deepEqual(issue.evidence.native.supportedFixes, []);
+      assert.match(issue.supportedFixes.join(' '), /panel "second".*archify patch explainer.*rebuild/i);
+      return true;
+    });
+  }
+
+  const externalChild = path.join(dir, 'child.sequence.json');
+  fs.writeFileSync(externalChild, fs.readFileSync(sequenceFixture, 'utf8'));
+  const externalPanel = { ...fixture().panels[1], blocks: [{ id: 'ext', type: 'diagram', diagramType: 'sequence', source: 'child.sequence.json' }] };
+  fs.writeFileSync(replacementPath, JSON.stringify(externalPanel));
+  const extPatched = path.join(dir, 'ext-patched.html');
+  assert.equal(run(['patch', 'explainer', artifact, 'second', replacementPath, extPatched, '--json']).status, 0);
+  fs.writeFileSync(replacementPath, JSON.stringify(fixture().panels[0]));
+  await assert.rejects(preparePanelPatch({ artifactPath: extPatched, panelId: 'first', replacementPath, quality: 'showcase' }), error => {
+    const issue = error.archifyDiagnostics.find(entry => entry.evidence.native?.code === 'sequence/note-overlap');
+    assert.equal(issue?.subject.path, '/panels/1/blocks/0/source');
+    assert.equal(issue?.subject.input, extPatched);
+    return true;
+  });
+
+  const minified = fixture();
+  minified.panels[0].blocks[0].text = 'We will perform an analysis of each and every request.';
+  const minInput = path.join(dir, 'minified.json'), minArtifact = path.join(dir, 'minified.html');
+  fs.writeFileSync(minInput, JSON.stringify(minified));
+  assert.equal(run(['deliver', 'explainer', minInput, minArtifact, '--writing', 'off', '--json']).status, 0);
+  fs.writeFileSync(replacementPath, JSON.stringify(minified.panels[1]));
+  await assert.rejects(preparePanelPatch({ artifactPath: minArtifact, panelId: 'second', replacementPath, writingMode: 'strict' }), error => {
+    const writing = error.archifyDiagnostics.find(entry => entry.code.startsWith('explainer/writing-'));
+    assert.equal(writing?.subject.panelId, 'first');
+    assert.equal(writing?.subject.input, minInput);
+    return true;
+  });
+
+  fs.writeFileSync(replacementPath, '{\n  "id": "second",\n  "title": "Missing brace"');
+  await assert.rejects(preparePanelPatch({ artifactPath: minArtifact, panelId: 'second', replacementPath }), error => {
+    assert.equal(error.archifyDiagnostics[0]?.subject.input, replacementPath);
+    assert.equal(error.archifyDiagnostics[0]?.subject.line, 3);
+    return true;
+  });
+});
 
 test('panel patch across directories retains resource origins for subsequent edits',t=>{
   const dir=fs.realpathSync(temp(t)),source=path.join(dir,'source'),out=path.join(dir,'out'),moved=path.join(dir,'moved','deep');

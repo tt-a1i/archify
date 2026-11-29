@@ -47,6 +47,40 @@ test('native collection errors stay structured before resolving forward node ref
   }
 });
 
+test('inline schema diagnostics use authored positions for the spec root and its leaves', () => {
+  const document = base();
+  const spec = { schema_version: 1, diagram_type: 'tree', meta: { title: 'Hierarchy', output: 7 },
+    nodes: [{ id: 'root', label: 7 }] };
+  blocks(document).push({ id: 'tree', type: 'diagram', diagramType: 'tree', spec });
+  const prefix = '/panels/0/blocks/1/spec';
+  const leaf = `${prefix}/nodes/0/label`;
+  const json = JSON.stringify(document, null, 2);
+  const markdown = `# Page\n\nAnswer.\n\n## Why?\n\nA paragraph.\n\n@tree id=tree spec='${JSON.stringify(spec)}'\n`;
+  for (const [source, inputPath] of [[json, 'page.json'], [markdown, 'page.md']]) {
+    const parsed = parseExplainer(source, { inputPath });
+    assert.ok(parsed.document, JSON.stringify(parsed.diagnostics));
+    const before = JSON.stringify(parsed.document);
+    const { diagnostics } = validateExplainer(parsed.document, { inputPath, sourceMap: parsed.sourceMap });
+    const issue = diagnostics.find(item => item.code === 'explainer/native-schema/type' && item.subject.path === leaf);
+    assert.ok(issue, JSON.stringify(diagnostics));
+    assert.equal(issue.subject.input, inputPath);
+    assert.equal(issue.subject.line, parsed.sourceMap[leaf].line);
+    assert.equal(issue.evidence.native.subject.path, '/nodes/0/label');
+    assert.deepEqual(issue.supportedFixes, [`use "string" at ${leaf}`]);
+    const outputPath = `${prefix}/meta/output`;
+    const output = diagnostics.find(item => item.code === 'explainer/native-schema/type' && item.subject.path === outputPath);
+    assert.equal(output?.subject.line, parsed.sourceMap[outputPath].line);
+    assert.deepEqual(output?.supportedFixes, [`use "string" at ${outputPath}`]);
+    assert.equal(JSON.stringify(parsed.document), before);
+  }
+  delete spec.nodes;
+  const parsed = parseExplainer(JSON.stringify(document, null, 2));
+  const root = validateExplainer(parsed.document, { sourceMap: parsed.sourceMap }).diagnostics
+    .find(item => item.code === 'explainer/native-schema/required');
+  assert.equal(root.subject.path, prefix);
+  assert.equal(root.subject.line, parsed.sourceMap[prefix].line);
+});
+
 test('writing warnings are configurable and literal code is excluded from prose rules',()=>{
   const d=base();blocks(d)[0].text='进行检查，大量请求。';const warn=validateExplainer(d);assert.equal(warn.ok,true);assert.ok(warn.diagnostics.some(entry=>entry.code==='explainer/writing-light-verb'));assert.equal(validateExplainer(d,{writingMode:'strict'}).ok,false);assert.deepEqual(validateExplainer(d,{writingMode:'off'}).diagnostics,[]);blocks(d)[0].text='`进行检查，大量请求。`';assert.deepEqual(validateExplainer(d).diagnostics,[]);
 });
