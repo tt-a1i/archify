@@ -207,6 +207,36 @@ test('pinned review marks new drift inconclusive when a skipped symlink changes 
 });
 
 
+test('pinned review treats a removed package manifest symlink outside the edge as inconclusive', t => {
+  const f = driftFixture(t);
+  const git = (...args) => {
+    const result = spawnSync('git', ['-C', f.repo, ...args], { encoding: 'utf8', windowsHide: true });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  const target = path.join(f.dir, 'manifest-link');
+  fs.writeFileSync(target, '../db/manifest.json');
+  const oid = git('hash-object', '-w', target);
+  git('reset', '--hard', f.base);
+  f.write('src/db/manifest.json', JSON.stringify({ main: '../db/module.ts' }));
+  f.write('src/ui/index.ts', 'export const ui = 4;\n');
+  f.write('src/app/main.ts', "import '../ui';\n");
+  git('add', 'src/app/main.ts', 'src/db/manifest.json', 'src/ui/index.ts');
+  git('update-index', '--add', '--cacheinfo', '120000', oid, 'src/ui/package.json');
+  git('commit', '-qm', 'base package manifest symlink');
+  const base = git('rev-parse', 'HEAD');
+  f.write('src/app/main.ts', "import '../db/module.js';\n");
+  git('add', 'src/app/main.ts');
+  git('update-index', '--force-remove', 'src/ui/package.json');
+  git('commit', '-qm', 'head direct dependency');
+
+  const { p, result } = f.analyze({ b: base, h: git('rev-parse', 'HEAD') });
+  assert.equal(p.status, 0, p.stdout + p.stderr);
+  const edge = result.edges.find(item => item.from === 'app' && item.to === 'db');
+  assert.equal(edge?.state, 'inconclusive');
+  assert.ok(edge.reasons.includes('skipped-tree-entries-changed'));
+});
+
 test('pinned diagram delivery disables updates without an ambient offline flag', t => {
   const f = driftFixture(t);
   const cli = fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url));

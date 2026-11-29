@@ -106,6 +106,10 @@ export function compareArchitectureDrift({ base, head, ir, map, pins, inputs, lo
   const changedOmissions = [...new Set([...left.omitted.keys(), ...right.omitted.keys()])].filter(file => left.omitted.get(file) !== right.omitted.get(file));
   // Files read for resolution can differ naturally as imports move. A
   // different value for a shared resolution input makes absence ambiguous.
+  // Omitted manifests and configs can affect imports across component boundaries.
+  const resolutionOmitted = changedOmissions.some(file =>
+    ['package.json', 'tsconfig.json', 'jsconfig.json'].includes(path.posix.basename(file)) ||
+    base.resolutionInputs.has(file) || head.resolutionInputs.has(file));
   const resolutionChanged = [...base.resolutionInputs].some(([file, digest]) =>
     head.resolutionInputs.has(file) && head.resolutionInputs.get(file) !== digest);
   const adapterChanged = base.facts.repository.adapter !== head.facts.repository.adapter ||
@@ -122,7 +126,7 @@ export function compareArchitectureDrift({ base, head, ir, map, pins, inputs, lo
       if ([left, right].some(side => side.ambiguity.some(m => m.components.includes(from) || m.components.includes(to)))) reasons.push('ambiguous-ownership');
       if ([left, right].some(side => !side.components.has(from) || !side.components.has(to))) reasons.push('component-not-mapped-on-both-sides');
       if (differs(left.unresolved.get(from), right.unresolved.get(from))) reasons.push('unresolved-imports-changed');
-      if (changedOmissions.some(file => {
+      if (resolutionOmitted || changedOmissions.some(file => {
         const owners = [left.omitted.has(file) ? left.omittedOwner(file) : null, right.omitted.has(file) ? right.omittedOwner(file) : null].filter(Boolean);
         const known = (!left.omitted.has(file) || left.omittedOwner(file)) && (!right.omitted.has(file) || right.omittedOwner(file));
         return !known || owners.includes(from) || owners.includes(to) || (left.unresolved.get(from)?.size || 0) > 0 || (right.unresolved.get(from)?.size || 0) > 0;

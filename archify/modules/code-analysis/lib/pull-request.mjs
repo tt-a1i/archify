@@ -159,7 +159,7 @@ async function validateLocalObjectsAndScope(root, local, scope) {
     if (type !== 'commit') fail('pr/commit-invalid', 'A pinned object must be a commit.', { subject: { side }, evidence: { commit, type } });
   }
   if (scope !== '.') {
-    const entries = await Promise.all(Object.entries(local).map(async ([side, sha]) => {
+    const listings = await Promise.allSettled(Object.entries(local).map(async ([side, sha]) => {
       try { return await git(root, ['ls-tree', '-rz', '--full-tree', sha, '--', `${scope}/`], readOptions); }
       catch (error) {
         if (error.diagnostics?.[0]?.code !== 'pr/git-failed') throw error;
@@ -168,6 +168,11 @@ async function validateLocalObjectsAndScope(root, local, scope) {
         });
       }
     }));
+    // Report the first missing side in base/head order, regardless of Git process timing.
+    const entries = listings.map(listing => {
+      if (listing.status === 'rejected') throw listing.reason;
+      return listing.value;
+    });
     if (entries.every(entry => !entry.length)) fail('pr/scope-invalid', 'The analysis scope has no entries in either pinned commit.', { subject: { scope }, evidence: { scope }, supportedFixes: ['choose a directory present in at least one pinned commit, or use --scope . for the repository root'] });
     return Object.fromEntries(Object.keys(local).map((side, index) => [side, entries[index]]));
   }

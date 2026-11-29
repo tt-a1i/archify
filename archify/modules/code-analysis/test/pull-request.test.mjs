@@ -179,11 +179,14 @@ test('scoped pinned preflight identifies a missing tree and gives root recovery 
   git(f.root, ['config', 'uploadpack.allowFilter', 'true']);
   const partial = path.join(f.dir, 'treeless');
   git(f.dir, ['clone', '--no-checkout', '--no-local', '--filter=tree:0', pathToFileURL(f.root).href, partial]);
-  const tree = git(f.root, ['rev-parse', f.base + '^{tree}']);
-  assert.throws(() => git(partial, ['cat-file', '-e', tree]), 'precondition: base tree is missing');
+  const baseTree = git(f.root, ['rev-parse', f.base + '^{tree}']);
+  const headTree = git(f.root, ['rev-parse', f.head + '^{tree}']);
+  assert.throws(() => git(partial, ['cat-file', '-e', baseTree]), 'precondition: base tree is missing');
+  assert.throws(() => git(partial, ['cat-file', '-e', headTree]), 'precondition: head tree is missing');
   await assert.rejects(resolveLocalPullRequest(partial, f.base, f.head, 'src'),
     error => error.diagnostics?.some(d => d.code === 'pr/local-object-missing' && d.subject.side === 'base' && d.evidence.commit === f.base && d.supportedFixes.length));
-  assert.throws(() => git(partial, ['cat-file', '-e', tree]), 'preflight must not fetch the tree');
+  assert.throws(() => git(partial, ['cat-file', '-e', baseTree]), 'preflight must not fetch the base tree');
+  assert.throws(() => git(partial, ['cat-file', '-e', headTree]), 'preflight must not fetch the head tree');
 });
 
 test('scoped local preparation reuses each preflight tree listing', async t => {
