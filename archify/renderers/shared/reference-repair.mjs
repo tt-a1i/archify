@@ -227,6 +227,21 @@ export function addVerifiedSceneRepair(diagram, diagnostics, { kind, changes, co
   }
 }
 
+export function addFixedLegendRepair(diagram, diagnostic, { height }, verifyChanges) {
+  const [width, oldHeight] = diagram.meta.viewBox;
+  const resize = [{ op: 'replace', path: '/meta/viewBox', value: [width, height] }];
+  if (Number.isFinite(height) && height > oldHeight && verifyChanges(resize)) {
+    addVerifiedSceneRepair(diagram, [diagnostic], {
+      kind: 'optional-viewbox-size', changes: resize, condition: 'If the canvas can grow, ',
+    });
+    return;
+  }
+  const remove = [{ op: 'remove', path: '/meta/viewBox' }];
+  if (verifyChanges(remove)) addVerifiedSceneRepair(diagram, [diagnostic], {
+    kind: 'optional-viewbox-removal', changes: remove, condition: 'If the canvas dimensions can change, ',
+  });
+}
+
 const endpointSides = new Set(['top', 'bottom', 'left', 'right']);
 
 function replacementSide({ from, to, authoredField }) {

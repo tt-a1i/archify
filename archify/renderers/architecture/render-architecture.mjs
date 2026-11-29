@@ -3595,7 +3595,7 @@ function compileArchitecture(arch, { discoverFixes = true } = {}) {
     return problems;
   }
 
-  function renderLegend() {
+  function renderLegend(onFixedLegendFailure) {
     const obstacles = relationshipLegendObstacles(arch.connections, {
       pointsFor: (connection) => pathFor(connection).points,
       labelRectFor: connectionLabelBox,
@@ -3623,13 +3623,14 @@ function compileArchitecture(arch, { discoverFixes = true } = {}) {
         ...architectureLegendLayout(composition, obstacles),
         fixedMinimumTextPx: arch.meta?.viewBox && !reflowAutoPositions ? minimumArchitectureSourceTextPx(composition) : undefined,
         verifyFixedHeight,
+        onFixedLegendFailure,
       },
       renderSwatch: (entry) => renderChangeLegendSwatch(entry)
         || `<rect x="${entry.x}" y="${entry.baseline - 9}" width="16" height="10" rx="2.5" class="${componentFill[entry.kind] || 'c-external'}" stroke-width="1"/>`,
     });
   }
 
-  function renderSvg() {
+  function renderSvg(onFixedLegendFailure) {
     const markerDefinitions = [changeMarkerDefinitions(changeReview)];
     const paths = connections.map((conn, index) =>
       renderConnectionPath(conn, index, connectionMarker(conn, index, markerDefinitions)));
@@ -3670,7 +3671,7 @@ ${asArray(arch.connections).map(renderConnectionLabel).join('\n')}
 ${boundaries.map(renderBoundaryLabel).join('\n\n')}
 
         <!-- Legend -->
-${renderLegend()}
+${renderLegend(onFixedLegendFailure)}
       </svg>`;
   }
 
@@ -4201,19 +4202,12 @@ function addDirectLabelGapRepair(errors, options) {
   });
 }
 
-function addFixedLegendHeightRepair(errors, options) {
-  if (errors.length !== 1 || !Array.isArray(arch.meta?.viewBox)) return;
-  const [diagnostic] = errors;
-  if (diagnostic.code !== 'legend/vertical-overflow' && diagnostic.code !== 'legend/content-overlap') return;
+function addFixedLegendHeightRepair(diagnostic, { height, offersHeight }, options) {
   const [width, oldHeight] = arch.meta.viewBox;
-  const prefix = `If the canvas height can change, set /meta/viewBox to [${width}, `;
-  const proposed = diagnostic.supportedFixes.find(fix => fix.startsWith(prefix));
-  if (!proposed) return;
-  const height = Number(proposed.slice(prefix.length, proposed.indexOf(']', prefix.length)));
-  if (!Number.isFinite(height) || height <= oldHeight) return;
+  if (!offersHeight || !Number.isFinite(height) || height <= oldHeight) return;
   const changes = [{ op: 'replace', path: '/meta/viewBox', value: [width, height] }];
   if (!verifyGeometryRepair(changes, { ...options, hasVisibleLegend: true })) return;
-  addVerifiedSceneRepair(arch, errors, {
+  addVerifiedSceneRepair(arch, [diagnostic], {
     kind: 'optional-viewbox-size', changes, condition: 'If the canvas can grow, ',
   });
 }
@@ -4393,13 +4387,15 @@ function validateWithRepairs() {
     template, sourceEvidence, qualityProfile: process.env.ARCHIFY_QUALITY_PROFILE || arch.meta?.quality_profile,
     hasVisibleLegend: compiled.hasVisibleLegend(), baselineLabelGeometry: compiled.referenceLabelGeometry,
   });
+  const repairLegend = sceneDiscovery ? (diagnostic, measured) =>
+    addFixedLegendHeightRepair(diagnostic, measured, repairOptions()) : undefined;
   const validate = () => {
     compiled.validateArchitecture(undefined, undefined, {
       repairReferences: addReferenceRepairs,
       repairOverlaps: overlapDiscovery ? (errors, moves) => addJointOverlapRepair(errors, moves, repairOptions()) : undefined,
     });
-    if (!layoutJsonMode) return renderSvg();
-    if (Array.isArray(arch.meta?.viewBox) && arch.meta.legend !== undefined) compiled.renderLegend();
+    if (!layoutJsonMode) return renderSvg(repairLegend);
+    if (Array.isArray(arch.meta?.viewBox) && arch.meta.legend !== undefined) compiled.renderLegend(repairLegend);
   };
   if (!legacyDiscovery && !sceneDiscovery) return validate();
   try {
@@ -4416,7 +4412,6 @@ function validateWithRepairs() {
       addComponentBoundsRepair(error.archifyDiagnostics, options);
       const errors = error.archifyDiagnostics.filter(({ severity }) => severity === 'error');
       addDirectLabelGapRepair(errors, options);
-      addFixedLegendHeightRepair(errors, options);
     }
     for (const diagnostic of error.archifyDiagnostics ?? []) recordDiagnostic(diagnostic);
     throw error;

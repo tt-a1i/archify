@@ -12,7 +12,7 @@ import {
   writeDiagram,
 } from '../shared/cli.mjs';
 import { duplicateDeclarationDiagnostics, throwDiagnosticProblems, withDiagnosticRecordingSuppressed, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
-import { addReferenceBundles, addVerifiedSceneRepair, applyRepairChanges, oneEditAway, referenceProbe } from '../shared/reference-repair.mjs';
+import { addFixedLegendRepair, addReferenceBundles, addVerifiedSceneRepair, applyRepairChanges, oneEditAway, referenceProbe } from '../shared/reference-repair.mjs';
 import { svgPathIsOrthogonal } from '../shared/svg-path-analysis.mjs';
 import {
   meetsDesktopReadabilityFloor,
@@ -1632,6 +1632,10 @@ function compileErd(er, { discoverFixes = true } = {}) {
     return crowded;
   }
 
+  function withinSceneRepairBudget({ measuredEntities }) {
+    return measuredEntities.length <= 24 && relationships.length <= 48;
+  }
+
   function validateEr(plan, scene, {
     probe = false, discoverFixes: offerFixes = discoverFixes && !probe,
     rejectCrossings = probe, resizedEntityId, geometryConflicts,
@@ -1657,8 +1661,7 @@ function compileErd(er, { discoverFixes = true } = {}) {
     const duplicates = duplicateDeclarationDiagnostics('erd', 'entities', asArray(er.entities),
       id => `Entity ids must be unique; "${id}" is declared twice.`);
     const finiteEntityGeometry = [...entities.values()].every(({ x, y, width, height }) => isFinitePoint(x, y, width, height));
-    const canProbe = offerFixes && finiteEntityGeometry
-      && measuredEntities.length <= 24 && relationships.length <= 48;
+    const canProbe = offerFixes && finiteEntityGeometry && withinSceneRepairBudget(scene);
     const crowdedPorts = crowdedMarkerPorts(plan, entities);
     const entityIndices = new Map(measuredEntities.map(({ id }, index) => [id, index]));
     const widthRepairs = new Map();
@@ -2056,11 +2059,6 @@ function compileErd(er, { discoverFixes = true } = {}) {
       return problems.length === 0 && overflow.length === 0;
     }
     if (problems.length) {
-      let baselineGeometry;
-      const sceneProbe = includeExactResult => referenceProbe(er, 'relationships', (diagram, options) => {
-        const candidate = compileErd(diagram, options);
-        if (candidate.repairSceneFits(baselineGeometry ??= relationshipRepairGeometry(relationshipPlan))) return candidate;
-      }, { template, sourceEvidence, qualityProfile, hasVisibleLegend: erLegendEntries.length > 0, includeExactResult });
       if (canProbe && referenceDetails.length) {
         let remainingReferenceProbes = 4;
         const verifyReference = sceneProbe(false);
@@ -2347,6 +2345,11 @@ ${rows}${changeBadge ? `\n          ${changeBadge}` : ''}
       layout: {
         ...relationshipLegendLayout(relationshipPlan, scene),
         fixedMinimumTextPx: er.meta?.viewBox ? minimumErSourceTextPx(scene) : undefined,
+        onFixedLegendFailure(diagnostic, measured) {
+          if (!discoverFixes || !withinSceneRepairBudget(scene)) return;
+          const verify = sceneProbe(false);
+          addFixedLegendRepair(er, diagnostic, measured, changes => verify(changes, applyRepairChanges));
+        },
       },
       renderSwatch: legendSwatch,
       labelClass: 't-primary',
@@ -2701,8 +2704,24 @@ ${renderLegend()}
 
   const relationshipPlan = buildRelationshipPlan(scene);
   const { pathFor, trunkAssignments, trunkRunsFor, resolvedLabelPoints, erLabelPoint } = relationshipPlan;
+  let baselineGeometry;
+  function sceneProbe(includeExactResult) {
+    return referenceProbe(er, 'relationships', (diagram, options) => {
+      const candidate = compileErd(diagram, options);
+      if (candidate.repairSceneFits(baselineGeometry ??= relationshipRepairGeometry(relationshipPlan))) return candidate;
+    }, { template, sourceEvidence, qualityProfile, hasVisibleLegend: erLegendEntries.length > 0, includeExactResult });
+  }
+
   function repairSceneFits(previousGeometry) {
-    return validateEr(relationshipPlan, scene, { probe: true, rejectCrossings: showcaseQuality })
+    const glyphBoxes = relationships.filter(renderableRelationship).flatMap(relationship => {
+      const { points } = relationshipPlan.pathFor(relationship);
+      return points.length < 2 ? [] : [
+        cardinalityGlyphBox(points[0], relationshipPlan.connectionEndpointSide(relationship, 'source')),
+        cardinalityGlyphBox(points.at(-1), relationshipPlan.connectionEndpointSide(relationship, 'target')),
+      ];
+    });
+    return !collectLabelCanvasOverflow({ labels: glyphBoxes, viewBox: scene.viewBox, tolerance: 0 }).length
+      && validateEr(relationshipPlan, scene, { probe: true, rejectCrossings: showcaseQuality })
       && sceneGeometryConflicts(relationshipPlan, scene, showcaseQuality).next().done
       && pinnedLabelsStayClear(previousGeometry, relationshipRepairGeometry(relationshipPlan));
   }

@@ -311,6 +311,36 @@ test('inline diagram repairs rebase the subject, bundle, and prose to the author
   }
 });
 
+test('an inline fixed-canvas legend repair removes the authored viewBox and replays cleanly', t => {
+  const dir = temporary(t);
+  const document = fixture();
+  document.panels[0].blocks[0] = { id: 'native', type: 'diagram', diagramType: 'erd', spec: {
+    schema_version: 1, diagram_type: 'erd',
+    meta: { title: 'Purchase', viewBox: [480, 320], legend: { mode: 'all' } },
+    layout: { mode: 'grid', origin: [32, 210] },
+    entities: [{ id: 'purchase', label: 'Purchase', row: 0, col: 0, width: 120,
+      attributes: [{ name: 'id', type: 'int', key: 'pk' }] }],
+    relationships: [],
+  } };
+  const validate = () => run(['validate', 'explainer', write(dir, document), '--quality', 'showcase', '--json']);
+  const failed = validate();
+  assert.equal(failed.status, 1, failed.stdout + failed.stderr);
+  const { diagnostics } = JSON.parse(failed.stdout);
+  assert.equal(diagnostics.length, 1, failed.stdout);
+  const [{ subject, evidence, supportedFixes }] = diagnostics;
+  const pointer = '/panels/0/blocks/0/spec';
+  assert.equal(subject.path, `${pointer}/meta/legend`);
+  assert.deepEqual(evidence.verifiedRepair, { kind: 'optional-viewbox-removal', scope: 'complete-erd-compile',
+    changes: [{ op: 'remove', path: `${pointer}/meta/viewBox` }] });
+  assert.match(supportedFixes[0], /^If the canvas dimensions can change, /u);
+  assert.ok(supportedFixes[0].endsWith(`remove ${pointer}/meta/viewBox.`), supportedFixes[0]);
+  assert.equal(evidence.native.evidence.verifiedRepair, undefined);
+  assert.deepEqual(evidence.native.supportedFixes, []);
+  applyRepairChanges(document, evidence.verifiedRepair.changes);
+  const repaired = validate();
+  assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
+});
+
 test('inline and external Workflow card repairs target the authored source and keep the full text in Explore', t => {
   const dir = temporary(t);
   const document = fixture();

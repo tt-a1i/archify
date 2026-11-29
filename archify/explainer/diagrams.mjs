@@ -510,6 +510,7 @@ const presentationRepairConditions = {
   'optional-step-edge-dedup': /^To keep each selected edge once in its original order, /u,
   'optional-endpoint-sides': /^If the authored endpoint sides are flexible, /u,
   'optional-viewbox-size': /^If the canvas can grow, /u,
+  'optional-viewbox-removal': /^If the canvas dimensions can change, /u,
   'optional-component-position': /^If the component positions are flexible, /u,
   'optional-component-size': /^If the authored component sizes are flexible, /u,
   'optional-layout-width': /^If the time axis can grow, /u,

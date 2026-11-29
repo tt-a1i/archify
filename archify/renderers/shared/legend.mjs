@@ -174,6 +174,7 @@ export function measureLegend(entries, {
   qualityProfile,
   canRemoveViewBox,
   verifyFixedHeight,
+  onFixedLegendFailure,
   widthRepair,
   obstacles = [],
   unfit = 'error',
@@ -204,8 +205,8 @@ export function measureLegend(entries, {
   // Only callers with a fixed canvas and a bottom-anchored legend opt in.
   // Placing the entire band below real routes also clears a label or segment
   // that the title would otherwise meet at the proposed height.
-  function heightRepair() {
-    if (!fixedViewBox) return [];
+  function heightRepair(diagnostic) {
+    if (!fixedViewBox) return;
     const showcaseQuality = (process.env.ARCHIFY_QUALITY_PROFILE || qualityProfile) === 'showcase';
     let clearTop = minTitleY;
     for (const obstacle of obstacles) {
@@ -222,24 +223,31 @@ export function measureLegend(entries, {
       viewBoxWidth: fixedViewBox[0], viewBoxHeight: height, diagramType,
       readerFit: diagramType === 'architecture' ? 'authored-height' : undefined,
     }));
-    if (readerOverflow || (verifyFixedHeight && !verifyFixedHeight(height))) {
-      return canRemoveViewBox?.()
-        ? ['If the canvas dimensions can change, remove /meta/viewBox to fit the content and legend automatically.']
-        : [];
+    const offersHeight = !readerOverflow && (!verifyFixedHeight || verifyFixedHeight(height));
+    if (offersHeight) {
+      diagnostic.supportedFixes.unshift(`If the canvas height can change, set /meta/viewBox to [${fixedViewBox[0]}, ${height}] to place the legend below the content and routes.`);
+    } else if (canRemoveViewBox?.()) {
+      diagnostic.supportedFixes.unshift('If the canvas dimensions can change, remove /meta/viewBox to fit the content and legend automatically.');
     }
-    return [`If the canvas height can change, set /meta/viewBox to [${fixedViewBox[0]}, ${height}] to place the legend below the content and routes.`];
+    if (Array.isArray(fixedViewBox)) onFixedLegendFailure?.(diagnostic, { height, offersHeight });
+  }
+
+  function throwLegendFailure(diagnostic) {
+    // Enrich the single failure before it is normalized and recorded.
+    heightRepair(diagnostic);
+    throwDiagnosticError(diagnostic.message, [diagnostic]);
   }
   if (legendTopY < minTitleY) {
     if (unfit === 'hide') return null;
     const message = `[legend/vertical-overflow] ${diagramType} legend needs ${footprint.rowCount} rows, which would start at y=${legendTopY} above the available legend band at y=${minTitleY}.`;
-    throwDiagnosticError(message, [{
+    throwLegendFailure({
       code: 'legend/vertical-overflow',
       severity: 'error',
       message,
       subject: { diagramType, path: '/meta/legend' },
       evidence: { rowCount: footprint.rowCount, requiredTopY: legendTopY, availableTopY: minTitleY },
-      supportedFixes: [...heightRepair(), 'shorten legend labels, hide nonessential entries, or use a wider viewBox'],
-    }]);
+      supportedFixes: ['shorten legend labels, hide nonessential entries, or use a wider viewBox'],
+    });
   }
 
   const positioned = [];
@@ -270,14 +278,14 @@ export function measureLegend(entries, {
   if (collision) {
     if (unfit === 'hide') return null;
     const message = `[legend/content-overlap] ${diagramType} legend entry "${collision.kind}" overlaps authored relationship geometry.`;
-    throwDiagnosticError(message, [{
+    throwLegendFailure({
       code: 'legend/content-overlap',
       severity: 'error',
       message,
       subject: { diagramType, path: '/meta/legend' },
       evidence: { legendKind: collision.kind, legendRect: collision },
-      supportedFixes: [...heightRepair(), 'shorten or hide legend entries, use a wider viewBox, or move the authored relationship route/label out of the legend band'],
-    }]);
+      supportedFixes: ['shorten or hide legend entries, use a wider viewBox, or move the authored relationship route/label out of the legend band'],
+    });
   }
 
   return {

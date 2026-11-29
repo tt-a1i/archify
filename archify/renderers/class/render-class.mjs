@@ -12,7 +12,7 @@ import {
   writeDiagram,
 } from '../shared/cli.mjs';
 import { duplicateDeclarationDiagnostics, rendererFailure, throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
-import { addReferenceBundles, addVerifiedSceneRepair, applyRepairChanges, oneEditAway, referenceProbe } from '../shared/reference-repair.mjs';
+import { addFixedLegendRepair, addReferenceBundles, addVerifiedSceneRepair, applyRepairChanges, oneEditAway, referenceProbe } from '../shared/reference-repair.mjs';
 import { svgPathIsOrthogonal } from '../shared/svg-path-analysis.mjs';
 import {
   legendFootprint,
@@ -657,6 +657,15 @@ function compileClass(cd, { discoverFixes = true } = {}) {
     if (side === 'top') return { x: x - MARKER_HALF, y: y - MARKER_REACH, width: MARKER_HALF * 2, height: MARKER_REACH };
     return { x: x - MARKER_HALF, y, width: MARKER_HALF * 2, height: MARKER_REACH };
   }
+  function renderedGlyphBox([x, y], side, glyphId) {
+    const { width, height, refX } = GLYPH[glyphId];
+    const reach = Math.max(refX, width - refX);
+    const half = height / 2;
+    if (side === 'left') return { x: x - reach, y: y - half, width: reach, height };
+    if (side === 'right') return { x, y: y - half, width: reach, height };
+    if (side === 'top') return { x: x - half, y: y - reach, width: height, height: reach };
+    return { x: x - half, y, width: height, height: reach };
+  }
   function relationshipMarkers(routeFor, sideFor) {
     return routable.flatMap(relationship => endpointMarkerBoxes(relationship, routeFor, sideFor));
   }
@@ -1006,6 +1015,12 @@ function compileClass(cd, { discoverFixes = true } = {}) {
       const [sx, sy] = points[0];
       const [tx, ty] = points.at(-1);
       if (Math.hypot(sx - tx, sy - ty) < layout.minRelationshipLength) return false;
+      const notation = NOTATION[relationship.kind];
+      const glyphs = [
+        notation?.start && renderedGlyphBox(points[0], connectionEndpointSide(relationship, 'source'), notation.start),
+        notation?.end && renderedGlyphBox(points.at(-1), connectionEndpointSide(relationship, 'target'), notation.end),
+      ].filter(Boolean);
+      if (collectLabelCanvasOverflow({ labels: glyphs, viewBox: canvas, tolerance: 0 }).length) return false;
     }
     const typeBoxes = [...boxes.values()];
     if (markers.some(marker => typeBoxes.some(box => box.id !== marker.typeId && rectsOverlap(marker, box)))) return false;
@@ -1064,15 +1079,14 @@ function compileClass(cd, { discoverFixes = true } = {}) {
     if (candidate.repairSceneFits() && pinnedClassLabelsPreserved(candidate.plan, candidate.relationships)) return candidate;
   }
 
-  let classEditProbe;
-  function verifyClassChanges(changes) {
+  function verifyClassChanges(changes, { requireVisibleLegend = false } = {}) {
     if (!canVerifyClassRepair()) return { exact: false, verified: false };
     exactEditProbes += 1;
-    classEditProbe ??= referenceProbe(cd, 'relationships', compileRepairCandidate, {
-      template, sourceEvidence, qualityProfile, hasVisibleLegend: hasVisibleLegend(),
-      includeExactResult: true, maxProbes: maxClassRepairProbes,
+    const probe = referenceProbe(cd, 'relationships', compileRepairCandidate, {
+      template, sourceEvidence, qualityProfile, hasVisibleLegend: requireVisibleLegend || hasVisibleLegend(),
+      includeExactResult: true,
     });
-    return classEditProbe(changes, applyRepairChanges);
+    return probe(changes, applyRepairChanges);
   }
 
   const gridColumns = (col) => new Set([Math.floor(col), Math.ceil(col)]);
@@ -1709,6 +1723,11 @@ ${renderMembers(type)}${changeBadge ? `\n          ${changeBadge}` : ''}
       layout: {
         ...legendLayout(...viewBox, { obstacles, canRemoveViewBox: discoverFixes ? canRemoveViewBox : undefined }),
         fixedMinimumTextPx: cd.meta?.viewBox ? minimumClassSourceTextPx(labelPlacement.labels) : undefined,
+        onFixedLegendFailure(diagnostic, measured) {
+          if (!canVerifyClassRepair()) return;
+          addFixedLegendRepair(cd, diagnostic, measured,
+            changes => verifyClassChanges(changes, { requireVisibleLegend: true }).verified);
+        },
       },
       renderSwatch: legendSwatch,
     });
