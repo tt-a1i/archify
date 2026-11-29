@@ -351,6 +351,29 @@ test('architecture: repeated boundary members preserve the showcase enclosure di
   assert.ok(receipt.diagnostics.every(({ code }) => code !== 'internal/unclassified'));
 });
 
+test('architecture: the CLI showcase override diagnoses an enclosure and offers a verified repair', t => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-enclosure-override-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const input = path.join(tmp, 'enclosure.json');
+  fs.writeFileSync(input, JSON.stringify({
+    schema_version: 1,
+    diagram_type: 'architecture',
+    meta: { title: 'Service boundary', output: 'out.html' },
+    layout: { mode: 'auto' },
+    components: [
+      { id: 'member', label: 'Member', type: 'backend', pos: [200, 200], size: [120, 60] },
+      { id: 'outsider', label: 'Outsider', type: 'backend', pos: [400, 210], size: [80, 50] },
+    ],
+    boundaries: [{ kind: 'region', label: 'Service boundary', wraps: ['member'], pad: 170 }],
+    connections: [{ id: 'call', from: 'member', to: 'outsider', label: 'calls', labelDy: -8 }],
+  }));
+  const { status, receipt } = validate('architecture', input);
+  assert.equal(status, 1);
+  const enclosure = failedDiagnostic(receipt, 'layout/boundary-encloses-non-member');
+  assert.equal(enclosure.subject.component, 'outsider');
+  assertVerifiedBoundaryRepair(t, input, receipt);
+});
+
 test('architecture: route-relative label offsets follow a verified boundary repair', t => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-boundary-relative-label-'));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));

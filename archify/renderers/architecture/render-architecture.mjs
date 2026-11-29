@@ -1283,6 +1283,8 @@ function compileArchitecture(arch, { discoverFixes = true } = {}) {
     let current = !tryIncidentRepairs && blockedStraightLabels.size ? finishAutomaticLabels(initial, true, {
       canMove: label => blockedStraightLabels.has(label.relation), sideOnly: true,
     }) : initial;
+    // Route trials must pass scene validation and cannot move boxes or frame bounds.
+    if (qualityProfile === 'showcase' && frameEnclosures(current.boxes, current.titles.boundaries).length) return current;
     let beforeProblems;
     const borders = forRouting(initial.titles.boundaries).flatMap(frameBorderSegments);
     let outlines;
@@ -2908,7 +2910,7 @@ function compileArchitecture(arch, { discoverFixes = true } = {}) {
     // and earlier valid inputs depend on that, so only full enclosure fails.
     // This new composition gate applies to showcase; standard keeps its existing
     // acceptance contract while authors can opt into the stricter check.
-    if (arch.meta?.quality_profile === 'showcase') {
+    if (quality === 'showcase') {
       for (const { frame: b, box: component } of frameEnclosures(components, boundaries)) {
         const message = `Component "${component.id}" is not wrapped by boundary "${b.label}" but sits inside its frame — `
           + 'move it outside the frame, place the wrapped members in one compact axis-aligned cluster (no empty bay for a non-member), or add it to wraps only when it truly belongs there.';

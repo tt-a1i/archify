@@ -2,7 +2,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { esc, renderDefinitions, renderSemanticSigil, textUnits, SEMANTIC_SIGIL_FOOTPRINT, SOURCE_BADGE_FOOTPRINT } from '../shared/utils.mjs';
 import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, loadDiagramWithBrandMarks, renderDrilldownMark, resolveNodeDrilldowns, wrapSingleChildAnchor, writeDiagram, svgAccessibleText, svgRootAttrs } from '../shared/cli.mjs';
-import { throwDiagnosticProblems } from '../shared/diagnostics.mjs';
+import { throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
 import { legendFootprint, resolveLegend, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
 import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth, nodeLabelLayout, nodeTextFit } from '../shared/text-fit.mjs';
 import { brandLabelFitWidth, brandMarkFor, brandMetadataFor, brandTopRailProblem, renderBrandMark } from '../shared/brand-marks.mjs';
@@ -360,7 +360,7 @@ function terminalExitBypass(scene, viewBox, heightFor) {
     const candidate = { ...scene, ...placed, routes, contentRight, contentBottom };
     const candidateViewBox = [viewBox[0], heightFor(contentBottom)];
     const paths = new Map(drawn).set(transition, ink);
-    if (terminalExitSceneIsClear(candidate, candidateViewBox, transition, paths)) return candidate;
+    if (routeSceneIsClear(candidate, candidateViewBox, paths, transition)) return candidate;
   }
   return null;
 }
@@ -372,14 +372,13 @@ function drawnTransition(transition, points) {
   return prepareRouteInk(roundedPathSegments(points, CORNER), stroke + 4, markerScale);
 }
 
-function terminalExitSceneIsClear(scene, [width, height], transition, paths) {
-  // Lifecycle uses intrinsic-height Reader fit. Its text budget depends on
-  // canvas width, which the bypass keeps fixed.
+function routeSceneIsClear(scene, [width, height], paths, changedRoute) {
+  // Lifecycle uses intrinsic-height Reader fit. Its text budget depends on canvas width.
   if (width > readableWidthBudget || !Number.isFinite(height)) return false;
   const contains = ({ x, y, width: w, height: h }, inset = 0) =>
     x >= inset && y >= inset && x + w <= width - inset && y + h <= height - inset;
   const boxes = [...states.values()];
-  const junctions = scene.junctions.map(([x, y]) => ({ x: x - 2.6, y: y - 2.6, width: 5.2, height: 5.2 }));
+  const junctions = scene.junctions.map(([x, y, bracket]) => ({ x: x - 2.6, y: y - 2.6, width: 5.2, height: 5.2, bracket }));
   const initial = states.get(mainPath[0]);
   const initialMarker = { x: initial.x - 30.5, y: initial.cy - 4.5, width: 29.5, height: 9 };
   const labelObstacles = [...boxes, ...junctions, initialMarker];
@@ -392,33 +391,57 @@ function terminalExitSceneIsClear(scene, [width, height], transition, paths) {
       || collectAmbiguousCorridors({ routedRelations, includeSharedEndpoints: () => true }).length) return false;
 
   const labels = [...scene.placedLabels];
-  const ink = paths.get(transition);
-  if (!routeInkStaysClear({ ink, from: transition.from, to: transition.to,
-    nodes: fixed, frames: [], labels: labels.map(([owner, rect]) => ({ rect, belongsToRoute: owner === transition })),
-  })) return false;
-
+  const ownsLabel = (edge, owner) => {
+    const route = scene.routes.get(owner);
+    return owner === edge || (route.bracket && route.bracket === scene.routes.get(edge).bracket && owner.to === edge.to);
+  };
   const clears = (path, rect, gap) => drawnPathRectClearance(path, rect, gap) + 0.0001 >= gap;
-  for (const [edge, peer] of paths) {
-    const [left, top, right, bottom] = peer.path.bounds;
-    if (!contains({ x: left, y: top, width: right - left, height: bottom - top }, peer.stroke / 2)
-        || (peer.marker && !contains(peer.marker.bounds))) return false;
-    if (edge !== transition && (!clears(peer.path, ink.marker.bounds, peer.stroke / 2)
-        || (peer.marker && (!clears(ink.path, peer.marker.bounds, ink.stroke / 2)
-          || maskCoversArrowhead(peer.marker.bounds, ink.marker))))) return false;
+  const entries = [...paths];
+  // A terminal bypass checks its changed route against peers. A self-loop
+  // retry lays out the whole diagram again, so every pair must be clear.
+  for (const [index, [edge, ink]] of entries.entries()) {
+    const [left, top, right, bottom] = ink.path.bounds;
+    if (!contains({ x: left, y: top, width: right - left, height: bottom - top }, ink.stroke / 2)
+        || (ink.marker && !contains(ink.marker.bounds))) return false;
+    if (changedRoute && changedRoute !== edge) continue;
+    const edgeRoute = scene.routes.get(edge);
+    const foreignJunctions = edgeRoute.bracket ? junctions.filter(j => j.bracket !== edgeRoute.bracket) : junctions;
+    const obstacles = [...boxes, ...foreignJunctions, initialMarker, ...(changedRoute ? scene.frames : [])];
+    if (!routeInkStaysClear({
+      ink, from: edge.from, to: edge.to,
+      nodes: obstacles, frames: changedRoute ? [] : scene.frames,
+      labels: labels.map(([owner, rect]) => ({
+        rect, belongsToRoute: ownsLabel(edge, owner), mayInterrupt: scene.routes.get(owner).labelMode === 'on',
+      })),
+    })) return false;
+    const peers = changedRoute ? entries : entries.slice(index + 1);
+    for (const [other, peer] of peers) {
+      if (other === edge) continue;
+      const otherRoute = scene.routes.get(other);
+      const sharedBracket = Boolean(edgeRoute.bracket && edgeRoute.bracket === otherRoute.bracket);
+      if (sharedBracket && edge.to === other.to) continue;
+      if ((!changedRoute && !sharedBracket && visibleCrossings(ink.path, peer.path, 1).length)
+          || (!sharedBracket && !clears(peer.path, ink.marker.bounds, peer.stroke / 2))
+          || (peer.marker && ((!sharedBracket && !clears(ink.path, peer.marker.bounds, ink.stroke / 2))
+            || maskCoversArrowhead(peer.marker.bounds, ink.marker)
+            || (!changedRoute && maskCoversArrowhead(ink.marker.bounds, peer.marker))))) return false;
+    }
   }
   for (const [index, [owner, rect]] of labels.entries()) {
     if (!contains(rect) || labelObstacles.some(box => rectsOverlap(rect, box, 4))
         || labels.slice(index + 1).some(([, other]) => rectsOverlap(rect, other, 4))) return false;
     const route = scene.routes.get(owner);
     for (const [edge, { path, marker }] of paths) {
-      const ownsRoute = owner === edge || (route.bracket && route.bracket === scene.routes.get(edge).bracket && owner.to === edge.to);
-      if (maskCoversArrowhead(rect, marker) || ((!ownsRoute || route.labelMode !== 'on') && !clears(path, rect, 4))) return false;
+      if (maskCoversArrowhead(rect, marker) || ((!ownsLabel(edge, owner) || route.labelMode !== 'on') && !clears(path, rect, 4))) return false;
     }
   }
   return true;
 }
 
-function layout({ spineGap, rowGap, drop, firstTrack, ports: portMode, spineGaps = minimumSpineGaps, clearanceRetry = false }) {
+function layout({
+  spineGap, rowGap, drop, firstTrack, ports: portMode,
+  spineGaps = minimumSpineGaps, clearanceRetry = false, topSelfLoops = null,
+}) {
   // Main-path x positions: each gap fits its row label.
   let cursor = MARGIN_X;
   mainPath.forEach((id, index) => {
@@ -434,7 +457,7 @@ function layout({ spineGap, rowGap, drop, firstTrack, ports: portMode, spineGaps
   const dx = MARGIN_X - minX;
   for (const state of states.values()) { state.x += dx; state.cx += dx; }
 
-  const arcs = assignArcHeights(clearanceRetry);
+  const arcs = assignArcHeights(clearanceRetry, topSelfLoops);
   const arcRise = Math.max(0, ...arcs.map((arc) => arc.rise));
   const arcLabelReserve = arcs.some((arc) => hasLabel(arc.transition)) ? 12 : 0;
   const spineTop = MARGIN_TOP + arcRise + arcLabelReserve;
@@ -614,7 +637,11 @@ function layout({ spineGap, rowGap, drop, firstTrack, ports: portMode, spineGaps
     const out = portOf(transition.from, 'top', `${arc.key}:out`).x;
     const inn = portOf(transition.to, 'top', `${arc.key}:in`).x;
     const y = spineTop - arc.rise;
-    routes.set(transition, { points: [[out, spineTop], [out, y], [inn, y], [inn, spineTop]], segment: 1, labelMode: 'on' });
+    routes.set(transition, {
+      points: [[out, spineTop], [out, y], [inn, y], [inn, spineTop]],
+      segment: 1,
+      labelMode: topSelfLoops?.has(transition) ? 'above' : 'on',
+    });
   }
   for (const run of runs) {
     const { connector } = run;
@@ -656,7 +683,7 @@ function layout({ spineGap, rowGap, drop, firstTrack, ports: portMode, spineGaps
       routes.set(transition, { points, segment: points.length - 2, labelMode: owner ? 'beside' : 'none', bracket });
     }
     for (const x of [...run.tops, ...run.bottoms]) {
-      if (x > run.lo + 0.5 && x < run.hi - 0.5) junctions.push([x, y]);
+      if (x > run.lo + 0.5 && x < run.hi - 0.5) junctions.push([x, y, bracket]);
     }
   }
   // Parallel transitions between two neighbours spread symmetrically around
@@ -841,18 +868,23 @@ function placeRow(row, rowGap) {
 }
 
 // Arcs nest by span: a shorter arc stays lower; overlapping spans never share a level.
-function assignArcHeights(clearanceRetry) {
+function assignArcHeights(clearanceRetry, topSelfLoops) {
   const arcs = ofKind('arc').map((transition, index) => {
     const a = spineIndex.get(transition.from);
     const b = spineIndex.get(transition.to);
     return { transition, key: `arc${transitions.indexOf(transition)}`, lo: Math.min(a, b), hi: Math.max(a, b), index };
   });
-  const sorted = [...arcs].sort((left, right) => (left.hi - left.lo) - (right.hi - right.lo) || left.lo - right.lo || left.index - right.index);
+  const isLoop = ({ lo, hi }) => lo === hi;
+  const isRaised = arc => isLoop(arc) && Boolean(topSelfLoops?.has(arc.transition));
+  const sorted = [...arcs].sort((left, right) =>
+    (Number(isRaised(left)) - Number(isRaised(right)))
+    || (left.hi - left.lo) - (right.hi - right.lo) || left.lo - right.lo || left.index - right.index);
   for (const arc of sorted) {
     const blocking = sorted.filter((other) => other.rise !== undefined
-      && ((other.lo < arc.hi && arc.lo < other.hi) || (other.lo === other.hi && arc.lo < other.lo && other.lo < arc.hi)
+      && ((isRaised(arc) && other.lo <= arc.lo && arc.lo <= other.hi)
+        || (other.lo < arc.hi && arc.lo < other.hi) || (isLoop(other) && !isRaised(other) && arc.lo < other.lo && other.lo < arc.hi)
         || (other.lo === arc.lo && other.hi === arc.hi)
-        || (clearanceRetry && ((other.lo === other.hi && arc.lo <= other.lo && other.lo <= arc.hi)
+        || (clearanceRetry && ((other.lo === other.hi && !isRaised(other) && arc.lo <= other.lo && other.lo <= arc.hi)
           || ((other.hi === arc.lo || arc.hi === other.lo) && hasLabel(other.transition) && hasLabel(arc.transition))))));
     arc.labelHeight = hasLabel(arc.transition) ? labelBox(arc.transition).height : 0;
     // Adjacent rails must clear both halves of a two-line label and note.
@@ -1236,12 +1268,73 @@ function legendCatalog() {
   return [...entries, ...changeEntries];
 }
 const legendEntries = legendCatalog();
-const canvasWidth = Math.max(640, Math.ceil(geometry.contentRight + MARGIN_X));
-const legend = legendFootprint(legendEntries, { width: canvasWidth - 80 });
-const heightFor = bottom => Math.ceil(bottom + (legendEntries.length ? 78 + legend.extraHeight : 32));
+const transitionMarkerScales = fixedArrowheadScales(changeMarkerDefinitions(changeReview));
+if (geometry.unplacedLabels.some(edge => edge.from === edge.to && kindOf.get(edge) === 'arc')) {
+  geometry = retryTopSelfLoop(geometry);
+}
+
+function retryTopSelfLoop(original) {
+  const originalStates = [...states.values()].map(state => ({ ...state }));
+  const failedLoops = original.unplacedLabels.filter(edge => edge.from === edge.to && kindOf.get(edge) === 'arc');
+  for (const ports of ['partner', 'even']) {
+    const candidate = withIsolatedDiagnosticRecording(() => {
+      try {
+        return layoutTopSelfLoop(ports, failedLoops);
+      } catch (error) {
+        // Different gap widths can reorder the lower row and crowd a side.
+        if (!error.archifyDiagnostics?.some(({ code }) => code === 'lifecycle/crowded-side-transitions')) throw error;
+        return null;
+      }
+    });
+    if (!candidate || candidate.unplacedLabels.length) continue;
+    const width = widthFor(candidate);
+    if (width > readableWidthBudget) continue;
+    const height = heightWithLegend(candidate.contentBottom, legendFor(width));
+    const paths = new Map([...candidate.routes].map(([edge, route]) => [edge, drawnTransition(edge, route.points)]));
+    if (routeSceneIsClear(candidate, [width, height], paths)) return candidate;
+  }
+  for (const state of originalStates) Object.assign(states.get(state.id), state);
+  return original;
+}
+
+function layoutTopSelfLoop(ports, failedLoops) {
+  const topSelfLoops = new Set(failedLoops);
+  const options = { ...baseSpacing, ports, clearanceRetry: true, topSelfLoops };
+  let candidate = layout(options);
+  for (const edge of candidate.unplacedLabels) {
+    if (edge.from === edge.to && kindOf.get(edge) === 'arc') topSelfLoops.add(edge);
+  }
+  if (topSelfLoops.size > failedLoops.length) candidate = layout(options);
+  const spineGaps = [...minimumSpineGaps];
+  for (const [edge, route] of candidate.routes) {
+    const a = spineIndex.get(edge.from);
+    const b = spineIndex.get(edge.to);
+    if (kindOf.get(edge) !== 'arc' || route.labelMode !== 'on' || !hasLabel(edge) || Math.abs(a - b) !== 1) continue;
+    const [, p, q] = route.points;
+    const shortfall = Math.ceil(labelBox(edge).width + CORNER * 2 + 16 - Math.abs(q[0] - p[0]));
+    if (shortfall <= 0) continue;
+    const gap = Math.min(a, b);
+    const baselineGap = Math.max(baseSpacing.spineGap, minimumSpineGaps[gap]);
+    spineGaps[gap] = Math.max(spineGaps[gap], baselineGap + shortfall);
+  }
+  return spineGaps.some((gap, index) => gap > minimumSpineGaps[index])
+    ? layout({ ...options, spineGaps }) : candidate;
+}
+
+function widthFor(scene) {
+  return Math.max(640, Math.ceil(scene.contentRight + MARGIN_X));
+}
+function legendFor(width) {
+  return legendFootprint(legendEntries, { width: width - 80 });
+}
+function heightWithLegend(bottom, legend) {
+  return Math.ceil(bottom + (legendEntries.length ? 78 + legend.extraHeight : 32));
+}
+const canvasWidth = widthFor(geometry);
+const legend = legendFor(canvasWidth);
+const heightFor = bottom => heightWithLegend(bottom, legend);
 let viewBox = [canvasWidth, heightFor(geometry.contentBottom)];
 validateLayout();
-const transitionMarkerScales = fixedArrowheadScales(changeMarkerDefinitions(changeReview));
 const bypass = terminalExitBypass(geometry, viewBox, heightFor);
 if (bypass) {
   geometry = bypass;

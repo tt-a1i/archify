@@ -49,10 +49,9 @@ export function routeInkStaysClear({
   }
   const clear = (drawn, rect, clearance) => drawnPathRectClearance(drawn, rect, clearance) + EPSILON >= clearance;
   for (const node of nodes) {
-    const ownSegment = node.id === from ? first : node.id === to ? last : null;
-    const drawn = ownSegment ? prepareCrossingPath(segments.filter(segment => segment !== ownSegment)) : path;
-    // The generated endpoint is on its own border. Other ink must stay
-    // outside card outlines, including the arrowhead's stroke-scaled base.
+    // Endpoint segments may touch their cards, including both ends of a loop.
+    const drawn = node.id === from || node.id === to ? prepareCrossingPath(segments.filter(segment =>
+      !(segment === first && node.id === from) && !(segment === last && node.id === to))) : path;
     if (drawn.segments.length && !clear(drawn, node, halfWidth + 0.75 + 2)) return false;
     if (node.id !== to && maskCoversArrowhead(node, marker)) return false;
   }

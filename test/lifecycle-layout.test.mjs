@@ -68,6 +68,11 @@ function edgeLabels(svg) {
     .map((match) => ({ id: match[1], markup: match[0] }));
 }
 
+function labelRect(markup) {
+  const [, x, y, width, height] = markup.match(/<rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"/).map(Number);
+  return { x, y, width, height };
+}
+
 test('bundled examples pass the showcase artifact check without crossings', () => {
   for (const name of ['agent-run.lifecycle.json', 'deployment-release.lifecycle.json']) {
     const doc = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', name), 'utf8'));
@@ -153,6 +158,147 @@ test('parallel return labels share the width needed by their main-path gap', () 
   }
   const width = Number(result.svg.match(/viewBox="0 0 (\d+) /)[1]);
   assert.ok(width <= 800, `the two return arcs should fit a single widened gap, got ${width}px`);
+});
+
+function mainPathDiagram(ids, arcs) {
+  return base({
+    mainPath: ids,
+    states: ids.map(id => state(id, 'active', id.toUpperCase())),
+    transitions: [...ids.slice(1).map((to, index) => ({ from: ids[index], to })), ...arcs],
+  });
+}
+
+const reviewReturn = { from: 'b', to: 'a', label: 'rollback if the review deadline expires', note: 'confirm expiry' };
+const reviewLoop = { id: 'review', from: 'b', to: 'b', label: 'resolve after request review', note: 'check request' };
+
+test('a wide self-loop label clears the return riser at the same main-path state', () => {
+  const result = render(mainPathDiagram(['a', 'b', 'c'], [reviewReturn, reviewLoop]));
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.check.ok, true, JSON.stringify(result.check.composition.issues));
+  const [, [left, rail], [right]] = points(result.svg, 'b', 'b');
+  assert.ok(rail < points(result.svg, 'b', 'a')[1][1], 'the self-loop is above the return rail');
+  const { markup } = edgeLabels(result.svg).find(label => label.id === reviewLoop.id);
+  const { y: top, width, height } = labelRect(markup);
+  assert.ok(width > Math.abs(right - left), 'caption is wider than its rail');
+  assert.ok(top + height < rail || top > rail, 'caption sits off the stroke');
+  assert.equal(result.check.composition.metrics.resolvedCrossovers, 0);
+  assert.deepEqual(renderedArrowheadMasks(result.svg), []);
+});
+
+test('self-loops on one state retain distinct rails, labels, notes and variants', () => {
+  const loops = [
+    { id: 'audit', from: 'c', to: 'c', label: 'Audit', note: 'ID', variant: 'dashed' },
+    { id: 'rollback', from: 'c', to: 'c', label: 'rollback if the review deadline expires', note: 'condition 2' },
+  ];
+  const result = render(mainPathDiagram(['a', 'b', 'c', 'd'], [
+    { from: 'a', to: 'b', label: 'retry', note: 'condition 0' },
+    { from: 'a', to: 'c', label: 'resolve after request review', note: 'condition 1' },
+    ...loops,
+  ]));
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.check.ok, true, JSON.stringify(result.check.composition.issues));
+  const rails = allPoints(result.svg, 'c', 'c').map(route => route[1][1]);
+  assert.equal(rails.length, 2);
+  assert.equal(new Set(rails).size, 2);
+  assert.ok(rails.some(y => y < points(result.svg, 'a', 'c')[1][1]));
+  for (const { id, label, note, variant } of loops) {
+    assert.match(edgePath(result.svg, id), new RegExp(`class="a-${variant || 'default'}"`));
+    const { markup } = edgeLabels(result.svg).find(entry => entry.id === id);
+    assert.ok(markup.includes(`>${label}</text>`) && markup.includes(`>${note}</text>`));
+  }
+  assert.equal(result.check.composition.metrics.resolvedCrossovers, 0);
+  assert.deepEqual(renderedArrowheadMasks(result.svg), []);
+});
+
+test('a self-loop retry widens one gap for several adjacent return captions', () => {
+  const returns = [
+    { label: 'Review', note: 'after the authorization request completes' },
+    { label: 'resolve after request review', note: 'second review' },
+    { label: 'resolve after request review', note: 'policy confirmation' },
+  ].map((caption, index) => ({ id: `return-${index}`, from: 'b', to: 'a', ...caption }));
+  const result = render(mainPathDiagram(['a', 'b', 'c'], [
+    { from: 'b', to: 'b', label: 'rollback if the review deadline expires' },
+    ...returns,
+  ]));
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.check.ok, true, JSON.stringify(result.check.composition.issues));
+  const routes = allPoints(result.svg, 'b', 'a');
+  assert.equal(routes.length, returns.length);
+  assert.equal(new Set(routes.map(route => route[1][1])).size, returns.length);
+  for (const [index, { id, note }] of returns.entries()) {
+    const [, [fromX, rail], [toX]] = routes[index];
+    const { markup } = edgeLabels(result.svg).find(entry => entry.id === id);
+    const { x, y, width, height } = labelRect(markup);
+    assert.ok(markup.includes(`>${note}</text>`));
+    assert.equal(y + height / 2, rail, 'return caption stays on its horizontal rail');
+    assert.ok(x > Math.min(fromX, toX) && x + width < Math.max(fromX, toX));
+  }
+  const a = box(result.svg, 'a');
+  assert.ok(box(result.svg, 'b').x - a.x - a.width < 230, 'the gap satisfies the largest requirement once');
+  assert.deepEqual(renderedArrowheadMasks(result.svg), []);
+});
+
+test('a self-loop retry can recover an over-budget layout and preserves failures when the retry is still too wide', t => {
+  const doc = mainPathDiagram(['a', 'b', 'c', 'd', 'e'], [
+    { from: 'e', to: 'e', label: 'resolve after request review', note: 'condition 0' },
+    { from: 'a', to: 'a', label: 'audit' },
+    { from: 'c', to: 'e', label: 'resolve after request review' },
+    { from: 'a', to: 'c', label: 'retry', note: 'condition 3' },
+  ]);
+  const result = render(doc);
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.check.ok, true, JSON.stringify(result.check.composition.issues));
+  assert.ok(Number(result.svg.match(/viewBox="0 0 (\d+) /)[1]) <= 1550);
+
+  // The trial places both loop captions, but the wider spine caption pushes
+  // the canvas past the budget. The original width and failures must survive.
+  doc.transitions[1].label = Array(7).fill('retain').join('lease ');
+  const validate = showcase(t, 'lifecycle');
+  const rejected = validate(doc);
+  const { evidence } = failedDiagnostic(rejected, 'lifecycle/too-wide');
+  assert.equal(evidence.budgetPx, 1550);
+  assert.ok(evidence.viewBoxWidth > evidence.budgetPx);
+  const unplaced = rejected.diagnostics.filter(issue => issue.code === 'lifecycle/label-unplaced');
+  assert.deepEqual(unplaced.map(({ subject }) => [subject.from, subject.to]), [['e', 'e'], ['a', 'a']]);
+});
+
+test('a self-loop retry preserves clear unlabeled loops and shared exit buses', () => {
+  const withUnlabeledLoop = render(mainPathDiagram(['a', 'b', 'c', 'd', 'e'], [
+    reviewReturn, reviewLoop, { from: 'e', to: 'c' }, { from: 'd', to: 'd' },
+  ]));
+  assert.equal(withUnlabeledLoop.code, 0, withUnlabeledLoop.stderr);
+  assert.equal(withUnlabeledLoop.check.ok, true, JSON.stringify(withUnlabeledLoop.check.composition.issues));
+
+  const sharedExit = mainPathDiagram(['a', 'b', 'c'], [
+    reviewReturn, reviewLoop, { from: 'a', to: 'x', label: 'abort' }, { from: 'c', to: 'x', label: 'abort' },
+  ]);
+  sharedExit.states.push(state('x', 'failure', 'Aborted'));
+  const withSharedExit = render(sharedExit);
+  assert.equal(withSharedExit.code, 0, withSharedExit.stderr);
+  assert.equal(withSharedExit.check.ok, true, JSON.stringify(withSharedExit.check.composition.issues));
+  assert.equal(withSharedExit.check.composition.metrics.resolvedCrossovers, 0);
+});
+
+test('a rejected self-loop retry reports the original label collision', t => {
+  const validate = showcase(t, 'lifecycle');
+  const rejected = validate(mainPathDiagram(['a', 'b', 'c', 'd'], [
+    { from: 'c', to: 'c', label: 'resolve after request review', note: 'condition 0' },
+    { from: 'c', to: 'c', label: 'resolve after request review', note: 'condition 1' },
+  ]));
+  const { subject } = failedDiagnostic(rejected, 'lifecycle/label-unplaced');
+  assert.equal(rejected.diagnostics.length, 1);
+  assert.deepEqual([subject.index, subject.from, subject.to], [3, 'c', 'c']);
+});
+
+test('a self-loop retry rejects a crossing between two unrelated routes', t => {
+  const validate = showcase(t, 'lifecycle');
+  // The return spans C–E and D–F interleave. Both trial layouts clear the
+  // loop caption at B, but those other two arcs still cross.
+  const rejected = validate(mainPathDiagram(['a', 'b', 'c', 'd', 'e', 'f'], [
+    reviewReturn, reviewLoop, { from: 'e', to: 'c' }, { from: 'f', to: 'd' },
+  ]));
+  const { subject } = failedDiagnostic(rejected, 'lifecycle/label-unplaced');
+  assert.deepEqual([subject.from, subject.to], ['b', 'b']);
 });
 
 test('a crowded return to the initial state leaves the branch routes clear', () => {
