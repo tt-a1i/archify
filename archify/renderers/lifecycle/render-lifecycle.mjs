@@ -1,9 +1,10 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { esc, renderDefinitions, renderSemanticSigil, textUnits, SEMANTIC_SIGIL_FOOTPRINT, SOURCE_BADGE_FOOTPRINT } from '../shared/utils.mjs';
-import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, loadDiagramWithBrandMarks, renderDrilldownMark, resolveNodeDrilldowns, wrapSingleChildAnchor, writeDiagram, svgAccessibleText, svgRootAttrs } from '../shared/cli.mjs';
+import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, loadDiagramWithBrandMarks, renderDiagramHtml, renderDrilldownMark, resolveNodeDrilldowns, wrapSingleChildAnchor, writeDiagram, svgAccessibleText, svgRootAttrs } from '../shared/cli.mjs';
 import { throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
-import { addCardBackedLabelRepair, addEndpointReferenceRepairs, addReferenceBundles, endpointReferenceSearch, oneEditAway, referenceProbe, repeatedReferenceDiagnostics } from '../shared/reference-repair.mjs';
+import { addCardBackedLabelRepair, addEndpointReferenceRepairs, addReferenceBundles, endpointReferenceSearch,
+  oneEditAway, referenceProbe, repairOutputIsClean, repeatedReferenceDiagnostics } from '../shared/reference-repair.mjs';
 import { legendFootprint, resolveLegend, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
 import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth, nodeLabelLayout, nodeTextFit } from '../shared/text-fit.mjs';
 import { brandLabelFitWidth, brandMarkFor, brandMetadataFor, brandTopRailProblem, renderBrandMark } from '../shared/brand-marks.mjs';
@@ -63,7 +64,7 @@ const textClass = {
   success: 't-backend', failure: 't-security', neutral: 't-muted', external: 't-muted',
 };
 
-function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile, discoverFixes = true }) {
+function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile, discoverFixes = true, compactSpine = false }) {
   const transitions = asArray(lifecycle.transitions);
   const mainPath = asArray(lifecycle.mainPath);
   const states = new Map(asArray(lifecycle.states).map((state) => [state.id, { ...state }]));
@@ -78,6 +79,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
   }));
   const changeReview = changeReviewFor({ nodes: asArray(lifecycle.states), edges: transitions });
   const legendEntries = legendCatalog();
+  const transitionMarkerScales = fixedArrowheadScales(changeMarkerDefinitions(changeReview));
 
   validateStructure();
 
@@ -138,6 +140,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     const edge = spineEdges.get(index);
     return (edge && hasLabel(edge) ? labelBox(edge).width : 0) + 26;
   });
+  const spineFloorPx = 2 * MARGIN_X + mainPathStateWidth + minimumSpineGaps.reduce((sum, gap) => sum + gap, 0);
 
   // Every other state sits in a row below the main path at its distance from
   // it, so each transition stays within one row or joins two adjacent rows.
@@ -221,7 +224,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
 
   // Each round tries ports pulled toward their partners and ports spread evenly,
   // and keeps the placed layout with the fewest bends and short jogs.
-  const baseSpacing = { spineGap: 72, rowGap: 44, drop: 58, firstTrack: 34 };
+  const baseSpacing = { spineGap: compactSpine ? 40 : 72, rowGap: 44, drop: 58, firstTrack: 34 };
   let spacing = baseSpacing;
   let geometry;
   let round0Geometry;
@@ -1075,6 +1078,9 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
   function placeLabels({ routes, contentRight }) {
     const placedLabels = new Map();
     const unplacedLabels = [];
+    const arrowheads = compactSpine ? new Map([...routes].map(([edge, route]) =>
+      [edge, drawnTransition(edge, route.points).marker])) : null;
+    const markers = arrowheads && [...arrowheads.values()];
     const segmentsOf = transition => polylineSegments(routes.get(transition)?.points || []);
     const siblings = (transition) => {
       const bracket = routes.get(transition)?.bracket;
@@ -1091,6 +1097,15 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
       if (route.labelMode === 'above') {
         const mid = (start[0] + end[0]) / 2;
         candidates.push(at(mid, start[1] - LABEL_GAP - height / 2), at(mid, start[1] + LABEL_GAP + height / 2));
+        // A short spine gap can put the label beside the wide end of the
+        // arrowhead. In the compact layout, also try beyond the marker.
+        const marker = arrowheads?.get(transition);
+        if (marker) {
+          const top = marker.bounds.y;
+          const bottom = top + marker.bounds.height;
+          if (top <= start[1] - LABEL_GAP) candidates.push(at(mid, top - 1 - height / 2));
+          if (bottom >= start[1] + LABEL_GAP) candidates.push(at(mid, bottom + 1 + height / 2));
+        }
       } else if (route.labelMode === 'on') {
         for (const fraction of [0.5, 0.35, 0.65, 0.2, 0.8]) {
           candidates.push(at(start[0] + (end[0] - start[0]) * fraction, start[1]));
@@ -1117,6 +1132,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
       const free = (rect) => rect.x >= 8 && rect.x + rect.width <= contentRight + MARGIN_X - 8 && rect.y >= 4
         && [...states.values()].every((state) => !rectsOverlap(rect, state, 4))
         && [...placedLabels.values()].every((other) => !rectsOverlap(rect, other, 4))
+        && !markers?.some(marker => maskCoversArrowhead(rect, marker))
         && otherSegments.every((segment) => (segmentRectClearance(segment, rect) ?? Infinity) >= CLEARANCE)
         && (route.labelMode === 'on' || ownSegments.every((segment) => (segmentRectClearance(segment, rect) ?? Infinity) >= LABEL_GAP - 1));
       const chosen = candidates.find(free);
@@ -1289,7 +1305,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
       diagnostics.push({
         code: 'lifecycle/too-wide', severity: 'error', message,
         subject: { diagramType: 'lifecycle', path: '/mainPath' },
-        evidence: { viewBoxWidth: viewBox[0], budgetPx: readableWidthBudget, mainPathStates: mainPath.length, lowerRowStates: offStates.length, wideStepLabels, spacingWideners: [...spacingWideners].map((transition) => ({ from: transition.from, to: transition.to, label: transition.label || transition.note, widthDriver: widthDriver(transition) })) },
+        evidence: { viewBoxWidth: viewBox[0], budgetPx: readableWidthBudget, spineFloorPx, mainPathStates: mainPath.length, lowerRowStates: offStates.length, wideStepLabels, spacingWideners: [...spacingWideners].map((transition) => ({ from: transition.from, to: transition.to, label: transition.label || transition.note, widthDriver: widthDriver(transition) })) },
         supportedFixes: [...labelFixes, 'shorten state labels and sublabels', 'move secondary phases off mainPath or merge adjacent phases', 'split the lifecycle into two diagrams'],
       });
       problems.push(message);
@@ -1326,7 +1342,6 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     }
     return [...entries, ...changeEntries];
   }
-  const transitionMarkerScales = fixedArrowheadScales(changeMarkerDefinitions(changeReview));
   if (geometry.unplacedLabels.some(edge => edge.from === edge.to && kindOf.get(edge) === 'arc')) {
     geometry = retryTopSelfLoop(geometry);
   }
@@ -1392,11 +1407,39 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
   const legend = legendFor(canvasWidth);
   const heightFor = bottom => heightWithLegend(bottom, legend);
   let viewBox = [canvasWidth, heightFor(geometry.contentBottom)];
+  if (!compactSpine && canvasWidth > readableWidthBudget && spineFloorPx <= readableWidthBudget
+    && geometry.unplacedLabels.length === 0) {
+    const recovered = withIsolatedDiagnosticRecording(() => {
+      try {
+        // Each compile measures and positions its own states. A rejected
+        // candidate leaves the original width failure and geometry intact.
+        const candidate = compileLifecycle(lifecycle, {
+          template, sourceEvidence, qualityProfile, discoverFixes: false, compactSpine: true,
+        });
+        if (!candidate) return null;
+        const svg = candidate.renderSvg();
+        if (candidate.hasVisibleLegend && !svg.includes(' data-legend=""')) return null;
+        if (template && !repairOutputIsClean(renderDiagramHtml({
+          template, diagramType: 'lifecycle', meta: lifecycle.meta, cards: lifecycle.cards,
+          sourceEvidence, diagram: lifecycle, svg,
+        }), qualityProfile)) return null;
+        return { ...candidate, renderSvg: () => svg };
+      } catch (error) {
+        if (!error.archifyDiagnostics?.length) throw error;
+        return null;
+      }
+    }, { capture: true });
+    if (recovered) return recovered;
+  }
   validateLayout();
   const bypass = terminalExitBypass(geometry, viewBox, heightFor);
   if (bypass) {
     geometry = bypass;
     viewBox = [canvasWidth, heightFor(geometry.contentBottom)];
+  }
+  if (compactSpine) {
+    const paths = new Map([...geometry.routes].map(([edge, route]) => [edge, drawnTransition(edge, route.points)]));
+    if (!routeSceneIsClear(geometry, viewBox, paths)) return null;
   }
 
   const stateSteps = new Map();

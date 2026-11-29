@@ -831,10 +831,33 @@ test('an inherently too-wide lifecycle reports its budget and bounded spacing ad
   const diagnostic = JSON.parse(result.stdout).diagnostics.find((entry) => entry.code === 'lifecycle/too-wide');
   assert.ok(diagnostic, result.stdout);
   assert.ok(diagnostic.evidence.viewBoxWidth > diagnostic.evidence.budgetPx);
+  assert.equal(diagnostic.evidence.spineFloorPx, 1400);
+  assert.equal(diagnostic.evidence.budgetPx, 1395);
   assert.ok(diagnostic.evidence.spacingWideners.length > 0);
   assert.match(diagnostic.supportedFixes[0], /main-path gap growth is bounded by the text readability budget/);
   assert.match(diagnostic.supportedFixes[0], /identical labels, notes and variants/);
   assert.doesNotMatch(diagnostic.supportedFixes[0], /every gap widened/);
+});
+
+test('a width-only lifecycle failure can recover with compact spine gaps', () => {
+  const states = Array.from({ length: 8 }, (_, index) => state(`s${index}`));
+  const mainPath = states.map(({ id }) => id);
+  const transitions = mainPath.slice(1).map((to, index) => ({
+    from: mainPath[index], to, ...(index === 2 ? { label: 'go' } : {}),
+  }));
+  const artifact = render(base({ states, mainPath, transitions }));
+  assert.equal(artifact.code, 0, artifact.stderr);
+  assert.equal(artifact.check.ok, true);
+  const { metrics, issues } = artifact.check.composition;
+  assert.deepEqual(issues, []);
+  assert.equal(metrics.desktopReadabilityIssues, 0);
+  assert.equal(metrics.viewportHeightIssues, 0);
+  const stateWidth = mainPath.reduce((sum, id) => sum + box(artifact.svg, id).width, 0);
+  const originalSpineWidth = 2 * 56 + stateWidth + (mainPath.length - 1) * 72;
+  const width = Number(artifact.svg.match(/viewBox="0 0 (\d+)/)[1]);
+  assert.ok(width < originalSpineWidth);
+  for (const { from, to } of transitions) assert.ok(points(artifact.svg, from, to).length >= 2);
+  assert.match(artifact.svg, />go<\/text>/);
 });
 
 test('lifecycle: a repeated phase suggests the connected unique path and keeps the return transition', (t) => {

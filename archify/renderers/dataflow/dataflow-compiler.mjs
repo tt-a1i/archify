@@ -1,7 +1,8 @@
 import { esc, renderDefinitions, renderSemanticSigil, textUnits } from '../shared/utils.mjs';
 import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, renderDrilldownMark, resolveNodeDrilldowns, wrapSingleChildAnchor, svgAccessibleText, svgRootAttrs } from '../shared/cli.mjs';
 import { duplicateDeclarationDiagnostics, throwDiagnosticProblems, withIsolatedDiagnosticRecording, rendererFailure } from '../shared/diagnostics.mjs';
-import { addEndpointReferenceRepairs, addReferenceBundles, endpointReferenceSearch, referenceProbe, repeatedReferenceDiagnostics } from '../shared/reference-repair.mjs';
+import { addEndpointReferenceRepairs, addEndpointSideRepair, addReferenceBundles, endpointReferenceSearch,
+  referenceProbe, repeatedReferenceDiagnostics } from '../shared/reference-repair.mjs';
 import { resolveLegend, renderLegend as renderResolvedLegend, legendFootprint, measureLegend } from '../shared/legend.mjs';
 import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth, nodeLabelLayout } from '../shared/text-fit.mjs';
 import { brandLabelFitWidth, brandMarkFor, brandMetadataFor, measureBrandTopRailProblem, renderBrandMark } from '../shared/brand-marks.mjs';
@@ -136,10 +137,20 @@ export function compileDataflow(options) {
   } catch (error) {
     if (layoutFailure(error)) {
       if (eligible) addVerifiedStageRowRepair(error, options);
-      if (options.discoverFixes !== false) addReferenceRepairs(error, options);
+      if (options.discoverFixes !== false) {
+        addReferenceRepairs(error, options);
+        addEndpointSideRepair(dataflow, 'flows', error.archifyDiagnostics, compileRepairCandidate, {
+          ...options, hasVisibleLegend: error.visibleLegend, baselineLabelGeometry: error.referenceLabelGeometry,
+        });
+      }
     }
     throw error;
   }
+}
+
+function compileRepairCandidate(dataflow, options) {
+  const { svg, referenceLabelGeometry, endpointRoute } = compileDataflowScene({ ...options, dataflow });
+  return { renderSvg: () => svg, referenceLabelGeometry, endpointRoute };
 }
 
 function addReferenceRepairs(error, { dataflow, template, sourceEvidence, qualityProfile }) {
@@ -147,10 +158,7 @@ function addReferenceRepairs(error, { dataflow, template, sourceEvidence, qualit
   if (!diagnostics.some(({ code }) => code === 'dataflow/unknown-endpoint')) return;
   const search = endpointReferenceSearch(dataflow, 'nodes');
   const stageById = new Map(dataflow.nodes.map(({ id, stage }) => [id, stage]));
-  const verifyReference = referenceProbe(dataflow, 'flows', (candidate, options) => {
-    const { svg, referenceLabelGeometry } = compileDataflowScene({ ...options, dataflow: candidate });
-    return { renderSvg: () => svg, referenceLabelGeometry };
-  }, {
+  const verifyReference = referenceProbe(dataflow, 'flows', compileRepairCandidate, {
     template, sourceEvidence, qualityProfile, hasVisibleLegend: error.visibleLegend,
     baselineLabelGeometry: error.referenceLabelGeometry,
   });
@@ -2144,13 +2152,14 @@ ${renderLegend()}
       validateDataflow();
     } catch (error) {
       const measureEdit = discoverFixes && verifyNodeEdit && qualityProfile === 'showcase';
-      const referenceFailure = template && error.archifyDiagnostics?.some(({ code }) => code === 'dataflow/unknown-endpoint');
-      if (discoverFixes && layoutFailure(error) && (measureEdit || referenceFailure)) {
+      const needsLabelGeometry = template && error.archifyDiagnostics?.some(({ code }) =>
+        code === 'dataflow/unknown-endpoint' || code === 'clean-flow/endpoint-side-direction');
+      if (discoverFixes && layoutFailure(error) && (measureEdit || needsLabelGeometry)) {
         ensureAutoLegendFits();
         const legend = measureLegend(legendEntries(), { ...legendLayout(), unfit: 'hide' });
         error.visibleLegend = Boolean(legend?.entries.length);
         if (measureEdit) error.measureNodeEditGeometry = nodeEditGeometry;
-        if (referenceFailure) error.referenceLabelGeometry = referenceLabelGeometry;
+        if (needsLabelGeometry) error.referenceLabelGeometry = referenceLabelGeometry;
       }
       throw error;
     }
@@ -2243,7 +2252,12 @@ ${renderLegend()}
     }
     const svg = renderSvg();
     const repairGeometry = measureNodeEditGeometry ? nodeEditGeometry() : undefined;
-    if (!compareRows) return { svg, referenceLabelGeometry, nodeEditGeometry: repairGeometry };
+    const endpointRoute = index => {
+      const flow = dataflow.flows[index];
+      return { points: pathFor(flow).points, ...flowSides(flow) };
+    };
+    const result = { svg, referenceLabelGeometry, endpointRoute, nodeEditGeometry: repairGeometry };
+    if (!compareRows) return result;
     // Measure the final routes, including any accepted bypass. A better layer
     // ordering can still produce exactly the same crossings around labels.
     let crossings = 0, adjacentCrossings = 0;
@@ -2260,7 +2274,7 @@ ${renderLegend()}
         if (stage >= 0 && boundary(other) === stage) adjacentCrossings += count;
       }
     }
-    return { svg, referenceLabelGeometry, nodeEditGeometry: repairGeometry, crossings, adjacentCrossings,
+    return { ...result, crossings, adjacentCrossings,
       budget: routeBudgetMetrics({ routedRelations: routable.map(pathFor) }) };
 
     function bypassInkIsClear(routes, labels) {
@@ -2332,7 +2346,7 @@ ${renderLegend()}
         if (error?.archifyDiagnostics) error.archifyDiagnostics = rendererFailure(error).diagnostics;
         throw error;
       }
-    });
+    }, { capture: Boolean(template && discoverFixes) });
   }
 
   function buildWithBypass(rebalancePorts) {

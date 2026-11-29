@@ -22,7 +22,12 @@ try {
     workflow,
     qualityProfile: process.env.ARCHIFY_QUALITY_PROFILE || workflow.meta?.quality_profile,
     sourceEvidence,
-    verifyRenderedSvg: candidateSvg => checkRenderOutputHtml(renderDiagramHtml({ ...artifact, svg: candidateSvg })).ok,
+    verifyRenderedSvg(candidateSvg, { complete = false } = {}) {
+      const checked = checkRenderOutputHtml(renderDiagramHtml({ ...artifact, svg: candidateSvg }));
+      const { metrics, issues } = checked.composition;
+      return checked.ok && (!complete || (issues.length === 0
+        && metrics.desktopReadabilityIssues === 0 && metrics.viewportHeightIssues === 0));
+    },
   }));
 } catch (error) {
   // The scope has restored the caller's recording. Keep a typed escape visible

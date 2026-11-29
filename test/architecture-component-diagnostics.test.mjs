@@ -122,6 +122,71 @@ function rewrite(input, diagram) {
   fs.writeFileSync(input, JSON.stringify(diagram, null, 2));
 }
 
+test('Architecture verifies one authored size for all overflowing text rows', t => {
+  const validate = showcase(t, 'architecture');
+  const component = {
+    id: 'approval', type: 'backend', label: 'Customer approval service', pos: [70, 70], size: [80, 76],
+    sublabel: 'S'.repeat(47), tag: 'T'.repeat(67),
+  };
+  const diagram = { components: [component], connections: [] };
+  const receipt = validate(diagram);
+  const primary = failedDiagnostic(receipt, 'architecture/component-label-overflow');
+  const repair = primary.evidence.verifiedRepair;
+  assert.equal(repair?.kind, 'optional-component-size', JSON.stringify(receipt.diagnostics));
+  assert.equal(repair.scope, 'complete-architecture-compile');
+  assert.equal(repair.changes.length, 1);
+  assert.equal(repair.changes[0].op, 'replace');
+  assert.equal(repair.changes[0].path, '/components/0/size');
+  assert.ok(repair.changes[0].value[0] > 157);
+  assert.equal(repair.changes[0].value[1], 76);
+  for (const field of ['sublabel', 'tag']) {
+    const diagnostic = failedDiagnostic(receipt, `architecture/component-${field}-overflow`);
+    assert.ok(diagnostic.supportedFixes.some(fix => fix.startsWith('shorten ')));
+    assert.equal(diagnostic.evidence.verifiedRepair, undefined);
+    assert.equal(diagnostic.evidence.verifiedRepairAt, '/components/0/label');
+  }
+  component.size = [157, 76];
+  failedDiagnostic(validate(diagram), 'architecture/component-sublabel-overflow');
+  component.size = repair.changes[0].value;
+  assert.equal(validate(diagram).ok, true);
+
+  const neighbor = { id: 'fixed', type: 'backend', label: 'Fixed', pos: [230, 70], size: [100, 64] };
+  diagram.components.push(neighbor);
+  failedDiagnostic(validate(diagram), 'layout/component-overlap');
+  component.size = [80, 76];
+  const blocked = failedDiagnostic(validate(diagram), 'architecture/component-label-overflow');
+  assert.equal(blocked.evidence.verifiedRepair, undefined);
+
+  diagram.components = [
+    component,
+    { id: 'member', type: 'backend', label: 'Member', pos: [110, 70], size: [120, 64] },
+  ];
+  component.pos = [20, 70];
+  diagram.boundaries = [{ kind: 'region', label: 'Inner', wraps: ['member'], pad: 40 }];
+  const straddling = validate(diagram);
+  failedDiagnostic(straddling, 'architecture/component-label-overflow');
+  assert.ok(straddling.diagnostics.every(({ code }) => code !== 'internal/unclassified'));
+});
+
+test('Architecture also grows height when the widened card cannot fit its rows', t => {
+  const validate = showcase(t, 'architecture');
+  const component = {
+    id: 'approval', type: 'backend', label: 'Customer approval service', pos: [70, 70], size: [80, 16],
+    sublabel: 'S'.repeat(47), tag: 'T'.repeat(67),
+  };
+  const diagram = { components: [component], connections: [] };
+  const receipt = validate(diagram);
+  failedDiagnostic(receipt, 'architecture/component-text-height');
+  const primary = failedDiagnostic(receipt, 'architecture/component-label-overflow');
+  assert.equal(primary.evidence.verifiedRepair?.kind, 'optional-component-size', JSON.stringify(receipt.diagnostics));
+  const [change] = primary.evidence.verifiedRepair.changes;
+  assert.equal(change.path, '/components/0/size');
+  assert.ok(change.value[0] > component.size[0]);
+  assert.ok(change.value[1] > component.size[1]);
+  component.size = change.value;
+  assert.equal(validate(diagram).ok, true);
+});
+
 test('explicit showcase quality diagnoses unreadable card height and gives an executable repair', t => {
   const { cwd, input, diagram } = setup(t, [
     { id: 'short', type: 'backend', label: 'UI', sublabel: 'API', tag: 'R', pos: [30, 70], size: [84, 16] },

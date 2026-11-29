@@ -427,6 +427,13 @@ test('long inline repairs direct authors to the Explainer receipt for the comple
     assert.match(issue.supportedFixes[0], /evidence\.verifiedRepair from this Explainer diagnostic receipt.*rerun Explainer validation or delivery/u);
     assert.doesNotMatch(issue.supportedFixes[0], /validate (?:sequence|architecture)|optional-node-placement/u);
   }
+  const sizes = changes.map(({ op }, index) => ({ op, path: `/components/${index}/size`, value: [250, 76] }));
+  const size = inlineDiagramDiagnostic({
+    supportedFixes: ['If the authored component sizes are flexible, apply all changes in evidence.verifiedRepair together.'],
+    evidence: { verifiedRepair: { kind: 'optional-component-size', changes: sizes } },
+  }, '/blocks/0', {});
+  assert.equal(size.verifiedRepair.changes[8].path, '/blocks/0/spec/components/8/size');
+  assert.match(size.supportedFixes[0], /this Explainer diagnostic receipt.*rerun Explainer validation or delivery/u);
 });
 
 test('a long sequence schedule repair can be applied from the flat Explainer receipt', async () => {
@@ -501,6 +508,61 @@ test('inline Explainer rebases joint reference repairs and lossless label repair
     });
     const edited = applyNativeChanges(document, repair.changes);
     const retried = await prepareExplainerDiagrams(edited);
+    assert.equal(retried.diagrams[type].checks.check.ok, true);
+  }
+});
+
+test('inline Explainer rebases endpoint removals, replacements, sizes, and their sibling links', async () => {
+  const meta = { title: 'Inline verified repair', output: 'scene.html' };
+  const architecture = {
+    schema_version: 1, diagram_type: 'architecture', meta,
+    components: [
+      { id: 'a', label: 'A', type: 'backend', pos: [70, 70], size: [120, 64] },
+      { id: 'b', label: 'B', type: 'backend', pos: [350, 70], size: [120, 64] },
+    ],
+    connections: [{ from: 'a', to: 'b', route: 'straight', label: 'payload', fromSide: 'left', toSide: 'right' }],
+  };
+  const dataflow = {
+    schema_version: 1, diagram_type: 'dataflow', meta,
+    stages: [{ label: 'Input' }, { label: 'Output' }],
+    nodes: ['a', 'b'].map((id, stage) => ({ id, label: id, type: 'backend', stage, row: 0 })),
+    flows: [{ from: 'a', to: 'b', route: 'bottom-channel', label: 'payload', fromSide: 'right', toSide: 'left' }],
+  };
+  const size = {
+    ...architecture,
+    components: [{
+      ...architecture.components[0], size: [80, 76],
+      label: 'Customer approval service', sublabel: 'S'.repeat(47), tag: 'T'.repeat(67),
+    }],
+    connections: [],
+  };
+  const prefix = '/panels/0/blocks/0/spec';
+  for (const [spec, kind, op, paths] of [
+    [architecture, 'optional-endpoint-sides', 'remove', ['/connections/0/fromSide', '/connections/0/toSide']],
+    [dataflow, 'optional-endpoint-sides', 'replace', ['/flows/0/fromSide', '/flows/0/toSide']],
+    [size, 'optional-component-size', 'replace', ['/components/0/size']],
+  ]) {
+    const type = spec.diagram_type;
+    const document = documentOf([blockOf(type, spec)]);
+    let repair;
+    await assert.rejects(prepareExplainerDiagrams(document), error => {
+      const diagnostics = error.archifyDiagnostics;
+      const primaries = diagnostics.filter(entry => entry.evidence.verifiedRepair?.kind === kind);
+      assert.equal(primaries.length, 1, JSON.stringify(diagnostics));
+      const [primary] = primaries;
+      repair = primary.evidence.verifiedRepair;
+      assert.deepEqual(repair.changes.map(change => change.path), paths.map(path => prefix + path));
+      assert.ok(repair.changes.every(change => change.op === op));
+      for (const { path } of repair.changes) assert.ok(primary.supportedFixes[0].includes(path), path);
+      const siblings = diagnostics.filter(entry => entry.evidence.verifiedRepairAt !== undefined);
+      assert.equal(siblings.length, kind === 'optional-component-size' ? 2 : 1);
+      for (const sibling of siblings) {
+        assert.equal(sibling.evidence.verifiedRepairAt, primary.subject.path);
+        assert.ok(sibling.supportedFixes[0].endsWith(`on ${primary.subject.path} together.`));
+      }
+      return true;
+    });
+    const retried = await prepareExplainerDiagrams(applyNativeChanges(document, repair.changes));
     assert.equal(retried.diagrams[type].checks.check.ok, true);
   }
 });

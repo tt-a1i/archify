@@ -6,7 +6,9 @@ import { NODE_CARD_ATTR, nodeCardStyle } from '../shared/node-card-style.mjs';
 import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, loadDiagramWithBrandMarks, renderDiagramHtml, renderDrilldownMark, resolveNodeDrilldowns, wrapSingleChildAnchor, writeDiagram, svgAccessibleText, svgRootAttrs } from '../shared/cli.mjs';
 import { componentBox, boundaryBox, connectionPath } from '../shared/layout-report.mjs';
 import { duplicateDeclarationDiagnostics, recordDiagnostic, rendererFailure, throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
-import { addEndpointReferenceRepairs, addReferenceBundles, endpointReferenceSearch, oneEditAway, referenceProbe, repeatedReferenceDiagnostics } from '../shared/reference-repair.mjs';
+import { addEndpointReferenceRepairs, addEndpointSideRepair, addReferenceBundles, addVerifiedSceneRepair,
+  applyRepairChanges, canProbeSceneRepairs, endpointReferenceSearch, oneEditAway, referenceProbe,
+  repeatedReferenceDiagnostics } from '../shared/reference-repair.mjs';
 import { svgPathIsOrthogonal } from '../shared/svg-path-analysis.mjs';
 import { legendFootprint, measureLegend, relationshipLegendObstacles, resolveLegend, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
 import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth, nodeTextFit } from '../shared/text-fit.mjs';
@@ -77,7 +79,21 @@ const componentTextFit = {
   tagPreferred: 7,
   tagMinimum: 6,
 };
+
+function rectContains(outer, inner) {
+  const epsilon = 1e-9;
+  return outer.x <= inner.x + epsilon
+    && outer.y <= inner.y + epsilon
+    && outer.x + outer.width + epsilon >= inner.x + inner.width
+    && outer.y + outer.height + epsilon >= inner.y + inner.height;
+}
 const scalableComponentText = /^[ -~·←↑→↓、。！？：；「」，“”\p{Unified_Ideograph}\u3041-\u3096\u30A1-\u30FA\uAC00-\uD7A3]+$/u;
+const capacityFields = new Map([
+  ['architecture/component-label-overflow', 'label'],
+  ['architecture/component-sublabel-overflow', 'sublabel'],
+  ['architecture/component-tag-overflow', 'tag'],
+  ['architecture/component-text-height', 'size'],
+]);
 const readerMinimumTextPx = 7.5;
 const minimumConnectionDistance = 24;
 
@@ -193,14 +209,6 @@ function compileArchitecture(arch, { discoverFixes = true } = {}) {
       height: maxY - minY + topPad + bottom,
       memberTop: minY,
     };
-  }
-
-  function rectContains(outer, inner) {
-    const epsilon = 1e-9;
-    return outer.x <= inner.x + epsilon
-      && outer.y <= inner.y + epsilon
-      && outer.x + outer.width + epsilon >= inner.x + inner.width
-      && outer.y + outer.height + epsilon >= inner.y + inner.height;
   }
 
   function containNestedBoundaryFrames(boundaries) {
@@ -3447,6 +3455,29 @@ function compileArchitecture(arch, { discoverFixes = true } = {}) {
     return { rows: normal, fits: false };
   }
 
+  function componentCapacitySize(index, heightOverflow) {
+    const authored = arch.components[index];
+    const component = composition.boxes.get(authored.id);
+    const [width, height] = authored.size;
+    const nextWidth = Math.ceil(Math.max(
+      width,
+      textUnits(component.label) * 6.6 - 8,
+      minimumNodeTextWidth(component.label, 8) + (width - brandLabelFitWidth(component, width)) + nodeTextFit.horizontalPadding,
+      minimumNodeTextWidth(component.sublabel, componentTextFit.sublabelMinimum) + nodeTextFit.horizontalPadding,
+      minimumNodeTextWidth(component.tag, componentTextFit.tagMinimum) + nodeTextFit.horizontalPadding,
+    ));
+    if (!heightOverflow) return [nextWidth, height];
+    const drilldowns = resolveNodeDrilldowns(component);
+    // Use the fitted row layout at the proposed width. The ordinary baselines
+    // fit vertically at 60px, including when all three text rows are present.
+    for (let nextHeight = Math.ceil(height); nextHeight <= Math.max(60, Math.ceil(height)); nextHeight++) {
+      if (componentTextRows({ ...component, width: nextWidth, height: nextHeight }, drilldowns).fits) {
+        return [nextWidth, nextHeight];
+      }
+    }
+    return null;
+  }
+
   function renderComponent(c) {
     const fill = componentFill[c.type] || 'c-external';
     const accent = componentText[c.type] || 't-muted';
@@ -3682,6 +3713,15 @@ ${renderLegend()}
 
   return {
     validateArchitecture, labelRepairDiagnostics, hasValidFixedLegendLayout, buildLayoutReport, renderSvg,
+    componentCapacitySize,
+    endpointRoute(index) {
+      const connection = connections[index];
+      return {
+        points: pathFor(connection).points,
+        fromSide: router.connectionEndpointSide(connection, 'source'),
+        toSide: router.connectionEndpointSide(connection, 'target'),
+      };
+    },
     hasVisibleLegend: () => architectureLegendEntries.length > 0 && legendFits(composition, pathFor),
     referenceLabelGeometry: () => ({
       paths: roundedRoutePaths(composition.routes),
@@ -4047,15 +4087,65 @@ function probeFrameRepair(error, baseline) {
 
 const compiled = compileArchitecture(arch);
 const { buildLayoutReport, renderSvg } = compiled;
+function compileRepairCandidate(candidate, options) {
+  const proposal = compileArchitecture(candidate, options);
+  proposal.validateArchitecture();
+  return proposal;
+}
+
+function addComponentSizeRepair(diagnostics, options) {
+  const errors = diagnostics.filter(({ severity }) => severity === 'error');
+  if (!errors.length || !errors.every(({ code }) => capacityFields.has(code))) return;
+  const byId = new Map();
+  for (const diagnostic of errors) {
+    const { nodeId } = diagnostic.subject;
+    if (!byId.has(nodeId)) byId.set(nodeId, []);
+    byId.get(nodeId).push(diagnostic);
+  }
+  if (![...byId.values()].some(entries => entries.length >= 2)) return;
+  const changes = [];
+  for (const [index, component] of arch.components.entries()) {
+    const entries = byId.get(component.id);
+    if (!entries) continue;
+    if (!Array.isArray(component.size)) return;
+    const value = compiled.componentCapacitySize(index, entries.some(({ code }) => capacityFields.get(code) === 'size'));
+    if (!value) return;
+    changes.push({ op: 'replace', path: `/components/${index}/size`, value });
+  }
+  // A frame can legally cut through an unrelated card in an authored scene.
+  // Size advice must not introduce such a cut or a new implied membership.
+  const preservesFrameClearance = proposal => {
+    const before = compiled.composition;
+    const after = proposal.composition;
+    return after.titles.boundaries.every((frame, index) => {
+      const oldFrame = before.titles.boundaries[index];
+      return [...after.boxes.values()].every(box => {
+        if (frame.wraps.includes(box.id) || !rectsOverlap(frame, box)) return true;
+        const oldBox = before.boxes.get(box.id);
+        return oldFrame && rectsOverlap(oldFrame, oldBox)
+          && (!rectContains(frame, box) || rectContains(oldFrame, oldBox));
+      });
+    });
+  };
+  const probe = referenceProbe(arch, 'connections', compileRepairCandidate, {
+    ...options, preserveOwnBends: true, verifyCompiled: preservesFrameClearance,
+  });
+  if (!probe(changes, applyRepairChanges)) return;
+  for (const [index, component] of arch.components.entries()) {
+    for (const diagnostic of byId.get(component.id) ?? []) {
+      diagnostic.subject.path = `/components/${index}/${capacityFields.get(diagnostic.code)}`;
+    }
+  }
+  addVerifiedSceneRepair(arch, errors, {
+    kind: 'optional-component-size', changes, condition: 'If the authored component sizes are flexible, ',
+  });
+}
+
 function addReferenceRepairs(diagnostics) {
   if (!diagnostics.some(({ code }) => code === 'architecture/unknown-endpoint' || code === 'architecture/unknown-boundary-member')) return;
   const search = endpointReferenceSearch(arch, 'components');
   const { ids, repairSearchSkipped } = search;
-  const verifyReference = referenceProbe(arch, 'connections', (candidate, options) => {
-    const proposal = compileArchitecture(candidate, options);
-    proposal.validateArchitecture();
-    return proposal;
-  }, {
+  const verifyReference = referenceProbe(arch, 'connections', compileRepairCandidate, {
     template, sourceEvidence, qualityProfile: process.env.ARCHIFY_QUALITY_PROFILE || arch.meta?.quality_profile,
     hasVisibleLegend: !repairSearchSkipped && ids.length > 0 && compiled.hasVisibleLegend(),
     baselineLabelGeometry: compiled.referenceLabelGeometry,
@@ -4126,15 +4216,28 @@ function addReferenceRepairs(diagnostics) {
 
 function validateWithRepairs() {
   const connections = asArray(arch.connections);
-  const discoverFixes = asArray(arch.components).length <= 40 && connections.length <= 64
+  const components = asArray(arch.components);
+  const legacyDiscovery = components.length <= 40 && connections.length <= 64
     && (canProbeFrameRepair(arch) || connections.some(conn => Object.hasOwn(conn, 'labelAt')));
+  const sceneDiscovery = canProbeSceneRepairs(arch, { template }) && (connections.some(conn =>
+    Object.hasOwn(conn, 'fromSide') || Object.hasOwn(conn, 'toSide')) || components.some(c => Array.isArray(c.size)));
   const validate = () => compiled.validateArchitecture(undefined, undefined, { repairReferences: addReferenceRepairs });
-  if (!discoverFixes) return validate();
+  if (!legacyDiscovery && !sceneDiscovery) return validate();
   try {
     return withIsolatedDiagnosticRecording(validate, { capture: true });
   } catch (error) {
-    probeFrameRepair(error, compiled);
-    addVerifiedLabelAnchorRelease(error, compiled.composition);
+    if (legacyDiscovery) {
+      probeFrameRepair(error, compiled);
+      addVerifiedLabelAnchorRelease(error, compiled.composition);
+    }
+    if (sceneDiscovery && error.archifyDiagnostics?.length) {
+      const options = {
+        template, sourceEvidence, qualityProfile: process.env.ARCHIFY_QUALITY_PROFILE || arch.meta?.quality_profile,
+        hasVisibleLegend: compiled.hasVisibleLegend(), baselineLabelGeometry: compiled.referenceLabelGeometry,
+      };
+      addEndpointSideRepair(arch, 'connections', error.archifyDiagnostics, compileRepairCandidate, options);
+      addComponentSizeRepair(error.archifyDiagnostics, options);
+    }
     for (const diagnostic of error.archifyDiagnostics ?? []) recordDiagnostic(diagnostic);
     throw error;
   }

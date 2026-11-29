@@ -312,7 +312,7 @@ test('architecture: the queue first draft gives a complete boundary repair and n
 // The workflow draft from the same study stacked two separate groups of nodes
 // in one lane. Failing on the first pair cost the author a full round before
 // the second group was even reported.
-test('workflow: every overlapping node pair of a first draft is reported in one round', () => {
+test('workflow: Luna reports every overlapping pair and its structural conflicts in one round', () => {
   const { status, receipt } = validate('workflow', path.join(skillRoot, '..', 'test', 'fixtures/workflow-first-draft/release-luna.workflow.json'));
   assert.equal(status, 1);
   const overlaps = receipt.diagnostics.filter((entry) => entry.code === 'workflow/node-overlap');
@@ -320,6 +320,18 @@ test('workflow: every overlapping node pair of a first draft is reported in one 
   const pairs = overlaps.map((entry) => entry.evidence.nodes.map((node) => node.id).join('>'));
   assert.ok(pairs.includes('test_join>staging_deploy'));
   assert.ok(pairs.includes('metric_gate>rollback_stable'));
+  const phases = receipt.diagnostics.filter(({ code }) => code === 'workflow/phase-overlap');
+  assert.deepEqual(phases.map(({ evidence }) => evidence.phases.map(({ path }) => path)), [
+    ['/phases/0', '/phases/1'], ['/phases/1', '/phases/2'],
+  ]);
+  assert.deepEqual(phases.map(({ evidence }) => evidence.sharedColumns), [[2, 2], [4, 4]]);
+  const missingEdges = receipt.diagnostics.filter(({ code }) => code === 'workflow/main-path-missing-edge');
+  assert.equal(missingEdges.length, 1);
+  assert.deepEqual(missingEdges[0].subject, {
+    diagramType: 'workflow', from: 'submit_release', to: 'test_join', path: '/mainPath/0',
+  });
+  assert.equal(missingEdges[0].evidence.toPath, '/mainPath/1');
+  assert.ok(receipt.diagnostics.every(({ evidence }) => evidence.verifiedRepair === undefined));
 });
 
 // The same study's queue draft placed the tenant auth component, which only the

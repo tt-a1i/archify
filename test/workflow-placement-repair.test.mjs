@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { prepareDiagramBrandMarks } from '../archify/renderers/shared/brand-marks.mjs';
 import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
+import { failedDiagnostic, showcase } from './helpers/showcase-validation.mjs';
 
 function fixture() {
   const rows = [
@@ -56,6 +57,91 @@ function applyRepair(workflow, repair) {
   assert.deepEqual(withoutPositions(copy), withoutPositions(workflow));
   return copy;
 }
+
+test('overlapping peers in valid regions get an offsets-only repair through the artifact gate', t => {
+  const validate = showcase(t, 'workflow');
+  const workflow = {
+    schema_version: 2, diagram_type: 'workflow',
+    meta: { title: 'Review handoff', output: 'review.html', quality_profile: 'showcase' },
+    lanes: [{ id: 'team', label: 'Team' }, { id: 'next', label: 'Next' }],
+    phases: [{ id: 'plan', label: 'Plan', fromCol: 0, toCol: 1 }],
+    groups: [{ id: 'review', label: 'Review', lane: 'team', fromCol: 0, toCol: 0 }],
+    mainPath: ['a', 'b', 'c', 'd'],
+    nodes: [
+      { id: 'a', type: 'backend', label: 'A', col: 0, lane: 'team' },
+      { id: 'b', type: 'backend', label: 'B', col: 0, lane: 'team' },
+      { id: 'c', type: 'backend', label: 'C', col: 1, lane: 'next' },
+      { id: 'd', type: 'backend', label: 'D', col: 1, lane: 'next' },
+    ],
+    edges: [{ from: 'a', to: 'b', label: 'send' }, { from: 'b', to: 'c' }, { from: 'c', to: 'd' }],
+  };
+  const receipt = validate(workflow);
+  const diagnostic = failedDiagnostic(receipt, 'workflow/node-overlap');
+  const repair = diagnostic.evidence.verifiedRepair;
+  assert.equal(repair?.kind, 'optional-node-placement');
+  const sibling = receipt.diagnostics.find(({ subject }) => subject.path === '/nodes/3');
+  assert.equal(sibling?.evidence.verifiedRepairAt, '/nodes/1');
+  assert.equal(sibling.evidence.verifiedRepair, undefined);
+  assert.deepEqual(repair.changes.map(({ path }) => path),
+    workflow.nodes.map((_, index) => `/nodes/${index}/yOffset`));
+  assert.equal(repair.changes[0].value + repair.changes[1].value, 0);
+  assert.equal(repair.changes[2].value + repair.changes[3].value, 0);
+  const repaired = applyRepair(workflow, repair);
+  assert.deepEqual(repaired.nodes.map(({ col }) => col), workflow.nodes.map(({ col }) => col));
+  assert.equal(validate(repaired).ok, true);
+
+  let checked = 0;
+  const rejected = compileWorkflow({
+    workflow,
+    verifyRenderedSvg(_svg, { complete } = {}) {
+      if (!complete) return true;
+      checked++;
+      return false;
+    },
+  });
+  assert.equal(checked, 1);
+  assert.equal(findRepair(rejected), undefined);
+  workflow.edges[0].labelDy = 8;
+  assert.equal(findRepair(validate(workflow)), undefined);
+
+  repaired.phases.push({ id: 'release', label: 'Release', fromCol: 1, toCol: 1 });
+  repaired.mainPath = ['a', 'c'];
+  const structural = validate(repaired).diagnostics.map(({ code }) => code);
+  assert.equal(structural.filter(code => code === 'workflow/phase-overlap').length, 1);
+  assert.equal(structural.filter(code => code === 'workflow/main-path-missing-edge').length, 1);
+
+  const sharedSubject = validate({
+    schema_version: 2, diagram_type: 'workflow',
+    meta: { title: 'Three stacked steps', output: 'three.html', quality_profile: 'showcase' },
+    lanes: [{ id: 'team', label: 'Team' }],
+    nodes: [
+      { id: 'n0', type: 'backend', label: 'First', col: 0, lane: 'team', yOffset: -40 },
+      { id: 'n1', type: 'backend', label: 'Second', col: 0, lane: 'team', yOffset: 40 },
+      { id: 'n2', type: 'backend', label: 'Middle', col: 0, lane: 'team', yOffset: 0 },
+    ],
+    edges: [{ from: 'n0', to: 'n2' }, { from: 'n2', to: 'n1' }],
+  });
+  const sharedOverlaps = sharedSubject.diagnostics.filter(({ code }) => code === 'workflow/node-overlap');
+  assert.equal(sharedOverlaps.length, 2);
+  assert.equal(sharedOverlaps[0].evidence.verifiedRepair?.kind, 'optional-node-placement');
+  assert.equal(sharedOverlaps[1].evidence.verifiedRepairAt, undefined);
+  assert.equal(sharedOverlaps[1].evidence.verifiedRepairIndex, 0);
+
+  const manyPhases = validate({
+    schema_version: 2, diagram_type: 'workflow',
+    meta: { title: 'Dense overlapping phases', output: 'dense.html', quality_profile: 'showcase' },
+    lanes: [{ id: 'team', label: 'Team' }],
+    phases: Array.from({ length: 45 }, (_, index) => ({ id: `p${index}`, label: `P${index}`, fromCol: 0, toCol: 1 })),
+    nodes: Array.from({ length: 45 }, (_, index) => ({ id: `s${index}`, type: 'backend', label: `S${index}`, col: 0, lane: 'team' })),
+    edges: [],
+  });
+  const phaseConflicts = manyPhases.diagnostics.filter(({ code }) => code === 'workflow/phase-overlap');
+  assert.equal(phaseConflicts.length, 32);
+  assert.ok(phaseConflicts[0].evidence.omittedConflictPairs > 0);
+  assert.equal(phaseConflicts[0].evidence.sharedNodeIds.length, 24);
+  assert.equal(phaseConflicts[0].evidence.sharedNodeCount, 45);
+  assert.ok(JSON.stringify(phaseConflicts).length < 30_000);
+});
 
 test('failed workflow offers a complete optional placement repair without applying it', () => {
   const input = fixture(), original = structuredClone(input);

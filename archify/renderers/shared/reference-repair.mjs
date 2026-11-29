@@ -3,7 +3,7 @@ import { cloneDiagramWithBrandMarks } from './brand-marks.mjs';
 import { renderDiagramHtml, validateCrossCollectionContracts } from './cli.mjs';
 import { withIsolatedDiagnosticRecording } from './diagnostics.mjs';
 import { validateEngineeringProfile } from './engineering-profiles.mjs';
-import { hasAuthoredLabelPlacement } from './geometry.mjs';
+import { hasAuthoredLabelPlacement, normalizeRoutePoints, routeHonorsEndpointSides } from './geometry.mjs';
 import { drawnPathRectClearance, hasNewPinnedLabelCompetitor, pinnedLabelFitsNewRoute } from './route-crossings.mjs';
 import { validateSchema } from './validator.mjs';
 
@@ -28,6 +28,10 @@ export function referenceSceneSize(diagram) {
     sum + (key !== 'cards' && Array.isArray(value) ? value.length : 0), 0);
   if (total > REPAIR_LIMIT) return total;
   return (diagram.boundaries ?? []).reduce((sum, boundary) => sum + (boundary.wraps?.length ?? 0), total);
+}
+
+export function canProbeSceneRepairs(diagram, { template, discoverFixes }) {
+  return Boolean(template && discoverFixes !== false && referenceSceneSize(diagram) <= REPAIR_LIMIT);
 }
 
 export function endpointReferenceSearch(diagram, collection) {
@@ -64,7 +68,15 @@ export function parentCandidates(byId, duplicateIds, sceneSize) {
   });
 }
 
-function referenceLabelsPreserved(authoredLabels, before, after) {
+export function repairOutputIsClean(html, qualityProfile) {
+  const checked = checkRenderOutputHtml(html);
+  const { issues, metrics } = checked.composition;
+  return checked.ok === true && (qualityProfile === 'showcase'
+    ? issues.length === 0 && metrics.desktopReadabilityIssues === 0 && metrics.viewportHeightIssues === 0
+    : issues.every(issue => issue.severity !== 'error'));
+}
+
+function referenceLabelsPreserved(authoredLabels, before, after, preserveOwnBends) {
   for (const pair of after.arrowheadMasks ?? []) {
     if (!before.arrowheadMasks?.has(pair)) return false;
   }
@@ -84,6 +96,8 @@ function referenceLabelsPreserved(authoredLabels, before, after) {
     const previousDistance = drawnPathRectClearance(before.paths.get(index), previousRect);
     if (distance < Math.min(previousDistance, halfStroke)
       || distance > Math.max(LABEL_ATTACHMENT_DISTANCE, previousDistance + 0.5)
+      || (preserveOwnBends && after.coversOwnBend?.(index, rect, halfStroke)
+        && !before.coversOwnBend?.(index, previousRect, before.halfStroke(index)))
       || hasNewPinnedLabelCompetitor(index, { rect: previousRect, distance: previousDistance, paths: before.paths }, next)) {
       return false;
     }
@@ -92,8 +106,9 @@ function referenceLabelsPreserved(authoredLabels, before, after) {
 }
 
 export function referenceProbe(diagram, collection, compile, options) {
-  const { template, sourceEvidence, qualityProfile, discoverFixes, hasVisibleLegend, baselineLabelGeometry } = options;
-  const eligible = template && discoverFixes !== false && referenceSceneSize(diagram) <= REPAIR_LIMIT;
+  const { template, sourceEvidence, qualityProfile, hasVisibleLegend, verifyCompiled,
+    baselineLabelGeometry, preserveOwnBends = false } = options;
+  const eligible = canProbeSceneRepairs(diagram, options);
   const authoredLabels = eligible && baselineLabelGeometry ? (diagram[collection] ?? []).flatMap((edge, index) =>
     edge.label && hasAuthoredLabelPlacement(edge) ? [{ index, labelAt: edge.labelAt }] : []) : [];
   let baselineLabels;
@@ -117,18 +132,18 @@ export function referenceProbe(diagram, collection, compile, options) {
         validateCrossCollectionContracts(diagramType, candidate);
         validateEngineeringProfile(diagramType, candidate);
         const compiled = compile(candidate, { ...options, discoverFixes: false });
-        if (!compiled) return false;
-        if (baselineLabelGeometry && !referenceLabelsPreserved(authoredLabels,
-          baselineLabels ??= baselineLabelGeometry(), compiled.referenceLabelGeometry())) return false;
+        if (!compiled || (verifyCompiled && !verifyCompiled(compiled))) return false;
+        if (baselineLabelGeometry) {
+          baselineLabels ??= baselineLabelGeometry();
+          const candidateLabels = compiled.referenceLabelGeometry?.();
+          if (!baselineLabels || !candidateLabels
+            || !referenceLabelsPreserved(authoredLabels, baselineLabels, candidateLabels, preserveOwnBends)) return false;
+        }
         const svg = compiled.renderSvg();
         if ((hasVisibleLegend ?? compiled.hasVisibleLegend) && !svg.includes(' data-legend=""')) return false;
-        const checked = checkRenderOutputHtml(renderDiagramHtml({
+        return repairOutputIsClean(renderDiagramHtml({
           template, diagramType, meta: candidate.meta, cards: candidate.cards, sourceEvidence, diagram: candidate, svg,
-        }));
-        const { issues, metrics } = checked.composition;
-        return checked.ok === true && (qualityProfile === 'showcase'
-          ? issues.length === 0 && metrics.desktopReadabilityIssues === 0 && metrics.viewportHeightIssues === 0
-          : issues.every(issue => issue.severity !== 'error'));
+        }), qualityProfile);
       } catch (error) {
         if (!error.archifyDiagnostics?.length) throw error;
         return false;
@@ -137,12 +152,13 @@ export function referenceProbe(diagram, collection, compile, options) {
   };
 }
 
-function applyRepairChanges(candidate, changes) {
-  for (const { path, value } of changes) {
+export function applyRepairChanges(candidate, changes) {
+  for (const { op, path, value } of changes) {
     const parts = path.slice(1).split('/');
     const field = parts.pop();
     const target = parts.reduce((entry, key) => entry[key], candidate);
-    target[field] = value;
+    if (op === 'remove') delete target[field];
+    else target[field] = value;
   }
 }
 
@@ -150,7 +166,7 @@ function repairInstruction(condition, changes) {
   if (changes.length > 8) return `${condition}apply all changes in evidence.verifiedRepair together.`;
   const edits = changes.map(({ op, path, value }) => op === 'add'
     ? `add ${JSON.stringify(value)} at ${path}`
-    : `set ${path} to ${JSON.stringify(value)}`);
+    : op === 'remove' ? `remove ${path}` : `set ${path} to ${JSON.stringify(value)}`);
   return `${condition}apply these edits together: ${edits.join(', ')}.`;
 }
 
@@ -168,6 +184,70 @@ function compareAuthoredPointers(diagram, left, right) {
     owner = owner[key];
   }
   return 0;
+}
+
+export function addVerifiedSceneRepair(diagram, diagnostics, { kind, changes, condition }) {
+  const ordered = [...diagnostics].sort((a, b) => compareAuthoredPointers(diagram, a.subject.path, b.subject.path));
+  const primaryPath = ordered[0].subject.path;
+  const primaryIndex = diagnostics.indexOf(ordered[0]);
+  const sharedPrimaryPath = ordered.some((diagnostic, index) => index > 0 && diagnostic.subject.path === primaryPath);
+  ordered.forEach((diagnostic, index) => {
+    if (index === 0) {
+      diagnostic.evidence.verifiedRepair = { kind, scope: `complete-${diagram.diagram_type}-compile`, changes };
+      diagnostic.supportedFixes.unshift(repairInstruction(condition, changes));
+    } else if (sharedPrimaryPath) {
+      diagnostic.evidence.verifiedRepairIndex = primaryIndex;
+      diagnostic.supportedFixes.unshift(`${condition}apply the verifiedRepair bundle in diagnostics[${primaryIndex}] together.`);
+    } else {
+      diagnostic.evidence.verifiedRepairAt = primaryPath;
+      diagnostic.supportedFixes.unshift(`${condition}apply the verifiedRepair bundle on ${primaryPath} together.`);
+    }
+  });
+}
+
+const endpointSides = new Set(['top', 'bottom', 'left', 'right']);
+
+function replacementSide({ from, to, authoredField }) {
+  const sign = authoredField === 'fromSide' ? 1 : -1;
+  const dx = (to[0] - from[0]) * sign;
+  const dy = (to[1] - from[1]) * sign;
+  if (Math.abs(dy) <= 0.0001 && Math.abs(dx) > 0.0001) return dx > 0 ? 'right' : 'left';
+  if (Math.abs(dx) <= 0.0001 && Math.abs(dy) > 0.0001) return dy > 0 ? 'bottom' : 'top';
+  return null;
+}
+
+export function addEndpointSideRepair(diagram, collection, diagnostics, compile, options) {
+  const errors = diagnostics.filter(({ severity }) => severity === 'error');
+  if (!options.baselineLabelGeometry || !canProbeSceneRepairs(diagram, options) || !errors.length
+    || !errors.every(({ code, evidence }) => code === 'clean-flow/endpoint-side-direction' && evidence.sideOrigin === 'authored')) return;
+  const indices = new Set(errors.map(({ subject }) => subject.index));
+  if (indices.size > 4) return;
+  const pathFor = ({ subject, evidence }) => `/${collection}/${subject.index}/${evidence.authoredField}`;
+  const sites = new Map(errors.map(diagnostic => [pathFor(diagnostic), diagnostic]));
+  if (sites.size > 8) return;
+  const paths = [...sites.keys()].sort((a, b) => compareAuthoredPointers(diagram, a, b));
+  const probe = referenceProbe(diagram, collection, compile, {
+    ...options, preserveOwnBends: true,
+    verifyCompiled(compiled) {
+      // Named routes and via can bypass inferred-side validation after removal.
+      // The candidate must still leave and enter the resolved ports correctly.
+      for (const index of indices) {
+        const { points, fromSide, toSide } = compiled.endpointRoute(index);
+        if (!endpointSides.has(fromSide) || !endpointSides.has(toSide)
+          || normalizeRoutePoints(points).length < 2 || !routeHonorsEndpointSides(points, fromSide, toSide)) return false;
+      }
+      return true;
+    },
+  });
+  let changes = paths.map(path => ({ op: 'remove', path }));
+  if (!probe(changes, applyRepairChanges)) {
+    changes = paths.map(path => ({ op: 'replace', path, value: replacementSide(sites.get(path).evidence) }));
+    if (changes.some(({ value }) => value === null) || !probe(changes, applyRepairChanges)) return;
+  }
+  for (const diagnostic of errors) diagnostic.subject.path = pathFor(diagnostic);
+  addVerifiedSceneRepair(diagram, errors, {
+    kind: 'optional-endpoint-sides', changes, condition: 'If the authored endpoint sides are flexible, ',
+  });
 }
 
 export function repeatedReferenceDiagnostics(diagnostics, reference) {

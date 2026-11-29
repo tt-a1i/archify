@@ -1,4 +1,5 @@
-import { cloneWorkflowForRepair, proposeWorkflowPlacement, rankedWorkflowPlacement } from './workflow-placement-repair.mjs';
+import { cloneWorkflowForRepair, proposeWorkflowPlacement, rankedWorkflowPlacement, separateWorkflowCellPeers } from './workflow-placement-repair.mjs';
+import { addVerifiedSceneRepair } from '../shared/reference-repair.mjs';
 import { createSpatialGrid } from '../shared/spatial-grid.mjs';
 import { shortestOrthogonalGridRoute } from '../shared/route-quality.mjs';
 import { arrowheadForPath, fixedArrowheadScales, labelArrowheadMaskPairs } from '../shared/arrowhead.mjs';
@@ -2924,6 +2925,76 @@ function validateReadablePinnedGeometry() {
   validateReadablePairwisePinConflicts();
 }
 
+function phaseIntervalConflicts() {
+  const MAX_CONFLICTS = 32;
+  const MAX_SHARED_NODES = 24;
+  const phases = asArray(qualityResolvedWorkflow.phases)
+    .map(({ id, fromCol, toCol }, index) => ({ id, fromCol, toCol, path: `/phases/${index}` }))
+    .filter(({ fromCol, toCol }) => Number.isInteger(fromCol) && Number.isInteger(toCol)
+      && fromCol >= 0 && toCol < layout.colXs.length && fromCol <= toCol)
+    .sort((a, b) => a.fromCol - b.fromCol || a.toCol - b.toCol || stableCompare(a.id, b.id));
+  const nodesByCol = new Map();
+  for (const { id, col } of qualityResolvedWorkflow.nodes) {
+    if (!nodesByCol.has(col)) nodesByCol.set(col, []);
+    nodesByCol.get(col).push(id);
+  }
+  const conflicts = [];
+  let totalPairs = 0;
+  for (const [index, earlier] of phases.entries()) {
+    for (let next = index + 1; next < phases.length; next++) {
+      const later = phases[next];
+      if (later.fromCol > earlier.toCol) break;
+      totalPairs += 1;
+      if (conflicts.length >= MAX_CONFLICTS) continue;
+      const end = Math.min(earlier.toCol, later.toCol);
+      const shared = [];
+      for (let col = later.fromCol; col <= end; col++) {
+        for (const id of nodesByCol.get(col) ?? []) shared.push(id);
+      }
+      conflicts.push({
+        code: 'workflow/phase-overlap', severity: 'error',
+        message: `Phase "${later.id}" (${later.fromCol}..${later.toCol}) overlaps phase "${earlier.id}" (${earlier.fromCol}..${earlier.toCol}) — phase ranges are inclusive and must be disjoint.`,
+        subject: { diagramType: 'workflow', path: later.path },
+        evidence: {
+          phases: [earlier, later], sharedColumns: [later.fromCol, end],
+          sharedNodeIds: shared.length > MAX_SHARED_NODES ? shared.slice(0, MAX_SHARED_NODES) : shared,
+          ...(shared.length > MAX_SHARED_NODES ? { sharedNodeCount: shared.length } : {}),
+        },
+        supportedFixes: [
+          'Check which phase owns the shared steps and update the authored phase ranges to match.',
+          ...(earlier.toCol < later.toCol
+            ? [`To keep the shared steps in "${earlier.id}", start at col ${earlier.toCol + 1} or later for "${later.id}".`] : []),
+          ...(earlier.fromCol < later.fromCol
+            ? [`To keep the shared steps in "${later.id}", end "${earlier.id}" at col ${later.fromCol - 1} or earlier.`] : []),
+        ],
+      });
+    }
+  }
+  if (totalPairs > MAX_CONFLICTS) {
+    conflicts[0].evidence.omittedConflictPairs = totalPairs - MAX_CONFLICTS;
+  }
+  return conflicts;
+}
+
+function missingMainPathEdges() {
+  const mainPath = asArray(workflow.mainPath);
+  const edges = asArray(qualityResolvedWorkflow.edges);
+  return mainPath.slice(0, -1).flatMap((from, index) => {
+    const to = mainPath[index + 1];
+    if (!nodes.has(from) || !nodes.has(to) || edges.some(edge => edge.from === from && edge.to === to)) return [];
+    const fromPath = `/mainPath/${index}`;
+    const toPath = `/mainPath/${index + 1}`;
+    return [{
+      code: 'workflow/main-path-missing-edge', severity: 'error',
+      message: `mainPath step "${from}" -> "${to}" has no matching edge — consecutive mainPath entries require a direct edge.`,
+      subject: { diagramType: 'workflow', from, to, path: fromPath },
+      evidence: { fromPath, toPath, adjacentEdges: edges.flatMap((edge, edgeIndex) =>
+        edge.from === from || edge.to === to ? [{ from: edge.from, to: edge.to, path: `/edges/${edgeIndex}` }] : []) },
+      supportedFixes: ['Check the source for the intended mainPath steps and direct relationships.'],
+    }];
+  });
+}
+
 function validateWorkflow() {
   // Report edges by their authored index; the canonical order is internal.
   const authoredEdges = asArray(qualityResolvedWorkflow.edges);
@@ -3014,7 +3085,6 @@ function validateWorkflow() {
     }
   }
 
-  const phaseRanges = [];
   for (const phase of asArray(workflow.phases)) {
     if (!Number.isInteger(phase.fromCol) || !Number.isInteger(phase.toCol)) {
       problems.push(`Phase "${phase.id}" must use integer fromCol/toCol values.`);
@@ -3022,8 +3092,6 @@ function validateWorkflow() {
     }
     if (phase.fromCol < 0 || phase.toCol >= layout.colXs.length || phase.fromCol > phase.toCol) {
       problems.push(`Phase "${phase.id}" uses invalid columns ${phase.fromCol}..${phase.toCol}; use an ordered range within 0..${layout.colXs.length - 1}.`);
-    } else {
-      phaseRanges.push(phase);
     }
     const estLabelW = textUnits(phase.label) * 5.6;
     const width = phaseSpan(phase).width;
@@ -3031,14 +3099,9 @@ function validateWorkflow() {
       problems.push(`Phase label "${phase.label}" (~${Math.round(estLabelW)}px) is wider than its ${Math.round(width)}px span — shorten the label or widen the phase range.`);
     }
   }
-  phaseRanges.sort((a, b) => a.fromCol - b.fromCol || a.toCol - b.toCol);
-  for (let i = 0; i < phaseRanges.length; i += 1) {
-    for (let j = i + 1; j < phaseRanges.length; j += 1) {
-      const earlier = phaseRanges[i];
-      const later = phaseRanges[j];
-      if (later.fromCol > earlier.toCol) break;
-      problems.push(`Phase "${later.id}" (${later.fromCol}..${later.toCol}) overlaps phase "${earlier.id}" (${earlier.fromCol}..${earlier.toCol}) — start at col ${earlier.toCol + 1} or later, or end the earlier phase at col ${later.fromCol - 1}.`);
-    }
+  for (const diagnostic of phaseIntervalConflicts()) {
+    problems.push(diagnostic.message);
+    workflowDiagnostics.push(diagnostic);
   }
 
   for (const group of asArray(workflow.groups)) {
@@ -3222,16 +3285,16 @@ function validateWorkflow() {
         });
       }
     }
+    for (const diagnostic of missingMainPathEdges()) {
+      problems.push(diagnostic.message);
+      workflowDiagnostics.push(diagnostic);
+    }
     for (let i = 0; i < workflow.mainPath.length - 1; i += 1) {
       const fromId = workflow.mainPath[i];
       const toId = workflow.mainPath[i + 1];
       const from = nodes.get(fromId);
       const to = nodes.get(toId);
       if (!from || !to) continue;
-      const linked = workflow.edges.some((edge) => edge.from === fromId && edge.to === toId);
-      if (!linked) {
-        problems.push(`mainPath step "${fromId}" -> "${toId}" has no matching edge — add the edge or remove the pair from mainPath.`);
-      }
       if (to.col < from.col) {
         problems.push(`mainPath step "${fromId}" -> "${toId}" moves backward from col ${from.col} to ${to.col} — use a return edge outside mainPath for loops.`);
       }
@@ -3531,9 +3594,10 @@ function validateReadableInputsBeforeRouting() {
     }
   }
   if (overlaps.length) {
-    throwDiagnosticError(overlaps.length === 1
-      ? overlaps[0].message
-      : `Workflow node overlap:\n- ${overlaps.map((entry) => entry.message).join('\n- ')}`, overlaps);
+    const diagnostics = [...overlaps, ...phaseIntervalConflicts(), ...missingMainPathEdges()];
+    throwDiagnosticError(diagnostics.length === 1
+      ? diagnostics[0].message
+      : `Workflow layout validation failed:\n- ${diagnostics.map((entry) => entry.message).join('\n- ')}`, diagnostics);
   }
 }
 
@@ -6379,6 +6443,22 @@ function addVerifiedPlacementRepair(result, options) {
   const routeConflict = errors.every(({ code }) => ROUTE_ORDER_CODES.has(code));
   const nodeOverlap = errors.every(({ code }) => code === 'workflow/node-overlap');
   if (!routeConflict && !nodeOverlap) return result;
+  if (nodeOverlap && options.verifyRenderedSvg) {
+    const proposal = separateWorkflowCellPeers(workflow, errors);
+    if (proposal?.changes.length) {
+      const verified = withDiagnosticRecordingSuppressed(() => compileWorkflowWithFeedback({
+        ...options, workflow: proposal.proposed, discoverFixes: false,
+      }));
+      const geometry = verifiedCandidateGeometry(verified, svg => options.verifyRenderedSvg(svg, { complete: true }));
+      if (preservesRepairGeometry(geometry, result.measureRepairGeometry)) {
+        addVerifiedSceneRepair(workflow, errors, {
+          kind: 'optional-node-placement', changes: proposal.changes,
+          condition: 'If the authored row offsets are flexible, ',
+        });
+        return result;
+      }
+    }
+  }
   const proposals = [
     proposeWorkflowPlacement,
     rankedWorkflowPlacement,

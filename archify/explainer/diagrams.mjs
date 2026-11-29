@@ -496,11 +496,13 @@ function repairInstruction(fix, { kind, changes }, rebased) {
   // Match the entire generated operand list, including values and separators.
   // This preserves the original condition and prose after the list.
   const edit = ({ op, path, value }) => op === 'remove' ? `remove ${path}` : `set ${path} to ${JSON.stringify(value)}`;
-  const jointCondition = kind === 'optional-reference-bundle'
-    ? /^If "(?:[^"\\]|\\.)*" is the intended [^,]+ in the source, /u
-    : kind === 'optional-card-backed-label'
-      ? /^If showing "(?:[^"\\]|\\.)*" on the (?:participant|state) with the full label in a detail card is acceptable, /u
-      : undefined;
+  const jointCondition = {
+    'optional-reference-bundle': /^If "(?:[^"\\]|\\.)*" is the intended [^,]+ in the source, /u,
+    'optional-card-backed-label': /^If showing "(?:[^"\\]|\\.)*" on the (?:participant|state) with the full label in a detail card is acceptable, /u,
+    'optional-endpoint-sides': /^If the authored endpoint sides are flexible, /u,
+    'optional-component-size': /^If the authored component sizes are flexible, /u,
+    'optional-node-placement': /^If the authored row offsets are flexible, /u,
+  }[kind];
   const condition = jointCondition && fix.match(jointCondition)?.[0];
   if (condition) {
     const jointEdit = change => change.op === 'add'
@@ -573,7 +575,7 @@ function authoredDiagnostic(context, entry, reason) {
   const nativePath = entry.subject?.path || '/';
   const evidence = { reason, example: `Use a valid native ${context.diagramType || 'diagram'} JSON specification.`, native: entry };
   if (context.frozenPanel || context.external?.editable === false) {
-    const { verifiedRepair, verifiedRepairAt, ...nativeEvidence } = entry.evidence || {};
+    const { verifiedRepair, verifiedRepairAt, verifiedRepairIndex, ...nativeEvidence } = entry.evidence || {};
     evidence.native = { ...entry, evidence: nativeEvidence, supportedFixes: [] };
   }
   if (context.external?.editable === false) evidence.retainedSource = { path: context.external.path, editable: false };
@@ -603,6 +605,7 @@ function authoredDiagnostic(context, entry, reason) {
       target = { ...identity, component: 'diagram', ...(context.panelId ? { panelId: context.panelId } : {}), input: path, path: nativePath };
       if (entry.evidence?.verifiedRepair) evidence.verifiedRepair = structuredClone(entry.evidence.verifiedRepair);
       if (entry.evidence?.verifiedRepairAt) evidence.verifiedRepairAt = entry.evidence.verifiedRepairAt;
+      if (Number.isInteger(entry.evidence?.verifiedRepairIndex)) evidence.verifiedRepairIndex = entry.evidence.verifiedRepairIndex;
       supportedFixes = entry.supportedFixes;
     } else {
       target = subject(context, sourcePointer, identity);
@@ -613,6 +616,7 @@ function authoredDiagnostic(context, entry, reason) {
     target = subject(context, inline.pointer, identity);
     if (inline.verifiedRepair) evidence.verifiedRepair = inline.verifiedRepair;
     if (inline.verifiedRepairAt) evidence.verifiedRepairAt = inline.verifiedRepairAt;
+    if (Number.isInteger(entry.evidence?.verifiedRepairIndex)) evidence.verifiedRepairIndex = entry.evidence.verifiedRepairIndex;
     supportedFixes = inline.supportedFixes;
   }
   const assembledPointer = context.blockContext?.assembledPointer || context.assembledPointer;

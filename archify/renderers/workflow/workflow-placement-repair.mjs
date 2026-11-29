@@ -1,3 +1,5 @@
+import { hasAuthoredLabelPlacement } from '../shared/geometry.mjs';
+
 // One optional placement proposal for a failed readable workflow.
 // Never applied to the authored input; the compiler verifies the complete result.
 export function proposeWorkflowPlacement(input) {
@@ -108,6 +110,49 @@ export function cloneWorkflowForRepair(input) {
     input[key]?.forEach((item, index) => copySymbols(item, clone[key][index]));
   }
   return clone;
+}
+
+export function separateWorkflowCellPeers(input, overlaps) {
+  const { nodes, edges, phases = [], groups = [], mainPath = [] } = input;
+  if (nodes.length > 40 || edges.length > 64 || edges.some(hasAuthoredLabelPlacement)) return;
+  // The overlap receipt already covers intersecting phases and missing links.
+  // Check the remaining region and main-path constraints before moving peers.
+  if ([phases, groups].some(regions => new Set(regions.map(({ id }) => id)).size !== regions.length
+    || regions.some(({ fromCol, toCol }) => fromCol > toCol))
+    || groups.some(({ lane, fromCol, toCol }) => !nodes.some(node =>
+      node.lane === lane && node.col >= fromCol && node.col <= toCol))) return;
+  const byId = new Map(nodes.map((node, index) => [node.id, { node, index }]));
+  const spine = mainPath.map(id => byId.get(id)?.node);
+  if (spine.some((node, index) => !node || (index > 0 && node.col < spine[index - 1].col))) return;
+
+  const cells = new Map();
+  for (const { evidence } of overlaps) {
+    const [left, right] = evidence.nodes;
+    const first = byId.get(left.id).node;
+    if (first.col !== byId.get(right.id).node.col) return;
+    const key = JSON.stringify([first.lane, first.col]);
+    if (!cells.has(key)) cells.set(key, new Map());
+    for (const { id, rect } of evidence.nodes) cells.get(key).set(id, rect.height);
+  }
+
+  const proposed = cloneWorkflowForRepair(input);
+  const gap = 40;
+  for (const cell of cells.values()) {
+    const peers = [...cell].map(([id, height]) => ({ ...byId.get(id), height }));
+    peers.sort((a, b) => (a.node.yOffset ?? 0) - (b.node.yOffset ?? 0) || a.index - b.index);
+    const height = peers.reduce((sum, peer) => sum + peer.height, gap * (peers.length - 1));
+    let top = -height / 2;
+    for (const peer of peers) {
+      proposed.nodes[peer.index].yOffset = top + peer.height / 2;
+      top += peer.height + gap;
+    }
+  }
+  const changes = proposed.nodes.flatMap(({ yOffset }, index) => yOffset === nodes[index].yOffset ? [] : [{
+    op: nodes[index].yOffset === undefined ? 'add' : 'replace',
+    path: `/nodes/${index}/yOffset`,
+    value: yOffset,
+  }]);
+  return { proposed, changes };
 }
 
 export function rankedWorkflowPlacement(input, { resetMovedOffsets = false } = {}) {
