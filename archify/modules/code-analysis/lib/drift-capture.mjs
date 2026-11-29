@@ -35,7 +35,7 @@ export function assertDriftPin(repo, oid, side) {
   });
 }
 
-const skippedDirectory = segments => segments.slice(0, -1).some(s => s === 'node_modules');
+export const skippedDriftDirectory = segments => segments.slice(0, -1).includes('node_modules');
 function portableParts(name) {
   const parts = name.split('/');
   // Materialize regular blobs only, into a private staging directory. Reject
@@ -91,7 +91,7 @@ export function captureDriftTree(repo, oid, target) {
     const [mode, type, hash, sizeText] = record.slice(0, tab).trim().split(/ +/);
     const name = record.slice(tab + 1);
     const parts = portableParts(name);
-    if (skippedDirectory(parts)) continue;
+    if (skippedDriftDirectory(parts)) continue;
     assertUniquePath(seen, parts);
     if (mode === '120000' || mode === '160000') {
       omitted.set(name, hash);

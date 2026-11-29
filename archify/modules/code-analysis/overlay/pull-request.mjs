@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { compareArchitectureDrift, checkDriftMapping } from '../lib/architecture-drift.mjs';
+import { skippedDriftDirectory } from '../lib/drift-capture.mjs';
 import { reviewMarkdown } from './pull-request-markdown.mjs';
 import { createTranslator, messagesFor } from './i18n.mjs';
 import { buildAtlas } from './atlas.mjs';
@@ -54,7 +55,9 @@ export function buildPullRequestView({ pr, scope, changedFiles, manifests, sourc
   if (pr.local && ir && resolutionInputs) {
     checkDriftMapping(ir, map);
     const capture = (side, facts, graph, resolutionInputs) => ({ facts, graph, resolutionInputs,
-      omitted: new Map(manifests[side].skipped.map(entry => [entry.path, `${entry.mode}:${entry.oid}`])) });
+      omitted: new Map(manifests[side].skipped
+        .filter(entry => !skippedDriftDirectory(entry.path.split('/')))
+        .map(entry => [entry.path, `${entry.mode}:${entry.oid}`])) });
     const { components, summary, coverage, edges } = compareArchitectureDrift({
       base: capture('base', baseFacts, baseGraph, new Map(read('resolution-inputs'))),
       head: capture('head', facts, graph, resolutionInputs),

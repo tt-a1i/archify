@@ -174,38 +174,52 @@ test('rejects a noncommit pin, an unrelated IR pin and an existing destination w
 });
 
 
-test('pinned review marks new drift inconclusive when a skipped symlink changes target', t => {
-  const f = driftFixture(t);
-  const git = (...args) => {
-    const result = spawnSync('git', ['-C', f.repo, ...args], { encoding: 'utf8', windowsHide: true });
-    assert.equal(result.status, 0, result.stderr);
-    return result.stdout.trim();
-  };
-  const target = path.join(f.dir, 'link-target');
-  fs.writeFileSync(target, '../ui/module.ts');
-  const first = git('hash-object', '-w', target);
-  git('reset', '--hard', f.base);
-  git('update-index', '--add', '--cacheinfo', '120000', first, 'src/app/link');
-  git('commit', '-qm', 'base symlink');
-  const base = git('rev-parse', 'HEAD');
-  fs.writeFileSync(target, '../db/module.ts');
-  const second = git('hash-object', '-w', target);
-  f.write('src/app/main.ts', "import { db } from '../db/module.js';\nexport const app = db;\n");
-  git('add', 'src/app/main.ts');
-  git('update-index', '--cacheinfo', '120000', second, 'src/app/link');
-  git('commit', '-qm', 'head symlink');
-  const head = git('rev-parse', 'HEAD');
-  const cli = fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url));
-  const result = spawnSync(process.execPath, [cli, 'code-analysis', 'prepare', f.repo, '--base', base, '--head', head, '--ir', f.ir, '--map', f.map, '--language', 'ts', '--out', path.join(f.dir, 'link-review')], { encoding: 'utf8', timeout: 90000, env: { ...process.env, ARCHIFY_UPDATE_CHECK_DISABLED: '1' } });
-  assert.equal(result.status, 0, result.stdout + result.stderr);
-  const html = fs.readFileSync(JSON.parse(result.stdout).html, 'utf8');
-  const data = JSON.parse(html.match(/id="bauify-analysis">([\s\S]*?)<\/script>/u)[1]);
-  const edge = data.pullRequest.componentDrift.edges.find(item => item.from === 'app' && item.to === 'db');
-  assert.equal(edge.state, 'inconclusive');
-  assert.ok(edge.reasons.includes('skipped-tree-entries-changed'));
-  assert.notEqual(data.pullRequest.omitted.base[0].oid, data.pullRequest.omitted.head[0].oid);
-});
-
+for (const { name, link, expected } of [
+  {
+    name: 'pinned review marks new drift inconclusive when a skipped symlink changes target',
+    link: 'src/app/link',
+    expected: 'inconclusive',
+  },
+  {
+    name: 'pinned review ignores a retargeted manifest symlink under node_modules',
+    link: 'src/ui/node_modules/vendor/package.json',
+    expected: 'new-undeclared',
+  },
+]) {
+  test(name, t => {
+    const f = driftFixture(t);
+    const git = (...args) => {
+      const result = spawnSync('git', ['-C', f.repo, ...args], { encoding: 'utf8', windowsHide: true });
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout.trim();
+    };
+    const target = path.join(f.dir, 'link-target');
+    fs.writeFileSync(target, '../ui/module.ts');
+    const first = git('hash-object', '-w', target);
+    git('reset', '--hard', f.base);
+    git('update-index', '--add', '--cacheinfo', '120000', first, link);
+    git('commit', '-qm', 'base symlink');
+    const base = git('rev-parse', 'HEAD');
+    fs.writeFileSync(target, '../db/module.ts');
+    const second = git('hash-object', '-w', target);
+    f.write('src/app/main.ts', "import { db } from '../db/module.js';\nexport const app = db;\n");
+    git('add', 'src/app/main.ts');
+    git('update-index', '--cacheinfo', '120000', second, link);
+    git('commit', '-qm', 'head symlink');
+    const head = git('rev-parse', 'HEAD');
+    const cli = fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url));
+    const result = spawnSync(process.execPath, [cli, 'code-analysis', 'prepare', f.repo, '--base', base, '--head', head, '--ir', f.ir, '--map', f.map, '--language', 'ts', '--out', path.join(f.dir, 'link-review')], { encoding: 'utf8', timeout: 90000, env: { ...process.env, ARCHIFY_UPDATE_CHECK_DISABLED: '1' } });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const html = fs.readFileSync(JSON.parse(result.stdout).html, 'utf8');
+    const data = JSON.parse(html.match(/id="bauify-analysis">([\s\S]*?)<\/script>/u)[1]);
+    const edge = data.pullRequest.componentDrift.edges.find(item => item.from === 'app' && item.to === 'db');
+    assert.equal(edge.state, expected);
+    assert.equal(edge.reasons.includes('skipped-tree-entries-changed'), expected === 'inconclusive');
+    assert.equal(data.pullRequest.omitted.base[0].path, link);
+    assert.equal(data.pullRequest.omitted.head[0].path, link);
+    assert.notEqual(data.pullRequest.omitted.base[0].oid, data.pullRequest.omitted.head[0].oid);
+  });
+}
 
 test('pinned review treats a removed package manifest symlink outside the edge as inconclusive', t => {
   const f = driftFixture(t);
