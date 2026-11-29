@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applyExactFix, diagramCheck } from './helpers/scene-repairs.mjs';
+import { applyExactFix, applyVerifiedRepair, diagramCheck } from './helpers/scene-repairs.mjs';
 import { failedDiagnostic, showcase } from './helpers/showcase-validation.mjs';
 
 function erColumn(name = 'id', extra = {}) {
@@ -28,20 +28,39 @@ for (const combined of [false, true]) {
     };
     const receipt = validate(diagram);
     const marker = failedDiagnostic(receipt, 'layout/marker-capacity');
+    assert.equal(marker.subject.path, '/entities/0');
     assert.equal(marker.evidence.requiredEntityWidth, Math.ceil(4 * marker.evidence.markerHeightPx + 32));
     const width = marker.evidence.verifiedEntityWidth;
     assert.ok(width >= marker.evidence.requiredEntityWidth);
+    const primary = combined ? failedDiagnostic(receipt, 'erd/header-text-capacity') : marker;
     if (combined) {
+      assert.equal(primary.subject.path, '/entities/0/label');
+      const attribute = failedDiagnostic(receipt, 'erd/attribute-text-capacity');
+      assert.equal(attribute.subject.path, '/entities/0/attributes/1');
       for (const code of ['erd/header-text-capacity', 'erd/attribute-text-capacity']) {
         const issue = failedDiagnostic(receipt, code);
         assert.equal(issue.evidence.verifiedEntityWidth, width);
         assert.ok(width >= issue.evidence.requiredEntityWidth);
       }
+      for (const sibling of [marker, attribute]) {
+        assert.equal(sibling.evidence.verifiedRepair, undefined);
+        assert.equal(sibling.evidence.verifiedRepairAt, primary.subject.path);
+      }
     }
     assert.doesNotMatch(marker.supportedFixes.join(' '), /add fields/);
     const exact = marker.supportedFixes.find(fix => fix.startsWith('set /entities/0/width'));
     assert.ok(exact);
-    const html = check(applyExactFix(diagram, exact), { legend: true });
+    let repaired;
+    if (combined) {
+      repaired = applyVerifiedRepair(diagram, primary, 'erd', 'optional-entity-width', [
+        { op: 'replace', path: '/entities/0/width', value: width },
+      ]);
+    } else {
+      failedDiagnostic(receipt, 'composition/short-interior-segment');
+      assert.equal(marker.evidence.verifiedRepair, undefined);
+      repaired = applyExactFix(diagram, exact);
+    }
+    const html = check(repaired, { legend: true });
     for (const { name } of attributes) assert.ok(html.includes(`data-er-column="${name}"`) || html.includes(`>${name}</text>`));
     for (const { id } of diagram.relationships) assert.ok(html.includes(`data-edge-id="${id}"`));
   });
@@ -59,11 +78,20 @@ for (const field of ['gapX', 'gapY', 'origin']) {
       entities, relationships: [],
       layout: { mode: 'grid', ...(field === 'origin' ? { origin: [2, 7] } : { [field]: 1 }) },
     };
-    const issue = failedDiagnostic(validate(diagram), 'erd/domain-not-drawn');
+    const receipt = validate(diagram);
+    const issue = failedDiagnostic(receipt, 'erd/domain-not-drawn');
+    assert.equal(issue.subject.path, '/entities/0/tag');
     assert.deepEqual(Object.keys(issue.evidence.verifiedGridLayout ?? {}), [field]);
     const exact = issue.supportedFixes.find(fix => fix.startsWith(`set /layout/${field}`));
     assert.ok(exact);
-    const html = check(applyExactFix(diagram, exact));
+    const repaired = applyVerifiedRepair(diagram, issue, 'erd', 'optional-domain-grid-layout', [
+      { op: 'replace', path: `/layout/${field}`, value: issue.evidence.verifiedGridLayout[field] },
+    ]);
+    if (field !== 'origin') {
+      const sibling = receipt.diagnostics.find(({ subject }) => subject.path === '/entities/1/tag');
+      assert.equal(sibling.evidence.verifiedRepairAt, issue.subject.path);
+    }
+    const html = check(repaired);
     for (const { tag } of entities) assert.ok(html.includes(`>${tag}</text>`));
     diagram.meta = { viewBox: [900, 700] };
     assert.equal(failedDiagnostic(validate(diagram), 'erd/domain-not-drawn').evidence.verifiedGridLayout, undefined);
@@ -82,7 +110,12 @@ test('ERD: a verified gap clears both 80px domains and their captions', t => {
   };
   const issue = failedDiagnostic(validate(diagram), 'erd/domain-not-drawn');
   assert.ok(issue.evidence.verifiedGridLayout?.gapX);
-  const html = diagramCheck(t, 'erd')(applyExactFix(diagram, issue.supportedFixes[0]));
+  const exact = issue.supportedFixes.find(fix => fix.startsWith('set /layout/gapX'));
+  assert.ok(exact);
+  const repaired = applyVerifiedRepair(diagram, issue, 'erd', 'optional-domain-grid-layout', [
+    { op: 'replace', path: '/layout/gapX', value: issue.evidence.verifiedGridLayout.gapX },
+  ]);
+  const html = diagramCheck(t, 'erd')(repaired);
   const pills = [...html.matchAll(
     /data-domain-band="([^"]+)"[^>]*>\s*<rect[^>]*>\s*<rect x="(\d+(?:\.\d+)?)" y="[^"]+" width="(\d+(?:\.\d+)?)"[^>]*class="c-mask"/g,
   )].map(([, tag, x, width]) => ({ tag, x: Number(x), width: Number(width) }));
@@ -92,7 +125,43 @@ test('ERD: a verified gap clears both 80px domains and their captions', t => {
   diagram.entities[0].tag = diagram.entities[0].tag.repeat(12);
   const unreadable = failedDiagnostic(validate(diagram), 'erd/domain-not-drawn');
   assert.equal(unreadable.evidence.verifiedGridLayout, undefined);
+  assert.equal(unreadable.evidence.verifiedRepair, undefined);
   assert.ok(unreadable.supportedFixes.every(fix => !fix.startsWith('set /layout')));
+
+  const mixedDomain = failedDiagnostic(validate({
+    layout: { mode: 'grid' }, relationships: [],
+    entities: [
+      { id: 'account', label: 'Account', row: 0, col: 0, tag: 'Sales' },
+      { id: 'invoice', label: 'Invoice', pos: [320, 90], tag: 'Sales' },
+    ],
+  }), 'erd/domain-not-drawn');
+  assert.equal(mixedDomain.subject.entityId, 'invoice');
+  assert.equal(mixedDomain.subject.path, '/entities/1/tag');
+});
+
+test('ERD: diagnostics on the same domain tag link to the primary by emitted index', t => {
+  const diagram = {
+    entities: [
+      { id: 'alpha', label: 'Alpha', row: 0, col: 0, tag: 'Alpha domain' },
+      { id: 'beta', label: 'Beta', row: 0, col: 1, tag: 'Beta domain' },
+    ],
+    relationships: [], layout: { mode: 'grid', origin: [2, 7], gapX: 1, gapY: 80 },
+  };
+  const { diagnostics } = showcase(t, 'erd')(diagram);
+  const primary = diagnostics.find(({ evidence }) => evidence.verifiedRepair);
+  const links = diagnostics.filter(({ evidence }) => evidence.verifiedRepairIndex !== undefined);
+  assert.ok(links.some(({ subject }) => subject.path === primary.subject.path));
+  for (const { evidence, supportedFixes } of links) {
+    assert.equal(diagnostics[evidence.verifiedRepairIndex], primary);
+    assert.ok(supportedFixes[0].includes(`diagnostics[${evidence.verifiedRepairIndex}]`));
+  }
+  const { origin, gapX } = primary.evidence.verifiedGridLayout;
+  const repaired = applyVerifiedRepair(diagram, primary, 'erd', 'optional-domain-grid-layout', [
+    { op: 'replace', path: '/layout/origin', value: origin },
+    { op: 'replace', path: '/layout/gapX', value: gapX },
+  ]);
+  assert.deepEqual(repaired.layout, { ...diagram.layout, origin, gapX });
+  diagramCheck(t, 'erd')(repaired);
 });
 
 test('ERD: widening a grid gap must keep an authored label beside its relationship', t => {
@@ -122,7 +191,9 @@ test('ERD: widening a grid gap must keep an authored label beside its relationsh
   diagram.relationships[0].labelAt[1] = 347;
   const attached = failedDiagnostic(validate(diagram), 'layout/constraint');
   assert.equal(attached.evidence.verifiedValue, 'd');
-  diagramCheck(t, 'erd')(applyExactFix(diagram, attached.supportedFixes[0]));
+  diagramCheck(t, 'erd')(applyVerifiedRepair(diagram, attached, 'erd', 'source-confirmed-reference', [
+    { op: 'replace', path: '/relationships/0/to', value: 'd' },
+  ]));
 });
 
 test('ERD: a table width that would cover a domain caption remains unverified', t => {
@@ -157,14 +228,26 @@ test('ERD: a unique typo repair is conditional on schema confirmation and surviv
   assert.equal(endpoint.subject.path, '/relationships/0/to');
   assert.equal(endpoint.evidence.verifiedValue, 'customer');
   assert.match(endpoint.supportedFixes[0], /confirmed by the source schema/);
-  check(applyExactFix(diagram, endpoint.supportedFixes[0]));
+  assert.ok(endpoint.supportedFixes.includes('set /relationships/0/to to "customer" if confirmed by the source schema'));
+  const endpointRepaired = applyVerifiedRepair(diagram, endpoint, 'erd', 'source-confirmed-reference', [
+    { op: 'replace', path: '/relationships/0/to', value: 'customer' },
+  ]);
+  check(endpointRepaired);
 
-  const columnDiagram = applyExactFix(diagram, endpoint.supportedFixes[0]);
+  const unrelatedError = structuredClone(diagram);
+  unrelatedError.entities[0].attributes.push(erColumn('another_very_long_attribute_column_identifier'));
+  const blocked = failedDiagnostic(validate(unrelatedError), 'layout/constraint');
+  assert.deepEqual(blocked.evidence.candidates, ['customer']);
+  assert.equal(blocked.evidence.verifiedRepair, undefined);
+
+  const columnDiagram = endpointRepaired;
   columnDiagram.entities[0].attributes.push(erColumn('customer_id', { key: 'fk', references: 'customer.i' }));
   const column = failedDiagnostic(validate(columnDiagram), 'layout/constraint');
   assert.equal(column.subject.path, '/entities/0/attributes/1/references');
   assert.equal(column.evidence.verifiedValue, 'customer.id');
-  check(applyExactFix(columnDiagram, column.supportedFixes[0]));
+  check(applyVerifiedRepair(columnDiagram, column, 'erd', 'source-confirmed-reference', [
+    { op: 'replace', path: '/entities/0/attributes/1/references', value: 'customer.id' },
+  ]));
   columnDiagram.entities[1].attributes.push(erColumn('ix'));
   const ambiguous = failedDiagnostic(validate(columnDiagram), 'layout/constraint');
   assert.equal(ambiguous.evidence.candidates.length, 2);
@@ -202,7 +285,9 @@ test('ERD: a transposed table id can be repaired when its scene passes', t => {
   assert.equal(issue.subject.path, '/relationships/0/to');
   assert.deepEqual(issue.evidence.candidates, ['order']);
   assert.equal(issue.evidence.verifiedValue, 'order');
-  diagramCheck(t, 'erd')(applyExactFix(diagram, issue.supportedFixes[0]));
+  diagramCheck(t, 'erd')(applyVerifiedRepair(diagram, issue, 'erd', 'source-confirmed-reference', [
+    { op: 'replace', path: '/relationships/0/to', value: 'order' },
+  ]));
 });
 
 test('ERD: an endpoint repair must keep an offset label with its own relationship', t => {
@@ -285,6 +370,7 @@ test('ERD: an unrelated distant label permits a verified table width repair', t 
   const tableOnly = failedDiagnostic(validate(secondBrokenHeader), 'erd/attribute-text-capacity');
   assert.equal(tableOnly.evidence.verifiedEntityWidth, undefined);
   assert.ok(tableOnly.evidence.verifiedTableWidth > 80);
+  assert.equal(tableOnly.evidence.verifiedRepair, undefined);
   assert.doesNotMatch(tableOnly.supportedFixes.join(' '), /passed the scene check/);
 });
 
@@ -299,7 +385,9 @@ test('ERD: a height warning withholds the exact width while reporting the title 
   const issue = failedDiagnostic(validate(diagram), 'erd/header-text-capacity');
   assert.equal(issue.evidence.requiredEntityWidth, 156);
   assert.equal(issue.evidence.verifiedEntityWidth, undefined);
+  assert.equal(issue.evidence.verifiedRepair, undefined);
   assert.ok(issue.supportedFixes.every(fix => !fix.startsWith('set /')));
   const standard = failedDiagnostic(validate(diagram, 'standard'), 'erd/header-text-capacity');
-  check(applyExactFix(diagram, standard.supportedFixes[0]), { viewportHeightIssues: 1 });
+  const exact = standard.supportedFixes.find(fix => fix.startsWith('set /entities/0/width'));
+  check(applyExactFix(diagram, exact), { viewportHeightIssues: 1 });
 });

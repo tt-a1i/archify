@@ -1354,7 +1354,7 @@ test('ERD: header width remains evidence when widening would overlap a pinned ta
     relationships: [],
   };
   const diagnostic = failedDiagnostic(validate(diagram), 'erd/header-text-capacity');
-  assert.equal(diagnostic.subject.path, '/entities/0/width');
+  assert.equal(diagnostic.subject.path, '/entities/0/label');
   assert.ok(diagnostic.evidence.requiredEntityWidth > 140, JSON.stringify(diagnostic));
   assert.match(diagnostic.message, /requires adjusting nearby layout or canvas space/);
   assert.doesNotMatch(diagnostic.supportedFixes.join(' '), /set \/entities\/0\/width/i);
@@ -1384,7 +1384,7 @@ test('ERD: narrow headers get independent width repairs', (t) => {
   assert.equal(headers.length, 2);
   for (const [index, entity] of diagram.entities.entries()) {
     const path = `/entities/${index}/width`;
-    const issue = headers.find(({ subject }) => subject.path === path);
+    const issue = headers.find(({ subject }) => subject.path === `/entities/${index}/label`);
     assert.ok(issue, JSON.stringify(headers));
     const fix = issue.supportedFixes.find(entry => entry.startsWith(`set ${path} to `));
     assert.equal(fix, `set ${path} to 156`);
@@ -1460,7 +1460,7 @@ test('ERD: narrow headers beyond the resize probe budget get neutral guidance', 
   const headers = failure.diagnostics.filter(({ code }) => code === 'erd/header-text-capacity');
   assert.equal(headers.length, 5);
   const offersVerifiedWidth = ({ subject, evidence, supportedFixes }) =>
-    supportedFixes.includes(`set ${subject.path} to ${evidence.requiredEntityWidth}`);
+    supportedFixes.includes(`set ${subject.path.replace(/label$/, 'width')} to ${evidence.requiredEntityWidth}`);
   assert.equal(headers.filter(offersVerifiedWidth).length, 4);
   const unprobed = headers.find(header => !offersVerifiedWidth(header));
   assert.doesNotMatch(unprobed.message, /requires adjusting/i);
@@ -1645,7 +1645,7 @@ test('ERD: header width repairs account for pinned and automatic relationship la
     }],
   };
   const diagnostic = failedDiagnostic(validate(diagram), 'erd/header-text-capacity');
-  assert.equal(diagnostic.subject.path, '/entities/0/width');
+  assert.equal(diagnostic.subject.path, '/entities/0/label');
   assert.doesNotMatch(diagnostic.supportedFixes.join(' '), /set \/entities\/0\/width/i);
 
   delete diagram.relationships[0].labelAt;
@@ -1796,7 +1796,7 @@ test('ERD: a header width repair cannot make a tied route closer to a pinned lab
     narrow.entities[entityIndex].label = 'LongTarget';
     const diagnostic = failedDiagnostic(validate(narrow), 'erd/header-text-capacity');
     const widthPath = `/entities/${entityIndex}/width`;
-    assert.equal(diagnostic.subject.path, widthPath);
+    assert.equal(diagnostic.subject.path, `/entities/${entityIndex}/label`);
     assert.equal(diagnostic.evidence.requiredEntityWidth, 102);
     const widened = clone(narrow);
     widened.entities[entityIndex].width = 102;

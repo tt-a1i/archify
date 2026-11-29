@@ -104,7 +104,9 @@ export function duplicateDeclarationDiagnostics(diagramType, collection, declara
   return diagnostics;
 }
 
-export function throwDiagnosticProblems(prefix, problems, { code = 'layout/constraint', subject = {}, diagnostics: details = [] } = {}) {
+export function throwDiagnosticProblems(prefix, problems, {
+  code = 'layout/constraint', subject = {}, diagnostics: details = [], enrichDiagnostics,
+} = {}) {
   const messages = (problems || []).map((problem) => String(problem));
   // Consume matching details in emission order: repeated messages map to
   // different subjects, so a single lookup would attribute every occurrence to
@@ -129,6 +131,7 @@ export function throwDiagnosticProblems(prefix, problems, { code = 'layout/const
       supportedFixes: [],
     });
   });
+  enrichDiagnostics?.(diagnostics);
   throwDiagnosticError(`${prefix}:\n- ${messages.join('\n- ')}`, diagnostics);
 }
 

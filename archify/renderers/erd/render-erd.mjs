@@ -12,7 +12,7 @@ import {
   writeDiagram,
 } from '../shared/cli.mjs';
 import { duplicateDeclarationDiagnostics, throwDiagnosticProblems, withDiagnosticRecordingSuppressed, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
-import { addReferenceBundles, oneEditAway, referenceProbe, verifyExactScene } from '../shared/reference-repair.mjs';
+import { addReferenceBundles, addVerifiedSceneRepair, applyRepairChanges, oneEditAway, referenceProbe } from '../shared/reference-repair.mjs';
 import { svgPathIsOrthogonal } from '../shared/svg-path-analysis.mjs';
 import {
   meetsDesktopReadabilityFloor,
@@ -1356,17 +1356,7 @@ function compileErd(er, { discoverFixes = true } = {}) {
     return layoutScene(tables, bands, placed, groups);
   }
 
-  function verifySceneEdit(edit) {
-    return verifyExactScene(er, edit, diagram => {
-      const candidate = compileErd(diagram, { discoverFixes: false });
-      if (!candidate.repairSceneFits(relationshipRepairGeometry(relationshipPlan))) return false;
-      const svg = candidate.renderSvg();
-      if (erLegendEntries.length && !svg.includes(' data-legend=""')) return false;
-      return svg;
-    }, { template, diagramType: 'erd', sourceEvidence, qualityProfile });
-  }
-
-  function bandGridRepair(scene, details) {
+  function bandGridRepair(scene, details, verify) {
     if (!grid || er.meta?.viewBox || scene.measuredEntities.some(entity => Array.isArray(entity.pos))) return null;
     const fitsGrid = details.every(({ evidence }) =>
       ['off-canvas', 'band-covers-entity'].includes(evidence.reason));
@@ -1394,7 +1384,11 @@ function compileErd(er, { discoverFixes = true } = {}) {
     if (!Object.keys(patch).length) return null;
     const verifyPatch = patch => {
       const fields = er.layout ? patch : { mode: 'grid', ...patch };
-      return verifySceneEdit(candidate => { candidate.layout = { ...candidate.layout, ...fields }; }) ? fields : null;
+      const changes = er.layout ? Object.entries(fields).map(([key, value]) => ({
+        op: Object.hasOwn(er.layout, key) ? 'replace' : 'add', path: `/layout/${key}`, value,
+      })) : [{ op: 'add', path: '/layout', value: fields }];
+      const { exact, verified } = verify(changes, applyRepairChanges);
+      return exact ? { fields, changes, verified } : null;
     };
     const verified = verifyPatch(patch);
     if (verified) return verified;
@@ -1723,7 +1717,7 @@ function compileErd(er, { discoverFixes = true } = {}) {
       problems.push(message);
       headerDetails.push({
         code: 'erd/header-text-capacity', severity: 'error', message,
-        subject: { diagramType: 'erd', entityId: entity.id, path },
+        subject: { diagramType: 'erd', entityId: entity.id, path: `/entities/${entityIndex}/label` },
         evidence: {
           label: entity.label, availableWidth: header.titleWidth, requiredEntityWidth: header.requiredEntityWidth,
           combinedWidthFloor: floor, verifiedEntityWidth: resize === 'fits' ? width : undefined,
@@ -1746,10 +1740,11 @@ function compileErd(er, { discoverFixes = true } = {}) {
       const message = domain.reason === 'no-grid'
         ? `Domain "${domain.tag}" is named but cannot be drawn: ${offGrid} have no grid cells, and a band is measured from them. Give every member row/col cells, or drop the tag.`
         : `Domain "${domain.tag}" is named but cannot be drawn: ${listed} do not fill a solid rectangle of grid cells (a row, a column, or a filled block — not an L or diagonal), and a band around them would enclose cells the domain does not own. Move them into one block, or split the tag.`;
+      const subjectId = (domain.reason === 'no-grid' ? domain.offGrid[0] : undefined) ?? members[0];
       problems.push(message);
       domainDetails.push({
         code: 'erd/domain-not-drawn', severity: 'error', message,
-        subject: { diagramType: 'erd', entityId: members[0], domain: domain.tag },
+        subject: { diagramType: 'erd', entityId: subjectId, domain: domain.tag, path: `/entities/${entityIndices.get(subjectId)}/tag` },
         evidence: { domain: domain.tag, entities: members, reason: domain.reason, offGrid: domain.offGrid },
         supportedFixes: domain.reason === 'no-grid'
           ? ['Give every domain member row/col cells.', 'Drop the tag to group nothing.']
@@ -1767,7 +1762,7 @@ function compileErd(er, { discoverFixes = true } = {}) {
       addGeometryProblems([message], [tag, caption, viewBox]);
       domainDetails.push({
         code: 'erd/domain-not-drawn', severity: 'error', message,
-        subject: { diagramType: 'erd', entityId: members[0].id, domain: tag },
+        subject: { diagramType: 'erd', entityId: members[0].id, domain: tag, path: `/entities/${entityIndices.get(members[0].id)}/tag` },
         evidence: { domain: tag, entities: members.map((entity) => entity.id), reason: 'off-canvas', caption, viewBox },
         supportedFixes: ['Move the domain clear of the canvas edge.', 'Drop the tag to group nothing.'],
       });
@@ -1794,7 +1789,7 @@ function compileErd(er, { discoverFixes = true } = {}) {
       problems.push(message);
       domainDetails.push({
         code: 'erd/domain-not-drawn', severity: 'error', message,
-        subject: { diagramType: 'erd', entityId: members[0].id, domain: tag },
+        subject: { diagramType: 'erd', entityId: members[0].id, domain: tag, path: `/entities/${entityIndices.get(members[0].id)}/tag` },
         evidence: { domain: tag, entities: members.map((entity) => entity.id), reason: 'band-covers-entity', band: box, coveredEntity: intruder.id },
         supportedFixes: ['Widen layout.gapX/gapY past the band padding.', 'Split the tag so each band covers only its own tables.'],
       });
@@ -1832,7 +1827,8 @@ function compileErd(er, { discoverFixes = true } = {}) {
           problems.push(message);
           attributeDetails.push({
             code: 'erd/attribute-text-capacity', severity: 'error', message,
-            subject: { diagramType: 'erd', entityId: entity.id, attributeIndex, attributeName: attribute.name },
+            subject: { diagramType: 'erd', entityId: entity.id, attributeIndex, attributeName: attribute.name,
+              path: `/entities/${entityIndex}/attributes/${attributeIndex}` },
             evidence: {
               entityWidth: width, requiredEntityWidth,
               combinedWidthFloor: repair?.floor, verifiedEntityWidth: repair?.result === 'fits' ? repair.width : undefined,
@@ -1872,8 +1868,7 @@ function compileErd(er, { discoverFixes = true } = {}) {
       problems.push(message);
     }
 
-    const singleReferenceEdits = new Map();
-    const addReferenceProblem = (message, originalValue, path, candidates, subject, edit) => {
+    const addReferenceProblem = (message, originalValue, path, candidates, subject) => {
       problems.push(message);
       if (probe) return;
       const detail = {
@@ -1882,7 +1877,6 @@ function compileErd(er, { discoverFixes = true } = {}) {
         evidence: { value: originalValue, candidates }, supportedFixes: [],
       };
       referenceDetails.push(detail);
-      singleReferenceEdits.set(detail, edit);
     };
 
     for (const [index, relationship] of relationships.entries()) {
@@ -1896,7 +1890,6 @@ function compileErd(er, { discoverFixes = true } = {}) {
         addReferenceProblem(
           `Relationship ${index}${id} references unknown ${role} entity "${relationship[field]}".`,
           relationship[field], `/relationships/${index}/${field}`, candidates, { relationshipId: relationship.id },
-          (candidate, value) => { candidate.relationships[index][field] = value; },
         );
       }
       if (unknown.length) continue;
@@ -1927,8 +1920,7 @@ function compileErd(er, { discoverFixes = true } = {}) {
             : null;
         if (message) {
           addReferenceProblem(message, attribute.references, `/entities/${index}/attributes/${attributeIndex}/references`,
-            probe ? [] : referenceCandidates(targetId, targetColumn, entities), { entityId: entity.id, attributeIndex },
-            (candidate, value) => { candidate.entities[index].attributes[attributeIndex].references = value; });
+            probe ? [] : referenceCandidates(targetId, targetColumn, entities), { entityId: entity.id, attributeIndex });
         }
       }
     }
@@ -1951,7 +1943,7 @@ function compileErd(er, { discoverFixes = true } = {}) {
         code: 'layout/marker-capacity',
         severity: 'error',
         message,
-        subject: { diagramType: 'erd', path: `/entities/${entityId}` },
+        subject: { diagramType: 'erd', path: `/entities/${entityIndex}` },
         evidence: {
           entity: entityId, side, relationshipEnds: count, spacingPx: Math.round(spacing),
           markerHeightPx: MARKER_HEIGHT, sideExtentPx: extent,
@@ -2064,13 +2056,14 @@ function compileErd(er, { discoverFixes = true } = {}) {
       return problems.length === 0 && overflow.length === 0;
     }
     if (problems.length) {
+      let baselineGeometry;
+      const sceneProbe = includeExactResult => referenceProbe(er, 'relationships', (diagram, options) => {
+        const candidate = compileErd(diagram, options);
+        if (candidate.repairSceneFits(baselineGeometry ??= relationshipRepairGeometry(relationshipPlan))) return candidate;
+      }, { template, sourceEvidence, qualityProfile, hasVisibleLegend: erLegendEntries.length > 0, includeExactResult });
       if (canProbe && referenceDetails.length) {
-        let baselineGeometry;
         let remainingReferenceProbes = 4;
-        const verifyReference = referenceProbe(er, 'relationships', (diagram, options) => {
-          const candidate = compileErd(diagram, options);
-          if (candidate.repairSceneFits(baselineGeometry ??= relationshipRepairGeometry(relationshipPlan))) return candidate;
-        }, { template, sourceEvidence, qualityProfile, hasVisibleLegend: erLegendEntries.length > 0 });
+        const verifyReference = sceneProbe(false);
         const repeated = addReferenceBundles(er, 'entities', referenceDetails, {
           role: 'entity', verifiedField: 'verifiedTarget',
           verifyReference: (...args) => {
@@ -2088,18 +2081,25 @@ function compileErd(er, { discoverFixes = true } = {}) {
             return { id, suffix, verifiedEvidence: id => ({ verifiedValue: id + suffix }) };
           },
         });
-        for (const [detail, edit] of singleReferenceEdits) {
+        const verifySingleReference = sceneProbe(true);
+        for (const detail of referenceDetails) {
           const { subject: { path }, evidence, supportedFixes } = detail;
           if (repeated.has(detail) || evidence.candidates.length !== 1 || remainingReferenceProbes <= 0) continue;
           remainingReferenceProbes -= 1;
           const [value] = evidence.candidates;
-          if (verifySceneEdit(candidate => edit(candidate, value))) {
+          const changes = [{ op: 'replace', path, value }];
+          const { exact, verified } = verifySingleReference(changes, applyRepairChanges);
+          if (exact) {
             evidence.verifiedValue = value;
             supportedFixes.push(`set ${path} to ${JSON.stringify(value)} if confirmed by the source schema`);
           }
+          if (verified) addVerifiedSceneRepair(er, [detail], {
+            kind: 'source-confirmed-reference', changes, condition: 'If confirmed by the source schema, ',
+          });
         }
       }
-      const gridPatch = canProbe && bandGridRepair(scene, domainDetails);
+      const gridRepair = canProbe && domainDetails.length ? bandGridRepair(scene, domainDetails, sceneProbe(true)) : null;
+      const gridPatch = gridRepair?.fields;
       if (gridPatch) {
         const fix = er.layout
           ? Object.entries(gridPatch).map(([key, value]) => `set /layout/${key} to ${JSON.stringify(value)}`).join(' and ')
@@ -2113,6 +2113,26 @@ function compileErd(er, { discoverFixes = true } = {}) {
         code: 'layout/constraint',
         subject: { diagramType: 'erd' },
         diagnostics: [...duplicates, ...headerDetails, ...domainDetails, ...portSpacingDetails, ...attributeDetails, ...overlapDetails, ...referenceDetails],
+        enrichDiagnostics(diagnostics) {
+          if (gridRepair?.verified) addVerifiedSceneRepair(er, diagnostics, {
+            kind: 'optional-domain-grid-layout', changes: gridRepair.changes,
+            condition: 'If the authored domain grid placement is flexible, ',
+            affected: diagnostics.filter(({ code }) => code === 'erd/domain-not-drawn'),
+          });
+          // Only offer a width bundle when it covers every reported problem.
+          if (remainingWidthProbes === 0 || diagnostics.some(({ evidence }) => evidence.verifiedEntityWidth === undefined)) return;
+          const changes = er.entities.flatMap((entity, index) => {
+            const repair = widthRepairs.get(index);
+            return repair?.result === 'fits' ? [{
+              op: Object.hasOwn(entity, 'width') ? 'replace' : 'add', path: `/entities/${index}/width`, value: repair.width,
+            }] : [];
+          });
+          remainingWidthProbes -= 1;
+          if (sceneProbe(false)(changes, applyRepairChanges)) addVerifiedSceneRepair(er, diagnostics, {
+            kind: 'optional-entity-width', changes,
+            condition: 'If the authored entity widths are flexible, ',
+          });
+        },
       });
     }
   }

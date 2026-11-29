@@ -493,6 +493,7 @@ function rebaseEditOperands(fix, rebase, editable) {
   return rewritten + fix.slice(cursor);
 }
 
+// The authored diagnostic owns the actionable copy of these repairs.
 const presentationRepairConditions = {
   'optional-node-width': /^If the authored node widths are flexible, /u,
   'optional-viewbox-width': /^If the authored canvas width is flexible, /u,
@@ -505,6 +506,12 @@ const presentationRepairConditions = {
   'optional-component-position': /^If the component positions are flexible, /u,
   'optional-layout-width': /^If the time axis can grow, /u,
   'optional-hidden-legend': /^If a visible service key is optional, /u,
+  'optional-domain-grid-layout': /^If the authored domain grid placement is flexible, /u,
+  'optional-entity-width': /^If the authored entity widths are flexible, /u,
+  'optional-type-width': /^If the authored type widths are flexible, /u,
+  'optional-type-grid-cell': /^If the authored grid cell placement is flexible, /u,
+  'source-confirmed-reference': /^If confirmed by the source schema, /u,
+  'source-confirmed-supertype': /^If the source confirms that (?:this type implements the target interface|these same endpoints express extension), /u,
 };
 
 function repairInstruction(fix, { kind, changes }, rebased) {

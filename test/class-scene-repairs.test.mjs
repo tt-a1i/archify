@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applyExactFix, diagramCheck } from './helpers/scene-repairs.mjs';
+import { applyExactFix, applyVerifiedRepair, diagramCheck } from './helpers/scene-repairs.mjs';
 import { failedDiagnostic, showcase } from './helpers/showcase-validation.mjs';
 
 function classType(id, pos, extra = {}) {
@@ -21,8 +21,35 @@ test('Class: title width edits are verified separately when wrapping can crowd t
   const issue = failedDiagnostic(validate(diagram), 'class/title-text-capacity');
   const exactEdits = issue.supportedFixes.filter(fix => /^(set|remove) \//.test(fix));
   assert.deepEqual(exactEdits, ['remove /types/0/width']);
-  const html = check(applyExactFix(diagram, exactEdits[0]), { legend: true });
+  const repaired = applyVerifiedRepair(diagram, issue, 'class', 'optional-type-width', [
+    { op: 'remove', path: '/types/0/width' },
+  ]);
+  const html = check(repaired, { legend: true });
   for (const text of ['InvoiceProcessor', 'destination', 'QualifiedDestinationType']) assert.ok(html.includes(text));
+});
+
+test('Class: a verified explicit title width is offered when the automatic width would overlap', t => {
+  const validate = showcase(t, 'class');
+  const check = diagramCheck(t, 'class');
+  const diagram = {
+    types: [classType('service', [40, 100], {
+      label: 'InvoiceProcessor', width: 120,
+      attributes: [{ name: 'destination', type: 'FullyQualifiedDestinationTypeForArchivedTransactions' }],
+    })],
+    relationships: [],
+  };
+  const open = failedDiagnostic(validate(diagram), 'class/title-text-capacity');
+  assert.ok(open.supportedFixes.includes('remove /types/0/width'));
+  assert.ok(open.supportedFixes.includes(`set /types/0/width to ${open.evidence.requiredWidth}`));
+  assert.deepEqual(open.evidence.verifiedRepair.changes, [{ op: 'remove', path: '/types/0/width' }]);
+
+  diagram.types.push(classType('neighbor', [280, 100]));
+  const crowded = failedDiagnostic(validate(diagram), 'class/title-text-capacity');
+  assert.ok(!crowded.supportedFixes.includes('remove /types/0/width'));
+  const repaired = applyVerifiedRepair(diagram, crowded, 'class', 'optional-type-width', [
+    { op: 'replace', path: '/types/0/width', value: crowded.evidence.requiredWidth },
+  ]);
+  check(repaired);
 });
 
 test('Class: a shared half-column gets an open nearby cell without moving its neighbor', t => {
@@ -40,7 +67,14 @@ test('Class: a shared half-column gets an open nearby cell without moving its ne
   assert.equal(issue.subject.path, '/types/1/col');
   const exact = issue.supportedFixes.find(fix => fix.startsWith('set /types/1/'));
   assert.ok(exact);
-  const repaired = applyExactFix(diagram, exact);
+  const cellChanges = issue.evidence.verifiedRepair?.changes ?? [];
+  assert.ok(cellChanges.length >= 1 && cellChanges.length <= 2);
+  for (const change of cellChanges) {
+    assert.match(change.path, /^\/types\/1\/(?:row|col)$/);
+    assert.ok(Number.isInteger(change.value) && change.value >= 0);
+  }
+  const repaired = applyVerifiedRepair(diagram, issue, 'class', 'optional-type-grid-cell', cellChanges);
+  assert.deepEqual(repaired, applyExactFix(diagram, exact));
   assert.deepEqual(repaired.types[0], diagram.types[0]);
   const target = repaired.types[1];
   assert.ok(target.row !== 0 || (Math.floor(target.col) > 1));
@@ -165,11 +199,56 @@ test('Class: only implementation of an interface can produce a verified realizat
     relationships: [{ from: 'invoice', to: 'store', kind: 'inheritance' }],
   };
   const issue = failedDiagnostic(validate(diagram), 'class/inheritance-kind');
-  assert.equal(issue.supportedFixes.length, 1);
-  const html = check(applyExactFix(diagram, issue.supportedFixes[0]), { legend: true });
+  assert.deepEqual(issue.supportedFixes.filter(fix => fix.startsWith('set /')), ['set /relationships/0/kind to "realization"']);
+  assert.match(issue.supportedFixes[0], /^If the source confirms that this type implements the target interface, /);
+  const repaired = applyVerifiedRepair(diagram, issue, 'class', 'source-confirmed-supertype', [
+    { op: 'replace', path: '/relationships/0/kind', value: 'realization' },
+  ]);
+  const html = check(repaired, { legend: true });
   assert.match(html, /data-class-relationship="realization"/);
   diagram.relationships[0] = { from: 'store', to: 'invoice', kind: 'inheritance' };
-  assert.deepEqual(failedDiagnostic(validate(diagram), 'class/inheritance-kind').supportedFixes, []);
+  const invalid = failedDiagnostic(validate(diagram), 'class/inheritance-kind');
+  assert.deepEqual(invalid.supportedFixes, []);
+  assert.equal(invalid.evidence.verifiedRepair, undefined);
+});
+
+test('Class: realization can become inheritance when the same endpoints express extension', t => {
+  const validate = showcase(t, 'class');
+  const check = diagramCheck(t, 'class');
+  const diagram = {
+    types: [classType('invoice', [40, 100]), classType('store', [420, 95])],
+    relationships: [{ id: 'extension', from: 'invoice', to: 'store', kind: 'realization' }],
+  };
+  for (const [from, to] of [['class', 'class'], ['abstract', 'class'], ['interface', 'interface']]) {
+    diagram.types[0].kind = from;
+    diagram.types[1].kind = to;
+    const issue = failedDiagnostic(validate(diagram), 'class/realization-target');
+    assert.match(issue.supportedFixes[0], /^If the source confirms that these same endpoints express extension, /);
+    const repaired = applyVerifiedRepair(diagram, issue, 'class', 'source-confirmed-supertype', [
+      { op: 'replace', path: '/relationships/0/kind', value: 'inheritance' },
+    ]);
+    assert.match(check(repaired, { legend: true }), /data-class-relationship="inheritance"/);
+  }
+  diagram.types[1].kind = 'class';
+  for (const from of ['enum', 'record', 'interface']) {
+    diagram.types[0].kind = from;
+    const issue = failedDiagnostic(validate(diagram), 'class/realization-target');
+    assert.equal(issue.evidence.verifiedRepair, undefined, `${from} -> class`);
+  }
+
+  diagram.types[0].kind = 'class';
+  const cyclic = structuredClone(diagram);
+  cyclic.relationships.push({ from: 'store', to: 'invoice', kind: 'inheritance' });
+  assert.equal(failedDiagnostic(validate(cyclic), 'class/realization-target').evidence.verifiedRepair, undefined);
+  cyclic.relationships[0].kind = 'inheritance';
+  failedDiagnostic(validate(cyclic), 'class/inheritance-cycle');
+
+  diagram.meta = { viewBox: [600, 700] };
+  assert.equal(failedDiagnostic(validate(diagram), 'class/realization-target').evidence.verifiedRepair, undefined);
+
+  diagram.meta.viewBox = [1000, 560];
+  Object.assign(diagram.relationships[0], { label: 'extension', labelAt: [435, 115] });
+  assert.equal(failedDiagnostic(validate(diagram), 'class/realization-target').evidence.verifiedRepair, undefined);
 });
 
 test('Class: a showcase height warning withholds both box and title edits', t => {
@@ -180,13 +259,16 @@ test('Class: a showcase height warning withholds both box and title edits', t =>
     types: [classType('a', [80, 100], { width: 120 }), classType('b', [160, 100], { width: 120 })],
     relationships: [],
   };
-  assert.deepEqual(failedDiagnostic(validate(overlap), 'class/type-overlap').supportedFixes, []);
+  const overlapIssue = failedDiagnostic(validate(overlap), 'class/type-overlap');
+  assert.deepEqual(overlapIssue.supportedFixes, []);
+  assert.equal(overlapIssue.evidence.verifiedRepair, undefined);
   const standard = failedDiagnostic(validate(overlap, 'standard'), 'class/type-overlap');
   check(applyExactFix(overlap, standard.supportedFixes[0]), { viewportHeightIssues: 1 });
 
   const narrowTitle = { ...overlap, types: [classType('service', [40, 100], { label: 'InvoiceProcessor', width: 120 })] };
   const issue = failedDiagnostic(validate(narrowTitle), 'class/title-text-capacity');
   assert.ok(issue.supportedFixes.every(fix => !/^(set|remove) \//.test(fix)));
+  assert.equal(issue.evidence.verifiedRepair, undefined);
   const standardTitle = failedDiagnostic(validate(narrowTitle, 'standard'), 'class/title-text-capacity');
   const setWidth = standardTitle.supportedFixes.find(fix => fix.startsWith('set /'));
   assert.ok(setWidth);

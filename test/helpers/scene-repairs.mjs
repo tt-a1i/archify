@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkRenderOutputHtml } from '../../archify/scripts/check-render-output.mjs';
+import { applyRepairChanges } from '../../archify/renderers/shared/reference-repair.mjs';
 
 const cli = fileURLToPath(new URL('../../archify/bin/archify.mjs', import.meta.url));
 
@@ -46,5 +47,13 @@ export function applyExactFix(diagram, fix) {
     if (op === 'remove') delete target[key];
     else target[key] = JSON.parse(value);
   }
+  return patched;
+}
+
+export function applyVerifiedRepair(diagram, diagnostic, type, kind, changes) {
+  const repair = diagnostic.evidence.verifiedRepair;
+  assert.deepEqual(repair, { kind, scope: `complete-${type}-compile`, changes });
+  const patched = structuredClone(diagram);
+  applyRepairChanges(patched, repair.changes);
   return patched;
 }

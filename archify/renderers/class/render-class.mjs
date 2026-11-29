@@ -12,7 +12,7 @@ import {
   writeDiagram,
 } from '../shared/cli.mjs';
 import { duplicateDeclarationDiagnostics, rendererFailure, throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
-import { addReferenceBundles, oneEditAway, referenceProbe, verifyExactScene } from '../shared/reference-repair.mjs';
+import { addReferenceBundles, addVerifiedSceneRepair, applyRepairChanges, oneEditAway, referenceProbe, verifyExactScene } from '../shared/reference-repair.mjs';
 import { svgPathIsOrthogonal } from '../shared/svg-path-analysis.mjs';
 import {
   legendFootprint,
@@ -1058,24 +1058,40 @@ function compileClass(cd, { discoverFixes = true } = {}) {
       && classRepairProbes() < maxClassRepairProbes;
   }
 
+  function compileRepairCandidate(diagram, options) {
+    const candidate = compileClass(diagram, options);
+    candidate.validateClassDiagram();
+    if (candidate.repairSceneFits() && pinnedClassLabelsPreserved(candidate.plan, candidate.relationships)) return candidate;
+  }
+
   function verifyClassRepair(edit) {
     if (!canVerifyClassRepair()) return false;
     exactEditProbes += 1;
     return verifyExactScene(cd, edit, diagram => {
-      const candidate = compileClass(diagram, { discoverFixes: false });
-      candidate.validateClassDiagram();
-      if (!candidate.repairSceneFits() || !pinnedClassLabelsPreserved(candidate.plan, candidate.relationships)) return false;
+      const candidate = compileRepairCandidate(diagram, { discoverFixes: false });
+      if (!candidate) return false;
       const svg = candidate.renderSvg();
       if (hasVisibleLegend() && !svg.includes(' data-legend=""')) return false;
       return svg;
     }, { template, diagramType: 'class', sourceEvidence, qualityProfile });
   }
 
+  let classEditProbe;
+  function verifyClassChanges(changes) {
+    if (!canVerifyClassRepair()) return { exact: false, verified: false };
+    exactEditProbes += 1;
+    classEditProbe ??= referenceProbe(cd, 'relationships', compileRepairCandidate, {
+      template, sourceEvidence, qualityProfile, hasVisibleLegend: hasVisibleLegend(),
+      includeExactResult: true, maxProbes: maxClassRepairProbes,
+    });
+    return classEditProbe(changes, applyRepairChanges);
+  }
+
   const gridColumns = (col) => new Set([Math.floor(col), Math.ceil(col)]);
   const gridKey = (row, col) => `${row},${col}`;
 
   function openClassCellFix(type, index, occupied) {
-    if (!canVerifyClassRepair()) return [];
+    if (!canVerifyClassRepair()) return { fixes: [] };
     const open = [];
     for (let row = 0; row <= 12; row += 1) {
       for (let col = 0; col <= 12; col += 1) {
@@ -1085,11 +1101,16 @@ function compileClass(cd, { discoverFixes = true } = {}) {
     }
     open.sort((a, b) => a.distance - b.distance || a.row - b.row || a.col - b.col);
     for (const { row, col } of open.slice(0, 4)) {
-      if (verifyClassRepair(candidate => Object.assign(candidate.types[index], { row, col }))) {
-        return [`set /types/${index}/row to ${row} and set /types/${index}/col to ${col}`];
-      }
+      const changes = Object.entries({ row, col }).filter(([field, value]) => type[field] !== value)
+        .map(([field, value]) => ({ op: Object.hasOwn(type, field) ? 'replace' : 'add', path: `/types/${index}/${field}`, value }));
+      const { exact, verified } = verifyClassChanges(changes);
+      if (exact) return {
+        fixes: [`set /types/${index}/row to ${row} and set /types/${index}/col to ${col}`],
+        repair: verified ? { kind: 'optional-type-grid-cell', changes,
+          condition: 'If the authored grid cell placement is flexible, ' } : undefined,
+      };
     }
-    return [];
+    return { fixes: [] };
   }
 
   function classEndpointChoices(id) {
@@ -1118,9 +1139,7 @@ function compileClass(cd, { discoverFixes = true } = {}) {
     if (!referenceIssues.length || !canVerifyClassRepair()) return;
     const verifyReference = referenceProbe(cd, 'relationships', (diagram, options) => {
       exactEditProbes += 1;
-      const candidate = compileClass(diagram, options);
-      candidate.validateClassDiagram();
-      if (candidate.repairSceneFits() && pinnedClassLabelsPreserved(candidate.plan, candidate.relationships)) return candidate;
+      return compileRepairCandidate(diagram, options);
     }, { template, sourceEvidence, qualityProfile, hasVisibleLegend: hasVisibleLegend() });
     const repeated = addReferenceBundles(cd, 'types', referenceIssues.flatMap(({ issues }) => issues), {
       role: 'type', verifiedField: 'verifiedTarget',
@@ -1150,7 +1169,8 @@ function compileClass(cd, { discoverFixes = true } = {}) {
     const { labels, markers } = labelPlacement;
     const checkReadability = qualityProfile === 'showcase';
     const minimumSourceTextPx = checkReadability ? minimumClassSourceTextPx(labels) : null;
-    const fail = (entry) => {
+    const fail = (entry, repair) => {
+      if (repair) addVerifiedSceneRepair(cd, [entry], repair);
       problems.push(entry.message);
       details.push(entry);
     };
@@ -1176,10 +1196,11 @@ function compileClass(cd, { discoverFixes = true } = {}) {
           }
           if (sharedCells.length) {
             const { row, col, occupiedBy } = sharedCells[0];
+            const { fixes, repair } = openClassCellFix(type, index, occupied);
             fail(detail('class/shared-grid-cell',
               `Types "${occupiedBy}" and "${type.id}" share grid cell row ${row} col ${col}. Choose an open cell and preserve the relationship layout.`,
               { path: `/types/${index}/col`, typeId: type.id },
-              { sharedCells }, openClassCellFix(type, index, occupied)));
+              { sharedCells }, fixes), repair);
           }
         }
       }
@@ -1194,17 +1215,24 @@ function compileClass(cd, { discoverFixes = true } = {}) {
       if (placed && needed > placed.width) {
         const widthPath = `/types/${index}/width`;
         const fixes = [];
-        if (type.width !== undefined && verifyClassRepair(candidate => {
-          delete candidate.types[index].width;
-        })) fixes.push(`remove ${widthPath}`);
-        if (verifyClassRepair(candidate => {
-          candidate.types[index].width = needed;
-        })) fixes.push(`set ${widthPath} to ${needed}`);
+        let changes;
+        if (type.width !== undefined) {
+          const remove = [{ op: 'remove', path: widthPath }];
+          const { exact, verified } = verifyClassChanges(remove);
+          if (exact) fixes.push(`remove ${widthPath}`);
+          if (verified) changes = remove;
+        }
+        const set = [{ op: Object.hasOwn(type, 'width') ? 'replace' : 'add', path: widthPath, value: needed }];
+        const { exact, verified } = verifyClassChanges(set);
+        if (exact) fixes.push(`set ${widthPath} to ${needed}`);
+        if (verified) changes ??= set;
         if (!fixes.length) fixes.push('Adjust the type width and surrounding layout to fit the title, or shorten a display-only title.');
         fail(detail('class/title-text-capacity',
           `Type "${type.id}" title "${type.label}" needs ${needed}px but the type is ${placed.width}px wide. Preserve the title and adjust the width and surrounding layout together if needed.`,
           { path: widthPath, typeId: type.id },
-          { label: type.label, width: placed.width, requiredWidth: needed }, fixes));
+          { label: type.label, width: placed.width, requiredWidth: needed }, fixes), changes && {
+          kind: 'optional-type-width', changes, condition: 'If the authored type widths are flexible, ',
+        });
       }
     }
 
@@ -1325,7 +1353,7 @@ function compileClass(cd, { discoverFixes = true } = {}) {
               ...(unknown.length === 2 && { verifiedPairs: [] }),
             }, []));
         referenceIssues.push({ choices, index, issues });
-        issues.forEach(fail);
+        issues.forEach(issue => fail(issue));
         continue;
       }
       if (relationship.from === relationship.to) {
@@ -1335,23 +1363,35 @@ function compileClass(cd, { discoverFixes = true } = {}) {
       // The hollow triangle claims a supertype; the claim has to agree with the
       // kinds, or the diagram states an impossible hierarchy.
       if (relationship.kind === 'realization' && (to.kind !== 'interface' || from.kind === 'interface')) {
+        const extendable = kind => kind === 'class' || kind === 'abstract';
+        const canExtend = (from.kind === 'interface' && to.kind === 'interface')
+          || (extendable(from.kind) && extendable(to.kind));
+        const changes = [{ op: 'replace', path: `/relationships/${index}/kind`, value: 'inheritance' }];
+        const verified = canExtend && verifyClassChanges(changes).verified;
         fail(detail('class/realization-target',
           `Relationship ${index}${id} "${relationship.from}" realizes "${relationship.to}", but realization runs from a non-interface type to an interface (here ${from.kind} -> ${to.kind}). Use inheritance for class-to-class or interface-to-interface extension.`,
           { path: `/relationships/${index}`, relationshipIndex: index },
           { from: relationship.from, fromKind: from.kind, to: relationship.to, toKind: to.kind },
-          ['Use kind "inheritance" for extension between two classes or two interfaces.', 'Point the realization at the interface it implements.']));
+          ['Use kind "inheritance" for extension between two classes or two interfaces.', 'Point the realization at the interface it implements.']), verified && {
+          kind: 'source-confirmed-supertype', changes,
+          condition: 'If the source confirms that these same endpoints express extension, ',
+        });
       }
       if (relationship.kind === 'inheritance' && (from.kind === 'interface') !== (to.kind === 'interface')) {
         const canRealize = to.kind === 'interface';
         const advice = canRealize
           ? 'Use realization if the source type implements the interface.'
           : 'An interface cannot realize a class. Confirm the intended endpoints and relationship.';
-        const fixes = canRealize && verifyClassRepair(candidate => { candidate.relationships[index].kind = 'realization'; })
-          ? [`set /relationships/${index}/kind to "realization"`] : [];
+        const changes = [{ op: 'replace', path: `/relationships/${index}/kind`, value: 'realization' }];
+        const { exact, verified } = canRealize ? verifyClassChanges(changes) : {};
+        const fixes = exact ? [`set /relationships/${index}/kind to "realization"`] : [];
         fail(detail('class/inheritance-kind',
           `Relationship ${index}${id} "${relationship.from}" inherits from "${relationship.to}" across an interface boundary (${from.kind} -> ${to.kind}). ${advice}`,
           { path: `/relationships/${index}`, relationshipIndex: index },
-          { from: relationship.from, fromKind: from.kind, to: relationship.to, toKind: to.kind }, fixes));
+          { from: relationship.from, fromKind: from.kind, to: relationship.to, toKind: to.kind }, fixes), verified && {
+          kind: 'source-confirmed-supertype', changes,
+          condition: 'If the source confirms that this type implements the target interface, ',
+        });
       }
       const routed = pathFor(relationship);
       const [start, end] = [routed.points[0], routed.points.at(-1)];

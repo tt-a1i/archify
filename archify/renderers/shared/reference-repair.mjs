@@ -70,11 +70,20 @@ export function parentCandidates(byId, duplicateIds, sceneSize) {
 }
 
 export function repairOutputIsClean(html, qualityProfile) {
-  const checked = checkRenderOutputHtml(html);
+  return cleanRepairCheck(checkRenderOutputHtml(html), qualityProfile);
+}
+
+function cleanRepairCheck(checked, qualityProfile) {
   const { issues, metrics } = checked.composition;
   return checked.ok === true && (qualityProfile === 'showcase'
     ? issues.length === 0 && metrics.desktopReadabilityIssues === 0 && metrics.viewportHeightIssues === 0
     : issues.every(issue => issue.severity !== 'error'));
+}
+
+function exactSceneCheck(checked, qualityProfile) {
+  const { metrics } = checked.composition;
+  return checked.ok && (qualityProfile !== 'showcase'
+    || (metrics.desktopReadabilityIssues === 0 && metrics.viewportHeightIssues === 0));
 }
 
 export function verifyExactScene(diagram, edit, renderCandidate, { template, diagramType, sourceEvidence, qualityProfile }) {
@@ -88,9 +97,7 @@ export function verifyExactScene(diagram, edit, renderCandidate, { template, dia
         template, diagramType, meta: candidate.meta, cards: candidate.cards,
         sourceEvidence, diagram: candidate, svg,
       }));
-      const { metrics } = checked.composition;
-      return checked.ok && (qualityProfile !== 'showcase'
-        || (metrics.desktopReadabilityIssues === 0 && metrics.viewportHeightIssues === 0));
+      return exactSceneCheck(checked, qualityProfile);
     } catch (error) {
       if (!error.archifyDiagnostics?.length) throw error;
       return false;
@@ -129,46 +136,57 @@ function referenceLabelsPreserved(authoredLabels, before, after, preserveOwnBend
 
 export function referenceProbe(diagram, collection, compile, options) {
   const { template, sourceEvidence, qualityProfile, hasVisibleLegend, verifyCompiled,
-    baselineLabelGeometry, preserveOwnBends = false } = options;
+    baselineLabelGeometry, preserveOwnBends = false, includeExactResult = false,
+    maxProbes = PROBE_LIMIT } = options;
   const eligible = canProbeSceneRepairs(diagram, options);
   const authoredLabels = eligible && baselineLabelGeometry ? (diagram[collection] ?? []).flatMap((edge, index) =>
     edge.label && hasAuthoredLabelPlacement(edge) ? [{ index, labelAt: edge.labelAt }] : []) : [];
   let baselineLabels;
   let probes = 0;
+  const rejected = includeExactResult ? { exact: false, verified: false } : false;
   return (candidates, indexOrMutate, field) => {
-    if (!eligible || probes >= PROBE_LIMIT) return false;
+    if (!eligible || probes >= maxProbes) return rejected;
     const customEdit = typeof indexOrMutate === 'function';
-    if (!customEdit && candidates.length !== 1) return false;
+    if (!customEdit && candidates.length !== 1) return rejected;
     const value = customEdit ? candidates : candidates[0];
     probes++;
     return withIsolatedDiagnosticRecording(() => {
       const candidate = cloneDiagramWithBrandMarks(diagram);
       if (customEdit) {
-        if (indexOrMutate(candidate, value) === false) return false;
+        if (indexOrMutate(candidate, value) === false) return rejected;
       } else {
         candidate[collection][indexOrMutate][field] = value;
       }
       const diagramType = candidate.diagram_type;
       try {
-        validateSchema(diagramType, candidate);
-        validateCrossCollectionContracts(diagramType, candidate);
-        validateEngineeringProfile(diagramType, candidate);
+        let valid = true;
+        try {
+          validateSchema(diagramType, candidate);
+          validateCrossCollectionContracts(diagramType, candidate);
+          validateEngineeringProfile(diagramType, candidate);
+        } catch (error) {
+          // Existing exact advice can still use the compiled scene verdict.
+          if (!includeExactResult || !error.archifyDiagnostics?.length) throw error;
+          valid = false;
+        }
         const compiled = compile(candidate, { ...options, discoverFixes: false });
-        if (!compiled || (verifyCompiled && !verifyCompiled(compiled))) return false;
+        if (!compiled || (verifyCompiled && !verifyCompiled(compiled))) return rejected;
         if (baselineLabelGeometry) {
           baselineLabels ??= baselineLabelGeometry();
           const candidateLabels = compiled.referenceLabelGeometry?.();
           if (!baselineLabels || !candidateLabels
-            || !referenceLabelsPreserved(authoredLabels, baselineLabels, candidateLabels, preserveOwnBends)) return false;
+            || !referenceLabelsPreserved(authoredLabels, baselineLabels, candidateLabels, preserveOwnBends)) return rejected;
         }
         const svg = compiled.renderSvg();
-        if ((hasVisibleLegend ?? compiled.hasVisibleLegend) && !svg.includes(' data-legend=""')) return false;
-        return repairOutputIsClean(renderDiagramHtml({
+        if ((hasVisibleLegend ?? compiled.hasVisibleLegend) && !svg.includes(' data-legend=""')) return rejected;
+        const checked = checkRenderOutputHtml(renderDiagramHtml({
           template, diagramType, meta: candidate.meta, cards: candidate.cards, sourceEvidence, diagram: candidate, svg,
-        }), qualityProfile);
+        }));
+        const verified = valid && cleanRepairCheck(checked, qualityProfile);
+        return includeExactResult ? { exact: exactSceneCheck(checked, qualityProfile), verified } : verified;
       } catch (error) {
         if (!error.archifyDiagnostics?.length) throw error;
-        return false;
+        return rejected;
       }
     }, { capture: true });
   };

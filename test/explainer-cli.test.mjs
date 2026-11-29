@@ -22,6 +22,9 @@ test('inline diagram repairs rebase the subject, bundle, and prose to the author
   const dir = temporary(t);
   const document = fixture();
   const component = (id, pos) => ({ id, pos, label: id, type: 'backend', size: [120, 60] });
+  const classType = (id, fields) => ({ id, label: id, kind: 'class', ...fields });
+  const erEntity = (id, fields) => ({ id, label: id, ...fields });
+  const erLink = (from, to, fields) => ({ from, to, fromCardinality: 'many', toCardinality: 'one', ...fields });
   const cases = [
     {
       type: 'architecture', kind: 'optional-viewbox-size', subject: '/components/0', sibling: '/components/1',
@@ -64,10 +67,64 @@ test('inline diagram repairs rebase the subject, bundle, and prose to the author
       })) },
       edits: [{ op: 'add', path: '/meta/legend', value: { mode: 'hidden' } }],
     },
+    {
+      type: 'erd', kind: 'optional-domain-grid-layout', subject: '/entities/0/tag', sibling: '/entities/1/tag',
+      spec: { layout: { mode: 'grid', gapX: 1, gapY: 80 }, relationships: [], entities: [
+        erEntity('alpha', { row: 0, col: 0, tag: 'Alpha domain' }),
+        erEntity('beta', { row: 0, col: 1, tag: 'Beta domain' }),
+      ] },
+      edits: [{ op: 'replace', path: '/layout/gapX' }],
+    },
+    {
+      type: 'erd', kind: 'optional-entity-width', subject: '/entities/0/label', sibling: '/entities/0',
+      spec: { entities: [
+        erEntity('hub', { label: 'Customer billing account', pos: [500, 520], width: 80, attributes: [
+          { name: 'id', key: 'pk' }, { name: 'external_reference_code', key: 'uk', type: 'varchar(128)' },
+        ] }),
+        erEntity('leaf', { pos: [500, 100], width: 290, attributes: [{ name: 'id' }] }),
+      ], relationships: Array.from({ length: 5 }, (_, i) => erLink('leaf', 'hub', {
+        id: `link${i}`, fromSide: 'bottom', toSide: 'top',
+      })) },
+      edits: [{ op: 'replace', path: '/entities/0/width' }],
+    },
+    {
+      type: 'erd', kind: 'optional-entity-width', subject: '/entities/0/label',
+      spec: { layout: { mode: 'grid', entityW: 80 }, relationships: [], entities: [
+        erEntity('history', { label: 'Transaction history', row: 0, col: 0 }),
+      ] },
+      edits: [{ op: 'add', path: '/entities/0/width', value: 156 }],
+    },
+    {
+      type: 'erd', kind: 'source-confirmed-reference', subject: '/entities/0/attributes/0/references',
+      spec: { entities: [
+        erEntity('invoice', { pos: [45, 90], width: 175, attributes: [{ name: 'customer_id', key: 'fk', references: 'customer.i' }] }),
+        erEntity('customer', { pos: [430, 90], width: 175, attributes: [{ name: 'id', key: 'pk' }] }),
+      ], relationships: [erLink('invoice', 'customer')] },
+      edits: [{ op: 'replace', path: '/entities/0/attributes/0/references', value: 'customer.id' }],
+    },
+    {
+      type: 'class', kind: 'optional-type-width', subject: '/types/0/width',
+      spec: { types: [classType('service', { pos: [40, 100], label: 'InvoiceProcessor', width: 120 })], relationships: [] },
+      edits: [{ op: 'remove', path: '/types/0/width' }],
+    },
+    {
+      type: 'class', kind: 'optional-type-grid-cell', subject: '/types/1/col',
+      spec: { layout: { mode: 'grid', gapX: 150 }, relationships: [], types: [
+        classType('service', { row: 0, col: 0.5 }), classType('store', { row: 0, col: 1 }), classType('audit', { row: 1, col: 1 }),
+      ] },
+      dynamicEdits: /^\/types\/1\/(?:row|col)$/,
+    },
+    ...['inheritance', 'realization'].map(kind => ({
+      type: 'class', kind: 'source-confirmed-supertype', subject: '/relationships/0',
+      spec: { types: [classType('service', { pos: [40, 100] }), classType('store', {
+        pos: [420, 95], kind: kind === 'inheritance' ? 'interface' : 'class',
+      })], relationships: [{ from: 'service', to: 'store', kind }] },
+      edits: [{ op: 'replace', path: '/relationships/0/kind', value: kind === 'inheritance' ? 'realization' : 'inheritance' }],
+    })),
   ];
   const prefix = '/panels/0/blocks/1/spec';
   const validate = () => run(['validate', 'explainer', write(dir, document), '--quality', 'showcase', '--json']);
-  for (const { type, kind, spec, subject, sibling, edits } of cases) {
+  for (const { type, kind, spec, subject, sibling, edits, dynamicEdits } of cases) {
     const block = { id: 'native', type: 'diagram', diagramType: type, spec: {
       schema_version: 1, diagram_type: type, ...spec, meta: { title: 'Native study', output: 'diagram.html', ...spec.meta },
     } };
@@ -77,18 +134,25 @@ test('inline diagram repairs rebase the subject, bundle, and prose to the author
     const { diagnostics } = JSON.parse(failed.stdout);
     const [primary] = diagnostics.filter(({ evidence }) => evidence.verifiedRepair);
     assert.equal(primary?.evidence.verifiedRepair.kind, kind, failed.stdout);
+    if (type === 'erd' || type === 'class') assert.equal(primary.evidence.verifiedRepair.scope, `complete-${type}-compile`);
     assert.equal(primary.subject.path, prefix + subject);
     const actualChanges = primary.evidence.verifiedRepair.changes;
-    const changes = edits.map((edit, index) => ({
-      ...edit, path: prefix + edit.path,
-      ...(Object.hasOwn(edit, 'value') || edit.op === 'remove' ? {} : { value: actualChanges[index]?.value }),
-    }));
+    const changes = dynamicEdits
+      ? actualChanges.map(change => {
+        assert.ok(change.path.startsWith(prefix), change.path);
+        assert.match(change.path.slice(prefix.length), dynamicEdits);
+        return change;
+      })
+      : edits.map((edit, index) => ({
+        ...edit, path: prefix + edit.path,
+        ...(Object.hasOwn(edit, 'value') || edit.op === 'remove' ? {} : { value: actualChanges[index]?.value }),
+      }));
+    assert.ok(changes.length >= 1);
     if (kind === 'optional-layout-width') assert.ok(actualChanges[0]?.value?.width > 760);
     assert.deepEqual(actualChanges, changes);
-    const [{ op, path: pointer, value }] = changes;
-    const operand = op === 'add' ? `add ${JSON.stringify(value)} at ${pointer}`
-      : op === 'remove' ? `remove ${pointer}` : `set ${pointer} to ${JSON.stringify(value)}`;
-    assert.ok(primary.supportedFixes[0].endsWith(`${operand}.`), primary.supportedFixes[0]);
+    const operandList = changes.map(({ op, path: pointer, value }) => op === 'add' ? `add ${JSON.stringify(value)} at ${pointer}`
+      : op === 'remove' ? `remove ${pointer}` : `set ${pointer} to ${JSON.stringify(value)}`).join(', ');
+    assert.ok(primary.supportedFixes[0].endsWith(`${operandList}.`), primary.supportedFixes[0]);
     if (sibling) {
       const linked = diagnostics.find(({ subject: target }) => target.path === prefix + sibling);
       assert.equal(linked?.evidence.verifiedRepairAt, primary.subject.path, failed.stdout);
@@ -100,7 +164,10 @@ test('inline diagram repairs rebase the subject, bundle, and prose to the author
       assert.equal(evidence.native.evidence.verifiedRepairIndex, undefined);
       assert.deepEqual(evidence.native.supportedFixes, []);
     }
+    const expected = structuredClone(document);
+    applyRepairChanges(expected.panels[0].blocks[1].spec, changes.map(change => ({ ...change, path: change.path.slice(prefix.length) })));
     applyRepairChanges(document, primary.evidence.verifiedRepair.changes);
+    assert.deepEqual(document, expected);
     const repaired = validate();
     assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
   }
