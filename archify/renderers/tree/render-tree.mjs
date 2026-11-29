@@ -20,7 +20,8 @@ import { changeEdgeAttrs, changeLegendEntries, changeNodeAttrs, changeReviewFor,
 import { asArray, roundedPath, routePointsValue } from '../shared/geometry.mjs';
 
 import { sameEntry } from '../shared/path-semantics.mjs';
-import { addReferenceBundles, parentCandidates, referenceProbe, referenceSceneSize } from '../shared/reference-repair.mjs';
+import { addReferenceBundles, addVerifiedSceneRepair, applyRepairChanges, parentCandidates,
+  referenceProbe, referenceSceneSize } from '../shared/reference-repair.mjs';
 
 export function compileTree(tree, {
   template, sourceEvidence, qualityProfile = tree.meta?.quality_profile, discoverFixes = true,
@@ -539,12 +540,22 @@ export function compileTree(tree, {
       }
       const message = `Tree nodes ${outside.map((node) => `"${node.id}"`).join(', ')} lie outside the authored meta.viewBox ${viewBox.join('x')}.`
         + (fixes.length ? '' : ' Review layout.gapX and layout.gapY alongside /meta/viewBox to fit the tree at a readable size.');
-      throwDiagnosticError(message, [{
+      const diagnostics = [{
         code: 'tree/canvas-overflow', severity: 'error', message,
         subject: { diagramType: 'tree', path: '/meta/viewBox' },
         evidence: { nodes: outside.map((node) => node.id), viewBox, ...(fitsResize ? { containingViewBox: candidate } : {}) },
         supportedFixes: fixes,
-      }]);
+      }];
+      if (fitsResize && discoverFixes) {
+        const changes = [{ op: 'replace', path: '/meta/viewBox', value: candidate }];
+        const probe = referenceProbe(tree, 'nodes', compileTree, {
+          template, sourceEvidence, qualityProfile, discoverFixes, hasVisibleLegend: legendEntries.length > 0,
+        });
+        if (probe(changes, applyRepairChanges)) {
+          addVerifiedSceneRepair(tree, diagnostics, { kind: 'optional-viewbox-size', changes, condition: 'If the canvas can grow, ' });
+        }
+      }
+      throwDiagnosticError(message, diagnostics);
     }
   }
 

@@ -102,3 +102,49 @@ test('Dataflow replaces contradictory bottom-channel pins when removing them lea
   const removed = applySides(diagram, { changes: paths.map(path => ({ op: 'remove', path })) });
   assert.equal(validate(removed).ok, true, 'the named route alone does not enforce the resolved directions');
 });
+
+function selfLoop(size, pins, label = 'Worker') {
+  return {
+    meta: { viewBox: [640, 360] },
+    components: [{ id: 'worker', type: 'backend', label, pos: [200, 100], size }],
+    connections: [{ from: 'worker', to: 'worker', ...pins }],
+  };
+}
+
+test('Architecture releases the minimum authored pins on a cramped self-loop', t => {
+  const validate = showcase(t, 'architecture');
+  for (const [diagram, fields] of [
+    [selfLoop([120, 60], { fromSide: 'bottom', label: 'Retry' }), ['fromSide']],
+    [selfLoop([120, 60], { toSide: 'top', label: 'Retry' }), ['toSide']],
+    [selfLoop([120, 60], { fromSide: 'top', toSide: 'top', label: 'Retry' }), ['toSide']],
+    [selfLoop([18, 42], { fromSide: 'left', toSide: 'left' }, 'x'), ['fromSide', 'toSide']],
+  ]) {
+    const failed = validate(diagram);
+    const loop = failedDiagnostic(failed, 'layout/self-loop-ports');
+    const short = failedDiagnostic(failed, 'composition/short-interior-segment');
+    const changes = fields.map(field => ({ op: 'remove', path: `/connections/0/${field}` }));
+    assert.equal(loop.subject.path, changes[0].path);
+    assert.deepEqual(loop.evidence.verifiedRepair, { kind: repairKind, scope: 'complete-architecture-compile', changes });
+    assert.equal(short.subject.path, '/connections/0');
+    assert.equal(short.evidence.verifiedRepairAt, loop.subject.path);
+    assert.equal(short.evidence.verifiedRepairIndex, undefined);
+    if (fields.length === 2) {
+      for (const change of changes) {
+        const one = applySides(diagram, { changes: [change] });
+        const cramped = failedDiagnostic(validate(one), 'layout/self-loop-ports');
+        assert.equal(cramped.evidence.distancePx, 23);
+      }
+    }
+    assert.equal(validate(applySides(diagram, loop.evidence.verifiedRepair)).ok, true);
+  }
+});
+
+test('Architecture leaves two cramped loops to whole-scene repair', t => {
+  const validate = showcase(t, 'architecture');
+  const diagram = selfLoop([120, 60], { fromSide: 'bottom', toSide: 'bottom', label: 'Retry' });
+  diagram.components.push({ ...diagram.components[0], id: 'other', pos: [400, 100] });
+  diagram.connections.push({ from: 'other', to: 'other', fromSide: 'top', toSide: 'top' });
+  const twoLoops = validate(diagram);
+  assert.equal(twoLoops.diagnostics.filter(({ code }) => code === 'layout/self-loop-ports').length, 2);
+  assert.ok(twoLoops.diagnostics.every(({ evidence }) => !evidence.verifiedRepair && !evidence.verifiedRepairAt));
+});

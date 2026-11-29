@@ -287,6 +287,10 @@ test('architecture: the queue first draft gives a complete boundary repair and n
   assert.equal(issue.subject.id, 'retry');
   assert.match(issue.message, /remove fromSide\/toSide/);
   assert.doesNotMatch(issue.message, /farther apart/);
+  assert.deepEqual(
+    receipt.diagnostics.flatMap(({ evidence }) => evidence.verifiedRepair ? [evidence.verifiedRepair.kind] : []),
+    ['optional-boundary-component-placement'],
+  );
   assertVerifiedBoundaryRepair(t, input, receipt);
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-self-loop-'));

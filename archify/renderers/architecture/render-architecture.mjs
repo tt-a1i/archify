@@ -4093,6 +4093,22 @@ function compileRepairCandidate(candidate, options) {
   return proposal;
 }
 
+function preservesFrameClearance(proposal) {
+  // An authored scene may already cut through an unrelated card. A repair
+  // cannot introduce such a cut or a new implied frame membership.
+  const before = compiled.composition;
+  const after = proposal.composition;
+  return after.titles.boundaries.every((frame, index) => {
+    const oldFrame = before.titles.boundaries[index];
+    return [...after.boxes.values()].every(box => {
+      if (frame.wraps.includes(box.id) || !rectsOverlap(frame, box)) return true;
+      const oldBox = before.boxes.get(box.id);
+      return oldFrame && rectsOverlap(oldFrame, oldBox)
+        && (!rectContains(frame, box) || rectContains(oldFrame, oldBox));
+    });
+  });
+}
+
 function addComponentSizeRepair(diagnostics, options) {
   const errors = diagnostics.filter(({ severity }) => severity === 'error');
   if (!errors.length || !errors.every(({ code }) => capacityFields.has(code))) return;
@@ -4112,21 +4128,6 @@ function addComponentSizeRepair(diagnostics, options) {
     if (!value) return;
     changes.push({ op: 'replace', path: `/components/${index}/size`, value });
   }
-  // A frame can legally cut through an unrelated card in an authored scene.
-  // Size advice must not introduce such a cut or a new implied membership.
-  const preservesFrameClearance = proposal => {
-    const before = compiled.composition;
-    const after = proposal.composition;
-    return after.titles.boundaries.every((frame, index) => {
-      const oldFrame = before.titles.boundaries[index];
-      return [...after.boxes.values()].every(box => {
-        if (frame.wraps.includes(box.id) || !rectsOverlap(frame, box)) return true;
-        const oldBox = before.boxes.get(box.id);
-        return oldFrame && rectsOverlap(oldFrame, oldBox)
-          && (!rectContains(frame, box) || rectContains(oldFrame, oldBox));
-      });
-    });
-  };
   const probe = referenceProbe(arch, 'connections', compileRepairCandidate, {
     ...options, preserveOwnBends: true, verifyCompiled: preservesFrameClearance,
   });
@@ -4138,6 +4139,49 @@ function addComponentSizeRepair(diagnostics, options) {
   }
   addVerifiedSceneRepair(arch, errors, {
     kind: 'optional-component-size', changes, condition: 'If the authored component sizes are flexible, ',
+  });
+}
+
+function addComponentBoundsRepair(diagnostics, options) {
+  const errors = diagnostics.filter(({ severity }) => severity === 'error');
+  if (!errors.length || !errors.every(({ code }) => code === 'layout/component-out-of-bounds')) return;
+  const overflowsOrigin = errors.some(({ evidence: { overflow } }) => overflow.left > 0 || overflow.top > 0);
+  const overflowsFarEdge = errors.some(({ evidence: { overflow } }) => overflow.right > 0 || overflow.bottom > 0);
+  if (overflowsOrigin === overflowsFarEdge) return;
+
+  const indices = errors.map(({ subject }) => arch.components.findIndex(component => component.id === subject.nodeId));
+  if (indices.some(index => index < 0)) return;
+  let changes;
+  if (overflowsFarEdge) {
+    if (!Array.isArray(arch.meta?.viewBox)) return;
+    const [width, height] = arch.meta.viewBox;
+    const bounds = errors.map(({ evidence }) => evidence.bounds);
+    changes = [{ op: 'replace', path: '/meta/viewBox', value: [
+      Math.max(width, ...bounds.map(box => Math.ceil(box.x + box.width))),
+      Math.max(height, ...bounds.map(box => Math.ceil(box.y + box.height))),
+    ] }];
+  } else {
+    if (arch.layout?.mode && arch.layout.mode !== 'free') return;
+    const connections = asArray(arch.connections);
+    changes = [];
+    for (const index of [...new Set(indices)].sort((a, b) => a - b)) {
+      const { id, pos } = arch.components[index];
+      if (!Array.isArray(pos) || connections.some(edge => (edge.from === id || edge.to === id) && edge.via?.length)) return;
+      changes.push({ op: 'replace', path: `/components/${index}/pos`, value: pos.map(value => Math.max(0, value)) });
+    }
+  }
+
+  const probe = referenceProbe(arch, 'connections', compileRepairCandidate, {
+    ...options, preserveOwnBends: true, verifyCompiled: preservesFrameClearance,
+  });
+  if (!probe(changes, applyRepairChanges)) return;
+  for (const [index, diagnostic] of errors.entries()) {
+    diagnostic.subject.path = `/components/${indices[index]}${overflowsOrigin ? '/pos' : ''}`;
+  }
+  addVerifiedSceneRepair(arch, diagnostics, {
+    kind: overflowsFarEdge ? 'optional-viewbox-size' : 'optional-component-position', changes,
+    condition: overflowsFarEdge ? 'If the canvas can grow, ' : 'If the component positions are flexible, ',
+    affected: errors,
   });
 }
 
@@ -4220,7 +4264,8 @@ function validateWithRepairs() {
   const legacyDiscovery = components.length <= 40 && connections.length <= 64
     && (canProbeFrameRepair(arch) || connections.some(conn => Object.hasOwn(conn, 'labelAt')));
   const sceneDiscovery = canProbeSceneRepairs(arch, { template }) && (connections.some(conn =>
-    Object.hasOwn(conn, 'fromSide') || Object.hasOwn(conn, 'toSide')) || components.some(c => Array.isArray(c.size)));
+    Object.hasOwn(conn, 'fromSide') || Object.hasOwn(conn, 'toSide')) || Array.isArray(arch.meta?.viewBox)
+    || components.some(c => Array.isArray(c.size) || Array.isArray(c.pos)));
   const validate = () => compiled.validateArchitecture(undefined, undefined, { repairReferences: addReferenceRepairs });
   if (!legacyDiscovery && !sceneDiscovery) return validate();
   try {
@@ -4237,6 +4282,7 @@ function validateWithRepairs() {
       };
       addEndpointSideRepair(arch, 'connections', error.archifyDiagnostics, compileRepairCandidate, options);
       addComponentSizeRepair(error.archifyDiagnostics, options);
+      addComponentBoundsRepair(error.archifyDiagnostics, options);
     }
     for (const diagnostic of error.archifyDiagnostics ?? []) recordDiagnostic(diagnostic);
     throw error;

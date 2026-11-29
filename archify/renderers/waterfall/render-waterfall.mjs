@@ -29,7 +29,8 @@ import {
 } from '../shared/desktop-readability.mjs';
 
 import { sameEntry } from '../shared/path-semantics.mjs';
-import { addReferenceBundles, parentCandidates, referenceProbe, referenceSceneSize } from '../shared/reference-repair.mjs';
+import { addReferenceBundles, addVerifiedSceneRepair, applyRepairChanges, parentCandidates,
+  referenceProbe, referenceSceneSize } from '../shared/reference-repair.mjs';
 
 export function compileWaterfall(wf, {
   template, sourceEvidence, qualityProfile = wf.meta?.quality_profile, discoverFixes = true,
@@ -486,25 +487,27 @@ export function compileWaterfall(wf, {
           const candidate = measureCanvas(axisWidth);
           readableWidth = candidate.canvasFinite && candidate.legendFits ? axisWidth : null;
         }
-        const limitingEntry = readableWidth === null ? widestEntry : entry;
+        const hasWidth = readableWidth !== null;
+        const limitingEntry = hasWidth ? entry : widestEntry;
         const translationKey = limitingEntry.kind.startsWith('change-')
           ? `legend.change.${limitingEntry.kind.slice('change-'.length)}` : `legend.waterfall.${limitingEntry.kind}`;
         const sourcePaths = limitingEntry.owners
           ? raw.flatMap((span, index) => limitingEntry.owners.includes(span.service) ? [`/spans/${index}/service`] : [])
           : wf.meta.translations?.[translationKey] === limitingEntry.label
             ? [`/meta/translations/${translationKey}`] : [];
-        const hiddenPlacement = readableWidth === null && limitingEntry.owners && wf.meta?.legend?.mode !== 'hidden'
+        const serviceOnlyLegend = legendEntries.every(item => Boolean(item.owners));
+        const hiddenPlacement = !hasWidth && serviceOnlyLegend && limitingEntry.owners && wf.meta?.legend?.mode !== 'hidden'
           ? chooseWaterfallPlacement([]) : null;
         const canHideServiceLegend = Boolean(hiddenPlacement?.canvasFinite && Number.isFinite(scaleFor(hiddenPlacement.axisWidth))
           && (!showcase || meetsDesktopReadabilityFloor(hiddenPlacement.viewBox, layout.nameFont, READER_MIN_TEXT)));
-        return {
+        const result = {
           entry: limitingEntry,
           subject: { path: sourcePaths[0] ?? '/layout/width' },
           evidence: {
             sourcePaths, minimumLegendWidthPx: minimumWidth, candidateAxisWidthPx: readableWidth ?? axisWidth,
             ...(probes === undefined ? {} : { legendWidthProbes: probes }),
           },
-          supportedFixes: readableWidth !== null
+          supportedFixes: hasWidth
             ? [`Set /layout/width to ${readableWidth} if the time axis can grow. This fits every legend entry.`]
             : sourcePaths[0]?.startsWith('/meta/translations/')
               ? [`Shorten ${sourcePaths[0]} while preserving its meaning.`
@@ -512,6 +515,28 @@ export function compileWaterfall(wf, {
               : canHideServiceLegend
                 ? ['Set /meta/legend/mode to "hidden" if a visible color key is optional; each span still exposes its service.'] : [],
         };
+        if (discoverFixes && (hasWidth || canHideServiceLegend)) {
+          let edit;
+          if (hasWidth) {
+            edit = !wf.layout ? { op: 'add', path: '/layout', value: { width: readableWidth } }
+              : { op: wf.layout.width === undefined ? 'add' : 'replace', path: '/layout/width', value: readableWidth };
+          } else {
+            const legend = wf.meta?.legend;
+            edit = !legend ? { op: 'add', path: '/meta/legend', value: { mode: 'hidden' } }
+              : { op: legend.mode === undefined ? 'add' : 'replace', path: '/meta/legend/mode', value: 'hidden' };
+          }
+          const changes = [edit];
+          const probe = referenceProbe(wf, 'spans', compileWaterfall, {
+            template, sourceEvidence, qualityProfile, discoverFixes, hasVisibleLegend: hasWidth,
+          });
+          if (probe(changes, applyRepairChanges)) {
+            addVerifiedSceneRepair(wf, [result], {
+              kind: hasWidth ? 'optional-layout-width' : 'optional-hidden-legend', changes,
+              condition: hasWidth ? 'If the time axis can grow, ' : 'If a visible service key is optional, ',
+            });
+          }
+        }
+        return result;
       },
     };
   }

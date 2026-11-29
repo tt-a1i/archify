@@ -499,6 +499,11 @@ const presentationRepairConditions = {
   'optional-card-backed-sublabel': /^If readers may find the full participant detail in cards below the diagram, /u,
   'optional-viewbox-height': /^If the authored canvas height is flexible, /u,
   'optional-step-edge-dedup': /^To keep each selected edge once in its original order, /u,
+  'optional-endpoint-sides': /^If the authored endpoint sides are flexible, /u,
+  'optional-viewbox-size': /^If the canvas can grow, /u,
+  'optional-component-position': /^If the component positions are flexible, /u,
+  'optional-layout-width': /^If the time axis can grow, /u,
+  'optional-hidden-legend': /^If a visible service key is optional, /u,
 };
 
 function repairInstruction(fix, { kind, changes }, rebased) {
@@ -508,7 +513,6 @@ function repairInstruction(fix, { kind, changes }, rebased) {
   const jointCondition = {
     'optional-reference-bundle': /^If "(?:[^"\\]|\\.)*" is the intended [^,]+ in the source, /u,
     'optional-card-backed-label': /^If showing "(?:[^"\\]|\\.)*" on the (?:participant|state) with the full label in a detail card is acceptable, /u,
-    'optional-endpoint-sides': /^If the authored endpoint sides are flexible, /u,
     'optional-component-size': /^If the authored component sizes are flexible, /u,
     'optional-node-placement': /^If the authored row offsets are flexible, /u,
     ...presentationRepairConditions,

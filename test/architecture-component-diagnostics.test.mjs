@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { routeStrokeWidth } from '../archify/renderers/architecture/routing.mjs';
 import { rectsOverlap, roundedPathSegments } from '../archify/renderers/shared/geometry.mjs';
 import { drawnPathRectClearance, prepareCrossingPath } from '../archify/renderers/shared/route-crossings.mjs';
+import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
 import { failedDiagnostic, showcase } from './helpers/showcase-validation.mjs';
 import { inlineDiagramDiagnostic } from '../archify/explainer/diagrams.mjs';
 
@@ -451,16 +452,111 @@ test('left/top overflow offers a directional move instead of a viewBox enlargeme
   assert.equal(outOfBounds.evidence.overflow.left, 40);
   assert.equal(outOfBounds.evidence.overflow.top, 20);
   // Enlarging the viewBox cannot fix left/top overflow; only a move can.
-  assert.deepEqual(outOfBounds.supportedFixes, [
+  assert.deepEqual(outOfBounds.supportedFixes.slice(1), [
     'move component "neg" right by 40px',
     'move component "neg" down by 20px',
   ]);
-  const right = outOfBounds.supportedFixes[0].match(/right by ([\d.]+)px/);
-  const down = outOfBounds.supportedFixes[1].match(/down by ([\d.]+)px/);
-  assert.ok(right && down, JSON.stringify(outOfBounds.supportedFixes));
-  diagram.components[0].pos = [-40 + Number(right[1]), -20 + Number(down[1])];
+  const repair = outOfBounds.evidence.verifiedRepair;
+  assert.deepEqual(repair, {
+    kind: 'optional-component-position', scope: 'complete-architecture-compile',
+    changes: [{ op: 'replace', path: '/components/0/pos', value: [0, 0] }],
+  });
+  applyRepairChanges(diagram, repair.changes);
   rewrite(input, diagram);
   assert.equal(validate(input, cwd).ok, true);
+});
+
+function overflowComponent(id, pos, size) {
+  return { id, label: id, type: 'backend', pos, ...(size ? { size } : {}) };
+}
+
+test('Architecture verifies directional canvas growth with a distinct pointer for every overflowing component', t => {
+  const validate = showcase(t, 'architecture');
+  const diagram = {
+    meta: { viewBox: [640, 360] },
+    components: [overflowComponent('right', [550, 60]), overflowComponent('bottom', [60, 330.5])],
+    connections: [],
+  };
+  for (const [components, value] of [[diagram.components.slice(0, 1), [670, 360]], [diagram.components, [670, 391]]]) {
+    const candidate = { ...structuredClone(diagram), components };
+    const failed = validate(candidate);
+    const primary = failedDiagnostic(failed, 'layout/component-out-of-bounds');
+    assert.equal(primary.subject.path, '/components/0');
+    const repair = primary.evidence.verifiedRepair;
+    assert.deepEqual(repair, {
+      kind: 'optional-viewbox-size', scope: 'complete-architecture-compile',
+      changes: [{ op: 'replace', path: '/meta/viewBox', value }],
+    });
+    if (components.length > 1) {
+      const sibling = failed.diagnostics.find(({ subject }) => subject.nodeId === 'bottom');
+      assert.equal(sibling.subject.path, '/components/1');
+      assert.equal(sibling.evidence.verifiedRepairAt, primary.subject.path);
+      assert.equal(sibling.evidence.verifiedRepair, undefined);
+      assert.equal(sibling.evidence.verifiedRepairIndex, undefined);
+    }
+    applyRepairChanges(candidate, repair.changes);
+    assert.equal(validate(candidate).ok, true);
+  }
+});
+
+test('Architecture clamps only negative coordinates and keeps the other fractional coordinates', t => {
+  const validate = showcase(t, 'architecture');
+  const diagram = {
+    components: [overflowComponent('left', [-32.5, 100.25]), overflowComponent('top', [300.75, -12.5])],
+    connections: [],
+  };
+  const failed = validate(diagram);
+  const primary = failedDiagnostic(failed, 'layout/component-out-of-bounds');
+  const repair = primary.evidence.verifiedRepair;
+  assert.equal(repair?.kind, 'optional-component-position');
+  assert.deepEqual(repair.changes, [
+    { op: 'replace', path: '/components/0/pos', value: [0, 100.25] },
+    { op: 'replace', path: '/components/1/pos', value: [300.75, 0] },
+  ]);
+  assert.equal(failed.diagnostics[1].evidence.verifiedRepairAt, '/components/0/pos');
+  applyRepairChanges(diagram, repair.changes);
+  assert.equal(validate(diagram).ok, true);
+});
+
+test('Architecture withholds bounds repairs for mixed directions, new collisions, waypoints, detached labels, and unreadable growth', t => {
+  const validateShowcase = showcase(t, 'architecture');
+  const mixed = { components: [overflowComponent('worker', [-5, 70], [660, 60])] };
+  const neighbor = { components: [overflowComponent('worker', [-90, 70]), overflowComponent('client', [100, 70])] };
+  const via = {
+    components: [overflowComponent('worker', [-50, 100]), overflowComponent('client', [400, 100])],
+    connections: [{ from: 'worker', to: 'client', via: [[225, 130]] }],
+  };
+  const detached = {
+    components: [overflowComponent('worker', [-100, 24]), overflowComponent('client', [420, 244])],
+    connections: [{ from: 'worker', to: 'client', label: 'fetch', labelAt: [195, 160],
+      fromSide: 'right', toSide: 'left', route: 'orthogonal-h' }],
+  };
+  const wide = { components: [overflowComponent('worker', [3200, 70])] };
+  const canvas = { viewBox: [640, 360] };
+  for (const spec of [mixed, neighbor, via, detached, wide]) {
+    const receipt = validateShowcase({ connections: [], meta: canvas, ...spec });
+    const diagnostic = failedDiagnostic(receipt, 'layout/component-out-of-bounds');
+    assert.deepEqual(receipt.diagnostics, [diagnostic]);
+    assert.equal(diagnostic.evidence.verifiedRepair, undefined);
+  }
+  neighbor.components[0].pos[0] = 0;
+  failedDiagnostic(validateShowcase({ connections: [], meta: canvas, ...neighbor }), 'layout/component-overlap');
+  via.components[0].pos[0] = 0;
+  assert.equal(validateShowcase({ meta: canvas, ...via }).ok, true, 'a valid replay still leaves the authored waypoint outside the position repair');
+
+  const { cwd, input, diagram } = setup(t, detached.components);
+  diagram.connections = detached.connections;
+  const labelDistance = () => {
+    rewrite(input, diagram);
+    const { connections, labels } = validate(input, cwd, '--quality', 'showcase', '--layout-json');
+    const route = prepareCrossingPath(roundedPathSegments(connections[0].points, 8));
+    return drawnPathRectClearance(route, labels[0]);
+  };
+  assert.equal(labelDistance(), 8);
+  detached.components[0].pos[0] = 0;
+  assert.equal(labelDistance(), 58);
+  assert.equal(validateShowcase({ meta: canvas, ...detached }).ok, true, 'the HTML gate alone accepts the detached label');
+  failedDiagnostic(validateShowcase({ connections: [], meta: { viewBox: [3320, 360] }, ...wide }), 'composition/desktop-readability');
 });
 
 test('fractional geometry gets a separation coordinate that clears the minimum gap', t => {
@@ -506,12 +602,13 @@ test('a fractional edge overflow moves by the exact overflow, not a rounded pixe
   assert.equal(outOfBounds.evidence.overflow.left, 10.44);
   assert.equal(outOfBounds.evidence.bounds.x, -10.44);
   assert.deepEqual(outOfBounds.evidence.bounds.pos, [-10.44, 20]);
-  const move = outOfBounds.supportedFixes[0].match(/right by ([\d.]+)px/);
-  assert.ok(move, outOfBounds.supportedFixes[0]);
   // Exact, not rounded to any decimal grid: a rounded-down move leaves the
   // overflow in place and a rounded-up one pushes the flush edge over.
-  assert.equal(Number(move[1]), outOfBounds.evidence.overflow.left);
-  diagram.components[0].pos = [-10.44 + Number(move[1]), 20];
+  assert.ok(outOfBounds.supportedFixes.includes('move component "frac" right by 10.44px'));
+  const repair = outOfBounds.evidence.verifiedRepair;
+  assert.equal(repair?.kind, 'optional-component-position');
+  assert.deepEqual(repair.changes, [{ op: 'replace', path: '/components/0/pos', value: [0, 20] }]);
+  applyRepairChanges(diagram, repair.changes);
   rewrite(input, diagram);
   assert.equal(validate(input, cwd).ok, true);
 });

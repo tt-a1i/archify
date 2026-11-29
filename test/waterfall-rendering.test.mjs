@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compileWaterfall } from '../archify/renderers/waterfall/render-waterfall.mjs';
+import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -347,11 +348,27 @@ test('waterfall: widen a service legend while preserving its full service identi
   const diagnostic = failedDiagnostic(validate(diagram), 'legend/label-too-wide');
   assert.equal(diagnostic.subject.path, '/spans/0/service');
   assert.deepEqual(diagnostic.evidence.sourcePaths, ['/spans/0/service', '/spans/5/service']);
-  diagram.layout.width = suggestedAxisWidth(diagnostic);
+  const repair = diagnostic.evidence.verifiedRepair;
+  const initialWidth = suggestedAxisWidth(diagnostic);
+  assert.ok(initialWidth > diagram.layout.width);
+  assert.deepEqual(repair, {
+    kind: 'optional-layout-width', scope: 'complete-waterfall-compile',
+    changes: [{ op: 'replace', path: '/layout/width', value: initialWidth }],
+  });
+  applyRepairChanges(diagram, repair.changes);
+  assert.equal(validate(diagram).ok, true);
+  delete diagram.layout;
+  diagram.spans[0].service = 'W'.repeat(70);
+  const automatic = failedDiagnostic(validate(diagram), 'legend/label-too-wide');
+  assert.equal(automatic.subject.path, '/spans/0/service');
+  assert.equal(automatic.evidence.verifiedRepair?.kind, 'optional-layout-width');
+  const width = suggestedAxisWidth(automatic);
+  assert.deepEqual(automatic.evidence.verifiedRepair.changes, [{ op: 'add', path: '/layout', value: { width } }]);
+  applyRepairChanges(diagram, automatic.evidence.verifiedRepair.changes);
   assert.equal(validate(diagram).ok, true);
 });
 
-test('waterfall: an unreadably wide 40-service legend can be hidden', (t) => {
+test('waterfall: an unreadably wide 40-service legend can be hidden only when no status or change key is present', (t) => {
   const validate = showcase(t, 'waterfall');
   const diagram = {
     meta: { evidence: 'measured' },
@@ -361,14 +378,29 @@ test('waterfall: an unreadably wide 40-service legend can be hidden', (t) => {
       service: `production-fulfillment-inventory-reconciliation-worker-${String(index).padStart(2, '0')}`,
     })),
   };
-  const issue = failedDiagnostic(validate(diagram), 'legend/label-too-wide');
-  const { minimumLegendWidthPx, candidateAxisWidthPx } = issue.evidence;
-  assert.ok(minimumLegendWidthPx > candidateAxisWidthPx, JSON.stringify(issue.evidence));
-  assert.ok(minimumLegendWidthPx > 1600, JSON.stringify(issue.evidence));
-  assert.match(issue.supportedFixes.join('\n'), /Set \/meta\/legend\/mode to "hidden" if a visible color key is optional/);
-  diagram.meta.legend = { mode: 'hidden' };
-  const repaired = validate(diagram);
-  assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+  for (const [legend, change] of [
+    [undefined, { op: 'add', path: '/meta/legend', value: { mode: 'hidden' } }],
+    [{}, { op: 'add', path: '/meta/legend/mode', value: 'hidden' }],
+    [{ mode: 'auto' }, { op: 'replace', path: '/meta/legend/mode', value: 'hidden' }],
+  ]) {
+    const candidate = { ...structuredClone(diagram), meta: { ...diagram.meta, legend } };
+    const issue = failedDiagnostic(validate(candidate), 'legend/label-too-wide');
+    const { minimumLegendWidthPx, candidateAxisWidthPx, verifiedRepair } = issue.evidence;
+    assert.ok(minimumLegendWidthPx > candidateAxisWidthPx, JSON.stringify(issue.evidence));
+    assert.ok(minimumLegendWidthPx > 1600, JSON.stringify(issue.evidence));
+    assert.equal(issue.subject.path, '/spans/0/service');
+    assert.match(issue.supportedFixes.join('\n'), /Set \/meta\/legend\/mode to "hidden" if a visible color key is optional/);
+    assert.deepEqual(verifiedRepair, { kind: 'optional-hidden-legend', scope: 'complete-waterfall-compile', changes: [change] });
+    applyRepairChanges(candidate, verifiedRepair.changes);
+    assert.equal(validate(candidate).ok, true);
+  }
+  for (const extra of [{ status: 'error' }, { change: 'modified' }]) {
+    const mixed = structuredClone(diagram);
+    Object.assign(mixed.spans[1], extra);
+    const issue = failedDiagnostic(validate(mixed), 'legend/label-too-wide');
+    assert.equal(issue.evidence.verifiedRepair, undefined);
+    assert.doesNotMatch(issue.supportedFixes.join('\n'), /Set \/meta\/legend\/mode to "hidden"/);
+  }
 });
 
 test('waterfall: duration labels help the full change legend fit a readable axis', (t) => {
@@ -460,7 +492,7 @@ test('waterfall: standard validation offers to hide a wide legend when the hidde
     ],
   };
   const issue = failedDiagnostic(validate(diagram, 'standard'), 'legend/label-too-wide');
-  assert.match(issue.supportedFixes.join('\n'), /^Set \/meta\/legend\/mode to "hidden" /);
+  assert.ok(issue.supportedFixes.some(fix => fix.startsWith('Set /meta/legend/mode to "hidden" ')));
   diagram.meta.legend = { mode: 'hidden' };
   const repaired = validate(diagram, 'standard');
   assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
@@ -476,6 +508,7 @@ test('waterfall: an unreadably wide change legend points to its authored transla
   };
   const issue = failedDiagnostic(validate(diagram), 'legend/label-too-wide');
   assert.equal(issue.subject.path, `/meta/translations/${key}`);
+  assert.equal(issue.evidence.verifiedRepair, undefined);
   assert.match(issue.supportedFixes.join(' '), /^Shorten \/meta\/translations\/legend\.change\.modified\b/);
   const standard = failedDiagnostic(validate(diagram, 'standard'), 'legend/label-too-wide');
   assert.equal(validate({ ...diagram, layout: { width: suggestedAxisWidth(standard) } }, 'standard').ok, true);

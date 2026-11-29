@@ -222,8 +222,45 @@ function replacementSide({ from, to, authoredField }) {
 
 export function addEndpointSideRepair(diagram, collection, diagnostics, compile, options) {
   const errors = diagnostics.filter(({ severity }) => severity === 'error');
-  if (!options.baselineLabelGeometry || !canProbeSceneRepairs(diagram, options) || !errors.length
-    || !errors.every(({ code, evidence }) => code === 'clean-flow/endpoint-side-direction' && evidence.sideOrigin === 'authored')) return;
+  if (!errors.length || !options.baselineLabelGeometry || !canProbeSceneRepairs(diagram, options)) return;
+  const loop = errors.find(diagnostic => diagnostic.code === 'layout/self-loop-ports');
+  if (loop && diagram.diagram_type === 'architecture') {
+    const index = loop.subject?.index;
+    const edge = diagram[collection]?.[index];
+    if (!edge || edge.from !== edge.to || !errors.every(diagnostic => diagnostic === loop
+      || (diagnostic.code === 'composition/short-interior-segment'
+        && diagnostic.subject?.collection === collection && diagnostic.subject?.index === index))) return;
+
+    const pins = ['fromSide', 'toSide'].filter(field => Object.hasOwn(edge, field) && endpointSides.has(edge[field]));
+    if (!pins.length) return;
+    const edgePath = `/${collection}/${index}`;
+    const probe = referenceProbe(diagram, collection, compile, {
+      ...options, preserveOwnBends: true,
+      verifyCompiled(compiled) {
+        const { points, fromSide, toSide } = compiled.endpointRoute(index);
+        if (normalizeRoutePoints(points).length < 2 || !endpointSides.has(fromSide) || !endpointSides.has(toSide)) return false;
+        const [x, y] = points[0];
+        const [endX, endY] = points.at(-1);
+        return Math.hypot(endX - x, endY - y) >= loop.evidence.minimumPx
+          && routeHonorsEndpointSides(points, fromSide, toSide);
+      },
+    });
+    for (const fields of [...pins.map(field => [field]), ...(pins.length === 2 ? [pins] : [])]) {
+      const changes = fields.map(field => ({ op: 'remove', path: `${edgePath}/${field}` }));
+      if (!probe(changes, applyRepairChanges)) continue;
+      loop.subject.path = changes[0].path;
+      for (const diagnostic of errors) {
+        if (diagnostic !== loop) diagnostic.subject.path ??= edgePath;
+      }
+      addVerifiedSceneRepair(diagram, diagnostics, {
+        kind: 'optional-endpoint-sides', changes, condition: 'If the authored endpoint sides are flexible, ',
+        affected: errors, primary: loop,
+      });
+      break;
+    }
+    return;
+  }
+  if (!errors.every(({ code, evidence }) => code === 'clean-flow/endpoint-side-direction' && evidence.sideOrigin === 'authored')) return;
   const indices = new Set(errors.map(({ subject }) => subject.index));
   if (indices.size > 4) return;
   const pathFor = ({ subject, evidence }) => `/${collection}/${subject.index}/${evidence.authoredField}`;

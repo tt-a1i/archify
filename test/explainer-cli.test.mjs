@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { prepareExplainer, writePreparedBundle } from '../archify/explainer/prepare.mjs';
 import { scanHtml } from '../archify/explainer/check.mjs';
 import { compileExplainerDiagram } from '../archify/explainer/diagrams.mjs';
+import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
 const cli = path.resolve('archify/bin/archify.mjs');
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XcAAAAASUVORK5CYII=', 'base64');
@@ -16,6 +17,94 @@ function fixture() {return {schema_version:1,diagram_type:'explainer',meta:{id:'
 function temporary(t) {const dir=fs.mkdtempSync(path.join(os.tmpdir(),'archify-explainer-cli-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return dir;}
 function write(dir,document=fixture()) {const input=path.join(dir,'author-draft.json');fs.writeFileSync(input,JSON.stringify(document,null,2)+'\n');return input;}
 function bundle(file) {const scripts=scanHtml(fs.readFileSync(file,'utf8')).scripts;return JSON.parse(scripts.find(script=>script.attrs.id==='archify-explainer-prepared').text);}
+
+test('inline diagram repairs rebase the subject, bundle, and prose to the authored Explainer spec', t => {
+  const dir = temporary(t);
+  const document = fixture();
+  const component = (id, pos) => ({ id, pos, label: id, type: 'backend', size: [120, 60] });
+  const cases = [
+    {
+      type: 'architecture', kind: 'optional-viewbox-size', subject: '/components/0', sibling: '/components/1',
+      spec: { meta: { viewBox: [640, 360] }, components: [component('right', [550, 60]), component('bottom', [60, 330])], connections: [] },
+      edits: [{ op: 'replace', path: '/meta/viewBox', value: [670, 390] }],
+    },
+    {
+      type: 'architecture', kind: 'optional-component-position', subject: '/components/0/pos',
+      spec: { meta: { viewBox: [640, 360] }, components: [component('worker', [-32.5, 100.25])], connections: [] },
+      edits: [{ op: 'replace', path: '/components/0/pos', value: [0, 100.25] }],
+    },
+    {
+      type: 'architecture', kind: 'optional-endpoint-sides', subject: '/connections/0/fromSide', sibling: '/connections/0',
+      spec: { meta: { viewBox: [640, 360] }, components: [component('worker', [200, 100])],
+        connections: [{ from: 'worker', to: 'worker', fromSide: 'bottom', label: 'Retry' }] },
+      edits: [{ op: 'remove', path: '/connections/0/fromSide' }],
+    },
+    {
+      type: 'tree', kind: 'optional-viewbox-size', subject: '/meta/viewBox',
+      spec: { meta: { viewBox: [910, 240] }, layout: { direction: 'right' }, nodes: [
+        { id: 'release', label: 'Release' }, ...['dev', 'staging', 'production', 'history'].map(id => ({ id, label: id, parent: 'release' })),
+      ] },
+      edits: [{ op: 'replace', path: '/meta/viewBox', value: [910, 298] }],
+    },
+    {
+      type: 'timeline', kind: 'optional-layout-width', subject: '/meta/translations/legend.timeline.recovery',
+      spec: { meta: { evidence: 'illustrative', locale: 'zh-TW', translations: {
+        'legend.timeline.recovery': '讀取暫存備份並還原資料的同步與查詢服務'.repeat(4),
+      } }, events: [
+        { id: 'switch', at: '2026-10-04T01:29:00+08:00', title: '開始移轉', kind: 'change' },
+        { id: 'restored', at: '2026-10-04T02:36:00+08:00', title: '完成移轉', kind: 'recovery' },
+      ] },
+      edits: [{ op: 'add', path: '/layout' }],
+    },
+    {
+      type: 'waterfall', kind: 'optional-hidden-legend', subject: '/spans/0/service',
+      spec: { meta: { evidence: 'measured' }, layout: { width: 360 }, spans: Array.from({ length: 40 }, (_, index) => ({
+        id: `s${index}`, name: 'Request', start: index * 10, duration: 15,
+        service: `production-fulfillment-inventory-reconciliation-worker-${String(index).padStart(2, '0')}`,
+      })) },
+      edits: [{ op: 'add', path: '/meta/legend', value: { mode: 'hidden' } }],
+    },
+  ];
+  const prefix = '/panels/0/blocks/1/spec';
+  const validate = () => run(['validate', 'explainer', write(dir, document), '--quality', 'showcase', '--json']);
+  for (const { type, kind, spec, subject, sibling, edits } of cases) {
+    const block = { id: 'native', type: 'diagram', diagramType: type, spec: {
+      schema_version: 1, diagram_type: type, ...spec, meta: { title: 'Native study', output: 'diagram.html', ...spec.meta },
+    } };
+    document.panels[0].blocks[1] = block;
+    const failed = validate();
+    assert.equal(failed.status, 1, failed.stdout + failed.stderr);
+    const { diagnostics } = JSON.parse(failed.stdout);
+    const [primary] = diagnostics.filter(({ evidence }) => evidence.verifiedRepair);
+    assert.equal(primary?.evidence.verifiedRepair.kind, kind, failed.stdout);
+    assert.equal(primary.subject.path, prefix + subject);
+    const actualChanges = primary.evidence.verifiedRepair.changes;
+    const changes = edits.map((edit, index) => ({
+      ...edit, path: prefix + edit.path,
+      ...(Object.hasOwn(edit, 'value') || edit.op === 'remove' ? {} : { value: actualChanges[index]?.value }),
+    }));
+    if (kind === 'optional-layout-width') assert.ok(actualChanges[0]?.value?.width > 760);
+    assert.deepEqual(actualChanges, changes);
+    const [{ op, path: pointer, value }] = changes;
+    const operand = op === 'add' ? `add ${JSON.stringify(value)} at ${pointer}`
+      : op === 'remove' ? `remove ${pointer}` : `set ${pointer} to ${JSON.stringify(value)}`;
+    assert.ok(primary.supportedFixes[0].endsWith(`${operand}.`), primary.supportedFixes[0]);
+    if (sibling) {
+      const linked = diagnostics.find(({ subject: target }) => target.path === prefix + sibling);
+      assert.equal(linked?.evidence.verifiedRepairAt, primary.subject.path, failed.stdout);
+      assert.ok(linked.supportedFixes[0].endsWith(`on ${primary.subject.path} together.`));
+    }
+    for (const { evidence } of diagnostics) {
+      assert.equal(evidence.native.evidence.verifiedRepair, undefined);
+      assert.equal(evidence.native.evidence.verifiedRepairAt, undefined);
+      assert.equal(evidence.native.evidence.verifiedRepairIndex, undefined);
+      assert.deepEqual(evidence.native.supportedFixes, []);
+    }
+    applyRepairChanges(document, primary.evidence.verifiedRepair.changes);
+    const repaired = validate();
+    assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
+  }
+});
 
 test('inline Dataflow step selections resolve flow IDs and offer stable deduplication only for a clean page', t => {
   const dir = temporary(t);

@@ -13,7 +13,7 @@ import { brandMarkFor, prepareDiagramBrandMarks } from '../archify/renderers/sha
 import { renderDiagramHtml } from '../archify/renderers/shared/cli.mjs';
 import { rendererFailure, withIsolatedDiagnosticRecording } from '../archify/renderers/shared/diagnostics.mjs';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
-import { referenceCandidates, referenceProbe } from '../archify/renderers/shared/reference-repair.mjs';
+import { applyRepairChanges, referenceCandidates, referenceProbe } from '../archify/renderers/shared/reference-repair.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
@@ -493,12 +493,35 @@ test('tree: authored canvas diagnostic carries one resize that fits all nodes at
   const diagnostic = failedDiagnostic(validate(diagram), 'tree/canvas-overflow');
   assert.equal(diagnostic.subject.path, '/meta/viewBox');
   assert.ok(diagnostic.evidence.nodes.includes('history'));
-  const box = diagnostic.supportedFixes.join(' ').match(/Set \/meta\/viewBox to (\[[\d.,]+\])/);
-  assert.ok(box, JSON.stringify(diagnostic));
-  const proposed = JSON.parse(box[1]);
-  assert.equal(proposed[0], diagram.meta.viewBox[0]);
-  diagram.meta.viewBox = proposed;
+  const repair = diagnostic.evidence.verifiedRepair;
+  assert.deepEqual(repair, {
+    kind: 'optional-viewbox-size', scope: 'complete-tree-compile',
+    changes: [{ op: 'replace', path: '/meta/viewBox', value: [910, 298] }],
+  });
+  assert.ok(diagnostic.supportedFixes.some(fix => fix.startsWith('Set /meta/viewBox to [910,298]')));
+  applyRepairChanges(diagram, repair.changes);
   assert.equal(validate(diagram).ok, true);
+});
+
+test('tree: a containing canvas is withheld when its rendered height fails Showcase', t => {
+  const validate = showcase(t, 'tree');
+  const diagram = {
+    schema_version: 1, diagram_type: 'tree',
+    meta: { title: 'Tall release tree', output: 'tree.html', quality_profile: 'showcase', viewBox: [400, 240] },
+    layout: { direction: 'right' },
+    nodes: [{ id: 'release', label: 'Release' }, ...Array.from({ length: 14 }, (_, index) => ({
+      id: `s${index}`, label: `Child ${index}`, parent: 'release',
+    }))],
+  };
+  const issue = failedDiagnostic(validate(diagram), 'tree/canvas-overflow');
+  assert.deepEqual(issue.evidence.containingViewBox, [400, 888]);
+  assert.equal(issue.evidence.verifiedRepair, undefined);
+  diagram.meta.viewBox = issue.evidence.containingViewBox;
+  const rendered = run(diagram);
+  assert.equal(rendered.status, 0, rendered.stderr);
+  const checked = checkRenderOutputHtml(fs.readFileSync(rendered.output, 'utf8'));
+  assert.equal(checked.ok, true);
+  assert.equal(checked.composition.metrics.viewportHeightIssues, 1);
 });
 
 test('tree: authored canvas overflow with a change legend terminates at extreme gaps', () => {
@@ -571,6 +594,7 @@ test('tree: an authored canvas accepts a visible root and cannot grow to recover
   const diagram = { meta: { viewBox: [320, 240] }, nodes };
   const issue = failedDiagnostic(validate(diagram, 'standard'), 'tree/canvas-overflow');
   assert.ok(issue.evidence.nodes.includes('root'));
+  assert.equal(issue.evidence.verifiedRepair, undefined);
   assert.ok(issue.supportedFixes.length > 0);
   assert.ok(issue.supportedFixes.every(fix => fix.startsWith('Remove /meta/viewBox')));
 

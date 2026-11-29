@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compileTimeline } from '../archify/renderers/timeline/render-timeline.mjs';
+import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -329,17 +330,52 @@ test('timeline: widen for every overflowing translation without replacing any tr
   const diagnostic = failedDiagnostic(validate(diagram), 'legend/label-too-wide');
   assert.equal(diagnostic.subject.path, '/meta/translations/legend.timeline.change');
   assert.ok(diagnostic.evidence.minimumLegendWidthPx > diagnostic.evidence.measuredWidthPx);
-  diagram.layout.width = suggestedAxisWidth(diagnostic);
+  const repair = diagnostic.evidence.verifiedRepair;
+  const width = suggestedAxisWidth(diagnostic);
+  assert.ok(width > diagram.layout.width);
+  assert.deepEqual(repair, {
+    kind: 'optional-layout-width', scope: 'complete-timeline-compile',
+    changes: [{ op: 'replace', path: '/layout/width', value: width }],
+  });
+  applyRepairChanges(diagram, repair.changes);
   assert.equal(validate(diagram).ok, true);
   diagram.layout.width = 480;
   diagram.meta.translations['legend.timeline.recovery'] = '正在讀取備份並還原資料庫中'.repeat(15);
   const tooLarge = failedDiagnostic(validate(diagram), 'legend/label-too-wide');
   assert.equal(tooLarge.subject.path, '/meta/translations/legend.timeline.recovery');
+  assert.equal(tooLarge.evidence.candidateAxisWidthPx, 3166);
+  assert.equal(tooLarge.evidence.verifiedRepair, undefined);
   assert.match(tooLarge.supportedFixes.join(' '), /^Shorten \/meta\/translations\/legend\.timeline\.recovery\b/);
   diagram.meta.translations['legend.timeline.recovery'] = '完成資料還原';
   diagram.layout.width = suggestedAxisWidth(failedDiagnostic(validate(diagram), 'legend/label-too-wide'));
   const repaired = validate(diagram);
   assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+});
+
+test('timeline: a verified width adds the layout parent only when it is absent', t => {
+  const validate = showcase(t, 'timeline');
+  const key = 'legend.timeline.recovery';
+  const diagram = {
+    meta: { evidence: 'illustrative', locale: 'zh-TW', translations: {
+      [key]: '讀取暫存備份並還原資料的同步與查詢服務'.repeat(4),
+    } },
+    events: [
+      { id: 'switch', at: '2026-10-04T01:29:00+08:00', title: '開始移轉', kind: 'change' },
+      { id: 'restored', at: '2026-10-04T02:36:00+08:00', title: '完成移轉', kind: 'recovery' },
+    ],
+  };
+  for (const [layout, path] of [[undefined, '/layout'], [{ breaks: 'none' }, '/layout/width']]) {
+    const candidate = { ...structuredClone(diagram), layout };
+    const issue = failedDiagnostic(validate(candidate), 'legend/label-too-wide');
+    assert.equal(issue.subject.path, `/meta/translations/${key}`);
+    const repair = issue.evidence.verifiedRepair;
+    assert.equal(repair?.kind, 'optional-layout-width');
+    const width = suggestedAxisWidth(issue);
+    assert.deepEqual(repair.changes, [{ op: 'add', path, value: layout ? width : { width } }]);
+    applyRepairChanges(candidate, repair.changes);
+    assert.deepEqual(candidate.layout, { ...layout, width });
+    assert.equal(validate(candidate).ok, true);
+  }
 });
 
 test('timeline: a 14-lane legend can widen into the wide Reader without shortening translations', (t) => {

@@ -35,7 +35,8 @@ import {
 } from '../shared/desktop-readability.mjs';
 
 import { sameEntry } from '../shared/path-semantics.mjs';
-import { addReferenceBundles, referenceCandidates, referenceProbe, referenceSceneSize } from '../shared/reference-repair.mjs';
+import { addReferenceBundles, addVerifiedSceneRepair, applyRepairChanges, referenceCandidates,
+  referenceProbe, referenceSceneSize } from '../shared/reference-repair.mjs';
 
 export function compileTimeline(tl, {
   template, sourceEvidence, qualityProfile = tl.meta?.quality_profile, discoverFixes = true,
@@ -576,22 +577,34 @@ export function compileTimeline(tl, {
             sourceTextPx: layout.titleFont, readerMinimumTextPx: READER_MIN_TEXT,
             minimumCanvasHeight: minimumTimelineCanvasHeight(maxAxisWidth),
           }) : { readableWidth: placeTimeline(axisWidth).legendFits ? axisWidth : null };
-        const limitingEntry = readableWidth === null ? widestEntry : entry;
+        const hasWidth = readableWidth !== null;
+        const limitingEntry = hasWidth ? entry : widestEntry;
         const translationKey = limitingEntry.kind.startsWith('change-')
           ? `legend.change.${limitingEntry.kind.slice('change-'.length)}` : `legend.timeline.${limitingEntry.kind}`;
         const hasTranslation = tl.meta.translations?.[translationKey] === limitingEntry.label;
         const path = hasTranslation ? `/meta/translations/${translationKey}` : '/layout/width';
-        return {
+        const result = {
           entry: limitingEntry,
           subject: { path },
           evidence: {
             minimumLegendWidthPx: minimumWidth, candidateAxisWidthPx: readableWidth ?? axisWidth,
             ...(probes === undefined ? {} : { legendWidthProbes: probes }),
           },
-          supportedFixes: readableWidth !== null
+          supportedFixes: hasWidth
             ? [`Set /layout/width to ${readableWidth} if the time axis can grow. This fits every legend entry.`]
             : hasTranslation ? [`Shorten ${path} while preserving its meaning. Widening the axis enough to fit the full legend would make event text too small.`] : [],
         };
+        if (discoverFixes && hasWidth) {
+          const changes = [!tl.layout ? { op: 'add', path: '/layout', value: { width: readableWidth } }
+            : { op: tl.layout.width === undefined ? 'add' : 'replace', path: '/layout/width', value: readableWidth }];
+          const probe = referenceProbe(tl, 'events', compileTimeline, {
+            template, sourceEvidence, qualityProfile, discoverFixes, hasVisibleLegend: true,
+          });
+          if (probe(changes, applyRepairChanges)) {
+            addVerifiedSceneRepair(tl, [result], { kind: 'optional-layout-width', changes, condition: 'If the time axis can grow, ' });
+          }
+        }
+        return result;
       },
     };
   }
