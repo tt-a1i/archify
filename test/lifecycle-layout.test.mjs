@@ -43,6 +43,20 @@ const base = (overrides) => ({
   ...overrides,
 });
 
+test('lifecycle reports each duplicate state at its authored id', t => {
+  const validate = showcase(t, 'lifecycle');
+  const receipt = validate({
+    states: [state('start'), state('end'), state('start'), state('start')],
+    mainPath: ['start', 'end'], transitions: [{ from: 'start', to: 'end' }],
+  });
+  assert.equal(receipt.ok, false);
+  const issues = receipt.diagnostics.filter(({ code }) => code === 'lifecycle/duplicate-state');
+  assert.deepEqual(issues.map(({ subject, evidence }) => ({ path: subject.path, ...evidence })), [2, 3].map(index => ({
+    path: `/states/${index}/id`, id: 'start', firstPath: '/states/0/id', duplicatePath: `/states/${index}/id`,
+  })));
+  assert.ok(issues.every(({ message }) => message === 'State ids must be unique.'));
+});
+
 function points(svg, from, to) {
   const tag = [...svg.matchAll(/<path [^>]*data-edge-from="([^"]+)" data-edge-to="([^"]+)"[^>]*data-composition-points="([^"]+)"/g)]
     .find((match) => match[1] === from && match[2] === to);

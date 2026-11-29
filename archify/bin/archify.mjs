@@ -7155,6 +7155,16 @@ async function commandValidate(args, invocation = {}) {
     supportedFixes: [`use: archify ${invokingCommand} <type> <input.json> [options]`],
   });
   const renderer = rendererPath(type);
+  if ((withLayout || layoutJson) && type === 'explainer') {
+    const option = withLayout ? '--with-layout' : '--layout-json';
+    rejectCliArgument(`${option} is supported for native diagram types; explainer has no layout report.`, {
+      code: 'cli/unsupported-option',
+      subject: { command: invokingCommand, option, type },
+      supportedFixes: withLayout && !layoutJson && json
+        ? ['remove --with-layout for explainer documents']
+        : ['use validate explainer <input> --json for explainer validation'],
+    });
+  }
   // --with-layout adds the --layout-json report to a passing --json verdict,
   // so a caller that needs both pays for one render (#1420).
   if (withLayout && (layoutJson || !json)) rejectCliArgument(
@@ -7169,11 +7179,6 @@ async function commandValidate(args, invocation = {}) {
         : ['add --json'],
     },
   );
-  if (withLayout && type === 'explainer') rejectCliArgument('--with-layout is supported for native diagram types; explainer has no layout report.', {
-    code: 'cli/unsupported-option',
-    subject: { command: invokingCommand, option: '--with-layout', type },
-    supportedFixes: ['remove --with-layout for explainer documents'],
-  });
 
   const inputPath = path.resolve(input);
   let specification;
@@ -7508,7 +7513,9 @@ try {
         rejectCliArgument('inspect is currently supported for architecture diagrams only.', {
           code: 'cli/unsupported-option',
           subject: { command: 'inspect', type: args[0] },
-          supportedFixes: ['use an architecture diagram', 'use validate <type> <input.json> --layout-json for other diagram types'],
+          supportedFixes: ['use an architecture diagram', args[0] === 'explainer'
+            ? 'use validate explainer <input> --json to validate an explainer document'
+            : 'use validate <type> <input.json> --layout-json for other diagram types'],
         });
       }
       await commandValidate([...args, '--layout-json'], { command: 'inspect' });

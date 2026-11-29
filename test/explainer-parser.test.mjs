@@ -116,6 +116,33 @@ test('JSON is not reinterpreted and exact nested field lines survive schema diag
   assert.ok(parseExplainer('{"sources":{}}').document,'valid JSON with the wrong shape should reach schema validation');
 });
 
+test('JSON source locations include escaped string values and duplicate decoded keys', () => {
+  const json = String.raw`{"answer":{"a\u002fb":"quote: \" slash: \\ newline: \n", "next":7}}`;
+  const result = parseExplainer(json);
+  const { start, end } = result.sourceMap['/answer/a~1b'];
+  assert.equal(JSON.parse(json.slice(start, end)), result.document.answer['a/b']);
+  assert.equal(result.document.answer.next, 7);
+  const duplicate = parseExplainer(String.raw`{"answer":{"a\u002fb":"first", "a/b":"second"}}`);
+  assert.equal(duplicate.document, null);
+  assert.equal(duplicate.diagnostics[0].subject.path, '/answer/a~1b');
+});
+
+test('Markdown metadata points to the directive that assigned each value', () => {
+  const text = [
+    '# Title', '', 'Answer.', '', '@meta quality_profile=nonsense', '',
+    '@meta locale=en', '@meta repo_url=https://github.com/example/project repo_revision=main',
+    '@meta style=editorial', '', '## Why?', '', 'Details.',
+  ].join('\n');
+  const { document, sourceMap } = parseExplainer(text);
+  assert.equal(sourceMap['/meta/locale'].line, 7);
+  assert.equal(sourceMap['/meta/repository'].line, 8);
+  assert.equal(sourceMap['/meta/repository/url'].line, 8);
+  assert.equal(sourceMap['/meta/style'].line, 9);
+  const { diagnostics } = validateExplainer(document, { sourceMap });
+  const issue = diagnostics.find(({ subject }) => subject.path === '/meta/quality_profile');
+  assert.equal(issue?.subject.line, 5);
+});
+
 test('native shorthand preserves api to redis and source file references stay explicit',()=>{
   const result=parse(draft(`@sequence id=request
 | actor api | API | backend |

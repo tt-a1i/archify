@@ -12,9 +12,34 @@ import { applyRepairChanges } from '../archify/renderers/shared/reference-repair
 import { failedDiagnostic, showcase } from './helpers/showcase-validation.mjs';
 import { applyVerifiedRepair } from './helpers/scene-repairs.mjs';
 import { inlineDiagramDiagnostic } from '../archify/explainer/diagrams.mjs';
+import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 
 const root = fileURLToPath(new URL('../archify/', import.meta.url));
 const cli = path.join(root, 'bin/archify.mjs');
+const renderer = path.join(root, 'renderers/architecture/render-architecture.mjs');
+
+function showcaseArchitecture(t) {
+  return showcase(t, 'architecture', (_type, input, cwd, quality) => {
+    const output = path.join(cwd, 'rendered.html');
+    const result = spawnSync(process.execPath, [renderer, input, output], {
+      cwd, encoding: 'utf8', env: {
+        ...process.env, ARCHIFY_QUALITY_PROFILE: quality, ARCHIFY_DIAGNOSTIC_FORMAT: 'json', NODE_NO_WARNINGS: '1',
+      },
+    });
+    assert.ifError(result.error);
+    if (result.status === 0) {
+      const { ok, composition } = checkRenderOutputHtml(fs.readFileSync(output, 'utf8'), { file: output });
+      if (ok) return { ok, composition };
+      // Keep the CLI's classification and supported fixes for checker failures.
+      return validate(input, cwd, '--quality', quality);
+    }
+    assert.equal(result.status, 1, result.stderr);
+    const { ok, diagnostics } = JSON.parse(result.stderr);
+    assert.equal(ok, false);
+    assert.ok(diagnostics.length, result.stderr);
+    return { ok, diagnostics };
+  });
+}
 
 function positionSuggestions(diagnostic) {
   const suggestions = diagnostic?.supportedFixes.filter(fix => fix.startsWith('move component '));
@@ -23,7 +48,7 @@ function positionSuggestions(diagnostic) {
 }
 
 test('Architecture matches connection and boundary member typos before ranking, then verifies the complete scene', t => {
-  const validate = showcase(t, 'architecture');
+  const validate = showcaseArchitecture(t);
   const good = JSON.parse(fs.readFileSync(new URL('../archify/examples/web-app.architecture.json', import.meta.url), 'utf8'));
   assert.equal(validate(good).ok, true);
   for (const [field, typo, id] of [['from', 'usersx', 'users'], ['to', 'cdnx', 'cdn']]) {
@@ -80,7 +105,7 @@ test('Architecture matches connection and boundary member typos before ranking, 
 });
 
 test('Architecture withholds endpoint repairs that leave an authored label detached or masking an arrowhead', t => {
-  const validate = showcase(t, 'architecture');
+  const validate = showcaseArchitecture(t);
   const diagram = {
     meta: { viewBox: [640, 420] },
     components: [
@@ -131,7 +156,7 @@ function rewrite(input, diagram) {
 }
 
 test('Architecture verifies one authored size for all overflowing text rows', t => {
-  const validate = showcase(t, 'architecture');
+  const validate = showcaseArchitecture(t);
   const component = {
     id: 'approval', type: 'backend', label: 'Customer approval service', pos: [70, 70], size: [80, 76],
     sublabel: 'S'.repeat(47), tag: 'T'.repeat(67),
@@ -177,7 +202,7 @@ test('Architecture verifies one authored size for all overflowing text rows', t 
 });
 
 test('Architecture also grows height when the widened card cannot fit its rows', t => {
-  const validate = showcase(t, 'architecture');
+  const validate = showcaseArchitecture(t);
   const component = {
     id: 'approval', type: 'backend', label: 'Customer approval service', pos: [70, 70], size: [80, 16],
     sublabel: 'S'.repeat(47), tag: 'T'.repeat(67),
@@ -196,7 +221,7 @@ test('Architecture also grows height when the widened card cannot fit its rows',
 });
 
 test('Architecture verifies an authored size for each isolated overflowing row', t => {
-  const validate = showcase(t, 'architecture');
+  const validate = showcaseArchitecture(t);
   for (const [field, text] of [
     ['label', 'Customer approval service'], ['sublabel', 'S'.repeat(47)], ['tag', 'T'.repeat(67)],
   ]) {
@@ -218,7 +243,7 @@ test('Architecture verifies an authored size for each isolated overflowing row',
 });
 
 test('Architecture keeps the full label in a card when widening would cut a frame', t => {
-  const validate = showcase(t, 'architecture');
+  const validate = showcaseArchitecture(t);
   const diagram = JSON.parse(fs.readFileSync(new URL('../archify/examples/web-app.architecture.json', import.meta.url)));
   const auth = diagram.components[1];
   const label = 'Quarterly Cross-Regional Compliance Reconciliation And Settlement Orchestration Service';
@@ -241,7 +266,7 @@ test('Architecture keeps the full label in a card when widening would cut a fram
 });
 
 test('Architecture moves overflowing automatic card text verbatim when the card title is available', t => {
-  const validate = showcase(t, 'architecture');
+  const validate = showcaseArchitecture(t);
   const text = 'Long reconciliation details '.repeat(5).trimEnd();
   for (const field of ['label', 'sublabel']) {
     const diagram = {
@@ -556,7 +581,7 @@ function overflowComponent(id, pos, size) {
 }
 
 test('Architecture verifies directional canvas growth with a distinct pointer for every overflowing component', t => {
-  const validate = showcase(t, 'architecture');
+  const validate = showcaseArchitecture(t);
   const diagram = {
     meta: { viewBox: [640, 360] },
     components: [overflowComponent('right', [550, 60]), overflowComponent('bottom', [60, 330.5])],
@@ -585,7 +610,7 @@ test('Architecture verifies directional canvas growth with a distinct pointer fo
 });
 
 test('Architecture clamps only negative coordinates and keeps the other fractional coordinates', t => {
-  const validate = showcase(t, 'architecture');
+  const validate = showcaseArchitecture(t);
   const diagram = {
     components: [overflowComponent('left', [-32.5, 100.25]), overflowComponent('top', [300.75, -12.5])],
     connections: [],
@@ -604,7 +629,7 @@ test('Architecture clamps only negative coordinates and keeps the other fraction
 });
 
 test('Architecture withholds bounds repairs for mixed directions, new collisions, waypoints, detached labels, and unreadable growth', t => {
-  const validateShowcase = showcase(t, 'architecture');
+  const validateShowcase = showcaseArchitecture(t);
   const mixed = { components: [overflowComponent('worker', [-5, 70], [660, 60])] };
   const neighbor = { components: [overflowComponent('worker', [-90, 70]), overflowComponent('client', [100, 70])] };
   const via = {
@@ -895,7 +920,7 @@ for (const { name, viewBox, components, connections = [], boundaries, legend, re
   },
 ]) {
   test(`overlap repair ${name}`, t => {
-    const validate = showcase(t, 'architecture');
+    const validate = showcaseArchitecture(t);
     const diagram = {
       meta: { viewBox, legend },
       components, connections, boundaries,
@@ -923,7 +948,7 @@ for (const { name, viewBox, components, connections = [], boundaries, legend, re
 }
 
 test('overlap repair keeps a pinned label beside its connection', t => {
-  const validate = showcase(t, 'architecture');
+  const validate = showcaseArchitecture(t);
   const diagram = {
     meta: { viewBox: [660, 380] },
     components: [
@@ -939,7 +964,7 @@ test('overlap repair keeps a pinned label beside its connection', t => {
 });
 
 test('Architecture overlap repairs do not put an arrowhead under a label', t => {
-  const validate = showcase(t, 'architecture');
+  const validate = showcaseArchitecture(t);
   const diagram = {
     meta: { viewBox: [640, 360] },
     components: [
@@ -971,7 +996,7 @@ test('Architecture overlap repairs do not put an arrowhead under a label', t => 
 });
 
 test('grid overlap repair moves only the component with an explicit position', t => {
-  const validate = showcase(t, 'architecture');
+  const validate = showcaseArchitecture(t);
   const diagram = {
     meta: { viewBox: [640, 360] },
     layout: { mode: 'grid' },
@@ -994,7 +1019,7 @@ test('grid overlap repair moves only the component with an explicit position', t
 });
 
 test('auto overlap repair can move explicitly positioned components', t => {
-  const validate = showcase(t, 'architecture');
+  const validate = showcaseArchitecture(t);
   const diagram = {
     layout: { mode: 'auto' },
     components: [
@@ -1016,7 +1041,7 @@ test('auto overlap repair can move explicitly positioned components', t => {
 });
 
 test('showcase overlap repairs resolve independent pairs in one verified bundle', t => {
-  const validate = showcase(t, 'architecture');
+  const validate = showcaseArchitecture(t);
   const diagram = {
     meta: { viewBox: [640, 480] },
     components: [
@@ -1048,7 +1073,7 @@ test('showcase overlap repairs resolve independent pairs in one verified bundle'
 });
 
 test('overlap repair coalesces shared candidate moves, preserves nodeId subject paths, and withholds conflicting moves', t => {
-  const validate = showcase(t, 'architecture');
+  const validate = showcaseArchitecture(t);
   const diagram = {
     meta: { viewBox: [640, 360] },
     components: [['left', 80], ['right', 260], ['middle', 170]].map(([id, x]) =>
@@ -1120,7 +1145,7 @@ test('Architecture moves the farther endpoint only for an isolated short direct 
 });
 
 test('standard overlap repair keeps deployment ownership regions disjoint', t => {
-  const validate = showcase(t, 'architecture');
+  const validate = showcaseArchitecture(t);
   const diagram = {
     meta: { viewBox: [640, 360], engineering_profile: 'deployment-ownership' },
     components: [
@@ -1220,7 +1245,7 @@ test('a label pinned onto its destination gets a source-addressed repair beside 
 });
 
 test('connection label overlap guidance stays clear of an unrelated route', t => {
-  const validate = showcase(t, 'architecture');
+  const validate = showcaseArchitecture(t);
   const diagram = {
     meta: { viewBox: [710, 340] },
     components: [
@@ -1257,7 +1282,7 @@ test('connection label overlap guidance stays clear of an unrelated route', t =>
 });
 
 test('a label pinned onto its destination can move beside a downward connection', t => {
-  const validate = showcase(t, 'architecture');
+  const validate = showcaseArchitecture(t);
   const diagram = {
     meta: { viewBox: [500, 440] },
     components: [
@@ -1279,7 +1304,7 @@ test('a label pinned onto its destination can move beside a downward connection'
 });
 
 test('connection label overlap fixes account for routes that change when the label moves', async t => {
-  const validate = showcase(t, 'architecture');
+  const validate = showcaseArchitecture(t);
   // Moving the first label out of component "a" opens a new corridor for b -> c.
   const diagram = {
     components: [
@@ -1396,7 +1421,7 @@ test('an architecture label blocked at the route midpoint gets a verified obstac
 });
 
 test('an architecture label repair stays beside the vertical run of an elbow route', t => {
-  const validate = showcase(t, 'architecture');
+  const validate = showcaseArchitecture(t);
   const diagram = {
     meta: { viewBox: [800, 480] },
     components: [
@@ -1423,7 +1448,7 @@ test('an architecture label repair stays beside the vertical run of an elbow rou
 });
 
 test('a connection label repair stays clear of its arrowhead', t => {
-  const validate = showcase(t, 'architecture');
+  const validate = showcaseArchitecture(t);
   const diagram = {
     meta: { viewBox: [640, 360] },
     components: [
@@ -1442,7 +1467,7 @@ test('a connection label repair stays clear of its arrowhead', t => {
 });
 
 test('architecture overlap repairs account for text on a fixed showcase canvas', t => {
-  const validate = showcase(t, 'architecture');
+  const validate = showcaseArchitecture(t);
   const diagram = {
     meta: { viewBox: [2800, 600] },
     components: [
@@ -1458,7 +1483,7 @@ test('architecture overlap repairs account for text on a fixed showcase canvas',
 });
 
 test('a connection label repair stays clear of the explicit legend', t => {
-  const validate = showcase(t, 'architecture');
+  const validate = showcaseArchitecture(t);
   const diagram = {
     meta: {
       viewBox: [640, 360],

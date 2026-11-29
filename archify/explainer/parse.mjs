@@ -24,7 +24,6 @@ export function parseExplainer(sourceText, { inputPath, output } = {}) {
   const format = sourceText.trimStart().startsWith('{') || sourceText.trimStart().startsWith('[') ? 'json' : 'markdown';
   const starts = [0];
   for (let i = 0; i < sourceText.length; i++) if (sourceText[i] === '\n') starts.push(i + 1);
-  const lines = sourceText.split('\n').map(line => line.replace(/\r$/, ''));
   function locate(start, end = start) {
     let lo = 0, hi = starts.length;
     while (lo + 1 < hi) { const mid = (lo + hi) >> 1; if (starts[mid] <= start) lo = mid; else hi = mid; }
@@ -51,13 +50,25 @@ export function parseExplainer(sourceText, { inputPath, output } = {}) {
       // duplicate keys, which JSON.parse silently overwrites. No eval or JSON rewriting.
       let pos = 0;
       const skip = () => { while (/\s/u.test(sourceText[pos] || '') && pos < sourceText.length) pos++; };
-      const stringEnd = () => { const start = pos++; while (pos < sourceText.length) { const c = sourceText[pos++]; if (c === '\\') pos++; else if (c === '"') break; } return JSON.parse(sourceText.slice(start,pos)); };
+      const skipString = () => {
+        pos++;
+        while (pos < sourceText.length) {
+          const c = sourceText[pos++];
+          if (c === '\\') pos++;
+          else if (c === '"') break;
+        }
+      };
+      const stringKey = () => {
+        const start = pos;
+        skipString();
+        return JSON.parse(sourceText.slice(start, pos));
+      };
       function scan(pointer) {
         skip(); const start = pos;
         if (sourceText[pos] === '{') {
           pos++; skip(); const keys = new Set();
           while (sourceText[pos] !== '}') {
-            skip(); const keyStart = pos; const key = stringEnd();
+            skip(); const keyStart = pos; const key = stringKey();
             if (keys.has(key)) fail(locate(keyStart).line,'json','Duplicate JSON keys would discard authored content.','Use each object key once.',`${pointer}/${pointerKey(key)}`);
             keys.add(key); skip(); pos++; scan(`${pointer}/${pointerKey(key)}`); skip(); if (sourceText[pos] === ',') pos++; else break;
           }
@@ -66,7 +77,7 @@ export function parseExplainer(sourceText, { inputPath, output } = {}) {
           pos++; skip(); let index = 0;
           while (sourceText[pos] !== ']') { scan(`${pointer}/${index++}`); skip(); if (sourceText[pos] === ',') pos++; else break; }
           pos++;
-        } else if (sourceText[pos] === '"') stringEnd();
+        } else if (sourceText[pos] === '"') skipString();
         else { while (pos < sourceText.length && !/[\s,\]}]/u.test(sourceText[pos])) pos++; }
         sourceMap[pointer] = locate(start,pos);
       }
@@ -80,6 +91,7 @@ export function parseExplainer(sourceText, { inputPath, output } = {}) {
       fail(match ? locate(Number(match[1])).line : Number(lineMatch?.[1] || 1),'json','Input is not valid JSON.','{"schema_version":1,"diagram_type":"explainer",...}');
     }
   } else {
+    const lines = sourceText.split('\n').map(line => line.replace(/\r$/, ''));
     document = {schema_version:1,diagram_type:'explainer',meta:{},answer:{summary:''},panels:[],sources:[]};
     let panel = null, panelIndex = -1, titleSeen = false, answerSeen = false, reasonsAllowed = false, cursor = 0;
     const workflowLocales = [];
@@ -185,7 +197,7 @@ export function parseExplainer(sourceText, { inputPath, output } = {}) {
         }
       }
       const allowed = {
-        source:['title','url','path','lines','revision'],meta:['locale','quality_profile','style','repo_url','repo_revision','repo_provider','repo_link_mode'],answer:['scope','span'],
+        source:['title','url','path','lines','revision'],meta:['locale','quality_profile','style','feedback_links','repo_url','repo_revision','repo_provider','repo_link_mode'],answer:['scope','span'],
         prose:['id','text'],list:['id','ordered'],callout:['id','level','title','text'],facts:['id'],metric:['id','label','value','limit','unit','note','typical'],steps:['id'],diagram:['id','source','spec','title','changes'],code:['id','source','language'],diff:['id','caption'],image:['id','path','alt','caption'],comparison:['id','columns','label'],chart:['id','title','type','data','x','y','unit']
       }[type];
       if (!allowed) { fail(at+1,'directive',`Unsupported component @${type}.`,'@facts\n| key | value |'); return; }
@@ -199,7 +211,30 @@ export function parseExplainer(sourceText, { inputPath, output } = {}) {
         if(rows.length) fail(at+1,type,'Source declarations do not accept rows.','@source demo title="Timing model"');
         const pointer=`/sources/${document.sources.length}`;document.sources.push(source);map(pointer,source,descriptor(at,cursor));return;
       }
-      if (type==='meta') { Object.assign(document.meta,select(a,['locale','quality_profile','style'])); if(a.feedback_links!==undefined){ if(a.feedback_links!=='false'&&a.feedback_links!=='true') fail(at+1,type,'feedback_links must be true or false.','@meta feedback_links=false'); document.meta.feedback_links=a.feedback_links==='true'; sourceMap['/meta/feedback_links']=descriptor(at,cursor); } if(a.repo_url || a.repo_revision) document.meta.repository={url:a.repo_url,revision:a.repo_revision,...(a.repo_provider?{provider:a.repo_provider}:{}),...(a.repo_link_mode?{link_mode:a.repo_link_mode}:{})}; for(const key of ['locale','quality_profile','style','repository'])if(document.meta[key]!==undefined)map(`/meta/${key}`,document.meta[key],descriptor(at,cursor));return; }
+      if (type==='meta') {
+        const location = descriptor(at, cursor);
+        for (const key of ['locale', 'quality_profile', 'style']) {
+          if (a[key] === undefined) continue;
+          document.meta[key] = a[key];
+          map(`/meta/${key}`, a[key], location);
+        }
+        if (a.feedback_links !== undefined) {
+          if (a.feedback_links !== 'false' && a.feedback_links !== 'true') {
+            fail(at+1,type,'feedback_links must be true or false.','@meta feedback_links=false');
+          }
+          document.meta.feedback_links = a.feedback_links === 'true';
+          map('/meta/feedback_links', document.meta.feedback_links, location);
+        }
+        if (a.repo_url || a.repo_revision) {
+          document.meta.repository = {
+            url: a.repo_url, revision: a.repo_revision,
+            ...(a.repo_provider ? { provider: a.repo_provider } : {}),
+            ...(a.repo_link_mode ? { link_mode: a.repo_link_mode } : {}),
+          };
+          map('/meta/repository', document.meta.repository, location);
+        }
+        return;
+      }
       if (type==='answer') { for(const key of ['scope','span'])if(a[key]!==undefined){document.answer[key]=key==='span'?number(a[key],at,type):a[key];sourceMap[`/answer/${key}`]=descriptor(at,cursor);}return; }
       let block={type,...(a.id?{id:a.id}:{})};
       switch(type) {

@@ -365,21 +365,29 @@ const RELATIONSHIP_COLLECTIONS = {
 export function validateRelationshipIds(diagramType, diagram) {
   const collection = RELATIONSHIP_COLLECTIONS[diagramType];
   const relationships = collection && Array.isArray(diagram[collection]) ? diagram[collection] : [];
-  const seen = new Set();
-  const problems = [];
+  const firstIndexById = new Map();
+  const details = [];
 
-  relationships.forEach((relationship, index) => {
-    if (relationship.id === undefined || relationship.id === null || relationship.id === '') return;
-    if (seen.has(relationship.id)) {
-      problems.push(`/${collection}/${index}/id duplicates relationship id ${JSON.stringify(relationship.id)}`);
+  relationships.forEach(({ id }, index) => {
+    if (id === undefined || id === null || id === '') return;
+    if (firstIndexById.has(id)) {
+      const path = `/${collection}/${index}/id`;
+      details.push({
+        code: 'relationship/duplicate-id',
+        severity: 'error',
+        message: `${path} duplicates relationship id ${JSON.stringify(id)}`,
+        subject: { diagramType, collection, index, path },
+        evidence: { id, firstPath: `/${collection}/${firstIndexById.get(id)}/id`, duplicatePath: path },
+        supportedFixes: [`Set ${path} to a unique relationship id.`],
+      });
+    } else {
+      firstIndexById.set(id, index);
     }
-    seen.add(relationship.id);
   });
 
-  if (problems.length) {
-    throwDiagnosticProblems('Relationship identity validation failed', problems, {
-      code: 'relationship/duplicate-id',
-      subject: { diagramType, collection },
+  if (details.length) {
+    throwDiagnosticProblems('Relationship identity validation failed', details.map(({ message }) => message), {
+      diagnostics: details,
     });
   }
 }
@@ -410,7 +418,7 @@ export function validatePayloadIdentity(diagramType, diagram) {
         code: 'payload/missing-id',
         severity: 'error',
         message,
-        subject: { diagramType, collection, index },
+        subject: { diagramType, collection, index, path: `/${collection}/${index}/payload` },
         evidence: { from: relationship.from, to: relationship.to },
         supportedFixes: [`set /${collection}/${index}/id to a stable, unique relationship id`],
       });

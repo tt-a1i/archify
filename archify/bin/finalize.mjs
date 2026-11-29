@@ -628,10 +628,7 @@ export function compactFinalizeReceipt(receipt) {
   for (const stage of FINALIZE_STAGES) gates[stage] = receipt.stages?.[stage]?.status || 'not-run';
   const allDiagnostics = receipt.diagnostics || [];
   const diagnosticLimit = 8;
-  const selectedDiagnostics = [];
   const selectedIndexes = new Set();
-  const seenCodes = new Set();
-  const seenSubjects = new Set();
   const subjectKey = (entry) => {
     const subject = entry?.subject;
     if (!subject) return null;
@@ -642,32 +639,78 @@ export function compactFinalizeReceipt(receipt) {
     }
     return JSON.stringify(subject);
   };
-  const addDiagnostic = (entry, index) => {
-    if (selectedDiagnostics.length >= diagnosticLimit || selectedIndexes.has(index)) return;
-    selectedIndexes.add(index);
-    selectedDiagnostics.push({
+  const isRepairOwner = index => Boolean(allDiagnostics[index]?.evidence?.verifiedRepair);
+  const addIndex = index => {
+    if (selectedIndexes.size < diagnosticLimit) selectedIndexes.add(index);
+  };
+  const selectDistinct = keyFor => {
+    const preferred = new Map();
+    for (const [index, entry] of allDiagnostics.entries()) {
+      const key = keyFor(entry);
+      if (key === null) continue;
+      const current = preferred.get(key);
+      if (current === undefined || (isRepairOwner(index) && !isRepairOwner(current))) preferred.set(key, index);
+    }
+    for (const index of preferred.values()) addIndex(index);
+  };
+  selectDistinct(entry => entry.code);
+  selectDistinct(subjectKey);
+  for (const index of allDiagnostics.keys()) addIndex(index);
+
+  const ownersByPath = new Map();
+  for (const [index, entry] of allDiagnostics.entries()) {
+    const path = entry.subject?.path;
+    if (path !== undefined && isRepairOwner(index) && !ownersByPath.has(path)) ownersByPath.set(path, index);
+  }
+  const retainOwner = index => {
+    if (!isRepairOwner(index) || selectedIndexes.has(index)) return;
+    if (selectedIndexes.size === diagnosticLimit) {
+      const replace = [...selectedIndexes].reverse().find(selected => !isRepairOwner(selected));
+      if (replace === undefined) return;
+      selectedIndexes.delete(replace);
+    }
+    addIndex(index);
+  };
+  for (const index of selectedIndexes) {
+    const evidence = allDiagnostics[index].evidence;
+    if (Number.isInteger(evidence?.verifiedRepairIndex)) retainOwner(evidence.verifiedRepairIndex);
+    if (selectedIndexes.has(index) && evidence?.verifiedRepairAt !== undefined) {
+      retainOwner(ownersByPath.get(evidence.verifiedRepairAt));
+    }
+  }
+
+  const fullToCompact = new Map([...selectedIndexes].map((index, compactIndex) => [index, compactIndex]));
+  const selectedDiagnostics = [...selectedIndexes].map(index => {
+    const entry = allDiagnostics[index];
+    const evidence = { ...entry.evidence };
+    let supportedFixes = Array.isArray(entry.supportedFixes) ? [...entry.supportedFixes] : [];
+    const originalIndex = evidence.verifiedRepairIndex;
+    if (Number.isInteger(originalIndex)) {
+      const newIndex = isRepairOwner(originalIndex) ? fullToCompact.get(originalIndex) : undefined;
+      const reference = `diagnostics[${originalIndex}] together.`;
+      if (newIndex === undefined) {
+        delete evidence.verifiedRepairIndex;
+        supportedFixes = supportedFixes.filter(fix => !fix.endsWith(reference));
+      } else {
+        evidence.verifiedRepairIndex = newIndex;
+        supportedFixes = supportedFixes.map(fix => fix.endsWith(reference)
+          ? fix.slice(0, -reference.length) + `diagnostics[${newIndex}] together.` : fix);
+      }
+    }
+    const repairPath = evidence.verifiedRepairAt;
+    if (repairPath !== undefined && !fullToCompact.has(ownersByPath.get(repairPath))) {
+      delete evidence.verifiedRepairAt;
+      supportedFixes = supportedFixes.filter(fix => !fix.endsWith(`on ${repairPath} together.`));
+    }
+    return {
       code: entry.code,
       severity: entry.severity || 'error',
       message: entry.message,
       ...(entry.subject ? { subject: entry.subject } : {}),
-      ...(entry.evidence && Object.keys(entry.evidence).length ? { evidence: entry.evidence } : {}),
-      // Verified repairs may require every edit in the set to be applied together.
-      ...(Array.isArray(entry.supportedFixes) && entry.supportedFixes.length
-        ? { supportedFixes: [...entry.supportedFixes] } : {}),
-    });
-  };
-  for (const [index, entry] of allDiagnostics.entries()) {
-    if (seenCodes.has(entry.code)) continue;
-    seenCodes.add(entry.code);
-    addDiagnostic(entry, index);
-  }
-  for (const [index, entry] of allDiagnostics.entries()) {
-    const key = subjectKey(entry);
-    if (!key || seenSubjects.has(key)) continue;
-    seenSubjects.add(key);
-    addDiagnostic(entry, index);
-  }
-  for (const [index, entry] of allDiagnostics.entries()) addDiagnostic(entry, index);
+      ...(Object.keys(evidence).length ? { evidence } : {}),
+      ...(supportedFixes.length ? { supportedFixes } : {}),
+    };
+  });
   const truncated = allDiagnostics.length > selectedDiagnostics.length;
   const omittedCounts = new Map();
   if (truncated) {

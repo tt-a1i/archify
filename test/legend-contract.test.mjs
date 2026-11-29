@@ -656,12 +656,13 @@ for (const type of ['class', 'erd']) {
 }
 
 test('an ERD legend height repair preserves domain captions on the canvas', () => {
+  const tag = 'Accounts receivable and settlement reconciliation';
   const doc = {
     schema_version: 1, diagram_type: 'erd',
     meta: { title: 'Domain legend', viewBox: [480, 320], legend: { mode: 'all' }, quality_profile: 'showcase' },
     entities: [
       { id: 'accounts', label: 'Accounts', row: 0, col: 0, width: 120,
-        tag: 'Accounts receivable and settlement reconciliation',
+        tag,
         attributes: [{ name: 'id', type: 'int', key: 'pk' }] },
       { id: 'journal', label: 'Journal', pos: [32, 240], width: 120,
         attributes: [{ name: 'id', type: 'int', key: 'pk' }] },
@@ -669,28 +670,34 @@ test('an ERD legend height repair preserves domain captions on the canvas', () =
     relationships: [],
   };
   const failure = validateFailure('erd', doc);
-  assert.deepEqual(failure.diagnostics.map(({ code }) => code), ['legend/vertical-overflow']);
-  assert.equal(failure.diagnostics[0].evidence.verifiedRepair, undefined);
-  assert.doesNotMatch(failure.diagnostics[0].supportedFixes.join('\n'), /remove \/meta\/viewBox/i);
-
-  doc.entities[0].tag = 'Accounts';
-  const shortCaption = validateFailure('erd', doc).diagnostics.find(({ code }) => code === 'legend/vertical-overflow');
-  assert.ok(shortCaption);
-  assert.match(shortCaption.supportedFixes.join('\n'), /remove \/meta\/viewBox/i);
-  delete doc.meta.viewBox;
-  const svg = canonicalSvg(render('erd', doc));
-  const band = svg.match(/<g\b[^>]*data-domain-band="Accounts"[^>]*>[\s\S]*?<\/g>/)?.[0];
-  assert.ok(band, 'Expected the Accounts domain band');
-  assert.match(band, /<text\b[^>]*data-domain-label=""[^>]*>Accounts<\/text>/);
-  const caption = band.match(/<rect\b[^>]*class="er-band-pill"[^>]*\/>/)?.[0];
-  assert.ok(caption, 'Expected the Accounts caption rectangle');
+  const overflow = failedDiagnostic(failure, 'legend/vertical-overflow');
+  const automatic = applyVerifiedRepair(doc, overflow, 'erd', 'optional-viewbox-removal', [
+    { op: 'remove', path: '/meta/viewBox' },
+  ]);
+  const svg = canonicalSvg(render('erd', automatic));
+  const band = svg.match(new RegExp(`<g\\b[^>]*data-domain-band="${tag}"[^>]*>[\\s\\S]*?<\\/g>`))?.[0];
+  assert.ok(band, 'Expected the full domain band');
+  assert.match(band, new RegExp(`<text\\b[^>]*data-domain-label=""[^>]*>${tag}<\\/text>`));
 
   const [left, top, canvasWidth, canvasHeight] = attrValues(svg.match(/<svg\b[^>]*>/)[0], 'viewBox')[0]
     .split(/\s+/).map(Number);
-  const [x, y, width, height] = ['x', 'y', 'width', 'height'].map(attr => Number(attrValues(caption, attr)[0]));
-  assert.ok(width > 0 && height > 0, caption);
-  assert.ok(x >= left && y >= top && x + width <= left + canvasWidth && y + height <= top + canvasHeight,
-    `Accounts caption extends outside the viewBox: ${caption}`);
-  const validation = run('erd', doc, 'validate');
+  for (const cssClass of ['c-lane er-band', 'er-band-pill']) {
+    const rect = band.match(new RegExp(`<rect\\b[^>]*class="${cssClass}"[^>]*\\/>`))?.[0];
+    assert.ok(rect, `Expected the ${cssClass} rectangle`);
+    const [x, y, width, height] = ['x', 'y', 'width', 'height'].map(attr => Number(attrValues(rect, attr)[0]));
+    assert.ok(width > 0 && height > 0, rect);
+    assert.ok(x >= left && y >= top && x + width <= left + canvasWidth && y + height <= top + canvasHeight,
+      `Domain artwork extends outside the viewBox: ${rect}`);
+  }
+  const validation = run('erd', automatic, 'validate');
   assert.equal(validation.status, 0, validation.stderr || validation.stdout);
+
+  doc.meta.viewBox = [2200, 320];
+  doc.entities[0].tag = '客戶帳務資料'.repeat(30);
+  const tooWide = validateFailure('erd', doc);
+  failedDiagnostic(tooWide, 'erd/domain-not-drawn');
+  assert.ok(tooWide.diagnostics.every(({ evidence }) => evidence?.verifiedRepair?.kind !== 'optional-viewbox-removal'));
+  delete doc.meta.viewBox;
+  const clipped = failedDiagnostic(validateFailure('erd', doc), 'erd/domain-not-drawn');
+  assert.match(clipped.message, /exceeds the widest readable automatic canvas/);
 });

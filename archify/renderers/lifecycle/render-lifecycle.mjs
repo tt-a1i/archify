@@ -2,7 +2,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { esc, renderDefinitions, renderSemanticSigil, textUnits, SEMANTIC_SIGIL_FOOTPRINT, SOURCE_BADGE_FOOTPRINT } from '../shared/utils.mjs';
 import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, loadDiagramWithBrandMarks, renderDiagramHtml, renderDrilldownMark, resolveNodeDrilldowns, wrapSingleChildAnchor, writeDiagram, svgAccessibleText, svgRootAttrs } from '../shared/cli.mjs';
-import { throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
+import { duplicateDeclarationDiagnostics, throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
 import { addCardBackedLabelRepair, addCardBackedSublabelRepair, addEndpointReferenceRepairs, addReferenceBundles, endpointReferenceSearch,
   oneEditAway, referenceProbe, repairOutputIsClean, repeatedReferenceDiagnostics } from '../shared/reference-repair.mjs';
 import { legendFootprint, resolveLegend, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
@@ -1186,7 +1186,11 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
       problems.push(diagnostic.message);
     };
     if (states.size !== authoredStates.length) {
-      add('lifecycle/duplicate-state', 'State ids must be unique.', { collection: 'states' }, ['give every state a unique id']);
+      for (const { message, subject: { path }, evidence: { duplicateId, firstPath, duplicatePath } }
+        of duplicateDeclarationDiagnostics('lifecycle', 'states', authoredStates, () => 'State ids must be unique.')) {
+        add('lifecycle/duplicate-state', message, { collection: 'states', path }, ['give every state a unique id'],
+          { id: duplicateId, firstPath, duplicatePath });
+      }
     }
     mainPath.forEach((id, index) => {
       if (!states.has(id)) {

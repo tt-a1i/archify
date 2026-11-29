@@ -263,6 +263,16 @@ test('branded lifecycle states move the semantic stamp left and keep the brand a
 });
 
 test('known-brand URLs use the bundled vector instead of the network', () => {
+  const moduleUrl = new URL('../archify/renderers/shared/brand-marks.mjs', import.meta.url);
+  const cold = spawnSync(process.execPath, ['--input-type=module', '--eval', `
+    const { findBrandMark } = await import(${JSON.stringify(moduleUrl.href)});
+    if (findBrandMark('https://github.com/tt-a1i/archify')?.id !== 'github') process.exit(1);
+    const captureModules = process.moduleLoadList.filter(entry => /^NativeModule (dns\\/promises|http|https)$/.test(entry));
+    process.stdout.write(JSON.stringify(captureModules));
+  `], { encoding: 'utf8', env: { ...process.env, NODE_OPTIONS: '' } });
+  assert.equal(cold.status, 0, cold.stderr);
+  assert.deepEqual(JSON.parse(cold.stdout), []);
+
   const input = writeFixture('architecture', 'known-domain', 'https://github.com/tt-a1i/archify');
   const { result, html } = renderSync('architecture', input, 'known-domain');
   assert.equal(result.status, 0, result.stderr || result.stdout);

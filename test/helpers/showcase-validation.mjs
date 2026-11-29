@@ -10,7 +10,18 @@ import { analyzeSvgPath } from '../../archify/renderers/shared/svg-path-analysis
 
 const cli = fileURLToPath(new URL('../../archify/bin/archify.mjs', import.meta.url));
 
-export function showcase(t, type) {
+function validateWithCli(type, input, directory, quality) {
+  const result = spawnSync(process.execPath,
+    [cli, 'validate', type, input, '--quality', quality, '--json'],
+    { cwd: directory, encoding: 'utf8' });
+  assert.ifError(result.error);
+  assert.ok(result.stdout, result.stderr);
+  const receipt = JSON.parse(result.stdout);
+  assert.equal(result.status, receipt.ok ? 0 : 1, JSON.stringify(receipt));
+  return receipt;
+}
+
+export function showcase(t, type, validateInput = validateWithCli) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-showcase-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const input = path.join(directory, 'input.json');
@@ -21,14 +32,7 @@ export function showcase(t, type) {
       ...diagram,
       meta: { title: 'Diagnostic repair', output: 'diagram.html', ...diagram.meta },
     }));
-    const result = spawnSync(process.execPath,
-      [cli, 'validate', type, input, '--quality', quality, '--json'],
-      { cwd: directory, encoding: 'utf8' });
-    assert.ifError(result.error);
-    assert.ok(result.stdout, result.stderr);
-    const receipt = JSON.parse(result.stdout);
-    assert.equal(result.status, receipt.ok ? 0 : 1, JSON.stringify(receipt));
-    return receipt;
+    return validateInput(type, input, directory, quality);
   };
 }
 

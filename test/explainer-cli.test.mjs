@@ -19,6 +19,61 @@ function temporary(t) {const dir=fs.mkdtempSync(path.join(os.tmpdir(),'archify-e
 function write(dir,document=fixture()) {const input=path.join(dir,'author-draft.json');fs.writeFileSync(input,JSON.stringify(document,null,2)+'\n');return input;}
 function bundle(file) {const scripts=scanHtml(fs.readFileSync(file,'utf8')).scripts;return JSON.parse(scripts.find(script=>script.attrs.id==='archify-explainer-prepared').text);}
 
+test('explainer rejects layout receipts before reading input or creating temporary HTML', t => {
+  const dir = temporary(t);
+  const input = write(dir);
+  const before = fs.readdirSync(dir).sort();
+  const env = { TMPDIR: dir, TEMP: dir, TMP: dir };
+  const plain = run(['validate', 'explainer', input, '--layout-json'], env);
+  assert.equal(plain.status, 2, plain.stdout + plain.stderr);
+  assert.match(plain.stderr, /--layout-json is supported for native diagram types; explainer has no layout report/);
+  assert.equal(plain.stdout, '');
+
+  for (const page of [input, path.join(dir, 'missing.md')]) {
+    const json = run(['validate', 'explainer', page, '--layout-json', '--json'], env);
+    assert.equal(json.status, 2, json.stdout + json.stderr);
+    const [issue] = JSON.parse(json.stdout).diagnostics;
+    assert.equal(issue.code, 'cli/unsupported-option');
+    assert.deepEqual(issue.subject, { command: 'validate', option: '--layout-json', type: 'explainer' });
+    assert.deepEqual(issue.supportedFixes, ['use validate explainer <input> --json for explainer validation']);
+  }
+  const bothFlags = run(['validate', 'explainer', input, '--json', '--with-layout', '--layout-json'], env);
+  assert.equal(bothFlags.status, 2, bothFlags.stdout + bothFlags.stderr);
+  assert.deepEqual(JSON.parse(bothFlags.stdout).diagnostics[0].supportedFixes, [
+    'use validate explainer <input> --json for explainer validation',
+  ]);
+  assert.deepEqual(fs.readdirSync(dir).sort(), before);
+
+  const dupDoc = fixture();
+  dupDoc.panels[0].blocks = [{
+    id: 'seq', type: 'diagram', diagramType: 'sequence',
+    spec: {
+      schema_version: 1, diagram_type: 'sequence',
+      meta: { title: 'Dup', output: 'dup.html' },
+      participants: [{ id: 'a', label: 'A', type: 'backend' }, { id: 'b', label: 'B', type: 'backend' }],
+      messages: [
+        { id: 'req', from: 'a', to: 'b', label: 'First', y: 170 },
+        { id: 'req', from: 'a', to: 'b', label: 'Second', y: 220 },
+      ],
+    },
+  }];
+  const dupRun = run(['validate', 'explainer', write(dir, dupDoc), '--json'], env);
+  assert.equal(dupRun.status, 1, dupRun.stdout + dupRun.stderr);
+  const [dupIssue] = JSON.parse(dupRun.stdout).diagnostics;
+  assert.equal(dupIssue.subject.path, '/panels/0/blocks/0/spec/messages/1/id');
+  assert.deepEqual(dupIssue.supportedFixes, [
+    'Set /panels/0/blocks/0/spec/messages/1/id to a unique relationship id.',
+  ]);
+
+  const inspect = run(['inspect', 'explainer', input, '--json'], env);
+  assert.equal(inspect.status, 2, inspect.stdout + inspect.stderr);
+  const [issue] = JSON.parse(inspect.stdout).diagnostics;
+  assert.equal(issue.code, 'cli/unsupported-option');
+  assert.deepEqual(issue.supportedFixes, [
+    'use an architecture diagram', 'use validate explainer <input> --json to validate an explainer document',
+  ]);
+});
+
 test('inline diagram repairs rebase the subject, bundle, and prose to the authored Explainer spec', async t => {
   const dir = temporary(t);
   const document = fixture();

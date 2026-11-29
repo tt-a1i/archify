@@ -539,6 +539,61 @@ test('compact failure summaries count omitted entries by code with repeated subj
   }
 });
 
+test('compact finalize moves a repair owner ahead of duplicate diagnostics and rebases sibling references', () => {
+  const subject = { path: '/components/0/size' };
+  const ordinary = { code: 'layout/size', message: 'Ordinary diagnostic', subject };
+  const owner = { ...ordinary, message: 'Repair owner', evidence: { verifiedRepair: { kind: 'optional-component-size' } } };
+  const sibling = {
+    code: 'layout/label', message: 'Sibling', subject,
+    evidence: { verifiedRepairIndex: 1 },
+    supportedFixes: ['If the size can change, apply the verifiedRepair bundle in diagnostics[1] together.'],
+  };
+  const diagnostics = [ordinary, owner, sibling];
+  const original = structuredClone(diagnostics);
+  const summary = compactFinalizeReceipt({ ok: false, diagnostics });
+  assert.deepEqual(summary.diagnostics.map(({ message }) => message), ['Repair owner', 'Sibling', 'Ordinary diagnostic']);
+  assert.equal(summary.diagnostics[1].evidence.verifiedRepairIndex, 0);
+  assert.equal(summary.diagnostics[1].supportedFixes[0], sibling.supportedFixes[0].replace('[1]', '[0]'));
+  assert.deepEqual(diagnostics, original);
+});
+
+test('compact finalize retains owners referenced by index and path when the summary is full', () => {
+  const diagnostics = Array.from({ length: 10 }, (_, index) => ({
+    code: `layout/check-${index}`, message: `Failure ${index}`, subject: { path: `/checks/${index}` },
+  }));
+  const indexFix = 'If approved, apply the verifiedRepair bundle on diagnostics[8] together.';
+  const pathFix = 'If approved, apply the verifiedRepair bundle on /checks/9 together.';
+  diagnostics[0].evidence = { verifiedRepairIndex: 8 };
+  diagnostics[0].supportedFixes = [indexFix];
+  diagnostics[1].evidence = { verifiedRepairAt: '/checks/9' };
+  diagnostics[1].supportedFixes = [pathFix];
+  for (const index of [8, 9]) diagnostics[index].evidence = { verifiedRepair: { kind: 'optional-viewbox-removal' } };
+  const summary = compactFinalizeReceipt({ ok: false, diagnostics });
+  const [byIndex, byPath] = summary.diagnostics;
+  const index = byIndex.evidence.verifiedRepairIndex;
+  assert.equal(summary.diagnostics[index].code, 'layout/check-8');
+  assert.equal(summary.diagnostics[index].evidence.verifiedRepair.kind, 'optional-viewbox-removal');
+  assert.deepEqual(byIndex.supportedFixes, [indexFix.replace('[8]', `[${index}]`)]);
+  assert.ok(summary.diagnostics.some(({ subject, evidence }) => subject.path === byPath.evidence.verifiedRepairAt && evidence?.verifiedRepair));
+  assert.deepEqual(byPath.supportedFixes, [pathFix]);
+  assert.deepEqual(summary.diagnosticSummary, {
+    total: 10, shown: 8, truncated: true, omittedByCode: { 'layout/check-6': 1, 'layout/check-7': 1 },
+  });
+});
+
+test('compact finalize removes dangling bundle instructions and preserves independent advice', () => {
+  const { diagnostics } = compactFinalizeReceipt({ ok: false, diagnostics: [{
+    code: 'layout/label', message: 'Sibling', evidence: { verifiedRepairIndex: 1, verifiedRepairAt: '/meta/viewBox', width: 720 },
+    supportedFixes: [
+      'If the canvas can change, apply the verifiedRepair bundle in diagnostics[1] together.',
+      'If the canvas can change, apply the verifiedRepair bundle on /meta/viewBox together.',
+      'Move the label into the canvas.',
+    ],
+  }] });
+  assert.deepEqual(diagnostics[0].evidence, { width: 720 });
+  assert.deepEqual(diagnostics[0].supportedFixes, ['Move the label into the canvas.']);
+});
+
 test('merged viewport-overflow diagnostics preserve each subject, evidence, and detection source', async t => {
   const directory = workspace(t);
   const input = path.join(directory, 'diagram.json');
