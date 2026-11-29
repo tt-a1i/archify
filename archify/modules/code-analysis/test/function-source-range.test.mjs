@@ -64,6 +64,16 @@ test('JS/TS ranges use UTF-16 columns and retain CRLF bytes in the decoded sourc
   });
 });
 
+test('JS/TS property assignments retain their receiver in the qualified name', () => {
+  const file = 'bindings.ts';
+  const text = 'first.run = () => 1;\nsecond.run = () => 1;\n';
+  const records = measureFunctions(sourceFile(file, text), file);
+  assert.deepEqual(records.map(fn => [fn.name, fn.qualname]), [
+    ['run', 'first.run'], ['run', 'second.run'],
+  ]);
+  assert.equal(records[0].sourceRange.sha256, records[1].sourceRange.sha256);
+});
+
 test('same names stay separate, bodiless overloads are omitted, and dynamic calls have no target', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-function-range-'));
   const text = [
