@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { BAUIFY_ROOT } from './helpers.mjs';
 import { extractFacts, buildGraph } from '../lib/analysis.mjs';
 import { buildModuleGraph } from '../graphs/module.mjs';
+import { matcher } from '../core/index.mjs';
 import { schemaErrors } from '../schemas/index.mjs';
 
 const FIXTURE = path.join(BAUIFY_ROOT, 'test', 'fixtures', 'ts-basic');
@@ -120,4 +121,224 @@ test('graphs: Java source-root grouping preserves the graph and visits path arra
   const large = graphFor(8_000);
   assert.ok(large <= 4 * small + 8_000, `Path visits grew from ${small} to ${large} for 4× as many sources.`);
   assert.ok(large <= 5 * 8_000, `Expected a bounded number of visits per source, got ${large}.`);
+});
+
+const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+
+// Use the original path and edge rules as a small reference. Java ownership
+// is supplied by each fixture so the test does not replicate its package split.
+function referenceGraph(facts, input, java, javaKeys) {
+  const { depth, groups, packageBoundaries } = { depth: 2, groups: {}, packageBoundaries: true, ...input };
+  const roles = ['generated', 'test'];
+  const active = facts.files.filter(file => !roles.includes(file.role));
+  const markers = [...facts.files.map(file => file.path), ...facts.packageMarkers]
+    .map(path => path.split('/'))
+    .filter(parts => ['package.json', 'pyproject.toml', '__init__.py'].includes(parts.pop()) && parts.length <= depth)
+    .sort((a, b) => b.length - a.length)
+    .map(parts => parts.join('/')).filter(Boolean);
+  const groupRules = Object.entries(groups).map(([key, globs]) => [key, matcher([globs].flat())]);
+  let nestedTs = false;
+  const byKey = new Map();
+  const fileKeys = new Map();
+  for (const file of active) {
+    const parts = file.path.split('/').slice(0, -1);
+    const dir = parts.join('/');
+    const source = parts.lastIndexOf('src');
+    let key = groupRules.find(([, match]) => match(file.path))?.[0] ?? javaKeys?.get(file.path);
+    if (key === undefined && facts.repository.language === 'ts' && packageBoundaries && input.depth === undefined && source > 0) {
+      nestedTs = true;
+      key = parts.slice(0, source + 2).join('/');
+    }
+    if (key === undefined) {
+      const boundary = packageBoundaries && markers.find(marker => dir === marker || dir.startsWith(`${marker}/`));
+      key = dir ? boundary || parts.slice(0, depth).join('/') : `file:${file.path}`;
+    }
+    fileKeys.set(file.path, key);
+    if (!byKey.has(key)) byKey.set(key, []);
+    byKey.get(key).push(file);
+  }
+
+  const bases = [...byKey.keys()].map(key => {
+    const label = key.startsWith('file:') ? key.slice(5).replace(/\.[^.]+$/, '') : key;
+    const slug = label.replace(/[^A-Za-z0-9_]+/g, '-').replace(/^-|-$/g, '').toLowerCase();
+    return [key, key === '' ? 'root' : !slug ? 'module' : slug.startsWith('_') ? `module-${slug}` : slug];
+  });
+  const reservedIds = new Set(bases.map(([, base]) => base));
+  const ids = new Map(bases.sort(([a], [b]) => compare(a, b)).map(([key, base]) => {
+    if (bases.filter(([, other]) => base === other).length === 1) return [key, base];
+    let id = `${base}-${createHash('sha256').update(key).digest('hex').slice(0, 12)}`;
+    while (reservedIds.has(id)) id += '-x';
+    reservedIds.add(id);
+    return [key, id];
+  }));
+
+  const cross = facts.imports.filter(({ from, to, resolved }) => resolved && fileKeys.has(from) && fileKeys.has(to) && fileKeys.get(from) !== fileKeys.get(to));
+  const buckets = new Map();
+  for (const imp of cross) {
+    const fromKey = fileKeys.get(imp.from);
+    const toKey = fileKeys.get(imp.to);
+    if (!buckets.has(fromKey)) buckets.set(fromKey, new Map());
+    const targets = buckets.get(fromKey);
+    if (!targets.has(toKey)) targets.set(toKey, []);
+    targets.get(toKey).push(imp);
+  }
+  const flags = ['lazy', 'typeOnly', 'conditional', 'implicit'];
+  const lang = facts.repository.language;
+  const deferred = imp => lang === 'ts' && imp.kind === 'dynamic';
+  const edges = [...buckets.values()].flatMap(targets => [...targets.values()]).map(imports => {
+    const [{ from, to }] = imports;
+    const kinds = { eager: 0 };
+    for (const imp of imports) {
+      for (const kind of [imp.kind, ...flags.filter(flag => imp[flag])]) kinds[kind] = (kinds[kind] ?? 0) + 1;
+      if (!['java', 'rust', 'c', 'cpp'].includes(lang) && !deferred(imp) && !flags.slice(0, 3).some(flag => imp[flag])) kinds.eager += 1;
+    }
+    const evidence = imports.slice(0, 5).map(imp => ({
+      file: imp.from, line: imp.line, to: imp.to, ...(imp.contexts ? { contexts: imp.contexts } : {}),
+      ...Object.fromEntries(flags.filter(flag => imp[flag]).map(flag => [flag, true])),
+      ...(deferred(imp) ? { deferred: true } : {}),
+    }));
+    return { from: ids.get(fileKeys.get(from)), to: ids.get(fileKeys.get(to)), weight: imports.length, kinds: Object.fromEntries(Object.entries(kinds).sort()), evidence };
+  }).sort((a, b) => compare(a.from, b.from) || compare(a.to, b.to));
+
+  const incoming = path => cross.filter(imp => imp.to === path).length;
+  const named = path => /(?:^|\/)(?:index|__init__|main|cli|app)(?:\.[^/.]+)?$/.test(path);
+  const modules = [...byKey].map(([key, files]) => {
+    const id = ids.get(key);
+    const fanIn = edges.filter(edge => edge.to === id).length;
+    const fanOut = edges.filter(edge => edge.from === id).length;
+    const root = key.startsWith('file:');
+    return {
+      id, label: root ? key.slice(5) : key || '(root)', path: root ? '' : key,
+      files: files.length, loc: files.reduce((sum, file) => sum + file.loc, 0), fanIn, fanOut,
+      instability: fanIn + fanOut === 0 ? null : Math.round(1000 * fanOut / (fanIn + fanOut)) / 1000,
+      entry: files.map(file => file.path)
+        .sort((a, b) => incoming(b) - incoming(a) || named(b) - named(a) || compare(a, b)).slice(0, 3),
+    };
+  }).sort((a, b) => compare(a.id, b.id));
+  const grouping = { depth, packageBoundaries, groups: Object.keys(groups).sort() };
+  if (java) grouping.java = java;
+  if (nestedTs) grouping.typescript = 'nested-source-roots-v2';
+  return {
+    schema_version: 1, repository: facts.repository, grouping,
+    excluded: { roles, files: facts.files.length - active.length }, modules,
+    fileModules: Object.fromEntries([...fileKeys].sort(([a], [b]) => compare(a, b)).map(([file, key]) => [file, ids.get(key)])),
+    edges, unresolved: facts.unresolved,
+  };
+}
+
+function graphFacts(language, paths, packageMarkers = [], imports = []) {
+  return {
+    repository: { language }, files: paths.map((path, index) => ({ path, loc: index + 1 })),
+    packageMarkers, imports, unresolved: { external: 1 },
+  };
+}
+
+function assertGraphParity(facts, options = {}, java, javaKeys) {
+  assert.equal(
+    JSON.stringify(buildModuleGraph(facts, { modules: options })),
+    JSON.stringify(referenceGraph(facts, options, java, javaKeys)),
+    JSON.stringify({ language: facts.repository.language, options, java }),
+  );
+}
+
+test('graphs: Java build owners include the root and keep unowned sources at directory depth', () => {
+  const javaKeys = new Map([
+    ['apps/src/main/java/org/App.java', 'apps'],
+    ['apps/tools/src/main/java/org/Tool.java', 'apps/tools'],
+    ['apps2/src/main/java/org/Other.java', undefined],
+    ['outside/src/main/java/org/Outside.java', undefined],
+    ['Root.java', undefined],
+  ]);
+  const [from, to] = javaKeys.keys();
+  const markers = ['apps/pom.xml', 'apps/tools/build.gradle.kts', 'no-sources/build.gradle'];
+  const facts = graphFacts('java', [...javaKeys.keys()], markers, [{ from, to, kind: 'static', resolved: true, line: 1 }]);
+  assertGraphParity(facts, {}, 'build-modules', javaKeys);
+  const rootKeys = new Map(javaKeys);
+  rootKeys.set('apps2/src/main/java/org/Other.java', '');
+  rootKeys.set('outside/src/main/java/org/Outside.java', '');
+  assertGraphParity({ ...facts, packageMarkers: ['pom.xml', ...markers] }, {}, 'build-modules', rootKeys);
+  assertGraphParity(facts, { depth: 3 });
+  assertGraphParity(facts, { packageBoundaries: false });
+});
+
+test('graphs: Java in a single build splits packages below each shared source prefix', () => {
+  const javaKeys = new Map([
+    ['src/main/java/module-info.java', 'src/main/java'],
+    ['src/main/java/org/app/api/A.java', 'src/main/java/org/app/api'],
+    ['src/main/java/org//app/api/internal/A2.java', 'src/main/java/org/app/api'],
+    ['src/main/java/org/app/api2/B.java', 'src/main/java/org/app/api2'],
+    ['src/demo/java/org/C.java', 'src/demo/java/org'],
+    ['src/demo/java/org/sub/D.java', 'src/demo/java/org/sub'],
+    ['outside/extra/A.java', undefined],
+  ]);
+  assertGraphParity(graphFacts('java', [...javaKeys.keys()], ['pom.xml']), {}, 'packages', javaKeys);
+
+  const noSourceRoots = new Map([
+    ['server/api/A.java', 'server/api'], ['server/core/extra/B.java', 'server/core'], ['server/C.java', 'server'],
+  ]);
+  assertGraphParity(graphFacts('java', [...noSourceRoots.keys()]), {}, 'packages', noSourceRoots);
+});
+
+test('graphs: TypeScript uses the innermost nested src unless grouping is configured', () => {
+  const facts = graphFacts('ts', [
+    'src/a.ts', 'src/root/extra/a.ts', 'apps/web/src/index.ts', 'apps/web/src/ui/Button.tsx',
+    'apps/web/src/ui/forms/Input.tsx', 'apps/src/nested/src/index.ts', 'apps/src/nested/src/a/b.ts',
+    'apps/web/src//Button.tsx', 'apps/web/src//features/Button.tsx', '/src/a.ts', 'foo/src', 'apps/src/src/c/d.ts',
+  ], ['package.json', 'apps/web/package.json']);
+  assertGraphParity(facts);
+  assertGraphParity(facts, { depth: 3 });
+  assertGraphParity(facts, { packageBoundaries: false });
+  assertGraphParity(facts, { groups: { client: ['apps/web/**'], source: '/src/**' } });
+  assertGraphParity(facts, { groups: { allApps: 'apps/**', source: '/src/**' } });
+});
+
+test('graphs: Python and JS use the closest package boundary within the depth budget', () => {
+  for (const [language, extension] of [['py', 'py'], ['ts', 'js']]) {
+    const facts = graphFacts(language, [
+      'root', 'tree/branch/feature/deep/end', 'tree/branch/fixture/more/end',
+      'tree/branching/more/end', 'tree/bundle/feature/deep/end', 'tree/bundled/feature/deep/end',
+      'other/feature/deep/end', 'other//feature/deep/end',
+    ].map(path => `${path}.${extension}`), [
+      'package.json', 'tree/package.json', 'tree/branch/pyproject.toml',
+      'tree/branch/feature/deep/package.json', 'other//package.json', 'other/feature/ignore.json',
+    ]);
+    facts.files.push({ path: 'tree/bundle/feature/__init__.py', loc: 1, role: 'test' });
+    assertGraphParity(facts);
+    for (const depth of [1, 2, 3, 4]) assertGraphParity(facts, { depth });
+    assertGraphParity(facts, { depth: 4, packageBoundaries: false });
+  }
+});
+
+test('graphs: import flag counts, evidence order, and entry selection retain serialized parity', () => {
+  const [from, to, alternate, peer, excluded] = ['left/main', 'right/z', 'right/a', 'right/cli', 'test/x'];
+  const variants = [
+    { kind: 'dynamic', contexts: ['load'], lazy: true, typeOnly: true, conditional: true, implicit: true },
+    { kind: 'dynamic' }, { implicit: true }, { conditional: true, contexts: [] }, { typeOnly: true },
+    { lazy: true }, {}, { to: alternate }, { to: alternate }, { to: peer, resolved: false },
+    { to: 'missing' }, { to: excluded }, { from: to, to: alternate }, { from: to, to: from },
+  ];
+  const imports = variants.map((extra, index) => ({ from, to, line: index + 1, resolved: true, kind: 'static', ...extra }));
+  for (const language of ['ts', 'py', 'go', 'java', 'rust', 'c', 'cpp']) {
+    const facts = graphFacts(language, [from, to, alternate, peer, 'right/aa', excluded], [], imports);
+    facts.files.at(-1).role = 'generated';
+    assertGraphParity(facts, { depth: 1 });
+  }
+});
+
+test('graphs: group names containing NUL preserve distinct validated module edges', () => {
+  const groups = { a: 'one.ts', 'b\0c': 'two.ts', 'a\0b': 'three.ts', c: 'four.ts' };
+  const imports = [['one.ts', 'two.ts'], ['three.ts', 'four.ts'], ['one.ts', 'two.ts']]
+    .map(([from, to], index) => ({ from, to, line: index + 1, resolved: true, kind: 'static' }));
+  const facts = {
+    ...graphFacts('ts', Object.values(groups), [], imports),
+    repository: { root: '.', language: 'ts', snapshotId: '0'.repeat(64) },
+    unresolved: { external: 1, unknown: 0, outside: 0 },
+  };
+  const graph = buildModuleGraph(facts, { modules: { groups } });
+  assert.deepEqual(schemaErrors('module-graph', graph), []);
+  assert.deepEqual(graph.edges.map(({ from, to, weight }) => [from, to, weight]), [
+    ['a', 'b-c', 2],
+    ['a-b', 'c', 1],
+  ]);
+  assertGraphParity(facts, { groups });
 });
