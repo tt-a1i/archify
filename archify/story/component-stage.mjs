@@ -252,6 +252,39 @@ function renderPillChildren(badge, { x, y, width, text, tone, palette }) {
   badge.childNodes = children;
 }
 
+function badgeTextWidth(text, fontSize) {
+  let units = 0;
+  for (const ch of String(text ?? '')) units += /[\u2E80-\uFFFF]/u.test(ch) ? 2 : 1;
+  return units * fontSize * 0.62;
+}
+
+function nodeTextBoxesAst(group) {
+  const boxes = [];
+  for (const node of visitAst(group)) {
+    if (node.tagName !== 'text' || (attr(node, 'class') || '').includes('t-change-badge')) continue;
+    const x = Number(attr(node, 'x'));
+    const y = Number(attr(node, 'y'));
+    const fontSize = Number(attr(node, 'font-size')) || 12;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    const textLength = Number(attr(node, 'textLength'));
+    const width = Number.isFinite(textLength) && textLength > 0
+      ? textLength
+      : badgeTextWidth(textContent(node), fontSize);
+    const anchor = attr(node, 'text-anchor') || 'start';
+    const left = anchor === 'middle' ? x - width / 2 : anchor === 'end' ? x - width : x;
+    boxes.push({ x: left, y: y - fontSize, width, height: fontSize * 1.3 });
+  }
+  return boxes;
+}
+
+function pillOverlapsText(pill, boxes) {
+  const pad = 2;
+  return boxes.some((box) => pill.x < box.x + box.width + pad
+    && box.x < pill.x + pill.width + pad
+    && pill.y < box.y + box.height + pad
+    && box.y < pill.y + pill.height + pad);
+}
+
 function expandLabeledStatusBadgesAst(svgNode, layout, callouts, palette, isZh) {
   const labels = isZh
     ? { added: '+ 新增', modified: '~ 修改', removed: '− 删除' }
@@ -283,7 +316,14 @@ function expandLabeledStatusBadgesAst(svgNode, layout, callouts, palette, isZh) 
     if (![rx, ry, rw].every(Number.isFinite)) continue;
     setAttr(badge, 'data-story-node-badge', '');
     setAttr(badge, 'pointer-events', 'none');
-    renderPillChildren(badge, { x: rx + rw - pillW, y: ry - 2.5, width: pillW, text: labels[state], tone: state, palette });
+    const pillX = rx + rw - pillW;
+    let pillY = ry - 2.5;
+    if (ry >= node.y && pillOverlapsText({ x: pillX, y: pillY, width: pillW, height: 18 }, nodeTextBoxesAst(group))) {
+      const viewBox = (attr(svgNode, 'viewBox') || '').trim().split(/[\s,]+/).map(Number);
+      const minY = viewBox.length === 4 && Number.isFinite(viewBox[1]) ? viewBox[1] + 1.5 : -Infinity;
+      pillY = Math.max(minY, node.y - 9);
+    }
+    renderPillChildren(badge, { x: pillX, y: pillY, width: pillW, text: labels[state], tone: state, palette });
   }
 }
 
