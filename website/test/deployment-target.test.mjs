@@ -6,6 +6,7 @@ import { parse, parseFragment } from 'parse5';
 import { SEO_BLOCK_START, SEO_BLOCK_END, stripPublishedArtifactMetadata, artifactMetadata, caseMetadata } from '../scripts/publish-seo.mjs';
 import { CASES } from '../src/data/gallery-presentation.mjs';
 import { PUBLISHED_CASES } from '../src/data/published-cases.mjs';
+import { parseSitemap } from '../scripts/indexnow.mjs';
 
 const cloudflare = process.env.ARCHIFY_SITE_TARGET === 'cloudflare';
 const output = new URL(cloudflare ? '../dist-cloudflare/' : '../dist/', import.meta.url);
@@ -22,11 +23,19 @@ test('deployment publishes only the declared case metadata while retaining every
     assert.ok(start > html.indexOf('<head>') && end < html.indexOf('</head>'));
     assert.equal(html.slice(start, end) + '\n', caseMetadata(entry), entry.artifact);
     const all = nodes(parse(html));
-    assert.equal(all.filter(node => attr(node, 'rel') === 'canonical').length, 1);
-    assert.equal(attr(all.find(node => node.tagName === 'html'), 'lang'), entry.language);
+    const canonical = all.filter(node => attr(node, 'rel') === 'canonical');
+    assert.deepEqual(canonical.map(node => attr(node, 'href')), [`https://archify.si/${entry.artifact.replace(/\.html$/, '')}`], entry.artifact);
+    assert.equal(attr(all.find(node => node.tagName === 'html'), 'lang'), entry.lang);
     assert.deepEqual(Buffer.from(stripPublishedArtifactMetadata(html)), fs.readFileSync(new URL(`../../docs/${entry.artifact}`, import.meta.url)));
-    assert.deepEqual(fs.readFileSync(new URL(entry.input, output)), fs.readFileSync(new URL(`../../docs/${entry.input}`, import.meta.url)));
+    if (entry.input !== null) {
+      assert.deepEqual(fs.readFileSync(new URL(entry.input, output)), fs.readFileSync(new URL(`../../docs/${entry.input}`, import.meta.url)));
+    }
   }
+});
+
+test('deployment sitemap lists the clean CityWalk canonical URL once', () => {
+  const urls = parseSitemap(fs.readFileSync(new URL('sitemap.xml', output), 'utf8'));
+  assert.equal(urls.filter(url => url === 'https://archify.si/cases/community/shanghai-citywalk').length, 1);
 });
 
 test('built deployment uses host-compatible generated assets and canonical metadata in both languages', () => {

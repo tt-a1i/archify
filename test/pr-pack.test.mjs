@@ -818,10 +818,10 @@ test('labeled node badges keep the compact badge when lifting would hide an arro
   const layoutFor = (nodeY) => ({ nodes: [{ id: 'audit-db', x: 740, y: nodeY, width: 140, height: 60 }] });
   const upgradedPill = (svg) => svg.match(/<g data-change-badge="removed" data-story-node-badge=""/);
 
-  const topEntry = '<path data-composition-points="810 300 810 390" d="M 810 300 L 810 390" marker-end="url(#arrow)"/>';
+  const topEntry = '<path data-composition-points="760,300;810,300;810,390" d="M 760 300 L 810 300 L 810 390" marker-end="url(#arrow)"/>';
   assert.equal(upgradedPill(upgradeSvgNodeBadges(nodeSvg(topEntry), 'architecture', { layout: layoutFor(390) })), null,
     'a lifted pill over a top-entry arrowhead keeps the compact badge');
-  assert.ok(upgradedPill(upgradeSvgNodeBadges(nodeSvg('<path data-composition-points="760 300 760 390" d="M 760 300 L 760 390" marker-end="url(#arrow)"/>'), 'architecture', { layout: layoutFor(390) })),
+  assert.ok(upgradedPill(upgradeSvgNodeBadges(nodeSvg('<path data-composition-points="700,300;760,300;760,390" d="M 700 300 L 760 300 L 760 390" marker-end="url(#arrow)"/>'), 'architecture', { layout: layoutFor(390) })),
     'an arrowhead clear of the lifted pill still upgrades');
 
   assert.equal(upgradedPill(upgradeSvgNodeBadges(nodeSvg('', 0), 'architecture', { layout: layoutFor(0) })), null,

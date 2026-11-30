@@ -289,9 +289,10 @@ function arrowheadPointsAst(svgNode) {
   const points = [];
   for (const node of visitAst(svgNode)) {
     if (node.tagName !== 'path' || !attr(node, 'marker-end')) continue;
-    const routed = (attr(node, 'data-composition-points') || '').trim().split(/[\s,]+/).map(Number).filter(Number.isFinite);
-    if (routed.length >= 2) {
-      points.push({ x: routed[routed.length - 2], y: routed[routed.length - 1] });
+    const pairs = [...(attr(node, 'data-composition-points') || '').matchAll(/(-?\d*\.?\d+)\s*,\s*(-?\d*\.?\d+)/g)];
+    if (pairs.length) {
+      const last = pairs[pairs.length - 1];
+      points.push({ x: Number(last[1]), y: Number(last[2]) });
       continue;
     }
     const coords = (attr(node, 'd') || '').match(/-?\d*\.?\d+/g)?.map(Number) || [];

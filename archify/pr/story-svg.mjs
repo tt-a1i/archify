@@ -634,9 +634,10 @@ function arrowheadPoints(svg) {
   for (const match of svg.matchAll(/<path\b([^>]*)>/g)) {
     const attrs = parseAttributes(match[1]);
     if (!attrs['marker-end']) continue;
-    const routed = (attrs['data-composition-points'] || '').trim().split(/[\s,]+/).map(Number).filter(Number.isFinite);
-    if (routed.length >= 2) {
-      points.push({ x: routed[routed.length - 2], y: routed[routed.length - 1] });
+    const pairs = [...(attrs['data-composition-points'] || '').matchAll(/(-?\d*\.?\d+)\s*,\s*(-?\d*\.?\d+)/g)];
+    if (pairs.length) {
+      const last = pairs[pairs.length - 1];
+      points.push({ x: Number(last[1]), y: Number(last[2]) });
       continue;
     }
     const coords = (attrs.d || '').match(/-?\d*\.?\d+/g)?.map(Number) || [];
