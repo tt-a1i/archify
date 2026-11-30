@@ -488,21 +488,36 @@ export function compileTree(tree, {
 
   const { depthGap, bandStart, placed, all, contentBottom, viewBox } = chooseTreePlacement(tree.meta?.viewBox);
 
-  // A fan of short leaf runs can make even a shallow tree too wide for the
-  // desktop text floor. Reuse the established leaf-list geometry only when
-  // the default placement fails and the author left geometry automatic.
   if (qualityProfile === 'showcase' && !stackLeafPairs && down && !authoredCanvas
-    && !Object.keys(tree.layout ?? {}).some(key => key !== 'direction')
-    && [...childrenOf.values()].some(children => children.length === 2
-      && children.every(child => childrenOf.get(child).length === 0))) {
+    && !Object.keys(tree.layout ?? {}).some(key => key !== 'direction')) {
     const minimumFont = Math.min(...all.map(node => node.sublabelLines.length ? layout.sublabelFont : node.labelFont));
     if (!meetsDesktopReadabilityFloor(viewBox, minimumFont, READER_MIN_TEXT)) {
-      const candidate = compileTree(tree, { template, sourceEvidence, qualityProfile, discoverFixes, stackLeafPairs: true });
-      const report = candidate.buildLayoutReport();
       const legend = legendFootprint(legendEntries, { width: Infinity, fontSize: 11 });
-      if (report.viewBox[0] < viewBox[0]
-        && meetsDesktopReadabilityFloor(report.viewBox, minimumFont, READER_MIN_TEXT)
-        && legend.minWidth <= report.viewBox[0] - 2 * layout.margin) return candidate;
+      function readable(candidate) {
+        const { viewBox: frame } = candidate.buildLayoutReport();
+        return frame[0] < viewBox[0]
+          && meetsDesktopReadabilityFloor(frame, minimumFont, READER_MIN_TEXT)
+          && legend.minWidth <= frame[0] - 2 * layout.margin;
+      }
+
+      // Compact short leaf runs first so a tree can keep its downward direction.
+      if ([...childrenOf.values()].some(children => children.length === 2
+        && children.every(child => childrenOf.get(child).length === 0))) {
+        const candidate = compileTree(tree, { template, sourceEvidence, qualityProfile, discoverFixes, stackLeafPairs: true });
+        if (readable(candidate)) return candidate;
+      }
+
+      // A fan of wide subtrees may have no more leaf lists to compact. An
+      // automatic tree can use the same hierarchy as a scrollable outline.
+      if (tree.layout?.direction === undefined) {
+        try {
+          const candidate = compileTree({ ...tree, layout: { direction: 'right' } },
+            { template, sourceEvidence, qualityProfile, discoverFixes });
+          if (readable(candidate)) return candidate;
+        } catch {
+          // A failed optional placement leaves the original layout in place.
+        }
+      }
     }
   }
 

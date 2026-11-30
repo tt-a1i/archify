@@ -25,7 +25,7 @@ import {
 } from '../shared/change-marks.mjs';
 import { conservativeHeaderTextWidth, minimumRenderedTextWidth, nodeTextFit } from '../shared/text-fit.mjs';
 import { translateMessage as i18nText, validateTranslations } from '../shared/i18n.mjs';
-import { asArray } from '../shared/geometry.mjs';
+import { asArray, segmentRectClearanceWithin } from '../shared/geometry.mjs';
 import {
   DECLARED_WIDE_READER_RATIO,
   DESKTOP_READER_DIAGRAM_WIDTH,
@@ -39,13 +39,14 @@ import { addReferenceBundles, addVerifiedSceneRepair, applyRepairChanges, refere
   referenceProbe, referenceSceneSize } from '../shared/reference-repair.mjs';
 
 let graphemeSegmenter;
+const STEM_CLEARANCE = 4;
+const MAX_STEM_LANE_SIZE = 64;
 
 // A card in an inner row can hide an outer card's connector. Slide
 // the inner card only if it can clear every farther stem while preserving
 // its own time anchor, the rounded corners, and the gap to neighbouring cards.
 export function clearTimelineStems(members, { axisX0, axisX1, cardGap }) {
   const cornerInset = 8;
-  const stemClearance = 4;
   for (const side of ['above', 'below']) {
     const rows = [];
     for (const card of members) {
@@ -64,13 +65,73 @@ export function clearTimelineStems(members, { axisX0, axisX1, cardGap }) {
         let high = Math.min(axisX1 - 4 - card.width, card.x - cornerInset,
           next ? next.left - cardGap - card.width : Infinity);
         for (const { x } of outer) {
-          if (x <= card.x) low = Math.max(low, x + stemClearance);
-          if (x >= card.x) high = Math.min(high, x - stemClearance - card.width);
+          if (x <= card.x) low = Math.max(low, x + STEM_CLEARANCE);
+          if (x >= card.x) high = Math.min(high, x - STEM_CLEARANCE - card.width);
         }
         if (low <= high) card.left = Math.max(low, Math.min(high, card.left));
       }
       outer.push(...row);
     }
+  }
+}
+
+function stemEndY(card) {
+  return card.side === 'above' ? card.top + card.height : card.top;
+}
+
+// An event can be too close in time to slide a blocking card past its stem.
+// Bypass the blocking rows in the same lane, keeping both the time anchor and
+// card attachment fixed. Leave unobstructed stems in their original positions.
+function routeTimelineStems(cards, { axisX0, axisX1 }) {
+  const clearance = STEM_CLEARANCE;
+  const segments = points => points.slice(1).map(([x1, y1], i) => {
+    const [x0, y0] = points[i];
+    return { x0: Math.min(x0, x1), x1: Math.max(x0, x1), y0: Math.min(y0, y1), y1: Math.max(y0, y1) };
+  });
+  const intersects = (a, b) => a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1;
+  const collinear = (a, b) => (a.y0 === a.y1 && b.y0 === b.y1 && a.y0 === b.y0 && Math.min(a.x1, b.x1) >= Math.max(a.x0, b.x0))
+    || (a.x0 === a.x1 && b.x0 === b.x1 && a.x0 === b.x0 && Math.min(a.y1, b.y1) >= Math.max(a.y0, b.y0));
+  const direct = card => [[card.x, card.lineY], [card.x, stemEndY(card)]];
+  for (const card of cards) {
+    const inner = cards.filter(other => other.side === card.side && other.row < card.row);
+    const blocking = inner.filter(({ left, width }) => left <= card.x && card.x <= left + width);
+    if (!blocking.length) continue;
+    const boxes = inner.map(({ left, width, top, height }) => ({ x: left, y: top, width, height }));
+    const direction = card.side === 'above' ? -1 : 1;
+    const baseStart = direction > 0
+      ? Math.min(...blocking.map(box => box.top)) - clearance
+      : Math.max(...blocking.map(box => box.top + box.height)) + clearance;
+    const baseEnd = stemEndY(card) - direction * clearance;
+    if ((baseEnd - baseStart) * direction < 0) continue;
+    const rails = [...new Set([0, 4, 8, 12].flatMap(step =>
+      boxes.flatMap(box => [box.x - clearance - step, box.x + box.width + clearance + step])))];
+    const others = cards.filter(other => other !== card && other.side === card.side)
+      .flatMap(other => segments(other.stem ?? direct(other)));
+    let best;
+    for (const startStep of [0, 3, 6, 9]) {
+      const start = baseStart - direction * startStep;
+      if ((start - card.lineY) * direction < 0) continue;
+      for (const endStep of [0, 3, 6]) {
+        const end = baseEnd - direction * endStep;
+        if ((end - start) * direction < 0) continue;
+        for (const x of rails) {
+          if (x === card.x || x < axisX0 + clearance || x > axisX1 - clearance) continue;
+          const points = [[card.x, card.lineY], [card.x, start], [x, start], [x, end], [card.x, end], [card.x, stemEndY(card)]]
+            .filter(([px, py], i, all) => i === 0 || px !== all[i - 1][0] || py !== all[i - 1][1]);
+          if (points.slice(1).some((pt, i) =>
+            boxes.some(box => segmentRectClearanceWithin({ start: points[i], end: pt }, box, clearance) < clearance))) continue;
+          const path = segments(points);
+          if (path.some(seg => others.some(line => collinear(line, seg)))) continue;
+          const crossings = path.reduce((sum, segment) =>
+            sum + others.filter(line => intersects(line, segment)).length, 0);
+          const distance = Math.abs(x - card.x) + startStep + endStep;
+          if (!best || crossings < best.crossings || (crossings === best.crossings && distance < best.distance)) {
+            best = { points, crossings, distance };
+          }
+        }
+      }
+    }
+    if (best) card.stem = best.points;
   }
 }
 
@@ -85,6 +146,8 @@ export function compileTimeline(tl, {
   const HOUR = 60 * MINUTE;
   const DAY = 24 * HOUR;
   const READER_MIN_TEXT = 7.5;
+
+  const automaticShowcase = qualityProfile === 'showcase' && tl.layout?.width == null;
 
   const layout = {
     margin: 28,
@@ -477,7 +540,7 @@ export function compileTimeline(tl, {
         side.ends[card.row] = card.left + card.width;
         side.heights[card.row] = Math.max(side.heights[card.row] || 0, card.height);
       }
-      if (qualityProfile === 'showcase' && tl.layout?.width == null && !changeReview.active && members.length <= 64) {
+      if (automaticShowcase && !changeReview.active && members.length <= MAX_STEM_LANE_SIZE) {
         clearTimelineStems(members, { axisX0, axisX1: axis.axisX1, cardGap: layout.cardGap });
       }
       const extent = (side) => side.heights.reduce((sum, height) => sum + height + laneRowGap, 0) - (side.heights.length ? laneRowGap : 0);
@@ -600,6 +663,13 @@ export function compileTimeline(tl, {
   }
 
   const { breaks, segments, scale, axisX1, xOf, cards, laneLayout, contentBottom, viewBox } = chooseTimelinePlacement();
+  if (automaticShowcase && !changeReview.active) {
+    const membersByLane = new Map(lanes.map(({ id }) => [id, []]));
+    for (const card of cards) membersByLane.get(laneOf(card)).push(card);
+    for (const members of membersByLane.values()) {
+      if (members.length <= MAX_STEM_LANE_SIZE) routeTimelineStems(members, { axisX0, axisX1 });
+    }
+  }
   const [width, height] = viewBox;
   const header = measureHeader();
   if (qualityProfile === 'showcase' && Math.ceil(header.minimumHeaderRight) > width) {
@@ -822,6 +892,13 @@ export function compileTimeline(tl, {
   }
 
   function renderSvg() {
+    const renderStem = card => {
+      const attrs = `data-detail="context" data-timeline-stem="${esc(card.id)}"`;
+      const style = `class="tl-stem tl-stem-${KIND_TONE[kindOf(card)]}" stroke-width="1"`;
+      return card.stem
+        ? `        <polyline ${attrs} points="${card.stem.map(point => point.join(',')).join(' ')}" ${style} fill="none"/>`
+        : `        <line ${attrs} x1="${card.x}" y1="${card.lineY}" x2="${card.x}" y2="${stemEndY(card)}" ${style}/>`;
+    };
     const legend = legendEntries.length ? renderResolvedLegend({ entries: legendEntries, locale, layout: legendLayout(), renderSwatch: legendSwatch }) : '';
     return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(tl.meta, qualityProfile)} data-motion-choreography="sweep" data-timeline-ui="" data-reader-fit="intrinsic-height" data-reader-min-text="${READER_MIN_TEXT}">
 ${svgAccessibleText(tl.meta, 'timeline')}
@@ -869,7 +946,7 @@ ${renderAxis()}
 
         <!-- Stems sit behind every card, so a stacked card is never crossed by
              another event's connector -->
-${cards.map((card) => `        <line data-detail="context" data-timeline-stem="${esc(card.id)}" x1="${card.x}" y1="${card.lineY}" x2="${card.x}" y2="${card.side === 'above' ? card.top + card.height : card.top}" class="tl-stem tl-stem-${KIND_TONE[kindOf(card)]}" stroke-width="1"/>`).join('\n')}
+${cards.map(renderStem).join('\n')}
 
         <!-- One halo layer under every dot, so events seconds apart merge into
              one outlined capsule instead of cutting crescents into each other -->

@@ -41,6 +41,32 @@ function renderTree(doc, compiled = compileTree(doc)) {
   return renderDiagramHtml({ template, diagramType: 'tree', meta: doc.meta, diagram: doc, svg: compiled.renderSvg() });
 }
 
+function rendererDirectoryTree() {
+  const files = [
+    ['architecture', 'automatic-placement-candidates.mjs'],
+    ['class', 'render-class.mjs'],
+    ['dataflow', 'dataflow-compiler.mjs'],
+    ['erd', 'grid.mjs'],
+    ['explainer', 'render-explainer.mjs'],
+    ['lifecycle', 'render-lifecycle.mjs'],
+    ['sequence', 'render-sequence.mjs'],
+    ['shared', 'arrowhead.mjs'],
+    ['timeline', 'render-timeline.mjs'],
+    ['tree', 'render-tree.mjs'],
+    ['waterfall', 'render-waterfall.mjs'],
+    ['workflow', 'render-workflow.mjs'],
+  ];
+  const root = { id: 'node_0', label: 'renderers/', sublabel: 'Source directory' };
+  return {
+    schema_version: 1, diagram_type: 'tree',
+    meta: { title: 'Source tree of archify/renderers/', quality_profile: 'showcase' },
+    nodes: [root, ...files.flatMap(([directory, file], i) => {
+      const id = `node_${2 * i + 1}`;
+      return [{ id, label: `${directory}/`, parent: root.id }, { id: `node_${2 * i + 2}`, label: file, parent: id }];
+    })],
+  };
+}
+
 const overlap = (a, a2, b, b2) => Math.max(a, b) < Math.min(a2, b2);
 
 function assertNoOverlaps(boxes) {
@@ -68,13 +94,16 @@ function assertClearRoutes({ nodes, edges }) {
   }
 }
 
-function assertSiblingOrder(doc, nodes) {
+function assertSiblingOrder(doc, { nodes, direction }) {
   const placed = new Map(nodes.map(node => [node.id, node]));
   const priorSibling = new Map();
   for (const { id, parent } of doc.nodes) {
     const a = priorSibling.get(parent);
     const b = placed.get(id);
-    if (a) assert.ok(a.x < b.x || (a.x === b.x && a.y < b.y), `${a.id} must precede ${id}`);
+    if (a) {
+      const ordered = direction === 'right' ? a.y < b.y : a.x < b.x || (a.x === b.x && a.y < b.y);
+      assert.ok(ordered, `${a.id} must precede ${id}`);
+    }
     priorSibling.set(parent, b);
   }
 }
@@ -99,11 +128,12 @@ for (const [name, zh] of treeCases) {
       edges: edges.map(({ from, to }) => [from, to]),
     });
     assert.deepEqual(topology(after), topology(before));
+    assert.equal(after.direction, 'down');
     assert.equal(before.nodes.filter(node => node.stacked).length, 0);
     assert.ok(after.nodes.some(node => node.stacked));
     assertNoOverlaps(after.nodes);
     assertClearRoutes(after);
-    assertSiblingOrder(doc, after.nodes);
+    assertSiblingOrder(doc, after);
   });
 }
 
@@ -140,18 +170,53 @@ test('Tree retains its authored viewBox, gapX and rightward direction', () => {
   }
 });
 
-test('both Showcase Trees pass visual-check in Chrome', async t => {
+test('automatic Showcase Tree falls back to a readable rightward renderer directory', () => {
+  const doc = rendererDirectoryTree();
+  const compiled = compileTree(doc);
+  const report = compiled.buildLayoutReport();
+  assert.equal(report.direction, 'right');
+  assert.equal(report.nodes.length, 25);
+  assert.equal(report.edges.length, 24);
+  assert.deepEqual(report.nodes.map(({ id, parent }) => [id, parent]),
+    doc.nodes.map(({ id, parent }) => [id, parent ?? null]));
+  assert.deepEqual(report.edges.map(({ from, to }) => [from, to]),
+    doc.nodes.slice(1).map(({ id, parent }) => [parent, id]));
+  assertNoOverlaps(report.nodes);
+  assertClearRoutes(report);
+  assertSiblingOrder(doc, report);
+  const result = checkRenderOutputHtml(renderTree(doc, compiled));
+  assert.equal(result.ok, true, JSON.stringify(result.composition.issues));
+  assert.equal(result.composition.desktopReadability.hardFloorMet, true);
+
+  const standard = compileTree(doc, { qualityProfile: 'standard' });
+  const downward = standard.buildLayoutReport();
+  assert.equal(downward.direction, 'down');
+  assert.equal(checkRenderOutputHtml(renderTree(doc, standard)).composition.desktopReadability.hardFloorMet, false);
+  assert.deepEqual(compileTree({ ...doc, layout: { direction: 'down' } }).buildLayoutReport(), downward);
+
+  const descriptiveHeader = { ...doc, meta: { ...doc.meta, title: 'Source tree of Archify renderer modules and shared helpers' } };
+  const descriptiveCompiled = compileTree(descriptiveHeader);
+  assert.equal(descriptiveCompiled.buildLayoutReport().direction, 'right');
+  assert.equal(checkRenderOutputHtml(renderTree(descriptiveHeader, descriptiveCompiled)).ok, true);
+});
+
+async function assertChromeVisuals(t, cases) {
   const chromePath = findChrome();
   if (!chromePath) return t.skip('Chrome/Chromium is unavailable');
-  const dir = createScratchDirectory(path.join(os.tmpdir(), 'archify-showcase-tree-'));
-  for (const [name, zh] of treeCases) {
+  const dir = createScratchDirectory(path.join(os.tmpdir(), 'archify-showcase-layout-'));
+  for (const [name, html] of cases) {
     const artifactPath = path.join(dir, `${name}.html`);
-    fs.writeFileSync(artifactPath, renderTree(operationsTree(zh)));
+    fs.writeFileSync(artifactPath, html);
     const { exitCode, receipt } = await runVisualCheck({ artifactPath, chromePath });
     assert.equal(exitCode, 0, `${name}: ${JSON.stringify(receipt.diagnostics)}`);
     assert.equal(receipt.ok, true);
   }
-});
+}
+
+test('Showcase Trees pass visual-check in Chrome', t => assertChromeVisuals(t, [
+  ...treeCases.map(([name, zh]) => [name, renderTree(operationsTree(zh))]),
+  ['renderer-directory', renderTree(rendererDirectoryTree())],
+]));
 
 function settlementTimeline() {
   return {
@@ -215,4 +280,115 @@ test('Timeline clears a stem across an empty row', () => {
   assert.equal(outer.left, 85);
   assert.ok(inner.left + inner.width <= outer.x - 4);
   [inner, outer].forEach(assertStemInCard);
+});
+
+const releaseTimeline = JSON.parse(fs.readFileSync(new URL('../archify/examples/archify-dev-activity.timeline.json', import.meta.url)));
+const { layout: releaseLayout, ...automaticReleaseTimeline } = releaseTimeline;
+const timelineDetour = /<polyline\b[^>]*data-timeline-stem/;
+
+function renderReleaseTimeline(svg) {
+  const doc = automaticReleaseTimeline;
+  return renderDiagramHtml({ template, diagramType: 'timeline', meta: doc.meta, diagram: doc, svg });
+}
+
+test('automatic Showcase Timeline detours around blocked stems without merging distinct connectors', () => {
+  const timeline = compileTimeline(automaticReleaseTimeline);
+  const report = timeline.buildLayoutReport();
+  const standardReport = compileTimeline(automaticReleaseTimeline, { qualityProfile: 'standard' }).buildLayoutReport();
+  assert.ok(stemOcclusions(standardReport).length > 0);
+  const laneY = new Map(report.lanes.map(({ id, lineY }) => [id, lineY]));
+  const cards = new Map(report.events.map(card => [card.id, card]));
+  const svg = timeline.renderSvg();
+  const stems = [...svg.matchAll(/<(line|polyline)\b[^>]+data-timeline-stem="([^"]+)"[^>]*>/g)];
+  assert.equal(stems.length, cards.size);
+  assert.equal(new Set(stems.map(([, , id]) => id)).size, cards.size);
+  assert.ok(stems.some(([, tag]) => tag === 'polyline'));
+  const segments = [];
+  for (const [markup, tag, id] of stems) {
+    const attr = key => markup.match(new RegExp(` ${key}="([^"]+)"`))[1];
+    assert.equal(attr('data-detail'), 'context');
+    const points = tag === 'line'
+      ? [[+attr('x1'), +attr('y1')], [+attr('x2'), +attr('y2')]]
+      : attr('points').split(' ').map(point => point.split(',').map(Number));
+    const card = cards.get(id);
+    const lineY = laneY.get(card.lane);
+    const above = card.top < lineY;
+    assert.deepEqual(points[0], [card.x, lineY]);
+    assert.deepEqual(points.at(-1), [card.x, above ? card.top + card.height : card.top]);
+    for (const [i, [x1, y1]] of points.slice(1).entries()) {
+      const [x0, y0] = points[i];
+      assert.ok((x0 === x1) !== (y0 === y1), `${id} must have nonzero orthogonal segments`);
+      assert.ok(above ? y1 <= y0 : y1 >= y0, `${id} must progress toward its card`);
+      const [left, right] = [Math.min(x0, x1), Math.max(x0, x1)];
+      const [top, bottom] = [Math.min(y0, y1), Math.max(y0, y1)];
+      segments.push({ id, left, right, top, bottom });
+      for (const other of cards.values()) {
+        if (other.id === id) continue;
+        const dx = Math.max(other.left - right, left - other.left - other.width, 0);
+        const dy = Math.max(other.top - bottom, top - other.top - other.height, 0);
+        assert.ok(Math.hypot(dx, dy) >= (tag === 'polyline' ? 4 : 0.01), `stem ${id} crosses or grazes ${other.id}`);
+      }
+    }
+  }
+  for (const horizontal of segments.filter(segment => segment.top === segment.bottom)) {
+    for (const vertical of segments.filter(segment => segment.left === segment.right)) {
+      if (horizontal.id === vertical.id) continue;
+      assert.ok(!(horizontal.left < vertical.left && vertical.left < horizontal.right
+        && vertical.top < horizontal.top && horizontal.top < vertical.bottom),
+      `stems ${horizontal.id} and ${vertical.id} cross`);
+    }
+  }
+  const result = checkRenderOutputHtml(renderReleaseTimeline(svg));
+  assert.equal(result.ok, true, JSON.stringify({ checks: result.checks, issues: result.composition.issues }));
+  assert.equal(result.composition.desktopReadability.hardFloorMet, true);
+
+  assert.ok(releaseLayout.width > 0);
+  assert.doesNotMatch(compileTimeline(releaseTimeline).renderSvg(), timelineDetour);
+  assert.doesNotMatch(compileTimeline(automaticReleaseTimeline, { qualityProfile: 'standard' }).renderSvg(), timelineDetour);
+});
+
+test('automatic Showcase release Timeline passes visual-check in Chrome', t => assertChromeVisuals(t, [
+  ['release-timeline', renderReleaseTimeline(compileTimeline(automaticReleaseTimeline).renderSvg())],
+  ['descriptive-tree', renderTree({
+    ...rendererDirectoryTree(),
+    meta: { ...rendererDirectoryTree().meta, title: 'Source tree of Archify renderer modules and shared helpers' },
+  })],
+]));
+
+test('clustered Timeline detours keep separate channels without collinear stem overlap', () => {
+  const doc = {
+    schema_version: 1, diagram_type: 'timeline',
+    meta: { title: 'Clustered deployments', quality_profile: 'showcase', evidence: 'illustrative', timezone: 'UTC' },
+    layout: { breaks: 'none' },
+    lanes: [{ id: 'deploy', label: 'Deployments' }],
+    events: [0, 10, 20, 30, 40, 1000].map((seconds, i) => ({
+      id: `ev${i}`,
+      at: new Date(Date.UTC(2026, 3, 9, 12, 0, seconds)).toISOString(),
+      title: `Deployment completed ${i}`,
+      lane: 'deploy',
+      kind: 'change',
+    })),
+  };
+  const svg = compileTimeline(doc).renderSvg();
+  const stems = [...svg.matchAll(/<(line|polyline)\b[^>]+data-timeline-stem="([^"]+)"[^>]*>/g)];
+  const segs = [];
+  for (const [markup, tag, id] of stems) {
+    const attr = key => markup.match(new RegExp(` ${key}="([^"]+)"`))[1];
+    const pts = tag === 'line'
+      ? [[+attr('x1'), +attr('y1')], [+attr('x2'), +attr('y2')]]
+      : attr('points').split(' ').map(p => p.split(',').map(Number));
+    for (let i = 1; i < pts.length; i++) {
+      const [x0, y0] = pts[i - 1], [x1, y1] = pts[i];
+      segs.push({ id, x0: Math.min(x0, x1), x1: Math.max(x0, x1), y0: Math.min(y0, y1), y1: Math.max(y0, y1) });
+    }
+  }
+  for (let i = 0; i < segs.length; i++) {
+    for (let j = i + 1; j < segs.length; j++) {
+      const a = segs[i], b = segs[j];
+      if (a.id === b.id) continue;
+      const horizCollinear = a.y0 === a.y1 && b.y0 === b.y1 && a.y0 === b.y0 && Math.min(a.x1, b.x1) >= Math.max(a.x0, b.x0);
+      const vertCollinear = a.x0 === a.x1 && b.x0 === b.x1 && a.x0 === b.x0 && Math.min(a.y1, b.y1) >= Math.max(a.y0, b.y0);
+      assert.equal(horizCollinear || vertCollinear, false, `stems ${a.id} and ${b.id} share a collinear segment`);
+    }
+  }
 });
