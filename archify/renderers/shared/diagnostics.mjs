@@ -245,3 +245,79 @@ export function installRendererDiagnosticBoundary() {
     process.exit(1);
   });
 }
+
+const cardAdvice = /\b(?:(?:in|into|to|or) a (?:detail )?card|in cards below the diagram)\b|\b(?:add|move|append)\b[^\n]*?\bto \/cards(?=\/|[\s.,;)]|$)/iu;
+const cardAlternative = /,?\s+or\s+(?:(?:(?:move|put|place|keep|record|describe)\b[^;]*?\b)?(?:in|into|to) a (?:detail )?card|a (?:detail )?card)\b[^;.]*/iu;
+
+function maskFixOperands(fix) {
+  // Keep quote boundaries and 1:1 character offsets so splices preserve original wording.
+  return fix.replace(/"(?:[^"\\]|\\.)*"|'[^']*'|\x60[^\x60]*\x60/gu, literal => '"' + ' '.repeat(Math.max(0, literal.length - 2)) + '"')
+    .replace(/ at \/.*$/u, tail => ' '.repeat(tail.length));
+}
+
+function withoutCardAdvice(fix) {
+  const masked = maskFixOperands(fix);
+  if (!cardAdvice.test(masked)) return fix;
+  if (fix.startsWith('If ')) return '';
+
+  const clauses = [];
+  let start = 0;
+  for (const { index } of masked.matchAll(/; /gu)) {
+    clauses.push(fix.slice(start, index));
+    start = index + 2;
+  }
+  clauses.push(fix.slice(start));
+
+  const remaining = clauses.map(clause => {
+    const maskedClause = maskFixOperands(clause);
+    if (!cardAdvice.test(maskedClause)) return clause;
+    const alternative = cardAlternative.exec(maskedClause);
+    if (!alternative || !maskedClause.slice(0, alternative.index).trim()) return '';
+    const shortened = clause.slice(0, alternative.index) + clause.slice(alternative.index + alternative[0].length);
+    return cardAdvice.test(maskFixOperands(shortened)) ? '' : shortened.trim();
+  }).filter(Boolean).join('; ');
+  return remaining && fix.endsWith('.') && !remaining.endsWith('.') ? remaining + '.' : remaining;
+}
+
+export function withoutCardMessage(message, diagnostics = []) {
+  if (typeof message !== 'string') return message;
+  if (diagnostics.length && diagnostics.every(entry => entry?.code?.startsWith('schema/'))) return message;
+  return message.split('\n').map(line => withoutCardAdvice(line) || line).join('\n');
+}
+
+export function withoutCardRepairs(diagnostics, output) {
+  // Native cards are outside SVG output. Also remove references to a suppressed bundle.
+  const suppressedIndices = new Set();
+  const suppressedPaths = new Set();
+  for (const [index, { subject, evidence }] of diagnostics.entries()) {
+    const repair = evidence?.verifiedRepair;
+    if (repair?.kind === 'optional-card-backed-label' || repair?.kind === 'optional-card-backed-sublabel'
+      || repair?.changes?.some(({ path }) => path === '/cards' || path.startsWith('/cards/'))) {
+      suppressedIndices.add(index);
+      if (subject?.path) suppressedPaths.add(subject.path);
+    }
+  }
+
+  return diagnostics.map((entry, index) => {
+    if (entry.code?.startsWith('schema/')) return entry;
+    const suppressRepair = suppressedIndices.has(index) || suppressedIndices.has(entry.evidence?.verifiedRepairIndex)
+      || suppressedPaths.has(entry.evidence?.verifiedRepairAt);
+    const message = withoutCardMessage(entry.message);
+    const changedMessage = message !== entry.message;
+    const revised = entry.supportedFixes?.map(fix =>
+      suppressRepair && /\bverifiedRepair\b/u.test(fix) ? '' : withoutCardAdvice(fix));
+    const removedCardFix = revised?.some((fix, index) => fix !== entry.supportedFixes[index]);
+    if (!suppressRepair && !removedCardFix && !changedMessage) return entry;
+    let supportedFixes = revised ? revised.filter(Boolean) : entry.supportedFixes;
+    const evidence = { ...entry.evidence };
+    if (suppressRepair) {
+      delete evidence.verifiedRepair;
+      delete evidence.verifiedRepairAt;
+      delete evidence.verifiedRepairIndex;
+    }
+    if (!supportedFixes?.length && (suppressRepair || removedCardFix)) {
+      supportedFixes = [`Shorten the label or sublabel while preserving its meaning, or widen the element or canvas to keep the detail visible in ${output}.`];
+    }
+    return { ...entry, message, evidence, supportedFixes };
+  });
+}

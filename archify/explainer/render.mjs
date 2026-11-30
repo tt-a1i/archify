@@ -120,7 +120,10 @@ export function renderExplainer(document, options = {}) {
   for (const [id,diagram] of Object.entries(diagrams)) { if (diagram.sha256 && diagram.sha256 !== hash(diagram.html)) throw new Error(`Native child hash mismatch: ${id}`); if (diagram.bytes !== undefined && diagram.bytes !== Buffer.byteLength(diagram.html)) throw new Error(`Native child byte count mismatch: ${id}`); }
   const children = Object.fromEntries(Object.entries(diagrams).map(([id,diagram]) => [id,{diagramType:diagram.diagramType,html:diagram.html,sha256:diagram.sha256 || hash(diagram.html),bytes:diagram.bytes ?? Buffer.byteLength(diagram.html),semantic:diagram.semantic,checks:portableChecks(diagram.checks),composition:diagram.composition,specSha256:diagram.specSha256}]));
   // What a reader can check, stated next to the maker's mark.
-  const pinned = Object.values(sources).find(source=>source?.path && source.revision)?.revision;
+  const excerptRevisions = new Set(Object.values(sources)
+    .filter(source => source?.path && typeof source.text === 'string' && source.revision)
+    .map(source => String(source.revision).toLowerCase()));
+  const pinned = excerptRevisions.size === 1 ? excerptRevisions.values().next().value : undefined;
   const facts = [words.facts.panels(document.panels.length),Object.keys(diagrams).length && words.facts.diagrams(Object.keys(diagrams).length),citations.size && words.facts.sources(citations.size),pinned && words.facts.pinned(String(pinned).slice(0,7))].filter(Boolean);
   const hasFeedback = document.meta.feedback_links !== false;
   const starHtml = hasFeedback ? `<span class="colophon-star-wrap"><a class="colophon-star" href="https://github.com/tt-a1i/archify" target="_blank" rel="noopener noreferrer" aria-label="${words.feedback.starLabel}" aria-describedby="colophon-star-tip"><span class="colophon-gh" aria-hidden="true"></span><span class="colophon-star-prompt">${words.feedback.starPrompt}</span><span class="colophon-star-pill"><span class="colophon-star-icon" aria-hidden="true"></span><span>${words.feedback.star}</span><span class="colophon-star-arrow" aria-hidden="true">&#8599;</span></span></a><span class="colophon-star-tip" id="colophon-star-tip" role="tooltip"><strong>${words.feedback.starTitle}</strong><span>${words.feedback.starBody}</span></span></span>` : '';

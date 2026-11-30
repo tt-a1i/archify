@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ChromeVisualBrowser, findChrome } from '../bin/visual-check.mjs';
+import { withoutCardMessage, withoutCardRepairs } from '../renderers/shared/diagnostics.mjs';
 import { resolveOutputPath } from '../renderers/shared/output-path.mjs';
 import { createOwnedTempDirectory } from '../renderers/shared/owned-temp-directory.mjs';
 import { validateSchema } from '../renderers/shared/validator.mjs';
@@ -289,40 +290,14 @@ function resolveViewDiagramSource(view, { baseDir, tempDir, inputPaths }) {
 }
 
 function attributeViewDiagnostics(diagnostics, { input, root, view }) {
-  const suppressedIndices = new Set();
-  const suppressedPaths = new Set();
-  for (const [index, { subject, evidence }] of diagnostics.entries()) {
-    const repair = evidence?.verifiedRepair;
-    // Story bakes the SVG alone, so content moved to native HTML cards would disappear.
-    if (repair?.kind === 'optional-card-backed-label' || repair?.kind === 'optional-card-backed-sublabel'
-      || repair?.changes?.some(({ path }) => path === '/cards' || path.startsWith('/cards/'))) {
-      suppressedIndices.add(index);
-      if (subject?.path) suppressedPaths.add(subject.path);
-    }
-  }
-
   const pointerFields = ['verifiedRepairAt', 'availableNodeIdsAt', 'firstPath', 'duplicatePath', 'conflictingPath',
     'existingPath', 'primaryPath', 'path', 'fromPath', 'toPath', 'segmentPath', 'participantPath'];
   const authoredPointer = native => root + (native && native !== '/' ? native : '');
   const rebasePointer = value => typeof value === 'string' && value.startsWith('/') ? authoredPointer(value) : value;
-  const cardAdvice = /\b(?:(?:in|into|to) a (?:detail )?card|in cards below the diagram)\b|\b(?:add|move|append)\b[^\n]*?\bto \/cards(?=\/|[\s.,;)]|$)/iu;
-  return diagnostics.map((entry, index) => {
+  return withoutCardRepairs(diagnostics, 'the Story SVG').map(entry => {
     const subject = { ...entry.subject, ...(input ? { input } : {}), view };
     const evidence = { ...entry.evidence };
-    const suppressRepair = suppressedIndices.has(index) || suppressedIndices.has(evidence.verifiedRepairIndex)
-      || suppressedPaths.has(evidence.verifiedRepairAt);
-    if (suppressRepair) {
-      delete evidence.verifiedRepair;
-      delete evidence.verifiedRepairAt;
-      delete evidence.verifiedRepairIndex;
-    }
-    const filterFix = fix => !cardAdvice.test(fix) && !(suppressRepair && /\bverifiedRepair\b/u.test(fix));
-    let supportedFixes = entry.supportedFixes?.filter(filterFix);
-    const removedCardFix = Boolean(entry.supportedFixes?.some(fix => !filterFix(fix)));
-    if (!supportedFixes?.length && (suppressRepair || removedCardFix)) {
-      supportedFixes = ['Shorten the label or sublabel while preserving its meaning, or widen the element or canvas to keep the detail visible in the Story SVG.'];
-    }
-
+    let { supportedFixes } = entry;
     if (root) {
       subject.path = authoredPointer(subject.path);
       if (evidence.verifiedRepair) {
@@ -383,6 +358,7 @@ function loadCanonicalViewSvg(view, { baseDir, tempDir, env, inputPaths, viewDia
     if (!error.archifyDiagnostics?.length) throw error;
     const input = view.diagram ? specPath : diagramInputPath;
     const root = view.diagram ? `/views/${viewIndex}/diagram` : '';
+    error.message = withoutCardMessage(error.message, error.archifyDiagnostics);
     error.archifyDiagnostics = attributeViewDiagnostics(error.archifyDiagnostics, { input, root, view: view.id });
     throw error;
   }

@@ -13,12 +13,12 @@ import { prepareExplainer, rebindPreparedBundle } from '../archify/explainer/pre
 import { renderExplainer } from '../archify/explainer/render.mjs';
 import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
 const cli=path.resolve('archify/bin/archify.mjs');
-const run=args=>spawnSync(process.execPath,[cli,...args],{encoding:'utf8',maxBuffer:64*1024*1024,env:{...process.env,ARCHIFY_UPDATE_CHECK_DISABLED:'1'}});
+const run=(args,env=process.env)=>spawnSync(process.execPath,[cli,...args],{encoding:'utf8',maxBuffer:64*1024*1024,env:{...env,ARCHIFY_UPDATE_CHECK_DISABLED:'1'}});
 const read=file=>unpackPageBundle(JSON.parse(scanHtml(fs.readFileSync(file,'utf8')).scripts.find(s=>s.attrs.id==='archify-explainer-prepared').text));
 const manifest=file=>JSON.parse(scanHtml(fs.readFileSync(file,'utf8')).scripts.find(s=>s.attrs.id==='explainer-manifest').text);
 function temp(t){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'archify-explainer-patch-test-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return dir;}
 function fixture(){return {schema_version:1,diagram_type:'explainer',meta:{id:'patch-document',title:'What can change?',locale:'en'},answer:{summary:'One stable panel can be replaced.'},panels:[{id:'first',title:'What changes?',blocks:[{id:'first-text',type:'prose',text:'This text may change.'}]},{id:'second',title:'What stays?',blocks:[{id:'second-text',type:'prose',text:'This text remains exactly the same.'}]}],sources:[]};}
-function deliver(dir,doc=fixture(),options=[]){const input=path.join(dir,'author.json'),artifact=path.join(dir,'original.html');fs.writeFileSync(input,JSON.stringify(doc,null,2)+'\n');const result=run(['deliver','explainer',input,artifact,...options,'--json']);assert.equal(result.status,0,result.stdout+result.stderr);return {input,artifact};}
+function deliver(dir,doc=fixture(),options=[],env=process.env){const input=path.join(dir,'author.json'),artifact=path.join(dir,'original.html');fs.writeFileSync(input,JSON.stringify(doc,null,2)+'\n');const result=run(['deliver','explainer',input,artifact,...options,'--json'],env);assert.equal(result.status,0,result.stdout+result.stderr);return {input,artifact};}
 
 function stepEdgeDiagram() {
   return {
@@ -273,6 +273,119 @@ test('panel patch quality override validates every native child from frozen inpu
   const check=run(['check',output,'--json','--require-provenance']);assert.equal(check.status,0,check.stdout+check.stderr);
 });
 
+function writeLegacyShowcasePage(dir, frozen, diagramId) {
+  // Model a page issued before Showcase checked the authored spec. The rendered child
+  // must pass the current Showcase composition check to reach patch preparation.
+  const native = frozen.preparedDiagrams.diagrams[diagramId];
+  native.html = native.html.replace('data-quality-profile="standard"', 'data-quality-profile="showcase"');
+  native.svg = native.svg.replace('data-quality-profile="standard"', 'data-quality-profile="showcase"');
+  native.sha256 = createHash('sha256').update(native.html).digest('hex');
+  native.bytes = Buffer.byteLength(native.html);
+  const preparedBundle = rebindPreparedBundle(frozen, { sourceText: frozen.sourceText, quality: 'showcase' });
+  const legacy = path.join(dir, 'legacy.html');
+  fs.writeFileSync(legacy, renderExplainer(preparedBundle.document, { ...preparedBundle, preparedBundle }));
+  assert.equal(read(legacy).quality, 'showcase');
+  return legacy;
+}
+
+test('Showcase patch validates a frozen external schema when another panel changes', t => {
+  const dir = temp(t), doc = fixture();
+  const source = 'team.tree.json', child = path.join(dir, source);
+  fs.writeFileSync(child, JSON.stringify({
+    schema_version: 1, diagram_type: 'tree', meta: { title: 'Team', output: 123 },
+    nodes: [{ id: 'lead', label: 'Lead' }],
+  }));
+  doc.panels[1].blocks.push({ id: 'team', type: 'diagram', diagramType: 'tree', source });
+  const { artifact, input } = deliver(dir, doc, ['--quality', 'standard']);
+  const frozen = read(artifact);
+  assert.equal(frozen.preparedDiagrams.diagrams.team.spec.meta.output, 123);
+  const legacy = writeLegacyShowcasePage(dir, frozen, 'team');
+  fs.unlinkSync(child);
+
+  const replacement = path.join(dir, 'replacement.json'), output = path.join(dir, 'patched.html');
+  doc.panels[0].blocks[0].text = 'Only this prose changed.';
+  fs.writeFileSync(replacement, JSON.stringify(doc.panels[0]));
+  fs.writeFileSync(output, 'last good output');
+  const result = run(['patch', 'explainer', legacy, 'first', replacement, output, '--json']);
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  const receipt = JSON.parse(result.stdout);
+  assert.equal(receipt.error, 'Native diagram validation failed.');
+  const issue = receipt.diagnostics.find(entry => entry.code === 'explainer/diagram-schema');
+  assert.equal(issue?.subject.path, '/panels/1/blocks/1/source', result.stdout);
+  assert.equal(issue.subject.input, input);
+  assert.deepEqual(issue.evidence.retainedSource, { path: child, editable: false });
+  assert.equal(issue.evidence.native.subject.path, '/meta/output');
+  assert.equal(fs.readFileSync(output, 'utf8'), 'last good output');
+});
+
+test('panel patch upgrade to Showcase drops stale optional excerpts while keeping plain citations', t => {
+  const dir = temp(t), doc = fixture();
+  const gitEnv = {
+    ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null',
+    GIT_AUTHOR_NAME: 'Explainer Test', GIT_AUTHOR_EMAIL: 'explainer@example.test', GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z',
+    GIT_COMMITTER_NAME: 'Explainer Test', GIT_COMMITTER_EMAIL: 'explainer@example.test', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z',
+  };
+  const localGitVars = (spawnSync('git', ['rev-parse', '--local-env-vars'], { encoding: 'utf8' }).stdout || '')
+    .split(/\r?\n/).filter(Boolean);
+  for (const key of [...localGitVars, 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_PARAMETERS']) {
+    delete gitEnv[key];
+  }
+  const git = (...args) => {
+    const result = spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', env: gitEnv });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  git('init');
+  git('remote', 'add', 'origin', 'https://github.com/example/explainer.git');
+  fs.writeFileSync(path.join(dir, 'cache.js'), 'export const cached = "old";\n');
+  git('add', 'cache.js');
+  const olderRevision = git('commit-tree', git('write-tree'), '-m', 'Old');
+  fs.writeFileSync(path.join(dir, 'cache.js'), 'export const cached = "fresh";\n');
+  git('add', 'cache.js');
+  const headRevision = git('commit-tree', git('write-tree'), '-p', olderRevision, '-m', 'Fresh');
+  git('update-ref', 'HEAD', headRevision);
+
+  doc.panels[0].blocks[0].text = 'Inspect the [cached lookup](source:cache).';
+  doc.sources.push({ id: 'cache', title: 'Cache lookup', path: 'cache.js', lines: [1, 1], revision: olderRevision });
+  const { artifact } = deliver(dir, doc, ['--repo-root', dir, '--quality', 'standard'], gitEnv);
+  const frozen = read(artifact);
+  assert.equal(frozen.preparedSources.sources.cache.revision, headRevision);
+  assert.equal(frozen.preparedSources.sources.cache.text, 'export const cached = "fresh";');
+
+  // Upgrade from Standard to Showcase drops the stale optional excerpt.
+  const replacement = path.join(dir, 'replacement.json'), output = path.join(dir, 'upgraded.html');
+  const next = structuredClone(doc.panels[1]);
+  next.blocks[0].text = 'Updated second panel prose.';
+  fs.writeFileSync(replacement, JSON.stringify(next));
+  const result = run(['patch', 'explainer', artifact, 'second', replacement, output, '--quality', 'showcase', '--json'], gitEnv);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const upgraded = read(output);
+  assert.deepEqual(upgraded.preparedSources.sources.cache, { id: 'cache', title: 'Cache lookup', path: 'cache.js', lines: [1, 1], revision: olderRevision });
+  assert.equal(upgraded.dependencies.some(dep => dep.kind === 'repository' && dep.id === 'cache'), false);
+  assert.equal(run(['check', output, '--json', '--require-provenance'], gitEnv).status, 0);
+
+  // A legacy Showcase page whose only pre-check issue is explainer/source-revision also recovers on patch.
+  const legacyShowcaseBundle = rebindPreparedBundle(frozen, { sourceText: frozen.sourceText, quality: 'showcase' });
+  const legacyShowcase = path.join(dir, 'legacy-showcase.html'), repairedShowcase = path.join(dir, 'repaired-showcase.html');
+  fs.writeFileSync(legacyShowcase, renderExplainer(legacyShowcaseBundle.document, { ...legacyShowcaseBundle, preparedBundle: legacyShowcaseBundle }));
+  assert.equal(run(['check', legacyShowcase, '--json'], gitEnv).status, 1);
+  const legacyPatch = run(['patch', 'explainer', legacyShowcase, 'second', replacement, repairedShowcase, '--json'], gitEnv);
+  assert.equal(legacyPatch.status, 0, legacyPatch.stdout + legacyPatch.stderr);
+  assert.equal(run(['check', repairedShowcase, '--json'], gitEnv).status, 0);
+
+  // Adding a code block refreshes the stale optional excerpt when the repo is at the cited revision.
+  git('checkout', '-f', olderRevision);
+  const codePanel = structuredClone(doc.panels[1]);
+  codePanel.blocks.push({ id: 'cache-code', type: 'code', source: 'cache' });
+  const codeReplacement = path.join(dir, 'code-replacement.json'), withCode = path.join(dir, 'with-code.html');
+  fs.writeFileSync(codeReplacement, JSON.stringify(codePanel));
+  const codeResult = run(['patch', 'explainer', artifact, 'second', codeReplacement, withCode, '--repo-root', dir, '--quality', 'showcase', '--json'], gitEnv);
+  assert.equal(codeResult.status, 0, codeResult.stdout + codeResult.stderr);
+  assert.equal(read(withCode).preparedSources.sources.cache.revision, olderRevision);
+  assert.equal(read(withCode).preparedSources.sources.cache.text, 'export const cached = "old";');
+  assert.equal(run(['check', withCode, '--json', '--require-provenance'], gitEnv).status, 0);
+});
+
 test('Showcase patch rejects malformed text in a retained external diagram', t => {
   const dir = temp(t), doc = fixture();
   const source = 'request.sequence.json', child = path.join(dir, source);
@@ -282,20 +395,9 @@ test('Showcase patch rejects malformed text in a retained external diagram', t =
   doc.panels[1].blocks.push({ id: 'request', type: 'diagram', diagramType: 'sequence', source });
   const { artifact } = deliver(dir, doc, ['--quality', 'standard']);
   const frozen = read(artifact);
-  const native = frozen.preparedDiagrams.diagrams.request;
-  assert.equal(native.spec.participants[0].label, 'API\uD800');
+  assert.equal(frozen.preparedDiagrams.diagrams.request.spec.participants[0].label, 'API\uD800');
   fs.unlinkSync(child);
-
-  // Model a page issued before Showcase checked source text. The rendered child
-  // must pass the current Showcase composition check to reach patch preparation.
-  native.html = native.html.replace('data-quality-profile="standard"', 'data-quality-profile="showcase"');
-  native.svg = native.svg.replace('data-quality-profile="standard"', 'data-quality-profile="showcase"');
-  native.sha256 = createHash('sha256').update(native.html).digest('hex');
-  native.bytes = Buffer.byteLength(native.html);
-  const preparedBundle = rebindPreparedBundle(frozen, { sourceText: frozen.sourceText, quality: 'showcase' });
-  const legacy = path.join(dir, 'legacy.html');
-  fs.writeFileSync(legacy, renderExplainer(preparedBundle.document, { ...preparedBundle, preparedBundle }));
-  assert.equal(read(legacy).quality, 'showcase');
+  const legacy = writeLegacyShowcasePage(dir, frozen, 'request');
   const replacement = path.join(dir, 'replacement.json'), output = path.join(dir, 'patched.html');
   fs.writeFileSync(output, 'last good output');
   for (const [panelIndex, expectedPath, expectedInput] of [

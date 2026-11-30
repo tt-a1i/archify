@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { addVerifiedStepEdgeDeduplication, assertExplainerSourceBudget, parseValidatedExplainer, rebindPreparedBundle, replacementDiagnostic, validatePreparedTargets } from './prepare.mjs';
 import { parseExplainer } from './parse.mjs';
 import { resolveExplainerSources, validateRetainedExplainerCharts } from './sources.mjs';
-import { prepareExplainerDiagrams, retainedDiagramTextDiagnostics } from './diagrams.mjs';
+import { prepareExplainerDiagrams, retainedDiagramShowcaseDiagnostics } from './diagrams.mjs';
 import { computeExplainerRevision } from './revision.mjs';
 import { unpackPageBundle } from './page-bundle.mjs';
 import { throwDiagnosticError } from '../renderers/shared/diagnostics.mjs';
@@ -116,8 +116,17 @@ async function preparePanelPatchCandidate(options, replacementOverride) {
   if(JSON.stringify(expected)!==JSON.stringify(parsed.document)) fail('scope','The replacement changes content outside the selected panel.',replacementPath,panelId,'Replace only the target panel; preserve document metadata, sources and other panels.');
   const oldBlocks=new Map(oldParsed.document.panels[index].blocks.map(block=>[block.id,block]));
   const changed=parsed.document.panels[index].blocks.filter(block=>JSON.stringify(oldBlocks.get(block.id))!==JSON.stringify(block));
-  // Already verified immutable code excerpts remain usable after the original checkout disappears.
-  const changedCodeIds=new Set(changed.filter(block=>block.type==='code' && typeof previous.preparedSources?.sources?.[block.source]?.text !== 'string').map(block=>block.source));
+  // Already verified immutable code excerpts remain usable after the original checkout disappears,
+  // unless an explicit authored revision disagrees with a stale optional excerpt.
+  const authoredSourcesById = new Map((parsed.document.sources || []).map(source => [source.id, source]));
+  const reusableCodeExcerpt = sourceId => {
+    const retained = previous.preparedSources?.sources?.[sourceId];
+    if (typeof retained?.text !== 'string') return false;
+    const authored = authoredSourcesById.get(sourceId);
+    return !(typeof authored?.revision === 'string'
+      && authored.revision.toLowerCase() !== String(retained.revision || '').toLowerCase());
+  };
+  const changedCodeIds=new Set(changed.filter(block=>block.type==='code' && !reusableCodeExcerpt(block.source)).map(block=>block.source));
   const qualityChanged=selectedQuality !== previous.quality;
   const liveDraftMatches = matchesLiveDraft(draft.sourcePath, draft.sourceText);
   const oldDiagramBlocks = new Map();
@@ -197,12 +206,16 @@ async function preparePanelPatchCandidate(options, replacementOverride) {
         const context = { pointer, panelId: panel.id, sourceMap: parsed.sourceMap, sourcePath: common.sourcePath,
           ...(panelIndex !== index ? diagramOrigins.get(pointer) : {}),
           ...(block.source ? { external: { path: near(original?.path) || block.source, editable: false } } : {}) };
-        for (const entry of retainedDiagramTextDiagnostics(block, spec, context)) {
+        for (const entry of retainedDiagramShowcaseDiagnostics(block, spec, context)) {
           diagnostics.push(panelIndex === index ? replacementDiagnostic(entry, replacementSpan) : entry);
         }
       }
     }
-    if (diagnostics.length) throwDiagnosticError('Retained native diagrams contain malformed text.', diagnostics);
+    if (diagnostics.length) {
+      const message = diagnostics.some(entry => entry.code === 'explainer/diagram-schema')
+        ? 'Native diagram validation failed.' : 'Retained native diagrams contain malformed text.';
+      throwDiagnosticError(message, diagnostics);
+    }
   }
   newDiagrams.dependencies=newDiagrams.dependencies.map(entry=>{
     if(!reusedDiagramSources.has(entry.id)) return entry;
@@ -213,6 +226,29 @@ async function preparePanelPatchCandidate(options, replacementOverride) {
   const preparedSources={...previous.preparedSources,sources:{...previous.preparedSources.sources,...newSources.sources},assets:{...previous.preparedSources.assets,...newSources.assets},charts:{...previous.preparedSources.charts,...newSources.charts}};
   const preparedDiagrams={...previous.preparedDiagrams,diagrams:{...previous.preparedDiagrams.diagrams,...newDiagrams.diagrams}};
   const activeBlocks=parsed.document.panels.flatMap(panel=>panel.blocks);
+  const activeCodeIds=new Set(activeBlocks.filter(block=>block.type==='code').map(block=>block.source));
+  const droppedExcerptIds=new Set();
+  if (selectedQuality === 'showcase') {
+    for (const authored of parsed.document.sources || []) {
+      const retained = preparedSources.sources?.[authored.id];
+      if (!activeCodeIds.has(authored.id) && typeof retained?.text === 'string' && typeof authored.revision === 'string'
+          && authored.revision.toLowerCase() !== String(retained.revision || '').toLowerCase()) {
+        droppedExcerptIds.add(authored.id);
+        preparedSources.sources[authored.id] = Object.freeze({
+          id: authored.id, title: authored.title,
+          ...(authored.url ? { url: authored.url } : {}),
+          ...(authored.path ? { path: authored.path } : {}),
+          ...(authored.lines ? { lines: [...authored.lines] } : {}),
+          ...(authored.revision ? { revision: authored.revision } : {}),
+        });
+      }
+    }
+    if (droppedExcerptIds.size && Array.isArray(preparedSources.dependencies)) {
+      preparedSources.dependencies = preparedSources.dependencies.filter(
+        entry => !(entry.kind === 'repository' && droppedExcerptIds.has(entry.id)),
+      );
+    }
+  }
   const imageIds=new Set(activeBlocks.filter(block=>block.type==='image').map(block=>block.id));
   const diagramIds=new Set(activeBlocks.filter(block=>block.type==='diagram').map(block=>block.id));
   const dataChartIds=new Set(activeBlocks.filter(block=>block.type==='chart'&&block.data).map(block=>block.id));
@@ -225,7 +261,7 @@ async function preparePanelPatchCandidate(options, replacementOverride) {
   const newDependencies=[...(newSources.dependencies||[]),...(newDiagrams.dependencies||[])];
   const preparedIds=new Set(newDependencies.map(dependencyKey));
   const localDependency=(entry,baseDir)=>({...entry,...(entry.kind==='repository'||entry.inline||!entry.path?{}:{path:path.resolve(baseDir,entry.path)})});
-  const dependencies=[...(previous.dependencies||[]).filter(entry=>!preparedIds.has(dependencyKey(entry)) && (entry.kind!=='image'||imageIds.has(entry.id)) && (entry.kind!=='data'||dataChartIds.has(entry.id)) && (entry.kind!=='diagram-spec'||diagramIds.has(entry.id))).map(entry=>localDependency(entry,path.dirname(artifactPath))),
+  const dependencies=[...(previous.dependencies||[]).filter(entry=>!preparedIds.has(dependencyKey(entry)) && !(entry.kind==='repository'&&droppedExcerptIds.has(entry.id)) && (entry.kind!=='image'||imageIds.has(entry.id)) && (entry.kind!=='data'||dataChartIds.has(entry.id)) && (entry.kind!=='diagram-spec'||diagramIds.has(entry.id))).map(entry=>localDependency(entry,path.dirname(artifactPath))),
     ...newDependencies.map(entry=>localDependency(entry,common.baseDir))];
   // Old dependencies are embedded immutable bytes. Only newly prepared resources are reread/verified.
   const bundle=rebindPreparedBundle({...previous,sourcePath:common.sourcePath,baseDir:common.baseDir,preparedSources,preparedDiagrams,dependencies,quality:selectedQuality,writingMode:writingMode || previous.writingMode || 'warn'},parsed);

@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { withoutCardRepairs } from '../archify/renderers/shared/diagnostics.mjs';
 import { exportSvgArtifacts } from '../archify/renderers/shared/svg-export.mjs';
 
 const cli = fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url));
@@ -43,14 +44,170 @@ async function withOutput(run) {
   }
 }
 
-function exportCli(input, output, ...options) {
-  const result = spawnSync(process.execPath, [cli, 'export-svg', 'tree', input, output, ...options, '--json'], {
+function runCli(...args) {
+  const result = spawnSync(process.execPath, [cli, ...args, '--json'], {
     encoding: 'utf8', env: { ...process.env, ARCHIFY_UPDATE_CHECK_DISABLED: '1' },
   });
   assert.ifError(result.error);
   assert.ok(result.stdout, result.stderr);
   return { status: result.status, receipt: JSON.parse(result.stdout) };
 }
+
+function exportCli(input, output, ...options) {
+  return runCli('export-svg', 'tree', input, output, ...options);
+}
+
+test('export-svg and PR build keep repairs applicable to their Sequence SVGs', () => withOutput(({ dir, input, output }) => {
+  const detail = '保留完整的請求內容與稽核條件，供日後重新對帳並核對服務紀錄。';
+  const sequence = {
+    schema_version: 1, diagram_type: 'sequence',
+    meta: { title: 'Query details', output: 'query.html', column_fit: 'spread', quality_profile: 'showcase' },
+    participants: [
+      { id: 'api', type: 'backend', label: 'Résumé API', sublabel: detail },
+      { id: 'db', type: 'database', label: 'DB', sublabel: detail },
+    ],
+    messages: [{ id: 'request', label: 'Query', y: 190, from: 'api', to: 'db' }],
+  };
+  const manifest = path.join(dir, 'pack.json');
+  const packOutput = path.join(dir, 'pack');
+  fs.writeFileSync(manifest, JSON.stringify({
+    schema_version: 1, kind: 'pr-pack', title: 'Audit query',
+    summary: 'The API records a query with audit details.',
+    views: [{ id: 'flow', title: 'Audit query', type: 'sequence', input: path.basename(input), caption: 'API query and audit detail.' }],
+  }));
+  const writeSequence = () => fs.writeFileSync(input, JSON.stringify(sequence));
+  const overflowCode = 'sequence/participant-sublabel-overflow';
+  writeSequence();
+
+  const native = runCli('validate', 'sequence', input);
+  assert.equal(native.status, 1);
+  const [primary, sibling] = native.receipt.diagnostics.filter(({ code }) => code === overflowCode);
+  assert.equal(primary.evidence.verifiedRepair.kind, 'optional-card-backed-sublabel');
+  assert.equal(sibling.evidence.verifiedRepairAt, primary.subject.path);
+
+  const surfaces = [
+    { args: ['export-svg', 'sequence', input, output, '--theme', 'light'], svg: `${output}.svg` },
+    { args: ['pr', 'build', manifest, '--out-dir', packOutput], svg: path.join(packOutput, 'views/flow-light.svg') },
+  ];
+  for (const { args } of surfaces) {
+    const { status, receipt } = runCli(...args);
+    assert.equal(status, 1, JSON.stringify(receipt));
+    const overflows = receipt.diagnostics.filter(({ code }) => code === overflowCode);
+    assert.deepEqual(overflows.map(({ subject }) => subject.path), ['/participants/0/sublabel', '/participants/1/sublabel']);
+    for (const { subject, evidence, supportedFixes } of overflows) {
+      assert.equal(subject.input, input);
+      for (const field of ['verifiedRepair', 'verifiedRepairAt', 'verifiedRepairIndex']) {
+        assert.equal(evidence[field], undefined);
+      }
+      assert.doesNotMatch(supportedFixes.join(' '), /\bcards?\b|verifiedRepair/u);
+      assert.ok(supportedFixes.includes('shorten the participant sublabel while preserving its role or protocol'));
+    }
+  }
+
+  sequence.cards = 'oops';
+  writeSequence();
+  for (const { args } of surfaces) {
+    const { status, receipt } = runCli(...args);
+    assert.equal(status, 1, JSON.stringify(receipt));
+    const [issue] = receipt.diagnostics;
+    assert.equal(issue.code, 'schema/type');
+    assert.equal(issue.subject.input, input);
+    assert.equal(issue.subject.path, '/cards');
+    assert.deepEqual(issue.supportedFixes, ['use "array" at /cards']);
+  }
+
+  delete sequence.cards;
+  for (const participant of sequence.participants) participant.sublabel = 'Audit details';
+  writeSequence();
+  for (const { args, svg } of surfaces) {
+    const { status, receipt } = runCli(...args);
+    assert.equal(status, 0, JSON.stringify(receipt));
+    assert.match(fs.readFileSync(svg, 'utf8'), /Audit details/u);
+  }
+}));
+
+test('export-svg preserves schema advice that names a property containing card wording', () => withOutput(({ input, output }) => {
+  const tree = JSON.parse(source);
+  tree['in a card'] = true;
+  fs.writeFileSync(input, JSON.stringify(tree));
+  const { status, receipt } = exportCli(input, output);
+  assert.equal(status, 1, JSON.stringify(receipt));
+  const issue = receipt.diagnostics.find(({ code }) => code === 'schema/additionalProperties');
+  assert.deepEqual(issue?.supportedFixes, ['remove unsupported property "in a card"']);
+
+  const translated = JSON.parse(source);
+  translated.meta.translations = { 'bad or in a card': 123 };
+  fs.writeFileSync(input, JSON.stringify(translated));
+  const schemaSummary = exportCli(input, output);
+  assert.equal(schemaSummary.status, 1);
+  assert.match(schemaSummary.receipt.error, /\/meta\/translations\/bad or in a card must be string/u);
+}));
+
+test('export-svg preserves Lifecycle wording and condition advice when it removes the card alternative', () => withOutput(({ input, output }) => {
+  const condition = 'Only proceed when the request is confirmed and the worker owns the active lease. ';
+  const lifecycle = {
+    schema_version: 3, diagram_type: 'lifecycle',
+    meta: { title: 'Transition note diagnostics', output: 'lifecycle.html', quality_profile: 'showcase' },
+    mainPath: ['ready', 'done'],
+    states: [{ id: 'ready', type: 'start', label: 'Ready' }, { id: 'done', type: 'success', label: 'Done' }],
+    transitions: [{ from: 'ready', to: 'done', label: 'go', note: condition.repeat(5) }],
+  };
+  fs.writeFileSync(input, JSON.stringify(lifecycle));
+  const native = runCli('validate', 'lifecycle', input);
+  const nativeIssue = native.receipt.diagnostics.find(({ code }) => code === 'lifecycle/too-wide');
+  assert.match(nativeIssue.supportedFixes.join(' '), /\bcard\b/u);
+
+  const { status, receipt } = runCli('export-svg', 'lifecycle', input, output);
+  assert.equal(status, 1, JSON.stringify(receipt));
+  const issue = receipt.diagnostics.find(({ code }) => code === 'lifecycle/too-wide');
+  assert.ok(issue, JSON.stringify(receipt));
+  const combined = issue.supportedFixes.join(' ');
+  assert.match(combined, /preserve every condition/iu);
+  assert.match(combined, /shorten wording/iu);
+  assert.doesNotMatch(combined, /\bcards?\b/iu);
+}));
+
+test('SVG repair filtering treats quoted operands and pointer tails as literal text', () => {
+  const pointerFix = 'rename the field at /meta/translations/in a card';
+  const quotedFix = 'review node "open; in a card"';
+  const [issue] = withoutCardRepairs([{
+    code: 'workflow/label-overflow',
+    message: 'Relationship 0 connects type "order_service" to itself — describe the self-reference as a member type or in a card.',
+    supportedFixes: [
+      pointerFix, quotedFix + '; move secondary detail into a card.',
+      'If secondary detail belongs in a card, apply the suggested edit.',
+    ],
+  }], 'the exported SVG');
+  assert.equal(issue.message, 'Relationship 0 connects type "order_service" to itself — describe the self-reference as a member type.');
+  assert.deepEqual(issue.supportedFixes, [pointerFix, quotedFix + '.']);
+});
+
+test('export-svg removes card-only remedies from Class and Sequence self-reference error messages', () => withOutput(({ input, output }) => {
+  const payments = JSON.parse(fs.readFileSync(new URL('../archify/examples/payments.class.json', import.meta.url), 'utf8'));
+  payments.relationships.push({ id: 'self', from: 'order_service', to: 'order_service', kind: 'association' });
+  fs.writeFileSync(input, JSON.stringify(payments));
+  const { status, receipt } = runCli('export-svg', 'class', input, output);
+  assert.equal(status, 1, JSON.stringify(receipt));
+  assert.match(receipt.error, /as a member type/u);
+  assert.doesNotMatch(receipt.error, /\bcards?\b/iu);
+  assert.match(receipt.diagnostics[0].message, /as a member type/u);
+  assert.doesNotMatch(receipt.diagnostics[0].message, /\bcards?\b/iu);
+  assert.deepEqual(receipt.diagnostics[0].supportedFixes, []);
+
+  const sequence = {
+    schema_version: 1, diagram_type: 'sequence',
+    meta: { title: 'Self message', output: 'self.html' },
+    participants: [{ id: 'api', type: 'backend', label: 'API' }, { id: 'db', type: 'database', label: 'DB' }],
+    messages: [{ id: 'loop', label: 'Validate', y: 180, from: 'api', to: 'api' }],
+  };
+  fs.writeFileSync(input, JSON.stringify(sequence));
+  const seqExport = runCli('export-svg', 'sequence', input, output);
+  assert.equal(seqExport.status, 1, JSON.stringify(seqExport.receipt));
+  assert.match(seqExport.receipt.error, /note on a real message/u);
+  assert.match(seqExport.receipt.error, /do not invent a participant/iu);
+  assert.doesNotMatch(seqExport.receipt.error, /\bcards?\b/iu);
+  assert.doesNotMatch(seqExport.receipt.diagnostics[0].message, /\bcards?\b/iu);
+}));
 
 function assertOutputError(result, code) {
   assert.equal(result.status, 1, JSON.stringify(result.receipt));

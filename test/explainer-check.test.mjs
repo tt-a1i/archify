@@ -13,15 +13,15 @@ import {prepareExplainer} from '../archify/explainer/prepare.mjs';
 import {renderExplainer} from '../archify/explainer/render.mjs';
 const hash=text=>createHash('sha256').update(text).digest('hex');
 const json=value=>JSON.stringify(value).replace(/[<>&]/g,c=>`\\u${c.charCodeAt(0).toString(16).padStart(4,'0')}`);
-function fixture({children={},dependencies=[],asset,quality=Object.keys(children).length?'showcase':'standard'}={}) {
- const document={schema_version:1,diagram_type:'explainer',meta:{id:'case',title:'Case'},answer:{summary:'Answer'},panels:[{id:'question',title:'Why?',blocks:[{id:'explanation',type:'prose',text:'Explanation'},...Object.keys(children).map(id=>({id,type:'diagram'}))]}],sources:[]};
+function fixture({children={},dependencies=[],asset,quality=Object.keys(children).length?'showcase':'standard',sources=[],excerpts={}}={}) {
+ const document={schema_version:1,diagram_type:'explainer',meta:{id:'case',title:'Case'},answer:{summary:'Answer'},panels:[{id:'question',title:'Why?',blocks:[{id:'explanation',type:'prose',text:'Explanation'},...Object.keys(children).map(id=>({id,type:'diagram'}))]}],sources};
  const source={text:JSON.stringify(document)};
  const manifest={version:1,artifactId:'case',revision:hash(source.text),sourceSha256:hash(source.text),documentSha256:hash(JSON.stringify(document)),dependencies,children:Object.fromEntries(Object.entries(children).map(([id,c])=>[id,{sha256:c.sha256,bytes:c.bytes}])),assets:asset?{image:asset}:{},sources:{}};
- const bundle={schemaVersion:1,kind:'archify-explainer-prepared',document,sourceText:source.text,source:{sha256:hash(source.text),bytes:Buffer.byteLength(source.text)},dependencies,preparedSources:{sources:{}},preparedDiagrams:{diagrams:children},quality};bundle.digest=hash(JSON.stringify(bundle));
+ const bundle={schemaVersion:1,kind:'archify-explainer-prepared',document,sourceText:source.text,source:{sha256:hash(source.text),bytes:Buffer.byteLength(source.text)},dependencies,preparedSources:{sources:excerpts},preparedDiagrams:{diagrams:children},quality};bundle.digest=hash(JSON.stringify(bundle));
  manifest.revision=computeExplainerRevision(bundle);
  delete manifest.dependencies;
  const payloads={'archify-explainer-prepared':bundle,'explainer-manifest':manifest};
- return `<!doctype html><html data-archify-artifact="explainer" data-revision="${manifest.revision}"><head><title>Case</title></head><body><main id="question"><p id="explanation">Explanation</p>${Object.keys(children).map(id=>`<div id="${id}">Diagram preview</div>`).join('')}${asset?`<img alt="contained" src="data:${asset.mime};base64,${dependencies[0].contentBase64}">`:''}</main>${Object.entries(payloads).map(([id,p])=>`<script id="${id}" type="application/json">${json(p)}</script>`).join('')}</body></html>`;
+ return `<!doctype html><html data-archify-artifact="explainer" data-revision="${manifest.revision}"><head><title>Case</title></head><body><main id="question"><p id="explanation">Explanation</p>${Object.keys(children).map(id=>`<div id="${id}">Diagram preview</div>`).join('')}${asset?`<img alt="contained" src="data:${asset.mime};base64,${dependencies[0].contentBase64}">`:''}</main>${sources.map(({id,title})=>`<p id="source-${id}">${title}</p>`).join('')}${Object.entries(payloads).map(([id,p])=>`<script id="${id}" type="application/json">${json(p)}</script>`).join('')}</body></html>`;
 }
 test('zero native diagrams is a valid explainer family and CLI check dispatch',()=>{
  const html=fixture();assert.equal(checkExplainerHtml(html).ok,true);
@@ -111,6 +111,109 @@ test('immutable source, children and resource byte bindings fail on corruption',
  assert.equal(checkExplainerHtml(fixture({dependencies:[dep],asset:{sha256:dep.sha256,bytes:dep.bytes,mime:'image/png'}})).ok,true);
  const corrupted=fixture({dependencies:[{...dep,sha256:'0'.repeat(64)}]});assert.ok(checkExplainerHtml(corrupted).diagnostics.some(d=>d.code==='explainer/dependency-hash'));
  const changed=fixture().replace('\"sourceText\":','\"sourceText\":\"changed\",\"originalIgnored\":');assert.ok(checkExplainerHtml(changed).diagnostics.some(d=>d.code==='explainer/source-hash'));
+});
+
+test('Showcase checks the authored revision of every frozen source excerpt', () => {
+  const revision = 'ab'.repeat(20);
+  const text = 'return fresh;';
+  const identity = { revision, sha256: hash(text), bytes: Buffer.byteLength(text) };
+  const source = { id: 'cache', title: 'Cache lookup', path: 'cache.js', lines: [1, 1] };
+  const excerpt = { ...source, ...identity, text };
+  const dependencies = [{ kind: 'repository', id: source.id, path: source.path, ...identity,
+    contentBase64: Buffer.from(text).toString('base64') }];
+  const check = (authoredRevision, quality) => checkExplainerHtml(fixture({
+    quality, dependencies, excerpts: { cache: excerpt },
+    sources: [{ id: 'other', title: 'Plain citation' }, { ...source, revision: authoredRevision }],
+  }));
+
+  const mismatch = check('cd'.repeat(20), 'showcase');
+  assert.equal(mismatch.ok, false);
+  assert.deepEqual(mismatch.diagnostics.map(({ code, subject }) => [code, subject.component, subject.id]),
+    [['explainer/source-revision', 'source', 'source-cache']]);
+  assert.equal(check(revision.toUpperCase(), 'showcase').ok, true);
+  assert.equal(check('cd'.repeat(20), 'standard').ok, true);
+});
+
+test('Showcase retains an older citation and pins the footer to the frozen excerpt', async () => {
+  const repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-explainer-citation-'));
+  const localGitVars = (spawnSync('git', ['rev-parse', '--local-env-vars'], { encoding: 'utf8' }).stdout || '')
+    .split(/\r?\n/).filter(Boolean);
+  const isolatedKeys = [...new Set([
+    ...localGitVars,
+    'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR',
+    'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+    'GIT_PREFIX', 'GIT_SUPER_PREFIX', 'GIT_NAMESPACE',
+    'GIT_CONFIG_COUNT', 'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM',
+  ])];
+  const previousGitEnv = Object.fromEntries(isolatedKeys.map(key => [key, process.env[key]]));
+  for (const key of isolatedKeys) delete process.env[key];
+  process.env.GIT_CONFIG_GLOBAL = '/dev/null';
+  process.env.GIT_CONFIG_SYSTEM = '/dev/null';
+  try {
+    const env = {
+      ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null',
+      GIT_AUTHOR_NAME: 'Explainer Test', GIT_AUTHOR_EMAIL: 'explainer@example.test', GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z',
+      GIT_COMMITTER_NAME: 'Explainer Test', GIT_COMMITTER_EMAIL: 'explainer@example.test', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z',
+    };
+    const git = (...args) => {
+      const result = spawnSync('git', ['-C', repoRoot, ...args], { encoding: 'utf8', env });
+      assert.ifError(result.error);
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout.trim();
+    };
+    git('init');
+    git('remote', 'add', 'origin', 'https://github.com/example/explainer-citation.git');
+    const file = 'cache.js';
+    const oldText = 'export const result = "cached";';
+    const headText = 'export const result = "fresh";';
+    fs.writeFileSync(path.join(repoRoot, file), oldText + '\n');
+    git('add', file);
+    const olderRevision = git('commit-tree', git('write-tree'), '-m', 'Cached result');
+    fs.writeFileSync(path.join(repoRoot, file), headText + '\n');
+    git('add', file);
+    const headRevision = git('commit-tree', git('write-tree'), '-p', olderRevision, '-m', 'Fresh result');
+    git('update-ref', 'HEAD', headRevision);
+
+    const source = { id: 'cache', title: 'Cache lookup', path: file, lines: [1, 1] };
+    const currentSource = { ...source, id: 'current', title: 'Current lookup', revision: headRevision };
+    const prepare = (quality, revision, includeExcerpt = false) => prepareExplainer(JSON.stringify({
+      schema_version: 1, diagram_type: 'explainer', meta: { id: 'case', title: 'Cache lookup', locale: 'en' },
+      answer: { summary: 'The cache lookup returns the current result.' },
+      panels: [{ id: 'runtime', title: 'Runtime', blocks: [
+        { id: 'contract', type: 'prose', text: 'Read the [previous cache lookup](source:cache).' },
+        ...(includeExcerpt ? [{ id: 'excerpt', type: 'code', source: currentSource.id }] : []),
+      ] }],
+      sources: [{ ...source, revision }, ...(includeExcerpt ? [currentSource] : [])],
+    }), { inputPath: path.join(repoRoot, 'case.explainer.json'), repoRoot, quality });
+    const render = bundle => renderExplainer(bundle.document, { ...bundle, preparedBundle: bundle });
+
+    const showcase = await prepare('showcase', olderRevision);
+    assert.deepEqual(showcase.preparedSources.sources.cache, { ...source, revision: olderRevision });
+    assert.deepEqual(showcase.dependencies, []);
+    const plainHtml = render(showcase);
+    assert.equal(checkExplainerHtml(plainHtml).ok, true);
+    assert.doesNotMatch(plainHtml, /code pinned to/u);
+
+    const mixedCitations = await prepare('showcase', olderRevision, true);
+    const mixedHtml = render(mixedCitations);
+    assert.equal(mixedCitations.preparedSources.sources.current.text, headText);
+    assert.equal(checkExplainerHtml(mixedHtml).ok, true);
+    assert.ok(mixedHtml.includes('code pinned to ' + headRevision.slice(0, 7)));
+    assert.ok(!mixedHtml.includes('code pinned to ' + olderRevision.slice(0, 7)));
+
+    for (const [quality, revision] of [['standard', olderRevision], ['showcase', headRevision.toUpperCase()]]) {
+      const prepared = await prepare(quality, revision);
+      assert.equal(prepared.preparedSources.sources.cache.revision, headRevision);
+      assert.equal(prepared.preparedSources.sources.cache.text, headText);
+      assert.equal(prepared.dependencies.length, 1);
+    }
+  } finally {
+    for (const [key, value] of Object.entries(previousGitEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    fs.rmSync(repoRoot, { recursive: true, force: true });
+  }
 });
 test('rendered Explainer images must each match their own compact manifest entry', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'explainer-image-ownership-'));

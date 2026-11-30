@@ -1,6 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {parseExplainer} from '../archify/explainer/parse.mjs';
 import {validateExplainer} from '../archify/explainer/validate.mjs';
 import {prepareExplainer} from '../archify/explainer/prepare.mjs';
@@ -10,6 +12,7 @@ import {applyRepairChanges} from '../archify/renderers/shared/reference-repair.m
 import {collectExplanations} from '../archify/renderers/shared/cli.mjs';
 import {NODE_COLLECTIONS} from '../archify/renderers/shared/node-collections.mjs';
 import {verifyRepositoryEvidence} from '../archify/renderers/shared/repository-evidence.mjs';
+import {createScratchDirectory} from './helpers/scratch-directory.mjs';
 
 const base=()=>({schema_version:1,diagram_type:'explainer',meta:{id:'artifact',title:'Cache explanation'},answer:{summary:'Read the cache first.'},panels:[{id:'reasoning',title:'Why does it work?',blocks:[{id:'claim',type:'prose',text:'A cache stores a temporary copy.'}]}],sources:[{id:'evidence',title:'Stated facts'}]});
 const blocks=document=>document.panels[0].blocks;
@@ -201,6 +204,33 @@ test('inline schema diagnostics use authored positions for the spec root and its
     .find(item => item.code === 'explainer/native-schema/required');
   assert.equal(root.subject.path, prefix);
   assert.equal(root.subject.line, parsed.sourceMap[prefix].line);
+});
+
+test('Showcase validates external native metadata before replacing the output path', async () => {
+  const dir = createScratchDirectory(path.join(os.tmpdir(), 'explainer-external-schema-'));
+  const inputPath = path.join(dir, 'page.explainer.json');
+  const external = path.join(dir, 'team.tree.json');
+  const document = base();
+  blocks(document).push({ id: 'team', type: 'diagram', diagramType: 'tree', source: 'team.tree.json' });
+  const tree = { schema_version: 1, diagram_type: 'tree', meta: { title: 'Team', output: 123 },
+    nodes: [{ id: 'lead', label: 'Lead' }] };
+  fs.writeFileSync(external, JSON.stringify(tree));
+
+  const prepare = quality => prepareExplainer(JSON.stringify(document, null, 2), { inputPath, quality });
+  await assert.rejects(prepare('showcase'), error => {
+    const [issue] = error.archifyDiagnostics;
+    assert.equal(issue.code, 'explainer/diagram-schema');
+    assert.equal(issue.subject.input, external);
+    assert.equal(issue.subject.path, '/meta/output');
+    assert.equal(issue.evidence.origin.input, inputPath);
+    assert.equal(issue.evidence.origin.path, '/panels/0/blocks/1/source');
+    return true;
+  });
+
+  assert.ok((await prepare('standard')).preparedDiagrams.diagrams.team);
+  tree.meta.output = 'team.html';
+  fs.writeFileSync(external, JSON.stringify(tree));
+  assert.ok((await prepare('showcase')).preparedDiagrams.diagrams.team);
 });
 
 test('writing warnings are configurable and literal code is excluded from prose rules',()=>{

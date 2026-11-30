@@ -14,6 +14,7 @@ import {
   renderArchitectureDeltaHtml,
   validateArchitectureDeltaHtml,
 } from '../archify/delta/architecture-delta.mjs';
+import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
@@ -1081,6 +1082,62 @@ test('compare validates raw snapshots before canonicalization can discard invali
   assert.equal(receipt.diagnostics[0].subject.side, 'base');
   assert.equal(receipt.diagnostics[0].subject.path, '/');
   assert.equal(receipt.diagnostics[0].evidence.additionalProperty, 'unknown_top_level_fact');
+});
+
+test('compare returns the complete verified repair bundle for either authored snapshot', () => {
+  const diagram = {
+    schema_version: 1, diagram_type: 'architecture',
+    meta: { title: 'Order intake', output: 'intake.html', viewBox: [620, 420] },
+    components: [
+      { id: 'client', type: 'frontend', label: 'Client', pos: [70, 75], size: [120, 64] },
+      { id: 'orders', type: 'backend', label: 'Orders', pos: [350, 75], size: [120, 64] },
+      { id: 'audit', type: 'backend', label: 'Audit', pos: [350, 240], size: [120, 64] },
+    ],
+    connections: [
+      { id: 'order', from: 'client', to: 'orders', label: 'Submit' },
+      { id: 'record', from: 'client', to: 'audit', label: 'Record' },
+    ],
+    boundaries: [{ kind: 'region', label: 'Audit region', wraps: ['audit'] }],
+  };
+  const valid = path.join(tmp, 'repair-control.json');
+  fs.writeFileSync(valid, JSON.stringify(diagram));
+  const broken = structuredClone(diagram);
+  broken.boundaries[0].wraps[0] = 'auidt';
+  broken.connections[0].to = 'ordres';
+  const expectedPaths = ['/boundaries/0/wraps/0', '/connections/0/to'];
+
+  for (const side of ['base', 'head']) {
+    const caseRoot = fs.mkdtempSync(path.join(tmp, 'reference-repair-'));
+    const input = path.join(caseRoot, 'broken.json');
+    const output = path.join(caseRoot, 'review.html');
+    const receiptPath = path.join(caseRoot, 'review.receipt.json');
+    fs.writeFileSync(input, JSON.stringify(broken));
+    const snapshots = side === 'base' ? [input, valid] : [valid, input];
+    const args = ['compare', 'architecture', ...snapshots, output, '--json'];
+    const failure = run(args);
+    assert.equal(failure.status, 1, failure.stdout + failure.stderr);
+    const { diagnostics } = JSON.parse(failure.stdout);
+    assert.deepEqual(diagnostics.map(({ subject }) => subject.path), expectedPaths);
+    for (const { subject } of diagnostics) {
+      assert.equal(subject.side, side);
+      assert.equal(subject.input, input);
+    }
+    const [sibling, primary] = diagnostics;
+    const repair = primary.evidence.verifiedRepair;
+    assert.equal(repair.kind, 'optional-reference-bundle');
+    assert.equal(sibling.evidence.verifiedRepairAt, primary.subject.path);
+    assert.deepEqual(repair.changes.map(({ path }) => path).sort(), expectedPaths);
+    assert.equal(fs.existsSync(output), false);
+    assert.equal(fs.existsSync(receiptPath), false);
+
+    const repaired = read(input);
+    applyRepairChanges(repaired, repair.changes);
+    fs.writeFileSync(input, JSON.stringify(repaired));
+    const retry = run(args);
+    assert.equal(retry.status, 0, retry.stdout + retry.stderr);
+    assert.equal(read(receiptPath).ok, true);
+    assert.ok(fs.existsSync(output));
+  }
 });
 
 test('compare rejects either unsupported target before staging a trusted pair', () => {

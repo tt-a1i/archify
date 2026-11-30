@@ -701,10 +701,22 @@ function authoredDiagnostic(context, entry, reason) {
     subject: target, evidence, supportedFixes: supportedFixes?.length ? supportedFixes : ['Repair the native diagnostic and render again.'] };
 }
 
-export function retainedDiagramTextDiagnostics(block, spec, context) {
+function retainedDiagramTextDiagnostics(block, spec, context) {
   const { diagramType, id } = block;
   return malformedTextDiagnostics(spec, 'source/malformed-text', path => ({ diagramType, path }))
     .map(entry => authoredDiagnostic({ ...context, diagramType, id, original: spec }, entry, 'diagram-render'));
+}
+
+export function retainedDiagramShowcaseDiagnostics(block, spec, context) {
+  const textDiagnostics = retainedDiagramTextDiagnostics(block, spec, context);
+  try {
+    validateSchema(block.diagramType, spec);
+  } catch (error) {
+    const entries = error.archifyDiagnostics || error.diagnostics || [{ message: String(error.message || error) }];
+    const nativeContext = { ...context, diagramType: block.diagramType, id: block.id, original: spec };
+    return [...entries.map(entry => authoredDiagnostic(nativeContext, entry, 'diagram-schema')), ...textDiagnostics];
+  }
+  return textDiagnostics;
 }
 
 function rethrowNative(error, context, reason) {
@@ -1026,10 +1038,10 @@ export async function prepareExplainerDiagrams(document, {
     const external = externalPath ? { path: externalPath, editable: true } : retained;
     const inline = !external;
     const shorthand = shorthandFor(block.spec, originalText);
-    if (inline) {
+    if (inline || quality === 'showcase') {
       // Report authored schema errors before render-time metadata overrides.
       try { validateSchema(block.diagramType, original); } catch (error) {
-        rethrowNative(error, { ...specContext, original, shorthand }, 'diagram-schema');
+        rethrowNative(error, { ...specContext, blockContext, original, external, shorthand }, 'diagram-schema');
       }
     }
     const dependency = { kind: 'diagram-spec', id: block.id, ...(externalPath ? { path: externalPath, relativePath: block.source } : { inline: true }), ...freezeBytes(originalBytes) };

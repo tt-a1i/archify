@@ -234,6 +234,17 @@ export function checkExplainerHtml(html, {
       issue('asset-content',`Rendered image bytes differ from the frozen asset: ${id}.`,'Render the frozen data URL without replacing its bytes.');
     }
   }
+  const profile=bundle?.quality || document?.meta?.quality_profile || 'standard';
+  if (profile === 'showcase' && Array.isArray(document?.sources)) {
+    for (const authored of document.sources) {
+      const excerpt = bundle?.preparedSources?.sources?.[authored?.id];
+      if (typeof excerpt?.text === 'string' && typeof authored?.revision === 'string'
+          && authored.revision.toLowerCase() !== String(excerpt.revision || '').toLowerCase()) {
+        issue('source-revision', `The frozen excerpt for ${authored.id} differs from its authored revision.`,
+          'Prepare the draft against the cited commit or retain the original citation without an excerpt.', ids.get(`source-${authored.id}`), 'source');
+      }
+    }
+  }
   for (const [id,src] of Object.entries(bundle?.preparedSources?.sources || {})) if (typeof src.text==='string') {
     const dep=(dependencies || []).find(d=>d.kind==='repository' && d.id===id);
     if (!dep || dep.sha256!==src.sha256 || dep.bytes!==src.bytes || !/^[0-9a-f]{40}$/.test(src.revision || '') || dep.revision!==src.revision) issue('source-binding',`Code excerpt is missing pinned frozen bytes: ${id}.`,'Resolve the repository source against a full Git commit before rendering.');
@@ -263,14 +274,13 @@ export function checkExplainerHtml(html, {
       const incomplete = completeNative && receipt?.composition?.profile === 'showcase'
         && (issues?.length !== 0 || metrics?.desktopReadabilityIssues !== 0 || metrics?.viewportHeightIssues !== 0);
       if (!receipt?.ok || receipt.artifact?.sha256 !== child.sha256
-        || receipt.composition?.profile !== (bundle?.quality || document?.meta?.quality_profile || 'standard') || incomplete) {
+        || receipt.composition?.profile !== profile || incomplete) {
         issue('native-check', `Native diagram failed its existing composition checks: ${id}.`,
           'Fix the nested diagram using the native checker diagnostics.', ids.get(id), 'diagram');
       }
     }
   }
   add('explainer_native_diagrams',before,childReceipts.map(({id,receipt})=>`${id}: ${receipt?.ok ? 'pass':'fail'}`));
-  const profile=bundle?.quality || document?.meta?.quality_profile || 'standard';
   if (profile === 'showcase') {
     before = diagnostics.length;
     for (const e of elements) {

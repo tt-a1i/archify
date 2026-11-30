@@ -2913,7 +2913,7 @@ function exitFrom(result) {
   process.exit(result.status ?? 1);
 }
 
-function reportCompareFailure({ json, stage, error, code = 'delta/internal', details = {}, status = 1 }) {
+function reportCompareFailure({ json, stage, error, code = 'delta/internal', details = {}, status = 1, diagnostics }) {
   const receipt = {
     schemaVersion: 1,
     ok: false,
@@ -2921,7 +2921,7 @@ function reportCompareFailure({ json, stage, error, code = 'delta/internal', det
     type: 'architecture',
     stage,
     error,
-    diagnostics: [{
+    diagnostics: diagnostics?.length ? diagnostics : [{
       code,
       severity: 'error',
       message: error,
@@ -4156,45 +4156,29 @@ async function commandCompare(args) {
         return;
       }
     }
-    try {
-      renderValidatedArchitecture(
-        rawBaseInput,
-        rawBaseCandidate,
-        qualityArgs.quality,
-        repoArgs.repoRoot,
-        captureCompareStagingFile,
-      );
-    } catch (error) {
-      const diagnosticEntry = error.diagnostics?.[0];
-      reportCompareFailure({
-        json: options.json,
-        stage: error.compareStage || 'validate',
-        error: `Base snapshot failed validation: ${error.message}`,
-        code: diagnosticEntry?.code || 'delta/base-validation',
-        details: { side: 'base', ...(diagnosticEntry?.subject?.path ? { path: diagnosticEntry.subject.path } : {}), ...(diagnosticEntry?.evidence || {}), supportedFixes: diagnosticEntry?.supportedFixes || [] },
-        status: error.compareStatus || 1,
-      });
-      return;
-    }
-    try {
-      renderValidatedArchitecture(
-        rawHeadInput,
-        rawHeadCandidate,
-        qualityArgs.quality,
-        repoArgs.repoRoot,
-        captureCompareStagingFile,
-      );
-    } catch (error) {
-      const diagnosticEntry = error.diagnostics?.[0];
-      reportCompareFailure({
-        json: options.json,
-        stage: error.compareStage || 'validate',
-        error: `Head snapshot failed validation: ${error.message}`,
-        code: diagnosticEntry?.code || 'delta/head-validation',
-        details: { side: 'head', ...(diagnosticEntry?.subject?.path ? { path: diagnosticEntry.subject.path } : {}), ...(diagnosticEntry?.evidence || {}), supportedFixes: diagnosticEntry?.supportedFixes || [] },
-        status: error.compareStatus || 1,
-      });
-      return;
+    for (const { side, input, frozenInput, candidate } of [
+      { side: 'base', input: basePath, frozenInput: rawBaseInput, candidate: rawBaseCandidate },
+      { side: 'head', input: headPath, frozenInput: rawHeadInput, candidate: rawHeadCandidate },
+    ]) {
+      try {
+        renderValidatedArchitecture(frozenInput, candidate, qualityArgs.quality, repoArgs.repoRoot, captureCompareStagingFile);
+      } catch (error) {
+        // The frozen snapshot has the same pointers as the authored input.
+        // Preserve the entire array so repair links still reach the primary diagnostic.
+        const diagnostics = error.diagnostics?.map(entry => ({
+          ...entry, subject: { ...entry.subject, side, input },
+        }));
+        reportCompareFailure({
+          json: options.json,
+          stage: error.compareStage || 'validate',
+          error: `${side === 'base' ? 'Base' : 'Head'} snapshot failed validation: ${error.message}`,
+          code: `delta/${side}-validation`,
+          details: { side },
+          diagnostics,
+          status: error.compareStatus || 1,
+        });
+        return;
+      }
     }
 
     // Validation must see the exact authored inputs. Only after both sides
@@ -5553,11 +5537,13 @@ async function commandPatch(rawArgs) {
   let temporary;
   try {
     const checked = runNode([path.join(skillRoot,'scripts/check-render-output.mjs'),path.resolve(artifact)], {stdio:'pipe',maxBuffer:artifactCheckMaxBuffer()});
-    if(checked.status !== 0) {
-      let receipt; try { receipt=JSON.parse(checked.stdout); } catch {}
-      throw Object.assign(new Error('The original explainer artifact failed validation.'), {archifyDiagnostics:receipt?.diagnostics || [{code:'explainer/patch-artifact',severity:'error',message:'The original explainer artifact failed validation.',subject:{input:path.resolve(artifact),line:1,component:'document'},evidence:{reason:'invalid-original-artifact',example:'Use an unchanged formal explainer artifact.'},supportedFixes:['Rebuild the original artifact.']}]});
+    let originalCheck; try { originalCheck=JSON.parse(checked.stdout); } catch {}
+    const originalErrors = (originalCheck?.diagnostics || []).filter(entry => entry?.severity === 'error');
+    const recoverableLegacySourceRevision = checked.status !== 0 && Boolean(originalCheck?.artifact)
+      && originalErrors.length > 0 && originalErrors.every(entry => entry.code === 'explainer/source-revision');
+    if((checked.status !== 0 && !recoverableLegacySourceRevision) || !originalCheck) {
+      throw Object.assign(new Error('The original explainer artifact failed validation.'), {archifyDiagnostics:originalCheck?.diagnostics || [{code:'explainer/patch-artifact',severity:'error',message:'The original explainer artifact failed validation.',subject:{input:path.resolve(artifact),line:1,component:'document'},evidence:{reason:'invalid-original-artifact',example:'Use an unchanged formal explainer artifact.'},supportedFixes:['Rebuild the original artifact.']}]});
     }
-    const originalCheck=JSON.parse(checked.stdout);
     const { preparePanelPatch } = await import('../explainer/patch.mjs');
     const prepared = await preparePanelPatch({artifactPath:path.resolve(artifact),panelId,replacementPath:path.resolve(replacement),repoRoot:repoArgs.repoRoot,quality:qualityArgs.quality,writingMode:writingArgs.writingMode,expectedArtifact:originalCheck.artifact});
     const { resolveOutputPath } = await import('../renderers/shared/output-path.mjs');

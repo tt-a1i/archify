@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { withoutCardMessage, withoutCardRepairs } from '../renderers/shared/diagnostics.mjs';
 import { publishOutputAtomically } from '../renderers/shared/cli.mjs';
 import { SvgExportError, exportOutputPaths, exportSvgArtifacts, renderDiagramHtml, themesFor } from '../renderers/shared/svg-export.mjs';
 import { loadViewerStyles } from '../renderers/shared/svg-bake.mjs';
@@ -14,12 +15,17 @@ function optionFailure(code, message, supportedFixes) {
   return new PrPackError(message, { code, stage: 'arguments', diagnostics: [packDiagnostic({ code, message, supportedFixes })] });
 }
 
-function exportFailure(error, view) {
+function exportFailure(error, view, snapshotPath) {
   if (error instanceof PrPackError) return error;
   if (!(error instanceof SvgExportError)) throw error;
-  const diagnostics = (error.diagnostics.length ? error.diagnostics : [packDiagnostic({ code: error.code || 'render/failed', message: error.message })])
-    .map((entry) => ({ ...entry, subject: { view: view.id, input: view.inputPath, ...(entry.subject || {}) } }));
-  return new PrPackError(`View "${view.id}": ${error.message}`, { code: diagnostics[0].code, stage: error.stage === 'arguments' ? 'views' : error.stage, diagnostics });
+  const entries = error.diagnostics.length
+    ? error.diagnostics : [packDiagnostic({ code: error.code || 'render/failed', message: error.message })];
+  const diagnostics = withoutCardRepairs(entries, 'the PR diagram SVG').map(entry => ({
+    ...entry,
+    subject: { view: view.id, ...entry.subject,
+      input: entry.subject?.input && entry.subject.input !== snapshotPath ? entry.subject.input : view.inputPath },
+  }));
+  return new PrPackError(`View "${view.id}": ${withoutCardMessage(error.message, entries)}`, { code: diagnostics[0].code, stage: error.stage === 'arguments' ? 'views' : error.stage, diagnostics });
 }
 
 // Validates the manifest and every view without writing anything.
@@ -167,7 +173,7 @@ export async function buildPrPack(manifestInput, { outDir, repoRoot, platform, h
         html: rendered,
       });
     } catch (error) {
-      throw exportFailure(error, view);
+      throw exportFailure(error, view, snapshotPath);
     }
     if (!html) fs.rmSync(htmlPath, { force: true });
     const byTheme = new Map();

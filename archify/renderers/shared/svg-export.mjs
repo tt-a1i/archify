@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { withoutCardMessage, withoutCardRepairs } from './diagnostics.mjs';
 import { createOwnedTempDirectory } from './owned-temp-directory.mjs';
 import { resolveOutputPath } from './output-path.mjs';
 import { publishStorySvgOutputs } from '../../story/output.mjs';
@@ -83,6 +84,13 @@ async function renderToHtml({ type, input, env }) {
   const temporary = createOwnedTempDirectory('archify-export-svg-');
   try {
     return renderDiagramHtml({ type, input, out: path.join(temporary.path, `${type}.html`), env });
+  } catch (error) {
+    if (error instanceof SvgExportError) {
+      error.message = withoutCardMessage(error.message, error.diagnostics);
+      error.diagnostics = withoutCardRepairs(error.diagnostics, 'the exported SVG')
+        .map(entry => ({ ...entry, subject: { ...entry.subject, input } }));
+    }
+    throw error;
   } finally {
     await temporary.cleanup();
   }

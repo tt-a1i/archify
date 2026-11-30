@@ -272,6 +272,8 @@ export async function resolveExplainerSources(document, { repoRoot, baseDir, sou
     try { metadata = document.meta?.repository ? { ...document.meta.repository } : deriveRepository(context, repoRoot); } catch {}
     for (const { entry, index } of metadata ? cited : []) {
       try {
+        // Keep the plain citation if this checkout would supply another commit’s excerpt.
+        if (quality === 'showcase' && entry.revision && entry.revision.toLowerCase() !== String(metadata?.revision || '').toLowerCase()) continue;
         const verified = verifyRepositoryEvidence('architecture', { meta: { repository: metadata }, components: [{ id: entry.id, sources: [{ path: entry.path, line: entry.lines[0], end_line: entry.lines[1] }] }] }, repoRoot);
         const reference = verified.nodes[entry.id][0];
         const bytes = gitBytes(context, repoRoot, ['show', `${verified.repository.revision}:${entry.path}`], `/sources/${index}`);
