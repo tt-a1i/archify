@@ -349,6 +349,29 @@ test('simultaneous self-call notes fall back only when the larger text overlaps'
   assert.equal(note(clear).y, note(clear, 1).y);
 });
 
+test('a wider second line does not overlap a simultaneous single-line self-call note', t => {
+  const longWord = 'requestAcknowledgementCorrelationIdentifier';
+  const doc = sequence([
+    { id: 'audit', from: 'left', to: 'left', y: 200, label: 'audit', note: `Keep the audit event ${longWord}` },
+    { id: 'retry', from: 'right', to: 'right', y: 200, label: 'retry', note: 'Record the retry count' },
+  ], {
+    participants: ['left', 'right'].map(id => ({ id, type: 'backend', label: id })),
+    meta: { viewBox: [560, 480] },
+  });
+  const html = render(t, doc);
+  const left = note(html);
+  const right = note(html, 1);
+  assert.deepEqual(left.lines, ['Keep the audit event', longWord]);
+  assert.deepEqual(right.lines, [doc.messages[1].note]);
+  assert.equal(left.y, right.y);
+  assert.equal(left.fontSize, 8.5, 'a clear first row keeps its preferred size');
+  const leftEnd = left.x + minimumNodeTextWidth(left.lines[0], left.fontSize);
+  const rightStart = right.x - minimumNodeTextWidth(right.lines[0], right.fontSize);
+  assert.ok(rightStart - leftEnd >= 2, 'the first row has enough clearance');
+  assert.equal(route(html, 'audit').points[0][1], doc.messages[0].y);
+  assert.equal(route(html, 'retry').points[0][1], doc.messages[1].y);
+});
+
 test('a simultaneous message on the opposite side of a loop remains valid', t => {
   render(t, sequence([
     { from: 'middle', to: 'middle', y: 200, label: 'refresh' },

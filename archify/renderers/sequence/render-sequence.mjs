@@ -406,13 +406,15 @@ function noteLines(text, maxWidth, fontSize) {
 function measureNote(message, geometry, fontSize) {
   const lines = noteLines(message.note, geometry.maxWidth, fontSize);
   const baseline = messageBottom(message) + NOTE_BASELINE_OFFSET;
-  const width = Math.max(...lines.map((line) => noteTextWidth(line, fontSize)));
+  const lineWidths = lines.map((line) => noteTextWidth(line, fontSize));
+  const width = Math.max(...lineWidths);
   return {
     x: geometry.rightAligned ? geometry.right - width : geometry.x,
     textX: geometry.rightAligned ? geometry.right : geometry.x,
     anchor: geometry.rightAligned ? 'end' : null,
     baseline,
     lines,
+    lineWidths,
     fontSize,
     width,
     // Include fallback-font ascent in the same bounds used for title clearance.
@@ -434,6 +436,23 @@ function simultaneousSelfCalls(first, second) {
     && first.from === first.to && second.from === second.to;
 }
 
+function simultaneousNotesOverlap(note, other) {
+  if (!note || !other) return false;
+  // Both loops return at the same y and use the same line advance. Compare
+  // corresponding rows so a wide line cannot occupy another row's space.
+  return note.lineWidths.some((width, index) => {
+    const otherWidth = other.lineWidths[index];
+    if (otherWidth === undefined) return false;
+    const row = (layout, rowWidth) => ({
+      x: layout.anchor === 'end' ? layout.textX - rowWidth : layout.textX,
+      y: layout.baseline + index * NOTE_LINE_HEIGHT,
+      width: rowWidth,
+      height: NOTE_LINE_HEIGHT,
+    });
+    return rectsOverlap(row(note, width), row(other, otherWidth), 2);
+  });
+}
+
 function largerNotesLoseClearance(preferred, fallback) {
   const obstacles = asArray(sequence.messages).map((message) => ({
     message,
@@ -442,12 +461,16 @@ function largerNotesLoseClearance(preferred, fallback) {
   }));
   for (const [message, note] of preferred) {
     const larger = noteRect(message, note);
-    const smaller = noteRect(message, fallback.get(message));
+    const smallerNote = fallback.get(message);
+    const smaller = noteRect(message, smallerNote);
     for (const other of obstacles) {
-      const simultaneous = simultaneousSelfCalls(message, other.message);
-      if (!simultaneous && !(typeof other.message.y === 'number' && other.message.y > message.y)) continue;
-      if (other.preferred.some(([kind, rect], index) => {
-        if (simultaneous && kind !== 'note') return false;
+      if (simultaneousSelfCalls(message, other.message)) {
+        if (simultaneousNotesOverlap(note, preferred.get(other.message))
+          && !simultaneousNotesOverlap(smallerNote, fallback.get(other.message))) return true;
+        continue;
+      }
+      if (typeof other.message.y !== 'number' || other.message.y <= message.y) continue;
+      if (other.preferred.some(([, rect], index) => {
         const original = other.fallback[index][1];
         return rect && rectsOverlap(larger, rect, 2) && (!original || !rectsOverlap(smaller, original, 2));
       })) return true;
@@ -1034,8 +1057,9 @@ function validateSequence() {
           // Keep a simultaneous pair together and report its overlap once.
           const simultaneous = otherIndex > messageIndex && simultaneousSelfCalls(message, other);
           if (!simultaneous && !(typeof other.y === 'number' && other.y > message.y)) return null;
-          const hit = noteObstacles(other).find(([kind, rect]) => rect
-            && (!simultaneous || kind === 'note') && rectsOverlap(ownRect, rect, 2));
+          const hit = simultaneous
+            ? (simultaneousNotesOverlap(note, noteLayout(other)) ? ['note', noteRect(other)] : null)
+            : noteObstacles(other).find(([, rect]) => rect && rectsOverlap(ownRect, rect, 2));
           return hit ? { message: other, index: otherIndex, kind: hit[0], rect: hit[1] } : null;
         })
         .filter(Boolean)
