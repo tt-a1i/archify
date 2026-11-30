@@ -809,6 +809,39 @@ test('labeled node badges lift clear of node titles they would otherwise cover',
   assert.equal(Number(attr(stagePill, 'y')), 381, 'story stages lift the pill the same way');
 });
 
+test('labeled node badges keep the compact badge when lifting would hide an arrowhead or still cover text', () => {
+  const nodeSvg = (extra = '', nodeY = 390) => '<svg viewBox="0 0 900 500">' + extra
+    + `<g data-node-id="audit-db" data-change="removed"><rect x="740" y="${nodeY}" width="140" height="60"/>`
+    + `<text data-node-label="" x="810" y="${nodeY + 28}" font-size="14" text-anchor="middle">Audit log</text>`
+    + `<g data-change-badge="removed"><rect x="857" y="${nodeY + 5}" width="18" height="13"/><text x="866" y="${nodeY + 15}" class="t-change-badge-removed" font-size="9.5" text-anchor="middle">−</text></g>`
+    + '</g></svg>';
+  const layoutFor = (nodeY) => ({ nodes: [{ id: 'audit-db', x: 740, y: nodeY, width: 140, height: 60 }] });
+  const upgradedPill = (svg) => svg.match(/<g data-change-badge="removed" data-story-node-badge=""/);
+
+  const topEntry = '<path data-composition-points="810 300 810 390" d="M 810 300 L 810 390" marker-end="url(#arrow)"/>';
+  assert.equal(upgradedPill(upgradeSvgNodeBadges(nodeSvg(topEntry), 'architecture', { layout: layoutFor(390) })), null,
+    'a lifted pill over a top-entry arrowhead keeps the compact badge');
+  assert.ok(upgradedPill(upgradeSvgNodeBadges(nodeSvg('<path data-composition-points="760 300 760 390" d="M 760 300 L 760 390" marker-end="url(#arrow)"/>'), 'architecture', { layout: layoutFor(390) })),
+    'an arrowhead clear of the lifted pill still upgrades');
+
+  assert.equal(upgradedPill(upgradeSvgNodeBadges(nodeSvg('', 0), 'architecture', { layout: layoutFor(0) })), null,
+    'a node at the viewBox top keeps the compact badge when the clamped pill still covers its title');
+
+  const clearSvg = '<svg viewBox="0 0 900 500"><g data-node-id="audit-db" data-change="removed">'
+    + '<rect x="740" y="390" width="140" height="60"/>'
+    + '<text data-node-label="" x="750" y="418" font-size="14">DB</text>'
+    + '<g data-change-badge="removed"><rect x="857" y="395" width="18" height="13"/><text x="866" y="405" class="t-change-badge-removed" font-size="9.5" text-anchor="middle">−</text></g>'
+    + '</g></svg>';
+  const clearPill = upgradeSvgNodeBadges(clearSvg, 'architecture', { layout: layoutFor(390) })
+    .match(/<g data-change-badge="removed" data-story-node-badge=""[^>]*><rect x="([\d.]+)" y="([\d.]+)"/);
+  assert.ok(clearPill, 'a pill clear of the title still upgrades');
+  assert.equal(Number(clearPill[2]), 392.5, 'the clear case keeps its original y');
+
+  const stage = prepareStageSvg({ view: { id: 'topology', type: 'architecture' }, rawSvg: nodeSvg(topEntry) });
+  assert.equal(visitAst(stage.svgNode).find((node) => node.tagName === 'g' && attr(node, 'data-story-node-badge') !== undefined), undefined,
+    'story stages keep the compact badge over a top-entry arrowhead too');
+});
+
 test('pr source anchors render GitHub diff links and story navigation with readable platform fallbacks', () => {
   const row = { subject: 'renamed', change: 'removed', path: 'src/current.mjs', basePath: 'src/old.mjs', baseLine: 2 };
   const pack = {
