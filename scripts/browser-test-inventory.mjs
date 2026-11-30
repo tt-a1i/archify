@@ -69,4 +69,5 @@ export const browserTestFiles = [
   'node-index-route-browser.test.mjs',
   'update-notice-browser.test.mjs',
   'visual-check.test.mjs',
+  'tree-timeline-showcase-layout.test.mjs',
 ];

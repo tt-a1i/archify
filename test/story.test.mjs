@@ -172,9 +172,27 @@ test('committed publication warnings retain the new output and report cleanup an
   for(const fault of ['release','backup'])await t.test(fault,t=>{
     const dir=workspace(t),file=path.join(dir,'output.html'),committed=[];fs.writeFileSync(file,'previous');
     const open=fs.openSync.bind(fs),close=fs.closeSync.bind(fs),rename=fs.renameSync.bind(fs);let previous,injected=false;
+    // Read through the original methods so Node 18's readFileSync does not re-enter the mocks.
+    const nextIsPublished = () => {
+      const descriptor = open(file, 'r');
+      try { return fs.readFileSync(descriptor, 'utf8') === 'next'; }
+      finally { close(descriptor); }
+    };
     t.mock.method(fs,'openSync',(name,...args)=>{const descriptor=open(name,...args);if(path.basename(String(name))==='output.html')previous=descriptor;return descriptor;});
-    t.mock.method(fs,'closeSync',descriptor=>{close(descriptor);if(fault==='release'&&descriptor===previous&&!injected&&fs.readFileSync(file,'utf8')==='next'){injected=true;throw Object.assign(Error('Previous handle release failed'),{code:'EIO'});}});
-    t.mock.method(fs,'renameSync',(from,to)=>{if(fault==='backup'&&path.basename(String(from))==='previous'&&!injected&&fs.readFileSync(file,'utf8')==='next'){injected=true;throw Object.assign(Error('Previous backup cleanup failed'),{code:'EIO'});}return rename(from,to);});
+    t.mock.method(fs, 'closeSync', descriptor => {
+      close(descriptor);
+      if (fault === 'release' && descriptor === previous && !injected && nextIsPublished()) {
+        injected = true;
+        throw Object.assign(Error('Previous handle release failed'), { code: 'EIO' });
+      }
+    });
+    t.mock.method(fs, 'renameSync', (from, to) => {
+      if (fault === 'backup' && path.basename(String(from)) === 'previous' && !injected && nextIsPublished()) {
+        injected = true;
+        throw Object.assign(Error('Previous backup cleanup failed'), { code: 'EIO' });
+      }
+      return rename(from, to);
+    });
     let failure;try{writeStoryOutput(file,'next',()=>{},{committed});}catch(error){failure=error;}
     assert.equal(injected,true);assert.ok(failure,'a committed cleanup warning must reach the caller');
     assert.match(failure.message,/was published but cleanup failed/);

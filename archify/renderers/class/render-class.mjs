@@ -1153,6 +1153,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
     }, { template, sourceEvidence, qualityProfile, hasVisibleLegend: hasVisibleLegend() });
     const repeated = addReferenceBundles(cd, 'types', referenceIssues.flatMap(({ issues }) => issues), {
       role: 'type', verifiedField: 'verifiedTarget',
+      bundleDistinctIds: referenceIssues.length > 1,
       verifyReference: (...args) => canVerifyClassRepair() && verifyReference(...args),
       reference: ({ evidence }) => ({
         id: evidence.unknownTypeId, verifiedEvidence: id => ({ verifiedTypeIds: [id] }),

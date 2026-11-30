@@ -288,7 +288,70 @@ function resolveViewDiagramSource(view, { baseDir, tempDir, inputPaths }) {
   return { diagramObj: readJsonFile(diagramInputPath, { view: view.id }), diagramInputPath };
 }
 
-function loadCanonicalViewSvg(view, { baseDir, tempDir, env, inputPaths, viewDiagrams }) {
+function attributeViewDiagnostics(diagnostics, { input, root, view }) {
+  const suppressedIndices = new Set();
+  const suppressedPaths = new Set();
+  for (const [index, { subject, evidence }] of diagnostics.entries()) {
+    const repair = evidence?.verifiedRepair;
+    // Story bakes the SVG alone, so content moved to native HTML cards would disappear.
+    if (repair?.kind === 'optional-card-backed-label' || repair?.kind === 'optional-card-backed-sublabel'
+      || repair?.changes?.some(({ path }) => path === '/cards' || path.startsWith('/cards/'))) {
+      suppressedIndices.add(index);
+      if (subject?.path) suppressedPaths.add(subject.path);
+    }
+  }
+
+  const pointerFields = ['verifiedRepairAt', 'availableNodeIdsAt', 'firstPath', 'duplicatePath', 'conflictingPath',
+    'existingPath', 'primaryPath', 'path', 'fromPath', 'toPath', 'segmentPath', 'participantPath'];
+  const authoredPointer = native => root + (native && native !== '/' ? native : '');
+  const rebasePointer = value => typeof value === 'string' && value.startsWith('/') ? authoredPointer(value) : value;
+  const cardAdvice = /\b(?:(?:in|into|to) a (?:detail )?card|in cards below the diagram)\b|\b(?:add|move|append)\b[^\n]*?\bto \/cards(?=\/|[\s.,;)]|$)/iu;
+  return diagnostics.map((entry, index) => {
+    const subject = { ...entry.subject, ...(input ? { input } : {}), view };
+    const evidence = { ...entry.evidence };
+    const suppressRepair = suppressedIndices.has(index) || suppressedIndices.has(evidence.verifiedRepairIndex)
+      || suppressedPaths.has(evidence.verifiedRepairAt);
+    if (suppressRepair) {
+      delete evidence.verifiedRepair;
+      delete evidence.verifiedRepairAt;
+      delete evidence.verifiedRepairIndex;
+    }
+    const filterFix = fix => !cardAdvice.test(fix) && !(suppressRepair && /\bverifiedRepair\b/u.test(fix));
+    let supportedFixes = entry.supportedFixes?.filter(filterFix);
+    const removedCardFix = Boolean(entry.supportedFixes?.some(fix => !filterFix(fix)));
+    if (!supportedFixes?.length && (suppressRepair || removedCardFix)) {
+      supportedFixes = ['Shorten the label or sublabel while preserving its meaning, or widen the element or canvas to keep the detail visible in the Story SVG.'];
+    }
+
+    if (root) {
+      subject.path = authoredPointer(subject.path);
+      if (evidence.verifiedRepair) {
+        evidence.verifiedRepair = {
+          ...evidence.verifiedRepair,
+          changes: evidence.verifiedRepair.changes.map(change => ({ ...change, path: authoredPointer(change.path) })),
+        };
+      }
+      for (const field of pointerFields) {
+        if (Object.hasOwn(evidence, field)) evidence[field] = rebasePointer(evidence[field]);
+      }
+      for (const field of ['paths', 'conflictingPaths']) {
+        if (Array.isArray(evidence[field])) evidence[field] = evidence[field].map(rebasePointer);
+      }
+      if (Array.isArray(evidence.adjacentEdges)) {
+        evidence.adjacentEdges = evidence.adjacentEdges.map(edge => (
+          edge && typeof edge === 'object' && Object.hasOwn(edge, 'path')
+            ? { ...edge, path: rebasePointer(edge.path) }
+            : edge
+        ));
+      }
+      // Native advice can quote authored text. Scope its pointers without rewriting that text.
+      if (supportedFixes?.length) supportedFixes = supportedFixes.map(fix => `Apply this advice within ${root}. ${fix}`);
+    }
+    return { ...entry, subject, evidence, supportedFixes };
+  });
+}
+
+function loadCanonicalViewSvg(view, { baseDir, tempDir, env, inputPaths, viewDiagrams, specPath, viewIndex }) {
   if (!view.diagram && !/\.json$/i.test(view.input || '')) {
     const htmlPath = path.resolve(baseDir, view.input);
     inputPaths.push(htmlPath);
@@ -306,18 +369,26 @@ function loadCanonicalViewSvg(view, { baseDir, tempDir, env, inputPaths, viewDia
   }
 
   const { diagramObj, diagramInputPath } = resolveViewDiagramSource(view, { baseDir, tempDir, inputPaths });
-  validateSchema(view.type, diagramObj);
-  viewDiagrams.set(view.id, diagramObj);
-  const htmlText = renderDiagramToHtml({
-    type: view.type,
-    input: diagramInputPath,
-    out: path.join(tempDir, `${view.id}.html`),
-    env,
-  });
-  return extractCanonicalSvg(htmlText);
+  try {
+    validateSchema(view.type, diagramObj);
+    viewDiagrams.set(view.id, diagramObj);
+    const htmlText = renderDiagramToHtml({
+      type: view.type,
+      input: diagramInputPath,
+      out: path.join(tempDir, `${view.id}.html`),
+      env,
+    });
+    return extractCanonicalSvg(htmlText);
+  } catch (error) {
+    if (!error.archifyDiagnostics?.length) throw error;
+    const input = view.diagram ? specPath : diagramInputPath;
+    const root = view.diagram ? `/views/${viewIndex}/diagram` : '';
+    error.archifyDiagnostics = attributeViewDiagnostics(error.archifyDiagnostics, { input, root, view: view.id });
+    throw error;
+  }
 }
 
-async function bakeDeclaredChoreographyViews({ rawSpec, baseDir, presetOverride, env, themeList, styles, switchable }) {
+async function bakeDeclaredChoreographyViews({ rawSpec, baseDir, specPath, presetOverride, env, themeList, styles, switchable }) {
   const bakedViews = new Map();
   const viewTypes = new Map();
   const viewDiagrams = new Map();
@@ -325,7 +396,7 @@ async function bakeDeclaredChoreographyViews({ rawSpec, baseDir, presetOverride,
   let resolvedPreset;
   const temp = createOwnedTempDirectory('archify-story-choreo-');
   try {
-    for (const view of rawSpec.views) {
+    for (const [viewIndex, view] of rawSpec.views.entries()) {
       if (viewTypes.has(view.id)) {
         failChoreography('story/duplicate-view-id', 'manifest', `Duplicate view id "${view.id}" in choreography.`, {
           subject: { view: view.id },
@@ -333,7 +404,7 @@ async function bakeDeclaredChoreographyViews({ rawSpec, baseDir, presetOverride,
         });
       }
       viewTypes.set(view.id, view.type);
-      const canonical = loadCanonicalViewSvg(view, { baseDir, tempDir: temp.path, env, inputPaths, viewDiagrams });
+      const canonical = loadCanonicalViewSvg(view, { baseDir, tempDir: temp.path, env, inputPaths, viewDiagrams, specPath, viewIndex });
       const effectivePreset = presetOverride || view.preset || rawSpec.preset || authoredPreset(canonical) || 'classic';
       resolvedPreset ??= effectivePreset;
       const preset = switchable ? resolvedPreset : effectivePreset;
@@ -347,7 +418,7 @@ async function bakeDeclaredChoreographyViews({ rawSpec, baseDir, presetOverride,
 }
 
 async function prepareChoreographyBundle({
-  rawSpec, baseDir, themeList, presetOverride, quality, repoRoot,
+  rawSpec, baseDir, specPath, themeList, presetOverride, quality, repoRoot,
   singleHtml = null, requireDetailSource = false, validateParts = false, switchable = false,
 }) {
   validateSchema('storyChoreography', rawSpec);
@@ -359,7 +430,7 @@ async function prepareChoreographyBundle({
 
   const baked = singleHtml
     ? bakeSingleHtmlBundleView({ singleHtml, presetOverride, rawPreset: rawSpec.preset, themeList, styles, switchable })
-    : await bakeDeclaredChoreographyViews({ rawSpec, baseDir, presetOverride, env, themeList, styles, switchable });
+    : await bakeDeclaredChoreographyViews({ rawSpec, baseDir, specPath, presetOverride, env, themeList, styles, switchable });
 
   const loadSourceLines = makeSourceLoader({
     baseDir, repoRoot, viewDiagrams: baked.viewDiagrams, inputPaths: baked.inputPaths,
@@ -611,6 +682,7 @@ async function runStoryValidateCommand(spec, opts) {
   const { plan } = await prepareChoreographyBundle({
     rawSpec: spec.rawSpec,
     baseDir: spec.baseDir,
+    specPath: spec.specPath,
     themeList: ['light'],
     presetOverride: opts.preset,
     quality: opts.quality,
@@ -642,6 +714,7 @@ async function runStorySvgCommand(spec, opts) {
   const bundle = await prepareChoreographyBundle({
     rawSpec: spec.rawSpec,
     baseDir: spec.baseDir,
+    specPath: spec.specPath,
     themeList: themes,
     presetOverride: opts.preset,
     quality: opts.quality,
@@ -758,6 +831,7 @@ async function runStoryVideoCommand(spec, opts, defaultTheme) {
   const bundle = await prepareChoreographyBundle({
     rawSpec: spec.rawSpec,
     baseDir: spec.baseDir,
+    specPath: spec.specPath,
     themeList: [defaultTheme],
     switchable: true,
     presetOverride: opts.preset,
@@ -813,6 +887,7 @@ async function runStoryStageCommand(spec, opts, defaultTheme) {
   const bundle = await prepareChoreographyBundle({
     rawSpec: spec.rawSpec,
     baseDir: spec.baseDir,
+    specPath: spec.specPath,
     themeList: [defaultTheme],
     switchable: true,
     presetOverride: opts.preset,

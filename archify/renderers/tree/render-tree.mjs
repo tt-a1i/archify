@@ -26,7 +26,7 @@ import { addReferenceBundles, addVerifiedSceneRepair, applyRepairChanges, parent
 let graphemeSegmenter;
 
 export function compileTree(tree, {
-  template, sourceEvidence, qualityProfile = tree.meta?.quality_profile, discoverFixes = true,
+  template, sourceEvidence, qualityProfile = tree.meta?.quality_profile, discoverFixes = true, stackLeafPairs = false,
 } = {}) {
   const verifyReference = referenceProbe(tree, 'nodes', compileTree,
     { template, sourceEvidence, qualityProfile, discoverFixes });
@@ -229,17 +229,17 @@ export function compileTree(tree, {
   // children of one parent are stacked as an indented list under it instead of
   // being spread across the row. A wide fan of leaves is what makes a real
   // hierarchy (a repository, a capability map) far wider than any screen; a list
-  // keeps it readable at the same scale. Shorter runs and every branch keep the
-  // classic row layout.
-  const STACK_MIN = 3;
+  // keeps it readable at the same scale. The first layout keeps shorter runs
+  // and branch nodes in horizontal rows.
   const STACK_GAP = 10;
   const stackOf = new Map();
   const groupsOf = new Map();
   for (const [id, children] of childrenOf) {
     const groups = [];
+    const stackMinimum = stackLeafPairs && children.length === 2 ? 2 : 3;
     let run = [];
     const flush = () => {
-      if (down && run.length >= STACK_MIN) groups.push({ stack: run });
+      if (down && run.length >= stackMinimum) groups.push({ stack: run });
       else for (const child of run) groups.push({ single: child });
       run = [];
     };
@@ -487,6 +487,24 @@ export function compileTree(tree, {
   }
 
   const { depthGap, bandStart, placed, all, contentBottom, viewBox } = chooseTreePlacement(tree.meta?.viewBox);
+
+  // A fan of short leaf runs can make even a shallow tree too wide for the
+  // desktop text floor. Reuse the established leaf-list geometry only when
+  // the default placement fails and the author left geometry automatic.
+  if (qualityProfile === 'showcase' && !stackLeafPairs && down && !authoredCanvas
+    && !Object.keys(tree.layout ?? {}).some(key => key !== 'direction')
+    && [...childrenOf.values()].some(children => children.length === 2
+      && children.every(child => childrenOf.get(child).length === 0))) {
+    const minimumFont = Math.min(...all.map(node => node.sublabelLines.length ? layout.sublabelFont : node.labelFont));
+    if (!meetsDesktopReadabilityFloor(viewBox, minimumFont, READER_MIN_TEXT)) {
+      const candidate = compileTree(tree, { template, sourceEvidence, qualityProfile, discoverFixes, stackLeafPairs: true });
+      const report = candidate.buildLayoutReport();
+      const legend = legendFootprint(legendEntries, { width: Infinity, fontSize: 11 });
+      if (report.viewBox[0] < viewBox[0]
+        && meetsDesktopReadabilityFloor(report.viewBox, minimumFont, READER_MIN_TEXT)
+        && legend.minWidth <= report.viewBox[0] - 2 * layout.margin) return candidate;
+    }
+  }
 
   function legendLayout([width, height]) {
     return {

@@ -5,7 +5,7 @@ import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, loadDiagra
 import { duplicateDeclarationDiagnostics, throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
 import { addCardBackedLabelRepair, addCardBackedSublabelRepair, addEndpointReferenceRepairs, addReferenceBundles, addVerifiedSceneRepair,
   applyRepairChanges, endpointReferenceSearch,
-  oneEditAway, referenceProbe, repairOutputIsClean, repeatedReferenceDiagnostics } from '../shared/reference-repair.mjs';
+  oneEditAway, referenceProbe, repairOutputIsClean, groupedReferenceDiagnostics } from '../shared/reference-repair.mjs';
 import { legendFootprint, resolveLegend, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
 import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth, nodeLabelLayout, nodeTextFit } from '../shared/text-fit.mjs';
 import { brandLabelFitWidth, brandMarkFor, brandMetadataFor, brandTopRailProblem, renderBrandMark } from '../shared/brand-marks.mjs';
@@ -1275,7 +1275,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
         : code === 'lifecycle/unknown-main-path-state' ? evidence.unknownStateId : undefined,
       verifiedEvidence: code === 'lifecycle/unknown-endpoint' ? id => ({ verifiedNodeId: id }) : undefined,
     });
-    const skipVerify = repeatedReferenceDiagnostics(diagnostics, reference);
+    const skipVerify = groupedReferenceDiagnostics(diagnostics, reference);
     for (const diagnostic of diagnostics) {
       if (diagnostic.code !== 'lifecycle/unknown-main-path-state') continue;
       const { subject: { path }, evidence, supportedFixes } = diagnostic;

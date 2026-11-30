@@ -559,7 +559,7 @@ function repairInstruction(fix, { kind, changes }, rebased) {
   // This preserves the original condition and prose after the list.
   const edit = ({ op, path, value }) => op === 'remove' ? `remove ${path}` : `set ${path} to ${JSON.stringify(value)}`;
   const jointCondition = {
-    'optional-reference-bundle': /^If "(?:[^"\\]|\\.)*" is the intended [^,]+ in the source, /u,
+    'optional-reference-bundle': /^If (?:"(?:[^"\\]|\\.)*" is the intended [^,]+ in the source|the source confirms all of these references), /u,
     'optional-card-backed-label': cardBackedLabelCondition,
     'optional-node-placement': /^If the authored row offsets are flexible, /u,
     ...presentationRepairConditions,
@@ -616,6 +616,10 @@ export function inlineDiagramDiagnostic(entry, blockPointer, original, rendered 
     if (list !== undefined) return list === null ? [] : [explainerCardCondition(list)];
     if (siblingSuffix && fix.endsWith(siblingSuffix)) {
       return verifiedRepairAt ? [explainerCardCondition(fix.slice(0, -siblingSuffix.length) + `, apply the verifiedRepair bundle on ${verifiedRepairAt} together.`)] : [];
+    }
+    const primaryListMatch = /^See the complete replacement list on (\/(?:[^~.\s]|~[01])+)\.$/u.exec(fix);
+    if (primaryListMatch) {
+      return editable(primaryListMatch[1]) ? [`See the complete replacement list on ${rebase(primaryListMatch[1])}.`] : [];
     }
     if (Number.isInteger(entry.evidence?.verifiedRepairIndex) && /^If /u.test(fix)) {
       return [explainerCardCondition(fix)];

@@ -40,6 +40,40 @@ import { addReferenceBundles, addVerifiedSceneRepair, applyRepairChanges, refere
 
 let graphemeSegmenter;
 
+// A card in an inner row can hide an outer card's connector. Slide
+// the inner card only if it can clear every farther stem while preserving
+// its own time anchor, the rounded corners, and the gap to neighbouring cards.
+export function clearTimelineStems(members, { axisX0, axisX1, cardGap }) {
+  const cornerInset = 8;
+  const stemClearance = 4;
+  for (const side of ['above', 'below']) {
+    const rows = [];
+    for (const card of members) {
+      if (card.side !== side) continue;
+      (rows[card.row] ??= []).push(card);
+    }
+    const outer = [];
+    for (const row of rows.reverse()) {
+      if (!row) continue;
+      for (const [index, card] of row.entries()) {
+        if (!outer.some(({ x }) => x > card.left && x < card.left + card.width)) continue;
+        const previous = row[index - 1];
+        const next = row[index + 1];
+        let low = Math.max(axisX0 + 4, card.x + cornerInset - card.width,
+          previous ? previous.left + previous.width + cardGap : -Infinity);
+        let high = Math.min(axisX1 - 4 - card.width, card.x - cornerInset,
+          next ? next.left - cardGap - card.width : Infinity);
+        for (const { x } of outer) {
+          if (x <= card.x) low = Math.max(low, x + stemClearance);
+          if (x >= card.x) high = Math.min(high, x - stemClearance - card.width);
+        }
+        if (low <= high) card.left = Math.max(low, Math.min(high, card.left));
+      }
+      outer.push(...row);
+    }
+  }
+}
+
 export function compileTimeline(tl, {
   template, sourceEvidence, qualityProfile = tl.meta?.quality_profile, discoverFixes = true,
 } = {}) {
@@ -442,6 +476,9 @@ export function compileTimeline(tl, {
         const side = sides[card.side];
         side.ends[card.row] = card.left + card.width;
         side.heights[card.row] = Math.max(side.heights[card.row] || 0, card.height);
+      }
+      if (qualityProfile === 'showcase' && tl.layout?.width == null && !changeReview.active && members.length <= 64) {
+        clearTimelineStems(members, { axisX0, axisX1: axis.axisX1, cardGap: layout.cardGap });
       }
       const extent = (side) => side.heights.reduce((sum, height) => sum + height + laneRowGap, 0) - (side.heights.length ? laneRowGap : 0);
       const aboveExtent = extent(sides.above);

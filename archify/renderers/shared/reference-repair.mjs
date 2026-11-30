@@ -214,6 +214,7 @@ export function addVerifiedSceneRepair(diagram, diagnostics, { kind, changes, co
   const sharedPrimaryPointer = diagnostics.some(({ subject: { path: pointer } }, index) =>
     index !== primaryIndex && pointer === primaryPointer);
   for (const diagnostic of ordered) {
+    diagnostic.supportedFixes ??= [];
     if (diagnostic === primary) {
       diagnostic.evidence.verifiedRepair = { kind, scope: `complete-${diagram.diagram_type}-compile`, changes };
       diagnostic.supportedFixes.unshift(repairInstruction(condition, changes));
@@ -324,7 +325,7 @@ export function addEndpointSideRepair(diagram, collection, diagnostics, compile,
   });
 }
 
-export function repeatedReferenceDiagnostics(diagnostics, reference) {
+export function groupedReferenceDiagnostics(diagnostics, reference) {
   const byMissingId = new Map();
   for (const diagnostic of diagnostics) {
     const id = reference(diagnostic)?.id;
@@ -332,15 +333,19 @@ export function repeatedReferenceDiagnostics(diagnostics, reference) {
     if (!byMissingId.has(id)) byMissingId.set(id, new Map());
     byMissingId.get(id).set(diagnostic.subject.path, diagnostic);
   }
-  const repeated = new Set();
+  const grouped = new Set();
+  // Joint repairs handle these references. Editing one site would leave
+  // another unresolved in the complete scene.
   for (const sites of byMissingId.values()) {
-    if (sites.size >= 2) for (const diagnostic of sites.values()) repeated.add(diagnostic);
+    if (byMissingId.size > 1 || sites.size >= 2) {
+      for (const diagnostic of sites.values()) grouped.add(diagnostic);
+    }
   }
-  return repeated;
+  return grouped;
 }
 
 export function addReferenceBundles(diagram, collection, diagnostics, {
-  reference, role, verifiedField, verifyReference, valid,
+  reference, role, verifiedField, verifyReference, valid, bundleDistinctIds = true,
 }) {
   const repeated = new Set();
   const declared = diagram[collection] ?? [];
@@ -355,12 +360,47 @@ export function addReferenceBundles(diagram, collection, diagnostics, {
     if (!byMissingId.has(site.id)) byMissingId.set(site.id, new Map());
     byMissingId.get(site.id).set(diagnostic.subject.path, { diagnostic, ...site });
   }
+  // Independent misspellings can leave each other unresolved in single-ID
+  // probes. Try one complete patch when every ID has unique spelling evidence.
+  if (bundleDistinctIds && byMissingId.size > 1) {
+    const groups = [...byMissingId].map(([missingId, sites]) => {
+      const candidates = [...ids].filter(id => oneEditAway(missingId, id));
+      return { sites, candidates };
+    });
+    if (groups.every(({ candidates }) => candidates.length === 1)) {
+      const byPath = new Map(groups.flatMap(({ sites, candidates: [id] }) =>
+        [...sites].map(([path, site]) => [path, { ...site, id }])));
+      const paths = [...byPath.keys()].sort((a, b) => compareAuthoredPointers(diagram, a, b));
+      const changes = paths.map(path => {
+        const { id, suffix } = byPath.get(path);
+        return { op: 'replace', path, value: id + (suffix ?? '') };
+      });
+      if (verifyReference(changes, (candidate, edits) => {
+        applyRepairChanges(candidate, edits);
+        return valid?.(candidate, edits);
+      })) {
+        const affected = paths.map(path => {
+          const { diagnostic, id, verifiedEvidence } = byPath.get(path);
+          if (verifiedField) diagnostic.evidence[verifiedField] = id;
+          if (verifiedEvidence) Object.assign(diagnostic.evidence, verifiedEvidence(id));
+          return diagnostic;
+        });
+        addVerifiedSceneRepair(diagram, diagnostics, {
+          kind: 'optional-reference-bundle', changes, affected,
+          condition: 'If the source confirms all of these references, ',
+        });
+        return new Set(affected);
+      }
+    }
+  }
   for (const [missingId, sites] of byMissingId) {
     if (sites.size < 2) continue;
     for (const { diagnostic } of sites.values()) {
       repeated.add(diagnostic);
       diagnostic.supportedFixes ??= [`Check the source for the intended ${role} before replacing this reference.`];
     }
+    // An individual group cannot repair a scene with other unknown IDs.
+    if (byMissingId.size > 1) continue;
     const spellingCandidates = [...ids].filter(id => oneEditAway(missingId, id));
     if (spellingCandidates.length !== 1) continue;
     const [id] = spellingCandidates;

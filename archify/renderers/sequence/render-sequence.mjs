@@ -7,7 +7,7 @@ import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, loadDiagra
 import { duplicateDeclarationDiagnostics, throwDiagnosticError, throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
 import { addCardBackedLabelRepair, addCardBackedSublabelRepair, addEndpointReferenceRepairs, addReferenceBundles, addVerifiedSceneRepair,
   applyRepairChanges, canProbeSceneRepairs, endpointReferenceSearch, oneEditAway,
-  referenceProbe, repairOutputIsClean, repeatedReferenceDiagnostics } from '../shared/reference-repair.mjs';
+  referenceProbe, repairOutputIsClean, groupedReferenceDiagnostics } from '../shared/reference-repair.mjs';
 import { legendFootprint, measureLegend, resolveLegend, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
 import { componentFill, arrowClassMap, rectsOverlap, cleanFlowProblems, cleanCrossingProblems, cleanAmbiguousCorridorProblems, cleanBorderRunProblems, cleanRouteRhythmProblems, cleanLabelRouteClearanceProblems, cleanLabelCanvasContainmentProblems, routePointsValue, asArray, isFinitePoint, edgeLabelAccent } from '../shared/geometry.mjs';
 import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth } from '../shared/text-fit.mjs';
@@ -1745,7 +1745,7 @@ function addReferenceRepairs(sequence, diagnostics, verifyReference) {
       : code === 'sequence/unknown-activation-participant' ? evidence.unknownParticipantId : undefined,
     verifiedEvidence: code === 'sequence/unknown-endpoint' ? id => ({ verifiedNodeId: id }) : undefined,
   });
-  const skipVerify = repeatedReferenceDiagnostics(diagnostics, reference);
+  const skipVerify = groupedReferenceDiagnostics(diagnostics, reference);
 
   const participantOrder = new Map(ids.map((id, index) => [id, index]));
   addEndpointReferenceRepairs(diagnostics, {

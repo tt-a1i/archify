@@ -9,7 +9,7 @@ import { duplicateDeclarationDiagnostics, recordDiagnostic, rendererFailure, thr
 import { addCardBackedLabelRepair, addCardBackedSublabelRepair,
   addEndpointReferenceRepairs, addEndpointSideRepair, addReferenceBundles, addVerifiedSceneRepair,
   applyRepairChanges, canProbeSceneRepairs, endpointReferenceSearch, oneEditAway, referenceProbe,
-  repeatedReferenceDiagnostics } from '../shared/reference-repair.mjs';
+  groupedReferenceDiagnostics } from '../shared/reference-repair.mjs';
 import { svgPathIsOrthogonal } from '../shared/svg-path-analysis.mjs';
 import { legendFootprint, measureLegend, relationshipLegendObstacles, resolveLegend, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
 import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth, nodeTextFit } from '../shared/text-fit.mjs';
@@ -4346,7 +4346,7 @@ if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match
         : code === 'architecture/unknown-boundary-member' ? evidence.unknownComponentId : undefined,
       verifiedEvidence: code === 'architecture/unknown-endpoint' ? id => ({ verifiedNodeId: id }) : undefined,
     });
-    const skipVerify = repeatedReferenceDiagnostics(diagnostics, reference);
+    const skipVerify = groupedReferenceDiagnostics(diagnostics, reference);
     addEndpointReferenceRepairs(diagnostics, {
       diagramType: 'architecture', ...search, verifyReference, allowSelfEdges: true, skipVerify,
       rank(eligible, { index, otherId }) {

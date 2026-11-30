@@ -2,7 +2,7 @@ import { esc, renderDefinitions, renderSemanticSigil, textUnits } from '../share
 import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, renderDrilldownMark, resolveNodeDrilldowns, validateCrossCollectionContracts, wrapSingleChildAnchor, svgAccessibleText, svgRootAttrs } from '../shared/cli.mjs';
 import { duplicateDeclarationDiagnostics, throwDiagnosticProblems, withIsolatedDiagnosticRecording, rendererFailure } from '../shared/diagnostics.mjs';
 import { addCardBackedLabelRepair, addCardBackedSublabelRepair, addEndpointReferenceRepairs, addEndpointSideRepair, addReferenceBundles, endpointReferenceSearch,
-  addVerifiedSceneRepair, applyRepairChanges, canProbeSceneRepairs, referenceProbe, repeatedReferenceDiagnostics } from '../shared/reference-repair.mjs';
+  addVerifiedSceneRepair, applyRepairChanges, canProbeSceneRepairs, referenceProbe, groupedReferenceDiagnostics } from '../shared/reference-repair.mjs';
 import { resolveLegend, renderLegend as renderResolvedLegend, legendFootprint, measureLegend } from '../shared/legend.mjs';
 import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth, nodeLabelLayout } from '../shared/text-fit.mjs';
 import { brandLabelFitWidth, brandMarkFor, brandMetadataFor, cloneDiagramWithBrandMarks, measureBrandTopRailProblem, renderBrandMark } from '../shared/brand-marks.mjs';
@@ -166,7 +166,7 @@ function addReferenceRepairs(error, { dataflow, template, sourceEvidence, qualit
     baselineLabelGeometry: error.referenceLabelGeometry,
   });
   const reference = ({ code, evidence }) => code === 'dataflow/unknown-endpoint' && { id: evidence.unknownNodeId };
-  const skipVerify = repeatedReferenceDiagnostics(diagnostics, reference);
+  const skipVerify = groupedReferenceDiagnostics(diagnostics, reference);
   addEndpointReferenceRepairs(diagnostics, {
     diagramType: 'dataflow', ...search, verifyReference, allowSelfEdges: true, skipVerify,
     rank(eligible, { field, otherId }) {

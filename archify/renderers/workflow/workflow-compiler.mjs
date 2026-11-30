@@ -1,5 +1,5 @@
 import { cloneWorkflowForRepair, proposeWorkflowPlacement, rankedWorkflowPlacement, separateWorkflowCellPeers } from './workflow-placement-repair.mjs';
-import { addCardBackedLabelRepair, addCardBackedSublabelRepair, addVerifiedSceneRepair, applyRepairChanges } from '../shared/reference-repair.mjs';
+import { addCardBackedLabelRepair, addCardBackedSublabelRepair, addReferenceBundles, addVerifiedSceneRepair, applyRepairChanges } from '../shared/reference-repair.mjs';
 import { createSpatialGrid } from '../shared/spatial-grid.mjs';
 import { shortestOrthogonalGridRoute } from '../shared/route-quality.mjs';
 import { arrowheadForPath, fixedArrowheadScales, labelArrowheadMaskPairs } from '../shared/arrowhead.mjs';
@@ -3092,6 +3092,39 @@ function phaseIntervalConflicts() {
   return conflicts;
 }
 
+function unknownMainPathDiagnostics(availableNodeIds) {
+  return asArray(workflow.mainPath).flatMap((id, index) => {
+    if (nodes.has(id)) return [];
+    availableNodeIds ??= [...nodes.keys()].sort(stableCompare);
+    return [{
+      code: 'workflow/unknown-endpoint',
+      severity: 'error',
+      message: `mainPath references unknown node "${id}".`,
+      subject: { diagramType: 'workflow', mainPath: id, path: `/mainPath/${index}` },
+      evidence: { unknownNodeId: id, availableNodeIds, fixVerification: ENDPOINT_FIX_VERIFICATION },
+      supportedFixes: [],
+    }];
+  });
+}
+
+function addReadableReferenceFixes(diagnostics, availableNodeIds) {
+  const [primary, ...siblings] = diagnostics;
+  if (!primary) return;
+  for (const sibling of siblings) {
+    delete sibling.evidence.availableNodeIds;
+    sibling.evidence.availableNodeIdsAt = primary.subject.path;
+    sibling.evidence.availableNodeCount = availableNodeIds.length;
+  }
+  const { unknownNodeId } = primary.evidence;
+  // A complete repoint for one ID still leaves any other missing IDs unresolved.
+  if (siblings.some(({ evidence }) => evidence.unknownNodeId !== unknownNodeId)) return;
+  primary.supportedFixes = verifiedEndpointFixes(unknownNodeId, availableNodeIds);
+  if (!primary.supportedFixes.length) return;
+  for (const sibling of siblings) {
+    sibling.supportedFixes = [`See the complete replacement list on ${primary.subject.path}.`];
+  }
+}
+
 function missingMainPathEdges() {
   const mainPath = asArray(workflow.mainPath);
   const edges = asArray(qualityResolvedWorkflow.edges);
@@ -3395,28 +3428,12 @@ function validateWorkflow() {
   }));
 
   if (Array.isArray(workflow.mainPath)) {
-    for (let stepIndex = 0; stepIndex < workflow.mainPath.length; stepIndex += 1) {
-      const id = workflow.mainPath[stepIndex];
-      if (!nodes.has(id)) {
-        const message = `mainPath references unknown node "${id}".`;
-        problems.push(message);
-        const candidates = [...nodes.keys()].sort(stableCompare);
-        workflowDiagnostics.push({
-          code: 'workflow/unknown-endpoint',
-          severity: 'error',
-          message,
-          subject: {
-            diagramType: 'workflow',
-            mainPath: id,
-            path: `/mainPath/${stepIndex}`,
-          },
-          evidence: {
-            unknownNodeId: id,
-            availableNodeIds: candidates,
-            fixVerification: ENDPOINT_FIX_VERIFICATION,
-          },
-          supportedFixes: verifiedEndpointFixes(id, candidates),
-        });
+    if (workflow.schema_version !== 2) {
+      for (const diagnostic of unknownMainPathDiagnostics()) {
+        const { unknownNodeId, availableNodeIds } = diagnostic.evidence;
+        diagnostic.supportedFixes = verifiedEndpointFixes(unknownNodeId, availableNodeIds);
+        problems.push(diagnostic.message);
+        workflowDiagnostics.push(diagnostic);
       }
     }
     for (const diagnostic of missingMainPathEdges()) {
@@ -3576,13 +3593,13 @@ function validateReadableInputsBeforeRouting() {
   }
 
   const availableNodeIds = [...nodes.keys()].sort(stableCompare);
+  const unknownEndpoints = [];
   for (const edge of authoredEdges) {
     const edgeIndex = sourceIndexes.edges.get(edge);
     for (const [field, endpoint] of [['from', 'source'], ['to', 'target']]) {
       if (nodes.has(edge[field])) continue;
       const message = `Workflow edge "${workflowEdgeName(edge)}" references unknown ${endpoint} "${edge[field]}".`;
-      const supportedFixes = verifiedEndpointFixes(edge[field], availableNodeIds);
-      fail({
+      unknownEndpoints.push({
         code: 'workflow/unknown-edge-endpoint',
         severity: 'error',
         message,
@@ -3599,9 +3616,14 @@ function validateReadableInputsBeforeRouting() {
           availableNodeIds,
           fixVerification: ENDPOINT_FIX_VERIFICATION,
         },
-        supportedFixes,
+        supportedFixes: [],
       });
     }
+  }
+  const references = [...unknownEndpoints, ...unknownMainPathDiagnostics(availableNodeIds)];
+  if (references.length) {
+    addReadableReferenceFixes(references, availableNodeIds);
+    throwDiagnosticError(references.map(({ message }) => message).join('\n'), references);
   }
   const laneIds = new Set(workflow.lanes.map((lane) => lane.id));
   const availableLaneIds = [...laneIds].sort(stableCompare);
@@ -6690,6 +6712,16 @@ function addVerifiedWorkflowPresentationRepair(result, options) {
     if (!verifyCompleteFix(changes)) return false;
     addVerifiedSceneRepair(workflow, result.diagnostics, { kind, changes, condition, affected: errors });
     return true;
+  }
+
+  const isUnknownReference = ({ code }) => code === 'workflow/unknown-edge-endpoint' || code === 'workflow/unknown-endpoint';
+  const referenceErrors = workflow.schema_version === 2 ? errors.filter(isUnknownReference) : [];
+  if (new Set(referenceErrors.map(({ evidence }) => evidence.unknownNodeId)).size > 1) {
+    addReferenceBundles(workflow, 'nodes', result.diagnostics, {
+      role: 'node', verifiedField: 'verifiedNodeId', verifyReference: verifyCompleteFix,
+      reference: diagnostic => isUnknownReference(diagnostic) && { id: diagnostic.evidence.unknownNodeId },
+    });
+    if (errors.some(({ evidence }) => evidence.verifiedRepair)) return;
   }
 
   const [error] = errors;
