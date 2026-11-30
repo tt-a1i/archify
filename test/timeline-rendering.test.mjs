@@ -1,4 +1,4 @@
-import { failedDiagnostic, showcase, suggestedAxisWidth } from './helpers/showcase-validation.mjs';
+import { axisShowcase, failedDiagnostic, suggestedAxisWidth } from './helpers/showcase-validation.mjs';
 import { test } from 'node:test';
 import { createScratchDirectory } from './helpers/scratch-directory.mjs';
 import assert from 'node:assert/strict';
@@ -14,14 +14,13 @@ import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mj
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
 const renderer = path.join(skillRoot, 'renderers', 'timeline', 'render-timeline.mjs');
-const checker = path.join(skillRoot, 'scripts', 'check-render-output.mjs');
 const small = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'payment-incident.timeline.json'), 'utf8'));
 const large = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'archify-dev-activity.timeline.json'), 'utf8'));
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
 test('timeline: verifies a single-edit lane and an omitted lane with one declaration', t => {
   const draft = clone(small);
-  const validate = showcase(t, 'timeline');
+  const validate = axisShowcase(t, 'timeline', renderer, compileTimeline);
   for (const lane of ['relese', undefined]) {
     if (lane === undefined) {
       draft.lanes = draft.lanes.slice(0, 1);
@@ -70,7 +69,7 @@ test('timeline: ties, duplicate lane declarations, and a second error withhold a
 });
 
 test('timeline: a localized header needs a verified readable canvas width', t => {
-  const validate = showcase(t, 'timeline');
+  const validate = axisShowcase(t, 'timeline', renderer, compileTimeline);
   const draft = clone(small);
   const key = 'timeline.axis';
   const label = '事件發生與服務恢復時間';
@@ -170,7 +169,7 @@ test('timeline: both examples render and pass the showcase artifact checks', () 
   for (const diagram of [small, large]) {
     const result = run(diagram);
     assert.equal(result.status, 0, result.stderr);
-    const receipt = JSON.parse(spawnSync(process.execPath, [checker, result.output], { encoding: 'utf8' }).stdout);
+    const receipt = checkRenderOutputHtml(fs.readFileSync(result.output, 'utf8'));
     assert.equal(receipt.ok, true, JSON.stringify(receipt.checks.filter((entry) => !entry.ok)));
     assert.equal(receipt.composition.summary.errors, 0);
   }
@@ -315,7 +314,7 @@ test('timeline: automatic breaks leave room for proportional time on a narrow ax
   assert.equal(result.status, 0, result.stderr);
   const html = fs.readFileSync(result.output, 'utf8');
   assert.equal((html.match(/data-timeline-break=""/g) || []).length, report.breaks.length);
-  const receipt = JSON.parse(spawnSync(process.execPath, [checker, result.output], { encoding: 'utf8' }).stdout);
+  const receipt = checkRenderOutputHtml(fs.readFileSync(result.output, 'utf8'));
   assert.equal(receipt.ok, true, JSON.stringify(receipt.checks.filter((entry) => !entry.ok)));
 });
 
@@ -342,13 +341,13 @@ test('timeline: a tall diagram with a wide lane passes the desktop text floor', 
   assert.ok(report.ticks.length >= 2);
   const result = run(diagram);
   assert.equal(result.status, 0, result.stderr);
-  const receipt = JSON.parse(spawnSync(process.execPath, [checker, result.output], { encoding: 'utf8' }).stdout);
+  const receipt = checkRenderOutputHtml(fs.readFileSync(result.output, 'utf8'));
   assert.equal(receipt.composition.desktopReadability.budgetBasis, 'legacy-930');
   assert.equal(receipt.composition.desktopReadability.hardFloorMet, true);
   diagram.layout = { width: 960 };
   const explicit = run(diagram);
   assert.equal(explicit.status, 0, explicit.stderr);
-  const original = JSON.parse(spawnSync(process.execPath, [checker, explicit.output], { encoding: 'utf8' }).stdout);
+  const original = checkRenderOutputHtml(fs.readFileSync(explicit.output, 'utf8'));
   assert.equal(original.composition.desktopReadability.hardFloorMet, false);
 });
 
@@ -359,7 +358,7 @@ for (const laneCount of [14, 30]) test(`timeline: ${laneCount} occupied lanes wi
   diagram.events = diagram.lanes.map((lane, i) => ({ id: `e${i}`, lane: lane.id, at: new Date(Date.UTC(2026, 9, 1, 0, i)).toISOString(), title: `Event ${i}` }));
   const result = run(diagram);
   assert.equal(result.status, 0, result.stderr);
-  const receipt = JSON.parse(spawnSync(process.execPath, [checker, result.output], { encoding: 'utf8' }).stdout);
+  const receipt = checkRenderOutputHtml(fs.readFileSync(result.output, 'utf8'));
   assert.equal(receipt.composition.desktopReadability.budgetBasis, 'legacy-930');
   assert.equal(receipt.composition.desktopReadability.hardFloorMet, true);
   const automatic = layoutOf(diagram);
@@ -369,12 +368,12 @@ for (const laneCount of [14, 30]) test(`timeline: ${laneCount} occupied lanes wi
   assert.ok(automaticAxisWidth >= 420);
   const explicit = run(diagram);
   assert.equal(explicit.status, 0, explicit.stderr);
-  const original = JSON.parse(spawnSync(process.execPath, [checker, explicit.output], { encoding: 'utf8' }).stdout);
+  const original = checkRenderOutputHtml(fs.readFileSync(explicit.output, 'utf8'));
   assert.equal(original.composition.desktopReadability.hardFloorMet, false);
 });
 
 test('timeline: widen for every overflowing translation without replacing any translation', (t) => {
-  const validate = showcase(t, 'timeline');
+  const validate = axisShowcase(t, 'timeline', renderer, compileTimeline);
   const diagram = {
     meta: { evidence: 'illustrative', locale: 'zh-TW', translations: {
       'legend.timeline.change': '將資料欄位與同步規則移轉到新版服務，以便各區域繼續查詢與處理生產資料庫版本2',
@@ -412,7 +411,7 @@ test('timeline: widen for every overflowing translation without replacing any tr
 });
 
 test('timeline: a verified width adds the layout parent only when it is absent', t => {
-  const validate = showcase(t, 'timeline');
+  const validate = axisShowcase(t, 'timeline', renderer, compileTimeline);
   const key = 'legend.timeline.recovery';
   const diagram = {
     meta: { evidence: 'illustrative', locale: 'zh-TW', translations: {
@@ -438,7 +437,7 @@ test('timeline: a verified width adds the layout parent only when it is absent',
 });
 
 test('timeline: a 14-lane legend can widen into the wide Reader without shortening translations', (t) => {
-  const validate = showcase(t, 'timeline');
+  const validate = axisShowcase(t, 'timeline', renderer, compileTimeline);
   const lanes = Array.from({ length: 14 }, (_, index) => ({ id: `lane-${index}`, label: `Lane ${index + 1}` }));
   const diagram = {
     meta: { evidence: 'illustrative', locale: 'zh-TW', translations: {
@@ -464,7 +463,7 @@ test('timeline: a 14-lane legend can widen into the wide Reader without shorteni
 });
 
 test('timeline: 10,000 events concentrated at one instant rule out an unreadable legend repair without repacking', (t) => {
-  const validate = showcase(t, 'timeline');
+  const validate = axisShowcase(t, 'timeline', renderer, compileTimeline);
   const key = 'legend.timeline.change';
   const diagram = {
     meta: { evidence: 'illustrative', locale: 'zh-TW', translations: {
@@ -486,7 +485,7 @@ test('timeline: 10,000 events concentrated at one instant rule out an unreadable
 });
 
 test('timeline: a 9,999-event millisecond burst rules out an unreadable legend repair without repacking', (t) => {
-  const validate = showcase(t, 'timeline');
+  const validate = axisShowcase(t, 'timeline', renderer, compileTimeline);
   const key = 'legend.timeline.change';
   const start = Date.UTC(2026, 10, 1);
   const diagram = {
@@ -508,7 +507,7 @@ test('timeline: a 9,999-event millisecond burst rules out an unreadable legend r
 });
 
 test('timeline: an unreadably wide change legend points to its authored translation', (t) => {
-  const validate = showcase(t, 'timeline');
+  const validate = axisShowcase(t, 'timeline', renderer, compileTimeline);
   const key = 'legend.change.added';
   const diagram = {
     meta: { evidence: 'illustrative', locale: 'zh-TW', translations: { [key]: '新增資料同步與備份流程'.repeat(30) } },

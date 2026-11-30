@@ -6,11 +6,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseFragment } from 'parse5';
 import { arrowheadForPath, fixedArrowheadScales, maskCoversArrowhead } from '../../archify/renderers/shared/arrowhead.mjs';
+import { loadDiagram, renderDiagramHtml } from '../../archify/renderers/shared/cli.mjs';
+import { withIsolatedDiagnosticRecording } from '../../archify/renderers/shared/diagnostics.mjs';
+import { localeDiagnostics, withScopedLocale } from '../../archify/renderers/shared/i18n.mjs';
 import { analyzeSvgPath } from '../../archify/renderers/shared/svg-path-analysis.mjs';
+import { checkRenderOutputHtml } from '../../archify/scripts/check-render-output.mjs';
 
 const cli = fileURLToPath(new URL('../../archify/bin/archify.mjs', import.meta.url));
 
-function validateWithCli(type, input, directory, quality) {
+export function validateWithCli(type, input, directory, quality) {
   const result = spawnSync(process.execPath,
     [cli, 'validate', type, input, '--quality', quality, '--json'],
     { cwd: directory, encoding: 'utf8' });
@@ -26,14 +30,48 @@ export function showcase(t, type, validateInput = validateWithCli) {
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const input = path.join(directory, 'input.json');
   return (diagram, quality = 'showcase') => {
+    const meta = { title: 'Diagnostic repair', output: 'diagram.html', ...diagram.meta };
     fs.writeFileSync(input, JSON.stringify({
       schema_version: type === 'lifecycle' ? 3 : 1,
       diagram_type: type,
       ...diagram,
-      meta: { title: 'Diagnostic repair', output: 'diagram.html', ...diagram.meta },
+      meta,
     }));
-    return validateInput(type, input, directory, quality);
+    return validateInput(type, input, directory, quality, meta);
   };
+}
+
+export function axisShowcase(t, type, rendererPath, compile) {
+  return showcase(t, type, (diagramType, input, cwd, quality, meta) => (
+    withScopedLocale(meta.locale, () => withIsolatedDiagnosticRecording(() => {
+      try {
+        const { diagram, template, sourceEvidence } = loadDiagram({
+          rendererDir: path.dirname(rendererPath),
+          diagramType,
+          argv: [process.execPath, rendererPath, input, path.join(cwd, 'candidate.html')],
+          cwd,
+          installProcessBoundary: false,
+          qualityProfile: quality,
+        });
+        const compiled = compile(diagram, { template, sourceEvidence, qualityProfile: quality });
+        const html = renderDiagramHtml({
+          template, sourceEvidence, diagramType, meta: diagram.meta, cards: diagram.cards, diagram, svg: compiled.renderSvg(),
+        });
+        const checked = checkRenderOutputHtml(html);
+        if (!checked.ok) return validateWithCli(diagramType, input, cwd, quality);
+        const diagnostics = localeDiagnostics(diagramType, meta);
+        return {
+          ok: true,
+          checks: checked.checks,
+          composition: checked.composition,
+          ...(diagnostics.length ? { diagnostics } : {}),
+        };
+      } catch (error) {
+        if (!error.archifyDiagnostics?.length) throw error;
+        return { ok: false, error: error.message, diagnostics: error.archifyDiagnostics };
+      }
+    }, { capture: true }))
+  ));
 }
 
 export function failedDiagnostic(receipt, code) {

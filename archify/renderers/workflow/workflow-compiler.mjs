@@ -3824,11 +3824,8 @@ function routeMeetsHardRhythm(points) {
   return true;
 }
 
-function routeLabelClearsNodes(edge, points) {
-  if (!edge.label || edge.labelAt) return true;
-  const [lx, ly] = workflowEdgeLabelPoint(edge, points);
-  const width = workflowLabelWidth(edge.label, edge);
-  const rect = { x: lx - width / 2, y: ly - EDGE_LABEL_ASCENT, width, height: EDGE_LABEL_HEIGHT };
+function routeLabelClearsNodes(rect) {
+  if (!rect) return true;
   // The comparison shrinks the rect by two pixels, so only nodes inside the
   // shrunk box can fail it.
   const queryBox = {
@@ -3924,8 +3921,7 @@ function placedLabelConflictEvidence(edge, candidateLabel, item, conflictType, p
   };
 }
 
-function routeClearsPlacedLabels(edge, points, evidence = null) {
-  const candidateLabel = candidateLabelRect(edge, points);
+function routeClearsPlacedLabels(edge, points, candidateLabel, evidence = null) {
   const candidateExtent = routeBounds(points);
   const queryBox = {
     minX: candidateExtent.minX - 4, minY: candidateExtent.minY - 4,
@@ -3978,14 +3974,13 @@ function routeClearsPlacedLabels(edge, points, evidence = null) {
   return true;
 }
 
-function routeClearsLegend(edge, points) {
+function routeClearsLegend(points, label) {
   if (!workflowLegendEntries.length) return true;
   const legendRects = workflowLegendRects();
   for (const rect of legendRects) {
     for (let index = 0; index < points.length - 1; index += 1) {
       if (segmentIntersectsRect({ start: points[index], end: points[index + 1] }, rect)) return false;
     }
-    const label = candidateLabelRect(edge, points);
     if (label && rectsOverlap(label, rect)) return false;
   }
   return true;
@@ -4003,10 +3998,9 @@ function sceneLabelObstacles() {
   return cachedSceneLabelObstacles;
 }
 
-function routeClearsSceneLabelObstacles(edge, points) {
+function routeClearsSceneLabelObstacles(points, label) {
   // Asking for the cached list also publishes it to the grid.
   sceneLabelObstacles();
-  const label = candidateLabelRect(edge, points);
   const extent = routeBounds(points);
   const queryBox = {
     minX: extent.minX, minY: extent.minY, maxX: extent.maxX, maxY: extent.maxY,
@@ -4047,19 +4041,9 @@ function routeClearsFrameBorders(points) {
   }).length === 0;
 }
 
-function routeExtentCoordinates(edge, points) {
-  const coordinates = [...points];
-  if (!edge.labelAt) {
-    const label = candidateLabelRect(edge, points);
-    if (label) {
-      coordinates.push([label.x, label.y], [label.x + label.width, label.y + label.height]);
-    }
-  }
-  return coordinates;
-}
-
-function routeFitsCanvasOrigin(edge, points) {
-  return routeExtentCoordinates(edge, points).every(([x, y]) => x >= 0 && y >= 0);
+function routeFitsCanvasOrigin(points, label) {
+  return points.every(([x, y]) => x >= 0 && y >= 0)
+    && (!label || (label.x >= 0 && label.y >= 0 && label.x + label.width >= 0 && label.y + label.height >= 0));
 }
 
 // One ordered contract for acceptance and the first rejection. Cheap and
@@ -4071,13 +4055,14 @@ function readableCandidateRejection(edge, points, from, to, fromSide, toSide) {
   if (!routeMeetsHardRhythm(points)) return 'readable segment rhythm';
   if (!routeHonorsEndpointSides(points, fromSide, toSide)) return 'perpendicular endpoint-side direction';
   if (!routeClearsEndpointNodes(points, from, to)) return 'node clearance';
-  if (!routeLabelClearsNodes(edge, points)) return 'edge-label node clearance';
-  if (!routeClearsSceneLabelObstacles(edge, points)) return 'lane/phase/group label clearance';
+  const label = candidateLabelRect(edge, points);
+  if (!edge.labelAt && !routeLabelClearsNodes(label)) return 'edge-label node clearance';
+  if (!routeClearsSceneLabelObstacles(points, label)) return 'lane/phase/group label clearance';
   if (!routeClearsUnrelatedNodes(edge, points)) return 'node clearance';
-  if (!routeClearsPlacedLabels(edge, points)) return 'placed edge-label clearance';
-  if (!routeFitsCanvasOrigin(edge, points)) return 'canvas origin';
+  if (!routeClearsPlacedLabels(edge, points, label)) return 'placed edge-label clearance';
+  if (!routeFitsCanvasOrigin(points, edge.labelAt ? null : label)) return 'canvas origin';
   if (!routeClearsFrameBorders(points)) return 'structural-frame border clearance';
-  if (!routeClearsLegend(edge, points)) return 'legend clearance';
+  if (!routeClearsLegend(points, label)) return 'legend clearance';
   return null;
 }
 
@@ -4098,7 +4083,7 @@ function readablePresetRejection(edge, points, from, to, fromSide, toSide) {
   }
   if (invariant === 'placed edge-label clearance') {
     const evidence = {};
-    routeClearsPlacedLabels(edge, points, evidence);
+    routeClearsPlacedLabels(edge, points, candidateLabelRect(edge, points), evidence);
     return { invariant, ...evidence };
   }
   if (invariant === 'node clearance') {

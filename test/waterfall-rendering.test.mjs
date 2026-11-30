@@ -1,4 +1,4 @@
-import { failedDiagnostic, showcase, suggestedAxisWidth } from './helpers/showcase-validation.mjs';
+import { axisShowcase, failedDiagnostic, suggestedAxisWidth } from './helpers/showcase-validation.mjs';
 import { test } from 'node:test';
 import { createScratchDirectory } from './helpers/scratch-directory.mjs';
 import assert from 'node:assert/strict';
@@ -14,7 +14,6 @@ import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mj
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
 const renderer = path.join(skillRoot, 'renderers', 'waterfall', 'render-waterfall.mjs');
-const checker = path.join(skillRoot, 'scripts', 'check-render-output.mjs');
 const small = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'checkout-request.waterfall.json'), 'utf8'));
 const large = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'example-rebuild.waterfall.json'), 'utf8'));
 const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -41,7 +40,7 @@ test('waterfall rejects positive durations lost when added to an epoch timestamp
 });
 
 test('waterfall checks localized operation headings against the first visible tick in showcase', t => {
-  const validate = showcase(t, 'waterfall');
+  const validate = axisShowcase(t, 'waterfall', renderer, compileWaterfall);
   const key = 'waterfall.operation';
   const caption = '完整請求的每一項操作與詳細資訊'.repeat(2);
   const draft = clone(small);
@@ -95,7 +94,7 @@ test('Waterfall attributes a parent cycle to its first member after the tail', (
 test('waterfall: verifies a single-edit parent while preserving trace timing and the visible legend', t => {
   const draft = clone(small);
   draft.spans[1].parent = 'requst';
-  const diagnostic = failedDiagnostic(showcase(t, 'waterfall')(draft), 'waterfall/missing-parent');
+  const diagnostic = failedDiagnostic(axisShowcase(t, 'waterfall', renderer, compileWaterfall)(draft), 'waterfall/missing-parent');
   assert.equal(diagnostic.subject.path, '/spans/1/parent');
   assert.deepEqual(diagnostic.evidence.candidates, ['request']);
   assert.equal(diagnostic.evidence.verifiedParentId, 'request');
@@ -139,7 +138,7 @@ test('waterfall: a parent correction cannot introduce a cycle or certify conflic
 });
 
 test('waterfall: a localized header needs a verified readable canvas width', t => {
-  const validate = showcase(t, 'waterfall');
+  const validate = axisShowcase(t, 'waterfall', renderer, compileWaterfall);
   const draft = clone(small);
   const key = 'waterfall.wall';
   const label = '完整請求的實際經過時間';
@@ -215,7 +214,7 @@ test('waterfall: both examples render and pass the showcase artifact checks', ()
     const root = fs.readFileSync(result.output, 'utf8').match(/<svg\b[^>]*>/)?.[0];
     assert.match(root, /data-reader-fit="width-first"/);
     assert.match(root, /data-reader-min-text="7\.5"/);
-    const receipt = JSON.parse(spawnSync(process.execPath, [checker, result.output], { encoding: 'utf8' }).stdout);
+    const receipt = checkRenderOutputHtml(fs.readFileSync(result.output, 'utf8'));
     assert.equal(receipt.ok, true, JSON.stringify(receipt.checks.filter((entry) => !entry.ok)));
     assert.equal(receipt.composition.summary.errors, 0);
   }
@@ -253,7 +252,7 @@ test('waterfall: large timestamps terminate when tick increments are below float
 });
 
 test('waterfall: an overflowing default axis retries at a narrower width', t => {
-  const validate = showcase(t, 'waterfall');
+  const validate = axisShowcase(t, 'waterfall', renderer, compileWaterfall);
   const diagram = {
     meta: { evidence: 'measured' },
     spans: [{ id: 'request', name: 'Request', start: 0, duration: 4.224858988840549e-306 }],
@@ -419,14 +418,14 @@ test('waterfall: a service legend makes a deeply nested trace use the legacy des
   diagram.spans.forEach((span, index) => { span.service = index % 2 ? 'api' : 'worker'; });
   const result = run(diagram);
   assert.equal(result.status, 0, result.stderr);
-  const receipt = JSON.parse(spawnSync(process.execPath, [checker, result.output], { encoding: 'utf8' }).stdout);
+  const receipt = checkRenderOutputHtml(fs.readFileSync(result.output, 'utf8'));
   assert.equal(receipt.composition.desktopReadability.budgetBasis, 'legacy-930');
   assert.equal(receipt.composition.desktopReadability.hardFloorMet, true);
   const { axis } = layoutOf(diagram);
   assert.ok(axis.x1 - axis.x0 >= 420);
   const explicit = run({ ...diagram, layout: { width: 760 } });
   assert.equal(explicit.status, 0, explicit.stderr);
-  const original = JSON.parse(spawnSync(process.execPath, [checker, explicit.output], { encoding: 'utf8' }).stdout);
+  const original = checkRenderOutputHtml(fs.readFileSync(explicit.output, 'utf8'));
   assert.equal(original.composition.desktopReadability.hardFloorMet, false);
 });
 
@@ -442,18 +441,18 @@ test('waterfall: a tall diagram with a wide name passes the desktop text floor',
   assert.ok(report.ticks.length >= 2);
   const result = run(diagram);
   assert.equal(result.status, 0, result.stderr);
-  const receipt = JSON.parse(spawnSync(process.execPath, [checker, result.output], { encoding: 'utf8' }).stdout);
+  const receipt = checkRenderOutputHtml(fs.readFileSync(result.output, 'utf8'));
   assert.equal(receipt.composition.desktopReadability.budgetBasis, 'legacy-930');
   assert.equal(receipt.composition.desktopReadability.hardFloorMet, true);
   diagram.layout = { width: 760 };
   const explicit = run(diagram);
   assert.equal(explicit.status, 0, explicit.stderr);
-  const original = JSON.parse(spawnSync(process.execPath, [checker, explicit.output], { encoding: 'utf8' }).stdout);
+  const original = checkRenderOutputHtml(fs.readFileSync(explicit.output, 'utf8'));
   assert.equal(original.composition.desktopReadability.hardFloorMet, false);
 });
 
 test('waterfall: widen a service legend while preserving its full service identifiers', (t) => {
-  const validate = showcase(t, 'waterfall');
+  const validate = axisShowcase(t, 'waterfall', renderer, compileWaterfall);
   const services = [
     'production-edge-order-management-admission-gateway', 'auth', 'pricing', 'inventory', 'orders',
     'production-regional-order-store-and-event-ledger',
@@ -489,7 +488,7 @@ test('waterfall: widen a service legend while preserving its full service identi
 });
 
 test('waterfall: an unreadably wide 40-service legend can be hidden only when no status or change key is present', (t) => {
-  const validate = showcase(t, 'waterfall');
+  const validate = axisShowcase(t, 'waterfall', renderer, compileWaterfall);
   const diagram = {
     meta: { evidence: 'measured' },
     layout: { width: 360 },
@@ -524,7 +523,7 @@ test('waterfall: an unreadably wide 40-service legend can be hidden only when no
 });
 
 test('waterfall: duration labels help the full change legend fit a readable axis', (t) => {
-  const validate = showcase(t, 'waterfall');
+  const validate = axisShowcase(t, 'waterfall', renderer, compileWaterfall);
   const key = 'legend.change.modified';
   const translation = 'Modified after the trace capture.'.repeat(10);
   const diagram = {
@@ -553,7 +552,7 @@ test('waterfall: duration labels help the full change legend fit a readable axis
 });
 
 test('waterfall: a 51-span legend can widen into the wide Reader without shortening translations', (t) => {
-  const validate = showcase(t, 'waterfall');
+  const validate = axisShowcase(t, 'waterfall', renderer, compileWaterfall);
   const diagram = {
     meta: { evidence: 'measured', locale: 'zh-TW', translations: {
       'legend.waterfall.error': '資料欄位與同步規則正式移轉',
@@ -577,7 +576,7 @@ test('waterfall: a 51-span legend can widen into the wide Reader without shorten
 });
 
 test('waterfall: standard legend repairs do not suggest a width that overflows the time scale', t => {
-  const validate = showcase(t, 'waterfall');
+  const validate = axisShowcase(t, 'waterfall', renderer, compileWaterfall);
   const diagram = {
     meta: { evidence: 'measured' },
     layout: { width: 360 },
@@ -602,7 +601,7 @@ test('waterfall: standard legend repairs do not suggest a width that overflows t
 });
 
 test('waterfall: standard validation offers to hide a wide legend when the hidden layout is finite', t => {
-  const validate = showcase(t, 'waterfall');
+  const validate = axisShowcase(t, 'waterfall', renderer, compileWaterfall);
   const diagram = {
     meta: { evidence: 'measured' },
     layout: { width: 360 },
@@ -619,7 +618,7 @@ test('waterfall: standard validation offers to hide a wide legend when the hidde
 });
 
 test('waterfall: an unreadably wide change legend points to its authored translation', (t) => {
-  const validate = showcase(t, 'waterfall');
+  const validate = axisShowcase(t, 'waterfall', renderer, compileWaterfall);
   const key = 'legend.change.modified';
   const diagram = {
     meta: { evidence: 'measured', locale: 'zh-TW', translations: { [key]: '更新資料同步與備份流程'.repeat(30) } },

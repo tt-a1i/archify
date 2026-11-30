@@ -47,7 +47,7 @@ const unpackDependencies = bundle => {
     : entry) };
 };
 
-export const packPageBundle = bundle => packDependencies(swap(bundle, 'html', 'htmlGzip', html => gzipSync(html, { level: 9 }).toString('base64')));
+export const packPageBundle = bundle => packDependencies(swap(bundle, 'html', 'htmlGzip', html => gzipSync(html, { level: 6 }).toString('base64')));
 
 /** Accepts packed and older unpacked pages alike. */
 export const unpackPageBundle = bundle => unpackDependencies(swap(bundle, 'htmlGzip', 'html', data => gunzipSync(Buffer.from(data, 'base64')).toString('utf8')));

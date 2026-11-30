@@ -45,12 +45,15 @@ function applyLocaleTranslations(diagramType, diagram) {
 // Common CLI head: node render-<type>.mjs [input.json] [output.html]
 // Keep this synchronous because callers also use it to establish the guarded
 // output path before testing a last-moment filesystem alias change.
-export function loadDiagram({ rendererDir, diagramType, defaultExample, argv = process.argv }) {
+export function loadDiagram({
+  rendererDir, diagramType, defaultExample, argv = process.argv,
+  cwd = process.cwd(), installProcessBoundary = true, qualityProfile,
+}) {
   // Compilers also import this module for SVG helpers. Only CLI execution
   // should install a process-level handler, before reading or validating input.
-  installRendererDiagnosticBoundary();
+  if (installProcessBoundary) installRendererDiagnosticBoundary();
   const skillRoot = path.resolve(rendererDir, '../..');
-  const inputPath = path.resolve(argv[2] || path.join(skillRoot, 'examples', defaultExample));
+  const inputPath = path.resolve(cwd, argv[2] || path.join(skillRoot, 'examples', defaultExample));
   let input;
   try {
     input = fs.readFileSync(inputPath, 'utf8');
@@ -77,9 +80,9 @@ export function loadDiagram({ rendererDir, diagramType, defaultExample, argv = p
       supportedFixes: ['repair the JSON syntax and run validation again'],
     }]);
   }
-  validateShowcaseSourceText(diagramType, diagram);
+  validateShowcaseSourceText(diagramType, diagram, qualityProfile);
   const authoredOutput = diagram?.meta?.output;
-  if (authoredOutput !== undefined) validateAuthoredOutputPath(authoredOutput);
+  if (authoredOutput !== undefined) validateAuthoredOutputPath(authoredOutput, { cwd });
   validateSchema(diagramType, diagram);
   applyLocaleTranslations(diagramType, diagram);
   validateCrossCollectionContracts(diagramType, diagram);
@@ -91,13 +94,13 @@ export function loadDiagram({ rendererDir, diagramType, defaultExample, argv = p
     authoredOutput: diagram.meta?.output,
     defaultOutput: `${diagramType}.html`,
     inputPaths: [inputPath],
-    cwd: process.cwd(),
+    cwd,
   };
   let outPath;
   try {
     ({ outputPath: outPath } = resolveOutputPath(outputRequest));
   } catch (error) {
-    throwOutputError(error, path.resolve(outputRequest.requestedOutput || outputRequest.authoredOutput || outputRequest.defaultOutput));
+    throwOutputError(error, path.resolve(cwd, outputRequest.requestedOutput || outputRequest.authoredOutput || outputRequest.defaultOutput));
   }
   outputPathGuards.set(outPath, outputRequest);
   return { diagram, template, outPath, sourceEvidence };

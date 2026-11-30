@@ -1,7 +1,41 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 import { applyExactFix, applyVerifiedRepair, diagramCheck } from './helpers/scene-repairs.mjs';
-import { failedDiagnostic, showcase } from './helpers/showcase-validation.mjs';
+import { failedDiagnostic, showcase as cliShowcase, validateWithCli } from './helpers/showcase-validation.mjs';
+
+const renderer = fileURLToPath(new URL('../archify/renderers/erd/render-erd.mjs', import.meta.url));
+
+function showcase(t, type) {
+  let attempt = 0;
+  return cliShowcase(t, type, (diagramType, input, cwd, quality) => {
+    attempt += 1;
+    const output = path.join(cwd, `candidate-${attempt}.html`);
+    const result = spawnSync(process.execPath, [renderer, input, output], {
+      cwd,
+      encoding: 'utf8',
+      env: { ...process.env, ARCHIFY_QUALITY_PROFILE: quality, ARCHIFY_DIAGNOSTIC_FORMAT: 'json', NODE_NO_WARNINGS: '1' },
+    });
+    assert.ifError(result.error);
+    if (result.status === 0) {
+      const checked = checkRenderOutputHtml(fs.readFileSync(output, 'utf8'), { file: output });
+      return checked.ok ? checked : validateWithCli(diagramType, input, cwd, quality);
+    }
+    try {
+      const receipt = JSON.parse(result.stderr);
+      if (receipt?.source === 'renderer' && receipt.diagnostics?.length) {
+        return { ok: false, error: receipt.error, diagnostics: receipt.diagnostics };
+      }
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+    }
+    return validateWithCli(diagramType, input, cwd, quality);
+  });
+}
 
 function erColumn(name = 'id', extra = {}) {
   return { name, ...extra };
