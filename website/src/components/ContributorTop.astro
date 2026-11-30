@@ -1,0 +1,21 @@
+---
+import { contributorLinks } from '../data/contributor-links';
+interface Props { lang: 'en' | 'zh'; slug?: string }
+const { lang, slug } = Astro.props;
+const links = contributorLinks(Astro.site, lang);
+const other = lang === 'zh' ? 'en' : 'zh';
+const switchHref = slug ? links.card(slug, other) : links.index(other);
+---
+<header class="cc-top">
+  <nav class="cc-crumb" aria-label={lang === 'zh' ? '页面位置' : 'Breadcrumb'}>
+    <a class="cc-home" href={links.home}>
+      <svg viewBox="0 0 400 360" aria-hidden="true"><path d="M151 94 81 164C67 178 60 191 60 212V248H97V212C97 204 100 199 106 193L179 120Z" fill="#0856F5"/><path d="M238 135C252 132 261 126 270 116L321 167C334 180 339 194 339 213V248H303V213C303 204 300 199 294 193Z" fill="#1DBBB7"/><rect x="146" y="16" width="110" height="104" rx="30" fill="#0856F5"/><rect x="18" y="238" width="110" height="104" rx="28" fill="#0856F5"/><rect x="274" y="238" width="108" height="104" rx="28" fill="#1DBBB7"/></svg>
+      Archify
+    </a>
+    <span class="cc-sep" aria-hidden="true">/</span>
+    {slug
+      ? <a class="cc-section" href={links.index()}>{lang === 'zh' ? '贡献者' : 'Contributors'}</a>
+      : <span class="cc-section" aria-current="page">{lang === 'zh' ? '贡献者' : 'Contributors'}</span>}
+  </nav>
+  <a class="cc-lang" href={switchHref} hreflang={other === 'zh' ? 'zh-Hans' : 'en'} lang={other === 'zh' ? 'zh-Hans' : 'en'}>{other === 'zh' ? '中文' : 'English'}</a>
+</header>

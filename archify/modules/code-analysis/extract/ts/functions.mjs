@@ -45,7 +45,7 @@ function measureFunctions(source, file, onFunction) {
     if (isFunctionWithBody(node)) {
       const name = functionName(node, source);
       if (name || !insideFunction) {
-        let qualname = prefix + (name || anonymousName(node, source));
+        let qualname = prefix + (name ? functionName(node, source, true) : anonymousName(node, source));
         if (!name) {
           const n = (seen.get(qualname) || 0) + 1;
           seen.set(qualname, n);
@@ -126,7 +126,7 @@ function isBlock(node) {
 }
 
 // The name a function is known by, or null for an anonymous callback.
-function functionName(fn, source) {
+function functionName(fn, source, qualifyAssignment = false) {
   if (ts.isConstructorDeclaration(fn)) return 'constructor';
   if ((ts.isFunctionDeclaration(fn) || ts.isFunctionExpression(fn)) && fn.name) return fn.name.text;
   if (ts.isMethodDeclaration(fn) || ts.isGetAccessorDeclaration(fn) || ts.isSetAccessorDeclaration(fn)) {
@@ -134,11 +134,11 @@ function functionName(fn, source) {
     return ts.isGetAccessorDeclaration(fn) ? `get ${base}` : ts.isSetAccessorDeclaration(fn) ? `set ${base}` : base;
   }
   if (ts.isFunctionDeclaration(fn)) return 'default'; // export default function () {}
-  return bindingName(fn, source);
+  return bindingName(fn, source, qualifyAssignment);
 }
 
 // The name an expression is bound to by its parent, if any.
-function bindingName(node, source) {
+function bindingName(node, source, qualifyAssignment = false) {
   let current = node;
   while (current.parent && (ts.isParenthesizedExpression(current.parent) || ts.isAsExpression(current.parent) || ts.isSatisfiesExpression?.(current.parent) || ts.isTypeAssertionExpression(current.parent))) current = current.parent;
   const parent = current.parent;
@@ -148,7 +148,9 @@ function bindingName(node, source) {
   if (ts.isBinaryExpression(parent) && parent.right === current && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
     const left = parent.left;
     if (ts.isIdentifier(left)) return left.text;
-    if (ts.isPropertyAccessExpression(left)) return left.name.text;
+    if (ts.isPropertyAccessExpression(left)) {
+      return qualifyAssignment ? `${left.expression.getText(source)}.${left.name.text}` : left.name.text;
+    }
   }
   if (ts.isExportAssignment(parent)) return 'default';
   return null;

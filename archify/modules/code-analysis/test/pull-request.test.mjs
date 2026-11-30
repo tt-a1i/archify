@@ -5,10 +5,11 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { test } from 'node:test';
-import { parsePullRequest, preparePullRequest, normalizeScope } from '../lib/pull-request.mjs';
+import { parsePullRequest, preparePullRequest, normalizeScope, resolveLocalPullRequest } from '../lib/pull-request.mjs';
 import { materializeTree } from '../lib/git-sources.mjs';
 import { startAnalysisView, parseArgs } from '../bin/serve.mjs';
 import { prepareAnalysisView } from '../bin/prepare.mjs';
+import { evaluateVerification } from '../lib/verification.mjs';
 
 const payload = html => JSON.parse(html.match(/id="bauify-analysis">([\s\S]*?)<\/script>/)[1]);
 const git = (root,args) => execFileSync('git',['-C',root,...args],{encoding:'utf8',windowsHide:true,env:{...process.env,GIT_NO_LAZY_FETCH:'1'},stdio:['ignore','pipe','pipe']}).trim();
@@ -37,7 +38,7 @@ function fixture(t) {
   const fetchJSON=async route=>{if(fail)throw Error('simulated capture failure');return route.includes('/files?')?files:route.includes('/compare/')?{merge_base_commit:{sha:base}}:meta;};
   const dependencies={preparePRSources:options=>preparePullRequest(options,{fetchJSON})};
   const args=['--pr','https://github.com/example/project/pull/42','--locale','zh-CN'];
-  return {dir,root,base,head,args,dependencies,fail:()=>{fail=true;}};
+  return {dir,root,base,head,args,dependencies,meta,fail:()=>{fail=true;}};
 }
 
 test('PR options reuse native grammar and reject ambiguous sources',()=>{
@@ -101,6 +102,48 @@ test('live PR analysis verifies tasks against captured head, retains merge-base 
   assert.equal(fs.readFileSync(path.join(view.out,'analysis/repo.analysis.html'),'utf8'),last);
 });
 
+test('a refreshed PR verifies its prior head task while retaining the merge-base comparison', async t => {
+  const f = fixture(t), view = await startAnalysisView([f.root, '--out', path.join(f.dir, 'out'), ...f.args], f.dependencies);
+  t.after(() => { view.server.closeAllConnections(); view.server.close(); });
+  const post = (route, input, refresh = false) => fetch(view.url + route, { method: 'POST', headers: { Origin: view.url, 'X-Analysis-Token': view.token, 'Content-Type': 'application/json', ...(refresh ? { 'X-Analysis-Refresh': '1' } : {}) }, ...(input ? { body: JSON.stringify(input) } : {}) });
+  const first = await post('/analyze');
+  assert.equal(first.status, 200, await first.clone().text());
+  const initial = payload(await first.text()), finding = initial.findings[0];
+  const taskResponse = await post('/task', { ids: [finding.id], expected: { [finding.id]: finding.reviewTarget } });
+  assert.equal(taskResponse.status, 200, await taskResponse.clone().text());
+  const task = (await taskResponse.json()).task;
+  fs.writeFileSync(path.join(f.root, 'a.ts'), 'export function a() { return 2; }\n');
+  git(f.root, ['add', 'a.ts']);
+  git(f.root, ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'next head']);
+  f.meta.head.sha = git(f.root, ['rev-parse', 'HEAD']);
+  const refreshed = await post('/analyze', null, true);
+  assert.equal(refreshed.status, 200, await refreshed.clone().text());
+  const result = payload(await refreshed.text());
+  assert.equal(result.pullRequest.baseSHA, f.base);
+  assert.equal(result.pullRequest.headSHA, f.meta.head.sha);
+  const { receipt } = await evaluateVerification(result.verification, task);
+  assert.ok(receipt, 'the task uses its original PR head as verification baseline');
+
+  const cli = fileURLToPath(new URL('../../../bin/archify.mjs', import.meta.url));
+  const taskFile = path.join(f.dir, 'first-head.task.json');
+  fs.writeFileSync(taskFile, JSON.stringify(task));
+  const verifySaved = () => spawnSync(process.execPath, [cli, 'code-analysis', 'verify-change',
+    path.join(view.out, 'analysis'), '--task', taskFile], {
+    encoding: 'utf8', windowsHide: true, timeout: 30000,
+  });
+  const accepted = verifySaved();
+  assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
+  assert.deepEqual(JSON.parse(accepted.stdout).analysis, receipt.analysis);
+
+  const adjacent = path.join(view.out, 'analysis.previous', 'view-context.json');
+  const unrelated = JSON.parse(fs.readFileSync(adjacent, 'utf8'));
+  unrelated.run.pullRequest.number++;
+  fs.writeFileSync(adjacent, JSON.stringify(unrelated));
+  const rejected = verifySaved();
+  assert.equal(rejected.status, 2, rejected.stdout + rejected.stderr);
+  assert.equal(JSON.parse(rejected.stdout).diagnostics[0].code, 'verification/wrong-task-snapshot');
+});
+
 test('pinned CLI reviews an exact base and head with renamed source and preserves the last complete report', t => {
   const f = fixture(t);
   const source = fs.readFileSync(path.join(f.root, 'b.ts'), 'utf8');
@@ -159,4 +202,57 @@ test('pinned CLI reviews an exact base and head with renamed source and preserve
   assert.throws(() => git(partial, ['cat-file', '-e', oid]), 'no automatic fetch happened');
   assert.equal(fs.readFileSync(result.receipt.html, 'utf8'), original);
   assert.equal(fs.readdirSync(out).some(name => name.startsWith('analysis.next-')), false);
+});
+
+
+test('pinned reviews reject a scope absent from both trees', async t => {
+  const f = fixture(t);
+  await assert.rejects(preparePullRequest({ root: f.root, out: path.join(f.dir, 'bad-scope'), scope: 'not-a-directory', local: { base: f.base, head: f.head } }),
+    error => error.diagnostics?.some(diagnostic => diagnostic.code === 'pr/scope-invalid' && diagnostic.subject.scope === 'not-a-directory' && diagnostic.supportedFixes.length > 0));
+});
+
+test('scoped pinned preflight identifies a missing tree and gives root recovery guidance', async t => {
+  const f = fixture(t);
+  fs.mkdirSync(path.join(f.root, 'subdir'));
+  await assert.rejects(resolveLocalPullRequest(path.join(f.root, 'subdir'), f.base, f.head, 'missing'),
+    error => error.diagnostics?.some(d => d.code === 'pr/scope-invalid' && d.supportedFixes.some(fix => fix.includes('--scope .'))));
+  const root = await resolveLocalPullRequest(path.join(f.root, 'subdir'), f.base, f.head, '.');
+  assert.equal(root.scope, '.');
+
+  git(f.root, ['config', 'uploadpack.allowFilter', 'true']);
+  const partial = path.join(f.dir, 'treeless');
+  git(f.dir, ['clone', '--no-checkout', '--no-local', '--filter=tree:0', pathToFileURL(f.root).href, partial]);
+  const baseTree = git(f.root, ['rev-parse', f.base + '^{tree}']);
+  const headTree = git(f.root, ['rev-parse', f.head + '^{tree}']);
+  assert.throws(() => git(partial, ['cat-file', '-e', baseTree]), 'precondition: base tree is missing');
+  assert.throws(() => git(partial, ['cat-file', '-e', headTree]), 'precondition: head tree is missing');
+  const identifiesBase = error => error.diagnostics?.some(d =>
+    d.code === 'pr/local-object-missing' && d.subject.side === 'base' && d.evidence.commit === f.base && d.supportedFixes.length);
+  await assert.rejects(resolveLocalPullRequest(partial, f.base, f.head, 'src'), identifiesBase);
+  await assert.rejects(preparePullRequest({
+    root: partial, out: path.join(f.dir, 'treeless-out'), local: { head: f.head, base: f.base }, scope: 'src',
+  }), identifiesBase);
+  assert.throws(() => git(partial, ['cat-file', '-e', baseTree]), 'preflight must not fetch the base tree');
+  assert.throws(() => git(partial, ['cat-file', '-e', headTree]), 'preflight must not fetch the head tree');
+});
+
+test('scoped local preparation reuses each preflight tree listing', async t => {
+  const f = fixture(t);
+  fs.mkdirSync(path.join(f.root, 'src'));
+  fs.writeFileSync(path.join(f.root, 'src', 'sample.ts'), 'export const sample = 1;\n');
+  git(f.root, ['add', 'src']);
+  git(f.root, ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'scoped']);
+  const head = git(f.root, ['rev-parse', 'HEAD']);
+  const trace = path.join(f.dir, 'git-trace.log');
+  const previous = process.env.GIT_TRACE;
+  process.env.GIT_TRACE = trace;
+  try {
+    const result = await preparePullRequest({ root: f.root, out: path.join(f.dir, 'scoped-out'), scope: 'src', local: { base: head, head } });
+    assert.deepEqual(result.manifests.base.files.map(item => item.path), ['sample.ts']);
+    assert.equal(fs.readFileSync(path.join(result.roots.head, 'sample.ts'), 'utf8'), 'export const sample = 1;\n');
+  } finally {
+    if (previous === undefined) delete process.env.GIT_TRACE; else process.env.GIT_TRACE = previous;
+  }
+  const invocations = fs.readFileSync(trace, 'utf8').split('\n').filter(line => /built-in: git ls-tree\b/.test(line));
+  assert.equal(invocations.length, 2, 'one preflight listing per pinned side; materialization does not re-scan');
 });
