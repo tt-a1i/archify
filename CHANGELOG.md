@@ -8,6 +8,7 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 ### Added
 
+- **Verdict and layout from one run (#1420).** `validate <type> <input.json> --json --with-layout` returns the passing `--json` verdict with the `--layout-json` report under `layout`. The renderer that writes the checked artifact also records the report. This works for all ten native types. Failed validations return the ordinary failure receipt. Thanks to [@HengYangDS](https://github.com/HengYangDS).
 - **Sequence self-messages.** Messages whose `from` and `to` name the same participant now render as loop-back arrows, turn inward at the right edge, retain stable edge identity and Viewer interactions, and include the complete loop and wrapped note in automatic sizing. Active-profile label widths and route-end spacing keep labels, notes and subsequent messages clear; structured diagnostics identify insufficient lane space, crowded loops and timeline overflow.
 
 ### Fixed
