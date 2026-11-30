@@ -441,7 +441,7 @@ function compileArchitecture(arch, { discoverFixes = true } = {}) {
   // automatic route never borrows a frame border as its corridor), never the
   // title-expanded frames or the viewBox.
   const boundsFor = boxes => containNestedBoundaryFrames(asArray(arch.boundaries)
-    .map(boundary => boundaryRect(boundary, boxes)).filter(Boolean));
+    .map((boundary, authoredIndex) => boundaryRect({ ...boundary, authoredIndex }, boxes)).filter(Boolean));
   const forRouting = boundaries => boundaries.map(boundary => ({
     ...boundary,
     radius: boundary.kind === 'security-group' ? 8 : 12,
@@ -2471,16 +2471,32 @@ function compileArchitecture(arch, { discoverFixes = true } = {}) {
       validateGridPlacement(arch, grid, problems);
     }
 
+    const componentIndexById = new Map(sizedComponents.map(([c], index) => [c.id, index]));
     for (const c of components.values()) {
+      const compIndex = componentIndexById.get(c.id);
       if (!isFinitePoint(c.x, c.y, c.width, c.height)) {
-        const message = !grid && !automaticPositions && (!Array.isArray(c.pos) || c.pos.length !== 2)
+        const needsFreePos = !grid && !automaticPositions && (!Array.isArray(c.pos) || c.pos.length !== 2);
+        const message = needsFreePos
           ? `Component "${c.id}" must include pos [x, y] when layout.mode is omitted (free placement).`
           : `Component "${c.id}" has non-finite pos/size — pos and size must be [number, number].`;
+        let path = `/components/${compIndex}`;
+        let fix = grid
+          ? `Set row and col or a finite [x, y] pos array on component "${c.id}".`
+          : `Add a finite [x, y] pos array on component "${c.id}".`;
+        if (!needsFreePos) {
+          if (c.pos !== undefined && (!Array.isArray(c.pos) || !isFinitePoint(c.x, c.y))) {
+            path += '/pos';
+            fix = `Set the pos of component "${c.id}" to a finite [x, y] array.`;
+          } else if (c.size !== undefined && !isFinitePoint(c.width, c.height)) {
+            path += '/size';
+            fix = `Set the size of component "${c.id}" to a finite [width, height] array with positive values.`;
+          }
+        }
         diagnostics.push({
           code: 'architecture/non-finite-component-geometry', severity: 'error', message,
-          subject: { diagramType: 'architecture', nodeId: c.id },
+          subject: { diagramType: 'architecture', nodeId: c.id, path },
           evidence: { pos: c.pos ?? null, size: [c.width, c.height] },
-          supportedFixes: [`replace component "${c.id}" pos and size with finite [number, number] values`],
+          supportedFixes: [fix],
         });
         problems.push(message);
         continue;
@@ -2489,7 +2505,7 @@ function compileArchitecture(arch, { discoverFixes = true } = {}) {
         const message = `Component "${c.id}" has invalid size ${c.width}x${c.height} — width and height must be greater than 0.`;
         diagnostics.push({
           code: 'architecture/invalid-component-size', severity: 'error', message,
-          subject: { diagramType: 'architecture', nodeId: c.id },
+          subject: { diagramType: 'architecture', nodeId: c.id, path: `/components/${compIndex}/size` },
           evidence: { width: c.width, height: c.height },
           supportedFixes: [`set component "${c.id}" width and height to values greater than 0`],
         });
@@ -2947,7 +2963,10 @@ function compileArchitecture(arch, { discoverFixes = true } = {}) {
           code: 'layout/boundary-encloses-non-member',
           severity: 'error',
           message,
-          subject: { diagramType: 'architecture', boundary: { kind: b.kind, label: b.label, wraps: b.wraps }, component: component.id },
+          subject: {
+            diagramType: 'architecture', boundary: { kind: b.kind, label: b.label, wraps: b.wraps }, component: component.id,
+            ...(Number.isInteger(b.authoredIndex) ? { path: `/boundaries/${b.authoredIndex}` } : {}),
+          },
           evidence: {
             bounds: { x: b.x, y: b.y, width: b.width, height: b.height },
             component: componentBox(component),
@@ -2977,7 +2996,6 @@ function compileArchitecture(arch, { discoverFixes = true } = {}) {
           evidence: { endpoint, unknownNodeId: conn[field] },
         });
         problems.push(message);
-        problems.push(`Connection "${conn.label || conn[field]}" endpoint "${conn[field]}" does not name a declared component.`);
       }
       if (canRoute(conn)) {
         const routed = pathFor(conn);
@@ -3213,7 +3231,10 @@ function compileArchitecture(arch, { discoverFixes = true } = {}) {
             code: 'architecture/connection-label-overlap',
             severity: 'error',
             message,
-            subject: { diagramType: 'architecture', collection: 'connections', index, id: relation.id, from: relation.from, to: relation.to },
+            subject: {
+              diagramType: 'architecture', collection: 'connections', index, id: relation.id, from: relation.from, to: relation.to,
+              path: Array.isArray(relation.labelAt) ? `/connections/${index}/labelAt` : `/connections/${index}`,
+            },
             evidence: { labelRect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height }, obstacle: componentDiagnosticBox(c) },
             supportedFixes,
           });

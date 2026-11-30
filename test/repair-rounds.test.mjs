@@ -158,7 +158,7 @@ test('reports diagnostics the manifest cannot attribute to an injected defect', 
   const receipt = JSON.parse(result.stdout.split('\n')[0]);
   assert.deepEqual(receipt.rounds[0].attributions, [{ defect: 0, code: 'layout/constraint' }]);
   assert.deepEqual(receipt.rounds[0].unattributed.map((d) => d.code),
-    ['architecture/unknown-endpoint', 'layout/constraint']);
+    ['architecture/unknown-endpoint']);
   const resultsFile = path.join(tmp, 'unattributed-results.jsonl');
   fs.writeFileSync(resultsFile, `${JSON.stringify(receipt)}\n`);
   const report = run(['report', '--results', resultsFile]);

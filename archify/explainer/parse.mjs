@@ -86,9 +86,14 @@ export function parseExplainer(sourceText, { inputPath, output } = {}) {
         if (document.meta && typeof document.meta === 'object' && output) document.meta.output = output;
       }
     } catch (error) {
-      const match = String(error.message).match(/position (\d+)/u);
-      const lineMatch = String(error.message).match(/line (\d+)/u);
-      fail(match ? locate(Number(match[1])).line : Number(lineMatch?.[1] || 1),'json','Input is not valid JSON.','{"schema_version":1,"diagram_type":"explainer",...}');
+      const message = String(error.message);
+      const match = message.match(/position (\d+)/u);
+      const lineMatch = message.match(/line (\d+)/u);
+      let line = 1;
+      if (match) line = locate(Number(match[1])).line;
+      else if (lineMatch) line = Number(lineMatch[1]);
+      else if (/^Unexpected end of JSON input$/iu.test(message)) line = locate(sourceText.length).line;
+      fail(line,'json','Input is not valid JSON.','{"schema_version":1,"diagram_type":"explainer",...}');
     }
   } else {
     const lines = sourceText.split('\n').map(line => line.replace(/\r$/, ''));

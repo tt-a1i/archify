@@ -109,6 +109,39 @@ test('overlay: historical graphs retain directory fallback while new graphs use 
   assert.deepEqual(resolveMapping(source, captured, null).get('lib'), []);
 });
 
+test('overlay: legacy sources preserve anchor precedence with bounded module path reads', () => {
+  const modules = [
+    { id: 'parent', path: 'src', entry: ['src/main.mjs'] },
+    { id: 'first-child', path: 'src/lib', entry: ['src/lib/first.mjs'] },
+    { id: 'second-child', path: 'src/lib', entry: ['src/lib/second.mjs'] },
+    { id: 'nested', path: 'src/packages/child', entry: ['src/packages/child/main.mjs'] },
+    { id: 'sibling', path: 'src/packages-extra', entry: ['src/packages-extra/main.mjs'] },
+    { id: 'loose', path: 'unrelated', entry: ['src/loose/extra.mjs'] },
+    { id: 'parent', path: 'duplicate-parent' },
+  ];
+  let pathReads = 0;
+  const legacy = { modules: modules.map(module => ({
+    ...module,
+    get path() { pathReads++; return module.path; },
+  })) };
+  const paths = (id, ...sources) => ({ id, sources: sources.map(path => ({ path })) });
+  const map = { overridden: ['parent', 'parent'] };
+  const sources = [
+    paths('exact', 'src/lib'),
+    paths('entry', 'src/lib/second.mjs'),
+    paths('deep', ...Array.from({ length: 64 }, (_, index) => `src/lib/file-${index}.mjs`)),
+    paths('folder', 'src/packages'),
+    paths('overridden', 'src/packages-extra/main.mjs'),
+    { id: 'parent' },
+  ];
+  assert.deepEqual(resolveMapping({ components: sources }, legacy, map), new Map([
+    ['exact', ['first-child']], ['entry', ['second-child']], ['deep', ['first-child']],
+    ['folder', ['nested']], ['overridden', ['parent']], ['parent', ['loose', 'parent', 'sibling']],
+  ]));
+  // Allow the three matching scans and a small setup cost. Sorting for each source exceeds this bound.
+  assert.ok(pathReads <= 3 * modules.length * (64 + 2), `Read module paths ${pathReads} times`);
+});
+
 test('overlay: shared module ownership stays ambiguous across component order and edge direction', () => {
   const shared = { id: 'other-lib', label: 'Other lib', sources: [{ path: 'src/lib/helper.mjs' }] };
   for (const edges of [graph.edges, graph.edges.map((e) => ({ ...e, from: e.to, to: e.from }))]) {

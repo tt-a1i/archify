@@ -363,10 +363,15 @@ test('architecture: repeated boundary members preserve the showcase enclosure di
       { id: 'a', label: 'Member', type: 'backend', pos: [200, 200], size: [120, 60] },
       { id: 'b', label: 'Outsider', type: 'backend', pos: [350, 215], size: [80, 50] },
     ],
-    boundaries: [{ kind: 'region', label: 'Service boundary', wraps: ['a', 'a'], pad: 130 }],
+    boundaries: [
+      { kind: 'region', label: 'Unresolved boundary', wraps: ['missing'] },
+      { kind: 'region', label: 'Service boundary', wraps: ['a', 'a'], pad: 130 },
+    ],
   });
   const issue = failedDiagnostic(receipt, 'layout/boundary-encloses-non-member');
   assert.equal(issue.subject.component, 'b');
+  assert.equal(issue.subject.path, '/boundaries/1');
+  assert.doesNotMatch(issue.supportedFixes.join(' '), /add.*wraps/i);
   assert.ok(receipt.diagnostics.every(({ code }) => code !== 'internal/unclassified'));
 });
 

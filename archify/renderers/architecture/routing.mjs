@@ -2496,6 +2496,7 @@ export function createRouter(components, connections = [], {
         const coordinate = side === 'left' || side === 'right' ? 1 : 0;
         for (const other of entries) {
           if (other.conn === candidate.conn) continue;
+          if (other.conn.from !== componentId && other.conn.to !== componentId) continue;
           const otherSides = sidesOf(other.conn);
           for (const [otherId, otherSide, otherPoint] of [
             [other.conn.from, otherSides.fromSide, other.points[0]],

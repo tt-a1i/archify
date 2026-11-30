@@ -1650,13 +1650,16 @@ function workflowLegendLayout(obstacles = []) {
   };
 }
 
+const legendRectsByLayout = new Map();
 function workflowLegendRects() {
   if (!workflowLegendEntries.length) return [];
   const legendLayout = workflowLegendLayout();
+  const { x, baselineY, width, minTitleY } = legendLayout;
+  const key = `${x}:${baselineY}:${width}:${minTitleY}`;
+  if (legendRectsByLayout.has(key)) return legendRectsByLayout.get(key);
   const measured = measureLegend(workflowLegendEntries, legendLayout);
-  if (!measured) return [];
-  return [
-    { kind: 'title', x: legendLayout.x, y: measured.titleY - 10, width: 48, height: 14 },
+  const rects = measured ? [
+    { kind: 'title', x, y: measured.titleY - 10, width: 48, height: 14 },
     ...measured.entries.map((entry) => ({
       kind: entry.kind,
       x: entry.x,
@@ -1664,7 +1667,10 @@ function workflowLegendRects() {
       width: entry.width,
       height: 14,
     })),
-  ];
+  ] : [];
+  // Routing callers only read these rectangles. Final legend placement uses its own obstacles.
+  legendRectsByLayout.set(key, rects);
+  return rects;
 }
 
 const { measureNode, nodeTextFit, nodes } = measureWorkflowNodes(workflow, layout, laneGeometry);

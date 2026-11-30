@@ -54,7 +54,9 @@ test('Architecture matches connection and boundary member typos before ranking, 
   for (const [field, typo, id] of [['from', 'usersx', 'users'], ['to', 'cdnx', 'cdn']]) {
     const draft = structuredClone(good);
     draft.connections[0][field] = typo;
-    const issue = failedDiagnostic(validate(draft), 'architecture/unknown-endpoint');
+    const receipt = validate(draft);
+    const issue = failedDiagnostic(receipt, 'architecture/unknown-endpoint');
+    assert.deepEqual(receipt.diagnostics.map(({ code }) => code), ['architecture/unknown-endpoint']);
     const path = `/connections/0/${field}`;
     assert.equal(issue.subject.path, path);
     assert.deepEqual(issue.evidence.candidates, [id]);
@@ -367,8 +369,11 @@ test('missing component geometry preserves overlap diagnostics without probing r
 
   const receipt = validate(input, cwd, '--quality', 'showcase');
   const missing = failedDiagnostic(receipt, 'architecture/non-finite-component-geometry');
-  assert.equal(missing.subject.nodeId, 'unplaced');
+  assert.deepEqual(missing.subject, { diagramType: 'architecture', nodeId: 'unplaced', path: '/components/2' });
   assert.match(missing.message, /must include pos/);
+  const inline = inlineDiagramDiagnostic(missing, '/panels/0/blocks/0', diagram);
+  assert.equal(inline.pointer, '/panels/0/blocks/0/spec/components/2');
+  assert.deepEqual(inline.supportedFixes, ['Add a finite [x, y] pos array on component "unplaced".']);
   assert.deepEqual(failedDiagnostic(receipt, 'layout/component-overlap').supportedFixes, []);
   assert.ok(receipt.diagnostics.every(({ code }) => code !== 'internal/unclassified'));
 
@@ -377,8 +382,37 @@ test('missing component geometry preserves overlap diagnostics without probing r
   rewrite(input, diagram);
   const labelReceipt = validate(input, cwd);
   const label = failedDiagnostic(labelReceipt, 'architecture/connection-label-overlap');
+  assert.equal(label.subject.path, '/connections/1/labelAt');
   assert.deepEqual(label.supportedFixes, []);
   assert.doesNotMatch(label.message, /set labelAt to \[/);
+});
+
+test('renderer geometry diagnostics point to the field on the last declared component', t => {
+  const component = { id: 'a', type: 'backend', label: 'A', pos: [40, 40], size: [120, 60] };
+  const { cwd, input, diagram } = setup(t, [component, { ...component }]);
+  // Exercise the renderer's defensive geometry checks after the schema gate.
+  const skipSchema = `export async function load(url, context, nextLoad) {
+    if (url.endsWith('/renderers/shared/validator.mjs')) {
+      return { format: 'module', shortCircuit: true, source: 'export function validateSchema() {}' };
+    }
+    return nextLoad(url, context);
+  }`;
+  const loader = `data:text/javascript,${encodeURIComponent(skipSchema)}`;
+  for (const [field, value, code, suffix] of [
+    ['pos', [40], 'architecture/non-finite-component-geometry', ''],
+    ['pos', ['non-finite', 40], 'architecture/non-finite-component-geometry', '/pos'],
+    ['size', [120, 'non-finite'], 'architecture/non-finite-component-geometry', '/size'],
+    ['size', [120, 0], 'architecture/invalid-component-size', '/size'],
+  ]) {
+    diagram.components[1] = { ...component, [field]: value };
+    fs.writeFileSync(input, JSON.stringify(diagram).replace('"non-finite"', '1e400'));
+    const result = spawnSync(process.execPath, ['--loader', loader, renderer, input], {
+      cwd, encoding: 'utf8', env: { ...process.env, ARCHIFY_DIAGNOSTIC_FORMAT: 'json', NODE_NO_WARNINGS: '1' },
+    });
+    assert.equal(result.status, 1, result.stderr);
+    const issue = failedDiagnostic(JSON.parse(result.stderr), code);
+    assert.deepEqual(issue.subject, { diagramType: 'architecture', nodeId: 'a', path: `/components/1${suffix}` });
+  }
 });
 
 test('component-level failures carry structured, actionable diagnostics', t => {
@@ -724,16 +758,18 @@ test('a fractional edge overflow moves by the exact overflow, not a rounded pixe
 });
 
 test('grid components without placement report typed geometry instead of the untyped default', t => {
-  const { cwd, input } = setup(t, [{ id: 'x', type: 'backend', label: 'X' }]);
-  const diagram = JSON.parse(fs.readFileSync(input, 'utf8'));
-  diagram.layout = { mode: 'grid', cols: 4 };
-  rewrite(input, diagram);
-  const receipt = validate(input, cwd);
-  const geometry = receipt.diagnostics.find(d => d.code === 'architecture/non-finite-component-geometry');
-  assert.ok(geometry, JSON.stringify(receipt.diagnostics.map(d => d.code)));
-  assert.equal(geometry.subject.nodeId, 'x');
-  assert.deepEqual(geometry.evidence, { pos: null, size: [120, 60] });
-  assert.ok(geometry.supportedFixes.length > 0);
+  for (const extra of [{}, { size: [120, 60] }]) {
+    const { cwd, input } = setup(t, [{ id: 'x', type: 'backend', label: 'X', ...extra }]);
+    const diagram = JSON.parse(fs.readFileSync(input, 'utf8'));
+    diagram.layout = { mode: 'grid', cols: 4 };
+    rewrite(input, diagram);
+    const receipt = validate(input, cwd);
+    const geometry = receipt.diagnostics.find(d => d.code === 'architecture/non-finite-component-geometry');
+    assert.ok(geometry, JSON.stringify(receipt.diagnostics.map(d => d.code)));
+    assert.deepEqual(geometry.subject, { diagramType: 'architecture', nodeId: 'x', path: '/components/0' });
+    assert.deepEqual(geometry.evidence, { pos: null, size: [120, 60] });
+    assert.deepEqual(geometry.supportedFixes, ['Set row and col or a finite [x, y] pos array on component "x".']);
+  }
 });
 
 test('a component taller than the canvas gets a repair that also shrinks its height', t => {
@@ -1296,6 +1332,14 @@ test('a label pinned onto its destination can move beside a downward connection'
   const issue = failedDiagnostic(validate(diagram), 'architecture/connection-label-overlap');
   const move = issue.supportedFixes[0]?.match(/^set \/connections\/0\/labelAt to (\[[^\]]+\])$/);
   assert.ok(move, JSON.stringify(issue));
+  const inline = inlineDiagramDiagnostic(issue, '/panels/0/blocks/0', diagram);
+  assert.equal(inline.pointer, '/panels/0/blocks/0/spec/connections/0/labelAt');
+  assert.equal(inline.supportedFixes[0], `set ${inline.pointer} to ${move[1]}`);
+  const relative = structuredClone(diagram);
+  delete relative.connections[0].labelAt;
+  relative.connections[0].labelDy = 230;
+  const relativeIssue = failedDiagnostic(validate(relative), 'architecture/connection-label-overlap');
+  assert.equal(relativeIssue.subject.path, '/connections/0');
   const [x, y] = JSON.parse(move[1]);
   assert.ok(x !== 140 && y > 120 && y < 300, 'the label stays beside the vertical segment');
   diagram.connections[0].labelAt = [x, y];

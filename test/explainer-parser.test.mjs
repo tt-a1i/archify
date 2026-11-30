@@ -7,6 +7,28 @@ import {prepareExplainerDiagrams} from '../archify/explainer/diagrams.mjs';
 const draft = content => `# Cache choice {#cache-choice}\n\nRead the cache first on the request path.\n\n@source docs title="Fixture facts"\n\n## What follows? {#reasoning}\n\n${content}\n`;
 const parse = value => { const result=parseExplainer(value,{inputPath:'answer.md'}); assert.ok(result.document,JSON.stringify(result.diagnostics));return result; };
 
+test('truncated JSON points to the EOF line with or without a position in the parse error', t => {
+  const truncated = '{\n  "schema_version": 1,\n  "diagram_type": "explainer"';
+  const inputs = [[truncated, 3], [`${truncated}\n`, 4]];
+  const checkInputs = () => {
+    for (const [source, line] of inputs) {
+      const result = parseExplainer(source);
+      assert.equal(result.document, null);
+      assert.deepEqual(result.diagnostics.map(d => [d.code, d.subject.line]), [['explainer/parse-json', line]]);
+    }
+  };
+  checkInputs();
+  const parseJson = JSON.parse;
+  t.mock.method(JSON, 'parse', (...args) => {
+    if (inputs.some(([source]) => source === args[0])) throw new SyntaxError('Unexpected end of JSON input');
+    return parseJson(...args);
+  });
+  checkInputs();
+  const quoted = parseExplainer('[end of json input\n]');
+  assert.equal(quoted.document, null);
+  assert.deepEqual(quoted.diagnostics.map(d => [d.code, d.subject.line]), [['explainer/parse-json', 1]]);
+});
+
 test('native shorthand failures identify authored rows before and after locale recompilation', async () => {
   const sequence = draft('@sequence id=trace\n| Client | API | Request |\n| API | Client | Reply | strange |');
   const schema = parseExplainer(sequence, { inputPath: 'answer.md' }).diagnostics[0];

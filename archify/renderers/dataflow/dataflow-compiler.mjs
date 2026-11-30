@@ -696,8 +696,10 @@ function compileAtRows({
     function validateDataflow() {
       const problems = [];
       const diagnostics = [];
+      const duplicateNodeIds = new Set();
       if (nodes.size !== asArray(dataflow.nodes).length) {
         const duplicates = duplicateDeclarationDiagnostics('dataflow', 'nodes', dataflow.nodes, () => 'Node ids must be unique.');
+        for (const { evidence } of duplicates) duplicateNodeIds.add(evidence.duplicateId);
         diagnostics.push(...duplicates);
         problems.push(...duplicates.map(({ message }) => message));
       }
@@ -975,14 +977,37 @@ function compileAtRows({
           const distance = Math.hypot(end[0] - start[0], end[1] - start[1]);
           if (distance < 34) problems.push(`Flow "${flow.label}" is too short (${Math.round(distance)}px; minimum 34px) — route it through a channel or spread its nodes.`);
           if (Array.isArray(flow.via)) {
+            let viaIndexByPoint;
             for (let segmentIndex = 0; segmentIndex < routed.points.length - 1; segmentIndex += 1) {
               const segmentStart = routed.points[segmentIndex];
               const segmentEnd = routed.points[segmentIndex + 1];
               const isDiagonal = Math.abs(segmentStart[0] - segmentEnd[0]) > 0.01
                 && Math.abs(segmentStart[1] - segmentEnd[1]) > 0.01;
               if (!isDiagonal) continue;
-              const viaIndex = Math.min(segmentIndex, flow.via.length - 1);
-              problems.push(`Flow "${flow.label}" has a diagonal segment from (${segmentStart.join(', ')}) to (${segmentEnd.join(', ')}) — align via[${viaIndex}] with its adjacent point by sharing the same x or y coordinate.`);
+              // Routed points omit consecutive duplicates. Find the authored waypoint by identity.
+              viaIndexByPoint ??= new Map(flow.via.map((point, index) => [point, index]));
+              const viaIndex = viaIndexByPoint.get(segmentEnd) ?? viaIndexByPoint.get(segmentStart)
+                ?? (flow.via.length ? 0 : null);
+              const viaPath = `/flows/${flowIndex}/via`;
+              const ambiguous = duplicateNodeIds.has(flow.from) || duplicateNodeIds.has(flow.to);
+              const guidance = viaIndex === null
+                ? 'add a waypoint that makes both segments horizontal or vertical'
+                : `align via[${viaIndex}] with its adjacent point by sharing the same x or y coordinate`;
+              const message = `Flow "${flow.label}" has a diagonal segment from (${segmentStart.join(', ')}) to (${segmentEnd.join(', ')}) — ${ambiguous ? 'give every node a unique id first' : guidance}.`;
+              const fix = ambiguous ? 'Give every node a unique id before adjusting route waypoints.'
+                : viaIndex === null ? 'Add a waypoint in via that forms one horizontal segment and one vertical segment.'
+                  : 'Align the waypoint in via with its adjacent route point so they share the same x or y coordinate.';
+              diagnostics.push({
+                code: 'dataflow/diagonal-via-segment', severity: 'error', message,
+                subject: {
+                  diagramType: 'dataflow', collection: 'flows', index: flowIndex,
+                  path: viaIndex === null ? viaPath : `${viaPath}/${viaIndex}`,
+                  ...(flow.id ? { id: flow.id } : {}), from: flow.from, to: flow.to,
+                },
+                evidence: { segmentIndex, viaIndex, start: segmentStart, end: segmentEnd },
+                supportedFixes: [fix],
+              });
+              problems.push(message);
             }
           }
         }
@@ -1269,13 +1294,26 @@ function compileAtRows({
     // points for rendering and labelSegment, and merge only for route analysis.
     const crossingSegments = points => segmentsOf(normalizeRoutePoints(points));
     const intersectionCount = (points, otherPoints) => {
-      const otherSegments = crossingSegments(otherPoints);
-      return crossingSegments(points).reduce((count, a) => count
-        + otherSegments.filter(b => properSegmentIntersection(a.start, a.end, b.start, b.end)).length, 0);
+      const pts = normalizeRoutePoints(points);
+      const otherPts = normalizeRoutePoints(otherPoints);
+      let count = 0;
+      for (let i = 0; i < pts.length - 1; i += 1) {
+        for (let j = 0; j < otherPts.length - 1; j += 1) {
+          if (properSegmentIntersection(pts[i], pts[i + 1], otherPts[j], otherPts[j + 1])) count += 1;
+        }
+      }
+      return count;
     };
     const crosses = (left, right) => intersectionCount(pathFor(left).points, pathFor(right).points) > 0;
     const unrelated = flow => routable.filter(other => other !== flow && !related(flow, other));
-    const length = points => segmentsOf(points).reduce((sum, { start, end }) => sum + Math.abs(end[0] - start[0]) + Math.abs(end[1] - start[1]), 0);
+    const length = points => {
+      let sum = 0;
+      for (let i = 0; i < points.length - 1; i += 1) {
+        sum += Math.abs(points[i + 1][0] - points[i][0]);
+        sum += Math.abs(points[i + 1][1] - points[i][1]);
+      }
+      return sum;
+    };
     const DETOUR_NODE_GAP = 12;
     const ENDPOINT_STUB = 24;
     function intrudesNode(flow, points) {
