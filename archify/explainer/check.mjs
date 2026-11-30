@@ -176,6 +176,18 @@ export function checkExplainerHtml(html, {
   }
   add('explainer_native_diagrams',before,childReceipts.map(({id,receipt})=>`${id}: ${receipt?.ok ? 'pass':'fail'}`));
   const profile=bundle?.quality || document?.meta?.quality_profile || 'standard';
+  if (profile === 'showcase') {
+    before = diagnostics.length;
+    for (const e of elements) {
+      for (const attr of ['aria-labelledby', 'aria-describedby']) {
+        const refs = (e.attrs[attr] || '').trim().split(/\s+/u).filter(Boolean);
+        for (const ref of refs) {
+          if (!ids.has(ref)) issue('unresolved-idref', `${attr} has a missing target: ${ref}`, 'Restore the named caption or description.', e);
+        }
+      }
+    }
+    add('explainer_caption_targets', before);
+  }
   const errors=diagnostics.length;
   return {ok:errors===0,file,family:'explainer',artifact,checks,composition:{schemaVersion:1,profile,status:errors ? 'fail':'pass',summary:{errors,warnings:0},issues:diagnostics,nativeDiagrams:childReceipts},diagnostics};
 }

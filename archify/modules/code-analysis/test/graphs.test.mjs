@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { BAUIFY_ROOT } from './helpers.mjs';
 import { extractFacts, buildGraph } from '../lib/analysis.mjs';
 import { buildModuleGraph } from '../graphs/module.mjs';
+import { schemaErrors } from '../schemas/index.mjs';
 
 const FIXTURE = path.join(BAUIFY_ROOT, 'test', 'fixtures', 'ts-basic');
 
@@ -22,6 +23,13 @@ test('graphs: the synthetic fixture folds into a hand-verified two-module graph'
     ['src', 'src-lib', 3, { dynamic: 1, eager: 2, export: 1, lazy: 1, static: 1 }],
   ]);
   assert.equal(graph.edges[0].evidence.length, 3);
+  assert.deepEqual(schemaErrors('module-graph', graph), []);
+  graph.modules[0].fanOut = graph.edges[0].weight;
+  graph.modules[1].fanIn = 0;
+  assert.deepEqual(schemaErrors('module-graph', graph).map(({ path, message }) => [path, message]), [
+    ['/modules/0/fanOut', 'must match graph edge counts'],
+    ['/modules/1/fanIn', 'must match graph edge counts'],
+  ]);
 });
 
 test('graphs: explicit groups win over depth, and a deeper package folds into its depth-level ancestor', () => {

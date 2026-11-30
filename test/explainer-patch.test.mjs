@@ -634,13 +634,17 @@ test('reader serialization omits private bindings for Windows paths and missing 
   }
 });
 
-test('patching a standard explainer to showcase revalidates retained data charts', t => {
+for (const [name, file, data, message] of [
+  ['ambiguous separators', 'data.csv', 'name,value\nNorth,"1,25"\nSouth,3\n', /Column "value" in data row 1 needs a single numeric value/],
+  ['numeric precision loss', 'data.csv', 'name,value\nNorth,9007199254740993\nSouth,3\n', /Column "value" in data row 1 loses numeric precision.*9007199254740993/],
+  ['unquoted JSON underflow', 'data.json', '[{"name":"North","value":1e-500},{"name":"South","value":3}]', /Column "value" in data row 1 loses numeric precision.*1e-500/],
+]) test(`patching to Showcase rejects ${name} in a retained chart`, t => {
   const dir = temp(t);
   const doc = fixture();
   doc.panels.push({ id: 'third', title: 'How do numbers look?', blocks: [
-    { id: 'ambiguous-chart', type: 'chart', data: { path: 'ambiguous.csv', kind: 'bar', x: 'name', y: ['value'] } },
+    { id: 'retained-chart', type: 'chart', data: { path: file, kind: 'bar', x: 'name', y: ['value'] } },
   ] });
-  fs.writeFileSync(path.join(dir, 'ambiguous.csv'), 'name,value\nNorth,"1,25"\nSouth,3\n');
+  fs.writeFileSync(path.join(dir, file), data);
   const input = path.join(dir, 'draft.json');
   const artifact = path.join(dir, 'standard.html');
   const patchedOut = path.join(dir, 'showcase.html');
@@ -650,7 +654,7 @@ test('patching a standard explainer to showcase revalidates retained data charts
 
   const standard = run(['deliver', 'explainer', input, artifact, '--quality', 'standard', '--json']);
   assert.equal(standard.status, 0, standard.stdout + standard.stderr);
-  fs.unlinkSync(path.join(dir, 'ambiguous.csv'));
+  fs.unlinkSync(path.join(dir, file));
 
   const keepStandard = run(['patch', 'explainer', artifact, 'first', replacement, path.join(dir, 'still-standard.html'), '--quality', 'standard', '--json']);
   assert.equal(keepStandard.status, 0, keepStandard.stdout + keepStandard.stderr);
@@ -660,6 +664,6 @@ test('patching a standard explainer to showcase revalidates retained data charts
   const [issue] = JSON.parse(upgraded.stdout).diagnostics;
   assert.equal(issue.code, 'explainer/chart-data');
   assert.equal(issue.subject.path, '/panels/2/blocks/0');
-  assert.match(issue.message, /Column "value" in data row 1 needs a single numeric value/);
+  assert.match(issue.message, message);
   assert.equal(fs.existsSync(patchedOut), false);
 });

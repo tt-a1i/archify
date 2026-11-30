@@ -77,6 +77,7 @@ export function alignDiagram({ ir, graph, map = null, facts = null, findings = [
     const outgoing = aggregate(graph.edges.filter((e) => unique.has(e.from) && !unique.has(e.to)), 'to', uniqueOwner, owners);
     const incoming = aggregate(graph.edges.filter((e) => unique.has(e.to) && !unique.has(e.from)), 'from', uniqueOwner, owners);
     const internal = graph.edges.filter((e) => unique.has(e.from) && unique.has(e.to)).reduce((n, e) => n + e.weight, 0);
+    const componentFindings = findings.filter((f) => touches(f, set, c.id, filePaths));
     return {
       id: c.id,
       label: c.label,
@@ -88,8 +89,8 @@ export function alignDiagram({ ir, graph, map = null, facts = null, findings = [
       outgoing,
       incoming,
       fileList: ids.flatMap((id) => (fileIndex.get(id) || []).map((f) => ({ ...f, module: id }))).map((f) => ({ ...f, findings: findingsByFile.get(f.path) || [] })),
-      findings: findings.filter((f) => touches(f, set, c.id, filePaths)),
-      indicators: indicators(set, mods, openFindings, uniqueOwner, filePaths),
+      findings: componentFindings,
+      indicators: indicators(set, mods, openFindings, uniqueOwner, filePaths, run, componentFindings, accepted),
     };
   });
 
@@ -221,23 +222,40 @@ function touches(f, set, componentId, filePaths) {
 
 // Key indicators shown on the diagram and at the top of the panel. Each one
 // states what was checked and the value found; status is red / amber / blue / green.
-function indicators(set, mods, findings, owner, filePaths) {
+function indicators(set, mods, findings, owner, filePaths, run, componentFindings, accepted) {
   if (!mods.length) return { status: 'grey', items: [] };
   // The colour follows the highest reported severity among the cycles here
   // (module-scope and Java cycles are errors, deferred ones warnings, Rust
   // ones info); the text follows the kind of cycle. Neither a deferred cycle
   // nor a missing finding establishes import safety.
-  const fileCycles = findings.filter((f) => f.code === 'coupling/import-cycle' && f.subject.files.some((p) => filePaths.has(p)));
+  const measured = code => !run?.suppressed?.includes(code) && (!run?.rules || run.rules.includes(code));
+  const fileChecked = measured('coupling/import-cycle');
+  const moduleChecked = measured('coupling/cycle');
+  const hubChecked = measured('coupling/hub');
+  const isFileCycle = f => f.code === 'coupling/import-cycle' && f.subject.files.some(p => filePaths.has(p));
+  const isModuleCycle = f => f.code === 'coupling/cycle' && f.subject.modules.some(m => set.has(m));
+  const fileCycles = findings.filter(isFileCycle);
   const eagerFileCycles = fileCycles.filter((f) => f.evidence.kind === 'eager');
   const structuralFileCycles = fileCycles.filter((f) => f.evidence.kind === 'structural');
   const lazyFileCycles = fileCycles.filter((f) => !['eager', 'structural'].includes(f.evidence.kind));
-  const cycles = findings.filter((f) => f.code === 'coupling/cycle' && f.subject.modules.some((m) => set.has(m)));
+  const cycles = findings.filter(isModuleCycle);
+  const hasAcceptedFileCycle = componentFindings.some(f => accepted.has(f.id) && isFileCycle(f));
+  const hasAcceptedModuleCycle = componentFindings.some(f => accepted.has(f.id) && isModuleCycle(f));
+  const fileConclusion = !fileChecked ? 'file cycles not checked'
+    : hasAcceptedFileCycle ? 'no open file-cycle findings' : 'no file cycles';
+  const moduleConclusion = !moduleChecked ? 'module cycles not checked'
+    : hasAcceptedModuleCycle ? 'no open module-cycle findings' : 'no module cycles';
   const partners = new Set();
   for (const f of cycles) for (const m of f.subject.modules) if (!set.has(m)) partners.add(owner.get(m) ? `component:${owner.get(m)}` : `module:${m}`);
   const internalOnly = cycles.length > 0 && partners.size === 0;
   const worst = ['error', 'warning', 'info'].find((level) => [...fileCycles, ...cycles].some((f) => f.severity === level));
-  const cycleStatus = worst ? { error: 'red', warning: 'amber', info: 'blue' }[worst] : 'green';
+  const cycleStatus = worst ? { error: 'red', warning: 'amber', info: 'blue' }[worst]
+    : fileChecked || moduleChecked ? 'green' : 'neutral';
   const rustCycle = structuralFileCycles.some((f) => /^Rust /.test(f.evidence.risk?.loadingNote || ''));
+  let noOpenCycles = 'not checked';
+  if (fileChecked && moduleChecked) noOpenCycles = hasAcceptedFileCycle || hasAcceptedModuleCycle ? 'no open cycle findings' : 'none';
+  else if (fileChecked) noOpenCycles = `${fileConclusion}; ${moduleConclusion}`;
+  else if (moduleChecked) noOpenCycles = `${moduleConclusion}; ${fileConclusion}`;
   const cycleValue = eagerFileCycles.length
       ? `module-scope import cycle (${eagerFileCycles.map((f) => f.subject.files.length).join(', ')} files); load-time behavior unverified`
       : structuralFileCycles.length
@@ -245,8 +263,8 @@ function indicators(set, mods, findings, owner, filePaths) {
       : lazyFileCycles.length
         ? `cycle with deferred or conditional imports (${lazyFileCycles.map((f) => f.subject.files.length).join(', ')} files); initialization behavior not proven`
         : cycles.length
-          ? (internalOnly ? 'package-level cycle inside this component; no file cycles' : `package-level cycle with ${partners.size} other${partners.size === 1 ? '' : 's'}; no file cycles`)
-          : 'none';
+          ? `${internalOnly ? 'package-level cycle inside this component' : `package-level cycle with ${partners.size} other${partners.size === 1 ? '' : 's'}`}; ${fileConclusion}`
+          : noOpenCycles;
   const hubs = findings.filter((f) => f.code === 'coupling/hub' && set.has(f.subject.module));
   // Only present when the rule reported a module or file here.
   const concentrated = findings.filter((f) => f.code === 'coupling/concentration' && (set.has(f.subject.module) || filePaths.has(f.subject.file)));
@@ -281,8 +299,8 @@ function indicators(set, mods, findings, owner, filePaths) {
     },
     {
       key: 'hub', label: 'Hub module',
-      status: hubs.length ? 'amber' : 'green',
-      value: hubs.length ? hubs.map((h) => `${h.subject.module} (in ${h.evidence.fanIn} · out ${h.evidence.fanOut})`).join(', ') : 'none',
+      status: hubs.length ? 'amber' : hubChecked ? 'green' : 'neutral',
+      value: hubs.length ? hubs.map((h) => `${h.subject.module} (in ${h.evidence.fanIn} · out ${h.evidence.fanOut})`).join(', ') : hubChecked ? 'none' : 'not checked',
       detail: [],
       findings: hubs.map((f) => f.id).filter(Boolean),
     },

@@ -164,6 +164,19 @@ test('built-in answer is a legitimate block target while chrome IDs remain reser
   const d=base();blocks(d)[0].text='Read [answer](block:answer).';assert.equal(validateExplainer(d).ok,true);blocks(d)[0].id='board';check(d,'reserved-id');
 });
 
+test('prepared payload and enabled feedback tooltip IDs are reserved at the authored block', () => {
+  const document = base();
+  const block = blocks(document)[0];
+  for (const feedback_links of [undefined, true, false]) {
+    document.meta.feedback_links = feedback_links;
+    block.id = 'archify-explainer-prepared';
+    assert.equal(check(document, 'reserved-id').subject.path, '/panels/0/blocks/0/id');
+    block.id = 'colophon-star-tip';
+    if (feedback_links === false) assert.equal(validateExplainer(document).ok, true);
+    else assert.equal(check(document, 'reserved-id').subject.path, '/panels/0/blocks/0/id');
+  }
+});
+
 test('steps never silently discard a simultaneous node and route selection',()=>{
   const parsed=parseExplainer('# Request\n\nRead the cache.\n\n## How? {#how}\n\n@sequence id=flow\nactor api | API | backend\nactor redis | Redis | database\napi | redis | GET key\n\n@steps id=walkthrough\nlookup | Read cache');
   assert.ok(parsed.document,JSON.stringify(parsed.diagnostics));

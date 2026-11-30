@@ -51,6 +51,39 @@ function compare(prev, next) {
   return reviewFindings(next.findings.diagnostics, { previous: prev.findings, analysis: next.findings.analysis, files: next.facts.files.map((f) => f.path) }).comparison;
 }
 
+test('repository provenance can establish non-comparability even with missing analysis context', () => {
+  const context = { language: 'py', adapter: 'python', ruleVersions: {} };
+  const repository = { url: 'https://github.com/org/service', root: '.', snapshotId: 'current' };
+  for (const previousRepository of [
+    { ...repository, url: 'https://github.com/org/fork' },
+    { ...repository, root: 'lib' },
+    { url: null, root: 'lib' },
+  ]) {
+    for (const before of [context, null]) {
+      const previous = { diagnostics: [], repository: previousRepository, analysis: before };
+      const { comparison } = reviewFindings([], { previous, analysis: context, repository });
+      assert.equal(comparison.comparable, false);
+      assert.equal(comparison.reasons[0].code, 'repository-scope-changed');
+    }
+  }
+  for (const url of ['git@github.com:org/service.git', ' SSH://github.com/org/service.git ', null, '/local/checkout']) {
+    assert.deepEqual(comparability(context, context, {
+      beforeRepository: { ...repository, url, snapshotId: 'earlier' }, afterRepository: repository,
+    }), { comparable: true, reasons: [] });
+  }
+});
+
+test('comparison identifies different recorded SSH repositories on public and self-hosted forges', () => {
+  for (const host of ['github.com', 'git.example.internal']) {
+    const result = comparability({}, {}, {
+      beforeRepository: { url: `ssh://${host}/org/a.git`, root: '.' },
+      afterRepository: { url: `ssh://${host}/org/b.git`, root: '.' },
+    });
+    assert.equal(result.comparable, false, host);
+    assert.deepEqual(result.reasons.map(reason => reason.code), ['repository-scope-changed']);
+  }
+});
+
 test('comparison: effective Go platforms differ even with identical config and file counts', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-go-comparison-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

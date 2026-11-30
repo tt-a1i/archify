@@ -61,7 +61,7 @@ async function run([dir, ...args]) {
   const previous = loadPrevious(path.join(dir, '..', 'analysis.previous', 'findings.json'));
   const facts = current && previous && readJsonInput(path.join(dir, 'raw-facts.json'), 'verify-change');
   const review = facts && reviewFindings(current.diagnostics, {
-    previous, analysis: current.analysis,
+    previous, analysis: current.analysis, repository: current.repository,
     files: [...facts.files, ...(current.externalEvidence || [])].map((f) => f.path),
   });
   const result = await evaluateVerification(verificationContext(previous, current, review), readInput(options.get('--task'), 'task'),

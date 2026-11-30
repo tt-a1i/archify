@@ -162,6 +162,83 @@ test('legend-only changes are presentation changes and never topology changes', 
   assert.deepEqual(receipt.changes, { components: [], connections: [], boundaries: [] });
 });
 
+test('the Architecture comparison accounts for every schema field', () => {
+  const { properties } = read(path.join(skillRoot, 'schemas/architecture.schema.json'));
+  const base = read(baseFixture);
+  const entities = {
+    components: {
+      keys: { id: 'renamed-buyer' },
+      groups: {
+        semantic: { type: 'frontend', label: 'Customers', sublabel: 'Web', tag: 'Public', brand: 'redis', icon: 'none',
+          explanation: 'Starts checkout.', href: 'buyers.html', drilldowns: [{ label: 'Details', href: 'details.html' }], change: 'modified', emphasis: true },
+        evidence: { sources: [{ path: 'src/buyers.js' }] },
+        geometry: { row: 1, col: 1, pos: [50, 250], size: [130, 60] },
+      },
+      statuses: { semantic: 'changed', evidence: 'evidence-changed', geometry: 'moved' },
+    },
+    connections: {
+      keys: { id: 'renamed-request' },
+      groups: {
+        topology: { from: 'checkout', to: 'orders' },
+        semantic: { label: 'Web request', variant: 'muted', change: 'modified', emphasis: true },
+        geometry: { fromSide: 'right', toSide: 'left', route: 'straight', via: [[180, 260]], labelAt: [190, 260],
+          labelDx: 10, labelDy: 10, labelSegment: 0, width: 3 },
+      },
+      statuses: { topology: 'changed', semantic: 'changed', geometry: 'rerouted' },
+    },
+    boundaries: {
+      keys: { kind: 'security-group', label: 'Primary region' },
+      groups: { scope: { wraps: ['edge'] }, geometry: { pad: 25 }, semantic: { change: 'modified', emphasis: true } },
+      statuses: { scope: 'changed', geometry: 'geometry-changed', semantic: 'changed' },
+    },
+  };
+  for (const [collection, { keys, groups, statuses }] of Object.entries(entities)) {
+    const covered = [keys, ...Object.values(groups)].flatMap(Object.keys);
+    assert.deepEqual(covered.sort(), Object.keys(properties[collection].items.properties).sort(), collection);
+    for (const [field, value] of Object.entries(keys)) {
+      const head = structuredClone(base);
+      head[collection][0][field] = value;
+      assert.deepEqual(compareArchitecture(base, head).changes[collection].map(change => change.status).sort(),
+        ['added', 'removed'], `${collection}.${field}`);
+    }
+    for (const [group, fields] of Object.entries(groups)) {
+      for (const [field, value] of Object.entries(fields)) {
+        const head = structuredClone(base);
+        head[collection][0][field] = value;
+        const changes = compareArchitecture(base, head).changes[collection];
+        assert.equal(changes.length, 1, `${collection}.${field}`);
+        const { key, id, status, classifications, changedFields } = changes[0];
+        const entityKey = collection === 'boundaries' ? `${base.boundaries[0].kind}:${base.boundaries[0].label}` : base[collection][0].id;
+        assert.deepEqual([key ?? id, status, classifications, changedFields],
+          [entityKey, statuses[group], [group], [`/${field}`]], `${collection}.${field}`);
+      }
+    }
+  }
+
+  const metaPresentation = {
+    title: 'Updated title', locale: 'en', translations: { 'meta.title': 'Title' }, subtitle: 'Overview', animation: 'trace',
+    visual_preset: 'blueprint', feedback_links: false, quality_profile: 'showcase', parentHref: 'parent.html',
+    engineering_profile: 'deployment-ownership', legend: { entries: { backend: { visible: false } } }, viewBox: [0, 0, 1200, 800],
+  };
+  const provenance = { repository: { url: 'https://github.com/example/checkout', revision: 'a'.repeat(40) } };
+  const ignoredMeta = { output: 'renamed.html', views: [] }; // Output path and retired guided views.
+  assert.deepEqual([metaPresentation, provenance, ignoredMeta].flatMap(Object.keys).sort(), Object.keys(properties.meta.properties).sort());
+  for (const [fields, presentationChanged, provenanceChanged] of [[metaPresentation, true, false], [provenance, false, true], [ignoredMeta, false, false]]) {
+    for (const [field, value] of Object.entries(fields)) {
+      const { summary } = compareArchitecture(base, { ...base, meta: { ...base.meta, [field]: value } });
+      assert.equal(summary.presentationChanged, presentationChanged, `meta.${field}`);
+      assert.equal(summary.provenanceChanged, provenanceChanged, `meta.${field}`);
+    }
+  }
+
+  const topLevelPresentation = { layout: { mode: 'auto' }, cards: [] };
+  const shape = ['schema_version', 'diagram_type']; // Checked before comparing entities.
+  assert.deepEqual([...shape, 'meta', ...Object.keys(entities), ...Object.keys(topLevelPresentation)].sort(), Object.keys(properties).sort());
+  for (const [field, value] of Object.entries(topLevelPresentation)) {
+    assert.equal(compareArchitecture(base, { ...base, [field]: value }).summary.presentationChanged, true, field);
+  }
+});
+
 test('canonical architecture ignores formatting, entity order, and set-like order', () => {
   const original = read(baseFixture);
   const reordered = JSON.parse(JSON.stringify(original));

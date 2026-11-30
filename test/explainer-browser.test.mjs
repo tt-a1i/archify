@@ -313,6 +313,65 @@ test('public overflow uses actual clip chains and separates local scroll access 
  }finally{await browser.close();}
 });
 
+test('Showcase checks cropped reading blocks, visible previews and numbered footnote targets in Chrome', {skip:!chrome}, async () => {
+ const svg = '<svg width="100" height="40"><text x="5" y="25">Preview</text></svg>';
+ const diagram = (id, preview, attrs = '') => `<div id="${id}" data-block-type="diagram" ${attrs}><div class="diagram-preview">${preview}</div></div>`;
+ const page = bundle => `<!doctype html><html><head>${style}<style>
+   .clip { width: 160px; overflow: hidden; white-space: nowrap; }
+   .scroller { width: 160px; overflow-x: auto; white-space: nowrap; }
+   .wide { display: inline-block; width: 440px; }
+   #transparent-container .diagram-preview { opacity: 0; }
+ </style></head><body><section class="panel" id="reading">
+   <div id="cropped" data-block-type="callout" class="clip"><span class="wide">First cropped line.</span><span class="wide">Second cropped line.</span></div>
+   <div id="scroll" data-block-type="comparison" class="scroller" tabindex="0"><span class="wide">Reach this content by scrolling.</span></div>
+   ${diagram('visible', svg)}
+   ${diagram('missing', '<p>Only the text alternative is present.</p>')}
+   ${diagram('hidden-preview', svg.replace('<svg', '<svg style="visibility:hidden"'))}
+   ${diagram('transparent-preview', svg.replace('<svg', '<svg style="opacity:0"'))}
+   ${diagram('transparent-container', svg)}
+   ${diagram('duplicate-preview', svg + svg)}
+   ${diagram('hidden-block', '', 'hidden')}
+   <p id="references" data-block-type="prose">
+     <a class="typical-ref" href="#explainer-typical-1">[1]</a>
+     <a class="typical-ref" href="#explainer-typical-2">[1]</a>
+     <a class="typical-ref" href="#explainer-typical-2">[2]</a>
+     <a class="typical-ref" href="#explainer-typical-3">[3]</a>
+     <a class="typical-ref" href="#explainer-typical-1">1</a>
+   </p></section>
+   <p class="panel" id="other-document"><a class="typical-ref" href="other.html#explainer-typical-1">[1]</a></p>
+   <ol class="typical-footnotes"><li id="explainer-typical-1">A typical value.</li></ol>
+   <p id="explainer-typical-2">This element is outside the note list.</p>
+   <script id="archify-explainer-prepared" type="application/json">${JSON.stringify(bundle)}</script>
+ </body></html>`;
+ const browser = new ChromeVisualBrowser(chrome);
+ try {
+   const options = {width:1440,height:900,theme:'light'};
+   const file = artifact('showcase-reading-contract', page({document:{meta:{quality_profile:'showcase'}}}));
+   const metrics = await inspectExplainerBrowser(browser, {...options, artifactPath:file});
+   assert.ok(metrics.measurementMethod.clippingMeasured);
+   assert.ok(metrics.localClipping.some(crop => crop.component === 'scroll' && crop.access === 'manual-scroll'));
+   const names = new Set(['local-clipping', 'diagram-preview', 'footnote-target']);
+   const contractFailures = entry => entry.interactionFailures.filter(failure => names.has(failure.name));
+   assert.deepEqual(contractFailures(metrics).map(({name,component}) => [name,component]), [
+     ['local-clipping', 'cropped'],
+     ...['missing', 'hidden-preview', 'transparent-preview', 'transparent-container', 'duplicate-preview'].map(id => ['diagram-preview', id]),
+     ...Array.from({length:4}, () => ['footnote-target', 'references']),
+     ['footnote-target', 'other-document'],
+   ]);
+   const diagnostics = explainerObservationDiagnostics({
+     artifact:file, allObservations:[explainerObservation({...options, metrics})],
+   });
+   for (const [name, fix] of [['local-clipping', /hidden overflow/], ['diagram-preview', /one visible SVG/], ['footnote-target', /matching note/]]) {
+     const issue = diagnostics.find(d => d.code === `explainer/browser-${name}`);
+     assert.match(issue.supportedFixes[0], fix);
+   }
+   const standard = artifact('standard-reading-contract', page({quality:'standard',document:{meta:{quality_profile:'showcase'}}}));
+   assert.deepEqual(contractFailures(await inspectExplainerBrowser(browser, {...options,artifactPath:standard})), []);
+ } finally {
+   await browser.close();
+ }
+});
+
 test('public system-theme mode starts with fresh storage and stable DOM identities distinguish duplicate controls',{skip:!chrome},async()=>{
  const file=artifact('system-theme',`<!doctype html><html><head>${style}<style>body[data-light]{background:white;color:black}.small{font-size:8px}.under{position:absolute;left:40px;top:220px}.cover{position:absolute;left:40px;top:220px;width:120px;height:30px;background:red}</style></head><body><button>Same label</button><button>Same label</button><div role=button tabindex=-1>Same label</div><p class=small>Small text</p><button class=under>Covered</button><div class=cover></div><script>window.artifactRan=true;window.seenStored=localStorage.getItem('chosen-theme');if(new URL(location.href).searchParams.has('theme'))document.documentElement.dataset.theme=new URL(location.href).searchParams.get('theme');else document.documentElement.dataset.theme=localStorage.getItem('chosen-theme')||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');localStorage.setItem('chosen-theme','light');</script></body></html>`);
  const browser=new ChromeVisualBrowser(chrome);try {
@@ -575,6 +634,35 @@ function tableExportDocument(columns){
   ...Array.from({length:6},(_,i)=>({id:'after-'+i,title:'Following section '+(i+1),blocks:[{id:'text-'+i,type:'prose',text:'This content and the final footer belong after the full comparison.'}]}))];
  return doc;
 }
+test('Showcase passes a wide comparison inside a clipped panel and rejects a cropped scrollport', {skip:!chrome}, async () => {
+ const {renderExplainer}=await import('../archify/explainer/render.mjs');
+ const doc = tableExportDocument(12);
+ doc.meta.quality_profile = 'showcase';
+ const html = renderExplainer(doc, {sourceText:JSON.stringify(doc)});
+ const browser = new ChromeVisualBrowser(chrome);
+ try {
+   const options = {width:1280,height:900,theme:'light'};
+   const check = async (name, styles) => {
+     const file = artifact(name, html.replace('</head>', `<style>@media screen { #matrix table { min-width: 1800px; } ${styles} }</style></head>`));
+     const metrics = await inspectExplainerBrowser(browser, {...options, artifactPath:file});
+     const diagnostics = explainerObservationDiagnostics({artifact:file,allObservations:[explainerObservation({...options,metrics})]});
+     return {metrics,diagnostics};
+   };
+   const reachable = await check('showcase-table-scroll', '');
+   const finalCell = reachable.metrics.localClipping.find(crop => crop.component === 'matrix' && crop.text === '-995');
+   assert.ok(finalCell.bounds.left > options.width, 'the unscrolled cell extends beyond the panel and viewport');
+   assert.ok(finalCell.clipAncestors.some(clip => clip.overflowX === 'clip'), 'the panel has a non-scrollable clip');
+   assert.equal(finalCell.access, 'manual-scroll');
+   assert.deepEqual(reachable.diagnostics, []);
+   for (const overflow of ['hidden', 'clip']) {
+     const cropped = await check(`showcase-table-${overflow}`, `#matrix .table-scroll { overflow: ${overflow}; }`);
+     assert.ok(cropped.diagnostics.some(issue => issue.code === 'explainer/browser-local-clipping' && issue.subject.component === 'matrix'));
+   }
+ } finally {
+   await browser.close();
+ }
+});
+
 test('image export retains the final table column and footer across responsive widths',{skip:!chrome},async()=>{
  const {renderExplainer}=await import('../archify/explainer/render.mjs');
  const doc=tableExportDocument(12),file=artifact('complete-table-export',renderExplainer(doc,{sourceText:JSON.stringify(doc)}));

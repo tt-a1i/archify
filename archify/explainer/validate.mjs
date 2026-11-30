@@ -8,7 +8,7 @@ import { compileExplainerChart } from './charts.mjs';
 import { inlineDiagramDiagnostic, shorthandLineFor } from './diagrams.mjs';
 
 const ID = /^[A-Za-z][A-Za-z0-9_-]*$/;
-const READER_IDS = new Set(['board','diagram-dialog','diagram-dialog-title','toast']);
+const READER_IDS = new Set(['board','diagram-dialog','diagram-dialog-title','toast','archify-explainer-prepared']);
 const NODE_KEYS = {architecture:'components',sequence:'participants',lifecycle:'states',erd:'entities',class:'types',timeline:'events',waterfall:'spans',workflow:'nodes',dataflow:'nodes',tree:'nodes'};
 const EDGE_KEYS = {architecture:'connections',sequence:'messages',lifecycle:'transitions',erd:'relationships',class:'relationships',workflow:'edges',dataflow:'flows'};
 const at = (document,pointer) => pointer.split('/').slice(1).reduce((value,key)=>value?.[key.replaceAll('~1','/').replaceAll('~0','~')],document);
@@ -78,7 +78,7 @@ export function validateExplainer(document, {sourceMap = {}, inputPath, writingM
     if(!ID.test(value)||value.length>100)fail('id',pointer,component,'IDs require an ASCII letter followed by letters, digits, hyphens or underscores.','id=request-path',panelId);
     if(registry.has(value))fail('duplicate-id',pointer,component,'This identity is already used. Use an explicit distinct ID.','id=request-path-branch',panelId);
     registry.set(value,{pointer,component,panelId});
-    if(registry===targets&&(value.startsWith('explainer-')||READER_IDS.has(value)))fail('reserved-id',pointer,component,'This identity is reserved for reader controls or generated footnotes.','id=request-path',panelId);
+    if(registry===targets&&(value.startsWith('explainer-')||READER_IDS.has(value)||(value==='colophon-star-tip'&&document.meta?.feedback_links!==false)))fail('reserved-id',pointer,component,'This identity is reserved for reader controls or generated footnotes.','id=request-path',panelId);
   }
   for(const [si,source]of document.sources.entries())id(source.id,`/sources/${si}/id`,'source',undefined,sourceIds);
   for(const [pi,panel]of document.panels.entries()) {

@@ -286,7 +286,7 @@ export async function startAnalysisView(argv, dependencies = {}) {
         const read = (name) => JSON.parse(fs.readFileSync(path.join(analysisDir, name), 'utf8'));
         const findings = read('findings.json'), facts = read('raw-facts.json');
         if (expected && findings.diagnostics.some((finding) => ids.includes(finding.id) && reviewTargetDigest(finding) !== expected[finding.id])) return fail409('task/finding-changed', 'The finding changed since this page was loaded. Re-analyze to refresh the displayed claim before exporting its task.', ['refresh the analysis page and review the current finding']);
-        const review = reviewFindings(findings.diagnostics, { baseline: fs.existsSync(baselineFile) ? loadBaseline(baselineFile) : null, previous: loadPrevious(comparisonFile()), analysis: findings.analysis, files: [...facts.files, ...(findings.externalEvidence || [])].map((f) => f.path) });
+        const review = reviewFindings(findings.diagnostics, { baseline: fs.existsSync(baselineFile) ? loadBaseline(baselineFile) : null, previous: loadPrevious(comparisonFile()), analysis: findings.analysis, repository: findings.repository, files: [...facts.files, ...(findings.externalEvidence || [])].map((f) => f.path) });
         const task = verifyTask(buildTask({ findings, facts, ids, review }), currentRoot());
         send(200, JSON.stringify({ task, markdown: renderTaskMarkdown(task) }));
       });
@@ -329,7 +329,7 @@ export async function startAnalysisView(argv, dependencies = {}) {
         if ((checked.sourceStatus || checked.status) !== 'valid' || checked.reportBinding === 'changed') return send(409, JSON.stringify({ error: 'The captured evidence changed or cannot be checked. Re-analyze before accepting.', evidence: checked }));
         next = acceptFinding(diagnostic, { existing, reason: input.reason });
       } else next = revokeFinding(input.id, { existing });
-      const review = reviewFindings(findings.diagnostics, { baseline: next, previous: loadPrevious(comparisonFile()), analysis: findings.analysis, files: [...facts.files, ...(findings.externalEvidence || [])].map((f) => f.path) });
+      const review = reviewFindings(findings.diagnostics, { baseline: next, previous: loadPrevious(comparisonFile()), analysis: findings.analysis, repository: findings.repository, files: [...facts.files, ...(findings.externalEvidence || [])].map((f) => f.path) });
       const overlay = renderAnalysisSnapshot({ dir: analysisDir, html: delivered, root: currentRoot(), review });
       phase = 'save';
       saveBaseline(baselineFile, next);

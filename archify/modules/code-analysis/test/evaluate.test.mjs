@@ -130,6 +130,36 @@ test('hub: fires only when both fan-in and fan-out meet the configured threshold
   assert.ok(!stricter.diagnostics.some((d) => d.code === 'coupling/hub'));
 });
 
+test('hub: thresholds require nonnegative safe integers and accept explicit zero', () => {
+  const graph = graphOf([['a', 'b']]);
+  const configWith = hub => ({ rules: { coupling: { hub } } });
+  for (const field of ['fanIn', 'fanOut']) {
+    for (const value of ['0', -1, 1.5, Number.MAX_SAFE_INTEGER + 1, null]) {
+      assert.throws(() => evaluate(graph, configWith({ [field]: value })), error => {
+        const [diagnostic] = error.diagnostics;
+        assert.equal(diagnostic.code, 'config/threshold-invalid');
+        assert.equal(diagnostic.subject.option, `rules.coupling.hub.${field}`);
+        assert.deepEqual(diagnostic.evidence, { value });
+        return true;
+      });
+    }
+  }
+  const hubs = evaluate(graph, configWith({ fanIn: 0, fanOut: 0 })).diagnostics.filter(d => d.code === 'coupling/hub');
+  assert.equal(hubs.length, 2);
+  assert.deepEqual(hubs.map(hub => hub.evidence.threshold), [{ fanIn: 0, fanOut: 0 }, { fanIn: 0, fanOut: 0 }]);
+});
+
+test('persisted findings reject duplicate diagnostic IDs, including historical numeric IDs', () => {
+  const findings = evaluate(graphOf([['a', 'b'], ['b', 'a']]));
+  assert.equal(findings.diagnostics.length, 1);
+  for (const id of [findings.diagnostics[0].id, 'COUP-0001']) {
+    const first = { ...findings.diagnostics[0], id };
+    assert.deepEqual(schemaErrors('findings', { ...findings, diagnostics: [first] }), []);
+    const errors = schemaErrors('findings', { ...findings, diagnostics: [first, { ...first, message: 'Another diagnostic.' }] });
+    assert.deepEqual(errors.map(error => error.path), ['/diagnostics/1/id']);
+  }
+});
+
 test('evaluate: ignore list suppresses a rule and counts it', () => {
   const out = evaluate(graphOf([['a', 'b'], ['b', 'a']]), { ignore: ['coupling/cycle'] });
   assert.deepEqual(out.diagnostics, []);

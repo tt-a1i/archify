@@ -1,3 +1,5 @@
+import { fail } from '../../../core/index.mjs';
+
 // coupling/hub — a module that is both widely depended on and depends widely.
 // High fan-in says "stable, change carefully"; high fan-out says "fragile,
 // changes elsewhere break me". Both at once is the usual shape of a module
@@ -8,8 +10,16 @@ export const severity = 'warning';
 export const confidence = 1.0;
 
 export function run({ graph, config }) {
-  const minIn = config.rules?.coupling?.hub?.fanIn ?? 5;
-  const minOut = config.rules?.coupling?.hub?.fanOut ?? 5;
+  const { fanIn: minIn = 5, fanOut: minOut = 5 } = config.rules?.coupling?.hub ?? {};
+  for (const [field, value] of [['fanIn', minIn], ['fanOut', minOut]]) {
+    if (!Number.isSafeInteger(value) || value < 0) {
+      fail('config/threshold-invalid', 'Hub thresholds must be nonnegative integers.', {
+        subject: { option: 'rules.coupling.hub.' + field },
+        evidence: { value },
+        supportedFixes: ['enter a nonnegative integer'],
+      });
+    }
+  }
   return graph.modules
     .filter((m) => m.fanIn >= minIn && m.fanOut >= minOut)
     .sort((a, b) => (b.fanIn + b.fanOut) - (a.fanIn + a.fanOut) || (a.id < b.id ? -1 : 1))

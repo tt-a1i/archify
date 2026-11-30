@@ -10,11 +10,11 @@ import {checkRenderOutputHtml} from '../archify/scripts/check-render-output.mjs'
 import {computeExplainerRevision} from '../archify/explainer/revision.mjs';
 const hash=text=>createHash('sha256').update(text).digest('hex');
 const json=value=>JSON.stringify(value).replace(/[<>&]/g,c=>`\\u${c.charCodeAt(0).toString(16).padStart(4,'0')}`);
-function fixture({children={},dependencies=[],asset}={}) {
+function fixture({children={},dependencies=[],asset,quality=Object.keys(children).length?'showcase':'standard'}={}) {
  const document={schema_version:1,diagram_type:'explainer',meta:{id:'case',title:'Case'},answer:{summary:'Answer'},panels:[{id:'question',title:'Why?',blocks:[{id:'explanation',type:'prose',text:'Explanation'},...Object.keys(children).map(id=>({id,type:'diagram'}))]}],sources:[]};
  const source={text:JSON.stringify(document)};
  const manifest={version:1,artifactId:'case',revision:hash(source.text),sourceSha256:hash(source.text),documentSha256:hash(JSON.stringify(document)),dependencies,children:Object.fromEntries(Object.entries(children).map(([id,c])=>[id,{sha256:c.sha256,bytes:c.bytes}])),assets:asset?{image:asset}:{},sources:{}};
- const bundle={schemaVersion:1,kind:'archify-explainer-prepared',document,sourceText:source.text,source:{sha256:hash(source.text),bytes:Buffer.byteLength(source.text)},dependencies,preparedSources:{sources:{}},preparedDiagrams:{diagrams:children},quality:Object.keys(children).length?'showcase':'standard'};bundle.digest=hash(JSON.stringify(bundle));
+ const bundle={schemaVersion:1,kind:'archify-explainer-prepared',document,sourceText:source.text,source:{sha256:hash(source.text),bytes:Buffer.byteLength(source.text)},dependencies,preparedSources:{sources:{}},preparedDiagrams:{diagrams:children},quality};bundle.digest=hash(JSON.stringify(bundle));
  manifest.revision=computeExplainerRevision(bundle);
  delete manifest.dependencies;
  const payloads={'archify-explainer-prepared':bundle,'explainer-manifest':manifest};
@@ -34,6 +34,24 @@ test('explainer checker receipts identify the raw stdin bytes', () => {
   assert.equal(receipt.family, 'explainer');
   assert.equal(receipt.ok, true);
   assert.deepEqual(receipt.artifact, { sha256: hash(input), bytes: input.length });
+});
+
+test('Showcase checks each token in accessible caption and description references', () => {
+  const withReferences = (quality, targets) => fixture({ quality }).replace('<main id="question">', `
+<main id="question" aria-labelledby="explanation  caption"
+  aria-describedby="explanation&#x9;description&#xA;extra">${targets}`);
+  const unresolved = withReferences('showcase', '<span id="extra">Extra context</span>');
+  const result = checkExplainerHtml(unresolved);
+  assert.equal(result.ok, false);
+  assert.equal(result.checks.find(check => check.name === 'explainer_caption_targets').ok, false);
+  assert.deepEqual(result.diagnostics.map(issue => [issue.code, issue.message, issue.subject.id, issue.subject.line]), [
+    ['explainer/unresolved-idref', 'aria-labelledby has a missing target: caption', 'question', 2],
+    ['explainer/unresolved-idref', 'aria-describedby has a missing target: description', 'question', 2],
+  ]);
+  assert.equal(checkExplainerHtml(withReferences('standard', '')).ok, true);
+  const resolved = checkExplainerHtml(withReferences('showcase', '<span id="caption"></span><span id="description"></span><span id="extra"></span>'));
+  assert.equal(resolved.ok, true);
+  assert.equal(resolved.checks.find(check => check.name === 'explainer_caption_targets').ok, true);
 });
 
 test('each frozen native diagram receives the existing native geometry checks',()=>{

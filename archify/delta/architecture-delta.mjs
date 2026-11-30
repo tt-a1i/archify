@@ -182,16 +182,16 @@ function fieldChanges(before, after, groups) {
 }
 
 const COMPONENT_FIELDS = {
-  semantic: ['type', 'label', 'sublabel', 'tag', 'brand', 'icon'],
+  semantic: ['type', 'label', 'sublabel', 'tag', 'brand', 'icon', 'explanation', 'href', 'drilldowns', 'change', 'emphasis'],
   evidence: ['sources'],
   geometry: ['row', 'col', 'pos', 'size'],
 };
 const CONNECTION_FIELDS = {
   topology: ['from', 'to'],
-  semantic: ['label', 'variant'],
+  semantic: ['label', 'variant', 'change', 'emphasis'],
   geometry: ['fromSide', 'toSide', 'route', 'via', 'labelAt', 'labelDx', 'labelDy', 'labelSegment', 'width'],
 };
-const BOUNDARY_FIELDS = { scope: ['wraps'], geometry: ['pad'] };
+const BOUNDARY_FIELDS = { scope: ['wraps'], geometry: ['pad'], semantic: ['change', 'emphasis'] };
 
 function statusFor(classifications, kind) {
   if (classifications.some((value) => ['topology', 'semantic', 'scope'].includes(value))) return 'changed';
@@ -226,36 +226,28 @@ function summaryFor(changes, shape) {
   return summary;
 }
 
+function presentation({ meta, layout, cards }) {
+  meta = meta ?? {};
+  return {
+    title: meta.title,
+    locale: meta.locale,
+    translations: Object.keys(meta.translations || {}).length ? meta.translations : undefined,
+    subtitle: meta.subtitle,
+    animation: meta.animation,
+    visual_preset: meta.visual_preset,
+    quality_profile: meta.quality_profile,
+    engineering_profile: meta.engineering_profile,
+    parentHref: meta.parentHref,
+    feedback_links: meta.feedback_links,
+    legend: meta.legend,
+    viewBox: meta.viewBox,
+    layout,
+    cards,
+  };
+}
+
 function presentationChanged(base, head) {
-  const basePresentation = {
-    title: base.meta?.title,
-    locale: base.meta?.locale,
-    translations: Object.keys(base.meta?.translations || {}).length ? base.meta.translations : undefined,
-    subtitle: base.meta?.subtitle,
-    animation: base.meta?.animation,
-    visual_preset: base.meta?.visual_preset,
-    quality_profile: base.meta?.quality_profile,
-    engineering_profile: base.meta?.engineering_profile,
-    legend: base.meta?.legend,
-    viewBox: base.meta?.viewBox,
-    layout: base.layout,
-    cards: base.cards,
-  };
-  const headPresentation = {
-    title: head.meta?.title,
-    locale: head.meta?.locale,
-    translations: Object.keys(head.meta?.translations || {}).length ? head.meta.translations : undefined,
-    subtitle: head.meta?.subtitle,
-    animation: head.meta?.animation,
-    visual_preset: head.meta?.visual_preset,
-    quality_profile: head.meta?.quality_profile,
-    engineering_profile: head.meta?.engineering_profile,
-    legend: head.meta?.legend,
-    viewBox: head.meta?.viewBox,
-    layout: head.layout,
-    cards: head.cards,
-  };
-  return !equal(basePresentation, headPresentation);
+  return !equal(presentation(base), presentation(head));
 }
 
 export function compareArchitecture(base, head, evidence = {}) {
