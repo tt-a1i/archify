@@ -8,6 +8,9 @@ import {spawnSync} from 'node:child_process';
 import {checkExplainerHtml,scanHtml} from '../archify/explainer/check.mjs';
 import {checkRenderOutputHtml} from '../archify/scripts/check-render-output.mjs';
 import {computeExplainerRevision} from '../archify/explainer/revision.mjs';
+import {unpackPageBundle} from '../archify/explainer/page-bundle.mjs';
+import {prepareExplainer} from '../archify/explainer/prepare.mjs';
+import {renderExplainer} from '../archify/explainer/render.mjs';
 const hash=text=>createHash('sha256').update(text).digest('hex');
 const json=value=>JSON.stringify(value).replace(/[<>&]/g,c=>`\\u${c.charCodeAt(0).toString(16).padStart(4,'0')}`);
 function fixture({children={},dependencies=[],asset,quality=Object.keys(children).length?'showcase':'standard'}={}) {
@@ -108,6 +111,64 @@ test('immutable source, children and resource byte bindings fail on corruption',
  assert.equal(checkExplainerHtml(fixture({dependencies:[dep],asset:{sha256:dep.sha256,bytes:dep.bytes,mime:'image/png'}})).ok,true);
  const corrupted=fixture({dependencies:[{...dep,sha256:'0'.repeat(64)}]});assert.ok(checkExplainerHtml(corrupted).diagnostics.some(d=>d.code==='explainer/dependency-hash'));
  const changed=fixture().replace('\"sourceText\":','\"sourceText\":\"changed\",\"originalIgnored\":');assert.ok(checkExplainerHtml(changed).diagnostics.some(d=>d.code==='explainer/source-hash'));
+});
+test('rendered Explainer images must each match their own compact manifest entry', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'explainer-image-ownership-'));
+  try {
+    const first = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64');
+    const second = Buffer.from(first);
+    second[13] = 127; // Change one palette color in the valid one-pixel GIF.
+    fs.writeFileSync(path.join(dir, 'first.gif'), first);
+    fs.writeFileSync(path.join(dir, 'second.gif'), second);
+    const urls = [first, second].map(bytes => 'data:image/gif;base64,' + bytes.toString('base64'));
+    const blocks = ['first', 'second'].map(id => ({ id, type: 'image', path: id + '.gif', alt: id + ' swatch' }));
+    async function render(imageBlocks) {
+      const doc = {
+        schema_version: 1, diagram_type: 'explainer', meta: { id: 'swatches', title: 'Palette samples' },
+        answer: { summary: 'The two samples document palette colors.' },
+        panels: [{ id: 'palette', title: 'Palette', blocks: imageBlocks }], sources: [],
+      };
+      const prepared = await prepareExplainer(JSON.stringify(doc), { inputPath: path.join(dir, 'page.json') });
+      return renderExplainer(prepared.document, { ...prepared, preparedBundle: prepared });
+    }
+    function expectImageIssues(html, code, ids) {
+      const receipt = checkExplainerHtml(html);
+      assert.equal(receipt.ok, false);
+      assert.deepEqual(receipt.diagnostics.map(issue => [issue.code, issue.subject.id]),
+        ids.map(id => ['explainer/' + code, id]));
+    }
+
+    const html = await render(blocks);
+    assert.deepEqual(checkExplainerHtml(html).diagnostics, []);
+    const [firstSrc, secondSrc] = urls.map(url => 'src="' + url + '"');
+    assert.ok(html.includes(firstSrc) && html.includes(secondSrc));
+    const swapped = html.replace(firstSrc, 'src="swapped"').replace(secondSrc, firstSrc).replace('src="swapped"', secondSrc);
+    expectImageIssues(swapped, 'asset-content', ['first', 'second']);
+
+    const manifestScript = scanHtml(html).scripts.find(script => script.attrs.id === 'explainer-manifest');
+    const manifest = JSON.parse(manifestScript.text);
+    delete manifest.assets.first;
+    expectImageIssues(html.replace(manifestScript.text, json(manifest)), 'asset-binding', ['first']);
+    const extra = html.replace(firstSrc + ' alt="first swatch">', firstSrc + ' alt="first swatch"><img ' + firstSrc + ' alt="extra">');
+    expectImageIssues(extra, 'asset-content', ['first']);
+
+    const shared = await render([blocks[0], { ...blocks[1], path: blocks[0].path }]);
+    assert.deepEqual(checkExplainerHtml(shared).diagnostics, []);
+    const inertTemplate = html.replace(firstSrc + ' alt="first swatch">', firstSrc + ' alt="first swatch"><template><img ' + secondSrc + ' alt="inert"></template>');
+    assert.deepEqual(checkExplainerHtml(inertTemplate).diagnostics, []);
+    const noImages = await render([{ id: 'note', type: 'prose', text: 'Palette notes.' }]);
+    assert.deepEqual(checkExplainerHtml(noImages).diagnostics, []);
+
+    const preparedScript = scanHtml(html).scripts.find(script => script.attrs.id === 'archify-explainer-prepared');
+    const damagedBundle = unpackPageBundle(JSON.parse(preparedScript.text));
+    damagedBundle.document.panels[0].blocks = 'damaged';
+    const damagedHtml = html.replace(preparedScript.text, json(damagedBundle));
+    const damagedReceipt = checkExplainerHtml(damagedHtml);
+    assert.equal(damagedReceipt.ok, false);
+    assert.ok(damagedReceipt.diagnostics.length > 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 test('scanner ignores markup inside raw JSON and gives actionable HTML positions',()=>{
  const html=fixture().replace('Explanation</p>','Explanation</p>\n<a href="#missing">bad</a>');const diagnostic=checkExplainerHtml(html).diagnostics.find(d=>d.code==='explainer/unresolved-reference');assert.equal(diagnostic.subject.line,2);assert.equal(diagnostic.subject.component,'reference');assert.ok(diagnostic.evidence.reason&&diagnostic.evidence.example);

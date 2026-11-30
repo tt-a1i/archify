@@ -60,7 +60,7 @@ const ELEMENT_NUMERIC_ATTRS = new Map([
 
 // The root opener of a block: everything through the first '>' that sits
 // outside a quoted attribute value, walked with the same value tracking as
-// extractSvgBlocks. A quoted-spans pattern cannot express that rule: a lone
+// scanDiagramMarkup. A quoted-spans pattern cannot express that rule: a lone
 // quote inside an unquoted value (data-note=x") opens a span there that
 // swallows the rest of the tag, the match fails, and every root attribute
 // (data-quality-profile included) is lost.
@@ -176,8 +176,10 @@ function consumeHtmlScriptData(source, from) {
 // at every '<', so on a truncated candidate ending in unterminated quoted
 // tags each retry rescans the remaining suffix (quadratic overall), while
 // this scan consumes each position it visits once.
-function extractSvgBlocks(source) {
+function scanDiagramMarkup(source) {
   const blocks = [];
+  let readerMarkers = 0;
+  let readerContract = null;
   const contexts = [];
   // Index open tags so repeated unmatched end tags cannot rescan the stack.
   const openTags = new Map();
@@ -295,9 +297,9 @@ function extractSvgBlocks(source) {
       const opened = openTags.get(tag)?.at(-1) ?? -1;
       const index = tag === 'template' ? Math.max(template, opened) : opened;
       if (index >= 0 && index >= template && popThrough(index, tag === 'svg' ? i : lt)) {
-        // A possible opener still needs the contextual scan. Check the
-        // suffix only once so documents with many roots stay linear.
-        if (blocks.length === 1 && !/<svg(?=[ \t\n\f\r/>])/i.test(source.slice(i))) break;
+        // Later SVG roots and reader markers still need the contextual scan.
+        // Check the suffix only once so documents with many roots stay linear.
+        if (blocks.length === 1 && !/<(?:svg|meta)(?=[ \t\n\f\r/>])/i.test(source.slice(i))) break;
       }
       continue;
     }
@@ -321,6 +323,14 @@ function extractSvgBlocks(source) {
       if (RAW_OR_RCDATA_TAGS.has(tag) || tag === 'script') {
         i = tag === 'script' ? consumeHtmlScriptData(source, i) : consumeHtmlRawText(source, i, tag);
         continue;
+      }
+      // Foreign integration points can produce HTML elements inside SVG or MathML.
+      if (tag === 'meta' && templateDepth === 0 && !openTags.has('svg') && !openTags.has('math')) {
+        const attrs = parseHtmlSvgAttrs(token);
+        if (attrs.name === 'archify-reader-contract') {
+          readerMarkers += 1;
+          readerContract = attrs.content;
+        }
       }
       if (HTML_VOID_ELEMENTS.has(tag)) continue;
       if (tag === 'svg' || tag === 'math') ns = tag;
@@ -346,7 +356,10 @@ function extractSvgBlocks(source) {
     openTags.get(key).push(contexts.length);
     contexts.push(context);
   }
-  return blocks;
+  return {
+    svgBlocks: blocks,
+    readerContract: readerMarkers === 1 && readerContract === DECLARED_WIDE_READER_CONTRACT ? readerContract : null,
+  };
 }
 
 export function checkRenderOutputHtml(html, { file = '<memory>', artifact } = {}) {
@@ -394,8 +407,6 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact } = {}
     issues: [],
   };
 
-  const readerContract = readerContractFromHtml(html);
-
   function addCheck(name, ok, details = []) {
     checks.push({ name, ok, details });
   }
@@ -424,7 +435,7 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact } = {}
     return invalid;
   }
 
-  const svgBlocks = extractSvgBlocks(html);
+  const { svgBlocks, readerContract } = scanDiagramMarkup(html);
   addCheck('single_svg', svgBlocks.length === 1, [`found ${svgBlocks.length} <svg> block(s)`]);
 
   if (svgBlocks.length === 1) {
@@ -1718,15 +1729,6 @@ function viewBoxSize(svgAttrs) {
 
 function hasAttribute(attrs, name) {
   return new RegExp('(?:^|\\s)' + name + '(?:\\s*=|\\s|$)', 'i').test(attrs);
-}
-
-function readerContractFromHtml(source) {
-  const markers = [...source.matchAll(/<meta\b[^>]*>/gi)]
-    .map((match) => parseAttrs(match[0]))
-    .filter((attrs) => attrs.name === 'archify-reader-contract');
-  return markers.length === 1 && markers[0].content === DECLARED_WIDE_READER_CONTRACT
-    ? DECLARED_WIDE_READER_CONTRACT
-    : null;
 }
 
 function collectDesktopReadability(svgAttrs, fragment, contract) {

@@ -2594,10 +2594,10 @@ test('public visual-check CLI reports a committed cleanup warning', (t) => {
   assert.equal(first.status, 2, first.stderr || first.stdout);
   const oldReceipt = fs.readFileSync(outputs.receipt);
   const stagingBefore = new Set(stagingDirectories(path.dirname(outputs.receipt)));
-  const hook = path.join(tmp, 'visual-cleanup-warning-hook.mjs');
+  const hook = path.join(tmp, 'visual-cleanup-warning-hook.cjs');
   fs.writeFileSync(hook, `
-    import fs from 'node:fs';
-    import path from 'node:path';
+    const fs = require('node:fs');
+    const path = require('node:path');
     const unlinkSync = fs.unlinkSync.bind(fs);
     let injected = false;
     fs.unlinkSync = (file) => {
@@ -2625,7 +2625,7 @@ test('public visual-check CLI reports a committed cleanup warning', (t) => {
     encoding: 'utf8',
     env: {
       ...baseEnv,
-      NODE_OPTIONS: `--import=${pathToFileURL(hook).href}`,
+      NODE_OPTIONS: `--require ${JSON.stringify(hook)}`,
     },
   });
 
@@ -3200,8 +3200,8 @@ test('visual-check fails Showcase readability for a dark-only primary label coll
   const input = artifact('primary-label-collision.html');
   const label = 'Customer payments archive ﷽';
   const collisions = [{ kind: 'card-spill', leftSpillPx: 0, rightSpillPx: 31.64 }];
-  const inspect = (qualityProfile, diagramType) => async () => {
-    const browser = fakeBrowser();
+  const inspect = (qualityProfile, diagramType, shrinkText) => async () => {
+    const browser = fakeBrowser({ unreadableAt: ({ theme }) => shrinkText && theme === 'dark' });
     return {
       ...browser,
       async inspect(options) {
@@ -3213,8 +3213,8 @@ test('visual-check fails Showcase readability for a dark-only primary label coll
       },
     };
   };
-  const run = (quality, type = 'erd') => runVisualCheck({
-    artifactPath: input, chromePath: '/fake/chrome', browserFactory: inspect(quality, type),
+  const run = (quality, type = 'erd', shrinkText = false) => runVisualCheck({
+    artifactPath: input, chromePath: '/fake/chrome', browserFactory: inspect(quality, type, shrinkText),
   });
 
   const showcase = await run('showcase');
@@ -3248,6 +3248,64 @@ test('visual-check fails Showcase readability for a dark-only primary label coll
   assert.deepEqual(classIssue?.supportedFixes, [
     'increase width on type "customer" (or layout.typeW/layout.typeMaxW) or shorten its primary label, deliver the updated source, and rerun visual-check',
   ]);
+  const combined = (await run('showcase', 'erd', true)).receipt;
+  assert.deepEqual(combined.readability.viewports.filter(entry => !entry.readabilityOk).map(({ width, height, theme }) => (
+    { width, height, requestedTheme: theme }
+  )), darkObservations.map(({ width, height, requestedTheme }) => ({ width, height, requestedTheme })));
+  for (const code of ['viewer/primary-label-collision', 'viewer/projected-text-readability']) {
+    assert.equal(combined.diagnostics.filter(issue => issue.code === code).length, darkObservations.length);
+  }
+});
+
+test('real Chrome checks computed Showcase text size in light and dark themes', async t => {
+  const chromePath = findChrome();
+  if (!chromePath) return t.skip('Chrome/Chromium is unavailable');
+  const golden = fs.readFileSync(path.join(skillRoot, '..', 'examples', 'tree-payment-platform-rendered.html'), 'utf8');
+  const controlPath = artifact('showcase-font-control.html');
+  fs.writeFileSync(controlPath, golden);
+  const control = await runBrowserCheck({ artifactPath: controlPath, chromePath });
+  assert.equal(control.exitCode, 0, JSON.stringify(control.receipt.diagnostics));
+  assert.equal(control.receipt.readability.status, 'pass');
+  const controlViewports = control.receipt.readability.viewports;
+  assert.ok(controlViewports.length > 0);
+  assert.ok(controlViewports.every(entry =>
+    entry.qualityProfile === 'showcase' && entry.readabilityOk
+    && Number.isFinite(entry.minimumProjectedNodeTextPx)
+    && entry.minimumProjectedNodeTextPx >= entry.minimumRequiredNodeTextPx));
+
+  for (const [theme, check, selector] of [
+    ['light', runBrowserCheck, 'text[data-node-label]'],
+    ['dark', runBrowserCheck, 'text[data-node-label]'],
+    ['dark', runVisualCheck, 'text[data-node-label]'],
+    ['dark', runBrowserCheck, 'text[data-node-label] tspan'],
+  ]) {
+    const tag = selector.includes('tspan') ? 'tspan' : 'text';
+    const artifactPath = artifact('showcase-font-' + theme + '-' + check.name + '-' + tag + '.html');
+    const style = '<style>html[data-theme="' + theme + '"] svg g[data-node-id="platform"] ' + selector + ' { font-size: 2px !important; }</style>';
+    fs.writeFileSync(artifactPath, golden.replace('</head>', style + '</head>'));
+    const { exitCode, receipt } = await check({ artifactPath, chromePath });
+    assert.equal(exitCode, 1, JSON.stringify(receipt));
+    assert.equal(receipt.readability.status, 'fail');
+    const failures = receipt.readability.viewports.filter(entry => !entry.readabilityOk);
+    const viewport = ({ width, height }) => ({ width, height });
+    assert.ok(failures.length > 0);
+    assert.deepEqual(failures.map(viewport),
+      receipt.themeStates.viewports.filter(entry => entry.requestedTheme === theme).map(viewport));
+    assert.ok(failures.every(entry => entry.theme === theme && entry.minimumProjectedNodeTextPx === 2));
+    const issues = receipt.diagnostics.filter(entry => entry.code === 'viewer/projected-text-readability');
+    assert.deepEqual(issues.map(entry => entry.subject.viewport), failures.map(entry => ({ ...viewport(entry), theme })));
+    assert.ok(issues.every(issue => issue.evidence.owner?.id === 'platform'));
+    if (theme === 'dark') {
+      assert.deepEqual(receipt.readability.viewports.filter(entry => entry.theme === 'light'), controlViewports);
+    }
+  }
+
+  const overriddenSpanPath = artifact('showcase-font-parent-2px-span-readable.html');
+  const spanReadableStyle = '<style>svg g[data-node-id="platform"] text[data-node-label] { font-size: 2px !important; } svg g[data-node-id="platform"] text[data-node-label] tspan { font-size: 14.5px !important; }</style>';
+  fs.writeFileSync(overriddenSpanPath, golden.replace('</head>', spanReadableStyle + '</head>'));
+  const spanReadable = await runBrowserCheck({ artifactPath: overriddenSpanPath, chromePath });
+  assert.equal(spanReadable.exitCode, 0, JSON.stringify(spanReadable.receipt.diagnostics));
+  assert.equal(spanReadable.receipt.readability.status, 'pass');
 });
 
 test('visual-check detects a Showcase Waterfall label overlapping an incomplete timing bar in real Chrome', async t => {

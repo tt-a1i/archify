@@ -247,6 +247,37 @@ test('render output check: marker recognition is exact and old fit/min-only HTML
   }
 });
 
+test('render output check: only one active document reader contract grants the wide budget', () => {
+  const meta = '<meta name="archify-reader-contract" content="declared-wide-v1">';
+  const canvas = '<svg viewBox="0 0 1438 800" data-quality-profile="showcase" data-reader-fit="intrinsic-height" data-reader-min-text="7.5">';
+  const label = '<g data-node-id="node"><text data-node-label x="160" y="126" font-size="8">Node</text></g>';
+  const svg = canvas + label + '</svg>';
+  const foreign = canvas + label + '<foreignObject>' + meta + '</foreignObject></svg>';
+  const math = '<math><mtext>' + meta + '</mtext></math>';
+  for (const [name, head, body, recognized] of [
+    ['present', meta, svg, true],
+    ['absent', '', svg, false],
+    ['comment', '<!--' + meta + '-->', svg, false],
+    ['text-script', '<script type="text/plain">' + meta + '</script>', svg, false],
+    ['template', '<template>' + meta + '</template>', svg, false],
+    ['two-real', meta, svg + meta, false],
+    ['real-and-comment', meta, svg + '<!--' + meta + '-->', true],
+    ['first-of-duplicate-attrs', meta.replace('content=', 'content="unknown" content='), svg, false],
+    ['upper-attribute', meta.replace('name=', 'NAME='), svg, true],
+    ['foreign-object', '', foreign, false],
+    ['foreign-object and active marker', '', foreign + meta, true],
+    ['math integration point', '', math + svg, false],
+    ['before-svg in body', '', meta + svg, true],
+    ['after-svg in body', '', svg + meta, true],
+  ]) {
+    const { code, result } = checkRawHtml('<!doctype html><html><head>' + head + '</head><body>' + body + '</body></html>');
+    const readability = result.composition.desktopReadability;
+    assert.equal(readability.budgetBasis, recognized ? 'recognized-declared-wide' : 'legacy-930', name);
+    assert.equal(readability.hardFloorMet, recognized, name);
+    assert.equal(code, recognized ? 0 : 1, name);
+  }
+});
+
 test('render output check: an edge below 6 remains warning in standard and error in showcase', () => {
   const body = `
     <g data-edge-from="listener" data-edge-to="handler" data-detail="context">

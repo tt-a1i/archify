@@ -2082,7 +2082,24 @@ export class ChromeVisualBrowser {
             : text.hasAttribute('data-boundary-label') ? 'boundary'
               : context && edge ? 'edge' : 'context';
           if (detail === 'context' && !node) return;
-          var sourceFontPx = parseFloat(text.getAttribute('font-size') || '');
+          var sourceFontPx;
+          if (qualityProfile === 'showcase') {
+            var runs = [];
+            (function collectTextRuns(el) {
+              var hasDirectChars = false;
+              for (var child = el.firstChild; child; child = child.nextSibling) {
+                if (child.nodeType === 3 && (child.nodeValue || '').trim().length > 0) hasDirectChars = true;
+                else if (child.nodeType === 1 && child.tagName && child.tagName.toLowerCase() === 'tspan') collectTextRuns(child);
+              }
+              if (hasDirectChars) {
+                var px = parseFloat(getComputedStyle(el).fontSize);
+                if (Number.isFinite(px)) runs.push(px);
+              }
+            })(text);
+            sourceFontPx = runs.length ? Math.min.apply(null, runs) : NaN;
+          } else {
+            sourceFontPx = parseFloat(text.getAttribute('font-size') || '');
+          }
           if (!Number.isFinite(sourceFontPx)) return;
           var projectedFontPx = sourceFontPx * scale;
           var entry = {
@@ -3086,16 +3103,16 @@ async function runBrowserEvidence({
     receipt.containment.viewports = inspectionViewports.map(({ width, height }) => (
       observations.get(screenshotKey(width, height, 'light'))
     ));
-    const readabilityObservations = receipt.containment.viewports;
     receipt.viewerChrome.viewports = receipt.containment.viewports.map((entry) => ({ ...entry }));
     receipt.captures.screenshots = outputs.screenshots.map((entry) => ({
       ...observations.get(screenshotKey(entry.width, entry.height, entry.theme)),
       file: path.basename(entry.path),
     }));
     const allObservations = [...observations.values()];
-    const darkCollisions = allObservations.filter(entry =>
-      entry.theme === 'dark' && entry.qualityProfile === 'showcase' && entry.primaryLabelCollisions?.length > 0);
-    receipt.readability.viewports = [...readabilityObservations, ...darkCollisions].map(entry => ({ ...entry }));
+    const darkFailures = allObservations.filter(entry =>
+      entry.theme === 'dark' && entry.qualityProfile === 'showcase' && !entry.readabilityOk);
+    const readabilityObservations = [...receipt.containment.viewports, ...darkFailures];
+    receipt.readability.viewports = readabilityObservations.map(entry => ({ ...entry }));
     receipt.themeStates.viewports = allObservations.map((entry) => ({
       width: entry.width,
       height: entry.height,

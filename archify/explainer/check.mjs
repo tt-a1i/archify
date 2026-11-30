@@ -49,6 +49,82 @@ export function scanHtml(html) {
   return {elements,scripts};
 }
 
+const VOID_HTML_TAGS = new Set([
+  'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr',
+]);
+
+// Bind images to their nearest authored block without feeding multi-megabyte
+// base64 payloads or frozen JSON bundles through a full DOM parser.
+function imagesByBlock(html, imageBlocks) {
+  const images = new Map();
+  const stack = [];
+  let templateDepth = 0;
+  const token = /<!--[\s\S]*?(?:-->|$)|<![^>]*>|<(\/?)([a-z][\w:-]*)(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
+  let match;
+  while ((match = token.exec(html))) {
+    if (!match[2]) continue;
+    const tag = match[2].toLowerCase();
+    if (match[1]) {
+      for (let i = stack.length - 1; i >= 0; i--) {
+        if (stack[i].tag !== tag) continue;
+        if (tag !== 'template' && stack.slice(i + 1).some(entry => entry.tag === 'template')) break;
+        for (let j = i; j < stack.length; j++) if (stack[j].tag === 'template') templateDepth--;
+        stack.length = i;
+        break;
+      }
+      continue;
+    }
+    if (['script', 'style', 'textarea', 'title'].includes(tag)) {
+      const end = new RegExp(`</${tag}\\s*>`, 'gi');
+      end.lastIndex = token.lastIndex;
+      const closing = end.exec(html);
+      token.lastIndex = closing ? end.lastIndex : html.length;
+      continue;
+    }
+    if (tag === 'template') {
+      templateDepth++;
+      stack.push({ tag, owner: null });
+      continue;
+    }
+    if (templateDepth > 0) {
+      if (!VOID_HTML_TAGS.has(tag)) stack.push({ tag, owner: null });
+      continue;
+    }
+    const raw = match[0].slice(match[0].indexOf(match[2]) + match[2].length, -1);
+    const inherited = stack.length ? stack[stack.length - 1].owner : null;
+    if (tag === 'img') {
+      if (inherited !== null) {
+        const attr = /([^\s=<>"'`/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
+        let a, src;
+        while ((a = attr.exec(raw))) {
+          if (a[1].toLowerCase() === 'src') {
+            const val = a[2] ?? a[3] ?? a[4] ?? '';
+            src = val.includes('&') ? decode(val) : val;
+            break;
+          }
+        }
+        if (!images.has(inherited)) images.set(inherited, []);
+        images.get(inherited).push(src);
+      }
+      continue;
+    }
+    if (VOID_HTML_TAGS.has(tag)) continue;
+    let id = null, hasBlockType = false;
+    if (/id|data-block-type/i.test(raw)) {
+      const attr = /([^\s=<>"'`/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
+      let a;
+      while ((a = attr.exec(raw))) {
+        const name = a[1].toLowerCase();
+        if (name === 'id') id = decode(a[2] ?? a[3] ?? a[4] ?? '');
+        else if (name === 'data-block-type') hasBlockType = true;
+      }
+    }
+    const owner = imageBlocks.has(id) ? id : hasBlockType ? null : inherited;
+    stack.push({ tag, owner });
+  }
+  return images;
+}
+
 const MAX_NATIVE_CHILD_HTML_BYTES = 16 * 1024 * 1024;
 
 export function checkExplainerHtml(html, {
@@ -137,11 +213,26 @@ export function checkExplainerHtml(html, {
     const frozen=typeof dep.contentBase64==='string' ? Buffer.from(dep.contentBase64,'base64') : null;
     if (!frozen || frozen.toString('base64')!==dep.contentBase64 || !Number.isSafeInteger(dep.bytes) || dep.bytes!==frozen.length || hash(frozen)!==dep.sha256) issue('dependency-hash',`Frozen dependency identity is corrupt: ${key}.`,'Regenerate the dependency bytes, byte count and SHA-256 from the source.');
   }
+  const panels = Array.isArray(document?.panels) ? document.panels : [];
+  const authoredBlocks = panels.flatMap(panel => Array.isArray(panel?.blocks) ? panel.blocks : []);
+  const imageBlocks = new Set(authoredBlocks
+    .filter(block => block?.type === 'image' && typeof block.id === 'string').map(block => block.id));
+  const ownedImages = imageBlocks.size ? imagesByBlock(html, imageBlocks) : null;
+  for (const id of imageBlocks) {
+    if (!Object.hasOwn(manifest?.assets || {}, id)) issue('asset-binding', `Image block is missing its manifest entry: ${id}.`,
+      'Render the original page with each image bound to its block.', ids.get(id), 'image');
+  }
   for (const [id,asset] of Object.entries(manifest?.assets || {})) {
     const dep=(dependencies || []).find(d=>d.kind==='image' && d.id===id);
     if (!dep || dep.sha256!==asset.sha256 || dep.bytes!==asset.bytes) issue('asset-binding',`Image asset is not bound to its frozen dependency: ${id}.`,'Freeze the image before rendering.');
-    const img=elements.find(e=>e.tag==='img' && e.attrs.src===`data:${asset.mime};base64,${dep?.contentBase64}`);
-    if (!img) issue('asset-content',`Rendered image bytes differ from the frozen asset: ${id}.`,'Render the frozen data URL without replacing its bytes.');
+    const url = `data:${asset.mime};base64,${dep?.contentBase64}`;
+    const images = ownedImages?.get(id);
+    if (imageBlocks.has(id)) {
+      if (images?.length !== 1 || images[0] !== url) issue('asset-content',`Expected exactly one rendered image matching the frozen asset: ${id}.`,
+        'Render one image with the frozen data URL inside its authored image block.', ids.get(id), 'image');
+    } else if (!elements.some(e => e.tag === 'img' && e.attrs.src === url)) {
+      issue('asset-content',`Rendered image bytes differ from the frozen asset: ${id}.`,'Render the frozen data URL without replacing its bytes.');
+    }
   }
   for (const [id,src] of Object.entries(bundle?.preparedSources?.sources || {})) if (typeof src.text==='string') {
     const dep=(dependencies || []).find(d=>d.kind==='repository' && d.id===id);
@@ -150,7 +241,7 @@ export function checkExplainerHtml(html, {
   add('explainer_dependencies',before,[`${dependencies?.length || 0} frozen dependencies`]);
   before=diagnostics.length;
   const childReceipts=[];
-  const expected=(document?.panels || []).flatMap(p=>p.blocks || []).filter(b=>b.type==='diagram').map(b=>b.id);
+  const expected = authoredBlocks.filter(b => b?.type === 'diagram' && typeof b.id === 'string').map(b => b.id);
   if (!children || typeof children!=='object' || Array.isArray(children) || expected.length!==Object.keys(children).length || expected.some(id=>!children[id])) issue('native-count','Native diagram payloads do not match canonical diagram blocks.','Embed one native payload per diagram block; zero diagrams is valid.');
   for (const [id,child] of Object.entries(children || {})) {
     const binding=manifest?.children?.[id];

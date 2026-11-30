@@ -45,6 +45,8 @@ const RISK_VERDICTS = ['SAFE', 'LOW RISK', 'MERGEABLE', 'NO IMPACT', 'VERIFIED P
 
 function renderHtml(type, name = EXAMPLES[type]) {
   const output = path.join(scratch, `${type}-${path.basename(name, '.json')}.html`);
+  // Only this helper writes these source-rendered fixtures in this file's private scratch directory.
+  if (fs.existsSync(output)) return fs.readFileSync(output, 'utf8');
   const result = spawnSync(process.execPath, [cli, 'render', type, path.join(skillRoot, 'examples', name), output], { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
   return fs.readFileSync(output, 'utf8');
