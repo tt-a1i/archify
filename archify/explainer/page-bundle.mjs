@@ -5,7 +5,7 @@ import { gzipSync, gunzipSync } from 'node:zlib';
 // bundle digest is computed and verified over the same unpacked JSON.
 const swap = (bundle, from, to, convert) => {
   const diagrams = bundle?.preparedDiagrams?.diagrams;
-  if (!diagrams || typeof diagrams !== 'object') return bundle;
+  if (!diagrams || typeof diagrams !== 'object' || Array.isArray(diagrams)) return bundle;
   return { ...bundle, preparedDiagrams: { ...bundle.preparedDiagrams, diagrams: Object.fromEntries(Object.entries(diagrams).map(([id, child]) =>
     [id, child && typeof child[from] === 'string' ? Object.fromEntries(Object.entries(child).map(([key, value]) => key === from ? [to, convert(value)] : [key, value])) : child])) } };
 };

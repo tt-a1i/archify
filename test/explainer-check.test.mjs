@@ -8,7 +8,7 @@ import {spawnSync} from 'node:child_process';
 import {checkExplainerHtml,scanHtml} from '../archify/explainer/check.mjs';
 import {checkRenderOutputHtml} from '../archify/scripts/check-render-output.mjs';
 import {computeExplainerRevision} from '../archify/explainer/revision.mjs';
-import {unpackPageBundle} from '../archify/explainer/page-bundle.mjs';
+import {packPageBundle, unpackPageBundle} from '../archify/explainer/page-bundle.mjs';
 import {prepareExplainer} from '../archify/explainer/prepare.mjs';
 import {renderExplainer} from '../archify/explainer/render.mjs';
 const hash=text=>createHash('sha256').update(text).digest('hex');
@@ -54,6 +54,157 @@ test('both Explainer identity payloads require JSON objects', () => {
       assert.equal(result.checks.find(check => check.name === 'explainer_payload_identity').ok, false);
       assert.ok(result.diagnostics.some(issue => issue.code === diagnostic && issue.subject.id === id), `${id}: ${value}`);
     }
+  }
+});
+
+function withPayloadChanges(html, change) {
+  const { scripts } = scanHtml(html);
+  const bundleScript = scripts.find(script => script.attrs.id === 'archify-explainer-prepared');
+  const manifestScript = scripts.find(script => script.attrs.id === 'explainer-manifest');
+  const bundle = unpackPageBundle(JSON.parse(bundleScript.text));
+  const manifest = JSON.parse(manifestScript.text);
+  change(bundle, manifest);
+  bundle.digest = hash(JSON.stringify({ ...bundle, digest: undefined }));
+  return html.replace(bundleScript.text, () => json(bundle)).replace(manifestScript.text, () => json(manifest));
+}
+
+function expectMalformedReceipt(html, codes, checkName) {
+  const receipt = checkExplainerHtml(html);
+  assert.equal(receipt.ok, false, `Expected failure with ${codes.join(', ')}`);
+  assert.equal(receipt.checks.find(check => check.name === checkName).ok, false);
+  for (const code of codes) {
+    assert.ok(receipt.diagnostics.some(issue => issue.code === `explainer/${code}`),
+      `Missing ${code} in ${JSON.stringify(receipt.diagnostics)}`);
+  }
+  return receipt;
+}
+
+test('malformed frozen and compact dependency manifests fail the dependency check', () => {
+  const html = fixture();
+  for (const [value, code] of [[null, 'dependency-manifest'], [{}, 'dependency-manifest'], [[null], 'dependency-shape']]) {
+    const malformed = withPayloadChanges(html, bundle => { bundle.dependencies = value; });
+    expectMalformedReceipt(malformed, [code], 'explainer_dependencies');
+  }
+  for (const value of [null, {}, [null], [{ kind: 'image', id: 'missing' }]]) {
+    const malformed = withPayloadChanges(html, (bundle, manifest) => { manifest.dependencies = value; });
+    expectMalformedReceipt(malformed, ['manifest-dependencies'], 'explainer_dependencies');
+  }
+  const matching = withPayloadChanges(html, (bundle, manifest) => { manifest.dependencies = []; });
+  assert.equal(checkExplainerHtml(matching).ok, true);
+  assert.equal(checkExplainerHtml(html).ok, true, 'The compact manifest may omit dependencies');
+});
+
+test('missing or malformed canonical documents and source text fail payload identity', () => {
+  const html = fixture();
+  for (const value of [null, undefined, [], 123]) {
+    const malformed = withPayloadChanges(html, bundle => {
+      bundle.document = value;
+      bundle.sourceText = value;
+    });
+    expectMalformedReceipt(malformed, ['canonical-document', 'source-hash'], 'explainer_payload_identity');
+  }
+  const malformedHash = withPayloadChanges(html, (bundle, manifest) => { manifest.sourceSha256 = null; });
+  expectMalformedReceipt(malformedHash, ['source-hash'], 'explainer_payload_identity');
+});
+
+test('malformed canonical panels, blocks and sources produce one envelope diagnostic per page', () => {
+  const html = fixture();
+  for (const change of [
+    bundle => { bundle.document.panels = [null]; },
+    bundle => { bundle.document.panels[0].blocks = 123; },
+    bundle => { bundle.document.panels[0].blocks = [null]; },
+    bundle => { bundle.document.sources = [null]; },
+    bundle => { delete bundle.document.panels[0].id; },
+    bundle => { bundle.document.panels[0].blocks = [{}]; },
+    bundle => { bundle.document.sources = [{}]; },
+    bundle => {
+      bundle.document.panels = [null];
+      bundle.document.sources = [null];
+    },
+  ]) {
+    const receipt = expectMalformedReceipt(withPayloadChanges(html, change), ['canonical-document'], 'explainer_payload_identity');
+    assert.equal(receipt.diagnostics.filter(issue => issue.code === 'explainer/canonical-document').length, 1);
+  }
+});
+
+test('malformed image assets and prepared sources fail the dependency check', () => {
+  const html = fixture({ quality: 'showcase', sources: [{ id: 'cache', title: 'Cache lookup' }] });
+  for (const value of [null, [], { image: null }, { image: {} }]) {
+    const malformed = withPayloadChanges(html, (bundle, manifest) => { manifest.assets = value; });
+    expectMalformedReceipt(malformed, ['asset-binding'], 'explainer_dependencies');
+  }
+  for (const value of [null, { sources: [] }, { sources: { cache: null } }]) {
+    const malformed = withPayloadChanges(html, bundle => { bundle.preparedSources = value; });
+    expectMalformedReceipt(malformed, ['source-binding'], 'explainer_dependencies');
+  }
+});
+
+test('malformed dependency and excerpt fields produce diagnostics without string coercion', () => {
+  const uncoercible = { toString: null, valueOf: null };
+  const content = Buffer.from('frozen image');
+  const asset = { mime: 'image/png', sha256: hash(content), bytes: content.length };
+  const dependency = { kind: 'image', id: 'image', sha256: asset.sha256, bytes: asset.bytes, contentBase64: content.toString('base64') };
+  const imageHtml = fixture({ dependencies: [dependency], asset });
+  for (const id of [undefined, uncoercible]) {
+    const malformedId = withPayloadChanges(imageHtml, bundle => { bundle.dependencies[0].id = id; });
+    expectMalformedReceipt(malformedId, ['dependency-shape'], 'explainer_dependencies');
+  }
+  const malformedBytes = withPayloadChanges(imageHtml, bundle => { bundle.dependencies[0].contentBase64 = uncoercible; });
+  expectMalformedReceipt(malformedBytes, ['dependency-hash', 'asset-content'], 'explainer_dependencies');
+
+  const source = { id: 'cache', title: 'Cache lookup', revision: 'ab'.repeat(20) };
+  const sourceHtml = fixture({ quality: 'showcase', sources: [source] });
+  const malformedRevision = withPayloadChanges(sourceHtml, bundle => {
+    const text = 'return cached;';
+    const identity = { id: source.id, revision: uncoercible, sha256: hash(text), bytes: Buffer.byteLength(text) };
+    bundle.preparedSources.sources.cache = { ...identity, text };
+    bundle.dependencies = [{ ...identity, kind: 'repository', contentBase64: Buffer.from(text).toString('base64') }];
+  });
+  expectMalformedReceipt(malformedRevision, ['source-revision', 'source-binding'], 'explainer_dependencies');
+});
+
+test('malformed native diagram tables and child bindings fail the native diagram check', () => {
+  const html = fixture();
+  const arrayTable = withPayloadChanges(html, bundle => { bundle.preparedDiagrams = { diagrams: [] }; });
+  expectMalformedReceipt(arrayTable, ['native-count'], 'explainer_native_diagrams');
+  const bundleScript = scanHtml(arrayTable).scripts.find(script => script.attrs.id === 'archify-explainer-prepared');
+  const packed = packPageBundle(JSON.parse(bundleScript.text));
+  assert.deepEqual(unpackPageBundle(packed).preparedDiagrams.diagrams, []);
+  const packedHtml = arrayTable.replace(bundleScript.text, () => json(packed));
+  expectMalformedReceipt(packedHtml, ['native-count'], 'explainer_native_diagrams');
+
+  const childHtml = '<html><body>Diagram</body></html>';
+  const withChild = fixture({ children: { diagram: { html: childHtml, sha256: hash(childHtml), bytes: Buffer.byteLength(childHtml) } } });
+  const nullChild = withPayloadChanges(withChild, bundle => { bundle.preparedDiagrams.diagrams.diagram = null; });
+  expectMalformedReceipt(nullChild, ['native-count', 'native-hash'], 'explainer_native_diagrams');
+
+  const nullChildren = withPayloadChanges(html, (bundle, manifest) => { manifest.children = null; });
+  expectMalformedReceipt(nullChildren, ['native-hash'], 'explainer_native_diagrams');
+  const arrayBinding = withPayloadChanges(withChild, (bundle, manifest) => { manifest.children.diagram = []; });
+  expectMalformedReceipt(arrayBinding, ['native-hash'], 'explainer_native_diagrams');
+});
+
+test('archify check --json emits a failure receipt for malformed embedded resources', () => {
+  const html = withPayloadChanges(fixture(), (bundle, manifest) => {
+    bundle.dependencies = [null];
+    manifest.assets = { hero: null };
+    bundle.preparedDiagrams.diagrams = { d1: null };
+  });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'explainer-malformed-'));
+  try {
+    const file = path.join(dir, 'page.html');
+    fs.writeFileSync(file, html);
+    const run = spawnSync(process.execPath, ['archify/bin/archify.mjs', 'check', file, '--json'], { encoding: 'utf8' });
+    assert.ifError(run.error);
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    const receipt = JSON.parse(run.stdout);
+    assert.equal(receipt.family, 'explainer');
+    assert.equal(receipt.ok, false);
+    for (const code of ['dependency-shape', 'asset-binding', 'native-hash']) {
+      assert.ok(receipt.diagnostics.some(issue => issue.code === `explainer/${code}`), `Missing ${code}`);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
