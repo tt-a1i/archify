@@ -475,6 +475,7 @@ function resolve(record, containingFile, absRoot, fileSet, options, inputs, reso
   const correction = runtimePackageTarget(record, containingFile, absRoot, options, inputs, resolutionMode);
   if (correction && correction.status !== 'selected') return { reason: 'unknown' };
   const result = correction ? null : ts.resolveModuleName(specifier, containingFile, options, inputs, undefined, undefined, resolutionMode);
+  inputs.recordFailedLookups(result?.failedLookupLocations);
   const resolvedFile = correction?.file || result?.resolvedModule?.resolvedFileName;
   if (!resolvedFile) return { reason: isPathLike ? 'unknown' : 'external' };
   if (resolvedFile.split(path.sep).join('/').includes('/node_modules/')) return { reason: 'external' };
@@ -493,7 +494,9 @@ function resolve(record, containingFile, absRoot, fileSet, options, inputs, reso
     // Type declarations and TS substitutions cannot become runtime edges;
     // excluded-file boundaries remain checked against the captured file set.
     const runtimeHost = { ...inputs, fileExists: file => !/\.[cm]?tsx?$/.test(file) && inputs.fileExists(file) };
-    const runtime = ts.resolveModuleName(specifier, containingFile, { ...options, noDtsResolution: true }, runtimeHost, undefined, undefined, resolutionMode).resolvedModule;
+    const runtimeResult = ts.resolveModuleName(specifier, containingFile, { ...options, noDtsResolution: true }, runtimeHost, undefined, undefined, resolutionMode);
+    inputs.recordFailedLookups(runtimeResult.failedLookupLocations);
+    const runtime = runtimeResult.resolvedModule;
     const file = runtime?.resolvedFileName;
     if (!file || !/\.[cm]?js$/.test(file)) return { reason: 'unknown' };
     if (file.split(path.sep).join('/').includes('/node_modules/')) return { reason: 'external' };
