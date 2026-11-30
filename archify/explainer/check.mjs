@@ -92,7 +92,11 @@ export function checkExplainerHtml(html, {
     const found=scripts.filter(s=>s.attrs.id===id);
     if (found.length!==1 || found[0].attrs.type!=='application/json') { issue('payload',`Expected one application/json payload: ${id}.`,`<script type="application/json" id="${id}">…</script>`,found[0]); return null; }
     if (/[<>&\u2028\u2029]/.test(found[0].text)) issue('payload-escaping',`Unsafe raw characters in ${id}.`,'Escape <, >, &, U+2028 and U+2029 as JSON Unicode escapes.',found[0]);
-    try { return JSON.parse(found[0].text); } catch { issue('payload-json',`Invalid JSON payload: ${id}.`,'Re-render the validated source instead of editing embedded payloads.',found[0]); return null; }
+    let value;
+    try { value = JSON.parse(found[0].text); } catch { issue('payload-json',`Invalid JSON payload: ${id}.`,'Re-render the validated source instead of editing embedded payloads.',found[0]); return null; }
+    if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+    issue('payload-shape', `Expected a JSON object in ${id}.`, 'Re-render the validated source to restore the object.', found[0]);
+    return null;
   }
   before=diagnostics.length;
   let bundle=payload('archify-explainer-prepared');

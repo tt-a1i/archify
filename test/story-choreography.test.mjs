@@ -516,6 +516,58 @@ fs.openSync = function(file, flags, ...args) {
   assertRecoveryCopies(failedMember, [[animated, 'previous animation'], [still, 'previous still']]);
 });
 
+test('choreography validates physical source line bounds for local and Git-pinned files', () => {
+  const dir = scratch();
+  multiViewFixtures(dir);
+  const cases = [
+    { file: 'terminated.txt', text: 'one\n', line: 2, maxLine: 1 },
+    { file: 'empty.txt', text: '', line: 1, maxLine: 0 },
+    { file: 'blank-final.txt', text: 'one\n\n', line: 2 },
+    { file: 'unterminated.txt', text: 'one', line: 1 },
+    { file: 'crlf.txt', text: 'one\r\n', line: 2, maxLine: 1 },
+    { file: 'blank-crlf.txt', text: 'one\r\n\r\n', line: 2 },
+  ];
+  git(dir, 'init', '-b', 'main');
+  git(dir, 'config', 'user.name', 'Archify Tests');
+  git(dir, 'config', 'user.email', 'archify@example.test');
+  git(dir, 'config', 'core.autocrlf', 'false');
+  for (const { file, text } of cases) fs.writeFileSync(path.join(dir, file), text);
+  git(dir, 'add', '--', ...cases.map(({ file }) => file));
+  git(dir, 'commit', '-q', '-m', 'source line fixtures');
+  const revision = git(dir, 'rev-parse', 'HEAD');
+  const specPath = path.join(dir, 'source-story.json');
+  for (const source of ['local', 'pinned']) {
+    if (source === 'pinned') {
+      for (const { file } of cases) fs.writeFileSync(path.join(dir, file), 'changed\nworking tree\n');
+    }
+    const options = source === 'pinned' ? ['--repo-root', dir] : [];
+    for (const { file, line, maxLine } of cases) {
+      const detail = { nodes: ['gateway'], title: 'Source excerpt', path: file, lines: [line] };
+      if (source === 'pinned') detail.revision = revision;
+      fs.writeFileSync(specPath, JSON.stringify({
+        schema_version: 1,
+        kind: 'story-choreography',
+        title: 'Source line bounds',
+        duration: 6,
+        views: [{ id: 'overview', type: 'architecture', input: 'arch1.json' }],
+        steps: [{ at: 0, view: 'overview', title: 'Read the source', body: 'Inspect the cited line.', detail }],
+      }));
+      const label = `${source} ${file}:${line}`;
+      const result = run(['story', 'validate', specPath, ...options, '--json'], dir);
+      assert.equal(result.status, maxLine === undefined ? 0 : 1, label + '\n' + result.stdout + result.stderr);
+      if (maxLine !== undefined) {
+        const [diagnostic] = JSON.parse(result.stdout).diagnostics;
+        assert.equal(diagnostic.code, 'story/source-line-out-of-range', label);
+        assert.equal(diagnostic.subject.maxLine, maxLine, label);
+      }
+    }
+    const output = path.join(dir, `source-${source}.svg`);
+    const valid = run(['story', 'svg', specPath, output, '--theme', 'light', ...options, '--json'], dir);
+    assert.equal(valid.status, 0, valid.stdout + valid.stderr);
+    assert.deepEqual(codeRows(fs.readFileSync(output, 'utf8')), ['']);
+  }
+});
+
 test('choreography resolves pinned repository source lines via --repo-root and rejects invalid paths/ranges/motion', (t) => {
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-story-repo-'));
   t.after(() => fs.rmSync(repo, { recursive: true, force: true }));

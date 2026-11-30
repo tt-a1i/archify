@@ -36,6 +36,24 @@ test('explainer checker receipts identify the raw stdin bytes', () => {
   assert.deepEqual(receipt.artifact, { sha256: hash(input), bytes: input.length });
 });
 
+test('both Explainer identity payloads require JSON objects', () => {
+  const html = fixture();
+  assert.equal(checkExplainerHtml(html).ok, true);
+  for (const id of ['archify-explainer-prepared', 'explainer-manifest']) {
+    const payload = new RegExp(`(<script id="${id}" type="application/json">)[\\s\\S]*?(</script>)`);
+    assert.match(html, payload);
+    for (const [value, diagnostic] of [
+      ...['null', 'false', '0', '""', '[]', '"text"'].map(value => [value, 'explainer/payload-shape']),
+      ['{', 'explainer/payload-json'],
+    ]) {
+      const result = checkExplainerHtml(html.replace(payload, (_, open, close) => open + value + close));
+      assert.equal(result.ok, false, `${id}: ${value}`);
+      assert.equal(result.checks.find(check => check.name === 'explainer_payload_identity').ok, false);
+      assert.ok(result.diagnostics.some(issue => issue.code === diagnostic && issue.subject.id === id), `${id}: ${value}`);
+    }
+  }
+});
+
 test('Showcase checks each token in accessible caption and description references', () => {
   const withReferences = (quality, targets) => fixture({ quality }).replace('<main id="question">', `
 <main id="question" aria-labelledby="explanation  caption"

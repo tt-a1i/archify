@@ -884,6 +884,62 @@ test('compare artifact exports standalone SVG with a UTF-8 XML declaration', () 
   );
 });
 
+test('artifact validation binds the embedded compare receipt and each navigator row to the published receipt', () => {
+  const output = path.join(tmp, 'review-markup.html');
+  const result = run(['compare', 'architecture', baseFixture, headFixture, output, '--json']);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const receipt = JSON.parse(result.stdout);
+  const html = fs.readFileSync(output, 'utf8');
+  const embedded = /(<script id="archify-compare-receipt" type="application\/json">)([\s\S]*?)(<\/script>)/;
+  const match = html.match(embedded);
+  assert.ok(match);
+  const projected = JSON.parse(match[2]);
+  assert.equal(validateArchitectureDeltaHtml(html, receipt).ok, true);
+  assert.equal(validateArchitectureDeltaHtml(html, projected).ok, true);
+  const rowPattern = /<button class="change-row"[^>]*>[\s\S]*?<\/button>/g;
+  const [first, second] = html.match(rowPattern);
+  assert.ok(second);
+  const withReceipt = (body) => html.replace(embedded, (_, open, _content, close) => open + body + close);
+  const { artifact, validation, ...fullComparison } = receipt;
+  assert.ok(fullComparison.head.rawSha256);
+  assert.equal(validateArchitectureDeltaHtml(withReceipt(JSON.stringify(fullComparison)), receipt).ok, true);
+  const equivalentMarkup = html
+    .replace('<script id="archify-compare-receipt" type="application/json">', "<script type='application/json' id='archify-compare-receipt'>")
+    .replace(first, first.replace('class="change-row"', 'class="change-row extra-class"'));
+  assert.equal(validateArchitectureDeltaHtml(equivalentMarkup, receipt).ok, true);
+  const receiptMismatch = /embedded compare receipt does not match/;
+  const rowMismatch = /conflicting change row metadata/;
+  const badArtifacts = [
+    ['invalid JSON', withReceipt('{'), receiptMismatch],
+    ['different changes', withReceipt(JSON.stringify({ ...projected, changes: { ...projected.changes, components: [] } })), receiptMismatch],
+    ['sidecar fields', withReceipt(JSON.stringify(receipt)), receiptMismatch],
+    ['wrong receipt type', html.replace(match[0], match[0].replace('type="application/json"', 'type="text/plain"')), /expected exactly one embedded compare receipt/],
+    ['iframe receipt ID', html.replace('<iframe ', '<iframe id="archify-compare-receipt" '), /expected exactly one embedded compare receipt/],
+    ['iframe change row', html.replace(first, `<iframe class="change-row"></iframe>${first}`), /change navigator row count/],
+    ['wrong element', html.replace(first, first.replace(/^<button/, '<div').replace(/<\/button>$/, '</div>')), rowMismatch],
+    ['reordered rows', html.replace(rowPattern, row => row === first ? second : row === second ? first : row), rowMismatch],
+    ['missing row', html.replace(first, ''), /change navigator row count/],
+  ];
+  for (const attribute of ['index', 'key', 'kind', 'id', 'label', 'status', 'classifications', 'target-signature']) {
+    const pattern = new RegExp(`data-change-${attribute}="[^"]*"`);
+    assert.match(first, pattern);
+    badArtifacts.push([
+      attribute,
+      html.replace(first, first.replace(pattern, `data-change-${attribute}="bad-value"`)),
+      attribute === 'target-signature' ? /ambiguous Delta target signature/ : rowMismatch,
+    ]);
+  }
+  for (const [label, changed, reason] of badArtifacts) {
+    assert.notEqual(changed, html, label);
+    assert.throws(
+      () => validateArchitectureDeltaHtml(changed, receipt),
+      (error) => error instanceof ArchitectureDeltaError && error.code === 'delta/artifact-invalid'
+        && error.details.failures.some(failure => reason.test(failure)),
+      label,
+    );
+  }
+});
+
 test('artifact validation fails closed on missing, duplicate, or self-blessed review identity', () => {
   const output = path.join(tmp, 'review-identity.html');
   const result = run(['compare', 'architecture', baseFixture, headFixture, output, '--json']);

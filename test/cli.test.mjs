@@ -1144,6 +1144,135 @@ test('cli: finalize captures a near-limit check receipt with provenance after de
   assert.equal(fs.existsSync(out), true, 'verified delivery remains available');
 });
 
+test('cli: deliver binds successful checker receipts to passing checks and candidate bytes', () => {
+  const previousInput = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
+  const dir = fs.mkdtempSync(path.join(tmp, 'checker-binding-'));
+  const input = path.join(dir, 'candidate.workflow.json');
+  const output = path.join(dir, 'delivered.html');
+  const delivered = run(['deliver', 'workflow', previousInput, output, '--json', '--no-update-notice']);
+  assert.equal(delivered.status, 0, delivered.stdout + delivered.stderr);
+  const previous = fs.readFileSync(output);
+  const previousIdentity = JSON.parse(delivered.stdout).artifact;
+  const document = JSON.parse(fs.readFileSync(previousInput, 'utf8'));
+  document.meta.title = 'Updated workflow candidate';
+  fs.writeFileSync(input, JSON.stringify(document));
+
+  const faults = [
+    ['missing-warning-issues', 'composition-warnings', 'composition.issues', (receipt) => {
+      receipt.composition.summary.warnings = 1;
+      delete receipt.composition.issues;
+    }],
+    ['non-array-warning-issues', 'composition-warnings', 'composition.issues', (receipt) => {
+      receipt.composition.summary.warnings = 1;
+      receipt.composition.issues = {};
+    }],
+    ['invalid-warning-entry', 'composition-warnings', 'composition.issues', (receipt) => {
+      receipt.composition.summary.warnings = 1;
+      receipt.composition.issues = [null];
+    }],
+    ['negative-warning-count', 'composition-warnings', 'composition.summary.warnings', (receipt) => {
+      receipt.composition.summary.warnings = -1;
+    }],
+    ['unsafe-warning-count', 'composition-warnings', 'composition.summary.warnings', (receipt) => {
+      receipt.composition.summary.warnings = Number.MAX_SAFE_INTEGER + 1;
+    }],
+    ['overall-verdict', 'verdict', 'ok', (receipt) => { receipt.ok = false; }],
+    ['missing-checks', 'checks', 'checks', (receipt) => { delete receipt.checks; }],
+    ['empty-checks', 'checks', 'checks', (receipt) => { receipt.checks = []; }],
+    ['failed-check', 'failed-check', 'checks[0].ok', (receipt) => {
+      receipt.checks[0] = { name: 'injected-check', ok: false };
+    }],
+    ['composition-status', 'composition', 'composition.status', (receipt) => { receipt.composition.status = 'fail'; }],
+    ['composition-profile', 'composition', 'composition.profile', (receipt) => { receipt.composition.profile = ''; }],
+    ['composition-errors', 'composition', 'composition.summary.errors', (receipt) => { receipt.composition.summary.errors = 1; }],
+    ['stale-hash', 'artifact-identity', 'artifact.sha256', (receipt) => { receipt.artifact.sha256 = '0'.repeat(64); }],
+    ['wrong-byte-count', 'artifact-identity', 'artifact.bytes', (receipt) => { receipt.artifact.bytes++; }],
+  ];
+  const withWarning = (receipt) => {
+    receipt.composition.summary.warnings++;
+    receipt.composition.issues.push({ severity: 'warning', message: 'Advisory warning in checker receipt' });
+  };
+  const wrapper = path.join(dir, 'checker-binding.mjs');
+  fs.writeFileSync(wrapper, `
+import childProcess from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
+const mutations = new Map([
+  ${[...faults.map(([name, , , mutate]) => [name, mutate]), ['warning', withWarning]]
+    .map(([name, mutate]) => `[${JSON.stringify(name)}, ${mutate}]`).join(',\n  ')}
+]);
+const original = childProcess.spawnSync;
+childProcess.spawnSync = (executable, args, options) => {
+  const result = original(executable, args, options);
+  if (result.status === 0 && String(args[0]).endsWith('check-render-output.mjs')) {
+    const receipt = JSON.parse(result.stdout);
+    mutations.get(process.env.ARCHIFY_TEST_CHECKER_MUTATION)(receipt);
+    result.stdout = JSON.stringify(receipt);
+  }
+  return result;
+};
+syncBuiltinESMExports();
+process.argv = [process.execPath, ${JSON.stringify(cli)}, 'deliver', 'workflow', ${JSON.stringify(input)}, process.argv[2], '--json', '--no-update-notice'];
+await import(${JSON.stringify(pathToFileURL(cli).href)});
+`);
+  const deliverWithMutation = (name, target = output) => spawnSync(process.execPath, [wrapper, target], {
+    cwd: skillRoot,
+    encoding: 'utf8',
+    env: { ...process.env, ARCHIFY_TEST_CHECKER_MUTATION: name },
+  });
+  const artifactMismatches = [];
+  const hasPendingJournal = () => fs.readdirSync(dir).some(file => file.endsWith('.delivery-pending.json'));
+  for (const [name, reason, field] of faults) {
+    const result = deliverWithMutation(name);
+    assert.equal(result.status, 1, name + ': ' + result.stdout + result.stderr);
+    const receipt = JSON.parse(result.stdout);
+    assert.equal(receipt.ok, false, name);
+    assert.equal(receipt.stage, 'check', name);
+    const [diagnostic] = receipt.diagnostics;
+    assert.equal(diagnostic.code, 'delivery/receipt-invalid', name);
+    const evidence = diagnostic.evidence;
+    assert.equal(evidence.reason, reason, name);
+    assert.equal(evidence.field, field, name);
+    if (reason === 'artifact-identity') {
+      artifactMismatches.push(evidence);
+    } else {
+      assert.deepEqual(evidence, {
+        reason, field,
+        ...(reason === 'failed-check' ? { failedCheck: { name: 'injected-check', ok: false } } : {}),
+      }, name);
+    }
+    const provenance = JSON.parse(fs.readFileSync(deliveryProvenancePath(output), 'utf8'));
+    assert.equal(provenance.status, 'failed', name);
+    assert.equal(provenance.stage, 'check', name);
+    assert.equal(provenance.receiptId, receipt.receiptId, name);
+    assert.deepEqual(provenance.artifact, previousIdentity, name);
+    assert.deepEqual(fs.readFileSync(output), previous, name);
+    assert.equal(hasPendingJournal(), false, name);
+  }
+  const checked = run(['check', output, '--require-provenance']);
+  assert.equal(checked.status, 1, checked.stdout + checked.stderr);
+  assert.equal(JSON.parse(checked.stdout).diagnostics[0].code, 'delivery/provenance-failed');
+
+  const freshOutput = path.join(dir, 'first-delivery.html');
+  const firstFailure = deliverWithMutation('missing-warning-issues', freshOutput);
+  assert.equal(firstFailure.status, 1, firstFailure.stdout + firstFailure.stderr);
+  assert.equal(JSON.parse(firstFailure.stdout).diagnostics[0].code, 'delivery/receipt-invalid');
+  assert.equal(fs.existsSync(freshOutput), false);
+  assert.equal(fs.existsSync(deliveryProvenancePath(freshOutput)), false);
+  assert.equal(hasPendingJournal(), false);
+
+  const warning = deliverWithMutation('warning');
+  assert.equal(warning.status, 0, warning.stdout + warning.stderr);
+  const receipt = JSON.parse(warning.stdout);
+  assert.ok(receipt.validation.warnings > 0);
+  assert.deepEqual(receipt.artifact, { sha256: sha256(output), bytes: fs.statSync(output).size });
+  assert.notEqual(receipt.artifact.sha256, previousIdentity.sha256);
+  assert.deepEqual(artifactMismatches.map(({ reported, actual }) => [reported, actual]), [
+    [{ ...receipt.artifact, sha256: '0'.repeat(64) }, receipt.artifact],
+    [{ ...receipt.artifact, bytes: receipt.artifact.bytes + 1 }, receipt.artifact],
+  ]);
+  assert.equal(JSON.parse(fs.readFileSync(deliveryProvenancePath(output), 'utf8')).status, 'current');
+});
+
 test('cli: deliver reports renderer failure as json and preserves the previous artifact', () => {
   const validInput = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const input = path.join(tmp, 'invalid-delivery.workflow.json');

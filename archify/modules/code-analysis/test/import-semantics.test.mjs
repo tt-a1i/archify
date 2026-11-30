@@ -580,7 +580,16 @@ test('review regressions: overlay renders candidate references without safety cl
 test('evaluate rejects changed dependency aggregates with identical metadata', (t) => {
   const { graph, facts } = analyze(t, { 'a.py': 'import b\n', 'b.py': 'import a\n' });
   assert.doesNotThrow(() => evaluateGraph(graph, {}, facts));
-  for (const change of [(g) => { g.edges.pop(); }, (g) => { g.edges[0].weight++; }, (g) => { g.edges[0].kinds.eager = 0; }]) {
+  const changes = [
+    (g) => {
+      const removed = g.edges.pop();
+      g.modules.find((module) => module.id === removed.from).fanOut--;
+      g.modules.find((module) => module.id === removed.to).fanIn--;
+    },
+    (g) => { g.edges[0].weight++; },
+    (g) => { g.edges[0].kinds.eager = 0; },
+  ];
+  for (const change of changes) {
     const altered = structuredClone(graph); change(altered);
     assert.throws(() => evaluateGraph(altered, {}, facts), (error) => error instanceof DiagnosticError && error.diagnostics[0].code === 'input/facts-incompatible');
   }

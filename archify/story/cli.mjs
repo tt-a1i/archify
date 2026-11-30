@@ -15,6 +15,7 @@ import {
   fromStoryBriefToChoreography,
   normalizeChoreographySpec,
   readLocalSourceLines,
+  splitStorySourceLines,
   validatePlanAgainstParts,
   validatePortableSourcePath,
 } from './choreography-plan.mjs';
@@ -169,7 +170,7 @@ function makeSourceLoader({ baseDir, repoRoot, viewDiagrams, inputPaths, htmlFac
             supportedFixes: ['cite a text source file'],
           });
         }
-        return gitRes.stdout.split(/\r?\n/);
+        return splitStorySourceLines(gitRes.stdout);
       }
       failChoreography('story/source-not-found', 'views', `Could not read ${detail.path} at ${sha.slice(0, 7)}: ${(gitRes.stderr || '').trim() || 'missing file'}.`, {
         subject: { path: detail.path, revision: sha },

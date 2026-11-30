@@ -517,6 +517,22 @@ function releaseDeliveryOwnership(ownership, { allowInitializing = false } = {})
   state.phase = 'released';
 }
 
+function finalizeDeliveryJournal(ownership) {
+  const state = assertDeliveryOwnership(ownership, 'finalize the delivery journal', { pending: 'owned' });
+  quarantineRemoveOwnedDeliveryEntry(state, {
+    filePath: state.pendingPath,
+    identity: state.pendingIdentity,
+    content: state.pendingContent,
+    subject: 'delivery-journal',
+    operation: 'finalize the delivery journal',
+    evidenceKey: 'journal',
+  });
+  assertDeliveryOwnership(ownership, 'finish finalizing the delivery journal', { pending: 'absent' });
+  state.pendingIdentity = undefined;
+  state.pendingContent = undefined;
+  state.phase = 'finalized';
+}
+
 function acquireDeliveryLock(
   output,
   receiptId,
@@ -980,6 +996,31 @@ function releaseOwnedStagingBindings(registry, fileBindingRuntime) {
 
 function artifactIdentity(artifact) {
   return { sha256: createHash('sha256').update(artifact).digest('hex'), bytes: artifact.byteLength };
+}
+
+function deliveryCheckerReceiptFailure(result, actual) {
+  if (result?.ok !== true) return { reason: 'verdict', field: 'ok' };
+  if (!Array.isArray(result.checks) || !result.checks.length) return { reason: 'checks', field: 'checks' };
+  const failedIndex = result.checks.findIndex(item => item?.ok !== true);
+  if (failedIndex !== -1) {
+    return { reason: 'failed-check', field: `checks[${failedIndex}].ok`, failedCheck: result.checks[failedIndex] };
+  }
+
+  const { status, profile, summary, issues } = result.composition ?? {};
+  if (status !== 'pass') return { reason: 'composition', field: 'composition.status' };
+  if (typeof profile !== 'string' || !profile.length) return { reason: 'composition', field: 'composition.profile' };
+  if (summary?.errors !== 0) return { reason: 'composition', field: 'composition.summary.errors' };
+  if (!Number.isSafeInteger(summary.warnings) || summary.warnings < 0) {
+    return { reason: 'composition-warnings', field: 'composition.summary.warnings' };
+  }
+  if (summary.warnings && (!Array.isArray(issues) || !issues.every(issue => issue && typeof issue === 'object'))) {
+    return { reason: 'composition-warnings', field: 'composition.issues' };
+  }
+
+  const reported = result.artifact ?? null;
+  const field = ['sha256', 'bytes'].find(key => reported?.[key] !== actual[key]);
+  if (field) return { reason: 'artifact-identity', field: `artifact.${field}`, reported, actual };
+  return null;
 }
 
 function beginDeliveryAttempt({ ownership, input, pathsAlias, fileBindingRuntime }) {
@@ -1843,6 +1884,25 @@ function recordDeliveryFailure(options) {
     }
   }
   if (recorded?.journalRecovery || recorded?.provenanceRecovery) return recorded;
+  if (options.finalizeFailureJournal && recorded?.ok && state?.pendingIdentity) {
+    try {
+      const pairAbsent = recorded.status === 'absent' && Object.values(state.deliveryTargets).every(({ snapshot }) =>
+        snapshot.target.kind === 'absent' && verifyAtomicOutput(snapshot).status === 'match');
+      if (recorded.status === 'failed' || pairAbsent) finalizeDeliveryJournal(ownership);
+    } catch (cleanupError) {
+      if (cleanupError.deliveryOwnershipCode === 'delivery/ownership-lost') {
+        recorded.ownershipError = cleanupError;
+      } else {
+        recorded.diagnostic = diagnostic({
+          code: 'delivery/journal-cleanup',
+          message: 'The failed delivery was recorded and its journal could not be removed.',
+          subject: { output: stableOutput, journal: state.pendingPath },
+          evidence: { reason: cleanupError.message },
+          supportedFixes: ['restore write access to the output directory and retry delivery'],
+        });
+      }
+    }
+  }
   if (acquiredHere || shouldReleaseSuppliedOwnership) {
     try {
       releaseDeliveryOwnership(ownership, { allowInitializing: true });
@@ -3475,19 +3535,7 @@ function commitDeliveryPair({
     }
     // Finalization is part of the commit: keep the old files recoverable until
     // the journal has been removed and checkers can accept the new artifact.
-    assertDeliveryOwnership(ownership, 'finalize the delivery journal', { pending: 'owned' });
-    quarantineRemoveOwnedDeliveryEntry(state, {
-      filePath: state.pendingPath,
-      identity: state.pendingIdentity,
-      content: state.pendingContent,
-      subject: 'delivery-journal',
-      operation: 'finalize the delivery journal',
-      evidenceKey: 'journal',
-    });
-    assertDeliveryOwnership(ownership, 'finish finalizing the delivery journal', { pending: 'absent' });
-    state.pendingIdentity = undefined;
-    state.pendingContent = undefined;
-    state.phase = 'finalized';
+    finalizeDeliveryJournal(ownership);
     retainSuccessfulBackupBindings = true;
     return {
       recoverableBackups: [
@@ -5154,6 +5202,21 @@ async function commandDeliver(args) {
       });
       return;
     }
+    const checkedArtifact = artifactIdentity(artifact);
+    const receiptFailure = deliveryCheckerReceiptFailure(result, checkedArtifact);
+    if (receiptFailure) {
+      const message = `The checker receipt did not verify the delivery candidate. Invalid field "${receiptFailure.field}".`;
+      await reportDeliveryFailure({
+        json, stage: 'check', type, input: inputPath, output: outputPath, error: message,
+        finalizeFailureJournal: true,
+        diagnostics: [diagnostic({
+          code: 'delivery/receipt-invalid', message, subject: { output: outputPath },
+          evidence: receiptFailure,
+          supportedFixes: ['rerender and check the same candidate before publishing it'],
+        })],
+      });
+      return;
+    }
     let sourceEvidence;
     try {
       sourceEvidence = sourceEvidenceFromArtifact(artifact);
@@ -5176,6 +5239,7 @@ async function commandDeliver(args) {
       return;
     }
     const engineeringProfile = engineeringProfileFromArtifact(artifact);
+    const { composition } = result;
     const receipt = {
       schemaVersion: 1,
       receiptId,
@@ -5189,20 +5253,17 @@ async function commandDeliver(args) {
         sha256: createHash('sha256').update(specification).digest('hex'),
         bytes: specification.byteLength,
       },
-      artifact: {
-        sha256: createHash('sha256').update(artifact).digest('hex'),
-        bytes: artifact.byteLength,
-      },
+      artifact: checkedArtifact,
       validation: {
-        checksPassed: result.checks.filter((checkItem) => checkItem.ok).length,
+        checksPassed: result.checks.length,
         checkCount: result.checks.length,
-        compositionProfile: result.composition.profile,
-        compositionStatus: result.composition.status,
+        compositionProfile: composition.profile,
+        compositionStatus: composition.status,
         ...(engineeringProfile ? { engineeringProfile } : {}),
-        errors: result.composition.summary.errors,
-        warnings: result.composition.summary.warnings,
-        ...(result.composition.summary.warnings ? {
-          compositionIssues: result.composition.issues.filter((issue) => issue.severity === 'warning'),
+        errors: composition.summary.errors,
+        warnings: composition.summary.warnings,
+        ...(composition.summary.warnings ? {
+          compositionIssues: composition.issues.filter((issue) => issue.severity === 'warning'),
         } : {}),
       },
       ...(sourceEvidence ? {
@@ -6490,9 +6551,12 @@ async function commandBrands(args) {
     console.log(`No built-in brand matched "${query}". Run "archify brands capture <url> --json", then use the returned digest-pinned brand value.`);
     return;
   }
-  const grouped = Map.groupBy
-    ? Map.groupBy(marks, (mark) => mark.category)
-    : marks.reduce((map, mark) => map.set(mark.category, [...(map.get(mark.category) || []), mark]), new Map());
+  const grouped = new Map();
+  for (const mark of marks) {
+    const entries = grouped.get(mark.category);
+    if (entries) entries.push(mark);
+    else grouped.set(mark.category, [mark]);
+  }
   for (const [category, entries] of grouped) {
     console.log(`${category}: ${entries.map((mark) => mark.id).join(', ')}`);
   }
