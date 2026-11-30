@@ -8,8 +8,8 @@
   "provenance": "unknown",
   "artifact": {
     "path": "docs/cases/astron-agent-runtime.architecture.html",
-    "sha256": "88d346f0c1245bb9b13d8c99955eab6e1b0358fe16848c2d1c9faa8f61d40d50",
-    "bytes": 962440
+    "sha256": "1eb7fc5e9baf97be8dbd6f7452f648ad3bbdc17f7e994b6e65c410a2484605cb",
+    "bytes": 962641
   },
   "state": {
     "detail": "read",
@@ -904,8 +904,8 @@
         "file": "astron-agent-runtime.architecture.visual-check.html"
       },
       {
-        "sha256": "71d38d781ebf5f4dedaff85c23e447e1f8a3a722f978a1612356efee11f130ca",
-        "bytes": 135330,
+        "sha256": "fb8ab4af321e31d78deaaed8464cb68a76b854cb7f323fc3806d04d776124bd4",
+        "bytes": 135470,
         "file": "astron-agent-runtime.architecture.visual-check.1440x900.light.png"
       },
       {
