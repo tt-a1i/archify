@@ -2731,6 +2731,21 @@ function rendererFailure(result) {
   };
 }
 
+function rendererWarnings(stderr) {
+  if (!stderr) return [];
+  try {
+    const payload = JSON.parse(stderr);
+    if (payload?.schemaVersion === 1 && payload.ok === true && payload.source === 'renderer'
+      && Array.isArray(payload.diagnostics) && payload.diagnostics.every(entry => entry?.severity === 'warning')) {
+      return payload.diagnostics;
+    }
+  } catch {
+    // Preserve ordinary stderr from successful renderers.
+  }
+  process.stderr.write(stderr);
+  return [];
+}
+
 const COMPOSITION_CHECKS = new Set([
   'label_route_clearance',
   'relationship_crossings',
@@ -5013,9 +5028,12 @@ async function commandDeliver(args) {
       });
       return;
     }
-    if (render.stderr) process.stderr.write(render.stderr);
-    const localeWarnings = [...await specificationLocaleDiagnostics(type, specification), ...(explainerBundle?.diagnostics.filter(entry => entry.severity === 'warning') || [])];
-    for (const warning of localeWarnings) process.stderr.write(`archify: ${warning.message}\n`);
+    const warnings = [
+      ...rendererWarnings(render.stderr),
+      ...await specificationLocaleDiagnostics(type, specification),
+      ...(explainerBundle?.diagnostics.filter(entry => entry.severity === 'warning') || []),
+    ];
+    for (const warning of warnings) process.stderr.write(`archify: ${warning.message}\n`);
     // An outdated installation adds a small local notice to the page before
     // the artifact check, so the check, receipt hash, and provenance all bind
     // the bytes that are delivered. Any failure leaves the page unchanged.
@@ -5196,7 +5214,7 @@ async function commandDeliver(args) {
           ...(sourceEvidence.repository.linkMode ? { linkMode: sourceEvidence.repository.linkMode } : {}),
         },
       } : {}),
-      ...(localeWarnings.length ? { diagnostics: localeWarnings } : {}),
+      ...(warnings.length ? { diagnostics: warnings } : {}),
       ...(updateNotice ? { updateNotice } : {}),
     };
 
@@ -7295,9 +7313,12 @@ async function commandValidate(args, invocation = {}) {
       });
       exitCode = render.status ?? 1;
     } else {
-      if (render.stderr) process.stderr.write(render.stderr);
-      const localeWarnings = [...await specificationLocaleDiagnostics(type, specification), ...(explainerBundle?.diagnostics.filter(entry => entry.severity === 'warning') || [])];
-      for (const warning of localeWarnings) process.stderr.write(`archify: ${warning.message}\n`);
+      const warnings = [
+        ...rendererWarnings(render.stderr),
+        ...await specificationLocaleDiagnostics(type, specification),
+        ...(explainerBundle?.diagnostics.filter(entry => entry.severity === 'warning') || []),
+      ];
+      for (const warning of warnings) process.stderr.write(`archify: ${warning.message}\n`);
       const checkMaxBuffer = artifactCheckMaxBuffer();
       const check = runNode([path.join(skillRoot, 'scripts/check-render-output.mjs'), out], {
         stdio: 'pipe',
@@ -7400,7 +7421,7 @@ async function commandValidate(args, invocation = {}) {
             checks: result.checks,
             composition: result.composition,
             ...(engineeringProfile ? { engineeringProfile } : {}),
-            ...(localeWarnings.length ? { diagnostics: localeWarnings } : {}),
+            ...(warnings.length ? { diagnostics: warnings } : {}),
             ...(withLayout ? { layout } : {}),
           };
           report = () => console.log(JSON.stringify(receipt, null, 2));

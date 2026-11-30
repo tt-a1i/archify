@@ -526,6 +526,7 @@ const presentationRepairConditions = {
   'optional-viewbox-size': /^If the canvas can grow, /u,
   'optional-position-clamp': /^If the negative positions are flexible, /u,
   'optional-viewbox-removal': /^If the canvas dimensions can change, /u,
+  'optional-release-conflicting-label-anchors': /^if those connection label anchors are flexible, /u,
   'optional-component-position': /^If the component positions are flexible, /u,
   'optional-component-size': /^If the authored component sizes are flexible, /u,
   'optional-layout-width': /^If the time axis can grow, /u,

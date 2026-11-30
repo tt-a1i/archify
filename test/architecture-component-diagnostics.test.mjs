@@ -1330,11 +1330,11 @@ test('a label pinned onto its destination can move beside a downward connection'
     }],
   };
   const issue = failedDiagnostic(validate(diagram), 'architecture/connection-label-overlap');
-  const move = issue.supportedFixes[0]?.match(/^set \/connections\/0\/labelAt to (\[[^\]]+\])$/);
+  const move = issue.supportedFixes.map(fix => fix.match(/^set \/connections\/0\/labelAt to (\[[^\]]+\])$/)).find(Boolean);
   assert.ok(move, JSON.stringify(issue));
   const inline = inlineDiagramDiagnostic(issue, '/panels/0/blocks/0', diagram);
   assert.equal(inline.pointer, '/panels/0/blocks/0/spec/connections/0/labelAt');
-  assert.equal(inline.supportedFixes[0], `set ${inline.pointer} to ${move[1]}`);
+  assert.ok(inline.supportedFixes.includes(`set ${inline.pointer} to ${move[1]}`));
   const relative = structuredClone(diagram);
   delete relative.connections[0].labelAt;
   relative.connections[0].labelDy = 230;
@@ -1409,8 +1409,8 @@ test('an automatic architecture label repair rejects a pin detached by rerouting
   const issue = failedDiagnostic(original, 'architecture/connection-label-overlap');
   const coordinates = text => [...text.matchAll(/set (?:\/connections\/0\/)?labelAt (?:to )?(\[[^\]]+\])/g)]
     .map(([, point]) => JSON.parse(point));
-  assert.match(issue.supportedFixes[0], /^set \/connections\/0\/labelAt to /);
-  assert.match(issue.supportedFixes.at(-1), /^if those connection label anchors are flexible/);
+  assert.match(issue.supportedFixes[0], /^if those connection label anchors are flexible/);
+  assert.ok(issue.supportedFixes.some(fix => /^set \/connections\/0\/labelAt to /.test(fix)));
   const suggested = issue.supportedFixes.flatMap(coordinates);
   for (const [x, y] of coordinates(issue.message)) {
     assert.ok(suggested.some(([fixX, fixY]) => fixX === x && fixY === y),
@@ -1444,7 +1444,8 @@ test('an architecture label blocked at the route midpoint gets a verified obstac
   const issue = failedDiagnostic(validate(input, cwd, '--quality', 'showcase'), 'architecture/connection-label-overlap');
   const points = [...issue.message.matchAll(/set labelAt (\[[^\]]+\])/g)].map(([, point]) => point);
   assert.ok(points.length >= 1, issue.message);
-  assert.deepEqual(issue.supportedFixes.slice(0, points.length), points.map(point => `set /connections/0/labelAt to ${point}`));
+  assert.deepEqual(issue.supportedFixes.filter(fix => fix.startsWith('set /connections/0/labelAt to ')),
+    points.map(point => `set /connections/0/labelAt to ${point}`));
   for (const point of points) {
     diagram.connections[0].labelAt = JSON.parse(point);
     rewrite(input, diagram);

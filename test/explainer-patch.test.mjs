@@ -11,6 +11,7 @@ import { packPageBundle, unpackPageBundle } from '../archify/explainer/page-bund
 import { compileExplainerDiagram } from '../archify/explainer/diagrams.mjs';
 import { prepareExplainer, rebindPreparedBundle } from '../archify/explainer/prepare.mjs';
 import { renderExplainer } from '../archify/explainer/render.mjs';
+import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
 const cli=path.resolve('archify/bin/archify.mjs');
 const run=args=>spawnSync(process.execPath,[cli,...args],{encoding:'utf8',maxBuffer:64*1024*1024,env:{...process.env,ARCHIFY_UPDATE_CHECK_DISABLED:'1'}});
 const read=file=>unpackPageBundle(JSON.parse(scanHtml(fs.readFileSync(file,'utf8')).scripts.find(s=>s.attrs.id==='archify-explainer-prepared').text));
@@ -345,6 +346,63 @@ test('JSON replacement locates inline and external sequence repairs and accepts 
     assert.equal(read(output).preparedDiagrams.diagrams.native.checks.check.ok, true);
   }
   assert.equal(fs.readFileSync(input, 'utf8'), original);
+});
+
+test('Architecture anchor release follows the inline or external source that owns the connection', t => {
+  const dir = temp(t);
+  const doc = fixture();
+  const { artifact } = deliver(dir, doc);
+  const replacementPath = path.join(dir, 'replacement.json');
+  const childPath = path.join(dir, 'child.architecture.json');
+  const output = path.join(dir, 'patched.html');
+  const patch = () => run(['patch', 'explainer', artifact, 'second', replacementPath, output, '--quality', 'showcase', '--json']);
+  const spec = {
+    schema_version: 1, diagram_type: 'architecture',
+    meta: { title: 'Backend', output: 'diagram.html', viewBox: [700, 440] },
+    components: [[80, 100], [400, 100], [80, 260], [400, 260]].map((pos, index) => ({
+      id: `n${index}`, type: 'backend', label: `Node ${index}`, pos, size: [120, 60],
+    })),
+    connections: [
+      { id: 'request', from: 'n0', to: 'n1', label: 'Call Service', labelAt: [270, 290] },
+      { id: 'store', from: 'n2', to: 'n3', label: 'Save', labelAt: [300, 276] },
+    ].map(edge => ({ ...edge, fromSide: 'right', toSide: 'left', via: [] })),
+  };
+  for (const external of [false, true]) {
+    const source = path.basename(childPath);
+    const block = { id: 'native', type: 'diagram', diagramType: 'architecture', ...(external ? { source } : { spec }) };
+    const replacement = { ...doc.panels[1], blocks: [...doc.panels[1].blocks, block] };
+    const text = JSON.stringify(replacement, null, 2);
+    fs.writeFileSync(replacementPath, text);
+    if (external) fs.writeFileSync(childPath, JSON.stringify(spec, null, 2));
+    const rejected = patch();
+    assert.equal(rejected.status, 1, rejected.stdout + rejected.stderr);
+    const repairs = JSON.parse(rejected.stdout).diagnostics.filter(entry => entry.evidence.verifiedRepair);
+    assert.equal(repairs.length, 1, rejected.stdout);
+    const [issue] = repairs;
+    const nativePath = '/connections/0/labelAt';
+    const inlinePath = '/blocks/1/spec' + nativePath;
+    const pointer = external ? nativePath : inlinePath;
+    const line = text.split('\n').findIndex(row => row.includes(external ? '"source":' : '"labelAt":')) + 1;
+    assert.equal(issue.evidence.verifiedRepair.kind, 'optional-release-conflicting-label-anchors');
+    assert.equal(issue.subject.input, external ? childPath : replacementPath);
+    assert.equal(issue.subject.path, pointer);
+    assert.equal(issue.subject.line, external ? undefined : line);
+    assert.equal(issue.evidence.assembledPath, '/panels/1' + (external ? '/blocks/1/source' : inlinePath));
+    if (external) assert.deepEqual(issue.evidence.origin, { input: replacementPath, path: '/blocks/1/source', line });
+    assert.equal(issue.evidence.native.evidence.verifiedRepair, undefined);
+    assert.deepEqual(issue.evidence.native.supportedFixes, []);
+    assert.match(issue.supportedFixes[0], new RegExp(`remove ${pointer}\\)`, 'u'));
+    assert.deepEqual(issue.evidence.verifiedRepair.changes, [{ op: 'remove', path: pointer }]);
+    const authored = JSON.parse(fs.readFileSync(issue.subject.input, 'utf8'));
+    applyRepairChanges(authored, issue.evidence.verifiedRepair.changes);
+    const repairedSpec = external ? authored : authored.blocks[1].spec;
+    assert.equal(repairedSpec.connections[0].labelAt, undefined);
+    assert.deepEqual(repairedSpec.connections[1].labelAt, spec.connections[1].labelAt);
+    fs.writeFileSync(issue.subject.input, JSON.stringify(authored, null, 2));
+    const repaired = patch();
+    assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
+    assert.equal(read(output).preparedDiagrams.diagrams.native.checks.check.ok, true);
+  }
 });
 
 test('patch rebases Sequence width advice and the verified edit to the replacement', t => {

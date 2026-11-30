@@ -1604,6 +1604,36 @@ test('cli: validate emits structured json without keeping html output', () => {
   assert.deepEqual(new Set(fs.readdirSync(tmp)), before);
 });
 
+test('cli: validation and delivery retain successful Workflow compiler warnings', t => {
+  const dir = fs.mkdtempSync(path.join(tmp, 'workflow-warnings-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const [scene, groups] of [
+    ['release-delivery', ['Blocking checks']],
+    ['incident-response', ['Incident command', 'If impact persists']],
+  ]) {
+    const input = path.join(skillRoot, 'examples', `${scene}.workflow.json`);
+    const validated = run(['validate', 'workflow', input, '--json']);
+    const output = path.join(dir, `${scene}.html`);
+    const delivered = run(['deliver', 'workflow', input, output, '--no-update-notice', '--json']);
+    assert.equal(validated.status, 0, validated.stderr || validated.stdout);
+    assert.equal(delivered.status, 0, delivered.stderr || delivered.stdout);
+    const validation = JSON.parse(validated.stdout);
+    const delivery = JSON.parse(delivered.stdout);
+    assert.equal(validation.ok, true);
+    assert.equal(delivery.ok, true);
+    const captionWarnings = ({ diagnostics = [] }) => diagnostics.filter(entry => entry.code === 'workflow/group-caption-obscured');
+    const warnings = captionWarnings(validation);
+    assert.deepEqual(warnings.map(({ subject }) => subject.label).sort(), groups.sort());
+    assert.ok(warnings.every(entry => entry.severity === 'warning'));
+    assert.deepEqual(captionWarnings(delivery), warnings);
+
+    const renderedPath = path.join(dir, `${scene}-direct.html`);
+    const rendered = run(['render', 'workflow', input, renderedPath]);
+    assert.equal(rendered.status, 0, rendered.stderr || rendered.stdout);
+    assert.ok(fs.readFileSync(output).equals(fs.readFileSync(renderedPath)), scene);
+  }
+});
+
 test('cli: validate JSON exposes only the primary v1 column-capacity diagnostic', () => {
   const input = path.join(tmp, 'pinned-column-capacity.workflow.json');
   fs.writeFileSync(input, `${JSON.stringify({

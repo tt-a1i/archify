@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 import { prepareDiagramBrandMarks } from '../archify/renderers/shared/brand-marks.mjs';
 import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
+import { withIsolatedDiagnosticRecording } from '../archify/renderers/shared/diagnostics.mjs';
 import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
 import { failedDiagnostic, renderedArrowheadMasks, showcase } from './helpers/showcase-validation.mjs';
 
@@ -16,6 +17,36 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
 const cli = path.join(skillRoot, 'bin', 'archify.mjs');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-workflow-compiler-'));
+
+test('Workflow compiler warns on group caption occlusion using authored group and node pointers', () => {
+  for (const [scene, expected] of [
+    ['release-delivery', [['Blocking checks', 'build']]],
+    ['incident-response', [['Incident command', 'page'], ['If impact persists', 'escalate']]],
+  ]) {
+    const workflow = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', `${scene}.workflow.json`), 'utf8'));
+    // Canonical placement sorts independently of authored order.
+    workflow.nodes.reverse();
+    workflow.groups.reverse();
+    const diagnostics = [];
+    const compiled = withIsolatedDiagnosticRecording(() => compileWorkflow({ workflow }), { capture: true, diagnostics });
+    assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics));
+    const warnings = compiled.receipt.diagnostics.filter(entry => entry.code === 'workflow/group-caption-obscured');
+    assert.deepEqual(diagnostics.filter(entry => entry.code === 'workflow/group-caption-obscured'), warnings);
+    const pairs = warnings.flatMap(({ severity, subject, evidence, supportedFixes }) => {
+      assert.equal(severity, 'warning');
+      const group = workflow.groups[Number(subject.path.split('/')[2])];
+      assert.equal(subject.group, group.id);
+      assert.equal(subject.label, group.label);
+      assert.match(supportedFixes[0], /fromCol\/toCol/);
+      return evidence.obscuringNodes.map(node => {
+        assert.equal(node.id, workflow.nodes[Number(node.path.split('/')[2])].id);
+        assert.ok(node.overlapWidth > 2 && node.overlapHeight > 2);
+        return [subject.label, node.id];
+      });
+    });
+    assert.deepEqual(pairs.sort(), expected.sort());
+  }
+});
 
 test('Workflow brand width repairs do not put an arrowhead under a label', async t => {
   const validate = showcase(t, 'workflow');
@@ -364,7 +395,8 @@ function compileSuccessfully(workflow, qualityProfile) {
   assert.equal(typeof result.svg, 'string');
   assert.match(result.svg, /^\s*<svg\b/, 'compiler should return one canonical renderer SVG');
   assert.ok(result.receipt);
-  assert.deepEqual(result.receipt.diagnostics, []);
+  assert.deepEqual(result.receipt.diagnostics.filter(({ code, severity }) =>
+    code !== 'workflow/group-caption-obscured' || severity !== 'warning'), []);
   return result;
 }
 
@@ -494,7 +526,7 @@ test('fixed-v1 preserves baseline geometry and content through presentation chan
   const result = compileSuccessfully(workflow);
   assert.equal(result.receipt.contract, 'fixed-v1');
   assert.equal(
-    sha256(JSON.stringify(result.receipt)),
+    sha256(JSON.stringify({ ...result.receipt, diagnostics: [] })),
     'fa7fe055050cbd43adbb2c56fd5bf6e69b9ae0e66808c4eb6528cb4fb94d8cac',
   );
 });

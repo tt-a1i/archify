@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
 
 const root = fileURLToPath(new URL('../archify/', import.meta.url));
 const cli = path.join(root, 'bin/archify.mjs');
@@ -53,7 +54,9 @@ test('a verified anchor release removes only the label that covers a neighboring
     scope: 'complete-architecture-compile',
     changes: [{ op: 'remove', path: '/connections/0/labelAt' }],
   });
-  assert.equal(diagnostic.supportedFixes[0], 'If the label position is optional, remove labelAt from connections[0] and validate again.');
+  assert.equal(diagnostic.subject.path, '/connections/0/labelAt');
+  assert.match(diagnostic.supportedFixes[0], /remove \/connections\/0\/labelAt/u);
+  assert.ok(diagnostic.supportedFixes.every(fix => !fix.includes('remove labelAt from connections')));
   assert.equal(fs.readFileSync(input, 'utf8'), original);
   assert.equal(fs.readFileSync(output, 'utf8'), 'previous artifact');
 
@@ -138,7 +141,7 @@ for (const [side, positions, expected, growsCanvas] of [
   ['bottom', [[80, 70], [150, 350]], 10, true],
 ]) {
   test(`boundary ${side} overflow gives measured side, members and applicable fixes`, t => {
-    const { cwd, input } = setup(t, positions);
+    const { cwd, input, diagram } = setup(t, positions);
     const { result, receipt } = validate(input, cwd);
     assert.equal(result.status, 1);
     const entries = receipt.diagnostics.filter(d => d.code === 'layout/boundary-out-of-bounds');
@@ -149,10 +152,40 @@ for (const [side, positions, expected, growsCanvas] of [
     assert.deepEqual(diagnostic.evidence.members.map(m => m.id), ['n0', 'n1']);
     assert.deepEqual(diagnostic.evidence.viewBox, [600, 420]);
     assert.equal(diagnostic.supportedFixes.some(f => f.startsWith('increase meta.viewBox')), growsCanvas);
+    assert.equal(diagnostic.subject.path, '/boundaries/0');
+    if (growsCanvas) {
+      assert.equal(diagnostic.evidence.verifiedRepair?.kind, 'optional-viewbox-size');
+      diagram.meta.viewBox = diagnostic.evidence.verifiedRepair.changes[0].value;
+      fs.writeFileSync(input, JSON.stringify(diagram));
+      assert.equal(validate(input, cwd).result.status, 0);
+    } else {
+      assert.equal(diagnostic.evidence.verifiedRepair, undefined);
+    }
     if (!growsCanvas) assert.match(diagnostic.supportedFixes.join(' '), /enlarging meta.viewBox cannot fix left\/top/);
     assert.equal(receipt.diagnostics.filter(d => d.message === diagnostic.message).length, 1);
   });
 }
+
+test('one verified canvas edit contains both clipped components and their authored boundary', t => {
+  const { cwd, input, diagram } = setup(t, [[480, 70], [440, 240]], [550, 420]);
+  const rejected = validate(input, cwd, ['--layout-json']);
+  assert.equal(rejected.result.status, 1, rejected.result.stdout);
+  const { diagnostics } = rejected.receipt;
+  assert.deepEqual(diagnostics.filter(entry => entry.code === 'layout/component-out-of-bounds')
+    .map(entry => entry.subject.path).sort(), ['/components/0', '/components/1']);
+  assert.equal(diagnostics.find(entry => entry.code === 'layout/boundary-out-of-bounds')?.subject.path, '/boundaries/0');
+  const repairs = diagnostics.flatMap(entry => entry.evidence.verifiedRepair ? [entry.evidence.verifiedRepair] : []);
+  assert.equal(repairs.length, 1);
+  assert.equal(repairs[0].kind, 'optional-viewbox-size');
+  assert.deepEqual(repairs[0].changes, [{ op: 'replace', path: '/meta/viewBox', value: [630, 420] }]);
+  applyRepairChanges(diagram, repairs[0].changes);
+  fs.writeFileSync(input, JSON.stringify(diagram));
+  const repaired = validate(input, cwd, ['--layout-json']);
+  assert.equal(repaired.result.status, 0, repaired.result.stdout);
+  assert.equal(repaired.receipt.ok, true);
+  assert.deepEqual(repaired.receipt.components.map(component => component.pos), diagram.components.map(component => component.pos));
+  assert.deepEqual(repaired.receipt.boundaries.map(boundary => boundary.wraps), diagram.boundaries.map(boundary => boundary.wraps));
+});
 
 test('enlarging the canvas cannot repair top overflow; moving members preserves a valid multi-row boundary', t => {
   const { cwd, input, diagram } = setup(t, [[80, 20], [150, 240]]);

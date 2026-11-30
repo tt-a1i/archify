@@ -19,6 +19,7 @@ import {
   validateCrossCollectionContracts,
 } from '../shared/cli.mjs';
 import {
+  recordDiagnostic,
   throwDiagnosticError,
   throwDiagnosticProblems,
   withDiagnosticRecordingSuppressed,
@@ -1751,16 +1752,11 @@ function workflowSceneLabelObstacles() {
     if (!laneIndex.has(group.lane)
       || !Number.isInteger(group.fromCol) || !Number.isInteger(group.toCol)
       || group.fromCol < 0 || group.toCol >= layout.colXs.length || group.fromCol > group.toCol) continue;
-    const span = groupSpan(group);
     const frameY = laneTop(group.lane) + layout.laneTitleH + GROUP_FRAME_TOP_INSET;
-    const labelBaseline = frameY + GROUP_LABEL_BASELINE_OFFSET;
     obstacles.push({
       kind: 'group-label',
       id: group.id ?? null,
-      x: span.x + 10,
-      y: labelBaseline - GROUP_LABEL_MASK_ASCENT,
-      width: textUnits(group.label) * 5.6,
-      height: GROUP_LABEL_MASK_H,
+      ...groupCaptionBox(group, groupSpan(group), frameY + GROUP_LABEL_BASELINE_OFFSET),
     });
   }
   return obstacles;
@@ -3672,6 +3668,15 @@ function groupSpan(group) {
     50,
     0,
   );
+}
+
+function groupCaptionBox(group, span, baseline) {
+  return {
+    x: span.x + 10,
+    y: baseline - GROUP_LABEL_MASK_ASCENT,
+    width: textUnits(group.label) * 5.6,
+    height: GROUP_LABEL_MASK_H,
+  };
 }
 
 function sameLaneAutoVia(start, end) {
@@ -5654,13 +5659,7 @@ function measuredContentBounds(fitOccupiedRanks = false) {
     }, `group ${group.id}`);
     if (workflow.schema_version === 2) {
       const frameY = laneTop(group.lane) + layout.laneTitleH + GROUP_FRAME_TOP_INSET;
-      const labelBaseline = frameY + GROUP_LABEL_BASELINE_OFFSET;
-      includeRect({
-        x: span.x + 10,
-        y: labelBaseline - GROUP_LABEL_MASK_ASCENT,
-        width: textUnits(group.label) * 5.6,
-        height: GROUP_LABEL_MASK_H,
-      }, `group ${group.id} label`);
+      includeRect(groupCaptionBox(group, span, frameY + GROUP_LABEL_BASELINE_OFFSET), `group ${group.id} label`);
     }
   }
   if (workflowLegendEntries.length) {
@@ -5824,6 +5823,35 @@ function renderGroup(group, index) {
   ));
   return `        <rect data-graph-role="structural-frame" data-composition-frame-kind="group" data-composition-frame-id="group-${index}"${changeAttrs} x="${span.x}" y="${y}" width="${span.width}" height="${height}" rx="9" class="${cls}" stroke-width="1"/>
         <text${changeAttrs} x="${span.x + 10}" y="${labelY}" class="${textClass}" font-size="7" font-weight="600">${esc(group.label)}</text>${badge ? `\n        ${badge}` : ''}`;
+}
+
+function groupCaptionAdvisories() {
+  const groups = asArray(qualityResolvedWorkflow.groups);
+  if (!groups.length) return [];
+  const nodeIndexes = new Map(qualityResolvedWorkflow.nodes.map(({ id }, index) => [id, index]));
+  return groups.flatMap((group, index) => {
+    const frameY = laneTop(group.lane) + layout.laneTitleH + GROUP_FRAME_TOP_INSET;
+    const baseline = frameY + (workflow.schema_version === 2 ? GROUP_LABEL_BASELINE_OFFSET : 14);
+    const caption = groupCaptionBox(group, groupSpan(group), baseline);
+    const obscuringNodes = [];
+    // Node cards are painted after group captions.
+    for (const node of nodes.values()) {
+      const overlapWidth = Math.min(caption.x + caption.width, node.x + node.width) - Math.max(caption.x, node.x);
+      const overlapHeight = Math.min(caption.y + caption.height, node.y + node.height) - Math.max(caption.y, node.y);
+      if (overlapWidth > 2 && overlapHeight > 2) {
+        obscuringNodes.push({ id: node.id, path: `/nodes/${nodeIndexes.get(node.id)}`, overlapWidth, overlapHeight });
+      }
+    }
+    if (!obscuringNodes.length) return [];
+    return [{
+      code: 'workflow/group-caption-obscured',
+      severity: 'warning',
+      message: `Workflow group "${group.id}" caption "${group.label}" may be obscured by node cards: ${obscuringNodes.map(({ id }) => JSON.stringify(id)).join(', ')}.`,
+      subject: { diagramType: 'workflow', path: `/groups/${index}`, group: group.id, label: group.label },
+      evidence: { caption, obscuringNodes, coordinateUnit: 'svg' },
+      supportedFixes: ['If the group and its steps allow it, shift the group\'s fromCol/toCol or adjust lane or column placement so the caption clears the node cards.'],
+    }];
+  });
 }
 
 // Automatic showcase canvases stop sublabel shrinking at the desktop floor.
@@ -6167,7 +6195,7 @@ function absoluteGeometrySizingDiagnostic() {
     // A rendering failure is not a measured validation rejection.
     measuredPlanReady = false;
     const svg = renderSvg();
-    const receipt = measuredPlanReceipt(workflowDiagnostics, requiredViewBox);
+    const receipt = measuredPlanReceipt([...workflowDiagnostics, ...groupCaptionAdvisories()], requiredViewBox);
     return { ok: true, svg, receipt, measureRepairGeometry: routedRepairGeometry };
   } catch (error) {
     if (!Array.isArray(error?.archifyDiagnostics)) throw error;
@@ -6628,6 +6656,11 @@ export function compileWorkflow({ workflow, qualityProfile, sourceEvidence, veri
   const options = { workflow, qualityProfile, sourceEvidence, verifyRenderedSvg, fixResults: new Map() };
   const result = addVerifiedPlacementRepair(addVerifiedCrossingRepair(compileWorkflowWithFeedback(options), options), options);
   addVerifiedWorkflowPresentationRepair(result, options);
+  if (result.ok) {
+    for (const diagnostic of result.receipt.diagnostics) {
+      if (diagnostic.code === 'workflow/group-caption-obscured') recordDiagnostic(diagnostic);
+    }
+  }
   delete result.measureRepairGeometry;
   delete result.expectsVisibleLegend;
   return result;

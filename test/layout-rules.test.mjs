@@ -1126,7 +1126,8 @@ test('architecture: label clearance suggests releasing the label owner’s optio
   const issue = clearance(failed);
   const [releaseHint, geometryHint] = issue.supportedFixes;
   assert.deepEqual(issue.evidence.verifiedRepair?.changes, [{ op: 'remove', path: '/connections/0/labelAt' }]);
-  assert.equal(releaseHint, 'If the label position is optional, remove labelAt from connections[0] and validate again.');
+  assert.equal(issue.subject.path, '/connections/0/labelAt');
+  assert.match(releaseHint, /^if those connection label anchors are flexible, apply evidence\.verifiedRepair together \(remove \/connections\/0\/labelAt\)/);
   assert.equal(issue.supportedFixes.length, 2);
   assert.match(geometryHint, /otherwise preserve that intent/);
   assert.deepEqual(issue.evidence.otherRelationship, {

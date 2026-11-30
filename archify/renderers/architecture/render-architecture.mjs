@@ -2934,7 +2934,10 @@ function compileArchitecture(arch, { discoverFixes = true } = {}) {
           code: 'layout/boundary-out-of-bounds',
           severity: 'error',
           message,
-          subject: { diagramType: 'architecture', boundary: { kind: b.kind, label: b.label, wraps: b.wraps } },
+          subject: {
+            diagramType: 'architecture', boundary: { kind: b.kind, label: b.label, wraps: b.wraps },
+            ...(Number.isInteger(b.authoredIndex) ? { path: `/boundaries/${b.authoredIndex}` } : {}),
+          },
           evidence: {
             bounds: { x: b.x, y: b.y, width: b.width, height: b.height },
             viewBox: [...viewBox],
@@ -3840,9 +3843,10 @@ function addVerifiedLabelAnchorRelease(error, original) {
     scope: 'complete-architecture-compile',
     changes,
   };
-  if (changes.length === 1 && primary.supportedFixes.some(fix =>
-    fix.startsWith(`If the label position is optional, remove labelAt from connections[${primary.subject.index}]`))) return;
-  primary.supportedFixes.push(
+  primary.subject.path = `/connections/${primary.subject.index}/labelAt`;
+  const previous = `If the label position is optional, remove labelAt from connections[${primary.subject.index}] and validate again.`;
+  primary.supportedFixes = primary.supportedFixes.filter(fix => fix !== previous);
+  primary.supportedFixes.unshift(
     `if those connection label anchors are flexible, apply evidence.verifiedRepair together (remove ${changes.map(({ path }) => path).join(', ')}) to allow automatic label placement while preserving nodes, route settings, sides, and remaining anchors`,
   );
 }
@@ -4284,13 +4288,15 @@ function addComponentSizeRepair(diagnostics, options) {
 
 function addComponentBoundsRepair(diagnostics, options) {
   const errors = diagnostics.filter(({ severity }) => severity === 'error');
-  if (!errors.length || !errors.every(({ code }) => code === 'layout/component-out-of-bounds')) return;
+  if (!errors.length || !errors.every(({ code, subject }) => code === 'layout/component-out-of-bounds'
+    || (code === 'layout/boundary-out-of-bounds' && subject.path))) return;
   const overflowsOrigin = errors.some(({ evidence: { overflow } }) => overflow.left > 0 || overflow.top > 0);
   const overflowsFarEdge = errors.some(({ evidence: { overflow } }) => overflow.right > 0 || overflow.bottom > 0);
-  if (overflowsOrigin === overflowsFarEdge) return;
+  if (overflowsOrigin === overflowsFarEdge || (overflowsOrigin && errors.some(({ code }) => code === 'layout/boundary-out-of-bounds'))) return;
 
-  const indices = errors.map(({ subject }) => arch.components.findIndex(component => component.id === subject.nodeId));
-  if (indices.some(index => index < 0)) return;
+  const indices = errors.map(({ code, subject }) => code === 'layout/component-out-of-bounds'
+    ? arch.components.findIndex(component => component.id === subject.nodeId) : null);
+  if (indices.includes(-1)) return;
   let changes;
   if (overflowsFarEdge) {
     if (!Array.isArray(arch.meta?.viewBox)) return;
@@ -4313,7 +4319,9 @@ function addComponentBoundsRepair(diagnostics, options) {
 
   if (!verifyGeometryRepair(changes, options)) return;
   for (const [index, diagnostic] of errors.entries()) {
-    diagnostic.subject.path = `/components/${indices[index]}${overflowsOrigin ? '/pos' : ''}`;
+    if (indices[index] !== null) {
+      diagnostic.subject.path = `/components/${indices[index]}${overflowsOrigin ? '/pos' : ''}`;
+    }
   }
   addVerifiedSceneRepair(arch, diagnostics, {
     kind: overflowsFarEdge ? 'optional-viewbox-size' : 'optional-component-position', changes,

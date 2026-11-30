@@ -49,10 +49,15 @@ if (layoutJson) {
 } else if (!compiled.ok) {
   throwDiagnosticError(compiled.error || 'Workflow compilation failed.', compiled.diagnostics);
 } else {
+  const diagnostics = (compiled.receipt?.diagnostics ?? []).filter(({ severity }) => severity === 'warning');
+  for (const diagnostic of diagnostics) recordDiagnostic(diagnostic);
   writeDiagram({
     ...artifact,
     outPath,
     svg: compiled.svg,
     layoutReport,
   });
+  if (diagnostics.length && process.env.ARCHIFY_DIAGNOSTIC_FORMAT === 'json') {
+    process.stderr.write(`${JSON.stringify({ schemaVersion: 1, ok: true, source: 'renderer', diagnostics })}\n`);
+  }
 }
