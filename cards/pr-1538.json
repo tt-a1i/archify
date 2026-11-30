@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1538,
+  "author": "tt-a1i",
+  "title": "fix(seo): unblock contributor deploy fixture, add CityWalk canonical, and fix directory og:type",
+  "mergedAt": "2026-11-30T14:14:58Z",
+  "mergeCommit": "0c68e1b1650ef54393cc915b3e1c28c41e4b2244",
+  "url": "https://github.com/tt-a1i/archify/pull/1538"
+}
