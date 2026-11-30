@@ -1116,6 +1116,82 @@ test('render output check: single_svg checks possible suffix openers in context'
   }
 });
 
+test('render output check: inert HTML does not count as a displayed SVG', () => {
+  const svg = '<svg viewBox="0 0 240 154"><rect x="0" width="10"/></svg>';
+  const cases = [
+    ...['textarea', 'title', 'style', 'xmp', 'iframe', 'noembed', 'noframes', 'noscript'].map(tag =>
+      `<${tag}/></${tag}-suffix></${tag}\u00a0>${svg}</${tag.toUpperCase()} data-value=">">`),
+    `<script type="application/json">{"diagram":"${svg.replaceAll('"', '\\"')}"}</ScRiPt>`,
+    `<script><!-- <ScRiPt\t>${svg}</SCRIPT>${svg} --></script>`,
+    `<script><!-- <script>${svg} --> </script>`,
+    `<script><!-- <script>${svg}</scriptx>${svg}</script></script>`,
+    `<script><!--> <script> </script>`,
+    `<script><!-- ${svg}</script>`,
+    `<template/>${svg}<svg/></template>`,
+    `<template><template>${svg}</template><textarea></template>${svg}</textarea>${svg}</template>`,
+    '<template><svg><![CDATA[</template>]]></svg></template>',
+  ];
+  const count = html => checkRenderOutputHtml(html).checks.find(check => check.name === 'single_svg');
+  for (const inert of cases) {
+    assert.deepEqual(count(inert).details, ['found 0 <svg> block(s)'], inert);
+    assert.equal(count(inert + svg).ok, true, inert);
+    assert.equal(count(svg + inert).ok, true, inert);
+    assert.deepEqual(count(svg + inert + svg).details, ['found 2 <svg> block(s)'], inert);
+  }
+  for (const open of ['<plaintext/>', '<script>', '<textarea>', '<template>', '<style>']) {
+    assert.deepEqual(count(open + svg).details, ['found 0 <svg> block(s)'], open);
+    assert.equal(count(svg + open + svg).ok, true, open);
+  }
+  const foreign = checkRenderOutputHtml('<svg viewBox="0 0 240 154"><script/><rect x="NaN"/></svg>');
+  assert.equal(foreign.checks.find(check => check.name === 'single_svg').ok, true);
+  assert.equal(foreign.checks.find(check => check.name === 'finite_svg').ok, false);
+});
+
+test('render output check: inert context scanning scales with document length', () => {
+  const root = '<svg viewBox="0 0 240 154"></svg>';
+  const fragment = '<template><textarea></textareax><svg></textarea><script><!-- <script><svg></script> --></script></template>';
+  const measure = count => {
+    const html = root + fragment.repeat(count);
+    const start = performance.now();
+    for (let trial = 0; trial < 3; trial += 1) {
+      assert.equal(checkRenderOutputHtml(html).checks[0].ok, true);
+    }
+    return performance.now() - start;
+  };
+  measure(1000);
+  const small = measure(4000);
+  const large = measure(16000);
+  assert.ok(large < small * 8 + 125, `4× input took ${large.toFixed(1)} ms vs ${small.toFixed(1)} ms`);
+});
+
+test('render output check: top-level SVGs match the HTML parser across foreign-content boundaries', () => {
+  const svg = '<svg viewBox="0 0 240 154"><rect width="10" height="10"/></svg>';
+  const cases = [
+    ['<math><annotation-xml><title/></annotation-xml></math>' + svg, 1],
+    ['<math><annotation-xml ENCODING="TeXt/HtMl"><textarea><svg></svg></textarea></annotation-xml></math>' + svg, 1],
+    ['<math><annotation-xml encoding="application/xhtml+xml"><title><svg></svg></title></annotation-xml></math>', 0],
+    ['<math><annotation-xml>' + svg + '</annotation-xml></math>', 1],
+    ['<math><mrow>' + svg + '</mrow></math>', 0],
+    ['<math><mtext><mglyph><title/></mglyph><textarea><svg></svg></textarea></mtext></math>' + svg, 1],
+    ['<math><mrow><![CDATA[> <svg></svg>]]></mrow></math>' + svg, 1],
+    ['<template><svg></template>' + svg, 1],
+    ['<template><math><mrow></template>' + svg, 1],
+    ['<svg><foreignObject><textarea><svg></svg></textarea></foreignObject><rect/></svg>', 1],
+    ['<svg><title>Chart</title><rect/></svg>', 1],
+    ['<svg><foreignObject><script><!-- <script><svg></svg></script> --></script></foreignObject></svg>' + svg, 2],
+    ['<math><annotation-xml><font color=red><textarea><svg></svg></textarea></font>' + svg, 1],
+    ['<svg><g><p>' + svg, 2],
+  ];
+  const countSvgRoots = node => node.namespaceURI === 'http://www.w3.org/2000/svg' && node.tagName === 'svg'
+    ? 1 : (node.childNodes ?? []).reduce((sum, child) => sum + countSvgRoots(child), 0);
+  for (const [html, expected] of cases) {
+    assert.equal(countSvgRoots(parseFragment(html)), expected, html);
+    assert.deepEqual(checkRenderOutputHtml(html).checks[0], {
+      name: 'single_svg', ok: expected === 1, details: ['found ' + expected + ' <svg> block(s)'],
+    }, html);
+  }
+});
+
 test('render output check: single_svg keeps a root with a quoted slash-gt inside an attribute', () => {
   const { result } = checkRawHtml(`<!doctype html><html><body>
 <svg viewBox="0 0 240 154" data-note="a/>b"><rect x="NaN" y="0" width="10" height="10"/></svg>

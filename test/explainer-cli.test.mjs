@@ -626,6 +626,86 @@ test('explainer CLI parse and semantic failures preserve an existing artifact an
   fs.writeFileSync(input,'{\n  broken');const malformed=run(['finalize','explainer',input,output,'--json']);assert.equal(malformed.status,1);const final=JSON.parse(malformed.stdout);assert.deepEqual(Object.keys(final.gates),['validate','deliver','check','browser-check']);assert.deepEqual(fs.readFileSync(output),previous);
 });
 
+test('Explainer Showcase rejects malformed source text with exact locations and Standard still delivers it', t => {
+  const dir = temporary(t);
+  const doc = fixture();
+  doc.answer.summary += '\u0000';
+  doc.panels[0].blocks[0].text += '\uDFFF';
+  doc.meta.quality_profile = 'showcase';
+  const input = write(dir, doc);
+  const output = path.join(dir, 'result.html');
+  const standard = run(['deliver', 'explainer', input, output, '--quality', 'standard', '--json']);
+  assert.equal(standard.status, 0, standard.stdout + standard.stderr);
+  const previous = fs.readFileSync(output);
+  const sourceLines = fs.readFileSync(input, 'utf8').split('\n');
+  const showcase = run(['deliver', 'explainer', input, output, '--json']);
+  assert.equal(showcase.status, 1, showcase.stdout + showcase.stderr);
+  assert.deepEqual(fs.readFileSync(output), previous);
+  const diagnostics = JSON.parse(showcase.stdout).diagnostics;
+  for (const [field, pointer, codeUnit] of [
+    ['summary', '/answer/summary', 'U+0000'],
+    ['text', '/panels/0/blocks/0/text', 'U+DFFF'],
+  ]) {
+    const issue = diagnostics.find(entry => entry.subject.path === pointer);
+    assert.equal(issue?.code, 'explainer/malformed-text');
+    assert.equal(issue.subject.line, sourceLines.findIndex(line => line.includes(`"${field}":`)) + 1);
+    assert.equal(issue.evidence.codeUnit, codeUnit);
+    assert.ok(issue.supportedFixes.length);
+  }
+
+  doc.meta.quality_profile = 'standard';
+  write(dir, doc);
+  const overridden = run(['validate', 'explainer', input, '--quality', 'showcase', '--json']);
+  assert.equal(overridden.status, 1, overridden.stdout + overridden.stderr);
+  assert.deepEqual(JSON.parse(overridden.stdout).diagnostics.map(issue => issue.code),
+    ['explainer/malformed-text', 'explainer/malformed-text']);
+
+  doc.answer.summary = 'The original glyphs remain valid 😀 �.';
+  doc.panels[0].blocks[0].text = 'A valid surrogate pair and a deliberate replacement character.';
+  write(dir, doc);
+  const corrected = run(['validate', 'explainer', input, '--quality', 'showcase', '--json']);
+  assert.equal(corrected.status, 0, corrected.stdout + corrected.stderr);
+
+  const native = {
+    schema_version: 1, diagram_type: 'sequence', meta: { title: 'Request', output: 'request.html' },
+    participants: [{ id: 'a', label: 'A\uD800', type: 'backend' }, { id: 'b', label: 'B', type: 'backend' }],
+    messages: [{ from: 'a', to: 'b', label: 'Request', y: 170 }],
+  };
+  const nativeFile = path.join(dir, 'request.sequence.json');
+  fs.writeFileSync(nativeFile, JSON.stringify(native));
+  doc.panels[0].blocks.push({ id: 'request-flow', type: 'diagram', diagramType: 'sequence', source: path.basename(nativeFile) });
+  write(dir, doc);
+  const nested = run(['validate', 'explainer', input, '--quality', 'showcase', '--json']);
+  assert.equal(nested.status, 1, nested.stdout + nested.stderr);
+  const nativeIssue = JSON.parse(nested.stdout).diagnostics.find(issue => issue.evidence.native?.code === 'source/malformed-text');
+  assert.equal(nativeIssue?.subject.input, nativeFile);
+  assert.equal(nativeIssue.subject.path, '/participants/0/label');
+  assert.match(nativeIssue.supportedFixes[0], /reported path/);
+
+  const blockPath = '/panels/0/blocks/1';
+  const rebased = inlineDiagramDiagnostic(nativeIssue.evidence.native, blockPath, native);
+  assert.equal(rebased.pointer, `${blockPath}/spec/participants/0/label`);
+  assert.deepEqual(rebased.supportedFixes, nativeIssue.supportedFixes);
+});
+
+test('Explainer Showcase points malformed shorthand text to its authored row', t => {
+  const input = path.join(temporary(t), 'request.md');
+  fs.writeFileSync(input, [
+    '# Request', '', 'The API reads from storage.', '', '## What happens? {#request}', '',
+    '@sequence id=flow', '| actor api | API | backend |', '| actor db | DB\u0000 | database |',
+    '| api | db | Read |', '',
+  ].join('\n'));
+  const result = run(['validate', 'explainer', input, '--quality', 'showcase', '--json']);
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  const issue = JSON.parse(result.stdout).diagnostics.find(entry => entry.code === 'explainer/malformed-text');
+  assert.equal(issue?.subject.input, input);
+  assert.equal(issue.subject.path, '/panels/0/blocks/0');
+  assert.equal(issue.subject.line, 9);
+  assert.deepEqual(issue.supportedFixes, [
+    'Edit the diagram shorthand on line 9 to remove or replace the malformed character, then rerun validation.',
+  ]);
+});
+
 test('explainer finalize checks the candidate SHA before parsing or preparing changed drafts', t => {
   const dir = temporary(t);
   const document = fixture();

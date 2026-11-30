@@ -3196,6 +3196,95 @@ test('visual-check returns 1 when the real reader projects node text below 6px',
   assert.equal(diagnostic?.evidence?.minimumRequiredNodeTextPx, 6);
 });
 
+test('visual-check fails Showcase readability for a dark-only primary label collision', async () => {
+  const input = artifact('primary-label-collision.html');
+  const label = 'Customer payments archive ﷽';
+  const collisions = [{ kind: 'card-spill', leftSpillPx: 0, rightSpillPx: 31.64 }];
+  const inspect = qualityProfile => async () => {
+    const browser = fakeBrowser();
+    return {
+      ...browser,
+      async inspect(options) {
+        const metrics = await browser.inspect(options);
+        return {
+          ...metrics, qualityProfile, diagramType: 'erd',
+          ...(options.theme === 'dark' ? { primaryLabelCollisions: [{ nodeId: 'customer', label, collisions }] } : {}),
+        };
+      },
+    };
+  };
+  const run = quality => runVisualCheck({
+    artifactPath: input, chromePath: '/fake/chrome', browserFactory: inspect(quality),
+  });
+
+  const showcase = await run('showcase');
+  assert.equal(showcase.exitCode, 1);
+  assert.equal(showcase.receipt.readability.status, 'fail');
+  assert.equal(showcase.receipt.containment.status, 'pass');
+  const readabilityFailures = showcase.receipt.readability.viewports.filter(entry => !entry.readabilityOk);
+  const darkObservations = showcase.receipt.themeStates.viewports.filter(entry => entry.requestedTheme === 'dark');
+  assert.ok(darkObservations.length > 0);
+  assert.deepEqual(readabilityFailures.map(({ width, height, theme }) => ({ width, height, requestedTheme: theme })),
+    darkObservations.map(({ width, height, requestedTheme }) => ({ width, height, requestedTheme })));
+  assert.deepEqual(readabilityFailures[0].primaryLabelCollisions, [{ nodeId: 'customer', label, collisions }]);
+  assert.ok(showcase.receipt.diagnostics.length);
+  for (const issue of showcase.receipt.diagnostics) {
+    assert.equal(issue.code, 'viewer/primary-label-collision');
+    assert.equal(issue.subject.diagramType, 'erd');
+    assert.equal(issue.subject.nodeId, 'customer');
+    assert.equal(issue.subject.viewport.theme, 'dark');
+    assert.deepEqual(issue.evidence, { label, collisions });
+    assert.deepEqual(issue.supportedFixes, [
+      'widen entity "customer" or shorten its primary label, deliver the updated source, and rerun visual-check',
+    ]);
+  }
+  const standard = await run('standard');
+  assert.equal(standard.exitCode, 0);
+  assert.deepEqual(standard.receipt.diagnostics, []);
+});
+
+test('visual-check detects a Showcase Waterfall label overlapping an incomplete timing bar in real Chrome', async t => {
+  const chromePath = findChrome();
+  if (!chromePath) return t.skip('Chrome/Chromium is unavailable');
+  const dir = fs.mkdtempSync(path.join(tmp, 'waterfall-open-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const source = path.join(dir, 'trace.waterfall.json');
+  const renderer = path.join(skillRoot, 'renderers', 'waterfall', 'render-waterfall.mjs');
+  const label = '﷽'.repeat(11);
+  async function inspect(name, file) {
+    const output = path.join(dir, file);
+    fs.writeFileSync(source, JSON.stringify({
+      schema_version: 1, diagram_type: 'waterfall',
+      meta: { title: 'Trace with missing end', locale: 'en', evidence: 'illustrative', quality_profile: 'showcase' },
+      spans: [
+        { id: 'pending', name, start: 0, status: 'incomplete' },
+        { id: 'recorded', name: 'Recorded span', start: 0, end: 100 },
+      ],
+    }));
+    const rendered = spawnSync(process.execPath, [renderer, source, output], {
+      encoding: 'utf8', env: { ...process.env, ARCHIFY_QUALITY_PROFILE: 'showcase' },
+    });
+    assert.equal(rendered.status, 0, rendered.stdout + rendered.stderr);
+    return runVisualCheck({ artifactPath: output, chromePath });
+  }
+
+  const failed = await inspect(label, 'overlapping.html');
+  assert.equal(failed.exitCode, 1, JSON.stringify(failed.receipt.diagnostics));
+  const issue = failed.receipt.diagnostics.find(entry => entry.code === 'viewer/primary-label-collision');
+  assert.equal(issue?.subject.diagramType, 'waterfall');
+  assert.equal(issue.subject.nodeId, 'pending');
+  assert.equal(issue.evidence.label, label);
+  assert.ok(issue.evidence.collisions.some(collision => collision.selector === '.wf-open' && collision.overlapWidthPx > 2));
+  assert.deepEqual(issue.supportedFixes, [
+    'shorten the primary name of span "pending" so it clears the timing bar, deliver the updated source, and rerun visual-check',
+  ]);
+
+  const repaired = await inspect('﷽', 'shortened.html');
+  assert.equal(repaired.exitCode, 0, JSON.stringify(repaired.receipt.diagnostics));
+  assert.equal(repaired.receipt.readability.status, 'pass');
+  assert.ok(!repaired.receipt.diagnostics.some(entry => entry.code === 'viewer/primary-label-collision'));
+});
+
 test('visual-check returns 1 when the navigation dock obscures the SVG legend', async () => {
   const input = artifact('viewer-chrome-collision.html');
   const result = await runVisualCheck({

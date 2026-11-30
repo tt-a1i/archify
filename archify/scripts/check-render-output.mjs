@@ -29,7 +29,15 @@ const DEFAULT_MAX_CROSSING_SEGMENT_PAIR_CHECKS = 3_000_000;
 const NON_FINITE_TOKEN = /\b(?:NaN|undefined|Infinity)\b/;
 const AUTOMATIC_CROSSOVER_UNDERLAY_TAG = /<path\b[^>]*\bdata-graph-role="automatic-crossover-underlay"[^>]*\/>/i;
 const HTML_VOID_ELEMENTS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
+const RAW_OR_RCDATA_TAGS = new Set(['style', 'xmp', 'iframe', 'noembed', 'noframes', 'noscript', 'textarea', 'title']);
 const SVG_HTML_INTEGRATION_POINTS = new Set(['foreignobject', 'desc', 'title']);
+const MATHML_TEXT_INTEGRATION_POINTS = new Set(['mi', 'mo', 'mn', 'ms', 'mtext']);
+const FOREIGN_BREAKOUT_TAGS = new Set([
+  'b', 'big', 'blockquote', 'body', 'br', 'center', 'code', 'dd', 'div', 'dl', 'dt', 'em', 'embed',
+  'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'head', 'hr', 'i', 'img', 'li', 'listing', 'menu', 'meta',
+  'nobr', 'ol', 'p', 'pre', 'ruby', 's', 'small', 'span', 'strong', 'strike', 'sub', 'sup', 'table',
+  'tt', 'u', 'ul', 'var',
+]);
 const NUMERIC_ATTRS = new Set([
   'x', 'y', 'x1', 'y1', 'x2', 'y2', 'dx', 'dy', 'cx', 'cy', 'r', 'rx', 'ry', 'fx', 'fy',
   'fr', 'width', 'height', 'd', 'points', 'pathlength', 'transform', 'viewbox', 'offset',
@@ -101,6 +109,60 @@ function endOfTag(source, from) {
   return -1;
 }
 
+function htmlTagNameAt(source, start, tag) {
+  const end = start + tag.length;
+  return source.slice(start, end).toLowerCase() === tag
+    && (end === source.length || /[ \t\n\f\r/>]/.test(source[end]));
+}
+
+function consumeHtmlRawText(source, from, tag) {
+  let close = from;
+  while ((close = source.indexOf('</', close)) !== -1) {
+    const nameStart = close + 2;
+    if (htmlTagNameAt(source, nameStart, tag)) {
+      const end = endOfTag(source, nameStart + tag.length);
+      return end === -1 ? source.length : end + 1;
+    }
+    close = nameStart;
+  }
+  return source.length;
+}
+
+function consumeHtmlScriptData(source, from) {
+  let state = 'data';
+  let i = from;
+  while (i < source.length) {
+    if (state === 'data') {
+      i = source.indexOf('<', i);
+      if (i === -1) break;
+      if (source.startsWith('<!--', i)) {
+        state = 'escaped';
+        // The opening dashes also count for an abrupt exit such as <!-->.
+        i += 2;
+        continue;
+      }
+    } else if (source.startsWith('-->', i)) {
+      state = 'data';
+      i += 3;
+      continue;
+    }
+    if (source.startsWith('</', i) && htmlTagNameAt(source, i + 2, 'script')) {
+      if (state !== 'double-escaped') {
+        const end = endOfTag(source, i + '</script'.length);
+        return end === -1 ? source.length : end + 1;
+      }
+      state = 'escaped';
+      i += '</script'.length;
+    } else if (state === 'escaped' && source[i] === '<' && htmlTagNameAt(source, i + 1, 'script')) {
+      state = 'double-escaped';
+      i += '<script'.length;
+    } else {
+      i += 1;
+    }
+  }
+  return source.length;
+}
+
 // Collect each top-level <svg> block. Matching lazily to the first </svg>
 // would cut a root short at a nested <svg> (for example inside foreignObject)
 // and drop the rest of the root from every check below; markup inside HTML
@@ -116,12 +178,34 @@ function endOfTag(source, from) {
 // this scan consumes each position it visits once.
 function extractSvgBlocks(source) {
   const blocks = [];
-  let depth = 0;
+  const contexts = [];
+  // Index open tags so repeated unmatched end tags cannot rescan the stack.
+  const openTags = new Map();
+  const contextKey = ({ tag, ns }) => tag === 'template' && ns === 'html' ? '#template' : tag;
+  let svgDepth = 0;
+  let templateDepth = 0;
   let start = -1;
+  function popThrough(index, end) {
+    while (contexts.length > index) {
+      const context = contexts.pop();
+      const key = contextKey(context);
+      const positions = openTags.get(key);
+      positions.pop();
+      if (!positions.length) openTags.delete(key);
+      if (key === '#template') templateDepth -= 1;
+      if (context.ns === 'svg' && context.tag === 'svg') svgDepth -= 1;
+    }
+    if (svgDepth !== 0 || start === -1) return false;
+    blocks.push(source.slice(start, end));
+    start = -1;
+    return true;
+  }
+
   let i = 0;
   while (i < source.length) {
     const lt = source.indexOf('<', i);
     if (lt === -1) break;
+    const current = contexts.at(-1);
     if (source.startsWith('<!--', lt)) {
       // HTML also ends a comment on --!> and closes <!--> / <!---> outright.
       let end = -1;
@@ -142,7 +226,7 @@ function extractSvgBlocks(source) {
       continue;
     }
     if (source.startsWith('<![CDATA[', lt)) {
-      if (depth > 0) {
+      if (current && current.ns !== 'html') {
         const end = source.indexOf(']]>', lt + 9);
         i = end === -1 ? source.length : end + 3;
       } else {
@@ -204,22 +288,63 @@ function extractSvgBlocks(source) {
     // to the attribute-name state instead of value-pending.
     const gt = endOfTag(source, j);
     if (gt === -1) break; // unterminated tag: the rest is its text
-    const token = source.slice(lt, gt + 1);
     i = gt + 1;
-    if (name.toLowerCase() !== 'svg') continue;
+    const tag = name.toLowerCase();
     if (closing) {
-      if (depth > 0 && --depth === 0) {
-        blocks.push(source.slice(start, gt + 1));
+      const template = openTags.get('#template')?.at(-1) ?? -1;
+      const opened = openTags.get(tag)?.at(-1) ?? -1;
+      const index = tag === 'template' ? Math.max(template, opened) : opened;
+      if (index >= 0 && index >= template && popThrough(index, tag === 'svg' ? i : lt)) {
         // A possible opener still needs the contextual scan. Check the
         // suffix only once so documents with many roots stay linear.
         if (blocks.length === 1 && !/<svg(?=[ \t\n\f\r/>])/i.test(source.slice(i))) break;
       }
-    } else if (isSelfClosingTag(token)) {
-      if (depth === 0) blocks.push(token);
-    } else {
-      if (depth === 0) start = lt;
-      depth += 1;
+      continue;
     }
+
+    const token = source.slice(lt, i);
+    const mathTextException = current?.ns === 'math' && (tag === 'mglyph' || tag === 'malignmark')
+      && MATHML_TEXT_INTEGRATION_POINTS.has(current.tag);
+    const annotationSvg = current?.ns === 'math' && current.tag === 'annotation-xml' && tag === 'svg';
+    let ns = !current || (current.htmlIntegration && !mathTextException) || annotationSvg ? 'html' : current.ns;
+    if (ns !== 'html') {
+      const fontAttrs = tag === 'font' ? parseHtmlSvgAttrs(token) : null;
+      if (FOREIGN_BREAKOUT_TAGS.has(tag) || (fontAttrs && ['color', 'face', 'size'].some(key => Object.hasOwn(fontAttrs, key)))) {
+        let index = contexts.length;
+        while (index > 0 && contexts[index - 1].ns !== 'html' && !contexts[index - 1].htmlIntegration) index -= 1;
+        popThrough(index, lt);
+        ns = 'html';
+      }
+    }
+    if (ns === 'html') {
+      if (tag === 'plaintext') break;
+      if (RAW_OR_RCDATA_TAGS.has(tag) || tag === 'script') {
+        i = tag === 'script' ? consumeHtmlScriptData(source, i) : consumeHtmlRawText(source, i, tag);
+        continue;
+      }
+      if (HTML_VOID_ELEMENTS.has(tag)) continue;
+      if (tag === 'svg' || tag === 'math') ns = tag;
+    }
+    const svg = ns === 'svg' && tag === 'svg';
+    if (ns !== 'html' && source[gt - 1] === '/' && isSelfClosingTag(token)) {
+      if (svg && svgDepth === 0 && templateDepth === 0) blocks.push(token);
+      continue;
+    }
+    if (svg) {
+      if (svgDepth === 0 && templateDepth === 0) start = lt;
+      svgDepth += 1;
+    }
+    if (ns === 'html' && tag === 'template') templateDepth += 1;
+    const encoding = ns === 'math' && tag === 'annotation-xml' ? parseHtmlSvgAttrs(token).encoding : undefined;
+    const htmlIntegration = ns === 'html'
+      || (ns === 'svg' && SVG_HTML_INTEGRATION_POINTS.has(tag))
+      || (ns === 'math' && MATHML_TEXT_INTEGRATION_POINTS.has(tag))
+      || (encoding !== undefined && /^(?:text\/html|application\/xhtml\+xml)$/i.test(decodeNumericReferences(encoding)));
+    const context = { tag, ns, htmlIntegration };
+    const key = contextKey(context);
+    if (!openTags.has(key)) openTags.set(key, []);
+    openTags.get(key).push(contexts.length);
+    contexts.push(context);
   }
   return blocks;
 }

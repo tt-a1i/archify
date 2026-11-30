@@ -52,7 +52,7 @@ export function parseValidatedExplainer(sourceText, options = {}) {
     throwDiagnosticError('Explainer draft could not be parsed.', parsed.diagnostics.map(locateDiagnostic));
   }
   const validated = validateExplainer(parsed.document, { sourceMap: parsed.sourceMap, inputPath: options.inputPath,
-    writingMode: options.writingMode, diagramOrigins: options.diagramOrigins });
+    writingMode: options.writingMode, diagramOrigins: options.diagramOrigins, quality: options.quality });
   if (!validated.ok) throwDiagnosticError('Explainer draft is invalid.', validated.diagnostics.map(locateDiagnostic));
   return { ...parsed, diagnostics: [...parsed.diagnostics, ...validated.diagnostics].map(locateDiagnostic) };
 }
@@ -220,7 +220,9 @@ export function readPreparedBundle(file, sourceText, inputPath, { checkDependenc
   }
   if (quality && quality !== bundle.quality) fail('prepared-mismatch', 'Prepared explainer uses a different quality profile.', inputPath, 'quality-profile-mismatch', 'Prepare the original draft again under the requested quality profile.');
   if (writingMode && writingMode !== (bundle.writingMode || 'warn')) fail('prepared-mismatch', 'Prepared explainer uses a different writing check mode.', inputPath, 'writing-mode-mismatch', 'Prepare the original draft again under the requested writing check mode.');
-  const parsed = parseValidatedExplainer(sourceText, { inputPath: bundle.sourcePath, writingMode: bundle.writingMode || 'warn' });
+  const parsed = parseValidatedExplainer(sourceText, {
+    inputPath: bundle.sourcePath, writingMode: bundle.writingMode || 'warn', quality: bundle.quality,
+  });
   if (JSON.stringify(parsed.document) !== JSON.stringify(bundle.document)) fail('prepared-mismatch', 'Prepared document differs from the authored draft.', inputPath, 'normalized-document-mismatch');
   if (checkDependencies) assertPreparedDependencies(bundle);
   return bundle;

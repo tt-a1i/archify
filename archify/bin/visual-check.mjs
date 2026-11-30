@@ -1720,6 +1720,48 @@ export class ChromeVisualBrowser {
         diagram.querySelector(':scope > svg') ||
         diagram.querySelector(':scope > .diagram-stage > svg')
       );
+      var qualityProfile = svg ? (svg.getAttribute('data-quality-profile') || '') : '';
+      var diagramType = svg ? (svg.getAttribute('data-diagram-type')
+        || ['erd', 'class', 'waterfall'].find(function (type) { return svg.hasAttribute('data-' + type + '-ui'); })
+        || null) : null;
+      var primaryLabelCollisions = [];
+      var cardHeader = diagramType === 'erd' || diagramType === 'class';
+      if (qualityProfile === 'showcase' && (cardHeader || diagramType === 'waterfall')) {
+        var competitors = cardHeader
+          ? ['.cl-badge', '[data-semantic-sigil]', '[data-brand-mark]', '[data-change-badge]']
+          : ['.wf-span', '.wf-solid', '.wf-open', '[data-change-badge]'];
+        var roundPx = function (value) { return Math.round(value * 100) / 100; };
+        svg.querySelectorAll('g[data-node-id]').forEach(function (node) {
+          var children = Array.from(node.children);
+          var label = children.find(function (child) { return child.matches('text[data-node-label]'); });
+          var card = cardHeader && children.find(function (child) { return child.matches('rect.c-mask'); });
+          if (!label || (cardHeader && !card)) return;
+          var glyph = label.getBoundingClientRect();
+          if (!glyph.width || !glyph.height) return;
+          var collisions = [];
+          if (card) {
+            var bounds = card.getBoundingClientRect();
+            var leftSpill = Math.max(0, bounds.left - glyph.left);
+            var rightSpill = Math.max(0, glyph.right - bounds.right);
+            if (leftSpill > 2 || rightSpill > 2) {
+              collisions.push({ kind: 'card-spill', leftSpillPx: roundPx(leftSpill), rightSpillPx: roundPx(rightSpill) });
+            }
+          }
+          children.forEach(function (child) {
+            var selector = competitors.find(function (candidate) { return child.matches(candidate); });
+            if (!selector) return;
+            var bounds = child.getBoundingClientRect();
+            var overlapWidth = Math.min(glyph.right, bounds.right) - Math.max(glyph.left, bounds.left);
+            var overlapHeight = Math.min(glyph.bottom, bounds.bottom) - Math.max(glyph.top, bounds.top);
+            if (overlapWidth > 2 && overlapHeight > 2) {
+              collisions.push({ kind: 'overlap', selector: selector, overlapWidthPx: roundPx(overlapWidth), overlapHeightPx: roundPx(overlapHeight) });
+            }
+          });
+          if (collisions.length) {
+            primaryLabelCollisions.push({ nodeId: node.getAttribute('data-node-id'), label: label.textContent, collisions: collisions });
+          }
+        });
+      }
       var stage = diagram && (diagram.querySelector(':scope > .diagram-stage') || svg);
       var legend = svg && svg.querySelector('[data-legend]');
       var navigationDock = diagram && diagram.querySelector('.diagram-nav');
@@ -1855,7 +1897,9 @@ export class ChromeVisualBrowser {
         readerLayout: document.documentElement.getAttribute('data-reader-layout') || null,
         readerOverflow: document.documentElement.getAttribute('data-reader-overflow') || null,
         readerFit: svg ? svg.getAttribute('data-reader-fit') : null,
-        diagramType: svg ? svg.getAttribute('data-diagram-type') : null,
+        diagramType: diagramType,
+        qualityProfile: qualityProfile,
+        primaryLabelCollisions: primaryLabelCollisions,
         documentScrollUnclipped: documentScrollUnclipped,
         readerWidth: reader ? reader.getBoundingClientRect().width : 0,
         diagramWidth: diagramWidth,
@@ -1962,15 +2006,18 @@ function observation({ width, height, theme, metrics }) {
   const minimumProjectedEdgeTextPx = metrics.minimumProjectedEdgeTextPx == null
     ? null
     : Number(metrics.minimumProjectedEdgeTextPx);
-  const readabilityOk = minimumProjectedNodeTextPx == null
+  const projectedReadabilityOk = minimumProjectedNodeTextPx == null
     || minimumProjectedNodeTextPx >= MIN_PROJECTED_NODE_TEXT_PX;
+  const { qualityProfile, primaryLabelCollisions = [] } = metrics;
+  const showcase = qualityProfile === 'showcase';
+  const readabilityOk = projectedReadabilityOk && (!showcase || primaryLabelCollisions.length === 0);
   const readerLayout = metrics.readerLayout || null;
   const readerOverflow = metrics.readerOverflow || null;
   const readerFit = metrics.readerFit || null;
   const verticalScrollAccepted = Boolean(
     overflowY
     && !overflowX
-    && readabilityOk
+    && projectedReadabilityOk
     && Number.isFinite(minimumProjectedNodeTextPx)
     && ((readerLayout === 'adaptive' && readerOverflow === 'authored' && (readerFit === 'intrinsic-height' || readerFit === 'width-first'))
       || (readerFit === 'authored-height' && metrics.diagramType === 'architecture'
@@ -2010,6 +2057,7 @@ function observation({ width, height, theme, metrics }) {
     readerOverflow,
     readerFit,
     ...(readerFit === 'authored-height' ? { diagramType: metrics.diagramType, documentScrollUnclipped: metrics.documentScrollUnclipped === true } : {}),
+    ...(showcase ? { diagramType: metrics.diagramType, qualityProfile, primaryLabelCollisions } : {}),
     ok: containmentOk,
     readerWidth: Number(metrics.readerWidth) || null,
     diagramWidth: Number(metrics.diagramWidth) || null,
@@ -2262,8 +2310,26 @@ function observationDiagnostics({ artifact, allObservations, readabilityObservat
       }));
     }
   }
+  for (const entry of allObservations) {
+    if (entry.qualityProfile !== 'showcase') continue;
+    for (const { nodeId, label, collisions } of entry.primaryLabelCollisions) {
+      const id = JSON.stringify(nodeId);
+      const edit = {
+        waterfall: `shorten the primary name of span ${id} so it clears the timing bar`,
+        erd: `widen entity ${id} or shorten its primary label`,
+        class: `widen type ${id} or shorten its primary label`,
+      }[entry.diagramType];
+      diagnostics.push(failureDiagnostic({
+        code: 'viewer/primary-label-collision',
+        message: `Primary label ${JSON.stringify(label)} spills past its card or overlaps a decoration or timing bar.`,
+        subject: { ...viewportSubject(artifact, entry), diagramType: entry.diagramType, nodeId },
+        evidence: { label, collisions },
+        supportedFixes: [`${edit}, deliver the updated source, and rerun ${command}`],
+      }));
+    }
+  }
   for (const entry of readabilityObservations) {
-    if (entry.readabilityOk) continue;
+    if (entry.minimumProjectedNodeTextPx == null || entry.minimumProjectedNodeTextPx >= entry.minimumRequiredNodeTextPx) continue;
     diagnostics.push(failureDiagnostic({
       code: 'viewer/projected-text-readability',
       message: `Projected ${entry.minimumProjectedNodeTextDetail || 'node'} text is below the readability floor at ${entry.width}x${entry.height}.`,
@@ -2673,13 +2739,16 @@ async function runBrowserEvidence({
     receipt.containment.viewports = inspectionViewports.map(({ width, height }) => (
       observations.get(screenshotKey(width, height, 'light'))
     ));
-    receipt.readability.viewports = receipt.containment.viewports.map((entry) => ({ ...entry }));
+    const readabilityObservations = receipt.containment.viewports;
     receipt.viewerChrome.viewports = receipt.containment.viewports.map((entry) => ({ ...entry }));
     receipt.captures.screenshots = outputs.screenshots.map((entry) => ({
       ...observations.get(screenshotKey(entry.width, entry.height, entry.theme)),
       file: path.basename(entry.path),
     }));
     const allObservations = [...observations.values()];
+    const darkCollisions = allObservations.filter(entry =>
+      entry.theme === 'dark' && entry.qualityProfile === 'showcase' && entry.primaryLabelCollisions?.length > 0);
+    receipt.readability.viewports = [...readabilityObservations, ...darkCollisions].map(entry => ({ ...entry }));
     receipt.themeStates.viewports = allObservations.map((entry) => ({
       width: entry.width,
       height: entry.height,
@@ -2694,7 +2763,7 @@ async function runBrowserEvidence({
     receipt.diagnostics = (explainer ? explainerObservationDiagnostics : observationDiagnostics)({
       artifact,
       allObservations,
-      readabilityObservations: receipt.readability.viewports, command,
+      readabilityObservations, command,
     });
     receipt.themeStates.status = themeStatePass ? 'pass' : 'fail';
     receipt.containment.status = containmentPass ? 'pass' : 'fail';

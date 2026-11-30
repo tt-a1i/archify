@@ -155,6 +155,54 @@ test('panel patch quality override validates every native child from frozen inpu
   const check=run(['check',output,'--json','--require-provenance']);assert.equal(check.status,0,check.stdout+check.stderr);
 });
 
+test('Showcase patch rejects malformed text in a retained external diagram', t => {
+  const dir = temp(t), doc = fixture();
+  const source = 'request.sequence.json', child = path.join(dir, source);
+  const spec = compileExplainerDiagram('sequence', ['actor api | API', 'actor db | DB', 'api | db | Read']);
+  spec.participants[0].label += '\uD800';
+  fs.writeFileSync(child, JSON.stringify(spec));
+  doc.panels[1].blocks.push({ id: 'request', type: 'diagram', diagramType: 'sequence', source });
+  const { artifact } = deliver(dir, doc, ['--quality', 'standard']);
+  const frozen = read(artifact);
+  const native = frozen.preparedDiagrams.diagrams.request;
+  assert.equal(native.spec.participants[0].label, 'API\uD800');
+  fs.unlinkSync(child);
+
+  // Model a page issued before Showcase checked source text. The rendered child
+  // must pass the current Showcase composition check to reach patch preparation.
+  native.html = native.html.replace('data-quality-profile="standard"', 'data-quality-profile="showcase"');
+  native.svg = native.svg.replace('data-quality-profile="standard"', 'data-quality-profile="showcase"');
+  native.sha256 = createHash('sha256').update(native.html).digest('hex');
+  native.bytes = Buffer.byteLength(native.html);
+  const preparedBundle = rebindPreparedBundle(frozen, { sourceText: frozen.sourceText, quality: 'showcase' });
+  const legacy = path.join(dir, 'legacy.html');
+  fs.writeFileSync(legacy, renderExplainer(preparedBundle.document, { ...preparedBundle, preparedBundle }));
+  assert.equal(read(legacy).quality, 'showcase');
+  const replacement = path.join(dir, 'replacement.json'), output = path.join(dir, 'patched.html');
+  fs.writeFileSync(output, 'last good output');
+  for (const [panelIndex, expectedPath, expectedInput] of [
+    [0, '/panels/1/blocks/1/source', path.join(dir, 'author.json')],
+    [1, '/blocks/1/source', replacement],
+  ]) {
+    const panel = structuredClone(doc.panels[panelIndex]);
+    panel.blocks[0].text = 'Only this prose changed.';
+    const replacementText = JSON.stringify(panel, null, 2);
+    fs.writeFileSync(replacement, replacementText);
+    const result = run(['patch', 'explainer', legacy, panel.id, replacement, output, '--quality', 'showcase', '--json']);
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    const issue = JSON.parse(result.stdout).diagnostics.find(entry => entry.evidence.native?.code === 'source/malformed-text');
+    assert.equal(issue?.subject.path, expectedPath, result.stdout);
+    assert.equal(issue.subject.input, expectedInput);
+    assert.equal(issue.evidence.native.subject.path, '/participants/0/label');
+    assert.equal(issue.evidence.native.evidence.codeUnit, 'U+D800');
+    const expectedLine = panelIndex === 1
+      ? replacementText.split('\n').findIndex(line => line.includes('"source":')) + 1
+      : frozen.sourceMap[expectedPath].line;
+    assert.equal(issue.subject.line, expectedLine);
+    assert.equal(fs.readFileSync(output, 'utf8'), 'last good output');
+  }
+});
+
 test('change marks on a retained external diagram report the replacement block', async t => {
   const dir = temp(t), doc = fixture(), source = 'tree.json';
   const spec = compileExplainerDiagram('tree', ['root | Root']);

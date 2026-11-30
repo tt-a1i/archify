@@ -1,10 +1,11 @@
 import { explainer as validateGenerated } from '../renderers/shared/generated-validators.mjs';
+import { malformedTextDiagnostics } from '../renderers/shared/engineering-profiles.mjs';
 import { validateSchema } from '../renderers/shared/validator.mjs';
 import { parseInline } from './inline.mjs';
 import { lintExplainerWriting } from './writing.mjs';
 import { parseExplainerDiff } from './diff.mjs';
 import { compileExplainerChart } from './charts.mjs';
-import { inlineDiagramDiagnostic } from './diagrams.mjs';
+import { inlineDiagramDiagnostic, shorthandLineFor } from './diagrams.mjs';
 
 const ID = /^[A-Za-z][A-Za-z0-9_-]*$/;
 const READER_IDS = new Set(['board','diagram-dialog','diagram-dialog-title','toast']);
@@ -15,7 +16,7 @@ const at = (document,pointer) => pointer.split('/').slice(1).reduce((value,key)=
 /** Structural and semantic author validation; resource preparation owns byte and Git verification.
  * Deferred references into external native files are checked after prepareExplainerDiagrams.
  */
-export function validateExplainer(document, {sourceMap = {}, inputPath, writingMode = 'warn', diagramOrigins} = {}) {
+export function validateExplainer(document, {sourceMap = {}, inputPath, writingMode = 'warn', diagramOrigins, quality} = {}) {
   const diagnostics = [], entries = [];
   function location(pointer,component,panelId,{sourceMap:map=sourceMap,sourcePath:input=inputPath}={}) {
     let key=pointer, value;
@@ -25,6 +26,24 @@ export function validateExplainer(document, {sourceMap = {}, inputPath, writingM
   function fail(code,pointer,component,reason,example,panelId) {
     diagnostics.push({code:`explainer/${code}`,severity:'error',message:reason,subject:location(pointer,component,panelId),
       evidence:{reason,example},supportedFixes:[`Use a valid form, for example: ${example}`]});
+  }
+  if ((quality || document?.meta?.quality_profile) === 'showcase') {
+    const malformed = malformedTextDiagnostics(document, 'explainer/malformed-text', pointer => {
+      const panelPath = pointer.match(/^\/panels\/\d+/u)?.[0];
+      const blockPath = pointer.match(/^\/panels\/\d+\/blocks\/\d+/u)?.[0];
+      const component = blockPath ? at(document, blockPath)?.type || 'block'
+        : panelPath ? 'panel' : pointer.startsWith('/answer/') ? 'answer' : pointer.startsWith('/sources/') ? 'source' : 'document';
+      return location(pointer, component, panelPath ? at(document, panelPath)?.id : undefined);
+    }).map(entry => {
+      const match = entry.subject.path.match(/^(\/panels\/\d+\/blocks\/\d+)\/spec(\/.*)$/u);
+      if (!match) return entry;
+      const [, blockPath, nativePath] = match;
+      const line = shorthandLineFor(at(document, blockPath)?.spec, nativePath);
+      if (line === undefined) return entry;
+      return { ...entry, subject: { ...location(blockPath, entry.subject.component, entry.subject.panelId), line, column: 1 },
+        supportedFixes: [`Edit the diagram shorthand on line ${line} to remove or replace the malformed character, then rerun validation.`] };
+    });
+    if (malformed.length) return { ok: false, diagnostics: malformed };
   }
   if(!validateGenerated(document)) {
     const seen=new Set();

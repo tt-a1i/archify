@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { verifyShowcaseSceneArtifacts } from '../scripts/build-readme-showcase.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
@@ -188,6 +189,20 @@ test('README motion proof is compact, looping, and backed by current gallery art
     assert.equal(scene.artifactSha256, sha256(artifact), `${scene.id}: source artifact drift; rebuild README showcase`);
     assert.match(scene.receipt, /9\/9 checks/);
   }
+});
+
+test('showcase preflight verifies checked-in scenes and rejects invalid artifacts or receipt counts', t => {
+  const { scenes } = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
+  assert.doesNotThrow(() => verifyShowcaseSceneArtifacts(scenes));
+  assert.throws(() => verifyShowcaseSceneArtifacts([{ ...scenes[0], receipt: '12 nodes · 8/9 checks' }]),
+    /signal-flow: .*receipt declares 8\/9 checks, but the artifact has 9\/9 checks/);
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-showcase-preflight-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const artifact = 'scene.html';
+  fs.writeFileSync(path.join(root, artifact), '<!doctype html><title>Capture error</title>');
+  assert.throws(() => verifyShowcaseSceneArtifacts([{ ...scenes[0], artifact }], root),
+    /signal-flow: artifact check failed for scene\.html \(0\/1 checks; failed: single_svg\)/);
 });
 
 test('Windows command lookup and ffmpeg launch keep their boundary diagnostics', async () => {

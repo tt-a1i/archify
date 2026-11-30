@@ -6,7 +6,7 @@ import { applyTemplate, renderCards, esc } from './utils.mjs';
 import { validateSchema } from './validator.mjs';
 import { verifyRepositoryEvidence } from './repository-evidence.mjs';
 import { installRendererDiagnosticBoundary, throwDiagnosticError, throwDiagnosticProblems, recordDiagnostic } from './diagnostics.mjs';
-import { validateEngineeringProfile } from './engineering-profiles.mjs';
+import { validateEngineeringProfile, validateShowcaseSourceText } from './engineering-profiles.mjs';
 import {
   resolveOutputPath,
   validateAuthoredOutputPath,
@@ -77,6 +77,7 @@ export function loadDiagram({ rendererDir, diagramType, defaultExample, argv = p
       supportedFixes: ['repair the JSON syntax and run validation again'],
     }]);
   }
+  validateShowcaseSourceText(diagramType, diagram);
   const authoredOutput = diagram?.meta?.output;
   if (authoredOutput !== undefined) validateAuthoredOutputPath(authoredOutput);
   validateSchema(diagramType, diagram);

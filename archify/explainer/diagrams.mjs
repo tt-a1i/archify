@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { validateSchema } from '../renderers/shared/validator.mjs';
+import { malformedTextDiagnostics } from '../renderers/shared/engineering-profiles.mjs';
 import { textUnits, SEMANTIC_SIGIL_FOOTPRINT } from '../renderers/shared/utils.mjs';
 import { minimumNodeTextWidth } from '../renderers/shared/text-fit.mjs';
 import { recordDiagnostic, throwDiagnosticError, withIsolatedDiagnosticRecording } from '../renderers/shared/diagnostics.mjs';
@@ -453,6 +454,17 @@ function shorthandFor(spec, serialized = JSON.stringify(spec)) {
   return entry?.source === serialized ? entry : undefined;
 }
 
+function shorthandRowLine(rowMap, nativePath) {
+  let rowPath = nativePath;
+  while (rowPath && !Object.hasOwn(rowMap, rowPath)) rowPath = rowPath.slice(0, rowPath.lastIndexOf('/'));
+  return rowMap[rowPath];
+}
+
+export function shorthandLineFor(spec, nativePath) {
+  const shorthand = shorthandFor(spec);
+  if (shorthand) return shorthandRowLine(shorthand.rowMap, nativePath) ?? shorthand.directiveLine;
+}
+
 function inlineSpecPointer(blockPointer, nativePath) {
   return `${blockPointer}/spec${nativePath && nativePath !== '/' ? nativePath : ''}`;
 }
@@ -640,9 +652,7 @@ function authoredDiagnostic(context, entry, reason) {
   } else if (context.shorthand) {
     const { rowMap, directiveLine, relative } = context.shorthand;
     const directive = subject({ ...context, line: directiveLine }, blockPointer, identity);
-    let rowPath = nativePath;
-    while (rowPath && !Object.hasOwn(rowMap, rowPath)) rowPath = rowPath.slice(0, rowPath.lastIndexOf('/'));
-    const rowLine = relative && context.sourceMap ? undefined : rowMap[rowPath];
+    const rowLine = relative && context.sourceMap ? undefined : shorthandRowLine(rowMap, nativePath);
     target = rowLine === undefined ? directive : subject({ ...context, sourceMap: undefined, line: rowLine + (context.lineOffset || 0) }, blockPointer, identity);
     supportedFixes = [`Edit the diagram shorthand on line ${target.line}, then render again.`,
       'Use an explicit source= or spec= native diagram to control coordinates and layout.'];
@@ -676,6 +686,12 @@ function authoredDiagnostic(context, entry, reason) {
   if (assembledPointer) evidence.assembledPath = assembledPointer + (evidence.origin ? '/source' : target.path.slice(blockPointer.length));
   return { code: `explainer/${reason}`, severity: entry.severity || 'error', message: entry.message,
     subject: target, evidence, supportedFixes: supportedFixes?.length ? supportedFixes : ['Repair the native diagnostic and render again.'] };
+}
+
+export function retainedDiagramTextDiagnostics(block, spec, context) {
+  const { diagramType, id } = block;
+  return malformedTextDiagnostics(spec, 'source/malformed-text', path => ({ diagramType, path }))
+    .map(entry => authoredDiagnostic({ ...context, diagramType, id, original: spec }, entry, 'diagram-render'));
 }
 
 function rethrowNative(error, context, reason) {
