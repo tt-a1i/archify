@@ -15,8 +15,9 @@ interface Props {
   imageAlt: string;
   schema: Record<string, unknown>;
   css: string;
+  ogType?: 'profile' | 'website';
 }
-const { lang, title, description, path, alternates, image, imageAlt, schema, css } = Astro.props;
+const { lang, title, description, path, alternates, image, imageAlt, schema, css, ogType = 'profile' } = Astro.props;
 const depth = path.split('/').length - 2;
 const rootBase = depth ? '../'.repeat(depth) : './';
 const absolute = (value: string) => new URL(value, canonicalOrigin).href;
@@ -35,7 +36,7 @@ const absolute = (value: string) => new URL(value, canonicalOrigin).href;
   <link rel="alternate" hreflang="zh-Hans" href={absolute(alternates.zh)} />
   <link rel="alternate" hreflang="x-default" href={absolute(alternates.en)} />
   <link rel="icon" href="assets/archify-mark.svg" type="image/svg+xml" />
-  <meta property="og:type" content="profile" />
+  <meta property="og:type" content={ogType} />
   <meta property="og:site_name" content="Archify" />
   <meta property="og:title" content={title} />
   <meta property="og:description" content={description} />
