@@ -126,7 +126,11 @@ node bin/archify.mjs code-analysis prepare /path/to/repo --out out/project-analy
 
 Use `--ir architecture.json` only for an existing relevant diagram or an explicit request to align authored architecture boundaries. Do not author JSON merely to unlock analysis. Each run handles one adapter and discloses other languages; select the adapter from source counts. Tool prerequisites and first-run installs affect preparation time, so report measured latency rather than a fixed speed promise.
 
-`prepare` shares extraction, rules, tasks and atomic output rotation with `serve`, then exits. The JSON receipt gives scoped counts, coverage, priority leads and `html` (`out/project-analysis/analysis/repo.analysis.html`); `diagram` is null without IR, otherwise names the untouched delivered diagram. Open the HTML directly: the workbench and Atlas are ready offline, with captured tasks, source excerpts, an architecture brief and manual-copy fallbacks.
+`prepare` shares extraction, rules, tasks and result publication with `serve`, then exits. The JSON receipt gives scoped counts, coverage, priority leads and `html` (`out/project-analysis/analysis/repo.analysis.html`); `diagram` is null without IR, otherwise names the untouched delivered diagram. Open the HTML directly: the workbench and Atlas are ready offline, with captured tasks, source excerpts, an architecture brief and manual-copy fallbacks.
+
+Report publication and workbench review saves share an output-directory lock. A retry clears a stopped writer's staging before publication when it can verify the writer is gone. Linux retries check the system boot and process namespace before interpreting a PID. They also check the process start time when the same PID is still visible and its identity can be compared.
+
+If the lock owner is active or cannot be verified, `analysis/output-busy` leaves the lock in place. An empty lock is also retained because another process may be creating its owner; a crash during that brief creation window can therefore require manual inspection before retrying. Use a separate `--out` for independently retried containers or machines, including when a retained lock predates this owner check. After `analysis/output-recovery-required`, keep the output, move plan, and backups together for recovery.
 
 Under **Recheck after edits**, copy the saved start command and run it on the generating machine. It preserves language, locale, config, baseline and optional IR/map. Without IR, opening the printed URL starts analysis and compares with the captured result; with IR, click Code Analysis. Later edits use **Re-analyze**. The report never runs a command automatically. Tasks remain captured snapshots until current source is verified.
 
@@ -141,12 +145,12 @@ After edits, the prominent comparison reports **no longer detected**, **new** an
 ## Verify a previous task after edits
 
 1. Open a finding's **Task preview and download**, then click **Download task JSON** before editing. Use the Markdown or copy action to hand the task to a developer or coding agent.
-2. Make the change, run the project's checks separately, and **Re-analyze** in the live workbench, or run `prepare` again with the same output directory. Keep the immediately previous capture; running analysis again rotates the pair.
+2. Make the change, run the project's checks separately, and **Re-analyze** in the live workbench, or run `prepare` again with the same output directory. Open the finding again in the updated report as needed.
 3. Under **Verify a previous task**, select the task JSON and preview the analysis observations. To record your project checks, download the checks template, enter short check names and their statuses (`passed`, `failed`, `skipped`, or `not-run`), then load it and preview again. **Download verification JSON** exports the combined receipt. The prepared HTML works offline; these files are read in the browser and never sent to the local service.
 
 The receipt distinguishes observed finding changes from checks reported by the user. It does not run tests, verify their execution, or prove a fix. New findings are counted for the captured scope, not attributed to the task. Limited comparisons, missing evidence and unchanged imported reports are marked inconclusive where applicable. Refresh external reports with their original tools and settings before re-analysis; different bytes alone still do not prove the tool ran against the captured source. Do not put commands, logs or secrets into check names.
 
-For the same flow headlessly, point `verify-change` at the `analysis/` directory from `prepare` or `serve`. It reads the adjacent `analysis.previous/` capture. Example from the package directory:
+For the same flow headlessly, point `verify-change` at the `analysis/` directory from `prepare` or `serve`. Both interfaces use the task’s original analysis capture. For working-tree analyses, reusing the output directory keeps up to six distinct earlier findings captures within a 4 MiB history budget; the adjacent `analysis.previous/` capture remains available only when repository ownership matches. PR analyses do not retain this history: verification can use the pinned merge base and, when the PR and pins match, the adjacent previous PR head. Captures with the same task identity share one slot, including when supplemental evidence bytes differ. Retained history is tied to the canonical local repository directory and its filesystem identity. Captures made in the first second after directory creation or without a usable filesystem identity remain unowned. Older outputs without ownership metadata cannot be automatically adopted: matching a saved command does not prove that the checkout at that path is unchanged. Their tasks need an independently verified earlier capture; prepare a new task if that evidence is unavailable. Earlier task JSON remains usable when its capture can be matched unambiguously. Newly exported tasks include `source.analysisSha256`; older strict task validators that do not know this optional field reject them. Current validation still accepts tasks without the field. If an older capture has rotated out, point verification at an output directory that still contains it. As with other analysis artifacts, retained findings can include local evidence. Keep the output directory local. Example from the package directory:
 
 ```sh
 node bin/archify.mjs code-analysis verify-change out/project-analysis/analysis --task task.json --checks-template > checks.json
@@ -155,6 +159,8 @@ node bin/archify.mjs code-analysis verify-change out/project-analysis/analysis -
 ```
 
 Omit `--checks` to record only analysis observations. Use the original task JSON: its ID must match the selected findings. Exit 0 means the receipt was produced (even if project checks failed or the comparison was inconclusive); exit 2 returns a JSON error on stdout with `status: "error"` and `diagnostics` instead of a receipt. `task --verify` remains a separate current-source evidence check.
+
+To inspect a saved, unowned working-tree baseline without automatically trusting it, pass `--unverified-baseline /path/to/old/findings.json` to `verify-change` together with the original task. Save the old file before subsequent runs rotate the adjacent output. The file must be a valid findings document no larger than 64 MiB, and the task must match its captured findings. The receipt always sets `analysis.comparable` to false, records `legacy-owner-unverified`, marks every selected outcome inconclusive and does not count new findings. The baseline is not added to trusted history. A matching path, task or saved command does not prove repository continuity; investigate the source separately. This option does not apply to pinned PR comparisons or the browser report.
 
 
 ## Review architecture drift between two commits
@@ -512,7 +518,7 @@ node bin/archify.mjs code-analysis check "/path/to/project" --baseline analysis-
 | --- | --- |
 | `--fail-on error\|warning\|info\|never` | Fail when an open finding reaches this level (default `warning`). |
 | `--baseline file` | Accepted findings do not fail the run unless their code changed. |
-| `--out dir` | Write `raw-facts`, `module-graph`, `findings`, `review` and `overview` JSON. The previous `findings.json` in that directory is compared with automatically. |
+| `--out dir` | Publish `raw-facts`, `module-graph`, `findings`, `review` and `overview` JSON together. The last complete run's `findings.json` in that directory is compared with automatically. |
 | `--compare findings.json` | Compare with a specific earlier run instead. |
 | `--new-only` | Fail only on findings that are new since the comparison, for gating pull requests. Without a previous run to compare with, every open finding counts as new, so a missing comparison artifact cannot pass the gate. |
 | `--update-baseline [--reason text]` | Write the baseline instead of checking. |
@@ -520,6 +526,43 @@ node bin/archify.mjs code-analysis check "/path/to/project" --baseline analysis-
 
 Exit codes: `0` passed, `1` the gate failed, `2` the analysis could not run (the diagnostic says why). A failing run without `--baseline` offers the command that records today's findings in `analysis-baseline.json`, for a first run or after a rule became stricter. If the baseline or drill-down command contains control characters, the summary points to the exact command in the `--json` receipt under `gate.adopt` or `investigation.drillDown`. The printed summary lists failing findings as `path:line` with their ids, the comparison counts, and stale baseline entries.
 
+
+### Keep the PR comparison fixed across retries
+
+An analysis that exits `1` can still publish its reports. A later run in
+the same output directory would use those reports for automatic comparison.
+Pass the original comparison file explicitly when retrying a PR gate.
+
+Record the base and head commits from the PR event. Check out their merge base
+in `BASE_TREE` and the recorded head in `HEAD_TREE`. Use the same
+`ARCHIFY_CLI` (path to `bin/archify.mjs`), `ANALYSIS_LANGUAGE`, and
+`ANALYSIS_CONFIG` (path to the shared configuration) for both commands.
+Put the output directories outside the checkouts.
+
+Generate the comparison report once for this pair of commits.
+
+```sh
+node "$ARCHIFY_CLI" code-analysis check "$BASE_TREE" \
+  --language "$ANALYSIS_LANGUAGE" --config "$ANALYSIS_CONFIG" \
+  --out "$BASE_OUT" --fail-on never --json
+```
+
+After this command exits `0`, save `BASE_OUT/findings.json` with the
+comparison's commit IDs and tool configuration. Each attempt restores that
+same file and uses a fresh `ATTEMPT_OUT`.
+
+```sh
+mkdir -p "$ATTEMPT_OUT" || exit 2
+node "$ARCHIFY_CLI" code-analysis check "$HEAD_TREE" \
+  --language "$ANALYSIS_LANGUAGE" --config "$ANALYSIS_CONFIG" \
+  --compare "$BASE_OUT/findings.json" --new-only --fail-on warning \
+  --out "$ATTEMPT_OUT" --json > "$ATTEMPT_OUT/receipt.json"
+```
+
+Keep the CLI exit status when the step ends. Save the attempt reports and
+receipt for exits `0` and `1`, including when findings block the gate.
+On exit `2`, save the error receipt. A missing or invalid file passed to
+`--compare` produces exit `2`.
 
 ## Config files
 

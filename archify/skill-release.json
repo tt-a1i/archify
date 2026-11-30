@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "skillId": "archify",
   "channel": "stable",
-  "version": "3.3.2",
+  "version": "3.3.3",
   "source": {
     "repository": "https://github.com/tt-a1i/archify"
   },
