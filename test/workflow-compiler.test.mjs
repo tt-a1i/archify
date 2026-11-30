@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { prepareDiagramBrandMarks } from '../archify/renderers/shared/brand-marks.mjs';
 import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
 import { withIsolatedDiagnosticRecording } from '../archify/renderers/shared/diagnostics.mjs';
-import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
+import { compileWorkflow, placeGroupCaptions } from '../archify/renderers/workflow/workflow-compiler.mjs';
 import { failedDiagnostic, renderedArrowheadMasks, showcase } from './helpers/showcase-validation.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -37,6 +37,7 @@ test('Workflow compiler warns on group caption occlusion using authored group an
       const group = workflow.groups[Number(subject.path.split('/')[2])];
       assert.equal(subject.group, group.id);
       assert.equal(subject.label, group.label);
+      assert.equal(evidence.caption.x, asciiGroupLabelTextRect(compiled.svg, group.label).x);
       assert.match(supportedFixes[0], /fromCol\/toCol/);
       return evidence.obscuringNodes.map(node => {
         assert.equal(node.id, workflow.nodes[Number(node.path.split('/')[2])].id);
@@ -1553,6 +1554,123 @@ test('readable-v2 contains a long single-rank group label in its frame and intri
   assert.ok(group.x >= outside.x + outside.width, 'single-rank group must not cover an unrelated rank');
   const labelBaseline = Number(result.svg.match(/<text\b[^>]*\by="([^"]+)"[^>]*>X{120}<\/text>/)?.[1]);
   assert.ok(labelBaseline <= nodeRect(result.svg, 'node').y - 4, 'group label must remain above its node');
+});
+
+test('automatic showcase Workflow separates group captions within their frames', () => {
+  const workflow = adjacentWorkflow({ fromCol: 0, frames: true });
+  const narrow = { ...workflow.groups[0], id: 'build', label: 'Build checks', toCol: 0 };
+  const wide = { ...workflow.groups[0], id: 'release', label: 'Release approval' };
+  workflow.groups = [wide, narrow];
+
+  const automatic = compileSuccessfully(workflow, 'showcase');
+  const first = asciiGroupLabelTextRect(automatic.svg, narrow.label);
+  const second = asciiGroupLabelTextRect(automatic.svg, wide.label);
+  assert.ok(second.x >= first.x + first.width + 4);
+  const outer = groupFrameRect(automatic.svg, 1);
+  assert.ok(second.x + second.width <= outer.x + outer.width - 10);
+  assert.deepEqual(workflow.groups, [wide, narrow]);
+  assert.equal(compileSuccessfully({ ...workflow, groups: [narrow, wide] }, 'showcase').svg, automatic.svg);
+
+  const standard = compileSuccessfully(workflow, 'standard');
+  const fixed = compileSuccessfully({
+    ...workflow, meta: { ...workflow.meta, viewBox: automatic.receipt.viewBox },
+  }, 'showcase');
+  const marked = compileSuccessfully({
+    ...workflow, groups: [{ ...wide, change: 'added' }, narrow],
+  }, 'showcase');
+  const anchored = compileSuccessfully({
+    ...workflow, edges: [{ ...workflow.edges[0], label: 'Check', labelDx: 0 }],
+  }, 'showcase');
+  for (const control of [standard, fixed, marked, anchored]) {
+    assert.equal(asciiGroupLabelTextRect(control.svg, narrow.label).x, groupFrameRect(control.svg).x + 10);
+    assert.equal(asciiGroupLabelTextRect(control.svg, wide.label).x, groupFrameRect(control.svg, 1).x + 10);
+  }
+
+  const crowded = { ...wide, id: 'review', label: 'Security review' };
+  const result = compileWorkflow({ workflow: { ...workflow, groups: [narrow, wide, crowded] }, qualityProfile: 'showcase' });
+  assert.ok(result.ok);
+  for (const group of [narrow, wide, crowded]) {
+    assert.equal(asciiGroupLabelTextRect(result.svg, group.label).x, first.x);
+  }
+});
+
+test('automatic showcase Workflow fits a narrow nested caption before the outer caption', () => {
+  const workflow = adjacentWorkflow({ fromCol: 0 });
+  const outer = { id: 'outer', label: 'A wide group covering the whole delivery flow', lane: 'main', fromCol: 0, toCol: 5 };
+  const inner = { id: 'inner', label: 'Review', lane: 'main', fromCol: 1, toCol: 1 };
+  workflow.groups = [outer, inner];
+  const { svg } = compileSuccessfully(workflow, 'showcase');
+  const outerCaption = asciiGroupLabelTextRect(svg, outer.label);
+  const innerCaption = asciiGroupLabelTextRect(svg, inner.label);
+  assert.equal(outerCaption.y, innerCaption.y);
+  assert.ok(outerCaption.x >= innerCaption.x + innerCaption.width + 4);
+  for (const [index, caption] of [outerCaption, innerCaption].entries()) {
+    const frame = groupFrameRect(svg, index);
+    assert.ok(caption.x >= frame.x + 10);
+    assert.ok(caption.x + caption.width <= frame.x + frame.width - 10);
+  }
+  assert.equal(compileSuccessfully({ ...workflow, groups: [inner, outer] }, 'showcase').svg, svg);
+});
+
+test('invalid group spans cannot block placement for valid peer groups', () => {
+  const workflow = adjacentWorkflow({ fromCol: 0, frames: true });
+  const narrow = { ...workflow.groups[0], id: 'narrow', label: 'Build checks', toCol: 0 };
+  const wide = { ...workflow.groups[0], id: 'wide', label: 'Release approval' };
+  const invalid = { ...wide, id: 'invalid', fromCol: 2, toCol: 1 };
+  const colXs = [94, 218, 342, 466, 590, 714];
+  const placed = placeGroupCaptions({ ...workflow, groups: [narrow, wide] }, colXs);
+  assert.ok(placed.has(wide));
+  assert.deepEqual(placeGroupCaptions({ ...workflow, groups: [narrow, invalid, wide] }, colXs), placed);
+});
+
+test('nested caption search minimizes displacement and large lanes can use deadline order', () => {
+  const colXs = [94, 218, 342, 466, 590, 714];
+  const group = (id, fromCol, toCol, label) => ({ id, lane: 'main', fromCol, toCol, label });
+  const outer = group('outer', 0, 5, 'X'.repeat(44));
+  const wide = group('wide', 0, 2, 'Before');
+  const inner = group('inner', 1, 1, 'Review');
+  const groups = [outer, wide, inner];
+  // Deadline order moves the wide caption too. Only the outer caption needs to move.
+  assert.deepEqual(placeGroupCaptions({ nodes: [], groups }, colXs), new Map([[outer, 216]]));
+
+  const later = Array.from({ length: 6 }, (_, index) => group(`later-${index}`, 4, 5, 'X'));
+  const many = [...groups, ...later];
+  const placements = placeGroupCaptions({ nodes: [], groups: many }, colXs);
+  const boxes = many.map(group => ({
+    x: placements.get(group) ?? colXs[group.fromCol] - 40,
+    width: group.label.length * 5.6,
+    right: colXs[group.toCol] + 40,
+  })).sort((a, b) => a.x - b.x);
+  for (const [index, box] of boxes.entries()) {
+    assert.ok(box.x + box.width <= box.right);
+    if (index > 0) assert.ok(box.x >= boxes[index - 1].x + boxes[index - 1].width + 4);
+  }
+});
+
+test('automatic group caption packing respects authored Workflow endpoint sides', () => {
+  const workflow = adjacentWorkflow({ fromCol: 0 });
+  workflow.lanes.unshift({ id: 'upstream', label: 'Upstream' });
+  workflow.nodes.push({ id: 'upstream', type: 'backend', label: 'Upstream', col: 1, lane: 'upstream' });
+  workflow.groups = [
+    { id: 'build', label: 'Build checks', lane: 'main', fromCol: 0, toCol: 0 },
+    { id: 'release', label: 'Release approval owner', lane: 'main', fromCol: 0, toCol: 2 },
+  ];
+  const connection = { id: 'down', from: 'upstream', to: 'b' };
+  workflow.edges = [connection];
+  const automatic = compileSuccessfully(workflow, 'showcase');
+  const captions = ({ svg }) => workflow.groups.map(({ label }) => asciiGroupLabelTextRect(svg, label));
+  const [build, release] = captions(automatic);
+  assert.ok(release.x >= build.x + build.width + 4);
+  const points = edgePoints(automatic.svg, 'down');
+  for (const [index, point] of points.slice(1).entries()) {
+    assert.equal(orthogonalSegmentIntersectsRect(points[index], point, release), false);
+  }
+
+  workflow.edges = [{ ...connection, fromSide: 'bottom', toSide: 'top' }];
+  const pinned = compileSuccessfully(workflow, 'showcase');
+  const [, pinnedRelease] = captions(pinned);
+  assert.equal(pinnedRelease.x, groupFrameRect(pinned.svg, 1).x + 10);
+  assert.equal(edgePoints(pinned.svg, 'down').at(-1)[1], nodeRect(pinned.svg, 'b').y);
 });
 
 test('readable-v2 group frames contain custom-width member rectangles on every side', () => {

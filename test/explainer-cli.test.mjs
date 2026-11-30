@@ -74,6 +74,174 @@ test('explainer rejects layout receipts before reading input or creating tempora
   ]);
 });
 
+test('verified Workflow rename replays from native, inline, and external receipts', t => {
+  const dir = temporary(t);
+  const document = fixture();
+  const spec = {
+    schema_version: 2, diagram_type: 'workflow',
+    meta: { title: 'Release workflow', output: 'workflow.html' },
+    lanes: [{ id: 'team', label: 'Delivery' }, { id: 'team', label: 'Archive' }],
+    nodes: [{ id: 'build', label: 'Build', type: 'backend', lane: 'team', col: 0 }],
+    edges: [],
+  };
+  document.panels[0].blocks.push({ id: 'workflow', type: 'diagram', diagramType: 'workflow', spec });
+
+  const nativeInput = path.join(dir, 'release.workflow.json');
+  fs.writeFileSync(nativeInput, JSON.stringify(spec));
+  const native = run(['validate', 'workflow', nativeInput, '--json']);
+  assert.equal(native.status, 1, native.stdout + native.stderr);
+  const [nativeIssue] = JSON.parse(native.stdout).diagnostics;
+  assert.equal(nativeIssue.code, 'workflow/duplicate-lane-id');
+  const bundle = nativeIssue.evidence.verifiedRepair;
+  assert.deepEqual(bundle, {
+    kind: 'source-confirmed-duplicate-id-rename', scope: 'complete-workflow-compile',
+    changes: [{ op: 'replace', path: '/lanes/1/id', value: 'team-2' }],
+  });
+  const repairedNativeSpec = structuredClone(spec);
+  applyRepairChanges(repairedNativeSpec, bundle.changes);
+  const repairedInput = path.join(dir, 'repaired.workflow.json');
+  fs.writeFileSync(repairedInput, JSON.stringify(repairedNativeSpec));
+  const repairedNative = run(['validate', 'workflow', repairedInput, '--json']);
+  assert.equal(repairedNative.status, 0, repairedNative.stdout + repairedNative.stderr);
+
+  const check = run(['validate', 'explainer', write(dir, document), '--json']);
+  assert.equal(check.status, 1, check.stdout + check.stderr);
+  const [issue] = JSON.parse(check.stdout).diagnostics.filter(entry => entry.evidence?.native?.code === 'workflow/duplicate-lane-id');
+  assert.equal(issue.subject.path, '/panels/0/blocks/1/spec/lanes/1/id');
+  assert.deepEqual(issue.evidence.verifiedRepair, {
+    ...bundle, changes: [{ ...bundle.changes[0], path: issue.subject.path }],
+  });
+  assert.deepEqual(issue.supportedFixes, [
+    `If the first declaration should keep the ID and its references, apply these edits together: set ${issue.subject.path} to "team-2".`,
+  ]);
+  assert.equal(issue.evidence.native.evidence.verifiedRepair, undefined);
+  assert.deepEqual(issue.evidence.native.supportedFixes, []);
+
+  const repairedInline = structuredClone(document);
+  applyRepairChanges(repairedInline, issue.evidence.verifiedRepair.changes);
+  const repaired = run(['validate', 'explainer', write(dir, repairedInline), '--json']);
+  assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
+
+  const block = document.panels[0].blocks[1];
+  delete block.spec;
+  block.source = path.basename(nativeInput);
+  const external = run(['validate', 'explainer', write(dir, document), '--json']);
+  assert.equal(external.status, 1, external.stdout + external.stderr);
+  const [externalIssue] = JSON.parse(external.stdout).diagnostics;
+  assert.equal(externalIssue.subject.input, nativeInput);
+  assert.equal(externalIssue.subject.path, '/lanes/1/id');
+  assert.deepEqual(externalIssue.evidence.verifiedRepair, bundle);
+  assert.deepEqual(externalIssue.supportedFixes, nativeIssue.supportedFixes);
+  const externalSpec = JSON.parse(fs.readFileSync(nativeInput, 'utf8'));
+  applyRepairChanges(externalSpec, externalIssue.evidence.verifiedRepair.changes);
+  fs.writeFileSync(nativeInput, JSON.stringify(externalSpec));
+  const repairedExternal = run(['validate', 'explainer', write(dir, document), '--json']);
+  assert.equal(repairedExternal.status, 0, repairedExternal.stdout + repairedExternal.stderr);
+
+  const danglingLane = {
+    ...spec, groups: [{ id: 'group', label: 'Group', lane: 'team-2', fromCol: 0, toCol: 0 }],
+  };
+  fs.writeFileSync(nativeInput, JSON.stringify(danglingLane));
+  const unresolvedGroup = run(['validate', 'workflow', nativeInput, '--json']);
+  assert.equal(unresolvedGroup.status, 1, unresolvedGroup.stdout + unresolvedGroup.stderr);
+  const [groupIssue] = JSON.parse(unresolvedGroup.stdout).diagnostics;
+  assert.equal(groupIssue.code, 'workflow/duplicate-lane-id');
+  assert.deepEqual(groupIssue.supportedFixes, []);
+  assert.equal(groupIssue.evidence.verifiedRepair, undefined);
+
+  externalSpec.nodes[0].col = 2;
+  externalSpec.nodes.push({ ...externalSpec.nodes[0], col: 0 });
+  fs.writeFileSync(nativeInput, JSON.stringify(externalSpec));
+  const duplicatedNode = run(['validate', 'workflow', nativeInput, '--json']);
+  assert.equal(duplicatedNode.status, 1, duplicatedNode.stdout + duplicatedNode.stderr);
+  const [nodeIssue] = JSON.parse(duplicatedNode.stdout).diagnostics;
+  assert.equal(nodeIssue.code, 'workflow/duplicate-node-id');
+  assert.deepEqual(nodeIssue.evidence.verifiedRepair, {
+    ...bundle, changes: [{ op: 'replace', path: '/nodes/1/id', value: 'build-2' }],
+  });
+  const repairedNodeSpec = structuredClone(externalSpec);
+  applyRepairChanges(repairedNodeSpec, nodeIssue.evidence.verifiedRepair.changes);
+  fs.writeFileSync(repairedInput, JSON.stringify(repairedNodeSpec));
+  const repairedNode = run(['validate', 'workflow', repairedInput, '--json']);
+  assert.equal(repairedNode.status, 0, repairedNode.stdout + repairedNode.stderr);
+
+  externalSpec.nodes.push({ id: 'publish', label: 'Publish', type: 'backend', lane: 'team', col: 4 });
+  externalSpec.edges = [{ from: 'build-2', to: 'publish' }];
+  fs.writeFileSync(nativeInput, JSON.stringify(externalSpec));
+  const unresolvedEdge = run(['validate', 'workflow', nativeInput, '--json']);
+  assert.equal(unresolvedEdge.status, 1, unresolvedEdge.stdout + unresolvedEdge.stderr);
+  const [unresolvedIssue] = JSON.parse(unresolvedEdge.stdout).diagnostics;
+  assert.equal(unresolvedIssue.code, 'workflow/duplicate-node-id');
+  assert.equal(unresolvedIssue.evidence.verifiedRepair, undefined);
+  assert.deepEqual(unresolvedIssue.supportedFixes, []);
+
+  externalSpec.edges = [];
+  externalSpec.lanes.push({ ...externalSpec.lanes[0], label: 'Another delivery lane' });
+  fs.writeFileSync(nativeInput, JSON.stringify(externalSpec));
+  const multipleDuplicates = run(['validate', 'explainer', write(dir, document), '--json']);
+  assert.equal(multipleDuplicates.status, 1, multipleDuplicates.stdout + multipleDuplicates.stderr);
+  const [unverified] = JSON.parse(multipleDuplicates.stdout).diagnostics;
+  assert.equal(unverified.evidence.native.code, 'workflow/duplicate-lane-id');
+  assert.equal(unverified.evidence.verifiedRepair, undefined);
+});
+
+test('Explainer withholds a duplicate Workflow node rename that would capture an authored target', t => {
+  const dir = temporary(t);
+  const spec = {
+    schema_version: 2, diagram_type: 'workflow',
+    meta: { title: 'Build workflow', output: 'workflow.html' },
+    lanes: [{ id: 'team', label: 'Delivery' }],
+    nodes: [
+      { id: 'build', label: 'Build once', type: 'backend', lane: 'team', col: 0 },
+      { id: 'build', label: 'Build again', type: 'backend', lane: 'team', col: 2 },
+    ],
+    edges: [],
+  };
+  const source = 'release.workflow.json';
+  fs.writeFileSync(path.join(dir, source), JSON.stringify(spec));
+  const step = target => ({
+    id: 'step-list', type: 'steps', items: [{ id: 'step', text: 'Inspect the build.', target }],
+  });
+  const target = node => ({ diagram: 'workflow', node });
+  for (const [name, diagramInput, reference] of [
+    ['inline step', { spec }, step(target('build-2'))],
+    ['external step', { source }, step(target('build-2'))],
+    ['external step route', { source }, step({ diagram: 'workflow', route: ['build', 'build-2'] })],
+    ['external step edges', { source }, step({ diagram: 'workflow', edges: ['build-2'] })],
+    ['external prose focus', { source }, { id: 'link', type: 'prose', text: 'Inspect [the build](node:workflow.build-2).' }],
+    ['external prose route', { source }, { id: 'link', type: 'prose', text: 'Inspect [the route](route:workflow.build~build-2).' }],
+  ]) {
+    const document = fixture();
+    document.panels[0].blocks.push({ id: 'workflow', type: 'diagram', diagramType: 'workflow', ...diagramInput }, reference);
+    const check = run(['validate', 'explainer', write(dir, document), '--json']);
+    assert.equal(check.status, 1, check.stdout + check.stderr);
+    const { diagnostics } = JSON.parse(check.stdout);
+    if (diagramInput.spec) {
+      assert.ok(diagnostics.some(issue => issue.code === 'explainer/diagram-node'), name);
+    } else {
+      assert.ok(diagnostics.some(issue => issue.evidence?.native?.code === 'workflow/duplicate-node-id'), name);
+    }
+    for (const issue of diagnostics) {
+      assert.equal(issue.evidence?.verifiedRepair, undefined, name);
+      assert.equal(issue.evidence?.native?.evidence?.verifiedRepair, undefined, name);
+      assert.ok(!issue.supportedFixes.some(fix => fix.includes('build-2')), name);
+    }
+  }
+  const aliased = fixture();
+  aliased.panels[0].blocks.push(
+    { id: 'workflow', type: 'diagram', diagramType: 'workflow', source },
+    { id: 'same-workflow', type: 'diagram', diagramType: 'workflow', source },
+    step({ diagram: 'same-workflow', node: 'build-2' }),
+  );
+  const check = run(['validate', 'explainer', write(dir, aliased), '--json']);
+  assert.equal(check.status, 1, check.stdout + check.stderr);
+  const [first] = JSON.parse(check.stdout).diagnostics;
+  assert.equal(first.subject.diagram, 'workflow');
+  assert.equal(first.evidence.native.code, 'workflow/duplicate-node-id');
+  assert.equal(first.evidence.verifiedRepair, undefined);
+  assert.ok(!first.supportedFixes.some(fix => fix.includes('build-2')));
+});
+
 test('inline diagram repairs rebase the subject, bundle, and prose to the authored Explainer spec', async t => {
   const dir = temporary(t);
   const document = fixture();
@@ -798,13 +966,16 @@ test('explainer finalize persists failed child preparation and rebases width adv
   assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
 });
 
-test('inline width advice rebases only the edit operand and preserves quoted text', () => {
-  const spec = { meta: { viewBox: [640, 480] } };
-  const path = '/meta/viewBox';
-  const text = 'Grow /meta/viewBox width as described in "Grow /meta/viewBox" and `Grow /meta/viewBox`.';
-  for (const pointer of ['/panels/0/blocks/1', '/blocks/1']) {
-    const advice = inlineDiagramDiagnostic({ subject: { path }, supportedFixes: [text] }, pointer, spec);
-    assert.deepEqual(advice.supportedFixes, [text.replace(path, `${pointer}/spec${path}`)]);
+test('inline advice rebases only the edit operand and preserves quoted text', () => {
+  const spec = { meta: { viewBox: [640, 480] }, lanes: [{ id: 'a' }, { id: 'a' }] };
+  for (const [path, text] of [
+    ['/meta/viewBox', 'Grow /meta/viewBox width as described in "Grow /meta/viewBox" and `Grow /meta/viewBox`.'],
+    ['/lanes/1/id', 'rename /lanes/1/id to verified unique id "a-2"'],
+  ]) {
+    for (const pointer of ['/panels/0/blocks/1', '/blocks/1']) {
+      const advice = inlineDiagramDiagnostic({ subject: { path }, supportedFixes: [text] }, pointer, spec);
+      assert.deepEqual(advice.supportedFixes, [text.replace(path, `${pointer}/spec${path}`)]);
+    }
   }
 });
 

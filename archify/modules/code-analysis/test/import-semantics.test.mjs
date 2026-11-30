@@ -595,6 +595,43 @@ test('evaluate rejects changed dependency aggregates with identical metadata', (
   }
 });
 
+test('evaluate reconciles persisted module lines and excluded file counts with raw facts', t => {
+  const { graph, facts } = analyze(t, {
+    'app/main.py': 'import engine.core\n',
+    'app/setup.py': 'ready = True\n',
+    'engine/core.py': 'def run():\n    pass\n',
+    'tests/test_app.py': 'import app.main\n',
+    'empty.py': '',
+  });
+  assert.equal(graph.excluded.files, 1);
+  const index = graph.modules.findIndex(module => module.path === 'app');
+  assert.equal(graph.modules[index].loc, 2);
+  assert.equal(graph.modules.find(module => module.entry.includes('empty.py')).loc, 0);
+  const valid = evaluateGraph(graph, {}, facts);
+  for (const [issuePath, change] of [
+    ['/excluded/files', altered => { altered.excluded.files++; }],
+    [`/modules/${index}/loc`, altered => { altered.modules[index].loc += 100_000; }],
+  ]) {
+    const altered = structuredClone(graph);
+    change(altered);
+    assert.throws(() => evaluateGraph(altered, {}, facts), error => {
+      const [issue] = error.diagnostics;
+      assert.equal(issue.code, 'input/facts-incompatible');
+      assert.deepEqual(issue.evidence.errors.map(entry => entry.path), [issuePath]);
+      return true;
+    });
+  }
+  const reordered = structuredClone(graph);
+  reordered.modules.reverse();
+  assert.deepEqual(evaluateGraph(reordered, {}, facts).diagnostics, valid.diagnostics);
+
+  const legacy = structuredClone(graph);
+  delete legacy.fileModules;
+  legacy.modules[index].loc += 100_000;
+  legacy.excluded.files++;
+  assert.doesNotThrow(() => evaluateGraph(legacy, {}, facts));
+});
+
 test('Python generic function bounds retain deferred imports on 3.12+', (t) => {
   const { facts } = analyze(t, { 'a.py': 'def f[T: __import__(name)]():\n    pass\n' });
   const edge = facts.imports.find((e) => e.specifier === '<computed>');

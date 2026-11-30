@@ -11,6 +11,7 @@ import { minimumNodeTextWidth } from '../renderers/shared/text-fit.mjs';
 import { recordDiagnostic, throwDiagnosticError, withIsolatedDiagnosticRecording } from '../renderers/shared/diagnostics.mjs';
 import { createOwnedTempDirectory } from '../renderers/shared/owned-temp-directory.mjs';
 import { jointEditList } from '../renderers/shared/repair-text.mjs';
+import { parseInline } from './inline.mjs';
 
 const runFile = promisify(execFile);
 const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -486,7 +487,7 @@ function targetsSyntheticField(pointer, original, rendered) {
 
 // Consume quoted values before looking for native edit clauses so label text
 // cannot introduce another operand.
-const editTokens = /"(?:[^"\\]|\\.)*"|\x60[^\x60]*\x60|(^|, | and | or | to )((?:[Ss]et |[Rr]emove |Shorten |Grow )?)(\/(?:components|connections|boundaries|nodes|edges|flows|stages|participants|messages|segments|activations|notes|states|transitions|entities|relationships|types|lanes|events|spans|phases|mainPath|layout|meta|cards)(?:\/[^\s,;)"']*)?)(?=$|[\s,;).])/gu;
+const editTokens = /"(?:[^"\\]|\\.)*"|\x60[^\x60]*\x60|(^|, | and | or | to )((?:[Ss]et |[Rr]emove |rename |Shorten |Grow )?)(\/(?:components|connections|boundaries|nodes|edges|flows|stages|participants|messages|segments|activations|notes|states|transitions|entities|relationships|types|lanes|events|spans|phases|mainPath|layout|meta|cards)(?:\/[^\s,;)"']*)?)(?=$|[\s,;).])/gu;
 
 function rebaseEditOperands(fix, rebase, editable) {
   const conditional = /^[Ii]f /u.test(fix);
@@ -538,6 +539,7 @@ const presentationRepairConditions = {
   'source-confirmed-reference': /^If (?:confirmed by the source schema|confirmed by the source model|"(?:[^"\\]|\\.)*" is the intended parent in the source hierarchy|span "(?:[^"\\]|\\.)*" is the recorded parent in the trace|event "(?:[^"\\]|\\.)*" belongs to lane "(?:[^"\\]|\\.)*" in the source timeline), /u,
   'source-confirmed-supertype': /^If the source confirms that (?:this type implements the target interface|these same endpoints express extension), /u,
   'source-confirmed-main-path': /^If first-visit order is the intended happy path in the source, /u,
+  'source-confirmed-duplicate-id-rename': /^If the first declaration should keep the ID and its references, /u,
 };
 
 function explainerCardCondition(text) {
@@ -633,7 +635,8 @@ function authoredDiagnostic(context, entry, reason) {
   const identity = { diagramType: context.diagramType, diagram: context.id };
   const nativePath = entry.subject?.path || '/';
   const evidence = { reason, example: `Use a valid native ${context.diagramType || 'diagram'} JSON specification.`, native: entry };
-  const repairKind = entry.evidence?.verifiedRepair?.kind;
+  const repair = entry.evidence?.verifiedRepair;
+  const repairKind = repair?.kind;
   const presentationCard = ['dataflow', 'architecture', 'workflow', 'sequence', 'lifecycle'].includes(entry.subject?.diagramType);
   const presentationRepair = Object.hasOwn(presentationRepairConditions, repairKind)
     || (presentationCard && repairKind === 'optional-card-backed-label')
@@ -682,6 +685,11 @@ function authoredDiagnostic(context, entry, reason) {
     if (inline.verifiedRepairAt) evidence.verifiedRepairAt = inline.verifiedRepairAt;
     if (Number.isInteger(entry.evidence?.verifiedRepairIndex)) evidence.verifiedRepairIndex = entry.evidence.verifiedRepairIndex;
     supportedFixes = inline.supportedFixes;
+  }
+  if (repairKind === 'source-confirmed-duplicate-id-rename'
+    && repair.changes.some(({ value }) => context.referencedTargetIds?.().has(value))) {
+    delete evidence.verifiedRepair;
+    supportedFixes = supportedFixes?.filter(fix => !presentationRepairConditions[repairKind].test(fix));
   }
   const assembledPointer = context.blockContext?.assembledPointer || context.assembledPointer;
   if (assembledPointer) evidence.assembledPath = assembledPointer + (evidence.origin ? '/source' : target.path.slice(blockPointer.length));
@@ -824,9 +832,58 @@ function retryableLayoutFailure(result) {
     || !['file_readable', 'single_svg', 'finite_svg', 'svg_path_data'].includes(check.name));
 }
 
+// Use the same target traversal for validation and for checking repair side effects.
+export function visitExplainerDiagramTargets(document, onTarget) {
+  function visit(value, pointer, component) {
+    if (typeof value === 'string') {
+      for (const ref of parseInline(value).references) {
+        const target = ref.kind === 'node' ? { diagram: ref.diagram, node: ref.node }
+          : ref.kind === 'route' ? { diagram: ref.diagram, route: [ref.from, ref.to] } : null;
+        if (target) onTarget(target, pointer, value.slice(0, ref.offset));
+      }
+    } else if (Array.isArray(value)) {
+      value.forEach((entry, index) => visit(entry, `${pointer}/${index}`, component));
+    } else if (value && typeof value === 'object') {
+      for (const [key, entry] of Object.entries(value)) {
+        if (['spec', 'source', 'path', 'language', 'target', 'changes'].includes(key)
+          || (['diff', 'snippet'].includes(component) && key === 'text')) continue;
+        visit(entry, `${pointer}/${key}`, component);
+      }
+    }
+  }
+
+  function visitBlock(block, pointer) {
+    visit(block, pointer, block.type);
+    if (block.type === 'diagram') {
+      for (const key of ['nodeSources', 'nodeBlocks']) {
+        for (const node of Object.keys(block[key] || {})) {
+          const nodePointer = `${pointer}/${key}/${node}`;
+          onTarget({ diagram: block.id, node }, nodePointer, '', nodePointer, pointer);
+        }
+      }
+    }
+    if (block.type === 'steps') {
+      (block.items || []).forEach((item, index) => {
+        const itemPointer = `${pointer}/items/${index}`;
+        if (item.target) onTarget(item.target, `${itemPointer}/target`, '', itemPointer);
+      });
+    }
+  }
+
+  visit(document.meta?.title, '/meta/title', 'title');
+  visit(document.answer, '/answer', 'answer');
+  (document.panels || []).forEach((panel, index) => {
+    const pointer = `/panels/${index}`;
+    visit(panel.title, `${pointer}/title`, 'panel');
+    panel.blocks.forEach((block, blockIndex) => visitBlock(block, `${pointer}/blocks/${blockIndex}`));
+  });
+  (document.blocks || []).forEach((block, index) => visitBlock(block, `/blocks/${index}`));
+}
+
 /** Freeze native diagrams, validate, render, and check without a per-child browser gate. */
 export async function prepareExplainerDiagrams(document, {
   repoRoot, baseDir, quality = 'showcase', sourceMap, sourcePath, blockPointers, diagramOrigins, retainedDiagramSources,
+  targetDocument = document,
 } = {}) {
   const diagrams = Object.create(null), dependencies = [], blocks = [];
   for (const [panelIndex, panel] of (document.panels || []).entries()) {
@@ -836,6 +893,7 @@ export async function prepareExplainerDiagrams(document, {
   // explainer validation remains the parent pipeline's responsibility.
   for (const [blockIndex, block] of (document.blocks || []).entries()) if (block.type === 'diagram') blocks.push({ block, pointer: `/blocks/${blockIndex}` });
   const seenIds = new Set();
+  let targetIdsByDiagram;
   let deferred;
   for (let index = 0; index < blocks.length;) {
     let first;
@@ -902,10 +960,46 @@ export async function prepareExplainerDiagrams(document, {
   }
   return { diagrams, dependencies };
 
+  function referencedTargetIds(block) {
+    if (!targetIdsByDiagram) {
+      targetIdsByDiagram = new Map();
+      const reserve = ({ diagram, node, route = [], edges = [] }) => {
+        if (!targetIdsByDiagram.has(diagram)) targetIdsByDiagram.set(diagram, new Set());
+        const ids = targetIdsByDiagram.get(diagram);
+        if (node !== undefined) ids.add(node);
+        for (const id of route) ids.add(id);
+        for (const id of edges) ids.add(id);
+      };
+      visitExplainerDiagramTargets(targetDocument, reserve);
+      for (const source of targetDocument.sources || []) {
+        for (const ref of parseInline(source.title).references) {
+          if (ref.kind === 'node') reserve(ref);
+          if (ref.kind === 'route') reserve({ diagram: ref.diagram, route: [ref.from, ref.to] });
+        }
+      }
+      const diagrams = [...(targetDocument.blocks || []), ...(targetDocument.panels || []).flatMap(panel => panel.blocks)]
+        .filter(candidate => candidate.type === 'diagram');
+      const externalIds = new Map();
+      for (const { id, source, changes } of diagrams) {
+        if (changes) reserve({ diagram: id, edges: changes.map(change => change.target) });
+        if (source === undefined) continue;
+        if (!externalIds.has(source)) externalIds.set(source, new Set());
+        const references = externalIds.get(source);
+        for (const value of targetIdsByDiagram.get(id) || []) references.add(value);
+      }
+      // A JSON file may back more than one diagram block in the page.
+      for (const { id, source } of diagrams) {
+        if (externalIds.has(source)) targetIdsByDiagram.set(id, externalIds.get(source));
+      }
+    }
+    return targetIdsByDiagram.get(block.id) || new Set();
+  }
+
   function preflight(entry, seenIds) {
     const { block, pointer, panelId } = entry;
     const retained = retainedDiagramSources?.get(block.id);
-    const context = { pointer, panelId, sourceMap, sourcePath, id: block.id, diagramType: block.diagramType };
+    const context = { pointer, panelId, sourceMap, sourcePath, id: block.id, diagramType: block.diagramType,
+      referencedTargetIds: () => referencedTargetIds(block) };
     const blockContext = diagramInputContext(context, diagramOrigins?.get(pointer) || retained?.origin);
     const specContext = retained?.origin && !retained.origin.frozenPanel ? diagramInputContext(context, retained.origin) : blockContext;
     if (typeof block.id !== 'string' || !block.id || seenIds.has(block.id)) fail(blockContext, 'diagram-id', 'Diagram blocks need unique stable identities.', '{id:"request",type:"diagram",diagramType:"sequence",spec:{...}}');

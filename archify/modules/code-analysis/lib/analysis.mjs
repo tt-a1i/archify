@@ -139,7 +139,22 @@ export function validateFacts(graph, facts) {
   }
   if (graph.fileModules && Array.isArray(facts.files)) {
     const roles = new Set(graph.excluded.roles);
-    const files = new Set(facts.files.filter((f) => !roles.has(f.role)).map((f) => f.path));
+    const files = new Set();
+    const linesByModule = new Map();
+    for (const file of facts.files) {
+      if (roles.has(file.role)) continue;
+      files.add(file.path);
+      const id = graph.fileModules[file.path];
+      linesByModule.set(id, (linesByModule.get(id) ?? 0) + file.loc);
+    }
+    if (graph.excluded.files !== facts.files.length - files.size) {
+      errors.push({ path: '/excluded/files', message: 'must match excluded raw-facts files' });
+    }
+    graph.modules.forEach((module, index) => {
+      if ((linesByModule.get(module.id) ?? 0) !== module.loc) {
+        errors.push({ path: `/modules/${index}/loc`, message: 'must match raw-facts lines in owned files' });
+      }
+    });
     const ownership = Object.keys(graph.fileModules);
     // Reconcile dependency aggregates using the supplied, validated ownership map.
     // Evidence samples and ordering are deliberately not part of this comparison.

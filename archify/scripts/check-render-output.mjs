@@ -27,7 +27,7 @@ const DEFAULT_MAX_CROSSING_PAIR_CHECKS = 50_000;
 const DEFAULT_MAX_CROSSING_SEGMENT_PAIR_CHECKS = 3_000_000;
 
 const NON_FINITE_TOKEN = /\b(?:NaN|undefined|Infinity)\b/;
-const AUTOMATIC_CROSSOVER_UNDERLAY_TAG = /<path\b[^>]*\bdata-graph-role="automatic-crossover-underlay"[^>]*\/>/i;
+const RELATIONSHIP_CLASSES = new Set(['a-default', 'a-emphasis', 'a-security', 'a-dashed']);
 const HTML_VOID_ELEMENTS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
 const RAW_OR_RCDATA_TAGS = new Set(['style', 'xmp', 'iframe', 'noembed', 'noframes', 'noscript', 'textarea', 'title']);
 const SVG_HTML_INTEGRATION_POINTS = new Set(['foreignobject', 'desc', 'title']);
@@ -805,7 +805,7 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact } = {}
 
 function collectArrows(fragment, { useActualPoints, architecture, dataflow, inspectedPath }) {
   const arrows = [];
-  if (!fragment.includes('marker-end=')) return arrows;
+  if (!/marker-end/i.test(fragment)) return arrows;
   let index = 0;
   let pathIndex = 0;
   let previousTag = null;
@@ -822,16 +822,17 @@ function collectArrows(fragment, { useActualPoints, architecture, dataflow, insp
       && /^\s*$/.test(gap)
       && previousTag.name === 'path'
       && previousTag.underlayAttrs;
-    previousTag = {
-      name: name,
-      underlayAttrs: name === 'path' && AUTOMATIC_CROSSOVER_UNDERLAY_TAG.test(raw)
-        ? parseAttrs(raw)
-        : null,
-    };
+    const underlay = name === 'path' && raw.includes('automatic-crossover-underlay') && isSelfClosingTag(raw)
+      ? parseHtmlSvgAttrs(raw) : null;
+    previousTag = { name, underlayAttrs: underlay?.['data-graph-role'] === 'automatic-crossover-underlay' ? underlay : null };
     previousTagEnd = tagStart + raw.length;
-    if (!/\bclass="[^"]*\ba-(?:default|emphasis|security|dashed)\b/.test(raw)) continue;
-    if (!/\bmarker-end=/.test(raw)) continue;
-    const attrs = parseAttrs(raw);
+    if (!/marker-end/i.test(raw)) continue;
+    const attrs = parseHtmlSvgAttrs(raw);
+    if (!Object.hasOwn(attrs, 'marker-end')) continue;
+    const variant = decodeNumericReferences((attrs.class || '').replaceAll('&Tab;', '\t').replaceAll('&NewLine;', '\n'))
+      .split(/[ \t\r\n\f]+/)
+      .find(token => RELATIONSHIP_CLASSES.has(token));
+    if (!variant) continue;
     const strokeWidthPercentageBasis = Math.hypot(...viewport) / Math.SQRT2;
     const routeStrokeWidth = parseSvgLength(attrs['stroke-width'], strokeWidthPercentageBasis);
     const underlayStrokeWidth = parseSvgLength(precedingUnderlay?.['stroke-width'], strokeWidthPercentageBasis);
@@ -873,7 +874,7 @@ function collectArrows(fragment, { useActualPoints, architecture, dataflow, insp
       markerEnd: attrs['marker-end'],
       markerApproach: markerApproach(subpaths ? subpaths.at(-1)?.commands : segments),
       ...(attrs['data-er-ends'] ? { erMarkers: [attrs['marker-start'], attrs['marker-end']] } : {}),
-      variant: raw.match(/\ba-(default|emphasis|security|dashed)\b/)?.[1] || 'default',
+      variant: variant.slice(2),
       role: attrs['data-edge-role'],
       segments,
       ...(architecture ? { visiblePaths: subpaths ? subpaths.map(part => prepareCrossingPath(part.commands))

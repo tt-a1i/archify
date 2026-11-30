@@ -128,6 +128,79 @@ function passingBrowserCheck({ output, artifact, deliveryReceiptId, outDir }) {
   };
 }
 
+test('Explainer finalize rejects incomplete browser receipts without Chrome', async t => {
+  const directory = workspace(t);
+  const input = path.join(directory, 'explainer.json');
+  const output = path.join(directory, 'explainer.html');
+  const source = JSON.stringify({
+    schema_version: 1, diagram_type: 'explainer', meta: { id: 'page', title: 'Delivery checks' },
+    answer: { summary: 'Delivery uses evidence from four desktop viewports.' },
+    panels: [{ id: 'panel', title: 'Evidence', blocks: [{ id: 'prose', type: 'prose', text: 'Each viewport has its own report.' }] }],
+    sources: [],
+  });
+  fs.writeFileSync(input, source);
+  const delivery = passingDelivery({ input, output, source, type: 'explainer' });
+  const bound = { output, artifact: delivery.artifact, deliveryReceiptId: delivery.receiptId };
+  const checked = passingCheck(bound);
+  const browser = {
+    ...passingBrowserCheck({ ...bound, outDir: directory }),
+    family: 'explainer',
+    viewportPolicy: 'explainer-desktop-v1',
+  };
+  const themes = ['light', 'dark'];
+  const observations = [1280, 1440].flatMap(width => themes.map(theme => ({ width, theme, ok: true })));
+  const viewports = observations.map(entry => ({ ...entry, height: 900 }));
+  browser.containment.viewports = viewports;
+  browser.readability.viewports = viewports.map(entry => ({ ...entry, readabilityOk: true }));
+  browser.viewerChrome.viewports = viewports.map(entry => ({ ...entry, viewerChromeOk: true }));
+  browser.themeStates.viewports = viewports.map(({ theme, ...entry }) => ({
+    ...entry, requestedTheme: theme, resolvedTheme: theme,
+  }));
+  for (const name of ['commonQa', 'interactions', 'references']) {
+    browser[name] = { status: 'pass', observations: structuredClone(observations) };
+  }
+  browser.noJavaScript = { status: 'pass', observations: observations.map(row => ({
+    ...row, states: themes.map(theme => ({ theme, ok: true })),
+  })) };
+  browser.print = { status: 'pass', observations: [1280, 1440].map(width => ({ width, ok: true })) };
+
+  function replay(observed) {
+    const receipts = { deliver: delivery, check: checked, 'browser-check': observed };
+    return runFinalize({
+      cliPath: '/fake/archify.mjs', type: 'explainer', input, output, browserCheck: true, updateNotice: false,
+      runCommand: ({ stage }) => result(receipts[stage]),
+    });
+  }
+  const complete = await replay(browser);
+  assert.equal(complete.exitCode, 0, JSON.stringify(complete.receipt.diagnostics));
+  const reversed = structuredClone(browser);
+  for (const group of Object.values(reversed)) {
+    group?.viewports?.reverse();
+    group?.observations?.reverse();
+  }
+  assert.equal((await replay(reversed)).exitCode, 0);
+  for (const [name, tamper] of [
+    ['containment missing a viewport', b => { b.containment.viewports.pop(); }],
+    ['readability failed at one viewport', b => { b.readability.viewports[0].readabilityOk = false; }],
+    ['viewer chrome failed at one viewport', b => { b.viewerChrome.viewports[0].viewerChromeOk = false; }],
+    ['resolved theme differs from the requested theme', b => { b.themeStates.viewports[0].resolvedTheme = 'wrong'; }],
+    ['common QA missing a viewport', b => { b.commonQa.observations.pop(); }],
+    ['interactions repeats one viewport', b => { b.interactions.observations.fill(b.interactions.observations[0]); }],
+    ['references measured at one viewport', b => { b.references.observations.splice(1); }],
+    ['no-JavaScript states missing', b => { delete b.noJavaScript.observations[0].states; }],
+    ['no-JavaScript dark state failed', b => { b.noJavaScript.observations[0].states.find(state => state.theme === 'dark').ok = false; }],
+    ['print measured at only one width', b => { b.print.observations = b.print.observations.filter(row => row.width === 1280); }],
+    ['print included an out-of-policy width', b => { b.print.observations.push({ width: 1024, ok: true }); }],
+  ]) {
+    const altered = structuredClone(browser);
+    tamper(altered);
+    const { exitCode, receipt } = await replay(altered);
+    assert.equal(exitCode, 1, name);
+    assert.equal(receipt.stages['browser-check'].status, 'fail', name);
+    assert.equal(receipt.diagnostics[0]?.code, 'finalize/invalid-stage-receipt', name);
+  }
+});
+
 test('finalize reuses delivery validation, runs one build, and keeps full stage receipts out of its compact summary', async t => {
   const directory = workspace(t);
   const input = path.join(directory, 'diagram.json');

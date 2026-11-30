@@ -4,8 +4,7 @@ import { createHash } from 'node:crypto';
 import { parseExplainer } from './parse.mjs';
 import { validateExplainer } from './validate.mjs';
 import { resolveExplainerSources } from './sources.mjs';
-import { parseInline } from './inline.mjs';
-import { prepareExplainerDiagrams, validateExplainerDiagramTarget } from './diagrams.mjs';
+import { prepareExplainerDiagrams, validateExplainerDiagramTarget, visitExplainerDiagramTargets } from './diagrams.mjs';
 import { renderExplainer } from './render.mjs';
 import { checkExplainerHtml } from './check.mjs';
 import { throwDiagnosticError, withAsyncDiagnosticSuppression, withIsolatedDiagnosticRecording } from '../renderers/shared/diagnostics.mjs';
@@ -234,33 +233,8 @@ export function rebindPreparedBundle(bundle, parsed) {
 }
 
 export function validatePreparedTargets(document, diagrams, options = {}) {
-  const visit = (value, pointer, panelId, component) => {
-    if (typeof value === 'string') {
-      const location = options.sourceMap?.[pointer] || {};
-      const inline = parseInline(value, { line: location.line || 1, input: options.sourcePath, panelId, component });
-      for (const reference of inline.references) {
-        if (!['node','route'].includes(reference.kind)) continue;
-        const target = reference.kind === 'node' ? {diagram:reference.diagram,node:reference.node} : {diagram:reference.diagram,route:[reference.from,reference.to]};
-        const line = (location.line || 1) + (value.slice(0,reference.offset).match(/\n/g)?.length || 0);
-        validateExplainerDiagramTarget(diagrams,target,{...options,pointer,line});
-      }
-    } else if (Array.isArray(value)) value.forEach((entry,index)=>visit(entry,`${pointer}/${index}`,panelId,component));
-    else if (value && typeof value === 'object') for(const [key,entry] of Object.entries(value)) {
-      if (['spec','source','path','language','target','changes'].includes(key) || (['diff','snippet'].includes(component) && key==='text')) continue;
-      visit(entry,`${pointer}/${key}`,panelId,component);
-    }
-  };
-  visit(document.meta?.title,'/meta/title',undefined,'title');
-  visit(document.answer,'/answer',undefined,'answer');
-  document.panels.forEach((panel,index)=>{
-    visit(panel.title,`/panels/${index}/title`,panel.id,'panel');
-    panel.blocks.forEach((block,blockIndex)=>{
-      const pointer=`/panels/${index}/blocks/${blockIndex}`;
-      visit(block,pointer,panel.id,block.type);
-      if(block.type==='diagram')for(const key of ['nodeSources','nodeBlocks'])for(const node of Object.keys(block[key]||{}))validateExplainerDiagramTarget(diagrams,{diagram:block.id,node},{...options,pointer:`${pointer}/${key}/${node}`,line:options.sourceMap?.[`${pointer}/${key}/${node}`]?.line || options.sourceMap?.[pointer]?.line || 1});
-      if(block.type==='steps') block.items.forEach((item,itemIndex)=>{
-        if(item.target)validateExplainerDiagramTarget(diagrams,item.target,{...options,pointer:`${pointer}/items/${itemIndex}/target`,line:options.sourceMap?.[`${pointer}/items/${itemIndex}`]?.line || options.sourceMap?.[pointer]?.line || 1});
-      });
-    });
+  visitExplainerDiagramTargets(document, (target, pointer, prefix, linePointer = pointer, fallbackPointer) => {
+    const line = (options.sourceMap?.[linePointer]?.line || options.sourceMap?.[fallbackPointer]?.line || 1) + (prefix.match(/\n/g)?.length || 0);
+    validateExplainerDiagramTarget(diagrams, target, { ...options, pointer, line });
   });
 }

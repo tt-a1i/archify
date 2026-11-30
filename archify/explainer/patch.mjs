@@ -162,7 +162,8 @@ export async function preparePanelPatch({artifactPath,panelId,replacementPath,re
   // untouched panels. Frozen original specs keep this independent of old files.
   const diagramDocument=qualityChanged ? {...parsed.document,panels:parsed.document.panels.map(panel=>({...panel,blocks:panel.blocks.map(frozenDiagramInput)}))} : partial;
   const newDiagrams=await prepareExplainerDiagrams(diagramDocument,{...common,
-    blockPointers:qualityChanged ? undefined : blockPointers,diagramOrigins,retainedDiagramSources:reusedDiagramSources});
+    blockPointers:qualityChanged ? undefined : blockPointers,diagramOrigins,retainedDiagramSources:reusedDiagramSources,
+    targetDocument:parsed.document});
   if (selectedQuality === 'showcase') {
     const diagnostics = [];
     for (const [panelIndex, panel] of parsed.document.panels.entries()) {

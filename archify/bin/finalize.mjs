@@ -19,6 +19,7 @@ import {
 } from './visual-check.mjs';
 import { startDeliveryUpdateCheck } from './delivery-update.mjs';
 import { UPDATE_NOTICE_ENV, resolveUpdateNotice } from './update-notice.mjs';
+import { EXPLAINER_VIEWPORTS } from '../explainer/browser-check.mjs';
 import { declaredExplainerInputPaths } from '../explainer/prepare.mjs';
 
 export const FINALIZE_STAGES = Object.freeze(['validate', 'deliver', 'check', 'browser-check']);
@@ -153,15 +154,34 @@ function exactViewportCoverage(entries, viewports, predicate) {
 
 function validBrowserEvidence(receipt) {
   if (receipt.family === 'explainer') {
-    const viewports = [1280, 1440].flatMap(width => ['light', 'dark'].map(theme => ({ width, height: 900, theme })));
-    const groups = ['containment', 'readability', 'viewerChrome', 'themeStates'];
+    const widths = EXPLAINER_VIEWPORTS.map(({ width }) => width);
+    const themes = ['light', 'dark'];
+    const viewports = EXPLAINER_VIEWPORTS.flatMap(viewport => themes.map(theme => ({ ...viewport, theme })));
+    const viewportGroup = (name, predicate = () => true) => {
+      const group = receipt[name];
+      if (group?.status !== 'pass' || !Array.isArray(group.viewports)) return false;
+      const entries = group.viewports.map(entry => ({ ...entry, requestedTheme: entry?.requestedTheme || entry?.theme }));
+      return exactViewportCoverage(entries, viewports, (entry, expected) => entry.ok === true && predicate(entry, expected));
+    };
+    const themedObservations = (name, predicate = () => true) => {
+      const group = receipt[name];
+      const rows = group?.observations;
+      return group?.status === 'pass' && Array.isArray(rows) && rows.length === viewports.length
+        && viewports.every(({ width, theme }) => rows.some(row => row?.width === width && row.theme === theme
+          && row.ok === true && predicate(row)));
+    };
+    const print = receipt.print?.observations;
     return receipt.viewportPolicy === 'explainer-desktop-v1'
-      && groups.every(group => receipt[group]?.status === 'pass'
-        && exactViewportCoverage(receipt[group].viewports?.map(entry => ({ ...entry, requestedTheme: entry.requestedTheme || entry.theme })), viewports, (entry, expected) =>
-          entry.ok === true && (entry.requestedTheme || entry.theme) === expected.theme))
-      && ['commonQa', 'interactions', 'references', 'noJavaScript', 'print'].every(group =>
-        receipt[group]?.status === 'pass' && Array.isArray(receipt[group].observations) && receipt[group].observations.length > 0
-        && receipt[group].observations.every(entry => entry.ok === true));
+      && viewportGroup('containment')
+      && viewportGroup('readability', entry => entry.readabilityOk === true)
+      && viewportGroup('viewerChrome', entry => entry.viewerChromeOk === true)
+      && viewportGroup('themeStates', (entry, expected) => entry.resolvedTheme === expected.theme)
+      && ['commonQa', 'interactions', 'references'].every(name => themedObservations(name))
+      && themedObservations('noJavaScript', ({ states }) => Array.isArray(states) && states.length === themes.length
+        && themes.every(theme => states.some(state => state?.theme === theme && state.ok === true)))
+      && receipt.print?.status === 'pass' && Array.isArray(print)
+      && print.every(row => row?.ok === true && widths.includes(row.width))
+      && widths.every(width => print.some(row => row.width === width));
   }
   return exactViewportCoverage(receipt.containment?.viewports, VISUAL_CHECK_VIEWPORTS, (entry) => (
     entry.theme === 'light' && entry.ok === true

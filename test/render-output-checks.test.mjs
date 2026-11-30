@@ -318,6 +318,39 @@ test('render output check: rejects two-point diagonal arrows', () => {
   assert.match(check.details[0], /path 1/);
 });
 
+test('render output check: recognizes native arrows using effective HTML attributes', () => {
+  const diagonal = attrs => checkHtml(`<path d="M 20 20 L 120 80" ${attrs}/>`).result;
+  const orthogonal = result => result.checks.find(check => check.name === 'orthogonal_arrows');
+  const canonical = diagonal('class="a-default" marker-end="url(#arrowhead)"');
+  assert.equal(orthogonal(canonical).ok, false);
+  for (const attrs of [
+    "class='a-default' marker-end='url(#arrowhead)'",
+    'class = "a-default" marker-end = "url(#arrowhead)"',
+    'CLASS="a-default" MARKER-END="url(#arrowhead)"',
+    'class="a-default" CLASS="decoration" marker-end="url(#arrowhead)"',
+    'class="decoration&#x9;a-default" marker-end="url(#arrowhead)"',
+    'class="a-default&Tab;extra" marker-end="url(#arrowhead)"',
+    'class="a-default&NewLine;extra" marker-end="url(#arrowhead)"',
+  ]) {
+    const result = diagonal(attrs);
+    assert.deepEqual(result.composition, canonical.composition, attrs);
+    assert.equal(orthogonal(result).ok, false, attrs);
+    assert.match(orthogonal(result).details[0], /^path 1 segment 1:/, attrs);
+  }
+  for (const attrs of [
+    'class="non-a-default" marker-end="url(#arrowhead)"',
+    'class="a-default&Tab" marker-end="url(#arrowhead)"',
+    'class="a-default&#38;NewLine;extra" marker-end="url(#arrowhead)"',
+    'class="decoration" CLASS="a-default" marker-end="url(#arrowhead)"',
+    `data-note='class="a-default" marker-end="url(#arrowhead)"'`,
+    `class="a-default" data-note='marker-end="url(#arrowhead)"'`,
+  ]) {
+    assert.equal(orthogonal(diagonal(attrs)).ok, true, attrs);
+  }
+  const straight = 'CLASS="a-default" MARKER-END="url(#arrowhead)" data-composition-route="straight" data-edge-from="a" data-edge-to="b"';
+  assert.equal(orthogonal(diagonal(straight)).ok, true);
+});
+
 test('render output check: rejects a diagonal segment inside a polyline', () => {
   const { code, result } = checkHtml(`
     <path d="M 20 20 L 60 35 L 120 35" class="a-default" stroke-width="1.4" marker-end="url(#arrowhead)"/>
@@ -425,7 +458,7 @@ test('render output check: verified automatic crossover halos resolve a proper X
   const { code, result } = checkHtml(`
     <path data-graph-role="automatic-crossover-underlay" d="M 20 60 L 200 60" fill="none" stroke="var(--mask)" stroke-width="5.5" pointer-events="none"/>
     <path data-edge-id="left" data-edge-from="a" data-edge-to="b" data-composition-crossover="halo" d="M 20 60 L 200 60" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
-    <path data-graph-role="automatic-crossover-underlay" d="M 100 20 L 100 120" fill="none" stroke="var(--mask)" stroke-width="5.5" pointer-events="none"/>
+    <path DATA-GRAPH-ROLE = 'automatic-crossover-underlay' d="M 100 20 L 100 120" fill="none" stroke="var(--mask)" stroke-width="5.5" pointer-events="none"/>
     <path data-edge-id="right" data-edge-from="c" data-edge-to="d" data-composition-crossover="halo" d="M 100 20 L 100 120" class="a-dashed" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
   `, 'showcase');
   assert.equal(code, 0, JSON.stringify(result.composition.issues));
@@ -443,11 +476,13 @@ test('render output check: crossover halos fail closed when sibling adjacency is
     ['comment', '<!-- an intervening comment -->'],
     ['element', '<path d="M 1 1 L 2 2"/>'],
     ['group', '<g></g>'],
+    ['nested route', null],
   ]) {
+    const adjacent = separator === null
+      ? `${underlay.replace('/>', '>')}${route}</path>`
+      : `${underlay}${separator}${route}`;
     const { code, result } = checkHtml(`
-      ${underlay}
-      ${separator}
-      ${route}
+      ${adjacent}
       ${rightUnderlay}
       ${rightRoute}
     `, 'showcase');

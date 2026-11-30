@@ -116,12 +116,33 @@ const GROUP_FRAME_BOTTOM_INSET = 4;
 const GROUP_LABEL_BASELINE_OFFSET = -2;
 const GROUP_LABEL_MASK_ASCENT = 10;
 const GROUP_LABEL_MASK_H = 14;
+const GROUP_LABEL_INSET = 10;
+const GROUP_LABEL_GAP = 4;
 const GROUP_NODE_INSET = 4;
 const EDGE_LABEL_ASCENT = 10;
 const EDGE_LABEL_HEIGHT = 14;
 const MAX_PINNED_LABEL_ROUTE_DISTANCE = 20;
 // Shared arrow markers end at refX=9 in stroke-width units.
 const ARROWHEAD_BACK_LENGTH = 9;
+
+function unusedWorkflowId(workflow, collection, base) {
+  const used = new Set(workflow[collection].map(({ id }) => id));
+  // Reserve unresolved references so the rename cannot take ownership of them.
+  if (collection === 'lanes') {
+    for (const { lane } of workflow.nodes) used.add(lane);
+    for (const { lane } of asArray(workflow.groups)) used.add(lane);
+  } else {
+    for (const { from, to } of workflow.edges) {
+      used.add(from);
+      used.add(to);
+    }
+    for (const id of asArray(workflow.mainPath)) used.add(id);
+  }
+  for (let suffix = 2; ; suffix += 1) {
+    const candidate = `${base}-${suffix}`;
+    if (!used.has(candidate)) return candidate;
+  }
+}
 
 const HARD_ROUTE_RHYTHM = Object.freeze({ direct: 28, endpoint: 8, interior: 16 });
 
@@ -290,7 +311,7 @@ function readableGroupBounds(workflow, group, colXs) {
   const start = colXs[group.fromCol] - 50;
   const end = colXs[group.toCol] + 50;
   const naturalWidth = end - start;
-  const minimumWidth = textUnits(group.label) * 5.6 + 20;
+  const minimumWidth = textUnits(group.label) * 5.6 + 2 * GROUP_LABEL_INSET;
   let width = Math.max(naturalWidth, minimumWidth);
   let left = group.fromCol === group.toCol && width > naturalWidth
     ? start
@@ -309,6 +330,83 @@ function readableGroupBounds(workflow, group, colXs) {
   }
   width = right - left;
   return { x: left, width, cx: left + width / 2 };
+}
+
+function groupCaptionStart(label, nextX) {
+  const x = Math.max(label.start, nextX);
+  return x + label.width <= label.limit + 0.0001 ? x : null;
+}
+
+function packGroupCaptionsInOrder(labels) {
+  const placements = [];
+  let nextX = -Infinity;
+  for (const label of labels) {
+    const x = groupCaptionStart(label, nextX);
+    if (x === null) return null;
+    placements.push([label, x]);
+    nextX = Math.ceil(x + label.width + GROUP_LABEL_GAP);
+  }
+  return placements;
+}
+
+function searchGroupCaptionOrders(labels) {
+  let best = null;
+  let bestDisplacement = Infinity;
+  const placements = [];
+
+  function search(remaining, nextX, displacement) {
+    if (displacement >= bestDisplacement) return;
+    if (!remaining.length) {
+      best = [...placements];
+      bestDisplacement = displacement;
+      return;
+    }
+    const starts = remaining.map(label => groupCaptionStart(label, nextX));
+    if (starts.includes(null)) return;
+    const minimumDisplacement = remaining.reduce((sum, label, index) => sum + (starts[index] - label.start), displacement);
+    if (minimumDisplacement >= bestDisplacement) return;
+    for (const [index, label] of remaining.entries()) {
+      const x = starts[index];
+      placements.push([label, x]);
+      search(remaining.filter(other => other !== label), Math.ceil(x + label.width + GROUP_LABEL_GAP),
+        displacement + (x - label.start));
+      placements.pop();
+    }
+  }
+
+  search(labels, -Infinity, 0);
+  return best;
+}
+
+export function placeGroupCaptions(workflow, colXs) {
+  const labelsByLane = new Map();
+  for (const group of asArray(workflow.groups)) {
+    const span = readableGroupBounds(workflow, group, colXs);
+    if (!span.width) continue;
+    if (!labelsByLane.has(group.lane)) labelsByLane.set(group.lane, []);
+    labelsByLane.get(group.lane).push({
+      group,
+      start: span.x + GROUP_LABEL_INSET,
+      limit: span.x + span.width - GROUP_LABEL_INSET,
+      width: textUnits(group.label) * 5.6,
+    });
+  }
+  const captionXs = new Map();
+  for (const labels of labelsByLane.values()) {
+    if (labels.length < 2 || labels.some(({ group }) => group.change)) continue;
+    const leftEdgeOrder = (a, b) => a.start - b.start || a.limit - b.limit || stableCompare(a.group.id, b.group.id);
+    labels.sort(leftEdgeOrder);
+    let placements = packGroupCaptionsInOrder(labels);
+    if (!placements) {
+      labels.sort((a, b) => (a.limit - a.width) - (b.limit - b.width) || leftEdgeOrder(a, b));
+      placements = labels.length <= 8 ? searchGroupCaptionOrders(labels) : packGroupCaptionsInOrder(labels);
+    }
+    // Keep the original positions if the complete lane cannot fit on one row.
+    for (const [{ group, start }, x] of placements || []) {
+      if (x > start) captionXs.set(group, x);
+    }
+  }
+  return captionXs;
 }
 
 function verticalIntervalsOverlap(a, b, clearance = 0) {
@@ -1618,6 +1716,11 @@ const {
   legendExtraHeight,
   minimumCanvasWidth,
 } = resolveWorkflowLegendFootprint(workflow, layout, changeReview);
+const groupCaptionXs = workflow.schema_version === 2 && resolvedQualityProfile === 'showcase'
+  && !preservesWorkflowAbsoluteGeometry(workflow)
+  && !workflow.edges.some(edge => hasAuthoredRouteAssertions(edge)
+    || edge.labelSegment !== undefined || edge.labelDx !== undefined || edge.labelDy !== undefined)
+  ? placeGroupCaptions(workflow, layout.colXs) : new Map();
 
 const laneGeometry = createWorkflowLaneGeometry(workflow, layout, legendExtraHeight, minimumCanvasWidth);
 const {
@@ -3410,12 +3513,6 @@ function validateWorkflow() {
 function validateReadableInputsBeforeRouting() {
   if (workflow.schema_version !== 2) return;
   const fail = (diagnostic) => throwDiagnosticError(diagnostic.message, [diagnostic]);
-  const unusedId = (base, used) => {
-    for (let suffix = 2; ; suffix += 1) {
-      const candidate = `${base}-${suffix}`;
-      if (!used.has(candidate)) return candidate;
-    }
-  };
   const authoredLanes = [...workflow.lanes].sort((left, right) => (
     sourceIndexes.lanes.get(left) - sourceIndexes.lanes.get(right)
   ));
@@ -3431,7 +3528,7 @@ function validateReadableInputsBeforeRouting() {
     const laneIndex = sourceIndexes.lanes.get(lane);
     if (firstLaneIndex.has(lane.id)) {
       const message = `Workflow lane id "${lane.id}" is duplicated.`;
-      const replacement = unusedId(lane.id, new Set(workflow.lanes.map(({ id }) => id)));
+      const replacement = unusedWorkflowId(workflow, 'lanes', lane.id);
       const canonicalLaneIndex = workflow.lanes.indexOf(lane);
       const supportedFixes = acceptsFix((document) => {
         document.lanes[canonicalLaneIndex].id = replacement;
@@ -3457,7 +3554,7 @@ function validateReadableInputsBeforeRouting() {
     const nodeIndex = sourceIndexes.nodes.get(node);
     if (firstNodeIndex.has(node.id)) {
       const message = `Workflow node id "${node.id}" is duplicated.`;
-      const replacement = unusedId(node.id, new Set(workflow.nodes.map(({ id }) => id)));
+      const replacement = unusedWorkflowId(workflow, 'nodes', node.id);
       const canonicalNodeIndex = workflow.nodes.indexOf(node);
       const supportedFixes = acceptsFix((document) => {
         document.nodes[canonicalNodeIndex].id = replacement;
@@ -3670,9 +3767,9 @@ function groupSpan(group) {
   );
 }
 
-function groupCaptionBox(group, span, baseline) {
+function groupCaptionBox(group, span, baseline, x = groupCaptionXs.get(group) ?? span.x + GROUP_LABEL_INSET) {
   return {
-    x: span.x + 10,
+    x,
     y: baseline - GROUP_LABEL_MASK_ASCENT,
     width: textUnits(group.label) * 5.6,
     height: GROUP_LABEL_MASK_H,
@@ -5816,13 +5913,14 @@ function renderGroup(group, index) {
   const cls = group.variant === 'security' ? 'c-security-group' : 'c-lane';
   const textClass = variantAccent(group.variant);
   const labelY = workflow.schema_version === 2 ? y + GROUP_LABEL_BASELINE_OFFSET : y + 14;
+  const { x: labelX } = groupCaptionBox(group, span, labelY);
   const changeAttrs = changeFrameAttrs(changeReview, groupFrame(workflow, group));
   const badge = renderChangeBadge(group, frameChangeBadgePos(
-    frameTitleBox(span.x + 10, labelY, 7, group.label),
+    frameTitleBox(labelX, labelY, 7, group.label),
     { maxRight: span.x + span.width - 6, fallback: nodeChangeBadgePos({ x: span.x, y, width: span.width, height }, { rx: 9 }) },
   ));
   return `        <rect data-graph-role="structural-frame" data-composition-frame-kind="group" data-composition-frame-id="group-${index}"${changeAttrs} x="${span.x}" y="${y}" width="${span.width}" height="${height}" rx="9" class="${cls}" stroke-width="1"/>
-        <text${changeAttrs} x="${span.x + 10}" y="${labelY}" class="${textClass}" font-size="7" font-weight="600">${esc(group.label)}</text>${badge ? `\n        ${badge}` : ''}`;
+        <text${changeAttrs} x="${labelX}" y="${labelY}" class="${textClass}" font-size="7" font-weight="600">${esc(group.label)}</text>${badge ? `\n        ${badge}` : ''}`;
 }
 
 function groupCaptionAdvisories() {
@@ -6595,6 +6693,17 @@ function addVerifiedWorkflowPresentationRepair(result, options) {
   }
 
   const [error] = errors;
+  if (errors.length === 1 && error.supportedFixes.length
+    && ['workflow/duplicate-lane-id', 'workflow/duplicate-node-id'].includes(error.code)) {
+    const { path } = error.subject;
+    const [, collection, index] = path.split('/');
+    const value = unusedWorkflowId(workflow, collection, workflow[collection][index].id);
+    const changes = [{ op: 'replace', path, value }];
+    if (offer('source-confirmed-duplicate-id-rename', changes, 'If the first declaration should keep the ID and its references, ')) {
+      error.supportedFixes.length = 1;
+    }
+    return;
+  }
   if (errors.length === 1 && error.code === 'workflow/viewbox-capacity' && Array.isArray(workflow.meta?.viewBox)) {
     const value = workflow.meta.viewBox.map((dim, index) => Math.max(dim, error.evidence.requiredViewBox[index]));
     if (!offer('optional-viewbox-size', [{ op: 'replace', path: '/meta/viewBox', value }], 'If the canvas can grow, ')) {
