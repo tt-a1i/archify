@@ -20,6 +20,123 @@ function temp(t){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'archify-explain
 function fixture(){return {schema_version:1,diagram_type:'explainer',meta:{id:'patch-document',title:'What can change?',locale:'en'},answer:{summary:'One stable panel can be replaced.'},panels:[{id:'first',title:'What changes?',blocks:[{id:'first-text',type:'prose',text:'This text may change.'}]},{id:'second',title:'What stays?',blocks:[{id:'second-text',type:'prose',text:'This text remains exactly the same.'}]}],sources:[]};}
 function deliver(dir,doc=fixture(),options=[]){const input=path.join(dir,'author.json'),artifact=path.join(dir,'original.html');fs.writeFileSync(input,JSON.stringify(doc,null,2)+'\n');const result=run(['deliver','explainer',input,artifact,...options,'--json']);assert.equal(result.status,0,result.stdout+result.stderr);return {input,artifact};}
 
+function stepEdgeDiagram() {
+  return {
+    schema_version: 1, diagram_type: 'dataflow', meta: { title: 'Record flow', output: 'flow.html' },
+    stages: ['Source', 'Transform', 'Store'].map(label => ({ label })),
+    nodes: ['source', 'transform', 'store'].map((id, stage) => ({ id, label: id, type: 'backend', stage, row: 1 })),
+    flows: [
+      { id: 'load', from: 'source', to: 'transform', label: 'Load' },
+      { id: 'save', from: 'transform', to: 'store', label: 'Save' },
+    ],
+  };
+}
+
+test('panel patch verifies duplicate step edge repairs against retained diagrams with replacement paths', t => {
+  const dir = fs.realpathSync(temp(t));
+  const doc = fixture();
+  doc.panels[0].blocks.push({ id: 'flow', type: 'diagram', diagramType: 'dataflow', spec: stepEdgeDiagram() });
+  const { input, artifact } = deliver(dir, doc);
+  const replacement = path.join(dir, 'replacement.json'), output = path.join(dir, 'patched.html');
+  const original = fs.readFileSync(input, 'utf8');
+  const panel = doc.panels[1];
+  const step = (id, edges) => ({ id, text: 'Follow the selected flows.', target: { diagram: 'flow', edges } });
+  panel.blocks.push({ id: 'steps', type: 'steps', items: [step('read', ['save', 'load', 'save']), step('store', ['load', 'save', 'load'])] });
+  const patch = (value, expectedStatus) => {
+    fs.writeFileSync(replacement, JSON.stringify(value, null, 2));
+    const result = run(['patch', 'explainer', artifact, 'second', replacement, output, '--json']);
+    assert.equal(result.status, expectedStatus, result.stdout + result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  const { diagnostics } = patch(panel, 1);
+  const paths = ['/blocks/1/items/0/target/edges', '/blocks/1/items/1/target/edges'];
+  const duplicates = diagnostics.filter(({ code }) => code === 'explainer/duplicate-reference');
+  assert.equal(duplicates.length, 2);
+  for (const [index, { subject, evidence }] of duplicates.entries()) {
+    assert.equal(subject.input, replacement);
+    assert.equal(subject.path, paths[index] + '/2');
+    assert.equal(evidence.assembledPath, '/panels/1' + subject.path);
+  }
+  const [primary, sibling] = duplicates;
+  assert.equal(diagnostics.filter(({ evidence }) => evidence.verifiedRepair).length, 1);
+  assert.equal(sibling.evidence.verifiedRepairAt, primary.subject.path);
+  assert.deepEqual(primary.evidence.verifiedRepair, {
+    kind: 'optional-step-edge-dedup', scope: 'complete-explainer-compile',
+    changes: [
+      { op: 'replace', path: paths[0], value: ['save', 'load'] },
+      { op: 'replace', path: paths[1], value: ['load', 'save'] },
+    ],
+  });
+  const unknownEdge = structuredClone(panel);
+  unknownEdge.blocks[1].items[0].target.edges = ['missing', 'load', 'missing'];
+  const overLimit = structuredClone(panel);
+  overLimit.blocks[1].items = Array.from({ length: 9 }, (_, i) => step(`step-${i}`, ['load', 'load']));
+  for (const invalid of [unknownEdge, overLimit]) {
+    const failed = patch(invalid, 1);
+    assert.ok(failed.diagnostics.some(({ code }) => code === 'explainer/duplicate-reference'));
+    assert.equal(failed.diagnostics.some(({ evidence }) => evidence.verifiedRepair || evidence.verifiedRepairAt), false);
+    assert.equal(fs.existsSync(output), false);
+  }
+  applyRepairChanges(panel, primary.evidence.verifiedRepair.changes);
+  const repaired = patch(panel, 0);
+  assert.equal(repaired.ok, true);
+  assert.ok(!repaired.diagnostics?.some(({ code }) => code === 'explainer/duplicate-reference'));
+  assert.deepEqual(read(output).document.panels[1], panel);
+  assert.equal(fs.readFileSync(input, 'utf8'), original);
+});
+
+test('panel patch gives a replacement-local Markdown cell edit for duplicate step edges', t => {
+  const dir = fs.realpathSync(temp(t));
+  const input = path.join(dir, 'page.md');
+  const diagram = path.join(dir, 'flow.json');
+  const artifact = path.join(dir, 'page.html');
+  const replacement = path.join(dir, 'replacement.md');
+  const output = path.join(dir, 'patched.html');
+  const heading = '## Review the flow {#second}';
+  const original = [
+    '# Record flow {#record}', '', 'Records reach storage through a transform.', '',
+    '## Record diagram {#first}', '', '@dataflow id=flow source=flow.json', '',
+    heading, '', '@steps id=steps', '| read | Follow the flow. | | flow | | | load |', '',
+  ].join('\n');
+  fs.writeFileSync(input, original);
+  fs.writeFileSync(diagram, JSON.stringify(stepEdgeDiagram()));
+  const delivered = run(['deliver', 'explainer', input, artifact, '--json']);
+  assert.equal(delivered.status, 0, delivered.stdout + delivered.stderr);
+  fs.unlinkSync(diagram);
+
+  const row = '| read | Follow `a|b` through the flow. | | flow | | | save, load, save |';
+  const replacementText = [heading, '', '@steps id=steps', row, ''].join('\n');
+  const patch = (text, status) => {
+    fs.writeFileSync(replacement, text);
+    const result = run(['patch', 'explainer', artifact, 'second', replacement, output, '--json']);
+    assert.equal(result.status, status, result.stdout + result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  const failure = patch(replacementText, 1);
+  const duplicate = failure.diagnostics.find(({ code }) => code === 'explainer/duplicate-reference');
+  assert.equal(duplicate.subject.input, replacement);
+  assert.equal(duplicate.subject.line, 4);
+  assert.equal(duplicate.evidence.verifiedRepair?.kind, 'optional-step-edge-dedup');
+  const fix = duplicate.supportedFixes.find(entry => entry.startsWith('Set the edge IDs cell'));
+  assert.equal(fix, 'Set the edge IDs cell on line 4 to save, load.');
+  assert.equal(fs.existsSync(output), false);
+
+  const extraPanel = ['','## Extra panel {#extra}', '', '@steps id=extra-steps',
+    '| extra-read | Follow the flow again. | | flow | | | load, load |', ''].join('\n');
+  const outOfScope = patch(replacementText + extraPanel, 1);
+  const duplicates = outOfScope.diagnostics.filter(({ code }) => code === 'explainer/duplicate-reference');
+  assert.equal(duplicates.length, 2);
+  assert.ok(duplicates.some(({ subject }) => subject.path.startsWith('/panels/2/')));
+  assert.ok(outOfScope.diagnostics.every(({ evidence }) => !evidence.verifiedRepair && !evidence.verifiedRepairAt));
+  assert.equal(fs.existsSync(output), false);
+
+  const repaired = patch(replacementText.replace('save, load, save', 'save, load'), 0);
+  assert.equal(repaired.ok, true);
+  assert.ok(!repaired.diagnostics?.some(({ code }) => code === 'explainer/duplicate-reference'));
+  assert.deepEqual(read(output).document.panels[1].blocks[0].items[0].target.edges, ['save', 'load']);
+  assert.equal(fs.readFileSync(input, 'utf8'), original);
+});
+
 test('patch payload errors preserve their specific repair advice',async t=>{
   const dir=temp(t),artifact=path.join(dir,'original.html'),replacement=path.join(dir,'replacement.md'),output=path.join(dir,'patched.html');
   const replacementText='## Question {#question}\n\nReplacement.\n';

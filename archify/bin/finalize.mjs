@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 import { canonicalFuturePath, pathsAlias, resolveNativeOutputDirectory, resolveOutputPath } from '../renderers/shared/output-path.mjs';
 import { boundedSidecarStem } from '../renderers/shared/sidecar-path.mjs';
@@ -20,7 +21,7 @@ import {
 import { startDeliveryUpdateCheck } from './delivery-update.mjs';
 import { UPDATE_NOTICE_ENV, resolveUpdateNotice } from './update-notice.mjs';
 import { EXPLAINER_VIEWPORTS } from '../explainer/browser-check.mjs';
-import { declaredExplainerInputPaths } from '../explainer/prepare.mjs';
+import { declaredExplainerInputPaths, explainerDeliveryEvidence } from '../explainer/prepare.mjs';
 
 export const FINALIZE_STAGES = Object.freeze(['validate', 'deliver', 'check', 'browser-check']);
 const FINALIZE_UPDATE_DEADLINE_MS = 4_000;
@@ -291,7 +292,7 @@ function showcaseWarningDiagnostics(receipt) {
   });
 }
 
-function stageBindingDiagnostic({ stage, receipt, expectedArtifact, expectedReceiptId, output, specification, type, deliveryValidation }) {
+function stageBindingDiagnostic({ stage, receipt, expectedArtifact, expectedReceiptId, output, specification, type, deliveryValidation, expectedExplainer }) {
   if (stage === 'deliver') {
     if (receipt.type !== type) {
       return {
@@ -303,19 +304,37 @@ function stageBindingDiagnostic({ stage, receipt, expectedArtifact, expectedRece
         supportedFixes: ['rerun finalize with a delivery command for the requested diagram type'],
       };
     }
-    if (!identitiesMatch(receipt.specification, specification)) {
+    // Finalize passes its path.resolve(input) to deliver, which applies the
+    // same normalization and preserves the spelling of any symlinked directory.
+    if (receipt.input !== specification.path || !identitiesMatch(receipt.specification, specification)) {
       return {
         code: 'finalize/candidate-changed-during-delivery',
         severity: 'error',
         message: 'The delivery command froze a different candidate than finalize started with.',
         subject: { stage: 'validate', candidate: specification.path },
         evidence: {
+          expectedInput: specification.path,
+          actualInput: receipt.input,
           expectedSha256: specification.sha256,
           actualSha256: receipt.specification?.sha256,
           expectedBytes: specification.bytes,
           actualBytes: receipt.specification?.bytes,
         },
         supportedFixes: ['restore the frozen candidate and rerun finalize'],
+      };
+    }
+    if (expectedExplainer && !isDeepStrictEqual(receipt.explainer, expectedExplainer)) {
+      return {
+        code: 'finalize/prepared-evidence-mismatch',
+        severity: 'error',
+        message: 'The delivery receipt does not identify the Explainer bundle and dependencies that finalize prepared.',
+        subject: { stage, candidate: specification.path },
+        evidence: {
+          expectedDigest: expectedExplainer.preparedSha256,
+          actualDigest: receipt.explainer?.preparedSha256,
+          dependenciesMatch: isDeepStrictEqual(receipt.explainer?.dependencies, expectedExplainer.dependencies),
+        },
+        supportedFixes: ['prepare the current draft and rerun finalize'],
       };
     }
     if ((!receipt.output || !pathsAlias(receipt.output, output)) || !identitiesMatch(receipt.artifact, identity(output))) {
@@ -366,7 +385,8 @@ function stageBindingDiagnostic({ stage, receipt, expectedArtifact, expectedRece
   return null;
 }
 
-function finalArtifactDiagnostic({ output, expectedArtifact, expectedReceiptId, type, deliveryPath, inspectDelivery }) {
+function finalArtifactDiagnostic({ output, deliveryReceipt, type, deliveryPath, inspectDelivery }) {
+  const { artifact: expectedArtifact, receiptId: expectedReceiptId } = deliveryReceipt;
   // Recheck dev's pending/lock, physical identity, and regular-file provenance barriers at handoff.
   const provenance = inspectDelivery?.(output);
   if (provenance && (!provenance.ok || provenance.receiptId !== expectedReceiptId)) {
@@ -382,12 +402,16 @@ function finalArtifactDiagnostic({ output, expectedArtifact, expectedReceiptId, 
   } catch {
     delivery = null;
   }
+  const preparedEvidenceMatches = isDeepStrictEqual(delivery?.explainer, deliveryReceipt.explainer);
   if (identitiesMatch(currentArtifact, expectedArtifact)
       && delivery?.schemaVersion === 1
       && delivery.command === 'deliver'
       && delivery.status === 'current'
       && delivery.receiptId === expectedReceiptId
       && delivery.type === type
+      && delivery.input === deliveryReceipt.input
+      && identitiesMatch(delivery.specification, deliveryReceipt.specification)
+      && preparedEvidenceMatches
       && typeof delivery.output === 'string' && pathsAlias(delivery.output, output)
       && identitiesMatch(delivery.artifact, expectedArtifact)) return null;
   return {
@@ -400,6 +424,11 @@ function finalArtifactDiagnostic({ output, expectedArtifact, expectedReceiptId, 
       currentArtifact,
       expectedDeliveryReceiptId: expectedReceiptId,
       expectedType: type,
+      expectedInput: deliveryReceipt.input,
+      currentInput: delivery?.input ?? null,
+      expectedSpecification: deliveryReceipt.specification,
+      currentSpecification: delivery?.specification ?? null,
+      preparedEvidenceMatches,
       ...(delivery?.receiptId ? { currentDeliveryReceiptId: delivery.receiptId } : {}),
       ...(delivery?.type ? { currentType: delivery.type } : {}),
       ...(delivery?.artifact ? { currentDeliveryArtifact: delivery.artifact } : {}),
@@ -1094,6 +1123,7 @@ export async function runFinalize({
       return { exitCode: 1, receipt, summary: compactFinalizeReceipt(receipt) };
     }
   }
+  const expectedExplainer = preparedExplainer && explainerDeliveryEvidence(preparedExplainer);
   // The gates below usually take seconds, so a slower network can finish the
   // update check in parallel instead of timing out on every delivery.
   const updateCheck = startUpdateCheck({ env, deadlineMs: needsBrowser ? FINALIZE_UPDATE_DEADLINE_MS : 200 });
@@ -1225,6 +1255,7 @@ export async function runFinalize({
             specification,
             type,
             deliveryValidation: deliveryReceipt?.validation,
+            expectedExplainer,
           });
           if (bindingDiagnostic) stageDiagnostics = [bindingDiagnostic];
         } else if (stage === 'deliver' && code === 0 && quality === 'showcase'
@@ -1232,7 +1263,7 @@ export async function runFinalize({
             && stageReceipt.validation.warnings > 0
             && validStageReceipt(stage, stageReceipt, quality, { allowShowcaseWarnings: true })) {
           const bindingDiagnostic = stageBindingDiagnostic({
-            stage, receipt: stageReceipt, output: resolvedOutput, specification, type,
+            stage, receipt: stageReceipt, output: resolvedOutput, specification, type, expectedExplainer,
           });
           stageDiagnostics = bindingDiagnostic ? [bindingDiagnostic] : showcaseWarningDiagnostics(stageReceipt);
         }
@@ -1342,8 +1373,7 @@ export async function runFinalize({
       const deliveryReceipt = receipt.stages.deliver?.receipt;
       const diagnostic = finalArtifactDiagnostic({
         output: resolvedOutput,
-        expectedArtifact: deliveryReceipt?.artifact,
-        expectedReceiptId: deliveryReceipt?.receiptId,
+        deliveryReceipt,
         type,
         deliveryPath: deliveryPaths(resolvedOutput).provenance,
         inspectDelivery,

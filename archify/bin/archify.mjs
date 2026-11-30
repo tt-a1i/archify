@@ -5240,6 +5240,9 @@ async function commandDeliver(args) {
     }
     const engineeringProfile = engineeringProfileFromArtifact(artifact);
     const { composition } = result;
+    const explainer = explainerBundle
+      ? (await import('../explainer/prepare.mjs')).explainerDeliveryEvidence(explainerBundle)
+      : undefined;
     const receipt = {
       schemaVersion: 1,
       receiptId,
@@ -5248,7 +5251,7 @@ async function commandDeliver(args) {
       type,
       input: inputPath,
       output: outputPath,
-      ...(explainerBundle ? { explainer: { preparedSha256: explainerBundle.digest, dependencies: explainerBundle.dependencies.map(({contentBase64, ...entry}) => entry) } } : {}),
+      ...(explainer ? { explainer } : {}),
       specification: {
         sha256: createHash('sha256').update(specification).digest('hex'),
         bytes: specification.byteLength,

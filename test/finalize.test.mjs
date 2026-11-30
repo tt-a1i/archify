@@ -1172,6 +1172,96 @@ test('finalize rejects a delivery type mismatch before checking a different diag
   });
 });
 
+test('finalize binds the prepared Explainer, input and final sidecar to the delivery', async t => {
+  const directory = workspace(t);
+  const input = path.join(directory, 'page.json');
+  const copy = path.join(directory, 'copy.json');
+  const output = path.join(directory, 'page.html');
+  const source = JSON.stringify({ schema_version: 1, diagram_type: 'explainer', meta: { title: 'Receipt' }, panels: [] });
+  for (const file of [input, copy]) fs.writeFileSync(file, source);
+  const dependency = { kind: 'diagram-spec', id: 'flow', inline: true, ...artifactIdentity('{}') };
+  const preparedExplainer = {
+    digest: artifactIdentity(source).sha256,
+    dependencies: [{ ...dependency, contentBase64: Buffer.from('{}').toString('base64') }],
+  };
+  const expected = { preparedSha256: preparedExplainer.digest, dependencies: [dependency] };
+  for (const [name, code, failedStage, warn] of [
+    ['current'],
+    ['delivery input', 'finalize/candidate-changed-during-delivery', 'validate'],
+    ['delivery bundle', 'finalize/prepared-evidence-mismatch', 'deliver'],
+    ['delivery dependencies', 'finalize/prepared-evidence-mismatch', 'deliver'],
+    ['sidecar input', 'finalize/final-artifact-mismatch', 'finalize'],
+    ['sidecar specification', 'finalize/final-artifact-mismatch', 'finalize'],
+    ['sidecar dependencies', 'finalize/final-artifact-mismatch', 'finalize'],
+    ['delivery input', 'finalize/candidate-changed-during-delivery', 'validate', true],
+    ['delivery dependencies', 'finalize/prepared-evidence-mismatch', 'deliver', true],
+  ]) {
+    const label = warn ? `${name} with a Showcase warning` : name;
+    const stages = [];
+    let delivery;
+    let sidecar;
+    const finalized = await runFinalize({
+      cliPath: '/fake/archify.mjs', type: 'explainer', input, output, preparedExplainer,
+      runCommand: ({ stage }) => {
+        stages.push(stage);
+        if (stage === 'deliver') {
+          delivery = passingDelivery({ input, output, source, type: 'explainer' });
+          delivery.explainer = structuredClone(expected);
+          if (name === 'delivery input') delivery.input = copy;
+          if (name === 'delivery bundle') delivery.explainer.preparedSha256 = artifactIdentity('old').sha256;
+          if (name === 'delivery dependencies') delivery.explainer.dependencies.push({ id: 'old' });
+          if (warn) {
+            delivery.validation.warnings = 1;
+            delivery.validation.compositionIssues = [{
+              severity: 'warning', code: 'composition/viewport-height', detail: 'Reduce height.',
+            }];
+          }
+          return result(delivery);
+        }
+        sidecar = { ...delivery, status: 'current', explainer: structuredClone(expected) };
+        if (name === 'sidecar input') sidecar.input = copy;
+        if (name === 'sidecar specification') sidecar.specification = artifactIdentity('other');
+        if (name === 'sidecar dependencies') sidecar.explainer.dependencies.push({ id: 'old' });
+        fs.writeFileSync(path.join(directory, 'page.delivery.json'), JSON.stringify(sidecar));
+        return result(passingCheck({ output, artifact: delivery.artifact, deliveryReceiptId: delivery.receiptId }));
+      },
+    });
+    const diagnostic = finalized.receipt.diagnostics[0];
+    const failsAtDelivery = name.startsWith('delivery ');
+    assert.equal(finalized.exitCode, code ? 1 : 0, label);
+    assert.equal(diagnostic?.code, code, label);
+    assert.deepEqual(stages, failsAtDelivery ? ['deliver'] : ['deliver', 'check'], label);
+    assert.equal(finalized.receipt.failedStage, failedStage, label);
+    if (code === 'finalize/final-artifact-mismatch') {
+      assert.equal(diagnostic.evidence.expectedInput, input, label);
+      assert.equal(diagnostic.evidence.currentInput, sidecar.input, label);
+      assert.deepEqual(diagnostic.evidence.expectedSpecification, artifactIdentity(source), label);
+      assert.deepEqual(diagnostic.evidence.currentSpecification, sidecar.specification, label);
+      assert.equal(diagnostic.evidence.preparedEvidenceMatches, name !== 'sidecar dependencies', label);
+    }
+  }
+});
+
+test('public Explainer finalize binds a relative input through a symlinked directory', t => {
+  const directory = fs.realpathSync(workspace(t));
+  const drafts = path.join(directory, 'drafts');
+  fs.mkdirSync(drafts);
+  fs.copyFileSync(new URL('../archify/examples/delivery.explainer.json', import.meta.url), path.join(drafts, 'page.json'));
+  fs.symlinkSync(drafts, path.join(directory, 'linked'), 'junction');
+  const cli = fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url));
+  const finalized = spawnSync(process.execPath, [
+    cli, 'finalize', 'explainer', './linked/page.json', 'page.html', '--quality', 'standard', '--json', '--no-update-notice',
+  ], { cwd: directory, encoding: 'utf8', timeout: 30000 });
+  assert.equal(finalized.status, 0, finalized.stderr || finalized.stdout);
+  const summary = JSON.parse(finalized.stdout);
+  assert.equal(summary.ok, true);
+  const receipt = JSON.parse(fs.readFileSync(summary.evidence.receipt, 'utf8'));
+  const sidecar = JSON.parse(fs.readFileSync(path.join(directory, 'page.delivery.json'), 'utf8'));
+  assert.equal(receipt.specification.path, path.join(directory, 'linked', 'page.json'));
+  assert.equal(sidecar.input, receipt.specification.path);
+  assert.deepEqual(sidecar.explainer, receipt.stages.deliver.receipt.explainer);
+});
+
 test('finalize rejects a final delivery sidecar whose type no longer matches the requested diagram', async t => {
   const directory = workspace(t);
   const input = path.join(directory, 'diagram.json');

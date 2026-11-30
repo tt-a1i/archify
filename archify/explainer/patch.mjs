@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { assertExplainerSourceBudget, parseValidatedExplainer, rebindPreparedBundle, replacementDiagnostic, validatePreparedTargets } from './prepare.mjs';
+import { addVerifiedStepEdgeDeduplication, assertExplainerSourceBudget, parseValidatedExplainer, rebindPreparedBundle, replacementDiagnostic, validatePreparedTargets } from './prepare.mjs';
 import { parseExplainer } from './parse.mjs';
 import { resolveExplainerSources, validateRetainedExplainerCharts } from './sources.mjs';
 import { prepareExplainerDiagrams, retainedDiagramTextDiagnostics } from './diagrams.mjs';
@@ -35,7 +35,12 @@ function matchesLiveDraft(sourcePath, sourceText) {
 }
 
 /** Replace an authored stable panel while retaining immutable resources outside that panel. */
-export async function preparePanelPatch({artifactPath,panelId,replacementPath,repoRoot,quality,writingMode,expectedArtifact}) {
+export async function preparePanelPatch(options) {
+  return preparePanelPatchCandidate(options);
+}
+
+async function preparePanelPatchCandidate(options, replacementOverride) {
+  const {artifactPath,panelId,replacementPath,repoRoot,quality,writingMode,expectedArtifact}=options;
   const artifactBytes=fs.readFileSync(artifactPath);
   if(expectedArtifact && (artifactBytes.length!==expectedArtifact.bytes || createHash('sha256').update(artifactBytes).digest('hex')!==expectedArtifact.sha256)) fail('artifact-changed','The original artifact changed after validation.',artifactPath,panelId,'Finish other writes to the artifact and retry the panel patch.');
   const html = artifactBytes.toString('utf8');
@@ -57,11 +62,12 @@ export async function preparePanelPatch({artifactPath,panelId,replacementPath,re
   if(index<0) fail('target','The requested panel does not exist.',artifactPath,panelId,'Choose a stable panel id from the original artifact.');
   const range=oldParsed.sourceMap[`/panels/${index}`];
   if(!Number.isInteger(range?.start)||!Number.isInteger(range?.end)) fail('range','The original draft has no replaceable panel range.',artifactPath,panelId,'Rebuild the artifact using the current parser.');
-  const replacementBytes = fs.readFileSync(replacementPath);
+  const replacementBytes = replacementOverride === undefined ? fs.readFileSync(replacementPath) : Buffer.from(replacementOverride);
   const replacementText = replacementBytes.toString('utf8');
   if(!Buffer.from(replacementText).equals(replacementBytes)) fail('source-encoding','Panel replacement must contain valid UTF-8 bytes.',replacementPath,panelId,'Save the replacement panel as UTF-8 text.');
   const prefix = draft.sourceText.slice(0, range.start);
-  const sourceText = prefix + replacementText + draft.sourceText.slice(range.end);
+  const suffix = draft.sourceText.slice(range.end);
+  const sourceText = prefix + replacementText + suffix;
   assertExplainerSourceBudget(sourceText, replacementPath);
   const startLine = prefix.split('\n').length;
   // A final newline belongs to the replacement, but the line it starts belongs to the suffix.
@@ -85,7 +91,23 @@ export async function preparePanelPatch({artifactPath,panelId,replacementPath,re
     }
   }
   const selectedQuality=quality || previous.quality || 'standard';
-  const parsed=parseValidatedExplainer(sourceText,{inputPath:draft.sourcePath || artifactPath,writingMode:writingMode || previous.writingMode || 'warn',diagramOrigins,replacementSpan,quality:selectedQuality});
+  const parseOptions={inputPath:draft.sourcePath || artifactPath,writingMode:writingMode || previous.writingMode || 'warn',diagramOrigins,replacementSpan,quality:selectedQuality};
+  let parsed;
+  try {
+    parsed=parseValidatedExplainer(sourceText,parseOptions);
+  } catch (error) {
+    if (replacementOverride === undefined && error.archifyDiagnostics?.length) {
+      await addVerifiedStepEdgeDeduplication(sourceText,error.archifyDiagnostics,{
+        ...parseOptions,
+        async prepareCandidate(candidate) {
+          if (!candidate.startsWith(prefix) || !candidate.endsWith(suffix) || candidate.length < prefix.length + suffix.length) return;
+          const corrected = candidate.slice(prefix.length,candidate.length - suffix.length);
+          return (await preparePanelPatchCandidate(options,corrected)).bundle;
+        },
+      });
+    }
+    throw error;
+  }
   if(parsed.document.panels.length!==oldParsed.document.panels.length || parsed.document.panels[index]?.id!==panelId) {
     fail('identity','A panel replacement must retain the target stable id and panel count.',replacementPath,panelId,oldParsed.format==='json'?'{"id":"'+panelId+'","title":"Question?","blocks":[...]}':'## Question? {#'+panelId+'}\n\nReplacement content.');
   }

@@ -111,9 +111,14 @@ export async function prepareExplainer(sourceText, options = {}) {
   return bundle;
 }
 
-async function addVerifiedStepEdgeDeduplication(sourceText, diagnostics, options) {
+export async function addVerifiedStepEdgeDeduplication(sourceText, diagnostics, options) {
   const errors = diagnostics.filter(({ severity }) => severity === 'error');
-  const edgesPath = ({ subject }) => subject.path?.match(/^(\/panels\/\d+\/blocks\/\d+\/items\/\d+\/target\/edges)\/\d+$/u)?.[1];
+  const { replacementSpan } = options;
+  const edgesPath = ({ subject, evidence }) => {
+    const pointer = replacementSpan ? evidence?.assembledPath : subject.path;
+    if (replacementSpan && (subject.input !== replacementSpan.sourcePath || !pointer?.startsWith(replacementSpan.pointerPrefix + '/'))) return;
+    return pointer?.match(/^(\/panels\/\d+\/blocks\/\d+\/items\/\d+\/target\/edges)\/\d+$/u)?.[1];
+  };
   if (!errors.length || !errors.every(entry => entry.code === 'explainer/duplicate-reference' && edgesPath(entry))) return;
   const uniquePaths = [...new Set(errors.map(edgesPath))];
   if (uniquePaths.length > 8) return;
@@ -147,8 +152,10 @@ async function addVerifiedStepEdgeDeduplication(sourceText, diagnostics, options
   }
   const verified = await withAsyncDiagnosticSuppression(async () => {
     try {
-      const prepared = await prepareExplainer(candidate, { ...options, discoverFixes: false });
-      if (Buffer.byteLength(JSON.stringify(prepared)) > MAX_BUNDLE_BYTES) return false;
+      const prepared = options.prepareCandidate
+        ? await options.prepareCandidate(candidate)
+        : await prepareExplainer(candidate, { ...options, discoverFixes: false });
+      if (!prepared || Buffer.byteLength(JSON.stringify(prepared)) > MAX_BUNDLE_BYTES) return false;
       for (const child of Object.values(prepared.preparedDiagrams.diagrams)) {
         const receipt = child.checks?.check;
         const { issues, metrics } = receipt?.composition || {};
@@ -167,8 +174,13 @@ async function addVerifiedStepEdgeDeduplication(sourceText, diagnostics, options
     }
   });
   if (!verified) return;
-  addVerifiedSceneRepair(document, diagnostics, {
-    affected: errors, kind: 'optional-step-edge-dedup', changes, condition: 'To keep each selected edge once in its original order, ',
+  const panelPrefix = replacementSpan?.pointerPrefix;
+  const repairRoot = panelPrefix
+    ? { ...document.panels[Number(panelPrefix.split('/').at(-1))], diagram_type: document.diagram_type }
+    : document;
+  const authoredChanges = panelPrefix ? changes.map(({ path, ...change }) => ({ ...change, path: path.slice(panelPrefix.length) })) : changes;
+  addVerifiedSceneRepair(repairRoot, diagnostics, {
+    affected: errors, kind: 'optional-step-edge-dedup', changes: authoredChanges, condition: 'To keep each selected edge once in its original order, ',
   });
   if (format === 'markdown') {
     const primary = errors.find(({ evidence }) => evidence.verifiedRepair);
@@ -194,6 +206,13 @@ export function assertPreparedDependencies(bundle) {
     }
   }
 }
+export function explainerDeliveryEvidence(bundle) {
+  return {
+    preparedSha256: bundle.digest,
+    dependencies: bundle.dependencies.map(({ contentBase64, ...identity }) => identity),
+  };
+}
+
 export function writePreparedBundle(directory, bundle) {
   const file = path.join(directory, 'explainer.prepared.json');
   const bytes = Buffer.from(JSON.stringify(bundle));
