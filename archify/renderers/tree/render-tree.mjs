@@ -234,11 +234,23 @@ export function compileTree(tree, {
   const STACK_GAP = 10;
   const stackOf = new Map();
   const groupsOf = new Map();
+  // Keep the rightward outline available to automatic trees with mixed children.
+  const allowMixedLeafPairs = qualityProfile === 'showcase' && tree.layout?.direction === 'down';
+  let hasPureLeafPair = false;
+  let hasMixedLeafPair = false;
   for (const [id, children] of childrenOf) {
     const groups = [];
-    const stackMinimum = stackLeafPairs && children.length === 2 ? 2 : 3;
+    const purePair = children.length === 2;
+    const allowLeafPair = purePair
+      ? Boolean(stackLeafPairs)
+      : stackLeafPairs === 'mixed' && allowMixedLeafPairs;
+    const stackMinimum = allowLeafPair ? 2 : 3;
     let run = [];
     const flush = () => {
+      if (run.length === 2) {
+        if (purePair) hasPureLeafPair = true;
+        else if (allowMixedLeafPairs) hasMixedLeafPair = true;
+      }
       if (down && run.length >= stackMinimum) groups.push({ stack: run });
       else for (const child of run) groups.push({ single: child });
       run = [];
@@ -500,10 +512,14 @@ export function compileTree(tree, {
           && legend.minWidth <= frame[0] - 2 * layout.margin;
       }
 
-      // Compact short leaf runs first so a tree can keep its downward direction.
-      if ([...childrenOf.values()].some(children => children.length === 2
-        && children.every(child => childrenOf.get(child).length === 0))) {
+      // Compact leaf-only pairs first so trees that already fit keep their
+      // wide-layout aspect ratio; stack mixed pairs only if still unreadable.
+      if (hasPureLeafPair) {
         const candidate = compileTree(tree, { template, sourceEvidence, qualityProfile, discoverFixes, stackLeafPairs: true });
+        if (readable(candidate)) return candidate;
+      }
+      if (hasMixedLeafPair) {
+        const candidate = compileTree(tree, { template, sourceEvidence, qualityProfile, discoverFixes, stackLeafPairs: 'mixed' });
         if (readable(candidate)) return candidate;
       }
 

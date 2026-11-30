@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { findChrome, runVisualCheck } from '../archify/bin/visual-check.mjs';
+import { ChromeVisualBrowser, findChrome, runVisualCheck } from '../archify/bin/visual-check.mjs';
 import { renderDiagramHtml } from '../archify/renderers/shared/cli.mjs';
 import { clearTimelineStems, compileTimeline } from '../archify/renderers/timeline/render-timeline.mjs';
 import { compileTree } from '../archify/renderers/tree/render-tree.mjs';
@@ -64,6 +64,35 @@ function rendererDirectoryTree() {
       const id = `node_${2 * i + 1}`;
       return [{ id, label: `${directory}/`, parent: root.id }, { id: `node_${2 * i + 2}`, label: file, parent: id }];
     })],
+  };
+}
+
+function mixedLeafPairTree(withChange = false) {
+  const departments = [
+    ['onboarding', 'Merchant onboarding', 'Review merchant identity', 'Activate live processing'],
+    ['acceptance', 'Payment acceptance', 'Resolve authorization declines', 'Recover delayed captures'],
+    ['fraud', 'Fraud controls', 'Suspend suspicious merchant', 'Release reviewed payments'],
+    ['settlement', 'Settlement and payout', 'Reconcile settlement totals', 'Retry returned bank transfer'],
+    ['refunds', 'Disputes and refunds', 'Submit chargeback evidence', 'Correct duplicate refunds'],
+  ];
+  return {
+    schema_version: 1, diagram_type: 'tree',
+    meta: { title: 'Payment operations playbooks', quality_profile: 'showcase' },
+    layout: { direction: 'down' },
+    nodes: [
+      { id: 'operations', label: 'Payment operations', sublabel: 'Playbooks by owning team' },
+      ...departments.flatMap(([id, label, firstLabel, secondLabel]) => {
+        const first = { id: `${id}-first`, label: firstLabel, parent: id };
+        const second = { id: `${id}-second`, label: secondLabel, parent: id };
+        if (withChange && id === 'onboarding') first.change = 'added';
+        const escalation = { id: `${id}-escalation`, label: 'Escalate case', parent: id };
+        return [
+          { id, label, parent: 'operations' },
+          ...(id === 'refunds' ? [first, escalation, second] : [first, second, escalation]),
+          { id: `${id}-action`, label: 'Page duty lead', parent: escalation.id },
+        ];
+      }),
+    ],
   };
 }
 
@@ -200,16 +229,108 @@ test('automatic Showcase Tree falls back to a readable rightward renderer direct
   assert.equal(checkRenderOutputHtml(renderTree(descriptiveHeader, descriptiveCompiled)).ok, true);
 });
 
+test('explicit downward Showcase Tree compacts adjacent leaf pairs beside branches', () => {
+  const doc = mixedLeafPairTree();
+  const standard = compileTree(doc, { qualityProfile: 'standard' });
+  const standardReport = standard.buildLayoutReport();
+  const standardHtml = renderTree(doc, standard);
+  assert.ok(standardReport.nodes.every(node => !node.stacked));
+  const standardRetry = compileTree(doc, { qualityProfile: 'standard', stackLeafPairs: 'mixed' });
+  assert.ok(standardRetry.buildLayoutReport().nodes.every(node => !node.stacked));
+  assert.equal(renderTree(doc, standardRetry), standardHtml);
+
+  const stackedIds = ['onboarding', 'acceptance', 'fraud', 'settlement']
+    .flatMap(id => [`${id}-first`, `${id}-second`]);
+  for (const withChange of [false, true]) {
+    const fixture = withChange ? mixedLeafPairTree(true) : doc;
+    const compiled = compileTree(fixture);
+    const report = compiled.buildLayoutReport();
+    assert.equal(report.direction, 'down');
+    assert.ok(report.viewBox[0] < standardReport.viewBox[0]);
+    assert.deepEqual(report.nodes.filter(node => node.stacked).map(node => node.id), stackedIds);
+    assertNoOverlaps(report.nodes);
+    assertClearRoutes(report);
+    assertSiblingOrder(fixture, report);
+    const html = renderTree(fixture, compiled);
+    if (withChange) {
+      assert.equal(compiled.hasVisibleLegend, true);
+      assert.match(html, /data-change-badge="added"/);
+    }
+    const result = checkRenderOutputHtml(html);
+    assert.equal(result.ok, true, JSON.stringify({ checks: result.checks, issues: result.composition.issues }));
+    assert.equal(result.composition.desktopReadability.hardFloorMet, true);
+  }
+
+  const automatic = { ...doc, layout: {} };
+  const outline = compileTree(automatic);
+  assert.equal(outline.buildLayoutReport().direction, 'right');
+  const { minimumProjectedTextPx } = checkRenderOutputHtml(renderTree(automatic, outline)).composition.desktopReadability;
+  assert.ok(minimumProjectedTextPx >= 10, `rightward outline projects to ${minimumProjectedTextPx} px`);
+});
+
+test('explicit downward Showcase Tree tries leaf-only pairs before mixed pairs to preserve wide-layout readability', () => {
+  const spine = Array.from({ length: 7 }, (_, i) => ({
+    id: `level-${i}`,
+    label: `Hierarchy stage ${i + 1}`,
+    ...(i > 0 ? { parent: `level-${i - 1}` } : {}),
+  }));
+  const hubId = spine.at(-1).id;
+  const pureBranches = ['alpha', 'beta', 'gamma'].flatMap(id => [
+    { id, label: `Operations ${id}`, parent: hubId },
+    { id: `${id}-a`, label: `Verify ${id} intake`, parent: id },
+    { id: `${id}-b`, label: `Approve ${id} ledger`, parent: id },
+  ]);
+  const mixedBranches = ['delta', 'epsilon', 'zeta'].flatMap(id => [
+    { id, label: `Operations ${id}`, parent: hubId },
+    { id: `${id}-a`, label: `Review ${id} case`, parent: id },
+    { id: `${id}-b`, label: `Confirm ${id} trace`, parent: id },
+    { id: `${id}-esc`, label: `Escalate ${id}`, parent: id },
+    { id: `${id}-act`, label: `Page ${id} lead`, parent: `${id}-esc` },
+  ]);
+  const doc = {
+    schema_version: 1,
+    diagram_type: 'tree',
+    meta: { title: 'Deep operational hierarchy', quality_profile: 'showcase' },
+    layout: { direction: 'down' },
+    nodes: [...spine, ...pureBranches, ...mixedBranches],
+  };
+
+  const compiled = compileTree(doc);
+  const report = compiled.buildLayoutReport();
+  assert.equal(report.direction, 'down');
+  assert.deepEqual(
+    report.nodes.filter(node => node.stacked).map(node => node.id),
+    ['alpha', 'beta', 'gamma'].flatMap(id => [`${id}-a`, `${id}-b`]),
+  );
+  const result = checkRenderOutputHtml(renderTree(doc, compiled));
+  assert.equal(result.ok, true, JSON.stringify(result.composition.issues));
+  assert.equal(result.composition.desktopReadability.hardFloorMet, true);
+  assertNoOverlaps(report.nodes);
+  assertClearRoutes(report);
+  assertSiblingOrder(doc, report);
+});
+
 async function assertChromeVisuals(t, cases) {
   const chromePath = findChrome();
   if (!chromePath) return t.skip('Chrome/Chromium is unavailable');
   const dir = createScratchDirectory(path.join(os.tmpdir(), 'archify-showcase-layout-'));
-  for (const [name, html] of cases) {
-    const artifactPath = path.join(dir, `${name}.html`);
-    fs.writeFileSync(artifactPath, html);
-    const { exitCode, receipt } = await runVisualCheck({ artifactPath, chromePath });
-    assert.equal(exitCode, 0, `${name}: ${JSON.stringify(receipt.diagnostics)}`);
-    assert.equal(receipt.ok, true);
+  const browser = new ChromeVisualBrowser(chromePath);
+  // Each visual-check gets a fresh page while the batch owns the Chrome process.
+  const browserFactory = async () => {
+    await browser.resetPage();
+    return { inspect: browser.inspect.bind(browser) };
+  };
+  try {
+    for (const [name, html] of cases) {
+      const artifactPath = path.join(dir, `${name}.html`);
+      fs.writeFileSync(artifactPath, html);
+      const { exitCode, receipt } = await runVisualCheck({ artifactPath, chromePath, browserFactory });
+      assert.equal(exitCode, 0, `${name}: ${JSON.stringify(receipt.diagnostics)}`);
+      assert.equal(receipt.ok, true);
+      assert.ok(receipt.containment.viewports.some(({ width, height }) => width === 1440 && height === 900));
+    }
+  } finally {
+    await browser.close();
   }
 }
 
@@ -432,6 +553,7 @@ test('automatic Showcase release Timeline passes visual-check in Chrome', t => a
     ...rendererDirectoryTree(),
     meta: { ...rendererDirectoryTree().meta, title: 'Source tree of Archify renderer modules and shared helpers' },
   })],
+  ['downward-mixed-leaf-pairs', renderTree(mixedLeafPairTree(true))],
 ]));
 
 test('clustered Timeline detours keep separate channels without collinear stem overlap', () => {
