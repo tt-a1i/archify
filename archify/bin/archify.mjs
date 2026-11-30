@@ -2397,20 +2397,29 @@ function extractRepoRootArgs(args) {
   return { rest, repoRoot: repoRoot ? path.resolve(repoRoot) : undefined };
 }
 
-function extractOutDirArgs(args) {
+function extractOutDirArgs(args, { structured = false } = {}) {
+  const missingValue = () => {
+    const message = '--out-dir requires a directory path.';
+    if (structured) rejectCliArgument(message, {
+      code: 'cli/missing-option-value',
+      subject: { option: '--out-dir' },
+      supportedFixes: ['provide a directory path after --out-dir'],
+    });
+    fail(message);
+  };
   const rest = [];
   let outDir;
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
     if (arg === '--out-dir') {
       outDir = args[index + 1];
-      if (!outDir || outDir.startsWith('--')) fail('--out-dir requires a directory path.');
+      if (!outDir || outDir.startsWith('--')) missingValue();
       index += 1;
       continue;
     }
     if (arg.startsWith('--out-dir=')) {
       outDir = arg.slice('--out-dir='.length);
-      if (!outDir) fail('--out-dir requires a directory path.');
+      if (!outDir) missingValue();
       continue;
     }
     rest.push(arg);
@@ -6044,7 +6053,7 @@ function extractCandidateSha256Args(args) {
 async function commandFinalize(rawArgs) {
   const qualityArgs = extractQualityArgs(rawArgs);
   const repoArgs = extractRepoRootArgs(qualityArgs.rest);
-  const outDirArgs = extractOutDirArgs(repoArgs.rest);
+  const outDirArgs = extractOutDirArgs(repoArgs.rest, { structured: true });
   const receiptArgs = extractFinalizeReceiptArgs(outDirArgs.rest);
   const candidateArgs = extractCandidateSha256Args(receiptArgs.rest);
   const writingArgs = extractExplainerWritingArgs(candidateArgs.rest);
@@ -6075,18 +6084,19 @@ async function commandFinalize(rawArgs) {
   let result;
   let explainerTemporary;
   try {
-    let preparedExplainer;
-    let preparedBundlePath;
-    if (type === 'explainer') {
-      preparedExplainer = await prepareExplainerInput(fs.readFileSync(path.resolve(input)), path.resolve(input), { repoRoot: repoArgs.repoRoot, quality: qualityArgs.quality || 'showcase', writingMode: writingArgs.writingMode });
+    const prepareCandidate = type === 'explainer' ? async (bytes, inputPath) => {
+      const preparedExplainer = await prepareExplainerInput(bytes, inputPath, {
+        repoRoot: repoArgs.repoRoot, quality: qualityArgs.quality || 'showcase', writingMode: writingArgs.writingMode,
+      });
       const { createOwnedTempDirectory } = await import('../renderers/shared/owned-temp-directory.mjs');
       const { writePreparedBundle } = await import('../explainer/prepare.mjs');
       explainerTemporary = createOwnedTempDirectory('archify-explainer-finalize-');
-      preparedBundlePath = writePreparedBundle(explainerTemporary.path, preparedExplainer);
-    }
+      const preparedBundlePath = writePreparedBundle(explainerTemporary.path, preparedExplainer);
+      return { preparedExplainer, env: { ARCHIFY_EXPLAINER_PREPARED: preparedBundlePath } };
+    } : undefined;
     const pathIdentityRuntime = await loadPathIdentityRuntime();
     result = await runFinalize({
-      ...(preparedExplainer ? { preparedExplainer, env: { ...process.env, ARCHIFY_EXPLAINER_PREPARED: preparedBundlePath } } : {}),
+      prepareCandidate,
       cliPath: fileURLToPath(import.meta.url),
       type,
       input,
@@ -6145,6 +6155,10 @@ async function commandFinalize(rawArgs) {
     console.log(`gates ${Object.entries(result.summary.gates).map(([stage, status]) => `${stage}:${status}`).join(' ')}`);
     console.log(`receipt ${result.summary.evidence.receipt}`);
     console.log(`perceptual visual review ${result.summary.visualReview}`);
+    const errors = (result.summary.diagnostics || []).filter((entry) => entry.severity !== 'warning');
+    if (errors.length) {
+      console.error(formatDiagnostics('finalize failed', errors));
+    }
     for (const entry of result.summary.diagnostics || []) {
       if (entry.severity === 'warning') console.error(`warning [${entry.code}] ${entry.message}`);
     }
@@ -7377,6 +7391,7 @@ async function commandValidate(args, invocation = {}) {
                 '--quality',
                 resolvedQuality,
                 ...(repoRoot ? ['--repo-root', repoRoot] : []),
+                ...(writingArgs.writingMode ? ['--writing', writingArgs.writingMode] : []),
                 '--candidate-sha256',
                 candidate.sha256,
                 '--json',

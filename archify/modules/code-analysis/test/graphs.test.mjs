@@ -32,3 +32,53 @@ test('graphs: explicit groups win over depth, and a deeper package folds into it
   const depth1 = buildModuleGraph(facts, { modules: { depth: 1 } });
   assert.deepEqual(depth1.modules.map((m) => m.id), ['src']);
 });
+
+test('graphs: Java source-root grouping preserves the graph and visits path arrays linearly', () => {
+  const root = 'src/main/java/org/example';
+  const repository = { language: 'java' };
+  function graphFor(size) {
+    const files = Array.from({ length: size }, (_, index) => ({
+      path: `${root}/${index % 2 === 0 ? 'api' : 'store'}/Class${String(index).padStart(5, '0')}.java`,
+      loc: 2,
+    }));
+    const [{ path: from }, { path: to }] = files;
+    const facts = { repository, files, packageMarkers: ['pom.xml'], imports: [{ from, to, resolved: true, kind: 'static', line: 1 }], unresolved: [] };
+
+    // Count paths presented to array iteration, including spreads of growing
+    // buckets. The operation count avoids a timing threshold for CI machines.
+    const iterator = Array.prototype[Symbol.iterator];
+    let pathVisits = 0;
+    let graph;
+    try {
+      Array.prototype[Symbol.iterator] = function () {
+        if (this.length > 2 && typeof this[0] === 'string' && this[0].startsWith(`${root}/`)) pathVisits += this.length;
+        return iterator.call(this);
+      };
+      graph = buildModuleGraph(facts);
+    } finally {
+      Array.prototype[Symbol.iterator] = iterator;
+    }
+
+    const api = 'src-main-java-org-example-api';
+    const store = 'src-main-java-org-example-store';
+    assert.deepEqual(graph, {
+      schema_version: 1,
+      repository,
+      grouping: { depth: 2, packageBoundaries: true, groups: [], java: 'packages' },
+      excluded: { roles: ['generated', 'test'], files: 0 },
+      modules: [
+        { id: api, label: `${root}/api`, path: `${root}/api`, files: size / 2, loc: size, fanIn: 0, fanOut: 1, instability: 1, entry: [from, files[2].path, files[4].path] },
+        { id: store, label: `${root}/store`, path: `${root}/store`, files: size / 2, loc: size, fanIn: 1, fanOut: 0, instability: 0, entry: [to, files[3].path, files[5].path] },
+      ],
+      fileModules: Object.fromEntries(files.map(({ path }, index) => [path, index % 2 === 0 ? api : store])),
+      edges: [{ from: api, to: store, weight: 1, kinds: { eager: 0, static: 1 }, evidence: [{ file: from, line: 1, to }] }],
+      unresolved: [],
+    });
+    return pathVisits;
+  }
+
+  const small = graphFor(2_000);
+  const large = graphFor(8_000);
+  assert.ok(large <= 4 * small + 8_000, `Path visits grew from ${small} to ${large} for 4× as many sources.`);
+  assert.ok(large <= 5 * 8_000, `Expected a bounded number of visits per source, got ${large}.`);
+});

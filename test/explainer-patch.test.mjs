@@ -299,6 +299,45 @@ test('JSON replacement locates inline and external sequence repairs and accepts 
   assert.equal(fs.readFileSync(input, 'utf8'), original);
 });
 
+test('patch rebases Sequence width advice and the verified edit to the replacement', t => {
+  const dir = temp(t);
+  const doc = fixture();
+  const { artifact, input } = deliver(dir, doc);
+  const original = fs.readFileSync(input, 'utf8');
+  const replacement = structuredClone(doc.panels[1]);
+  replacement.blocks.push({
+    id: 'sequence', type: 'diagram', diagramType: 'sequence',
+    spec: {
+      schema_version: 1, diagram_type: 'sequence',
+      meta: { title: 'Participant capacity', output: 'sequence.html', viewBox: [640, 480], column_fit: 'fixed' },
+      participants: Array.from({ length: 7 }, (_, index) => ({ id: `p${index}`, label: `P${index}`, type: 'backend' })),
+      messages: [{ from: 'p5', to: 'p6', label: 'Send', y: 180 }],
+    },
+  });
+  const replacementPath = path.join(dir, 'replacement.json');
+  const output = path.join(dir, 'patched.html');
+  const patch = () => {
+    fs.writeFileSync(replacementPath, JSON.stringify(replacement, null, 2));
+    return run(['patch', 'explainer', artifact, 'second', replacementPath, output, '--quality', 'showcase', '--json']);
+  };
+  const failed = patch();
+  assert.equal(failed.status, 1, failed.stdout + failed.stderr);
+  const issue = JSON.parse(failed.stdout).diagnostics.find(d => d.evidence.native?.code === 'sequence/participant-canvas-width');
+  const pointer = '/blocks/1/spec/meta/viewBox';
+  assert.equal(issue?.subject.input, replacementPath, failed.stdout);
+  assert.equal(issue.subject.path, pointer);
+  assert.equal(issue.evidence.assembledPath, `/panels/1${pointer}`);
+  assert.ok(issue.supportedFixes.includes(`Grow ${pointer} width to fit every participant without dropping lifelines.`));
+  const { kind, changes } = issue.evidence.verifiedRepair;
+  assert.equal(kind, 'optional-viewbox-width');
+  assert.deepEqual(changes.map(change => change.path), [pointer]);
+  applyReplacements(replacement, changes);
+  const repaired = patch();
+  assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
+  assert.equal(read(output).preparedDiagrams.diagrams.sequence.checks.check.ok, true);
+  assert.equal(fs.readFileSync(input, 'utf8'), original);
+});
+
 test('Markdown replacement locates inline JSON and shorthand on replacement lines and accepts both repairs', t => {
   const dir = temp(t), input = path.join(dir, 'author.md'), artifact = path.join(dir, 'original.html');
   const draft = '# What changes? {#patch-document}\n\nOne panel changes.\n\n## Why? {#first}\n\nOld paragraph.\n\n## What stays? {#second}\n\nKeep this paragraph.\n';
@@ -545,4 +584,34 @@ test('reader serialization omits private bindings for Windows paths and missing 
     assert.equal(page.digest, createHash('sha256').update(JSON.stringify({...page,digest:undefined})).digest('hex'));
     assert.equal(JSON.stringify(bundle), before, 'private validated bundle must stay unchanged');
   }
+});
+
+test('patching a standard explainer to showcase revalidates retained data charts', t => {
+  const dir = temp(t);
+  const doc = fixture();
+  doc.panels.push({ id: 'third', title: 'How do numbers look?', blocks: [
+    { id: 'ambiguous-chart', type: 'chart', data: { path: 'ambiguous.csv', kind: 'bar', x: 'name', y: ['value'] } },
+  ] });
+  fs.writeFileSync(path.join(dir, 'ambiguous.csv'), 'name,value\nNorth,"1,25"\nSouth,3\n');
+  const input = path.join(dir, 'draft.json');
+  const artifact = path.join(dir, 'standard.html');
+  const patchedOut = path.join(dir, 'showcase.html');
+  const replacement = path.join(dir, 'first-panel.json');
+  fs.writeFileSync(input, JSON.stringify(doc, null, 2));
+  fs.writeFileSync(replacement, JSON.stringify({ ...doc.panels[0], title: 'Updated first panel' }, null, 2));
+
+  const standard = run(['deliver', 'explainer', input, artifact, '--quality', 'standard', '--json']);
+  assert.equal(standard.status, 0, standard.stdout + standard.stderr);
+  fs.unlinkSync(path.join(dir, 'ambiguous.csv'));
+
+  const keepStandard = run(['patch', 'explainer', artifact, 'first', replacement, path.join(dir, 'still-standard.html'), '--quality', 'standard', '--json']);
+  assert.equal(keepStandard.status, 0, keepStandard.stdout + keepStandard.stderr);
+
+  const upgraded = run(['patch', 'explainer', artifact, 'first', replacement, patchedOut, '--quality', 'showcase', '--json']);
+  assert.equal(upgraded.status, 1, upgraded.stdout + upgraded.stderr);
+  const [issue] = JSON.parse(upgraded.stdout).diagnostics;
+  assert.equal(issue.code, 'explainer/chart-data');
+  assert.equal(issue.subject.path, '/panels/2/blocks/0');
+  assert.match(issue.message, /Column "value" in data row 1 needs a single numeric value/);
+  assert.equal(fs.existsSync(patchedOut), false);
 });

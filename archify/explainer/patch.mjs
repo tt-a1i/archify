@@ -1,9 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { assertExplainerSourceBudget, parseValidatedExplainer, rebindPreparedBundle, validatePreparedTargets } from './prepare.mjs';
+import { assertExplainerSourceBudget, parseValidatedExplainer, rebindPreparedBundle, replacementDiagnostic, validatePreparedTargets } from './prepare.mjs';
 import { parseExplainer } from './parse.mjs';
-import { resolveExplainerSources } from './sources.mjs';
+import { resolveExplainerSources, validateRetainedExplainerCharts } from './sources.mjs';
 import { prepareExplainerDiagrams } from './diagrams.mjs';
 import { computeExplainerRevision } from './revision.mjs';
 import { unpackPageBundle } from './page-bundle.mjs';
@@ -141,6 +141,21 @@ export async function preparePanelPatch({artifactPath,panelId,replacementPath,re
     for(const [pointer,location] of Object.entries(parsed.sourceMap)) if(pointer===originalPrefix || pointer.startsWith(`${originalPrefix}/`)) partialMap[`/sources/${partialIndex}${pointer.slice(originalPrefix.length)}`]=location;
   }
   const newSources=await resolveExplainerSources(partial,{...common,sourceMap:partialMap});
+  if (qualityChanged) {
+    validateRetainedExplainerCharts(parsed.document, {
+      dependencies: previous.dependencies,
+      rebuiltIds: new Set(Object.keys(newSources.charts || {})),
+      quality: selectedQuality,
+      sourceMap: parsed.sourceMap,
+      sourcePath: liveDraftMatches ? draft.sourcePath : artifactPath,
+      locateDiagnostic: entry => {
+        if (entry.subject?.path === replacementSpan.pointerPrefix || entry.subject?.path?.startsWith(`${replacementSpan.pointerPrefix}/`)) {
+          return replacementDiagnostic(entry, replacementSpan);
+        }
+        return liveDraftMatches ? entry : { ...entry, subject: { ...entry.subject, line: 1, column: undefined } };
+      },
+    });
+  }
   // A profile change needs fresh native validation for every child, including
   // untouched panels. Frozen original specs keep this independent of old files.
   const diagramDocument=qualityChanged ? {...parsed.document,panels:parsed.document.panels.map(panel=>({...panel,blocks:panel.blocks.map(frozenDiagramInput)}))} : partial;

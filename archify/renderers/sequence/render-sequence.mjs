@@ -16,7 +16,10 @@ import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { layoutReportFromSvg } from '../shared/layout-report.mjs';
 import { sameEntry } from '../shared/path-semantics.mjs';
 import { changeEdgeAttrs, changeEdgeLabelExtraWidth, changeFrameAttrs, changeLegendEntries, changeMarkerDefinitions, changeMarkerFor, changeNodeAttrs, centredTextBox, changeReviewFor, reviewLegendEntries, frameChangeBadgePos, isChangeMarked, nodeChangeBadgePos, renderChangeBadge, renderChangeEdgePrefix, renderChangeLegendSwatch } from '../shared/change-marks.mjs';
-import { DESKTOP_READER_DIAGRAM_WIDTH, MIN_PROJECTED_NODE_TEXT_PX, minimumReadableSourceTextPx } from '../shared/desktop-readability.mjs';
+import {
+  DECLARED_WIDE_READER_RATIO, DESKTOP_READER_DIAGRAM_WIDTH, MIN_PROJECTED_NODE_TEXT_PX,
+  minimumReadableSourceTextPx, predictedFixedWidthOverflow,
+} from '../shared/desktop-readability.mjs';
 
 const participantTextFit = {
   sublabelPreferred: 7,
@@ -1696,11 +1699,26 @@ function addPresentationRepair(sequence, diagnostics, result, verifyReference, v
   const viewBox = sequence.meta?.viewBox;
   if (Array.isArray(viewBox)) {
     const widthProblems = errors.filter(({ code }) => code === 'sequence/participant-canvas-width');
-    if (widthProblems.length > 0 && widthProblems.length === errors.length) {
-      const requiredWidth = Math.max(...widthProblems.map(({ evidence }) => evidence.requiredViewBoxWidthPx));
-      const changes = [{ op: 'replace', path: '/meta/viewBox', value: [requiredWidth, viewBox[1]] }];
-      if (tryRepair(widthProblems, 'optional-viewbox-width', changes,
-        'If the authored canvas width is flexible, ', verifyHeightRepair)) return true;
+    const rightLabelProblems = errors.filter(({ code, evidence }) =>
+      code === 'composition/label-canvas-containment' && evidence.overflowPx?.right > 0
+      && Object.keys(evidence.overflowPx).length === 1);
+    if (widthProblems.length > 0 && (widthProblems.length === errors.length
+      || (sequence.meta?.column_fit === 'fixed' && widthProblems.length + rightLabelProblems.length === errors.length))) {
+      const [width, height] = viewBox;
+      const requiredWidth = Math.ceil(Math.max(
+        ...widthProblems.map(({ evidence }) => evidence.requiredViewBoxWidthPx),
+        ...rightLabelProblems.map(({ evidence }) => width + evidence.overflowPx.right),
+      ));
+      const widths = new Set([requiredWidth]);
+      if (predictedFixedWidthOverflow({ viewBoxWidth: requiredWidth, viewBoxHeight: height })) {
+        widths.add(Math.ceil(height * DECLARED_WIDE_READER_RATIO));
+      }
+      for (const nextWidth of widths) {
+        if (nextWidth <= width) continue;
+        const changes = [{ op: 'replace', path: '/meta/viewBox', value: [nextWidth, height] }];
+        if (tryRepair(widthProblems, 'optional-viewbox-width', changes,
+          'If the authored canvas width is flexible, ', verifyHeightRepair)) return true;
+      }
     }
   }
   if (Array.isArray(viewBox) && result.requiredHeight > viewBox[1] && heightProblems.length

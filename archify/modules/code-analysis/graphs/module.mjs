@@ -146,7 +146,9 @@ function javaModules(paths, markers) {
   const roots = new Map();
   for (const p of nested) {
     const root = p.match(SOURCE_ROOT)?.[0];
-    if (root !== undefined) roots.set(root, [...(roots.get(root) || []), p]);
+    if (root === undefined) continue;
+    if (!roots.has(root)) roots.set(root, []);
+    roots.get(root).push(p);
   }
   const keys = new Map();
   const split = (base, files) => {

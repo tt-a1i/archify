@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { prepareExplainer, writePreparedBundle } from '../archify/explainer/prepare.mjs';
 import { scanHtml } from '../archify/explainer/check.mjs';
-import { compileExplainerDiagram } from '../archify/explainer/diagrams.mjs';
+import { compileExplainerDiagram, inlineDiagramDiagnostic } from '../archify/explainer/diagrams.mjs';
 import { unpackPageBundle } from '../archify/explainer/page-bundle.mjs';
 import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
 const cli = path.resolve('archify/bin/archify.mjs');
@@ -626,6 +626,122 @@ test('explainer CLI parse and semantic failures preserve an existing artifact an
   fs.writeFileSync(input,'{\n  broken');const malformed=run(['finalize','explainer',input,output,'--json']);assert.equal(malformed.status,1);const final=JSON.parse(malformed.stdout);assert.deepEqual(Object.keys(final.gates),['validate','deliver','check','browser-check']);assert.deepEqual(fs.readFileSync(output),previous);
 });
 
+test('explainer finalize checks the candidate SHA before parsing or preparing changed drafts', t => {
+  const dir = temporary(t);
+  const document = fixture();
+  const input = write(dir, document);
+  const output = path.join(dir, 'publication', 'page.html');
+  const receiptPath = path.join(dir, 'evidence', 'finalize.json');
+  const validation = run(['validate', 'explainer', input, '--quality', 'showcase', '--json']);
+  assert.equal(validation.status, 0, validation.stdout + validation.stderr);
+  const { candidate } = JSON.parse(validation.stdout);
+  const finalize = (...flags) => run(['finalize', 'explainer', input, output, '--receipt', receiptPath, ...flags, '--json']);
+
+  document.panels[0].blocks[0].text = 'A different valid sentence.';
+  const changedProse = JSON.stringify(document);
+  document.panels[0].blocks.push({ id: 'child', type: 'diagram', diagramType: 'sequence', source: 'invalid-child.json' });
+  fs.writeFileSync(path.join(dir, 'invalid-child.json'), '{invalid');
+  const malformed = '{\n  broken';
+  for (const bytes of [changedProse, JSON.stringify(document), malformed]) {
+    fs.writeFileSync(input, bytes);
+    const result = finalize('--candidate-sha256', candidate.sha256);
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    const [issue] = JSON.parse(result.stdout).diagnostics;
+    assert.equal(issue.code, 'finalize/candidate-changed');
+    assert.equal(issue.evidence.expectedSha256, candidate.sha256);
+    assert.equal(issue.evidence.actualSha256, sha(bytes));
+    assert.equal(fs.existsSync(path.dirname(output)), false);
+    assert.equal(fs.existsSync(path.dirname(receiptPath)), false);
+  }
+  const unparseable = finalize('--candidate-sha256', sha(malformed));
+  assert.equal(unparseable.status, 1, unparseable.stdout + unparseable.stderr);
+  assert.match(JSON.parse(unparseable.stdout).diagnostics[0].code, /^explainer\/parse-/);
+  assert.equal(fs.existsSync(path.dirname(output)), false);
+  assert.equal(fs.existsSync(path.dirname(receiptPath)), false);
+
+  write(dir, document);
+  const childPath = path.join(dir, 'invalid-child.json');
+  const aliased = run(['finalize', 'explainer', input, output, '--receipt', childPath, '--json']);
+  assert.equal(aliased.status, 1, aliased.stdout + aliased.stderr);
+  assert.match(JSON.parse(aliased.stdout).diagnostics[0].message, /input/i);
+  assert.equal(fs.readFileSync(childPath, 'utf8'), '{invalid');
+  assert.equal(fs.existsSync(path.dirname(output)), false);
+});
+
+test('explainer finalize persists failed child preparation and rebases width advice to the full draft', t => {
+  const dir = temporary(t);
+  const document = fixture();
+  const input = write(dir, document);
+  const output = path.join(dir, 'page.html');
+  const delivered = run(['deliver', 'explainer', input, output, '--json']);
+  assert.equal(delivered.status, 0, delivered.stdout + delivered.stderr);
+  const previous = fs.readFileSync(output);
+  document.panels[0].blocks.push({
+    id: 'sequence', type: 'diagram', diagramType: 'sequence',
+    spec: {
+      schema_version: 1, diagram_type: 'sequence',
+      meta: { title: 'Participant capacity', output: 'sequence.html', viewBox: [640, 560], column_fit: 'fixed' },
+      participants: Array.from({ length: 7 }, (_, index) => ({ id: `p${index}`, label: `P${index}`, type: 'backend' })),
+      messages: [{ from: 'p5', to: 'p6', label: 'Send', y: 180 }],
+    },
+  });
+  write(dir, document);
+  const receiptPath = path.join(dir, 'custom.json');
+  const finalize = () => run(['finalize', 'explainer', input, output, '--receipt', receiptPath, '--json']);
+  const result = finalize();
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  const summary = JSON.parse(result.stdout);
+  const full = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
+  assert.equal(summary.evidence.receipt, receiptPath);
+  assert.equal(summary.evidence.summaryReceipt, path.join(dir, 'custom-summary.json'));
+  assert.deepEqual(JSON.parse(fs.readFileSync(summary.evidence.summaryReceipt, 'utf8')), summary);
+  assert.deepEqual(summary.gates, { validate: 'fail', deliver: 'not-run', check: 'not-run', 'browser-check': 'not-run' });
+  assert.equal(full.status, 'fail');
+  assert.equal(full.failedStage, 'validate');
+  assert.equal(full.stages.validate.execution, 'prepare');
+  assert.equal(full.stages.validate.exitCode, 1);
+  assert.deepEqual(full.stages.validate.diagnostics, full.diagnostics);
+  assert.equal(full.specification.sha256, sha(fs.readFileSync(input)));
+  assert.equal(full.artifact.sha256, sha(previous));
+  assert.ok(Date.parse(full.finishedAt) >= Date.parse(full.startedAt));
+  assert.deepEqual(fs.readFileSync(output), previous);
+
+  const pointer = '/panels/0/blocks/1/spec/meta/viewBox';
+  const issue = summary.diagnostics.find(d => d.evidence.native?.code === 'sequence/participant-canvas-width');
+  assert.equal(issue?.subject.path, pointer, result.stdout);
+  assert.ok(issue.supportedFixes.includes(`Grow ${pointer} width to fit every participant without dropping lifelines.`));
+  const repair = issue.evidence.verifiedRepair;
+  assert.equal(repair.kind, 'optional-viewbox-width');
+  assert.deepEqual(repair.changes.map(change => change.path), [pointer]);
+  write(dir, applyRepairChanges(document, repair.changes));
+  const repaired = finalize();
+  assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
+});
+
+test('inline width advice rebases only the edit operand and preserves quoted text', () => {
+  const spec = { meta: { viewBox: [640, 480] } };
+  const path = '/meta/viewBox';
+  const text = 'Grow /meta/viewBox width as described in "Grow /meta/viewBox" and `Grow /meta/viewBox`.';
+  for (const pointer of ['/panels/0/blocks/1', '/blocks/1']) {
+    const advice = inlineDiagramDiagnostic({ subject: { path }, supportedFixes: [text] }, pointer, spec);
+    assert.deepEqual(advice.supportedFixes, [text.replace(path, `${pointer}/spec${path}`)]);
+  }
+});
+
+test('finalize reports a missing out-dir value as a structured argument error', t => {
+  const dir = temporary(t);
+  const input = write(dir);
+  for (const option of ['--out-dir', '--out-dir=']) {
+    const result = run(['finalize', 'explainer', input, path.join(dir, 'page.html'), option, '--json']);
+    assert.equal(result.status, 2, result.stdout + result.stderr);
+    const [issue] = JSON.parse(result.stdout).diagnostics;
+    assert.equal(issue.code, 'cli/missing-option-value');
+    assert.deepEqual(issue.subject, { command: 'finalize', option: '--out-dir' });
+    assert.deepEqual(issue.supportedFixes, ['provide a directory path after --out-dir']);
+    assert.deepEqual(fs.readdirSync(dir), [path.basename(input)]);
+  }
+});
+
 test('explainer prepared resource mutation fails before overwriting last good HTML',async t=>{
   const dir=temporary(t),doc=fixture();doc.panels[0].blocks.push({id:'contained-image',type:'image',path:'asset.png',alt:'A contained test image'});
   const input=write(dir,doc),output=path.join(dir,'result.html');fs.writeFileSync(path.join(dir,'asset.png'),png);
@@ -666,6 +782,15 @@ test('explainer public writing modes warn, reject strict drafts, and permit expl
     const result=run([command,'explainer',input,...(command==='validate'?[]:[output]),'--writing','strict','--json']);assert.equal(result.status,1,result.stdout+result.stderr);assert.ok(JSON.parse(result.stdout).diagnostics.some(d=>d.code.startsWith('explainer/writing-')&&d.severity==='error'));assert.deepEqual(fs.readFileSync(output),previous);
   }
   const disabled=run(['deliver','explainer',input,output,'--writing=off','--json']);assert.equal(disabled.status,0,disabled.stdout+disabled.stderr);assert.equal(bundle(output).writingMode,'off');assert.ok(!(JSON.parse(disabled.stdout).diagnostics||[]).some(d=>d.code.startsWith('explainer/writing-')));
+  const validation = run(['validate', 'explainer', input, '--writing', 'off', '--json']);
+  assert.equal(validation.status, 0, validation.stdout + validation.stderr);
+  const { command, arguments: args } = JSON.parse(validation.stdout).nextAction;
+  assert.equal(command, 'finalize');
+  assert.deepEqual(args.slice(args.indexOf('--writing'), args.indexOf('--writing') + 2), ['--writing', 'off']);
+  const replay = run([command, ...args.map(arg => arg === '<output.html>' ? output : arg)]);
+  assert.equal(replay.status, 0, replay.stdout + replay.stderr);
+  assert.equal(bundle(output).writingMode, 'off');
+  assert.ok(JSON.parse(replay.stdout).diagnostics.every(d => !d.code.startsWith('explainer/writing-')));
   const native=run(['validate','workflow',input,'--writing','strict','--json']);assert.equal(native.status,2,native.stdout+native.stderr);assert.equal(JSON.parse(native.stdout).diagnostics[0].code,'cli/unsupported-option');
 });
 
@@ -780,4 +905,53 @@ test('failed speculative step-edge deduplication does not leak child diagnostics
   assert.ok(receipt.diagnostics.every(d=>d.code==='explainer/duplicate-reference'),JSON.stringify(receipt.diagnostics));
   assert.ok(receipt.diagnostics.every(d=>d.evidence?.verifiedRepair===undefined));
   void output;
+});
+
+test('explainer finalize guards declared image paths, invalid UTF-8, preparation I/O receipts, and plain-text error output', t => {
+  const dir = temporary(t);
+  const output = path.join(dir, 'out.html');
+
+  // 1. Declared image path colliding with --receipt must not be overwritten.
+  const collisionDoc = fixture();
+  const protectedFile = path.join(dir, 'mistaken-image.json');
+  const protectedBytes = '{"keep":true}\n';
+  fs.writeFileSync(protectedFile, protectedBytes);
+  collisionDoc.panels[0].blocks.push({ id: 'bad-img', type: 'image', path: 'mistaken-image.json', alt: 'Not an image' });
+  const collisionInput = write(dir, collisionDoc);
+  const collided = run(['finalize', 'explainer', collisionInput, output, '--receipt', protectedFile, '--json']);
+  assert.equal(collided.status, 1, collided.stdout + collided.stderr);
+  assert.equal(fs.readFileSync(protectedFile, 'utf8'), protectedBytes);
+
+  // 2. Invalid UTF-8 bytes report explainer/source-encoding on finalize just like validate.
+  const invalidUtf8 = path.join(dir, 'invalid-utf8.md');
+  fs.writeFileSync(invalidUtf8, Buffer.from([0xff, 0xfe, 0x23, 0x20, 0x54]));
+  const utf8Result = run(['finalize', 'explainer', invalidUtf8, output, '--json']);
+  assert.equal(utf8Result.status, 1, utf8Result.stdout + utf8Result.stderr);
+  assert.equal(JSON.parse(utf8Result.stdout).diagnostics[0].code, 'explainer/source-encoding');
+
+  // 3. Preparation I/O error marks persisted receipts failed instead of leaving status: running.
+  const validInput = path.join(dir, 'valid-draft.json');
+  fs.writeFileSync(validInput, JSON.stringify(fixture(), null, 2));
+  const ioReceipt = path.join(dir, 'io-receipt.json');
+  const ioFail = run(['finalize', 'explainer', validInput, output, '--receipt', ioReceipt, '--json'], {
+    TMPDIR: path.join(dir, 'missing-tmpdir'),
+  });
+  assert.equal(ioFail.status, 1, ioFail.stdout + ioFail.stderr);
+  const ioSummary = JSON.parse(ioFail.stdout);
+  const ioFull = JSON.parse(fs.readFileSync(ioReceipt, 'utf8'));
+  assert.equal(ioSummary.status, 'fail');
+  assert.equal(ioFull.status, 'fail');
+  assert.equal(ioFull.failedStage, 'validate');
+  assert.equal(ioFull.diagnostics[0].code, 'finalize/runtime');
+
+  // 4. Plain-text finalize prints preparation diagnostic message and repair guidance on stderr.
+  const chartDoc = fixture();
+  fs.writeFileSync(path.join(dir, 'ambiguous.csv'), 'name,value\nNorth,"1,25"\nSouth,3\n');
+  chartDoc.panels[0].blocks.push({ id: 'sales', type: 'chart', data: { path: 'ambiguous.csv', kind: 'bar', x: 'name', y: ['value'] } });
+  const chartInput = path.join(dir, 'chart-draft.json');
+  fs.writeFileSync(chartInput, JSON.stringify(chartDoc, null, 2));
+  const plainFail = run(['finalize', 'explainer', chartInput, output, '--quality', 'showcase']);
+  assert.equal(plainFail.status, 1, plainFail.stdout + plainFail.stderr);
+  assert.match(plainFail.stderr, /\[explainer\/chart-data\].*Column "value" in data row 1/);
+  assert.match(plainFail.stderr, /Fix: Confirm the recorded number in the source/);
 });

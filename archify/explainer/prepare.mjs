@@ -24,7 +24,7 @@ export function assertExplainerSourceBudget(sourceText, inputPath) {
     'Reduce the draft below 16 MiB and use relative native diagram sources for large specifications.');
 }
 
-function replacementDiagnostic(entry, span) {
+export function replacementDiagnostic(entry, span) {
   // Native schema diagnostics already use the replacement's source map.
   if (!span || (entry.subject.input === span.sourcePath && entry.evidence?.assembledPath)) return entry;
   const { startLine, endLine, firstLineColumnOffset = 0, sourcePath, pointerPrefix, panelId, format } = span;
@@ -59,14 +59,24 @@ export function parseValidatedExplainer(sourceText, options = {}) {
 
 // Discover declared inputs before reading their contents: failed preparation
 // must not overwrite the very JSON resource that made preparation fail.
-export function declaredExplainerInputPaths(sourceText, inputPath) {
+export function declaredExplainerInputPaths(sourceBytesOrText, inputPath) {
+  let sourceText = sourceBytesOrText;
+  if (Buffer.isBuffer(sourceBytesOrText)) {
+    sourceText = sourceBytesOrText.toString('utf8');
+    if (!Buffer.from(sourceText, 'utf8').equals(sourceBytesOrText)) {
+      fail('source-encoding', 'Explainer draft must contain valid UTF-8 bytes.', inputPath, 'invalid-utf8',
+        'Save the original draft as UTF-8 text.');
+    }
+  }
   assertExplainerSourceBudget(sourceText, inputPath);
   const parsed = parseExplainer(sourceText, { inputPath });
   if (!parsed.document || parsed.diagnostics.some(entry => entry.severity !== 'warning')) throwDiagnosticError('Explainer inputs could not be inspected.', parsed.diagnostics);
   const inputs = [path.resolve(inputPath)];
   for (const panel of Array.isArray(parsed.document.panels) ? parsed.document.panels : []) {
     for (const block of Array.isArray(panel?.blocks) ? panel.blocks : []) {
-      const reference = block?.type === 'chart' ? block.data?.path : block?.type === 'diagram' ? block.source : undefined;
+      const reference = block?.type === 'chart' ? block.data?.path
+        : block?.type === 'diagram' ? block.source
+          : block?.type === 'image' ? block.path : undefined;
       if (typeof reference === 'string') inputs.push(path.resolve(path.dirname(inputPath), reference));
     }
   }

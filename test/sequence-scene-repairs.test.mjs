@@ -56,10 +56,55 @@ test('Sequence verifies canvas growth for both column fits and preserves the lif
     const tall = { ...diagram, meta: { ...diagram.meta, viewBox: [640, 700] } };
     const tooTall = validate(tall);
     assert.deepEqual(tooTall.diagnostics.map(({ code }) => code), [code]);
-    assert.equal(tooTall.diagnostics[0].evidence.verifiedRepair, undefined);
+    const widened = applyVerifiedRepair(tall, tooTall.diagnostics[0], 'sequence', 'optional-viewbox-width', [
+      { op: 'replace', path: '/meta/viewBox', value: [1085, 700] },
+    ]);
+    assert.equal(validate(widened).ok, true);
     tall.meta.viewBox[0] = width;
     const resizedTall = validate(tall);
     assert.ok(resizedTall.composition.issues.some(({ code }) => code === 'composition/viewport-height'));
+  }
+});
+
+test('Sequence verifies one fixed canvas edit for participant width and right-edge label overflow', t => {
+  const validate = showcase(t, 'sequence');
+  for (const [height, labelText] of [
+    [480, 'Send'],
+    [480, 'Synchronize warehouse inventory across all regions'],
+    [560, 'Send'],
+  ]) {
+    const diagram = {
+      meta: { viewBox: [640, height], column_fit: 'fixed' },
+      participants: Array.from({ length: 7 }, (_, index) => ({ id: `p${index}`, label: `P${index}`, type: 'backend' })),
+      messages: [{ from: 'p5', to: 'p6', label: labelText, y: 180 }],
+    };
+    const failure = validate(diagram);
+    const width = failedDiagnostic(failure, 'sequence/participant-canvas-width');
+    const label = failedDiagnostic(failure, 'composition/label-canvas-containment');
+    assert.deepEqual(Object.keys(label.evidence.overflowPx), ['right']);
+    assert.ok(label.evidence.overflowPx.right > 0);
+    const changes = width.evidence.verifiedRepair?.changes;
+    assert.equal(changes?.length, 1);
+    const [repairedWidth, repairedHeight] = changes[0].value ?? [];
+    assert.ok(Number.isInteger(repairedWidth) && repairedWidth > 640);
+    assert.equal(repairedHeight, height);
+    const resized = applyVerifiedRepair(diagram, width, 'sequence', 'optional-viewbox-width', changes);
+    assert.equal(validate(resized).ok, true);
+    assert.deepEqual(resized.messages, diagram.messages);
+    assert.deepEqual(resized.participants, diagram.participants);
+    if (height === 560) {
+      const narrower = validate({ ...diagram, meta: { ...diagram.meta, viewBox: [width.evidence.requiredViewBoxWidthPx, height] } });
+      assert.ok(narrower.composition.issues.some(({ code }) => code === 'composition/viewport-height'));
+      assert.ok(repairedWidth > width.evidence.requiredViewBoxWidthPx);
+    } else if (labelText !== 'Send') {
+      const narrower = validate({ ...diagram, meta: { ...diagram.meta, viewBox: [width.evidence.requiredViewBoxWidthPx, height] } });
+      failedDiagnostic(narrower, 'composition/label-canvas-containment');
+      assert.ok(repairedWidth > width.evidence.requiredViewBoxWidthPx);
+    } else {
+      const spread = validate({ ...diagram, meta: { ...diagram.meta, column_fit: 'spread' } });
+      failedDiagnostic(spread, 'composition/label-canvas-containment');
+      assert.equal(failedDiagnostic(spread, 'sequence/participant-canvas-width').evidence.verifiedRepair, undefined);
+    }
   }
 });
 

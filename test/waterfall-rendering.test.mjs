@@ -65,6 +65,12 @@ test('waterfall checks localized operation headings against the first visible ti
   };
   const asciiOverlap = failedDiagnostic(validate(singleSpan), code);
   assert.ok(asciiOverlap.evidence.operationRightPx > asciiOverlap.evidence.firstTickLeftPx - 4);
+  singleSpan.meta.translations[key] = 'W'.repeat(35);
+  failedDiagnostic(validate(singleSpan), code);
+  for (const glyph of ['👨‍👩‍👧‍👦', '👍🏽', '🇹🇼']) {
+    singleSpan.meta.translations[key] = glyph.repeat(8);
+    assert.equal(validate(singleSpan).ok, true, glyph);
+  }
   singleSpan.meta.translations[key] = `All${' '.repeat(90)}operations`;
   assert.equal(validate(singleSpan).ok, true);
 });

@@ -28,6 +28,8 @@ import {
   DESKTOP_READER_DIAGRAM_WIDTH, MIN_PROJECTED_NODE_TEXT_PX, maxWideReaderCanvasWidth, meetsDesktopReadabilityFloor,
 } from '../shared/desktop-readability.mjs';
 
+let graphemeSegmenter;
+
 import { sameEntry } from '../shared/path-semantics.mjs';
 import { addReferenceBundles, addVerifiedSceneRepair, applyRepairChanges, parentCandidates,
   referenceProbe, referenceSceneSize } from '../shared/reference-repair.mjs';
@@ -447,10 +449,20 @@ export function compileWaterfall(wf, {
   }
   function renderedWaterfallSvgWidth(text, fontSize, letterSpacingEm = 0) {
     const collapsed = String(text ?? '').replace(/[ \t\r\n]+/g, ' ').trim();
+    if (/^[\x20-\x7e]*$/u.test(collapsed)) return collapsed.length * (0.6 + letterSpacingEm) * fontSize;
+    graphemeSegmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' });
     let em = 0;
-    for (const ch of collapsed) {
-      if (/[\u200B-\u200F\u2060\uFE00-\uFE0F\uFEFF]|\p{Mark}/u.test(ch)) continue;
-      em += (textUnits(ch) === 2 ? 1 : 0.6) + letterSpacingEm;
+    for (const { segment } of graphemeSegmenter.segment(collapsed)) {
+      if ((segment.includes('\u200d') && /\p{Extended_Pictographic}/u.test(segment))
+        || /^\p{Extended_Pictographic}\p{Emoji_Modifier}/u.test(segment)
+        || /^\p{Regional_Indicator}{2}$/u.test(segment)) {
+        em += 1 + letterSpacingEm;
+        continue;
+      }
+      for (const ch of segment) {
+        if (/[\u200B-\u200F\u2060\uFE00-\uFE0F\uFEFF]|\p{Mark}/u.test(ch)) continue;
+        em += (textUnits(ch) === 2 ? 1 : 0.6) + letterSpacingEm;
+      }
     }
     return em * fontSize;
   }

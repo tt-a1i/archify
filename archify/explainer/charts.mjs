@@ -136,7 +136,7 @@ function dataLabel(value, subject) {
 
 // A data file becomes chart text: CSV with a header row, or JSON as an array of objects. Labels come
 // from column x and one series from each column in y; a pie takes the first y column as its values.
-export function chartFromData(bytes, filePath, { kind, x, y, unit }) {
+export function chartFromData(bytes, filePath, { kind, x, y, unit }, { quality } = {}) {
   let rows;
   const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/^\uFEFF/u, '');
   if (/\.json$/iu.test(filePath)) {
@@ -162,6 +162,18 @@ export function chartFromData(bytes, filePath, { kind, x, y, unit }) {
   const blank = value => value === undefined || value === null || String(value).trim() === '';
   const numbers = column => rows.map(row => blank(row[column]) ? NaN : Number(String(row[column]).replace(/,/gu, '')));
   for (const column of y) {
+    if (quality === 'showcase') {
+      const ambiguous = rows.findIndex(row => {
+        const value = row[column];
+        if (blank(value) || typeof value === 'number') return false;
+        return typeof value !== 'string'
+          || (value.includes(',') && !/^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?(?:[eE][+-]?\d+)?$/u.test(value.trim()));
+      });
+      if (ambiguous >= 0) return {
+        error: `Column "${column}" in data row ${ambiguous + 1} needs a single numeric value with unambiguous decimal and grouping separators.`,
+        fix: 'Confirm the recorded number in the source and write it as a decimal scalar.',
+      };
+    }
     const bad = numbers(column).findIndex(value => !Number.isFinite(value));
     if (bad < 0) continue;
     if (blank(rows[bad][column])) return { error: `Column "${column}" is empty in data row ${bad + 1}. A blank is missing data, not zero: fill in the value, or leave the row out and say so in the caption.` };
@@ -170,6 +182,18 @@ export function chartFromData(bytes, filePath, { kind, x, y, unit }) {
   const labels = rows.map((row, index) => dataLabel(row[x], `Label column ${JSON.stringify(x)}, data row ${index + 1}`));
   const invalidLabel = labels.find(label => label.error);
   if (invalidLabel) return invalidLabel;
+  if (kind === 'pie' && quality === 'showcase') {
+    const firstRows = new Map();
+    for (const [index, { text }] of labels.entries()) {
+      const row = index + 1;
+      const firstRow = firstRows.get(text);
+      if (firstRow !== undefined) return {
+        error: `Data rows ${firstRow} and ${row} have the same pie label after display normalization.`,
+        fix: 'Confirm the intended categories, then distinguish their labels or supply one verified total for that category.',
+      };
+      firstRows.set(text, row);
+    }
+  }
   if (kind === 'pie') { const values = numbers(y[0]); return { text: `pie\n${labels.map((label, index) => `  ${label.text} : ${values[index]}`).join('\n')}` }; }
   const series = y.map(column => dataLabel(column, `Series column ${JSON.stringify(column)}`));
   const invalidSeries = series.find(label => label.error);

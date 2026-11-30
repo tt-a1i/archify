@@ -949,6 +949,7 @@ export async function runFinalize({
   writingMode,
   candidateSha256,
   preparedExplainer,
+  prepareCandidate,
   browserCheck = false,
   updateNotice = true,
   resolveNotice = resolveUpdateNotice,
@@ -970,14 +971,8 @@ export async function runFinalize({
   const started = process.hrtime.bigint();
   const startedAt = new Date().toISOString();
   const resolvedInput = path.resolve(input);
-  const inputPaths = type === 'explainer'
-    ? declaredExplainerInputPaths(fs.readFileSync(resolvedInput, 'utf8'), resolvedInput)
-    : [resolvedInput];
-  const resolvedOutput = resolveOutputPath({ requestedOutput: output, inputPaths }).outputPath;
-  const resolvedOutDir = outDir === undefined ? undefined : resolveNativeOutputDirectory(outDir);
-  let specification = identity(resolvedInput);
-  let specificationCapture;
-  try { specificationCapture = captureCandidate(resolvedInput); } catch {}
+  const candidate = readFileIdentity(resolvedInput);
+  let specification = candidate.identity;
   if (candidateSha256 && specification.sha256 !== candidateSha256) {
     const error = new Error(`The candidate changed after validation: expected sha256 ${candidateSha256}, found ${specification.sha256 || 'unreadable'}.`);
     error.finalizeCode = 'finalize/candidate-changed';
@@ -988,6 +983,13 @@ export async function runFinalize({
     };
     throw error;
   }
+  const inputPaths = type === 'explainer'
+    ? declaredExplainerInputPaths(candidate.bytes ?? fs.readFileSync(resolvedInput), resolvedInput)
+    : [resolvedInput];
+  const resolvedOutput = resolveOutputPath({ requestedOutput: output, inputPaths }).outputPath;
+  const resolvedOutDir = outDir === undefined ? undefined : resolveNativeOutputDirectory(outDir);
+  let specificationCapture;
+  try { specificationCapture = captureCandidate(resolvedInput); } catch {}
   // Validate raw native CLI paths before creating directories or normalizing them.
   if (receiptPath !== undefined) resolveOutputPath({ requestedOutput: receiptPath, inputPaths, requiredExtension: '.json' });
   fs.mkdirSync(path.dirname(canonicalFuturePath(resolvedOutput)), { recursive: true });
@@ -1035,6 +1037,7 @@ export async function runFinalize({
   };
   const persistReceipts = () => {
     if (type === 'explainer') receipt.diagnostics = (receipt.diagnostics || []).map(entry => {
+      if (entry.code?.startsWith('finalize/')) return entry;
       const location=preparedExplainer?.sourceMap?.[entry.subject?.path] || {};
       return {...entry,subject:{input:resolvedInput,line:location.line || 1,component:'document',...(entry.subject || {})},
         evidence:{reason:entry.code,example:entry.supportedFixes?.[0] || 'Repair the named original draft component and rerun finalize.',...(entry.evidence || {})}};
@@ -1048,6 +1051,29 @@ export async function runFinalize({
     summaryCapture = writeJsonAtomic(resolvedSummary, compactFinalizeReceipt(receipt), summaryCapture, assertReceiptPaths);
   };
   persistReceipts();
+  if (prepareCandidate) {
+    try {
+      const prepared = await prepareCandidate(candidate.bytes, resolvedInput);
+      preparedExplainer = prepared.preparedExplainer;
+      env = { ...env, ...prepared.env };
+    } catch (error) {
+      const diagnostics = error.archifyDiagnostics?.length ? consolidateDiagnostics(error.archifyDiagnostics) : [{
+        code: error.finalizeCode || 'finalize/runtime',
+        severity: 'error',
+        message: error.message,
+        ...(error.finalizeEvidence ? { evidence: error.finalizeEvidence } : {}),
+      }];
+      receipt.status = 'fail';
+      receipt.failedStage = 'validate';
+      receipt.diagnostics = diagnostics;
+      receipt.stages.validate = { status: 'fail', exitCode: 1, execution: 'prepare', diagnostics };
+      receipt.artifact = identity(resolvedOutput);
+      receipt.finishedAt = new Date().toISOString();
+      receipt.durationMs = durationMs(started);
+      persistReceipts();
+      return { exitCode: 1, receipt, summary: compactFinalizeReceipt(receipt) };
+    }
+  }
   // The gates below usually take seconds, so a slower network can finish the
   // update check in parallel instead of timing out on every delivery.
   const updateCheck = startUpdateCheck({ env, deadlineMs: needsBrowser ? FINALIZE_UPDATE_DEADLINE_MS : 200 });
