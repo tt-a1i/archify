@@ -24,7 +24,7 @@ import { publishStorySvgOutputs, writeStoryOutput } from './output.mjs';
 import { buildStoryStageHtml } from './story-stage-html.mjs';
 import { compileStorySvg, createCompiledStoryTheme } from './story-svg.mjs';
 import { BAKE_PRESETS, BAKE_THEMES, authoredPreset, bakeSvg, extractCanonicalSvg, loadViewerStyles } from './svg-bake.mjs';
-import { buildStory, draftStory, scanStory } from './tool.mjs';
+import { buildStory, draftStory, readStoryView, scanStory } from './tool.mjs';
 
 const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const EXPORT_TYPES = new Set(['architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle', 'erd', 'tree', 'class', 'timeline', 'waterfall']);
@@ -119,23 +119,6 @@ function renderDiagramToHtml({ type, input, out, env = {} }) {
     throw err;
   }
   return fs.readFileSync(out, 'utf8');
-}
-
-function detectDiagramTypeFromSvg(svg, htmlText = '') {
-  const open = svg.slice(0, svg.indexOf('>') + 1);
-  const explicit = /\bdata-diagram-type="([a-z]+)"/.exec(open)?.[1];
-  if (explicit) return explicit;
-  if (/\bdata-class-ui\b/.test(open)) return 'class';
-  if (/\bdata-erd-ui\b/.test(open)) return 'erd';
-  if (/\bdata-tree-ui\b/.test(open)) return 'tree';
-  if (/\bdata-timeline-ui\b/.test(open)) return 'timeline';
-  if (/\bdata-waterfall-ui\b/.test(open)) return 'waterfall';
-  if (/\bdata-lifecycle-layout\b/.test(open)) return 'lifecycle';
-  if (/\bdata-sequence-column-fit\b|\bdata-motion-choreography="sequence"/.test(open)) return 'sequence';
-  if (/\bdata-motion-choreography="stream"/.test(open)) return 'dataflow';
-  if (/render-workflow|data-workflow-/.test(htmlText)) return 'workflow';
-  if (/\bdata-node-ui\b/.test(open)) return 'architecture';
-  return 'workflow';
 }
 
 function makeSourceLoader({ baseDir, repoRoot, viewDiagrams, inputPaths, htmlFacts = null, requireDetailSource = false }) {
@@ -265,8 +248,7 @@ function parseChoreographyArgs(args, action) {
 }
 
 function bakeSingleHtmlBundleView({ singleHtml, presetOverride, rawPreset, themeList, styles, switchable }) {
-  const htmlText = fs.readFileSync(singleHtml.htmlPath, 'utf8');
-  const canonical = extractCanonicalSvg(htmlText);
+  const { canonical } = singleHtml;
   const resolvedPreset = presetOverride || rawPreset || authoredPreset(canonical) || 'classic';
   const byTheme = new Map(themeList.map((theme) => [theme, bakeSvg(canonical, { theme, preset: resolvedPreset, styles, switchable })]));
   return {
@@ -336,11 +318,18 @@ function loadCanonicalViewSvg(view, { baseDir, tempDir, env, inputPaths, viewDia
         supportedFixes: ['pass an existing rendered native HTML file'],
       });
     }
-    const facts = scanStory(htmlPath);
+    const { canonical, facts, type } = readStoryView(htmlPath);
+    if (type && type !== view.type) {
+      failChoreography('story/view-type-mismatch', 'views', `View "${view.id}" declares ${view.type} but the rendered HTML has type "${type}".`, {
+        subject: { view: view.id, input: specPath, path: `/views/${viewIndex}/type` },
+        evidence: { html: htmlPath, declaredType: view.type, renderedType: type },
+        supportedFixes: [`Set the view type to "${type}" if this is the intended diagram, or select the intended HTML input.`],
+      });
+    }
     if (facts.repository) viewDiagrams.set(view.id, { meta: { repository: {
       ...facts.repository, base_revision: facts.repository.baseRevision,
     } } });
-    return extractCanonicalSvg(fs.readFileSync(htmlPath, 'utf8'));
+    return canonical;
   }
 
   const { diagramObj, diagramInputPath } = resolveViewDiagramSource(view, { baseDir, tempDir, inputPaths });
@@ -472,10 +461,7 @@ function buildInputSpec(positional, action, repoRoot) {
         supportedFixes: ['supply a valid version-2 story brief JSON object'],
       });
     }
-    const facts = scanStory(htmlPath);
-    const htmlText = fs.readFileSync(htmlPath, 'utf8');
-    const canonical = extractCanonicalSvg(htmlText);
-    const diagramType = detectDiagramTypeFromSvg(canonical, htmlText);
+    const { html: htmlText, canonical, facts, type: diagramType } = readStoryView(htmlPath, { inferLegacyType: true });
     const localeMatch = /<html\b[^>]*\blang="([^"]+)"/i.exec(htmlText);
     const rawSpec = fromStoryBriefToChoreography(brief, facts, {
       viewId: 'main',
@@ -488,7 +474,7 @@ function buildInputSpec(positional, action, repoRoot) {
       baseDir: path.dirname(briefPath),
       rawSpec,
       inputPaths: [htmlPath, briefPath],
-      singleHtml: { htmlPath, briefPath, facts, diagramType, repoRoot },
+      singleHtml: { htmlPath, briefPath, canonical, facts, diagramType, repoRoot },
     };
   }
   throw new Error(
