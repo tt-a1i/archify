@@ -8,6 +8,7 @@ import SponsorsSection from '../components/SponsorsSection.astro';
 import head from '../data/community-head.html?raw';
 import css from '../styles/community.css?raw';
 import pageScript from '../scripts/community.js?raw';
+import { contributorLinks } from '../data/contributor-links';
 
 const typeLabels: Record<PackageType, { en: string; zh: string }> = {
   skill: { en: 'Skill pack', zh: '技能包' },
@@ -18,6 +19,7 @@ const typeLabels: Record<PackageType, { en: string; zh: string }> = {
 };
 const activeTypes = typeOrder.filter((type) => typeCounts[type] > 0);
 const { lang = 'en' } = Astro.props;
+const contributorsHref = contributorLinks(Astro.site, lang).index();
 ---
 <SiteLayout page="community" lang={lang} head={versioned(head)} css={css}>
 
@@ -33,6 +35,7 @@ const { lang = 'en' } = Astro.props;
           <h1 data-translation-html data-en="Built on Archify.<br><em>Shared by everyone.</em>" data-zh="基于 Archify 构建，<br><em>由社区共享。</em>">Built on Archify.<br><em>Shared by everyone.</em></h1>
           <p class="hero-copy" data-en="Community packages are standalone works that wrap the Archify CLI — skill packs, recipe libraries, brand kits, locales, and wrappers. Nothing here is a plugin: no third-party code ever runs inside the renderer." data-zh="社区包是围绕 Archify CLI 构建的独立产物——技能包、场景配方、品牌套件、语言包与命令行封装。这里没有插件：任何第三方代码都不会进入渲染器内部运行。">Community packages are standalone works that wrap the Archify CLI — skill packs, recipe libraries, brand kits, locales, and wrappers. Nothing here is a plugin: no third-party code ever runs inside the renderer.</p>
           <a class="card-link submission-link" href="https://github.com/tt-a1i/archify/tree/main/community#submitting-a-package" target="_blank" rel="noopener noreferrer" data-en="Submit your package ↗" data-zh="提交你的包 ↗">Submit your package ↗</a>
+          <a class="card-link submission-link contributors-link" href={contributorsHref} data-en="Contributor cards →" data-zh="贡献者卡片 →">Contributor cards →</a>
         </div>
         <div class="proof-board" aria-label="Registry summary">
           <div class="proof-row"><span class="proof-value">{packages.length}</span><span class="proof-label" data-translation-html data-en="packages listed<br>from the registry" data-zh="个已收录包<br>来自注册表">packages listed<br>from the registry</span></div>

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
-import { publishSeo, stripPublishedArtifactMetadata } from '../scripts/publish-seo.mjs';
+import { contributorPaths, publishSeo, stripPublishedArtifactMetadata } from '../scripts/publish-seo.mjs';
 import { CASES } from '../src/data/gallery-presentation.mjs';
 import { canonicalPath, sitePages } from '../src/data/site-urls.mjs';
 
@@ -21,6 +21,10 @@ test('SEO insertion preserves replacement tokens in authored gallery copy', t =>
     const file = path.join(root, route === '' ? 'index.html' : `${route}.html`);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, '<html></html>');
+  }
+  for (const route of contributorPaths()) {
+    fs.mkdirSync(path.dirname(path.join(root, `${route}.html`)), { recursive: true });
+    fs.writeFileSync(path.join(root, `${route}.html`), '<html></html>');
   }
   const html = '<html><head></HEAD><body>Diagram</body></html>';
   const entries = CASES.map(item => {
