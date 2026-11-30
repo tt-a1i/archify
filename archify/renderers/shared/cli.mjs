@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { applyTemplate, renderCards, esc } from './utils.mjs';
 import { validateSchema } from './validator.mjs';
+import { NODE_COLLECTIONS } from './node-collections.mjs';
 import { verifyRepositoryEvidence } from './repository-evidence.mjs';
 import { installRendererDiagnosticBoundary, throwDiagnosticError, throwDiagnosticProblems, recordDiagnostic } from './diagnostics.mjs';
 import { validateEngineeringProfile, validateShowcaseSourceText } from './engineering-profiles.mjs';
@@ -325,24 +326,11 @@ export function publishOutputAtomically(outPath, content) {
   }
 }
 
-const SEMANTIC_COLLECTIONS = {
-  architecture: 'components',
-  workflow: 'nodes',
-  sequence: 'participants',
-  dataflow: 'nodes',
-  lifecycle: 'states',
-  erd: 'entities',
-  tree: 'nodes',
-  class: 'types',
-  timeline: 'events',
-  waterfall: 'spans',
-};
-
 // Authored `explanation` prose is passport-only reader context. It never
 // enters the SVG, so it is collected here by stable node id and handed to the
 // template as one JSON block; documents without explanations emit nothing.
 export function collectExplanations(diagramType, diagram) {
-  const collection = SEMANTIC_COLLECTIONS[diagramType];
+  const collection = NODE_COLLECTIONS[diagramType];
   const nodes = collection && Array.isArray(diagram?.[collection]) ? diagram[collection] : [];
   const explanations = {};
   nodes.forEach((node) => {

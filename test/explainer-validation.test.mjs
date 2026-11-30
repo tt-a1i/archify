@@ -1,15 +1,66 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import {parseExplainer} from '../archify/explainer/parse.mjs';
 import {validateExplainer} from '../archify/explainer/validate.mjs';
 import {prepareExplainer} from '../archify/explainer/prepare.mjs';
 import {renderExplainer} from '../archify/explainer/render.mjs';
 import {checkExplainerHtml} from '../archify/explainer/check.mjs';
 import {applyRepairChanges} from '../archify/renderers/shared/reference-repair.mjs';
+import {collectExplanations} from '../archify/renderers/shared/cli.mjs';
+import {NODE_COLLECTIONS} from '../archify/renderers/shared/node-collections.mjs';
+import {verifyRepositoryEvidence} from '../archify/renderers/shared/repository-evidence.mjs';
 
 const base=()=>({schema_version:1,diagram_type:'explainer',meta:{id:'artifact',title:'Cache explanation'},answer:{summary:'Read the cache first.'},panels:[{id:'reasoning',title:'Why does it work?',blocks:[{id:'claim',type:'prose',text:'A cache stores a temporary copy.'}]}],sources:[{id:'evidence',title:'Stated facts'}]});
 const blocks=document=>document.panels[0].blocks;
 const check=(document,code)=>{const result=validateExplainer(document);assert.equal(result.ok,false);const issue=result.diagnostics.find(issue=>issue.code===`explainer/${code}`);assert.ok(issue,JSON.stringify(result.diagnostics));assert.ok(issue.subject.line>=1);assert.ok(issue.subject.component);assert.ok(issue.evidence.reason);assert.ok(issue.evidence.example);return issue;};
+
+test('the native node collections match the schemas and serve all three readers', () => {
+  const schemas = new URL('../archify/schemas/', import.meta.url);
+  const examples = new URL('../archify/examples/', import.meta.url);
+  const readJson = (directory, file) => JSON.parse(fs.readFileSync(new URL(file, directory), 'utf8'));
+  const exampleFiles = fs.readdirSync(examples).sort();
+  const schemaCollections = {};
+  for (const file of fs.readdirSync(schemas).filter(name => name.endsWith('.schema.json'))) {
+    const schema = readJson(schemas, file);
+    const family = schema.properties?.diagram_type?.const;
+    if (!family || family === 'explainer') continue;
+    // The required node array is the one whose items carry IDs and source references.
+    const collections = schema.required.filter(key => {
+      const fields = schema.properties[key].items?.properties;
+      return fields?.id && fields.sources;
+    });
+    assert.equal(collections.length, 1, family);
+    schemaCollections[family] = collections[0];
+  }
+  assert.deepEqual(NODE_COLLECTIONS, schemaCollections);
+
+  for (const [family, collection] of Object.entries(schemaCollections)) {
+    const example = exampleFiles.find(file => file.endsWith(`.${family}.json`));
+    assert.ok(example, family);
+    const spec = readJson(examples, example);
+    const node = spec[collection][0];
+    const explanation = 'Read this node first.';
+    assert.deepEqual(collectExplanations(family, { [collection]: [{ id: node.id, explanation }] }),
+      { [node.id]: explanation }, family);
+
+    const invalidEvidenceSpec = structuredClone(spec);
+    delete invalidEvidenceSpec.meta.repository;
+    invalidEvidenceSpec[collection][0].sources = [{ path: 'README.md' }];
+    assert.throws(() => verifyRepositoryEvidence(family, invalidEvidenceSpec), error => {
+      const [issue] = error.archifyDiagnostics;
+      assert.equal(issue.code, 'repository-evidence/repository-required', family);
+      assert.equal(issue.subject.collection, collection, family);
+      return true;
+    });
+
+    const draft = base();
+    blocks(draft)[0].text = `Read [the first node](node:native-diagram.${node.id}).`;
+    blocks(draft).push({ id: 'native-diagram', type: 'diagram', diagramType: family, spec });
+    const result = validateExplainer(draft);
+    assert.equal(result.ok, true, `${family}: ${JSON.stringify(result.diagnostics)}`);
+  }
+});
 
 test('Explainer verifies one page-level repair for duplicate edge references in two steps', async () => {
   const draft = base();

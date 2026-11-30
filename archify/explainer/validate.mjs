@@ -1,5 +1,6 @@
 import { explainer as validateGenerated } from '../renderers/shared/generated-validators.mjs';
 import { malformedTextDiagnostics } from '../renderers/shared/engineering-profiles.mjs';
+import { NODE_COLLECTIONS } from '../renderers/shared/node-collections.mjs';
 import { validateSchema } from '../renderers/shared/validator.mjs';
 import { parseInline } from './inline.mjs';
 import { lintExplainerWriting } from './writing.mjs';
@@ -9,7 +10,6 @@ import { inlineDiagramDiagnostic, shorthandLineFor } from './diagrams.mjs';
 
 const ID = /^[A-Za-z][A-Za-z0-9_-]*$/;
 const READER_IDS = new Set(['board','diagram-dialog','diagram-dialog-title','toast','archify-explainer-prepared']);
-const NODE_KEYS = {architecture:'components',sequence:'participants',lifecycle:'states',erd:'entities',class:'types',timeline:'events',waterfall:'spans',workflow:'nodes',dataflow:'nodes',tree:'nodes'};
 const EDGE_KEYS = {architecture:'connections',sequence:'messages',lifecycle:'transitions',erd:'relationships',class:'relationships',workflow:'edges',dataflow:'flows'};
 const at = (document,pointer) => pointer.split('/').slice(1).reduce((value,key)=>value?.[key.replaceAll('~1','/').replaceAll('~0','~')],document);
 
@@ -128,7 +128,7 @@ export function validateExplainer(document, {sourceMap = {}, inputPath, writingM
       return;
     }
     const spec=diagram.block.spec;
-    const nodes=new Set((spec[NODE_KEYS[diagram.block.diagramType]]||[]).map(node=>node.id));
+    const nodes=new Set((spec[NODE_COLLECTIONS[diagram.block.diagramType]]||[]).map(node=>node.id));
     const edges=spec[EDGE_KEYS[diagram.block.diagramType]]||[];
     if(target.node!==undefined&&!nodes.has(target.node))fail('diagram-node',`${pointer}/node`,component,'The node does not exist in the authored native diagram.','node=api',panelId);
     for(const node of target.route||[])if(!nodes.has(node))fail('diagram-route',`${pointer}/route`,component,'A route endpoint does not exist in the authored native diagram.','route=api~redis',panelId);
