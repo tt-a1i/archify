@@ -41,6 +41,11 @@ import { addReferenceBundles, addVerifiedSceneRepair, applyRepairChanges, refere
 let graphemeSegmenter;
 const STEM_CLEARANCE = 4;
 const MAX_STEM_LANE_SIZE = 64;
+const SOURCE_BADGE_INSET = 28;
+const CHANGE_BADGE_CLEARANCE = 22;
+const MAX_HEADER_REPAIR_DAYS = 3660;
+// The timestamp alphabet also fits this advance in proportional Inter at 600.
+const DISAMBIGUATED_TIME_ADVANCE = 0.66;
 
 // A card in an inner row can hide an outer card's connector. Slide
 // the inner card only if it can clear every farther stem while preserving
@@ -295,11 +300,35 @@ export function compileTimeline(tl, {
     local.setUTCHours(+w.h, +w.mi, +w.s, 0);
     return local.getTime() - Math.floor(ms / 1000) * 1000;
   }
-  function offsetLabel(ms) {
-    const minutes = Math.round(zoneOffset(ms) / MINUTE);
-    const sign = minutes < 0 ? '-' : '+';
-    const abs = Math.abs(minutes);
-    return `UTC${sign}${String(Math.floor(abs / 60)).padStart(2, '0')}:${String(abs % 60).padStart(2, '0')}`;
+  function offsetLabel(ms, { exactSeconds = automaticShowcase } = {}) {
+    if (!exactSeconds) {
+      const minutes = Math.round(zoneOffset(ms) / MINUTE);
+      const sign = minutes < 0 ? '-' : '+';
+      const abs = Math.abs(minutes);
+      return `UTC${sign}${String(Math.floor(abs / 60)).padStart(2, '0')}:${String(abs % 60).padStart(2, '0')}`;
+    }
+    const totalSeconds = Math.round(zoneOffset(ms) / 1000);
+    const sign = totalSeconds < 0 ? '-' : '+';
+    const minutes = Math.floor(Math.abs(totalSeconds) / 60);
+    const seconds = Math.abs(totalSeconds) % 60;
+    return `UTC${sign}${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
+      + (seconds ? `:${String(seconds).padStart(2, '0')}` : '');
+  }
+
+  function isRepeatedWallTime(ms) {
+    const actual = zoneOffset(ms);
+    return [-26, -24, -18, -12, -6, -3, -2, -1, 1, 2, 3, 6, 12, 18, 24, 26].some(hours => {
+      const other = zoneOffset(ms + hours * HOUR);
+      // The second instant must map back to the same local wall clock.
+      return other !== actual && zoneOffset(ms + actual - other) === other;
+    });
+  }
+
+  function rangeHasDifferentOffset(start, end, offset, probes) {
+    for (let i = 1; i <= probes; i += 1) {
+      if (zoneOffset(Math.round(start + (end - start) * i / (probes + 1))) !== offset) return true;
+    }
+    return false;
   }
 
   // ---- Events in time order -------------------------------------------------------
@@ -311,16 +340,39 @@ export function compileTimeline(tl, {
   const last = times.at(-1);
   const span = last - first;
 
-  const showSeconds = events.some((event) => new Date(event.t).getUTCSeconds() !== 0 || new Date(event.t).getUTCMilliseconds() !== 0);
-  const multiDay = (() => {
-    const a = wall(first);
-    const b = wall(last);
-    return a.y !== b.y || a.mo !== b.mo || a.d !== b.d;
-  })();
+  function spanHasMixedOffsets() {
+    const firstOffset = zoneOffset(first);
+    if (times.some(time => time !== first && zoneOffset(time) !== firstOffset)) return true;
+    if (span === 0) return false;
+    const year = 366 * DAY;
+    if (span <= year) return rangeHasDifferentOffset(first, last, firstOffset, 36);
+    if (span <= 250 * year) {
+      for (let probe = first + 90 * DAY; probe < last; probe += 90 * DAY) {
+        if (zoneOffset(probe) !== firstOffset) return true;
+      }
+    }
+    // Sample a year near each endpoint so a multi-year stride cannot sample
+    // only the same season. Keep the entire search independent of tick count.
+    return rangeHasDifferentOffset(first, first + year, firstOffset, 12)
+      || rangeHasDifferentOffset(last - year, last, firstOffset, 12)
+      || rangeHasDifferentOffset(first, last, firstOffset, 12);
+  }
+  const showOffsets = automaticShowcase && timezone !== 'UTC'
+    && (spanHasMixedOffsets() || times.some(isRepeatedWallTime));
+  const showSeconds = times.some(time => time % MINUTE !== 0
+    || (automaticShowcase && (time + zoneOffset(time)) % MINUTE !== 0));
+  const firstWall = wall(first);
+  const lastWall = wall(last);
+  const spansYears = firstWall.y !== lastWall.y;
+  const multiDay = spansYears || firstWall.mo !== lastWall.mo || firstWall.d !== lastWall.d;
+  const showYear = automaticShowcase && spansYears;
+  const dateLabel = ({ y, mo, d }) => showYear
+    ? `${y.replace(/\d+/, digits => digits.padStart(4, '0'))}-${mo}-${d}`
+    : `${mo}-${d}`;
   function clockLabel(ms, { seconds = showSeconds, date = multiDay } = {}) {
     const w = wall(ms);
     const fraction = new Date(ms).getUTCMilliseconds();
-    return `${date ? `${w.mo}-${w.d} ` : ''}${w.h}:${w.mi}${seconds ? `:${w.s}${fraction ? `.${String(fraction).padStart(3, '0')}` : ''}` : ''}`;
+    return `${date ? `${dateLabel(w)} ` : ''}${w.h}:${w.mi}${seconds ? `:${w.s}${fraction ? `.${String(fraction).padStart(3, '0')}` : ''}` : ''}`;
   }
 
   function durationLabel(ms) {
@@ -487,13 +539,21 @@ export function compileTimeline(tl, {
   }
 
   const measuredCards = events.map((event) => {
-    const time = clockLabel(event.t);
+    const time = `${clockLabel(event.t)}${showOffsets ? ` ${offsetLabel(event.t)}` : ''}`;
     const padLeft = layout.cardAccent + 2;
-    const natural = Math.max(textUnits(event.title) * layout.titleFont * ADVANCE * 1.05, textUnits(time) * layout.timeFont * ADVANCE);
-    const width = Math.ceil(Math.min(layout.cardMaxW, natural + padLeft + layout.cardPadX));
-    const lines = wrapTitle(event.title, width - padLeft - layout.cardPadX);
+    const padding = padLeft + layout.cardPadX;
+    const disambiguated = showYear || showOffsets;
+    const timeWidth = textUnits(time) * layout.timeFont * (disambiguated ? DISAMBIGUATED_TIME_ADVANCE : ADVANCE);
+    const titleWidth = textUnits(event.title) * layout.titleFont * ADVANCE * 1.05;
+    const sourceBadgeInset = event.change && sourceEvidence?.nodes?.[event.id]?.length ? SOURCE_BADGE_INSET : 0;
+    const badgeClearance = event.change ? sourceBadgeInset + CHANGE_BADGE_CLEARANCE : 0;
+    // The title stays capped, but the timestamp and top-right badges must fit.
+    const minimumTimeCardWidth = disambiguated ? timeWidth + padding + badgeClearance : 0;
+    const naturalWidth = Math.min(layout.cardMaxW, Math.max(titleWidth, timeWidth) + padding);
+    const width = Math.ceil(Math.max(naturalWidth, minimumTimeCardWidth));
+    const lines = wrapTitle(event.title, width - padding);
     const height = layout.cardChromeHeight + lines.length * layout.titleLine;
-    return { ...event, time, width, height, lines, padLeft };
+    return { ...event, time, width, height, lines, padLeft, sourceBadgeInset };
   });
 
   // Within a lane, cards sit on either side of the lane's time line and pack
@@ -686,9 +746,9 @@ export function compileTimeline(tl, {
     }
   }
   const [width, height] = viewBox;
-  const header = measureHeader();
-  if (qualityProfile === 'showcase' && Math.ceil(header.minimumHeaderRight) > width) {
-    const { minimumHeaderRight, headerRight } = header;
+  function validateHeaderOverflow(headerToCheck) {
+    if (qualityProfile !== 'showcase' || Math.ceil(headerToCheck.minimumHeaderRight) <= width) return;
+    const { minimumHeaderRight, headerRight } = headerToCheck;
     const headerRightPx = Math.ceil(headerRight);
     const requiredWidth = headerRightPx + layout.margin;
     const candidateAxisWidth = Math.max(480, Math.ceil(axisX1 - axisX0 + requiredWidth - width));
@@ -709,7 +769,10 @@ export function compileTimeline(tl, {
       supportedFixes: key ? [`Shorten ${path} while preserving its meaning.`]
         : ['Widen /layout/width so the full header fits within the canvas while keeping event text readable.'],
     };
-    if (discoverFixes && requiredWidth <= maxWideReaderCanvasWidth(layout.titleFont)) {
+    // A verified width suggestion renders a candidate, including its day-by-day
+    // offset scan. Report the overflow directly when that scan would be large.
+    const daysToScan = segments.reduce((sum, segment) => sum + (segment.end - segment.start) / DAY, 0);
+    if (discoverFixes && daysToScan <= MAX_HEADER_REPAIR_DAYS && requiredWidth <= maxWideReaderCanvasWidth(layout.titleFont)) {
       const changes = [!tl.layout ? { op: 'add', path: '/layout', value: { width: candidateAxisWidth } }
         : { op: tl.layout.width === undefined ? 'add' : 'replace', path: '/layout/width', value: candidateAxisWidth }];
       const probe = referenceProbe(tl, 'events', compileTimeline, {
@@ -721,6 +784,14 @@ export function compileTimeline(tl, {
       }
     }
     throwDiagnosticProblems('Timeline validation failed', [diag.message], { subject: { diagramType: 'timeline' }, diagnostics: [diag] });
+  }
+
+  // Fixed-width timelines never depend on tick offsets for their header caption;
+  // validate them before scanning ticks so huge spans fail immediately.
+  let header;
+  if (!automaticShowcase) {
+    header = measureHeader(false);
+    validateHeaderOverflow(header);
   }
 
   const ticks = [];
@@ -737,6 +808,14 @@ export function compileTimeline(tl, {
     if (ticks.length === before) ticks.push({ t: segment.start, x: segment.x0, interval });
   }
   const tickSeconds = ticks.some((tick) => tick.interval < MINUTE);
+  const tickMixedOffsets = automaticShowcase && timezone !== 'UTC' && (showOffsets || (() => {
+    const firstOffset = zoneOffset(first);
+    return ticks.some(tick => zoneOffset(tick.t) !== firstOffset);
+  })());
+  if (automaticShowcase) {
+    header = measureHeader(tickMixedOffsets);
+    validateHeaderOverflow(header);
+  }
 
   function legendLayout() {
     return {
@@ -795,9 +874,9 @@ export function compileTimeline(tl, {
     const taken = [];
     let lastDate = null;
     const shown = ticks.flatMap((tick) => {
-      const w = wall(tick.t);
-      const date = `${w.mo}-${w.d}`;
-      const label = clockLabel(tick.t, { seconds: tickSeconds, date: multiDay && date !== lastDate });
+      const date = dateLabel(wall(tick.t));
+      const clock = clockLabel(tick.t, { seconds: tickSeconds, date: multiDay && date !== lastDate });
+      const label = tickMixedOffsets ? `${clock} ${offsetLabel(tick.t).slice(3)}` : clock;
       const half = textUnits(label) * 10.5 * ADVANCE / 2 + 5;
       const box = [tick.x - half, tick.x + half];
       if (taken.some(([a, b]) => box[0] < b && a < box[1])) return [];
@@ -827,11 +906,11 @@ export function compileTimeline(tl, {
     return `${grid}\n${segmentLines}\n${breakMarks}`;
   }
 
-  function measureHeader() {
+  function measureHeader(mixedOffsets = showOffsets) {
     const evidence = i18nText(locale, `timeline.evidence.${tl.meta.evidence}`);
     const evidenceW = Math.ceil(textUnits(evidence) * 10.5 * ADVANCE + 24);
-    const date = multiDay ? '' : ` · ${wall(first).y}-${wall(first).mo}-${wall(first).d}`;
-    const zone = `${timezone === 'UTC' ? 'UTC' : `${timezone} (${offsetLabel(first)})`}${date}`;
+    const date = multiDay ? '' : ` · ${firstWall.y}-${firstWall.mo}-${firstWall.d}`;
+    const zone = `${timezone}${timezone !== 'UTC' && !mixedOffsets ? ` (${offsetLabel(first)})` : ''}${date}`;
     const disclosure = breaks.length ? ` · ${i18nText(locale, 'timeline.compressed', { count: breaks.length })}` : '';
     const caption = `${i18nText(locale, 'timeline.axis')}: ${zone}${disclosure}`;
     const tone = tl.meta.evidence === 'observed' ? 'backend' : 'messagebus';
@@ -889,7 +968,7 @@ export function compileTimeline(tl, {
     // card body stays a quiet surface for the text.
     const accent = `<line x1="${card.left + 6}" y1="${card.top + 7}" x2="${card.left + 6}" y2="${card.top + card.height - 7}" class="tl-accent tl-accent-${tone}" stroke-width="3" stroke-linecap="round"/>`;
     const badge = card.change
-      ? `\n          ${renderChangeBadge(card, nodeChangeBadgePos({ x: card.left, y: card.top, width: card.width, height: card.height }, { rx: 7, rightInset: sourceEvidence?.nodes?.[card.id]?.length ? 28 : 0 }))}`
+      ? `\n          ${renderChangeBadge(card, nodeChangeBadgePos({ x: card.left, y: card.top, width: card.width, height: card.height }, { rx: 7, rightInset: card.sourceBadgeInset }))}`
       : '';
     return `        <g ${focusNodeAttrs(card.id, card.title, passport, locale)}${changeNodeAttrs(changeReview, card)} data-timeline-at="${esc(card.at)}" data-timeline-ms="${card.t}" data-timeline-x="${card.x}">
           ${focusNodeTitle(card.title, passport)}
