@@ -53,8 +53,11 @@ export function buildModuleGraph(facts, config = {}) {
     // A root-level file is its own module (main.py, config.py): such files
     // are entry points or shared constants with opposite roles, and folding
     // them together manufactures cycles that the code does not have.
-    const label = key.startsWith('file:') ? key.slice(5) : key === '' ? '(root)' : key;
-    if (!modules.has(key)) modules.set(key, { id: moduleId(key), label, path: key.startsWith('file:') ? '' : key, files: [], loc: 0, fanIn: 0, fanOut: 0 });
+    if (!modules.has(key)) {
+      const rootFile = key.startsWith('file:');
+      const label = rootFile ? key.slice(5) : key === '' ? '(root)' : key;
+      modules.set(key, { label, path: rootFile ? '' : key, files: [], loc: 0, fanIn: 0, fanOut: 0 });
+    }
     const mod = modules.get(key);
     mod.files.push(file.path);
     mod.loc += file.loc;
@@ -192,14 +195,19 @@ function moduleId(key) {
 }
 
 function uniqueModuleIds(keys) {
+  const bases = new Map();
   const counts = new Map();
-  for (const key of keys) counts.set(moduleId(key), (counts.get(moduleId(key)) || 0) + 1);
+  for (const key of keys) {
+    const base = moduleId(key);
+    bases.set(key, base);
+    counts.set(base, (counts.get(base) || 0) + 1);
+  }
   // Reserve every readable base, including names that look like a suffix we
   // might generate. Existing non-colliding maps keep their current IDs.
   const used = new Set(counts.keys());
   const ids = new Map();
   for (const key of [...keys].sort(compareText)) {
-    const base = moduleId(key);
+    const base = bases.get(key);
     if (counts.get(base) === 1) { ids.set(key, base); continue; }
     const suffix = createHash('sha256').update(key).digest('hex').slice(0, 12);
     let id = `${base}-${suffix}`;
@@ -210,14 +218,16 @@ function uniqueModuleIds(keys) {
 }
 
 function pickEntries(files, incoming) {
-  const score = (f) => {
-    const base = f.slice(f.lastIndexOf('/') + 1).replace(/\.[^.]+$/, '');
-    const named = /^(index|__init__|main|cli|app)$/.test(base) ? 1 : 0;
-    return [(incoming.get(f) || 0), named];
-  };
-  return [...files]
-    .sort((a, b) => { const [ia, na] = score(a); const [ib, nb] = score(b); return ib - ia || nb - na || compareText(a, b); })
-    .slice(0, 3);
+  if (files.length <= 1) return [...files];
+  return files
+    .map((file) => {
+      const base = file.slice(file.lastIndexOf('/') + 1).replace(/\.[^.]+$/, '');
+      const named = /^(index|__init__|main|cli|app)$/.test(base) ? 1 : 0;
+      return { file, imports: incoming.get(file) || 0, named };
+    })
+    .sort((a, b) => b.imports - a.imports || b.named - a.named || compareText(a.file, b.file))
+    .slice(0, 3)
+    .map(({ file }) => file);
 }
 
 function round(value) { return Math.round(value * 1000) / 1000; }

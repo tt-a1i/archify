@@ -1,5 +1,6 @@
 // evaluate: coupling/cycle (Tarjan) and coupling/hub on hand-built graphs.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { evaluate } from '../evaluate/index.mjs';
 import { run as runHub } from '../evaluate/rules/coupling/hub.mjs';
@@ -116,6 +117,50 @@ test('evidenceDigest: module findings cover every file of their modules', () => 
   const facts = factsOf([{ from: 'a/x.py', to: 'b/y.py' }, { from: 'b/y.py', to: 'a/w.py' }]);
   const cycle = evaluate(graph, {}, facts).diagnostics.find((d) => d.code === 'coupling/cycle');
   assert.deepEqual(cycle.evidenceDigest.files, ['a/w.py', 'a/x.py', 'b/y.py']);
+});
+
+test('evidenceDigest: repeated findings preserve whole-file bytes, normalized spans, and missing text', () => {
+  const lf = 'a/lf.py', crlf = 'b/crlf.py', missing = 'a/missing.py', absent = 'b/absent.py';
+  const graph = graphOf([['a', 'b'], ['b', 'a']], {
+    fileModules: { [absent]: 'b', [crlf]: 'b', [missing]: 'a', [lf]: 'a' },
+  });
+  const facts = factsOf([{ from: lf, to: crlf }, { from: crlf, to: lf }]);
+  const lfFile = facts.files.find(file => file.path === lf);
+  const crlfFile = facts.files.find(file => file.path === crlf);
+  crlfFile.sourceText = 'first\r\nsecond\r\nthird\r\n';
+  facts.files.push({ path: missing, sourceText: null, role: 'source' });
+  facts.functions = [
+    [lf, 'lfFirst', 1, 2], [lf, 'lfLast', 2, 3],
+    [crlf, 'crlfFirst', 1, 2], [crlf, 'crlfLast', 3, 4],
+    [missing, 'missing', 1, 2],
+  ].map(([file, qualname, line, endLine]) => ({ file, qualname, line, endLine, complexity: 25, nesting: 0, deepestLine: line }));
+  const hash = text => createHash('sha256').update(text).digest('hex');
+  const digest = (entries, lines) => JSON.stringify({
+    files: entries.map(([file]) => file),
+    ...(lines ? { lines } : {}),
+    sha256: hash(JSON.stringify(entries.map(([file, content]) => [file, content === null ? null : hash(content)]))),
+  });
+
+  for (const lastLine of ['third', 'edited']) {
+    lfFile.sourceText = `first\nsecond\n${lastLine}`;
+    const { diagnostics } = evaluate(graph, {}, facts);
+    assert.equal(diagnostics.length, 7);
+    const expected = new Map([
+      ['lfFirst', digest([[lf, 'first\nsecond']], [1, 2])],
+      ['lfLast', digest([[lf, `second\n${lastLine}`]], [2, 3])],
+      ['crlfFirst', digest([[crlf, 'first\nsecond']], [1, 2])],
+      ['crlfLast', digest([[crlf, 'third\n']], [3, 4])],
+      ['missing', digest([[missing, null]], [1, 2])],
+      ['coupling/import-cycle', digest([[lf, lfFile.sourceText], [crlf, crlfFile.sourceText]])],
+      ['coupling/cycle', digest([[lf, lfFile.sourceText], [missing, null], [absent, null], [crlf, crlfFile.sourceText]])],
+    ]);
+    for (const finding of diagnostics) {
+      const name = finding.subject.function ?? finding.code;
+      assert.equal(JSON.stringify(finding.evidenceDigest), expected.get(name), name);
+      expected.delete(name);
+    }
+    assert.equal(expected.size, 0);
+  }
 });
 
 test('hub: fires only when both fan-in and fan-out meet the configured thresholds, echoed in evidence', () => {

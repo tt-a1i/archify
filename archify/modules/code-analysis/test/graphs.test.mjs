@@ -1,6 +1,7 @@
 // graphs: hand-verified module graph for the synthetic fixture, through the
 // library stages (extract → graphs) the button runs.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { test } from 'node:test';
 import { BAUIFY_ROOT } from './helpers.mjs';
@@ -39,6 +40,36 @@ test('graphs: explicit groups win over depth, and a deeper package folds into it
   assert.deepEqual(grouped.edges, []);
   const depth1 = buildModuleGraph(facts, { modules: { depth: 1 } });
   assert.deepEqual(depth1.modules.map((m) => m.id), ['src']);
+});
+
+test('graphs: module IDs reserve existing suffixes and entries use import, basename, and path order', () => {
+  const suffix = key => createHash('sha256').update(key).digest('hex').slice(0, 12);
+  const reserved = `foo-bar-${suffix('Foo Bar')}`;
+  const files = [
+    'team/main.py', 'team/index.py', 'team/z.py', 'team/cli.py', 'team/a.py',
+    'Foo Bar/a.py', 'foo-bar/b.py', `${reserved}/c.py`,
+    'root.py', 'root/nested.py',
+  ].map(path => ({ path, role: 'source', loc: 1 }));
+  const imports = [
+    ['root.py', 'team/z.py'], ['root.py', 'team/z.py'], ['root.py', 'team/index.py'],
+    ['root.py', 'team/cli.py'], ['root.py', 'team/a.py'], ['team/main.py', 'team/index.py'],
+  ].map(([from, to], index) => ({ from, to, line: index + 1, kind: 'static', resolved: true }));
+  const facts = { repository: { language: 'py' }, files, imports };
+  const config = { modules: { groups: { '': 'root/**' } } };
+  const graph = buildModuleGraph(facts, config);
+  const expected = [
+    [reserved, reserved, reserved, [`${reserved}/c.py`]],
+    [`${reserved}-x`, 'Foo Bar', 'Foo Bar', ['Foo Bar/a.py']],
+    [`foo-bar-${suffix('foo-bar')}`, 'foo-bar', 'foo-bar', ['foo-bar/b.py']],
+    [`root-${suffix('')}`, '(root)', '', ['root/nested.py']],
+    [`root-${suffix('file:root.py')}`, 'root.py', '', ['root.py']],
+    ['team', 'team', 'team', ['team/z.py', 'team/cli.py', 'team/index.py']],
+  ].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+  assert.deepEqual(graph.modules.map(({ id, label, path, entry }) => [id, label, path, entry]), expected);
+  assert.equal(graph.edges[0].from, `root-${suffix('file:root.py')}`);
+  assert.equal(graph.edges[0].to, 'team');
+  assert.equal(graph.edges[0].weight, 5);
+  assert.equal(JSON.stringify(buildModuleGraph({ ...facts, files: [...files].reverse() }, config)), JSON.stringify(graph));
 });
 
 test('graphs: Java source-root grouping preserves the graph and visits path arrays linearly', () => {
