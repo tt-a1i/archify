@@ -18,7 +18,6 @@ import { applyRepairChanges, referenceCandidates, referenceProbe } from '../arch
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
 const renderer = path.join(skillRoot, 'renderers', 'tree', 'render-tree.mjs');
-const checker = path.join(skillRoot, 'scripts', 'check-render-output.mjs');
 const small = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'payment-platform.tree.json'), 'utf8'));
 const large = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'archify-repository.tree.json'), 'utf8'));
 const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -223,7 +222,7 @@ for (const [name, diagram] of [['small', small], ['large', large]]) {
   test(`tree: ${name} example renders and passes the showcase artifact checks`, () => {
     const result = run(diagram);
     assert.equal(result.status, 0, result.stderr);
-    const receipt = JSON.parse(spawnSync(process.execPath, [checker, result.output], { encoding: 'utf8' }).stdout);
+    const receipt = checkRenderOutputHtml(fs.readFileSync(result.output, 'utf8'));
     assert.equal(receipt.ok, true, JSON.stringify(receipt.checks.filter((entry) => !entry.ok)));
     assert.equal(receipt.composition.summary.errors, 0);
     assert.equal(receipt.composition.summary.warnings, 0);
@@ -355,7 +354,7 @@ test('tree: a nine-edge rightward branch with 28 root leaves fits the legacy des
   };
   const result = run(diagram);
   assert.equal(result.status, 0, result.stderr);
-  const receipt = JSON.parse(spawnSync(process.execPath, [checker, result.output], { encoding: 'utf8' }).stdout);
+  const receipt = checkRenderOutputHtml(fs.readFileSync(result.output, 'utf8'));
   assert.equal(receipt.composition.desktopReadability.budgetBasis, 'legacy-930');
   assert.equal(receipt.composition.desktopReadability.hardFloorMet, true);
   const { nodes } = layoutOf(diagram);
@@ -367,7 +366,7 @@ test('tree: a nine-edge rightward branch with 28 root leaves fits the legacy des
   }
   const explicit = run({ ...diagram, layout: { ...diagram.layout, gapX: 48 } });
   assert.equal(explicit.status, 0, explicit.stderr);
-  const original = JSON.parse(spawnSync(process.execPath, [checker, explicit.output], { encoding: 'utf8' }).stdout);
+  const original = checkRenderOutputHtml(fs.readFileSync(explicit.output, 'utf8'));
   assert.equal(original.composition.desktopReadability.hardFloorMet, false);
 });
 
@@ -404,7 +403,7 @@ test('tree: an automatic downward tree reuses space across generations', () => {
   }
   const result = run(diagram);
   assert.equal(result.status, 0, result.stderr);
-  const receipt = JSON.parse(spawnSync(process.execPath, [checker, result.output], { encoding: 'utf8' }).stdout);
+  const receipt = checkRenderOutputHtml(fs.readFileSync(result.output, 'utf8'));
   assert.equal(receipt.ok, true, JSON.stringify(receipt.checks.filter((entry) => !entry.ok)));
   assert.equal(receipt.composition.summary.warnings, 0);
 });

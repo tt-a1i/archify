@@ -62,20 +62,11 @@ import { drawnPathRectClearance, drawnPathViolatesClearance, pinnedLabelFitsNewR
 import {
   meetsDesktopReadabilityFloor, MIN_PROJECTED_NODE_TEXT_PX, predictedFixedWidthOverflow, projectedNodeTextPx,
 } from '../shared/desktop-readability.mjs';
+import { sameEntry } from '../shared/path-semantics.mjs';
 
 let graphemeSegmenter;
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const layoutJsonMode = process.argv.includes('--layout-json');
-const cliArgs = process.argv.filter((arg) => arg !== '--layout-json');
-const { diagram, template, outPath, sourceEvidence } = loadDiagram({
-  rendererDir: __dirname,
-  diagramType: 'class',
-  defaultExample: 'payments.class.json',
-  argv: cliArgs,
-});
-
-function compileClass(cd, { discoverFixes = true } = {}) {
+function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
   const locale = cd.meta.locale;
   const qualityProfile = process.env.ARCHIFY_QUALITY_PROFILE || cd.meta?.quality_profile;
   const readerMinimumTextPx = 7.5;
@@ -1891,30 +1882,42 @@ ${renderLegend()}
   return { validateClassDiagram, buildLayoutReport, renderSvg, repairSceneFits, plan, relationships };
 }
 
-const { validateClassDiagram, buildLayoutReport, renderSvg } = compileClass(diagram);
-if (layoutJsonMode) {
-  let report;
-  try {
-    validateClassDiagram();
-    report = buildLayoutReport();
-  } catch (error) {
-    if (!error.archifyDiagnostics?.length) throw error;
-    report = { ...buildLayoutReport(), ...rendererFailure(error), contract: 'archify-class-layout-v1' };
-    process.exitCode = 1;
-  }
-  // No process.exit() here: let the write drain first, since exit would
-  // discard the part of the report still buffered for a pipe.
-  process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
-} else {
-  validateClassDiagram();
-  writeDiagram({
-    outPath,
-    template,
+if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match') {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const layoutJsonMode = process.argv.includes('--layout-json');
+  const cliArgs = process.argv.filter((arg) => arg !== '--layout-json');
+  const { diagram, template, outPath, sourceEvidence } = loadDiagram({
+    rendererDir: __dirname,
     diagramType: 'class',
-    meta: diagram.meta,
-    svg: renderSvg(),
-    cards: diagram.cards,
-    sourceEvidence,
-    layoutReport: buildLayoutReport,
+    defaultExample: 'payments.class.json',
+    argv: cliArgs,
   });
+
+  const { validateClassDiagram, buildLayoutReport, renderSvg } = compileClass(diagram, { template, sourceEvidence });
+  if (layoutJsonMode) {
+    let report;
+    try {
+      validateClassDiagram();
+      report = buildLayoutReport();
+    } catch (error) {
+      if (!error.archifyDiagnostics?.length) throw error;
+      report = { ...buildLayoutReport(), ...rendererFailure(error), contract: 'archify-class-layout-v1' };
+      process.exitCode = 1;
+    }
+    // No process.exit() here: let the write drain first, since exit would
+    // discard the part of the report still buffered for a pipe.
+    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+  } else {
+    validateClassDiagram();
+    writeDiagram({
+      outPath,
+      template,
+      diagramType: 'class',
+      meta: diagram.meta,
+      svg: renderSvg(),
+      cards: diagram.cards,
+      sourceEvidence,
+      layoutReport: buildLayoutReport,
+    });
+  }
 }

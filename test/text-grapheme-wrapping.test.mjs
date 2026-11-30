@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { compileTree } from '../archify/renderers/tree/render-tree.mjs';
 import { compileTimeline } from '../archify/renderers/timeline/render-timeline.mjs';
 import { renderSequence } from '../archify/renderers/sequence/render-sequence.mjs';
@@ -96,7 +97,7 @@ test('Class hard-wraps whole graphemes and segments an 8,192-character member on
       if (text.length > 1024) longSegmentCalls++;
       return segment.call(this, text);
     };
-    process.argv.splice(1, 0, 'render-class.mjs');
+    process.argv.splice(1, 0, ${JSON.stringify(fileURLToPath(renderer))});
     await import(${JSON.stringify(renderer.href)});
     console.log(longSegmentCalls);
   `, input, output], { encoding: 'utf8' });

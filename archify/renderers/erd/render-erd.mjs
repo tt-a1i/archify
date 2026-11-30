@@ -72,18 +72,9 @@ import { createRouter, hasAuthoredLabelPlacement } from '../architecture/routing
 import { drawnPathRectClearance, hasNewPinnedLabelCompetitor, pinnedLabelFitsNewRoute, prepareCrossingPath, visibleCrossings } from '../shared/route-crossings.mjs';
 import { fallbackLabelRouteDistance, placeAutomaticLabels } from '../shared/automatic-labels.mjs';
 import { entityBox, connectionPath as relationshipPath } from '../shared/layout-report.mjs';
+import { sameEntry } from '../shared/path-semantics.mjs';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const layoutJsonMode = process.argv.includes('--layout-json');
-const cliArgs = process.argv.filter((arg) => arg !== '--layout-json');
-const { diagram, template, outPath, sourceEvidence } = loadDiagram({
-  rendererDir: __dirname,
-  diagramType: 'erd',
-  defaultExample: 'orders.erd.json',
-  argv: cliArgs,
-});
-
-function compileErd(er, { discoverFixes = true } = {}) {
+function compileErd(er, { template, sourceEvidence, discoverFixes = true }) {
   const grid = erGridLayout(er);
   const qualityProfile = process.env.ARCHIFY_QUALITY_PROFILE || er.meta?.quality_profile;
   const showcaseQuality = qualityProfile === 'showcase';
@@ -2831,21 +2822,33 @@ ${renderLegend()}
   };
 }
 
-const { validate, buildLayoutReport, renderSvg } = compileErd(diagram);
-validate();
-if (layoutJsonMode) {
-  // No process.exit() here: let the write drain first, since exit would
-  // discard the part of the report still buffered for a pipe.
-  process.stdout.write(`${JSON.stringify(buildLayoutReport(), null, 2)}\n`);
-} else {
-  writeDiagram({
-    outPath,
-    template,
+if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match') {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const layoutJsonMode = process.argv.includes('--layout-json');
+  const cliArgs = process.argv.filter((arg) => arg !== '--layout-json');
+  const { diagram, template, outPath, sourceEvidence } = loadDiagram({
+    rendererDir: __dirname,
     diagramType: 'erd',
-    meta: diagram.meta,
-    svg: renderSvg(),
-    cards: diagram.cards,
-    sourceEvidence,
-    layoutReport: buildLayoutReport,
+    defaultExample: 'orders.erd.json',
+    argv: cliArgs,
   });
+
+  const { validate, buildLayoutReport, renderSvg } = compileErd(diagram, { template, sourceEvidence });
+  validate();
+  if (layoutJsonMode) {
+    // No process.exit() here: let the write drain first, since exit would
+    // discard the part of the report still buffered for a pipe.
+    process.stdout.write(`${JSON.stringify(buildLayoutReport(), null, 2)}\n`);
+  } else {
+    writeDiagram({
+      outPath,
+      template,
+      diagramType: 'erd',
+      meta: diagram.meta,
+      svg: renderSvg(),
+      cards: diagram.cards,
+      sourceEvidence,
+      layoutReport: buildLayoutReport,
+    });
+  }
 }

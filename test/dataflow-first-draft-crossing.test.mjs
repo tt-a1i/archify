@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 import { compileDataflow } from '../archify/renderers/dataflow/dataflow-compiler.mjs';
 import { prepareDiagramBrandMarks } from '../archify/renderers/shared/brand-marks.mjs';
 import { collectAmbiguousCorridors, properSegmentIntersection } from '../archify/renderers/shared/geometry.mjs';
@@ -136,9 +137,9 @@ for (const [name, pin] of [['without a crossing', {}], ['with a source side pin'
       + Math.abs(lookup.points.at(-1)[1] - lookup.points[0][1]);
     assert.ok(length <= direct * 1.35, `lookup detour is ${length / direct} times its direct distance`);
     assert.ok(lookup.points.length <= 4, 'lookup should not take a four-bend perimeter detour');
-    const checked = spawnSync(process.execPath, [cli, 'check', result.output, '--json'], { encoding: 'utf8' });
-    assert.equal(checked.status, 0, checked.stdout + checked.stderr);
-    const metrics = JSON.parse(checked.stdout).composition.metrics;
+    const checked = checkRenderOutputHtml(result.html);
+    assert.equal(checked.ok, true, JSON.stringify(checked.checks.filter(({ ok }) => !ok)));
+    const metrics = checked.composition.metrics;
     assert.equal(metrics.properCrossings, 0);
     if (pin.fromSide || pin.toSide) {
       const from = pin.fromSide !== undefined;
@@ -177,9 +178,9 @@ test('a distant foreign pinned label still allows a crossing-free lookup bypass'
   const result = render(diagram);
   t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  const checked = spawnSync(process.execPath, [cli, 'check', result.output, '--json'], { encoding: 'utf8' });
-  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
-  const metrics = JSON.parse(checked.stdout).composition.metrics;
+  const checked = checkRenderOutputHtml(result.html);
+  assert.equal(checked.ok, true, JSON.stringify(checked.checks.filter(({ ok }) => !ok)));
+  const metrics = checked.composition.metrics;
   assert.equal(metrics.properCrossings, 0);
   assert.equal(metrics.resolvedCrossovers, 0);
   const label = result.html.match(/<text\b[^>]*>accounts<\/text>/);
@@ -285,9 +286,9 @@ test('ordinary routing treats a straight-through authored via as the interior of
   const standard = render(diagram);
   t.after(() => fs.rmSync(path.dirname(standard.input), { recursive: true, force: true }));
   assert.equal(standard.status, 0, standard.stdout + standard.stderr);
-  const checked = spawnSync(process.execPath, [cli, 'check', standard.output, '--json'], { encoding: 'utf8' });
-  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
-  assert.equal(JSON.parse(checked.stdout).composition.metrics.properCrossings, 1);
+  const checked = checkRenderOutputHtml(standard.html);
+  assert.equal(checked.ok, true, JSON.stringify(checked.checks.filter(({ ok }) => !ok)));
+  assert.equal(checked.composition.metrics.properCrossings, 1);
 });
 
 test('a pinned dataflow route keeps its geometry and its crossing diagnostic', () => {
@@ -342,8 +343,8 @@ test('a cheaper crossover cannot retain a route through intervening nodes', () =
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.deepEqual(routes(result.html).map(({ from, to }) => [from, to]),
     diagram.flows.map(({ from, to }) => [from, to]));
-  const checked = spawnSync(process.execPath, [cli, 'check', result.output, '--json'], { encoding: 'utf8' });
-  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+  const checked = checkRenderOutputHtml(result.html);
+  assert.equal(checked.ok, true, JSON.stringify(checked.checks.filter(({ ok }) => !ok)));
 });
 
 test('automatic independent branches keep separate corridors even without a proper crossing', () => {
@@ -382,8 +383,8 @@ for (const vertical of [false, true]) {
       + Math.abs(route.points.at(-1)[1] - route.points[0][1]);
     assert.ok(distance < direct * 2.1, 'a local obstacle should only need a local detour');
     assert.ok(route.points.length <= 6, 'a single obstacle needs at most four bends');
-    const checked = spawnSync(process.execPath, [cli, 'check', result.output, '--json'], { encoding: 'utf8' });
-    assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+    const checked = checkRenderOutputHtml(result.html);
+    assert.equal(checked.ok, true, JSON.stringify(checked.checks.filter(({ ok }) => !ok)));
 
     diagram.flows[0].route = 'straight';
     const pinned = render(diagram);
@@ -419,8 +420,8 @@ test('overlapping obstructed presets can be repaired without blocking each other
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.deepEqual(routes(result.html).map(({ from, to }) => [from, to]),
       flows.map(({ from, to }) => [from, to]));
-    const checked = spawnSync(process.execPath, [cli, 'check', result.output, '--json'], { encoding: 'utf8' });
-    assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+    const checked = checkRenderOutputHtml(result.html);
+    assert.equal(checked.ok, true, JSON.stringify(checked.checks.filter(({ ok }) => !ok)));
   }
   diagram.flows[0].route = 'straight';
   const pinned = render(diagram);
@@ -445,8 +446,8 @@ test('automatic detours cross stage frames without following their borders', () 
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.deepEqual(routes(result.html).map(({ from, to }) => [from, to]),
     diagram.flows.map(({ from, to }) => [from, to]));
-  const checked = spawnSync(process.execPath, [cli, 'check', result.output, '--json'], { encoding: 'utf8' });
-  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+  const checked = checkRenderOutputHtml(result.html);
+  assert.equal(checked.ok, true, JSON.stringify(checked.checks.filter(({ ok }) => !ok)));
 });
 
 test('omitted rows align independent branches while explicit rows and flow pins stay authoritative', t => {

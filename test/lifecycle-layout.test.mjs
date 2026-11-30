@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 import { nodeLabelLayout } from '../archify/renderers/shared/text-fit.mjs';
 import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
 import { SOURCE_BADGE_FOOTPRINT } from '../archify/renderers/shared/utils.mjs';
@@ -31,7 +32,8 @@ function render(doc) {
     return { code: error.status ?? 1, stderr: String(error.stderr || '') };
   }
   const html = fs.readFileSync(output, 'utf8');
-  const check = JSON.parse(execFileSync('node', [path.join(skillRoot, 'scripts/check-render-output.mjs'), output], { encoding: 'utf8' }));
+  const check = checkRenderOutputHtml(html);
+  assert.equal(check.ok, true, JSON.stringify(check.checks.filter(({ ok }) => !ok)));
   return { code: 0, html, svg: html.match(/<svg\b[\s\S]*?<\/svg>/)[0], check };
 }
 

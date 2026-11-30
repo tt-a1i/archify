@@ -20,18 +20,12 @@ import {
 } from '../shared/geometry.mjs';
 import { drawnPathRectClearance, visibleCrossings } from '../shared/route-crossings.mjs';
 import { prepareRouteInk, routeInkStaysClear } from '../shared/route-proposal-clearance.mjs';
+import { sameEntry } from '../shared/path-semantics.mjs';
 
 // Lifecycle v3 draws one shape: the main path as a left-to-right row, loops
 // back to earlier phases as arcs above it, and every other state (exits,
 // waiting or recovery states) in one row below the phase it branches from.
 // Geometry is derived from that structure alone; there are no routing controls.
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const { diagram, template, outPath, sourceEvidence } = await loadDiagramWithBrandMarks({
-  rendererDir: __dirname,
-  diagramType: 'lifecycle',
-  defaultExample: 'agent-run.lifecycle.json',
-});
 
 const TEXT = { labelPreferred: 12, labelMinimum: 10, sublabelPreferred: 9, sublabelMinimum: 8, tagPreferred: 8, tagMinimum: 7, step: 8 };
 const LABEL_FONT = 10;
@@ -1711,22 +1705,31 @@ ${renderLegend()}
   return { renderSvg, hasVisibleLegend: legendEntries.length > 0 && lifecycle.meta?.legend?.mode !== 'hidden' };
 }
 
-const { renderSvg } = compileLifecycle(diagram, {
-  template, sourceEvidence, qualityProfile: process.env.ARCHIFY_QUALITY_PROFILE || diagram.meta?.quality_profile,
-});
-const svg = renderSvg();
-if (process.argv.includes('--layout-json')) {
-  console.log(JSON.stringify(layoutReportFromSvg(svg, 'lifecycle'), null, 2));
-} else {
-  writeDiagram({
-    outPath,
-    template,
+if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match') {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const { diagram, template, outPath, sourceEvidence } = await loadDiagramWithBrandMarks({
+    rendererDir: __dirname,
     diagramType: 'lifecycle',
-    meta: diagram.meta,
-    svg,
-    cards: diagram.cards,
-    sourceEvidence,
-    diagram,
-    layoutReport: () => layoutReportFromSvg(svg, 'lifecycle'),
+    defaultExample: 'agent-run.lifecycle.json',
   });
+
+  const { renderSvg } = compileLifecycle(diagram, {
+    template, sourceEvidence, qualityProfile: process.env.ARCHIFY_QUALITY_PROFILE || diagram.meta?.quality_profile,
+  });
+  const svg = renderSvg();
+  if (process.argv.includes('--layout-json')) {
+    console.log(JSON.stringify(layoutReportFromSvg(svg, 'lifecycle'), null, 2));
+  } else {
+    writeDiagram({
+      outPath,
+      template,
+      diagramType: 'lifecycle',
+      meta: diagram.meta,
+      svg,
+      cards: diagram.cards,
+      sourceEvidence,
+      diagram,
+      layoutReport: () => layoutReportFromSvg(svg, 'lifecycle'),
+    });
+  }
 }

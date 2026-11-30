@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 import { textUnits } from '../archify/renderers/shared/utils.mjs';
 import { polylineSegments, rectsOverlap, roundedPathSegments, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
 import { drawnPathRectClearance, prepareCrossingPath } from '../archify/renderers/shared/route-crossings.mjs';
@@ -16,7 +17,6 @@ import { bandedLayout, resolveEntityPos } from '../archify/renderers/erd/grid.mj
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
 const renderer = path.join(skillRoot, 'renderers', 'class', 'render-class.mjs');
-const checker = path.join(skillRoot, 'scripts', 'check-render-output.mjs');
 const small = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'payments.class.json'), 'utf8'));
 const large = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'payment-processors.class.json'), 'utf8'));
 
@@ -54,8 +54,7 @@ for (const [name, diagram] of [['small', small], ['large', large]]) {
   test(`class: ${name} example renders and passes the showcase artifact checks`, () => {
     const result = render(diagram);
     assert.equal(result.status, 0, result.stderr);
-    const check = spawnSync(process.execPath, [checker, result.output], { encoding: 'utf8' });
-    const receipt = JSON.parse(check.stdout);
+    const receipt = checkRenderOutputHtml(result.html);
     assert.equal(receipt.ok, true, JSON.stringify(receipt.checks.filter((entry) => !entry.ok)));
     assert.equal(receipt.composition.summary.errors, 0);
     assert.equal(receipt.composition.summary.warnings, 0);
@@ -814,8 +813,8 @@ test('class: half columns remain placeable without occupied integer neighbours',
   assert.doesNotMatch(result.svg, /NaN|Infinity/);
   const box = typeBoxes(result.svg).get('person');
   assert.ok(box.x >= 0, 'half-column box must stay inside the canvas');
-  const check = spawnSync(process.execPath, [checker, result.output], { encoding: 'utf8' });
-  assert.equal(JSON.parse(check.stdout).ok, true, check.stdout);
+  const receipt = checkRenderOutputHtml(result.html);
+  assert.equal(receipt.ok, true, JSON.stringify(receipt.checks.filter(({ ok }) => !ok)));
 });
 
 test('class: shared grid preserves integer-column positions for ERD callers', () => {
