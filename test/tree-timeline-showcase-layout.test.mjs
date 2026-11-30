@@ -272,6 +272,79 @@ test('Timeline leaves fixed widths and change-review layouts alone', () => {
   }
 });
 
+test('simultaneous Timeline events share only the trunk and clear the cards in front of them', () => {
+  for (const count of [6, 8, 10, 12]) {
+    // Equal timestamps occupy three to six cards on each side of each lane.
+    const lanes = [{ id: 'payments', label: 'Payments' }, { id: 'bank', label: 'Bank' }];
+    const doc = {
+      schema_version: 1, diagram_type: 'timeline',
+      meta: { title: 'Checkout alerts', quality_profile: 'showcase', evidence: 'illustrative', timezone: 'UTC' },
+      lanes,
+      events: lanes.flatMap(({ id: lane }, laneIndex) => {
+        const sharedMinute = laneIndex === 0 ? '01' : '00';
+        const minutes = [...Array(count).fill(sharedMinute), '05'];
+        return minutes.map((minute, index) => ({
+          id: `${lane}-${index}`, at: `2026-10-01T10:${minute}:00Z`,
+          title: minute === sharedMinute ? 'Payments service reports an error' : 'Checkout change', lane,
+        }));
+      }),
+    };
+    const compiled = compileTimeline(doc);
+    const layout = compiled.buildLayoutReport();
+    const svg = compiled.renderSvg();
+    const stems = readTimelineStems(svg);
+    assert.deepEqual(readTimelineStems(compileTimeline(doc).renderSvg()), stems, 'routing is deterministic');
+
+    for (const { id: lane, lineY } of layout.lanes) {
+      const cards = layout.events.filter(card => card.lane === lane);
+      const firstTime = Math.min(...cards.map(card => card.t));
+      const simultaneous = cards.filter(card => card.t === firstTime);
+      assert.equal(new Set(simultaneous.map(card => card.x)).size, 1);
+      for (const above of [true, false]) {
+        const group = simultaneous.filter(card => (card.top < lineY) === above);
+        assert.equal(group.length, count / 2);
+        const routed = [];
+        for (const card of group) {
+          const { points } = stems.find(stem => stem.id === card.id);
+          assert.deepEqual(points[0], [card.x, lineY]);
+          assert.deepEqual(points.at(-1), [card.x, above ? card.top + card.height : card.top]);
+          assert.equal(points[1][0], card.x, 'the trunk must be vertical');
+          for (const [index, [x, y]] of points.slice(1).entries()) {
+            const [previousX, previousY] = points[index];
+            const left = Math.min(x, previousX), right = Math.max(x, previousX);
+            const top = Math.min(y, previousY), bottom = Math.max(y, previousY);
+            const horizontal = y === previousY;
+            assert.ok(horizontal !== (x === previousX), `${card.id} has a non-orthogonal or empty segment`);
+            for (const other of cards) {
+              if (other === card) continue;
+              assert.ok(right < other.left || left > other.left + other.width
+                || bottom < other.top || top > other.top + other.height, `${card.id} grazes or crosses ${other.id}`);
+            }
+            for (const other of routed) {
+              if (other.id === card.id || right < other.left || left > other.right
+                || bottom < other.top || top > other.bottom) continue;
+              const sharedTrunk = index === 0 && other.index === 0;
+              const branch = horizontal ? { index, left, right } : other;
+              const trunk = horizontal ? other : { index };
+              const junction = horizontal !== other.horizontal && branch.index === 1 && trunk.index === 0
+                && (branch.left === card.x || branch.right === card.x);
+              assert.ok(sharedTrunk || junction, `branches of ${card.id} and ${other.id} intersect`);
+            }
+            routed.push({ id: card.id, index, left, right, top, bottom, horizontal });
+          }
+        }
+      }
+    }
+    if (count === 6) {
+      const html = renderDiagramHtml({ template, diagramType: 'timeline', meta: doc.meta, diagram: doc, svg });
+      assert.equal(checkRenderOutputHtml(html).ok, true);
+      for (const [input, options] of [[doc, { qualityProfile: 'standard' }], [{ ...doc, layout: { width: 760 } }, {}]]) {
+        assert.doesNotMatch(compileTimeline(input, options).renderSvg(), timelineDetour);
+      }
+    }
+  }
+});
+
 test('Timeline clears a stem across an empty row', () => {
   const inner = { id: 'inner', side: 'above', row: 0, x: 90, left: 62, width: 60 };
   const outer = { id: 'outer', side: 'above', row: 2, x: 115, left: 85, width: 60 };
@@ -291,6 +364,16 @@ function renderReleaseTimeline(svg) {
   return renderDiagramHtml({ template, diagramType: 'timeline', meta: doc.meta, diagram: doc, svg });
 }
 
+function readTimelineStems(svg) {
+  return [...svg.matchAll(/<(line|polyline)\b[^>]+data-timeline-stem="([^"]+)"[^>]*>/g)].map(([markup, tag, id]) => {
+    const attr = key => markup.match(new RegExp(` ${key}="([^"]+)"`))[1];
+    const points = tag === 'line'
+      ? [[+attr('x1'), +attr('y1')], [+attr('x2'), +attr('y2')]]
+      : attr('points').split(' ').map(point => point.split(',').map(Number));
+    return { tag, id, points, detail: attr('data-detail') };
+  });
+}
+
 test('automatic Showcase Timeline detours around blocked stems without merging distinct connectors', () => {
   const timeline = compileTimeline(automaticReleaseTimeline);
   const report = timeline.buildLayoutReport();
@@ -299,17 +382,13 @@ test('automatic Showcase Timeline detours around blocked stems without merging d
   const laneY = new Map(report.lanes.map(({ id, lineY }) => [id, lineY]));
   const cards = new Map(report.events.map(card => [card.id, card]));
   const svg = timeline.renderSvg();
-  const stems = [...svg.matchAll(/<(line|polyline)\b[^>]+data-timeline-stem="([^"]+)"[^>]*>/g)];
+  const stems = readTimelineStems(svg);
   assert.equal(stems.length, cards.size);
-  assert.equal(new Set(stems.map(([, , id]) => id)).size, cards.size);
-  assert.ok(stems.some(([, tag]) => tag === 'polyline'));
+  assert.equal(new Set(stems.map(({ id }) => id)).size, cards.size);
+  assert.ok(stems.some(({ tag }) => tag === 'polyline'));
   const segments = [];
-  for (const [markup, tag, id] of stems) {
-    const attr = key => markup.match(new RegExp(` ${key}="([^"]+)"`))[1];
-    assert.equal(attr('data-detail'), 'context');
-    const points = tag === 'line'
-      ? [[+attr('x1'), +attr('y1')], [+attr('x2'), +attr('y2')]]
-      : attr('points').split(' ').map(point => point.split(',').map(Number));
+  for (const { tag, id, points, detail } of stems) {
+    assert.equal(detail, 'context');
     const card = cards.get(id);
     const lineY = laneY.get(card.lane);
     const above = card.top < lineY;
@@ -370,13 +449,8 @@ test('clustered Timeline detours keep separate channels without collinear stem o
     })),
   };
   const svg = compileTimeline(doc).renderSvg();
-  const stems = [...svg.matchAll(/<(line|polyline)\b[^>]+data-timeline-stem="([^"]+)"[^>]*>/g)];
   const segs = [];
-  for (const [markup, tag, id] of stems) {
-    const attr = key => markup.match(new RegExp(` ${key}="([^"]+)"`))[1];
-    const pts = tag === 'line'
-      ? [[+attr('x1'), +attr('y1')], [+attr('x2'), +attr('y2')]]
-      : attr('points').split(' ').map(p => p.split(',').map(Number));
+  for (const { id, points: pts } of readTimelineStems(svg)) {
     for (let i = 1; i < pts.length; i++) {
       const [x0, y0] = pts[i - 1], [x1, y1] = pts[i];
       segs.push({ id, x0: Math.min(x0, x1), x1: Math.max(x0, x1), y0: Math.min(y0, y1), y1: Math.max(y0, y1) });

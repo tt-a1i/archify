@@ -103,12 +103,21 @@ function routeTimelineStems(cards, { axisX0, axisX1 }) {
       : Math.max(...blocking.map(box => box.top + box.height)) + clearance;
     const baseEnd = stemEndY(card) - direction * clearance;
     if ((baseEnd - baseStart) * direction < 0) continue;
-    const rails = [...new Set([0, 4, 8, 12].flatMap(step =>
+    const sameSide = cards.filter(other => other !== card && other.side === card.side);
+    // A dense group needs more turns and may have room for rails on only one side.
+    const denseGroup = sameSide.filter(other => other.t === card.t).length >= 4;
+    const startSteps = denseGroup ? [0, 1.5, 3, 4.5, 6, 7.5, 9] : [0, 3, 6, 9];
+    const railSteps = denseGroup ? [0, 4, 8, 12, 16, 20] : [0, 4, 8, 12];
+    const rails = [...new Set(railSteps.flatMap(step =>
       boxes.flatMap(box => [box.x - clearance - step, box.x + box.width + clearance + step])))];
-    const others = cards.filter(other => other !== card && other.side === card.side)
-      .flatMap(other => segments(other.stem ?? direct(other)));
+    // An outer simultaneous card will route after this one. Its temporary
+    // direct stem would cut through this card, so it cannot reserve that space.
+    const others = sameSide.filter(other => !(other.t === card.t && other.row > card.row && !other.stem))
+      .flatMap(other => segments(other.stem ?? direct(other)).map((line, index) => ({
+        line, index, simultaneous: other.t === card.t,
+      })));
     let best;
-    for (const startStep of [0, 3, 6, 9]) {
+    for (const startStep of startSteps) {
       const start = baseStart - direction * startStep;
       if ((start - card.lineY) * direction < 0) continue;
       for (const endStep of [0, 3, 6]) {
@@ -121,9 +130,15 @@ function routeTimelineStems(cards, { axisX0, axisX1 }) {
           if (points.slice(1).some((pt, i) =>
             boxes.some(box => segmentRectClearanceWithin({ start: points[i], end: pt }, box, clearance) < clearance))) continue;
           const path = segments(points);
-          if (path.some(seg => others.some(line => collinear(line, seg)))) continue;
-          const crossings = path.reduce((sum, segment) =>
-            sum + others.filter(line => intersects(line, segment)).length, 0);
+          // Simultaneous events can share only the initial run from their
+          // exact time anchor. Their separate branches must still stay clear.
+          if (path.some((seg, index) => others.some(other =>
+            !(other.simultaneous && index === 0 && other.index === 0) && collinear(other.line, seg)))) continue;
+          // intersects includes endpoint touches. A first branch starts on
+          // the shared trunk, so that T-junction is not a crossing.
+          const crossings = path.reduce((sum, segment, index) =>
+            sum + others.filter(other => !(other.simultaneous && index + other.index <= 1)
+              && intersects(other.line, segment)).length, 0);
           const distance = Math.abs(x - card.x) + startStep + endStep;
           if (!best || crossings < best.crossings || (crossings === best.crossings && distance < best.distance)) {
             best = { points, crossings, distance };

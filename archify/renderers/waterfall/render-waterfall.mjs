@@ -467,12 +467,42 @@ export function compileWaterfall(wf, {
     return em * fontSize;
   }
 
+  function conservativeWaterfallCaptionWidth(text, fontSize, letterSpacingEm = 0) {
+    const collapsed = String(text ?? '').replace(/[ \t\r\n]+/g, ' ').trim();
+    if (/^[\x20-\x7e]*$/u.test(collapsed)) return collapsed.length * (0.6 + letterSpacingEm) * fontSize;
+    graphemeSegmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+    let em = 0;
+    for (const { segment } of graphemeSegmenter.segment(collapsed)) {
+      if ((segment.includes('\u200d') && /\p{Extended_Pictographic}/u.test(segment))
+        || /^\p{Extended_Pictographic}\p{Emoji_Modifier}/u.test(segment)
+        || /^\p{Regional_Indicator}{2}$/u.test(segment)) {
+        em += 1.05 + letterSpacingEm;
+        continue;
+      }
+      for (const ch of segment) {
+        if (/[\u200B-\u200F\u2060\uFE00-\uFE0F\uFEFF]|\p{Mn}|\p{Me}/u.test(ch)) continue;
+        if (/\p{Mc}/u.test(ch)) em += 0.55 + letterSpacingEm;
+        else if (textUnits(ch) === 2) em += 1.04 + letterSpacingEm;
+        else if (/^[\x20-\x7e]$/u.test(ch)) em += 0.6 + letterSpacingEm;
+        else em += 0.65 + letterSpacingEm;
+      }
+    }
+    return em * fontSize;
+  }
+
   const operationCaption = i18nText(locale, 'waterfall.operation');
   const firstVisible = axisLabels.find(label => label.visible);
+  let operationCaptionOffset = 10;
   if (qualityProfile === 'showcase' && firstVisible) {
     const operationRight = layout.margin + renderedWaterfallSvgWidth(operationCaption, 10, 0.06);
+    const conservativeOperationRight = layout.margin + conservativeWaterfallCaptionWidth(operationCaption, 10, 0.06);
     const firstTickLeft = firstVisible.x - renderedWaterfallSvgWidth(firstVisible.text, 10.5) / 2;
-    if (Math.ceil(operationRight) > Math.floor(firstTickLeft - 4)) {
+    const captionCrowdsTick = Math.ceil(operationRight) > Math.floor(firstTickLeft - 4);
+    if (captionCrowdsTick && wf.layout?.width == null && !changeReview.active
+        && Math.ceil(conservativeOperationRight) <= width - layout.margin) {
+      // Use the spare row above the tick labels without changing the time axis.
+      operationCaptionOffset = 28;
+    } else if (captionCrowdsTick) {
       const key = 'waterfall.operation';
       const translations = wf.meta.translations;
       const { unknownKeys, placeholderMismatches } = validateTranslations(translations);
@@ -518,7 +548,7 @@ export function compileWaterfall(wf, {
   function renderAxis() {
     const lineY = rowsTop - 6;
     return [
-      `        <text x="${layout.margin}" y="${lineY - 10}" class="t-muted wf-caps" font-size="10" font-weight="700">${esc(operationCaption)}</text>`,
+      `        <text x="${layout.margin}" y="${lineY - operationCaptionOffset}" class="t-muted wf-caps" font-size="10" font-weight="700">${esc(operationCaption)}</text>`,
       `        <line x1="${axisX0}" y1="${lineY}" x2="${axisX1}" y2="${lineY}" class="wf-axis" stroke-width="1"/>`,
       ...ticks.map((tick, index) => `        <line x1="${tick.x}" y1="${lineY}" x2="${tick.x}" y2="${contentBottom}" class="wf-grid${index ? '' : ' wf-grid-origin'}" stroke-width="1"/>
         <line x1="${tick.x}" y1="${lineY - 4}" x2="${tick.x}" y2="${lineY}" class="wf-axis" stroke-width="1"/>

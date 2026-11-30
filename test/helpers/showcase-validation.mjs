@@ -10,6 +10,7 @@ import { loadDiagram, renderDiagramHtml } from '../../archify/renderers/shared/c
 import { withIsolatedDiagnosticRecording } from '../../archify/renderers/shared/diagnostics.mjs';
 import { localeDiagnostics, withScopedLocale } from '../../archify/renderers/shared/i18n.mjs';
 import { analyzeSvgPath } from '../../archify/renderers/shared/svg-path-analysis.mjs';
+import { createScratchDirectory } from './scratch-directory.mjs';
 import { checkRenderOutputHtml } from '../../archify/scripts/check-render-output.mjs';
 
 const cli = fileURLToPath(new URL('../../archify/bin/archify.mjs', import.meta.url));
@@ -26,8 +27,10 @@ export function validateWithCli(type, input, directory, quality) {
 }
 
 export function showcase(t, type, validateInput = validateWithCli) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-showcase-'));
-  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const directory = typeof t?.after === 'function'
+    ? fs.mkdtempSync(path.join(os.tmpdir(), 'archify-showcase-'))
+    : createScratchDirectory(path.join(os.tmpdir(), 'archify-showcase-'));
+  if (typeof t?.after === 'function') t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const input = path.join(directory, 'input.json');
   return (diagram, quality = 'showcase') => {
     const meta = { title: 'Diagnostic repair', output: 'diagram.html', ...diagram.meta };

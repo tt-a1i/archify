@@ -46,19 +46,37 @@ test('waterfall checks localized operation headings against the first visible ti
   const draft = clone(small);
   Object.assign(draft.meta, { locale: 'zh-TW', translations: { [key]: caption } });
   const code = 'waterfall/operation-caption-overlap';
+  const clearHeading = clone(draft);
+  clearHeading.meta.translations[key] = '操作';
+  assert.deepEqual(layoutOf(draft), layoutOf(clearHeading), 'the caption does not move the trace');
+  const result = run(draft);
+  assert.equal(result.status, 0, result.stderr);
+  const html = fs.readFileSync(result.output, 'utf8');
+  const headerRect = html.match(/<g data-waterfall-evidence="[^"]*">\s*<rect[^>]*\by="(\d+)"[^>]*\bheight="(\d+)"/);
+  const headerBottom = Number(headerRect[1]) + Number(headerRect[2]);
+  const headingY = Number(html.match(new RegExp(`y="(\\d+)"[^>]*wf-caps[^>]*>${caption}`))[1]);
+  const tickY = Number(html.match(/y="(\d+)" class="t-muted wf-num"[^>]*>0 ms/)[1]);
+  assert.ok(headingY - 10 >= headerBottom + 4, 'the heading clears the top evidence header');
+  assert.ok(tickY - headingY >= 14, 'the heading clears the axis tick labels');
+  const indicOverflow = clone(draft);
+  Object.assign(indicOverflow.meta, { locale: 'en', translations: { [key]: 'संचालन और अवधि '.repeat(12) } });
+  failedDiagnostic(validate(indicOverflow), code);
+  const review = clone(draft);
+  review.spans[0].change = 'modified';
+  failedDiagnostic(validate(review), code);
+  draft.layout = { width: 480 };
   const issue = failedDiagnostic(validate(draft), code);
   assert.deepEqual(issue.subject, { diagramType: 'waterfall', path: `/meta/translations/${key}` });
   assert.ok(issue.evidence.operationRightPx > issue.evidence.firstTickLeftPx - 4);
   assert.ok(issue.evidence.firstTickLeftPx < issue.evidence.axisStartX);
-  assert.deepEqual(issue.supportedFixes, ['Shorten /meta/translations/waterfall.operation while preserving its meaning so it clears the first axis tick.']);
-  draft.layout = { width: 480 };
-  assert.deepEqual(failedDiagnostic(validate(draft), code).evidence, issue.evidence);
+  assert.ok(issue.supportedFixes.some(fix => fix.includes(`/meta/translations/${key}`)));
   assert.equal(validate(draft, 'standard').ok, true);
   for (const translation of ['操作', `${caption} {unexpected}`]) {
     draft.meta.translations[key] = translation;
     assert.equal(validate(draft).ok, true, translation);
   }
   const singleSpan = {
+    layout: { width: 480 },
     meta: { title: 'Trace', locale: 'en', evidence: 'measured', translations: { [key]: 'Completed operations in this trace' } },
     spans: [{ id: 'request', name: 'Request', start: 0, duration: 100 }],
   };
@@ -70,8 +88,15 @@ test('waterfall checks localized operation headings against the first visible ti
     singleSpan.meta.translations[key] = glyph.repeat(8);
     assert.equal(validate(singleSpan).ok, true, glyph);
   }
+  singleSpan.meta.translations[key] = 'वर्तमान अनुरोध के सभी संचालन';
+  assert.equal(validate(singleSpan).ok, true);
   singleSpan.meta.translations[key] = `All${' '.repeat(90)}operations`;
   assert.equal(validate(singleSpan).ok, true);
+  delete singleSpan.layout;
+  singleSpan.meta.translations[key] = 'A '.repeat(82).trimEnd();
+  failedDiagnostic(validate(singleSpan), code);
+  singleSpan.meta.translations[key] = 'W'.repeat(300);
+  failedDiagnostic(validate(singleSpan), code);
 });
 
 test('Waterfall attributes a parent cycle to its first member after the tail', () => {
