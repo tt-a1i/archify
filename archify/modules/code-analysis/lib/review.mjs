@@ -39,6 +39,7 @@ import { fail } from '../core/index.mjs';
 import { schemaErrors } from '../schemas/index.mjs';
 import { createHash } from 'node:crypto';
 import { parseRepositoryRemote } from '../../../renderers/shared/repository-location.mjs';
+import { documentDigest } from './snapshot.mjs';
 
 // An acceptance must refer to the claim the page actually displayed, even
 // when another page has since re-analyzed a finding with the same stable id.
@@ -58,6 +59,26 @@ export function validateBaseline(doc, file = null) {
     supportedFixes: ['fix the listed fields', 'regenerate it with `archify code-analysis check --update-baseline`'],
   });
   return doc;
+}
+
+export function reviewAnalysis(findings, facts, { baseline, previous } = {}) {
+  return {
+    ...reviewFindings(findings.diagnostics, {
+      baseline, previous, analysis: findings.analysis, repository: findings.repository,
+      files: [...facts.files, ...(findings.externalEvidence || [])].map((f) => f.path),
+    }),
+    findingsSha256: documentDigest(findings),
+  };
+}
+
+export function savedReviewFor(review, findings) {
+  if (review?.findingsSha256 === undefined) return null;
+  if (review.findingsSha256 !== documentDigest(findings)) {
+    fail('review/analysis-mismatch', 'The saved review does not match findings.json.', {
+      supportedFixes: ['regenerate the review and findings in the same analysis run'],
+    });
+  }
+  return review;
 }
 
 export function reviewFindings(diagnostics, { baseline = null, previous = null, analysis = null, repository = null, files = null } = {}) {

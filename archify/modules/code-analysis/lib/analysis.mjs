@@ -4,7 +4,7 @@
 // page-building stage that turns these into the analysis view lives in
 // overlay/page.mjs: this file must not import overlay/, which builds on it.
 import fs from 'node:fs';
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { otherLanguageFiles, selectAdapter } from '../extract/index.mjs';
@@ -14,12 +14,11 @@ import { buildModuleGraph } from '../graphs/module.mjs';
 import { evaluate } from '../evaluate/index.mjs';
 import { validateBaseline } from './review.mjs';
 import { importExternal } from './external.mjs';
+import { factsSnapshotId, stableJson } from './snapshot.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
-export function stableJson(value) {
-  return `${JSON.stringify(value, null, 2)}\n`;
-}
+export { stableJson };
 
 export function loadConfig(explicit) {
   const defaults = JSON.parse(fs.readFileSync(path.join(HERE, '..', 'config', 'defaults.json'), 'utf8'));
@@ -79,7 +78,7 @@ export function extractFacts(root, { language = null, config = null, onCapture, 
   const cfg = config && typeof config === 'object' ? config : loadConfig(config);
   const adapter = selectAdapter(root, cfg, language);
   const facts = adapter.extract(root, cfg, { onCapture, capturedOnly });
-  facts.repository.snapshotId = createHash('sha256').update(stableJson(facts)).digest('hex');
+  facts.repository.snapshotId = factsSnapshotId(facts);
   const errors = schemaErrors('raw-facts', facts);
   if (errors.length) fail('extract/schema-invalid', 'Extractor output violates raw-facts.schema.json.', {
     subject: { adapter: adapter.id }, evidence: { errors: errors.slice(0, 20) }, supportedFixes: ['this is an analyzer bug; report it with the evidence'],

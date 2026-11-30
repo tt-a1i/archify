@@ -269,6 +269,7 @@ export async function buildPrPack(manifestInput, { outDir, repoRoot, platform, h
   const assets = [...storyAssets, ...viewAssets];
   const placeholders = packPlaceholderAssets({
     ...pack,
+    platform: resolvedPlatform,
     storyTheme: storyThemeSelection,
     views: viewExports.map(({ view, themeSelection }) => ({ ...view, theme: themeSelection })),
   });

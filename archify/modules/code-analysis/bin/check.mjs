@@ -125,7 +125,7 @@ export async function runCheck(argv) {
 
 async function finishCheck({ root, out, options, irDoc, mapDoc, baselineFile, explicitPrevious, facts, config, otherLanguages, graph, findings, lock }) {
   const { loadBaseline, loadPrevious, stableJson, reviewSummary } = await import('../lib/analysis.mjs');
-  const { reviewFindings, isOpen, repositoryScopeChanged } = await import('../lib/review.mjs');
+  const { reviewAnalysis, isOpen, repositoryScopeChanged } = await import('../lib/review.mjs');
   const { buildOverview, findingWhere } = await import('../overlay/overview.mjs');
   const { alignDiagram, findingModules } = await import('../overlay/inject.mjs');
   let previous = explicitPrevious;
@@ -138,7 +138,7 @@ async function finishCheck({ root, out, options, irDoc, mapDoc, baselineFile, ex
       supportedFixes: ['compare findings from the same repository and analysis root'],
     });
   }
-  const review = reviewFindings(findings.diagnostics, { baseline: loadBaseline(baselineFile), previous, analysis: findings.analysis, repository: findings.repository, files: [...facts.files, ...(findings.externalEvidence || [])].map((f) => f.path) });
+  const review = reviewAnalysis(findings, facts, { baseline: loadBaseline(baselineFile), previous });
   if (options['--new-only'] && review.comparison && (findings.analysis.external?.length || previous?.analysis?.external?.length) && review.comparison.comparable !== true) {
     fail('external/comparison-unverified', 'New-only gating requires comparable external reports.', { evidence: { reasons: review.comparison.reasons }, supportedFixes: ['provide matching tool versions, rule configuration, complete scan scope and source-bound reports', 'run a full check without --new-only to inspect the available diagnostics'] });
   }
