@@ -6,6 +6,7 @@ interface Props {
 }
 
 const { lang = 'en' } = Astro.props;
+const infistarBannerBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/sponsors/infistar-banner-en`;
 ---
 
 <section id="sponsors" class="sponsors-section" aria-labelledby="sponsors-heading">
@@ -154,7 +155,14 @@ const { lang = 'en' } = Astro.props;
                 </svg>
               )}
 
-              {sponsor.id === 'infistar' && (
+              {sponsor.id === 'infistar' && lang === 'en' && (
+                <div class="infistar-banner" aria-hidden="true">
+                  <img class="infistar-banner-light" src={`${infistarBannerBase}-light.svg`} width="1200" height="200" alt="" loading="lazy" />
+                  <img class="infistar-banner-dark" src={`${infistarBannerBase}-dark.svg`} width="1200" height="200" alt="" loading="lazy" />
+                </div>
+              )}
+
+              {sponsor.id === 'infistar' && lang === 'zh' && (
                 <svg class="sponsor-svg" viewBox="0 0 206 42" fill="none" aria-hidden="true">
                   <defs>
                     <linearGradient id="infistar-grad" x1="0" y1="0" x2="1" y2="1">
@@ -559,6 +567,25 @@ const { lang = 'en' } = Astro.props;
     display: flex;
     align-items: center;
     margin-bottom: 1rem;
+  }
+  .card-brand:has(.infistar-banner) {
+    height: auto;
+    min-height: 44px;
+  }
+  .infistar-banner,
+  .infistar-banner img {
+    width: 100%;
+  }
+  .infistar-banner img {
+    display: block;
+    height: auto;
+  }
+  .infistar-banner .infistar-banner-dark,
+  :global(html[data-theme="dark"]) .infistar-banner .infistar-banner-light {
+    display: none;
+  }
+  :global(html[data-theme="dark"]) .infistar-banner .infistar-banner-dark {
+    display: block;
   }
   .sponsor-svg {
     height: 38px;

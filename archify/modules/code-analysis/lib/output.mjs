@@ -65,13 +65,27 @@ function claimOutput(lock) {
   const candidate = fs.mkdtempSync(path.join(path.dirname(lock), '.archify-analysis.claim-'));
   const claim = () => {
     try {
-      // An existing claimant's directory is nonempty and cannot be replaced.
-      fs.renameSync(candidate, lock);
-      return true;
+      // mkdir is exclusive even on Windows, where renaming a directory over
+      // an existing regular file can replace that file.
+      fs.mkdirSync(lock, { mode: 0o700 });
     } catch (error) {
       if (!['EEXIST', 'ENOTEMPTY', 'EPERM', 'EACCES', 'ENOTDIR'].includes(error.code)) throw error;
       return false;
     }
+    let installed = false;
+    try {
+      fs.renameSync(path.join(candidate, label), workspace);
+      installed = true;
+      // Older versions can replace the empty lock before the owner is named.
+      // Continue only if this is the sole owner in the installed directory.
+      const owners = fs.readdirSync(lock);
+      if (owners.length !== 1 || owners[0] !== label) busy(lock);
+    } catch (error) {
+      if (installed) fs.rmSync(workspace, { recursive: true, force: true });
+      removeVacantLock(lock);
+      throw error;
+    }
+    return true;
   };
   try {
     fs.mkdirSync(path.join(candidate, label));
@@ -82,11 +96,9 @@ function claimOutput(lock) {
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
     }
-    if (owners.length === 0) {
-      removeVacantLock(lock);
-      if (claim()) return workspace;
-      busy(lock);
-    }
+    // Another claimant may have created the lock but not its owner yet. An
+    // unowned empty directory cannot safely be reclaimed automatically.
+    if (owners.length === 0) busy(lock);
     const [owner] = owners;
     const identity = owners.length === 1 && owner.isDirectory() ? OWNER.exec(owner.name)?.groups : null;
     const pid = identity ? Number(identity.pid) : null;

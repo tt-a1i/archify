@@ -1,0 +1,58 @@
+---
+// Document shell for the contributor pages. They are dark, self-contained
+// pages outside the main site navigation, so they keep their own metadata
+// instead of extending SiteLayout's fixed page inventory.
+import { jsonScript } from '../data/site';
+import { canonicalOrigin } from '../data/site-urls.mjs';
+import fontsCss from '../styles/contributor-fonts.css?raw';
+interface Props {
+  lang: 'en' | 'zh';
+  title: string;
+  description: string;
+  path: string;
+  alternates: { en: string; zh: string };
+  image: string;
+  imageAlt: string;
+  schema: Record<string, unknown>;
+  css: string;
+  ogType?: 'profile' | 'website';
+}
+const { lang, title, description, path, alternates, image, imageAlt, schema, css, ogType = 'profile' } = Astro.props;
+const depth = path.split('/').length - 2;
+const rootBase = depth ? '../'.repeat(depth) : './';
+const absolute = (value: string) => new URL(value, canonicalOrigin).href;
+---
+<!DOCTYPE html>
+<html lang={lang === 'zh' ? 'zh-Hans' : 'en'}>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <base href={rootBase} />
+  <title>{title}</title>
+  <meta name="description" content={description} />
+  <meta name="theme-color" content="#020617" />
+  <link rel="canonical" href={absolute(path)} />
+  <link rel="alternate" hreflang="en" href={absolute(alternates.en)} />
+  <link rel="alternate" hreflang="zh-Hans" href={absolute(alternates.zh)} />
+  <link rel="alternate" hreflang="x-default" href={absolute(alternates.en)} />
+  <link rel="icon" href="assets/archify-mark.svg" type="image/svg+xml" />
+  <meta property="og:type" content={ogType} />
+  <meta property="og:site_name" content="Archify" />
+  <meta property="og:title" content={title} />
+  <meta property="og:description" content={description} />
+  <meta property="og:url" content={absolute(path)} />
+  <meta property="og:image" content={absolute(image)} />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content={imageAlt} />
+  <meta property="og:locale" content={lang === 'zh' ? 'zh_CN' : 'en_US'} />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content={title} />
+  <meta name="twitter:description" content={description} />
+  <meta name="twitter:image" content={absolute(image)} />
+  <meta name="twitter:image:alt" content={imageAlt} />
+  <script is:inline type="application/ld+json" set:html={jsonScript(schema)}></script>
+  <style is:inline set:html={fontsCss + css}></style>
+</head>
+<body><slot /></body>
+</html>
