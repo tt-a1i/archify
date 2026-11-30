@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { evaluate } from '../evaluate/index.mjs';
+import { run as runHub } from '../evaluate/rules/coupling/hub.mjs';
 import { schemaErrors } from '../extract/shared/schema.mjs';
 
 function graphOf(edges, extra = {}) {
@@ -121,13 +122,43 @@ test('hub: fires only when both fan-in and fan-out meet the configured threshold
   const edges = [];
   for (const d of ['d1', 'd2', 'd3', 'd4', 'd5']) edges.push([d, 'core']);
   for (const u of ['u1', 'u2', 'u3', 'u4', 'u5']) edges.push(['core', u]);
-  const out = evaluate(graphOf(edges));
+  const graph = graphOf(edges);
+  const out = evaluate(graph);
   const hub = out.diagnostics.find((d) => d.code === 'coupling/hub');
   assert.ok(hub, 'core is a hub at the default 5/5 threshold');
   assert.deepEqual(hub.evidence.threshold, { fanIn: 5, fanOut: 5 });
   assert.equal(hub.evidence.dependents.length, 5);
-  const stricter = evaluate(graphOf(edges), { rules: { coupling: { hub: { fanIn: 6, fanOut: 6 } } } });
-  assert.ok(!stricter.diagnostics.some((d) => d.code === 'coupling/hub'));
+  for (const field of ['fanIn', 'fanOut']) {
+    const stricter = evaluate(graph, { rules: { coupling: { hub: { [field]: 6 } } } });
+    assert.ok(!stricter.diagnostics.some(d => d.code === 'coupling/hub'), field);
+  }
+  const suppressed = evaluate(graph, { ignore: ['coupling/hub'] });
+  assert.deepEqual(suppressed.diagnostics, out.diagnostics.filter(d => d.code !== 'coupling/hub'));
+  assert.equal(suppressed.summary.suppressed, 1);
+});
+
+test('hub: a graph below the thresholds yields no findings without reading edges', () => {
+  const graph = graphOf([['a', 'b']]);
+  const config = {};
+  assert.deepEqual(runHub({ graph, config }), []);
+  Object.defineProperty(graph, 'edges', { get() { assert.fail('No hubs need edge evidence'); } });
+  assert.deepEqual(runHub({ graph, config }), []);
+});
+
+test('hub: ranks multiple hubs and sorts neighbors while retaining self and duplicate edges', () => {
+  const graph = graphOf([
+    ['zeta', 'omega'], ['outside', 'zeta'], ['zeta', 'zeta'], ['zeta', 'omega'],
+    ['middle', 'alpha'], ['alpha', 'omega'], ['alpha', 'alpha'], ['alpha', 'omega'],
+    ['omega', 'zeta'], ['omega', 'alpha'], ['omega', 'outside'],
+  ]);
+  graph.modules.reverse();
+  const config = { rules: { coupling: { hub: { fanIn: 3, fanOut: 3 } } } };
+  const findings = runHub({ graph, config });
+  assert.deepEqual(findings.map(({ subject, evidence }) => [subject.module, evidence.dependents, evidence.dependencies]), [
+    ['omega', ['alpha', 'alpha', 'zeta', 'zeta'], ['alpha', 'outside', 'zeta']],
+    ['alpha', ['alpha', 'middle', 'omega'], ['alpha', 'omega', 'omega']],
+    ['zeta', ['omega', 'outside', 'zeta'], ['omega', 'omega', 'zeta']],
+  ]);
 });
 
 test('hub: thresholds require nonnegative safe integers and accept explicit zero', () => {

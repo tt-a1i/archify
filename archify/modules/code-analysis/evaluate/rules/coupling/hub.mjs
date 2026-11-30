@@ -20,8 +20,14 @@ export function run({ graph, config }) {
       });
     }
   }
-  return graph.modules
-    .filter((m) => m.fanIn >= minIn && m.fanOut >= minOut)
+  const hubs = graph.modules.filter((m) => m.fanIn >= minIn && m.fanOut >= minOut);
+  if (!hubs.length) return [];
+  const adjacency = new Map(hubs.map((m) => [m.id, { dependents: [], dependencies: [] }]));
+  for (const edge of graph.edges) {
+    adjacency.get(edge.to)?.dependents.push(edge.from);
+    adjacency.get(edge.from)?.dependencies.push(edge.to);
+  }
+  return hubs
     .sort((a, b) => (b.fanIn + b.fanOut) - (a.fanIn + a.fanOut) || (a.id < b.id ? -1 : 1))
     .map((m) => ({
       code, dimension, severity, confidence,
@@ -29,8 +35,8 @@ export function run({ graph, config }) {
       subject: { module: m.id },
       evidence: {
         fanIn: m.fanIn, fanOut: m.fanOut, instability: m.instability,
-        dependents: graph.edges.filter((e) => e.to === m.id).map((e) => e.from).sort(),
-        dependencies: graph.edges.filter((e) => e.from === m.id).map((e) => e.to).sort(),
+        dependents: adjacency.get(m.id).dependents.sort(),
+        dependencies: adjacency.get(m.id).dependencies.sort(),
         threshold: { fanIn: minIn, fanOut: minOut },
       },
       supportedFixes: [
