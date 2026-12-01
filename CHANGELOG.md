@@ -4,16 +4,37 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 ## [Unreleased]
 
-> Development identity: `v3.3.3-dev.1`. Not a stable release.
-
-### Added
-
-- **Verdict and layout from one run (#1420).** `validate <type> <input.json> --json --with-layout` returns the passing `--json` verdict with the `--layout-json` report under `layout`. The renderer that writes the checked artifact also records the report. This works for all ten native types. Failed validations return the ordinary failure receipt. Thanks to [@HengYangDS](https://github.com/HengYangDS).
+> Development identity: `v3.3.4-dev.1`. Not a stable release.
 
 ### Fixed
 
-- Code Analysis output publication recovery (#1471, #1472).
 - **Explainer feedback footer switch (#1482).** An Explainer draft's `@meta feedback_links=false` is accepted, as the schema README documents; the parser refused the argument, so a draft could not turn the footer off.
+
+## [3.3.3] — 2026-11-30
+
+### Added
+
+- **Validation verdict and layout in one run (#1420, #1469).** `validate <type> <input.json> --json --with-layout` adds a `layout` report to the passing JSON verdict for all ten native diagram types. Failed validations keep the ordinary failure receipt. Thanks to [@HengYangDS](https://github.com/HengYangDS).
+- **Atlas import evidence and source availability (#1421).** Inspect directed imports between files and see whether their source is available.
+
+### Changed
+
+- **Website and search (#1497, #1498, #1503–#1505, #1515–#1518, #1528, #1529, #1536, #1538–#1540).** Refresh the site and localized READMEs, redesign contributor cards with shareable links, refine search metadata and comparison pages, and add English Infistar sponsor banners.
+
+### Fixed
+
+- **Workflow lane-title clearance (#1404, #1526).** Keep inward-facing ports clear of lane titles while preserving authored positions.
+- **Sequence WebM export (#1481, #1514).** Preserve participant pulses during export and refresh the gallery and showcase proof.
+- **Code Analysis output publication (#1471, #1472, #1506).** Recover interrupted output publication and preserve existing output lock paths on Windows.
+- **Code Analysis review and verification (#1483, #1484).** Keep pinned reviews conservative when offline evidence is incomplete and retain the prior baseline during safe task verification.
+- **Desktop re-analysis (#1452).** Restore the analysis context when refreshing a repository.
+- **Lifecycle legend (#1494).** Retain an explicitly visible final legend key.
+- **Skill test fixtures (#1485).** Isolate copied Skill fixtures from repository package metadata.
+
+### Release follow-up
+
+- `docs/skill-updates/archify/stable.json` intentionally remains on `v3.3.2` until the `v3.3.3` GitHub Release asset is published and verified.
+- `archify-dsh` remains on `1.2.0` until the next DSH bundle cycle.
 
 ## [3.3.2] — 2026-11-25
 

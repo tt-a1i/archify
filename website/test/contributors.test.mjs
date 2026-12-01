@@ -99,6 +99,8 @@ test('built site publishes a card page in both languages, a social image and a s
     const canonical = all.filter(node => attr(node, 'rel') === 'canonical');
     assert.equal(canonical.length, 1, route);
     assert.equal(attr(canonical[0], 'href'), `https://archify.si${route}`);
+    const ogTypes = all.filter(node => attr(node, 'property') === 'og:type');
+    assert.deepEqual(ogTypes.map(node => attr(node, 'content')), [route.endsWith('/contributors') ? 'website' : 'profile'], route);
     assert.ok(sitemap.includes(`<loc>https://archify.si${route}</loc>`), `${route} missing from sitemap`);
     const base = attr(all.find(node => node.tagName === 'base'), 'href');
     assert.equal(base, '../'.repeat(route.split('/').length - 2) || './', route);

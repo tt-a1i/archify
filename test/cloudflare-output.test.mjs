@@ -10,18 +10,12 @@ import { contributorPaths } from '../website/scripts/publish-seo.mjs';
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-cloudflare-output-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const names = sitePages.flatMap(page => ['en', 'zh'].map(lang => canonicalPath(page, lang).slice(1) || 'index'));
-  const contributors = contributorPaths().map(route => route.slice(1));
+  const names = [...sitePages.flatMap(page => ['en', 'zh'].map(lang => canonicalPath(page, lang).slice(1) || 'index')), ...contributorPaths().map(route => route.slice(1))];
   const urls = names.map(name => `https://archify.si/${name === 'index' ? '' : name}`);
   for (const [index, name] of names.entries()) {
     fs.mkdirSync(path.dirname(path.join(root, `${name}.html`)), { recursive: true });
     fs.writeFileSync(path.join(root, `${name}.html`), `<!doctype html><title>Archify</title><link rel="canonical" href="${urls[index]}">`);
   }
-  for (const route of contributors) {
-    fs.mkdirSync(path.dirname(path.join(root, `${route}.html`)), { recursive: true });
-    fs.writeFileSync(path.join(root, `${route}.html`), `<!doctype html><title>Archify</title><link rel="canonical" href="https://archify.si/${route}">`);
-  }
-  urls.push(...contributors.map(route => `https://archify.si/${route}`));
   fs.writeFileSync(path.join(root, '404.html'), '<!doctype html><title>Not found</title>');
   fs.writeFileSync(path.join(root, 'sitemap.xml'), `<urlset>${urls.map(url => `<url><loc>${url}</loc></url>`).join('')}</urlset>`);
   fs.writeFileSync(path.join(root, 'robots.txt'), 'User-agent: *\nAllow: /\n\nSitemap: https://archify.si/sitemap.xml\n');
