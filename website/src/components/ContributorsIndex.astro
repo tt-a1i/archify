@@ -1,0 +1,76 @@
+---
+import ContributorLayout from '../layouts/ContributorLayout.astro';
+import ContributorTop from './ContributorTop.astro';
+import { contributorLinks } from '../data/contributor-links';
+import { people, repository } from '../data/contributors';
+import { canonicalOrigin } from '../data/site-urls.mjs';
+import { contributorTitle, contributorsIndexPath, padNumber, primaryDomain } from '../data/contributor-card.mjs';
+import css from '../styles/contributor.css?raw';
+interface Props { lang: 'en' | 'zh' }
+const { lang } = Astro.props;
+const zh = lang === 'zh';
+const links = contributorLinks(Astro.site, lang);
+const path = contributorsIndexPath(lang);
+const pulls = people.reduce((sum, person) => sum + person.prs, 0);
+const copy = zh
+  ? {
+      title: `Archify 贡献者 — ${people.length} 位共建者的卡片`,
+      description: `${people.length} 位外部贡献者向 Archify 合并了 ${pulls} 个 PR。每人一张可翻面、可分享的贡献者卡片，按首次合并的先后编号。`,
+      eyebrow: '贡献者墙', heading: '谢谢你，让 Archify 更好。',
+      lead: `${people.length} 位外部贡献者合并了 ${pulls} 个 PR。点开任何一张，翻到背面，看看他们为 Archify 做了什么。`,
+      note: `数据来自 ${repository} 中已合并的外部 PR，不含维护者本人和机器人账号。编号按首次合并的先后排列；称号取自改动最多的模块。`,
+      prs: (n: number) => `${n} PR`,
+    }
+  : {
+      title: `Archify Contributors — Cards for ${people.length} People Who Built It`,
+      description: `${people.length} external contributors have merged ${pulls} pull requests into Archify. Each has a flippable, shareable card, numbered in order of their first merge.`,
+      eyebrow: 'Contributor wall', heading: 'Thank you for making Archify better.',
+      lead: `${people.length} external contributors have merged ${pulls} pull requests. Open any card and flip it to see what they built.`,
+      note: `Data comes from merged external pull requests to ${repository}, excluding the maintainer and bot accounts. Numbers follow each contributor's first merge; titles come from the module they changed most.`,
+      prs: (n: number) => `${n} PR${n === 1 ? '' : 's'}`,
+    };
+const schema = {
+  '@context': 'https://schema.org',
+  '@type': 'CollectionPage',
+  url: new URL(path, canonicalOrigin).href,
+  name: copy.title,
+  description: copy.description,
+  inLanguage: zh ? 'zh-Hans' : 'en',
+  isPartOf: { '@id': `${canonicalOrigin}/#website` },
+};
+---
+<ContributorLayout
+  lang={lang}
+  ogType="website"
+  title={copy.title}
+  description={copy.description}
+  path={path}
+  alternates={{ en: contributorsIndexPath('en'), zh: contributorsIndexPath('zh') }}
+  image="/assets/archify-social-preview.png"
+  imageAlt="Archify"
+  schema={schema}
+  css={css}
+>
+  <div class="cc-page">
+    <ContributorTop lang={lang} />
+    <main>
+      <section class="cc-hero">
+        <div class="cc-eyebrow">{copy.eyebrow}</div>
+        <h1>{copy.heading}</h1>
+        <p>{copy.lead}</p>
+      </section>
+      <ul class="cc-grid">
+        {people.map(person => (
+          <li class="cc-tile" style={`--accent:${primaryDomain(person).color}`}>
+            <a href={links.card(person.slug)}>
+              <img src={`https://avatars.githubusercontent.com/${encodeURIComponent(person.login)}?s=80`} alt="" width="40" height="40" loading="lazy" decoding="async" />
+              <span><b>{person.login}</b><i>{contributorTitle(person, lang)}</i></span>
+              <em>No. {padNumber(person.no)}<br />{copy.prs(person.prs)}</em>
+            </a>
+          </li>
+        ))}
+      </ul>
+      <p class="cc-note">{copy.note}</p>
+    </main>
+  </div>
+</ContributorLayout>
