@@ -283,6 +283,110 @@ test('a standard offset that covers another arrow keeps the routes and fails cle
   );
 });
 
+function phaseWorkflow(offset = {}) {
+  return {
+    schema_version: 2,
+    diagram_type: 'workflow',
+    meta: { title: 'Shifted label beside a phase title', output: 'phase-label.html' },
+    lanes: [
+      { id: 'upper', label: 'Upper' },
+      { id: 'lower', label: 'Lower' },
+    ],
+    phases: [{ id: 'go', label: 'Go', fromCol: 0, toCol: 2 }],
+    nodes: [
+      { id: 'u0', lane: 'upper', col: 0, type: 'backend', label: 'U0' },
+      { id: 'u2', lane: 'upper', col: 2, type: 'backend', label: 'U2' },
+      { id: 'l0', lane: 'lower', col: 0, type: 'backend', label: 'L0' },
+      { id: 'l2', lane: 'lower', col: 2, type: 'backend', label: 'L2' },
+    ],
+    edges: [
+      { id: 'top', from: 'u0', to: 'u2', label: 'next', ...offset },
+      { id: 'bottom', from: 'l0', to: 'l2' },
+    ],
+  };
+}
+
+function paintedPhase(svg) {
+  const chip = svg.match(/<rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)" rx="8" class="c-mask phase-chip"\/>/);
+  const rule = svg.match(/<path d="M ([0-9.]+) 35 H ([0-9.]+)" class="[^"]* phase-rule"/);
+  const label = svg.match(/<rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)" rx="3" class="c-mask"\/>/);
+  return {
+    chip: { x: Number(chip[1]), y: Number(chip[2]), width: Number(chip[3]), height: Number(chip[4]) },
+    rule: { x: Number(rule[1]), y: 34.5, width: Number(rule[2]) - Number(rule[1]), height: 1 },
+    label: { x: Number(label[1]), y: Number(label[2]), width: Number(label[3]), height: Number(label[4]) },
+  };
+}
+
+function boxesOverlap(left, right) {
+  return !(
+    left.x + left.width <= right.x
+    || right.x + right.width <= left.x
+    || left.y + left.height <= right.y
+    || right.y + right.height <= left.y
+  );
+}
+
+test('a shifted label beside a phase title and clear of its rule stays accepted', () => {
+  const plain = compileWorkflow({ workflow: phaseWorkflow(), qualityProfile: 'standard' });
+  const shifted = compileWorkflow({
+    workflow: phaseWorkflow({ labelDx: -114, labelDy: -80 }),
+    qualityProfile: 'standard',
+  });
+  assert.equal(plain.ok, true, JSON.stringify(diagnosticsOf(plain)));
+  assert.equal(shifted.ok, true, JSON.stringify(diagnosticsOf(shifted)));
+  assertSpacingHeld(plain, shifted);
+  const painted = paintedPhase(shifted.svg);
+  const headerBand = {
+    x: painted.rule.x,
+    y: painted.chip.y,
+    width: painted.rule.width,
+    height: painted.chip.height,
+  };
+  assert.equal(boxesOverlap(painted.label, headerBand), true);
+  assert.equal(boxesOverlap(painted.label, painted.chip), false);
+  assert.equal(boxesOverlap(painted.label, painted.rule), false);
+  const showcase = compileWorkflow({
+    workflow: phaseWorkflow({ labelDx: -114, labelDy: -80 }),
+    qualityProfile: 'showcase',
+  });
+  assert.equal(showcase.ok, true, JSON.stringify(diagnosticsOf(showcase)));
+  assertSpacingHeld(plain, showcase);
+});
+
+test('a shifted label on a phase title keeps the route and fails clearance', () => {
+  for (const qualityProfile of ['standard', 'showcase']) {
+    const plain = compileWorkflow({ workflow: phaseWorkflow(), qualityProfile });
+    const shifted = compileWorkflow({
+      workflow: phaseWorkflow({ labelDy: -74 }),
+      qualityProfile,
+    });
+    assert.equal(plain.ok, true, JSON.stringify(diagnosticsOf(plain)));
+    assert.equal(shifted.ok, false, JSON.stringify(diagnosticsOf(shifted)));
+    assertSpacingHeld(plain, shifted);
+    assert.ok(
+      diagnosticsOf(shifted).some(diagnostic => diagnostic.message.includes('phase-header')),
+      JSON.stringify(diagnosticsOf(shifted)),
+    );
+  }
+});
+
+test('a shifted label on a phase rule keeps the route and fails clearance', () => {
+  for (const qualityProfile of ['standard', 'showcase']) {
+    const plain = compileWorkflow({ workflow: phaseWorkflow(), qualityProfile });
+    const shifted = compileWorkflow({
+      workflow: phaseWorkflow({ labelDx: -114, labelDy: -78 }),
+      qualityProfile,
+    });
+    assert.equal(plain.ok, true, JSON.stringify(diagnosticsOf(plain)));
+    assert.equal(shifted.ok, false, JSON.stringify(diagnosticsOf(shifted)));
+    assertSpacingHeld(plain, shifted);
+    assert.ok(
+      diagnosticsOf(shifted).some(diagnostic => diagnostic.message.includes('phase-rule')),
+      JSON.stringify(diagnosticsOf(shifted)),
+    );
+  }
+});
+
 test('a showcase offset that covers a lane heading keeps the route and fails clearance', () => {
   const plain = compileWorkflow({ workflow: headingWorkflow(), qualityProfile: 'showcase' });
   const shifted = compileWorkflow({
