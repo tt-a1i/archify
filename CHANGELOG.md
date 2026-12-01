@@ -10,7 +10,7 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 ### Fixed
 
-- **Workflow label offsets (#1405).** `labelDx` and `labelDy` on an automatic edge now move only that edge's label. They no longer reroute unrelated edges or collapse automatic vertical-stack spacing. On schema 2, clearance still rejects a shifted label that lands on a node, another label, an unrelated route in the standard profile, or a lane, group, or phase heading. A phase heading is the painted title chip and the phase rule, so a label in the empty span stays accepted. Schema 1 keeps its previous standard acceptance.
+- **Workflow label offsets (#1405).** `labelDx` and `labelDy` on an automatic edge now move only that edge's label. They no longer reroute unrelated edges or collapse automatic vertical-stack spacing. On schema 2, clearance still rejects a shifted label that lands on a node, another label, an unrelated route in the standard profile, or a lane, group, or phase heading. A phase heading is the painted title chip and the phase rule, so a label in the empty span stays accepted. A suggested `labelAt` is omitted when that anchor would still sit in the phase span used for routing. Schema 1 keeps its previous standard acceptance.
 
 ## [3.3.4] — 2026-12-01
 

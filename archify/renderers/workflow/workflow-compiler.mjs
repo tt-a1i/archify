@@ -3211,11 +3211,12 @@ function validateWorkflow() {
   }));
   if (workflow.schema_version === 2) {
     const sceneObstacles = renderedHeadingObstacles();
+    const routePhaseBands = workflowSceneLabelObstacles().filter((candidate) => candidate.kind === 'phase-header');
     for (const rect of labelRects) {
       const obstacle = sceneObstacles.find((candidate) => rectsOverlap(rect, candidate));
       if (!obstacle) continue;
       const name = obstacle.id ? ` "${obstacle.id}"` : '';
-      problems.push(`Label "${rect.label}" overlaps ${obstacle.kind}${name} — adjust labelDx/labelDy/labelSegment or set labelAt.\n${suggestLabelObstacleFix(rect, rect.lx, rect.ly, obstacle, obstacle.kind, viewBox, sceneObstacles)}`);
+      problems.push(`Label "${rect.label}" overlaps ${obstacle.kind}${name} — adjust labelDx/labelDy/labelSegment or set labelAt.\n${suggestLabelObstacleFix(rect, rect.lx, rect.ly, obstacle, obstacle.kind, viewBox, sceneObstacles, routePhaseBands)}`);
     }
   }
 

@@ -1991,8 +1991,12 @@ function clampAnchorToCanvas(anchorValue, offset, size, extent) {
  * `obstacles` is every box the callers' own overlap loop tests (defaults to
  * the named obstacle alone): a placement that merely traded the named obstacle
  * for its neighbor would fail the same rule again when applied.
+ * `absoluteObstacles` are extra boxes an absolute `labelAt` must clear. A
+ * relative `labelDx`/`labelDy` replacement can sit there, because it does not
+ * become a routing pin. When an absolute anchor would land in one, the hint
+ * keeps the relative replacement and drops `labelAt`.
  */
-export function suggestLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKind = 'component', viewBox, obstacles) {
+export function suggestLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKind = 'component', viewBox, obstacles, absoluteObstacles = null) {
   // Renderer canvases are origin-zero [width, height] by schema, but read a
   // 4-number [min-x, min-y, width, height] the same way the containment
   // collector does — degraded no-ajv runs must not clamp against the origin
@@ -2052,12 +2056,27 @@ export function suggestLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKin
       ? `set labelDx ${formatValue(dx)} with labelDy ${formatValue(dy)}`
       : `set labelDy ${formatValue(dy)}`;
   };
+  const placementRect = (y) => ({
+    x: anchorX + xOffset,
+    y: y + yOffset,
+    width: labelRect.width,
+    height: labelRect.height,
+  });
+  const clearsAbsolute = (y) => !absoluteObstacles || [...absoluteObstacles].every((blocker) => (
+    !rectsOverlap(placementRect(y), blocker, -2)
+  ));
   const hint = placements
-    .map(({ name, y }) => {
+    .flatMap(({ name, y }) => {
       const relative = relativeHint(y);
-      return `set labelAt [${anchorX}, ${y}]${relative ? ` or ${relative}` : ''} (${name})`;
+      const absolute = clearsAbsolute(y) ? `set labelAt [${anchorX}, ${y}]` : null;
+      const parts = [absolute, relative].filter(Boolean);
+      return parts.length ? [`${parts.join(' or ')} (${name})`] : [];
     })
     .join('; or ');
+  if (!hint) {
+    lines.push(`  Suggested fix: no placement directly above or below "${obstacle.id}" stays clear inside the ${canvasWidth}x${canvasHeight} viewBox — move the label to an open area with labelAt, shorten the label, move the ${obstacleKind}, or enlarge meta.viewBox`);
+    return lines.join('\n');
+  }
   lines.push(`  Suggested fix: ${hint}`);
   return lines.join('\n');
 }

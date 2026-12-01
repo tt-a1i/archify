@@ -326,6 +326,33 @@ function boxesOverlap(left, right) {
   );
 }
 
+function suggestedRepairs(message) {
+  const line = message.split('\n').find((entry) => entry.includes('Suggested fix')) ?? '';
+  const repairs = [];
+  for (const match of line.matchAll(/set labelAt \[(-?\d+), (-?\d+)\]/g)) {
+    repairs.push({ labelAt: [Number(match[1]), Number(match[2])] });
+  }
+  for (const match of line.matchAll(/set labelDx (-?\d+) with labelDy (-?\d+)/g)) {
+    repairs.push({ labelDx: Number(match[1]), labelDy: Number(match[2]) });
+  }
+  for (const match of line.matchAll(/set labelDy (-?\d+)/g)) {
+    repairs.push({ labelDy: Number(match[1]) });
+  }
+  return repairs;
+}
+
+function assertRepairsCompile(baseOffset, result, qualityProfile) {
+  const message = diagnosticsOf(result).map((diagnostic) => diagnostic.message).join('\n');
+  const repairs = suggestedRepairs(message);
+  assert.ok(repairs.length > 0, message);
+  for (const repair of repairs) {
+    const offset = repair.labelAt ? repair : { ...baseOffset, ...repair };
+    const repaired = compileWorkflow({ workflow: phaseWorkflow(offset), qualityProfile });
+    assert.equal(repaired.ok, true, `${JSON.stringify(offset)} ${JSON.stringify(diagnosticsOf(repaired))}`);
+  }
+  return message;
+}
+
 test('a shifted label beside a phase title and clear of its rule stays accepted', () => {
   const plain = compileWorkflow({ workflow: phaseWorkflow(), qualityProfile: 'standard' });
   const shifted = compileWorkflow({
@@ -367,6 +394,8 @@ test('a shifted label on a phase title keeps the route and fails clearance', () 
       diagnosticsOf(shifted).some(diagnostic => diagnostic.message.includes('phase-header')),
       JSON.stringify(diagnosticsOf(shifted)),
     );
+    const message = assertRepairsCompile({ labelDy: -74 }, shifted, qualityProfile);
+    assert.match(message, /labelAt \[/);
   }
 });
 
@@ -384,6 +413,8 @@ test('a shifted label on a phase rule keeps the route and fails clearance', () =
       diagnosticsOf(shifted).some(diagnostic => diagnostic.message.includes('phase-rule')),
       JSON.stringify(diagnosticsOf(shifted)),
     );
+    const message = assertRepairsCompile({ labelDx: -114, labelDy: -78 }, shifted, qualityProfile);
+    assert.doesNotMatch(message, /labelAt \[/);
   }
 });
 
