@@ -34,7 +34,7 @@ for (const name of ['cloudflare', 'github']) test(`${name}: published discovery 
     const urls = publishSeo(root, { name });
     const contributors = contributorPaths();
     assert.equal(urls.length, sitePages.length * 2 + CASES.length + PUBLISHED_CASES.length + contributors.length);
-    assert.equal(urls.length - contributors.length, 42, '16 localized pages, 16 gallery artifacts and 10 standalone cases');
+    assert.equal(urls.length - contributors.length, 43, '16 localized pages, 16 gallery artifacts and 11 standalone cases');
     for (const route of contributors) assert.ok(urls.includes(`https://archify.si${route}`), route);
     assert.equal(new Set(urls).size, urls.length);
     for (const page of sitePages) for (const lang of ['en', 'zh']) assert.ok(urls.includes(canonicalUrl(page, lang)));
@@ -56,11 +56,13 @@ for (const name of ['cloudflare', 'github']) test(`${name}: published discovery 
       const original = fs.readFileSync(path.join(docs, entry.artifact));
       const published = fs.readFileSync(path.join(root, entry.artifact), 'utf8');
       assert.deepEqual(Buffer.from(stripPublishedArtifactMetadata(published)), original, `${entry.artifact}: exact original bytes outside the metadata block`);
-      assert.deepEqual(fs.readFileSync(path.join(root, entry.input)), fs.readFileSync(path.join(docs, entry.input)), `${entry.input}: unchanged source bytes`);
-      if (entry.input.endsWith('.json')) {
+      if (entry.input !== null) {
+        assert.deepEqual(fs.readFileSync(path.join(root, entry.input)), fs.readFileSync(path.join(docs, entry.input)), `${entry.input}: unchanged source bytes`);
+      }
+      if (entry.input?.endsWith('.json')) {
         const source = JSON.parse(fs.readFileSync(path.join(docs, entry.input), 'utf8'));
         assert.equal(entry.title, source.meta.title);
-        assert.equal(entry.language, source.meta.locale || 'en');
+        assert.equal(entry.lang, source.meta.locale || 'en');
       }
       assertCaseMetadata(published, entry);
       assert.ok(urls.includes(`https://archify.si/${entry.artifact.replace(/\.html$/, '')}`));
@@ -97,7 +99,7 @@ function assertCaseMetadata(html, entry) {
   assert.equal(canonical.length, 1);
   assert.ok(head.includes(canonical[0]));
   assert.equal(attr(canonical[0], 'href'), url);
-  assert.equal(attr(all.find(node => node.tagName === 'html'), 'lang'), entry.language);
+  assert.equal(attr(all.find(node => node.tagName === 'html'), 'lang'), entry.lang);
   const original = nodes(parse(fs.readFileSync(path.join(docs, entry.artifact), 'utf8')));
   assert.equal(text(head.find(node => node.tagName === 'title')), text(original.find(node => node.tagName === 'title')), 'original document title is preserved');
   assert.equal(html.split(SEO_BLOCK_START).length, 2);
@@ -124,7 +126,7 @@ function assertCaseMetadata(html, entry) {
   assert.equal(attr(meta('twitter:card'), 'content'), 'summary');
   assert.deepEqual(JSON.parse(text(metadata.at(-1))), {
     '@context': 'https://schema.org', '@type': 'CreativeWork', name: entry.title, description: entry.description,
-    url, isBasedOn: `https://archify.si/${entry.input}`, inLanguage: entry.language,
+    url, ...(entry.input === null ? {} : { isBasedOn: `https://archify.si/${entry.input}` }), inLanguage: entry.lang,
   });
   assert.doesNotMatch(block, /hreflang|og:image|twitter:image|archify-social-preview/, 'no invented translation or stale preview image');
 }
@@ -155,12 +157,12 @@ test('case metadata escapes HTML and JSON while retaining literal replacement to
   }
 });
 
-test('publication rejects every missing selected case HTML or JSON before writing metadata', () => {
+test('publication rejects every missing selected case artifact or declared source before writing metadata', () => {
   const root = fixture();
   try {
     const gallery = path.join(root, `gallery/artifacts/${CASES[0].output}`);
     const original = fs.readFileSync(gallery);
-    for (const entry of PUBLISHED_CASES) for (const file of [entry.artifact, entry.input]) {
+    for (const entry of PUBLISHED_CASES) for (const file of [entry.artifact, entry.input].filter(file => file !== null)) {
       fs.rmSync(path.join(root, file));
       assert.throws(() => publishSeo(root, { name: 'cloudflare' }), /Missing published case/);
       assert.deepEqual(fs.readFileSync(gallery), original, 'missing inventory must not partially publish gallery metadata');

@@ -306,6 +306,29 @@ function verticalIntervalsOverlap(a, b, clearance = 0) {
     < authoredNodeHeight(a) / 2 + authoredNodeHeight(b) / 2 + clearance;
 }
 
+function edgeIsSameColumnInwardGap(edge, nodesById, center) {
+  const from = nodesById.get(edge.from);
+  const to = nodesById.get(edge.to);
+  if (!from || !to || from.lane !== to.lane || from.col !== to.col) return false;
+  const fromY = center(from);
+  const toY = center(to);
+  return (edge.fromSide === 'bottom' && edge.toSide === 'top' && toY > fromY)
+    || (edge.fromSide === 'top' && edge.toSide === 'bottom' && toY < fromY);
+}
+
+function documentExemptsInwardGap(workflow, layoutFeedback = {}) {
+  if (workflow?.schema_version !== 2
+    || preservesWorkflowAbsoluteGeometry(workflow)
+    || layoutFeedback.keepLaneTitleShift) return false;
+  const nodesById = new Map(asArray(workflow.nodes).map((node) => [node.id, node]));
+  const offsets = singleColumnOffsets(singleColumnChain(workflow));
+  const center = (node) => offsets?.get(node.id) ?? (Number(node.yOffset) || 0);
+  return asArray(workflow.edges).some((edge) => (
+    !(Array.isArray(edge.via) || edge.channelX !== undefined)
+    && edgeIsSameColumnInwardGap(edge, nodesById, center)
+  ));
+}
+
 function createReadableLayout(workflow, layoutFeedback = {}) {
   const columnCount = 6;
   const baselinePitch = 120;
@@ -518,10 +541,22 @@ function createReadableLayout(workflow, layoutFeedback = {}) {
     }
   }
 
+  const verticalCenter = (node) => nodeOffsets?.get(node.id) ?? (Number(node.yOffset) || 0);
+  // The top port of an inward same-column gap faces the other card, not the
+  // lane title. Reserve heading clearance only for the remaining top ports.
+  // A document with absolute geometry already keeps its historical plan, and
+  // its authored points are placed against those column positions, so leave
+  // the shift in place there instead of relocating its columns.
+  const keepsAbsoluteGeometry = preservesWorkflowAbsoluteGeometry(workflow);
+  const sameColumnInwardGap = (edge) => (
+    !keepsAbsoluteGeometry
+    && !layoutFeedback.keepLaneTitleShift
+    && edgeIsSameColumnInwardGap(edge, nodesById, verticalCenter)
+  );
   const unpinnedTopEndpointIds = new Set();
   for (const edge of asArray(workflow.edges)) {
     const preservesHorizontalPins = Array.isArray(edge.via) || edge.channelX !== undefined;
-    if (preservesHorizontalPins) continue;
+    if (preservesHorizontalPins || sameColumnInwardGap(edge)) continue;
     if (edge.fromSide === 'top') unpinnedTopEndpointIds.add(edge.from);
     if (edge.toSide === 'top') unpinnedTopEndpointIds.add(edge.to);
   }
@@ -6018,8 +6053,15 @@ function compileWithRouteOrderFeedback(options) {
   return best;
 }
 
-function compileWithLayoutFeedback({ workflow, qualityProfile, sourceEvidence, discoverFixes, widthOverrides }) {
-  let layoutFeedback = {};
+function compileWithLayoutFeedback({
+  workflow,
+  qualityProfile,
+  sourceEvidence,
+  discoverFixes,
+  widthOverrides,
+  layoutFeedback: initialLayoutFeedback = {},
+}) {
+  let layoutFeedback = { ...initialLayoutFeedback };
   for (let attempt = 0; attempt <= MAX_READABLE_LAYOUT_FEEDBACK_ROUNDS; attempt += 1) {
     try {
       return compileWithRouteOrderFeedback({
@@ -6076,14 +6118,33 @@ function compileWithLayoutFeedback({ workflow, qualityProfile, sourceEvidence, d
   throw new Error('unreachable readable-v2 layout feedback state');
 }
 
-function compileWorkflowWithFeedback({ workflow, qualityProfile, sourceEvidence, discoverFixes = true } = {}) {
-  const options = { workflow, qualityProfile, sourceEvidence, discoverFixes };
+function acceptInwardGapOrRestore(result, options) {
+  // An inward gap skips lane-title clearance. Keep that narrow plan only when
+  // its compile passes. One retry puts the clearance back and is used only
+  // when the restored document passes, so a label or a neighboring route that
+  // needed the old columns gets them back.
+  if (result.ok || !documentExemptsInwardGap(options.workflow, options.layoutFeedback)) return result;
+  const restored = compileWorkflowWithFeedback({
+    ...options,
+    layoutFeedback: { ...options.layoutFeedback, keepLaneTitleShift: true },
+  });
+  return restored.ok ? restored : result;
+}
+
+function compileWorkflowWithFeedback({
+  workflow,
+  qualityProfile,
+  sourceEvidence,
+  discoverFixes = true,
+  layoutFeedback,
+} = {}) {
+  const options = { workflow, qualityProfile, sourceEvidence, discoverFixes, layoutFeedback };
   let result = compileWithLayoutFeedback(options);
   // Keep successful output and authored geometry exactly as before. Check the
   // original migration policy before cloning, since its Symbol is not JSON.
   if (result.ok || workflow?.schema_version !== 2
     || (qualityProfile || workflow.meta?.quality_profile) !== 'showcase'
-    || preservesWorkflowAbsoluteGeometry(workflow)) return result;
+    || preservesWorkflowAbsoluteGeometry(workflow)) return acceptInwardGapOrRestore(result, options);
 
   let repairWorkflow;
   const widthOverrides = new Map();
@@ -6121,7 +6182,7 @@ function compileWorkflowWithFeedback({ workflow, qualityProfile, sourceEvidence,
     repairWorkflow ||= cloneWorkflow(workflow);
     result = compileWithLayoutFeedback({ ...options, workflow: repairWorkflow, widthOverrides });
   }
-  return result;
+  return acceptInwardGapOrRestore(result, options);
 }
 
 function addVerifiedCrossingRepair(result, options) {
