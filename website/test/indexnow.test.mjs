@@ -63,7 +63,9 @@ test('sitemap XML parser rejects foreign, query, source, duplicate, incomplete a
   }
   for (const entry of PUBLISHED_CASES) {
     const url = `${canonicalOrigin}/${entry.artifact.replace(/\.html$/, '')}`;
-    for (const replacement of [url + '.html', url + '?lang=zh', `${canonicalOrigin}/${entry.input}`, `${canonicalOrigin}/zh/${entry.artifact.replace(/\.html$/, '')}`, `${canonicalOrigin}/cases/unlisted-example`]) {
+    const replacements = [url + '.html', url + '?lang=zh', `${canonicalOrigin}/zh/${entry.artifact.replace(/\.html$/, '')}`, `${canonicalOrigin}/cases/unlisted-example`];
+    if (entry.input !== null) replacements.push(`${canonicalOrigin}/${entry.input}`);
+    for (const replacement of replacements) {
       assert.throws(() => parseSitemap(xml.replace(url, replacement)), /outside the published|Noncanonical/);
     }
     assert.throws(() => parseSitemap(xml.replace(`<url><loc>${url}</loc></url>`, '')), /must contain all/);
