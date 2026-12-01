@@ -96,7 +96,9 @@ Archify で 1 ページにまとめて答えて：API の P99 が 80 ms から 6
 平均はほとんど変わらない。考えられる原因と調べ方は？
 ```
 
-既定では、複雑な流れ、トラブルシューティングの結果、選択肢の比較、テストレポートのような回答では、頼まなくてもエージェントがページを作ります。返信にはチャットでそのまま読める短い結論が残り、最後の行が「テストレポートを開く」のようなページへのリンクになります。短い答え、テキストだけの依頼、生成に失敗したページでは、ページもリンクも出しません。頼んだときだけページを作らせたい場合は、エージェントにそう伝えるか、グローバルルールファイル（`~/.codex/AGENTS.md` や `~/.claude/CLAUDE.md` など）に `[archify explainer: on-demand]` を追加します。`[archify explainer: always-on]` は結論のあるすべての回答にコンパクトなページを付けます。この行を消すと既定に戻ります。
+既定の `offer` モードでは、まずチャットで回答します。複雑な手順、トラブルの診断結果、選択肢の比較、テストレポートなどでは、会話につき一度だけ解説ページの作成を提案することがあります。「1ページにまとめて」と頼めば、すぐに作成します。
+
+モードを変えるには、エージェントに伝えるか、グローバルルールファイル（`~/.codex/AGENTS.md` や `~/.claude/CLAUDE.md` など）に設定を1行追加します。`[archify explainer: on-demand]` では提案を表示せず、頼んだときだけ作成します。`[archify explainer: proactive]` では対象となる複雑な回答を自動でページ化し、`[archify explainer: always-on]` では対象となる回答が結論に達するたびに、簡潔なページを添えます。設定行を削除すると `offer` に戻ります。
 
 ライブ例：[初めての HTTPS 接続（英語）](https://archify.si/cases/explainer/tls-first-visit.html) · [P99 レイテンシ（中国語）](https://archify.si/cases/explainer/p99-tail-latency.html) · [Archify の finalize をリポジトリから読む（中国語）](https://archify.si/cases/explainer/finalize-delivery.html) · [初めての賃貸チェックリスト（中国語）](https://archify.si/cases/explainer/first-rental.html)
 

@@ -6,6 +6,11 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 > Development identity: `v3.3.4-dev.1`. Not a stable release.
 
+### Changed
+
+- **Explainer defaults to `offer`.** The default switches from `proactive` to a brief offer at most once per conversation for eligible complex answers. Set `[archify explainer: proactive]` to opt in to automatic pages or `[archify explainer: on-demand]` to silence offers.
+- **一页式解答默认改为 `offer`。** 遇到符合条件的复杂回答，每次对话最多提议一次。用 `[archify explainer: proactive]` 开启自动生成，或用 `[archify explainer: on-demand]` 关闭提示。
+
 ## [3.3.3] — 2026-11-30
 
 ### Added
