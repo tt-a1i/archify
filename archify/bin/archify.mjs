@@ -7426,7 +7426,51 @@ for (const name of Object.keys(process.env)) {
   if (name.toUpperCase() === 'ARCHIFY_LAYOUT_REPORT_PATH') delete process.env[name];
 }
 
-const [command, ...args] = process.argv.slice(2);
+const [rawCommand, ...rawArgs] = process.argv.slice(2);
+function extractThemeCssArgs(cmd, inputArgs) {
+  if (!['render', 'deliver', 'patch', 'finalize', 'preview', 'export-svg'].includes(cmd)) {
+    return inputArgs;
+  }
+  const rest = [];
+  let themeCssPath;
+  for (let index = 0; index < inputArgs.length; index += 1) {
+    const arg = inputArgs[index];
+    if (arg === '--theme-css') {
+      themeCssPath = inputArgs[index + 1];
+      if (!themeCssPath || themeCssPath.startsWith('--')) rejectCliArgument('--theme-css requires a CSS file path.', {
+        code: 'cli/missing-option-value',
+        subject: { option: '--theme-css' },
+        supportedFixes: ['provide --theme-css /path/to/theme.css'],
+      });
+      index += 1;
+      continue;
+    }
+    if (arg.startsWith('--theme-css=')) {
+      themeCssPath = arg.slice('--theme-css='.length);
+      if (!themeCssPath) rejectCliArgument('--theme-css requires a CSS file path.', {
+        code: 'cli/missing-option-value',
+        subject: { option: '--theme-css' },
+        supportedFixes: ['provide --theme-css /path/to/theme.css'],
+      });
+      continue;
+    }
+    rest.push(arg);
+  }
+  if (themeCssPath !== undefined) {
+    const resolved = path.resolve(themeCssPath);
+    if (!fs.existsSync(resolved)) {
+      rejectCliArgument(`Theme CSS file not found: "${resolved}".`, {
+        code: 'cli/invalid-option-value',
+        subject: { option: '--theme-css', path: resolved },
+        supportedFixes: ['provide an existing .css file path after --theme-css'],
+      });
+    }
+    process.env.ARCHIFY_THEME_CSS = resolved;
+  }
+  return rest;
+}
+const command = rawCommand;
+const args = extractThemeCssArgs(command, rawArgs);
 // Reuse the canonical help metadata rather than a separate help registry.
 // Only the sole --help form bypasses command argument parsing and operations.
 const soleCommandHelp = args.length === 1 && args[0] === '--help'

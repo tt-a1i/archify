@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import {
   escapeHtml as esc,
   localizeTemplate,
@@ -209,7 +210,9 @@ export function applyTemplate(template, {
     ? `<p class="subtitle">${esc(subtitle)}</p>`
     : '';
   const i18nData = `    <script id="archify-i18n-data" type="application/json">${i18nJson}</script>`;
-  return localizeTemplate(template.replace(DIAGNOSIS_SECTION_RE, (_match, section) => diagramButton ? section : '').replace(FEEDBACK_SECTION_RE, (_match, section) => feedbackLinks ? section : ''), resolvedLocale)
+  const themeCssPath = process.env.ARCHIFY_THEME_CSS;
+  const themeCss = themeCssPath && fs.existsSync(themeCssPath) ? fs.readFileSync(themeCssPath, 'utf8') : '';
+  let rendered = localizeTemplate(template.replace(DIAGNOSIS_SECTION_RE, (_match, section) => diagramButton ? section : '').replace(FEEDBACK_SECTION_RE, (_match, section) => feedbackLinks ? section : ''), resolvedLocale)
     .replace(I18N_PLACEHOLDER, () => i18nData)
     .replace(TEMPLATE_PLACEHOLDERS[0], () => `<html lang="${esc(resolvedLocale)}" data-theme="dark" data-preset="${esc(visualPreset)}">`)
     .replace(TEMPLATE_PLACEHOLDERS[1], () => `<title>${esc(translateMessage(resolvedLocale, 'page.title', { title }))}</title>`)
@@ -228,6 +231,10 @@ export function applyTemplate(template, {
     .replace(PAYLOADS_PLACEHOLDER, () => hasPayloads
       ? `    <script id="archify-payloads-data" type="application/json">${payloadsJson}</script>`
       : '');
+  if (themeCss) {
+    rendered = rendered.replace('</head>', () => `  <style id="archify-theme-override">\n${themeCss}\n  </style>\n</head>`);
+  }
+  return rendered;
 }
 
 // CJK and other wide/fullwidth glyphs render at roughly twice the advance
