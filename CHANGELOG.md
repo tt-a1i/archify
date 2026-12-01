@@ -4,6 +4,10 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 ## [Unreleased]
 
+## [Unreleased]
+
+> Development identity: `v3.3.5-dev.1`. Not a stable release.
+
 ## [3.3.4] — 2026-12-01
 
 ### Changed

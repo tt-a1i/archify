@@ -8,8 +8,8 @@
   "provenance": "unknown",
   "artifact": {
     "path": "docs/cases/astron-agent-runtime.architecture.html",
-    "sha256": "f40c6909b84aad3958b57b4461d4b17e57389ee7d9f7192ea16ab256288f9d31",
-    "bytes": 962641
+    "sha256": "c9b4fc31b7edb72c3879c49bf8e67bbc4a9aa2de90ed111a51e303dda9621b56",
+    "bytes": 962647
   },
   "state": {
     "detail": "read",
