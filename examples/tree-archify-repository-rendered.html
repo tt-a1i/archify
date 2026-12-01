@@ -184,6 +184,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       --text-dim: #475569;
       /* UI chrome and menu hints need more contrast than SVG .t-dim accents */
       --text-faint: #7d8da1;
+      /* Stage/lane headings carry information, so they sit closer to --text
+         than muted body copy and clear AA on lane surfaces in every preset. */
+      --text-heading: color-mix(in srgb, var(--text-muted) 70%, var(--text));
 
       --panel: rgba(15, 23, 42, 0.5);
       --panel-border: #1e293b;
@@ -4946,6 +4949,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
     /* Text helpers */
     .t-primary { fill: var(--text); }
+    .t-heading { fill: var(--text-heading); }
     .t-muted   { fill: var(--text-muted); }
     .t-dim     { fill: var(--text-dim); }
     .t-frontend   { fill: var(--frontend-stroke); }

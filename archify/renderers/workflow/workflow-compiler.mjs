@@ -5583,7 +5583,7 @@ function renderLane(lane, index) {
   const exception = lane.variant === 'exception'
     ? `\n        <rect data-graph-role="structural-frame" data-composition-frame-kind="exception-lane" data-composition-frame-id="lane-${index}-exception" x="${layout.laneX + 6}" y="${y + 6}" width="${renderedLaneWidth - 12}" height="${height - 12}" rx="8" class="c-security-group" stroke-width="1"/>`
     : '';
-  const labelClass = lane.variant === 'exception' ? 't-security' : 't-muted';
+  const labelClass = lane.variant === 'exception' ? 't-security' : 't-heading';
   const prefix = lane.variant === 'exception' ? 'EX' : String(index + 1).padStart(2, '0');
   const changeAttrs = changeFrameAttrs(changeReview, laneFrame(workflow, lane));
   const laneRect = { x: layout.laneX, y, width: renderedLaneWidth, height };

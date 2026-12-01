@@ -1390,7 +1390,7 @@ export function compileDataflow({ dataflow, sourceEvidence, qualityProfile: requ
       const text = stageHeaderText(stage, index);
       const font = fittedNodeFontSize(text, layout.stageW, 9, 7);
       const available = availableNodeTextWidth(layout.stageW);
-      const open = `<text x="${cx}" y="${layout.stageY + 22}" class="t-dim" font-size="${font}" font-weight="600" text-anchor="middle">`;
+      const open = `<text x="${cx}" y="${layout.stageY + 22}" class="t-heading" font-size="${font}" font-weight="600" text-anchor="middle">`;
       if (minimumNodeTextWidth(text, font) <= available) return `${open}${esc(text)}</text>`;
       const lines = [];
       let line = '';
