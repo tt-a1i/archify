@@ -8,7 +8,7 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 ### Fixed
 
-- **Workflow label offsets (#1405).** `labelDx` and `labelDy` on an automatic edge now move only that edge's label. They no longer reroute unrelated edges or collapse automatic vertical-stack spacing. Clearance still rejects a shifted label that lands on a node, another label, an unrelated route in the standard profile, or a lane, phase, or group heading.
+- **Workflow label offsets (#1405).** `labelDx` and `labelDy` on an automatic edge now move only that edge's label. They no longer reroute unrelated edges or collapse automatic vertical-stack spacing. On schema 2, clearance still rejects a shifted label that lands on a node, another label, an unrelated route in the standard profile, or a lane, phase, or group heading. Schema 1 keeps its previous standard acceptance.
 
 ## [3.3.3] — 2026-11-30
 

@@ -3207,7 +3207,7 @@ function validateWorkflow() {
     relationCollection: 'edges',
     profile: workflow.meta?.quality_profile,
     profileIsAuthoritative: true,
-    showcaseOnly: false,
+    showcaseOnly: workflow.schema_version !== 2,
   }));
   if (workflow.schema_version === 2) {
     const sceneObstacles = workflowSceneLabelObstacles();

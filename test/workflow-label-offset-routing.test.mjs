@@ -207,11 +207,11 @@ function platformWorkflow(offset = {}, edgeId = null) {
   };
 }
 
-// One edge per distinct label-anchor path on this document, not all 25. The
-// presence check is document-wide, so every edge exercises the same rule; the
-// anchor (vertical source-relative, horizontal midpoint, multi-bend, return)
-// and whether the offset box lands in a used corridor are the parts that differ.
-// svc1-svc2 and req2-svc2 are the two edges whose offset used to reroute others.
+// One edge per distinct label-anchor path, not all 25. No labelAt or
+// labelSegment is present here, so each edge is measured independently.
+// The anchor kind (vertical source-relative, horizontal midpoint, multi-bend,
+// return) and the corridor are what differ.
+// svc1-svc2-6 and req2-svc2-15 are the two edges whose offset used to reroute others.
 const PLATFORM_OFFSET_EDGES = [
   'svc2-svc3-7',
   'svc1-svc2-6',
@@ -298,6 +298,44 @@ test('a showcase offset that covers a lane heading keeps the route and fails cle
     diagnostics.some(diagnostic => /lane-header/.test(`${diagnostic.code}\n${diagnostic.message}`)),
     JSON.stringify(diagnostics),
   );
+});
+
+function legacyTwoRowWorkflow(labelAt) {
+  return {
+    schema_version: 1,
+    diagram_type: 'workflow',
+    meta: { title: 'Legacy label on a route', output: 'legacy.html', viewBox: [700, 400] },
+    lanes: [
+      { id: 'first', label: 'First' },
+      { id: 'second', label: 'Second' },
+    ],
+    nodes: [
+      { id: 'a0', lane: 'first', col: 0, type: 'backend', label: 'A0' },
+      { id: 'a1', lane: 'first', col: 2, type: 'backend', label: 'A1' },
+      { id: 'b0', lane: 'second', col: 0, type: 'backend', label: 'B0' },
+      { id: 'b1', lane: 'second', col: 2, type: 'backend', label: 'B1' },
+    ],
+    edges: [
+      { id: 'top', from: 'a0', to: 'a1', label: 'next', ...(labelAt ? { labelAt } : {}) },
+      { id: 'bottom', from: 'b0', to: 'b1' },
+    ],
+  };
+}
+
+test('a standard v1 labelAt on another arrow stays accepted and keeps the routes', () => {
+  const plain = compileWorkflow({ workflow: legacyTwoRowWorkflow(), qualityProfile: 'standard' });
+  assert.equal(plain.ok, true, JSON.stringify(diagnosticsOf(plain)));
+  const bottom = plain.receipt.edges.find(edge => edge.id === 'bottom').points[0];
+  const top = plain.receipt.edges.find(edge => edge.id === 'top').points;
+  const labelAt = [Math.round((top[0][0] + top.at(-1)[0]) / 2 + 20), Math.round(bottom[1])];
+  const pinned = compileWorkflow({
+    workflow: legacyTwoRowWorkflow(labelAt),
+    qualityProfile: 'standard',
+  });
+  assert.equal(pinned.ok, true, JSON.stringify(diagnosticsOf(pinned)));
+  assertSpacingHeld(plain, pinned);
+  const placed = pinned.receipt.labels.find(label => label.edge === 'top');
+  assert.deepEqual([placed.x, placed.y], labelAt);
 });
 
 test('label offsets on the order platform keep every automatic route', () => {
