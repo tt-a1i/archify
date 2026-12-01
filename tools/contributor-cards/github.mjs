@@ -16,10 +16,38 @@ export function githubClient(token, repository) {
   };
 }
 const blobSha = bytes => createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
-export function commentBody(record, imageUrl) {
-  return `<!-- archify-contributor-card:pr-${record.number} -->\nThanks @${record.author} for contributing to Archify! Your work is now part of the project.\n\n![Archify contribution card for ${record.author}](${imageUrl})\n\n[Download your card](${imageUrl})\n\n[View contribution](${record.url})`;
+
+export function lookupContributorPage(author, { authorId, authorNodeId, contributors } = {}) {
+  const people = Array.isArray(contributors) ? contributors : [];
+  const login = author.toLowerCase();
+  const byNumericId = Number.isSafeInteger(authorId) && people.find(person => person?.id === authorId);
+  // The website's refresh script stores the GraphQL node ID from `gh pr list`.
+  const byNodeId = typeof authorNodeId === 'string' && authorNodeId && people.find(person => person?.id === authorNodeId);
+  const person = byNumericId || byNodeId || people.find(person =>
+    [person?.login, person?.slug].some(value => typeof value === 'string' && value.toLowerCase() === login));
+  const slug = person?.slug;
+  if (typeof slug === 'string' && /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/.test(slug)) {
+    return { found: true, no: person.no, slug, enUrl: `https://archify.si/c/${slug}`, zhUrl: `https://archify.si/zh/c/${slug}` };
+  }
+  return { found: false, enUrl: 'https://archify.si/contributors', zhUrl: 'https://archify.si/zh/contributors' };
 }
-export async function publishCard(api, record, png, { commenter = 'github-actions[bot]', verifyImage = verifyPublicImage } = {}) {
+
+export function commentBody(record, imageUrl, cardPage) {
+  const paragraphs = [
+    `<!-- archify-contributor-card:pr-${record.number} -->\nThanks @${record.author} for contributing to Archify! Your work is now part of the project.`,
+    `![Archify contribution card for ${record.author}](${imageUrl})`,
+    `[Download your card](${imageUrl})`,
+  ];
+  if (cardPage?.found) {
+    const cardNumber = Number.isSafeInteger(cardPage.no) ? ` (No. ${String(cardPage.no).padStart(4, '0')})` : '';
+    paragraphs.push(`Interactive contributor card${cardNumber}: [View & flip your card on archify.si](${cardPage.enUrl}) · [中文版](${cardPage.zhUrl})`);
+  } else if (cardPage) {
+    paragraphs.push(`Interactive contributor card: your personal card will appear on [archify.si/contributors](${cardPage.enUrl}) ([中文版](${cardPage.zhUrl})) after the next site refresh.`);
+  }
+  paragraphs.push(`[View contribution](${record.url})`);
+  return paragraphs.join('\n\n');
+}
+export async function publishCard(api, record, png, { commenter = 'github-actions[bot]', verifyImage = verifyPublicImage, cardPage } = {}) {
   const repository = validRepository(record.repository);
   const base = `/repos/${repository}`;
   if (!png.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10])) || png.readUInt32BE(16) !== 1000 || png.readUInt32BE(20) !== 1500) throw new Error('Expected a 1000 x 1500 PNG');
@@ -56,7 +84,7 @@ export async function publishCard(api, record, png, { commenter = 'github-action
   const imageCommit = history[0]?.sha || publishedCommit;
   const imageUrl = `https://raw.githubusercontent.com/${repository}/${imageCommit}/cards/pr-${record.number}.png`;
   await verifyImage(imageUrl, png);
-  const body = commentBody(record, imageUrl);
+  const body = commentBody(record, imageUrl, cardPage);
   const marker = `<!-- archify-contributor-card:pr-${record.number} -->`;
   let existing;
   for (let page = 1; ; page++) {
