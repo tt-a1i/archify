@@ -1,0 +1,115 @@
+---
+import ContributorLayout from '../layouts/ContributorLayout.astro';
+import ContributorTop from './ContributorTop.astro';
+import { contributorLinks } from '../data/contributor-links';
+import { eras, repository, timeline, type Contributor } from '../data/contributors';
+import { jsonScript } from '../data/site';
+import { canonicalOrigin } from '../data/site-urls.mjs';
+import {
+  CARD_HEIGHT, CARD_WIDTH, DOMAINS, backSvgBody, contributorImagePath, contributorMeta, contributorPath, frontSvgBody,
+  padNumber, pullUrl, shareText, sortedDomains,
+} from '../data/contributor-card.mjs';
+import css from '../styles/contributor.css?raw';
+import script from '../scripts/contributor-card.js?raw';
+interface Props { person: Contributor; lang: 'en' | 'zh' }
+const { person, lang } = Astro.props;
+const zh = lang === 'zh';
+const links = contributorLinks(Astro.site, lang);
+const path = contributorPath(person.slug, lang);
+const url = new URL(path, canonicalOrigin).href;
+const meta = contributorMeta(person, lang);
+const avatar = `https://avatars.githubusercontent.com/${encodeURIComponent(person.login)}?s=192`;
+const front = frontSvgBody(person, { lang, avatar, animate: true });
+const back = backSvgBody(person, { lang, timeline, eras, site: 'archify.si', path: contributorPath(person.slug, 'en') });
+const share = `https://x.com/intent/post?text=${encodeURIComponent(shareText(person, lang))}&url=${encodeURIComponent(url)}`;
+const t = zh
+  ? { flip: '翻面', flipLabel: `${person.login} 的贡献者卡片，点击翻面`, save: '保存图片', copy: '复制链接', share: '分享到 X', merged: '合并的 PR', modules: '按模块', github: 'GitHub 主页', all: '全部贡献者' }
+  : { flip: 'Flip', flipLabel: `${person.login}'s contributor card, select to flip`, save: 'Save image', copy: 'Copy link', share: 'Share on X', merged: 'Merged pull requests', modules: 'By module', github: 'GitHub profile', all: 'All contributors' };
+const config = {
+  url,
+  filename: `archify-contributor-${padNumber(person.no)}-${person.slug}`,
+  fonts: [
+    { family: 'JetBrains Mono', url: 'fonts/jetbrains-mono-normal-latin.woff2', weight: '100 800' },
+    { family: 'Space Grotesk', url: 'fonts/space-grotesk-normal-latin.woff2', weight: '300 700' },
+    { family: 'Inter', url: 'fonts/inter-normal-latin.woff2', weight: '100 900' },
+  ],
+  copy: zh
+    ? { saving: '正在生成图片…', saved: '图片已保存', failed: '图片生成失败，请重试', copied: '链接已复制', manual: '复制此链接：' }
+    : { saving: 'Rendering image…', saved: 'Image saved', failed: 'Could not render the image. Try again.', copied: 'Link copied', manual: 'Copy this link:' },
+};
+const summary = zh
+  ? `${meta.title}。从 ${person.since} 起，在 Archify 的 ${person.releases} 个版本中合并了 ${person.prs} 个 PR，首次合并于 ${person.firstMerged}。`
+  : `${meta.title}. ${person.prs === 1 ? 'One merged pull request' : `${person.prs} merged pull requests`} across ${person.releases === 1 ? 'one release' : `${person.releases} releases`} since ${person.since}, first merged on ${person.firstMerged}.`;
+const schema = {
+  '@context': 'https://schema.org',
+  '@type': 'ProfilePage',
+  url,
+  name: meta.pageTitle,
+  inLanguage: zh ? 'zh-Hans' : 'en',
+  isPartOf: { '@id': `${canonicalOrigin}/#website` },
+  mainEntity: { '@type': 'Person', name: person.login, alternateName: `@${person.login}`, url: `https://github.com/${person.login}`, sameAs: [`https://github.com/${person.login}`] },
+};
+---
+<ContributorLayout
+  lang={lang}
+  title={meta.pageTitle}
+  description={meta.description}
+  path={path}
+  alternates={{ en: contributorPath(person.slug, 'en'), zh: contributorPath(person.slug, 'zh') }}
+  image={contributorImagePath(person.slug)}
+  imageAlt={meta.pageTitle}
+  schema={schema}
+  css={css}
+>
+  <div class="cc-page">
+    <ContributorTop lang={lang} slug={person.slug} />
+    <main>
+      <section class="cc-stage" id="cc-stage">
+        <button class="cc-card" id="cc-card" type="button" aria-pressed="false" aria-label={t.flipLabel}>
+          <span class="cc-ground" aria-hidden="true"></span>
+          <span class="cc-flip">
+            <span class="cc-face cc-front" id="cc-front"><svg xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${CARD_WIDTH} ${CARD_HEIGHT}`} aria-hidden="true" set:html={front}></svg><span class="cc-glare"></span><span class="cc-sheen"></span></span>
+            <span class="cc-face cc-back" id="cc-back"><svg xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${CARD_WIDTH} ${CARD_HEIGHT}`} aria-hidden="true" set:html={back}></svg><span class="cc-glare"></span><span class="cc-sheen"></span></span>
+          </span>
+        </button>
+        <span class="cc-hint" id="cc-hint" aria-hidden="true">{t.flip}</span>
+      </section>
+      <div class="cc-actions">
+        <button class="cc-btn is-primary" id="cc-save" type="button">{t.save}</button>
+        <button class="cc-btn" id="cc-copy" type="button">{t.copy}</button>
+        <a class="cc-btn" href={share} target="_blank" rel="noopener noreferrer">{t.share}</a>
+      </div>
+      <p class="cc-toast" id="cc-toast" role="status" aria-live="polite"></p>
+
+      <section class="cc-record">
+        <h1>{person.login}<small>No. {padNumber(person.no)} · {meta.title}</small></h1>
+        <p>{summary}</p>
+        <h2>{t.modules}</h2>
+        <ul class="cc-modules">
+          {sortedDomains(person).map(([key, count]) => (
+            <li style={`--release:${DOMAINS[key as keyof typeof DOMAINS].color}`}>
+              <span>{DOMAINS[key as keyof typeof DOMAINS][lang]}</span>{' '}<b>{count}</b>
+            </li>
+          ))}
+        </ul>
+        <h2>{t.merged}</h2>
+        <ol class="cc-pulls">
+          {person.list.map(item => (
+            <li>
+              <a href={pullUrl(repository, item.number)} target="_blank" rel="noopener noreferrer">#{item.number}</a>
+              <span class="cc-release" style={`--release:${DOMAINS[item.domain as keyof typeof DOMAINS].color}`}>{item.release}</span>
+              <time datetime={item.date}>{item.date}</time>
+              <span>{item.title}</span>
+            </li>
+          ))}
+        </ol>
+        <div class="cc-links">
+          <a href={`https://github.com/${person.login}`} target="_blank" rel="noopener noreferrer">{t.github} ↗</a>
+          <a href={links.index()}>{t.all} →</a>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script is:inline id="cc-config" type="application/json" set:html={jsonScript(config)}></script>
+  <script is:inline set:html={script}></script>
+</ContributorLayout>

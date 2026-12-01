@@ -1,0 +1,3723 @@
+{
+  "repository": "tt-a1i/archify",
+  "timeline": {
+    "start": "2026-06-28",
+    "end": "2026-11-29"
+  },
+  "eras": [
+    {
+      "label": "v2.x",
+      "end": "2026-08-30"
+    },
+    {
+      "label": "v3.0",
+      "end": "2026-09-28"
+    },
+    {
+      "label": "v3.1",
+      "end": "2026-10-14"
+    },
+    {
+      "label": "v3.2",
+      "end": "2026-10-18"
+    },
+    {
+      "label": "v3.3",
+      "end": "2026-11-23"
+    },
+    {
+      "label": "next",
+      "end": "2026-11-30"
+    }
+  ],
+  "people": [
+    {
+      "no": 1,
+      "slug": "shiroksh",
+      "id": "U_kgDODQXkZQ",
+      "login": "ShiroKSH",
+      "prs": 1,
+      "releases": 1,
+      "since": "v2.11.0",
+      "firstMerged": "2026-07-14",
+      "domains": {
+        "cli": 1
+      },
+      "list": [
+        {
+          "number": 21,
+          "title": "fix: harden validation and packaged CLI",
+          "release": "v2.11.0",
+          "domain": "cli",
+          "date": "2026-07-14"
+        }
+      ]
+    },
+    {
+      "no": 2,
+      "slug": "yangtze-seventh",
+      "id": "U_kgDOCwYgDQ",
+      "login": "Yangtze-Seventh",
+      "prs": 2,
+      "releases": 1,
+      "since": "v2.13.0",
+      "firstMerged": "2026-07-29",
+      "domains": {
+        "docs": 2
+      },
+      "list": [
+        {
+          "number": 51,
+          "title": "docs: add EverMind sponsor section",
+          "release": "v2.13.0",
+          "domain": "docs",
+          "date": "2026-07-29"
+        },
+        {
+          "number": 49,
+          "title": "docs: add Raven installation",
+          "release": "v2.13.0",
+          "domain": "docs",
+          "date": "2026-07-29"
+        }
+      ]
+    },
+    {
+      "no": 3,
+      "slug": "pruuk",
+      "id": "MDQ6VXNlcjcyNzA3ODY2",
+      "login": "pruuk",
+      "prs": 1,
+      "releases": 1,
+      "since": "v2.14.0",
+      "firstMerged": "2026-08-05",
+      "domains": {
+        "renderers": 1
+      },
+      "list": [
+        {
+          "number": 56,
+          "title": "fix: measure sublabel and tag in every renderer",
+          "release": "v2.14.0",
+          "domain": "renderers",
+          "date": "2026-08-05"
+        }
+      ]
+    },
+    {
+      "no": 4,
+      "slug": "pax-d",
+      "id": "MDQ6VXNlcjIwMTk4Njcw",
+      "login": "pax-d",
+      "prs": 1,
+      "releases": 1,
+      "since": "v2.15.0",
+      "firstMerged": "2026-08-13",
+      "domains": {
+        "renderers": 1
+      },
+      "list": [
+        {
+          "number": 64,
+          "title": "feat(sequence): add opt-in column_fit for viewBox-relative lanes",
+          "release": "v2.15.0",
+          "domain": "renderers",
+          "date": "2026-08-13"
+        }
+      ]
+    },
+    {
+      "no": 5,
+      "slug": "ngoquocviet2001",
+      "id": "U_kgDOB14zIg",
+      "login": "NgoQuocViet2001",
+      "prs": 3,
+      "releases": 2,
+      "since": "v2.15.0",
+      "firstMerged": "2026-08-14",
+      "domains": {
+        "renderers": 2,
+        "cli": 1
+      },
+      "list": [
+        {
+          "number": 91,
+          "title": "fix(text-fit): count BMP emoji-presentation symbols as two units",
+          "release": "v2.16.0",
+          "domain": "renderers",
+          "date": "2026-08-20"
+        },
+        {
+          "number": 80,
+          "title": "fix(renderers): stop treating non-finite rects as overlapping",
+          "release": "v2.15.0",
+          "domain": "renderers",
+          "date": "2026-08-17"
+        },
+        {
+          "number": 73,
+          "title": "fix(cli): reject quality flags without values",
+          "release": "v2.15.0",
+          "domain": "cli",
+          "date": "2026-08-14"
+        }
+      ]
+    },
+    {
+      "no": 6,
+      "slug": "yunyueli",
+      "id": "MDQ6VXNlcjQ0MjA0MjIy",
+      "login": "YunyueLi",
+      "prs": 5,
+      "releases": 3,
+      "since": "v2.15.0",
+      "firstMerged": "2026-08-17",
+      "domains": {
+        "integrations": 3,
+        "docs": 1,
+        "renderers": 1
+      },
+      "list": [
+        {
+          "number": 412,
+          "title": "feat: generate and deliver contributor cards for merged PRs",
+          "release": "v3.0.0",
+          "domain": "integrations",
+          "date": "2026-09-16"
+        },
+        {
+          "number": 345,
+          "title": "fix(dsh): prepare reproducible 0.2.0 adapter with current Skill snapshot",
+          "release": "v3.0.0",
+          "domain": "integrations",
+          "date": "2026-09-08"
+        },
+        {
+          "number": 159,
+          "title": "fix(site): preserve language across navigation",
+          "release": "v2.16.0",
+          "domain": "integrations",
+          "date": "2026-08-28"
+        },
+        {
+          "number": 90,
+          "title": "fix(viewer): preserve authored direction in Intent Trace",
+          "release": "v2.16.0",
+          "domain": "docs",
+          "date": "2026-08-19"
+        },
+        {
+          "number": 85,
+          "title": "feat: add authored brand marks and safe URL icon capture",
+          "release": "v2.15.0",
+          "domain": "renderers",
+          "date": "2026-08-17"
+        }
+      ]
+    },
+    {
+      "no": 7,
+      "slug": "clairexi99",
+      "id": "U_kgDOCTp0gw",
+      "login": "ClaireXi99",
+      "prs": 1,
+      "releases": 1,
+      "since": "v2.16.0",
+      "firstMerged": "2026-08-21",
+      "domains": {
+        "docs": 1
+      },
+      "list": [
+        {
+          "number": 67,
+          "title": "Add RAG pipeline architecture example",
+          "release": "v2.16.0",
+          "domain": "docs",
+          "date": "2026-08-21"
+        }
+      ]
+    },
+    {
+      "no": 8,
+      "slug": "smf-h",
+      "id": "U_kgDODJDtYw",
+      "login": "smf-h",
+      "prs": 1,
+      "releases": 1,
+      "since": "v2.16.0",
+      "firstMerged": "2026-08-21",
+      "domains": {
+        "docs": 1
+      },
+      "list": [
+        {
+          "number": 78,
+          "title": "add a bilingual authoring cookbook",
+          "release": "v2.16.0",
+          "domain": "docs",
+          "date": "2026-08-21"
+        }
+      ]
+    },
+    {
+      "no": 9,
+      "slug": "sunsunsun-java",
+      "id": "MDQ6VXNlcjU1NjIxMzkw",
+      "login": "sunsunsun-java",
+      "prs": 26,
+      "releases": 2,
+      "since": "v2.16.0",
+      "firstMerged": "2026-08-21",
+      "domains": {
+        "quality": 7,
+        "renderers": 7,
+        "cli": 4,
+        "docs": 4,
+        "integrations": 2,
+        "viewer": 2
+      },
+      "list": [
+        {
+          "number": 613,
+          "title": "Integrate dev reading behavior with a bounded infinite canvas",
+          "release": "next",
+          "domain": "quality",
+          "date": "2026-09-30"
+        },
+        {
+          "number": 581,
+          "title": "fix(viewer): remove ordinary share card exports",
+          "release": "v3.0.0",
+          "domain": "docs",
+          "date": "2026-09-26"
+        },
+        {
+          "number": 558,
+          "title": "fix(workflow): improve routing clarity and separate shared arrowheads",
+          "release": "v3.0.0",
+          "domain": "quality",
+          "date": "2026-09-24"
+        },
+        {
+          "number": 542,
+          "title": "feat(viewer): polish canvas navigation and compact standalone HTML",
+          "release": "next",
+          "domain": "quality",
+          "date": "2026-09-24"
+        },
+        {
+          "number": 531,
+          "title": "feat(viewer): stabilize infinite canvas framing and navigation",
+          "release": "next",
+          "domain": "viewer",
+          "date": "2026-09-23"
+        },
+        {
+          "number": 521,
+          "title": "merge: sync dev into architecture atlas",
+          "release": "next",
+          "domain": "docs",
+          "date": "2026-09-22"
+        },
+        {
+          "number": 476,
+          "title": "fix: unify Windows path contracts and publication safety",
+          "release": "v3.0.0",
+          "domain": "quality",
+          "date": "2026-09-18"
+        },
+        {
+          "number": 428,
+          "title": "feat(atlas): add node internal structure views",
+          "release": "next",
+          "domain": "renderers",
+          "date": "2026-09-16"
+        },
+        {
+          "number": 381,
+          "title": "refactor(viewer): modularize source while preserving standalone HTML",
+          "release": "v3.0.0",
+          "domain": "viewer",
+          "date": "2026-09-11"
+        },
+        {
+          "number": 354,
+          "title": "feat(evidence): support Gitee and local-only repositories",
+          "release": "v3.0.0",
+          "domain": "renderers",
+          "date": "2026-09-08"
+        },
+        {
+          "number": 300,
+          "title": "docs: clarify visual evidence requirements",
+          "release": "v3.0.0",
+          "domain": "integrations",
+          "date": "2026-09-04"
+        },
+        {
+          "number": 233,
+          "title": "Clarify visual-check as automated browser evidence",
+          "release": "v3.0.0",
+          "domain": "docs",
+          "date": "2026-08-31"
+        },
+        {
+          "number": 219,
+          "title": "fix(site): localize page identity and diagram filters",
+          "release": "v3.0.0",
+          "domain": "integrations",
+          "date": "2026-08-30"
+        },
+        {
+          "number": 162,
+          "title": "feat(onboarding): make chat-first diagram creation obvious",
+          "release": "v2.16.0",
+          "domain": "docs",
+          "date": "2026-08-30"
+        },
+        {
+          "number": 160,
+          "title": "chore: remove unused Impeccable project metadata",
+          "release": "v2.16.0",
+          "domain": "cli",
+          "date": "2026-08-30"
+        },
+        {
+          "number": 146,
+          "title": "feat(workflow): add constraint-driven compiler",
+          "release": "v2.16.0",
+          "domain": "renderers",
+          "date": "2026-08-30"
+        },
+        {
+          "number": 181,
+          "title": "feat(skill): add notification-only update awareness",
+          "release": "v2.16.0",
+          "domain": "renderers",
+          "date": "2026-08-29"
+        },
+        {
+          "number": 113,
+          "title": "fix(viewer): keep navigation dock clear of diagram stage",
+          "release": "v2.16.0",
+          "domain": "quality",
+          "date": "2026-08-28"
+        },
+        {
+          "number": 119,
+          "title": "build(zip): make the canonical archive reproducible and atomic",
+          "release": "v2.16.0",
+          "domain": "cli",
+          "date": "2026-08-27"
+        },
+        {
+          "number": 121,
+          "title": "test(mco): tighten repository evidence and artifact proof",
+          "release": "v2.16.0",
+          "domain": "cli",
+          "date": "2026-08-27"
+        },
+        {
+          "number": 120,
+          "title": "test(artifacts): validate generated SVG XML and reproducibility",
+          "release": "v2.16.0",
+          "domain": "cli",
+          "date": "2026-08-26"
+        },
+        {
+          "number": 114,
+          "title": "fix(svg): emit XML-safe marker attributes",
+          "release": "v2.16.0",
+          "domain": "renderers",
+          "date": "2026-08-26"
+        },
+        {
+          "number": 108,
+          "title": "feat(i18n): localize Viewer UI from meta.locale",
+          "release": "v2.16.0",
+          "domain": "renderers",
+          "date": "2026-08-26"
+        },
+        {
+          "number": 100,
+          "title": "Fix Semantic Radar collision handling and dragging",
+          "release": "v2.16.0",
+          "domain": "quality",
+          "date": "2026-08-21"
+        },
+        {
+          "number": 101,
+          "title": "修复 Viewer 导航 Dock 遮挡 SVG Legend",
+          "release": "v2.16.0",
+          "domain": "quality",
+          "date": "2026-08-21"
+        },
+        {
+          "number": 96,
+          "title": "fix(renderers): keep automatic routes clear and boundary composition readable",
+          "release": "v2.16.0",
+          "domain": "renderers",
+          "date": "2026-08-21"
+        }
+      ]
+    },
+    {
+      "no": 10,
+      "slug": "simaba",
+      "id": "MDQ6VXNlcjM3NzkzNjc1",
+      "login": "simaba",
+      "prs": 2,
+      "releases": 2,
+      "since": "v2.16.0",
+      "firstMerged": "2026-08-30",
+      "domains": {
+        "docs": 1,
+        "integrations": 1
+      },
+      "list": [
+        {
+          "number": 163,
+          "title": "chore(security): require immutable workflow dependencies",
+          "release": "v3.0.0",
+          "domain": "integrations",
+          "date": "2026-09-16"
+        },
+        {
+          "number": 164,
+          "title": "chore(security): add vulnerability reporting policy",
+          "release": "v2.16.0",
+          "domain": "docs",
+          "date": "2026-08-30"
+        }
+      ]
+    },
+    {
+      "no": 11,
+      "slug": "seekskyworld",
+      "id": "U_kgDOCNvSSg",
+      "login": "seekskyworld",
+      "prs": 2,
+      "releases": 2,
+      "since": "v2.16.0",
+      "firstMerged": "2026-08-30",
+      "domains": {
+        "cli": 1,
+        "renderers": 1
+      },
+      "list": [
+        {
+          "number": 210,
+          "title": "perf: index label route clearance candidates",
+          "release": "v3.0.0",
+          "domain": "renderers",
+          "date": "2026-09-16"
+        },
+        {
+          "number": 209,
+          "title": "chore: override vulnerable fast-uri version",
+          "release": "v2.16.0",
+          "domain": "cli",
+          "date": "2026-08-30"
+        }
+      ]
+    },
+    {
+      "no": 12,
+      "slug": "alivirgo",
+      "id": "MDQ6VXNlcjY2OTAyMzE=",
+      "login": "alivirgo",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-01",
+      "domains": {
+        "quality": 1
+      },
+      "list": [
+        {
+          "number": 132,
+          "title": "test(zip): invoke build-zip.sh via bash on Windows",
+          "release": "v3.0.0",
+          "domain": "quality",
+          "date": "2026-09-01"
+        }
+      ]
+    },
+    {
+      "no": 13,
+      "slug": "redheartsecretman",
+      "id": "MDQ6VXNlcjc0MDEyMTQx",
+      "login": "RedHeartSecretMan",
+      "prs": 2,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-01",
+      "domains": {
+        "docs": 2
+      },
+      "list": [
+        {
+          "number": 362,
+          "title": "Improve showcase sequence readability and add explicit layered reading",
+          "release": "v3.0.0",
+          "domain": "docs",
+          "date": "2026-09-16"
+        },
+        {
+          "number": 231,
+          "title": "fix(docs): add DeepSeek Harness to installation table",
+          "release": "v3.0.0",
+          "domain": "docs",
+          "date": "2026-09-01"
+        }
+      ]
+    },
+    {
+      "no": 14,
+      "slug": "mohammedthowfiq",
+      "id": "MDQ6VXNlcjQ5MzM2MDU0",
+      "login": "MohammedThowfiq",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-04",
+      "domains": {
+        "cli": 1
+      },
+      "list": [
+        {
+          "number": 275,
+          "title": "fix(preview): fall back to polling after watcher errors",
+          "release": "v3.0.0",
+          "domain": "cli",
+          "date": "2026-09-04"
+        }
+      ]
+    },
+    {
+      "no": 15,
+      "slug": "hasak21",
+      "id": "U_kgDOEnETig",
+      "login": "hasak21",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-05",
+      "domains": {
+        "renderers": 1
+      },
+      "list": [
+        {
+          "number": 299,
+          "title": "fix(sequence): validate segment label canvas containment (fixes #297)",
+          "release": "v3.0.0",
+          "domain": "renderers",
+          "date": "2026-09-05"
+        }
+      ]
+    },
+    {
+      "no": 16,
+      "slug": "jackie-cqz",
+      "id": "MDQ6VXNlcjg4OTk2MzEx",
+      "login": "jackie-cqz",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-06",
+      "domains": {
+        "docs": 1
+      },
+      "list": [
+        {
+          "number": 321,
+          "title": "fix(checker): flush large artifact receipts before exiting",
+          "release": "v3.0.0",
+          "domain": "docs",
+          "date": "2026-09-06"
+        }
+      ]
+    },
+    {
+      "no": 17,
+      "slug": "qiulsg",
+      "id": "U_kgDOC6p9YA",
+      "login": "QiuLsG",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-07",
+      "domains": {
+        "cli": 1
+      },
+      "list": [
+        {
+          "number": 331,
+          "title": "fix(cli): keep JSON argument failures machine-readable",
+          "release": "v3.0.0",
+          "domain": "cli",
+          "date": "2026-09-07"
+        }
+      ]
+    },
+    {
+      "no": 18,
+      "slug": "scs0209",
+      "id": "U_kgDOBpsFvw",
+      "login": "scs0209",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-08",
+      "domains": {
+        "renderers": 1
+      },
+      "list": [
+        {
+          "number": 333,
+          "title": "fix: accept credentialed HTTPS remotes for repository evidence and redact diagnostics",
+          "release": "v3.0.0",
+          "domain": "renderers",
+          "date": "2026-09-08"
+        }
+      ]
+    },
+    {
+      "no": 19,
+      "slug": "zhouyuanxinand",
+      "id": "U_kgDOCFKEpg",
+      "login": "zhouyuanxinand",
+      "prs": 2,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-08",
+      "domains": {
+        "quality": 1,
+        "viewer": 1
+      },
+      "list": [
+        {
+          "number": 255,
+          "title": "fix(workflow): fit implicit vertical stacks without inflating every lane",
+          "release": "v3.0.0",
+          "domain": "viewer",
+          "date": "2026-09-16"
+        },
+        {
+          "number": 325,
+          "title": "fix: keep packaged examples within desktop reader",
+          "release": "v3.0.0",
+          "domain": "quality",
+          "date": "2026-09-08"
+        }
+      ]
+    },
+    {
+      "no": 20,
+      "slug": "276970789",
+      "id": "U_kgDOB345oA",
+      "login": "276970789",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-08",
+      "domains": {
+        "docs": 1
+      },
+      "list": [
+        {
+          "number": 256,
+          "title": "fix(viewer): embed the viewer font so delivered pages stay self-contained",
+          "release": "v3.0.0",
+          "domain": "docs",
+          "date": "2026-09-08"
+        }
+      ]
+    },
+    {
+      "no": 21,
+      "slug": "i-so-late",
+      "id": "MDQ6VXNlcjQzNDYzMjM2",
+      "login": "i-so-late",
+      "prs": 2,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-12",
+      "domains": {
+        "integrations": 1,
+        "quality": 1
+      },
+      "list": [
+        {
+          "number": 409,
+          "title": "test: fix Windows archive spawning and motion preference reloads",
+          "release": "v3.0.0",
+          "domain": "quality",
+          "date": "2026-09-14"
+        },
+        {
+          "number": 385,
+          "title": "fix(packaging): make the canonical archify.zip reproducible on Windows",
+          "release": "v3.0.0",
+          "domain": "integrations",
+          "date": "2026-09-12"
+        }
+      ]
+    },
+    {
+      "no": 22,
+      "slug": "ooiuuii",
+      "id": "U_kgDOChmYhw",
+      "login": "ooiuuii",
+      "prs": 3,
+      "releases": 2,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-13",
+      "domains": {
+        "cli": 1,
+        "integrations": 1,
+        "renderers": 1
+      },
+      "list": [
+        {
+          "number": 883,
+          "title": "fix(ci): include SVG checker in shared renderer coverage",
+          "release": "v3.2.0",
+          "domain": "integrations",
+          "date": "2026-10-16"
+        },
+        {
+          "number": 545,
+          "title": "fix(workflow): center implicit vertical edge labels",
+          "release": "v3.0.0",
+          "domain": "renderers",
+          "date": "2026-09-23"
+        },
+        {
+          "number": 307,
+          "title": "fix(cli): reject invalid arguments in remaining commands",
+          "release": "v3.0.0",
+          "domain": "cli",
+          "date": "2026-09-13"
+        }
+      ]
+    },
+    {
+      "no": 23,
+      "slug": "apetcu",
+      "id": "MDQ6VXNlcjE5MTczNTM=",
+      "login": "apetcu",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-14",
+      "domains": {
+        "quality": 1
+      },
+      "list": [
+        {
+          "number": 373,
+          "title": "fix(checker): scope finite_svg to numeric attributes (#372)",
+          "release": "v3.0.0",
+          "domain": "quality",
+          "date": "2026-09-14"
+        }
+      ]
+    },
+    {
+      "no": 24,
+      "slug": "kapelame",
+      "id": "U_kgDOCgWIAg",
+      "login": "kapelame",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-15",
+      "domains": {
+        "renderers": 1
+      },
+      "list": [
+        {
+          "number": 415,
+          "title": "fix(delta): report brand and locale changes in architecture comparisons",
+          "release": "v3.0.0",
+          "domain": "renderers",
+          "date": "2026-09-15"
+        }
+      ]
+    },
+    {
+      "no": 25,
+      "slug": "to3akarin",
+      "id": "U_kgDOB9f8SA",
+      "login": "To3akaRin",
+      "prs": 20,
+      "releases": 4,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-15",
+      "domains": {
+        "docs": 15,
+        "renderers": 4,
+        "viewer": 1
+      },
+      "list": [
+        {
+          "number": 605,
+          "title": "fix(brands): validate WebP container image data",
+          "release": "v3.3.0",
+          "domain": "docs",
+          "date": "2026-10-25"
+        },
+        {
+          "number": 603,
+          "title": "fix(compare): classify authored translation changes",
+          "release": "v3.3.0",
+          "domain": "docs",
+          "date": "2026-10-25"
+        },
+        {
+          "number": 1011,
+          "title": "fix(explainer): preserve data chart labels and quoted CSV records",
+          "release": "v3.3.0",
+          "domain": "docs",
+          "date": "2026-10-20"
+        },
+        {
+          "number": 498,
+          "title": "fix(workflow): separate migration planning from semantic contracts",
+          "release": "v3.2.0",
+          "domain": "renderers",
+          "date": "2026-10-17"
+        },
+        {
+          "number": 897,
+          "title": "fix(erd): keep trunk bridges clear of unrelated routes",
+          "release": "v3.2.0",
+          "domain": "renderers",
+          "date": "2026-10-16"
+        },
+        {
+          "number": 929,
+          "title": "fix(timeline): align wall-clock ticks across timezone changes",
+          "release": "v3.2.0",
+          "domain": "renderers",
+          "date": "2026-10-14"
+        },
+        {
+          "number": 794,
+          "title": "fix(class): keep hierarchy buses clear of other relationship routes",
+          "release": "v3.1.0",
+          "domain": "docs",
+          "date": "2026-10-10"
+        },
+        {
+          "number": 626,
+          "title": "fix(viewer): settle and clean up WebM recording failures",
+          "release": "v3.1.0",
+          "domain": "viewer",
+          "date": "2026-10-10"
+        },
+        {
+          "number": 643,
+          "title": "fix(check): unify SVG path parsing and preserve subpath boundaries",
+          "release": "v3.1.0",
+          "domain": "docs",
+          "date": "2026-10-05"
+        },
+        {
+          "number": 587,
+          "title": "fix(brands): validate ICO image data ranges",
+          "release": "v3.1.0",
+          "domain": "docs",
+          "date": "2026-10-02"
+        },
+        {
+          "number": 615,
+          "title": "chore(dev): prepare 3.0.2-dev.1 for post-release development",
+          "release": "v3.1.0",
+          "domain": "docs",
+          "date": "2026-09-30"
+        },
+        {
+          "number": 550,
+          "title": "fix(lifecycle): preserve transitions with notes only",
+          "release": "v3.0.0",
+          "domain": "renderers",
+          "date": "2026-09-24"
+        },
+        {
+          "number": 515,
+          "title": "fix(brands): negotiate identity response encoding",
+          "release": "v3.0.0",
+          "domain": "docs",
+          "date": "2026-09-22"
+        },
+        {
+          "number": 456,
+          "title": "fix(brands): decode icon URLs and respect HTML head contexts",
+          "release": "v3.0.0",
+          "domain": "docs",
+          "date": "2026-09-20"
+        },
+        {
+          "number": 455,
+          "title": "fix(preview): close owned connections during forced shutdown",
+          "release": "v3.0.0",
+          "domain": "docs",
+          "date": "2026-09-20"
+        },
+        {
+          "number": 416,
+          "title": "fix(delta): surface repository provenance changes",
+          "release": "v3.0.0",
+          "domain": "docs",
+          "date": "2026-09-16"
+        },
+        {
+          "number": 434,
+          "title": "fix(delta): preserve baseline relationship arrowheads",
+          "release": "v3.0.0",
+          "domain": "docs",
+          "date": "2026-09-16"
+        },
+        {
+          "number": 439,
+          "title": "fix(compare): retain backups after incomplete rollback",
+          "release": "v3.0.0",
+          "domain": "docs",
+          "date": "2026-09-16"
+        },
+        {
+          "number": 421,
+          "title": "fix(evidence): ignore replacement refs for pinned sources",
+          "release": "v3.0.0",
+          "domain": "docs",
+          "date": "2026-09-16"
+        },
+        {
+          "number": 404,
+          "title": "fix(compare): validate captured input snapshots",
+          "release": "v3.0.0",
+          "domain": "docs",
+          "date": "2026-09-15"
+        }
+      ]
+    },
+    {
+      "no": 26,
+      "slug": "nbt0",
+      "id": "MDQ6VXNlcjczMjc2MDI5",
+      "login": "nbt0",
+      "prs": 3,
+      "releases": 2,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-15",
+      "domains": {
+        "quality": 3
+      },
+      "list": [
+        {
+          "number": 665,
+          "title": "fix(benchmark): reject invalid run identities during verification",
+          "release": "v3.1.0",
+          "domain": "quality",
+          "date": "2026-10-09"
+        },
+        {
+          "number": 422,
+          "title": "fix(benchmark): validate node labels after identity binding",
+          "release": "v3.0.0",
+          "domain": "quality",
+          "date": "2026-09-16"
+        },
+        {
+          "number": 402,
+          "title": "fix(benchmark): reject malformed visual defect lists before passing runs",
+          "release": "v3.0.0",
+          "domain": "quality",
+          "date": "2026-09-15"
+        }
+      ]
+    },
+    {
+      "no": 27,
+      "slug": "henry201605",
+      "id": "MDQ6VXNlcjMxNDI4MDEz",
+      "login": "henry201605",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-15",
+      "domains": {
+        "renderers": 1
+      },
+      "list": [
+        {
+          "number": 374,
+          "title": "fix(diagnostics): stop truncating large renderer receipts on a pipe",
+          "release": "v3.0.0",
+          "domain": "renderers",
+          "date": "2026-09-15"
+        }
+      ]
+    },
+    {
+      "no": 28,
+      "slug": "asts-top",
+      "id": "U_kgDOCT3eLg",
+      "login": "asts-top",
+      "prs": 3,
+      "releases": 2,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-16",
+      "domains": {
+        "cli": 1,
+        "docs": 1,
+        "viewer": 1
+      },
+      "list": [
+        {
+          "number": 489,
+          "title": "fix(brands): ignore inactive HTML icon declarations",
+          "release": "v3.1.0",
+          "domain": "docs",
+          "date": "2026-10-05"
+        },
+        {
+          "number": 471,
+          "title": "fix(opener): pass Windows targets through PowerShell environment",
+          "release": "v3.0.0",
+          "domain": "cli",
+          "date": "2026-09-20"
+        },
+        {
+          "number": 424,
+          "title": "fix(viewer): handle Object.prototype names as semantic IDs",
+          "release": "v3.0.0",
+          "domain": "viewer",
+          "date": "2026-09-16"
+        }
+      ]
+    },
+    {
+      "no": 29,
+      "slug": "luxiaoyu",
+      "id": "MDQ6VXNlcjE0Mzg5MDQ=",
+      "login": "luxiaoyu",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-16",
+      "domains": {
+        "viewer": 1
+      },
+      "list": [
+        {
+          "number": 417,
+          "title": "fix(viewer): declare UTF-8 encoding in exported SVG documents",
+          "release": "v3.0.0",
+          "domain": "viewer",
+          "date": "2026-09-16"
+        }
+      ]
+    },
+    {
+      "no": 30,
+      "slug": "ai-eastern",
+      "id": "U_kgDOEl_kvg",
+      "login": "Ai-Eastern",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-16",
+      "domains": {
+        "renderers": 1
+      },
+      "list": [
+        {
+          "number": 437,
+          "title": "fix(workflow): report resolved quality profile in SVG",
+          "release": "v3.0.0",
+          "domain": "renderers",
+          "date": "2026-09-16"
+        }
+      ]
+    },
+    {
+      "no": 31,
+      "slug": "multicam",
+      "id": "MDQ6VXNlcjE0NTA1MA==",
+      "login": "multicam",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-16",
+      "domains": {
+        "cli": 1
+      },
+      "list": [
+        {
+          "number": 347,
+          "title": "fix(deps): unstick the fast-uri override from a version that is itself vulnerable",
+          "release": "v3.0.0",
+          "domain": "cli",
+          "date": "2026-09-16"
+        }
+      ]
+    },
+    {
+      "no": 32,
+      "slug": "bortlesboat",
+      "id": "U_kgDOCiF_Ag",
+      "login": "Bortlesboat",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-16",
+      "domains": {
+        "quality": 1
+      },
+      "list": [
+        {
+          "number": 349,
+          "title": "test: make clean staging mode checks portable",
+          "release": "v3.0.0",
+          "domain": "quality",
+          "date": "2026-09-16"
+        }
+      ]
+    },
+    {
+      "no": 33,
+      "slug": "ouchihao",
+      "id": "U_kgDOBn4ltQ",
+      "login": "ouchihao",
+      "prs": 3,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-16",
+      "domains": {
+        "quality": 3
+      },
+      "list": [
+        {
+          "number": 320,
+          "title": "test: exercise preview graceful shutdown on Windows",
+          "release": "v3.0.0",
+          "domain": "quality",
+          "date": "2026-09-16"
+        },
+        {
+          "number": 319,
+          "title": "test: load workflow migration preload via a file URL",
+          "release": "v3.0.0",
+          "domain": "quality",
+          "date": "2026-09-16"
+        },
+        {
+          "number": 318,
+          "title": "test: make checkout Git isolation portable on Windows",
+          "release": "v3.0.0",
+          "domain": "quality",
+          "date": "2026-09-16"
+        }
+      ]
+    },
+    {
+      "no": 34,
+      "slug": "inference1",
+      "id": "MDQ6VXNlcjY4NzM0Njgx",
+      "login": "Inference1",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-16",
+      "domains": {
+        "docs": 1
+      },
+      "list": [
+        {
+          "number": 371,
+          "title": "fix(guide): cover layout repair scenarios",
+          "release": "v3.0.0",
+          "domain": "docs",
+          "date": "2026-09-16"
+        }
+      ]
+    },
+    {
+      "no": 35,
+      "slug": "ketpatil77",
+      "id": "U_kgDODocvnA",
+      "login": "ketpatil77",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-16",
+      "domains": {
+        "docs": 1
+      },
+      "list": [
+        {
+          "number": 134,
+          "title": "docs: add scenario-first README chooser",
+          "release": "v3.0.0",
+          "domain": "docs",
+          "date": "2026-09-16"
+        }
+      ]
+    },
+    {
+      "no": 36,
+      "slug": "korjavin",
+      "id": "MDQ6VXNlcjE0ODc2NQ==",
+      "login": "korjavin",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-16",
+      "domains": {
+        "renderers": 1
+      },
+      "list": [
+        {
+          "number": 122,
+          "title": "fix(brand-capture): read a bounded head instead of capping the whole page",
+          "release": "v3.0.0",
+          "domain": "renderers",
+          "date": "2026-09-16"
+        }
+      ]
+    },
+    {
+      "no": 37,
+      "slug": "mekhovov",
+      "id": "MDQ6VXNlcjE5NDUzOQ==",
+      "login": "mekhovov",
+      "prs": 2,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-16",
+      "domains": {
+        "renderers": 2
+      },
+      "list": [
+        {
+          "number": 425,
+          "title": "fix(sequence): keep participant labels clear of header icons",
+          "release": "v3.0.0",
+          "domain": "renderers",
+          "date": "2026-09-16"
+        },
+        {
+          "number": 426,
+          "title": "fix(checker): handle large clearance receipt sets",
+          "release": "v3.0.0",
+          "domain": "renderers",
+          "date": "2026-09-16"
+        }
+      ]
+    },
+    {
+      "no": 38,
+      "slug": "nacr05",
+      "id": "U_kgDOC3UKVw",
+      "login": "NaCr05",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-16",
+      "domains": {
+        "viewer": 1
+      },
+      "list": [
+        {
+          "number": 418,
+          "title": "fix(renderer): isolate compiler imports from CLI diagnostics",
+          "release": "v3.0.0",
+          "domain": "viewer",
+          "date": "2026-09-16"
+        }
+      ]
+    },
+    {
+      "no": 39,
+      "slug": "jrudani21",
+      "id": "U_kgDODmLNew",
+      "login": "Jrudani21",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-16",
+      "domains": {
+        "docs": 1
+      },
+      "list": [
+        {
+          "number": 383,
+          "title": "chore: remove unused proof artifacts and archive research notes",
+          "release": "v3.0.0",
+          "domain": "docs",
+          "date": "2026-09-16"
+        }
+      ]
+    },
+    {
+      "no": 40,
+      "slug": "cyberspace-cs",
+      "id": "MDQ6VXNlcjUzOTkyNTUz",
+      "login": "cyberspace-cs",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-16",
+      "domains": {
+        "docs": 1
+      },
+      "list": [
+        {
+          "number": 444,
+          "title": "docs: link security reporting from all README contribution sections",
+          "release": "v3.0.0",
+          "domain": "docs",
+          "date": "2026-09-16"
+        }
+      ]
+    },
+    {
+      "no": 41,
+      "slug": "ljcjeans-dev",
+      "id": "U_kgDOEIWDgQ",
+      "login": "ljcjeans-dev",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-16",
+      "domains": {
+        "docs": 1
+      },
+      "list": [
+        {
+          "number": 364,
+          "title": "docs(skill): treat the initial node budget as guidance",
+          "release": "v3.0.0",
+          "domain": "docs",
+          "date": "2026-09-16"
+        }
+      ]
+    },
+    {
+      "no": 42,
+      "slug": "therahul-yo",
+      "id": "U_kgDOCDAt4w",
+      "login": "therahul-yo",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-16",
+      "domains": {
+        "docs": 1
+      },
+      "list": [
+        {
+          "number": 411,
+          "title": "fix(text-fit): keep a wide base wide when VS15 asks for text presentation",
+          "release": "v3.0.0",
+          "domain": "docs",
+          "date": "2026-09-16"
+        }
+      ]
+    },
+    {
+      "no": 43,
+      "slug": "dliu120",
+      "id": "MDQ6VXNlcjIwOTAwOTA=",
+      "login": "dliu120",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-16",
+      "domains": {
+        "docs": 1
+      },
+      "list": [
+        {
+          "number": 247,
+          "title": "docs(agents): define scoped live-installation boundaries",
+          "release": "v3.0.0",
+          "domain": "docs",
+          "date": "2026-09-16"
+        }
+      ]
+    },
+    {
+      "no": 44,
+      "slug": "steven-harris",
+      "id": "MDQ6VXNlcjc3MjAyNDI=",
+      "login": "Steven-Harris",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-16",
+      "domains": {
+        "docs": 1
+      },
+      "list": [
+        {
+          "number": 288,
+          "title": "feat: add GitHub Copilot as an agent-switcher target",
+          "release": "v3.0.0",
+          "domain": "docs",
+          "date": "2026-09-16"
+        }
+      ]
+    },
+    {
+      "no": 45,
+      "slug": "sanpatricky",
+      "id": "U_kgDOCtIahA",
+      "login": "sanpatricky",
+      "prs": 2,
+      "releases": 2,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-16",
+      "domains": {
+        "docs": 1,
+        "viewer": 1
+      },
+      "list": [
+        {
+          "number": 481,
+          "title": "feat(viewer): make intent-trace-flow animation loop continuously",
+          "release": "v3.3.0",
+          "domain": "viewer",
+          "date": "2026-10-25"
+        },
+        {
+          "number": 338,
+          "title": "docs(skill): use measured, bounded repairs for coupled routes",
+          "release": "v3.0.0",
+          "domain": "docs",
+          "date": "2026-09-16"
+        }
+      ]
+    },
+    {
+      "no": 46,
+      "slug": "yearth",
+      "id": "MDQ6VXNlcjEyNzQyNDAw",
+      "login": "yearth",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-16",
+      "domains": {
+        "docs": 1
+      },
+      "list": [
+        {
+          "number": 355,
+          "title": "fix(diagnostics): identify nodes in desktop readability failures",
+          "release": "v3.0.0",
+          "domain": "docs",
+          "date": "2026-09-16"
+        }
+      ]
+    },
+    {
+      "no": 47,
+      "slug": "julianwirawan-hash",
+      "id": "U_kgDOEGbu9g",
+      "login": "julianwirawan-hash",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-16",
+      "domains": {
+        "quality": 1
+      },
+      "list": [
+        {
+          "number": 290,
+          "title": "feat(visual-check): add --out-dir to write sidecars outside the artifact's folder",
+          "release": "v3.0.0",
+          "domain": "quality",
+          "date": "2026-09-16"
+        }
+      ]
+    },
+    {
+      "no": 48,
+      "slug": "sx4im",
+      "id": "U_kgDOB6ITbA",
+      "login": "sx4im",
+      "prs": 10,
+      "releases": 3,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-16",
+      "domains": {
+        "viewer": 3,
+        "cli": 2,
+        "docs": 2,
+        "integrations": 1,
+        "quality": 1,
+        "renderers": 1
+      },
+      "list": [
+        {
+          "number": 1337,
+          "title": "docs(dsh): document the double-scan cost of includeDefaultRoots: true",
+          "release": "v3.3.0",
+          "domain": "integrations",
+          "date": "2026-11-22"
+        },
+        {
+          "number": 1192,
+          "title": "fix(cli): silence Node warnings on the renderer JSON diagnostic channel",
+          "release": "v3.3.0",
+          "domain": "cli",
+          "date": "2026-11-18"
+        },
+        {
+          "number": 1031,
+          "title": "fix(check): check the whole root svg, not just up to the first nested close",
+          "release": "v3.3.0",
+          "domain": "quality",
+          "date": "2026-10-27"
+        },
+        {
+          "number": 1051,
+          "title": "fix(viewer): keep a tall diagram's top in frame when zooming out",
+          "release": "v3.3.0",
+          "domain": "viewer",
+          "date": "2026-10-25"
+        },
+        {
+          "number": 1039,
+          "title": "fix(viewer): keep non-Latin letters in export filenames",
+          "release": "v3.3.0",
+          "domain": "docs",
+          "date": "2026-10-25"
+        },
+        {
+          "number": 1033,
+          "title": "fix(renderers): deliver the full --layout-json report through pipes",
+          "release": "v3.3.0",
+          "domain": "renderers",
+          "date": "2026-10-25"
+        },
+        {
+          "number": 1055,
+          "title": "fix(viewer): meet the 4.5:1 contrast floor for reader text in light presets",
+          "release": "v3.3.0",
+          "domain": "viewer",
+          "date": "2026-10-24"
+        },
+        {
+          "number": 991,
+          "title": "fix(preview): name the loaded revision in the needs-fix header",
+          "release": "v3.3.0",
+          "domain": "cli",
+          "date": "2026-10-20"
+        },
+        {
+          "number": 957,
+          "title": "fix(browser): discover Edge on macOS and Linux after Chrome and Chromium",
+          "release": "v3.2.0",
+          "domain": "docs",
+          "date": "2026-10-16"
+        },
+        {
+          "number": 207,
+          "title": "fix(viewer): position semantic passport chip synchronously before paint (#200)",
+          "release": "v3.0.0",
+          "domain": "viewer",
+          "date": "2026-09-16"
+        }
+      ]
+    },
+    {
+      "no": 49,
+      "slug": "sayujaya14",
+      "id": "U_kgDOBwrTqg",
+      "login": "Sayujaya14",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-16",
+      "domains": {
+        "integrations": 1
+      },
+      "list": [
+        {
+          "number": 285,
+          "title": "Add a Skill-only Hermes Agent install path",
+          "release": "v3.0.0",
+          "domain": "integrations",
+          "date": "2026-09-16"
+        }
+      ]
+    },
+    {
+      "no": 50,
+      "slug": "sacloudy",
+      "id": "MDQ6VXNlcjQ5OTQwNjYz",
+      "login": "sacloudy",
+      "prs": 2,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-16",
+      "domains": {
+        "quality": 1,
+        "viewer": 1
+      },
+      "list": [
+        {
+          "number": 254,
+          "title": "feat(viewer): make Semantic Passport movable",
+          "release": "v3.0.0",
+          "domain": "viewer",
+          "date": "2026-09-16"
+        },
+        {
+          "number": 253,
+          "title": "fix(lifecycle): hide decorative rail during semantic interactions",
+          "release": "v3.0.0",
+          "domain": "quality",
+          "date": "2026-09-16"
+        }
+      ]
+    },
+    {
+      "no": 51,
+      "slug": "beverly621",
+      "id": "U_kgDODDrW7Q",
+      "login": "Beverly621",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-16",
+      "domains": {
+        "renderers": 1
+      },
+      "list": [
+        {
+          "number": 166,
+          "title": "fix(renderers): align relationship labels with edge colors",
+          "release": "v3.0.0",
+          "domain": "renderers",
+          "date": "2026-09-16"
+        }
+      ]
+    },
+    {
+      "no": 52,
+      "slug": "azscep",
+      "id": "U_kgDOCYCfVA",
+      "login": "AzScep",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-16",
+      "domains": {
+        "renderers": 1
+      },
+      "list": [
+        {
+          "number": 266,
+          "title": "refactor(architecture): extract connection routing into routing.mjs",
+          "release": "v3.0.0",
+          "domain": "renderers",
+          "date": "2026-09-16"
+        }
+      ]
+    },
+    {
+      "no": 53,
+      "slug": "rererr",
+      "id": "MDQ6VXNlcjQ0NjY4NjUx",
+      "login": "Rererr",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-16",
+      "domains": {
+        "renderers": 1
+      },
+      "list": [
+        {
+          "number": 236,
+          "title": "feat(renderers): keep edge labels inside the canvas",
+          "release": "v3.0.0",
+          "domain": "renderers",
+          "date": "2026-09-16"
+        }
+      ]
+    },
+    {
+      "no": 54,
+      "slug": "fenjufu",
+      "id": "U_kgDOBYnV2w",
+      "login": "FenjuFu",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-16",
+      "domains": {
+        "docs": 1
+      },
+      "list": [
+        {
+          "number": 188,
+          "title": "docs(showcase): add verified Astron Agent runtime map",
+          "release": "v3.0.0",
+          "domain": "docs",
+          "date": "2026-09-16"
+        }
+      ]
+    },
+    {
+      "no": 55,
+      "slug": "samiksha-shreya",
+      "id": "U_kgDOEYJ1hQ",
+      "login": "samiksha-shreya",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-16",
+      "domains": {
+        "renderers": 1
+      },
+      "list": [
+        {
+          "number": 389,
+          "title": "feat(evidence): extend repository evidence to every diagram type",
+          "release": "v3.0.0",
+          "domain": "renderers",
+          "date": "2026-09-16"
+        }
+      ]
+    },
+    {
+      "no": 56,
+      "slug": "jptamayo76",
+      "id": "MDQ6VXNlcjg4Mjc2Mzgw",
+      "login": "jptamayo76",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-16",
+      "domains": {
+        "renderers": 1
+      },
+      "list": [
+        {
+          "number": 377,
+          "title": "feat(i18n): add Spanish (es) as a supported Viewer locale",
+          "release": "v3.0.0",
+          "domain": "renderers",
+          "date": "2026-09-16"
+        }
+      ]
+    },
+    {
+      "no": 57,
+      "slug": "guyuefangyuan8",
+      "id": "U_kgDOCtc9Jw",
+      "login": "GUYUEFANGYUAN8",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-17",
+      "domains": {
+        "docs": 1
+      },
+      "list": [
+        {
+          "number": 380,
+          "title": "fix(delivery): reject stale artifacts after failed deliver",
+          "release": "v3.0.0",
+          "domain": "docs",
+          "date": "2026-09-17"
+        }
+      ]
+    },
+    {
+      "no": 58,
+      "slug": "rollroyces",
+      "id": "U_kgDOBYqTgQ",
+      "login": "rollroyces",
+      "prs": 4,
+      "releases": 2,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-18",
+      "domains": {
+        "docs": 1,
+        "quality": 1,
+        "renderers": 1,
+        "viewer": 1
+      },
+      "list": [
+        {
+          "number": 608,
+          "title": "test(delivery): preserve shared files when lock owner death is uncertain",
+          "release": "v3.3.0",
+          "domain": "quality",
+          "date": "2026-10-25"
+        },
+        {
+          "number": 607,
+          "title": "docs(renderers): document the atomic-output capture→verify→publish protocol",
+          "release": "v3.3.0",
+          "domain": "renderers",
+          "date": "2026-10-25"
+        },
+        {
+          "number": 606,
+          "title": "docs(references): document brand URL as the network trust boundary",
+          "release": "v3.3.0",
+          "domain": "docs",
+          "date": "2026-10-25"
+        },
+        {
+          "number": 403,
+          "title": "fix(preview,viewer): canonicalize Windows watchers and extract viewer CSS",
+          "release": "v3.0.0",
+          "domain": "viewer",
+          "date": "2026-09-18"
+        }
+      ]
+    },
+    {
+      "no": 59,
+      "slug": "user01010111",
+      "id": "MDQ6VXNlcjEyNTA0NjMw",
+      "login": "user01010111",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-20",
+      "domains": {
+        "viewer": 1
+      },
+      "list": [
+        {
+          "number": 484,
+          "title": "fix: preserve intrinsic dimensions in exported SVGs",
+          "release": "v3.0.0",
+          "domain": "viewer",
+          "date": "2026-09-20"
+        }
+      ]
+    },
+    {
+      "no": 60,
+      "slug": "iflov",
+      "id": "MDQ6VXNlcjUwNjUwODky",
+      "login": "iflov",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-20",
+      "domains": {
+        "renderers": 1
+      },
+      "list": [
+        {
+          "number": 459,
+          "title": "fix: preserve literal dollar sequences in architecture comparisons",
+          "release": "v3.0.0",
+          "domain": "renderers",
+          "date": "2026-09-20"
+        }
+      ]
+    },
+    {
+      "no": 61,
+      "slug": "gold-beyond",
+      "id": "MDQ6VXNlcjgyNjYwNTc3",
+      "login": "gold-beyond",
+      "prs": 5,
+      "releases": 3,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-20",
+      "domains": {
+        "renderers": 3,
+        "cli": 1,
+        "docs": 1
+      },
+      "list": [
+        {
+          "number": 938,
+          "title": "docs: clarify finalize --out-dir moves only evidence (#921)",
+          "release": "v3.2.0",
+          "domain": "docs",
+          "date": "2026-10-16"
+        },
+        {
+          "number": 485,
+          "title": "fix(dataflow): report the vertical-extent repair contract with measured bounds",
+          "release": "v3.1.0",
+          "domain": "renderers",
+          "date": "2026-10-10"
+        },
+        {
+          "number": 793,
+          "title": "fix(architecture): report component-level failures as structured repairs",
+          "release": "v3.1.0",
+          "domain": "renderers",
+          "date": "2026-10-10"
+        },
+        {
+          "number": 538,
+          "title": "fix(cli): report checker buffer overflow as an output-limit failure",
+          "release": "v3.1.0",
+          "domain": "cli",
+          "date": "2026-10-07"
+        },
+        {
+          "number": 462,
+          "title": "fix(workflow): apply shared cross-collection contracts in the compiler",
+          "release": "v3.0.0",
+          "domain": "renderers",
+          "date": "2026-09-20"
+        }
+      ]
+    },
+    {
+      "no": 62,
+      "slug": "yijiez666-alt",
+      "id": "U_kgDOEV6DRw",
+      "login": "yijiez666-alt",
+      "prs": 28,
+      "releases": 2,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-20",
+      "domains": {
+        "analysis": 11,
+        "docs": 8,
+        "cli": 4,
+        "viewer": 3,
+        "quality": 2
+      },
+      "list": [
+        {
+          "number": 1449,
+          "title": "feat(code-analysis): vendor parser and schema packages so the Skill needs no install",
+          "release": "v3.3.0",
+          "domain": "analysis",
+          "date": "2026-11-22"
+        },
+        {
+          "number": 998,
+          "title": "Code analysis Main branch",
+          "release": "v3.3.0",
+          "domain": "analysis",
+          "date": "2026-11-21"
+        },
+        {
+          "number": 1431,
+          "title": "Resolve #998 conflicts: record dev in labs (merge with \"Create a merge commit\")",
+          "release": "v3.3.0",
+          "domain": "cli",
+          "date": "2026-11-21"
+        },
+        {
+          "number": 1429,
+          "title": "Labs record dev",
+          "release": "v3.3.0",
+          "domain": "cli",
+          "date": "2026-11-21"
+        },
+        {
+          "number": 1428,
+          "title": "Merge dev into labs/code-analysis (record ancestry for #998)",
+          "release": "v3.3.0",
+          "domain": "cli",
+          "date": "2026-11-21"
+        },
+        {
+          "number": 1427,
+          "title": "Merge/dev into labs ancestry",
+          "release": "v3.3.0",
+          "domain": "analysis",
+          "date": "2026-11-21"
+        },
+        {
+          "number": 1419,
+          "title": "Fix/atlas icon svg min width",
+          "release": "v3.3.0",
+          "domain": "analysis",
+          "date": "2026-11-21"
+        },
+        {
+          "number": 1425,
+          "title": "Merge/dev into labs 20261121",
+          "release": "v3.3.0",
+          "domain": "viewer",
+          "date": "2026-11-21"
+        },
+        {
+          "number": 1349,
+          "title": "code-analysis: report Java class cycles as warnings",
+          "release": "v3.3.0",
+          "domain": "analysis",
+          "date": "2026-11-13"
+        },
+        {
+          "number": 1321,
+          "title": "style(code-analysis): rank components on the diagram and flatten the reading column",
+          "release": "v3.3.0",
+          "domain": "analysis",
+          "date": "2026-11-11"
+        },
+        {
+          "number": 1316,
+          "title": "style(code-analysis): rank components on the diagram and flatten the reading column",
+          "release": "next",
+          "domain": "analysis",
+          "date": "2026-11-10"
+        },
+        {
+          "number": 1315,
+          "title": "refactor(code-analysis): make the module maintainable and report cycles as errors",
+          "release": "v3.3.0",
+          "domain": "analysis",
+          "date": "2026-11-10"
+        },
+        {
+          "number": 1211,
+          "title": "docs(code-analysis): reorganize the code-analysis documents",
+          "release": "v3.3.0",
+          "domain": "docs",
+          "date": "2026-11-05"
+        },
+        {
+          "number": 1210,
+          "title": "docs(code-analysis): add the code-analysis roadmap",
+          "release": "v3.3.0",
+          "domain": "docs",
+          "date": "2026-11-05"
+        },
+        {
+          "number": 1208,
+          "title": "Merge dev into labs/code-analysis (resolve #998 conflicts)",
+          "release": "v3.3.0",
+          "domain": "viewer",
+          "date": "2026-11-05"
+        },
+        {
+          "number": 1205,
+          "title": "docs(code-analysis): add check priorities and severity levels to the top of the product plan",
+          "release": "v3.3.0",
+          "domain": "docs",
+          "date": "2026-11-05"
+        },
+        {
+          "number": 1206,
+          "title": "feat(code-analysis): show module entry points in the Atlas and report imports that bypass them",
+          "release": "v3.3.0",
+          "domain": "analysis",
+          "date": "2026-11-05"
+        },
+        {
+          "number": 1207,
+          "title": "experiments: Atlas 3D proof of concept (Archify and LangChain core)",
+          "release": "v3.3.0",
+          "domain": "cli",
+          "date": "2026-11-05"
+        },
+        {
+          "number": 1103,
+          "title": "Add an Atlas view to Code Analysis",
+          "release": "v3.3.0",
+          "domain": "analysis",
+          "date": "2026-10-30"
+        },
+        {
+          "number": 1096,
+          "title": "Record extractor logic revisions in Code Analysis comparisons",
+          "release": "v3.3.0",
+          "domain": "quality",
+          "date": "2026-10-25"
+        },
+        {
+          "number": 1048,
+          "title": "Resolve #998 conflicts with dev",
+          "release": "v3.3.0",
+          "domain": "docs",
+          "date": "2026-10-21"
+        },
+        {
+          "number": 1009,
+          "title": "Base complexity task completion on the lower threshold per metric",
+          "release": "v3.3.0",
+          "domain": "analysis",
+          "date": "2026-10-21"
+        },
+        {
+          "number": 1043,
+          "title": "Revise the Code Analysis execution plan into phases 0-4",
+          "release": "v3.3.0",
+          "domain": "docs",
+          "date": "2026-10-21"
+        },
+        {
+          "number": 979,
+          "title": "Codex/code analysis module",
+          "release": "v3.3.0",
+          "domain": "docs",
+          "date": "2026-10-19"
+        },
+        {
+          "number": 1007,
+          "title": "Code Analysis module (#979) synced with labs/code-analysis",
+          "release": "v3.3.0",
+          "domain": "viewer",
+          "date": "2026-10-19"
+        },
+        {
+          "number": 1004,
+          "title": "Sync labs/code-analysis with dev and address #998 review findings",
+          "release": "v3.3.0",
+          "domain": "docs",
+          "date": "2026-10-19"
+        },
+        {
+          "number": 996,
+          "title": "Sync labs/code-analysis with dev (3.1.x)",
+          "release": "v3.3.0",
+          "domain": "quality",
+          "date": "2026-10-18"
+        },
+        {
+          "number": 487,
+          "title": "docs: add community links",
+          "release": "v3.0.0",
+          "domain": "docs",
+          "date": "2026-09-20"
+        }
+      ]
+    },
+    {
+      "no": 63,
+      "slug": "6ikun6",
+      "id": "U_kgDOCFAMzA",
+      "login": "6iKUN6",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-21",
+      "domains": {
+        "docs": 1
+      },
+      "list": [
+        {
+          "number": 500,
+          "title": "docs: explain explicit via endpoint coordinates",
+          "release": "v3.0.0",
+          "domain": "docs",
+          "date": "2026-09-21"
+        }
+      ]
+    },
+    {
+      "no": 64,
+      "slug": "teamirni",
+      "id": "U_kgDOEuNorw",
+      "login": "Teamirni",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-21",
+      "domains": {
+        "docs": 1
+      },
+      "list": [
+        {
+          "number": 178,
+          "title": "docs(workbuddy): document WorkBuddy manual install without a switcher tab",
+          "release": "v3.0.0",
+          "domain": "docs",
+          "date": "2026-09-21"
+        }
+      ]
+    },
+    {
+      "no": 65,
+      "slug": "momoyeyu",
+      "id": "U_kgDOBuSDbQ",
+      "login": "Momoyeyu",
+      "prs": 9,
+      "releases": 3,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-22",
+      "domains": {
+        "analysis": 3,
+        "quality": 3,
+        "renderers": 2,
+        "integrations": 1
+      },
+      "list": [
+        {
+          "number": 1372,
+          "title": "feat(code-analysis): 将 Atlas 扇区聚焦补入 labs",
+          "release": "v3.3.0",
+          "domain": "analysis",
+          "date": "2026-11-21"
+        },
+        {
+          "number": 1203,
+          "title": "Atlas 支持扇区聚焦、背景渐暗和平滑切换",
+          "release": "next",
+          "domain": "analysis",
+          "date": "2026-11-15"
+        },
+        {
+          "number": 1368,
+          "title": "feat(code-analysis): streamline Atlas reading and navigation",
+          "release": "v3.3.0",
+          "domain": "analysis",
+          "date": "2026-11-15"
+        },
+        {
+          "number": 1086,
+          "title": "修复 Workflow 受限分叉导致的路由交付失败",
+          "release": "v3.3.0",
+          "domain": "renderers",
+          "date": "2026-10-28"
+        },
+        {
+          "number": 1059,
+          "title": "迭代 benchmark v2：Archify 前后对比、原始测量与可选人评",
+          "release": "v3.3.0",
+          "domain": "quality",
+          "date": "2026-10-24"
+        },
+        {
+          "number": 654,
+          "title": "perf: structured endpoint diagnostics and unified label-width phrasing",
+          "release": "v3.1.0",
+          "domain": "renderers",
+          "date": "2026-10-07"
+        },
+        {
+          "number": 707,
+          "title": "test(benchmarks): cover remaining repair-rounds blind spots",
+          "release": "v3.1.0",
+          "domain": "quality",
+          "date": "2026-10-05"
+        },
+        {
+          "number": 634,
+          "title": "feat(benchmarks): repair-rounds 套件（修复轮次 / 晚发现率 / token 成本）",
+          "release": "v3.1.0",
+          "domain": "quality",
+          "date": "2026-09-29"
+        },
+        {
+          "number": 513,
+          "title": "fix: 加固 DSH 发布流程的版本固定与打包脚本校验",
+          "release": "v3.0.0",
+          "domain": "integrations",
+          "date": "2026-09-22"
+        }
+      ]
+    },
+    {
+      "no": 66,
+      "slug": "eltociear",
+      "id": "MDQ6VXNlcjIyNjMzMzg1",
+      "login": "eltociear",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-23",
+      "domains": {
+        "quality": 1
+      },
+      "list": [
+        {
+          "number": 190,
+          "title": "docs: add Japanese README",
+          "release": "v3.0.0",
+          "domain": "quality",
+          "date": "2026-09-23"
+        }
+      ]
+    },
+    {
+      "no": 67,
+      "slug": "outlier27-cell",
+      "id": "U_kgDOC9ORsg",
+      "login": "outlier27-cell",
+      "prs": 44,
+      "releases": 5,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-24",
+      "domains": {
+        "analysis": 15,
+        "viewer": 9,
+        "renderers": 7,
+        "cli": 4,
+        "integrations": 4,
+        "quality": 3,
+        "docs": 2
+      },
+      "list": [
+        {
+          "number": 1421,
+          "title": "fix(code-analysis): show file import direction and source availability",
+          "release": "next",
+          "domain": "analysis",
+          "date": "2026-11-29"
+        },
+        {
+          "number": 1452,
+          "title": "fix(analysis): restore desktop context after re-analysis",
+          "release": "next",
+          "domain": "analysis",
+          "date": "2026-11-29"
+        },
+        {
+          "number": 1484,
+          "title": "fix(code-analysis): retain task verification baselines safely",
+          "release": "next",
+          "domain": "analysis",
+          "date": "2026-11-29"
+        },
+        {
+          "number": 1483,
+          "title": "fix(code-analysis): keep pinned reviews offline and conservative",
+          "release": "next",
+          "domain": "analysis",
+          "date": "2026-11-29"
+        },
+        {
+          "number": 1506,
+          "title": "fix(code-analysis): preserve existing Windows output lock paths",
+          "release": "next",
+          "domain": "analysis",
+          "date": "2026-11-29"
+        },
+        {
+          "number": 1485,
+          "title": "test: isolate installed Skill copies from package fixtures",
+          "release": "next",
+          "domain": "quality",
+          "date": "2026-11-27"
+        },
+        {
+          "number": 1481,
+          "title": "fix(viewer): restore Sequence participant pulses in WebM",
+          "release": "next",
+          "domain": "viewer",
+          "date": "2026-11-27"
+        },
+        {
+          "number": 1443,
+          "title": "feat(code-analysis): review pinned PR commits offline",
+          "release": "v3.3.2",
+          "domain": "analysis",
+          "date": "2026-11-24"
+        },
+        {
+          "number": 1444,
+          "title": "fix(viewer): preserve Sequence handoffs in WebM",
+          "release": "v3.3.2",
+          "domain": "viewer",
+          "date": "2026-11-24"
+        },
+        {
+          "number": 1439,
+          "title": "fix(story): keep playback seeking usable on narrow screens",
+          "release": "v3.3.2",
+          "domain": "viewer",
+          "date": "2026-11-24"
+        },
+        {
+          "number": 1414,
+          "title": "feat(code-analysis): review pinned PR files from Atlas",
+          "release": "v3.3.0",
+          "domain": "analysis",
+          "date": "2026-11-20"
+        },
+        {
+          "number": 1413,
+          "title": "feat(code-analysis): verify selected architecture drift after pinned changes",
+          "release": "v3.3.0",
+          "domain": "analysis",
+          "date": "2026-11-19"
+        },
+        {
+          "number": 1411,
+          "title": "feat(code-analysis): review architecture drift between pinned commits",
+          "release": "v3.3.0",
+          "domain": "analysis",
+          "date": "2026-11-19"
+        },
+        {
+          "number": 1412,
+          "title": "fix(code-analysis): count only successfully parsed files in coverage",
+          "release": "v3.3.0",
+          "domain": "analysis",
+          "date": "2026-11-19"
+        },
+        {
+          "number": 1391,
+          "title": "feat(code-analysis): record exact JS/TS function positions",
+          "release": "v3.3.0",
+          "domain": "analysis",
+          "date": "2026-11-19"
+        },
+        {
+          "number": 1392,
+          "title": "feat(code-analysis): open Atlas files only when requested",
+          "release": "v3.3.0",
+          "domain": "analysis",
+          "date": "2026-11-18"
+        },
+        {
+          "number": 1363,
+          "title": "feat(code-analysis): verify exported tasks after changes",
+          "release": "v3.3.0",
+          "domain": "analysis",
+          "date": "2026-11-17"
+        },
+        {
+          "number": 1362,
+          "title": "fix(code-analysis): localize unchecked Coverage labels",
+          "release": "v3.3.0",
+          "domain": "analysis",
+          "date": "2026-11-17"
+        },
+        {
+          "number": 1350,
+          "title": "docs: refresh Labs README motion proof after Reader integration",
+          "release": "v3.3.0",
+          "domain": "docs",
+          "date": "2026-11-13"
+        },
+        {
+          "number": 1323,
+          "title": "fix(viewer): tolerate one-pixel Sequence fit rounding",
+          "release": "v3.3.0",
+          "domain": "viewer",
+          "date": "2026-11-13"
+        },
+        {
+          "number": 1327,
+          "title": "docs(code-analysis): restore language reference for Labs",
+          "release": "v3.3.0",
+          "domain": "analysis",
+          "date": "2026-11-13"
+        },
+        {
+          "number": 876,
+          "title": "fix(check): bound crossing analysis work",
+          "release": "v3.3.0",
+          "domain": "quality",
+          "date": "2026-10-26"
+        },
+        {
+          "number": 899,
+          "title": "fix(viewer): support toolbar keyboard navigation",
+          "release": "v3.3.0",
+          "domain": "docs",
+          "date": "2026-10-19"
+        },
+        {
+          "number": 928,
+          "title": "fix: preserve local viewer panels during IME composition",
+          "release": "v3.3.0",
+          "domain": "viewer",
+          "date": "2026-10-19"
+        },
+        {
+          "number": 880,
+          "title": "fix(showcase): resolve Windows tool paths natively",
+          "release": "v3.2.0",
+          "domain": "integrations",
+          "date": "2026-10-18"
+        },
+        {
+          "number": 878,
+          "title": "fix(showcase): await Chrome shutdown before cleanup",
+          "release": "v3.2.0",
+          "domain": "integrations",
+          "date": "2026-10-18"
+        },
+        {
+          "number": 669,
+          "title": "feat(viewer): integrate compact bottom Node index rows",
+          "release": "v3.2.0",
+          "domain": "cli",
+          "date": "2026-10-17"
+        },
+        {
+          "number": 911,
+          "title": "fix(viewer): preserve modified roving navigation",
+          "release": "v3.2.0",
+          "domain": "viewer",
+          "date": "2026-10-17"
+        },
+        {
+          "number": 908,
+          "title": "fix(viewer): preserve modified menu navigation keys",
+          "release": "v3.2.0",
+          "domain": "viewer",
+          "date": "2026-10-17"
+        },
+        {
+          "number": 882,
+          "title": "test(readme): use Git Bash for Star History fixture",
+          "release": "v3.2.0",
+          "domain": "integrations",
+          "date": "2026-10-17"
+        },
+        {
+          "number": 726,
+          "title": "fix(evidence): prevent Git lazy fetches",
+          "release": "v3.1.0",
+          "domain": "renderers",
+          "date": "2026-10-10"
+        },
+        {
+          "number": 748,
+          "title": "fix(cli): reject checker spawn errors even with status zero",
+          "release": "v3.1.0",
+          "domain": "cli",
+          "date": "2026-10-10"
+        },
+        {
+          "number": 760,
+          "title": "fix: align eligible lifecycle return ports as a group",
+          "release": "v3.1.0",
+          "domain": "renderers",
+          "date": "2026-10-10"
+        },
+        {
+          "number": 755,
+          "title": "fix(timeline): preserve historical calendar years in UTC offsets",
+          "release": "v3.1.0",
+          "domain": "renderers",
+          "date": "2026-10-10"
+        },
+        {
+          "number": 758,
+          "title": "fix(schemas): accept shared translations for new diagram types",
+          "release": "v3.1.0",
+          "domain": "renderers",
+          "date": "2026-10-10"
+        },
+        {
+          "number": 756,
+          "title": "fix(waterfall): preserve measured fractional timing labels",
+          "release": "v3.1.0",
+          "domain": "renderers",
+          "date": "2026-10-10"
+        },
+        {
+          "number": 752,
+          "title": "fix(timeline): reject duplicate lane identities",
+          "release": "v3.1.0",
+          "domain": "renderers",
+          "date": "2026-10-10"
+        },
+        {
+          "number": 750,
+          "title": "fix(waterfall): bound tick generation at large timestamp offsets",
+          "release": "v3.1.0",
+          "domain": "renderers",
+          "date": "2026-10-10"
+        },
+        {
+          "number": 759,
+          "title": "fix: reserve update backoff time after cache startup",
+          "release": "v3.1.0",
+          "domain": "cli",
+          "date": "2026-10-09"
+        },
+        {
+          "number": 668,
+          "title": "fix: refresh pinned MCO artifact generator identity",
+          "release": "v3.1.0",
+          "domain": "cli",
+          "date": "2026-10-04"
+        },
+        {
+          "number": 672,
+          "title": "test(benchmarks): cover repair-rounds blind spots",
+          "release": "v3.1.0",
+          "domain": "quality",
+          "date": "2026-10-04"
+        },
+        {
+          "number": 577,
+          "title": "fix(website): replace stale hero story links",
+          "release": "v3.0.0",
+          "domain": "viewer",
+          "date": "2026-09-28"
+        },
+        {
+          "number": 576,
+          "title": "docs(dsh): explain cordis patch execution boundary",
+          "release": "v3.0.0",
+          "domain": "integrations",
+          "date": "2026-09-27"
+        },
+        {
+          "number": 536,
+          "title": "fix(viewer): add fixed SVG theme exports",
+          "release": "v3.0.0",
+          "domain": "viewer",
+          "date": "2026-09-24"
+        }
+      ]
+    },
+    {
+      "no": 68,
+      "slug": "goatliamia",
+      "id": "U_kgDOC0XMEA",
+      "login": "goatliamia",
+      "prs": 6,
+      "releases": 2,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-26",
+      "domains": {
+        "analysis": 2,
+        "viewer": 2,
+        "explainer": 1,
+        "renderers": 1
+      },
+      "list": [
+        {
+          "number": 1398,
+          "title": "feat(story): add reusable component choreography and video export",
+          "release": "v3.3.0",
+          "domain": "viewer",
+          "date": "2026-11-21"
+        },
+        {
+          "number": 1359,
+          "title": "feat(code-analysis): analyze pinned PR changes in the native workbench",
+          "release": "v3.3.0",
+          "domain": "analysis",
+          "date": "2026-11-20"
+        },
+        {
+          "number": 1358,
+          "title": "feat(code-analysis): zoom Atlas sectors within the circle",
+          "release": "v3.3.0",
+          "domain": "analysis",
+          "date": "2026-11-14"
+        },
+        {
+          "number": 1036,
+          "title": "feat(story): add native HTML walkthroughs and 1080p video export",
+          "release": "v3.3.0",
+          "domain": "viewer",
+          "date": "2026-10-21"
+        },
+        {
+          "number": 997,
+          "title": "fix(explainer): place cyclic flows and reuse paragraph explanations",
+          "release": "v3.3.0",
+          "domain": "explainer",
+          "date": "2026-10-21"
+        },
+        {
+          "number": 574,
+          "title": "perf(compile): index the repeated scene scans in the workflow compiler and architecture label placement",
+          "release": "v3.0.0",
+          "domain": "renderers",
+          "date": "2026-09-26"
+        }
+      ]
+    },
+    {
+      "no": 69,
+      "slug": "uygnoey",
+      "id": "MDQ6VXNlcjU0NzkwNjA2",
+      "login": "uygnoey",
+      "prs": 2,
+      "releases": 2,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-27",
+      "domains": {
+        "docs": 1,
+        "renderers": 1
+      },
+      "list": [
+        {
+          "number": 655,
+          "title": "feat(i18n): select bundled Viewer catalogs by locale with per-key overrides (#588)",
+          "release": "v3.1.0",
+          "domain": "docs",
+          "date": "2026-10-02"
+        },
+        {
+          "number": 457,
+          "title": "feat(i18n): accept reusable Viewer UI translations as data",
+          "release": "v3.0.0",
+          "domain": "renderers",
+          "date": "2026-09-27"
+        }
+      ]
+    },
+    {
+      "no": 70,
+      "slug": "aashish254",
+      "id": "U_kgDOCLH5Rw",
+      "login": "aashish254",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.0.0",
+      "firstMerged": "2026-09-28",
+      "domains": {
+        "docs": 1
+      },
+      "list": [
+        {
+          "number": 591,
+          "title": "fix(geometry): clear float rounding at the solver's exact node minimum",
+          "release": "v3.0.0",
+          "domain": "docs",
+          "date": "2026-09-28"
+        }
+      ]
+    },
+    {
+      "no": 71,
+      "slug": "tugou-a",
+      "id": "MDQ6VXNlcjgxNjAzMDk3",
+      "login": "TuGou-a",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.1.0",
+      "firstMerged": "2026-10-02",
+      "domains": {
+        "renderers": 1
+      },
+      "list": [
+        {
+          "number": 399,
+          "title": "feat(erd): add entity-relationship diagrams (consolidated onto dev, reading round applied)",
+          "release": "v3.1.0",
+          "domain": "renderers",
+          "date": "2026-10-02"
+        }
+      ]
+    },
+    {
+      "no": 72,
+      "slug": "shantanutaro",
+      "id": "MDQ6VXNlcjQzNTE2OTMw",
+      "login": "ShantanuTaro",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.1.0",
+      "firstMerged": "2026-10-02",
+      "domains": {
+        "viewer": 1
+      },
+      "list": [
+        {
+          "number": 632,
+          "title": "fix(viewer): wrap long card notes instead of overflowing the page",
+          "release": "v3.1.0",
+          "domain": "viewer",
+          "date": "2026-10-02"
+        }
+      ]
+    },
+    {
+      "no": 73,
+      "slug": "rafaelcalleja",
+      "id": "MDQ6VXNlcjM3NjUxOTQ=",
+      "login": "rafaelcalleja",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.1.0",
+      "firstMerged": "2026-10-05",
+      "domains": {
+        "renderers": 1
+      },
+      "list": [
+        {
+          "number": 662,
+          "title": "feat: GitLab source links for repository evidence",
+          "release": "v3.1.0",
+          "domain": "renderers",
+          "date": "2026-10-05"
+        }
+      ]
+    },
+    {
+      "no": 74,
+      "slug": "fisharly0",
+      "id": "U_kgDOCzfLZA",
+      "login": "fisHarly0",
+      "prs": 2,
+      "releases": 1,
+      "since": "v3.1.0",
+      "firstMerged": "2026-10-05",
+      "domains": {
+        "docs": 1,
+        "renderers": 1
+      },
+      "list": [
+        {
+          "number": 687,
+          "title": "fix(brands): normalize public source provenance",
+          "release": "v3.1.0",
+          "domain": "docs",
+          "date": "2026-10-06"
+        },
+        {
+          "number": 684,
+          "title": "fix(erd): accept shared Viewer translation overrides",
+          "release": "v3.1.0",
+          "domain": "renderers",
+          "date": "2026-10-05"
+        }
+      ]
+    },
+    {
+      "no": 75,
+      "slug": "kevinlincg",
+      "id": "MDQ6VXNlcjM0MjY3NjQ=",
+      "login": "kevinlincg",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.1.0",
+      "firstMerged": "2026-10-07",
+      "domains": {
+        "docs": 1
+      },
+      "list": [
+        {
+          "number": 734,
+          "title": "feat(i18n): bundle a Traditional Chinese (Taiwan) Viewer catalog",
+          "release": "v3.1.0",
+          "domain": "docs",
+          "date": "2026-10-07"
+        }
+      ]
+    },
+    {
+      "no": 76,
+      "slug": "puuuuup",
+      "id": "U_kgDOCO_J_Q",
+      "login": "Puuuuup",
+      "prs": 1,
+      "releases": 0,
+      "since": "next",
+      "firstMerged": "2026-10-07",
+      "domains": {
+        "cli": 1
+      },
+      "list": [
+        {
+          "number": 269,
+          "title": "feat(architecture): add optional subarchitecture drill-downs",
+          "release": "next",
+          "domain": "cli",
+          "date": "2026-10-07"
+        }
+      ]
+    },
+    {
+      "no": 77,
+      "slug": "yarrbakr",
+      "id": "U_kgDOC4bSAg",
+      "login": "yarrbakr",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.1.0",
+      "firstMerged": "2026-10-09",
+      "domains": {
+        "quality": 1
+      },
+      "list": [
+        {
+          "number": 715,
+          "title": "fix(sequence): wrap message notes within their lane (#676)",
+          "release": "v3.1.0",
+          "domain": "quality",
+          "date": "2026-10-09"
+        }
+      ]
+    },
+    {
+      "no": 78,
+      "slug": "robll-v1",
+      "id": "U_kgDODlyp_Q",
+      "login": "robll-v1",
+      "prs": 2,
+      "releases": 1,
+      "since": "v3.1.0",
+      "firstMerged": "2026-10-09",
+      "domains": {
+        "cli": 1,
+        "quality": 1
+      },
+      "list": [
+        {
+          "number": 789,
+          "title": "fix(cli): fail inspect arguments closed with truthful diagnostics",
+          "release": "v3.1.0",
+          "domain": "cli",
+          "date": "2026-10-09"
+        },
+        {
+          "number": 788,
+          "title": "test(visual-check): stub Chrome discovery in the portable summary regression",
+          "release": "v3.1.0",
+          "domain": "quality",
+          "date": "2026-10-09"
+        }
+      ]
+    },
+    {
+      "no": 79,
+      "slug": "ewredewir",
+      "id": "U_kgDOBtLO5g",
+      "login": "ewredewir",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.1.0",
+      "firstMerged": "2026-10-09",
+      "domains": {
+        "docs": 1
+      },
+      "list": [
+        {
+          "number": 787,
+          "title": "docs: add Turkish README",
+          "release": "v3.1.0",
+          "domain": "docs",
+          "date": "2026-10-09"
+        }
+      ]
+    },
+    {
+      "no": 80,
+      "slug": "devjaime",
+      "id": "MDQ6VXNlcjI2ODQzODI0",
+      "login": "devjaime",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.1.0",
+      "firstMerged": "2026-10-09",
+      "domains": {
+        "quality": 1
+      },
+      "list": [
+        {
+          "number": 466,
+          "title": "fix(benchmark): reject reuse of nodes across semantic requirements",
+          "release": "v3.1.0",
+          "domain": "quality",
+          "date": "2026-10-09"
+        }
+      ]
+    },
+    {
+      "no": 81,
+      "slug": "hengyangds",
+      "id": "MDQ6VXNlcjQ1MjI5NTk4",
+      "login": "HengYangDS",
+      "prs": 6,
+      "releases": 2,
+      "since": "v3.1.0",
+      "firstMerged": "2026-10-10",
+      "domains": {
+        "viewer": 4,
+        "cli": 1,
+        "explainer": 1
+      },
+      "list": [
+        {
+          "number": 1314,
+          "title": "fix(explainer): show change marks on the preview and name their targets",
+          "release": "v3.3.0",
+          "domain": "explainer",
+          "date": "2026-11-14"
+        },
+        {
+          "number": 1247,
+          "title": "chore(deps): refresh fast-uri development locks",
+          "release": "v3.3.0",
+          "domain": "cli",
+          "date": "2026-11-10"
+        },
+        {
+          "number": 1196,
+          "title": "fix(explainer): leave the preset badges out of the hosted Viewer",
+          "release": "v3.3.0",
+          "domain": "viewer",
+          "date": "2026-11-10"
+        },
+        {
+          "number": 808,
+          "title": "fix(viewer): preserve embedded reading addresses and clipboard policy",
+          "release": "v3.1.0",
+          "domain": "viewer",
+          "date": "2026-10-10"
+        },
+        {
+          "number": 806,
+          "title": "fix(viewer): preserve Reach selection through Export controls",
+          "release": "v3.1.0",
+          "domain": "viewer",
+          "date": "2026-10-10"
+        },
+        {
+          "number": 807,
+          "title": "fix(viewer): retain visible camera readout in accessible names",
+          "release": "v3.1.0",
+          "domain": "viewer",
+          "date": "2026-10-10"
+        }
+      ]
+    },
+    {
+      "no": 82,
+      "slug": "cyanseek",
+      "id": "U_kgDOEUgBfg",
+      "login": "cyanseek",
+      "prs": 4,
+      "releases": 2,
+      "since": "v3.1.0",
+      "firstMerged": "2026-10-10",
+      "domains": {
+        "renderers": 3,
+        "quality": 1
+      },
+      "list": [
+        {
+          "number": 870,
+          "title": "fix(timeline): preserve milliseconds in time labels",
+          "release": "v3.2.0",
+          "domain": "renderers",
+          "date": "2026-10-16"
+        },
+        {
+          "number": 871,
+          "title": "fix(waterfall): keep absolute time labels distinct and visible",
+          "release": "v3.2.0",
+          "domain": "renderers",
+          "date": "2026-10-16"
+        },
+        {
+          "number": 813,
+          "title": "perf(routing): avoid temporary arrays when counting crossings",
+          "release": "v3.1.0",
+          "domain": "renderers",
+          "date": "2026-10-10"
+        },
+        {
+          "number": 812,
+          "title": "test(compare): recognize namespaced recovery paths on Windows",
+          "release": "v3.1.0",
+          "domain": "quality",
+          "date": "2026-10-10"
+        }
+      ]
+    },
+    {
+      "no": 83,
+      "slug": "mincongzhou",
+      "id": "MDQ6VXNlcjUzMTExNDky",
+      "login": "MincongZhou",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.1.0",
+      "firstMerged": "2026-10-10",
+      "domains": {
+        "quality": 1
+      },
+      "list": [
+        {
+          "number": 764,
+          "title": "fix(check): validate legend text with the renderers' shared textUnits model",
+          "release": "v3.1.0",
+          "domain": "quality",
+          "date": "2026-10-10"
+        }
+      ]
+    },
+    {
+      "no": 84,
+      "slug": "buffalo2024",
+      "id": "U_kgDOCYzbDg",
+      "login": "Buffalo2024",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.1.0",
+      "firstMerged": "2026-10-10",
+      "domains": {
+        "cli": 1
+      },
+      "list": [
+        {
+          "number": 784,
+          "title": "fix: defer finalize Chrome startup until pre-browser gates pass",
+          "release": "v3.1.0",
+          "domain": "cli",
+          "date": "2026-10-10"
+        }
+      ]
+    },
+    {
+      "no": 85,
+      "slug": "busangukbap",
+      "id": "MDQ6VXNlcjc3MTcwMjE0",
+      "login": "BusanGukbap",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.1.0",
+      "firstMerged": "2026-10-11",
+      "domains": {
+        "docs": 1
+      },
+      "list": [
+        {
+          "number": 644,
+          "title": "docs: add Korean README",
+          "release": "v3.1.0",
+          "domain": "docs",
+          "date": "2026-10-11"
+        }
+      ]
+    },
+    {
+      "no": 86,
+      "slug": "jahfaliabdulrahman-dev",
+      "id": "U_kgDOEE7iEg",
+      "login": "jahfaliabdulrahman-dev",
+      "prs": 2,
+      "releases": 2,
+      "since": "v3.2.0",
+      "firstMerged": "2026-10-15",
+      "domains": {
+        "docs": 1,
+        "quality": 1
+      },
+      "list": [
+        {
+          "number": 1062,
+          "title": "fix(test): tolerate FFmpeg 8.0 Opus flush warning",
+          "release": "v3.3.0",
+          "domain": "quality",
+          "date": "2026-10-23"
+        },
+        {
+          "number": 936,
+          "title": "feat(i18n): add the Arabic viewer catalog",
+          "release": "v3.2.0",
+          "domain": "docs",
+          "date": "2026-10-15"
+        }
+      ]
+    },
+    {
+      "no": 87,
+      "slug": "rudycelekli",
+      "id": "MDQ6VXNlcjQ3NDU3MzU5",
+      "login": "rudycelekli",
+      "prs": 8,
+      "releases": 2,
+      "since": "v3.2.0",
+      "firstMerged": "2026-10-16",
+      "domains": {
+        "quality": 3,
+        "integrations": 2,
+        "viewer": 2,
+        "renderers": 1
+      },
+      "list": [
+        {
+          "number": 862,
+          "title": "fix(viewer): retain keyboard focus after fallback link copy",
+          "release": "v3.3.0",
+          "domain": "viewer",
+          "date": "2026-10-25"
+        },
+        {
+          "number": 857,
+          "title": "test(preview): verify HEAD representation metadata",
+          "release": "v3.3.0",
+          "domain": "quality",
+          "date": "2026-10-25"
+        },
+        {
+          "number": 823,
+          "title": "fix(evidence): preserve whitespace in Git top-level paths",
+          "release": "v3.2.0",
+          "domain": "renderers",
+          "date": "2026-10-18"
+        },
+        {
+          "number": 833,
+          "title": "test: clean up owned renderer fixture directories",
+          "release": "v3.2.0",
+          "domain": "quality",
+          "date": "2026-10-17"
+        },
+        {
+          "number": 846,
+          "title": "test(evidence): clean fixture-owned temporary repositories",
+          "release": "v3.2.0",
+          "domain": "quality",
+          "date": "2026-10-17"
+        },
+        {
+          "number": 826,
+          "title": "fix(site): preserve literal dollar tokens in artifact SEO copy",
+          "release": "v3.2.0",
+          "domain": "viewer",
+          "date": "2026-10-16"
+        },
+        {
+          "number": 849,
+          "title": "fix(intake): include all supported diagram types in issue forms",
+          "release": "v3.2.0",
+          "domain": "integrations",
+          "date": "2026-10-16"
+        },
+        {
+          "number": 847,
+          "title": "fix(hermes): describe all supported diagram modes in discovery",
+          "release": "v3.2.0",
+          "domain": "integrations",
+          "date": "2026-10-16"
+        }
+      ]
+    },
+    {
+      "no": 88,
+      "slug": "mannxo",
+      "id": "MDQ6VXNlcjE3MzMzNzkz",
+      "login": "MannXo",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.2.0",
+      "firstMerged": "2026-10-16",
+      "domains": {
+        "quality": 1
+      },
+      "list": [
+        {
+          "number": 951,
+          "title": "docs(readme): re-export the four older previews in the Viewer export style",
+          "release": "v3.2.0",
+          "domain": "quality",
+          "date": "2026-10-16"
+        }
+      ]
+    },
+    {
+      "no": 89,
+      "slug": "zyc2022",
+      "id": "U_kgDOBiumxg",
+      "login": "zyc2022",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.2.0",
+      "firstMerged": "2026-10-17",
+      "domains": {
+        "docs": 1
+      },
+      "list": [
+        {
+          "number": 475,
+          "title": "docs: add PowerShell browser test instructions",
+          "release": "v3.2.0",
+          "domain": "docs",
+          "date": "2026-10-17"
+        }
+      ]
+    },
+    {
+      "no": 90,
+      "slug": "cheesemiao0520",
+      "id": "U_kgDOCVOPHw",
+      "login": "CheeseMiao0520",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.3.0",
+      "firstMerged": "2026-10-25",
+      "domains": {
+        "analysis": 1
+      },
+      "list": [
+        {
+          "number": 1075,
+          "title": "feat(code-analysis): add Java support",
+          "release": "v3.3.0",
+          "domain": "analysis",
+          "date": "2026-10-25"
+        }
+      ]
+    },
+    {
+      "no": 91,
+      "slug": "brick-banzhuan",
+      "id": "U_kgDOCDm93w",
+      "login": "brick-banzhuan",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.3.0",
+      "firstMerged": "2026-10-25",
+      "domains": {
+        "renderers": 1
+      },
+      "list": [
+        {
+          "number": 281,
+          "title": "feat: cross-diagram drilldown navigation (href / drilldowns / parentHref)",
+          "release": "v3.3.0",
+          "domain": "renderers",
+          "date": "2026-10-25"
+        }
+      ]
+    },
+    {
+      "no": 92,
+      "slug": "cilladev",
+      "id": "MDQ6VXNlcjU2MzAyNDc3",
+      "login": "cilladev",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.3.0",
+      "firstMerged": "2026-10-25",
+      "domains": {
+        "renderers": 1
+      },
+      "list": [
+        {
+          "number": 398,
+          "title": "feat(viewer): authored node explanations in the semantic passport",
+          "release": "v3.3.0",
+          "domain": "renderers",
+          "date": "2026-10-25"
+        }
+      ]
+    },
+    {
+      "no": 93,
+      "slug": "hemv-857",
+      "id": "U_kgDODQKVrQ",
+      "login": "hemv-857",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.3.0",
+      "firstMerged": "2026-10-25",
+      "domains": {
+        "integrations": 1
+      },
+      "list": [
+        {
+          "number": 986,
+          "title": "feat(site): add class, tree, timeline, and waterfall promoted-type recipes",
+          "release": "v3.3.0",
+          "domain": "integrations",
+          "date": "2026-10-25"
+        }
+      ]
+    },
+    {
+      "no": 94,
+      "slug": "phanhau3008-art",
+      "id": "U_kgDOEele9g",
+      "login": "phanhau3008-art",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.3.0",
+      "firstMerged": "2026-10-25",
+      "domains": {
+        "docs": 1
+      },
+      "list": [
+        {
+          "number": 450,
+          "title": "feat(examples): add AI agent n8n architecture demo",
+          "release": "v3.3.0",
+          "domain": "docs",
+          "date": "2026-10-25"
+        }
+      ]
+    },
+    {
+      "no": 95,
+      "slug": "psl75011",
+      "id": "U_kgDOD1H55A",
+      "login": "psl75011",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.3.0",
+      "firstMerged": "2026-10-25",
+      "domains": {
+        "quality": 1
+      },
+      "list": [
+        {
+          "number": 729,
+          "title": "feat(i18n): complete the French example catalog",
+          "release": "v3.3.0",
+          "domain": "quality",
+          "date": "2026-10-25"
+        }
+      ]
+    },
+    {
+      "no": 96,
+      "slug": "techaboo",
+      "id": "MDQ6VXNlcjU4NDkwMjEx",
+      "login": "techaboo",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.3.0",
+      "firstMerged": "2026-10-25",
+      "domains": {
+        "integrations": 1
+      },
+      "list": [
+        {
+          "number": 465,
+          "title": "test(windows): use Git-compatible null configuration in evidence fixtures",
+          "release": "v3.3.0",
+          "domain": "integrations",
+          "date": "2026-10-25"
+        }
+      ]
+    },
+    {
+      "no": 97,
+      "slug": "hachi-008",
+      "id": "MDQ6VXNlcjUyNDQxNjk3",
+      "login": "hachi-008",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.3.0",
+      "firstMerged": "2026-10-27",
+      "domains": {
+        "viewer": 1
+      },
+      "list": [
+        {
+          "number": 1042,
+          "title": "fix(viewer): give default relationship labels readable light ink",
+          "release": "v3.3.0",
+          "domain": "viewer",
+          "date": "2026-10-27"
+        }
+      ]
+    },
+    {
+      "no": 98,
+      "slug": "moonhyeseong",
+      "id": "MDQ6VXNlcjczNjA1ODIy",
+      "login": "Moonhyeseong",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.3.0",
+      "firstMerged": "2026-10-28",
+      "domains": {
+        "quality": 1
+      },
+      "list": [
+        {
+          "number": 1131,
+          "title": "fix(check): flush the explainer receipt before exiting so a piped stdout is not truncated",
+          "release": "v3.3.0",
+          "domain": "quality",
+          "date": "2026-10-28"
+        }
+      ]
+    },
+    {
+      "no": 99,
+      "slug": "vedantb7",
+      "id": "U_kgDOCrvlSA",
+      "login": "vedantb7",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.3.0",
+      "firstMerged": "2026-10-28",
+      "domains": {
+        "viewer": 1
+      },
+      "list": [
+        {
+          "number": 1117,
+          "title": "fix: hide classic grid in SVG exports",
+          "release": "v3.3.0",
+          "domain": "viewer",
+          "date": "2026-10-28"
+        }
+      ]
+    },
+    {
+      "no": 100,
+      "slug": "blueboxc",
+      "id": "U_kgDOC6-Jcw",
+      "login": "BlueboxC",
+      "prs": 5,
+      "releases": 1,
+      "since": "v3.3.0",
+      "firstMerged": "2026-10-29",
+      "domains": {
+        "renderers": 3,
+        "docs": 1,
+        "viewer": 1
+      },
+      "list": [
+        {
+          "number": 1147,
+          "title": "fix(evidence): use plain GitHub Markdown line links",
+          "release": "v3.3.0",
+          "domain": "renderers",
+          "date": "2026-11-20"
+        },
+        {
+          "number": 1148,
+          "title": "fix(evidence): reject non-commit revision objects",
+          "release": "v3.3.0",
+          "domain": "renderers",
+          "date": "2026-11-20"
+        },
+        {
+          "number": 1245,
+          "title": "fix(windows): preserve verified sandbox ancestor identities",
+          "release": "v3.3.0",
+          "domain": "renderers",
+          "date": "2026-11-19"
+        },
+        {
+          "number": 1151,
+          "title": "fix(reader): recover compact Sequence fit after header reflow",
+          "release": "v3.3.0",
+          "domain": "viewer",
+          "date": "2026-11-10"
+        },
+        {
+          "number": 1150,
+          "title": "fix(ci): refresh stale Checkout and README proof artifacts",
+          "release": "v3.3.0",
+          "domain": "docs",
+          "date": "2026-10-29"
+        }
+      ]
+    },
+    {
+      "no": 101,
+      "slug": "testikun",
+      "id": "U_kgDOExohAA",
+      "login": "testikun",
+      "prs": 10,
+      "releases": 1,
+      "since": "v3.3.0",
+      "firstMerged": "2026-11-10",
+      "domains": {
+        "analysis": 10
+      },
+      "list": [
+        {
+          "number": 1472,
+          "title": "fix(code-analysis): preserve reports across failed publication",
+          "release": "next",
+          "domain": "analysis",
+          "date": "2026-11-25"
+        },
+        {
+          "number": 1397,
+          "title": "feat(code-analysis): migrate Python analysis to a Pyright-derived source slice",
+          "release": "v3.3.0",
+          "domain": "analysis",
+          "date": "2026-11-19"
+        },
+        {
+          "number": 1384,
+          "title": "feat(code-analysis): add bounded C/C++ analysis with fmt cpptools evidence",
+          "release": "v3.3.0",
+          "domain": "analysis",
+          "date": "2026-11-19"
+        },
+        {
+          "number": 1378,
+          "title": "feat(code-analysis): add opt-in JDK source bindings for Java calls",
+          "release": "v3.3.0",
+          "domain": "analysis",
+          "date": "2026-11-19"
+        },
+        {
+          "number": 1383,
+          "title": "fix(code-analysis): align Rust receiver evidence with rust-analyzer semantics",
+          "release": "v3.3.0",
+          "domain": "analysis",
+          "date": "2026-11-19"
+        },
+        {
+          "number": 1332,
+          "title": "feat(code-analysis): import external diagnostics with evidence and review",
+          "release": "v3.3.0",
+          "domain": "analysis",
+          "date": "2026-11-12"
+        },
+        {
+          "number": 1331,
+          "title": "perf(code-analysis): use typed arrays for Tarjan and index cycle evidence",
+          "release": "v3.3.0",
+          "domain": "analysis",
+          "date": "2026-11-12"
+        },
+        {
+          "number": 1320,
+          "title": "fix(code-analysis): bound BOM verification and track Go build scope",
+          "release": "v3.3.0",
+          "domain": "analysis",
+          "date": "2026-11-11"
+        },
+        {
+          "number": 1326,
+          "title": "perf(code-analysis): batch source-change Git diffs",
+          "release": "v3.3.0",
+          "domain": "analysis",
+          "date": "2026-11-11"
+        },
+        {
+          "number": 1308,
+          "title": "feat(code-analysis): add jscpd C6 with highlighted source evidence",
+          "release": "v3.3.0",
+          "domain": "analysis",
+          "date": "2026-11-10"
+        }
+      ]
+    },
+    {
+      "no": 102,
+      "slug": "ggauravj05",
+      "id": "U_kgDOCoooDw",
+      "login": "GgauravJ05",
+      "prs": 1,
+      "releases": 1,
+      "since": "v3.3.0",
+      "firstMerged": "2026-11-19",
+      "domains": {
+        "docs": 1
+      },
+      "list": [
+        {
+          "number": 1183,
+          "title": "docs: repair Round 34 relationship test links",
+          "release": "v3.3.0",
+          "domain": "docs",
+          "date": "2026-11-19"
+        }
+      ]
+    }
+  ]
+}

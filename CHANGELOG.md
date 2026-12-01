@@ -4,7 +4,87 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 ## [Unreleased]
 
-> Development identity: `v3.3.1-dev.1`. Not a stable release.
+## [Unreleased]
+
+> Development identity: `v3.3.5-dev.1`. Not a stable release.
+
+## [3.3.4] — 2026-12-01
+
+### Changed
+
+- **Explainer defaults to lightweight `offer` mode (#1549).** The agent answers in text first and may offer an offline, shareable Archify Explainer at most once per conversation for eligible complex, structured answers. Explicit requests generate the page directly. Use `[archify explainer: proactive]` to generate pages automatically for eligible complex answers and `[archify explainer: on-demand]` to silence offers. `[archify explainer: always-on]` remains opt-in.
+- **Contributor card replies on `dev` and `main` (#1547, #1548).** External PRs merged into either branch receive a thank-you card linking to the contributor's bilingual interactive card at `archify.si/c/<slug>` or to `archify.si/contributors` for newcomers. The workflow skips automatic owner PRs.
+
+### Release follow-up
+
+- `docs/skill-updates/archify/stable.json` remains on `v3.3.3` until the `v3.3.4` GitHub Release asset is published and verified.
+
+## [3.3.3] — 2026-11-30
+
+### Added
+
+- **Validation verdict and layout in one run (#1420, #1469).** `validate <type> <input.json> --json --with-layout` adds a `layout` report to the passing JSON verdict for all ten native diagram types. Failed validations keep the ordinary failure receipt. Thanks to [@HengYangDS](https://github.com/HengYangDS).
+- **Atlas import evidence and source availability (#1421).** Inspect directed imports between files and see whether their source is available.
+
+### Changed
+
+- **Website and search (#1497, #1498, #1503–#1505, #1515–#1518, #1528, #1529, #1536, #1538–#1540).** Refresh the site and localized READMEs, redesign contributor cards with shareable links, refine search metadata and comparison pages, and add English Infistar sponsor banners.
+
+### Fixed
+
+- **Workflow lane-title clearance (#1404, #1526).** Keep inward-facing ports clear of lane titles while preserving authored positions.
+- **Sequence WebM export (#1481, #1514).** Preserve participant pulses during export and refresh the gallery and showcase proof.
+- **Code Analysis output publication (#1471, #1472, #1506).** Recover interrupted output publication and preserve existing output lock paths on Windows.
+- **Code Analysis review and verification (#1483, #1484).** Keep pinned reviews conservative when offline evidence is incomplete and retain the prior baseline during safe task verification.
+- **Desktop re-analysis (#1452).** Restore the analysis context when refreshing a repository.
+- **Lifecycle legend (#1494).** Retain an explicitly visible final legend key.
+- **Skill test fixtures (#1485).** Isolate copied Skill fixtures from repository package metadata.
+
+### Release follow-up
+
+- `docs/skill-updates/archify/stable.json` intentionally remains on `v3.3.2` until the `v3.3.3` GitHub Release asset is published and verified.
+- `archify-dsh` remains on `1.2.0` until the next DSH bundle cycle.
+
+## [3.3.2] — 2026-11-25
+
+### Added
+
+- **In-page update notice (#1489).** Delivered diagrams show a cached update reminder in the Viewer header when there is room. Narrow or crowded diagrams and Explainers show it in the footer. The dismissible notice includes a one-click copy button for a localized Agent update prompt and a link to the official release notes. It works offline and stays out of embeds, print, and exports.
+- **Offline PR architecture drift review (#1443).** Use `--base` and `--head` to review pinned local commits against an authored architecture and inspect newly observed dependencies without contacting the PR host.
+
+### Changed
+
+- **Default install includes `archify-pr` (#1488).** The canonical install from `archify.si` installs both Skills. The companion offers diagrams for material PR diffs. Set `[archify pr: on-demand]` to disable offers.
+- **PR change diagrams (#1490, #1491).** Use lighter visual weights, aligned arrowheads, in-corner badges, and larger notes. Color highlights changed elements, and dotted outlines and lines identify removals.
+- **Website, search, and READMEs (#1477, #1478, #1480).** Refresh the website and localized READMEs, improve search metadata and indexing, and update the product and installation guidance.
+- **Release checklist (#1479).** Add an optional release video step.
+
+### Fixed
+
+- **Update reminders on slow networks (#1486, #1487).** Delivery waits up to about one second. A slow response can still refresh the cache in the background for the next delivery, while a previously found update remains available.
+- **Sequence WebM export (#1444).** Preserve Live playback order for message handoffs and participant pulses, and fit the complete sequence into the requested export.
+- **Story timeline seeking (#1439).** Keep the playback timeline usable on narrow screens.
+
+### Release follow-up
+
+- `docs/skill-updates/archify/stable.json` intentionally remains on `v3.3.1` until the `v3.3.2` GitHub Release asset is published and verified.
+- `archify-dsh` remains on `1.2.0` until the next DSH bundle cycle.
+
+## [3.3.1] — 2026-11-24
+
+### Changed
+- **Automatic Architecture layout, label ownership, and visual polish (#1473).**
+  - Inferred vertical columns (`layout.mode: "auto"`, up to 24 unpinned cards) harmonize card widths to flush left/right edges with comfortable sublabel breathing room.
+  - Unframed 1-bridge lateral pendant subtrees compact and lift into open vertical space alongside the main spine instead of trailing in lower corners.
+  - Multi-step vertical spines keep relationship labels on the cleaner side, reciprocal horizontal shafts place labels on their outer sides instead of between parallel lines, and parallel/vertical chain corridors reserve space for relationship labels.
+  - Dense unpinned graphs (9–12 cards) and framed topologies reduce avoidable crossings, fan-out hubs balance across recipients, shortcuts straighten past clear corridors, and blocked sink slots compact cleanly.
+  - Classic and Signal-Flow cards use `10px` corner radii, softened Classic light-mode semantic fills and strokes, borderless `6px` pill masks on edge labels, and unified `--arrow-security` / `--arrow-dashed` palette variables across strokes, markers, and labels.
+- **Explainer repeated-file deduplication (#1426, #1470).** Store each cited source file once per Explainer page rather than repeating identical file payloads across multiple citations.
+- **DeepSeek Harness 1.2.0 alignment (#1464, #1466, #1467).** Recorded and synchronized published `archify-dsh` `1.2.0` (bundling Archify `3.3.0` for DSH `0.2.2-rc.5`).
+
+### Release follow-up
+- The stable update manifest (`docs/skill-updates/archify/stable.json`) remains on `v3.3.0` until the `v3.3.1` GitHub Release is published and its `archify.zip` digest is verified.
+- The separately versioned DSH plugin (`integrations/deepseek-harness/release.json`, currently `1.2.0`) is explicitly deferred and remains on `1.2.0` until the next DSH bundle cycle.
 
 ### Added
 - **Bundled Brazilian Portuguese Viewer catalog.** Set `meta.locale: "pt-BR"` to localize all 542 Viewer messages without `meta.translations`. Authored diagram content stays unchanged.

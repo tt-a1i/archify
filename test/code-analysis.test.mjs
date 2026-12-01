@@ -3,10 +3,17 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+import { createTranslator, messagesFor } from '../archify/modules/code-analysis/overlay/i18n.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'archify');
 const cli = path.join(root, 'bin/archify.mjs');
 const moduleRoot = path.join(root, 'modules/code-analysis');
 const run = args => spawnSync(process.execPath, [cli, 'code-analysis', ...args], { encoding: 'utf8' });
+test('verification and re-analysis messages have Chinese translations', () => {
+  const translate = createTranslator(messagesFor('zh-CN'));
+  assert.equal(translate('Task JSON from the previous run'), '上一轮导出的任务 JSON');
+  assert.equal(translate('The task does not match the previous analysis.'), '任务与上一轮分析不匹配。');
+  assert.equal(translate('This selection is no longer available in the latest analysis.'), '最新分析中已无此选中项。');
+});
 test('Code Analysis exposes the workbench, checks, task and verification commands through the Archify CLI', () => {
   const publicHelp = spawnSync(process.execPath, [cli, '--help'], { encoding: 'utf8' });
   assert.equal(publicHelp.status, 0);
@@ -18,6 +25,12 @@ test('Code Analysis exposes the workbench, checks, task and verification command
   const help = run(['serve', '--help']);
   assert.equal(help.status, 0, help.stderr);
   assert.match(help.stdout, /archify code-analysis serve/);
+  for (const output of [prepareHelp.stdout, help.stdout]) {
+    assert.match(output, /--base <commit> --head <commit>/);
+  }
+  for (const synopsis of publicHelp.stdout.split('\n').filter(line => /archify (?:start|code-analysis (?:prepare|serve)) <repo-root>/.test(line))) {
+    assert.match(synopsis, /--base <commit> --head <commit>/);
+  }
   const checkHelp = run(['check', '--help']);
   assert.equal(checkHelp.status, 0, checkHelp.stderr);
   assert.match(checkHelp.stdout, /archify code-analysis check <repo-root>/);

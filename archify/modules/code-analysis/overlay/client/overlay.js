@@ -109,7 +109,9 @@
     if (restoreButton) restoreButton.focus({ preventScroll: true });
     else if (window.innerWidth <= 1000 && diagramContainer) diagramContainer.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   });
+  var readerView;
   function readerPage(name) {
+    readerView = name;
     reader.hidden = false;
     reader.querySelector('.reader-path').textContent = tr("Analysis / ") + name;
     setReaderCollapsed(false);
@@ -150,14 +152,14 @@
   overview.id = 'bauify-overview'; overview.hidden = true; overview.setAttribute('aria-label', tr("Code analysis overview"));
   reader.appendChild(overview);
   var findingById = {}; (data.findings || []).forEach(function (f) { findingById[f.id] = f; });
-  var overviewMode = 'summary', listScroll = 0, findingReturn = null;
+  var overviewMode = 'summary', listScroll = 0, findingReturn = null, reading = { kind: 'overview' };
   var filters = { source: 'all', category: 'all', severity: 'all', status: 'open', search: '', unverified: false, page: 0 };
   var filterKey = 'archify-findings:' + (data.repository.root || '') + ':' + location.pathname;
   try { var restored = JSON.parse(sessionStorage.getItem(filterKey)); if (restored) Object.keys(filters).forEach(function (key) { if (typeof restored[key] === typeof filters[key]) filters[key] = restored[key]; }); } catch (error) { /* Storage is optional for offline reports. */ }
   var entryById = {}; ((data.overview && data.overview.findings) || []).forEach(function (e) { entryById[e.id] = e; });
   var moduleInfo = {};
   data.components.forEach(function (c) { c.modules.forEach(function (m) { moduleInfo[m.id] = m; }); });
-  (data.unmapped || []).forEach(function (m) { if (!moduleInfo[m.id]) moduleInfo[m.id] = { id: m.id, label: m.label, path: m.label, files: m.files, loc: m.loc, fanIn: m.fanIn, fanOut: m.fanOut, fileList: m.fileList || [] }; });
+  (data.unmapped || []).forEach(function (m) { if (!moduleInfo[m.id]) moduleInfo[m.id] = { id: m.id, label: m.label, path: m.path ?? m.label, files: m.files, loc: m.loc, fanIn: m.fanIn, fanOut: m.fanOut, fileList: m.fileList || [] }; });
   var detail = document.createElement('section');
   detail.id = 'bauify-detail'; detail.hidden = true; detail.setAttribute('aria-label', tr("Bauify finding details"));
   reader.appendChild(detail);
@@ -297,6 +299,8 @@
     return camera.centerAt(x, y, { scale: camera.state ? camera.state().scale : 1, instant: true });
   }
   function showOverview() {
+    findingReturn = null;
+    reading = { kind: 'overview' };
     overviewMode = 'summary'; clearPick();
     readerPage(tr("Overview"));
     root.removeAttribute('data-bauify-source');
@@ -358,6 +362,8 @@
     return findings.length ? findings.map(findingWhat).join('；') : tr(indicator.value);
   }
   function show(id) {
+    findingReturn = null;
+    reading = { kind: 'component', id: id };
     readerPage(tr("Component"));
     root.removeAttribute('data-bauify-source');
     var c = byId[id]; if (!c) return;
@@ -484,7 +490,8 @@
     return (compact ? '' : nextStepHtml(f)) + '<div class="finding ' + esc(f.severity) + '">' + ev + ("<details class=\"technical\">" + "<summary>" + tr("Rule details and alternatives") + "</summary>" + "<b>") + esc(f.code) + '</b> · ' + esc(tr(f.severity)) + (f.id ? ' · ' + esc(f.id) : '') + '<p>' + esc(f.message) + '</p>' + fixes + '</details></div>';
   }
   // Source excerpt for one file:line, from the windows embedded at overlay time.
-  function showCode(file, line, why, tone, full, rangeStart, rangeEnd, match, snapshot, sourcePair, returnFocus) {
+  function showCode(file, line, why, tone, full, rangeStart, rangeEnd, match, snapshot, sourcePair, returnFocus, returnPage) {
+    var sourceParent = returnPage || (sourcePair ? tr("Files") : readerView || tr("Component"));
     readerPage(tr("Source"));
     function captured(sources, sourceFile) {
       return sourceFile && Object.hasOwn(sources || {}, sourceFile) ? sources[sourceFile] : null;
@@ -493,14 +500,13 @@
     var before = pr && (sourcePair ? sourcePair.base : file), after = sourcePair ? sourcePair.head : file;
     var snip = snapshot === 'base' ? captured(pr && pr.beforeSources, file) : captured(data.snippets, file);
     line = Number.isInteger(line) && line > 0 ? line : null;
-    var sourceParent = sourcePair ? tr("Files") : detail.hidden ? tr("Component") : tr("Problem");
     var h = ("<div class=\"grip\">" + "<button class=\"close\" aria-label=\"" + tr("Close") + "\">" + "×" + "</button>" + "<button type=\"button\" class=\"source-back back\">" + "← ") + sourceParent + ("</button>" + "<div class=\"k\">" + tr("Source · ")) + (line ? tr("line ") + line : (full ? tr("full file") : tr("file preview")) + tr(" · no specific finding line")) + '</div><h3>' + esc(file) + '</h3></div>';
     if (pr) h += '<div class="pr-source-sides">' +
       '<button type="button" data-pr-side="base" aria-pressed="' + (snapshot === 'base') + '"' +
-      (!captured(pr.beforeSources, before) ? ' disabled' : '') + '>' + esc(tr('Merge-base')) + ' ' + esc(pr.baseSHA.slice(0, 8)) + '</button>' +
+      (!captured(pr.beforeSources, before) ? ' disabled' : '') + '>' + esc(tr(pr.local ? 'Pinned base' : 'Merge-base')) + ' ' + esc(pr.baseSHA.slice(0, 8)) + '</button>' +
       '<button type="button" data-pr-side="head" aria-pressed="' + (snapshot !== 'base') + '"' +
-      (!captured(data.snippets, after) ? ' disabled' : '') + '>' + esc(tr('PR head')) + ' ' + esc(pr.headSHA.slice(0, 8)) + '</button>' +
-      '<span>' + esc(tr(snapshot === 'base' ? 'Showing merge-base source' : 'Showing PR head source')) + '</span>' +
+      (!captured(data.snippets, after) ? ' disabled' : '') + '>' + esc(tr(pr.local ? 'Pinned head' : 'PR head')) + ' ' + esc(pr.headSHA.slice(0, 8)) + '</button>' +
+      '<span>' + esc(tr(pr.local ? (snapshot === 'base' ? 'Showing pinned base source' : 'Showing pinned head source') : (snapshot === 'base' ? 'Showing merge-base source' : 'Showing PR head source'))) + '</span>' +
       (sourcePair ? '<code class="pr-source-pin">' + esc(snapshot === 'base' ? pr.baseSHA : pr.headSHA) + '</code>' : '') + '</div>';
     if (why) h += '<div class="why">' + esc(why) + '</div>';
     if (!snip) {
@@ -510,7 +516,7 @@
       var added = new Set(changes ? changes.added : []), modified = new Set(changes ? changes.modified : []);
       var deleted = new Map((changes ? changes.deleted : []).map(function (item) { return [item.after, item.count]; }));
       if (changes && changes.status !== 'unavailable') {
-        h += '<div class="diff-legend">' + (data.pullRequest ? esc(tr('Captured PR changes vs merge-base {sha}', { sha: data.pullRequest.baseSHA.slice(0,8) })) : tr('Captured changes vs base commit ') + esc((data.repository && data.repository.baseRevision || '').slice(0,7)) + tr(' (staged + unstaged)'));
+        h += '<div class="diff-legend">' + (data.pullRequest ? esc(tr(data.pullRequest.local ? 'Captured changes vs pinned base {sha}' : 'Captured PR changes vs merge-base {sha}', { sha: data.pullRequest.baseSHA.slice(0,8) })) : tr('Captured changes vs base commit ') + esc((data.repository && data.repository.baseRevision || '').slice(0,7)) + tr(' (staged + unstaged)'));
         if (changes.status === 'unchanged') h += tr(" · No changes");
         else h += (" · " + "<span class=\"added\">" + tr("+ Added") + "</span>" + " · " + "<span class=\"modified\">" + tr("~ Modified") + "</span>" + " · " + "<span class=\"deleted\">" + tr("− Deleted") + "</span>");
         if (changes.status === 'added') h += tr(" · New file");
@@ -540,12 +546,12 @@
     if (pr) codePane.querySelectorAll('[data-pr-side]').forEach(function (button) {
       button.addEventListener('click', function () {
         var target = button.dataset.prSide;
-        showCode(target === 'base' ? before : after, null, why, tone, full, null, null, null, target, sourcePair, returnFocus);
+        showCode(target === 'base' ? before : after, null, why, tone, full, null, null, null, target, sourcePair, returnFocus, sourceParent);
         if (sourcePair) codePane.querySelector('[data-pr-side="' + target + '"]').focus();
       });
     });
     var sourceToggle = codePane.querySelector('.source-toggle');
-    if (sourceToggle) sourceToggle.addEventListener('click', function () { showCode(file, line, why, tone, !full, rangeStart, rangeEnd, match, snapshot, sourcePair, returnFocus); });
+    if (sourceToggle) sourceToggle.addEventListener('click', function () { showCode(file, line, why, tone, !full, rangeStart, rangeEnd, match, snapshot, sourcePair, returnFocus, sourceParent); });
     var backToSourceParent = function () {
       codePane.hidden = true;
       document.documentElement.removeAttribute('data-bauify-source');
@@ -557,17 +563,18 @@
     };
     codePane.querySelector('.close').addEventListener('click', backToSourceParent);
     codePane.querySelector('.source-back').addEventListener('click', backToSourceParent);
-    codePane.onkeydown = sourcePair ? function (event) {
+    codePane.onkeydown = sourcePair || returnFocus ? function (event) {
       if (event.key !== 'Escape') return;
       event.preventDefault();
       event.stopPropagation();
       backToSourceParent();
     } : null;
-    if (sourcePair) codePane.querySelector('.source-back').focus();
+    if (sourcePair || returnFocus) codePane.querySelector('.source-back').focus();
     var hit = codePane.querySelector('.ln.hit');
     if (hit) codePane.scrollTop = Math.max(0, hit.offsetTop - codePane.offsetTop - codePane.clientHeight / 2);
   }
   function showDetail(c, key) {
+    reading = { kind: 'indicator', id: c.id, key: key };
     readerPage(tr("Problem"));
     root.removeAttribute('data-bauify-source');
     panel.hidden = true;
@@ -582,11 +589,11 @@
     if (!externalGroup) h += ("<details class=\"relationship\">" + "<summary>" + tr("Relationships and metrics") + "</summary>") + diagram(c, key, fl) + '</details>';
     h += ("<div class=\"k\">" + tr("Findings · ")) + fl.length + '</div>';
     if (!fl.length) h += '<div class="ev">' + (key === 'instability' ? tr("Instability measures dependency direction: out / (in + out). 0 = no outgoing dependencies, 1 = no incoming dependents. It is not a failure probability or a quality verdict.") : tr("No finding for this indicator; this is not a safety guarantee.")) + '</div>';
-    fl.forEach(function (f) { h += f.external ? findingListRow(f) : quickHandoff(f) + evidencePreview(f) + findingCard(f) + taskHtml(f); });
+    fl.forEach(function (f) { h += '<div data-evidence-owner="' + esc(f.id) + '">' + (f.external ? findingListRow(f) : quickHandoff(f) + evidencePreview(f) + findingCard(f) + taskHtml(f)) + '</div>'; });
     detail.innerHTML = h;
     detail.hidden = false;
     codePane.hidden = true;
-    var backToComponent = function () { readerPage(tr("Component")); detail.hidden = true; codePane.hidden = true; panel.hidden = false; panel.querySelectorAll('.ind.active').forEach(function (x) { x.classList.remove('active'); }); };
+    var backToComponent = function () { reading = { kind: 'component', id: c.id }; readerPage(tr("Component")); detail.hidden = true; codePane.hidden = true; panel.hidden = false; panel.querySelectorAll('.ind.active').forEach(function (x) { x.classList.remove('active'); }); };
     detail.querySelector('.close').addEventListener('click', backToComponent);
     detail.querySelector('.back').addEventListener('click', backToComponent);
     wireRefs();
@@ -598,7 +605,7 @@
       el.addEventListener('click', function () {
         detail.querySelectorAll('.ref.active').forEach(function (x) { x.classList.remove('active'); }); el.classList.add('active');
         var match = el.getAttribute('data-match');
-        showCode(el.getAttribute('data-file'), parseInt(el.getAttribute('data-line'), 10), el.getAttribute('data-why'), el.getAttribute('data-tone'), false, Number(el.getAttribute('data-range-start')), Number(el.getAttribute('data-range-end')), match ? JSON.parse(match) : null);
+        showCode(el.getAttribute('data-file'), parseInt(el.getAttribute('data-line'), 10), el.getAttribute('data-why'), el.getAttribute('data-tone'), false, Number(el.getAttribute('data-range-start')), Number(el.getAttribute('data-range-end')), match ? JSON.parse(match) : null, null, null, function () { el.focus({ preventScroll: true }); });
       });
     });
   }
@@ -696,6 +703,8 @@
       (review.status === 'accepted' ? ("<span class=\"finding-row-state\">" + tr("Accepted")) + (f.severity === 'error' ? tr(" · still present") : '') + '</span>' : review.status === 'accepted-changed' ? ("<span class=\"finding-row-state attention\">" + tr("Accepted evidence changed · review again") + "</span>") : external && external.binding !== 'verified' ? ("<span class=\"finding-row-state attention\">" + tr("Report binding: ")) + esc(bindingLabel(external.binding).toLowerCase()) + '</span>' : '') + '</button>';
   }
   function showFindings(source) {
+    findingReturn = null;
+    reading = { kind: 'findings' };
     if (typeof source === 'string') { filters.source = source; filters.category = 'all'; filters.severity = 'all'; filters.status = 'open'; filters.unverified = false; filters.search = ''; filters.page = 0; listScroll = 0; }
     overviewMode = 'findings'; clearPick(); readerPage(tr("Findings")); root.removeAttribute('data-bauify-source');
     panel.hidden = detail.hidden = codePane.hidden = true; overview.hidden = false; setFocus([]);
@@ -703,6 +712,7 @@
   }
   function renderFindingList() {
     var sources = externalSources(), dimensions = [...new Set(data.findings.map(function (f) { return f.dimension; }))].sort();
+    if (!sources.length) filters.unverified = false;
     var option = function (value, label) { return '<option value="' + esc(value) + '">' + esc(label) + '</option>'; };
     overview.innerHTML = ("<button type=\"button\" class=\"back findings-back\">" + tr("← Overview") + "</button>" + "<div class=\"findings-heading\">" + "<h3>" + tr("Findings") + "</h3>") + (sources.length ? ("<button type=\"button\" class=\"text-action view-sources\">" + tr("Sources · ")) + sources.length + '</button>' : '') + '</div>' +
       ("<label class=\"sr-only\" for=\"finding-search\">" + tr("Search findings") + "</label>" + "<input id=\"finding-search\" class=\"finding-search\" type=\"search\" placeholder=\"" + tr("Search rule, message or file…") + "\" value=\"") + esc(filters.search) + '">' +
@@ -742,6 +752,8 @@
     pagination.querySelectorAll('button').forEach(function (button) { button.addEventListener('click', function () { filters.page += Number(button.getAttribute('data-page')); renderFindingRows(); overview.scrollTop = 0; }); });
   }
   function showSources() {
+    findingReturn = null;
+    reading = { kind: 'sources' };
     var parent = overviewMode; overviewMode = 'sources'; readerPage(tr("Sources")); root.removeAttribute('data-bauify-source');
     panel.hidden = detail.hidden = codePane.hidden = true; overview.hidden = false; setFocus([]);
     overview.innerHTML = '<button type="button" class="back sources-back">← ' + (parent === 'findings' ? tr("Findings") : tr("Overview")) + ("</button>" + "<h3>" + tr("Sources & coverage") + "</h3>" + "<p class=\"ev\">" + tr("Report import, source binding and scan scope are separate facts.") + "</p>") + externalSources().map(function (source) {
@@ -803,7 +815,7 @@
       var gone = c.notDetected || c.fixed || [];
       var comparable = c.comparable === true;
       var title = comparable ? gone.length || c.new.length ? tr('{gone} no longer detected · {added} new', { gone: gone.length, added: c.new.length }) : tr('No detected changes') : tr('Not directly comparable');
-      h += '<section class="comparison-banner ' + (comparable && !c.new.length && gone.length ? 'positive' : '') + '" role="status" aria-live="polite"><span>' + esc(tr(data.pullRequest ? 'Compared with PR merge-base' : 'Compared with previous analysis')) + '</span><b>' + esc(title) + '</b>';
+      h += '<section class="comparison-banner ' + (comparable && !c.new.length && gone.length ? 'positive' : '') + '" role="status" aria-live="polite"><span>' + esc(tr(data.pullRequest ? (data.pullRequest.local ? 'Compared with pinned base' : 'Compared with PR merge-base') : 'Compared with previous analysis')) + '</span><b>' + esc(title) + '</b>';
       if (c.evidenceChanged.length) h += '<span>' + esc(tr('{changed} with changed evidence', { changed: c.evidenceChanged.length })) + '</span>';
       h += '<p>' + esc(comparable ? tr('No longer detected does not prove a fix; verify source changes and project tests.') : c.comparable === false ? tr('Configuration, grouping, model or coverage changed. Missing findings do not establish a fix.') : tr('Comparison context is unavailable. Missing findings do not establish a fix.')) + '</p>';
       if(data.pullRequest) h += '<p>' + esc(tr('This compares rule reports. Changed evidence is not a finding of increased risk; PR-attributed effects are below.')) + '</p>';
@@ -818,13 +830,33 @@
     }
     return h;
   }
+  function componentRelations(drift) {
+    if (!drift) return '';
+    var labels = new Map(drift.components.map(function (component) { return [component.id, component.label]; }));
+    var h = '<section class="pr-assessment pr-component-drift"><header><h5>' + esc(tr('Architecture diagram relations')) + '</h5></header>';
+    if (!drift.edges.length) h += '<p class="pr-assessment-scope">' + esc(tr('No changed component relations recorded.')) + '</p>';
+    drift.edges.forEach(function (edge, index) {
+      h += '<details class="pr-component-relation"><summary>' + esc(labels.get(edge.from) + ' → ' +
+        labels.get(edge.to)) + ' · ' + esc(edge.label) + '</summary>';
+      h += '<button type="button" data-review-relation="' + index + '">' + esc(tr('Highlight components')) + '</button> ';
+      ['base', 'head'].forEach(function (side) {
+        edge[side].forEach(function (loc, locIndex) {
+          var label = tr(side === 'base' ? 'Pinned base' : 'Pinned head') + ' · ' + loc.path + ':' + loc.line;
+          h += '<button type="button" class="ref" data-review-location="' + [index, side, locIndex].join(':') + '">' + esc(label) + '</button> ';
+        });
+      });
+      if (edge.reasons.length) h += '<p class="pr-assessment-scope">' + esc(edge.reasons.map(function (reason) { return tr(reason); }).join(' · ')) + '</p>';
+      h += '</details>';
+    });
+    return h + '</section>';
+  }
   function prReviewPriorities() {
     var impact = data.pullRequest.impact;
     var sections = [
       { key: 'architecture', title: 'Architecture assessment', scope: 'Changed dependencies and existing users reached from the changed code.' },
       { key: 'complexity', title: 'Complexity assessment', scope: 'Before/after function measurements and changed source; text changes alone do not prove behavior changes.' }
     ];
-    var h = '<div class="pr-review">';
+    var h = '<div class="pr-review">' + componentRelations(data.pullRequest.componentDrift);
     sections.forEach(function(section) {
       var list = impact ? impact.records.filter(function(r) { return r.category===section.key; }) : [];
       var count = impact ? impact.categories[section.key].total : 0;
@@ -860,11 +892,11 @@
     if(record.kind!=='known-users'&&record.callers&&record.callers.coverage!=='available') h+='<p class="pr-assessment-scope">'+esc(tr('Callsite coverage unavailable'))+'</p>';
     var primary=record.locations.findIndex(function(loc){return loc.side==='head';});if(primary<0)primary=0;
     var at=record.locations[primary];
-    if(at)h+='<button type="button" class="text-action pr-impact-path" data-impact-location="'+index+':'+primary+'">'+esc(at.file+':'+at.line)+' · '+esc(tr(at.side==='base'?'Merge-base':'PR head'))+'</button>';
+    if(at)h+='<button type="button" class="text-action pr-impact-path" data-impact-location="'+index+':'+primary+'">'+esc(at.file+':'+at.line)+' · '+esc(tr(data.pullRequest.local ? (at.side === 'base' ? 'Pinned base' : 'Pinned head') : (at.side === 'base' ? 'Merge-base' : 'PR head')))+'</button>';
     h+='<details class="pr-impact-evidence"><summary>'+esc(tr('Change evidence and affected references'))+'</summary>';
     if(record.kind==='dependency-changed') h+='<pre class="pr-impact-forms">'+esc(JSON.stringify({base:record.before.forms,head:record.after.forms},null,2))+'</pre>';
     if(record.kind==='structural-measures') h+='<p class="pr-assessment-scope">'+esc(tr('These are existing rule measurements from both snapshots; the cause of an individual edge is not established.'))+'</p>';
-    record.locations.forEach(function(loc,i){h+='<button type="button" class="text-action" data-impact-location="'+index+':'+i+'">'+esc(tr(loc.side==='base'?'Merge-base':'PR head'))+' · '+esc(loc.file+':'+loc.line)+(loc.relation?' · '+esc(tr(loc.relation==='bound-call'?'Bound source call':'File import')):'')+(loc.unchanged?' · '+esc(tr('unchanged file')):'')+'</button>';});
+    record.locations.forEach(function(loc,i){h+='<button type="button" class="text-action" data-impact-location="'+index+':'+i+'">'+esc(tr(data.pullRequest.local ? (loc.side === 'base' ? 'Pinned base' : 'Pinned head') : (loc.side === 'base' ? 'Merge-base' : 'PR head')))+' · '+esc(loc.file+':'+loc.line)+(loc.relation?' · '+esc(tr(loc.relation==='bound-call'?'Bound source call':'File import')):'')+(loc.unchanged?' · '+esc(tr('unchanged file')):'')+'</button>';});
     (record.contexts||[]).forEach(function(context){h+='<p class="pr-assessment-scope">'+esc(tr('Related existing constraint'))+' · <button type="button" class="text-action" data-finding="'+esc(context.id)+'">'+esc(GROUPS[context.code]||context.code)+'</button></p>';});
     h+='</details>';
     if(finding)h+=quickHandoff(finding,true)+taskHtml(finding);
@@ -890,7 +922,10 @@
       (live ? iconButton('refresh', tr('Re-analyze'), ' bauify-reanalyze') : '<span class="snapshot-label" tabindex="0" role="img" aria-label="' + esc(tr('Offline snapshot')) + '" data-analysis-tip="' + esc(tr('Offline snapshot')) + '">' + uiIcon('snapshot') + '</span>') + '</div>';
     if (data.pullRequest) {
       var pr = data.pullRequest;
-      h += '<p class="pr-context"><b>' + esc(pr.simulation ? tr('PR analysis · local simulation') : tr('PR #{number}', { number: pr.number })) + '</b> · ' + esc(pr.title) + '</p><p class="ev">' + esc(pr.scope) + ' · <code>' + esc(pr.baseSHA.slice(0,8)) + ' → ' + esc(pr.headSHA.slice(0,8)) + '</code></p><p class="ev">' + esc(tr('The atlas shows PR head. Existing findings are not automatically caused by this PR.')) + '</p>';
+      h += '<p class="pr-context"><b>' + esc(pr.local ? tr('Pinned local review') : pr.simulation ? tr('PR analysis · local simulation') : tr('PR #{number}', { number: pr.number })) + '</b> · ' + esc(pr.title) + '</p><p class="ev">' + esc(pr.scope) + ' · <code>' + esc(pr.baseSHA.slice(0,8)) + ' → ' + esc(pr.headSHA.slice(0,8)) + '</code></p><p class="ev">' + esc(tr('The atlas shows PR head. Existing findings are not automatically caused by this PR.')) + '</p>';
+      if (pr.local) h += '<details class="pr-pins"><summary>' + esc(tr('Review commits')) + '</summary><p class="ev">' +
+        esc(tr('Pinned base')) + ' <code>' + esc(pr.baseSHA) + '</code><br>' + esc(tr('Pinned head')) + ' <code>' + esc(pr.headSHA) +
+        '</code></p></details><button type="button" class="pr-review-download">' + esc(tr('Download review .md')) + '</button>';
     }
     h += reviewHtml(o.review);
     var rules = o.coverage && o.coverage.rules && o.coverage.rules.run || [];
@@ -945,7 +980,33 @@
     if (!standalone) h += '<details><summary>' + esc(tr('Colour key')) + '</summary>' + legend() + '</details>';
     h += '</div>';
     overview.innerHTML = h;
-    overview.querySelectorAll('[data-impact-location]').forEach(function(button){button.addEventListener('click',function(){var indices=button.getAttribute('data-impact-location').split(':').map(Number),loc=data.pullRequest.impact.records[indices[0]].locations[indices[1]];showCode(loc.file,loc.line,tr('Captured PR source; inspect changes against the merge-base.'),'info',false,null,null,null,loc.side);});});
+    overview.querySelectorAll('[data-impact-location]').forEach(function(button){button.addEventListener('click',function(){var indices=button.getAttribute('data-impact-location').split(':').map(Number),loc=data.pullRequest.impact.records[indices[0]].locations[indices[1]];showCode(loc.file,loc.line,tr(data.pullRequest.local ? 'Captured source from the pinned commits.' : 'Captured PR source; inspect changes against the merge-base.'),'info',false,null,null,null,loc.side);});});
+    var downloadReview = overview.querySelector('.pr-review-download');
+    if (downloadReview) downloadReview.addEventListener('click', function () {
+      var pr = data.pullRequest;
+      var link = document.createElement('a');
+      var url = URL.createObjectURL(new Blob([pr.markdown], { type: 'text/markdown;charset=utf-8' }));
+      link.href = url;
+      link.download = 'pr-review-' + pr.baseSHA.slice(0, 8) + '-' + pr.headSHA.slice(0, 8) + '.md';
+      link.click();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    });
+    var drift = data.pullRequest && data.pullRequest.componentDrift;
+    overview.querySelectorAll('[data-review-relation]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        var edge = drift.edges[Number(button.dataset.reviewRelation)];
+        setFocus([edge.from, edge.to]);
+        locateComponents([edge.from, edge.to], true);
+      });
+    });
+    overview.querySelectorAll('[data-review-location]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        var indices = button.dataset.reviewLocation.split(':');
+        var edge = drift.edges[Number(indices[0])], side = indices[1], loc = edge[side][Number(indices[2])];
+        showCode(loc.path, loc.line, '', 'info', false, null, null, null, side, null,
+          function () { button.focus({ preventScroll: true }); }, tr('Review'));
+      });
+    });
     window.__archifyWireVerification(overview, data.verification, tr);
     overview.querySelector('.browse-findings').addEventListener('click', function () { showFindings('all'); });
     var externalButton = overview.querySelector('.external-findings'); if (externalButton) externalButton.addEventListener('click', function () { showFindings('external'); });
@@ -963,11 +1024,7 @@
     var startCopy = overview.querySelector('.start-copy');
     if (startCopy) startCopy.addEventListener('click', function () { copyText(data.ui.resume.command, overview.querySelector('.start-status'), overview.querySelector('.start-command'), tr('Copied start command.')); });
     var again = overview.querySelector('.bauify-reanalyze');
-    if (again) again.addEventListener('click', function () {
-      again.disabled = true; again.classList.add('busy'); again.setAttribute('aria-busy', 'true');
-      var note = overview.querySelector('.brief-status'); note.classList.remove('reanalyze-error'); note.textContent = tr('Reading the repository — imports, modules, rules.');
-      window.__archifyReanalyze().catch(function (error) { again.disabled = false; again.classList.remove('busy'); again.removeAttribute('aria-busy'); note.classList.add('reanalyze-error'); note.textContent = tr('Re-analysis failed: ') + error.message + tr(' The result shown is from the last successful run.'); });
-    });
+    if (again) wireRefresh(again, overview.querySelector('.brief-status'));
     overview.querySelectorAll('[data-finding]').forEach(function (el) { el.addEventListener('click', function () { showFinding(el.getAttribute('data-finding')); }); });
     wireTasks(overview);
   }
@@ -1032,9 +1089,15 @@
     var locations = captured ? captured.task.locations.filter(function (l) { return l.startLine; }).slice(0, 2) : [];
     if (!locations.length && f.subject && f.subject.file && f.subject.line) locations = [{ file: f.subject.file, startLine: f.subject.line, endLine: f.subject.endLine }];
     if (!locations.length) locations = (f.evidence && f.evidence.imports || []).slice(0, 2).map(function (v) { return { file: v.file, startLine: v.line, endLine: v.line }; });
+    if (!locations.length) {
+      var file = f.subject && f.subject.file;
+      var sourceNotice = '<p class="ev">' + esc(tr("No line-level source evidence was recorded for this finding.")) + '</p>';
+      return sourceNotice + (file && Object.hasOwn(data.snippets || {}, file) ? '<p>' + fileLink(file) + '</p>' : '');
+    }
     return locations.map(function (loc) {
       var snip = (data.snippets || {})[loc.file], focus = f.code === 'complexity/function' ? f.evidence.deepestLine || loc.startLine : loc.startLine;
       var h = '<div class="inline-evidence">' + ref(loc.file, focus, '', tr("Captured source evidence. Read the complete context before editing."), toneOf(f.severity), loc.startLine, loc.endLine);
+      if (focus !== loc.startLine) h += '<p class="ev">' + esc(tr("The excerpt highlights line {line}, where nesting is deepest. The function starts at line {start}.", { line: focus, start: loc.startLine })) + '</p>';
       if (!snip) return h + ("<div class=\"ev\">" + tr("Source unavailable in this report. Open the file in your editor or re-analyze.") + "</div>" + "</div>");
       var start = Math.max(0, focus - 5), end = Math.min(snip.lines.length, start + 9);
       h += ("<pre aria-label=\"" + tr("Code excerpt from ") + "") + esc(loc.file) + '">';
@@ -1173,12 +1236,14 @@
       });
     });
   }
-  function showFinding(id, parent) {
+  function showFinding(id, parent, atlasReturn) {
     var f = findingById[id]; if (!f) return;
+    if (atlasReturn) findingReturn = { parent: 'atlas', atlas: atlasReturn };
     parent = findingReturn ? findingReturn.parent : parent || (!overview.hidden && overviewMode === 'findings' ? 'findings' : 'summary');
+    reading = { kind: 'finding', id: id, parent: parent };
     if (standalone && !findingReturn) {
       var opener = document.activeElement;
-      findingReturn = { parent: parent, atlas: window.__archifyAtlas && window.__archifyAtlas.saveSelection(), opener: overview.contains(opener) && opener.getAttribute('data-finding') };
+      findingReturn = { parent: parent, atlas: window.__archifyAtlas && window.__archifyAtlas.saveSelection(true), opener: overview.contains(opener) && opener.getAttribute('data-finding') };
     }
     clearPick(); readerPage(tr("Finding")); detail.classList.remove('reviewing');
     root.removeAttribute('data-bauify-source');
@@ -1188,8 +1253,8 @@
     var scope = findingScope(f), path = findingLocation(f);
     var locationHtml = path ? '<p class="finding-location">' + esc(path) + '</p>' : '';
     setFocus(f.componentIds || []);
-    if (standalone && window.__archifyAtlas) window.__archifyAtlas.focusFinding(id);
-    var h = ("<button class=\"close\" aria-label=\"" + tr("Close") + "\">" + "×" + "</button>" + "<button class=\"back\" type=\"button\">" + "← ") + (parent === 'findings' ? tr("Findings") : tr("Overview")) + '</button>';
+    if (standalone && !atlasReturn && window.__archifyAtlas) window.__archifyAtlas.focusFinding(id);
+    var h = ("<button class=\"close\" aria-label=\"" + tr("Close") + "\">" + "×" + "</button>" + "<button class=\"back\" type=\"button\">" + "← ") + (parent === 'atlas' ? tr("Atlas") : parent === 'findings' ? tr("Findings") : tr("Overview")) + '</button>';
     if (f.external) {
       h += '<div class="external-origin"><span>' + esc(f.external.tool) + '</span><code>' + esc(f.external.ruleId || tr("review comment")) + '</code><span class="finding-level ' + tone + '">' + esc(tr(f.severity)) + '</span></div><h3>' + esc(findingTitle(f)) + '</h3>';
       if (f.message !== findingTitle(f)) h += '<div class="external-message">' + esc(f.message) + '</div>';
@@ -1220,8 +1285,8 @@
     detail.hidden = false;
     codePane.hidden = true;
     detail.scrollTop = 0;
-    detail.querySelector('.close').addEventListener('click', standalone ? leaveFinding : showOverview);
-    detail.querySelector('.back').addEventListener('click', standalone ? leaveFinding : function () { if (parent === 'findings') showFindings(); else showOverview(); });
+    detail.querySelector('.close').addEventListener('click', standalone || parent === 'atlas' ? leaveFinding : showOverview);
+    detail.querySelector('.back').addEventListener('click', standalone || parent === 'atlas' ? leaveFinding : function () { if (parent === 'findings') showFindings(); else showOverview(); });
     var locate = detail.querySelector('.locate');
     if (locate) locate.addEventListener('click', function () { locateComponents(f.componentIds, true); });
     detail.querySelectorAll('[data-finding]').forEach(function (el) { el.addEventListener('click', function () { showFinding(el.getAttribute('data-finding')); }); });
@@ -1234,6 +1299,10 @@
     var previous = findingReturn;
     findingReturn = null;
     if (previous && previous.parent === 'findings') showFindings(); else showOverview();
+    if (previous?.parent === 'atlas' && window.__archifyAtlas) {
+      window.__archifyAtlas.returnFromEvidence(previous.atlas);
+      return;
+    }
     if (previous && previous.atlas && window.__archifyAtlas) window.__archifyAtlas.restoreSelection(previous.atlas);
     if (previous && previous.opener) {
       var replacement = Array.from(overview.querySelectorAll('[data-finding]')).find(function (row) { return row.getAttribute('data-finding') === previous.opener && row.getClientRects().length; });
@@ -1256,7 +1325,8 @@
     var link = event.target.closest && event.target.closest('.source-file');
     if (!link || (!panel.contains(link) && !detail.contains(link))) return;
     event.preventDefault();
-    showCode(link.getAttribute('data-file'), Number(link.getAttribute('data-line')) || null, '', '');
+    showCode(link.getAttribute('data-file'), Number(link.getAttribute('data-line')) || null, '', '', false, null, null, null, null, null,
+      function () { link.focus({ preventScroll: true }); });
   });
   function sourceLinks(c, file) {
     var lines = [];
@@ -1620,7 +1690,17 @@
   }
   function flyClose(back) { return '<button class="close" aria-label="' + esc(tr("Close")) + '">×</button><button type="button" class="back">← ' + esc(back) + '</button>'; }
   // A dependency between two components: whether the diagram draws it, and the imports behind it.
+  function flySourceLocation(file, line, metadata, target) {
+    var content = '<span>' + esc(file) + '</span><em>' + esc(metadata) + '</em>';
+    if (target) content += '<small>→ ' + esc(target) + '</small>';
+    if (!Object.hasOwn(data.snippets || {}, file)) {
+      return '<div class="fly-ev fly-ev-unavailable">' + content + '<small>' + esc(tr('Source was not captured')) + '</small></div>';
+    }
+    return '<button type="button" class="fly-ev" data-file="' + esc(file) + '" data-line="' + (line || '') + '"' + (target ? ' data-target="' + esc(target) + '"' : '') + '>' + content + '</button>';
+  }
   function showEdge(from, to) {
+    findingReturn = null;
+    reading = { kind: 'edge', from: from, to: to };
     var e = codeEdgeByKey[from + '>' + to], undrawn = !!e && e.declared === false;
     readerPage(tr('Dependency')); root.removeAttribute('data-bauify-source');
     overview.hidden = true; detail.hidden = true; codePane.hidden = true; setFocus([]);
@@ -1633,13 +1713,16 @@
       h += '<div class="fly-nums two"><div><b>' + fmt(e.weight) + '</b><span>' + esc(tr('imports')) + '</span></div><div><b>' + Object.keys(files).length + (e.evidence.length < e.weight ? '+' : '') + '</b><span>' + esc(tr('source files')) + '</span></div></div>';
       h += '<p class="fly-note' + (undrawn ? ' attention' : '') + '">' + esc(undrawn ? tr('{from} imports {to} in the code, but the diagram draws no line between them. Add it to the diagram, or treat it as coupling that should not exist.', { from: compLabel(from), to: compLabel(to) }) : tr('The diagram draws this dependency and the code confirms it.')) + '</p>';
       h += '<h4 class="fly-h">' + esc(tr('Which files cause it')) + '<small>' + esc(e.evidence.length < e.weight ? tr('first {count}', { count: e.evidence.length }) : tr('all')) + '</small></h4>';
-      h += e.evidence.map(function (v) { return '<button type="button" class="fly-ev" data-file="' + esc(v.file) + '" data-line="' + (v.line || '') + '"><span>' + esc(v.file) + '</span><em>:' + (v.line || '?') + '</em><small>→ ' + esc(v.to) + '</small></button>'; }).join('');
+      h += e.evidence.map(function (v) { return flySourceLocation(v.file, v.line, ':' + (v.line || '?'), v.to); }).join('');
       h += '<div class="fly-acts"><button type="button" class="fly-copy">' + esc(tr('Copy for AI')) + '</button></div><p class="fly-status ev" role="status" aria-live="polite"></p>';
     } else h += '<p class="fly-note">' + esc(tr('The diagram draws this relationship, but no import between these components was found. It may come from configuration, runtime calls or an external system, or the diagram over-states it.')) + '</p>';
     panel.innerHTML = h; panel.hidden = false; panel.scrollTop = 0;
     panel.querySelector('.close').addEventListener('click', showOverview);
     panel.querySelector('.back').addEventListener('click', function () { if (byId[from]) show(from); else showOverview(); });
-    panel.querySelectorAll('.fly-ev').forEach(function (el) { el.addEventListener('click', function () { showCode(el.getAttribute('data-file'), parseInt(el.getAttribute('data-line'), 10), tr('Import from {from} to {to}.', { from: compLabel(from), to: compLabel(to) }), undrawn ? 'red' : 'info'); }); });
+    panel.querySelectorAll('button.fly-ev').forEach(function (el) { el.addEventListener('click', function () {
+      panel.querySelectorAll('.fly-ev.active').forEach(function (item) { item.classList.remove('active'); }); el.classList.add('active');
+      showCode(el.getAttribute('data-file'), parseInt(el.getAttribute('data-line'), 10), tr('Import from {from} to {to}.', { from: compLabel(from), to: compLabel(to) }), undrawn ? 'red' : 'info',
+      false, null, null, null, null, null, function () { el.focus({ preventScroll: true }); }); }); });
     var copy = panel.querySelector('.fly-copy');
     if (copy) copy.addEventListener('click', function () {
       var text = tr('{from} → {to}: {count} imports in the code', { from: compLabel(from), to: compLabel(to), count: e.weight }) + (undrawn ? tr(', not drawn on the architecture diagram') : '') + '.\n' + e.evidence.map(function (v) { return '- ' + v.file + ':' + (v.line || '?') + ' → ' + v.to; }).join('\n');
@@ -1650,7 +1733,9 @@
   }
   // A module no component on the diagram owns.
   function showOff(id) {
+    findingReturn = null;
     var m = moduleInfo[id]; if (!m) return;
+    reading = { kind: 'off', id: id, path: m.path, rootFile: m.path || m.label === '(root)' ? null : m.fileList[0]?.path };
     readerPage(tr('Not on the diagram')); root.removeAttribute('data-bauify-source');
     overview.hidden = true; detail.hidden = true; codePane.hidden = true; clearPick(); setFocus([]);
     var fs = data.findings.filter(function (f) { return (f.moduleIds || []).indexOf(id) !== -1; });
@@ -1660,12 +1745,13 @@
     h += '<div class="fly-nums"><div><b>' + fmt(m.files) + '</b><span>' + esc(tr('files')) + '</span></div><div><b>' + fmtK(m.loc) + '</b><span>' + esc(tr('lines')) + '</span></div><div><b>' + fmt(fs.length) + '</b><span>' + esc(tr('findings')) + '</span></div></div>';
     h += '<p class="fly-note">' + esc(tr('This code is in the repository, but no component on the architecture diagram owns it. If it is part of the product, the diagram needs a node for it; if it is tooling, it can be left out of the analysis.')) + '</p>';
     if (fs.length) h += '<h4 class="fly-h">' + esc(tr('Look at these first')) + '<small>' + esc(tr('by severity and complexity')) + '</small></h4>' + fs.slice().sort(function (a, b) { return sevRank(a) - sevRank(b) || complexityOf(b) - complexityOf(a); }).slice(0, 5).map(flyFinding).join('');
-    if (files.length) h += '<h4 class="fly-h">' + esc(tr('Largest files')) + '<small>' + esc(plural(files.length, 'file')) + '</small></h4>' + files.slice(0, 5).map(function (f) { return '<button type="button" class="fly-ev" data-file="' + esc(f.path) + '"><span>' + esc(f.path) + '</span><em>' + esc(plural(f.loc || 0, 'line')) + '</em></button>'; }).join('');
+    if (files.length) h += '<h4 class="fly-h">' + esc(tr('Largest files')) + '<small>' + esc(plural(files.length, 'file')) + '</small></h4>' + files.slice(0, 5).map(function (f) { return flySourceLocation(f.path, null, plural(f.loc || 0, 'line')); }).join('');
     panel.innerHTML = h; panel.hidden = false; panel.scrollTop = 0;
     panel.querySelector('.close').addEventListener('click', showOverview);
     panel.querySelector('.back').addEventListener('click', showOverview);
     wireFlyRows(panel);
-    panel.querySelectorAll('.fly-ev').forEach(function (el) { el.addEventListener('click', function () { showCode(el.getAttribute('data-file'), null, '', 'info'); }); });
+    panel.querySelectorAll('button.fly-ev').forEach(function (el) { el.addEventListener('click', function () { showCode(el.getAttribute('data-file'), null, '', 'info',
+      false, null, null, null, null, null, function () { el.focus({ preventScroll: true }); }); }); });
   }
   if (flyMode) {
     var flyFrame = 0;
@@ -1675,6 +1761,12 @@
       if (event.key !== 'Escape' || event.defaultPrevented || !flyOpen) return;
       var t = event.target;
       if (t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].indexOf(t.tagName || '') !== -1)) return;
+      if (!root.hasAttribute('data-bauify-views') && !detail.hidden && findingReturn && findingReturn.parent === 'atlas') {
+        event.preventDefault();
+        event.stopPropagation();
+        leaveFinding();
+        return;
+      }
       setFly(false);
     });
   }
@@ -1697,16 +1789,133 @@
       setFly(false);
     } else { setFly(false); if (stage) { setBeacon(false); setCodeDeps(false); } clearEdges(); setFocus([]); if (layer) layer.remove(); layer = null; panel.hidden = true; detail.hidden = true; codePane.hidden = true; overview.hidden = true; if (svg) svg.querySelectorAll('.bauify-mapped').forEach(function (g) { g.classList.remove('bauify-mapped'); }); }
   }
+  var refresh, refreshStatus, refreshing = false;
+  if (typeof window.__archifyReanalyze === 'function') {
+    var refreshWrap = document.createElement('span');
+    refreshWrap.className = 'analysis-refresh';
+    refreshWrap.innerHTML = iconButton('refresh', tr('Re-analyze'), ' analysis-refresh-button', ' id="analysis-refresh"')
+      + '<span class="analysis-refresh-status" role="status"></span>';
+    btn.after(refreshWrap);
+    refresh = refreshWrap.firstElementChild;
+    refreshStatus = refreshWrap.lastElementChild;
+    wireRefresh(refresh, refreshStatus);
+  }
+  function visibleReaderPage() {
+    return !codePane.hidden ? codePane : !detail.hidden ? detail : !panel.hidden ? panel : overview;
+  }
+  var readingControls = ['.back', '.locate', '.reader-toggle', '.browse-findings', '.bauify-reanalyze'];
+  var sourceKeys = ['data-file', 'data-line', 'data-range-start', 'data-range-end', 'data-match', 'data-target'];
+  function sourceIdentity(ref) {
+    var owner = ref.closest('[data-evidence-owner]');
+    return { attributes: sourceKeys.map(function (key) { return ref.getAttribute(key); }),
+      role: ref.closest('.inline-evidence') ? 'inline' : ref.closest('.more-evidence') ? 'details' : 'other',
+      owner: owner ? owner.getAttribute('data-evidence-owner') : null };
+  }
+  function captureReading(active) {
+    var pane = visibleReaderPage();
+    return {
+      reading: reading, open: !flyMode || flyOpen, collapsed: readerCollapsed, sourceOpen: pane === codePane,
+      filters: Object.assign({}, filters), listScroll: overviewMode === 'findings' && pane === overview ? overview.scrollTop : listScroll,
+      view: root.getAttribute('data-bauify-views'), scroll: pane.scrollTop,
+      sourceRef: pane === codePane ? (function () {
+        var ref = reading.kind === 'edge' ? panel.querySelector('.fly-ev.active') : detail.querySelector('.ref.active');
+        return ref ? sourceIdentity(ref) : null;
+      })() : null,
+      atlas: window.__archifyAtlas?.saveSelection(true, active), findingReturn: findingReturn,
+      atlas3d: root.getAttribute('data-bauify-views') === 'atlas3d' ? window.__archifyAtlas3d?.view?.saveSelection?.() : null,
+      focus: readingControls.find(function (selector) { return active?.matches(selector); }),
+      focusRefresh: active === refresh
+    };
+  }
+  function wireRefresh(button, note) {
+    // A pointer click in the toolbar moves focus before click fires.
+    var beforePointer;
+    button.addEventListener('pointerdown', function () { beforePointer = captureReading(document.activeElement); });
+    button.addEventListener('pointercancel', function () { beforePointer = null; });
+    button.addEventListener('click', function (event) {
+      if (refreshing) return;
+      var saved = event.detail && beforePointer || captureReading(button);
+      beforePointer = null;
+      refreshing = true;
+      button.disabled = true; button.classList.add('busy'); button.setAttribute('aria-busy', 'true');
+      note.classList.remove('reanalyze-error');
+      note.textContent = tr('Reading the repository — imports, modules, rules.');
+      window.__archifyReanalyze(saved).catch(function (error) {
+        refreshing = false;
+        button.disabled = false; button.classList.remove('busy'); button.removeAttribute('aria-busy');
+        note.classList.add('reanalyze-error');
+        note.textContent = tr('Re-analysis failed: ') + error.message + tr(' The result shown is from the last successful run.');
+        if (beforePointer == null && (document.activeElement === document.body || document.activeElement === button)) button.focus({ preventScroll: true });
+      });
+    });
+  }
+  window.__archifyRestoreReading = function (saved) {
+    if (!saved || !saved.reading) return;
+    var page = saved.reading, missing = false;
+    if (saved.filters) Object.keys(filters).forEach(function (key) { if (typeof saved.filters[key] === typeof filters[key]) filters[key] = saved.filters[key]; });
+    if (typeof saved.listScroll === 'number') listScroll = saved.listScroll;
+    if (saved.open && page.kind === 'component' && Object.hasOwn(byId, page.id)) show(page.id);
+    else if (saved.open && page.kind === 'indicator' && byId[page.id]) {
+      show(page.id);
+      if (byId[page.id].indicators.items.some(function (item) { return item.key === page.key; })) showDetail(byId[page.id], page.key);
+      else missing = true;
+    }
+    else if (saved.open && page.kind === 'finding' && Object.hasOwn(findingById, page.id)) {
+      findingReturn = saved.findingReturn;
+      showFinding(page.id, page.parent);
+    } else if (saved.open && page.kind === 'findings') showFindings();
+    else if (saved.open && page.kind === 'sources') showSources();
+    else if (saved.open && page.kind === 'edge' && Object.hasOwn(byId, page.from) && Object.hasOwn(byId, page.to) && (codeEdgeByKey[page.from + '>' + page.to] || svg && Array.from(svg.querySelectorAll('path[data-edge-from][data-edge-to]')).some(function (edge) { return edge.getAttribute('data-edge-from') === page.from && edge.getAttribute('data-edge-to') === page.to; }))) showEdge(page.from, page.to);
+    else if (saved.open && page.kind === 'off') {
+      var matches = (data.unmapped || []).filter(function (item) { return page.path === undefined ? item.id === page.id : (item.path ?? item.label) === page.path && (page.path || (item.label === '(root)' ? null : item.fileList?.[0]?.path) === page.rootFile); });
+      if (matches.length === 1) showOff(matches[0].id); else { missing = true; showOverview(); }
+    }
+    else if (saved.open) {
+      missing = page.kind !== 'overview';
+      showOverview();
+    }
+    if (saved.sourceOpen && !missing) {
+      // Only reopen the exact captured evidence item. A different block in the
+      // same file is not a safe substitute after a new analysis.
+      var refs = saved.sourceRef ? Array.from((page.kind === 'edge' ? panel : detail).querySelectorAll(page.kind === 'edge' ? '.fly-ev[data-file]' : '.ref[data-file]')).filter(function (link) {
+        var identity = sourceIdentity(link);
+        if (Array.isArray(saved.sourceRef)) return saved.sourceRef.every(function (value, index) { return identity.attributes[index] === value; });
+        return identity.role === saved.sourceRef.role && identity.owner === saved.sourceRef.owner && sourceKeys.every(function (_key, index) { return identity.attributes[index] === saved.sourceRef.attributes[index]; });
+      }) : [];
+      if (refs.length === 1) {
+        // Keep the selected evidence visible when returning from its source.
+        var ancestor = refs[0].parentElement;
+        while (ancestor && ancestor !== detail) { if (ancestor.tagName === 'DETAILS') ancestor.open = true; ancestor = ancestor.parentElement; }
+        refs[0].click();
+      } else missing = true;
+    }
+    if (saved.collapsed) setReaderCollapsed(true);
+    if (saved.view === 'atlas' || saved.view === 'atlas3d') window.__archifyAtlas?.showView(saved.view);
+    if (saved.view === 'atlas3d' && saved.atlas3d) missing = window.__archifyAtlas3d?.view?.restoreSelection?.(saved.atlas3d) !== false || missing;
+    var pane = visibleReaderPage();
+    if (!missing && (!saved.sourceOpen || pane === codePane)) pane.scrollTop = saved.scroll;
+    var target = saved.focusRefresh ? refresh : saved.focus && (pane.querySelector(saved.focus) || reader.querySelector(saved.focus));
+    if (target?.getClientRects().length && !target.closest('[inert]')) target.focus({ preventScroll: true });
+    else if (saved.open && !saved.collapsed && !saved.view && pane.getClientRects().length) {
+      var heading = pane.querySelector('h3') || pane.querySelector('.back');
+      if (heading) { if (heading.tagName === 'H3') heading.tabIndex = -1; heading.focus({ preventScroll: true }); }
+    } else if (!saved.atlas?.focus) refresh?.focus({ preventScroll: true });
+    if (saved.atlas && window.__archifyAtlas) missing = window.__archifyAtlas.restoreSelection(saved.atlas) || missing;
+    if (missing && refreshStatus) refreshStatus.textContent = tr('This selection is no longer available in the latest analysis.');
+  };
   btn.addEventListener('click', function () { setOn(root.getAttribute('data-bauify') !== 'on'); });
   // The Atlas view hands a finding back here to show its source evidence.
   window.__archifyShowSource = function (file, line, snapshot, sourcePair, returnFocus) {
     setOn(true);
-    showCode(file, line, tr('Captured PR source; inspect changes against the merge-base.'), 'info', false, null, null, null, snapshot, sourcePair, returnFocus);
+    showCode(file, line, tr(data.pullRequest?.local ? 'Captured source from the pinned commits.' : 'Captured PR source; inspect changes against the merge-base.'), 'info', false, null, null, null, snapshot, sourcePair, returnFocus);
   };
-  window.__archifyShowFinding = function (id, parent) {
+  window.__archifyShowFinding = function (id, parent, atlasReturn) {
     if (!findingById[id]) return;
     if (root.getAttribute('data-bauify') !== 'on') setOn(true);
-    showFinding(id, parent);
+    // Each external Atlas entry owns a new return context; related findings
+    // use showFinding directly and keep the original context.
+    findingReturn = null;
+    showFinding(id, parent, atlasReturn);
   };
   document.addEventListener('keydown', function (e) {
     if (standalone) return;

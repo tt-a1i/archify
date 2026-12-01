@@ -3,9 +3,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { prNumber, validRepository, recordFromPull, renderCard } from './card.mjs';
-import { githubClient, publishCard, commentBody } from './github.mjs';
+import { githubClient, publishCard, commentBody, lookupContributorPage } from './github.mjs';
 
-try {
+async function main() {
   const args = process.argv.slice(2);
   const options = { repo: process.env.GITHUB_REPOSITORY || 'tt-a1i/archify', out: 'artifacts/contributor-cards' };
   for (let i = 0; i < args.length; i++) {
@@ -20,24 +20,41 @@ try {
   const api = githubClient(token, repository);
   const repo = await api(`/repos/${repository}`);
   const pull = await api(`/repos/${repository}/pulls/${number}`);
-  if (pull.base?.ref !== repo.default_branch) throw new Error('Only PRs merged into the default branch receive cards.');
-  const record = recordFromPull(pull, repository);
+  if (process.env.GITHUB_EVENT_NAME === 'pull_request_target' &&
+      pull.user?.login?.toLowerCase() === repository.split('/')[0].toLowerCase()) {
+    console.log(`Skipping automatic contributor card for repository owner PR #${number}.`);
+    return;
+  }
+  const record = recordFromPull(pull, repository, repo.default_branch);
   if (options.publish && repo.private) throw new Error('Public image publication is supported only for public repositories.');
+  const contributors = await fs.readFile(new URL('../../website/src/data/contributors.json', import.meta.url), 'utf8')
+    .then(data => JSON.parse(data).people)
+    .catch(() => []);
+  const cardPage = lookupContributorPage(record.author, {
+    authorId: pull.user.id,
+    authorNodeId: pull.user.node_id,
+    contributors,
+  });
   const { stem } = await renderCard(record, options.out);
-  await fs.writeFile(`${stem}.comment.md`, commentBody(record, `https://raw.githubusercontent.com/${repository}/contributor-cards/cards/pr-${number}.png`) + '\n');
+  const previewImageUrl = `https://raw.githubusercontent.com/${repository}/contributor-cards/cards/pr-${number}.png`;
+  await fs.writeFile(`${stem}.comment.md`, commentBody(record, previewImageUrl, cardPage) + '\n');
   console.log(`Rendered ${stem}.png for @${record.author}, merged ${record.mergedAt}.`);
   if (options.publish) {
     // workflow tokens act as github-actions[bot]; local gh tokens act as the authenticated user.
     const commenter = process.env.GITHUB_ACTIONS === 'true' ? 'github-actions[bot]' : (await api('/user')).login;
     // Recheck live state after rendering before any external writes.
-    const fresh = recordFromPull(await api(`/repos/${repository}/pulls/${number}`), repository);
+    const fresh = recordFromPull(await api(`/repos/${repository}/pulls/${number}`), repository, repo.default_branch);
     if (JSON.stringify(fresh) !== JSON.stringify(record)) throw new Error('PR metadata changed during rendering. Run again.');
-    const result = await publishCard(api, record, await fs.readFile(`${stem}.png`), { commenter });
+    const result = await publishCard(api, record, await fs.readFile(`${stem}.png`), { commenter, cardPage });
     await fs.writeFile(`${stem}.publication.json`, JSON.stringify(result, null, 2) + '\n');
     console.log(JSON.stringify(result));
     if (process.env.GITHUB_STEP_SUMMARY) await fs.appendFile(process.env.GITHUB_STEP_SUMMARY, `Contribution card for [PR #${number}](${record.url})\n\n![Card](${result.imageUrl})\n\n[Thank-you reply](${result.commentUrl})\n`);
   }
   if (process.env.GITHUB_OUTPUT) await fs.appendFile(process.env.GITHUB_OUTPUT, `card_directory=${path.resolve(options.out)}\n`);
+}
+
+try {
+  await main();
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

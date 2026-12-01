@@ -31,7 +31,7 @@ import {
 import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth, nodeLabelLayout } from '../shared/text-fit.mjs';
 import { brandLabelFitWidth, brandMarkFor, brandMetadataFor, brandTopRailProblem, renderBrandMark } from '../shared/brand-marks.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
-import { changeEdgeAttrs, changeEdgeLabelExtraWidth, changeFrameAttrs, changeLegendEntries, changeMarkerDefinitions, changeMarkerFor, changeNodeAttrs, changeReviewFor, nodeChangeBadgePos, renderChangeBadge, renderChangeEdgePrefix, renderChangeLegendSwatch } from '../shared/change-marks.mjs';
+import { changeEdgeAttrs, changeEdgeLabelExtraWidth, changeFrameAttrs, changeLegendEntries, changeMarkerDefinitions, changeMarkerFor, changeNodeAttrs, centredTextBox, changeReviewFor, reviewLegendEntries, frameChangeBadgePos, frameTitleBox, nodeChangeBadgePos, renderChangeBadge, renderChangeEdgePrefix, renderChangeLegendSwatch } from '../shared/change-marks.mjs';
 import { DESKTOP_READER_DIAGRAM_WIDTH, MIN_PROJECTED_NODE_TEXT_PX, minimumReadableSourceTextPx, predictedFixedWidthOverflow } from '../shared/desktop-readability.mjs';
 import {
   createMappedWorkflowCandidate,
@@ -306,6 +306,29 @@ function verticalIntervalsOverlap(a, b, clearance = 0) {
     < authoredNodeHeight(a) / 2 + authoredNodeHeight(b) / 2 + clearance;
 }
 
+function edgeIsSameColumnInwardGap(edge, nodesById, center) {
+  const from = nodesById.get(edge.from);
+  const to = nodesById.get(edge.to);
+  if (!from || !to || from.lane !== to.lane || from.col !== to.col) return false;
+  const fromY = center(from);
+  const toY = center(to);
+  return (edge.fromSide === 'bottom' && edge.toSide === 'top' && toY > fromY)
+    || (edge.fromSide === 'top' && edge.toSide === 'bottom' && toY < fromY);
+}
+
+function documentExemptsInwardGap(workflow, layoutFeedback = {}) {
+  if (workflow?.schema_version !== 2
+    || preservesWorkflowAbsoluteGeometry(workflow)
+    || layoutFeedback.keepLaneTitleShift) return false;
+  const nodesById = new Map(asArray(workflow.nodes).map((node) => [node.id, node]));
+  const offsets = singleColumnOffsets(singleColumnChain(workflow));
+  const center = (node) => offsets?.get(node.id) ?? (Number(node.yOffset) || 0);
+  return asArray(workflow.edges).some((edge) => (
+    !(Array.isArray(edge.via) || edge.channelX !== undefined)
+    && edgeIsSameColumnInwardGap(edge, nodesById, center)
+  ));
+}
+
 function createReadableLayout(workflow, layoutFeedback = {}) {
   const columnCount = 6;
   const baselinePitch = 120;
@@ -518,10 +541,22 @@ function createReadableLayout(workflow, layoutFeedback = {}) {
     }
   }
 
+  const verticalCenter = (node) => nodeOffsets?.get(node.id) ?? (Number(node.yOffset) || 0);
+  // The top port of an inward same-column gap faces the other card, not the
+  // lane title. Reserve heading clearance only for the remaining top ports.
+  // A document with absolute geometry already keeps its historical plan, and
+  // its authored points are placed against those column positions, so leave
+  // the shift in place there instead of relocating its columns.
+  const keepsAbsoluteGeometry = preservesWorkflowAbsoluteGeometry(workflow);
+  const sameColumnInwardGap = (edge) => (
+    !keepsAbsoluteGeometry
+    && !layoutFeedback.keepLaneTitleShift
+    && edgeIsSameColumnInwardGap(edge, nodesById, verticalCenter)
+  );
   const unpinnedTopEndpointIds = new Set();
   for (const edge of asArray(workflow.edges)) {
     const preservesHorizontalPins = Array.isArray(edge.via) || edge.channelX !== undefined;
-    if (preservesHorizontalPins) continue;
+    if (preservesHorizontalPins || sameColumnInwardGap(edge)) continue;
     if (edge.fromSide === 'top') unpinnedTopEndpointIds.add(edge.from);
     if (edge.toSide === 'top') unpinnedTopEndpointIds.add(edge.to);
   }
@@ -993,7 +1028,7 @@ function resolveWorkflowLegendFootprint(workflow, layout, changeReview) {
   ].map((kind) => ({ kind, label: i18nText(workflow.meta.locale, `legend.workflow.${kind}`) }));
   const presentLegendKinds = new Set(asArray(workflow.nodes).map((node) => node.type));
   const workflowLegendEntries = [
-    ...resolveLegend(workflow.meta?.legend, LEGEND_CATALOG, presentLegendKinds),
+    ...reviewLegendEntries(changeReview, resolveLegend(workflow.meta?.legend, LEGEND_CATALOG, presentLegendKinds), workflow.meta?.legend, LEGEND_CATALOG.map((entry) => entry.kind)),
     ...changeLegendEntries(changeReview, workflow.meta?.legend, workflow.meta.locale),
   ];
   const legendFootprintOptions = { fontSize: 7, itemGap: 7 };
@@ -5551,7 +5586,11 @@ function renderLane(lane, index) {
   const labelClass = lane.variant === 'exception' ? 't-security' : 't-muted';
   const prefix = lane.variant === 'exception' ? 'EX' : String(index + 1).padStart(2, '0');
   const changeAttrs = changeFrameAttrs(changeReview, laneFrame(workflow, lane));
-  const badge = renderChangeBadge(lane, nodeChangeBadgePos({ x: layout.laneX, y, width: renderedLaneWidth, height }, { rx: 10 }));
+  const laneRect = { x: layout.laneX, y, width: renderedLaneWidth, height };
+  const badge = renderChangeBadge(lane, frameChangeBadgePos(
+    frameTitleBox(layout.laneX + 14, y + 22, 10, `${prefix} / ${lane.label}`),
+    { maxRight: laneRect.x + laneRect.width - 8, fallback: nodeChangeBadgePos(laneRect, { rx: 10 }) },
+  ));
   return `        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-${index}"${changeAttrs} x="${layout.laneX}" y="${y}" width="${renderedLaneWidth}" height="${height}" rx="10" class="c-lane" stroke-width="1"/>${exception}
         <text${changeAttrs} x="${layout.laneX + 14}" y="${y + 22}" class="${labelClass}" font-size="10" font-weight="600">${prefix} / ${esc(lane.label)}</text>${badge ? `\n        ${badge}` : ''}`;
 }
@@ -5581,7 +5620,10 @@ function renderGroup(group, index) {
   const textClass = variantAccent(group.variant);
   const labelY = workflow.schema_version === 2 ? y + GROUP_LABEL_BASELINE_OFFSET : y + 14;
   const changeAttrs = changeFrameAttrs(changeReview, groupFrame(workflow, group));
-  const badge = renderChangeBadge(group, nodeChangeBadgePos({ x: span.x, y, width: span.width, height }, { rx: 9 }));
+  const badge = renderChangeBadge(group, frameChangeBadgePos(
+    frameTitleBox(span.x + 10, labelY, 7, group.label),
+    { maxRight: span.x + span.width - 6, fallback: nodeChangeBadgePos({ x: span.x, y, width: span.width, height }, { rx: 9 }) },
+  ));
   return `        <rect data-graph-role="structural-frame" data-composition-frame-kind="group" data-composition-frame-id="group-${index}"${changeAttrs} x="${span.x}" y="${y}" width="${span.width}" height="${height}" rx="9" class="${cls}" stroke-width="1"/>
         <text${changeAttrs} x="${span.x + 10}" y="${labelY}" class="${textClass}" font-size="7" font-weight="600">${esc(group.label)}</text>${badge ? `\n        ${badge}` : ''}`;
 }
@@ -5658,7 +5700,12 @@ function renderNode(node) {
   const drilldowns = resolveNodeDrilldowns(node);
   const passport = { kind: node.type, sublabel: node.sublabel, tag: node.tag, context: nodeContext(node), drilldowns, href: node.href, ...brandMetadataFor(node) };
   const mark = drilldowns.length ? `\n          ${renderDrilldownMark(node)}` : '';
-  const changeBadge = renderChangeBadge(node, nodeChangeBadgePos(node, { rx: 8, rightInset: brand ? 26 : 0 }));
+  const textBoxes = [
+    centredTextBox(node.x + labelLayout.x, node.y + labelLayout.ys[0], labelFontSize, node.label),
+    hasSub && centredTextBox(node.cx, node.y + labelLayout.ys[1], sublabelFontSize, node.sublabel),
+    node.tag && centredTextBox(node.cx, node.y + labelLayout.ys[hasSub ? 2 : 1], tagFontSize, node.tag),
+  ];
+  const changeBadge = renderChangeBadge(node, nodeChangeBadgePos(node, { rx: 8, rightInset: brand ? 26 : 0, avoid: textBoxes }));
   const badge = changeBadge ? `\n          ${changeBadge}` : '';
   return wrapSingleChildAnchor(`        <g ${focusNodeAttrs(node.id, node.label, passport, workflow.meta.locale)}${changeNodeAttrs(changeReview, node)}>
           ${focusNodeTitle(node.label, passport)}
@@ -5687,7 +5734,7 @@ function renderEdgePath(edge, index) {
   const strokeWidth = workflowEdgeStrokeWidth(edge);
   const routing = independentAutomaticRoute(edge) ? ' data-composition-routing="workflow-v2-auto"' : '';
   const role = workflow.schema_version === 2 ? ` data-edge-role="${esc(edge.role || '')}"` : '';
-  return `        <path ${focusEdgeAttrs(edge.from, edge.to, edge.label, index, edge.id)}${changeEdgeAttrs(changeReview, edge)}${routing}${role} data-composition-points="${routePointsValue(routed.points)}" d="${roundedWorkflowPath(routed.points)}" class="${cls}"${animateAttr(workflow.meta, 'edge', edgeSteps.get(edge))} stroke-width="${strokeWidth}" marker-end="url(#${changeMarkerFor(edge, marker)})"/>`;
+  return `        <path ${focusEdgeAttrs(edge.from, edge.to, edge.label, index, edge.id)}${changeEdgeAttrs(changeReview, edge)}${routing}${role} data-composition-points="${routePointsValue(routed.points)}" d="${roundedWorkflowPath(routed.points)}" class="${cls}"${animateAttr(workflow.meta, 'edge', edgeSteps.get(edge))} stroke-width="${strokeWidth}" marker-end="url(#${changeMarkerFor(edge, marker, changeReview)})"/>`;
 }
 
 function renderEdgeLabel(edge, index) {
@@ -6006,8 +6053,15 @@ function compileWithRouteOrderFeedback(options) {
   return best;
 }
 
-function compileWithLayoutFeedback({ workflow, qualityProfile, sourceEvidence, discoverFixes, widthOverrides }) {
-  let layoutFeedback = {};
+function compileWithLayoutFeedback({
+  workflow,
+  qualityProfile,
+  sourceEvidence,
+  discoverFixes,
+  widthOverrides,
+  layoutFeedback: initialLayoutFeedback = {},
+}) {
+  let layoutFeedback = { ...initialLayoutFeedback };
   for (let attempt = 0; attempt <= MAX_READABLE_LAYOUT_FEEDBACK_ROUNDS; attempt += 1) {
     try {
       return compileWithRouteOrderFeedback({
@@ -6064,14 +6118,33 @@ function compileWithLayoutFeedback({ workflow, qualityProfile, sourceEvidence, d
   throw new Error('unreachable readable-v2 layout feedback state');
 }
 
-function compileWorkflowWithFeedback({ workflow, qualityProfile, sourceEvidence, discoverFixes = true } = {}) {
-  const options = { workflow, qualityProfile, sourceEvidence, discoverFixes };
+function acceptInwardGapOrRestore(result, options) {
+  // An inward gap skips lane-title clearance. Keep that narrow plan only when
+  // its compile passes. One retry puts the clearance back and is used only
+  // when the restored document passes, so a label or a neighboring route that
+  // needed the old columns gets them back.
+  if (result.ok || !documentExemptsInwardGap(options.workflow, options.layoutFeedback)) return result;
+  const restored = compileWorkflowWithFeedback({
+    ...options,
+    layoutFeedback: { ...options.layoutFeedback, keepLaneTitleShift: true },
+  });
+  return restored.ok ? restored : result;
+}
+
+function compileWorkflowWithFeedback({
+  workflow,
+  qualityProfile,
+  sourceEvidence,
+  discoverFixes = true,
+  layoutFeedback,
+} = {}) {
+  const options = { workflow, qualityProfile, sourceEvidence, discoverFixes, layoutFeedback };
   let result = compileWithLayoutFeedback(options);
   // Keep successful output and authored geometry exactly as before. Check the
   // original migration policy before cloning, since its Symbol is not JSON.
   if (result.ok || workflow?.schema_version !== 2
     || (qualityProfile || workflow.meta?.quality_profile) !== 'showcase'
-    || preservesWorkflowAbsoluteGeometry(workflow)) return result;
+    || preservesWorkflowAbsoluteGeometry(workflow)) return acceptInwardGapOrRestore(result, options);
 
   let repairWorkflow;
   const widthOverrides = new Map();
@@ -6109,7 +6182,7 @@ function compileWorkflowWithFeedback({ workflow, qualityProfile, sourceEvidence,
     repairWorkflow ||= cloneWorkflow(workflow);
     result = compileWithLayoutFeedback({ ...options, workflow: repairWorkflow, widthOverrides });
   }
-  return result;
+  return acceptInwardGapOrRestore(result, options);
 }
 
 function addVerifiedCrossingRepair(result, options) {

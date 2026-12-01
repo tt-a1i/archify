@@ -13,6 +13,7 @@
   var prMarkerHits = [], prModuleChanges = pr ? new Map((pr.moduleChanges || []).map(function(m){return[m.id,m];})) : null;
   var changedFiles = pr ? (pr.changedFiles || []) : [];
   var changedSelection = null;
+  var findingImports = [], activeImport = 0;
   if (pr) FN.forEach(function(fn,i){prFunctions.set(JSON.stringify([F[fn[0]][0],fn[1]]),i);});
   function esc(s) { return String(s).replace(/[&<>"']/g, function (ch) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]; }); }
   function fmt(n) { return Number(n).toLocaleString('en-US'); }
@@ -337,6 +338,29 @@
     }
     return sel;
   }
+  function drawImportEndpoints(ctx, t, edge) {
+    var ends = edge.map(function (file) { return pt(geo.ang[file], geo.R * 0.985, F[file][1]); });
+    var labels = edge.map(function (file) { return pt(geo.ang[file], Math.max(0, geo.R * 0.985 - 17), F[file][1]); });
+    if (Math.hypot(labels[0][0] - labels[1][0], labels[0][1] - labels[1][1]) < 22) {
+      var step = labels[0][1] <= labels[1][1] ? 11 : -11;
+      labels[0][1] -= step;
+      labels[1][1] += step;
+    }
+    ctx.save();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = t.text;
+    ctx.font = '600 13px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    labels.forEach(function (point, index) {
+      ctx.beginPath(); ctx.moveTo(ends[index][0], ends[index][1]); ctx.lineTo(point[0], point[1]); ctx.stroke();
+      ctx.fillStyle = t.bg;
+      ctx.beginPath(); ctx.arc(point[0], point[1], 9, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = t.text;
+      ctx.fillText(index === 0 ? '①' : '②', point[0], point[1]);
+    });
+    ctx.restore();
+  }
   function inSel(sel, file) { return sel.files[file] || sel.modules[F[file][1]]; }
 
   // ---- drawing ----
@@ -443,6 +467,13 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, geo.w, geo.h);
     var sel = selection(), dimmed = sel.any;
+    var selectedImport = findingImports[activeImport];
+    if (selectedImport) {
+      sel.anchor = null;
+      sel.files[selectedImport[0]] = true;
+      sel.files[selectedImport[1]] = true;
+      sel.edges = [selectedImport];
+    }
     // guide rings
     ctx.lineWidth = 1; ctx.strokeStyle = t.grid;
     [0.42, 0.8, 1.0, 1.42].forEach(function (f) { ctx.beginPath(); ctx.arc(geo.cx, geo.cy, geo.R * f, 0, 2 * Math.PI); ctx.stroke(); });
@@ -537,6 +568,7 @@
       }
       ctx.restore();
     });
+    if (selectedImport) drawImportEndpoints(ctx, t, selectedImport);
     if (pr) drawPRMarks(ctx,sel);
     ctx.lineCap = 'round';
   }
@@ -647,6 +679,13 @@
     changedSelection = Number.isInteger(changeIndex) && changedFiles[changeIndex] ? changeIndex : null;
     if (state.file !== -1) { module = F[state.file][1]; finding = -1; }
     state.focusModule = module; state.finding = finding;
+    var selected = FD[finding];
+    var fn = selected?.kind === 'function' && FN[selected.fn];
+    findingImports = fn ? E.filter(function (edge) { return edge[0] === fn[0] || edge[1] === fn[0]; }) : [];
+    var importIndex = saved?.portable && saved.importPaths
+      ? findingImports.findIndex(function (edge) { return edge.every(function (index, i) { return F[index][0] === saved.importPaths[i]; }); })
+      : saved?.importIndex;
+    activeImport = findingImports[importIndex] ? importIndex : 0;
     state.hover = null; tip.hidden = true;
     // The page's panel shows "all findings" only when asked; clearing closes it.
     homeOpen = wantHome && module === -1 && finding === -1 && state.file === -1; wantHome = false;
@@ -689,7 +728,7 @@
       var change = changedFiles[changedSelection];
       return '<div class="selected"><h4>' + esc(changedLabel(change)) + '</h4><p>' + esc(tr(change.status)) +
         '</p><div class="atlas-change-actions">' + ['base', 'head'].map(function (snapshot) {
-          var label = tr(snapshot === 'base' ? 'Open merge-base source' : 'Open PR head source');
+          var label = tr(pr.local ? (snapshot === 'base' ? 'Open pinned base source' : 'Open pinned head source') : (snapshot === 'base' ? 'Open merge-base source' : 'Open PR head source'));
           return '<button type="button" data-atlas-change-source="' + snapshot + '"' +
             (changedSource(change, snapshot) ? '' : ' disabled') + '>' + esc(label) + '</button>';
         }).join('') + '<button type="button" class="atlas-change-download">' + esc(tr('Download .md')) + '</button></div></div>';
@@ -698,7 +737,7 @@
     if (f) {
       var what = findingWhat(f);
       return '<div class="selected"><h4>' + esc(findingTitle(f)) + '</h4><p><span style="color:' + (TONE[f.severity] || TONE.info) + '">' + esc(tr(f.severity)) + '</span>' + (f.accepted ? tr(" · accepted in baseline") : '') + ' · ' + esc(what) + '</p>' +
-        '<button type="button" class="atlas-evidence" data-id="' + esc(f.id) + '">' + esc(tr(standalone ? 'Open source evidence' : 'Open evidence in Classic view')) + '</button></div>';
+        '<button type="button" class="atlas-evidence" data-id="' + esc(f.id) + '">' + esc(tr(standalone ? 'Open finding details' : 'Open finding details in Classic view')) + '</button></div>';
     }
     if (state.file !== -1) {
       var picked = F[state.file];
@@ -717,12 +756,12 @@
     return '<div class="note">' + tr("Hover the circle for names. Click a module arc to focus it, a dotted spike or a finding below to light it up.") + '</div>';
   }
   function prSummary() {
-    var h = '<section class="pr-summary"><div class="k">' + esc(pr.simulation ? tr('PR analysis · local simulation') : tr('PR #{number}', {number:pr.number})) + '</div>';
+    var h = '<section class="pr-summary"><div class="k">' + esc(pr.local ? tr('Pinned local review') : pr.simulation ? tr('PR analysis · local simulation') : tr('PR #{number}', {number:pr.number})) + '</div>';
     h += '<p class="note"><code>' + esc(pr.baseSHA.slice(0,8)) + ' → ' + esc(pr.headSHA.slice(0,8)) + '</code> · ' + esc(pr.scope) + '</p><dl class="pr-totals">';
     [['files','files'],['dependencies','file dependencies'],['functions','functions'],['modules','modules']].forEach(function(item) {
       h += '<div><dt>' + esc(tr(item[1])) + '</dt><dd>' + fmt(pr.before[item[0]]) + ' → <b>' + fmt(pr.after[item[0]]) + '</b></dd></div>';
     });
-    h += '</dl><div class="k">' + esc(tr('Complexity distribution · function counts')) + '</div><p class="note">' + esc(tr('Grey: merge-base · green: PR head')) + '</p><div class="pr-distribution" role="img" aria-label="' + esc(tr('Complexity distribution · function counts')) + '">';
+    h += '</dl><div class="k">' + esc(tr('Complexity distribution · function counts')) + '</div><p class="note">' + esc(tr(pr.local ? 'Grey: pinned base · green: pinned head' : 'Grey: merge-base · green: PR head')) + '</p><div class="pr-distribution" role="img" aria-label="' + esc(tr('Complexity distribution · function counts')) + '">';
     var d=pr.distribution, max=Math.max.apply(Math,d.before.concat(d.after,1));
     d.labels.forEach(function(label,i) { h += '<div class="pr-band"><span>' + esc(label) + '</span><span class="pr-tracks"><i style="width:' + 100*d.before[i]/max + '%"></i><b style="width:' + 100*d.after[i]/max + '%"></b></span><span>' + d.before[i] + ' → ' + d.after[i] + '</span></div>'; });
     h += '</div><p class="note">' + esc(tr('Green +: added · amber ◇: changed · red dashed curve: removed dependency. Removed objects remain in the change list.')) + '</p><p class="note">' + esc(tr('Grey dashed spikes: merge-base complexity · red −: removed function. Click a marker for source; hover a module for counts.')) + '</p>';
@@ -817,7 +856,7 @@
           tr('Repository: ') + literal(pr.repository) + '\n' + tr('Status: ') + literal(change.status) + '\n\n' +
           ['base', 'head'].map(function (side) {
             var pin = side === 'base' ? pr.baseSHA : pr.headSHA;
-            return '- ' + tr(side === 'base' ? 'Merge-base' : 'PR head') + ' ' + pin + ' · ' +
+            return '- ' + tr(pr.local ? (side === 'base' ? 'Pinned base' : 'Pinned head') : (side === 'base' ? 'Merge-base' : 'PR head')) + ' ' + pin + ' · ' +
               (pair[side] ? literal(prefix + pair[side]) + (changedSource(change, side) ? '' : ' (' + tr('Source was not captured') + ')') : tr('File absent on this side'));
           }).join('\n') + '\n\n' + tr('This context identifies the saved file and commits. Verify the cited source before drawing conclusions.') + '\n';
         downloadMarkdown(markdown, 'pr-file-review.md');
@@ -878,6 +917,8 @@
       side.querySelector('.atlas-selection').innerHTML = '<div class="k">' + esc(tr('Selection')) + '</div>' + selectedCard();
       side.querySelector('.atlas-stats').hidden = Boolean(pr);
     }
+    var finding = FD[state.finding];
+    if (finding?.kind === 'function' && finding.fn != null) renderFindingImports(FN[finding.fn][0]);
     side.querySelector('.atlas-side-content').innerHTML = listsHtml(view, openSelected);
     side.querySelector('.module-list').scrollTop = view.modules;
     scroller.scrollTop = PAGE && !openSelected ? view.scroll : PAGE ? 0 : view.scroll;
@@ -890,7 +931,45 @@
       side.querySelectorAll('[data-module]').forEach(function (el) { el.addEventListener('click', function () { var i = Number(el.getAttribute('data-module')); select(state.focusModule === i ? -1 : i, -1); }); });
     }
     var ev = side.querySelector('.atlas-evidence');
-    if (ev) ev.addEventListener('click', function () { if (window.__archifyShowFinding) window.__archifyShowFinding(ev.getAttribute('data-id')); });
+    if (ev) ev.addEventListener('click', function () {
+      if (!window.__archifyShowFinding) return;
+      window.__archifyShowFinding(ev.dataset.id, 'atlas', window.__archifyAtlas.saveSelection(true));
+    });
+  }
+
+  function renderFindingImports(file) {
+    var section = document.createElement('div');
+    section.className = 'atlas-imports';
+    side.querySelector('.atlas-selection').appendChild(section);
+    if (!findingImports.length) {
+      section.classList.add('note');
+      section.textContent = tr('No captured dependencies for the selected file');
+      return;
+    }
+    var label = document.createElement('label'), picker = document.createElement('select');
+    label.append(tr('File dependencies') + ' · ' + fmt(findingImports.length), picker);
+    findingImports.forEach(function (edge, index) {
+      var outgoing = edge[0] === file;
+      var other = outgoing ? edge[1] : edge[0];
+      picker.add(new Option((outgoing ? '→ ' : '← ') + F[other][0], String(index), false, index === activeImport));
+    });
+    var paths = document.createElement('dl');
+    paths.className = 'atlas-import-paths';
+    paths.setAttribute('aria-live', 'polite');
+    var values = ['① Importing file', '② Imported file'].map(function (role) {
+      var term = document.createElement('dt'), value = document.createElement('dd');
+      term.textContent = tr(role); paths.append(term, value);
+      return value;
+    });
+    function updatePaths() {
+      findingImports[activeImport].forEach(function (file, index) { values[index].textContent = F[file][0]; });
+    }
+    picker.addEventListener('change', function () {
+      activeImport = picker.selectedIndex;
+      updatePaths(); draw();
+    });
+    section.append(label, paths);
+    updatePaths();
   }
 
   // ---- the page: panel content, start card, focus pill, search ----
@@ -963,7 +1042,7 @@
     var fix = (info.supportedFixes || [])[0];
     if (fix) h += head(tr('First step')) + '<p class="atlas-fix">' + esc(fix) + '</p>';
     if (owner !== -1) h += head(tr('Module')) + '<button type="button" class="atlas-rel" data-module="' + owner + '" data-keep="1"><i style="background:' + hue(owner, theme()) + '"></i><span>' + esc(M[owner].label) + '</span><em>' + esc(tr('{n} open', { n: modOpen[owner] })) + ' ›</em></button>';
-    h += '<div class="atlas-acts"><button type="button" class="primary atlas-evidence" data-id="' + esc(f.id) + '">' + esc(tr(standalone ? 'Open source evidence' : 'Open evidence in Classic view')) + '</button></div>';
+    h += '<div class="atlas-acts"><button type="button" class="primary atlas-evidence" data-id="' + esc(f.id) + '">' + esc(tr(standalone ? 'Open finding details' : 'Open finding details in Classic view')) + '</button></div>';
     return h;
   }
   function filePanel(fi) {
@@ -1108,6 +1187,7 @@
   // One view at a time; the diagram is the default page ('' or 'diagram').
   function showView(kind) {
     if (!views) return;
+    views.hidden = root.getAttribute('data-bauify') !== 'on';
     var next = kind === 'diagram' ? '' : kind || '';
     // Set first: the layout (summary column hidden, full width) must settle before a view draws.
     if (next) root.setAttribute('data-bauify-views', next); else root.removeAttribute('data-bauify-views');
@@ -1166,12 +1246,48 @@
       var index = M.findIndex(function (m) { return m.id === id; });
       select(index, -1);
     },
-    saveSelection: function () { return { module: state.focusModule, finding: state.finding, file: state.file, changedFile: changedSelection, scope: fileScope?.value, tab: filePane.hidden ? 'map' : 'files', query: fileQuery.value, zoom: focusZoom, view: sideView() }; },
+    returnFromEvidence: function (saved) {
+      if (!standalone) showView('atlas');
+      window.__archifyAtlas.restoreSelection(saved);
+      requestAnimationFrame(function () { side.querySelector('.atlas-evidence')?.focus({ preventScroll: true }); });
+    },
+    saveSelection: function (portable, active) {
+      var saved = { module: state.focusModule, finding: state.finding, file: state.file, importIndex: activeImport, changedFile: changedSelection, scope: fileScope?.value, tab: filePane.hidden ? 'map' : 'files', query: fileQuery.value, zoom: focusZoom, view: sideView() };
+      if (!portable) return saved;
+      return {
+        ...saved, portable: true, module: M[saved.module] ? { path: M[saved.module].path, rootFile: M[saved.module].path || M[saved.module].rootGroup ? null : F.find(function (entry) { return entry[1] === saved.module; })?.[0] } : null, finding: FD[saved.finding]?.id, file: F[saved.file]?.[0],
+        importIndex: undefined,
+        importPaths: findingImports[activeImport]?.map(function (index) { return F[index][0]; }),
+        changedFile: changedFiles[saved.changedFile]?.path,
+        view: { ...saved.view, groups: [...saved.view.groups] }, fileScroll: filePane.scrollTop,
+        focus: active === fileQuery ? 'search' : active === fileScope ? 'scope'
+          : active && fileList.contains(active) ? 'file' : active?.classList.contains('atlas-tab') ? 'tab' : null
+      };
+    },
     restoreSelection: function (saved) {
       fileQuery.value = saved.query || '';
       if (fileScope && saved.scope) fileScope.value = saved.scope;
-      select(saved.module, saved.finding, saved, saved.file, saved.changedFile);
+      var module = saved.module, finding = saved.finding, file = saved.file, changed = saved.changedFile;
+      if (saved.portable) {
+        var matchingModules = saved.module ? M.map(function (entry, index) {
+          var rootFile = entry.path || entry.rootGroup ? null : F.find(function (file) { return file[1] === index; })?.[0];
+          return entry.path === saved.module.path && rootFile === saved.module.rootFile ? index : -1;
+        }).filter(function (index) { return index >= 0; }) : [];
+        module = matchingModules.length === 1 ? matchingModules[0] : -1;
+        finding = FD.findIndex(function (entry) { return entry.id === saved.finding; });
+        file = F.findIndex(function (entry) { return entry[0] === saved.file; });
+        changed = changedFiles.findIndex(function (entry) { return entry.path === saved.changedFile; });
+        saved = { ...saved, view: { ...saved.view, groups: new Set(saved.view.groups) } };
+      }
+      select(module, finding, saved, file, changed);
       showTab(saved.tab === 'files');
+      if (saved.portable && saved.tab === 'files') filePane.scrollTop = saved.fileScroll;
+      if (saved.portable && !panel.hidden && saved.focus) {
+        var target = saved.focus === 'search' ? fileQuery : saved.focus === 'scope' ? fileScope
+          : saved.focus === 'file' ? fileList.querySelector('[aria-current="true"]') || fileQuery : panel.querySelector('.atlas-tab[aria-selected="true"]');
+        if (target?.getClientRects().length) target.focus({ preventScroll: true });
+      }
+      return saved.portable && ((saved.module && module < 0) || (saved.finding && finding < 0) || (saved.file && file < 0) || (saved.changedFile && changed < 0));
     }
   };
   if (standalone) open();
