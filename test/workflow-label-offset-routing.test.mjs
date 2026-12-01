@@ -222,6 +222,84 @@ const PLATFORM_OFFSET_EDGES = [
   'req4-req3-21',
 ];
 
+function twoRowWorkflow(offset = {}) {
+  return {
+    schema_version: 2,
+    diagram_type: 'workflow',
+    meta: { title: 'Shifted label on another arrow', output: 'shifted-route.html' },
+    lanes: [
+      { id: 'upper', label: 'Upper' },
+      { id: 'lower', label: 'Lower' },
+    ],
+    nodes: [
+      { id: 'u0', lane: 'upper', col: 0, type: 'backend', label: 'U0' },
+      { id: 'u1', lane: 'upper', col: 1, type: 'backend', label: 'U1' },
+      { id: 'l0', lane: 'lower', col: 0, type: 'backend', label: 'L0' },
+      { id: 'l1', lane: 'lower', col: 1, type: 'backend', label: 'L1' },
+    ],
+    edges: [
+      { id: 'upper', from: 'u0', to: 'u1', label: 'next', ...offset },
+      { id: 'lower', from: 'l0', to: 'l1' },
+    ],
+  };
+}
+
+function headingWorkflow(offset = {}) {
+  return {
+    schema_version: 2,
+    diagram_type: 'workflow',
+    meta: { title: 'Shifted label on a lane heading', output: 'shifted-heading.html' },
+    lanes: [{ id: 'care', label: 'Order processing and customer care' }],
+    nodes: [
+      { id: 'a', lane: 'care', col: 0, type: 'backend', label: 'A' },
+      { id: 'b', lane: 'care', col: 1, type: 'backend', label: 'B' },
+    ],
+    edges: [{ id: 'ab', from: 'a', to: 'b', label: 'next', ...offset }],
+  };
+}
+
+function assertSpacingHeld(plain, shifted) {
+  assert.ok(shifted.receipt?.nodes, JSON.stringify(diagnosticsOf(shifted)));
+  assert.deepEqual(shifted.receipt.nodes, plain.receipt.nodes);
+  assert.deepEqual(pointsById(shifted), pointsById(plain));
+  assert.deepEqual(gapsOf(shifted), gapsOf(plain));
+}
+
+test('a standard offset that covers another arrow keeps the routes and fails clearance', () => {
+  const plain = compileWorkflow({ workflow: twoRowWorkflow(), qualityProfile: 'standard' });
+  const shifted = compileWorkflow({
+    workflow: twoRowWorkflow({ labelDy: 138 }),
+    qualityProfile: 'standard',
+  });
+  assert.equal(plain.ok, true, JSON.stringify(diagnosticsOf(plain)));
+  assert.equal(shifted.ok, false, JSON.stringify(diagnosticsOf(shifted)));
+  assertSpacingHeld(plain, shifted);
+  const diagnostics = diagnosticsOf(shifted);
+  assert.equal(diagnostics.some(diagnostic => diagnostic.code === 'workflow/node-overlap'), false);
+  assert.ok(
+    diagnostics.some(diagnostic => diagnostic.message.includes('[composition/label-route-clearance]')
+      && diagnostic.message.includes('standard workflow')),
+    JSON.stringify(diagnostics),
+  );
+});
+
+test('a showcase offset that covers a lane heading keeps the route and fails clearance', () => {
+  const plain = compileWorkflow({ workflow: headingWorkflow(), qualityProfile: 'showcase' });
+  const shifted = compileWorkflow({
+    workflow: headingWorkflow({ labelDy: -35 }),
+    qualityProfile: 'showcase',
+  });
+  assert.equal(plain.ok, true, JSON.stringify(diagnosticsOf(plain)));
+  assert.equal(shifted.ok, false, JSON.stringify(diagnosticsOf(shifted)));
+  assertSpacingHeld(plain, shifted);
+  const diagnostics = diagnosticsOf(shifted);
+  assert.equal(diagnostics.some(diagnostic => diagnostic.code === 'workflow/node-overlap'), false);
+  assert.ok(
+    diagnostics.some(diagnostic => /lane-header/.test(`${diagnostic.code}\n${diagnostic.message}`)),
+    JSON.stringify(diagnostics),
+  );
+});
+
 test('label offsets on the order platform keep every automatic route', () => {
   const plain = compileWorkflow({ workflow: platformWorkflow(), qualityProfile: 'showcase' });
   assert.equal(plain.ok, true, JSON.stringify(diagnosticsOf(plain)));
