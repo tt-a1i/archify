@@ -341,16 +341,50 @@ function suggestedRepairs(message) {
   return repairs;
 }
 
-function assertRepairsCompile(baseOffset, result, qualityProfile) {
+function assertRepairsCompile(baseOffset, result, qualityProfile, build = phaseWorkflow) {
   const message = diagnosticsOf(result).map((diagnostic) => diagnostic.message).join('\n');
   const repairs = suggestedRepairs(message);
   assert.ok(repairs.length > 0, message);
   for (const repair of repairs) {
     const offset = repair.labelAt ? repair : { ...baseOffset, ...repair };
-    const repaired = compileWorkflow({ workflow: phaseWorkflow(offset), qualityProfile });
+    const repaired = compileWorkflow({ workflow: build(offset), qualityProfile });
     assert.equal(repaired.ok, true, `${JSON.stringify(offset)} ${JSON.stringify(diagnosticsOf(repaired))}`);
   }
   return message;
+}
+
+function narrowPhaseWorkflow(offset = {}, extras = {}) {
+  const lanes = [
+    { id: 'upper', label: 'Upper' },
+    { id: 'lower', label: 'Lower' },
+  ];
+  const nodes = [
+    { id: 'u0', lane: 'upper', col: 0, type: 'backend', label: 'U0' },
+    { id: 'u2', lane: 'upper', col: 1, type: 'backend', label: 'U2' },
+    { id: 'l0', lane: 'lower', col: 0, type: 'backend', label: 'L0' },
+    { id: 'l2', lane: 'lower', col: 1, type: 'backend', label: 'L2' },
+  ];
+  const edges = [
+    { id: 'top', from: 'u0', to: 'u2', label: 'confirm payment', ...offset },
+    { id: 'bottom', from: 'l0', to: 'l2', ...(extras.bottom || {}) },
+  ];
+  if (extras.third) {
+    lanes.push({ id: 'third', label: 'Third' });
+    nodes.push(
+      { id: 't0', lane: 'third', col: 0, type: 'backend', label: 'T0' },
+      { id: 't2', lane: 'third', col: 1, type: 'backend', label: 'T2' },
+    );
+    edges.push({ id: 'third', from: 't0', to: 't2', ...extras.third });
+  }
+  return {
+    schema_version: 2,
+    diagram_type: 'workflow',
+    meta: { title: 'Narrow phase label', output: 'narrow-phase.html' },
+    lanes,
+    phases: [{ id: 'go', label: 'Go', fromCol: 0, toCol: 1 }],
+    nodes,
+    edges,
+  };
 }
 
 test('a shifted label beside a phase title and clear of its rule stays accepted', () => {
@@ -416,6 +450,32 @@ test('a shifted label on a phase rule keeps the route and fails clearance', () =
     const message = assertRepairsCompile({ labelDx: -114, labelDy: -78 }, shifted, qualityProfile);
     assert.doesNotMatch(message, /labelAt \[/);
   }
+});
+
+test('a narrow phase keeps a labelAt that compiles after the pin shrinks the span', () => {
+  const offset = { labelDx: 147, labelDy: -78 };
+  for (const qualityProfile of ['standard', 'showcase']) {
+    const shifted = compileWorkflow({ workflow: narrowPhaseWorkflow(offset), qualityProfile });
+    assert.equal(shifted.ok, false, JSON.stringify(diagnosticsOf(shifted)));
+    const message = assertRepairsCompile(offset, shifted, qualityProfile, narrowPhaseWorkflow);
+    assert.match(message, /labelAt \[332, 50\]/);
+    assert.match(message, /labelAt \[332, 27\]/);
+  }
+});
+
+test('a narrow phase omits label moves that land on neighboring labels', () => {
+  const offset = { labelDx: 147, labelDy: -78 };
+  const extras = {
+    bottom: { label: 'paid', labelDx: 105, labelDy: -217 },
+    third: { label: 'done', labelDx: 105, labelDy: -298 },
+  };
+  const build = (next) => narrowPhaseWorkflow(next, extras);
+  const shifted = compileWorkflow({ workflow: build(offset), qualityProfile: 'standard' });
+  assert.equal(shifted.ok, false, JSON.stringify(diagnosticsOf(shifted)));
+  const message = assertRepairsCompile(offset, shifted, 'standard', build);
+  assert.match(message, /labelAt \[/);
+  assert.doesNotMatch(message, /labelDy -59/);
+  assert.doesNotMatch(message, /labelDy -82/);
 });
 
 test('a showcase offset that covers a lane heading keeps the route and fails clearance', () => {

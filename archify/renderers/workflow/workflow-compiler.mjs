@@ -3216,7 +3216,22 @@ function validateWorkflow() {
       const obstacle = sceneObstacles.find((candidate) => rectsOverlap(rect, candidate));
       if (!obstacle) continue;
       const name = obstacle.id ? ` "${obstacle.id}"` : '';
-      problems.push(`Label "${rect.label}" overlaps ${obstacle.kind}${name} — adjust labelDx/labelDy/labelSegment or set labelAt.\n${suggestLabelObstacleFix(rect, rect.lx, rect.ly, obstacle, obstacle.kind, viewBox, sceneObstacles, routePhaseBands)}`);
+      const edgeIndex = edgeIndexByEdge.get(rect.relation);
+      const keepRepair = discoverFixes && edgeIndex !== undefined
+        ? (edit) => acceptsFix((document) => {
+          const edge = asArray(document.edges)[edgeIndex];
+          if (edit.labelAt) {
+            edge.labelAt = [...edit.labelAt];
+            delete edge.labelDx;
+            delete edge.labelDy;
+            return;
+          }
+          delete edge.labelAt;
+          if (Object.hasOwn(edit, 'labelDx')) edge.labelDx = edit.labelDx;
+          if (Object.hasOwn(edit, 'labelDy')) edge.labelDy = edit.labelDy;
+        })
+        : null;
+      problems.push(`Label "${rect.label}" overlaps ${obstacle.kind}${name} — adjust labelDx/labelDy/labelSegment or set labelAt.\n${suggestLabelObstacleFix(rect, rect.lx, rect.ly, obstacle, obstacle.kind, viewBox, sceneObstacles, routePhaseBands, keepRepair)}`);
     }
   }
 

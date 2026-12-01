@@ -1995,8 +1995,11 @@ function clampAnchorToCanvas(anchorValue, offset, size, extent) {
  * relative `labelDx`/`labelDy` replacement can sit there, because it does not
  * become a routing pin. When an absolute anchor would land in one, the hint
  * keeps the relative replacement and drops `labelAt`.
+ * `keepRepair` replaces that rectangle guess. It receives one candidate edit
+ * and returns whether applying that edit compiles. A pin can change the
+ * layout, so the rectangles of the current layout cannot decide it.
  */
-export function suggestLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKind = 'component', viewBox, obstacles, absoluteObstacles = null) {
+export function suggestLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKind = 'component', viewBox, obstacles, absoluteObstacles = null, keepRepair = null) {
   // Renderer canvases are origin-zero [width, height] by schema, but read a
   // 4-number [min-x, min-y, width, height] the same way the containment
   // collector does — degraded no-ajv runs must not clamp against the origin
@@ -2052,9 +2055,13 @@ export function suggestLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKin
     const landsAtY = ly - authoredDy + dy;
     if (!anchorFitsCanvas(landsAtX, xOffset, labelRect.width, canvasWidth)) return null;
     if (!anchorFitsCanvas(landsAtY, yOffset, labelRect.height, canvasHeight)) return null;
-    return movesX
+    const edit = movesX
+      ? { labelDx: Number(formatValue(dx)), labelDy: Number(formatValue(dy)) }
+      : { labelDy: Number(formatValue(dy)) };
+    const text = movesX
       ? `set labelDx ${formatValue(dx)} with labelDy ${formatValue(dy)}`
       : `set labelDy ${formatValue(dy)}`;
+    return { edit, text };
   };
   const placementRect = (y) => ({
     x: anchorX + xOffset,
@@ -2068,8 +2075,15 @@ export function suggestLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKin
   const hint = placements
     .flatMap(({ name, y }) => {
       const relative = relativeHint(y);
-      const absolute = clearsAbsolute(y) ? `set labelAt [${anchorX}, ${y}]` : null;
-      const parts = [absolute, relative].filter(Boolean);
+      const absoluteEdit = anchorX === null ? null : { labelAt: [anchorX, y] };
+      const showAbsolute = absoluteEdit && (keepRepair
+        ? keepRepair(absoluteEdit)
+        : clearsAbsolute(y));
+      const showRelative = relative && (!keepRepair || keepRepair(relative.edit));
+      const parts = [
+        showAbsolute ? `set labelAt [${anchorX}, ${y}]` : null,
+        showRelative ? relative.text : null,
+      ].filter(Boolean);
       return parts.length ? [`${parts.join(' or ')} (${name})`] : [];
     })
     .join('; or ');
