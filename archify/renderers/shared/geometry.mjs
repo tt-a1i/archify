@@ -1160,10 +1160,13 @@ export function cleanLabelRouteClearanceProblems({
   relationCollection,
   profile,
   profileIsAuthoritative = false,
+  showcaseOnly = true,
   threshold = 4,
   routeHint = 'adjust labelAt, labelDx, labelDy, or labelSegment; otherwise adjust the other relationship route/via/channel',
 }) {
-  if (qualityProfileForGate(profile, profileIsAuthoritative) !== 'showcase') return [];
+  const activeProfile = qualityProfileForGate(profile, profileIsAuthoritative);
+  if (showcaseOnly && activeProfile !== 'showcase') return [];
+  const profileName = activeProfile || 'standard';
   const routedRelations = collectEligibleRoutedRelations({ relations, endpointIds, pathFor });
   return collectLabelRouteClearance({ labels, routedRelations, threshold }).map((hit) => {
     const describe = (relation, relationIndex) => {
@@ -1175,7 +1178,7 @@ export function cleanLabelRouteClearanceProblems({
     const from = hit.start.map((value) => Math.round(value * 10) / 10).join(', ');
     const to = hit.end.map((value) => Math.round(value * 10) / 10).join(', ');
     const hint = rePlanHint([hit.labelRelation, hit.otherRelation], routeHint);
-    const message = `[composition/label-route-clearance] showcase ${diagramType} label "${hit.label?.label || hit.labelRelation?.label || ''}" on ${describe(hit.labelRelation, hit.labelRelationIndex)} is ${clearance}px from ${describe(hit.otherRelation, hit.otherRelationIndex)} segment ${hit.segmentIndex} [${from}] -> [${to}] (label rect ${formatRect(hit.rect)}; minimum ${threshold}px) — ${hint}.`;
+    const message = `[composition/label-route-clearance] ${profileName} ${diagramType} label "${hit.label?.label || hit.labelRelation?.label || ''}" on ${describe(hit.labelRelation, hit.labelRelationIndex)} is ${clearance}px from ${describe(hit.otherRelation, hit.otherRelationIndex)} segment ${hit.segmentIndex} [${from}] -> [${to}] (label rect ${formatRect(hit.rect)}; minimum ${threshold}px) — ${hint}.`;
     recordDiagnostic({
       code: 'composition/label-route-clearance',
       severity: 'error',

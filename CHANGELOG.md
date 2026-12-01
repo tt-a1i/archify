@@ -12,7 +12,7 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 ### Fixed
 
-- **Workflow label offsets (#1405).** `labelDx` and `labelDy` on an automatic edge now move only that edge's label. They no longer reroute unrelated edges or collapse automatic vertical-stack spacing, and label clearance still rejects an offset that lands on a node or a route.
+- **Workflow label offsets (#1405).** `labelDx` and `labelDy` on an automatic edge now move only that edge's label. They no longer reroute unrelated edges or collapse automatic vertical-stack spacing. Clearance still rejects a shifted label that lands on a node, another label, an unrelated route in the standard profile, or a lane, phase, or group heading.
 - Code Analysis output publication recovery (#1471, #1472).
 
 ## [3.3.2] — 2026-11-25

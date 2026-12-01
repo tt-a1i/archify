@@ -3161,14 +3161,28 @@ function validateWorkflow() {
   }
   problems.push(...cleanLabelRouteClearanceProblems({
     relations: authoredEdges,
-    labels: labelRects,
+    labels: labelRects.map((rect) => ({
+      // The rect remembers canonical edge order. The diagnostic has to name the authored edge.
+      ...rect,
+      relationIndex: sourceIndexes.edges.get(rect.relation) ?? rect.relationIndex,
+    })),
     endpointIds: new Set(nodes.keys()),
     pathFor,
     diagramType: 'workflow',
     relationCollection: 'edges',
     profile: workflow.meta?.quality_profile,
     profileIsAuthoritative: true,
+    showcaseOnly: false,
   }));
+  if (workflow.schema_version === 2) {
+    const sceneObstacles = workflowSceneLabelObstacles();
+    for (const rect of labelRects) {
+      const obstacle = sceneObstacles.find((candidate) => rectsOverlap(rect, candidate));
+      if (!obstacle) continue;
+      const name = obstacle.id ? ` "${obstacle.id}"` : '';
+      problems.push(`Label "${rect.label}" overlaps ${obstacle.kind}${name} — adjust labelDx/labelDy/labelSegment or set labelAt.\n${suggestLabelObstacleFix(rect, rect.lx, rect.ly, obstacle, obstacle.kind, viewBox, sceneObstacles)}`);
+    }
+  }
 
   if (workflow.schema_version === 1) {
     if (viewBox[0] < layout.laneX + layout.laneW + 16) {
@@ -3606,8 +3620,8 @@ function routeMeetsHardRhythm(points) {
   return true;
 }
 
-// Routing and clearance measure the label without labelDx/labelDy. Those
-// offsets move only the rendered label.
+// Routing measures the label without labelDx/labelDy. Those offsets move
+// only the rendered label, which final validation checks as drawn.
 function labelRoutingEdge(edge) {
   if (!independentAutomaticRoute(edge)
     || (edge.labelDx === undefined && edge.labelDy === undefined)) return edge;
