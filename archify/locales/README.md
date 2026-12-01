@@ -27,6 +27,7 @@ never collapsed onto another catalog.
 | `ko` | uygnoey (#457) | Complete; not independently native-reviewed |
 | `ar` | jahfaliabdulrahman-dev | Complete: 486/486 keys with placeholder parity checked mechanically; not independently native-reviewed |
 | `ru` | uygnoey (#457 example catalog) | Complete: 516/516 keys with placeholder parity checked mechanically; count-neutral `.other` wording; UI fit reviewed in the bundled Viewer; not independently native-reviewed |
+| `pt-BR` | @rafaelgustavo01-web | Complete: 542/542 keys (derived from `examples/locales/pt.json` + 52 new Viewer/ERD/Diagnosis/Navigation keys) with placeholder parity checked against `en.json` |
 
 Completeness checks prove key and placeholder coverage, not native wording,
 plural grammar, right-to-left layout, or glyph coverage.
