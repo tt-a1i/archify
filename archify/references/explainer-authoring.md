@@ -1,6 +1,6 @@
 # Explainer authoring
 
-An explainer turns an answer with a conclusion and some structure (an explanation, comparison, decision, diagnosis, review or plan) into one page. The page leads with the conclusion and shows the reasoning as panels: diagrams, tables, steps and short text. When to make one (the default `proactive` mode, `on-demand` and opt-in `always-on`) is in the Skill under “Choose the artifact”. A request to draw a system uses a native diagram type.
+An explainer turns an answer with a conclusion and some structure (an explanation, comparison, decision, diagnosis, review or plan) into one page. The page leads with the conclusion and shows the reasoning in panels with diagrams, tables, steps and short text. See [Choose the artifact](../SKILL.md#choose-the-artifact) for eligibility and mode rules. Ask for an explainer to generate it directly. The default `offer` mode suggests a page at most once per conversation for eligible answers and waits for a request. `on-demand` silences offers, while `proactive` and `always-on` opt in to automatic pages. A request to draw a system uses a native diagram type.
 
 This guide is the complete draft language. Write the draft from it directly.
 
