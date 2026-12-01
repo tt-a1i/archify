@@ -176,7 +176,9 @@ Two recorded examples show the format without implying that they were generated 
 - [What happens on a first TLS visit](cases/explainer/tls-first-visit.html) walks through a protocol sequence panel by panel.
 - [Why P99 latency spikes](cases/explainer/p99-tail-latency.html) turns a routine performance question into a conclusion-first investigation.
 
-Explainer mode defaults to `proactive`. In addition to explicit page requests, the Skill can make a page for a complex flow, diagnosis, comparison, test or review report, or plan that needs tables, steps, or several sections. In your agent's global rules file, `[archify explainer: on-demand]` limits pages to explicit requests, and `[archify explainer: always-on]` adds a compact page of up to four panels to eligible replies that reach a conclusion. Remove the rule to restore the default. A conversation instruction can override the mode. The single HTML file offers four presentation styles, long-image export as PNG, WebP, or JPG, and printing to PDF where supported.
+Ask for an Explainer or a page to generate it directly. In the default `offer` mode, the Skill answers in chat first and may suggest a page once per conversation for a complex flow, diagnosis, comparison, test or review report, or structured plan.
+
+In your agent's global rules file, `[archify explainer: on-demand]` silences offers, `[archify explainer: proactive]` enables automatic pages for eligible complex answers, and `[archify explainer: always-on]` adds a compact page of up to four panels to eligible replies that reach a conclusion. Remove the rule to restore `offer`, or override it for the current conversation. The single HTML file offers four presentation styles, long-image export as PNG, WebP, or JPG, and printing to PDF where supported.
 
 <span id="review-and-share" class="section-anchor" aria-hidden="true"></span>
 
