@@ -2,17 +2,17 @@
   "schemaVersion": 1,
   "skillId": "archify",
   "channel": "stable",
-  "version": "3.3.3",
-  "publishedAt": "2026-11-30T15:53:28Z",
+  "version": "3.3.4",
+  "publishedAt": "2026-12-01T14:11:07Z",
   "source": {
     "repository": "https://github.com/tt-a1i/archify",
-    "ref": "v3.3.3",
-    "treeSha": "5fc7ba05be780d094d6de89962a075d4f387ae69"
+    "ref": "v3.3.4",
+    "treeSha": "17e3b5bf3bbccad96e2baf9c71791b02e8ca1734"
   },
   "artifact": {
-    "sha256": "2a03c40b9038e40108b92afa551c4934e5dd395aa27f0556d01223eb367ba4c3"
+    "sha256": "5fe3dc8ea44ba520fb85bdd7ab7f0ceff6ee8c8957eef91d6540dc947d8c5f99"
   },
-  "summary": "Adds validate --json --with-layout and Atlas directed file imports; fixes Workflow clearance, Sequence WebM pulses, and Code Analysis recovery.",
-  "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.3.3",
+  "summary": "Defaults Explainer to lightweight offer mode with opt-in proactive and opt-out on-demand, and links contributor card replies to archify.si.",
+  "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.3.4",
   "severity": "normal"
 }
