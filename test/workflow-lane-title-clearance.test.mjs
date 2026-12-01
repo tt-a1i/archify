@@ -1,0 +1,231 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const cli = path.join(root, 'archify/bin/archify.mjs');
+
+function compile(workflow) {
+  return compileWorkflow({ workflow, qualityProfile: 'showcase' });
+}
+
+function withoutSides(workflow, ids) {
+  const copy = structuredClone(workflow);
+  for (const edge of copy.edges) {
+    if (ids.includes(edge.id)) {
+      delete edge.fromSide;
+      delete edge.toSide;
+    }
+  }
+  return copy;
+}
+
+const releaseFlow = {
+  schema_version: 2,
+  diagram_type: 'workflow',
+  meta: { title: 'Release flow', output: 'stack.html' },
+  lanes: [{ id: 'pipe', label: 'Pipeline' }],
+  nodes: [
+    { id: 'a', lane: 'pipe', col: 0, type: 'backend', label: 'Compile', sublabel: 'build sources', yOffset: -90 },
+    { id: 'b', lane: 'pipe', col: 0, type: 'backend', label: 'Test', sublabel: 'run the suite', yOffset: 0 },
+    { id: 'c', lane: 'pipe', col: 0, type: 'backend', label: 'Package', sublabel: 'make artifacts', yOffset: 90 },
+    { id: 's1', lane: 'pipe', col: 1, type: 'backend', label: 'Review', sublabel: 'checks the change and its tests' },
+    { id: 's2', lane: 'pipe', col: 2, type: 'backend', label: 'Approve', sublabel: 'signs off on the release scope' },
+    { id: 's3', lane: 'pipe', col: 3, type: 'backend', label: 'Deploy', sublabel: 'rolls out to every environment' },
+    { id: 's4', lane: 'pipe', col: 4, type: 'backend', label: 'Verify', sublabel: 'runs smoke tests in production' },
+    { id: 's5', lane: 'pipe', col: 5, type: 'backend', label: 'Announce', sublabel: 'posts release notes to channel' },
+  ],
+  edges: [
+    { id: 'ab', from: 'a', to: 'b', fromSide: 'bottom', toSide: 'top' },
+    { id: 'bc', from: 'b', to: 'c', fromSide: 'bottom', toSide: 'top' },
+    { id: 'c1', from: 'c', to: 's1', label: 'hand off' },
+    { id: 'e1', from: 's1', to: 's2', label: 'next step' },
+    { id: 'e2', from: 's2', to: 's3', label: 'next step' },
+    { id: 'e3', from: 's3', to: 's4', label: 'next step' },
+    { id: 'e4', from: 's4', to: 's5', label: 'next step' },
+  ],
+};
+
+test('same-column inward bottom-to-top pins do not widen the canvas', () => {
+  const pinned = compile(releaseFlow);
+  const plain = compile(withoutSides(releaseFlow, ['ab', 'bc']));
+  assert.equal(pinned.ok, true, JSON.stringify(pinned.diagnostics));
+  assert.equal(plain.ok, true, JSON.stringify(plain.diagnostics));
+  assert.deepEqual(pinned.receipt.columns, plain.receipt.columns);
+  assert.deepEqual(pinned.receipt.viewBox, plain.receipt.viewBox);
+  assert.deepEqual(pinned.receipt.diagnostics, []);
+  assert.ok(pinned.receipt.viewBox[0] <= 1240);
+});
+
+test('the upward inward gap is the same exemption', () => {
+  const upward = structuredClone(releaseFlow);
+  upward.edges = [
+    { id: 'cb', from: 'c', to: 'b', fromSide: 'top', toSide: 'bottom' },
+    { id: 'ba', from: 'b', to: 'a', fromSide: 'top', toSide: 'bottom' },
+    ...releaseFlow.edges.filter((edge) => edge.id !== 'ab' && edge.id !== 'bc'),
+  ];
+  const pinned = compile(upward);
+  const plain = compile(withoutSides(upward, ['cb', 'ba']));
+  assert.equal(pinned.ok, true, JSON.stringify(pinned.diagnostics));
+  assert.deepEqual(pinned.receipt.columns, plain.receipt.columns);
+  assert.deepEqual(pinned.receipt.viewBox, plain.receipt.viewBox);
+});
+
+test('a same-column route around the middle card keeps the inward exemption', () => {
+  for (const edge of [
+    { id: 'ac', from: 'a', to: 'c', fromSide: 'bottom', toSide: 'top' },
+    { id: 'ca', from: 'c', to: 'a', fromSide: 'top', toSide: 'bottom' },
+  ]) {
+    const workflow = structuredClone(releaseFlow);
+    workflow.edges = [edge, ...releaseFlow.edges.filter((item) => item.id !== 'ab' && item.id !== 'bc')];
+    const pinned = compile(workflow);
+    const plain = compile(withoutSides(workflow, [edge.id]));
+    assert.equal(pinned.ok, true, JSON.stringify(pinned.diagnostics));
+    assert.deepEqual(pinned.receipt.columns, plain.receipt.columns, edge.id);
+  }
+});
+
+test('arriving on the upper card top still clears the lane title', () => {
+  const workflow = {
+    schema_version: 2,
+    diagram_type: 'workflow',
+    meta: { title: 'Upper top', output: 'upper-top.html', legend: { mode: 'hidden' } },
+    lanes: [{ id: 'pipe', label: 'Pipeline' }],
+    nodes: [
+      { id: 'a', lane: 'pipe', col: 0, type: 'backend', label: 'Compile', yOffset: -90 },
+      { id: 'c', lane: 'pipe', col: 0, type: 'backend', label: 'Package', yOffset: 90 },
+    ],
+    edges: [{ id: 'ca', from: 'c', to: 'a', toSide: 'top' }],
+  };
+  const pinned = compile(workflow);
+  const plain = compile(withoutSides(workflow, ['ca']));
+  assert.equal(pinned.ok, true, JSON.stringify(pinned.diagnostics));
+  assert.equal(plain.ok, true, JSON.stringify(plain.diagnostics));
+  assert.ok(pinned.receipt.columns[0] > plain.receipt.columns[0]);
+  const titleRight = 54 + '01 / Pipeline'.length * 6.2;
+  const route = pinned.receipt.edges.find((edge) => edge.id === 'ca').points;
+  assert.ok(route.some((point) => point[0] + 0.0001 >= titleRight && point[1] < 82));
+});
+
+test('a cross-lane top route still moves farther for a wider lane title', () => {
+  const make = (label) => ({
+    schema_version: 2,
+    diagram_type: 'workflow',
+    meta: { title: 'Lane header route obstacle', output: 'lane-header-obstacle.html', legend: { mode: 'hidden' } },
+    lanes: [{ id: 'top', label }, { id: 'bottom', label: 'Bottom' }],
+    nodes: [
+      { id: 'a', lane: 'top', col: 0, type: 'backend', label: 'A' },
+      { id: 'b', lane: 'bottom', col: 4, type: 'database', label: 'B' },
+    ],
+    edges: [{ id: 'ab', from: 'a', to: 'b', fromSide: 'top', toSide: 'top' }],
+  });
+  const wide = compile(make('Responsibility owner'));
+  const narrow = compile(make('R'));
+  assert.equal(wide.ok, true, JSON.stringify(wide.diagnostics));
+  assert.equal(narrow.ok, true, JSON.stringify(narrow.diagnostics));
+  assert.ok(wide.receipt.columns[0] > narrow.receipt.columns[0]);
+});
+
+test('authored absolute geometry keeps the lane-title shift', () => {
+  // An inward pin here supplies the only shift, so exempting it would move the
+  // cards away from the authored `via` points of another edge.
+  const workflow = {
+    schema_version: 2,
+    diagram_type: 'workflow',
+    meta: { title: 'Mixed pins', output: 'mixed.html', legend: { mode: 'hidden' } },
+    lanes: [{ id: 'pipe', label: 'Pipeline owner' }],
+    nodes: [
+      { id: 'compile', lane: 'pipe', col: 0, type: 'backend', label: 'Compile', yOffset: -90 },
+      { id: 'test', lane: 'pipe', col: 0, type: 'backend', label: 'Test', yOffset: 0 },
+      { id: 'deploy', lane: 'pipe', col: 1, type: 'backend', label: 'Deploy', yOffset: 90 },
+    ],
+    edges: [
+      { id: 'ab', from: 'compile', to: 'test', fromSide: 'bottom', toSide: 'top' },
+      {
+        id: 'bz',
+        from: 'test',
+        to: 'deploy',
+        fromSide: 'bottom',
+        toSide: 'left',
+        via: [[173.8, 244], [224.8, 244], [224.8, 292]],
+      },
+    ],
+  };
+  for (const qualityProfile of ['standard', 'showcase']) {
+    const result = compileWorkflow({ workflow: structuredClone(workflow), qualityProfile });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const route = result.receipt.edges.find((edge) => edge.id === 'bz').points;
+    assert.equal(route[0][0], result.receipt.columns[0]);
+    assert.equal(route[0][0], route[1][0], 'the authored first segment must stay vertical');
+  }
+});
+
+test('a wide straight inward label stays inside the canvas', () => {
+  const workflow = {
+    schema_version: 2,
+    diagram_type: 'workflow',
+    meta: { title: 'Wide label', output: 'wide.html', legend: { mode: 'hidden' } },
+    lanes: [{ id: 'pipe', label: 'Release Pipeline' }],
+    nodes: [
+      { id: 'compile', lane: 'pipe', col: 0, type: 'backend', label: 'Compile', yOffset: -80 },
+      { id: 'test', lane: 'pipe', col: 0, type: 'backend', label: 'Test', yOffset: 80 },
+    ],
+    edges: [{
+      id: 'ab',
+      from: 'compile',
+      to: 'test',
+      fromSide: 'bottom',
+      toSide: 'top',
+      route: 'straight',
+      label: 'Run integration tests and verify build artifacts',
+    }],
+  };
+  for (const qualityProfile of ['standard', 'showcase']) {
+    const result = compileWorkflow({ workflow: structuredClone(workflow), qualityProfile });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  }
+});
+
+test('cross-lane routes beside an inward stack stay valid', () => {
+  const workflow = {
+    schema_version: 2,
+    diagram_type: 'workflow',
+    meta: { title: 'Cross lane beside stack', output: 'cross.html', legend: { mode: 'hidden' } },
+    lanes: [{ id: 'rp', label: 'Release Pipeline' }, { id: 'pay', label: 'Payments' }],
+    nodes: [
+      { id: 'review', lane: 'rp', col: 0, type: 'backend', label: 'Review', yOffset: -60 },
+      { id: 'approve', lane: 'rp', col: 0, type: 'backend', label: 'Approve', yOffset: 42 },
+      { id: 'notify', lane: 'pay', col: 1, type: 'backend', label: 'Notify', yOffset: 0 },
+      { id: 'reconcile', lane: 'pay', col: 0, type: 'backend', label: 'Reconcile', yOffset: 70 },
+    ],
+    edges: [
+      { id: 'ab', from: 'review', to: 'approve', fromSide: 'bottom', toSide: 'top', label: 'Transfer requested' },
+      { id: 'handoff', from: 'review', to: 'notify' },
+      { id: 'ret', from: 'reconcile', to: 'review', fromSide: 'bottom' },
+    ],
+  };
+  for (const qualityProfile of ['standard', 'showcase']) {
+    const result = compileWorkflow({ workflow: structuredClone(workflow), qualityProfile });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  }
+});
+
+test('public validation accepts the reported same-column stack', (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-lane-title-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const input = path.join(directory, 'stack.workflow.json');
+  fs.writeFileSync(input, JSON.stringify(releaseFlow));
+  const validated = spawnSync(process.execPath, [cli, 'validate', 'workflow', input, '--layout-json', '--quality', 'showcase'], {
+    encoding: 'utf8',
+    env: { ...process.env, ARCHIFY_UPDATE_CHECK_DISABLED: '1' },
+  });
+  assert.equal(validated.status, 0, validated.stdout + validated.stderr);
+  const receipt = JSON.parse(validated.stdout);
+  assert.equal(receipt.ok, true);
+  assert.ok(receipt.viewBox[0] <= 1240);
+});
