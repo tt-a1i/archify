@@ -312,12 +312,15 @@ function catalogKeys() {
   return [...CANONICAL_KEYS];
 }
 
-function createDocumentI18n(meta = {}) {
+function createDocumentI18n(meta = {}, { useRegisteredLocale = false } = {}) {
   meta ??= {};
-  const { messages, report } = resolveCatalog(meta.locale, meta.translations);
+  const registered = useRegisteredLocale && DOCUMENT_CATALOGS.get(documentKey(meta.locale));
+  const { messages, report } = registered
+    ? { messages: registered.messages, report: { resolvedLocale: registered.locale } }
+    : resolveCatalog(meta.locale, meta.translations);
   return {
     locale: report.resolvedLocale,
-    diagnostics: localeDiagnostics('workflow', meta),
+    diagnostics: registered ? [] : localeDiagnostics('workflow', meta),
     resolveLocale: () => report.resolvedLocale,
     translateMessage: (_locale, key, values = {}) => {
       if (!Object.hasOwn(messages, key)) throw new Error(`Missing Archify i18n message ${JSON.stringify(key)}`);

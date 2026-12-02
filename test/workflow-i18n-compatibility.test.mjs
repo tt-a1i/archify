@@ -59,7 +59,7 @@ test('registered Node Workflow catalogs retain precedence without entering brows
     try {
       const input = workflow();
       input.meta.locale = locale;
-      input.meta.legend = { mode: 'auto' };
+      input.meta.legend = { mode: 'auto', entries: { backend: { visible: true } } };
       input.nodes[0].change = 'added';
       input.meta.translations = Object.fromEntries(Object.keys(external).map(key => [key, external[key].replace('External', 'Document')]));
       const node = compileWorkflow({ workflow: input });
