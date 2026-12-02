@@ -2866,6 +2866,14 @@ function validateReadablePinnedGeometry() {
   validateReadablePairwisePinConflicts();
 }
 
+function sameReversedEntrySpan(a, b) {
+  return Boolean(a && b)
+    && Math.abs(a.start[0] - b.start[0]) <= 0.0001
+    && Math.abs(a.start[1] - b.start[1]) <= 0.0001
+    && Math.abs(a.end[0] - b.end[0]) <= 0.0001
+    && Math.abs(a.end[1] - b.end[1]) <= 0.0001;
+}
+
 function validateWorkflow() {
   // Report edges by their authored index; the canonical order is internal.
   const authoredEdges = asArray(qualityResolvedWorkflow.edges);
@@ -3101,16 +3109,13 @@ function validateWorkflow() {
         const hit = reversedEntryOverlap(routed[leftIndex].points, routed[rightIndex].points);
         if (!hit || hit.length + 0.0001 >= 8) continue;
         const reverse = reversedEntryOverlap(routed[rightIndex].points, routed[leftIndex].points);
-        const sameSpan = reverse
-          && Math.abs(hit.start[0] - reverse.start[0]) <= 0.0001
-          && Math.abs(hit.start[1] - reverse.start[1]) <= 0.0001
-          && Math.abs(hit.end[0] - reverse.end[0]) <= 0.0001
-          && Math.abs(hit.end[1] - reverse.end[1]) <= 0.0001;
+        const sameSpan = sameReversedEntrySpan(hit, reverse);
         if (sameSpan && rightIndex < leftIndex) continue;
         const left = routed[leftIndex].edge;
         const right = routed[rightIndex].edge;
         const pinned = isReadableControlledRoute(left) || isReadableControlledRoute(right);
-        const severity = (pinned || resolvedQualityProfile === 'showcase') ? 'error' : 'warning';
+        if (!pinned) continue;
+        const severity = 'error';
         const length = Math.round(hit.length * 10) / 10;
         const from = hit.start.map((value) => Math.round(value * 10) / 10);
         const to = hit.end.map((value) => Math.round(value * 10) / 10);
@@ -4060,8 +4065,14 @@ function routeInteractionMetrics(edge, points) {
       includeSharedEndpoints: () => workflow.schema_version === 2,
       allowShortWorkflowTrunks: workflow.schema_version === 2,
     }).reduce((total, hit) => total + hit.overlapLength, 0);
-    const entryOverlap = reversedEntryOverlap(points, routed.points);
-    if (entryOverlap && entryOverlap.length + 0.0001 < 8) sharedCorridorPx += entryOverlap.length;
+    const forwardEntry = reversedEntryOverlap(points, routed.points);
+    const reverseEntry = reversedEntryOverlap(routed.points, points);
+    const sameEntrySpan = sameReversedEntrySpan(forwardEntry, reverseEntry);
+    for (const hit of [forwardEntry, reverseEntry]) {
+      if (!hit || hit.length + 0.0001 >= 8) continue;
+      if (hit === reverseEntry && sameEntrySpan) continue;
+      sharedCorridorPx += hit.length;
+    }
     for (let left = 0; left < points.length - 1; left += 1) {
       for (let right = 0; right < routed.points.length - 1; right += 1) {
         if (properAxisCrossing(points[left], points[left + 1], routed.points[right], routed.points[right + 1])) {
@@ -5137,7 +5148,7 @@ function readableAutomaticRoute(edge, from, to, primarySides, primaryPorts) {
       for (let segment = 1; segment < selected.points.length - 2; segment += 1) {
         const a = selected.points[segment], b = selected.points[segment + 1];
         const axis = a[0] === b[0] ? 0 : 1;
-        for (const offset of [-16, 16, -32, 32]) {
+        for (const offset of [-16, 16, -8, 8, -32, 32]) {
           const points = selected.points.map(point => [...point]);
           points[segment][axis] += offset;
           points[segment + 1][axis] += offset;

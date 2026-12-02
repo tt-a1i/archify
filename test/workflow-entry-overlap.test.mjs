@@ -130,6 +130,21 @@ test('a pinned check moves the unpinned skip to the left entry', () => {
   }
 });
 
+test('a pinned check keeps an automatic skip on a clear bottom entry', () => {
+  const source = workflow({
+    fromSide: 'right',
+    toSide: 'top',
+    via: [[416, 119], [416, 166], [354, 166]],
+  });
+  source.edges.find((item) => item.id === 'req0-req2').toSide = 'bottom';
+  for (const profile of ['standard', 'showcase']) {
+    const compiled = compileWorkflow({ workflow: source, qualityProfile: profile });
+    assert.equal(compiled.ok, true, JSON.stringify(compiled.receipt.diagnostics));
+    assert.deepEqual(edge(compiled, 'req0-req2').points, [[94, 145], [94, 164], [354, 164], [354, 145]]);
+    assert.equal(compiled.receipt.diagnostics.some((item) => item.code === 'composition/reversed-entry-overlap'), false);
+  }
+});
+
 test('an entry overlap of at least 8px stays on the corridor diagnostic', () => {
   const source = workflow({
     fromSide: 'right',
