@@ -16,19 +16,23 @@ function canvasWorkflow() {
   };
 }
 
-function nodeResult(useDiagnosticMessageIndex, workflow = canvasWorkflow()) {
-  const entry = new URL('../archify/renderers/workflow/workflow-compiler.mjs', import.meta.url).href;
-  const program = `
-    const { compileWorkflow } = await import(${JSON.stringify(entry)});
-    process.stdout.write(JSON.stringify(compileWorkflow({ workflow: ${JSON.stringify(workflow)}, qualityProfile: 'showcase' })));
-  `;
+function runInFreshProcess(program, useDiagnosticMessageIndex) {
   const env = { ...process.env };
   delete env.ARCHIFY_DIAGNOSTIC_FORMAT;
   delete env.ARCHIFY_QUALITY_PROFILE;
   if (useDiagnosticMessageIndex) env.ARCHIFY_DIAGNOSTIC_FORMAT = 'json';
   const child = spawnSync(process.execPath, ['--input-type=module', '--eval', program], { env, encoding: 'utf8', timeout: 15000 });
   assert.equal(child.status, 0, child.stderr || child.error?.message);
-  return JSON.parse(child.stdout);
+  return child.stdout;
+}
+
+function nodeResult(useDiagnosticMessageIndex, workflow = canvasWorkflow()) {
+  const entry = new URL('../archify/renderers/workflow/workflow-compiler.mjs', import.meta.url).href;
+  const program = `
+    const { compileWorkflow } = await import(${JSON.stringify(entry)});
+    process.stdout.write(JSON.stringify(compileWorkflow({ workflow: ${JSON.stringify(workflow)}, qualityProfile: 'showcase' })));
+  `;
+  return JSON.parse(runInFreshProcess(program, useDiagnosticMessageIndex));
 }
 
 test('legacy browser entry keeps ordinary Node diagnostics and JSON mode keeps its detail', () => {
@@ -153,15 +157,7 @@ for (const order of ['node-first', 'browser-first']) {
         if (${JSON.stringify(order)} === 'browser-first') await initializeNode();
         verify();
       `;
-      const env = { ...process.env };
-      delete env.ARCHIFY_DIAGNOSTIC_FORMAT;
-      delete env.ARCHIFY_QUALITY_PROFILE;
-      if (format === 'json') env.ARCHIFY_DIAGNOSTIC_FORMAT = 'json';
-      const child = spawnSync(process.execPath, ['--input-type=module', '--eval', program], { env, encoding: 'utf8', timeout: 15000 });
-      assert.equal(child.status, 0, child.stderr || child.error?.message);
+      runInFreshProcess(program, format === 'json');
     });
   }
 }
-
-
-
