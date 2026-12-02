@@ -6,6 +6,7 @@ const URI_SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/u;
 const CONTROL_CHARACTER = /\p{Cc}/u;
 const WINDOWS_INVALID_CHARACTER = /[<>"|?*]/u;
 const MAX_SEMANTIC_VARIANTS = 32;
+const UTF8_ENCODER = new TextEncoder();
 
 export class PortablePathError extends Error {
   constructor(message, {
@@ -191,7 +192,7 @@ export function validatePortablePath(value, options = {}) {
         segmentDetails,
       );
     }
-    const utf8Bytes = Buffer.byteLength(segment, 'utf8');
+    const utf8Bytes = UTF8_ENCODER.encode(segment).byteLength;
     const utf16CodeUnits = segment.length;
     if (utf8Bytes > 255 || utf16CodeUnits > 255) {
       throw pathError(

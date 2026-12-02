@@ -1,11 +1,11 @@
-import { recordDiagnostic } from './diagnostics.mjs';
+import { recordDiagnostic } from './diagnostics-core.mjs';
 import {
   asArray,
   isFinitePoint,
   normalizeRoutePoints,
   properSegmentIntersection,
   segmentIntersectsRect,
-} from './geometry.mjs';
+} from './geometry-core.mjs';
 
 const DEFAULTS = Object.freeze({
   clearance: 2,
