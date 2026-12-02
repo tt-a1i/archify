@@ -1,0 +1,144 @@
+{
+  "commit": "da5fcff321e6daebef0d1fe04a44eefb0833e9db",
+  "tools": {
+    "vite": "6.4.1",
+    "esbuild": "0.25.12",
+    "rollup": "4.69.2"
+  },
+  "productionSettings": {
+    "mode": "production",
+    "command": "build",
+    "target": [
+      "es2020",
+      "edge88",
+      "firefox78",
+      "chrome87",
+      "safari14"
+    ],
+    "minify": "esbuild",
+    "cssMinify": "esbuild",
+    "modulePreload": false,
+    "sourcemap": false,
+    "libraryMode": false,
+    "rollupTreeshake": "default production treeshaking"
+  },
+  "compression": {
+    "format": "gzip",
+    "implementation": "node:zlib gzipSync",
+    "zlibVersion": "1.3.1-e00f703",
+    "level": 9,
+    "windowBits": 15,
+    "memLevel": 8,
+    "strategy": 0,
+    "perFileIndependent": true,
+    "totalDefinition": "sum of independently compressed JavaScript files, not a combined archive"
+  },
+  "archifyEntryOutput": {
+    "format": "es",
+    "preserveEntrySignatures": "strict",
+    "entryFileName": "workflow-compiler.mjs",
+    "libraryMode": false
+  },
+  "generatedEntrySmoke": {
+    "exportedNames": [
+      "compileWorkflow",
+      "createBrowserWorkflowCompiler"
+    ],
+    "compileWorkflowType": "function",
+    "invalidInput": {
+      "ok": false,
+      "hasSvg": false,
+      "diagnosticCount": 6
+    },
+    "scope": "single generated-entry import and invalid-input smoke; no test suite run"
+  },
+  "sourcesUnchanged": true,
+  "sourceFingerprintsBefore": {
+    "experiments/workflow-browser/package.json": "068f614f2767125fab2ab161e6dbfb21873876a26c64f2a59739351bdd8c55e6",
+    "experiments/workflow-browser/package-lock.json": "d007bcb00683cd96de677c13ceb1190b2aab8eefcf3e5708f06e1a03b12ad84d",
+    "experiments/workflow-browser/vite.config.mjs": "274d8a83b0375c2cd1f40c444e59bdeba3ff75d09964c05ef2627c3c2ea8105d",
+    "experiments/workflow-browser/main.mjs": "5cd2d3ae51b975982a7f333303ec77938f3e64af8b15b1da443421000520df6f",
+    "experiments/workflow-browser/preview.mjs": "20a10fbb18a5200c77483b86c38fc8c6011216ba0977e6b389ce6d64f82c6389",
+    "archify/renderers/shared/i18n-core.mjs": "07e0a41abef5e721414996eb10f4970053eefbe158675211213f80eaf97af9cf",
+    "archify/package.json": "a3bc9f8e5b37d0e1fbe3770d1ba9c874451c80523149e5ac95ec85cd0a3c3c12",
+    "archify/renderers/workflow/workflow-compiler-browser.mjs": "c4810e3993ad2af7f345a5d65b2045d169a7c215c13e0efc4f07f096908cfd47",
+    "archify/renderers/workflow/workflow-compiler-core.mjs": "2cc7692327690a83932cbdc564fd4b7b2bcc9c0b589b8f054800c05190601a33",
+    "archify/renderers/shared/generated-browser-locales.mjs": "d8963c0abdf44d9ae7477bb809d64c7fd5898f4e8067805094caec26c17ca2c5",
+    "archify/renderers/shared/generated-validators.mjs": "d56d11153fbd2e653668bed181ebd2f35e28386fad6506afbd4a975b364395e3",
+    "test/workflow-browser-compiler.test.mjs": "78eb4bf2354b87daff9580daf9b90aeca0b1923e24de2323111a8258223b9a2b"
+  },
+  "sourceFingerprintsAfter": {
+    "experiments/workflow-browser/package.json": "068f614f2767125fab2ab161e6dbfb21873876a26c64f2a59739351bdd8c55e6",
+    "experiments/workflow-browser/package-lock.json": "d007bcb00683cd96de677c13ceb1190b2aab8eefcf3e5708f06e1a03b12ad84d",
+    "experiments/workflow-browser/vite.config.mjs": "274d8a83b0375c2cd1f40c444e59bdeba3ff75d09964c05ef2627c3c2ea8105d",
+    "experiments/workflow-browser/main.mjs": "5cd2d3ae51b975982a7f333303ec77938f3e64af8b15b1da443421000520df6f",
+    "experiments/workflow-browser/preview.mjs": "20a10fbb18a5200c77483b86c38fc8c6011216ba0977e6b389ce6d64f82c6389",
+    "archify/renderers/shared/i18n-core.mjs": "07e0a41abef5e721414996eb10f4970053eefbe158675211213f80eaf97af9cf",
+    "archify/package.json": "a3bc9f8e5b37d0e1fbe3770d1ba9c874451c80523149e5ac95ec85cd0a3c3c12",
+    "archify/renderers/workflow/workflow-compiler-browser.mjs": "c4810e3993ad2af7f345a5d65b2045d169a7c215c13e0efc4f07f096908cfd47",
+    "archify/renderers/workflow/workflow-compiler-core.mjs": "2cc7692327690a83932cbdc564fd4b7b2bcc9c0b589b8f054800c05190601a33",
+    "archify/renderers/shared/generated-browser-locales.mjs": "d8963c0abdf44d9ae7477bb809d64c7fd5898f4e8067805094caec26c17ca2c5",
+    "archify/renderers/shared/generated-validators.mjs": "d56d11153fbd2e653668bed181ebd2f35e28386fad6506afbd4a975b364395e3",
+    "test/workflow-browser-compiler.test.mjs": "78eb4bf2354b87daff9580daf9b90aeca0b1923e24de2323111a8258223b9a2b"
+  },
+  "status": "complete",
+  "runtime": {
+    "node": "v22.23.2",
+    "zlib": "1.3.1-e00f703",
+    "platform": "win32",
+    "arch": "x64"
+  },
+  "scopes": [
+    {
+      "scope": "Full standalone production demo JavaScript, including UI, preview adapter and compiler; HTML/CSS excluded",
+      "files": [
+        {
+          "path": "assets/index-BczOQB8e.js",
+          "rawBytes": 1493898,
+          "gzipBytes": 216510,
+          "sha256": "624ca2fec584aaa59cd098d5ba545dfbcd607be8875f5e47f6539be46260268f",
+          "gzipSha256": "94c90a8ff009560bb1010af5f8a688f62bc7470eefa92690e8380eb89f0e91df",
+          "gzipMtimeHeader": 0
+        }
+      ],
+      "totals": {
+        "javaScriptFiles": 1,
+        "rawBytes": 1493898,
+        "gzipBytes": 216510
+      }
+    },
+    {
+      "scope": "Archify-only experimental browser entry retaining compileWorkflow and createBrowserWorkflowCompiler exports, including schema validators, locale catalogs and shared dependencies; no UI/preview adapter",
+      "files": [
+        {
+          "path": "workflow-compiler.mjs",
+          "rawBytes": 1491358,
+          "gzipBytes": 215402,
+          "sha256": "675c76b1a67cfab574f18b69c7d58bb0cb64fba09f8257e4b9192bf64b0a7285",
+          "gzipSha256": "b34ff3a6e9191edb73639052bc39367d42a297ea9af5532b41158b4c6d09ff78",
+          "gzipMtimeHeader": 0
+        }
+      ],
+      "totals": {
+        "javaScriptFiles": 1,
+        "rawBytes": 1491358,
+        "gzipBytes": 215402
+      }
+    }
+  ],
+  "comparisonToF8": {
+    "oldCommit": "f8c855649a5cb6f73ea3bae25bae66bbb37ded36",
+    "fullDemo": {
+      "beforeRawBytes": 1493107,
+      "beforeGzipBytes": 216213,
+      "rawDelta": 791,
+      "gzipDelta": 297
+    },
+    "archifyOnly": {
+      "beforeRawBytes": 1490560,
+      "beforeGzipBytes": 215128,
+      "rawDelta": 798,
+      "gzipDelta": 274
+    }
+  }
+}

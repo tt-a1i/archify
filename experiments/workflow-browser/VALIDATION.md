@@ -1,4 +1,11 @@
-# Local before/after validation — 2026-12-02
+# Workflow browser validation records
+
+The [final compatibility validation](FINAL_VALIDATION.md) records the subsequent
+regression fixes, caller-selected browser diagnostics and final-source checks.
+The historical comparison below is retained under its original revision and
+date; its results are not relabeled as executions of the final implementation.
+
+## Historical local before/after validation — 2026-12-02
 
 Compared **`506ec6d1e903bccf455660c903944f4275e369c1` → `bed1ae1f2a4f06469cecd84ef414660e63126ca2`** on **2026-12-02**: Windows 10.0.26300 x64, Node **22.23.2**, Chrome **158.0.8127.90**. Clean pinned worktrees ran sequentially with identical tools/environment and separate update/compile caches where enabled. The comparison changed no source/tests. This record covers the pinned runtime revisions; its full matrix was not rerun for the subsequent documentation-only update.
 

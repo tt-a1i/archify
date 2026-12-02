@@ -1,0 +1,46 @@
+{
+  "runtimeSource": "bcd81cc37f52d7db599fd609f74f0bb11173f73d",
+  "host": "Browser entry under Node22.23.2; real browser behavior verified separately",
+  "sourceExample": "archify/examples/agent-tool-call.workflow.json",
+  "sourceExampleSha256": "d67965d50872c97e4ff3476271e645bf19fab6b3ab44e111bdb44b063e3aa36f",
+  "mutation": {
+    "path": "/edges/0/to",
+    "value": "missing-node-for-diagnostic"
+  },
+  "ok": false,
+  "hasSvg": false,
+  "diagnostic": {
+    "code": "workflow/unknown-edge-endpoint",
+    "severity": "error",
+    "message": "Workflow edge \"request-chat\" references unknown target \"missing-node-for-diagnostic\".",
+    "subject": {
+      "diagramType": "workflow",
+      "edge": "request-chat",
+      "path": "/edges/0/to",
+      "from": "user",
+      "to": "missing-node-for-diagnostic"
+    },
+    "evidence": {
+      "endpoint": "target",
+      "unknownNodeId": "missing-node-for-diagnostic",
+      "availableNodeIds": [
+        "approval",
+        "blocked",
+        "chat",
+        "external",
+        "final",
+        "planner",
+        "retry",
+        "router",
+        "store",
+        "tool",
+        "trace",
+        "user"
+      ],
+      "fixVerification": "each candidate was verified by applying every listed repoint together and recompiling"
+    },
+    "supportedFixes": [
+      "set /edges/0/to to verified node id \"chat\""
+    ]
+  }
+}

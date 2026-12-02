@@ -1,0 +1,267 @@
+{
+  "status": "Scoped final compatibility validation passed",
+  "finalProductRef": "bcd81cc37f52d7db599fd609f74f0bb11173f73d",
+  "actualHeadAtReport": "da5fcff321e6daebef0d1fe04a44eefb0833e9db",
+  "archifyTree": "f42d18be8a8e46a83bb5f8c8014dcde4772992c6",
+  "baseline": "506ec6d1e903bccf455660c903944f4275e369c1",
+  "preFixPr": "f8c855649a5cb6f73ea3bae25bae66bbb37ded36",
+  "optionDProduct": "e62f8346704c029a74f0a74549f96a8b8c2423fe",
+  "optionDTested": "7dfc84efdba993d2ee19aa4d70f3080db0db3c27",
+  "runtime": {
+    "node": "v22.23.2",
+    "platform": "Windows x64",
+    "permissions": "Normal Windows process access; no sandbox setup failures counted as product evidence"
+  },
+  "matrix": {
+    "matrixInputs": 21,
+    "matrixCaptures": 105,
+    "matrixDExact": 105,
+    "matrixLegacyExact": 105,
+    "sameFlagMatrixPairs": 42,
+    "sameFlagMatrixExact": 42,
+    "legacyDefaultExact": 21,
+    "controlInputs": 13,
+    "controlCaptures": 65,
+    "controlDResultsExact": 65,
+    "controlDTracesExact": 65,
+    "controlLegacyResultsExact": 65,
+    "controlLegacyTracesExact": 65,
+    "controlDCoverageExact": 65,
+    "sameFlagControlPairs": 26,
+    "sameFlagControlResultsExact": 26,
+    "sameFlagControlTracesExact": 26,
+    "legacyEntryEqualsFactoryFalse": 21
+  },
+  "restorations": {
+    "apiFinalCaptures": 75,
+    "nodeApiComparisons": 30,
+    "nodeApiBaseFullExact": 28,
+    "malformedLocaleNodeBaseExact": 8,
+    "validatorFallbackNodeBaseExact": 2,
+    "apiSameFlagNodeBrowserPairs": 30,
+    "apiSameFlagNodeBrowserExact": 30,
+    "apiBrowserDefaultFactoryPairsExact": 15,
+    "registeredStateHistoricalCases": 5,
+    "registeredStateFullBaseExact": 5,
+    "standaloneSharedCases": 52,
+    "standaloneSharedBaseExact": true,
+    "qualityFinalCaptures": 14,
+    "qualityFullBaseExact": 14,
+    "freshUnregisteredCaptures": 5
+  },
+  "otherDiagrams": {
+    "finalCaptures": 8,
+    "baseRawExact": 8,
+    "normalization": "none"
+  },
+  "cli": {
+    "legacy": {
+      "conditions": 9,
+      "exitOneNoHtml": 9,
+      "humanByteExact": 4,
+      "machineDiagnosticArraysExact": 5,
+      "remainingWrapperDifferences": [
+        {
+          "label": "public-deliver-json",
+          "path": "$.stdout.receiptId",
+          "before": "920f82f0-5ba0-4c8d-aba6-e1c10fbf994a",
+          "after": "650d36dd-58bf-4157-9350-2351f0275f1e"
+        },
+        {
+          "label": "public-deliver-json",
+          "path": "$.stdout.update.checkedAt",
+          "before": "2026-12-02T16:48:48.500Z",
+          "after": "2026-12-02T19:06:18.963Z"
+        }
+      ]
+    },
+    "optionD": {
+      "conditions": 9,
+      "exitOneNoHtml": 9,
+      "humanByteExact": 4,
+      "machineDiagnosticArraysExact": 5,
+      "remainingWrapperDifferences": [
+        {
+          "label": "public-deliver-json",
+          "path": "$.stdout.receiptId",
+          "before": "3207307a-c357-437e-b0b8-0646dbe7c9e6",
+          "after": "650d36dd-58bf-4157-9350-2351f0275f1e"
+        },
+        {
+          "label": "public-deliver-json",
+          "path": "$.stdout.update.checkedAt",
+          "before": "2026-12-02T17:52:25.364Z",
+          "after": "2026-12-02T19:06:18.963Z"
+        }
+      ]
+    }
+  },
+  "suites": [
+    {
+      "group": "six-suites",
+      "actualHead": "bcd81cc37f52d7db599fd609f74f0bb11173f73d",
+      "expectedProductRef": "bcd81cc37f52d7db599fd609f74f0bb11173f73d",
+      "counts": {
+        "tests": 336,
+        "pass": 336,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "command": {
+        "executable": "node",
+        "args": [
+          "scripts/run-tests.mjs",
+          "--concurrency=4",
+          "test/geometry.test.mjs",
+          "test/layout-rules.test.mjs",
+          "test/render-failure-diagnostics.test.mjs",
+          "test/diagnostics-portable-state.test.mjs",
+          "test/workflow-browser-compiler.test.mjs",
+          "test/workflow-compiler-hard-contract.test.mjs"
+        ],
+        "cwd": "."
+      },
+      "changedTestPathsVsF8": [
+        "test/workflow-browser-compiler.test.mjs"
+      ]
+    },
+    {
+      "group": "option-d",
+      "actualHead": "bcd81cc37f52d7db599fd609f74f0bb11173f73d",
+      "expectedProductRef": "bcd81cc37f52d7db599fd609f74f0bb11173f73d",
+      "counts": {
+        "tests": 8,
+        "pass": 8,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "command": {
+        "executable": "node",
+        "args": [
+          "--test",
+          "test/workflow-browser-diagnostic-options.test.mjs"
+        ],
+        "cwd": "."
+      },
+      "changedTestPathsVsF8": [
+        "test/workflow-browser-diagnostic-options.test.mjs"
+      ]
+    },
+    {
+      "group": "new-regressions",
+      "actualHead": "bcd81cc37f52d7db599fd609f74f0bb11173f73d",
+      "expectedProductRef": "bcd81cc37f52d7db599fd609f74f0bb11173f73d",
+      "counts": {
+        "tests": 29,
+        "pass": 29,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "command": {
+        "executable": "node",
+        "args": [
+          "--test",
+          "test/legacy-renderer-diagnostics.test.mjs",
+          "test/workflow-i18n-compatibility.test.mjs",
+          "test/workflow-svg-quality-compatibility.test.mjs"
+        ],
+        "cwd": "."
+      },
+      "changedTestPathsVsF8": [
+        "test/legacy-renderer-diagnostics.test.mjs",
+        "test/workflow-i18n-compatibility.test.mjs",
+        "test/workflow-svg-quality-compatibility.test.mjs"
+      ]
+    }
+  ],
+  "commands": {
+    "matrixAndControl": [
+      "node",
+      "out/final-compatibility/compatibility/run-compatibility.mjs",
+      "--run",
+      "all"
+    ],
+    "matrixCompare": [
+      "node",
+      "out/final-compatibility/compatibility/compare.mjs"
+    ],
+    "cliCapture": [
+      "node",
+      "out/final-compatibility/cli/capture-cli.mjs",
+      "normal"
+    ],
+    "cliCompare": [
+      "node",
+      "out/final-compatibility/cli/compare-cli.mjs"
+    ],
+    "apiCapture": [
+      "node",
+      "out/final-compatibility/compatibility/probe-api.mjs"
+    ],
+    "sharedCapture": [
+      "node",
+      "out/final-compatibility/compatibility/probe-shared.mjs",
+      "--worker",
+      "final",
+      "i18n"
+    ],
+    "qualityCapture": [
+      "node",
+      "out/final-compatibility/compatibility/probe-quality.mjs",
+      "--run"
+    ],
+    "otherDiagramCapture": [
+      "node",
+      "out/final-compatibility/compatibility/probe-other-diagrams.mjs"
+    ],
+    "restorationCompare": [
+      "node",
+      "out/final-compatibility/compatibility/compare-restorations.mjs"
+    ],
+    "suites": [
+      "node",
+      "out/final-compatibility/compatibility/run-suites.mjs"
+    ]
+  },
+  "unexpectedDifferences": 0,
+  "intentionalDifferences": [
+    "The valid unknown-locale Node warning added by the browser spike remains: two human/json API results differ from base only by the warning and equal PR/D.",
+    "Fresh unregistered meta translations retain the spike feature; they differ from the pre-spike Node API but remain equal to PR/D and the independent browser context.",
+    "The five historical registration scenarios include an explicit reset registration despite one old label suggesting no registration."
+  ],
+  "limits": [
+    "The21 configurations are not21 unique JSON inputs.",
+    "Browser module executed under Node, not real Chrome/WebView2.",
+    "Old D and corrected f8-family references retained with actual historical metadata.",
+    "All full result fields and all trace events are compared without diagnostic stripping.",
+    "These13 controls still observe zero rank/lane minimum exception requests; separate final feedback evidence is owned by root.",
+    "Reverse-source-ports four eligibility events are not four independent forks.",
+    "Old baseline, PR and D captures were reused with their original source metadata, not rerun or relabeled as final.",
+    "The four restored causes and validator return contract use full base-result/raw-output comparisons; old D equality is not their success criterion.",
+    "These scoped checks do not replace the root/Analysis/Windows, actual-browser/native, package or CI gates owned by the parent."
+  ],
+  "evidenceFiles": [
+    "compatibility/comparison.json",
+    "compatibility/compact-summary.json",
+    "regressions/comparison.json",
+    "regressions/compact-summary.json",
+    "regressions/other-diagrams/comparison.json",
+    "regressions/quality/summary.json",
+    "cli/comparison.json",
+    "tests/summary.json"
+  ],
+  "modeDefinitions": {
+    "node-true": "Node JSON environment set before import",
+    "node-false": "Node diagnostic environment unset",
+    "factory-true": "Browser factory with true",
+    "factory-false": "Browser factory with false",
+    "default-false": "Existing browser compileWorkflow export, default false"
+  },
+  "factoryDefaultCoverage": "Factory() with no flag is covered by the eight option tests and four-function actual Chrome probe, separately from the 105 matrix captures."
+}

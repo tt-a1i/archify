@@ -25,9 +25,13 @@ executable; set `ARCHIFY_CHROME` when automatic discovery does not find it.
 ## Browser API
 
 ```js
-import { compileWorkflow } from 'archify/renderers/workflow/workflow-compiler-browser.mjs';
+import { compileWorkflow, createBrowserWorkflowCompiler }
+  from 'archify/renderers/workflow/workflow-compiler-browser.mjs';
 
-const result = compileWorkflow({ workflow: JSON.parse(editorText) });
+const workflow = JSON.parse(editorText); // The host handles syntax errors.
+const legacy = compileWorkflow({ workflow }); // Existing default: false.
+const compile = createBrowserWorkflowCompiler({ useDiagnosticMessageIndex: true });
+const result = compile({ workflow });
 const diagnostics = result.diagnostics ?? result.receipt.diagnostics;
 const notices = result.notices ?? [];
 // One compile supplies validation, layout, raw SVG and receipt together.
@@ -39,10 +43,25 @@ if (result.ok) {
 ```
 
 The browser entry accepts parsed JSON, not a filename. The caller owns JSON
-syntax errors and unexpected internal exceptions. Classified input failures
+syntax errors and internal exceptions outside validation. Classified input failures
 return `ok: false`, structured `diagnostics`, a receipt, and no SVG. Success
 warnings live in `receipt.diagnostics`, preserving the existing compiler result
 shape. `sourceEvidence` is intentionally not accepted at this browser boundary.
+
+The existing entry and factory both default to `false` for
+`useDiagnosticMessageIndex`; `true` selects the existing detailed lookup policy used by Node
+when `ARCHIFY_DIAGNOSTIC_FORMAT=json` is set before import. This is experimental,
+not a stable SDK contract. The demo opts into `true`. The policy can affect
+retry/candidate/repair decisions that consume diagnostics; it is not only a
+presentation setting. Compared results require the same input, quality,
+effective translation catalog/context, source-evidence conditions, supported
+features and lookup policy.
+
+Node retains externally registered locale catalogs; browser contexts are
+document-local and do not read Node registrations. Schema validation precedes
+document translation initialization. Unexpected exceptions from the two input
+validation calls retain the legacy `workflow/input-contract` failure result;
+the compiler does not catch host parsing or unrelated rendering exceptions.
 
 Any authored node `brand` is rejected explicitly. `meta.repository` or nonempty
 `nodes[*].sources` produces `browser/git-evidence-unverified` in `notices`,
@@ -78,11 +97,17 @@ page errors or CSP violations.
 The host policy already permits inline styles and Wasm evaluation; it is
 separate from the standalone demo's policy. The receipt records different hashes
 for configured and observed-response CSP, so it does not establish byte-identical
-effective policies. Its sources are Archify `26c6e225` and MaCaEditor integration
-`3f43e7db` (based on `a8e8317d`), not a new native run of the later test candidate.
-The synthetic 100-node case blocks the main thread; Worker execution remains
-follow-up work. Signed/release packaging, other OS/WebViews and a complete
-perceptual review remain unverified.
+effective policies. The latest run uses Archify product source `bcd81cc3`,
+MaCaEditor build source `e8d7d60f` (based on `a8e8317d`) and test driver `f737c304`.
+It also exercises detailed/ordinary/legacy policy switching, invalid locales
+and unread `sourceEvidence` getters. The [final validation](FINAL_VALIDATION.md)
+distinguishes these native results from standalone Chrome, records timing and
+bundle conditions, and links the machine-readable evidence.
+
+The native warm compile medians are 3.3/22.5/115.3 ms for 3/20/100 nodes; the
+100-node case still blocks the main thread. Worker execution remains follow-up
+work. Signed/release packaging, other OS/WebViews and complete CLI-themed visual
+equivalence remain unverified.
 
 ## Generated catalogs and redistribution
 
@@ -100,11 +125,12 @@ installs a live Archify Skill.
 
 ## Validation records
 
-The versioned [full local comparison](VALIDATION.md) preserves all 25 detailed
+The versioned [historical local comparison](VALIDATION.md) preserves all 25 detailed
 result rows (29 paired Node phases), command gates, existing failure analysis
 and remaining gaps for `506ec6d1` → `bed1ae1f`. It records 119 executions,
 including blocked prerequisites, rather than 119 successful tests. This
-documentation update reuses those pinned results; it does not rerun the matrix.
+historical record retains its original provenance. The final validation above
+records the newer compatibility fixes and final-product reruns separately.
 
 `npm test` writes screenshots and machine-readable results to
 `../../out/workflow-browser/`; these run-specific outputs are not source inputs.
@@ -115,7 +141,7 @@ their limitations. They describe that revision, not the current checkout.
 See [PR #1560](https://github.com/tt-a1i/archify/pull/1560) for current validation,
 the review map and outstanding acceptance work.
 
-The [native MaCaEditor validation snapshot](native-validation.json) and
-[WebView2 screenshot](native-preview.png) record the specific revisions and
-conditions in that receipt. They are evidence, not inputs to this demo or a
+The native [preview](native-preview.png) and [diagnostic](native-diagnostic.png)
+screenshots are subsequent captures of the same tested binary, clipped at capture
+to omit its local-path footer. They are evidence, not inputs to this demo or a
 claim of signed/release-package acceptance.

@@ -1,0 +1,91 @@
+{
+  "finalProduct": "bcd81cc37f52d7db599fd609f74f0bb11173f73d",
+  "productTree": "f42d18be8a8e46a83bb5f8c8014dcde4772992c6",
+  "buildHead": "bcd81cc37f52d7db599fd609f74f0bb11173f73d",
+  "captureHead": "da5fcff321e6daebef0d1fe04a44eefb0833e9db",
+  "freshReferenceHeads": [
+    "bcd81cc37f52d7db599fd609f74f0bb11173f73d"
+  ],
+  "node": "v22.23.2",
+  "chrome": "Chrome/158.0.8127.90",
+  "started": "2026-12-02T19:16:06.219Z",
+  "completed": "2026-12-02T19:16:12.439Z",
+  "cases": 176,
+  "apiCalls": 172,
+  "hostParseFailuresWithoutApiCalls": 4,
+  "recordedChecks": 724,
+  "failedChecks": 0,
+  "captureSucceeded": true,
+  "kinds": {
+    "diagnostic-repro": 32,
+    "valid-recovery": 36,
+    "browser-brand-guard": 8,
+    "browser-git-notice": 8,
+    "ignored-caller-source-evidence": 8,
+    "host-json-boundary": 4,
+    "final-normal-v1-v2": 8,
+    "final-locale-boundary": 24,
+    "final-valid-recovery": 28,
+    "final-document-isolation": 12,
+    "final-source-evidence-getter": 4,
+    "final-validator-fallback": 4
+  },
+  "freshNodeReferenceInputs": 11,
+  "freshNodeReferenceProcesses": 22,
+  "fullNodeExpectedResultComparisons": 148,
+  "sourceEvidenceGetterReads": [
+    {
+      "mode": "true",
+      "reads": 0
+    },
+    {
+      "mode": "false",
+      "reads": 0
+    },
+    {
+      "mode": "default",
+      "reads": 0
+    },
+    {
+      "mode": "legacy",
+      "reads": 0
+    }
+  ],
+  "runtimeSourceModules": 22,
+  "nodeBuiltinsInBuildGraph": 0,
+  "bundle": [
+    {
+      "file": "assets/index-CfYoJnWf.js",
+      "bytes": 1487945,
+      "sha256": "e357ce759c0db9f5b07fc3f9b73aea4140868540087ebe51e55cb1e86ce94636"
+    }
+  ],
+  "htmlSha256": "f6ff0eece90ea2c186aeb5742a3283a805fe3916ac0f158443ef7f8d92fea191",
+  "browserEntryBlob": "5c02e204aa30b3fb9bfe25c2c68cfab411b80b76",
+  "hashesRechecked": true,
+  "offlineAfterLoad": true,
+  "httpRequestsAtOffline": 2,
+  "httpRequestsAtEnd": 2,
+  "browserClosed": true,
+  "serverClosed": true,
+  "screenshot": {
+    "file": "valid-recovery.png",
+    "bytes": 15391,
+    "sha256": "9b064508786d5168ec6a7451493e00e8fcadd784a914c9d292204af8011e2df0",
+    "scope": "One successful recovery preview; not a visual equivalence assessment."
+  },
+  "evidenceHashes": {
+    "chromeReceiptSha256": "fbb0fb221440ab5c5514e791b723b7cb65ed5ce7f42f90e2f8e97e6fa2b65eb7",
+    "freshNodeReferencesSha256": "ad2023fce07117757512606b9e94ca13b0c18786640536f7667824144cd34e18",
+    "buildReceiptSha256": "5d882b48c65e0ffc14770cfb0da6e4cfbf8cf5f5944e43c59cd08083eb2d85e1",
+    "captureHelperSha256": "96c63606aaa2ee46b2a16a542375309ae529c893e3a978c58ae1a8e1632d6dbe",
+    "referenceHelperSha256": "1ebafcc4cf61878d2abe92cb5f2e3c20a4482b53292af5d939c7c64bc4a17729"
+  },
+  "limits": [
+    "Actual Chrome, not WebView2/native or standalone-demo validation.",
+    "Functional checks only; no performance/production bundle-size comparison under concurrent regression load.",
+    "One loaded-page/offline API host. Screenshot confirms one successful recovery preview, not visual equivalence.",
+    "No claim to observe all Chrome background network; no added localhost HTTP request after offline.",
+    "Synthetic validator getter tests restored validator failure return only; post-validation internal exception boundary is separate formal Node evidence."
+  ]
+}

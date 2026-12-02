@@ -1,0 +1,648 @@
+{
+  "schemaVersion": 1,
+  "scope": "Local final-source regression comparison; existing failures and unexecuted fixture bodies remain explicit. Counts overlap across suites and must not be summed as unique tests.",
+  "revisions": {
+    "base": "506ec6d1e903bccf455660c903944f4275e369c1",
+    "product": "bcd81cc37f52d7db599fd609f74f0bb11173f73d",
+    "productTree": "f42d18be8a8e46a83bb5f8c8014dcde4772992c6",
+    "rootCaptureHead": "bcd81cc37f52d7db599fd609f74f0bb11173f73d",
+    "laterCaptureHead": "da5fcff321e6daebef0d1fe04a44eefb0833e9db",
+    "productSourceUnchangedAcrossCaptures": true,
+    "testHashMismatchesDuringCapture": 0
+  },
+  "conditions": {
+    "platform": "Windows x64",
+    "node": "22.23.2",
+    "pinnedPnpm": "12.21.0",
+    "timezone": "UTC",
+    "concurrency": {
+      "rootAndAnalysis": 4,
+      "windowsProfiles": 2,
+      "browserFull": 2
+    },
+    "nativeTools": {
+      "go": "1.26.11",
+      "java": "Temurin 17.0.21.1+2",
+      "python": "3.12.10",
+      "libclang": "18.1.1",
+      "jscpd": "5.4.3"
+    },
+    "toolConfigurationSha256": "af2b44585b1319d7fa99a07774e0fc84d21b104a8cac1f02e263f6fe93b7caae",
+    "reporterSha256": "0049be288b6659ad1fc344c76e8dc7f586c0d1ce12b939275a282cc821df9ac6",
+    "baseReuse": "Root, analysis, runtime and static-integration baselines reuse immutable exact-base receipts/events with the same executable/tool configuration and unchanged runner/source applicability checks. All five Windows profiles/prerequisites were freshly paired.",
+    "fingerprintMethod": "Match file/scope/name/occurrence. Compare complete error objects after contextual repository/temp roots and run IDs, ANSI, stack, timing and source-location normalization. Assertion values and browser loop inputs remain visible.",
+    "node18And20Completion": "Completed process receipt plus terminal TAP plans/counts cross-checked against structured events; no unsupported global-summary requirement was removed."
+  },
+  "accounting": {
+    "comparisons": 15,
+    "mainFreshCaptures": 20,
+    "retainedVendorEnvironmentAttempts": 2,
+    "closedFreshReceipts": 22,
+    "completeNodeCaptures": true,
+    "newFailureIdentities": 0,
+    "unexplainedChangedDetailsWithinThese15Comparisons": 0,
+    "rootAddedTestIdentities": 51,
+    "rootAddedBreakdown": {
+      "priorBrowserSpike": 14,
+      "optionD": 8,
+      "finalCompatibilityFixes": 29
+    },
+    "mainCpuHeavyCompleted": "2026-12-02T19:45:29.166Z"
+  },
+  "comparisons": [
+    {
+      "id": "analysis-check-python",
+      "baseEvidence": "reused exact-base receipt and events",
+      "baseExit": 0,
+      "finalExit": 0,
+      "outputEqualAfterContextNormalization": {
+        "stdout": true,
+        "stderr": true
+      }
+    },
+    {
+      "id": "analysis-check-vendor",
+      "baseEvidence": "reused exact-base receipt and events",
+      "baseExit": 0,
+      "finalExit": 1,
+      "strictSupplementaryExit": 0,
+      "note": "Original shared-dependency check failed; exact unmodified checker passed separately in a dependency-closed target. See vendorCheck."
+    },
+    {
+      "id": "analysis-full",
+      "baseEvidence": "reused exact-base receipt and events",
+      "baseExit": 1,
+      "finalExit": 1,
+      "base": {
+        "tests": 973,
+        "pass": 948,
+        "fail": 17,
+        "skip": 8,
+        "cancelled": 0,
+        "todo": 0
+      },
+      "final": {
+        "tests": 973,
+        "pass": 948,
+        "fail": 17,
+        "skip": 8,
+        "cancelled": 0,
+        "todo": 0
+      },
+      "complete": true,
+      "identityComparison": {
+        "newFailures": 0,
+        "resolvedFailures": 0,
+        "matchingFailureFingerprints": 17,
+        "changedFailureDetails": 0,
+        "ambiguous": 0,
+        "added": 0,
+        "removed": 0,
+        "statusChanges": 0
+      },
+      "inventoryFiles": {
+        "base": 80,
+        "final": 80
+      }
+    },
+    {
+      "id": "core-compat-node18",
+      "baseEvidence": "reused exact-base receipt and events",
+      "baseExit": 0,
+      "finalExit": 0,
+      "base": {
+        "tests": 19,
+        "pass": 19,
+        "fail": 0,
+        "skip": 0,
+        "cancelled": 0,
+        "todo": 0
+      },
+      "final": {
+        "tests": 19,
+        "pass": 19,
+        "fail": 0,
+        "skip": 0,
+        "cancelled": 0,
+        "todo": 0
+      },
+      "complete": true,
+      "identityComparison": {
+        "newFailures": 0,
+        "resolvedFailures": 0,
+        "matchingFailureFingerprints": 0,
+        "changedFailureDetails": 0,
+        "ambiguous": 0,
+        "added": 0,
+        "removed": 0,
+        "statusChanges": 0
+      }
+    },
+    {
+      "id": "core-compat-node20",
+      "baseEvidence": "reused exact-base receipt and events",
+      "baseExit": 0,
+      "finalExit": 0,
+      "base": {
+        "tests": 19,
+        "pass": 19,
+        "fail": 0,
+        "skip": 0,
+        "cancelled": 0,
+        "todo": 0
+      },
+      "final": {
+        "tests": 19,
+        "pass": 19,
+        "fail": 0,
+        "skip": 0,
+        "cancelled": 0,
+        "todo": 0
+      },
+      "complete": true,
+      "identityComparison": {
+        "newFailures": 0,
+        "resolvedFailures": 0,
+        "matchingFailureFingerprints": 0,
+        "changedFailureDetails": 0,
+        "ambiguous": 0,
+        "added": 0,
+        "removed": 0,
+        "statusChanges": 0
+      }
+    },
+    {
+      "id": "core-compat-node22",
+      "baseEvidence": "reused exact-base receipt and events",
+      "baseExit": 0,
+      "finalExit": 0,
+      "base": {
+        "tests": 19,
+        "pass": 19,
+        "fail": 0,
+        "skip": 0,
+        "cancelled": 0,
+        "todo": 0
+      },
+      "final": {
+        "tests": 19,
+        "pass": 19,
+        "fail": 0,
+        "skip": 0,
+        "cancelled": 0,
+        "todo": 0
+      },
+      "complete": true,
+      "identityComparison": {
+        "newFailures": 0,
+        "resolvedFailures": 0,
+        "matchingFailureFingerprints": 0,
+        "changedFailureDetails": 0,
+        "ambiguous": 0,
+        "added": 0,
+        "removed": 0,
+        "statusChanges": 0
+      }
+    },
+    {
+      "id": "core-compat-node24",
+      "baseEvidence": "reused exact-base receipt and events",
+      "baseExit": 0,
+      "finalExit": 0,
+      "base": {
+        "tests": 19,
+        "pass": 19,
+        "fail": 0,
+        "skip": 0,
+        "cancelled": 0,
+        "todo": 0
+      },
+      "final": {
+        "tests": 19,
+        "pass": 19,
+        "fail": 0,
+        "skip": 0,
+        "cancelled": 0,
+        "todo": 0
+      },
+      "complete": true,
+      "identityComparison": {
+        "newFailures": 0,
+        "resolvedFailures": 0,
+        "matchingFailureFingerprints": 0,
+        "changedFailureDetails": 0,
+        "ambiguous": 0,
+        "added": 0,
+        "removed": 0,
+        "statusChanges": 0
+      }
+    },
+    {
+      "id": "dsh-static",
+      "baseEvidence": "reused exact-base receipt and events",
+      "baseExit": 1,
+      "finalExit": 1,
+      "base": {
+        "tests": 43,
+        "pass": 41,
+        "fail": 2,
+        "skip": 0,
+        "cancelled": 0,
+        "todo": 0
+      },
+      "final": {
+        "tests": 43,
+        "pass": 41,
+        "fail": 2,
+        "skip": 0,
+        "cancelled": 0,
+        "todo": 0
+      },
+      "complete": true,
+      "identityComparison": {
+        "newFailures": 0,
+        "resolvedFailures": 0,
+        "matchingFailureFingerprints": 1,
+        "changedFailureDetails": 1,
+        "ambiguous": 0,
+        "added": 0,
+        "removed": 0,
+        "statusChanges": 0
+      }
+    },
+    {
+      "id": "hermes",
+      "baseEvidence": "reused exact-base receipt and events",
+      "baseExit": 0,
+      "finalExit": 0,
+      "base": {
+        "tests": 7,
+        "pass": 7,
+        "fail": 0,
+        "skip": 0,
+        "cancelled": 0,
+        "todo": 0
+      },
+      "final": {
+        "tests": 7,
+        "pass": 7,
+        "fail": 0,
+        "skip": 0,
+        "cancelled": 0,
+        "todo": 0
+      },
+      "complete": true,
+      "identityComparison": {
+        "newFailures": 0,
+        "resolvedFailures": 0,
+        "matchingFailureFingerprints": 0,
+        "changedFailureDetails": 0,
+        "ambiguous": 0,
+        "added": 0,
+        "removed": 0,
+        "statusChanges": 0
+      }
+    },
+    {
+      "id": "root-full",
+      "baseEvidence": "reused exact-base receipt and events",
+      "baseExit": 1,
+      "finalExit": 1,
+      "base": {
+        "tests": 4302,
+        "pass": 4052,
+        "fail": 15,
+        "skip": 235,
+        "cancelled": 0,
+        "todo": 0
+      },
+      "final": {
+        "tests": 4353,
+        "pass": 4103,
+        "fail": 15,
+        "skip": 235,
+        "cancelled": 0,
+        "todo": 0
+      },
+      "complete": true,
+      "identityComparison": {
+        "newFailures": 0,
+        "resolvedFailures": 0,
+        "matchingFailureFingerprints": 15,
+        "changedFailureDetails": 0,
+        "ambiguous": 0,
+        "added": 51,
+        "removed": 0,
+        "statusChanges": 0
+      },
+      "inventoryFiles": {
+        "base": 316,
+        "final": 322
+      }
+    },
+    {
+      "id": "windows-contracts-1",
+      "baseEvidence": "fresh paired capture",
+      "baseExit": 1,
+      "finalExit": 1,
+      "base": {
+        "tests": 235,
+        "pass": 214,
+        "fail": 1,
+        "skip": 20,
+        "cancelled": 0,
+        "todo": 0
+      },
+      "final": {
+        "tests": 235,
+        "pass": 214,
+        "fail": 1,
+        "skip": 20,
+        "cancelled": 0,
+        "todo": 0
+      },
+      "complete": true,
+      "identityComparison": {
+        "newFailures": 0,
+        "resolvedFailures": 0,
+        "matchingFailureFingerprints": 1,
+        "changedFailureDetails": 0,
+        "ambiguous": 0,
+        "added": 0,
+        "removed": 0,
+        "statusChanges": 0
+      }
+    },
+    {
+      "id": "windows-contracts-2",
+      "baseEvidence": "fresh paired capture",
+      "baseExit": 1,
+      "finalExit": 1,
+      "base": {
+        "tests": 194,
+        "pass": 184,
+        "fail": 1,
+        "skip": 9,
+        "cancelled": 0,
+        "todo": 0
+      },
+      "final": {
+        "tests": 194,
+        "pass": 184,
+        "fail": 1,
+        "skip": 9,
+        "cancelled": 0,
+        "todo": 0
+      },
+      "complete": true,
+      "identityComparison": {
+        "newFailures": 0,
+        "resolvedFailures": 0,
+        "matchingFailureFingerprints": 1,
+        "changedFailureDetails": 0,
+        "ambiguous": 0,
+        "added": 0,
+        "removed": 0,
+        "statusChanges": 0
+      }
+    },
+    {
+      "id": "windows-controlled-prerequisite",
+      "baseEvidence": "fresh paired capture",
+      "baseExit": 1,
+      "finalExit": 1,
+      "e2eBodiesExecuted": false,
+      "firstMissingPrerequisite": "ARCHIFY_WINDOWS_CASE_SENSITIVE_ROOT",
+      "requirementsRelaxed": false,
+      "note": "Prerequisite command executed and failed in both revisions; controlled E2E bodies were not executed. This is distinct from test skips."
+    },
+    {
+      "id": "windows-node24-controlled-prerequisite",
+      "baseEvidence": "fresh paired capture",
+      "baseExit": 1,
+      "finalExit": 1,
+      "e2eBodiesExecuted": false,
+      "firstMissingPrerequisite": "ARCHIFY_WINDOWS_CASE_SENSITIVE_ROOT",
+      "requirementsRelaxed": false,
+      "note": "Prerequisite command executed and failed in both revisions; controlled E2E bodies were not executed. This is distinct from test skips."
+    },
+    {
+      "id": "windows-portability",
+      "baseEvidence": "fresh paired capture",
+      "baseExit": 1,
+      "finalExit": 1,
+      "base": {
+        "tests": 124,
+        "pass": 116,
+        "fail": 1,
+        "skip": 7,
+        "cancelled": 0,
+        "todo": 0
+      },
+      "final": {
+        "tests": 124,
+        "pass": 116,
+        "fail": 1,
+        "skip": 7,
+        "cancelled": 0,
+        "todo": 0
+      },
+      "complete": true,
+      "identityComparison": {
+        "newFailures": 0,
+        "resolvedFailures": 0,
+        "matchingFailureFingerprints": 1,
+        "changedFailureDetails": 0,
+        "ambiguous": 0,
+        "added": 0,
+        "removed": 0,
+        "statusChanges": 0
+      }
+    }
+  ],
+  "windowsRequirements": {
+    "ordinaryProfiles": {
+      "ARCHIFY_REQUIRE_WINDOWS_8DOT3": "1",
+      "ARCHIFY_REQUIRE_WINDOWS_REAL_PATHS": "0"
+    },
+    "controlledPrerequisites": {
+      "ARCHIFY_REQUIRE_WINDOWS_8DOT3": "1",
+      "ARCHIFY_REQUIRE_WINDOWS_REAL_PATHS": "1"
+    },
+    "controlledBodiesExecuted": false,
+    "fixtureOrVolumeSettingsChanged": false,
+    "note": "Both controlled gates stopped at the missing case-sensitive fixture root before executing test bodies; no pass or skipped-test count is assigned to those bodies."
+  },
+  "dshChangedDetailReview": {
+    "test": "integrations/deepseek-harness/test/tarball-contract.test.mjs :: packed Skill payload remains byte-identical to the declared immutable source commit",
+    "genericComparisonChangedDetails": 1,
+    "baseAssertion": {
+      "actual": 2,
+      "expected": 0
+    },
+    "finalAssertion": {
+      "actual": 2,
+      "expected": 0
+    },
+    "sourceBlobBothRevisions": "fb570bb7f9f3392070be88bcb6c53a47d41cadd4",
+    "fullErrorObjectsEqualAfterSpecificTempSuffixRule": true,
+    "note": "Both captures fail GNU tar opening the Windows-path archive. Only the six-character mkdtemp suffix differs. The generic changed-detail result and original raw errors remain retained; no numeric/assertion normalization was applied."
+  },
+  "vendorCheck": {
+    "baseExit": 0,
+    "originalFinalExit": 1,
+    "originalFailure": "Shared-dependency realpaths introduced foreign relative prefixes in generated comments and wrapper keys; the initial TypeScript stale difference was two lines. Diagnostic output confirmed only those prefixes account for artifact differences.",
+    "firstIndependentAttempt": {
+      "exit": 1,
+      "implicitPreRunInstall": true,
+      "packagesFetchedIntoExistingCache": 1,
+      "note": "pnpm run unexpectedly installed into the disposable target before checking and retained a stale result. Kept separately; no live Archify installation or product files were changed."
+    },
+    "strictSupplement": {
+      "exit": 0,
+      "command": "node scripts/build-vendor.mjs --check",
+      "installerInvoked": false,
+      "cachedDependencyPackages": 23,
+      "internalLinksVerified": 32,
+      "sourceAndExpectedBytesIdenticalBaseFinalAndTarget": true,
+      "sourceProof": [
+        {
+          "file": "package.json",
+          "sha256": "2617102c736eba9246a90680ccdc6974232fa5d74a892ec619c6b0bec9dd2eb4"
+        },
+        {
+          "file": "scripts/build-vendor.mjs",
+          "sha256": "d189ef1439052ec32cdb29963220870fd37ad56f92ea8b95733bcf40af7cc237"
+        },
+        {
+          "file": "vendor/typescript.cjs",
+          "sha256": "e499c262d649295f279336ff8e98f304e63c433cdf58bee7592d9ec5726fb280"
+        },
+        {
+          "file": "vendor/deps.cjs",
+          "sha256": "00cc62b4d3b907520908cf42307b5c405f8f2e2d049fd5a57849a6a90ecd2039"
+        },
+        {
+          "file": "vendor/LICENSES.txt",
+          "sha256": "002f5dde457db23e555446b36bdbd8aae2fa85253cd9905a851bb884b9d257e3"
+        }
+      ]
+    },
+    "productVendorRegenerated": false,
+    "initialFailureOverwritten": false
+  },
+  "browserFull": {
+    "separateFrom15Comparisons": true,
+    "inventoryFiles": 65,
+    "node": "v22.23.2",
+    "chrome": "158.0.8127.90",
+    "base": {
+      "tests": 426,
+      "pass": 425,
+      "fail": 1,
+      "skip": 0,
+      "todo": 0,
+      "incomplete": 0
+    },
+    "final": {
+      "tests": 426,
+      "pass": 425,
+      "fail": 1,
+      "skip": 0,
+      "todo": 0,
+      "incomplete": 0
+    },
+    "finalExit": 1,
+    "newFailureIdentities": 0,
+    "resolvedFailureIdentities": 0,
+    "matchingFailureFingerprints": 0,
+    "sameIdentityChangedDetails": 1,
+    "added": 0,
+    "removed": 0,
+    "ambiguous": 0,
+    "unchangedSourcePairs": [
+      {
+        "file": "test/export-filename-browser.test.mjs",
+        "blob": "9e789daf7fb604b34341782d2fcf80088997be53",
+        "same": true
+      },
+      {
+        "file": "test/export-filename.test.mjs",
+        "blob": "7357c0ace1ed765c3b10eceba775977360eadbe3",
+        "same": true
+      },
+      {
+        "file": "viewer/export.js",
+        "blob": "f9f59581b5fb631515130ef0966ca7d4be243141",
+        "same": true
+      },
+      {
+        "file": "archify/assets/template.html",
+        "blob": "118e9a63f3c4a33b66166afe4df5120318169b7b",
+        "same": true
+      },
+      {
+        "file": "scripts/generate-viewer.mjs",
+        "blob": "b0bc166a7082c426b4c43ee7240b5e52675116f2",
+        "same": true
+      },
+      {
+        "file": "archify/bin/visual-check.mjs",
+        "blob": "7af3e6f87a09e3d829a10a35c20edaf3a6ea70ea",
+        "same": true
+      },
+      {
+        "file": "archify/renderers/architecture/render-architecture.mjs",
+        "blob": "91e2699a0ebbd8b4b0bb07f34a4425e33f465371",
+        "same": true
+      },
+      {
+        "file": "archify/renderers/shared/svg-export.mjs",
+        "blob": "13f4cb2db7b47572aad6af802a5b804f69e0d13d",
+        "same": true
+      }
+    ],
+    "knownChangedDetail": {
+      "test": "test/export-filename-browser.test.mjs :: Export downloads name files from the authored heading, then the complete page title",
+      "baseAssertion": {
+        "actual": [
+          "checkout-diagram-diagram-dark.svg",
+          "checkout-diagram-light.svg"
+        ],
+        "expected": [
+          "checkout-diagram-diagram-dark.svg"
+        ]
+      },
+      "finalAssertion": {
+        "actual": [
+          "pagos-diagrama-dark.svg",
+          "pagos-light.svg"
+        ],
+        "expected": [
+          "pagos-diagrama-dark.svg"
+        ]
+      },
+      "rawAndNormalizedDetailsEqual": false,
+      "note": "Both fail the same dark-download-only assertion with an extra light SVG, but at different authored-language loop inputs. The base stopped at the earlier English loop; later Spanish behavior was unobserved there. No per-loop equivalence or proven race cause is claimed."
+    },
+    "started": "2026-12-02T19:18:21.352Z",
+    "completed": "2026-12-02T19:32:26.394Z",
+    "performanceMeasurement": false
+  },
+  "nativeArchitectureCheck": {
+    "command": "node scripts/check-architecture.mjs",
+    "node": "v22.23.2",
+    "integrationCommit": "f737c304ae2916c3c7c68b040c81f79d84d58b37",
+    "scriptSha256": "657af66b58b91f97e01c99340715bd7f4d3f4a45981e7b329e2a9f1ef3161053",
+    "exit": 0,
+    "productionModules": 141,
+    "stderrEmpty": true,
+    "completed": "2026-12-02T19:59:39.937Z"
+  },
+  "limits": [
+    "Existing failures remain: root 15, analysis 17, DSH static 2, each ordinary Windows profile 1, and Browser full 1. This is not an all-green claim.",
+    "Root 235 skips, analysis 8 POSIX-specific skips, and ordinary Windows skips remain visible; required flags and test expectations were not relaxed.",
+    "Controlled Windows E2E bodies were not executed because required fixtures were unavailable. Other operating systems were not re-run locally.",
+    "Unchanged website/media/real-install integration evidence is reused by source applicability, not relabeled as freshly executed. Generated/archive/package isolation and native UI evidence are separate artifacts."
+  ]
+}
