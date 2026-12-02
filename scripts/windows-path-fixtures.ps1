@@ -6,7 +6,22 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $shareName = "archify-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT-node$NodeVersion"
-$fixtureRoot = Join-Path $env:RUNNER_TEMP $shareName
+# 8.3 aliases and per-directory case sensitivity need NTFS. Some hosted runners
+# put RUNNER_TEMP on a volume that is not NTFS, so fall back to the system drive.
+function Get-ArchifyVolumeFormat([string]$Path) {
+  ([IO.DriveInfo]::new([IO.Path]::GetPathRoot($Path))).DriveFormat
+}
+$fixtureParent = $env:RUNNER_TEMP
+$runnerTempFormat = Get-ArchifyVolumeFormat $fixtureParent
+if ($runnerTempFormat -ne 'NTFS') {
+  $fixtureParent = Join-Path $env:SystemDrive 'archify-path-fixtures'
+  $systemFormat = Get-ArchifyVolumeFormat $fixtureParent
+  if ($systemFormat -ne 'NTFS') {
+    throw "Neither RUNNER_TEMP ($runnerTempFormat) nor $env:SystemDrive ($systemFormat) is NTFS."
+  }
+  Write-Output "RUNNER_TEMP is on $runnerTempFormat; using NTFS fixtures under $fixtureParent."
+}
+$fixtureRoot = Join-Path $fixtureParent $shareName
 
 function Remove-ArchifyWindowsPathFixtures {
   Get-SmbShare -Name $shareName -ErrorAction SilentlyContinue |
