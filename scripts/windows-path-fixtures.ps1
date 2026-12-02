@@ -16,7 +16,8 @@ function Remove-ArchifyWindowsPathFixtures {
   foreach ($parent in $fixtureParents) {
     $root = Join-Path $parent $shareName
     if (Test-Path -LiteralPath $root) {
-      Remove-Item -LiteralPath $root -Recurse -Force
+      # A volume that refused the fixtures can also refuse a recursive delete; leave that residue.
+      Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction Continue
     }
   }
 }
@@ -74,7 +75,7 @@ foreach ($parent in $fixtureParents) {
   } catch {
     Write-Warning "Windows path fixtures failed under ${candidate}: $($_.Exception.Message)"
     if (Test-Path -LiteralPath $candidate) {
-      Remove-Item -LiteralPath $candidate -Recurse -Force
+      Remove-Item -LiteralPath $candidate -Recurse -Force -ErrorAction Continue
     }
   }
 }
