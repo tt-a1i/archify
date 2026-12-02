@@ -448,10 +448,16 @@ function client(token, messages, makeTranslator, standalone, entryCss) {
   var toolbarObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(reposition) : null;
   if (toolbarObserver) toolbarObserver.observe(toolbar);
   var say = function (text) { note.textContent = text; note.style.display = text ? 'block' : 'none'; reposition(); };
-  window.__archifyReadCapturedSource = async function (id) {
-    var response = await fetch('/source/' + id, { method: 'POST', headers: { 'X-Analysis-Token': token } });
-    if (!response.ok) throw new Error('Captured source unavailable');
-    return response.json();
+  window.__archifyReadCapturedSource = async function (id, canRetry) {
+    var delays = [200, 500, 1000, 2000];
+    for (var attempt = 0; ; attempt++) {
+      var response = await fetch('/source/' + id, { method: 'POST', headers: { 'X-Analysis-Token': token } });
+      if (response.ok) return response.json();
+      if (response.status !== 409 || attempt === delays.length || !canRetry()) break;
+      await new Promise(function (resolve) { setTimeout(resolve, delays[attempt]); });
+      if (!canRetry()) break;
+    }
+    throw new Error('Captured source unavailable');
   };
   window.__archifyBuildTask = async function (id, expected) {
     var input = { ids: [id] };

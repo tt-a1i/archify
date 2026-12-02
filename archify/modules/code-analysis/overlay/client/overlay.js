@@ -491,9 +491,9 @@
   }
   // Reuse the latest loaded file when switching between its excerpt and full text.
   var loadedSource = null;
-  function showCode(file, line, why, tone, full, rangeStart, rangeEnd, match, snapshot, sourcePair, returnFocus, returnPage) {
+  function showCode(file, line, why, tone, full, rangeStart, rangeEnd, match, snapshot, sourcePair, returnFocus, returnPage, updateOnly = false) {
     var sourceParent = returnPage || (sourcePair ? tr("Files") : readerView || tr("Component"));
-    readerPage(tr("Source"));
+    if (!updateOnly) readerPage(tr("Source"));
     function captured(sources, sourceFile) {
       return sourceFile && Object.hasOwn(sources || {}, sourceFile) ? sources[sourceFile] : null;
     }
@@ -546,9 +546,12 @@
       });
       h += '</pre>';
     }
+    var focusBack = (sourcePair || returnFocus) && (!updateOnly || codePane.contains(document.activeElement));
     codePane.innerHTML = h;
-    codePane.hidden = false;
-    document.documentElement.setAttribute('data-bauify-source', 'on');
+    if (!updateOnly) {
+      codePane.hidden = false;
+      document.documentElement.setAttribute('data-bauify-source', 'on');
+    }
     if (pr) codePane.querySelectorAll('[data-pr-side]').forEach(function (button) {
       button.addEventListener('click', function () {
         var target = button.dataset.prSide;
@@ -575,17 +578,19 @@
       event.stopPropagation();
       backToSourceParent();
     } : null;
-    if (sourcePair || returnFocus) codePane.querySelector('.source-back').focus();
+    if (focusBack) codePane.querySelector('.source-back').focus();
     var hit = codePane.querySelector('.ln.hit');
     if (hit) codePane.scrollTop = Math.max(0, hit.offsetTop - codePane.offsetTop - codePane.clientHeight / 2);
     if (loadingSource) {
       var status = codePane.querySelector('.captured-source-status');
-      window.__archifyReadCapturedSource(sourceId).then(function (snippet) {
-        if (!status.isConnected || codePane.hidden) return;
+      var isCurrent = function () { return status.isConnected && !codePane.hidden; };
+      var canRetry = function () { return isCurrent() && !readerCollapsed && (!flyMode || flyOpen); };
+      window.__archifyReadCapturedSource(sourceId, canRetry).then(function (snippet) {
+        if (!isCurrent()) return;
         loadedSource = { id: sourceId, snippet: snippet };
-        showCode(file, line, why, tone, full, rangeStart, rangeEnd, match, snapshot, sourcePair, returnFocus, sourceParent);
+        showCode(file, line, why, tone, full, rangeStart, rangeEnd, match, snapshot, sourcePair, returnFocus, sourceParent, true);
       }).catch(function () {
-        status.textContent = tr("Could not load captured source. Reopen the file to retry.");
+        if (isCurrent()) status.textContent = tr("Could not load captured source. Reopen the file to retry.");
       });
     }
   }

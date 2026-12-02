@@ -7,6 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { ARCHIFY_AVAILABLE, BAUIFY_ROOT } from './helpers.mjs';
 import { startAnalysisView, parseArgs, runWorker } from '../bin/serve.mjs';
+import { withAnalysisOutput } from '../lib/output.mjs';
 
 test('serve: large working-tree views load exact captured files from the last successful results', { skip: !ARCHIFY_AVAILABLE && 'needs an Archify checkout' }, async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-large-analysis-'));
@@ -43,6 +44,7 @@ test('serve: large working-tree views load exact captured files from the last su
   const first = await sourceId(await analyze());
   assert.equal((await read(first, {})).status, 403);
   assert.equal((await read('0'.repeat(64))).status, 404);
+  await withAnalysisOutput(out, async () => assert.equal((await read(first)).status, 409));
   fs.writeFileSync(path.join(src, 'file-0.ts'), 'export const value = 100;\n' + padding);
   assert.equal((await (await read(first)).json()).lines[0], 'export const value = 0;');
   const second = await sourceId(await analyze(true));
@@ -80,6 +82,36 @@ process.stdin.on('end', () => {
     assert.deepEqual(diagnostic.evidence, { stage: 'overlay', exitCode: 134, signal: null, fatal: 'FATAL ERROR: JavaScript heap out of memory' });
     return true;
   });
+});
+
+test('worker: identifies a string-length failure at the stage that raised it', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-string-limit-'));
+  const preload = path.join(dir, 'string-limit.cjs');
+  const nodeOptions = process.env.NODE_OPTIONS;
+  const failure = process.env.ARCHIFY_TEST_STRING_FAILURE;
+  t.after(() => {
+    if (nodeOptions === undefined) delete process.env.NODE_OPTIONS;
+    else process.env.NODE_OPTIONS = nodeOptions;
+    if (failure === undefined) delete process.env.ARCHIFY_TEST_STRING_FAILURE;
+    else process.env.ARCHIFY_TEST_STRING_FAILURE = failure;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  fs.writeFileSync(preload, `const stringify = JSON.stringify;
+JSON.stringify = function (value, ...args) {
+  if (value?.generator === 'bauify') throw new RangeError(process.env.ARCHIFY_TEST_STRING_FAILURE);
+  return stringify(value, ...args);
+};
+`);
+  process.env.NODE_OPTIONS = `${nodeOptions || ''} --require "${preload.replaceAll('\\', '/')}"`.trim();
+  const root = path.join(BAUIFY_ROOT, 'test/fixtures/ts-basic');
+  for (const [message, code] of [['Invalid string length', 'analysis/string-limit'], ['Other range error', 'internal/unclassified']]) {
+    process.env.ARCHIFY_TEST_STRING_FAILURE = message;
+    await assert.rejects(runWorker({ root, out: path.join(dir, code.split('/')[1]), language: 'ts' }), error => {
+      assert.equal(error.diagnostics[0].code, code);
+      assert.equal(error.diagnostics[0].evidence.stage, 'overlay');
+      return true;
+    });
+  }
 });
 
 test('serve: delivers, waits for an authorized click, reuses the completed analysis', { skip: ARCHIFY_AVAILABLE ? false : 'needs an Archify checkout' }, async (t) => {
