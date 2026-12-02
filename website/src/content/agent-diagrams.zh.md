@@ -176,7 +176,9 @@ Codex CLI 的全局 Skill 目录是 `~/.agents/skills/`，项目目录是 `.agen
 - [首次 TLS 访问发生了什么](cases/explainer/tls-first-visit.html)按面板走完一次协议流程。
 - [P99 尾延迟为什么会飙升](cases/explainer/p99-tail-latency.html)把常见的性能问题变成结论先行的排查。
 
-一页式解答默认处于 `proactive`（主动）模式。除了你明确要求做成一页之外，复杂流程、排障诊断、方案对比、测试或评审报告、计划等内容需要用表格、步骤或多个部分讲清时，Skill 也会主动生成页面。在 Agent 的全局规则文件中，`[archify explainer: on-demand]` 设为仅按明确请求生成，`[archify explainer: always-on]` 为符合条件且有结论的回复附上一页，最多四个面板。删除规则可恢复默认模式，也可以在对话中临时指定模式。成品是单个 HTML 文件，可切换四种排版样式，在环境支持时导出 PNG、WebP 或 JPG 长图，也可打印为 PDF。
+想直接生成一页式解答，说「做成一页」就行。默认的 `offer` 模式会先在对话里给出文字答案。遇到复杂流程、排障诊断、方案对比、测试或评审报告，以及需要分步骤说明的计划时，Skill 可以提议做成一页，每次对话最多提一次。
+
+在 Agent 的全局规则文件里，`[archify explainer: on-demand]` 会关闭提示，`[archify explainer: proactive]` 会为符合条件的复杂回答自动生成页面，`[archify explainer: always-on]` 会为符合条件且有结论的回复附上一页，最多四个面板。删除规则可恢复 `offer`，也可以在当前对话中临时指定模式。成品是单个 HTML 文件，可切换四种排版样式，在环境支持时导出 PNG、WebP 或 JPG 长图，也可打印为 PDF。
 
 <span id="review-and-share" class="section-anchor" aria-hidden="true"></span>
 

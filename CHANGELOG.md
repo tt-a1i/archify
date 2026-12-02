@@ -4,7 +4,20 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 ## [Unreleased]
 
-> Development identity: `v3.3.4-dev.1`. Not a stable release.
+## [Unreleased]
+
+> Development identity: `v3.3.5-dev.1`. Not a stable release.
+
+## [3.3.4] — 2026-12-01
+
+### Changed
+
+- **Explainer defaults to lightweight `offer` mode (#1549).** The agent answers in text first and may offer an offline, shareable Archify Explainer at most once per conversation for eligible complex, structured answers. Explicit requests generate the page directly. Use `[archify explainer: proactive]` to generate pages automatically for eligible complex answers and `[archify explainer: on-demand]` to silence offers. `[archify explainer: always-on]` remains opt-in.
+- **Contributor card replies on `dev` and `main` (#1547, #1548).** External PRs merged into either branch receive a thank-you card linking to the contributor's bilingual interactive card at `archify.si/c/<slug>` or to `archify.si/contributors` for newcomers. The workflow skips automatic owner PRs.
+
+### Release follow-up
+
+- `docs/skill-updates/archify/stable.json` remains on `v3.3.3` until the `v3.3.4` GitHub Release asset is published and verified.
 
 ## [3.3.3] — 2026-11-30
 
