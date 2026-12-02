@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {publishCard, commentBody} from '../github.mjs';
+import {publishCard, commentBody, lookupContributorPage} from '../github.mjs';
 const record={repository:'tt-a1i/archify',number:394,author:'tt-a1i',title:'A contribution',mergedAt:'2026-09-12T02:23:34Z',mergeCommit:'a'.repeat(40),url:'https://github.com/tt-a1i/archify/pull/394',templateVersion:1};
 const png=Buffer.alloc(24);Buffer.from([137,80,78,71,13,10,26,10]).copy(png);png.writeUInt32BE(1000,16);png.writeUInt32BE(1500,20);
 function mock({failComment=false,conflict=false}={}) {
@@ -31,10 +31,62 @@ function mock({failComment=false,conflict=false}={}) {
  return {api,state};
 }
 const options={verifyImage:async()=>{}};
+
+const contributor = { id: 1234, login: 'OriginalLogin', slug: 'original-login', no: 67 };
+const contributorPage = {
+  found: true, no: 67, slug: 'original-login',
+  enUrl: 'https://archify.si/c/original-login', zhUrl: 'https://archify.si/zh/c/original-login',
+};
+const directoryPage = {
+  found: false, enUrl: 'https://archify.si/contributors', zhUrl: 'https://archify.si/zh/contributors',
+};
+
+test('account IDs keep a renamed contributor on their original card', () => {
+  const nameMatch = { id: 5678, login: 'NewLogin', slug: 'newlogin', no: 68 };
+  assert.deepEqual(lookupContributorPage('NewLogin', {
+    authorId: 1234, contributors: [nameMatch, contributor],
+  }), contributorPage);
+  assert.deepEqual(lookupContributorPage('NewLogin', {
+    authorId: 1234, authorNodeId: 'U_test1234', contributors: [nameMatch, { ...contributor, id: 'U_test1234' }],
+  }), contributorPage);
+});
+
+test('falls back to a case-insensitive login or slug', () => {
+  const contributors = [contributor];
+  assert.deepEqual(lookupContributorPage('ORIGINALlogin', { contributors }), contributorPage);
+  assert.deepEqual(lookupContributorPage('ORIGINAL-LOGIN', { contributors }), contributorPage);
+});
+
+test('newcomers, unavailable indexes and invalid slugs link to the directory', () => {
+  assert.deepEqual(lookupContributorPage('Newcomer', { authorId: 5678, contributors: [contributor] }), directoryPage);
+  assert.deepEqual(lookupContributorPage('OriginalLogin'), directoryPage);
+  assert.deepEqual(lookupContributorPage('OriginalLogin', {
+    authorId: 1234, contributors: [{ ...contributor, slug: '../original-login' }],
+  }), directoryPage);
+});
+
+test('replies preserve the PNG and PR links and offer the matching interactive destination', () => {
+  const imageUrl = 'https://raw.githubusercontent.com/tt-a1i/archify/commit/cards/pr-394.png';
+  for (const cardPage of [undefined, contributorPage, directoryPage]) {
+    const body = commentBody(record, imageUrl, cardPage);
+    assert.ok(body.startsWith('<!-- archify-contributor-card:pr-394 -->\nThanks @tt-a1i for contributing to Archify!'));
+    assert.ok(body.includes(`![Archify contribution card for tt-a1i](${imageUrl})`));
+    assert.ok(body.includes(`[Download your card](${imageUrl})`));
+    assert.ok(body.includes(`[View contribution](${record.url})`));
+  }
+  const known = commentBody(record, imageUrl, contributorPage);
+  assert.ok(known.includes('Interactive contributor card (No. 0067): [View & flip your card on archify.si](https://archify.si/c/original-login) · [中文版](https://archify.si/zh/c/original-login)'));
+  const newcomer = commentBody(record, imageUrl, directoryPage);
+  assert.ok(newcomer.includes('[archify.si/contributors](https://archify.si/contributors) ([中文版](https://archify.si/zh/contributors)) after the next site refresh.'));
+  assert.doesNotMatch(newcomer, /archify\.si\/(?:zh\/)?c\//);
+  assert.doesNotMatch(commentBody(record, imageUrl), /Interactive contributor card/);
+});
+
 test('reruns do not duplicate comments or commit identical content',async()=>{
  const {api,state}=mock();
- await publishCard(api,record,png,options);
- await publishCard(api,record,png,options);
+ await publishCard(api,record,png,{ ...options, cardPage: contributorPage });
+ const result = await publishCard(api,record,png,{ ...options, cardPage: contributorPage });
+ assert.equal(state.comments[0].body, commentBody(record, result.imageUrl, contributorPage));
  assert.equal(state.posts,1);assert.equal(state.updates,0);assert.equal(state.refWrites,1);
 });
 test('retry after a comment failure reuses the existing image',async()=>{

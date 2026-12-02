@@ -20,16 +20,15 @@ export function stripPublishedArtifactMetadata(html) {
 }
 
 export function artifactMetadata(entry, presentation) {
-  return publicationMetadata(entry, { title: presentation.titleEn, description: presentation.descriptionEn, language: 'en' });
+  return publicationMetadata(entry, { title: presentation.titleEn, description: presentation.descriptionEn, lang: 'en' });
 }
 
-function publicationMetadata(entry, { title, description, language, twitter = false, documentDescription = false }) {
+function publicationMetadata(entry, { title, description, lang, twitter = false, documentDescription = false }) {
   const url = `${CANONICAL_ORIGIN}/${entry.artifact.replace(/\.html$/, '')}`;
-  const source = `${CANONICAL_ORIGIN}/${entry.input}`;
   const data = {
     '@context': 'https://schema.org', '@type': 'CreativeWork',
     name: title, description,
-    url, isBasedOn: source, inLanguage: language,
+    url, ...(entry.input === null ? {} : { isBasedOn: `${CANONICAL_ORIGIN}/${entry.input}` }), inLanguage: lang,
   };
   const twitterMetadata = twitter ? `<meta name="twitter:card" content="summary">\n<meta name="twitter:title" content="${escape(title)}">\n<meta name="twitter:description" content="${escape(description)}">\n` : '';
   // Some artifacts, such as Explainers, already ship a document <meta name="description">.
@@ -74,7 +73,8 @@ export function publishSeo(root, target) {
   // Check the explicit case inventory before writing any publication metadata.
   // These are existing authored examples, not new generation or proof receipts.
   for (const entry of PUBLISHED_CASES) {
-    for (const file of [entry.artifact, entry.input]) {
+    const files = entry.input === null ? [entry.artifact] : [entry.artifact, entry.input];
+    for (const file of files) {
       assert.ok(fs.existsSync(path.join(root, file)), `Missing published case: ${file}`);
     }
     const original = stripPublishedArtifactMetadata(fs.readFileSync(path.join(root, entry.artifact), 'utf8'));

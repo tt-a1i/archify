@@ -163,7 +163,7 @@ test('built metadata descriptions fit localized search snippets', () => {
     }
   }
   for (const entry of PUBLISHED_CASES) {
-    if (entry.documentDescription || entry.language !== 'zh-CN') continue;
+    if (entry.documentDescription || entry.lang !== 'zh-CN') continue;
     const zh = length(parse(fs.readFileSync(path.join(root, entry.artifact), 'utf8')));
     assert.ok(zh >= 125 && zh <= 160, `built zh ${entry.artifact} has ${zh} description characters`);
   }
