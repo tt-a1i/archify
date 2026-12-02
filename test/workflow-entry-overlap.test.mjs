@@ -105,7 +105,12 @@ test('a pinned route that still rides an entry keeps its points and reports the 
     assert.equal(hits.length, 1, JSON.stringify(compiled.receipt.diagnostics));
     const diagnostic = hits[0];
     assert.equal(diagnostic.severity, 'error');
-    assert.deepEqual([diagnostic.subject.edge, diagnostic.evidence.otherEdge].sort(), ['req0-req2', 'req2-svc2']);
+    assert.equal(diagnostic.subject.diagramType, 'workflow');
+    assert.equal(diagnostic.subject.collection, 'edges');
+    assert.equal(diagnostic.evidence.otherRelationship.diagramType, 'workflow');
+    assert.equal(diagnostic.evidence.otherRelationship.collection, 'edges');
+    assert.deepEqual([diagnostic.subject.id, diagnostic.evidence.otherRelationship.id].sort(), ['req0-req2', 'req2-svc2']);
+    assert.equal(diagnostic.evidence.otherSegmentIndex, edge(compiled, diagnostic.evidence.otherRelationship.id).points.length - 2);
     assert.equal(diagnostic.evidence.overlapLengthPx, 6);
     assert.deepEqual(diagnostic.evidence.from, [354, 166]);
     assert.deepEqual(diagnostic.evidence.to, [354, 172]);
@@ -157,7 +162,12 @@ test('a left-side departure that still meets the entry reports the short overlap
       const hits = compiled.receipt.diagnostics.filter((item) => item.code === 'composition/reversed-entry-overlap');
       assert.equal(hits.length, 1, JSON.stringify(compiled.receipt.diagnostics));
       assert.equal(hits[0].severity, severity);
-      assert.deepEqual([hits[0].subject.edge, hits[0].evidence.otherEdge].sort(), ['req0-req2', 'req2-svc2']);
+      assert.equal(hits[0].subject.diagramType, 'workflow');
+      assert.equal(hits[0].subject.collection, 'edges');
+      assert.equal(hits[0].evidence.otherRelationship.diagramType, 'workflow');
+      assert.equal(hits[0].evidence.otherRelationship.collection, 'edges');
+      assert.deepEqual([hits[0].subject.id, hits[0].evidence.otherRelationship.id].sort(), ['req0-req2', 'req2-svc2']);
+      assert.equal(hits[0].evidence.otherSegmentIndex, edge(compiled, hits[0].evidence.otherRelationship.id).points.length - 2);
       assert.equal(hits[0].evidence.overlapLengthPx, 6);
       assert.deepEqual(hits[0].evidence.from, [354, 166]);
       assert.deepEqual(hits[0].evidence.to, [354, 172]);

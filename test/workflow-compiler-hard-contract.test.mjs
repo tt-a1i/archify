@@ -2773,30 +2773,7 @@ test('rejected layout receipt belongs to the selected best route-order attempt',
   assert.equal(result.receipt.nodes.length, document.nodes.length);
   assert.equal(result.receipt.edges.length, document.edges.length);
   for (const diagnostic of result.diagnostics) {
-    if (diagnostic.code === 'composition/reversed-entry-overlap') {
-      const first = result.receipt.edges.find(({ id }) => id === diagnostic.subject.edge).points;
-      const other = result.receipt.edges.find(({ id }) => id === diagnostic.evidence.otherEdge).points;
-      const [a, b] = first.slice(diagnostic.evidence.segmentIndex, diagnostic.evidence.segmentIndex + 2);
-      const c = other.at(-2);
-      const d = other.at(-1);
-      const axis = a[1] === b[1] ? 0 : 1;
-      assert.equal(c[1 - axis], d[1 - axis]);
-      assert.equal(a[1 - axis], c[1 - axis]);
-      const delta = [b[0] - a[0], b[1] - a[1]];
-      const entry = [d[0] - c[0], d[1] - c[1]];
-      assert.ok(delta[0] * entry[0] + delta[1] * entry[1] < 0);
-      const low = Math.max(Math.min(a[axis], b[axis]), Math.min(c[axis], d[axis]));
-      const high = Math.min(Math.max(a[axis], b[axis]), Math.max(c[axis], d[axis]));
-      assert.equal(high - low, diagnostic.evidence.overlapLengthPx);
-      const expectedFrom = [...a];
-      const expectedTo = [...a];
-      expectedFrom[axis] = low;
-      expectedTo[axis] = high;
-      assert.deepEqual(diagnostic.evidence.from, expectedFrom);
-      assert.deepEqual(diagnostic.evidence.to, expectedTo);
-      continue;
-    }
-    assert.ok(['composition/proper-crossing', 'composition/ambiguous-corridor'].includes(diagnostic.code));
+    assert.ok(['composition/proper-crossing', 'composition/ambiguous-corridor', 'composition/reversed-entry-overlap'].includes(diagnostic.code));
     const first = result.receipt.edges.find(({ id }) => id === diagnostic.subject.id).points;
     const other = result.receipt.edges.find(({ id }) => id === diagnostic.evidence.otherRelationship.id).points;
     const [a, b] = first.slice(diagnostic.evidence.segmentIndex, diagnostic.evidence.segmentIndex + 2);
@@ -2822,6 +2799,11 @@ test('rejected layout receipt belongs to the selected best route-order attempt',
       expectedTo[axis] = high;
       assert.deepEqual(diagnostic.evidence.from, expectedFrom);
       assert.deepEqual(diagnostic.evidence.to, expectedTo);
+      if (diagnostic.code === 'composition/reversed-entry-overlap') {
+        const delta = [b[0] - a[0], b[1] - a[1]];
+        const entry = [d[0] - c[0], d[1] - c[1]];
+        assert.ok(delta[0] * entry[0] + delta[1] * entry[1] < 0);
+      }
     }
   }
   assert.deepEqual(document, original);

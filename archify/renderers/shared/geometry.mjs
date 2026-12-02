@@ -290,7 +290,7 @@ function sameRelationship(left, right) {
   return Boolean(left.id && right.id && left.id === right.id && left.from === right.from && left.to === right.to);
 }
 
-function relationshipSubject(diagramType, relationCollection, relationIndex, relation) {
+export function relationshipSubject(diagramType, relationCollection, relationIndex, relation) {
   return {
     diagramType,
     collection: relationCollection,
