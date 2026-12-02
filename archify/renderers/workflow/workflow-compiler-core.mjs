@@ -1584,6 +1584,7 @@ function compileWorkflowAttempt({
       inputDiagnostics,
     );
   }
+  i18n.initialize();
   const workflow = canonicalReadableWorkflow(qualityResolvedWorkflow, widthOverrides);
   const semanticDiagnostics = semanticContractDiagnostics(workflow);
   if (semanticDiagnostics.length) {
@@ -6265,7 +6266,13 @@ function addVerifiedPlacementRepair(result, options) {
 export function createWorkflowCompiler({ createDocumentI18n, useDiagnosticMessageIndex = false }) {
   return function compileWorkflow({ workflow, qualityProfile, sourceEvidence } = {}) {
     return withIsolatedDiagnosticRecording(() => {
-      const i18n = createDocumentI18n(workflow?.meta);
+      let documentI18n;
+      const i18n = {
+        initialize() { documentI18n ??= createDocumentI18n(workflow?.meta); },
+        resolveLocale: (...args) => documentI18n.resolveLocale(...args),
+        translateMessage: (...args) => documentI18n.translateMessage(...args),
+        get diagnostics() { return documentI18n?.diagnostics || []; },
+      };
       const options = { workflow, qualityProfile, sourceEvidence, i18n };
       const result = addVerifiedPlacementRepair(addVerifiedCrossingRepair(compileWorkflowWithFeedback(options), options), options);
       // Only the accepted result is public. Speculative candidate records are discarded.

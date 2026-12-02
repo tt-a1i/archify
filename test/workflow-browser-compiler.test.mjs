@@ -79,7 +79,8 @@ test('compile restores outer diagnostics and suppression even after an internal 
     const before = recordedDiagnostics();
     const fail = createWorkflowCompiler({ createDocumentI18n() { throw new TypeError('internal probe'); } });
     withDiagnosticRecordingSuppressed(() => {
-      assert.throws(() => fail({ workflow: {} }), /internal probe/);
+      const workflow = JSON.parse(fs.readFileSync(new URL('./fixtures/v1-workflow-700x400.workflow.json', import.meta.url)));
+      assert.throws(() => fail({ workflow }), /internal probe/);
       recordDiagnostic({ code: 'test/suppressed', message: 'Should stay suppressed' });
     });
     assert.deepEqual(recordedDiagnostics(), before);
