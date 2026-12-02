@@ -52,6 +52,15 @@ test('workflow default labels and lane headings remain readable without recolori
           const panel = document.querySelector('.diagram-container');
           await Promise.all(panel.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => {})));
           const rgba = value => {
+            // Derived colors (color-mix) serialize as color(srgb r g b) with
+            // 0-1 channels; scale those to the 0-255 range rgb() uses.
+            const colorFn = value.match(/^color\\(srgb\\s+(-?[\\d.]+%?)\\s+(-?[\\d.]+%?)\\s+(-?[\\d.]+%?)(?:\\s*\\/\\s*([\\d.]+%?))?\\)$/);
+            if (colorFn) {
+              const channel = part => part.endsWith('%') ? Number(part.slice(0, -1)) * 2.55 : Number(part) * 255;
+              const alpha = colorFn[4] === undefined ? 1
+                : colorFn[4].endsWith('%') ? Number(colorFn[4].slice(0, -1)) / 100 : Number(colorFn[4]);
+              return [channel(colorFn[1]), channel(colorFn[2]), channel(colorFn[3]), alpha];
+            }
             const parts = value.match(/[\\d.]+/g).map(Number);
             return [...parts.slice(0, 3), parts[3] ?? 1];
           };
