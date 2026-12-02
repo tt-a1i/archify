@@ -1,6 +1,8 @@
-import { compileWorkflow } from 'archify/renderers/workflow/workflow-compiler-browser.mjs';
+import { createBrowserWorkflowCompiler } from 'archify/renderers/workflow/workflow-compiler-browser.mjs';
 import { previewSvg } from './preview.mjs';
 import './style.css';
+
+const compileWorkflow = createBrowserWorkflowCompiler({ useDiagnosticMessageIndex: true });
 
 const source = document.querySelector('#source');
 const image = document.querySelector('#preview');

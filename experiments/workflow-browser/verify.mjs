@@ -75,6 +75,15 @@ try {
   await page.screenshot({ path: path.join(output, 'invalid.png'), fullPage: true });
   await edit(valid, true);
   assert.equal(await page.locator('#diagnostics').textContent(), '[]');
+  for (const locale of [42, true, {}, []]) {
+    const input = structuredClone(valid);
+    input.meta.locale = locale;
+    input.meta.translations = { 'diagram.description.workflow': 'Authored description' };
+    await edit(input, false);
+    assert.match(await page.locator('#diagnostics').textContent(), /schema\/type/);
+    assert.doesNotMatch(await page.locator('#diagnostics').textContent(), /internal\/unclassified/);
+  }
+  await edit(valid, true);
   const hostile = structuredClone(valid);
   hostile.meta.title = '</title><script>globalThis.__pwned=1</script><image href="https://example.invalid/probe"/>';
   hostile.nodes[0].label = '<&\"\'>';
