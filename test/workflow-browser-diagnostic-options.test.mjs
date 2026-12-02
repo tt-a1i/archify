@@ -42,3 +42,14 @@ test('legacy browser entry keeps ordinary Node diagnostics and JSON mode keeps i
   assert.equal(json.diagnostics[0].supportedFixes.length, 1);
 });
 
+test('browser caller can opt into the same diagnostic policy as either Node mode', () => {
+  assert.equal(typeof browser.createBrowserWorkflowCompiler, 'function');
+  for (const useDiagnosticMessageIndex of [true, false]) {
+    const compile = browser.createBrowserWorkflowCompiler({ useDiagnosticMessageIndex });
+    assert.deepEqual(compile({ workflow: canvasWorkflow(), qualityProfile: 'showcase' }), nodeResult(useDiagnosticMessageIndex));
+  }
+  const defaults = browser.createBrowserWorkflowCompiler();
+  assert.deepEqual(defaults({ workflow: canvasWorkflow() }), browser.compileWorkflow({ workflow: canvasWorkflow() }));
+});
+
+
