@@ -52,4 +52,116 @@ test('browser caller can opt into the same diagnostic policy as either Node mode
   assert.deepEqual(defaults({ workflow: canvasWorkflow() }), browser.compileWorkflow({ workflow: canvasWorkflow() }));
 });
 
+test('configured browser compilers keep brand rejection, Git notices and the sourceEvidence boundary', () => {
+  for (const useDiagnosticMessageIndex of [true, false]) {
+    const compile = browser.createBrowserWorkflowCompiler({ useDiagnosticMessageIndex });
+    for (const brand of ['github', { url: 'https://example.com', sha256: 'a'.repeat(64) }]) {
+      const workflow = canvasWorkflow();
+      workflow.nodes[0].brand = brand;
+      workflow.meta.repository = { url: 'https://github.com/example/project', revision: 'a'.repeat(40) };
+      const result = compile({ workflow });
+      assert.deepEqual(result, browser.compileWorkflow({ workflow }));
+      assert.equal(result.ok, false);
+      assert.equal(result.svg, undefined);
+      assert.equal(result.diagnostics[0].code, 'browser/unsupported-brand');
+      assert.equal(result.notices[0].code, 'browser/git-evidence-unverified');
+    }
+    for (const evidence of ['repository', 'sources']) {
+      const workflow = canvasWorkflow();
+      delete workflow.edges[0].labelAt;
+      if (evidence === 'repository') workflow.meta.repository = { url: 'https://github.com/example/project', revision: 'a'.repeat(40) };
+      else workflow.nodes[0].sources = [{ path: 'src/main.mjs', line: 1 }];
+      const result = compile({ workflow });
+      assert.equal(result.ok, true);
+      assert.deepEqual(result.notices.map(({ code }) => code), ['browser/git-evidence-unverified']);
+    }
+    const options = { workflow: canvasWorkflow() };
+    Object.defineProperty(options, 'sourceEvidence', { get() { throw new Error('browser must not consume Node sourceEvidence'); } });
+    assert.deepEqual(compile(options), compile({ workflow: options.workflow }));
+  }
+});
+
+test('alternating policies and documents restore diagnostic state, suppression and exception state', async () => {
+  const core = await import('../archify/renderers/shared/diagnostics-core.mjs');
+  const compilers = [false, true].map(useDiagnosticMessageIndex => browser.createBrowserWorkflowCompiler({ useDiagnosticMessageIndex }));
+  const first = canvasWorkflow();
+  const second = canvasWorkflow();
+  second.edges[0] = { ...second.edges[0], id: 'second', labelAt: [-60, 220] };
+  const valid = canvasWorkflow();
+  delete valid.edges[0].labelAt;
+  const warning = structuredClone(valid);
+  warning.meta.locale = 'zz';
+  const inputs = [first, second, valid, warning, first];
+  const expected = compilers.map(compile => inputs.map(workflow => structuredClone(compile({ workflow: structuredClone(workflow) }))));
+  for (const messageLookup of [false, true]) {
+    core.withIsolatedDiagnosticRecording(() => {
+      const outer = { code: 'test/outer', message: 'outer warning', severity: 'warning', subject: { id: 'outer' } };
+      core.recordDiagnostic(outer);
+      const recorded = core.recordedDiagnostics();
+      for (let index = 0; index < inputs.length; index += 1) {
+        for (const policy of [1, 0, 1, 0]) {
+          assert.deepEqual(compilers[policy]({ workflow: structuredClone(inputs[index]) }), expected[policy][index]);
+          assert.deepEqual(core.recordedDiagnostics(), recorded);
+        }
+      }
+      for (const compile of compilers) {
+        const crash = canvasWorkflow();
+        const error = new TypeError('diagnostic options internal probe');
+        Object.defineProperty(crash.meta, 'locale', { get() { throw error; } });
+        assert.throws(() => compile({ workflow: crash }), caught => caught === error);
+        assert.deepEqual(core.recordedDiagnostics(), recorded);
+        assert.deepEqual(compile({ workflow: structuredClone(valid) }), expected[compilers.indexOf(compile)][2]);
+        core.withDiagnosticRecordingSuppressed(() => {
+          assert.equal(compile({ workflow: canvasWorkflow() }).ok, false);
+          core.recordDiagnostic({ code: 'test/suppressed', message: 'must stay suppressed' });
+        });
+        assert.deepEqual(core.recordedDiagnostics(), recorded);
+      }
+      assert.throws(() => core.throwDiagnosticProblems('outer', [outer.message]), error => {
+        assert.equal(error.archifyDiagnostics[0].code, messageLookup ? outer.code : 'layout/constraint');
+        return true;
+      });
+    }, { messageLookup });
+  }
+  for (const row of expected) assert.equal(row[3].receipt.diagnostics.filter(d => d.code === 'i18n/locale-fallback').length, 1);
+});
+
+for (const order of ['node-first', 'browser-first']) {
+  for (const format of ['json', 'human']) {
+    test(`explicit browser policies survive ${order} imports and ${format} Node initialization`, () => {
+      const expected = [nodeResult(false), nodeResult(true)];
+      const browserUrl = new URL('../archify/renderers/workflow/workflow-compiler-browser.mjs', import.meta.url).href;
+      const nodeUrl = new URL('../archify/renderers/workflow/workflow-compiler.mjs', import.meta.url).href;
+      const diagnosticsUrl = new URL('../archify/renderers/shared/diagnostics.mjs', import.meta.url).href;
+      const program = `
+        import assert from 'node:assert/strict';
+        const workflow = ${JSON.stringify(canvasWorkflow())};
+        const expected = ${JSON.stringify(expected)};
+        async function initializeNode() {
+          await import(${JSON.stringify(diagnosticsUrl)});
+          const node = await import(${JSON.stringify(nodeUrl)});
+          node.compileWorkflow({ workflow: structuredClone(workflow) });
+        }
+        if (${JSON.stringify(order)} === 'node-first') await initializeNode();
+        const browser = await import(${JSON.stringify(browserUrl)});
+        const compilers = [false, true].map(useDiagnosticMessageIndex => browser.createBrowserWorkflowCompiler({ useDiagnosticMessageIndex }));
+        function verify() {
+          for (const policy of [1, 0, 1, 0]) assert.deepEqual(compilers[policy]({ workflow: structuredClone(workflow) }), expected[policy]);
+          assert.deepEqual(browser.compileWorkflow({ workflow: structuredClone(workflow) }), expected[0]);
+        }
+        verify();
+        if (${JSON.stringify(order)} === 'browser-first') await initializeNode();
+        verify();
+      `;
+      const env = { ...process.env };
+      delete env.ARCHIFY_DIAGNOSTIC_FORMAT;
+      delete env.ARCHIFY_QUALITY_PROFILE;
+      if (format === 'json') env.ARCHIFY_DIAGNOSTIC_FORMAT = 'json';
+      const child = spawnSync(process.execPath, ['--input-type=module', '--eval', program], { env, encoding: 'utf8', timeout: 15000 });
+      assert.equal(child.status, 0, child.stderr || child.error?.message);
+    });
+  }
+}
+
+
 
