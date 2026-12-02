@@ -2,8 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const DIAGNOSTIC_MODE = process.env.ARCHIFY_DIAGNOSTIC_FORMAT === 'json';
-import { recordedDiagnostics, normalizedDiagnostic } from './diagnostics-core.mjs';
+import { recordedDiagnostics, normalizedDiagnostic, setDiagnosticMessageLookup } from './diagnostics-core.mjs';
 export * from './diagnostics-core.mjs';
+setDiagnosticMessageLookup(DIAGNOSTIC_MODE);
 const boundaryKey = Symbol.for('archify.renderer-diagnostic-boundary');
 
 function fallbackDiagnostic(error) {

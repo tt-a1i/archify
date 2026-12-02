@@ -12,6 +12,8 @@
     "node": ">=18"
   },
   "scripts": {
+    "generate:browser-locales": "node scripts/generate-browser-locales.mjs",
+    "check:browser-locales": "node scripts/generate-browser-locales.mjs --check",
     "start": "node bin/archify.mjs start",
     "generate:viewer": "node ../scripts/generate-viewer.mjs",
     "check:viewer": "node ../scripts/generate-viewer.mjs --check",

@@ -45,7 +45,7 @@ test('extract: archify/ self-bootstrap is deterministic and preserves known impo
 
   // renderers/shared/validator.mjs — verified by hand against its two import lines.
   assert.deepEqual(edges(facts, 'renderers/shared/validator.mjs'), [
-    'renderers/shared/diagnostics.mjs',
+    'renderers/shared/diagnostics-core.mjs',
     'renderers/shared/generated-validators.mjs',
   ]);
   // bin/archify.mjs reaches renderers only through dynamic imports (lazy loading).

@@ -1537,7 +1537,12 @@ function createAutomaticSideSelection({
   return { automaticOneBendSides };
 }
 
-function compileWorkflowInternal({
+function compileWorkflowInternal(options) {
+  // A discarded route/layout attempt must not enrich a later attempt's errors.
+  return withIsolatedDiagnosticRecording(() => compileWorkflowAttempt(options));
+}
+
+function compileWorkflowAttempt({
   workflow: inputWorkflow,
   qualityProfile,
   sourceEvidence,
@@ -1568,19 +1573,10 @@ function compileWorkflowInternal({
     validateCrossCollectionContracts('workflow', qualityResolvedWorkflow);
   } catch (error) {
     if (!Array.isArray(error?.archifyDiagnostics)) throw error;
-    inputDiagnostics = Array.isArray(error?.archifyDiagnostics)
-      ? error.archifyDiagnostics.map((diagnostic) => ({
+    inputDiagnostics = error.archifyDiagnostics.map((diagnostic) => ({
           ...diagnostic,
           supportedFixes: [],
-        }))
-      : [{
-        code: 'workflow/input-contract',
-        severity: 'error',
-        message: 'Workflow schema validation failed unexpectedly.',
-        subject: { diagramType: 'workflow', path: '/' },
-        evidence: { reason: error?.message || String(error) },
-        supportedFixes: [],
-      }];
+        }));
   }
   if (inputDiagnostics.length) {
     return compilerFailure(
@@ -6266,7 +6262,7 @@ function addVerifiedPlacementRepair(result, options) {
   return result;
 }
 
-export function createWorkflowCompiler({ createDocumentI18n }) {
+export function createWorkflowCompiler({ createDocumentI18n, useDiagnosticMessageIndex = false }) {
   return function compileWorkflow({ workflow, qualityProfile, sourceEvidence } = {}) {
     return withIsolatedDiagnosticRecording(() => {
       const i18n = createDocumentI18n(workflow?.meta);
@@ -6283,6 +6279,6 @@ export function createWorkflowCompiler({ createDocumentI18n }) {
       if (!result.ok) result.diagnostics = acceptedDiagnostics;
       result.receipt.diagnostics = acceptedDiagnostics;
       return result;
-    });
+    }, { messageLookup: useDiagnosticMessageIndex });
   };
 }

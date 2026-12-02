@@ -6,7 +6,6 @@ import {
   viewerCatalog,
 } from './i18n.mjs';
 
-import { renderDefinitions, renderSemanticSigil, textUnits } from './utils-core.mjs';
 export * from './utils-core.mjs';
 
 export function renderCards(cards) {

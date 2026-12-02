@@ -5,7 +5,7 @@ import path from 'node:path';
 import { applyTemplate, renderCards, esc } from './utils.mjs';
 import { validateSchema } from './validator.mjs';
 import { verifyRepositoryEvidence } from './repository-evidence.mjs';
-import { installRendererDiagnosticBoundary, throwDiagnosticError, throwDiagnosticProblems, recordDiagnostic } from './diagnostics.mjs';
+import { installRendererDiagnosticBoundary, throwDiagnosticError, recordDiagnostic } from './diagnostics.mjs';
 import { validateEngineeringProfile } from './engineering-profiles.mjs';
 import {
   resolveOutputPath,
@@ -327,4 +327,4 @@ export function svgRootAttrs(meta, qualityProfile) {
 export function svgAccessibleText(meta, kind) { return diagramCore.svgAccessibleText(meta, kind, nodeI18n); }
 export function focusNodeAttrs(id, label, metadata = {}, locale) { return diagramCore.focusNodeAttrs(id, label, metadata, locale, nodeI18n); }
 
-import { collectExplanations, validateRelationshipIds, validateCrossCollectionContracts, validatePayloadIdentity, collectPayloads, animateAttr, isSiblingHtmlHref, normalizeDrilldowns, resolveNodeDrilldowns, wrapSingleChildAnchor, renderDrilldownMark, focusNodeTitle, focusEdgeAttrs } from './diagram-core.mjs';
+import { collectExplanations, validateCrossCollectionContracts, collectPayloads } from './diagram-core.mjs';
