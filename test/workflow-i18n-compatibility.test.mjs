@@ -104,3 +104,27 @@ test('unregistered document translations keep the browser spike behavior and omi
     registerLocale('en');
   }
 });
+
+test('Workflow validator exceptions retain the legacy failure result contract', () => {
+  for (const typed of [false, true]) {
+    const error = new TypeError('validator compatibility probe');
+    if (typed) error.archifyDiagnostics = [{
+      code: 'schema/probe', severity: 'error', message: 'Typed validator failure',
+      subject: { diagramType: 'workflow', path: '/probe' }, evidence: { probe: true }, supportedFixes: ['A validator suggestion'],
+    }];
+    const input = workflow();
+    Object.defineProperty(input, 'diagram_type', { get() { throw error; } });
+    const result = compileWorkflow({ workflow: input });
+    assert.equal(result.ok, false);
+    assert.equal(result.svg, undefined);
+    assert.deepEqual(result.diagnostics, typed
+      ? [{ ...error.archifyDiagnostics[0], supportedFixes: [] }]
+      : [{
+        code: 'workflow/input-contract', severity: 'error', message: 'Workflow schema validation failed unexpectedly.',
+        subject: { diagramType: 'workflow', path: '/' }, evidence: { reason: error.message }, supportedFixes: [],
+      }]);
+    assert.deepEqual(result.receipt.diagnostics, result.diagnostics);
+    assert.deepEqual(compileBrowser({ workflow: input }), result);
+    assert.equal(compileWorkflow({ workflow: workflow() }).ok, true);
+  }
+});
