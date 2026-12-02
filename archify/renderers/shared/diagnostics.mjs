@@ -19,7 +19,7 @@ function fallbackDiagnostic(error) {
   });
 }
 export function rendererFailure(error) {
-  const recorded = recordedDiagnostics();
+  const recorded = DIAGNOSTIC_MODE ? recordedDiagnostics() : [];
   const attached = Array.isArray(error?.archifyDiagnostics)
     ? error.archifyDiagnostics.map(normalizedDiagnostic)
     : [];
