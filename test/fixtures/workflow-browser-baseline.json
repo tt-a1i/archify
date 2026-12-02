@@ -1,0 +1,56 @@
+[
+  {
+    "file": "test/fixtures/v1-workflow-700x400.workflow.json",
+    "qualityProfile": null,
+    "digest": "b24666876d51ba5d2a41537ea76305c9f501ba359f2b3d3f057ae02cf5c0bb8e",
+    "ok": true
+  },
+  {
+    "file": "test/fixtures/v1-workflow-700x400.workflow.json",
+    "qualityProfile": "standard",
+    "digest": "b9b6b24c9e25296d0c3b9ce21c1e668af4e2656009cba6a0b4333c9959a5333b",
+    "ok": true
+  },
+  {
+    "file": "test/fixtures/v1-workflow-700x400.workflow.json",
+    "qualityProfile": "showcase",
+    "digest": "909f9d03148a1a67618974025e7b9dd576f3c14b210abffb9ed406c39be4c977",
+    "ok": true
+  },
+  {
+    "file": "test/fixtures/v1-baseline/agent-tool-call.workflow.json",
+    "qualityProfile": null,
+    "digest": "8066b01e195ccc4af14a61a1a3746ec2032b7a745d1ff107a34e450bf3e15af8",
+    "ok": true
+  },
+  {
+    "file": "test/fixtures/v1-baseline/agent-tool-call.workflow.json",
+    "qualityProfile": "standard",
+    "digest": "87e431a3ef3799e3079801f072a354eacf9bdf041fd28c7cc11ba6a196e342b6",
+    "ok": true
+  },
+  {
+    "file": "test/fixtures/v1-baseline/agent-tool-call.workflow.json",
+    "qualityProfile": "showcase",
+    "digest": "fc2d7d35b02de575d0a096d110f1bf4e090f272796f23f48a1ae6138982d3ef3",
+    "ok": true
+  },
+  {
+    "file": "test/fixtures/workflow-first-draft/agent-tool-call.workflow.json",
+    "qualityProfile": null,
+    "digest": "b008bfa65b2a7a9b21df22930e870d302e88317a785befea0ed5c44970f1875f",
+    "ok": true
+  },
+  {
+    "file": "test/fixtures/workflow-first-draft/agent-tool-call.workflow.json",
+    "qualityProfile": "standard",
+    "digest": "eca6fa4d6e5256ba007175be50c083c8e7786712856680bec790d751046041ed",
+    "ok": true
+  },
+  {
+    "file": "test/fixtures/workflow-first-draft/agent-tool-call.workflow.json",
+    "qualityProfile": "showcase",
+    "digest": "b008bfa65b2a7a9b21df22930e870d302e88317a785befea0ed5c44970f1875f",
+    "ok": true
+  }
+]
