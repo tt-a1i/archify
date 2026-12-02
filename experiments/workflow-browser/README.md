@@ -65,4 +65,11 @@ shipping it. File-reading notices remain in CLI output adapters and are not
 embedded in every preview SVG. This spike neither publishes a package nor
 installs a live Archify Skill.
 
-See [REPORT.md](REPORT.md) for measured evidence and remaining gaps.
+`npm test` writes screenshots and machine-readable results to
+`../../out/workflow-browser/`; these run-specific outputs are not source inputs.
+The [historical report](https://github.com/mikoto2000/archify/blob/97ad206a6baa4f6a621abbb9f4ffb2cfe2c7ba25/experiments/workflow-browser/REPORT.md)
+and [historical evidence](https://github.com/mikoto2000/archify/tree/97ad206a6baa4f6a621abbb9f4ffb2cfe2c7ba25/experiments/workflow-browser/evidence)
+remain available at the original immutable commit, including failed checks and
+their limitations. They describe that revision, not the current checkout.
+See [PR #1560](https://github.com/tt-a1i/archify/pull/1560) for current validation,
+the review map and outstanding acceptance work.

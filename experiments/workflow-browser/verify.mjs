@@ -98,9 +98,10 @@ try {
   await page.screenshot({ path: path.join(output, 'recovered.png'), fullPage: true });
   assert.deepEqual(errors, []);
   assert.deepEqual(requests, []);
-  assert.deepEqual(await page.evaluate(() => globalThis.cspViolations), []);
+  const cspViolations = await page.evaluate(() => globalThis.cspViolations);
+  assert.deepEqual(cspViolations, []);
   const report = { os: `${os.platform()} ${os.release()} ${os.arch()}`, browser: await browser.version(), executablePath,
-    offline: true, roundTrip: 'valid → JSON syntax error → semantic error → valid', errors, requests, timings };
+    offline: true, roundTrip: 'valid → JSON syntax error → semantic error → valid', errors, requests, cspViolations, timings };
   fs.writeFileSync(path.join(output, 'verification.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));
 } finally {
