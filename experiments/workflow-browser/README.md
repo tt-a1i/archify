@@ -73,3 +73,8 @@ remain available at the original immutable commit, including failed checks and
 their limitations. They describe that revision, not the current checkout.
 See [PR #1560](https://github.com/tt-a1i/archify/pull/1560) for current validation,
 the review map and outstanding acceptance work.
+
+The [native MaCaEditor validation snapshot](native-validation.json) and
+[WebView2 screenshot](native-preview.png) record the specific revisions and
+conditions in that receipt. They are evidence, not inputs to this demo or a
+claim of signed/release-package acceptance.

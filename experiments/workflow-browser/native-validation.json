@@ -1,0 +1,157 @@
+{
+  "scope": "Dedicated native MaCaEditor integration probe: real maca_editor_lib::run, Vite production assets, Tauri custom protocol; Rust debug build, not a signed/released product build.",
+  "date": "2026-12-02",
+  "macaBase": "a8e8317d3968797d04db8f2327b182427d590c66",
+  "macaIntegrationCommit": "3f43e7dba34c05b86e42775a87b99959f3692ad1",
+  "archifyRuntimeSource": "26c6e225c7facf422871286a0a5fbb29a5363a0f",
+  "os": "win32 10.0.26300 x64",
+  "webview2": "158.0.4370.45",
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+  "appUrl": "http://tauri.localhost/",
+  "configuredCsp": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-gmfmbJTpaw7uMyH26wSW1VbRMdFkIcobc7xly490d0M='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost; frame-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'",
+  "configuredCspSha256": "3e5db54d93e02f3a28e26762a027b2b53d9c72bbed9f94ec4e33843f4c09146c",
+  "cspConfigurationUnchanged": true,
+  "observedResponseCspSha256": "767680f5173a0bf4c6b45b4149ea59b8950bca8459e2b089d4aab5097cfc22dc",
+  "cspViolations": [],
+  "capabilityChanged": false,
+  "compilerIpc": false,
+  "parentDomSvgInsertion": false,
+  "offline": true,
+  "checks": [
+    "valid",
+    "syntax",
+    "schema",
+    "semantic",
+    "layout",
+    "recovery",
+    "document-switch",
+    "brand-rejection",
+    "git-unverified",
+    "hostile-input"
+  ],
+  "externalRequests": [],
+  "pageErrors": [],
+  "timings": [
+    {
+      "nodes": 3,
+      "edges": 2,
+      "lanes": 1,
+      "samples": [
+        {
+          "compileMs": 4.5,
+          "editMs": 163.20000004768372,
+          "maxFrameGapMs": 16.799999999999727
+        },
+        {
+          "compileMs": 4,
+          "editMs": 161.60000014305115,
+          "maxFrameGapMs": 16.800000000000182
+        },
+        {
+          "compileMs": 3.200000047683716,
+          "editMs": 162.20000004768372,
+          "maxFrameGapMs": 16.700000000000273
+        },
+        {
+          "compileMs": 3.0999999046325684,
+          "editMs": 170.5,
+          "maxFrameGapMs": 16.800000000000182
+        },
+        {
+          "compileMs": 4.300000190734863,
+          "editMs": 161.10000014305115,
+          "maxFrameGapMs": 16.700000000000273
+        }
+      ]
+    },
+    {
+      "nodes": 20,
+      "edges": 16,
+      "lanes": 4,
+      "samples": [
+        {
+          "compileMs": 24.200000047683716,
+          "editMs": 186.70000004768372,
+          "maxFrameGapMs": 16.800000000000182
+        },
+        {
+          "compileMs": 23.90000009536743,
+          "editMs": 190.5,
+          "maxFrameGapMs": 16.799999999999727
+        },
+        {
+          "compileMs": 23,
+          "editMs": 192.19999980926514,
+          "maxFrameGapMs": 16.700000000000273
+        },
+        {
+          "compileMs": 27,
+          "editMs": 196.09999990463257,
+          "maxFrameGapMs": 16.800000000000182
+        },
+        {
+          "compileMs": 23.299999952316284,
+          "editMs": 185.60000014305115,
+          "maxFrameGapMs": 16.700000000000273
+        }
+      ]
+    },
+    {
+      "nodes": 100,
+      "edges": 83,
+      "lanes": 17,
+      "samples": [
+        {
+          "compileMs": 136.59999990463257,
+          "editMs": 331.2999999523163,
+          "maxFrameGapMs": 133.30000000000018
+        },
+        {
+          "compileMs": 127.19999980926514,
+          "editMs": 318.60000014305115,
+          "maxFrameGapMs": 133.39999999999964
+        },
+        {
+          "compileMs": 104.19999980926514,
+          "editMs": 299.7999999523163,
+          "maxFrameGapMs": 116.60000000000036
+        },
+        {
+          "compileMs": 131,
+          "editMs": 317.2999999523163,
+          "maxFrameGapMs": 150
+        },
+        {
+          "compileMs": 112.70000004768372,
+          "editMs": 307.5,
+          "maxFrameGapMs": 133.30000000000018
+        }
+      ]
+    }
+  ],
+  "nativeExecutableSha256": "1684606c147025e2cce739b64a5bd6202541fa79fd384e09459db4c4a6d29b7f",
+  "testConditions": {
+    "editsPerSize": 5,
+    "debounceMs": 150,
+    "compileMsExcludesJsonParsing": true,
+    "editMsIncludesDebounce": true,
+    "maxFrameGapSource": "requestAnimationFrame intervals on the actual WebView2 main thread"
+  },
+  "preservedEarlierAttempts": [
+    {
+      "outcome": "failed",
+      "reason": "The harness measurement attribute was added after the first embedded frontend was built; syntax transition wait timed out."
+    },
+    {
+      "outcome": "failed",
+      "reason": "All content/security/performance checks passed; final edit waited for CodeMirror after document selection returned the app to its normal preview mode. The final runner explicitly re-enters edit mode."
+    }
+  ],
+  "limitations": [
+    "Synthetic lane chains do not bound arbitrary dense workflows.",
+    "100 nodes block the main thread; Worker execution is a follow-up.",
+    "No signed/release packaging or formal MaCaEditor feature PR.",
+    "Other OS/WebViews untested.",
+    "Visual inspection confirms visible nodes/labels/arrows; no complete perceptual review."
+  ]
+}
