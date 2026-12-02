@@ -1573,11 +1573,19 @@ function compileWorkflowAttempt({
     validateSchema('workflow', qualityResolvedWorkflow);
     validateCrossCollectionContracts('workflow', qualityResolvedWorkflow);
   } catch (error) {
-    if (!Array.isArray(error?.archifyDiagnostics)) throw error;
-    inputDiagnostics = error.archifyDiagnostics.map((diagnostic) => ({
+    inputDiagnostics = Array.isArray(error?.archifyDiagnostics)
+      ? error.archifyDiagnostics.map((diagnostic) => ({
           ...diagnostic,
           supportedFixes: [],
-        }));
+        }))
+      : [{
+        code: 'workflow/input-contract',
+        severity: 'error',
+        message: 'Workflow schema validation failed unexpectedly.',
+        subject: { diagramType: 'workflow', path: '/' },
+        evidence: { reason: error?.message || String(error) },
+        supportedFixes: [],
+      }];
   }
   if (inputDiagnostics.length) {
     return compilerFailure(

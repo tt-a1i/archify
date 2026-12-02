@@ -112,7 +112,11 @@ test('alternating policies and documents restore diagnostic state, suppression a
         const crash = canvasWorkflow();
         const error = new TypeError('diagnostic options internal probe');
         Object.defineProperty(crash.meta, 'locale', { get() { throw error; } });
-        assert.throws(() => compile({ workflow: crash }), caught => caught === error);
+        // The upstream validator catch returns this failure; context/render errors still throw.
+        const failed = compile({ workflow: crash });
+        assert.equal(failed.ok, false);
+        assert.equal(failed.diagnostics[0].code, 'workflow/input-contract');
+        assert.deepEqual(failed.diagnostics[0].evidence, { reason: error.message });
         assert.deepEqual(core.recordedDiagnostics(), recorded);
         assert.deepEqual(compile({ workflow: structuredClone(valid) }), expected[compilers.indexOf(compile)][2]);
         core.withDiagnosticRecordingSuppressed(() => {
