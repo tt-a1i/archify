@@ -152,8 +152,11 @@ check and all existing goldens. The updated Code Analysis self-bootstrap test
 passes independently. The canonical archive is rebuilt with that official
 toolchain; it does not publish or install anything.
 Runtime source revision for the final focused run is `86adbfc7`.
-The repeated canonical ZIP builds match SHA-256
-`330b5dc3871b1eeea5f036cdb7363fa93276b9fe7eed9d23f1cd21a5593b845b`.
+A clean detached checkout of the tracked source independently produces the
+same canonical ZIP. A first local build exposed CRLF working bytes in two
+new core files despite LF Git blobs; those working bytes were normalized,
+and only the archive/receipt needed correction. The corrected SHA-256 is
+`44a11e0e602840f37be55f9652e02166aa1a95897dabf1254fa80d191b07299a`.
 
 The edit-loop complete root run executed **4,310 tests: 4,042 passed, 26 failed,
 242 skipped** (684.99 seconds). This was not a final-head green run. Two issues
