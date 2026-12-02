@@ -120,7 +120,7 @@ export function alignDiagram({ ir, graph, map = null, facts = null, findings = [
   return { components, edges, undeclaredEdges, unmapped, listed, mapped, ambiguousModules };
 }
 
-export function buildOverlay({ ir, graph, html, map, facts = null, findings = [], findingsDocument = null, sourceRoot = null, run = {} }) {
+export function buildOverlay({ ir, graph, html, map, facts = null, findings = [], findingsDocument = null, sourceRoot = null, run = {}, writeSnippet = null }) {
   const pr = run.pullRequest;
   const tr = createTranslator(messagesFor(run.locale));
   if (!ir) html = standaloneShell({ locale: run.locale, title: pr ? pr.repository + ' · ' + (pr.local ? tr('Pinned local review') : pr.simulation ? tr('PR analysis · local simulation') : '#' + pr.number) : path.basename(sourceRoot || graph.repository.root || 'Repository') });
@@ -149,7 +149,7 @@ export function buildOverlay({ ir, graph, html, map, facts = null, findings = []
     verification: run.verification || null,
     tasks: facts && findingsDocument ? buildTaskPayloads({ findings: findingsDocument, facts, review: run.review }) : {},
     overview: buildOverview({ findings: listed, graph, facts, unmapped: ir ? unmapped : [], ambiguousModules, run, diagram: Boolean(ir) }),
-    snippets: sourceRoot ? collectSnippets(findings, sourceRoot, components.concat(unmapped.filter((m) => listed.some((f) => (f.moduleIds || []).includes(m.id))), { fileList: [...(run.pullRequest?.changedFiles || []).map(file => ({ path: file.path })), ...(run.pullRequest?.impact?.records || []).flatMap(record => record.locations.map(item => ({ path: item.file }))), ...(pr?.componentDrift?.edges || []).flatMap(edge => [...edge.base, ...edge.head])] }), facts, findingsDocument?.externalEvidence, run.pullRequest) : {},
+    snippets: sourceRoot ? collectSnippets(findings, sourceRoot, components.concat(unmapped.filter((m) => listed.some((f) => (f.moduleIds || []).includes(m.id))), { fileList: [...(run.pullRequest?.changedFiles || []).map(file => ({ path: file.path })), ...(run.pullRequest?.impact?.records || []).flatMap(record => record.locations.map(item => ({ path: item.file }))), ...(pr?.componentDrift?.edges || []).flatMap(edge => [...edge.base, ...edge.head])] }), facts, findingsDocument?.externalEvidence, run.pullRequest, writeSnippet) : {},
   };
 
   payload.architectureBrief = architectureHandoff({ overview: payload.overview, repository: graph.repository, locale: run.locale || ir?.meta?.locale, diagram: Boolean(ir) });
@@ -373,7 +373,9 @@ function aggregate(edges, side, owner, owners) {
 // partial-init proof), captured by the extractor, so the
 // page can show the cited line with the whole file around it to scroll
 // through. Include listed component files as well as cited evidence files.
-function collectSnippets(findings, sourceRoot, components, facts, externalEvidence = [], pullRequest = null) {
+const INLINE_SOURCE_LIMIT = 8 * 1024 * 1024;
+
+function collectSnippets(findings, sourceRoot, components, facts, externalEvidence = [], pullRequest = null, writeSnippet = null) {
   const captured = new Map([...(pullRequest?.headSources || []), ...externalEvidence, ...(facts?.files || [])].filter(f => typeof f.sourceText === 'string').map(f => [f.path, f.sourceText]));
   const wanted = new Set(components.flatMap((c) => (c.fileList || []).map((f) => f.path)));
   for (const f of findings) {
@@ -385,6 +387,14 @@ function collectSnippets(findings, sourceRoot, components, facts, externalEviden
     if (f.subject && f.subject.file) wanted.add(f.subject.file);
     for (const location of f.external?.locations || []) if (location.file) wanted.add(location.file);
   }
+  const selected = new Map([...wanted].filter(file => captured.has(file)).map(file => [file, captured.get(file)]));
+  let size = 0;
+  for (const text of selected.values()) size += text.length;
+  const defer = writeSnippet && size > INLINE_SOURCE_LIMIT;
+  const previousPaths = new Map((pullRequest?.changedFiles || [])
+    .filter(file => file.status === 'renamed' && file.previousPath)
+    .map(file => [file.path, file.previousPath]));
+  const changes = sourceChanges(pullRequest?.sourceGitRoot || sourceRoot, facts?.repository, selected, previousPaths);
   const out = Object.create(null);
   for (const file of [...wanted].sort()) {
     let text = captured.get(file);
@@ -401,14 +411,12 @@ function collectSnippets(findings, sourceRoot, components, facts, externalEviden
     }
     const lines = text.split(/\r?\n/);
     if (lines.length && lines[lines.length - 1] === '') lines.pop();
-    out[file] = { total: lines.length, lines };
+    const snippet = { total: lines.length, lines, ...(changes.has(file) ? { changes: changes.get(file) } : {}) };
+    if (defer) {
+      const id = writeSnippet(snippet);
+      out[file] = { total: snippet.total, sourceId: id };
+    } else out[file] = snippet;
   }
-  const previousPaths = new Map((pullRequest?.changedFiles || [])
-    .filter(file => file.status === 'renamed' && file.previousPath)
-    .map(file => [file.path, file.previousPath]));
-  const changes = sourceChanges(pullRequest?.sourceGitRoot || sourceRoot, facts?.repository,
-    new Map([...wanted].filter(file => captured.has(file)).map(file => [file, captured.get(file)])), previousPaths);
-  for (const [file, change] of changes) if (out[file]) out[file].changes = change;
   return out;
 }
 
