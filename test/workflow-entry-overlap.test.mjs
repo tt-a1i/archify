@@ -145,6 +145,28 @@ test('a pinned check keeps an automatic skip on a clear bottom entry', () => {
   }
 });
 
+test('a left-side departure that still meets the entry reports the short overlap', () => {
+  const checkPoints = [[308, 129], [300, 129], [300, 166], [354, 166], [354, 217]];
+  const skipPoints = [[94, 145], [94, 172], [354, 172], [354, 145]];
+  for (const check of [{ fromSide: 'left', toSide: 'top' }, { fromSide: 'left' }]) {
+    for (const [profile, severity, ok] of [['standard', 'warning', true], ['showcase', 'error', false]]) {
+      const compiled = compileWorkflow({ workflow: workflow(check), qualityProfile: profile });
+      assert.equal(compiled.ok, ok, JSON.stringify(compiled.receipt?.diagnostics || compiled));
+      assert.deepEqual(edge(compiled, 'req2-svc2').points, checkPoints);
+      assert.deepEqual(edge(compiled, 'req0-req2').points, skipPoints);
+      const hits = compiled.receipt.diagnostics.filter((item) => item.code === 'composition/reversed-entry-overlap');
+      assert.equal(hits.length, 1, JSON.stringify(compiled.receipt.diagnostics));
+      assert.equal(hits[0].severity, severity);
+      assert.deepEqual([hits[0].subject.edge, hits[0].evidence.otherEdge].sort(), ['req0-req2', 'req2-svc2']);
+      assert.equal(hits[0].evidence.overlapLengthPx, 6);
+      assert.deepEqual(hits[0].evidence.from, [354, 166]);
+      assert.deepEqual(hits[0].evidence.to, [354, 172]);
+      assert.equal(hits[0].evidence.pinned, false);
+      assert.equal(compiled.receipt.diagnostics.some((item) => item.code === 'composition/ambiguous-corridor'), false);
+    }
+  }
+});
+
 test('an entry overlap of at least 8px stays on the corridor diagnostic', () => {
   const source = workflow({
     fromSide: 'right',
