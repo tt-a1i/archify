@@ -8,7 +8,7 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 ### Fixed
 
-- **Workflow reversed entry overlap (#1406).** The router counts a reversed run along another edge's entry shorter than 8px in the existing corridor cost, so a right-side check takes another level instead of riding that entry. A pinned overlap that remains reports `composition/reversed-entry-overlap` as an error. An unpinned skip may join a legal same-direction trunk.
+- **Workflow reversed entry overlap (#1406).** The router counts a reversed run along another edge's entry shorter than 8px in the existing corridor cost. A right-side check then takes another level. A pinned overlap that remains is an error. An unpinned overlap that remains is an error in showcase and a warning in standard. An unpinned skip may still join a legal same-direction trunk.
 
 ## [3.3.4] — 2026-12-01
 

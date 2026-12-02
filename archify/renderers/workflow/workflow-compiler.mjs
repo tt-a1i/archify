@@ -3114,8 +3114,7 @@ function validateWorkflow() {
         const left = routed[leftIndex].edge;
         const right = routed[rightIndex].edge;
         const pinned = isReadableControlledRoute(left) || isReadableControlledRoute(right);
-        if (!pinned) continue;
-        const severity = 'error';
+        const severity = (pinned || resolvedQualityProfile === 'showcase') ? 'error' : 'warning';
         const length = Math.round(hit.length * 10) / 10;
         const from = hit.start.map((value) => Math.round(value * 10) / 10);
         const to = hit.end.map((value) => Math.round(value * 10) / 10);
@@ -5227,12 +5226,12 @@ function readableAutomaticRoute(edge, from, to, primarySides, primaryPorts) {
 }
 
 function isReadableControlledRoute(edge) {
-  return workflow.schema_version === 2 && (
+  return Boolean(workflow.schema_version === 2 && (
     Array.isArray(edge.via)
     || edge.channelX !== undefined
     || edge.channelY !== undefined
     || (edge.route && edge.route !== 'auto')
-  );
+  ));
 }
 
 function readableControlledRoute(edge, from, to) {
