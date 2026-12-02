@@ -1547,6 +1547,7 @@ function compileWorkflowAttempt({
   qualityProfile,
   sourceEvidence,
   i18n,
+  svgRootAttrs: renderRootAttrs = svgRootAttrs,
   discoverFixes = true,
   layoutFeedback = {},
   widthOverrides,
@@ -5782,7 +5783,7 @@ function renderSvg() {
     ? ' data-reader-fit="width-first"'
     : '';
   const contract = workflow.schema_version === 2 ? ' data-layout-contract="readable-v2"' : '';
-  return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}"${readerFit}${contract} ${svgRootAttrs(workflow.meta, resolvedQualityProfile, i18n)} ${NODE_CARD_ATTR}>
+  return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}"${readerFit}${contract} ${renderRootAttrs(workflow.meta, resolvedQualityProfile, i18n)} ${NODE_CARD_ATTR}>
 ${svgAccessibleText(workflow.meta, 'workflow', i18n)}
 ${renderDefinitions(changeMarkerDefinitions(changeReview))}
 ${nodeCardStyle()}
@@ -6066,6 +6067,7 @@ function compileWithLayoutFeedback({
   qualityProfile,
   sourceEvidence,
   i18n,
+  svgRootAttrs,
   discoverFixes,
   widthOverrides,
   layoutFeedback: initialLayoutFeedback = {},
@@ -6078,6 +6080,7 @@ function compileWithLayoutFeedback({
         qualityProfile,
         sourceEvidence,
         i18n,
+        svgRootAttrs,
         discoverFixes,
         layoutFeedback,
         widthOverrides,
@@ -6146,10 +6149,11 @@ function compileWorkflowWithFeedback({
   qualityProfile,
   sourceEvidence,
   i18n,
+  svgRootAttrs,
   discoverFixes = true,
   layoutFeedback,
 } = {}) {
-  const options = { workflow, qualityProfile, sourceEvidence, i18n, discoverFixes, layoutFeedback };
+  const options = { workflow, qualityProfile, sourceEvidence, i18n, svgRootAttrs, discoverFixes, layoutFeedback };
   let result = compileWithLayoutFeedback(options);
   // Keep successful output and authored geometry exactly as before. Check the
   // original migration policy before cloning, since its Symbol is not JSON.
@@ -6263,7 +6267,7 @@ function addVerifiedPlacementRepair(result, options) {
   return result;
 }
 
-export function createWorkflowCompiler({ createDocumentI18n, useDiagnosticMessageIndex = false }) {
+export function createWorkflowCompiler({ createDocumentI18n, useDiagnosticMessageIndex = false, svgRootAttrs: renderRootAttrs = svgRootAttrs }) {
   return function compileWorkflow({ workflow, qualityProfile, sourceEvidence } = {}) {
     return withIsolatedDiagnosticRecording(() => {
       let documentI18n;
@@ -6273,7 +6277,7 @@ export function createWorkflowCompiler({ createDocumentI18n, useDiagnosticMessag
         translateMessage: (...args) => documentI18n.translateMessage(...args),
         get diagnostics() { return documentI18n?.diagnostics || []; },
       };
-      const options = { workflow, qualityProfile, sourceEvidence, i18n };
+      const options = { workflow, qualityProfile, sourceEvidence, i18n, svgRootAttrs: renderRootAttrs };
       const result = addVerifiedPlacementRepair(addVerifiedCrossingRepair(compileWorkflowWithFeedback(options), options), options);
       // Only the accepted result is public. Speculative candidate records are discarded.
       const diagnostics = [...(result.diagnostics || result.receipt.diagnostics || []), ...i18n.diagnostics];
