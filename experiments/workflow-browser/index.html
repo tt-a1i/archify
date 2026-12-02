@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src blob:; connect-src 'none'; object-src 'none'; base-uri 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Archify Workflow browser spike</title>
+</head>
+<body>
+  <h1>Workflow browser spike</h1>
+  <p>Offline data-only validation and SVG preview. Experimental API.</p>
+  <label for="source">Workflow JSON</label>
+  <textarea id="source" spellcheck="false"></textarea>
+  <p id="status" role="status"></p>
+  <pre id="diagnostics"></pre>
+  <img id="preview" alt="Compiled workflow preview">
+  <script type="module" src="/main.mjs"></script>
+</body>
+</html>

@@ -1,0 +1,106 @@
+{
+  "os": "win32 10.0.26300 x64",
+  "browser": "158.0.8127.90",
+  "offline": true,
+  "roundTrip": "valid → JSON syntax error → semantic error → valid",
+  "errors": [],
+  "requests": [],
+  "timings": [
+    {
+      "nodes": 3,
+      "edges": 2,
+      "lanes": 1,
+      "samples": [
+        {
+          "compileMs": 4,
+          "displayMs": 6.400000095367432,
+          "editMs": 164.10000014305115
+        },
+        {
+          "compileMs": 4,
+          "displayMs": 6.400000095367432,
+          "editMs": 159.29999995231628
+        },
+        {
+          "compileMs": 3.3999998569488525,
+          "displayMs": 6.700000047683716,
+          "editMs": 157
+        },
+        {
+          "compileMs": 3.4000000953674316,
+          "displayMs": 7.5,
+          "editMs": 158.20000004768372
+        },
+        {
+          "compileMs": 3.700000047683716,
+          "displayMs": 6.8999998569488525,
+          "editMs": 157.89999985694885
+        }
+      ]
+    },
+    {
+      "nodes": 20,
+      "edges": 16,
+      "lanes": 4,
+      "samples": [
+        {
+          "compileMs": 26.399999856948853,
+          "displayMs": 33.700000047683716,
+          "editMs": 185.20000004768372
+        },
+        {
+          "compileMs": 25.799999952316284,
+          "displayMs": 30.700000047683716,
+          "editMs": 181.70000004768372
+        },
+        {
+          "compileMs": 23,
+          "displayMs": 27.899999856948853,
+          "editMs": 178.70000004768372
+        },
+        {
+          "compileMs": 21.5,
+          "displayMs": 26.799999952316284,
+          "editMs": 177.09999990463257
+        },
+        {
+          "compileMs": 21.59999990463257,
+          "displayMs": 26.59999990463257,
+          "editMs": 177
+        }
+      ]
+    },
+    {
+      "nodes": 100,
+      "edges": 83,
+      "lanes": 17,
+      "samples": [
+        {
+          "compileMs": 122.70000004768372,
+          "displayMs": 136,
+          "editMs": 286.7000000476837
+        },
+        {
+          "compileMs": 127.20000004768372,
+          "displayMs": 138.90000009536743,
+          "editMs": 289.7999999523163
+        },
+        {
+          "compileMs": 136.30000019073486,
+          "displayMs": 147.60000014305115,
+          "editMs": 298.10000014305115
+        },
+        {
+          "compileMs": 112.79999995231628,
+          "displayMs": 124.20000004768372,
+          "editMs": 284.2999999523163
+        },
+        {
+          "compileMs": 112.5,
+          "displayMs": 126,
+          "editMs": 277.5
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+body { margin: 24px; color: #1e293b; background: #f8fafc; font: 16px system-ui, sans-serif; }
+textarea { display: block; box-sizing: border-box; width: 100%; height: 260px; margin: 12px 0; font: 13px monospace; }
+img { display: block; max-width: 100%; min-height: 180px; background: white; border: 1px solid #cbd5e1; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; }
