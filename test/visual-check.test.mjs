@@ -387,6 +387,24 @@ test('visual-check disables the Chrome sandbox only for root or an explicit envi
   assert.equal(root.includes('--no-sandbox'), true);
 });
 
+test('browser-check reports a restricted macOS launch before spawning desktop Chrome', async () => {
+  const app = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+  let launches = 0;
+  const result = await runBrowserCheck({
+    artifactPath: artifact('restricted-desktop-chrome.html'),
+    chromePath: app,
+    browserFactory: () => new ChromeVisualBrowser(app, {
+      platform: 'darwin',
+      env: { CODEX_SANDBOX: 'seatbelt' },
+      spawnImpl() { launches++; throw new Error('unexpected desktop launch'); },
+    }),
+  });
+  assert.equal(launches, 0);
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.receipt.ok, false);
+  assert.match(result.receipt.error, /approved.*outside/i);
+});
+
 test('Windows browser launch removes only the standalone inherited app-health layer', async () => {
   for (const [key, layer] of [
     ['__COMPAT_LAYER', 'DetectorsAppHealth'],

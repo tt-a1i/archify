@@ -519,6 +519,12 @@ The receipt binds the artifact SHA-256 and byte count, identifies
 `evidenceKind: "automated-browser"`, and reports
 `visualReview: "not-requested"`.
 
+In a macOS Codex Seatbelt session, Archify avoids automatically starting a
+desktop browser bundle. macOS application registration can abort before the
+DevTools handshake. Retry the browser operation with host approval, or use
+`ARCHIFY_CHROME` for a runtime known to work in that environment. A blocked
+launch leaves the browser gate failed until a real check succeeds.
+
 Horizontal overflow always fails. Normal document-level vertical scrolling is
 accepted only with a renderer-declared contract and measured readable text.
 Automatic canvases declare `data-reader-fit="intrinsic-height"` (height fitting)

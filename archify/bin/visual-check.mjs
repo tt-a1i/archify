@@ -1584,6 +1584,14 @@ export class ChromeVisualBrowser {
     startupTimeoutMs = CHROME_STARTUP_TIMEOUT_MS,
     shutdownTimeoutMs = 1500,
   } = {}) {
+    // Even in headless mode, a desktop Chromium app registers with macOS
+    // before its first DevTools reply. A restricted Codex launch can abort
+    // there and display a system crash dialog. Keep explicit runtimes usable.
+    if (platform === 'darwin' && env.CODEX_SANDBOX === 'seatbelt'
+      && !env.ARCHIFY_CHROME && /\.app\/Contents\/MacOS\//i.test(chromePath)) {
+      throw new Error('Archify did not launch a desktop browser in the macOS Codex sandbox. '
+        + 'Retry this browser operation in an approved session outside the command sandbox.');
+    }
     this.#profile = createOwnedTempDirectory('archify-visual-check-profile-');
     this.profileRoot = this.#profile.path;
     this.shutdownTimeoutMs = shutdownTimeoutMs;
