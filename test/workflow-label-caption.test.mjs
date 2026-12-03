@@ -76,6 +76,32 @@ test('an automatic label stays put when the open spot holds a pinned label', () 
   }
 });
 
+test('an automatic label stays put when another label occupies the open spot', () => {
+  const orderEdge = (workflow) => workflow.edges.find((edge) => edge.id === 'gateway-orders');
+  const nextEdge = (workflow) => workflow.edges.find((edge) => edge.id === 'orders-pricing');
+  for (const nextFirst of [false, true]) {
+    const workflow = structuredClone(labelOwnership);
+    const order = orderEdge(workflow);
+    const next = nextEdge(workflow);
+    order.fromSide = 'bottom';
+    order.toSide = 'left';
+    next.labelDy = -80;
+    const client = workflow.edges.find((edge) => edge.id === 'client-gateway');
+    workflow.edges = nextFirst ? [client, next, order] : [client, order, next];
+    for (const profile of ['showcase', 'standard']) {
+      const result = compileWorkflow({ workflow: structuredClone(workflow), qualityProfile: profile });
+      assert.equal(result.ok, true, `${profile} nextFirst=${nextFirst} ${JSON.stringify(result.diagnostics)}`);
+      const paintedOrder = result.receipt.labels.find((label) => label.label === 'order');
+      const paintedNext = result.receipt.labels.find((label) => label.label === 'next');
+      assert.equal(paintedOrder.x, 128, profile);
+      assert.equal(paintedOrder.y, 156, profile);
+      assert.deepEqual([paintedNext.x, paintedNext.y], [159, 153], profile);
+      const edge = result.receipt.edges.find((item) => item.id === 'gateway-orders');
+      assert.deepEqual(edge.points, [[224, 145], [224, 166], [32, 166], [32, 243], [48, 243]], profile);
+    }
+  }
+});
+
 test('gallery labels that already read on their own edge stay put', () => {
   const expected = [
     ['docs/gallery/sources/incident-response.workflow.json', 'page', { x: 154, y: 156, width: 30 }],
