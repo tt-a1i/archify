@@ -3176,6 +3176,11 @@ function validateWorkflow() {
     }
   }
 
+  for (const edge of workflow.edges) {
+    if (nodes.has(edge.from) && nodes.has(edge.to)) pathFor(edge);
+  }
+  settleLabelSlides();
+
   const labelRects = [];
   for (const [edgeIndex, edge] of workflow.edges.entries()) {
     const labelRect = labelRectFor(edge, edgeIndex);
@@ -4566,7 +4571,7 @@ function routeVia(
   }
 }
 
-function workflowEdgeLabelPoint(edge, points, slide = false) {
+function workflowEdgeLabelPoint(edge, points, slide = false, chosen = null) {
   if (workflow.schema_version === 1) {
     if (edge.labelAt || Number.isInteger(edge.labelSegment) || points.length !== 3) {
       return labelPoint(edge, points);
@@ -4672,6 +4677,19 @@ function workflowEdgeLabelPoint(edge, points, slide = false) {
       for (const item of obstacleGrid.query(rectToBounds(rect))) {
         if (item.kind !== 'label' || item.edge === edge) continue;
         if (rectsOverlap(rect, item.rect, -2)) return true;
+      }
+      if (chosen) {
+        for (const [other, otherPoint] of chosen) {
+          if (other === edge || !other.label || !otherPoint) continue;
+          const otherWidth = workflowLabelWidth(other.label, other);
+          const occupied = {
+            x: otherPoint[0] - otherWidth / 2,
+            y: otherPoint[1] - EDGE_LABEL_ASCENT,
+            width: otherWidth,
+            height: EDGE_LABEL_HEIGHT,
+          };
+          if (rectsOverlap(rect, occupied, -2)) return true;
+        }
       }
       return false;
     };
@@ -5431,13 +5449,31 @@ function pathFor(edge, automaticPlan = null) {
 // The label rectangle follows from the routed path, which is fixed once it is
 // cached; keying on that object means a re-routed edge gets a fresh rectangle.
 const LABEL_RECT_CACHE = new WeakMap();
+let settledSlides = null;
+
+function settleLabelSlides() {
+  const chosen = new Map();
+  for (const edge of workflow.edges) {
+    if (!edge.label || !nodes.has(edge.from) || !nodes.has(edge.to)) continue;
+    const routed = pathCache.get(edge);
+    if (!routed) continue;
+    chosen.set(edge, workflowEdgeLabelPoint(edge, routed.points, false));
+    LABEL_RECT_CACHE.delete(routed);
+  }
+  for (const edge of chosen.keys()) {
+    const routed = pathCache.get(edge);
+    chosen.set(edge, workflowEdgeLabelPoint(edge, routed.points, true, chosen));
+  }
+  settledSlides = chosen;
+}
 
 function labelRectFor(edge, relationIndex) {
   if (!edge.label || !nodes.has(edge.from) || !nodes.has(edge.to)) return null;
   const routed = pathFor(edge);
+  const settled = settledSlides?.get(edge);
   const cached = LABEL_RECT_CACHE.get(routed);
-  if (cached) return cached;
-  const [lx, ly] = workflowEdgeLabelPoint(edge, routed.points, true);
+  if (cached && (!settled || (cached.lx === settled[0] && cached.ly === settled[1]))) return cached;
+  const [lx, ly] = settled || workflowEdgeLabelPoint(edge, routed.points, false);
   const width = workflowLabelWidth(edge.label, edge);
   const rect = {
     relation: edge,
@@ -5802,7 +5838,8 @@ function renderEdgePath(edge, index) {
 function renderEdgeLabel(edge, index) {
   if (!edge.label) return '';
   const routed = pathFor(edge);
-  const [lx, ly] = workflowEdgeLabelPoint(edge, routed.points, true);
+  const settled = settledSlides?.get(edge);
+  const [lx, ly] = settled || workflowEdgeLabelPoint(edge, routed.points, false);
   const labelW = workflowLabelWidth(edge.label, edge);
   return `        <g data-detail="context" ${focusEdgeAttrs(edge.from, edge.to, edge.label, index, edge.id)}${changeEdgeAttrs(changeReview, edge)}>
           <rect x="${lx - labelW / 2}" y="${ly - EDGE_LABEL_ASCENT}" width="${labelW}" height="${EDGE_LABEL_HEIGHT}" rx="3" class="c-mask"/>
