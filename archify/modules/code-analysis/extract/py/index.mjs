@@ -24,7 +24,7 @@ export function countSources(root, config) {
 
 export function extract(root, config) {
   const targetVersion = config.python?.targetVersion ?? '3.14';
-  if (typeof targetVersion !== 'string' || !/^3\.(?:[8-9]|1[0-4])$/.test(targetVersion)) fail('extract/python-target-version', 'python.targetVersion must be a supported Python version from 3.8 through 3.14.', {
+  if (typeof targetVersion !== 'string' || !/^3\.(?:[8-9]|1[0-5])$/.test(targetVersion)) fail('extract/python-target-version', 'python.targetVersion must be a supported Python version from 3.8 through 3.15.', {
     subject: { setting: 'python.targetVersion' }, evidence: { value: targetVersion }, supportedFixes: ['choose a string such as "3.12" or "3.14"'],
   });
   const absRoot = path.resolve(root);

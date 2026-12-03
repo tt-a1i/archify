@@ -175,7 +175,7 @@ The adapter reuses its TypeScript Program and traversal for import edges, functi
 The Python adapter now runs entirely in Node. `extract/py/upstream` contains the
 required MIT-licensed tokenizer, parser, source positions and parser diagnostics
 from Pyright 1.1.414. Its exact commit, original file hashes and modifications
-are recorded in `UPSTREAM.json`. `syntax.ts` selects Python 3.8–3.14 syntax
+are recorded in `UPSTREAM.json`. `syntax.ts` selects Python 3.8–3.15 syntax
 independently of the host Python installation; the default is 3.14.
 
 ### Syntax, binding and source declarations

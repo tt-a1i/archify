@@ -13032,7 +13032,7 @@ function validateStringVersion(node, lines, sink) {
 
 // extract/py/syntax.ts
 function parsePython(text, targetVersion = "3.14") {
-  if (!/^3\.(?:[8-9]|1[0-4])$/.test(targetVersion)) throw new Error(`Unsupported target Python version: ${targetVersion}`);
+  if (!/^3\.(?:[8-9]|1[0-5])$/.test(targetVersion)) throw new Error(`Unsupported target Python version: ${targetVersion}`);
   const options = new ParseOptions();
   options.pythonVersion = PythonVersion.create(...targetVersion.split(".").map(Number));
   const sink = new DiagnosticSink();
@@ -13574,6 +13574,8 @@ function collectImports(tree, context, bindings) {
       many([first.d.targetExpr, ...d.forIfNodes.slice(1), d.expr], { ...flags, conditional: true, ...d.isGenerator ? { lazy: true } : {} });
       return;
     }
+    if ((node.nodeType === 23 /* Import */ || node.nodeType === 25 /* ImportFrom */) && /^lazy\b/.test(context.text.slice(node.start, node.start + 5)))
+      flags = { ...flags, lazy: true };
     if (node.nodeType === 23 /* Import */) {
       for (const item of d.list) emit(node, flags, { kind: "static", level: 0, module: moduleName(item.d.module), names: ["*"] });
       return;

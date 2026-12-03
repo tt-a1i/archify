@@ -10,7 +10,7 @@ list calls and locate unique source declarations.
 
 No Python executable or Python packages are required for extraction. Neither the
 host interpreter version nor `BAUIFY_PYTHON` selects syntax. The default target is
-Python **3.14**. Select an older grammar in the existing analysis config:
+Python **3.14**. Select a different grammar in the existing analysis config:
 
 ```json
 {
@@ -18,7 +18,7 @@ Python **3.14**. Select an older grammar in the existing analysis config:
 }
 ```
 
-Supported targets are strings from `3.8` through `3.14`. Unsupported targets fail
+Supported targets are strings from `3.8` through `3.15`. Unsupported targets fail
 explicitly rather than being silently clamped. This setting controls syntax
 checks; it does not select an installed environment, load dependencies, interpret
 `pyproject.toml`, supply version-specific standard-library types or establish
@@ -26,8 +26,19 @@ complete Python compilation/type-checking validity.
 
 The syntax matrix covers assignment expressions (3.8), parenthesized `with`
 (3.9), `match` (3.10), `except*` (3.11), PEP 695 classes/aliases and PEP 701 quote
-reuse (3.12), type-parameter defaults (3.13), and template strings/multiple bare
-exception types (3.14). All ten cases are checked against all seven targets.
+reuse (3.12), type-parameter defaults (3.13), template strings/multiple bare
+exception types (3.14), and PEP 810 `lazy import`/`lazy from` statements (3.15).
+All twelve cases are checked against all eight targets. The 3.15 target uses the
+same Pyright 1.1.414 parser, which gates only lazy imports at 3.15; other
+3.15 grammar such as PEP 798 comprehension unpacking is not recognized. With the
+3.15 target, a lazy import is recorded with `lazy: true`, like a function-body
+import, so a cycle that closes only through lazy imports is reported as deferred.
+This is lexical evidence: a lazy name first used at module scope still loads its
+module during import, and that cycle is also reported as deferred. Like other
+`lazy` imports, these edges are not counted by architecture drift.
+Pyright reports a lazy wildcard import as a file-local parse error; it does not
+reject other PEP 810 restrictions, such as lazy imports inside functions, `try`
+blocks or `lazy from __future__`, which are then recorded as deferred edges.
 The pre-3.12 f-string quote/backslash checks come from the necessary portion of
 Pyright's checker; merely copying its parser would omit those checks.
 
