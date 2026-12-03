@@ -4656,6 +4656,25 @@ function workflowEdgeLabelPoint(edge, points, slide = false) {
       return [...nodes.values()].some((node) => node.id !== edge.from && node.id !== edge.to
         && overlapX(rect, node) > 0 && verticalGap(rect, node) <= 8);
     };
+    const coversPlacedLabel = (lx, ly) => {
+      const rect = rectAt(lx, ly);
+      for (const other of workflow.edges) {
+        if (other === edge || !other.label || !Array.isArray(other.labelAt)) continue;
+        const otherWidth = workflowLabelWidth(other.label, other);
+        const pinned = {
+          x: other.labelAt[0] - otherWidth / 2,
+          y: other.labelAt[1] - EDGE_LABEL_ASCENT,
+          width: otherWidth,
+          height: EDGE_LABEL_HEIGHT,
+        };
+        if (rectsOverlap(rect, pinned, -2)) return true;
+      }
+      for (const item of obstacleGrid.query(rectToBounds(rect))) {
+        if (item.kind !== 'label' || item.edge === edge) continue;
+        if (rectsOverlap(rect, item.rect, -2)) return true;
+      }
+      return false;
+    };
     if (edge.labelDx !== undefined || edge.labelDy !== undefined || !tucked(point[0], point[1])) return point;
     const [start, end] = [points[segmentIndex], points[segmentIndex + 1]];
     const low = Math.min(start[0], end[0]);
@@ -4667,7 +4686,7 @@ function workflowEdgeLabelPoint(edge, points, slide = false) {
       candidates.push(node.x - pad - width / 2, node.x + node.width + pad + width / 2);
     }
     const open = candidates.filter((x) => x >= low && x <= high
-      && !tucked(x, point[1]) && clearOfNodes([x, point[1]]));
+      && !tucked(x, point[1]) && clearOfNodes([x, point[1]]) && !coversPlacedLabel(x, point[1]));
     if (!open.length) return point;
     open.sort((left, right) => Math.abs(left - point[0]) - Math.abs(right - point[0]) || left - right);
     return [open[0], point[1]];
@@ -5350,7 +5369,15 @@ function registerRouted(edge, routed) {
   const index = edgeIndexByEdge.get(edge);
   const label = index === undefined ? null : labelRectFor(edge, index);
   if (label) {
-    obstacleGrid.insert(rectToBounds(label), { kind: 'label', edge, rect: label, sequence });
+    const [ux, uy] = workflowEdgeLabelPoint(edge, routed.points);
+    const routingRect = {
+      ...label,
+      x: ux - label.width / 2,
+      y: uy - EDGE_LABEL_ASCENT,
+      lx: ux,
+      ly: uy,
+    };
+    obstacleGrid.insert(rectToBounds(routingRect), { kind: 'label', edge, rect: routingRect, sequence });
     rightmostRoutedEdge = Math.max(rightmostRoutedEdge, label.x + label.width);
   }
   return routed;
