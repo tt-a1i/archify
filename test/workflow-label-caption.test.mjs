@@ -56,6 +56,26 @@ test('an automatic label slides along its edge until it clears an unrelated node
   assert.deepEqual(next, { edge: 'orders-pricing', label: 'next', x: 159, y: 233, width: 30, height: 14 });
 });
 
+test('an automatic label stays put when the open spot holds a pinned label', () => {
+  const workflow = structuredClone(labelOwnership);
+  workflow.edges[0].label = 'go';
+  workflow.edges[0].labelAt = [165, 156];
+  workflow.edges[1].fromSide = 'bottom';
+  workflow.edges[1].toSide = 'left';
+  workflow.edges[1].via = [[224, 166], [32, 166], [32, 243]];
+  for (const profile of ['showcase', 'standard']) {
+    const result = compileWorkflow({ workflow: structuredClone(workflow), qualityProfile: profile });
+    assert.equal(result.ok, true, `${profile} ${JSON.stringify(result.diagnostics)}`);
+    const order = result.receipt.labels.find((label) => label.label === 'order');
+    const go = result.receipt.labels.find((label) => label.label === 'go');
+    assert.equal(order.x, 128, profile);
+    assert.equal(order.y, 156, profile);
+    assert.deepEqual([go.x, go.y], [165, 156], profile);
+    const edge = result.receipt.edges.find((item) => item.id === 'gateway-orders');
+    assert.deepEqual(edge.points, [[224, 145], [224, 166], [32, 166], [32, 243], [48, 243]], profile);
+  }
+});
+
 test('gallery labels that already read on their own edge stay put', () => {
   const expected = [
     ['docs/gallery/sources/incident-response.workflow.json', 'page', { x: 154, y: 156, width: 30 }],
