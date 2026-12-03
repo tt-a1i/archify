@@ -214,6 +214,22 @@ test('Intent Trace preserves input handoffs, transient geometry and cleanup', {
     assert.equal((await snapshot('hover-mask-opaque')).active, null);
   });
 
+  await t.test('Classic hover dimming fades node opacity alongside the lift', async () => {
+    await load('workflow', { theme: 'light' });
+    await click('#btn-preset');
+    await click('[data-preset-value="classic"]');
+    await run(`Archify.motionGovernor.setMode('live')`);
+    const transition = await run(`(()=>({
+      preset:document.documentElement.dataset.preset,
+      properties:getComputedStyle(document.querySelector('.diagram-container svg [data-node-id="final"]')).transitionProperty,
+    }))()`);
+    assert.equal(transition.preset, 'classic');
+    for (const property of ['opacity', 'fill-opacity', 'stroke-opacity', 'filter', 'transform']) {
+      assert.ok(transition.properties.split(', ').includes(property),
+        `Classic node transition must include ${property}: ${transition.properties}`);
+    }
+  });
+
   await t.test('controlled timers preserve repeated-show, retained-input and input-filter semantics', async () => {
     await load();
     const result = await run(`intentTimerFixture(({node,over,out,queue,delays,fire})=>{
