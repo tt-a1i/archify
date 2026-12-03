@@ -82,7 +82,9 @@ Archify로 한 페이지로 답해 줘: API P99가 80 ms에서 600 ms로 올랐�
 평균은 거의 그대로야. 원인은 무엇이고 어떻게 조사해야 해?
 ```
 
-기본적으로 복잡한 흐름, 문제 진단 결과, 선택지 비교, 테스트 보고서 같은 답에서는 요청하지 않아도 에이전트가 페이지를 만듭니다. 답장에는 채팅에서 바로 읽을 수 있는 짧은 결론이 남고, 마지막 줄은 "테스트 보고서 열기" 같은 페이지 링크입니다. 짧은 답, 텍스트만 원하는 요청, 생성에 실패한 페이지에는 페이지도 링크도 붙지 않습니다. 요청할 때만 페이지를 만들게 하려면 에이전트에게 그렇게 말하거나 전역 규칙 파일(`~/.codex/AGENTS.md`, `~/.claude/CLAUDE.md` 등)에 `[archify explainer: on-demand]`를 추가하세요. `[archify explainer: always-on]`은 결론이 있는 모든 답에 간결한 페이지를 붙이며, 이 줄을 지우면 기본 동작으로 돌아갑니다.
+기본값인 `offer` 모드에서는 먼저 채팅으로 답합니다. 복잡한 절차, 문제 진단 결과, 선택지 비교, 테스트 보고서 등은 한 페이지로 정리하자고 제안할 수 있으며, 제안은 대화당 한 번만 합니다. “한 페이지로 정리해 줘”라고 요청하면 바로 만들어 줍니다.
+
+모드를 바꾸려면 에이전트에게 말하거나 전역 규칙 파일(`~/.codex/AGENTS.md`, `~/.claude/CLAUDE.md` 등)에 한 줄을 추가하세요. `[archify explainer: on-demand]`는 제안을 끄고 요청할 때만 페이지를 만듭니다. `[archify explainer: proactive]`는 조건에 맞는 복잡한 답변을 자동으로 페이지로 만들고, `[archify explainer: always-on]`은 조건에 맞고 결론이 있는 답변마다 짧은 페이지를 붙입니다. 설정 줄을 지우면 `offer`로 돌아갑니다.
 
 라이브 예시: [처음 HTTPS 접속(영어)](https://archify.si/cases/explainer/tls-first-visit.html) · [P99 지연(중국어)](https://archify.si/cases/explainer/p99-tail-latency.html) · [저장소에서 읽은 Archify finalize(중국어)](https://archify.si/cases/explainer/finalize-delivery.html) · [첫 임대 체크리스트(중국어)](https://archify.si/cases/explainer/first-rental.html)
 
@@ -124,7 +126,7 @@ Use archify to add a guided story to this diagram and export it as a video.
 
 ## 빠른 시작
 
-**현재 개발 버전:** `v3.3.4-dev.1`. [변경 이력](CHANGELOG.md#unreleased)을 확인하세요.
+**현재 개발 버전:** `v3.3.5-dev.1`. [변경 이력](CHANGELOG.md#unreleased)을 확인하세요.
 
 ### 1. 설치
 
