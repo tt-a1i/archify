@@ -405,6 +405,26 @@ test('browser-check reports a restricted macOS launch before spawning desktop Ch
   assert.match(result.receipt.error, /approved.*outside/i);
 });
 
+test('macOS Seatbelt refuses a PATH symlink into an Edge app bundle before spawn', {
+  skip: process.platform === 'win32',
+}, () => {
+  const app = path.join(tmp, 'Edge.app', 'Contents', 'MacOS', 'Edge');
+  fs.mkdirSync(path.dirname(app), { recursive: true });
+  fs.writeFileSync(app, '', { mode: 0o755 });
+  const link = path.join(tmp, 'microsoft-edge');
+  fs.symlinkSync(app, link);
+  const env = { PATH: tmp, CODEX_SANDBOX: 'seatbelt' };
+  const chrome = findChrome({
+    env, platform: 'darwin',
+    // Exclude browsers installed on the host; only the fixture is discoverable.
+    resolveExecutable: (file) => file === link && fs.existsSync(file) ? file : null,
+  });
+  assert.equal(chrome, link);
+  assert.throws(() => new ChromeVisualBrowser(chrome, {
+    env, platform: 'darwin', spawnImpl: () => assert.fail('unexpected desktop launch'),
+  }), /approved.*outside/i);
+});
+
 test('Windows browser launch removes only the standalone inherited app-health layer', async () => {
   for (const [key, layer] of [
     ['__COMPAT_LAYER', 'DetectorsAppHealth'],

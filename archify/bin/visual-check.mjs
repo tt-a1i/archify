@@ -1574,6 +1574,17 @@ function browserEnvironment(env, platform) {
       && /^\s*DetectorsAppHealth\s*$/i.test(String(value)))));
 }
 
+function isMacAppExecutable(file) {
+  const bundle = /\.app\/Contents\/MacOS\//i;
+  if (bundle.test(file)) return true;
+  try {
+    return bundle.test(fs.realpathSync.native(file));
+  } catch (error) {
+    if (error.code === 'ENOENT') return false; // Preserve the existing missing-executable launch diagnostic.
+    throw error;
+  }
+}
+
 export class ChromeVisualBrowser {
   #profile;
   constructor(chromePath, {
@@ -1588,7 +1599,7 @@ export class ChromeVisualBrowser {
     // before its first DevTools reply. A restricted Codex launch can abort
     // there and display a system crash dialog. Keep explicit runtimes usable.
     if (platform === 'darwin' && env.CODEX_SANDBOX === 'seatbelt'
-      && !env.ARCHIFY_CHROME && /\.app\/Contents\/MacOS\//i.test(chromePath)) {
+      && !env.ARCHIFY_CHROME && isMacAppExecutable(chromePath)) {
       throw new Error('Archify did not launch a desktop browser in the macOS Codex sandbox. '
         + 'Retry this browser operation in an approved session outside the command sandbox.');
     }
