@@ -4566,7 +4566,7 @@ function routeVia(
   }
 }
 
-function workflowEdgeLabelPoint(edge, points) {
+function workflowEdgeLabelPoint(edge, points, slide = false) {
   if (workflow.schema_version === 1) {
     if (edge.labelAt || Number.isInteger(edge.labelSegment) || points.length !== 3) {
       return labelPoint(edge, points);
@@ -4638,8 +4638,43 @@ function workflowEdgeLabelPoint(edge, points) {
       && ly - EDGE_LABEL_ASCENT + EDGE_LABEL_HEIGHT <= top + laneHeight(index) - 4;
   });
   const preferred = pointOn(segments[0]?.index ?? 0);
-  if (!edge.label || !segments[0]?.horizontal || segments[0].length >= width + 8
-      || clearOfNodes(preferred)) return preferred;
+  const slideOffUnrelatedNode = (point, segmentIndex) => {
+    const rectAt = (lx, ly) => ({
+      x: lx - width / 2,
+      y: ly - EDGE_LABEL_ASCENT,
+      width,
+      height: EDGE_LABEL_HEIGHT,
+    });
+    const verticalGap = (rect, node) => {
+      if (rect.y >= node.y + node.height) return rect.y - (node.y + node.height);
+      if (node.y >= rect.y + rect.height) return node.y - (rect.y + rect.height);
+      return 0;
+    };
+    const overlapX = (rect, node) => Math.min(rect.x + rect.width, node.x + node.width) - Math.max(rect.x, node.x);
+    const tucked = (lx, ly) => {
+      const rect = rectAt(lx, ly);
+      return [...nodes.values()].some((node) => node.id !== edge.from && node.id !== edge.to
+        && overlapX(rect, node) > 0 && verticalGap(rect, node) <= 8);
+    };
+    if (edge.labelDx !== undefined || edge.labelDy !== undefined || !tucked(point[0], point[1])) return point;
+    const [start, end] = [points[segmentIndex], points[segmentIndex + 1]];
+    const low = Math.min(start[0], end[0]);
+    const high = Math.max(start[0], end[0]);
+    const pad = 2;
+    const candidates = [];
+    for (const node of nodes.values()) {
+      if (node.id === edge.from || node.id === edge.to) continue;
+      candidates.push(node.x - pad - width / 2, node.x + node.width + pad + width / 2);
+    }
+    const open = candidates.filter((x) => x >= low && x <= high
+      && !tucked(x, point[1]) && clearOfNodes([x, point[1]]));
+    if (!open.length) return point;
+    open.sort((left, right) => Math.abs(left - point[0]) - Math.abs(right - point[0]) || left - right);
+    return [open[0], point[1]];
+  };
+  if (!edge.label || !segments[0]?.horizontal) return preferred;
+  if (segments[0].length >= width + 8) return slide ? slideOffUnrelatedNode(preferred, segments[0].index) : preferred;
+  if (clearOfNodes(preferred)) return preferred;
   for (const segment of segments.slice(1)) {
     if (segment.length < 28) continue;
     const point = pointOn(segment.index);
@@ -5375,7 +5410,7 @@ function labelRectFor(edge, relationIndex) {
   const routed = pathFor(edge);
   const cached = LABEL_RECT_CACHE.get(routed);
   if (cached) return cached;
-  const [lx, ly] = workflowEdgeLabelPoint(edge, routed.points);
+  const [lx, ly] = workflowEdgeLabelPoint(edge, routed.points, true);
   const width = workflowLabelWidth(edge.label, edge);
   const rect = {
     relation: edge,
@@ -5740,7 +5775,7 @@ function renderEdgePath(edge, index) {
 function renderEdgeLabel(edge, index) {
   if (!edge.label) return '';
   const routed = pathFor(edge);
-  const [lx, ly] = workflowEdgeLabelPoint(edge, routed.points);
+  const [lx, ly] = workflowEdgeLabelPoint(edge, routed.points, true);
   const labelW = workflowLabelWidth(edge.label, edge);
   return `        <g data-detail="context" ${focusEdgeAttrs(edge.from, edge.to, edge.label, index, edge.id)}${changeEdgeAttrs(changeReview, edge)}>
           <rect x="${lx - labelW / 2}" y="${ly - EDGE_LABEL_ASCENT}" width="${labelW}" height="${EDGE_LABEL_HEIGHT}" rx="3" class="c-mask"/>

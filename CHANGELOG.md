@@ -8,6 +8,10 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 > Development identity: `v3.3.5-dev.1`. Not a stable release.
 
+### Fixed
+
+- **Workflow label clearance (#1406).** An automatic edge label that sits against a node other than its own ends slides along that same edge to a clear spot when the run leaves room. Routes and labels with `labelAt`, `labelSegment`, `labelDx`, or `labelDy` stay unchanged.
+
 ## [3.3.4] — 2026-12-01
 
 ### Changed
