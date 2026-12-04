@@ -87,6 +87,35 @@ function scratch() {
   return createScratchDirectory(path.join(os.tmpdir(), 'archify-pr-pack-'));
 }
 
+test('pr build preserves long Story captions on multiple lines in both SVG themes', () => {
+  const english = 'The checkout service records each accepted order in the append-only ledger before returning a receipt. The same entry carries the reference that downstream applications use to reconcile the payment and look up its final status.';
+  const cjk = '注文を確定して台帳に記録します。'.repeat(15);
+  const dir = scratch();
+  const file = writePack(dir, { manifest: manifest({ story: {
+    duration: 12,
+    stages: [{ view: 'topology' }],
+    steps: [
+      { at: 0, title: 'Record the order', body: english },
+      { at: 6, title: '注文を記録', body: cjk },
+    ],
+  } }) });
+  const build = run(['pr', 'build', file, '--out-dir', path.join(dir, 'out'), '--json']);
+  assert.equal(build.status, 0, build.stdout + build.stderr);
+  const receipt = JSON.parse(build.stdout);
+  for (const svgPath of Object.values(receipt.story.svgs)) {
+    const svg = fs.readFileSync(svgPath, 'utf8');
+    parseXml(svg);
+    const captions = [...svg.matchAll(/<text[^>]*class="caption-body"[^>]*>([\s\S]*?)<\/text>/gu)];
+    assert.equal(captions.length, 2);
+    for (const [index, body] of [english, cjk].entries()) {
+      const lines = [...captions[index][1].matchAll(/<tspan[^>]*\by="([\d.]+)"[^>]*>([^<]*)<\/tspan>/gu)];
+      assert.ok(lines.length > 1, 'long caption needs more than one line');
+      assert.equal(lines.map(([, , content]) => content).join(''), body);
+      assert.ok(lines.every(([, y]) => Number(y) <= 104), 'caption baselines stay within the caption band');
+    }
+  }
+});
+
 test('pr build renders offline HTML, Camo-safe dual-theme SVGs, an anchored Markdown draft and a receipt', () => {
   const dir = scratch();
   const file = writePack(dir);

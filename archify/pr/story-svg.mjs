@@ -4,6 +4,7 @@ import { runGit } from '../renderers/shared/repository-evidence.mjs';
 import { layoutReportFromSvg } from '../renderers/shared/layout-report.mjs';
 import { softwareNotices } from '../renderers/shared/software-notices.mjs';
 import { assertCamoSafeSvg, loadViewerStyles, parseStylesheet, resolveThemeVariables } from '../renderers/shared/svg-bake.mjs';
+import { textUnits as captionTextUnits } from '../renderers/shared/utils.mjs';
 import { failPrPack } from './errors.mjs';
 import { assertNoRiskVerdict } from './markdown.mjs';
 
@@ -18,6 +19,8 @@ const CODE_X = 530;
 const CODE_Y = 144;
 const CODE_DIVIDER_X = 506;
 const CODE_WIDTH = 396;
+const CAPTION_BODY_X = 44;
+const CAPTION_BODY_WIDTH = CANVAS_WIDTH - CAPTION_BODY_X - 30;
 const CODE_FONT_FAMILY = "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Noto Sans Mono CJK SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', monospace";
 const STORY_FONT_FALLBACK = `'JetBrains Mono', system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif`;
 
@@ -43,6 +46,39 @@ function fitFontSize(text, maxWidth, preferred, minimum) {
   const units = Math.max(1, textUnits(text));
   const raw = maxWidth / units;
   return Math.max(minimum, Math.min(preferred, Math.floor(raw * 10) / 10));
+}
+
+const captionGraphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+function captionBodyMarkup(body, color) {
+  const text = body.trim().replace(/\s+/gu, ' ');
+  // Leave room for font fallback, including full-width and emoji glyphs.
+  const width = (line, font) => captionTextUnits(line) * font * 0.625;
+  const font = Math.max(11.5, Math.min(14.5, Math.floor(10 * CAPTION_BODY_WIDTH / width(text, 1)) / 10));
+  const segments = Array.from(captionGraphemes.segment(text), ({ segment }) => segment);
+  const wrap = (breakAtSpaces) => {
+    const lines = [];
+    let start = 0;
+    let space = 0;
+    for (let end = 0; end < segments.length; end += 1) {
+      if (end > start && width(segments.slice(start, end + 1).join(''), font) > CAPTION_BODY_WIDTH) {
+        // Avoid moving a long unbroken word to a mostly empty next line.
+        const cut = breakAtSpaces && space > (start + end) / 2 ? space : end;
+        lines.push(segments.slice(start, cut).join(''));
+        start = cut;
+      }
+      if (segments[end] === ' ') space = end + 1;
+    }
+    lines.push(segments.slice(start).join(''));
+    return lines;
+  };
+  const wrapped = wrap(true);
+  const lines = wrapped.length <= 4 ? wrapped : wrap(false);
+  const y = Math.min(79, CAPTION_BAND_BOTTOM - 4 - (lines.length - 1) * 12);
+  const content = lines.length === 1 ? escapeXml(lines[0]) : lines.map((line, index) =>
+    `<tspan x="${CAPTION_BODY_X}" y="${y + index * 12}">${escapeXml(line)}</tspan>`,
+  ).join('');
+  return `<text x="${CAPTION_BODY_X}" y="${y}" font-size="${font}" fill="${color}" class="caption-body" style="font-family:${CODE_FONT_FAMILY}">${content}</text>`;
 }
 
 function parseAttributes(tag) {
@@ -1422,12 +1458,10 @@ export function compilePrStorySvg({ story, pack, bakedViews, theme, preset = 'cl
     const nextStepAt = index + 1 < totalSteps ? resolvedSteps[index + 1].at : duration;
     const end = index + 1 < totalSteps ? Math.max(step.at + 0.5, nextStepAt - 0.55) : duration;
     const headlineFont = fitFontSize(step.title, headlineBudget, 20, 14);
-    const bodyFont = fitFontSize(step.body, 886, 14.5, 11.5);
-
     let inner = `<line x1="30" x2="30" y1="29" y2="96" stroke="${barColor}" stroke-width="2"/>`;
     inner += `<g transform="translate(44 35)" fill="${palette.muted}"><path d="${PR_ICON_PATH}"/></g>`;
     inner += `<text x="70" y="49" font-size="${headlineFont}" fill="${tone}" font-weight="650" class="caption-title">${escapeXml(step.title)}</text>`;
-    inner += `<text x="44" y="79" font-size="${bodyFont}" fill="${palette.muted}" class="caption-body">${escapeXml(step.body)}</text>`;
+    inner += captionBodyMarkup(step.body, palette.muted);
     for (let p = 0; p < totalSteps; p += 1) {
       const px = pillStartX + p * pillPitch + (p > index ? activeExtra : 0);
       if (p === index) {
