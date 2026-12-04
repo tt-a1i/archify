@@ -5,6 +5,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseExplainer } from './parse.mjs';
+import { validateExplainer } from './validate.mjs';
 import { computeExplainerRevision } from './revision.mjs';
 import { unpackPageBundle } from './page-bundle.mjs';
 
@@ -94,18 +95,29 @@ export function checkExplainerHtml(html, { file = '<html>', checkNative = true }
   let bundle=payload('archify-explainer-prepared');
   try { bundle=unpackPageBundle(bundle); } catch { issue('native-hash','A compressed native diagram payload cannot be inflated.','Re-render the native diagram and freeze its original HTML bytes.'); bundle=null; }
   const document=bundle?.document;
-  const source=bundle ? {text:bundle.sourceText} : null;
+  const draftOmitted=bundle?.draftOmitted===true;
   const manifest=payload('explainer-manifest');
   const children=bundle?.preparedDiagrams?.diagrams;
   if (bundle && (bundle.kind!=='archify-explainer-prepared' || bundle.schemaVersion!==1 || hash(JSON.stringify({...bundle,digest:undefined}))!==bundle.digest)) issue('bundle-hash','The canonical prepared bundle does not match its digest.','Re-prepare and render the original draft with immutable resources.');
-  if (bundle && typeof bundle.sourceText==='string') {
+  if (draftOmitted) {
+    if (['sourceText','sourceMap','sourcePath','inputPath'].some(key=>Object.hasOwn(bundle,key))) {
+      issue('draft-leak','A shared page contains private draft fields.','Regenerate the page from the local draft.');
+    }
+    const identity=bundle.source;
+    if (!/^[0-9a-f]{64}$/.test(identity?.sha256 || '') || !Number.isSafeInteger(identity?.bytes) || identity.bytes<0 || identity.sha256!==manifest?.sourceSha256) {
+      issue('source-hash','The draft fingerprint is invalid or inconsistent.','Regenerate the page from the local draft.');
+    }
+    if (!document || !validateExplainer(document,{writingMode:'off'}).ok) {
+      issue('canonical-document','The shared document is invalid.','Regenerate the page from the local draft.');
+    }
+  } else if (bundle && typeof bundle.sourceText==='string') {
     const parsed=parseExplainer(bundle.sourceText,{inputPath:bundle.sourcePath,output:document?.meta?.output});
     if (!parsed.document || parsed.diagnostics.some(d=>d.severity!=='warning') || JSON.stringify(parsed.document)!==JSON.stringify(document)) issue('source-document-binding','The canonical document differs from its embedded authored draft.','Re-parse the embedded draft and render its normalized document.');
     if (bundle.source?.sha256!==hash(bundle.sourceText) || bundle.source?.bytes!==Buffer.byteLength(bundle.sourceText)) issue('bundle-source-hash','The prepared source bytes do not match their identity.','Freeze the exact original UTF-8 draft bytes.');
   }
-  if (document && manifest && source) {
+  if (document && manifest && bundle) {
     if (document.diagram_type!=='explainer' || document.schema_version!==1 || !Array.isArray(document.panels) || !Array.isArray(document.sources)) issue('canonical-document','The canonical explainer envelope is invalid.','Use schema_version:1, diagram_type:"explainer", panels:[] and sources:[].');
-    if (typeof source.text!=='string' || hash(source.text || '')!==manifest.sourceSha256) issue('source-hash','The embedded source does not match its immutable source hash.','Re-render the original draft and retain its exact SHA-256 source hash.');
+    if (!draftOmitted && (typeof bundle.sourceText!=='string' || hash(bundle.sourceText || '')!==manifest.sourceSha256)) issue('source-hash','The embedded source does not match its immutable source hash.','Re-render the original draft and retain its exact SHA-256 source hash.');
     try {
       if (manifest.revision!==computeExplainerRevision(bundle)) issue('content-revision','The content revision does not bind the draft and frozen resources.','Recompute the revision from the canonical draft, source locations, child diagrams and contained assets.');
     } catch {issue('content-revision','The content revision cannot be computed from invalid frozen resources.','Re-prepare the original draft and every declared resource.');}
@@ -119,20 +131,51 @@ export function checkExplainerHtml(html, { file = '<html>', checkNative = true }
   add('explainer_payload_identity',before);
   before=diagnostics.length;
   const dependencies=bundle?.dependencies;
-  if (manifest?.dependencies && JSON.stringify(manifest.dependencies)!==JSON.stringify((dependencies || []).map(({contentBase64,...entry})=>entry))) issue('manifest-dependencies','The compact manifest disagrees with the canonical dependency identities.','Generate dependency metadata from the canonical prepared bundle.');
+  if (manifest?.dependencies && JSON.stringify(manifest.dependencies)!==JSON.stringify((dependencies || []).map(({contentBase64,sourceSha256,sourceBytes,...entry})=>entry))) issue('manifest-dependencies','The compact manifest disagrees with the canonical dependency identities.','Generate dependency metadata from the canonical prepared bundle.');
   if (!Array.isArray(dependencies)) issue('dependency-manifest','The frozen dependency manifest is missing.','Store dependencies:[] even when no external resources are used.');
   const depIds=new Set();
   for (const dep of dependencies || []) {
     const key=`${dep.kind}:${dep.id}`;
     if (depIds.has(key)) issue('dependency-duplicate',`Duplicate dependency: ${key}.`,'Freeze each resource once.');
     depIds.add(key);
-    const frozen=typeof dep.contentBase64==='string' ? Buffer.from(dep.contentBase64,'base64') : null;
-    if (!frozen || frozen.toString('base64')!==dep.contentBase64 || !Number.isSafeInteger(dep.bytes) || dep.bytes!==frozen.length || hash(frozen)!==dep.sha256) issue('dependency-hash',`Frozen dependency identity is corrupt: ${key}.`,'Regenerate the dependency bytes, byte count and SHA-256 from the source.');
+    if (draftOmitted && (dep.kind==='repository' || dep.kind==='data') && dep.contentBase64!==undefined) {
+      issue('dependency-leak',`Unscoped raw file bytes must not be embedded in shared HTML: ${key}.`,'Embed only the requested code excerpt or plotted chart series.');
+    }
+    if (!Number.isSafeInteger(dep.bytes) || dep.bytes<0 || !/^[0-9a-f]{64}$/.test(dep.sha256 || '')) {
+      issue('dependency-hash',`Frozen dependency identity is corrupt: ${key}.`,'Regenerate the dependency byte count and SHA-256 from the prepared resource.');
+      continue;
+    }
+    if (typeof dep.contentBase64==='string') {
+      const frozen=Buffer.from(dep.contentBase64,'base64');
+      if (frozen.toString('base64')!==dep.contentBase64 || dep.bytes!==frozen.length || hash(frozen)!==dep.sha256) issue('dependency-hash',`Frozen dependency identity is corrupt: ${key}.`,'Regenerate the dependency bytes, byte count and SHA-256 from the source.');
+    } else if (Object.hasOwn(dep,'contentBase64')) {
+      issue('dependency-hash',`Frozen dependency identity is corrupt: ${key}.`,'Regenerate the dependency bytes, byte count and SHA-256 from the source.');
+    } else if (dep.kind==='repository') {
+      const excerpt=bundle?.preparedSources?.sources?.[dep.id]?.text;
+      const frozen=typeof excerpt==='string' ? Buffer.from(excerpt,'utf8') : null;
+      if (!frozen || dep.bytes!==frozen.length || hash(frozen)!==dep.sha256) issue('dependency-hash',`Frozen repository excerpt identity is corrupt: ${key}.`,'Re-prepare the repository excerpt from the pinned commit.');
+    } else if (dep.kind==='data') {
+      const chartText=bundle?.preparedSources?.charts?.[dep.id];
+      const frozen=typeof chartText==='string' ? Buffer.from(chartText,'utf8') : null;
+      if (!frozen || dep.bytes!==frozen.length || hash(frozen)!==dep.sha256) issue('dependency-hash',`Frozen chart series identity is corrupt: ${key}.`,'Re-prepare the chart from its CSV or JSON source.');
+    } else if (!draftOmitted) {
+      issue('dependency-hash',`Frozen dependency identity is corrupt: ${key}.`,'Regenerate the dependency bytes, byte count and SHA-256 from the source.');
+    }
   }
   for (const [id,asset] of Object.entries(manifest?.assets || {})) {
     const dep=(dependencies || []).find(d=>d.kind==='image' && d.id===id);
     if (!dep || dep.sha256!==asset.sha256 || dep.bytes!==asset.bytes) issue('asset-binding',`Image asset is not bound to its frozen dependency: ${id}.`,'Freeze the image before rendering.');
-    const img=elements.find(e=>e.tag==='img' && e.attrs.src===`data:${asset.mime};base64,${dep?.contentBase64}`);
+    const preparedAsset=bundle?.preparedSources?.assets?.[id];
+    const expectedPrefix=`data:${asset.mime};base64,`;
+    const b64=typeof dep?.contentBase64==='string'
+      ? dep.contentBase64
+      : (typeof preparedAsset?.dataUrl==='string' && preparedAsset.dataUrl.startsWith(expectedPrefix)
+        ? preparedAsset.dataUrl.slice(expectedPrefix.length)
+        : null);
+    const decoded=b64 ? Buffer.from(b64,'base64') : null;
+    const img=b64 && decoded && decoded.length===asset.bytes && hash(decoded)===asset.sha256
+      ? elements.find(e=>e.tag==='img' && e.attrs.src===`${expectedPrefix}${b64}`)
+      : null;
     if (!img) issue('asset-content',`Rendered image bytes differ from the frozen asset: ${id}.`,'Render the frozen data URL without replacing its bytes.');
   }
   for (const [id,src] of Object.entries(bundle?.preparedSources?.sources || {})) if (typeof src.text==='string') {

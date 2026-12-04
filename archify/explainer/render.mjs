@@ -35,7 +35,9 @@ const dictionaries = {
 
 /** Render a validated canonical explainer with separately prepared, immutable resources. */
 export function renderExplainer(document, options = {}) {
-  const { preparedBundle, sourceText = JSON.stringify(document), sourceMap = {}, sourcePath, preparedSources = {}, preparedDiagrams = {}, diagnostics = [], pageDirectory } = options;
+  const { preparedBundle, sourceMap = {}, sourcePath, preparedSources = {}, preparedDiagrams = {}, diagnostics = [], pageDirectory } = options;
+  const hasExplicitSourceText = typeof options.sourceText === 'string';
+  const sourceText = hasExplicitSourceText ? options.sourceText : JSON.stringify(document);
   const locale = document.meta.locale || 'zh-CN';
   // Chinese pages get Chinese controls; every other language gets the English ones.
   const english = !locale.startsWith('zh');
@@ -43,8 +45,9 @@ export function renderExplainer(document, options = {}) {
   const sources = preparedSources.sources || preparedSources;
   const assets = preparedSources.assets || {};
   const diagrams = preparedDiagrams.diagrams || preparedDiagrams;
-  const sourceSha256 = hash(sourceText);
-  const revision = computeExplainerRevision({document,sourceText,preparedSources,preparedDiagrams,dependencies:preparedBundle?.dependencies});
+  const sourceSha256 = !hasExplicitSourceText && options.source?.sha256 ? options.source.sha256 : (preparedBundle?.source?.sha256 || hash(sourceText));
+  const sourceBytes = !hasExplicitSourceText && Number.isInteger(options.source?.bytes) ? options.source.bytes : (preparedBundle?.source?.bytes ?? Buffer.byteLength(sourceText));
+  const revision = computeExplainerRevision({document,...(hasExplicitSourceText ? {sourceText} : {source:{sha256:sourceSha256,bytes:sourceBytes}}),preparedSources,preparedDiagrams,dependencies:preparedBundle?.dependencies ?? options.dependencies});
   const footnotes = [];
   const citations = new Map();
   const inline = (text, panelId, blockId) => renderInline(String(text ?? ''), {document,sources,diagrams,panelId,blockId,footnotes,citations});
@@ -127,13 +130,15 @@ export function renderExplainer(document, options = {}) {
   const feedbackHtml = hasFeedback ? `<div class="colophon-feedback"><details class="colophon-feedback-menu" data-feedback-menu><summary class="colophon-btn"><span class="colophon-btn-icon" data-icon="chat" aria-hidden="true"></span><span>${words.feedback.trigger}</span></summary><div class="colophon-popover" role="menu" aria-label="${words.feedback.trigger}"><a class="colophon-popover-item" role="menuitem" href="https://github.com/tt-a1i/archify/issues/new/choose" target="_blank" rel="noopener noreferrer"><span class="colophon-item-icon" data-icon="issue" aria-hidden="true"></span><span class="colophon-item-copy"><strong>${words.feedback.issue}</strong><span>${words.feedback.issueHint}</span></span></a><a class="colophon-popover-item" role="menuitem" href="mailto:2801884530@qq.com?subject=Archify%20feedback"><span class="colophon-item-icon" data-icon="mail" aria-hidden="true"></span><span class="colophon-item-copy"><strong>${words.feedback.email}</strong><span>2801884530@qq.com</span></span></a><div class="colophon-popover-divider interactive" role="separator"></div><button class="colophon-popover-item colophon-popover-copy interactive" type="button" role="menuitem" data-copy-email="2801884530@qq.com"><span class="colophon-item-icon" data-icon="copy" aria-hidden="true"></span><span class="colophon-item-copy"><strong data-copy-label>${words.feedback.copyEmail}</strong></span></button></div></details></div>` : '';
   const colophon = `<div class="colophon${hasFeedback ? ' colophon-has-feedback' : ''}"><a class="colophon-brand" href="https://github.com/tt-a1i/archify" target="_blank" rel="noopener noreferrer"><span class="colophon-mark" aria-hidden="true">${mark}</span><span class="colophon-words"><span class="colophon-name">Archify</span><span class="colophon-tagline">${words.tagline}</span></span></a>${starHtml}<div class="colophon-aside"><p class="colophon-facts">${facts.map(fact=>`<span>${escape(fact)}</span>`).join('')}</p>${feedbackHtml}</div></div>`;
   const footnotesHtml = footnotes.length ? `<section class="typical-footnotes"><h2>${english?'Typical value notes':'典型值说明'}</h2><ol>${footnotes.map(note=>`<li id="${escape(note.id)}">${escape(note.label)}: ${escape(note.text)}</li>`).join('')}</ol></section>` : '';
-  const manifest = {version:1,artifactId:document.meta.id,revision,documentSha256:hash(JSON.stringify(document)),sourceSha256,dependencies:[...(preparedSources.dependencies || []),...(preparedDiagrams.dependencies || [])].map(({contentBase64,...entry})=>entry),children:Object.fromEntries(Object.entries(children).map(([id,child])=>[id,{sha256:child.sha256,bytes:child.bytes,diagramType:child.diagramType,checks:child.checks,composition:child.composition,specSha256:child.specSha256}])),sources:Object.fromEntries(Object.entries(sources).map(([id,source])=>[id,Object.fromEntries(Object.entries(source || {}).filter(([key])=>key !== 'text'))])),assets:Object.fromEntries(Object.entries(assets).map(([id,asset])=>[id,{sha256:asset.sha256,bytes:asset.bytes,mime:asset.mime}])),diagnostics};
-  const bundle = preparedBundle || {schemaVersion:1,kind:'archify-explainer-prepared',sourceText,sourceMap,sourcePath,document,format:'json',diagnostics,preparedSources,preparedDiagrams,dependencies:[...(preparedSources.dependencies || []),...(preparedDiagrams.dependencies || [])],source:{sha256:sourceSha256,bytes:Buffer.byteLength(sourceText)}};
+  const manifest = {version:1,artifactId:document.meta.id,revision,documentSha256:hash(JSON.stringify(document)),sourceSha256,dependencies:[...(preparedSources.dependencies || []),...(preparedDiagrams.dependencies || [])].map(({contentBase64,sourceSha256:rawSha,sourceBytes:rawBytes,...entry})=>entry),children:Object.fromEntries(Object.entries(children).map(([id,child])=>[id,{sha256:child.sha256,bytes:child.bytes,diagramType:child.diagramType,checks:child.checks,composition:child.composition,specSha256:child.specSha256}])),sources:Object.fromEntries(Object.entries(sources).map(([id,source])=>[id,Object.fromEntries(Object.entries(source || {}).filter(([key])=>key !== 'text'))])),assets:Object.fromEntries(Object.entries(assets).map(([id,asset])=>[id,{sha256:asset.sha256,bytes:asset.bytes,mime:asset.mime}])),diagnostics};
+  const bundle = preparedBundle || (options.draftOmitted === true
+    ? {schemaVersion:1,kind:'archify-explainer-prepared',draftOmitted:true,document,source:{sha256:sourceSha256,bytes:sourceBytes},...('baseDir' in options ? {baseDir:options.baseDir} : {}),...(options.quality ? {quality:options.quality} : {}),...(options.writingMode ? {writingMode:options.writingMode} : {}),preparedSources,preparedDiagrams,dependencies:options.dependencies || [...(preparedSources.dependencies || []),...(preparedDiagrams.dependencies || [])],diagnostics:[]}
+    : {schemaVersion:1,kind:'archify-explainer-prepared',sourceText,sourceMap,sourcePath,document,format:'json',diagnostics,preparedSources,preparedDiagrams,dependencies:[...(preparedSources.dependencies || []),...(preparedDiagrams.dependencies || [])],source:{sha256:sourceSha256,bytes:sourceBytes}});
   if (!preparedBundle) bundle.digest = hash(JSON.stringify(bundle));
-  if (bundle.sourceText !== sourceText || JSON.stringify(bundle.document) !== JSON.stringify(document)) throw new Error('Prepared bundle differs from rendered source or canonical document.');
+  if ((bundle.draftOmitted !== true && bundle.sourceText !== sourceText) || JSON.stringify(bundle.document) !== JSON.stringify(document)) throw new Error('Prepared bundle differs from rendered source or canonical document.');
   const page = portableBundle(bundle, pageDirectory || bundle.baseDir || (bundle.sourcePath && path.dirname(bundle.sourcePath)));
   manifest.diagnostics = page.diagnostics;
-  manifest.dependencies = (page.dependencies || []).map(({contentBase64,...entry})=>entry);
+  manifest.dependencies = (page.dependencies || []).map(({contentBase64,sourceSha256:rawSha,sourceBytes:rawBytes,...entry})=>entry);
   return `<!doctype html>\n<html lang="${escape(locale)}" data-style="${escape(document.meta.style || 'clean')}" data-archify-artifact="explainer" data-artifact="${escape(document.meta.id)}" data-revision="${revision}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="description" content="${escape(document.answer.summary)}"><title>${escape(titleText)} · Archify</title><link rel="icon" type="image/svg+xml" href="${favicon}"><style>${css}</style>${softwareNoticesHtml}</head><body><a class="skip-link" href="#board">${english?'Skip to content':'跳至正文'}</a><div class="shell"><header class="masthead" data-title="${escape(titleText)}"><h1>${titleHtml}</h1><div class="tools interactive"><div class="theme-controls" role="group" aria-label="${english?'Theme':'主题'}">${['auto','light','dark'].map(theme=>`<button type="button" data-theme-choice="${theme}" aria-pressed="${theme === 'auto'}">${words[theme]}</button>`).join('')}</div><div class="tool-menu style-menu"><button type="button" class="tool-button" data-style-toggle aria-haspopup="menu" aria-expanded="false" aria-label="${words.style}"><span class="style-swatch" data-swatch="${escape(document.meta.style || 'clean')}"></span><span data-style-label>${words.styles[document.meta.style || 'clean']}</span>${icons.chevron}</button><div class="menu-options style-options" role="menu" aria-label="${words.style}" hidden>${['clean','editorial','product','swiss'].map(style=>`<button type="button" role="menuitemradio" aria-checked="${style === (document.meta.style || 'clean')}" data-style-choice="${style}" tabindex="-1"><span class="style-swatch" data-swatch="${style}"></span><span>${words.styles[style]}</span>${icons.check}</button>`).join('')}</div></div><div class="tool-menu export-menu"><button type="button" class="tool-button" data-export-toggle aria-haspopup="menu" aria-expanded="false">${icons.export}<span>${words.export}</span>${icons.chevron}</button><div class="menu-options" role="menu" aria-label="${words.export}" hidden><p class="menu-label" role="presentation">${words.image}</p>${[['png','PNG'],['webp','WebP'],['jpeg','JPG']].map(([format,label],index)=>`<button type="button" role="menuitem" tabindex="-1" data-export-image="${format}" aria-label="${words.image} ${label}">${icons.image}<span>${label}</span><small>${words.imageHints[index]}</small></button>`).join('')}<hr role="separator"><button type="button" role="menuitem" tabindex="-1" data-print>${icons.print}<span>${words.print}</span></button></div></div></div></header><main id="board"><div class="board">${panels}</div></main><footer>${footnotesHtml}<section class="sources"><h2>${words.sources}</h2><ol>${sourceList}</ol></section>${colophon}</footer></div><dialog class="viewer-dialog" id="diagram-dialog" aria-labelledby="diagram-dialog-title"><header><h2 id="diagram-dialog-title"></h2><button type="button" class="viewer-close" data-close-diagram>${icons.close}<span>${words.close}</span><kbd>Esc</kbd></button></header><p class="dialog-loading" role="status">${words.loading}</p></dialog><div id="toast" role="status" aria-live="polite"></div><script type="application/json" id="archify-explainer-prepared">${json(packPageBundle(page))}</script><script type="application/json" id="explainer-manifest">${json(manifest)}</script><script type="application/json" id="explainer-reader-words">${json(words)}</script><script>${js}</script></body></html>`;
 }
 
@@ -144,26 +149,82 @@ function portableChecks(checks) {
   return {...checks,check};
 }
 
-// A page is shared, so the draft it carries names local files relative to the page, never by absolute
-// path: the reader sees no author directories. `patch explainer` resolves them against the page again.
-function portableBundle({inputPath: _executionInput, ...bundle}, directory) {
-  // The child delivery validates this execution-only binding, but a shared page
-  // must retain only the original draft origin for later edits.
-  if (!directory) return _executionInput === undefined ? bundle : {...bundle,digest:hash(JSON.stringify({...bundle,digest:undefined}))};
+// Only publish reader and panel-editing fields. The local prepared bundle
+// also contains the private draft, source locations and writing diagnostics.
+function portableBundle(localBundle, directory) {
+  const inferredBaseDir = 'baseDir' in localBundle
+    ? localBundle.baseDir
+    : (typeof localBundle.sourcePath === 'string' ? path.dirname(localBundle.sourcePath) : undefined);
+  const cleanAssets = assets => Object.fromEntries(Object.entries(assets || {}).map(([id, asset]) => [
+    id,
+    asset ? (({ contentBase64, ...rest }) => rest)(asset) : asset,
+  ]));
+  const bundle = {
+    schemaVersion: 1,
+    kind: localBundle.kind,
+    draftOmitted: true,
+    document: localBundle.document,
+    source: { sha256: localBundle.source.sha256, bytes: localBundle.source.bytes },
+    ...(inferredBaseDir !== undefined ? { baseDir: inferredBaseDir } : {}),
+    ...(localBundle.quality !== undefined ? { quality: localBundle.quality } : {}),
+    ...(localBundle.writingMode !== undefined ? { writingMode: localBundle.writingMode } : {}),
+    preparedSources: localBundle.preparedSources?.assets
+      ? { ...localBundle.preparedSources, assets: cleanAssets(localBundle.preparedSources.assets) }
+      : localBundle.preparedSources,
+    preparedDiagrams: localBundle.preparedDiagrams,
+    dependencies: localBundle.dependencies,
+    diagnostics: [],
+  };
+  const stripRaw = ({ contentBase64, sourceSha256, sourceBytes, ...entry }) => entry;
+  const cleanDiagrams = diagrams => Object.fromEntries(Object.entries(diagrams || {}).map(([id, diagram]) => [
+    id,
+    {
+      ...diagram,
+      ...(diagram?.specification ? { specification: (({ contentBase64, ...specMeta }) => specMeta)(diagram.specification) } : {}),
+      checks: portableChecks(diagram.checks),
+    },
+  ]));
+  if (!directory) {
+    const page = {
+      ...bundle,
+      preparedDiagrams: { ...bundle.preparedDiagrams, diagrams: cleanDiagrams(bundle.preparedDiagrams?.diagrams) },
+      dependencies: (bundle.dependencies || []).map(stripRaw),
+    };
+    page.digest = hash(JSON.stringify({ ...page, digest: undefined }));
+    return page;
+  }
   const local = value => {
     if (typeof value !== 'string') return value;
     const paths = path.win32.isAbsolute(value) && !path.posix.isAbsolute(value) ? path.win32 : path;
     if (!paths.isAbsolute(value)) return value;
-    const relative = paths.relative(directory, value);
-    // Different Windows volumes have no relative path. Frozen content stays usable;
-    // a missing origin must not be mistaken for the output directory during patching.
-    return paths.isAbsolute(relative) ? null : relative || '.';
+    const fromResolved = paths.normalize(directory);
+    const toResolved = paths.normalize(value);
+    const relative = paths.relative(fromResolved, toResolved);
+    // Different Windows volumes or traversals through root/home containers must never leak author directories.
+    if (paths.isAbsolute(relative)) return null;
+    if (relative === '..' || relative.startsWith('../') || relative.startsWith('..\\')) {
+      const splitSegments = p => p.slice(paths.parse(p).root.length).split(/[\\/]+/).filter(Boolean);
+      const fromSegs = splitSegments(fromResolved);
+      const toSegs = splitSegments(toResolved);
+      let shared = 0;
+      while (shared < fromSegs.length && shared < toSegs.length &&
+        (paths === path.win32 ? fromSegs[shared].toLowerCase() === toSegs[shared].toLowerCase() : fromSegs[shared] === toSegs[shared])) {
+        shared++;
+      }
+      if (shared === 0 || (shared === 1 && /^(?:users|home)$/i.test(fromSegs[0]))) return null;
+    }
+    return relative || '.';
   };
-  const subject = entry => entry?.subject ? {...entry,subject:{...entry.subject,...('input' in entry.subject ? {input:local(entry.subject.input)} : {}),...('output' in entry.subject ? {output:local(entry.subject.output)} : {})}} : entry;
-  const page = {...bundle,sourcePath:local(bundle.sourcePath),...('baseDir' in bundle ? {baseDir:local(bundle.baseDir)} : {}),
-    preparedDiagrams:{...bundle.preparedDiagrams,diagrams:Object.fromEntries(Object.entries(bundle.preparedDiagrams?.diagrams || {}).map(([id,diagram])=>[id,{...diagram,checks:portableChecks(diagram.checks)}]))},
-    dependencies:(bundle.dependencies || []).map(entry=>entry.path ? {...entry,path:local(entry.path)} : entry),diagnostics:(bundle.diagnostics || []).map(subject)};
-  page.digest = hash(JSON.stringify({...page,digest:undefined}));
+  const page = {
+    ...bundle,
+    ...('baseDir' in bundle ? { baseDir: local(bundle.baseDir) } : {}),
+    preparedDiagrams: { ...bundle.preparedDiagrams, diagrams: cleanDiagrams(bundle.preparedDiagrams?.diagrams) },
+    dependencies: (bundle.dependencies || []).map(entry => {
+      const cleaned = stripRaw(entry);
+      return cleaned.path ? { ...cleaned, path: local(cleaned.path) } : cleaned;
+    }),
+  };
+  page.digest = hash(JSON.stringify({ ...page, digest: undefined }));
   return page;
 }
 

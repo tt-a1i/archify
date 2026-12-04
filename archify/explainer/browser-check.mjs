@@ -78,7 +78,7 @@ async function keyboardTraversal(browser, controlCount) {
     const state=await record();
     if(state.radio&&!arrowGroups.has(state.name)) {
       arrowGroups.add(state.name);
-      const siblings=await evaluate(browser,`document.querySelectorAll('input[type=radio][name="${state.name}"][data-qa-key]').length`);
+      const siblings=await evaluate(browser,`Array.from(document.querySelectorAll('input[type=radio][data-qa-key]')).filter(e=>e.name===${JSON.stringify(state.name)}).length`);
       for(let step=0;step<siblings;step++) {for(const type of ['keyDown','keyUp'])await browser.cdp.send('Input.dispatchKeyEvent',{type,key:'ArrowRight',code:'ArrowRight',windowsVirtualKeyCode:39},session);await record();}
     }
   }

@@ -69,12 +69,41 @@ export function assertPreparedDependencies(bundle) {
       if (typeof dependency.contentBase64 === 'string') {
         const frozen = identity(Buffer.from(dependency.contentBase64, 'base64'));
         if (frozen.sha256 !== dependency.sha256 || frozen.bytes !== dependency.bytes) fail('prepared-mismatch', 'Frozen resource bytes do not match their identity.', bundle.sourcePath, 'frozen-resource-byte-mismatch');
-      } else if (dependency.retained) fail('prepared-invalid', 'Retained resources require their original frozen bytes.', bundle.sourcePath, 'missing-frozen-resource');
+      } else if (dependency.kind === 'repository') {
+        const excerpt = bundle.preparedSources?.sources?.[dependency.id]?.text;
+        const frozen = typeof excerpt === 'string' ? identity(Buffer.from(excerpt, 'utf8')) : null;
+        if (!frozen || frozen.sha256 !== dependency.sha256 || frozen.bytes !== dependency.bytes) fail('prepared-mismatch', 'Frozen repository excerpt does not match its identity.', bundle.sourcePath, 'frozen-resource-byte-mismatch');
+      } else if (dependency.retained) {
+        if (dependency.kind === 'image') {
+          const asset = bundle.preparedSources?.assets?.[dependency.id];
+          if (!asset?.dataUrl || asset.sha256 !== dependency.sha256 || asset.bytes !== dependency.bytes) fail('prepared-invalid', 'Retained image resource is missing or corrupt.', bundle.sourcePath, 'missing-frozen-resource');
+        } else if (dependency.kind === 'data') {
+          const chartText = bundle.preparedSources?.charts?.[dependency.id];
+          const frozen = typeof chartText === 'string' ? identity(Buffer.from(chartText, 'utf8')) : null;
+          if (!frozen || frozen.sha256 !== dependency.sha256 || frozen.bytes !== dependency.bytes) fail('prepared-invalid', 'Retained chart series is missing or corrupt.', bundle.sourcePath, 'missing-frozen-resource');
+        } else if (dependency.kind === 'diagram-spec') {
+          const spec = bundle.preparedDiagrams?.diagrams?.[dependency.id]?.spec;
+          if (!spec || typeof spec !== 'object') fail('prepared-invalid', 'Retained diagram specification is missing.', bundle.sourcePath, 'missing-frozen-resource');
+        } else {
+          fail('prepared-invalid', 'Retained resources require their original frozen bytes.', bundle.sourcePath, 'missing-frozen-resource');
+        }
+      }
       continue;
     }
     let actual;
     try { actual = identity(fs.readFileSync(dependency.path)); } catch (error) {
       fail('dependency-changed', 'A frozen explainer resource is no longer readable.', bundle.sourcePath, error.code || 'read-failed');
+    }
+    if (dependency.kind === 'data' && dependency.sourceSha256) {
+      if (actual.sha256 !== dependency.sourceSha256 || actual.bytes !== dependency.sourceBytes) {
+        fail('dependency-changed', 'An explainer data file changed during preparation.', bundle.sourcePath, 'frozen-resource-byte-mismatch');
+      }
+      const chartText = bundle.preparedSources?.charts?.[dependency.id];
+      const series = typeof chartText === 'string' ? identity(Buffer.from(chartText, 'utf8')) : null;
+      if (!series || series.sha256 !== dependency.sha256 || series.bytes !== dependency.bytes) {
+        fail('prepared-mismatch', 'Prepared chart series does not match its identity.', bundle.sourcePath, 'frozen-resource-byte-mismatch');
+      }
+      continue;
     }
     if (actual.sha256 !== dependency.sha256 || actual.bytes !== dependency.bytes) {
       fail('dependency-changed', 'An explainer resource changed during preparation.', bundle.sourcePath, 'frozen-resource-byte-mismatch');

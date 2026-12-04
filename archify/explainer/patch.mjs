@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { parseExplainer } from './parse.mjs';
 import { parseValidatedExplainer, rebindPreparedBundle, validatePreparedTargets } from './prepare.mjs';
 import { resolveExplainerSources } from './sources.mjs';
 import { prepareExplainerDiagrams } from './diagrams.mjs';
@@ -17,6 +18,20 @@ function embedded(html, id, input) {
   if(matches.length !== 1) fail('payload','The artifact must contain one original draft and prepared resource payload.',input,undefined,'Use an artifact produced by the formal explainer CLI.');
   try { return JSON.parse(matches[0][1]); } catch { fail('payload','Embedded draft payload is invalid.',input,undefined,'Rebuild the artifact from its original draft.'); }
 }
+function hasDocumentDirectiveOutsideFences(markdown) {
+  const lines = markdown.split(/\r?\n/u);
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
+    const fence = trimmed.match(/^(```+|~~~+)/u);
+    if (fence) {
+      for (i += 1; i < lines.length && lines[i].trim() !== fence[1]; i++) { /* skip fenced literal */ }
+      continue;
+    }
+    if (/^@(?:meta|answer|source)\b/u.test(trimmed)) return { directive: trimmed.split(/\s+/u)[0], line: i + 1 };
+  }
+  return null;
+}
+
 /** Replace an authored stable panel while retaining immutable resources outside that panel. */
 export async function preparePanelPatch({artifactPath,panelId,replacementPath,repoRoot,quality,writingMode,expectedArtifact}) {
   const artifactBytes=fs.readFileSync(artifactPath);
@@ -26,9 +41,14 @@ export async function preparePanelPatch({artifactPath,panelId,replacementPath,re
   try { previous = unpackPageBundle(embedded(html,'archify-explainer-prepared',artifactPath)); } catch (error) { if (error.archifyDiagnostics || error.diagnostics) throw error; fail('payload','Embedded native diagram payload cannot be inflated.',artifactPath,panelId,'Rebuild the original artifact before patching.'); }
   // The page names local files relative to itself; resolve them before reading or re-preparing.
   const near = value => typeof value === 'string' ? path.resolve(path.dirname(artifactPath), value) : value;
-  const draft = {...previous,sourcePath:near(previous.sourcePath)};
-  if(typeof draft.sourceText !== 'string' || draft.sourceText !== previous.sourceText
-    || createHash('sha256').update(draft.sourceText).digest('hex') !== previous.source?.sha256
+  const { draftOmitted, ...localBundle } = previous;
+  const draft = {
+    sourcePath: near(previous.sourcePath),
+    sourceText: draftOmitted === true ? JSON.stringify(previous.document) : previous.sourceText,
+  };
+  if(typeof draft.sourceText !== 'string'
+    || (draftOmitted !== true && (draft.sourceText !== previous.sourceText || createHash('sha256').update(draft.sourceText).digest('hex') !== previous.source?.sha256))
+    || (draftOmitted === true && (!/^[0-9a-f]{64}$/.test(previous.source?.sha256 || '') || !Number.isSafeInteger(previous.source?.bytes) || previous.source.bytes < 0))
     || createHash('sha256').update(JSON.stringify({...previous,digest:undefined})).digest('hex') !== previous.digest) {
     fail('payload','The embedded original draft is not bound to the prepared resources.',artifactPath,panelId,'Rebuild the original artifact before patching.');
   }
@@ -41,7 +61,44 @@ export async function preparePanelPatch({artifactPath,panelId,replacementPath,re
   const replacementBytes = fs.readFileSync(replacementPath);
   const replacement = replacementBytes.toString('utf8');
   if(!Buffer.from(replacement).equals(replacementBytes)) fail('source-encoding','Panel replacement must contain valid UTF-8 bytes.',replacementPath,panelId,'Save the replacement panel as UTF-8 text.');
-  const sourceText = draft.sourceText.slice(0,range.start)+replacement+draft.sourceText.slice(range.end);
+  let panelText = replacement;
+  if (draftOmitted === true && replacement.trimStart().startsWith('## ')) {
+    const docDirective = hasDocumentDirectiveOutsideFences(replacement);
+    if (docDirective) {
+      throwDiagnosticError('The replacement changes document-level metadata, answer or shared sources.', [{
+        code: 'explainer/patch-scope',
+        severity: 'error',
+        message: `Document-level directive ${docDirective.directive} is not allowed in a panel replacement.`,
+        subject: { input: replacementPath, panelId, line: docDirective.line, component: 'panel' },
+        evidence: { reason: 'scope', directive: docDirective.directive, example: `## Question? {#${panelId}}\n\nReplacement content.` },
+        supportedFixes: ['Replace only the target panel; rerun finalize on the full draft to change @meta, @answer or @source.'],
+      }]);
+    }
+    const qualityMeta = previous.document?.meta?.quality_profile
+      ? `@meta quality_profile=${previous.document.meta.quality_profile}\n\n`
+      : '';
+    const prefix = `# Panel edit {#${previous.document.meta.id}}\n\nPanel edit.\n\n${qualityMeta}`;
+    const prefixLines = prefix.split('\n').length - 1;
+    const fragment = parseExplainer(prefix + replacement, { inputPath: replacementPath });
+    const parseErrors = (fragment.diagnostics || []).filter(entry => entry.severity !== 'warning');
+    if (parseErrors.length) {
+      const adjusted = parseErrors.map(entry => ({
+        ...entry,
+        ...(entry.subject ? {
+          subject: {
+            ...entry.subject,
+            line: Math.max(1, (entry.subject.line || 1) - prefixLines),
+          },
+        } : {}),
+      }));
+      throwDiagnosticError('Panel replacement could not be parsed.', adjusted);
+    }
+    if (!fragment.document || fragment.document.panels.length !== 1 || fragment.document.sources.length) {
+      fail('scope','Expected one Markdown panel without shared sources.',replacementPath,panelId,'Supply only the replacement panel.');
+    }
+    panelText = JSON.stringify(fragment.document.panels[0]);
+  }
+  const sourceText = draft.sourceText.slice(0,range.start)+panelText+draft.sourceText.slice(range.end);
   const parsed=parseValidatedExplainer(sourceText,{inputPath:draft.sourcePath || artifactPath,writingMode:writingMode || previous.writingMode || 'warn'});
   if(parsed.document.panels.length!==oldParsed.document.panels.length || parsed.document.panels[index]?.id!==panelId) {
     fail('identity','A panel replacement must retain the target stable id and panel count.',replacementPath,panelId,oldParsed.format==='json'?'{"id":"'+panelId+'","title":"Question?","blocks":[...]}':'## Question? {#'+panelId+'}\n\nReplacement content.');
@@ -111,7 +168,7 @@ export async function preparePanelPatch({artifactPath,panelId,replacementPath,re
   const dependencies=[...(previous.dependencies||[]).filter(entry=>!preparedIds.has(dependencyKey(entry)) && (entry.kind!=='image'||imageIds.has(entry.id)) && (entry.kind!=='data'||dataChartIds.has(entry.id)) && (entry.kind!=='diagram-spec'||diagramIds.has(entry.id))).map(entry=>localDependency(entry,path.dirname(artifactPath))),
     ...newDependencies.map(entry=>localDependency(entry,common.baseDir))];
   // Old dependencies are embedded immutable bytes. Only newly prepared resources are reread/verified.
-  const bundle=rebindPreparedBundle({...previous,sourcePath:common.sourcePath,baseDir:common.baseDir,preparedSources,preparedDiagrams,dependencies,quality:selectedQuality,writingMode:writingMode || previous.writingMode || 'warn'},parsed);
+  const bundle=rebindPreparedBundle({...localBundle,sourcePath:common.sourcePath,baseDir:common.baseDir,preparedSources,preparedDiagrams,dependencies,quality:selectedQuality,writingMode:writingMode || previous.writingMode || 'warn'},parsed);
   bundle.dependencies = dependencies.map(entry => ({...entry, retained: entry.retained===true || !preparedIds.has(dependencyKey(entry))}));
   return {bundle:rebindPreparedBundle(bundle,parsed),sourceText,sourcePath:draft.sourcePath || artifactPath,previousRevision:computeExplainerRevision(previous),previousSourceSha256:previous.source.sha256,panelId};
 }

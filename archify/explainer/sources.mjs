@@ -11,21 +11,31 @@ const MAX_CODE_BYTES = 16 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_DATA_BYTES = 2 * 1024 * 1024;
 const MAX_ASSET_BYTES = 32 * 1024 * 1024;
-const SECRET_NAME = /^(?:\.env(?:\..*)?|\.npmrc|\.netrc|\.pypirc|\.(?:ssh|aws|gnupg|kube)|(?:id_(?:rsa|dsa|ecdsa|ed25519))(?:\..*)?|(?:credentials?|secrets?)(?:[._-].*)?|.*\.(?:pem|key|p12|pfx|keystore))$/i;
-const SECRET_CONTENT = /-----BEGIN (?:[A-Z ]*PRIVATE KEY|PGP PRIVATE KEY BLOCK)-----|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-(?:proj-)?[A-Za-z0-9_-]{20,})\b/i;
-const CREDENTIAL_ASSIGNMENT = /\b(?:password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret)\b["']?[ \t]*[:=][ \t]*([^\r\n]*)/gi;
+const SECRET_NAME = /^(?:\.env(?:\..*)?|\.(?:npmrc|netrc|pypirc|git-credentials|pgpass)|\.my\.cnf|\.(?:ssh|aws|gnupg|kube|docker)|(?:id_(?:rsa|dsa|ecdsa|ed25519))(?:\..*)?|(?:credentials?|secrets?)(?:[._-].*)?|.*\.(?:pem|key|p12|pfx|keystore|jks|kdbx))$/i;
+const SECRET_CONTENT = /-----BEGIN (?:[A-Z0-9 ]*PRIVATE KEY|PGP PRIVATE KEY BLOCK)-----|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}|(?:sk|rk)_(?:live|test)_[0-9A-Za-z]{16,}|AIza[0-9A-Za-z_-]{35}|xox[baprs]-[0-9A-Za-z-]{10,}|glpat-[0-9A-Za-z_-]{20,}|hf_[A-Za-z0-9]{20,}|npm_[A-Za-z0-9]{20,}|pypi-[A-Za-z0-9_-]{32,})\b|\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b|\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis|rediss|amqp|amqps):\/\/[^\s:@/"'`]*:[^\s@/"'`]+@[^\s"'`]+|https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9/_-]+|\bAuthorization["']?\s*[:=]\s*["']?Bearer\s+[A-Za-z0-9._~+\/-]{20,}/i;
+const CREDENTIAL_KEY = /\b(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token|client[_-]?secret|private[_-]?key|signing[_-]?key|webhook[_-]?secret|connection[_-]?string|database[_-]?url)\b["']?[ \t]*[:=][ \t]*/gi;
 const ENVIRONMENT_REFERENCE = /^(?:\$(?:[A-Za-z_][\w]*|\{[A-Za-z_][\w]*\})|(?:process\.env|os\.environ|env)(?:\.[A-Za-z_][\w]*|\[['"][A-Za-z_][\w]*['"]\])|(?:os\.getenv|getenv|env)\(\s*['"][A-Za-z_][\w]*['"]\s*\))$/;
+const ENVIRONMENT_PREFIX = /^(?:\$(?:[A-Za-z_][\w]*|\{[A-Za-z_][\w]*\})|(?:process\.env|os\.environ|env)(?:\.[A-Za-z_][\w]*|\[['"][A-Za-z_][\w]*['"]\])|(?:os\.getenv|getenv|env)\(\s*['"][A-Za-z_][\w]*['"]\s*\))(?=[;,\]\}]|\s|$)/;
+const PLACEHOLDER_SECRET = /^(?:null|nil|none|undefined|~|true|false|\*+|x{4,}|redacted|changeme|your[_-]?[a-z0-9_-]*|example[_-]?[a-z0-9_-]*|<[^>\r\n]+>|\.{3,})$/i;
 
 export function containsExplainerSecret(text, sourcePath = '') {
   if (SECRET_CONTENT.test(text)) return true;
-  const configuration = /\.(?:ya?ml|toml|ini|conf|config|properties|cfg|sh|bash)$/i.test(sourcePath);
-  for (const match of text.matchAll(CREDENTIAL_ASSIGNMENT)) {
-    const value = match[1].trim().replace(/\s+(?:#|\/\/).*$/, '').replace(/[;,]\s*$/, '').trim();
-    if (!value || /^(?:null|nil|none|undefined|~)$/i.test(value) || ENVIRONMENT_REFERENCE.test(value)) continue;
-    const quoted = value.match(/^(['"`])([\s\S]*?)\1/);
+  const configuration = /\.(?:ya?ml|toml|ini|conf|config|properties|cfg|sh|bash|jsonc?)$/i.test(sourcePath);
+  for (const match of text.matchAll(CREDENTIAL_KEY)) {
+    const start = match.index + match[0].length;
+    const lineEnd = text.slice(start).search(/\r|\n/);
+    const raw = (lineEnd < 0 ? text.slice(start) : text.slice(start, start + lineEnd))
+      .trim().replace(/\s+(?:#|\/\/).*$/, '').trim();
+    if (!raw || ENVIRONMENT_PREFIX.test(raw)) continue;
+    const quoted = raw.match(/^(['"`])((?:\\.|(?!\1)[\s\S])*)\1/);
     if (quoted) {
-      if (quoted[2].length >= 4 && !ENVIRONMENT_REFERENCE.test(quoted[2])) return true;
-    } else if (configuration) {
+      const inner = quoted[2].trim();
+      if (inner.length >= 4 && !PLACEHOLDER_SECRET.test(inner) && !ENVIRONMENT_REFERENCE.test(inner)) return true;
+      continue;
+    }
+    const scalar = raw.replace(/[;,\]\}]\s*$/, '').split(/[,\};\]\s]/)[0].trim();
+    if (!scalar || PLACEHOLDER_SECRET.test(scalar) || ENVIRONMENT_REFERENCE.test(scalar)) continue;
+    if (configuration) {
       // Configuration scalars are values, whereas an unquoted JS/Python identifier can be a code reference.
       return true;
     }
@@ -66,7 +76,23 @@ function safePath(document, value, pointer, component) {
 }
 
 function gitBytes(document, repoRoot, args, pointer, limit = MAX_CODE_BYTES) {
-  const result = spawnSync('git', ['--no-replace-objects', '-C', repoRoot, ...args], { maxBuffer: limit });
+  const result = spawnSync('git', [
+    '--no-replace-objects',
+    '-c', 'core.fsmonitor=false',
+    '-c', 'core.hooksPath=',
+    '-C', repoRoot,
+    ...args,
+  ], {
+    maxBuffer: limit,
+    windowsHide: true,
+    env: {
+      ...process.env,
+      GIT_NO_LAZY_FETCH: '1',
+      GIT_ALLOW_PROTOCOL: '',
+      GIT_TERMINAL_PROMPT: '0',
+      NoDefaultCurrentDirectoryInExePath: '1',
+    },
+  });
   if (result.error || result.status !== 0 || !Buffer.isBuffer(result.stdout) || result.stdout.length > limit) {
     fail(document, pointer, 'source', 'source-read', 'The pinned repository resource could not be read within the size limit.',
       'Use an available, readable source file smaller than 16 MiB.');
@@ -95,8 +121,7 @@ function resources(document) {
 }
 
 function digest(bytes) {
-  return { sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length,
-    contentBase64: bytes.toString('base64') };
+  return { sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length };
 }
 
 function imageMime(bytes) {
@@ -123,7 +148,7 @@ function readImage(document, baseDir, authoredPath, pointer) {
   const mime = imageMime(bytes);
   if (mime !== expected) fail(document, pointer, 'image', 'asset-format', 'The image bytes do not match a supported image format.',
     'Use a correctly encoded image whose extension matches its bytes.');
-  return { path: relative, mime, ...digest(bytes), dataUrl: `data:${mime};base64,${bytes.toString('base64')}` };
+  return { path: relative, mime, ...digest(bytes), contentBase64: bytes.toString('base64'), dataUrl: `data:${mime};base64,${bytes.toString('base64')}` };
 }
 
 // Read a regular file inside baseDir without following links, and confirm it did not change meanwhile.
@@ -251,18 +276,19 @@ export async function resolveExplainerSources(document, { repoRoot, baseDir, sou
         try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch {
           fail(context, `/sources/${index}`, 'code', 'source-encoding', 'Code sources must contain UTF-8 text.', 'Use a UTF-8 text source file.');
         }
-        if (text.includes('\0') || containsExplainerSecret(text, entry.path)) fail(context, `/sources/${index}`, 'code', 'secret-content',
-          'This source cannot be displayed because it contains sensitive or binary content.', 'Use a public source file without secrets.');
-        result.text = text.split(/\r\n|\n|\r/).slice(entry.lines[0] - 1, entry.lines[1]).join('\n');
-        const frozen = digest(bytes);
+        const excerpt = text.split(/\r\n|\n|\r/).slice(entry.lines[0] - 1, entry.lines[1]).join('\n');
+        if (text.includes('\0') || containsExplainerSecret(excerpt, entry.path)) fail(context, `/sources/${index}`, 'code', 'secret-content',
+          'This source cannot be displayed because it contains sensitive or binary content.', 'Use a public source excerpt without secrets.');
+        result.text = excerpt;
+        const frozen = digest(Buffer.from(excerpt, 'utf8'));
         Object.assign(result, { sha256: frozen.sha256, bytes: frozen.bytes });
         dependencies.push(Object.freeze({ kind: 'repository', id: entry.id, path: entry.path, revision: repository.revision, ...frozen }));
       }
       sources[entry.id] = Object.freeze(result);
     }
   }
-  // A cited repository file also carries its excerpt when the repository is at hand, so a reader can
-  // check the claim in place. A citation that cannot be verified or read stays a plain reference.
+  // A cited repository file also carries only its declared line excerpt when the repository is at hand,
+  // never the rest of the file. A citation that cannot be verified or contains secrets stays a plain reference.
   const cited = document.sources.map((entry,index)=>({entry,index})).filter(({entry})=>entry.path && entry.lines && !codeIds.has(entry.id));
   if (cited.length && repoRoot) {
     let metadata = null;
@@ -273,10 +299,11 @@ export async function resolveExplainerSources(document, { repoRoot, baseDir, sou
         const reference = verified.nodes[entry.id][0];
         const bytes = gitBytes(context, repoRoot, ['show', `${verified.repository.revision}:${entry.path}`], `/sources/${index}`);
         const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-        if (text.includes('\0') || containsExplainerSecret(text, entry.path)) continue;
-        const frozen = digest(bytes);
+        const excerpt = text.split(/\r\n|\n|\r/).slice(entry.lines[0] - 1, entry.lines[1]).join('\n');
+        if (text.includes('\0') || containsExplainerSecret(excerpt, entry.path)) continue;
+        const frozen = digest(Buffer.from(excerpt, 'utf8'));
         sources[entry.id] = Object.freeze({ id: entry.id, ...(entry.title === undefined ? {} : { title: entry.title }), revision: verified.repository.revision, path: reference.path,
-          lines: Object.freeze([...entry.lines]), ...(reference.href ? { url: reference.href } : {}), text: text.split(/\r\n|\n|\r/).slice(entry.lines[0] - 1, entry.lines[1]).join('\n'), sha256: frozen.sha256, bytes: frozen.bytes });
+          lines: Object.freeze([...entry.lines]), ...(reference.href ? { url: reference.href } : {}), text: excerpt, sha256: frozen.sha256, bytes: frozen.bytes });
         dependencies.push(Object.freeze({ kind: 'repository', id: entry.id, path: entry.path, revision: verified.repository.revision, ...frozen }));
         repository ||= Object.freeze({ ...verified.repository });
       } catch {}
@@ -311,8 +338,10 @@ export async function resolveExplainerSources(document, { repoRoot, baseDir, sou
     try { built = chartFromData(bytes, relative, block.data); } catch { built = { error: 'The data file is not UTF-8 text.' }; }
     const chart = built.error ? built : compileExplainerChart(built.text);
     if (chart.error) fail(context, pointer, 'chart', 'chart-data', chart.error, '@chart type=bar data=latency.csv x=day y=p50,p99');
+    if (containsExplainerSecret(built.text, relative)) fail(context, pointer, 'chart', 'secret-content', 'Chart series contains sensitive or credential content.', 'Chart public non-sensitive columns only.');
     charts[block.id] = built.text;
-    dependencies.push(Object.freeze({ kind: 'data', id: block.id, path: relative, ...digest(bytes) }));
+    const rawDigest = digest(bytes);
+    dependencies.push(Object.freeze({ kind: 'data', id: block.id, path: relative, ...digest(Buffer.from(built.text, 'utf8')), sourceSha256: rawDigest.sha256, sourceBytes: rawDigest.bytes }));
   }
   return { sources: Object.freeze(sources), assets: Object.freeze(assets), charts: Object.freeze(charts), dependencies: Object.freeze(dependencies), repository };
 }
