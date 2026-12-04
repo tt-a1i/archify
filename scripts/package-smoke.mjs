@@ -76,17 +76,18 @@ async function verifyPackagedExplainer() {
     throw new Error('packaged explainer delivery did not bind its strict checker receipt');
   }
   const { scanHtml } = await import(pathToFileURL(path.join(skillRoot, 'explainer/check.mjs')).href);
+  const { unpackPageBundle } = await import(pathToFileURL(path.join(skillRoot, 'explainer/page-bundle.mjs')).href);
   const preparedExplainer = file => {
     const payload = scanHtml(fs.readFileSync(file, 'utf8')).scripts.find(script => script.attrs.id === 'archify-explainer-prepared');
-    return JSON.parse(payload?.text || 'null');
+    return unpackPageBundle(JSON.parse(payload?.text || 'null'));
   };
   const originalExplainer = preparedExplainer(explainerOutput);
   const requestDiagram = originalExplainer?.preparedDiagrams?.diagrams?.request;
-  if (originalExplainer?.sourceText !== explainerText || requestDiagram?.checks?.check?.ok !== true
+  if (originalExplainer?.draftOmitted !== true || 'sourceText' in originalExplainer || requestDiagram?.checks?.check?.ok !== true
       || !requestDiagram.semantic.nodes.some(node => node.id === 'api')
       || !requestDiagram.semantic.nodes.some(node => node.id === 'redis')
       || !requestDiagram.semantic.edges.some(edge => edge.from === 'api' && edge.to === 'redis')) {
-    throw new Error('packaged explainer lost authored text or native semantic graph evidence');
+    throw new Error('packaged explainer leaked authored draft text or lost native semantic graph evidence');
   }
   const replacementPanel = path.join(scratch, 'package-replacement.md');
   const patchedExplainerOutput = path.join(scratch, 'package-explainer-patched.html');
