@@ -102,6 +102,28 @@ test('an automatic label stays put when another label occupies the open spot', (
   }
 });
 
+test('an automatic label stays put when the open spot covers an authored route', () => {
+  const workflow = structuredClone(labelOwnership);
+  Object.assign(workflow.edges.find((edge) => edge.id === 'client-gateway'), {
+    fromSide: 'right',
+    toSide: 'left',
+    via: [[151, 119], [151, 154], [170, 154], [170, 119]],
+  });
+  Object.assign(workflow.edges.find((edge) => edge.id === 'gateway-orders'), {
+    fromSide: 'bottom',
+    toSide: 'left',
+    via: [[224, 166], [32, 166], [32, 243]],
+  });
+  for (const profile of ['showcase', 'standard']) {
+    const result = compileWorkflow({ workflow: structuredClone(workflow), qualityProfile: profile });
+    assert.equal(result.ok, true, `${profile} ${JSON.stringify(result.diagnostics)}`);
+    const order = result.receipt.labels.find((label) => label.label === 'order');
+    assert.deepEqual([order.x, order.y], [128, 156], profile);
+    assert.ok(order.x + order.width / 2 <= 151,
+      `${profile} order covers the authored route at ${order.x} + ${order.width / 2}`);
+  }
+});
+
 test('gallery labels that already read on their own edge stay put', () => {
   const expected = [
     ['docs/gallery/sources/incident-response.workflow.json', 'page', { x: 154, y: 156, width: 30 }],

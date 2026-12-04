@@ -4678,6 +4678,13 @@ function workflowEdgeLabelPoint(edge, points, slide = false, chosen = null) {
         if (item.kind !== 'label' || item.edge === edge) continue;
         if (rectsOverlap(rect, item.rect, -2)) return true;
       }
+      for (const item of obstacleGrid.query(rectToBounds(rect))) {
+        if (item.kind !== 'route' || item.edge === edge) continue;
+        const points = item.routed?.points ?? [];
+        for (let index = 0; index < points.length - 1; index += 1) {
+          if (segmentIntersectsRect({ start: points[index], end: points[index + 1] }, rect)) return true;
+        }
+      }
       if (chosen) {
         for (const [other, otherPoint] of chosen) {
           if (other === edge || !other.label || !otherPoint) continue;
