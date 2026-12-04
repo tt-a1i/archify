@@ -182,7 +182,7 @@ function fieldChanges(before, after, groups) {
 }
 
 const COMPONENT_FIELDS = {
-  semantic: ['type', 'label', 'sublabel', 'tag', 'brand', 'icon'],
+  semantic: ['type', 'label', 'sublabel', 'tag', 'brand', 'icon', 'explanation', 'href', 'drilldowns'],
   evidence: ['sources'],
   geometry: ['row', 'col', 'pos', 'size'],
 };
@@ -238,6 +238,7 @@ function presentationChanged(base, head) {
     engineering_profile: base.meta?.engineering_profile,
     legend: base.meta?.legend,
     viewBox: base.meta?.viewBox,
+    parentHref: base.meta?.parentHref,
     layout: base.layout,
     cards: base.cards,
   };
@@ -252,6 +253,7 @@ function presentationChanged(base, head) {
     engineering_profile: head.meta?.engineering_profile,
     legend: head.meta?.legend,
     viewBox: head.meta?.viewBox,
+    parentHref: head.meta?.parentHref,
     layout: head.layout,
     cards: head.cards,
   };
