@@ -1903,11 +1903,14 @@ export class ChromeVisualBrowser {
   }
 
   async finishClose() {
-    this.cdp.failAll(new Error('visual-check finished'));
     try {
-      if (this.child.exitCode === null && this.child.signalCode === null) {
-        const exited = () => this.child.exitCode !== null || this.child.signalCode !== null;
-        const signalAndWait = (signal) => new Promise((resolve, reject) => {
+      const exited = () => this.child.exitCode !== null || this.child.signalCode !== null;
+      if (!exited()) {
+        const waitForExit = () => new Promise((resolve) => {
+          if (exited()) {
+            resolve(true);
+            return;
+          }
           let timer;
           const finish = () => {
             clearTimeout(timer);
@@ -1919,20 +1922,45 @@ export class ChromeVisualBrowser {
             this.child.removeListener('exit', finish);
             resolve(exited());
           }, this.shutdownTimeoutMs);
-          try {
-            this.child.kill(signal);
-          } catch (error) {
-            clearTimeout(timer);
-            this.child.removeListener('exit', finish);
-            reject(error);
-          }
         });
-        if (!await signalAndWait('SIGTERM') && !await signalAndWait('SIGKILL')) {
-          const error = new Error(`Chrome did not exit; retained temporary profile "${this.#profile.path}".`);
-          error.code = 'ARCHIFY_TEMP_CLEANUP';
-          error.directory = this.#profile.path;
-          throw error;
+        const gracefulExit = waitForExit();
+        const closeSent = this.cdp.send('Browser.close', {}, undefined, this.shutdownTimeoutMs)
+          .then(() => true, () => false);
+        const graceful = await Promise.race([
+          gracefulExit,
+          closeSent.then((sent) => (sent ? gracefulExit : exited())),
+        ]);
+        this.cdp.failAll(new Error('visual-check finished'));
+        if (!graceful) {
+          const signalAndWait = (signal) => new Promise((resolve, reject) => {
+            let timer;
+            const finish = () => {
+              clearTimeout(timer);
+              this.child.removeListener('exit', finish);
+              resolve(true);
+            };
+            this.child.once('exit', finish);
+            timer = setTimeout(() => {
+              this.child.removeListener('exit', finish);
+              resolve(exited());
+            }, this.shutdownTimeoutMs);
+            try {
+              this.child.kill(signal);
+            } catch (error) {
+              clearTimeout(timer);
+              this.child.removeListener('exit', finish);
+              reject(error);
+            }
+          });
+          if (!await signalAndWait('SIGTERM') && !await signalAndWait('SIGKILL')) {
+            const error = new Error(`Chrome did not exit; retained temporary profile "${this.#profile.path}".`);
+            error.code = 'ARCHIFY_TEMP_CLEANUP';
+            error.directory = this.#profile.path;
+            throw error;
+          }
         }
+      } else {
+        this.cdp.failAll(new Error('visual-check finished'));
       }
     } finally {
       // `exit` only reports that Chrome's main process is gone. A helper may
