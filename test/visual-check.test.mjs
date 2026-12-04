@@ -196,6 +196,7 @@ test('findChrome discovers chrome.exe from a Windows PATH after default location
       < checked.indexOf(String.raw`C:\Tools\chrome.EXE`),
     'default install locations must be checked before PATH',
   );
+  assert.equal(checked.some((candidate) => /\.(?:cmd|bat|com)$/i.test(candidate)), false, 'batch wrappers on PATH must never be probed');
 });
 
 test('findChrome keeps an installed Windows Chrome ahead of PATH candidates', () => {

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { resolveExplainerSources } from '../archify/explainer/sources.mjs';
+import { containsExplainerSecret, resolveExplainerSources } from '../archify/explainer/sources.mjs';
 
 function fixture(t, files = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'explainer-sources-'));
@@ -54,14 +54,42 @@ test('explainer sources bind real pinned Git lines and freeze bytes without muta
   const result = await resolveExplainerSources(doc, { repoRoot: data.root });
   assert.equal(result.sources.router.status, undefined);
   assert.equal(result.sources.router.revision, data.revision);
-  assert.equal(result.sources.router.text, 'export function route(input) {\n  return input.kind;\n}');
+  const excerpt = 'export function route(input) {\n  return input.kind;\n}';
+  assert.equal(result.sources.router.text, excerpt);
   assert.equal(result.sources.router.url, `https://github.com/example/explainer/blob/${data.revision}/src/router.js#L1-L3`);
-  const frozen = Buffer.from(result.dependencies[0].contentBase64, 'base64');
-  assert.equal(result.dependencies[0].sha256, createHash('sha256').update(frozen).digest('hex'));
+  assert.equal('contentBase64' in result.dependencies[0], false, 'repository dependencies must not embed raw file bytes');
+  assert.equal(result.dependencies[0].sha256, createHash('sha256').update(excerpt, 'utf8').digest('hex'));
+  assert.equal(result.dependencies[0].bytes, Buffer.byteLength(excerpt, 'utf8'));
   assert.equal(JSON.stringify(doc), original);
   assert.ok(Object.isFrozen(result.sources.router));
   fs.writeFileSync(path.join(data.root, 'src/router.js'), 'another update');
-  assert.equal(Buffer.from(result.dependencies[0].contentBase64, 'base64').toString(), frozen.toString());
+  assert.equal(result.sources.router.text, excerpt);
+});
+
+test('unquoted repository lines and unplotted CSV columns are omitted while expanded credential classes are blocked', async t => {
+  const unquoted = 'const UNQUOTED_PRIVATE_SENTINEL = 42;';
+  const data = fixture(t, {
+    'src/partial.js': `export const ok = 1;\nexport const two = 2;\n${unquoted}\n`,
+    'metrics.csv': 'day,p50,private_email\nMon,12,alice@internal.example\nTue,15,bob@internal.example\n',
+  });
+  const doc = {
+    meta: { repository: data.repository },
+    sources: [{ id: 'partial', title: 'Partial', path: 'src/partial.js', lines: [1, 2] }],
+    panels: [{
+      id: 'main',
+      blocks: [
+        { id: 'code', type: 'code', source: 'partial' },
+        { id: 'latency', type: 'chart', data: { kind: 'bar', path: 'metrics.csv', x: 'day', y: ['p50'] } },
+      ],
+    }],
+  };
+  const result = await resolveExplainerSources(doc, { repoRoot: data.root, baseDir: data.root });
+  const serialized = JSON.stringify(result);
+  assert.equal(serialized.includes('UNQUOTED_PRIVATE_SENTINEL'), false);
+  assert.equal(serialized.includes('alice@internal.example'), false);
+  assert.equal(containsExplainerSecret('redis://:supersecret@cache.internal:6379/0'), true);
+  assert.equal(containsExplainerSecret('{"password": null, "apiKey": "live_secret_value"}', 'config.json'), true);
+  assert.equal(containsExplainerSecret('{"password": null, "apiKey": "$API_KEY"}', 'config.json'), false);
 });
 
 test('explainer derives a credential-free origin and HEAD; private credentials never reach source links', async t => {

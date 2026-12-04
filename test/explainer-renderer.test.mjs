@@ -55,15 +55,19 @@ test('renderer: every shape remains statically readable and authored text cannot
   assert.equal(all(tree,node=>attr(node,'id')).length,new Set(all(tree,node=>attr(node,'id')).map(node=>attr(node,'id'))).size);
 });
 
-test('renderer: canonical input, draft, child bytes and prepared bundle survive script-breaking contents',()=>{
+test('renderer: canonical input, draft fingerprint, child bytes and prepared bundle survive script-breaking contents without leaking raw draft',()=>{
   const input = fixture(); input.meta.title = '`</script><script>injected</script>`';
   const draft = '# draft\n</script>\n& literal text';
-  const bundle = {sourceText:draft,document:input,...resources(),dependencies:[],digest:'prepared-digest'};
-  const tree = parse(renderExplainer(input,{...resources(),sourceText:draft,preparedBundle:bundle}));
-  assert.deepEqual(payload(tree,'archify-explainer-prepared').document,input);
-  assert.equal(payload(tree,'archify-explainer-prepared').sourceText,draft);
-  assert.deepEqual(payload(tree,'archify-explainer-prepared'),bundle);
-  assert.equal(payload(tree,'archify-explainer-prepared').preparedDiagrams.diagrams['native-diagram'].html,nativeHtml);
+  const bundle = {kind:'archify-explainer-prepared',sourceText:draft,source:{sha256:sha(draft),bytes:Buffer.byteLength(draft)},document:input,...resources(),dependencies:[],digest:'prepared-digest'};
+  const html = renderExplainer(input,{...resources(),sourceText:draft,preparedBundle:bundle});
+  const tree = parse(html);
+  const frozen = payload(tree,'archify-explainer-prepared');
+  assert.deepEqual(frozen.document,input);
+  assert.equal(frozen.draftOmitted,true);
+  assert.equal('sourceText' in frozen,false);
+  assert.equal(html.includes('# draft'),false);
+  assert.equal(frozen.source.sha256,sha(draft));
+  assert.equal(frozen.preparedDiagrams.diagrams['native-diagram'].html,nativeHtml);
   const manifest = payload(tree,'explainer-manifest');
   assert.equal(manifest.sourceSha256,sha(draft));
   assert.notEqual(manifest.revision,manifest.sourceSha256);
@@ -219,20 +223,23 @@ test('renderer: shared pages omit disposable native checker filenames but retain
 });
 
 
-test('renderer: manifest warnings use the same portable locations as the prepared bundle',()=>{
+test('renderer: shared pages omit writing diagnostics and cross-root parent paths',()=>{
   const diagnostics=[{code:'writing/test',severity:'warning',subject:{input:'/author/draft.md',output:'/published/page.html'}}];
-  const tree=parse(renderExplainer(fixture(),{...resources(),diagnostics,sourcePath:'/author/draft.md',pageDirectory:'/published'}));
+  const document=fixture(),sourceText=JSON.stringify(document),prepared=resources();
+  const preparedBundle={kind:'archify-explainer-prepared',source:{sha256:sha(sourceText),bytes:Buffer.byteLength(sourceText)},...prepared,document,sourceText,diagnostics,sourcePath:'/author/draft.md',baseDir:'/author',dependencies:[{kind:'image',id:'image',path:'/author/example.png'}]};
+  const tree=parse(renderExplainer(document,{...prepared,sourceText,preparedBundle,diagnostics,sourcePath:'/author/draft.md',pageDirectory:'/published'}));
   const frozen=payload(tree,'archify-explainer-prepared'),manifest=JSON.parse(text(find(tree,'explainer-manifest')));
-  assert.deepEqual(manifest.diagnostics,frozen.diagnostics);assert.equal(manifest.diagnostics[0].subject.input.replaceAll('\\','/'),'../author/draft.md');
+  assert.deepEqual(manifest.diagnostics,[]);assert.deepEqual(frozen.diagnostics,[]);
+  assert.equal('sourcePath' in frozen,false);assert.equal(frozen.baseDir,null);assert.equal(frozen.dependencies[0].path,null);
 });
 
 test('renderer: Windows cross-volume source locations are omitted instead of exposed',()=>{
   const diagnostics=[{code:'writing/test',severity:'warning',subject:{input:'D:\\author\\draft.md'}}];
   const document=fixture(),sourceText=JSON.stringify(document),prepared=resources();
-  const preparedBundle={...prepared,document,sourceText,diagnostics,sourcePath:'D:\\author\\draft.md',baseDir:'D:\\author',dependencies:[{kind:'image',id:'image',path:'D:\\author\\example.png'}]};
+  const preparedBundle={kind:'archify-explainer-prepared',source:{sha256:sha(sourceText),bytes:Buffer.byteLength(sourceText)},...prepared,document,sourceText,diagnostics,sourcePath:'D:\\author\\draft.md',baseDir:'D:\\author',dependencies:[{kind:'image',id:'image',path:'D:\\author\\example.png'}]};
   const tree=parse(renderExplainer(document,{...prepared,sourceText,preparedBundle,diagnostics,pageDirectory:'C:\\published'}));
   const frozen=payload(tree,'archify-explainer-prepared'),manifest=JSON.parse(text(find(tree,'explainer-manifest')));
-  assert.equal(frozen.sourcePath,null);assert.equal(frozen.baseDir,null);assert.equal(frozen.dependencies[0].path,null);assert.equal(manifest.diagnostics[0].subject.input,null);
+  assert.equal('sourcePath' in frozen,false);assert.equal(frozen.baseDir,null);assert.equal(frozen.dependencies[0].path,null);assert.deepEqual(manifest.diagnostics,[]);
 });
 
 

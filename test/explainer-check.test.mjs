@@ -54,6 +54,21 @@ test('scanner line locations include skipped raw payload lines without recountin
  const scan=scanHtml(html);assert.deepEqual(scan.elements.map(e=>[e.tag,e.line]),[['style',2],['script',5],['p',8],['a',9]]);
 });
 
+test('draftOmitted shared pages reject leaked draft fields and unscoped raw dependency bytes',()=>{
+ const original=fixture(),script=scanHtml(original).scripts.find(s=>s.attrs.id==='archify-explainer-prepared'),manifestScript=scanHtml(original).scripts.find(s=>s.attrs.id==='explainer-manifest');
+ const bundle=JSON.parse(script.text),manifest=JSON.parse(manifestScript.text);
+ delete bundle.sourceText;bundle.draftOmitted=true;bundle.digest=hash(JSON.stringify({...bundle,digest:undefined}));
+ manifest.revision=computeExplainerRevision(bundle);
+ const valid=original.replace(`data-revision="${JSON.parse(manifestScript.text).revision}"`,`data-revision="${manifest.revision}"`).replace(script.text,json(bundle)).replace(manifestScript.text,json(manifest));
+ assert.equal(checkExplainerHtml(valid).ok,true);
+ const leakedDraft={...bundle,sourcePath:'/private/draft.md'};leakedDraft.digest=hash(JSON.stringify({...leakedDraft,digest:undefined}));
+ assert.ok(checkExplainerHtml(valid.replace(json(bundle),json(leakedDraft))).diagnostics.some(d=>d.code==='explainer/draft-leak'));
+ const rawCsv=Buffer.from('day,p50,secret\nMon,10,hidden\n');
+ const leakedDep={...bundle,dependencies:[{kind:'data',id:'chart',sha256:hash(rawCsv),bytes:rawCsv.length,contentBase64:rawCsv.toString('base64')}]};
+ leakedDep.digest=hash(JSON.stringify({...leakedDep,digest:undefined}));
+ assert.ok(checkExplainerHtml(valid.replace(json(bundle),json(leakedDep))).diagnostics.some(d=>d.code==='explainer/dependency-leak'));
+});
+
 for (const valid of [true, false]) {
  test(`large explainer receipt flushes through a pipe (${valid ? 'success' : 'failure'})`,()=>{
   const native=fs.readFileSync(new URL('../examples/erd-orders-rendered.html',import.meta.url),'utf8');

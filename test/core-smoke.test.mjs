@@ -48,10 +48,12 @@ function assertDiagram(output, document, collection) {
       assert.ok(elements.some((node) => attribute(node, 'id') === panel.id), `missing authored explainer panel ${panel.id}`);
     }
     const payload = elements.find((node) => attribute(node, 'id') === 'archify-explainer-prepared');
-    assert.ok(payload, 'the explainer must retain its original draft for patching');
+    assert.ok(payload, 'the explainer must embed its normalized prepared bundle for patching');
     const bundle = JSON.parse(payload.childNodes.map((node) => node.value || '').join(''));
-    assert.equal(JSON.parse(bundle.sourceText).meta.id, document.meta.id);
-    assert.equal(bundle.source.sha256, createHash('sha256').update(bundle.sourceText).digest('hex'));
+    assert.equal(bundle.draftOmitted, true);
+    assert.equal('sourceText' in bundle, false);
+    assert.equal(bundle.document.meta.id, document.meta.id);
+    assert.match(bundle.source.sha256, /^[0-9a-f]{64}$/);
     return;
   }
   const svg = elements.find((node) => node.tagName === 'svg' && attribute(node, 'role') === 'img');

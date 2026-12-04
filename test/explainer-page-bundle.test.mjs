@@ -5,10 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { scanHtml } from '../archify/explainer/check.mjs';
-import { unpackPageBundle } from '../archify/explainer/page-bundle.mjs';
+import { packPageBundle, unpackPageBundle } from '../archify/explainer/page-bundle.mjs';
 
-// #1426: a repository file cited several times is embedded once in the page, and every
-// citation is still verified against the bytes it names.
+// #1426: repeated packable dependency contents are stored once via contentRef, while repository
+// citations embed only their declared line excerpts (never unquoted lines of the source file).
 const cli = path.resolve('archify/bin/archify.mjs');
 const run = args => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, ARCHIFY_UPDATE_CHECK_DISABLED: '1' } });
 const payloadPattern = /(<script type="application\/json" id="archify-explainer-prepared">)([\s\S]*?)(<\/script>)/;
@@ -50,41 +50,51 @@ function citedTwiceAndOnce(t) {
   return { dir, doc, artifact, sharedBase64: Buffer.from(shared).toString('base64'), shared };
 }
 
-test('a repository file cited three times is embedded once and every citation still verifies (#1426)', t => {
-  const { artifact, sharedBase64, shared } = citedTwiceAndOnce(t);
+test('repository citations embed only their declared excerpts and never unquoted lines (#1426)', t => {
+  const { artifact, sharedBase64 } = citedTwiceAndOnce(t);
   const html = fs.readFileSync(artifact, 'utf8');
-  assert.equal(count(html, sharedBase64), 1, 'the shared file must appear once in the page');
+  assert.equal(count(html, sharedBase64), 0, 'the full repository file must never be embedded');
+  assert.equal(html.includes('step25'), false, 'unquoted lines must not leak into the shared HTML');
+  assert.equal(html.includes('step0'), true);
+  assert.equal(html.includes('step18'), true);
+  assert.equal(html.includes('step38'), true);
   const raw = rawPayload(artifact);
   const repository = raw.dependencies.filter(dep => dep.kind === 'repository');
-  assert.equal(repository.length, 4, 'each citation keeps its own dependency entry');
-  const sharedCitations = repository.filter(dep => dep.id !== 'other');
-  assert.ok(sharedCitations.every(dep => dep.contentBase64 === undefined && dep.contentRef === dep.sha256));
-  assert.deepEqual(Object.keys(raw.dependencyContents), [sharedCitations[0].sha256], 'the repeated file is stored once');
-  assert.equal(typeof repository.find(dep => dep.id === 'other').contentBase64, 'string', 'a file cited once stays inline');
-  const unpacked = unpackPageBundle(raw);
-  assert.equal(unpacked.dependencyContents, undefined);
-  for (const dep of unpacked.dependencies.filter(entry => ['early', 'middle', 'late'].includes(entry.id))) assert.equal(Buffer.from(dep.contentBase64, 'base64').toString('utf8'), shared);
+  assert.equal(repository.length, 4, 'each citation keeps its own excerpt dependency entry');
+  assert.ok(repository.every(dep => dep.contentBase64 === undefined && dep.contentRef === undefined));
   const checked = check(artifact, '--require-provenance');
   assert.equal(checked.status, 0, checked.stdout + checked.stderr);
 });
 
-test('pages that still embed each citation inline keep passing the check (#1426)', t => {
-  const { artifact } = citedTwiceAndOnce(t);
-  const older = unpackPageBundle(rawPayload(artifact));
-  assert.ok(older.dependencies.every(dep => typeof dep.contentBase64 === 'string'));
-  const checked = check(writePayload(artifact, older));
-  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
-});
-
-test('a stored content that no longer matches its citations fails the dependency check (#1426)', t => {
-  const { artifact } = citedTwiceAndOnce(t);
-  const raw = rawPayload(artifact);
-  const [sharedSha] = Object.keys(raw.dependencyContents);
+test('legacy pages that pack repeated contentBase64 via dependencyContents continue to unpack and verify (#1426)', async t => {
+  const { createHash } = await import('node:crypto');
+  const sha = v => createHash('sha256').update(v).digest('hex');
+  const { artifact, shared, sharedBase64 } = citedTwiceAndOnce(t);
+  const base = unpackPageBundle(rawPayload(artifact));
+  delete base.draftOmitted;
+  const sourceText = JSON.stringify(base.document);
+  base.sourceText = sourceText;
+  base.source = { sha256: sha(sourceText), bytes: Buffer.byteLength(sourceText) };
+  base.dependencies = base.dependencies.map(dep => dep.id === 'other'
+    ? { ...dep, sha256: sha('export const other = 1;\n'), bytes: Buffer.byteLength('export const other = 1;\n'), contentBase64: Buffer.from('export const other = 1;\n').toString('base64') }
+    : { ...dep, sha256: sha(shared), bytes: Buffer.byteLength(shared), contentBase64: sharedBase64 });
+  for (const id of ['early', 'middle', 'late']) {
+    base.preparedSources.sources[id] = { ...base.preparedSources.sources[id], sha256: sha(shared), bytes: Buffer.byteLength(shared) };
+  }
+  base.preparedSources.sources.other = { ...base.preparedSources.sources.other, sha256: sha('export const other = 1;\n'), bytes: Buffer.byteLength('export const other = 1;\n') };
+  base.digest = sha(JSON.stringify({ ...base, digest: undefined }));
+  const packed = packPageBundle(base);
+  assert.deepEqual(Object.keys(packed.dependencyContents), [sha(shared)], 'the repeated content is stored once');
+  const unpacked = unpackPageBundle(packed);
+  assert.equal(unpacked.dependencyContents, undefined);
+  for (const dep of unpacked.dependencies.filter(entry => ['early', 'middle', 'late'].includes(entry.id))) {
+    assert.equal(Buffer.from(dep.contentBase64, 'base64').toString('utf8'), shared);
+  }
   for (const tamper of [
-    payload => { payload.dependencyContents[sharedSha] = Buffer.from('replaced bytes\n').toString('base64'); },
-    payload => { delete payload.dependencyContents[sharedSha]; },
+    payload => { payload.dependencyContents[sha(shared)] = Buffer.from('replaced bytes\n').toString('base64'); },
+    payload => { delete payload.dependencyContents[sha(shared)]; },
   ]) {
-    const payload = structuredClone(raw); tamper(payload);
+    const payload = structuredClone(packed); tamper(payload);
     const checked = check(writePayload(artifact, payload));
     assert.notEqual(checked.status, 0, 'tampered shared content must not pass');
     const receipt = JSON.parse(checked.stdout);
@@ -93,27 +103,13 @@ test('a stored content that no longer matches its citations fails the dependency
   }
 });
 
-test('patching a page with shared content keeps one copy and the retained citations verify (#1426)', t => {
+test('patching a page with shared repository citations preserves excerpts and passes strict check (#1426)', t => {
   const { dir, doc, artifact, sharedBase64 } = citedTwiceAndOnce(t);
   const replacement = path.join(dir, 'replacement.json'), output = path.join(dir, 'patched.html');
   fs.writeFileSync(replacement, JSON.stringify({ ...doc.panels[1], title: 'Which steps finish the run?' }));
   const patched = run(['patch', 'explainer', artifact, 'second', replacement, output, '--json']);
   assert.equal(patched.status, 0, patched.stdout + patched.stderr);
-  assert.equal(count(fs.readFileSync(output, 'utf8'), sharedBase64), 1);
+  assert.equal(count(fs.readFileSync(output, 'utf8'), sharedBase64), 0);
   const checked = check(output, '--require-provenance');
   assert.equal(checked.status, 0, checked.stdout + checked.stderr);
-});
-
-test('a page without repeated files keeps every citation inline (#1426)', t => {
-  const { dir, doc } = citedTwiceAndOnce(t);
-  doc.panels[0].blocks = [{ id: 'early-code', type: 'code', source: 'early' }];
-  doc.panels[1].blocks = [{ id: 'other-code', type: 'code', source: 'other' }];
-  doc.sources = doc.sources.filter(source => ['early', 'other'].includes(source.id));
-  const input = path.join(dir, 'single.json'), artifact = path.join(dir, 'single.html');
-  fs.writeFileSync(input, JSON.stringify(doc, null, 2) + '\n');
-  const delivered = run(['deliver', 'explainer', input, artifact, '--repo-root', dir, '--json']);
-  assert.equal(delivered.status, 0, delivered.stdout + delivered.stderr);
-  const raw = rawPayload(artifact);
-  assert.equal(raw.dependencyContents, undefined);
-  assert.ok(raw.dependencies.every(dep => typeof dep.contentBase64 === 'string' && dep.contentRef === undefined));
 });

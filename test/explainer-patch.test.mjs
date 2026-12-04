@@ -62,7 +62,7 @@ test('panel patch preserves original source outside target token range',t=>{
   const next={...previous.document.panels[0],title:'What changed?',blocks:[{id:'first-text',type:'prose',text:'The selected panel has new content.'}]};
   const replacementText=JSON.stringify(next,null,2);fs.writeFileSync(replacement,replacementText);
   const result=run(['patch','explainer',artifact,'first',replacement,output,'--json']);assert.equal(result.status,0,result.stdout+result.stderr);
-  const patched=read(output),range=previous.sourceMap['/panels/0'];assert.equal(patched.sourceText,previous.sourceText.slice(0,range.start)+replacementText+previous.sourceText.slice(range.end));
+  const patched=read(output);assert.equal(patched.draftOmitted,true);assert.equal('sourceText' in patched,false);assert.deepEqual(patched.document.panels[0],next);
   assert.deepEqual(patched.document.panels[1],previous.document.panels[1]);assert.deepEqual(patched.document.meta,previous.document.meta);assert.notEqual(patched.source.sha256,previous.source.sha256);
   const receipt=JSON.parse(result.stdout);
   assert.equal(receipt.original.revision,manifest(artifact).revision);assert.equal(receipt.revision,manifest(output).revision);
@@ -108,7 +108,7 @@ test('restricted author draft panel patch preserves other authored text and stab
   const draft='# What changes? {#patch-document}\n\nOne panel changes.\n\n## Why? {#first}\n\nOld paragraph.\n\n## What stays? {#second}\n\nPreserve this paragraph exactly.\n';fs.writeFileSync(input,draft);
   const delivery=run(['deliver','explainer',input,artifact,'--json']);assert.equal(delivery.status,0,delivery.stdout+delivery.stderr);
   fs.writeFileSync(replacement,'## Why? {#first}\n\nNew paragraph.\n\n');const patched=run(['patch','explainer',artifact,'first',replacement,output,'--json']);assert.equal(patched.status,0,patched.stdout+patched.stderr);
-  assert.equal(read(output).sourceText,draft.replace('Old paragraph.','New paragraph.'));assert.equal(read(output).document.panels[1].id,'second');
+  assert.equal(read(output).draftOmitted,true);assert.equal('sourceText' in read(output),false);assert.equal(read(output).document.panels[0].blocks[0].text,'New paragraph.');assert.equal(read(output).document.panels[1].id,'second');assert.equal(read(output).document.panels[1].blocks[0].text,'Preserve this paragraph exactly.');
 });
 
 test('panel patch applies explicit strict writing checks before publishing',t=>{
@@ -167,10 +167,11 @@ test('panel patch across directories retains resource origins for subsequent edi
   const output=path.join(out,'final.html');
   const second=run(['patch','explainer',relocated,'first',replacement,output,'--json']);assert.equal(second.status,0,second.stdout+second.stderr);
   const result=read(output);
-  assert.equal(path.resolve(out,result.sourcePath),input);assert.equal(path.resolve(out,result.baseDir),source);
+  assert.equal('sourcePath' in result,false);assert.equal(path.resolve(out,result.baseDir),source);
   for(const id of ['retained-image','new-image']){
     assert.equal(path.resolve(out,result.dependencies.find(entry=>entry.id===id).path),path.join(source,'asset.png'));
-    assert.deepEqual(Buffer.from(result.preparedSources.assets[id].contentBase64,'base64'),png);
+    assert.equal(result.preparedSources.assets[id].dataUrl,`data:image/png;base64,${png.toString('base64')}`);
+    assert.equal('contentBase64' in result.preparedSources.assets[id],false);
   }
   const checked=run(['check',output,'--json','--require-provenance']);assert.equal(checked.status,0,checked.stdout+checked.stderr);
 });
@@ -178,7 +179,7 @@ test('panel patch across directories retains resource origins for subsequent edi
 
 test('a page without its source directory can patch prose but cannot read unrelated output-local assets',async t=>{
   const dir=temp(t),{artifact}=deliver(dir),bundle=read(artifact),replacementPath=path.join(dir,'replacement.json');
-  bundle.sourcePath=null;bundle.baseDir=null;
+  delete bundle.sourcePath;bundle.baseDir=null;
   bundle.digest=createHash('sha256').update(JSON.stringify({...bundle,digest:undefined})).digest('hex');
   fs.writeFileSync(artifact,fs.readFileSync(artifact,'utf8').replace(/(<script type="application\/json" id="archify-explainer-prepared">)[\s\S]*?(<\/script>)/,(_,open,close)=>open+JSON.stringify(packPageBundle(bundle))+close));
   const panel={...fixture().panels[0],title:'Updated prose'};fs.writeFileSync(replacementPath,JSON.stringify(panel));
@@ -201,7 +202,8 @@ test('patch output excludes temporary execution paths and is reproducible (#1085
     assert.equal(patched.status, 0, patched.stdout + patched.stderr);
     const bundle = read(output), bytes = fs.readFileSync(output);
     assert.equal(Object.hasOwn(bundle, 'inputPath'), false);
-    assert.equal(path.resolve(path.dirname(output), bundle.sourcePath), input);
+    assert.equal(Object.hasOwn(bundle, 'sourcePath'), false);
+    assert.equal(path.resolve(path.dirname(output), bundle.baseDir), dir);
     assert.doesNotMatch(JSON.stringify(bundle), /archify-explainer-patch-[^/\\]*[/\\]patched-draft\.json/);
     assert.equal(bundle.digest, createHash('sha256').update(JSON.stringify({...bundle,digest:undefined})).digest('hex'));
     if (previous) assert.deepEqual(bytes, previous, 'equivalent output directories give identical HTML despite separate patch temporaries');
@@ -221,7 +223,8 @@ test('patch output excludes temporary execution paths and is reproducible (#1085
   assert.equal(again.status, 0, again.stdout + again.stderr);
   const bundle = read(output);
   assert.equal(Object.hasOwn(bundle, 'inputPath'), false);
-  assert.equal(path.resolve(dir, bundle.sourcePath), input);
+  assert.equal(Object.hasOwn(bundle, 'sourcePath'), false);
+  assert.equal(path.resolve(dir, bundle.baseDir), dir);
   assert.equal(bundle.preparedSources.assets['new-image'].sha256, createHash('sha256').update(png).digest('hex'));
   const checked = run(['check',output,'--json','--require-provenance']);
   assert.equal(checked.status, 0, checked.stdout + checked.stderr);
@@ -241,9 +244,30 @@ test('reader serialization omits private bindings for Windows paths and missing 
       ...(origin ? {pageDirectory:'C:\\project\\output'} : {})});
     const page = unpackPageBundle(JSON.parse(scanHtml(html).scripts.find(s=>s.attrs.id==='archify-explainer-prepared').text));
     assert.equal(Object.hasOwn(page, 'inputPath'), false);
+    assert.equal(Object.hasOwn(page, 'sourcePath'), false);
     assert.doesNotMatch(JSON.stringify(page), /FixtureUser|patched-draft|archify-explainer-patch-random/);
-    assert.equal(page.sourcePath, origin ? '..\\draft.json' : null);
+    assert.equal(page.baseDir, origin ? '..' : null);
     assert.equal(page.digest, createHash('sha256').update(JSON.stringify({...page,digest:undefined})).digest('hex'));
     assert.equal(JSON.stringify(bundle), before, 'private validated bundle must stay unchanged');
   }
+});
+
+test('markdown panel replacement rejects document-level directives outside fences and reports exact replacement line on syntax errors', async t => {
+  const dir = temp(t), input = path.join(dir, 'author.md'), artifact = path.join(dir, 'original.html'), replacement = path.join(dir, 'panel.md');
+  fs.writeFileSync(input, '# Title {#doc}\n\nConclusion.\n\n## Why? {#first}\n\nInitial text.\n');
+  assert.equal(run(['deliver', 'explainer', input, artifact, '--json']).status, 0);
+  fs.writeFileSync(replacement, '## Why? {#first}\n\nUpdated text.\n\n@source extra title="Injected" url=https://example.com\n');
+  await assert.rejects(preparePanelPatch({ artifactPath: artifact, panelId: 'first', replacementPath: replacement }), error => {
+    assert.equal(error.archifyDiagnostics[0].code, 'explainer/patch-scope');
+    assert.equal(error.archifyDiagnostics[0].subject.line, 5);
+    return true;
+  });
+  fs.writeFileSync(replacement, '## Why? {#first}\n\n```md\n@source literal-example\n```\n');
+  const fenced = await preparePanelPatch({ artifactPath: artifact, panelId: 'first', replacementPath: replacement });
+  assert.equal(fenced.bundle.document.panels[0].blocks[0].type, 'snippet');
+  fs.writeFileSync(replacement, '## Why? {#first}\n\nValid paragraph.\n\n@bogus\n');
+  await assert.rejects(preparePanelPatch({ artifactPath: artifact, panelId: 'first', replacementPath: replacement }), error => {
+    assert.equal(error.archifyDiagnostics[0].subject.line, 5);
+    return true;
+  });
 });
