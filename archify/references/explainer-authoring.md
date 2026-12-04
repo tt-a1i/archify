@@ -288,3 +288,7 @@ node archify/bin/archify.mjs patch explainer answer.html next replacement.md rev
 ```
 
 The replacement holds one `##` panel with the same stable ID; untouched content and frozen assets are preserved. Rerun finalize on the full draft when changing shared sources, the conclusion or document-wide structure.
+
+## Shared page privacy
+
+Delivered HTML pages omit raw authored draft text (`sourceText`), local draft paths (`sourcePath`), writing diagnostics, unquoted repository file lines outside declared `@code` / `@source` line ranges, and unplotted CSV or JSON columns outside `@chart` series (`draftOmitted: true`). Only the normalized reader document, pinned excerpt text, plotted chart series, contained images, and validated child diagrams travel inside the shared page.
