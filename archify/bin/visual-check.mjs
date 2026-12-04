@@ -1302,8 +1302,11 @@ function findOnPath(command, env, platform, resolveExecutable) {
   // backslashes and split PATH on ';'.
   const pathApi = platform === 'win32' ? path.win32 : path.posix;
   const directories = String(env.PATH || '').split(pathApi.delimiter).filter(Boolean);
+  const winExtensions = platform === 'win32'
+    ? String(env.PATHEXT || '.EXE').split(';').filter((entry) => /^\.exe$/i.test(entry))
+    : [];
   const extensions = platform === 'win32'
-    ? String(env.PATHEXT || '.EXE;.CMD;.BAT;.COM').split(';').filter(Boolean)
+    ? (winExtensions.length ? winExtensions : ['.EXE'])
     : [''];
   for (const directory of directories) {
     for (const extension of extensions) {
