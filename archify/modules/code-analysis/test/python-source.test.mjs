@@ -50,9 +50,11 @@ const syntax = [
   ['3.13', 'class Box[T = int]: pass\n'],
   ['3.14', 'result = t"hello {name}"\n'],
   ['3.14', 'try: pass\nexcept ValueError, TypeError: pass\n'],
+  ['3.15', 'lazy import json\n'],
+  ['3.15', 'lazy from json import loads\n'],
 ];
-test('Python 3.8–3.14 syntax gates follow language targets, including PEP 701 checker rules', () => {
-  for (let minor = 8; minor <= 14; minor++) for (const [minimum, code] of syntax)
+test('Python 3.8–3.15 syntax gates follow language targets, including PEP 701 checker rules', () => {
+  for (let minor = 8; minor <= 15; minor++) for (const [minimum, code] of syntax)
     assert.equal(parsePython(code, `3.${minor}`).errors.length > 0, minor < Number(minimum.split('.')[1]), `target 3.${minor}, feature ${minimum}: ${code}`);
   assert.ok(parsePython('result = f"{\'a\\nb\'}"', '3.11').errors.length);
   assert.equal(parsePython('result = f"{\'a\\nb\'}"', '3.12').errors.length, 0);
@@ -61,12 +63,12 @@ test('Python target selection is recorded and invalid configuration fails before
   const current = fixture(t, { 'entry.py': 'class Box[T]: pass\n' });
   const older = extractFacts(current.root, { language: 'py', config: mergeConfig(loadConfig(), { python: { targetVersion: '3.11' } }) }).facts;
   assert.ok(older.parse_errors.length); assert.notEqual(older.repository.adapter, current.facts.repository.adapter);
-  for (const value of ['3.15', '2.7', 3.14, 'latest']) assert.throws(() => extractFacts(current.root, { language: 'py', config: mergeConfig(loadConfig(), { python: { targetVersion: value } }) }), error => error.diagnostics[0].code === 'extract/python-target-version');
+  for (const value of ['3.16', '2.7', 3.14, 'latest']) assert.throws(() => extractFacts(current.root, { language: 'py', config: mergeConfig(loadConfig(), { python: { targetVersion: value } }) }), error => error.diagnostics[0].code === 'extract/python-target-version');
 });
 
 test('Python parser matches upstream version gates and unterminated continuation diagnostics', () => {
   // Adapted from Pyright 1.1.414 parser.test.ts: FinallyExit1,
-  // TrailingBackslashCRAtEOF, and the Python 3.14 lazy import cases.
+  // TrailingBackslashCRAtEOF, and the lazy import cases at 3.14 and 3.15.
   const returning = 'def work():\n    try: pass\n    finally: return 1\n';
   assert.equal(parsePython(returning, '3.13').errors.length, 0);
   assert.equal(parsePython(returning, '3.14').errors.length, 1);
@@ -74,7 +76,21 @@ test('Python parser matches upstream version gates and unterminated continuation
   assert.ok(trailing.errors.some(error => /unexpected EOF/i.test(error.message)));
   for (const statement of ['lazy import json', 'lazy from json import loads']) {
     assert.equal(parsePython(statement + '\n', '3.14').errors.length, 1);
+    assert.equal(parsePython(statement + '\n', '3.15').errors.length, 0);
   }
+  assert.equal(parsePython('lazy from json import *\n', '3.15').errors.length, 1);
+});
+test('Python 3.15 target accepts lazy imports and keeps invalid lazy forms as parse errors', t => {
+  const files = { 'entry.py': 'lazy import helper\nimport lazy\nfrom lazy import value\n', 'helper.py': '', 'lazy.py': 'value = 1\n', 'star.py': 'lazy from helper import *\n' };
+  const older = fixture(t, files).facts;
+  assert.deepEqual(older.parse_errors.map(error => error.path), ['entry.py', 'star.py']);
+  assert.deepEqual(older.imports, []);
+  const current = fixture(t, files, { targetVersion: '3.15' }).facts;
+  assert.equal(current.repository.adapter, 'pyright-parser@1.1.414/python-3.15');
+  assert.deepEqual(current.parse_errors.map(error => [error.path, error.message]), [['star.py', "Wildcard imports cannot be used with 'lazy' (line 1)"]]);
+  assert.deepEqual(current.imports.map(edge => [edge.from, edge.to, edge.lazy]), [
+    ['entry.py', 'helper.py', true], ['entry.py', 'lazy.py', undefined], ['entry.py', 'lazy.py', undefined],
+  ]);
 });
 
 test('Python type comments are not executable calls and byte loader arguments remain opaque', t => {

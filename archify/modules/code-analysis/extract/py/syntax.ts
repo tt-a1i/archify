@@ -6,7 +6,7 @@ import { PythonVersion } from './upstream/common/pythonVersion.js';
 import { validateStringVersion } from './upstream/parser/stringVersionChecks.js';
 
 export function parsePython(text: string, targetVersion = '3.14') {
-    if (!/^3\.(?:[8-9]|1[0-4])$/.test(targetVersion)) throw new Error(`Unsupported target Python version: ${targetVersion}`);
+    if (!/^3\.(?:[8-9]|1[0-5])$/.test(targetVersion)) throw new Error(`Unsupported target Python version: ${targetVersion}`);
     const options = new ParseOptions();
     options.pythonVersion = PythonVersion.create(...targetVersion.split('.').map(Number) as [number, number]);
     const sink = new DiagnosticSink();

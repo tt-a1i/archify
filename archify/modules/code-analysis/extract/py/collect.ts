@@ -62,6 +62,10 @@ export function collectImports(tree: Node, context: SourceContext, bindings: Bin
             const first = d.forIfNodes[0]; visit(first.d.iterableExpr, flags);
             many([first.d.targetExpr, ...d.forIfNodes.slice(1), d.expr], { ...flags, conditional: true, ...(d.isGenerator ? { lazy: true } : {}) }); return;
         }
+        // A PEP 810 `lazy` statement's range starts at its soft keyword; the
+        // module loads on first use, so the edge is deferred like a body import.
+        if ((node.nodeType === K.Import || node.nodeType === K.ImportFrom) && /^lazy\b/.test(context.text.slice(node.start, node.start + 5)))
+            flags = { ...flags, lazy: true };
         if (node.nodeType === K.Import) {
             for (const item of d.list) emit(node, flags, { kind: 'static', level: 0, module: moduleName(item.d.module), names: ['*'] }); return;
         }
