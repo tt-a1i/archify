@@ -12,6 +12,7 @@ export function semanticErrors(name, data) {
   if (name === 'baseline') report.unique(data.accepted, 'id', '/accepted');
   if (name === 'raw-facts') rawFactsErrors(data, report);
   if (name === 'module-graph') moduleGraphErrors(data, report);
+  if (name === 'findings') report.unique(data.diagnostics, 'id', '/diagnostics');
   return report.errors;
 }
 
@@ -447,12 +448,19 @@ function followsForwardingPath(call, targetFile, { staticImports, capturedPoint,
 function moduleGraphErrors(data, { add, unique }) {
   const ids = unique(data.modules, 'id', '/modules');
   const pairs = new Set();
+  const fanIn = new Map(), fanOut = new Map();
   data.edges.forEach((edge, i) => {
     for (const key of ['from', 'to']) if (!ids.has(edge[key])) add(`/edges/${i}/${key}`, 'must reference an existing module');
     if (edge.from === edge.to) add(`/edges/${i}`, 'must connect two distinct modules');
     const pair = JSON.stringify([edge.from, edge.to]);
     if (pairs.has(pair)) add(`/edges/${i}`, 'must be aggregated into one edge per module pair');
     pairs.add(pair);
+    fanIn.set(edge.to, (fanIn.get(edge.to) || 0) + 1);
+    fanOut.set(edge.from, (fanOut.get(edge.from) || 0) + 1);
+  });
+  data.modules.forEach((module, i) => {
+    if (module.fanIn !== (fanIn.get(module.id) || 0)) add(`/modules/${i}/fanIn`, 'must match graph edge counts');
+    if (module.fanOut !== (fanOut.get(module.id) || 0)) add(`/modules/${i}/fanOut`, 'must match graph edge counts');
   });
   if (!data.fileModules) return;
   const counts = new Map();

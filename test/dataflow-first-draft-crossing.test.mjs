@@ -6,7 +6,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
+import { compileDataflow } from '../archify/renderers/dataflow/dataflow-compiler.mjs';
+import { prepareDiagramBrandMarks } from '../archify/renderers/shared/brand-marks.mjs';
 import { collectAmbiguousCorridors, properSegmentIntersection } from '../archify/renderers/shared/geometry.mjs';
+import { failedDiagnostic, renderedArrowheadMasks, showcase } from './helpers/showcase-validation.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
@@ -14,21 +18,88 @@ const renderer = path.join(skillRoot, 'renderers', 'dataflow', 'render-dataflow.
 const cli = path.join(skillRoot, 'bin', 'archify.mjs');
 const fixture = path.join(__dirname, 'fixtures', 'dataflow-first-draft', 'ml-features.dataflow.json');
 
-function render(diagram) {
+test('Dataflow brand width repairs do not put an arrowhead under a label', async t => {
+  const validate = showcase(t, 'dataflow');
+  const diagram = {
+    meta: { title: 'Publish data', output: 'diagram.html' },
+    stages: [{ label: 'Source' }, { label: 'Process' }],
+    nodes: [
+      { id: 'source', label: 'Source', type: 'backend', stage: 0, row: 0 },
+      { id: 'publish', label: 'GitHub release job', type: 'backend', brand: 'github', stage: 1, row: 0, width: 80 },
+    ],
+    flows: [{ from: 'source', to: 'publish', label: 'data', labelAt: [232, 162] }],
+  };
+  const rail = failedDiagnostic(validate(diagram), 'layout/brand-top-rail');
+  assert.equal(rail.evidence.minimumWidthPx, 135);
+  assert.deepEqual(rail.supportedFixes, []);
+
+  // Offsets still render a mask, even when the node-edit verifier has no labelAt to check.
+  const { labelAt, ...flow } = diagram.flows[0];
+  const offset = { ...diagram, flows: [{ ...flow, labelDx: 28, labelDy: 15 }] };
+  await prepareDiagramBrandMarks('dataflow', offset);
+  assert.throws(() => compileDataflow({ dataflow: offset, qualityProfile: 'showcase', verifyRenderedSvg: () => true }), error => {
+    assert.deepEqual(error.archifyDiagnostics?.find(({ code }) => code === 'layout/brand-top-rail')?.supportedFixes, []);
+    return true;
+  });
+
+  diagram.nodes[1].width = 135;
+  const masked = validate(diagram);
+  assert.ok(masked.ok, JSON.stringify(masked.diagnostics));
+  assert.deepEqual(await dataflowArrowheadMasks(diagram), [['0', '0']]);
+});
+
+test('Dataflow brand width repairs preserve an unrelated existing arrowhead mask', async t => {
+  const validate = showcase(t, 'dataflow');
+  const diagram = {
+    stages: [{ label: 'Source' }, { label: 'Process' }],
+    nodes: [
+      { id: 'source', label: 'Source', type: 'backend', stage: 0, row: 0 },
+      { id: 'publish', label: 'GitHub release job', type: 'backend', brand: 'github', stage: 1, row: 0, width: 80 },
+      { id: 'read', label: 'Read', type: 'backend', stage: 0, row: 2 },
+      { id: 'store', label: 'Store', type: 'backend', stage: 1, row: 2, width: 80 },
+    ],
+    flows: [
+      { from: 'source', to: 'publish', label: 'data' },
+      { from: 'read', to: 'store', label: 'record', labelAt: [253, 390] },
+    ],
+  };
+  const rail = failedDiagnostic(validate(diagram), 'layout/brand-top-rail');
+  assert.deepEqual(rail.supportedFixes, ['set /nodes/1/width to 135']);
+  diagram.nodes[1].width = 135;
+  const repaired = validate(diagram);
+  assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+  assert.deepEqual(await dataflowArrowheadMasks(diagram), [['1', '1']]);
+});
+
+async function dataflowArrowheadMasks(diagram) {
+  const dataflow = { ...diagram, meta: { title: 'Width repair', output: 'diagram.html', ...diagram.meta } };
+  await prepareDiagramBrandMarks('dataflow', dataflow);
+  return renderedArrowheadMasks(compileDataflow({ dataflow, qualityProfile: 'showcase' }));
+}
+
+function render(diagram, env = process.env) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-dataflow-first-draft-'));
   const input = path.join(directory, 'candidate.json');
   const output = path.join(directory, 'candidate.html');
   fs.writeFileSync(input, JSON.stringify(diagram));
-  const result = spawnSync(process.execPath, [renderer, input, output], { cwd: directory, encoding: 'utf8' });
+  const result = spawnSync(process.execPath, [renderer, input, output], { cwd: directory, encoding: 'utf8', env });
   return { ...result, input, output, html: result.status === 0 ? fs.readFileSync(output, 'utf8') : '' };
 }
 
 const attrs = (tag) => Object.fromEntries([...tag.matchAll(/([a-zA-Z-]+)="([^"]*)"/g)].map((match) => [match[1], match[2]]));
 
+function nodeBox(html, id) {
+  const match = html.match(new RegExp(`data-node-id="${id}"[^>]*>[\\s\\S]*?<rect\\b[^>]*>`));
+  assert.ok(match, `the ${id} node is drawn`);
+  const { x, y, width, height } = attrs(match[0]);
+  return { x: Number(x), y: Number(y), width: Number(width), height: Number(height) };
+}
+
 function routes(html) {
   return [...html.matchAll(/<path\b[^>]*data-composition-points="[^"]*"[^>]*>/g)].map((match) => attrs(match[0]))
     .filter((route) => route['data-edge-from'])
     .map((route) => ({
+      id: route['data-edge-id'],
       from: route['data-edge-from'],
       to: route['data-edge-to'],
       points: route['data-composition-points'].split(';').map((pair) => pair.split(',').map(Number)),
@@ -48,26 +119,98 @@ function properCrossings(html) {
   return crossings;
 }
 
-test('an automatic dataflow keeps a stage-skipping flow short with a verifiable crossover', () => {
+for (const [name, pin] of [['without a crossing', {}], ['with a source side pin', { fromSide: 'right' }],
+  ['with a target side pin', { toSide: 'left' }],
+  ['with an explicit zero label offset', { labelDx: 0 }]]) {
+  test(`a stage-skipping flow remains readable ${name}`, t => {
+    const diagram = JSON.parse(fs.readFileSync(fixture, 'utf8'));
+    Object.assign(diagram.flows.find(flow => flow.from === 'store' && flow.to === 'serve'), pin);
+    const env = { ...process.env, ARCHIFY_QUALITY_PROFILE: 'showcase' };
+    const result = render(diagram, env);
+    t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.ok(routes(result.html).length >= diagram.flows.length);
+    const lookup = routes(result.html).find(route => route.from === 'store' && route.to === 'serve');
+    const length = lookup.points.slice(1).reduce((total, point, index) => total
+      + Math.abs(point[0] - lookup.points[index][0]) + Math.abs(point[1] - lookup.points[index][1]), 0);
+    const direct = Math.abs(lookup.points.at(-1)[0] - lookup.points[0][0])
+      + Math.abs(lookup.points.at(-1)[1] - lookup.points[0][1]);
+    assert.ok(length <= direct * 1.35, `lookup detour is ${length / direct} times its direct distance`);
+    assert.ok(lookup.points.length <= 4, 'lookup should not take a four-bend perimeter detour');
+    const checked = checkRenderOutputHtml(result.html);
+    assert.equal(checked.ok, true, JSON.stringify(checked.checks.filter(({ ok }) => !ok)));
+    const metrics = checked.composition.metrics;
+    assert.equal(metrics.properCrossings, 0);
+    if (pin.fromSide || pin.toSide) {
+      const from = pin.fromSide !== undefined;
+      const nodeId = from ? lookup.from : lookup.to;
+      const { x, width } = nodeBox(result.html, nodeId);
+      assert.equal(lookup.points.at(from ? 0 : -1)[0], x + (from ? width : 0),
+        `the lookup uses the authored ${pin.fromSide || pin.toSide} side of ${nodeId}`);
+    } else if (pin.labelDx === 0) {
+      const label = result.html.match(/<text\b[^>]*>online lookup<\/text>/);
+      assert.ok(label, 'the lookup label is drawn');
+      const { x, y } = attrs(label[0]);
+      const [a, b] = lookup.points.slice(lookup.points.length === 2 ? 0 : 1);
+      const baseY = lookup.points.length === 2 ? a[1] : (a[1] + b[1]) / 2;
+      assert.deepEqual([Number(x), Number(y)], [(a[0] + b[0]) / 2, baseY - 10],
+        'the lookup keeps the authored zero-offset label anchor');
+    } else {
+      assert.equal(metrics.resolvedCrossovers, 0, 'the automatic choice fits a clear short route');
+      const [start, lowerStart, lowerEnd, end] = lookup.points;
+      assert.equal(start[0], lowerStart[0]);
+      assert.equal(end[0], lowerEnd[0]);
+      assert.equal(lowerStart[1], lowerEnd[1]);
+      assert.ok(lowerStart[1] > Math.max(start[1], end[1]), 'the route leaves and enters from below');
+    }
+    assert.equal(properCrossings(result.html).length, metrics.resolvedCrossovers);
+    if (Object.keys(pin).length === 0) {
+      const validation = spawnSync(process.execPath, [cli, 'validate', 'dataflow', result.input, '--quality', 'showcase', '--json'], { encoding: 'utf8' });
+      assert.equal(validation.status, 0, validation.stdout + validation.stderr);
+    }
+  });
+}
+
+test('a distant foreign pinned label still allows a crossing-free lookup bypass', t => {
   const diagram = JSON.parse(fs.readFileSync(fixture, 'utf8'));
+  const accounts = diagram.flows.find(flow => flow.label === 'accounts');
+  accounts.labelAt = [165, 440];
   const result = render(diagram);
+  t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.ok(routes(result.html).length >= diagram.flows.length);
-  const lookup = routes(result.html).find(route => route.from === 'store' && route.to === 'serve');
-  const length = lookup.points.slice(1).reduce((total, point, index) => total
-    + Math.abs(point[0] - lookup.points[index][0]) + Math.abs(point[1] - lookup.points[index][1]), 0);
-  const direct = Math.abs(lookup.points.at(-1)[0] - lookup.points[0][0])
-    + Math.abs(lookup.points.at(-1)[1] - lookup.points[0][1]);
-  assert.ok(length <= direct * 1.35, `lookup detour is ${length / direct} times its direct distance`);
-  assert.ok(lookup.points.length <= 4, 'lookup should not take a four-bend perimeter detour');
-  const checked = spawnSync(process.execPath, [cli, 'check', result.output, '--json'], { encoding: 'utf8' });
-  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
-  const metrics = JSON.parse(checked.stdout).composition.metrics;
+  const checked = checkRenderOutputHtml(result.html);
+  assert.equal(checked.ok, true, JSON.stringify(checked.checks.filter(({ ok }) => !ok)));
+  const metrics = checked.composition.metrics;
   assert.equal(metrics.properCrossings, 0);
-  assert.ok(metrics.resolvedCrossovers > 0, 'the crossing needs actual matching halo geometry');
-  assert.equal(properCrossings(result.html).length, metrics.resolvedCrossovers);
-  const validation = spawnSync(process.execPath, [cli, 'validate', 'dataflow', result.input, '--quality', 'showcase', '--json'], { encoding: 'utf8' });
-  assert.equal(validation.status, 0, validation.stdout + validation.stderr);
+  assert.equal(metrics.resolvedCrossovers, 0);
+  const label = result.html.match(/<text\b[^>]*>accounts<\/text>/);
+  assert.ok(label, 'the accounts label is drawn');
+  const { x, y } = attrs(label[0]);
+  assert.deepEqual([Number(x), Number(y)], accounts.labelAt);
+});
+
+test('a lookup bypass cannot cross an authored straight run at a redundant waypoint', t => {
+  const diagram = JSON.parse(fs.readFileSync(fixture, 'utf8'));
+  diagram.nodes.push({ id: 'archive', type: 'database', label: 'Archive', stage: 0, row: 4 });
+  const waypoint = [530, 552];
+  diagram.flows.push({
+    from: 'registry', to: 'archive', label: 'archive', labelSegment: 2,
+    fromSide: 'bottom', toSide: 'right', via: [waypoint, [530, 613]],
+  });
+  const result = render(diagram);
+  t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const rendered = routes(result.html);
+  const pinned = rendered.find(route => route.from === 'registry' && route.to === 'archive');
+  const lookup = rendered.find(route => route.from === 'store' && route.to === 'serve');
+  const [start, interior, turn] = pinned.points;
+  assert.deepEqual(interior, waypoint);
+  assert.equal(start[0], interior[0]);
+  assert.equal(turn[0], interior[0]);
+  assert.ok(start[1] < interior[1] && interior[1] < turn[1], 'the waypoint is inside the straight run');
+  assert.ok(lookup.points.slice(1).every((end, i) => !properSegmentIntersection(
+    lookup.points[i], end, start, turn,
+  )), 'the lookup must avoid the pinned straight run, which cannot use a crossover halo');
 });
 
 test('automatic crossing optimization does not replace a readable port bridge with a micro jog', t => {
@@ -108,6 +251,44 @@ test('automatic crossing optimization does not replace a readable port bridge wi
         'a free endpoint should align when its straight route and label both fit');
     }
   }
+});
+
+test('ordinary routing treats a straight-through authored via as the interior of its line', t => {
+  const diagram = {
+    schema_version: 1, diagram_type: 'dataflow',
+    meta: { title: 'Independent routes', output: 'routes.html', quality_profile: 'showcase' },
+    stages: ['First', 'Middle', 'Last'].map(label => ({ label })),
+    nodes: [['a', 0, 1], ['b', 2, 1], ['c', 1, 0], ['d', 1, 2]]
+      .map(([id, stage, row]) => ({ id, type: 'backend', label: id.toUpperCase(), stage, row })),
+    flows: [
+      { id: 'across', from: 'a', to: 'b', label: 'Across', via: [[315, 271]] },
+      { id: 'down', from: 'c', to: 'd', label: 'Down' },
+    ],
+  };
+  const automatic = render(diagram);
+  t.after(() => fs.rmSync(path.dirname(automatic.input), { recursive: true, force: true }));
+  assert.equal(automatic.status, 0, automatic.stdout + automatic.stderr);
+  const [across, down] = routes(automatic.html);
+  assert.deepEqual(across.points.slice(1, -1), diagram.flows[0].via);
+  const [start, end] = [across.points[0], across.points.at(-1)];
+  assert.ok(down.points.slice(1).every((point, index) =>
+    !properSegmentIntersection(start, end, down.points[index], point)),
+  'the automatic flow detours around the authored straight run');
+
+  diagram.flows[1].route = 'straight';
+  const authored = render(diagram);
+  t.after(() => fs.rmSync(path.dirname(authored.input), { recursive: true, force: true }));
+  assert.notEqual(authored.status, 0);
+  assert.match(authored.stderr, /composition\/proper-crossing[^\n]*at \[315, 271\]/);
+
+  diagram.meta.quality_profile = 'standard';
+  diagram.flows[1].labelAt = [315, 201];
+  const standard = render(diagram);
+  t.after(() => fs.rmSync(path.dirname(standard.input), { recursive: true, force: true }));
+  assert.equal(standard.status, 0, standard.stdout + standard.stderr);
+  const checked = checkRenderOutputHtml(standard.html);
+  assert.equal(checked.ok, true, JSON.stringify(checked.checks.filter(({ ok }) => !ok)));
+  assert.equal(checked.composition.metrics.properCrossings, 1);
 });
 
 test('a pinned dataflow route keeps its geometry and its crossing diagnostic', () => {
@@ -162,8 +343,8 @@ test('a cheaper crossover cannot retain a route through intervening nodes', () =
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.deepEqual(routes(result.html).map(({ from, to }) => [from, to]),
     diagram.flows.map(({ from, to }) => [from, to]));
-  const checked = spawnSync(process.execPath, [cli, 'check', result.output, '--json'], { encoding: 'utf8' });
-  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+  const checked = checkRenderOutputHtml(result.html);
+  assert.equal(checked.ok, true, JSON.stringify(checked.checks.filter(({ ok }) => !ok)));
 });
 
 test('automatic independent branches keep separate corridors even without a proper crossing', () => {
@@ -202,8 +383,8 @@ for (const vertical of [false, true]) {
       + Math.abs(route.points.at(-1)[1] - route.points[0][1]);
     assert.ok(distance < direct * 2.1, 'a local obstacle should only need a local detour');
     assert.ok(route.points.length <= 6, 'a single obstacle needs at most four bends');
-    const checked = spawnSync(process.execPath, [cli, 'check', result.output, '--json'], { encoding: 'utf8' });
-    assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+    const checked = checkRenderOutputHtml(result.html);
+    assert.equal(checked.ok, true, JSON.stringify(checked.checks.filter(({ ok }) => !ok)));
 
     diagram.flows[0].route = 'straight';
     const pinned = render(diagram);
@@ -239,8 +420,8 @@ test('overlapping obstructed presets can be repaired without blocking each other
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.deepEqual(routes(result.html).map(({ from, to }) => [from, to]),
       flows.map(({ from, to }) => [from, to]));
-    const checked = spawnSync(process.execPath, [cli, 'check', result.output, '--json'], { encoding: 'utf8' });
-    assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+    const checked = checkRenderOutputHtml(result.html);
+    assert.equal(checked.ok, true, JSON.stringify(checked.checks.filter(({ ok }) => !ok)));
   }
   diagram.flows[0].route = 'straight';
   const pinned = render(diagram);
@@ -265,6 +446,361 @@ test('automatic detours cross stage frames without following their borders', () 
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.deepEqual(routes(result.html).map(({ from, to }) => [from, to]),
     diagram.flows.map(({ from, to }) => [from, to]));
-  const checked = spawnSync(process.execPath, [cli, 'check', result.output, '--json'], { encoding: 'utf8' });
-  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+  const checked = checkRenderOutputHtml(result.html);
+  assert.equal(checked.ok, true, JSON.stringify(checked.checks.filter(({ ok }) => !ok)));
+});
+
+test('omitted rows align independent branches while explicit rows and flow pins stay authoritative', t => {
+  const diagram = {
+    schema_version: 1, diagram_type: 'dataflow',
+    meta: { title: 'Two independent branches', output: 'branches.html', quality_profile: 'showcase' },
+    stages: ['Input', 'Worker', 'Output'].map(label => ({ label })),
+    nodes: [['a', 0, 0], ['b', 0, 2], ['y', 1], ['idle', 1, 1], ['x', 1], ['c', 2, 0], ['d', 2, 2]]
+      .map(([id, stage, row]) => ({ id, stage, row, type: 'backend', label: id })),
+    flows: [['a', 'x'], ['b', 'y'], ['x', 'c'], ['y', 'd']]
+      .map(([from, to]) => ({ from, to, label: from + to, route: 'auto' })),
+  };
+  function draw(input) {
+    const result = render(input);
+    t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
+    assert.equal(result.status, 0, result.stderr);
+    return result.html;
+  }
+  const declared = { ...diagram, nodes: diagram.nodes.map(node => ({
+    ...node, row: node.row ?? (node.id === 'y' ? 0 : 2),
+  })) };
+  const explicit = draw(declared);
+  const automatic = draw(diagram);
+  assert.ok(nodeBox(automatic, 'x').y < nodeBox(automatic, 'y').y);
+  for (const node of diagram.nodes.filter(node => node.row !== undefined)) {
+    assert.deepEqual(nodeBox(automatic, node.id), nodeBox(explicit, node.id));
+  }
+  assert.deepEqual(properCrossings(automatic), []);
+  const branches = routes(automatic);
+  assert.deepEqual(branches.map(({ from, to }) => [from, to]),
+    diagram.flows.map(({ from, to }) => [from, to]));
+  for (const { from, to, points } of branches) {
+    assert.equal(points.length, 2, `${from} → ${to} stays straight`);
+    assert.equal(points[0][1], points[1][1], `${from} → ${to} stays horizontal`);
+  }
+
+  // An authored label offset keeps the declaration-order rows.
+  diagram.flows[0].labelDx = 0;
+  const pinned = draw(diagram);
+  assert.ok(nodeBox(pinned, 'y').y < nodeBox(pinned, 'x').y);
+  for (const node of diagram.nodes) assert.deepEqual(nodeBox(pinned, node.id), nodeBox(explicit, node.id));
+});
+
+test('automatic placement skips a row blocked by a taller pinned node', t => {
+  const result = render({
+    schema_version: 1, diagram_type: 'dataflow',
+    meta: { title: 'Tall input', output: 'tall.html', quality_profile: 'showcase' },
+    stages: [{ label: 'Prepare' }, { label: 'Finish' }],
+    nodes: [
+      { id: 'tall', type: 'backend', label: 'Tall', stage: 0, row: 0, height: 150 },
+      { id: 'next', type: 'backend', label: 'Next', stage: 0 },
+    ],
+    flows: [],
+  });
+  t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
+  assert.equal(result.status, 0, result.stderr);
+  const tall = nodeBox(result.html, 'tall');
+  const next = nodeBox(result.html, 'next');
+  assert.equal(tall.y, 128);
+  assert.equal(tall.height, 150);
+  assert.equal(next.y, 356, 'the automatic node uses row 2');
+  assert.ok(next.y - (tall.y + tall.height) >= 10);
+});
+
+for (const { name, nodes, expected, viewBox } of [
+  {
+    name: 'backtracks before declaring a stage full',
+    nodes: [{ id: 'short' }, { id: 'tall', height: 180 }, { id: 'pin2', row: 2 }, { id: 'pin4', row: 4 }],
+    expected: { short: 470, tall: 128, pin2: 356, pin4: 584 },
+  },
+  {
+    name: 'skips a row above the readable area',
+    nodes: [{ id: 'offset', yOffset: -65 }, { id: 'pin', stage: 1, row: 0 }],
+    expected: { offset: 177, pin: 128 },
+  },
+  {
+    name: 'clears a pinned node in another stage',
+    nodes: [{ id: 'pin', row: 0 }, { id: 'wide', stage: 1, width: 320 }],
+    expected: { pin: 128, wide: 242 },
+  },
+  {
+    name: 'backtracks to fit an authored canvas height',
+    nodes: [{ id: 'short' }, { id: 'tall', height: 100 }],
+    expected: { short: 242, tall: 128 },
+    viewBox: [480, 400],
+  },
+]) {
+  test(`automatic placement ${name}`, t => {
+    const result = render({
+      schema_version: 1, diagram_type: 'dataflow',
+      meta: { title: 'Automatic placement', output: 'rows.html', quality_profile: 'showcase', viewBox },
+      stages: [{ label: 'Prepare' }, { label: 'Finish' }],
+      nodes: nodes.map(node => ({ type: 'backend', stage: 0, label: node.id, ...node })),
+      flows: [],
+    });
+    t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
+    assert.equal(result.status, 0, result.stderr);
+    for (const [id, y] of Object.entries(expected)) assert.equal(nodeBox(result.html, id).y, y, id);
+  });
+}
+
+test('automatic row swaps preserve clearance from pinned and movable nodes', t => {
+  for (const fixed of [false, true]) {
+    for (const yOffset of [5, 4]) {
+      const nodes = [
+        { id: 'a', stage: 0, row: 0 },
+        { id: 'b', stage: 0, row: fixed ? 2 : 1 },
+        { id: 'short', stage: 1 },
+        ...(fixed ? [{ id: 'pinned', stage: 1, row: 1 }] : []),
+        { id: 'tall', stage: 1, height: 100, yOffset },
+      ];
+      const result = render({
+        schema_version: 1, diagram_type: 'dataflow',
+        meta: { title: 'Row swaps', output: 'swaps.html', quality_profile: 'showcase' },
+        stages: [{ label: 'Input' }, { label: 'Output' }],
+        nodes: nodes.map(node => ({ type: 'backend', label: node.id, ...node })),
+        flows: [{ from: 'a', to: 'tall', label: 'A' }, { from: 'b', to: 'short', label: 'B' }],
+      });
+      t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(nodeBox(result.html, 'a').y, 128);
+      assert.equal(nodeBox(result.html, 'b').y, fixed ? 356 : 242);
+      if (fixed) assert.equal(nodeBox(result.html, 'pinned').y, 242);
+      if (!fixed && yOffset === 5) {
+        assert.ok(nodeBox(result.html, 'tall').y < nodeBox(result.html, 'short').y,
+          'the branches can align using a different pair of rows');
+      }
+      const output = nodes.filter(node => node.stage === 1).map(node => nodeBox(result.html, node.id))
+        .sort((a, b) => a.y - b.y);
+      for (let i = 1; i < output.length; i++) {
+        assert.ok(output[i].y - (output[i - 1].y + output[i - 1].height) >= 10);
+      }
+    }
+  }
+});
+
+test('an overfull automatic stage identifies the node without an available row', t => {
+  const nodes = [
+    ...Array.from({ length: 5 }, (_, i) => ({ id: `prepare${i}`, stage: 0 })),
+    ...Array.from({ length: 6 }, (_, i) => ({ id: `n${i}`, stage: 1 })),
+    { id: 'later', stage: 0 },
+  ].map(node => ({ type: 'backend', label: 'Node', ...node }));
+  const result = render({
+    schema_version: 1, diagram_type: 'dataflow',
+    meta: { title: 'Full stage', output: 'full.html', quality_profile: 'showcase' },
+    stages: [{ label: 'Prepare' }, { label: 'Finish' }],
+    nodes,
+    flows: [],
+  });
+  t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /No free row for node "n5" in stage 1/);
+  const validation = spawnSync(process.execPath, [cli, 'validate', 'dataflow', result.input, '--json'], { encoding: 'utf8' });
+  assert.notEqual(validation.status, 0);
+  const { diagnostics } = JSON.parse(validation.stdout);
+  const capacity = diagnostics.find(diagnostic => diagnostic.code === 'dataflow/stage-capacity');
+  assert.ok(capacity, JSON.stringify(diagnostics));
+  assert.deepEqual(capacity.subject, { diagramType: 'dataflow', path: '/nodes/10', nodeId: 'n5' });
+  assert.equal(capacity.evidence.stage, 1);
+  assert.deepEqual(capacity.evidence.occupiedRows, [0, 1, 2, 3, 4]);
+  assert.deepEqual(capacity.evidence.candidateRows.map(row => row.occupiedBy), [['n0'], ['n1'], ['n2'], ['n3'], ['n4']]);
+  assert.ok(capacity.supportedFixes.some(fix => /move.*n5.*stage/i.test(fix)));
+});
+
+test('a duplicate Dataflow row offers an exact edit only if its routes also validate', t => {
+  const dataflow = {
+    schema_version: 1, diagram_type: 'dataflow',
+    meta: { title: 'Meter archive and usage table', output: 'meters.html' },
+    stages: ['Produce', 'Ingest', 'Store'].map(label => ({ label })),
+    nodes: [
+      { id: 'meter', type: 'backend', label: 'Meter', stage: 0, row: 0 },
+      { id: 'collector', type: 'backend', label: 'Collector', stage: 1, row: 0 },
+      { id: 'usage', type: 'database', label: 'Usage table', stage: 2, row: 0 },
+      { id: 'archive', type: 'database', label: 'Reading archive', stage: 2, row: 0 },
+    ],
+    flows: [
+      { from: 'meter', to: 'collector', label: 'readings' },
+      { from: 'collector', to: 'usage', label: 'usage totals' },
+      { from: 'collector', to: 'archive', label: 'raw records' },
+    ],
+  };
+  const { input } = render(dataflow);
+  t.after(() => fs.rmSync(path.dirname(input), { recursive: true, force: true }));
+  function validate(document) {
+    fs.writeFileSync(input, JSON.stringify(document));
+    const result = spawnSync(process.execPath, [cli, 'validate', 'dataflow', input, '--quality', 'showcase', '--json'], { encoding: 'utf8' });
+    return JSON.parse(result.stdout);
+  }
+  const rejected = validate(dataflow);
+  assert.equal(rejected.ok, false);
+  const diagnosis = rejected.diagnostics.find(d => d.code === 'dataflow/node-overlap');
+  assert.deepEqual(diagnosis?.subject, { diagramType: 'dataflow', node: 'archive', path: '/nodes/3/row' });
+  const match = diagnosis.supportedFixes[0].match(/^set \/nodes\/3\/row to verified row (\d+)$/);
+  assert.ok(match, JSON.stringify(diagnosis));
+  const repaired = structuredClone(dataflow);
+  repaired.nodes[3].row = Number(match[1]);
+  assert.equal(validate(repaired).ok, true, 'the emitted row clears both node and route failures');
+
+  dataflow.meta.viewBox = [725, 485];
+  const couldNotRepair = validate(dataflow);
+  const pinned = couldNotRepair.diagnostics.find(d => d.code === 'dataflow/node-overlap');
+  assert.deepEqual(pinned?.supportedFixes, [], 'the fixed canvas prevents any standalone row repair from passing');
+});
+
+test('an isolated Dataflow overlap can be fixed by moving the first node', t => {
+  const validate = showcase(t, 'dataflow');
+  const diagram = {
+    meta: { viewBox: [800, 395] },
+    stages: [{ label: 'Prepare' }, { label: 'Finish' }],
+    nodes: [
+      { id: 'short', type: 'backend', label: 'Short', stage: 0, row: 0 },
+      { id: 'tall', type: 'backend', label: 'Tall', stage: 0, row: 0, height: 100 },
+    ],
+    flows: [],
+  };
+  const issue = failedDiagnostic(validate(diagram), 'dataflow/node-overlap');
+  assert.deepEqual(issue.subject, { diagramType: 'dataflow', node: 'short', path: '/nodes/0/row' });
+  assert.equal(issue.evidence.otherId, 'tall');
+  assert.equal(issue.evidence.stage, 0);
+  assert.equal(issue.evidence.row, 0);
+  assert.match(issue.message, /Node "short" can move/);
+  const edit = issue.supportedFixes[0]?.match(/^set \/nodes\/0\/row to verified row (\d+)$/);
+  assert.ok(edit, JSON.stringify(issue));
+  diagram.nodes[0].row = Number(edit[1]);
+  const repaired = validate(diagram);
+  assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+});
+
+test('moving one tall Dataflow node repairs both of its overlaps', t => {
+  const validate = showcase(t, 'dataflow');
+  const diagram = {
+    stages: [{ label: 'Prepare' }, { label: 'Finish' }],
+    nodes: [
+      { id: 'tall', type: 'backend', label: 'Tall', stage: 0, row: 0, height: 190 },
+      { id: 'first', type: 'backend', label: 'First', stage: 0, row: 0 },
+      { id: 'second', type: 'backend', label: 'Second', stage: 0, row: 1 },
+    ],
+    flows: [],
+  };
+  const result = validate(diagram);
+  assert.equal(result.ok, false);
+  const overlaps = result.diagnostics.filter(({ code }) => code === 'dataflow/node-overlap');
+  assert.equal(overlaps.length, 2, JSON.stringify(result.diagnostics));
+  const { subject, supportedFixes } = overlaps[0];
+  assert.deepEqual(subject, { diagramType: 'dataflow', node: 'tall', path: '/nodes/0/row' });
+  assert.equal(supportedFixes.length, 1);
+  const edit = supportedFixes[0].match(/^set \/nodes\/0\/row to verified row (\d+)$/);
+  assert.ok(edit, JSON.stringify(overlaps[0]));
+  for (const overlap of overlaps) {
+    assert.deepEqual(overlap.subject, subject);
+    assert.deepEqual(overlap.supportedFixes, supportedFixes);
+  }
+  const [, row] = edit;
+  diagram.nodes[0].row = Number(row);
+  const repaired = validate(diagram);
+  assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+});
+
+test('independent Dataflow overlaps get one showcase row patch and keep standard guidance', t => {
+  const validate = showcase(t, 'dataflow');
+  const diagram = {
+    stages: [{ label: 'Prepare' }, { label: 'Finish' }],
+    nodes: [
+      { id: 'prepare-task', type: 'backend', label: 'Task', stage: 0, row: 0 },
+      { id: 'prepare-review', type: 'backend', label: 'Review', stage: 0, row: 0 },
+      { id: 'finish-task', type: 'backend', label: 'Task', stage: 1, row: 0 },
+      { id: 'finish-review', type: 'backend', label: 'Review', stage: 1, row: 0 },
+    ],
+    flows: [],
+  };
+  const original = validate(diagram, 'standard');
+  assert.equal(original.ok, false);
+  const overlaps = original.diagnostics.filter(({ code }) => code === 'dataflow/node-overlap');
+  assert.deepEqual(overlaps.map(({ evidence }) => evidence.stage).sort(), [0, 1]);
+  for (const overlap of overlaps) {
+    assert.deepEqual(overlap.supportedFixes, []);
+    assert.match(overlap.message, /stage\/row|yOffset/);
+    assert.match(overlap.message, /revalidate/i);
+  }
+
+  const showcaseResult = validate(diagram);
+  assert.equal(showcaseResult.ok, false);
+  const repairs = showcaseResult.diagnostics.flatMap(({ evidence }) => evidence.verifiedRepair ?? []);
+  assert.equal(repairs.length, 1);
+  assert.equal(repairs[0].kind, 'optional-stage-row-placement');
+  const changedStages = new Set();
+  for (const { op, path, value } of repairs[0].changes) {
+    const match = path.match(/^\/nodes\/(\d+)\/row$/);
+    assert.ok(match, path);
+    assert.equal(op, 'replace');
+    const node = diagram.nodes[Number(match[1])];
+    changedStages.add(node.stage);
+    node.row = value;
+  }
+  assert.deepEqual([...changedStages].sort(), [0, 1]);
+  const repaired = validate(diagram);
+  assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+});
+
+test('a Dataflow row repair keeps a pinned label beside its flow', t => {
+  const validate = showcase(t, 'dataflow');
+  const diagram = {
+    meta: { viewBox: [800, 475] },
+    stages: ['A', 'B', 'C'].map(label => ({ label })),
+    nodes: ['a', 'b', 'c'].map((id, index) => ({ id, type: 'backend', label: id, stage: index === 2 ? 2 : 0, row: 0 })),
+    // The label is 22px from b -> c, within Dataflow's 36px proximity limit.
+    flows: [{ from: 'b', to: 'c', label: 'audit', labelAt: [205, 130] }],
+  };
+  const issue = failedDiagnostic(validate(diagram), 'dataflow/node-overlap');
+  assert.equal(issue.subject.node, 'a');
+  assert.deepEqual(issue.supportedFixes, ['set /nodes/0/row to verified row 1']);
+  diagram.nodes[0].row = 1;
+  const repaired = validate(diagram);
+  assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+});
+
+test('CLI validate, deliver and finalize retain the overlap receipt for 540 co-located Dataflow nodes', t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-dataflow-dense-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const input = path.join(directory, 'candidate.json');
+  const nodes = Array.from({ length: 540 }, (_, index) => ({
+    id: `node-${index}`, type: 'backend', label: 'Task', stage: 0, row: 0,
+  }));
+  fs.writeFileSync(input, JSON.stringify({
+    schema_version: 1, diagram_type: 'dataflow', meta: { title: 'Dense placement', output: 'diagram.html' },
+    stages: [{ label: 'Prepare' }, { label: 'Finish' }], nodes, flows: [],
+  }));
+  const totalOverlaps = nodes.length * (nodes.length - 1) / 2;
+  const summaryEvidence = { totalOverlaps, omittedOverlapPairs: totalOverlaps - 256 };
+  for (const command of ['validate', 'deliver', 'finalize']) {
+    const output = command === 'validate' ? [] : [`${command}.html`];
+    const flags = command === 'finalize' ? ['--no-update-notice'] : [];
+    const result = spawnSync(process.execPath,
+      [cli, command, 'dataflow', input, ...output, '--quality', 'standard', '--json', ...flags],
+      { cwd: directory, encoding: 'utf8' });
+    assert.ifError(result.error);
+    assert.equal(result.status, 1, result.stderr);
+    assert.ok(Buffer.byteLength(result.stdout) < 1024 * 1024, `${command} stdout fits within 1 MiB`);
+    const receipt = JSON.parse(result.stdout);
+    failedDiagnostic(receipt, 'dataflow/node-overlap');
+    assert.deepEqual(failedDiagnostic(receipt, 'dataflow/node-overlap-summary').evidence, summaryEvidence);
+    let diagnostics = receipt.diagnostics;
+    if (command === 'finalize') {
+      assert.equal(receipt.failedStage, 'validate');
+      const full = JSON.parse(fs.readFileSync(receipt.evidence.receipt, 'utf8'));
+      diagnostics = full.stages.validate.receipt.diagnostics;
+    }
+    assert.equal(diagnostics.length, 257, command);
+    const pairs = diagnostics.filter(({ code }) => code === 'dataflow/node-overlap');
+    assert.equal(pairs.length, 256, command);
+    assert.deepEqual(pairs[0].subject, { diagramType: 'dataflow', node: 'node-1', path: '/nodes/1/row' });
+    assert.equal(pairs[0].evidence.otherId, 'node-0');
+    assert.ok(pairs.every(({ supportedFixes }) => supportedFixes.length === 0), command);
+    assert.deepEqual(diagnostics.at(-1).evidence, summaryEvidence);
+  }
 });

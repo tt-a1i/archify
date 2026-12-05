@@ -119,6 +119,10 @@ function curveTerms({ start, control, end }) {
   return [first.map(value => 2 * value), subtract(last, first)];
 }
 
+export function drawnPathViolatesClearance(path, rect, clearance) {
+  return drawnPathRectClearance(path, rect, clearance) < clearance - 0.0001;
+}
+
 export function drawnPathRectClearance({ segments, bounds }, rect, limit = Infinity) {
   const low = [rect.x, rect.y];
   const high = [rect.x + rect.width, rect.y + rect.height];
@@ -169,6 +173,31 @@ export function drawnPathRectClearance({ segments, bounds }, rect, limit = Infin
     if (!nearest) return nearest;
   }
   return nearest;
+}
+
+export function hasNewPinnedLabelCompetitor(owner, before, after) {
+  const tolerance = 0.0001;
+  const beforeLimit = before.distance + tolerance;
+  const afterLimit = after.distance + tolerance;
+  for (const [route, path] of after.paths) {
+    if (route === owner) continue;
+    const nextGap = drawnPathRectClearance(path, after.rect, afterLimit);
+    if (nextGap > afterLimit) continue;
+    const previous = before.paths.get(route);
+    const prevGap = previous ? drawnPathRectClearance(previous, before.rect, beforeLimit) : Infinity;
+    if (prevGap > beforeLimit || nextGap + tolerance < prevGap
+      || (prevGap + tolerance >= before.distance && nextGap + tolerance < after.distance)) return true;
+  }
+  return false;
+}
+
+export function pinnedLabelFitsNewRoute(owner, { rect, distance, paths }, halfStroke, maxDistance) {
+  if (distance < halfStroke || distance > maxDistance) return false;
+  const limit = distance + 0.0001;
+  for (const [route, path] of paths) {
+    if (route !== owner && drawnPathRectClearance(path, rect, limit) <= limit) return false;
+  }
+  return true;
 }
 
 function lineCurveRoots(line, curve, consume) {

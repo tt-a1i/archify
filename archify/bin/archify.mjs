@@ -517,6 +517,22 @@ function releaseDeliveryOwnership(ownership, { allowInitializing = false } = {})
   state.phase = 'released';
 }
 
+function finalizeDeliveryJournal(ownership) {
+  const state = assertDeliveryOwnership(ownership, 'finalize the delivery journal', { pending: 'owned' });
+  quarantineRemoveOwnedDeliveryEntry(state, {
+    filePath: state.pendingPath,
+    identity: state.pendingIdentity,
+    content: state.pendingContent,
+    subject: 'delivery-journal',
+    operation: 'finalize the delivery journal',
+    evidenceKey: 'journal',
+  });
+  assertDeliveryOwnership(ownership, 'finish finalizing the delivery journal', { pending: 'absent' });
+  state.pendingIdentity = undefined;
+  state.pendingContent = undefined;
+  state.phase = 'finalized';
+}
+
 function acquireDeliveryLock(
   output,
   receiptId,
@@ -980,6 +996,31 @@ function releaseOwnedStagingBindings(registry, fileBindingRuntime) {
 
 function artifactIdentity(artifact) {
   return { sha256: createHash('sha256').update(artifact).digest('hex'), bytes: artifact.byteLength };
+}
+
+function deliveryCheckerReceiptFailure(result, actual) {
+  if (result?.ok !== true) return { reason: 'verdict', field: 'ok' };
+  if (!Array.isArray(result.checks) || !result.checks.length) return { reason: 'checks', field: 'checks' };
+  const failedIndex = result.checks.findIndex(item => item?.ok !== true);
+  if (failedIndex !== -1) {
+    return { reason: 'failed-check', field: `checks[${failedIndex}].ok`, failedCheck: result.checks[failedIndex] };
+  }
+
+  const { status, profile, summary, issues } = result.composition ?? {};
+  if (status !== 'pass') return { reason: 'composition', field: 'composition.status' };
+  if (typeof profile !== 'string' || !profile.length) return { reason: 'composition', field: 'composition.profile' };
+  if (summary?.errors !== 0) return { reason: 'composition', field: 'composition.summary.errors' };
+  if (!Number.isSafeInteger(summary.warnings) || summary.warnings < 0) {
+    return { reason: 'composition-warnings', field: 'composition.summary.warnings' };
+  }
+  if (summary.warnings && (!Array.isArray(issues) || !issues.every(issue => issue && typeof issue === 'object'))) {
+    return { reason: 'composition-warnings', field: 'composition.issues' };
+  }
+
+  const reported = result.artifact ?? null;
+  const field = ['sha256', 'bytes'].find(key => reported?.[key] !== actual[key]);
+  if (field) return { reason: 'artifact-identity', field: `artifact.${field}`, reported, actual };
+  return null;
 }
 
 function beginDeliveryAttempt({ ownership, input, pathsAlias, fileBindingRuntime }) {
@@ -1843,6 +1884,25 @@ function recordDeliveryFailure(options) {
     }
   }
   if (recorded?.journalRecovery || recorded?.provenanceRecovery) return recorded;
+  if (options.finalizeFailureJournal && recorded?.ok && state?.pendingIdentity) {
+    try {
+      const pairAbsent = recorded.status === 'absent' && Object.values(state.deliveryTargets).every(({ snapshot }) =>
+        snapshot.target.kind === 'absent' && verifyAtomicOutput(snapshot).status === 'match');
+      if (recorded.status === 'failed' || pairAbsent) finalizeDeliveryJournal(ownership);
+    } catch (cleanupError) {
+      if (cleanupError.deliveryOwnershipCode === 'delivery/ownership-lost') {
+        recorded.ownershipError = cleanupError;
+      } else {
+        recorded.diagnostic = diagnostic({
+          code: 'delivery/journal-cleanup',
+          message: 'The failed delivery was recorded and its journal could not be removed.',
+          subject: { output: stableOutput, journal: state.pendingPath },
+          evidence: { reason: cleanupError.message },
+          supportedFixes: ['restore write access to the output directory and retry delivery'],
+        });
+      }
+    }
+  }
   if (acquiredHere || shouldReleaseSuppliedOwnership) {
     try {
       releaseDeliveryOwnership(ownership, { allowInitializing: true });
@@ -2397,20 +2457,29 @@ function extractRepoRootArgs(args) {
   return { rest, repoRoot: repoRoot ? path.resolve(repoRoot) : undefined };
 }
 
-function extractOutDirArgs(args) {
+function extractOutDirArgs(args, { structured = false } = {}) {
+  const missingValue = () => {
+    const message = '--out-dir requires a directory path.';
+    if (structured) rejectCliArgument(message, {
+      code: 'cli/missing-option-value',
+      subject: { option: '--out-dir' },
+      supportedFixes: ['provide a directory path after --out-dir'],
+    });
+    fail(message);
+  };
   const rest = [];
   let outDir;
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
     if (arg === '--out-dir') {
       outDir = args[index + 1];
-      if (!outDir || outDir.startsWith('--')) fail('--out-dir requires a directory path.');
+      if (!outDir || outDir.startsWith('--')) missingValue();
       index += 1;
       continue;
     }
     if (arg.startsWith('--out-dir=')) {
       outDir = arg.slice('--out-dir='.length);
-      if (!outDir) fail('--out-dir requires a directory path.');
+      if (!outDir) missingValue();
       continue;
     }
     rest.push(arg);
@@ -2722,6 +2791,21 @@ function rendererFailure(result) {
   };
 }
 
+function rendererWarnings(stderr) {
+  if (!stderr) return [];
+  try {
+    const payload = JSON.parse(stderr);
+    if (payload?.schemaVersion === 1 && payload.ok === true && payload.source === 'renderer'
+      && Array.isArray(payload.diagnostics) && payload.diagnostics.every(entry => entry?.severity === 'warning')) {
+      return payload.diagnostics;
+    }
+  } catch {
+    // Preserve ordinary stderr from successful renderers.
+  }
+  process.stderr.write(stderr);
+  return [];
+}
+
 const COMPOSITION_CHECKS = new Set([
   'label_route_clearance',
   'relationship_crossings',
@@ -2735,6 +2819,7 @@ const CHECK_FIXES = {
   finite_svg: ['replace non-finite coordinates before rendering again'],
   orthogonal_arrows: ['use renderer-supported orthogonal routing controls'],
   legend_clearance: ['move the route or enlarge the viewBox so relationships do not enter the legend'],
+  dom_inspection_budget: ['reduce repeated <selectedcontent> targets or deeply populated <option> subtrees so the full DOM can be verified'],
 };
 
 const COMPOSITION_FIXES = {
@@ -2764,13 +2849,17 @@ function checkerDiagnostics(checker) {
   }
   for (const check of checker?.checks || []) {
     if (check.ok || COMPOSITION_CHECKS.has(check.name)) continue;
-    if (check.name === 'svg_path_data') {
-      const pathDiagnostics = (checker.diagnostics || []).filter(item => (
-        item?.severity === 'error'
-        && ['artifact/svg-path-malformed', 'artifact/svg-path-unsupported'].includes(item.code)
+    if (check.name === 'svg_path_data' || check.name === 'dom_inspection_budget' || check.name === 'svg_serialization_budget') {
+      const expectedCodes = check.name === 'dom_inspection_budget'
+        ? ['artifact/dom-budget']
+        : check.name === 'svg_serialization_budget'
+          ? ['artifact/svg-serialization-budget']
+          : ['artifact/svg-path-malformed', 'artifact/svg-path-unsupported'];
+      const forwarded = (checker.diagnostics || []).filter(item => (
+        item?.severity === 'error' && expectedCodes.includes(item.code)
       ));
-      if (pathDiagnostics.length) {
-        diagnostics.push(...pathDiagnostics.map(item => diagnostic(item)));
+      if (forwarded.length) {
+        diagnostics.push(...forwarded.map(item => diagnostic(item)));
         continue;
       }
     }
@@ -2829,7 +2918,7 @@ function exitFrom(result) {
   process.exit(result.status ?? 1);
 }
 
-function reportCompareFailure({ json, stage, error, code = 'delta/internal', details = {}, status = 1 }) {
+function reportCompareFailure({ json, stage, error, code = 'delta/internal', details = {}, status = 1, diagnostics }) {
   const receipt = {
     schemaVersion: 1,
     ok: false,
@@ -2837,7 +2926,7 @@ function reportCompareFailure({ json, stage, error, code = 'delta/internal', det
     type: 'architecture',
     stage,
     error,
-    diagnostics: [{
+    diagnostics: diagnostics?.length ? diagnostics : [{
       code,
       severity: 'error',
       message: error,
@@ -2861,18 +2950,22 @@ function extractCompareOptions(args) {
       json = true;
       continue;
     }
-    if (arg === '--receipt') {
-      receipt = args[index + 1];
-      if (!receipt || receipt.startsWith('--')) fail('--receipt requires a JSON output path.');
-      index += 1;
+    const inlineReceipt = arg.startsWith('--receipt=');
+    if (arg === '--receipt' || inlineReceipt) {
+      receipt = inlineReceipt ? arg.slice('--receipt='.length) : args[index + 1];
+      if (!receipt || (!inlineReceipt && receipt.startsWith('--'))) rejectCliArgument('--receipt requires a JSON output path.', {
+        code: 'cli/missing-option-value',
+        subject: { option: '--receipt' },
+        supportedFixes: ['provide a JSON output path after --receipt'],
+      });
+      if (!inlineReceipt) index += 1;
       continue;
     }
-    if (arg.startsWith('--receipt=')) {
-      receipt = arg.slice('--receipt='.length);
-      if (!receipt) fail('--receipt requires a JSON output path.');
-      continue;
-    }
-    if (arg.startsWith('--')) fail(`Unknown compare option "${arg}".`);
+    if (arg.startsWith('--')) rejectCliArgument(`Unknown compare option "${arg}".`, {
+      code: 'cli/unknown-option',
+      subject: { option: arg },
+      supportedFixes: ['remove the unknown option and retry'],
+    });
     positional.push(arg);
   }
   return { positional, receipt, json };
@@ -3451,19 +3544,7 @@ function commitDeliveryPair({
     }
     // Finalization is part of the commit: keep the old files recoverable until
     // the journal has been removed and checkers can accept the new artifact.
-    assertDeliveryOwnership(ownership, 'finalize the delivery journal', { pending: 'owned' });
-    quarantineRemoveOwnedDeliveryEntry(state, {
-      filePath: state.pendingPath,
-      identity: state.pendingIdentity,
-      content: state.pendingContent,
-      subject: 'delivery-journal',
-      operation: 'finalize the delivery journal',
-      evidenceKey: 'journal',
-    });
-    assertDeliveryOwnership(ownership, 'finish finalizing the delivery journal', { pending: 'absent' });
-    state.pendingIdentity = undefined;
-    state.pendingContent = undefined;
-    state.phase = 'finalized';
+    finalizeDeliveryJournal(ownership);
     retainSuccessfulBackupBindings = true;
     return {
       recoverableBackups: [
@@ -3702,6 +3783,23 @@ function renderValidatedArchitecture(inputPath, outputPath, quality, repoRoot, c
 }
 
 async function commandCompare(args) {
+  const qualityArgs = extractQualityArgs(args);
+  const repoArgs = extractRepoRootArgs(qualityArgs.rest);
+  const options = extractCompareOptions(repoArgs.rest);
+  const [type, baseInput, headInput, requestedOutput] = options.positional;
+  if (type && type !== 'architecture') {
+    rejectCliArgument('compare is currently supported for architecture diagrams only.', {
+      code: 'cli/unsupported-option',
+      subject: { type },
+      supportedFixes: ['use: archify compare architecture <base.json> <head.json> [output.html] [options]'],
+    });
+  }
+  if (!type || !baseInput || !headInput || options.positional.length > 4) {
+    rejectCliArgument('Use: archify compare architecture <base.json> <head.json> [output.html] [--json]', {
+      code: 'cli/usage',
+      supportedFixes: ['use: archify compare architecture <base.json> <head.json> [output.html] [options]'],
+    });
+  }
   await loadSidecarPathRuntime();
   const {
     canonicalFuturePath,
@@ -3729,11 +3827,6 @@ async function commandCompare(args) {
     sidecarNamespaceComponentKey,
   } = await import('../renderers/shared/path-semantics.mjs');
   sidecarNamespaceComponentKeyRuntime = sidecarNamespaceComponentKey;
-  const qualityArgs = extractQualityArgs(args);
-  const repoArgs = extractRepoRootArgs(qualityArgs.rest);
-  const options = extractCompareOptions(repoArgs.rest);
-  const [type, baseInput, headInput, requestedOutput] = options.positional;
-  if (type !== 'architecture' || !baseInput || !headInput || options.positional.length > 4) fail(usage());
   let deltaRuntime;
   try {
     deltaRuntime = await import(pathToFileURL(path.join(skillRoot, 'delta/architecture-delta.mjs')).href);
@@ -4084,45 +4177,29 @@ async function commandCompare(args) {
         return;
       }
     }
-    try {
-      renderValidatedArchitecture(
-        rawBaseInput,
-        rawBaseCandidate,
-        qualityArgs.quality,
-        repoArgs.repoRoot,
-        captureCompareStagingFile,
-      );
-    } catch (error) {
-      const diagnosticEntry = error.diagnostics?.[0];
-      reportCompareFailure({
-        json: options.json,
-        stage: error.compareStage || 'validate',
-        error: `Base snapshot failed validation: ${error.message}`,
-        code: diagnosticEntry?.code || 'delta/base-validation',
-        details: { side: 'base', ...(diagnosticEntry?.subject?.path ? { path: diagnosticEntry.subject.path } : {}), ...(diagnosticEntry?.evidence || {}), supportedFixes: diagnosticEntry?.supportedFixes || [] },
-        status: error.compareStatus || 1,
-      });
-      return;
-    }
-    try {
-      renderValidatedArchitecture(
-        rawHeadInput,
-        rawHeadCandidate,
-        qualityArgs.quality,
-        repoArgs.repoRoot,
-        captureCompareStagingFile,
-      );
-    } catch (error) {
-      const diagnosticEntry = error.diagnostics?.[0];
-      reportCompareFailure({
-        json: options.json,
-        stage: error.compareStage || 'validate',
-        error: `Head snapshot failed validation: ${error.message}`,
-        code: diagnosticEntry?.code || 'delta/head-validation',
-        details: { side: 'head', ...(diagnosticEntry?.subject?.path ? { path: diagnosticEntry.subject.path } : {}), ...(diagnosticEntry?.evidence || {}), supportedFixes: diagnosticEntry?.supportedFixes || [] },
-        status: error.compareStatus || 1,
-      });
-      return;
+    for (const { side, input, frozenInput, candidate } of [
+      { side: 'base', input: basePath, frozenInput: rawBaseInput, candidate: rawBaseCandidate },
+      { side: 'head', input: headPath, frozenInput: rawHeadInput, candidate: rawHeadCandidate },
+    ]) {
+      try {
+        renderValidatedArchitecture(frozenInput, candidate, qualityArgs.quality, repoArgs.repoRoot, captureCompareStagingFile);
+      } catch (error) {
+        // The frozen snapshot has the same pointers as the authored input.
+        // Preserve the entire array so repair links still reach the primary diagnostic.
+        const diagnostics = error.diagnostics?.map(entry => ({
+          ...entry, subject: { ...entry.subject, side, input },
+        }));
+        reportCompareFailure({
+          json: options.json,
+          stage: error.compareStage || 'validate',
+          error: `${side === 'base' ? 'Base' : 'Head'} snapshot failed validation: ${error.message}`,
+          code: `delta/${side}-validation`,
+          details: { side },
+          diagnostics,
+          status: error.compareStatus || 1,
+        });
+        return;
+      }
     }
 
     // Validation must see the exact authored inputs. Only after both sides
@@ -5004,9 +5081,12 @@ async function commandDeliver(args) {
       });
       return;
     }
-    if (render.stderr) process.stderr.write(render.stderr);
-    const localeWarnings = [...await specificationLocaleDiagnostics(type, specification), ...(explainerBundle?.diagnostics.filter(entry => entry.severity === 'warning') || [])];
-    for (const warning of localeWarnings) process.stderr.write(`archify: ${warning.message}\n`);
+    const warnings = [
+      ...rendererWarnings(render.stderr),
+      ...await specificationLocaleDiagnostics(type, specification),
+      ...(explainerBundle?.diagnostics.filter(entry => entry.severity === 'warning') || []),
+    ];
+    for (const warning of warnings) process.stderr.write(`archify: ${warning.message}\n`);
     // An outdated installation adds a small local notice to the page before
     // the artifact check, so the check, receipt hash, and provenance all bind
     // the bytes that are delivered. Any failure leaves the page unchanged.
@@ -5127,6 +5207,21 @@ async function commandDeliver(args) {
       });
       return;
     }
+    const checkedArtifact = artifactIdentity(artifact);
+    const receiptFailure = deliveryCheckerReceiptFailure(result, checkedArtifact);
+    if (receiptFailure) {
+      const message = `The checker receipt did not verify the delivery candidate. Invalid field "${receiptFailure.field}".`;
+      await reportDeliveryFailure({
+        json, stage: 'check', type, input: inputPath, output: outputPath, error: message,
+        finalizeFailureJournal: true,
+        diagnostics: [diagnostic({
+          code: 'delivery/receipt-invalid', message, subject: { output: outputPath },
+          evidence: receiptFailure,
+          supportedFixes: ['rerender and check the same candidate before publishing it'],
+        })],
+      });
+      return;
+    }
     let sourceEvidence;
     try {
       sourceEvidence = sourceEvidenceFromArtifact(artifact);
@@ -5149,6 +5244,10 @@ async function commandDeliver(args) {
       return;
     }
     const engineeringProfile = engineeringProfileFromArtifact(artifact);
+    const { composition } = result;
+    const explainer = explainerBundle
+      ? (await import('../explainer/prepare.mjs')).explainerDeliveryEvidence(explainerBundle)
+      : undefined;
     const receipt = {
       schemaVersion: 1,
       receiptId,
@@ -5157,25 +5256,22 @@ async function commandDeliver(args) {
       type,
       input: inputPath,
       output: outputPath,
-      ...(explainerBundle ? { explainer: { preparedSha256: explainerBundle.digest, dependencies: explainerBundle.dependencies.map(({contentBase64, ...entry}) => entry) } } : {}),
+      ...(explainer ? { explainer } : {}),
       specification: {
         sha256: createHash('sha256').update(specification).digest('hex'),
         bytes: specification.byteLength,
       },
-      artifact: {
-        sha256: createHash('sha256').update(artifact).digest('hex'),
-        bytes: artifact.byteLength,
-      },
+      artifact: checkedArtifact,
       validation: {
-        checksPassed: result.checks.filter((checkItem) => checkItem.ok).length,
+        checksPassed: result.checks.length,
         checkCount: result.checks.length,
-        compositionProfile: result.composition.profile,
-        compositionStatus: result.composition.status,
+        compositionProfile: composition.profile,
+        compositionStatus: composition.status,
         ...(engineeringProfile ? { engineeringProfile } : {}),
-        errors: result.composition.summary.errors,
-        warnings: result.composition.summary.warnings,
-        ...(result.composition.summary.warnings ? {
-          compositionIssues: result.composition.issues.filter((issue) => issue.severity === 'warning'),
+        errors: composition.summary.errors,
+        warnings: composition.summary.warnings,
+        ...(composition.summary.warnings ? {
+          compositionIssues: composition.issues.filter((issue) => issue.severity === 'warning'),
         } : {}),
       },
       ...(sourceEvidence ? {
@@ -5187,7 +5283,7 @@ async function commandDeliver(args) {
           ...(sourceEvidence.repository.linkMode ? { linkMode: sourceEvidence.repository.linkMode } : {}),
         },
       } : {}),
-      ...(localeWarnings.length ? { diagnostics: localeWarnings } : {}),
+      ...(warnings.length ? { diagnostics: warnings } : {}),
       ...(updateNotice ? { updateNotice } : {}),
     };
 
@@ -5462,11 +5558,13 @@ async function commandPatch(rawArgs) {
   let temporary;
   try {
     const checked = runNode([path.join(skillRoot,'scripts/check-render-output.mjs'),path.resolve(artifact)], {stdio:'pipe',maxBuffer:artifactCheckMaxBuffer()});
-    if(checked.status !== 0) {
-      let receipt; try { receipt=JSON.parse(checked.stdout); } catch {}
-      throw Object.assign(new Error('The original explainer artifact failed validation.'), {archifyDiagnostics:receipt?.diagnostics || [{code:'explainer/patch-artifact',severity:'error',message:'The original explainer artifact failed validation.',subject:{input:path.resolve(artifact),line:1,component:'document'},evidence:{reason:'invalid-original-artifact',example:'Use an unchanged formal explainer artifact.'},supportedFixes:['Rebuild the original artifact.']}]});
+    let originalCheck; try { originalCheck=JSON.parse(checked.stdout); } catch {}
+    const originalErrors = (originalCheck?.diagnostics || []).filter(entry => entry?.severity === 'error');
+    const recoverableLegacySourceRevision = checked.status !== 0 && Boolean(originalCheck?.artifact)
+      && originalErrors.length > 0 && originalErrors.every(entry => entry.code === 'explainer/source-revision');
+    if((checked.status !== 0 && !recoverableLegacySourceRevision) || !originalCheck) {
+      throw Object.assign(new Error('The original explainer artifact failed validation.'), {archifyDiagnostics:originalCheck?.diagnostics || [{code:'explainer/patch-artifact',severity:'error',message:'The original explainer artifact failed validation.',subject:{input:path.resolve(artifact),line:1,component:'document'},evidence:{reason:'invalid-original-artifact',example:'Use an unchanged formal explainer artifact.'},supportedFixes:['Rebuild the original artifact.']}]});
     }
-    const originalCheck=JSON.parse(checked.stdout);
     const { preparePanelPatch } = await import('../explainer/patch.mjs');
     const prepared = await preparePanelPatch({artifactPath:path.resolve(artifact),panelId,replacementPath:path.resolve(replacement),repoRoot:repoArgs.repoRoot,quality:qualityArgs.quality,writingMode:writingArgs.writingMode,expectedArtifact:originalCheck.artifact});
     const { resolveOutputPath } = await import('../renderers/shared/output-path.mjs');
@@ -5755,7 +5853,7 @@ async function commandCheck(args) {
     return;
   }
   const checkMaxBuffer = artifactCheckMaxBuffer();
-  const result = runNode([path.join(skillRoot, 'scripts/check-render-output.mjs'), html], {
+  const result = runNode([path.join(skillRoot, 'scripts/check-render-output.mjs'), artifactPath], {
     stdio: 'pipe',
     maxBuffer: checkMaxBuffer,
   });
@@ -6044,7 +6142,7 @@ function extractCandidateSha256Args(args) {
 async function commandFinalize(rawArgs) {
   const qualityArgs = extractQualityArgs(rawArgs);
   const repoArgs = extractRepoRootArgs(qualityArgs.rest);
-  const outDirArgs = extractOutDirArgs(repoArgs.rest);
+  const outDirArgs = extractOutDirArgs(repoArgs.rest, { structured: true });
   const receiptArgs = extractFinalizeReceiptArgs(outDirArgs.rest);
   const candidateArgs = extractCandidateSha256Args(receiptArgs.rest);
   const writingArgs = extractExplainerWritingArgs(candidateArgs.rest);
@@ -6075,18 +6173,19 @@ async function commandFinalize(rawArgs) {
   let result;
   let explainerTemporary;
   try {
-    let preparedExplainer;
-    let preparedBundlePath;
-    if (type === 'explainer') {
-      preparedExplainer = await prepareExplainerInput(fs.readFileSync(path.resolve(input)), path.resolve(input), { repoRoot: repoArgs.repoRoot, quality: qualityArgs.quality || 'showcase', writingMode: writingArgs.writingMode });
+    const prepareCandidate = type === 'explainer' ? async (bytes, inputPath) => {
+      const preparedExplainer = await prepareExplainerInput(bytes, inputPath, {
+        repoRoot: repoArgs.repoRoot, quality: qualityArgs.quality || 'showcase', writingMode: writingArgs.writingMode,
+      });
       const { createOwnedTempDirectory } = await import('../renderers/shared/owned-temp-directory.mjs');
       const { writePreparedBundle } = await import('../explainer/prepare.mjs');
       explainerTemporary = createOwnedTempDirectory('archify-explainer-finalize-');
-      preparedBundlePath = writePreparedBundle(explainerTemporary.path, preparedExplainer);
-    }
+      const preparedBundlePath = writePreparedBundle(explainerTemporary.path, preparedExplainer);
+      return { preparedExplainer, env: { ARCHIFY_EXPLAINER_PREPARED: preparedBundlePath } };
+    } : undefined;
     const pathIdentityRuntime = await loadPathIdentityRuntime();
     result = await runFinalize({
-      ...(preparedExplainer ? { preparedExplainer, env: { ...process.env, ARCHIFY_EXPLAINER_PREPARED: preparedBundlePath } } : {}),
+      prepareCandidate,
       cliPath: fileURLToPath(import.meta.url),
       type,
       input,
@@ -6145,6 +6244,10 @@ async function commandFinalize(rawArgs) {
     console.log(`gates ${Object.entries(result.summary.gates).map(([stage, status]) => `${stage}:${status}`).join(' ')}`);
     console.log(`receipt ${result.summary.evidence.receipt}`);
     console.log(`perceptual visual review ${result.summary.visualReview}`);
+    const errors = (result.summary.diagnostics || []).filter((entry) => entry.severity !== 'warning');
+    if (errors.length) {
+      console.error(formatDiagnostics('finalize failed', errors));
+    }
     for (const entry of result.summary.diagnostics || []) {
       if (entry.severity === 'warning') console.error(`warning [${entry.code}] ${entry.message}`);
     }
@@ -6458,9 +6561,12 @@ async function commandBrands(args) {
     console.log(`No built-in brand matched "${query}". Run "archify brands capture <url> --json", then use the returned digest-pinned brand value.`);
     return;
   }
-  const grouped = Map.groupBy
-    ? Map.groupBy(marks, (mark) => mark.category)
-    : marks.reduce((map, mark) => map.set(mark.category, [...(map.get(mark.category) || []), mark]), new Map());
+  const grouped = new Map();
+  for (const mark of marks) {
+    const entries = grouped.get(mark.category);
+    if (entries) entries.push(mark);
+    else grouped.set(mark.category, [mark]);
+  }
   for (const [category, entries] of grouped) {
     console.log(`${category}: ${entries.map((mark) => mark.id).join(', ')}`);
   }
@@ -7155,6 +7261,16 @@ async function commandValidate(args, invocation = {}) {
     supportedFixes: [`use: archify ${invokingCommand} <type> <input.json> [options]`],
   });
   const renderer = rendererPath(type);
+  if ((withLayout || layoutJson) && type === 'explainer') {
+    const option = withLayout ? '--with-layout' : '--layout-json';
+    rejectCliArgument(`${option} is supported for native diagram types; explainer has no layout report.`, {
+      code: 'cli/unsupported-option',
+      subject: { command: invokingCommand, option, type },
+      supportedFixes: withLayout && !layoutJson && json
+        ? ['remove --with-layout for explainer documents']
+        : ['use validate explainer <input> --json for explainer validation'],
+    });
+  }
   // --with-layout adds the --layout-json report to a passing --json verdict,
   // so a caller that needs both pays for one render (#1420).
   if (withLayout && (layoutJson || !json)) rejectCliArgument(
@@ -7169,11 +7285,6 @@ async function commandValidate(args, invocation = {}) {
         : ['add --json'],
     },
   );
-  if (withLayout && type === 'explainer') rejectCliArgument('--with-layout is supported for native diagram types; explainer has no layout report.', {
-    code: 'cli/unsupported-option',
-    subject: { command: invokingCommand, option: '--with-layout', type },
-    supportedFixes: ['remove --with-layout for explainer documents'],
-  });
 
   const inputPath = path.resolve(input);
   let specification;
@@ -7276,9 +7387,12 @@ async function commandValidate(args, invocation = {}) {
       });
       exitCode = render.status ?? 1;
     } else {
-      if (render.stderr) process.stderr.write(render.stderr);
-      const localeWarnings = [...await specificationLocaleDiagnostics(type, specification), ...(explainerBundle?.diagnostics.filter(entry => entry.severity === 'warning') || [])];
-      for (const warning of localeWarnings) process.stderr.write(`archify: ${warning.message}\n`);
+      const warnings = [
+        ...rendererWarnings(render.stderr),
+        ...await specificationLocaleDiagnostics(type, specification),
+        ...(explainerBundle?.diagnostics.filter(entry => entry.severity === 'warning') || []),
+      ];
+      for (const warning of warnings) process.stderr.write(`archify: ${warning.message}\n`);
       const checkMaxBuffer = artifactCheckMaxBuffer();
       const check = runNode([path.join(skillRoot, 'scripts/check-render-output.mjs'), out], {
         stdio: 'pipe',
@@ -7372,6 +7486,7 @@ async function commandValidate(args, invocation = {}) {
                 '--quality',
                 resolvedQuality,
                 ...(repoRoot ? ['--repo-root', repoRoot] : []),
+                ...(writingArgs.writingMode ? ['--writing', writingArgs.writingMode] : []),
                 '--candidate-sha256',
                 candidate.sha256,
                 '--json',
@@ -7380,7 +7495,7 @@ async function commandValidate(args, invocation = {}) {
             checks: result.checks,
             composition: result.composition,
             ...(engineeringProfile ? { engineeringProfile } : {}),
-            ...(localeWarnings.length ? { diagnostics: localeWarnings } : {}),
+            ...(warnings.length ? { diagnostics: warnings } : {}),
             ...(withLayout ? { layout } : {}),
           };
           report = () => console.log(JSON.stringify(receipt, null, 2));
@@ -7508,7 +7623,9 @@ try {
         rejectCliArgument('inspect is currently supported for architecture diagrams only.', {
           code: 'cli/unsupported-option',
           subject: { command: 'inspect', type: args[0] },
-          supportedFixes: ['use an architecture diagram', 'use validate <type> <input.json> --layout-json for other diagram types'],
+          supportedFixes: ['use an architecture diagram', args[0] === 'explainer'
+            ? 'use validate explainer <input> --json to validate an explainer document'
+            : 'use validate <type> <input.json> --layout-json for other diagram types'],
         });
       }
       await commandValidate([...args, '--layout-json'], { command: 'inspect' });
@@ -7542,7 +7659,7 @@ try {
   }
 } catch (error) {
   if (!error.archifyArgument) throw error;
-  if (['validate', 'deliver', 'finalize', 'inspect', 'patch', 'export-svg', 'pr'].includes(command) && args.includes('--json')) {
+  if (['validate', 'deliver', 'finalize', 'inspect', 'patch', 'export-svg', 'pr', 'compare'].includes(command) && args.includes('--json')) {
     reportArtifactArgumentFailure(command, error);
   } else {
     fail(error.message);
