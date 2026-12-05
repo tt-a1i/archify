@@ -133,6 +133,16 @@ test('cli: doctor detects a missing Story container runtime', () => {
   assert.match(result.stderr, /Archify is not ready: 1 required file missing\./);
 });
 
+test('cli: doctor detects a missing visual-check dependency', () => {
+  const installedRoot = path.join(tmp, 'missing-visual-check-dependency');
+  copyInstalledSkill(installedRoot);
+  fs.unlinkSync(path.join(installedRoot, 'bin/visual-check-run.mjs'));
+  const result = spawnSync(process.execPath, [path.join(installedRoot, 'bin/archify.mjs'), 'doctor'], { cwd: installedRoot, encoding: 'utf8' });
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /\[missing\] Visual-check runtime/);
+  assert.match(result.stderr, /Archify is not ready: 1 required file missing\./);
+});
+
 test('cli: doctor identifies an incomplete installation', () => {
   const incompleteRoot = path.join(tmp, 'incomplete-skill');
   const incompleteBin = path.join(incompleteRoot, 'bin');

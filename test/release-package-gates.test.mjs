@@ -1633,7 +1633,7 @@ test('CI and tagged releases keep real Windows paths on both Nodes and detailed 
   const cliSource = fs.readFileSync(path.join(repoRoot, 'archify', 'bin', 'archify.mjs'), 'utf8');
   const previewSource = fs.readFileSync(path.join(repoRoot, 'archify', 'bin', 'preview.mjs'), 'utf8');
   const visualCheckSource = fs.readFileSync(
-    path.join(repoRoot, 'archify', 'bin', 'visual-check.mjs'),
+    path.join(repoRoot, 'archify', 'bin', 'visual-check-transaction.mjs'),
     'utf8',
   );
   assert.match(cliSource, /mkdtempSync\(path[.]toNamespacedPath\(prefix\)\)/);
