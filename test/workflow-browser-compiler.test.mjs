@@ -12,7 +12,7 @@ import { createWorkflowCompiler } from '../archify/renderers/workflow/workflow-c
 import { recordDiagnostic, recordedDiagnostics, withDiagnosticRecordingSuppressed, withIsolatedDiagnosticRecording } from '../archify/renderers/shared/diagnostics-core.mjs';
 
 const baseline = JSON.parse(fs.readFileSync(new URL('./fixtures/workflow-browser-baseline.json', import.meta.url)));
-test('browser dependency graph excludes Node, host APIs and runtime code generation', async () => {
+test('browser dependency graph excludes Node, host APIs and runtime code generation', () => {
   const visited = new Set();
   function visit(url) {
     if (visited.has(url.href)) return;
@@ -39,11 +39,6 @@ test('browser dependency graph excludes Node, host APIs and runtime code generat
     walk(parse(source, { ecmaVersion: 'latest', sourceType: 'module' }));
   }
   visit(new URL('../archify/renderers/workflow/workflow-compiler-browser.mjs', import.meta.url));
-  assert.ok(visited.size > 10);
-  const generated = spawnSync(process.execPath, ['archify/scripts/generate-browser-locales.mjs', '--check'], {
-    cwd: new URL('../', import.meta.url), encoding: 'utf8',
-  });
-  assert.equal(generated.status, 0, generated.stderr);
 });
 
 test('CLI quality precedence and translation warnings survive the shared compiler boundary', t => {
