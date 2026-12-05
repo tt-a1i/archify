@@ -13,7 +13,7 @@ test('occupied wide-node centers retain distinct clear automatic ports', () => {
   // Exercise the actual nested selector with controlled existing routes; the public
   // CLI case below separately protects its integration and bounded termination.
   const source = fs.readFileSync(path.join(root, 'archify/renderers/workflow/workflow-compiler.mjs'), 'utf8');
-  const start = source.indexOf('function automaticPortCandidates(');
+  const start = source.search(/function automaticPort(?:Obstacles|Clearance|Candidates)\(/);
   const end = source.indexOf('\nfunction automaticEndpointRepairs(', start);
   assert.ok(start >= 0 && end > start);
   const selector = source.slice(start, end);

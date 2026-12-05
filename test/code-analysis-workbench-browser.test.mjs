@@ -124,6 +124,45 @@ test('prepared workbench localizes, copies first-screen evidence, keeps comparis
   fs.writeFileSync(taskFile, JSON.stringify(task));
   const initialZh=path.join(dir,'initial-zh.html');
   fs.writeFileSync(initialZh,buildOverlay({ir:{...ir,meta:{...ir.meta,locale:'zh-CN'}},graph:initialRead('module-graph.json'),facts:initialRead('raw-facts.json'),findings:initialFindings.diagnostics,findingsDocument:initialFindings,sourceRoot:root,html:fs.readFileSync(first.diagram,'utf8'),run:{openAnalysis:true,rules:initialFindings.rules}}).html);
+  const graphAtStart = initialRead('module-graph.json');
+  const factsAtStart = initialRead('raw-facts.json');
+  const fileCycle = { ...initialFindings.diagnostics.find(f => f.id === cycleId), severity: 'warning' };
+  const moduleCycle = initialFindings.diagnostics.find(f => f.code === 'coupling/cycle');
+  assert.ok(moduleCycle);
+  const reviewAtStart = { findings: { [fileCycle.id]: { status: 'accepted' } } };
+  const rules = ['coupling/import-cycle', 'coupling/cycle', 'coupling/hub'];
+  const authoredDiagram = fs.readFileSync(first.diagram, 'utf8');
+  for (const [name, included, runOptions, expectedCycle, expectedHub] of [
+    ['unchecked', [], { rules: [] }, '未检查', '未检查'],
+    ['accepted', [fileCycle], { review: reviewAtStart }, '无待处理的循环依赖发现。', '无'],
+    ['clean', [], {}, '未记录到循环依赖；运行时行为尚未验证。', '无'],
+    ['file-unchecked', [moduleCycle], { suppressed: ['coupling/import-cycle'] }, '记录到 1 组循环依赖；未检查文件导入环。', '无'],
+    ['file-accepted', [moduleCycle, fileCycle], { review: reviewAtStart }, '记录到 1 组循环依赖；无待处理的文件导入环发现。', '无'],
+  ]) {
+    const file = path.join(dir, `coverage-${name}.html`);
+    fs.writeFileSync(file, buildOverlay({
+      ir, graph: graphAtStart, facts: factsAtStart, html: authoredDiagram,
+      map: { app: graphAtStart.modules.map(module => module.id) }, findings: included,
+      run: { locale: 'zh-CN', openAnalysis: true, rules, ...runOptions },
+    }).html);
+    await open(file);
+    const title = await run("document.querySelector('#bauify-layer [data-node=app] title').textContent");
+    assert.ok(title.includes(` — ${expectedCycle};`), title);
+    assert.ok(title.includes(`高耦合模块 — ${expectedHub};`), title);
+    if (name === 'unchecked' || name === 'accepted' || name === 'clean') {
+      await run("document.querySelector('g[data-node-id=app]').dispatchEvent(new MouseEvent('click',{bubbles:true}))");
+      await run("document.querySelector('#bauify-panel [data-ind=cycle]').click()");
+      assert.match(await run("document.querySelector('#bauify-detail .level').textContent"), new RegExp(expectedCycle));
+      assert.equal(await run("Boolean(document.querySelector('#bauify-detail .relationship'))"), name === 'clean');
+      if (name === 'unchecked') {
+        await run("document.querySelector('#bauify-detail .back').click(); document.querySelector('#bauify-panel [data-ind=hub]').click()");
+        assert.match(await run("document.querySelector('#bauify-detail .level').textContent"), /未检查/);
+        const caption = await run("document.querySelector('#bauify-detail .relationship .caption').textContent");
+        assert.match(caption, /被依赖/);
+        assert.doesNotMatch(caption, /阈值/);
+      }
+    }
+  }
   for (const [locale,file] of [['en',first.html],['zh-CN',initialZh]]) {
     await open(file);
     await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false});

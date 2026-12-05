@@ -50,13 +50,17 @@ test('tracked scratch package runs public explainer without dependencies and mis
   fs.renameSync(path.join(workflow, 'render-workflow.mjs'), path.join(workflow, 'render-workflow.actual.mjs'));
   fs.writeFileSync(path.join(workflow, 'render-workflow.mjs'), `
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 const spec = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 if (spec.nodes.some(node => node.col > 0)) {
   const code = fs.readFileSync(new URL('./fault-mode.txt', import.meta.url), 'utf8');
   console.log(JSON.stringify({ok:false,diagnostics:[{code:'notice/example',severity:'warning',message:'Injected notice'},
     {code,severity:'error',message:'Injected native rejection'}]}));
   process.exitCode = 1;
-} else await import('./render-workflow.actual.mjs');
+} else {
+  process.argv[1] = fileURLToPath(new URL('./render-workflow.actual.mjs', import.meta.url));
+  await import('./render-workflow.actual.mjs');
+}
 `);
   const cycle = path.join(outside, 'cycle.md'), cycleOutput = path.join(outside, 'cycle.html');
   fs.writeFileSync(cycle, '# Retry\n\nKeep every connection.\n\n## Flow\n\n@workflow\n| a | A |\n| b | B |\n| c | C |\n| a > b |\n| b > c |\n| c > a |\n');

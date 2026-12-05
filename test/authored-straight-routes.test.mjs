@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { prepareExplainerDiagrams } from '../archify/explainer/diagrams.mjs';
 
 const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'archify');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-straight-routes-'));
@@ -102,12 +103,49 @@ for (const type of ['architecture']) {
   });
 }
 
-test('dataflow: via overrides straight and diagonal via still fails during rendering', () => {
+test('dataflow: diagonal via identifies the authored waypoint even when the first waypoint is dropped', async () => {
   const document = structuredClone(cases.dataflow.document);
-  document.flows[0].via = [[200, 200]];
-  const rejected = run('render', 'dataflow', inputFor('dataflow-via', document), path.join(tmp, 'dataflow-via.html'));
-  assert.equal(rejected.status, 1);
-  assert.match(rejected.stderr, /diagonal segment/);
+  document.flows[0].via = [[156, 157], [200, 200]];
+  const rejected = draft => {
+    const result = run('validate', 'dataflow', inputFor('dataflow-via', draft), '--json');
+    assert.equal(result.status, 1, result.stderr);
+    const { diagnostics } = JSON.parse(result.stdout);
+    assert.ok(diagnostics.every(({ code, message }) => code !== 'layout/constraint' || !message.includes('diagonal segment')));
+    return diagnostics.filter(({ code }) => code === 'dataflow/diagonal-via-segment');
+  };
+  const issues = rejected(document);
+  const [first] = issues;
+  assert.deepEqual(issues.map(({ evidence }) => evidence), [
+    { segmentIndex: 0, viaIndex: 1, start: [156, 157], end: [200, 200] },
+    { segmentIndex: 1, viaIndex: 1, start: [200, 200], end: [259, 271] },
+  ]);
+  assert.deepEqual(first.subject, {
+    diagramType: 'dataflow', collection: 'flows', index: 0, path: '/flows/0/via/1',
+    id: 'direct', from: 'start', to: 'end',
+  });
+  assert.deepEqual(first.supportedFixes, ['Align the waypoint in via with its adjacent route point so they share the same x or y coordinate.']);
+
+  const inline = { panels: [{ id: 'route', blocks: [{
+    id: 'flow', type: 'diagram', diagramType: 'dataflow', spec: { ...document, meta: { ...document.meta, output: 'flow.html' } },
+  }] }] };
+  await assert.rejects(prepareExplainerDiagrams(inline, { baseDir: tmp, quality: 'standard' }), error => {
+    const diagnostic = error.archifyDiagnostics.find(({ evidence }) => evidence.native?.code === first.code);
+    assert.equal(diagnostic?.subject.path, '/panels/0/blocks/0/spec/flows/0/via/1');
+    assert.deepEqual(diagnostic.supportedFixes, first.supportedFixes);
+    return true;
+  });
+
+  for (const node of document.nodes) {
+    const duplicate = { ...document, nodes: [...document.nodes, { ...node }] };
+    const [issue] = rejected(duplicate);
+    assert.equal(issue?.subject.path, first.subject.path);
+    assert.deepEqual(issue.supportedFixes, ['Give every node a unique id before adjusting route waypoints.']);
+  }
+
+  document.flows[0].via = [];
+  const [empty] = rejected(document);
+  assert.equal(empty?.subject.path, '/flows/0/via');
+  assert.equal(empty.evidence.viaIndex, null);
 });
 
 test('a straight intent marker cannot exempt bent, curved or unidentified diagonals', () => {
