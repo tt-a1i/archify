@@ -2987,10 +2987,34 @@
       }
       if (frameTables.some(table=>table.scrollWidth > table.clientWidth + 1)) throw new Error('Export table does not fit');
     };
+    const origSourceMedia = new WeakMap();
+    const syncStagedPictureMedia = (doc,win) => {
+      if (!win?.matchMedia) return;
+      win.frameElement?.getBoundingClientRect();
+      doc.documentElement?.getBoundingClientRect();
+      for (const s of allDeep('source[media]',doc)) {
+        let raw = origSourceMedia.get(s);
+        if (raw === undefined) {
+          raw = s.getAttribute('media') || '';
+          origSourceMedia.set(s,raw);
+        }
+        if (!raw.trim()) continue;
+        const next = win.matchMedia(rewriteScriptingMedia(raw)).matches ? 'all' : 'not all';
+        if (s.getAttribute('media') !== next) s.setAttribute('media',next);
+      }
+    };
     const waitStagedImages = async doc => {
       const imgs = allDeep('img',doc);
       if (!imgs.length) return;
-      await new Promise(r=>setTimeout(r,0));
+      const win = doc.defaultView || window;
+      if (allDeep('picture,img[srcset]',doc).length && typeof win.requestAnimationFrame === 'function') {
+        await Promise.race([
+          new Promise(r=>win.requestAnimationFrame(()=>win.requestAnimationFrame(r))),
+          new Promise(r=>setTimeout(r,40)),
+        ]);
+      } else {
+        await new Promise(r=>setTimeout(r,0));
+      }
       let timer = null;
       await Promise.race([
         Promise.all(imgs.map(img=>{
@@ -3001,6 +3025,7 @@
         })),
         new Promise((_,rej)=>{ timer = setTimeout(()=>rej(new Error('Export image load timed out')),10000); }),
       ]).finally(()=>{ if (timer) clearTimeout(timer); });
+      doc.documentElement?.getBoundingClientRect();
     };
     const rewriteRootSelectorInCss = css => {
       if (!css || !css.includes(':root')) return css;
@@ -3317,12 +3342,17 @@
           }
         }
         doc.documentElement.style.width = `${width}px`;
+        syncStagedPictureMedia(doc,win);
         await Promise.all([doc.fonts.ready,waitStagedImages(doc)]);
         if (width > liveWidth) {
           const preTableW = width;
           refineFrameTables(doc,frame);
-          if (width !== preTableW) await waitStagedImages(doc);
+          if (width !== preTableW) {
+            syncStagedPictureMedia(doc,win);
+            await waitStagedImages(doc);
+          }
         }
+        syncStagedPictureMedia(doc,win);
         syncStagedAnimations(doc,nodeMap);
         const frameShell = doc.querySelector('.shell');
         if (frameShell) height = Math.ceil(frameShell.getBoundingClientRect().height + 48);
@@ -3335,10 +3365,6 @@
           probeDocInited = false;
         }
         clone = cloneRendered(doc.documentElement,true);
-        for (const s of all('source[media]',clone)) {
-          const mq = s.getAttribute('media') || '';
-          if (mq.trim()) s.setAttribute('media',win.matchMedia?.(rewriteScriptingMedia(mq))?.matches ? 'all' : 'not all');
-        }
         const cvBlock = cvRules ? `:where(html,[data-archify-artifact]){${cvRules}}` : '';
         const exportSheet = document.createElement('style');
         exportSheet.textContent = `@layer archify-export-shadow;${cvBlock}${fontFaceCss}${shadowResetCss()}${csRules}${controlPseudoCss}`;
@@ -3406,18 +3432,19 @@
         // Responsive padding and type change at the export width; measure in that viewport.
         const frame = await mountCompatFrame(root,`position:fixed;left:-100000px;top:0;width:${width}px;height:${liveHeight}px;border:0;visibility:hidden;pointer-events:none`,document,false);
         try {
-          const doc = frame.contentDocument;
+          const doc = frame.contentDocument, win = frame.contentWindow;
           doc.replaceChild(doc.importNode(clone,true),doc.documentElement);
+          syncStagedPictureMedia(doc,win);
           await Promise.all([doc.fonts.ready,waitStagedImages(doc)]);
           const preTableW = width;
           refineFrameTables(doc,frame);
-          if (width !== preTableW) await waitStagedImages(doc);
+          if (width !== preTableW) {
+            syncStagedPictureMedia(doc,win);
+            await waitStagedImages(doc);
+          }
+          syncStagedPictureMedia(doc,win);
           const frameShell = doc.querySelector('.shell');
           if (frameShell) height = Math.ceil(frameShell.getBoundingClientRect().height + 48);
-          for (const s of all('source[media]',doc)) {
-            const mq = s.getAttribute('media') || '';
-            if (mq.trim()) s.setAttribute('media',frame.contentWindow?.matchMedia?.(rewriteScriptingMedia(mq))?.matches ? 'all' : 'not all');
-          }
           clone = document.importNode(doc.documentElement,true);
         } finally { frame.remove(); }
       } else {
@@ -3437,6 +3464,34 @@
         }
       }
       normalizeSameDocRefsInTree(clone,false);
+    }
+    const xmlNcNameRe = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
+    for (const el of [clone,...clone.querySelectorAll('*')]) {
+      for (const attr of [...el.attributes]) {
+        if (attr.namespaceURI) continue;
+        const name = attr.name, colon = name.indexOf(':');
+        if (colon < 0) continue;
+        const prefix = name.slice(0,colon), local = name.slice(colon + 1);
+        el.removeAttributeNode(attr);
+        if (!xmlNcNameRe.test(prefix) || !xmlNcNameRe.test(local)) continue;
+        if (prefix.toLowerCase() === 'xmlns') {
+          if (attr.value && local.toLowerCase() !== 'xml' && local.toLowerCase() !== 'xmlns') {
+            try { el.setAttributeNS('http://www.w3.org/2000/xmlns/',name,attr.value); } catch {}
+          }
+          continue;
+        }
+        let ns = prefix === 'xml' ? 'http://www.w3.org/XML/1998/namespace' : prefix === 'xlink' ? 'http://www.w3.org/1999/xlink' : '';
+        if (!ns) {
+          for (let anc = el; anc; anc = anc.parentElement) {
+            const decl = anc.getAttributeNS('http://www.w3.org/2000/xmlns/',prefix) || anc.getAttribute(`xmlns:${prefix}`);
+            if (decl) { ns = decl; break; }
+          }
+          if (!ns) ns = `urn:archify-ns:${prefix}`;
+        }
+        if (!el.hasAttributeNS(ns,local)) {
+          try { el.setAttributeNS(ns,name,attr.value); } catch {}
+        }
+      }
     }
     const xhtml = new XMLSerializer().serializeToString(clone);
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><foreignObject x="0" y="0" width="${width}" height="${height}">${xhtml}</foreignObject></svg>`;
