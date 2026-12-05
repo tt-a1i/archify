@@ -631,7 +631,6 @@ export function cleanCrossingProblems({
   diagramType,
   relationCollection,
   profile = 'standard',
-  profileIsAuthoritative = false,
   mergeForwardCollinearWaypoints = false,
   includeSharedEndpoints = () => false,
   visiblePathFor,
@@ -641,7 +640,7 @@ export function cleanCrossingProblems({
   onDiagnostic = recordDiagnostic,
   routeHint = 'adjust route/via or channel coordinates so the relationships use separate corridors'
 }) {
-  const severity = qualityProfileForGate(profile, profileIsAuthoritative) === 'showcase' ? 'error' : 'warning';
+  const severity = profile === 'showcase' ? 'error' : 'warning';
   if (severity === 'warning' && !warnInStandard) return [];
   const routed = asArray(relations).map((relation, index) => {
     if (!relation || !endpointIds.has(relation.from) || !endpointIds.has(relation.to)) return null;
@@ -871,7 +870,6 @@ export function cleanAmbiguousCorridorProblems({
   diagramType,
   relationCollection,
   profile = 'standard',
-  profileIsAuthoritative = false,
   routeHint = 'adjust route/via or channel coordinates so the relationships use separate corridors',
   minOverlapPx = 8,
   includeSharedEndpoints = () => false,
@@ -879,7 +877,7 @@ export function cleanAmbiguousCorridorProblems({
   allowShortWorkflowTrunks = false,
   onDiagnostic = recordDiagnostic,
 }) {
-  const severity = qualityProfileForGate(profile, profileIsAuthoritative) === 'showcase' ? 'error' : 'warning';
+  const severity = profile === 'showcase' ? 'error' : 'warning';
   if (severity === 'warning' && !allowShortWorkflowTrunks) return [];
   const routedRelations = collectEligibleRoutedRelations({ relations, endpointIds, pathFor });
 
@@ -971,10 +969,9 @@ export function cleanBorderRunProblems({
   diagramType,
   relationCollection,
   profile,
-  profileIsAuthoritative = false,
   routeHint = 'adjust route/via or channel coordinates so the relationship crosses the frame perpendicularly through a clear opening'
 }) {
-  if (!qualityProfileForGate(profile, profileIsAuthoritative)) return [];
+  if (!profile) return [];
   const routedRelations = collectEligibleRoutedRelations({ relations, endpointIds, pathFor });
   return collectBorderRuns({ routedRelations, frames }).map((hit) => {
     const relation = hit.relation || {};
@@ -1114,12 +1111,11 @@ export function cleanRouteRhythmProblems({
   diagramType,
   relationCollection,
   profile,
-  profileIsAuthoritative = false,
   routeHint = 'move the channel/via point to remove the cramped turn or give the route more corridor space',
   interiorSegmentPx = 16,
   microSegmentPx = 8,
 }) {
-  if (qualityProfileForGate(profile, profileIsAuthoritative) !== 'showcase') return [];
+  if (profile !== 'showcase') return [];
   const routedRelations = collectEligibleRoutedRelations({ relations, endpointIds, pathFor });
   return collectRouteRhythmIssues({ routedRelations, interiorSegmentPx, microSegmentPx }).map((hit) => {
     const relation = hit.relation || {};
@@ -1159,11 +1155,10 @@ export function cleanLabelRouteClearanceProblems({
   diagramType,
   relationCollection,
   profile,
-  profileIsAuthoritative = false,
   threshold = 4,
   routeHint = 'adjust labelAt, labelDx, labelDy, or labelSegment; otherwise adjust the other relationship route/via/channel',
 }) {
-  if (qualityProfileForGate(profile, profileIsAuthoritative) !== 'showcase') return [];
+  if (profile !== 'showcase') return [];
   const routedRelations = collectEligibleRoutedRelations({ relations, endpointIds, pathFor });
   return collectLabelRouteClearance({ labels, routedRelations, threshold }).map((hit) => {
     const describe = (relation, relationIndex) => {
@@ -1272,13 +1267,12 @@ export function cleanLabelCanvasContainmentProblems({
   diagramType,
   relationCollection,
   profile,
-  profileIsAuthoritative = false,
   routeHint = 'adjust labelAt, labelDx, labelDy, or labelSegment; otherwise enlarge meta.viewBox',
   // Label widths are estimated from the text, not measured, so sub-pixel
   // overhang is rounding noise rather than a visible truncation.
   tolerance = 0.5,
 }) {
-  if (qualityProfileForGate(profile, profileIsAuthoritative) !== 'showcase') return [];
+  if (profile !== 'showcase') return [];
   return collectLabelCanvasOverflow({ labels, viewBox, tolerance }).map((hit) => {
     const relation = hit.relation;
     const relationId = relation?.id ? ` id "${relation.id}"` : '';
@@ -1301,10 +1295,6 @@ export function cleanLabelCanvasContainmentProblems({
     });
     return message;
   });
-}
-
-function qualityProfileForGate(profile, profileIsAuthoritative) {
-  return profile;
 }
 
 function collectEligibleRoutedRelations({ relations, endpointIds, pathFor }) {

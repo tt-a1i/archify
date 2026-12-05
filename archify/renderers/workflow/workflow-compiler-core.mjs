@@ -3088,7 +3088,6 @@ function validateWorkflow() {
     diagramType: 'workflow',
     relationCollection: 'edges',
     profile: workflow.meta?.quality_profile,
-    profileIsAuthoritative: true,
     mergeForwardCollinearWaypoints: workflow.schema_version === 2,
     includeSharedEndpoints: () => workflow.schema_version === 2,
     warnInStandard: workflow.schema_version === 2,
@@ -3102,7 +3101,6 @@ function validateWorkflow() {
     diagramType: 'workflow',
     relationCollection: 'edges',
     profile: workflow.meta?.quality_profile,
-    profileIsAuthoritative: true,
     includeSharedEndpoints: () => workflow.schema_version === 2,
     allowShortWorkflowTrunks: workflow.schema_version === 2,
     onDiagnostic: (diagnostic) => workflowDiagnostics.push(diagnostic),
@@ -3134,7 +3132,6 @@ function validateWorkflow() {
     diagramType: 'workflow',
     relationCollection: 'edges',
     profile: workflow.meta?.quality_profile,
-    profileIsAuthoritative: true,
     routeHint: 'adjust route/via, bias, or channel coordinates so the edge crosses the lane or group perpendicularly instead of following its border'
   }));
   problems.push(...cleanRouteRhythmProblems({
@@ -3144,7 +3141,6 @@ function validateWorkflow() {
     diagramType: 'workflow',
     relationCollection: 'edges',
     profile: workflow.meta?.quality_profile,
-    profileIsAuthoritative: true,
     routeHint: 'adjust route/via, bias, or channel coordinates so each turn has a readable run-up'
   }));
 
@@ -3219,7 +3215,6 @@ function validateWorkflow() {
     diagramType: 'workflow',
     relationCollection: 'edges',
     profile: workflow.meta?.quality_profile,
-    profileIsAuthoritative: true,
   }));
 
   if (workflow.schema_version === 1) {
@@ -3236,7 +3231,6 @@ function validateWorkflow() {
       diagramType: 'workflow',
       relationCollection: 'edges',
       profile: workflow.meta?.quality_profile,
-      profileIsAuthoritative: true,
     }));
   }
 
