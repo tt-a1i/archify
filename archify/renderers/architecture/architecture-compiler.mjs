@@ -1,6 +1,6 @@
 import { gridLayout, resolveComponentPos } from './grid.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
-import { resolveNodeDrilldowns } from '../shared/cli.mjs';
+import { resolveNodeDrilldowns } from '../shared/svg-semantics.mjs';
 import { brandLabelFitWidth } from '../shared/brand-marks.mjs';
 import { minimumNodeTextWidth, nodeTextFit } from '../shared/text-fit.mjs';
 import {

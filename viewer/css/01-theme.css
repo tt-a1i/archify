@@ -1,0 +1,344 @@
+/* ==========================================================
+   THEME VARIABLES — switch by toggling [data-theme] on <html>
+   ========================================================== */
+:root,
+[data-theme="dark"] {
+  /* Native browser UI (scrollbars, form controls, popups) follows the
+     chosen theme instead of the OS preference. */
+  color-scheme: dark;
+  --bg: #020617;
+  --grid: #1e293b;
+  --canvas-dot: rgba(148, 163, 184, 0.16);
+  --text: #ffffff;
+  --text-muted: #94a3b8;
+  --text-dim: #475569;
+  /* UI chrome and menu hints need more contrast than SVG .t-dim accents */
+  --text-faint: #7d8da1;
+
+  --panel: rgba(15, 23, 42, 0.5);
+  --panel-border: #1e293b;
+  --lane-fill: rgba(15, 23, 42, 0.22);
+  --lane-stroke: #334155;
+
+  --arrow: #94a3b8;
+  --arrow-emphasis: #34d399;
+  --arrow-security: #e28295;
+  --arrow-dashed: #9d8df1;
+  --edge-label: var(--arrow);
+
+  /* Opaque mask color used behind semi-transparent component fills
+     so the arrows drawn underneath are properly hidden. */
+  --mask: #0f172a;
+
+  --frontend-fill:    rgba(8, 51, 68, 0.4);
+  --frontend-stroke:  #22d3ee;
+  --backend-fill:     rgba(6, 78, 59, 0.4);
+  --backend-stroke:   #34d399;
+  --database-fill:    rgba(76, 29, 149, 0.4);
+  --database-stroke:  #a78bfa;
+  --cloud-fill:       rgba(120, 53, 15, 0.3);
+  --cloud-stroke:     #fbbf24;
+  --security-fill:    rgba(136, 19, 55, 0.4);
+  --security-stroke:  #fb7185;
+  --messagebus-fill:  rgba(251, 146, 60, 0.3);
+  --messagebus-stroke:#fb923c;
+  --external-fill:    rgba(30, 41, 59, 0.5);
+  --external-stroke:  #94a3b8;
+
+  --toolbar-bg:       rgba(15, 23, 42, 0.8);
+  --toolbar-border:   #334155;
+  --toolbar-text:     #e2e8f0;
+  --toolbar-hover:    rgba(15, 23, 42, 0.95);
+  --toolbar-menu-bg:  #0f172a;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f5f7;
+  --grid: #e9edf2;
+  --canvas-dot: #e2e7ec;
+  --text: #111827;
+  --text-muted: #5b6474;
+  --text-dim: #9aa3b2;
+  --text-faint: #6b7280;
+
+  --panel: #ffffff;
+  --panel-border: #e5e7eb;
+  --lane-fill: rgba(248, 250, 252, 0.65);
+  --lane-stroke: #cbd5e1;
+
+  --arrow: #64748b;
+  --arrow-emphasis: #059669;
+  --arrow-security: #b43b57;
+  --arrow-dashed: #6d4fc2;
+  --edge-label: var(--text-muted);
+
+  --mask: #ffffff;
+
+  --frontend-fill: rgba(34, 211, 238, 0.15);
+  --frontend-stroke: #0891b2;
+  /* #1040: darker accent for small bold reader text; the diagram stroke above is untouched. */
+  --reader-accent: #077f9c;
+  --backend-fill: rgba(52, 211, 153, 0.18);
+  --backend-stroke: #059669;
+  --database-fill: rgba(167, 139, 250, 0.2);
+  --database-stroke: #7c3aed;
+  --cloud-fill: rgba(251, 191, 36, 0.18);
+  --cloud-stroke: #d97706;
+  --security-fill: rgba(251, 113, 133, 0.15);
+  --security-stroke: #e11d48;
+  --messagebus-fill: rgba(251, 146, 60, 0.15);
+  --messagebus-stroke: #ea580c;
+  --external-fill: rgba(148, 163, 184, 0.18);
+  --external-stroke: #64748b;
+
+  --toolbar-bg:       rgba(255, 255, 255, 0.92);
+  --toolbar-border:   #cbd5e1;
+  --toolbar-text:     #334155;
+  --toolbar-hover:    #ffffff;
+  --toolbar-menu-bg:  #ffffff;
+}
+
+/* ==========================================================
+   SIGNAL FLOW — an opt-in, motion-forward visual preset.
+   The variables also target a standalone exported SVG, whose
+   root carries data-preset and data-theme directly.
+   ========================================================== */
+[data-preset="signal-flow"][data-theme="dark"] {
+  --bg: #030711;
+  --grid: #15233a;
+  --panel: rgba(6, 14, 28, 0.78);
+  --panel-border: #1d3350;
+  --lane-fill: rgba(9, 22, 40, 0.5);
+  --lane-stroke: #2c4564;
+  --text: #f5fbff;
+  --text-muted: #9eb0c7;
+  --text-dim: #52667f;
+  --text-faint: #7890ad;
+  --mask: #07101e;
+  --frontend-fill: rgba(6, 182, 212, 0.14);
+  --frontend-stroke: #67e8f9;
+  --backend-fill: rgba(16, 185, 129, 0.14);
+  --backend-stroke: #5eead4;
+  --database-fill: rgba(139, 92, 246, 0.16);
+  --database-stroke: #c4b5fd;
+  --cloud-fill: rgba(245, 158, 11, 0.13);
+  --cloud-stroke: #fcd34d;
+  --security-fill: rgba(244, 63, 94, 0.13);
+  --security-stroke: #fda4af;
+  --messagebus-fill: rgba(249, 115, 22, 0.13);
+  --messagebus-stroke: #fdba74;
+  --external-fill: rgba(71, 85, 105, 0.24);
+  --external-stroke: #a5b4c7;
+  --arrow: #7890ad;
+  --arrow-emphasis: #2dd4bf;
+  --arrow-security: var(--security-stroke);
+  --arrow-dashed: var(--database-stroke);
+  --edge-label: var(--arrow);
+  --toolbar-bg: rgba(7, 16, 30, 0.86);
+  --toolbar-border: #29415f;
+  --toolbar-menu-bg: #07101e;
+}
+
+[data-preset="signal-flow"][data-theme="light"] {
+  --bg: #f4f9fc;
+  --grid: #d4e5ee;
+  --panel: rgba(255, 255, 255, 0.82);
+  --panel-border: #bfd5e2;
+  --lane-fill: rgba(232, 243, 248, 0.62);
+  --lane-stroke: #a9c5d5;
+  --text: #102638;
+  --text-muted: #587287;
+  --text-dim: #8aa2b4;
+  --text-faint: #5d778a; /* #1040: was #668397 at 3.99:1 on reader surfaces */
+  --mask: #ffffff;
+  --frontend-fill: rgba(6, 182, 212, 0.09);
+  --frontend-stroke: #0789a1;
+  /* #1040: darker accent for small bold reader text; the diagram stroke above is untouched. */
+  --reader-accent: #067e95;
+  --backend-fill: rgba(5, 150, 105, 0.09);
+  --backend-stroke: #087f69;
+  --database-fill: rgba(124, 58, 237, 0.09);
+  --database-stroke: #7254c7;
+  --cloud-fill: rgba(217, 119, 6, 0.08);
+  --cloud-stroke: #b9670b;
+  --security-fill: rgba(225, 29, 72, 0.08);
+  --security-stroke: #c53a59;
+  --messagebus-fill: rgba(234, 88, 12, 0.08);
+  --messagebus-stroke: #c65f27;
+  --external-fill: rgba(100, 116, 139, 0.1);
+  --external-stroke: #607a8c;
+  --arrow: #7b97aa;
+  --arrow-emphasis: #0d9488;
+  --arrow-security: var(--security-stroke);
+  --arrow-dashed: var(--database-stroke);
+  --edge-label: var(--text-muted);
+}
+
+/* ==========================================================
+   BLUEPRINT — a review-first drafting preset for deployment,
+   infrastructure, and technical design documentation. It keeps
+   the same semantic palette and geometry while trading glow for
+   precise grid contrast, squared materials, and drafting marks.
+   ========================================================== */
+[data-preset="blueprint"][data-theme="dark"] {
+  --bg: #06131f;
+  --grid: #17425a;
+  --panel: rgba(7, 27, 43, 0.9);
+  --panel-border: #27627f;
+  --lane-fill: rgba(10, 43, 66, 0.36);
+  --lane-stroke: #34799a;
+  --text: #e3f6ff;
+  --text-muted: #91b8ca;
+  --text-dim: #557e92;
+  --text-faint: #739caf;
+  --mask: #0a2031;
+  --frontend-fill: rgba(26, 157, 193, 0.14);
+  --frontend-stroke: #66d9ef;
+  --backend-fill: rgba(31, 155, 124, 0.13);
+  --backend-stroke: #69dfbd;
+  --database-fill: rgba(120, 105, 196, 0.14);
+  --database-stroke: #b4a8ff;
+  --cloud-fill: rgba(197, 145, 43, 0.13);
+  --cloud-stroke: #ffd166;
+  --security-fill: rgba(199, 76, 104, 0.13);
+  --security-stroke: #ff8da1;
+  --messagebus-fill: rgba(207, 112, 49, 0.13);
+  --messagebus-stroke: #ffad66;
+  --external-fill: rgba(84, 119, 139, 0.18);
+  --external-stroke: #a7cad9;
+  --arrow: #78a3b7;
+  --arrow-emphasis: #64dfc1;
+  --arrow-security: var(--security-stroke);
+  --arrow-dashed: var(--database-stroke);
+  --edge-label: var(--arrow);
+  --toolbar-bg: rgba(7, 28, 45, 0.92);
+  --toolbar-border: #34799a;
+  --toolbar-text: #d8f3ff;
+  --toolbar-hover: rgba(18, 58, 83, 0.95);
+  --toolbar-menu-bg: #0a2031;
+}
+
+[data-preset="blueprint"][data-theme="light"] {
+  --bg: #edf7fa;
+  --grid: #b5d5e1;
+  --panel: rgba(249, 253, 255, 0.94);
+  --panel-border: #78aabd;
+  --lane-fill: rgba(210, 232, 240, 0.42);
+  --lane-stroke: #83b2c4;
+  --text: #123344;
+  --text-muted: #4e7486;
+  --text-dim: #86a6b4;
+  --text-faint: #577786; /* #1040: was #668c9d at 3.54:1 on reader surfaces */
+  --mask: #f9fdff;
+  --frontend-fill: rgba(8, 145, 178, 0.08);
+  --frontend-stroke: #087f9c;
+  --backend-fill: rgba(5, 128, 101, 0.08);
+  --backend-stroke: #08755f;
+  --database-fill: rgba(100, 75, 180, 0.08);
+  --database-stroke: #6757a8;
+  --cloud-fill: rgba(181, 120, 15, 0.08);
+  --cloud-stroke: #a86609;
+  --security-fill: rgba(190, 48, 80, 0.07);
+  --security-stroke: #b32f50;
+  --messagebus-fill: rgba(196, 81, 22, 0.07);
+  --messagebus-stroke: #b65120;
+  --external-fill: rgba(79, 112, 128, 0.08);
+  --external-stroke: #506f7e;
+  --arrow: #6d93a5;
+  --arrow-emphasis: #087f69;
+  --arrow-security: var(--security-stroke);
+  --arrow-dashed: var(--database-stroke);
+  --edge-label: var(--text-muted);
+  --toolbar-bg: rgba(247, 252, 254, 0.94);
+  --toolbar-border: #8ab5c5;
+  --toolbar-text: #294f61;
+  --toolbar-hover: #ffffff;
+  --toolbar-menu-bg: #f9fdff;
+}
+
+/* ==========================================================
+   EDITORIAL — a warm, publication-minded preset for design
+   reviews, launch notes, and documentation. The diagram keeps
+   the same semantic palette and exact geometry, but trades
+   software chrome for paper, ink, ruled structure, and one
+   restrained vermilion accent.
+   ========================================================== */
+[data-preset="editorial"][data-theme="dark"] {
+  --bg: #181611;
+  --grid: #39342a;
+  --panel: rgba(35, 31, 24, 0.96);
+  --panel-border: #625a4a;
+  --lane-fill: rgba(52, 46, 35, 0.46);
+  --lane-stroke: #726957;
+  --text: #f4eddf;
+  --text-muted: #b9ae9b;
+  --text-dim: #776e60;
+  --text-faint: #9d917e;
+  --mask: #231f18;
+  --frontend-fill: rgba(43, 133, 142, 0.16);
+  --frontend-stroke: #7fc6c7;
+  --backend-fill: rgba(63, 132, 92, 0.16);
+  --backend-stroke: #8fc29e;
+  --database-fill: rgba(117, 91, 141, 0.17);
+  --database-stroke: #c0a4d0;
+  --cloud-fill: rgba(170, 119, 49, 0.16);
+  --cloud-stroke: #d8ad68;
+  --security-fill: rgba(157, 69, 65, 0.17);
+  --security-stroke: #df9085;
+  --messagebus-fill: rgba(174, 79, 42, 0.16);
+  --messagebus-stroke: #df946f;
+  --external-fill: rgba(126, 115, 96, 0.18);
+  --external-stroke: #b8ad99;
+  --arrow: #948978;
+  --arrow-emphasis: #dd6b3d;
+  --arrow-security: var(--security-stroke);
+  --arrow-dashed: var(--database-stroke);
+  --edge-label: var(--arrow);
+  --toolbar-bg: rgba(35, 31, 24, 0.92);
+  --toolbar-border: #625a4a;
+  --toolbar-text: #eee5d5;
+  --toolbar-hover: #302a20;
+  --toolbar-menu-bg: #231f18;
+}
+
+[data-preset="editorial"][data-theme="light"] {
+  --bg: #f2eee5;
+  --grid: #d8d0c2;
+  --panel: rgba(251, 248, 241, 0.97);
+  --panel-border: #c4b9a6;
+  --lane-fill: rgba(229, 221, 207, 0.42);
+  --lane-stroke: #b8aa94;
+  --text: #242018;
+  --text-muted: #6f6658;
+  --text-dim: #a09788;
+  --text-faint: #796f60; /* #1040: was #817767 at 4.15:1 on reader surfaces */
+  --mask: #fbf8f1;
+  --frontend-fill: rgba(31, 117, 126, 0.09);
+  --frontend-stroke: #287e84;
+  /* #1040: darker accent for small bold reader text; the diagram stroke above is untouched. */
+  --reader-accent: #267a80;
+  --backend-fill: rgba(42, 119, 75, 0.09);
+  --backend-stroke: #397b53;
+  --database-fill: rgba(105, 75, 130, 0.09);
+  --database-stroke: #765d86;
+  --cloud-fill: rgba(157, 103, 31, 0.1);
+  --cloud-stroke: #9a671f;
+  --security-fill: rgba(153, 58, 52, 0.09);
+  --security-stroke: #9e463f;
+  --messagebus-fill: rgba(182, 70, 27, 0.09);
+  --messagebus-stroke: #ad4b25;
+  --external-fill: rgba(101, 91, 75, 0.09);
+  --external-stroke: #746b5e;
+  --arrow: #8a806f;
+  --arrow-emphasis: #bb4c23;
+  --arrow-security: var(--security-stroke);
+  --arrow-dashed: var(--database-stroke);
+  --edge-label: var(--text-muted);
+  --toolbar-bg: rgba(251, 248, 241, 0.94);
+  --toolbar-border: #c4b9a6;
+  --toolbar-text: #40392f;
+  --toolbar-hover: #fffdf8;
+  --toolbar-menu-bg: #fbf8f1;
+}
+
