@@ -143,3 +143,5 @@ git add src/data/contributors.json public/assets/contributors
 ```
 
 The data covers merged PRs to `tt-a1i/archify` by anyone except the maintainer and bot accounts. Contributors are matched by GitHub account id, so card numbers and card URLs never change, even after a username change (the card then shows the new name). New contributors are numbered after everyone else in order of their first merge; if a newcomer's username is a slug another account already published, the refresh stops for a maintainer decision. A card's title comes from the module its contributor changed most (`scripts/refresh-contributors.mjs` documents the weighting), and `src/data/contributor-card.mjs` owns the card faces.
+
+The same refresh writes the maintainer's card as `author` (No. 0000, homepage only, no card page). Its PR count and modules use the same classification; its release facts describe the project (first stable tag, number of stable tags, first commit), because the project predates merged PRs. The homepage band shows it on top of two contributor cards, and its search form submits to `/contributors?q=<login>`.
