@@ -1853,15 +1853,12 @@ export function checkExplainerHtml(html, {
       }
       if (isImage) {
         let hasCandidate = false;
-        if (Object.hasOwn(e.attrs, 'srcset')) {
-          for (const url of srcsetUrls(e.attrs.srcset)) {
-            hasCandidate = true;
-            checkUrl(url);
-          }
-          if (!hasCandidate && (e.tag === 'source' || !Object.hasOwn(e.attrs, 'src'))) checkUrl('');
-        } else if (e.ns === 'html' && (e.tag === 'input' || e.tag === 'img') && !Object.hasOwn(e.attrs, 'src')) {
-          checkUrl('');
+        for (const url of srcsetUrls(e.attrs.srcset)) {
+          hasCandidate = true;
+          checkUrl(url);
         }
+        if (e.ns === 'html' && (e.tag === 'input' || (e.tag === 'img' && !hasCandidate))
+          && !Object.hasOwn(e.attrs, 'src')) checkUrl('');
       }
       if (hasExternalCssResource(e, viewDocCtx)) {
         issue('external-style', 'Styles must use embedded resources or same-document fragments.',
