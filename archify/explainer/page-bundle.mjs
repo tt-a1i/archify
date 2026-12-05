@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { gzipSync, gunzipSync } from 'node:zlib';
 
@@ -68,13 +67,6 @@ export const EXPLAINER_EXPORT_OMIT_SELECTOR = [
   ...EXPLAINER_EXPORT_OMIT.attrs.map(attr => `[${attr}]`),
 ].join(',');
 
-export const EXPLAINER_SHADOW_EXPORT_CAPABILITY = 'shadow-dom-v1';
-export const EXPLAINER_EXPORT_MAX_USE_DEPTH = 16;
-export const EXPLAINER_EXPORT_MAX_USE_EXPANSIONS = 1000;
-export const EXPLAINER_EXPORT_MAX_USE_ELEMENTS = 50_000;
-export const EXPLAINER_EXPORT_MAX_USE_BYTES = 16 * 1024 * 1024;
-export const EXPLAINER_EXPORT_MAX_STYLE_BYTES = 64 * 1024 * 1024;
-
 export const EXPLAINER_READER_WORDS = Object.freeze({
   en: Object.freeze({
     answer: 'Answer',
@@ -141,14 +133,7 @@ const escapeScriptJson = value => JSON.stringify(value).replace(
 );
 export const EXPLAINER_PACKAGED_READER_JS = `const ARCHIFY_EXPORT_CONTRACT=${escapeScriptJson({
   omitSelector: EXPLAINER_EXPORT_OMIT_SELECTOR,
-  capability: EXPLAINER_SHADOW_EXPORT_CAPABILITY,
-  maxUseDepth: EXPLAINER_EXPORT_MAX_USE_DEPTH,
-  maxUseExpansions: EXPLAINER_EXPORT_MAX_USE_EXPANSIONS,
-  maxUseElements: EXPLAINER_EXPORT_MAX_USE_ELEMENTS,
-  maxUseBytes: EXPLAINER_EXPORT_MAX_USE_BYTES,
-  maxStyleBytes: EXPLAINER_EXPORT_MAX_STYLE_BYTES,
 })};\n${rawReaderJs}`;
-export const EXPLAINER_PACKAGED_READER_SHA256 = createHash('sha256').update(EXPLAINER_PACKAGED_READER_JS).digest('hex');
 
 export const packPageBundle = bundle => packDependencies(swap(bundle, 'html', 'htmlGzip', html => gzipSync(html, { level: 6 }).toString('base64')));
 
