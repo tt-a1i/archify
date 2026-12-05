@@ -44,6 +44,9 @@ test('Explainer reports declarative Shadow DOM at each HTML template start tag',
     '  <template><template>',
     '    <template shadowrootmode="closed"></template>',
     '  </template></template>',
+    '  <select><mglyph>',
+    '    <template shadowrootmode="open"></template>',
+    '  </mglyph><option>One</option></select>',
     '</main>',
   ].join('\r\n'));
   const result = checkExplainerHtml(html, { file: 'page.html' });
@@ -55,6 +58,7 @@ test('Explainer reports declarative Shadow DOM at each HTML template start tag',
     ['explainer/unsupported-shadow-dom', 'page.html', 6, 5],
     ['explainer/unsupported-shadow-dom', 'page.html', 9, 5],
     ['explainer/unsupported-shadow-dom', 'page.html', 12, 5],
+    ['explainer/unsupported-shadow-dom', 'page.html', 15, 5],
   ]);
   assert.match(result.diagnostics[0].supportedFixes[0], /light DOM/i);
 });

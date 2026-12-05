@@ -2046,8 +2046,8 @@ function countNewlines(text) {
   return count;
 }
 
-function compactHtmlForDom(html, scriptingEnabled, trackOffsets = false) {
-  const hasSelect = /<select(?=[\s/>])/i.test(html);
+function compactHtmlForDom(html, scriptingEnabled, trackOffsets = false, rewriteSelect = true) {
+  const hasSelect = rewriteSelect && /<select(?=[\s/>])/i.test(html);
   const hasFrameset = /<frameset(?=[\s/>])/i.test(html);
   if (html.length <= 32768 && !hasSelect && !hasFrameset) {
     return { source: html, scriptTexts: null, assetUrls: null, imgAttr: null, srcsetAttr: null, srcsetTokenRe: null, selectAttr: null, detachedSpans: null };
@@ -2698,7 +2698,7 @@ function declarativeShadowMode(node) {
 }
 
 function findShadowTemplateOffsets(html, scriptingEnabled, scanDetached = true) {
-  const { source, offsetChanges, detachedSpans } = compactHtmlForDom(html, scriptingEnabled, true);
+  const { source, offsetChanges, detachedSpans } = compactHtmlForDom(html, scriptingEnabled, true, false);
   const doc = parseHtmlDocument(source, { scriptingEnabled, sourceCodeLocationInfo: true });
   const offsets = [];
   const stack = [doc];
@@ -4935,7 +4935,7 @@ export function checkExplainerHtml(html, {
   const checks = [];
   const issue = (code,reason,example,element,component='document') => {
     const column = element?.column;
-    const key = `${code}\0${element?.line || 1}\0${column ?? element?.col ?? 1}\0${element?.attrs?.id ?? ''}\0${reason}`;
+    const key = `${code}\0${element?.line || 1}\0${column ?? 1}\0${element?.attrs?.id ?? ''}\0${reason}`;
     if (seenIssues.has(key)) return;
     seenIssues.add(key);
     diagnostics.push({
