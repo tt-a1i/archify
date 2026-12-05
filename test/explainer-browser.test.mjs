@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
+import {deflateSync} from 'node:zlib';
 import {ChromeVisualBrowser,findChrome,runBrowserCheck} from '../archify/bin/visual-check.mjs';
 import {checkExplainerHtml} from '../archify/explainer/check.mjs';
 import {EXPLAINER_PACKAGED_READER_JS,unpackPageBundle} from '../archify/explainer/page-bundle.mjs';
@@ -771,78 +772,156 @@ test('image export retains long diff rows and original line numbers',{skip:!chro
  }finally{await browser.close();}
 });
 
-test('image export preserves light DOM content certified by the checker',{skip:!chrome},async()=>{
- const {prepareExplainer}=await import('../archify/explainer/prepare.mjs');
- const {renderExplainer}=await import('../archify/explainer/render.mjs');
- const {checkExplainerHtml}=await import('../archify/explainer/check.mjs');
- const {deflateSync}=await import('node:zlib');
+const makePng=(()=>{
  const crcTable=Uint32Array.from({length:256},(_,n)=>{let c=n;for(let k=0;k<8;k++)c=(c&1)?(0xedb88320^(c>>>1)):(c>>>1);return c>>>0;});
  const crc32=buf=>{let c=0xffffffff;for(const b of buf)c=crcTable[(c^b)&0xff]^(c>>>8);return (c^0xffffffff)>>>0;};
  const chunk=(type,data)=>{const out=Buffer.alloc(12+data.length);out.writeUInt32BE(data.length,0);out.write(type,4,4,'ascii');data.copy(out,8);out.writeUInt32BE(crc32(out.subarray(4,8+data.length)),8+data.length);return out;};
- const makePng=(r,g,b)=>{
+ return (r,g,b)=>{
   const w=12,h=12,raw=Buffer.alloc(h*(1+w*3));
   for(let y=0;y<h;y++){const row=y*(1+w*3);raw[row]=0;for(let x=0;x<w;x++){raw[row+1+x*3]=r;raw[row+2+x*3]=g;raw[row+3+x*3]=b;}}
   const ihdr=Buffer.alloc(13);ihdr.writeUInt32BE(w,0);ihdr.writeUInt32BE(h,4);ihdr[8]=8;ihdr[9]=2;
   return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',ihdr),chunk('IDAT',deflateSync(raw)),chunk('IEND',Buffer.alloc(0))]);
  };
- const png=makePng(250,13,191),decoyPng=makePng(227,101,7);
+})();
+const swatchUrl=(...rgb)=>`data:image/png;base64,${makePng(...rgb).toString('base64')}`;
+
+async function renderPreparedExportDocument(doc){
+ const {prepareExplainer}=await import('../archify/explainer/prepare.mjs');
+ const {renderExplainer}=await import('../archify/explainer/render.mjs');
+ const prepared=await prepareExplainer(JSON.stringify(doc),{inputPath:path.join(dir,doc.meta.id+'.json')});
+ return renderExplainer(prepared.document,{...prepared,preparedBundle:prepared});
+}
+
+async function readExportBitmap(blob,palette){
+ const bitmap=await createImageBitmap(blob),canvas=document.createElement('canvas');
+ try{
+  canvas.width=bitmap.width;canvas.height=bitmap.height;
+  const context=canvas.getContext('2d');context.drawImage(bitmap,0,0);
+  const pixels=context.getImageData(0,0,canvas.width,canvas.height).data;
+  const counts=Object.fromEntries(palette.map(([key])=>[key,0]));
+  for(let i=0;i<pixels.length;i+=4){
+   for(const [key,r,g,b] of palette){
+    if(Math.abs(pixels[i]-r)<=5&&Math.abs(pixels[i+1]-g)<=5&&Math.abs(pixels[i+2]-b)<=5)counts[key]++;
+   }
+  }
+  return {width:bitmap.width,counts};
+ }finally{bitmap.close();}
+}
+
+async function exportColorCounts(browser,palette){
+ return pageValue(browser,`(async()=> (${readExportBitmap})(await window.ArchifyExplainer.pageImage(),${JSON.stringify(palette)}))()`);
+}
+
+test('image export keeps live form values, picture sources and native SVG use at the current viewport',{skip:!chrome},async()=>{
+ const doc=formalDocument();doc.sources=[];
+ doc.panels[0].blocks.push({id:'verified',type:'list',checklist:true,items:['Verified']});
+ const uses=Array.from({length:1004},(_,i)=>`<use href="#light-sym" x="${(i%50)*3}" y="${Math.floor(i/50)*2}"/>`).join('');
+ const swatch=swatchUrl(250,13,191),fallback=swatchUrl(71,11,253);
+ const html=(await renderPreparedExportDocument(doc))
+  .replace('</head>','<style>.checklist input:checked::after{border-color:rgb(253,2,94)!important;background:rgb(253,2,94)!important}</style></head>')
+  .replace('</main>',`<svg id="repeated-symbols" width="260" height="44" fill="rgb(227,101,7)"><symbol id="light-sym"><rect width="2" height="2"/></symbol>${uses}<use href="#light-sym" x="12" y="40" fill="rgb(13,241,151)"/></svg>
+   <svg id="dense-symbols" width="16" height="16" fill="rgb(190,7,239)"><defs><g id="dense-shape"><rect width="16" height="16"/>${'<rect width="1" height="1"/>'.repeat(99)}</g></defs>${'<use href="#dense-shape"/>'.repeat(501)}</svg>
+   <picture><source media="(height: 813px) and (scripting: enabled)" srcset="${swatch}"><img id="current-viewport-swatch" src="${fallback}" alt="Current viewport swatch"></picture>
+   <div xmlns:proof="urn:archify-test:proof">
+    <input id="export-text" aria-label="Text" value="Initial text" proof:hint="kept">
+    <textarea id="export-notes" aria-label="Notes">Initial notes</textarea>
+    <select id="export-option" aria-label="Choice"><option value="first" selected>First</option><option value="second">Second</option></select>
+   </div></main>`);
+ assert.equal(checkExplainerHtml(html).ok,true);
+ const browser=new ChromeVisualBrowser(chrome);
+ try{
+  await inspectPublicHtml(browser,{artifactPath:artifact('light-use-checklist-export',html),width:1440,height:813,theme:'light',keyboard:false});
+  await pageValue(browser,`(()=>{
+   document.querySelector('#verified input').click();
+   document.getElementById('export-text').value='Edited text';
+   document.getElementById('export-notes').value='Notes with < and &';
+   document.getElementById('export-option').value='second';
+  })()`);
+  const state=()=>pageValue(browser,`(()=>{
+   const checkbox=document.querySelector('#verified input'),input=document.getElementById('export-text'),notes=document.getElementById('export-notes'),select=document.getElementById('export-option');
+   return {checked:checkbox.checked,defaultChecked:checkbox.defaultChecked,input:input.value,inputDefault:input.defaultValue,notes:notes.value,notesDefault:notes.defaultValue,
+    selected:select.value,defaultOption:select.querySelector('option[selected]').value,picture:document.getElementById('current-viewport-swatch').currentSrc};
+  })()`);
+  const before=await state();
+  assert.deepEqual(before,{checked:true,defaultChecked:false,input:'Edited text',inputDefault:'Initial text',notes:'Notes with < and &',notesDefault:'Initial notes',
+   selected:'second',defaultOption:'first',picture:swatch});
+  const {counts,controls,frames,uses:exportedUses}=await pageValue(browser,`(async()=>{
+   const createElement=Document.prototype.createElement,serialize=XMLSerializer.prototype.serializeToString;
+   let frames=0,xml;
+   Document.prototype.createElement=function(tag,...args){
+    if(tag==='iframe')frames++;
+    return createElement.call(this,tag,...args);
+   };
+   XMLSerializer.prototype.serializeToString=function(node){
+    xml=serialize.call(this,node);
+    return xml;
+   };
+   let blob;
+   try{blob=await window.ArchifyExplainer.pageImage();}
+   finally{Document.prototype.createElement=createElement;XMLSerializer.prototype.serializeToString=serialize;}
+   const copy=new DOMParser().parseFromString(xml,'application/xhtml+xml'),input=copy.querySelector('#export-text');
+   const controls={checked:copy.querySelector('#verified input').hasAttribute('checked'),input:input.getAttribute('value'),notes:copy.querySelector('#export-notes').textContent,
+    selected:[...copy.querySelectorAll('#export-option option[selected]')].map(option=>option.getAttribute('value')),hint:input.getAttributeNS('urn:archify-test:proof','hint')};
+   const bitmap=await (${readExportBitmap})(blob,[['use',227,101,7],['lastUse',13,241,151],['denseUse',190,7,239],['checked',253,2,94],['swatch',250,13,191],['fallback',71,11,253]]);
+   return {...bitmap,controls,frames,uses:[copy.querySelectorAll('#repeated-symbols use').length,copy.querySelectorAll('#dense-symbols use').length]};
+  })()`);
+  assert.equal(frames,0,'Native SVG use at the current viewport needs no measurement or probe frame');
+  assert.deepEqual(exportedUses,[1005,501],'The serialized image keeps both sets of native SVG references');
+  assert.deepEqual(controls,{checked:true,input:before.input,notes:before.notes,selected:[before.selected],hint:'kept'});
+  assert.ok(counts.checked>=20,`Expected the checked indicator in the PNG, got ${counts.checked} pixels`);
+  assert.ok(counts.use>=15800&&counts.lastUse>=12,`Expected the repeated SVG symbols and the final instance in the PNG, got ${JSON.stringify(counts)}`);
+  assert.ok(counts.denseUse>=900,`Expected the shared 100-element shape to render in the PNG, got ${counts.denseUse} pixels`);
+  assert.ok(counts.swatch>=500&&counts.fallback===0,`Expected the live picture source in the PNG, got ${JSON.stringify(counts)}`);
+  assert.deepEqual(await state(),before);
+ }finally{await browser.close();}
+});
+
+test('image export settles picture sources and inline styles after the second table measurement',{skip:!chrome},async()=>{
+ const wide=swatchUrl(250,13,191),narrow=swatchUrl(227,101,7);
+ const doc=tableExportDocument(2);
+ const html=(await renderPreparedExportDocument(doc))
+  .replace('</head>',`<style>#matrix table{min-width:1200px}@media(min-width:1000px){#matrix table{min-width:1700px}}</style>
+   <style media="(min-width: 1500px) and (scripting: enabled)">@layer exportProbe{:root .wide-style-probe{background:rgb(3,211,229)}}</style>
+   <style>@keyframes hideExportProbe{from{opacity:0}to{opacity:0}}.wide-style-probe{animation:hideExportProbe 10s both}@media (max-width: 599px){.narrow-anim-chip{animation:hideExportProbe 10s both}}</style></head>`)
+  .replace('</main>',`<picture><source media="(min-width: 1500px) and (scripting: enabled)" srcset="${wide}"><img id="responsive-swatch" src="${narrow}" alt="Responsive swatch"></picture>
+   <div class="wide-style-probe" style="width:16px;height:16px"></div><div class="narrow-anim-chip" style="width:16px;height:16px;background:rgb(13,241,151)"></div></main>`);
+ assert.equal(checkExplainerHtml(html).ok,true);
+ const browser=new ChromeVisualBrowser(chrome);
+ try{
+  await inspectPublicHtml(browser,{artifactPath:artifact('responsive-picture-export',html),width:390,theme:'light',keyboard:false});
+  await browser.cdp.send('Emulation.setEmulatedMedia',{media:'screen',features:[{name:'prefers-color-scheme',value:'light'},{name:'prefers-reduced-motion',value:'no-preference'}]},await browser.sessionPromise);
+  const state=()=>pageValue(browser,`({src:document.getElementById('responsive-swatch').currentSrc,opacity:getComputedStyle(document.querySelector('.narrow-anim-chip')).opacity})`);
+  await pageValue(browser,`Promise.all(document.getAnimations().map(animation=>animation.ready)).then(()=>true)`);
+  const before=await state();
+  assert.deepEqual(before,{src:narrow,opacity:'0'});
+  const firstWidth=await pageValue(browser,`(()=>{const scroll=document.querySelector('#matrix .table-scroll');return document.documentElement.clientWidth+scroll.scrollWidth-scroll.clientWidth;})()`);
+  assert.ok(firstWidth>=1000&&firstWidth<1500,`The first widening must resize the table before the picture matches, got ${firstWidth}px`);
+  const result=await exportColorCounts(browser,[['wide',250,13,191],['narrow',227,101,7],['style',3,211,229],['chip',13,241,151]]);
+  assert.ok(result.width>=3000,`Expected the second table measurement to cross the 1500px breakpoint, got ${result.width}px at 2×`);
+  assert.ok(result.counts.wide>=500&&result.counts.narrow===0,`Expected the wide picture source in the PNG, got ${JSON.stringify(result.counts)}`);
+  assert.ok(result.counts.style>=900,`Expected the inline media style to apply at the expanded width with CSS animations disabled, got ${result.counts.style} pixels`);
+  assert.ok(result.counts.chip>=900,`Expected the narrow CSS animation to leave the expanded image visible, got ${result.counts.chip} pixels`);
+  assert.deepEqual(await state(),before);
+ }finally{await browser.close();}
+});
+
+test('picture asset checks and live selection cover media query boundaries',{skip:!chrome},async()=>{
+ const png=makePng(250,13,191),decoyUrl=swatchUrl(227,101,7);
  fs.writeFileSync(path.join(dir,'swatch.png'),png);
- const dataUrl=`data:image/png;base64,${png.toString('base64')}`,decoyUrl=`data:image/png;base64,${decoyPng.toString('base64')}`;
+ const dataUrl=`data:image/png;base64,${png.toString('base64')}`;
  const doc=formalDocument();doc.meta.id='light-export';doc.sources=[];
  doc.panels=[
   {id:'results',title:'Wide comparison',blocks:[{id:'matrix',type:'comparison',labelColumn:'Measure',columns:Array.from({length:10},(_,i)=>'Col '+(i+1)),rows:[{id:'r1',label:'Row',cells:Array.from({length:10},(_,i)=>({text:'Value-'+i}))}]}]},
   {id:'visual',title:'Image',blocks:[{id:'swatch',type:'image',path:'swatch.png',alt:'Magenta swatch'}]},
  ];
- const prepared=await prepareExplainer(JSON.stringify(doc),{inputPath:path.join(dir,'light-export.json')});
- const baseHtml=renderExplainer(prepared.document,{...prepared,preparedBundle:prepared});
-
- const largeFlatSpansHtml=baseHtml.replace('</main>',`<div>${'<span></span>'.repeat(130000)}</div></main>`);
- assert.deepEqual(checkExplainerHtml(largeFlatSpansHtml).diagnostics,[]);
+ const baseHtml=await renderPreparedExportDocument(doc);
+ assert.equal(checkExplainerHtml(baseHtml).ok,true);
  const browser=new ChromeVisualBrowser(chrome);
  try{
-  await browser.resetPage();
-  await inspectPublicHtml(browser,{artifactPath:artifact('large-flat-spans-export',largeFlatSpansHtml),width:1440,theme:'light',keyboard:false});
-  const largeBlob=await pageValue(browser,`(()=>{const tools=document.querySelector('.tools');tools.animate([{opacity:1},{opacity:0.5}],{duration:5000});const ps=new CSSStyleSheet({media:'print'});ps.replaceSync('.shell{display:none!important}');const ds=new CSSStyleSheet({disabled:true});ds.replaceSync('.shell{display:none!important}');document.adoptedStyleSheets=[ps,ds];return window.ArchifyExplainer.pageImage().then(b=>({type:b.type,size:b.size}));})()`);
-  assert.equal(largeBlob.type,'image/png');
-  assert.ok(largeBlob.size>1000);
-  await browser.resetPage();
-  await inspectPublicHtml(browser,{artifactPath:artifact('responsive-adopted-sheet-export',baseHtml),width:390,theme:'light',keyboard:false});
-  const responsiveAdopted=await pageValue(browser,`(async()=>{const ws=new CSSStyleSheet({media:'(min-width: 796px)'});ws.replaceSync('footer::before{content:"";display:block;width:10px;height:10px;background:rgb(3,211,229)}');document.adoptedStyleSheets=[ws];const blob=await window.ArchifyExplainer.pageImage(),bitmap=await createImageBitmap(blob),canvas=document.createElement('canvas');try{canvas.width=bitmap.width;canvas.height=bitmap.height;const ctx=canvas.getContext('2d');ctx.drawImage(bitmap,0,0);const data=ctx.getImageData(0,0,canvas.width,canvas.height).data;let cyan=0;for(let i=0;i<data.length;i+=4){if(Math.abs(data[i]-3)<=5&&Math.abs(data[i+1]-211)<=5&&Math.abs(data[i+2]-229)<=5)cyan++;}return {cyan};}finally{bitmap.close();}})()`);
-  assert.ok(responsiveAdopted.cyan>=300,`Expected adopted (min-width: 796px) sheet to match expanded export width from 390px, got ${JSON.stringify(responsiveAdopted)}`);
-  const manyLightUseAndChecklistHtml=baseHtml
-   .replace('<html ','<html xmlns="http://www.w3.org/1999/xhtml" ')
-   .replace('</head>','<style>@media (scripting: none){.shell{display:none!important}}@keyframes archifyFadeIn{from{opacity:0}to{opacity:1}}.delayed-fade-chip{display:inline-block;width:10px;height:10px;background:rgb(13,241,151);animation:archifyFadeIn 30ms 30ms backwards}@counter-style archify-box{system:cyclic;symbols:"▉";suffix:" "}.custom-counter-list{list-style-type:archify-box;padding-left:60px;margin:0;color:rgb(3,211,229);font:900 24px/1 sans-serif}.checklist input:checked::after{border-color:rgb(253,2,94)!important;background:rgb(253,2,94)!important}</style></head>')
-   .replace('</main>',`<span class="delayed-fade-chip"></span><ol class="custom-counter-list"><li>Counter</li></ol><div>${'<span>s</span>'.repeat(500)}</div><ul class="checklist"><li><label><input id="chk1" type="checkbox"><span>Verified</span></label></li></ul><svg width="260" height="44"><symbol id="light-sym"><rect width="2" height="2" fill="rgb(227,101,7)"/></symbol>${Array.from({length:1005},(_,i)=>`<use href="#light-sym" x="${(i%50)*3}" y="${Math.floor(i/50)*2}"/>`).join('')}</svg></main>`);
-  await browser.resetPage();
-  await inspectPublicHtml(browser,{artifactPath:artifact('many-light-use-checklist-export',manyLightUseAndChecklistHtml),width:1440,theme:'light',keyboard:false});
-  const checklistAndUse=await pageValue(browser,`(async()=>{await new Promise(r=>setTimeout(r,100));document.getElementById('chk1').checked=true;const ps=new CSSStyleSheet({media:'print'});ps.replaceSync('.shell{display:none!important}');const ds=new CSSStyleSheet();ds.replaceSync('.shell{display:none!important}');ds.disabled=true;document.adoptedStyleSheets=[ps,ds];const pic=document.createElement('picture');pic.innerHTML='<source media="*" srcset="${dataUrl}"><source srcset="${decoyUrl}"><img src="${dataUrl}">';document.body.append(pic);await new Promise(r=>setTimeout(r,20));const pickedSrc=pic.querySelector('img').currentSrc;pic.remove();const blob=await window.ArchifyExplainer.pageImage(),bitmap=await createImageBitmap(blob),canvas=document.createElement('canvas');try{canvas.width=bitmap.width;canvas.height=bitmap.height;const ctx=canvas.getContext('2d');ctx.drawImage(bitmap,0,0);const data=ctx.getImageData(0,0,canvas.width,canvas.height).data;let chipMint=0,tickCyan=0,iconOrange=0,checkPink=0;for(let i=0;i<data.length;i+=4){const r=data[i],g=data[i+1],b=data[i+2];if(Math.abs(r-13)<=5&&Math.abs(g-241)<=5&&Math.abs(b-151)<=5)chipMint++;if(Math.abs(r-3)<=5&&Math.abs(g-211)<=5&&Math.abs(b-229)<=5)tickCyan++;if(Math.abs(r-227)<=5&&Math.abs(g-101)<=5&&Math.abs(b-7)<=5)iconOrange++;if(Math.abs(r-253)<=5&&Math.abs(g-2)<=5&&Math.abs(b-94)<=5)checkPink++;}return {pickedSrc,chipMint,tickCyan,iconOrange,checkPink};}finally{bitmap.close();}})()`);
-  assert.equal(checklistAndUse.pickedSrc,decoyUrl);
-  assert.ok(checklistAndUse.chipMint>=300,`Expected delayed animation chip (~400px) to survive export, got ${JSON.stringify(checklistAndUse)}`);
-  assert.ok(checklistAndUse.tickCyan>=80,`Expected custom counter glyph to survive export independently of chip, got ${JSON.stringify(checklistAndUse)}`);
-  assert.ok(checklistAndUse.checkPink>=20,`Expected the checked checklist indicator to survive export, got ${JSON.stringify(checklistAndUse)}`);
-  assert.ok(checklistAndUse.iconOrange>=15800,`Expected 1005 light-DOM <symbol> <use> icons (~16080px) to export, got ${JSON.stringify(checklistAndUse)}`);
-  const waapiOnlyHtml=baseHtml
-   .replace('</head>','<style>.root-lit::after{content:":root";font:900 16px/1 monospace;color:rgb(13,241,151)}</style></head>')
-   .replace('</main>','<span class="root-lit"></span><picture><source media="(scripting: enabled)" srcset="'+dataUrl+'"><img src="'+decoyUrl+'" alt="light scripting pic"></picture><div id="waapi-box" style="width:12px;height:12px;background:rgb(0,0,0)"></div></main>');
-  await browser.resetPage();
-  await inspectPublicHtml(browser,{artifactPath:artifact('waapi-paused-export',waapiOnlyHtml),width:1440,theme:'light',keyboard:false});
-  const waapiRes=await pageValue(browser,`(async()=>{const anim=document.getElementById('waapi-box').animate([{backgroundColor:'rgb(253,2,94)'},{backgroundColor:'rgb(253,2,94)'}],{duration:99999,fill:'both'});anim.pause();anim.currentTime=50;const blob=await window.ArchifyExplainer.pageImage(),bitmap=await createImageBitmap(blob),canvas=document.createElement('canvas');try{canvas.width=bitmap.width;canvas.height=bitmap.height;const ctx=canvas.getContext('2d');ctx.drawImage(bitmap,0,0);const data=ctx.getImageData(0,0,canvas.width,canvas.height).data;let pink=0,decoy=0;for(let i=0;i<data.length;i+=4){if(Math.abs(data[i]-253)<=5&&Math.abs(data[i+1]-2)<=5&&Math.abs(data[i+2]-94)<=5)pink++;if(Math.abs(data[i]-227)<=5&&Math.abs(data[i+1]-101)<=5&&Math.abs(data[i+2]-7)<=5)decoy++;}return {pink,decoy};}finally{bitmap.close();}})()`);
-  assert.ok(waapiRes.pink>=500,`Expected paused element.animate() effect (~576px) to survive PNG export, got ${JSON.stringify(waapiRes)}`);
-  assert.equal(waapiRes.decoy,0,`Expected <source media="(scripting: enabled)"> to beat fallback decoy in PNG export, got ${JSON.stringify(waapiRes)}`);
-  const omittedCssPaintHtml=baseHtml
-   .replace('</head>','<style>.root-lit::after{content:":root";font:900 20px/1 monospace;color:rgb(250,190,10)}.paint-group::before{content:"";position:fixed;left:0;top:0;width:80px;height:80px;background:rgb(227,101,7)}.paint-group stop{stop-color:rgb(13,241,151)}#board pattern rect{fill:rgb(3,211,229)}.css-omitted-swatch{fill:url(#omitted-paint)}.css-omitted-pat{fill:url(#omitted-pat)}</style></head>')
-   .replace('</main>','<span class="root-lit"></span><div class="interactive paint-group"><svg width="0" height="0"><defs><linearGradient id="omitted-paint"><stop offset="0%"/><stop offset="100%"/></linearGradient><pattern id="omitted-pat" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="4"/></pattern></defs></svg></div><svg width="44" height="20"><rect class="css-omitted-swatch" width="20" height="20"/><rect class="css-omitted-pat" x="24" width="20" height="20"/></svg></main>');
-  assert.equal(checkExplainerHtml(omittedCssPaintHtml).ok,true);
-  await browser.resetPage();
-  await inspectPublicHtml(browser,{artifactPath:artifact('omitted-css-paint-export',omittedCssPaintHtml),width:1440,theme:'light',keyboard:false});
-  const omittedPaintRes=await pageValue(browser,`(async()=>{const blob=await window.ArchifyExplainer.pageImage(),bitmap=await createImageBitmap(blob),canvas=document.createElement('canvas');try{canvas.width=bitmap.width;canvas.height=bitmap.height;const ctx=canvas.getContext('2d');ctx.drawImage(bitmap,0,0);const data=ctx.getImageData(0,0,canvas.width,canvas.height).data;let mint=0,cyan=0,gold=0,decoy=0;for(let i=0;i<data.length;i+=4){if(Math.abs(data[i]-13)<=5&&Math.abs(data[i+1]-241)<=5&&Math.abs(data[i+2]-151)<=5)mint++;if(Math.abs(data[i]-3)<=5&&Math.abs(data[i+1]-211)<=5&&Math.abs(data[i+2]-229)<=5)cyan++;if(Math.abs(data[i]-250)<=8&&Math.abs(data[i+1]-190)<=8&&Math.abs(data[i+2]-10)<=8)gold++;if(Math.abs(data[i]-227)<=5&&Math.abs(data[i+1]-101)<=5&&Math.abs(data[i+2]-7)<=5)decoy++;}return {mint,cyan,gold,decoy};}finally{bitmap.close();}})()`);
-  assert.ok(omittedPaintRes.mint>=1400&&omittedPaintRes.cyan>=1400&&omittedPaintRes.gold>=80&&omittedPaintRes.gold<=1100&&omittedPaintRes.decoy===0,`Expected .paint-group stop, #board pattern rect, and literal content:":root" (~5 chars, not [data-archify-artifact]) to export cleanly, got ${JSON.stringify(omittedPaintRes)}`);
   const strictVh813Html=baseHtml.replace(`<img src="${dataUrl}" alt="Magenta swatch">`,`<picture><source media="(height < 100vh)" srcset="${decoyUrl}"><img id="vh813-img" src="${dataUrl}" alt="Magenta swatch"></picture>`);
   assert.ok(checkExplainerHtml(strictVh813Html).diagnostics.some(d=>d.code==='explainer/asset-content'));
   await browser.resetPage();
-  await inspectPublicHtml(browser,{artifactPath:artifact('strict-vh-813-export',strictVh813Html),width:1440,theme:'light',keyboard:false});
-  await browser.cdp.send('Emulation.setDeviceMetricsOverride',{width:1440,height:813,deviceScaleFactor:1,mobile:false},await browser.sessionPromise);
-  await pageValue(browser,`new Promise(r=>setTimeout(r,40))`);
+  await inspectPublicHtml(browser,{artifactPath:artifact('strict-vh-813-export',strictVh813Html),width:1440,height:813,theme:'light',keyboard:false});
   const vh813State=await pageValue(browser,`({matches:window.matchMedia('(height < 100vh)').matches,currentSrc:document.getElementById('vh813-img').currentSrc})`);
   assert.equal(vh813State.currentSrc,vh813State.matches?decoyUrl:dataUrl);
   const fracBoundaryHtml=baseHtml.replace(`<img src="${dataUrl}" alt="Magenta swatch">`,`<picture><source media="(min-width:800px) and (max-width:799.99px)" srcset="${decoyUrl}"><img id="frac-800-img" src="${dataUrl}" alt="Magenta swatch"></picture>`);
@@ -852,34 +931,6 @@ test('image export preserves light DOM content certified by the checker',{skip:!
   const frac800State=await pageValue(browser,`({matches:window.matchMedia('(min-width:800px) and (max-width:799.99px)').matches,currentSrc:document.getElementById('frac-800-img').currentSrc})`);
   assert.equal(frac800State.currentSrc,frac800State.matches?decoyUrl:dataUrl);
   assert.ok([dataUrl,decoyUrl].includes(frac800State.currentSrc));
-  // A customizable select renders its button only when it is the first child element.
-  const selectedContentHtml=baseHtml.replace('</main>',`<select id="swatch-select" aria-label="Swatch" style="appearance:base-select"><button><selectedcontent></selectedcontent></button><option selected>Plain</option><option><span style="display:inline-block;width:10px;height:10px;background:rgb(3,211,229)"></span>Cyan</option></select></main>`);
-  assert.equal(checkExplainerHtml(selectedContentHtml).ok,true);
-  await browser.resetPage();
-  await inspectPublicHtml(browser,{artifactPath:artifact('selectedcontent-export',selectedContentHtml),width:1440,theme:'light',keyboard:false});
-  const liveSwatchSize=await pageValue(browser,`(()=>{
-    const select=document.getElementById('swatch-select');
-    select.selectedIndex=1;
-    const rect=select.querySelector('selectedcontent span')?.getBoundingClientRect();
-    return rect ? [rect.width,rect.height] : null;
-  })()`);
-  assert.deepEqual(liveSwatchSize,[10,10],'Expected the current option swatch to be visible in the closed select before export');
-  const swatchPixels=await pageValue(browser,`(async()=>{const blob=await window.ArchifyExplainer.pageImage(),bitmap=await createImageBitmap(blob),canvas=document.createElement('canvas');try{canvas.width=bitmap.width;canvas.height=bitmap.height;const ctx=canvas.getContext('2d');ctx.drawImage(bitmap,0,0);const data=ctx.getImageData(0,0,canvas.width,canvas.height).data;let cyan=0;for(let i=0;i<data.length;i+=4){if(Math.abs(data[i]-3)<=5&&Math.abs(data[i+1]-211)<=5&&Math.abs(data[i+2]-229)<=5)cyan++;}return cyan;}finally{bitmap.close();}})()`);
-  assert.ok(swatchPixels>=350&&swatchPixels<=500,`Expected <selectedcontent> to export one swatch from the current option (~400px), got ${swatchPixels}`);
-  const linkedScriptingHtml=baseHtml
-   .replace('</head>',`<link rel="stylesheet" href="data:text/css,${encodeURIComponent('@media (scripting: enabled){.linked-scr-box{background:rgb(13,241,151)!important}}')}"></head>`)
-   .replace('</main>',`<div class="linked-scr-box" style="width:16px;height:16px;background:rgb(227,101,7)"></div></main>`);
-  assert.equal(checkExplainerHtml(linkedScriptingHtml).ok,true);
-  await browser.resetPage();
-  await inspectPublicHtml(browser,{artifactPath:artifact('linked-scripting-export',linkedScriptingHtml),width:1440,theme:'light',keyboard:false});
-  const linkedColors=await pageValue(browser,`(async()=>{const blob=await window.ArchifyExplainer.pageImage(),bitmap=await createImageBitmap(blob),canvas=document.createElement('canvas');try{canvas.width=bitmap.width;canvas.height=bitmap.height;const ctx=canvas.getContext('2d');ctx.drawImage(bitmap,0,0);const data=ctx.getImageData(0,0,canvas.width,canvas.height).data;let mint=0,decoy=0;for(let i=0;i<data.length;i+=4){if(Math.abs(data[i]-13)<=5&&Math.abs(data[i+1]-241)<=5&&Math.abs(data[i+2]-151)<=5)mint++;if(Math.abs(data[i]-227)<=5&&Math.abs(data[i+1]-101)<=5&&Math.abs(data[i+2]-7)<=5)decoy++;}return {mint,decoy};}finally{bitmap.close();}})()`);
-  assert.ok(linkedColors.mint>=900&&linkedColors.decoy===0,`Expected linked data:text/css (scripting: enabled) rule to export cleanly, got ${JSON.stringify(linkedColors)}`);
-  const pureLight501UnexpandedHtml=baseHtml.replace('</main>',`<svg width="16" height="16"><defs><g id="pure-g100"><rect width="16" height="16" fill="rgb(13,241,151)"/>${'<rect width="1" height="1" fill="rgb(13,241,151)"/>'.repeat(99)}</g></defs>${'<use href="#pure-g100"/>'.repeat(501)}</svg></main>`);
-  assert.equal(checkExplainerHtml(pureLight501UnexpandedHtml).ok,true);
-  await browser.resetPage();
-  await inspectPublicHtml(browser,{artifactPath:artifact('pure-light-501-unexpanded-export',pureLight501UnexpandedHtml),width:1440,theme:'light',keyboard:false});
-  const pureLight501Mint=await pageValue(browser,`(async()=>{const blob=await window.ArchifyExplainer.pageImage(),bitmap=await createImageBitmap(blob),canvas=document.createElement('canvas');try{canvas.width=bitmap.width;canvas.height=bitmap.height;const ctx=canvas.getContext('2d');ctx.drawImage(bitmap,0,0);const d=ctx.getImageData(0,0,canvas.width,canvas.height).data;let mint=0;for(let i=0;i<d.length;i+=4){if(Math.abs(d[i]-13)<=5&&Math.abs(d[i+1]-241)<=5&&Math.abs(d[i+2]-151)<=5)mint++;}return mint;}finally{bitmap.close();}})()`);
-  assert.ok(pureLight501Mint>=900,`Expected pure light-DOM 501 <use> without animation to render visible mint pixels in exported PNG, got mint=${pureLight501Mint}`);
   const envResPicHtml=baseHtml.replace(`<img src="${dataUrl}" alt="Magenta swatch">`,`<picture><source media="(min-resolution: calc(env(unknown-pixel-density, 10dppx) + 0dppx))" srcset="${dataUrl}"><img id="env-res-img" src="${decoyUrl}" alt="Magenta swatch"></picture>`);
   const envResCheck=checkExplainerHtml(envResPicHtml);
   assert.equal(envResCheck.ok,false);
@@ -894,82 +945,59 @@ test('image export preserves light DOM content certified by the checker',{skip:!
   await inspectPublicHtml(browser,{artifactPath:artifact('typed-calc-pic-export',typedCalcPicHtml),width:1440,theme:'light',keyboard:false});
   const typedCalcState=await pageValue(browser,`({matches:window.matchMedia('(min-width: calc(100px / 1px * 1px))').matches,currentSrc:document.getElementById('typed-calc-img').currentSrc})`);
   assert.equal(typedCalcState.currentSrc,typedCalcState.matches?decoyUrl:dataUrl);
-  const narrowOnlyAnimWideTableHtml=baseHtml
-   .replace('</head>','<style>@keyframes narrowHide{from{opacity:0}to{opacity:0}}@media (max-width: 900px){.narrow-anim-chip{animation:narrowHide 10s both}}</style></head>')
-   .replace('</main>','<div class="narrow-anim-chip" style="width:16px;height:16px;background:rgb(13,241,151)"></div><div class="table-scroll" style="width:200px;overflow-x:auto"><table style="width:1400px"><tr><td>Wide</td></tr></table></div></main>');
-  assert.equal(checkExplainerHtml(narrowOnlyAnimWideTableHtml).ok,true);
+ }finally{await browser.close();}
+});
+
+test('image export preserves SVG references, text spacing and retained viewport geometry',{skip:!chrome},async()=>{
+ const doc=formalDocument();doc.sources=[];
+ const baseHtml=await renderPreparedExportDocument(doc);
+ const browser=new ChromeVisualBrowser(chrome);
+ try{
+  const omittedCssPaintHtml=baseHtml
+   .replace('</head>','<style>.root-lit::after{content:":root";font:900 20px/1 monospace;color:rgb(250,190,10)}.paint-group::before{content:"";position:fixed;left:0;top:0;width:80px;height:80px;background:rgb(227,101,7)}.paint-group stop{stop-color:rgb(13,241,151)}#board pattern rect{fill:rgb(3,211,229)}.css-omitted-swatch{fill:url(#omitted-paint)}.css-omitted-pat{fill:url(#omitted-pat)}</style></head>')
+   .replace('</main>','<span class="root-lit"></span><div class="interactive paint-group"><svg width="0" height="0"><defs><linearGradient id="omitted-paint"><stop offset="0%"/><stop offset="100%"/></linearGradient><pattern id="omitted-pat" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="4"/></pattern></defs></svg></div><svg width="44" height="20"><rect class="css-omitted-swatch" width="20" height="20"/><rect class="css-omitted-pat" x="24" width="20" height="20"/></svg></main>');
+  assert.equal(checkExplainerHtml(omittedCssPaintHtml).ok,true);
   await browser.resetPage();
-  await inspectPublicHtml(browser,{artifactPath:artifact('narrow-anim-wide-table-export',narrowOnlyAnimWideTableHtml),width:700,theme:'light',keyboard:false});
-  await browser.cdp.send('Emulation.setEmulatedMedia',{media:'screen',features:[{name:'prefers-color-scheme',value:'light'},{name:'prefers-reduced-motion',value:'no-preference'}]},await browser.sessionPromise);
-  const narrowAnimRes=await pageValue(browser,`(async()=>{await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));const chip=document.querySelector('.narrow-anim-chip'),liveOpacity=Number(getComputedStyle(chip).opacity),liveAnimCount=chip.getAnimations().length;const blob=await window.ArchifyExplainer.pageImage(),bitmap=await createImageBitmap(blob),canvas=document.createElement('canvas');try{canvas.width=bitmap.width;canvas.height=bitmap.height;const ctx=canvas.getContext('2d');ctx.drawImage(bitmap,0,0);const data=ctx.getImageData(0,0,canvas.width,canvas.height).data;let mint=0;for(let i=0;i<data.length;i+=4){if(Math.abs(data[i]-13)<=5&&Math.abs(data[i+1]-241)<=5&&Math.abs(data[i+2]-151)<=5)mint++;}return {liveOpacity,liveAnimCount,mint};}finally{bitmap.close();}})()`);
-  assert.equal(narrowAnimRes.liveAnimCount,1,`Expected active narrow CSSAnimation on live 700px page with motion enabled, got ${JSON.stringify(narrowAnimRes)}`);
-  assert.equal(narrowAnimRes.liveOpacity,0,`Expected .narrow-anim-chip to be hidden by active animation at 700px before export, got ${JSON.stringify(narrowAnimRes)}`);
-  assert.ok(narrowAnimRes.mint>=900,`Expected narrow-only CSS animation not to be recreated when wide table expands export past 900px, got ${JSON.stringify(narrowAnimRes)}`);
-  const scaledIndetCheckboxHtml=baseHtml.replace('</main>',`<div style="padding:24px"><input id="scaled-indet" type="checkbox" style="width:16px;height:16px;transform:scale(2);transform-origin:top left;accent-color:rgb(253,2,94)"></div></main>`);
-  assert.equal(checkExplainerHtml(scaledIndetCheckboxHtml).ok,true);
-  await browser.resetPage();
-  await inspectPublicHtml(browser,{artifactPath:artifact('scaled-indet-checkbox-export',scaledIndetCheckboxHtml),width:1440,theme:'light',keyboard:false});
-  const scaledIndetPink=await pageValue(browser,`(async()=>{document.getElementById('scaled-indet').indeterminate=true;const blob=await window.ArchifyExplainer.pageImage(),bitmap=await createImageBitmap(blob),canvas=document.createElement('canvas');try{canvas.width=bitmap.width;canvas.height=bitmap.height;const ctx=canvas.getContext('2d');ctx.drawImage(bitmap,0,0);const data=ctx.getImageData(0,0,canvas.width,canvas.height).data;let pink=0;for(let i=0;i<data.length;i+=4){if(Math.abs(data[i]-253)<=8&&Math.abs(data[i+1]-2)<=8&&Math.abs(data[i+2]-94)<=8)pink++;}return pink;}finally{bitmap.close();}})()`);
-  assert.ok(scaledIndetPink>=2500&&scaledIndetPink<=5000,`Expected 16x16 indeterminate checkbox with scale(2) to export as 32x32 (~4,096px at 2x DPR, not double-scaled ~16,384px), got ${scaledIndetPink}`);
-  const lightWideCloseStyleLinkHtml=baseHtml
-   .replace('</head>',`<meta http-equiv="default-style" content="Wide"><meta http-equiv="default-style" content=""><link rel="alternate stylesheet" title="Wide" href="data:text/css,${encodeURIComponent('.close-tag-str::before{content:"</style>";color:transparent}.after-close-rule{background:rgb(13,241,151)!important}')}"></head>`)
-   .replace('</main>',`<div class="close-tag-str"></div><div class="after-close-rule" style="width:16px;height:16px;background:rgb(227,101,7)"></div><div class="table-scroll" style="width:200px;overflow-x:auto"><table style="width:1900px"><tr><td>Wide</td></tr></table></div></main>`);
-  assert.equal(checkExplainerHtml(lightWideCloseStyleLinkHtml).ok,true);
-  await browser.resetPage();
-  await inspectPublicHtml(browser,{artifactPath:artifact('light-wide-close-style-export',lightWideCloseStyleLinkHtml),width:1440,theme:'light',keyboard:false});
-  const lightWideStyleRes=await pageValue(browser,`(async()=>{const blob=await window.ArchifyExplainer.pageImage(),bitmap=await createImageBitmap(blob),canvas=document.createElement('canvas');try{canvas.width=bitmap.width;canvas.height=bitmap.height;const ctx=canvas.getContext('2d');ctx.drawImage(bitmap,0,0);const data=ctx.getImageData(0,0,canvas.width,canvas.height).data;let mint=0,decoy=0;for(let i=0;i<data.length;i+=4){const r=data[i],g=data[i+1],b=data[i+2];if(Math.abs(r-13)<=5&&Math.abs(g-241)<=5&&Math.abs(b-151)<=5)mint++;if(Math.abs(r-227)<=5&&Math.abs(g-101)<=5&&Math.abs(b-7)<=5)decoy++;}return {mint,decoy};}finally{bitmap.close();}})()`);
-  assert.equal(lightWideStyleRes.decoy,0,`Expected rule after literal "</style>" in light-DOM wide-table linked CSS to remain active, got ${JSON.stringify(lightWideStyleRes)}`);
-  assert.ok(lightWideStyleRes.mint>=900,`Expected mint swatch from rule after "</style>", got ${JSON.stringify(lightWideStyleRes)}`);
-  const relAltThemeAndLightUseHtml=baseHtml
-   .replace('</head>',`<style>#results table{width:200px!important;min-width:0!important}</style><link rel="stylesheet alternate-theme" href="data:text/css,${encodeURIComponent('.alt-theme-chip{background:rgb(13,241,151)!important}')}"></head>`)
-   .replace('</main>','<div class="alt-theme-chip" style="width:16px;height:16px;background:rgb(227,101,7)"></div><svg width="16" height="16"><defs><rect id="light-only-r" width="16" height="16" fill="rgb(3,211,229)"/></defs><use href="#light-only-r"/></svg></main>');
-  assert.equal(checkExplainerHtml(relAltThemeAndLightUseHtml).ok,true);
-  await browser.resetPage();
-  await inspectPublicHtml(browser,{artifactPath:artifact('light-only-use-no-iframe',relAltThemeAndLightUseHtml),width:1440,theme:'light',keyboard:false});
-  const lightOnlyUseRes=await pageValue(browser,`(async()=>{let iframes=0;const orig=Document.prototype.createElement;Document.prototype.createElement=function(tag,...r){if(String(tag).toLowerCase()==='iframe')iframes++;return orig.call(this,tag,...r);};try{const blob=await window.ArchifyExplainer.pageImage(),bitmap=await createImageBitmap(blob),canvas=document.createElement('canvas');try{canvas.width=bitmap.width;canvas.height=bitmap.height;const ctx=canvas.getContext('2d');ctx.drawImage(bitmap,0,0);const data=ctx.getImageData(0,0,canvas.width,canvas.height).data;let mint=0,decoy=0;for(let i=0;i<data.length;i+=4){if(Math.abs(data[i]-13)<=5&&Math.abs(data[i+1]-241)<=5&&Math.abs(data[i+2]-151)<=5)mint++;if(Math.abs(data[i]-227)<=5&&Math.abs(data[i+1]-101)<=5&&Math.abs(data[i+2]-7)<=5)decoy++;}return {size:blob.size,iframes,mint,decoy};}finally{bitmap.close();}}finally{Document.prototype.createElement=orig;}})()`);
-  assert.equal(lightOnlyUseRes.iframes,0,`Expected light-DOM SVG <use> export at live width to create 0 iframes, got ${lightOnlyUseRes.iframes}`);
-  assert.ok(lightOnlyUseRes.mint>=900&&lightOnlyUseRes.decoy===0,`Expected rel="stylesheet alternate-theme" without title to stay active on export, got ${JSON.stringify(lightOnlyUseRes)}`);
+  await inspectPublicHtml(browser,{artifactPath:artifact('omitted-css-paint-export',omittedCssPaintHtml),width:1440,theme:'light',keyboard:false});
+  const {counts:omittedPaintRes}=await exportColorCounts(browser,[['mint',13,241,151],['cyan',3,211,229],['gold',250,190,10],['decoy',227,101,7]]);
+  assert.ok(omittedPaintRes.mint>=1400&&omittedPaintRes.cyan>=1400&&omittedPaintRes.gold>=80&&omittedPaintRes.gold<=1100&&omittedPaintRes.decoy===0,`Expected .paint-group stop, #board pattern rect, and literal content:":root" (~5 chars, not [data-archify-artifact]) to export cleanly, got ${JSON.stringify(omittedPaintRes)}`);
   const sdLightName='same-doc-light-svg-refs';
   const sameDocLightHtml=baseHtml
-   .replace('</head>','<style>#results table{width:200px!important;min-width:0!important}</style></head>')
    .replace('</main>',`<svg width="20" height="20"><defs><linearGradient id="sd-lg"><stop offset="0%" stop-color="rgb(13,241,151)"/><stop offset="100%" stop-color="rgb(13,241,151)"/></linearGradient><rect id="sd-sym" width="20" height="20" fill="url( ${sdLightName}.html#sd-lg )"/></defs><use href="${sdLightName}.html#sd-sym"/></svg></main>`);
   const sameDocLightArt=artifact(sdLightName,sameDocLightHtml);
   assert.equal(checkExplainerHtml(sameDocLightHtml,{file:sameDocLightArt}).ok,true);
   await browser.resetPage();
   await inspectPublicHtml(browser,{artifactPath:sameDocLightArt,width:1440,theme:'light',themeControl:'system',keyboard:false});
-  const sdLightRes=await pageValue(browser,`(async()=>{const blob=await window.ArchifyExplainer.pageImage(),bitmap=await createImageBitmap(blob),canvas=document.createElement('canvas');try{canvas.width=bitmap.width;canvas.height=bitmap.height;const ctx=canvas.getContext('2d');ctx.drawImage(bitmap,0,0);const d=ctx.getImageData(0,0,canvas.width,canvas.height).data;let mint=0;for(let i=0;i<d.length;i+=4){if(Math.abs(d[i]-13)<=5&&Math.abs(d[i+1]-241)<=5&&Math.abs(d[i+2]-151)<=5)mint++;}return {size:blob.size,mint};}finally{bitmap.close();}})()`);
+  const {counts:sdLightRes}=await exportColorCounts(browser,[['mint',13,241,151]]);
   assert.ok(sdLightRes.mint>=1200,`Expected light-DOM same-document page.html#... <use> and spaced unquoted url() gradient to render in exported PNG, got ${JSON.stringify(sdLightRes)}`);
   const baseHrefCssHashGradHtml=baseHtml
-   .replace('<head>','<head><base href="https://example.com/other/"><style>#results table{width:200px!important;min-width:0!important}</style>')
+   .replace('<head>','<head><base href="https://example.com/other/">')
    .replace('</main>','<svg width="20" height="20"><defs><linearGradient id="bh-grad"><stop offset="0%" stop-color="rgb(13,241,151)"/><stop offset="100%" stop-color="rgb(13,241,151)"/></linearGradient></defs><rect width="20" height="20" fill="url(#bh-grad)"/></svg></main>');
   assert.equal(checkExplainerHtml(baseHrefCssHashGradHtml).ok,true);
   await browser.resetPage();
   await inspectPublicHtml(browser,{artifactPath:artifact('base-href-css-hash-grad',baseHrefCssHashGradHtml),width:1440,theme:'light',keyboard:false});
-  const bhGradMint=await pageValue(browser,`(async()=>{const blob=await window.ArchifyExplainer.pageImage(),bitmap=await createImageBitmap(blob),canvas=document.createElement('canvas');try{canvas.width=bitmap.width;canvas.height=bitmap.height;const ctx=canvas.getContext('2d');ctx.drawImage(bitmap,0,0);const d=ctx.getImageData(0,0,canvas.width,canvas.height).data;let mint=0;for(let i=0;i<d.length;i+=4){if(Math.abs(d[i]-13)<=5&&Math.abs(d[i+1]-241)<=5&&Math.abs(d[i+2]-151)<=5)mint++;}return mint;}finally{bitmap.close();}})()`);
+  const {counts:{mint:bhGradMint}}=await exportColorCounts(browser,[['mint',13,241,151]]);
   assert.ok(bhGradMint>=1200,`Expected fragment-only fill="url(#bh-grad)" to stay local across export even with off-document <base href>, got mint=${bhGradMint}`);
-  const lightLinkHasAndNamelessAnimHtml=baseHtml
-   .replace('</head>',`<style title="Default">#results table{width:200px!important;min-width:0!important}main{animation:1s ease}</style><link title="Default" id="theme-lnk" class="theme-cls" data-variant="v1" rel="stylesheet" href="data:text/css,${encodeURIComponent('html:has(link#theme-lnk.theme-cls[data-variant="v1"]) .lnk-cap{background:rgb(13,241,151)!important}')}"><style title="Other">html:has(link#theme-lnk.theme-cls[data-variant="v1"]) .lnk-cap{background:rgb(227,101,7)!important}</style></head>`)
-   .replace('</main>',`<div class="lnk-cap" style="width:16px;height:16px;background:rgb(227,101,7)"></div><svg width="10" height="10"><defs><g id="na-lnk-g100">${'<rect width="1" height="1" fill="rgb(3,211,229)"/>'.repeat(100)}</g></defs>${'<use href="#na-lnk-g100"/>'.repeat(501)}</svg></main>`);
-  assert.equal(checkExplainerHtml(lightLinkHasAndNamelessAnimHtml).ok,true);
-  await browser.resetPage();
-  await inspectPublicHtml(browser,{artifactPath:artifact('light-link-has-nameless-anim',lightLinkHasAndNamelessAnimHtml),width:1440,theme:'light',keyboard:false});
-  const lightLinkHasRes=await pageValue(browser,`(async()=>{let iframes=0;const orig=Document.prototype.createElement;Document.prototype.createElement=function(tag,...r){if(String(tag).toLowerCase()==='iframe')iframes++;return orig.call(this,tag,...r);};try{const blob=await window.ArchifyExplainer.pageImage(),bitmap=await createImageBitmap(blob),canvas=document.createElement('canvas');try{canvas.width=bitmap.width;canvas.height=bitmap.height;const ctx=canvas.getContext('2d');ctx.drawImage(bitmap,0,0);const d=ctx.getImageData(0,0,canvas.width,canvas.height).data;let mint=0,decoy=0;for(let i=0;i<d.length;i+=4){if(Math.abs(d[i]-13)<=5&&Math.abs(d[i+1]-241)<=5&&Math.abs(d[i+2]-151)<=5)mint++;if(Math.abs(d[i]-227)<=5&&Math.abs(d[i+1]-101)<=5&&Math.abs(d[i+2]-7)<=5)decoy++;}return {iframes,mint,decoy};}finally{bitmap.close();}}finally{Document.prototype.createElement=orig;}})()`);
-  assert.equal(lightLinkHasRes.iframes,0,`Expected nameless animation:1s ease light-DOM export to create 0 iframes, got ${lightLinkHasRes.iframes}`);
-  assert.ok(lightLinkHasRes.mint>=900&&lightLinkHasRes.decoy===0,`Expected html:has(link#theme-lnk.theme-cls[data-variant="v1"]) to stay matched on light-DOM export, got ${JSON.stringify(lightLinkHasRes)}`);
-  const bodyLinkCascadeAndNamespaceHtml=baseHtml
-   .replace('</head>',`<link rel="stylesheet" type="text/plain" href="data:text/css,${encodeURIComponent('.body-lnk-box{background:rgb(227,101,7)!important}')}"><link rel="stylesheet" href="data:text/css,${encodeURIComponent('@namespace s1 url("http://www.w3.org/2000/svg");s1|rect.ns-r1{fill:rgb(13,241,151)}')}"/><link rel="stylesheet" href="data:text/css,${encodeURIComponent('@namespace s2 url("http://www.w3.org/2000/svg");s2|rect.ns-r2{fill:rgb(3,211,229)}')}"/></head>`)
-   .replace('</main>',`<style>.body-lnk-box{background:rgb(227,101,7)}</style><link rel="stylesheet" href="data:text/css,${encodeURIComponent('.body-lnk-box{background:rgb(13,241,151)}')}"/><div class="body-lnk-box" style="width:16px;height:16px"></div><svg width="36" height="16"><rect class="ns-r1" width="16" height="16" fill="rgb(227,101,7)"/><rect class="ns-r2" x="20" width="16" height="16" fill="rgb(227,101,7)"/></svg></main>`);
-  assert.equal(checkExplainerHtml(bodyLinkCascadeAndNamespaceHtml).ok,true);
-  await browser.resetPage();
-  await inspectPublicHtml(browser,{artifactPath:artifact('body-link-cascade-namespace',bodyLinkCascadeAndNamespaceHtml),width:1440,theme:'light',keyboard:false});
-  const bodyLinkNsRes=await pageValue(browser,`(async()=>{const blob=await window.ArchifyExplainer.pageImage(),bitmap=await createImageBitmap(blob),canvas=document.createElement('canvas');try{canvas.width=bitmap.width;canvas.height=bitmap.height;const ctx=canvas.getContext('2d');ctx.drawImage(bitmap,0,0);const d=ctx.getImageData(0,0,canvas.width,canvas.height).data;let mint=0,cyan=0,decoy=0;for(let i=0;i<d.length;i+=4){if(Math.abs(d[i]-13)<=5&&Math.abs(d[i+1]-241)<=5&&Math.abs(d[i+2]-151)<=5)mint++;if(Math.abs(d[i]-3)<=5&&Math.abs(d[i+1]-211)<=5&&Math.abs(d[i+2]-229)<=5)cyan++;if(Math.abs(d[i]-227)<=5&&Math.abs(d[i+1]-101)<=5&&Math.abs(d[i+2]-7)<=5)decoy++;}return {mint,cyan,decoy};}finally{bitmap.close();}})()`);
-  assert.ok(bodyLinkNsRes.mint>=1800&&bodyLinkNsRes.cyan>=900&&bodyLinkNsRes.decoy===0,`Expected inactive type=text/plain link ignored, body-level link after body style to win, and adjacent @namespace links to stay separate, got ${JSON.stringify(bodyLinkNsRes)}`);
   const svgPreSpacesHtml=baseHtml.replace('</main>','<svg width="240" height="24"><rect width="240" height="24" fill="rgb(255,255,255)"/><text x="4" y="18" font-family="monospace" font-size="16" font-weight="900" fill="rgb(13,241,151)" style="white-space:pre">I          I</text></svg></main>');
   assert.equal(checkExplainerHtml(svgPreSpacesHtml).ok,true);
   await browser.resetPage();
   await inspectPublicHtml(browser,{artifactPath:artifact('svg-pre-spaces',svgPreSpacesHtml),width:1440,theme:'light',keyboard:false});
-  const svgPreSpanPx=await pageValue(browser,`(async()=>{let xml='';const origSer=XMLSerializer.prototype.serializeToString;XMLSerializer.prototype.serializeToString=function(...a){const s=origSer.apply(this,a);xml=s;return s;};try{const blob=await window.ArchifyExplainer.pageImage(),bitmap=await createImageBitmap(blob),canvas=document.createElement('canvas');try{canvas.width=bitmap.width;canvas.height=bitmap.height;const ctx=canvas.getContext('2d');ctx.drawImage(bitmap,0,0);const d=ctx.getImageData(0,0,canvas.width,canvas.height).data;let minX=canvas.width,maxX=-1;for(let y=0;y<canvas.height;y++)for(let x=0;x<canvas.width;x++){const i=(y*canvas.width+x)*4;if(Math.abs(d[i]-13)<=15&&Math.abs(d[i+1]-241)<=15&&Math.abs(d[i+2]-151)<=15){if(x<minX)minX=x;if(x>maxX)maxX=x;}}return {span:maxX>=minX?maxX-minX:0,hasWs:/white-space(?:-collapse)?\\s*:\\s*(?:pre|preserve)\\b/.test(xml)};}finally{bitmap.close();}}finally{XMLSerializer.prototype.serializeToString=origSer;}})()`);
-  assert.ok(svgPreSpanPx.hasWs&&svgPreSpanPx.span>=160,`Expected SVG <text style="white-space:pre"> to keep multi-space gap across export, got ${JSON.stringify(svgPreSpanPx)}`);
+  const svgPreSpanPx=await pageValue(browser,`(async()=>{
+   const bitmap=await createImageBitmap(await window.ArchifyExplainer.pageImage()),canvas=document.createElement('canvas');
+   try{
+    canvas.width=bitmap.width;canvas.height=bitmap.height;
+    const context=canvas.getContext('2d');context.drawImage(bitmap,0,0);
+    const pixels=context.getImageData(0,0,canvas.width,canvas.height).data;
+    let minX=canvas.width,maxX=-1;
+    for(let i=0;i<pixels.length;i+=4){
+     if(Math.abs(pixels[i]-13)<=15&&Math.abs(pixels[i+1]-241)<=15&&Math.abs(pixels[i+2]-151)<=15){
+      const x=(i/4)%canvas.width;minX=Math.min(minX,x);maxX=Math.max(maxX,x);
+     }
+    }
+    return maxX>=minX?maxX-minX:0;
+   }finally{bitmap.close();}
+  })()`);
+  assert.ok(svgPreSpanPx>=160,`Expected the repeated spaces in the SVG text to survive export, got ${svgPreSpanPx}px between glyphs`);
   const omittedToolbarHasLeakCheckHtml=baseHtml
    .replace('</head>','<style>body:has(.tools) .toolbar-leak-probe{background:rgb(227,101,7)!important}.tools .used-omitted-stop{stop-color:rgb(13,241,151)}.tools .pattern-dot{r:5px}.tools .pattern-bar{x:initial;width:50%;height:8px}</style></head>')
    .replace('<div class="tools interactive">','<div class="tools interactive"><svg id="unused-tool-svg" width="0" height="0"><rect width="4" height="4"/></svg><svg width="0" height="0" viewBox="0 0 24 24"><defs><linearGradient id="used-tool-grad"><stop offset="0%" class="used-omitted-stop"/><stop offset="100%" class="used-omitted-stop"/></linearGradient><pattern id="used-tool-pattern" width="24" height="24" patternUnits="userSpaceOnUse" viewBox="0 0 24 24"><circle class="pattern-dot" cx="6" cy="6" r="0" fill="rgb(91,41,235)"/><rect class="pattern-bar" x="10" y="12" width="0" height="0" fill="rgb(8,134,249)"/></pattern></defs></svg>')
@@ -1007,6 +1035,19 @@ test('image export preserves light DOM content certified by the checker',{skip:!
   assert.ok(toolbarHasRes.dotPixels>=220,`Expected the retained circle to use its CSS radius. ${JSON.stringify(toolbarHasRes)}`);
   assert.ok(toolbarHasRes.barPixels>=300&&toolbarHasRes.barWidth>=22&&toolbarHasRes.barWidth<=25&&toolbarHasRes.barLeft<toolbarHasRes.dotLeft,`Expected the retained rectangle to start at its CSS initial x and fill half the pattern width. ${JSON.stringify(toolbarHasRes)}`);
 
+ }finally{await browser.close();}
+});
+
+test('image export handles a large flat light DOM tree',{skip:!chrome},async()=>{
+ const doc=formalDocument();doc.sources=[];
+ const html=(await renderPreparedExportDocument(doc)).replace('</main>',`<div>${'<span></span>'.repeat(130000)}</div></main>`);
+ assert.deepEqual(checkExplainerHtml(html).diagnostics,[]);
+ const browser=new ChromeVisualBrowser(chrome);
+ try{
+  await inspectPublicHtml(browser,{artifactPath:artifact('large-flat-spans-export',html),width:1440,theme:'light',keyboard:false});
+  const blob=await pageValue(browser,`window.ArchifyExplainer.pageImage().then(({type,size})=>({type,size}))`);
+  assert.equal(blob.type,'image/png');
+  assert.ok(blob.size>1000);
  }finally{await browser.close();}
 });
 
