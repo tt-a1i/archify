@@ -39,6 +39,9 @@ if (options.list) {
   process.exit(0);
 }
 console.error(`Repository tests: ${options.files.length} files, concurrency ${options.concurrency}${options.shard ? `, shard ${options.shard.index}/${options.shard.count}` : ''}`);
+if (options.files.length === 1 && options.files[0] === path.join('test', 'core-smoke.test.mjs')) {
+  console.error('Scope: core CLI smoke only. For local changes use pnpm run test:changed; for the complete Node suite use pnpm run test:full.');
+}
 
 // Delivery commands check for updates; keep that state out of the user's cache.
 const updateCache = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'archify-test-update-')));

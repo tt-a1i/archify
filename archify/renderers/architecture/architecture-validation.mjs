@@ -14,7 +14,7 @@ import { validateGridPlacement } from './grid.mjs';
 import { minimumNodeTextWidth, availableNodeTextWidth, nodeTextFit } from '../shared/text-fit.mjs';
 import { textUnits } from '../shared/utils.mjs';
 import { brandLabelFitWidth, brandTopRailProblem } from '../shared/brand-marks.mjs';
-import { resolveNodeDrilldowns } from '../shared/cli.mjs';
+import { resolveNodeDrilldowns } from '../shared/svg-semantics.mjs';
 import { automaticComponentPositions } from './automatic-placement.mjs';
 import { svgPathIsOrthogonal } from '../shared/svg-path-analysis.mjs';
 import { routeLabelDistance, hasAuthoredLabelPlacement, routeStrokeWidth, connectionLabelBoxAt } from './routing.mjs';

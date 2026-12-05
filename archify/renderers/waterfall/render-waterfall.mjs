@@ -1,16 +1,15 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { esc, renderDefinitions, textUnits } from '../shared/utils.mjs';
+import { loadDiagram, writeDiagram } from '../shared/cli.mjs';
 import {
   animateAttr,
   focusEdgeAttrs,
   focusNodeAttrs,
   focusNodeTitle,
-  loadDiagram,
   svgAccessibleText,
   svgRootAttrs,
-  writeDiagram,
-} from '../shared/cli.mjs';
+} from '../shared/svg-semantics.mjs';
 import { throwDiagnosticProblems } from '../shared/diagnostics.mjs';
 import { findReadableLegendAxisWidth, legendFootprint, resolveLegend, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
 import {
@@ -693,7 +692,7 @@ export function compileWaterfall(wf, {
   const SOLID_TONES = ['frontend', 'backend', 'database', 'cloud', 'messagebus', 'security', 'external'];
 
   function renderSvg() {
-    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(wf.meta, qualityProfile)} data-motion-choreography="replay" data-waterfall-ui="" data-waterfall-unit="${esc(unit)}" data-reader-fit="width-first" data-reader-min-text="${READER_MIN_TEXT}">
+    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(wf.meta, qualityProfile, process.env.ARCHIFY_QUALITY_PROFILE)} data-motion-choreography="replay" data-waterfall-ui="" data-waterfall-unit="${esc(unit)}" data-reader-fit="width-first" data-reader-min-text="${READER_MIN_TEXT}">
 ${svgAccessibleText(wf.meta, 'waterfall')}
 ${renderDefinitions()}
         <style>

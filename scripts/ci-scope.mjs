@@ -6,7 +6,7 @@ import { browserTestFiles, storyMediaBrowserTest } from './browser-test-inventor
 
 const modes = 'architecture|workflow|sequence|dataflow|lifecycle|erd|class|tree|timeline|waterfall';
 const rendererPath = new RegExp(`^archify/(?:renderers/(${modes})/|schemas/(${modes})\\.schema\\.json$)`);
-const renderShared = /^(geometry|utils|i18n|route-quality|diagnostics|brand-marks|generated-validators|legend|layout-report|engineering-profiles|validator|generated-brand-marks|desktop-readability|text-fit|svg-path-analysis|automatic-labels|spatial-grid|change-marks)\.mjs$/;
+const renderShared = /^(geometry|utils|i18n|route-quality|diagnostics|brand-marks|generated-validators|legend|layout-report|engineering-profiles|validator|generated-brand-marks|desktop-readability|text-fit|svg-path-analysis|automatic-labels|spatial-grid|change-marks|svg-semantics|diagram-semantics)\.mjs$/;
 // Review export and PR pack code renders through the Viewer styles and ships in the package.
 const reviewExport = /^(archify\/renderers\/shared\/svg-(?:bake|export)\.mjs|archify\/pr\/[^/]+\.mjs)$/;
 const atlasClient = /^archify\/modules\/code-analysis\/overlay\/client\/atlas\.(?:js|css)$/;
@@ -65,7 +65,7 @@ function independentMediaPath(name) {
     /^test\/(?:code-analysis(?:-[^/]+)?|explainer-[^/]+)\.test\.mjs$/.test(name);
 }
 
-export function classifyPaths(paths) {
+export function classifyPaths(paths, onFullPath) {
   const plan = { scope: 'core', browserProfile: 'full', browserTests: [], webmProfile: 'full', owners: [], changedTests: [], ...Object.fromEntries(gates.map(name => [name, false])) };
   const full = (webm = true) => ({ ...plan, scope: 'full', ...Object.fromEntries(gates.map(name => [name, true])), webm, compatibility: true });
   if (!paths.length) return full();
@@ -147,6 +147,11 @@ export function classifyPaths(paths) {
       own('viewer'); plan.generated = plan.browser = plan.package = true; continue;
     }
     if (name.startsWith('archify/renderers/shared/') && renderShared.test(name.slice('archify/renderers/shared/'.length))) {
+      if (name === 'archify/renderers/shared/svg-semantics.mjs') {
+        own('svg-semantics'); own('pr'); own('viewer');
+        media.add('full'); // Trace timing and link markup reach both Viewer and Story exports.
+      }
+      if (name === 'archify/renderers/shared/diagram-semantics.mjs') own('diagram-semantics');
       sharedRenderChanged = true;
       own('renderer'); plan.generated = plan.browser = plan.package = true; continue;
     }
@@ -180,9 +185,12 @@ export function classifyPaths(paths) {
     // Build inputs, dependencies, workflow/runner changes, filesystem/CLI helpers,
     // test fixtures and every unknown path require the complete gates.
     requireFull = true;
+    onFullPath?.(name);
   }
+  const unownedArchive = archiveChanged && !plan.owners.some(owner => ['renderer', 'viewer', 'authoring', 'schema', 'pr', 'atlas', 'explainer', ...modes.split('|')].includes(owner));
+  if (unownedArchive) onFullPath?.('archify.zip');
   if (requireFull) return full(!paths.every(independentMediaPath));
-  if (archiveChanged && !plan.owners.some(owner => ['renderer', 'viewer', 'authoring', 'schema', 'pr', 'atlas', 'explainer', ...modes.split('|')].includes(owner))) return full();
+  if (unownedArchive) return full();
   plan.webm = media.size > 0;
   if (media.size === 1 && !sharedRenderChanged) [plan.webmProfile] = media;
   if (explainerPresentationOnly) {
