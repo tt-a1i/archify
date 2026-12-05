@@ -1,5 +1,4 @@
 import { registerBrandMark } from './brand-marks-core.mjs';
-export * from './brand-marks-core.mjs';
 import { createHash } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import http from 'node:http';
@@ -8,6 +7,14 @@ import net from 'node:net';
 import { BRAND_MARKS } from './generated-brand-marks.mjs';
 import { throwDiagnosticError } from './diagnostics.mjs';
 import { esc, textUnits } from './utils.mjs';
+
+export {
+  brandLabelFitWidth,
+  brandMarkFor,
+  brandMetadataFor,
+  brandTopRailProblem,
+  renderBrandMark,
+} from './brand-marks-core.mjs';
 
 const COLLECTIONS = Object.freeze({
   architecture: 'components',

@@ -116,6 +116,18 @@ test('configured browser compilers keep brand rejection, Git notices and the sou
   }
 });
 
+test('browser reports a brand restriction before schema errors and keeps the Git notice', () => {
+  const workflow = canvasWorkflow();
+  workflow.meta.locale = 42;
+  workflow.nodes[0].brand = 'github';
+  workflow.nodes[0].sources = [{ path: 'src/main.mjs', line: 1 }];
+  const result = browser.compileWorkflow({ workflow });
+  assert.deepEqual(result.diagnostics.map(entry => entry.code), ['browser/unsupported-brand']);
+  assert.equal(result.diagnostics[0].subject.path, '/nodes/0/brand');
+  assert.deepEqual(result.receipt, { contract: 'fixed-v1', ok: false, diagnostics: result.diagnostics });
+  assert.deepEqual(result.notices.map(entry => entry.code), ['browser/git-evidence-unverified']);
+});
+
 test('alternating policies and documents restore diagnostic state, suppression and exception state', async () => {
   const core = await import('../archify/renderers/shared/diagnostics-core.mjs');
   const compilers = [false, true].map(useDiagnosticMessageIndex => browser.createBrowserWorkflowCompiler({ useDiagnosticMessageIndex }));
