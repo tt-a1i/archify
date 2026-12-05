@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { formatText } from '../bin/check.mjs';
@@ -33,6 +33,39 @@ function prepare(root, out, args = []) {
   return spawnSync(process.execPath, [ARCHIFY, 'code-analysis', 'prepare', root, '--out', out, ...args],
     { encoding: 'utf8', timeout: 60000 });
 }
+
+test('new-only rejects a different repository or subtree and accepts equivalent or unrecorded origins', t => {
+  const root = fixture(t, { 'one.py': 'import two\n', 'two.py': 'import one\n' });
+  execFileSync('git', ['init', '-q', root]);
+  execFileSync('git', ['-C', root, 'remote', 'add', 'origin', 'ssh://git@github.com/org/repo.git']);
+  const out = path.join(root, 'analysis');
+  const options = ['--language', 'py', '--json'];
+  const initial = check(root, [...options, '--out', out]);
+  assert.equal(initial.status, 1, initial.stdout + initial.stderr);
+  const previous = path.join(out, 'findings.json');
+  const findings = JSON.parse(fs.readFileSync(previous, 'utf8'));
+  assert.equal(findings.repository.url, 'ssh://github.com/org/repo.git');
+  const args = [...options, '--compare', previous];
+
+  for (const [repository, mismatch] of [
+    [{ url: 'git@github.com:org/repo.git' }, false],
+    [{ url: 'https://github.com/org/repo' }, false],
+    [{ url: null }, false],
+    [{ url: 'https://github.com/org/fork' }, true],
+    [{ url: 'ssh://github.com/org/fork.git' }, true],
+    [{ root: 'packages/subtree' }, true],
+  ]) {
+    fs.writeFileSync(previous, JSON.stringify({ ...findings, repository: { ...findings.repository, ...repository } }));
+    const result = check(root, [...args, '--new-only']);
+    assert.equal(result.status, mismatch ? 2 : 0, result.stdout + result.stderr);
+    if (mismatch) assert.equal(JSON.parse(result.stdout).diagnostics[0].code, 'check/comparison-source-mismatch');
+  }
+  const nonGating = check(root, [...args, '--fail-on', 'never']);
+  assert.equal(nonGating.status, 0, nonGating.stdout + nonGating.stderr);
+  assert.deepEqual(JSON.parse(nonGating.stdout).comparisonReasons, [{
+    code: 'repository-scope-changed', message: 'The analyzed repository origin or root subtree changed.',
+  }]);
+});
 
 test('prepare: a dominant adapter is selected and the workbench discloses other languages', (t) => {
   const root = fixture(t, {

@@ -4,9 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { applyTemplate, renderCards, esc } from './utils.mjs';
 import { validateSchema } from './validator.mjs';
+import { NODE_COLLECTIONS } from './node-collections.mjs';
 import { verifyRepositoryEvidence } from './repository-evidence.mjs';
 import { installRendererDiagnosticBoundary, throwDiagnosticError, throwDiagnosticProblems, recordDiagnostic } from './diagnostics.mjs';
-import { validateEngineeringProfile } from './engineering-profiles.mjs';
+import { validateEngineeringProfile, validateShowcaseSourceText } from './engineering-profiles.mjs';
 import {
   resolveOutputPath,
   validateAuthoredOutputPath,
@@ -45,12 +46,15 @@ function applyLocaleTranslations(diagramType, diagram) {
 // Common CLI head: node render-<type>.mjs [input.json] [output.html]
 // Keep this synchronous because callers also use it to establish the guarded
 // output path before testing a last-moment filesystem alias change.
-export function loadDiagram({ rendererDir, diagramType, defaultExample, argv = process.argv }) {
+export function loadDiagram({
+  rendererDir, diagramType, defaultExample, argv = process.argv,
+  cwd = process.cwd(), installProcessBoundary = true, qualityProfile,
+}) {
   // Compilers also import this module for SVG helpers. Only CLI execution
   // should install a process-level handler, before reading or validating input.
-  installRendererDiagnosticBoundary();
+  if (installProcessBoundary) installRendererDiagnosticBoundary();
   const skillRoot = path.resolve(rendererDir, '../..');
-  const inputPath = path.resolve(argv[2] || path.join(skillRoot, 'examples', defaultExample));
+  const inputPath = path.resolve(cwd, argv[2] || path.join(skillRoot, 'examples', defaultExample));
   let input;
   try {
     input = fs.readFileSync(inputPath, 'utf8');
@@ -77,8 +81,9 @@ export function loadDiagram({ rendererDir, diagramType, defaultExample, argv = p
       supportedFixes: ['repair the JSON syntax and run validation again'],
     }]);
   }
+  validateShowcaseSourceText(diagramType, diagram, qualityProfile);
   const authoredOutput = diagram?.meta?.output;
-  if (authoredOutput !== undefined) validateAuthoredOutputPath(authoredOutput);
+  if (authoredOutput !== undefined) validateAuthoredOutputPath(authoredOutput, { cwd });
   validateSchema(diagramType, diagram);
   applyLocaleTranslations(diagramType, diagram);
   validateCrossCollectionContracts(diagramType, diagram);
@@ -90,13 +95,13 @@ export function loadDiagram({ rendererDir, diagramType, defaultExample, argv = p
     authoredOutput: diagram.meta?.output,
     defaultOutput: `${diagramType}.html`,
     inputPaths: [inputPath],
-    cwd: process.cwd(),
+    cwd,
   };
   let outPath;
   try {
     ({ outputPath: outPath } = resolveOutputPath(outputRequest));
   } catch (error) {
-    throwOutputError(error, path.resolve(outputRequest.requestedOutput || outputRequest.authoredOutput || outputRequest.defaultOutput));
+    throwOutputError(error, path.resolve(cwd, outputRequest.requestedOutput || outputRequest.authoredOutput || outputRequest.defaultOutput));
   }
   outputPathGuards.set(outPath, outputRequest);
   return { diagram, template, outPath, sourceEvidence };
@@ -230,10 +235,8 @@ function stageRenderedHtml(outputPath, html, mode) {
   throw error;
 }
 
-// Common CLI tail: fill the template and write the standalone HTML file.
-export function writeDiagram({ outPath, template, diagramType, meta, svg, cards, sourceEvidence = null, diagram = null, layoutReport = null }) {
-  if (!START_TYPES.has(diagramType)) throw new Error(`writeDiagram: unknown diagram type ${JSON.stringify(diagramType)}`);
-  const html = applyTemplate(template, {
+export function renderDiagramHtml({ template, diagramType, meta, svg, cards, sourceEvidence = null, diagram = null }) {
+  return applyTemplate(template, {
     title: meta.title,
     subtitle: meta.subtitle,
     svg,
@@ -246,11 +249,16 @@ export function writeDiagram({ outPath, template, diagramType, meta, svg, cards,
     explanations: diagram ? collectExplanations(diagramType, diagram) : null,
     payloads: diagram ? collectPayloads(diagramType, diagram) : null,
   });
-  publishOutputAtomically(outPath, html);
+}
+
+// Common CLI tail: fill the template and write the standalone HTML file.
+export function writeDiagram({ outPath, layoutReport = null, ...content }) {
+  if (!START_TYPES.has(content.diagramType)) throw new Error(`writeDiagram: unknown diagram type ${JSON.stringify(content.diagramType)}`);
+  publishOutputAtomically(outPath, renderDiagramHtml(content));
   // The CLI supplies this private path only for an owned validation directory.
   const layoutReportPath = process.env.ARCHIFY_LAYOUT_REPORT_PATH;
   if (layoutReportPath) {
-    if (typeof layoutReport !== 'function') throw new Error(`writeDiagram: ${diagramType} provides no layout report`);
+    if (typeof layoutReport !== 'function') throw new Error(`writeDiagram: ${content.diagramType} provides no layout report`);
     fs.writeFileSync(layoutReportPath, `${JSON.stringify(layoutReport(), null, 2)}\n`, { flag: 'wx' });
   }
   console.log(outPath);
@@ -318,24 +326,11 @@ export function publishOutputAtomically(outPath, content) {
   }
 }
 
-const SEMANTIC_COLLECTIONS = {
-  architecture: 'components',
-  workflow: 'nodes',
-  sequence: 'participants',
-  dataflow: 'nodes',
-  lifecycle: 'states',
-  erd: 'entities',
-  tree: 'nodes',
-  class: 'types',
-  timeline: 'events',
-  waterfall: 'spans',
-};
-
 // Authored `explanation` prose is passport-only reader context. It never
 // enters the SVG, so it is collected here by stable node id and handed to the
 // template as one JSON block; documents without explanations emit nothing.
 export function collectExplanations(diagramType, diagram) {
-  const collection = SEMANTIC_COLLECTIONS[diagramType];
+  const collection = NODE_COLLECTIONS[diagramType];
   const nodes = collection && Array.isArray(diagram?.[collection]) ? diagram[collection] : [];
   const explanations = {};
   nodes.forEach((node) => {
@@ -362,21 +357,29 @@ const RELATIONSHIP_COLLECTIONS = {
 export function validateRelationshipIds(diagramType, diagram) {
   const collection = RELATIONSHIP_COLLECTIONS[diagramType];
   const relationships = collection && Array.isArray(diagram[collection]) ? diagram[collection] : [];
-  const seen = new Set();
-  const problems = [];
+  const firstIndexById = new Map();
+  const details = [];
 
-  relationships.forEach((relationship, index) => {
-    if (relationship.id === undefined || relationship.id === null || relationship.id === '') return;
-    if (seen.has(relationship.id)) {
-      problems.push(`/${collection}/${index}/id duplicates relationship id ${JSON.stringify(relationship.id)}`);
+  relationships.forEach(({ id }, index) => {
+    if (id === undefined || id === null || id === '') return;
+    if (firstIndexById.has(id)) {
+      const path = `/${collection}/${index}/id`;
+      details.push({
+        code: 'relationship/duplicate-id',
+        severity: 'error',
+        message: `${path} duplicates relationship id ${JSON.stringify(id)}`,
+        subject: { diagramType, collection, index, path },
+        evidence: { id, firstPath: `/${collection}/${firstIndexById.get(id)}/id`, duplicatePath: path },
+        supportedFixes: [`Set ${path} to a unique relationship id.`],
+      });
+    } else {
+      firstIndexById.set(id, index);
     }
-    seen.add(relationship.id);
   });
 
-  if (problems.length) {
-    throwDiagnosticProblems('Relationship identity validation failed', problems, {
-      code: 'relationship/duplicate-id',
-      subject: { diagramType, collection },
+  if (details.length) {
+    throwDiagnosticProblems('Relationship identity validation failed', details.map(({ message }) => message), {
+      diagnostics: details,
     });
   }
 }
@@ -407,7 +410,7 @@ export function validatePayloadIdentity(diagramType, diagram) {
         code: 'payload/missing-id',
         severity: 'error',
         message,
-        subject: { diagramType, collection, index },
+        subject: { diagramType, collection, index, path: `/${collection}/${index}/payload` },
         evidence: { from: relationship.from, to: relationship.to },
         supportedFixes: [`set /${collection}/${index}/id to a stable, unique relationship id`],
       });

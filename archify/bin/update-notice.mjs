@@ -5,6 +5,7 @@
 // contacts the network or reports anything. The copy prompt is local text
 // with only the validated available version interpolated.
 
+import { createHash } from 'node:crypto';
 import {
   compareSemver,
   isStableCoreVersion,
@@ -263,6 +264,10 @@ const NOTICE_SCRIPT = `(() => {
   const observer = new ResizeObserver(() => requestAnimationFrame(dock));
   for (const element of new Set([root, header, row, title, toolbar, pill])) observer.observe(element);
 })();`;
+
+export const UPDATE_NOTICE_SCRIPT_SHA256 = createHash('sha256')
+  .update(NOTICE_SCRIPT.replace(/\r\n?/g, '\n'))
+  .digest('hex');
 
 const NOTICE_START = '<!-- archify-update-notice:start -->';
 const NOTICE_END = '<!-- archify-update-notice:end -->';

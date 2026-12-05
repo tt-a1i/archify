@@ -1,0 +1,70 @@
+---
+import { contributorLinks } from '../data/contributor-links';
+import { author, people } from '../data/contributors';
+import { frontSvgBody, padNumber, sortedDomains, svgDocument } from '../data/contributor-card.mjs';
+interface Props { lang?: 'en' | 'zh' }
+const { lang = 'en' } = Astro.props;
+const zh = lang === 'zh';
+const links = contributorLinks(Astro.site, lang);
+const pulls = people.reduce((sum, person) => sum + person.prs, 0);
+const ranked = [...people].sort((a, b) => b.prs - a.prs || a.no - b.no);
+// Three real cards for the stage: the author's No. 0000 on top, then the most
+// active contributors, one per primary module so the colors differ.
+const deck: typeof people = author ? [author] : [];
+for (const person of ranked) {
+  if (deck.length === 3) break;
+  if (!deck.some((other) => other !== author && sortedDomains(other)[0][0] === sortedDomains(person)[0][0])) deck.push(person);
+}
+const cards = deck.map((person, index) => ({
+  person,
+  href: person === author ? `https://github.com/${encodeURIComponent(person.login)}` : links.card(person.slug),
+  svg: svgDocument(frontSvgBody(person, { lang, avatar: `https://avatars.githubusercontent.com/${encodeURIComponent(person.login)}?s=192`, id: `crew${index}` }), ` role="img" aria-label="${person.login}"`),
+}));
+const faces = ranked.filter((person) => !deck.includes(person)).slice(0, 8);
+const last = padNumber(Math.max(...people.map((person) => person.no)));
+const authorLabel = zh ? '作者' : 'Author';
+const copy = zh
+  ? {
+      eyebrow: `贡献者 · No. 0001 — No. ${last}`,
+      heading: ['每位贡献者，', '都有一张', '卡片。'],
+      body: `${people.length} 位贡献者为 Archify 合并了 ${pulls} 个 PR。每人一张带编号、可以翻面的卡片，来找到你的那一张。`,
+      search: '搜索你的 GitHub 用户名', placeholder: 'GitHub 用户名', find: '找到我的卡片',
+      people: `${people.length} 位贡献者`, prs: `${pulls} 个已合并 PR`, wall: `浏览全部 ${people.length} 位 →`,
+    }
+  : {
+      eyebrow: `Contributors · No. 0001 — No. ${last}`,
+      heading: ['Every contributor', 'gets a ', 'card.'],
+      body: `${people.length} people have merged ${pulls} pull requests into Archify. Each one gets a numbered card that flips over. Find yours.`,
+      search: 'Search your GitHub username', placeholder: 'GitHub username', find: 'Find my card',
+      people: `${people.length} contributors`, prs: `${pulls} merged PRs`, wall: `Browse all ${people.length} →`,
+    };
+---
+<section id="contributors" aria-labelledby="contributors-title">
+  <div class="container">
+    <div class="crew fade-up">
+      <div class="crew-copy">
+        <p class="crew-eyebrow"><i aria-hidden="true"></i>{copy.eyebrow}</p>
+        <h2 class="crew-heading" id="contributors-title">{copy.heading[0]}<br />{copy.heading[1]}<em>{copy.heading[2]}</em></h2>
+        <p class="crew-body">{copy.body}</p>
+        <form class="crew-search" action={links.index()} method="get" role="search">
+          <label class="crew-sr" for="crew-q">{copy.search}</label>
+          <span class="crew-at" aria-hidden="true">@</span>
+          <input id="crew-q" name="q" type="search" required autocomplete="off" autocapitalize="off" spellcheck="false" placeholder={copy.placeholder} />
+          <button type="submit">{copy.find}<span aria-hidden="true">→</span></button>
+        </form>
+        <div class="crew-foot">
+          <a class="crew-faces" href={links.index()} aria-label={copy.wall}>
+            {faces.map((person) => <img src={`https://avatars.githubusercontent.com/${encodeURIComponent(person.login)}?s=64`} alt="" width="28" height="28" loading="lazy" decoding="async" />)}
+          </a>
+          <p><b>{copy.people}</b><span>{copy.prs}</span></p>
+          <a class="crew-wall" href={links.index()}>{copy.wall}</a>
+        </div>
+      </div>
+      <div class="crew-deck">
+        {cards.map(({ person, href, svg }, index) => (
+          <a class={`crew-card crew-card-${index}`} href={href} title={`No. ${padNumber(person.no)} · ${person.login}${person === author ? ` · ${authorLabel}` : ''}`} {...(person === author ? { target: '_blank', rel: 'noopener' } : {})} set:html={svg} />
+        ))}
+      </div>
+    </div>
+  </div>
+</section>

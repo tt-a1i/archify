@@ -19,6 +19,7 @@ const links = [
   { page: 'gallery', en: 'Proof Lab', zh: '验证作品集' },
   { page: 'start', en: 'Get started', zh: '开始使用' },
   { page: 'community', en: 'Community', zh: '社区包' },
+  { page: 'contributors', en: 'Contributors', zh: '贡献者' },
 ];
 ---
 <nav class="site-nav" aria-label="Primary navigation">
@@ -28,7 +29,7 @@ const links = [
   </a>
   <div class="nav-right">
     <div class="nav-links">
-    {links.map(link => <a class="nav-link" href={`${link.page}.html`} aria-current={page === link.page ? 'page' : undefined} {...(home ? { 'data-i18n': `nav-${link.page}` } : page === 'guide' ? { 'data-i18n': guideKeys[link.page] } : { 'data-en': link.en, 'data-zh': link.zh })}>{link.en}</a>)}
+    {links.map(link => <a class="nav-link" href={`${link.page}.html`} aria-current={page === link.page ? 'page' : undefined} {...(home && guideKeys[link.page] ? { 'data-i18n': `nav-${link.page}` } : page === 'guide' && guideKeys[link.page] ? { 'data-i18n': guideKeys[link.page] } : { 'data-en': link.en, 'data-zh': link.zh })}>{link.en}</a>)}
     <a class="nav-link" href="https://github.com/tt-a1i/archify" target="_blank" rel="noopener">GitHub<span class="nav-stars" data-gh-stars hidden></span></a>
     </div>
     <button class="btn-theme" type="button" data-theme-toggle aria-label="Switch to dark theme">

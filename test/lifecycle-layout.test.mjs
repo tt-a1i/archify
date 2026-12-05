@@ -2,6 +2,7 @@
 // checks render small public inputs and inspect the artifact, so they hold the
 // layout contract (rows, arcs, shared exits) rather than exact coordinates.
 
+import { failedDiagnostic, renderedArrowheadMasks, showcase } from './helpers/showcase-validation.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -9,7 +10,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 import { nodeLabelLayout } from '../archify/renderers/shared/text-fit.mjs';
+import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
 import { SOURCE_BADGE_FOOTPRINT } from '../archify/renderers/shared/utils.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -29,7 +32,8 @@ function render(doc) {
     return { code: error.status ?? 1, stderr: String(error.stderr || '') };
   }
   const html = fs.readFileSync(output, 'utf8');
-  const check = JSON.parse(execFileSync('node', [path.join(skillRoot, 'scripts/check-render-output.mjs'), output], { encoding: 'utf8' }));
+  const check = checkRenderOutputHtml(html);
+  assert.equal(check.ok, true, JSON.stringify(check.checks.filter(({ ok }) => !ok)));
   return { code: 0, html, svg: html.match(/<svg\b[\s\S]*?<\/svg>/)[0], check };
 }
 
@@ -39,6 +43,20 @@ const base = (overrides) => ({
   diagram_type: 'lifecycle',
   meta: { title: 'Lifecycle', quality_profile: 'showcase' },
   ...overrides,
+});
+
+test('lifecycle reports each duplicate state at its authored id', t => {
+  const validate = showcase(t, 'lifecycle');
+  const receipt = validate({
+    states: [state('start'), state('end'), state('start'), state('start')],
+    mainPath: ['start', 'end'], transitions: [{ from: 'start', to: 'end' }],
+  });
+  assert.equal(receipt.ok, false);
+  const issues = receipt.diagnostics.filter(({ code }) => code === 'lifecycle/duplicate-state');
+  assert.deepEqual(issues.map(({ subject, evidence }) => ({ path: subject.path, ...evidence })), [2, 3].map(index => ({
+    path: `/states/${index}/id`, id: 'start', firstPath: '/states/0/id', duplicatePath: `/states/${index}/id`,
+  })));
+  assert.ok(issues.every(({ message }) => message === 'State ids must be unique.'));
 });
 
 function points(svg, from, to) {
@@ -65,6 +83,11 @@ function edgePath(svg, id) {
 function edgeLabels(svg) {
   return [...svg.matchAll(/<g data-detail="(?:context|fine)" [^>]*data-edge-id="([^"]+)"[^>]*>[\s\S]*?<\/g>/g)]
     .map((match) => ({ id: match[1], markup: match[0] }));
+}
+
+function labelRect(markup) {
+  const [, x, y, width, height] = markup.match(/<rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"/).map(Number);
+  return { x, y, width, height };
 }
 
 test('bundled examples pass the showcase artifact check without crossings', () => {
@@ -114,6 +137,194 @@ test('main path is one row, loops arc above it and other states sit one row per 
   assert.ok(Math.min(...loop.map(([, y]) => y)) < review.y, 'a return to an earlier phase arcs above the row');
   assert.match(result.svg, /data-lifecycle-initial-marker/);
   assert.equal((result.svg.match(/style="fill: none" stroke-width="1"/g) || []).length, 2, 'done and archived are final');
+});
+
+test('parallel backward transitions reserve enough vertical space for both notes', () => {
+  const returns = [
+    { id: 'override', from: 'review', to: 'intake', label: 'Revise', note: 'after a manual override' },
+    { id: 'reopen', from: 'review', to: 'intake', label: 'Reopen', note: 'requested by the reviewer' },
+  ];
+  const result = render(base({
+    mainPath: ['intake', 'review'],
+    states: [state('intake', 'start'), state('review')],
+    transitions: [{ from: 'intake', to: 'review' }, ...returns],
+  }));
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.check.ok, true, JSON.stringify(result.check.composition.issues));
+  const labels = edgeLabels(result.svg);
+  for (const { id, note } of returns) {
+    assert.ok(labels.find(label => label.id === id)?.markup.includes(`>${note}</text>`));
+  }
+  assert.equal(result.check.composition.metrics.resolvedCrossovers, 0);
+});
+
+test('parallel return labels share the width needed by their main-path gap', () => {
+  const returns = [
+    { id: 'revise', from: 'b', to: 'a', label: 'Revise after review '.repeat(4) },
+    { id: 'reopen', from: 'b', to: 'a', label: 'Reopen after retry. '.repeat(4) },
+  ];
+  const result = render(base({
+    mainPath: ['a', 'b'],
+    states: [state('a', 'start', 'A'), state('b', 'active', 'B')],
+    transitions: [{ from: 'a', to: 'b' }, ...returns],
+  }));
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.check.ok, true, JSON.stringify(result.check.composition.issues));
+  for (const { id, label } of returns) {
+    assert.ok(edgeLabels(result.svg).find(placed => placed.id === id)?.markup.includes(label.trimEnd()), id);
+  }
+  const width = Number(result.svg.match(/viewBox="0 0 (\d+) /)[1]);
+  assert.ok(width <= 800, `the two return arcs should fit a single widened gap, got ${width}px`);
+});
+
+function mainPathDiagram(ids, arcs) {
+  return base({
+    mainPath: ids,
+    states: ids.map(id => state(id, 'active', id.toUpperCase())),
+    transitions: [...ids.slice(1).map((to, index) => ({ from: ids[index], to })), ...arcs],
+  });
+}
+
+const reviewReturn = { from: 'b', to: 'a', label: 'rollback if the review deadline expires', note: 'confirm expiry' };
+const reviewLoop = { id: 'review', from: 'b', to: 'b', label: 'resolve after request review', note: 'check request' };
+
+test('a wide self-loop label clears the return riser at the same main-path state', () => {
+  const result = render(mainPathDiagram(['a', 'b', 'c'], [reviewReturn, reviewLoop]));
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.check.ok, true, JSON.stringify(result.check.composition.issues));
+  const [, [left, rail], [right]] = points(result.svg, 'b', 'b');
+  assert.ok(rail < points(result.svg, 'b', 'a')[1][1], 'the self-loop is above the return rail');
+  const { markup } = edgeLabels(result.svg).find(label => label.id === reviewLoop.id);
+  const { y: top, width, height } = labelRect(markup);
+  assert.ok(width > Math.abs(right - left), 'caption is wider than its rail');
+  assert.ok(top + height < rail || top > rail, 'caption sits off the stroke');
+  assert.equal(result.check.composition.metrics.resolvedCrossovers, 0);
+  assert.deepEqual(renderedArrowheadMasks(result.svg), []);
+});
+
+test('self-loops on one state retain distinct rails, labels, notes and variants', () => {
+  const loops = [
+    { id: 'audit', from: 'c', to: 'c', label: 'Audit', note: 'ID', variant: 'dashed' },
+    { id: 'rollback', from: 'c', to: 'c', label: 'rollback if the review deadline expires', note: 'condition 2' },
+  ];
+  const result = render(mainPathDiagram(['a', 'b', 'c', 'd'], [
+    { from: 'a', to: 'b', label: 'retry', note: 'condition 0' },
+    { from: 'a', to: 'c', label: 'resolve after request review', note: 'condition 1' },
+    ...loops,
+  ]));
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.check.ok, true, JSON.stringify(result.check.composition.issues));
+  const rails = allPoints(result.svg, 'c', 'c').map(route => route[1][1]);
+  assert.equal(rails.length, 2);
+  assert.equal(new Set(rails).size, 2);
+  assert.ok(rails.some(y => y < points(result.svg, 'a', 'c')[1][1]));
+  for (const { id, label, note, variant } of loops) {
+    assert.match(edgePath(result.svg, id), new RegExp(`class="a-${variant || 'default'}"`));
+    const { markup } = edgeLabels(result.svg).find(entry => entry.id === id);
+    assert.ok(markup.includes(`>${label}</text>`) && markup.includes(`>${note}</text>`));
+  }
+  assert.equal(result.check.composition.metrics.resolvedCrossovers, 0);
+  assert.deepEqual(renderedArrowheadMasks(result.svg), []);
+});
+
+test('a self-loop retry widens one gap for several adjacent return captions', () => {
+  const returns = [
+    { label: 'Review', note: 'after the authorization request completes' },
+    { label: 'resolve after request review', note: 'second review' },
+    { label: 'resolve after request review', note: 'policy confirmation' },
+  ].map((caption, index) => ({ id: `return-${index}`, from: 'b', to: 'a', ...caption }));
+  const result = render(mainPathDiagram(['a', 'b', 'c'], [
+    { from: 'b', to: 'b', label: 'rollback if the review deadline expires' },
+    ...returns,
+  ]));
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.check.ok, true, JSON.stringify(result.check.composition.issues));
+  const routes = allPoints(result.svg, 'b', 'a');
+  assert.equal(routes.length, returns.length);
+  assert.equal(new Set(routes.map(route => route[1][1])).size, returns.length);
+  for (const [index, { id, note }] of returns.entries()) {
+    const [, [fromX, rail], [toX]] = routes[index];
+    const { markup } = edgeLabels(result.svg).find(entry => entry.id === id);
+    const { x, y, width, height } = labelRect(markup);
+    assert.ok(markup.includes(`>${note}</text>`));
+    assert.equal(y + height / 2, rail, 'return caption stays on its horizontal rail');
+    assert.ok(x > Math.min(fromX, toX) && x + width < Math.max(fromX, toX));
+  }
+  const a = box(result.svg, 'a');
+  assert.ok(box(result.svg, 'b').x - a.x - a.width < 230, 'the gap satisfies the largest requirement once');
+  assert.deepEqual(renderedArrowheadMasks(result.svg), []);
+});
+
+test('a self-loop retry can recover an over-budget layout and preserves failures when the retry is still too wide', t => {
+  const doc = mainPathDiagram(['a', 'b', 'c', 'd', 'e'], [
+    { from: 'e', to: 'e', label: 'resolve after request review', note: 'condition 0' },
+    { from: 'a', to: 'a', label: 'audit' },
+    { from: 'c', to: 'e', label: 'resolve after request review' },
+    { from: 'a', to: 'c', label: 'retry', note: 'condition 3' },
+  ]);
+  const result = render(doc);
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.check.ok, true, JSON.stringify(result.check.composition.issues));
+  assert.ok(Number(result.svg.match(/viewBox="0 0 (\d+) /)[1]) <= 1550);
+
+  // The trial places both loop captions, but the wider spine caption pushes
+  // the canvas past the budget. The original width and failures must survive.
+  doc.transitions[1].label = Array(7).fill('retain').join('lease ');
+  const validate = showcase(t, 'lifecycle');
+  const rejected = validate(doc);
+  const { evidence } = failedDiagnostic(rejected, 'lifecycle/too-wide');
+  assert.equal(evidence.budgetPx, 1550);
+  assert.ok(evidence.viewBoxWidth > evidence.budgetPx);
+  const unplaced = rejected.diagnostics.filter(issue => issue.code === 'lifecycle/label-unplaced');
+  assert.deepEqual(unplaced.map(({ subject }) => [subject.from, subject.to]), [['e', 'e'], ['a', 'a']]);
+});
+
+test('a self-loop retry preserves clear unlabeled loops and shared exit buses', () => {
+  const withUnlabeledLoop = render(mainPathDiagram(['a', 'b', 'c', 'd', 'e'], [
+    reviewReturn, reviewLoop, { from: 'e', to: 'c' }, { from: 'd', to: 'd' },
+  ]));
+  assert.equal(withUnlabeledLoop.code, 0, withUnlabeledLoop.stderr);
+  assert.equal(withUnlabeledLoop.check.ok, true, JSON.stringify(withUnlabeledLoop.check.composition.issues));
+
+  const sharedExit = mainPathDiagram(['a', 'b', 'c'], [
+    reviewReturn, reviewLoop, { from: 'a', to: 'x', label: 'abort' }, { from: 'c', to: 'x', label: 'abort' },
+  ]);
+  sharedExit.states.push(state('x', 'failure', 'Aborted'));
+  const withSharedExit = render(sharedExit);
+  assert.equal(withSharedExit.code, 0, withSharedExit.stderr);
+  assert.equal(withSharedExit.check.ok, true, JSON.stringify(withSharedExit.check.composition.issues));
+  assert.equal(withSharedExit.check.composition.metrics.resolvedCrossovers, 0);
+});
+
+test('repeated self-loops keep their full captions on distinct rails', () => {
+  const result = render(mainPathDiagram(['a', 'b', 'c', 'd'], [
+    { from: 'c', to: 'c', label: 'resolve after request review', note: 'condition 0' },
+    { from: 'c', to: 'c', label: 'resolve after request review', note: 'condition 1' },
+  ]));
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(result.check.composition.issues, []);
+  const loops = allPoints(result.svg, 'c', 'c');
+  assert.equal(loops.length, 2);
+  assert.notEqual(loops[0][1][1], loops[1][1][1]);
+  const captions = new Map([...result.svg.matchAll(/<g data-detail="context" data-edge-from="c" data-edge-to="c"[^>]*data-edge-key="(\d+)"[^>]*>([\s\S]*?)<\/g>/g)]
+    .map(([, key, contents]) => [Number(key), contents]));
+  assert.deepEqual([...captions.keys()], [3, 4]);
+  for (const [key, contents] of captions) {
+    assert.match(contents, />resolve after request review<\/text>/);
+    assert.ok(contents.includes(`>condition ${key - 3}</text>`));
+  }
+  assert.deepEqual(renderedArrowheadMasks(result.svg), []);
+});
+
+test('a self-loop retry rejects a crossing between two unrelated routes', t => {
+  const validate = showcase(t, 'lifecycle');
+  // The return spans C–E and D–F interleave. Both trial layouts clear the
+  // loop caption at B, but those other two arcs still cross.
+  const rejected = validate(mainPathDiagram(['a', 'b', 'c', 'd', 'e', 'f'], [
+    reviewReturn, reviewLoop, { from: 'e', to: 'c' }, { from: 'f', to: 'd' },
+  ]));
+  const { subject } = failedDiagnostic(rejected, 'lifecycle/label-unplaced');
+  assert.deepEqual([subject.from, subject.to], ['b', 'b']);
 });
 
 test('a crowded return to the initial state leaves the branch routes clear', () => {
@@ -426,6 +637,61 @@ test('structure errors are typed diagnostics with fixes', () => {
   assert.match(wide.stderr, /\[lifecycle\/too-wide\]/);
 });
 
+test('Lifecycle verifies transition and main-path typos only when the corrected path is connected', t => {
+  const validate = showcase(t, 'lifecycle');
+  const good = {
+    mainPath: ['queued', 'build', 'ready'],
+    states: [state('queued', 'start'), state('build'), state('ready', 'success')],
+    transitions: [{ from: 'queued', to: 'build' }, { from: 'build', to: 'ready' }],
+  };
+  assert.equal(validate(good).ok, true);
+  for (const [index, field] of [[0, 'to'], [1, 'from']]) {
+    const draft = structuredClone(good);
+    draft.transitions[index][field] = 'biuld';
+    const issue = failedDiagnostic(validate(draft), 'lifecycle/unknown-endpoint');
+    const path = `/transitions/${index}/${field}`;
+    assert.equal(issue.subject.path, path);
+    assert.deepEqual(issue.evidence.candidates, ['build']);
+    assert.equal(issue.evidence.verifiedNodeId, 'build');
+    assert.equal(issue.supportedFixes.length, 1);
+    assert.match(issue.supportedFixes[0], new RegExp(`^if .*, set ${path} to verified node id "build"$`));
+    draft.states[1].label = 'W'.repeat(110);
+    const blocked = failedDiagnostic(validate(draft), 'lifecycle/unknown-endpoint');
+    assert.deepEqual(blocked.evidence.candidates, ['build']);
+    assert.equal(blocked.evidence.verifiedNodeId, undefined);
+    assert.doesNotMatch(blocked.supportedFixes.join(' '), /verified node id/);
+  }
+
+  const draft = structuredClone(good);
+  draft.mainPath[1] = 'biuld';
+  const issue = failedDiagnostic(validate(draft), 'lifecycle/unknown-main-path-state');
+  assert.equal(issue.subject.path, '/mainPath/1');
+  assert.deepEqual(issue.evidence.candidates, ['build']);
+  assert.equal(issue.evidence.verifiedStateId, 'build');
+  assert.match(issue.supportedFixes[0], /^if .*, set \/mainPath\/1 to "build"$/);
+
+  const oversized = {
+    states: Array.from({ length: 250 }, (_, index) => state(`s${index}`, index ? 'active' : 'start')),
+    mainPath: ['s0', 's1'],
+    transitions: [{ from: 's0', to: 's1' }, ...Array.from({ length: 250 }, (_, index) => ({ from: 's0', to: `bad${index}` }))],
+  };
+  const largeReceipt = validate(oversized);
+  const firstSkipped = failedDiagnostic(largeReceipt, 'lifecycle/unknown-endpoint');
+  assert.equal(firstSkipped.evidence.repairSearchSkipped, 'scene-size-limit');
+  assert.equal(firstSkipped.evidence.availableNodeIds.length, 24);
+  assert.equal(firstSkipped.evidence.availableNodeCount, 250);
+  assert.ok(JSON.stringify(largeReceipt).length < 250_000);
+
+  draft.transitions.pop();
+  const gap = failedDiagnostic(validate(draft), 'lifecycle/unknown-main-path-state');
+  assert.deepEqual(gap.evidence.candidates, ['build']);
+  assert.equal(gap.evidence.verifiedStateId, undefined);
+  assert.doesNotMatch(gap.supportedFixes.join(' '), /set \/mainPath/);
+
+  draft.mainPath[1] = 'reaady';
+  assert.deepEqual(failedDiagnostic(validate(draft), 'lifecycle/unknown-main-path-state').evidence.candidates, []);
+});
+
 test('only states a reader should notice get a default corner sigil', () => {
   const types = ['start', 'active', 'waiting', 'decision', 'success', 'failure', 'neutral', 'external'];
   const states = types.map((type) => ({ ...state(type, type), step: '01' }));
@@ -474,6 +740,10 @@ test('dense automatic exit notes pass public readability validation without losi
   const result = render(doc);
   assert.equal(result.code, 0, result.stderr);
   assert.equal(result.check.ok, true, JSON.stringify(result.check.composition.issues));
+  const { metrics, routeReview } = result.check.composition;
+  assert.ok(metrics.resolvedCrossovers <= 5, 'the terminal lane removes at least four crossing pairs');
+  assert.ok(new Set(routeReview.crossings.map(({ point }) => point.join(','))).size <= 4);
+  assert.ok(metrics.minSegmentPx >= 16 && metrics.maxStretch <= 1.35);
   for (const item of doc.states) {
     assert.match(result.svg, new RegExp(`data-node-id="${item.id}"`));
     assert.ok(result.svg.includes(`>${item.label}</text>`));
@@ -490,6 +760,57 @@ test('dense automatic exit notes pass public readability validation without losi
   }
   assert.equal(fs.readFileSync(fixture, 'utf8'), bytes);
 });
+
+test('an emphasized terminal exit can take the clean lower bypass with its fixed-scale marker', () => {
+  const doc = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/lifecycle-dense-exit-notes.json'), 'utf8'));
+  Object.assign(doc.transitions.find(transition => transition.id === 'cancel-2'), { variant: 'emphasis', emphasis: true });
+  const result = render(doc);
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.check.ok, true, JSON.stringify(result.check.composition.issues));
+  assert.match(edgePath(result.svg, 'cancel-2'), /marker-end="url\(#arrowhead-emphasis-fixed\)"/);
+  const { metrics } = result.check.composition;
+  assert.equal(metrics.properCrossings, 0);
+  assert.equal(metrics.arrowheadCollisions, 0);
+  assert.ok(metrics.resolvedCrossovers <= 5, 'keep at most five resolved crossings on the marked exit');
+  assert.deepEqual(renderedArrowheadMasks(result.svg), []);
+});
+
+for (const [name, mainPath, lowerStates, labeled] of [
+  ['lower loops sharing a rail', ['a', 'b', 'c'], ['v', 'w', 'x'], [
+    { from: 'v', to: 'x', label: 'retry', note: 'condition 0' },
+    { from: 'v', to: 'x', label: 'retry', note: 'condition 1' },
+  ]],
+  ['a wide one-hop return', ['a', 'b', 'c'], [], [
+    { from: 'b', to: 'a', label: 'restore the most recent deployment after the review has been completed successfully' },
+    { from: 'c', to: 'b', label: 'reject' },
+  ]],
+  ['a self-loop at the endpoint of a return arc', ['a', 'b', 'c', 'd'], [], [
+    { from: 'a', to: 'a', label: 'retry', note: 'retry allowed' },
+    { from: 'b', to: 'a', label: 'retry', note: 'retry allowed' },
+  ]],
+]) {
+  test(`failure-only label clearance fits ${name}`, () => {
+    const doc = base({
+      mainPath,
+      states: [...mainPath, ...lowerStates].map(id => state(id)),
+      transitions: [
+        ...mainPath.slice(1).map((to, i) => ({ from: mainPath[i], to })),
+        ...lowerStates.map((to, i) => ({ from: mainPath[i], to })),
+        ...labeled.map((edge, i) => ({ ...edge, id: `labeled-${i}` })),
+      ],
+    });
+    const result = render(doc);
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(result.check.ok, true, JSON.stringify(result.check.composition.issues));
+    assert.equal(result.check.composition.metrics.desktopReadabilityIssues, 0);
+    assert.equal(result.check.composition.metrics.labelRouteClearanceIssues, 0);
+    for (const [i, edge] of labeled.entries()) {
+      const label = edgeLabels(result.svg).find(({ id }) => id === `labeled-${i}`);
+      assert.ok(label?.markup.includes(`>${edge.label}</text>`));
+      if (edge.note) assert.ok(label.markup.includes(`>${edge.note}</text>`));
+    }
+  });
+}
 
 test('long transition notes are identified in width and placement diagnostics without discarding conditions', () => {
   const condition = 'Only proceed when the request is confirmed and the worker owns the active lease. ';
@@ -536,8 +857,159 @@ test('an inherently too-wide lifecycle reports its budget and bounded spacing ad
   const diagnostic = JSON.parse(result.stdout).diagnostics.find((entry) => entry.code === 'lifecycle/too-wide');
   assert.ok(diagnostic, result.stdout);
   assert.ok(diagnostic.evidence.viewBoxWidth > diagnostic.evidence.budgetPx);
+  assert.equal(diagnostic.evidence.spineFloorPx, 1400);
+  assert.equal(diagnostic.evidence.budgetPx, 1395);
   assert.ok(diagnostic.evidence.spacingWideners.length > 0);
   assert.match(diagnostic.supportedFixes[0], /main-path gap growth is bounded by the text readability budget/);
   assert.match(diagnostic.supportedFixes[0], /identical labels, notes and variants/);
   assert.doesNotMatch(diagnostic.supportedFixes[0], /every gap widened/);
+});
+
+test('a width-only lifecycle failure can recover with compact spine gaps', () => {
+  const states = Array.from({ length: 8 }, (_, index) => state(`s${index}`));
+  const mainPath = states.map(({ id }) => id);
+  const transitions = mainPath.slice(1).map((to, index) => ({
+    from: mainPath[index], to, ...(index === 2 ? { label: 'go' } : {}),
+  }));
+  const artifact = render(base({ states, mainPath, transitions }));
+  assert.equal(artifact.code, 0, artifact.stderr);
+  assert.equal(artifact.check.ok, true);
+  const { metrics, issues } = artifact.check.composition;
+  assert.deepEqual(issues, []);
+  assert.equal(metrics.desktopReadabilityIssues, 0);
+  assert.equal(metrics.viewportHeightIssues, 0);
+  const stateWidth = mainPath.reduce((sum, id) => sum + box(artifact.svg, id).width, 0);
+  const originalSpineWidth = 2 * 56 + stateWidth + (mainPath.length - 1) * 72;
+  const width = Number(artifact.svg.match(/viewBox="0 0 (\d+)/)[1]);
+  assert.ok(width < originalSpineWidth);
+  for (const { from, to } of transitions) assert.ok(points(artifact.svg, from, to).length >= 2);
+  assert.match(artifact.svg, />go<\/text>/);
+});
+
+test('lifecycle: a repeated phase gets a verified first-visit path that keeps all transitions', (t) => {
+  const validate = showcase(t, 'lifecycle');
+  const diagram = {
+    mainPath: ['ready', 'checking', 'ready', 'checking', 'approved'],
+    states: [
+      { id: 'ready', type: 'start', label: 'Ready' },
+      { id: 'checking', type: 'decision', label: 'Checking' },
+      { id: 'approved', type: 'success', label: 'Approved' },
+    ],
+    transitions: [
+      { from: 'ready', to: 'checking' },
+      { from: 'checking', to: 'ready', label: 'Retry' },
+      { from: 'checking', to: 'approved', label: 'Pass' },
+    ],
+  };
+  const diagnostic = failedDiagnostic(validate(diagram), 'lifecycle/repeated-main-path-state');
+  const distinctPath = ['ready', 'checking', 'approved'];
+  assert.deepEqual(diagnostic.evidence.distinctMainPath, distinctPath);
+  const repair = diagnostic.evidence.verifiedRepair;
+  assert.deepEqual(repair, {
+    kind: 'source-confirmed-main-path', scope: 'complete-lifecycle-compile',
+    changes: [{ op: 'replace', path: '/mainPath', value: distinctPath }],
+  });
+  assert.match(diagnostic.supportedFixes[0], /^If first-visit order is the intended happy path in the source, /);
+  const candidate = structuredClone(diagram);
+  applyRepairChanges(candidate, repair.changes);
+  assert.deepEqual(candidate.transitions, diagram.transitions);
+  assert.equal(validate(candidate).ok, true);
+  const rendered = render(base(candidate));
+  assert.equal(rendered.code, 0, rendered.stderr);
+  assert.equal(rendered.check.ok, true);
+  assert.match(rendered.svg, />Retry<\/text>/);
+
+  diagram.states[0].tag = 'W'.repeat(120);
+  const blocked = validate(diagram);
+  assert.equal(failedDiagnostic(blocked, 'lifecycle/state-text-too-long').subject.path, '/states/0/tag');
+  const repeated = failedDiagnostic(blocked, 'lifecycle/repeated-main-path-state');
+  assert.deepEqual(repeated.evidence, { distinctMainPath: distinctPath });
+  assert.deepEqual(repeated.supportedFixes,
+    ['Check the source for the intended happy path. Each state needs one position, and returning to a state needs a transition.']);
+
+  const disconnected = structuredClone(diagram);
+  delete disconnected.states[0].tag;
+  disconnected.mainPath = ['ready', 'checking', 'ready', 'approved'];
+  disconnected.transitions[2].from = 'ready';
+  const disconnectedIssue = failedDiagnostic(validate(disconnected), 'lifecycle/repeated-main-path-state');
+  assert.deepEqual(disconnectedIssue.evidence, { distinctMainPath: distinctPath });
+
+  candidate.mainPath[1] = 'chek';
+  const missing = validate(candidate);
+  const unknown = failedDiagnostic(missing, 'lifecycle/unknown-main-path-state');
+  assert.equal(unknown.subject.path, '/mainPath/1');
+  assert.doesNotMatch(unknown.supportedFixes.join(' '), /set \/mainPath/i);
+  assert.equal(missing.diagnostics.some(({ code }) => code === 'lifecycle/main-path-gap'), false);
+});
+
+test('lifecycle: a repaired return transition can remove the final-state legend', t => {
+  const validate = showcase(t, 'lifecycle');
+  const diagram = {
+    meta: { legend: { entries: { start: { visible: false }, active: { visible: false }, final: { visible: true } } } },
+    mainPath: ['idle', 'busy'],
+    states: [
+      { id: 'idle', type: 'start', label: 'Idle' },
+      { id: 'busy', type: 'active', label: 'Busy' },
+    ],
+    transitions: [{ from: 'idle', to: 'busy' }, { from: 'busy', to: 'idle' }],
+  };
+  const corrected = render(base({ ...diagram, meta: { title: 'Lifecycle', ...diagram.meta } }));
+  assert.equal(corrected.code, 0, corrected.stderr);
+  assert.doesNotMatch(corrected.svg, / data-legend=""/);
+  diagram.transitions[1].from = 'bsuy';
+  const issue = failedDiagnostic(validate(diagram), 'lifecycle/unknown-endpoint');
+  assert.deepEqual(issue.evidence.candidates, ['busy']);
+  assert.equal(issue.evidence.verifiedNodeId, 'busy');
+  assert.match(issue.supportedFixes[0], /set \/transitions\/1\/from to verified node id "busy"/);
+});
+
+test('lifecycle: a card repair retains the full state detail and passes validation', (t) => {
+  const validate = showcase(t, 'lifecycle');
+  const detail = '核对原始支付单、核验退款申请人、核对审批额度和重复申请';
+  const diagram = {
+    meta: { locale: 'zh-CN' },
+    mainPath: ['checking', 'refunded'],
+    states: [
+      { id: 'checking', type: 'start', label: 'Café', sublabel: detail },
+      { id: 'refunded', type: 'success', label: '已退款' },
+    ],
+    transitions: [{ from: 'checking', to: 'refunded' }],
+  };
+  const issue = draft => failedDiagnostic(validate(draft), 'lifecycle/state-text-too-long');
+  const repair = issue(diagram).evidence.verifiedRepair;
+  assert.equal(repair?.kind, 'optional-card-backed-sublabel');
+  const card = { dot: 'slate', title: 'Café', items: [detail] };
+  assert.deepEqual(repair.changes, [
+    { op: 'remove', path: '/states/0/sublabel' },
+    { op: 'add', path: '/cards', value: [card] },
+  ]);
+  const candidate = structuredClone(diagram);
+  applyRepairChanges(candidate, repair.changes);
+  assert.deepEqual(candidate.transitions, diagram.transitions);
+  assert.equal(candidate.states[0].label, diagram.states[0].label);
+  assert.equal(validate(candidate).ok, true);
+
+  const collidingTitle = ' Cafe\u0301 ';
+  const duplicate = structuredClone(diagram);
+  duplicate.states[1].label = collidingTitle;
+  assert.equal(issue(duplicate).evidence.verifiedRepair, undefined);
+  const existingCard = issue({ ...diagram, cards: [{ ...card, title: collidingTitle }] });
+  assert.equal(existingCard.evidence.verifiedRepair, undefined);
+  assert.doesNotMatch(existingCard.supportedFixes.join(' '), /\/cards/);
+  assert.equal(issue({ ...diagram, transitions: [{ from: 'checking', to: 'unknown' }] }).evidence.verifiedRepair, undefined);
+});
+
+test('lifecycle: dual loops on the first state of a seven-state path use an in-bounds aligned caption', t => {
+  const validate = showcase(t, 'lifecycle');
+  const ids = ['s0', 's1', 's2', 's3', 's4', 's5', 's6'];
+  const diagram = {
+    mainPath: ids,
+    states: ids.map(id => ({ id, label: id.toUpperCase(), type: 'active' })),
+    transitions: [
+      ...ids.slice(0, -1).map((from, index) => ({ from, to: ids[index + 1] })),
+      { from: 's0', to: 's0', label: 'resolve after request review', note: 'condition 0' },
+      { from: 's0', to: 's0', label: 'rollback if the review deadline expires', note: 'condition 1' },
+    ],
+  };
+  assert.equal(validate(diagram).ok, true);
 });
