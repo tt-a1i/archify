@@ -87,27 +87,20 @@ The standalone production page has its own restrictive CSP without
 development server needs its own development policy, so use the production
 build for acceptance checks.
 
-A separate [native MaCaEditor probe](native-validation.json) exercised production
-Vite assets in the real Tauri application on Windows WebView2 158.0.4370.45,
-using a Rust debug build. The recorded probe passed offline diagnostics,
-invalid-input recovery, document switching and hostile-input checks. It retained
-the host's configured CSP and capabilities and recorded no external requests,
-page errors or CSP violations.
+To reproduce the offline edit cycle, start with the three-node input from
+`fixture()` in [main.mjs](main.mjs). Load the production page, switch the
+browser offline, then enter `{` and inspect the syntax diagnostic. Restore the
+JSON, set `edges[0].to` to a missing node and inspect the diagnostic at
+`/edges/0/to`. Restore the original endpoint. The previous preview clears on
+failure, and the corrected document displays an image and an empty error list.
 
-The host policy already permits inline styles and Wasm evaluation; it is
-separate from the standalone demo's policy. The receipt records different hashes
-for configured and observed-response CSP, so it does not establish byte-identical
-effective policies. The latest run uses Archify product source `bcd81cc3`,
-MaCaEditor build source `e8d7d60f` (based on `a8e8317d`) and test driver `f737c304`.
-It also exercises detailed/ordinary/legacy policy switching, invalid locales
-and unread `sourceEvidence` getters. The [final validation](FINAL_VALIDATION.md)
-distinguishes these native results from standalone Chrome, records timing and
-bundle conditions, and links the machine-readable evidence.
-
-The native warm compile medians are 3.3/22.5/115.3 ms for 3/20/100 nodes; the
-100-node case still blocks the main thread. Worker execution remains follow-up
-work. Signed/release packaging, other OS/WebViews and complete CLI-themed visual
-equivalence remain unverified.
+The native probe used the MaCaEditor test integration at `f737c304` on Windows.
+Point its local Archify dependency at this checkout. From the prepared MaCaEditor
+checkout, run `.\scripts\test-archify-webview2.ps1 -Offline` in PowerShell to
+build production assets and run the native driver in a Tauri debug wrapper.
+Add `-BuildOnly` to retain a binary for a separate timing run. Keep the host CSP and capabilities
+when exercising the edit cycle. The standalone preview uses lightweight styling.
+Signed packages, other hosts and full Viewer theme parity are outside this probe.
 
 ## Generated catalogs and redistribution
 
@@ -125,23 +118,6 @@ installs a live Archify Skill.
 
 ## Validation records
 
-The versioned [historical local comparison](VALIDATION.md) preserves all 25 detailed
-result rows (29 paired Node phases), command gates, existing failure analysis
-and remaining gaps for `506ec6d1` → `bed1ae1f`. It records 119 executions,
-including blocked prerequisites, rather than 119 successful tests. This
-historical record retains its original provenance. The final validation above
-records the newer compatibility fixes and final-product reruns separately.
-
 `pnpm test` writes screenshots and machine-readable results to
-`../../out/workflow-browser/`; these run-specific outputs are not source inputs.
-The [historical report](https://github.com/mikoto2000/archify/blob/97ad206a6baa4f6a621abbb9f4ffb2cfe2c7ba25/experiments/workflow-browser/REPORT.md)
-and [historical evidence](https://github.com/mikoto2000/archify/tree/97ad206a6baa4f6a621abbb9f4ffb2cfe2c7ba25/experiments/workflow-browser/evidence)
-remain available at the original immutable commit, including failed checks and
-their limitations. They describe that revision, not the current checkout.
-See [PR #1560](https://github.com/tt-a1i/archify/pull/1560) for current validation,
-the review map and outstanding acceptance work.
-
-The native [preview](native-preview.png) and [diagnostic](native-diagnostic.png)
-screenshots are subsequent captures of the same tested binary, clipped at capture
-to omit its local-path footer. They are evidence, not inputs to this demo or a
-claim of signed/release-package acceptance.
+`../../out/workflow-browser/`. See [PR #1560](https://github.com/tt-a1i/archify/pull/1560)
+for the validation evidence, including native capture details and comparison conditions.
