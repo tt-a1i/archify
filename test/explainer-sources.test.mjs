@@ -189,3 +189,60 @@ test('resource ids are required and diagnostics use caller source positions with
     return true;
   });
 });
+
+test('repository-evidence and explainer Git reads disable fsmonitor, hooksPath and lazy fetch', t => {
+  const data = fixture(t);
+  const canary = path.join(data.root, 'fsmonitor-ran.txt');
+  const hooksDir = path.join(data.root, 'custom-hooks');
+  fs.mkdirSync(hooksDir, { recursive: true });
+  data.git('config', 'core.fsmonitor', `"${process.execPath.replace(/\\/g, '/')}" -e "require('node:fs').writeFileSync(${JSON.stringify(canary)}, 'ran')"`);
+  data.git('config', 'core.hooksPath', hooksDir);
+  const trace = path.join(data.root, 'git-trace2.jsonl');
+  const script = `
+    import { resolveExplainerSources } from ${JSON.stringify(new URL('../archify/explainer/sources.mjs', import.meta.url).href)};
+    const doc = ${JSON.stringify(document(data.repository))};
+    const res = await resolveExplainerSources(doc, { repoRoot: ${JSON.stringify(data.root)} });
+    if (!res.sources.router.text.includes('export function route')) process.exit(2);
+  `;
+  execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+    env: {
+      ...process.env,
+      GIT_TRACE2_EVENT: trace,
+      GIT_TRACE2_ENV_VARS: 'GIT_NO_LAZY_FETCH,GIT_ALLOW_PROTOCOL,GIT_TERMINAL_PROMPT,NoDefaultCurrentDirectoryInExePath',
+      GIT_ALLOW_PROTOCOL: 'file:https',
+      GIT_TERMINAL_PROMPT: '1',
+    },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  assert.equal(fs.existsSync(canary), false, 'repo-local core.fsmonitor command must not execute');
+  const events = fs.readFileSync(trace, 'utf8')
+    .trim()
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map(line => JSON.parse(line));
+  const starts = events.filter(event => event.event === 'start');
+  assert.equal(starts.length >= 4, true);
+  for (const start of starts) {
+    assert.deepEqual(start.argv.slice(1, 6), [
+      '--no-replace-objects',
+      '-c',
+      'core.fsmonitor=false',
+      '-c',
+      'core.hooksPath=',
+    ]);
+  }
+  assert.equal(starts.some(start => start.argv.includes('--batch-check')), true);
+  assert.equal(starts.some(start => start.argv.includes('--batch')), true);
+  assert.equal(starts.some(start => start.argv.includes('show')), true);
+  for (const start of starts) {
+    const params = Object.fromEntries(
+      events
+        .filter(event => event.event === 'def_param' && event.sid === start.sid)
+        .map(event => [event.param, event.value]),
+    );
+    assert.equal(params.GIT_NO_LAZY_FETCH, '1');
+    assert.equal(params.GIT_TERMINAL_PROMPT, '0');
+    assert.equal(params.NoDefaultCurrentDirectoryInExePath, '1');
+    assert.notEqual(params.GIT_ALLOW_PROTOCOL, 'file:https');
+  }
+});
