@@ -1302,19 +1302,21 @@ export function createRouter(components, connections = [], {
       });
       if (rect) state.reservedLabels.push({ conn, rect });
     }
-    if (preferReadableRoutes && improveReadability(resolvedRoutes, {
-      components, connections, frames, frameBorders, automaticPorts, incidentEndpoints,
-      pathCache, selectedSides, planningMetrics, state,
-      options: {
-        interiorSegmentPx, microSegmentPx, labelRectFor, countSharedEndpointCrossings, preferredCandidates,
-        readabilityBottomMargin, repairAutomaticPorts, spreadLanes, separateRuns, acceptSimplification,
-      },
-      operations: {
-        routeClearsReservedLabels, routeMeetsCompositionFloors, portSpacing, inferredConnectionSides,
-        connectionGeometry, routedForGeometry, cachePath, candidateSidePairs, routeIsClear, crossingPoints,
-        crossingCount, readabilityCost, endpointSlotsClear,
-      },
-    })) return;
+    if (preferReadableRoutes) {
+      improveReadability(resolvedRoutes, {
+        components, connections, frames, frameBorders, automaticPorts, incidentEndpoints,
+        pathCache, selectedSides, planningMetrics, state,
+        options: {
+          interiorSegmentPx, microSegmentPx, labelRectFor, countSharedEndpointCrossings, preferredCandidates,
+          readabilityBottomMargin, repairAutomaticPorts, spreadLanes, separateRuns, acceptSimplification,
+        },
+        operations: {
+          routeClearsReservedLabels, routeMeetsCompositionFloors, portSpacing, inferredConnectionSides,
+          connectionGeometry, routedForGeometry, cachePath, candidateSidePairs, routeIsClear, crossingPoints,
+          crossingCount, readabilityCost, endpointSlotsClear,
+        },
+      });
+    }
     planningMetrics.routeCount = resolvedRoutes.length;
     planningMetrics.explicitRouteCount = explicit.length;
     planningMetrics.automaticRouteCount = automatic.length;

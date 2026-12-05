@@ -846,7 +846,7 @@ export function improveReadability(resolvedRoutes, {
     };
     for (const [index, first] of movable.entries()) {
       for (const second of movable.slice(index + 1)) {
-        if (!probes || !compositions) return true;
+        if (!probes || !compositions) return;
         if (!reciprocalPair(first.conn, second.conn)) continue;
         const gap = parallelGap(first.conn, second.conn);
         const [run] = closeParallelRuns(first.points, second.points, gap);
@@ -864,7 +864,7 @@ export function improveReadability(resolvedRoutes, {
         const others = resolvedRoutes.filter(entry => !members.has(entry.conn));
         const labels = state.reservedLabels.filter(label => !members.has(label.conn));
         for (const lane of new Set([clamp((a + b - gap) / 2), clamp(a), clamp(b - gap), min, max])) {
-          if (!probes || !compositions) return true;
+          if (!probes || !compositions) return;
           probes -= 1;
           const candidates = pair.map(({ conn, points }, offset) => ({ conn, points: points.map(point => {
             const moved = [...point];
@@ -905,7 +905,6 @@ export function improveReadability(resolvedRoutes, {
         }
       }
     }
-    return false;
   }
   state.allowGridSearch = false;
   try {
@@ -1029,10 +1028,9 @@ export function improveReadability(resolvedRoutes, {
       uncrossEndpointPorts();
       simplifyResidualRoutes();
       if (spreadLanes) separateNearbyLanes();
-      if (separateRuns && separateParallelRuns()) return true;
+      if (separateRuns) separateParallelRuns();
     }
   } finally {
     state.allowGridSearch = true;
   }
-  return false;
 }
