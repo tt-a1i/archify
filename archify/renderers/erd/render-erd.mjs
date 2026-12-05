@@ -1,16 +1,15 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { esc, renderDefinitions, renderSemanticSigil, textUnits } from '../shared/utils.mjs';
+import { loadDiagram, writeDiagram } from '../shared/cli.mjs';
 import {
   animateAttr,
   focusEdgeAttrs,
   focusNodeAttrs,
   focusNodeTitle,
-  loadDiagram,
   svgAccessibleText,
   svgRootAttrs,
-  writeDiagram,
-} from '../shared/cli.mjs';
+} from '../shared/svg-semantics.mjs';
 import { duplicateDeclarationDiagnostics, throwDiagnosticProblems, withDiagnosticRecordingSuppressed, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
 import { addFixedLegendRepair, addReferenceBundles, addVerifiedSceneRepair, applyRepairChanges, oneEditAway, referenceProbe } from '../shared/reference-repair.mjs';
 import { svgPathIsOrthogonal } from '../shared/svg-path-analysis.mjs';
@@ -2455,7 +2454,7 @@ ${rows}${changeBadge ? `\n          ${changeBadge}` : ''}
     // authoritative and keeps the established Viewer contract.
     const readerFit = er.meta?.viewBox ? '' : ' data-reader-fit="intrinsic-height"';
     const readerMinimumText = er.meta?.viewBox ? '' : ` data-reader-min-text="${readerMinimumTextPx}"`;
-    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(er.meta)} data-erd-ui="cards"${readerFit}${readerMinimumText}>
+    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(er.meta, undefined, process.env.ARCHIFY_QUALITY_PROFILE)} data-erd-ui="cards"${readerFit}${readerMinimumText}>
 ${svgAccessibleText(er.meta, 'erd')}
 ${renderDefinitions(renderCardinalityDefs())}
         <style>

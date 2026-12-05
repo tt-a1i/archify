@@ -6,7 +6,7 @@ import { browserTestFiles, storyMediaBrowserTest } from './browser-test-inventor
 
 const modes = 'architecture|workflow|sequence|dataflow|lifecycle|erd|class|tree|timeline|waterfall';
 const rendererPath = new RegExp(`^archify/(?:renderers/(${modes})/|schemas/(${modes})\\.schema\\.json$)`);
-const renderShared = /^(geometry|utils|i18n|route-quality|diagnostics|brand-marks|generated-validators|legend|layout-report|engineering-profiles|validator|generated-brand-marks|desktop-readability|text-fit|svg-path-analysis|automatic-labels|spatial-grid|change-marks)\.mjs$/;
+const renderShared = /^(geometry|utils|i18n|route-quality|diagnostics|brand-marks|generated-validators|legend|layout-report|engineering-profiles|validator|generated-brand-marks|desktop-readability|text-fit|svg-path-analysis|automatic-labels|spatial-grid|change-marks|svg-semantics|diagram-semantics)\.mjs$/;
 // Review export and PR pack code renders through the Viewer styles and ships in the package.
 const reviewExport = /^(archify\/renderers\/shared\/svg-(?:bake|export)\.mjs|archify\/pr\/[^/]+\.mjs)$/;
 const atlasClient = /^archify\/modules\/code-analysis\/overlay\/client\/atlas\.(?:js|css)$/;
@@ -147,6 +147,11 @@ export function classifyPaths(paths, onFullPath) {
       own('viewer'); plan.generated = plan.browser = plan.package = true; continue;
     }
     if (name.startsWith('archify/renderers/shared/') && renderShared.test(name.slice('archify/renderers/shared/'.length))) {
+      if (name === 'archify/renderers/shared/svg-semantics.mjs') {
+        own('svg-semantics'); own('pr'); own('viewer');
+        media.add('full'); // Trace timing and link markup reach both Viewer and Story exports.
+      }
+      if (name === 'archify/renderers/shared/diagram-semantics.mjs') own('diagram-semantics');
       sharedRenderChanged = true;
       own('renderer'); plan.generated = plan.browser = plan.package = true; continue;
     }

@@ -37,6 +37,25 @@ test('owned changes add their real gates without requiring every unrelated lane'
   assert.ok(classifyPaths(['docs/skill-updates/archify/stable.json']).manifest);
 });
 
+test('shared renderer semantics keep renderer ownership and all shared gates', () => {
+  const consumers = {
+    'svg-semantics': ['settled-flow', 'drilldown-navigation', 'svg-bake', 'animation'],
+    'diagram-semantics': ['explainer-validation', 'passport-explanation', 'relationship-permalink', 'reference-bundle-repairs'],
+  };
+  for (const [name, suites] of Object.entries(consumers)) {
+    const plan = classifyPaths([`archify/renderers/shared/${name}.mjs`]);
+    assert.equal(plan.scope, 'core', name);
+    assert.ok(plan.owners.includes('renderer'), name);
+    assert.deepEqual(plan.changedTests, [], name);
+    assert.ok(plan.generated && plan.browser && plan.package && plan.compatibility, name);
+    assert.equal(plan.windows, false, name);
+    assert.equal(plan.webm, name === 'svg-semantics', name);
+    assert.equal(plan.webmProfile, 'full', name);
+    const expected = suites.map(suite => `test/${suite}.test.mjs`).sort();
+    assert.deepEqual(selectAffectedTests(plan.owners, plan.changedTests, [...expected, 'test/readme-showcase.test.mjs']), expected);
+  }
+});
+
 test('site content and GEO notes keep the published install brief in sync without selecting media', () => {
   const note = 'journal/geo-2026-11/offsite-playbook-global.md';
   const brief = classifyPaths([note, 'llms.txt']);
