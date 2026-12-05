@@ -385,11 +385,13 @@ test('the grid shared by ERD and Class retains both modes and their compatibilit
 test('the router shared by Architecture, ERD and Class retains all three callers', () => {
   const available = ['test/architecture-first-draft.test.mjs', 'test/erd-rendering.test.mjs',
     'test/class-rendering.test.mjs', 'test/tree-rendering.test.mjs'];
-  const plan = classifyPaths(['archify/renderers/architecture/routing.mjs']);
-  assert.equal(plan.scope, 'core');
-  assert.ok(plan.generated && plan.browser && plan.package);
-  assert.ok(['architecture', 'erd', 'class'].every(owner => plan.owners.includes(owner)));
-  assert.deepEqual(selectAffectedTests(plan.owners, [], available), available.slice(0, 3).sort());
+  for (const file of ['routing.mjs', 'routing-geometry.mjs', 'routing-readability.mjs', 'routing-finished.mjs']) {
+    const plan = classifyPaths([`archify/renderers/architecture/${file}`]);
+    assert.equal(plan.scope, 'core');
+    assert.ok(plan.generated && plan.browser && plan.package);
+    assert.ok(['architecture', 'erd', 'class'].every(owner => plan.owners.includes(owner)));
+    assert.deepEqual(selectAffectedTests(plan.owners, [], available), available.slice(0, 3).sort());
+  }
 });
 
 test('renderer changes retain cross-mode public regressions even without changing those tests', () => {

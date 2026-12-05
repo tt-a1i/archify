@@ -1,0 +1,286 @@
+import { rectsOverlap } from '../shared/geometry.mjs';
+import { horizontalLabelClearance } from './routing.mjs';
+
+const subtreeBoundsTolerance = 0.0001;
+const subtreeHorizontalSlack = 48.0001;
+const upperPocketMinimumTop = 200;
+const compactSpokeColumnGap = 112;
+const interleavedColumnGap = 116;
+
+export function move(box, x, y) {
+  return { ...box, x, y, cx: x + box.width / 2, cy: y + box.height / 2 };
+}
+
+export function* pendantSubtreeCandidates({ boxes, routes, titles }) {
+  const neighbors = new Map([...boxes.keys()].map(id => [id, new Set()]));
+  const outgoing = new Map([...boxes.keys()].map(id => [id, new Set()]));
+  for (const { relation: { from, to } } of routes) {
+    if (from === to) continue;
+    neighbors.get(from).add(to);
+    neighbors.get(to).add(from);
+    outgoing.get(from).add(to);
+  }
+  const frames = titles.boundaries;
+  const scopeOf = id => frames.map(frame => Number(frame.wraps.includes(id))).join('');
+  const contentRight = Math.max(...[...boxes.values()].map(box => box.x + box.width));
+  const contentBottom = Math.max(...[...boxes.values()].map(box => box.y + box.height));
+  const seenBridges = new Set();
+  const seenMoves = new Set();
+
+  for (const { relation: { from: anchorId, to: rootId } } of routes) {
+    if (anchorId === rootId) continue;
+    const bridgeKey = `${anchorId}->${rootId}`;
+    if (seenBridges.has(bridgeKey)) continue;
+    seenBridges.add(bridgeKey);
+
+    const subtree = new Set([rootId]);
+    const queue = [rootId];
+    let isBridge = true;
+    for (const current of queue) {
+      for (const next of neighbors.get(current)) {
+        if ((current === rootId && next === anchorId) || (current === anchorId && next === rootId)) continue;
+        if (next === anchorId) {
+          isBridge = false;
+          break;
+        }
+        if (!subtree.has(next)) {
+          subtree.add(next);
+          queue.push(next);
+        }
+      }
+      if (!isBridge || subtree.size > 6) break;
+    }
+    const fanOutChildren = [...outgoing.get(rootId)].filter(id => subtree.has(id)).length;
+    if (!isBridge || subtree.size < 3 || subtree.size > 6 || subtree.size > boxes.size - 2
+        || fanOutChildren < 2 || frames.length) continue;
+    const rootScope = scopeOf(rootId);
+    const inner = [...subtree].map(id => boxes.get(id));
+    if (inner.some(box => box.pos || scopeOf(box.id) !== rootScope)) continue;
+
+    const anchor = boxes.get(anchorId);
+    const root = boxes.get(rootId);
+    if (Math.abs(root.cx - anchor.cx) < 48 || Math.abs(root.cy - anchor.cy) < 48) continue;
+
+    const links = routes.filter(({ relation: r }) =>
+      (r.from === anchorId && r.to === rootId) || (r.from === rootId && r.to === anchorId));
+    const others = [...boxes.values()].filter(box => !subtree.has(box.id));
+    const minBridgeGapX = Math.max(72, ...links.map(({ relation }) => horizontalLabelClearance(relation)));
+    const gap = 28;
+
+    const subTop = Math.min(...inner.map(member => member.y));
+    const subBottom = Math.max(...inner.map(member => member.y + member.height));
+    const subHeight = subBottom - subTop;
+    const side = Math.sign(root.cx - anchor.cx) || 1;
+    const sideBlockers = others.filter(other => side > 0
+      ? other.x + other.width > anchor.x + anchor.width + 24
+      : other.x < anchor.x - 24);
+    const firstSideBlockerTop = sideBlockers.length ? Math.min(...sideBlockers.map(other => other.y)) : Infinity;
+    const upperPocketRootCy = subTop > upperPocketMinimumTop && firstSideBlockerTop - 36 - subHeight >= 40
+      ? root.cy + (firstSideBlockerTop - 36 - subBottom)
+      : null;
+
+    const shifts = [];
+    for (const targetCy of [
+      anchor.cy,
+      ...(upperPocketRootCy !== null ? [upperPocketRootCy] : []),
+      ...(root.cy > anchor.cy + 80 ? [anchor.cy - anchor.height - 68, anchor.cy - 96] : []),
+    ]) {
+      const dy = targetCy - root.cy;
+      const dxCandidates = new Set([0]);
+      if (side > 0) {
+        const minRootX = targetCy === anchor.cy ? anchor.x + anchor.width + minBridgeGapX : anchor.x + anchor.width + 72;
+        let minShiftForOthers = -Infinity;
+        for (const member of inner) {
+          const top = member.y + dy;
+          const bottom = top + member.height;
+          for (const other of others) {
+            if (other.y + other.height + gap <= top || bottom + gap <= other.y) continue;
+            if (other.cx <= member.cx + 80) {
+              minShiftForOthers = Math.max(minShiftForOthers, other.x + other.width + 44 - member.x);
+            }
+          }
+        }
+        const pulledDx = Math.max(minRootX - root.x, minShiftForOthers);
+        if (Number.isFinite(pulledDx)) dxCandidates.add(pulledDx);
+        if (minShiftForOthers > 0) dxCandidates.add(minShiftForOthers);
+      } else {
+        const maxRootX = targetCy === anchor.cy ? anchor.x - root.width - minBridgeGapX : anchor.x - root.width - 72;
+        let maxShiftForOthers = Infinity;
+        for (const member of inner) {
+          const top = member.y + dy;
+          const bottom = top + member.height;
+          for (const other of others) {
+            if (other.y + other.height + gap <= top || bottom + gap <= other.y) continue;
+            if (other.cx >= member.cx - 80) {
+              maxShiftForOthers = Math.min(maxShiftForOthers, other.x - 44 - member.width - member.x);
+            }
+          }
+        }
+        const pulledDx = Math.min(maxRootX - root.x, maxShiftForOthers);
+        if (Number.isFinite(pulledDx)) dxCandidates.add(pulledDx);
+        if (maxShiftForOthers < 0) dxCandidates.add(maxShiftForOthers);
+      }
+      for (const dx of dxCandidates) shifts.push([dx, dy]);
+    }
+    {
+      const dx = anchor.cx - root.cx;
+      shifts.push([dx, 0]);
+      const vSide = Math.sign(root.cy - anchor.cy) || 1;
+      const targetRootY = vSide > 0 ? anchor.y + anchor.height + 72 : anchor.y - root.height - 72;
+      shifts.push([dx, targetRootY - root.y]);
+    }
+
+    for (const [dx, dy] of shifts) {
+      if (Math.abs(dx) + Math.abs(dy) < 48) continue;
+      const changed = inner.map(member => move(member, member.x + dx, member.y + dy));
+      if (changed.some((member, index) => member.x < 40 || member.y < 40
+          || member.x + member.width > contentRight + subtreeHorizontalSlack
+          || member.y + member.height > contentBottom + subtreeBoundsTolerance
+          || others.some(other => rectsOverlap(other, member, gap))
+          || frames.some(frame => !frame.wraps.includes(member.id) && rectsOverlap(frame, member, 12)
+            && !rectsOverlap(frame, inner[index], 12)))) continue;
+      const key = JSON.stringify(changed.map(({ id, x, y }) => [id, Math.round(x), Math.round(y)]));
+      if (seenMoves.has(key)) continue;
+      seenMoves.add(key);
+      const moved = new Map(boxes);
+      for (const member of changed) moved.set(member.id, member);
+      yield { boxes: moved };
+    }
+  }
+}
+
+// Planar embedding for unframed cyclic graphs built around two hubs sharing
+// three spokes (K_{2,3}) with optional degree-1/2 satellites between spokes.
+export function* dualHubBipartiteCandidates({ boxes, routes, titles }) {
+  if (titles.boundaries.length || boxes.size < 5 || boxes.size > 10) return;
+  const ids = [...boxes.keys()];
+  const adj = new Map(ids.map((id) => [id, new Set()]));
+  const netOut = new Map(ids.map((id) => [id, 0]));
+  for (const { relation: { from, to } } of routes) {
+    if (!adj.has(from) || !adj.has(to) || from === to) continue;
+    adj.get(from).add(to);
+    adj.get(to).add(from);
+    netOut.set(from, netOut.get(from) + 1);
+    netOut.set(to, netOut.get(to) - 1);
+  }
+
+  for (let i = 0; i < ids.length; i += 1) {
+    for (let j = i + 1; j < ids.length; j += 1) {
+      const a = ids[i];
+      const b = ids[j];
+      if (adj.get(a).has(b)) continue;
+      const common = [...adj.get(a)].filter((id) => id !== b && adj.get(b).has(id));
+      if (common.length !== 3) continue;
+      if (common.some((u) => common.some((v) => u !== v && adj.get(u).has(v)))) continue;
+      const others = ids.filter((id) => id !== a && id !== b && !common.includes(id));
+      if (others.some((id) => {
+        const deg = adj.get(id).size;
+        return deg < 1 || deg > 2 || ![...adj.get(id)].every((n) => common.includes(n));
+      })) continue;
+
+      const sortedCommon = [...common].sort((u, v) => boxes.get(u).cy - boxes.get(v).cy);
+      const perms = [
+        [sortedCommon[0], sortedCommon[1], sortedCommon[2]],
+        [sortedCommon[0], sortedCommon[2], sortedCommon[1]],
+        [sortedCommon[1], sortedCommon[0], sortedCommon[2]],
+        [sortedCommon[1], sortedCommon[2], sortedCommon[0]],
+        [sortedCommon[2], sortedCommon[0], sortedCommon[1]],
+        [sortedCommon[2], sortedCommon[1], sortedCommon[0]],
+      ];
+      const order = perms.find(([s0, s1, s2]) => {
+        let pair01 = 0;
+        let pair12 = 0;
+        for (const sat of others) {
+          const ns = adj.get(sat);
+          if (ns.size === 2) {
+            if (ns.has(s0) && ns.has(s1)) pair01 += 1;
+            else if (ns.has(s1) && ns.has(s2)) pair12 += 1;
+            else return false;
+          }
+        }
+        return pair01 <= 1 && pair12 <= 1;
+      });
+      if (!order) continue;
+
+      const [s0, s1, s2] = order;
+      const sat01 = others.find((id) => adj.get(id).size === 2 && adj.get(id).has(s0) && adj.get(id).has(s1));
+      const sat12 = others.find((id) => adj.get(id).size === 2 && adj.get(id).has(s1) && adj.get(id).has(s2));
+      const deg1 = others.filter((id) => adj.get(id).size === 1);
+      const [leftHub, rightHub] = netOut.get(b) <= netOut.get(a) ? [a, b] : [b, a];
+
+      // Candidate 1: Compact 3-row spine with degree-2 satellites nestled in a sub-column.
+      if ((sat01 || sat12) && deg1.length === 0) {
+        const leftBox = boxes.get(leftHub);
+        const rightBox = boxes.get(rightHub);
+        const spokeBoxes = [s0, s1, s2].map((id) => boxes.get(id));
+        const satBoxes = [sat01, sat12].filter(Boolean).map((id) => boxes.get(id));
+        const spokeW = Math.max(...spokeBoxes.map((box) => box.width));
+        const satW = Math.max(...satBoxes.map((box) => box.width));
+        const maxSatH = Math.max(...satBoxes.map((box) => box.height));
+        const rowGap = Math.max(76, maxSatH + 14);
+        const col0X = 48;
+        const col1Center = col0X + leftBox.width + compactSpokeColumnGap + spokeW / 2;
+        const col2Center = col1Center + spokeW / 2 + 96 + satW / 2;
+        const col3X = col2Center + satW / 2 + 96;
+
+        const y0 = 48;
+        const y1 = y0 + spokeBoxes[0].height + rowGap;
+        const y2 = y1 + spokeBoxes[1].height + rowGap;
+        const moved = new Map(boxes);
+        moved.set(s0, move(spokeBoxes[0], col1Center - spokeBoxes[0].width / 2, y0));
+        moved.set(s1, move(spokeBoxes[1], col1Center - spokeBoxes[1].width / 2, y1));
+        moved.set(s2, move(spokeBoxes[2], col1Center - spokeBoxes[2].width / 2, y2));
+        const c0 = moved.get(s0).cy;
+        const c1 = moved.get(s1).cy;
+        const c2 = moved.get(s2).cy;
+        moved.set(leftHub, move(leftBox, col0X, c1 - leftBox.height / 2));
+        moved.set(rightHub, move(rightBox, col3X, c1 - rightBox.height / 2));
+        if (sat01) {
+          const sb = boxes.get(sat01);
+          moved.set(sat01, move(sb, col2Center - sb.width / 2, (c0 + c1) / 2 - sb.height / 2));
+        }
+        if (sat12) {
+          const sb = boxes.get(sat12);
+          moved.set(sat12, move(sb, col2Center - sb.width / 2, (c1 + c2) / 2 - sb.height / 2));
+        }
+        yield { boxes: moved };
+      }
+
+      // Candidate 2: 3-column interleaved chain (leftHub | spokes + satellites | rightHub).
+      {
+        const topDeg1 = deg1.filter((id) => adj.get(id).has(s0));
+        const midDeg1 = deg1.filter((id) => adj.get(id).has(s1));
+        const botDeg1 = deg1.filter((id) => adj.get(id).has(s2));
+        const chain = [
+          ...topDeg1,
+          s0,
+          ...(sat01 ? [sat01] : []),
+          ...midDeg1,
+          s1,
+          ...(sat12 ? [sat12] : []),
+          s2,
+          ...botDeg1,
+        ];
+        const leftBox = boxes.get(leftHub);
+        const rightBox = boxes.get(rightHub);
+        const chainBoxes = chain.map((id) => boxes.get(id));
+        const midW = Math.max(...chainBoxes.map((box) => box.width));
+        const col0X = 48;
+        const midCenter = col0X + leftBox.width + interleavedColumnGap + midW / 2;
+        const col2X = midCenter + midW / 2 + interleavedColumnGap;
+        const moved = new Map(boxes);
+        let cursorY = 48;
+        for (const box of chainBoxes) {
+          moved.set(box.id, move(box, midCenter - box.width / 2, cursorY));
+          cursorY += box.height + 54;
+        }
+        const midCy = (48 + cursorY - 54) / 2;
+        moved.set(leftHub, move(leftBox, col0X, midCy - leftBox.height / 2));
+        moved.set(rightHub, move(rightBox, col2X, midCy - rightBox.height / 2));
+        yield { boxes: moved };
+      }
+      return;
+    }
+  }
+}
+
