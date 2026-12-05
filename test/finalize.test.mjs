@@ -128,6 +128,79 @@ function passingBrowserCheck({ output, artifact, deliveryReceiptId, outDir }) {
   };
 }
 
+test('Explainer finalize rejects incomplete browser receipts without Chrome', async t => {
+  const directory = workspace(t);
+  const input = path.join(directory, 'explainer.json');
+  const output = path.join(directory, 'explainer.html');
+  const source = JSON.stringify({
+    schema_version: 1, diagram_type: 'explainer', meta: { id: 'page', title: 'Delivery checks' },
+    answer: { summary: 'Delivery uses evidence from four desktop viewports.' },
+    panels: [{ id: 'panel', title: 'Evidence', blocks: [{ id: 'prose', type: 'prose', text: 'Each viewport has its own report.' }] }],
+    sources: [],
+  });
+  fs.writeFileSync(input, source);
+  const delivery = passingDelivery({ input, output, source, type: 'explainer' });
+  const bound = { output, artifact: delivery.artifact, deliveryReceiptId: delivery.receiptId };
+  const checked = passingCheck(bound);
+  const browser = {
+    ...passingBrowserCheck({ ...bound, outDir: directory }),
+    family: 'explainer',
+    viewportPolicy: 'explainer-desktop-v1',
+  };
+  const themes = ['light', 'dark'];
+  const observations = [1280, 1440].flatMap(width => themes.map(theme => ({ width, theme, ok: true })));
+  const viewports = observations.map(entry => ({ ...entry, height: 900 }));
+  browser.containment.viewports = viewports;
+  browser.readability.viewports = viewports.map(entry => ({ ...entry, readabilityOk: true }));
+  browser.viewerChrome.viewports = viewports.map(entry => ({ ...entry, viewerChromeOk: true }));
+  browser.themeStates.viewports = viewports.map(({ theme, ...entry }) => ({
+    ...entry, requestedTheme: theme, resolvedTheme: theme,
+  }));
+  for (const name of ['commonQa', 'interactions', 'references']) {
+    browser[name] = { status: 'pass', observations: structuredClone(observations) };
+  }
+  browser.noJavaScript = { status: 'pass', observations: observations.map(row => ({
+    ...row, states: themes.map(theme => ({ theme, ok: true })),
+  })) };
+  browser.print = { status: 'pass', observations: [1280, 1440].map(width => ({ width, ok: true })) };
+
+  function replay(observed) {
+    const receipts = { deliver: delivery, check: checked, 'browser-check': observed };
+    return runFinalize({
+      cliPath: '/fake/archify.mjs', type: 'explainer', input, output, browserCheck: true, updateNotice: false,
+      runCommand: ({ stage }) => result(receipts[stage]),
+    });
+  }
+  const complete = await replay(browser);
+  assert.equal(complete.exitCode, 0, JSON.stringify(complete.receipt.diagnostics));
+  const reversed = structuredClone(browser);
+  for (const group of Object.values(reversed)) {
+    group?.viewports?.reverse();
+    group?.observations?.reverse();
+  }
+  assert.equal((await replay(reversed)).exitCode, 0);
+  for (const [name, tamper] of [
+    ['containment missing a viewport', b => { b.containment.viewports.pop(); }],
+    ['readability failed at one viewport', b => { b.readability.viewports[0].readabilityOk = false; }],
+    ['viewer chrome failed at one viewport', b => { b.viewerChrome.viewports[0].viewerChromeOk = false; }],
+    ['resolved theme differs from the requested theme', b => { b.themeStates.viewports[0].resolvedTheme = 'wrong'; }],
+    ['common QA missing a viewport', b => { b.commonQa.observations.pop(); }],
+    ['interactions repeats one viewport', b => { b.interactions.observations.fill(b.interactions.observations[0]); }],
+    ['references measured at one viewport', b => { b.references.observations.splice(1); }],
+    ['no-JavaScript states missing', b => { delete b.noJavaScript.observations[0].states; }],
+    ['no-JavaScript dark state failed', b => { b.noJavaScript.observations[0].states.find(state => state.theme === 'dark').ok = false; }],
+    ['print measured at only one width', b => { b.print.observations = b.print.observations.filter(row => row.width === 1280); }],
+    ['print included an out-of-policy width', b => { b.print.observations.push({ width: 1024, ok: true }); }],
+  ]) {
+    const altered = structuredClone(browser);
+    tamper(altered);
+    const { exitCode, receipt } = await replay(altered);
+    assert.equal(exitCode, 1, name);
+    assert.equal(receipt.stages['browser-check'].status, 'fail', name);
+    assert.equal(receipt.diagnostics[0]?.code, 'finalize/invalid-stage-receipt', name);
+  }
+});
+
 test('finalize reuses delivery validation, runs one build, and keeps full stage receipts out of its compact summary', async t => {
   const directory = workspace(t);
   const input = path.join(directory, 'diagram.json');
@@ -537,6 +610,61 @@ test('compact failure summaries count omitted entries by code with repeated subj
     const summary = compactFinalizeReceipt({ ...receipt, diagnostics: entries }).diagnosticSummary;
     assert.equal('omittedByCode' in summary, false);
   }
+});
+
+test('compact finalize moves a repair owner ahead of duplicate diagnostics and rebases sibling references', () => {
+  const subject = { path: '/components/0/size' };
+  const ordinary = { code: 'layout/size', message: 'Ordinary diagnostic', subject };
+  const owner = { ...ordinary, message: 'Repair owner', evidence: { verifiedRepair: { kind: 'optional-component-size' } } };
+  const sibling = {
+    code: 'layout/label', message: 'Sibling', subject,
+    evidence: { verifiedRepairIndex: 1 },
+    supportedFixes: ['If the size can change, apply the verifiedRepair bundle in diagnostics[1] together.'],
+  };
+  const diagnostics = [ordinary, owner, sibling];
+  const original = structuredClone(diagnostics);
+  const summary = compactFinalizeReceipt({ ok: false, diagnostics });
+  assert.deepEqual(summary.diagnostics.map(({ message }) => message), ['Repair owner', 'Sibling', 'Ordinary diagnostic']);
+  assert.equal(summary.diagnostics[1].evidence.verifiedRepairIndex, 0);
+  assert.equal(summary.diagnostics[1].supportedFixes[0], sibling.supportedFixes[0].replace('[1]', '[0]'));
+  assert.deepEqual(diagnostics, original);
+});
+
+test('compact finalize retains owners referenced by index and path when the summary is full', () => {
+  const diagnostics = Array.from({ length: 10 }, (_, index) => ({
+    code: `layout/check-${index}`, message: `Failure ${index}`, subject: { path: `/checks/${index}` },
+  }));
+  const indexFix = 'If approved, apply the verifiedRepair bundle on diagnostics[8] together.';
+  const pathFix = 'If approved, apply the verifiedRepair bundle on /checks/9 together.';
+  diagnostics[0].evidence = { verifiedRepairIndex: 8 };
+  diagnostics[0].supportedFixes = [indexFix];
+  diagnostics[1].evidence = { verifiedRepairAt: '/checks/9' };
+  diagnostics[1].supportedFixes = [pathFix];
+  for (const index of [8, 9]) diagnostics[index].evidence = { verifiedRepair: { kind: 'optional-viewbox-removal' } };
+  const summary = compactFinalizeReceipt({ ok: false, diagnostics });
+  const [byIndex, byPath] = summary.diagnostics;
+  const index = byIndex.evidence.verifiedRepairIndex;
+  assert.equal(summary.diagnostics[index].code, 'layout/check-8');
+  assert.equal(summary.diagnostics[index].evidence.verifiedRepair.kind, 'optional-viewbox-removal');
+  assert.deepEqual(byIndex.supportedFixes, [indexFix.replace('[8]', `[${index}]`)]);
+  assert.ok(summary.diagnostics.some(({ subject, evidence }) => subject.path === byPath.evidence.verifiedRepairAt && evidence?.verifiedRepair));
+  assert.deepEqual(byPath.supportedFixes, [pathFix]);
+  assert.deepEqual(summary.diagnosticSummary, {
+    total: 10, shown: 8, truncated: true, omittedByCode: { 'layout/check-6': 1, 'layout/check-7': 1 },
+  });
+});
+
+test('compact finalize removes dangling bundle instructions and preserves independent advice', () => {
+  const { diagnostics } = compactFinalizeReceipt({ ok: false, diagnostics: [{
+    code: 'layout/label', message: 'Sibling', evidence: { verifiedRepairIndex: 1, verifiedRepairAt: '/meta/viewBox', width: 720 },
+    supportedFixes: [
+      'If the canvas can change, apply the verifiedRepair bundle in diagnostics[1] together.',
+      'If the canvas can change, apply the verifiedRepair bundle on /meta/viewBox together.',
+      'Move the label into the canvas.',
+    ],
+  }] });
+  assert.deepEqual(diagnostics[0].evidence, { width: 720 });
+  assert.deepEqual(diagnostics[0].supportedFixes, ['Move the label into the canvas.']);
 });
 
 test('merged viewport-overflow diagnostics preserve each subject, evidence, and detection source', async t => {
@@ -1042,6 +1170,96 @@ test('finalize rejects a delivery type mismatch before checking a different diag
   assert.deepEqual(finalized.summary.diagnostics[0].evidence, {
     expectedType: 'architecture', actualType: 'workflow',
   });
+});
+
+test('finalize binds the prepared Explainer, input and final sidecar to the delivery', async t => {
+  const directory = workspace(t);
+  const input = path.join(directory, 'page.json');
+  const copy = path.join(directory, 'copy.json');
+  const output = path.join(directory, 'page.html');
+  const source = JSON.stringify({ schema_version: 1, diagram_type: 'explainer', meta: { title: 'Receipt' }, panels: [] });
+  for (const file of [input, copy]) fs.writeFileSync(file, source);
+  const dependency = { kind: 'diagram-spec', id: 'flow', inline: true, ...artifactIdentity('{}') };
+  const preparedExplainer = {
+    digest: artifactIdentity(source).sha256,
+    dependencies: [{ ...dependency, contentBase64: Buffer.from('{}').toString('base64') }],
+  };
+  const expected = { preparedSha256: preparedExplainer.digest, dependencies: [dependency] };
+  for (const [name, code, failedStage, warn] of [
+    ['current'],
+    ['delivery input', 'finalize/candidate-changed-during-delivery', 'validate'],
+    ['delivery bundle', 'finalize/prepared-evidence-mismatch', 'deliver'],
+    ['delivery dependencies', 'finalize/prepared-evidence-mismatch', 'deliver'],
+    ['sidecar input', 'finalize/final-artifact-mismatch', 'finalize'],
+    ['sidecar specification', 'finalize/final-artifact-mismatch', 'finalize'],
+    ['sidecar dependencies', 'finalize/final-artifact-mismatch', 'finalize'],
+    ['delivery input', 'finalize/candidate-changed-during-delivery', 'validate', true],
+    ['delivery dependencies', 'finalize/prepared-evidence-mismatch', 'deliver', true],
+  ]) {
+    const label = warn ? `${name} with a Showcase warning` : name;
+    const stages = [];
+    let delivery;
+    let sidecar;
+    const finalized = await runFinalize({
+      cliPath: '/fake/archify.mjs', type: 'explainer', input, output, preparedExplainer,
+      runCommand: ({ stage }) => {
+        stages.push(stage);
+        if (stage === 'deliver') {
+          delivery = passingDelivery({ input, output, source, type: 'explainer' });
+          delivery.explainer = structuredClone(expected);
+          if (name === 'delivery input') delivery.input = copy;
+          if (name === 'delivery bundle') delivery.explainer.preparedSha256 = artifactIdentity('old').sha256;
+          if (name === 'delivery dependencies') delivery.explainer.dependencies.push({ id: 'old' });
+          if (warn) {
+            delivery.validation.warnings = 1;
+            delivery.validation.compositionIssues = [{
+              severity: 'warning', code: 'composition/viewport-height', detail: 'Reduce height.',
+            }];
+          }
+          return result(delivery);
+        }
+        sidecar = { ...delivery, status: 'current', explainer: structuredClone(expected) };
+        if (name === 'sidecar input') sidecar.input = copy;
+        if (name === 'sidecar specification') sidecar.specification = artifactIdentity('other');
+        if (name === 'sidecar dependencies') sidecar.explainer.dependencies.push({ id: 'old' });
+        fs.writeFileSync(path.join(directory, 'page.delivery.json'), JSON.stringify(sidecar));
+        return result(passingCheck({ output, artifact: delivery.artifact, deliveryReceiptId: delivery.receiptId }));
+      },
+    });
+    const diagnostic = finalized.receipt.diagnostics[0];
+    const failsAtDelivery = name.startsWith('delivery ');
+    assert.equal(finalized.exitCode, code ? 1 : 0, label);
+    assert.equal(diagnostic?.code, code, label);
+    assert.deepEqual(stages, failsAtDelivery ? ['deliver'] : ['deliver', 'check'], label);
+    assert.equal(finalized.receipt.failedStage, failedStage, label);
+    if (code === 'finalize/final-artifact-mismatch') {
+      assert.equal(diagnostic.evidence.expectedInput, input, label);
+      assert.equal(diagnostic.evidence.currentInput, sidecar.input, label);
+      assert.deepEqual(diagnostic.evidence.expectedSpecification, artifactIdentity(source), label);
+      assert.deepEqual(diagnostic.evidence.currentSpecification, sidecar.specification, label);
+      assert.equal(diagnostic.evidence.preparedEvidenceMatches, name !== 'sidecar dependencies', label);
+    }
+  }
+});
+
+test('public Explainer finalize binds a relative input through a symlinked directory', t => {
+  const directory = fs.realpathSync(workspace(t));
+  const drafts = path.join(directory, 'drafts');
+  fs.mkdirSync(drafts);
+  fs.copyFileSync(new URL('../archify/examples/delivery.explainer.json', import.meta.url), path.join(drafts, 'page.json'));
+  fs.symlinkSync(drafts, path.join(directory, 'linked'), 'junction');
+  const cli = fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url));
+  const finalized = spawnSync(process.execPath, [
+    cli, 'finalize', 'explainer', './linked/page.json', 'page.html', '--quality', 'standard', '--json', '--no-update-notice',
+  ], { cwd: directory, encoding: 'utf8', timeout: 30000 });
+  assert.equal(finalized.status, 0, finalized.stderr || finalized.stdout);
+  const summary = JSON.parse(finalized.stdout);
+  assert.equal(summary.ok, true);
+  const receipt = JSON.parse(fs.readFileSync(summary.evidence.receipt, 'utf8'));
+  const sidecar = JSON.parse(fs.readFileSync(path.join(directory, 'page.delivery.json'), 'utf8'));
+  assert.equal(receipt.specification.path, path.join(directory, 'linked', 'page.json'));
+  assert.equal(sidecar.input, receipt.specification.path);
+  assert.deepEqual(sidecar.explainer, receipt.stages.deliver.receipt.explainer);
 });
 
 test('finalize rejects a final delivery sidecar whose type no longer matches the requested diagram', async t => {

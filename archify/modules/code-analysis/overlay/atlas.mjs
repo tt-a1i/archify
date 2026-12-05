@@ -77,15 +77,51 @@ function stableFunctionName(fn, expressions) {
 // segments that no other module shares (`executor`, `cache/decorators`).
 // The full path stays available for tooltips.
 export function moduleLabels(paths) {
-  const split = paths.map((p) => (p ? p.split('/') : []));
-  return split.map((segs, i) => {
-    if (!segs.length) return '.';
-    for (let n = 1; n <= segs.length; n += 1) {
-      const tail = segs.slice(-n).join('/');
-      if (split.every((other, j) => j === i || other.slice(-n).join('/') !== tail)) return tail;
+  const labels = new Array(paths.length);
+  const cursors = new Int32Array(paths.length);
+  const tails = new Array(paths.length);
+  let active = [];
+  const counts = new Map();
+
+  for (let i = 0; i < paths.length; i += 1) {
+    const p = paths[i];
+    if (!p) {
+      // An empty path still reserves the empty trailing segment against `dir/` or `/`.
+      labels[i] = '.';
+      counts.set('', (counts.get('') || 0) + 1);
+      continue;
     }
-    return paths[i];
-  });
+    const slash = p.lastIndexOf('/');
+    cursors[i] = slash;
+    const tail = slash === -1 ? p : p.slice(slash + 1);
+    tails[i] = tail;
+    counts.set(tail, (counts.get(tail) || 0) + 1);
+    active.push(i);
+  }
+
+  while (active.length) {
+    const next = [];
+    for (let k = 0; k < active.length; k += 1) {
+      const i = active[k];
+      if (counts.get(tails[i]) === 1) labels[i] = tails[i];
+      else if (cursors[i] === -1) labels[i] = paths[i];
+      else next.push(i);
+    }
+    if (!next.length) break;
+    counts.clear();
+    for (let k = 0; k < next.length; k += 1) {
+      const i = next[k];
+      const p = paths[i];
+      const slash = cursors[i] > 0 ? p.lastIndexOf('/', cursors[i] - 1) : -1;
+      cursors[i] = slash;
+      const tail = slash === -1 ? p : p.slice(slash + 1);
+      tails[i] = tail;
+      counts.set(tail, (counts.get(tail) || 0) + 1);
+    }
+    active = next;
+  }
+
+  return labels;
 }
 
 function fileModuleOf(graph) {
@@ -117,11 +153,15 @@ export function buildAtlas({ graph, facts, findings = [], review = null }) {
   if (!facts || !graph) return null;
   const fileModule = fileModuleOf(graph);
   const graphModules = [...graph.modules].sort((a, b) => compareText(a.path, b.path) || compareText(a.id, b.id));
-  const analyzed = facts.files.filter((f) => !(graph.excluded?.roles || []).includes(f.role) && fileModule.get(f.path));
+  const excludedRoles = new Set(graph.excluded?.roles || []);
   const byModule = new Map();
-  for (const f of analyzed) {
+  for (const f of facts.files) {
+    if (excludedRoles.has(f.role)) continue;
     const id = fileModule.get(f.path);
-    (byModule.get(id) || byModule.set(id, []).get(id)).push(f);
+    if (!id) continue;
+    const group = byModule.get(id);
+    if (group) group.push(f);
+    else byModule.set(id, [f]);
   }
   const modules = graphModules.filter((m) => byModule.has(m.id));
   // A file at the selected scope root can form its own module with an empty directory path.
@@ -138,15 +178,23 @@ export function buildAtlas({ graph, facts, findings = [], review = null }) {
     }
   });
 
-  const pairs = new Set();
+  const targetsBySource = new Array(files.length);
   let resolved = 0;
   for (const i of facts.imports) {
     if (!i.resolved) continue;
     resolved += 1;
-    if (!fileIndex.has(i.from) || !fileIndex.has(i.to) || i.from === i.to) continue;
-    pairs.add(`${fileIndex.get(i.from)}>${fileIndex.get(i.to)}`);
+    const fromIdx = fileIndex.get(i.from);
+    const toIdx = fileIndex.get(i.to);
+    if (fromIdx === undefined || toIdx === undefined || fromIdx === toIdx) continue;
+    const targets = targetsBySource[fromIdx] ??= new Set();
+    targets.add(toIdx);
   }
-  const edges = [...pairs].map((k) => k.split('>').map(Number)).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const edges = [];
+  for (let fromIdx = 0; fromIdx < targetsBySource.length; fromIdx += 1) {
+    const targets = targetsBySource[fromIdx];
+    if (!targets) continue;
+    for (const toIdx of [...targets].sort((a, b) => a - b)) edges.push([fromIdx, toIdx]);
+  }
 
   const accepted = new Set(Object.entries(review?.findings || {}).filter(([, r]) => r.status === 'accepted').map(([id]) => id));
   const listed = [];
@@ -201,25 +249,30 @@ export function buildAtlas({ graph, facts, findings = [], review = null }) {
     listed.push(entry);
   }
 
-  // [file, name, line, complexity, nesting, length, finding index or -1]
+  // [file, name, line, complexity, nesting, length, finding, range, digest, stable name]
   const expressions = boundExpressions(facts);
   const functionCounts = new Map();
   for (const fn of facts.functions || []) {
     const key = functionKey(fn.file, fn.qualname || fn.name, fn.line, fn.endLine);
-    if (key) functionCounts.set(key, (functionCounts.get(key) || 0) + 1);
+    if (functionFinding.has(key)) functionCounts.set(key, (functionCounts.get(key) || 0) + 1);
   }
-  const functions = (facts.functions || [])
-    .filter((fn) => fileIndex.has(fn.file))
-    .map((fn) => [fileIndex.get(fn.file), fn.qualname || fn.name, fn.line, fn.complexity, fn.nesting ?? 0, (fn.endLine ?? fn.line) - fn.line + 1,
-      functionCounts.get(functionKey(fn.file, fn.qualname || fn.name, fn.line, fn.endLine)) === 1
-        ? functionFinding.get(functionKey(fn.file, fn.qualname || fn.name, fn.line, fn.endLine)) ?? -1 : -1,
+  const functions = [];
+  for (const fn of facts.functions || []) {
+    const fi = fileIndex.get(fn.file);
+    if (fi === undefined) continue;
+    const name = fn.qualname || fn.name;
+    const key = functionKey(fn.file, name, fn.line, fn.endLine);
+    const finding = functionCounts.get(key) === 1 ? functionFinding.get(key) : -1;
+    functions.push([fi, name, fn.line, fn.complexity, fn.nesting ?? 0, (fn.endLine ?? fn.line) - fn.line + 1, finding,
       fn.sourceRange ? { column: fn.sourceRange.column, endLine: fn.sourceRange.endLine, endColumn: fn.sourceRange.endColumn } : null,
       fn.definition ? fn.definition.sourceRange?.sha256 || null : fn.sourceRange?.sha256 || null,
-      // Display names of callbacks and Java anonymous owners are numbered by
-      // source order. A quoted JS method named <anonymous> is a real name.
-      stableFunctionName(fn, expressions)])
-    .sort((a, b) => a[0] - b[0] || a[2] - b[2] || compareText(a[1], b[1]));
-  for (const [i, fn] of functions.entries()) if (fn[6] !== -1) listed[fn[6]].fn = i;
+      stableFunctionName(fn, expressions)]);
+  }
+  functions.sort((a, b) => a[0] - b[0] || a[2] - b[2] || compareText(a[1], b[1]));
+  for (let i = 0; i < functions.length; i += 1) {
+    const finding = functions[i][6];
+    if (finding !== -1) listed[finding].fn = i;
+  }
 
   const unresolved = facts.unresolved || graph.unresolved || {};
   return {

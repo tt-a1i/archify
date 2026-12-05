@@ -32,8 +32,12 @@ function sha256(value) {
 }
 
 function runMigration(source, destination, { importModule, env, output } = {}) {
+  // Install the fault injection before loading the CLI, including on Node 18.0.
+  const preload = importModule ? ['--input-type=module', '--eval',
+    `await import(${JSON.stringify(pathToFileURL(importModule).href)}); await import(${JSON.stringify(pathToFileURL(cli).href)})`,
+  ] : [];
   return spawnSync(process.execPath, [
-    ...(importModule ? ['--import', pathToFileURL(importModule).href] : []),
+    ...preload,
     cli,
     'migrate',
     'workflow',
@@ -550,6 +554,7 @@ test('workflow migration cleanup preserves an unexpected claimant in its private
   const source = copyFixture('cleanup-claimant-source.workflow.json');
   const destination = path.join(tmp, 'cleanup-claimant-destination.workflow.json');
   const importModule = path.join(tmp, 'claim-migration-staging-cleanup.mjs');
+  const claimantPathFile = path.join(tmp, 'cleanup-claimant-path.txt');
   fs.writeFileSync(importModule, `
 import fs from 'node:fs';
 import path from 'node:path';
@@ -558,7 +563,9 @@ let claimed = false;
 fs.rmdirSync = (directory, ...args) => {
   if (!claimed && path.basename(String(directory)).startsWith('.archify-migration-')) {
     claimed = true;
-    fs.writeFileSync(path.join(directory, 'unknown-claimant.txt'), 'preserve migration claimant');
+    const claimant = path.join(directory, 'unknown-claimant.txt');
+    fs.writeFileSync(claimant, 'preserve migration claimant');
+    fs.writeFileSync(${JSON.stringify(claimantPathFile)}, claimant);
   }
   return rmdirSync(directory, ...args);
 };
@@ -568,10 +575,7 @@ fs.rmdirSync = (directory, ...args) => {
 
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.match(result.stderr, /Warning: could not remove workflow migration staging directory/);
-  const claimant = fs.readdirSync(tmp, { recursive: true })
-    .map((entry) => path.join(tmp, entry))
-    .find((entry) => path.basename(entry) === 'unknown-claimant.txt');
-  assert.ok(claimant);
+  const claimant = fs.readFileSync(claimantPathFile, 'utf8');
   assert.equal(fs.readFileSync(claimant, 'utf8'), 'preserve migration claimant');
 });
 

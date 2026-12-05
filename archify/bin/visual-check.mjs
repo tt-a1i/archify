@@ -1574,6 +1574,294 @@ function browserEnvironment(env, platform) {
       && /^\s*DetectorsAppHealth\s*$/i.test(String(value)))));
 }
 
+function visibleInDiagram(element, container) {
+  for (let ancestor = element; ancestor; ancestor = ancestor.parentElement) {
+    const css = getComputedStyle(ancestor);
+    if (css.display === 'none' || css.visibility === 'hidden' || Number(css.opacity) < 0.01) return false;
+    if (ancestor === container) break;
+  }
+  return true;
+}
+
+// Serialized into the Chromium evaluation below. Use the rendered DOM so
+// published artifacts can be checked without new Viewer or renderer markup.
+function inspectNativePrimaryLabels(svg, container, showcase, visible) {
+  const signatures = {
+    architecture: {
+      root: '[data-node-ui][data-reader-primary-text]',
+      child: '[data-graph-role="structural-frame-label"] > text[data-boundary-label]',
+    },
+    workflow: {
+      root: '[data-layout-contract="readable-v2"]',
+      child: '[data-graph-role="structural-frame"][data-composition-frame-kind="lane"]',
+    },
+    dataflow: {
+      root: '[data-motion-choreography="stream"]',
+      child: '[data-graph-role="structural-frame"][data-composition-frame-kind="stage"]',
+    },
+    sequence: {
+      root: '[data-sequence-column-fit]',
+      child: '[data-graph-role="structural-frame"][data-composition-frame-kind="segment"]',
+    },
+    lifecycle: { root: '[data-lifecycle-layout]', child: 'g[data-node-id] > [data-lifecycle-initial-marker]' },
+    tree: { root: '[data-tree-ui]', child: 'g[data-node-id][data-tree-depth]' },
+    timeline: { root: '[data-timeline-ui]', child: 'g[data-node-id][data-timeline-at]' },
+  };
+  const explicit = svg?.getAttribute('data-diagram-type');
+  const unavailable = { primaryLabelCheckStatus: 'unavailable' };
+  if (!svg || ['erd', 'class', 'waterfall'].some(type => svg.hasAttribute('data-' + type + '-ui'))
+    || (explicit !== null && !Object.hasOwn(signatures, explicit))) return unavailable;
+
+  const direct = (element, selector) => element.querySelector(':scope > ' + selector);
+  const nodes = Array.from(svg.querySelectorAll('g[data-node-id]'));
+  if (!nodes.some(node => direct(node, 'rect.c-mask') && direct(node, 'text[data-node-label]'))) return unavailable;
+  const families = Object.entries(signatures).filter(([type, { root, child }]) =>
+    explicit === type || svg.matches(root) || svg.querySelector(child));
+  if (families.length !== 1) return unavailable;
+  const [[diagramType]] = families;
+  if (!showcase && diagramType !== 'workflow') return { diagramType };
+
+  const rootMatrix = svg.getScreenCTM()?.inverse();
+  const view = svg.viewBox.baseVal;
+  if (!rootMatrix || !Number.isFinite(rootMatrix.a) || view.width <= 0 || view.height <= 0) {
+    return { diagramType, ...unavailable };
+  }
+  const canvas = { left: view.x, top: view.y, right: view.x + view.width, bottom: view.y + view.height };
+  const primaryLabelCollisions = [];
+  const workflowGroupCaptionAdvisories = [];
+  let measuredLabels = 0;
+  const tolerance = 2;
+  const round = value => Math.round(value * 100) / 100;
+  const roundBox = box => Object.fromEntries(Object.entries(box).map(([side, value]) => [side, round(value)]));
+
+  function project(box, matrix) {
+    const x2 = box.x + box.width;
+    const y2 = box.y + box.height;
+    const corners = [
+      new DOMPoint(box.x, box.y), new DOMPoint(x2, box.y),
+      new DOMPoint(box.x, y2), new DOMPoint(x2, y2),
+    ].map(point => point.matrixTransform(matrix));
+    return {
+      left: Math.min(...corners.map(({ x }) => x)),
+      top: Math.min(...corners.map(({ y }) => y)),
+      right: Math.max(...corners.map(({ x }) => x)),
+      bottom: Math.max(...corners.map(({ y }) => y)),
+    };
+  }
+
+  function obstacle(element, competitor, horizontal = false) {
+    if (!element || !visible(element, container)) return null;
+    const matrix = element.getScreenCTM();
+    if (!matrix) return null;
+    let box = element.getBBox();
+    if (!box.width || !box.height) {
+      if (!box.width && !box.height) return null;
+      const css = getComputedStyle(element);
+      const inset = css.stroke === 'none' ? 0 : parseFloat(css.strokeWidth) / 2;
+      if (!inset) return null;
+      box = { x: box.x - inset, y: box.y - inset, width: box.width + inset * 2, height: box.height + inset * 2 };
+    }
+    return { competitor, horizontal, box: project(box, rootMatrix.multiply(matrix)) };
+  }
+
+  function measureText(element) {
+    if (!element || !visible(element, container)) return [];
+    const children = Array.from(element.children);
+    // Renderers use one positioned tspan per wrapped row. Keep these runs
+    // distinct even if two rows have been moved onto the same baseline.
+    const wrapped = children.length > 1
+      && children.every(child => child.matches('tspan[x][y], tspan[x][dy]'))
+      && Array.from(element.childNodes).every(child => child.nodeType !== Node.TEXT_NODE || !child.textContent.trim());
+    const lines = (wrapped ? children : [element]).flatMap(measureRun);
+    if (lines.length) measuredLabels++;
+    return lines;
+  }
+
+  function measureRun(element) {
+    if (!visible(element, container)) return [];
+    const screenMatrix = element.getScreenCTM();
+    if (!screenMatrix) return [];
+    const matrix = rootMatrix.multiply(screenMatrix);
+    const horizontal = getComputedStyle(element).writingMode === 'horizontal-tb';
+    const baselines = new Map();
+    const count = element.getNumberOfChars();
+    for (let i = 0; i < count; i++) {
+      const extent = element.getExtentOfChar(i);
+      if (!extent.width || !extent.height) continue;
+      const start = element.getStartPositionOfChar(i);
+      const baseline = Math.round((horizontal ? start.y : start.x) * 4) / 4;
+      const box = project(extent, matrix);
+      const line = baselines.get(baseline);
+      if (line) {
+        line.left = Math.min(line.left, box.left);
+        line.top = Math.min(line.top, box.top);
+        line.right = Math.max(line.right, box.right);
+        line.bottom = Math.max(line.bottom, box.bottom);
+      } else baselines.set(baseline, box);
+    }
+    return [...baselines.values()];
+  }
+
+  function findCollisions(lines, bounds, obstacles, label) {
+    const collisions = [];
+    for (const [index, rect] of lines.entries()) {
+      const evidence = { line: index + 1, coordinateUnit: 'svg', rect: roundBox(rect) };
+      for (const { competitor, box, horizontal } of bounds) {
+        const spill = {
+          left: Math.max(0, box.left - rect.left),
+          top: horizontal ? 0 : Math.max(0, box.top - rect.top),
+          right: Math.max(0, rect.right - box.right),
+          bottom: horizontal ? 0 : Math.max(0, rect.bottom - box.bottom),
+        };
+        if (Math.max(...Object.values(spill)) > tolerance) {
+          collisions.push({ ...evidence, kind: 'spill', competitor, box: roundBox(box), spill: roundBox(spill) });
+        }
+      }
+      const earlierLines = label === undefined ? [] : lines.slice(0, index).map((box, prior) => ({
+        box, competitor: 'own-line', competitorLabel: label, competitorLine: prior + 1,
+      }));
+      for (const { competitor, box, competitorLabel, competitorLine } of [...obstacles, ...earlierLines]) {
+        const width = Math.min(rect.right, box.right) - Math.max(rect.left, box.left);
+        const height = Math.min(rect.bottom, box.bottom) - Math.max(rect.top, box.top);
+        if (width > tolerance && height > tolerance) {
+          collisions.push({
+            ...evidence, kind: 'overlap', competitor, box: roundBox(box),
+            overlapWidth: round(width), overlapHeight: round(height),
+            ...(competitorLine === undefined ? {} : { competitorLabel, competitorLine }),
+          });
+        }
+      }
+    }
+    return collisions;
+  }
+
+  function record(target, text, collisions) {
+    if (!collisions.length) return;
+    const { role, owner, nodeId, label } = text;
+    target.push({ role, owner, ...(nodeId === undefined ? {} : { nodeId }), label, collisions });
+  }
+
+  const labelOf = element => element.textContent.trim().replace(/\s+/g, ' ');
+  const decorations = [
+    '[data-semantic-sigil]', '[data-brand-mark]', '[data-change-badge]', '.archify-drilldown-mark',
+    '.tree-accent', '.tree-socket', '.tl-accent',
+  ];
+  const badgeSelector = '[data-change-badge]';
+  const canvasBounds = { competitor: 'canvas', box: canvas };
+  const cards = [];
+  for (const node of nodes) {
+    const nodeId = node.getAttribute('data-node-id');
+    const card = obstacle(direct(node, 'rect.c-mask'), 'own-card');
+    if (!card) continue;
+    cards.push({ ...card, competitor: 'node:' + nodeId, element: node });
+    if (!showcase) continue;
+
+    const marks = Array.from(node.children).flatMap(element => {
+      const selector = decorations.find(selector => element.matches(selector));
+      return selector ? [obstacle(element, selector)].filter(Boolean) : [];
+    });
+    const siblings = [];
+    for (const element of node.querySelectorAll(':scope > text')) {
+      const lines = measureText(element);
+      if (!lines.length) continue;
+      const role = element.matches('[data-node-label]') ? 'node-title'
+        : element.matches('.tl-time') ? 'timeline-time'
+        : element.matches('[data-detail="context"]') ? 'node-context' : 'node-detail';
+      const label = labelOf(element);
+      record(primaryLabelCollisions, { role, owner: nodeId, nodeId, label },
+        findCollisions(lines, [canvasBounds, card], [...marks, ...siblings], label));
+      siblings.push(...lines.map((box, index) => ({ competitor: role, competitorLabel: label, competitorLine: index + 1, box })));
+    }
+  }
+
+  function nextCaption(frame) {
+    let label = frame.nextElementSibling;
+    if (label?.matches('[data-composition-frame-kind="exception-lane"]')) label = label.nextElementSibling;
+    return label?.matches('text') ? label : null;
+  }
+
+  const laterCards = label => cards.filter(card =>
+    label && (label.compareDocumentPosition(card.element) & Node.DOCUMENT_POSITION_FOLLOWING));
+
+  function checkCaption(element, role, owner, bounds, obstacles, badges = []) {
+    const lines = measureText(element);
+    if (!lines.length) return;
+    const text = { label: labelOf(element), role, owner };
+    if (showcase) {
+      const marks = badges.map(badge => obstacle(badge, badgeSelector)).filter(Boolean);
+      record(primaryLabelCollisions, text,
+        findCollisions(lines, [canvasBounds, ...bounds.filter(Boolean)], [...obstacles, ...marks], text.label));
+    }
+    if (role === 'workflow-group') {
+      // Native Workflow node masks paint in document order, after the group
+      // captions. An intersection with an earlier card leaves the text visible.
+      record(workflowGroupCaptionAdvisories, text, findCollisions(lines, [], laterCards(element)));
+    }
+  }
+
+  const frameId = element => element.getAttribute('data-composition-frame-id');
+  const frames = Array.from(svg.querySelectorAll('[data-graph-role="structural-frame"]'));
+  const frameById = new Map(frames.map(element => [frameId(element), element]));
+  const ownBadges = group => Array.from(group.querySelectorAll(':scope > ' + badgeSelector));
+  if (showcase && diagramType === 'architecture') {
+    for (const group of svg.querySelectorAll('[data-graph-role="structural-frame-label"]')) {
+      const id = frameId(group);
+      checkCaption(direct(group, 'text[data-boundary-label]'), 'architecture-boundary', id, [
+        obstacle(frameById.get(id), 'own-frame', true), obstacle(direct(group, 'rect.c-mask'), 'own-label-mask'),
+      ], cards, ownBadges(group));
+    }
+  }
+  if (diagramType === 'workflow' || (showcase && diagramType === 'dataflow')) {
+    const kinds = diagramType === 'workflow' ? (showcase ? ['lane', 'group'] : ['group']) : ['stage'];
+    for (const frame of frames) {
+      const kind = frame.getAttribute('data-composition-frame-kind');
+      if (!kinds.includes(kind)) continue;
+      const label = nextCaption(frame);
+      const badge = label?.nextElementSibling;
+      checkCaption(label, diagramType + '-' + kind, frameId(frame), [obstacle(frame, 'own-frame', kind === 'group')],
+        kind === 'group' ? [] : cards, badge?.matches(badgeSelector) ? [badge] : []);
+    }
+    if (showcase && diagramType === 'workflow') {
+      for (const [index, chip] of Array.from(svg.querySelectorAll('rect.phase-chip')).entries()) {
+        const label = nextCaption(chip);
+        const badge = label?.nextElementSibling;
+        checkCaption(label, 'workflow-phase', String(index), [obstacle(chip, 'phase-chip')],
+          cards, badge?.matches(badgeSelector) ? [badge] : []);
+      }
+    }
+  }
+  if (showcase && diagramType === 'sequence') {
+    for (const group of svg.querySelectorAll('[data-graph-role="segment-label"]')) {
+      const id = group.getAttribute('data-segment-id');
+      checkCaption(direct(group, 'text'), 'sequence-segment', id, [
+        obstacle(frameById.get(id), 'own-frame', true), obstacle(direct(group, 'rect.c-mask'), 'own-label-mask'),
+      ], cards, ownBadges(group));
+    }
+    for (const group of svg.querySelectorAll('g[data-edge-from][data-edge-to]')) {
+      const id = group.getAttribute('data-edge-id')
+        ?? [group.getAttribute('data-edge-from'), group.getAttribute('data-edge-to')].join('>');
+      checkCaption(direct(group, 'text[data-detail="context"]'), 'sequence-note', id, [
+        obstacle(direct(group, '[data-graph-role="message-note-background"]'), 'note-mask'),
+      ], cards);
+    }
+  }
+  if (showcase && diagramType === 'timeline') {
+    for (const group of svg.querySelectorAll('g[data-timeline-lane]')) {
+      const label = direct(group, 'text');
+      checkCaption(label, 'timeline-lane', group.getAttribute('data-timeline-lane'), [
+        obstacle(direct(group, 'rect.tl-lane'), 'own-frame'),
+      ], laterCards(label), ownBadges(group));
+    }
+  }
+
+  return {
+    diagramType,
+    primaryLabelCheckStatus: showcase ? (measuredLabels > 0 ? 'checked' : 'unavailable') : undefined,
+    primaryLabelCollisions,
+    workflowGroupCaptionAdvisories,
+  };
+}
+
 export class ChromeVisualBrowser {
   #profile;
   constructor(chromePath, {
@@ -1720,6 +2008,59 @@ export class ChromeVisualBrowser {
         diagram.querySelector(':scope > svg') ||
         diagram.querySelector(':scope > .diagram-stage > svg')
       );
+      var qualityProfile = svg ? (svg.getAttribute('data-quality-profile') || '') : '';
+      var diagramType = svg ? (svg.getAttribute('data-diagram-type')
+        || ['erd', 'class', 'waterfall'].find(function (type) { return svg.hasAttribute('data-' + type + '-ui'); })
+        || null) : null;
+      var primaryLabelCollisions = [];
+      var measuredPrimaryLabels = 0;
+      var visible = (${visibleInDiagram});
+      var cardHeader = diagramType === 'erd' || diagramType === 'class';
+      if (qualityProfile === 'showcase' && (cardHeader || diagramType === 'waterfall')) {
+        var competitors = cardHeader
+          ? ['.cl-badge', '[data-semantic-sigil]', '[data-brand-mark]', '[data-change-badge]']
+          : ['.wf-span', '.wf-solid', '.wf-open', '[data-change-badge]'];
+        var roundPx = function (value) { return Math.round(value * 100) / 100; };
+        svg.querySelectorAll('g[data-node-id]').forEach(function (node) {
+          var children = Array.from(node.children);
+          var label = children.find(function (child) { return child.matches('text[data-node-label]'); });
+          var card = cardHeader && children.find(function (child) { return child.matches('rect.c-mask'); });
+          if (!label || (cardHeader && !card) || !visible(label, diagram)) return;
+          var glyph = label.getBoundingClientRect();
+          if (!(glyph.width > 0 && glyph.height > 0)) return;
+          measuredPrimaryLabels++;
+          var collisions = [];
+          if (card) {
+            var bounds = card.getBoundingClientRect();
+            var leftSpill = Math.max(0, bounds.left - glyph.left);
+            var rightSpill = Math.max(0, glyph.right - bounds.right);
+            if (leftSpill > 2 || rightSpill > 2) {
+              collisions.push({ kind: 'card-spill', leftSpillPx: roundPx(leftSpill), rightSpillPx: roundPx(rightSpill) });
+            }
+          }
+          children.forEach(function (child) {
+            var selector = competitors.find(function (candidate) { return child.matches(candidate); });
+            if (!selector) return;
+            var bounds = child.getBoundingClientRect();
+            var overlapWidth = Math.min(glyph.right, bounds.right) - Math.max(glyph.left, bounds.left);
+            var overlapHeight = Math.min(glyph.bottom, bounds.bottom) - Math.max(glyph.top, bounds.top);
+            if (overlapWidth > 2 && overlapHeight > 2) {
+              collisions.push({ kind: 'overlap', selector: selector, overlapWidthPx: roundPx(overlapWidth), overlapHeightPx: roundPx(overlapHeight) });
+            }
+          });
+          if (collisions.length) {
+            primaryLabelCollisions.push({ nodeId: node.getAttribute('data-node-id'), label: label.textContent, collisions: collisions });
+          }
+        });
+      }
+      var nativeLabels = {};
+      if (cardHeader || diagramType === 'waterfall') {
+        if (qualityProfile === 'showcase') nativeLabels.primaryLabelCheckStatus = measuredPrimaryLabels > 0 ? 'checked' : 'unavailable';
+      } else {
+        nativeLabels = (${inspectNativePrimaryLabels})(svg, diagram, qualityProfile === 'showcase', visible);
+        diagramType = nativeLabels.diagramType || diagramType;
+        primaryLabelCollisions = nativeLabels.primaryLabelCollisions || [];
+      }
       var stage = diagram && (diagram.querySelector(':scope > .diagram-stage') || svg);
       var legend = svg && svg.querySelector('[data-legend]');
       var navigationDock = diagram && diagram.querySelector('.diagram-nav');
@@ -1741,7 +2082,24 @@ export class ChromeVisualBrowser {
             : text.hasAttribute('data-boundary-label') ? 'boundary'
               : context && edge ? 'edge' : 'context';
           if (detail === 'context' && !node) return;
-          var sourceFontPx = parseFloat(text.getAttribute('font-size') || '');
+          var sourceFontPx;
+          if (qualityProfile === 'showcase') {
+            var runs = [];
+            (function collectTextRuns(el) {
+              var hasDirectChars = false;
+              for (var child = el.firstChild; child; child = child.nextSibling) {
+                if (child.nodeType === 3 && (child.nodeValue || '').trim().length > 0) hasDirectChars = true;
+                else if (child.nodeType === 1 && child.tagName && child.tagName.toLowerCase() === 'tspan') collectTextRuns(child);
+              }
+              if (hasDirectChars) {
+                var px = parseFloat(getComputedStyle(el).fontSize);
+                if (Number.isFinite(px)) runs.push(px);
+              }
+            })(text);
+            sourceFontPx = runs.length ? Math.min.apply(null, runs) : NaN;
+          } else {
+            sourceFontPx = parseFloat(text.getAttribute('font-size') || '');
+          }
           if (!Number.isFinite(sourceFontPx)) return;
           var projectedFontPx = sourceFontPx * scale;
           var entry = {
@@ -1855,7 +2213,11 @@ export class ChromeVisualBrowser {
         readerLayout: document.documentElement.getAttribute('data-reader-layout') || null,
         readerOverflow: document.documentElement.getAttribute('data-reader-overflow') || null,
         readerFit: svg ? svg.getAttribute('data-reader-fit') : null,
-        diagramType: svg ? svg.getAttribute('data-diagram-type') : null,
+        diagramType: diagramType,
+        qualityProfile: qualityProfile,
+        primaryLabelCollisions: primaryLabelCollisions,
+        primaryLabelCheckStatus: nativeLabels.primaryLabelCheckStatus,
+        workflowGroupCaptionAdvisories: nativeLabels.workflowGroupCaptionAdvisories,
         documentScrollUnclipped: documentScrollUnclipped,
         readerWidth: reader ? reader.getBoundingClientRect().width : 0,
         diagramWidth: diagramWidth,
@@ -1903,11 +2265,14 @@ export class ChromeVisualBrowser {
   }
 
   async finishClose() {
-    this.cdp.failAll(new Error('visual-check finished'));
     try {
-      if (this.child.exitCode === null && this.child.signalCode === null) {
-        const exited = () => this.child.exitCode !== null || this.child.signalCode !== null;
-        const signalAndWait = (signal) => new Promise((resolve, reject) => {
+      const exited = () => this.child.exitCode !== null || this.child.signalCode !== null;
+      if (!exited()) {
+        const waitForExit = () => new Promise((resolve) => {
+          if (exited()) {
+            resolve(true);
+            return;
+          }
           let timer;
           const finish = () => {
             clearTimeout(timer);
@@ -1919,20 +2284,45 @@ export class ChromeVisualBrowser {
             this.child.removeListener('exit', finish);
             resolve(exited());
           }, this.shutdownTimeoutMs);
-          try {
-            this.child.kill(signal);
-          } catch (error) {
-            clearTimeout(timer);
-            this.child.removeListener('exit', finish);
-            reject(error);
-          }
         });
-        if (!await signalAndWait('SIGTERM') && !await signalAndWait('SIGKILL')) {
-          const error = new Error(`Chrome did not exit; retained temporary profile "${this.#profile.path}".`);
-          error.code = 'ARCHIFY_TEMP_CLEANUP';
-          error.directory = this.#profile.path;
-          throw error;
+        const gracefulExit = waitForExit();
+        const closeSent = this.cdp.send('Browser.close', {}, undefined, this.shutdownTimeoutMs)
+          .then(() => true, () => false);
+        const graceful = await Promise.race([
+          gracefulExit,
+          closeSent.then((sent) => (sent ? gracefulExit : exited())),
+        ]);
+        this.cdp.failAll(new Error('visual-check finished'));
+        if (!graceful) {
+          const signalAndWait = (signal) => new Promise((resolve, reject) => {
+            let timer;
+            const finish = () => {
+              clearTimeout(timer);
+              this.child.removeListener('exit', finish);
+              resolve(true);
+            };
+            this.child.once('exit', finish);
+            timer = setTimeout(() => {
+              this.child.removeListener('exit', finish);
+              resolve(exited());
+            }, this.shutdownTimeoutMs);
+            try {
+              this.child.kill(signal);
+            } catch (error) {
+              clearTimeout(timer);
+              this.child.removeListener('exit', finish);
+              reject(error);
+            }
+          });
+          if (!await signalAndWait('SIGTERM') && !await signalAndWait('SIGKILL')) {
+            const error = new Error(`Chrome did not exit; retained temporary profile "${this.#profile.path}".`);
+            error.code = 'ARCHIFY_TEMP_CLEANUP';
+            error.directory = this.#profile.path;
+            throw error;
+          }
         }
+      } else {
+        this.cdp.failAll(new Error('visual-check finished'));
       }
     } finally {
       // `exit` only reports that Chrome's main process is gone. A helper may
@@ -1962,15 +2352,18 @@ function observation({ width, height, theme, metrics }) {
   const minimumProjectedEdgeTextPx = metrics.minimumProjectedEdgeTextPx == null
     ? null
     : Number(metrics.minimumProjectedEdgeTextPx);
-  const readabilityOk = minimumProjectedNodeTextPx == null
+  const projectedReadabilityOk = minimumProjectedNodeTextPx == null
     || minimumProjectedNodeTextPx >= MIN_PROJECTED_NODE_TEXT_PX;
+  const { qualityProfile, primaryLabelCollisions = [] } = metrics;
+  const showcase = qualityProfile === 'showcase';
+  const readabilityOk = projectedReadabilityOk && (!showcase || primaryLabelCollisions.length === 0);
   const readerLayout = metrics.readerLayout || null;
   const readerOverflow = metrics.readerOverflow || null;
   const readerFit = metrics.readerFit || null;
   const verticalScrollAccepted = Boolean(
     overflowY
     && !overflowX
-    && readabilityOk
+    && projectedReadabilityOk
     && Number.isFinite(minimumProjectedNodeTextPx)
     && ((readerLayout === 'adaptive' && readerOverflow === 'authored' && (readerFit === 'intrinsic-height' || readerFit === 'width-first'))
       || (readerFit === 'authored-height' && metrics.diagramType === 'architecture'
@@ -2010,6 +2403,13 @@ function observation({ width, height, theme, metrics }) {
     readerOverflow,
     readerFit,
     ...(readerFit === 'authored-height' ? { diagramType: metrics.diagramType, documentScrollUnclipped: metrics.documentScrollUnclipped === true } : {}),
+    ...(showcase ? {
+      diagramType: metrics.diagramType, qualityProfile, primaryLabelCollisions,
+      primaryLabelCheckStatus: metrics.primaryLabelCheckStatus,
+    } : {}),
+    ...(metrics.workflowGroupCaptionAdvisories?.length ? {
+      workflowGroupCaptionAdvisories: metrics.workflowGroupCaptionAdvisories,
+    } : {}),
     ok: containmentOk,
     readerWidth: Number(metrics.readerWidth) || null,
     diagramWidth: Number(metrics.diagramWidth) || null,
@@ -2172,6 +2572,31 @@ export function verticalBudgetFixes(entry) {
   return fixes;
 }
 
+function primaryLabelFix(type, role, owner) {
+  const id = JSON.stringify(owner);
+  return {
+    'architecture-boundary': 'shorten the boundary caption or adjust boundary membership and spacing to clear the component cards',
+    'workflow-lane': 'shorten the lane caption or adjust lane placement to reserve space above its steps',
+    'workflow-phase': 'shorten the phase caption or broaden its fromCol/toCol range',
+    'workflow-group': 'shorten the group caption or broaden its fromCol/toCol range to fit the group frame and clear its badge',
+    'dataflow-stage': 'shorten the stage caption or adjust the stage span and node placement to make room for its rows',
+    'sequence-segment': 'shorten the segment caption or adjust its range so the title clears the participant cards',
+    'sequence-note': 'shorten the message note or adjust the message row to clear the participant cards',
+    'timeline-lane': 'shorten the lane label or increase layout.width to clear event cards and the lane badge',
+  }[role] || {
+    architecture: `increase the size of component ${id} (or layout.cellW/layout.cellH) or shorten its label, sublabel, or tag to clear other rows and marks`,
+    workflow: `increase the width of step ${id} or shorten its label, sublabel, or tag to clear other rows and marks`,
+    dataflow: `increase the width of node ${id} or shorten its label, sublabel, or tag to clear other rows and marks`,
+    sequence: `set meta.column_fit to "content", widen meta.viewBox, or shorten the label or sublabel of participant ${id} (or move secondary copy into explanation or cards) to clear other rows and marks`,
+    lifecycle: `shorten the label or sublabel of state ${id} (or move secondary copy into explanation or cards) to clear other rows and marks`,
+    tree: `increase layout.nodeW or layout.nodeMaxW, or shorten the label or sublabel of node ${id} to clear its markers`,
+    timeline: `increase layout.width or shorten the title or detail of event ${id} to clear the time and accent`,
+    waterfall: `increase layout.width or shorten the primary name of span ${id} so it clears the timing bar`,
+    erd: `increase width on entity ${id} (or layout.entityW) or shorten its primary label`,
+    class: `increase width on type ${id} (or layout.typeW/layout.typeMaxW) or shorten its primary label`,
+  }[type];
+}
+
 function observationDiagnostics({ artifact, allObservations, readabilityObservations, command }) {
   const diagnostics = [];
   for (const entry of allObservations) {
@@ -2262,8 +2687,41 @@ function observationDiagnostics({ artifact, allObservations, readabilityObservat
       }));
     }
   }
+  for (const entry of allObservations) {
+    for (const { label, role, owner, collisions } of entry.workflowGroupCaptionAdvisories ?? []) {
+      diagnostics.push(failureDiagnostic({
+        code: 'viewer/workflow-group-caption-obscured',
+        severity: 'warning',
+        message: `Workflow group caption ${JSON.stringify(label)} is obscured by a node card painted over it.`,
+        subject: { ...viewportSubject(artifact, entry), diagramType: 'workflow' },
+        evidence: { label, role, owner, collisions },
+        supportedFixes: [
+          `if the group and its steps allow it, shift the group's fromCol/toCol or adjust lane or column placement, deliver the updated source, and rerun ${command}`,
+        ],
+      }));
+    }
+    if (entry.qualityProfile !== 'showcase') continue;
+    for (const { nodeId, label, role = 'node-title', owner = nodeId, collisions } of entry.primaryLabelCollisions) {
+      const edit = primaryLabelFix(entry.diagramType, role, owner);
+      diagnostics.push(failureDiagnostic({
+        code: 'viewer/primary-label-collision',
+        message: `Label ${JSON.stringify(label)} spills outside its bounds or overlaps other rendered content.`,
+        subject: {
+          ...viewportSubject(artifact, entry), diagramType: entry.diagramType,
+          ...(nodeId === undefined ? {} : { nodeId }),
+        },
+        evidence: {
+          label, role, owner, qualityProfile: entry.qualityProfile,
+          collisions: collisions.map(collision => collision.coordinateUnit ? collision : {
+            ...collision, line: 1, coordinateUnit: 'css-px', competitor: collision.selector || 'own-card',
+          }),
+        },
+        supportedFixes: [`${edit}, deliver the updated source, and rerun ${command}`],
+      }));
+    }
+  }
   for (const entry of readabilityObservations) {
-    if (entry.readabilityOk) continue;
+    if (entry.minimumProjectedNodeTextPx == null || entry.minimumProjectedNodeTextPx >= entry.minimumRequiredNodeTextPx) continue;
     diagnostics.push(failureDiagnostic({
       code: 'viewer/projected-text-readability',
       message: `Projected ${entry.minimumProjectedNodeTextDetail || 'node'} text is below the readability floor at ${entry.width}x${entry.height}.`,
@@ -2673,13 +3131,16 @@ async function runBrowserEvidence({
     receipt.containment.viewports = inspectionViewports.map(({ width, height }) => (
       observations.get(screenshotKey(width, height, 'light'))
     ));
-    receipt.readability.viewports = receipt.containment.viewports.map((entry) => ({ ...entry }));
     receipt.viewerChrome.viewports = receipt.containment.viewports.map((entry) => ({ ...entry }));
     receipt.captures.screenshots = outputs.screenshots.map((entry) => ({
       ...observations.get(screenshotKey(entry.width, entry.height, entry.theme)),
       file: path.basename(entry.path),
     }));
     const allObservations = [...observations.values()];
+    const darkFailures = allObservations.filter(entry =>
+      entry.theme === 'dark' && entry.qualityProfile === 'showcase' && !entry.readabilityOk);
+    const readabilityObservations = [...receipt.containment.viewports, ...darkFailures];
+    receipt.readability.viewports = readabilityObservations.map(entry => ({ ...entry }));
     receipt.themeStates.viewports = allObservations.map((entry) => ({
       width: entry.width,
       height: entry.height,
@@ -2694,7 +3155,7 @@ async function runBrowserEvidence({
     receipt.diagnostics = (explainer ? explainerObservationDiagnostics : observationDiagnostics)({
       artifact,
       allObservations,
-      readabilityObservations: receipt.readability.viewports, command,
+      readabilityObservations, command,
     });
     receipt.themeStates.status = themeStatePass ? 'pass' : 'fail';
     receipt.containment.status = containmentPass ? 'pass' : 'fail';

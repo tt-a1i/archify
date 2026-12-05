@@ -197,7 +197,10 @@ link, without scanning for or guessing the sibling name.
 
 If a currently verified owner fails after an older HTML exists, Archify writes
 a new `status: "failed"` sidecar and leaves the journal until recovery is
-complete. An unreadable old HTML does not prevent that marker; its artifact hash
+complete. When delivery rejects an inconsistent checker receipt before publishing,
+it removes its journal after recording failed provenance or verifying that both
+the artifact and provenance paths are still absent.
+An unreadable old HTML does not prevent that marker; its artifact hash
 and byte count may be absent. If the sidecar is locked or otherwise unwritable,
 Archify keeps the prior sidecar rather than deleting evidence, and the journal
 prevents checkers from trusting it. A rejected concurrent, stale, or invalid

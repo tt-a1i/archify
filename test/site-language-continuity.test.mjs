@@ -454,7 +454,8 @@ test('real Chrome preserves language through entry, navigation, selection, refre
     }
     assert.equal(receipt.base, language === 'zh' && page !== 'index.html' ? '../' : './', `${page}: relative export base`);
     assert.equal(receipt.resolvedBase, rootUrl, `${page}: resolved resource base`);
-    assert.deepEqual(receipt.links, ['guide.html', 'gallery.html', 'start.html', 'community.html'].map(target => ({
+    // The built site adds the contributor wall; the checked-in docs/ pages predate it.
+    assert.deepEqual(receipt.links, ['guide.html', 'gallery.html', 'start.html', 'community.html', ...(builtSite ? ['contributors.html'] : [])].map(target => ({
       raw: pageHref(target, language), resolved: new URL(pageHref(target, language), rootUrl).href,
     })), `${page} ${language}: exact resolved navigation routes`);
     assert.equal(receipt.logo, new URL(pageHref('index.html', language) + (page === 'index.html' ? '#' : ''), rootUrl).href, `${page}: localized home link`);
@@ -755,7 +756,7 @@ test('real Chrome preserves language through entry, navigation, selection, refre
         };
       })()`));
     }
-    assert.equal(desktopReceipts[0].linkCount, 5);
+    assert.equal(desktopReceipts[0].linkCount, builtSite ? 6 : 5);
     assert.equal(desktopReceipts[0].communityLabel, '社区包');
     for (const receipt of desktopReceipts.slice(1)) assert.deepEqual(receipt, desktopReceipts[0]);
 

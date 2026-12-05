@@ -9,15 +9,22 @@ import { matcher } from '../core/index.mjs';
 import { PACKAGE_MARKERS, JAVA_BUILD_MARKERS } from '../extract/shared/files.mjs';
 import { createHash } from 'node:crypto';
 
+const PACKAGE_MARKER_SET = new Set(PACKAGE_MARKERS);
+const JAVA_BUILD_MARKER_SET = new Set(JAVA_BUILD_MARKERS);
 
 export function buildModuleGraph(facts, config = {}) {
   const options = { depth: 2, excludeRoles: ['test', 'generated'], groups: {}, packageBoundaries: true, ...(config.modules || {}) };
+  const lang = facts.repository.language;
+  const isTs = lang === 'ts';
+  const countEager = lang !== 'java' && lang !== 'rust' && lang !== 'c' && lang !== 'cpp';
   const excluded = new Set(options.excludeRoles);
   const groupMatchers = Object.entries(options.groups).map(([id, globs]) => [id, matcher(Array.isArray(globs) ? globs : [globs])]);
   // Adapters list only parsed sources in `files`; marker files such as
   // package.json and pyproject.toml arrive separately in `packageMarkers`.
-  const packageDirs = options.packageBoundaries ? collectPackageDirs([...facts.files.map((f) => f.path), ...(facts.packageMarkers || [])]) : [];
-  const java = facts.repository.language === 'java' && options.packageBoundaries && config.modules?.depth === undefined
+  const packageDirs = options.packageBoundaries && options.depth > 0
+    ? collectBoundaryDirs(facts.packageMarkers || [], PACKAGE_MARKER_SET, facts.files) : new Set();
+  packageDirs.delete(''); // A root package never refines directory grouping.
+  const java = lang === 'java' && options.packageBoundaries && config.modules?.depth === undefined
     ? javaModules(facts.files.filter((f) => !excluded.has(f.role) && !groupMatchers.some(([, match]) => match(f.path))).map((f) => f.path), facts.packageMarkers || []) : null;
 
   // The innermost JS/TS source root is a sub-application boundary, even without a
@@ -26,17 +33,17 @@ export function buildModuleGraph(facts, config = {}) {
   // established depth-two behavior. An explicit depth or disabled package
   // boundaries opts into the original directory policy; explicit groups win.
   const tsKeys = new Map();
-  if (facts.repository.language === 'ts' && options.packageBoundaries && config.modules?.depth === undefined) {
+  if (isTs && options.packageBoundaries && config.modules?.depth === undefined) {
     for (const file of facts.files) {
       if (excluded.has(file.role) || groupMatchers.some(([, match]) => match(file.path))) continue;
-      const parts = file.path.split('/').slice(0, -1), source = parts.lastIndexOf('src');
-      if (source > 0) tsKeys.set(file.path, parts.slice(0, source + 2).join('/'));
+      const key = nestedTsSourceKey(file.path);
+      if (key !== undefined) tsKeys.set(file.path, key);
     }
   }
 
-  let goKeys = facts.repository.language === 'go' && options.packageBoundaries && config.modules?.depth === undefined
+  let goKeys = lang === 'go' && options.packageBoundaries && config.modules?.depth === undefined
     ? new Map((facts.languageScope?.packages || []).flatMap(pkg => pkg.files.map(file => [file, pkg.path]))) : null;
-  if (facts.repository.language === 'rust' && options.packageBoundaries && config.modules?.depth === undefined) {
+  if (lang === 'rust' && options.packageBoundaries && config.modules?.depth === undefined) {
     const owners = new Map();
     for (const crate of facts.languageScope?.crates || []) for (const file of crate.files) {
       const keys = owners.get(file) || new Set(); keys.add(`rust:${crate.id}`); owners.set(file, keys);
@@ -45,45 +52,66 @@ export function buildModuleGraph(facts, config = {}) {
   }
   const fileModule = new Map();
   const modules = new Map();
+  const languageKeys = goKeys || java?.keys || tsKeys;
   let excludedFiles = 0;
   for (const file of facts.files) {
     if (excluded.has(file.role)) { excludedFiles += 1; continue; }
-    const key = moduleKey(file.path, groupMatchers, packageDirs, options.depth, goKeys || java?.keys || tsKeys);
-    fileModule.set(file.path, key);
+    const key = moduleKey(file.path, groupMatchers, packageDirs, options.depth, languageKeys);
     // A root-level file is its own module (main.py, config.py): such files
     // are entry points or shared constants with opposite roles, and folding
     // them together manufactures cycles that the code does not have.
-    const label = key.startsWith('file:') ? key.slice(5) : key === '' ? '(root)' : key;
-    if (!modules.has(key)) modules.set(key, { id: moduleId(key), label, path: key.startsWith('file:') ? '' : key, files: [], loc: 0, fanIn: 0, fanOut: 0 });
-    const mod = modules.get(key);
+    let mod = modules.get(key);
+    if (mod === undefined) {
+      const rootFile = key.startsWith('file:');
+      const label = rootFile ? key.slice(5) : key === '' ? '(root)' : key;
+      mod = { label, path: rootFile ? '' : key, files: [], loc: 0, fanIn: 0, fanOut: 0, outEdges: new Map() };
+      modules.set(key, mod);
+    }
     mod.files.push(file.path);
     mod.loc += file.loc;
   }
 
   const ids = uniqueModuleIds([...modules.keys()]);
-  for (const [key, mod] of modules) mod.id = ids.get(key);
+  for (const [key, mod] of modules) {
+    mod.id = ids.get(key);
+    for (const file of mod.files) fileModule.set(file, mod);
+  }
 
-  const edgeMap = new Map();
+  const edgeList = [];
   const incoming = new Map(); // file -> count of cross-module incoming edges (entry selection)
   for (const imp of facts.imports) {
     if (!imp.resolved) continue;
-    const from = fileModule.get(imp.from);
-    const to = fileModule.get(imp.to);
-    if (from === undefined || to === undefined || from === to) continue;
-    const key = `${from}\0${to}`;
-    if (!edgeMap.has(key)) edgeMap.set(key, { from: ids.get(from), to: ids.get(to), weight: 0, kinds: { eager: 0 }, evidence: [] });
-    const edge = edgeMap.get(key);
+    const fromMod = fileModule.get(imp.from);
+    const toMod = fileModule.get(imp.to);
+    if (fromMod === undefined || toMod === undefined || fromMod === toMod) continue;
+    let edge = fromMod.outEdges.get(toMod);
+    if (edge === undefined) {
+      edge = { from: fromMod.id, to: toMod.id, weight: 0, kinds: { eager: 0 }, evidence: [] };
+      fromMod.outEdges.set(toMod, edge);
+      edgeList.push(edge);
+      fromMod.fanOut += 1;
+      toMod.fanIn += 1;
+    }
     edge.weight += 1;
     edge.kinds[imp.kind] = (edge.kinds[imp.kind] || 0) + 1;
     if (imp.lazy) edge.kinds.lazy = (edge.kinds.lazy || 0) + 1;
-    for (const flag of ['typeOnly', 'conditional', 'implicit']) if (imp[flag]) edge.kinds[flag] = (edge.kinds[flag] || 0) + 1;
-    if (!['java', 'rust', 'c', 'cpp'].includes(facts.repository.language) && !imp.lazy && !imp.typeOnly && !imp.conditional && !(facts.repository.language === 'ts' && imp.kind === 'dynamic')) edge.kinds.eager = (edge.kinds.eager || 0) + 1;
-    if (edge.evidence.length < 5) edge.evidence.push({ file: imp.from, line: imp.line, to: imp.to, ...(imp.contexts ? { contexts: imp.contexts } : {}), ...Object.fromEntries(['lazy', 'typeOnly', 'conditional', 'implicit'].filter((flag) => imp[flag]).map((flag) => [flag, true])), ...(facts.repository.language === 'ts' && imp.kind === 'dynamic' ? { deferred: true } : {}) });
+    if (imp.typeOnly) edge.kinds.typeOnly = (edge.kinds.typeOnly || 0) + 1;
+    if (imp.conditional) edge.kinds.conditional = (edge.kinds.conditional || 0) + 1;
+    if (imp.implicit) edge.kinds.implicit = (edge.kinds.implicit || 0) + 1;
+    const deferred = isTs && imp.kind === 'dynamic';
+    if (countEager && !imp.lazy && !imp.typeOnly && !imp.conditional && !deferred) edge.kinds.eager = (edge.kinds.eager || 0) + 1;
+    if (edge.evidence.length < 5) {
+      const evidence = { file: imp.from, line: imp.line, to: imp.to };
+      if (imp.contexts) evidence.contexts = imp.contexts;
+      if (imp.lazy) evidence.lazy = true;
+      if (imp.typeOnly) evidence.typeOnly = true;
+      if (imp.conditional) evidence.conditional = true;
+      if (imp.implicit) evidence.implicit = true;
+      if (deferred) evidence.deferred = true;
+      edge.evidence.push(evidence);
+    }
     incoming.set(imp.to, (incoming.get(imp.to) || 0) + 1);
   }
-
-  const byId = new Map([...modules.values()].map((m) => [m.id, m]));
-  for (const edge of edgeMap.values()) { byId.get(edge.from).fanOut += 1; byId.get(edge.to).fanIn += 1; }
 
   const moduleList = [...modules.values()].map((m) => ({
     id: m.id,
@@ -97,7 +125,7 @@ export function buildModuleGraph(facts, config = {}) {
     entry: pickEntries(m.files, incoming),
   })).sort((a, b) => compareText(a.id, b.id));
 
-  const edges = [...edgeMap.values()]
+  const edges = edgeList
     .map((e) => ({ ...e, kinds: Object.fromEntries(Object.entries(e.kinds).sort()) }))
     .sort((a, b) => compareText(a.from, b.from) || compareText(a.to, b.to));
 
@@ -107,20 +135,42 @@ export function buildModuleGraph(facts, config = {}) {
     grouping: { depth: options.depth, packageBoundaries: options.packageBoundaries, groups: Object.keys(options.groups).sort(), ...(java ? { java: java.strategy } : {}), ...(tsKeys.size ? { typescript: 'nested-source-roots-v2' } : {}) },
     excluded: { roles: [...excluded].sort(), files: excludedFiles },
     modules: moduleList,
-    fileModules: Object.fromEntries([...fileModule].sort(([a], [b]) => compareText(a, b)).map(([file, key]) => [file, ids.get(key)])),
+    fileModules: Object.fromEntries([...fileModule].sort(([a], [b]) => compareText(a, b)).map(([file, mod]) => [file, mod.id])),
     edges,
     unresolved: facts.unresolved,
   };
 }
 
-function collectPackageDirs(paths) {
+function collectBoundaryDirs(paths, markerSet, files) {
   const dirs = new Set();
-  for (const p of paths) {
-    const base = p.slice(p.lastIndexOf('/') + 1);
-    if (PACKAGE_MARKERS.includes(base)) dirs.add(p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
+  for (const p of paths) addBoundaryDir(p, markerSet, dirs);
+  if (files) for (const file of files) addBoundaryDir(file.path, markerSet, dirs);
+  return dirs;
+}
+
+function addBoundaryDir(filePath, markerSet, dirs) {
+  const slash = filePath.lastIndexOf('/');
+  if (markerSet.has(filePath.slice(slash + 1))) dirs.add(filePath.slice(0, Math.max(0, slash)));
+}
+
+function nearestBoundary(dir, boundaries) {
+  if (boundaries.size === 0) return undefined;
+  for (;;) {
+    if (boundaries.has(dir)) return dir;
+    if (dir === '') return undefined;
+    dir = dir.slice(0, Math.max(0, dir.lastIndexOf('/')));
   }
-  // Deeper package dirs first so the most specific boundary wins.
-  return [...dirs].sort((a, b) => b.split('/').length - a.split('/').length || compareText(a, b));
+}
+
+function nestedTsSourceKey(filePath) {
+  const lastSlash = filePath.lastIndexOf('/');
+  if (lastSlash <= 0) return undefined;
+  const dir = filePath.slice(0, lastSlash);
+  if (dir.endsWith('/src')) return dir;
+  const srcPos = dir.lastIndexOf('/src/');
+  if (srcPos === -1) return undefined;
+  const nextSlash = dir.indexOf('/', srcPos + 5);
+  return nextSlash === -1 ? dir : dir.slice(0, nextSlash);
 }
 
 // A Maven/Gradle module is Java's build unit at any depth. A single build
@@ -134,52 +184,68 @@ const SOURCE_ROOT = /^(?:.*\/)?src\/[^/]+\/java(?=\/)/;
 function javaModules(paths, markers) {
   // No analyzed file below the root is left after explicit groups: no Java default applies.
   if (!paths.some((p) => p.includes('/'))) return null;
-  const buildDirs = [...new Set(markers.filter((p) => JAVA_BUILD_MARKERS.includes(p.slice(p.lastIndexOf('/') + 1)))
-    .map((p) => p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : ''))];
-  // Deepest first, so the nearest build file owns a source; the root is last.
-  const depthOf = (d) => d === '' ? 0 : d.split('/').length;
-  buildDirs.sort((a, b) => depthOf(b) - depthOf(a) || compareText(a, b));
+  const buildDirs = collectBoundaryDirs(markers, JAVA_BUILD_MARKER_SET);
   const nested = paths.filter((p) => p.includes('/'));
-  const owner = new Map(nested.map((p) => [p, buildDirs.find((d) => d === '' || p.startsWith(`${d}/`))]));
-  // Files outside every build module keep directory-depth grouping.
-  if (new Set([...owner.values()].filter((dir) => dir !== undefined)).size > 1) return { strategy: 'build-modules', keys: owner };
+  if (buildDirs.size > 1) {
+    const owner = new Map(nested.map((p) => [p, nearestBoundary(p.slice(0, p.lastIndexOf('/')), buildDirs)]));
+    // Files outside every build module keep directory-depth grouping.
+    if (new Set([...owner.values()].filter((dir) => dir !== undefined)).size > 1) return { strategy: 'build-modules', keys: owner };
+  }
   const roots = new Map();
   for (const p of nested) {
     const root = p.match(SOURCE_ROOT)?.[0];
-    if (root !== undefined) roots.set(root, [...(roots.get(root) || []), p]);
+    if (root === undefined) continue;
+    if (!roots.has(root)) roots.set(root, []);
+    roots.get(root).push(p);
   }
   const keys = new Map();
   const split = (base, files) => {
-    const dirs = files.map((p) => p.slice(base ? base.length + 1 : 0, p.lastIndexOf('/')).split('/').filter(Boolean));
+    const offset = base ? base.length + 1 : 0;
+    const dirs = files.map((p) => p.slice(offset, p.lastIndexOf('/')).replace(/^\/+|\/+$|\/(?=\/)/g, ''));
     // Files directly in the base (module-info.java, default-package classes)
     // form its own module and do not narrow the split.
-    const placed = dirs.filter((dir) => dir.length);
-    let shared = placed[0] || [];
-    for (const dir of placed) {
-      const differs = shared.findIndex((segment, i) => segment !== dir[i]);
-      if (differs >= 0) shared = shared.slice(0, differs);
+    let shared;
+    for (const dir of dirs) {
+      if (dir === '') continue;
+      shared ??= dir;
+      while (shared && !(dir.startsWith(shared) && (dir.length === shared.length || dir[shared.length] === '/'))) {
+        shared = shared.slice(0, Math.max(0, shared.lastIndexOf('/')));
+      }
     }
-    files.forEach((p, i) => keys.set(p, [base, ...dirs[i].slice(0, shared.length + 1)].filter(Boolean).join('/')));
+    const firstChild = shared ? shared.length + 1 : 0;
+    files.forEach((p, i) => {
+      const slash = dirs[i].indexOf('/', firstChild);
+      const dir = slash === -1 ? dirs[i] : dirs[i].slice(0, slash);
+      keys.set(p, base && dir ? `${base}/${dir}` : base || dir);
+    });
   };
   if (roots.size) for (const [root, files] of roots) split(root, files);
   else split('', nested);
   return { strategy: 'packages', keys };
 }
 
-function moduleKey(filePath, groupMatchers, packageDirs, depth, javaKeys) {
+function moduleKey(filePath, groupMatchers, packageDirs, depth, languageKeys) {
   for (const [id, match] of groupMatchers) if (match(filePath)) return id;
-  const dir = filePath.includes('/') ? filePath.slice(0, filePath.lastIndexOf('/')) : '';
-  if (javaKeys?.get(filePath) !== undefined) return javaKeys.get(filePath);
+  const languageKey = languageKeys.get(filePath);
+  if (languageKey !== undefined) return languageKey;
+  const dir = filePath.slice(0, Math.max(0, filePath.lastIndexOf('/')));
   if (dir === '') return `file:${filePath}`;
-  const segments = dir.split('/');
-  const byDepth = segments.slice(0, depth).join('/');
   // A package boundary only refines grouping within the depth budget: a package
   // deeper than `depth` folds into its depth-level ancestor like any other dir.
-  for (const pkg of packageDirs) {
-    if (pkg === '') continue; // the root package would swallow everything
-    if ((dir === pkg || dir.startsWith(`${pkg}/`)) && pkg.split('/').length <= depth) return pkg;
+  const byDepth = prefixAtDepth(dir, depth);
+  return nearestBoundary(byDepth, packageDirs) ?? byDepth;
+}
+
+function prefixAtDepth(dir, depth) {
+  if (depth === undefined || depth === Infinity) return dir;
+  const segments = Math.trunc(depth);
+  if (!(segments > 0)) return '';
+  let slash = -1;
+  for (let i = 0; i < segments; i += 1) {
+    slash = dir.indexOf('/', slash + 1);
+    if (slash === -1) return dir;
   }
-  return byDepth;
+  return dir.slice(0, slash);
 }
 
 function moduleId(key) {
@@ -190,14 +256,19 @@ function moduleId(key) {
 }
 
 function uniqueModuleIds(keys) {
+  const bases = new Map();
   const counts = new Map();
-  for (const key of keys) counts.set(moduleId(key), (counts.get(moduleId(key)) || 0) + 1);
+  for (const key of keys) {
+    const base = moduleId(key);
+    bases.set(key, base);
+    counts.set(base, (counts.get(base) || 0) + 1);
+  }
   // Reserve every readable base, including names that look like a suffix we
   // might generate. Existing non-colliding maps keep their current IDs.
   const used = new Set(counts.keys());
   const ids = new Map();
   for (const key of [...keys].sort(compareText)) {
-    const base = moduleId(key);
+    const base = bases.get(key);
     if (counts.get(base) === 1) { ids.set(key, base); continue; }
     const suffix = createHash('sha256').update(key).digest('hex').slice(0, 12);
     let id = `${base}-${suffix}`;
@@ -208,14 +279,16 @@ function uniqueModuleIds(keys) {
 }
 
 function pickEntries(files, incoming) {
-  const score = (f) => {
-    const base = f.slice(f.lastIndexOf('/') + 1).replace(/\.[^.]+$/, '');
-    const named = /^(index|__init__|main|cli|app)$/.test(base) ? 1 : 0;
-    return [(incoming.get(f) || 0), named];
-  };
-  return [...files]
-    .sort((a, b) => { const [ia, na] = score(a); const [ib, nb] = score(b); return ib - ia || nb - na || compareText(a, b); })
-    .slice(0, 3);
+  if (files.length <= 1) return [...files];
+  return files
+    .map((file) => {
+      const base = file.slice(file.lastIndexOf('/') + 1).replace(/\.[^.]+$/, '');
+      const named = /^(index|__init__|main|cli|app)$/.test(base) ? 1 : 0;
+      return { file, imports: incoming.get(file) || 0, named };
+    })
+    .sort((a, b) => b.imports - a.imports || b.named - a.named || compareText(a.file, b.file))
+    .slice(0, 3)
+    .map(({ file }) => file);
 }
 
 function round(value) { return Math.round(value * 1000) / 1000; }

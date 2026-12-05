@@ -1,5 +1,6 @@
 import { softwareNoticesHtml } from '../renderers/shared/software-notices.mjs';
 import { parseRepositoryRemote } from '../renderers/shared/repository-location.mjs';
+import { parse } from '../story/vendor/html-parser.mjs';
 
 const COMPARATOR_VERSION = 1;
 const CANONICAL_VERSION = 1;
@@ -182,16 +183,16 @@ function fieldChanges(before, after, groups) {
 }
 
 const COMPONENT_FIELDS = {
-  semantic: ['type', 'label', 'sublabel', 'tag', 'brand', 'icon'],
+  semantic: ['type', 'label', 'sublabel', 'tag', 'brand', 'icon', 'explanation', 'href', 'drilldowns', 'change', 'emphasis'],
   evidence: ['sources'],
   geometry: ['row', 'col', 'pos', 'size'],
 };
 const CONNECTION_FIELDS = {
   topology: ['from', 'to'],
-  semantic: ['label', 'variant'],
+  semantic: ['label', 'variant', 'change', 'emphasis'],
   geometry: ['fromSide', 'toSide', 'route', 'via', 'labelAt', 'labelDx', 'labelDy', 'labelSegment', 'width'],
 };
-const BOUNDARY_FIELDS = { scope: ['wraps'], geometry: ['pad'] };
+const BOUNDARY_FIELDS = { scope: ['wraps'], geometry: ['pad'], semantic: ['change', 'emphasis'] };
 
 function statusFor(classifications, kind) {
   if (classifications.some((value) => ['topology', 'semantic', 'scope'].includes(value))) return 'changed';
@@ -226,36 +227,28 @@ function summaryFor(changes, shape) {
   return summary;
 }
 
+function presentation({ meta, layout, cards }) {
+  meta = meta ?? {};
+  return {
+    title: meta.title,
+    locale: meta.locale,
+    translations: Object.keys(meta.translations || {}).length ? meta.translations : undefined,
+    subtitle: meta.subtitle,
+    animation: meta.animation,
+    visual_preset: meta.visual_preset,
+    quality_profile: meta.quality_profile,
+    engineering_profile: meta.engineering_profile,
+    parentHref: meta.parentHref,
+    feedback_links: meta.feedback_links,
+    legend: meta.legend,
+    viewBox: meta.viewBox,
+    layout,
+    cards,
+  };
+}
+
 function presentationChanged(base, head) {
-  const basePresentation = {
-    title: base.meta?.title,
-    locale: base.meta?.locale,
-    translations: Object.keys(base.meta?.translations || {}).length ? base.meta.translations : undefined,
-    subtitle: base.meta?.subtitle,
-    animation: base.meta?.animation,
-    visual_preset: base.meta?.visual_preset,
-    quality_profile: base.meta?.quality_profile,
-    engineering_profile: base.meta?.engineering_profile,
-    legend: base.meta?.legend,
-    viewBox: base.meta?.viewBox,
-    layout: base.layout,
-    cards: base.cards,
-  };
-  const headPresentation = {
-    title: head.meta?.title,
-    locale: head.meta?.locale,
-    translations: Object.keys(head.meta?.translations || {}).length ? head.meta.translations : undefined,
-    subtitle: head.meta?.subtitle,
-    animation: head.meta?.animation,
-    visual_preset: head.meta?.visual_preset,
-    quality_profile: head.meta?.quality_profile,
-    engineering_profile: head.meta?.engineering_profile,
-    legend: head.meta?.legend,
-    viewBox: head.meta?.viewBox,
-    layout: head.layout,
-    cards: head.cards,
-  };
-  return !equal(basePresentation, headPresentation);
+  return !equal(presentation(base), presentation(head));
 }
 
 export function compareArchitecture(base, head, evidence = {}) {
@@ -356,7 +349,7 @@ export function compareArchitecture(base, head, evidence = {}) {
 }
 
 function esc(value) {
-  return String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+  return String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;').replaceAll('\r', '&#13;');
 }
 
 const safeJson = (value) => JSON.stringify(value, null, 2).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e').replaceAll('&', '\\u0026');
@@ -463,7 +456,8 @@ function boundaryElements(svg) {
     start: match.index,
     end: match.index + match[0].length,
     markup: match[0],
-    key: `${match[1]}:${match[2]}`,
+    // Native frame attributes can contain literal CRs. Match the escaped Delta key.
+    key: `${match[1]}:${match[2]}`.replaceAll('\r', '&#13;'),
     part,
   }));
   return [
@@ -672,6 +666,8 @@ function reviewPrimaryStates(row) {
   return [row.status];
 }
 
+const rowLabel = (row) => row.headLabel || row.baseLabel || row.head?.label || row.base?.label || row.label || row.id;
+
 function reviewIdentity(row) {
   const attribute = row.kindKey === 'component' ? 'data-node-id' : row.kindKey === 'relationship' ? 'data-edge-id' : 'data-delta-boundary-key';
   return { attribute, value: esc(row.id) };
@@ -761,7 +757,7 @@ export function renderArchitectureDeltaHtml({ receipt, baseSvg, deltaSvg, headSv
     ? `<aside class="provenance-change" data-provenance-changed="true" data-provenance-fields="${esc(provenanceFields)}"><strong>Repository provenance changed</strong><span>${esc(provenanceDescription)}</span></aside>`
     : '';
   const rowHtml = rows.length ? rows.map((row, index) => {
-    const label = row.headLabel || row.baseLabel || row.head?.label || row.base?.label || row.label || row.id;
+    const label = rowLabel(row);
     const targetSignature = expectedReviewTargetSignature(row);
     return `<li data-change-status="${esc(row.status)}"><button class="change-row" type="button" data-change-index="${index}" data-change-key="${esc(row.key)}" data-change-kind="${esc(row.kindKey)}" data-change-id="${esc(row.id)}" data-change-label="${esc(label)}" data-change-status="${esc(row.status)}" data-change-classifications="${esc(row.classifications.join(', '))}" data-change-target-signature="${esc(targetSignature)}"><span class="token">${esc(markerFor(row.status) || '~')}</span><span>${esc(row.kind)}</span><strong>${esc(label)}</strong><code>${esc(row.id)}</code><span>${esc(row.classifications.join(', '))}</span><span>${esc(row.changedFields.join(', ') || 'identity')}</span></button></li>`;
   }).join('\n') : provenanceChanged
@@ -1239,6 +1235,41 @@ html[data-theme="dark"] body{background:#071019!important;background-image:none!
   return html.replace(/[ \t]+$/gm, '');
 }
 
+function readReviewMarkup(html, receipt, failures) {
+  const receiptNodes = [];
+  const rowNodes = [];
+  const pending = [parse(html)];
+  while (pending.length) {
+    const node = pending.pop();
+    if (node.attrs?.some(({ name, value }) => name === 'id' && value === 'archify-compare-receipt')) {
+      receiptNodes.push(node);
+    }
+    if (node.attrs?.some(({ name, value }) => name === 'class' && value.split(/[\t\n\f\r ]+/).includes('change-row'))) {
+      rowNodes.push(node);
+    }
+    const children = node.childNodes || [];
+    for (let index = children.length - 1; index >= 0; index -= 1) pending.push(children[index]);
+  }
+
+  const [embedded] = receiptNodes;
+  if (receiptNodes.length !== 1 || embedded.tagName !== 'script'
+    || !embedded.attrs.some(({ name, value }) => name === 'type' && value === 'application/json')) {
+    failures.push('expected exactly one embedded compare receipt');
+  } else {
+    let parsedReceipt;
+    try {
+      parsedReceipt = JSON.parse(embedded.childNodes.map(node => node.value || '').join(''));
+    } catch { /* Invalid JSON has no receipt. */ }
+    const { artifact, validation, ...compareReceipt } = JSON.parse(JSON.stringify(receipt));
+    const snapshot = ({ bytes, rawSha256, ...properties }) => properties;
+    const projectedReceipt = { ...compareReceipt, base: snapshot(compareReceipt.base), head: snapshot(compareReceipt.head) };
+    if (!equal(parsedReceipt, compareReceipt) && !equal(parsedReceipt, projectedReceipt)) {
+      failures.push('embedded compare receipt does not match the validated receipt');
+    }
+  }
+  return rowNodes;
+}
+
 export function validateArchitectureDeltaHtml(html, receipt) {
   const failures = [];
   const rows = architectureDeltaChangeRows(receipt);
@@ -1268,7 +1299,7 @@ export function validateArchitectureDeltaHtml(html, receipt) {
     failures.push('Before and After must preserve one complete architecture explorer each');
   }
   if (!svgBalanced || svgDepth !== 0 || svgRoots !== 1 || deltaMarkup.slice(0, rootStart).trim() || deltaMarkup.slice(rootEnd).trim()) failures.push('expected exactly one root SVG in the Delta canvas');
-  if ((html.match(/id="archify-compare-receipt"/g) || []).length !== 1) failures.push('expected exactly one embedded compare receipt');
+  const rowNodes = readReviewMarkup(html, receipt, failures);
   const provenanceChanged = receipt.summary?.provenanceChanged === true;
   const provenanceNotices = (html.match(/data-provenance-changed="true"/g) || []).length;
   const provenanceFields = receipt.provenance?.changedFields;
@@ -1285,32 +1316,34 @@ export function validateArchitectureDeltaHtml(html, receipt) {
   }
   if (provenanceChanged && rows.length === 0 && html.includes('No authored architecture changes.')) failures.push('provenance-only delta claims no authored changes');
   if (!html.includes('aria-label="Authored change review"')) failures.push('missing exact-ID change navigator');
-  if ((html.match(/class="change-row"/g) || []).length !== rows.length) failures.push('change navigator row count does not match the receipt');
+  if (rowNodes.length !== rows.length) failures.push('change navigator row count does not match the receipt');
   if (!html.includes('id="export-svg"') || !html.includes('id="share-card"')
     || !html.includes('window.Archify.deltaExport = { canonicalSvg: canonicalDeltaSvg, shareCard')) {
     failures.push('missing canonical Delta SVG or Share Card export contract');
   }
   for (const [index, row] of rows.entries()) {
-    const safeKey = esc(row.key).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const rowMatches = [...html.matchAll(new RegExp(`<button class="change-row"[^>]*data-change-key="${safeKey}"[^>]*>`, 'g'))].map((match) => match[0]);
-    if (rowMatches.length !== 1) failures.push(`expected exactly one change row ${row.key}`);
+    const button = rowNodes[index];
+    const attrs = new Map(button?.attrs.map(({ name, value }) => [name, value]));
+    if (button?.tagName !== 'button' || attrs.get('data-change-index') !== String(index)
+      || attrs.get('data-change-key') !== row.key || attrs.get('data-change-kind') !== row.kindKey
+      || attrs.get('data-change-id') !== row.id || attrs.get('data-change-label') !== rowLabel(row)
+      || attrs.get('data-change-status') !== row.status
+      || attrs.get('data-change-classifications') !== row.classifications.join(', ')) {
+      failures.push(`conflicting change row metadata ${row.key}`);
+    }
     const targets = reviewTargetTags(deltaMarkup, row);
     if (!targets.length) failures.push(`missing Delta identity ${row.key}`);
     if (targets.some(({ tag }) => !/\bdata-delta-state="[^"]+"/.test(tag))) failures.push(`missing Delta target state ${row.key}`);
     const signature = reviewTargetSignature(targets);
     const expectedSignature = expectedReviewTargetSignature(row);
-    const storedSignature = rowMatches[0]?.match(/\bdata-change-target-signature="([^"]*)"/)?.[1];
-    if (!signature || signature !== expectedSignature || storedSignature !== expectedSignature) failures.push(`ambiguous Delta target signature ${row.key}`);
-    if (rowMatches[0]?.match(/\bdata-change-index="([^"]+)"/)?.[1] !== String(index)) failures.push(`incorrect change row order ${row.key}`);
+    if (!signature || signature !== expectedSignature || attrs.get('data-change-target-signature') !== expectedSignature) failures.push(`ambiguous Delta target signature ${row.key}`);
     const primary = primaryReviewTags(deltaMarkup, row);
     const states = primary.map((tag) => tag.match(/\bdata-delta-state="([^"]+)"/)?.[1]).filter(Boolean).sort();
     if (JSON.stringify(states) !== JSON.stringify(reviewPrimaryStates(row).sort())) failures.push(`ambiguous Delta identity ${row.key}`);
     const classifications = row.classifications.join(',');
     if (primary.some((tag) => tag.match(/\bdata-delta-classifications="([^"]*)"/)?.[1] !== classifications)) failures.push(`conflicting Delta classification ${row.key}`);
   }
-  // Before/After embed the complete existing explorer runtime. Validate claims
-  // made by the Delta shell itself, not implementation vocabulary inside an
-  // escaped srcdoc script (for example, "safe scale" in image export code).
+  // The escaped snapshot documents carry their own UI copy.
   const deltaShell = html.replace(/<iframe\b[^>]*><\/iframe>/g, '');
   if (/\b(?:SAFE|LOW RISK|MERGEABLE|NO IMPACT|VERIFIED PR)\b/i.test(deltaShell)) failures.push('contains a forbidden risk or mergeability claim');
   if (/\b(?:NaN|Infinity)\b/.test(html)) failures.push('contains non-finite output');
