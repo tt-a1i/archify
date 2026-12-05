@@ -6,11 +6,10 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import { parse } from 'parse5';
-import { injectUpdateNotice } from '../archify/bin/update-notice.mjs';
 import {checkExplainerHtml,findExplainerMarkup,isExplainerHtml,scanHtml} from '../archify/explainer/check.mjs';
 import {checkRenderOutputHtml} from '../archify/scripts/check-render-output.mjs';
 import {computeExplainerRevision} from '../archify/explainer/revision.mjs';
-import {EXPLAINER_PACKAGED_READER_JS, packPageBundle, unpackPageBundle} from '../archify/explainer/page-bundle.mjs';
+import {packPageBundle, unpackPageBundle} from '../archify/explainer/page-bundle.mjs';
 import {prepareExplainer} from '../archify/explainer/prepare.mjs';
 import {renderExplainer} from '../archify/explainer/render.mjs';
 const hash=text=>createHash('sha256').update(text).digest('hex');
@@ -543,9 +542,6 @@ test('rendered Explainer images must each match their own compact manifest entry
         ids.map(id => ['explainer/' + code, id]));
     }
 
-    // Animated page-image exports expand SVG <use> instances.
-    const withAnimatedSvgExport = page => page.replace('</head>',
-      '<style>@keyframes exportPulse{to{opacity:.9}}main{animation:exportPulse 1s}</style></head>');
     const html = await render(blocks);
     assert.deepEqual(checkExplainerHtml(html).diagnostics, []);
     const duplicateId = html.replace('id="first" data-block-type="image"',
@@ -923,23 +919,12 @@ test('rendered Explainer images must each match their own compact manifest entry
         `<picture><source media="${conditionalMobileVhMedia}" srcset="${urls[0]}"><img ${secondSrc} alt="first swatch"></picture>`);
       expectImageIssues(mobileVhPic, 'asset-content', ['first']);
     }
-    const svgUseByteBudgetHtml = withAnimatedSvgExport(html).replace('</main>',
-      `<svg viewBox="0 0 10 10"><defs><symbol id="big-img-sym"><image href="data:image/png;base64,${'A'.repeat(200_000)}"/></symbol></defs>${'<use href="#big-img-sym"/>'.repeat(90)}</svg></main>`);
-    const svgUseByteReceipt = checkExplainerHtml(svgUseByteBudgetHtml);
-    assert.deepEqual(svgUseByteReceipt.diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
-    assert.match(svgUseByteReceipt.diagnostics[0].message, /16777216 expanded SVG bytes/);
     const eofUnclosedWrongFirstPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<picture><source media="(min-width:0px" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
     expectImageIssues(eofUnclosedWrongFirstPic, 'asset-content', ['first']);
     const eofUnclosedRightFirstPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<picture><source media="(min-width:0px" srcset="${urls[0]}"><source srcset="${urls[1]}"><img ${secondSrc} alt="first swatch"></picture>`);
     assert.deepEqual(checkExplainerHtml(eofUnclosedRightFirstPic).diagnostics, []);
-    const lightStyledOverBudgetHtml = withAnimatedSvgExport(html).replace('</main>',
-      `<svg viewBox="0 0 10 10"><defs><g id="g99">${'<rect width="1" height="1"/>'.repeat(99)}</g></defs>${'<use fill="red" href="#g99"/>'.repeat(501)}</svg></main>`);
-    assert.deepEqual(checkExplainerHtml(lightStyledOverBudgetHtml).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
-    const animatedLightDagHtml = html.replace('</head>', '<style>@keyframes pulse{from{opacity:1}to{opacity:.9}}main{animation:pulse 2s infinite}</style></head>')
-      .replace('</main>', `<svg viewBox="0 0 10 10"><defs>${Array.from({ length: 5 }, (_, i) => `<g id="ldag-${i}">${`<use href="#ldag-${i + 1}"/>`.repeat(5)}</g>`).join('')}<rect id="ldag-5" width="2" height="2"/></defs><use href="#ldag-0"/></svg></main>`);
-    assert.deepEqual(checkExplainerHtml(animatedLightDagHtml).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
     const paramOnlyMimeWrongPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<picture><source type="; charset=UTF-8" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
     expectImageIssues(paramOnlyMimeWrongPic, 'asset-content', ['first']);
@@ -949,20 +934,12 @@ test('rendered Explainer images must each match their own compact manifest entry
     const envResolutionPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<picture><source media="(min-resolution: calc(env(unknown-pixel-density, 10dppx) + 0dppx))" srcset="${urls[0]}"><img ${secondSrc} alt="first swatch"></picture>`);
     expectImageIssues(envResolutionPic, 'asset-content', ['first']);
-    const omittedDef501UseHtml = withAnimatedSvgExport(html).replace('</main>',
-      `<div class="interactive"><svg viewBox="0 0 10 10"><symbol id="omitted-sym99">${'<rect width="1" height="1"/>'.repeat(99)}</symbol></svg></div><svg viewBox="0 0 10 10">${'<use href="#omitted-sym99"/>'.repeat(501)}</svg></main>`);
-    const omittedDefReceipt = checkExplainerHtml(omittedDef501UseHtml);
-    assert.equal(omittedDefReceipt.ok, false);
-    assert.deepEqual(omittedDefReceipt.diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
     const unusedSymRefToolbarGradHtml = html.replace('</main>',
       `<div class="interactive"><svg viewBox="0 0 10 10"><defs><linearGradient id="tb-grad"><stop offset="0%" stop-color="red"/></linearGradient></defs></svg></div><svg viewBox="0 0 10 10"><defs><symbol id="unused-sym"><rect width="4" height="4" fill="url(#tb-grad)"/></symbol></defs><rect width="6" height="6" fill="green"/></svg></main>`);
     assert.deepEqual(checkExplainerHtml(unusedSymRefToolbarGradHtml).diagnostics, []);
     const selfContainedInteractiveSvgHtml = html.replace('</main>',
       `<div class="interactive"><svg viewBox="0 0 10 10"><symbol id="inner-only"><rect width="2" height="2"/></symbol><use href="#inner-only"/></svg></div></main>`);
     assert.deepEqual(checkExplainerHtml(selfContainedInteractiveSvgHtml).diagnostics, []);
-    const spacerOverBudgetHtml = withAnimatedSvgExport(html).replace('<div class="board">',
-      `<div class="board"><div class="board-spacer"><svg viewBox="0 0 10 10"><defs><g id="sp-g100">${'<rect width="1" height="1"/>'.repeat(100)}</g></defs>${'<use href="#sp-g100"/>'.repeat(501)}</svg></div>`);
-    assert.deepEqual(checkExplainerHtml(spacerOverBudgetHtml).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
     for (const fractionalMedia of [
       '(min-width:800px) and (max-width:799.99px)',
       '(800px <= width <= 799.99px)',
@@ -999,60 +976,6 @@ test('rendered Explainer images must each match their own compact manifest entry
         `<picture><source media="${emptyStrictReversedMedia}" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
       assert.deepEqual(checkExplainerHtml(strictEmptyPic).diagnostics, [], `Expected ${emptyStrictReversedMedia} to be unreachable`);
     }
-    const acyclic16LevelsDefs = Array.from({ length: 15 }, (_, i) => `<g id="lv16-${i}"><use href="#lv16-${i + 1}"/></g>`).join('') + '<rect id="lv16-15" width="2" height="2"/>';
-    const acyclic16LevelsHtml = withAnimatedSvgExport(html).replace('</main>', `<svg viewBox="0 0 10 10"><defs>${acyclic16LevelsDefs}</defs><use href="#lv16-0"/></svg></main>`);
-    assert.deepEqual(checkExplainerHtml(acyclic16LevelsHtml).diagnostics, []);
-    const acyclic17LevelsDefs = Array.from({ length: 16 }, (_, i) => `<g id="lv17-${i}"><use href="#lv17-${i + 1}"/></g>`).join('') + '<rect id="lv17-16" width="2" height="2"/>';
-    const acyclic17LevelsHtml = withAnimatedSvgExport(html).replace('</main>', `<svg viewBox="0 0 10 10"><defs>${acyclic17LevelsDefs}</defs><use id="deep-use" href=" #lv17-\t0\n"/></svg></main>`);
-    const acyclic17Receipt = checkExplainerHtml(acyclic17LevelsHtml);
-    assert.equal(acyclic17Receipt.ok, false);
-    assert.deepEqual(acyclic17Receipt.diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
-    assert.equal(acyclic17Receipt.diagnostics[0].subject.id, 'deep-use');
-    assert.match(acyclic17Receipt.diagnostics[0].message, /16 nested <use> levels/);
-    const animationPage = html.replace('</main>', [
-      '<div class="interactive"><i class="only-control"></i></div>',
-      '<div class="panel"><div class="panel-body"><p>Alpha</p></div></div>',
-      '<div class="block block-diagram" id="animation-diagram"><div class="diagram-preview"><svg viewBox="0 0 10 10"><rect data-node-id="alpha" data-node-label="Alpha" width="8" height="8"/></svg></div><span class="diagram-fit-status"></span></div>',
-      `<svg><defs>${acyclic17LevelsDefs}</defs><use href="#lv17-0"/></svg></main>`,
-    ].join(''));
-    const pulseSheet = '<style>@keyframes Pulse{to{opacity:.5}}</style>';
-    const budgetCodes = page => checkExplainerHtml(page).diagnostics.map(d => d.code);
-    for (const [rule, expands] of [
-      ['.absent, .only-control::before, :where(.tools,#toast) {animation:Pulse 1s}', false],
-      ['main:not(main), main:has(> .absent), :is(.absent,.only-control):hover {animation-name:Pulse}', false],
-      ['.absent { @media screen { & > * { animation:Pulse 1s } } }', false],
-      ['main { .only-control {animation-name:Pulse} }', false],
-      ['main {animation-name:pulse}', false],
-      ['#PALETTE.PANEL {animation-name:Pulse}', false],
-      ['html.js[data-theme] main:has(.only-control) {animation-name:Pulse}', true],
-      ['main { @media screen { & > :is(.absent,.panel):not(.tools) { animation:Pulse 1s } } }', true],
-      ['.panel-body > p > span.term[data-node] {animation-name:Pulse}', true],
-      ['.diagram-preview[data-diagram-fit] [data-node-id].reader-highlight {animation-name:Pulse}', true],
-    ]) {
-      const page = animationPage.replace('</head>', `<style>${rule}</style>${pulseSheet}</head>`);
-      assert.deepEqual(budgetCodes(page), expands ? ['explainer/svg-use-budget'] : [], rule);
-    }
-    const quirksAnimation = animationPage.replace(/^<!doctype html>/i, '')
-      .replace('</head>', `${pulseSheet}<style>#PALETTE.PANEL {animation-name:Pulse}</style></head>`);
-    assert.deepEqual(budgetCodes(quirksAnimation), ['explainer/svg-use-budget']);
-    const inlineAnimation = animationPage.replace('<p>Alpha', '<p style="animation-name:Pulse">Alpha');
-    assert.deepEqual(budgetCodes(inlineAnimation), []);
-    assert.deepEqual(budgetCodes(inlineAnimation.replace('</head>', `${pulseSheet}</head>`)), ['explainer/svg-use-budget']);
-    const pureLightUnexpanded501UseHtml = html.replace('</main>', `<svg viewBox="0 0 10 10"><defs><g id="pure-g100">${'<rect width="1" height="1"/>'.repeat(100)}</g>${acyclic17LevelsDefs}</defs>${'<use href="#pure-g100"/>'.repeat(501)}<use href="#lv17-0"/></svg></main>`);
-    assert.deepEqual(checkExplainerHtml(pureLightUnexpanded501UseHtml).diagnostics, []);
-    const pureLightWithUpdateNotice = injectUpdateNotice(pureLightUnexpanded501UseHtml, {
-      installedVersion: '1.0.0',
-      availableVersion: '1.1.0',
-      severity: 'normal',
-    });
-    assert.equal(pureLightWithUpdateNotice.embedded, true);
-    assert.deepEqual(checkExplainerHtml(pureLightWithUpdateNotice.html).diagnostics, []);
-    const svgUseQaAttrByteBudgetHtml = withAnimatedSvgExport(html).replace('</main>',
-      `<svg viewBox="0 0 10 10"><defs><symbol id="qa-sym"><rect width="1" height="1" data-qa-path="${'A'.repeat(200_000)}"/></symbol></defs>${'<use href="#qa-sym"/>'.repeat(90)}</svg></main>`);
-    assert.deepEqual(checkExplainerHtml(svgUseQaAttrByteBudgetHtml).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
-    const svgUseXmlEscapedAmpByteBudgetHtml = withAnimatedSvgExport(html).replace('</main>',
-      `<svg viewBox="0 0 10 10"><defs><symbol id="amp-sym"><rect width="1" height="1" data-note="${'&amp;'.repeat(40_000)}"/></symbol></defs>${'<use href="#amp-sym"/>'.repeat(90)}</svg></main>`);
-    assert.deepEqual(checkExplainerHtml(svgUseXmlEscapedAmpByteBudgetHtml).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
     for (const svgScriptTag of [
       '<svg viewBox="0 0 10 10"><script href="https://example.com/evil.js"></script></svg>',
       '<svg viewBox="0 0 10 10"><script xlink:href="https://example.com/evil.js"></script></svg>',
@@ -1062,8 +985,6 @@ test('rendered Explainer images must each match their own compact manifest entry
       const svgExtCodes = checkExplainerHtml(svgExtRuntimeHtml).diagnostics.map(d => d.code);
       assert.ok(svgExtCodes.includes('explainer/external-runtime'), `Expected external-runtime for ${svgScriptTag}`);
     }
-    const aliasUse1001Html = withAnimatedSvgExport(html).replace('</main>', `<svg viewBox="0 0 10 10"><defs><rect id="leaf-r" width="2" height="2"/><use id="alias-u" href="#leaf-r"/></defs>${'<use href="#alias-u"/>'.repeat(1001)}</svg></main>`);
-    assert.deepEqual(checkExplainerHtml(aliasUse1001Html).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
     const measureAndChain = count => {
       const andMq = Array.from({ length: count }, () => '(min-width: 1px)').join(' and ');
       const docHtml = html.replace(`<img ${firstSrc} alt="first swatch">`,
@@ -1094,14 +1015,6 @@ test('rendered Explainer images must each match their own compact manifest entry
     const invalidColorFnMediaIgnoredPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<picture><source media="(min-width: rgb(0, 0, 0))" srcset="${urls[1]}"><source media="(min-width: calc(rgb(0, 0, 0) + 1px))" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
     assert.deepEqual(checkExplainerHtml(invalidColorFnMediaIgnoredPic).diagnostics, []);
-    const retainedUseTargetOmitsInteractiveChildren = withAnimatedSvgExport(html).replace('</main>',
-      `<svg viewBox="0 0 10 10"><defs><symbol id="ret-sym"><rect width="2" height="2"/><g class="interactive">${'<rect width="1" height="1"/>'.repeat(120)}</g></symbol></defs>${'<use href="#ret-sym"/>'.repeat(501)}</svg></main>`);
-    assert.deepEqual(checkExplainerHtml(retainedUseTargetOmitsInteractiveChildren).diagnostics, []);
-    const recoveredUseTargetWithStylesheet = withAnimatedSvgExport(html).replace('</main>',
-      `<svg viewBox="0 0 10 10"><defs class="interactive"><g id="recovered-style"><foreignObject width="10" height="10"><link rel="stylesheet" disabled href="data:text/css,/*${'a'.repeat(35000)}*/"></foreignObject><rect width="2" height="2"/></g></defs>${'<use href="#recovered-style"/>'.repeat(501)}</svg></main>`);
-    assert.deepEqual(checkExplainerHtml(recoveredUseTargetWithStylesheet).diagnostics, []);
-    const recoveredUseTargetWithActiveStylesheet = recoveredUseTargetWithStylesheet.replace('rel="stylesheet" disabled href=', 'rel="stylesheet" href=');
-    assert.deepEqual(checkExplainerHtml(recoveredUseTargetWithActiveStylesheet).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
     const replacedSelectedContentExternalScript = html.replace('</main>',
       '<select><selectedcontent><script src="https://example.com/evil.js"></script></selectedcontent><option>Safe</option></select></main>');
     assert.ok(checkExplainerHtml(replacedSelectedContentExternalScript).diagnostics.some(d => d.code === 'explainer/external-runtime'));
@@ -1129,20 +1042,6 @@ test('rendered Explainer images must each match their own compact manifest entry
     const lhsMixedCalcRangeReachablePic = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<picture><source media="(calc(50vw + 100px) < width)" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
     expectImageIssues(lhsMixedCalcRangeReachablePic, 'asset-content', ['first']);
-    const measureDeepUseAncestry = (depth, uses) => {
-      const deepSvg = `<svg viewBox="0 0 10 10"><defs><rect id="leaf-anc" width="1" height="1"/></defs>${'<g>'.repeat(depth)}${'<use href="#leaf-anc"/>'.repeat(uses)}${'</g>'.repeat(depth)}</svg>`;
-      const docHtml = withAnimatedSvgExport(html).replace('</main>', `${deepSvg}</main>`);
-      const t0 = performance.now();
-      assert.deepEqual(checkExplainerHtml(docHtml).diagnostics, []);
-      return performance.now() - t0;
-    };
-    const deepAncestryOverCapHtml = withAnimatedSvgExport(html).replace('</main>',
-      `<svg viewBox="0 0 10 10"><defs><g id="leaf-anc-100">${'<rect width="1" height="1"/>'.repeat(100)}</g></defs>${'<g>'.repeat(200)}${'<use href="#leaf-anc-100"/>'.repeat(501)}${'</g>'.repeat(200)}</svg></main>`);
-    assert.deepEqual(checkExplainerHtml(deepAncestryOverCapHtml).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
-    measureDeepUseAncestry(200, 200);
-    const smallAncMs = measureDeepUseAncestry(500, 500);
-    const largeAncMs = measureDeepUseAncestry(2000, 2000);
-    assert.ok(largeAncMs < smallAncMs * 8 + 120, `4× depth and <use> count took ${largeAncMs.toFixed(1)} ms vs ${smallAncMs.toFixed(1)} ms`);
     for (const clampNoneMedia of [
       '(min-width: clamp(none, 600px, 900px))',
       '(max-width: clamp(300px, 600px, none))',
@@ -1173,12 +1072,6 @@ test('rendered Explainer images must each match their own compact manifest entry
     const invalidOrientationIgnoredPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<picture><source media="(orientation: diagonal)" srcset="${urls[1]}"><source media="not (orientation: diagonal)" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
     assert.deepEqual(checkExplainerHtml(invalidOrientationIgnoredPic).diagnostics, []);
-    const selfAncestorUseHtml = withAnimatedSvgExport(html).replace('</main>', '<svg viewBox="0 0 20 20"><g id="self-g"><rect width="4" height="4"/><use x="10" href="#self-g"/></g></svg></main>');
-    assert.deepEqual(checkExplainerHtml(selfAncestorUseHtml).diagnostics, []);
-    const cyclicUseHtml = html.replace('</main>', '<svg viewBox="0 0 10 10"><defs><g id="cyc-0"><use href="#cyc-1"/><rect width="2" height="2"/></g><g id="cyc-1"><use href="#cyc-0"/></g></defs><use href="#cyc-0"/></svg></main>');
-    assert.deepEqual(checkExplainerHtml(cyclicUseHtml).diagnostics, []);
-    const nonSvgHtmlPanelUseHtml = html.replace('</main>', `<div id="html-panel-100">${'<span>x</span>'.repeat(100)}</div><svg viewBox="0 0 10 10">${'<use href="#html-panel-100"/>'.repeat(600)}</svg></main>`);
-    assert.deepEqual(checkExplainerHtml(nonSvgHtmlPanelUseHtml).diagnostics, []);
     for (const calcConstMedia of [
       '(min-width: calc(pi * 1px))',
       '(min-width: calc(e * 10px))',
@@ -1211,23 +1104,6 @@ test('rendered Explainer images must each match their own compact manifest entry
         `<picture><source media="${nonLockingVpMedia}" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
       expectImageIssues(vpUnlockedPic, 'asset-content', ['first']);
     }
-    const twoNested1000Defs = `<g id="tile-1k">${'<rect width="2" height="2"/>'.repeat(1000)}</g><g id="pair-1k"><use href="#tile-1k"/><use href="#tile-1k"/></g>`;
-    const validLightUseHtml = withAnimatedSvgExport(html).replace('</main>', `<svg viewBox="0 0 10 10"><defs>${twoNested1000Defs}</defs><use href="#pair-1k"/></svg></main>`);
-    assert.deepEqual(checkExplainerHtml(validLightUseHtml).diagnostics, []);
-    const dagDefs = Array.from({ length: 5 }, (_, i) => `<g id="dag-${i}">${`<use href="#dag-${i + 1}"/>`.repeat(5)}</g>`).join('') + '<rect id="dag-5" width="2" height="2"/>';
-    const overUseCountHtml = withAnimatedSvgExport(html).replace('</main>', `<svg viewBox="0 0 10 10"><defs>${dagDefs}</defs><use id="bad-dag" href="#dag-0"/></svg></main>`);
-    const overUseReceipt = checkExplainerHtml(overUseCountHtml);
-    assert.equal(overUseReceipt.ok, false);
-    assert.deepEqual(overUseReceipt.diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
-    assert.equal(overUseReceipt.diagnostics[0].subject.id, 'bad-dag');
-    assert.match(overUseReceipt.diagnostics[0].supportedFixes[0], /1,000 nested <use>|50,000 expanded elements/);
-    const overElCountHtml = withAnimatedSvgExport(html).replace('</main>', `<svg viewBox="0 0 10 10"><defs><g id="chunk-1k">${'<rect width="2" height="2"/>'.repeat(1000)}</g></defs>${'<use href="#chunk-1k"/>'.repeat(51)}</svg></main>`);
-    assert.deepEqual(checkExplainerHtml(overElCountHtml).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
-    const unusedDefsDagHtml = withAnimatedSvgExport(html).replace('</main>', `<svg viewBox="0 0 10 10"><defs>${dagDefs}</defs><rect width="2" height="2"/></svg></main>`);
-    assert.deepEqual(checkExplainerHtml(unusedDefsDagHtml).diagnostics, []);
-    const omittedControlDagHtml = withAnimatedSvgExport(html).replace('</main>', `<div data-archify-update-notice><svg viewBox="0 0 10 10"><defs>${dagDefs}</defs><use href="#dag-0"/></svg></div></main>`);
-    assert.deepEqual(checkExplainerHtml(omittedControlDagHtml).diagnostics, []);
-
     const shared = await render([blocks[0], { ...blocks[1], path: blocks[0].path }]);
     assert.deepEqual(checkExplainerHtml(shared).diagnostics, []);
     const inertTemplate = html.replace(firstSrc + ' alt="first swatch">', firstSrc + ' alt="first swatch"><template><img ' + secondSrc + ' alt="inert"></template>');
@@ -1235,50 +1111,13 @@ test('rendered Explainer images must each match their own compact manifest entry
     const noImages = await render([{ id: 'note', type: 'prose', text: 'Palette notes.' }]);
     assert.deepEqual(checkExplainerHtml(noImages).diagnostics, []);
 
-    const lightDag = `<svg viewBox="0 0 10 10"><defs>${dagDefs}</defs><use href="#dag-0"/></svg>`;
-    const unanimatedDagHtml = noImages.replace('</main>', `${lightDag}</main>`);
-    assert.deepEqual(budgetCodes(withAnimatedSvgExport(unanimatedDagHtml)), ['explainer/svg-use-budget']);
-    const frames = '@keyframes pulse{from{opacity:1}to{opacity:.9}}';
-    const animation = 'main{animation:pulse 2s infinite}';
-    for (const [css, expected] of [
-      [`${frames}@supports not (display: block){${animation}}`, []],
-      [`@supports not ((display: block) or (unknown-feature: x)){${frames}}${animation}`, []],
-      [`${frames}@supports (display: block){${animation}}`, ['explainer/svg-use-budget']],
-      [`${frames}@supports not (unknown-feature: x){${animation}}`, ['explainer/svg-use-budget']],
-    ]) {
-      const page = unanimatedDagHtml.replace('</head>', `<style>${css}</style></head>`);
-      assert.deepEqual(budgetCodes(page), expected, css);
-    }
-    const formattedReader = EXPLAINER_PACKAGED_READER_JS.replace(
-      'async function pageImage(', 'async /* export */ function pageImage (\n\n    // Page image format\n    ',
-    );
-    assert.notEqual(formattedReader, EXPLAINER_PACKAGED_READER_JS);
-    const withFormattedReader = page => page.replace(EXPLAINER_PACKAGED_READER_JS, () => formattedReader);
-    const formattedUnanimatedDagHtml = withFormattedReader(unanimatedDagHtml);
-    assert.notEqual(formattedUnanimatedDagHtml, unanimatedDagHtml);
-    assert.deepEqual(checkExplainerHtml(unanimatedDagHtml).diagnostics, []);
-    assert.deepEqual(checkExplainerHtml(formattedUnanimatedDagHtml).diagnostics, []);
-    assert.deepEqual(checkExplainerHtml(withFormattedReader(animatedLightDagHtml)).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
-
-    const withEmbeddedReader = script => fixture()
-      .replace('</main>', `${lightDag}</main>`)
-      .replace('</body>', `<script>${script}</script></body>`);
-    const budgetGuard = "if (depth > /* SVG nesting */ maxUseDepth) throw new Error('Export SVG use limit exceeded');";
-    const budgetPageImage = `async function pageImage (depth) { const maxUseDepth = 16; ${budgetGuard} return new Blob(); }
-      window.ArchifyExplainer = { pageImage };`;
-    assert.deepEqual(checkExplainerHtml(withEmbeddedReader(budgetPageImage)).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
-    const delegatedBudget = `function verifyExportUseBudget(depth) { const maxUseDepth = 16; ${budgetGuard} }
-      window.ArchifyExplainer = { async pageImage() { verifyExportUseBudget(17); return new Blob(); } };`;
-    assert.deepEqual(budgetCodes(withEmbeddedReader(delegatedBudget)), ['explainer/svg-use-budget']);
-    const legacyPageImage = `function unrelated(depth, maxUseDepth) { ${budgetGuard} }
-      function verifyExportUseBudget(root) { return root; }
-      async function pageImage () {
-        /* ${budgetGuard} */
-        const example = ${JSON.stringify(budgetGuard)};
-        return verifyExportUseBudget(document.documentElement).cloneNode(true);
-      }
-      window.ArchifyExplainer = { pageImage };`;
-    assert.deepEqual(checkExplainerHtml(withEmbeddedReader(legacyPageImage)).diagnostics, []);
+    const nestedSvgDefinitions = Array.from({ length: 16 }, (_, i) =>
+      `<g id="glyph-${i}"><use href="#glyph-${i + 1}"/></g>`).join('')
+      + '<rect id="glyph-16" width="2" height="2"/>';
+    const animatedSvgPage = noImages
+      .replace('</head>', '<style>@keyframes pulse{to{opacity:.9}}main{animation:pulse 1s}</style></head>')
+      .replace('</main>', `<svg viewBox="0 0 10 10"><defs>${nestedSvgDefinitions}</defs><use href="#glyph-0"/></svg></main>`);
+    assert.deepEqual(checkExplainerHtml(animatedSvgPage).diagnostics, []);
 
     for (const badTypedMathMedia of [
       '(min-width: abs(1s))',
@@ -1307,19 +1146,6 @@ test('rendered Explainer images must each match their own compact manifest entry
         `<picture><source media="${goodTypedMathMedia}" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
       expectImageIssues(goodMathPic, 'asset-content', ['first']);
     }
-    const defaultStylePragmaAnimHtml = html
-      .replace('</head>', '<meta http-equiv="default-style" content="StaticSet"><style title="StaticSet">body{margin:0}</style><style title="AnimSet">@keyframes p{from{opacity:1}to{opacity:.9}}main{animation:p 1s infinite}</style><meta http-equiv="default-style" content="AnimSet"></head>')
-      .replace('</main>', `<svg viewBox="0 0 10 10"><defs><g id="ds-g100">${'<rect width="1" height="1"/>'.repeat(100)}</g></defs>${'<use href="#ds-g100"/>'.repeat(501)}</svg></main>`);
-    assert.deepEqual(checkExplainerHtml(defaultStylePragmaAnimHtml).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
-    const uncertainLinkTitleAnimHtml = html
-      .replace('</head>', '<link rel="stylesheet" title="StaticSet" href="data:text/css,body%7Bmargin%3A0%7D"><style title="AnimSet">@keyframes p{from{opacity:1}to{opacity:.9}}main{animation:p 1s infinite}</style></head>')
-      .replace('</main>', `<svg viewBox="0 0 10 10"><defs><g id="ul-g100">${'<rect width="1" height="1"/>'.repeat(100)}</g></defs>${'<use href="#ul-g100"/>'.repeat(501)}</svg></main>`);
-    assert.deepEqual(checkExplainerHtml(uncertainLinkTitleAnimHtml).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
-    const sameDocRelUseHtml = withAnimatedSvgExport(html).replace('</main>',
-      `<svg viewBox="0 0 10 10"><defs><g id="sd-g100">${'<rect width="1" height="1"/>'.repeat(100)}</g></defs>${'<use href="page.html#sd-g100"/>'.repeat(501)}</svg></main>`);
-    assert.deepEqual(checkExplainerHtml(sameDocRelUseHtml, { file: '/tmp/page.html' }).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
-    assert.deepEqual(checkExplainerHtml(sameDocRelUseHtml).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
-    assert.deepEqual(checkExplainerHtml(sameDocRelUseHtml, { file: '/tmp/other.html' }).diagnostics, []);
     const sameDocBrokenUseHtml = html.replace('</main>', '<svg viewBox="0 0 10 10"><use href="page.html#missing-glyph"/></svg></main>');
     assert.deepEqual(checkExplainerHtml(sameDocBrokenUseHtml, { file: '/tmp/page.html' }).diagnostics.map(d => d.code), ['explainer/unresolved-reference']);
     assert.deepEqual(checkExplainerHtml(sameDocBrokenUseHtml, { file: '/tmp/other.html' }).diagnostics, []);
@@ -1333,7 +1159,6 @@ test('rendered Explainer images must each match their own compact manifest entry
         `<picture><source media="${fontRelMedia}" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
       expectImageIssues(fontRelPic, 'asset-content', ['first']);
     }
-    assert.deepEqual(checkRenderOutputHtml(sameDocRelUseHtml).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
     const outDoc = {
       schema_version: 1, diagram_type: 'explainer', meta: { id: 'swatches', title: 'Palette samples', output: 'page.html' },
       answer: { summary: 'The two samples document palette colors.' },
@@ -1342,31 +1167,25 @@ test('rendered Explainer images must each match their own compact manifest entry
     const outPrep = await prepareExplainer(JSON.stringify(outDoc), { inputPath: path.join(dir, 'page.json'), output: 'page.html' });
     const htmlWithDeclaredOutput = renderExplainer(outPrep.document, { ...outPrep, preparedBundle: outPrep });
     assert.deepEqual(checkRenderOutputHtml(htmlWithDeclaredOutput).diagnostics, []);
-    const declaredPageOverUseHtml = withAnimatedSvgExport(htmlWithDeclaredOutput).replace('</main>',
-      `<svg viewBox="0 0 10 10"><defs><g id="mo-g100">${'<rect width="1" height="1"/>'.repeat(100)}</g></defs>${'<use href="page.html#mo-g100"/>'.repeat(501)}</svg></main>`);
-    assert.deepEqual(checkRenderOutputHtml(declaredPageOverUseHtml).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
-    const declaredOtherUseHtml = withAnimatedSvgExport(htmlWithDeclaredOutput).replace('</main>',
-      `<svg viewBox="0 0 10 10"><defs><g id="mo-g100">${'<rect width="1" height="1"/>'.repeat(100)}</g></defs>${'<use href="other.html#mo-g100"/>'.repeat(501)}</svg></main>`);
-    assert.deepEqual(checkRenderOutputHtml(declaredOtherUseHtml).diagnostics, []);
+    const declaredPageMissingTargetHtml = htmlWithDeclaredOutput.replace('</main>',
+      '<svg viewBox="0 0 10 10"><use href="page.html#missing"/></svg></main>');
+    assert.deepEqual(checkRenderOutputHtml(declaredPageMissingTargetHtml).diagnostics.map(d => d.code), ['explainer/unresolved-reference']);
+    assert.deepEqual(checkRenderOutputHtml(declaredPageMissingTargetHtml.replace('page.html#missing', 'other.html#missing')).diagnostics, []);
     const encodedOutput = 'page@#%20name.html';
     const encodedOutputPrep = await prepareExplainer(JSON.stringify(outDoc), { inputPath: path.join(dir, 'page.json'), output: encodedOutput });
     const htmlWithEncodedOutput = renderExplainer(encodedOutputPrep.document, { ...encodedOutputPrep, preparedBundle: encodedOutputPrep });
-    const encodedPageOverUseHtml = withAnimatedSvgExport(htmlWithEncodedOutput).replace('</main>',
-      `<svg viewBox="0 0 10 10"><defs><g id="encoded-g100">${'<rect width="1" height="1"/>'.repeat(100)}</g></defs>${'<use href="page@%23%2520name.html#encoded-g100"/>'.repeat(501)}</svg></main>`);
     const encodedPageMissingTargetHtml = htmlWithEncodedOutput.replace('</main>',
       '<svg viewBox="0 0 10 10"><use href="page@%23%2520name.html#missing"/></svg></main>');
     for (const file of ['<stdin>', path.join(dir, encodedOutput)]) {
-      assert.deepEqual(checkRenderOutputHtml(encodedPageOverUseHtml, { file }).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
       assert.deepEqual(checkRenderOutputHtml(encodedPageMissingTargetHtml, { file }).diagnostics.map(d => d.code), ['explainer/unresolved-reference']);
     }
-    const differentEncodedPageUseHtml = encodedPageOverUseHtml.replaceAll('page@%23%2520name.html#encoded-g100', 'page@%23%20name.html#encoded-g100');
+    const differentEncodedPageUseHtml = encodedPageMissingTargetHtml.replace('page@%23%2520name.html#missing', 'page@%23%20name.html#missing');
     assert.deepEqual(checkRenderOutputHtml(differentEncodedPageUseHtml, { file: '<stdin>' }).diagnostics, []);
-    const cspBlockedBaseHtml = withAnimatedSvgExport(html)
+    const cspBlockedBaseHtml = html
       .replace('<head>', '<head><meta http-equiv="Content-Security-Policy" content="base-uri \'none\'"><base href="https://example.com/other/">')
-      .replace('</main>', `<a href="#missing-local">Jump</a><svg viewBox="0 0 10 10"><defs><g id="cb-g100">${'<rect width="1" height="1"/>'.repeat(100)}</g></defs>${'<use href="#cb-g100"/>'.repeat(501)}</svg></main>`);
-    const cspBlockedBaseCodes = checkExplainerHtml(cspBlockedBaseHtml).diagnostics.map(d => d.code);
-    assert.ok(cspBlockedBaseCodes.includes('explainer/unresolved-reference'));
-    assert.ok(cspBlockedBaseCodes.includes('explainer/svg-use-budget'));
+      .replace('</main>', '<a href="#missing-local">Jump</a><svg viewBox="0 0 10 10"><use href="#missing-glyph"/></svg></main>');
+    assert.deepEqual(checkExplainerHtml(cspBlockedBaseHtml).diagnostics.map(d => d.code),
+      ['explainer/unresolved-reference', 'explainer/unresolved-reference']);
     const invalidFirstBaseIgnoresSecondBaseHtml = html
       .replace('<head>', '<head><base href="javascript:void(0)"><base href="https://example.com/other/">')
       .replace('</main>', '<a href="#missing-after-two-bases">Jump</a></main>');
@@ -1378,18 +1197,6 @@ test('rendered Explainer images must each match their own compact manifest entry
     const srcsetFirstCandidateMismatchHtml = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<img ${firstSrc} srcset="${urls[1]} 1x, ${urls[0]} 2x" alt="first swatch">`);
     expectImageIssues(srcsetFirstCandidateMismatchHtml, 'asset-content', ['first']);
-    const namelessAnimShorthandLightUseHtml = html
-      .replace('</head>', '<style>main{animation:1s ease}.chip{animation:250ms 50ms cubic-bezier(0.2,0,0,1) infinite alternate both paused}.explicit-none{animation:none 1s linear}</style></head>')
-      .replace('</main>', `<svg viewBox="0 0 10 10"><defs><g id="na-g100">${'<rect width="1" height="1"/>'.repeat(100)}</g>${acyclic17LevelsDefs}</defs>${'<use href="#na-g100"/>'.repeat(501)}<use href="#lv17-0"/></svg></main>`);
-    assert.deepEqual(checkExplainerHtml(namelessAnimShorthandLightUseHtml).diagnostics, []);
-    const duplicateKeywordNamedAnimLightUseHtml = html
-      .replace('</head>', '<style>@keyframes ease{from{opacity:1}to{opacity:.9}}main{animation:1s ease ease}</style></head>')
-      .replace('</main>', `<svg viewBox="0 0 10 10"><defs>${acyclic17LevelsDefs}</defs><use href="#lv17-0"/></svg></main>`);
-    assert.deepEqual(checkExplainerHtml(duplicateKeywordNamedAnimLightUseHtml).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
-    const stringNamedAnimLightUseHtml = html
-      .replace('</head>', '<style>@keyframes p{from{opacity:1}to{opacity:.9}}main{animation:1s "p"}</style></head>')
-      .replace('</main>', `<svg viewBox="0 0 10 10"><defs>${acyclic17LevelsDefs}</defs><use href="#lv17-0"/></svg></main>`);
-    assert.deepEqual(checkExplainerHtml(stringNamedAnimLightUseHtml).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
     const tamperedReaderWordsMarkupHtml = html.replace(
       /(<script type="application\/json" id="explainer-reader-words">)([\s\S]*?)(<\/script>)/,
       (_, open, body, close) => {
@@ -1411,10 +1218,6 @@ test('rendered Explainer images must each match their own compact manifest entry
       '<svg viewBox="0 0 20 10"><defs><rect id="trail-shape" width="4" height="4"/></defs><image href="data:image/x-icon;base64,AAAA" width="4" height="4"/><use href="#trail-shape " x="6"/></svg></main>',
     );
     assert.deepEqual(checkExplainerHtml(dataSvgIconImageAndTrailingSpaceUseHtml).diagnostics, []);
-    const animNameVarLightUseHtml = html
-      .replace('</head>', '<style>:root{--pulse:p}@keyframes p{from{opacity:1}to{opacity:.9}}main{animation-name:var(--pulse);animation-duration:1s}</style></head>')
-      .replace('</main>', `<svg viewBox="0 0 10 10"><defs>${acyclic17LevelsDefs}</defs><use href="#lv17-0"/></svg></main>`);
-    assert.deepEqual(checkExplainerHtml(animNameVarLightUseHtml).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
     const missingReaderWordsWithPackagedReaderHtml = html.replace(
       /<script type="application\/json" id="explainer-reader-words">[\s\S]*?<\/script>/,
       '',

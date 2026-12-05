@@ -11,9 +11,7 @@ import { parse as parseHtmlDocument } from '../story/vendor/html-parser.mjs';
 import { parseExplainer } from './parse.mjs';
 import { computeExplainerRevision } from './revision.mjs';
 import {
-  EXPLAINER_EXPORT_MAX_USE_BYTES, EXPLAINER_EXPORT_MAX_USE_DEPTH, EXPLAINER_EXPORT_MAX_USE_ELEMENTS,
-  EXPLAINER_EXPORT_MAX_USE_EXPANSIONS, EXPLAINER_EXPORT_OMIT, EXPLAINER_PACKAGED_READER_JS,
-  EXPLAINER_PACKAGED_READER_SHA256,
+  EXPLAINER_EXPORT_OMIT, EXPLAINER_PACKAGED_READER_SHA256,
   EXPLAINER_READER_WORDS, unpackPageBundle,
 } from './page-bundle.mjs';
 
@@ -1686,23 +1684,6 @@ function closeCssMediaAtEof(input) {
   return out;
 }
 
-function isMediaListNeverMatching(rawMedia, ignorePrintOnly = false) {
-  if (rawMedia === undefined || rawMedia === null) return false;
-  const rawCommentMarked = stripCssComments(String(rawMedia), '\x00');
-  const trimmed = trimCssWs(rawCommentMarked.replaceAll('\x00', ' '));
-  if (trimmed.length === 0) return false;
-  const queries = splitMediaQueryList(closeCssMediaAtEof(rawCommentMarked));
-  if (queries.length === 0) return false;
-  return queries.every(rawQ => {
-    const q = rawQ.replaceAll('\x00', ' ');
-    if (ignorePrintOnly && /^(?:only[ \t\n\f\r]+)?print(?=$|[ \t\n\f\r]+and(?=[ \t\n\f\r(]))/i.test(trimCssWs(q))) {
-      return true;
-    }
-    if (!rawQ.includes('\\') && isNeverMatchingMediaQuery(q)) return true;
-    return evaluateMediaQueryClauseTruth(rawQ) === 'never';
-  });
-}
-
 function describePictureSourceCondition(attrs) {
   let alwaysType = true;
   let typeKey = UNCONDITIONAL_SOURCE_KEY;
@@ -2292,12 +2273,8 @@ function cloneSelectedOptionChild(origRoot, anchor, budget) {
       scriptRecord: orig.scriptRecord
         ? { ...orig.scriptRecord, line: anchor.line, index: anchor.index }
         : null,
-      styleCssText: orig.styleCssText,
       children: [],
       contentNodes: orig.contentNodes ? [] : null,
-      hasTextChild: orig.hasTextChild,
-      hasNonWsText: orig.hasNonWsText,
-      directTextBytes: orig.directTextBytes,
       nonElementCount: orig.nonElementCount,
       nonElementBytes: orig.nonElementBytes,
     };
@@ -2433,17 +2410,13 @@ function syncSelectedContent(virtualRoot) {
     const stateBySc = new Map(targets.map(t => [t, {
       authoredChildren: [...t.children],
       authoredContent: t.contentNodes ? [...t.contentNodes] : null,
-      authoredHasText: t.hasTextChild,
       authoredNonElementCount: t.nonElementCount,
       authoredNonElementBytes: t.nonElementBytes,
-      authoredDirectTextBytes: t.directTextBytes,
       dirty: false,
       postChildren: [],
       postContent: t.contentNodes ? [] : null,
-      postHasText: false,
       postNonElementCount: 0,
       postNonElementBytes: 0,
-      postDirectTextBytes: 0,
     }]));
     let eventSeq = 0;
     const events = [];
@@ -2505,10 +2478,8 @@ function syncSelectedContent(virtualRoot) {
           for (const old of st.postChildren) detachedRoots.add(old);
           st.postChildren.length = 0;
           if (st.postContent) st.postContent.length = 0;
-          st.postHasText = false;
           st.postNonElementCount = 0;
           st.postNonElementBytes = 0;
-          st.postDirectTextBytes = 0;
         }
         const after = currentSelection();
         if (after === selectedOption) break;
@@ -2523,15 +2494,11 @@ function syncSelectedContent(virtualRoot) {
         st.postChildren.length = 0;
         if (st.postContent) {
           st.postContent.length = 0;
-          st.postHasText = false;
           st.postNonElementCount = 0;
           st.postNonElementBytes = 0;
-          st.postDirectTextBytes = 0;
-        } else if (st.authoredHasText || st.authoredNonElementCount > 0) {
-          st.postHasText = st.authoredHasText;
+        } else if (st.authoredNonElementCount > 0) {
           st.postNonElementCount = st.authoredNonElementCount;
           st.postNonElementBytes = st.authoredNonElementBytes;
-          st.postDirectTextBytes = st.authoredDirectTextBytes;
           markDirty(ev.sc, st);
         }
       } else if (ev.kind === 'sc-child') {
@@ -2542,10 +2509,6 @@ function syncSelectedContent(virtualRoot) {
         const st = stateBySc.get(ev.sc);
         st.postContent.push(ev.item);
         if (ev.item.nodeType === 'element') st.postChildren.push(ev.item);
-        else if (ev.item.nodeType === 'text') {
-          if (ev.item.raw.length > 0) st.postHasText = true;
-          st.postDirectTextBytes += xmlSerializedTextBytes(ev.item.value);
-        }
         markDirty(ev.sc, st);
       } else if (ev.kind === 'opt') {
         if (isDetachedOption(ev.opt)) continue;
@@ -2563,7 +2526,6 @@ function syncSelectedContent(virtualRoot) {
       const st = stateBySc.get(t);
       const nextChildren = [];
       const nextContent = t.contentNodes ? [] : null;
-      let clonedHasText = false;
       const sel = selectedOption;
       if (sel) {
         if (nextContent && sel.node.contentNodes) {
@@ -2576,7 +2538,6 @@ function syncSelectedContent(virtualRoot) {
               }
               budget.remaining -= 1;
               budget.bytesRemaining -= item.bytes;
-              if (item.nodeType === 'text' && item.raw.length > 0) clonedHasText = true;
               nextContent.push({ ...item, index: t.element.index });
               continue;
             }
@@ -2602,7 +2563,6 @@ function syncSelectedContent(virtualRoot) {
               nextChildren.push(cloned);
             }
           }
-          if (!budget.exhausted && sel.node.hasTextChild) clonedHasText = true;
         }
       }
       for (const child of st.postChildren) nextChildren.push(child);
@@ -2610,18 +2570,11 @@ function syncSelectedContent(virtualRoot) {
         for (const item of st.postContent) nextContent.push(item);
       }
       t.children = nextChildren;
-      if (nextContent) t.contentNodes = nextContent;
-      t.hasTextChild = clonedHasText || st.postHasText;
       if (nextContent) {
-        let tb = 0;
-        for (const item of nextContent) {
-          if (item.nodeType === 'text') tb += xmlSerializedTextBytes(item.value);
-        }
-        t.directTextBytes = tb;
+        t.contentNodes = nextContent;
       } else {
         t.nonElementCount = (sel && !budget.exhausted ? sel.node.nonElementCount : 0) + st.postNonElementCount;
         t.nonElementBytes = (sel && !budget.exhausted ? sel.node.nonElementBytes : 0) + st.postNonElementBytes;
-        t.directTextBytes = (sel && !budget.exhausted ? sel.node.directTextBytes : 0) + st.postDirectTextBytes;
       }
       if (budget.exhausted) break;
     }
@@ -2631,29 +2584,6 @@ function syncSelectedContent(virtualRoot) {
 }
 
 const HTML_RAWTEXT_PARENTS = new Set(['script', 'style', 'xmp', 'iframe', 'noembed', 'noframes', 'plaintext']);
-
-function xmlSerializedAttrValueBytes(value) {
-  const s = String(value ?? '');
-  let b = Buffer.byteLength(s, 'utf8');
-  for (let i = 0; i < s.length; i += 1) {
-    const c = s.charCodeAt(i);
-    if (c === 38 || c === 10 || c === 13) b += 4;
-    else if (c === 34) b += 5;
-    else if (c === 60 || c === 62 || c === 9) b += 3;
-  }
-  return b;
-}
-
-function xmlSerializedTextBytes(value) {
-  const s = String(value ?? '');
-  let b = Buffer.byteLength(s, 'utf8');
-  for (let i = 0; i < s.length; i += 1) {
-    const c = s.charCodeAt(i);
-    if (c === 38) b += 4;
-    else if (c === 60 || c === 62) b += 3;
-  }
-  return b;
-}
 
 function domTextContent(rootNode) {
   const parts = [];
@@ -2738,7 +2668,6 @@ function parseDomView(html, { scriptingEnabled = true, captureSvgMarkup = false,
   const scripts = [];
   let parsedElements = hasSelectedContent ? [] : null;
   let parsedScripts = hasSelectedContent ? [] : null;
-  const styleEntries = [];
   if (scanDetached && detachedSpans) {
     parsedElements ??= [];
     parsedScripts ??= [];
@@ -2770,8 +2699,6 @@ function parseDomView(html, { scriptingEnabled = true, captureSvgMarkup = false,
     element: { tag: '#document', ns: 'html', attrs: {} },
     children: topNodes,
     contentNodes: captureSvgMarkup ? [] : null,
-    hasTextChild: false,
-    directTextBytes: 0,
     nonElementCount: 0,
     nonElementBytes: 0,
   };
@@ -2782,17 +2709,11 @@ function parseDomView(html, { scriptingEnabled = true, captureSvgMarkup = false,
   while (work.length > 0) {
     const [rawNode, parentContainer] = work.pop();
     if (rawNode.nodeName === '#text') {
-      if (rawNode.value.length > 0) {
-        parentContainer.hasTextChild = true;
-        parentContainer.directTextBytes += xmlSerializedTextBytes(rawNode.value);
-        if (/\S/.test(rawNode.value)) parentContainer.hasNonWsText = true;
-      }
       if (parentContainer.contentNodes) {
         const textLoc = rawNode.sourceCodeLocation;
         const raw = serializeDomText(rawNode.value, parentContainer, scriptTexts, scriptingEnabled);
         parentContainer.contentNodes.push({
           nodeType: 'text',
-          value: rawNode.value,
           raw,
           bytes: Buffer.byteLength(raw, 'utf8'),
           index: textLoc?.startOffset ?? -1,
@@ -2846,7 +2767,7 @@ function parseDomView(html, { scriptingEnabled = true, captureSvgMarkup = false,
         const rawOpenTag = `<template shadowrootmode="${mode}"${clonable ? ' shadowrootclonable' : ''}>`;
         const template = {
           nodeType: 'element', element: { ns: 'html', tag, attrs: {} },
-          clonable, rawOpenTag, openTagBytes: rawOpenTag.length, directTextBytes: 0,
+          clonable, rawOpenTag, openTagBytes: rawOpenTag.length,
           children: [], contentNodes: [],
         };
         parentContainer.nativeShadow = template;
@@ -2869,12 +2790,6 @@ function parseDomView(html, { scriptingEnabled = true, captureSvgMarkup = false,
     };
     const emitElement = Boolean(loc || rawNode.attrs.length > 0);
     let scriptRecord = null;
-    const styleCssText = tag === 'style' && (ns === 'html' || ns === 'svg')
-      ? domTextContent(rawNode)
-      : null;
-    if (!hasSelectedContent && styleCssText !== null) {
-      styleEntries.push({ ns, attrs, cssText: styleCssText });
-    }
     if (tag === 'script' && (ns === 'html' || ns === 'svg')) {
       const sliceEnd = loc?.startTag
         ? (loc.endTag
@@ -2945,12 +2860,8 @@ function parseDomView(html, { scriptingEnabled = true, captureSvgMarkup = false,
       closeTagBytes,
       svgIncomplete,
       scriptRecord,
-      styleCssText,
       children: [],
       contentNodes: captureSvgMarkup ? [] : null,
-      hasTextChild: false,
-      hasNonWsText: false,
-      directTextBytes: 0,
       nonElementCount: 0,
       nonElementBytes: 0,
     };
@@ -2974,9 +2885,6 @@ function parseDomView(html, { scriptingEnabled = true, captureSvgMarkup = false,
     for (let i = topNodes.length - 1; i >= 0; i -= 1) collect.push(topNodes[i]);
     while (collect.length > 0) {
       const node = collect.pop();
-      if (node.styleCssText !== null && node.styleCssText !== undefined) {
-        styleEntries.push({ ns: node.element.ns, attrs: node.element.attrs, cssText: node.styleCssText });
-      }
       if (node.emitElement) elements.push(node.element);
       if (node.scriptRecord) scripts.push(node.scriptRecord);
       for (let i = node.children.length - 1; i >= 0; i -= 1) collect.push(node.children[i]);
@@ -2990,7 +2898,6 @@ function parseDomView(html, { scriptingEnabled = true, captureSvgMarkup = false,
     scripts,
     parsedElements,
     parsedScripts,
-    styleEntries,
     topNodes,
     cloneBudgetExhausted,
     cloneLimitElement,
@@ -3078,256 +2985,6 @@ export function scanDomDiagramMarkup(html, { maxSvgBytes = MAX_SERIALIZED_SVG_BY
     svgSerializationExhausted,
     svgSerializationLimitLine,
     svgSerializationLimitBytes: maxSvgBytes,
-  };
-}
-
-// Match only what the static DOM proves. The middle value also represents a
-// reader interaction or browser state; negating an uncertain match stays uncertain.
-const SEL_NO = 0, SEL_MAYBE = 1, SEL_YES = 2;
-
-function selectorParts(source) {
-  const alternatives = [];
-  let parts = [], relation = ' ', start = 0;
-  for (const end of cssTopLevelDelimiters(source, ',>+~ \t\r\n\f')) {
-    if (end > start) {
-      parts.push({ relation, compound: source.slice(start, end) });
-      relation = ' ';
-    }
-    const delimiter = source[end];
-    if (delimiter === ',') { alternatives.push(parts); parts = []; relation = ' '; }
-    else if (!ASCII_WS_RE.test(delimiter)) relation = delimiter;
-    start = end + 1;
-  }
-  if (start < source.length) parts.push({ relation, compound: source.slice(start) });
-  alternatives.push(parts);
-  return alternatives.every(p => p.length) ? alternatives : null;
-}
-
-// An unrecognized token leaves the selector match uncertain.
-function* compoundSelectorTokens(compound) {
-  const token = /([.#]|::?)?((?:[-\w\u0080-\uFFFF]|\\(?:[0-9a-f]{1,6}[ \t\r\n\f]?|.))+)|(\[(?:\\.|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\]"'\\])*\])|([*&])/giy;
-  while (token.lastIndex < compound.length) {
-    const m = token.exec(compound);
-    if (!m || compound[token.lastIndex] === '|') { yield null; return; }
-    const [, prefix, rawName, attribute, special] = m;
-    let argument = null;
-    if (prefix?.startsWith(':') && compound[token.lastIndex] === '(') {
-      const start = ++token.lastIndex;
-      const delimiters = /\\.|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[()]/g;
-      delimiters.lastIndex = start;
-      let level = 1, end;
-      while (level && (end = delimiters.exec(compound))) {
-        if (end[0] === '(') level++;
-        else if (end[0] === ')') level--;
-      }
-      if (level) { yield null; return; }
-      token.lastIndex = delimiters.lastIndex;
-      argument = compound.slice(start, end.index);
-    }
-    yield { prefix, name: rawName && unescapeCssSimple(rawName), attribute, special, argument };
-  }
-}
-
-// reader.js changes these on the live page before pageImage samples animations.
-function readerSelectorState({ tag, attrs }, hasClass, parent) {
-  const classes = [], attributes = [];
-  if (!parent && tag === 'html') { classes.push('js'); attributes.push('data-theme', 'data-style'); }
-  if (tag === 'body') classes.push('dialog-open');
-  if (attrs.id === 'toast') classes.push('visible');
-  if (hasClass('board')) classes.push('measuring', 'measured');
-  if (hasClass('guided')) { classes.push('beside'); attributes.push('style'); }
-  if (hasClass('panel')) attributes.push('style');
-  if (hasClass('diagram-preview')) {
-    classes.push('focusing');
-    attributes.push('style', 'tabindex', 'data-theme', 'data-diagram-fit', 'data-diagram-minimum-text', 'data-diagram-required-width');
-  }
-  if (parent?.inPreview && tag === 'svg') attributes.push('viewBox', 'data-cropped', 'style');
-  if (parent?.inPreview && (tag === 'text' || tag === 'rect')) attributes.push('x');
-  if (parent?.inPreview && tag === 'rect') attributes.push('width');
-  if (parent?.inPreview && Object.hasOwn(attrs, 'data-node-id')) {
-    classes.push('has-source', 'reader-highlight');
-    attributes.push('role', 'tabindex', 'aria-label', 'aria-describedby');
-  }
-  if (parent?.inPreview && Object.hasOwn(attrs, 'data-edge-id')) classes.push('reader-highlight');
-  if (tag === 'li' && parent?.classes.has('steps')) classes.push('walk-current');
-  if (hasClass('term')) classes.push('term-lit');
-  if (Object.hasOwn(attrs, 'data-copy-email')) classes.push('is-copied');
-  if (Object.hasOwn(attrs, 'data-theme-choice')) attributes.push('aria-pressed');
-  if (Object.hasOwn(attrs, 'data-style-choice')) attributes.push('aria-checked');
-  if (hasClass('style-swatch')) attributes.push('data-swatch');
-  if (tag === 'details' || tag === 'dialog') attributes.push('open');
-  if (classes.length) attributes.push('class');
-  return { classes, attributes };
-}
-
-function animationAttributeMatch(entry, expression) {
-  const parsed = expression.match(/^\s*([\w:-]+)\s*(?:(~=|\|=|\^=|\$=|\*=|=)\s*(?:"([^"]*)"|'([^']*)'|([-\w]+))\s*([is])?)?\s*$/i);
-  if (!parsed || expression.includes('\\')) return SEL_MAYBE;
-  const [, rawName, op, double, single, ident, flag] = parsed;
-  const { ns, attrs } = entry.element;
-  const name = ns === 'html' ? toAsciiLower(rawName) : rawName;
-  const present = Object.hasOwn(attrs, name);
-  if (name === 'class' && op === '~=') {
-    const fold = flag?.toLowerCase() === 'i' ? toAsciiLower : s => s;
-    const token = fold(double ?? single ?? ident);
-    if (entry.state.classes.some(cls => fold(cls) === token)) return SEL_MAYBE;
-    return attrs.class?.split(RUN_CSS_WS_RE).some(cls => fold(cls) === token) ? SEL_YES : SEL_NO;
-  }
-  if (entry.state.attributes.includes(name)) return SEL_MAYBE;
-  if (!present) return SEL_NO;
-  if (!op) return SEL_YES;
-  let value = attrs[name], expected = double ?? single ?? ident;
-  const matches = () => {
-    switch (op) {
-      case '=': return value === expected;
-      case '~=': return Boolean(expected) && value.split(RUN_CSS_WS_RE).includes(expected);
-      case '|=': return value === expected || value.startsWith(expected + '-');
-      case '^=': return Boolean(expected) && value.startsWith(expected);
-      case '$=': return Boolean(expected) && value.endsWith(expected);
-      case '*=': return Boolean(expected) && value.includes(expected);
-    }
-  };
-  if (flag?.toLowerCase() !== 'i' && matches()) return SEL_YES;
-  const htmlEnumerated = ns === 'html' && !flag && !/^(?:data-|aria-|id$|class$)/.test(name);
-  if (!htmlEnumerated && flag?.toLowerCase() !== 'i') return SEL_NO;
-  value = toAsciiLower(value);
-  expected = toAsciiLower(expected);
-  return matches() ? (htmlEnumerated ? SEL_MAYBE : SEL_YES) : SEL_NO;
-}
-
-function createAnimationTargetMatcher(view, omitPred) {
-  // Keep omitted nodes for combinators (e.g. main:has(.tools)); only the
-  // subject of the outermost selector has to survive export.
-  const entries = [];
-  const fold = view.quirksMode ? toAsciiLower : s => s;
-  const stack = view.topNodes.map(node => ({ node, parent: -1 })).reverse();
-  const lastChild = new Map();
-  function add(element, parent, exported, synthetic = false) {
-    const index = entries.length;
-    const classes = new Set((element.attrs.class || '').split(RUN_CSS_WS_RE).map(fold));
-    const hasClass = name => classes.has(fold(name));
-    const state = readerSelectorState(element, hasClass, entries[parent]);
-    const prev = lastChild.get(parent) ?? -1;
-    entries.push({ element, parent, prev, exported, synthetic, classes, state });
-    lastChild.set(parent, index);
-    return index;
-  }
-  const termParents = [];
-  let hasDiagramTerms = false;
-  while (stack.length) {
-    const { node, parent } = stack.pop();
-    const { element } = node;
-    const exported = (parent < 0 || entries[parent].exported) && !omitPred?.(node);
-    const i = add(element, parent, exported);
-    const e = entries[i], ancestor = entries[parent];
-    const hasClass = name => e.classes.has(fold(name));
-    e.inPreview = ancestor?.inPreview || hasClass('diagram-preview');
-    e.inPanel = ancestor?.inPanel || hasClass('panel');
-    e.excludesTerms = ancestor?.excludesTerms || /^(?:pre|code|a|button|svg|figcaption|thead)$/.test(element.tag)
-      || ['block-diagram', 'block-chart', 'term', 'diagram-semantics'].some(hasClass);
-    if (ancestor?.inPreview && Object.hasOwn(element.attrs, 'data-node-id') && Object.hasOwn(element.attrs, 'data-node-label')) {
-      const label = element.attrs['data-node-label'].trim();
-      if ((/\p{Script=Han}/u.test(label) ? label.length >= 2 : label.length >= 3) || /^[a-z]{3,}$/.test(element.attrs['data-node-id'])) {
-        hasDiagramTerms = true;
-      }
-    }
-    if (e.inPanel && !e.excludesTerms && node.hasNonWsText) termParents.push(i);
-    for (let j = node.children.length - 1; j >= 0; j--) stack.push({ node: node.children[j], parent: i });
-  }
-  if (hasDiagramTerms) {
-    for (const parent of termParents) {
-      const i = add({ ns: 'html', tag: 'span', attrs: { class: 'term' } }, parent, entries[parent].exported, true);
-      entries[i].state.attributes.push('data-diagram', 'data-node');
-    }
-  }
-  const vector = n => new Uint8Array(entries.length).fill(n);
-  function combine(left, right, operation) {
-    for (let i = 0; i < left.length; i++) left[i] = operation(left[i], right[i]);
-    return left;
-  }
-  // Project a set through one combinator. Reverse projection implements
-  // relative selectors in :has() without searching every subtree separately.
-  function related(input, relation, reverse) {
-    const out = vector(SEL_NO);
-    const sibling = relation === '+' || relation === '~';
-    const transitive = relation === ' ' || relation === '~';
-    for (let j = 0; j < entries.length; j++) {
-      const i = reverse ? entries.length - 1 - j : j;
-      const e = entries[i], to = sibling ? e.prev : e.parent;
-      if (to < 0) continue;
-      const from = reverse ? i : to, dest = reverse ? to : i;
-      const match = Math.max(input[from], transitive ? out[from] : SEL_NO);
-      out[dest] = Math.max(out[dest], entries[from].synthetic ? Math.min(match, SEL_MAYBE) : match);
-    }
-    // Text replacements can insert a term between any two existing children.
-    if (sibling && hasDiagramTerms) {
-      for (const i of termParents) {
-        const synthetic = lastChild.get(i);
-        if (input[synthetic]) {
-          for (let j = entries[synthetic].prev; j >= 0; j = entries[j].prev) out[j] = Math.max(out[j], SEL_MAYBE);
-        }
-        for (let j = entries[synthetic].prev; j >= 0; j = entries[j].prev) {
-          if (input[j]) out[synthetic] = SEL_MAYBE;
-          if (relation === '+' && out[j]) out[j] = SEL_MAYBE;
-        }
-      }
-    }
-    return out;
-  }
-  function selectorList(source, nesting, relative, depth) {
-    if (depth > 32) return vector(SEL_MAYBE);
-    const alternatives = selectorParts(source);
-    if (!alternatives) return vector(SEL_MAYBE);
-    const result = vector(SEL_NO);
-    for (const parts of alternatives) {
-      let match = null;
-      // CSS nesting supplies an implicit ancestor unless an explicit & occurs.
-      if (nesting && !relative && depth === 0 && !parts.some(p => p.compound.includes('&'))) match = nesting;
-      for (let j = 0; j < parts.length; j++) {
-        const k = relative ? parts.length - 1 - j : j;
-        const { relation, compound } = parts[k];
-        const own = compoundMatch(compound, nesting, depth);
-        if (!relative && match) match = related(match, relation, false);
-        match = match ? combine(own, match, Math.min) : own;
-        if (relative) match = related(match, relation, true);
-      }
-      combine(result, match, Math.max);
-    }
-    return result;
-  }
-  function compoundMatch(compound, nesting, depth) {
-    const result = vector(SEL_YES);
-    for (const token of compoundSelectorTokens(compound)) {
-      if (!token) return vector(SEL_MAYBE);
-      const { prefix, name, attribute, special, argument } = token;
-      let test;
-      if (special === '*') continue;
-      if (special === '&') { combine(result, nesting ?? vector(SEL_MAYBE), Math.min); continue; }
-      if (attribute) test = e => animationAttributeMatch(e, attribute.slice(1, -1));
-      else if (prefix === '.') {
-        const key = fold(name);
-        test = e => e.state.classes.some(c => fold(c) === key) ? SEL_MAYBE : e.classes.has(key) ? SEL_YES : SEL_NO;
-      } else if (prefix === '#') test = e => fold(e.element.attrs.id ?? '') === fold(name) ? SEL_YES : SEL_NO;
-      else if (!prefix) test = e => (e.element.ns === 'html' ? toAsciiLower(name) : name) === e.element.tag ? SEL_YES : SEL_NO;
-      else if (argument !== null) {
-        const pseudo = toAsciiLower(name);
-        if (prefix === ':' && ['is', 'where', 'not', 'has', '-webkit-any'].includes(pseudo)) {
-          const inner = selectorList(argument, nesting, pseudo === 'has', depth + 1);
-          if (pseudo === 'not') for (let i = 0; i < inner.length; i++) inner[i] = SEL_YES - inner[i];
-          combine(result, inner, Math.min);
-          continue;
-        }
-        test = () => SEL_MAYBE;
-      } else if (prefix === ':' && toAsciiLower(name) === 'root') test = e => e.parent < 0 ? SEL_YES : SEL_NO;
-      else test = () => SEL_MAYBE; // Includes transient states and generated pseudo-elements.
-      for (let i = 0; i < entries.length; i++) if (result[i]) result[i] = Math.min(result[i], test(entries[i]));
-    }
-    return result;
-  }
-  return selectorChain => {
-    let match = null;
-    for (const selector of selectorChain) match = selectorList(selector, match, false, 0);
-    return entries.some((e, i) => e.exported && (!match || match[i] !== SEL_NO));
   };
 }
 
@@ -3421,308 +3078,6 @@ function resolveStyleSheetSetState(view) {
   return { preferredTitle, uncertain };
 }
 
-function isStylesheetLinkInactive(el, styleSet) {
-  if (!el.attrs.href || trimCssWs(String(el.attrs.href)).length === 0) return true;
-  if (Object.hasOwn(el.attrs, 'disabled')) return true;
-  if (isUnsupportedLinkStyleMime(el.attrs.type)) return true;
-  const { preferredTitle, uncertain } = styleSet;
-  const isAlt = hasRelToken(el.attrs.rel, 'alternate');
-  const title = el.attrs.title || '';
-  if (isAlt) {
-    if (!title) return true;
-    if (!uncertain && preferredTitle !== title) return true;
-  } else if (!uncertain && preferredTitle !== null && title && title !== preferredTitle) {
-    return true;
-  }
-  return isMediaListNeverMatching(el.attrs.media, true);
-}
-
-function isStyleEntryInactive(entry, styleSet) {
-  const attrs = entry.attrs || {};
-  if (isUnsupportedStyleElementType(attrs.type)) return true;
-  const { preferredTitle, uncertain } = styleSet;
-  if (!uncertain && preferredTitle !== null && attrs.title && attrs.title !== preferredTitle) {
-    return true;
-  }
-  return isMediaListNeverMatching(attrs.media, true);
-}
-
-function unescapeCssSimple(input) {
-  if (!input.includes('\\')) return input;
-  return input.replace(/\\(?:([0-9a-fA-F]{1,6})[ \t\n\f\r]?|([^\n\r\f0-9a-fA-F]))/g, (_, hex, ch) => {
-    if (ch !== undefined) return ch;
-    const cp = Number.parseInt(hex, 16);
-    if (!Number.isFinite(cp) || cp === 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) return '\ufffd';
-    return String.fromCodePoint(cp);
-  });
-}
-
-function stripCssQuotedStrings(input) {
-  let out = '';
-  let quote = '';
-  for (let i = 0; i < input.length; i += 1) {
-    const ch = input[i];
-    if (quote) {
-      if (ch === '\\') i += 1;
-      else if (ch === quote) { quote = ''; out += '""'; }
-      continue;
-    }
-    if (ch === '\\') {
-      out += ch;
-      if (i + 1 < input.length) { out += input[i + 1]; i += 1; }
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-      continue;
-    }
-    out += ch;
-  }
-  if (quote) out += '""';
-  return out;
-}
-
-const ANIM_CSS_WIDE_KEYWORDS = new Set(['initial', 'inherit', 'unset', 'revert', 'revert-layer']);
-const ANIM_EASING_KEYWORDS = new Set(['ease', 'linear', 'ease-in', 'ease-out', 'ease-in-out', 'step-start', 'step-end']);
-const ANIM_DIR_KEYWORDS = new Set(['normal', 'reverse', 'alternate', 'alternate-reverse']);
-const ANIM_FILL_KEYWORDS = new Set(['none', 'forwards', 'backwards', 'both']);
-const ANIM_PLAY_KEYWORDS = new Set(['running', 'paused']);
-const ANIM_COMP_KEYWORDS = new Set(['replace', 'add', 'accumulate']);
-
-const CSS_ANIMATION_ESCAPE = String.raw`\\(?:[0-9a-f]{1,6}[ \t\n\f\r]?|[^\n\f\r0-9a-f])`;
-const CSS_ANIMATION_ESCAPE_RE = new RegExp(CSS_ANIMATION_ESCAPE, 'iy');
-const CSS_ANIMATION_IDENT_START = `(?:[a-z_\\u0080-\\uffff]|${CSS_ANIMATION_ESCAPE})`;
-const CSS_ANIMATION_IDENT_CHAR = `(?:[a-z0-9_\\u0080-\\uffff-]|${CSS_ANIMATION_ESCAPE})`;
-const CSS_ANIMATION_IDENT_RE = new RegExp(`(?:--|-?${CSS_ANIMATION_IDENT_START})${CSS_ANIMATION_IDENT_CHAR}*`, 'iy');
-const CSS_ANIMATION_STRING_RE = /^(?:"(?:\\[\s\S]|[^"\\\n\r\f])*"|'(?:\\[\s\S]|[^'\\\n\r\f])*')$/;
-
-function cssAnimationName(raw) {
-  const value = trimCssWs(raw);
-  if (CSS_ANIMATION_STRING_RE.test(value)) {
-    return unescapeCssSimple(value.slice(1, -1).replace(/\\[\n\r\f]/g, ''));
-  }
-  CSS_ANIMATION_IDENT_RE.lastIndex = 0;
-  if (!CSS_ANIMATION_IDENT_RE.test(value) || CSS_ANIMATION_IDENT_RE.lastIndex !== value.length) return null;
-  const name = unescapeCssSimple(value);
-  const lower = toAsciiLower(name);
-  return lower === 'none' || lower === 'default' || ANIM_CSS_WIDE_KEYWORDS.has(lower) ? null : name;
-}
-
-function cssAnimationEscapeEnd(css, offset) {
-  CSS_ANIMATION_ESCAPE_RE.lastIndex = offset;
-  return CSS_ANIMATION_ESCAPE_RE.test(css) ? CSS_ANIMATION_ESCAPE_RE.lastIndex : offset + 2;
-}
-
-function* cssTopLevelDelimiters(css, delimiters) {
-  let quote = '';
-  let parentheses = 0;
-  let brackets = 0;
-  for (let i = 0; i < css.length; i += 1) {
-    const ch = css[i];
-    if (ch === '\\') { i = cssAnimationEscapeEnd(css, i) - 1; continue; }
-    if (quote) {
-      if (ch === quote) quote = '';
-    } else if (ch === '"' || ch === "'") {
-      quote = ch;
-    } else if (ch === '(') {
-      parentheses += 1;
-    } else if (ch === ')' && parentheses > 0) {
-      parentheses -= 1;
-    } else if (ch === '[') {
-      brackets += 1;
-    } else if (ch === ']' && brackets > 0) {
-      brackets -= 1;
-    } else if (parentheses === 0 && brackets === 0 && delimiters.includes(ch)) {
-      yield i;
-    }
-  }
-}
-
-function tokenizeSingleAnimation(rawItem) {
-  const tokens = [];
-  let start = 0;
-  for (const end of cssTopLevelDelimiters(rawItem, ' \t\n\f\r')) {
-    if (start < end) tokens.push(rawItem.slice(start, end));
-    start = end + 1;
-  }
-  if (start < rawItem.length) tokens.push(rawItem.slice(start));
-  return tokens;
-}
-
-function singleAnimationName(rawItem) {
-  const rawTokens = tokenizeSingleAnimation(rawItem);
-  let usedTime = 0;
-  let usedEasing = false;
-  let usedCount = false;
-  let usedDir = false;
-  let usedFill = false;
-  let usedPlay = false;
-  let usedComp = false;
-  let usedTimeline = false;
-  for (const rawTok of rawTokens) {
-    if (CSS_ANIMATION_STRING_RE.test(rawTok)) return cssAnimationName(rawTok);
-    const rawStartsNumeric = /^[+-]?(?:\d|\.\d)/.test(rawTok);
-    const tok = unescapeCssSimple(rawTok).toLowerCase();
-    if (!tok || ANIM_CSS_WIDE_KEYWORDS.has(tok)) continue;
-    if ((rawStartsNumeric && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?m?s$/.test(tok))
-      || (/^(?:calc|min|max|clamp)\(/.test(tok) && /\d(?:e[+-]?\d+)?m?s(?![a-z0-9_-])/.test(tok))) {
-      if (usedTime < 2) { usedTime += 1; continue; }
-      continue;
-    }
-    if (/^(?:cubic-bezier|steps|linear)\(/.test(tok)) {
-      usedEasing = true;
-      continue;
-    }
-    if (ANIM_EASING_KEYWORDS.has(tok) && !usedEasing) {
-      usedEasing = true;
-      continue;
-    }
-    if ((rawStartsNumeric && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/.test(tok))
-      || (/^(?:calc|min|max|clamp)\(/.test(tok) && !/[a-z%]/.test(tok.slice(tok.indexOf('(') + 1)))) {
-      usedCount = true;
-      continue;
-    }
-    if (tok === 'infinite' && !usedCount) {
-      usedCount = true;
-      continue;
-    }
-    if (ANIM_DIR_KEYWORDS.has(tok) && !usedDir) {
-      usedDir = true;
-      continue;
-    }
-    if (ANIM_FILL_KEYWORDS.has(tok) && !usedFill) {
-      usedFill = true;
-      continue;
-    }
-    if (tok === 'none') return null;
-    if (ANIM_PLAY_KEYWORDS.has(tok) && !usedPlay) {
-      usedPlay = true;
-      continue;
-    }
-    if (ANIM_COMP_KEYWORDS.has(tok) && !usedComp) {
-      usedComp = true;
-      continue;
-    }
-    if (/^(?:scroll|view)\(/.test(tok)) {
-      usedTimeline = true;
-      continue;
-    }
-    if (tok === 'auto') {
-      if (usedTime === 0) { usedTime = 1; continue; }
-      if (!usedTimeline) { usedTimeline = true; continue; }
-    }
-    const name = cssAnimationName(rawTok);
-    if (name !== null) return name;
-  }
-  return null;
-}
-
-function cssAnimationDeclarationNames(decl) {
-  const colon = decl.indexOf(':');
-  if (colon < 0) return [];
-  const prop = toAsciiLower(unescapeCssSimple(trimCssWs(decl.slice(0, colon))));
-  const isNameOnly = prop === 'animation-name' || prop === '-webkit-animation-name';
-  if (!isNameOnly && prop !== 'animation' && prop !== '-webkit-animation') return [];
-  let value = decl.slice(colon + 1);
-  for (const bang of cssTopLevelDelimiters(value, '!')) {
-    if (/^\s*important\s*$/i.test(unescapeCssSimple(value.slice(bang + 1)))) {
-      value = value.slice(0, bang);
-      break;
-    }
-  }
-  if (/\b(?:var|env)\s*\(/i.test(unescapeCssSimple(stripCssQuotedStrings(value)))) return [null];
-  return splitMediaQueryList(value).map(isNameOnly ? cssAnimationName : singleAnimationName).filter(name => name !== null);
-}
-
-const ANIMATION_GROUP_RULES = new Set(['media', 'supports', 'layer', 'container', 'scope', 'starting-style', 'document', '-moz-document']);
-const CSS_ANIMATION_AT_RULE_RE = new RegExp(`^@((?:${CSS_ANIMATION_IDENT_CHAR})+)`, 'i');
-
-function cssAnimationAtRule(prelude) {
-  const match = CSS_ANIMATION_AT_RULE_RE.exec(prelude);
-  if (!match) return ['', prelude];
-  return [toAsciiLower(unescapeCssSimple(match[1])), trimCssWs(prelude.slice(match[0].length))];
-}
-
-// Only fold declarations supported by every reader target. Other features can
-// vary by browser and must keep their animations eligible for the SVG budget.
-function supportsConditionTruth(condition, depth = 0) {
-  if (depth > 32 || condition.includes('\\')) return KV_M;
-  if (/^not[ \t\n\f\r]/i.test(condition)) {
-    const operand = trimCssWs(condition.slice(3));
-    if (!operand || readBalancedParenSpan(operand, 0) !== operand.length - 1) return KV_M;
-    return kleeneNot(supportsConditionTruth(operand, depth + 1));
-  }
-  const parts = splitMediaConditionTerms(condition);
-  if (!parts) return KV_M;
-  const disjunction = parts.opKind === 'or';
-  let result = disjunction ? KV_F : KV_T;
-  for (const term of parts.terms) {
-    const inner = trimCssWs(term);
-    const supportedDisplay = /^display[ \t\n\f\r]*:[ \t\n\f\r]*(?:block|inline|inline-block|none|flex|inline-flex|grid|inline-grid|table|list-item)$/i.test(inner);
-    const truth = supportedDisplay ? KV_T : supportsConditionTruth(inner, depth + 1);
-    result = disjunction ? kleeneOr(result, truth) : kleeneAnd(result, truth);
-  }
-  return result;
-}
-
-function scanCssAnimations(rawCss, { onDeclaration, keyframes }, inline = false) {
-  if (!rawCss || (!rawCss.includes('\\') && !/(?:animation|@(?:-webkit-)?keyframes|@import)/i.test(rawCss))) return false;
-  // Comments can separate declaration tokens, but do not add a descendant combinator.
-  const css = stripCssComments(rawCss.replace(/\r\n?/g, '\n').replaceAll('\x00', '\ufffd'), '\x00');
-  const selectors = [];
-  const blocks = [];
-  let start = 0;
-  let skippedBlocks = 0;
-  let customDeclaration = false;
-  const onStatement = (text, mayImport) => {
-    if (customDeclaration) return false;
-    text = text.replaceAll('\x00', ' ');
-    if (!inline && selectors.length === 0) {
-      return mayImport && blocks.length === 0 && cssAnimationAtRule(trimCssWs(text))[0] === 'import';
-    }
-    const names = cssAnimationDeclarationNames(text);
-    return names.length > 0 && onDeclaration(names, selectors);
-  };
-  for (const end of cssTopLevelDelimiters(css, '{};')) {
-    const delimiter = css[end];
-    if (skippedBlocks > 0) {
-      if (delimiter === '{') skippedBlocks += 1;
-      if (delimiter === '}') skippedBlocks -= 1;
-    } else if (delimiter === '{') {
-      const rawPrelude = css.slice(start, end);
-      const prelude = trimCssWs(rawPrelude.replaceAll('\x00', ' '));
-      const [atRule, condition] = cssAnimationAtRule(prelude);
-      const declarationProp = (inline || selectors.length > 0) ? prelude.slice(0, prelude.indexOf(':') + 1) : '';
-      if (customDeclaration || toAsciiLower(unescapeCssSimple(declarationProp)).startsWith('--')) {
-        // Custom property values can contain blocks and continue after them.
-        customDeclaration = true;
-        skippedBlocks = 1;
-      } else if (inline) {
-        skippedBlocks = 1;
-      } else if (atRule === 'keyframes' || atRule === '-webkit-keyframes') {
-        const name = cssAnimationName(condition);
-        if (selectors.length === 0 && name !== null) keyframes.add(name);
-        skippedBlocks = 1;
-      } else if (ANIMATION_GROUP_RULES.has(atRule)
-        && (atRule !== 'media' || !isMediaListNeverMatching(condition, true))
-        && (atRule !== 'supports' || supportsConditionTruth(condition) !== KV_F)) {
-        blocks.push(false);
-      } else if (!prelude || prelude.startsWith('@')) {
-        skippedBlocks = 1;
-      } else {
-        blocks.push(true);
-        selectors.push(trimCssWs(rawPrelude.replaceAll('\x00', '')));
-      }
-    } else {
-      if (onStatement(css.slice(start, end), delimiter === ';')) return true;
-      if (delimiter === '}' && blocks.pop()) selectors.pop();
-      customDeclaration = false;
-    }
-    start = end + 1;
-  }
-  return skippedBlocks === 0 && onStatement(css.slice(start), true);
-}
-
 function isKnownPackagedHelperScript(script) {
   const normHash = hash((script.text || '').replace(/\r\n?/g, '\n'));
   return normHash === EXPLAINER_PACKAGED_READER_SHA256 || normHash === UPDATE_NOTICE_SCRIPT_SHA256;
@@ -3769,9 +3124,6 @@ function isExecutableInlineJsScript(script) {
 
 const READER_ASSIGN_RE = /\bArchifyExplainer\s*(?:=(?!=)|\.\s*pageImage\s*=(?!=)|\[\s*['"`]pageImage['"`]\s*\]\s*=(?!=))|\[\s*['"`]ArchifyExplainer['"`]\s*\]\s*=(?!=)|(?:Object\.(?:assign|definePropert(?:y|ies))|Reflect\.(?:set|defineProperty))\s*\([\s\S]{0,160}?ArchifyExplainer/;
 const JS_REGEX_PRECEDING_KW_RE = /^(?:return|throw|case|delete|void|typeof|yield|await|in|instanceof|new|else|do)$/;
-const JS_COMPOUND_PUNCTUATOR_RE = />>>=|===|!==|>>>|<<=|>>=|\*\*=|&&=|\|\|=|\?\?=|\.\.\.|=>|==|!=|<=|>=|<<|>>|\*\*|&&|\|\||\?\?|\?\.|[-+*/%&|^]=/y;
-const JS_LINE_BREAK_RE = /[\n\r\u2028\u2029]/;
-const JS_OPTIONAL_LINE_BREAK_AFTER = new Set(['{', '[', '(', ',', ';', '=>']);
 
 function unescapeSimpleJsString(raw) {
   if (!raw.includes('\\')) return raw;
@@ -3787,24 +3139,17 @@ function unescapeSimpleJsString(raw) {
   });
 }
 
-function scanJsForReaderCheck(src, formattingOnly = false) {
+function scanJsForReaderCheck(src) {
   let out = '';
   let i = 0;
   const n = src.length;
   let canStartRegex = true;
   const tplBraceStack = [];
-  const tokens = formattingOnly ? [] : null;
-  const recordLineBreak = () => {
-    const previous = tokens[tokens.length - 1];
-    if (previous && previous !== '\n' && !JS_OPTIONAL_LINE_BREAK_AFTER.has(previous)) tokens.push('\n');
-  };
   let braceDepth = 0;
   while (i < n) {
     const start = i;
     const ch = src[i];
-    if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\f' || ch === '\v'
-      || (formattingOnly && JS_LINE_BREAK_RE.test(ch))) {
-      if (formattingOnly && JS_LINE_BREAK_RE.test(ch)) recordLineBreak();
+    if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\f' || ch === '\v') {
       out += ch === '\r' ? '\n' : ch;
       i += 1;
       continue;
@@ -3817,9 +3162,7 @@ function scanJsForReaderCheck(src, formattingOnly = false) {
     }
     if (ch === '/' && src[i + 1] === '*') {
       const end = src.indexOf('*/', i + 2);
-      if (formattingOnly && end === -1) return null;
       i = end === -1 ? n : end + 2;
-      if (formattingOnly && JS_LINE_BREAK_RE.test(src.slice(start, i))) recordLineBreak();
       out += ' ';
       continue;
     }
@@ -3838,7 +3181,6 @@ function scanJsForReaderCheck(src, formattingOnly = false) {
           lit += c;
         }
       }
-      tokens?.push(src.slice(start, i));
       const unesc = lit.length <= 64 ? unescapeSimpleJsString(lit) : '';
       out += (unesc === 'ArchifyExplainer' || unesc === 'pageImage') ? `"${unesc}"` : '""';
       canStartRegex = false;
@@ -3861,7 +3203,6 @@ function scanJsForReaderCheck(src, formattingOnly = false) {
         if (c === '\\' && i + 1 < n) { lit += c + src[i + 1]; i += 2; }
         else { lit += c; i += 1; }
       }
-      tokens?.push(src.slice(start, i));
       if (isStart && closedBacktick) {
         const unesc = lit.length <= 64 ? unescapeSimpleJsString(lit) : '';
         out += (unesc === 'ArchifyExplainer' || unesc === 'pageImage') ? `"${unesc}"` : '""';
@@ -3891,7 +3232,6 @@ function scanJsForReaderCheck(src, formattingOnly = false) {
         else if (c === '/' && !inClass) break;
       }
       while (i < n && /[a-z]/i.test(src[i])) i += 1;
-      tokens?.push(src.slice(start, i));
       out += ' 0 ';
       canStartRegex = false;
       continue;
@@ -3900,17 +3240,13 @@ function scanJsForReaderCheck(src, formattingOnly = false) {
       i += 1;
       while (i < n && /[A-Za-z0-9_$]/.test(src[i])) i += 1;
       const word = src.slice(start, i);
-      tokens?.push(word);
-      const previous = formattingOnly
-        ? (tokens[tokens.length - 2] === '\n' ? tokens[tokens.length - 3] : tokens[tokens.length - 2]) || ''
-        : out.slice(Math.max(0, out.length - 8)).trimEnd();
+      const previous = out.slice(Math.max(0, out.length - 8)).trimEnd();
       out += word;
       canStartRegex = !previous.endsWith('.') && JS_REGEX_PRECEDING_KW_RE.test(word);
       continue;
     }
-    if (/[0-9]/.test(ch) || (formattingOnly && ch === '.' && /[0-9]/.test(src[i + 1] || ''))) {
+    if (/[0-9]/.test(ch)) {
       while (i < n && /[0-9A-Za-z_.]/.test(src[i])) i += 1;
-      tokens?.push(src.slice(start, i));
       out += '0';
       canStartRegex = false;
       continue;
@@ -3923,25 +3259,13 @@ function scanJsForReaderCheck(src, formattingOnly = false) {
     } else if ((ch === '+' && src[i + 1] === '+') || (ch === '-' && src[i + 1] === '-')) {
       out += src[i + 1];
       i += 2;
-      tokens?.push(src.slice(start, i));
       continue;
     } else {
       canStartRegex = true;
     }
-    if (formattingOnly) {
-      JS_COMPOUND_PUNCTUATOR_RE.lastIndex = i;
-      const compound = JS_COMPOUND_PUNCTUATOR_RE.exec(src)?.[0];
-      if (compound) {
-        i += compound.length - 1;
-        out += compound.slice(1);
-      }
-      tokens.push(src.slice(start, i + 1));
-    }
     i += 1;
   }
-  if (!tokens) return out;
-  if (tokens[tokens.length - 1] === '\n') tokens.pop();
-  return JSON.stringify(tokens);
+  return out;
 }
 
 function findFirstLightDescendant(rootNode, pred) {
@@ -4212,45 +3536,6 @@ function scriptMayTamperWithReader(code) {
   return /\bArchifyExplainer\b/.test(withoutDirectRead) || /\bARCHIFY_EXPORT_CONTRACT\s*=(?!=)/.test(withoutDirectRead);
 }
 
-let packagedReaderFormatting;
-
-function matchesPackagedReaderFormatting(text) {
-  // Retain literal contents, token boundaries and line breaks that may change ASI.
-  packagedReaderFormatting ??= scanJsForReaderCheck(EXPLAINER_PACKAGED_READER_JS, true);
-  return scanJsForReaderCheck(text, true) === packagedReaderFormatting;
-}
-
-function endOfJsGroup(code, start, open, close) {
-  let depth = 1;
-  for (let i = start + 1; i < code.length; i += 1) {
-    if (code[i] === open) depth += 1;
-    if (code[i] === close && --depth === 0) return i + 1;
-  }
-  return -1;
-}
-
-function readerFunctionBody(code, declarationPattern) {
-  const declaration = declarationPattern.exec(code);
-  if (!declaration) return '';
-  const firstParam = declaration.index + declaration[0].length;
-  const paramsEnd = code[firstParam] === '(' ? endOfJsGroup(code, firstParam, '(', ')') : firstParam;
-  if (paramsEnd < 0) return '';
-  const bodyStart = /^(?:\s*(?:=>|[\w$]+\s*=>))?\s*\{/.exec(code.slice(paramsEnd));
-  if (!bodyStart) return '';
-  const openingBrace = paramsEnd + bodyStart[0].length - 1;
-  const bodyEnd = endOfJsGroup(code, openingBrace, '{', '}');
-  return bodyEnd < 0 ? '' : code.slice(openingBrace + 1, bodyEnd - 1);
-}
-
-function hasPageImageUseBudget(code) {
-  const pageImage = readerFunctionBody(code, /\b(?:(?:async|function)\s+pageImage\b|pageImage\s*[:=]\s*(?:async\s*)?(?:function\b)?)\s*/);
-  const throwsOnUseLimit = />=?\s*(?:maxUseDepth|maxExpandedUseNodes|maxTotalUseExpandedEls|maxTotalUseExpandedBytes)\b[^;{}]{0,128}\)\s*(?:\{\s*)?throw\s+new\s+Error\s*\(/;
-  if (throwsOnUseLimit.test(pageImage)) return true;
-  if (!/\bverifyExportUseBudget\s*\(/.test(pageImage)) return false;
-  const preflight = readerFunctionBody(code, /\b(?:function\s+verifyExportUseBudget\b|verifyExportUseBudget\s*=\s*(?:function\b)?)\s*/);
-  return throwsOnUseLimit.test(preflight);
-}
-
 function inspectEmbeddedReaderCapabilities(allScripts, primaryView = null, liveScripts = allScripts, hasExternalRuntime = false) {
   const executable = allScripts.filter(isExecutableInlineJsScript);
   const codeCache = new Map();
@@ -4278,8 +3563,6 @@ function inspectEmbeddedReaderCapabilities(allScripts, primaryView = null, liveS
       hasEmbeddedPageImage: false,
       skipsDisabledStyles: false,
       scopesDirectBoardSpacer: false,
-      checksSvgUseBudget: false,
-      formattedPackagedReader: null,
     };
   }
   const candidateSet = new Set(candidates);
@@ -4289,13 +3572,8 @@ function inspectEmbeddedReaderCapabilities(allScripts, primaryView = null, liveS
   const normalizedCandidateText = (candidates[0].text || '').replace(/\r\n?/g, '\n');
   const exactPackagedReader = candidates.length === 1
     && hash(normalizedCandidateText) === EXPLAINER_PACKAGED_READER_SHA256;
-  // A formatted reader can explain the lack of script-driven SVG expansion.
-  const formattedPackagedReader = !exactPackagedReader && candidates.length === 1
-    && /^\s*const\s+ARCHIFY_EXPORT_CONTRACT\s*=/.test(codeOf(candidates[0]))
-    && matchesPackagedReaderFormatting(normalizedCandidateText) ? candidates[0] : null;
-  const isPackagedReader = exactPackagedReader || formattedPackagedReader !== null;
-  const canInitialize = isPackagedReader && (!primaryView || canInitializePackagedReader(primaryView, candidates[0], liveScripts));
-  const verifiedPackagedReader = exactPackagedReader && canInitialize && !hasExternalRuntime && !hasTamperingScript;
+  const verifiedPackagedReader = exactPackagedReader && !hasExternalRuntime && !hasTamperingScript
+    && (!primaryView || canInitializePackagedReader(primaryView, candidates[0], liveScripts));
   let allScopeSpacer = verifiedPackagedReader;
   if (!verifiedPackagedReader && !hasExternalRuntime && !hasTamperingScript) {
     allScopeSpacer = candidates.every(script => {
@@ -4307,8 +3585,6 @@ function inspectEmbeddedReaderCapabilities(allScripts, primaryView = null, liveS
     hasEmbeddedPageImage: true,
     skipsDisabledStyles: verifiedPackagedReader,
     scopesDirectBoardSpacer: allScopeSpacer,
-    checksSvgUseBudget: isPackagedReader ? canInitialize : candidates.some(script => hasPageImageUseBudget(codeOf(script))),
-    formattedPackagedReader,
   };
 }
 
@@ -4649,253 +3925,6 @@ function extractSameDocSvgFragment(rawHref, docCtx) {
   return null;
 }
 
-function checkSvgUseExportBudget(view, { skipNodePred, skipAlways }, docCtx) {
-  const tin = new WeakMap();
-  const tout = new WeakMap();
-  let eulerClock = 0;
-  const eulerStack = [];
-  for (let i = view.topNodes.length - 1; i >= 0; i -= 1) eulerStack.push([view.topNodes[i], false]);
-  while (eulerStack.length > 0) {
-    const [node, visited] = eulerStack.pop();
-    if (visited) {
-      tout.set(node, eulerClock);
-      continue;
-    }
-    tin.set(node, ++eulerClock);
-    eulerStack.push([node, true]);
-    for (let i = node.children.length - 1; i >= 0; i -= 1) eulerStack.push([node.children[i], false]);
-  }
-  const isAncestorOrSelf = (anc, desc) => {
-    const aIn = tin.get(anc);
-    const dIn = tin.get(desc);
-    return aIn !== undefined && dIn !== undefined && aIn <= dIn && dIn <= tout.get(anc);
-  };
-  const targetsById = new Map();
-  const targetScan = [];
-  for (let i = view.topNodes.length - 1; i >= 0; i -= 1) targetScan.push(view.topNodes[i]);
-  while (targetScan.length > 0) {
-    const cur = targetScan.pop();
-    if (skipNodePred?.(cur) || cur.element.tag === 'script') continue;
-    const id = cur.element.attrs.id;
-    if (id && !targetsById.has(id)) targetsById.set(id, cur);
-    for (let i = cur.children.length - 1; i >= 0; i -= 1) targetScan.push(cur.children[i]);
-  }
-  const recoveredTargets = new Set();
-  const omittedScan = [];
-  for (let i = view.topNodes.length - 1; i >= 0; i -= 1) omittedScan.push([view.topNodes[i], false]);
-  while (omittedScan.length > 0) {
-    const [cur, inOm] = omittedScan.pop();
-    if (skipAlways(cur)) continue;
-    const nextOm = inOm || Boolean(skipNodePred?.(cur));
-    if (nextOm && cur.element.ns === 'svg' && cur.element.attrs.id && !targetsById.has(cur.element.attrs.id)) {
-      targetsById.set(cur.element.attrs.id, cur);
-      recoveredTargets.add(cur);
-    }
-    for (let i = cur.children.length - 1; i >= 0; i -= 1) omittedScan.push([cur.children[i], nextOm]);
-  }
-
-  const skipInTarget = (cur, isRecovered) => skipAlways(cur) || (!isRecovered && skipNodePred(cur));
-
-  const useTagAttrsBytes = cur => {
-    const { tag, attrs } = cur.element;
-    let b = Buffer.byteLength(tag, 'utf8') * 2 + 27;
-    if (tag === 'style') return b;
-    for (const [k, v] of Object.entries(attrs)) {
-      b += 4 + Buffer.byteLength(k, 'utf8') + xmlSerializedAttrValueBytes(v);
-    }
-    return b;
-  };
-
-  const subtreeSummaries = new Map();
-  const getSubtreeSummary = rootNode => {
-    let summary = subtreeSummaries.get(rootNode);
-    if (!summary) {
-      const isRecovered = recoveredTargets.has(rootNode);
-      let elCount = 0;
-      let byteCount = 0;
-      let hasUse = false;
-      const stack = [[rootNode, false]];
-      while (stack.length > 0) {
-        const [cur, inLocalDefs] = stack.pop();
-        if (cur !== rootNode && skipInTarget(cur, isRecovered)) continue;
-        elCount += 1;
-        byteCount += useTagAttrsBytes(cur);
-        const { ns, tag } = cur.element;
-        if (tag === 'style') continue;
-        const nextDefs = inLocalDefs || (cur !== rootNode && ns === 'svg' && (tag === 'defs' || tag === 'symbol'));
-        if (!nextDefs && ns === 'svg' && tag === 'use') { hasUse = true; continue; }
-        if (ns === 'html' && tag === 'template') continue;
-        byteCount += cur.directTextBytes || 0;
-        for (let i = cur.children.length - 1; i >= 0; i -= 1) stack.push([cur.children[i], nextDefs]);
-      }
-      summary = { elCount, byteCount, hasUse };
-      subtreeSummaries.set(rootNode, summary);
-    }
-    return summary;
-  };
-
-  const resolvedDocCtx = docCtx ?? resolveViewDocUrls(view, '<html>');
-  const candidateDocContexts = [resolvedDocCtx];
-  if (!resolvedDocCtx.hasExplicitDoc) {
-    const seenCandDocs = new Set([resolvedDocCtx.docUrlNoHash]);
-    for (const e of view.elements) {
-      if (e.ns !== 'svg' || e.tag !== 'use') continue;
-      const rawAttrHref = Object.hasOwn(e.attrs, 'href') ? e.attrs.href : (e.attrs['xlink:href'] || '');
-      const cleaned = String(rawAttrHref ?? '').replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '').replace(/[\t\n\r]/g, '');
-      if (!cleaned || cleaned.startsWith('#') || !cleaned.includes('#') || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(cleaned) || cleaned.startsWith('//')) {
-        continue;
-      }
-      try {
-        const resolved = new URL(cleaned, resolvedDocCtx.baseUrl).href;
-        const hashIdx = resolved.indexOf('#');
-        if (hashIdx > 0) {
-          const candNoHash = resolved.slice(0, hashIdx);
-          if (!seenCandDocs.has(candNoHash) && seenCandDocs.size < 16) {
-            seenCandDocs.add(candNoHash);
-            candidateDocContexts.push({
-              ...resolvedDocCtx,
-              docUrlNoHash: candNoHash,
-              baseUrl: resolvedDocCtx.hasExplicitBase ? resolvedDocCtx.baseUrl : candNoHash,
-            });
-          }
-        }
-      } catch {}
-    }
-  }
-
-  const runBudgetForContext = activeDocCtx => {
-    let expandedUseNodes = 0;
-    let totalUseExpandedEls = 0;
-    let totalUseExpandedBytes = 0;
-
-    const simulateExpand = (useNode, seenTargets) => {
-      if (totalUseExpandedEls > EXPLAINER_EXPORT_MAX_USE_ELEMENTS) return { exceeded: 'element-count', expanded: false };
-      if (totalUseExpandedBytes > EXPLAINER_EXPORT_MAX_USE_BYTES) return { exceeded: 'byte-count', expanded: false };
-      const attrs = useNode.element.attrs;
-      const rawAttrHref = Object.hasOwn(attrs, 'href') ? attrs.href : (attrs['xlink:href'] || '');
-      const rawFrag = extractSameDocSvgFragment(rawAttrHref, activeDocCtx);
-      if (rawFrag === null) return { exceeded: null, expanded: false };
-      const refId = decodeURIComponentSafe(rawFrag);
-      const targetNode = targetsById.get(refId);
-      if (!targetNode || targetNode.element.ns !== 'svg' || seenTargets.has(targetNode) || isAncestorOrSelf(targetNode, useNode)) {
-        return { exceeded: null, expanded: false };
-      }
-      if (seenTargets.size > 0) {
-        expandedUseNodes += 1;
-        if (expandedUseNodes > EXPLAINER_EXPORT_MAX_USE_EXPANSIONS) return { exceeded: 'use-count', expanded: false };
-      }
-      if (seenTargets.size >= EXPLAINER_EXPORT_MAX_USE_DEPTH) return { exceeded: 'use-depth', expanded: false };
-      const summary = getSubtreeSummary(targetNode);
-      if (!summary.hasUse) {
-        totalUseExpandedEls += summary.elCount;
-        totalUseExpandedBytes += summary.byteCount;
-        if (totalUseExpandedEls > EXPLAINER_EXPORT_MAX_USE_ELEMENTS) return { exceeded: 'element-count', expanded: true };
-        if (totalUseExpandedBytes > EXPLAINER_EXPORT_MAX_USE_BYTES) return { exceeded: 'byte-count', expanded: true };
-        return { exceeded: null, expanded: true };
-      }
-      const isRecovered = recoveredTargets.has(targetNode);
-      const nextSeen = new Set(seenTargets);
-      nextSeen.add(targetNode);
-      const instStack = [[targetNode, false]];
-      while (instStack.length > 0) {
-        const [pNode, inLocalDefs] = instStack.pop();
-        if (pNode !== targetNode && skipInTarget(pNode, isRecovered)) continue;
-        totalUseExpandedEls += 1;
-        totalUseExpandedBytes += useTagAttrsBytes(pNode);
-        if (totalUseExpandedEls > EXPLAINER_EXPORT_MAX_USE_ELEMENTS) return { exceeded: 'element-count', expanded: true };
-        if (totalUseExpandedBytes > EXPLAINER_EXPORT_MAX_USE_BYTES) return { exceeded: 'byte-count', expanded: true };
-        const { ns: pNs, tag: pTag } = pNode.element;
-        if (pTag === 'style') continue;
-        const nextDefs = inLocalDefs || (pNode !== targetNode && pNs === 'svg' && (pTag === 'defs' || pTag === 'symbol'));
-        if (!nextDefs && pNs === 'svg' && pTag === 'use') {
-          const nested = simulateExpand(pNode, nextSeen);
-          if (nested.exceeded) return { exceeded: nested.exceeded, expanded: true };
-          if (nested.expanded) continue;
-        }
-        if (pNs === 'html' && pTag === 'template') continue;
-        totalUseExpandedBytes += pNode.directTextBytes || 0;
-        if (totalUseExpandedBytes > EXPLAINER_EXPORT_MAX_USE_BYTES) return { exceeded: 'byte-count', expanded: true };
-        for (let i = pNode.children.length - 1; i >= 0; i -= 1) instStack.push([pNode.children[i], nextDefs]);
-      }
-      return { exceeded: null, expanded: true };
-    };
-
-    const stack = [];
-    for (let i = view.topNodes.length - 1; i >= 0; i -= 1) {
-      stack.push([view.topNodes[i], false]);
-    }
-    while (stack.length > 0) {
-      const [node, inSvgDefs] = stack.pop();
-      if (skipNodePred?.(node)) continue;
-      const { tag, ns } = node.element;
-      if (tag === 'script' || tag === 'style') continue;
-      if (!inSvgDefs && ns === 'svg' && tag === 'use') {
-        const res = simulateExpand(node, new Set());
-        if (res.exceeded) return { kind: res.exceeded, element: node.element };
-        if (res.expanded) continue;
-      }
-      const nextInDefs = inSvgDefs || (ns === 'svg' && (tag === 'defs' || tag === 'symbol'));
-      for (let i = node.children.length - 1; i >= 0; i -= 1) {
-        stack.push([node.children[i], nextInDefs]);
-      }
-    }
-    return null;
-  };
-
-  for (const ctx of candidateDocContexts) {
-    const over = runBudgetForContext(ctx);
-    if (over) return over;
-  }
-  return null;
-}
-
-function pageMayMaterializeUse(view, allParserScripts, omitPred, hasExternalRuntime, formattedPackagedReader) {
-  if (hasExternalRuntime || allParserScripts.some(s => s !== formattedPackagedReader
-    && isExecutableInlineJsScript(s) && !isKnownPackagedHelperScript(s))) {
-    return true;
-  }
-  const inlineStyles = [];
-  const stack = [];
-  for (let i = view.topNodes.length - 1; i >= 0; i -= 1) stack.push(view.topNodes[i]);
-  while (stack.length > 0) {
-    const cur = stack.pop();
-    if (omitPred?.(cur)) continue;
-    if (cur.element.attrs.style) inlineStyles.push(cur);
-    for (let i = cur.children.length - 1; i >= 0; i -= 1) stack.push(cur.children[i]);
-  }
-  const animations = { keyframes: new Set(), rules: [] };
-  const collectSheet = css => scanCssAnimations(css, {
-    keyframes: animations.keyframes,
-    onDeclaration(names, selectors) {
-      animations.rules.push({ names, selectors: selectors.slice() });
-      return false;
-    },
-  });
-  const styleSet = resolveStyleSheetSetState(view);
-  for (const e of view.elements) {
-    if (e.ns === 'html' && e.tag === 'link' && hasRelToken(e.attrs.rel, 'stylesheet')) {
-      if (isStylesheetLinkInactive(e, styleSet)) continue;
-      const decoded = decodeDataTextCssHref(e.attrs.href);
-      if (decoded.kind === 'inactive') continue;
-      if (decoded.kind === 'unknown' || collectSheet(decoded.cssText)) return true;
-    }
-  }
-  for (const entry of view.styleEntries || []) {
-    if (isStyleEntryInactive(entry, styleSet)) continue;
-    if (collectSheet(entry.cssText)) return true;
-  }
-  const hasKeyframes = names => names.some(name => name === null || animations.keyframes.has(name));
-  let matchesExportTarget;
-  for (const { names, selectors } of animations.rules) {
-    if (!hasKeyframes(names)) continue;
-    matchesExportTarget ??= createAnimationTargetMatcher(view, omitPred);
-    if (matchesExportTarget(selectors)) return true;
-  }
-  return inlineStyles.some(node => scanCssAnimations(node.element.attrs.style, {
-    onDeclaration: names => hasKeyframes(names),
-  }, true));
-}
-
 function isExportDisabledStyleNode(node, styleSet, assumeUncertainInactive = false) {
   const { ns, tag, attrs } = node.element;
   const isLinkSheet = ns === 'html' && tag === 'link' && hasRelToken(attrs.rel, 'stylesheet');
@@ -5207,11 +4236,9 @@ export function checkExplainerHtml(html, {
     ]),
   ];
   const readerCaps = inspectEmbeddedReaderCapabilities(allParserScripts, primaryView, scripts, hasPrimaryExternalRuntime);
-  const primaryHasUseBudgetCheck = readerCaps.checksSvgUseBudget
-    && primaryView.elements.some(e => e.ns === 'svg' && e.tag === 'use');
   let liveByView = null;
   let exportRuns = null;
-  if (imageBlocks.size || hasManifestAssets || primaryHasUseBudgetCheck) {
+  if (imageBlocks.size || hasManifestAssets) {
     liveByView = views.map(view => collectViewImages(view, imageBlocks));
     const quirksMode = Boolean(views[0].quirksMode);
     const rootNode = views[0].topNodes.find(n => n.element.ns === 'html' && n.element.tag === 'html') ?? null;
@@ -5238,55 +4265,26 @@ export function checkExplainerHtml(html, {
         }
       }
     }
-    const makeExportRun = (assumeUncertainInactive, omitSpacers = false) => {
-      const skipAlways = node => isNonExportedScriptNode(node)
-        || (readerCaps.skipsDisabledStyles && isExportDisabledStyleNode(node, exportStyleSet, assumeUncertainInactive));
-      const skipNodePred = node => (omitSpacers && omittedBoardSpacers.has(node))
-        || isOmittedLightExportControl(node, omitOpts)
-        || skipAlways(node);
-      return { skipNodePred, skipAlways };
-    };
-    const exportScenarios = [makeExportRun(false)];
+    const exportSkipPred = (assumeUncertainInactive, omitSpacers = false) => node =>
+      (omitSpacers && omittedBoardSpacers.has(node))
+      || isOmittedLightExportControl(node, omitOpts)
+      || isNonExportedScriptNode(node)
+      || (readerCaps.skipsDisabledStyles && isExportDisabledStyleNode(node, exportStyleSet, assumeUncertainInactive));
+    const exportScenarios = [exportSkipPred(false)];
     if (omittedBoardSpacers.size > 0) {
-      exportScenarios.push(makeExportRun(false, true));
+      exportScenarios.push(exportSkipPred(false, true));
     }
     if (readerCaps.skipsDisabledStyles && exportStyleSet.uncertain) {
-      exportScenarios.push(makeExportRun(true));
+      exportScenarios.push(exportSkipPred(true));
       if (omittedBoardSpacers.size > 0) {
-        exportScenarios.push(makeExportRun(true, true));
+        exportScenarios.push(exportSkipPred(true, true));
       }
     }
-    exportRuns = exportScenarios.map(({ skipNodePred }) => collectViewImages(
+    exportRuns = exportScenarios.map(skipNodePred => collectViewImages(
       primaryView,
       imageBlocks,
       node => skipNodePred(node) || (readerCaps.hasEmbeddedPageImage && node.element.tag === 'style'),
     ));
-    if (primaryHasUseBudgetCheck) {
-      const primaryDocCtx = resolveViewDocUrls(views[0], file, document?.meta?.output);
-      let useOverBudget = null;
-      for (const scenario of exportScenarios) {
-        if (!pageMayMaterializeUse(
-          views[0], allParserScripts, scenario.skipNodePred, hasPrimaryExternalRuntime, readerCaps.formattedPackagedReader,
-        )) continue;
-        useOverBudget = checkSvgUseExportBudget(views[0], scenario, primaryDocCtx);
-        if (useOverBudget) break;
-      }
-      if (useOverBudget) {
-        const limitDetail = useOverBudget.kind === 'use-count'
-          ? '1,000 nested <use> expansions'
-          : useOverBudget.kind === 'use-depth'
-            ? `${EXPLAINER_EXPORT_MAX_USE_DEPTH} nested <use> levels`
-            : useOverBudget.kind === 'byte-count'
-              ? `${EXPLAINER_EXPORT_MAX_USE_BYTES} expanded SVG bytes`
-              : '50,000 expanded elements';
-        issue(
-          'svg-use-budget',
-          `SVG <use> expansion exceeds the page image export limit (${limitDetail}).`,
-          'Flatten repeated nested <use> chains into direct SVG geometry or reduce instanced subtree size so pageImage() stays within 16 nested <use> levels, 1,000 nested <use> expansions, 50,000 expanded elements, and 16 MiB of expanded SVG markup.',
-          useOverBudget.element,
-        );
-      }
-    }
   }
   for (const id of imageBlocks) {
     if (!isPlainObject(manifest?.assets) || !Object.hasOwn(manifest.assets, id)) issue('asset-binding', `Image block is missing its manifest entry: ${id}.`,
