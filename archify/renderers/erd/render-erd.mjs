@@ -346,9 +346,11 @@ function compileErd(er, { template, sourceEvidence, discoverFixes = true }) {
   }
 
   function rectContains(outer, inner) {
-    return inner.x >= outer.x && inner.y >= outer.y
-      && inner.x + inner.width <= outer.x + outer.width
-      && inner.y + inner.height <= outer.y + outer.height;
+    const epsilon = 1e-9;
+    return outer.x <= inner.x + epsilon
+      && outer.y <= inner.y + epsilon
+      && outer.x + outer.width + epsilon >= inner.x + inner.width
+      && outer.y + outer.height + epsilon >= inner.y + inner.height;
   }
 
   // Each domain owns one hue that its band and its tables share, so a table's

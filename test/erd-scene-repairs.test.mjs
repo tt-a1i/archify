@@ -45,6 +45,21 @@ function erLink(from, to, extra = {}) {
   return { from, to, fromCardinality: 'many', toCardinality: 'one', ...extra };
 }
 
+test('ERD: an entity flush with a decimal canvas edge is not clipped, a real overflow still is', t => {
+  // 80.4 + 240.3 is 320.7 in decimal and 320.70000000000005 in binary, so an exact comparison
+  // rejects an entity that ends exactly on the canvas edge.
+  const validate = showcase(t, 'erd');
+  const flush = {
+    meta: { viewBox: [320.7, 240.2], legend: { mode: 'hidden' } },
+    entities: [{ id: 'edge', label: 'Edge', pos: [80.4, 184.2], width: 240.3, attributes: [erColumn('id', { key: 'pk' })] }],
+    relationships: [],
+  };
+  assert.equal(validate(flush).ok, true);
+  const overflowing = { ...flush, entities: [{ ...flush.entities[0], width: 240.4 }] };
+  const issue = failedDiagnostic(validate(overflowing), 'erd/entity-outside-canvas');
+  assert.ok(issue.evidence.overflow.right > 0.09);
+});
+
 test('ERD: fixed canvas growth covers clipped entities with one linked repair', t => {
   const validate = showcase(t, 'erd');
   const diagram = {
