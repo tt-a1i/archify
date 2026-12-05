@@ -65,7 +65,7 @@ function independentMediaPath(name) {
     /^test\/(?:code-analysis(?:-[^/]+)?|explainer-[^/]+)\.test\.mjs$/.test(name);
 }
 
-export function classifyPaths(paths) {
+export function classifyPaths(paths, onFullPath) {
   const plan = { scope: 'core', browserProfile: 'full', browserTests: [], webmProfile: 'full', owners: [], changedTests: [], ...Object.fromEntries(gates.map(name => [name, false])) };
   const full = (webm = true) => ({ ...plan, scope: 'full', ...Object.fromEntries(gates.map(name => [name, true])), webm, compatibility: true });
   if (!paths.length) return full();
@@ -180,9 +180,12 @@ export function classifyPaths(paths) {
     // Build inputs, dependencies, workflow/runner changes, filesystem/CLI helpers,
     // test fixtures and every unknown path require the complete gates.
     requireFull = true;
+    onFullPath?.(name);
   }
+  const unownedArchive = archiveChanged && !plan.owners.some(owner => ['renderer', 'viewer', 'authoring', 'schema', 'pr', 'atlas', 'explainer', ...modes.split('|')].includes(owner));
+  if (unownedArchive) onFullPath?.('archify.zip');
   if (requireFull) return full(!paths.every(independentMediaPath));
-  if (archiveChanged && !plan.owners.some(owner => ['renderer', 'viewer', 'authoring', 'schema', 'pr', 'atlas', 'explainer', ...modes.split('|')].includes(owner))) return full();
+  if (unownedArchive) return full();
   plan.webm = media.size > 0;
   if (media.size === 1 && !sharedRenderChanged) [plan.webmProfile] = media;
   if (explainerPresentationOnly) {
