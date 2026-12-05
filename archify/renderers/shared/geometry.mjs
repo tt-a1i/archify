@@ -1175,6 +1175,11 @@ export function cleanLabelRouteClearanceProblems({
     const from = hit.start.map((value) => Math.round(value * 10) / 10).join(', ');
     const to = hit.end.map((value) => Math.round(value * 10) / 10).join(', ');
     const hint = rePlanHint([hit.labelRelation, hit.otherRelation], routeHint);
+    const canReleaseLabelAt = hit.labelRelation?.labelAt !== undefined
+      && ['labelDx', 'labelDy', 'labelSegment'].every(key => hit.labelRelation[key] === undefined);
+    const supportedFixes = canReleaseLabelAt
+      ? [`If the label position is optional, remove labelAt from ${relationCollection}[${hit.labelRelationIndex}] and validate again.`, hint]
+      : [hint];
     const message = `[composition/label-route-clearance] showcase ${diagramType} label "${hit.label?.label || hit.labelRelation?.label || ''}" on ${describe(hit.labelRelation, hit.labelRelationIndex)} is ${clearance}px from ${describe(hit.otherRelation, hit.otherRelationIndex)} segment ${hit.segmentIndex} [${from}] -> [${to}] (label rect ${formatRect(hit.rect)}; minimum ${threshold}px) — ${hint}.`;
     recordDiagnostic({
       code: 'composition/label-route-clearance',
@@ -1191,7 +1196,7 @@ export function cleanLabelRouteClearanceProblems({
         from: hit.start,
         to: hit.end,
       },
-      supportedFixes: [hint],
+      supportedFixes,
     });
     return message;
   });
@@ -1387,10 +1392,6 @@ function pointSegmentDistanceXY(px, py, start, end) {
   if (lengthSquared <= 0.0000001) return Math.hypot(px - start[0], py - start[1]);
   const t = Math.max(0, Math.min(1, ((px - start[0]) * dx + (py - start[1]) * dy) / lengthSquared));
   return Math.hypot(px - (start[0] + t * dx), py - (start[1] + t * dy));
-}
-
-function pointSegmentDistance(point, start, end) {
-  return pointSegmentDistanceXY(point[0], point[1], start, end);
 }
 
 function collinearForward(a, b, c) {
@@ -1704,7 +1705,7 @@ export function automaticPortRhythmBridge(
 // Keep conservative auto-routed fan-out/fan-in relationships visually
 // distinct without changing authored route controls. The returned map only
 // contains endpoints that belong to a shared automatic midpoint anchor.
-export function automaticPortSpread(relations, boxes, { gutter = 16, maxSpacing = 14, sideFor, spacingFor } = {}) {
+export function automaticPortSpread(relations, boxes, { gutter = 16, maxSpacing = 14, sideFor, spacingFor, orderFor } = {}) {
   const groups = new Map();
   const spread = new Map();
 
@@ -1736,9 +1737,11 @@ export function automaticPortSpread(relations, boxes, { gutter = 16, maxSpacing 
   for (const items of groups.values()) {
     if (items.length < 2) continue;
     const verticalSide = items[0].side === 'left' || items[0].side === 'right';
+    const order = item => orderFor?.(item.relation, item.endpoint === 'from' ? 'source' : 'target', item.side)
+      ?? (verticalSide ? item.counterpart.cy : item.counterpart.cx);
     items.sort((a, b) => {
-      const aCoordinate = verticalSide ? a.counterpart.cy : a.counterpart.cx;
-      const bCoordinate = verticalSide ? b.counterpart.cy : b.counterpart.cx;
+      const aCoordinate = order(a);
+      const bCoordinate = order(b);
       if (aCoordinate !== bCoordinate) return aCoordinate - bCoordinate;
       const aKey = `${a.relation.id || ''}\u0000${a.relation.from}\u0000${a.relation.to}\u0000${a.relation.label || ''}`;
       const bKey = `${b.relation.id || ''}\u0000${b.relation.from}\u0000${b.relation.to}\u0000${b.relation.label || ''}`;
@@ -1819,6 +1822,10 @@ export function chosenSide(side, fallback) {
   return side && side !== 'auto' ? side : fallback;
 }
 
+export function polylineSegments(points) {
+  return points.slice(1).map((end, index) => ({ start: points[index], end }));
+}
+
 export function polylinePath(points) {
   return points.map(([x, y], index) => `${index === 0 ? 'M' : 'L'} ${x} ${y}`).join(' ');
 }
@@ -1882,8 +1889,11 @@ function walkRoundedPath(points, radius, append) {
   if (points.length > 1) append(points.at(-1), undefined, points.length - 2);
 }
 
-// Shared by edges/flows/transitions: all carry the same optional
-// labelAt/labelDx/labelDy/labelSegment knobs.
+export function hasAuthoredLabelPlacement(edge) {
+  return ['labelAt', 'labelDx', 'labelDy', 'labelSegment'].some(field => edge?.[field] !== undefined);
+}
+
+// Resolve the label anchor from an absolute point or a route-relative placement.
 export function labelPoint(item, points) {
   if (item.labelAt) return item.labelAt;
   if (points.length === 2) {
@@ -1973,7 +1983,7 @@ function clampAnchorToCanvas(anchorValue, offset, size, extent) {
 }
 
 /**
- * Actionable hint when an edge label rect hits a node/component box (#7).
+ * Actionable hint and absolute placements when an edge label rect hits a node/component box (#7).
  * Every suggested value is a replacement for the authored field, not an
  * increment, and has to survive being applied to the document:
  * - the absolute form is nudged along x so the rect stays on the canvas, and a
@@ -1988,8 +1998,12 @@ function clampAnchorToCanvas(anchorValue, offset, size, extent) {
  * `obstacles` is every box the callers' own overlap loop tests (defaults to
  * the named obstacle alone): a placement that merely traded the named obstacle
  * for its neighbor would fail the same rule again when applied.
+ * The strictObstacles option disallows even partial overlap, including after
+ * rounding relative offsets. Other callers keep their two-pixel tolerance.
  */
-export function suggestLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKind = 'component', viewBox, obstacles) {
+export function measureLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKind = 'component', viewBox, obstacles, {
+  strictObstacles = false, placementFits, exactOnly = false,
+} = {}) {
   // Renderer canvases are origin-zero [width, height] by schema, but read a
   // 4-number [min-x, min-y, width, height] the same way the containment
   // collector does — degraded no-ajv runs must not clamp against the origin
@@ -2002,20 +2016,19 @@ export function suggestLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKin
   // The placement anchors are derived from the label's own rect, not from the
   // obstacle alone: an obstacle-only "above" anchor assumes the 14px
   // single-line rect and lands a 27px two-line rect (dataflow classification,
-  // lifecycle note) back on the obstacle it must clear. The overlap filter
-  // uses the callers' own detection call, so a surviving hint cannot re-raise
-  // the problem it repairs.
+  // lifecycle note) back on the obstacle it must clear.
   const blockers = obstacles ? [...obstacles] : [obstacle];
+  const clearsObstacles = (x, y) => {
+    const rect = { x: x + xOffset, y: y + yOffset, width: labelRect.width, height: labelRect.height };
+    return blockers.every((blocker) => !rectsOverlap(rect, blocker, strictObstacles ? 0 : -2));
+  };
   const placements = [
     { name: 'below', y: Math.round(obstacle.y + obstacle.height + 4 - yOffset) },
     { name: 'above', y: Math.round(obstacle.y - 4 - labelRect.height - yOffset) },
   ].filter(({ y }) => anchorX !== null
     && anchorFitsCanvas(y, yOffset, labelRect.height, canvasHeight)
-    && blockers.every((blocker) => !rectsOverlap(
-      { x: anchorX + xOffset, y: y + yOffset, width: labelRect.width, height: labelRect.height },
-      blocker,
-      -2,
-    )));
+    && clearsObstacles(anchorX, y)
+    && (!placementFits || placementFits(anchorX, y)));
   const lines = [
     `  label rect: ${formatRect(labelRect)}`,
     `  ${obstacleKind} "${obstacle.id}" rect: ${formatRect(obstacle)}`,
@@ -2025,14 +2038,16 @@ export function suggestLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKin
     // unclaimed spot elsewhere may still exist — never assert that none does.
     lines.push(anchorX === null
       ? `  Suggested fix: the ${Math.round(labelRect.width)}px label rect cannot fit the ${canvasWidth}x${canvasHeight} viewBox at any anchor — shorten the label or enlarge meta.viewBox`
-      : `  Suggested fix: no placement directly above or below "${obstacle.id}" stays clear inside the ${canvasWidth}x${canvasHeight} viewBox — move the label to an open area with labelAt, shorten the label, move the ${obstacleKind}, or enlarge meta.viewBox`);
-    return lines.join('\n');
+      : exactOnly
+        ? `  Suggested fix: move the label to an open area with labelAt and revalidate, shorten the label, move the ${obstacleKind}, or enlarge meta.viewBox`
+        : `  Suggested fix: no placement directly above or below "${obstacle.id}" stays clear inside the ${canvasWidth}x${canvasHeight} viewBox — move the label to an open area with labelAt, shorten the label, move the ${obstacleKind}, or enlarge meta.viewBox`);
+    return { message: lines.join('\n'), placements: [] };
   }
   const authored = labelRect.relation || {};
   const authoredDx = Number.isFinite(authored.labelDx) ? authored.labelDx : 0;
   const authoredDy = Number.isFinite(authored.labelDy) ? authored.labelDy : 0;
   const relativeHint = (y) => {
-    if (Array.isArray(authored.labelAt)) return null;
+    if (exactOnly || Array.isArray(authored.labelAt)) return null;
     // Both replacements are measured from the automatic label point that the
     // authored offsets are applied to, and against the unrounded anchor: a
     // rounded base would shift the applied label by up to a pixel.
@@ -2045,6 +2060,8 @@ export function suggestLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKin
     const landsAtY = ly - authoredDy + dy;
     if (!anchorFitsCanvas(landsAtX, xOffset, labelRect.width, canvasWidth)) return null;
     if (!anchorFitsCanvas(landsAtY, yOffset, labelRect.height, canvasHeight)) return null;
+    if (strictObstacles && !clearsObstacles(landsAtX, landsAtY)) return null;
+    if (placementFits && !placementFits(landsAtX, landsAtY)) return null;
     return movesX
       ? `set labelDx ${formatValue(dx)} with labelDy ${formatValue(dy)}`
       : `set labelDy ${formatValue(dy)}`;
@@ -2056,7 +2073,11 @@ export function suggestLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKin
     })
     .join('; or ');
   lines.push(`  Suggested fix: ${hint}`);
-  return lines.join('\n');
+  return { message: lines.join('\n'), placements: placements.map(({ y }) => [anchorX, y]) };
+}
+
+export function suggestLabelObstacleFix(...args) {
+  return measureLabelObstacleFix(...args).message;
 }
 
 /** Hint when two edge labels collide. */

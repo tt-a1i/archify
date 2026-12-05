@@ -14,6 +14,7 @@ import { schemaErrors } from '../schemas/index.mjs';
 import { startAnalysisView } from '../bin/serve.mjs';
 import { formatText, runCheck } from '../bin/check.mjs';
 import { buildTask, renderTaskMarkdown } from '../lib/task.mjs';
+import { factsSnapshotId } from '../lib/snapshot.mjs';
 import { ARCHIFY_AVAILABLE } from './helpers.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -398,7 +399,8 @@ test('tasks with imported ESLint output require a fresh report without requiring
   assert.match(exported, /project-ruff/);
   assert.doesNotMatch(exported, /untrusted-(?:tool|version|path)-marker/);
   const rustFacts = { ...facts, repository: { ...facts.repository, language: 'rust' } };
-  const rust = buildTask({ findings, facts: rustFacts, ids: [native.id] });
+  rustFacts.repository.snapshotId = factsSnapshotId(rustFacts);
+  const rust = buildTask({ findings: { ...findings, repository: rustFacts.repository }, facts: rustFacts, ids: [native.id] });
   assert.match(rust.acceptance.join(' '), /intentionally retained structural cycle/);
   assert.match(rust.verification.reanalyze.purpose, /refresh the external reports/);
   const plain = buildTask({ findings: { ...findings, analysis: { ...findings.analysis, external: [] } }, facts, ids: [native.id] });

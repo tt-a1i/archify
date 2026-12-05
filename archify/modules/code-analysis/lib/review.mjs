@@ -38,6 +38,8 @@
 import { fail } from '../core/index.mjs';
 import { schemaErrors } from '../schemas/index.mjs';
 import { createHash } from 'node:crypto';
+import { parseRepositoryRemote } from '../../../renderers/shared/repository-location.mjs';
+import { documentDigest } from './snapshot.mjs';
 
 // An acceptance must refer to the claim the page actually displayed, even
 // when another page has since re-analyzed a finding with the same stable id.
@@ -59,12 +61,34 @@ export function validateBaseline(doc, file = null) {
   return doc;
 }
 
-export function reviewFindings(diagnostics, { baseline = null, previous = null, analysis = null, files = null } = {}) {
+export function reviewAnalysis(findings, facts, { baseline, previous } = {}) {
+  return {
+    ...reviewFindings(findings.diagnostics, {
+      baseline, previous, analysis: findings.analysis, repository: findings.repository,
+      files: [...facts.files, ...(findings.externalEvidence || [])].map((f) => f.path),
+    }),
+    findingsSha256: documentDigest(findings),
+  };
+}
+
+export function savedReviewFor(review, findings) {
+  if (review?.findingsSha256 === undefined) return null;
+  if (review.findingsSha256 !== documentDigest(findings)) {
+    fail('review/analysis-mismatch', 'The saved review does not match findings.json.', {
+      supportedFixes: ['regenerate the review and findings in the same analysis run'],
+    });
+  }
+  return review;
+}
+
+export function reviewFindings(diagnostics, { baseline = null, previous = null, analysis = null, repository = null, files = null } = {}) {
   const accepted = new Map((baseline?.accepted || []).map((entry) => [entry.id, entry]));
   const current = new Map(diagnostics.map((d) => [d.id, d]));
   const before = previous ? new Map((previous.diagnostics || []).map((d) => [d.id, d])) : null;
 
-  const measurement = before ? comparability(previous.analysis || null, analysis) : null;
+  const measurement = before ? comparability(previous.analysis || null, analysis, {
+    beforeRepository: previous.repository || null, afterRepository: repository,
+  }) : null;
   const pairs = before ? pairOccurrences(before, current, measurement.comparable === true) : null;
   const findings = {};
   for (const d of diagnostics) {
@@ -174,13 +198,31 @@ function comparisonOf({ previous, before, current, findings, ids, analysis, file
   };
 }
 
+export function repositoryScopeChanged(before, after) {
+  // Extraction strips URL user info before recording the origin.
+  const recordedRemote = value => typeof value === 'string'
+    ? parseRepositoryRemote(value.trim().replace(/^ssh:\/\/(?![^/@\s]+@)/iu, 'ssh://git@'))
+    : null;
+  const older = recordedRemote(before?.url);
+  const newer = recordedRemote(after?.url);
+  return Boolean((older && newer && older.identity !== newer.identity)
+    || (before?.root && after?.root && before.root !== after.root));
+}
+
 // Whether two runs measured the same way. Returns { comparable, reasons[] }:
 // comparable is null when required context is unrecorded, unless another
 // known difference already establishes that the runs are not comparable.
-export function comparability(before, after) {
-  if (!before || !after) return { comparable: null, reasons: [{ code: 'context-missing', message: `The ${before ? 'current' : 'previous'} run recorded no analysis context (written by an older version); differences cannot be attributed to code changes alone.` }] };
+export function comparability(before, after, { beforeRepository = null, afterRepository = null } = {}) {
   const reasons = [];
   const add = (code, message) => reasons.push({ code, message });
+  if (repositoryScopeChanged(beforeRepository, afterRepository)) {
+    add('repository-scope-changed', 'The analyzed repository origin or root subtree changed.');
+  }
+  if (!before || !after) {
+    const comparable = reasons.length ? false : null;
+    add('context-missing', `The ${before ? 'current' : 'previous'} run recorded no analysis context (written by an older version); differences cannot be attributed to code changes alone.`);
+    return { comparable, reasons };
+  }
   if (before.language !== after.language) add('language-changed', `Language changed from ${before.language} to ${after.language}.`);
   if (before.analyzer?.version !== after.analyzer?.version) add('analyzer-changed', `Analyzer version changed from ${before.analyzer?.version} to ${after.analyzer?.version}.`);
   // The extractor decides what parses and how dependencies resolve: both the parser or

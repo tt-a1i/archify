@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { Script } from 'node:vm';
 import { parse } from 'parse5';
 import { renderExplainer } from '../archify/explainer/render.mjs';
+import { parseExplainer } from '../archify/explainer/parse.mjs';
 import { computeExplainerRevision } from '../archify/explainer/revision.mjs';
 import { unpackPageBundle } from '../archify/explainer/page-bundle.mjs';
 import { scanHtml } from '../archify/explainer/check.mjs';
@@ -33,6 +34,19 @@ function fixture() {
   ]}],sources:[source,{id:'external',title:'External',url:'https://example.org'},{id:'example',title:'Example'},{id:'inference',title:'Inference'},{id:'measurement',title:'Measured',text:'3 ms',method:'One local sample'}]};
 }
 const resources = () => ({preparedSources:{sources:{'code-source':{...source,revision:'abc123',text:'const value = "<actual>";\nreturn value;'},external:{title:'External',url:'https://example.org'},example:{title:'Example'},inference:{title:'Inference',text:'This is an inference'},measurement:{title:'Measured',text:'3 ms',method:'One local sample'}},assets:{image:{dataUrl:'data:image/png;base64,iVBORw0KGgo=',sha256:'asset-hash',bytes:8,mime:'image/png'}},dependencies:[]},preparedDiagrams:{diagrams:{'native-diagram':diagram},dependencies:[]}});
+
+test('Markdown feedback_links=false removes feedback links from the rendered Explainer', () => {
+  const source = '# Title\n\nAnswer.\n\n@meta locale=en\n\n## Why?\n\nDetails.';
+  const withoutFeedback = source.replace('@meta locale=en', '@meta locale=en feedback_links=false');
+  const parsed = parseExplainer(withoutFeedback);
+  assert.ok(parsed.document, JSON.stringify(parsed.diagnostics));
+  assert.equal(parsed.document.meta.feedback_links, false);
+  const feedbackLink = /<a\b[^>]*href="https:\/\/github\.com\/tt-a1i\/archify\/issues\/new\/choose"/;
+  assert.match(renderExplainer(parseExplainer(source).document), feedbackLink);
+  const html = renderExplainer(parsed.document);
+  assert.doesNotMatch(html, feedbackLink);
+  assert.doesNotMatch(html, /<(?:details|a)\b[^>]*(?:data-feedback-menu|class="colophon-star")/);
+});
 
 test('renderer: every shape remains statically readable and authored text cannot become markup',()=>{
   const html = renderExplainer(fixture(),resources()); const tree = parse(html);

@@ -580,10 +580,56 @@ test('review regressions: overlay renders candidate references without safety cl
 test('evaluate rejects changed dependency aggregates with identical metadata', (t) => {
   const { graph, facts } = analyze(t, { 'a.py': 'import b\n', 'b.py': 'import a\n' });
   assert.doesNotThrow(() => evaluateGraph(graph, {}, facts));
-  for (const change of [(g) => { g.edges.pop(); }, (g) => { g.edges[0].weight++; }, (g) => { g.edges[0].kinds.eager = 0; }]) {
+  const changes = [
+    (g) => {
+      const removed = g.edges.pop();
+      g.modules.find((module) => module.id === removed.from).fanOut--;
+      g.modules.find((module) => module.id === removed.to).fanIn--;
+    },
+    (g) => { g.edges[0].weight++; },
+    (g) => { g.edges[0].kinds.eager = 0; },
+  ];
+  for (const change of changes) {
     const altered = structuredClone(graph); change(altered);
     assert.throws(() => evaluateGraph(altered, {}, facts), (error) => error instanceof DiagnosticError && error.diagnostics[0].code === 'input/facts-incompatible');
   }
+});
+
+test('evaluate reconciles persisted module lines and excluded file counts with raw facts', t => {
+  const { graph, facts } = analyze(t, {
+    'app/main.py': 'import engine.core\n',
+    'app/setup.py': 'ready = True\n',
+    'engine/core.py': 'def run():\n    pass\n',
+    'tests/test_app.py': 'import app.main\n',
+    'empty.py': '',
+  });
+  assert.equal(graph.excluded.files, 1);
+  const index = graph.modules.findIndex(module => module.path === 'app');
+  assert.equal(graph.modules[index].loc, 2);
+  assert.equal(graph.modules.find(module => module.entry.includes('empty.py')).loc, 0);
+  const valid = evaluateGraph(graph, {}, facts);
+  for (const [issuePath, change] of [
+    ['/excluded/files', altered => { altered.excluded.files++; }],
+    [`/modules/${index}/loc`, altered => { altered.modules[index].loc += 100_000; }],
+  ]) {
+    const altered = structuredClone(graph);
+    change(altered);
+    assert.throws(() => evaluateGraph(altered, {}, facts), error => {
+      const [issue] = error.diagnostics;
+      assert.equal(issue.code, 'input/facts-incompatible');
+      assert.deepEqual(issue.evidence.errors.map(entry => entry.path), [issuePath]);
+      return true;
+    });
+  }
+  const reordered = structuredClone(graph);
+  reordered.modules.reverse();
+  assert.deepEqual(evaluateGraph(reordered, {}, facts).diagnostics, valid.diagnostics);
+
+  const legacy = structuredClone(graph);
+  delete legacy.fileModules;
+  legacy.modules[index].loc += 100_000;
+  legacy.excluded.files++;
+  assert.doesNotThrow(() => evaluateGraph(legacy, {}, facts));
 });
 
 test('Python generic function bounds retain deferred imports on 3.12+', (t) => {

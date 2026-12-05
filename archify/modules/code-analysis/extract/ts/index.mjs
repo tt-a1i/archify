@@ -27,12 +27,12 @@ const SOURCE_EXT = /\.(?:[mc]?[jt]s|[jt]sx)$/;
 // Placeholder specifier for import()/require() calls whose argument is not a string literal.
 export const OPAQUE = '<computed>';
 
-export function detect(root, config) {
-  return listFiles(root, config).some((f) => SOURCE_EXT.test(f));
+export function detect(root, config, files = listFiles(root, config)) {
+  return files.some((f) => SOURCE_EXT.test(f));
 }
 
-export function countSources(root, config) {
-  return listFiles(root, config).filter((f) => SOURCE_EXT.test(f)).length;
+export function countSources(root, config, files = listFiles(root, config)) {
+  return files.filter((f) => SOURCE_EXT.test(f)).length;
 }
 
 export function extract(root, config, { onCapture, capturedOnly = false } = {}) {
