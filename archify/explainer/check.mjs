@@ -1197,6 +1197,7 @@ const CSS_URL_CHUNK = /[^ \t\n"'()\\\x00-\x1f\x7f]+/y;
 const CSS_DOUBLE_QUOTED_CHUNK = /[^"\\\n]+/y;
 const CSS_SINGLE_QUOTED_CHUNK = /[^'\\\n]+/y;
 const CSS_WHITESPACE = /[ \t\n]+/y;
+const CSS_BLOCK_END = { '(': ')', '[': ']', '{': '}' };
 
 function cssTokenAt(pattern, css, start) {
   pattern.lastIndex = start;
@@ -1254,17 +1255,67 @@ function skipBadCssUrl(css, start) {
   return pos;
 }
 
-function* cssResourceReferences(text) {
+// Only a top-level opening brace ends an at-rule prelude. Strings, unquoted
+// URL tokens and balanced component values can all contain literal braces.
+function readCssSupportsBlock(css, start) {
+  const closers = [];
+  let pos = skipCssTrivia(css, start);
+  const first = pos;
+  while (pos < css.length) {
+    const ch = css[pos];
+    const sigil = ch === '@' || ch === '#' ? ch : '';
+    const name = cssTokenAt(CSS_NAME_TOKEN, css, pos + sigil.length)?.[0];
+    if (name) {
+      pos += sigil.length + name.length;
+      if (!sigil && css[pos] === '(' && toAsciiLower(decodeCssEscapes(name)) === 'url') {
+        const argument = skipCssWhitespace(css, pos + 1);
+        // Quoted url() is an ordinary function in the CSS tokenizer.
+        if (css[argument] !== '"' && css[argument] !== "'") {
+          const { end } = readCssReference(css, argument);
+          pos = skipCssWhitespace(css, end);
+          if (css[pos] !== ')') return -1;
+          pos += 1;
+        }
+      }
+    } else if (ch === '"' || ch === "'") {
+      const { end } = readCssReference(css, pos + 1, ch);
+      if (css[end] !== ch) return -1;
+      pos = end + 1;
+    } else {
+      if (ch === '{' && !closers.length) return pos === first ? -1 : pos + 1;
+      if (ch === ';' && !closers.length) return -1;
+      if (CSS_BLOCK_END[ch]) {
+        closers.push(CSS_BLOCK_END[ch]);
+      } else if ((ch === ')' || ch === ']' || ch === '}') && closers.pop() !== ch) {
+        return -1;
+      }
+      pos += 1;
+    }
+    pos = skipCssTrivia(css, pos);
+  }
+  return -1;
+}
+
+function* cssResourceReferences(text, { inline = false } = {}) {
   const css = text.replace(/\r\n?|\f/g, '\n').replaceAll('\0', '\ufffd');
-  const fnStack = [];
+  const components = [];
+  let atRuleStart = !inline;
+  let declarationBlockValue = false;
+  let ruleDepth = 0;
   let pos = 0;
   let importPending = false;
   let namespacePending = false;
   while ((pos = skipCssTrivia(css, pos)) < css.length) {
+    if (atRuleStart && ruleDepth === 0 && (css.startsWith('<!--', pos) || css.startsWith('-->', pos))) {
+      pos += css[pos] === '<' ? 4 : 3;
+      continue;
+    }
     const ch = css[pos];
+    const wasRuleStart = atRuleStart;
+    atRuleStart = false;
     if (ch === '"' || ch === "'") {
       const { value, end } = readCssReference(css, pos + 1, ch);
-      if (!namespacePending && (importPending || fnStack.at(-1) === 'image-set') && (css[end] === ch || end === css.length)) {
+      if (!namespacePending && (importPending || components.at(-1) === 'image-set') && (css[end] === ch || end === css.length)) {
         yield { url: decodeCssEscapes(value), isImport: importPending };
       }
       importPending = false;
@@ -1272,15 +1323,16 @@ function* cssResourceReferences(text) {
       pos = end + (css[end] === ch ? 1 : 0);
       continue;
     }
-    if (ch === '(') {
-      fnStack.push('other');
+    if (ch === '(' || ch === '[' || (ch === '{' && (components.length || declarationBlockValue))) {
+      components.push(CSS_BLOCK_END[ch]);
       importPending = false;
       namespacePending = false;
       pos += 1;
       continue;
     }
-    if (ch === ')') {
-      fnStack.pop();
+    if (ch === ')' || ch === ']' || (ch === '}' && components.length)) {
+      const top = components.at(-1);
+      if (ch === top || (ch === ')' && top === 'image-set')) components.pop();
       importPending = false;
       namespacePending = false;
       pos += 1;
@@ -1290,7 +1342,15 @@ function* cssResourceReferences(text) {
     const name = cssTokenAt(CSS_NAME_TOKEN, css, pos + sigil.length)?.[0];
     if (!name) {
       importPending = false;
-      if (ch === ';' || ch === '{' || ch === '}') namespacePending = false;
+      if (ch === ';' || ch === '{' || ch === '}') {
+        namespacePending = false;
+        if (!components.length) {
+          atRuleStart = !inline;
+          declarationBlockValue = false;
+          if (ch === '{') ruleDepth += 1;
+          if (ch === '}') ruleDepth = Math.max(0, ruleDepth - 1);
+        }
+      }
       pos += 1;
       continue;
     }
@@ -1298,10 +1358,29 @@ function* cssResourceReferences(text) {
     const isImport = importPending;
     const isNamespace = namespacePending;
     const normalized = toAsciiLower(decodeCssEscapes(name));
+    if (wasRuleStart && sigil === '@' && normalized === 'supports') {
+      const end = readCssSupportsBlock(css, pos);
+      if (end === -1) {
+        yield { malformedSupports: true };
+        return;
+      }
+      pos = end;
+      atRuleStart = true;
+      ruleDepth += 1;
+      importPending = false;
+      namespacePending = false;
+      continue;
+    }
+    // A brace in a declaration value opens a component, not a list of rules.
+    if (wasRuleStart && !sigil) {
+      const colon = skipCssTrivia(css, pos);
+      declarationBlockValue = css[colon] === ':' &&
+        (normalized.startsWith('--') || css[skipCssTrivia(css, colon + 1)] === '{');
+    }
     importPending = sigil === '@' && normalized === 'import';
     namespacePending = (sigil === '@' && normalized === 'namespace') || (isNamespace && !sigil && css[pos] !== '(');
     if (!sigil && normalized !== 'url' && css[pos] === '(') {
-      fnStack.push(normalized === 'image-set' || normalized === '-webkit-image-set' ? 'image-set' : 'other');
+      components.push(normalized === 'image-set' || normalized === '-webkit-image-set' ? 'image-set' : ')');
       namespacePending = false;
       pos += 1;
       continue;
@@ -1312,8 +1391,9 @@ function* cssResourceReferences(text) {
     const start = skipCssWhitespace(css, pos + 1);
     if (css[start] === '"' || css[start] === "'") {
       const { value, end } = readCssReference(css, start + 1, css[start]);
-      pos = skipCssWhitespace(css, end + (css[end] === css[start] ? 1 : 0));
+      pos = skipCssTrivia(css, end + (css[end] === css[start] ? 1 : 0));
       if (css[pos] === ')') pos += 1;
+      else components.push(')');
       if (!isNamespace && (css[end] === css[start] || end === css.length)) yield { url: decodeCssEscapes(value), isImport };
       continue;
     }
@@ -1333,23 +1413,24 @@ function* cssResourceReferences(text) {
 function hasExternalCssResource(element, docCtx) {
   const { tag, ns, attrs, styleText } = element;
   const styles = [];
-  if (styleText) styles.push(styleText);
-  if (attrs.style) styles.push(attrs.style);
+  if (styleText) styles.push(cssResourceReferences(styleText));
+  if (attrs.style) styles.push(cssResourceReferences(attrs.style, { inline: true }));
   if (ns === 'html' && tag === 'link' && hasRelToken(attrs.rel, 'stylesheet') && attrs.href !== undefined) {
     const href = cleanResourceUrl(attrs.href);
     const css = decodeDataTextCssHref(href);
     if (css === null) return true;
-    styles.push(css);
+    styles.push(cssResourceReferences(css));
   }
   while (styles.length > 0) {
-    for (const { url, isImport } of cssResourceReferences(styles.pop())) {
+    for (const { url, isImport, malformedSupports } of styles.pop()) {
+      if (malformedSupports) return true;
       const cleaned = cleanResourceUrl(url);
       if (!cleaned) continue;
       if (/^data:/i.test(cleaned)) {
         if (isImport) {
           const css = decodeDataTextCssHref(cleaned);
           if (css === null) return true;
-          styles.push(css);
+          styles.push(cssResourceReferences(css));
         }
         continue;
       }
