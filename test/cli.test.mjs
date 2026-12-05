@@ -1764,11 +1764,14 @@ test('cli: validate emits structured json without keeping html output', () => {
 test('cli: validation and delivery retain successful Workflow compiler warnings', t => {
   const dir = fs.mkdtempSync(path.join(tmp, 'workflow-warnings-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // The packaged workflows take the compiler's automatic routing now (#1465), so
+  // their captions are no longer obscured. The case pins the v1 spellings that do
+  // obscure a caption instead of borrowing a shipped example for the assertion.
   for (const [scene, groups] of [
     ['release-delivery', ['Blocking checks']],
     ['incident-response', ['Incident command', 'If impact persists']],
   ]) {
-    const input = path.join(skillRoot, 'examples', `${scene}.workflow.json`);
+    const input = path.join(__dirname, 'fixtures', `v1-group-caption-warning.${scene}.workflow.json`);
     const validated = run(['validate', 'workflow', input, '--json']);
     const output = path.join(dir, `${scene}.html`);
     const delivered = run(['deliver', 'workflow', input, output, '--no-update-notice', '--json']);
