@@ -1,0 +1,58 @@
+---
+import { contributorLinks } from '../data/contributor-links';
+import { people } from '../data/contributors';
+import { contributorTitle, padNumber, primaryDomain } from '../data/contributor-card.mjs';
+interface Props { lang?: 'en' | 'zh' }
+const { lang = 'en' } = Astro.props;
+const zh = lang === 'zh';
+const links = contributorLinks(Astro.site, lang);
+const pulls = people.reduce((sum, person) => sum + person.prs, 0);
+const shown = [...people].sort((a, b) => b.prs - a.prs || a.no - b.no).slice(0, 23);
+const rest = people.length - shown.length;
+const copy = zh
+  ? {
+      label: '贡献者', heading: ['由 ', `${people.length} 位贡献者`, '共同打造。'],
+      body: `每一位合并过 PR 的外部贡献者都有一张编号卡片。${pulls} 个 PR，每一个都算数。`,
+      search: '搜索你的 GitHub 用户名', placeholder: '你的 GitHub 用户名', find: '找到我的卡片', wall: '查看全部贡献者 →',
+      more: `还有 ${rest} 位`, stats: [[people.length, '位贡献者'], [pulls, '个已合并 PR']],
+    }
+  : {
+      label: 'Contributors', heading: ['Built by ', `${people.length} contributors.`, ''],
+      body: `Every external contributor with a merged pull request gets a numbered card. ${pulls} pull requests, and every one counts.`,
+      search: 'Search your GitHub username', placeholder: 'Your GitHub username', find: 'Find my card', wall: 'See every contributor →',
+      more: `${rest} more`, stats: [[people.length, 'contributors'], [pulls, 'merged PRs']],
+    };
+---
+<section id="contributors" aria-labelledby="contributors-title">
+  <div class="container">
+    <div class="crew fade-up">
+      <div class="crew-copy">
+        <p class="section-label"><span>{zh ? '共建' : 'Open source'}</span><span>{copy.label}</span></p>
+        <h2 class="section-heading" id="contributors-title">{copy.heading[0]}<em>{copy.heading[1]}</em>{copy.heading[2]}</h2>
+        <p class="crew-body">{copy.body}</p>
+        <form class="crew-search" action={links.index()} method="get" role="search">
+          <label class="crew-sr" for="crew-q">{copy.search}</label>
+          <span class="crew-at" aria-hidden="true">@</span>
+          <input id="crew-q" name="q" type="search" required autocomplete="off" autocapitalize="off" spellcheck="false" placeholder={copy.placeholder} />
+          <button class="btn btn-primary" type="submit">{copy.find}</button>
+        </form>
+        <a class="crew-wall" href={links.index()}>{copy.wall}</a>
+      </div>
+      <div class="crew-board">
+        <ul class="crew-mosaic">
+          {shown.map((person) => (
+            <li style={`--tone:${primaryDomain(person).color}`}>
+              <a href={links.card(person.slug)} title={`No. ${padNumber(person.no)} · ${person.login} · ${contributorTitle(person, lang)}`}>
+                <img src={`https://avatars.githubusercontent.com/${encodeURIComponent(person.login)}?s=96`} alt={person.login} width="48" height="48" loading="lazy" decoding="async" />
+              </a>
+            </li>
+          ))}
+          <li class="crew-more"><a href={links.index()}><b>+{rest}</b><span>{copy.more}</span></a></li>
+        </ul>
+        <dl class="crew-stats">
+          {copy.stats.map(([value, label]) => <div><dt>{label}</dt><dd>{value}</dd></div>)}
+        </dl>
+      </div>
+    </div>
+  </div>
+</section>

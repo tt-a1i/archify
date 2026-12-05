@@ -6,6 +6,8 @@ import { people, repository } from '../data/contributors';
 import { canonicalOrigin } from '../data/site-urls.mjs';
 import { contributorTitle, contributorsIndexPath, padNumber, primaryDomain } from '../data/contributor-card.mjs';
 import css from '../styles/contributor.css?raw';
+import script from '../scripts/contributors-search.js?raw';
+import { jsonScript } from '../data/site';
 interface Props { lang: 'en' | 'zh' }
 const { lang } = Astro.props;
 const zh = lang === 'zh';
@@ -20,6 +22,9 @@ const copy = zh
       lead: `${people.length} 位外部贡献者合并了 ${pulls} 个 PR。点开任何一张，翻到背面，看看他们为 Archify 做了什么。`,
       note: `数据来自 ${repository} 中已合并的外部 PR，不含维护者本人和机器人账号。编号按首次合并的先后排列；称号取自改动最多的模块。`,
       prs: (n: number) => `${n} PR`,
+      search: '搜索贡献者', placeholder: '输入 GitHub 用户名或编号', open: '打开卡片', github: 'GitHub 主页',
+      count: (n: number, total: number) => (n === total ? `共 ${total} 位贡献者` : `找到 ${n} 位`),
+      none: (q: string) => `没有找到“${q}”。卡片收录已合并到 ${repository} 的外部 PR，新合并的 PR 会在下次刷新数据后出现。`,
     }
   : {
       title: `Archify Contributors — Cards for ${people.length} People Who Built It`,
@@ -28,6 +33,9 @@ const copy = zh
       lead: `${people.length} external contributors have merged ${pulls} pull requests. Open any card and flip it to see what they built.`,
       note: `Data comes from merged external pull requests to ${repository}, excluding the maintainer and bot accounts. Numbers follow each contributor's first merge; titles come from the module they changed most.`,
       prs: (n: number) => `${n} PR${n === 1 ? '' : 's'}`,
+      search: 'Search contributors', placeholder: 'GitHub username or card number', open: 'Open card', github: 'GitHub profile',
+      count: (n: number, total: number) => (n === total ? `${total} contributors` : `${n} found`),
+      none: (q: string) => `No contributor matches “${q}”. Cards cover external pull requests merged into ${repository}; new merges appear after the next data refresh.`,
     };
 const schema = {
   '@context': 'https://schema.org',
@@ -58,10 +66,33 @@ const schema = {
         <div class="cc-eyebrow">{copy.eyebrow}</div>
         <h1>{copy.heading}</h1>
         <p>{copy.lead}</p>
+        <form class="cc-search" role="search" action="" method="get" id="cc-search">
+          <label class="cc-sr" for="cc-q">{copy.search}</label>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m16 16 4.5 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          <input id="cc-q" name="q" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder={copy.placeholder} />
+          <kbd aria-hidden="true">/</kbd>
+        </form>
+        <p class="cc-count" id="cc-count" role="status" aria-live="polite">{copy.count(people.length, people.length)}</p>
       </section>
+      <section class="cc-match" id="cc-match" hidden aria-live="polite">
+        <a class="cc-match-card" id="cc-match-card" href="">
+          <img id="cc-match-image" alt="" width="1200" height="630" decoding="async" />
+        </a>
+        <div class="cc-match-info">
+          <span class="cc-match-no" id="cc-match-no"></span>
+          <h2 id="cc-match-login"></h2>
+          <span class="cc-match-title" id="cc-match-title"></span>
+          <span class="cc-match-prs" id="cc-match-prs"></span>
+          <div class="cc-match-actions">
+            <a class="cc-btn is-primary" id="cc-match-open" href="">{copy.open} →</a>
+            <a class="cc-btn" id="cc-match-github" href="" target="_blank" rel="noopener noreferrer">{copy.github} ↗</a>
+          </div>
+        </div>
+      </section>
+      <p class="cc-empty" id="cc-empty" hidden></p>
       <ul class="cc-grid">
         {people.map(person => (
-          <li class="cc-tile" style={`--accent:${primaryDomain(person).color}`}>
+          <li class="cc-tile" style={`--accent:${primaryDomain(person).color}`} data-login={person.login} data-no={person.no} data-slug={person.slug} data-title={contributorTitle(person, lang)} data-prs={copy.prs(person.prs)}>
             <a href={links.card(person.slug)}>
               <img src={`https://avatars.githubusercontent.com/${encodeURIComponent(person.login)}?s=80`} alt="" width="40" height="40" loading="lazy" decoding="async" />
               <span><b>{person.login}</b><i>{contributorTitle(person, lang)}</i></span>
@@ -73,4 +104,10 @@ const schema = {
       <p class="cc-note">{copy.note}</p>
     </main>
   </div>
+  <script is:inline id="cc-search-config" type="application/json" set:html={jsonScript({
+    total: people.length,
+    count: { one: copy.count(1, people.length), all: copy.count(people.length, people.length), many: copy.count(2, people.length).replace('2', '{n}') },
+    none: copy.none('{q}'),
+  })}></script>
+  <script is:inline set:html={script}></script>
 </ContributorLayout>
