@@ -5,7 +5,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { rectsOverlap, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
+import { labelPoint, rectsOverlap, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
 
 const cli = fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url));
 const fixture = JSON.parse(fs.readFileSync(new URL('./fixtures/dataflow-label-visibility.json', import.meta.url)));
@@ -103,6 +103,42 @@ test('a classified vertical label already beside its own connector retains its p
   assert.deepEqual(result.points, [[100, 186], [100, 242]]);
   assert.deepEqual(result.mask, { x: 8.5, y: 207, width: 85.5, height: 27 });
 });
+
+function twoLineDogleg(controls = {}) {
+  const diagram = structuredClone(fixture);
+  delete diagram.meta.viewBox;
+  diagram.meta.quality_profile = 'showcase';
+  Object.assign(diagram.flows[0], {
+    fromSide: 'bottom', toSide: 'bottom', route: 'bottom-channel',
+    classification: 'Record classification retained across stages', ...controls,
+  });
+  return diagram;
+}
+
+test('a two-line dogleg label clears the horizontal leg even when its first line covers a vertical leg', t => {
+  const html = render(t, twoLineDogleg());
+  const { points, mask } = flow(html);
+  assert.deepEqual(points, [[100, 186], [100, 212], [315, 212], [315, 186]]);
+  assert.match(html, />argv \/ JSON-RPC<\/text>/);
+  assert.match(html, />Record classification retained across stages<\/text>/);
+  assert.equal(mask.height, 27);
+  assert.ok(clearRoute(mask, points), JSON.stringify({ mask, points }));
+});
+
+test('two-line dogleg label repair preserves authored label pins', t => {
+  for (const controls of [
+    { labelDx: 0 }, { labelDy: 0 }, { labelAt: [207.5, 202] },
+    // Give the first segment enough room for this wide label at index zero.
+    { labelSegment: 0, labelDx: 14, labelDy: 12 },
+  ]) {
+    const diagram = twoLineDogleg(controls);
+    const { points, mask } = flow(render(t, diagram));
+    assert.deepEqual(points, [[100, 186], [100, 212], [315, 212], [315, 186]]);
+    assert.deepEqual([mask.x + mask.width / 2, mask.y + 11], labelPoint(diagram.flows[0], points));
+    assert.ok(!clearRoute(mask, points), JSON.stringify({ controls, mask, points }));
+  }
+});
+
 test('an authored two-line interruption on a long connector remains valid and unchanged', t => {
   const diagram = structuredClone(fixture);
   diagram.meta.viewBox = [1080, 360];

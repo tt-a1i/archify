@@ -2594,10 +2594,10 @@ test('public visual-check CLI reports a committed cleanup warning', (t) => {
   assert.equal(first.status, 2, first.stderr || first.stdout);
   const oldReceipt = fs.readFileSync(outputs.receipt);
   const stagingBefore = new Set(stagingDirectories(path.dirname(outputs.receipt)));
-  const hook = path.join(tmp, 'visual-cleanup-warning-hook.mjs');
+  const hook = path.join(tmp, 'visual-cleanup-warning-hook.cjs');
   fs.writeFileSync(hook, `
-    import fs from 'node:fs';
-    import path from 'node:path';
+    const fs = require('node:fs');
+    const path = require('node:path');
     const unlinkSync = fs.unlinkSync.bind(fs);
     let injected = false;
     fs.unlinkSync = (file) => {
@@ -2625,7 +2625,7 @@ test('public visual-check CLI reports a committed cleanup warning', (t) => {
     encoding: 'utf8',
     env: {
       ...baseEnv,
-      NODE_OPTIONS: `--import=${pathToFileURL(hook).href}`,
+      NODE_OPTIONS: `--require ${JSON.stringify(hook)}`,
     },
   });
 
@@ -3194,6 +3194,421 @@ test('visual-check returns 1 when the real reader projects node text below 6px',
   assert.equal(diagnostic?.evidence?.text, 'Compact node');
   assert.equal(diagnostic?.evidence?.minimumProjectedNodeTextPx, 5.72);
   assert.equal(diagnostic?.evidence?.minimumRequiredNodeTextPx, 6);
+});
+
+test('visual-check fails Showcase readability for a dark-only primary label collision', async () => {
+  const input = artifact('primary-label-collision.html');
+  const label = 'Customer payments archive ﷽';
+  const collisions = [{ kind: 'card-spill', leftSpillPx: 0, rightSpillPx: 31.64 }];
+  const inspect = (qualityProfile, diagramType, shrinkText) => async () => {
+    const browser = fakeBrowser({ unreadableAt: ({ theme }) => shrinkText && theme === 'dark' });
+    return {
+      ...browser,
+      async inspect(options) {
+        const metrics = await browser.inspect(options);
+        return {
+          ...metrics, qualityProfile, diagramType,
+          ...(options.theme === 'dark' ? { primaryLabelCollisions: [{ nodeId: 'customer', label, collisions }] } : {}),
+        };
+      },
+    };
+  };
+  const run = (quality, type = 'erd', shrinkText = false) => runVisualCheck({
+    artifactPath: input, chromePath: '/fake/chrome', browserFactory: inspect(quality, type, shrinkText),
+  });
+
+  const showcase = await run('showcase');
+  assert.equal(showcase.exitCode, 1);
+  assert.equal(showcase.receipt.readability.status, 'fail');
+  assert.equal(showcase.receipt.containment.status, 'pass');
+  const readabilityFailures = showcase.receipt.readability.viewports.filter(entry => !entry.readabilityOk);
+  const darkObservations = showcase.receipt.themeStates.viewports.filter(entry => entry.requestedTheme === 'dark');
+  assert.ok(darkObservations.length > 0);
+  assert.deepEqual(readabilityFailures.map(({ width, height, theme }) => ({ width, height, requestedTheme: theme })),
+    darkObservations.map(({ width, height, requestedTheme }) => ({ width, height, requestedTheme })));
+  assert.deepEqual(readabilityFailures[0].primaryLabelCollisions, [{ nodeId: 'customer', label, collisions }]);
+  assert.ok(showcase.receipt.diagnostics.length);
+  for (const issue of showcase.receipt.diagnostics) {
+    assert.equal(issue.code, 'viewer/primary-label-collision');
+    assert.equal(issue.subject.diagramType, 'erd');
+    assert.equal(issue.subject.nodeId, 'customer');
+    assert.equal(issue.subject.viewport.theme, 'dark');
+    assert.deepEqual(issue.evidence, {
+      label, role: 'node-title', owner: 'customer', qualityProfile: 'showcase',
+      collisions: [{ ...collisions[0], line: 1, competitor: 'own-card', coordinateUnit: 'css-px' }],
+    });
+    assert.deepEqual(issue.supportedFixes, [
+      'increase width on entity "customer" (or layout.entityW) or shorten its primary label, deliver the updated source, and rerun visual-check',
+    ]);
+  }
+  const standard = await run('standard');
+  assert.equal(standard.exitCode, 0);
+  assert.deepEqual(standard.receipt.diagnostics, []);
+  const classIssue = primaryLabelIssues((await run('showcase', 'class')).receipt)[0];
+  assert.deepEqual(classIssue?.supportedFixes, [
+    'increase width on type "customer" (or layout.typeW/layout.typeMaxW) or shorten its primary label, deliver the updated source, and rerun visual-check',
+  ]);
+  const combined = (await run('showcase', 'erd', true)).receipt;
+  assert.deepEqual(combined.readability.viewports.filter(entry => !entry.readabilityOk).map(({ width, height, theme }) => (
+    { width, height, requestedTheme: theme }
+  )), darkObservations.map(({ width, height, requestedTheme }) => ({ width, height, requestedTheme })));
+  for (const code of ['viewer/primary-label-collision', 'viewer/projected-text-readability']) {
+    assert.equal(combined.diagnostics.filter(issue => issue.code === code).length, darkObservations.length);
+  }
+});
+
+test('real Chrome checks computed Showcase text size in light and dark themes', async t => {
+  const chromePath = findChrome();
+  if (!chromePath) return t.skip('Chrome/Chromium is unavailable');
+  const golden = fs.readFileSync(path.join(skillRoot, '..', 'examples', 'tree-payment-platform-rendered.html'), 'utf8');
+  const controlPath = artifact('showcase-font-control.html');
+  fs.writeFileSync(controlPath, golden);
+  const control = await runBrowserCheck({ artifactPath: controlPath, chromePath });
+  assert.equal(control.exitCode, 0, JSON.stringify(control.receipt.diagnostics));
+  assert.equal(control.receipt.readability.status, 'pass');
+  const controlViewports = control.receipt.readability.viewports;
+  assert.ok(controlViewports.length > 0);
+  assert.ok(controlViewports.every(entry =>
+    entry.qualityProfile === 'showcase' && entry.readabilityOk
+    && Number.isFinite(entry.minimumProjectedNodeTextPx)
+    && entry.minimumProjectedNodeTextPx >= entry.minimumRequiredNodeTextPx));
+
+  for (const [theme, check, selector] of [
+    ['light', runBrowserCheck, 'text[data-node-label]'],
+    ['dark', runBrowserCheck, 'text[data-node-label]'],
+    ['dark', runVisualCheck, 'text[data-node-label]'],
+    ['dark', runBrowserCheck, 'text[data-node-label] tspan'],
+  ]) {
+    const tag = selector.includes('tspan') ? 'tspan' : 'text';
+    const artifactPath = artifact('showcase-font-' + theme + '-' + check.name + '-' + tag + '.html');
+    const style = '<style>html[data-theme="' + theme + '"] svg g[data-node-id="platform"] ' + selector + ' { font-size: 2px !important; }</style>';
+    fs.writeFileSync(artifactPath, golden.replace('</head>', style + '</head>'));
+    const { exitCode, receipt } = await check({ artifactPath, chromePath });
+    assert.equal(exitCode, 1, JSON.stringify(receipt));
+    assert.equal(receipt.readability.status, 'fail');
+    const failures = receipt.readability.viewports.filter(entry => !entry.readabilityOk);
+    const viewport = ({ width, height }) => ({ width, height });
+    assert.ok(failures.length > 0);
+    assert.deepEqual(failures.map(viewport),
+      receipt.themeStates.viewports.filter(entry => entry.requestedTheme === theme).map(viewport));
+    assert.ok(failures.every(entry => entry.theme === theme && entry.minimumProjectedNodeTextPx === 2));
+    const issues = receipt.diagnostics.filter(entry => entry.code === 'viewer/projected-text-readability');
+    assert.deepEqual(issues.map(entry => entry.subject.viewport), failures.map(entry => ({ ...viewport(entry), theme })));
+    assert.ok(issues.every(issue => issue.evidence.owner?.id === 'platform'));
+    if (theme === 'dark') {
+      assert.deepEqual(receipt.readability.viewports.filter(entry => entry.theme === 'light'), controlViewports);
+    }
+  }
+
+  const overriddenSpanPath = artifact('showcase-font-parent-2px-span-readable.html');
+  const spanReadableStyle = '<style>svg g[data-node-id="platform"] text[data-node-label] { font-size: 2px !important; } svg g[data-node-id="platform"] text[data-node-label] tspan { font-size: 14.5px !important; }</style>';
+  fs.writeFileSync(overriddenSpanPath, golden.replace('</head>', spanReadableStyle + '</head>'));
+  const spanReadable = await runBrowserCheck({ artifactPath: overriddenSpanPath, chromePath });
+  assert.equal(spanReadable.exitCode, 0, JSON.stringify(spanReadable.receipt.diagnostics));
+  assert.equal(spanReadable.receipt.readability.status, 'pass');
+});
+
+test('visual-check detects a Showcase Waterfall label overlapping an incomplete timing bar in real Chrome', async t => {
+  const chromePath = findChrome();
+  if (!chromePath) return t.skip('Chrome/Chromium is unavailable');
+  const dir = fs.mkdtempSync(path.join(tmp, 'waterfall-open-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const source = path.join(dir, 'trace.waterfall.json');
+  const renderer = path.join(skillRoot, 'renderers', 'waterfall', 'render-waterfall.mjs');
+  const label = 'Pending operation awaiting response';
+  async function inspect(name, file) {
+    const output = path.join(dir, file);
+    fs.writeFileSync(source, JSON.stringify({
+      schema_version: 1, diagram_type: 'waterfall',
+      meta: { title: 'Trace with missing end', locale: 'en', evidence: 'illustrative', quality_profile: 'showcase' },
+      spans: [
+        { id: 'pending', name, start: 0, status: 'incomplete' },
+        { id: 'recorded', name: 'Recorded span', start: 0, end: 100 },
+      ],
+    }));
+    const rendered = spawnSync(process.execPath, [renderer, source, output], {
+      encoding: 'utf8', env: { ...process.env, ARCHIFY_QUALITY_PROFILE: 'showcase' },
+    });
+    assert.equal(rendered.status, 0, rendered.stdout + rendered.stderr);
+    // The renderer sizes the column from the name before CSS tracking. Add
+    // enough space between letters to push only the long name into the bar.
+    const html = fs.readFileSync(output, 'utf8');
+    const style = '<style>[data-node-id="pending"] text[data-node-label] { letter-spacing: 5px; }</style>';
+    fs.writeFileSync(output, html.replace('</head>', style + '</head>'));
+    return runVisualCheck({ artifactPath: output, chromePath });
+  }
+
+  const failed = await inspect(label, 'overlapping.html');
+  assert.equal(failed.exitCode, 1, JSON.stringify(failed.receipt.diagnostics));
+  const issue = failed.receipt.diagnostics.find(entry => entry.code === 'viewer/primary-label-collision');
+  assert.equal(issue?.subject.diagramType, 'waterfall');
+  assert.equal(issue.subject.nodeId, 'pending');
+  assert.equal(issue.evidence.label, label);
+  assert.ok(issue.evidence.collisions.some(collision => collision.selector === '.wf-open' && collision.overlapWidthPx > 2));
+  assert.deepEqual(issue.supportedFixes, [
+    'increase layout.width or shorten the primary name of span "pending" so it clears the timing bar, deliver the updated source, and rerun visual-check',
+  ]);
+
+  const repaired = await inspect('Pending', 'shortened.html');
+  assert.equal(repaired.exitCode, 0, JSON.stringify(repaired.receipt.diagnostics));
+  assert.equal(repaired.receipt.readability.status, 'pass');
+  assert.ok(!repaired.receipt.diagnostics.some(entry => entry.code === 'viewer/primary-label-collision'));
+});
+
+const nativeShowcase = [
+  ['architecture', 'web-app', [['text[data-boundary-label]', 'architecture-boundary', 'own-label-mask']]],
+  ['workflow', 'agent-tool-call', [
+    ['[data-composition-frame-kind="lane"] + text', 'workflow-lane', 'own-frame'],
+    ['[data-composition-frame-kind="group"] + text', 'workflow-group', 'own-frame'],
+    ['rect.phase-chip + text', 'workflow-phase', 'phase-chip'],
+  ]],
+  ['dataflow', 'product-analytics', [['[data-composition-frame-kind="stage"] + text', 'dataflow-stage', 'own-frame']]],
+  ['sequence', 'cache-miss', [['[data-graph-role="segment-label"] > text', 'sequence-segment', 'own-label-mask']]],
+  ['lifecycle', 'agent-run', []],
+  ['tree', 'payment-platform', []],
+  ['timeline', 'payment-incident', [['g[data-timeline-lane] > text', 'timeline-lane', 'own-frame']]],
+];
+const primaryLabelIssues = receipt => receipt.diagnostics.filter(({ code }) => code === 'viewer/primary-label-collision');
+const groupCaptionIssues = receipt => receipt.diagnostics.filter(({ code }) => code === 'viewer/workflow-group-caption-obscured');
+const nodeFixFields = {
+  architecture: /size of component .*layout\.cellW\/layout\.cellH.*label, sublabel, or tag/u,
+  workflow: /width of step .*label, sublabel, or tag/u,
+  dataflow: /width of node .*label, sublabel, or tag/u,
+  sequence: /^set meta\.column_fit to "content", widen meta\.viewBox, or shorten the label or sublabel of participant .*explanation or cards/u,
+  lifecycle: /^shorten the label or sublabel of state .*explanation or cards/u,
+  tree: /layout\.nodeW or layout\.nodeMaxW.*label or sublabel/u,
+  timeline: /layout\.width.*title or detail/u,
+};
+
+function showcaseCopy(dir, name, family, scene, edit, args = []) {
+  const original = path.join(__dirname, '..', 'docs', 'gallery', 'artifacts', `${scene}.${family}.html`);
+  const output = path.join(dir, `${name}.html`);
+  if (edit) {
+    const html = fs.readFileSync(original, 'utf8');
+    assert.ok(html.includes('</body>'));
+    fs.writeFileSync(output, html.replace('</body>', `<script>(${edit})(...${JSON.stringify(args)});</script></body>`));
+  } else {
+    fs.copyFileSync(original, output);
+  }
+  return output;
+}
+
+function damageNativeLabels(family, captions) {
+  const svg = document.querySelector('.diagram-container svg');
+  const dark = new URLSearchParams(location.search).get('theme') === 'dark';
+  const titles = Array.from(svg.querySelectorAll('g[data-node-id] > text[data-node-label]'));
+  const [spill, overlap] = titles;
+  const card = spill.parentElement.querySelector(':scope > rect.c-mask').getBBox();
+  const makeSvg = (tag, attrs) => {
+    const element = document.createElementNS(svg.namespaceURI, tag);
+    for (const [key, value] of Object.entries(attrs)) element.setAttribute(key, value);
+    return element;
+  };
+  const spillTitle = title => title.setAttribute('transform', 'translate(180 0)');
+
+  if (family === 'tree') {
+    const hidden = svg.querySelector('g[data-node-id="card_payment"] > text[data-node-label]');
+    spillTitle(hidden);
+    Archify.treeBranches.collapse('payments');
+  }
+  if (family === 'sequence') {
+    const frame = svg.querySelector('[data-composition-frame-kind="segment"]').getBBox();
+    const x = dark ? card.x + 6 : frame.x + frame.width / 2;
+    const y = dark ? card.y + 16 : frame.y + 28;
+    const edge = svg.querySelector('g[data-edge-id="open-page"]');
+    const note = makeSvg('text', { x, y, 'font-size': 8, 'data-detail': 'context' });
+    note.textContent = 'Message note';
+    edge.append(makeSvg('rect', {
+      x: x - 2, y: y - 10, width: 94, height: 14, 'data-graph-role': 'message-note-background',
+    }), note);
+  }
+  if (!dark) return;
+
+  spill.setAttribute('transform', `translate(${card.x + card.width - spill.getBBox().x + 8} 0)`);
+  const sibling = overlap.cloneNode(true);
+  sibling.removeAttribute('data-node-label');
+  sibling.setAttribute('data-detail', 'context');
+  overlap.after(sibling);
+  const char = overlap.getExtentOfChar(0);
+  overlap.parentElement.append(makeSvg('rect', {
+    x: char.x, y: char.y, width: 9, height: char.height, 'data-change-badge': 'added',
+  }));
+  for (const [selector] of captions) {
+    svg.querySelector(selector)?.setAttribute('transform', 'translate(1400 0)');
+  }
+}
+
+for (const [family, scene, captions] of nativeShowcase) {
+  test(`real Chrome checks Showcase ${family} card containment, visible marks, and sibling rows`, async t => {
+    const chromePath = findChrome();
+    if (!chromePath) return t.skip('Chrome/Chromium is unavailable');
+    const dir = fs.mkdtempSync(path.join(tmp, `${family}-labels-`));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const check = artifactPath => runVisualCheck({ artifactPath, chromePath });
+    const clean = await check(showcaseCopy(dir, 'published', family, scene));
+    assert.equal(clean.exitCode, 0, JSON.stringify(clean.receipt.diagnostics));
+    assert.equal(clean.receipt.status, 'pass');
+    assert.deepEqual(primaryLabelIssues(clean.receipt), []);
+    assert.ok(clean.receipt.readability.viewports.every(entry =>
+      entry.diagramType === family && entry.primaryLabelCheckStatus === 'checked'));
+
+    const damaged = await check(showcaseCopy(dir, 'damaged', family, scene, damageNativeLabels, [family, captions]));
+    const issues = primaryLabelIssues(damaged.receipt);
+    assert.equal(damaged.exitCode, 1, JSON.stringify(damaged.receipt.diagnostics));
+    assert.equal(damaged.receipt.readability.status, 'fail');
+    assert.ok(issues.length);
+    for (const issue of issues) {
+      assert.equal(issue.severity, 'error');
+      assert.equal(issue.subject.diagramType, family);
+      assert.equal(issue.subject.viewport.theme, 'dark', JSON.stringify(issue));
+      assert.ok(issue.evidence.label && issue.evidence.role && issue.evidence.owner !== null);
+      assert.ok(issue.evidence.collisions.every(collision => collision.coordinateUnit === 'svg' && collision.line > 0));
+      assert.match(issue.supportedFixes[0], /deliver the updated source/);
+      if (issue.evidence.role === 'node-title') assert.match(issue.supportedFixes[0], nodeFixFields[family]);
+    }
+    assert.ok(damaged.receipt.readability.viewports.some(entry => entry.theme === 'dark' && !entry.readabilityOk));
+    const hasCollision = (role, competitor, kind) => issues.some(issue => issue.evidence.role === role
+      && issue.evidence.collisions.some(collision => collision.competitor === competitor && collision.kind === kind));
+    assert.ok(hasCollision('node-title', 'own-card', 'spill'));
+    assert.ok(hasCollision('node-title', '[data-change-badge]', 'overlap'));
+    assert.ok(hasCollision('node-context', 'node-title', 'overlap'));
+    for (const [, role, competitor] of captions) assert.ok(hasCollision(role, competitor, 'spill'), role);
+    if (family === 'tree') assert.ok(issues.every(issue => issue.evidence.owner !== 'card_payment'));
+    if (family === 'sequence') {
+      assert.ok(hasCollision('sequence-note', 'node:user', 'overlap'));
+      assert.ok(issues.filter(issue => issue.evidence.role === 'sequence-note')
+        .every(issue => issue.evidence.collisions.every(collision => collision.competitor === 'node:user')));
+    }
+  });
+}
+
+test('real Chrome detects wrapped Tree title rows sharing a baseline', async t => {
+  const chromePath = findChrome();
+  if (!chromePath) return t.skip('Chrome/Chromium is unavailable');
+  const dir = fs.mkdtempSync(path.join(tmp, 'tree-own-line-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const artifactPath = showcaseCopy(dir, 'overlapping-rows', 'tree', 'payment-platform', () => {
+    const [first, second] = document.querySelectorAll('[data-node-id="reconciliation"] > text[data-node-label] > tspan');
+    second.setAttribute('y', first.getAttribute('y'));
+  });
+  const { exitCode, receipt } = await runBrowserCheck({ artifactPath, chromePath });
+  assert.equal(exitCode, 1, JSON.stringify(receipt.diagnostics));
+  const issue = primaryLabelIssues(receipt).find(issue => issue.evidence.owner === 'reconciliation');
+  assert.equal(issue?.evidence.role, 'node-title');
+  const overlap = issue.evidence.collisions.find(collision => collision.competitor === 'own-line');
+  assert.equal(overlap?.line, 2);
+  assert.equal(overlap.competitorLine, 1);
+  assert.equal(overlap.competitorLabel, issue.evidence.label);
+  assert.ok(overlap.overlapWidth > 2 && overlap.overlapHeight > 2);
+});
+
+test('real Chrome detects a Timeline lane label under a later event card inside its lane', async t => {
+  const chromePath = findChrome();
+  if (!chromePath) return t.skip('Chrome/Chromium is unavailable');
+  const dir = fs.mkdtempSync(path.join(tmp, 'timeline-lane-card-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const artifactPath = showcaseCopy(dir, 'caption-covered', 'timeline', 'payment-incident', () => {
+    const label = document.querySelector('[data-timeline-lane="release"] > text');
+    const mask = document.querySelector('[data-node-id="deploy"] > rect.c-mask');
+    const card = mask.getBBox();
+    const target = new DOMPoint(card.x + 8, card.y + 20).matrixTransform(label.getScreenCTM().inverse().multiply(mask.getScreenCTM()));
+    label.setAttribute('x', target.x);
+    label.setAttribute('y', target.y);
+  });
+  const { exitCode, receipt } = await runBrowserCheck({ artifactPath, chromePath });
+  assert.equal(exitCode, 1, JSON.stringify(receipt.diagnostics));
+  const issue = primaryLabelIssues(receipt).find(issue => issue.evidence.role === 'timeline-lane');
+  assert.equal(issue?.evidence.owner, 'release');
+  assert.deepEqual(issue.evidence.collisions.map(({ competitor }) => competitor), ['node:deploy']);
+  assert.match(issue.supportedFixes[0], /lane label or increase layout\.width/u);
+});
+
+test('real Chrome reports unavailable when no primary-label geometry was measured', async t => {
+  const chromePath = findChrome();
+  if (!chromePath) return t.skip('Chrome/Chromium is unavailable');
+  const dir = fs.mkdtempSync(path.join(tmp, 'labels-unmeasurable-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const [family, scene, remove] of [['erd', 'orders', true], ['erd', 'orders', false], ['tree', 'payment-platform', false]]) {
+    const artifactPath = showcaseCopy(dir, `${family}-${remove ? 'stripped' : 'hidden'}`, family, scene, remove => {
+      for (const text of document.querySelectorAll('g[data-node-id] > text')) {
+        if (remove) text.removeAttribute('data-node-label');
+        else text.style.visibility = 'hidden';
+      }
+    }, [remove]);
+    const { exitCode, receipt } = await runBrowserCheck({ artifactPath, chromePath });
+    assert.equal(exitCode, 0, JSON.stringify(receipt.diagnostics));
+    assert.deepEqual(primaryLabelIssues(receipt), []);
+    assert.ok(receipt.readability.viewports.every(entry =>
+      entry.diagramType === family && entry.primaryLabelCheckStatus === 'unavailable'), family);
+  }
+});
+
+test('real Chrome identifies frame-free Dataflow and reports unavailable for unknown or ambiguous signatures', async t => {
+  const chromePath = findChrome();
+  if (!chromePath) return t.skip('Chrome/Chromium is unavailable');
+  const dir = fs.mkdtempSync(path.join(tmp, 'dataflow-dispatch-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const [state, status] of [['stream', 'checked'], ['unknown', 'unavailable'], ['ambiguous', 'unavailable']]) {
+    const artifactPath = showcaseCopy(dir, state, 'dataflow', 'product-analytics', state => {
+      const svg = document.querySelector('.diagram-container svg');
+      for (const frame of svg.querySelectorAll('[data-composition-frame-kind="stage"]')) {
+        frame.nextElementSibling.remove();
+        frame.remove();
+      }
+      if (state === 'unknown') svg.removeAttribute('data-motion-choreography');
+      if (state === 'ambiguous') svg.setAttribute('data-lifecycle-layout', 'main-path-v3');
+    }, [state]);
+    const { exitCode, receipt } = await runBrowserCheck({ artifactPath, chromePath });
+    assert.equal(exitCode, 0, JSON.stringify(receipt.diagnostics));
+    assert.ok(receipt.readability.viewports.every(entry => entry.primaryLabelCheckStatus === status));
+    assert.deepEqual(primaryLabelIssues(receipt), []);
+  }
+});
+
+test('real Chrome warns about the published Workflow group captions only when cards paint over them', async t => {
+  const chromePath = findChrome();
+  if (!chromePath) return t.skip('Chrome/Chromium is unavailable');
+  const dir = fs.mkdtempSync(path.join(tmp, 'workflow-caption-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const useWidthFirstReader = artifactPath => {
+    // These legacy pages already overflow the desktop viewport. Give the
+    // control copies the current Workflow Reader fit with the same SVG geometry.
+    const html = fs.readFileSync(artifactPath, 'utf8');
+    const opening = '<svg viewBox="0 0 720 900"';
+    assert.ok(html.includes(opening));
+    fs.writeFileSync(artifactPath, html.replace(opening, opening + ' data-reader-fit="width-first"'));
+    return artifactPath;
+  };
+  for (const [scene, expected] of [
+    ['release-delivery', [['Blocking checks', 'node:build']]],
+    ['incident-response', [['Incident command', 'node:page'], ['If impact persists', 'node:escalate']]],
+  ]) {
+    const artifactPath = showcaseCopy(dir, scene, 'workflow', scene);
+    const published = await runBrowserCheck({ artifactPath, chromePath });
+    assert.deepEqual(primaryLabelIssues(published.receipt), []);
+    assert.equal(published.receipt.readability.status, 'pass');
+    assert.ok(groupCaptionIssues(published.receipt).length);
+    assert.ok(published.receipt.diagnostics.filter(issue => issue.severity === 'error')
+      .every(issue => issue.code === 'viewer/viewport-overflow'));
+    useWidthFirstReader(artifactPath);
+    const { exitCode, receipt } = await runVisualCheck({ artifactPath, chromePath });
+    assert.equal(exitCode, 0, JSON.stringify(receipt.diagnostics));
+    assert.equal(receipt.ok, true);
+    assert.equal(receipt.status, 'pass');
+    assert.deepEqual(primaryLabelIssues(receipt), []);
+    const warnings = groupCaptionIssues(receipt);
+    assert.ok(warnings.every(issue => issue.severity === 'warning' && issue.evidence.role === 'workflow-group'));
+    const pairs = warnings.flatMap(({ evidence }) => evidence.collisions.map(({ competitor }) =>
+      JSON.stringify([evidence.label, competitor])));
+    assert.deepEqual([...new Set(pairs)].sort(), expected.map(pair => JSON.stringify(pair)).sort());
+  }
+  const artifactPath = useWidthFirstReader(showcaseCopy(dir, 'caption-on-top', 'workflow', 'release-delivery', () => {
+    const group = document.querySelector('[data-composition-frame-kind="group"]');
+    group.parentElement.append(group, group.nextElementSibling);
+  }));
+  const { exitCode, receipt } = await runBrowserCheck({ artifactPath, chromePath });
+  assert.equal(exitCode, 0, JSON.stringify(receipt.diagnostics));
+  assert.deepEqual(groupCaptionIssues(receipt), []);
 });
 
 test('visual-check returns 1 when the navigation dock obscures the SVG legend', async () => {

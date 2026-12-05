@@ -32,7 +32,7 @@ function fixture(t) {
   fs.writeFileSync(releasePath, `${JSON.stringify({
     schemaVersion: 1, skillId: 'archify', channel: 'stable', version: installed,
     source: { repository: 'https://github.com/tt-a1i/archify' },
-    updateManifestUrl: 'https://tt-a1i.github.io/archify/skill-updates/archify/stable.json',
+    updateManifestUrl: 'https://archify.si/skill-updates/archify/stable.json',
   })}\n`);
   return { root, releasePath, cacheDirectory: path.join(root, 'cache') };
 }

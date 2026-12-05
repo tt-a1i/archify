@@ -78,9 +78,11 @@ function snapshotHost(root, { contents, names, assertFileUnchanged }, { captured
       return exists;
     },
     directoryExists: dir => captured(dir) ? directories.has(canonical(dir)) : live('directoryExists', dir),
-    getDirectories: dir => captured(dir)
-      ? [...directories].filter(child => child !== canonical(dir) && canonical(path.dirname(child)) === canonical(dir)).sort()
-      : live('getDirectories', dir),
+    getDirectories(dir) {
+      if (!captured(dir)) return live('getDirectories', dir);
+      const names = children.get(canonical(dir))?.directories || [];
+      return [...names].map(name => canonical(path.join(dir, name))).sort();
+    },
     readFile(file) {
       const text = readFile(file);
       reads.set(path.resolve(file), text);

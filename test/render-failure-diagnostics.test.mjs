@@ -116,13 +116,15 @@ test('render layout rejection exposes the existing diagnostic and preserves an e
   assertHumanFailure(result, 'architecture/component-label-overflow');
   assert.match(result.stderr, /shorten the label or widen size/);
   assert.equal(fs.readFileSync(output, 'utf8'), 'trusted artifact');
+  const subject = { diagramType: 'architecture', nodeId: 'node', path: '/components/0/label' };
   for (const command of ['validate', 'deliver']) {
     const machine = run([cli, command, 'architecture', input, ...(command === 'deliver' ? [output] : []), '--json'], cwd);
     assert.equal(machine.status, 1);
     assert.equal(machine.stderr, '');
     const failure = JSON.parse(machine.stdout);
     assert.equal(failure.diagnostics[0].code, 'architecture/component-label-overflow');
-    assert.deepEqual(failure.diagnostics[0].subject, { diagramType: 'architecture', nodeId: 'node' });
+    assert.deepEqual(failure.diagnostics[0].subject, subject);
+    assert.equal(failure.diagnostics[0].evidence.verifiedRepair?.kind, 'optional-component-size');
   }
   assert.equal(fs.readFileSync(output, 'utf8'), 'trusted artifact');
 
@@ -141,7 +143,7 @@ test('render layout rejection exposes the existing diagnostic and preserves an e
     const layout = failure.diagnostics.find(entry => entry.code === 'architecture/component-label-overflow');
     assert.equal(warning?.severity, 'warning');
     assert.equal(layout?.severity, 'error');
-    assert.deepEqual(layout.subject, { diagramType: 'architecture', nodeId: 'node' });
+    assert.deepEqual(layout.subject, subject);
     assert.match(layout.message, /shorten the label or widen size/);
     assert.ok(Array.isArray(layout.supportedFixes));
     assert.equal(fs.readFileSync(output, 'utf8'), 'trusted artifact');

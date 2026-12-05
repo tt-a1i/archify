@@ -88,6 +88,106 @@ function scratch() {
   return createScratchDirectory(path.join(os.tmpdir(), 'archify-pr-pack-'));
 }
 
+test('pr validate and build reserve SVG paths and Markdown asset IDs before writing', () => {
+  const dir = scratch();
+  const view = { id: 'overview', title: 'Checkout overview', type: 'architecture', input: 'topology.json' };
+  const story = {
+    id: 'overview',
+    duration: 6,
+    stages: [{ view: 'overview' }],
+    steps: [{ at: 0, title: 'Checkout request', body: 'Client calls the checkout service.' }],
+  };
+  const suffixedView = { ...view, id: 'overview-light', theme: 'light' };
+  const cases = [
+    {
+      name: 'case-only-views', views: [{ ...view, id: 'Overview' }, view],
+      kind: 'snapshot path', value: 'overview.json',
+    },
+    {
+      name: 'case-only-default-story', views: [{ ...view, id: 'Walkthrough' }],
+      story: { ...story, id: undefined, stages: [{ view: 'Walkthrough' }] },
+      kind: 'SVG path', value: 'walkthrough-light.svg',
+    },
+    {
+      name: 'case-only-theme-suffix', views: [view, { ...suffixedView, id: 'Overview-LIGHT' }],
+      kind: 'SVG path', value: 'Overview-LIGHT.svg',
+    },
+    { name: 'same-view-and-story', views: [view], story, kind: 'SVG path', value: 'overview-light.svg' },
+    {
+      name: 'default-story-id', views: [{ ...view, id: 'walkthrough' }],
+      story: { ...story, id: undefined, stages: [{ view: 'walkthrough' }] },
+      kind: 'SVG path', value: 'walkthrough-light.svg',
+    },
+    { name: 'theme-suffix', views: [view, suffixedView], kind: 'SVG path', value: 'overview-light.svg' },
+    {
+      name: 'staged-view-theme', views: [{ ...view, theme: 'light', storyOnly: true }, suffixedView],
+      story: { ...story, id: 'story' }, kind: 'SVG path', value: 'overview-light.svg',
+    },
+    {
+      name: 'asset-id-only', views: [{ ...view, theme: 'light' }, { ...view, id: 'detail' }],
+      story: { ...story, stages: [{ view: 'detail' }] }, kind: 'asset ID', value: 'overview-light',
+    },
+  ];
+  for (const { name, views, story: packStory, kind, value } of cases) {
+    const file = writePack(dir, { manifest: manifest({ views, story: packStory, changes: [] }) });
+    const outDir = path.join(dir, name);
+    for (const args of [['validate', file], ['build', file, '--out-dir', outDir]]) {
+      const result = run(['pr', ...args, '--json']);
+      assert.equal(result.status, 1, name + ': ' + result.stdout + result.stderr);
+      const failure = JSON.parse(result.stdout);
+      assert.equal(failure.stage, 'manifest', name);
+      const [diagnostic] = failure.diagnostics;
+      assert.equal(diagnostic.code, 'pr-pack/output-collision', name);
+      assert.equal(diagnostic.evidence.kind, kind, name);
+      assert.equal(diagnostic.evidence.value, value, name);
+      assert.equal(new Set(diagnostic.evidence.owners).size, 2, name);
+    }
+    assert.equal(fs.existsSync(outDir), false, name);
+  }
+
+  const file = writePack(dir, { manifest: manifest({ platform: 'gitlab', views: [view, suffixedView], changes: [] }) });
+  const valid = run(['pr', 'validate', file, '--json']);
+  assert.equal(valid.status, 0, valid.stdout + valid.stderr);
+  const outDir = path.join(dir, 'platform-override');
+  const viewsDir = path.join(outDir, 'views');
+  const existing = path.join(viewsDir, 'overview-light.svg');
+  fs.mkdirSync(viewsDir, { recursive: true });
+  fs.writeFileSync(existing, 'previous SVG');
+  const build = run(['pr', 'build', file, '--platform', 'github', '--out-dir', outDir, '--json']);
+  assert.equal(build.status, 1, build.stdout + build.stderr);
+  assert.equal(JSON.parse(build.stdout).diagnostics[0].code, 'pr-pack/output-collision');
+  assert.deepEqual(fs.readdirSync(outDir), ['views']);
+  assert.deepEqual(fs.readdirSync(viewsDir), ['overview-light.svg']);
+  assert.equal(fs.readFileSync(existing, 'utf8'), 'previous SVG');
+});
+
+test('pr build keeps differently cased Markdown asset IDs when the filenames are distinct', () => {
+  const dir = scratch();
+  const data = manifest({
+    views: [
+      { id: 'Overview', title: 'Overview view', type: 'architecture', input: 'topology.json', theme: 'light' },
+      { id: 'detail', title: 'Detail view', type: 'architecture', input: 'topology.json', storyOnly: true },
+    ],
+    story: {
+      id: 'overview',
+      duration: 6,
+      stages: [{ view: 'detail' }],
+      steps: [{ at: 0, title: 'Checkout request', body: 'Client calls the checkout service.' }],
+    },
+    changes: [],
+  });
+  const file = writePack(dir, { manifest: data });
+  const outDir = path.join(dir, 'out');
+  const result = run(['pr', 'build', file, '--out-dir', outDir, '--json']);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const { assets, markdown } = JSON.parse(result.stdout);
+  assert.deepEqual(assets.map(({ id, path: file }) => [id, path.basename(file)]), [
+    ['overview-light', 'overview-light.svg'], ['overview-dark', 'overview-dark.svg'], ['Overview-light', 'Overview.svg'],
+  ]);
+  const draft = fs.readFileSync(markdown.path, 'utf8');
+  for (const { placeholder } of assets) assert.ok(draft.includes(placeholder), placeholder);
+});
+
 test('pr build renders offline HTML, Camo-safe dual-theme SVGs, an anchored Markdown draft and a receipt', () => {
   const dir = scratch();
   const file = writePack(dir);
