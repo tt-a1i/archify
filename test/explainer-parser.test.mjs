@@ -2,9 +2,72 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {parseExplainer} from '../archify/explainer/parse.mjs';
 import {validateExplainer} from '../archify/explainer/validate.mjs';
+import {prepareExplainerDiagrams} from '../archify/explainer/diagrams.mjs';
 
 const draft = content => `# Cache choice {#cache-choice}\n\nRead the cache first on the request path.\n\n@source docs title="Fixture facts"\n\n## What follows? {#reasoning}\n\n${content}\n`;
 const parse = value => { const result=parseExplainer(value,{inputPath:'answer.md'}); assert.ok(result.document,JSON.stringify(result.diagnostics));return result; };
+
+test('truncated JSON points to the EOF line with or without a position in the parse error', t => {
+  const truncated = '{\n  "schema_version": 1,\n  "diagram_type": "explainer"';
+  const inputs = [[truncated, 3], [`${truncated}\n`, 4]];
+  const checkInputs = () => {
+    for (const [source, line] of inputs) {
+      const result = parseExplainer(source);
+      assert.equal(result.document, null);
+      assert.deepEqual(result.diagnostics.map(d => [d.code, d.subject.line]), [['explainer/parse-json', line]]);
+    }
+  };
+  checkInputs();
+  const parseJson = JSON.parse;
+  t.mock.method(JSON, 'parse', (...args) => {
+    if (inputs.some(([source]) => source === args[0])) throw new SyntaxError('Unexpected end of JSON input');
+    return parseJson(...args);
+  });
+  checkInputs();
+  const quoted = parseExplainer('[end of json input\n]');
+  assert.equal(quoted.document, null);
+  assert.deepEqual(quoted.diagnostics.map(d => [d.code, d.subject.line]), [['explainer/parse-json', 1]]);
+});
+
+test('native shorthand failures identify authored rows before and after locale recompilation', async () => {
+  const sequence = draft('@sequence id=trace\n| Client | API | Request |\n| API | Client | Reply | strange |');
+  const schema = parseExplainer(sequence, { inputPath: 'answer.md' }).diagnostics[0];
+  assert.equal(schema.evidence.native.code, 'schema/enum');
+  assert.deepEqual([schema.subject.input, schema.subject.path, schema.subject.line],
+    ['answer.md', '/panels/0/blocks/0', sequence.split('\n').findIndex(line => line.includes('strange')) + 1]);
+
+  const workflow = draft(`@workflow id=workflow
+| api | API | backend |
+| cache | Cache | database |
+| store | Store | database |
+| api > cache | Query |
+| api > store | Persist |
+| api > missing | Dispatch |
+
+@meta locale=en`);
+  const tree = draft('@tree id=tree\n| root | Root |\n| orders | Orders | root |\n| detail | Detail | ordrs |');
+  for (const [text, nativeCode, row] of [
+    [workflow, 'workflow/unknown-edge-endpoint', 'Dispatch'],
+    [tree, 'tree/missing-parent', 'ordrs'],
+  ]) {
+    const { document, sourceMap } = parse(text);
+    const before = JSON.stringify(document);
+    if (text === workflow) assert.match(document.panels[0].blocks[0].spec.lanes[1].label, /^Branch /);
+    await assert.rejects(prepareExplainerDiagrams(document, { sourcePath: 'answer.md', sourceMap }), error => {
+      const diagnostic = error.archifyDiagnostics.find(item => item.evidence.native.code === nativeCode);
+      assert.ok(diagnostic, JSON.stringify(error.archifyDiagnostics));
+      const rowLine = text.split('\n').findIndex(line => line.includes(row)) + 1;
+      assert.deepEqual([diagnostic.subject.input, diagnostic.subject.path, diagnostic.subject.line],
+        ['answer.md', '/panels/0/blocks/0', rowLine]);
+      assert.equal(diagnostic.evidence.verifiedRepair, undefined);
+      assert.match(diagnostic.supportedFixes[0], new RegExp(`line ${rowLine}\\b`));
+      assert.doesNotMatch(diagnostic.supportedFixes.join(' '), /(?:set|remove) \/|\/spec/);
+      if (text === tree) assert.equal(diagnostic.evidence.native.evidence.verifiedParentId, 'orders');
+      return true;
+    });
+    assert.equal(JSON.stringify(document), before);
+  }
+});
 
 test('explainer author families preserve literal values and normalize typed public data',()=>{
   const result=parse(draft(`A **direct** paragraph with [facts](source:docs).
@@ -73,6 +136,33 @@ test('JSON is not reinterpreted and exact nested field lines survive schema diag
   assert.equal(validated.diagnostics.find(entry=>entry.subject.path==='/panels/0/blocks/0/value').subject.line,8);
   const duplicate=parseExplainer('{"answer":{},"answer":{}}');assert.equal(duplicate.document,null);assert.match(duplicate.diagnostics[0].message,/Duplicate JSON/);
   assert.ok(parseExplainer('{"sources":{}}').document,'valid JSON with the wrong shape should reach schema validation');
+});
+
+test('JSON source locations include escaped string values and duplicate decoded keys', () => {
+  const json = String.raw`{"answer":{"a\u002fb":"quote: \" slash: \\ newline: \n", "next":7}}`;
+  const result = parseExplainer(json);
+  const { start, end } = result.sourceMap['/answer/a~1b'];
+  assert.equal(JSON.parse(json.slice(start, end)), result.document.answer['a/b']);
+  assert.equal(result.document.answer.next, 7);
+  const duplicate = parseExplainer(String.raw`{"answer":{"a\u002fb":"first", "a/b":"second"}}`);
+  assert.equal(duplicate.document, null);
+  assert.equal(duplicate.diagnostics[0].subject.path, '/answer/a~1b');
+});
+
+test('Markdown metadata points to the directive that assigned each value', () => {
+  const text = [
+    '# Title', '', 'Answer.', '', '@meta quality_profile=nonsense', '',
+    '@meta locale=en', '@meta repo_url=https://github.com/example/project repo_revision=main',
+    '@meta style=editorial', '', '## Why?', '', 'Details.',
+  ].join('\n');
+  const { document, sourceMap } = parseExplainer(text);
+  assert.equal(sourceMap['/meta/locale'].line, 7);
+  assert.equal(sourceMap['/meta/repository'].line, 8);
+  assert.equal(sourceMap['/meta/repository/url'].line, 8);
+  assert.equal(sourceMap['/meta/style'].line, 9);
+  const { diagnostics } = validateExplainer(document, { sourceMap });
+  const issue = diagnostics.find(({ subject }) => subject.path === '/meta/quality_profile');
+  assert.equal(issue?.subject.line, 5);
 });
 
 test('native shorthand preserves api to redis and source file references stay explicit',()=>{
