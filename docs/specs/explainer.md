@@ -58,7 +58,9 @@ Native diagram links retain real node, route and edge checks. Linked steps open 
 
 `finalize explainer` runs validate, atomic deliver and check. Explainer delivery and acceptance require these three static gates; browser acceptance is outside this workflow. Compact and full receipts record the browser gate as not requested and not run. Native diagram types retain their prior behavior.
 
-Code excerpts still read a pinned commit and actual file lines. Contained images and native HTML are frozen into the delivery. Check validates source/asset hashes, document references and native geometry; this protects the artifact contract rather than rating its conclusions.
+The single-file artifact contract covers generated light DOM content, frozen assets and embedded native diagram payloads. The static check rejects hand-authored declarative shadow DOM (`<template>` with `shadowrootmode="open"` or `shadowrootmode="closed"`). The page must not fetch external resources automatically.
+
+Code excerpts read a pinned commit and actual file lines. Check validates source and asset hashes, document references and native geometry.
 
 Writing checks advise “把限定条件写进 scope 或来源” for qualifier wording in summary, reasons and body. Scope and sources are excluded. Unsupported author syntax fails with a line, component, reason and repair example.
 

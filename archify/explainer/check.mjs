@@ -2046,7 +2046,7 @@ function countNewlines(text) {
   return count;
 }
 
-function compactHtmlForDom(html, scriptingEnabled) {
+function compactHtmlForDom(html, scriptingEnabled, trackOffsets = false) {
   const hasSelect = /<select(?=[\s/>])/i.test(html);
   const hasFrameset = /<frameset(?=[\s/>])/i.test(html);
   if (html.length <= 32768 && !hasSelect && !hasFrameset) {
@@ -2189,16 +2189,25 @@ function compactHtmlForDom(html, scriptingEnabled) {
   if (!edits.length) return { source: html, scriptTexts: null, assetUrls: null, imgAttr: null, srcsetAttr: null, srcsetTokenRe: null, selectAttr: null, detachedSpans: null };
   edits.sort((a, b) => (a.from - b.from) || (a.to - b.to) || (a.seq - b.seq));
   const chunks = [];
+  // Locations from parse5 refer to the compacted source. Keep the offset
+  // changes only when a template diagnostic could need an authored location.
+  const offsetChanges = trackOffsets ? [] : null;
+  let delta = 0;
   let cursor = 0;
   for (const edit of edits) {
     if (edit.from < cursor) continue;
     if (edit.from > cursor) chunks.push(html.slice(cursor, edit.from));
     chunks.push(edit.text);
     cursor = edit.to;
+    if (offsetChanges && edit.text.length !== edit.to - edit.from) {
+      delta += edit.to - edit.from - edit.text.length;
+      offsetChanges.push({ compactEnd: edit.to - delta, delta });
+    }
   }
   if (cursor < html.length) chunks.push(html.slice(cursor));
   return {
     source: chunks.join(''),
+    offsetChanges,
     scriptTexts: scriptTexts.size ? scriptTexts : null,
     assetUrls: assetUrls.size ? assetUrls : null,
     imgAttr: assetUrls.size ? imgAttr : null,
@@ -2257,8 +2266,8 @@ const MAX_CLONED_DOM_NODES = 100_000;
 const MAX_CLONED_DOM_BYTES = 16 * 1024 * 1024;
 const MAX_SERIALIZED_SVG_BYTES = 64 * 1024 * 1024;
 
-function cloneSelectedOptionChild(origRoot, targetInLight, targetShadowRoot, anchor, budget) {
-  const makeNode = (orig, inLight, shadowRoot) => {
+function cloneSelectedOptionChild(origRoot, anchor, budget) {
+  const makeNode = orig => {
     const tagCost = orig.openTagBytes + orig.closeTagBytes;
     if (budget.remaining <= 0 || budget.bytesRemaining < tagCost) {
       budget.exhausted = true;
@@ -2274,7 +2283,6 @@ function cloneSelectedOptionChild(origRoot, targetInLight, targetShadowRoot, anc
         line: anchor.line,
         col: anchor.col,
         index: anchor.index,
-        shadowRoot,
       },
       emitElement: orig.emitElement,
       rawOpenTag: orig.rawOpenTag,
@@ -2285,9 +2293,6 @@ function cloneSelectedOptionChild(origRoot, targetInLight, targetShadowRoot, anc
         ? { ...orig.scriptRecord, line: anchor.line, index: anchor.index }
         : null,
       styleCssText: orig.styleCssText,
-      inLight,
-      shadowRoot,
-      attachedShadow: null,
       children: [],
       contentNodes: orig.contentNodes ? [] : null,
       hasTextChild: orig.hasTextChild,
@@ -2297,62 +2302,14 @@ function cloneSelectedOptionChild(origRoot, targetInLight, targetShadowRoot, anc
       nonElementBytes: orig.nonElementBytes,
     };
   };
-  const rootCopy = makeNode(origRoot, targetInLight, targetShadowRoot);
+  const rootCopy = makeNode(origRoot);
   if (!rootCopy) return null;
   const stack = [[origRoot, rootCopy]];
   while (stack.length > 0) {
     const [orig, copy] = stack.pop();
-    if (orig.attachedShadow?.clonable) {
-      const origSr = orig.attachedShadow;
-      const srCopy = {
-        hostNode: copy,
-        open: origSr.open,
-        manual: origSr.manual,
-        clonable: true,
-        children: [],
-        contentNodes: origSr.contentNodes ? [] : null,
-        hasNonWsText: origSr.hasNonWsText,
-        nonElementCount: origSr.nonElementCount,
-        nonElementBytes: origSr.nonElementBytes,
-      };
-      copy.attachedShadow = srCopy;
-      if (origSr.contentNodes) {
-        for (const item of origSr.contentNodes) {
-          if (item.nodeType !== 'element') {
-            if (budget.remaining <= 0 || budget.bytesRemaining < item.bytes) {
-              budget.exhausted = true;
-              budget.truncatedElement ??= anchor;
-              break;
-            }
-            budget.remaining -= 1;
-            budget.bytesRemaining -= item.bytes;
-            srCopy.contentNodes.push({ ...item, index: anchor.index });
-            continue;
-          }
-          const srChildCopy = makeNode(item, false, srCopy);
-          if (!srChildCopy) break;
-          srCopy.children.push(srChildCopy);
-          srCopy.contentNodes.push(srChildCopy);
-          stack.push([item, srChildCopy]);
-        }
-      } else {
-        if (origSr.nonElementCount > 0) {
-          if (budget.remaining < origSr.nonElementCount || budget.bytesRemaining < origSr.nonElementBytes) {
-            budget.exhausted = true;
-            budget.truncatedElement ??= anchor;
-            break;
-          }
-          budget.remaining -= origSr.nonElementCount;
-          budget.bytesRemaining -= origSr.nonElementBytes;
-        }
-        for (const srChild of origSr.children) {
-          const srChildCopy = makeNode(srChild, false, srCopy);
-          if (!srChildCopy) break;
-          srCopy.children.push(srChildCopy);
-          stack.push([srChild, srChildCopy]);
-        }
-      }
-      if (budget.exhausted) break;
+    if (orig.nativeShadow?.clonable) {
+      copy.nativeShadow = { ...orig.nativeShadow, children: [], contentNodes: [] };
+      stack.push([orig.nativeShadow, copy.nativeShadow]);
     }
     if (orig.contentNodes) {
       for (const item of orig.contentNodes) {
@@ -2367,7 +2324,7 @@ function cloneSelectedOptionChild(origRoot, targetInLight, targetShadowRoot, anc
           copy.contentNodes.push({ ...item, index: anchor.index });
           continue;
         }
-        const childCopy = makeNode(item, copy.inLight, copy.shadowRoot);
+        const childCopy = makeNode(item);
         if (!childCopy) break;
         copy.children.push(childCopy);
         copy.contentNodes.push(childCopy);
@@ -2384,7 +2341,7 @@ function cloneSelectedOptionChild(origRoot, targetInLight, targetShadowRoot, anc
         budget.bytesRemaining -= orig.nonElementBytes;
       }
       for (const child of orig.children) {
-        const childCopy = makeNode(child, copy.inLight, copy.shadowRoot);
+        const childCopy = makeNode(child);
         if (!childCopy) break;
         copy.children.push(childCopy);
         stack.push([child, childCopy]);
@@ -2417,11 +2374,7 @@ function syncSelectedContent(virtualRoot) {
     const nextBlocked = blockedByAncestor
       || (node.element.ns === 'html'
         && (node.element.tag === 'option' || node.element.tag === 'selectedcontent' || node.element.tag === 'select'));
-    if (node.attachedShadow) {
-      for (let i = node.attachedShadow.children.length - 1; i >= 0; i -= 1) {
-        walk.push([node.attachedShadow.children[i], false, false]);
-      }
-    }
+    if (node.nativeShadow) walk.push([node.nativeShadow, false, false]);
     for (let i = node.children.length - 1; i >= 0; i -= 1) {
       walk.push([node.children[i], false, nextBlocked]);
     }
@@ -2627,7 +2580,7 @@ function syncSelectedContent(virtualRoot) {
               nextContent.push({ ...item, index: t.element.index });
               continue;
             }
-            const cloned = cloneSelectedOptionChild(item, t.inLight, t.shadowRoot, t.element, budget);
+            const cloned = cloneSelectedOptionChild(item, t.element, budget);
             if (!cloned) break;
             nextChildren.push(cloned);
             nextContent.push(cloned);
@@ -2644,7 +2597,7 @@ function syncSelectedContent(virtualRoot) {
           }
           if (!budget.exhausted) {
             for (const child of sel.node.children) {
-              const cloned = cloneSelectedOptionChild(child, t.inLight, t.shadowRoot, t.element, budget);
+              const cloned = cloneSelectedOptionChild(child, t.element, budget);
               if (!cloned) break;
               nextChildren.push(cloned);
             }
@@ -2737,34 +2690,52 @@ function serializeDomText(value, parentContainer, scriptTexts, scriptingEnabled)
     : value;
 }
 
-function docHasDeclarativeShadow(doc) {
+function declarativeShadowMode(node) {
+  if (node.namespaceURI !== HTML_NS || node.tagName !== 'template') return null;
+  const attribute = node.attrs.find(attr => !attr.prefix && !attr.namespace && attr.name === 'shadowrootmode');
+  const mode = toAsciiLower(attribute?.value);
+  return mode === 'open' || mode === 'closed' ? mode : null;
+}
+
+function findShadowTemplateOffsets(html, scriptingEnabled, scanDetached = true) {
+  const { source, offsetChanges, detachedSpans } = compactHtmlForDom(html, scriptingEnabled, true);
+  const doc = parseHtmlDocument(source, { scriptingEnabled, sourceCodeLocationInfo: true });
+  const offsets = [];
   const stack = [doc];
-  while (stack.length > 0) {
-    const cur = stack.pop();
-    if (cur.tagName === 'template' && cur.namespaceURI === HTML_NS
-      && cur.attrs?.some(a => !a.prefix && a.name === 'shadowrootmode' && /^(?:open|closed)$/i.test(a.value))) {
-      return true;
-    }
-    const kids = cur.tagName === 'template' && cur.namespaceURI === HTML_NS && cur.content
-      ? cur.content.childNodes
-      : cur.childNodes;
-    if (kids) {
-      for (let i = kids.length - 1; i >= 0; i -= 1) stack.push(kids[i]);
+  while (stack.length) {
+    const node = stack.pop();
+    if (declarativeShadowMode(node)) offsets.push(node.sourceCodeLocation.startOffset);
+    const children = node.content?.childNodes ?? node.childNodes;
+    if (children) {
+      for (let i = children.length - 1; i >= 0; i--) stack.push(children[i]);
     }
   }
-  return false;
+  if (offsetChanges?.length && offsets.length) {
+    offsets.sort((a, b) => a - b);
+    let change = 0, delta = 0;
+    for (let i = 0; i < offsets.length; i++) {
+      while (change < offsetChanges.length && offsetChanges[change].compactEnd <= offsets[i]) {
+        delta = offsetChanges[change++].delta;
+      }
+      offsets[i] += delta;
+    }
+  }
+  if (scanDetached && detachedSpans) {
+    const prefix = '<!doctype html><body>';
+    for (const { from, to } of detachedSpans) {
+      const detached = findShadowTemplateOffsets(prefix + html.slice(from, to), scriptingEnabled, false);
+      for (const offset of detached) offsets.push(from + offset - prefix.length);
+    }
+  }
+  return offsets;
 }
 
 function parseDomView(html, { scriptingEnabled = true, captureSvgMarkup = false, scanDetached = true } = {}) {
   const { source, scriptTexts, assetUrls, imgAttr, srcsetAttr, srcsetTokenRe, selectAttr, detachedSpans } = compactHtmlForDom(html, scriptingEnabled);
   const hasSelectedContent = Boolean(selectAttr && /<selectedcontent(?=[\s/>])/i.test(source));
   const doc = parseHtmlDocument(source, { scriptingEnabled, sourceCodeLocationInfo: true });
-  const trackOrderedContent = captureSvgMarkup || (/shadowrootmode/i.test(source) && docHasDeclarativeShadow(doc));
   const elements = [];
-  const shadowElements = [];
-  const shadowRoots = [];
   const scripts = [];
-  const shadowScripts = [];
   let parsedElements = hasSelectedContent ? [] : null;
   let parsedScripts = hasSelectedContent ? [] : null;
   const styleEntries = [];
@@ -2777,14 +2748,14 @@ function parseDomView(html, { scriptingEnabled = true, captureSvgMarkup = false,
       const detView = parseDomView(`${detPrefix}${leadNl}${html.slice(span.from, span.to)}`, { scriptingEnabled, scanDetached: false });
       const minIdx = detPrefix.length;
       const detEls = detView.parsedElements
-        ? [...detView.parsedElements, ...detView.elements, ...detView.shadowElements]
-        : [...detView.elements, ...detView.shadowElements];
+        ? [...detView.parsedElements, ...detView.elements]
+        : detView.elements;
       for (const el of detEls) {
         if (el.index >= minIdx) parsedElements.push(el);
       }
       const detScs = detView.parsedScripts
-        ? [...detView.parsedScripts, ...detView.scripts, ...(detView.shadowScripts || [])]
-        : [...detView.scripts, ...(detView.shadowScripts || [])];
+        ? [...detView.parsedScripts, ...detView.scripts]
+        : detView.scripts;
       for (const sc of detScs) {
         if (sc.index >= minIdx) parsedScripts.push(sc);
       }
@@ -2797,9 +2768,8 @@ function parseDomView(html, { scriptingEnabled = true, captureSvgMarkup = false,
   const virtualRoot = {
     nodeType: 'element',
     element: { tag: '#document', ns: 'html', attrs: {} },
-    attachedShadow: null,
     children: topNodes,
-    contentNodes: trackOrderedContent ? [] : null,
+    contentNodes: captureSvgMarkup ? [] : null,
     hasTextChild: false,
     directTextBytes: 0,
     nonElementCount: 0,
@@ -2807,19 +2777,15 @@ function parseDomView(html, { scriptingEnabled = true, captureSvgMarkup = false,
   };
   const work = [];
   for (let i = doc.childNodes.length - 1; i >= 0; i -= 1) {
-    work.push([doc.childNodes[i], virtualRoot, true, null]);
+    work.push([doc.childNodes[i], virtualRoot]);
   }
   while (work.length > 0) {
-    const [rawNode, parentContainer, inLight, shadowRoot] = work.pop();
+    const [rawNode, parentContainer] = work.pop();
     if (rawNode.nodeName === '#text') {
       if (rawNode.value.length > 0) {
         parentContainer.hasTextChild = true;
-        const textTarget = parentContainer.shadowTarget ?? parentContainer;
-        textTarget.directTextBytes = (textTarget.directTextBytes || 0) + xmlSerializedTextBytes(rawNode.value);
-        if (/\S/.test(rawNode.value)) {
-          parentContainer.hasNonWsText = true;
-          if (parentContainer.shadowTarget) parentContainer.shadowTarget.hasNonWsText = true;
-        }
+        parentContainer.directTextBytes += xmlSerializedTextBytes(rawNode.value);
+        if (/\S/.test(rawNode.value)) parentContainer.hasNonWsText = true;
       }
       if (parentContainer.contentNodes) {
         const textLoc = rawNode.sourceCodeLocation;
@@ -2833,9 +2799,8 @@ function parseDomView(html, { scriptingEnabled = true, captureSvgMarkup = false,
         });
       } else if (hasSelectedContent) {
         const raw = serializeDomText(rawNode.value, parentContainer, scriptTexts, scriptingEnabled);
-        const target = parentContainer.shadowTarget ?? parentContainer;
-        target.nonElementCount += 1;
-        target.nonElementBytes += Buffer.byteLength(raw, 'utf8');
+        parentContainer.nonElementCount += 1;
+        parentContainer.nonElementBytes += Buffer.byteLength(raw, 'utf8');
       }
       continue;
     }
@@ -2856,9 +2821,8 @@ function parseDomView(html, { scriptingEnabled = true, captureSvgMarkup = false,
         const raw = commentLoc
           ? source.slice(commentLoc.startOffset, commentLoc.endOffset)
           : `<!--${rawNode.data ?? ''}-->`;
-        const target = parentContainer.shadowTarget ?? parentContainer;
-        target.nonElementCount += 1;
-        target.nonElementBytes += Buffer.byteLength(raw, 'utf8');
+        parentContainer.nonElementCount += 1;
+        parentContainer.nonElementBytes += Buffer.byteLength(raw, 'utf8');
       }
       continue;
     }
@@ -2872,40 +2836,22 @@ function parseDomView(html, { scriptingEnabled = true, captureSvgMarkup = false,
       : rawNs;
     const tag = isProxiedSelect ? 'select' : rawNode.tagName;
 
-    if (ns === 'html' && tag === 'template' && !parentContainer.attachedShadow
+    // Only the native diagram scanner serializes attached templates inside
+    // SVG foreignObject and budgets their clonable selected-option content.
+    if (captureSvgMarkup && tag === 'template' && !parentContainer.nativeShadow
       && parentContainer.element.ns === 'html' && isShadowHostTag(parentContainer.element.tag)) {
-      const mode = rawNode.attrs.find(attr => !attr.prefix && attr.name === 'shadowrootmode')?.value.toLowerCase();
-      if (mode === 'open' || mode === 'closed') {
+      const mode = declarativeShadowMode(rawNode);
+      if (mode) {
         const clonable = rawNode.attrs.some(attr => !attr.prefix && attr.name === 'shadowrootclonable');
-        const sr = {
-          hostNode: parentContainer,
-          open: mode === 'open',
-          manual: false,
-          clonable,
-          children: [],
-          contentNodes: trackOrderedContent ? [] : null,
-          hasNonWsText: false,
-          nonElementCount: 0,
-          nonElementBytes: 0,
+        const rawOpenTag = `<template shadowrootmode="${mode}"${clonable ? ' shadowrootclonable' : ''}>`;
+        const template = {
+          nodeType: 'element', element: { ns: 'html', tag, attrs: {} },
+          clonable, rawOpenTag, openTagBytes: rawOpenTag.length, directTextBytes: 0,
+          children: [], contentNodes: [],
         };
-        parentContainer.attachedShadow = sr;
-        if (!hasSelectedContent) shadowRoots.push(sr);
-        const srContainer = {
-          nodeType: 'element',
-          element: { tag: '#shadow-root', ns: 'html', attrs: {} },
-          attachedShadow: null,
-          children: sr.children,
-          contentNodes: sr.contentNodes,
-          hasTextChild: false,
-          hasNonWsText: false,
-          shadowTarget: sr,
-          nonElementCount: 0,
-          nonElementBytes: 0,
-        };
-        const contentKids = rawNode.content?.childNodes || [];
-        for (let i = contentKids.length - 1; i >= 0; i -= 1) {
-          work.push([contentKids[i], srContainer, false, sr]);
-        }
+        parentContainer.nativeShadow = template;
+        const children = rawNode.content.childNodes;
+        for (let i = children.length - 1; i >= 0; i--) work.push([children[i], template]);
         continue;
       }
     }
@@ -2920,7 +2866,6 @@ function parseDomView(html, { scriptingEnabled = true, captureSvgMarkup = false,
       line: startTag?.startLine || 1,
       col: startTag?.startCol || 1,
       index: startTag?.startOffset ?? -1,
-      shadowRoot,
     };
     const emitElement = Boolean(loc || rawNode.attrs.length > 0);
     let scriptRecord = null;
@@ -2928,7 +2873,7 @@ function parseDomView(html, { scriptingEnabled = true, captureSvgMarkup = false,
       ? domTextContent(rawNode)
       : null;
     if (!hasSelectedContent && styleCssText !== null) {
-      styleEntries.push({ shadowRoot, ns, attrs, cssText: styleCssText });
+      styleEntries.push({ ns, attrs, cssText: styleCssText });
     }
     if (tag === 'script' && (ns === 'html' || ns === 'svg')) {
       const sliceEnd = loc?.startTag
@@ -2942,24 +2887,16 @@ function parseDomView(html, { scriptingEnabled = true, captureSvgMarkup = false,
       const trimmed = scriptTexts && ns === 'html' ? rawSlice.replace(/\n+$/, '') : '';
       const rawText = (ns === 'html' ? scriptTexts?.get(trimmed) : undefined) ?? rawSlice;
       const text = ns === 'svg' ? domTextContent(rawNode) : rawText;
-      scriptRecord = { tag, ns, attrs, line: element.line, index: element.index, text, rawText, shadowRoot };
+      scriptRecord = { tag, ns, attrs, line: element.line, index: element.index, text, rawText };
     }
-    if (inLight) {
-      if (tag === 'html' && ns === 'html' && !shadowRoot) rootAttrs = attrs;
-      if (emitElement) {
-        if (hasSelectedContent) parsedElements.push(element);
-        else elements.push(element);
-      }
-      if (scriptRecord) {
-        if (hasSelectedContent) parsedScripts.push(scriptRecord);
-        else scripts.push(scriptRecord);
-      }
-    } else if (hasSelectedContent) {
-      parsedElements.push(element);
-      if (scriptRecord) parsedScripts.push(scriptRecord);
-    } else {
-      shadowElements.push(element);
-      if (scriptRecord) shadowScripts.push(scriptRecord);
+    if (tag === 'html' && ns === 'html') rootAttrs = attrs;
+    if (emitElement) {
+      if (hasSelectedContent) parsedElements.push(element);
+      else elements.push(element);
+    }
+    if (scriptRecord) {
+      if (hasSelectedContent) parsedScripts.push(scriptRecord);
+      else scripts.push(scriptRecord);
     }
 
     const imgTagKey = imgAttr ? rawNode.attrs.find(attr => !attr.prefix && attr.name === imgAttr)?.value : undefined;
@@ -2991,7 +2928,6 @@ function parseDomView(html, { scriptingEnabled = true, captureSvgMarkup = false,
     const closeTagBytes = Buffer.byteLength(tag, 'utf8') + 3;
     const svgIncomplete = Boolean(
       captureSvgMarkup
-      && inLight
       && ns === 'svg'
       && tag === 'svg'
       && loc
@@ -3010,11 +2946,8 @@ function parseDomView(html, { scriptingEnabled = true, captureSvgMarkup = false,
       svgIncomplete,
       scriptRecord,
       styleCssText,
-      inLight,
-      shadowRoot,
-      attachedShadow: null,
       children: [],
-      contentNodes: trackOrderedContent ? [] : null,
+      contentNodes: captureSvgMarkup ? [] : null,
       hasTextChild: false,
       hasNonWsText: false,
       directTextBytes: 0,
@@ -3027,7 +2960,7 @@ function parseDomView(html, { scriptingEnabled = true, captureSvgMarkup = false,
     const mtextWrapper = isProxiedSelect ? rawNode.childNodes?.[0] : null;
     const childNodes = (mtextWrapper ? mtextWrapper.childNodes : rawNode.childNodes) || [];
     for (let i = childNodes.length - 1; i >= 0; i -= 1) {
-      work.push([childNodes[i], treeNode, inLight, shadowRoot]);
+      work.push([childNodes[i], treeNode]);
     }
   }
 
@@ -3042,21 +2975,10 @@ function parseDomView(html, { scriptingEnabled = true, captureSvgMarkup = false,
     while (collect.length > 0) {
       const node = collect.pop();
       if (node.styleCssText !== null && node.styleCssText !== undefined) {
-        styleEntries.push({ shadowRoot: node.shadowRoot, ns: node.element.ns, attrs: node.element.attrs, cssText: node.styleCssText });
+        styleEntries.push({ ns: node.element.ns, attrs: node.element.attrs, cssText: node.styleCssText });
       }
-      if (node.inLight) {
-        if (node.emitElement) elements.push(node.element);
-        if (node.scriptRecord) scripts.push(node.scriptRecord);
-      } else {
-        shadowElements.push(node.element);
-        if (node.scriptRecord) shadowScripts.push(node.scriptRecord);
-      }
-      if (node.attachedShadow) {
-        shadowRoots.push(node.attachedShadow);
-        for (let i = node.attachedShadow.children.length - 1; i >= 0; i -= 1) {
-          collect.push(node.attachedShadow.children[i]);
-        }
-      }
+      if (node.emitElement) elements.push(node.element);
+      if (node.scriptRecord) scripts.push(node.scriptRecord);
       for (let i = node.children.length - 1; i >= 0; i -= 1) collect.push(node.children[i]);
     }
   }
@@ -3065,10 +2987,7 @@ function parseDomView(html, { scriptingEnabled = true, captureSvgMarkup = false,
     rootAttrs,
     quirksMode: doc.mode === 'quirks',
     elements,
-    shadowElements,
-    shadowRoots,
     scripts,
-    shadowScripts,
     parsedElements,
     parsedScripts,
     styleEntries,
@@ -3111,14 +3030,7 @@ function serializeEffectiveSvg(rootSvgNode, maxBytes) {
     stack.push([rawTagName, true]);
     const kids = item.contentNodes ?? item.children;
     for (let i = kids.length - 1; i >= 0; i -= 1) stack.push([kids[i], false]);
-    if (item.attachedShadow) {
-      const sr = item.attachedShadow;
-      const srKids = sr.contentNodes ?? sr.children;
-      stack.push(['template', true]);
-      for (let i = srKids.length - 1; i >= 0; i -= 1) stack.push([srKids[i], false]);
-      const srOpen = `<template shadowrootmode="${sr.open ? 'open' : 'closed'}"${sr.clonable ? ' shadowrootclonable' : ''}${sr.manual ? ' shadowrootslotassignment="manual"' : ''}>`;
-      stack.push([{ nodeType: 'raw', raw: srOpen, bytes: Buffer.byteLength(srOpen, 'utf8') }, false]);
-    }
+    if (item.nativeShadow) stack.push([item.nativeShadow, false]);
   }
   return { svg: chunks.join(''), exceeded: false };
 }
@@ -3169,24 +3081,9 @@ export function scanDomDiagramMarkup(html, { maxSvgBytes = MAX_SERIALIZED_SVG_BY
   };
 }
 
-const BLOCK_WS_TRIM_TAGS = new Set([
-  'div', 'section', 'article', 'aside', 'header', 'footer', 'main', 'nav',
-  'figure', 'figcaption', 'p', 'blockquote', 'li', 'dd', 'dt', 'td',
-  'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
-]);
-const PRE_LIKE_TAGS = new Set(['pre', 'code', 'textarea', 'xmp', 'listing', 'plaintext']);
 // Match only what the static DOM proves. The middle value also represents a
 // reader interaction or browser state; negating an uncertain match stays uncertain.
 const SEL_NO = 0, SEL_MAYBE = 1, SEL_YES = 2;
-
-function* splitCssSelectorList(source) {
-  let start = 0;
-  for (const end of cssTopLevelDelimiters(source, ',')) {
-    yield source.slice(start, end);
-    start = end + 1;
-  }
-  yield source.slice(start);
-}
 
 function selectorParts(source) {
   const alternatives = [];
@@ -3206,7 +3103,7 @@ function selectorParts(source) {
   return alternatives.every(p => p.length) ? alternatives : null;
 }
 
-// An unrecognized token leaves the selector uncertain in both static checks.
+// An unrecognized token leaves the selector match uncertain.
 function* compoundSelectorTokens(compound) {
   const token = /([.#]|::?)?((?:[-\w\u0080-\uFFFF]|\\(?:[0-9a-f]{1,6}[ \t\r\n\f]?|.))+)|(\[(?:\\.|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\]"'\\])*\])|([*&])/giy;
   while (token.lastIndex < compound.length) {
@@ -3434,94 +3331,6 @@ function createAnimationTargetMatcher(view, omitPred) {
   };
 }
 
-function selectorsCouldMatchHost(selectors, node, parentMap, quirksMode) {
-  const { element } = node;
-  const fold = quirksMode ? toAsciiLower : s => s;
-  const classesOf = el => new Set((el.attrs.class || '').split(RUN_CSS_WS_RE).map(fold));
-  const classes = classesOf(element);
-  const parentNode = parentMap.get(node);
-  let inPreview = false;
-  if (Object.hasOwn(element.attrs, 'data-node-id') || Object.hasOwn(element.attrs, 'data-edge-id')) {
-    for (let p = parentNode; p; p = parentMap.get(p)) {
-      if (classesOf(p.element).has('diagram-preview')) { inPreview = true; break; }
-    }
-  }
-  if (!node.shadowRoot) {
-    const parent = parentNode && { classes: classesOf(parentNode.element), inPreview };
-    const state = readerSelectorState(element, cls => classes.has(cls), parent);
-    for (const cls of state.classes) classes.add(cls);
-  }
-  function couldMatch(source, depth) {
-    if (depth > 32) return true;
-    const alternatives = selectorParts(source);
-    if (!alternatives) return true;
-    return alternatives.some(parts => {
-      // Only the final compound constrains the subject. Combinators and
-      // narrowing pseudo-classes may exclude more nodes than we can prove.
-      const { compound } = parts.at(-1);
-      for (const token of compoundSelectorTokens(compound)) {
-        if (!token) return true;
-        const { prefix, name, argument } = token;
-        if (!prefix && name && toAsciiLower(name) !== element.tag) return false;
-        if (prefix === '#' && fold(name) !== fold(element.attrs.id || '')) return false;
-        if (prefix === '.' && !classes.has(fold(name))) return false;
-        if (prefix === ':' && argument !== null && /^(?:is|where|matches|-webkit-any|-moz-any)$/i.test(name)
-          && !couldMatch(argument, depth + 1)) return false;
-      }
-      return true;
-    });
-  }
-  return selectors.some(selector => couldMatch(selector, 0));
-}
-
-function analyzeStyleDeclFlags(rawDecls) {
-  let hasPreWs = false;
-  let hasInlineDisp = false;
-  let hasContent = false;
-  const text = stripCssComments(String(rawDecls || ''));
-  let start = 0;
-  let pDepth = 0;
-  let quote = '';
-  for (let i = 0; i <= text.length; i += 1) {
-    const ch = i < text.length ? text[i] : ';';
-    if (quote) {
-      if (ch === '\\') i += 1;
-      else if (ch === quote) quote = '';
-      continue;
-    }
-    if (ch === '\\') { i += 1; continue; }
-    if (ch === '"' || ch === "'") { quote = ch; continue; }
-    if (ch === '(') { pDepth += 1; continue; }
-    if (ch === ')' && pDepth > 0) { pDepth -= 1; continue; }
-    if (ch === ';' && pDepth === 0) {
-      const decl = text.slice(start, i);
-      start = i + 1;
-      const colon = decl.indexOf(':');
-      if (colon < 0) continue;
-      const prop = decl.slice(0, colon).trim().toLowerCase();
-      const val = decl.slice(colon + 1).replace(/!\s*important\s*$/i, '').trim().toLowerCase();
-      if (!prop || !val) continue;
-      if (prop === 'white-space') {
-        if (val !== 'normal' && val !== 'nowrap') hasPreWs = true;
-      } else if (prop === 'white-space-collapse') {
-        if (val !== 'collapse') hasPreWs = true;
-      } else if (prop === 'white-space-trim') {
-        if (val !== 'none') hasPreWs = true;
-      } else if (prop === 'list-style-position' || prop === 'list-style') {
-        if (/\binside\b/.test(val) || /(?:^|[\s,(])(?:var|env)\s*\(/.test(val)) hasPreWs = true;
-      } else if (prop === 'display') {
-        if (/(?:^|\s)(?:inline|inherit|contents|initial|unset|revert|revert-layer|ruby|ruby-base|ruby-text|run-in)(?=$|\s)/.test(val)
-          || /(?:^|[\s,(])(?:var|env)\s*\(/.test(val)) {
-          hasInlineDisp = true;
-        }
-      } else if (prop === 'content') {
-        if (val !== 'none' && val !== 'normal') hasContent = true;
-      }
-    }
-  }
-  return { hasPreWs, hasInlineDisp, hasContent };
-}
-
 function isUnsupportedStyleElementType(rawType) {
   if (rawType === undefined || rawType === null) return false;
   const t = trimCssWs(toAsciiLower(String(rawType)));
@@ -3612,105 +3421,30 @@ function resolveStyleSheetSetState(view) {
   return { preferredTitle, uncertain };
 }
 
-function isStylesheetLinkInactive(el, hasExtraScripts = false, styleSet = null, ignorePrintOnly = false) {
+function isStylesheetLinkInactive(el, styleSet) {
   if (!el.attrs.href || trimCssWs(String(el.attrs.href)).length === 0) return true;
-  if (Object.hasOwn(el.attrs, 'disabled') && !hasExtraScripts) return true;
+  if (Object.hasOwn(el.attrs, 'disabled')) return true;
   if (isUnsupportedLinkStyleMime(el.attrs.type)) return true;
-  const preferredTitle = styleSet?.preferredTitle ?? null;
-  const titleUncertain = Boolean(styleSet?.uncertain);
+  const { preferredTitle, uncertain } = styleSet;
   const isAlt = hasRelToken(el.attrs.rel, 'alternate');
   const title = el.attrs.title || '';
   if (isAlt) {
-    if (!title || Boolean(el.shadowRoot)) return true;
-    if (!hasExtraScripts && !titleUncertain && preferredTitle !== title) return true;
-  } else if (!el.shadowRoot && !hasExtraScripts && !titleUncertain && preferredTitle !== null && title && title !== preferredTitle) {
+    if (!title) return true;
+    if (!uncertain && preferredTitle !== title) return true;
+  } else if (!uncertain && preferredTitle !== null && title && title !== preferredTitle) {
     return true;
   }
-  return isMediaListNeverMatching(el.attrs.media, ignorePrintOnly);
+  return isMediaListNeverMatching(el.attrs.media, true);
 }
 
-function isStyleEntryInactive(entry, hasExtraScripts = false, styleSet = null, ignorePrintOnly = false) {
+function isStyleEntryInactive(entry, styleSet) {
   const attrs = entry.attrs || {};
   if (isUnsupportedStyleElementType(attrs.type)) return true;
-  const preferredTitle = styleSet?.preferredTitle ?? null;
-  const titleUncertain = Boolean(styleSet?.uncertain);
-  if (!entry.shadowRoot && !hasExtraScripts && !titleUncertain && preferredTitle !== null && attrs.title && attrs.title !== preferredTitle) {
+  const { preferredTitle, uncertain } = styleSet;
+  if (!uncertain && preferredTitle !== null && attrs.title && attrs.title !== preferredTitle) {
     return true;
   }
-  return isMediaListNeverMatching(attrs.media, ignorePrintOnly);
-}
-
-function stripInactiveAtMediaBlocks(strippedCss, ignorePrintOnly = false, depth = 0) {
-  if (depth > 8 || !/@media\b/i.test(strippedCss)) return strippedCss;
-  let out = '';
-  let i = 0;
-  const n = strippedCss.length;
-  let quote = '';
-  while (i < n) {
-    const ch = strippedCss[i];
-    if (quote) {
-      out += ch;
-      if (ch === '\\' && i + 1 < n) { out += strippedCss[i + 1]; i += 2; }
-      else { if (ch === quote) quote = ''; i += 1; }
-      continue;
-    }
-    if (ch === '\\' && i + 1 < n) { out += ch + strippedCss[i + 1]; i += 2; continue; }
-    if (ch === '"' || ch === "'") { quote = ch; out += ch; i += 1; continue; }
-    if ((ch === '@') && /^@media(?![a-z0-9_-])/i.test(strippedCss.slice(i, i + 7))) {
-      let j = i + 6;
-      let pDepth = 0;
-      let q2 = '';
-      while (j < n) {
-        const c = strippedCss[j];
-        if (q2) {
-          if (c === '\\') j += 1;
-          else if (c === q2) q2 = '';
-        } else if (c === '\\') {
-          j += 1;
-        } else if (c === '"' || c === "'") {
-          q2 = c;
-        } else if (c === '(') {
-          pDepth += 1;
-        } else if (c === ')' && pDepth > 0) {
-          pDepth -= 1;
-        } else if (pDepth === 0 && (c === '{' || c === ';')) {
-          break;
-        }
-        j += 1;
-      }
-      if (j < n && strippedCss[j] === '{') {
-        const prelude = strippedCss.slice(i + 6, j);
-        let k = j + 1;
-        let bDepth = 1;
-        let q3 = '';
-        while (k < n && bDepth > 0) {
-          const c = strippedCss[k];
-          if (q3) {
-            if (c === '\\') k += 1;
-            else if (c === q3) q3 = '';
-          } else if (c === '\\') {
-            k += 1;
-          } else if (c === '"' || c === "'") {
-            q3 = c;
-          } else if (c === '{') {
-            bDepth += 1;
-          } else if (c === '}') {
-            bDepth -= 1;
-          }
-          k += 1;
-        }
-        const innerBody = strippedCss.slice(j + 1, bDepth === 0 ? k - 1 : k);
-        if (!isMediaListNeverMatching(prelude, ignorePrintOnly)) {
-          out += `@media${prelude}{${stripInactiveAtMediaBlocks(innerBody, ignorePrintOnly, depth + 1)}}`;
-        }
-        i = k;
-        continue;
-      }
-    }
-    out += ch;
-    i += 1;
-  }
-  return out;
+  return isMediaListNeverMatching(attrs.media, true);
 }
 
 function unescapeCssSimple(input) {
@@ -3900,64 +3634,6 @@ function cssAnimationDeclarationNames(decl) {
   return splitMediaQueryList(value).map(isNameOnly ? cssAnimationName : singleAnimationName).filter(name => name !== null);
 }
 
-function scanCssStyleBlocksLinear(css, onRule, onLooseDecls) {
-  let segStart = 0;
-  let quote = '';
-  const preludeStack = [];
-  for (let i = 0; i < css.length; i += 1) {
-    const ch = css[i];
-    if (quote) {
-      if (ch === '\\') i += 1;
-      else if (ch === quote) quote = '';
-      continue;
-    }
-    if (ch === '\\') { i += 1; continue; }
-    if (ch === '"' || ch === "'") { quote = ch; continue; }
-    if (ch === '{') {
-      if (preludeStack.length > 0) {
-        const parent = preludeStack[preludeStack.length - 1];
-        if (!parent.hasChildBlock) {
-          parent.hasChildBlock = true;
-          const lead = css.slice(parent.bodyStart, i);
-          const lastSemi = lead.lastIndexOf(';');
-          if (lastSemi >= 0 && onLooseDecls(lead.slice(0, lastSemi + 1), trimCssWs(parent.prelude)) === false) return false;
-        } else if (segStart < i) {
-          const mid = css.slice(segStart, i);
-          const lastSemi = mid.lastIndexOf(';');
-          if (lastSemi >= 0 && onLooseDecls(mid.slice(0, lastSemi + 1), trimCssWs(parent.prelude)) === false) return false;
-        }
-      }
-      preludeStack.push({ prelude: css.slice(segStart, i), bodyStart: i + 1, hasChildBlock: false });
-      segStart = i + 1;
-    } else if (ch === '}') {
-      if (preludeStack.length > 0) {
-        const top = preludeStack.pop();
-        const trimmedPrelude = trimCssWs(top.prelude);
-        if (!top.hasChildBlock && !trimmedPrelude.startsWith('@')) {
-          if (onRule(trimmedPrelude, css.slice(top.bodyStart, i)) === false) return false;
-        } else {
-          const tail = css.slice(top.hasChildBlock ? segStart : top.bodyStart, i);
-          if (tail && trimCssWs(tail) && onLooseDecls(tail, trimmedPrelude) === false) return false;
-        }
-      } else {
-        const tail = css.slice(segStart, i);
-        if (tail && trimCssWs(tail) && onLooseDecls(tail, '') === false) return false;
-      }
-      segStart = i + 1;
-    } else if (ch === ';' && preludeStack.length > 0 && preludeStack[preludeStack.length - 1].hasChildBlock) {
-      const top = preludeStack[preludeStack.length - 1];
-      if (onLooseDecls(css.slice(segStart, i), trimCssWs(top.prelude)) === false) return false;
-      segStart = i + 1;
-    }
-  }
-  const trailing = css.slice(segStart);
-  if (trailing && trimCssWs(trailing)) {
-    const outerPrelude = preludeStack.length > 0 ? trimCssWs(preludeStack[preludeStack.length - 1].prelude) : '';
-    if (onLooseDecls(trailing, outerPrelude) === false) return false;
-  }
-  return true;
-}
-
 const ANIMATION_GROUP_RULES = new Set(['media', 'supports', 'layer', 'container', 'scope', 'starting-style', 'document', '-moz-document']);
 const CSS_ANIMATION_AT_RULE_RE = new RegExp(`^@((?:${CSS_ANIMATION_IDENT_CHAR})+)`, 'i');
 
@@ -4052,353 +3728,7 @@ function isKnownPackagedHelperScript(script) {
   return normHash === EXPLAINER_PACKAGED_READER_SHA256 || normHash === UPDATE_NOTICE_SCRIPT_SHA256;
 }
 
-function collectUnsafeHostStyleRules(view) {
-  const byScope = new Map();
-  const viewScripts = [
-    ...new Set([
-      ...(view.parsedScripts || []),
-      ...(view.scripts || []),
-      ...(view.shadowScripts || []),
-    ]),
-  ];
-  const allViewElements = view.parsedElements
-    ? [...new Set([...view.parsedElements, ...view.elements, ...view.shadowElements])]
-    : [...view.elements, ...view.shadowElements];
-  const hasExternalScript = allViewElements.some(e => e.tag === 'script' && isExternalScriptAttrs(e.ns, e.attrs));
-  const hasExtraScripts = hasExternalScript
-    || viewScripts.filter(isExecutableInlineJsScript).some(s => !isKnownPackagedHelperScript(s));
-  const styleSet = resolveStyleSheetSetState(view);
-  const ensureScope = scope => {
-    let bucket = byScope.get(scope);
-    if (!bucket) {
-      bucket = { quirksMode: view.quirksMode, preRules: [], inlineRules: [], beforeRules: [], afterRules: [] };
-      byScope.set(scope, bucket);
-    }
-    return bucket;
-  };
-  const pushWildcards = bucket => {
-    bucket.preRules.push('*', ':host', '::slotted');
-    bucket.inlineRules.push('*', ':host', '::slotted');
-    bucket.beforeRules.push('*', ':host', '::slotted');
-    bucket.afterRules.push('*', ':host', '::slotted');
-  };
-  const extraStyleEntries = [];
-  for (const e of [...view.elements, ...view.shadowElements]) {
-    if (e.ns === 'html' && e.tag === 'link' && hasRelToken(e.attrs.rel, 'stylesheet')) {
-      if (isStylesheetLinkInactive(e, hasExtraScripts, styleSet)) continue;
-      const decoded = decodeDataTextCssHref(e.attrs.href);
-      if (decoded.kind === 'inactive') continue;
-      if (decoded.kind === 'css') {
-        extraStyleEntries.push({ shadowRoot: e.shadowRoot ?? null, ns: 'html', attrs: {}, cssText: decoded.cssText });
-        continue;
-      }
-      pushWildcards(ensureScope(e.shadowRoot ?? null));
-    }
-  }
-  for (const entry of [...(view.styleEntries || []), ...extraStyleEntries]) {
-    if (isStyleEntryInactive(entry, hasExtraScripts, styleSet)) continue;
-    const rawCss = entry.cssText;
-    if (!rawCss.includes('\\') && !/(?:@import|white-space|display|content|list-style)/i.test(rawCss)) continue;
-    const bucket = ensureScope(entry.shadowRoot ?? null);
-    const stripped = stripInactiveAtMediaBlocks(stripCssComments(rawCss));
-    const checkText = stripped.includes('\\') ? unescapeCssSimple(stripped) : stripped;
-    if (/@import(?![a-z0-9_-])/i.test(stripCssQuotedStrings(checkText))) {
-      pushWildcards(bucket);
-      continue;
-    }
-    if (!/(?:white-space|display|content|list-style)/i.test(checkText)) continue;
-    const pushBoundedSel = (list, sel) => {
-      if (list.length < 512) {
-        list.push(sel);
-      } else {
-        if (!list.includes('*')) list.push('*');
-        if (/:host\b/i.test(unescapeCssSimple(sel)) && !list.includes(':host')) list.push(':host');
-        if (/::slotted\b/i.test(unescapeCssSimple(sel)) && !list.includes('::slotted')) list.push('::slotted');
-      }
-    };
-    scanCssStyleBlocksLinear(
-      stripped,
-      (selText, bodyText) => {
-        const { hasPreWs, hasInlineDisp, hasContent } = analyzeStyleDeclFlags(unescapeCssSimple(bodyText));
-        if (!hasPreWs && !hasInlineDisp && !hasContent) return true;
-        for (const raw of splitCssSelectorList(selText)) {
-          const sel = trimCssWs(raw);
-          if (!sel) continue;
-          if (hasPreWs) pushBoundedSel(bucket.preRules, sel);
-          if (hasInlineDisp) pushBoundedSel(bucket.inlineRules, sel);
-          if (hasContent) {
-            const decoded = unescapeCssSimple(sel);
-            const hasBefore = /::?before(?![a-z0-9_-])/i.test(decoded);
-            const hasAfter = /::?after(?![a-z0-9_-])/i.test(decoded);
-            if (hasBefore || !hasAfter) pushBoundedSel(bucket.beforeRules, sel);
-            if (hasAfter || !hasBefore) pushBoundedSel(bucket.afterRules, sel);
-          }
-        }
-        return true;
-      },
-      (looseDecls, ctxPrelude) => {
-        const looseFlags = analyzeStyleDeclFlags(unescapeCssSimple(looseDecls));
-        if (!looseFlags.hasPreWs && !looseFlags.hasInlineDisp && !looseFlags.hasContent) return true;
-        const hint = unescapeCssSimple(`${ctxPrelude} ${looseDecls}`);
-        const pushLeftover = list => {
-          if (!list.includes('*')) list.push('*');
-          if (/:host\b/i.test(hint) && !list.includes(':host')) list.push(':host');
-          if (/::slotted\b/i.test(hint) && !list.includes('::slotted')) list.push('::slotted');
-        };
-        if (looseFlags.hasPreWs) pushLeftover(bucket.preRules);
-        if (looseFlags.hasInlineDisp) pushLeftover(bucket.inlineRules);
-        if (looseFlags.hasContent) {
-          const loBefore = /::?before(?![a-z0-9_-])/i.test(hint);
-          const loAfter = /::?after(?![a-z0-9_-])/i.test(hint);
-          if (loBefore || !loAfter) pushLeftover(bucket.beforeRules);
-          if (loAfter || !loBefore) pushLeftover(bucket.afterRules);
-        }
-        return true;
-      },
-    );
-  }
-  return byScope;
-}
-
-function nodeMatchesScopedUnsafeRule(node, parentMap, rulesByScope, kind) {
-  const ownBucket = rulesByScope.get(node.shadowRoot ?? null);
-  if (ownBucket?.[kind].length && selectorsCouldMatchHost(ownBucket[kind], node, parentMap, ownBucket.quirksMode)) return true;
-  if (node.attachedShadow) {
-    const hostSrBucket = rulesByScope.get(node.attachedShadow);
-    if (hostSrBucket?.[kind].some(sel => /:host\b|&/i.test(unescapeCssSimple(sel)))) return true;
-  }
-  const parentNode = parentMap.get(node) || null;
-  if (parentNode?.attachedShadow) {
-    const slotSrBucket = rulesByScope.get(parentNode.attachedShadow);
-    if (slotSrBucket?.[kind].some(sel => /::slotted\b|&/i.test(unescapeCssSimple(sel)))) return true;
-  }
-  return false;
-}
-
-function buildViewParentMap(view) {
-  const parentMap = new WeakMap();
-  const stack = [];
-  for (let i = view.topNodes.length - 1; i >= 0; i -= 1) stack.push(view.topNodes[i]);
-  while (stack.length > 0) {
-    const cur = stack.pop();
-    if (cur.attachedShadow) {
-      for (let i = cur.attachedShadow.children.length - 1; i >= 0; i -= 1) {
-        stack.push(cur.attachedShadow.children[i]);
-      }
-    }
-    for (let i = cur.children.length - 1; i >= 0; i -= 1) {
-      parentMap.set(cur.children[i], cur);
-      stack.push(cur.children[i]);
-    }
-  }
-  return parentMap;
-}
-
-function getHostBlockWsPolicy(sr, parentMap, rulesByScope) {
-  if (sr.hostNode.element.ns !== 'html' || !BLOCK_WS_TRIM_TAGS.has(sr.hostNode.element.tag)) {
-    return { collapse: false, trimStart: false, trimEnd: false };
-  }
-  if (sr.hostNode.element.attrs.style) {
-    const ownFlags = analyzeStyleDeclFlags(sr.hostNode.element.attrs.style);
-    if (ownFlags.hasInlineDisp || ownFlags.hasContent) {
-      return { collapse: false, trimStart: false, trimEnd: false };
-    }
-  }
-  if (nodeMatchesScopedUnsafeRule(sr.hostNode, parentMap, rulesByScope, 'inlineRules')) {
-    return { collapse: false, trimStart: false, trimEnd: false };
-  }
-  for (let cur = sr.hostNode; cur; cur = parentMap.get(cur) || cur.shadowRoot?.hostNode || null) {
-    if (cur.element.ns !== 'html' || PRE_LIKE_TAGS.has(cur.element.tag)) {
-      return { collapse: false, trimStart: false, trimEnd: false };
-    }
-    if (cur.element.attrs.style && analyzeStyleDeclFlags(cur.element.attrs.style).hasPreWs) {
-      return { collapse: false, trimStart: false, trimEnd: false };
-    }
-    if (nodeMatchesScopedUnsafeRule(cur, parentMap, rulesByScope, 'preRules')) {
-      return { collapse: false, trimStart: false, trimEnd: false };
-    }
-  }
-  const trimStart = !nodeMatchesScopedUnsafeRule(sr.hostNode, parentMap, rulesByScope, 'beforeRules');
-  const trimEnd = !nodeMatchesScopedUnsafeRule(sr.hostNode, parentMap, rulesByScope, 'afterRules');
-  return { collapse: true, trimStart, trimEnd };
-}
-
-function normBlockWs(s, atStart, atEnd) {
-  let r = s.replace(/[ \t\n\f\r]+/g, ' ');
-  if (atStart) r = r.replace(/^ /, '');
-  if (atEnd) r = r.replace(/ $/, '');
-  return r;
-}
-
 const isNonExportedScriptNode = ({ element: { ns, tag } }) => tag === 'script' || (ns === 'html' && tag === 'noscript');
-
-function analyzeShadowSlots(view, { checkOpenShadowEquivalence = false, skipNodePred = null } = {}) {
-  const assignedNodes = new Map();
-  const assignedHasText = new Set();
-  const unexportableClosedHosts = [];
-  const unexportableTextOnlyClosedHosts = [];
-  const unexportableOpenHosts = [];
-  const needEquiv = view.shadowRoots.some(sr => !sr.open || checkOpenShadowEquivalence);
-  const parentMap = needEquiv ? buildViewParentMap(view) : null;
-  const unsafeRules = needEquiv ? collectUnsafeHostStyleRules(view) : null;
-
-  for (const sr of view.shadowRoots) {
-    const firstSlotByName = new Map();
-    const slotStack = [];
-    for (let i = sr.children.length - 1; i >= 0; i -= 1) slotStack.push([sr.children[i], null]);
-    while (slotStack.length > 0) {
-      const [node, parentNode] = slotStack.pop();
-      if (skipNodePred?.(node, parentNode)) continue;
-      if (node.element.ns === 'html' && node.element.tag === 'slot') {
-        assignedNodes.set(node, []);
-        const slotName = node.element.attrs.name ?? '';
-        if (!firstSlotByName.has(slotName)) firstSlotByName.set(slotName, node);
-      }
-      for (let i = node.children.length - 1; i >= 0; i -= 1) slotStack.push([node.children[i], node]);
-    }
-    if (!sr.manual) {
-      for (const child of sr.hostNode.children) {
-        if (skipNodePred?.(child, sr.hostNode)) continue;
-        const targetSlot = firstSlotByName.get(child.element.attrs.slot ?? '');
-        if (targetSlot) assignedNodes.get(targetSlot).push(child);
-      }
-      if (sr.hostNode.hasTextChild) {
-        const defaultSlot = firstSlotByName.get('');
-        if (defaultSlot) assignedHasText.add(defaultSlot);
-      }
-    }
-    if (!sr.open || checkOpenShadowEquivalence) {
-      const hostContent = sr.hostNode.contentNodes ?? sr.hostNode.children;
-      const srContent = sr.contentNodes ?? sr.children;
-      const shouldIgnoreShadowItem = (n, p) => (n.element.ns === 'html' && n.element.tag === 'template')
-        || (sr.open && isNonExportedScriptNode(n))
-        || Boolean(skipNodePred?.(n, p));
-      const assignedSeq = new Map();
-      for (const slotNode of firstSlotByName.values()) assignedSeq.set(slotNode, []);
-      if (!sr.manual) {
-        for (const item of hostContent) {
-          if (item.nodeType === 'comment') continue;
-          if (item.nodeType === 'text') {
-            const val = item.value ?? item.raw;
-            if (!val) continue;
-            const defaultSlot = firstSlotByName.get('');
-            if (defaultSlot) {
-              const seq = assignedSeq.get(defaultSlot);
-              const prev = seq.at(-1);
-              if (prev?.nodeType === 'text') prev.value += val;
-              else seq.push({ nodeType: 'text', value: val });
-            }
-          } else if (!shouldIgnoreShadowItem(item, sr.hostNode)) {
-            const targetSlot = firstSlotByName.get(item.element.attrs.slot ?? '');
-            if (targetSlot) assignedSeq.get(targetSlot).push(item);
-          }
-        }
-      }
-      const wsPolicy = getHostBlockWsPolicy(sr, parentMap, unsafeRules);
-      let exportMatches = true;
-      let structuralMismatch = false;
-      let textMismatchOnly = false;
-      let sawRenderedItem = false;
-      let hostIdx = 0;
-      let pendingText = '';
-      const isIgnoredHostItem = h => h.nodeType === 'comment'
-        || (h.nodeType === 'text' && !(h.value ?? h.raw))
-        || (h.nodeType === 'element' && shouldIgnoreShadowItem(h, sr.hostNode));
-      const readNextHostText = () => {
-        let acc = '';
-        while (hostIdx < hostContent.length) {
-          const h = hostContent[hostIdx];
-          if (h.nodeType === 'comment' || (h.nodeType === 'element' && shouldIgnoreShadowItem(h, sr.hostNode))) {
-            hostIdx += 1;
-            continue;
-          }
-          if (h.nodeType === 'text') { acc += h.value ?? h.raw; hostIdx += 1; continue; }
-          break;
-        }
-        return acc;
-      };
-      const readNextHostElement = () => {
-        while (hostIdx < hostContent.length && isIgnoredHostItem(hostContent[hostIdx])) {
-          hostIdx += 1;
-        }
-        if (hostIdx >= hostContent.length || hostContent[hostIdx].nodeType !== 'element') return null;
-        const el = hostContent[hostIdx];
-        hostIdx += 1;
-        return el;
-      };
-      const flushPendingText = isFinal => {
-        const hostText = readNextHostText();
-        const trimLead = !sawRenderedItem && wsPolicy.trimStart;
-        const trimTrail = isFinal && wsPolicy.trimEnd;
-        const lhs = wsPolicy.collapse ? normBlockWs(hostText, trimLead, trimTrail) : hostText;
-        const rhs = wsPolicy.collapse ? normBlockWs(pendingText, trimLead, trimTrail) : pendingText;
-        if (lhs !== rhs) {
-          textMismatchOnly = true;
-          return false;
-        }
-        if (rhs.length > 0) sawRenderedItem = true;
-        pendingText = '';
-        return true;
-      };
-      const renderStack = [];
-      for (let i = srContent.length - 1; i >= 0; i -= 1) renderStack.push([srContent[i], null]);
-      while (renderStack.length > 0) {
-        const [cur, curParent] = renderStack.pop();
-        if (cur.nodeType === 'comment') continue;
-        if (cur.nodeType === 'text') {
-          pendingText += cur.value ?? cur.raw;
-          continue;
-        }
-        if (shouldIgnoreShadowItem(cur, curParent)) continue;
-        if (cur.element.ns !== 'html' || cur.element.tag !== 'slot'
-          || !Object.keys(cur.element.attrs).every(key => key === 'name')) {
-          structuralMismatch = true;
-          exportMatches = false;
-          break;
-        }
-        const seq = assignedSeq.get(cur) ?? [];
-        if ((assignedNodes.get(cur)?.length ?? 0) > 0 || assignedHasText.has(cur)) {
-          for (let i = 0; i < seq.length; i += 1) {
-            const entry = seq[i];
-            if (entry.nodeType === 'text') {
-              pendingText += entry.value;
-            } else if (!flushPendingText(false)) {
-              exportMatches = false;
-              break;
-            } else if (readNextHostElement() !== entry) {
-              structuralMismatch = true;
-              exportMatches = false;
-              break;
-            } else {
-              sawRenderedItem = true;
-            }
-          }
-          if (!exportMatches) break;
-        } else {
-          const fallback = cur.contentNodes ?? cur.children;
-          for (let i = fallback.length - 1; i >= 0; i -= 1) renderStack.push([fallback[i], cur]);
-        }
-      }
-      if (exportMatches) {
-        if (!flushPendingText(true)) {
-          exportMatches = false;
-        } else if (readNextHostElement() !== null || hostIdx !== hostContent.length) {
-          structuralMismatch = true;
-          exportMatches = false;
-        }
-      }
-      if (!exportMatches) {
-        if (!sr.open) {
-          if (!structuralMismatch && textMismatchOnly) unexportableTextOnlyClosedHosts.push(sr);
-          else unexportableClosedHosts.push(sr);
-        } else {
-          unexportableOpenHosts.push(sr);
-        }
-      }
-    }
-  }
-  return { assignedNodes, assignedHasText, unexportableClosedHosts, unexportableTextOnlyClosedHosts, unexportableOpenHosts };
-}
 
 function toAsciiLower(value) {
   return String(value ?? '').replace(/[A-Z]/g, ch => String.fromCharCode(ch.charCodeAt(0) + 32));
@@ -4619,7 +3949,6 @@ function findFirstLightDescendant(rootNode, pred) {
   for (let i = rootNode.children.length - 1; i >= 0; i -= 1) stack.push(rootNode.children[i]);
   while (stack.length > 0) {
     const cur = stack.pop();
-    if (!cur.inLight) continue;
     if (pred(cur)) return cur;
     for (let i = cur.children.length - 1; i >= 0; i -= 1) stack.push(cur.children[i]);
   }
@@ -4820,7 +4149,6 @@ function canInitializePackagedReader(view, readerScript, liveScripts) {
   for (let i = view.topNodes.length - 1; i >= 0; i -= 1) stack.push([view.topNodes[i], null]);
   while (stack.length > 0) {
     const [cur, parentNode] = stack.pop();
-    if (!cur.inLight) continue;
     const { ns, tag, attrs, index } = cur.element;
     if (!hasHtmlBody && ns === 'html' && tag === 'body') hasHtmlBody = true;
     if (ns === 'html' && tag === 'meta' && parentNode?.element.ns === 'html' && parentNode?.element.tag === 'head'
@@ -4948,7 +4276,7 @@ function inspectEmbeddedReaderCapabilities(allScripts, primaryView = null, liveS
   if (candidates.length === 0) {
     return {
       hasEmbeddedPageImage: false,
-      supportsShadowExport: false,
+      skipsDisabledStyles: false,
       scopesDirectBoardSpacer: false,
       checksSvgUseBudget: false,
       formattedPackagedReader: null,
@@ -4962,7 +4290,6 @@ function inspectEmbeddedReaderCapabilities(allScripts, primaryView = null, liveS
   const exactPackagedReader = candidates.length === 1
     && hash(normalizedCandidateText) === EXPLAINER_PACKAGED_READER_SHA256;
   // A formatted reader can explain the lack of script-driven SVG expansion.
-  // Shadow export still requires the verified packaged reader above.
   const formattedPackagedReader = !exactPackagedReader && candidates.length === 1
     && /^\s*const\s+ARCHIFY_EXPORT_CONTRACT\s*=/.test(codeOf(candidates[0]))
     && matchesPackagedReaderFormatting(normalizedCandidateText) ? candidates[0] : null;
@@ -4978,7 +4305,7 @@ function inspectEmbeddedReaderCapabilities(allScripts, primaryView = null, liveS
   }
   return {
     hasEmbeddedPageImage: true,
-    supportsShadowExport: verifiedPackagedReader,
+    skipsDisabledStyles: verifiedPackagedReader,
     scopesDirectBoardSpacer: allScopeSpacer,
     checksSvgUseBudget: isPackagedReader ? canInitialize : candidates.some(script => hasPageImageUseBudget(codeOf(script))),
     formattedPackagedReader,
@@ -4995,7 +4322,7 @@ function hasClassToken(rawClass, expected, quirksMode = false) {
 }
 
 function isOmittedLightExportControl(node, { quirksMode = false, rootNode = null } = {}) {
-  if (!node.inLight || node === rootNode) return false;
+  if (node === rootNode) return false;
   const { tag, attrs } = node.element;
   if (EXPORT_OMIT_CONTRACT.tags.has(tag)) return true;
   if (attrs.id) {
@@ -5020,7 +4347,7 @@ function findFirstLightClassNode(topNodes, className, quirksMode = false) {
   for (let i = topNodes.length - 1; i >= 0; i -= 1) stack.push(topNodes[i]);
   while (stack.length > 0) {
     const cur = stack.pop();
-    if (cur.inLight && hasClassToken(cur.element.attrs.class, className, quirksMode)) return cur;
+    if (hasClassToken(cur.element.attrs.class, className, quirksMode)) return cur;
     for (let i = cur.children.length - 1; i >= 0; i -= 1) stack.push(cur.children[i]);
   }
   return null;
@@ -5111,54 +4438,19 @@ function computePictureImgStates(pictureNode, skipSourcePred = null) {
   return imgStates;
 }
 
-// Bind each rendered image in the flat tree to its nearest active authored block,
-// honoring browser DOM ancestry, shadow-root slotting, and fallback content.
-function collectViewImages(
-  view,
-  imageBlocks,
-  {
-    skipNodePred = null,
-    enforceShadowExport = false,
-    supportsShadowExport = true,
-    hasEmbeddedPageImage = false,
-    checkOpenShadowEquivalence = false,
-  } = {},
-) {
-  const slotInfo = analyzeShadowSlots(view, { checkOpenShadowEquivalence, skipNodePred });
+// Bind each rendered image to its nearest active authored block.
+function collectViewImages(view, imageBlocks, skipNodePred = null) {
   const byBlock = new Map();
   const allSrcs = new Set();
-  const {
-    assignedNodes,
-    assignedHasText,
-    unexportableClosedHosts,
-    unexportableTextOnlyClosedHosts = [],
-    unexportableOpenHosts = [],
-  } = slotInfo;
-  const unexportableClosedSet = enforceShadowExport ? new Set(unexportableClosedHosts) : null;
-  const unexportableTextClosedSet = enforceShadowExport ? new Set(unexportableTextOnlyClosedHosts) : null;
-  const unexportableLegacyOpenSet = enforceShadowExport && !supportsShadowExport
-    ? new Set(unexportableOpenHosts)
-    : null;
-  const hostOwnerBySr = new Map();
-  const unexportableClosedElements = [];
-
   const stack = [];
   for (let i = view.topNodes.length - 1; i >= 0; i -= 1) {
-    stack.push([view.topNodes[i], null, undefined, null, false]);
+    stack.push([view.topNodes[i], undefined, null]);
   }
   while (stack.length > 0) {
-    const [node, parentNode, inherited, picState, inUnexportedShadow] = stack.pop();
-    if (skipNodePred?.(node, parentNode)) continue;
+    const [node, inherited, picState] = stack.pop();
+    if (skipNodePred?.(node)) continue;
     const { tag, ns, attrs } = node.element;
-    if (enforceShadowExport && hasEmbeddedPageImage && (tag === 'script' || tag === 'style')) continue;
     if (ns === 'html' && tag === 'img') {
-      if (enforceShadowExport && inUnexportedShadow) {
-        if (inherited !== undefined) {
-          if (!byBlock.has(inherited)) byBlock.set(inherited, []);
-          byBlock.get(inherited).push('');
-        }
-        continue;
-      }
       const ownUrls = !picState?.locked
         ? buildEffectiveSourceUrls(Object.hasOwn(attrs, 'srcset') ? attrs.srcset : undefined, attrs.src || null)
         : [];
@@ -5176,60 +4468,13 @@ function collectViewImages(
       }
       continue;
     }
-    const owner = node.inLight && imageBlocks.has(attrs.id)
+    const owner = imageBlocks.has(attrs.id)
       ? attrs.id
       : Object.hasOwn(attrs, 'data-block-type') ? undefined : inherited;
-    const sr = node.attachedShadow;
-    if (sr) {
-      const nextUnexported = inUnexportedShadow || !sr.open || !supportsShadowExport;
-      hostOwnerBySr.set(sr, { owner, inUnexportedShadow, hostNode: node });
-      if (unexportableTextClosedSet?.has(sr)) {
-        unexportableClosedElements.push(sr.hostNode.element);
-      } else if (unexportableClosedSet?.has(sr)) {
-        if (owner !== undefined) {
-          if (!byBlock.has(owner)) byBlock.set(owner, []);
-          byBlock.get(owner).push('');
-        } else {
-          unexportableClosedElements.push(sr.hostNode.element);
-        }
-      } else if (unexportableLegacyOpenSet?.has(sr)) {
-        if (owner !== undefined) {
-          if (!byBlock.has(owner)) byBlock.set(owner, []);
-          byBlock.get(owner).push('');
-        } else if (hasEmbeddedPageImage) {
-          unexportableClosedElements.push(sr.hostNode.element);
-        }
-      }
-      for (let i = sr.children.length - 1; i >= 0; i -= 1) {
-        stack.push([sr.children[i], null, owner, null, nextUnexported]);
-      }
-      continue;
-    }
-    if (node.shadowRoot && ns === 'html' && tag === 'slot') {
-      const assigned = assignedNodes.get(node) ?? [];
-      if (assigned.length > 0 || assignedHasText.has(node)) {
-        const hostState = hostOwnerBySr.get(node.shadowRoot);
-        for (let i = assigned.length - 1; i >= 0; i -= 1) {
-          const slottable = assigned[i];
-          stack.push([
-            slottable,
-            slottable.inLight ? hostState.hostNode : node,
-            slottable.inLight ? hostState.owner : owner,
-            null,
-            slottable.inLight ? false : hostState.inUnexportedShadow,
-          ]);
-        }
-      } else {
-        for (let i = node.children.length - 1; i >= 0; i -= 1) {
-          stack.push([node.children[i], node, owner, null, inUnexportedShadow]);
-        }
-      }
-      continue;
-    }
     if (ns === 'html' && tag === 'picture') {
       let hasDirectImg = false;
       for (const child of node.children) {
-        if (skipNodePred?.(child, node)) continue;
+        if (skipNodePred?.(child)) continue;
         if (child.element.ns === 'html' && child.element.tag === 'img') {
           hasDirectImg = true;
           break;
@@ -5237,22 +4482,22 @@ function collectViewImages(
       }
       if (!hasDirectImg) {
         for (let i = node.children.length - 1; i >= 0; i -= 1) {
-          stack.push([node.children[i], node, owner, null, inUnexportedShadow]);
+          stack.push([node.children[i], owner, null]);
         }
         continue;
       }
-      const imgStates = computePictureImgStates(node, skipNodePred ? child => skipNodePred(child, node) : null);
+      const imgStates = computePictureImgStates(node, skipNodePred);
       for (let i = node.children.length - 1; i >= 0; i -= 1) {
         const child = node.children[i];
-        stack.push([child, node, owner, imgStates.get(child) ?? null, inUnexportedShadow]);
+        stack.push([child, owner, imgStates.get(child) ?? null]);
       }
       continue;
     }
     for (let i = node.children.length - 1; i >= 0; i -= 1) {
-      stack.push([node.children[i], node, owner, null, inUnexportedShadow]);
+      stack.push([node.children[i], owner, null]);
     }
   }
-  return { byBlock, allSrcs, unexportableClosedElements };
+  return { byBlock, allSrcs };
 }
 
 function defaultPortForScheme(proto) {
@@ -5356,7 +4601,6 @@ function resolveViewDocUrls(view, file, outputHint = '') {
     for (let i = view.topNodes.length - 1; i >= 0; i -= 1) walk.push([view.topNodes[i], null]);
     while (walk.length > 0) {
       const [cur, parentNode] = walk.pop();
-      if (!cur.inLight) continue;
       const { ns, tag, attrs } = cur.element;
       if (ns === 'html' && tag === 'meta' && parentNode?.element.ns === 'html' && parentNode?.element.tag === 'head'
         && toAsciiLower(attrs['http-equiv'] || '') === 'content-security-policy' && attrs.content) {
@@ -5406,52 +4650,35 @@ function extractSameDocSvgFragment(rawHref, docCtx) {
 }
 
 function checkSvgUseExportBudget(view, { skipNodePred, skipAlways }, docCtx) {
-  if (!view.elements.some(e => e.ns === 'svg' && e.tag === 'use')
-    && !view.shadowElements.some(e => e.ns === 'svg' && e.tag === 'use')) {
-    return null;
-  }
-
-  const slotInfo = analyzeShadowSlots(view, { skipNodePred });
   const tin = new WeakMap();
   const tout = new WeakMap();
   let eulerClock = 0;
-  const runEulerRoots = roots => {
-    const deferredShadows = [];
-    const eulerStack = [];
-    for (let i = roots.length - 1; i >= 0; i -= 1) eulerStack.push([roots[i], 0]);
-    while (eulerStack.length > 0) {
-      const top = eulerStack[eulerStack.length - 1];
-      const cur = top[0];
-      if (top[1] === 0) {
-        top[1] = 1;
-        tin.set(cur, ++eulerClock);
-        if (cur.attachedShadow) deferredShadows.push(cur.attachedShadow.children);
-        for (let i = cur.children.length - 1; i >= 0; i -= 1) eulerStack.push([cur.children[i], 0]);
-      } else {
-        eulerStack.pop();
-        tout.set(cur, eulerClock);
-      }
+  const eulerStack = [];
+  for (let i = view.topNodes.length - 1; i >= 0; i -= 1) eulerStack.push([view.topNodes[i], false]);
+  while (eulerStack.length > 0) {
+    const [node, visited] = eulerStack.pop();
+    if (visited) {
+      tout.set(node, eulerClock);
+      continue;
     }
-    return deferredShadows;
-  };
-  for (const queue = [view.topNodes]; queue.length > 0;) {
-    const nextShadows = runEulerRoots(queue.pop());
-    for (let i = 0; i < nextShadows.length; i += 1) queue.push(nextShadows[i]);
+    tin.set(node, ++eulerClock);
+    eulerStack.push([node, true]);
+    for (let i = node.children.length - 1; i >= 0; i -= 1) eulerStack.push([node.children[i], false]);
   }
   const isAncestorOrSelf = (anc, desc) => {
     const aIn = tin.get(anc);
     const dIn = tin.get(desc);
     return aIn !== undefined && dIn !== undefined && aIn <= dIn && dIn <= tout.get(anc);
   };
-  const lightIdMap = new Map();
-  const lightScan = [];
-  for (let i = view.topNodes.length - 1; i >= 0; i -= 1) lightScan.push(view.topNodes[i]);
-  while (lightScan.length > 0) {
-    const cur = lightScan.pop();
+  const targetsById = new Map();
+  const targetScan = [];
+  for (let i = view.topNodes.length - 1; i >= 0; i -= 1) targetScan.push(view.topNodes[i]);
+  while (targetScan.length > 0) {
+    const cur = targetScan.pop();
     if (skipNodePred?.(cur) || cur.element.tag === 'script') continue;
     const id = cur.element.attrs.id;
-    if (id && !lightIdMap.has(id)) lightIdMap.set(id, cur);
-    for (let i = cur.children.length - 1; i >= 0; i -= 1) lightScan.push(cur.children[i]);
+    if (id && !targetsById.has(id)) targetsById.set(id, cur);
+    for (let i = cur.children.length - 1; i >= 0; i -= 1) targetScan.push(cur.children[i]);
   }
   const recoveredTargets = new Set();
   const omittedScan = [];
@@ -5460,32 +4687,12 @@ function checkSvgUseExportBudget(view, { skipNodePred, skipAlways }, docCtx) {
     const [cur, inOm] = omittedScan.pop();
     if (skipAlways(cur)) continue;
     const nextOm = inOm || Boolean(skipNodePred?.(cur));
-    if (nextOm && cur.element.ns === 'svg' && cur.element.attrs.id && !lightIdMap.has(cur.element.attrs.id)) {
-      lightIdMap.set(cur.element.attrs.id, cur);
+    if (nextOm && cur.element.ns === 'svg' && cur.element.attrs.id && !targetsById.has(cur.element.attrs.id)) {
+      targetsById.set(cur.element.attrs.id, cur);
       recoveredTargets.add(cur);
     }
     for (let i = cur.children.length - 1; i >= 0; i -= 1) omittedScan.push([cur.children[i], nextOm]);
   }
-
-  const srIdMaps = new Map();
-  const getScopeIdMap = sr => {
-    if (!sr) return lightIdMap;
-    let map = srIdMaps.get(sr);
-    if (!map) {
-      map = new Map();
-      const stack = [];
-      for (let i = sr.children.length - 1; i >= 0; i -= 1) stack.push(sr.children[i]);
-      while (stack.length > 0) {
-        const cur = stack.pop();
-        if (skipAlways(cur)) continue;
-        const id = cur.element.attrs.id;
-        if (id && !map.has(id)) map.set(id, cur);
-        for (let i = cur.children.length - 1; i >= 0; i -= 1) stack.push(cur.children[i]);
-      }
-      srIdMaps.set(sr, map);
-    }
-    return map;
-  };
 
   const skipInTarget = (cur, isRecovered) => skipAlways(cur) || (!isRecovered && skipNodePred(cur));
 
@@ -5531,7 +4738,7 @@ function checkSvgUseExportBudget(view, { skipNodePred, skipAlways }, docCtx) {
   const candidateDocContexts = [resolvedDocCtx];
   if (!resolvedDocCtx.hasExplicitDoc) {
     const seenCandDocs = new Set([resolvedDocCtx.docUrlNoHash]);
-    for (const e of [...view.elements, ...view.shadowElements]) {
+    for (const e of view.elements) {
       if (e.ns !== 'svg' || e.tag !== 'use') continue;
       const rawAttrHref = Object.hasOwn(e.attrs, 'href') ? e.attrs.href : (e.attrs['xlink:href'] || '');
       const cleaned = String(rawAttrHref ?? '').replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '').replace(/[\t\n\r]/g, '');
@@ -5561,7 +4768,7 @@ function checkSvgUseExportBudget(view, { skipNodePred, skipAlways }, docCtx) {
     let totalUseExpandedEls = 0;
     let totalUseExpandedBytes = 0;
 
-    const simulateExpand = (useNode, scopeMap, seenTargets) => {
+    const simulateExpand = (useNode, seenTargets) => {
       if (totalUseExpandedEls > EXPLAINER_EXPORT_MAX_USE_ELEMENTS) return { exceeded: 'element-count', expanded: false };
       if (totalUseExpandedBytes > EXPLAINER_EXPORT_MAX_USE_BYTES) return { exceeded: 'byte-count', expanded: false };
       const attrs = useNode.element.attrs;
@@ -5569,7 +4776,7 @@ function checkSvgUseExportBudget(view, { skipNodePred, skipAlways }, docCtx) {
       const rawFrag = extractSameDocSvgFragment(rawAttrHref, activeDocCtx);
       if (rawFrag === null) return { exceeded: null, expanded: false };
       const refId = decodeURIComponentSafe(rawFrag);
-      const targetNode = scopeMap.get(refId);
+      const targetNode = targetsById.get(refId);
       if (!targetNode || targetNode.element.ns !== 'svg' || seenTargets.has(targetNode) || isAncestorOrSelf(targetNode, useNode)) {
         return { exceeded: null, expanded: false };
       }
@@ -5601,7 +4808,7 @@ function checkSvgUseExportBudget(view, { skipNodePred, skipAlways }, docCtx) {
         if (pTag === 'style') continue;
         const nextDefs = inLocalDefs || (pNode !== targetNode && pNs === 'svg' && (pTag === 'defs' || pTag === 'symbol'));
         if (!nextDefs && pNs === 'svg' && pTag === 'use') {
-          const nested = simulateExpand(pNode, scopeMap, nextSeen);
+          const nested = simulateExpand(pNode, nextSeen);
           if (nested.exceeded) return { exceeded: nested.exceeded, expanded: true };
           if (nested.expanded) continue;
         }
@@ -5615,43 +4822,21 @@ function checkSvgUseExportBudget(view, { skipNodePred, skipAlways }, docCtx) {
 
     const stack = [];
     for (let i = view.topNodes.length - 1; i >= 0; i -= 1) {
-      stack.push([view.topNodes[i], false, null, false]);
+      stack.push([view.topNodes[i], false]);
     }
     while (stack.length > 0) {
-      const [node, inShadow, currentSr, inSvgDefs] = stack.pop();
+      const [node, inSvgDefs] = stack.pop();
       if (skipNodePred?.(node)) continue;
       const { tag, ns } = node.element;
       if (tag === 'script' || tag === 'style') continue;
       if (!inSvgDefs && ns === 'svg' && tag === 'use') {
-        const scopeMap = getScopeIdMap(inShadow ? currentSr : null);
-        const res = simulateExpand(node, scopeMap, new Set());
+        const res = simulateExpand(node, new Set());
         if (res.exceeded) return { kind: res.exceeded, element: node.element };
         if (res.expanded) continue;
       }
-      if (inShadow && ns === 'html' && tag === 'slot') {
-        const assigned = slotInfo.assignedNodes.get(node) ?? [];
-        if (assigned.length > 0 || slotInfo.assignedHasText.has(node)) {
-          for (let i = assigned.length - 1; i >= 0; i -= 1) {
-            const slottable = assigned[i];
-            const slotSr = slottable.shadowRoot ?? null;
-            stack.push([slottable, Boolean(slotSr), slotSr, inSvgDefs]);
-          }
-        } else {
-          for (let i = node.children.length - 1; i >= 0; i -= 1) {
-            stack.push([node.children[i], inShadow, currentSr, inSvgDefs]);
-          }
-        }
-        continue;
-      }
       const nextInDefs = inSvgDefs || (ns === 'svg' && (tag === 'defs' || tag === 'symbol'));
-      if (node.attachedShadow?.open) {
-        for (let i = node.attachedShadow.children.length - 1; i >= 0; i -= 1) {
-          stack.push([node.attachedShadow.children[i], true, node.attachedShadow, nextInDefs]);
-        }
-      } else {
-        for (let i = node.children.length - 1; i >= 0; i -= 1) {
-          stack.push([node.children[i], inShadow, currentSr, nextInDefs]);
-        }
+      for (let i = node.children.length - 1; i >= 0; i -= 1) {
+        stack.push([node.children[i], nextInDefs]);
       }
     }
     return null;
@@ -5670,77 +4855,44 @@ function pageMayMaterializeUse(view, allParserScripts, omitPred, hasExternalRunt
     return true;
   }
   const inlineStyles = [];
-  const closedRoots = new Set();
   const stack = [];
   for (let i = view.topNodes.length - 1; i >= 0; i -= 1) stack.push(view.topNodes[i]);
   while (stack.length > 0) {
     const cur = stack.pop();
     if (omitPred?.(cur)) continue;
-    if (cur.attachedShadow?.open) return true;
-    if (cur.attachedShadow) closedRoots.add(cur.attachedShadow);
     if (cur.element.attrs.style) inlineStyles.push(cur);
     for (let i = cur.children.length - 1; i >= 0; i -= 1) stack.push(cur.children[i]);
   }
-  const scopes = new Map();
-  const collectSheet = (css, scope) => {
-    let animations = scopes.get(scope);
-    if (!animations) {
-      animations = { keyframes: new Set(), rules: [] };
-      scopes.set(scope, animations);
-    }
-    return scanCssAnimations(css, {
-      keyframes: animations.keyframes,
-      onDeclaration(names, selectors) {
-        animations.rules.push({ names, selectors: selectors.slice() });
-        return false;
-      },
-    });
-  };
+  const animations = { keyframes: new Set(), rules: [] };
+  const collectSheet = css => scanCssAnimations(css, {
+    keyframes: animations.keyframes,
+    onDeclaration(names, selectors) {
+      animations.rules.push({ names, selectors: selectors.slice() });
+      return false;
+    },
+  });
   const styleSet = resolveStyleSheetSetState(view);
-  for (const e of [...view.elements, ...view.shadowElements]) {
+  for (const e of view.elements) {
     if (e.ns === 'html' && e.tag === 'link' && hasRelToken(e.attrs.rel, 'stylesheet')) {
-      if (e.shadowRoot && !closedRoots.has(e.shadowRoot)) continue;
-      if (isStylesheetLinkInactive(e, false, styleSet, true)) continue;
+      if (isStylesheetLinkInactive(e, styleSet)) continue;
       const decoded = decodeDataTextCssHref(e.attrs.href);
       if (decoded.kind === 'inactive') continue;
-      if (decoded.kind === 'unknown' || collectSheet(decoded.cssText, e.shadowRoot ?? null)) return true;
+      if (decoded.kind === 'unknown' || collectSheet(decoded.cssText)) return true;
     }
   }
   for (const entry of view.styleEntries || []) {
-    if (entry.shadowRoot && !closedRoots.has(entry.shadowRoot)) continue;
-    if (isStyleEntryInactive(entry, false, styleSet, true)) continue;
-    if (collectSheet(entry.cssText, entry.shadowRoot ?? null)) return true;
+    if (isStyleEntryInactive(entry, styleSet)) continue;
+    if (collectSheet(entry.cssText)) return true;
   }
-  const hasKeyframes = (names, scope) => names.some(name => name === null
-    || scopes.get(scope)?.keyframes.has(name)
-    || (scope && scopes.get(null)?.keyframes.has(name)));
+  const hasKeyframes = names => names.some(name => name === null || animations.keyframes.has(name));
   let matchesExportTarget;
-  const slotTargets = new Map();
-  const hasSlottedTarget = scope => {
-    if (!slotTargets.has(scope)) {
-      const names = new Set(scope.hostNode.children
-        .filter(child => !omitPred?.(child))
-        .map(child => child.element.attrs.slot ?? ''));
-      slotTargets.set(scope, !scope.manual && view.shadowElements.some(e => e.shadowRoot === scope
-        && e.ns === 'html' && e.tag === 'slot' && names.has(e.attrs.name ?? '')));
-    }
-    return slotTargets.get(scope);
-  };
-  const mayMatchRule = (selectors, scope) => {
-    if (!scope) {
-      matchesExportTarget ??= createAnimationTargetMatcher(view, omitPred);
-      return matchesExportTarget(selectors);
-    }
-    const tail = unescapeCssSimple(stripCssQuotedStrings(selectors.at(-1)));
-    const subject = tail.includes('&') ? selectors.map(sel => unescapeCssSimple(stripCssQuotedStrings(sel))).join(' ') : tail;
-    return /:host(?:-context)?(?![\w-])/i.test(subject)
-      || (/::slotted\s*\(/i.test(subject) && hasSlottedTarget(scope));
-  };
-  for (const [scope, { rules }] of scopes) {
-    if (rules.some(({ names, selectors }) => hasKeyframes(names, scope) && mayMatchRule(selectors, scope))) return true;
+  for (const { names, selectors } of animations.rules) {
+    if (!hasKeyframes(names)) continue;
+    matchesExportTarget ??= createAnimationTargetMatcher(view, omitPred);
+    if (matchesExportTarget(selectors)) return true;
   }
   return inlineStyles.some(node => scanCssAnimations(node.element.attrs.style, {
-    onDeclaration: names => hasKeyframes(names, node.shadowRoot ?? null),
+    onDeclaration: names => hasKeyframes(names),
   }, true));
 }
 
@@ -5753,13 +4905,13 @@ function isExportDisabledStyleNode(node, styleSet, assumeUncertainInactive = fal
   const isAlt = isLinkSheet && hasRelToken(attrs.rel, 'alternate');
   const title = attrs.title || '';
   if (isAlt) {
-    if (!title || Boolean(node.shadowRoot)) return true;
+    if (!title) return true;
     if (!attrs.href || trimCssWs(String(attrs.href)).length === 0 || isUnsupportedLinkStyleMime(attrs.type)) return true;
     if (decodeDataTextCssHref(attrs.href).kind === 'inactive') return true;
     if (styleSet.uncertain) return assumeUncertainInactive;
     return styleSet.preferredTitle !== title;
   }
-  if (!node.shadowRoot && title) {
+  if (title) {
     if (isStyleTag && isUnsupportedStyleElementType(attrs.type)) return false;
     if (isLinkSheet && (!attrs.href || trimCssWs(String(attrs.href)).length === 0 || isUnsupportedLinkStyleMime(attrs.type))) {
       return false;
@@ -5778,28 +4930,67 @@ export function checkExplainerHtml(html, {
   artifact = { sha256: hash(html), bytes: Buffer.byteLength(html) },
   markup,
 } = {}) {
-  const primaryBase = parsedDomViews.get(markup) === html ? markup : parseDomView(html, { scriptingEnabled: true });
-  const { rootAttrs, scripts } = primaryBase;
-  const wrapView = base => ({ ...base, ids: new Map(), shadowIdsByRoot: new Map() });
-  const primaryView = wrapView(primaryBase);
-  const views = /<noscript(?=[\s/>])/i.test(html)
-    ? [primaryView, wrapView(parseDomView(html, { scriptingEnabled: false }))]
-    : [primaryView];
-  const ids = primaryView.ids;
   const diagnostics = [];
   const seenIssues = new Set();
   const checks = [];
   const issue = (code,reason,example,element,component='document') => {
-    const key = `${code}\0${element?.line || 1}\0${element?.col || 1}\0${element?.attrs?.id ?? ''}\0${reason}`;
+    const column = element?.column;
+    const key = `${code}\0${element?.line || 1}\0${column ?? element?.col ?? 1}\0${element?.attrs?.id ?? ''}\0${reason}`;
     if (seenIssues.has(key)) return;
     seenIssues.add(key);
     diagnostics.push({
       code:`explainer/${code}`,severity:'error',message:reason,
-      subject:{input:file,line:element?.line || 1,component,...(element?.attrs?.id ? {id:element.attrs.id} : {})},
+      subject:{input:file,line:element?.line || 1,...(column && {column}),component,...(element?.attrs?.id ? {id:element.attrs.id} : {})},
       evidence:{reason,example},supportedFixes:[example],
     });
   };
   const add = (name, before, details=[]) => checks.push({name,ok:diagnostics.length===before,details});
+  const result = (profile, nativeDiagrams = []) => {
+    const errors = diagnostics.length;
+    return {
+      ok: errors === 0, file, family: 'explainer', artifact, checks, diagnostics,
+      composition: {
+        schemaVersion: 1, profile, status: errors ? 'fail' : 'pass',
+        summary: { errors, warnings: 0 }, issues: diagnostics, nativeDiagrams,
+      },
+    };
+  };
+  const hasNoscript = /<noscript(?=[\s/>])/i.test(html);
+  if (/<template(?=[ \t\n\f\r/>])/i.test(html) && /shadowrootmode/i.test(html)) {
+    const offsets = new Set(findShadowTemplateOffsets(html, true));
+    if (hasNoscript) {
+      for (const offset of findShadowTemplateOffsets(html, false)) offsets.add(offset);
+    }
+    const newline = /\r\n?|\n/g;
+    let nextBreak = newline.exec(html);
+    let line = 1;
+    let lineStart = 0;
+    for (const offset of [...offsets].sort((a, b) => a - b)) {
+      while (nextBreak && nextBreak.index < offset) {
+        line += 1;
+        lineStart = newline.lastIndex;
+        nextBreak = newline.exec(html);
+      }
+      issue(
+        'unsupported-shadow-dom',
+        'Declarative Shadow DOM is unsupported in explainers.',
+        'Move the template contents into the host element’s light DOM and remove the template.',
+        { line, column: offset - lineStart + 1 },
+      );
+    }
+    if (offsets.size) {
+      add('explainer_structure', 0);
+      return result('standard');
+    }
+  }
+  const primaryBase = parsedDomViews.get(markup) === html ? markup : parseDomView(html, { scriptingEnabled: true });
+  const { rootAttrs, scripts } = primaryBase;
+  const wrapView = base => ({ ...base, ids: new Map() });
+  const primaryView = wrapView(primaryBase);
+  const views = hasNoscript
+    ? [primaryView, wrapView(parseDomView(html, { scriptingEnabled: false }))]
+    : [primaryView];
+  const ids = primaryView.ids;
   let declaredOutputHint = '';
   if (isSyntheticFilePlaceholder(file)) {
     const rawPrepForHint = scripts.filter(s => s.attrs.id === 'archify-explainer-prepared' && s.attrs.type === 'application/json');
@@ -5827,20 +5018,9 @@ export function checkExplainerHtml(html, {
         view.ids.set(e.attrs.id,e);
       }
     }
-    for (const e of view.shadowElements) {
-      if (!e.attrs.id) continue;
-      let scoped = view.shadowIdsByRoot.get(e.shadowRoot);
-      if (!scoped) {
-        scoped = new Set();
-        view.shadowIdsByRoot.set(e.shadowRoot, scoped);
-      }
-      if (scoped.has(e.attrs.id)) issue('duplicate-id',`Duplicate DOM ID: ${e.attrs.id}.`,'Give each panel, block, source and SVG preview a unique stable ID.',e);
-      scoped.add(e.attrs.id);
-    }
-    const viewElements = [...view.elements, ...view.shadowElements];
     const safetyElements = view.parsedElements
-      ? [...new Set([...view.parsedElements, ...viewElements])]
-      : viewElements;
+      ? [...new Set([...view.parsedElements, ...view.elements])]
+      : view.elements;
     const viewDocCtx = resolveViewDocUrls(view, file, declaredOutputHint);
     for (const e of safetyElements) {
       if (Object.keys(e.attrs).some(key=>/^on/.test(key))) issue('inline-handler','Inline event attributes are not permitted.','Use the packaged reader event handlers.',e);
@@ -5875,7 +5055,7 @@ export function checkExplainerHtml(html, {
         }
       }
     }
-    for (const e of viewElements) {
+    for (const e of view.elements) {
       if (e.ns === 'svg' && e.tag === 'script') continue;
       if (e.ns === 'svg' && e.tag !== 'a' && e.tag !== 'image') {
         const rawSvgHref = Object.hasOwn(e.attrs, 'href') ? e.attrs.href : e.attrs['xlink:href'];
@@ -5886,8 +5066,7 @@ export function checkExplainerHtml(html, {
           : null;
         if (!frag) continue;
         const target = decodeURIComponentSafe(frag);
-        const scopedIds = e.shadowRoot ? view.shadowIdsByRoot.get(e.shadowRoot) : view.ids;
-        if (!scopedIds?.has(target)) issue('unresolved-reference',`Unresolved anchor: ${rawSvgHref}.`,'Link to an existing panel, block or source ID.',e,'reference');
+        if (!view.ids.has(target)) issue('unresolved-reference',`Unresolved anchor: ${rawSvgHref}.`,'Link to an existing panel, block or source ID.',e,'reference');
         continue;
       }
       const cleanedAnchorHref = String(e.attrs.href ?? '').replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '').replace(/[\t\n\r]/g, '');
@@ -5919,7 +5098,6 @@ export function checkExplainerHtml(html, {
     ...new Set([
       ...(primaryBase.parsedScripts || []),
       ...scripts,
-      ...(primaryBase.shadowScripts || []),
     ]),
   ].filter(isExecutableInlineJsScript);
   const needsReaderWords = scripts.some(s => (
@@ -6019,28 +5197,21 @@ export function checkExplainerHtml(html, {
     .filter(block => block?.type === 'image' && typeof block.id === 'string').map(block => block.id));
   const hasManifestAssets = isPlainObject(manifest?.assets) && Object.keys(manifest.assets).length > 0;
   const primarySafetyElements = primaryBase.parsedElements
-    ? [...new Set([...primaryBase.parsedElements, ...primaryBase.elements, ...primaryBase.shadowElements])]
-    : [...primaryBase.elements, ...primaryBase.shadowElements];
+    ? [...new Set([...primaryBase.parsedElements, ...primaryBase.elements])]
+    : primaryBase.elements;
   const hasPrimaryExternalRuntime = primarySafetyElements.some(e => e.tag === 'script' && isExternalScriptAttrs(e.ns, e.attrs));
   const allParserScripts = [
     ...new Set([
       ...(primaryBase.parsedScripts || []),
       ...scripts,
-      ...(primaryBase.shadowScripts || []),
     ]),
   ];
   const readerCaps = inspectEmbeddedReaderCapabilities(allParserScripts, primaryView, scripts, hasPrimaryExternalRuntime);
-  const checkOpenShadowEquivalence = !readerCaps.supportsShadowExport
-    && Boolean(imageBlocks.size || hasManifestAssets || readerCaps.hasEmbeddedPageImage);
-  const primaryHasShadowToCheck = views[0].shadowRoots.some(
-    sr => !sr.open || (readerCaps.hasEmbeddedPageImage && !readerCaps.supportsShadowExport),
-  );
   const primaryHasUseBudgetCheck = readerCaps.checksSvgUseBudget
-    && (views[0].elements.some(e => e.ns === 'svg' && e.tag === 'use')
-      || views[0].shadowElements.some(e => e.ns === 'svg' && e.tag === 'use'));
+    && primaryView.elements.some(e => e.ns === 'svg' && e.tag === 'use');
   let liveByView = null;
   let exportRuns = null;
-  if (imageBlocks.size || hasManifestAssets || primaryHasShadowToCheck || primaryHasUseBudgetCheck) {
+  if (imageBlocks.size || hasManifestAssets || primaryHasUseBudgetCheck) {
     liveByView = views.map(view => collectViewImages(view, imageBlocks));
     const quirksMode = Boolean(views[0].quirksMode);
     const rootNode = views[0].topNodes.find(n => n.element.ns === 'html' && n.element.tag === 'html') ?? null;
@@ -6053,7 +5224,6 @@ export function checkExplainerHtml(html, {
         const spacerStack = [...firstBoardNode.children];
         while (spacerStack.length > 0) {
           const cur = spacerStack.pop();
-          if (!cur.inLight) continue;
           if (hasClassToken(cur.element.attrs.class, 'board-spacer', quirksMode)) {
             omittedBoardSpacers.add(cur);
             continue;
@@ -6062,50 +5232,35 @@ export function checkExplainerHtml(html, {
         }
       } else {
         for (const c of firstBoardNode.children) {
-          if (c.inLight && hasClassToken(c.element.attrs.class, 'board-spacer', quirksMode)) {
+          if (hasClassToken(c.element.attrs.class, 'board-spacer', quirksMode)) {
             omittedBoardSpacers.add(c);
           }
         }
       }
     }
-    const makeExportRun = (assumeUncertainInactive, omitBoardSpacers = false) => {
+    const makeExportRun = (assumeUncertainInactive, omitSpacers = false) => {
       const skipAlways = node => isNonExportedScriptNode(node)
-        || (readerCaps.supportsShadowExport && isExportDisabledStyleNode(node, exportStyleSet, assumeUncertainInactive));
-      const skipNodePred = node => {
-        if (node.shadowRoot) {
-          return node.shadowRoot.open && readerCaps.supportsShadowExport && skipAlways(node);
-        }
-        return (omitBoardSpacers && omittedBoardSpacers.has(node))
-          || isOmittedLightExportControl(node, omitOpts)
-          || skipAlways(node);
-      };
+        || (readerCaps.skipsDisabledStyles && isExportDisabledStyleNode(node, exportStyleSet, assumeUncertainInactive));
+      const skipNodePred = node => (omitSpacers && omittedBoardSpacers.has(node))
+        || isOmittedLightExportControl(node, omitOpts)
+        || skipAlways(node);
       return { skipNodePred, skipAlways };
     };
     const exportScenarios = [makeExportRun(false)];
     if (omittedBoardSpacers.size > 0) {
       exportScenarios.push(makeExportRun(false, true));
     }
-    if (readerCaps.supportsShadowExport && exportStyleSet.uncertain) {
+    if (readerCaps.skipsDisabledStyles && exportStyleSet.uncertain) {
       exportScenarios.push(makeExportRun(true));
       if (omittedBoardSpacers.size > 0) {
         exportScenarios.push(makeExportRun(true, true));
       }
     }
-    exportRuns = exportScenarios.map(({ skipNodePred }) => collectViewImages(views[0], imageBlocks, {
-      skipNodePred,
-      enforceShadowExport: true,
-      supportsShadowExport: readerCaps.supportsShadowExport,
-      hasEmbeddedPageImage: readerCaps.hasEmbeddedPageImage,
-      checkOpenShadowEquivalence,
-    }));
-    for (const hostElement of exportRuns[0].unexportableClosedElements) {
-      issue(
-        'closed-shadow',
-        'Shadow root differs from its light-DOM children and cannot be exported faithfully by this page runtime.',
-        'Re-render with the current explainer runtime or keep only assigned light-DOM content.',
-        hostElement,
-      );
-    }
+    exportRuns = exportScenarios.map(({ skipNodePred }) => collectViewImages(
+      primaryView,
+      imageBlocks,
+      node => skipNodePred(node) || (readerCaps.hasEmbeddedPageImage && node.element.tag === 'style'),
+    ));
     if (primaryHasUseBudgetCheck) {
       const primaryDocCtx = resolveViewDocUrls(views[0], file, document?.meta?.output);
       let useOverBudget = null;
@@ -6237,19 +5392,17 @@ export function checkExplainerHtml(html, {
   if (profile === 'showcase') {
     before = diagnostics.length;
     for (const view of views) {
-      for (const e of [...view.elements, ...view.shadowElements]) {
-        const scopedIds = e.shadowRoot ? view.shadowIdsByRoot.get(e.shadowRoot) : view.ids;
+      for (const e of view.elements) {
         for (const attr of ['aria-labelledby', 'aria-describedby']) {
           const refs = (e.attrs[attr] || '').trim().split(/\s+/u).filter(Boolean);
           for (const ref of refs) {
-            if (!scopedIds?.has(ref)) issue('unresolved-idref', `${attr} has a missing target: ${ref}`, 'Restore the named caption or description.', e);
+            if (!view.ids.has(ref)) issue('unresolved-idref', `${attr} has a missing target: ${ref}`, 'Restore the named caption or description.', e);
           }
         }
       }
     }
     add('explainer_caption_targets', before);
   }
-  const errors=diagnostics.length;
-  return {ok:errors===0,file,family:'explainer',artifact,checks,composition:{schemaVersion:1,profile,status:errors ? 'fail':'pass',summary:{errors,warnings:0},issues:diagnostics,nativeDiagrams:childReceipts},diagnostics};
+  return result(profile, childReceipts);
 }
 function decodeURIComponentSafe(value) { try {return decodeURIComponent(value);} catch {return value;} }
