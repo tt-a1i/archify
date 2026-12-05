@@ -75,6 +75,14 @@ Cut over in this order:
 
 For rollback, disable the Cloudflare deployment variable and roll back to the last verified Pages deployment; keep the old GitHub site available. Record DNS before any cutover so changes can be reversed deliberately. Removing a project is not a rollback: first detach custom domains and their DNS records to avoid dangling destinations.
 
+### Retiring GitHub Pages
+
+The update manifest moved first: new Skill versions poll `https://archify.si/skill-updates/archify/stable.json`, while already-published versions still poll `https://tt-a1i.github.io/archify/skill-updates/archify/stable.json`. Retire GitHub Pages in this order:
+
+1. Keep the current Pages build and `docs/skill-updates/archify/stable.json` publication unchanged during the manifest URL cutover.
+2. After enough users have upgraded, reduce Pages to only the update manifest and redirects to `archify.si`; keep the manifest available for older installed Skills.
+3. Once old Skills no longer need the manifest, remove the GitHub Pages build target and `deploy-pages` workflow.
+
 The migration visual receipt is in `test/evidence/visual-parity.json`. Full-page comparisons use identical browser/viewports and wait for fonts. Animation is frozen and iframe pixels are hidden in both versions; iframe files are instead verified byte-for-byte, and unmasked pages are inspected separately.
 
 ## Search and AI discovery
