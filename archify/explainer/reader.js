@@ -1942,21 +1942,47 @@
         if (/currentcolor/i.test(cloned.outerHTML || '')) {
           try { const c = csOf(cand).color; if (c && !cloned.style.color) cloned.style.color = c; } catch {}
         }
-        picked.push(cloned);
+        picked.push([cand,cloned]);
       }
       if (!picked.length) return null;
       const holder = targetDoc.createElement('div');
       holder.setAttribute('data-archify-retained-defs','');
       holder.setAttribute('aria-hidden','true');
       holder.style.cssText = 'position:fixed!important;left:-100000px!important;top:0!important;width:0!important;height:0!important;overflow:hidden!important;contain:layout paint style!important;pointer-events:none!important';
-      const svgWrap = targetDoc.createElementNS('http://www.w3.org/2000/svg','svg');
-      svgWrap.setAttribute('width','0');
-      svgWrap.setAttribute('height','0');
-      svgWrap.style.cssText = 'display:block!important;width:0px!important;height:0px!important;overflow:hidden!important';
-      const defs = targetDoc.createElementNS('http://www.w3.org/2000/svg','defs');
-      for (const cloned of picked) defs.append(cloned);
-      svgWrap.append(defs);
-      holder.append(svgWrap);
+      const byOwnerSvg = new Map();
+      for (const [cand,cloned] of picked) {
+        const ownerSvg = cand.ownerSVGElement || null;
+        let list = byOwnerSvg.get(ownerSvg);
+        if (!list) { list = []; byOwnerSvg.set(ownerSvg,list); }
+        list.push(cloned);
+      }
+      for (const [ownerSvg,items] of byOwnerSvg) {
+        const svgWrap = targetDoc.createElementNS('http://www.w3.org/2000/svg','svg');
+        let vw = 0, vh = 0;
+        if (ownerSvg) {
+          const vbRaw = ownerSvg.getAttribute('viewBox');
+          if (vbRaw !== null) {
+            svgWrap.setAttribute('viewBox',vbRaw);
+            const vbNums = vbRaw.trim().split(/[\s,]+/).map(Number);
+            if (vbNums.length === 4 && vbNums[2] > 0 && vbNums[3] > 0) { vw = vbNums[2]; vh = vbNums[3]; }
+          }
+          if (ownerSvg.hasAttribute('preserveAspectRatio')) {
+            svgWrap.setAttribute('preserveAspectRatio',ownerSvg.getAttribute('preserveAspectRatio'));
+          }
+          const oCs = csOf(ownerSvg), oRect = ownerSvg.getBoundingClientRect();
+          const liveW = parseFloat(oCs.width) || oRect.width || (ownerSvg.hasAttribute('width') && ownerSvg.width?.baseVal?.value) || 0;
+          const liveH = parseFloat(oCs.height) || oRect.height || (ownerSvg.hasAttribute('height') && ownerSvg.height?.baseVal?.value) || 0;
+          if (liveW > 0) vw = liveW;
+          if (liveH > 0) vh = liveH;
+        }
+        svgWrap.setAttribute('width',String(vw));
+        svgWrap.setAttribute('height',String(vh));
+        svgWrap.style.cssText = `display:block!important;width:${vw}px!important;height:${vh}px!important;overflow:hidden!important`;
+        const defs = targetDoc.createElementNS('http://www.w3.org/2000/svg','defs');
+        for (const cloned of items) defs.append(cloned);
+        svgWrap.append(defs);
+        holder.append(svgWrap);
+      }
       return holder;
     };
     const cloneWithShadow = (sourceRoot,targetDoc) => {
