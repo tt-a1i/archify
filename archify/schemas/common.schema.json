@@ -245,6 +245,27 @@
     "parentHref": {
       "$ref": "#/$defs/relativeHtmlHref",
       "description": "Authored parent diagram for the Back control. Runtime may also use ?from=."
+    },
+    "returnLink": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["href"],
+      "description": "Opt-in close control at the end of the Viewer toolbar for pages opened from another site. Goes back in history when the reader came from href's origin, otherwise navigates to href.",
+      "properties": {
+        "href": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048,
+          "description": "http(s) URL or relative path. Other schemes, whitespace and control characters are rejected.",
+          "pattern": "^(?:[Hh][Tt][Tt][Pp][Ss]?://|(?![A-Za-z][A-Za-z0-9+.-]*:))[^\\s\\u0000-\\u001f\\u007f]+$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Visible button text. Defaults to the localized viewer.common.close (\"Close\")."
+        }
+      }
     }
   }
 }

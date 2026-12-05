@@ -164,7 +164,7 @@ function extractViewerToolbar(html, css, rules) {
   // Keep the rules in Viewer cascade order. Stage positions the toolbar in
   // its header and supplies its own set of export actions.
   const toolbarSelectors = /(?:\.toolbar\b|\.preset-(?:wrap|menu|option|control-mark)\b|\.export-(?:wrap|menu|item)\b|#(?:theme-icon|theme-label|btn-theme|btn-preset|preset-label|btn-export)\b)/;
-  const unrelatedControls = /#(?:btn-motion|btn-present|present-icon|present-label)\b/;
+  const unrelatedControls = /#(?:btn-motion|btn-present|present-icon|present-label|btn-return)\b|\.return-icon\b/;
   const toolbarCss = [];
   for (const { selector, declarations, media } of rules) {
     const selectors = splitTopLevel(selector, ',').filter(part => toolbarSelectors.test(part) && !unrelatedControls.test(part));

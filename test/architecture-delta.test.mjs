@@ -219,7 +219,7 @@ test('the Architecture comparison accounts for every schema field', () => {
   const metaPresentation = {
     title: 'Updated title', locale: 'en', translations: { 'meta.title': 'Title' }, subtitle: 'Overview', animation: 'trace',
     visual_preset: 'blueprint', feedback_links: false, quality_profile: 'showcase', parentHref: 'parent.html',
-    engineering_profile: 'deployment-ownership', legend: { entries: { backend: { visible: false } } }, viewBox: [0, 0, 1200, 800],
+    return: { href: 'https://example.com/' }, engineering_profile: 'deployment-ownership', legend: { entries: { backend: { visible: false } } }, viewBox: [0, 0, 1200, 800],
   };
   const provenance = { repository: { url: 'https://github.com/example/checkout', revision: 'a'.repeat(40) } };
   const ignoredMeta = { output: 'renamed.html', views: [] }; // Output path and retired guided views.
