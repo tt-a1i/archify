@@ -77,7 +77,7 @@
       "type": "security",
       "label": "Permission",
       "sublabel": "policy engine",
-      "pos": [780, 140],
+      "pos": [580, 440],
       "size": [140, 60],
       "tag": "fail-closed"
     },
@@ -86,7 +86,7 @@
       "type": "database",
       "label": "Local Storage",
       "sublabel": "userData JSONL",
-      "pos": [580, 440],
+      "pos": [380, 440],
       "size": [150, 60]
     },
     {
@@ -102,7 +102,7 @@
       "type": "frontend",
       "label": "Local Tools",
       "sublabel": "Read · Write · Bash",
-      "pos": [970, 440],
+      "pos": [780, 540],
       "size": [140, 60]
     }
   ],
@@ -128,7 +128,8 @@
       "from": "ui",
       "to": "main",
       "label": "IPC",
-      "variant": "emphasis"
+      "variant": "emphasis",
+      "labelDy": -16
     },
     {
       "from": "main",
@@ -139,7 +140,8 @@
       "from": "session",
       "to": "agentrun",
       "label": "turn",
-      "variant": "emphasis"
+      "variant": "emphasis",
+      "labelDy": -16
     },
     {
       "from": "agentrun",
@@ -165,15 +167,16 @@
       "from": "agentrun",
       "to": "permission",
       "variant": "security",
-      "fromSide": "top",
-      "toSide": "bottom"
+      "fromSide": "bottom",
+      "toSide": "top"
     },
     {
       "from": "session",
       "to": "storage",
       "variant": "dashed",
       "fromSide": "bottom",
-      "toSide": "top"
+      "toSide": "top",
+      "via": [[655, 382], [455, 382]]
     },
     {
       "from": "agentrun",
@@ -190,9 +193,8 @@
       "from": "toolrt",
       "to": "permission",
       "variant": "security",
-      "fromSide": "bottom",
-      "toSide": "top",
-      "via": [[850, 540], [1160, 540], [1160, 100], [850, 100]]
+      "fromSide": "left",
+      "toSide": "right"
     }
   ],
   "cards": [

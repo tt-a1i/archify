@@ -779,6 +779,20 @@ test('cli: deliver preserves the previous artifact when the final check fails', 
     fs.readdirSync(path.dirname(out)).filter((name) => name.includes('.archify-delivery-')),
     [],
   );
+
+  fs.writeFileSync(
+    templatePath,
+    template.replace('</body>', `\n<select>${'<selectedcontent></selectedcontent>'.repeat(101)}<option>${'<span>x</span>'.repeat(1000)}</option></select>\n</body>`),
+  );
+  const budgetResult = spawnSync(process.execPath, [installedCli, 'deliver', 'architecture', input, out, '--json'], {
+    cwd: installedRoot,
+    encoding: 'utf8',
+  });
+  assert.equal(budgetResult.status, 1);
+  const budgetFailure = JSON.parse(budgetResult.stdout);
+  assert.equal(budgetFailure.diagnostics[0].code, 'artifact/dom-budget');
+  assert.ok(Number.isInteger(budgetFailure.diagnostics[0].subject.line));
+  assert.ok(budgetFailure.diagnostics[0].supportedFixes.length > 0);
 });
 
 test('cli: deliver reports an output-limit failure distinctly and preserves the previous artifact', () => {
@@ -996,6 +1010,20 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
   });
 }
 
+test('cli: check reads a relative artifact named -h', () => {
+  const artifact = path.join(tmp, '-h');
+  const html = '<!doctype html><html><body><svg viewBox="0 0 240 154"></svg></body></html>';
+  fs.writeFileSync(artifact, html);
+
+  const result = run(['check', '-h', '--json'], { cwd: tmp });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stderr, '');
+  const receipt = JSON.parse(result.stdout);
+  assert.equal(receipt.ok, true);
+  assert.equal(receipt.file, fs.realpathSync(artifact));
+  assert.deepEqual(receipt.artifact, { sha256: sha256(artifact), bytes: Buffer.byteLength(html) });
+});
+
 test('cli: check reports an output-limit failure with a classified receipt', () => {
   const input = path.join(skillRoot, 'examples/web-app.architecture.json');
   const artifact = path.join(tmp, 'check-output-limit.html');
@@ -1142,6 +1170,135 @@ test('cli: finalize captures a near-limit check receipt with provenance after de
   assert.equal(full.stages.check.status, 'pass');
   assert.equal(full.stages.check.receipt.provenance, 'current');
   assert.equal(fs.existsSync(out), true, 'verified delivery remains available');
+});
+
+test('cli: deliver binds successful checker receipts to passing checks and candidate bytes', () => {
+  const previousInput = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
+  const dir = fs.mkdtempSync(path.join(tmp, 'checker-binding-'));
+  const input = path.join(dir, 'candidate.workflow.json');
+  const output = path.join(dir, 'delivered.html');
+  const delivered = run(['deliver', 'workflow', previousInput, output, '--json', '--no-update-notice']);
+  assert.equal(delivered.status, 0, delivered.stdout + delivered.stderr);
+  const previous = fs.readFileSync(output);
+  const previousIdentity = JSON.parse(delivered.stdout).artifact;
+  const document = JSON.parse(fs.readFileSync(previousInput, 'utf8'));
+  document.meta.title = 'Updated workflow candidate';
+  fs.writeFileSync(input, JSON.stringify(document));
+
+  const faults = [
+    ['missing-warning-issues', 'composition-warnings', 'composition.issues', (receipt) => {
+      receipt.composition.summary.warnings = 1;
+      delete receipt.composition.issues;
+    }],
+    ['non-array-warning-issues', 'composition-warnings', 'composition.issues', (receipt) => {
+      receipt.composition.summary.warnings = 1;
+      receipt.composition.issues = {};
+    }],
+    ['invalid-warning-entry', 'composition-warnings', 'composition.issues', (receipt) => {
+      receipt.composition.summary.warnings = 1;
+      receipt.composition.issues = [null];
+    }],
+    ['negative-warning-count', 'composition-warnings', 'composition.summary.warnings', (receipt) => {
+      receipt.composition.summary.warnings = -1;
+    }],
+    ['unsafe-warning-count', 'composition-warnings', 'composition.summary.warnings', (receipt) => {
+      receipt.composition.summary.warnings = Number.MAX_SAFE_INTEGER + 1;
+    }],
+    ['overall-verdict', 'verdict', 'ok', (receipt) => { receipt.ok = false; }],
+    ['missing-checks', 'checks', 'checks', (receipt) => { delete receipt.checks; }],
+    ['empty-checks', 'checks', 'checks', (receipt) => { receipt.checks = []; }],
+    ['failed-check', 'failed-check', 'checks[0].ok', (receipt) => {
+      receipt.checks[0] = { name: 'injected-check', ok: false };
+    }],
+    ['composition-status', 'composition', 'composition.status', (receipt) => { receipt.composition.status = 'fail'; }],
+    ['composition-profile', 'composition', 'composition.profile', (receipt) => { receipt.composition.profile = ''; }],
+    ['composition-errors', 'composition', 'composition.summary.errors', (receipt) => { receipt.composition.summary.errors = 1; }],
+    ['stale-hash', 'artifact-identity', 'artifact.sha256', (receipt) => { receipt.artifact.sha256 = '0'.repeat(64); }],
+    ['wrong-byte-count', 'artifact-identity', 'artifact.bytes', (receipt) => { receipt.artifact.bytes++; }],
+  ];
+  const withWarning = (receipt) => {
+    receipt.composition.summary.warnings++;
+    receipt.composition.issues.push({ severity: 'warning', message: 'Advisory warning in checker receipt' });
+  };
+  const wrapper = path.join(dir, 'checker-binding.mjs');
+  fs.writeFileSync(wrapper, `
+import childProcess from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
+const mutations = new Map([
+  ${[...faults.map(([name, , , mutate]) => [name, mutate]), ['warning', withWarning]]
+    .map(([name, mutate]) => `[${JSON.stringify(name)}, ${mutate}]`).join(',\n  ')}
+]);
+const original = childProcess.spawnSync;
+childProcess.spawnSync = (executable, args, options) => {
+  const result = original(executable, args, options);
+  if (result.status === 0 && String(args[0]).endsWith('check-render-output.mjs')) {
+    const receipt = JSON.parse(result.stdout);
+    mutations.get(process.env.ARCHIFY_TEST_CHECKER_MUTATION)(receipt);
+    result.stdout = JSON.stringify(receipt);
+  }
+  return result;
+};
+syncBuiltinESMExports();
+process.argv = [process.execPath, ${JSON.stringify(cli)}, 'deliver', 'workflow', ${JSON.stringify(input)}, process.argv[2], '--json', '--no-update-notice'];
+await import(${JSON.stringify(pathToFileURL(cli).href)});
+`);
+  const deliverWithMutation = (name, target = output) => spawnSync(process.execPath, [wrapper, target], {
+    cwd: skillRoot,
+    encoding: 'utf8',
+    env: { ...process.env, ARCHIFY_TEST_CHECKER_MUTATION: name },
+  });
+  const artifactMismatches = [];
+  const hasPendingJournal = () => fs.readdirSync(dir).some(file => file.endsWith('.delivery-pending.json'));
+  for (const [name, reason, field] of faults) {
+    const result = deliverWithMutation(name);
+    assert.equal(result.status, 1, name + ': ' + result.stdout + result.stderr);
+    const receipt = JSON.parse(result.stdout);
+    assert.equal(receipt.ok, false, name);
+    assert.equal(receipt.stage, 'check', name);
+    const [diagnostic] = receipt.diagnostics;
+    assert.equal(diagnostic.code, 'delivery/receipt-invalid', name);
+    const evidence = diagnostic.evidence;
+    assert.equal(evidence.reason, reason, name);
+    assert.equal(evidence.field, field, name);
+    if (reason === 'artifact-identity') {
+      artifactMismatches.push(evidence);
+    } else {
+      assert.deepEqual(evidence, {
+        reason, field,
+        ...(reason === 'failed-check' ? { failedCheck: { name: 'injected-check', ok: false } } : {}),
+      }, name);
+    }
+    const provenance = JSON.parse(fs.readFileSync(deliveryProvenancePath(output), 'utf8'));
+    assert.equal(provenance.status, 'failed', name);
+    assert.equal(provenance.stage, 'check', name);
+    assert.equal(provenance.receiptId, receipt.receiptId, name);
+    assert.deepEqual(provenance.artifact, previousIdentity, name);
+    assert.deepEqual(fs.readFileSync(output), previous, name);
+    assert.equal(hasPendingJournal(), false, name);
+  }
+  const checked = run(['check', output, '--require-provenance']);
+  assert.equal(checked.status, 1, checked.stdout + checked.stderr);
+  assert.equal(JSON.parse(checked.stdout).diagnostics[0].code, 'delivery/provenance-failed');
+
+  const freshOutput = path.join(dir, 'first-delivery.html');
+  const firstFailure = deliverWithMutation('missing-warning-issues', freshOutput);
+  assert.equal(firstFailure.status, 1, firstFailure.stdout + firstFailure.stderr);
+  assert.equal(JSON.parse(firstFailure.stdout).diagnostics[0].code, 'delivery/receipt-invalid');
+  assert.equal(fs.existsSync(freshOutput), false);
+  assert.equal(fs.existsSync(deliveryProvenancePath(freshOutput)), false);
+  assert.equal(hasPendingJournal(), false);
+
+  const warning = deliverWithMutation('warning');
+  assert.equal(warning.status, 0, warning.stdout + warning.stderr);
+  const receipt = JSON.parse(warning.stdout);
+  assert.ok(receipt.validation.warnings > 0);
+  assert.deepEqual(receipt.artifact, { sha256: sha256(output), bytes: fs.statSync(output).size });
+  assert.notEqual(receipt.artifact.sha256, previousIdentity.sha256);
+  assert.deepEqual(artifactMismatches.map(({ reported, actual }) => [reported, actual]), [
+    [{ ...receipt.artifact, sha256: '0'.repeat(64) }, receipt.artifact],
+    [{ ...receipt.artifact, bytes: receipt.artifact.bytes + 1 }, receipt.artifact],
+  ]);
+  assert.equal(JSON.parse(fs.readFileSync(deliveryProvenancePath(output), 'utf8')).status, 'current');
 });
 
 test('cli: deliver reports renderer failure as json and preserves the previous artifact', () => {
@@ -1604,6 +1761,36 @@ test('cli: validate emits structured json without keeping html output', () => {
   assert.deepEqual(new Set(fs.readdirSync(tmp)), before);
 });
 
+test('cli: validation and delivery retain successful Workflow compiler warnings', t => {
+  const dir = fs.mkdtempSync(path.join(tmp, 'workflow-warnings-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const [scene, groups] of [
+    ['release-delivery', ['Blocking checks']],
+    ['incident-response', ['Incident command', 'If impact persists']],
+  ]) {
+    const input = path.join(skillRoot, 'examples', `${scene}.workflow.json`);
+    const validated = run(['validate', 'workflow', input, '--json']);
+    const output = path.join(dir, `${scene}.html`);
+    const delivered = run(['deliver', 'workflow', input, output, '--no-update-notice', '--json']);
+    assert.equal(validated.status, 0, validated.stderr || validated.stdout);
+    assert.equal(delivered.status, 0, delivered.stderr || delivered.stdout);
+    const validation = JSON.parse(validated.stdout);
+    const delivery = JSON.parse(delivered.stdout);
+    assert.equal(validation.ok, true);
+    assert.equal(delivery.ok, true);
+    const captionWarnings = ({ diagnostics = [] }) => diagnostics.filter(entry => entry.code === 'workflow/group-caption-obscured');
+    const warnings = captionWarnings(validation);
+    assert.deepEqual(warnings.map(({ subject }) => subject.label).sort(), groups.sort());
+    assert.ok(warnings.every(entry => entry.severity === 'warning'));
+    assert.deepEqual(captionWarnings(delivery), warnings);
+
+    const renderedPath = path.join(dir, `${scene}-direct.html`);
+    const rendered = run(['render', 'workflow', input, renderedPath]);
+    assert.equal(rendered.status, 0, rendered.stderr || rendered.stdout);
+    assert.ok(fs.readFileSync(output).equals(fs.readFileSync(renderedPath)), scene);
+  }
+});
+
 test('cli: validate JSON exposes only the primary v1 column-capacity diagnostic', () => {
   const input = path.join(tmp, 'pinned-column-capacity.workflow.json');
   fs.writeFileSync(input, `${JSON.stringify({
@@ -2020,6 +2207,82 @@ test('cli: validate, deliver, and inspect keep argument failures machine-readabl
     assert.ok(failure.diagnostics[0].supportedFixes.length > 0);
     assert.equal('stack' in failure, false);
     assert.equal('stack' in failure.diagnostics[0], false);
+  }
+});
+
+test('cli: compare argument failures return a JSON receipt or a human error', () => {
+  const cases = [
+    {
+      args: ['architecture'],
+      code: 'cli/usage',
+      hint: /compare architecture/i,
+      fixHint: /compare architecture/i,
+    },
+    {
+      args: ['architecture', 'a.json', 'b.json', 'out.html', 'extra.html'],
+      code: 'cli/usage',
+      hint: /compare architecture/i,
+      fixHint: /compare architecture/i,
+    },
+    {
+      args: ['workflow', 'a.json', 'b.json'],
+      code: 'cli/unsupported-option',
+      subject: { type: 'workflow' },
+      hint: /architecture/i,
+      fixHint: /compare architecture/i,
+    },
+    ...['--receipt', '--receipt='].map(arg => ({
+      args: [arg],
+      code: 'cli/missing-option-value',
+      option: '--receipt',
+      hint: /--receipt/,
+      fixHint: /--receipt/,
+    })),
+    {
+      args: ['--bogus'],
+      code: 'cli/unknown-option',
+      option: '--bogus',
+      hint: /--bogus/,
+      fixHint: /unknown option/i,
+    },
+    {
+      args: ['--quality', 'bogus'],
+      code: 'cli/invalid-option-value',
+      option: '--quality',
+      hint: /bogus/,
+      fixHint: /standard|showcase/i,
+    },
+    {
+      args: ['--repo-root'],
+      code: 'cli/missing-option-value',
+      option: '--repo-root',
+      hint: /--repo-root/,
+      fixHint: /--repo-root|repository/i,
+    },
+  ];
+  for (const { args, code, option, subject, hint, fixHint } of cases) {
+    const result = run(['compare', ...args, '--json']);
+    assert.equal(result.status, 2, `${args.join(' ')}: ${result.stderr || result.stdout}`);
+    assert.equal(result.stderr, '');
+    const receipt = JSON.parse(result.stdout);
+    assert.equal(receipt.schemaVersion, 1);
+    assert.equal(receipt.ok, false);
+    assert.equal(receipt.command, 'compare');
+    assert.equal(receipt.stage, 'arguments');
+    assert.equal(receipt.diagnostics.length, 1);
+    const [issue] = receipt.diagnostics;
+    assert.equal(receipt.error, issue.message);
+    assert.match(issue.message, hint);
+    assert.equal(issue.code, code);
+    assert.equal(issue.severity, 'error');
+    assert.deepEqual(issue.subject, subject ? { command: 'compare', ...subject } : option ? { command: 'compare', option } : { command: 'compare' });
+    assert.ok(issue.supportedFixes.some(fix => fixHint.test(fix)), JSON.stringify(issue.supportedFixes));
+    if (option === '--quality') assert.equal(issue.evidence.value, 'bogus');
+
+    const human = run(['compare', ...args]);
+    assert.equal(human.status, 2, human.stderr);
+    assert.equal(human.stdout, '');
+    assert.match(human.stderr, hint);
   }
 });
 

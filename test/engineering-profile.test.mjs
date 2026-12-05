@@ -9,8 +9,12 @@ import { fileURLToPath } from 'node:url';
 
 import {
   deploymentOwnershipDiagnostics,
+  findMalformedScalar,
+  malformedTextDiagnostics,
   validateEngineeringProfile,
+  validateShowcaseSourceText,
 } from '../archify/renderers/shared/engineering-profiles.mjs';
+import { loadDiagram } from '../archify/renderers/shared/cli.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
@@ -28,6 +32,77 @@ function validateJson(input, output) {
     encoding: 'utf8',
   });
 }
+
+test('malformed text diagnostics use escaped pointers and UTF-16 offsets', () => {
+  assert.equal(findMalformedScalar('Valid 😀 and intentional �'), null);
+  const diagnostics = malformedTextDiagnostics({
+    'a~/b': ['😀\u0000', '\uD800A', '\uDFFF'],
+  }, 'source/malformed-text', path => ({ path }));
+  assert.deepEqual(diagnostics.map(({ subject, evidence }) => [subject.path, evidence]), [
+    ['/a~0~1b/0', { kind: 'nul', codeUnit: 'U+0000', offset: 2 }],
+    ['/a~0~1b/1', { kind: 'unpaired-surrogate', codeUnit: 'U+D800', offset: 0 }],
+    ['/a~0~1b/2', { kind: 'unpaired-surrogate', codeUnit: 'U+DFFF', offset: 0 }],
+  ]);
+  assert.deepEqual(findMalformedScalar('\uDBFF'), { kind: 'unpaired-surrogate', codeUnit: 'U+DBFF', offset: 0 });
+});
+
+test('native examples reject malformed Showcase text and retain Standard compatibility', () => {
+  const filenames = [
+    'web-app.architecture', 'agent-tool-call.workflow', 'cache-miss-request.sequence',
+    'product-analytics.dataflow', 'agent-run.lifecycle', 'orders.erd', 'payment-platform.tree',
+    'payments.class', 'payment-incident.timeline', 'checkout-request.waterfall',
+  ];
+  for (const name of filenames) {
+    const type = name.split('.').at(-1);
+    const { diagram } = loadDiagram({
+      rendererDir: path.join(skillRoot, 'renderers', type), diagramType: type, defaultExample: name + '.json', argv: [],
+    });
+    assert.doesNotThrow(() => validateShowcaseSourceText(type, diagram, 'showcase'), name);
+    const offset = diagram.meta.title.length;
+    for (const [character, kind, codeUnit] of [
+      ['\u0000', 'nul', 'U+0000'],
+      ['\uD800', 'unpaired-surrogate', 'U+D800'],
+    ]) {
+      const malformed = { ...diagram, meta: { ...diagram.meta, title: diagram.meta.title + character } };
+      assert.doesNotThrow(() => validateShowcaseSourceText(type, malformed, 'standard'), name);
+      assert.throws(() => validateShowcaseSourceText(type, malformed, 'showcase'), error => {
+        const [issue] = error.archifyDiagnostics;
+        assert.equal(issue.code, 'source/malformed-text');
+        assert.deepEqual(issue.subject, { diagramType: type, path: '/meta/title' });
+        assert.deepEqual(issue.evidence, { kind, codeUnit, offset });
+        return true;
+      }, name);
+    }
+  }
+});
+
+test('native CLI quality overrides delivery and preserves the prior HTML on malformed Showcase text', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-scalar-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const input = path.join(root, 'request.json'), output = path.join(root, 'request.html');
+  const document = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'cache-miss-request.sequence.json'), 'utf8'));
+  const offset = document.meta.title.length;
+  document.meta.title += '\uD800';
+  const deliver = (quality, sourceQuality) => {
+    document.meta.quality_profile = sourceQuality;
+    fs.writeFileSync(input, JSON.stringify(document));
+    return spawnSync(process.execPath, [cli, 'deliver', 'sequence', input, output, '--quality', quality, '--json'], {
+      cwd: root, env: { ...process.env, ARCHIFY_QUALITY_PROFILE: sourceQuality, ARCHIFY_UPDATE_CHECK_DISABLED: '1' },
+      encoding: 'utf8',
+    });
+  };
+  const standard = deliver('standard', 'showcase');
+  assert.equal(standard.status, 0, standard.stderr + standard.stdout);
+  assert.equal(JSON.parse(standard.stdout).ok, true);
+  const previous = fs.readFileSync(output);
+  const showcase = deliver('showcase', 'standard');
+  assert.equal(showcase.status, 1, showcase.stderr + showcase.stdout);
+  const issue = JSON.parse(showcase.stdout).diagnostics.find(entry => entry.code === 'source/malformed-text');
+  assert.equal(issue?.subject.path, '/meta/title');
+  assert.deepEqual(issue.evidence, { kind: 'unpaired-surrogate', codeUnit: 'U+D800', offset });
+  assert.ok(issue.supportedFixes.length);
+  assert.deepEqual(fs.readFileSync(output), previous);
+});
 
 test('deployment ownership profile passes the checked production example and stays opt-in', () => {
   assert.equal(example.meta.engineering_profile, 'deployment-ownership');
