@@ -4,8 +4,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
+import {deflateSync} from 'node:zlib';
 import {ChromeVisualBrowser,findChrome,runBrowserCheck} from '../archify/bin/visual-check.mjs';
-import {unpackPageBundle} from '../archify/explainer/page-bundle.mjs';
+import {checkExplainerHtml} from '../archify/explainer/check.mjs';
+import {EXPLAINER_PACKAGED_READER_JS,unpackPageBundle} from '../archify/explainer/page-bundle.mjs';
 import {inspectPublicHtml,inspectExplainerBrowser,inspectNativePreviewLayout,inspectNativeViewer,explainerObservation,explainerObservationDiagnostics} from '../archify/explainer/browser-check.mjs';
 // The maintained browser runner supplies ARCHIFY_CHROME; ordinary Node runs stay headless.
 const chrome=process.env.ARCHIFY_CHROME || process.env.ARCHIFY_EXPLAINER_BROWSER_TESTS==='1' ? findChrome() : null;
@@ -23,6 +25,17 @@ test('common public HTML QA measures real keyboard, references, themes and horiz
  }finally{await browser.close();}
 });
 function formalDocument(){return {schema_version:1,diagram_type:'explainer',meta:{id:'browser-case',title:'A test explanation',locale:'en'},answer:{summary:'Read the cache first.',reasons:['Fewer database queries'],scope:'Illustrative request path'},panels:[{id:'why',title:'Why does it work?',blocks:[{id:'claim',type:'prose',text:'A cached read takes [5ms](typical:Illustrative timing only, not measured).'}]}],sources:[{id:'example',title:'Example'}]};}
+test('packaged image export traverses the root and preserves retained SVG geometry',()=>{
+ assert.match(EXPLAINER_PACKAGED_READER_JS,/new Set\(all\(ARCHIFY_EXPORT_CONTRACT\.omitSelector,\s*root\)\)/);
+ const retainedGeometry=EXPLAINER_PACKAGED_READER_JS.slice(
+  EXPLAINER_PACKAGED_READER_JS.indexOf('const snapshotRetainedSvgStyles'),
+  EXPLAINER_PACKAGED_READER_JS.indexOf('const scanRefIdsInCss'),
+ );
+ assert.match(retainedGeometry,/for \(const \[prop,initial\] of svgPerShapeGeom\)/);
+ assert.match(retainedGeometry,/value !== initial \|\| lEl\.hasAttribute\(prop\)/);
+ assert.match(retainedGeometry,/for \(const prop of \['width','height'\]\)/);
+ assert.match(retainedGeometry,/computed\?\.get\(prop\)\?\.toString\(\) \|\| cs\.getPropertyValue\(prop\)/);
+});
 test('formal renderer retains keyboard navigation, static reading and print modes',{skip:!chrome},async()=>{
  const {renderExplainer}=await import('../archify/explainer/render.mjs');
  const document=formalDocument();
@@ -250,7 +263,7 @@ test('wide frozen native previews keep every node visible at 1280 and reclaim th
  const {renderExplainer}=await import('../archify/explainer/render.mjs'),{prepareExplainerDiagrams}=await import('../archify/explainer/diagrams.mjs'),hash=bytes=>createHash('sha256').update(bytes).digest('hex');
  const components=[{id:'browser',type:'external',label:'Browser',pos:[40,40],size:[120,64]},{id:'api',type:'backend',label:'API',pos:[300,40],size:[150,72]},{id:'postgres',type:'database',label:'PostgreSQL',pos:[690,40],size:[150,72]}];
  const connections=[{id:'browser-request',from:'browser',to:'api',label:'请求'},{id:'database-query',from:'api',to:'postgres',label:'查询业务数据'}];
- const makeSpec=(cache)=>({schema_version:1,diagram_type:'architecture',meta:{title:cache?'PostgreSQL + Redis':'PostgreSQL',locale:'zh-CN',quality_profile:'showcase'},components:cache?[...components,{id:'redis',type:'database',label:'Redis',sublabel:'缓存',pos:[300,240],size:[150,72]}]:components,connections:cache?[connections[0],{id:'cache-lookup',from:'api',to:'redis',label:'① 查询缓存'},{id:'database-on-miss',from:'api',to:'postgres',label:'② 缓存未命中时查询'},{id:'cache-fill',from:'api',to:'redis',label:'③ 查询后回写结果'}]:connections});
+ const makeSpec=(cache)=>({schema_version:1,diagram_type:'architecture',meta:{title:cache?'PostgreSQL + Redis':'PostgreSQL',output:'preview.html',locale:'zh-CN',quality_profile:'showcase'},components:cache?[...components,{id:'redis',type:'database',label:'Redis',sublabel:'缓存',pos:[300,240],size:[150,72]}]:components,connections:cache?[connections[0],{id:'cache-lookup',from:'api',to:'redis',label:'① 查询缓存'},{id:'database-on-miss',from:'api',to:'postgres',label:'② 缓存未命中时查询'},{id:'cache-fill',from:'api',to:'redis',label:'③ 查询后回写结果'}]:connections});
  const doc=formalDocument();doc.meta.id='responsive-native';doc.meta.quality_profile='showcase';doc.panels.push({id:'plans',title:'Two request paths',blocks:[{id:'pg-only',type:'diagram',diagramType:'architecture',spec:makeSpec(false)},{id:'with-cache',type:'diagram',diagramType:'architecture',spec:makeSpec(true)}]});
  const preparedDiagrams=await prepareExplainerDiagrams(doc,{baseDir:dir,sourcePath:path.join(dir,'responsive.json'),quality:'showcase'}),frozen=Object.fromEntries(Object.entries(preparedDiagrams.diagrams).map(([id,c])=>[id,{sha256:hash(c.html),bytes:Buffer.byteLength(c.html)}]));
  const html=renderExplainer(doc,{sourceText:JSON.stringify(doc),preparedDiagrams,preparedSources:{sources:{example:{title:'Example'}}}}),file=artifact('responsive-native',html),browser=new ChromeVisualBrowser(chrome);
@@ -311,6 +324,65 @@ test('public overflow uses actual clip chains and separates local scroll access 
   const spill=await inspectPublicHtml(browser,{artifactPath:escaped,width:1280,keyboard:false});for(const text of ['absolute escape','fixed escape','scrollport escape'])assert.ok(spill.overflowElements.some(e=>e.text===text),`Actual visible spill must report ${text}: ${JSON.stringify(spill.overflowElements)}`);
   assert.ok(!spill.overflowElements.some(e=>e.text==='normal content escape'),'Body clipping genuinely crops normal content');assert.ok(spill.localClipping.some(e=>e.text==='normal content escape'&&e.access!=='manual-scroll'));const hard=artifact('document-spill',`<!doctype html><html><body><div style="width:1800px;height:40px">real document width</div><span style="display:block;width:80px;transform:translateX(1350px)">transformed escape</span></body></html>`);const extent=await inspectPublicHtml(browser,{artifactPath:hard,width:1280,keyboard:false});assert.ok(extent.scrollWidth>1280);assert.ok(extent.overflowElements.some(e=>e.text==='transformed escape'));
  }finally{await browser.close();}
+});
+
+test('Showcase checks cropped reading blocks, visible previews and numbered footnote targets in Chrome', {skip:!chrome}, async () => {
+ const svg = '<svg width="100" height="40"><text x="5" y="25">Preview</text></svg>';
+ const diagram = (id, preview, attrs = '') => `<div id="${id}" data-block-type="diagram" ${attrs}><div class="diagram-preview">${preview}</div></div>`;
+ const page = bundle => `<!doctype html><html><head>${style}<style>
+   .clip { width: 160px; overflow: hidden; white-space: nowrap; }
+   .scroller { width: 160px; overflow-x: auto; white-space: nowrap; }
+   .wide { display: inline-block; width: 440px; }
+   #transparent-container .diagram-preview { opacity: 0; }
+ </style></head><body><section class="panel" id="reading">
+   <div id="cropped" data-block-type="callout" class="clip"><span class="wide">First cropped line.</span><span class="wide">Second cropped line.</span></div>
+   <div id="scroll" data-block-type="comparison" class="scroller" tabindex="0"><span class="wide">Reach this content by scrolling.</span></div>
+   ${diagram('visible', svg)}
+   ${diagram('missing', '<p>Only the text alternative is present.</p>')}
+   ${diagram('hidden-preview', svg.replace('<svg', '<svg style="visibility:hidden"'))}
+   ${diagram('transparent-preview', svg.replace('<svg', '<svg style="opacity:0"'))}
+   ${diagram('transparent-container', svg)}
+   ${diagram('duplicate-preview', svg + svg)}
+   ${diagram('hidden-block', '', 'hidden')}
+   <p id="references" data-block-type="prose">
+     <a class="typical-ref" href="#explainer-typical-1">[1]</a>
+     <a class="typical-ref" href="#explainer-typical-2">[1]</a>
+     <a class="typical-ref" href="#explainer-typical-2">[2]</a>
+     <a class="typical-ref" href="#explainer-typical-3">[3]</a>
+     <a class="typical-ref" href="#explainer-typical-1">1</a>
+   </p></section>
+   <p class="panel" id="other-document"><a class="typical-ref" href="other.html#explainer-typical-1">[1]</a></p>
+   <ol class="typical-footnotes"><li id="explainer-typical-1">A typical value.</li></ol>
+   <p id="explainer-typical-2">This element is outside the note list.</p>
+   <script id="archify-explainer-prepared" type="application/json">${JSON.stringify(bundle)}</script>
+ </body></html>`;
+ const browser = new ChromeVisualBrowser(chrome);
+ try {
+   const options = {width:1440,height:900,theme:'light'};
+   const file = artifact('showcase-reading-contract', page({document:{meta:{quality_profile:'showcase'}}}));
+   const metrics = await inspectExplainerBrowser(browser, {...options, artifactPath:file});
+   assert.ok(metrics.measurementMethod.clippingMeasured);
+   assert.ok(metrics.localClipping.some(crop => crop.component === 'scroll' && crop.access === 'manual-scroll'));
+   const names = new Set(['local-clipping', 'diagram-preview', 'footnote-target']);
+   const contractFailures = entry => entry.interactionFailures.filter(failure => names.has(failure.name));
+   assert.deepEqual(contractFailures(metrics).map(({name,component}) => [name,component]), [
+     ['local-clipping', 'cropped'],
+     ...['missing', 'hidden-preview', 'transparent-preview', 'transparent-container', 'duplicate-preview'].map(id => ['diagram-preview', id]),
+     ...Array.from({length:4}, () => ['footnote-target', 'references']),
+     ['footnote-target', 'other-document'],
+   ]);
+   const diagnostics = explainerObservationDiagnostics({
+     artifact:file, allObservations:[explainerObservation({...options, metrics})],
+   });
+   for (const [name, fix] of [['local-clipping', /hidden overflow/], ['diagram-preview', /one visible SVG/], ['footnote-target', /matching note/]]) {
+     const issue = diagnostics.find(d => d.code === `explainer/browser-${name}`);
+     assert.match(issue.supportedFixes[0], fix);
+   }
+   const standard = artifact('standard-reading-contract', page({quality:'standard',document:{meta:{quality_profile:'showcase'}}}));
+   assert.deepEqual(contractFailures(await inspectExplainerBrowser(browser, {...options,artifactPath:standard})), []);
+ } finally {
+   await browser.close();
+ }
 });
 
 test('public system-theme mode starts with fresh storage and stable DOM identities distinguish duplicate controls',{skip:!chrome},async()=>{
@@ -575,6 +647,35 @@ function tableExportDocument(columns){
   ...Array.from({length:6},(_,i)=>({id:'after-'+i,title:'Following section '+(i+1),blocks:[{id:'text-'+i,type:'prose',text:'This content and the final footer belong after the full comparison.'}]}))];
  return doc;
 }
+test('Showcase passes a wide comparison inside a clipped panel and rejects a cropped scrollport', {skip:!chrome}, async () => {
+ const {renderExplainer}=await import('../archify/explainer/render.mjs');
+ const doc = tableExportDocument(12);
+ doc.meta.quality_profile = 'showcase';
+ const html = renderExplainer(doc, {sourceText:JSON.stringify(doc)});
+ const browser = new ChromeVisualBrowser(chrome);
+ try {
+   const options = {width:1280,height:900,theme:'light'};
+   const check = async (name, styles) => {
+     const file = artifact(name, html.replace('</head>', `<style>@media screen { #matrix table { min-width: 1800px; } ${styles} }</style></head>`));
+     const metrics = await inspectExplainerBrowser(browser, {...options, artifactPath:file});
+     const diagnostics = explainerObservationDiagnostics({artifact:file,allObservations:[explainerObservation({...options,metrics})]});
+     return {metrics,diagnostics};
+   };
+   const reachable = await check('showcase-table-scroll', '');
+   const finalCell = reachable.metrics.localClipping.find(crop => crop.component === 'matrix' && crop.text === '-995');
+   assert.ok(finalCell.bounds.left > options.width, 'the unscrolled cell extends beyond the panel and viewport');
+   assert.ok(finalCell.clipAncestors.some(clip => clip.overflowX === 'clip'), 'the panel has a non-scrollable clip');
+   assert.equal(finalCell.access, 'manual-scroll');
+   assert.deepEqual(reachable.diagnostics, []);
+   for (const overflow of ['hidden', 'clip']) {
+     const cropped = await check(`showcase-table-${overflow}`, `#matrix .table-scroll { overflow: ${overflow}; }`);
+     assert.ok(cropped.diagnostics.some(issue => issue.code === 'explainer/browser-local-clipping' && issue.subject.component === 'matrix'));
+   }
+ } finally {
+   await browser.close();
+ }
+});
+
 test('image export retains the final table column and footer across responsive widths',{skip:!chrome},async()=>{
  const {renderExplainer}=await import('../archify/explainer/render.mjs');
  const doc=tableExportDocument(12),file=artifact('complete-table-export',renderExplainer(doc,{sourceText:JSON.stringify(doc)}));
@@ -668,6 +769,242 @@ test('image export retains long diff rows and original line numbers',{skip:!chro
    assert.equal(rows.map(row=>row.text).join('\n'),diff,'Repeated spaces, prefixes and literal text are preserved');
    assert.deepEqual(rows.map(row=>[row.old,row.new]),[[null,null],['1','1'],['2',null],[null,'2'],['3','3']]);
   }
+ }finally{await browser.close();}
+});
+
+const makePng=(()=>{
+ const crcTable=Uint32Array.from({length:256},(_,n)=>{let c=n;for(let k=0;k<8;k++)c=(c&1)?(0xedb88320^(c>>>1)):(c>>>1);return c>>>0;});
+ const crc32=buf=>{let c=0xffffffff;for(const b of buf)c=crcTable[(c^b)&0xff]^(c>>>8);return (c^0xffffffff)>>>0;};
+ const chunk=(type,data)=>{const out=Buffer.alloc(12+data.length);out.writeUInt32BE(data.length,0);out.write(type,4,4,'ascii');data.copy(out,8);out.writeUInt32BE(crc32(out.subarray(4,8+data.length)),8+data.length);return out;};
+ return (r,g,b)=>{
+  const w=12,h=12,raw=Buffer.alloc(h*(1+w*3));
+  for(let y=0;y<h;y++){const row=y*(1+w*3);raw[row]=0;for(let x=0;x<w;x++){raw[row+1+x*3]=r;raw[row+2+x*3]=g;raw[row+3+x*3]=b;}}
+  const ihdr=Buffer.alloc(13);ihdr.writeUInt32BE(w,0);ihdr.writeUInt32BE(h,4);ihdr[8]=8;ihdr[9]=2;
+  return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',ihdr),chunk('IDAT',deflateSync(raw)),chunk('IEND',Buffer.alloc(0))]);
+ };
+})();
+const swatchUrl=(...rgb)=>`data:image/png;base64,${makePng(...rgb).toString('base64')}`;
+
+async function renderPreparedExportDocument(doc){
+ const {prepareExplainer}=await import('../archify/explainer/prepare.mjs');
+ const {renderExplainer}=await import('../archify/explainer/render.mjs');
+ const prepared=await prepareExplainer(JSON.stringify(doc),{inputPath:path.join(dir,doc.meta.id+'.json')});
+ return renderExplainer(prepared.document,{...prepared,preparedBundle:prepared});
+}
+
+async function readExportBitmap(blob,palette){
+ const bitmap=await createImageBitmap(blob),canvas=document.createElement('canvas');
+ try{
+  canvas.width=bitmap.width;canvas.height=bitmap.height;
+  const context=canvas.getContext('2d');context.drawImage(bitmap,0,0);
+  const pixels=context.getImageData(0,0,canvas.width,canvas.height).data;
+  const counts=Object.fromEntries(palette.map(([key])=>[key,0]));
+  for(let i=0;i<pixels.length;i+=4){
+   for(const [key,r,g,b] of palette){
+    if(Math.abs(pixels[i]-r)<=5&&Math.abs(pixels[i+1]-g)<=5&&Math.abs(pixels[i+2]-b)<=5)counts[key]++;
+   }
+  }
+  return {width:bitmap.width,counts};
+ }finally{bitmap.close();}
+}
+
+async function exportColorCounts(browser,palette){
+ return pageValue(browser,`(async()=> (${readExportBitmap})(await window.ArchifyExplainer.pageImage(),${JSON.stringify(palette)}))()`);
+}
+
+test('image export keeps live form values, picture sources and native SVG use at the current viewport',{skip:!chrome},async()=>{
+ const doc=formalDocument();doc.sources=[];
+ doc.panels[0].blocks.push({id:'verified',type:'list',checklist:true,items:['Verified']});
+ const uses=Array.from({length:1004},(_,i)=>`<use href="#light-sym" x="${(i%50)*3}" y="${Math.floor(i/50)*2}"/>`).join('');
+ const swatch=swatchUrl(250,13,191),fallback=swatchUrl(71,11,253);
+ const html=(await renderPreparedExportDocument(doc))
+  .replace('</head>','<style>.checklist input:checked::after{border-color:rgb(253,2,94)!important;background:rgb(253,2,94)!important}</style></head>')
+  .replace('</main>',`<svg id="repeated-symbols" width="260" height="44" fill="rgb(227,101,7)"><symbol id="light-sym"><rect width="2" height="2"/></symbol>${uses}<use href="#light-sym" x="12" y="40" fill="rgb(13,241,151)"/></svg>
+   <svg id="dense-symbols" width="16" height="16" fill="rgb(190,7,239)"><defs><g id="dense-shape"><rect width="16" height="16"/>${'<rect width="1" height="1"/>'.repeat(99)}</g></defs>${'<use href="#dense-shape"/>'.repeat(501)}</svg>
+   <picture><source media="(height: 813px) and (scripting: enabled)" srcset="${swatch}"><img id="current-viewport-swatch" src="${fallback}" alt="Current viewport swatch"></picture>
+   <div xmlns:proof="urn:archify-test:proof">
+    <input id="export-text" aria-label="Text" value="Initial text" proof:hint="kept">
+    <textarea id="export-notes" aria-label="Notes">Initial notes</textarea>
+    <select id="export-option" aria-label="Choice"><option value="first" selected>First</option><option value="second">Second</option></select>
+   </div></main>`);
+ assert.equal(checkExplainerHtml(html).ok,true);
+ const browser=new ChromeVisualBrowser(chrome);
+ try{
+  await inspectPublicHtml(browser,{artifactPath:artifact('light-use-checklist-export',html),width:1440,height:813,theme:'light',keyboard:false});
+  await pageValue(browser,`(()=>{
+   document.querySelector('#verified input').click();
+   document.getElementById('export-text').value='Edited text';
+   document.getElementById('export-notes').value='Notes with < and &';
+   document.getElementById('export-option').value='second';
+  })()`);
+  const state=()=>pageValue(browser,`(()=>{
+   const checkbox=document.querySelector('#verified input'),input=document.getElementById('export-text'),notes=document.getElementById('export-notes'),select=document.getElementById('export-option');
+   return {checked:checkbox.checked,defaultChecked:checkbox.defaultChecked,input:input.value,inputDefault:input.defaultValue,notes:notes.value,notesDefault:notes.defaultValue,
+    selected:select.value,defaultOption:select.querySelector('option[selected]').value,picture:document.getElementById('current-viewport-swatch').currentSrc};
+  })()`);
+  const before=await state();
+  assert.deepEqual(before,{checked:true,defaultChecked:false,input:'Edited text',inputDefault:'Initial text',notes:'Notes with < and &',notesDefault:'Initial notes',
+   selected:'second',defaultOption:'first',picture:swatch});
+  const {counts,controls,frames,uses:exportedUses}=await pageValue(browser,`(async()=>{
+   const createElement=Document.prototype.createElement,serialize=XMLSerializer.prototype.serializeToString;
+   let frames=0,xml;
+   Document.prototype.createElement=function(tag,...args){
+    if(tag==='iframe')frames++;
+    return createElement.call(this,tag,...args);
+   };
+   XMLSerializer.prototype.serializeToString=function(node){
+    xml=serialize.call(this,node);
+    return xml;
+   };
+   let blob;
+   try{blob=await window.ArchifyExplainer.pageImage();}
+   finally{Document.prototype.createElement=createElement;XMLSerializer.prototype.serializeToString=serialize;}
+   const copy=new DOMParser().parseFromString(xml,'application/xhtml+xml'),input=copy.querySelector('#export-text');
+   const controls={checked:copy.querySelector('#verified input').hasAttribute('checked'),input:input.getAttribute('value'),notes:copy.querySelector('#export-notes').textContent,
+    selected:[...copy.querySelectorAll('#export-option option[selected]')].map(option=>option.getAttribute('value')),hint:input.getAttributeNS('urn:archify-test:proof','hint')};
+   const bitmap=await (${readExportBitmap})(blob,[['use',227,101,7],['lastUse',13,241,151],['denseUse',190,7,239],['checked',253,2,94],['swatch',250,13,191],['fallback',71,11,253]]);
+   return {...bitmap,controls,frames,uses:[copy.querySelectorAll('#repeated-symbols use').length,copy.querySelectorAll('#dense-symbols use').length]};
+  })()`);
+  assert.equal(frames,0,'Native SVG use at the current viewport needs no measurement or probe frame');
+  assert.deepEqual(exportedUses,[1005,501],'The serialized image keeps both sets of native SVG references');
+  assert.deepEqual(controls,{checked:true,input:before.input,notes:before.notes,selected:[before.selected],hint:'kept'});
+  assert.ok(counts.checked>=20,`Expected the checked indicator in the PNG, got ${counts.checked} pixels`);
+  assert.ok(counts.use>=15800&&counts.lastUse>=12,`Expected the repeated SVG symbols and the final instance in the PNG, got ${JSON.stringify(counts)}`);
+  assert.ok(counts.denseUse>=900,`Expected the shared 100-element shape to render in the PNG, got ${counts.denseUse} pixels`);
+  assert.ok(counts.swatch>=500&&counts.fallback===0,`Expected the live picture source in the PNG, got ${JSON.stringify(counts)}`);
+  assert.deepEqual(await state(),before);
+ }finally{await browser.close();}
+});
+
+test('image export settles picture sources and inline styles after the second table measurement',{skip:!chrome},async()=>{
+ const wide=swatchUrl(250,13,191),narrow=swatchUrl(227,101,7);
+ const doc=tableExportDocument(2);
+ const html=(await renderPreparedExportDocument(doc))
+  .replace('</head>',`<style>#matrix table{min-width:1200px}@media(min-width:1000px){#matrix table{min-width:1700px}}</style>
+   <style media="(min-width: 1500px) and (scripting: enabled)">@layer exportProbe{:root .wide-style-probe{background:rgb(3,211,229)}}</style>
+   <style>@keyframes hideExportProbe{from{opacity:0}to{opacity:0}}.wide-style-probe{animation:hideExportProbe 10s both}@media (max-width: 599px){.narrow-anim-chip{animation:hideExportProbe 10s both}}</style></head>`)
+  .replace('</main>',`<picture><source media="(min-width: 1500px) and (scripting: enabled)" srcset="${wide}"><img id="responsive-swatch" src="${narrow}" alt="Responsive swatch"></picture>
+   <div class="wide-style-probe" style="width:16px;height:16px"></div><div class="narrow-anim-chip" style="width:16px;height:16px;background:rgb(13,241,151)"></div></main>`);
+ assert.equal(checkExplainerHtml(html).ok,true);
+ const browser=new ChromeVisualBrowser(chrome);
+ try{
+  await inspectPublicHtml(browser,{artifactPath:artifact('responsive-picture-export',html),width:390,theme:'light',keyboard:false});
+  await browser.cdp.send('Emulation.setEmulatedMedia',{media:'screen',features:[{name:'prefers-color-scheme',value:'light'},{name:'prefers-reduced-motion',value:'no-preference'}]},await browser.sessionPromise);
+  const state=()=>pageValue(browser,`({src:document.getElementById('responsive-swatch').currentSrc,opacity:getComputedStyle(document.querySelector('.narrow-anim-chip')).opacity})`);
+  await pageValue(browser,`Promise.all(document.getAnimations().map(animation=>animation.ready)).then(()=>true)`);
+  const before=await state();
+  assert.deepEqual(before,{src:narrow,opacity:'0'});
+  const firstWidth=await pageValue(browser,`(()=>{const scroll=document.querySelector('#matrix .table-scroll');return document.documentElement.clientWidth+scroll.scrollWidth-scroll.clientWidth;})()`);
+  assert.ok(firstWidth>=1000&&firstWidth<1500,`The first widening must resize the table before the picture matches, got ${firstWidth}px`);
+  const result=await exportColorCounts(browser,[['wide',250,13,191],['narrow',227,101,7],['style',3,211,229],['chip',13,241,151]]);
+  assert.ok(result.width>=3000,`Expected the second table measurement to cross the 1500px breakpoint, got ${result.width}px at 2×`);
+  assert.ok(result.counts.wide>=500&&result.counts.narrow===0,`Expected the wide picture source in the PNG, got ${JSON.stringify(result.counts)}`);
+  assert.ok(result.counts.style>=900,`Expected the inline media style to apply at the expanded width with CSS animations disabled, got ${result.counts.style} pixels`);
+  assert.ok(result.counts.chip>=900,`Expected the narrow CSS animation to leave the expanded image visible, got ${result.counts.chip} pixels`);
+  assert.deepEqual(await state(),before);
+ }finally{await browser.close();}
+});
+
+test('image export preserves SVG references, text spacing and retained viewport geometry',{skip:!chrome},async()=>{
+ const doc=formalDocument();doc.sources=[];
+ const baseHtml=await renderPreparedExportDocument(doc);
+ const browser=new ChromeVisualBrowser(chrome);
+ try{
+  const omittedCssPaintHtml=baseHtml
+   .replace('</head>','<style>.root-lit::after{content:":root";font:900 20px/1 monospace;color:rgb(250,190,10)}.paint-group::before{content:"";position:fixed;left:0;top:0;width:80px;height:80px;background:rgb(227,101,7)}.paint-group stop{stop-color:rgb(13,241,151)}#board pattern rect{fill:rgb(3,211,229)}.css-omitted-swatch{fill:url(#omitted-paint)}.css-omitted-pat{fill:url(#omitted-pat)}</style></head>')
+   .replace('</main>','<span class="root-lit"></span><div class="interactive paint-group"><svg width="0" height="0"><defs><linearGradient id="omitted-paint"><stop offset="0%"/><stop offset="100%"/></linearGradient><pattern id="omitted-pat" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="4"/></pattern></defs></svg></div><svg width="44" height="20"><rect class="css-omitted-swatch" width="20" height="20"/><rect class="css-omitted-pat" x="24" width="20" height="20"/></svg></main>');
+  assert.equal(checkExplainerHtml(omittedCssPaintHtml).ok,true);
+  await browser.resetPage();
+  await inspectPublicHtml(browser,{artifactPath:artifact('omitted-css-paint-export',omittedCssPaintHtml),width:1440,theme:'light',keyboard:false});
+  const {counts:omittedPaintRes}=await exportColorCounts(browser,[['mint',13,241,151],['cyan',3,211,229],['gold',250,190,10],['decoy',227,101,7]]);
+  assert.ok(omittedPaintRes.mint>=1400&&omittedPaintRes.cyan>=1400&&omittedPaintRes.gold>=80&&omittedPaintRes.gold<=1100&&omittedPaintRes.decoy===0,`Expected .paint-group stop, #board pattern rect, and literal content:":root" (~5 chars, not [data-archify-artifact]) to export cleanly, got ${JSON.stringify(omittedPaintRes)}`);
+  const sdLightName='same-doc-light-svg-refs';
+  const sameDocLightHtml=baseHtml
+   .replace('</main>',`<svg width="20" height="20"><defs><linearGradient id="sd-lg"><stop offset="0%" stop-color="rgb(13,241,151)"/><stop offset="100%" stop-color="rgb(13,241,151)"/></linearGradient><rect id="sd-sym" width="20" height="20" fill="url( ${sdLightName}.html#sd-lg )"/></defs><use href="${sdLightName}.html#sd-sym"/></svg></main>`);
+  const sameDocLightArt=artifact(sdLightName,sameDocLightHtml);
+  assert.equal(checkExplainerHtml(sameDocLightHtml,{file:sameDocLightArt}).ok,true);
+  await browser.resetPage();
+  await inspectPublicHtml(browser,{artifactPath:sameDocLightArt,width:1440,theme:'light',themeControl:'system',keyboard:false});
+  const {counts:sdLightRes}=await exportColorCounts(browser,[['mint',13,241,151]]);
+  assert.ok(sdLightRes.mint>=1200,`Expected light-DOM same-document page.html#... <use> and spaced unquoted url() gradient to render in exported PNG, got ${JSON.stringify(sdLightRes)}`);
+  const baseHrefCssHashGradHtml=baseHtml
+   .replace('<head>','<head><base href="https://example.com/other/">')
+   .replace('</main>','<svg width="20" height="20"><defs><linearGradient id="bh-grad"><stop offset="0%" stop-color="rgb(13,241,151)"/><stop offset="100%" stop-color="rgb(13,241,151)"/></linearGradient></defs><rect width="20" height="20" fill="url(#bh-grad)"/></svg></main>');
+  assert.equal(checkExplainerHtml(baseHrefCssHashGradHtml).ok,true);
+  await browser.resetPage();
+  await inspectPublicHtml(browser,{artifactPath:artifact('base-href-css-hash-grad',baseHrefCssHashGradHtml),width:1440,theme:'light',keyboard:false});
+  const {counts:{mint:bhGradMint}}=await exportColorCounts(browser,[['mint',13,241,151]]);
+  assert.ok(bhGradMint>=1200,`Expected fragment-only fill="url(#bh-grad)" to stay local across export even with off-document <base href>, got mint=${bhGradMint}`);
+  const svgPreSpacesHtml=baseHtml.replace('</main>','<svg width="240" height="24"><rect width="240" height="24" fill="rgb(255,255,255)"/><text x="4" y="18" font-family="monospace" font-size="16" font-weight="900" fill="rgb(13,241,151)" style="white-space:pre">I          I</text></svg></main>');
+  assert.equal(checkExplainerHtml(svgPreSpacesHtml).ok,true);
+  await browser.resetPage();
+  await inspectPublicHtml(browser,{artifactPath:artifact('svg-pre-spaces',svgPreSpacesHtml),width:1440,theme:'light',keyboard:false});
+  const svgPreSpanPx=await pageValue(browser,`(async()=>{
+   const bitmap=await createImageBitmap(await window.ArchifyExplainer.pageImage()),canvas=document.createElement('canvas');
+   try{
+    canvas.width=bitmap.width;canvas.height=bitmap.height;
+    const context=canvas.getContext('2d');context.drawImage(bitmap,0,0);
+    const pixels=context.getImageData(0,0,canvas.width,canvas.height).data;
+    let minX=canvas.width,maxX=-1;
+    for(let i=0;i<pixels.length;i+=4){
+     if(Math.abs(pixels[i]-13)<=15&&Math.abs(pixels[i+1]-241)<=15&&Math.abs(pixels[i+2]-151)<=15){
+      const x=(i/4)%canvas.width;minX=Math.min(minX,x);maxX=Math.max(maxX,x);
+     }
+    }
+    return maxX>=minX?maxX-minX:0;
+   }finally{bitmap.close();}
+  })()`);
+  assert.ok(svgPreSpanPx>=160,`Expected the repeated spaces in the SVG text to survive export, got ${svgPreSpanPx}px between glyphs`);
+  const omittedToolbarHasLeakCheckHtml=baseHtml
+   .replace('</head>','<style>body:has(.tools) .toolbar-leak-probe{background:rgb(227,101,7)!important}.tools .used-omitted-stop{stop-color:rgb(13,241,151)}.tools .pattern-dot{r:5px}.tools .pattern-bar{x:initial;width:50%;height:8px}</style></head>')
+   .replace('<div class="tools interactive">','<div class="tools interactive"><svg id="unused-tool-svg" width="0" height="0"><rect width="4" height="4"/></svg><svg width="0" height="0" viewBox="0 0 24 24"><defs><linearGradient id="used-tool-grad"><stop offset="0%" class="used-omitted-stop"/><stop offset="100%" class="used-omitted-stop"/></linearGradient><pattern id="used-tool-pattern" width="24" height="24" patternUnits="userSpaceOnUse" viewBox="0 0 24 24"><circle class="pattern-dot" cx="6" cy="6" r="0" fill="rgb(91,41,235)"/><rect class="pattern-bar" x="10" y="12" width="0" height="0" fill="rgb(8,134,249)"/></pattern></defs></svg>')
+   .replace('</main>','<div class="toolbar-leak-probe" style="width:16px;height:16px;background:rgb(3,211,229)"></div><svg width="16" height="16"><rect width="16" height="16" fill="url(#used-tool-grad)"/></svg><svg width="24" height="24"><rect width="24" height="24" fill="url(#used-tool-pattern)"/></svg></main>');
+  assert.equal(checkExplainerHtml(omittedToolbarHasLeakCheckHtml).ok,true);
+  await browser.resetPage();
+  await inspectPublicHtml(browser,{artifactPath:artifact('omitted-toolbar-has-leak',omittedToolbarHasLeakCheckHtml),width:1440,theme:'light',keyboard:false});
+  const toolbarHasRes=await pageValue(browser,`(async()=>{
+   let hasUnusedId=false;
+   const serialize=XMLSerializer.prototype.serializeToString;
+   XMLSerializer.prototype.serializeToString=function(node){
+    hasUnusedId=Boolean(node.querySelector('#unused-tool-svg'));
+    return serialize.call(this,node);
+   };
+   try{
+    const bitmap=await createImageBitmap(await window.ArchifyExplainer.pageImage());
+    try{
+     const canvas=document.createElement('canvas');canvas.width=bitmap.width;canvas.height=bitmap.height;
+     const ctx=canvas.getContext('2d');ctx.drawImage(bitmap,0,0);
+     const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+     let mint=0,cyan=0,decoy=0,dotPixels=0,barPixels=0,dotLeft=canvas.width,barLeft=canvas.width,barRight=-1;
+     for(let i=0;i<pixels.length;i+=4){
+      const x=(i/4)%canvas.width,r=pixels[i],g=pixels[i+1],b=pixels[i+2];
+      if(Math.abs(r-13)<=5&&Math.abs(g-241)<=5&&Math.abs(b-151)<=5)mint++;
+      if(Math.abs(r-3)<=5&&Math.abs(g-211)<=5&&Math.abs(b-229)<=5)cyan++;
+      if(Math.abs(r-227)<=5&&Math.abs(g-101)<=5&&Math.abs(b-7)<=5)decoy++;
+      if(r===91&&g===41&&b===235){dotPixels++;dotLeft=Math.min(dotLeft,x);}
+      if(r===8&&g===134&&b===249){barPixels++;barLeft=Math.min(barLeft,x);barRight=Math.max(barRight,x);}
+     }
+     return {mint,cyan,decoy,hasUnusedId,dotPixels,barPixels,dotLeft,barLeft,barWidth:barRight-barLeft+1};
+    }finally{bitmap.close();}
+   }finally{XMLSerializer.prototype.serializeToString=serialize;}
+  })()`);
+  assert.ok(toolbarHasRes.mint>=900&&toolbarHasRes.cyan>=900&&toolbarHasRes.decoy===0&&!toolbarHasRes.hasUnusedId,`Expected unused toolbar SVG def skipped and used def recovered without matching body:has(.tools), got ${JSON.stringify(toolbarHasRes)}`);
+  assert.ok(toolbarHasRes.dotPixels>=220,`Expected the retained circle to use its CSS radius. ${JSON.stringify(toolbarHasRes)}`);
+  assert.ok(toolbarHasRes.barPixels>=300&&toolbarHasRes.barWidth>=22&&toolbarHasRes.barWidth<=25&&toolbarHasRes.barLeft<toolbarHasRes.dotLeft,`Expected the retained rectangle to start at its CSS initial x and fill half the pattern width. ${JSON.stringify(toolbarHasRes)}`);
+
+ }finally{await browser.close();}
+});
+
+test('image export handles a large flat light DOM tree',{skip:!chrome},async()=>{
+ const doc=formalDocument();doc.sources=[];
+ const html=(await renderPreparedExportDocument(doc)).replace('</main>',`<div>${'<span></span>'.repeat(130000)}</div></main>`);
+ assert.deepEqual(checkExplainerHtml(html).diagnostics,[]);
+ const browser=new ChromeVisualBrowser(chrome);
+ try{
+  await inspectPublicHtml(browser,{artifactPath:artifact('large-flat-spans-export',html),width:1440,theme:'light',keyboard:false});
+  const blob=await pageValue(browser,`window.ArchifyExplainer.pageImage().then(({type,size})=>({type,size}))`);
+  assert.equal(blob.type,'image/png');
+  assert.ok(blob.size>1000);
  }finally{await browser.close();}
 });
 

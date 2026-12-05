@@ -1,0 +1,313 @@
+import { asArray, isFinitePoint, segmentIntersectsRect, rectsOverlap } from '../shared/geometry.mjs';
+import { boundaryInsets } from './automatic-placement.mjs';
+import { textUnits } from '../shared/utils.mjs';
+import { legendFootprint } from '../shared/legend.mjs';
+import { changeFrameBadgeWidth } from '../shared/change-marks.mjs';
+import { minimumReadableSourceTextPx } from '../shared/desktop-readability.mjs';
+
+export function rectContains(outer, inner) {
+  const epsilon = 1e-9;
+  return outer.x <= inner.x + epsilon
+    && outer.y <= inner.y + epsilon
+    && outer.x + outer.width + epsilon >= inner.x + inner.width
+    && outer.y + outer.height + epsilon >= inner.y + inner.height;
+}
+
+export const layout = {
+  defaultW: 120,
+  defaultH: 60,
+  margin: 40,
+  boundaryLabelClearance: 4,
+  boundaryLabelFontPreferred: 9,
+  boundaryLabelFontMinimum: 6,
+  boundaryLabelMaskHeight: 16,
+  boundaryLabelRailGap: 2,
+  boundaryLabelFrameInset: 4,
+  legendH: 28,
+};
+
+function boundaryLabelWidth(label, fontSize) {
+  return Math.max(30, textUnits(label) * fontSize * 0.6 + 10);
+}
+
+function measureBoundaryTitle(boundary, minimumFontSize) {
+  const availableWidth = Math.max(0, boundary.width - layout.boundaryLabelFrameInset * 2);
+  const units = textUnits(boundary.label);
+  const fitted = units > 0
+    ? (availableWidth - 10) / (units * 0.6)
+    : layout.boundaryLabelFontPreferred;
+  const preferredFontSize = Math.max(layout.boundaryLabelFontPreferred, minimumFontSize);
+  const fontSize = Math.max(
+    minimumFontSize,
+    Math.min(preferredFontSize, fitted),
+  );
+  const desiredWidth = boundaryLabelWidth(boundary.label, fontSize);
+  const height = Math.max(layout.boundaryLabelMaskHeight, Math.ceil(fontSize + 7));
+  return {
+    x: boundary.x + layout.boundaryLabelFrameInset,
+    y: boundary.memberTop
+      - layout.boundaryLabelClearance
+      - height,
+    width: Math.min(availableWidth, desiredWidth),
+    height,
+    fontSize,
+    minimumFontSize,
+    baselineOffset: fontSize + 4,
+    availableWidth,
+    minimumWidth: boundaryLabelWidth(boundary.label, minimumFontSize),
+  };
+}
+
+function horizontalOverlap(left, right) {
+  return left.x < right.x + right.width && left.x + left.width > right.x;
+}
+
+export const forRouting = boundaries => boundaries.map(boundary => ({
+  ...boundary,
+  radius: boundary.kind === 'security-group' ? 8 : 12,
+}));
+
+export function createBoundaryLayout({
+  enforcesBoundaryTitleComposition, fitInferredBoundaryNesting, architectureLegendEntries, arch,
+  whollyInferred, changeMarkedDiagram,
+}) {
+  // ---- Boundaries computed from the `wraps` id list ---------------------------
+  function boundaryRect(boundary, boxes) {
+    const members = asArray(boundary.wraps).map((id) => boxes.get(id)).filter(Boolean);
+    if (!members.length || members.some(({ x, y, width, height }) => !isFinitePoint(x, y, width, height))) return null;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const member of members) {
+      minX = Math.min(minX, member.x);
+      minY = Math.min(minY, member.y);
+      maxX = Math.max(maxX, member.x + member.width);
+      maxY = Math.max(maxY, member.y + member.height);
+    }
+    const { side: pad, top: topPad, bottom } = boundaryInsets(boundary.pad, enforcesBoundaryTitleComposition);
+    return {
+      ...boundary,
+      x: minX - pad,
+      y: minY - topPad,
+      width: maxX - minX + pad * 2,
+      height: maxY - minY + topPad + bottom,
+      memberTop: minY,
+    };
+  }
+
+  function containNestedBoundaryFrames(boundaries) {
+    if (!fitInferredBoundaryNesting) return boundaries;
+    const entries = boundaries.map(boundary => ({ boundary, members: new Set(boundary.wraps) }));
+    const innerFirst = [...entries].sort((a, b) => a.members.size - b.members.size);
+    for (const child of innerFirst) {
+      for (const parent of entries) {
+        if (child.members.size >= parent.members.size || rectContains(parent.boundary, child.boundary)) continue;
+        if (![...child.members].every(id => parent.members.has(id))) continue;
+        // The child may request more padding than its parent. Leave a visible
+        // gap between the frames without moving any inferred component.
+        const gap = 8;
+        const outer = parent.boundary;
+        const inner = child.boundary;
+        const x = Math.min(outer.x, inner.x - gap);
+        const y = Math.min(outer.y, inner.y - gap);
+        const right = Math.max(outer.x + outer.width, inner.x + inner.width + gap);
+        const bottom = Math.max(outer.y + outer.height, inner.y + inner.height + gap);
+        parent.boundary = { ...outer, x, y, width: right - x, height: bottom - y };
+      }
+    }
+    return entries.map(entry => entry.boundary);
+  }
+
+  function autoViewBoxFor(boxes, candidateBoundaries, extraRects) {
+    let maxX = 0;
+    let maxY = 0;
+    for (const rects of [boxes.values(), candidateBoundaries, extraRects]) {
+      for (const rect of rects) {
+        if (!isFinitePoint(rect.x, rect.y, rect.width, rect.height)) continue;
+        maxX = Math.max(maxX, rect.x + rect.width);
+        maxY = Math.max(maxY, rect.y + rect.height);
+      }
+    }
+    let width = Math.ceil(maxX + layout.margin);
+    let footprint = legendFootprint(architectureLegendEntries, {
+      width: Math.max(1, width - layout.margin * 2),
+    });
+    if (footprint.minWidth > width - layout.margin * 2) {
+      width = Math.ceil(footprint.minWidth + layout.margin * 2);
+      footprint = legendFootprint(architectureLegendEntries, {
+        width: width - layout.margin * 2,
+      });
+    }
+    return [
+      width,
+      Math.ceil(maxY + layout.margin + layout.legendH + footprint.extraHeight),
+    ];
+  }
+
+  function resolvedViewBoxWidth(boxes, candidateBoundaries, connectionGeometry) {
+    if (Array.isArray(arch.meta?.viewBox) && Number.isFinite(arch.meta.viewBox[0])) {
+      return arch.meta.viewBox[0];
+    }
+    return autoViewBoxFor(boxes, candidateBoundaries, connectionGeometry)[0];
+  }
+
+  function expandBoundaryForReadableTitle(boundary, minimumFontSize) {
+    if (!enforcesBoundaryTitleComposition) return boundary;
+    const requiredWidth = boundaryLabelWidth(boundary.label, minimumFontSize)
+      + layout.boundaryLabelFrameInset * 2;
+    const extra = Math.max(0, requiredWidth - boundary.width);
+    if (!extra) return boundary;
+    return {
+      ...boundary,
+      x: boundary.x - extra / 2,
+      width: boundary.width + extra,
+    };
+  }
+
+  // A route through a title disappears under its mask and reads as struck-through
+  // text. Keep the left rail position when it is clear; otherwise slide the title
+  // along its rail to the nearest clear position inside the frame.
+  function slideTitleOffRoutes(boundary, title, placedTitles, {
+    titleRouteSegments, boxes, connectionLabels, allowBottomRail = whollyInferred || changeMarkedDiagram,
+  }) {
+    if (!enforcesBoundaryTitleComposition && !changeMarkedDiagram) return;
+    const footprint = title.width + changeFrameBadgeWidth(boundary);
+    const clear = (x, y = title.y) => {
+      const rect = { ...title, x, y, width: footprint };
+      return !titleRouteSegments.some((segment) => segmentIntersectsRect(segment, rect, 2))
+        && ![...placedTitles, ...boxes.values(), ...connectionLabels].some((other) => rectsOverlap(rect, other));
+    };
+    if (clear(title.x)) return;
+    const left = boundary.x + layout.boundaryLabelFrameInset;
+    const right = boundary.x + boundary.width - layout.boundaryLabelFrameInset - footprint;
+    const band = titleRouteSegments.filter(({ start, end }) => (
+      Math.max(start[1], end[1]) >= title.y - 2 && Math.min(start[1], end[1]) <= title.y + title.height + 2
+    ));
+    const labelBlockers = connectionLabels.filter((label) => (
+      label.y < title.y + title.height && label.y + label.height > title.y
+    ));
+    const x = [right, ...band.flatMap(({ start, end }) => [
+      Math.max(start[0], end[0]) + 8, Math.min(start[0], end[0]) - 8 - footprint,
+    ]), ...labelBlockers.flatMap((label) => [
+      label.x + label.width + 8, label.x - 8 - footprint,
+    ])].filter((value) => value >= left && value <= right)
+      .sort((a, b) => a - b)
+      .find(value => clear(value));
+    if (x !== undefined) {
+      title.x = x;
+      return;
+    }
+    if (!allowBottomRail) return;
+    // Wide titles sometimes cannot fit on either side of a route on the top
+    // rail. Try the unused bottom inset before changing the frame's footprint.
+    const bottomRail = boundary.y + boundary.height - title.height - layout.boundaryLabelFrameInset;
+    const bottomX = [left, (left + right) / 2, right].find(value => clear(value, bottomRail));
+    if (bottomX !== undefined) {
+      title.x = bottomX;
+      title.y = bottomRail;
+    }
+  }
+
+  function layoutBoundaryTitles(rawBoundaries, minimumFontSize, scene) {
+    const placedTitles = [];
+    const measured = new Map();
+    const ordered = rawBoundaries
+      .map((boundary, index) => ({ boundary, index }))
+      .sort((left, right) => {
+        const areaDelta = left.boundary.width * left.boundary.height
+          - right.boundary.width * right.boundary.height;
+        return areaDelta || left.index - right.index;
+      });
+
+    for (const entry of ordered) {
+      const { index } = entry;
+      const boundary = expandBoundaryForReadableTitle(entry.boundary, minimumFontSize);
+      const title = measureBoundaryTitle(boundary, minimumFontSize);
+      let guard = 0;
+      while (guard < rawBoundaries.length + scene.boxes.size + 1) {
+        guard += 1;
+        const blockers = [
+          ...placedTitles,
+          ...scene.boxes.values(),
+        ].filter((candidate) => horizontalOverlap(title, candidate) && rectsOverlap(title, candidate));
+        if (!blockers.length) break;
+        title.y = blockers.reduce(
+          (min, blocker) => Math.min(min, blocker.y - layout.boundaryLabelRailGap - title.height),
+          Infinity,
+        );
+      }
+      slideTitleOffRoutes(boundary, title, placedTitles, scene);
+      placedTitles.push(title);
+      measured.set(index, { boundary, title });
+    }
+
+    const measuredFrames = rawBoundaries.map((_boundary, index) => {
+      const { boundary, title } = measured.get(index);
+      const bottom = boundary.y + boundary.height;
+      // Profile-less schema-v1 inputs keep their legacy boundary geometry. A
+      // quality profile opts into the stricter title-composition contract and
+      // may expand the frame to contain an adapted title rail.
+      const y = enforcesBoundaryTitleComposition
+        ? Math.min(boundary.y, title.y - layout.boundaryLabelFrameInset)
+        : boundary.y;
+      return {
+        ...boundary,
+        y,
+        height: bottom - y,
+        title,
+      };
+    });
+    return containNestedBoundaryFrames(measuredFrames);
+  }
+
+  // ---- Routing state ----------------------------------------------------------
+  // Initialized before the boundary-title work below: connection label rects are
+  // part of the derived canvas, so the title convergence must measure the same
+  // width the diagram actually renders into (a title sized for a narrower canvas
+  // would fall below the desktop-readability floor once labels grow it). Routing
+  // reads components, connections and the member-derived boundary frames (so an
+  // automatic route never borrows a frame border as its corridor), never the
+  // title-expanded frames or the viewBox.
+  const boundsFor = boxes => containNestedBoundaryFrames(asArray(arch.boundaries)
+    .map((boundary, authoredIndex) => boundaryRect({ ...boundary, authoredIndex }, boxes)).filter(Boolean));
+
+  function resolveBoundaryTitles(scene, connectionGeometry, rawBoundaries) {
+    const { boxes } = scene;
+    if (!enforcesBoundaryTitleComposition || rawBoundaries.length === 0) {
+      return {
+        boundaries: layoutBoundaryTitles(rawBoundaries, layout.boundaryLabelFontMinimum, scene),
+        readabilityProblem: null,
+      };
+    }
+
+    const maximumIterations = 32;
+    const minimumFontSizeBuffer = 1e-6;
+    let candidateBoundaries = rawBoundaries;
+    for (let iteration = 0; iteration < maximumIterations; iteration += 1) {
+      const budgetViewBoxWidth = resolvedViewBoxWidth(boxes, candidateBoundaries, connectionGeometry);
+      const minimumFontSize = Math.max(
+        layout.boundaryLabelFontMinimum,
+        minimumReadableSourceTextPx(budgetViewBoxWidth) + minimumFontSizeBuffer,
+      );
+      const nextBoundaries = layoutBoundaryTitles(rawBoundaries, minimumFontSize, scene);
+      const finalViewBoxWidth = resolvedViewBoxWidth(boxes, nextBoundaries, connectionGeometry);
+      const finalMinimumFontSize = Math.max(
+        layout.boundaryLabelFontMinimum,
+        minimumReadableSourceTextPx(finalViewBoxWidth),
+      );
+      if (minimumFontSize >= finalMinimumFontSize) {
+        return { boundaries: nextBoundaries, readabilityProblem: null };
+      }
+      candidateBoundaries = nextBoundaries;
+    }
+
+    const finalViewBoxWidth = resolvedViewBoxWidth(boxes, candidateBoundaries, connectionGeometry);
+    return {
+      boundaries: candidateBoundaries,
+      readabilityProblem: `[composition/desktop-readability] Boundary title layout did not converge after ${maximumIterations} iterations for the final ${finalViewBoxWidth}px viewBox — shorten boundary labels, provide a wider authored viewBox, or move wrapped components closer to the left edge.`,
+    };
+  }
+
+  return { autoViewBoxFor, slideTitleOffRoutes, boundsFor, resolveBoundaryTitles };
+}

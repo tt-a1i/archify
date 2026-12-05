@@ -7,6 +7,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { sameEntry } from '../archify/renderers/shared/path-semantics.mjs';
+import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
@@ -413,11 +414,29 @@ export async function withCaptureDirectory(capture) {
   }
 }
 
-async function main() {
+export function verifyShowcaseSceneArtifacts(scenes, rootDir = repoRoot) {
   for (const scene of scenes) {
-    const artifact = path.join(repoRoot, scene.artifact);
+    const artifact = path.join(rootDir, scene.artifact);
     if (!fs.existsSync(artifact)) throw new Error(`${scene.id}: missing ${scene.artifact}; run node scripts/build-gallery.mjs`);
+    const checked = checkRenderOutputHtml(fs.readFileSync(artifact, 'utf8'), { file: artifact });
+    const failed = checked.checks.filter(check => !check.ok);
+    const total = checked.checks.length;
+    const passed = total - failed.length;
+    if (!checked.ok || failed.length || passed === 0) {
+      const failures = failed.map(check => check.name).join(', ');
+      const reason = failures ? `failed: ${failures}` : 'artifact checker did not return a passing result with checks';
+      throw new Error(`${scene.id}: artifact check failed for ${scene.artifact} (${passed}/${total} checks; ${reason})`);
+    }
+    const declared = scene.receipt?.match(/\b\d+\/\d+ checks\b/)?.[0];
+    const actual = `${passed}/${total} checks`;
+    if (declared && declared !== actual) {
+      throw new Error(`${scene.id}: ${scene.artifact} receipt declares ${declared}, but the artifact has ${actual}`);
+    }
   }
+}
+
+async function main() {
+  verifyShowcaseSceneArtifacts(scenes);
   const chromePath = findChrome();
   if (!chromePath) throw new Error('Chrome or Chromium is required. Set ARCHIFY_CHROME to its executable path.');
   const ffmpeg = requireCommand('ffmpeg', 'Install it with your system package manager.');

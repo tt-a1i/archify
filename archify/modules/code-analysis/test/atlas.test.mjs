@@ -11,9 +11,20 @@ import { buildOverlay } from '../overlay/inject.mjs';
 import { copySource, SOURCE } from './task-fixtures.mjs';
 import path from 'node:path';
 
+const cleanupAtExit = new Set();
+
 function analyze(t) {
   const dir = copySource();
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  if (t.after) {
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  } else {
+    if (!cleanupAtExit.size) {
+      process.once('exit', () => {
+        for (const folder of cleanupAtExit) fs.rmSync(folder, { recursive: true, force: true });
+      });
+    }
+    cleanupAtExit.add(dir);
+  }
   const config = loadConfig(path.join(SOURCE, 'analysis.config.json'));
   const { facts } = extractFacts(dir, { language: 'py', config });
   const graph = buildGraph(facts, config);
@@ -138,6 +149,154 @@ test('atlas: module labels are the shortest path tails that stay unique', () => 
     moduleLabels(['src/main/java/org/a', 'src/main/java/org/a/b', '.mvn/wrapper', 'x/util', 'y/util', '']),
     ['a', 'b', 'wrapper', 'x/util', 'y/util', '.'],
   );
+  assert.deepEqual(moduleLabels(['a', 'x/a', 'x/a', '', 'dir/']), ['a', 'x/a', 'x/a', '.', 'dir/']);
+});
+
+test('atlas: suffix counts match the pairwise path comparison', () => {
+  const reference = (paths) => {
+    const split = paths.map((p) => (p ? p.split('/') : []));
+    return split.map((segments, i) => {
+      if (!segments.length) return '.';
+      for (let n = 1; n <= segments.length; n += 1) {
+        const tail = segments.slice(-n).join('/');
+        if (split.every((other, j) => j === i || other.slice(-n).join('/') !== tail)) return tail;
+      }
+      return paths[i];
+    });
+  };
+  const paths = ['', '/', '//', 'dir/', 'a', 'a/', 'a//', '/a', 'x/a', 'x/a/b', 'y/a', 'y/a/'];
+  let lists = [[]];
+  for (let size = 0; size <= 3; size += 1) {
+    for (const list of lists) assert.deepEqual(moduleLabels(list), reference(list), JSON.stringify(list));
+    if (size < 3) lists = lists.flatMap((list) => paths.map((p) => [...list, p]));
+  }
+  assert.deepEqual(moduleLabels(paths), reference(paths));
+  const deepPrefix = Array.from({ length: 200 }, (_, i) => `seg${i}`).join('/');
+  const deepUnique = Array.from({ length: 64 }, (_, i) => `${deepPrefix}/mod-${i}`);
+  assert.deepEqual(moduleLabels(deepUnique), deepUnique.map((_, i) => `mod-${i}`));
+  const deepMixed = [...deepUnique, `${deepPrefix}/left/shared`, `${deepPrefix}/right/shared`];
+  assert.deepEqual(moduleLabels(deepMixed), [...deepUnique.map((_, i) => `mod-${i}`), 'left/shared', 'right/shared']);
+});
+
+test('atlas: complete projection keeps the same serialized order and finding links', () => {
+  const a = 'src/left/util/a.ts';
+  const b = 'src/left/util/b.ts';
+  const c = 'src/right/util/c.ts';
+  const excluded = 'src/left/util/test.ts';
+  const unowned = 'loose.ts';
+  const graph = {
+    modules: [
+      { id: 'right', path: 'src/right/util', fanIn: 2, fanOut: 1 },
+      { id: 'empty', path: 'src', fanIn: 0, fanOut: 0 },
+      { id: 'left', path: 'src/left/util', fanIn: 1, fanOut: 2 },
+    ],
+    fileModules: { [c]: 'right', [b]: 'left', [a]: 'left', [excluded]: 'left' },
+    excluded: { roles: ['test'], files: 1 },
+    unresolved: { external: 99 },
+  };
+  const facts = {
+    repository: { language: 'ts' },
+    files: [
+      { path: c, loc: 30 }, { path: excluded, role: 'test', loc: 8 },
+      { path: b, loc: 20 }, { path: unowned, loc: 6 }, { path: a, loc: 10 },
+    ],
+    imports: [
+      { from: c, to: a, resolved: true }, { from: a, to: c, resolved: true },
+      { from: a, to: b, resolved: true }, { from: a, to: c, resolved: true },
+      { from: a, to: a, resolved: true }, { from: b, to: excluded, resolved: true },
+      { from: excluded, to: b, resolved: true }, { from: unowned, to: a, resolved: true },
+      { from: b, to: c, resolved: false },
+    ],
+    functions: [
+      { file: c, qualname: 'Owner.run', name: 'run', line: 8, endLine: 11, complexity: 2 },
+      { file: a, qualname: 'Solo.run', name: 'run', line: 5, complexity: 2 },
+      { file: a, qualname: 'Owner.run', name: 'run', line: 5, endLine: 7, complexity: 6, nesting: 3,
+        sourceRange: { column: 2, endLine: 7, endColumn: 5, sha256: 'unused' } },
+      { file: a, qualname: 'run', name: 'run', line: 2, endLine: 2, complexity: 3 },
+      { file: a, qualname: '', name: 'run', line: 1, complexity: 1 },
+      { file: b, name: 'fallback', line: 1, complexity: 1 },
+      { file: excluded, qualname: 'skipped', name: 'skipped', line: 1, complexity: 7 },
+    ],
+    unresolved: { external: 1, unknown: 2, opaque: 3, outside: 4 },
+    parse_errors: [{}],
+  };
+  const finding = (id, code, subject, details) => ({ id, code, severity: 'warning', subject, ...details });
+  const imports = [{ file: a, to: c }, { file: excluded, to: a }, { file: c, to: a }, { file: a, to: excluded }];
+  const findings = [
+    finding('old', 'complexity/function', { file: a, function: 'Owner.run' }),
+    finding('bare', 'complexity/function', { file: a, function: 'run', line: 2, endLine: 2 }),
+    finding('latest', 'complexity/function', { file: a, function: 'Owner.run', line: 5, endLine: 7 }),
+    finding('missing-name', 'complexity/function', { file: b, function: 'undefined' }),
+    finding('excluded', 'complexity/function', { file: excluded, function: 'skipped' }),
+    finding('external', 'external/lint', { file: c }, { message: 'Check', external: {
+      tool: 'lint', ruleId: 'rule', locations: [{ file: a }, { file: c }, { file: excluded }],
+    } }),
+    finding('outside', 'external/lint', { file: unowned }, { message: 'Outside', external: { tool: 'lint' } }),
+    finding('file-cycle', 'coupling/import-cycle', { files: [a, c, excluded] }, { evidence: { path: [c, a, excluded, c] } }),
+    finding('cycle-fallback', 'coupling/import-cycle', { files: [a, c] }, { evidence: { path: [excluded, c] } }),
+    finding('module-cycle', 'coupling/cycle', { modules: ['right', 'empty', 'left'] }),
+    finding('hub', 'coupling/hub', { module: 'left' }),
+    finding('area', 'coupling/concentration', { module: 'right' }),
+    finding('large-file', 'coupling/concentration', { file: b }),
+    finding('leak', 'coupling/internal-leak', { module: 'right' }, { evidence: { imports, entries: [excluded, c] } }),
+    finding('boundary', 'architecture/boundary', { boundary: { from: 'left', to: 'right' } }, { evidence: { imports } }),
+  ];
+  const review = { findings: { latest: { status: 'accepted' }, hub: { status: 'changed' } } };
+  const entry = (index, title, projection, accepted = false) => {
+    const { id, code, severity } = findings[index];
+    return { id, code, severity, title, accepted, ...projection };
+  };
+  const expected = {
+    language: 'ts',
+    measured: true,
+    modules: [
+      { id: 'left', label: 'left/util', path: 'src/left/util', rootGroup: false, fanIn: 1, fanOut: 2 },
+      { id: 'right', label: 'right/util', path: 'src/right/util', rootGroup: false, fanIn: 2, fanOut: 1 },
+    ],
+    files: [[a, 0, 10], [b, 0, 20], [c, 1, 30]],
+    edges: [[0, 1], [0, 2], [2, 0]],
+    functions: [
+      [0, 'run', 1, 1, 0, 1, -1, null, null, true],
+      [0, 'run', 2, 3, 0, 1, 1, null, null, true],
+      [0, 'Owner.run', 5, 6, 3, 3, 2, { column: 2, endLine: 7, endColumn: 5 }, 'unused', true],
+      [0, 'Solo.run', 5, 2, 0, 1, -1, null, null, true],
+      [1, 'fallback', 1, 1, 0, 1, -1, null, null, true],
+      [2, 'Owner.run', 8, 2, 0, 4, -1, null, null, true],
+    ],
+    findings: [
+      entry(0, 'Owner.run()', { kind: 'function' }),
+      entry(1, 'run()', { kind: 'function', fn: 1 }),
+      entry(2, 'Owner.run()', { kind: 'function', fn: 2 }, true),
+      entry(3, 'undefined()', { kind: 'function' }),
+      entry(4, 'skipped()', { kind: 'other' }),
+      entry(5, 'lint / rule · Check', { kind: 'file', file: 2, files: [2, 0] }),
+      entry(6, 'lint · Outside', { kind: 'other' }),
+      entry(7, 'Import cycle · 3 files', { kind: 'cycle', files: [0, 2], path: [2, 0, 2] }),
+      entry(8, 'Import cycle · 2 files', { kind: 'cycle', files: [0, 2], path: [0, 2] }),
+      entry(9, 'Module cycle · 3 modules', { kind: 'modules', modules: [1, 0] }),
+      entry(10, 'Hub · left/util', { kind: 'module', module: 0 }),
+      entry(11, 'Concentration · right/util', { kind: 'area', module: 1 }),
+      entry(12, 'Large file · b.ts', { kind: 'file', file: 1 }),
+      entry(13, 'Internal imports · right/util', { kind: 'edges', module: 1, edges: [[0, 2], [2, 0]], entries: [2] }),
+      entry(14, 'left → right', { kind: 'edges', edges: [[0, 2], [2, 0]] }),
+    ],
+    coverage: { records: 9, resolved: 8, external: 1, unknown: 5, outside: 4, parseErrors: 1, excluded: 1 },
+  };
+  assert.equal(JSON.stringify(buildAtlas({ graph, facts, findings, review })), JSON.stringify(expected));
+  const { fileModules, ...legacyGraph } = graph;
+  assert.equal(JSON.stringify(buildAtlas({ graph: legacyGraph, facts, findings, review })), JSON.stringify(expected));
+});
+
+test('atlas: edge buckets sort file indices numerically', () => {
+  const files = Array.from({ length: 12 }, (_, i) => ({ path: `src/${String(i).padStart(2, '0')}.ts`, loc: 1 }));
+  const graph = { modules: [{ id: 'src', path: 'src' }] };
+  const imports = [[11, 1], [2, 11], [2, 10], [2, 0], [2, 1]].map(([from, to]) => ({
+    from: files[from].path, to: files[to].path, resolved: true,
+  }));
+  const atlas = buildAtlas({ graph, facts: { files, imports } });
+  assert.deepEqual(atlas.edges, [[2, 0], [2, 1], [2, 10], [2, 11], [11, 1]]);
+  assert.equal(atlas.measured, false);
+  assert.deepEqual(atlas.functions, []);
 });
 
 test('atlas: separate root-file modules keep their names', () => {

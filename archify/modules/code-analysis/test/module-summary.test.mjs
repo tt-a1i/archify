@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { buildGraph, evaluateGraph } from '../lib/analysis.mjs';
 import { buildTask, buildTaskPayloads, renderTaskMarkdown } from '../lib/task.mjs';
 import { verifyTask } from '../lib/evidence.mjs';
+import { factsSnapshotId } from '../lib/snapshot.mjs';
 import { schemaErrors } from '../schemas/index.mjs';
 
 test('module tasks give bounded structure while the full digest still detects unsampled file changes', t => {
@@ -15,9 +16,10 @@ test('module tasks give bounded structure while the full digest still detects un
     sourceText: `export const n${i} = ${i};\n` + '// context\n'.repeat(i + 1), loc: i + 2, role: 'source' }));
   files.push({ path: 'outside/main.ts', sourceText: 'export const entry = 1;\n', loc: 1, role: 'source' });
   for (const file of files) { fs.mkdirSync(path.dirname(path.join(root, file.path)), { recursive: true }); fs.writeFileSync(path.join(root, file.path), file.sourceText); }
-  const facts = { schema_version: 1, repository: { root: '.', revision: null, url: null, sourceKind: 'working-tree', language: 'ts', adapter: 'typescript@test', snapshotId: 'a'.repeat(64) },
+  const facts = { schema_version: 1, repository: { root: '.', revision: null, url: null, sourceKind: 'working-tree', language: 'ts', adapter: 'typescript@test' },
     files, imports: [{ from: 'outside/main.ts', to: files[0].path, specifier: '../src/server/route-00', resolved: true, kind: 'static', line: 1 }], functions: [], symbols: [], calls: [],
     unresolved: { external: 0, outside: 0, unknown: 0, opaque: 0 } };
+  facts.repository.snapshotId = factsSnapshotId(facts);
   const config = { rules: { coupling: { concentration: { minModules: 2 } } } };
   assert.deepEqual(schemaErrors('raw-facts', facts), []);
   const graph = buildGraph(facts, config);

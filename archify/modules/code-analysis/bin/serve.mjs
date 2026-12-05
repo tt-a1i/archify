@@ -228,11 +228,21 @@ export async function startAnalysisView(argv, dependencies = {}) {
   let pending = null, result = null, origin, reviewing = false;
   const analysisDir = path.join(out, 'analysis');
   const runAnalysis = () => withAnalysisOutput(out, lock => runSessionAnalysis(session, lock, dependencies));
-  const currentRoot = () => {
+  const readAnalysis = async (name, what = name) => {
+    const { readJsonInput } = await import('../lib/analysis.mjs');
+    return readJsonInput(path.join(analysisDir, name), what);
+  };
+  const readViewContext = async (findings) => {
+    if (!fs.existsSync(path.join(analysisDir, 'view-context.json'))) return null;
+    const { assertViewContextMatches } = await import('../overlay/page.mjs');
+    const context = await readAnalysis('view-context.json', 'review view');
+    assertViewContextMatches(context, await readAnalysis('module-graph.json', 'review view'), findings);
+    return context;
+  };
+  const currentRoot = (context) => {
     if (!session.pullRequest) return root;
-    const file = path.join(analysisDir, 'view-context.json');
-    if (!fs.existsSync(file)) fail('overlay/context-invalid', 'The captured PR view context is missing. Re-analyze before building a task or saving a review.');
-    const sourceRoot = JSON.parse(fs.readFileSync(file, 'utf8')).run?.pullRequest?.sourceRoot;
+    if (!context) fail('overlay/context-invalid', 'The captured PR view context is missing. Re-analyze before building a task or saving a review.');
+    const sourceRoot = context.run?.pullRequest?.sourceRoot;
     if (!sourceRoot) fail('overlay/context-invalid', 'The captured PR source root is missing. Re-analyze the PR.');
     return sourceRoot;
   };
@@ -284,12 +294,12 @@ export async function startAnalysisView(argv, dependencies = {}) {
         const { buildTask, renderTaskMarkdown } = await import('../lib/task.mjs');
         const { verifyTask } = await import('../lib/evidence.mjs');
         const { loadBaseline, loadPrevious } = await import('../lib/analysis.mjs');
-        const { reviewFindings, reviewTargetDigest } = await import('../lib/review.mjs');
-        const read = (name) => JSON.parse(fs.readFileSync(path.join(analysisDir, name), 'utf8'));
-        const findings = read('findings.json'), facts = read('raw-facts.json');
+        const { reviewAnalysis, reviewTargetDigest } = await import('../lib/review.mjs');
+        const findings = await readAnalysis('findings.json'), facts = await readAnalysis('raw-facts.json');
         if (expected && findings.diagnostics.some((finding) => ids.includes(finding.id) && reviewTargetDigest(finding) !== expected[finding.id])) return fail409('task/finding-changed', 'The finding changed since this page was loaded. Re-analyze to refresh the displayed claim before exporting its task.', ['refresh the analysis page and review the current finding']);
-        const review = reviewFindings(findings.diagnostics, { baseline: fs.existsSync(baselineFile) ? loadBaseline(baselineFile) : null, previous: loadPrevious(comparisonFile()), analysis: findings.analysis, files: [...facts.files, ...(findings.externalEvidence || [])].map((f) => f.path) });
-        const task = verifyTask(buildTask({ findings, facts, ids, review }), currentRoot());
+        const review = reviewAnalysis(findings, facts, { baseline: fs.existsSync(baselineFile) ? loadBaseline(baselineFile) : null, previous: loadPrevious(comparisonFile()) });
+        const captured = buildTask({ findings, facts, ids, review }, { requireSnapshotId: true });
+        const task = verifyTask(captured, currentRoot(await readViewContext(findings)));
         send(200, JSON.stringify({ task, markdown: renderTaskMarkdown(task) }));
       });
     } catch (error) {
@@ -315,24 +325,25 @@ export async function startAnalysisView(argv, dependencies = {}) {
     const save = async () => {
       if (!fs.existsSync(path.join(analysisDir, 'findings.json'))) return send(409, JSON.stringify({ error: 'Run an analysis before reviewing a finding.' }));
       const { loadBaseline, saveBaseline, loadPrevious } = await import('../lib/analysis.mjs');
-      const { acceptFinding, revokeFinding, reviewFindings, reviewTargetDigest } = await import('../lib/review.mjs');
+      const { acceptFinding, revokeFinding, reviewAnalysis, reviewTargetDigest } = await import('../lib/review.mjs');
       const { buildTask } = await import('../lib/task.mjs');
       const { verifyTask } = await import('../lib/evidence.mjs');
       const { renderAnalysisSnapshot, writeAnalysisView } = await import('../overlay/page.mjs');
-      const findings = JSON.parse(fs.readFileSync(path.join(analysisDir, 'findings.json'), 'utf8'));
-      const facts = JSON.parse(fs.readFileSync(path.join(analysisDir, 'raw-facts.json'), 'utf8'));
+      const findings = await readAnalysis('findings.json'), facts = await readAnalysis('raw-facts.json');
+      const sourceRoot = currentRoot(await readViewContext(findings));
       const existing = fs.existsSync(baselineFile) ? loadBaseline(baselineFile) : null;
       let next;
       if (input.action === 'accept') {
         const diagnostic = findings.diagnostics.find((d) => d.id === input.id);
         if (!diagnostic) return send(409, JSON.stringify({ error: 'This finding is not in the current analysis; refresh the result.' }));
         if (reviewTargetDigest(diagnostic) !== input.expected) return send(409, JSON.stringify({ error: 'The finding changed since this page was loaded. Refresh the result before accepting.' }));
-        const checked = verifyTask(buildTask({ findings, facts, ids: [input.id] }), currentRoot()).evidence.findings[input.id];
+        const captured = buildTask({ findings, facts, ids: [input.id] }, { requireSnapshotId: true });
+        const checked = verifyTask(captured, sourceRoot).evidence.findings[input.id];
         if ((checked.sourceStatus || checked.status) !== 'valid' || checked.reportBinding === 'changed') return send(409, JSON.stringify({ error: 'The captured evidence changed or cannot be checked. Re-analyze before accepting.', evidence: checked }));
         next = acceptFinding(diagnostic, { existing, reason: input.reason });
       } else next = revokeFinding(input.id, { existing });
-      const review = reviewFindings(findings.diagnostics, { baseline: next, previous: loadPrevious(comparisonFile()), analysis: findings.analysis, files: [...facts.files, ...(findings.externalEvidence || [])].map((f) => f.path) });
-      const overlay = renderAnalysisSnapshot({ dir: analysisDir, html: delivered, root: currentRoot(), review });
+      const review = reviewAnalysis(findings, facts, { baseline: next, previous: loadPrevious(comparisonFile()) });
+      const overlay = renderAnalysisSnapshot({ dir: analysisDir, html: delivered, root: sourceRoot, review });
       phase = 'save';
       saveBaseline(baselineFile, next);
       result = overlay.html;

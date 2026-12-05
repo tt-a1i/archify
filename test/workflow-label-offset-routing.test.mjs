@@ -258,6 +258,28 @@ function headingWorkflow(offset = {}) {
   };
 }
 
+function twoHeadingWorkflow(top = {}, bottom = {}, topLabel = 'next', bottomLabel = 'pay') {
+  return {
+    schema_version: 2,
+    diagram_type: 'workflow',
+    meta: { title: 'Two headings', output: 'two-headings.html' },
+    lanes: [
+      { id: 'care', label: 'Order processing and customer care' },
+      { id: 'ship', label: 'Shipping and delivery follow up' },
+    ],
+    nodes: [
+      { id: 'a', lane: 'care', col: 0, type: 'backend', label: 'A' },
+      { id: 'b', lane: 'care', col: 1, type: 'backend', label: 'B' },
+      { id: 'c', lane: 'ship', col: 0, type: 'backend', label: 'C' },
+      { id: 'd', lane: 'ship', col: 1, type: 'backend', label: 'D' },
+    ],
+    edges: [
+      { id: 'ab', from: 'a', to: 'b', label: topLabel, ...top },
+      { id: 'cd', from: 'c', to: 'd', label: bottomLabel, ...bottom },
+    ],
+  };
+}
+
 function assertSpacingHeld(plain, shifted) {
   assert.ok(shifted.receipt?.nodes, JSON.stringify(diagnosticsOf(shifted)));
   assert.deepEqual(shifted.receipt.nodes, plain.receipt.nodes);
@@ -493,6 +515,138 @@ test('a showcase offset that covers a lane heading keeps the route and fails cle
     diagnostics.some(diagnostic => /lane-header/.test(`${diagnostic.code}\n${diagnostic.message}`)),
     JSON.stringify(diagnostics),
   );
+});
+
+test('two heading collisions name the move that clears each label', () => {
+  const plain = compileWorkflow({ workflow: twoHeadingWorkflow(), qualityProfile: 'standard' });
+  const shifted = compileWorkflow({
+    workflow: twoHeadingWorkflow({ labelDy: -35 }, { labelDy: -35 }),
+    qualityProfile: 'standard',
+  });
+  assert.equal(plain.ok, true, JSON.stringify(diagnosticsOf(plain)));
+  assert.equal(shifted.ok, false, JSON.stringify(diagnosticsOf(shifted)));
+  assertSpacingHeld(plain, shifted);
+  const diagnostics = diagnosticsOf(shifted);
+  const next = diagnostics.find((diagnostic) => diagnostic.message.includes('Label "next" overlaps'));
+  const pay = diagnostics.find((diagnostic) => diagnostic.message.includes('Label "pay" overlaps'));
+  assert.ok(next && pay, JSON.stringify(diagnostics));
+  assert.doesNotMatch(next.message, /no placement directly above or below/);
+  assert.doesNotMatch(pay.message, /no placement directly above or below/);
+  const above = (message) => Number(message.match(/set labelDy (-?\d+) \(above\)/)?.[1]);
+  const topDy = above(next.message);
+  const bottomDy = above(pay.message);
+  assert.ok(Number.isFinite(topDy) && Number.isFinite(bottomDy), `${next.message}\n${pay.message}`);
+  const repaired = compileWorkflow({
+    workflow: twoHeadingWorkflow({ labelDy: topDy }, { labelDy: bottomDy }),
+    qualityProfile: 'standard',
+  });
+  assert.equal(repaired.ok, true, JSON.stringify(diagnosticsOf(repaired)));
+  assertSpacingHeld(plain, repaired);
+});
+
+test('two headings named by the same label text still name each move', () => {
+  const plain = compileWorkflow({
+    workflow: twoHeadingWorkflow({}, {}, 'next', 'next'),
+    qualityProfile: 'standard',
+  });
+  const shifted = compileWorkflow({
+    workflow: twoHeadingWorkflow({ labelDy: -35 }, { labelDy: -35 }, 'next', 'next'),
+    qualityProfile: 'standard',
+  });
+  assert.equal(plain.ok, true, JSON.stringify(diagnosticsOf(plain)));
+  assert.equal(shifted.ok, false, JSON.stringify(diagnosticsOf(shifted)));
+  assertSpacingHeld(plain, shifted);
+  const diagnostics = diagnosticsOf(shifted)
+    .filter((diagnostic) => diagnostic.message.includes('Label "next" overlaps'));
+  assert.equal(diagnostics.length, 2, JSON.stringify(diagnosticsOf(shifted)));
+  for (const diagnostic of diagnostics) {
+    assert.doesNotMatch(diagnostic.message, /no placement directly above or below/);
+  }
+  const above = (message) => Number(message.match(/set labelDy (-?\d+) \(above\)/)?.[1]);
+  const topDy = above(diagnostics[0].message);
+  const bottomDy = above(diagnostics[1].message);
+  assert.ok(Number.isFinite(topDy) && Number.isFinite(bottomDy), JSON.stringify(diagnostics.map((d) => d.message)));
+  const repaired = compileWorkflow({
+    workflow: twoHeadingWorkflow({ labelDy: topDy }, { labelDy: bottomDy }, 'next', 'next'),
+    qualityProfile: 'standard',
+  });
+  assert.equal(repaired.ok, true, JSON.stringify(diagnosticsOf(repaired)));
+  assertSpacingHeld(plain, repaired);
+});
+
+test('moving one of two same-named labels still names the other move', () => {
+  const plain = compileWorkflow({
+    workflow: twoHeadingWorkflow({}, {}, 'next', 'next'),
+    qualityProfile: 'standard',
+  });
+  const shifted = compileWorkflow({
+    workflow: twoHeadingWorkflow({ labelDy: -35 }, { labelDy: -35 }, 'next', 'next'),
+    qualityProfile: 'standard',
+  });
+  const headings = diagnosticsOf(shifted).filter((diagnostic) => diagnostic.code === 'workflow/label-heading-overlap');
+  assert.equal(headings.length, 2, JSON.stringify(diagnosticsOf(shifted)));
+  const above = (message) => Number(message.match(/set labelDy (-?\d+) \(above\)/)?.[1]);
+  const byEdge = Object.fromEntries(headings.map((diagnostic) => [diagnostic.subject.edge, diagnostic]));
+  const topDy = above(byEdge.ab.message);
+  const bottomDy = above(byEdge.cd.message);
+  assert.ok(Number.isFinite(topDy) && Number.isFinite(bottomDy), JSON.stringify(headings.map((d) => d.message)));
+  assert.notDeepEqual(byEdge.ab.subject.path, byEdge.cd.subject.path);
+  const aboveAt = (message) => {
+    const part = message.split('; or ').find((entry) => entry.includes('(above)'));
+    const match = part?.match(/set labelAt \[(-?\d+), (-?\d+)\]/);
+    return match ? [Number(match[1]), Number(match[2])] : null;
+  };
+  assert.notDeepEqual(aboveAt(byEdge.ab.message), aboveAt(byEdge.cd.message));
+  const half = compileWorkflow({
+    workflow: twoHeadingWorkflow({ labelDy: topDy }, { labelDy: -35 }, 'next', 'next'),
+    qualityProfile: 'standard',
+  });
+  assert.equal(half.ok, false, JSON.stringify(diagnosticsOf(half)));
+  assertSpacingHeld(plain, half);
+  const left = diagnosticsOf(half).filter((diagnostic) => diagnostic.code === 'workflow/label-heading-overlap');
+  assert.equal(left.length, 1, JSON.stringify(diagnosticsOf(half)));
+  assert.equal(left[0].subject.edge, 'cd');
+  assert.doesNotMatch(left[0].message, /no placement directly above or below/);
+  assert.equal(above(left[0].message), bottomDy);
+  const repaired = compileWorkflow({
+    workflow: twoHeadingWorkflow({ labelDy: topDy }, { labelDy: bottomDy }, 'next', 'next'),
+    qualityProfile: 'standard',
+  });
+  assert.equal(repaired.ok, true, JSON.stringify(diagnosticsOf(repaired)));
+  assertSpacingHeld(plain, repaired);
+});
+
+test('same heading labels that contain a quote still name each move', () => {
+  const text = 'say "go"';
+  const plain = compileWorkflow({
+    workflow: twoHeadingWorkflow({}, {}, text, text),
+    qualityProfile: 'standard',
+  });
+  const shifted = compileWorkflow({
+    workflow: twoHeadingWorkflow({ labelDy: -35 }, { labelDy: -35 }, text, text),
+    qualityProfile: 'standard',
+  });
+  assert.equal(plain.ok, true, JSON.stringify(diagnosticsOf(plain)));
+  assert.equal(shifted.ok, false, JSON.stringify(diagnosticsOf(shifted)));
+  assertSpacingHeld(plain, shifted);
+  const headings = diagnosticsOf(shifted).filter((diagnostic) => diagnostic.code === 'workflow/label-heading-overlap');
+  assert.equal(headings.length, 2, JSON.stringify(diagnosticsOf(shifted)));
+  for (const diagnostic of headings) {
+    assert.doesNotMatch(diagnostic.message, /no placement directly above or below/);
+  }
+  const above = (message) => Number(message.match(/set labelDy (-?\d+) \(above\)/)?.[1]);
+  const byEdge = Object.fromEntries(headings.map((diagnostic) => [diagnostic.subject.edge, diagnostic]));
+  const repaired = compileWorkflow({
+    workflow: twoHeadingWorkflow(
+      { labelDy: above(byEdge.ab.message) },
+      { labelDy: above(byEdge.cd.message) },
+      text,
+      text,
+    ),
+    qualityProfile: 'standard',
+  });
+  assert.equal(repaired.ok, true, JSON.stringify(diagnosticsOf(repaired)));
+  assertSpacingHeld(plain, repaired);
 });
 
 function legacyTwoRowWorkflow(labelAt) {

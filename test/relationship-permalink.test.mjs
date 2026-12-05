@@ -16,19 +16,21 @@ const CASES = {
   sequence: { example: 'cache-miss-request.sequence.json', collection: 'messages' },
   dataflow: { example: 'product-analytics.dataflow.json', collection: 'flows' },
   lifecycle: { example: 'agent-run.lifecycle.json', collection: 'transitions' },
+  erd: { example: 'orders.erd.json', collection: 'relationships' },
+  class: { example: 'payments.class.json', collection: 'relationships' },
 };
 
 function fixture(mode) {
   return JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', CASES[mode].example), 'utf8'));
 }
 
-function run(mode, doc, suffix) {
+function run(mode, doc, suffix, env = {}) {
   const input = path.join(tmp, `${mode}-${suffix}.json`);
   const output = path.join(tmp, `${mode}-${suffix}.html`);
   fs.writeFileSync(input, JSON.stringify(doc));
   const result = spawnSync(process.execPath, [
     path.join(skillRoot, `renderers/${mode}/render-${mode}.mjs`), input, output,
-  ], { encoding: 'utf8' });
+  ], { encoding: 'utf8', env: { ...process.env, ...env } });
   return { result, html: fs.existsSync(output) ? fs.readFileSync(output, 'utf8') : '' };
 }
 
@@ -80,10 +82,18 @@ test('relationship ids stay optional and duplicate ids fail closed in the shared
 
     const duplicate = fixture(mode);
     duplicate[CASES[mode].collection][1].id = duplicate[CASES[mode].collection][0].id;
-    const rejected = run(mode, duplicate, 'duplicate');
+    const rejected = run(mode, duplicate, 'duplicate', { ARCHIFY_DIAGNOSTIC_FORMAT: 'json' });
     assert.notEqual(rejected.result.status, 0, mode);
-    assert.match(rejected.result.stderr, /Relationship identity validation failed/);
-    assert.match(rejected.result.stderr, /duplicates relationship id/);
+    const receipt = JSON.parse(rejected.result.stderr);
+    assert.match(receipt.error, /Relationship identity validation failed/);
+    const [issue] = receipt.diagnostics;
+    const { collection } = CASES[mode];
+    assert.equal(issue.code, 'relationship/duplicate-id');
+    assert.match(issue.message, /duplicates relationship id/);
+    assert.deepEqual(issue.subject, { diagramType: mode, collection, index: 1, path: `/${collection}/1/id` });
+    assert.deepEqual(issue.evidence, {
+      id: duplicate[collection][0].id, firstPath: `/${collection}/0/id`, duplicatePath: `/${collection}/1/id`,
+    });
   }
 });
 

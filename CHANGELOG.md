@@ -4,13 +4,16 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 ## [Unreleased]
 
-## [Unreleased]
-
 > Development identity: `v3.3.5-dev.1`. Not a stable release.
 
 ### Fixed
 
-- **Workflow label offsets (#1405).** `labelDx` and `labelDy` on an automatic edge now move only that edge's label. They no longer reroute unrelated edges or collapse automatic vertical-stack spacing. On schema 2, clearance still rejects a shifted label that lands on a node, another label, an unrelated route in the standard profile, or a lane, group, or phase heading. A phase heading is the painted title chip and the phase rule, so a label in the empty span stays accepted. A suggested repair is kept only when applying that repair compiles, so a `labelAt` that clears the phase span after the pin narrows the columns is still offered. Schema 1 keeps its previous standard acceptance.
+- **Workflow label offsets (#1405).** `labelDx` and `labelDy` on an automatic edge now move only that edge's label. They no longer reroute unrelated edges or collapse automatic vertical-stack spacing. On schema 2, clearance still rejects a shifted label that lands on a node, another label, an unrelated route in the standard profile, or a lane, group, or phase heading. A phase heading is the painted title chip and the phase rule, so a label in the empty span stays accepted. A suggested repair is kept when applying it compiles, or when it clears this label and only another label still covers a heading. A `labelAt` that clears the phase span after the pin narrows the columns is still offered. Schema 1 keeps its previous standard acceptance.
+
+### Changed
+
+- **Ten-family diagram layout, verified one-turn repair, and Code Analysis performance (#1588).** Planarize unpinned layouts and corridor routing across native diagram renderers while keeping shared Viewer and card styles unchanged, add verified machine-readable repair edits for deterministic one-turn convergence, and optimize Code Analysis and validation hot paths.
+- **Self-contained Light-DOM Explainer contract (#1593, #1595, #1596).** Keep single-file Explainer pages lightweight (`~146 KB` smaller inline reader per page) and strictly offline. Hand-modified pages that declare `<template shadowrootmode="open|closed">`, load external stylesheets, or reference external/file URLs in CSS (`url()`, `@import`, `image-set()`) or SVG resource links now fail static verification (`explainer/unsupported-shadow-dom`, `explainer/external-style`, `explainer/unresolved-reference`); embed fonts and images as `data:` URLs instead.
 
 ## [3.3.4] — 2026-12-01
 
