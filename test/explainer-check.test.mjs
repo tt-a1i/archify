@@ -141,12 +141,18 @@ test('image resource URLs must be embedded or point to the same document', () =>
     ['<img srcset="   " alt="Empty candidates">', 'external-image'],
     ['<img src="#missing" alt="Missing target">', 'unresolved-reference'],
     ['<svg><image href="#missing"/></svg>', 'unresolved-reference'],
+    ['<svg><use href="file:///tmp/page.html#missing"/></svg>', 'unresolved-reference'],
+    ['<svg><use href="https://example.com/sprite.svg#shape"/></svg>', 'unresolved-reference'],
+    ['<svg><defs><rect id="shape"/></defs><use href="#shape" xlink:href="other.svg#shape"/></svg>', 'unresolved-reference'],
     [`<img src="${dataGif}" srcset="${dataGif} 1x, jav&#97;script:alert(1) invalid" alt="Candidate">`, 'unsafe-url'],
   ]) {
     const html = fixture().replace('</main>', `\n${markup}</main>`);
     const diagnostic = checkExplainerHtml(html).diagnostics.find(issue => issue.code === `explainer/${code}`);
     assert.equal(diagnostic?.subject.line, 2, markup);
   }
+  const sameFileUrlSvg = fixture().replace('</main>',
+    '\n<svg><defs><rect id="shape"/></defs><use href="file:///tmp/page.html#missing"/></svg></main>');
+  assert.equal(checkExplainerHtml(sameFileUrlSvg, { file: '/tmp/page.html' }).diagnostics[0]?.code, 'explainer/unresolved-reference');
 });
 
 test('styles must load without external resources', () => {
@@ -784,20 +790,26 @@ test('rendered Explainer images must each match their own compact manifest entry
     const outPrep = await prepareExplainer(JSON.stringify(outDoc), { inputPath: path.join(dir, 'page.json'), output: 'page.html' });
     const htmlWithDeclaredOutput = renderExplainer(outPrep.document, { ...outPrep, preparedBundle: outPrep });
     assert.deepEqual(checkRenderOutputHtml(htmlWithDeclaredOutput).diagnostics, []);
-    const declaredPageMissingTargetHtml = htmlWithDeclaredOutput.replace('</main>',
-      '<svg viewBox="0 0 10 10"><use href="page.html#missing"/></svg></main>');
+    const declaredPageValidTargetHtml = htmlWithDeclaredOutput.replace('</main>',
+      '<svg viewBox="0 0 10 10"><defs><rect id="glyph"/></defs><use href="page.html#glyph"/></svg></main>');
+    assert.deepEqual(checkRenderOutputHtml(declaredPageValidTargetHtml).diagnostics, []);
+    const declaredPageMissingTargetHtml = declaredPageValidTargetHtml.replace('page.html#glyph', 'page.html#missing');
     assert.deepEqual(checkRenderOutputHtml(declaredPageMissingTargetHtml).diagnostics.map(d => d.code), ['explainer/unresolved-reference']);
-    assert.deepEqual(checkRenderOutputHtml(declaredPageMissingTargetHtml.replace('page.html#missing', 'other.html#missing')).diagnostics, []);
+    assert.deepEqual(checkRenderOutputHtml(declaredPageValidTargetHtml.replace('page.html#glyph', 'other.html#glyph')).diagnostics.map(d => d.code),
+      ['explainer/unresolved-reference']);
     const encodedOutput = 'page@#%20name.html';
     const encodedOutputPrep = await prepareExplainer(JSON.stringify(outDoc), { inputPath: path.join(dir, 'page.json'), output: encodedOutput });
     const htmlWithEncodedOutput = renderExplainer(encodedOutputPrep.document, { ...encodedOutputPrep, preparedBundle: encodedOutputPrep });
-    const encodedPageMissingTargetHtml = htmlWithEncodedOutput.replace('</main>',
-      '<svg viewBox="0 0 10 10"><use href="page@%23%2520name.html#missing"/></svg></main>');
+    const encodedPageValidTargetHtml = htmlWithEncodedOutput.replace('</main>',
+      '<svg viewBox="0 0 10 10"><defs><rect id="glyph"/></defs><use href="page@%23%2520name.html#glyph"/></svg></main>');
+    const encodedPageMissingTargetHtml = encodedPageValidTargetHtml.replace('page@%23%2520name.html#glyph', 'page@%23%2520name.html#missing');
     for (const file of ['<stdin>', path.join(dir, encodedOutput)]) {
+      assert.deepEqual(checkRenderOutputHtml(encodedPageValidTargetHtml, { file }).diagnostics, []);
       assert.deepEqual(checkRenderOutputHtml(encodedPageMissingTargetHtml, { file }).diagnostics.map(d => d.code), ['explainer/unresolved-reference']);
     }
-    const differentEncodedPageUseHtml = encodedPageMissingTargetHtml.replace('page@%23%2520name.html#missing', 'page@%23%20name.html#missing');
-    assert.deepEqual(checkRenderOutputHtml(differentEncodedPageUseHtml, { file: '<stdin>' }).diagnostics, []);
+    const differentEncodedPageUseHtml = encodedPageValidTargetHtml.replace('page@%23%2520name.html#glyph', 'page@%23%20name.html#glyph');
+    assert.deepEqual(checkRenderOutputHtml(differentEncodedPageUseHtml, { file: '<stdin>' }).diagnostics.map(d => d.code),
+      ['explainer/unresolved-reference']);
     const cspBlockedBaseHtml = html
       .replace('<head>', '<head><meta http-equiv="Content-Security-Policy" content="base-uri \'none\'"><base href="https://example.com/other/">')
       .replace('</main>', '<a href="#missing-local">Jump</a><svg viewBox="0 0 10 10"><use href="#missing-glyph"/></svg></main>');
