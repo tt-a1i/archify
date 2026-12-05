@@ -19,7 +19,9 @@ test('owned changes add their real gates without requiring every unrelated lane'
   assert.ok(render.generated && render.browser && render.package);
   assert.equal(render.windows, false);
   assert.equal(classifyPaths(['archify/renderers/workflow/render-workflow.mjs', 'archify.zip']).scope, 'core');
-  assert.equal(classifyPaths(['archify.zip']).scope, 'full');
+  const fullPaths = [];
+  assert.equal(classifyPaths(['README.md', 'archify.zip'], file => fullPaths.push(file)).scope, 'full');
+  assert.deepEqual(fullPaths, ['archify.zip']);
   const newBrowser = classifyPaths(['test/new-browser.test.mjs']);
   assert.equal(newBrowser.browser, true);
   assert.ok(newBrowser.changedTests.includes('test/browser-gate.test.mjs'));
@@ -33,6 +35,25 @@ test('owned changes add their real gates without requiring every unrelated lane'
   assert.equal(website.browser, false);
   assert.equal(website.package, false);
   assert.ok(classifyPaths(['docs/skill-updates/archify/stable.json']).manifest);
+});
+
+test('shared renderer semantics keep renderer ownership and all shared gates', () => {
+  const consumers = {
+    'svg-semantics': ['settled-flow', 'drilldown-navigation', 'svg-bake', 'animation'],
+    'diagram-semantics': ['explainer-validation', 'passport-explanation', 'relationship-permalink', 'reference-bundle-repairs'],
+  };
+  for (const [name, suites] of Object.entries(consumers)) {
+    const plan = classifyPaths([`archify/renderers/shared/${name}.mjs`]);
+    assert.equal(plan.scope, 'core', name);
+    assert.ok(plan.owners.includes('renderer'), name);
+    assert.deepEqual(plan.changedTests, [], name);
+    assert.ok(plan.generated && plan.browser && plan.package && plan.compatibility, name);
+    assert.equal(plan.windows, false, name);
+    assert.equal(plan.webm, name === 'svg-semantics', name);
+    assert.equal(plan.webmProfile, 'full', name);
+    const expected = suites.map(suite => `test/${suite}.test.mjs`).sort();
+    assert.deepEqual(selectAffectedTests(plan.owners, plan.changedTests, [...expected, 'test/readme-showcase.test.mjs']), expected);
+  }
 });
 
 test('site content and GEO notes keep the published install brief in sync without selecting media', () => {
@@ -61,7 +82,8 @@ test('Atlas-only changes keep CLI, overlay, browser and package checks without u
     'test/export-browser.test.mjs',
   ]), ['test/browser-gate.test.mjs', 'test/code-analysis-browser.test.mjs', 'test/code-analysis.test.mjs']);
   assert.equal(workflow.jobs.scope.outputs.browserProfile, '${{ steps.classify.outputs.browserProfile }}');
-  assert.equal(classifyPaths([...paths, 'viewer/viewer.css']).browserProfile, 'full');
+  assert.equal(classifyPaths([...paths, 'viewer/css/01-theme.css']).browserProfile, 'full');
+  assert.equal(classifyPaths([...paths, 'viewer/fonts.css']).browserProfile, 'full');
   assert.equal(classifyPaths([...paths, 'test/export-browser.test.mjs']).browserProfile, 'full');
   for (const extra of ['archify/modules/code-analysis/extract/ts/index.mjs',
     'archify/modules/code-analysis/overlay/inject.mjs', 'archify/modules/code-analysis/overlay/client/atlas3d.js']) {
@@ -93,7 +115,7 @@ test('independent browser test edits run the exact suites once with their owned 
     assert.deepEqual(selectAffectedTests(plan.owners, plan.changedTests, available), [browserGate]);
   }
 
-  for (const extra of ['archify/renderers/erd/grid.mjs', 'viewer/viewer.css', 'test/new-browser.test.mjs',
+  for (const extra of ['archify/renderers/erd/grid.mjs', 'viewer/css/01-theme.css', 'viewer/fonts.css', 'test/new-browser.test.mjs',
     'test/helpers/browser.mjs', 'test/fixtures/viewer.html', 'CONTRIBUTING.md']) {
     const plan = classifyPaths([i18n, extra]);
     assert.equal(plan.browserProfile, 'full', extra);
@@ -117,7 +139,13 @@ test('Viewer interaction changes keep artifact coverage and use Chrome for Story
   const treeOnly = classifyPaths(['viewer/tree-branches.js', template, storyGolden, 'archify.zip']);
   assert.ok(treeOnly.generated && treeOnly.browser && treeOnly.package);
   assert.equal(treeOnly.webm, false);
-  for (const extra of ['viewer/viewer.css', 'viewer/export.js', 'viewer/motion-governor.js',
+  for (const css of ['viewer/css/01-theme.css', 'viewer/fonts.css']) {
+    const plan = classifyPaths([css]);
+    assert.deepEqual(plan.owners, ['viewer'], css);
+    assert.ok(plan.generated && plan.browser && plan.webm && plan.package, css);
+    assert.equal(plan.webmProfile, 'full', css);
+  }
+  for (const extra of ['viewer/css/01-theme.css', 'viewer/fonts.css', 'viewer/export.js', 'viewer/motion-governor.js',
     'archify/renderers/workflow/render-workflow.mjs', 'archify/examples/agent-tool-call.workflow.json',
     'archify/story/story-export.js', 'test/story-browser.test.mjs', 'test/fixtures/unknown.json',
     'archify/assets/generated-unknown.js']) {
@@ -185,8 +213,10 @@ test('isolated Explainer rendering changes run its Node and Chrome cases and ret
   assert.deepEqual(selectAffectedTests(plan.owners, plan.changedTests, available),
     ['test/explainer-cli.test.mjs', 'test/explainer-input-publication.test.mjs', 'test/explainer-renderer.test.mjs']);
   assert.equal(classifyPaths([...files, 'docs/cases/explainer/first-rental.html']).website, true);
-  const sources = classifyPaths([...files, 'archify/explainer/sources.mjs']);
+  const fullPaths = [];
+  const sources = classifyPaths([...files, 'archify/explainer/sources.mjs'], file => fullPaths.push(file));
   assert.equal(sources.scope, 'full');
+  assert.ok(fullPaths.includes('archify/explainer/reader.js'));
   assert.ok(sources.windows && !sources.webm);
   for (const extra of ['archify/bin/archify.mjs',
     'archify/renderers/shared/generated-validators.mjs', 'archify/assets/template.html',
@@ -209,8 +239,10 @@ test('DeepSeek Harness documentation runs the integration docs contract without 
   }
   assert.equal(classifyPaths([...files, 'integrations/deepseek-harness/package.json']).scope, 'full');
   assert.equal(classifyPaths([...files, 'archify.zip']).scope, 'full');
-  const mixed = classifyPaths([...files, 'viewer/viewer.css']);
-  assert.ok(mixed.owners.includes('dsh-docs') && mixed.generated && mixed.browser && mixed.webm && mixed.package);
+  for (const viewerSource of ['viewer/css/01-theme.css', 'viewer/fonts.css']) {
+    const mixed = classifyPaths([...files, viewerSource]);
+    assert.ok(mixed.owners.includes('dsh-docs') && mixed.generated && mixed.browser && mixed.webm && mixed.package);
+  }
 });
 
 test('five README languages and changelog use documentation checks and preserve mixed product gates', () => {
@@ -591,11 +623,23 @@ test('local affected checks use committed and dirty paths and reject ambiguous o
   assert.equal(dirty.status, 0, dirty.stderr);
   assert.deepEqual(executed(), tests.slice().sort());
 
+  fs.writeFileSync(path.join(root, 'README.md'), 'documentation');
   fs.writeFileSync(path.join(root, 'unknown.txt'), 'unclassified input');
   const unknown = local();
   assert.equal(unknown.status, 1);
-  assert.match(unknown.stderr, /require broader verification/);
+  assert.match(unknown.stderr, /require broader verification \(1 total\):\n  - unknown\.txt\nUse /);
+  assert.match(unknown.stderr, /test:focus.*test:full/);
+  const unknownPaths = Array.from({ length: 10 }, (_, index) => `unknown-${index}.txt`);
+  for (const file of unknownPaths) fs.writeFileSync(path.join(root, file), 'unclassified input');
+  const manyUnknown = local();
+  assert.equal(manyUnknown.status, 1);
+  assert.match(manyUnknown.stderr, /require broader verification \(11 total\)/);
+  assert.deepEqual(manyUnknown.stderr.split('\n').filter(line => line.startsWith('  - ')),
+    unknownPaths.slice(0, 8).map(file => `  - ${file}`));
+  assert.match(manyUnknown.stderr, /\.\.\. and 3 more/);
+  fs.unlinkSync(path.join(root, 'README.md'));
   fs.unlinkSync(path.join(root, 'unknown.txt'));
+  for (const file of unknownPaths) fs.unlinkSync(path.join(root, file));
   fs.unlinkSync(fixture('staged'));
   const deleted = local();
   assert.equal(deleted.status, 1);

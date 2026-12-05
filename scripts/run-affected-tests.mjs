@@ -12,15 +12,21 @@ const mode = /^(architecture|workflow|sequence|dataflow|lifecycle|erd|class|tree
 // A few broad ownership families, not a source-to-test dependency graph.
 const shared = /^(geometry|spatial-grid|svg-path-(?:analysis|checker)|layout-rules|engineering-profile|legend-contract|render-|renderer-(?:diagnostic|import)|route-|authored-|spread-|text-|base-input-|v1-|brand-|semantic-legend|automatic-port-spread|edge-label-color|label-clearance|vertical-edge|node-icons|change-marks)/;
 const viewer = /^(viewer-|reader-|desktop-|semantic-|finder|focus|intent-|crossover-|animation|export-|motion-|offline-|i18n|relationship-|share-|reach-|presentation|story-)/;
+const semanticsTests = {
+  'svg-semantics': ['drilldown-navigation.test.mjs', 'settled-flow.test.mjs'],
+  'diagram-semantics': ['explainer-validation.test.mjs', 'passport-explanation.test.mjs',
+    'relationship-permalink.test.mjs', 'reference-bundle-repairs.test.mjs'],
+};
 export function selectAffectedTests(owners, changed, available) {
   if (!Array.isArray(owners) || !Array.isArray(changed)) throw new Error('CI test selection must contain arrays');
-  const allowed = new Set(['renderer', 'viewer', 'authoring', 'schema', 'pr', 'atlas', 'site', 'artifact', 'delta', 'readme', 'llms', 'changelog', 'policy', 'readme-assets', 'explainer', 'dsh-docs', 'architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle', 'erd', 'class', 'tree', 'timeline', 'waterfall']);
+  const allowed = new Set(['renderer', 'viewer', 'authoring', 'schema', 'pr', 'atlas', 'site', 'artifact', 'delta', 'readme', 'llms', 'changelog', 'policy', 'readme-assets', 'explainer', 'dsh-docs', 'architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle', 'erd', 'class', 'tree', 'timeline', 'waterfall', ...Object.keys(semanticsTests)]);
   if (owners.some(owner => !allowed.has(owner))) throw new Error('Unknown CI test owner');
   if (changed.some(name => !/^test\/[^/]+\.test\.mjs$/.test(name))) throw new Error('Invalid changed test path');
   return available.filter(file => {
     const name = path.basename(file);
     return changed.includes(file) || owners.some(owner =>
-      owner === 'renderer' ? mode.test(name) || shared.test(name)
+      semanticsTests[owner] ? semanticsTests[owner].includes(name)
+        : owner === 'renderer' ? mode.test(name) || shared.test(name)
         : owner === 'viewer' ? viewer.test(name)
           : owner === 'atlas' ? name === 'code-analysis.test.mjs'
           : owner === 'authoring' ? /^(authoring-|skill-|diagram-guide|delivery-contract|workflow-semantic-contract|ordinary-model-floor|guide|gallery|start-page)/.test(name)
@@ -38,6 +44,15 @@ export function selectAffectedTests(owners, changed, available) {
               : name.startsWith(`${owner}-`) || shared.test(name)
                 || (owner === 'architecture' && name === 'grid.test.mjs'));
   }).sort();
+}
+
+function fullScopeGuidance(paths) {
+  const limit = 8;
+  const shown = paths.slice(0, limit).map(file => `  - ${file}`).join('\n');
+  const remaining = paths.length - limit;
+  return `The following paths require broader verification (${paths.length} total):\n${shown}`
+    + (remaining > 0 ? `\n  ... and ${remaining} more` : '')
+    + '\nUse test:focus for a specific check or test:full for the complete Node suite.';
 }
 
 function localPlan(args) {
@@ -67,9 +82,10 @@ function localPlan(args) {
   const dirty = git(['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames']);
   for (const entry of dirty.split('\0').filter(Boolean)) add(entry.slice(0, 2), entry.slice(3));
   if (!paths.size) throw new Error('No changed files. Use pnpm test for the core smoke or supply --base=<ref> for a committed branch.');
-  const plan = classifyPaths([...paths]);
+  const fullPaths = [];
+  const plan = classifyPaths([...paths], file => fullPaths.push(file));
   if (plan.scope === 'full') {
-    throw new Error('The changed paths require broader verification. Use test:focus for a specific check or test:full for the complete Node suite.');
+    throw new Error(fullScopeGuidance(fullPaths));
   }
   const browserFiles = [...new Set([
     ...plan.browserTests,

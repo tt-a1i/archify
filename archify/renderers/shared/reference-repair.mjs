@@ -1,6 +1,7 @@
 import { checkRenderOutputHtml } from '../../scripts/check-render-output.mjs';
 import { cloneDiagramWithBrandMarks } from './brand-marks.mjs';
-import { renderDiagramHtml, validateCrossCollectionContracts } from './cli.mjs';
+import { renderDiagramHtml } from './cli.mjs';
+import { validateCrossCollectionContracts } from './diagram-semantics.mjs';
 import { withIsolatedDiagnosticRecording } from './diagnostics.mjs';
 import { validateEngineeringProfile } from './engineering-profiles.mjs';
 import { hasAuthoredLabelPlacement, normalizeRoutePoints, routeHonorsEndpointSides } from './geometry.mjs';

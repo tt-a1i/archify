@@ -110,6 +110,7 @@ test('cli: doctor reports a complete installation is ready', () => {
   assert.match(result.stdout, /\[ok\] Core template/);
   assert.match(result.stdout, /\[ok\] Example renderer/);
   assert.match(result.stdout, /\[ok\] Live preview runtime/);
+  assert.match(result.stdout, /\[ok\] Visual-check runtime/);
   assert.match(result.stdout, /\[ok\] Atomic output safety runtime/);
   assert.match(result.stdout, /\[ok\] Sidecar path naming runtime/);
   assert.match(result.stdout, /\[ok\] Finalize runtime/);
@@ -133,14 +134,22 @@ test('cli: doctor detects a missing Story container runtime', () => {
   assert.match(result.stderr, /Archify is not ready: 1 required file missing\./);
 });
 
-test('cli: doctor detects a missing visual-check dependency', () => {
+test('cli: doctor detects each missing visual-check runtime module exactly once', () => {
   const installedRoot = path.join(tmp, 'missing-visual-check-dependency');
   copyInstalledSkill(installedRoot);
-  fs.unlinkSync(path.join(installedRoot, 'bin/visual-check-run.mjs'));
-  const result = spawnSync(process.execPath, [path.join(installedRoot, 'bin/archify.mjs'), 'doctor'], { cwd: installedRoot, encoding: 'utf8' });
-  assert.equal(result.status, 1);
-  assert.match(result.stdout, /\[missing\] Visual-check runtime/);
-  assert.match(result.stderr, /Archify is not ready: 1 required file missing\./);
+  const bin = path.join(installedRoot, 'bin');
+  const modules = fs.readdirSync(bin, { withFileTypes: true })
+    .filter(entry => entry.isFile() && /^visual-check.*\.mjs$/.test(entry.name));
+  assert.ok(modules.length > 0);
+  for (const { name } of modules) {
+    const file = path.join(bin, name);
+    fs.renameSync(file, `${file}.saved`);
+    const result = spawnSync(process.execPath, [path.join(bin, 'archify.mjs'), 'doctor'], { cwd: installedRoot, encoding: 'utf8' });
+    assert.equal(result.status, 1, name);
+    assert.match(result.stdout, /\[missing\] Visual-check runtime/, name);
+    assert.match(result.stderr, /1 required file missing\./, name);
+    fs.renameSync(`${file}.saved`, file);
+  }
 });
 
 test('cli: doctor identifies an incomplete installation', () => {

@@ -16,7 +16,7 @@ import {
 } from '../shared/route-crossings.mjs';
 import { measuredCrossingPairs, routeSpanMeasures, compositionImbalance } from './automatic-placement-candidates.mjs';
 import { junctionBends } from './junction-placement.mjs';
-import { resolveNodeDrilldowns } from '../shared/cli.mjs';
+import { resolveNodeDrilldowns } from '../shared/svg-semantics.mjs';
 import { declaredWideReadabilityBudget, minimumReadableSourceTextPx } from '../shared/desktop-readability.mjs';
 import { paintedRouteStrokeWidth } from '../shared/route-proposal-clearance.mjs';
 import { minimumNodeTextWidth, fittedNodeFontSize } from '../shared/text-fit.mjs';
