@@ -1,0 +1,143 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+function compile(workflow) {
+  return compileWorkflow({ workflow, qualityProfile: 'showcase' });
+}
+
+const labelOwnership = {
+  schema_version: 2,
+  diagram_type: 'workflow',
+  meta: { title: 'Label ownership', output: 'label.html' },
+  lanes: [
+    { id: 'req', label: 'Requests' },
+    { id: 'svc', label: 'Services' },
+  ],
+  nodes: [
+    { id: 'client', lane: 'req', col: 0, type: 'external', label: 'Client' },
+    { id: 'gateway', lane: 'req', col: 1, type: 'backend', label: 'Gateway' },
+    { id: 'orders', lane: 'svc', col: 0, type: 'backend', label: 'Orders' },
+    { id: 'pricing', lane: 'svc', col: 1, type: 'backend', label: 'Pricing' },
+  ],
+  edges: [
+    { id: 'client-gateway', from: 'client', to: 'gateway' },
+    { id: 'gateway-orders', from: 'gateway', to: 'orders', label: 'order' },
+    { id: 'orders-pricing', from: 'orders', to: 'pricing', label: 'next' },
+  ],
+};
+
+function labelBox(label) {
+  return {
+    left: label.x - label.width / 2,
+    right: label.x + label.width / 2,
+  };
+}
+
+test('an automatic label slides along its edge until it clears an unrelated node', () => {
+  const result = compile(labelOwnership);
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  assert.deepEqual(result.receipt.diagnostics, []);
+  const edge = result.receipt.edges.find((item) => item.id === 'gateway-orders');
+  assert.deepEqual(edge.points, [[224, 145], [224, 166], [32, 166], [32, 243], [48, 243]]);
+  const client = result.receipt.nodes.find((node) => node.id === 'client');
+  const gateway = result.receipt.nodes.find((node) => node.id === 'gateway');
+  const order = result.receipt.labels.find((label) => label.label === 'order');
+  const next = result.receipt.labels.find((label) => label.label === 'next');
+  const box = labelBox(order);
+  assert.equal(order.y, 156);
+  assert.ok(box.left >= client.x + client.width, `order still overlaps Client at ${box.left}`);
+  assert.ok(box.right <= gateway.x, `order overlaps Gateway at ${box.right}`);
+  assert.deepEqual(next, { edge: 'orders-pricing', label: 'next', x: 159, y: 233, width: 30, height: 14 });
+});
+
+test('an automatic label stays put when the open spot holds a pinned label', () => {
+  const workflow = structuredClone(labelOwnership);
+  workflow.edges[0].label = 'go';
+  workflow.edges[0].labelAt = [165, 156];
+  workflow.edges[1].fromSide = 'bottom';
+  workflow.edges[1].toSide = 'left';
+  workflow.edges[1].via = [[224, 166], [32, 166], [32, 243]];
+  for (const profile of ['showcase', 'standard']) {
+    const result = compileWorkflow({ workflow: structuredClone(workflow), qualityProfile: profile });
+    assert.equal(result.ok, true, `${profile} ${JSON.stringify(result.diagnostics)}`);
+    const order = result.receipt.labels.find((label) => label.label === 'order');
+    const go = result.receipt.labels.find((label) => label.label === 'go');
+    assert.equal(order.x, 128, profile);
+    assert.equal(order.y, 156, profile);
+    assert.deepEqual([go.x, go.y], [165, 156], profile);
+    const edge = result.receipt.edges.find((item) => item.id === 'gateway-orders');
+    assert.deepEqual(edge.points, [[224, 145], [224, 166], [32, 166], [32, 243], [48, 243]], profile);
+  }
+});
+
+test('an automatic label stays put when another label occupies the open spot', () => {
+  const orderEdge = (workflow) => workflow.edges.find((edge) => edge.id === 'gateway-orders');
+  const nextEdge = (workflow) => workflow.edges.find((edge) => edge.id === 'orders-pricing');
+  for (const nextFirst of [false, true]) {
+    const workflow = structuredClone(labelOwnership);
+    const order = orderEdge(workflow);
+    const next = nextEdge(workflow);
+    order.fromSide = 'bottom';
+    order.toSide = 'left';
+    next.labelDy = -80;
+    const client = workflow.edges.find((edge) => edge.id === 'client-gateway');
+    workflow.edges = nextFirst ? [client, next, order] : [client, order, next];
+    for (const profile of ['showcase', 'standard']) {
+      const result = compileWorkflow({ workflow: structuredClone(workflow), qualityProfile: profile });
+      assert.equal(result.ok, true, `${profile} nextFirst=${nextFirst} ${JSON.stringify(result.diagnostics)}`);
+      const paintedOrder = result.receipt.labels.find((label) => label.label === 'order');
+      const paintedNext = result.receipt.labels.find((label) => label.label === 'next');
+      assert.equal(paintedOrder.x, 128, profile);
+      assert.equal(paintedOrder.y, 156, profile);
+      assert.deepEqual([paintedNext.x, paintedNext.y], [159, 153], profile);
+      const edge = result.receipt.edges.find((item) => item.id === 'gateway-orders');
+      assert.deepEqual(edge.points, [[224, 145], [224, 166], [32, 166], [32, 243], [48, 243]], profile);
+    }
+  }
+});
+
+test('an automatic label stays put when the open spot covers an authored route', () => {
+  const workflow = structuredClone(labelOwnership);
+  Object.assign(workflow.edges.find((edge) => edge.id === 'client-gateway'), {
+    fromSide: 'right',
+    toSide: 'left',
+    via: [[151, 119], [151, 154], [170, 154], [170, 119]],
+  });
+  Object.assign(workflow.edges.find((edge) => edge.id === 'gateway-orders'), {
+    fromSide: 'bottom',
+    toSide: 'left',
+    via: [[224, 166], [32, 166], [32, 243]],
+  });
+  for (const profile of ['showcase', 'standard']) {
+    const result = compileWorkflow({ workflow: structuredClone(workflow), qualityProfile: profile });
+    assert.equal(result.ok, true, `${profile} ${JSON.stringify(result.diagnostics)}`);
+    const order = result.receipt.labels.find((label) => label.label === 'order');
+    assert.deepEqual([order.x, order.y], [128, 156], profile);
+    assert.ok(order.x + order.width / 2 <= 151,
+      `${profile} order covers the authored route at ${order.x} + ${order.width / 2}`);
+  }
+});
+
+test('gallery labels that already read on their own edge stay put', () => {
+  const expected = [
+    ['docs/gallery/sources/incident-response.workflow.json', 'page', { x: 154, y: 156, width: 30 }],
+    ['docs/gallery/sources/release-delivery.workflow.json', 'merge', { x: 260, y: 156, width: 34 }],
+    ['docs/gallery/sources/release-delivery.workflow.json', 'healthy', { x: 625, y: 528, width: 43.6 }],
+    ['docs/gallery/sources/agent-tool-call.workflow.json', 'record result', { x: 748.6, y: 569, width: 72.4 }],
+  ];
+  for (const [file, text, place] of expected) {
+    const workflow = JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'));
+    const result = compile(workflow);
+    assert.equal(result.ok, true, `${text} ${JSON.stringify(result.diagnostics)}`);
+    const label = result.receipt.labels.find((item) => item.label === text);
+    assert.equal(label.x, place.x, text);
+    assert.equal(label.y, place.y, text);
+    assert.equal(label.width, place.width, text);
+  }
+});
