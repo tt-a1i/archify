@@ -40,6 +40,15 @@ export function selectAffectedTests(owners, changed, available) {
   }).sort();
 }
 
+function fullScopeGuidance(paths) {
+  const limit = 8;
+  const shown = paths.slice(0, limit).map(file => `  - ${file}`).join('\n');
+  const remaining = paths.length - limit;
+  return `The following paths require broader verification (${paths.length} total):\n${shown}`
+    + (remaining > 0 ? `\n  ... and ${remaining} more` : '')
+    + '\nUse test:focus for a specific check or test:full for the complete Node suite.';
+}
+
 function localPlan(args) {
   if (args.length > 1 || (args.length && !/^--base=.+$/.test(args[0]))) {
     throw new Error('Use pnpm run test:changed --base=<ref> to include committed changes.');
@@ -67,9 +76,10 @@ function localPlan(args) {
   const dirty = git(['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames']);
   for (const entry of dirty.split('\0').filter(Boolean)) add(entry.slice(0, 2), entry.slice(3));
   if (!paths.size) throw new Error('No changed files. Use pnpm test for the core smoke or supply --base=<ref> for a committed branch.');
-  const plan = classifyPaths([...paths]);
+  const fullPaths = [];
+  const plan = classifyPaths([...paths], file => fullPaths.push(file));
   if (plan.scope === 'full') {
-    throw new Error('The changed paths require broader verification. Use test:focus for a specific check or test:full for the complete Node suite.');
+    throw new Error(fullScopeGuidance(fullPaths));
   }
   const browserFiles = [...new Set([
     ...plan.browserTests,

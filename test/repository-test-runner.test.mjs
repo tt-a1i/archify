@@ -35,6 +35,19 @@ require('node:module').syncBuiltinESMExports();
   });
 }
 
+test('only the core smoke selection prints local scope guidance without changing stdout', (t) => {
+  const core = interceptedRun(t, ['test/core-smoke.test.mjs']);
+  assert.equal(core.status, 0, core.stderr);
+  assert.match(core.stderr, /Scope: core CLI smoke only.*test:changed.*test:full/);
+  assert.deepEqual(JSON.parse(core.stdout).args.filter(arg => !arg.startsWith('--')), [path.join('test', 'core-smoke.test.mjs')]);
+
+  for (const args of [['--list', 'test/core-smoke.test.mjs'], ['test/core-smoke.test.mjs', 'test/cli.test.mjs']]) {
+    const other = interceptedRun(t, args);
+    assert.equal(other.status, 0, other.stderr);
+    assert.doesNotMatch(other.stderr, /Scope: core CLI smoke only/);
+  }
+});
+
 test('focused runner selects exact files from an unrelated cwd and cleans isolated cache', (t) => {
   const files = ['test/repository-test-runner.test.mjs', 'test/browser-gate.test.mjs'];
   const result = interceptedRun(t, ['--require-files', files[0], path.join(repoRoot, files[1]), files[0],

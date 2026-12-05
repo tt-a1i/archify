@@ -19,7 +19,9 @@ test('owned changes add their real gates without requiring every unrelated lane'
   assert.ok(render.generated && render.browser && render.package);
   assert.equal(render.windows, false);
   assert.equal(classifyPaths(['archify/renderers/workflow/render-workflow.mjs', 'archify.zip']).scope, 'core');
-  assert.equal(classifyPaths(['archify.zip']).scope, 'full');
+  const fullPaths = [];
+  assert.equal(classifyPaths(['README.md', 'archify.zip'], file => fullPaths.push(file)).scope, 'full');
+  assert.deepEqual(fullPaths, ['archify.zip']);
   const newBrowser = classifyPaths(['test/new-browser.test.mjs']);
   assert.equal(newBrowser.browser, true);
   assert.ok(newBrowser.changedTests.includes('test/browser-gate.test.mjs'));
@@ -185,8 +187,10 @@ test('isolated Explainer rendering changes run its Node and Chrome cases and ret
   assert.deepEqual(selectAffectedTests(plan.owners, plan.changedTests, available),
     ['test/explainer-cli.test.mjs', 'test/explainer-input-publication.test.mjs', 'test/explainer-renderer.test.mjs']);
   assert.equal(classifyPaths([...files, 'docs/cases/explainer/first-rental.html']).website, true);
-  const sources = classifyPaths([...files, 'archify/explainer/sources.mjs']);
+  const fullPaths = [];
+  const sources = classifyPaths([...files, 'archify/explainer/sources.mjs'], file => fullPaths.push(file));
   assert.equal(sources.scope, 'full');
+  assert.ok(fullPaths.includes('archify/explainer/reader.js'));
   assert.ok(sources.windows && !sources.webm);
   for (const extra of ['archify/bin/archify.mjs',
     'archify/renderers/shared/generated-validators.mjs', 'archify/assets/template.html',
@@ -591,11 +595,23 @@ test('local affected checks use committed and dirty paths and reject ambiguous o
   assert.equal(dirty.status, 0, dirty.stderr);
   assert.deepEqual(executed(), tests.slice().sort());
 
+  fs.writeFileSync(path.join(root, 'README.md'), 'documentation');
   fs.writeFileSync(path.join(root, 'unknown.txt'), 'unclassified input');
   const unknown = local();
   assert.equal(unknown.status, 1);
-  assert.match(unknown.stderr, /require broader verification/);
+  assert.match(unknown.stderr, /require broader verification \(1 total\):\n  - unknown\.txt\nUse /);
+  assert.match(unknown.stderr, /test:focus.*test:full/);
+  const unknownPaths = Array.from({ length: 10 }, (_, index) => `unknown-${index}.txt`);
+  for (const file of unknownPaths) fs.writeFileSync(path.join(root, file), 'unclassified input');
+  const manyUnknown = local();
+  assert.equal(manyUnknown.status, 1);
+  assert.match(manyUnknown.stderr, /require broader verification \(11 total\)/);
+  assert.deepEqual(manyUnknown.stderr.split('\n').filter(line => line.startsWith('  - ')),
+    unknownPaths.slice(0, 8).map(file => `  - ${file}`));
+  assert.match(manyUnknown.stderr, /\.\.\. and 3 more/);
+  fs.unlinkSync(path.join(root, 'README.md'));
   fs.unlinkSync(path.join(root, 'unknown.txt'));
+  for (const file of unknownPaths) fs.unlinkSync(path.join(root, file));
   fs.unlinkSync(fixture('staged'));
   const deleted = local();
   assert.equal(deleted.status, 1);

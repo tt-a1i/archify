@@ -10,7 +10,7 @@ Anyone who needs to understand, plan, or explain something with steps, parts, re
 
 ## Product Purpose
 
-Archify turns repository evidence, a bounded system description, or a plain-language account of a plan or process into a polished, interactive map directly in an agent conversation. Success means a reader can understand the primary story quickly, inspect exact authored relationships and evidence when needed, and carry either the complete artifact or one explicitly scoped Route / Reach Share Card into review, documentation, presentation, or everyday use. Archify maps structure (parts, steps, exchanges, flows, and states); numeric charts and dashboards are outside its scope.
+Archify turns repository evidence, a bounded system description, or a plain-language account of a plan or process into a polished, interactive map directly in an agent conversation. Success means a reader can understand the primary story quickly, inspect exact authored relationships and evidence when needed, and carry either the complete artifact or one explicitly scoped Route / Reach Share Card into review, documentation, presentation, or everyday use. Archify maps structure (parts, steps, exchanges, flows, and states); standalone dashboard and business-intelligence products are outside its scope. Explainer pages may include authored numeric charts (pie, xy, quadrant, sankey, radar, and venn) as supporting evidence within a narrative answer, not as a general dashboard or BI authoring surface.
 
 ## Brand Personality
 
