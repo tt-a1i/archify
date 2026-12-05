@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { gzipSync, gunzipSync } from 'node:zlib';
 
@@ -135,7 +134,6 @@ const escapeScriptJson = value => JSON.stringify(value).replace(
 export const EXPLAINER_PACKAGED_READER_JS = `const ARCHIFY_EXPORT_CONTRACT=${escapeScriptJson({
   omitSelector: EXPLAINER_EXPORT_OMIT_SELECTOR,
 })};\n${rawReaderJs}`;
-export const EXPLAINER_PACKAGED_READER_SHA256 = createHash('sha256').update(EXPLAINER_PACKAGED_READER_JS).digest('hex');
 
 export const packPageBundle = bundle => packDependencies(swap(bundle, 'html', 'htmlGzip', html => gzipSync(html, { level: 6 }).toString('base64')));
 
