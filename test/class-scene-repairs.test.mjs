@@ -7,6 +7,21 @@ function classType(id, pos, extra = {}) {
   return { id, label: id, kind: 'class', ...(pos && { pos }), ...extra };
 }
 
+test('Class: a type flush with a decimal canvas edge is not clipped, a real overflow still is', t => {
+  // 80.4 + 240.3 is 320.7 in decimal and 320.70000000000005 in binary, so an exact comparison
+  // rejects a type that ends exactly on the canvas edge.
+  const validate = showcase(t, 'class');
+  const flush = {
+    meta: { viewBox: [320.7, 240.2], legend: { mode: 'hidden' } },
+    types: [classType('edge', [80.4, 100.2], { width: 240.3 })],
+    relationships: [],
+  };
+  assert.equal(validate(flush).ok, true);
+  const overflowing = { ...flush, types: [classType('edge', [80.4, 100.2], { width: 240.4 })] };
+  const issue = failedDiagnostic(validate(overflowing), 'class/type-outside-canvas');
+  assert.ok(issue.evidence.overflow.right > 0.09);
+});
+
 test('Class: fixed canvas growth covers clipped types with one linked repair', t => {
   const validate = showcase(t, 'class');
   const diagram = {
