@@ -225,9 +225,20 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
     return true;
   }
 
+  // Routing measures the label without labelDx/labelDy. Those offsets move
+  // only the rendered label, which final validation checks as drawn.
+  function labelRoutingEdge(edge) {
+    if (!independentAutomaticRoute(edge)
+      || (edge.labelDx === undefined && edge.labelDy === undefined)) return edge;
+    const routingEdge = { ...edge };
+    delete routingEdge.labelDx;
+    delete routingEdge.labelDy;
+    return routingEdge;
+  }
+
   function candidateLabelRect(edge, points) {
     if (!edge.label) return null;
-    const [lx, ly] = workflowEdgeLabelPoint(edge, points);
+    const [lx, ly] = workflowEdgeLabelPoint(labelRoutingEdge(edge), points);
     const width = workflowLabelWidth(edge.label, edge);
     return { x: lx - width / 2, y: ly - EDGE_LABEL_ASCENT, width, height: EDGE_LABEL_HEIGHT };
   }
@@ -568,7 +579,7 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
   const laterArrivalCache = new Map();
   function laterArrivalBlockCount(edge, points) {
     if (!independentAutomaticRoute(edge)
-      || ['labelDx', 'labelDy', 'labelSegment'].some(field => edge[field] !== undefined)) return 0;
+      || edge.labelSegment !== undefined) return 0;
     const from = nodes.get(edge.from), to = nodes.get(edge.to);
     if (from.col !== to.col || to.cy >= from.cy) return 0;
     let cached = laterArrivalCache.get(edge);
@@ -576,7 +587,7 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
       const arrivals = [];
       const eligible = workflow.edges.filter(incoming => {
         if (incoming === edge || pathCache.has(incoming) || !independentAutomaticRoute(incoming)
-          || ['labelDx', 'labelDy', 'labelSegment'].some(field => incoming[field] !== undefined)) return false;
+          || incoming.labelSegment !== undefined) return false;
         const source = nodes.get(incoming.from), target = nodes.get(incoming.to);
         return source && target && target.col === from.col && source.col !== target.col
           && target.cy > to.cy && target.cy < from.cy;

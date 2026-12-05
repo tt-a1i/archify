@@ -1160,10 +1160,13 @@ export function cleanLabelRouteClearanceProblems({
   relationCollection,
   profile,
   profileIsAuthoritative = false,
+  showcaseOnly = true,
   threshold = 4,
   routeHint = 'adjust labelAt, labelDx, labelDy, or labelSegment; otherwise adjust the other relationship route/via/channel',
 }) {
-  if (qualityProfileForGate(profile, profileIsAuthoritative) !== 'showcase') return [];
+  const activeProfile = qualityProfileForGate(profile, profileIsAuthoritative);
+  if (showcaseOnly && activeProfile !== 'showcase') return [];
+  const profileName = activeProfile || 'standard';
   const routedRelations = collectEligibleRoutedRelations({ relations, endpointIds, pathFor });
   return collectLabelRouteClearance({ labels, routedRelations, threshold }).map((hit) => {
     const describe = (relation, relationIndex) => {
@@ -1180,7 +1183,7 @@ export function cleanLabelRouteClearanceProblems({
     const supportedFixes = canReleaseLabelAt
       ? [`If the label position is optional, remove labelAt from ${relationCollection}[${hit.labelRelationIndex}] and validate again.`, hint]
       : [hint];
-    const message = `[composition/label-route-clearance] showcase ${diagramType} label "${hit.label?.label || hit.labelRelation?.label || ''}" on ${describe(hit.labelRelation, hit.labelRelationIndex)} is ${clearance}px from ${describe(hit.otherRelation, hit.otherRelationIndex)} segment ${hit.segmentIndex} [${from}] -> [${to}] (label rect ${formatRect(hit.rect)}; minimum ${threshold}px) — ${hint}.`;
+    const message = `[composition/label-route-clearance] ${profileName} ${diagramType} label "${hit.label?.label || hit.labelRelation?.label || ''}" on ${describe(hit.labelRelation, hit.labelRelationIndex)} is ${clearance}px from ${describe(hit.otherRelation, hit.otherRelationIndex)} segment ${hit.segmentIndex} [${from}] -> [${to}] (label rect ${formatRect(hit.rect)}; minimum ${threshold}px) — ${hint}.`;
     recordDiagnostic({
       code: 'composition/label-route-clearance',
       severity: 'error',
@@ -2000,9 +2003,12 @@ function clampAnchorToCanvas(anchorValue, offset, size, extent) {
  * for its neighbor would fail the same rule again when applied.
  * The strictObstacles option disallows even partial overlap, including after
  * rounding relative offsets. Other callers keep their two-pixel tolerance.
+ * `repairFits` receives one candidate edit, `{ labelAt }` or the relative
+ * `{ labelDy }` / `{ labelDx, labelDy }`, and keeps that form on its own.
+ * A rejected `labelAt` does not drop the relative replacement for the same slot.
  */
 export function measureLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKind = 'component', viewBox, obstacles, {
-  strictObstacles = false, placementFits, exactOnly = false,
+  strictObstacles = false, placementFits, exactOnly = false, repairFits,
 } = {}) {
   // Renderer canvases are origin-zero [width, height] by schema, but read a
   // 4-number [min-x, min-y, width, height] the same way the containment
@@ -2022,18 +2028,17 @@ export function measureLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKin
     const rect = { x: x + xOffset, y: y + yOffset, width: labelRect.width, height: labelRect.height };
     return blockers.every((blocker) => !rectsOverlap(rect, blocker, strictObstacles ? 0 : -2));
   };
-  const placements = [
+  const geometric = [
     { name: 'below', y: Math.round(obstacle.y + obstacle.height + 4 - yOffset) },
     { name: 'above', y: Math.round(obstacle.y - 4 - labelRect.height - yOffset) },
   ].filter(({ y }) => anchorX !== null
     && anchorFitsCanvas(y, yOffset, labelRect.height, canvasHeight)
-    && clearsObstacles(anchorX, y)
-    && (!placementFits || placementFits(anchorX, y)));
+    && clearsObstacles(anchorX, y));
   const lines = [
     `  label rect: ${formatRect(labelRect)}`,
     `  ${obstacleKind} "${obstacle.id}" rect: ${formatRect(obstacle)}`,
   ];
-  if (!placements.length) {
+  const unavailable = () => {
     // Only the vertical slots beside the named obstacle were tried, so an
     // unclaimed spot elsewhere may still exist — never assert that none does.
     lines.push(anchorX === null
@@ -2042,11 +2047,15 @@ export function measureLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKin
         ? `  Suggested fix: move the label to an open area with labelAt and revalidate, shorten the label, move the ${obstacleKind}, or enlarge meta.viewBox`
         : `  Suggested fix: no placement directly above or below "${obstacle.id}" stays clear inside the ${canvasWidth}x${canvasHeight} viewBox — move the label to an open area with labelAt, shorten the label, move the ${obstacleKind}, or enlarge meta.viewBox`);
     return { message: lines.join('\n'), placements: [] };
-  }
+  };
+  const placements = repairFits
+    ? geometric
+    : geometric.filter(({ y }) => !placementFits || placementFits(anchorX, y));
+  if (!placements.length) return unavailable();
   const authored = labelRect.relation || {};
   const authoredDx = Number.isFinite(authored.labelDx) ? authored.labelDx : 0;
   const authoredDy = Number.isFinite(authored.labelDy) ? authored.labelDy : 0;
-  const relativeHint = (y) => {
+  const relativeCandidate = (y) => {
     if (exactOnly || Array.isArray(authored.labelAt)) return null;
     // Both replacements are measured from the automatic label point that the
     // authored offsets are applied to, and against the unrounded anchor: a
@@ -2062,18 +2071,31 @@ export function measureLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKin
     if (!anchorFitsCanvas(landsAtY, yOffset, labelRect.height, canvasHeight)) return null;
     if (strictObstacles && !clearsObstacles(landsAtX, landsAtY)) return null;
     if (placementFits && !placementFits(landsAtX, landsAtY)) return null;
-    return movesX
+    const edit = movesX
+      ? { labelDx: Number(formatValue(dx)), labelDy: Number(formatValue(dy)) }
+      : { labelDy: Number(formatValue(dy)) };
+    const text = movesX
       ? `set labelDx ${formatValue(dx)} with labelDy ${formatValue(dy)}`
       : `set labelDy ${formatValue(dy)}`;
+    return { edit, text };
   };
+  const keptPlacements = [];
   const hint = placements
-    .map(({ name, y }) => {
-      const relative = relativeHint(y);
-      return `set labelAt [${anchorX}, ${y}]${relative ? ` or ${relative}` : ''} (${name})`;
+    .flatMap(({ name, y }) => {
+      const relative = relativeCandidate(y);
+      const showAbsolute = !repairFits || repairFits({ labelAt: [anchorX, y] });
+      const showRelative = relative && (!repairFits || repairFits(relative.edit));
+      if (showAbsolute) keptPlacements.push([anchorX, y]);
+      const parts = [
+        showAbsolute ? `set labelAt [${anchorX}, ${y}]` : null,
+        showRelative ? relative.text : null,
+      ].filter(Boolean);
+      return parts.length ? [`${parts.join(' or ')} (${name})`] : [];
     })
     .join('; or ');
+  if (!hint) return unavailable();
   lines.push(`  Suggested fix: ${hint}`);
-  return { message: lines.join('\n'), placements: placements.map(({ y }) => [anchorX, y]) };
+  return { message: lines.join('\n'), placements: keptPlacements };
 }
 
 export function suggestLabelObstacleFix(...args) {
