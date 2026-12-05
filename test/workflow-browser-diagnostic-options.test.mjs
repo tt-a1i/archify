@@ -35,6 +35,37 @@ function nodeResult(useDiagnosticMessageIndex, workflow = canvasWorkflow()) {
   return JSON.parse(runInFreshProcess(program, useDiagnosticMessageIndex));
 }
 
+test('ordinary Node diagnostics skip recording before reading the diagnostic', () => {
+  const entry = new URL('../archify/renderers/shared/diagnostics.mjs', import.meta.url);
+  runInFreshProcess(`
+    const { recordDiagnostic } = await import(${JSON.stringify(entry.href)});
+    recordDiagnostic({
+      get message() { throw new Error('ordinary recording read the message'); },
+    });
+  `, false);
+});
+
+test('late Node initialization ignores prior validator records in ordinary failures', () => {
+  const validator = new URL('../archify/renderers/shared/validator.mjs', import.meta.url);
+  const diagnostics = new URL('../archify/renderers/shared/diagnostics.mjs', import.meta.url);
+  const output = runInFreshProcess(`
+    const { validateSchema } = await import(${JSON.stringify(validator.href)});
+    let first;
+    try {
+      validateSchema('workflow', {});
+    } catch (error) {
+      first = error.archifyDiagnostics[0];
+    }
+    const { throwDiagnosticProblems, rendererFailure } = await import(${JSON.stringify(diagnostics.href)});
+    try {
+      throwDiagnosticProblems('later operation', [first.message]);
+    } catch (error) {
+      console.log(JSON.stringify(rendererFailure(error).diagnostics.map(entry => entry.code)));
+    }
+  `, false);
+  assert.deepEqual(JSON.parse(output), ['layout/constraint']);
+});
+
 test('legacy browser entry keeps ordinary Node diagnostics and JSON mode keeps its detail', () => {
   const result = browser.compileWorkflow({ workflow: canvasWorkflow(), qualityProfile: 'showcase' });
   assert.deepEqual(result, nodeResult(false));
@@ -108,7 +139,7 @@ test('alternating policies and documents restore diagnostic state, suppression a
           assert.deepEqual(core.recordedDiagnostics(), recorded);
         }
       }
-      for (const compile of compilers) {
+      for (const [policy, compile] of compilers.entries()) {
         const crash = canvasWorkflow();
         const error = new TypeError('diagnostic options internal probe');
         Object.defineProperty(crash.meta, 'locale', { get() { throw error; } });
@@ -118,9 +149,11 @@ test('alternating policies and documents restore diagnostic state, suppression a
         assert.equal(failed.diagnostics[0].code, 'workflow/input-contract');
         assert.deepEqual(failed.diagnostics[0].evidence, { reason: error.message });
         assert.deepEqual(core.recordedDiagnostics(), recorded);
-        assert.deepEqual(compile({ workflow: structuredClone(valid) }), expected[compilers.indexOf(compile)][2]);
+        assert.deepEqual(compile({ workflow: structuredClone(valid) }), expected[policy][2]);
         core.withDiagnosticRecordingSuppressed(() => {
-          assert.equal(compile({ workflow: canvasWorkflow() }).ok, false);
+          const result = compile({ workflow: canvasWorkflow() });
+          assert.equal(result.diagnostics[0].code, policy ? 'composition/label-canvas-containment' : 'layout/constraint');
+          assert.deepEqual(result, expected[policy][0]);
           core.recordDiagnostic({ code: 'test/suppressed', message: 'must stay suppressed' });
         });
         assert.deepEqual(core.recordedDiagnostics(), recorded);
