@@ -1867,16 +1867,20 @@ export function checkExplainerHtml(html, {
     }
     for (const e of view.elements) {
       if (e.ns === 'svg' && e.tag === 'script') continue;
-      if (e.ns === 'svg' && e.tag !== 'a' && e.tag !== 'image') {
-        const rawSvgHref = Object.hasOwn(e.attrs, 'href') ? e.attrs.href : e.attrs['xlink:href'];
-        if (!rawSvgHref) continue;
-        const cleanedSvgHref = cleanResourceUrl(rawSvgHref);
-        const frag = (cleanedSvgHref.startsWith('#') || viewDocCtx.hasExplicitDoc)
-          ? extractSameDocSvgFragment(cleanedSvgHref, viewDocCtx)
-          : null;
-        if (!frag) continue;
-        const target = decodeURIComponentSafe(frag);
-        if (!view.ids.has(target)) issue('unresolved-reference',`Unresolved anchor: ${rawSvgHref}.`,'Link to an existing panel, block or source ID.',e,'reference');
+      if (e.ns === 'svg' && e.tag !== 'a' && e.tag !== 'image' && e.tag.toLowerCase() !== 'feimage') {
+        for (const attr of ['href', 'xlink:href']) {
+          if (!Object.hasOwn(e.attrs, attr)) continue;
+          const rawSvgHref = e.attrs[attr];
+          const cleanedSvgHref = cleanResourceUrl(rawSvgHref);
+          if (!cleanedSvgHref || /^(?:javascript|vbscript):/i.test(cleanedSvgHref)) continue;
+          const frag = (cleanedSvgHref.startsWith('#') || viewDocCtx.hasExplicitDoc)
+            ? extractSameDocSvgFragment(cleanedSvgHref, viewDocCtx)
+            : null;
+          const target = frag ? decodeURIComponentSafe(frag) : null;
+          if (!target || !view.ids.has(target)) {
+            issue('unresolved-reference',`Unresolved anchor: ${rawSvgHref}.`,'Link to an existing panel, block or source ID.',e,'reference');
+          }
+        }
         continue;
       }
       const cleanedAnchorHref = cleanResourceUrl(e.attrs.href ?? '');
