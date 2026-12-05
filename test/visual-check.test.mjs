@@ -153,7 +153,7 @@ function fakeBrowser({
   };
 }
 
-function fakeChromeChild() {
+function fakeChromeChild({ answerBrowserClose = true } = {}) {
   const child = new EventEmitter();
   child.exitCode = null;
   child.signalCode = null;
@@ -167,8 +167,80 @@ function fakeChromeChild() {
     });
     return true;
   };
+  if (answerBrowserClose) {
+    child.stdio[3].on('data', (chunk) => {
+      for (const raw of String(chunk).split('\0')) {
+        if (!raw) continue;
+        let message;
+        try {
+          message = JSON.parse(raw);
+        } catch {
+          continue;
+        }
+        if (message.method === 'Browser.close') {
+          child.exitCode = 0;
+          queueMicrotask(() => {
+            child.emit('exit', 0, null);
+            child.emit('close', 0, null);
+          });
+        }
+      }
+    });
+  }
   return child;
 }
+
+test('browser close sends Browser.close before any signal', async () => {
+  const child = fakeChromeChild();
+  const events = [];
+  child.stdio[3].on('data', (chunk) => {
+    for (const raw of String(chunk).split('\0')) {
+      if (!raw) continue;
+      const message = JSON.parse(raw);
+      if (message.method === 'Browser.close') events.push('Browser.close');
+    }
+  });
+  const kill = child.kill;
+  child.kill = (signal) => {
+    events.push(signal);
+    return kill(signal);
+  };
+  const browser = new ChromeVisualBrowser('/fake/chrome', {
+    spawnImpl: () => child,
+  });
+  const attached = browser.sessionPromise.catch(() => {});
+  await browser.close();
+  await attached;
+  assert.deepEqual(events, ['Browser.close']);
+  assert.equal(child.signalCode, null);
+  assert.equal(fs.existsSync(browser.profileRoot), false);
+});
+
+test('browser close falls back to signals when Browser.close times out', async () => {
+  const child = fakeChromeChild({ answerBrowserClose: false });
+  const events = [];
+  child.stdio[3].on('data', (chunk) => {
+    for (const raw of String(chunk).split('\0')) {
+      if (!raw) continue;
+      const message = JSON.parse(raw);
+      if (message.method === 'Browser.close') events.push('Browser.close');
+    }
+  });
+  const kill = child.kill;
+  child.kill = (signal) => {
+    events.push(signal);
+    return kill(signal);
+  };
+  const browser = new ChromeVisualBrowser('/fake/chrome', {
+    spawnImpl: () => child,
+    shutdownTimeoutMs: 25,
+  });
+  const attached = browser.sessionPromise.catch(() => {});
+  await browser.close();
+  await attached;
+  assert.deepEqual(events, ['Browser.close', 'SIGTERM']);
+  assert.equal(fs.existsSync(browser.profileRoot), false);
+});
 
 test('findChrome discovers chrome.exe from a Windows PATH after default locations', () => {
   const checked = [];
