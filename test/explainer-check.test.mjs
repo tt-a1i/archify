@@ -1166,7 +1166,7 @@ test('rendered Explainer images must each match their own compact manifest entry
       `<picture><source srcset="${urls[0]} 1x,\r\n${urls[1]} 2x"><img ${firstSrc} alt="first swatch"></picture><!--${'p'.repeat(512)}-->`);
     expectImageIssues(singleLongDataUrlWithCrAndSecondCandidatePic, 'asset-content', ['first']);
     const singleLongDataUrlWithEntityAndSecondCandidatePic = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source srcset="data:image/png;base64,${'A'.repeat(260)} 1x, ${urls[1]} 2x, data:image/svg+xml,&amp; 3x"><img ${firstSrc} alt="first swatch"></picture>`);
+      `<picture><source srcset="data:image/png;base64,${'A'.repeat(260)} 1x, ${urls[1]} 2x, data:image/png&#59;base64,iVBORw0KGgo= 3x"><img ${firstSrc} alt="first swatch"></picture>`);
     expectImageIssues(singleLongDataUrlWithEntityAndSecondCandidatePic, 'asset-content', ['first']);
     const screenAndNegatedHoverRemainsReachablePic = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<picture><source media="screen and (not (hover: hover))" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);

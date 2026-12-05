@@ -1240,6 +1240,7 @@
     ].join('|')})(?:$|-))`);
     const svgTextTags = new Set(['text','tspan','textPath']);
     const svgPerShapeGeom = new Map([['x','0px'],['y','0px'],['cx','0px'],['cy','0px'],['r','0px'],['rx','auto'],['ry','auto'],['d','none']]);
+    let cachedSvgInnerProps = null;
     const inlineComputed = (source,target,srIds = null,direct = false,fromUseSymbol = false,liveSym = null) => {
       const style = csOf(source), textColor = style.getPropertyValue('color');
       const isSvg = source.namespaceURI === 'http://www.w3.org/2000/svg';
@@ -1251,10 +1252,13 @@
       const rawSrScope = srRoot?.host ? shadowScopeFor(srRoot) : null;
       const srScope = rawSrScope && (rawSrScope.counters.size || rawSrScope.palettes.size || rawSrScope.fonts.size) ? rawSrScope : null;
       let cssText = '', inlineGeomCss = '', sawWhiteSpace = false;
-      for (let index = 0; index < style.length; index++) {
-        const prop = style[index];
-        if (!direct && (prop.startsWith('animation') || prop.startsWith('transition'))) continue;
-        if (!direct && isSvgInner && !svgInnerPropRe.test(prop)) continue;
+      const propList = !direct && isSvgInner
+        ? (cachedSvgInnerProps || (cachedSvgInnerProps = Array.from({length:style.length},(_,i)=>style[i]).filter(p=>!p.startsWith('animation') && !p.startsWith('transition') && svgInnerPropRe.test(p))))
+        : null;
+      const propLen = propList ? propList.length : style.length;
+      for (let index = 0; index < propLen; index++) {
+        const prop = propList ? propList[index] : style[index];
+        if (!propList && !direct && (prop.startsWith('animation') || prop.startsWith('transition'))) continue;
         if (prop === 'white-space') sawWhiteSpace = true;
         let val = style.getPropertyValue(prop);
         if (prop === '-webkit-font-smoothing' && val === 'auto') continue;
