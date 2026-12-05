@@ -1630,13 +1630,13 @@ test('CI and tagged releases keep real Windows paths on both Nodes and detailed 
   assert.match(runner, /normalization-distinct artifacts must receive distinct evidence names/);
   assert.match(runner, /build-zip[.]sh/);
 
-  const cliSource = fs.readFileSync(path.join(repoRoot, 'archify', 'bin', 'archify.mjs'), 'utf8');
+  const stagingSource = fs.readFileSync(path.join(repoRoot, 'archify', 'bin', 'cli', 'staging.mjs'), 'utf8');
   const previewSource = fs.readFileSync(path.join(repoRoot, 'archify', 'bin', 'preview.mjs'), 'utf8');
   const visualCheckSource = fs.readFileSync(
-    path.join(repoRoot, 'archify', 'bin', 'visual-check.mjs'),
+    path.join(repoRoot, 'archify', 'bin', 'visual-check-transaction.mjs'),
     'utf8',
   );
-  assert.match(cliSource, /mkdtempSync\(path[.]toNamespacedPath\(prefix\)\)/);
+  assert.match(stagingSource, /mkdtempSync\(path[.]toNamespacedPath\(prefix\)\)/);
   assert.match(previewSource, /mkdtempSync\(path[.]toNamespacedPath\(\s*path[.]join\(physicalOutputDirectory, '[.]archify-preview-'\),\s*\)\)/);
   assert.match(visualCheckSource, /mkdtempSync\(path[.]toNamespacedPath\(\s*path[.]join\(parent[.]parentPath, '[.]archify-visual-check-'\),\s*\)\)/);
 
