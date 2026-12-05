@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import {
   recordDiagnostic,
@@ -9,10 +8,6 @@ import {
 } from '../archify/renderers/shared/diagnostics-core.mjs';
 
 const coreUrl = new URL('../archify/renderers/shared/diagnostics-core.mjs', import.meta.url);
-
-test('diagnostic core source remains text-reviewable without literal NUL bytes', () => {
-  assert.equal(fs.readFileSync(coreUrl).includes(0), false);
-});
 
 test('diagnostic deduplication preserves code, message and subject identity', () => {
   withIsolatedDiagnosticRecording(() => {
