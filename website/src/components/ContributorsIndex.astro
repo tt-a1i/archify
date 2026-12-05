@@ -2,9 +2,9 @@
 import ContributorLayout from '../layouts/ContributorLayout.astro';
 import ContributorTop from './ContributorTop.astro';
 import { contributorLinks } from '../data/contributor-links';
-import { people, repository } from '../data/contributors';
+import { author, people, repository } from '../data/contributors';
 import { canonicalOrigin } from '../data/site-urls.mjs';
-import { contributorTitle, contributorsIndexPath, padNumber, primaryDomain } from '../data/contributor-card.mjs';
+import { AUTHOR, contributorTitle, contributorsIndexPath, frontSvgBody, padNumber, primaryDomain, svgDocument } from '../data/contributor-card.mjs';
 import css from '../styles/contributor.css?raw';
 import script from '../scripts/contributors-search.js?raw';
 import { jsonScript } from '../data/site';
@@ -14,6 +14,10 @@ const zh = lang === 'zh';
 const links = contributorLinks(Astro.site, lang);
 const path = contributorsIndexPath(lang);
 const pulls = people.reduce((sum, person) => sum + person.prs, 0);
+// The maintainer's No. 0000 card leads the wall so it can be searched too; it has
+// no card page or social image, so the match preview renders its front inline.
+const authorTitle = AUTHOR.title[zh ? 1 : 0];
+const authorCard = author && svgDocument(frontSvgBody(author, { lang, avatar: `https://avatars.githubusercontent.com/${encodeURIComponent(author.login)}?s=192`, id: 'author' }), ' role="img" aria-hidden="true"');
 const copy = zh
   ? {
       title: `Archify 贡献者 — ${people.length} 位共建者的卡片`,
@@ -21,7 +25,7 @@ const copy = zh
       eyebrow: '贡献者墙', heading: '谢谢你，让 Archify 更好。',
       lead: `${people.length} 位外部贡献者合并了 ${pulls} 个 PR。点开任何一张，翻到背面，看看他们为 Archify 做了什么。`,
       note: `数据来自 ${repository} 中已合并的外部 PR，不含维护者本人和机器人账号。编号按首次合并的先后排列；称号取自改动最多的模块。`,
-      prs: (n: number) => `${n} PR`,
+      prs: (n: number) => `${n} PR`, author: '作者',
       search: '搜索贡献者', placeholder: '输入 GitHub 用户名或编号', open: '打开卡片', github: 'GitHub 主页',
       count: (n: number, total: number) => (n === total ? `共 ${total} 位贡献者` : `找到 ${n} 位`),
       none: (q: string) => `没有找到“${q}”。卡片收录已合并到 ${repository} 的外部 PR，新合并的 PR 会在下次刷新数据后出现。`,
@@ -32,7 +36,7 @@ const copy = zh
       eyebrow: 'Contributor wall', heading: 'Thank you for making Archify better.',
       lead: `${people.length} external contributors have merged ${pulls} pull requests. Open any card and flip it to see what they built.`,
       note: `Data comes from merged external pull requests to ${repository}, excluding the maintainer and bot accounts. Numbers follow each contributor's first merge; titles come from the module they changed most.`,
-      prs: (n: number) => `${n} PR${n === 1 ? '' : 's'}`,
+      prs: (n: number) => `${n} PR${n === 1 ? '' : 's'}`, author: 'Author',
       search: 'Search contributors', placeholder: 'GitHub username or card number', open: 'Open card', github: 'GitHub profile',
       count: (n: number, total: number) => (n === total ? `${total} contributors` : `${n} found`),
       none: (q: string) => `No contributor matches “${q}”. Cards cover external pull requests merged into ${repository}; new merges appear after the next data refresh.`,
@@ -76,7 +80,7 @@ const schema = {
       </section>
       <section class="cc-match" id="cc-match" hidden aria-live="polite">
         <a class="cc-match-card" id="cc-match-card" href="">
-          <span class="cc-match-frame"><img id="cc-match-image" alt="" width="1200" height="630" decoding="async" /></span>
+          <span class="cc-match-frame"><img id="cc-match-image" alt="" width="1200" height="630" decoding="async" />{authorCard && <span class="cc-match-svg" id="cc-match-svg" hidden set:html={authorCard} />}</span>
         </a>
         <div class="cc-match-info">
           <span class="cc-match-no" id="cc-match-no"></span>
@@ -91,6 +95,15 @@ const schema = {
       </section>
       <p class="cc-empty" id="cc-empty" hidden></p>
       <ul class="cc-grid">
+        {author && (
+          <li class="cc-tile is-author" style={`--accent:${AUTHOR.color}`} data-login={author.login} data-no="0" data-slug={author.slug} data-title={authorTitle} data-prs={copy.prs(author.prs)} data-author>
+            <a href={`https://github.com/${encodeURIComponent(author.login)}`} target="_blank" rel="noopener noreferrer">
+              <img src={`https://avatars.githubusercontent.com/${encodeURIComponent(author.login)}?s=80`} alt="" width="40" height="40" loading="lazy" decoding="async" />
+              <span><b>{author.login}</b><i>{authorTitle} · {copy.author}</i></span>
+              <em>No. 0000<br />{copy.prs(author.prs)}</em>
+            </a>
+          </li>
+        )}
         {people.map(person => (
           <li class="cc-tile" style={`--accent:${primaryDomain(person).color}`} data-login={person.login} data-no={person.no} data-slug={person.slug} data-title={contributorTitle(person, lang)} data-prs={copy.prs(person.prs)}>
             <a href={links.card(person.slug)}>
@@ -105,7 +118,7 @@ const schema = {
     </main>
   </div>
   <script is:inline id="cc-search-config" type="application/json" set:html={jsonScript({
-    total: people.length,
+    total: people.length + (author ? 1 : 0),
     count: { one: copy.count(1, people.length), all: copy.count(people.length, people.length), many: copy.count(2, people.length).replace('2', '{n}') },
     none: copy.none('{q}'),
   })}></script>

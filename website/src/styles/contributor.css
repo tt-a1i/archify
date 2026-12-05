@@ -157,6 +157,9 @@ a { color: inherit; }
 }
 .cc-match-card:hover .cc-match-frame, .cc-match-card:focus-visible .cc-match-frame { transform: translateY(-4px); }
 .cc-match-frame img { position: absolute; left: -18.72%; top: -7.19%; width: 137.44%; max-width: none; height: auto; background: var(--mask); }
+.cc-match-svg svg { display: block; width: 100%; height: 100%; }
+.cc-tile.is-author a { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: linear-gradient(120deg, color-mix(in srgb, var(--accent) 14%, transparent), rgba(11, 18, 34, .7) 60%); }
+.cc-tile.is-author em { color: var(--accent); }
 .cc-match-info { display: grid; gap: 10px; align-content: center; min-width: 0; }
 .cc-match-no { font: 700 11px/1 var(--mono); letter-spacing: .16em; color: var(--accent); }
 .cc-match-info h2 { margin: 4px 0 0; font: 600 clamp(28px, 4vw, 44px)/1.05 'Space Grotesk', var(--sans); letter-spacing: -.03em; overflow-wrap: anywhere; }
