@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
-import { labelPoint } from '../archify/renderers/shared/geometry.mjs';
+import { labelPoint, segmentIntersectsRect } from '../archify/renderers/shared/geometry.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fixture = path.join(root, 'test/fixtures/workflow-first-draft/automatic-fanout.workflow.json');
@@ -16,6 +16,18 @@ const length = points => points.slice(1).reduce((sum, point, index) => (
   sum + Math.hypot(point[0] - points[index][0], point[1] - points[index][1])
 ), 0);
 const edgeById = (result, id) => result.receipt.edges.find(edge => edge.id === id);
+
+function assertStraightBranch(points, nodes) {
+  assert.equal(points.length, 2, JSON.stringify(points));
+  const [[x1, y1], [x2, y2]] = points;
+  const source = nodes.find(node => node.id === 'begin');
+  const target = nodes.find(node => node.id === 'messages');
+  assert.equal(x1, x2);
+  assert.equal(y1, source.y + source.height);
+  assert.equal(y2, target.y);
+  assert.ok(y1 < y2);
+  for (const node of [source, target]) assert.ok(x1 > node.x && x1 < node.x + node.width);
+}
 
 function assertShortFanOut(result) {
   assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
@@ -31,9 +43,11 @@ function assertShortFanOut(result) {
   assert.ok(branch.points.length - 2 <= 4);
 }
 
-test('a facing but non-straight automatic branch keeps short collision-free routes in both profiles', () => {
+test('the automatic cross-lane branch shares one vertical port position in both profiles', () => {
   for (const qualityProfile of ['standard', 'showcase']) {
-    assertShortFanOut(compileWorkflow({ workflow: load(), qualityProfile }));
+    const result = compileWorkflow({ workflow: load(), qualityProfile });
+    assertShortFanOut(result);
+    assertStraightBranch(edgeById(result, 'begin-messages').points, result.receipt.nodes);
   }
 });
 
@@ -53,13 +67,16 @@ test('public validation and rendered SVG preserve the mixed fan-out without a la
   const rendered = run(['render', 'workflow', fixture, output, '--quality', 'showcase']);
   assert.equal(rendered.status, 0, rendered.stdout + rendered.stderr);
   const html = fs.readFileSync(output, 'utf8');
+  const nodes = [...html.matchAll(/<g\b[^>]*data-node-id="(begin|messages)"[^>]*>[^]*?<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/g)]
+    .map(([, id, x, y, width, height]) => ({ id, x: +x, y: +y, width: +width, height: +height }));
   for (const id of ['begin-llm', 'begin-messages']) {
     const tag = [...html.matchAll(/<path\b[^>]*>/g)].map(match => match[0])
       .find(value => value.includes(`data-edge-id="${id}"`));
     assert.ok(tag, id);
     const points = tag.match(/data-composition-points="([^"]+)"/)[1]
       .split(';').map(pair => pair.split(',').map(Number));
-    assert.ok(length(points) <= (id === 'begin-llm' ? 200 : 650), id);
+    if (id === 'begin-messages') assertStraightBranch(points, nodes);
+    assert.ok(length(points) <= (id === 'begin-messages' ? 650 : 200), id);
   }
 });
 
@@ -73,15 +90,68 @@ test('an already valid same-style fan-out keeps short routes rather than moving 
 test('straight reservation preserves input content and deterministic node geometry', () => {
   const workflow = load();
   const before = JSON.stringify(workflow);
-  const first = compileWorkflow({ workflow, qualityProfile: 'showcase' });
   const reordered = structuredClone(workflow);
   reordered.nodes.reverse();
   reordered.edges.reverse();
-  const second = compileWorkflow({ workflow: reordered, qualityProfile: 'showcase' });
+  for (const qualityProfile of ['standard', 'showcase']) {
+    const first = compileWorkflow({ workflow, qualityProfile });
+    const second = compileWorkflow({ workflow: reordered, qualityProfile });
+    assert.deepEqual(second, first);
+    assert.equal(first.receipt.nodes.length, workflow.nodes.length);
+    assert.equal(first.receipt.edges.length, workflow.edges.length);
+  }
   assert.equal(JSON.stringify(workflow), before);
-  assert.deepEqual(second, first);
-  assert.equal(first.receipt.nodes.length, workflow.nodes.length);
-  assert.equal(first.receipt.edges.length, workflow.edges.length);
+});
+
+test('a central blocker keeps the cross-lane branch on a clear detour', () => {
+  const workflow = load();
+  workflow.nodes.push({ id: 'blocker', lane: 'tools', col: 1, type: 'backend', label: 'Blocker' });
+  for (const qualityProfile of ['standard', 'showcase']) {
+    const baseline = compileWorkflow({ workflow: load(), qualityProfile });
+    const straightBranch = edgeById(baseline, 'begin-messages').points;
+    const result = compileWorkflow({ workflow, qualityProfile });
+    assertShortFanOut(result);
+    const blocker = result.receipt.nodes.find(node => node.id === 'blocker');
+    assert.ok(segmentIntersectsRect({ start: straightBranch[0], end: straightBranch[1] }, blocker));
+    const { points } = edgeById(result, 'begin-messages');
+    assert.ok(points.length > 2);
+    assert.ok(points.slice(1).every((end, index) => !segmentIntersectsRect({ start: points[index], end }, blocker)));
+  }
+});
+
+test('authored endpoint sides keep their ports without the straight shortcut', () => {
+  const workflow = load();
+  Object.assign(workflow.edges[0], { fromSide: 'bottom', toSide: 'top' });
+  for (const qualityProfile of ['standard', 'showcase']) {
+    const result = compileWorkflow({ workflow, qualityProfile });
+    assertShortFanOut(result);
+    const { points } = edgeById(result, 'begin-messages');
+    const source = result.receipt.nodes.find(node => node.id === 'begin');
+    const target = result.receipt.nodes.find(node => node.id === 'messages');
+    assert.ok(points.length > 2);
+    assert.equal(points[0][1], source.y + source.height);
+    assert.equal(points[0][0], points[1][0]);
+    assert.ok(points[0][1] < points[1][1]);
+    assert.equal(points.at(-1)[1], target.y);
+    assert.equal(points.at(-1)[0], points.at(-2)[0]);
+    assert.ok(points.at(-2)[1] < points.at(-1)[1]);
+  }
+});
+
+test('labelDx zero alone keeps the authored anchor and skips shared-port alignment', () => {
+  const workflow = load();
+  workflow.edges[0].labelDx = 0;
+  for (const qualityProfile of ['standard', 'showcase']) {
+    const result = compileWorkflow({ workflow, qualityProfile });
+    assertShortFanOut(result);
+    const { points } = edgeById(result, 'begin-messages');
+    assert.ok(points.length > 2);
+    const label = result.receipt.labels.find(entry => entry.edge === 'begin-messages');
+    const [start, end] = points.slice(1).map((end, index) => [points[index], end])
+      .sort((a, b) => length(b) - length(a))[0];
+    assert.equal(start[0], end[0]);
+    assert.deepEqual([label.x, label.y], [start[0], (start[1] + end[1]) / 2]);
+  }
 });
 
 test('explicit canvas, node dimensions, endpoint sides and absolute waypoints stay authoritative', () => {

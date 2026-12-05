@@ -225,6 +225,20 @@ export function registerLocale(locale, translations = undefined) {
   return report;
 }
 
+export function withScopedLocale(locale, fn) {
+  const key = documentKey(locale);
+  const hadPrevious = Boolean(locale) && DOCUMENT_CATALOGS.has(key);
+  const previous = hadPrevious ? DOCUMENT_CATALOGS.get(key) : undefined;
+  try {
+    return fn();
+  } finally {
+    if (locale) {
+      if (hadPrevious) DOCUMENT_CATALOGS.set(key, previous);
+      else DOCUMENT_CATALOGS.delete(key);
+    }
+  }
+}
+
 // Agent-facing warnings for one document's meta.locale/meta.translations.
 // Pure, so the renderer and the CLI receipts (validate/deliver/finalize)
 // report the same diagnostics from the same input.

@@ -132,12 +132,12 @@ const dayAfter = date => new Date(Date.parse(date) + 86400000).toISOString().sli
 
 const git = (...args) => execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 
-function collectPulls() {
+export function collectPulls() {
   const raw = JSON.parse(execFileSync('gh', ['pr', 'list', '--repo', REPOSITORY, '--state', 'merged', '--limit', '5000', '--json', 'author,number,title,mergedAt,mergeCommit'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }));
   const tags = git('tag', '--list', 'v*', '--sort=v:refname').split('\n').filter(tag => /^v\d+\.\d+\.\d+$/.test(tag));
   const all = raw.map(pull => pull.mergedAt);
-  const external = raw.filter(pull => pull.author && pull.author.login !== OWNER && !pull.author.is_bot && !pull.author.login.endsWith('[bot]'));
-  const pulls = external.map(pull => {
+  const human = raw.filter(pull => pull.author && !pull.author.is_bot && !pull.author.login.endsWith('[bot]'));
+  const record = pull => {
     const sha = pull.mergeCommit?.oid;
     let files = [];
     let release = null;
@@ -151,10 +151,22 @@ function collectPulls() {
       }
     }
     return { id: pull.author.id, login: pull.author.login, number: pull.number, title: pull.title.trim(), mergedAt: pull.mergedAt, release, domain: pullRequestDomain(files) };
-  });
+  };
+  const pulls = human.filter(pull => pull.author.login !== OWNER).map(record);
+  const authorPulls = human.filter(pull => pull.author.login === OWNER).map(record);
   const timeline = { start: all.reduce((a, b) => (a < b ? a : b)).slice(0, 10), end: all.reduce((a, b) => (a > b ? a : b)).slice(0, 10) };
   const tagDates = tags.filter(tag => tag.endsWith('.0')).map(tag => ({ tag, date: git('log', '-1', '--format=%cs', tag).trim() }));
-  return { pulls, timeline, eras: releaseEras(tagDates, timeline.end) };
+  const project = { since: tags[0] || 'next', releases: tags.length, firstCommit: git('log', '--reverse', '--format=%cs').split('\n')[0] };
+  return { pulls, authorPulls, project, timeline, eras: releaseEras(tagDates, timeline.end) };
+}
+
+// Pure: the maintainer's card, shown on the homepage. Built from the same PR
+// classification but always numbered 0000 and kept out of the contributor
+// wall; release facts describe the whole project, which predates PR merges.
+export function buildAuthor(pulls, project) {
+  const [author] = buildContributors(pulls);
+  if (!author) return null;
+  return { ...author, no: 0, slug: author.login.toLowerCase(), since: project.since, releases: project.releases, firstMerged: project.firstCommit, list: [] };
 }
 
 export function readContributors() {
@@ -239,9 +251,10 @@ async function renderImages(people) {
 
 async function main() {
   const previous = fs.existsSync(DATA_FILE) ? readContributors().people : [];
-  const { pulls, timeline, eras } = collectPulls();
+  const { pulls, authorPulls, project, timeline, eras } = collectPulls();
   const people = buildContributors(pulls, previous);
-  fs.writeFileSync(DATA_FILE, `${JSON.stringify({ repository: REPOSITORY, timeline, eras, people }, null, 2)}\n`);
+  const author = buildAuthor(authorPulls, project);
+  fs.writeFileSync(DATA_FILE, `${JSON.stringify({ repository: REPOSITORY, timeline, eras, ...(author ? { author } : {}), people }, null, 2)}\n`);
   console.log(`Wrote ${people.length} contributors from ${pulls.length} merged pull requests to ${path.relative(repoRoot, DATA_FILE)}`);
   if (process.argv.includes('--images')) {
     await renderImages(people);

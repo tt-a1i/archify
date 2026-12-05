@@ -16,14 +16,17 @@ export const DOMAINS = {
   cli: { color: '#60A5FA', en: 'CLI & Core', zh: 'CLI', title: ['CLI Mechanic', 'CLI 机械师'] },
 };
 
+// The maintainer's card (No. 0000) carries the brand accent and its own title.
+export const AUTHOR = { color: '#FF6A2B', title: ['Creator', '创作者'] };
+
 export const CARD_COPY = {
   en: {
-    contributor: 'CONTRIBUTOR', no: 'NO.', since: 'SINCE', prs: 'MERGED PRS', releases: 'RELEASES', first: 'FIRST MERGE',
+    contributor: 'CONTRIBUTOR', author: 'AUTHOR', firstCommit: 'FIRST COMMIT', no: 'NO.', since: 'SINCE', prs: 'MERGED PRS', releases: 'RELEASES', first: 'FIRST MERGE',
     timeline: 'MERGE TIMELINE', latest: 'LATEST MERGES', merges: (n, r) => `${n} ${n === 1 ? 'MERGE' : 'MERGES'} · ${r} ${r === 1 ? 'RELEASE' : 'RELEASES'}`,
     more: (n) => `+${n} more`,
   },
   zh: {
-    contributor: '贡献者', no: '编号', since: '始于', prs: '合并 PR', releases: '版本', first: '首次合并',
+    contributor: '贡献者', author: '作者', firstCommit: '首次提交', no: '编号', since: '始于', prs: '合并 PR', releases: '版本', first: '首次合并',
     timeline: '合并时间线', latest: '最近合并', merges: (n, r) => `${n} 次合并 · ${r} 个版本`,
     more: (n) => `还有 ${n} 项`,
   },
@@ -127,14 +130,16 @@ export function frontSvgBody(person, { lang = 'en', avatar = '', animate = false
   const zh = lang === 'zh';
   const copy = CARD_COPY[lang];
   const domains = sortedDomains(person);
-  const primary = DOMAINS[domains[0][0]];
+  const isAuthor = person.no === 0;
+  const primary = isAuthor ? AUTHOR : DOMAINS[domains[0][0]];
   const accent = primary.color;
   const [titleMain, titleAlt] = zh ? [primary.title[1], primary.title[0]] : [primary.title[0].toUpperCase(), primary.title[1]];
   const anim = (cls, delay) => (animate ? ` class="${cls}" style="animation-delay:${delay}ms"` : '');
 
   // hero number: leading zeros recede, significant digits carry the foil
   const padded = padNumber(person.no);
-  const lead = padded.match(/^0*/)[0].slice(0, 3);
+  // The author's 0000 is foil throughout: there are no leading zeros to recede.
+  const lead = isAuthor ? '' : padded.match(/^0*/)[0].slice(0, 3);
   const digits = padded.slice(lead.length);
   const login = person.login.toUpperCase();
   const loginSize = fitSize(login, 'grotesk', 42, 22, 372);
@@ -194,7 +199,7 @@ export function frontSvgBody(person, { lang = 'en', avatar = '', animate = false
 
   const label = (x, text) => caps(x, 446, text, zh, { size: zh ? 11 : 10, fill: '#64748B' });
   const value = (x, text) => `<text x="${x}" y="476" font-family="${MONO}" font-size="19" fill="#F1F5F9">${escapeXml(text)}</text>`;
-  const cells = [[copy.since, person.since], [copy.prs, String(person.prs)], [copy.releases, String(person.releases)], [copy.first, person.firstMerged]];
+  const cells = [[copy.since, person.since], [copy.prs, String(person.prs)], [copy.releases, String(person.releases)], [isAuthor ? copy.firstCommit : copy.first, person.firstMerged]];
   const cellW = 190;
   const strip = cells.map(([key, val], i) => {
     const x = 48 + i * cellW;
@@ -210,7 +215,7 @@ export function frontSvgBody(person, { lang = 'en', avatar = '', animate = false
 </linearGradient>
 </defs>
 ${mark(48, 46, 0.075)}<text x="85" y="66" font-family="${GROTESK}" font-size="22" font-weight="600" fill="#fff">archify</text>
-${caps(808, 64, copy.contributor, zh, { anchor: 'end', fill: '#94A3B8', size: zh ? 12 : 11 })}
+${caps(808, 64, isAuthor ? copy.author : copy.contributor, zh, { anchor: 'end', fill: '#94A3B8', size: zh ? 12 : 11 })}
 ${caps(50, 132, copy.no, zh, { fill: '#64748B', size: zh ? 12 : 11 })}
 <text x="44" y="226" font-family="${MONO}" font-size="88" font-weight="500" letter-spacing="2"><tspan fill="#1E2A40">${lead}</tspan><tspan fill="url(#${id}foil)">${digits}</tspan></text>
 <text x="48" y="290" font-family="${GROTESK}" font-size="${loginSize}" font-weight="600" letter-spacing=".5" fill="#fff">${escapeXml(loginText)}</text>
@@ -358,6 +363,13 @@ export function validateContributors(data) {
       if (!DOMAINS[item.domain]) failures.push(`${where}: unknown domain "${item.domain}" on #${item.number}`);
       if (!Number.isInteger(item.number) || typeof item.title !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(item.date)) failures.push(`${where}: malformed PR entry`);
     }
+  }
+  // The maintainer's card (homepage only): always No. 0000, counts without a PR list.
+  if (data.author != null) {
+    const author = data.author;
+    if (author.no !== 0 || typeof author.slug !== 'string' || !SLUG_PATTERN.test(author.slug) || typeof author.login !== 'string') failures.push('contributors: author must be No. 0000 with a valid slug');
+    if (!Number.isInteger(author.prs) || author.prs < 1 || Object.values(author.domains || {}).reduce((sum, count) => sum + count, 0) !== author.prs) failures.push('contributors: author domain counts do not add up');
+    if (Object.keys(author.domains || {}).some(key => !DOMAINS[key])) failures.push('contributors: author has an unknown domain');
   }
   if (failures.length) throw new Error(failures.join('\n'));
   return data;
