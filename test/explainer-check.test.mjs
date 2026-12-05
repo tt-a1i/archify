@@ -1177,6 +1177,17 @@ test('rendered Explainer images must each match their own compact manifest entry
     const spacedWhiteSpaceNormalClosedHostPasses = html.replace('</head>', '<style>div { white-space: normal; display: block; }</style></head>')
       .replace('</main>', '<div style="white-space: normal"><template shadowrootmode="closed">\n  <slot></slot>\n</template>Text</div></main>');
     assert.deepEqual(checkExplainerHtml(spacedWhiteSpaceNormalClosedHostPasses).diagnostics, []);
+    const closedHostWithRule = (selector, declaration) => spacedWhiteSpaceNormalClosedHostPasses
+      .replace('<div style="white-space: normal">', '<div class="term" style="white-space: normal">')
+      .replace('</head>', `<style>${selector}{${declaration}}</style></head>`);
+    for (const [selector, declaration, codes] of [
+      ['li:not(.skip, .term), div:where(p, .other)', 'white-space:pre!important', []],
+      ['#other:has(.term)::before, .other:nth-last-child(2 of .term, div)::after', 'content:"x"', []],
+      ['div:is(.other, :where(p, .term-lit))::after', 'content:"x"', ['explainer/closed-shadow']],
+    ]) {
+      const result = checkExplainerHtml(closedHostWithRule(selector, declaration));
+      assert.deepEqual(result.diagnostics.map(d => d.code), codes, selector);
+    }
     const retainedUseTargetOmitsInteractiveChildren = html.replace('</main>',
       `<div><template shadowrootmode="open"><span>sr</span></template></div><svg viewBox="0 0 10 10"><defs><symbol id="ret-sym"><rect width="2" height="2"/><g class="interactive">${'<rect width="1" height="1"/>'.repeat(120)}</g></symbol></defs>${'<use href="#ret-sym"/>'.repeat(501)}</svg></main>`);
     assert.deepEqual(checkExplainerHtml(retainedUseTargetOmitsInteractiveChildren).diagnostics, []);
@@ -1432,11 +1443,11 @@ test('rendered Explainer images must each match their own compact manifest entry
       .replace(`<img ${firstSrc} alt="first swatch">`, `<div><template shadowrootmode="open"><img ${firstSrc} alt="first swatch"></template></div>`);
     expectImageIssues(cspTrustedTypesHtml, 'asset-content', ['first']);
     const defaultStylePragmaAnimHtml = html
-      .replace('</head>', '<style title="StaticSet">body{margin:0}</style><style title="AnimSet">@keyframes p{from{opacity:1}to{opacity:.9}}main{animation:p 1s infinite}</style><meta http-equiv="default-style" content="AnimSet"></head>')
+      .replace('</head>', '<meta http-equiv="default-style" content="StaticSet"><style title="StaticSet">body{margin:0}</style><style title="AnimSet">@keyframes p{from{opacity:1}to{opacity:.9}}main{animation:p 1s infinite}</style><meta http-equiv="default-style" content="AnimSet"></head>')
       .replace('</main>', `<svg viewBox="0 0 10 10"><defs><g id="ds-g100">${'<rect width="1" height="1"/>'.repeat(100)}</g></defs>${'<use href="#ds-g100"/>'.repeat(501)}</svg></main>`);
     assert.deepEqual(checkExplainerHtml(defaultStylePragmaAnimHtml).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
     const uncertainLinkTitleAnimHtml = html
-      .replace('</head>', '<link rel="stylesheet" title="RemoteSet" href="https://example.com/theme.css"><style title="AnimSet">@keyframes p{from{opacity:1}to{opacity:.9}}main{animation:p 1s infinite}</style></head>')
+      .replace('</head>', '<link rel="stylesheet" title="StaticSet" href="data:text/css,body%7Bmargin%3A0%7D"><style title="AnimSet">@keyframes p{from{opacity:1}to{opacity:.9}}main{animation:p 1s infinite}</style></head>')
       .replace('</main>', `<svg viewBox="0 0 10 10"><defs><g id="ul-g100">${'<rect width="1" height="1"/>'.repeat(100)}</g></defs>${'<use href="#ul-g100"/>'.repeat(501)}</svg></main>`);
     assert.deepEqual(checkExplainerHtml(uncertainLinkTitleAnimHtml).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
     const sameDocRelUseHtml = html.replace('</main>',

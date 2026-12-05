@@ -3179,10 +3179,19 @@ const PRE_LIKE_TAGS = new Set(['pre', 'code', 'textarea', 'xmp', 'listing', 'pla
 // reader interaction or browser state; negating an uncertain match stays uncertain.
 const SEL_NO = 0, SEL_MAYBE = 1, SEL_YES = 2;
 
-function animationSelectorParts(source) {
+function* splitCssSelectorList(source) {
+  let start = 0;
+  for (const end of cssTopLevelDelimiters(source, ',')) {
+    yield source.slice(start, end);
+    start = end + 1;
+  }
+  yield source.slice(start);
+}
+
+function selectorParts(source) {
   const alternatives = [];
   let parts = [], relation = ' ', start = 0;
-  for (const end of cssAnimationDelimiters(source, ',>+~ \t\r\n\f')) {
+  for (const end of cssTopLevelDelimiters(source, ',>+~ \t\r\n\f')) {
     if (end > start) {
       parts.push({ relation, compound: source.slice(start, end) });
       relation = ' ';
@@ -3197,11 +3206,37 @@ function animationSelectorParts(source) {
   return alternatives.every(p => p.length) ? alternatives : null;
 }
 
+// An unrecognized token leaves the selector uncertain in both static checks.
+function* compoundSelectorTokens(compound) {
+  const token = /([.#]|::?)?((?:[-\w\u0080-\uFFFF]|\\(?:[0-9a-f]{1,6}[ \t\r\n\f]?|.))+)|(\[(?:\\.|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\]"'\\])*\])|([*&])/giy;
+  while (token.lastIndex < compound.length) {
+    const m = token.exec(compound);
+    if (!m || compound[token.lastIndex] === '|') { yield null; return; }
+    const [, prefix, rawName, attribute, special] = m;
+    let argument = null;
+    if (prefix?.startsWith(':') && compound[token.lastIndex] === '(') {
+      const start = ++token.lastIndex;
+      const delimiters = /\\.|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[()]/g;
+      delimiters.lastIndex = start;
+      let level = 1, end;
+      while (level && (end = delimiters.exec(compound))) {
+        if (end[0] === '(') level++;
+        else if (end[0] === ')') level--;
+      }
+      if (level) { yield null; return; }
+      token.lastIndex = delimiters.lastIndex;
+      argument = compound.slice(start, end.index);
+    }
+    yield { prefix, name: rawName && unescapeCssSimple(rawName), attribute, special, argument };
+  }
+}
+
 // reader.js changes these on the live page before pageImage samples animations.
-function readerAnimationState({ tag, attrs }, hasClass, parent) {
+function readerSelectorState({ tag, attrs }, hasClass, parent) {
   const classes = [], attributes = [];
   if (!parent && tag === 'html') { classes.push('js'); attributes.push('data-theme', 'data-style'); }
   if (tag === 'body') classes.push('dialog-open');
+  if (attrs.id === 'toast') classes.push('visible');
   if (hasClass('board')) classes.push('measuring', 'measured');
   if (hasClass('guided')) { classes.push('beside'); attributes.push('style'); }
   if (hasClass('panel')) attributes.push('style');
@@ -3274,7 +3309,7 @@ function createAnimationTargetMatcher(view, omitPred) {
     const index = entries.length;
     const classes = new Set((element.attrs.class || '').split(RUN_CSS_WS_RE).map(fold));
     const hasClass = name => classes.has(fold(name));
-    const state = readerAnimationState(element, hasClass, entries[parent]);
+    const state = readerSelectorState(element, hasClass, entries[parent]);
     const prev = lastChild.get(parent) ?? -1;
     entries.push({ element, parent, prev, exported, synthetic, classes, state });
     lastChild.set(parent, index);
@@ -3344,7 +3379,7 @@ function createAnimationTargetMatcher(view, omitPred) {
   }
   function selectorList(source, nesting, relative, depth) {
     if (depth > 32) return vector(SEL_MAYBE);
-    const alternatives = animationSelectorParts(source);
+    const alternatives = selectorParts(source);
     if (!alternatives) return vector(SEL_MAYBE);
     const result = vector(SEL_NO);
     for (const parts of alternatives) {
@@ -3365,12 +3400,9 @@ function createAnimationTargetMatcher(view, omitPred) {
   }
   function compoundMatch(compound, nesting, depth) {
     const result = vector(SEL_YES);
-    const token = /([.#]|::?)?((?:[-\w\u0080-\uFFFF]|\\(?:[0-9a-f]{1,6}[ \t\r\n\f]?|.))+)|(\[(?:\\.|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\]"'\\])*\])|([*&])/giy;
-    while (token.lastIndex < compound.length) {
-      const m = token.exec(compound);
-      if (!m) return vector(SEL_MAYBE);
-      const [, prefix, rawName, attribute, special] = m;
-      const name = rawName && unescapeCssSimple(rawName);
+    for (const token of compoundSelectorTokens(compound)) {
+      if (!token) return vector(SEL_MAYBE);
+      const { prefix, name, attribute, special, argument } = token;
       let test;
       if (special === '*') continue;
       if (special === '&') { combine(result, nesting ?? vector(SEL_MAYBE), Math.min); continue; }
@@ -3380,20 +3412,10 @@ function createAnimationTargetMatcher(view, omitPred) {
         test = e => e.state.classes.some(c => fold(c) === key) ? SEL_MAYBE : e.classes.has(key) ? SEL_YES : SEL_NO;
       } else if (prefix === '#') test = e => fold(e.element.attrs.id ?? '') === fold(name) ? SEL_YES : SEL_NO;
       else if (!prefix) test = e => (e.element.ns === 'html' ? toAsciiLower(name) : name) === e.element.tag ? SEL_YES : SEL_NO;
-      else if (compound[token.lastIndex] === '(') {
-        const start = ++token.lastIndex;
-        const delimiters = /\\.|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[()]/g;
-        delimiters.lastIndex = start;
-        let level = 1, end;
-        while (level && (end = delimiters.exec(compound))) {
-          if (end[0] === '(') level++;
-          else if (end[0] === ')') level--;
-        }
-        if (level) return vector(SEL_MAYBE);
-        token.lastIndex = delimiters.lastIndex;
+      else if (argument !== null) {
         const pseudo = toAsciiLower(name);
         if (prefix === ':' && ['is', 'where', 'not', 'has', '-webkit-any'].includes(pseudo)) {
-          const inner = selectorList(compound.slice(start, end.index), nesting, pseudo === 'has', depth + 1);
+          const inner = selectorList(argument, nesting, pseudo === 'has', depth + 1);
           if (pseudo === 'not') for (let i = 0; i < inner.length; i++) inner[i] = SEL_YES - inner[i];
           combine(result, inner, Math.min);
           continue;
@@ -3412,53 +3434,44 @@ function createAnimationTargetMatcher(view, omitPred) {
   };
 }
 
-function selectorCouldMatchHost(sel, hostElement) {
-  if (!sel) return false;
-  if (sel.includes('\\') || /:(?:is|where|not|has|nth-child|nth-last-child|host|slotted|matches|-webkit-any|-moz-any)\(/i.test(sel)) return true;
-  let clean = '';
-  for (let i = 0; i < sel.length; i += 1) {
-    const ch = sel[i];
-    if (ch === '"' || ch === "'") {
-      i += 1;
-      while (i < sel.length && sel[i] !== ch) {
-        if (sel[i] === '\\') i += 1;
-        i += 1;
-      }
-      clean += '""';
-    } else if (ch === '[') {
-      let q = '';
-      i += 1;
-      while (i < sel.length) {
-        const c = sel[i];
-        if (q) {
-          if (c === '\\') i += 1;
-          else if (c === q) q = '';
-        } else if (c === '"' || c === "'") {
-          q = c;
-        } else if (c === ']') {
-          break;
-        }
-        i += 1;
-      }
-      clean += '[]';
-    } else {
-      clean += ch;
+function selectorsCouldMatchHost(selectors, node, parentMap, quirksMode) {
+  const { element } = node;
+  const fold = quirksMode ? toAsciiLower : s => s;
+  const classesOf = el => new Set((el.attrs.class || '').split(RUN_CSS_WS_RE).map(fold));
+  const classes = classesOf(element);
+  const parentNode = parentMap.get(node);
+  let inPreview = false;
+  if (Object.hasOwn(element.attrs, 'data-node-id') || Object.hasOwn(element.attrs, 'data-edge-id')) {
+    for (let p = parentNode; p; p = parentMap.get(p)) {
+      if (classesOf(p.element).has('diagram-preview')) { inPreview = true; break; }
     }
   }
-  const parts = clean.split(/[ >+~]+/).filter(Boolean);
-  const last = parts.at(-1);
-  if (!last) return false;
-  const tagMatch = last.match(/^[a-z0-9-]+/i);
-  if (tagMatch && tagMatch[0].toLowerCase() !== hostElement.tag) return false;
-  const hostId = (hostElement.attrs.id || '').toLowerCase();
-  for (const idm of last.matchAll(/#([a-z0-9_-]+)/gi)) {
-    if (idm[1].toLowerCase() !== hostId) return false;
+  if (!node.shadowRoot) {
+    const parent = parentNode && { classes: classesOf(parentNode.element), inPreview };
+    const state = readerSelectorState(element, cls => classes.has(cls), parent);
+    for (const cls of state.classes) classes.add(cls);
   }
-  const hostClasses = new Set((hostElement.attrs.class || '').toLowerCase().split(/[ \t\n\f\r]+/).filter(Boolean));
-  for (const clsm of last.matchAll(/\.([a-z0-9_-]+)/gi)) {
-    if (!hostClasses.has(clsm[1].toLowerCase())) return false;
+  function couldMatch(source, depth) {
+    if (depth > 32) return true;
+    const alternatives = selectorParts(source);
+    if (!alternatives) return true;
+    return alternatives.some(parts => {
+      // Only the final compound constrains the subject. Combinators and
+      // narrowing pseudo-classes may exclude more nodes than we can prove.
+      const { compound } = parts.at(-1);
+      for (const token of compoundSelectorTokens(compound)) {
+        if (!token) return true;
+        const { prefix, name, argument } = token;
+        if (!prefix && name && toAsciiLower(name) !== element.tag) return false;
+        if (prefix === '#' && fold(name) !== fold(element.attrs.id || '')) return false;
+        if (prefix === '.' && !classes.has(fold(name))) return false;
+        if (prefix === ':' && argument !== null && /^(?:is|where|matches|-webkit-any|-moz-any)$/i.test(name)
+          && !couldMatch(argument, depth + 1)) return false;
+      }
+      return true;
+    });
   }
-  return true;
+  return selectors.some(selector => couldMatch(selector, 0));
 }
 
 function analyzeStyleDeclFlags(rawDecls) {
@@ -3766,7 +3779,7 @@ function cssAnimationEscapeEnd(css, offset) {
   return CSS_ANIMATION_ESCAPE_RE.test(css) ? CSS_ANIMATION_ESCAPE_RE.lastIndex : offset + 2;
 }
 
-function* cssAnimationDelimiters(css, delimiters) {
+function* cssTopLevelDelimiters(css, delimiters) {
   let quote = '';
   let parentheses = 0;
   let brackets = 0;
@@ -3794,7 +3807,7 @@ function* cssAnimationDelimiters(css, delimiters) {
 function tokenizeSingleAnimation(rawItem) {
   const tokens = [];
   let start = 0;
-  for (const end of cssAnimationDelimiters(rawItem, ' \t\n\f\r')) {
+  for (const end of cssTopLevelDelimiters(rawItem, ' \t\n\f\r')) {
     if (start < end) tokens.push(rawItem.slice(start, end));
     start = end + 1;
   }
@@ -3877,7 +3890,7 @@ function cssAnimationDeclarationNames(decl) {
   const isNameOnly = prop === 'animation-name' || prop === '-webkit-animation-name';
   if (!isNameOnly && prop !== 'animation' && prop !== '-webkit-animation') return [];
   let value = decl.slice(colon + 1);
-  for (const bang of cssAnimationDelimiters(value, '!')) {
+  for (const bang of cssTopLevelDelimiters(value, '!')) {
     if (/^\s*important\s*$/i.test(unescapeCssSimple(value.slice(bang + 1)))) {
       value = value.slice(0, bang);
       break;
@@ -3994,7 +4007,7 @@ function scanCssAnimations(rawCss, { onDeclaration, keyframes }, inline = false)
     const names = cssAnimationDeclarationNames(text);
     return names.length > 0 && onDeclaration(names, selectors);
   };
-  for (const end of cssAnimationDelimiters(css, '{};')) {
+  for (const end of cssTopLevelDelimiters(css, '{};')) {
     const delimiter = css[end];
     if (skippedBlocks > 0) {
       if (delimiter === '{') skippedBlocks += 1;
@@ -4058,7 +4071,7 @@ function collectUnsafeHostStyleRules(view) {
   const ensureScope = scope => {
     let bucket = byScope.get(scope);
     if (!bucket) {
-      bucket = { preRules: [], inlineRules: [], beforeRules: [], afterRules: [] };
+      bucket = { quirksMode: view.quirksMode, preRules: [], inlineRules: [], beforeRules: [], afterRules: [] };
       byScope.set(scope, bucket);
     }
     return bucket;
@@ -4099,29 +4112,24 @@ function collectUnsafeHostStyleRules(view) {
         list.push(sel);
       } else {
         if (!list.includes('*')) list.push('*');
-        if (/:host\b/i.test(sel) && !list.includes(':host')) list.push(':host');
-        if (/::slotted\b/i.test(sel) && !list.includes('::slotted')) list.push('::slotted');
-      }
-    };
-    const appendSelsBounded = (list, rawList) => {
-      for (const rawSel of rawList.split(',')) {
-        const sel = collapseCssWs(rawSel);
-        if (sel) pushBoundedSel(list, sel);
+        if (/:host\b/i.test(unescapeCssSimple(sel)) && !list.includes(':host')) list.push(':host');
+        if (/::slotted\b/i.test(unescapeCssSimple(sel)) && !list.includes('::slotted')) list.push('::slotted');
       }
     };
     scanCssStyleBlocksLinear(
-      checkText,
+      stripped,
       (selText, bodyText) => {
-        const { hasPreWs, hasInlineDisp, hasContent } = analyzeStyleDeclFlags(bodyText);
+        const { hasPreWs, hasInlineDisp, hasContent } = analyzeStyleDeclFlags(unescapeCssSimple(bodyText));
         if (!hasPreWs && !hasInlineDisp && !hasContent) return true;
-        if (hasPreWs) appendSelsBounded(bucket.preRules, selText);
-        if (hasInlineDisp) appendSelsBounded(bucket.inlineRules, selText);
-        if (hasContent) {
-          for (const rawSel of selText.split(',')) {
-            const sel = collapseCssWs(rawSel);
-            if (!sel) continue;
-            const hasBefore = /::?before(?![a-z0-9_-])/i.test(sel);
-            const hasAfter = /::?after(?![a-z0-9_-])/i.test(sel);
+        for (const raw of splitCssSelectorList(selText)) {
+          const sel = trimCssWs(raw);
+          if (!sel) continue;
+          if (hasPreWs) pushBoundedSel(bucket.preRules, sel);
+          if (hasInlineDisp) pushBoundedSel(bucket.inlineRules, sel);
+          if (hasContent) {
+            const decoded = unescapeCssSimple(sel);
+            const hasBefore = /::?before(?![a-z0-9_-])/i.test(decoded);
+            const hasAfter = /::?after(?![a-z0-9_-])/i.test(decoded);
             if (hasBefore || !hasAfter) pushBoundedSel(bucket.beforeRules, sel);
             if (hasAfter || !hasBefore) pushBoundedSel(bucket.afterRules, sel);
           }
@@ -4129,9 +4137,9 @@ function collectUnsafeHostStyleRules(view) {
         return true;
       },
       (looseDecls, ctxPrelude) => {
-        const looseFlags = analyzeStyleDeclFlags(looseDecls);
+        const looseFlags = analyzeStyleDeclFlags(unescapeCssSimple(looseDecls));
         if (!looseFlags.hasPreWs && !looseFlags.hasInlineDisp && !looseFlags.hasContent) return true;
-        const hint = `${ctxPrelude} ${looseDecls}`;
+        const hint = unescapeCssSimple(`${ctxPrelude} ${looseDecls}`);
         const pushLeftover = list => {
           if (!list.includes('*')) list.push('*');
           if (/:host\b/i.test(hint) && !list.includes(':host')) list.push(':host');
@@ -4154,15 +4162,15 @@ function collectUnsafeHostStyleRules(view) {
 
 function nodeMatchesScopedUnsafeRule(node, parentMap, rulesByScope, kind) {
   const ownBucket = rulesByScope.get(node.shadowRoot ?? null);
-  if (ownBucket?.[kind].some(sel => selectorCouldMatchHost(sel, node.element))) return true;
+  if (ownBucket?.[kind].length && selectorsCouldMatchHost(ownBucket[kind], node, parentMap, ownBucket.quirksMode)) return true;
   if (node.attachedShadow) {
     const hostSrBucket = rulesByScope.get(node.attachedShadow);
-    if (hostSrBucket?.[kind].some(sel => /:host\b|&/i.test(sel))) return true;
+    if (hostSrBucket?.[kind].some(sel => /:host\b|&/i.test(unescapeCssSimple(sel)))) return true;
   }
   const parentNode = parentMap.get(node) || null;
   if (parentNode?.attachedShadow) {
     const slotSrBucket = rulesByScope.get(parentNode.attachedShadow);
-    if (slotSrBucket?.[kind].some(sel => /::slotted\b|&/i.test(sel))) return true;
+    if (slotSrBucket?.[kind].some(sel => /::slotted\b|&/i.test(unescapeCssSimple(sel)))) return true;
   }
   return false;
 }

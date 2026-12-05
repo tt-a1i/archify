@@ -668,6 +668,26 @@
       }
       return docAdoptedSheets;
     };
+    // Resolve once per document in this export, including its staging documents.
+    const preferredTitles = new WeakMap();
+    const preferredStyleTitle = doc => {
+      if (preferredTitles.has(doc)) return preferredTitles.get(doc);
+      let title = null;
+      for (const node of doc.querySelectorAll('meta[http-equiv],style[title],link[title]')) {
+        const html = node.namespaceURI === 'http://www.w3.org/1999/xhtml';
+        if (html && node.localName === 'meta') {
+          if (node.httpEquiv.toLowerCase() === 'default-style' && node.content) title = node.content;
+        } else if (title === null && node.sheet && !node.disabled && !node.sheet.disabled) {
+          const style = node.localName === 'style' && (html || node.namespaceURI === 'http://www.w3.org/2000/svg');
+          const rel = node.getAttribute('rel');
+          if (style || (html && node.localName === 'link' && hasRelToken(rel,'stylesheet') && !hasRelToken(rel,'alternate'))) {
+            title = node.getAttribute('title') || null;
+          }
+        }
+      }
+      preferredTitles.set(doc,title);
+      return title;
+    };
     const isDisabledStyleNode = el => {
       const tag = el.localName;
       const rel = tag === 'link' ? (el.getAttribute('rel') || '') : '';
@@ -678,9 +698,11 @@
       const title = el.getAttribute('title') || '';
       if (isAlt && (!title || !el.sheet)) return true;
       const rootNode = el.getRootNode?.();
-      if (rootNode?.nodeType === 9) {
+      if (rootNode?.nodeType === 9 && title) {
         const selSet = rootNode.selectedStyleSheetSet;
-        if (typeof selSet === 'string' && (title || isAlt) && selSet !== title) return true;
+        if (typeof selSet === 'string') return selSet !== title;
+        const preferred = preferredStyleTitle(rootNode);
+        return (isAlt || preferred !== null) && preferred !== title;
       } else if (isAlt) {
         return true;
       }
@@ -921,7 +943,6 @@
       return val;
     };
     const canInternCssVal = val => {
-      if (val.length < 256) return false;
       let p = 0, b = 0, q = '';
       for (let i = 0; i < val.length; i++) {
         const ch = val[i];
@@ -939,15 +960,15 @@
       return !q && p === 0 && b === 0;
     };
     const internLargeCssVal = val => {
+      if (val.length < 256) return val;
+      const cached = cvIntern.get(val);
+      if (cached) return `var(${cached})`;
       if (!canInternCssVal(val)) return val;
-      let varName = cvIntern.get(val);
-      if (!varName) {
-        varName = `--archify-cv${shadowNonce}-${++cvSeq}`;
-        const decl = `${varName}:${val};`;
-        chargeExportStyleBytes(utf8Len(decl));
-        cvIntern.set(val,varName);
-        cvRules += decl;
-      }
+      const varName = `--archify-cv${shadowNonce}-${++cvSeq}`;
+      const decl = `${varName}:${val};`;
+      chargeExportStyleBytes(utf8Len(decl));
+      cvIntern.set(val,varName);
+      cvRules += decl;
       return `var(${varName})`;
     };
     const escapeCssString = s => s.replace(/[\\"\n\r\f]/g,ch=>ch === '\\' ? '\\\\' : ch === '"' ? '\\"' : `\\${ch.codePointAt(0).toString(16)} `);

@@ -1028,9 +1028,36 @@ test('image export preserves open shadow-root slot-fallback images certified by 
   assert.equal(checkExplainerHtml(altSheetSlottedPlaceholderAndNonSvgUseHtml).ok,true);
   await browser.resetPage();
   await inspectPublicHtml(browser,{artifactPath:artifact('alt-sheet-slotted-ph-nonsvg-use-export',altSheetSlottedPlaceholderAndNonSvgUseHtml),width:1440,theme:'light',keyboard:false});
-  const altSlottedRes=await pageValue(browser,`(async()=>{document.getElementById('hidden-indet-cb').indeterminate=true;const blob=await window.ArchifyExplainer.pageImage(),bitmap=await createImageBitmap(blob),canvas=document.createElement('canvas');try{canvas.width=bitmap.width;canvas.height=bitmap.height;const ctx=canvas.getContext('2d');ctx.drawImage(bitmap,0,0);const data=ctx.getImageData(0,0,canvas.width,canvas.height).data;let mint=0,pink=0,cyan=0,decoy=0;for(let i=0;i<data.length;i+=4){const r=data[i],g=data[i+1],b=data[i+2];if(Math.abs(r-13)<=5&&Math.abs(g-241)<=5&&Math.abs(b-151)<=5)mint++;if(Math.abs(r-253)<=8&&Math.abs(g-2)<=8&&Math.abs(b-94)<=8)pink++;if(Math.abs(r-3)<=8&&Math.abs(g-211)<=8&&Math.abs(b-229)<=8)cyan++;if(Math.abs(r-227)<=5&&Math.abs(g-101)<=5&&Math.abs(b-7)<=5)decoy++;}return {mint,pink,cyan,decoy};}finally{bitmap.close();}})()`);
+  const altSlottedRes=await pageValue(browser,String.raw`(async()=>{
+   document.getElementById('hidden-indet-cb').indeterminate=true;
+   const serialize=XMLSerializer.prototype.serializeToString;
+   let hasLiteral=false;
+   XMLSerializer.prototype.serializeToString=function(node){
+    hasLiteral=[...node.querySelectorAll('style')].some(style=>
+     /(?:^|[;{])\s*content\s*:\s*(["'])url\(#logo\)\1\s*(?:!important\s*)?[;}]/.test(style.textContent));
+    return serialize.call(this,node);
+   };
+   try{
+    const bitmap=await createImageBitmap(await window.ArchifyExplainer.pageImage());
+    try{
+     const canvas=document.createElement('canvas');canvas.width=bitmap.width;canvas.height=bitmap.height;
+     const ctx=canvas.getContext('2d');ctx.drawImage(bitmap,0,0);
+     const data=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+     let mint=0,pink=0,cyan=0,decoy=0;
+     for(let i=0;i<data.length;i+=4){
+      const r=data[i],g=data[i+1],b=data[i+2];
+      if(Math.abs(r-13)<=5&&Math.abs(g-241)<=5&&Math.abs(b-151)<=5)mint++;
+      if(Math.abs(r-253)<=8&&Math.abs(g-2)<=8&&Math.abs(b-94)<=8)pink++;
+      if(Math.abs(r-3)<=8&&Math.abs(g-211)<=8&&Math.abs(b-229)<=8)cyan++;
+      if(Math.abs(r-227)<=5&&Math.abs(g-101)<=5&&Math.abs(b-7)<=5)decoy++;
+     }
+     return {mint,pink,cyan,decoy,hasLiteral};
+    }finally{bitmap.close();}
+   }finally{XMLSerializer.prototype.serializeToString=serialize;}
+  })()`);
   assert.equal(altSlottedRes.decoy,0,`Expected unselected alternate stylesheet and display:none indeterminate checkbox not to paint on export, got ${JSON.stringify(altSlottedRes)}`);
-  assert.ok(altSlottedRes.mint>=900&&altSlottedRes.pink>=200&&altSlottedRes.cyan>=100&&altSlottedRes.cyan<=1600,`Expected default box (~1024px mint), ::slotted(input)::placeholder (~200+px pink), literal content:"url(#logo)" (~10 chars cyan without prefix expansion), and non-SVG <use> target export to succeed, got ${JSON.stringify(altSlottedRes)}`);
+  assert.ok(altSlottedRes.hasLiteral,'Expected exported CSS to keep the literal content: "url(#logo)".');
+  assert.ok(altSlottedRes.mint>=900&&altSlottedRes.pink>=200&&altSlottedRes.cyan>=100,`Expected the default box, slotted placeholder, and literal pseudo-element content to paint, got ${JSON.stringify(altSlottedRes)}`);
   const typedCalcPicHtml=baseHtml.replace(`<img src="${dataUrl}" alt="Magenta swatch">`,`<picture><source media="(min-width: calc(100px / 1px * 1px))" srcset="${decoyUrl}"><img id="typed-calc-img" src="${dataUrl}" alt="Magenta swatch"></picture>`);
   assert.ok(checkExplainerHtml(typedCalcPicHtml).diagnostics.some(d=>d.code==='explainer/asset-content'));
   await browser.resetPage();
@@ -1084,7 +1111,7 @@ test('image export preserves open shadow-root slot-fallback images certified by 
   const scaledIndetPink=await pageValue(browser,`(async()=>{document.getElementById('scaled-indet').indeterminate=true;const blob=await window.ArchifyExplainer.pageImage(),bitmap=await createImageBitmap(blob),canvas=document.createElement('canvas');try{canvas.width=bitmap.width;canvas.height=bitmap.height;const ctx=canvas.getContext('2d');ctx.drawImage(bitmap,0,0);const data=ctx.getImageData(0,0,canvas.width,canvas.height).data;let pink=0;for(let i=0;i<data.length;i+=4){if(Math.abs(data[i]-253)<=8&&Math.abs(data[i+1]-2)<=8&&Math.abs(data[i+2]-94)<=8)pink++;}return pink;}finally{bitmap.close();}})()`);
   assert.ok(scaledIndetPink>=2500&&scaledIndetPink<=5000,`Expected 16x16 indeterminate checkbox with scale(2) to export as 32x32 (~4,096px at 2x DPR, not double-scaled ~16,384px), got ${scaledIndetPink}`);
   const lightWideCloseStyleLinkHtml=baseHtml
-   .replace('</head>',`<link rel="stylesheet" href="data:text/css,${encodeURIComponent('.close-tag-str::before{content:"</style>";color:transparent}.after-close-rule{background:rgb(13,241,151)!important}')}"></head>`)
+   .replace('</head>',`<meta http-equiv="default-style" content="Wide"><meta http-equiv="default-style" content=""><link rel="alternate stylesheet" title="Wide" href="data:text/css,${encodeURIComponent('.close-tag-str::before{content:"</style>";color:transparent}.after-close-rule{background:rgb(13,241,151)!important}')}"></head>`)
    .replace('</main>',`<div class="close-tag-str"></div><div class="after-close-rule" style="width:16px;height:16px;background:rgb(227,101,7)"></div><div class="table-scroll" style="width:200px;overflow-x:auto"><table style="width:1900px"><tr><td>Wide</td></tr></table></div></main>`);
   assert.equal(checkExplainerHtml(lightWideCloseStyleLinkHtml).ok,true);
   await browser.resetPage();
@@ -1098,13 +1125,39 @@ test('image export preserves open shadow-root slot-fallback images certified by 
   await inspectPublicHtml(browser,{artifactPath:artifact('two-shadow-radios-export',twoShadowRadiosHtml),width:1440,theme:'light',keyboard:false});
   const radioRes=await pageValue(browser,`(async()=>{const blob=await window.ArchifyExplainer.pageImage(),bitmap=await createImageBitmap(blob),canvas=document.createElement('canvas');try{canvas.width=bitmap.width;canvas.height=bitmap.height;const ctx=canvas.getContext('2d');ctx.drawImage(bitmap,0,0);const data=ctx.getImageData(0,0,canvas.width,canvas.height).data;let pink=0,cyan=0;for(let i=0;i<data.length;i+=4){const r=data[i],g=data[i+1],b=data[i+2];if(Math.abs(r-253)<=12&&Math.abs(g-2)<=12&&Math.abs(b-94)<=12)pink++;if(Math.abs(r-3)<=12&&Math.abs(g-211)<=12&&Math.abs(b-229)<=12)cyan++;}return {pink,cyan};}finally{bitmap.close();}})()`);
   assert.ok(radioRes.pink>=100&&radioRes.cyan>=100,`Expected both independent shadow radio groups to remain checked on export, got ${JSON.stringify(radioRes)}`);
-  const unresolvedShadowPaintFallbackHtml=baseHtml.replace('</main>',`<svg width="0" height="0"><defs><linearGradient id="outer-paint"><stop offset="0%" stop-color="rgb(227,101,7)"/><stop offset="100%" stop-color="rgb(227,101,7)"/></linearGradient></defs></svg><div><template shadowrootmode="open"><style>input::placeholder{color:rgb(253,2,94);opacity:1}</style><input type="text" placeholder="url(#logo)" style="-webkit-appearance:none;appearance:none;width:140px;height:24px;font:900 16px/1 monospace;background:rgb(255,255,255);border:0;padding:0"><svg id="logo" width="36" height="16"><defs><linearGradient id="paint%20one"><stop offset="0%" stop-color="rgb(227,101,7)"/><stop offset="100%" stop-color="rgb(227,101,7)"/></linearGradient></defs><rect width="16" height="16" fill="url(#outer-paint) rgb(13,241,151)"/><rect x="20" width="16" height="16" fill="url(#paint%20one) rgb(3,211,229)"/></svg></template></div><svg width="10" height="10"><defs><rect id="leaf-1" width="1" height="1"/><g id="nested-desc-g"><use href="#leaf-1">${'<desc>d</desc>'.repeat(120)}</use></g><g id="fo-sr-g"><foreignObject width="10" height="10"><div><template shadowrootmode="open">${'<span>s</span>'.repeat(120)}</template><b>1</b></div></foreignObject></g></defs>${'<use href="#nested-desc-g"/>'.repeat(500)}${'<use href="#fo-sr-g"/>'.repeat(500)}</svg></main>`);
+  // Either kind of ignored descendants would add 60,000 elements if counted.
+  const unresolvedShadowPaintFallbackHtml=baseHtml.replace('</main>',`<svg width="0" height="0"><defs><linearGradient id="outer-paint"><stop offset="0%" stop-color="rgb(227,101,7)"/><stop offset="100%" stop-color="rgb(227,101,7)"/></linearGradient></defs></svg><div><template shadowrootmode="open"><style>input::placeholder{color:rgb(253,2,94);opacity:1}</style><input type="text" data-placeholder-probe placeholder="url(#logo)" style="-webkit-appearance:none;appearance:none;width:140px;height:24px;font:900 16px/1 monospace;background:rgb(255,255,255);border:0;padding:0"><svg id="logo" width="36" height="16"><defs><linearGradient id="paint%20one"><stop offset="0%" stop-color="rgb(227,101,7)"/><stop offset="100%" stop-color="rgb(227,101,7)"/></linearGradient></defs><rect width="16" height="16" fill="url(#outer-paint) rgb(13,241,151)"/><rect x="20" width="16" height="16" fill="url(#paint%20one) rgb(3,211,229)"/></svg></template></div><svg width="10" height="10"><defs><rect id="leaf-1" width="1" height="1"/><g id="nested-desc-g"><use href="#leaf-1">${'<desc>d</desc>'.repeat(1000)}</use></g><g id="fo-sr-g"><foreignObject width="10" height="10"><div><template shadowrootmode="open">${'<span>s</span>'.repeat(1000)}</template><b>1</b></div></foreignObject></g></defs>${'<use href="#nested-desc-g"/>'.repeat(60)}${'<use href="#fo-sr-g"/>'.repeat(60)}</svg></main>`);
   assert.equal(checkExplainerHtml(unresolvedShadowPaintFallbackHtml).ok,true);
   await browser.resetPage();
   await inspectPublicHtml(browser,{artifactPath:artifact('unresolved-shadow-paint-fallback-export',unresolvedShadowPaintFallbackHtml),width:1440,theme:'light',keyboard:false});
-  const unresPaintRes=await pageValue(browser,`(async()=>{const blob=await window.ArchifyExplainer.pageImage(),bitmap=await createImageBitmap(blob),canvas=document.createElement('canvas');try{canvas.width=bitmap.width;canvas.height=bitmap.height;const ctx=canvas.getContext('2d');ctx.drawImage(bitmap,0,0);const data=ctx.getImageData(0,0,canvas.width,canvas.height).data;let mint=0,cyan=0,pink=0,decoy=0;for(let i=0;i<data.length;i+=4){const r=data[i],g=data[i+1],b=data[i+2];if(Math.abs(r-13)<=5&&Math.abs(g-241)<=5&&Math.abs(b-151)<=5)mint++;if(Math.abs(r-3)<=5&&Math.abs(g-211)<=5&&Math.abs(b-229)<=5)cyan++;if(Math.abs(r-253)<=8&&Math.abs(g-2)<=8&&Math.abs(b-94)<=8)pink++;if(Math.abs(r-227)<=5&&Math.abs(g-101)<=5&&Math.abs(b-7)<=5)decoy++;}return {mint,cyan,pink,decoy};}finally{bitmap.close();}})()`);
+  const unresPaintRes=await pageValue(browser,`(async()=>{
+   const serialize=XMLSerializer.prototype.serializeToString;
+   let placeholder='';
+   XMLSerializer.prototype.serializeToString=function(node){
+    placeholder=node.querySelector('input[data-placeholder-probe]')?.getAttribute('placeholder');
+    return serialize.call(this,node);
+   };
+   try{
+    const bitmap=await createImageBitmap(await window.ArchifyExplainer.pageImage());
+    try{
+     const canvas=document.createElement('canvas');canvas.width=bitmap.width;canvas.height=bitmap.height;
+     const ctx=canvas.getContext('2d');ctx.drawImage(bitmap,0,0);
+     const data=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+     let mint=0,cyan=0,pink=0,decoy=0;
+     for(let i=0;i<data.length;i+=4){
+      const r=data[i],g=data[i+1],b=data[i+2];
+      if(Math.abs(r-13)<=5&&Math.abs(g-241)<=5&&Math.abs(b-151)<=5)mint++;
+      if(Math.abs(r-3)<=5&&Math.abs(g-211)<=5&&Math.abs(b-229)<=5)cyan++;
+      if(Math.abs(r-253)<=8&&Math.abs(g-2)<=8&&Math.abs(b-94)<=8)pink++;
+      if(Math.abs(r-227)<=5&&Math.abs(g-101)<=5&&Math.abs(b-7)<=5)decoy++;
+     }
+     return {mint,cyan,pink,decoy,placeholder};
+    }finally{bitmap.close();}
+   }finally{XMLSerializer.prototype.serializeToString=serialize;}
+  })()`);
   assert.equal(unresPaintRes.decoy,0,`Expected unresolved shadow url(#outer-paint) and url(#paint%20one) (against literal id="paint%20one") not to bind on export, got ${JSON.stringify(unresPaintRes)}`);
-  assert.ok(unresPaintRes.mint>=900&&unresPaintRes.cyan>=900&&unresPaintRes.pink>=80&&unresPaintRes.pink<=1400,`Expected fallback colors, literal placeholder="url(#logo)" (~10 chars pink without shadow prefix), and unexpanded <use><desc> children excluded from preflight budget, got ${JSON.stringify(unresPaintRes)}`);
+  assert.equal(unresPaintRes.placeholder,'url(#logo)','Expected the exported input to keep its literal placeholder.');
+  assert.ok(unresPaintRes.mint>=900&&unresPaintRes.cyan>=900&&unresPaintRes.pink>=80,`Expected both SVG fallback colors and the placeholder to paint, got ${JSON.stringify(unresPaintRes)}`);
   const quirksAliasDescHtml=baseHtml
    .replace(/^<!doctype html>\s*/i,'')
    .replace('</head>','<style>.quirks-swatch{background:rgb(13,241,151)!important}</style></head>')
@@ -1172,7 +1225,7 @@ test('image export preserves open shadow-root slot-fallback images certified by 
   const sameDocLightArt=artifact(sdLightName,sameDocLightHtml);
   assert.equal(checkExplainerHtml(sameDocLightHtml,{file:sameDocLightArt}).ok,true);
   await browser.resetPage();
-  await inspectPublicHtml(browser,{artifactPath:sameDocLightArt,width:1440,theme:'light',keyboard:false});
+  await inspectPublicHtml(browser,{artifactPath:sameDocLightArt,width:1440,theme:'light',themeControl:'system',keyboard:false});
   const sdLightRes=await pageValue(browser,`(async()=>{const blob=await window.ArchifyExplainer.pageImage(),bitmap=await createImageBitmap(blob),canvas=document.createElement('canvas');try{canvas.width=bitmap.width;canvas.height=bitmap.height;const ctx=canvas.getContext('2d');ctx.drawImage(bitmap,0,0);const d=ctx.getImageData(0,0,canvas.width,canvas.height).data;let mint=0;for(let i=0;i<d.length;i+=4){if(Math.abs(d[i]-13)<=5&&Math.abs(d[i+1]-241)<=5&&Math.abs(d[i+2]-151)<=5)mint++;}return {size:blob.size,mint};}finally{bitmap.close();}})()`);
   assert.ok(sdLightRes.mint>=1200,`Expected light-DOM same-document page.html#... <use> and spaced unquoted url() gradient to render in exported PNG, got ${JSON.stringify(sdLightRes)}`);
   const baseHrefCssHashGradHtml=baseHtml
@@ -1187,7 +1240,7 @@ test('image export preserves open shadow-root slot-fallback images certified by 
   const sameDocShadowArt=artifact(sdShadowName,sameDocShadowHtml);
   assert.equal(checkExplainerHtml(sameDocShadowHtml,{file:sameDocShadowArt}).ok,true);
   await browser.resetPage();
-  await inspectPublicHtml(browser,{artifactPath:sameDocShadowArt,width:1440,theme:'light',keyboard:false});
+  await inspectPublicHtml(browser,{artifactPath:sameDocShadowArt,width:1440,theme:'light',themeControl:'system',keyboard:false});
   const sdShadowRes=await pageValue(browser,`(async()=>{const blob=await window.ArchifyExplainer.pageImage(),bitmap=await createImageBitmap(blob),canvas=document.createElement('canvas');try{canvas.width=bitmap.width;canvas.height=bitmap.height;const ctx=canvas.getContext('2d');ctx.drawImage(bitmap,0,0);const d=ctx.getImageData(0,0,canvas.width,canvas.height).data;let cyan=0;for(let i=0;i<d.length;i+=4){if(Math.abs(d[i]-3)<=5&&Math.abs(d[i+1]-211)<=5&&Math.abs(d[i+2]-229)<=5)cyan++;}return {size:blob.size,cyan};}finally{bitmap.close();}})()`);
   assert.ok(sdShadowRes.cyan>=1200,`Expected shadow-DOM same-document page.html#... <use> and url() gradient to render in exported PNG, got ${JSON.stringify(sdShadowRes)}`);
   const makeShadowStopAndPseudoHtml=count=>baseHtml.replace('</main>',`<div><template shadowrootmode="open"><style>.gstop{stop-color:rgb(13,241,151)}.end-lbl{text-anchor:end;fill:rgb(3,211,229)}symbol:has(.hide-trigger){display:none}.item::before{content:"";display:inline-block;width:4px;height:8px;background:rgb(3,211,229);margin-right:1px}</style><svg width="60" height="20"><defs><linearGradient id="css-stop-grad"><stop offset="0%" class="gstop"/><stop offset="100%" class="gstop"/></linearGradient><symbol id="hidden-has-sym" viewBox="0 0 20 20"><rect class="hide-trigger" width="20" height="20" fill="rgb(227,101,7)"/></symbol></defs><rect width="20" height="20" fill="url(#css-stop-grad)"/><use x="20" width="20" height="20" href="#hidden-has-sym"/><svg x="40" width="20" height="20" overflow="hidden"><rect x="-20" width="20" height="20" class="end-lbl" transform="translate(20,0)"/></svg></svg><div>${'<span class="item"></span>'.repeat(count)}</div></template></div></main>`);
@@ -1211,7 +1264,7 @@ test('image export preserves open shadow-root slot-fallback images certified by 
   const sssRes=await pageValue(browser,`(async()=>{const blob=await window.ArchifyExplainer.pageImage(),bitmap=await createImageBitmap(blob),canvas=document.createElement('canvas');try{canvas.width=bitmap.width;canvas.height=bitmap.height;const ctx=canvas.getContext('2d');ctx.drawImage(bitmap,0,0);const d=ctx.getImageData(0,0,canvas.width,canvas.height).data;let mint=0,decoy=0;for(let i=0;i<d.length;i+=4){if(Math.abs(d[i]-13)<=5&&Math.abs(d[i+1]-241)<=5&&Math.abs(d[i+2]-151)<=5)mint++;if(Math.abs(d[i]-227)<=5&&Math.abs(d[i+1]-101)<=5&&Math.abs(d[i+2]-7)<=5)decoy++;}return {size:blob.size,mint,decoy};}finally{bitmap.close();}})()`);
   assert.ok(sssRes.size>100&&sssRes.mint>=2400&&sssRes.decoy===0,`Expected commented/escaped scripting media, nearer @scope progress rule, and 75 shared 1 MiB backgrounds to export cleanly, got ${JSON.stringify(sssRes)}`);
   const lightLinkHasAndNamelessAnimHtml=baseHtml
-   .replace('</head>',`<style>#results table{width:200px!important;min-width:0!important}main{animation:1s ease}</style><link id="theme-lnk" class="theme-cls" data-variant="v1" rel="stylesheet" href="data:text/css,${encodeURIComponent('html:has(link#theme-lnk.theme-cls[data-variant="v1"]) .lnk-cap{background:rgb(13,241,151)!important}')}"></head>`)
+   .replace('</head>',`<style title="Default">#results table{width:200px!important;min-width:0!important}main{animation:1s ease}</style><link title="Default" id="theme-lnk" class="theme-cls" data-variant="v1" rel="stylesheet" href="data:text/css,${encodeURIComponent('html:has(link#theme-lnk.theme-cls[data-variant="v1"]) .lnk-cap{background:rgb(13,241,151)!important}')}"><style title="Other">html:has(link#theme-lnk.theme-cls[data-variant="v1"]) .lnk-cap{background:rgb(227,101,7)!important}</style></head>`)
    .replace('</main>',`<div class="lnk-cap" style="width:16px;height:16px;background:rgb(227,101,7)"></div><svg width="10" height="10"><defs><g id="na-lnk-g100">${'<rect width="1" height="1" fill="rgb(3,211,229)"/>'.repeat(100)}</g></defs>${'<use href="#na-lnk-g100"/>'.repeat(501)}</svg></main>`);
   assert.equal(checkExplainerHtml(lightLinkHasAndNamelessAnimHtml).ok,true);
   await browser.resetPage();
@@ -1220,8 +1273,8 @@ test('image export preserves open shadow-root slot-fallback images certified by 
   assert.equal(lightLinkHasRes.iframes,0,`Expected nameless animation:1s ease light-DOM export to create 0 iframes, got ${lightLinkHasRes.iframes}`);
   assert.ok(lightLinkHasRes.mint>=900&&lightLinkHasRes.decoy===0,`Expected html:has(link#theme-lnk.theme-cls[data-variant="v1"]) to stay matched on light-DOM export, got ${JSON.stringify(lightLinkHasRes)}`);
   const shadowLinkHasHtml=baseHtml
-   .replace('</head>',`<link id="sr-outer-lnk" class="o-cls" data-v="2" rel="stylesheet" href="data:text/css,${encodeURIComponent('html:has(link#sr-outer-lnk.o-cls[data-v="2"]) .sr-lnk-cap{background:rgb(13,241,151)!important}html:has(link#sr-inner-lnk) .sr-lnk-cap{background:rgb(227,101,7)!important}')}"></head>`)
-   .replace('</main>',`<div class="sr-lnk-cap" style="width:16px;height:16px;background:rgb(227,101,7)"></div><div><template shadowrootmode="open"><link id="sr-inner-lnk" class="sr-c" data-k="1" rel="stylesheet" href="data:text/css,${encodeURIComponent(':host(:has(link#sr-inner-lnk.sr-c[data-k="1"])) .sr-chip{background:rgb(3,211,229)!important}')}"><div class="sr-chip" style="width:16px;height:16px;background:rgb(227,101,7)"></div></template></div></main>`);
+   .replace('</head>',`<link id="sr-outer-lnk" class="o-cls" data-v="2" rel="stylesheet" href="data:text/css,${encodeURIComponent('html:has(link#sr-outer-lnk.o-cls[data-v="2"]) .sr-lnk-cap{background:rgb(13,241,151)!important}html:has(link#sr-inner-lnk.sr-c[data-k="1"]) .sr-lnk-cap{background:rgb(227,101,7)!important}')}"></head>`)
+   .replace('</main>',`<div class="sr-lnk-cap" style="width:16px;height:16px;background:rgb(227,101,7)"></div><div><template shadowrootmode="open"><link id="sr-inner-lnk" class="sr-c" data-k="1" rel="stylesheet" href="data:text/css,${encodeURIComponent('link#sr-inner-lnk.sr-c[data-k="1"] ~ .sr-chip{background:rgb(3,211,229)!important}')}"><div class="sr-chip" style="width:16px;height:16px;background:rgb(227,101,7)"></div></template></div></main>`);
   assert.equal(checkExplainerHtml(shadowLinkHasHtml).ok,true);
   await browser.resetPage();
   await inspectPublicHtml(browser,{artifactPath:artifact('shadow-link-has-export',shadowLinkHasHtml),width:1440,theme:'light',keyboard:false});
