@@ -130,7 +130,8 @@ export function classifyPaths(paths) {
       own(renderer[1] || renderer[2]);
       // These mode-local helpers also serve other renderers directly.
       if (name === 'archify/renderers/erd/grid.mjs') own('class');
-      if (name === 'archify/renderers/architecture/routing.mjs') {
+      if (['routing.mjs', 'routing-geometry.mjs', 'routing-readability.mjs', 'routing-finished.mjs']
+        .some(file => name === `archify/renderers/architecture/${file}`)) {
         own('erd'); own('class');
       }
       if (renderer[2]) own('schema');

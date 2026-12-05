@@ -1,0 +1,825 @@
+import {
+  anchor, asArray, collectAmbiguousCorridors, collectBorderRuns, isFinitePoint,
+  joinRoutePoints, labelPoint, normalizeRoutePoints, polylineBendContacts, rectsOverlap,
+  routeHonorsEndpointSides, segmentIntersectsRect, segmentRectClearance,
+} from '../shared/geometry.mjs';
+import {
+  EDGE_LABEL_ASCENT, EDGE_LABEL_HEIGHT, HARD_ROUTE_RHYTHM, LEGACY_COLUMN_CENTERS,
+  hardRouteSegmentMinimum, workflowLabelWidth,
+} from './workflow-layout.mjs';
+import { preservesWorkflowAbsoluteGeometry } from './workflow-migration-geometry.mjs';
+import { routeMatchesPresetFamily } from './workflow-pins.mjs';
+
+const COST_MILLI_SCALE = 1000;
+const READABLE_CANDIDATE_COST_PRIORITY = Object.freeze([
+  'properCrossingCount',
+  'unrelatedBendContactCount',
+  'sharedCorridorPx',
+  'automaticForwardReversePx',
+  'labelRouteClearanceDeficit',
+  'laterArrivalBlockCount',
+  'oppositeParallelDeficit',
+  'interiorPreferred28Deficit',
+  'excessiveVerticalTravelPx',
+  'bendCount',
+  'stretchMilli',
+  'canvasGrowthPx',
+  'portDisplacementMilli',
+  'legacyCoordinateDisplacement',
+  'stableCandidateOrdinal',
+]);
+
+export function routeBounds(points) {
+  let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
+  for (const point of points) {
+    if (point[0] < minX) minX = point[0];
+    if (point[0] > maxX) maxX = point[0];
+    if (point[1] < minY) minY = point[1];
+    if (point[1] > maxY) maxY = point[1];
+  }
+  return { minX, minY, maxX, maxY };
+}
+
+export function rectToBounds(rect) {
+  return { minX: rect.x, minY: rect.y, maxX: rect.x + rect.width, maxY: rect.y + rect.height };
+}
+
+function boundsOverlap(a, b, margin) {
+  return a.minX <= b.maxX + margin && b.minX <= a.maxX + margin
+    && a.minY <= b.maxY + margin && b.minY <= a.maxY + margin;
+}
+
+const OUTWARD_SIDE_VECTOR = Object.freeze({
+  left: [-1, 0],
+  right: [1, 0],
+  top: [0, -1],
+  bottom: [0, 1],
+});
+
+function outwardStub(point, side, distance = 16) {
+  const [dx, dy] = OUTWARD_SIDE_VECTOR[side] || [0, 0];
+  return [point[0] + dx * distance, point[1] + dy * distance];
+}
+
+function orthogonalRoute(points) {
+  return points.every((point, index) => {
+    if (!Array.isArray(point) || point.length !== 2 || !isFinitePoint(...point)) return false;
+    if (index === 0) return true;
+    const previous = points[index - 1];
+    const dx = Math.abs(point[0] - previous[0]);
+    const dy = Math.abs(point[1] - previous[1]);
+    return (dx <= 0.0001) !== (dy <= 0.0001);
+  });
+}
+
+function corridorViaY(start, end, fromSide, toSide, y) {
+  const startStub = outwardStub(start, fromSide);
+  const endStub = outwardStub(end, toSide);
+  return [startStub, [startStub[0], y], [endStub[0], y], endStub];
+}
+
+export function corridorViaX(start, end, fromSide, toSide, x, stub = 16) {
+  const startStub = outwardStub(start, fromSide, stub);
+  const endStub = outwardStub(end, toSide, stub);
+  return [startStub, [x, startStub[1]], [x, endStub[1]], endStub];
+}
+
+function properAxisCrossing(a, b, c, d) {
+  const firstHorizontal = Math.abs(a[1] - b[1]) <= 0.0001;
+  const secondHorizontal = Math.abs(c[1] - d[1]) <= 0.0001;
+  if (firstHorizontal === secondHorizontal) return false;
+  const horizontal = firstHorizontal ? [a, b] : [c, d];
+  const vertical = firstHorizontal ? [c, d] : [a, b];
+  const x = vertical[0][0];
+  const y = horizontal[0][1];
+  return x > Math.min(horizontal[0][0], horizontal[1][0]) + 0.0001
+    && x < Math.max(horizontal[0][0], horizontal[1][0]) - 0.0001
+    && y > Math.min(vertical[0][1], vertical[1][1]) + 0.0001
+    && y < Math.max(vertical[0][1], vertical[1][1]) - 0.0001;
+}
+
+// Prefer a clear existing track for long, close counterflow. This is only a
+// candidate preference: same-direction trunks and short endpoint runs stay
+// under the existing route contracts, and authored geometry is never edited.
+function longCounterflowDeficit(points, otherPoints) {
+  const left = normalizeRoutePoints(points);
+  const right = normalizeRoutePoints(otherPoints);
+  let worst = 0;
+  for (let a = 1; a < left.length; a += 1) {
+    for (let b = 1; b < right.length; b += 1) {
+      const horizontal = Math.abs(left[a][1] - left[a - 1][1]) <= 0.0001
+        && Math.abs(right[b][1] - right[b - 1][1]) <= 0.0001;
+      const vertical = Math.abs(left[a][0] - left[a - 1][0]) <= 0.0001
+        && Math.abs(right[b][0] - right[b - 1][0]) <= 0.0001;
+      if (!horizontal && !vertical) continue;
+      const axis = horizontal ? 0 : 1;
+      if ((left[a][axis] - left[a - 1][axis]) * (right[b][axis] - right[b - 1][axis]) >= 0) continue;
+      const gap = Math.abs(left[a][1 - axis] - right[b][1 - axis]);
+      if (gap <= 0.0001 || gap >= 8) continue;
+      const overlap = Math.min(Math.max(left[a][axis], left[a - 1][axis]), Math.max(right[b][axis], right[b - 1][axis]))
+        - Math.max(Math.min(left[a][axis], left[a - 1][axis]), Math.min(right[b][axis], right[b - 1][axis]));
+      worst = Math.max(worst, Math.max(0, overlap - 24) * (8 - gap));
+    }
+  }
+  return worst;
+}
+
+export function compareCost(left, right) {
+  for (const dimension of READABLE_CANDIDATE_COST_PRIORITY) {
+    if ((left[dimension] || 0) !== (right[dimension] || 0)) {
+      return (left[dimension] || 0) - (right[dimension] || 0);
+    }
+  }
+  return 0;
+}
+
+export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }) {
+  const {
+    layoutFeedback, workflow, sourceIndexes, layout, workflowLegendEntries, minimumCanvasWidth,
+    autoHeight, laneHeight, laneTop, workflowLegendRects, nodes, workflowCompositionFrames,
+    workflowSceneLabelObstacles, gapYBetween,
+  } = scene;
+
+  function routeClearsUnrelatedNodes(edge, points, clearance = 2) {
+    const endpointIds = new Set([edge.from, edge.to]);
+    const routeExtent = routeBounds(points);
+    const queryBox = {
+      minX: routeExtent.minX - clearance, minY: routeExtent.minY - clearance,
+      maxX: routeExtent.maxX + clearance, maxY: routeExtent.maxY + clearance,
+    };
+    for (const item of obstacleGrid.query(queryBox)) {
+      if (item.kind !== 'node') continue;
+      const node = item.node;
+      if (endpointIds.has(node.id)) continue;
+      if (!boundsOverlap(routeExtent, rectToBounds(node), clearance)) continue;
+      for (let index = 0; index < points.length - 1; index += 1) {
+        if (segmentIntersectsRect({ start: points[index], end: points[index + 1] }, node, clearance)) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  function firstRouteNodeCollision(edge, points) {
+    const lastSegment = points.length - 2;
+    for (const node of nodes.values()) {
+      const endpointRole = node.id === edge.from
+        ? 'source-endpoint'
+        : node.id === edge.to ? 'target-endpoint' : 'unrelated';
+      for (let segmentIndex = 0; segmentIndex <= lastSegment; segmentIndex += 1) {
+        if (endpointRole === 'source-endpoint' && segmentIndex === 0) continue;
+        if (endpointRole === 'target-endpoint' && segmentIndex === lastSegment) continue;
+        const clearancePx = endpointRole === 'unrelated' ? 2 : 0;
+        const from = points[segmentIndex];
+        const to = points[segmentIndex + 1];
+        if (segmentIntersectsRect({ start: from, end: to }, node, clearancePx)) {
+          return {
+            obstacleNode: node.id,
+            obstacleRole: endpointRole,
+            segmentIndex,
+            from: [...from],
+            to: [...to],
+            clearancePx,
+          };
+        }
+      }
+    }
+    return null;
+  }
+
+  function routeClearsEndpointNodes(points, from, to) {
+    const lastSegment = points.length - 2;
+    for (let index = 0; index <= lastSegment; index += 1) {
+      const segment = { start: points[index], end: points[index + 1] };
+      if (index > 0 && segmentIntersectsRect(segment, from)) return false;
+      if (index < lastSegment && segmentIntersectsRect(segment, to)) return false;
+    }
+    return true;
+  }
+
+  function routeMeetsHardRhythm(points) {
+    if (points.length === 2) {
+      return Math.hypot(points[1][0] - points[0][0], points[1][1] - points[0][1]) + 0.0001 >= hardRouteSegmentMinimum(points, 0);
+    }
+    for (let index = 0; index < points.length - 1; index += 1) {
+      const point = points[index];
+      const length = Math.abs(points[index + 1][0] - point[0]) + Math.abs(points[index + 1][1] - point[1]);
+      if (!(length + 0.0001 >= hardRouteSegmentMinimum(points, index))) return false;
+    }
+    return true;
+  }
+
+  function routeLabelClearsNodes(rect) {
+    if (!rect) return true;
+    // The comparison shrinks the rect by two pixels, so only nodes inside the
+    // shrunk box can fail it.
+    const queryBox = {
+      minX: rect.x + 2, minY: rect.y + 2,
+      maxX: rect.x + rect.width - 2, maxY: rect.y + rect.height - 2,
+    };
+    for (const item of obstacleGrid.query(queryBox)) {
+      if (item.kind !== 'node') continue;
+      if (rectsOverlap(rect, item.node, -2)) return false;
+    }
+    return true;
+  }
+
+  function candidateLabelRect(edge, points) {
+    if (!edge.label) return null;
+    const [lx, ly] = workflowEdgeLabelPoint(edge, points);
+    const width = workflowLabelWidth(edge.label, edge);
+    return { x: lx - width / 2, y: ly - EDGE_LABEL_ASCENT, width, height: EDGE_LABEL_HEIGHT };
+  }
+
+  function labelRouteClearanceDeficit(edge, points, threshold = 8) {
+    const candidateLabel = candidateLabelRect(edge, points);
+    const candidateExtent = routeBounds(points);
+    if (candidateLabel) {
+      const labelExtent = rectToBounds(candidateLabel);
+      candidateExtent.minX = Math.min(candidateExtent.minX, labelExtent.minX);
+      candidateExtent.minY = Math.min(candidateExtent.minY, labelExtent.minY);
+      candidateExtent.maxX = Math.max(candidateExtent.maxX, labelExtent.maxX);
+      candidateExtent.maxY = Math.max(candidateExtent.maxY, labelExtent.maxY);
+    }
+    const queryBox = {
+      minX: candidateExtent.minX - threshold, minY: candidateExtent.minY - threshold,
+      maxX: candidateExtent.maxX + threshold, maxY: candidateExtent.maxY + threshold,
+    };
+    // Accumulate in the order the routes were registered, which is the order the
+    // previous full scan used, so the floating-point sum is identical.
+    const items = obstacleGrid.query(queryBox)
+      .filter((item) => item.kind === 'route' || item.kind === 'label')
+      .sort((left, right) => left.sequence - right.sequence || (left.kind === right.kind ? 0 : left.kind === 'route' ? -1 : 1));
+    let deficit = 0;
+    for (const item of items) {
+      if (item.kind === 'route') {
+        if (!candidateLabel) continue;
+        const otherPoints = item.routed.points;
+        for (let index = 0; index < otherPoints.length - 1; index += 1) {
+          const clearance = segmentRectClearance({
+            start: otherPoints[index],
+            end: otherPoints[index + 1],
+          }, candidateLabel);
+          if (clearance != null) deficit += Math.max(0, threshold - clearance);
+        }
+      } else if (candidateLabel || !edge.label) {
+        for (let index = 0; index < points.length - 1; index += 1) {
+          const clearance = segmentRectClearance({
+            start: points[index],
+            end: points[index + 1],
+          }, item.rect);
+          if (clearance != null) deficit += Math.max(0, threshold - clearance);
+        }
+      }
+    }
+    return deficit;
+  }
+
+  function placedLabelConflictEvidence(edge, candidateLabel, item, conflictType, points, segmentIndex, clearance) {
+    const edgeEvidence = (relation) => ({
+      edge: relation.id ?? null, from: relation.from, to: relation.to,
+      path: `/edges/${sourceIndexes.edges.get(relation)}`,
+    });
+    const labelEvidence = (relation, rect) => ({
+      label: relation.label,
+      rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+    });
+    return {
+      conflictType,
+      candidateEdge: edgeEvidence(edge),
+      otherEdge: edgeEvidence(item.edge),
+      ...(candidateLabel ? { candidateLabel: labelEvidence(edge, candidateLabel) } : {}),
+      ...(item.kind === 'label' ? { otherLabel: labelEvidence(item.edge, item.rect) } : {}),
+      ...(segmentIndex !== undefined ? {
+        segment: {
+          edge: conflictType === 'route-label' ? 'candidate' : 'other',
+          index: segmentIndex, from: [...points[segmentIndex]], to: [...points[segmentIndex + 1]],
+        },
+        measuredClearancePx: clearance, requiredClearancePx: 4,
+      } : {
+        rectangleMarginPx: -2,
+        overlapPx: {
+          x: Math.min(candidateLabel.x + candidateLabel.width, item.rect.x + item.rect.width) - Math.max(candidateLabel.x, item.rect.x),
+          y: Math.min(candidateLabel.y + candidateLabel.height, item.rect.y + item.rect.height) - Math.max(candidateLabel.y, item.rect.y),
+        },
+      }),
+    };
+  }
+
+  function routeClearsPlacedLabels(edge, points, candidateLabel, evidence = null) {
+    const candidateExtent = routeBounds(points);
+    const queryBox = {
+      minX: candidateExtent.minX - 4, minY: candidateExtent.minY - 4,
+      maxX: candidateExtent.maxX + 4, maxY: candidateExtent.maxY + 4,
+    };
+    if (candidateLabel) {
+      queryBox.minX = Math.min(queryBox.minX, candidateLabel.x - 4);
+      queryBox.minY = Math.min(queryBox.minY, candidateLabel.y - 4);
+      queryBox.maxX = Math.max(queryBox.maxX, candidateLabel.x + candidateLabel.width + 4);
+      queryBox.maxY = Math.max(queryBox.maxY, candidateLabel.y + candidateLabel.height + 4);
+    }
+    for (const item of obstacleGrid.query(queryBox)) {
+      // A label may sit far from the route it annotates, so both boxes are queried.
+      if (item.kind === 'label') {
+        if (candidateLabel && rectsOverlap(candidateLabel, item.rect, -2)) {
+          if (evidence) Object.assign(evidence, placedLabelConflictEvidence(edge, candidateLabel, item, 'label-label'));
+          return false;
+        }
+        const rect = item.rect;
+        // Either axis further than the minimum clearance means no segment can reach it.
+        if (Math.max(rect.x - candidateExtent.maxX, candidateExtent.minX - (rect.x + rect.width)) >= 4
+          || Math.max(rect.y - candidateExtent.maxY, candidateExtent.minY - (rect.y + rect.height)) >= 4) continue;
+        for (let index = 0; index < points.length - 1; index += 1) {
+          const clearance = segmentRectClearance({
+            start: points[index],
+            end: points[index + 1],
+          }, rect);
+          if (clearance != null && clearance + 0.0001 < 4) {
+            if (evidence) Object.assign(evidence, placedLabelConflictEvidence(edge, candidateLabel, item, 'route-label', points, index, clearance));
+            return false;
+          }
+        }
+      } else if (item.kind === 'route' && candidateLabel) {
+        const otherBounds = item.bounds;
+        if (Math.max(candidateLabel.x - otherBounds.maxX, otherBounds.minX - (candidateLabel.x + candidateLabel.width)) >= 4
+          || Math.max(candidateLabel.y - otherBounds.maxY, otherBounds.minY - (candidateLabel.y + candidateLabel.height)) >= 4) continue;
+        const otherPoints = item.routed.points;
+        for (let index = 0; index < otherPoints.length - 1; index += 1) {
+          const clearance = segmentRectClearance({
+            start: otherPoints[index],
+            end: otherPoints[index + 1],
+          }, candidateLabel);
+          if (clearance != null && clearance + 0.0001 < 4) {
+            if (evidence) Object.assign(evidence, placedLabelConflictEvidence(edge, candidateLabel, item, 'label-route', otherPoints, index, clearance));
+            return false;
+          }
+        }
+      }
+    }
+    return true;
+  }
+
+  function routeClearsLegend(points, label) {
+    if (!workflowLegendEntries.length) return true;
+    const legendRects = workflowLegendRects();
+    for (const rect of legendRects) {
+      for (let index = 0; index < points.length - 1; index += 1) {
+        if (segmentIntersectsRect({ start: points[index], end: points[index + 1] }, rect)) return false;
+      }
+      if (label && rectsOverlap(label, rect)) return false;
+    }
+    return true;
+  }
+
+  // Scene label obstacles are a pure function of the document and the layout.
+  let cachedSceneLabelObstacles = null;
+  function sceneLabelObstacles() {
+    if (!cachedSceneLabelObstacles) {
+      cachedSceneLabelObstacles = workflowSceneLabelObstacles();
+      for (const obstacle of cachedSceneLabelObstacles) {
+        obstacleGrid.insert(rectToBounds(obstacle), { kind: 'scene', obstacle });
+      }
+    }
+    return cachedSceneLabelObstacles;
+  }
+
+  function routeClearsSceneLabelObstacles(points, label) {
+    // Asking for the cached list also publishes it to the grid.
+    sceneLabelObstacles();
+    const extent = routeBounds(points);
+    const queryBox = {
+      minX: extent.minX, minY: extent.minY, maxX: extent.maxX, maxY: extent.maxY,
+    };
+    if (label) {
+      queryBox.minX = Math.min(queryBox.minX, label.x);
+      queryBox.minY = Math.min(queryBox.minY, label.y);
+      queryBox.maxX = Math.max(queryBox.maxX, label.x + label.width);
+      queryBox.maxY = Math.max(queryBox.maxY, label.y + label.height);
+    }
+    for (const item of obstacleGrid.query(queryBox)) {
+      if (item.kind !== 'scene') continue;
+      for (let index = 0; index < points.length - 1; index += 1) {
+        if (segmentIntersectsRect({ start: points[index], end: points[index + 1] }, item.obstacle)) {
+          return false;
+        }
+      }
+      if (label && rectsOverlap(label, item.obstacle)) return false;
+    }
+    return true;
+  }
+
+  // Composition frames are pure as well; only a frame that reaches the candidate
+  // can share a border line with it.
+  let cachedCompositionFrames = null;
+  function compositionFrames() {
+    if (!cachedCompositionFrames) cachedCompositionFrames = workflowCompositionFrames();
+    return cachedCompositionFrames;
+  }
+
+  function routeClearsFrameBorders(points) {
+    const extent = routeBounds(points);
+    const nearFrames = compositionFrames().filter((frame) => boundsOverlap(rectToBounds(frame), extent, 0));
+    if (!nearFrames.length) return true;
+    return collectBorderRuns({
+      routedRelations: [{ points }],
+      frames: nearFrames,
+    }).length === 0;
+  }
+
+  function routeFitsCanvasOrigin(points, label) {
+    return points.every(([x, y]) => x >= 0 && y >= 0)
+      && (!label || (label.x >= 0 && label.y >= 0 && label.x + label.width >= 0 && label.y + label.height >= 0));
+  }
+
+  // One ordered contract for acceptance and the first rejection. Cheap and
+  // selective checks run before expensive clearance work. Direct calls need no
+  // dispatch table, callbacks or context objects, and never collect evidence.
+  function readableCandidateRejection(edge, points, from, to, fromSide, toSide) {
+    if (points.length < 2) return 'route endpoints';
+    if (!orthogonalRoute(points)) return 'orthogonal non-zero segments';
+    if (!routeMeetsHardRhythm(points)) return 'readable segment rhythm';
+    if (!routeHonorsEndpointSides(points, fromSide, toSide)) return 'perpendicular endpoint-side direction';
+    if (!routeClearsEndpointNodes(points, from, to)) return 'node clearance';
+    const label = candidateLabelRect(edge, points);
+    if (!edge.labelAt && !routeLabelClearsNodes(label)) return 'edge-label node clearance';
+    if (!routeClearsSceneLabelObstacles(points, label)) return 'lane/phase/group label clearance';
+    if (!routeClearsUnrelatedNodes(edge, points)) return 'node clearance';
+    if (!routeClearsPlacedLabels(edge, points, label)) return 'placed edge-label clearance';
+    if (!routeFitsCanvasOrigin(points, edge.labelAt ? null : label)) return 'canvas origin';
+    if (!routeClearsFrameBorders(points)) return 'structural-frame border clearance';
+    if (!routeClearsLegend(points, label)) return 'legend clearance';
+    return null;
+  }
+
+  function readableCandidateIsFeasible(edge, points, from, to, fromSide, toSide) {
+    return readableCandidateRejection(edge, points, from, to, fromSide, toSide) === null;
+  }
+
+  // Inspect only a rejected preset. Keep successful routing and automatic
+  // candidate enumeration on the short-circuit feasibility path above.
+  function readablePresetRejection(edge, points, from, to, fromSide, toSide) {
+    const invariant = readableCandidateRejection(edge, points, from, to, fromSide, toSide)
+      ?? (!routeMatchesPresetFamily(edge.route, points, from, to) ? 'route preset compatibility' : undefined);
+    if (invariant === 'edge-label node clearance') {
+      // A label move cannot repair a preset whose stroke also crosses a node.
+      // Keep the fast feasibility order, but report the obstructed route first.
+      const collision = firstRouteNodeCollision(edge, points);
+      if (collision) return { invariant: 'node clearance', ...collision };
+    }
+    if (invariant === 'placed edge-label clearance') {
+      const evidence = {};
+      routeClearsPlacedLabels(edge, points, candidateLabelRect(edge, points), evidence);
+      return { invariant, ...evidence };
+    }
+    if (invariant === 'node clearance') {
+      return { invariant, ...firstRouteNodeCollision(edge, points) };
+    }
+    if (invariant === 'readable segment rhythm') {
+      const segmentIndex = points.slice(0, -1).findIndex((point, index) => {
+        const minimum = hardRouteSegmentMinimum(points, index);
+        return Math.hypot(points[index + 1][0] - point[0], points[index + 1][1] - point[1]) + 0.0001 < minimum;
+      });
+      return {
+        invariant,
+        segmentIndex,
+        actualSegmentPx: Math.hypot(
+          points[segmentIndex + 1][0] - points[segmentIndex][0],
+          points[segmentIndex + 1][1] - points[segmentIndex][1],
+        ),
+        requiredSegmentPx: hardRouteSegmentMinimum(points, segmentIndex),
+      };
+    }
+    if (invariant === 'edge-label node clearance') {
+      const labelRect = candidateLabelRect(edge, points);
+      const obstacle = [...nodes.values()].find((node) => rectsOverlap(labelRect, node, -2));
+      return { invariant, labelRect, obstacleNode: obstacle?.id };
+    }
+    return { invariant };
+  }
+
+  function isReadableAutomaticRoute(edge) {
+    return workflow.schema_version === 2
+      && !Array.isArray(edge.via)
+      && edge.channelX === undefined
+      && edge.channelY === undefined
+      && (!edge.route || edge.route === 'auto');
+  }
+
+  function independentAutomaticRoute(edge) {
+    return workflow.schema_version === 2
+      && !edge.via && edge.channelX === undefined && edge.channelY === undefined
+      && !edge.labelAt
+      && (!edge.route || edge.route === 'auto')
+      && (!edge.fromSide || edge.fromSide === 'auto')
+      && (!edge.toSide || edge.toSide === 'auto');
+  }
+
+  function routeInteractionMetrics(edge, points) {
+    let properCrossingCount = 0;
+    let unrelatedBendContactCount = 0;
+    let sharedCorridorPx = 0;
+    let oppositeParallelDeficit = 0;
+    const extent = routeBounds(points);
+    const nearbyRoutes = obstacleGrid.query({
+      minX: extent.minX - 8, minY: extent.minY - 8,
+      maxX: extent.maxX + 8, maxY: extent.maxY + 8,
+    })
+      .filter((item) => item.kind === 'route')
+      .sort((left, right) => left.sequence - right.sequence);
+    for (const item of nearbyRoutes) {
+      const otherEdge = item.edge;
+      const routed = item.routed;
+      const sharedEndpoint = [edge.from, edge.to].some((id) => id === otherEdge.from || id === otherEdge.to);
+      if (sharedEndpoint && workflow.schema_version !== 2) continue;
+      if (!sharedEndpoint && isReadableAutomaticRoute(edge)) {
+        unrelatedBendContactCount += polylineBendContacts(points, routed.points).length;
+      }
+      if (isReadableAutomaticRoute(edge)) {
+        oppositeParallelDeficit += longCounterflowDeficit(points, routed.points);
+      }
+      sharedCorridorPx += collectAmbiguousCorridors({
+        routedRelations: [{ relation: edge, points }, { relation: otherEdge, points: routed.points }],
+        includeSharedEndpoints: () => workflow.schema_version === 2,
+        allowShortWorkflowTrunks: workflow.schema_version === 2,
+      }).reduce((total, hit) => total + hit.overlapLength, 0);
+      for (let left = 0; left < points.length - 1; left += 1) {
+        for (let right = 0; right < routed.points.length - 1; right += 1) {
+          if (properAxisCrossing(points[left], points[left + 1], routed.points[right], routed.points[right + 1])) {
+            properCrossingCount += 1;
+          }
+        }
+      }
+    }
+    return { properCrossingCount, unrelatedBendContactCount, sharedCorridorPx, oppositeParallelDeficit };
+  }
+
+  function automaticForwardReversePx(edge, points) {
+    const from = nodes.get(edge.from);
+    const to = nodes.get(edge.to);
+    if (!from || !to || ['return', 'error'].includes(edge.role) || to.col <= from.col) return 0;
+    return points.slice(0, -1).reduce((total, point, index) => (
+      total + Math.max(0, point[0] - points[index + 1][0])
+    ), 0);
+  }
+
+  // Reserve only a measured, feasible horizontal arrival, not a future whole
+  // route. This preference applies to automatic same-column upward rails only.
+  const laterArrivalCache = new Map();
+  function laterArrivalBlockCount(edge, points) {
+    if (!independentAutomaticRoute(edge)
+      || ['labelDx', 'labelDy', 'labelSegment'].some(field => edge[field] !== undefined)) return 0;
+    const from = nodes.get(edge.from), to = nodes.get(edge.to);
+    if (from.col !== to.col || to.cy >= from.cy) return 0;
+    let cached = laterArrivalCache.get(edge);
+    if (!cached || cached.routeCount !== pathCache.size) {
+      const arrivals = [];
+      const eligible = workflow.edges.filter(incoming => {
+        if (incoming === edge || pathCache.has(incoming) || !independentAutomaticRoute(incoming)
+          || ['labelDx', 'labelDy', 'labelSegment'].some(field => incoming[field] !== undefined)) return false;
+        const source = nodes.get(incoming.from), target = nodes.get(incoming.to);
+        return source && target && target.col === from.col && source.col !== target.col
+          && target.cy > to.cy && target.cy < from.cy;
+      });
+      // Skip crowded scenes entirely: no order-dependent first-eight choice,
+      // and at most eight prospective feasibility probes for this rail/scene.
+      for (const incoming of eligible.length <= 8 ? eligible : []) {
+        const source = nodes.get(incoming.from), target = nodes.get(incoming.to);
+        const fromSide = source.cx < target.cx ? 'right' : 'left';
+        const toSide = source.cx < target.cx ? 'left' : 'right';
+        const start = anchor(source, fromSide), end = anchor(target, toSide);
+        const prospective = joinRoutePoints(start,
+          corridorViaX(start, end, fromSide, toSide, (start[0] + end[0]) / 2), end);
+        if (!readableCandidateIsFeasible(incoming, prospective, source, target, fromSide, toSide)) continue;
+        const interaction = routeInteractionMetrics(incoming, prospective);
+        if (interaction.properCrossingCount || interaction.unrelatedBendContactCount || interaction.sharedCorridorPx
+          || labelRouteClearanceDeficit(incoming, prospective)) continue;
+        arrivals.push([outwardStub(end, toSide), end]);
+      }
+      cached = { routeCount: pathCache.size, arrivals };
+      laterArrivalCache.set(edge, cached);
+    }
+    return cached.arrivals.filter(([a, b]) => points.slice(1, -2).some((start, index) => (
+      properAxisCrossing(start, points[index + 2], a, b)
+    ))).length;
+  }
+
+  function readableCandidateCost(
+    edge,
+    points,
+    ordinal,
+    naturalFromSide,
+    naturalToSide,
+  ) {
+    const interaction = routeInteractionMetrics(edge, points);
+    const segmentLengths = points.slice(0, -1).map((point, index) => (
+      Math.abs(points[index + 1][0] - point[0]) + Math.abs(points[index + 1][1] - point[1])
+    ));
+    const routeLength = segmentLengths.reduce((total, length) => total + length, 0);
+    const directLength = Math.abs(points.at(-1)[0] - points[0][0]) + Math.abs(points.at(-1)[1] - points[0][1]);
+    const interiorPreferred28Deficit = segmentLengths.slice(1, -1)
+      .reduce((total, length) => total + Math.max(0, 28 - length), 0);
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const [x, y] of points) {
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y);
+      maxY = Math.max(maxY, y);
+    }
+    const canvasGrowthPx = Math.max(0, -minX)
+      + Math.max(0, maxX - minimumCanvasWidth)
+      + Math.max(0, -minY)
+      + Math.max(0, maxY - autoHeight);
+    const from = nodes.get(edge.from);
+    const to = nodes.get(edge.to);
+    const naturalStart = anchor(from, naturalFromSide);
+    const naturalEnd = anchor(to, naturalToSide);
+    const portDisplacementPx = Math.abs(points[0][0] - naturalStart[0])
+      + Math.abs(points[0][1] - naturalStart[1])
+      + Math.abs(points.at(-1)[0] - naturalEnd[0])
+      + Math.abs(points.at(-1)[1] - naturalEnd[1]);
+    const legacyCoordinateDisplacement = Math.abs(from.cx - LEGACY_COLUMN_CENTERS[from.col])
+      + Math.abs(to.cx - LEGACY_COLUMN_CENTERS[to.col]);
+    return {
+      automaticForwardReversePx: automaticForwardReversePx(edge, points),
+      properCrossingCount: interaction.properCrossingCount,
+      unrelatedBendContactCount: interaction.unrelatedBendContactCount,
+      sharedCorridorPx: interaction.sharedCorridorPx,
+      laterArrivalBlockCount: laterArrivalBlockCount(edge, points),
+      labelRouteClearanceDeficit: labelRouteClearanceDeficit(edge, points),
+      oppositeParallelDeficit: interaction.oppositeParallelDeficit,
+      interiorPreferred28Deficit,
+      // Keep bend count first for ordinary routes; avoid a many-fold outer trip
+      // solely to save a corner when the endpoints share a column.
+      excessiveVerticalTravelPx: independentAutomaticRoute(edge) && from.col === to.col && from.cy !== to.cy
+        ? Math.max(0, routeLength - 2 * Math.abs(to.cy - from.cy)) : 0,
+      bendCount: Math.max(0, points.length - 2),
+      stretchMilli: Math.round((directLength > 0 ? routeLength / directLength : 1) * COST_MILLI_SCALE),
+      canvasGrowthPx,
+      portDisplacementMilli: Math.round(portDisplacementPx * COST_MILLI_SCALE),
+      legacyCoordinateDisplacement,
+      stableCandidateOrdinal: ordinal,
+    };
+  }
+
+  function readableAutomaticCandidateSet(
+    edge,
+    from,
+    to,
+    start,
+    end,
+    fromSide,
+    toSide,
+    {
+      ordinalOffset = 0,
+      naturalFromSide = fromSide,
+      naturalToSide = toSide,
+    } = {},
+  ) {
+    const midX = (start[0] + end[0]) / 2;
+    const laneGapY = from.lane === to.lane
+      ? laneTop(from.lane) - 16
+      : gapYBetween(from.lane, to.lane, edge.bias ?? 0.5);
+    const topY = Math.max(8, Math.min(laneTop(from.lane), laneTop(to.lane)) - 16);
+    const bottomY = Math.max(
+      laneTop(from.lane) + laneHeight(from.lane),
+      laneTop(to.lane) + laneHeight(to.lane),
+    ) + 16;
+    const outsideLeft = layout.laneX - 20;
+    const outsideRight = layout.laneX + layout.laneW + 12;
+    const rawCandidates = [
+      { family: 'facing-straight', via: [] },
+      { family: 'horizontal-then-vertical', via: [[end[0], start[1]]] },
+      { family: 'vertical-then-horizontal', via: [[start[0], end[1]]] },
+      { family: 'lane-gap-corridor', via: corridorViaY(start, end, fromSide, toSide, laneGapY) },
+      { family: 'column-gap-corridor', via: corridorViaX(start, end, fromSide, toSide, midX) },
+      { family: 'outside-left', via: corridorViaX(start, end, fromSide, toSide, outsideLeft) },
+      { family: 'outside-right', via: corridorViaX(start, end, fromSide, toSide, outsideRight) },
+      { family: 'top-corridor', via: corridorViaY(start, end, fromSide, toSide, topY) },
+      { family: 'bottom-corridor', via: corridorViaY(start, end, fromSide, toSide, bottomY) },
+      // A full 16px stub may put a cross-lane arrival through a lane title.
+      // Try the existing hard minimum too; the same feasibility and route
+      // interaction checks decide whether this opens a clear outer corridor.
+      ...(layoutFeedback.reverseSourcePorts ? [{ family: 'outside-left-short-stubs', via: corridorViaX(start, end, fromSide, toSide, outsideLeft, HARD_ROUTE_RHYTHM.endpoint) },
+      { family: 'outside-right-short-stubs', via: corridorViaX(start, end, fromSide, toSide, outsideRight, HARD_ROUTE_RHYTHM.endpoint) }] : []),
+      // Offset tracks let several routes through one gap run side by side.
+      ...[-12, 12, -24, 24].flatMap((offset) => [
+        { family: 'lane-gap-corridor', via: corridorViaY(start, end, fromSide, toSide, laneGapY + offset) },
+        { family: 'column-gap-corridor', via: corridorViaX(start, end, fromSide, toSide, midX + offset) },
+      ]),
+    ].map((candidate) => ({
+      ...candidate,
+      // Failed-route diagnostics also inspect rejected candidates. Keep their
+      // complete geometry before filtering for feasible routes.
+      points: joinRoutePoints(start, candidate.via, end),
+    }));
+    const candidates = rawCandidates.map((candidate, ordinal) => ({
+      ...candidate,
+      ordinal: ordinalOffset + ordinal,
+    })).filter(({ points }) => (
+      readableCandidateIsFeasible(edge, points, from, to, fromSide, toSide)
+    )).map((candidate) => ({
+      ...candidate,
+      cost: readableCandidateCost(
+        edge,
+        candidate.points,
+        candidate.ordinal,
+        naturalFromSide,
+        naturalToSide,
+      ),
+    })).sort((left, right) => compareCost(left.cost, right.cost));
+    return { rawCandidates, candidates, outsideRight };
+  }
+
+  function workflowEdgeLabelPoint(edge, points) {
+    if (workflow.schema_version === 1) {
+      if (edge.labelAt || Number.isInteger(edge.labelSegment) || points.length !== 3) {
+        return labelPoint(edge, points);
+      }
+      const segmentLengths = [0, 1].map((index) => Math.hypot(
+        points[index + 1][0] - points[index][0],
+        points[index + 1][1] - points[index][1],
+      ));
+      const labelSegment = segmentLengths[0] >= segmentLengths[1] ? 0 : 1;
+      const point = labelPoint({ ...edge, labelSegment }, points);
+      if (points[labelSegment][0] === points[labelSegment + 1][0]) point[1] += 10;
+      return point;
+    }
+    if (!edge.labelAt && !Number.isInteger(edge.labelSegment)
+      && edge.labelDx === undefined && edge.labelDy === undefined
+      && points.length === 2 && points[0][0] === points[1][0]) {
+      // Center implicit v2 vertical labels in the corridor. Authored offsets
+      // retain their existing source-relative anchor, including explicit zero.
+      const x = points[0][0];
+      let labelSide = 0;
+      if (layoutFeedback.fanInLabelClearance && !preservesWorkflowAbsoluteGeometry(workflow)) {
+        // On a failed-route retry, leave the shared arrival side open. The
+        // label stays beside its own straight edge, with an 8px mask gap;
+        // normal node, route, label and frame checks still decide feasibility.
+        const incoming = workflow.edges.filter(other => other !== edge && other.to === edge.to)
+          .map(other => nodes.get(other.from)?.cx)
+          .filter(value => Number.isFinite(value) && Math.abs(value - x) > 4);
+        if (incoming.length && incoming.every(value => value < x)) labelSide = 1;
+        else if (incoming.length && incoming.every(value => value > x)) labelSide = -1;
+      }
+      return [x + labelSide * (workflowLabelWidth(edge.label, edge) / 2 + 8),
+        (points[0][1] + points[1][1]) / 2];
+    }
+    if (edge.labelAt || Number.isInteger(edge.labelSegment) || points.length <= 2) {
+      return labelPoint(edge, points);
+    }
+    const segments = points.slice(0, -1).map((point, index) => ({
+      index,
+      horizontal: Math.abs(points[index + 1][1] - point[1]) <= 0.0001,
+      length: Math.hypot(
+        points[index + 1][0] - point[0],
+        points[index + 1][1] - point[1],
+      ),
+    })).sort((left, right) => (
+      Number(right.horizontal) - Number(left.horizontal)
+      || right.length - left.length
+      || left.index - right.index
+    ));
+    const pointOn = (labelSegment) => {
+      const point = labelPoint({ ...edge, labelSegment }, points);
+      if (points[labelSegment][0] === points[labelSegment + 1][0]) point[1] += 10;
+      return point;
+    };
+    // The longest horizontal run is the preferred home, but a run shorter than
+    // its label pushes the label onto a node, and the planner then detours the
+    // whole edge to manufacture a longer run. When the preferred run is that
+    // short, use the next run that keeps the label clear of every node and
+    // inside one lane, off the lane dividers, before giving up on it.
+    const width = workflowLabelWidth(edge.label, edge);
+    const clearOfNodes = ([lx, ly]) => {
+      const rect = { x: lx - width / 2, y: ly - EDGE_LABEL_ASCENT, width, height: EDGE_LABEL_HEIGHT };
+      return ![...nodes.values()].some((node) => rectsOverlap(rect, node, -2));
+    };
+    const insideOneLane = ([lx, ly]) => lx - width / 2 >= layout.laneX + 4
+      && lx + width / 2 <= layout.laneX + layout.laneW - 4
+      && asArray(workflow.lanes).some((lane, index) => {
+      const top = laneTop(lane.id);
+      return ly - EDGE_LABEL_ASCENT >= top + 4
+        && ly - EDGE_LABEL_ASCENT + EDGE_LABEL_HEIGHT <= top + laneHeight(index) - 4;
+    });
+    const preferred = pointOn(segments[0]?.index ?? 0);
+    if (!edge.label || !segments[0]?.horizontal || segments[0].length >= width + 8
+        || clearOfNodes(preferred)) return preferred;
+    for (const segment of segments.slice(1)) {
+      if (segment.length < 28) continue;
+      const point = pointOn(segment.index);
+      if (clearOfNodes(point) && insideOneLane(point)) return point;
+    }
+    return preferred;
+  }
+
+  return {
+    routeClearsUnrelatedNodes, firstRouteNodeCollision, candidateLabelRect,
+    sceneLabelObstacles, readableCandidateIsFeasible, readablePresetRejection,
+    isReadableAutomaticRoute, independentAutomaticRoute, readableCandidateCost,
+    readableAutomaticCandidateSet, workflowEdgeLabelPoint,
+  };
+}
