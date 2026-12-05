@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'parse5';
-import { buildContributors, pullRequestDomain, releaseEras } from '../scripts/refresh-contributors.mjs';
+import { buildAuthor, buildContributors, pullRequestDomain, releaseEras } from '../scripts/refresh-contributors.mjs';
 import { backSvgBody, contributorRoutes, fitText, frontSvgBody, textWidth, validateContributors } from '../src/data/contributor-card.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -75,6 +75,22 @@ test('committed card data is valid and refuses unsafe or inconsistent records', 
   assert.throws(() => validateContributors({ ...data, people: [person, { ...structuredClone(data.people[1]), id: person.id }] }), /duplicate account id/);
 });
 
+test('the author card is No. 0000 with project release facts and is checked separately from the wall', () => {
+  const project = { since: 'v2.0.0', releases: 27, firstCommit: '2026-04-15' };
+  const author = buildAuthor([pull('Owner', 1, '2026-08-02T00:00:00Z', { release: 'v3.1.0' }), pull('Owner', 2, '2026-08-03T00:00:00Z', { domain: 'viewer' })], project);
+  assert.deepEqual({ no: author.no, slug: author.slug, prs: author.prs, since: author.since, releases: author.releases, firstMerged: author.firstMerged, list: author.list },
+    { no: 0, slug: 'owner', prs: 2, since: 'v2.0.0', releases: 27, firstMerged: '2026-04-15', list: [] });
+  assert.equal(buildAuthor([], project), null);
+  validateContributors({ ...data, author });
+  assert.throws(() => validateContributors({ ...data, author: { ...author, no: 1 } }), /No\. 0000/);
+  assert.throws(() => validateContributors({ ...data, author: { ...author, prs: 3 } }), /author domain counts/);
+  const front = frontSvgBody(author, { lang: 'en' });
+  assert.match(front, />AUTHOR</);
+  assert.match(front, />FIRST COMMIT</);
+  assert.match(front, /<tspan fill="#1E2A40"><\/tspan><tspan fill="url\(#ffoil\)">0000<\/tspan>/);
+  assert.match(frontSvgBody(data.people[0], { lang: 'en' }), />CONTRIBUTOR</);
+});
+
 test('card faces escape contributor-supplied text and keep long titles inside the card', () => {
   const person = structuredClone(data.people[0]);
   const payload = '<img src=x onerror=alert(1)>';
@@ -110,5 +126,27 @@ test('built site publishes a card page in both languages, a social image and a s
     const image = nodes(parse(html)).find(node => attr(node, 'property') === 'og:image');
     assert.equal(attr(image, 'content'), `https://archify.si/assets/contributors/${person.slug}.jpg`);
     assert.ok(fs.statSync(path.join(dist, 'assets/contributors', `${person.slug}.jpg`)).size > 10000, `${person.slug}: social image missing`);
+  }
+});
+
+test('the homepage band searches the contributor wall and the wall carries searchable tiles', () => {
+  const ext = cloudflare ? '' : '.html';
+  for (const lang of ['en', 'zh']) {
+    const home = nodes(parse(fs.readFileSync(path.join(dist, lang === 'zh' ? 'zh.html' : 'index.html'), 'utf8')));
+    const form = home.find(node => node.tagName === 'form' && attr(node, 'role') === 'search');
+    assert.equal(attr(form, 'action'), `${lang === 'zh' ? 'zh/' : ''}contributors${ext}`, lang);
+    assert.equal(attr(form, 'method'), 'get');
+    assert.ok(nodes(form).some(node => node.tagName === 'input' && attr(node, 'name') === 'q'), lang);
+    const cards = home.filter(node => node.tagName === 'a' && /\bcrew-card\b/.test(attr(node, 'class') || ''));
+    assert.equal(cards.length, 3, lang);
+    if (data.author) assert.equal(attr(cards[0], 'href'), `https://github.com/${data.author.login}`);
+    for (const card of cards.slice(data.author ? 1 : 0)) assert.match(attr(card, 'href'), new RegExp(`^${lang === 'zh' ? 'zh/' : ''}c/[a-z0-9-]+${ext}$`));
+    assert.ok(home.some(node => node.tagName === 'a' && attr(node, 'href') === `${lang === 'zh' ? 'zh/' : ''}contributors${ext}` && nodes(node).some(child => child.nodeName === '#text' && /Contributors|贡献者/.test(child.value))), `${lang}: footer link`);
+
+    const wall = nodes(parse(fs.readFileSync(path.join(dist, lang === 'zh' ? 'zh' : '', `contributors.html`), 'utf8')));
+    assert.ok(wall.some(node => node.tagName === 'input' && attr(node, 'id') === 'cc-q'), lang);
+    const tiles = wall.filter(node => node.tagName === 'li' && attr(node, 'class') === 'cc-tile');
+    assert.equal(tiles.length, data.people.length, lang);
+    assert.deepEqual(tiles.map(tile => attr(tile, 'data-slug')), data.people.map(person => person.slug), lang);
   }
 });

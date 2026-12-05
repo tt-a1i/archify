@@ -1,6 +1,6 @@
 ---
 import { contributorLinks } from '../data/contributor-links';
-import { people } from '../data/contributors';
+import { author, people } from '../data/contributors';
 import { frontSvgBody, padNumber, sortedDomains, svgDocument } from '../data/contributor-card.mjs';
 interface Props { lang?: 'en' | 'zh' }
 const { lang = 'en' } = Astro.props;
@@ -8,18 +8,21 @@ const zh = lang === 'zh';
 const links = contributorLinks(Astro.site, lang);
 const pulls = people.reduce((sum, person) => sum + person.prs, 0);
 const ranked = [...people].sort((a, b) => b.prs - a.prs || a.no - b.no);
-// Three real cards for the stage: the most active contributors, one per primary module so the colors differ.
-const deck: typeof people = [];
+// Three real cards for the stage: the author's No. 0000 on top, then the most
+// active contributors, one per primary module so the colors differ.
+const deck: typeof people = author ? [author] : [];
 for (const person of ranked) {
   if (deck.length === 3) break;
-  if (!deck.some((other) => sortedDomains(other)[0][0] === sortedDomains(person)[0][0])) deck.push(person);
+  if (!deck.some((other) => other !== author && sortedDomains(other)[0][0] === sortedDomains(person)[0][0])) deck.push(person);
 }
 const cards = deck.map((person, index) => ({
   person,
+  href: person === author ? `https://github.com/${encodeURIComponent(person.login)}` : links.card(person.slug),
   svg: svgDocument(frontSvgBody(person, { lang, avatar: `https://avatars.githubusercontent.com/${encodeURIComponent(person.login)}?s=192`, id: `crew${index}` }), ` role="img" aria-label="${person.login}"`),
 }));
 const faces = ranked.filter((person) => !deck.includes(person)).slice(0, 8);
 const last = padNumber(Math.max(...people.map((person) => person.no)));
+const authorLabel = zh ? '作者' : 'Author';
 const copy = zh
   ? {
       eyebrow: `贡献者 · No. 0001 — No. ${last}`,
@@ -58,8 +61,8 @@ const copy = zh
         </div>
       </div>
       <div class="crew-deck">
-        {cards.map(({ person, svg }, index) => (
-          <a class={`crew-card crew-card-${index}`} href={links.card(person.slug)} title={`No. ${padNumber(person.no)} · ${person.login}`} set:html={svg} />
+        {cards.map(({ person, href, svg }, index) => (
+          <a class={`crew-card crew-card-${index}`} href={href} title={`No. ${padNumber(person.no)} · ${person.login}${person === author ? ` · ${authorLabel}` : ''}`} {...(person === author ? { target: '_blank', rel: 'noopener' } : {})} set:html={svg} />
         ))}
       </div>
     </div>

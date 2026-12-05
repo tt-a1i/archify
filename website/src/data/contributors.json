@@ -30,6 +30,27 @@
       "end": "2026-11-30"
     }
   ],
+  "author": {
+    "no": 0,
+    "slug": "tt-a1i",
+    "id": "MDQ6VXNlcjUzMTQyNjYz",
+    "login": "tt-a1i",
+    "prs": 374,
+    "releases": 27,
+    "since": "v2.0.0",
+    "firstMerged": "2026-04-15",
+    "domains": {
+      "docs": 170,
+      "viewer": 70,
+      "quality": 36,
+      "integrations": 33,
+      "renderers": 32,
+      "cli": 15,
+      "analysis": 9,
+      "explainer": 9
+    },
+    "list": []
+  },
   "people": [
     {
       "no": 1,
