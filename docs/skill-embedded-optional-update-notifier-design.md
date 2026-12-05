@@ -112,9 +112,11 @@ archify/
 外部组件：
 
 ```text
-https://tt-a1i.github.io/archify/skill-updates/archify/stable.json
+https://archify.si/skill-updates/archify/stable.json
 <system-cache-dir>/archify-skill/version-<version-sha256-prefix>/committed-<generation>/state.json
 ```
+
+迁移说明：新版本使用 `https://archify.si/skill-updates/archify/stable.json`，已发布的旧版本仍读取 `https://tt-a1i.github.io/archify/skill-updates/archify/stable.json`；GitHub Pages 需在过渡期内继续提供该文件，不增加回退逻辑。
 
 职责划分：
 
@@ -173,7 +175,7 @@ flowchart TD
   "source": {
     "repository": "https://github.com/tt-a1i/archify"
   },
-  "updateManifestUrl": "https://tt-a1i.github.io/archify/skill-updates/archify/stable.json"
+  "updateManifestUrl": "https://archify.si/skill-updates/archify/stable.json"
 }
 ```
 
@@ -420,7 +422,7 @@ v0.1 只实现“忽略”和“查看变更”。Snooze/Skip 不预留运行时
 
 ### 15.1 最小网络披露
 
-检查器在成功检查后的 72 小时 ±20% TTL 到期时，才会再次向固定的 `https://tt-a1i.github.io/archify/skill-updates/archify/stable.json` 执行静态无条件 `GET`；失败后若 Skill 再次被激活，则在首次 6 小时、后续 24 小时退避到期时允许重试。它不回传服务端 `ETag`，也不上传：
+检查器在成功检查后的 72 小时 ±20% TTL 到期时，才会再次向固定的 `https://archify.si/skill-updates/archify/stable.json` 执行静态无条件 `GET`；失败后若 Skill 再次被激活，则在首次 6 小时、后续 24 小时退避到期时允许重试。它不回传服务端 `ETag`，也不上传：
 
 - 本地安装版本。
 - Agent 宿主名称。
