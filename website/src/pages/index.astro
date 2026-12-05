@@ -7,6 +7,8 @@ import Navigation from '../components/Navigation.astro';
 import Brand from '../components/Brand';
 import SponsorsStrip from '../components/SponsorsStrip.astro';
 import ProductFacts from '../components/ProductFacts.astro';
+import ContributorsBand from '../components/ContributorsBand.astro';
+import { contributorLinks } from '../data/contributor-links';
 import { sourceRef } from '../data/product-facts';
 import { defaultProofLabels } from '../data/default-proof-labels.mjs';
 import head from '../data/index-head.html?raw';
@@ -421,6 +423,8 @@ const { lang = 'en' } = Astro.props;
 
   <ProductFacts />
 
+  <ContributorsBand lang={lang} />
+
   <!-- CLOSING CTA -->
   <section id="cta">
     <div class="cta-glow" aria-hidden="true"></div>
@@ -450,6 +454,7 @@ const { lang = 'en' } = Astro.props;
         <a href="guide.html" data-i18n="nav-guide">Guide</a>
         <a href="gallery.html" data-i18n="nav-gallery">Proof Lab</a>
         <a href="community.html" data-i18n="footer-community">Community</a>
+        <a href={contributorLinks(Astro.site, lang).index()}>{lang === 'zh' ? '贡献者' : 'Contributors'}</a>
         <a href="https://github.com/tt-a1i/archify" target="_blank" rel="noopener">GitHub</a>
         <a href="https://github.com/tt-a1i/archify/blob/main/CHANGELOG.md" target="_blank" rel="noopener" data-i18n="footer-changelog">Changelog</a>
         <a href="https://github.com/tt-a1i/archify/blob/main/LICENSE" target="_blank" rel="noopener" data-i18n="footer-license">License</a>
