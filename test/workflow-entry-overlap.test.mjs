@@ -125,8 +125,8 @@ test('a pinned route that still rides an entry keeps its points and reports the 
     assert.equal(diagnostic.evidence.otherRelationship.diagramType, 'workflow');
     assert.equal(diagnostic.evidence.otherRelationship.collection, 'edges');
     assert.deepEqual([diagnostic.subject.id, diagnostic.evidence.otherRelationship.id].sort(), ['req0-req2', 'req2-svc2']);
-    assert.equal(segmentContainsSpan(skipPoints, diagnostic.evidence.otherSegmentIndex, diagnostic.evidence.from, diagnostic.evidence.to), true);
-    assert.equal(segmentContainsSpan(check, diagnostic.evidence.segmentIndex, diagnostic.evidence.from, diagnostic.evidence.to), true);
+    assert.equal(segmentContainsSpan(edge(compiled, diagnostic.evidence.otherRelationship.id).points, diagnostic.evidence.otherSegmentIndex, diagnostic.evidence.from, diagnostic.evidence.to), true, JSON.stringify(diagnostic.evidence));
+    assert.equal(segmentContainsSpan(edge(compiled, diagnostic.subject.id).points, diagnostic.evidence.segmentIndex, diagnostic.evidence.from, diagnostic.evidence.to), true, JSON.stringify(diagnostic.evidence));
     assert.equal(diagnostic.evidence.overlapLengthPx, 6);
     assert.deepEqual(diagnostic.evidence.from, [354, 166]);
     assert.deepEqual(diagnostic.evidence.to, [354, 172]);
@@ -183,8 +183,8 @@ test('a left-side departure that still meets the entry reports the short overlap
       assert.equal(hits[0].evidence.otherRelationship.diagramType, 'workflow');
       assert.equal(hits[0].evidence.otherRelationship.collection, 'edges');
       assert.deepEqual([hits[0].subject.id, hits[0].evidence.otherRelationship.id].sort(), ['req0-req2', 'req2-svc2']);
-      assert.equal(segmentContainsSpan(skipPoints, hits[0].evidence.otherSegmentIndex, hits[0].evidence.from, hits[0].evidence.to), true);
-      assert.equal(segmentContainsSpan(checkPoints, hits[0].evidence.segmentIndex, hits[0].evidence.from, hits[0].evidence.to), true);
+      assert.equal(segmentContainsSpan(edge(compiled, hits[0].evidence.otherRelationship.id).points, hits[0].evidence.otherSegmentIndex, hits[0].evidence.from, hits[0].evidence.to), true, JSON.stringify(hits[0].evidence));
+      assert.equal(segmentContainsSpan(edge(compiled, hits[0].subject.id).points, hits[0].evidence.segmentIndex, hits[0].evidence.from, hits[0].evidence.to), true, JSON.stringify(hits[0].evidence));
       assert.equal(hits[0].evidence.overlapLengthPx, 6);
       assert.deepEqual(hits[0].evidence.from, [354, 166]);
       assert.deepEqual(hits[0].evidence.to, [354, 172]);

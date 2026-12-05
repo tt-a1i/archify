@@ -2875,6 +2875,34 @@ function sameReversedEntrySpan(a, b) {
     && Math.abs(a.end[1] - b.end[1]) <= 0.0001;
 }
 
+function receiptSegmentIndex(points, start, end) {
+  const epsilon = 0.0001;
+  const span = Math.hypot(end[0] - start[0], end[1] - start[1]);
+  let bestIndex = points.length - 2;
+  let bestLength = 0;
+  for (let index = 0; index < points.length - 1; index += 1) {
+    const a = points[index];
+    const b = points[index + 1];
+    const horizontal = Math.abs(a[1] - b[1]) <= epsilon
+      && Math.abs(start[1] - end[1]) <= epsilon
+      && Math.abs(a[1] - start[1]) <= epsilon;
+    const vertical = Math.abs(a[0] - b[0]) <= epsilon
+      && Math.abs(start[0] - end[0]) <= epsilon
+      && Math.abs(a[0] - start[0]) <= epsilon;
+    if (!horizontal && !vertical) continue;
+    const axis = horizontal ? 0 : 1;
+    const low = Math.max(Math.min(a[axis], b[axis]), Math.min(start[axis], end[axis]));
+    const high = Math.min(Math.max(a[axis], b[axis]), Math.max(start[axis], end[axis]));
+    const length = high - low;
+    if (length + epsilon >= span) return index;
+    if (length > bestLength) {
+      bestLength = length;
+      bestIndex = index;
+    }
+  }
+  return bestIndex;
+}
+
 function validateWorkflow() {
   // Report edges by their authored index; the canonical order is internal.
   const authoredEdges = asArray(qualityResolvedWorkflow.edges);
@@ -3129,11 +3157,11 @@ function validateWorkflow() {
           subject: relationshipSubject('workflow', 'edges', leftIndex, left),
           evidence: {
             otherRelationship: relationshipSubject('workflow', 'edges', rightIndex, right),
-            otherSegmentIndex: routed[rightIndex].points.length - 2,
+            otherSegmentIndex: receiptSegmentIndex(routed[rightIndex].points, hit.start, hit.end),
             overlapLengthPx: length,
             from: hit.start,
             to: hit.end,
-            segmentIndex: hit.segmentIndex,
+            segmentIndex: receiptSegmentIndex(routed[leftIndex].points, hit.start, hit.end),
             pinned,
           },
           supportedFixes: ['keep the authored port and choose a corridor that does not reverse along the other edge\'s entry'],
