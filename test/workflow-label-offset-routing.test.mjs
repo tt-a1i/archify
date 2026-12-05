@@ -398,6 +398,14 @@ function narrowPhaseWorkflow(offset = {}, extras = {}) {
     );
     edges.push({ id: 'third', from: 't0', to: 't2', ...extras.third });
   }
+  if (extras.fourth) {
+    lanes.push({ id: 'fourth', label: 'Fourth lane heading' });
+    nodes.push(
+      { id: 'f0', lane: 'fourth', col: 0, type: 'backend', label: 'F0' },
+      { id: 'f2', lane: 'fourth', col: 1, type: 'backend', label: 'F2' },
+    );
+    edges.push({ id: 'fourth', from: 'f0', to: 'f2', ...extras.fourth });
+  }
   return {
     schema_version: 2,
     diagram_type: 'workflow',
@@ -498,6 +506,65 @@ test('a narrow phase omits label moves that land on neighboring labels', () => {
   assert.match(message, /labelAt \[/);
   assert.doesNotMatch(message, /labelDy -59/);
   assert.doesNotMatch(message, /labelDy -82/);
+});
+
+test('a heading repair that covers another label stays unnamed while a different heading remains', () => {
+  const offset = { labelDx: 147, labelDy: -78 };
+  const build = (topOffset, fourthOffset = { label: 'hold', labelDy: -35 }) => narrowPhaseWorkflow(topOffset, {
+    bottom: { label: 'paid', labelDx: 105, labelDy: -217 },
+    third: { label: 'done', labelDx: 105, labelDy: -298 },
+    fourth: fourthOffset,
+  });
+  const shifted = compileWorkflow({ workflow: build(offset), qualityProfile: 'standard' });
+  assert.equal(shifted.ok, false, JSON.stringify(diagnosticsOf(shifted)));
+  const headings = diagnosticsOf(shifted).filter((diagnostic) => diagnostic.code === 'workflow/label-heading-overlap');
+  const top = headings.find((diagnostic) => diagnostic.subject.edge === 'top');
+  const fourth = headings.find((diagnostic) => diagnostic.subject.edge === 'fourth');
+  assert.ok(top && fourth, JSON.stringify(diagnosticsOf(shifted)));
+  assert.doesNotMatch(top.message, /labelDy -59/);
+  assert.doesNotMatch(top.message, /labelDy -82/);
+  const above = (message) => Number(message.match(/set labelDy (-?\d+) \(above\)/)?.[1]);
+  const fourthDy = above(fourth.message);
+  assert.ok(Number.isFinite(fourthDy), fourth.message);
+  assert.doesNotMatch(fourth.message, /no placement directly above or below/);
+  const landed = compileWorkflow({
+    workflow: build({ labelDx: 147, labelDy: -59 }, { label: 'hold', labelDy: fourthDy }),
+    qualityProfile: 'standard',
+  });
+  assert.equal(landed.ok, false, JSON.stringify(diagnosticsOf(landed)));
+  assert.ok(
+    diagnosticsOf(landed).some((diagnostic) => diagnostic.message.includes('Labels "done" and "confirm payment" overlap')),
+    JSON.stringify(diagnosticsOf(landed)),
+  );
+});
+
+function twoHeadingWorkflowWithNodeClash() {
+  const workflow = twoHeadingWorkflow({ labelDy: -35 }, { labelDy: -35 });
+  workflow.lanes.push({ id: 'hold', label: 'Hold lane heading' });
+  workflow.nodes.push(
+    { id: 'e', lane: 'hold', col: 0, type: 'backend', label: 'E' },
+    { id: 'f', lane: 'hold', col: 1, type: 'backend', label: 'F' },
+  );
+  // This label already sits on its node before either heading move.
+  workflow.edges.push({ id: 'ef', from: 'e', to: 'f', label: 'ship', labelDx: -65 });
+  return workflow;
+}
+
+test('a heading repair still names the move when the document already fails elsewhere', () => {
+  const shifted = compileWorkflow({ workflow: twoHeadingWorkflowWithNodeClash(), qualityProfile: 'standard' });
+  assert.equal(shifted.ok, false, JSON.stringify(diagnosticsOf(shifted)));
+  const diagnostics = diagnosticsOf(shifted);
+  assert.ok(
+    diagnostics.some((diagnostic) => diagnostic.message.includes('overlaps node')),
+    JSON.stringify(diagnostics),
+  );
+  const headings = diagnostics.filter((diagnostic) => diagnostic.code === 'workflow/label-heading-overlap');
+  assert.equal(headings.length, 2, JSON.stringify(diagnostics));
+  for (const diagnostic of headings) {
+    assert.doesNotMatch(diagnostic.message, /no placement directly above or below/);
+    assert.match(diagnostic.message, /set labelDy -?\d+ \(below\)/);
+    assert.match(diagnostic.message, /set labelDy -?\d+ \(above\)/);
+  }
 });
 
 test('a showcase offset that covers a lane heading keeps the route and fails clearance', () => {

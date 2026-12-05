@@ -185,17 +185,19 @@ export function createWorkflowValidation(scene, router, {
 
   // A move can clear this label while another label still covers its own
   // heading. That document does not compile, and the move is still the repair
-  // for this label. A remaining route or node error is not that case. Both
-  // labels may carry the same text, so the surviving heading diagnostics are
-  // matched by the authored edge pointer.
-  function headingRepairSurvives(edgeIndex, authoredPath, edit) {
+  // for this label when the only remaining errors are other heading overlaps
+  // and errors the document already had. A new label collision, route error,
+  // or node error drops the move. Both labels may carry the same text, so the
+  // surviving heading diagnostics are matched by the authored edge pointer.
+  function headingRepairSurvives(edgeIndex, authoredPath, edit, preExisting) {
     const result = compileLabelRepair(edgeIndex, edit);
     if (!result) return false;
     if (result.ok) return result.preservesGeometry;
-    const headings = (result.diagnostics || [])
-      .filter((diagnostic) => diagnostic.code === 'workflow/label-heading-overlap');
-    if (headings.some((diagnostic) => diagnostic.subject?.path === authoredPath)) return false;
-    return headings.length > 0;
+    const diagnostics = result.diagnostics || [];
+    if (diagnostics.length === 0) return false;
+    return diagnostics.every((diagnostic) => (diagnostic.code === 'workflow/label-heading-overlap'
+      ? diagnostic.subject?.path !== authoredPath
+      : preExisting.has(diagnostic.message)));
   }
 
   function phaseIntervalConflicts() {
@@ -646,6 +648,9 @@ export function createWorkflowValidation(scene, router, {
     if (workflow.schema_version === 2) {
       const sceneObstacles = renderedHeadingObstacles();
       const routePhaseBands = workflowSceneLabelObstacles().filter((candidate) => candidate.kind === 'phase-header');
+      // A heading probe must not blame the move for errors the document
+      // already reported before the move.
+      const preExistingProblems = new Set(problems);
       for (const rect of labelRects) {
         const obstacle = sceneObstacles.find((candidate) => rectsOverlap(rect, candidate));
         if (!obstacle) continue;
@@ -655,7 +660,9 @@ export function createWorkflowValidation(scene, router, {
         // because two edges may share the label text.
         const authoredPath = `/edges/${sourceIndexes.edges.get(rect.relation)}`;
         const repairFits = (edit) => {
-          if (discoverFixes && edgeIndex !== undefined) return headingRepairSurvives(edgeIndex, authoredPath, edit);
+          if (discoverFixes && edgeIndex !== undefined) {
+            return headingRepairSurvives(edgeIndex, authoredPath, edit, preExistingProblems);
+          }
           if (!edit.labelAt) return true;
           const [x, y] = edit.labelAt;
           const placed = {
