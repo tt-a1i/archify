@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { viewerCssSources } from '../scripts/generate-viewer.mjs';
 
 // Static regression for tt-a1i/archify#1040: Passport, Finder and Figure-index
 // reader text must meet WCAG 2.2 SC 1.4.3 (4.5:1) in every light preset.
@@ -11,7 +12,9 @@ import assert from 'node:assert/strict';
 // surfaces) so the floor is enforced without a browser.
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const css = fs.readFileSync(path.resolve(here, '..', 'viewer', 'viewer.css'), 'utf8');
+const css = viewerCssSources
+  .map((file) => fs.readFileSync(path.resolve(here, '..', 'viewer', file), 'utf8'))
+  .join('');
 
 const FLOOR = 4.5;
 
