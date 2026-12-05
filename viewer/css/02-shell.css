@@ -1,0 +1,273 @@
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  --archify-page-top: 2rem;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  background: var(--bg);
+  min-height: 100vh;
+  padding: var(--archify-page-top) 2rem 2rem;
+  color: var(--text);
+  /* Theme surfaces change together; animating the page background leaves it
+     visibly out of sync with the SVG and panel for the first 200ms. */
+}
+
+html[data-preset="signal-flow"] body {
+  background-image:
+    radial-gradient(circle at 18% -8%, rgba(34, 211, 238, 0.14), transparent 34rem),
+    radial-gradient(circle at 92% 18%, rgba(139, 92, 246, 0.12), transparent 30rem);
+  background-attachment: fixed;
+}
+html[data-preset="signal-flow"][data-theme="light"] body {
+  background-image:
+    radial-gradient(circle at 18% -8%, rgba(6, 182, 212, 0.12), transparent 34rem),
+    radial-gradient(circle at 92% 18%, rgba(139, 92, 246, 0.08), transparent 30rem);
+}
+html[data-preset="blueprint"] body {
+  background-image:
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 32px 32px;
+  background-position: -1px -1px;
+  background-attachment: fixed;
+}
+html[data-preset="editorial"] body {
+  background-image:
+    linear-gradient(90deg, transparent 0, transparent 5.4rem, color-mix(in srgb, var(--security-stroke) 18%, transparent) 5.4rem, color-mix(in srgb, var(--security-stroke) 18%, transparent) calc(5.4rem + 1px), transparent calc(5.4rem + 1px)),
+    repeating-linear-gradient(0deg, transparent 0, transparent 31px, color-mix(in srgb, var(--grid) 36%, transparent) 31px, color-mix(in srgb, var(--grid) 36%, transparent) 32px);
+  background-attachment: fixed;
+}
+
+/* Gallery/embed mode keeps the generated artifact as the source of truth
+   while presenting only its diagram surface inside a proof card. */
+html[data-embed="true"] body {
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--bg);
+  background-image: none;
+}
+html[data-embed="true"] .toolbar,
+html[data-embed="true"] .header,
+html[data-embed="true"] .cards,
+html[data-embed="true"] .diagram-nav,
+html[data-embed="true"] .overview-map,
+html[data-embed="true"] .focus-chip,
+html[data-embed="true"] .route-probe,
+html[data-embed="true"] .semantic-lens,
+html[data-embed="true"] .diagram-guide,
+html[data-embed="true"] .node-finder,
+html[data-embed="true"] .node-outline { display: none !important; }
+html[data-embed="true"] .container { max-width: none; }
+html[data-embed="true"] .diagram-container {
+  padding: 0.5rem;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+html[data-embed="true"] .diagram-container svg { min-width: 0; }
+
+/* Presentation Stage is a viewer-only layer: it gives the live diagram
+   the viewport while keeping guided views, theme, focus, and exports real.
+   Embed mode wins when both query parameters are present. */
+html[data-present="true"]:not([data-embed="true"]) body {
+  --archify-page-top: 1rem;
+  height: 100dvh;
+  min-height: 0;
+  padding: 1rem;
+  overflow: hidden;
+}
+html[data-present="true"]:not([data-embed="true"]) .container {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 100%;
+  max-width: none;
+  height: calc(100dvh - 2rem);
+}
+html[data-present="true"]:not([data-embed="true"]) .header {
+  flex: none;
+  min-width: 0;
+  margin: 0;
+  padding-right: 23rem;
+}
+html[data-present="true"]:not([data-embed="true"]) .header-row { margin-bottom: 0.25rem; }
+html[data-present="true"]:not([data-embed="true"]) .subtitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html[data-present="true"]:not([data-embed="true"]) .diagram-container {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  padding: 0.75rem;
+  padding-bottom: calc(0.75rem + var(--archify-nav-reserve));
+}
+html[data-present="true"]:not([data-embed="true"]) .diagram-container > svg {
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+  width: 100%;
+  min-width: 0;
+}
+html[data-present="true"]:not([data-embed="true"]) .cards { display: none; }
+html[data-present="true"]:not([data-embed="true"]) #btn-present {
+  border-color: var(--frontend-stroke);
+  color: var(--frontend-stroke);
+}
+
+/* The reader owns only the outer scale. Compact automatic sequences fit at
+   their authored text size or larger. Long sequences and waterfall rows
+   favor reading width and page scroll; other diagrams keep height fitting.
+   Small automatic canvases retain a modest scale inside a usable shell.
+   Every strategy preserves the authored SVG/viewBox and semantic geometry. */
+.container {
+  width: 100%;
+  max-width: var(--archify-reader-width, 1440px);
+  margin: 0 auto;
+}
+html[data-reader-area="true"] .diagram-container {
+  min-height: var(--archify-diagram-min-height);
+  display: flex;
+  align-items: center;
+}
+html[data-reader-area="true"] .diagram-container > svg { flex-shrink: 0; }
+/* The original SVG legend can use the outer corner while the capped or fitted
+   diagram stays centered. The container still clips all outer paint. */
+.diagram-container:has([data-reader-legend-corner]) > svg { overflow: visible; }
+.diagram-container [data-reader-legend-corner] {
+  transform-origin: 0 0;
+  transform-box: view-box;
+  transform: var(--archify-reader-legend-transform);
+}
+html[data-reader-narrow="true"]:not([data-present="true"]) .diagram-container > svg {
+  min-width: 0;
+  max-width: var(--archify-diagram-max-width);
+  margin-inline: auto;
+}
+@media (min-width: 768px) and (max-height: 920px) {
+  .header { margin-bottom: 1rem; }
+  .diagram-container { padding: 1rem; }
+  .cards { margin-top: 1rem; }
+  .card { padding: 1rem; }
+}
+
+.header { margin-bottom: 1.5rem; padding-right: 29.5rem; }
+
+html[data-preset="signal-flow"] .header,
+html[data-preset="blueprint"] .header,
+html[data-preset="editorial"] .header { padding-right: 29.5rem; }
+
+.header-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.75rem;
+  margin-bottom: 0.25rem;
+}
+
+.pulse-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  background: var(--frontend-stroke);
+  border-radius: 50%;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--frontend-stroke) 16%, transparent);
+  animation: none;
+}
+
+html[data-motion-capable="true"] .pulse-dot { animation: pulse 2s infinite; }
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
+h1 {
+  font-size: 1.5rem;
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+}
+
+.subtitle {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  line-height: 1.55;
+  margin-left: 1.375rem;
+}
+
+html[data-preset="signal-flow"] .header-row::after {
+  content: attr(data-preset-badge-signal-flow);
+  flex: none;
+  margin-left: 0.25rem;
+  color: var(--frontend-stroke);
+  border: 1px solid var(--frontend-stroke);
+  border-radius: 999px;
+  padding: 0.28rem 0.6rem;
+  font-size: 0.625rem;
+  letter-spacing: 0.12em;
+  opacity: 0.82;
+  box-shadow: 0 0 20px rgba(34, 211, 238, 0.12);
+  white-space: nowrap;
+}
+
+html[data-preset="blueprint"] .pulse-dot {
+  width: 10px;
+  height: 10px;
+  border: 1px solid var(--frontend-stroke);
+  border-radius: 1px;
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--bg);
+  transform: rotate(45deg);
+  animation: none;
+}
+html[data-preset="blueprint"] .header-row::after {
+  content: attr(data-preset-badge-blueprint);
+  flex: none;
+  margin-left: 0.25rem;
+  padding: 0.28rem 0.55rem;
+  border-top: 1px solid var(--frontend-stroke);
+  border-bottom: 1px solid var(--frontend-stroke);
+  color: var(--frontend-stroke);
+  font-size: 0.5625rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  white-space: nowrap;
+}
+
+html[data-preset="editorial"] h1,
+html[data-preset="editorial"] .card h3 {
+  font-family: Georgia, 'Times New Roman', 'Songti SC', STSong, serif;
+  letter-spacing: -0.02em;
+}
+html[data-preset="editorial"] h1 { font-size: 1.72rem; font-weight: 600; }
+html[data-preset="editorial"] .pulse-dot {
+  width: 9px;
+  height: 9px;
+  border: 1px solid var(--arrow-emphasis);
+  border-radius: 0;
+  background: var(--arrow-emphasis);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--arrow-emphasis) 14%, transparent);
+  transform: rotate(45deg);
+  animation: none;
+}
+html[data-preset="editorial"] .header-row::after {
+  content: attr(data-preset-badge-editorial);
+  flex: none;
+  margin-left: 0.25rem;
+  padding: 0.32rem 0 0.24rem;
+  border-bottom: 2px solid var(--arrow-emphasis);
+  color: var(--arrow-emphasis);
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 0.625rem;
+  font-style: italic;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+

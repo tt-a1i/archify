@@ -9,10 +9,9 @@ and legend previews, `route-probe.js` for directed paths and Route Journey,
 `focus.js` for semantic selection, relationships, reachability and shared flow tokens,
 `tree-branches.js` for hierarchy expand/collapse (active only on tree diagrams),
 `export.js` for export menus, serialization, images, cards, clipboard and WebM,
-`export-cleanup.js` for its private SVG clone cleanup, `viewer.css` for the
-main Viewer stylesheet, and `template.source.html` for the remaining shell.
-`viewer.css` owns the complete main `<style>` block; the font-face block remains
-in the shell because it carries its license notice and embedded font data.
+`export-cleanup.js` for its private SVG clone cleanup, `css/` for the ordered
+main Viewer stylesheet fragments, `fonts.css` for the licensed embedded WOFF2
+subsets, and `template.source.html` for the remaining shell.
 `archify/assets/template.html` is the committed generated artifact, consumed
 unchanged by all ten renderers and the installed Skill. These maintainer
 sources live outside the packaged `archify/` directory.
@@ -30,10 +29,12 @@ node archify/bin/archify.mjs compare architecture archify/examples/checkout-plat
 bytes. Rebuild other affected examples and distribution outputs according to
 [Contributing](../CONTRIBUTING.md#packages-and-generated-artifacts).
 
-Assembly inserts JavaScript fragments verbatim at fixed markers.
-The CSS fragment is authored at column zero and reindented four spaces when it
-is inserted into the shell's `<style>` block; this preserves the delivered
-template bytes while keeping the standalone source easy to edit.
+Assembly inserts JavaScript fragments verbatim at fixed markers. It concatenates
+`css/01-theme.css` through `css/16-explanation.css` in filename order without
+separators, then reindents the combined stylesheet four spaces inside the
+shell's `<style>` block. `fonts.css` is injected verbatim at `ARCHIFY:FONTS`,
+including its license and embedded font data. These rules preserve the delivered
+template bytes while keeping the standalone sources easy to edit.
 Reader, Chrome Layout, Camera, Radar, Motion Governor, Finder, Intent Trace, Semantic Lens, Route Probe, Focus and Export
 extractions preserve delivered HTML bytes. Export cleanup adds a
 private function and a call, changing script bytes but preserving cleanup order
