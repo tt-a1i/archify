@@ -43,6 +43,21 @@ function overlapLength(a, b, c, d) {
   return Math.max(0, high - low);
 }
 
+function segmentContainsSpan(points, index, start, end) {
+  const segment = points.slice(index, index + 2);
+  const [a, b] = segment;
+  if (!a || !b) return false;
+  const near = (left, right) => Math.abs(left - right) <= 0.001;
+  const horizontal = near(a[1], b[1]) && near(start[1], end[1]) && near(a[1], start[1]);
+  const vertical = near(a[0], b[0]) && near(start[0], end[0]) && near(a[0], start[0]);
+  if (!horizontal && !vertical) return false;
+  const axis = horizontal ? 0 : 1;
+  const low = Math.min(a[axis], b[axis]);
+  const high = Math.max(a[axis], b[axis]);
+  return Math.min(start[axis], end[axis]) >= low - 0.001
+    && Math.max(start[axis], end[axis]) <= high + 0.001;
+}
+
 function reversedEntryLength(points, other) {
   const entryStart = other.at(-2);
   const entryEnd = other.at(-1);
@@ -110,7 +125,8 @@ test('a pinned route that still rides an entry keeps its points and reports the 
     assert.equal(diagnostic.evidence.otherRelationship.diagramType, 'workflow');
     assert.equal(diagnostic.evidence.otherRelationship.collection, 'edges');
     assert.deepEqual([diagnostic.subject.id, diagnostic.evidence.otherRelationship.id].sort(), ['req0-req2', 'req2-svc2']);
-    assert.equal(diagnostic.evidence.otherSegmentIndex, edge(compiled, diagnostic.evidence.otherRelationship.id).points.length - 2);
+    assert.equal(segmentContainsSpan(skipPoints, diagnostic.evidence.otherSegmentIndex, diagnostic.evidence.from, diagnostic.evidence.to), true);
+    assert.equal(segmentContainsSpan(check, diagnostic.evidence.segmentIndex, diagnostic.evidence.from, diagnostic.evidence.to), true);
     assert.equal(diagnostic.evidence.overlapLengthPx, 6);
     assert.deepEqual(diagnostic.evidence.from, [354, 166]);
     assert.deepEqual(diagnostic.evidence.to, [354, 172]);
@@ -167,7 +183,8 @@ test('a left-side departure that still meets the entry reports the short overlap
       assert.equal(hits[0].evidence.otherRelationship.diagramType, 'workflow');
       assert.equal(hits[0].evidence.otherRelationship.collection, 'edges');
       assert.deepEqual([hits[0].subject.id, hits[0].evidence.otherRelationship.id].sort(), ['req0-req2', 'req2-svc2']);
-      assert.equal(hits[0].evidence.otherSegmentIndex, edge(compiled, hits[0].evidence.otherRelationship.id).points.length - 2);
+      assert.equal(segmentContainsSpan(skipPoints, hits[0].evidence.otherSegmentIndex, hits[0].evidence.from, hits[0].evidence.to), true);
+      assert.equal(segmentContainsSpan(checkPoints, hits[0].evidence.segmentIndex, hits[0].evidence.from, hits[0].evidence.to), true);
       assert.equal(hits[0].evidence.overlapLengthPx, 6);
       assert.deepEqual(hits[0].evidence.from, [354, 166]);
       assert.deepEqual(hits[0].evidence.to, [354, 172]);
@@ -175,6 +192,33 @@ test('a left-side departure that still meets the entry reports the short overlap
       assert.equal(compiled.receipt.diagnostics.some((item) => item.code === 'composition/ambiguous-corridor'), false);
     }
   }
+});
+
+test('a collinear entry waypoint reports the receipt segment that contains the overlap', () => {
+  const source = workflow({
+    fromSide: 'right',
+    toSide: 'top',
+    via: [[416, 119], [416, 166], [354, 166]],
+  });
+  const skip = source.edges.find((item) => item.id === 'req0-req2');
+  const check = source.edges.find((item) => item.id === 'req2-svc2');
+  skip.fromSide = 'bottom';
+  skip.toSide = 'bottom';
+  skip.via = [[94, 172], [354, 172], [354, 155]];
+  source.edges = [source.edges[0], source.edges[1], check, skip, source.edges[4]];
+  const compiled = compileWorkflow({ workflow: source, qualityProfile: 'standard' });
+  const hit = compiled.receipt.diagnostics.find((item) => item.code === 'composition/reversed-entry-overlap');
+  assert.ok(hit, JSON.stringify(compiled.receipt.diagnostics));
+  assert.deepEqual(hit.evidence.from, [354, 166]);
+  assert.deepEqual(hit.evidence.to, [354, 172]);
+  const otherPoints = edge(compiled, hit.evidence.otherRelationship.id).points;
+  const subjectPoints = edge(compiled, hit.subject.id).points;
+  assert.equal(segmentContainsSpan(otherPoints, hit.evidence.otherSegmentIndex, hit.evidence.from, hit.evidence.to), true, JSON.stringify({
+    otherSegmentIndex: hit.evidence.otherSegmentIndex,
+    otherPoints,
+  }));
+  assert.equal(segmentContainsSpan(subjectPoints, hit.evidence.segmentIndex, hit.evidence.from, hit.evidence.to), true);
+  assert.deepEqual(otherPoints.slice(hit.evidence.otherSegmentIndex, hit.evidence.otherSegmentIndex + 2), [[354, 172], [354, 155]]);
 });
 
 test('an entry overlap of at least 8px stays on the corridor diagnostic', () => {
