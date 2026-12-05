@@ -1,12 +1,15 @@
 import { rectsOverlap, routeBudgetMetrics, segmentIntersectsRect } from '../shared/geometry.mjs';
 
 const cardGap = 24;
+const boundsTolerancePx = 0.0001;
+const routeLengthTolerancePx = 0.0001;
+const stretchRatioTolerance = 0.0001;
 const routeLength = points => points.slice(1).reduce((total, [x, y], index) =>
   total + Math.abs(x - points[index][0]) + Math.abs(y - points[index][1]), 0);
 
 function inside(box, left, top, right, bottom) {
-  return box.x >= left - 0.0001 && box.y >= top - 0.0001
-    && box.x + box.width <= right + 0.0001 && box.y + box.height <= bottom + 0.0001;
+  return box.x >= left - boundsTolerancePx && box.y >= top - boundsTolerancePx
+    && box.x + box.width <= right + boundsTolerancePx && box.y + box.height <= bottom + boundsTolerancePx;
 }
 
 function insideMembers(box, members) {
@@ -85,7 +88,7 @@ export function placeCrossedLeaf(components, connections, frames, baseline, make
         const next = router.pathFor(conn).points;
         const stretchDebt = points => routeBudgetMetrics({ routedRelations: [{ points }] }).routesOverSuggestedStretch;
         return next.length <= Math.max(previous.length, 4)
-          && routeLength(next) <= routeLength(previous) + 0.0001 && stretchDebt(next) <= stretchDebt(previous);
+          && routeLength(next) <= routeLength(previous) + routeLengthTolerancePx && stretchDebt(next) <= stretchDebt(previous);
       }) || !router.planIsClear(bounds)) continue;
       return { box, router };
     }
@@ -118,7 +121,7 @@ export function placeCrossedSinks(components, connections, frames, baseline, mak
   const metrics = paths => routeBudgetMetrics({ routedRelations: [...paths.values()].map(points => ({ points })) });
   const old = metrics(before);
   const next = metrics(after);
-  if ((next.maxStretch ?? 0) > (old.maxStretch ?? 0) + 0.0001
+  if ((next.maxStretch ?? 0) > (old.maxStretch ?? 0) + stretchRatioTolerance
       || next.routesOverSuggestedBends > old.routesOverSuggestedBends
       || next.routesOverSuggestedStretch > old.routesOverSuggestedStretch
       || !router.planIsClear(contentBounds(components, frames, before))

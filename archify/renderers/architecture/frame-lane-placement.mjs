@@ -1,6 +1,9 @@
 import { properSegmentIntersection, rectsOverlap, segmentIntersectsRect } from '../shared/geometry.mjs';
 
 const gap = 40;
+// Proxy costs trade route distance against card hits and crossings.
+const cardHitCost = 180;
+const crossingCost = 300;
 
 function position(box, cx, cy) {
   return { ...box, cx, cy, x: cx - box.width / 2, y: cy - box.height / 2 };
@@ -31,10 +34,10 @@ export function frameLanePlacements({ boxes, titles, viewBox }, connections, aff
       const { a, b, start, end } = segment;
       cost += Math.abs(a.cx - b.cx) + Math.abs(a.cy - b.cy);
       for (const box of moved.values()) {
-        if (box !== a && box !== b && segmentIntersectsRect(segment, box, 8)) cost += 180;
+        if (box !== a && box !== b && segmentIntersectsRect(segment, box, 8)) cost += cardHitCost;
       }
       for (let other = 0; other < index; other += 1) {
-        if (properSegmentIntersection(start, end, segments[other].start, segments[other].end)) cost += 300;
+        if (properSegmentIntersection(start, end, segments[other].start, segments[other].end)) cost += crossingCost;
       }
     }
     return cost;
