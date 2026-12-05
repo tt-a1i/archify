@@ -230,6 +230,66 @@ test('compare reports icon-only changes in the receipt and exact review target',
   }
 });
 
+test('compare reports explanation, href, and drilldowns changes in the receipt and exact review target', () => {
+  const base = {
+    schema_version: 1,
+    diagram_type: 'architecture',
+    meta: { title: 'Cache', output: 'cache.html' },
+    components: [{ id: 'cache', type: 'database', label: 'Cache', pos: [100, 100], size: [160, 80] }],
+  };
+  const basePath = path.join(tmp, 'drilldown-base.json');
+  const headPath = path.join(tmp, 'drilldown-head.json');
+  const output = path.join(tmp, 'drilldown-delta.html');
+  const variants = [
+    [
+      { explanation: 'Holds hot carts for 15 minutes.', href: 'cache-detail.html' },
+      ['/explanation', '/href'],
+    ],
+    [
+      { drilldowns: [{ label: 'Cart detail', href: 'cache-detail.html' }] },
+      ['/drilldowns'],
+    ],
+    [
+      {
+        explanation: 'Holds hot carts for 15 minutes.',
+        href: 'cache-detail.html',
+        drilldowns: [{ label: 'Cart detail', href: 'cache-detail.html' }],
+      },
+      ['/drilldowns', '/explanation', '/href'],
+    ],
+  ];
+  for (const [fields, expectedFields] of variants) {
+    const head = structuredClone(base);
+    Object.assign(head.components[0], fields);
+    fs.writeFileSync(basePath, JSON.stringify(base));
+    fs.writeFileSync(headPath, JSON.stringify(head));
+
+    const result = run(['compare', 'architecture', basePath, headPath, output, '--json']);
+    assert.equal(result.status, 0, result.stderr);
+    const receipt = JSON.parse(result.stdout);
+    assert.equal(receipt.summary.components.changed, 1);
+    assert.deepEqual(receipt.changes.components[0].classifications, ['semantic']);
+    assert.deepEqual(receipt.changes.components[0].changedFields, expectedFields);
+    const html = fs.readFileSync(output, 'utf8');
+    assert.match(html, /data-change-key="component:cache"/);
+    assert.deepEqual(validateArchitectureDeltaHtml(html, receipt), { ok: true, checksPassed: 10, checkCount: 10 });
+  }
+});
+
+test('compare reports parentHref-only changes as presentation changes', () => {
+  const head = read(baseFixture);
+  head.meta.parentHref = 'overview.html';
+  const headPath = path.join(tmp, 'parenthref-head.json');
+  const output = path.join(tmp, 'parenthref-delta.html');
+  fs.writeFileSync(headPath, JSON.stringify(head));
+
+  const result = run(['compare', 'architecture', baseFixture, headPath, output, '--json']);
+  assert.equal(result.status, 0, result.stderr);
+  const receipt = JSON.parse(result.stdout);
+  assert.equal(receipt.summary.presentationChanged, true);
+  assert.deepEqual(receipt.changes, { components: [], connections: [], boundaries: [] });
+});
+
 test('compare reports locale-only changes as presentation changes', () => {
   const head = read(baseFixture);
   head.meta.locale = 'zh-CN';
