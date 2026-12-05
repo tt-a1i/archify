@@ -1,9 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { PrPackError } from './manifest.mjs';
-import { PACK_END, PACK_START, locatePackBlock, replacePackBlock, sha256 } from './markdown.mjs';
-import { createExecutor, fail, preparePublication } from './attach-common.mjs';
+import { PACK_END, PACK_START, assetPlaceholder, fillAssets, locatePackBlock, replacePackBlock, sha256 } from './markdown.mjs';
+import { createExecutor, fail, preparePublication, withStagedAttachments } from './attach-common.mjs';
 import { attachGitLab } from './attach-gitlab.mjs';
+import { parseRepositoryRemote } from '../renderers/shared/repository-location.mjs';
 
 export const MAX_ATTACHMENTS = 50;
 export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
@@ -11,7 +12,7 @@ export const MIN_GH_VERSION = [2, 99, 0];
 export const ATTACH_TARGETS = ['body', 'comment'];
 const ASSET_URL_RE = 'https://github\\.com/user-attachments/assets/[A-Za-z0-9._-]+';
 const TOKEN_RE = new RegExp(`!\\[archify-asset-(\\d+):([a-f0-9]{16})\\]\\((${ASSET_URL_RE})\\)`, 'g');
-const GITHUB_PR_URL = /^https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/pull\/(\d+)(?:[/?#].*)?$/;
+const GITHUB_PR_URL = /^https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/pull\/(\d+)(?:[/?#].*)?$/i;
 
 export function createGhExecutor(options = {}) {
   return createExecutor({ binary: 'gh', ...options });
@@ -79,6 +80,17 @@ function loadReceipt(receiptInput) {
   if (!locatePackBlock(markdown)) {
     fail('pr-attach/anchors-missing', 'receipt', 'The Markdown draft lacks the archify-pr-pack anchors.', { supportedFixes: ['rebuild the pack with archify pr build'] });
   }
+  const assetIds = Object.create(null);
+  for (const asset of receipt.assets) {
+    if (typeof asset?.id !== 'string' || !/^[A-Za-z0-9_.-]+$/.test(asset.id) || assetIds[asset.id]
+        || !markdown.includes(assetPlaceholder(asset.id))) {
+      fail('pr-attach/attachment-list-mismatch', 'receipt', 'The build receipt must list each Markdown attachment exactly once.', { supportedFixes: ['rebuild the pack with archify pr build'] });
+    }
+    assetIds[asset.id] = true;
+  }
+  if (fillAssets(markdown, assetIds).missing.length) {
+    fail('pr-attach/attachment-list-mismatch', 'receipt', 'The Markdown draft references attachments absent from the build receipt.', { supportedFixes: ['rebuild the pack with archify pr build'] });
+  }
   return { receiptPath, receipt, markdown };
 }
 
@@ -96,16 +108,46 @@ function checkAttachments(assets, platform) {
     } catch (error) {
       fail('pr-attach/attachment-missing', 'preflight', `Attachment ${asset.path} is missing: ${error.message}`, { subject: { asset: asset.id }, supportedFixes: ['rebuild the pack with archify pr build'] });
     }
+    if (!stat.isFile()) {
+      fail('pr-attach/attachment-missing', 'preflight', `Attachment ${asset.path} must be a regular file.`, { subject: { asset: asset.id }, supportedFixes: ['rebuild the pack with archify pr build'] });
+    }
     if (platform === 'github' && stat.size >= MAX_ATTACHMENT_BYTES) {
       fail('pr-attach/attachment-too-large', 'preflight', `Attachment ${asset.path} is ${stat.size} bytes; GitHub rejects files of ${MAX_ATTACHMENT_BYTES} bytes or more.`, {
         subject: { asset: asset.id }, evidence: { bytes: stat.size, limit: MAX_ATTACHMENT_BYTES },
         supportedFixes: ['simplify the diagram or split it into collapsed views'],
       });
     }
-    const content = fs.readFileSync(asset.path);
-    const hash = sha256(content).slice(0, 16);
-    return { ...asset, bytes: stat.size, token: `archify-asset-${index}:${hash}`, index, hash };
+    let content;
+    try {
+      content = fs.readFileSync(asset.path);
+    } catch (error) {
+      fail('pr-attach/attachment-missing', 'preflight', `Could not read attachment ${asset.path}: ${error.message}`, { subject: { asset: asset.id }, supportedFixes: ['rebuild the pack with archify pr build'] });
+    }
+    const digest = sha256(content);
+    if (asset.bytes !== content.length || asset.sha256 !== digest) {
+      fail('pr-attach/attachment-drifted', 'preflight', `Attachment ${asset.path} no longer matches the build receipt.`, {
+        subject: { asset: asset.id }, supportedFixes: ['rebuild the pack with archify pr build before attaching'],
+      });
+    }
+    const hash = digest.slice(0, 16);
+    return { ...asset, content, token: `archify-asset-${index}:${hash}`, index, hash };
   });
+}
+
+function githubRepositoryIdentity(repository) {
+  return parseRepositoryRemote(`https://github.com/${repository}`)?.identity;
+}
+
+function checkRepository(declared, target) {
+  if (!declared) return;
+  const remote = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(declared) ? `https://github.com/${declared}` : declared;
+  const expected = parseRepositoryRemote(remote)?.identity;
+  const actual = githubRepositoryIdentity(target);
+  if (!expected || expected !== actual) {
+    fail('pr-attach/repo-mismatch', 'preflight', 'The pull request repository differs from the build receipt repository.', {
+      supportedFixes: ['pass the pull request for the declared repository or rebuild with the correct repository'],
+    });
+  }
 }
 
 // GitHub reads attachment references with a CommonMark parser, where a
@@ -172,6 +214,7 @@ export async function attachPrPack({ pullRequest, receipt: receiptInput, target,
     fail('cli/unsupported-option', 'arguments', `Unknown --target "${target}". Expected body or comment.`, { supportedFixes: ['pass --target body|comment'] });
   }
   const parsed = parsePullRequest(pullRequest, repo);
+  if (parsed.repo) checkRepository(receipt.repository, parsed.repo);
   const attachments = checkAttachments(receipt.assets, 'github');
   const steps = [];
 
@@ -182,10 +225,10 @@ export async function attachPrPack({ pullRequest, receipt: receiptInput, target,
       supportedFixes: ['upgrade GitHub CLI to 2.99.0 or newer'],
     });
   }
-  runGh(gh, ['auth', 'status'], { stage: 'preflight', code: 'pr-attach/gh-auth', label: 'gh auth status' });
+  runGh(gh, ['auth', 'status', '--hostname', 'github.com'], { stage: 'preflight', code: 'pr-attach/gh-auth', label: 'gh auth status' });
   steps.push({ step: 0, action: 'preflight', gh: version.join('.'), attachments: attachments.length });
 
-  const repoArgs = parsed.repo ? ['--repo', parsed.repo] : [];
+  const repoArgs = parsed.repo ? ['--repo', `github.com/${parsed.repo}`] : [];
   const prJson = runGh(gh, ['pr', 'view', String(parsed.number), ...repoArgs, '--json', 'number,url,body,comments,headRefOid'], { stage: 'preflight', code: 'pr-attach/pr-unreadable', label: 'gh pr view' });
   let pr;
   try {
@@ -193,8 +236,16 @@ export async function attachPrPack({ pullRequest, receipt: receiptInput, target,
   } catch {
     fail('pr-attach/pr-unreadable', 'preflight', 'gh pr view did not return JSON.', { supportedFixes: ['check gh authentication and the PR reference'] });
   }
-  const resolvedRepo = parsed.repo || /^https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/pull\//.exec(pr.url || '')?.[1] || null;
+  const actualRepo = typeof pr?.url === 'string' ? GITHUB_PR_URL.exec(pr.url)?.[1] : undefined;
+  const actualIdentity = actualRepo && githubRepositoryIdentity(actualRepo);
+  if (pr?.url != null && (!actualIdentity || (parsed.repo && githubRepositoryIdentity(parsed.repo) !== actualIdentity))) {
+    fail('pr-attach/repo-mismatch', 'preflight', 'gh pr view returned a URL outside the requested GitHub repository.', {
+      supportedFixes: ['check the gh host and pass the canonical github.com pull request URL'],
+    });
+  }
+  const resolvedRepo = actualRepo || parsed.repo;
   if (!resolvedRepo) fail('pr-attach/repo-unresolved', 'preflight', 'Could not determine the repository for the pull request.', { supportedFixes: ['pass --repo owner/name'] });
+  checkRepository(receipt.repository, resolvedRepo);
   if (receipt.revisions?.headSha && receipt.revisions.headSha !== pr.headRefOid && !allowStale) {
     fail('pr-attach/head-sha-outdated', 'preflight', 'The build headSha does not match the current pull request head; rebuild against the latest pushed commit before attaching.', {
       evidence: { headSha: receipt.revisions.headSha, headRefOid: pr.headRefOid ?? null },
@@ -234,24 +285,32 @@ export async function attachPrPack({ pullRequest, receipt: receiptInput, target,
     };
   }
 
-  const attachArgs = uploads.flatMap((asset) => ['--attach', portableAttachmentPath(asset.path)]);
-  const ghApi = (method, route, body) => runGh(gh, ['api', '-X', method, route, ...(body === undefined ? [] : ['--input', '-'])], { input: body === undefined ? undefined : JSON.stringify(body), stage: 'write', label: `gh api ${method} ${route}` });
+  const githubRepoArgs = ['--repo', `github.com/${resolvedRepo}`];
+  const upload = (command, prepareBody, onUploaded) => withStagedAttachments(uploads, (staged) => {
+    const attachArgs = staged.flatMap((asset) => ['--attach', portableAttachmentPath(asset.path)]);
+    const output = runGh(gh, ['pr', command, String(parsed.number), ...githubRepoArgs, '--body-file', '-', ...attachArgs],
+      { input: prepareBody(tokenBlock(staged)), stage: 'upload', code: 'pr-attach/upload-failed', label: `gh pr ${command} --attach` });
+    onUploaded?.(output);
+  });
+  const ghApiArgs = (method, route) => ['api', '-X', method, route, '--hostname', 'github.com'];
+  const ghApi = (method, route, body) => runGh(gh, [...ghApiArgs(method, route), ...(body === undefined ? [] : ['--input', '-'])], { input: body === undefined ? undefined : JSON.stringify(body), stage: 'write', label: `gh api ${method} ${route}` });
 
   if (target === 'body') {
-    const stagedBody = replacePackBlock(originalBody, tokenBlock(uploads));
     let modified = false;
     const restore = () => {
       if (!modified) return null;
-      const result = gh({ args: ['pr', 'edit', String(parsed.number), '--repo', resolvedRepo, '--body-file', '-'], input: originalBody });
+      const result = gh({ args: ['pr', 'edit', String(parsed.number), ...githubRepoArgs, '--body-file', '-'], input: originalBody });
       return { restored: result.status === 0, status: result.status, stderr: (result.stderr || '').trim() };
     };
     try {
       let urls = reusedUrls;
       if (uploads.length) {
-        modified = true;
-        runGh(gh, ['pr', 'edit', String(parsed.number), '--repo', resolvedRepo, '--body-file', '-', ...attachArgs], { input: stagedBody, stage: 'upload', code: 'pr-attach/upload-failed', label: 'gh pr edit --attach' });
+        await upload('edit', (block) => {
+          modified = true;
+          return replacePackBlock(originalBody, block);
+        });
         steps.push({ step: 1, action: 'upload', attachments: uploads.length, reused: attachments.length - uploads.length });
-        const uploaded = JSON.parse(runGh(gh, ['pr', 'view', String(parsed.number), '--repo', resolvedRepo, '--json', 'body'], { stage: 'map', code: 'pr-attach/pr-unreadable', label: 'gh pr view' }));
+        const uploaded = JSON.parse(runGh(gh, ['pr', 'view', String(parsed.number), ...githubRepoArgs, '--json', 'body'], { stage: 'map', code: 'pr-attach/pr-unreadable', label: 'gh pr view' }));
         urls = { ...reusedUrls, ...uploadedAssetUrls(uploaded.body, uploads) };
       } else {
         steps.push({ step: 1, action: 'skipped', reason: 'assets-unchanged', reused: attachments.length });
@@ -259,7 +318,7 @@ export async function attachPrPack({ pullRequest, receipt: receiptInput, target,
       const finalBlock = finalMarkdown(urls);
       const finalBody = replacePackBlock(originalBody, finalBlock);
       modified = true;
-      runGh(gh, ['pr', 'edit', String(parsed.number), '--repo', resolvedRepo, '--body-file', '-'], { input: finalBody, stage: 'write', code: 'pr-attach/write-failed', label: 'gh pr edit' });
+      runGh(gh, ['pr', 'edit', String(parsed.number), ...githubRepoArgs, '--body-file', '-'], { input: finalBody, stage: 'write', code: 'pr-attach/write-failed', label: 'gh pr edit' });
       steps.push({ step: 2, action: 'write', mapped: Object.keys(urls).length });
       return {
         ...planned,
@@ -281,19 +340,20 @@ export async function attachPrPack({ pullRequest, receipt: receiptInput, target,
   let tempCommentId = null;
   const rollback = () => {
     if (tempCommentId === null) return null;
-    const result = gh({ args: ['api', '-X', 'DELETE', `repos/${resolvedRepo}/issues/comments/${tempCommentId}`] });
+    const result = gh({ args: ghApiArgs('DELETE', `repos/${resolvedRepo}/issues/comments/${tempCommentId}`) });
     return { deletedComment: result.status === 0 ? tempCommentId : null, status: result.status, stderr: (result.stderr || '').trim() };
   };
   try {
     let urls = reusedUrls;
     let createdUrl = '';
     if (uploads.length) {
-      const created = runGh(gh, ['pr', 'comment', String(parsed.number), '--repo', resolvedRepo, '--body-file', '-', ...attachArgs], { input: tokenBlock(uploads), stage: 'upload', code: 'pr-attach/upload-failed', label: 'gh pr comment --attach' });
-      createdUrl = created.trim().split('\n').find((line) => /#issuecomment-\d+$/.test(line)) || '';
-      tempCommentId = commentId({ url: createdUrl });
-      if (tempCommentId === null) {
-        fail('pr-attach/comment-id-unresolved', 'upload', `gh pr comment did not return a comment URL: ${created.trim() || 'no output'}`, { supportedFixes: ['upgrade gh or retry'] });
-      }
+      await upload('comment', (block) => block, (created) => {
+        createdUrl = created.trim().split('\n').find((line) => /#issuecomment-\d+$/.test(line)) || '';
+        tempCommentId = commentId({ url: createdUrl });
+        if (tempCommentId === null) {
+          fail('pr-attach/comment-id-unresolved', 'upload', `gh pr comment did not return a comment URL: ${created.trim() || 'no output'}`, { supportedFixes: ['upgrade gh or retry'] });
+        }
+      });
       steps.push({ step: 1, action: 'upload', comment: { id: tempCommentId, url: createdUrl }, attachments: uploads.length, reused: attachments.length - uploads.length });
       const uploaded = JSON.parse(ghApi('GET', `repos/${resolvedRepo}/issues/comments/${tempCommentId}`));
       urls = { ...reusedUrls, ...uploadedAssetUrls(uploaded.body, uploads) };
@@ -310,7 +370,7 @@ export async function attachPrPack({ pullRequest, receipt: receiptInput, target,
       finalComment = { id: stickyId, url: sticky.url, bodySha256: sha256(finalBody) };
     } else {
       if (tempCommentId === null) {
-        createdUrl = runGh(gh, ['pr', 'comment', String(parsed.number), '--repo', resolvedRepo, '--body-file', '-'], { input: finalBlock, stage: 'write', code: 'pr-attach/write-failed', label: 'gh pr comment' }).trim();
+        createdUrl = runGh(gh, ['pr', 'comment', String(parsed.number), ...githubRepoArgs, '--body-file', '-'], { input: finalBlock, stage: 'write', code: 'pr-attach/write-failed', label: 'gh pr comment' }).trim();
         tempCommentId = commentId({ url: createdUrl });
         if (tempCommentId === null) fail('pr-attach/comment-id-unresolved', 'write', 'gh pr comment did not return a comment URL.', { supportedFixes: ['inspect the pull request comments before retrying'] });
       } else {

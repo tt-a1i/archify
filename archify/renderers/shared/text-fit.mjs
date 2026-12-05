@@ -48,6 +48,36 @@ export function availableNodeTextWidth(width) {
   return width - nodeTextFit.horizontalPadding;
 }
 
+const ZERO_WIDTH_OR_MARK_RE = /[\u200B-\u200F\u2060\uFE00-\uFE0F\uFEFF]|\p{Mark}/u;
+const NARROW_ASCII_RE = /[ \t:.,;!'|()[\]{}\-/·]/u;
+
+// Lower bound on rendered proportional/CJK text advance so Showcase header
+// clipping checks never reject localized strings that fit in Chromium.
+export function minimumRenderedTextWidth(text, fontSize, { tabularDigits = false } = {}) {
+  let em = 0;
+  for (const ch of String(text ?? '')) {
+    if (ZERO_WIDTH_OR_MARK_RE.test(ch)) continue;
+    if (NARROW_ASCII_RE.test(ch)) em += 0.24;
+    else if (textUnits(ch) === 2) em += 0.94;
+    else if (ch >= '0' && ch <= '9') em += tabularDigits ? 0.52 : 0.48;
+    else if (ch >= 'A' && ch <= 'Z') em += 0.54;
+    else em += 0.44;
+  }
+  return em * fontSize;
+}
+
+// Realistic upper bound for proportional + 1em CJK headers (without textUnits'
+// 1.2em CJK inflation), used to size an axis repair that clears on retry.
+export function conservativeHeaderTextWidth(text, fontSize, { bold = false } = {}) {
+  let em = 0;
+  const weight = bold ? 1.04 : 1;
+  for (const ch of String(text ?? '')) {
+    if (ZERO_WIDTH_OR_MARK_RE.test(ch)) continue;
+    em += textUnits(ch) === 2 ? 1.02 : 0.6 * weight;
+  }
+  return em * fontSize;
+}
+
 // Adapted from Souptik Chakraborty's #220: shift only labels which reach a
 // corner icon. Unlike the original hard gate, a narrow valid node uses a
 // separate text row; its authored bounds and acceptance remain unchanged.

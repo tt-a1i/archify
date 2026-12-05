@@ -9,6 +9,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { createRangeDigest, checkLocation, digestMatches, verifyTask } from '../lib/evidence.mjs';
 import { buildTask, rangeDigest, renderTaskMarkdown, splitLines, withExcerpt } from '../lib/task.mjs';
+import { factsSnapshotId } from '../lib/snapshot.mjs';
 import { schemaErrors } from '../extract/shared/schema.mjs';
 
 const ID = 'REDU-0123456789ab';
@@ -18,8 +19,9 @@ const span = (file, line, endLine) => ({ file, line, endLine });
 
 function captured(files, locations, { kind = 'exact', identifiers = 'exact' } = {}) {
   const sourceMap = new Map(Object.entries(files));
-  const repository = { root: '.', language: 'ts', adapter: 'typescript@test', sourceKind: 'working-tree', snapshotId: 'a'.repeat(64) };
+  const repository = { root: '.', language: 'ts', adapter: 'typescript@test', sourceKind: 'working-tree' };
   const facts = { repository, files: [...sourceMap].map(([file, sourceText]) => ({ path: file, sourceText })) };
+  repository.snapshotId = factsSnapshotId(facts);
   const diagnostic = {
     id: ID, code: 'redundancy/duplicate-block', dimension: 'redundancy', severity: 'warning', confidence: 0.7,
     message: 'Two token sequences match; review both blocks in their own context.',
