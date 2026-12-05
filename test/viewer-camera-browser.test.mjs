@@ -285,6 +285,25 @@ test('Camera preserves transactions, rendered state and real caller handoffs', {
     await screenshot('underscale-present-75');
   });
 
+  await t.test('touch gestures stay with the diagram while pannable and with the page at 100%', async () => {
+    await load('architecture', { reduced: true });
+    const touchAction = `(() => {
+      const c = document.querySelector('.diagram-container');
+      return { scale: Archify.view.state().scale, pannable: c.classList.contains('is-pannable'),
+        touchAction: getComputedStyle(c).touchAction };
+    })()`;
+    let value = await run(touchAction);
+    assert.equal(value.scale, 1);
+    assert.equal(value.pannable, false);
+    assert.equal(value.touchAction, 'auto', 'at 100% the browser keeps the gesture for page scrolling');
+    await run(`Archify.view.zoomIn(); Archify.view.zoomIn()`);
+    await stable();
+    value = await run(touchAction);
+    assert.ok(value.scale > 1, JSON.stringify(value));
+    assert.equal(value.pannable, true);
+    assert.equal(value.touchAction, 'none', 'while pannable the browser must not claim the drag as a page scroll');
+  });
+
   await t.test('long sequences keep the first row visible below 100% and the final row reachable', async () => {
     await load('longSequence', { width: 1280, height: 800, reduced: true });
     const initial = await run(`(() => {
