@@ -425,7 +425,7 @@ dialog::backdrop{background:rgb(10 10 12/.55);backdrop-filter:blur(2px)}
 .viewer-close:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .viewer-close .tool-icon{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
 .viewer-close kbd{padding:3px 6px;border-radius:5px;background:rgb(255 255 255/.14);font:500 10.5px/1 var(--sans);color:rgb(255 255 255/.8)}
-.viewer-dialog iframe{width:100%;flex:1;border:0;min-height:0}
+.viewer-dialog iframe{width:100%;flex:1;border:0;min-height:0;max-height:min(72vh,820px)}
 .dialog-loading{margin:auto;font-size:13px;color:var(--muted)}
 .dialog-loading[hidden]{display:none}
 .dialog-open{overflow:hidden}

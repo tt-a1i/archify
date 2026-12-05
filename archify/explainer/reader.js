@@ -797,8 +797,15 @@
     viewerDialog.append(frame);
     nativeHtml(diagram).then(html=>{
       if (viewer?.frame !== frame) return;
-      const end = html.toLowerCase().lastIndexOf('<\/body>');
-      frame.srcdoc = end < 0 ? html + script : html.slice(0,end) + script + html.slice(end);
+      // The host knows the preset before the iframe loads. Seed it in the head
+      // so the Viewer's first measurement uses the final mode (#1178).
+      const preset = root.dataset.style === 'editorial' ? 'editorial' : 'classic';
+      const seed = `<script>document.documentElement.dataset.preset=${JSON.stringify(preset)};<\/script>`;
+      const headMatch = /<\/head>/i.exec(html);
+      if (headMatch) html = html.slice(0, headMatch.index) + seed + html.slice(headMatch.index);
+      const bodyMatches = [...html.matchAll(/<\/body>/gi)];
+      const lastBody = bodyMatches.length > 0 ? bodyMatches[bodyMatches.length - 1] : null;
+      frame.srcdoc = lastBody ? html.slice(0, lastBody.index) + script + html.slice(lastBody.index) : html + script;
     },()=>notify(say('This diagram could not be opened.','无法打开此交互图。')));
   }
   // The page stores each native Viewer gzip-compressed; inflate it once, on first open.
