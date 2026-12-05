@@ -64,6 +64,9 @@
   --text-muted: #5b6474;
   --text-dim: #9aa3b2;
   --text-faint: #6b7280;
+  /* Declared per theme: a light export probe inside a dark viewer would
+     otherwise inherit the dark-resolved heading colour. */
+  --text-heading: color-mix(in srgb, var(--text-muted) 70%, var(--text));
 
   --panel: #ffffff;
   --panel-border: #e5e7eb;

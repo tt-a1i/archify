@@ -1,4 +1,4 @@
-import { fail, preparePublication } from './attach-common.mjs';
+import { fail, preparePublication, withStagedAttachments } from './attach-common.mjs';
 import { locatePackBlock, replacePackBlock, sha256 } from './markdown.mjs';
 
 // GitLab resolves this project-relative path when rendering an MR note.
@@ -44,7 +44,7 @@ function apiEnvironment(glab, url) {
   return { GITLAB_API_HOST: url.host, GLAB_API_PROTOCOL: 'https', API_PROTOCOL: 'https' };
 }
 
-export function attachGitLab({ pullRequest, repo, target = 'comment', dryRun, allowStale, receiptPath, receipt, markdown, glab, attachments }) {
+export async function attachGitLab({ pullRequest, repo, target = 'comment', dryRun, allowStale, receiptPath, receipt, markdown, glab, attachments }) {
   if (target !== 'comment') fail('cli/unsupported-option', 'arguments', 'GitLab supports --target comment.');
   if (receipt.platform !== 'gitlab' || attachments.some((asset) => asset.animated || asset.story || !asset.path.endsWith('.svg'))) {
     fail('pr-attach/gitlab-static-pack-required', 'receipt', 'Build a static pack with --platform gitlab and standalone views.');
@@ -124,11 +124,13 @@ export function attachGitLab({ pullRequest, repo, target = 'comment', dryRun, al
       markdown: { preview, sha256: sha256(preview), bytes: Buffer.byteLength(preview) },
     };
   }
-  for (const asset of uploads) {
-    const uploaded = api(`${projectRoute}/uploads`, { args: ['-X', 'POST', '--form', `file=@${asset.path}`], stage: 'upload', code: 'pr-attach/upload-failed' });
-    if (!uploadPath.test(uploaded?.url)) fail('pr-attach/upload-failed', 'upload', 'GitLab returned an invalid project upload path.');
-    urls[asset.id] = uploaded.url;
-  }
+  await withStagedAttachments(uploads, (staged) => {
+    for (const asset of staged) {
+      const uploaded = api(`${projectRoute}/uploads`, { args: ['-X', 'POST', '--form', `file=@${asset.path}`], stage: 'upload', code: 'pr-attach/upload-failed' });
+      if (!uploadPath.test(uploaded?.url)) fail('pr-attach/upload-failed', 'upload', 'GitLab returned an invalid project upload path.');
+      urls[asset.id] = uploaded.url;
+    }
+  });
   steps.push({ step: 1, action: uploads.length ? 'upload' : 'skipped', attachments: uploads.length, reused: attachments.length - uploads.length });
   // Uploading can take time. Read the revisions and note again before publishing.
   checkRevisions();

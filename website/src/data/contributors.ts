@@ -9,8 +9,10 @@ export interface Contributor {
   domains: Record<string, number>; list: ContributorPull[];
 }
 
-const validated = validateContributors(data) as { repository: string; timeline: { start: string; end: string }; eras: { label: string; end: string }[]; people: Contributor[] };
+const validated = validateContributors(data) as { repository: string; timeline: { start: string; end: string }; eras: { label: string; end: string }[]; author?: Contributor; people: Contributor[] };
 export const repository = validated.repository;
 export const timeline = validated.timeline;
 export const eras = validated.eras;
 export const people = validated.people;
+/** The maintainer's No. 0000 card, shown on the homepage only. */
+export const author = validated.author ?? null;

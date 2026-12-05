@@ -400,8 +400,9 @@ If the concentration is intended, accept the finding with that reason. An accept
 
 ## Duplicate code (C6, optional)
 
-All six source languages can use **jscpd 5.4.3** to report token duplicates as
-`redundancy/duplicate-block` warnings. Install the native executable separately
+C6 uses **jscpd 5.4.3** with the JS/TS, Python, Java, Go and Rust adapters to
+report token duplicates as `redundancy/duplicate-block` warnings. Install the
+native executable separately
 using [jscpd's distribution instructions](https://github.com/kucherenko/jscpd/blob/b82d84186389590fed0813d005391f3b8147dcfa/README.md#quick-start),
 then enable it in the existing analysis config:
 

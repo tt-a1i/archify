@@ -3,6 +3,21 @@ const NUMBER = /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/y;
 const COMMANDS = /^[MLHVQZACSTmlhvqzacst]$/;
 const ARITY = { M: 2, L: 2, H: 1, V: 1, Q: 4 };
 
+export function isDiagonalSegment({ start, end }) {
+  return Math.abs(start[0] - end[0]) > 0.01 && Math.abs(start[1] - end[1]) > 0.01;
+}
+
+export function isDirectStraightPath(d) {
+  return /^\s*M\s+[-+\d.eE]+\s+[-+\d.eE]+\s+L\s+[-+\d.eE]+\s+[-+\d.eE]+\s*$/.test(d);
+}
+
+export function svgPathIsOrthogonal(d, { authoredStraight = false } = {}) {
+  const parsed = analyzeSvgPath(d);
+  return parsed.ok && ((authoredStraight && isDirectStraightPath(d))
+    || parsed.subpaths.every(({ straightSegments }) =>
+      straightSegments.every(segment => !isDiagonalSegment(segment))));
+}
+
 function failure(tokenOffset, reason, command, unsupported = false) {
   return { ok: false, error: {
     code: unsupported ? 'artifact/svg-path-unsupported' : 'artifact/svg-path-malformed',

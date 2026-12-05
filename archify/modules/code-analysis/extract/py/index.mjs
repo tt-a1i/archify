@@ -14,12 +14,12 @@ export const REVISION = 17;
 
 const PY_EXT = /\.py$/;
 
-export function detect(root, config) {
-  return listFiles(root, config).some((f) => PY_EXT.test(f));
+export function detect(root, config, files = listFiles(root, config)) {
+  return files.some((f) => PY_EXT.test(f));
 }
 
-export function countSources(root, config) {
-  return listFiles(root, config).filter((f) => PY_EXT.test(f)).length;
+export function countSources(root, config, files = listFiles(root, config)) {
+  return files.filter((f) => PY_EXT.test(f)).length;
 }
 
 export function extract(root, config) {

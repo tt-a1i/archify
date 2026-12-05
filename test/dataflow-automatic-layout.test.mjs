@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import { compileDataflow } from '../archify/renderers/dataflow/dataflow-compiler.mjs';
+import { hasPinnedFlowGeometry } from '../archify/renderers/dataflow/joint-label-routing.mjs';
+import { renderDiagramHtml } from '../archify/renderers/shared/cli.mjs';
+import { recordDiagnostic, withIsolatedDiagnosticRecording } from '../archify/renderers/shared/diagnostics.mjs';
 import { labelPoint, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
+import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
+import { renderedArrowheadMasks } from './helpers/showcase-validation.mjs';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,7 +15,17 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const cli = fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url));
-function inspect(t, diagram, { quality, envQuality } = {}) {
+
+test('explicit zero-valued geometry and empty waypoints pin a Dataflow route', () => {
+  const flow = { from: 'a', to: 'b', route: 'auto' };
+  assert.equal(hasPinnedFlowGeometry(flow), false);
+  for (const key of ['labelDx', 'labelDy', 'labelSegment', 'channelX', 'channelY']) {
+    assert.equal(hasPinnedFlowGeometry({ ...flow, [key]: 0 }), true, key);
+  }
+  assert.equal(hasPinnedFlowGeometry({ ...flow, via: [] }), true);
+});
+
+function inspect(t, diagram, { quality, envQuality, withLayout = false } = {}) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-dataflow-auto-'));
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
   const input = path.join(cwd, 'source.json');
@@ -19,7 +35,8 @@ function inspect(t, diagram, { quality, envQuality } = {}) {
   delete env.ARCHIFY_QUALITY_PROFILE;
   if (envQuality !== undefined) env.ARCHIFY_QUALITY_PROFILE = envQuality;
   const qualityArgs = quality ? ['--quality', quality] : [];
-  const result = spawnSync(process.execPath, [cli, 'validate', 'dataflow', input, '--json', ...qualityArgs], { encoding: 'utf8', env });
+  const layoutArgs = withLayout ? ['--with-layout'] : [];
+  const result = spawnSync(process.execPath, [cli, 'validate', 'dataflow', input, '--json', ...qualityArgs, ...layoutArgs], { encoding: 'utf8', env });
   assert.equal(fs.readFileSync(input, 'utf8'), source, 'automatic layout must not rewrite authored input');
   const receipt = JSON.parse(result.stdout);
   return { result, receipt, input, output: path.join(cwd, 'diagram.html'), env, qualityArgs };
@@ -49,6 +66,84 @@ function pipeline() {
     ].map(([from, to, label], index) => ({ id: `f${index}`, from, to, label })),
   };
 }
+
+test('Showcase requires a packed stage heading to fit above its nodes', t => {
+  const label = '客戶交易對帳與後續處理'.repeat(6);
+  const diagram = {
+    schema_version: 1, diagram_type: 'dataflow',
+    meta: { title: 'Reconciliation', output: 'diagram.html' },
+    stages: [{ label }, { label: 'Output' }],
+    nodes: [
+      { id: 'input', type: 'backend', label: 'Batch', stage: 0, row: 0, yOffset: -22 },
+      { id: 'output', type: 'backend', label: 'Output', stage: 1, row: 1 },
+    ],
+    flows: [{ from: 'input', to: 'output', label: 'Save' }],
+  };
+  const packed = inspect(t, diagram, { quality: 'showcase' }).receipt;
+  assert.equal(packed.ok, false);
+  const issue = packed.diagnostics.find(({ code }) => code === 'dataflow/stage-header-overflow');
+  assert.deepEqual(issue?.subject, { diagramType: 'dataflow', stageIndex: 0, path: '/stages/0/label' });
+  assert.ok(issue.evidence.requiredSingleLineWidthPx > issue.evidence.availableWidthPx);
+  assert.ok(issue.evidence.wrappedLines > 1);
+  assert.ok(issue.evidence.lastLineBottomY > issue.evidence.firstNodeY - 4);
+  assert.equal(inspect(t, diagram, { quality: 'standard' }).receipt.ok, true);
+
+  diagram.nodes[0].label = 'Customer reconciliation';
+  diagram.nodes[0].width = 70;
+  const withNarrowNode = inspect(t, diagram, { quality: 'showcase' }).receipt;
+  assert.equal(withNarrowNode.ok, false);
+  assert.ok(withNarrowNode.diagnostics.some(({ code }) => code === 'dataflow/node-label-overflow'));
+  assert.ok(withNarrowNode.diagnostics.some(({ code }) => code === 'dataflow/stage-header-overflow'));
+  assert.ok(withNarrowNode.diagnostics.every(({ evidence }) => evidence.verifiedRepair === undefined));
+
+  diagram.meta.viewBox = [410, 400];
+  const withNarrowCanvas = inspect(t, diagram, { quality: 'showcase' }).receipt;
+  assert.equal(withNarrowCanvas.ok, false);
+  for (const code of ['dataflow/node-label-overflow', 'dataflow/stage-canvas-width', 'dataflow/stage-header-overflow']) {
+    assert.ok(withNarrowCanvas.diagnostics.some(issue => issue.code === code), JSON.stringify(withNarrowCanvas.diagnostics));
+  }
+  assert.ok(withNarrowCanvas.diagnostics.every(({ evidence }) => evidence.verifiedRepair === undefined));
+  delete diagram.meta.viewBox;
+
+  diagram.nodes[0] = { id: 'input', type: 'backend', label: 'Batch', stage: 0, row: 1 };
+  const roomy = inspect(t, diagram, { quality: 'showcase' });
+  assert.equal(roomy.receipt.ok, true, JSON.stringify(roomy.receipt.diagnostics));
+  const rendered = spawnSync(process.execPath, [cli, 'render', 'dataflow', roomy.input, roomy.output, ...roomy.qualityArgs],
+    { encoding: 'utf8', env: roomy.env });
+  assert.equal(rendered.status, 0, rendered.stderr);
+  const html = fs.readFileSync(roomy.output, 'utf8');
+  const heading = html.match(/<text x="100" y="68"[^>]*>([\s\S]*?)<\/text>/)?.[1];
+  assert.match(heading, /<tspan[^>]*dy="11">/);
+  assert.equal(heading.replace(/<[^>]+>/g, ''), `01 / ${label}`);
+});
+
+test('automatic Showcase fits primary labels within their stages on the first draft', t => {
+  const diagram = {
+    schema_version: 1, diagram_type: 'dataflow',
+    meta: { title: 'Reconciliation', output: 'diagram.html' },
+    stages: ['Input', 'Process', 'Output'].map(label => ({ label })),
+    nodes: [
+      { id: 'input', type: 'backend', label: 'Batch', stage: 0, row: 1 },
+      { id: 'process', type: 'backend', label: 'Customer reconciliation', stage: 1, row: 1 },
+      { id: 'output', type: 'database', label: '客戶交易對帳與後續處理', stage: 2, row: 1 },
+    ],
+    flows: [{ from: 'input', to: 'process', label: 'Load' }, { from: 'process', to: 'output', label: 'Save' }],
+  };
+  const { receipt } = inspect(t, diagram, { quality: 'showcase', withLayout: true });
+  assert.equal(receipt.ok, true, JSON.stringify(receipt.diagnostics));
+  assert.deepEqual(receipt.layout.nodes.map(({ label }) => label), [
+    'Batch', 'Customer reconciliation', '客戶交易對帳與後續處理',
+  ]);
+  const [batch, latin, han] = receipt.layout.nodes;
+  assert.equal(batch.width, 112);
+  assert.ok(latin.width > 112 && latin.width <= 168);
+  assert.ok(han.width > 112 && han.width <= 168);
+
+  diagram.flows[0].fromSide = 'right';
+  const pinned = inspect(t, diagram, { quality: 'showcase' }).receipt;
+  assert.ok(pinned.diagnostics.some(({ code, evidence }) =>
+    code === 'dataflow/node-label-overflow' && evidence.widthPx === 112), JSON.stringify(pinned.diagnostics));
+});
 
 test('automatic dataflow width contains a nearby authored label without moving its pin', t => {
   const diagram = {
@@ -98,6 +193,7 @@ function renderedFootprint(t, diagram) {
   const html = fs.readFileSync(output, 'utf8');
   return {
     html,
+    metrics: receipt.composition.metrics,
     width: Number(html.match(/<svg viewBox="0 0 (\d+) /)[1]),
     plates: [...html.matchAll(/<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="16" rx="4" class="c-mask"/g)].map(match => match.slice(1).map(Number)),
     nodes: [...html.matchAll(/<rect x="[\d.]+" y="(?:128|242)" width="112" height="58"[^>]*>/g)].map(match => match[0]),
@@ -460,6 +556,116 @@ for (const [name, flow, expectedPoints, expectedHeight] of [
   });
 }
 
+function verticalChannelDiagram() {
+  return {
+    schema_version: 1, diagram_type: 'dataflow',
+    meta: { title: 'Channel separation', output: 'diagram.html', quality_profile: 'showcase' },
+    stages: [{ label: 'Sources' }, { label: 'Sinks' }],
+    nodes: ['a', 'b', 'c', 'd'].map((id, row) => ({
+      id, type: 'backend', label: id, stage: row < 2 ? 0 : 1, row,
+    })),
+    flows: [
+      { id: 'upper', from: 'a', to: 'c', label: 'upper', route: 'vertical-channel' },
+      { id: 'lower', from: 'b', to: 'd', label: 'lower', route: 'vertical-channel' },
+    ],
+  };
+}
+
+function verticalChannelPaths(svg) {
+  return Object.fromEntries([...svg.matchAll(/<path\b[^>]*data-edge-id="([^"]+)"[^>]*data-composition-points="([^"]+)"/g)]
+    .map(([, id, points]) => [id, points.split(';').map(point => point.split(',').map(Number))]));
+}
+
+function inspectVerticalChannelPaths(t, diagram) {
+  const { result, receipt } = inspect(t, diagram, { withLayout: true });
+  assert.equal(result.status, 0, JSON.stringify(receipt));
+  const paths = Object.fromEntries(receipt.layout.edges.map(({ id, points }) => [id, points]));
+  return { paths, receipt };
+}
+
+test('overlapping vertical-channel presets separate in their stage gutter regardless of flow order', t => {
+  const diagram = verticalChannelDiagram();
+  const { paths, receipt } = inspectVerticalChannelPaths(t, diagram);
+  const { metrics } = receipt.composition;
+  assert.equal(metrics.ambiguousCorridors, 0);
+  assert.equal(metrics.properCrossings, 0);
+  assert.equal(metrics.maxStretch, 1);
+  assert.ok(metrics.minLabelRouteClearance >= 4, JSON.stringify(metrics));
+  assert.deepEqual(Object.keys(paths).sort(), ['lower', 'upper']);
+  for (const [id, startY, endY] of [['upper', 157, 385], ['lower', 271, 499]]) {
+    const rail = paths[id][1][0];
+    assert.deepEqual(paths[id], [[156, startY], [rail, startY], [rail, endY], [259, endY]]);
+    assert.ok(rail >= 184 + 4 && rail <= 231 - 4, String(rail));
+  }
+  assert.notEqual(paths.upper[1][0], paths.lower[1][0]);
+  diagram.flows.reverse();
+  assert.deepEqual(inspectVerticalChannelPaths(t, diagram).paths, paths);
+});
+
+test('an authored vertical-channel rail keeps its channelX', t => {
+  const diagram = verticalChannelDiagram();
+  diagram.flows[0].channelX = 224;
+  const paths = inspectVerticalChannelPaths(t, diagram).paths;
+  assert.deepEqual(paths.upper, [[156, 157], [224, 157], [224, 385], [259, 385]]);
+  assert.deepEqual(paths.lower, [[156, 271], [200, 271], [200, 499], [259, 499]]);
+});
+
+test('a vertical channel to an undeclared stage reports the valid stage range', t => {
+  const diagram = verticalChannelDiagram();
+  diagram.nodes.find(node => node.id === 'a').stage = 1;
+  diagram.nodes.find(node => node.id === 'c').stage = 2;
+  diagram.flows = [diagram.flows[0]];
+  const { result, receipt } = inspect(t, diagram);
+  assert.notEqual(result.status, 0);
+  assert.ok(receipt.diagnostics.some(diagnostic => diagnostic.code === 'layout/constraint'
+    && /Node "c" uses invalid stage 2 .*valid stages are 0\.\.1/.test(diagnostic.message)), JSON.stringify(receipt.diagnostics));
+  assert.ok(receipt.diagnostics.every(diagnostic => diagnostic.code !== 'internal/unclassified'));
+});
+
+test('an unpinned vertical channel moves away from a conflicting authored channelX', t => {
+  const diagram = verticalChannelDiagram();
+  diagram.flows[0].channelX = 200;
+  const paths = inspectVerticalChannelPaths(t, diagram).paths;
+  assert.equal(paths.upper[1][0], 200);
+  assert.equal(paths.upper[2][0], 200);
+  assert.notEqual(paths.lower[1][0], 200);
+  assert.equal(paths.lower[1][0], paths.lower[2][0]);
+});
+
+for (const [name, width, pinned, channelX, automatic] of [
+  ['offset 6px strokes separate before their centerlines coincide', 6, 'upper', 201, 'lower'],
+  ['14px strokes find a clear rail inside the stage gutter', 14, 'lower', 200, 'upper'],
+]) {
+  test(name, t => {
+    const diagram = verticalChannelDiagram();
+    for (const flow of diagram.flows) flow.width = width;
+    diagram.flows.find(flow => flow.id === pinned).channelX = channelX;
+
+    const paths = inspectVerticalChannelPaths(t, diagram).paths;
+    assert.equal(paths[pinned][1][0], channelX);
+    assert.equal(paths[pinned][2][0], channelX);
+    const [, [automaticX], [endX]] = paths[automatic];
+    assert.equal(automaticX, endX);
+    assert.ok(Math.abs(automaticX - channelX) >= width + 2, JSON.stringify(paths));
+  });
+}
+
+test('vertical channels too wide for the gutter keep the overlap diagnostic', t => {
+  const diagram = verticalChannelDiagram();
+  for (const flow of diagram.flows) flow.width = 26;
+  const { result, receipt } = inspect(t, diagram);
+  assert.notEqual(result.status, 0);
+  assert.ok(receipt.diagnostics.some(diagnostic => diagnostic.code === 'composition/ambiguous-corridor'), JSON.stringify(receipt.diagnostics));
+});
+
+test('disjoint vertical-channel intervals keep the same default rail', t => {
+  const diagram = verticalChannelDiagram();
+  [diagram.nodes[1].row, diagram.nodes[2].row] = [2, 1];
+  const paths = inspectVerticalChannelPaths(t, diagram).paths;
+  assert.deepEqual(paths.upper, [[156, 157], [200, 157], [200, 271], [259, 271]]);
+  assert.deepEqual(paths.lower, [[156, 385], [200, 385], [200, 499], [259, 499]]);
+});
+
 // Frozen public SVG bytes from dev e23fc2c5, with only the legend row
 // re-measured at its rendered font size and the #1554 stage-heading class
 // refreshed (geometry unchanged). The complete HTML/receipt byte
@@ -711,7 +917,9 @@ test('crowded dataflow inputs keep clearance from a taller authored neighbour', 
 
 test('a crowded vertical flow renders its complete first-draft label without a repair pin', t => {
   const diagram = JSON.parse(fs.readFileSync(new URL('./fixtures/dataflow-first-draft/vertical-label-corridor.dataflow.json', import.meta.url), 'utf8'));
-  const { html } = renderedFootprint(t, diagram);
+  const { html, metrics } = renderedFootprint(t, diagram);
+  assert.ok(metrics.resolvedCrossovers <= 1, JSON.stringify(metrics));
+  assert.ok(metrics.routesOverSuggestedBends <= 2, JSON.stringify(metrics));
   for (const flow of diagram.flows) assert.ok(html.includes(flow.label), flow.label);
   const points = html.match(/<path[^>]*data-edge-id="flow3"[^>]*data-composition-points="([^"]+)"/)[1]
     .split(';').map(point => point.split(',').map(Number));
@@ -736,11 +944,39 @@ test('a vertical label keeps clear of another flow leaving the same node', t => 
   assert.ok(points.slice(1).every((end, index) => segmentRectClearanceWithin(
     { start: points[index], end }, { x, y, width, height }, 4) + 0.0001 >= 4),
   'the complete label must not mask the neighbouring relationship');
+  assert.equal(points.length, 4, 'the side bypass reaches the later row in two bends');
+  const [, railStart, railEnd] = points;
+  assert.equal(railStart[0], railEnd[0], 'the bypass uses a vertical rail');
+
+  diagram.flows.find(flow => flow.id === 'f4').width = 16;
+  const thick = renderedFootprint(t, diagram);
+  const target = verticalChannelPaths(thick.html).f4;
+  if (target.length === 4 && target[1][0] === target[2][0]) {
+    assert.ok(Math.abs(target[2][0] - target[3][0]) > 16,
+      'a 16px stroke and its arrowhead cannot use the narrow side bypass');
+  }
+});
+
+test('a width-two emphasized flow uses at most two bends with its rendered marker', t => {
+  const diagram = JSON.parse(fs.readFileSync(new URL('./fixtures/dataflow-first-draft/vertical-label-neighbour.dataflow.json', import.meta.url), 'utf8'));
+  Object.assign(diagram.flows.find(flow => flow.id === 'f4'), { width: 2, emphasis: true });
+  const { html, metrics } = renderedFootprint(t, diagram);
+  const route = html.match(/<path[^>]*data-edge-id="f4"[^>]*>/)[0];
+  assert.match(route, /marker-end="url\(#arrowhead-fixed\)"/);
+  const points = route.match(/data-composition-points="([^"]+)"/)[1].split(';');
+  assert.ok(points.length >= 2 && points.length <= 4);
+  assert.ok(metrics.maxStretch <= 1.2, metrics.maxStretch);
+  for (const metric of ['properCrossings', 'resolvedCrossovers', 'arrowheadCollisions', 'labelRouteClearanceIssues']) {
+    assert.equal(metrics[metric], 0, metric);
+  }
+  assert.deepEqual(renderedArrowheadMasks(html.match(/<svg\b[\s\S]*?<\/svg>/)[0]), []);
 });
 
 test('a crowded exit label and its blocking corridors settle together without dropping content', t => {
   const diagram = JSON.parse(fs.readFileSync(new URL('./fixtures/dataflow-first-draft/joint-label-routing.dataflow.json', import.meta.url), 'utf8'));
-  const { html } = renderedFootprint(t, diagram);
+  const { html, metrics } = renderedFootprint(t, diagram);
+  assert.ok(metrics.maxStretch <= 2, 'compacting the longer routes removes the perimeter detours');
+  assert.ok(metrics.resolvedCrossovers <= 12, 'compacting routes must reduce crossing clutter');
   const routes = diagram.flows.map(flow => {
     assert.ok(html.includes(flow.label), flow.label);
     if (flow.classification) assert.ok(html.includes(flow.classification), flow.classification);
@@ -782,9 +1018,101 @@ test('a rejected corridor search recovers a complete classified label without au
   'a recovered label must remain closest to its own connector');
 });
 
+function rowlessDataflow(name) {
+  const dataflow = JSON.parse(fs.readFileSync(new URL(`./fixtures/dataflow-first-draft/${name}.dataflow.json`, import.meta.url), 'utf8'));
+  for (const node of dataflow.nodes) delete node.row;
+  return dataflow;
+}
+
+function dataflowFailure(options) {
+  const diagnostics = [];
+  let failure;
+  assert.throws(() => withIsolatedDiagnosticRecording(() => compileDataflow(options), { capture: true, diagnostics }), error => {
+    assert.match(error.message, /^Data-flow layout validation failed:/);
+    failure = { message: error.message, diagnostics: error.archifyDiagnostics };
+    return true;
+  });
+  return { failure, diagnostics };
+}
+
+test('rowless rejected-grid recovery needs a complete Showcase check and keeps inferred rows off the input', t => {
+  const dataflow = rowlessDataflow('rejected-grid-recovery');
+  const original = structuredClone(dataflow);
+  const options = { dataflow, qualityProfile: 'showcase', discoverFixes: false };
+  const compact = dataflowFailure(options);
+  let rejected = 0;
+  assert.deepEqual(dataflowFailure({
+    ...options,
+    verifyRenderedSvg(_svg, candidate, { complete }) {
+      assert.equal(candidate, dataflow);
+      assert.equal(complete, true);
+      rejected++;
+      recordDiagnostic({ code: 'test/rejected-spread', message: 'This trial is discarded.' });
+      return false;
+    },
+  }), compact);
+  assert.equal(rejected, 1);
+  assert.deepEqual(dataflow, original);
+  assert.throws(() => compileDataflow({
+    ...options,
+    verifyRenderedSvg() {
+      throw new Error('unexpected checker failure');
+    },
+  }), /unexpected checker failure/);
+
+  const { result, receipt } = inspect(t, dataflow, { quality: 'showcase', withLayout: true });
+  assert.equal(result.status, 0, JSON.stringify(receipt));
+  assert.deepEqual(receipt.composition.issues, []);
+  const template = fs.readFileSync(new URL('../archify/assets/template.html', import.meta.url), 'utf8');
+  let checked;
+  const svg = compileDataflow({
+    ...options,
+    verifyRenderedSvg(candidateSvg, candidate, { complete }) {
+      assert.equal(candidate, dataflow);
+      assert.equal(complete, true);
+      checked = checkRenderOutputHtml(renderDiagramHtml({
+        template, diagramType: 'dataflow', diagram: candidate, meta: candidate.meta, cards: candidate.cards, svg: candidateSvg,
+      }));
+      return checked.ok && !checked.composition.issues.length && !checked.composition.metrics.desktopReadabilityIssues
+        && !checked.composition.metrics.viewportHeightIssues;
+    },
+  });
+  assert.ok(checked.ok);
+  assert.match(svg, / data-legend=""/);
+  assert.deepEqual(dataflow, original);
+});
+
+test('a failed spread of rowless joint-label-routing preserves the compact failure and diagnostic recording', () => {
+  const dataflow = rowlessDataflow('joint-label-routing');
+  const options = { dataflow, qualityProfile: 'showcase', discoverFixes: false };
+  const compact = dataflowFailure(options);
+  assert.ok(compact.failure.diagnostics.some(({ code }) => code === 'composition/label-route-clearance'));
+  assert.deepEqual(dataflowFailure({ ...options, verifyRenderedSvg: () => true }), compact);
+});
+
+for (const name of ['ml-features', 'vertical-label-corridor']) {
+  test(`passing rowless ${name} skips spread recovery without changing its SVG`, () => {
+    const dataflow = rowlessDataflow(name);
+    const baseline = compileDataflow({ dataflow, qualityProfile: 'showcase', discoverFixes: false });
+    let completeChecks = 0;
+    const withRecovery = compileDataflow({
+      dataflow: rowlessDataflow(name),
+      qualityProfile: 'showcase',
+      discoverFixes: false,
+      verifyRenderedSvg(_svg, _candidate, { complete = false } = {}) {
+        if (complete) completeChecks += 1;
+        return true;
+      },
+    });
+    assert.equal(completeChecks, 0);
+    assert.equal(withRecovery, baseline);
+  });
+}
+
 
 function mixedPortDiagram({ omitReturn = false, omitRelease = false } = {}) {
   const diagram = JSON.parse(fs.readFileSync(new URL('./fixtures/dataflow-first-draft/mixed-port-recovery.dataflow.json', import.meta.url), 'utf8'));
+  if (!omitReturn && !omitRelease) return diagram;
   if (omitReturn) {
     diagram.nodes = diagram.nodes.filter(node => node.id !== 'n0');
     diagram.flows = diagram.flows.filter(flow => flow.id !== 'e3');
@@ -798,7 +1126,8 @@ function mixedPortDiagram({ omitReturn = false, omitRelease = false } = {}) {
 
 test('a crowded mixed input and output side recovers without authored port or label repairs', t => {
   const diagram = mixedPortDiagram();
-  const { html } = renderedFootprint(t, diagram);
+  const { html, metrics } = renderedFootprint(t, diagram);
+  assert.ok(metrics.resolvedCrossovers <= 1, JSON.stringify(metrics));
   for (const node of diagram.nodes) assert.ok(html.includes(`data-node-id="${node.id}"`));
   for (const flow of diagram.flows) {
     assert.ok(html.includes(`data-edge-id="${flow.id}"`));
