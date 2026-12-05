@@ -290,7 +290,7 @@ function sameRelationship(left, right) {
   return Boolean(left.id && right.id && left.id === right.id && left.from === right.from && left.to === right.to);
 }
 
-function relationshipSubject(diagramType, relationCollection, relationIndex, relation) {
+export function relationshipSubject(diagramType, relationCollection, relationIndex, relation) {
   return {
     diagramType,
     collection: relationCollection,
@@ -1439,6 +1439,31 @@ function mergeBorderOverlaps(overlaps, border) {
     start: horizontal ? [interval.low, fixed] : [fixed, interval.low],
     end: horizontal ? [interval.high, fixed] : [fixed, interval.high],
   }));
+}
+
+export function reversedEntryOverlap(points, otherPoints) {
+  const route = normalizeRoutePoints(points);
+  const other = normalizeRoutePoints(otherPoints);
+  if (route.length < 2 || other.length < 2) return null;
+  const entryStart = other.at(-2);
+  const entryEnd = other.at(-1);
+  const entryDelta = [entryEnd[0] - entryStart[0], entryEnd[1] - entryStart[1]];
+  let longest = null;
+  for (let index = 0; index < route.length - 1; index += 1) {
+    const overlap = collinearAxisOverlap(route[index], route[index + 1], entryStart, entryEnd);
+    if (!overlap) continue;
+    const delta = [route[index + 1][0] - route[index][0], route[index + 1][1] - route[index][1]];
+    if (delta[0] * entryDelta[0] + delta[1] * entryDelta[1] >= 0) continue;
+    if (!longest || overlap.length > longest.length) {
+      longest = {
+        length: overlap.length,
+        start: overlap.start,
+        end: overlap.end,
+        segmentIndex: index,
+      };
+    }
+  }
+  return longest;
 }
 
 function collinearAxisOverlap(a, b, c, d) {

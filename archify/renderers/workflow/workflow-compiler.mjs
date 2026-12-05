@@ -55,6 +55,8 @@ import {
   cleanLabelRouteClearanceProblems,
   cleanLabelCanvasContainmentProblems,
   collectAmbiguousCorridors,
+  reversedEntryOverlap,
+  relationshipSubject,
   collectArrowheadCollisions,
   collectLabelRouteClearance,
   collectBorderRuns,
@@ -2865,6 +2867,14 @@ function validateReadablePinnedGeometry() {
   validateReadablePairwisePinConflicts();
 }
 
+function sameReversedEntrySpan(a, b) {
+  return Boolean(a && b)
+    && Math.abs(a.start[0] - b.start[0]) <= 0.0001
+    && Math.abs(a.start[1] - b.start[1]) <= 0.0001
+    && Math.abs(a.end[0] - b.end[0]) <= 0.0001
+    && Math.abs(a.end[1] - b.end[1]) <= 0.0001;
+}
+
 function validateWorkflow() {
   // Report edges by their authored index; the canonical order is internal.
   const authoredEdges = asArray(qualityResolvedWorkflow.edges);
@@ -3092,6 +3102,46 @@ function validateWorkflow() {
     onDiagnostic: (diagnostic) => workflowDiagnostics.push(diagnostic),
     routeHint: 'adjust route/via, bias, or channel coordinates so unrelated edges do not visually merge'
   }));
+  if (workflow.schema_version === 2) {
+    const routed = authoredEdges.map((edge) => ({ edge, points: pathFor(edge).points }));
+    for (let leftIndex = 0; leftIndex < routed.length; leftIndex += 1) {
+      for (let rightIndex = 0; rightIndex < routed.length; rightIndex += 1) {
+        if (leftIndex === rightIndex) continue;
+        const hit = reversedEntryOverlap(routed[leftIndex].points, routed[rightIndex].points);
+        if (!hit || hit.length + 0.0001 >= 8) continue;
+        const reverse = reversedEntryOverlap(routed[rightIndex].points, routed[leftIndex].points);
+        const sameSpan = sameReversedEntrySpan(hit, reverse);
+        if (sameSpan && rightIndex < leftIndex) continue;
+        const left = routed[leftIndex].edge;
+        const right = routed[rightIndex].edge;
+        const pinned = isReadableControlledRoute(left) || isReadableControlledRoute(right);
+        const severity = (pinned || resolvedQualityProfile === 'showcase') ? 'error' : 'warning';
+        const length = Math.round(hit.length * 10) / 10;
+        const from = hit.start.map((value) => Math.round(value * 10) / 10);
+        const to = hit.end.map((value) => Math.round(value * 10) / 10);
+        const leftName = left.id || `${left.from}->${left.to}`;
+        const rightName = right.id || `${right.from}->${right.to}`;
+        const message = `[composition/reversed-entry-overlap] ${leftName} runs against the entry of ${rightName} for ${length}px at [${from.join(', ')}] -> [${to.join(', ')}].`;
+        workflowDiagnostics.push({
+          code: 'composition/reversed-entry-overlap',
+          severity,
+          message,
+          subject: relationshipSubject('workflow', 'edges', leftIndex, left),
+          evidence: {
+            otherRelationship: relationshipSubject('workflow', 'edges', rightIndex, right),
+            otherSegmentIndex: routed[rightIndex].points.length - 2,
+            overlapLengthPx: length,
+            from: hit.start,
+            to: hit.end,
+            segmentIndex: hit.segmentIndex,
+            pinned,
+          },
+          supportedFixes: ['keep the authored port and choose a corridor that does not reverse along the other edge\'s entry'],
+        });
+        if (severity === 'error') problems.push(message);
+      }
+    }
+  }
   if (workflow.schema_version === 2) {
     const routedRelations = workflow.edges.map((relation, relationIndex) => ({
       relation: { ...relation, width: workflowEdgeStrokeWidth(relation) },
@@ -4016,6 +4066,14 @@ function routeInteractionMetrics(edge, points) {
       includeSharedEndpoints: () => workflow.schema_version === 2,
       allowShortWorkflowTrunks: workflow.schema_version === 2,
     }).reduce((total, hit) => total + hit.overlapLength, 0);
+    const forwardEntry = reversedEntryOverlap(points, routed.points);
+    const reverseEntry = reversedEntryOverlap(routed.points, points);
+    const sameEntrySpan = sameReversedEntrySpan(forwardEntry, reverseEntry);
+    for (const hit of [forwardEntry, reverseEntry]) {
+      if (!hit || hit.length + 0.0001 >= 8) continue;
+      if (hit === reverseEntry && sameEntrySpan) continue;
+      sharedCorridorPx += hit.length;
+    }
     for (let left = 0; left < points.length - 1; left += 1) {
       for (let right = 0; right < routed.points.length - 1; right += 1) {
         if (properAxisCrossing(points[left], points[left + 1], routed.points[right], routed.points[right + 1])) {
@@ -5091,7 +5149,7 @@ function readableAutomaticRoute(edge, from, to, primarySides, primaryPorts) {
       for (let segment = 1; segment < selected.points.length - 2; segment += 1) {
         const a = selected.points[segment], b = selected.points[segment + 1];
         const axis = a[0] === b[0] ? 0 : 1;
-        for (const offset of [-16, 16, -32, 32]) {
+        for (const offset of [-16, 16, -8, 8, -32, 32]) {
           const points = selected.points.map(point => [...point]);
           points[segment][axis] += offset;
           points[segment + 1][axis] += offset;
@@ -5170,12 +5228,12 @@ function readableAutomaticRoute(edge, from, to, primarySides, primaryPorts) {
 }
 
 function isReadableControlledRoute(edge) {
-  return workflow.schema_version === 2 && (
+  return Boolean(workflow.schema_version === 2 && (
     Array.isArray(edge.via)
     || edge.channelX !== undefined
     || edge.channelY !== undefined
     || (edge.route && edge.route !== 'auto')
-  );
+  ));
 }
 
 function readableControlledRoute(edge, from, to) {

@@ -1,0 +1,195 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
+
+function workflow(check) {
+  return {
+    schema_version: 2,
+    diagram_type: 'workflow',
+    meta: { title: 'Entry overlap', output: 'route.html' },
+    lanes: [
+      { id: 'req', label: 'Requests' },
+      { id: 'svc', label: 'Services' },
+    ],
+    nodes: [
+      { id: 'req0', lane: 'req', col: 0, type: 'external', label: 'Client' },
+      { id: 'req1', lane: 'req', col: 1, type: 'backend', label: 'Gateway' },
+      { id: 'req2', lane: 'req', col: 2, type: 'backend', label: 'Auth' },
+      { id: 'svc2', lane: 'svc', col: 2, type: 'backend', label: 'Stock' },
+      { id: 'svc3', lane: 'svc', col: 3, type: 'backend', label: 'Payments' },
+    ],
+    edges: [
+      { id: 'req0-req1', from: 'req0', to: 'req1', label: 'next' },
+      { id: 'req1-req2', from: 'req1', to: 'req2', label: 'next' },
+      { id: 'req0-req2', from: 'req0', to: 'req2', label: 'skip' },
+      { id: 'req2-svc2', from: 'req2', to: 'svc2', label: 'check', ...check },
+      { id: 'svc2-svc3', from: 'svc2', to: 'svc3', label: 'next' },
+    ],
+  };
+}
+
+function edge(compiled, id) {
+  return compiled.receipt.edges.find((item) => item.id === id);
+}
+
+function overlapLength(a, b, c, d) {
+  const near = (left, right) => Math.abs(left - right) <= 0.001;
+  const horizontal = near(a[1], b[1]) && near(c[1], d[1]) && near(a[1], c[1]);
+  const vertical = near(a[0], b[0]) && near(c[0], d[0]) && near(a[0], c[0]);
+  if (!horizontal && !vertical) return 0;
+  const axis = horizontal ? 0 : 1;
+  const low = Math.max(Math.min(a[axis], b[axis]), Math.min(c[axis], d[axis]));
+  const high = Math.min(Math.max(a[axis], b[axis]), Math.max(c[axis], d[axis]));
+  return Math.max(0, high - low);
+}
+
+function reversedEntryLength(points, other) {
+  const entryStart = other.at(-2);
+  const entryEnd = other.at(-1);
+  const entryDelta = [entryEnd[0] - entryStart[0], entryEnd[1] - entryStart[1]];
+  let longest = 0;
+  for (let index = 0; index < points.length - 1; index += 1) {
+    const length = overlapLength(points[index], points[index + 1], entryStart, entryEnd);
+    if (length <= 0.001) continue;
+    const delta = [points[index + 1][0] - points[index][0], points[index + 1][1] - points[index][1]];
+    if (delta[0] * entryDelta[0] + delta[1] * entryDelta[1] >= 0) continue;
+    longest = Math.max(longest, length);
+  }
+  return longest;
+}
+
+test('a right-side departure stays on that side and off the other edge entry', () => {
+  const compiled = compileWorkflow({
+    workflow: workflow({ fromSide: 'right' }),
+    qualityProfile: 'showcase',
+  });
+  assert.equal(compiled.ok, true, JSON.stringify(compiled.receipt.diagnostics));
+  const skip = edge(compiled, 'req0-req2').points;
+  const check = edge(compiled, 'req2-svc2').points;
+  assert.deepEqual(skip, [[94, 145], [94, 172], [354, 172], [354, 145]]);
+  assert.deepEqual(check[0], [400, 119]);
+  assert.deepEqual(check.at(-1), [354, 217]);
+  assert.equal(reversedEntryLength(check, skip), 0);
+  assert.equal(compiled.receipt.diagnostics.some((item) => item.code === 'composition/reversed-entry-overlap'), false);
+});
+
+test('an unpinned same-column stack stays straight and clear of the entry', () => {
+  const compiled = compileWorkflow({
+    workflow: workflow({}),
+    qualityProfile: 'showcase',
+  });
+  assert.equal(compiled.ok, true, JSON.stringify(compiled.receipt.diagnostics));
+  assert.deepEqual(edge(compiled, 'req0-req2').points, [[94, 145], [94, 172], [330, 172], [330, 145]]);
+  assert.deepEqual(edge(compiled, 'req2-svc2').points, [[354, 145], [354, 217]]);
+  assert.equal(reversedEntryLength(edge(compiled, 'req2-svc2').points, edge(compiled, 'req0-req2').points), 0);
+});
+
+test('a pinned route that still rides an entry keeps its points and reports the segment', () => {
+  const source = workflow({
+    fromSide: 'right',
+    toSide: 'top',
+    via: [[416, 119], [416, 166], [354, 166]],
+  });
+  const skip = source.edges.find((item) => item.id === 'req0-req2');
+  skip.fromSide = 'bottom';
+  skip.toSide = 'bottom';
+  skip.via = [[94, 172], [354, 172]];
+  for (const profile of ['standard', 'showcase']) {
+    const compiled = compileWorkflow({ workflow: source, qualityProfile: profile });
+    const check = edge(compiled, 'req2-svc2').points;
+    const skipPoints = edge(compiled, 'req0-req2').points;
+    assert.ok(reversedEntryLength(check, skipPoints) > 0, JSON.stringify({ check, skipPoints }));
+    assert.deepEqual(check.slice(1, -1), source.edges[3].via);
+    assert.deepEqual(skipPoints.slice(1, -1), skip.via);
+    const hits = compiled.receipt.diagnostics.filter((item) => item.code === 'composition/reversed-entry-overlap');
+    assert.equal(hits.length, 1, JSON.stringify(compiled.receipt.diagnostics));
+    const diagnostic = hits[0];
+    assert.equal(diagnostic.severity, 'error');
+    assert.equal(diagnostic.subject.diagramType, 'workflow');
+    assert.equal(diagnostic.subject.collection, 'edges');
+    assert.equal(diagnostic.evidence.otherRelationship.diagramType, 'workflow');
+    assert.equal(diagnostic.evidence.otherRelationship.collection, 'edges');
+    assert.deepEqual([diagnostic.subject.id, diagnostic.evidence.otherRelationship.id].sort(), ['req0-req2', 'req2-svc2']);
+    assert.equal(diagnostic.evidence.otherSegmentIndex, edge(compiled, diagnostic.evidence.otherRelationship.id).points.length - 2);
+    assert.equal(diagnostic.evidence.overlapLengthPx, 6);
+    assert.deepEqual(diagnostic.evidence.from, [354, 166]);
+    assert.deepEqual(diagnostic.evidence.to, [354, 172]);
+    assert.equal(diagnostic.evidence.pinned, true);
+    assert.equal(compiled.receipt.diagnostics.some((item) => item.code === 'composition/ambiguous-corridor'), false);
+    assert.equal(compiled.ok, false);
+  }
+});
+
+test('a pinned check moves the unpinned skip to the left entry', () => {
+  const checkVia = [[416, 119], [416, 166], [354, 166]];
+  for (const profile of ['standard', 'showcase']) {
+    const compiled = compileWorkflow({
+      workflow: workflow({ fromSide: 'right', toSide: 'top', via: checkVia }),
+      qualityProfile: profile,
+    });
+    assert.equal(compiled.ok, true, JSON.stringify(compiled.receipt.diagnostics));
+    assert.deepEqual(edge(compiled, 'req2-svc2').points.slice(1, -1), checkVia);
+    assert.deepEqual(edge(compiled, 'req0-req2').points, [[94, 145], [94, 172], [292, 172], [292, 119], [308, 119]]);
+    assert.deepEqual(edge(compiled, 'req1-req2').points, [[270, 119], [308, 119]]);
+    assert.equal(compiled.receipt.diagnostics.some((item) => item.code === 'composition/reversed-entry-overlap'), false);
+  }
+});
+
+test('a pinned check keeps an automatic skip on a clear bottom entry', () => {
+  const source = workflow({
+    fromSide: 'right',
+    toSide: 'top',
+    via: [[416, 119], [416, 166], [354, 166]],
+  });
+  source.edges.find((item) => item.id === 'req0-req2').toSide = 'bottom';
+  for (const profile of ['standard', 'showcase']) {
+    const compiled = compileWorkflow({ workflow: source, qualityProfile: profile });
+    assert.equal(compiled.ok, true, JSON.stringify(compiled.receipt.diagnostics));
+    assert.deepEqual(edge(compiled, 'req0-req2').points, [[94, 145], [94, 164], [354, 164], [354, 145]]);
+    assert.equal(compiled.receipt.diagnostics.some((item) => item.code === 'composition/reversed-entry-overlap'), false);
+  }
+});
+
+test('a left-side departure that still meets the entry reports the short overlap', () => {
+  const checkPoints = [[308, 129], [300, 129], [300, 166], [354, 166], [354, 217]];
+  const skipPoints = [[94, 145], [94, 172], [354, 172], [354, 145]];
+  for (const check of [{ fromSide: 'left', toSide: 'top' }, { fromSide: 'left' }]) {
+    for (const [profile, severity, ok] of [['standard', 'warning', true], ['showcase', 'error', false]]) {
+      const compiled = compileWorkflow({ workflow: workflow(check), qualityProfile: profile });
+      assert.equal(compiled.ok, ok, JSON.stringify(compiled.receipt?.diagnostics || compiled));
+      assert.deepEqual(edge(compiled, 'req2-svc2').points, checkPoints);
+      assert.deepEqual(edge(compiled, 'req0-req2').points, skipPoints);
+      const hits = compiled.receipt.diagnostics.filter((item) => item.code === 'composition/reversed-entry-overlap');
+      assert.equal(hits.length, 1, JSON.stringify(compiled.receipt.diagnostics));
+      assert.equal(hits[0].severity, severity);
+      assert.equal(hits[0].subject.diagramType, 'workflow');
+      assert.equal(hits[0].subject.collection, 'edges');
+      assert.equal(hits[0].evidence.otherRelationship.diagramType, 'workflow');
+      assert.equal(hits[0].evidence.otherRelationship.collection, 'edges');
+      assert.deepEqual([hits[0].subject.id, hits[0].evidence.otherRelationship.id].sort(), ['req0-req2', 'req2-svc2']);
+      assert.equal(hits[0].evidence.otherSegmentIndex, edge(compiled, hits[0].evidence.otherRelationship.id).points.length - 2);
+      assert.equal(hits[0].evidence.overlapLengthPx, 6);
+      assert.deepEqual(hits[0].evidence.from, [354, 166]);
+      assert.deepEqual(hits[0].evidence.to, [354, 172]);
+      assert.equal(hits[0].evidence.pinned, false);
+      assert.equal(compiled.receipt.diagnostics.some((item) => item.code === 'composition/ambiguous-corridor'), false);
+    }
+  }
+});
+
+test('an entry overlap of at least 8px stays on the corridor diagnostic', () => {
+  const source = workflow({
+    fromSide: 'right',
+    toSide: 'top',
+    via: [[416, 119], [416, 162], [354, 162]],
+  });
+  const skip = source.edges.find((item) => item.id === 'req0-req2');
+  skip.fromSide = 'bottom';
+  skip.toSide = 'bottom';
+  skip.via = [[94, 172], [354, 172]];
+  const compiled = compileWorkflow({ workflow: source, qualityProfile: 'showcase' });
+  const codes = compiled.receipt.diagnostics.map((item) => item.code);
+  assert.ok(codes.includes('composition/ambiguous-corridor'), JSON.stringify(compiled.receipt.diagnostics));
+  assert.equal(codes.includes('composition/reversed-entry-overlap'), false);
+  assert.equal(compiled.ok, false);
+});
