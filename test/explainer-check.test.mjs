@@ -29,6 +29,96 @@ test('zero native diagrams is a valid explainer family and CLI check dispatch',(
  const html=fixture();assert.equal(checkExplainerHtml(html).ok,true);
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'explainer-check-test-'));try {const file=path.join(dir,'page.html');fs.writeFileSync(file,html);const run=spawnSync(process.execPath,['archify/scripts/check-render-output.mjs',file],{encoding:'utf8'});assert.equal(run.status,0,run.stdout+run.stderr);assert.equal(JSON.parse(run.stdout).family,'explainer');}finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+test('Explainer reports declarative Shadow DOM at each HTML template start tag', () => {
+  const html = fixture().replace('</main>', [
+    '',
+    '  <div>',
+    '    <template shadowrootmode="open"><p>Open</p></template>',
+    '  </div>',
+    '  <noscript><section>',
+    '    <template shadowrootmode="cl&#111;sed"><p>Fallback</p></template>',
+    '  </section></noscript>',
+    '  <svg><foreignObject>',
+    '    <TEMPLATE SHADOWROOTMODE="OPEN"></TEMPLATE>',
+    '  </foreignObject></svg>',
+    '  <template><template>',
+    '    <template shadowrootmode="closed"></template>',
+    '  </template></template>',
+    '  <select><mglyph>',
+    '    <template shadowrootmode="open"></template>',
+    '  </mglyph><option>One</option></select>',
+    '</main>',
+  ].join('\r\n'));
+  const result = checkExplainerHtml(html, { file: 'page.html' });
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.diagnostics.map(({ code, subject }) => [
+    code, subject.input, subject.line, subject.column,
+  ]), [
+    ['explainer/unsupported-shadow-dom', 'page.html', 3, 5],
+    ['explainer/unsupported-shadow-dom', 'page.html', 6, 5],
+    ['explainer/unsupported-shadow-dom', 'page.html', 9, 5],
+    ['explainer/unsupported-shadow-dom', 'page.html', 12, 5],
+    ['explainer/unsupported-shadow-dom', 'page.html', 15, 5],
+  ]);
+  assert.match(result.diagnostics[0].supportedFixes[0], /light DOM/i);
+});
+
+test('Explainer preserves the template column after compacting a long script on the same line', () => {
+  const script = `<script type="application/json">"${'x'.repeat(33_000)}"</script>`;
+  const html = fixture().replace('</main>',
+    `\n<div>${script}<template shadowrootmode="open"></template></div></main>`);
+  const result = checkExplainerHtml(html);
+  assert.deepEqual(result.diagnostics.map(({ code, subject }) => [code, subject.line, subject.column]), [
+    ['explainer/unsupported-shadow-dom', 2, '<div>'.length + script.length + 1],
+  ]);
+});
+
+test('Explainer ignores Shadow DOM lookalikes outside active HTML templates', () => {
+  const declaration = '<template shadowrootmode="open"></template>';
+  const escapedDeclaration = declaration.replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  const html = fixture().replace('</main>', [
+    `<pre><code>${escapedDeclaration}</code></pre>`,
+    `<script type="application/json">${JSON.stringify({ declaration })}</script>`,
+    `<!-- ${declaration} -->`,
+    `<template><code>${escapedDeclaration}</code></template>`,
+    `<svg><g>${declaration}</g></svg>`,
+    `<math><mrow>${declaration}</mrow></math>`,
+    '<prefix:template shadowrootmode="open"></prefix:template>',
+    '<template prefix:shadowrootmode="open"></template>',
+    '<template data-shadowrootmode="closed"></template>',
+    '<template shadowrootmode=" open "></template>',
+    '<template shadowrootmode="other" SHADOWROOTMODE="open"></template>',
+    '<template shadowroot="open"><img src="inert.png"></template>',
+    '</main>',
+  ].join('\n'));
+  assert.deepEqual(checkExplainerHtml(html).diagnostics, []);
+});
+
+test('Explainer ignores Shadow DOM text in a body detached by a frameset', () => {
+  const html = [
+    '<!doctype html><html data-archify-artifact="explainer"><head><title>Case</title></head>',
+    '<div>',
+    '<script type="application/json">{"example":"<template shadowrootmode=closed></template>"}</script>',
+    '<script src="https://example.com/detached.js"></script>',
+    '</div>',
+    '<frameset></frameset></html>',
+  ].join('\n');
+  const result = checkExplainerHtml(html);
+  // The detached script is still subject to resource validation.
+  assert.ok(result.diagnostics.some(({ code, subject }) =>
+    code === 'explainer/external-runtime' && subject.line === 4));
+  assert.ok(result.diagnostics.every(({ code }) => code !== 'explainer/unsupported-shadow-dom'));
+});
+
+test('historical Light DOM Explainers still pass validation', () => {
+  for (const name of ['finalize-delivery', 'first-rental', 'p99-tail-latency', 'tls-first-visit']) {
+    const file = new URL(`../docs/cases/explainer/${name}.html`, import.meta.url);
+    const result = checkExplainerHtml(fs.readFileSync(file, 'utf8'), { file: file.pathname });
+    assert.deepEqual(result.diagnostics, [], name);
+    assert.equal(result.ok, true, name);
+  }
+});
+
 test('render output dispatch uses only effective Explainer marker attributes', () => {
   const svg = '<svg viewBox="0 0 240 154"></svg>';
   const fakeMarkers = '<html data-archify-artifact="explainer"><script id="archify-explainer-prepared">';
@@ -453,6 +543,9 @@ test('rendered Explainer images must each match their own compact manifest entry
         ids.map(id => ['explainer/' + code, id]));
     }
 
+    // Animated page-image exports expand SVG <use> instances.
+    const withAnimatedSvgExport = page => page.replace('</head>',
+      '<style>@keyframes exportPulse{to{opacity:.9}}main{animation:exportPulse 1s}</style></head>');
     const html = await render(blocks);
     assert.deepEqual(checkExplainerHtml(html).diagnostics, []);
     const duplicateId = html.replace('id="first" data-block-type="image"',
@@ -477,63 +570,9 @@ test('rendered Explainer images must each match their own compact manifest entry
     const noscriptExtra = html.replace(firstSrc + ' alt="first swatch">',
       firstSrc + ' alt="first swatch"><noscript><img ' + secondSrc + ' alt="noscript-extra"></noscript>');
     expectImageIssues(noscriptExtra, 'asset-content', ['first']);
-    const shadowExtra = html.replace(firstSrc + ' alt="first swatch">',
-      firstSrc + ' alt="first swatch"><div><template shadowrootmode="open"><img ' + secondSrc + ' alt="shadow-extra"></template></div>');
-    expectImageIssues(shadowExtra, 'asset-content', ['first']);
-    const slotFallbackReplacedBySpan = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<div><template shadowrootmode="open"><slot><img ${firstSrc} alt="first swatch"></slot></template><span>Placeholder</span></div>`);
-    expectImageIssues(slotFallbackReplacedBySpan, 'asset-content', ['first']);
-    const slotFallbackReplacedByText = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<div><template shadowrootmode="open"><slot><img ${firstSrc} alt="first swatch"></slot></template>Placeholder</div>`);
-    expectImageIssues(slotFallbackReplacedByText, 'asset-content', ['first']);
-    const unslottedLightImage = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<div><template shadowrootmode="open"><p>Caption</p></template><img ${firstSrc} alt="first swatch"></div>`);
-    expectImageIssues(unslottedLightImage, 'asset-content', ['first']);
-    const slotFilledWithFrozenImage = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<div><template shadowrootmode="open"><slot><img ${secondSrc} alt="fallback"></slot></template><img ${firstSrc} alt="first swatch"></div>`);
-    assert.deepEqual(checkExplainerHtml(slotFilledWithFrozenImage).diagnostics, []);
-    const emptySlotRendersFallback = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<div><template shadowrootmode="open"><slot><img ${firstSrc} alt="first swatch"></slot></template></div>`);
-    assert.deepEqual(checkExplainerHtml(emptySlotRendersFallback).diagnostics, []);
-    const ignoredDeclarativeManualAttrSlotsChild = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<div><template shadowrootmode="open" shadowrootslotassignment="manual"><slot><img ${firstSrc} alt="first swatch"></slot></template><span>Slotted</span></div>`);
-    expectImageIssues(ignoredDeclarativeManualAttrSlotsChild, 'asset-content', ['first']);
-    const entityNamedSlot = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<div><template shadowrootmode="open"><slot name="cover&ndash;art&star;&cdot;"></slot></template><img slot="cover–art☆ċ" ${firstSrc} alt="first swatch"></div>`);
-    assert.deepEqual(checkExplainerHtml(entityNamedSlot).diagnostics, []);
-    const closedShadowOnlyImage = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<div><template shadowrootmode="closed"><slot><img ${firstSrc} alt="first swatch"></slot></template></div>`);
-    expectImageIssues(closedShadowOnlyImage, 'asset-content', ['first']);
-    const closedShadowSlottedLightImage = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<div><template shadowrootmode="closed"><slot></slot></template><img ${firstSrc} alt="first swatch"></div>`);
-    assert.deepEqual(checkExplainerHtml(closedShadowSlottedLightImage).diagnostics, []);
-    const closedShadowUnassignedSecondImage = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<div><template shadowrootmode="closed"><slot name="pick"></slot></template><img slot="pick" ${firstSrc} alt="first swatch"><img ${secondSrc} alt="hidden"></div>`);
-    expectImageIssues(closedShadowUnassignedSecondImage, 'asset-content', ['first']);
-    const closedShadowUnassignedOutsideBlock = html.replace('</main>',
-      `<div><template shadowrootmode="closed"><slot name="pick"></slot></template><span slot="pick">Shown</span><span>Hidden</span></div></main>`);
-    assert.ok(checkExplainerHtml(closedShadowUnassignedOutsideBlock).diagnostics.some(d => d.code === 'explainer/closed-shadow'));
-    const closedShadowOrderedDefaultAndNamed = html.replace('</main>',
-      `<div><template shadowrootmode="closed"><slot></slot><slot name="badge"></slot></template>Lead <b slot="badge">verified</b></div></main>`);
-    assert.deepEqual(checkExplainerHtml(closedShadowOrderedDefaultAndNamed).diagnostics, []);
-    const closedShadowDroppedInterSlotSpace = html.replace('</main>',
-      `<div><template shadowrootmode="closed"><slot name="a"></slot><slot name="b"></slot></template><span slot="a">Ada</span> <span slot="b">Lovelace</span></div></main>`);
-    assert.ok(checkExplainerHtml(closedShadowDroppedInterSlotSpace).diagnostics.some(d => d.code === 'explainer/closed-shadow'));
-    const closedShadowEncodedMode = html.replace('</main>',
-      `<div><template shadowrootmode="cl&#111;sed"><slot name="a"></slot></template><span slot="a">Shown</span> trailing</div></main>`);
-    assert.ok(checkExplainerHtml(closedShadowEncodedMode).diagnostics.some(d => d.code === 'explainer/closed-shadow'));
-    const closedShadowInNoscriptAndDialogAllowed = html.replace('</main>',
-      `<noscript><div><template shadowrootmode="closed"><p>No-JS fallback</p></template></div></noscript><dialog><div><template shadowrootmode="closed"><p>Dialog only</p></template></div></dialog></main>`);
-    assert.deepEqual(checkExplainerHtml(closedShadowInNoscriptAndDialogAllowed).diagnostics, []);
     const authoredImageInsideOmittedTools = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<div class="tools"><template shadowrootmode="open"><img ${firstSrc} alt="first swatch"></template></div>`);
+      `<div class="tools"><img ${firstSrc} alt="first swatch"></div>`);
     expectImageIssues(authoredImageInsideOmittedTools, 'asset-content', ['first']);
-    const closedShadowStyledSlotHidden = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<div><template shadowrootmode="closed"><slot style="display:none"></slot></template><img ${firstSrc} alt="first swatch"></div>`);
-    expectImageIssues(closedShadowStyledSlotHidden, 'asset-content', ['first']);
-    const closedShadowManyAssignedChildren = html.replace('</main>',
-      `<div><template shadowrootmode="closed"><slot></slot></template>${'<span></span>'.repeat(130000)}</div></main>`);
-    assert.deepEqual(checkExplainerHtml(closedShadowManyAssignedChildren).diagnostics, []);
     const pictureContainerFeatureNotAlways = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<picture><source media="(min-inline-size: 0px)" srcset="${urls[0]}"><img ${secondSrc} alt="first swatch"></picture>`);
     expectImageIssues(pictureContainerFeatureNotAlways, 'asset-content', ['first']);
@@ -564,9 +603,6 @@ test('rendered Explainer images must each match their own compact manifest entry
     const pictureMediaCommentIgnored = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<picture><source media="all /* (width < 0px) */" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
     expectImageIssues(pictureMediaCommentIgnored, 'asset-content', ['first']);
-    const closedShadowHiddenFallbackSlot = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<div><template shadowrootmode="closed"><slot name="a"><slot name="b"></slot></slot></template><img slot="a" ${firstSrc} alt="first swatch"><img slot="b" ${secondSrc} alt="hidden"></div>`);
-    expectImageIssues(closedShadowHiddenFallbackSlot, 'asset-content', ['first']);
     const pictureNbspMimeFallsBack = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<picture><source type="image/png&nbsp;" srcset="${urls[0]}"><img ${secondSrc} alt="first swatch"></picture>`);
     expectImageIssues(pictureNbspMimeFallsBack, 'asset-content', ['first']);
@@ -627,9 +663,6 @@ test('rendered Explainer images must each match their own compact manifest entry
     const legacyLightHtml = html.replace(/<script\b[^>]*>(?:(?!<script)[\s\S])*window\.ArchifyExplainer[\s\S]*?<\/script>/, legacyReaderScript);
     assert.notEqual(legacyLightHtml, html);
     assert.deepEqual(checkExplainerHtml(legacyLightHtml).diagnostics, []);
-    const legacyOpenShadowImage = legacyLightHtml.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<div><template shadowrootmode="open"><img ${firstSrc} alt="first swatch"></template></div>`);
-    expectImageIssues(legacyOpenShadowImage, 'asset-content', ['first']);
     const legacyNestedBoardSpacerImage = legacyLightHtml.replace(`<img ${firstSrc} alt="first swatch">`,
       `<div class="board-spacer"><img ${firstSrc} alt="first swatch"></div>`);
     expectImageIssues(legacyNestedBoardSpacerImage, 'asset-content', ['first']);
@@ -678,57 +711,12 @@ test('rendered Explainer images must each match their own compact manifest entry
     const deeplyNestedCalcStaysBounded = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<picture><source media="(min-width: ${'calc('.repeat(2000)}0px${')'.repeat(2000)})" srcset="${urls[0]}"><img ${firstSrc} alt="first swatch"></picture>`);
     assert.deepEqual(checkExplainerHtml(deeplyNestedCalcStaysBounded).diagnostics, []);
-    const closedShadowIndentedBlockSlotPasses = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<div>\n  <template shadowrootmode="closed">\n    <slot></slot>\n  </template>\n  <img ${firstSrc} alt="first swatch">\n</div>`);
-    assert.deepEqual(checkExplainerHtml(closedShadowIndentedBlockSlotPasses).diagnostics, []);
-    const closedShadowInlineSpanSlotReportsClosedShadow = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<span><template shadowrootmode="closed">\n  <slot></slot>\n</template><img ${firstSrc} alt="first swatch"></span>`);
-    assert.deepEqual(checkExplainerHtml(closedShadowInlineSpanSlotReportsClosedShadow).diagnostics.map(d => d.code), ['explainer/closed-shadow']);
-    const closedShadowInlineStyledDivReportsClosedShadow = html.replace('</main>',
-      `Word1<div style="display:inline"><template shadowrootmode="closed"> <slot></slot> </template>mid</div>Word2</main>`);
-    assert.ok(checkExplainerHtml(closedShadowInlineStyledDivReportsClosedShadow).diagnostics.some(d => d.code === 'explainer/closed-shadow'));
     const commentWithoutSpaceCalcDoesNotLockFallback = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<picture><source media="(min-width:calc(0px/**/+/**/0px))" srcset="${urls[0]}"><img src="${urls[1]}" alt="first swatch"></picture>`);
     expectImageIssues(commentWithoutSpaceCalcDoesNotLockFallback, 'asset-content', ['first']);
     const hugeMaxArgListStaysBounded = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<picture><source media="(min-width: max(${Array.from({ length: 150000 }, () => '0px').join(',')}))" srcset="${urls[0]}"><img ${firstSrc} alt="first swatch"></picture>`);
     assert.deepEqual(checkExplainerHtml(hugeMaxArgListStaysBounded).diagnostics, []);
-    const inertParameterizedJsWithLegacyText = html
-      .replace(`<img ${firstSrc} alt="first swatch">`, `<div><template shadowrootmode="open"><img ${firstSrc} alt="first swatch"></template></div>`)
-      .replace('</main>', '</main><script type="text/javascript; charset=utf-8">window.ArchifyExplainer={};root.cloneNode(true);</script><script type="   ">window.ArchifyExplainer={};root.cloneNode(true);</script>');
-    assert.deepEqual(checkExplainerHtml(inertParameterizedJsWithLegacyText).diagnostics, []);
-    const helperReadingPageImageHtml = inertParameterizedJsWithLegacyText
-      .replace('</main>', '</main><script>const copySubtree = root => root.cloneNode(true); void window.ArchifyExplainer.pageImage;</script>');
-    assert.notEqual(helperReadingPageImageHtml, inertParameterizedJsWithLegacyText);
-    assert.deepEqual(checkExplainerHtml(helperReadingPageImageHtml).diagnostics, []);
-    const truncatedContractShadowReader = inertParameterizedJsWithLegacyText
-      .replace(/<script id="explainer-reader">[\s\S]*?<\/script>/, '<script id="explainer-reader">const ARCHIFY_EXPORT_CONTRACT={"capability":"shadow-dom-v1"};</script>');
-    expectImageIssues(truncatedContractShadowReader, 'asset-content', ['first']);
-    const overriddenByLaterLegacyReader = html
-      .replace(`<img ${firstSrc} alt="first swatch">`, `<div><template shadowrootmode="open"><img ${firstSrc} alt="first swatch"></template></div>`)
-      .replace('</body>', '<script>async function pageImage(){const clone=root.cloneNode(true);return clone;}window.ArchifyExplainer={pageImage};</script></body>');
-    expectImageIssues(overriddenByLaterLegacyReader, 'asset-content', ['first']);
-    const overriddenByLaterCustomAssign = html
-      .replace(`<img ${firstSrc} alt="first swatch">`, `<div><template shadowrootmode="open"><img ${firstSrc} alt="first swatch"></template></div>`)
-      .replace('</body>', '<script>window.ArchifyExplainer={pageImage:async()=>new Blob()};</script></body>');
-    expectImageIssues(overriddenByLaterCustomAssign, 'asset-content', ['first']);
-    const commentAndStringMentionDoesNotDowngradeReader = html
-      .replace(`<img ${firstSrc} alt="first swatch">`, `<div><template shadowrootmode="open"><img ${firstSrc} alt="first swatch"></template></div>`)
-      .replace('</body>', '<script>/* window.ArchifyExplainer = {}; */\n// window.ArchifyExplainer = {};\nconst note = "window.ArchifyExplainer = {};"; void note;</script></body>');
-    assert.deepEqual(checkExplainerHtml(commentAndStringMentionDoesNotDowngradeReader).diagnostics, []);
-    const crlfShadowHtml = html
-      .replace(`<img ${firstSrc} alt="first swatch">`, `<div><template shadowrootmode="open"><img ${firstSrc} alt="first swatch"></template></div>`)
-      .replace(/\n/g, '\r\n');
-    assert.deepEqual(checkExplainerHtml(crlfShadowHtml).diagnostics, []);
-    const readerMovedToHeadBeforePayloads = (() => {
-      const readerMatch = html.match(/<script id="explainer-reader">[\s\S]*?<\/script>/);
-      assert.ok(readerMatch);
-      return html
-        .replace(readerMatch[0], '')
-        .replace('</head>', `${readerMatch[0]}</head>`)
-        .replace(`<img ${firstSrc} alt="first swatch">`, `<div><template shadowrootmode="open"><img ${firstSrc} alt="first swatch"></template></div>`);
-    })();
-    expectImageIssues(readerMovedToHeadBeforePayloads, 'asset-content', ['first']);
     const plusCalcMediaDoesNotShadowFallback = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<picture><source media="(min-width:+calc(0px))" srcset="${urls[0]}"><img src="${urls[1]}" alt="first swatch"></picture>`);
     expectImageIssues(plusCalcMediaDoesNotShadowFallback, 'asset-content', ['first']);
@@ -759,18 +747,6 @@ test('rendered Explainer images must each match their own compact manifest entry
     const mixedUnitRangeCalcRemainsReachable = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<picture><source media="(width >= min(100vw, 600px))" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
     expectImageIssues(mixedUnitRangeCalcRemainsReachable, 'asset-content', ['first']);
-    const closedShadowInertTemplateBesideSlotPasses = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<div><template shadowrootmode="closed"><template><p>Unused</p></template><slot></slot></template><img ${firstSrc} alt="first swatch"></div>`);
-    assert.deepEqual(checkExplainerHtml(closedShadowInertTemplateBesideSlotPasses).diagnostics, []);
-    const closedShadowInertTemplateTextPasses = html.replace('</main>',
-      `<div><template shadowrootmode="closed"><template><span>Inert</span></template><slot></slot></template>Visible text</div></main>`);
-    assert.deepEqual(checkExplainerHtml(closedShadowInertTemplateTextPasses).diagnostics, []);
-    const interactiveSlottedChildExposesFallbackOnExport = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<img ${firstSrc} alt="first swatch"><div><template shadowrootmode="open"><slot><img ${secondSrc} alt="fallback"></slot></template><span class="interactive">Toggle</span></div>`);
-    expectImageIssues(interactiveSlottedChildExposesFallbackOnExport, 'asset-content', ['first']);
-    const closedShadowStyleHidingHost = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<div><template shadowrootmode="closed"><style>:host{display:none}</style><slot></slot></template><img ${firstSrc} alt="first swatch"></div>`);
-    expectImageIssues(closedShadowStyleHidingHost, 'asset-content', ['first']);
     const literalStarMediaDoesNotShadowSecondSource = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<picture><source media="*" srcset="${urls[0]}"><source srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
     expectImageIssues(literalStarMediaDoesNotShadowSecondSource, 'asset-content', ['first']);
@@ -781,7 +757,7 @@ test('rendered Explainer images must each match their own compact manifest entry
       `<picture><source media="not all" srcset="https://example.com/other.png"><img ${firstSrc} alt="first swatch"></picture>`);
     assert.ok(checkExplainerHtml(pictureUnreachableExternal).diagnostics.some(d => d.code === 'explainer/external-image'));
     const pictureDifferentSource = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<div><template shadowrootmode="open"><picture><source srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture></template></div>`);
+      `<div><picture><source srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture></div>`);
     expectImageIssues(pictureDifferentSource, 'asset-content', ['first']);
     const imgSrcsetDifferent = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<img ${firstSrc} srcset="${urls[0]} 1x, ${urls[1]} 2x" alt="first swatch">`);
@@ -789,9 +765,6 @@ test('rendered Explainer images must each match their own compact manifest entry
     const pictureMatchingSources = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<picture><source srcset="${urls[0]} 1x, ${urls[0]} 2x"><img ${firstSrc} alt="first swatch"></picture>`);
     assert.deepEqual(checkExplainerHtml(pictureMatchingSources).diagnostics, []);
-    const slottedImgInShadowPicture = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<div><template shadowrootmode="open"><picture><source srcset="${urls[1]}"><slot></slot></picture></template><img ${firstSrc} alt="first swatch"></div>`);
-    assert.deepEqual(checkExplainerHtml(slottedImgInShadowPicture).diagnostics, []);
     const emptySrcsetFallback = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<picture><source srcset="   "><img ${firstSrc} srcset="" alt="first swatch"></picture>`);
     assert.deepEqual(checkExplainerHtml(emptySrcsetFallback).diagnostics, []);
@@ -832,15 +805,15 @@ test('rendered Explainer images must each match their own compact manifest entry
     assert.ok(largePic < smallPic * 8 + 150, `4× picture sources took ${largePic.toFixed(1)} ms vs ${smallPic.toFixed(1)} ms`);
     const firstBlockRe = /<div class="block block-image" id="first" data-block-type="image">[\s\S]*?<\/div>/;
     const siblingUnclosedLi = html.replace(firstBlockRe,
-      `<ul><li id="first" data-block-type="image">Caption<li id="other"><div><template shadowrootmode="open"><img ${firstSrc} alt="first swatch"></template></div></ul>`);
+      `<ul><li id="first" data-block-type="image">Caption<li id="other"><div><img ${firstSrc} alt="first swatch"></div></ul>`);
     assert.notEqual(siblingUnclosedLi, html);
     expectImageIssues(siblingUnclosedLi, 'asset-content', ['first']);
     const siblingUnclosedTd = html.replace(firstBlockRe,
-      `<table><tr><td id="first" data-block-type="image">Caption<td id="other"><div><template shadowrootmode="open"><img ${firstSrc} alt="first swatch"></template></div></table>`);
+      `<table><tr><td id="first" data-block-type="image">Caption<td id="other"><div><img ${firstSrc} alt="first swatch"></div></table>`);
     assert.notEqual(siblingUnclosedTd, html);
     expectImageIssues(siblingUnclosedTd, 'asset-content', ['first']);
     const fosterParentedTableDiv = html.replace(firstBlockRe,
-      `<table id="first" data-block-type="image"><div><template shadowrootmode="open"><img ${firstSrc} alt="first swatch"></template></div></table>`);
+      `<table id="first" data-block-type="image"><div><img ${firstSrc} alt="first swatch"></div></table>`);
     assert.notEqual(fosterParentedTableDiv, html);
     expectImageIssues(fosterParentedTableDiv, 'asset-content', ['first']);
     const siblingUnclosedOptgroup = html.replace(firstBlockRe,
@@ -863,10 +836,6 @@ test('rendered Explainer images must each match their own compact manifest entry
       `<select><option id="first" data-block-type="image"></object><img ${firstSrc} alt="first swatch"></option></select>`);
     assert.notEqual(selectOptionStrayCloseObjectImage, html);
     assert.deepEqual(checkExplainerHtml(selectOptionStrayCloseObjectImage).diagnostics, []);
-    const multilineSelectCloseDefaultSlotFallback = html.replace(firstBlockRe,
-      `<div id="first" data-block-type="image"><template shadowrootmode="open"><slot name="pick"></slot><slot><img ${firstSrc} alt="first swatch"></slot></template><select slot="pick"><option>One</option></select\n></div>`);
-    assert.notEqual(multilineSelectCloseDefaultSlotFallback, html);
-    assert.deepEqual(checkExplainerHtml(multilineSelectCloseDefaultSlotFallback).diagnostics, []);
     const largeFourMiBImage = html.replace('</main>',
       `<img src="data:image/png;base64,${'A'.repeat(4 * 1024 * 1024)}" alt="large-4mib"></main>`);
     assert.deepEqual(checkExplainerHtml(largeFourMiBImage).diagnostics, []);
@@ -914,9 +883,9 @@ test('rendered Explainer images must each match their own compact manifest entry
     const encodedPlaceholderSpoof = html.replace(`<img ${secondSrc} alt="second swatch">`,
       `<p>${'pad '.repeat(9000)}</p><img src="data:image/png;base64,${'A'.repeat(300)}" alt="big"><img src="&#97;rchifyref0zi0" alt="spoof">`);
     assert.ok(checkExplainerHtml(encodedPlaceholderSpoof).diagnostics.some(d => d.code === 'explainer/external-image'));
-    const deepLightAndShadow = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<div><template shadowrootmode="open">${'<div>'.repeat(4500)}<slot></slot>${'</div>'.repeat(4500)}</template><img ${firstSrc} alt="first swatch"></div>${'<div>'.repeat(4500)}${'</div>'.repeat(4500)}`);
-    assert.deepEqual(checkExplainerHtml(deepLightAndShadow).diagnostics, []);
+    const deepLightDom = html.replace('</main>',
+      `${'<div>'.repeat(9000)}${'</div>'.repeat(9000)}</main>`);
+    assert.deepEqual(checkExplainerHtml(deepLightDom).diagnostics, []);
     for (const alwaysVpMedia of [
       '(width <= 100vw)',
       '(width >= 100vw)',
@@ -954,8 +923,8 @@ test('rendered Explainer images must each match their own compact manifest entry
         `<picture><source media="${conditionalMobileVhMedia}" srcset="${urls[0]}"><img ${secondSrc} alt="first swatch"></picture>`);
       expectImageIssues(mobileVhPic, 'asset-content', ['first']);
     }
-    const svgUseByteBudgetHtml = html.replace('</main>',
-      `<div><template shadowrootmode="open"><svg viewBox="0 0 10 10"><defs><symbol id="big-img-sym"><image href="data:image/png;base64,${'A'.repeat(200_000)}"/></symbol></defs>${'<use href="#big-img-sym"/>'.repeat(90)}</svg></template></div></main>`);
+    const svgUseByteBudgetHtml = withAnimatedSvgExport(html).replace('</main>',
+      `<svg viewBox="0 0 10 10"><defs><symbol id="big-img-sym"><image href="data:image/png;base64,${'A'.repeat(200_000)}"/></symbol></defs>${'<use href="#big-img-sym"/>'.repeat(90)}</svg></main>`);
     const svgUseByteReceipt = checkExplainerHtml(svgUseByteBudgetHtml);
     assert.deepEqual(svgUseByteReceipt.diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
     assert.match(svgUseByteReceipt.diagnostics[0].message, /16777216 expanded SVG bytes/);
@@ -965,11 +934,8 @@ test('rendered Explainer images must each match their own compact manifest entry
     const eofUnclosedRightFirstPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<picture><source media="(min-width:0px" srcset="${urls[0]}"><source srcset="${urls[1]}"><img ${secondSrc} alt="first swatch"></picture>`);
     assert.deepEqual(checkExplainerHtml(eofUnclosedRightFirstPic).diagnostics, []);
-    const closedWsPreserveHtml = html.replace('</head>', '<style>.ws-keep { white-space-collapse: preserve; }</style></head>')
-      .replace('</main>', '<div class="ws-keep"><template shadowrootmode="closed">A    B</template>A B</div></main>');
-    assert.deepEqual(checkExplainerHtml(closedWsPreserveHtml).diagnostics.map(d => d.code), ['explainer/closed-shadow']);
-    const lightStyledOverBudgetHtml = html.replace('</main>',
-      `<div><template shadowrootmode="open"><span>ok</span></template></div><svg viewBox="0 0 10 10"><defs><g id="g99">${'<rect width="1" height="1"/>'.repeat(99)}</g></defs>${'<use fill="red" href="#g99"/>'.repeat(501)}</svg></main>`);
+    const lightStyledOverBudgetHtml = withAnimatedSvgExport(html).replace('</main>',
+      `<svg viewBox="0 0 10 10"><defs><g id="g99">${'<rect width="1" height="1"/>'.repeat(99)}</g></defs>${'<use fill="red" href="#g99"/>'.repeat(501)}</svg></main>`);
     assert.deepEqual(checkExplainerHtml(lightStyledOverBudgetHtml).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
     const animatedLightDagHtml = html.replace('</head>', '<style>@keyframes pulse{from{opacity:1}to{opacity:.9}}main{animation:pulse 2s infinite}</style></head>')
       .replace('</main>', `<svg viewBox="0 0 10 10"><defs>${Array.from({ length: 5 }, (_, i) => `<g id="ldag-${i}">${`<use href="#ldag-${i + 1}"/>`.repeat(5)}</g>`).join('')}<rect id="ldag-5" width="2" height="2"/></defs><use href="#ldag-0"/></svg></main>`);
@@ -983,8 +949,8 @@ test('rendered Explainer images must each match their own compact manifest entry
     const envResolutionPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<picture><source media="(min-resolution: calc(env(unknown-pixel-density, 10dppx) + 0dppx))" srcset="${urls[0]}"><img ${secondSrc} alt="first swatch"></picture>`);
     expectImageIssues(envResolutionPic, 'asset-content', ['first']);
-    const omittedDef501UseHtml = html.replace('</main>',
-      `<div><template shadowrootmode="open"><span>sr</span></template></div><div class="interactive"><svg viewBox="0 0 10 10"><symbol id="omitted-sym99">${'<rect width="1" height="1"/>'.repeat(99)}</symbol></svg></div><svg viewBox="0 0 10 10">${'<use href="#omitted-sym99"/>'.repeat(501)}</svg></main>`);
+    const omittedDef501UseHtml = withAnimatedSvgExport(html).replace('</main>',
+      `<div class="interactive"><svg viewBox="0 0 10 10"><symbol id="omitted-sym99">${'<rect width="1" height="1"/>'.repeat(99)}</symbol></svg></div><svg viewBox="0 0 10 10">${'<use href="#omitted-sym99"/>'.repeat(501)}</svg></main>`);
     const omittedDefReceipt = checkExplainerHtml(omittedDef501UseHtml);
     assert.equal(omittedDefReceipt.ok, false);
     assert.deepEqual(omittedDefReceipt.diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
@@ -994,9 +960,8 @@ test('rendered Explainer images must each match their own compact manifest entry
     const selfContainedInteractiveSvgHtml = html.replace('</main>',
       `<div class="interactive"><svg viewBox="0 0 10 10"><symbol id="inner-only"><rect width="2" height="2"/></symbol><use href="#inner-only"/></svg></div></main>`);
     assert.deepEqual(checkExplainerHtml(selfContainedInteractiveSvgHtml).diagnostics, []);
-    const spacerOverBudgetHtml = html.replace('<div class="board">',
-      `<div class="board"><div class="board-spacer"><svg viewBox="0 0 10 10"><defs><g id="sp-g100">${'<rect width="1" height="1"/>'.repeat(100)}</g></defs>${'<use href="#sp-g100"/>'.repeat(501)}</svg></div>`)
-      .replace('</main>', '<div><template shadowrootmode="open"><span>sr</span></template></div></main>');
+    const spacerOverBudgetHtml = withAnimatedSvgExport(html).replace('<div class="board">',
+      `<div class="board"><div class="board-spacer"><svg viewBox="0 0 10 10"><defs><g id="sp-g100">${'<rect width="1" height="1"/>'.repeat(100)}</g></defs>${'<use href="#sp-g100"/>'.repeat(501)}</svg></div>`);
     assert.deepEqual(checkExplainerHtml(spacerOverBudgetHtml).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
     for (const fractionalMedia of [
       '(min-width:800px) and (max-width:799.99px)',
@@ -1035,10 +1000,10 @@ test('rendered Explainer images must each match their own compact manifest entry
       assert.deepEqual(checkExplainerHtml(strictEmptyPic).diagnostics, [], `Expected ${emptyStrictReversedMedia} to be unreachable`);
     }
     const acyclic16LevelsDefs = Array.from({ length: 15 }, (_, i) => `<g id="lv16-${i}"><use href="#lv16-${i + 1}"/></g>`).join('') + '<rect id="lv16-15" width="2" height="2"/>';
-    const acyclic16LevelsHtml = html.replace('</main>', `<div><template shadowrootmode="open"><span>sr</span></template></div><svg viewBox="0 0 10 10"><defs>${acyclic16LevelsDefs}</defs><use href="#lv16-0"/></svg></main>`);
+    const acyclic16LevelsHtml = withAnimatedSvgExport(html).replace('</main>', `<svg viewBox="0 0 10 10"><defs>${acyclic16LevelsDefs}</defs><use href="#lv16-0"/></svg></main>`);
     assert.deepEqual(checkExplainerHtml(acyclic16LevelsHtml).diagnostics, []);
     const acyclic17LevelsDefs = Array.from({ length: 16 }, (_, i) => `<g id="lv17-${i}"><use href="#lv17-${i + 1}"/></g>`).join('') + '<rect id="lv17-16" width="2" height="2"/>';
-    const acyclic17LevelsHtml = html.replace('</main>', `<div><template shadowrootmode="open"><span>sr</span></template></div><svg viewBox="0 0 10 10"><defs>${acyclic17LevelsDefs}</defs><use id="deep-use" href=" #lv17-\t0\n"/></svg></main>`);
+    const acyclic17LevelsHtml = withAnimatedSvgExport(html).replace('</main>', `<svg viewBox="0 0 10 10"><defs>${acyclic17LevelsDefs}</defs><use id="deep-use" href=" #lv17-\t0\n"/></svg></main>`);
     const acyclic17Receipt = checkExplainerHtml(acyclic17LevelsHtml);
     assert.equal(acyclic17Receipt.ok, false);
     assert.deepEqual(acyclic17Receipt.diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
@@ -1082,61 +1047,22 @@ test('rendered Explainer images must each match their own compact manifest entry
     });
     assert.equal(pureLightWithUpdateNotice.embedded, true);
     assert.deepEqual(checkExplainerHtml(pureLightWithUpdateNotice.html).diagnostics, []);
-    const svgUseQaAttrByteBudgetHtml = html.replace('</main>',
-      `<div><template shadowrootmode="open"><svg viewBox="0 0 10 10"><defs><symbol id="qa-sym"><rect width="1" height="1" data-qa-path="${'A'.repeat(200_000)}"/></symbol></defs>${'<use href="#qa-sym"/>'.repeat(90)}</svg></template></div></main>`);
+    const svgUseQaAttrByteBudgetHtml = withAnimatedSvgExport(html).replace('</main>',
+      `<svg viewBox="0 0 10 10"><defs><symbol id="qa-sym"><rect width="1" height="1" data-qa-path="${'A'.repeat(200_000)}"/></symbol></defs>${'<use href="#qa-sym"/>'.repeat(90)}</svg></main>`);
     assert.deepEqual(checkExplainerHtml(svgUseQaAttrByteBudgetHtml).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
-    const svgUseXmlEscapedAmpByteBudgetHtml = html.replace('</main>',
-      `<div><template shadowrootmode="open"><svg viewBox="0 0 10 10"><defs><symbol id="amp-sym"><rect width="1" height="1" data-note="${'&amp;'.repeat(40_000)}"/></symbol></defs>${'<use href="#amp-sym"/>'.repeat(90)}</svg></template></div></main>`);
+    const svgUseXmlEscapedAmpByteBudgetHtml = withAnimatedSvgExport(html).replace('</main>',
+      `<svg viewBox="0 0 10 10"><defs><symbol id="amp-sym"><rect width="1" height="1" data-note="${'&amp;'.repeat(40_000)}"/></symbol></defs>${'<use href="#amp-sym"/>'.repeat(90)}</svg></main>`);
     assert.deepEqual(checkExplainerHtml(svgUseXmlEscapedAmpByteBudgetHtml).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
-    const impliedBodyOpenShadowImagePassesHtml = html
-      .replace('<body>', '')
-      .replace('</body>', '')
-      .replace(`<img ${firstSrc} alt="first swatch">`, `<div><template shadowrootmode="open"><img ${firstSrc} alt="first swatch"></template></div>`);
-    assert.deepEqual(checkExplainerHtml(impliedBodyOpenShadowImagePassesHtml).diagnostics, []);
-    const foreignSvgStyleMenuBeforeToolbarHtml = html
-      .replace('<body>', '<body><svg class="style-menu"></svg>')
-      .replace(`<img ${firstSrc} alt="first swatch">`, `<div><template shadowrootmode="open"><img ${firstSrc} alt="first swatch"></template></div>`);
-    expectImageIssues(foreignSvgStyleMenuBeforeToolbarHtml, 'asset-content', ['first']);
-    const inactiveStylesDoNotPoisonClosedWsHostHtml = html
-      .replace('</head>', '<style media="not all">div{white-space:pre}</style><style type="text/plain">div{white-space:pre}</style><style>@media not all{div{white-space:pre}}</style><link rel="stylesheet" disabled href="data:text/css,div%7Bwhite-space:pre%7D"><link rel="alternate stylesheet" title="Alt" href="data:text/css,div%7Bwhite-space:pre%7D"></head>')
-      .replace('</main>', '<div><template shadowrootmode="closed">A   B</template>A B</div></main>');
-    assert.deepEqual(checkExplainerHtml(inactiveStylesDoNotPoisonClosedWsHostHtml).diagnostics, []);
-    const styleDisabledAttrRemainsActiveOnClosedWsHostHtml = html
-      .replace('</head>', '<style disabled>div{white-space:pre}</style></head>')
-      .replace('</main>', '<div><template shadowrootmode="closed">A   B</template>A B</div></main>');
-    assert.deepEqual(checkExplainerHtml(styleDisabledAttrRemainsActiveOnClosedWsHostHtml).diagnostics.map(d => d.code), ['explainer/closed-shadow']);
-    const relAlternateThemeRemainsActiveOnClosedWsHostHtml = html
-      .replace('</head>', '<link rel="stylesheet alternate-theme" href="data:text/css,div%7Bwhite-space:pre%7D"></head>')
-      .replace('</main>', '<div><template shadowrootmode="closed">A   B</template>A B</div></main>');
-    assert.deepEqual(checkExplainerHtml(relAlternateThemeRemainsActiveOnClosedWsHostHtml).diagnostics.map(d => d.code), ['explainer/closed-shadow']);
-    const displayInheritClosedHostEdgeSpaceHtml = html.replace('</main>',
-      '<span>Word1 <div style="display:inherit"><template shadowrootmode="closed"> <slot></slot> </template>Word2</div> Word3</span></main>');
-    assert.deepEqual(checkExplainerHtml(displayInheritClosedHostEdgeSpaceHtml).diagnostics.map(d => d.code), ['explainer/closed-shadow']);
     for (const svgScriptTag of [
       '<svg viewBox="0 0 10 10"><script href="https://example.com/evil.js"></script></svg>',
       '<svg viewBox="0 0 10 10"><script xlink:href="https://example.com/evil.js"></script></svg>',
     ]) {
       const svgExtRuntimeHtml = html
-        .replace('</main>', `${svgScriptTag}</main>`)
-        .replace(`<img ${firstSrc} alt="first swatch">`, `<div><template shadowrootmode="open"><img ${firstSrc} alt="first swatch"></template></div>`);
+        .replace('</main>', `${svgScriptTag}</main>`);
       const svgExtCodes = checkExplainerHtml(svgExtRuntimeHtml).diagnostics.map(d => d.code);
       assert.ok(svgExtCodes.includes('explainer/external-runtime'), `Expected external-runtime for ${svgScriptTag}`);
-      assert.ok(svgExtCodes.includes('explainer/asset-content'), `Expected shadow export certification withheld for ${svgScriptTag}`);
     }
-    const shadowInlineReaderOverrideHtml = html
-      .replace('</main>', '<div><template shadowrootmode="open"><script>window.ArchifyExplainer = { pageImage: async () => null };</script><noscript>Static fallback</noscript></template></div></main>')
-      .replace(`<img ${firstSrc} alt="first swatch">`, `<div><template shadowrootmode="open"><img ${firstSrc} alt="first swatch"></template></div>`);
-    expectImageIssues(shadowInlineReaderOverrideHtml, 'asset-content', ['first']);
-    const cspBlockingReaderHtml = html
-      .replace('<head>', '<head><meta http-equiv="Content-Security-Policy" content="script-src \'none\'">')
-      .replace(`<img ${firstSrc} alt="first swatch">`, `<div><template shadowrootmode="open"><img ${firstSrc} alt="first swatch"></template></div>`);
-    expectImageIssues(cspBlockingReaderHtml, 'asset-content', ['first']);
-    const readerB64Sha256 = createHash('sha256').update(EXPLAINER_PACKAGED_READER_JS, 'utf8').digest('base64');
-    const cspAllowingReaderHashHtml = html
-      .replace('<head>', `<head><meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src data:; style-src 'unsafe-inline'; script-src 'sha256-${readerB64Sha256}'">`)
-      .replace(`<img ${firstSrc} alt="first swatch">`, `<div><template shadowrootmode="open"><img ${firstSrc} alt="first swatch"></template></div>`);
-    assert.deepEqual(checkExplainerHtml(cspAllowingReaderHashHtml).diagnostics, []);
-    const aliasUse1001Html = html.replace('</main>', `<div><template shadowrootmode="open"><svg viewBox="0 0 10 10"><defs><rect id="leaf-r" width="2" height="2"/><use id="alias-u" href="#leaf-r"/></defs>${'<use href="#alias-u"/>'.repeat(1001)}</svg></template></div></main>`);
+    const aliasUse1001Html = withAnimatedSvgExport(html).replace('</main>', `<svg viewBox="0 0 10 10"><defs><rect id="leaf-r" width="2" height="2"/><use id="alias-u" href="#leaf-r"/></defs>${'<use href="#alias-u"/>'.repeat(1001)}</svg></main>`);
     assert.deepEqual(checkExplainerHtml(aliasUse1001Html).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
     const measureAndChain = count => {
       const andMq = Array.from({ length: count }, () => '(min-width: 1px)').join(' and ');
@@ -1153,12 +1079,6 @@ test('rendered Explainer images must each match their own compact manifest entry
     const envCaseDistinctSourcesPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<picture><source media="(min-width: env(SAFE-AREA-INSET-TOP, 10000px))" srcset="${urls[0]}"><source media="(min-width: env(safe-area-inset-top, 10000px))" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
     expectImageIssues(envCaseDistinctSourcesPic, 'asset-content', ['first']);
-    const closedSlotAssignedEmptyTemplatePasses = html.replace('</main>',
-      `<div><template shadowrootmode="closed"><slot>Fallback</slot></template><template></template></div></main>`);
-    assert.deepEqual(checkExplainerHtml(closedSlotAssignedEmptyTemplatePasses).diagnostics, []);
-    const nestedOpenShadowSlottedStyleSuppressesFallback = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<img ${firstSrc} alt="first swatch"><div><template shadowrootmode="open"><div><template shadowrootmode="open"><slot><img ${secondSrc} alt="fallback"></slot></template><style>span{color:inherit}</style></div></template></div>`);
-    assert.deepEqual(checkExplainerHtml(nestedOpenShadowSlottedStyleSuppressesFallback).diagnostics, []);
     const encodedSrcsetPlaceholderSpoof = html.replace(`<img ${secondSrc} alt="second swatch">`,
       `<p>${'pad '.repeat(9000)}</p><img src="${urls[0]}" srcset="data:image/png;base64,${'A'.repeat(300)} 1x&amp;x" alt="big-srcset"><img src="${urls[0]}" srcset="&#97;rchifyref0zu0 1x" alt="spoof-srcset">`);
     assert.ok(checkExplainerHtml(encodedSrcsetPlaceholderSpoof).diagnostics.some(d => d.code === 'explainer/external-image'));
@@ -1174,25 +1094,11 @@ test('rendered Explainer images must each match their own compact manifest entry
     const invalidColorFnMediaIgnoredPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<picture><source media="(min-width: rgb(0, 0, 0))" srcset="${urls[1]}"><source media="(min-width: calc(rgb(0, 0, 0) + 1px))" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
     assert.deepEqual(checkExplainerHtml(invalidColorFnMediaIgnoredPic).diagnostics, []);
-    const spacedWhiteSpaceNormalClosedHostPasses = html.replace('</head>', '<style>div { white-space: normal; display: block; }</style></head>')
-      .replace('</main>', '<div style="white-space: normal"><template shadowrootmode="closed">\n  <slot></slot>\n</template>Text</div></main>');
-    assert.deepEqual(checkExplainerHtml(spacedWhiteSpaceNormalClosedHostPasses).diagnostics, []);
-    const closedHostWithRule = (selector, declaration) => spacedWhiteSpaceNormalClosedHostPasses
-      .replace('<div style="white-space: normal">', '<div class="term" style="white-space: normal">')
-      .replace('</head>', `<style>${selector}{${declaration}}</style></head>`);
-    for (const [selector, declaration, codes] of [
-      ['li:not(.skip, .term), div:where(p, .other)', 'white-space:pre!important', []],
-      ['#other:has(.term)::before, .other:nth-last-child(2 of .term, div)::after', 'content:"x"', []],
-      ['div:is(.other, :where(p, .term-lit))::after', 'content:"x"', ['explainer/closed-shadow']],
-    ]) {
-      const result = checkExplainerHtml(closedHostWithRule(selector, declaration));
-      assert.deepEqual(result.diagnostics.map(d => d.code), codes, selector);
-    }
-    const retainedUseTargetOmitsInteractiveChildren = html.replace('</main>',
-      `<div><template shadowrootmode="open"><span>sr</span></template></div><svg viewBox="0 0 10 10"><defs><symbol id="ret-sym"><rect width="2" height="2"/><g class="interactive">${'<rect width="1" height="1"/>'.repeat(120)}</g></symbol></defs>${'<use href="#ret-sym"/>'.repeat(501)}</svg></main>`);
+    const retainedUseTargetOmitsInteractiveChildren = withAnimatedSvgExport(html).replace('</main>',
+      `<svg viewBox="0 0 10 10"><defs><symbol id="ret-sym"><rect width="2" height="2"/><g class="interactive">${'<rect width="1" height="1"/>'.repeat(120)}</g></symbol></defs>${'<use href="#ret-sym"/>'.repeat(501)}</svg></main>`);
     assert.deepEqual(checkExplainerHtml(retainedUseTargetOmitsInteractiveChildren).diagnostics, []);
-    const recoveredUseTargetWithStylesheet = html.replace('</main>',
-      `<div><template shadowrootmode="open"><span>sr</span></template></div><svg viewBox="0 0 10 10"><defs class="interactive"><g id="recovered-style"><foreignObject width="10" height="10"><link rel="stylesheet" disabled href="data:text/css,/*${'a'.repeat(35000)}*/"></foreignObject><rect width="2" height="2"/></g></defs>${'<use href="#recovered-style"/>'.repeat(501)}</svg></main>`);
+    const recoveredUseTargetWithStylesheet = withAnimatedSvgExport(html).replace('</main>',
+      `<svg viewBox="0 0 10 10"><defs class="interactive"><g id="recovered-style"><foreignObject width="10" height="10"><link rel="stylesheet" disabled href="data:text/css,/*${'a'.repeat(35000)}*/"></foreignObject><rect width="2" height="2"/></g></defs>${'<use href="#recovered-style"/>'.repeat(501)}</svg></main>`);
     assert.deepEqual(checkExplainerHtml(recoveredUseTargetWithStylesheet).diagnostics, []);
     const recoveredUseTargetWithActiveStylesheet = recoveredUseTargetWithStylesheet.replace('rel="stylesheet" disabled href=', 'rel="stylesheet" href=');
     assert.deepEqual(checkExplainerHtml(recoveredUseTargetWithActiveStylesheet).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
@@ -1223,41 +1129,20 @@ test('rendered Explainer images must each match their own compact manifest entry
     const lhsMixedCalcRangeReachablePic = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<picture><source media="(calc(50vw + 100px) < width)" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
     expectImageIssues(lhsMixedCalcRangeReachablePic, 'asset-content', ['first']);
-    const closedHostBeforeEdgeSpaceHtml = html.replace('</head>', '<style>.total-row::before { content: "Total:"; }</style></head>')
-      .replace('</main>', '<div class="total-row"><template shadowrootmode="closed"> 10</template>10</div></main>');
-    assert.deepEqual(checkExplainerHtml(closedHostBeforeEdgeSpaceHtml).diagnostics.map(d => d.code), ['explainer/closed-shadow']);
-    const closedHostAfterEdgeSpaceHtml = html.replace('</head>', '<style>.unit-row::after { content: "ms"; }</style></head>')
-      .replace('</main>', '<div class="unit-row"><template shadowrootmode="closed">10 </template>10</div></main>');
-    assert.deepEqual(checkExplainerHtml(closedHostAfterEdgeSpaceHtml).diagnostics.map(d => d.code), ['explainer/closed-shadow']);
-    const closedShadowOwnHostBeforeEdgeSpaceHtml = html.replace('</main>',
-      '<div><template shadowrootmode="closed"><style>:host::before { content: "Total:"; }</style> 10</template>10</div></main>');
-    assert.deepEqual(checkExplainerHtml(closedShadowOwnHostBeforeEdgeSpaceHtml).diagnostics.map(d => d.code), ['explainer/closed-shadow']);
     const measureDeepUseAncestry = (depth, uses) => {
-      const deepSvg = `<div><template shadowrootmode="open"><span>sr</span></template></div><svg viewBox="0 0 10 10"><defs><rect id="leaf-anc" width="1" height="1"/></defs>${'<g>'.repeat(depth)}${'<use href="#leaf-anc"/>'.repeat(uses)}${'</g>'.repeat(depth)}</svg>`;
-      const docHtml = html.replace('</main>', `${deepSvg}</main>`);
+      const deepSvg = `<svg viewBox="0 0 10 10"><defs><rect id="leaf-anc" width="1" height="1"/></defs>${'<g>'.repeat(depth)}${'<use href="#leaf-anc"/>'.repeat(uses)}${'</g>'.repeat(depth)}</svg>`;
+      const docHtml = withAnimatedSvgExport(html).replace('</main>', `${deepSvg}</main>`);
       const t0 = performance.now();
       assert.deepEqual(checkExplainerHtml(docHtml).diagnostics, []);
       return performance.now() - t0;
     };
-    const deepAncestryOverCapHtml = html.replace('</main>',
-      `<div><template shadowrootmode="open"><span>sr</span></template></div><svg viewBox="0 0 10 10"><defs><g id="leaf-anc-100">${'<rect width="1" height="1"/>'.repeat(100)}</g></defs>${'<g>'.repeat(200)}${'<use href="#leaf-anc-100"/>'.repeat(501)}${'</g>'.repeat(200)}</svg></main>`);
+    const deepAncestryOverCapHtml = withAnimatedSvgExport(html).replace('</main>',
+      `<svg viewBox="0 0 10 10"><defs><g id="leaf-anc-100">${'<rect width="1" height="1"/>'.repeat(100)}</g></defs>${'<g>'.repeat(200)}${'<use href="#leaf-anc-100"/>'.repeat(501)}${'</g>'.repeat(200)}</svg></main>`);
     assert.deepEqual(checkExplainerHtml(deepAncestryOverCapHtml).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
     measureDeepUseAncestry(200, 200);
     const smallAncMs = measureDeepUseAncestry(500, 500);
     const largeAncMs = measureDeepUseAncestry(2000, 2000);
     assert.ok(largeAncMs < smallAncMs * 8 + 120, `4× depth and <use> count took ${largeAncMs.toFixed(1)} ms vs ${smallAncMs.toFixed(1)} ms`);
-    const measureTrailingCssWsWithClosedShadow = padLen => {
-      const docHtml = html
-        .replace('</head>', `<style>div{display:block}${' '.repeat(padLen)}</style></head>`)
-        .replace('</main>', '<div><template shadowrootmode="closed"><slot></slot></template>ok</div></main>');
-      const t0 = performance.now();
-      assert.deepEqual(checkExplainerHtml(docHtml).diagnostics, []);
-      return performance.now() - t0;
-    };
-    measureTrailingCssWsWithClosedShadow(10000);
-    const smallCssWsMs = measureTrailingCssWsWithClosedShadow(40000);
-    const largeCssWsMs = measureTrailingCssWsWithClosedShadow(160000);
-    assert.ok(largeCssWsMs < smallCssWsMs * 8 + 120, `4× trailing stylesheet whitespace took ${largeCssWsMs.toFixed(1)} ms vs ${smallCssWsMs.toFixed(1)} ms`);
     for (const clampNoneMedia of [
       '(min-width: clamp(none, 600px, 900px))',
       '(max-width: clamp(300px, 600px, none))',
@@ -1273,10 +1158,6 @@ test('rendered Explainer images must each match their own compact manifest entry
         `<picture><source media="${clampNoneMedia}" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
       expectImageIssues(clampNonePic, 'asset-content', ['first']);
     }
-    const detachedBodyExternalScriptBeforeFrameset = fixture()
-      .replace('<body>', '')
-      .replace('</body>', '<script src="https://example.com/detached.js"></script><frameset></frameset>');
-    assert.ok(checkExplainerHtml(detachedBodyExternalScriptBeforeFrameset).diagnostics.some(d => d.code === 'explainer/external-runtime'));
     const escapedWsDistinctSourcesPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<picture><source media="scr\\65  en" srcset="${urls[0]}"><source media="scr\\65 en" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
     expectImageIssues(escapedWsDistinctSourcesPic, 'asset-content', ['first']);
@@ -1286,22 +1167,13 @@ test('rendered Explainer images must each match their own compact manifest entry
     const splitScreenAndNotScreenLocksFallbackPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<picture><source media="screen" srcset="${urls[0]}"><source media="not screen" srcset="${urls[0]}"><img ${secondSrc} alt="first swatch"></picture>`);
     assert.deepEqual(checkExplainerHtml(splitScreenAndNotScreenLocksFallbackPic).diagnostics, []);
-    const unrelatedShadowPreDoesNotPoisonClosedHost = html.replace('</main>',
-      `<div><template shadowrootmode="open"><style>div{white-space:pre}</style><span>Scoped</span></template></div><div><template shadowrootmode="closed">A    B</template>A B</div></main>`);
-    assert.deepEqual(checkExplainerHtml(unrelatedShadowPreDoesNotPoisonClosedHost).diagnostics, []);
     const escapedCommaDoesNotSplitAllClausePic = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<picture><source media="screen\\,all" srcset="${urls[0]}"><img ${secondSrc} alt="first swatch"></picture>`);
     expectImageIssues(escapedCommaDoesNotSplitAllClausePic, 'asset-content', ['first']);
-    const attrDotSelectorStillFlagsClosedWsHost = html.replace('</head>', '<style>div[data-label="a.b"]{white-space:pre}</style></head>')
-      .replace('</main>', '<div data-label="a.b"><template shadowrootmode="closed">A   B</template>A B</div></main>');
-    assert.deepEqual(checkExplainerHtml(attrDotSelectorStillFlagsClosedWsHost).diagnostics.map(d => d.code), ['explainer/closed-shadow']);
     const invalidOrientationIgnoredPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<picture><source media="(orientation: diagonal)" srcset="${urls[1]}"><source media="not (orientation: diagonal)" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
     assert.deepEqual(checkExplainerHtml(invalidOrientationIgnoredPic).diagnostics, []);
-    const hugeGroupedWsRuleDoesNotThrow = html.replace('</head>', `<style>${Array.from({ length: 130000 }, () => '.u').join(',')}{white-space:pre}</style></head>`)
-      .replace('</main>', '<div><template shadowrootmode="closed"><slot></slot></template>ok</div></main>');
-    assert.deepEqual(checkExplainerHtml(hugeGroupedWsRuleDoesNotThrow).diagnostics, []);
-    const selfAncestorUseHtml = html.replace('</main>', '<div><template shadowrootmode="open"><svg viewBox="0 0 20 20"><g id="self-g"><rect width="4" height="4"/><use x="10" href="#self-g"/></g></svg></template></div></main>');
+    const selfAncestorUseHtml = withAnimatedSvgExport(html).replace('</main>', '<svg viewBox="0 0 20 20"><g id="self-g"><rect width="4" height="4"/><use x="10" href="#self-g"/></g></svg></main>');
     assert.deepEqual(checkExplainerHtml(selfAncestorUseHtml).diagnostics, []);
     const cyclicUseHtml = html.replace('</main>', '<svg viewBox="0 0 10 10"><defs><g id="cyc-0"><use href="#cyc-1"/><rect width="2" height="2"/></g><g id="cyc-1"><use href="#cyc-0"/></g></defs><use href="#cyc-0"/></svg></main>');
     assert.deepEqual(checkExplainerHtml(cyclicUseHtml).diagnostics, []);
@@ -1340,20 +1212,20 @@ test('rendered Explainer images must each match their own compact manifest entry
       expectImageIssues(vpUnlockedPic, 'asset-content', ['first']);
     }
     const twoNested1000Defs = `<g id="tile-1k">${'<rect width="2" height="2"/>'.repeat(1000)}</g><g id="pair-1k"><use href="#tile-1k"/><use href="#tile-1k"/></g>`;
-    const validShadowUseHtml = html.replace('</main>', `<div><template shadowrootmode="open"><svg viewBox="0 0 10 10"><defs>${twoNested1000Defs}</defs><use href="#pair-1k"/></svg></template></div></main>`);
-    assert.deepEqual(checkExplainerHtml(validShadowUseHtml).diagnostics, []);
+    const validLightUseHtml = withAnimatedSvgExport(html).replace('</main>', `<svg viewBox="0 0 10 10"><defs>${twoNested1000Defs}</defs><use href="#pair-1k"/></svg></main>`);
+    assert.deepEqual(checkExplainerHtml(validLightUseHtml).diagnostics, []);
     const dagDefs = Array.from({ length: 5 }, (_, i) => `<g id="dag-${i}">${`<use href="#dag-${i + 1}"/>`.repeat(5)}</g>`).join('') + '<rect id="dag-5" width="2" height="2"/>';
-    const overUseCountHtml = html.replace('</main>', `<div><template shadowrootmode="open"><svg viewBox="0 0 10 10"><defs>${dagDefs}</defs><use id="bad-dag" href="#dag-0"/></svg></template></div></main>`);
+    const overUseCountHtml = withAnimatedSvgExport(html).replace('</main>', `<svg viewBox="0 0 10 10"><defs>${dagDefs}</defs><use id="bad-dag" href="#dag-0"/></svg></main>`);
     const overUseReceipt = checkExplainerHtml(overUseCountHtml);
     assert.equal(overUseReceipt.ok, false);
     assert.deepEqual(overUseReceipt.diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
     assert.equal(overUseReceipt.diagnostics[0].subject.id, 'bad-dag');
     assert.match(overUseReceipt.diagnostics[0].supportedFixes[0], /1,000 nested <use>|50,000 expanded elements/);
-    const overElCountHtml = html.replace('</main>', `<div><template shadowrootmode="open"><svg viewBox="0 0 10 10"><defs><g id="chunk-1k">${'<rect width="2" height="2"/>'.repeat(1000)}</g></defs>${'<use href="#chunk-1k"/>'.repeat(51)}</svg></template></div></main>`);
+    const overElCountHtml = withAnimatedSvgExport(html).replace('</main>', `<svg viewBox="0 0 10 10"><defs><g id="chunk-1k">${'<rect width="2" height="2"/>'.repeat(1000)}</g></defs>${'<use href="#chunk-1k"/>'.repeat(51)}</svg></main>`);
     assert.deepEqual(checkExplainerHtml(overElCountHtml).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
-    const unusedDefsDagHtml = html.replace('</main>', `<div><template shadowrootmode="open"><svg viewBox="0 0 10 10"><defs>${dagDefs}</defs><rect width="2" height="2"/></svg></template></div></main>`);
+    const unusedDefsDagHtml = withAnimatedSvgExport(html).replace('</main>', `<svg viewBox="0 0 10 10"><defs>${dagDefs}</defs><rect width="2" height="2"/></svg></main>`);
     assert.deepEqual(checkExplainerHtml(unusedDefsDagHtml).diagnostics, []);
-    const omittedControlDagHtml = html.replace('</main>', `<div data-archify-update-notice><template shadowrootmode="open"><svg viewBox="0 0 10 10"><defs>${dagDefs}</defs><use href="#dag-0"/></svg></template></div></main>`);
+    const omittedControlDagHtml = withAnimatedSvgExport(html).replace('</main>', `<div data-archify-update-notice><svg viewBox="0 0 10 10"><defs>${dagDefs}</defs><use href="#dag-0"/></svg></div></main>`);
     assert.deepEqual(checkExplainerHtml(omittedControlDagHtml).diagnostics, []);
 
     const shared = await render([blocks[0], { ...blocks[1], path: blocks[0].path }]);
@@ -1362,11 +1234,10 @@ test('rendered Explainer images must each match their own compact manifest entry
     assert.deepEqual(checkExplainerHtml(inertTemplate).diagnostics, []);
     const noImages = await render([{ id: 'note', type: 'prose', text: 'Palette notes.' }]);
     assert.deepEqual(checkExplainerHtml(noImages).diagnostics, []);
-    const noImagesOverUseHtml = noImages.replace('</main>', `<div><template shadowrootmode="open"><svg viewBox="0 0 10 10"><defs>${dagDefs}</defs><use href="#dag-0"/></svg></template></div></main>`);
-    assert.deepEqual(checkExplainerHtml(noImagesOverUseHtml).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
 
     const lightDag = `<svg viewBox="0 0 10 10"><defs>${dagDefs}</defs><use href="#dag-0"/></svg>`;
     const unanimatedDagHtml = noImages.replace('</main>', `${lightDag}</main>`);
+    assert.deepEqual(budgetCodes(withAnimatedSvgExport(unanimatedDagHtml)), ['explainer/svg-use-budget']);
     const frames = '@keyframes pulse{from{opacity:1}to{opacity:.9}}';
     const animation = 'main{animation:pulse 2s infinite}';
     for (const [css, expected] of [
@@ -1388,8 +1259,6 @@ test('rendered Explainer images must each match their own compact manifest entry
     assert.deepEqual(checkExplainerHtml(unanimatedDagHtml).diagnostics, []);
     assert.deepEqual(checkExplainerHtml(formattedUnanimatedDagHtml).diagnostics, []);
     assert.deepEqual(checkExplainerHtml(withFormattedReader(animatedLightDagHtml)).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
-    assert.ok(budgetCodes(withFormattedReader(noImagesOverUseHtml)).includes('explainer/svg-use-budget'));
-    expectImageIssues(withFormattedReader(crlfShadowHtml.replace(/\r\n/g, '\n')), 'asset-content', ['first']);
 
     const withEmbeddedReader = script => fixture()
       .replace('</main>', `${lightDag}</main>`)
@@ -1438,10 +1307,6 @@ test('rendered Explainer images must each match their own compact manifest entry
         `<picture><source media="${goodTypedMathMedia}" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
       expectImageIssues(goodMathPic, 'asset-content', ['first']);
     }
-    const cspTrustedTypesHtml = html
-      .replace('<head>', '<head><meta http-equiv="Content-Security-Policy" content="require-trusted-types-for \'script\'">')
-      .replace(`<img ${firstSrc} alt="first swatch">`, `<div><template shadowrootmode="open"><img ${firstSrc} alt="first swatch"></template></div>`);
-    expectImageIssues(cspTrustedTypesHtml, 'asset-content', ['first']);
     const defaultStylePragmaAnimHtml = html
       .replace('</head>', '<meta http-equiv="default-style" content="StaticSet"><style title="StaticSet">body{margin:0}</style><style title="AnimSet">@keyframes p{from{opacity:1}to{opacity:.9}}main{animation:p 1s infinite}</style><meta http-equiv="default-style" content="AnimSet"></head>')
       .replace('</main>', `<svg viewBox="0 0 10 10"><defs><g id="ds-g100">${'<rect width="1" height="1"/>'.repeat(100)}</g></defs>${'<use href="#ds-g100"/>'.repeat(501)}</svg></main>`);
@@ -1450,8 +1315,8 @@ test('rendered Explainer images must each match their own compact manifest entry
       .replace('</head>', '<link rel="stylesheet" title="StaticSet" href="data:text/css,body%7Bmargin%3A0%7D"><style title="AnimSet">@keyframes p{from{opacity:1}to{opacity:.9}}main{animation:p 1s infinite}</style></head>')
       .replace('</main>', `<svg viewBox="0 0 10 10"><defs><g id="ul-g100">${'<rect width="1" height="1"/>'.repeat(100)}</g></defs>${'<use href="#ul-g100"/>'.repeat(501)}</svg></main>`);
     assert.deepEqual(checkExplainerHtml(uncertainLinkTitleAnimHtml).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
-    const sameDocRelUseHtml = html.replace('</main>',
-      `<div><template shadowrootmode="open"><span>sr</span></template></div><svg viewBox="0 0 10 10"><defs><g id="sd-g100">${'<rect width="1" height="1"/>'.repeat(100)}</g></defs>${'<use href="page.html#sd-g100"/>'.repeat(501)}</svg></main>`);
+    const sameDocRelUseHtml = withAnimatedSvgExport(html).replace('</main>',
+      `<svg viewBox="0 0 10 10"><defs><g id="sd-g100">${'<rect width="1" height="1"/>'.repeat(100)}</g></defs>${'<use href="page.html#sd-g100"/>'.repeat(501)}</svg></main>`);
     assert.deepEqual(checkExplainerHtml(sameDocRelUseHtml, { file: '/tmp/page.html' }).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
     assert.deepEqual(checkExplainerHtml(sameDocRelUseHtml).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
     assert.deepEqual(checkExplainerHtml(sameDocRelUseHtml, { file: '/tmp/other.html' }).diagnostics, []);
@@ -1477,17 +1342,17 @@ test('rendered Explainer images must each match their own compact manifest entry
     const outPrep = await prepareExplainer(JSON.stringify(outDoc), { inputPath: path.join(dir, 'page.json'), output: 'page.html' });
     const htmlWithDeclaredOutput = renderExplainer(outPrep.document, { ...outPrep, preparedBundle: outPrep });
     assert.deepEqual(checkRenderOutputHtml(htmlWithDeclaredOutput).diagnostics, []);
-    const declaredPageOverUseHtml = htmlWithDeclaredOutput.replace('</main>',
-      `<div><template shadowrootmode="open"><span>sr</span></template></div><svg viewBox="0 0 10 10"><defs><g id="mo-g100">${'<rect width="1" height="1"/>'.repeat(100)}</g></defs>${'<use href="page.html#mo-g100"/>'.repeat(501)}</svg></main>`);
+    const declaredPageOverUseHtml = withAnimatedSvgExport(htmlWithDeclaredOutput).replace('</main>',
+      `<svg viewBox="0 0 10 10"><defs><g id="mo-g100">${'<rect width="1" height="1"/>'.repeat(100)}</g></defs>${'<use href="page.html#mo-g100"/>'.repeat(501)}</svg></main>`);
     assert.deepEqual(checkRenderOutputHtml(declaredPageOverUseHtml).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
-    const declaredOtherUseHtml = htmlWithDeclaredOutput.replace('</main>',
-      `<div><template shadowrootmode="open"><span>sr</span></template></div><svg viewBox="0 0 10 10"><defs><g id="mo-g100">${'<rect width="1" height="1"/>'.repeat(100)}</g></defs>${'<use href="other.html#mo-g100"/>'.repeat(501)}</svg></main>`);
+    const declaredOtherUseHtml = withAnimatedSvgExport(htmlWithDeclaredOutput).replace('</main>',
+      `<svg viewBox="0 0 10 10"><defs><g id="mo-g100">${'<rect width="1" height="1"/>'.repeat(100)}</g></defs>${'<use href="other.html#mo-g100"/>'.repeat(501)}</svg></main>`);
     assert.deepEqual(checkRenderOutputHtml(declaredOtherUseHtml).diagnostics, []);
     const encodedOutput = 'page@#%20name.html';
     const encodedOutputPrep = await prepareExplainer(JSON.stringify(outDoc), { inputPath: path.join(dir, 'page.json'), output: encodedOutput });
     const htmlWithEncodedOutput = renderExplainer(encodedOutputPrep.document, { ...encodedOutputPrep, preparedBundle: encodedOutputPrep });
-    const encodedPageOverUseHtml = htmlWithEncodedOutput.replace('</main>',
-      `<div><template shadowrootmode="open"><span>sr</span></template></div><svg viewBox="0 0 10 10"><defs><g id="encoded-g100">${'<rect width="1" height="1"/>'.repeat(100)}</g></defs>${'<use href="page@%23%2520name.html#encoded-g100"/>'.repeat(501)}</svg></main>`);
+    const encodedPageOverUseHtml = withAnimatedSvgExport(htmlWithEncodedOutput).replace('</main>',
+      `<svg viewBox="0 0 10 10"><defs><g id="encoded-g100">${'<rect width="1" height="1"/>'.repeat(100)}</g></defs>${'<use href="page@%23%2520name.html#encoded-g100"/>'.repeat(501)}</svg></main>`);
     const encodedPageMissingTargetHtml = htmlWithEncodedOutput.replace('</main>',
       '<svg viewBox="0 0 10 10"><use href="page@%23%2520name.html#missing"/></svg></main>');
     for (const file of ['<stdin>', path.join(dir, encodedOutput)]) {
@@ -1496,9 +1361,9 @@ test('rendered Explainer images must each match their own compact manifest entry
     }
     const differentEncodedPageUseHtml = encodedPageOverUseHtml.replaceAll('page@%23%2520name.html#encoded-g100', 'page@%23%20name.html#encoded-g100');
     assert.deepEqual(checkRenderOutputHtml(differentEncodedPageUseHtml, { file: '<stdin>' }).diagnostics, []);
-    const cspBlockedBaseHtml = html
+    const cspBlockedBaseHtml = withAnimatedSvgExport(html)
       .replace('<head>', '<head><meta http-equiv="Content-Security-Policy" content="base-uri \'none\'"><base href="https://example.com/other/">')
-      .replace('</main>', `<div><template shadowrootmode="open"><span>sr</span></template></div><a href="#missing-local">Jump</a><svg viewBox="0 0 10 10"><defs><g id="cb-g100">${'<rect width="1" height="1"/>'.repeat(100)}</g></defs>${'<use href="#cb-g100"/>'.repeat(501)}</svg></main>`);
+      .replace('</main>', `<a href="#missing-local">Jump</a><svg viewBox="0 0 10 10"><defs><g id="cb-g100">${'<rect width="1" height="1"/>'.repeat(100)}</g></defs>${'<use href="#cb-g100"/>'.repeat(501)}</svg></main>`);
     const cspBlockedBaseCodes = checkExplainerHtml(cspBlockedBaseHtml).diagnostics.map(d => d.code);
     assert.ok(cspBlockedBaseCodes.includes('explainer/unresolved-reference'));
     assert.ok(cspBlockedBaseCodes.includes('explainer/svg-use-budget'));
@@ -1510,32 +1375,9 @@ test('rendered Explainer images must each match their own compact manifest entry
       .replace('<head>', '<head><base href="https://example.com/other/"><meta http-equiv="Content-Security-Policy" content="base-uri \'none\'">')
       .replace('</main>', '<a href="#external-base-section">Jump</a></main>');
     assert.deepEqual(checkExplainerHtml(baseBeforeCspMetaRemainsFrozenHtml).diagnostics, []);
-    const missingExportToggleAttrHtml = html
-      .replace('data-export-toggle ', '')
-      .replace(`<img ${firstSrc} alt="first swatch">`, `<div><template shadowrootmode="open"><img ${firstSrc} alt="first swatch"></template></div>`);
-    expectImageIssues(missingExportToggleAttrHtml, 'asset-content', ['first']);
     const srcsetFirstCandidateMismatchHtml = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<img ${firstSrc} srcset="${urls[1]} 1x, ${urls[0]} 2x" alt="first swatch">`);
     expectImageIssues(srcsetFirstCandidateMismatchHtml, 'asset-content', ['first']);
-    const disabledLinkInNamedSlotExposesFallbackHtml = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<img ${firstSrc} alt="first swatch"><div><template shadowrootmode="open"><slot name="s"><img ${secondSrc} alt="fallback"></slot></template><link slot="s" rel="stylesheet" disabled href="data:text/css,"></div>`);
-    expectImageIssues(disabledLinkInNamedSlotExposesFallbackHtml, 'asset-content', ['first']);
-    const inactiveAltLinkInNamedSlotExposesFallbackHtml = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<img ${firstSrc} alt="first swatch"><div><template shadowrootmode="open"><slot name="s"><img ${secondSrc} alt="fallback"></slot></template><link slot="s" rel="alternate stylesheet" title="Alt" href="data:text/css,"></div>`);
-    expectImageIssues(inactiveAltLinkInNamedSlotExposesFallbackHtml, 'asset-content', ['first']);
-    const activeDataLinkInNamedSlotKeepsFallbackHiddenHtml = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<img ${firstSrc} alt="first swatch"><div><template shadowrootmode="open"><slot name="s"><img ${secondSrc} alt="fallback"></slot></template><link slot="s" rel="stylesheet" href="data:text/css,"></div>`);
-    assert.deepEqual(checkExplainerHtml(activeDataLinkInNamedSlotKeepsFallbackHiddenHtml).diagnostics, []);
-    for (const indirectOverrideSnippet of [
-      'const api = window.ArchifyExplainer; api.pageImage = async () => new Blob();',
-      'const { ArchifyExplainer: api } = window; Object.assign(api, { pageImage: async () => new Blob() });',
-      'const api = window["Archify" + "Explainer"]; api["page" + "Image"] = async () => new Blob();',
-    ]) {
-      const indirectReaderOverrideHtml = html
-        .replace(`<img ${firstSrc} alt="first swatch">`, `<div><template shadowrootmode="open"><img ${firstSrc} alt="first swatch"></template></div>`)
-        .replace('</body>', `<script>${indirectOverrideSnippet}</script></body>`);
-      expectImageIssues(indirectReaderOverrideHtml, 'asset-content', ['first']);
-    }
     const namelessAnimShorthandLightUseHtml = html
       .replace('</head>', '<style>main{animation:1s ease}.chip{animation:250ms 50ms cubic-bezier(0.2,0,0,1) infinite alternate both paused}.explicit-none{animation:none 1s linear}</style></head>')
       .replace('</main>', `<svg viewBox="0 0 10 10"><defs><g id="na-g100">${'<rect width="1" height="1"/>'.repeat(100)}</g>${acyclic17LevelsDefs}</defs>${'<use href="#na-g100"/>'.repeat(501)}<use href="#lv17-0"/></svg></main>`);
@@ -1548,14 +1390,6 @@ test('rendered Explainer images must each match their own compact manifest entry
       .replace('</head>', '<style>@keyframes p{from{opacity:1}to{opacity:.9}}main{animation:1s "p"}</style></head>')
       .replace('</main>', `<svg viewBox="0 0 10 10"><defs>${acyclic17LevelsDefs}</defs><use href="#lv17-0"/></svg></main>`);
     assert.deepEqual(checkExplainerHtml(stringNamedAnimLightUseHtml).diagnostics.map(d => d.code), ['explainer/svg-use-budget']);
-    const benignLocalObjectAssignShadowHtml = html
-      .replace(`<img ${firstSrc} alt="first swatch">`, `<div><template shadowrootmode="open"><img ${firstSrc} alt="first swatch"></template></div>`)
-      .replace('</body>', '<script>const cfg = Object.assign({}, { theme: "dark" }); const arr = [0]; arr[0] = cfg.theme;</script></body>');
-    assert.deepEqual(checkExplainerHtml(benignLocalObjectAssignShadowHtml).diagnostics, []);
-    const globalAssignTamperShadowHtml = html
-      .replace(`<img ${firstSrc} alt="first swatch">`, `<div><template shadowrootmode="open"><img ${firstSrc} alt="first swatch"></template></div>`)
-      .replace('</body>', '<script>const g = window; g["Archify" + "Explainer"] = {};</script></body>');
-    expectImageIssues(globalAssignTamperShadowHtml, 'asset-content', ['first']);
     const tamperedReaderWordsMarkupHtml = html.replace(
       /(<script type="application\/json" id="explainer-reader-words">)([\s\S]*?)(<\/script>)/,
       (_, open, body, close) => {
@@ -1565,17 +1399,6 @@ test('rendered Explainer images must each match their own compact manifest entry
       },
     );
     assert.ok(checkExplainerHtml(tamperedReaderWordsMarkupHtml).diagnostics.some(d => d.code === 'explainer/reader-words'));
-    const alteredReaderWordsShadowHtml = html
-      .replace(`<img ${firstSrc} alt="first swatch">`, `<div><template shadowrootmode="open"><img ${firstSrc} alt="first swatch"></template></div>`)
-      .replace(
-        /(<script type="application\/json" id="explainer-reader-words">)([\s\S]*?)(<\/script>)/,
-        (_, open, body, close) => {
-          const parsedWords = JSON.parse(body);
-          parsedWords.ask = 'Custom ask label';
-          return `${open}${json(parsedWords)}${close}`;
-        },
-      );
-    expectImageIssues(alteredReaderWordsShadowHtml, 'asset-content', ['first']);
     for (const remoteSvgImageTag of [
       '<svg viewBox="0 0 10 10"><image href="https://example.com/remote.png" width="10" height="10"/></svg>',
       '<svg viewBox="0 0 10 10"><image xlink:href="missing-local.png" width="10" height="10"/></svg>',
@@ -1685,62 +1508,16 @@ test('scanner ignores markup inside raw JSON and gives actionable HTML positions
  const framesetDispatch=checkRenderOutputHtml(framesetExplainer);
  assert.equal(framesetDispatch.family,'explainer');
  assert.equal(framesetDispatch.ok,false);
- const shadowExternal=fixture().replace('</main>','<div><template shadowrootmode="open"><p id="question">Shadow</p><img src="missing-photo.png"></template></div></main>');
- const shadowReceipt=checkExplainerHtml(shadowExternal);
- assert.equal(shadowReceipt.ok,false);
- assert.deepEqual(shadowReceipt.diagnostics.map(d=>d.code),['explainer/external-image']);
  const inertExternal=fixture().replace('</main>','<div><template><img src="missing-photo.png"></template></div></main>');
  assert.equal(checkExplainerHtml(inertExternal).ok,true);
- const obsoleteShadow=fixture().replace('</main>','<div><template shadowroot="open"><img src="missing-photo.png"></template></div></main>');
- assert.equal(checkExplainerHtml(obsoleteShadow).ok,true);
- const duplicateHostShadow=fixture().replace('</main>','<div><template shadowrootmode="open"><p>First</p></template><template shadowrootmode="open"><img src="missing-photo.png"></template></div></main>');
- assert.equal(checkExplainerHtml(duplicateHostShadow).ok,true);
- const shadowLocalSvgUse=fixture().replace('</main>','<div><template shadowrootmode="open"><svg viewBox="0 0 10 10"><path id="icon" d="M0 0H1"/><use href="#icon"/></svg></template></div></main>');
- assert.equal(checkExplainerHtml(shadowLocalSvgUse).ok,true);
- const shadowCrossRootSvgUse=fixture().replace('</main>','<div><template shadowrootmode="open"><svg viewBox="0 0 10 10"><path id="icon" d="M0 0H1"/></svg></template></div><div><template shadowrootmode="open"><svg viewBox="0 0 10 10"><use href="#icon"/></svg></template></div></main>');
- assert.ok(checkExplainerHtml(shadowCrossRootSvgUse).diagnostics.some(d=>d.code==='explainer/unresolved-reference'));
- const shadowDuplicateId=fixture().replace('</main>','<div><template shadowrootmode="open"><svg viewBox="0 0 10 10"><path id="icon" d="M0 0H1"/><path id="icon" d="M0 1H1"/><use href="#icon"/></svg></template></div></main>');
- assert.ok(checkExplainerHtml(shadowDuplicateId).diagnostics.some(d=>d.code==='explainer/duplicate-id'));
- const shadowAcrossSeparateRoots=fixture().replace('</main>','<div><template shadowrootmode="open"><p id="shared">A</p></template></div><div><template shadowrootmode="open"><p id="shared">B</p></template></div></main>');
- assert.equal(checkExplainerHtml(shadowAcrossSeparateRoots).ok,true);
- const implicitBodyShadow=fixture().replace('<body>','').replace('</body>','').replace('</main>','</main><template shadowrootmode="open"><img src="missing-photo.png"></template>');
- assert.ok(checkExplainerHtml(implicitBodyShadow).diagnostics.some(d=>d.code==='explainer/external-image'));
- const omittedHeadCloseShadow=fixture().replace('</head><body>','').replace('</body>','').replace('</main>','</main><template shadowrootmode="open"><img src="missing-photo.png"></template>');
- assert.ok(checkExplainerHtml(omittedHeadCloseShadow).diagnostics.some(d=>d.code==='explainer/external-image'));
- const showcaseMissingShadowAria=fixture({quality:'showcase'}).replace('</main>','<div><template shadowrootmode="open"><button aria-labelledby="absent">Open</button></template></div></main>');
- assert.ok(checkExplainerHtml(showcaseMissingShadowAria).diagnostics.some(d=>d.code==='explainer/unresolved-idref'));
- const showcaseValidShadowAria=fixture({quality:'showcase'}).replace('</main>','<div><template shadowrootmode="open"><span id="local-cap">Caption</span><button aria-labelledby="local-cap">Open</button></template></div></main>');
- assert.equal(checkExplainerHtml(showcaseValidShadowAria).ok,true);
- const showcaseShadowSelectOptionAria=fixture({quality:'showcase'}).replace('</main>','<div><template shadowrootmode="open"><select><option><span id="shadow-choice">One</span></option></select><button aria-labelledby="shadow-choice">Open</button></template></div></main>');
- assert.equal(checkExplainerHtml(showcaseShadowSelectOptionAria).ok,true);
- const shadowSelectedContentDupId=fixture().replace('</main>','<div><template shadowrootmode="open"><select><selectedcontent></selectedcontent><option><span id="shadow-sc-dup">One</span></option></select></template></div></main>');
- assert.ok(checkExplainerHtml(shadowSelectedContentDupId).diagnostics.some(d=>d.code==='explainer/duplicate-id'&&d.message.includes('shadow-sc-dup')));
  const noscriptLocalAnchor=fixture().replace('</main>','<noscript><p id="fb">Fallback</p><a href="#fb">Jump</a></noscript></main>');
  assert.equal(checkExplainerHtml(noscriptLocalAnchor).ok,true);
  const noscriptDupId=fixture().replace('</main>','<noscript><p id="fb">1</p><p id="fb">2</p></noscript></main>');
  assert.ok(checkExplainerHtml(noscriptDupId).diagnostics.some(d=>d.code==='explainer/duplicate-id'));
  const scriptAnchorToNoscript=fixture().replace('</main>','<a href="#fb">Outside</a><noscript><p id="fb">Fallback</p></noscript></main>');
  assert.ok(checkExplainerHtml(scriptAnchorToNoscript).diagnostics.some(d=>d.code==='explainer/unresolved-reference'));
- const implicitPCloseShadow=fixture().replace('</main>','<section><p><template shadowrootmode="open"><span>1</span></template><div>Child</div><template shadowrootmode="open"><img src="missing-photo.png"></template></section></main>');
- assert.ok(checkExplainerHtml(implicitPCloseShadow).diagnostics.some(d=>d.code==='explainer/external-image'));
- const consumedShadowTemplateId=fixture().replace('</main>','<div><template id="question" shadowrootmode="open"><p>Shadow</p></template></div></main>');
- assert.equal(checkExplainerHtml(consumedShadowTemplateId).ok,true);
- const linkToConsumedShadowTemplateId=fixture().replace('</main>','<a href="#ghost-shadow">Ghost</a><div><template id="ghost-shadow" shadowrootmode="open"><p>Shadow</p></template></div></main>');
- assert.ok(checkExplainerHtml(linkToConsumedShadowTemplateId).diagnostics.some(d=>d.code==='explainer/unresolved-reference'));
- const dottedCustomHostShadow=fixture().replace('</main>','<figure><chart-card.v1><template shadowrootmode="open"><img src="missing-photo.png"></template></chart-card.v1></figure></main>');
- assert.ok(checkExplainerHtml(dottedCustomHostShadow).diagnostics.some(d=>d.code==='explainer/external-image'));
- const ignoredNestedFormShadow=fixture().replace('</main>','<form><div><form><template shadowrootmode="open"><img src="missing-photo.png"></template></div></form></main>');
- assert.ok(checkExplainerHtml(ignoredNestedFormShadow).diagnostics.some(d=>d.code==='explainer/external-image'));
- const closedFormOpenDivShadow=fixture().replace('</main>','<figure><form><div></form><template shadowrootmode="open"><img src="missing-photo.png"></template></figure></main>');
- assert.ok(checkExplainerHtml(closedFormOpenDivShadow).diagnostics.some(d=>d.code==='explainer/external-image'));
- const ignoredStrayTdShadow=fixture().replace('</main>','<div><td><template shadowrootmode="open"><img src="missing-photo.png"></template></td></div></main>');
- assert.ok(checkExplainerHtml(ignoredStrayTdShadow).diagnostics.some(d=>d.code==='explainer/external-image'));
- const ignoredNestedBodyShadow=fixture().replace('</main>','<div><body><template shadowrootmode="open"><img src="missing-photo.png"></template></div></main>');
- assert.ok(checkExplainerHtml(ignoredNestedBodyShadow).diagnostics.some(d=>d.code==='explainer/external-image'));
  const distinctStarEntities=fixture().replace('</main>','<span id="&star;">A</span><span id="⋆">B</span></main>');
  assert.equal(checkExplainerHtml(distinctStarEntities).ok,true);
- const reservedHyphenTagShadow=fixture().replace('</main>','<figure><font-face><template shadowrootmode="open"><img src="missing-photo.png"></template></font-face></figure></main>');
- assert.equal(checkExplainerHtml(reservedHyphenTagShadow).ok,true);
  const nativeWithSelector='<!doctype html><html><body><svg viewBox="0 0 240 154"><rect width="10" height="10"/></svg><script>const q = \'[data-archify-artifact="explainer"]\';</script></body></html>';
  assert.equal(isExplainerHtml(nativeWithSelector),false);
  assert.equal(findExplainerMarkup(nativeWithSelector),null);
@@ -1829,8 +1606,8 @@ test('scanner ignores markup inside raw JSON and gives actionable HTML positions
  assert.ok(checkExplainerHtml(cloneCommentBudgetHtml).diagnostics.some(d=>d.code==='explainer/dom-budget'));
  const cloneTextBytesBudgetHtml=fixture().replace('</main>',`<select>${'<selectedcontent></selectedcontent>'.repeat(40)}<option>${'A'.repeat(512 * 1024)}</option></select></main>`);
  assert.ok(checkExplainerHtml(cloneTextBytesBudgetHtml).diagnostics.some(d=>d.code==='explainer/dom-budget'));
- const cloneCompactedScriptWithClosedShadowHtml=fixture().replace('</main>',`<div><template shadowrootmode="closed"><slot></slot></template></div><select>${'<selectedcontent></selectedcontent>'.repeat(40)}<option><script type="application/json">"${'A'.repeat(512 * 1024)}"</script></option></select></main>`);
- assert.ok(checkExplainerHtml(cloneCompactedScriptWithClosedShadowHtml).diagnostics.some(d=>d.code==='explainer/dom-budget'));
+ const cloneCompactedScriptHtml=fixture().replace('</main>',`<select>${'<selectedcontent></selectedcontent>'.repeat(40)}<option><script type="application/json">"${'A'.repeat(512 * 1024)}"</script></option></select></main>`);
+ assert.ok(checkExplainerHtml(cloneCompactedScriptHtml).diagnostics.some(d=>d.code==='explainer/dom-budget'));
  const cloneMultibyteBudgetHtml=fixture().replace('</main>',`<select>${'<selectedcontent></selectedcontent>'.repeat(90)}<option>${'中'.repeat(131072)}</option></select></main>`);
  assert.ok(checkExplainerHtml(cloneMultibyteBudgetHtml).diagnostics.some(d=>d.code==='explainer/dom-budget'));
  const smallCrHtml=fixture().replace('</main>','<script type="application/json">{"cr":"1"}\r\r\r</script>\n<a href="#missing-cr">bad</a></main>');
