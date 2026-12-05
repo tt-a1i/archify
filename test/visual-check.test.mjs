@@ -3465,6 +3465,26 @@ function showcaseCopy(dir, name, family, scene, edit, args = []) {
   return output;
 }
 
+function legacyGroupCaptionArtifact(dir, name, scene, edit) {
+  // The packaged workflows take the compiler's automatic routing now (#1465), so
+  // their captions are no longer painted over by cards. These cases need a page
+  // that still has the v1 geometry, so they render the pinned fixture instead of
+  // copying a published gallery artifact.
+  const spec = path.join(__dirname, 'fixtures', `v1-group-caption-warning.${scene}.workflow.json`);
+  const output = path.join(dir, `${name}.html`);
+  const rendered = spawnSync(
+    process.execPath, [path.join(skillRoot, 'bin', 'archify.mjs'), 'render', 'workflow', spec, output],
+    { encoding: 'utf8' },
+  );
+  assert.equal(rendered.status, 0, rendered.stderr || rendered.stdout);
+  if (edit) {
+    const html = fs.readFileSync(output, 'utf8');
+    assert.ok(html.includes('</body>'));
+    fs.writeFileSync(output, html.replace('</body>', `<script>(${edit})();</script></body>`));
+  }
+  return output;
+}
+
 function damageNativeLabels(family, captions) {
   const svg = document.querySelector('.diagram-container svg');
   const dark = new URLSearchParams(location.search).get('theme') === 'dark';
@@ -3655,7 +3675,7 @@ test('real Chrome warns about the published Workflow group captions only when ca
     ['release-delivery', [['Blocking checks', 'node:build']]],
     ['incident-response', [['Incident command', 'node:page'], ['If impact persists', 'node:escalate']]],
   ]) {
-    const artifactPath = showcaseCopy(dir, scene, 'workflow', scene);
+    const artifactPath = legacyGroupCaptionArtifact(dir, scene, scene);
     const published = await runBrowserCheck({ artifactPath, chromePath });
     assert.deepEqual(primaryLabelIssues(published.receipt), []);
     assert.equal(published.receipt.readability.status, 'pass');
@@ -3674,7 +3694,7 @@ test('real Chrome warns about the published Workflow group captions only when ca
       JSON.stringify([evidence.label, competitor])));
     assert.deepEqual([...new Set(pairs)].sort(), expected.map(pair => JSON.stringify(pair)).sort());
   }
-  const artifactPath = useWidthFirstReader(showcaseCopy(dir, 'caption-on-top', 'workflow', 'release-delivery', () => {
+  const artifactPath = useWidthFirstReader(legacyGroupCaptionArtifact(dir, 'caption-on-top', 'release-delivery', () => {
     const group = document.querySelector('[data-composition-frame-kind="group"]');
     group.parentElement.append(group, group.nextElementSibling);
   }));

@@ -23,7 +23,10 @@ test('Workflow compiler warns on group caption occlusion using authored group an
     ['release-delivery', [['Blocking checks', 'build']]],
     ['incident-response', [['Incident command', 'page'], ['If impact persists', 'escalate']]],
   ]) {
-    const workflow = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', `${scene}.workflow.json`), 'utf8'));
+    // The packaged workflows take the compiler's automatic routing now (#1465),
+    // so their captions are no longer obscured. The case pins the v1 spelling
+    // that does obscure a caption instead of borrowing a shipped example.
+    const workflow = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', `v1-group-caption-warning.${scene}.workflow.json`), 'utf8'));
     // Canonical placement sorts independently of authored order.
     workflow.nodes.reverse();
     workflow.groups.reverse();
