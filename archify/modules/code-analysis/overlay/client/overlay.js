@@ -356,7 +356,13 @@
   function indicatorValue(c, indicator) {
     if (locale !== 'zh-CN') return indicator.value;
     var findings = (indicator.findings || []).map(function (id) { return findingById[id]; }).filter(Boolean);
-    if (indicator.key === 'cycle') return findings.length ? tr('{count} recorded cycles; inspect source evidence. Runtime failure is unverified.', { count: findings.length }) : tr('No recorded cycle; runtime behavior is unverified.');
+    if (indicator.key === 'cycle') {
+      if (!findings.length) return tr(indicator.value === 'none' ? 'No recorded cycle; runtime behavior is unverified.' : indicator.value);
+      var params = { count: findings.length };
+      if (indicator.value.endsWith('; file cycles not checked')) return tr('{count} recorded cycles; file cycles not checked.', params);
+      if (indicator.value.endsWith('; no open file-cycle findings')) return tr('{count} recorded cycles; no open file-cycle findings.', params);
+      return tr('{count} recorded cycles; inspect source evidence. Runtime failure is unverified.', params);
+    }
     if (indicator.key === 'instability') return indicator.instability == null ? tr('No edges') : tr('{value} · fan-in {incoming} / fan-out {outgoing}', { value: indicator.instability, incoming: indicator.fanIn, outgoing: indicator.fanOut });
     if (indicator.key === 'conventions' || indicator.key === 'external-review') return tr('{count} findings from {tools}', { count: findings.length, tools: [...new Set(findings.map(function (f) { return f.external.tool; }))].join(', ') });
     return findings.length ? findings.map(findingWhat).join('；') : tr(indicator.value);
@@ -586,7 +592,9 @@
     h += '<div class="k">' + esc(c.label) + '</div><h3><i class="bauify-' + ind.status + '"></i>' + esc(tr(ind.label)) + '</h3>';
     var externalGroup = fl.length && fl.every(function (f) { return f.external; });
     h += '<div class="level"><b>' + esc(tr(lvl.name)) + '</b> — ' + esc(indicatorValue(c, ind)) + (ind.status === 'neutral' || externalGroup ? '' : '<br>' + esc(lvl.text)) + '</div>';
-    if (!externalGroup) h += ("<details class=\"relationship\">" + "<summary>" + tr("Relationships and metrics") + "</summary>") + diagram(c, key, fl) + '</details>';
+    if (!externalGroup && (key !== 'cycle' || fl.length || ind.value === 'none')) {
+      h += ("<details class=\"relationship\">" + "<summary>" + tr("Relationships and metrics") + "</summary>") + diagram(c, ind, fl) + '</details>';
+    }
     h += ("<div class=\"k\">" + tr("Findings · ")) + fl.length + '</div>';
     if (!fl.length) h += '<div class="ev">' + (key === 'instability' ? tr("Instability measures dependency direction: out / (in + out). 0 = no outgoing dependencies, 1 = no incoming dependents. It is not a failure probability or a quality verdict.") : tr("No finding for this indicator; this is not a safety guarantee.")) + '</div>';
     fl.forEach(function (f) { h += '<div data-evidence-owner="' + esc(f.id) + '">' + (f.external ? findingListRow(f) : quickHandoff(f) + evidencePreview(f) + findingCard(f) + taskHtml(f)) + '</div>'; });
@@ -1381,9 +1389,10 @@
   function svgOpen(w, hgt) {
     return '<svg class="diagram" viewBox="0 0 ' + w + ' ' + hgt + '" role="img"><defs><marker id="bauify-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#94a3b8"/></marker></defs>';
   }
-  function diagram(c, key, fl) {
+  function diagram(c, indicator, fl) {
+    var key = indicator.key;
     if (key === 'cycle') return cycleDiagram(c, fl);
-    if (key === 'hub') return hubDiagram(c, fl);
+    if (key === 'hub') return hubDiagram(c, fl, indicator.status !== 'neutral');
     if (key === 'boundary') return boundaryDiagram(fl);
     if (key === 'complexity') return complexityDiagram(fl);
     return instabilityDiagram(c);
@@ -1466,7 +1475,7 @@
       (f.evidence.kind === 'structural' ? tr("Structural Java source dependencies. Class initialization order and runtime failure were not assessed.") : f.evidence.kind !== 'eager' ? tr("This dependency component contains deferred, conditional, or type-only edges. The drawing does not prove import-time safety.") : tr("Module-scope dependency cycle. Inspect execution order and binding access; a graph alone does not prove failure.")) + '</div></details>';
   }
   // Star: dependents on the left, dependencies on the right.
-  function hubDiagram(c, fl) {
+  function hubDiagram(c, fl, checked) {
     var f = fl[0];
     var left, right, centre;
     if (f) { left = f.evidence.dependents || []; right = f.evidence.dependencies || []; centre = f.subject.module; }
@@ -1487,7 +1496,9 @@
     right.slice(0, 12).forEach(function (m, i) { var p = { x: W - 70, y: 20 + i * rowH + bh / 2 }; svg += gutterArrow(mid.x + bw / 2 + 2, mid.y, p.x - bw / 2 - 4, p.y); boxes += nodeRect(p.x, p.y, bw, bh, short(m)); });
     svg += boxes;
     svg += nodeRect(mid.x, mid.y, bw, bh, centre, 'focus') + '</svg>';
-    return svg + ("<div class=\"caption\">" + tr("Left: modules that depend on it (fan-in ")) + left.length + tr("). Right: modules it depends on (fan-out ") + right.length + ').' + (f ? tr(" Threshold ") + f.evidence.threshold.fanIn + ' / ' + f.evidence.threshold.fanOut + tr(" from config.") : tr(" Below the hub threshold.")) +
+    var threshold = f ? tr(" Threshold ") + f.evidence.threshold.fanIn + ' / ' + f.evidence.threshold.fanOut + tr(" from config.")
+      : checked ? tr(" Below the hub threshold.") : '';
+    return svg + '<div class="caption">' + tr("Left: modules that depend on it (fan-in ") + left.length + tr("). Right: modules it depends on (fan-out ") + right.length + ').' + threshold +
       ("</div>" + "<details>" + "<summary>" + tr("What does high coupling mean?") + "</summary>" + "<div class=\"caption\">" + tr("A hub is a module that is both widely depended on (fan-in) and depends widely (fan-out). Changes may affect dependents or require coordination with dependencies. This is a design signal, not a proven bug. Check whether its dependents cluster by responsibility before deciding to split.") + "</div>" + "</details>") + (f ? hubSources(c, f) : '');
   }
   // Two bars: imports coming in vs going out, and where I = out / (in + out) lands.

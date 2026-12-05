@@ -335,6 +335,103 @@ test('an automatic arrow can follow its pinned label and open a crossing-free co
   assert.ok(points.slice(1).some((end, index) => segmentRectClearance({ start: points[index], end }, rect) <= 20));
 });
 
+test('a wide automatic shaft leaves clearance beside a foreign pinned label', t => {
+  const components = ['Source', 'Sink', 'Worker', 'Store'].map((label, index) => ({
+    id: `card${index}`, type: 'backend', label, size: [120, 60],
+  }));
+  const pinned = { from: 'card0', to: 'card1', label: 'Read', labelAt: [620, 68] };
+  const peer = { from: 'card2', to: 'card3', fromSide: 'right', toSide: 'left', width: 6 };
+  const before = inferredLayout(t, components, [{ ...pinned, labelAt: undefined }, peer]);
+  const { components: boxes, connections: [owner, route] } = inferredLayout(t, components, [pinned, peer]);
+  assert.deepEqual(boxes, before.components, 'the local route shift preserves card positions');
+  assert.deepEqual(owner.labelAt, pinned.labelAt);
+  assert.equal(route.points.length, 2);
+  const clearance = 4 + peer.width / 2;
+  const path = prepareCrossingPath(roundedPathSegments(route.points, 8));
+  assert.ok(drawnPathRectClearance(path, connectionLabelBoxAt(pinned, owner.labelAt), clearance) >= clearance);
+});
+
+function twoPinnedLabels(pinY = 68) {
+  const components = Array.from({ length: 8 }, (_, index) => ({
+    id: `card${index}`, type: 'backend', label: `Service ${index}`, size: [120, 60],
+  }));
+  const connections = Array.from({ length: 4 }, (_, index) => ({
+    from: `card${2 * index}`, to: `card${2 * index + 1}`, fromSide: 'right', toSide: 'left', width: 6,
+  }));
+  // The lower pair's labels sit beside two different shafts on the upper row.
+  Object.assign(connections[2], { label: 'Read', labelAt: [214, pinY] });
+  Object.assign(connections[3], { label: 'Write', labelAt: [618, pinY] });
+  return { components, connections };
+}
+
+function assertPinnedLabelClearance(connections, before, after) {
+  const pathFor = ({ points }) => prepareCrossingPath(roundedPathSegments(points, 8));
+  for (const owner of [2, 3]) {
+    const pin = connections[owner];
+    assert.deepEqual(after.connections[owner].labelAt, pin.labelAt);
+    const plate = connectionLabelBoxAt(pin, pin.labelAt);
+    assert.ok(drawnPathRectClearance(pathFor(before.connections[owner - 2]), plate) < 4 + pin.width / 2);
+    for (const [index, route] of after.connections.entries()) {
+      if (index === owner) continue;
+      const clearance = 4 + connections[index].width / 2;
+      assert.ok(drawnPathRectClearance(pathFor(route), plate) >= clearance,
+        `route ${index} clears the ${pin.label} label`);
+    }
+  }
+}
+
+test('independently blocked routes clear both pinned labels with an authored route present', t => {
+  const { components, connections } = twoPinnedLabels();
+  connections[2].via = [];
+  const before = inferredLayout(t, components, connections.map(conn => ({ ...conn, labelAt: undefined })));
+  const after = inferredLayout(t, components, connections);
+  assertPinnedLabelClearance(connections, before, after);
+});
+
+test('the placement receipt counts card translations that clear two pinned labels', t => {
+  // At this height, clearing either label with a local shift would enter the card corners.
+  const { components, connections } = twoPinnedLabels(81);
+  const before = inferredLayout(t, components, connections.map(conn => ({ ...conn, labelAt: undefined })));
+  const after = inferredLayout(t, components, connections);
+  assertPinnedLabelClearance(connections, before, after);
+  assert.ok(after.components.some(({ x, y }, index) => x !== before.components[index].x || y !== before.components[index].y));
+  assert.ok(after.routedPlacementCandidates > 0);
+});
+
+test('clearing a pinned label keeps a previously farther route from competing for another pin', t => {
+  const { components, connections } = twoPinnedLabels(81);
+  Object.assign(connections[0], { label: 'A', labelAt: [387, 213] });
+  delete connections[2].label;
+  delete connections[2].labelAt;
+  const { connections: routes } = inferredLayout(t, components, connections, undefined, 'standard');
+  const pin = connections[0];
+  assert.deepEqual(routes[0].labelAt, pin.labelAt);
+  const plate = connectionLabelBoxAt(pin, pin.labelAt);
+  const centerlineGap = ({ points }) => Math.min(...points.slice(1).map((end, index) =>
+    segmentRectClearance({ start: points[index], end }, plate)));
+  const drawnGap = ({ points }) => drawnPathRectClearance(prepareCrossingPath(roundedPathSegments(points, 8)), plate);
+  assert.ok(centerlineGap(routes[3]) > centerlineGap(routes[0]), 'A stays closer to its own centerline');
+  assert.ok(drawnGap(routes[3]) > drawnGap(routes[0]), 'A stays closer to its own drawn route');
+});
+
+test('a local repair cannot create an ownership tie for another pinned label', t => {
+  const { components, connections } = twoPinnedLabels(148);
+  connections[3].labelAt = [214, 68];
+  const { connections: routes } = inferredLayout(t, components, connections, undefined, 'standard');
+  const pin = connections[2];
+  assert.deepEqual(routes[2].labelAt, pin.labelAt);
+  assert.deepEqual(routes[3].labelAt, connections[3].labelAt);
+  const plate = connectionLabelBoxAt(pin, pin.labelAt);
+  const centerlineGap = ({ points }) => Math.min(...points.slice(1).map((end, index) =>
+    segmentRectClearance({ start: points[index], end }, plate)));
+  const drawnGap = ({ points }) => drawnPathRectClearance(prepareCrossingPath(roundedPathSegments(points, 8)), plate);
+  for (const gap of [centerlineGap, drawnGap]) {
+    const foreign = gap(routes[0]);
+    const own = gap(routes[2]);
+    assert.ok(foreign > own + 0.0001, `Read label is ${own}px from its own route and ${foreign}px from route 0`);
+  }
+});
+
 test('the bounded channel search considers gaps at the ends of the feasible interval', () => {
   const routes = measuredLayout('corridor-end-cuts');
   assertRoutesDoNotCross(routes, 'r0', 'r1');
@@ -446,12 +543,45 @@ for (const name of ['label-masks-neighbor-arrowhead', 'label-relocation-masks-re
   });
 }
 
-test('a dense automatic render bounds placement routing across all passes', () => {
-  const result = spawnSync(process.execPath, [renderer, '--layout-json', fileURLToPath(fixtureUrl('runtime-24-terminal-branches'))],
-    { encoding: 'utf8' });
-  assert.equal(result.status, 0, result.stderr || result.stdout);
-  const count = JSON.parse(result.stdout).routedPlacementCandidates;
-  assert.ok(count > 0 && count <= 4, `Routed ${count} candidates`);
+test('large automatic terminal branches stay readable within the placement routing budget', t => {
+  const name = 'runtime-24-terminal-branches';
+  const sorted = load(name);
+  const targets = new Set(sorted.connections.map(({ to }) => to));
+  const cardOrder = new Map(sorted.components.map(({ id }, index) => [id, index]));
+  const sourceRank = new Map(sorted.connections.filter(({ from }) => !targets.has(from))
+    .map(({ from, to }) => [from, cardOrder.get(to)]));
+  sorted.components.sort((a, b) => (sourceRank.get(a.id) ?? sorted.components.length)
+    - (sourceRank.get(b.id) ?? sorted.components.length));
+  const dir = mkdtempSync(join(tmpdir(), 'archify-terminal-branches-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const sortedInput = join(dir, 'sorted.json');
+  writeFileSync(sortedInput, JSON.stringify(sorted));
+
+  for (const [order, input] of [['scrambled', fileURLToPath(fixtureUrl(name))], ['target-sorted', sortedInput]]) {
+    const { status, receipt } = validate(input, 'standard', '--json', '--with-layout');
+    assert.equal(status, 0, JSON.stringify(receipt.diagnostics));
+    const { connections, routedPlacementCandidates } = receipt.layout;
+    const routes = connections.map(relation => ({ relation, d: roundedPath(relation.points, 8) }));
+    assert.equal(measuredCrossingPairs(routes).length, 0, order);
+    assert.equal(receipt.composition.metrics.desktopReadabilityIssues, 0, order);
+    assert.ok(routedPlacementCandidates > 0 && routedPlacementCandidates <= 4,
+      `Routed ${routedPlacementCandidates} candidates for ${order} input`);
+  }
+});
+
+test('already crossing-free terminal branches retain their compact routes', t => {
+  const { components, connections } = load('runtime-24-terminal-branches');
+  const documentOrder = [...components.slice(0, 8), ...components.slice(8, 16).reverse(), ...components.slice(16)];
+  const unlabelled = connections.map(({ label, ...edge }) => edge.from === 'n23' ? { ...edge, to: 'n6' } : edge);
+  const layout = inferredLayout(t, documentOrder, unlabelled, undefined, 'standard');
+  const routes = layout.connections.map(relation => ({ relation, points: relation.points, d: roundedPath(relation.points, 8) }));
+  const boxes = new Map(layout.components.map(box => [box.id, {
+    cx: box.x + box.width / 2, cy: box.y + box.height / 2,
+  }]));
+  const { length } = routeSpanMeasures(routes, boxes, layout.viewBox);
+  assert.equal(measuredCrossingPairs(routes).length, 0);
+  // Document-order baseline before sorting was introduced.
+  assert.ok(length <= 15058 && layout.viewBox[1] <= 2126, `${length}px of routes on a ${layout.viewBox[1]}px high canvas`);
 });
 
 test('router and delivered artifact count crossings with a shared endpoint and a pinned label', t => {

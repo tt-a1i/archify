@@ -5,18 +5,24 @@ import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { validateSchema } from '../renderers/shared/validator.mjs';
+import { malformedTextDiagnostics } from '../renderers/shared/engineering-profiles.mjs';
 import { textUnits, SEMANTIC_SIGIL_FOOTPRINT } from '../renderers/shared/utils.mjs';
 import { minimumNodeTextWidth } from '../renderers/shared/text-fit.mjs';
-import { throwDiagnosticError, withIsolatedDiagnosticRecording } from '../renderers/shared/diagnostics.mjs';
+import { recordDiagnostic, throwDiagnosticError, withIsolatedDiagnosticRecording } from '../renderers/shared/diagnostics.mjs';
 import { createOwnedTempDirectory } from '../renderers/shared/owned-temp-directory.mjs';
+import { jointEditList } from '../renderers/shared/repair-text.mjs';
+import { parseInline } from './inline.mjs';
 
 const runFile = promisify(execFile);
 const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // Only shorthand-generated specs may try automatic alternatives. Explicit JSON
 // and serialized specs keep their authored geometry. Entries expire with the spec.
 const automaticLayouts = new WeakMap();
+const shorthandLocations = new WeakMap();
 const TYPES = new Set(['architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle', 'erd', 'class', 'tree', 'timeline', 'waterfall']);
 const MAX_SPEC_BYTES = 4 * 1024 * 1024;
+const MAX_FIRST_PARALLEL_SPEC_BYTES = 1024 * 1024;
+const MAX_PARALLEL_SPEC_BYTES = 2 * 1024 * 1024;
 const MAX_DIAGRAM_BYTES = 32 * 1024 * 1024;
 const ID = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
 const ROLES = new Set(['frontend', 'backend', 'database', 'cloud', 'security', 'messagebus', 'external']);
@@ -31,23 +37,37 @@ const GROUP_LENS = {
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const freezeBytes = bytes => ({ sha256: hash(bytes), bytes: bytes.length, contentBase64: bytes.toString('base64') });
 
-function subject(context, pointer, extra = {}) {
-  const map = context.sourceMap;
+function sourceLocation(map, pointer) {
   let lookup = pointer, location;
   while (lookup && !location) {
     location = map instanceof Map ? map.get(lookup) : map?.[lookup];
     lookup = lookup.slice(0, lookup.lastIndexOf('/'));
   }
-  location ||= {};
+  return location || {};
+}
+
+function subject(context, pointer, extra = {}) {
+  if (context.frozenPanel) return { component: 'diagram', panelId: context.frozenPanel, input: context.sourcePath, path: pointer };
+  const location = sourceLocation(context.sourceMap, pointer);
   return { component: 'diagram', line: location.line || context.line || 1, path: pointer,
     ...(location.column ? { column: location.column } : {}), ...(context.sourcePath ? { input: context.sourcePath } : {}),
     ...(context.panelId ? { panelId: context.panelId } : {}), ...extra };
 }
 
+function diagramInputContext(context, origin) {
+  if (!origin) return context;
+  const assembledLine = sourceLocation(context.sourceMap, context.pointer).line;
+  const authoredLine = sourceLocation(origin.sourceMap, origin.pointer).line;
+  return { ...context, ...origin,
+    ...(origin.pointer !== context.pointer ? { assembledPointer: context.pointer } : {}),
+    sourceMap: origin.sourceMap, lineOffset: assembledLine && authoredLine ? authoredLine - assembledLine : 0 };
+}
+
 function fail(context, reason, message, example, fixes = [], cause) {
   throwDiagnosticError(message, [{ code: `explainer/${reason}`, severity: 'error', message,
     subject: subject(context, context.pointer || '/', context.subject),
-    evidence: { reason, example: example || 'Use a native diagram spec with matching diagram_type.', ...(cause ? { native: cause } : {}) },
+    evidence: { reason, example: example || 'Use a native diagram spec with matching diagram_type.',
+      ...(context.assembledPointer ? { assembledPath: context.assembledPointer } : {}), ...(cause ? { native: cause } : {}) },
     supportedFixes: fixes.length ? fixes : [`Use this form: ${example || 'native JSON'}`] }]);
 }
 
@@ -145,12 +165,18 @@ function rankedPlacements(nodes, edges, maxColumns = Infinity) {
 }
 
 /** Compile a small author shorthand into an existing native Archify model. */
-export function compileExplainerDiagram(diagramType, rows, { title, id, line = 1, quality = 'showcase', locale = 'zh-CN' } = {}) {
-  const context = { line, pointer: '/', id, diagramType, rowMap: {}, subject: { diagram: id, diagramType } };
+export function compileExplainerDiagram(diagramType, rows, {
+  title, id, line, sourcePath, pointer = '/', panelId, quality = 'showcase', locale = 'zh-CN',
+} = {}) {
+  const directiveLine = line ?? 1;
+  const relative = line === undefined && Array.isArray(rows) && !rows.some(row => Number.isInteger(row?.line));
+  const context = { line: directiveLine, pointer, sourcePath, panelId, id, diagramType,
+    shorthand: { rowMap: {}, directiveLine, relative }, subject: { diagram: id, diagramType } };
+  const { rowMap } = context.shorthand;
   if (!TYPES.has(diagramType)) fail(context, 'diagram-type', 'Unknown native diagram type.', 'sequence');
   if (!Array.isArray(rows) || !rows.length) fail(context, 'diagram-rows', 'A shorthand diagram needs at least one row.', 'Client | API | 请求记录');
   const entries = rows.map((row, index) => {
-    const ctx = { ...context, line: Number.isInteger(row?.line) ? row.line : line + index };
+    const ctx = { ...context, line: Number.isInteger(row?.line) ? row.line : directiveLine + index };
     const cells = Array.isArray(row) ? row : row?.cells;
     if (cells !== undefined) {
       if (!Array.isArray(cells) || !cells.length || cells.some(cell => typeof cell !== 'string')) fail(ctx, 'diagram-row', 'Each diagram row needs text cells.', 'Client | API | 请求记录');
@@ -199,7 +225,7 @@ export function compileExplainerDiagram(diagramType, rows, { title, id, line = 1
     for (const entry of body.filter(entry => entry.parts[0].startsWith('actor '))) {
       expect(entry, 2, 3, 'actor api | API | backend');
       const actor = { id: safeId(entry.parts[0].slice(6).trim(), entry.context), label: entry.parts[1], type: entry.parts[2] || 'backend' };
-      context.rowMap[`/participants/${spec.participants.length}`] = entry.context.line;
+      rowMap[`/participants/${spec.participants.length}`] = entry.context.line;
       spec.participants.push(actor); byId.set(actor.id, actor); aliases.set(actor.label, actor.id); aliases.set(actor.id, actor.id);
     }
     const actorId = (label, ctx) => {
@@ -216,12 +242,13 @@ export function compileExplainerDiagram(diagramType, rows, { title, id, line = 1
       expect(entry, 3, 4, 'Client | API | 请求记录 | return');
       const [fromLabel, toLabel, label, variant] = entry.parts;
       const from = actorId(fromLabel, entry.context), to = actorId(toLabel, entry.context);
-      context.rowMap[`/messages/${spec.messages.length}`] = entry.context.line;
+      rowMap[`/messages/${spec.messages.length}`] = entry.context.line;
       spec.messages.push({ id: edgeId(from, to), from, to, label, y: 160 + spec.messages.length * 48, ...(variant ? { variant } : {}) });
     }
     phases.forEach((phase, index) => {
       const last = (phases[index + 1]?.first ?? spec.messages.length) - 1;
       if (last < phase.first) fail(phase.context, 'diagram-row', 'A phase needs at least one message after it.', 'phase | TCP handshake\n| browser | server | SYN |');
+      rowMap[`/segments/${index}`] = phase.context.line;
       (spec.segments ||= []).push({ from: spec.messages[phase.first].y - 22, to: spec.messages[last].y + 16, label: phase.label });
     });
     duplicateCheck(spec.participants, context, 'actor');
@@ -238,12 +265,12 @@ export function compileExplainerDiagram(diagramType, rows, { title, id, line = 1
         lanes.set(laneId, { id: laneId, label: entry.parts[1] });
       } else if (route) {
         if (entry.parts.length > 3) fail(entry.context, 'diagram-row', 'An edge supports a label and optional native variant.', 'api > redis | 查询 | dashed');
-        context.rowMap[`/${diagramType === 'architecture' ? 'connections' : 'edges'}/${edges.length}`] = entry.context.line;
+        rowMap[`/${diagramType === 'architecture' ? 'connections' : 'edges'}/${edges.length}`] = entry.context.line;
         edges.push({ id: edgeId(route[1], route[2]), from: route[1], to: route[2], ...(entry.parts[1] ? { label: entry.parts[1] } : {}), ...(entry.parts[2] ? { variant: entry.parts[2] } : {}) });
       } else {
         if (diagramType === 'workflow') expect(entry, 2, 4, 'trace | Compare slow traces | backend | locate');
         else expect(entry, 2, 3, 'api | API | backend');
-        context.rowMap[`/${diagramType === 'architecture' ? 'components' : 'nodes'}/${nodes.length}`] = entry.context.line;
+        rowMap[`/${diagramType === 'architecture' ? 'components' : 'nodes'}/${nodes.length}`] = entry.context.line;
         const node = { id: safeId(entry.parts[0], entry.context), label: entry.parts[1], type: entry.parts[2] || 'backend' };
         // Wide enough that the label stays centred between the corner icon and the opposite edge;
         // a narrower node drops the label below the icon, out of line with its neighbours.
@@ -344,9 +371,15 @@ export function compileExplainerDiagram(diagramType, rows, { title, id, line = 1
     const placements = rankedPlacements(nodes, edges, diagramType === 'architecture' ? 12 : Infinity);
     const model = architectureLayout ? architectureModel : workflowModel;
     Object.assign(spec, model(placements.legacy));
+    const workflowLines = new Map(nodes.map((node, index) => [node.id, rowMap[`/nodes/${index}`]]));
+    const workflowRowMap = modelNodes => ({ ...rowMap,
+      ...Object.fromEntries(modelNodes.map(({ id }, index) => [`/nodes/${index}`, workflowLines.get(id)])) });
+    if (diagramType === 'workflow') Object.assign(rowMap, workflowRowMap(spec.nodes));
     if (placements.proposed) {
       try {
         const alternative = withIsolatedDiagnosticRecording(() => ({ ...spec, ...model(placements.proposed) }));
+        const alternativeRows = diagramType === 'workflow' ? workflowRowMap(alternative.nodes) : rowMap;
+        shorthandLocations.set(alternative, { ...context.shorthand, rowMap: alternativeRows, source: JSON.stringify(alternative) });
         automaticLayouts.set(spec, { source: JSON.stringify(spec), spec: alternative });
       } catch (error) {
         if (!error.archifyDiagnostics?.length || !error.archifyDiagnostics.every(entry => entry.code === 'explainer/diagram-shorthand-limit')) throw error;
@@ -355,7 +388,7 @@ export function compileExplainerDiagram(diagramType, rows, { title, id, line = 1
   } else if (diagramType === 'tree') {
     spec.nodes = entries.map((entry, index) => {
       expect(entry, 2, 3, 'api | API 服务 | root');
-      context.rowMap[`/nodes/${index}`] = entry.context.line;
+      rowMap[`/nodes/${index}`] = entry.context.line;
       const [nodeId, label, parent] = entry.parts;
       return { id: safeId(nodeId, entry.context), label, ...(parent && parent !== '-' ? { parent: safeId(parent, entry.context) } : {}) };
     });
@@ -376,7 +409,7 @@ export function compileExplainerDiagram(diagramType, rows, { title, id, line = 1
       const [eventId, at, eventTitle, authoredLane, kind] = entry.parts;
       const lane = authoredLane || 'events'; safeId(lane, entry.context);
       if (!lanes.has(lane)) lanes.set(lane, { id: lane, label: lane });
-      context.rowMap[`/events/${spec.events.length}`] = entry.context.line;
+      rowMap[`/events/${spec.events.length}`] = entry.context.line;
       spec.events.push({ id: safeId(eventId, entry.context), at, title: eventTitle, lane, ...(kind ? { kind } : {}) });
     }
     spec.lanes = [...lanes.values()]; duplicateCheck(spec.events, context, 'event');
@@ -386,6 +419,7 @@ export function compileExplainerDiagram(diagramType, rows, { title, id, line = 1
       expect(entry, 2, 2, 'entity user | 用户');
       const entityId = safeId(entry.parts[0].slice(7).trim(), entry.context);
       if (entities.has(entityId)) fail(entry.context, 'diagram-id-duplicate', 'Entity ids must be unique.', 'entity user | 用户');
+      rowMap[`/entities/${entities.size}`] = entry.context.line;
       entities.set(entityId, { id: entityId, label: entry.parts[1], row: 0, col: entities.size, attributes: [] });
     }
     for (const entry of entries.filter(entry => !entry.parts[0].startsWith('entity '))) {
@@ -394,13 +428,16 @@ export function compileExplainerDiagram(diagramType, rows, { title, id, line = 1
         expect(entry, 2, 3, 'order > user | many:one | 下单者');
         const cardinality = entry.parts[1].match(/^(one|many):(one|many)$/);
         if (!cardinality) fail(entry.context, 'diagram-cardinality', 'Relationship cardinality must be explicit.', 'order > user | many:one | 下单者');
+        rowMap[`/relationships/${spec.relationships.length}`] = entry.context.line;
         spec.relationships.push({ id: edgeId(route[1], route[2]), from: route[1], to: route[2], fromCardinality: cardinality[1], toCardinality: cardinality[2], ...(entry.parts[2] ? { label: entry.parts[2] } : {}) });
       } else {
         expect(entry, 2, 4, 'order.user_id | bigint | fk | user.id');
         const field = entry.parts[0].match(/^([a-zA-Z][a-zA-Z0-9_-]*)\.([a-zA-Z][a-zA-Z0-9_]*)$/);
         if (!field || !entities.has(field[1])) fail(entry.context, 'diagram-field', 'A field must name an explicitly declared entity.', 'entity user | 用户\nuser.id | bigint | pk');
         const roles = entry.parts[2]?.split(',').map(value => value.trim()).filter(Boolean);
-        entities.get(field[1]).attributes.push({ name: field[2], type: entry.parts[1], ...(roles?.length ? { key: roles.length === 1 ? roles[0] : roles } : {}), ...(entry.parts[3] ? { references: entry.parts[3] } : {}) });
+        const entity = entities.get(field[1]);
+        rowMap[`/entities/${entity.col}/attributes/${entity.attributes.length}`] = entry.context.line;
+        entity.attributes.push({ name: field[2], type: entry.parts[1], ...(roles?.length ? { key: roles.length === 1 ? roles[0] : roles } : {}), ...(entry.parts[3] ? { references: entry.parts[3] } : {}) });
       }
     }
     spec.layout = { mode: 'grid', gapX: 96, gapY: 64 }; spec.entities = [...entities.values()];
@@ -408,7 +445,278 @@ export function compileExplainerDiagram(diagramType, rows, { title, id, line = 1
     fail(context, 'diagram-shorthand-unsupported', `The ${diagramType} type uses native JSON instead of shorthand rows.`, `Use spec with diagram_type: ${diagramType}, or source: diagram.${diagramType}.json.`);
   }
   try { validateSchema(diagramType, spec); } catch (error) { rethrowNative(error, context, 'diagram-schema'); }
+  // Bare rows have relative line numbers until they are placed in a draft.
+  shorthandLocations.set(spec, { ...context.shorthand, source: JSON.stringify(spec) });
   return spec;
+}
+
+function shorthandFor(spec, serialized = JSON.stringify(spec)) {
+  const entry = shorthandLocations.get(spec);
+  return entry?.source === serialized ? entry : undefined;
+}
+
+function shorthandRowLine(rowMap, nativePath) {
+  let rowPath = nativePath;
+  while (rowPath && !Object.hasOwn(rowMap, rowPath)) rowPath = rowPath.slice(0, rowPath.lastIndexOf('/'));
+  return rowMap[rowPath];
+}
+
+export function shorthandLineFor(spec, nativePath) {
+  const shorthand = shorthandFor(spec);
+  if (shorthand) return shorthandRowLine(shorthand.rowMap, nativePath) ?? shorthand.directiveLine;
+}
+
+function inlineSpecPointer(blockPointer, nativePath) {
+  return `${blockPointer}/spec${nativePath && nativePath !== '/' ? nativePath : ''}`;
+}
+
+function targetsSyntheticField(pointer, original, rendered) {
+  const [, collection, field, encodedKey] = pointer.split('/');
+  if (collection !== 'meta') return false;
+  if (field === 'output' || field === 'quality_profile') {
+    return rendered !== original && rendered.meta?.[field] !== original.meta?.[field];
+  }
+  if (field === 'locale') return original.meta?.locale === undefined && rendered.meta?.locale !== undefined;
+  if (field !== 'translations') return false;
+  const authored = original.meta?.translations || {};
+  const inherited = rendered.meta?.translations || {};
+  if (encodedKey === undefined) return Object.keys(inherited).some(key => !Object.hasOwn(authored, key));
+  const key = encodedKey.replaceAll('~1', '/').replaceAll('~0', '~');
+  return Object.hasOwn(inherited, key) && !Object.hasOwn(authored, key);
+}
+
+// Consume quoted values before looking for native edit clauses so label text
+// cannot introduce another operand.
+const editTokens = /"(?:[^"\\]|\\.)*"|\x60[^\x60]*\x60|(^|, | and | or | to )((?:[Ss]et |[Rr]emove |rename |Shorten |Grow )?)(\/(?:components|connections|boundaries|nodes|edges|flows|stages|participants|messages|segments|activations|notes|states|transitions|entities|relationships|types|lanes|events|spans|phases|mainPath|layout|meta|cards)(?:\/[^\s,;)"']*)?)(?=$|[\s,;).])/gu;
+
+function rebaseEditOperands(fix, rebase, editable) {
+  const conditional = /^[Ii]f /u.test(fix);
+  const moveToCard = fix.startsWith('If readers may find the complete detail in a card below the diagram, add ');
+  const repository = fix.startsWith('add the pinned repository metadata or remove ');
+  let rewritten = '', cursor = 0;
+  for (const { 1: separator, 2: action, 3: operand, index } of fix.matchAll(editTokens)) {
+    if (!operand) continue;
+    const edit = action && (separator === '' || (separator === ', ' && conditional)
+      || (separator === ' or ' && repository) || (separator === ' and ' && cursor > 0));
+    if (!edit && !(moveToCard && separator === ' to ' && operand === '/cards')) continue;
+    const pointer = operand.replace(/\.$/u, '');
+    if (!editable(pointer)) return null;
+    const start = index + separator.length + action.length;
+    rewritten += fix.slice(cursor, start) + rebase(pointer);
+    cursor = start + pointer.length;
+  }
+  return rewritten + fix.slice(cursor);
+}
+
+const cardBackedLabelCondition = /^(If showing "(?:[^"\\]|\\.)*" on the (?:participant|state|node|component) with the full label )in a detail card( is acceptable, )/u;
+const cardBackedSublabelCondition = /^(If readers may find the full (?:participant|node|state|component) detail )in cards below the diagram, /u;
+
+// The authored diagnostic owns the actionable copy of these repairs.
+const presentationRepairConditions = {
+  'optional-node-width': /^If the authored node widths are flexible, /u,
+  'optional-node-and-canvas-width': /^If the authored node and canvas widths are flexible, /u,
+  'optional-label-segment': /^If the connection label segment is flexible, /u,
+  'optional-route-preset': /^If the authored route preset is flexible, /u,
+  'optional-viewbox-width': /^If the authored canvas width is flexible, /u,
+  'optional-column-fit': /^If the authored column fit is flexible, /u,
+  'optional-card-backed-sublabel': cardBackedSublabelCondition,
+  'optional-viewbox-height': /^If the authored canvas height is flexible, /u,
+  'optional-y-offset-removal': /^If the authored vertical offsets are flexible, /u,
+  'optional-step-edge-dedup': /^To keep each selected edge once in its original order, /u,
+  'optional-endpoint-sides': /^If the authored endpoint sides are flexible, /u,
+  'optional-viewbox-size': /^If the canvas can grow, /u,
+  'optional-position-clamp': /^If the negative positions are flexible, /u,
+  'optional-viewbox-removal': /^If the canvas dimensions can change, /u,
+  'optional-release-conflicting-label-anchors': /^if those connection label anchors are flexible, /u,
+  'optional-component-position': /^If the component positions are flexible, /u,
+  'optional-component-size': /^If the authored component sizes are flexible, /u,
+  'optional-layout-width': /^If the time axis can grow, /u,
+  'optional-hidden-legend': /^If a visible service key is optional, /u,
+  'optional-domain-grid-layout': /^If the authored domain grid placement is flexible, /u,
+  'optional-entity-width': /^If the authored entity widths are flexible, /u,
+  'optional-type-width': /^If the authored type widths are flexible, /u,
+  'optional-type-grid-cell': /^If the authored grid cell placement is flexible, /u,
+  'source-confirmed-reference': /^If (?:confirmed by the source schema|confirmed by the source model|"(?:[^"\\]|\\.)*" is the intended parent in the source hierarchy|span "(?:[^"\\]|\\.)*" is the recorded parent in the trace|event "(?:[^"\\]|\\.)*" belongs to lane "(?:[^"\\]|\\.)*" in the source timeline), /u,
+  'source-confirmed-supertype': /^If the source confirms that (?:this type implements the target interface|these same endpoints express extension), /u,
+  'source-confirmed-main-path': /^If first-visit order is the intended happy path in the source, /u,
+  'source-confirmed-duplicate-id-rename': /^If the first declaration should keep the ID and its references, /u,
+};
+
+function explainerCardCondition(text) {
+  return text
+    .replace(
+      cardBackedSublabelCondition,
+      '$1only in the Explore viewer\'s cards (omitted from the static page and print/image exports), ',
+    )
+    .replace(
+      cardBackedLabelCondition,
+      '$1only in an Explore viewer detail card (omitted from the static page and print/image exports)$2',
+    );
+}
+
+function repairInstruction(fix, { kind, changes }, rebased) {
+  // Match the entire generated operand list, including values and separators.
+  // This preserves the original condition and prose after the list.
+  const edit = ({ op, path, value }) => op === 'remove' ? `remove ${path}` : `set ${path} to ${JSON.stringify(value)}`;
+  const jointCondition = {
+    'optional-reference-bundle': /^If (?:"(?:[^"\\]|\\.)*" is the intended [^,]+ in the source|the source confirms all of these references), /u,
+    'optional-card-backed-label': cardBackedLabelCondition,
+    'optional-node-placement': /^If the authored row offsets are flexible, /u,
+    ...presentationRepairConditions,
+  }[kind];
+  const condition = jointCondition && fix.match(jointCondition)?.[0];
+  if (condition) {
+    const list = condition + jointEditList(changes);
+    if (fix.startsWith(list)) return rebased ? condition + jointEditList(rebased) + fix.slice(list.length) : null;
+  }
+  const paths = list => list.map(({ path }) => path).join(', ');
+  const formats = [
+    [/^If (?:the authored rows|the listed positions, label anchors, and loop sides) are flexible, apply these edits together: /u,
+      list => list.map(edit).join(', ')],
+    [/^if message and region y coordinates are flexible, set /u,
+      list => list.map(({ path, value }) => `${path} to ${JSON.stringify(value)}`).join(', ')],
+    [/^if (?:these endpoint sides and route presets are optional, remove |those connection label anchors are flexible, apply evidence\.verifiedRepair together \(remove )/u,
+      paths],
+  ];
+  for (const [prefix, operands] of formats) {
+    const start = fix.match(prefix)?.[0];
+    if (!start) continue;
+    const list = start + operands(changes);
+    if (fix.startsWith(list)) return rebased ? start + operands(rebased) + fix.slice(list.length) : null;
+  }
+  const longRepair = [
+    ...(condition ? [[condition, 'apply all changes in evidence.verifiedRepair together.']] : []),
+    ['if message and region y coordinates are flexible, ', 'run validate sequence <input> --json and apply all changes in evidence.verifiedRepair together'],
+    ['If the listed positions, label anchors, and loop sides are flexible, ', 'run `validate architecture <input> --quality showcase --json` and apply the edits in evidence.verifiedRepair together'],
+    ['if node columns and row offsets are flexible, ', 'apply the complete optional-node-placement changes in evidence.verifiedRepair together'],
+  ].find(([condition, instruction]) => fix.startsWith(condition + instruction));
+  if (longRepair) return rebased
+    ? longRepair[0] + 'apply all changes in evidence.verifiedRepair from this Explainer diagnostic receipt together, then rerun Explainer validation or delivery.'
+    : null;
+  return undefined;
+}
+
+export function inlineDiagramDiagnostic(entry, blockPointer, original, rendered = original) {
+  const nativePath = entry.subject?.path;
+  const rebase = pointer => inlineSpecPointer(blockPointer, pointer);
+  const repair = entry.evidence?.verifiedRepair;
+  const repairAt = entry.evidence?.verifiedRepairAt;
+  const editable = pointer => !targetsSyntheticField(pointer, original, rendered);
+  const verifiedRepairAt = typeof repairAt === 'string' && /^\/(?:[^~]|~[01])*$/u.test(repairAt) && editable(repairAt)
+    ? rebase(repairAt) : undefined;
+  let verifiedRepair;
+  if (repair?.changes?.length && repair.changes.every(change =>
+    typeof change.path === 'string' && /^\/(?:[^~]|~[01])*$/u.test(change.path) && editable(change.path))) {
+    verifiedRepair = structuredClone(repair);
+    for (const change of verifiedRepair.changes) change.path = rebase(change.path);
+  }
+  const siblingSuffix = repairAt ? `, apply the verifiedRepair bundle on ${repairAt} together.` : undefined;
+  const supportedFixes = (entry.supportedFixes || []).flatMap(fix => {
+    const list = repair?.changes?.length ? repairInstruction(fix, repair, verifiedRepair?.changes) : undefined;
+    if (list !== undefined) return list === null ? [] : [explainerCardCondition(list)];
+    if (siblingSuffix && fix.endsWith(siblingSuffix)) {
+      return verifiedRepairAt ? [explainerCardCondition(fix.slice(0, -siblingSuffix.length) + `, apply the verifiedRepair bundle on ${verifiedRepairAt} together.`)] : [];
+    }
+    const primaryListMatch = /^See the complete replacement list on (\/(?:[^~.\s]|~[01])+)\.$/u.exec(fix);
+    if (primaryListMatch) {
+      return editable(primaryListMatch[1]) ? [`See the complete replacement list on ${rebase(primaryListMatch[1])}.`] : [];
+    }
+    if (Number.isInteger(entry.evidence?.verifiedRepairIndex) && /^If /u.test(fix)) {
+      return [explainerCardCondition(fix)];
+    }
+    if (nativePath && ((entry.code === 'schema/type' && fix === `use ${JSON.stringify(entry.evidence?.type)} at ${nativePath}`)
+      || (entry.code === 'schema/false schema' && fix === `remove unsupported value at ${nativePath}`))) {
+      return editable(nativePath) ? [fix.slice(0, -nativePath.length) + rebase(nativePath)] : [];
+    }
+    const instruction = rebaseEditOperands(fix, rebase, editable);
+    return instruction === null ? [] : [explainerCardCondition(instruction)];
+  });
+  return { pointer: rebase(nativePath), verifiedRepair, verifiedRepairAt, supportedFixes };
+}
+
+function authoredDiagnostic(context, entry, reason) {
+  const blockPointer = context.pointer || '/';
+  const identity = { diagramType: context.diagramType, diagram: context.id };
+  const nativePath = entry.subject?.path || '/';
+  const evidence = { reason, example: `Use a valid native ${context.diagramType || 'diagram'} JSON specification.`, native: entry };
+  const repair = entry.evidence?.verifiedRepair;
+  const repairKind = repair?.kind;
+  const presentationCard = ['dataflow', 'architecture', 'workflow', 'sequence', 'lifecycle'].includes(entry.subject?.diagramType);
+  const presentationRepair = Object.hasOwn(presentationRepairConditions, repairKind)
+    || (presentationCard && repairKind === 'optional-card-backed-label')
+    || ((entry.evidence?.verifiedRepairAt || Number.isInteger(entry.evidence?.verifiedRepairIndex))
+      && entry.supportedFixes?.some(fix => (presentationCard && cardBackedLabelCondition.test(fix))
+        || Object.values(presentationRepairConditions).some(condition => condition.test(fix))));
+  if (presentationRepair || context.frozenPanel || context.external?.editable === false) {
+    const { verifiedRepair, verifiedRepairAt, verifiedRepairIndex, ...nativeEvidence } = entry.evidence || {};
+    evidence.native = { ...entry, evidence: nativeEvidence, supportedFixes: [] };
+  }
+  if (context.external?.editable === false) evidence.retainedSource = { path: context.external.path, editable: false };
+  let target, supportedFixes;
+  if (context.frozenPanel) {
+    target = subject(context, context.external ? `${blockPointer}/source` : inlineSpecPointer(blockPointer, nativePath));
+    evidence.frozenPanel = { artifact: context.sourcePath, panelId: context.frozenPanel };
+    supportedFixes = [`Replace panel "${context.frozenPanel}" using archify patch explainer with the corrected block, or rebuild the Explainer from an updated full draft.`];
+  } else if (context.shorthand) {
+    const { rowMap, directiveLine, relative } = context.shorthand;
+    const directive = subject({ ...context, line: directiveLine }, blockPointer, identity);
+    const rowLine = relative && context.sourceMap ? undefined : shorthandRowLine(rowMap, nativePath);
+    target = rowLine === undefined ? directive : subject({ ...context, sourceMap: undefined, line: rowLine + (context.lineOffset || 0) }, blockPointer, identity);
+    supportedFixes = [`Edit the diagram shorthand on line ${target.line}, then render again.`,
+      'Use an explicit source= or spec= native diagram to control coordinates and layout.'];
+  } else if (context.external) {
+    const sourcePointer = `${blockPointer}/source`;
+    const origin = context.blockContext || context;
+    const originPointer = `${origin.pointer}/source`;
+    const parentLine = sourceLocation(origin.sourceMap, originPointer).line || origin.line;
+    const { path, editable } = context.external;
+    evidence.origin = { ...(origin.sourcePath ? { input: origin.sourcePath } : {}), path: originPointer,
+      ...(parentLine ? { line: parentLine } : {}) };
+    if (editable) {
+      target = { ...identity, component: 'diagram', ...(context.panelId ? { panelId: context.panelId } : {}), input: path, path: nativePath };
+      if (entry.evidence?.verifiedRepair) evidence.verifiedRepair = structuredClone(entry.evidence.verifiedRepair);
+      if (entry.evidence?.verifiedRepairAt) evidence.verifiedRepairAt = entry.evidence.verifiedRepairAt;
+      if (Number.isInteger(entry.evidence?.verifiedRepairIndex)) evidence.verifiedRepairIndex = entry.evidence.verifiedRepairIndex;
+      supportedFixes = entry.supportedFixes?.map(explainerCardCondition);
+    } else {
+      target = subject(context, sourcePointer, identity);
+      supportedFixes = ['Update the diagram source in a replacement panel, or rebuild the Explainer from the corrected source file.'];
+    }
+  } else {
+    const inline = inlineDiagramDiagnostic(entry, blockPointer, context.original || {}, context.rendered);
+    target = subject(context, inline.pointer, identity);
+    if (inline.verifiedRepair) evidence.verifiedRepair = inline.verifiedRepair;
+    if (inline.verifiedRepairAt) evidence.verifiedRepairAt = inline.verifiedRepairAt;
+    if (Number.isInteger(entry.evidence?.verifiedRepairIndex)) evidence.verifiedRepairIndex = entry.evidence.verifiedRepairIndex;
+    supportedFixes = inline.supportedFixes;
+  }
+  if (repairKind === 'source-confirmed-duplicate-id-rename'
+    && repair.changes.some(({ value }) => context.referencedTargetIds?.().has(value))) {
+    delete evidence.verifiedRepair;
+    supportedFixes = supportedFixes?.filter(fix => !presentationRepairConditions[repairKind].test(fix));
+  }
+  const assembledPointer = context.blockContext?.assembledPointer || context.assembledPointer;
+  if (assembledPointer) evidence.assembledPath = assembledPointer + (evidence.origin ? '/source' : target.path.slice(blockPointer.length));
+  return { code: `explainer/${reason}`, severity: entry.severity || 'error', message: entry.message,
+    subject: target, evidence, supportedFixes: supportedFixes?.length ? supportedFixes : ['Repair the native diagnostic and render again.'] };
+}
+
+function retainedDiagramTextDiagnostics(block, spec, context) {
+  const { diagramType, id } = block;
+  return malformedTextDiagnostics(spec, 'source/malformed-text', path => ({ diagramType, path }))
+    .map(entry => authoredDiagnostic({ ...context, diagramType, id, original: spec }, entry, 'diagram-render'));
+}
+
+export function retainedDiagramShowcaseDiagnostics(block, spec, context) {
+  const textDiagnostics = retainedDiagramTextDiagnostics(block, spec, context);
+  try {
+    validateSchema(block.diagramType, spec);
+  } catch (error) {
+    const entries = error.archifyDiagnostics || error.diagnostics || [{ message: String(error.message || error) }];
+    const nativeContext = { ...context, diagramType: block.diagramType, id: block.id, original: spec };
+    return [...entries.map(entry => authoredDiagnostic(nativeContext, entry, 'diagram-schema')), ...textDiagnostics];
+  }
+  return textDiagnostics;
 }
 
 function rethrowNative(error, context, reason) {
@@ -421,15 +729,11 @@ function rethrowNative(error, context, reason) {
         ? `Text "${issue.text}" on ${issue.owner?.kind || 'element'} ${issue.owner?.id || ''} would show at ${issue.projectedFontPx.toFixed(1)}px, below ${issue.minimumProjectedFontPx}px: the diagram is ${Math.round(issue.viewBoxWidth)}px wide and shrinks to ${Math.round(issue.scale * 100)}% on the page. Make it narrower: at most four or five nodes per row, shorter node labels, or phases.`
         : issue.detail || `Native quality check ${issue.code} failed.` }));
   }
-  if (details.length) throwDiagnosticError('Native diagram validation failed.', details.map(entry => ({
-    code: `explainer/${reason}`, severity: entry.severity || 'error', message: entry.message,
-    subject: subject({ ...context, line: context.rowMap?.[entry.subject?.path?.match(/^\/[^/]+\/\d+/)?.[0]] || context.line },
-      (context.pointer && entry.subject?.path && !context.rowMap) ? `${context.pointer}/spec${entry.subject.path}` : context.pointer || '/',
-      { diagramType: context.diagramType, diagram: context.id }),
-    evidence: { reason, example: `Use a valid native ${context.diagramType || 'diagram'} JSON specification.`, native: entry },
-    supportedFixes: entry.supportedFixes?.length ? entry.supportedFixes : ['Repair the native diagnostic and render again.'],
-  })));
-  fail(context, reason, 'The native diagram toolchain could not complete this diagram.', `Use a valid native ${context.diagramType || 'diagram'} JSON specification.`, [], { message: String(error.message || error).slice(0, 1000) });
+  if (details.length) throwDiagnosticError('Native diagram validation failed.', details.map(entry => authoredDiagnostic(context, entry, reason)));
+  const message = 'The native diagram toolchain could not complete this diagram.';
+  const diagnostic = authoredDiagnostic(context, { message }, reason);
+  diagnostic.evidence.native = { message: String(error.message || error).slice(0, 1000) };
+  throwDiagnosticError(message, [diagnostic]);
 }
 
 function readSpec(baseDir, relative, context) {
@@ -538,38 +842,228 @@ function layoutCost(spec) {
 
 function retryableLayoutFailure(result) {
   const diagnostics = (result.diagnostics || result.archifyDiagnostics || []).filter(entry => entry.severity !== 'warning');
-  if (diagnostics.length) return diagnostics.every(entry => /^(?:layout|composition|clean-flow|workflow)\//u.test(entry.code));
+  if (diagnostics.length) return diagnostics.every(({ code }) =>
+    /^(?:layout|composition|clean-flow|workflow)\//u.test(code) || code === 'architecture/connection-label-overlap');
   return result.composition?.status === 'fail' && result.checks?.every(check => check.ok
     || !['file_readable', 'single_svg', 'finite_svg', 'svg_path_data'].includes(check.name));
 }
 
+// Use the same target traversal for validation and for checking repair side effects.
+export function visitExplainerDiagramTargets(document, onTarget) {
+  function visit(value, pointer, component) {
+    if (typeof value === 'string') {
+      for (const ref of parseInline(value).references) {
+        const target = ref.kind === 'node' ? { diagram: ref.diagram, node: ref.node }
+          : ref.kind === 'route' ? { diagram: ref.diagram, route: [ref.from, ref.to] } : null;
+        if (target) onTarget(target, pointer, value.slice(0, ref.offset));
+      }
+    } else if (Array.isArray(value)) {
+      value.forEach((entry, index) => visit(entry, `${pointer}/${index}`, component));
+    } else if (value && typeof value === 'object') {
+      for (const [key, entry] of Object.entries(value)) {
+        if (['spec', 'source', 'path', 'language', 'target', 'changes'].includes(key)
+          || (['diff', 'snippet'].includes(component) && key === 'text')) continue;
+        visit(entry, `${pointer}/${key}`, component);
+      }
+    }
+  }
+
+  function visitBlock(block, pointer) {
+    visit(block, pointer, block.type);
+    if (block.type === 'diagram') {
+      for (const key of ['nodeSources', 'nodeBlocks']) {
+        for (const node of Object.keys(block[key] || {})) {
+          const nodePointer = `${pointer}/${key}/${node}`;
+          onTarget({ diagram: block.id, node }, nodePointer, '', nodePointer, pointer);
+        }
+      }
+    }
+    if (block.type === 'steps') {
+      (block.items || []).forEach((item, index) => {
+        const itemPointer = `${pointer}/items/${index}`;
+        if (item.target) onTarget(item.target, `${itemPointer}/target`, '', itemPointer);
+      });
+    }
+  }
+
+  visit(document.meta?.title, '/meta/title', 'title');
+  visit(document.answer, '/answer', 'answer');
+  (document.panels || []).forEach((panel, index) => {
+    const pointer = `/panels/${index}`;
+    visit(panel.title, `${pointer}/title`, 'panel');
+    panel.blocks.forEach((block, blockIndex) => visitBlock(block, `${pointer}/blocks/${blockIndex}`));
+  });
+  (document.blocks || []).forEach((block, index) => visitBlock(block, `/blocks/${index}`));
+}
+
 /** Freeze native diagrams, validate, render, and check without a per-child browser gate. */
-export async function prepareExplainerDiagrams(document, { repoRoot, baseDir, quality = 'showcase', sourceMap, sourcePath } = {}) {
+export async function prepareExplainerDiagrams(document, {
+  repoRoot, baseDir, quality = 'showcase', sourceMap, sourcePath, blockPointers, diagramOrigins, retainedDiagramSources,
+  targetDocument = document,
+} = {}) {
   const diagrams = Object.create(null), dependencies = [], blocks = [];
   for (const [panelIndex, panel] of (document.panels || []).entries()) {
-    for (const [blockIndex, block] of (panel.blocks || []).entries()) if (block.type === 'diagram') blocks.push({ block, pointer: `/panels/${panelIndex}/blocks/${blockIndex}`, panelId: panel.id });
+    for (const [blockIndex, block] of (panel.blocks || []).entries()) if (block.type === 'diagram') blocks.push({ block, pointer: blockPointers?.get(block.id) || `/panels/${panelIndex}/blocks/${blockIndex}`, panelId: panel.id });
   }
   // Legacy flat draft shapes are accepted only as adapter inputs; canonical
   // explainer validation remains the parent pipeline's responsibility.
   for (const [blockIndex, block] of (document.blocks || []).entries()) if (block.type === 'diagram') blocks.push({ block, pointer: `/blocks/${blockIndex}` });
-  for (const entry of blocks) {
-    const { block, pointer, panelId } = entry, context = { pointer, panelId, sourceMap, sourcePath, id: block.id, diagramType: block.diagramType };
-    if (typeof block.id !== 'string' || !block.id || Object.hasOwn(diagrams, block.id)) fail(context, 'diagram-id', 'Diagram blocks need unique stable identities.', '{id:"request",type:"diagram",diagramType:"sequence",spec:{...}}');
-    if (!TYPES.has(block.diagramType)) fail(context, 'diagram-type', 'Unknown native diagram type.', 'sequence');
-    if ((block.spec !== undefined) === (block.source !== undefined)) fail(context, 'diagram-input', 'Provide exactly one inline spec or relative source.', 'source: request.sequence.json');
-    let originalBytes;
-    if (block.source !== undefined) originalBytes = readSpec(baseDir, block.source, { ...context, pointer: `${pointer}/source` });
-    else {
-      try { originalBytes = Buffer.from(JSON.stringify(block.spec)); } catch { fail(context, 'diagram-spec', 'Inline native JSON must be serializable.', 'spec: {schema_version:1,diagram_type:"tree",meta:{title:"Tree"},nodes:[...]}'); }
-      if (originalBytes.length > MAX_SPEC_BYTES) fail(context, 'diagram-source-size', 'Inline diagram JSON exceeds 4 MiB.', 'Use a smaller native JSON specification.');
+  const seenIds = new Set();
+  let targetIdsByDiagram;
+  let deferred;
+  for (let index = 0; index < blocks.length;) {
+    let first;
+    if (deferred) {
+      for (const diagnostic of deferred.diagnostics) recordDiagnostic(diagnostic);
+      first = deferred.job;
+      deferred = undefined;
+    } else {
+      first = preflight(blocks[index], seenIds);
     }
+    seenIds.add(first.id);
+    const jobs = [first];
+    let preflightFailure;
+    if (index + 1 < blocks.length && first.originalBytes.length <= MAX_FIRST_PARALLEL_SPEC_BYTES) {
+      const diagnostics = [];
+      try {
+        const second = withIsolatedDiagnosticRecording(() => preflight(blocks[index + 1], seenIds), { capture: true, diagnostics });
+        if (first.originalBytes.length + second.originalBytes.length <= MAX_PARALLEL_SPEC_BYTES) {
+          jobs.push(second);
+        } else {
+          deferred = { job: second, diagnostics };
+        }
+      } catch (error) {
+        // An earlier renderer failure takes precedence over this preflight.
+        preflightFailure = { error, diagnostics };
+      }
+    }
+    // Each job waits for its own cleanup, even if another job fails first.
+    const outcomes = await Promise.all(jobs.map(runPreparedJob));
+    for (const [offset, outcome] of outcomes.entries()) {
+      for (const diagnostic of outcome.diagnostics) recordDiagnostic(diagnostic);
+      if (!outcome.ok) {
+        const cleanupFailures = outcomes.slice(offset + 1)
+          .map((sibling, extra) => ({ sibling, job: jobs[offset + 1 + extra] }))
+          .filter(({ sibling }) => !sibling.ok && sibling.error?.code === 'ARCHIFY_TEMP_CLEANUP');
+        if (cleanupFailures.length) {
+          const retainedPaths = cleanupFailures.map(({ sibling }) => sibling.error.directory).filter(Boolean);
+          const extraDiagnostics = cleanupFailures.map(({ sibling, job }) => ({
+            code: 'ARCHIFY_TEMP_CLEANUP', severity: 'error', message: sibling.error.message,
+            subject: { diagramType: job.block.diagramType, diagram: job.id, component: 'diagram', path: job.blockContext.pointer },
+            evidence: { retainedPath: sibling.error.directory },
+            supportedFixes: ['Remove the retained temporary directory manually after inspecting filesystem permissions.'],
+          }));
+          for (const diagnostic of extraDiagnostics) recordDiagnostic(diagnostic);
+          outcome.error.message += `\n${cleanupFailures.map(({ sibling }) => sibling.error.message).join('\n')}`;
+          outcome.error.cleanupErrors = cleanupFailures.map(({ sibling }) => sibling.error);
+          outcome.error.retainedPaths = retainedPaths;
+          if (Array.isArray(outcome.error.archifyDiagnostics)) {
+            outcome.error.archifyDiagnostics.push(...extraDiagnostics);
+          }
+        }
+        throw outcome.error;
+      }
+      const job = jobs[offset];
+      if (offset > 0) seenIds.add(job.id);
+      dependencies.push(job.dependency);
+      diagrams[job.id] = outcome.diagram;
+    }
+    if (preflightFailure) {
+      for (const diagnostic of preflightFailure.diagnostics) recordDiagnostic(diagnostic);
+      throw preflightFailure.error;
+    }
+    index += jobs.length;
+  }
+  return { diagrams, dependencies };
+
+  function referencedTargetIds(block) {
+    if (!targetIdsByDiagram) {
+      targetIdsByDiagram = new Map();
+      const reserve = ({ diagram, node, route = [], edges = [] }) => {
+        if (!targetIdsByDiagram.has(diagram)) targetIdsByDiagram.set(diagram, new Set());
+        const ids = targetIdsByDiagram.get(diagram);
+        if (node !== undefined) ids.add(node);
+        for (const id of route) ids.add(id);
+        for (const id of edges) ids.add(id);
+      };
+      visitExplainerDiagramTargets(targetDocument, reserve);
+      for (const source of targetDocument.sources || []) {
+        for (const ref of parseInline(source.title).references) {
+          if (ref.kind === 'node') reserve(ref);
+          if (ref.kind === 'route') reserve({ diagram: ref.diagram, route: [ref.from, ref.to] });
+        }
+      }
+      const diagrams = [...(targetDocument.blocks || []), ...(targetDocument.panels || []).flatMap(panel => panel.blocks)]
+        .filter(candidate => candidate.type === 'diagram');
+      const externalIds = new Map();
+      for (const { id, source, changes } of diagrams) {
+        if (changes) reserve({ diagram: id, edges: changes.map(change => change.target) });
+        if (source === undefined) continue;
+        if (!externalIds.has(source)) externalIds.set(source, new Set());
+        const references = externalIds.get(source);
+        for (const value of targetIdsByDiagram.get(id) || []) references.add(value);
+      }
+      // A JSON file may back more than one diagram block in the page.
+      for (const { id, source } of diagrams) {
+        if (externalIds.has(source)) targetIdsByDiagram.set(id, externalIds.get(source));
+      }
+    }
+    return targetIdsByDiagram.get(block.id) || new Set();
+  }
+
+  function preflight(entry, seenIds) {
+    const { block, pointer, panelId } = entry;
+    const retained = retainedDiagramSources?.get(block.id);
+    const context = { pointer, panelId, sourceMap, sourcePath, id: block.id, diagramType: block.diagramType,
+      referencedTargetIds: () => referencedTargetIds(block) };
+    const blockContext = diagramInputContext(context, diagramOrigins?.get(pointer) || retained?.origin);
+    const specContext = retained?.origin && !retained.origin.frozenPanel ? diagramInputContext(context, retained.origin) : blockContext;
+    if (typeof block.id !== 'string' || !block.id || seenIds.has(block.id)) fail(blockContext, 'diagram-id', 'Diagram blocks need unique stable identities.', '{id:"request",type:"diagram",diagramType:"sequence",spec:{...}}');
+    if (!TYPES.has(block.diagramType)) fail(blockContext, 'diagram-type', 'Unknown native diagram type.', 'sequence');
+    if ((block.spec !== undefined) === (block.source !== undefined)) fail(blockContext, 'diagram-input', 'Provide exactly one inline spec or relative source.', 'source: request.sequence.json');
+    const sourceContext = { ...blockContext, pointer: `${blockContext.pointer}/source`,
+      ...(blockContext.assembledPointer ? { assembledPointer: `${blockContext.assembledPointer}/source` } : {}) };
+    const inputContext = block.source !== undefined ? sourceContext : blockContext;
+    let originalBytes;
+    if (block.source !== undefined) originalBytes = readSpec(baseDir, block.source, sourceContext);
+    else {
+      try { originalBytes = Buffer.from(JSON.stringify(block.spec)); } catch { fail(blockContext, 'diagram-spec', 'Inline native JSON must be serializable.', 'spec: {schema_version:1,diagram_type:"tree",meta:{title:"Tree"},nodes:[...]}'); }
+      if (originalBytes.length > MAX_SPEC_BYTES) fail(blockContext, 'diagram-source-size', 'Inline diagram JSON exceeds 4 MiB.', 'Use a smaller native JSON specification.');
+    }
+    const originalText = originalBytes.toString('utf8');
     let original;
-    try { original = JSON.parse(originalBytes.toString('utf8')); } catch { fail(context, 'diagram-json', 'Diagram source is not valid JSON.', '{"schema_version":1,"diagram_type":"sequence","meta":{"title":"Request"},"participants":[],"messages":[]}'); }
-    if (!original || typeof original !== 'object' || Array.isArray(original) || original.diagram_type !== block.diagramType) fail(context, 'diagram-type-mismatch', 'Native specification diagram_type must match its explainer block.', `diagram_type: ${block.diagramType}`);
-    dependencies.push({ kind: 'diagram-spec', id: block.id, ...(block.source ? { path: path.resolve(baseDir, block.source), relativePath: block.source } : { inline: true }), ...freezeBytes(originalBytes) });
+    try { original = JSON.parse(originalText); } catch { fail(inputContext, 'diagram-json', 'Diagram source is not valid JSON.', '{"schema_version":1,"diagram_type":"sequence","meta":{"title":"Request"},"participants":[],"messages":[]}'); }
+    if (!original || typeof original !== 'object' || Array.isArray(original) || original.diagram_type !== block.diagramType) fail(inputContext, 'diagram-type-mismatch', 'Native specification diagram_type must match its explainer block.', `diagram_type: ${block.diagramType}`);
+    const externalPath = block.source ? path.resolve(baseDir, block.source) : undefined;
+    const external = externalPath ? { path: externalPath, editable: true } : retained;
+    const inline = !external;
+    const shorthand = shorthandFor(block.spec, originalText);
+    if (inline || quality === 'showcase') {
+      // Report authored schema errors before render-time metadata overrides.
+      try { validateSchema(block.diagramType, original); } catch (error) {
+        rethrowNative(error, { ...specContext, blockContext, original, external, shorthand }, 'diagram-schema');
+      }
+    }
+    const dependency = { kind: 'diagram-spec', id: block.id, ...(externalPath ? { path: externalPath, relativePath: block.source } : { inline: true }), ...freezeBytes(originalBytes) };
     const automatic = automaticLayouts.get(block.spec);
-    const candidates = automatic?.source === originalBytes.toString('utf8')
+    const candidates = automatic?.source === originalText
       ? [original, automatic.spec].sort((left, right) => layoutCost(left) - layoutCost(right)) : [original];
+    return { id: block.id, block, original, originalBytes, dependency, candidates, blockContext, specContext, external, inline, shorthand };
+  }
+
+  async function runPreparedJob(job) {
+    const diagnostics = [];
+    try {
+      const diagram = await withIsolatedDiagnosticRecording(() => renderPreparedJob(job), { capture: true, diagnostics });
+      return { ok: true, diagram, diagnostics };
+    } catch (error) {
+      return { ok: false, error, diagnostics };
+    }
+  }
+
+  async function renderPreparedJob({
+    block, original, originalBytes, candidates, blockContext, specContext, external, inline, shorthand,
+  }) {
     const temporary = createOwnedTempDirectory('archify-explainer-diagram-');
     try {
       const failures = [];
@@ -584,16 +1078,18 @@ export async function prepareExplainerDiagrams(document, { repoRoot, baseDir, qu
         const hasTranslations = Object.keys(translations).length > 0;
         const customKinds = Object.keys(translations).some(key => key.startsWith('viewer.kind.'));
         const pageDefaultLocale = document.diagram_type === 'explainer' ? 'zh-CN' : 'en';
-        const effectiveLocale = candidate.meta?.locale ?? document.meta?.locale ?? (block.spec !== undefined && hasTranslations ? pageDefaultLocale : undefined);
-        const inheritedLocale = block.spec !== undefined && candidate.meta?.locale === undefined && effectiveLocale !== undefined
+        const effectiveLocale = candidate.meta?.locale ?? document.meta?.locale ?? (inline && hasTranslations ? pageDefaultLocale : undefined);
+        const inheritedLocale = inline && candidate.meta?.locale === undefined && effectiveLocale !== undefined
           ? { locale: effectiveLocale } : {};
         const lensKey = effectiveLocale ? Object.keys(GROUP_LENS).find(key => key.toLowerCase() === effectiveLocale.toLowerCase()) : undefined;
-        const lensDefaults = block.spec !== undefined && customKinds
+        const lensDefaults = inline && customKinds
           ? GROUP_LENS[lensKey] || (effectiveLocale?.toLowerCase().startsWith('zh') ? GROUP_LENS['zh-CN'] : GROUP_LENS.en)
           : null;
         const mergedTranslations = lensDefaults ? { ...lensDefaults, ...translations } : candidate.meta?.translations;
         const spec = { ...candidate, meta: { ...candidate.meta, ...inheritedLocale, ...(mergedTranslations ? { translations: mergedTranslations } : {}), output: 'diagram.html', quality_profile: quality } };
-        try { validateSchema(block.diagramType, spec); } catch (error) { rethrowNative(error, context, 'diagram-schema'); }
+        const nativeContext = { ...specContext, blockContext, original, rendered: spec, external,
+          shorthand: candidate === original ? shorthand : shorthandFor(candidate) };
+        try { validateSchema(block.diagramType, spec); } catch (error) { rethrowNative(error, nativeContext, 'diagram-schema'); }
         fs.writeFileSync(input, JSON.stringify(spec), { flag: 'wx' });
         let stage = 'diagram-render';
         try {
@@ -601,34 +1097,30 @@ export async function prepareExplainerDiagrams(document, { repoRoot, baseDir, qu
           stage = 'diagram-check';
           const checked = await nativeProcess(path.join(skillRoot, 'scripts/check-render-output.mjs'), [output], { repoRoot, quality, cwd: directory });
           let check;
-          try { check = JSON.parse(checked.stdout); } catch { fail(context, 'diagram-check-receipt', 'Native checker returned no structured receipt.', 'Rerun the native diagram check.'); }
+          try { check = JSON.parse(checked.stdout); } catch { fail(blockContext, 'diagram-check-receipt', 'Native checker returned no structured receipt.', 'Rerun the native diagram check.'); }
           if (check.ok === false) throw Object.assign(new Error('Native diagram check failed.'), { nativeResult: check });
           const bytes = fs.readFileSync(output);
-          if (bytes.length > MAX_DIAGRAM_BYTES) fail(context, 'diagram-artifact-size', 'The native diagram artifact exceeds 32 MiB.', 'Use a smaller native diagram.');
+          if (bytes.length > MAX_DIAGRAM_BYTES) fail(blockContext, 'diagram-artifact-size', 'The native diagram artifact exceeds 32 MiB.', 'Use a smaller native diagram.');
           const html = bytes.toString('utf8'), svgMatch = html.match(/<svg\b[^>]*\bdata-quality-profile="[^"]*"[^>]*>[\s\S]*?<\/svg>/);
-          if (!svgMatch) fail(context, 'diagram-svg', 'The native renderer produced no primary semantic SVG.', 'Use a supported native diagram renderer.');
+          if (!svgMatch) fail(blockContext, 'diagram-svg', 'The native renderer produced no primary semantic SVG.', 'Use a supported native diagram renderer.');
           const canonicalSvg = svgMatch[0], semantic = semanticOf(canonicalSvg);
-          const svg = changesPreview(canonicalSvg, block.changes, semantic, context);
+          const svg = changesPreview(canonicalSvg, block.changes, semantic, blockContext);
           // Preview styles are derived from html at render time; storing them again would double the page.
-          diagrams[block.id] = { diagramType: block.diagramType, spec: original, html, svg, sha256: hash(bytes), bytes: bytes.length,
+          return { diagramType: block.diagramType, spec: original, html, svg, sha256: hash(bytes), bytes: bytes.length,
             ...(spec.lanes ? { previewLanes: spec.lanes } : {}),
             specification: freezeBytes(originalBytes), checks: { validate: { ok: true }, render: { ok: true }, check }, semantic,
             ...(block.changes ? { changes: block.changes.map(change => ({ ...change })) } : {}) };
-          break;
         } catch (error) {
           if (!Object.hasOwn(error, 'nativeResult')) throw error;
           const result = error.nativeResult || error;
-          if (!retryableLayoutFailure(result)) rethrowNative(result, context, stage);
-          failures.push({ candidate, result, stage });
+          if (!retryableLayoutFailure(result)) rethrowNative(result, nativeContext, stage);
+          failures.push({ candidate, result, stage, nativeContext });
         }
       }
-      if (!diagrams[block.id]) {
-        const failure = failures.find(entry => entry.candidate === original) || failures.at(-1);
-        rethrowNative(failure.result, context, failure.stage);
-      }
+      const failure = failures.find(entry => entry.candidate === original) || failures.at(-1);
+      rethrowNative(failure.result, failure.nativeContext, failure.stage);
     } finally { await temporary.cleanup(); }
   }
-  return { diagrams, dependencies };
 }
 
 /** Resolve a reference against the actual native SVG graph, including real routes. */

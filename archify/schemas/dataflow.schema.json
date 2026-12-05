@@ -127,8 +127,7 @@
           "id",
           "type",
           "label",
-          "stage",
-          "row"
+          "stage"
         ],
         "properties": {
           "change": { "$ref": "common.schema.json#/$defs/changeStatus" },
