@@ -2,7 +2,7 @@
 
 > Turn any idea, everyday plan, concept, workflow, Mermaid draft, or codebase into a polished interactive HTML diagram (ten diagram types: architecture, workflow, sequence, dataflow, lifecycle, ERD, class, tree, timeline, waterfall) or a 4-style one-page explainer, plus built-in Architecture Diagnosis for codebases and 1080p Story video export — zero diagram syntax, layout-checked, offline HTML. Free and open source (Apache-2.0).
 
-Version: 3.3.3-dev.1
+Version: 3.3.5-dev.1
 Repository: https://github.com/tt-a1i/archify
 Website: https://archify.si
 
@@ -46,6 +46,6 @@ If you were only asked to install Archify, stop here and do not fetch the refere
 ## Documentation and verified examples
 
 - [Full reference](https://archify.si/llms-full.txt): Complete product facts, universal life & engineering scope, 10 diagram types, 4-style explainers, and FAQ.
-- [Comparison & guides](https://archify.si/compare) · [Scenario guide](https://archify.si/guide) · [Proof gallery](https://archify.si/gallery) · [Agent guide](https://archify.si/agent-diagrams)
+- [Comparison & guides](https://archify.si/compare) · [Scenario guide](https://archify.si/guide) · [Proof gallery](https://archify.si/gallery) · [Agent guide](https://archify.si/agent-diagrams) · [中文对比：draw.io / ProcessOn](https://archify.si/zh/compare)
 - [Life & community](https://archify.si/cases/explainer/first-rental) · [Leave workflow](https://archify.si/cases/life/leave-plan.workflow) · [Shanghai CityWalk](https://archify.si/cases/community/shanghai-citywalk)
 - [Technical cases](https://archify.si/cases/explainer/p99-tail-latency) · [MCO runtime case](https://archify.si/cases/mco-runtime)

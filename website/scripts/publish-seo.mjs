@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { canonicalOrigin, canonicalUrl, canonicalPath, sitePages } from '../src/data/site-urls.mjs';
 import { CASES } from '../src/data/gallery-presentation.mjs';
 import { PUBLISHED_CASES } from '../src/data/published-cases.mjs';
+import { contributorRoutes, validateContributors } from '../src/data/contributor-card.mjs';
 
 export const CANONICAL_ORIGIN = canonicalOrigin;
 export const SEO_BLOCK_START = '<!-- archify:published-artifact-metadata:start -->';
@@ -19,16 +20,15 @@ export function stripPublishedArtifactMetadata(html) {
 }
 
 export function artifactMetadata(entry, presentation) {
-  return publicationMetadata(entry, { title: presentation.titleEn, description: presentation.descriptionEn, language: 'en' });
+  return publicationMetadata(entry, { title: presentation.titleEn, description: presentation.descriptionEn, lang: 'en' });
 }
 
-function publicationMetadata(entry, { title, description, language, twitter = false, documentDescription = false }) {
+function publicationMetadata(entry, { title, description, lang, twitter = false, documentDescription = false }) {
   const url = `${CANONICAL_ORIGIN}/${entry.artifact.replace(/\.html$/, '')}`;
-  const source = `${CANONICAL_ORIGIN}/${entry.input}`;
   const data = {
     '@context': 'https://schema.org', '@type': 'CreativeWork',
     name: title, description,
-    url, isBasedOn: source, inLanguage: language,
+    url, ...(entry.input === null ? {} : { isBasedOn: `${CANONICAL_ORIGIN}/${entry.input}` }), inLanguage: lang,
   };
   const twitterMetadata = twitter ? `<meta name="twitter:card" content="summary">\n<meta name="twitter:title" content="${escape(title)}">\n<meta name="twitter:description" content="${escape(description)}">\n` : '';
   // Some artifacts, such as Explainers, already ship a document <meta name="description">.
@@ -58,8 +58,13 @@ export function selectedArtifacts(root) {
   });
 }
 
+export function contributorPaths() {
+  return contributorRoutes(validateContributors(JSON.parse(fs.readFileSync(new URL('../src/data/contributors.json', import.meta.url), 'utf8'))));
+}
+
 export function publishSeo(root, target) {
-  const paths = sitePages.flatMap(page => ['en', 'zh'].map(lang => canonicalPath(page, lang).slice(1)));
+  const contributors = contributorPaths();
+  const paths = [...sitePages.flatMap(page => ['en', 'zh'].map(lang => canonicalPath(page, lang).slice(1))), ...contributors.map(route => route.slice(1))];
   for (const route of paths) {
     const file = route === '' || route.endsWith('/') ? `${route}index.html` : `${route}.html`;
     assert.ok(fs.existsSync(path.join(root, file)), `Missing indexable page: ${file}`);
@@ -68,7 +73,8 @@ export function publishSeo(root, target) {
   // Check the explicit case inventory before writing any publication metadata.
   // These are existing authored examples, not new generation or proof receipts.
   for (const entry of PUBLISHED_CASES) {
-    for (const file of [entry.artifact, entry.input]) {
+    const files = entry.input === null ? [entry.artifact] : [entry.artifact, entry.input];
+    for (const file of files) {
       assert.ok(fs.existsSync(path.join(root, file)), `Missing published case: ${file}`);
     }
     const original = stripPublishedArtifactMetadata(fs.readFileSync(path.join(root, entry.artifact), 'utf8'));
@@ -92,6 +98,7 @@ export function publishSeo(root, target) {
     ...sitePages.flatMap(page => ['en', 'zh'].map(lang => canonicalUrl(page, lang))),
     ...selected.map(({ entry }) => `${CANONICAL_ORIGIN}/${entry.artifact.replace(/\.html$/, '')}`),
     ...PUBLISHED_CASES.map(entry => `${CANONICAL_ORIGIN}/${entry.artifact.replace(/\.html$/, '')}`),
+    ...contributors.map(route => `${CANONICAL_ORIGIN}${route}`),
   ];
   fs.writeFileSync(path.join(root, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map(url => `  <url><loc>${escape(url)}</loc></url>`).join('\n')}\n</urlset>\n`);
   // Disallow synthetic RFC 6901 JSON Pointer prefixes (including bare /answer

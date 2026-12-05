@@ -21,6 +21,10 @@ for (const lang of ['en', 'zh']) {
     const file = `${prefix}compare.html`;
     const documentUrl = new URL(`${prefix}compare${extension}`, origin);
     const all = nodes(parse(fs.readFileSync(path.join(output, file), 'utf8')));
+    const title = text(all.find(node => node.tagName === 'title'));
+    for (const term of lang === 'en' ? ['Mermaid'] : ['draw.io', 'ProcessOn', 'Mermaid']) {
+      assert.ok(title.includes(term), `${lang}: compare title includes ${term}`);
+    }
     const base = new URL(attr(all.find(node => node.tagName === 'base'), 'href'), documentUrl);
     const article = all.find(node => node.tagName === 'article');
     assert.ok(article, file);
@@ -57,8 +61,11 @@ for (const lang of ['en', 'zh']) {
       assert.equal(text(next), text(link), `${id}: TOC label matches the section`);
     }
 
-    const links = nodes(article).filter(node => node.tagName === 'a')
-      .map(node => new URL(attr(node, 'href'), base));
+    const articleLinks = nodes(article).filter(node => node.tagName === 'a');
+    for (const skill of ['Diagram Design', 'drawio-skill', 'Fireworks Tech Graph']) {
+      assert.ok(articleLinks.some(link => text(link).trim() === skill), `${lang}: linked agent skill ${skill}`);
+    }
+    const links = articleLinks.map(node => new URL(attr(node, 'href'), base));
     const required = [`agent-diagrams${extension}#mermaid-input`, `start${extension}?type=workflow&input=description`, `cases/mco-runtime${extension}`, 'cases/mco-runtime.architecture.html', 'cases/explainer/p99-tail-latency.html', 'cases/explainer/tls-first-visit.html', 'cases/explainer/first-rental.html', 'cases/life/leave-plan.workflow.html', 'cases/community/shanghai-citywalk.html'];
     for (const target of required) {
       const url = new URL(target, base);

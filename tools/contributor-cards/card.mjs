@@ -20,10 +20,12 @@ function displayTitle(title) {
   if (!normalized) throw new Error('PR title has no displayable text.');
   return normalized;
 }
-export function recordFromPull(pull, repository) {
+export function recordFromPull(pull, repository, defaultBranch = 'main') {
   validRepository(repository);
   const number = prNumber(pull.number);
   if (pull.base?.repo?.full_name?.toLowerCase() !== repository.toLowerCase()) throw new Error('PR belongs to a different repository.');
+  const allowedBases = new Set([defaultBranch, 'dev']);
+  if (!allowedBases.has(pull.base.ref)) throw new Error('Only PRs merged into the default branch or dev receive cards.');
   if (pull.merged !== true || !pull.merged_at || !Number.isFinite(Date.parse(pull.merged_at))) throw new Error('Only merged pull requests receive contribution cards.');
   if (!/^[a-f0-9]{40}$/.test(pull.merge_commit_sha || '')) throw new Error('Missing merge commit.');
   if (pull.user?.type !== 'User' || !/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/.test(pull.user.login || '')) throw new Error('A human GitHub author is required.');

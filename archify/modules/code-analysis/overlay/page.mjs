@@ -10,7 +10,7 @@ import { schemaErrors } from '../schemas/index.mjs';
 import { buildGraph, evaluateGraph, extractFacts, loadBaseline, loadPrevious, readJsonInput, reviewSummary, stableJson, validateFacts } from '../lib/analysis.mjs';
 import { reviewAnalysis, savedReviewFor } from '../lib/review.mjs';
 import { assertFactsMatch, documentDigest, factsSnapshotId } from '../lib/snapshot.mjs';
-import { verificationContext } from '../lib/verification-context.mjs';
+import { matchingPreviousPullRequest, retainVerificationBaselines, sameVerificationRepository, verificationContexts } from '../lib/verification-history.mjs';
 import { buildOverlay } from './inject.mjs';
 import { driftResolutionInputs } from '../lib/architecture-drift.mjs';
 import { buildPullRequestView } from './pull-request.mjs';
@@ -42,8 +42,12 @@ export function renderAnalysisSnapshot({ dir, html, root, review }) {
   const context = read('view-context.json');
   assertViewContextMatches(context, graph, findings);
   const currentReview = savedReviewFor(review, findings);
-  const previous = loadPrevious(path.join(dir, '..', 'analysis.previous', 'findings.json'));
-  const run = { ...context.run, rules: findings.rules, duplicates: findings.analysis?.duplicates || null, external: findings.analysis?.external || [], review: currentReview, verification: verificationContext(previous, findings, currentReview) };
+  const { pullRequest } = context.run;
+  const previousDir = path.join(dir, '..', 'analysis.previous');
+  const previous = pullRequest ? loadPrevious(path.join(dir, 'base', 'findings.json'))
+    : sameVerificationRepository(dir, previousDir) ? loadPrevious(path.join(previousDir, 'findings.json')) : null;
+  const history = pullRequest ? [matchingPreviousPullRequest(previousDir, findings, pullRequest)] : undefined;
+  const run = { ...context.run, rules: findings.rules, duplicates: findings.analysis?.duplicates || null, external: findings.analysis?.external || [], review: currentReview, verification: verificationContexts(dir, previous, findings, facts, history) };
   return overlayHtml({ html: html ? fs.readFileSync(html, 'utf8') : null, ir: context.ir, graph, facts, findings: findings.diagnostics, findingsDocument: findings, map: context.map, sourceRoot: root, run });
 }
 
@@ -64,7 +68,7 @@ export function writeAnalysisView(dir, overlay, review) {
 // `html` is the page Archify delivered for `ir`; it is read, never modified.
 // `baseline` (file) marks accepted findings; `previous` (a findings.json from
 // an earlier run) adds a comparison. Both are recorded in review.json.
-export function analyzeRepository({ root, ir = null, html = null, out, locale = null, language = null, config = null, map = null, irSnapshot = null, baseline = null, previous = null, resume = null, openAnalysis = false, source = null, pullRequest = null, captureDriftInputs = false }, { createOutput = true } = {}) {
+export function analyzeRepository({ root, ir = null, html = null, out, locale = null, language = null, config = null, map = null, irSnapshot = null, baseline = null, previous = null, previousHeadDir = null, resume = null, openAnalysis = false, source = null, pullRequest = null, captureDriftInputs = false, retainBaselines = false }, { createOutput = true } = {}) {
   const absRoot = path.resolve(root);
   const irPath = ir ? path.resolve(ir) : null;
   const htmlPath = html ? path.resolve(html) : null;
@@ -92,6 +96,8 @@ export function analyzeRepository({ root, ir = null, html = null, out, locale = 
   fs.writeFileSync(path.join(dir, 'findings.json'), stableJson(findings));
   const prior = loadPrevious(previous);
   const review = reviewAnalysis(findings, facts, { baseline: loadBaseline(baseline), previous: prior });
+  const previousDir = previous ? path.dirname(previous) : null;
+  const history = retainBaselines ? retainVerificationBaselines(dir, previousDir, prior, findings, absRoot) : [];
   const irDoc = irSnapshot ?? (irPath ? readJsonInput(irPath, 'analysis --ir') : null);
   const mapDoc = map ? readJsonInput(map, 'analysis --map') : null;
   if (captureDriftInputs && resolutionInputs) fs.writeFileSync(path.join(dir, 'resolution-inputs.json'), stableJson([...resolutionInputs]));
@@ -99,7 +105,9 @@ export function analyzeRepository({ root, ir = null, html = null, out, locale = 
     ir: irDoc, map: mapDoc, resolutionInputs, locale, base: path.join(dir, 'base') });
   const context = { schema_version: 1, mode: irPath ? 'diagram' : 'standalone', ir: irDoc, map: mapDoc, inputs: { graphSha256: documentDigest(graph), findingsSha256: review.findingsSha256 }, run: { ...(pullRequest ? { pullRequest } : {}), locale: locale || irDoc?.meta?.locale || 'en', openAnalysis: !irPath || openAnalysis, ...(resume ? { resume } : {}), suppressed: cfg.ignore || [], exclude: cfg.exclude || [], otherLanguages, boundaries: cfg.boundaries || null } };
   fs.writeFileSync(path.join(dir, 'view-context.json'), stableJson(context));
-  const run = { ...context.run, rules: findings.rules, duplicates: findings.analysis?.duplicates || null, external: findings.analysis?.external || [], review, verification: verificationContext(prior, findings, review) };
+  const previousHead = pullRequest && previousHeadDir && matchingPreviousPullRequest(previousHeadDir, findings, pullRequest);
+  const verificationPrior = prior && (pullRequest || !retainBaselines || sameVerificationRepository(dir, previousDir)) ? prior : null;
+  const run = { ...context.run, rules: findings.rules, duplicates: findings.analysis?.duplicates || null, external: findings.analysis?.external || [], review, verification: verificationContexts(dir, verificationPrior, findings, facts, pullRequest ? [previousHead] : history) };
   const overlay = overlayHtml({ html: htmlPath ? fs.readFileSync(htmlPath, 'utf8') : null, ir: irDoc, graph, facts, findings: findings.diagnostics, findingsDocument: findings, map: mapDoc, sourceRoot: absRoot, run });
   const outHtml = path.join(dir, 'repo.analysis.html');
   writeAnalysisView(dir, overlay, review);

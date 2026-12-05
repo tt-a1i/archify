@@ -92,6 +92,9 @@ test('verify-change rejects foreign, edited and malformed raw facts', () => with
   fs.writeFileSync(source, simple);
   const after = path.join(dir, 'analysis');
   capture(root, after);
+  // These direct check captures stand in for a pair from the same owned session.
+  const owner = { identity: 'a'.repeat(64) };
+  for (const captureDir of [before, after]) write(path.join(captureDir, 'verification-owner.json'), owner);
   const verify = () => command('verify-change', after, '--task', task);
   const matched = success(verify());
   assert.equal(matched.analysis.selected[0].outcome, 'not-detected');

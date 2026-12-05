@@ -28,10 +28,10 @@ Archify 支持十种原生图型。Agent 先按问题选型，再编写对应的
 - **dataflow（数据流）**：数据源、转换、存储与去向。
 - **lifecycle（生命周期）**：状态、迁移与守卫条件。
 - **erd（实体关系图）**：实体、键与关系基数。
-- **class（类图）**：类型、字段、方法，以及继承与组合。
-- **tree（树图）**：文件、组织或决策层级。
-- **timeline（时间线）**：带日期或顺序的事件及其关系。
-- **waterfall（瀑布图）**：一次请求或 Agent 运行中各段的耗时、重叠和嵌套。
+- **class（类图）**：类型、字段、方法，以及继承与组合，见[支付模块类图](https://archify.si/gallery/artifacts/payments.class)。
+- **tree（树图）**：文件、组织或决策层级，见[支付平台能力树图](https://archify.si/gallery/artifacts/payment-platform.tree)。
+- **timeline（时间线）**：带日期或顺序的事件及其关系，见[支付故障时间线](https://archify.si/gallery/artifacts/payment-incident.timeline)。
+- **waterfall（瀑布图）**：一次请求或 Agent 运行中各段的耗时、重叠和嵌套，见[结账请求瀑布图](https://archify.si/gallery/artifacts/checkout-request.waterfall)。
 
 新建架构图时，Skill 使用 `layout.mode: "auto"` 根据组件关系自动摆放组件，并保留你指定的位置和连线路径。此设置仅适用于架构图。
 
@@ -176,7 +176,9 @@ Codex CLI 的全局 Skill 目录是 `~/.agents/skills/`，项目目录是 `.agen
 - [首次 TLS 访问发生了什么](cases/explainer/tls-first-visit.html)按面板走完一次协议流程。
 - [P99 尾延迟为什么会飙升](cases/explainer/p99-tail-latency.html)把常见的性能问题变成结论先行的排查。
 
-一页式解答默认处于 `proactive`（主动）模式。除了你明确要求做成一页之外，复杂流程、排障诊断、方案对比、测试或评审报告、计划等内容需要用表格、步骤或多个部分讲清时，Skill 也会主动生成页面。在 Agent 的全局规则文件中，`[archify explainer: on-demand]` 设为仅按明确请求生成，`[archify explainer: always-on]` 为符合条件且有结论的回复附上一页，最多四个面板。删除规则可恢复默认模式，也可以在对话中临时指定模式。成品是单个 HTML 文件，可切换四种排版样式，在环境支持时导出 PNG、WebP 或 JPG 长图，也可打印为 PDF。
+想直接生成一页式解答，说「做成一页」就行。默认的 `offer` 模式会先在对话里给出文字答案。遇到复杂流程、排障诊断、方案对比、测试或评审报告，以及需要分步骤说明的计划时，Skill 可以提议做成一页，每次对话最多提一次。
+
+在 Agent 的全局规则文件里，`[archify explainer: on-demand]` 会关闭提示，`[archify explainer: proactive]` 会为符合条件的复杂回答自动生成页面，`[archify explainer: always-on]` 会为符合条件且有结论的回复附上一页，最多四个面板。删除规则可恢复 `offer`，也可以在当前对话中临时指定模式。成品是单个 HTML 文件，可切换四种排版样式，在环境支持时导出 PNG、WebP 或 JPG 长图，也可打印为 PDF。
 
 <span id="review-and-share" class="section-anchor" aria-hidden="true"></span>
 
@@ -217,6 +219,10 @@ Archify 支持架构图、工作流、时序图、数据流、生命周期、实
 ### 必须有代码仓库吗？
 
 不需要。足够清楚的文字描述即可作为起点。只有当图需要解释真实代码、并希望检查源码证据时，仓库才成为重要输入。
+
+### 检查仓库依赖和解释一次 PR，分别用哪个功能？
+
+用[架构诊断](#repository-evidence)对仓库运行静态 Code Analysis，检查模块依赖、循环依赖和热点。要解释一次 GitHub PR 或 GitLab MR，就用 [`archify-pr` 的变更讲解](#review-and-share)，在图上标记这次改动涉及的部分。
 
 ### 免费吗？这里说的是哪个 Archify？
 
