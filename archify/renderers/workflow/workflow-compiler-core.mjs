@@ -6269,25 +6269,37 @@ function addVerifiedPlacementRepair(result, options) {
   return result;
 }
 
-export function createWorkflowCompiler({ createDocumentI18n, useDiagnosticMessageIndex = false, svgRootAttrs: renderRootAttrs = svgRootAttrs }) {
+export function createWorkflowCompiler({
+  createDocumentI18n,
+  useDiagnosticMessageIndex = false,
+  svgRootAttrs: renderRootAttrs = svgRootAttrs,
+}) {
   return function compileWorkflow({ workflow, qualityProfile, sourceEvidence } = {}) {
     return withIsolatedDiagnosticRecording(() => {
       let documentI18n;
       const i18n = {
-        initialize() { documentI18n ??= createDocumentI18n(workflow?.meta); },
+        initialize() {
+          documentI18n ??= createDocumentI18n(workflow?.meta);
+        },
         resolveLocale: (...args) => documentI18n.resolveLocale(...args),
         translateMessage: (...args) => documentI18n.translateMessage(...args),
         get diagnostics() { return documentI18n?.diagnostics || []; },
       };
       const options = { workflow, qualityProfile, sourceEvidence, i18n, svgRootAttrs: renderRootAttrs };
-      const result = addVerifiedPlacementRepair(addVerifiedCrossingRepair(compileWorkflowWithFeedback(options), options), options);
+      const feedback = compileWorkflowWithFeedback(options);
+      const crossing = addVerifiedCrossingRepair(feedback, options);
+      const result = addVerifiedPlacementRepair(crossing, options);
       // Only the accepted result is public. Speculative candidate records are discarded.
-      const diagnostics = [...(result.diagnostics || result.receipt.diagnostics || []), ...i18n.diagnostics];
+      const diagnostics = [
+        ...(result.diagnostics || result.receipt.diagnostics || []),
+        ...i18n.diagnostics,
+      ];
       const seen = new Set();
       const acceptedDiagnostics = diagnostics.filter(entry => {
         const key = `${entry.code}\0${entry.message}\0${JSON.stringify(entry.subject)}`;
         if (seen.has(key)) return false;
-        seen.add(key); return true;
+        seen.add(key);
+        return true;
       });
       if (!result.ok) result.diagnostics = acceptedDiagnostics;
       result.receipt.diagnostics = acceptedDiagnostics;

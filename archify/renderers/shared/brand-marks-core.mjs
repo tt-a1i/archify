@@ -1,7 +1,10 @@
 import { esc, textUnits } from './utils-core.mjs';
 const RESOLVED_BY_NODE = new WeakMap();
 const RESOLVED_MARK = Symbol('archify.brandMark');
-export function registerBrandMark(node, mark) { node[RESOLVED_MARK] = mark; RESOLVED_BY_NODE.set(node, mark); }
+export function registerBrandMark(node, mark) {
+  node[RESOLVED_MARK] = mark;
+  RESOLVED_BY_NODE.set(node, mark);
+}
 
 export function brandMarkFor(node) {
   return node?.[RESOLVED_MARK] || RESOLVED_BY_NODE.get(node) || null;

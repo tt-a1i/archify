@@ -14,7 +14,10 @@ const output = path.resolve('../../out/workflow-browser');
 fs.mkdirSync(output, { recursive: true });
 const server = http.createServer((req, res) => {
   const file = path.resolve(root, `.${new URL(req.url, 'http://localhost').pathname}`);
-  if (!file.startsWith(root + path.sep) && file !== root) { res.writeHead(403).end(); return; }
+  if (!file.startsWith(root + path.sep) && file !== root) {
+    res.writeHead(403).end();
+    return;
+  }
   const actual = file === root ? path.join(root, 'index.html') : file;
   try {
     const content = fs.readFileSync(actual);
@@ -38,7 +41,10 @@ try {
   const page = await context.newPage();
   const errors = [], requests = [];
   page.on('pageerror', error => errors.push(error.message));
-  page.on('request', request => { if (!request.url().startsWith(origin) && !request.url().startsWith('blob:')) requests.push(request.url()); });
+  page.on('request', request => {
+    const url = request.url();
+    if (!url.startsWith(origin) && !url.startsWith('blob:')) requests.push(url);
+  });
   await page.addInitScript(() => {
     globalThis.cspViolations = [];
     document.addEventListener('securitypolicyviolation', event => globalThis.cspViolations.push(event.violatedDirective));
@@ -47,7 +53,12 @@ try {
   try {
     await page.waitForFunction(() => document.querySelector('#status').textContent.startsWith('Valid.'));
   } catch (error) {
-    console.error({ errors, status: await page.locator('#status').textContent(), diagnostics: await page.locator('#diagnostics').textContent(), csp: await page.evaluate(() => globalThis.cspViolations) });
+    console.error({
+      errors,
+      status: await page.locator('#status').textContent(),
+      diagnostics: await page.locator('#diagnostics').textContent(),
+      csp: await page.evaluate(() => globalThis.cspViolations),
+    });
     await page.screenshot({ path: path.join(output, 'failure.png'), fullPage: true });
     throw error;
   }
@@ -58,9 +69,16 @@ try {
   async function edit(value, ok) {
     await page.locator('#source').fill(typeof value === 'string' ? value : JSON.stringify(value));
     try {
-      await page.waitForFunction(expected => document.querySelector('#status').textContent.startsWith(expected), ok ? 'Valid.' : 'Invalid');
+      await page.waitForFunction(
+        expected => document.querySelector('#status').textContent.startsWith(expected),
+        ok ? 'Valid.' : 'Invalid',
+      );
     } catch (error) {
-      console.error({ nodes: value?.nodes?.length, status: await page.locator('#status').textContent(), diagnostics: await page.locator('#diagnostics').textContent() });
+      console.error({
+        nodes: value?.nodes?.length,
+        status: await page.locator('#status').textContent(),
+        diagnostics: await page.locator('#diagnostics').textContent(),
+      });
       throw error;
     }
     if (ok) assert.equal(await page.locator('#preview').evaluate(img => img.complete && img.naturalWidth > 0), true);
@@ -99,7 +117,11 @@ try {
     for (let i = 0; i < 5; i++) {
       workflow.meta.title = `Size ${size}, sample ${i}`;
       await edit(workflow, true);
-      samples.push(await page.locator('#status').evaluate(el => ({ compileMs: +el.dataset.compileMs, displayMs: +el.dataset.displayMs, editMs: +el.dataset.editMs })));
+      samples.push(await page.locator('#status').evaluate(el => ({
+        compileMs: +el.dataset.compileMs,
+        displayMs: +el.dataset.displayMs,
+        editMs: +el.dataset.editMs,
+      })));
     }
     timings.push({ nodes: size, edges: workflow.edges.length, lanes: workflow.lanes.length, samples });
   }

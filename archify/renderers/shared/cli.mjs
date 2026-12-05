@@ -21,6 +21,8 @@ import {
 } from './atomic-output.mjs';
 import { resolveLocale, translateMessage, registerLocale, localeDiagnostics } from './i18n.mjs';
 import { prepareDiagramBrandMarks } from './brand-marks.mjs';
+import * as diagramCore from './diagram-core.mjs';
+import { collectExplanations, validateCrossCollectionContracts, collectPayloads } from './diagram-core.mjs';
 
 const outputPathGuards = new Map();
 let renderCandidateSequence = 0;
@@ -318,13 +320,20 @@ export function publishOutputAtomically(outPath, content) {
   }
 }
 
-import * as diagramCore from './diagram-core.mjs';
 export * from './diagram-core.mjs';
 const nodeI18n = { resolveLocale, translateMessage };
 export function svgRootAttrs(meta, qualityProfile) {
-  return diagramCore.svgRootAttrs(meta, qualityProfile || process.env.ARCHIFY_QUALITY_PROFILE, nodeI18n);
+  return diagramCore.svgRootAttrs(
+    meta,
+    qualityProfile || process.env.ARCHIFY_QUALITY_PROFILE,
+    nodeI18n,
+  );
 }
-export function svgAccessibleText(meta, kind) { return diagramCore.svgAccessibleText(meta, kind, nodeI18n); }
-export function focusNodeAttrs(id, label, metadata = {}, locale) { return diagramCore.focusNodeAttrs(id, label, metadata, locale, nodeI18n); }
 
-import { collectExplanations, validateCrossCollectionContracts, collectPayloads } from './diagram-core.mjs';
+export function svgAccessibleText(meta, kind) {
+  return diagramCore.svgAccessibleText(meta, kind, nodeI18n);
+}
+
+export function focusNodeAttrs(id, label, metadata = {}, locale) {
+  return diagramCore.focusNodeAttrs(id, label, metadata, locale, nodeI18n);
+}

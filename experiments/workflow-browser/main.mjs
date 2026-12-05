@@ -38,14 +38,16 @@ function render(id, revision, editedAt = performance.now()) {
     const compilationStarted = performance.now();
     result = compileWorkflow({ workflow });
     compileMs = performance.now() - compilationStarted;
-  }
-  catch (error) {
+  } catch (error) {
     result = { ok: false, diagnostics: [{
       code: error instanceof SyntaxError ? 'json/syntax' : 'internal/unclassified', message: error.message,
     }] };
   }
   if (id !== documentId || revision !== generation) return;
-  diagnostics.textContent = JSON.stringify([...(result.diagnostics || result.receipt?.diagnostics || []), ...(result.notices || [])], null, 2);
+  diagnostics.textContent = JSON.stringify([
+    ...(result.diagnostics || result.receipt?.diagnostics || []),
+    ...(result.notices || []),
+  ], null, 2);
   if (!result.ok) {
     clearPreview();
     status.textContent = 'Invalid input. No current preview.';

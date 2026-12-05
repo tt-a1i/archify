@@ -332,5 +332,20 @@ function createDocumentI18n(meta = {}, { useRegisteredLocale = false } = {}) {
   };
 }
 
-return { SUPPORTED_LOCALES, validateTranslations, bundledLocaleFor, resolveCatalog, registerLocale, localeDiagnostics, resolveLocale, formatMessage, translateMessage, translateCount, viewerCatalog, localizeTemplate, catalogKeys, createDocumentI18n };
+return {
+  SUPPORTED_LOCALES,
+  validateTranslations,
+  bundledLocaleFor,
+  resolveCatalog,
+  registerLocale,
+  localeDiagnostics,
+  resolveLocale,
+  formatMessage,
+  translateMessage,
+  translateCount,
+  viewerCatalog,
+  localizeTemplate,
+  catalogKeys,
+  createDocumentI18n,
+};
 }

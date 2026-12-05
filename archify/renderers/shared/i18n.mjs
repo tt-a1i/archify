@@ -12,9 +12,23 @@ function readLocaleData(file) {
   }
 }
 
-
 const i18n = createI18n({ readLocaleData });
-export const { SUPPORTED_LOCALES, validateTranslations, bundledLocaleFor, resolveCatalog, registerLocale, localeDiagnostics, resolveLocale, formatMessage, translateMessage, translateCount, viewerCatalog, localizeTemplate, catalogKeys } = i18n;
+export const {
+  SUPPORTED_LOCALES,
+  validateTranslations,
+  bundledLocaleFor,
+  resolveCatalog,
+  registerLocale,
+  localeDiagnostics,
+  resolveLocale,
+  formatMessage,
+  translateMessage,
+  translateCount,
+  viewerCatalog,
+  localizeTemplate,
+  catalogKeys,
+} = i18n;
+
 export function createDocumentI18n(meta = {}) {
   return i18n.createDocumentI18n(meta, { useRegisteredLocale: true });
 }
