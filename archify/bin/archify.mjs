@@ -2819,6 +2819,7 @@ const CHECK_FIXES = {
   finite_svg: ['replace non-finite coordinates before rendering again'],
   orthogonal_arrows: ['use renderer-supported orthogonal routing controls'],
   legend_clearance: ['move the route or enlarge the viewBox so relationships do not enter the legend'],
+  dom_inspection_budget: ['reduce repeated <selectedcontent> targets or deeply populated <option> subtrees so the full DOM can be verified'],
 };
 
 const COMPOSITION_FIXES = {
@@ -2848,13 +2849,17 @@ function checkerDiagnostics(checker) {
   }
   for (const check of checker?.checks || []) {
     if (check.ok || COMPOSITION_CHECKS.has(check.name)) continue;
-    if (check.name === 'svg_path_data') {
-      const pathDiagnostics = (checker.diagnostics || []).filter(item => (
-        item?.severity === 'error'
-        && ['artifact/svg-path-malformed', 'artifact/svg-path-unsupported'].includes(item.code)
+    if (check.name === 'svg_path_data' || check.name === 'dom_inspection_budget' || check.name === 'svg_serialization_budget') {
+      const expectedCodes = check.name === 'dom_inspection_budget'
+        ? ['artifact/dom-budget']
+        : check.name === 'svg_serialization_budget'
+          ? ['artifact/svg-serialization-budget']
+          : ['artifact/svg-path-malformed', 'artifact/svg-path-unsupported'];
+      const forwarded = (checker.diagnostics || []).filter(item => (
+        item?.severity === 'error' && expectedCodes.includes(item.code)
       ));
-      if (pathDiagnostics.length) {
-        diagnostics.push(...pathDiagnostics.map(item => diagnostic(item)));
+      if (forwarded.length) {
+        diagnostics.push(...forwarded.map(item => diagnostic(item)));
         continue;
       }
     }
@@ -2945,18 +2950,22 @@ function extractCompareOptions(args) {
       json = true;
       continue;
     }
-    if (arg === '--receipt') {
-      receipt = args[index + 1];
-      if (!receipt || receipt.startsWith('--')) fail('--receipt requires a JSON output path.');
-      index += 1;
+    const inlineReceipt = arg.startsWith('--receipt=');
+    if (arg === '--receipt' || inlineReceipt) {
+      receipt = inlineReceipt ? arg.slice('--receipt='.length) : args[index + 1];
+      if (!receipt || (!inlineReceipt && receipt.startsWith('--'))) rejectCliArgument('--receipt requires a JSON output path.', {
+        code: 'cli/missing-option-value',
+        subject: { option: '--receipt' },
+        supportedFixes: ['provide a JSON output path after --receipt'],
+      });
+      if (!inlineReceipt) index += 1;
       continue;
     }
-    if (arg.startsWith('--receipt=')) {
-      receipt = arg.slice('--receipt='.length);
-      if (!receipt) fail('--receipt requires a JSON output path.');
-      continue;
-    }
-    if (arg.startsWith('--')) fail(`Unknown compare option "${arg}".`);
+    if (arg.startsWith('--')) rejectCliArgument(`Unknown compare option "${arg}".`, {
+      code: 'cli/unknown-option',
+      subject: { option: arg },
+      supportedFixes: ['remove the unknown option and retry'],
+    });
     positional.push(arg);
   }
   return { positional, receipt, json };
@@ -3774,6 +3783,23 @@ function renderValidatedArchitecture(inputPath, outputPath, quality, repoRoot, c
 }
 
 async function commandCompare(args) {
+  const qualityArgs = extractQualityArgs(args);
+  const repoArgs = extractRepoRootArgs(qualityArgs.rest);
+  const options = extractCompareOptions(repoArgs.rest);
+  const [type, baseInput, headInput, requestedOutput] = options.positional;
+  if (type && type !== 'architecture') {
+    rejectCliArgument('compare is currently supported for architecture diagrams only.', {
+      code: 'cli/unsupported-option',
+      subject: { type },
+      supportedFixes: ['use: archify compare architecture <base.json> <head.json> [output.html] [options]'],
+    });
+  }
+  if (!type || !baseInput || !headInput || options.positional.length > 4) {
+    rejectCliArgument('Use: archify compare architecture <base.json> <head.json> [output.html] [--json]', {
+      code: 'cli/usage',
+      supportedFixes: ['use: archify compare architecture <base.json> <head.json> [output.html] [options]'],
+    });
+  }
   await loadSidecarPathRuntime();
   const {
     canonicalFuturePath,
@@ -3801,11 +3827,6 @@ async function commandCompare(args) {
     sidecarNamespaceComponentKey,
   } = await import('../renderers/shared/path-semantics.mjs');
   sidecarNamespaceComponentKeyRuntime = sidecarNamespaceComponentKey;
-  const qualityArgs = extractQualityArgs(args);
-  const repoArgs = extractRepoRootArgs(qualityArgs.rest);
-  const options = extractCompareOptions(repoArgs.rest);
-  const [type, baseInput, headInput, requestedOutput] = options.positional;
-  if (type !== 'architecture' || !baseInput || !headInput || options.positional.length > 4) fail(usage());
   let deltaRuntime;
   try {
     deltaRuntime = await import(pathToFileURL(path.join(skillRoot, 'delta/architecture-delta.mjs')).href);
@@ -5832,7 +5853,7 @@ async function commandCheck(args) {
     return;
   }
   const checkMaxBuffer = artifactCheckMaxBuffer();
-  const result = runNode([path.join(skillRoot, 'scripts/check-render-output.mjs'), html], {
+  const result = runNode([path.join(skillRoot, 'scripts/check-render-output.mjs'), artifactPath], {
     stdio: 'pipe',
     maxBuffer: checkMaxBuffer,
   });
@@ -7638,7 +7659,7 @@ try {
   }
 } catch (error) {
   if (!error.archifyArgument) throw error;
-  if (['validate', 'deliver', 'finalize', 'inspect', 'patch', 'export-svg', 'pr'].includes(command) && args.includes('--json')) {
+  if (['validate', 'deliver', 'finalize', 'inspect', 'patch', 'export-svg', 'pr', 'compare'].includes(command) && args.includes('--json')) {
     reportArtifactArgumentFailure(command, error);
   } else {
     fail(error.message);

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { addVerifiedStepEdgeDeduplication, assertExplainerSourceBudget, parseValidatedExplainer, rebindPreparedBundle, replacementDiagnostic, validatePreparedTargets } from './prepare.mjs';
 import { parseExplainer } from './parse.mjs';
+import { findExplainerMarkup } from './check.mjs';
 import { resolveExplainerSources, validateRetainedExplainerCharts } from './sources.mjs';
 import { prepareExplainerDiagrams, retainedDiagramShowcaseDiagnostics } from './diagrams.mjs';
 import { computeExplainerRevision } from './revision.mjs';
@@ -14,9 +15,15 @@ function fail(reason, message, input, panelId, example) {
     subject:{input,panelId,line:1,component:'panel'},evidence:{reason,example},supportedFixes:[example]}]);
 }
 function embedded(html, id, input) {
-  const matches = [...html.matchAll(new RegExp(`<script\\b[^>]*\\bid=["']${id}["'][^>]*>([\\s\\S]*?)<\\/script>`, 'gi'))];
-  if(matches.length !== 1) fail('payload','The artifact must contain one original draft and prepared resource payload.',input,undefined,'Use an artifact produced by the formal explainer CLI.');
-  try { return JSON.parse(matches[0][1]); } catch { fail('payload','Embedded draft payload is invalid.',input,undefined,'Rebuild the artifact from its original draft.'); }
+  const view = findExplainerMarkup(html);
+  if (view?.cloneBudgetExhausted) {
+    fail('payload', 'Selected-content cloning exceeded the static DOM inspection budget (100,000 nodes or 16 MiB).', input, undefined, 'Reduce repeated <selectedcontent> targets or deeply populated <option> subtrees before patching.');
+  }
+  const matches = (view?.scripts ?? []).filter(script => script.attrs.id === id);
+  if (matches.length !== 1 || matches[0].attrs.type !== 'application/json') {
+    fail('payload', 'The artifact must contain one original draft and prepared resource payload.', input, undefined, 'Use an artifact produced by the formal explainer CLI.');
+  }
+  try { return JSON.parse(matches[0].text); } catch { fail('payload', 'Embedded draft payload is invalid.', input, undefined, 'Rebuild the artifact from its original draft.'); }
 }
 
 function matchesLiveDraft(sourcePath, sourceText) {

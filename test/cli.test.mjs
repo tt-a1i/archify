@@ -779,6 +779,20 @@ test('cli: deliver preserves the previous artifact when the final check fails', 
     fs.readdirSync(path.dirname(out)).filter((name) => name.includes('.archify-delivery-')),
     [],
   );
+
+  fs.writeFileSync(
+    templatePath,
+    template.replace('</body>', `\n<select>${'<selectedcontent></selectedcontent>'.repeat(101)}<option>${'<span>x</span>'.repeat(1000)}</option></select>\n</body>`),
+  );
+  const budgetResult = spawnSync(process.execPath, [installedCli, 'deliver', 'architecture', input, out, '--json'], {
+    cwd: installedRoot,
+    encoding: 'utf8',
+  });
+  assert.equal(budgetResult.status, 1);
+  const budgetFailure = JSON.parse(budgetResult.stdout);
+  assert.equal(budgetFailure.diagnostics[0].code, 'artifact/dom-budget');
+  assert.ok(Number.isInteger(budgetFailure.diagnostics[0].subject.line));
+  assert.ok(budgetFailure.diagnostics[0].supportedFixes.length > 0);
 });
 
 test('cli: deliver reports an output-limit failure distinctly and preserves the previous artifact', () => {
@@ -995,6 +1009,20 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
     assert.equal(receipt.contract, undefined);
   });
 }
+
+test('cli: check reads a relative artifact named -h', () => {
+  const artifact = path.join(tmp, '-h');
+  const html = '<!doctype html><html><body><svg viewBox="0 0 240 154"></svg></body></html>';
+  fs.writeFileSync(artifact, html);
+
+  const result = run(['check', '-h', '--json'], { cwd: tmp });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stderr, '');
+  const receipt = JSON.parse(result.stdout);
+  assert.equal(receipt.ok, true);
+  assert.equal(receipt.file, fs.realpathSync(artifact));
+  assert.deepEqual(receipt.artifact, { sha256: sha256(artifact), bytes: Buffer.byteLength(html) });
+});
 
 test('cli: check reports an output-limit failure with a classified receipt', () => {
   const input = path.join(skillRoot, 'examples/web-app.architecture.json');
@@ -2179,6 +2207,82 @@ test('cli: validate, deliver, and inspect keep argument failures machine-readabl
     assert.ok(failure.diagnostics[0].supportedFixes.length > 0);
     assert.equal('stack' in failure, false);
     assert.equal('stack' in failure.diagnostics[0], false);
+  }
+});
+
+test('cli: compare argument failures return a JSON receipt or a human error', () => {
+  const cases = [
+    {
+      args: ['architecture'],
+      code: 'cli/usage',
+      hint: /compare architecture/i,
+      fixHint: /compare architecture/i,
+    },
+    {
+      args: ['architecture', 'a.json', 'b.json', 'out.html', 'extra.html'],
+      code: 'cli/usage',
+      hint: /compare architecture/i,
+      fixHint: /compare architecture/i,
+    },
+    {
+      args: ['workflow', 'a.json', 'b.json'],
+      code: 'cli/unsupported-option',
+      subject: { type: 'workflow' },
+      hint: /architecture/i,
+      fixHint: /compare architecture/i,
+    },
+    ...['--receipt', '--receipt='].map(arg => ({
+      args: [arg],
+      code: 'cli/missing-option-value',
+      option: '--receipt',
+      hint: /--receipt/,
+      fixHint: /--receipt/,
+    })),
+    {
+      args: ['--bogus'],
+      code: 'cli/unknown-option',
+      option: '--bogus',
+      hint: /--bogus/,
+      fixHint: /unknown option/i,
+    },
+    {
+      args: ['--quality', 'bogus'],
+      code: 'cli/invalid-option-value',
+      option: '--quality',
+      hint: /bogus/,
+      fixHint: /standard|showcase/i,
+    },
+    {
+      args: ['--repo-root'],
+      code: 'cli/missing-option-value',
+      option: '--repo-root',
+      hint: /--repo-root/,
+      fixHint: /--repo-root|repository/i,
+    },
+  ];
+  for (const { args, code, option, subject, hint, fixHint } of cases) {
+    const result = run(['compare', ...args, '--json']);
+    assert.equal(result.status, 2, `${args.join(' ')}: ${result.stderr || result.stdout}`);
+    assert.equal(result.stderr, '');
+    const receipt = JSON.parse(result.stdout);
+    assert.equal(receipt.schemaVersion, 1);
+    assert.equal(receipt.ok, false);
+    assert.equal(receipt.command, 'compare');
+    assert.equal(receipt.stage, 'arguments');
+    assert.equal(receipt.diagnostics.length, 1);
+    const [issue] = receipt.diagnostics;
+    assert.equal(receipt.error, issue.message);
+    assert.match(issue.message, hint);
+    assert.equal(issue.code, code);
+    assert.equal(issue.severity, 'error');
+    assert.deepEqual(issue.subject, subject ? { command: 'compare', ...subject } : option ? { command: 'compare', option } : { command: 'compare' });
+    assert.ok(issue.supportedFixes.some(fix => fixHint.test(fix)), JSON.stringify(issue.supportedFixes));
+    if (option === '--quality') assert.equal(issue.evidence.value, 'bogus');
+
+    const human = run(['compare', ...args]);
+    assert.equal(human.status, 2, human.stderr);
+    assert.equal(human.stdout, '');
+    assert.match(human.stderr, hint);
   }
 });
 

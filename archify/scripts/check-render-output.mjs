@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 
 import fs from 'node:fs';
-import { isExplainerHtml, checkExplainerHtml } from '../explainer/check.mjs';
-import { analyzeSvgPath, isDiagonalSegment, isDirectStraightPath } from '../renderers/shared/svg-path-analysis.mjs';
+import { decodeHtmlAttr, decodeHtmlText, findExplainerMarkup, checkExplainerHtml, scanDomDiagramMarkup } from '../explainer/check.mjs';
+import { analyzeSvgPath, isDiagonalSegment } from '../renderers/shared/svg-path-analysis.mjs';
 import { drawnPathRectClearance, prepareCrossingPath, visibleCrossings } from '../renderers/shared/route-crossings.mjs';
 import { arrowheadMarkerDefinitions, arrowheadTriangle, markerApproach, maskCoversArrowhead } from '../renderers/shared/arrowhead.mjs';
-import { decodeNumericReferences, htmlSvgAttrEntries, isSelfClosingTag, parseAttrs, parseHtmlSvgAttrs, parseSvgLength, svgTagsWithViewports, SVG_TAG_TOKEN } from '../renderers/shared/svg-tags.mjs';
+import {
+  decodeNumericReferences, endOfTag, htmlSvgAttrEntries, isSelfClosingTag, parseAttrs, parseHtmlSvgAttrs,
+  parseSvgLength, svgTagsWithViewports, walkHtmlTags, HTML_VOID_ELEMENTS, SVG_HTML_INTEGRATION_POINTS, SVG_TAG_TOKEN,
+} from '../renderers/shared/svg-tags.mjs';
 import { textUnits } from '../renderers/shared/utils.mjs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
@@ -28,16 +31,6 @@ const DEFAULT_MAX_CROSSING_SEGMENT_PAIR_CHECKS = 3_000_000;
 
 const NON_FINITE_TOKEN = /\b(?:NaN|undefined|Infinity)\b/;
 const RELATIONSHIP_CLASSES = new Set(['a-default', 'a-emphasis', 'a-security', 'a-dashed']);
-const HTML_VOID_ELEMENTS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
-const RAW_OR_RCDATA_TAGS = new Set(['style', 'xmp', 'iframe', 'noembed', 'noframes', 'noscript', 'textarea', 'title']);
-const SVG_HTML_INTEGRATION_POINTS = new Set(['foreignobject', 'desc', 'title']);
-const MATHML_TEXT_INTEGRATION_POINTS = new Set(['mi', 'mo', 'mn', 'ms', 'mtext']);
-const FOREIGN_BREAKOUT_TAGS = new Set([
-  'b', 'big', 'blockquote', 'body', 'br', 'center', 'code', 'dd', 'div', 'dl', 'dt', 'em', 'embed',
-  'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'head', 'hr', 'i', 'img', 'li', 'listing', 'menu', 'meta',
-  'nobr', 'ol', 'p', 'pre', 'ruby', 's', 'small', 'span', 'strong', 'strike', 'sub', 'sup', 'table',
-  'tt', 'u', 'ul', 'var',
-]);
 const NUMERIC_ATTRS = new Set([
   'x', 'y', 'x1', 'y1', 'x2', 'y2', 'dx', 'dy', 'cx', 'cy', 'r', 'rx', 'ry', 'fx', 'fy',
   'fr', 'width', 'height', 'd', 'points', 'pathlength', 'transform', 'viewbox', 'offset',
@@ -69,301 +62,153 @@ function svgRootTag(block) {
   return end >= 0 ? block.slice(0, end + 1) : '';
 }
 
-// Consume a tag from `from` (just past its name scan) through its '>',
-// honoring quoted attribute values with the same value tracking the block
-// scan uses: a quote opens a quoted value only right after '=', inside a
-// name or an unquoted value it is literal text. Returns the index of the
-// '>', or -1 when the tag never terminates.
-function endOfTag(source, from) {
-  let quote = null;
-  let value = 'none'; // 'none' | 'aname' (in attribute name) | 'afterName' (whitespace after a name) | 'pending' (just after '=') | 'unquoted'
-  let k = from;
-  while (k < source.length) {
-    const ch = source[k];
-    if (quote !== null) {
-      if (ch === quote) { quote = null; value = 'none'; }
-    } else if (ch === '>') {
-      return k;
-    } else if (value === 'aname') {
-      if (ch === '=') value = 'pending';
-      else if (/[ \t\n\f\r]/.test(ch)) value = 'afterName';
-      else if (ch === '/') value = 'none';
-    } else if (value === 'afterName') {
-      // Whitespace after a name does not end the attribute: a following
-      // '=' still belongs to it (data-note = "a/>b").
-      if (ch === '=') value = 'pending';
-      else if (ch === '/') value = 'none';
-      else if (!/[ \t\n\f\r]/.test(ch)) value = 'aname';
-    } else if (value === 'pending') {
-      if (ch === '"' || ch === "'") quote = ch;
-      else if (!/[ \t\n\f\r]/.test(ch)) value = 'unquoted';
-    } else if (value === 'unquoted') {
-      if (/[ \t\n\f\r]/.test(ch)) value = 'none';
-    } else if (ch === '=') {
-      value = 'aname';
-    } else if (!/[ \t\n\f\r/]/.test(ch)) {
-      value = 'aname';
-    }
-    k += 1;
-  }
-  return -1;
-}
-
-function htmlTagNameAt(source, start, tag) {
-  const end = start + tag.length;
-  return source.slice(start, end).toLowerCase() === tag
-    && (end === source.length || /[ \t\n\f\r/>]/.test(source[end]));
-}
-
-function consumeHtmlRawText(source, from, tag) {
-  let close = from;
-  while ((close = source.indexOf('</', close)) !== -1) {
-    const nameStart = close + 2;
-    if (htmlTagNameAt(source, nameStart, tag)) {
-      const end = endOfTag(source, nameStart + tag.length);
-      return end === -1 ? source.length : end + 1;
-    }
-    close = nameStart;
-  }
-  return source.length;
-}
-
-function consumeHtmlScriptData(source, from) {
-  let state = 'data';
-  let i = from;
-  while (i < source.length) {
-    if (state === 'data') {
-      i = source.indexOf('<', i);
-      if (i === -1) break;
-      if (source.startsWith('<!--', i)) {
-        state = 'escaped';
-        // The opening dashes also count for an abrupt exit such as <!-->.
-        i += 2;
-        continue;
-      }
-    } else if (source.startsWith('-->', i)) {
-      state = 'data';
-      i += 3;
-      continue;
-    }
-    if (source.startsWith('</', i) && htmlTagNameAt(source, i + 2, 'script')) {
-      if (state !== 'double-escaped') {
-        const end = endOfTag(source, i + '</script'.length);
-        return end === -1 ? source.length : end + 1;
-      }
-      state = 'escaped';
-      i += '</script'.length;
-    } else if (state === 'escaped' && source[i] === '<' && htmlTagNameAt(source, i + 1, 'script')) {
-      state = 'double-escaped';
-      i += '<script'.length;
-    } else {
-      i += 1;
-    }
-  }
-  return source.length;
-}
-
-// Collect each top-level <svg> block. Matching lazily to the first </svg>
-// would cut a root short at a nested <svg> (for example inside foreignObject)
-// and drop the rest of the root from every check below; markup inside HTML
-// comments is not an element and must not count as a block either.
-//
-// The scan walks the source once, left to right, with the same quote- and
-// CDATA-aware token rules the other static checks use, so `<svg>` text inside
-// comments, CDATA sections, or quoted attribute values never moves the depth
-// counter. Case-insensitive like the HTML parser: <SVG> is the same element
-// as <svg>. A regex tokenizer is not used here: it retries its tag pattern
-// at every '<', so on a truncated candidate ending in unterminated quoted
-// tags each retry rescans the remaining suffix (quadratic overall), while
-// this scan consumes each position it visits once.
-function scanDiagramMarkup(source) {
+// Collect the SVGs outside templates, including the complete source of each
+// root when it contains nested SVGs or HTML integration points.
+function scanDiagramMarkup(source, { maxSvgBytes } = {}) {
   const blocks = [];
-  let readerMarkers = 0;
-  let readerContract = null;
-  const contexts = [];
-  // Index open tags so repeated unmatched end tags cannot rescan the stack.
-  const openTags = new Map();
-  const contextKey = ({ tag, ns }) => tag === 'template' && ns === 'html' ? '#template' : tag;
+  const inertSpans = [];
+  let openInertStart = -1;
+  let incompleteRoot = false;
+  let sawSelect = false;
+  let sawSelectedContent = false;
+  let headReaderMarkers = 0;
+  let headReaderContract = null;
+  let bodyReaderMarkers = 0;
+  let bodyReaderContract = null;
   let svgDepth = 0;
-  let templateDepth = 0;
   let start = -1;
-  function popThrough(index, end) {
-    while (contexts.length > index) {
-      const context = contexts.pop();
-      const key = contextKey(context);
-      const positions = openTags.get(key);
-      positions.pop();
-      if (!positions.length) openTags.delete(key);
-      if (key === '#template') templateDepth -= 1;
-      if (context.ns === 'svg' && context.tag === 'svg') svgDepth -= 1;
+  const extractSvgWithoutInert = (from, to) => {
+    if (inertSpans.length === 0 && openInertStart === -1) return source.slice(from, to);
+    let out = '';
+    let cur = from;
+    for (const [rs, re, escapeLt] of inertSpans) {
+      if (rs >= cur && re <= to) {
+        out += source.slice(cur, rs);
+        if (escapeLt) out += source.slice(rs, re).replaceAll('<', '&lt;');
+        cur = re;
+      }
     }
-    if (svgDepth !== 0 || start === -1) return false;
-    blocks.push(source.slice(start, end));
-    start = -1;
-    return true;
-  }
-
-  let i = 0;
-  while (i < source.length) {
-    const lt = source.indexOf('<', i);
-    if (lt === -1) break;
-    const current = contexts.at(-1);
-    if (source.startsWith('<!--', lt)) {
-      // HTML also ends a comment on --!> and closes <!--> / <!---> outright.
-      let end = -1;
-      if (source[lt + 4] === '>') end = lt + 5;
-      else if (source.startsWith('->', lt + 4)) end = lt + 6;
-      else {
-        // Walk each '--' once instead of probing for --!> with a fresh
-        // suffix search per comment: with no --!> anywhere, that probe
-        // rescans the remaining suffix from every comment (quadratic).
-        let p = lt + 4;
-        while ((p = source.indexOf('--', p)) !== -1) {
-          if (source[p + 2] === '>') { end = p + 3; break; }
-          if (source[p + 2] === '!' && source[p + 3] === '>') { end = p + 4; break; }
-          p += 1;
+    if (openInertStart >= cur && openInertStart <= to) {
+      out += source.slice(cur, openInertStart);
+      cur = to;
+    }
+    out += source.slice(cur, to);
+    inertSpans.length = 0;
+    openInertStart = -1;
+    return out;
+  };
+  walkHtmlTags(source, {
+    onOpen(context, parent, templateDepth, _noscriptDepth, shadowRoot) {
+      if (templateDepth > 0) return;
+      const { tag, ns, token, selfClosing, textEnd } = context;
+      if (svgDepth > 0 && textEnd !== undefined && textEnd > context.end) {
+        if (source.indexOf('<', context.end) !== -1 && source.indexOf('<', context.end) < textEnd) {
+          inertSpans.push([context.end, textEnd, true]);
         }
+        return;
       }
-      i = end === -1 ? source.length : end;
-      continue;
-    }
-    if (source.startsWith('<![CDATA[', lt)) {
-      if (current && current.ns !== 'html') {
-        const end = source.indexOf(']]>', lt + 9);
-        i = end === -1 ? source.length : end + 3;
-      } else {
-        // Outside foreign content, <![CDATA[ is a bogus comment in HTML: it
-        // ends at the first '>' and the markup after it is real.
-        const end = source.indexOf('>', lt + 9);
-        i = end === -1 ? source.length : end + 1;
+      if (svgDepth > 0 && ns === 'html' && tag === 'template' && !context.shadowTemplate) {
+        context.inertBodyStart = context.end;
+        openInertStart = context.end;
+        return;
       }
-      continue;
-    }
-    if (source.startsWith('<?', lt)) {
-      // A processing instruction is a bogus comment in HTML too: it ends
-      // at the first '>', so an <svg> inside it opens no element and the
-      // markup after that '>' stays real.
-      const end = source.indexOf('>', lt + 2);
-      i = end === -1 ? source.length : end + 1;
-      continue;
-    }
-    if (source.startsWith('<!', lt)) {
-      // Any other <!...> (a doctype, or a declaration like <!x) is a bogus
-      // comment in HTML: it ends at the first '>', so a <!-- inside it
-      // opens no comment and the markup after that '>' stays real.
-      const end = source.indexOf('>', lt + 2);
-      i = end === -1 ? source.length : end + 1;
-      continue;
-    }
-    let j = lt + 1;
-    const closing = source[j] === '/';
-    if (closing) j += 1;
-    const nameStart = j;
-    while (j < source.length && /[\w:-]/.test(source[j])) j += 1;
-    const name = source.slice(nameStart, j);
-    const after = source[j];
-    // Tag names end only at ASCII whitespace, '/' or '>' — JavaScript \s
-    // would also accept U+00A0 and friends, which HTML joins into the name.
-    if (!/^[A-Za-z]/.test(name) || (after !== undefined && !/[ \t\n\f\r/>]/.test(after))) {
-      // A rejected '<' is not always plain text. '</!' is a bogus comment in
-      // HTML that runs to its first '>', and a letter after '<' means the
-      // tag-name state swallowed the rest (e.g. <x"<svg>> is one malformed
-      // tag), so resuming at lt + 1 would expose an inner <svg> that HTML
-      // never tokenizes as an element. Anything else ('<3', '<<') is text,
-      // so resuming one byte later stays correct there.
-      if (source.startsWith('</!', lt)) {
-        const end = source.indexOf('>', lt + 3);
-        i = end === -1 ? source.length : end + 1;
-      } else if (/[A-Za-z]/.test(source[lt + 1] || '')) {
-        const gt = endOfTag(source, j);
-        i = gt === -1 ? source.length : gt + 1;
-      } else {
-        i = lt + 1;
+      if (ns === 'html') {
+        if (tag === 'select') sawSelect = true;
+        else if (tag === 'selectedcontent') sawSelectedContent = true;
       }
-      continue;
-    }
-    // Consume the tag through its '>', honoring quoted attribute values.
-    // Per HTML, a quote opens a quoted value only right after '='; inside a
-    // name or an unquoted value it is literal text and the tag still ends
-    // at its '>'. An '=' in before-attribute-name position starts an
-    // attribute whose name is '=' (it does not open a value), so '=' moves
-    // to the attribute-name state instead of value-pending.
-    const gt = endOfTag(source, j);
-    if (gt === -1) break; // unterminated tag: the rest is its text
-    i = gt + 1;
-    const tag = name.toLowerCase();
-    if (closing) {
-      const template = openTags.get('#template')?.at(-1) ?? -1;
-      const opened = openTags.get(tag)?.at(-1) ?? -1;
-      const index = tag === 'template' ? Math.max(template, opened) : opened;
-      if (index >= 0 && index >= template && popThrough(index, tag === 'svg' ? i : lt)) {
-        // Later SVG roots and reader markers still need the contextual scan.
-        // Check the suffix only once so documents with many roots stay linear.
-        if (blocks.length === 1 && !/<(?:svg|meta)(?=[ \t\n\f\r/>])/i.test(source.slice(i))) break;
-      }
-      continue;
-    }
-
-    const token = source.slice(lt, i);
-    const mathTextException = current?.ns === 'math' && (tag === 'mglyph' || tag === 'malignmark')
-      && MATHML_TEXT_INTEGRATION_POINTS.has(current.tag);
-    const annotationSvg = current?.ns === 'math' && current.tag === 'annotation-xml' && tag === 'svg';
-    let ns = !current || (current.htmlIntegration && !mathTextException) || annotationSvg ? 'html' : current.ns;
-    if (ns !== 'html') {
-      const fontAttrs = tag === 'font' ? parseHtmlSvgAttrs(token) : null;
-      if (FOREIGN_BREAKOUT_TAGS.has(tag) || (fontAttrs && ['color', 'face', 'size'].some(key => Object.hasOwn(fontAttrs, key)))) {
-        let index = contexts.length;
-        while (index > 0 && contexts[index - 1].ns !== 'html' && !contexts[index - 1].htmlIntegration) index -= 1;
-        popThrough(index, lt);
-        ns = 'html';
-      }
-    }
-    if (ns === 'html') {
-      if (tag === 'plaintext') break;
-      if (RAW_OR_RCDATA_TAGS.has(tag) || tag === 'script') {
-        i = tag === 'script' ? consumeHtmlScriptData(source, i) : consumeHtmlRawText(source, i, tag);
-        continue;
-      }
-      // Foreign integration points can produce HTML elements inside SVG or MathML.
-      if (tag === 'meta' && templateDepth === 0 && !openTags.has('svg') && !openTags.has('math')) {
+      if (shadowRoot) return;
+      if (tag === 'meta' && ns === 'html' && !parent?.inForeign) {
         const attrs = parseHtmlSvgAttrs(token);
-        if (attrs.name === 'archify-reader-contract') {
-          readerMarkers += 1;
-          readerContract = attrs.content;
+        if (attrs.name !== undefined && decodeHtmlAttr(attrs.name) === 'archify-reader-contract') {
+          const decodedContent = decodeHtmlAttr(attrs.content ?? '');
+          if (context.inBody) {
+            bodyReaderMarkers += 1;
+            bodyReaderContract = decodedContent;
+          } else {
+            headReaderMarkers += 1;
+            headReaderContract = decodedContent;
+          }
         }
       }
-      if (HTML_VOID_ELEMENTS.has(tag)) continue;
-      if (tag === 'svg' || tag === 'math') ns = tag;
-    }
-    const svg = ns === 'svg' && tag === 'svg';
-    if (ns !== 'html' && source[gt - 1] === '/' && isSelfClosingTag(token)) {
-      if (svg && svgDepth === 0 && templateDepth === 0) blocks.push(token);
-      continue;
-    }
-    if (svg) {
-      if (svgDepth === 0 && templateDepth === 0) start = lt;
+      if (tag !== 'svg' || ns !== 'svg') return;
+      if (selfClosing) {
+        if (svgDepth === 0) blocks.push(token);
+        return;
+      }
+      if (svgDepth === 0) start = context.start;
+      context.trackedSvg = true;
       svgDepth += 1;
-    }
-    if (ns === 'html' && tag === 'template') templateDepth += 1;
-    const encoding = ns === 'math' && tag === 'annotation-xml' ? parseHtmlSvgAttrs(token).encoding : undefined;
-    const htmlIntegration = ns === 'html'
-      || (ns === 'svg' && SVG_HTML_INTEGRATION_POINTS.has(tag))
-      || (ns === 'math' && MATHML_TEXT_INTEGRATION_POINTS.has(tag))
-      || (encoding !== undefined && /^(?:text\/html|application\/xhtml\+xml)$/i.test(decodeNumericReferences(encoding)));
-    const context = { tag, ns, htmlIntegration };
-    const key = contextKey(context);
-    if (!openTags.has(key)) openTags.set(key, []);
-    openTags.get(key).push(contexts.length);
-    contexts.push(context);
+    },
+    onDetachBody() {
+      blocks.length = 0;
+      inertSpans.length = 0;
+      openInertStart = -1;
+      incompleteRoot = false;
+      sawSelect = false;
+      sawSelectedContent = false;
+      bodyReaderMarkers = 0;
+      bodyReaderContract = null;
+      svgDepth = 0;
+      start = -1;
+    },
+    onClose(context, closingStart, end) {
+      if (context.inertBodyStart !== undefined) {
+        inertSpans.push([context.inertBodyStart, closingStart]);
+        openInertStart = -1;
+        return;
+      }
+      if (!context.trackedSvg) return;
+      svgDepth -= 1;
+      if (svgDepth !== 0 || start === -1) return;
+      const explicitlyClosed = end > closingStart && /^<\/svg(?=[ \t\n\f\r/>])/i.test(source.slice(closingStart, end));
+      if (!explicitlyClosed) incompleteRoot = true;
+      blocks.push(extractSvgWithoutInert(start, end));
+      start = -1;
+      // Skip the remaining reader source when it has no SVG, meta, frameset, or selectedcontent tag.
+      // Check at most once to keep a document with many roots linear.
+      if (explicitlyClosed && blocks.length === 1 && !(sawSelect && sawSelectedContent)
+        && !/<(?:svg|meta|frameset|select|selectedcontent)(?=[ \t\n\f\r/>])/i.test(source.slice(end))) {
+        return false;
+      }
+    },
+  });
+  if (sawSelect && sawSelectedContent) {
+    const {
+      svgBlocks, incompleteRoot: domIncomplete, readerMarkers, readerContract,
+      cloneBudgetExhausted, cloneLimitLine, svgSerializationExhausted, svgSerializationLimitLine, svgSerializationLimitBytes,
+    } = scanDomDiagramMarkup(source, maxSvgBytes !== undefined ? { maxSvgBytes } : undefined);
+    return {
+      svgBlocks,
+      incompleteRoot: domIncomplete,
+      cloneBudgetExhausted,
+      cloneLimitLine,
+      svgSerializationExhausted,
+      svgSerializationLimitLine,
+      svgSerializationLimitBytes,
+      readerContract: readerMarkers === 1 && readerContract === DECLARED_WIDE_READER_CONTRACT ? readerContract : null,
+    };
   }
+  if (svgDepth > 0 && start !== -1) {
+    blocks.push(extractSvgWithoutInert(start, source.length));
+    incompleteRoot = true;
+  }
+  const readerMarkers = headReaderMarkers + bodyReaderMarkers;
+  const readerContract = bodyReaderMarkers > 0 ? bodyReaderContract : headReaderContract;
   return {
     svgBlocks: blocks,
+    incompleteRoot,
+    cloneBudgetExhausted: false,
+    cloneLimitLine: 1,
+    svgSerializationExhausted: false,
+    svgSerializationLimitLine: 1,
+    svgSerializationLimitBytes: null,
     readerContract: readerMarkers === 1 && readerContract === DECLARED_WIDE_READER_CONTRACT ? readerContract : null,
   };
 }
 
-export function checkRenderOutputHtml(html, { file = '<memory>', artifact } = {}) {
-  if (isExplainerHtml(html)) return checkExplainerHtml(html, { file, artifact });
+export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSvgBytes } = {}) {
+  const markup = findExplainerMarkup(html);
+  if (markup) return checkExplainerHtml(html, { file, artifact, markup });
 
   const maxCrossingPairChecks = positiveIntegerEnvironment(
     'ARCHIFY_CHECK_MAX_CROSSING_PAIR_CHECKS',
@@ -435,10 +280,48 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact } = {}
     return invalid;
   }
 
-  const { svgBlocks, readerContract } = scanDiagramMarkup(html);
-  addCheck('single_svg', svgBlocks.length === 1, [`found ${svgBlocks.length} <svg> block(s)`]);
+  const {
+    svgBlocks, incompleteRoot, cloneBudgetExhausted, cloneLimitLine,
+    svgSerializationExhausted, svgSerializationLimitLine, svgSerializationLimitBytes, readerContract,
+  } = scanDiagramMarkup(html, { maxSvgBytes });
+  if (cloneBudgetExhausted) {
+    const budgetMessage = 'Selected-content cloning exceeded the static DOM inspection budget (100,000 nodes or 16 MiB).';
+    const budgetFix = 'Reduce repeated <selectedcontent> targets or deeply populated <option> subtrees so the full DOM can be verified.';
+    addCheck('dom_inspection_budget', false, [budgetMessage]);
+    pathDiagnostics.push({
+      code: 'artifact/dom-budget',
+      severity: 'error',
+      message: budgetMessage,
+      subject: { input: file, line: cloneLimitLine, component: 'document' },
+      evidence: { reason: budgetMessage, example: budgetFix },
+      supportedFixes: [budgetFix],
+    });
+  }
+  if (svgSerializationExhausted) {
+    const limitLabel = svgSerializationLimitBytes === 64 * 1024 * 1024
+      ? '64 MiB (67,108,864 bytes)'
+      : `${svgSerializationLimitBytes} bytes`;
+    const serMessage = `Effective <svg> markup exceeded the static serialization budget (${limitLabel}).`;
+    const serFix = 'Trim oversized inline attributes, comments, or embedded payloads inside the <svg> root so the full diagram can be verified.';
+    addCheck('svg_serialization_budget', false, [serMessage]);
+    pathDiagnostics.push({
+      code: 'artifact/svg-serialization-budget',
+      severity: 'error',
+      message: serMessage,
+      subject: { input: file, line: svgSerializationLimitLine, component: 'svg' },
+      evidence: { reason: serMessage, limitBytes: svgSerializationLimitBytes, example: serFix },
+      supportedFixes: [serFix],
+    });
+  }
+  addCheck(
+    'single_svg',
+    svgBlocks.length === 1 && !incompleteRoot,
+    [svgBlocks.length === 1 && incompleteRoot
+      ? 'found 1 <svg> block(s); root <svg> is not closed'
+      : `found ${svgBlocks.length} <svg> block(s)`],
+  );
 
-  if (svgBlocks.length === 1) {
+  if (svgBlocks.length === 1 && !incompleteRoot && !svgSerializationExhausted) {
     const svg = svgBlocks[0];
     const svgRoot = svgRootTag(svg);
     const svgAttrs = parseHtmlSvgAttrs(svgRoot);
@@ -800,7 +683,10 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact } = {}
     }
   }
 
-  if (pathDiagnostics.length) addCheck('svg_path_data', false, pathDiagnostics.map(item => item.message));
+  const svgPathDiagnostics = pathDiagnostics.filter(
+    item => item.code === 'artifact/svg-path-malformed' || item.code === 'artifact/svg-path-unsupported',
+  );
+  if (svgPathDiagnostics.length) addCheck('svg_path_data', false, svgPathDiagnostics.map(item => item.message));
 
   const ok = checks.every((check) => check.ok) && composition.status !== 'fail';
   if (artifact == null) {
@@ -873,7 +759,7 @@ function collectArrows(fragment, { useActualPoints, architecture, dataflow, insp
       authoredStraight: attrs['data-composition-route'] === 'straight'
         && Boolean(attrs['data-edge-from'] && attrs['data-edge-to'])
         && segments.length === 1 && borderSegments.length === 1
-        && (!subpaths || isDirectStraightPath(attrs.d)),
+        && (!subpaths || (subpaths.length === 1 && !subpaths[0].closed)),
       crossoverHalo: verifiedCrossoverHalo,
       independentPorts: verifiedCrossoverHalo && attrs['data-composition-independent'] === 'true',
       // Compatibility with first-round exports lacking a root layout contract.
@@ -1355,14 +1241,15 @@ function relationshipRecord(arrow) {
 function collectCompositionFrames(fragment, inspectedPath) {
   const frames = [];
   const kindAttribute = 'data-composition-frame-kind';
-  if (!fragment.includes(kindAttribute)) return frames;
+  const kindMarker = /data-composition-frame-kind/i;
+  if (!kindMarker.test(fragment)) return frames;
   let pathIndex = 0;
   for (const match of fragment.matchAll(SVG_TAG_TOKEN)) {
     const name = match[2]?.toLowerCase();
     if (match[1] || !['rect', 'path', 'line'].includes(name)) continue;
     if (name === 'path') pathIndex += 1;
-    if (!match[0].includes(kindAttribute)) continue;
-    const attrs = parseAttrs(match[0]);
+    if (!kindMarker.test(match[0])) continue;
+    const attrs = parseHtmlSvgAttrs(match[0]);
     const kind = attrs[kindAttribute];
     if (!kind) continue;
     const identity = attrs['data-composition-frame-id'] || frames.length;
@@ -1959,7 +1846,72 @@ function isPoint(point) {
 }
 
 function stripTags(value) {
-  return value.replace(/<[^>]*>/g, '');
+  if (!value.includes('<') && !value.includes('&')) return value;
+  const decodeText = chunk => (chunk.includes('&') ? decodeHtmlText(chunk) : chunk);
+  const parts = [];
+  let pos = 0;
+  while (pos < value.length) {
+    const lt = value.indexOf('<', pos);
+    if (lt === -1) {
+      parts.push(decodeText(value.slice(pos)));
+      break;
+    }
+    if (lt > pos) parts.push(decodeText(value.slice(pos, lt)));
+    if (value.startsWith('<!--', lt)) {
+      let end = -1;
+      if (value[lt + 4] === '>') end = lt + 5;
+      else if (value.startsWith('->', lt + 4)) end = lt + 6;
+      else {
+        let p = lt + 4;
+        while ((p = value.indexOf('--', p)) !== -1) {
+          if (value[p + 2] === '>') { end = p + 3; break; }
+          if (value[p + 2] === '!' && value[p + 3] === '>') { end = p + 4; break; }
+          p += 1;
+        }
+      }
+      pos = end === -1 ? value.length : end;
+      continue;
+    }
+    if (value.startsWith('<![CDATA[', lt)) {
+      const end = value.indexOf(']]>', lt + 9);
+      if (end === -1) {
+        parts.push(value.slice(lt + 9));
+        break;
+      }
+      parts.push(value.slice(lt + 9, end));
+      pos = end + 3;
+      continue;
+    }
+    if (value.startsWith('<?', lt) || value.startsWith('<!', lt)) {
+      const end = value.indexOf('>', lt + 2);
+      pos = end === -1 ? value.length : end + 1;
+      continue;
+    }
+    if (value[lt + 1] === '/') {
+      if (!/[A-Za-z]/.test(value[lt + 2] || '')) {
+        const end = value.indexOf('>', lt + 2);
+        pos = end === -1 ? value.length : end + 1;
+        continue;
+      }
+      let j = lt + 2;
+      while (j < value.length && !/[ \t\n\f\r/>]/.test(value[j])) j += 1;
+      const gt = endOfTag(value, j);
+      if (gt === -1) break;
+      pos = gt + 1;
+      continue;
+    }
+    if (/[A-Za-z]/.test(value[lt + 1] || '')) {
+      let j = lt + 1;
+      while (j < value.length && !/[ \t\n\f\r/>]/.test(value[j])) j += 1;
+      const gt = endOfTag(value, j);
+      if (gt === -1) break;
+      pos = gt + 1;
+      continue;
+    }
+    parts.push('<');
+    pos = lt + 1;
+  }
+  return parts.join('');
 }
 
 function main(input) {

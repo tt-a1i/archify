@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { scanHtml } from './check.mjs';
+import { findExplainerMarkup, scanHtml } from './check.mjs';
 import { REMOVE_UPDATE_NOTICE_SCRIPT } from '../bin/update-notice.mjs';
 
 export const EXPLAINER_VIEWPORTS = Object.freeze([Object.freeze({width:1280,height:900}),Object.freeze({width:1440,height:900})]);
@@ -274,7 +274,8 @@ export function explainerObservationDiagnostics({artifact,allObservations}) {
   const diagnostics=[];
   let locations=new Map(),sourceInput;
   try {
-    const parsed=scanHtml(fs.readFileSync(artifact,'utf8'));
+    const raw=fs.readFileSync(artifact,'utf8');
+    const parsed=findExplainerMarkup(raw) ?? scanHtml(raw);
     locations=new Map(parsed.elements.filter(e=>e.attrs.id).map(e=>[e.attrs.id,e.line]));
     const payload=parsed.scripts.find(s=>s.attrs.id==='archify-explainer-prepared');
     if(payload) {const bundle=JSON.parse(payload.text);sourceInput=bundle.sourcePath;bundle.document.panels.forEach((panel,index)=>{locations.set(panel.id,bundle.sourceMap?.[`/panels/${index}`]?.line||locations.get(panel.id)||1);panel.blocks.forEach((block,j)=>locations.set(block.id,bundle.sourceMap?.[`/panels/${index}/blocks/${j}`]?.line||locations.get(block.id)||1));});}

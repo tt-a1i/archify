@@ -221,12 +221,43 @@ test('panel patch retains contained resources when unchanged original files are 
   const checked=run(['check',output,'--json','--require-provenance']);assert.equal(checked.status,0,checked.stdout+checked.stderr);
 });
 
-test('restricted author draft panel patch preserves other authored text and stable panel IDs',t=>{
+test('restricted author draft panel patch preserves other authored text and stable panel IDs', async t=>{
   const dir=temp(t),input=path.join(dir,'author.md'),artifact=path.join(dir,'original.html'),replacement=path.join(dir,'replacement.md'),output=path.join(dir,'patched.html');
   const draft='# What changes? {#patch-document}\n\nOne panel changes.\n\n## Why? {#first}\n\nOld paragraph.\n\n## What stays? {#second}\n\nPreserve this paragraph exactly.\n';fs.writeFileSync(input,draft);
   const delivery=run(['deliver','explainer',input,artifact,'--json']);assert.equal(delivery.status,0,delivery.stdout+delivery.stderr);
   fs.writeFileSync(replacement,'## Why? {#first}\n\nNew paragraph.\n\n');const patched=run(['patch','explainer',artifact,'first',replacement,output,'--json']);assert.equal(patched.status,0,patched.stdout+patched.stderr);
   assert.equal(read(output).sourceText,draft.replace('Old paragraph.','New paragraph.'));assert.equal(read(output).document.panels[1].id,'second');
+
+  const withTemplateScript = path.join(dir, 'with-template-script.html');
+  fs.writeFileSync(withTemplateScript, fs.readFileSync(artifact, 'utf8').replace(
+    '</body>',
+    '<template><script id="archify-explainer-prepared" type="application/json">{}</script></template></body>',
+  ));
+  assert.equal(run(['check', withTemplateScript, '--json']).status, 0);
+  const patchedWithTemplate = run(['patch', 'explainer', withTemplateScript, 'first', replacement, output, '--json']);
+  assert.equal(patchedWithTemplate.status, 0, patchedWithTemplate.stdout + patchedWithTemplate.stderr);
+
+  const overCloneBudget = path.join(dir, 'over-clone-budget.html');
+  fs.writeFileSync(overCloneBudget, fs.readFileSync(artifact, 'utf8').replace(
+    '</main>',
+    `<select>${'<selectedcontent></selectedcontent>'.repeat(40)}<option>${'A'.repeat(512 * 1024)}</option></select></main>`,
+  ));
+  const patchedOverBudget = run(['patch', 'explainer', overCloneBudget, 'first', replacement, output, '--json']);
+  assert.equal(patchedOverBudget.status, 1);
+  assert.equal(JSON.parse(patchedOverBudget.stdout).diagnostics[0].code, 'explainer/dom-budget');
+  assert.match(JSON.parse(patchedOverBudget.stdout).diagnostics[0].message, /16 MiB/);
+  await assert.rejects(
+    () => preparePanelPatch({ artifactPath: overCloneBudget, panelId: 'first', replacementPath: replacement }),
+    err => err.archifyDiagnostics?.[0]?.code === 'explainer/patch-payload' && /16 MiB/.test(err.message),
+  );
+
+  const svgCdataPrepared = path.join(dir, 'svg-cdata-prepared.html');
+  fs.writeFileSync(svgCdataPrepared, fs.readFileSync(artifact, 'utf8').replace(
+    /(<script[^>]*id="archify-explainer-prepared"[^>]*>)([\s\S]*?)(<\/script>)/,
+    (_, open, body, close) => `<svg width="0" height="0">${open}<![CDATA[${body}]]>${close}</svg>`,
+  ));
+  const cdataPreparedResult = await preparePanelPatch({ artifactPath: svgCdataPrepared, panelId: 'first', replacementPath: replacement });
+  assert.equal(cdataPreparedResult.bundle.document.panels[1].id, 'second');
 });
 
 test('panel patch applies explicit strict writing checks before publishing',t=>{
@@ -943,4 +974,26 @@ for (const [name, file, data, message] of [
   assert.equal(issue.subject.path, '/panels/2/blocks/0');
   assert.match(issue.message, message);
   assert.equal(fs.existsSync(patchedOut), false);
+});
+
+test('patch reads the active DOM payload when selectedcontent replaces an initial script tag', t => {
+  const dir = temp(t);
+  const doc = fixture();
+  const input = path.join(dir, 'draft.json');
+  const artifact = path.join(dir, 'page.html');
+  const standalone = path.join(dir, 'standalone.html');
+  const patchedOut = path.join(dir, 'patched.html');
+  const replacement = path.join(dir, 'first-panel.json');
+  fs.writeFileSync(input, JSON.stringify(doc, null, 2));
+  fs.writeFileSync(replacement, JSON.stringify({ ...doc.panels[0], title: 'Updated first panel' }, null, 2));
+  assert.equal(run(['deliver', 'explainer', input, artifact, '--quality', 'standard', '--json']).status, 0);
+  const withReplacedInitScript = fs.readFileSync(artifact, 'utf8').replace(
+    '</main>',
+    '<select><selectedcontent><script id="archify-explainer-prepared" type="application/json">{}</script></selectedcontent><option><span>Active</span></option></select></main>',
+  );
+  fs.writeFileSync(standalone, withReplacedInitScript);
+  const checked = run(['check', standalone, '--json']);
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+  const patched = run(['patch', 'explainer', standalone, 'first', replacement, patchedOut, '--quality', 'standard', '--json']);
+  assert.equal(patched.status, 0, patched.stdout + patched.stderr);
 });

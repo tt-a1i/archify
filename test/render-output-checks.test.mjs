@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseFragment } from 'parse5';
+import { parse, parseFragment } from 'parse5';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -60,6 +60,46 @@ function checkRawHtml(html) {
   const result = checkRenderOutputHtml(html);
   return { code: result.ok ? 0 : 1, result };
 }
+
+test('render output check: Explainer dispatch follows the effective HTML document root', () => {
+  const marker = '<html data-archify-artifact="explainer">';
+  const svg = '<svg viewBox="0 0 400 250">';
+  const payload = '<script id="archify-explainer-prepared" type="application/json">{}</script>';
+  const cases = [
+    ...['iframe', 'noembed', 'noframes', 'xmp', 'style', 'textarea', 'title', 'template'].map(tag => [
+      tag, `<${tag}>${marker}${payload}</html></${tag}>${svg}</svg>`, false,
+    ]),
+    ['escaped script', `<script><!-- <script></script>${marker} --></script>${svg}</svg>`, false],
+    ['plaintext', `${svg}</svg><plaintext>${marker}${payload}`, false],
+    ['foreign SVG', `${svg}${marker}</html></svg>`, false],
+    ['foreign MathML', `<math><mrow>${marker}</html></mrow></math>${svg}</svg>`, false],
+    ['iframe', `<iframe srcdoc='ignored'>${marker}${payload}</iframe>${svg}</svg>`, false],
+    ['noscript fallback', `<noscript>${marker}${payload}</html></noscript>${svg}</svg>`, false],
+    ['noscript unclosed template before marker', `${svg}</svg><noscript><template></noscript>${marker}`, true],
+    ['foreign SVG </br> breakout', `${svg}</br>${marker}</html>`, true],
+    ['foreign SVG </p> breakout', `${svg}</p>${marker}</html>`, true],
+    ['foreign MathML </br> breakout', `<math><mrow></br>${marker}</html>`, true],
+    ['SVG integration point', `${svg}<foreignObject>${marker}</html></foreignObject></svg>`, true],
+    ['MathML integration point', `<math><mtext>${marker}</html></mtext></math>${svg}</svg>`, true],
+    ['merged root', `<html><body>${marker}${svg}</svg></body></html>`, true],
+    ['existing root attribute', `<html data-archify-artifact="native"><body>${marker}${svg}</svg></body></html>`, false],
+    ['unquoted apostrophe', `<html data-note=it's data-archify-artifact="explainer"><body>${svg}</svg></body></html>`, true],
+  ];
+  for (const [name, html, explainer] of cases) {
+    const root = parse(html).childNodes.find(node => node.tagName === 'html');
+    assert.equal(root.attrs.some(attr => attr.name === 'data-archify-artifact' && attr.value === 'explainer'), explainer, name);
+    const result = checkRenderOutputHtml(html);
+    assert.equal(result.family, explainer ? 'explainer' : undefined, name);
+    assert.equal(result.ok, !explainer, name);
+    if (explainer) {
+      assert.ok(result.diagnostics.some(issue => issue.code === 'explainer/payload'), name);
+      assert.ok(!result.diagnostics.some(issue => issue.code === 'explainer/artifact-family'), name);
+    }
+  }
+  const shadowOnlySvg = checkRawHtml('<!doctype html><html><body><div><template shadowrootmode="open"><svg viewBox="0 0 100 100"></svg></template></div></body></html>');
+  assert.equal(shadowOnlySvg.result.ok, false);
+  assert.equal(shadowOnlySvg.result.checks.find(c => c.name === 'single_svg')?.ok, false);
+});
 
 test('render output check: showcase rejects node copy that becomes illegible at 1440px', () => {
   const { code, result } = checkHtml(`
@@ -257,6 +297,7 @@ test('render output check: only one active document reader contract grants the w
   for (const [name, head, body, recognized] of [
     ['present', meta, svg, true],
     ['absent', '', svg, false],
+    ['declarative shadow root', '', `<div><template shadowrootmode="open">${meta}</template></div>${svg}`, false],
     ['comment', '<!--' + meta + '-->', svg, false],
     ['text-script', '<script type="text/plain">' + meta + '</script>', svg, false],
     ['template', '<template>' + meta + '</template>', svg, false],
@@ -395,6 +436,14 @@ test('render output check: rejects a diagonal segment inside a polyline', () => 
   assert.match(check.details[0], /segment 1/);
 });
 
+test('render output check: accepts an authored straight path with encoded coordinate separators', () => {
+  const path = '<path d="M 20&#32;20 L 100&#32;100" class="a-default" marker-end="url(#arrowhead)"';
+  const check = attrs => checkHtml(`${path}${attrs}/>`).result;
+  const authored = check(' data-composition-route="straight" data-edge-from="a" data-edge-to="b"');
+  assert.equal(authored.ok, true);
+  assert.equal(check('').checks.find(item => item.name === 'orthogonal_arrows').ok, false);
+});
+
 test('render output check: frame and arrow diagnostics keep their path ordinals', () => {
   const marker = ' marker-end="url(#arrowhead)"';
   const html = `<svg viewBox="0 0 240 154">
@@ -414,6 +463,23 @@ test('render output check: frame and arrow diagnostics keep their path ordinals'
   assert.deepEqual(withoutArrows.diagnostics.map(item => item.subject), [frame]);
   assert.equal(withoutArrows.checks.find(item => item.name === 'svg_path_data').ok, false);
   assert.equal(withoutArrows.checks.find(item => item.name === 'orthogonal_arrows').ok, true);
+});
+
+test('render output check: composition frames use case-insensitive, first-wins attributes', () => {
+  for (const attrs of [
+    'DATA-COMPOSITION-FRAME-KIND="stage" DATA-COMPOSITION-FRAME-ID="sources" D="M 1 1 L"',
+    'data-composition-frame-kind="stage" data-composition-frame-id="sources" d="M 1 1 L" d="M 1 1 L 10 1"',
+  ]) {
+    const { result } = checkHtml(`<path ${attrs}/>`);
+    assert.equal(result.ok, false, attrs);
+    assert.equal(result.diagnostics.length, 1, attrs);
+    assert.equal(result.diagnostics[0].code, 'artifact/svg-path-malformed', attrs);
+    assert.deepEqual(result.diagnostics[0].subject, {
+      role: 'structural-frame', pathIndex: 1, id: 'sources',
+    });
+  }
+  const { result } = checkHtml('<path DATA-COMPOSITION-FRAME-KIND="stage" D="M 1 1 L 10 1" d="M 1 1 L"/>');
+  assert.equal(result.ok, true);
 });
 
 test('render output check: measures a non-Latin legend label with the shared text model', () => {
@@ -1159,12 +1225,14 @@ test('render output check: single_svg ignores svg markup inside HTML comments', 
 });
 
 test('render output check: single_svg still rejects two root svg elements', () => {
-  const { result } = checkRawHtml(`<!doctype html><html><body>
-<svg viewBox="0 0 240 154"></svg><svg viewBox="0 0 240 154"></svg>
+  for (const second of ['<svg viewBox="0 0 240 154"></svg>', '<svg viewBox="0 0 240 154">']) {
+    const { result } = checkRawHtml(`<!doctype html><html><body>
+<svg viewBox="0 0 240 154"></svg>${second}
 </body></html>`);
-  const single = result.checks.find(item => item.name === 'single_svg');
-  assert.equal(single.ok, false);
-  assert.deepEqual(single.details, ['found 2 <svg> block(s)']);
+    const single = result.checks.find(item => item.name === 'single_svg');
+    assert.equal(single.ok, false);
+    assert.deepEqual(single.details, ['found 2 <svg> block(s)']);
+  }
 });
 
 test('render output check: single_svg checks possible suffix openers in context', () => {
@@ -1196,6 +1264,7 @@ test('render output check: inert HTML does not count as a displayed SVG', () => 
     `<template/>${svg}<svg/></template>`,
     `<template><template>${svg}</template><textarea></template>${svg}</textarea>${svg}</template>`,
     '<template><svg><![CDATA[</template>]]></svg></template>',
+    `<figure><form><div></form><template shadowrootmode="open">${svg}</template></figure>`,
   ];
   const count = html => checkRenderOutputHtml(html).checks.find(check => check.name === 'single_svg');
   for (const inert of cases) {
@@ -1228,6 +1297,32 @@ test('render output check: inert context scanning scales with document length', 
   const small = measure(4000);
   const large = measure(16000);
   assert.ok(large < small * 8 + 125, `4× input took ${large.toFixed(1)} ms vs ${small.toFixed(1)} ms`);
+
+  const measureParagraphBarrier = (depth, blocks) => {
+    const html = `<p>${'<span>'.repeat(depth)}<template>${'<div></div>'.repeat(blocks)}</template>${'</span>'.repeat(depth)}</p>${root}`;
+    const start = performance.now();
+    for (let trial = 0; trial < 3; trial += 1) {
+      assert.equal(checkRenderOutputHtml(html).checks[0].ok, true);
+    }
+    return performance.now() - start;
+  };
+  measureParagraphBarrier(500, 500);
+  const pSmall = measureParagraphBarrier(1000, 1000);
+  const pLarge = measureParagraphBarrier(4000, 4000);
+  assert.ok(pLarge < pSmall * 8 + 125, `4× paragraph-barrier input took ${pLarge.toFixed(1)} ms vs ${pSmall.toFixed(1)} ms`);
+
+  const measureSelectForeignInputs = (depth, inputs) => {
+    const html = `<select>${'<span>'.repeat(depth)}<svg viewBox="0 0 240 154"><foreignObject>${'<input>'.repeat(inputs)}</foreignObject></svg>${'</span>'.repeat(depth)}</select>`;
+    const start = performance.now();
+    for (let trial = 0; trial < 3; trial += 1) {
+      assert.equal(checkRenderOutputHtml(html).checks[0].ok, true);
+    }
+    return performance.now() - start;
+  };
+  measureSelectForeignInputs(500, 500);
+  const sSmall = measureSelectForeignInputs(1000, 1000);
+  const sLarge = measureSelectForeignInputs(4000, 4000);
+  assert.ok(sLarge < sSmall * 8 + 125, `4× select-foreign input took ${sLarge.toFixed(1)} ms vs ${sSmall.toFixed(1)} ms`);
 });
 
 test('render output check: top-level SVGs match the HTML parser across foreign-content boundaries', () => {
@@ -1247,6 +1342,8 @@ test('render output check: top-level SVGs match the HTML parser across foreign-c
     ['<svg><foreignObject><script><!-- <script><svg></svg></script> --></script></foreignObject></svg>' + svg, 2],
     ['<math><annotation-xml><font color=red><textarea><svg></svg></textarea></font>' + svg, 1],
     ['<svg><g><p>' + svg, 2],
+    ['<div><svg viewBox="0 0 240 154"></div>' + svg, 2],
+    ['<svg viewBox="0 0 240 154"><foreignObject><object></object></foreignObject></svg>', 1],
   ];
   const countSvgRoots = node => node.namespaceURI === 'http://www.w3.org/2000/svg' && node.tagName === 'svg'
     ? 1 : (node.childNodes ?? []).reduce((sum, child) => sum + countSvgRoots(child), 0);
@@ -1321,12 +1418,18 @@ test('render output check: single_svg stays fast on a truncated candidate of unt
   // pattern at every '<' rescans the remaining suffix per candidate and
   // needs ~50s; a single-pass scan returns at once.
   const startedAt = Date.now();
-  const { result } = checkRawHtml('<x a="'.repeat(60000));
+  for (const truncated of [
+    '<x a="'.repeat(60000),
+    '<!-- data-archify-artifact -->' + '<script id="'.repeat(60000),
+    '<!-- archify-explainer-prepared -->' + '<html a="'.repeat(60000),
+  ]) {
+    const { result } = checkRawHtml(truncated);
+    const single = result.checks.find(item => item.name === 'single_svg');
+    assert.equal(single.ok, false);
+    assert.deepEqual(single.details, ['found 0 <svg> block(s)']);
+  }
   const elapsedMs = Date.now() - startedAt;
-  const single = result.checks.find(item => item.name === 'single_svg');
-  assert.equal(single.ok, false);
-  assert.deepEqual(single.details, ['found 0 <svg> block(s)']);
-  assert.ok(elapsedMs < 10000, `block scan took ${elapsedMs}ms`);
+  assert.ok(elapsedMs < 2000, `block scan took ${elapsedMs}ms`);
 });
 
 test('render output check: single_svg ignores svg-like text in a quoted child attribute', () => {
@@ -1684,4 +1787,177 @@ test('render output check: single_svg swallows an inner svg inside a malformed t
   const single = result.checks.find(item => item.name === 'single_svg');
   assert.equal(single.ok, false);
   assert.deepEqual(single.details, ['found 2 <svg> block(s)']);
+});
+
+test('render output check: single_svg drops body SVGs detached or ignored by frameset mode', () => {
+  for (const raw of [
+    '<!doctype html><frameset></frameset><svg viewBox="0 0 240 154"><rect width="10" height="10"/></svg>',
+    '<!doctype html><svg viewBox="0 0 240 154"><rect width="10" height="10"/></svg><frameset></frameset>',
+    '<!doctype html><svg viewBox="0 0 240 154"><rect width="10" height="10"/></svg>&NewLine;<frameset></frameset>',
+    '<!doctype html><head><template></template></head><frameset></frameset><svg viewBox="0 0 240 154"><rect width="10" height="10"/></svg>',
+    '<!doctype html><basefont><svg viewBox="0 0 240 154"><rect width="10" height="10"/></svg><frameset></frameset>',
+  ]) {
+    const { result } = checkRawHtml(raw);
+    const single = result.checks.find(item => item.name === 'single_svg');
+    assert.equal(single.ok, false);
+    assert.deepEqual(single.details, ['found 0 <svg> block(s)']);
+  }
+  for (const raw of [
+    '<!doctype html><div><template></template></div><svg viewBox="0 0 240 154"><rect width="10" height="10"/></svg><frameset></frameset>',
+    '<!doctype html><head><template></template></head><svg viewBox="0 0 240 154"><rect width="10" height="10"/></svg><frameset></frameset>',
+    '<!doctype html><head><template></template></head><body><svg viewBox="0 0 240 154"><rect width="10" height="10"/></svg><frameset></frameset>',
+    '<!doctype html><svg viewBox="0 0 240 154"><text><![CDATA[Label]]></text></svg><frameset></frameset>',
+    '<!doctype html><basefont><body><frameset><svg viewBox="0 0 240 154"><rect width="10" height="10"/></svg>',
+    '<!doctype html><svg viewBox="0 0 240 154"><rect width="10" height="10"/></svg>&#38;Tab;<frameset></frameset>',
+    '<!doctype html><math><annotation-xml encoding="text&#38;sol;html"><style></annotation-xml></math><svg viewBox="0 0 240 154"><rect width="10" height="10"/></svg>',
+  ]) {
+    const { result: kept } = checkRawHtml(raw);
+    const keptSingle = kept.checks.find(item => item.name === 'single_svg');
+    assert.equal(keptSingle.ok, true);
+    assert.deepEqual(keptSingle.details, ['found 1 <svg> block(s)']);
+  }
+  const { result: unclosedSingle } = checkRawHtml('<svg viewBox="0 0 240 154"><rect width="10" height="10"/>');
+  assert.equal(unclosedSingle.ok, false);
+  assert.equal(unclosedSingle.checks.find(item => item.name === 'single_svg').ok, false);
+  assert.match(unclosedSingle.checks.find(item => item.name === 'single_svg').details[0], /not closed/);
+  for (const implicitlyPopped of [
+    '<svg viewBox="0 0 240 154"><rect width="10" height="10"/></br>',
+    '<svg viewBox="0 0 240 154"><rect width="10" height="10"/></p>',
+    '<!doctype html><div><svg viewBox="0 0 240 154"><rect width="10" height="10"/></div>',
+    '<!doctype html><svg viewBox="0 0 240 154"><rect width="10" height="10"/><div></div>',
+    '<!doctype html><svg viewBox="0 0 240 154"><rect width="10" height="10"/></br><circle cx="10" cy="10" r="5"/></svg>',
+  ]) {
+    for (const suffix of ['', '<select><selectedcontent></selectedcontent><option>Pick</option></select>']) {
+      const { result: poppedRes } = checkRawHtml(`${implicitlyPopped}${suffix}`);
+      assert.equal(poppedRes.ok, false, `${implicitlyPopped}${suffix}`);
+      const singleCheck = poppedRes.checks.find(item => item.name === 'single_svg');
+      assert.equal(singleCheck.ok, false, `${implicitlyPopped}${suffix}`);
+      assert.match(singleCheck.details[0], /not closed/, `${implicitlyPopped}${suffix}`);
+    }
+  }
+
+  const encodedContractBase = '<!doctype html><html><head><meta name="archify-reader-contract" content="declared-wide-v&#49;"></head><body><svg viewBox="0 0 1500 400" data-quality-profile="showcase"><g data-node-id="n1"><text data-detail="context" font-size="11">Wide</text></g></svg></body></html>';
+  assert.equal(checkRawHtml(encodedContractBase).result.ok, true);
+  assert.equal(checkRawHtml(`${encodedContractBase}<!-- <select> <selectedcontent> -->`).result.ok, true);
+
+  const { result: budgetExceeded } = checkRawHtml(
+    `<svg viewBox="0 0 240 154"><rect width="10" height="10"/></svg><select>${'<selectedcontent></selectedcontent>'.repeat(101)}<option>${'<span>x</span>'.repeat(1000)}</option></select>`,
+  );
+  assert.equal(budgetExceeded.ok, false);
+  assert.equal(budgetExceeded.checks.find(item => item.name === 'single_svg').ok, true);
+  assert.equal(budgetExceeded.checks.find(item => item.name === 'dom_inspection_budget').ok, false);
+  assert.equal(budgetExceeded.diagnostics?.[0]?.code, 'artifact/dom-budget');
+
+  const { result: commentBudgetExceeded } = checkRawHtml(
+    `<svg viewBox="0 0 240 154"><rect width="10" height="10"/></svg><select>${'<selectedcontent></selectedcontent>'.repeat(101)}<option>${'<!--c-->'.repeat(1000)}</option></select>`,
+  );
+  assert.equal(commentBudgetExceeded.ok, false);
+  assert.equal(commentBudgetExceeded.diagnostics?.[0]?.code, 'artifact/dom-budget');
+
+  const { result: expandedBytesBudgetExceeded } = checkRawHtml(
+    `<svg viewBox="0 0 240 154"><foreignObject width="100" height="40"><select>${'<selectedcontent></selectedcontent>'.repeat(40)}<option>${'A'.repeat(512 * 1024)}</option></select></foreignObject></svg>`,
+  );
+  assert.equal(expandedBytesBudgetExceeded.ok, false);
+  assert.equal(expandedBytesBudgetExceeded.diagnostics?.[0]?.code, 'artifact/dom-budget');
+
+  const { result: replacedForeignSvgNaN } = checkRawHtml(
+    '<!doctype html><html><body><svg viewBox="0 0 240 154"><foreignObject width="100" height="40"><select><selectedcontent><svg viewBox="0 0 10 10"><rect width="NaN" height="10"/></svg></selectedcontent><option>Text</option></select></foreignObject><rect width="10" height="10"/></svg></body></html>',
+  );
+  assert.equal(replacedForeignSvgNaN.ok, true);
+  assert.equal(replacedForeignSvgNaN.checks.find(item => item.name === 'finite_svg').ok, true);
+
+  const { result: fosteredTableMergedTextSvg } = checkRawHtml(
+    '<!doctype html><html><body><svg viewBox="0 0 240 154"><foreignObject width="100" height="40"><table>A<tr><td><select><selectedcontent><svg viewBox="0 0 10 10"><rect width="NaN" height="10"/></svg></selectedcontent><option>Text</option></select></td></tr>B</table></foreignObject><rect width="10" height="10"/></svg></body></html>',
+  );
+  assert.equal(fosteredTableMergedTextSvg.ok, true);
+  assert.equal(fosteredTableMergedTextSvg.checks.find(item => item.name === 'finite_svg').ok, true);
+
+  for (const integrationSvg of [
+    '<!doctype html><svg viewBox="0 0 240 154"><title><span>Label</title><rect width="10" height="10"/></svg>',
+    '<!doctype html><svg viewBox="0 0 240 154"><desc><span>Label</desc><rect width="10" height="10"/></svg>',
+    '<!doctype html><math><mi><span>x</mi></math><svg viewBox="0 0 240 154"><rect width="10" height="10"/></svg>',
+  ]) {
+    assert.equal(checkRawHtml(integrationSvg).result.ok, true);
+    assert.equal(checkRawHtml(`${integrationSvg}<select><selectedcontent></selectedcontent></select>`).result.ok, true);
+  }
+
+  const { result: multibyteCloneBudgetExceeded } = checkRawHtml(
+    `<svg viewBox="0 0 240 154"><rect width="10" height="10"/></svg><select>${'<selectedcontent></selectedcontent>'.repeat(90)}<option>${'中'.repeat(131072)}</option></select>`,
+  );
+  assert.equal(multibyteCloneBudgetExceeded.ok, false);
+  assert.equal(multibyteCloneBudgetExceeded.diagnostics?.[0]?.code, 'artifact/dom-budget');
+
+  const svgSerializationExceeded = checkRenderOutputHtml(
+    '<!doctype html><html><body><svg viewBox="0 0 240 154"><rect width="10" height="10"/></svg><select><selectedcontent></selectedcontent><option>Pick</option></select></body></html>',
+    { maxSvgBytes: 32 },
+  );
+  assert.equal(svgSerializationExceeded.ok, false);
+  assert.equal(svgSerializationExceeded.checks.find(item => item.name === 'dom_inspection_budget'), undefined);
+  assert.equal(svgSerializationExceeded.checks.find(item => item.name === 'svg_path_data'), undefined);
+  assert.equal(svgSerializationExceeded.checks.find(item => item.name === 'svg_serialization_budget').ok, false);
+  assert.equal(svgSerializationExceeded.diagnostics?.[0]?.code, 'artifact/svg-serialization-budget');
+  assert.match(svgSerializationExceeded.diagnostics?.[0]?.message ?? '', /32 bytes/);
+
+  const rawTextSvg = '<svg viewBox="0 0 240 154"><foreignObject width="20" height="10"><style>/* 中<a<b */</style></foreignObject><rect width="10" height="10"/></svg>';
+  const rawTextPage = rawTextSvg + '<select><selectedcontent></selectedcontent><option>Pick</option></select>';
+  const escapedBytes = Buffer.byteLength(rawTextSvg.replace('中<a<b', '中&lt;a&lt;b'), 'utf8');
+  assert.equal(checkRenderOutputHtml(rawTextPage, { maxSvgBytes: escapedBytes }).ok, true);
+  assert.equal(checkRenderOutputHtml(rawTextPage, { maxSvgBytes: escapedBytes - 1 }).diagnostics?.[0]?.code, 'artifact/svg-serialization-budget');
+
+  const compactedImgSvgExceeded = checkRenderOutputHtml(
+    `<!doctype html><html><body><svg viewBox="0 0 240 154"><foreignObject width="100" height="40"><img src="data:image/png;base64,${'A'.repeat(33000)}"></foreignObject><rect width="10" height="10"/></svg><select><selectedcontent></selectedcontent><option>Pick</option></select></body></html>`,
+    { maxSvgBytes: 500 },
+  );
+  assert.equal(compactedImgSvgExceeded.ok, false);
+  assert.equal(compactedImgSvgExceeded.checks.find(item => item.name === 'svg_path_data'), undefined);
+  assert.equal(compactedImgSvgExceeded.diagnostics?.[0]?.code, 'artifact/svg-serialization-budget');
+
+  for (const label of ['A > B', 'A &gt; B', 'A &amp; B', 'A&ampB', 'A</123>B', '<!-- documentation for <![CDATA[ sections -->X']) {
+    const legendSvg = `<!doctype html><html><body><svg viewBox="0 0 240 154"><defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z"/></marker></defs><path d="M 110 20 L 110 130" class="a-default" marker-end="url(#arrow)"/><!-- Legend --><text x="60" y="120" font-size="10">${label}</text></svg>`;
+    assert.equal(checkRawHtml(`${legendSvg}</body></html>`).result.checks.find(c => c.name === 'legend_clearance').ok, true);
+    assert.equal(
+      checkRawHtml(`${legendSvg}<select><selectedcontent></selectedcontent><option>Pick</option></select></body></html>`).result.checks.find(c => c.name === 'legend_clearance').ok,
+      true,
+    );
+  }
+  const splitEntityLegend = '<!doctype html><html><body><svg viewBox="0 0 240 154"><defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z"/></marker></defs><path d="M 110 20 L 110 130" class="a-default" marker-end="url(#arrow)"/><!-- Legend --><text x="60" y="120" font-size="10">R&<tspan>delta;</tspan></text></svg></body></html>';
+  assert.equal(checkRawHtml(splitEntityLegend).result.checks.find(c => c.name === 'legend_clearance').ok, false);
+  const strayTrTemplateBeforeFrameset = '<!doctype html><tr><template></template></tr><svg viewBox="0 0 240 154"><rect width="10" height="10"/></svg><frameset></frameset>';
+  assert.equal(checkRawHtml(strayTrTemplateBeforeFrameset).result.checks.find(c => c.name === 'single_svg').ok, true);
+  const foreignShadowNanSvg = '<!doctype html><html><body><svg viewBox="0 0 240 154"><foreignObject width="40" height="40"><div><template shadowrootmode="open"><svg viewBox="0 0 10 10"><rect width="NaN" height="10"/></svg></template></div></foreignObject></svg>';
+  assert.equal(checkRawHtml(`${foreignShadowNanSvg}</body></html>`).result.checks.find(c => c.name === 'finite_svg').ok, false);
+  assert.equal(
+    checkRawHtml(`${foreignShadowNanSvg}<select><selectedcontent></selectedcontent></select></body></html>`).result.checks.find(c => c.name === 'finite_svg').ok,
+    false,
+  );
+  const foreignShadowReplacedSelectFallback = '<!doctype html><html><body><svg viewBox="0 0 240 154"><foreignObject width="40" height="40"><div><template shadowrootmode="open"><select><selectedcontent><svg viewBox="0 0 10 10"><rect width="NaN" height="10"/></svg></selectedcontent><option>Safe</option></select></template></div></foreignObject></svg></body></html>';
+  assert.equal(checkRawHtml(foreignShadowReplacedSelectFallback).result.checks.find(c => c.name === 'finite_svg').ok, true);
+  const foreignInertTemplateNanSvg = '<!doctype html><html><body><svg viewBox="0 0 240 154"><foreignObject width="40" height="40"><template><svg viewBox="0 0 10 10"><rect width="NaN" height="10"/></svg></template></foreignObject><rect width="10" height="10"/></svg>';
+  assert.equal(checkRawHtml(`${foreignInertTemplateNanSvg}</body></html>`).result.checks.find(c => c.name === 'finite_svg').ok, true);
+  assert.equal(
+    checkRawHtml(`${foreignInertTemplateNanSvg}<select><selectedcontent></selectedcontent><option>Pick</option></select></body></html>`).result.checks.find(c => c.name === 'finite_svg').ok,
+    true,
+  );
+  const foreignTextareaCodeSampleSvg = '<!doctype html><html><body><svg viewBox="0 0 240 154"><foreignObject width="120" height="40"><textarea><svg viewBox="0 0 10 10"><rect width="NaN" height="10"/></svg></textarea><xmp><svg viewBox="0 0 10 10"><rect x="Infinity"/></svg></xmp></foreignObject><rect width="10" height="10"/></svg>';
+  assert.equal(checkRawHtml(`${foreignTextareaCodeSampleSvg}</body></html>`).result.checks.find(c => c.name === 'finite_svg').ok, true);
+  assert.equal(
+    checkRawHtml(`${foreignTextareaCodeSampleSvg}<select><selectedcontent></selectedcontent><option>Pick</option></select></body></html>`).result.checks.find(c => c.name === 'finite_svg').ok,
+    true,
+  );
+
+  const measureCommentedSelect = bytes => {
+    const html = `<!doctype html><html><body><svg viewBox="0 0 240 154"><rect width="10" height="10"/></svg><script type="application/json">{"pad":"${'x'.repeat(bytes)}"}</script><!-- <select> <selectedcontent> --></body></html>`;
+    const start = performance.now();
+    for (let trial = 0; trial < 3; trial += 1) {
+      assert.equal(checkRawHtml(html).result.ok, true);
+    }
+    return performance.now() - start;
+  };
+  measureCommentedSelect(64 * 1024);
+  const smallCommented = measureCommentedSelect(256 * 1024);
+  const largeCommented = measureCommentedSelect(1024 * 1024);
+  assert.ok(
+    largeCommented < smallCommented * 8 + 125,
+    `4× commented-select input took ${largeCommented.toFixed(1)} ms vs ${smallCommented.toFixed(1)} ms`,
+  );
 });
