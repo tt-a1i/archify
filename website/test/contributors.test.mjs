@@ -145,8 +145,14 @@ test('the homepage band searches the contributor wall and the wall carries searc
 
     const wall = nodes(parse(fs.readFileSync(path.join(dist, lang === 'zh' ? 'zh' : '', `contributors.html`), 'utf8')));
     assert.ok(wall.some(node => node.tagName === 'input' && attr(node, 'id') === 'cc-q'), lang);
-    const tiles = wall.filter(node => node.tagName === 'li' && attr(node, 'class') === 'cc-tile');
-    assert.equal(tiles.length, data.people.length, lang);
-    assert.deepEqual(tiles.map(tile => attr(tile, 'data-slug')), data.people.map(person => person.slug), lang);
+    const tiles = wall.filter(node => node.tagName === 'li' && /\bcc-tile\b/.test(attr(node, 'class') || ''));
+    // The author's No. 0000 leads the wall (searchable, previewed inline); everyone else follows in number order.
+    const lead = data.author ? [data.author.slug] : [];
+    assert.deepEqual(tiles.map(tile => attr(tile, 'data-slug')), [...lead, ...data.people.map(person => person.slug)], lang);
+    if (data.author) {
+      assert.equal(attr(tiles[0], 'data-no'), '0');
+      assert.ok(attr(tiles[0], 'data-author') !== undefined, lang);
+      assert.ok(wall.some(node => attr(node, 'id') === 'cc-match-svg' && nodes(node).some(child => child.tagName === 'svg')), `${lang}: inline author card`);
+    }
   }
 });
