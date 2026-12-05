@@ -292,6 +292,7 @@ test('deliver rechecks aliases immediately before committing a verified candidat
   fs.mkdirSync(installedRenderer, { recursive: true });
   fs.mkdirSync(installedScripts, { recursive: true });
   fs.copyFileSync(cli, path.join(installedBin, 'archify.mjs'));
+  fs.cpSync(path.join(skillRoot, 'bin', 'cli'), path.join(installedBin, 'cli'), { recursive: true });
   fs.copyFileSync(
     path.join(skillRoot, 'bin/delivery-update.mjs'),
     path.join(installedBin, 'delivery-update.mjs'),
@@ -1014,6 +1015,7 @@ test('compare rechecks every target immediately before committing the artifact p
     fs.mkdirSync(directory, { recursive: true });
   }
   fs.copyFileSync(cli, path.join(installedBin, 'archify.mjs'));
+  fs.cpSync(path.join(skillRoot, 'bin', 'cli'), path.join(installedBin, 'cli'), { recursive: true });
   fs.copyFileSync(
     path.join(skillRoot, 'renderers/shared/output-path.mjs'),
     path.join(installedShared, 'output-path.mjs'),

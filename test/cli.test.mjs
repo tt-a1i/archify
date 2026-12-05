@@ -133,6 +133,16 @@ test('cli: doctor detects a missing Story container runtime', () => {
   assert.match(result.stderr, /Archify is not ready: 1 required file missing\./);
 });
 
+test('cli: doctor detects a missing visual-check dependency', () => {
+  const installedRoot = path.join(tmp, 'missing-visual-check-dependency');
+  copyInstalledSkill(installedRoot);
+  fs.unlinkSync(path.join(installedRoot, 'bin/visual-check-run.mjs'));
+  const result = spawnSync(process.execPath, [path.join(installedRoot, 'bin/archify.mjs'), 'doctor'], { cwd: installedRoot, encoding: 'utf8' });
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /\[missing\] Visual-check runtime/);
+  assert.match(result.stderr, /Archify is not ready: 1 required file missing\./);
+});
+
 test('cli: doctor identifies an incomplete installation', () => {
   const incompleteRoot = path.join(tmp, 'incomplete-skill');
   const incompleteBin = path.join(incompleteRoot, 'bin');
@@ -145,10 +155,43 @@ test('cli: doctor identifies an incomplete installation', () => {
   });
 
   assert.equal(result.status, 1);
+  assert.match(result.stdout, /\[missing\] CLI command modules/);
   assert.match(result.stdout, /\[missing\] Core template/);
   assert.match(result.stdout, /\[missing\] Scenario recipe guide/);
   assert.match(result.stdout, /\[missing\] workflow renderer, schema, and example/);
   assert.match(result.stderr, /Archify is not ready: \d+ required files? missing\./);
+});
+
+test('cli: doctor detects a missing CLI dependency', () => {
+  const installedRoot = path.join(tmp, 'missing-cli-dependency');
+  copyInstalledSkill(installedRoot);
+  fs.unlinkSync(path.join(installedRoot, 'bin/cli/staging.mjs'));
+  const result = spawnSync(process.execPath, [path.join(installedRoot, 'bin/archify.mjs'), 'doctor'], {
+    cwd: installedRoot,
+    encoding: 'utf8',
+  });
+
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /\[missing\] CLI command modules .*staging\.mjs/);
+  assert.match(result.stdout, /\[ok\] Core template/);
+  assert.match(result.stderr, /Archify is not ready: 1 required file missing\./);
+});
+
+test('cli: non-doctor commands report a clear reinstall hint when CLI modules are missing', () => {
+  const incompleteRoot = path.join(tmp, 'incomplete-skill-non-doctor');
+  const incompleteBin = path.join(incompleteRoot, 'bin');
+  fs.mkdirSync(incompleteBin, { recursive: true });
+  fs.copyFileSync(cli, path.join(incompleteBin, 'archify.mjs'));
+
+  const result = spawnSync(process.execPath, [path.join(incompleteBin, 'archify.mjs'), '--help'], {
+    cwd: incompleteRoot,
+    encoding: 'utf8',
+  });
+
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Archify installation is incomplete: missing CLI command modules/);
+  assert.match(result.stderr, /reinstall Archify/);
+  assert.doesNotMatch(result.stderr, /ERR_MODULE_NOT_FOUND\n\s+at /);
 });
 
 test('cli: doctor rejects a corrupt standalone validator', () => {
