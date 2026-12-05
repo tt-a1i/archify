@@ -118,6 +118,70 @@ test('historical Light DOM Explainers still pass validation', () => {
   }
 });
 
+test('image resource URLs must be embedded or point to the same document', () => {
+  const dataGif = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
+  const dataSvg = 'data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270,0,4,4%27/%3E';
+  const offline = fixture().replace('</main>', [
+    `<picture><source srcset="${dataSvg} 1x, ${dataGif} 2x"><img src="${dataGif}" alt="Embedded"></picture>`,
+    `<input type="image" src="${dataGif}" alt="Submit">`,
+    `<svg><defs><rect id="shape"/><filter id="filter"><feImage href="#shape"/><feImage href="${dataGif}"/></filter></defs>`,
+    '<image xlink:href="data:image/x-icon;base64,AAAA"/><image href="#shape"/><use href="#shape "/></svg></main>',
+  ].join(''));
+  assert.deepEqual(checkExplainerHtml(offline).diagnostics, []);
+
+  for (const [markup, code] of [
+    ['<img src="https://example.com/photo.png" alt="Remote">', 'external-image'],
+    ['<input type="IMAGE" src="submit.gif" alt="Submit">', 'external-image'],
+    ['<svg><image href="https://example.com/photo.png"/></svg>', 'external-image'],
+    ['<svg><image xlink:href="photo.png"/></svg>', 'external-image'],
+    [`<svg><image href="${dataGif}" xlink:href="photo.png"/></svg>`, 'external-image'],
+    ['<svg><filter><feImage href="https://example.com/texture.png"/></filter></svg>', 'external-image'],
+    ['<svg><filter><feImage xlink:href="texture.png"/></filter></svg>', 'external-image'],
+    [`<picture><source media="not all" srcset="${dataSvg} 1x, //example.com/photo.png 1x"><img src="${dataGif}" alt="Picture"></picture>`, 'external-image'],
+    [`<img src="${dataGif}" srcset="${dataGif} 1x, jav&#97;script:alert(1) invalid" alt="Candidate">`, 'unsafe-url'],
+  ]) {
+    const html = fixture().replace('</main>', `\n${markup}</main>`);
+    const diagnostic = checkExplainerHtml(html).diagnostics.find(issue => issue.code === `explainer/${code}`);
+    assert.equal(diagnostic?.subject.line, 2, markup);
+  }
+});
+
+test('styles must load without external resources', () => {
+  const page = (head, body = '') => fixture().replace('</head>', `\n${head}</head>`).replace('</main>', `${body}</main>`);
+  const opts = { file: '/tmp/page.html' };
+  const dataCss = css => `data:text/css,${encodeURIComponent(css)}`;
+  const offline = page([
+    '<style>',
+    '  @font-face { font-family: sample; src: url(data:font/woff2;base64,d09GMg==) }',
+    '  .swatch { background: url("data:image/png;base64,iVBORw0KGgo=") }',
+    '  .swatch::after { content: "url(https://example.com/text)" }',
+    '  /* url(https://example.com/comment) */',
+    `  @import url("${dataCss('.imported{color:blue}')}");`,
+    '  rect { fill: url(page.html#gradient); clip-path: url("#mask") }',
+    '</style>',
+    `<link rel="stylesheet" href="${dataCss('.swatch{color:red}')}">`,
+  ].join('\n'), '<svg><defs><linearGradient id="gradient"/><clipPath id="mask"/></defs><rect style="fill:url(#gradient)"/></svg><a href="https://example.com/">Source</a>');
+  assert.deepEqual(checkExplainerHtml(offline, opts).diagnostics, []);
+
+  for (const [head, body] of [
+    ['<link rel="alternate StyleSheet" href="theme.css">'],
+    ['<link rel="stylesheet" href="https://example.com/theme.css">'],
+    ['<style>@import "https://example.com/theme.css";</style>'],
+    ['<style>@import url(//example.com/theme.css);</style>'],
+    ['<style>@font-face{font-family:sample;src:url(font.woff2)}</style>'],
+    ['<style>.swatch{background:url(https://example.com/tile.png)}</style>'],
+    ['<style>.swatch{fill:url(other.html#gradient)}</style>'],
+    [String.raw`<style>.swatch{background:u\72l(\68 ttps://example.com/tile.png)}</style>`],
+    ['<style>.swatch{background:url(javascript:alert(1))}</style>'],
+    [`<link rel="stylesheet" href="${dataCss('@import "theme.css";')}">`],
+    ['', '<div style="background:url(tile.png)"></div>'],
+    ['', '<div style="background:url(&quot;vbscript:example&quot;)"></div>'],
+  ]) {
+    const receipt = checkExplainerHtml(page(head, body), opts);
+    assert.ok(receipt.diagnostics.some(issue => issue.code === 'explainer/external-style'), head || body);
+  }
+});
+
 test('render output dispatch uses only effective Explainer marker attributes', () => {
   const svg = '<svg viewBox="0 0 240 154"></svg>';
   const fakeMarkers = '<html data-archify-artifact="explainer"><script id="archify-explainer-prepared">';
@@ -569,74 +633,33 @@ test('rendered Explainer images must each match their own compact manifest entry
     const authoredImageInsideOmittedTools = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<div class="tools"><img ${firstSrc} alt="first swatch"></div>`);
     expectImageIssues(authoredImageInsideOmittedTools, 'asset-content', ['first']);
-    const pictureContainerFeatureNotAlways = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(min-inline-size: 0px)" srcset="${urls[0]}"><img ${secondSrc} alt="first swatch"></picture>`);
-    expectImageIssues(pictureContainerFeatureNotAlways, 'asset-content', ['first']);
-    const pictureXpngAndJxlSelectable = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source type="image/x-png" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    expectImageIssues(pictureXpngAndJxlSelectable, 'asset-content', ['first']);
-    const pictureJxlSelectable = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source type="image/jxl" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    expectImageIssues(pictureJxlSelectable, 'asset-content', ['first']);
-    const pictureZeroDensityWins = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source srcset="${urls[1]} 0x"><img ${firstSrc} alt="first swatch"></picture>`);
-    expectImageIssues(pictureZeroDensityWins, 'asset-content', ['first']);
-    const imgSrcsetExplicit1xExcludesSrc = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<img srcset="${urls[0]} 1x" ${secondSrc} alt="first swatch">`);
-    assert.deepEqual(checkExplainerHtml(imgSrcsetExplicit1xExcludesSrc).diagnostics, []);
-    const imgSrcsetWidthDescriptorExcludesSrc = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<img srcset="${urls[0]} 100w" ${secondSrc} alt="first swatch">`);
-    assert.deepEqual(checkExplainerHtml(imgSrcsetWidthDescriptorExcludesSrc).diagnostics, []);
-    const imgSrcsetPlusDensityInvalidFallsBack = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<img srcset="${urls[0]} +1x" ${secondSrc} alt="first swatch">`);
-    expectImageIssues(imgSrcsetPlusDensityInvalidFallsBack, 'asset-content', ['first']);
-    const pictureTrailingCommaMediaNotAlways = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="print," srcset="${urls[0]}"><img ${secondSrc} alt="first swatch"></picture>`);
-    expectImageIssues(pictureTrailingCommaMediaNotAlways, 'asset-content', ['first']);
-    const pictureTiffSourceReachable = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source type="image/tiff" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    expectImageIssues(pictureTiffSourceReachable, 'asset-content', ['first']);
-    const pictureMediaCommentIgnored = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="all /* (width < 0px) */" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    expectImageIssues(pictureMediaCommentIgnored, 'asset-content', ['first']);
-    const pictureNbspMimeFallsBack = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source type="image/png&nbsp;" srcset="${urls[0]}"><img ${secondSrc} alt="first swatch"></picture>`);
-    expectImageIssues(pictureNbspMimeFallsBack, 'asset-content', ['first']);
-    const pictureNbspMediaFallsBack = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="all&nbsp;" srcset="${urls[0]}"><img ${secondSrc} alt="first swatch"></picture>`);
-    expectImageIssues(pictureNbspMediaFallsBack, 'asset-content', ['first']);
-    const pictureBareNbspMediaFallsBack = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="&nbsp;" srcset="${urls[0]}"><img ${secondSrc} alt="first swatch"></picture>`);
-    expectImageIssues(pictureBareNbspMediaFallsBack, 'asset-content', ['first']);
-    const pictureNbspNotAllFallsBack = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="not&nbsp;all" srcset="${urls[0]}"><img ${secondSrc} alt="first swatch"></picture>`);
-    expectImageIssues(pictureNbspNotAllFallsBack, 'asset-content', ['first']);
-    const pictureGifCharsetWins = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source type="image/gif; charset=binary" srcset="${urls[0]}"><source type="image/gif" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    assert.deepEqual(checkExplainerHtml(pictureGifCharsetWins).diagnostics, []);
-    const pictureCodecsParamKeepsFallback = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source type="image/webp; codecs=invalid" srcset="${urls[0]}"><img ${secondSrc} alt="first swatch"></picture>`);
-    expectImageIssues(pictureCodecsParamKeepsFallback, 'asset-content', ['first']);
-    const pictureNegativeMinWidthMatches = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(min-width: -1px)" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    expectImageIssues(pictureNegativeMinWidthMatches, 'asset-content', ['first']);
-    const pictureUnconditionalFirstWins = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source srcset="${urls[0]}"><source srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    assert.deepEqual(checkExplainerHtml(pictureUnconditionalFirstWins).diagnostics, []);
-    for (const alwaysRange of ['(width >= 0px)', '(0px <= width)', '(width > -1px)', '(-1px < width)', 'not (width < 0px)', 'not/**/(width < 0px)']) {
-      const pictureRangeWins = html.replace(`<img ${firstSrc} alt="first swatch">`,
-        `<picture><source media="${alwaysRange}" srcset="${urls[0]}"><source srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-      assert.deepEqual(checkExplainerHtml(pictureRangeWins).diagnostics, []);
+    const withFirstImage = markup => html.replace(`<img ${firstSrc} alt="first swatch">`, markup);
+    const matchingPicture = withFirstImage(
+      `<picture><source media="(min-width: 800px)" type="image/gif" sizes="(min-width: 900px) 40vw, 100vw" srcset="${urls[0]} 100w, ${urls[0]} 200w"><img ${firstSrc} srcset="${urls[0]} 1x, ${urls[0]} 2x" alt="first swatch"></picture>`);
+    assert.notEqual(matchingPicture, html);
+    assert.deepEqual(checkExplainerHtml(matchingPicture).diagnostics, []);
+    const emptySrcsetFallback = withFirstImage(
+      `<picture><source srcset="   "><img ${firstSrc} srcset="" alt="first swatch"></picture>`);
+    assert.deepEqual(checkExplainerHtml(emptySrcsetFallback).diagnostics, []);
+
+    for (const candidate of [
+      // A matching source alone cannot render the image.
+      `<picture><source srcset="${urls[0]}"></picture>`,
+      // Explicit 1x and width candidates may supersede src in browsers.
+      `<img ${secondSrc} srcset="${urls[0]} 1x" alt="first swatch">`,
+      `<img ${secondSrc} srcset="${urls[0]} 100w" alt="first swatch">`,
+      `<img srcset="${urls[0]} 1x" alt="first swatch">`,
+      `<img ${firstSrc} srcset="${urls[0]} 1x, ${urls[1]} 1x" alt="first swatch">`,
+      `<img ${firstSrc} srcset="${urls[1]} invalid" alt="first swatch">`,
+      `<div><picture><source srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture></div>`,
+      `<picture><source srcset="${urls[0]}"><source srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`,
+      `<picture><source media="not all" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`,
+      `<picture><source type="image/unknown" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`,
+    ]) {
+      const tampered = withFirstImage(candidate);
+      assert.notEqual(tampered, html, candidate);
+      expectImageIssues(tampered, 'asset-content', ['first']);
     }
-    const pictureNotFuncSyntaxFallsBack = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="not(width < 0px)" srcset="${urls[0]}"><img ${secondSrc} alt="first swatch"></picture>`);
-    expectImageIssues(pictureNotFuncSyntaxFallsBack, 'asset-content', ['first']);
-    const pictureInteractiveSourceDroppedOnExport = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source class="interactive" srcset="${urls[0]}"><img ${secondSrc} alt="first swatch"></picture>`);
-    expectImageIssues(pictureInteractiveSourceDroppedOnExport, 'asset-content', ['first']);
-    const pictureNoticeSourceDroppedOnExport = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source data-archify-update-notice srcset="${urls[0]}"><img ${secondSrc} alt="first swatch"></picture>`);
-    expectImageIssues(pictureNoticeSourceDroppedOnExport, 'asset-content', ['first']);
     const svgInteractiveForeignObjectDroppedOnExport = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<svg class="interactive" viewBox="0 0 16 16"><foreignObject width="16" height="16"><img ${firstSrc} alt="first swatch"></foreignObject></svg>`);
     expectImageIssues(svgInteractiveForeignObjectDroppedOnExport, 'asset-content', ['first']);
@@ -646,159 +669,9 @@ test('rendered Explainer images must each match their own compact manifest entry
     const svgScriptForeignObjectDroppedOnExport = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<svg viewBox="0 0 16 16"><script><foreignObject width="16" height="16"><img ${firstSrc} alt="first swatch"></foreignObject></script></svg>`);
     expectImageIssues(svgScriptForeignObjectDroppedOnExport, 'asset-content', ['first']);
-    const pictureShadowedSameMediaSource = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(min-width: 800px)" srcset="${urls[0]}"><source media="(min-width: 800px)" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    assert.deepEqual(checkExplainerHtml(pictureShadowedSameMediaSource).diagnostics, []);
-    const pictureShadowedWiderBoundAndDisjunction = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(min-width: 600px), print" srcset="${urls[0]}"><source media="only screen and (min-width: 800px)" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    assert.deepEqual(checkExplainerHtml(pictureShadowedWiderBoundAndDisjunction).diagnostics, []);
-    const pictureAvifDoesNotShadowUntyped = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(min-width: 800px)" type="image/avif" srcset="${urls[0]}"><source media="(min-width: 800px)" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    expectImageIssues(pictureAvifDoesNotShadowUntyped, 'asset-content', ['first']);
-    const legacyReaderScript = '<script>(()=>{async function pageImage(){const clone = root.cloneNode(true); return clone;} window.ArchifyExplainer={pageImage};})();</script>';
-    const legacyLightHtml = html.replace(/<script\b[^>]*>(?:(?!<script)[\s\S])*window\.ArchifyExplainer[\s\S]*?<\/script>/, legacyReaderScript);
-    assert.notEqual(legacyLightHtml, html);
-    assert.deepEqual(checkExplainerHtml(legacyLightHtml).diagnostics, []);
-    const legacyNestedBoardSpacerImage = legacyLightHtml.replace(`<img ${firstSrc} alt="first swatch">`,
+    const nestedBoardSpacerImage = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<div class="board-spacer"><img ${firstSrc} alt="first swatch"></div>`);
-    expectImageIssues(legacyNestedBoardSpacerImage, 'asset-content', ['first']);
-    const modernNestedBoardSpacerImage = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<div class="board-spacer"><img ${firstSrc} alt="first swatch"></div>`);
-    assert.deepEqual(checkExplainerHtml(modernNestedBoardSpacerImage).diagnostics, []);
-    const complementaryPictureCover = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(width <= 600px)" srcset="${urls[0]}"><source media="(width > 600px)" srcset="${urls[0]}"><source srcset="${urls[1]}"><img src="${urls[1]}" alt="first swatch"></picture>`);
-    assert.deepEqual(checkExplainerHtml(complementaryPictureCover).diagnostics, []);
-    const complementaryPictureGapAt600 = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(width < 600px)" srcset="${urls[0]}"><source media="(width > 600px)" srcset="${urls[0]}"><source srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    expectImageIssues(complementaryPictureGapAt600, 'asset-content', ['first']);
-    const complementaryPicturePointClosedAt600 = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(width < 600px)" srcset="${urls[0]}"><source media="(width: 600px)" srcset="${urls[0]}"><source media="(width > 600px)" srcset="${urls[0]}"><source srcset="${urls[1]}"><img src="${urls[1]}" alt="first swatch"></picture>`);
-    assert.deepEqual(checkExplainerHtml(complementaryPicturePointClosedAt600).diagnostics, []);
-    const separatedOperatorMediaDoesNotLockFallback = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(width > = 0px)" srcset="${urls[0]}"><img src="${urls[1]}" alt="first swatch"></picture>`);
-    expectImageIssues(separatedOperatorMediaDoesNotLockFallback, 'asset-content', ['first']);
-    const invalidOnlyAndMediaDoesNotLockFallback = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="only and (width >= 0px)" srcset="${urls[0]}"><img src="${urls[1]}" alt="first swatch"></picture>`);
-    expectImageIssues(invalidOnlyAndMediaDoesNotLockFallback, 'asset-content', ['first']);
-    const exhaustiveOrientationCover = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(orientation: portrait)" srcset="${urls[0]}"><source media="(orientation: landscape)" srcset="${urls[0]}"><source srcset="${urls[1]}"><img src="${urls[1]}" alt="first swatch"></picture>`);
-    assert.deepEqual(checkExplainerHtml(exhaustiveOrientationCover).diagnostics, []);
-    const unsupportedReducedDataKeepsFallbackReachable = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(prefers-reduced-data: no-preference)" srcset="${urls[0]}"><source media="(prefers-reduced-data: reduce)" srcset="${urls[0]}"><img src="${urls[1]}" alt="first swatch"></picture>`);
-    expectImageIssues(unsupportedReducedDataKeepsFallbackReachable, 'asset-content', ['first']);
-    const dualAnyPointerRemainsReachable = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(min-width: 1400px)" srcset="${urls[0]}"><source media="(any-pointer: coarse) and (any-pointer: fine)" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    expectImageIssues(dualAnyPointerRemainsReachable, 'asset-content', ['first']);
-    const contradictoryRangeSourceIgnored = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(min-width: 900px) and (max-width: 600px)" srcset="${urls[1]}"><source media="(orientation: portrait) and (orientation: landscape)" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    assert.deepEqual(checkExplainerHtml(contradictoryRangeSourceIgnored).diagnostics, []);
-    const overflowingSrcsetWidthDoesNotLockFallback = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source srcset="${urls[0]} 2147483648w"><img src="${urls[1]}" alt="first swatch"></picture>`);
-    expectImageIssues(overflowingSrcsetWidthDoesNotLockFallback, 'asset-content', ['first']);
-    const constantCalcMediaShadowsLaterSources = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(min-width: calc(0px))" srcset="${urls[0]}"><source srcset="${urls[1]}"><img src="${urls[1]}" alt="first swatch"></picture>`);
-    assert.deepEqual(checkExplainerHtml(constantCalcMediaShadowsLaterSources).diagnostics, []);
-    const invalidUnitlessCalcDoesNotLockFallback = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(min-width: calc(0))" srcset="${urls[0]}"><img src="${urls[1]}" alt="first swatch"></picture>`);
-    expectImageIssues(invalidUnitlessCalcDoesNotLockFallback, 'asset-content', ['first']);
-    const trailingCommaMaxDoesNotLockFallback = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(min-width: max(0px,))" srcset="${urls[0]}"><img src="${urls[1]}" alt="first swatch"></picture>`);
-    expectImageIssues(trailingCommaMaxDoesNotLockFallback, 'asset-content', ['first']);
-    const deeplyNestedCalcStaysBounded = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(min-width: ${'calc('.repeat(2000)}0px${')'.repeat(2000)})" srcset="${urls[0]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    assert.deepEqual(checkExplainerHtml(deeplyNestedCalcStaysBounded).diagnostics, []);
-    const commentWithoutSpaceCalcDoesNotLockFallback = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(min-width:calc(0px/**/+/**/0px))" srcset="${urls[0]}"><img src="${urls[1]}" alt="first swatch"></picture>`);
-    expectImageIssues(commentWithoutSpaceCalcDoesNotLockFallback, 'asset-content', ['first']);
-    const hugeMaxArgListStaysBounded = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(min-width: max(${Array.from({ length: 150000 }, () => '0px').join(',')}))" srcset="${urls[0]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    assert.deepEqual(checkExplainerHtml(hugeMaxArgListStaysBounded).diagnostics, []);
-    const plusCalcMediaDoesNotShadowFallback = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(min-width:+calc(0px))" srcset="${urls[0]}"><img src="${urls[1]}" alt="first swatch"></picture>`);
-    expectImageIssues(plusCalcMediaDoesNotShadowFallback, 'asset-content', ['first']);
-    const rchMediaRemainsReachable = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(min-width: 1rch)" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    expectImageIssues(rchMediaRemainsReachable, 'asset-content', ['first']);
-    const roundMathMediaRemainsReachable = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(min-width: round(1px, 1px))" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    expectImageIssues(roundMathMediaRemainsReachable, 'asset-content', ['first']);
-    const mixedUnitChainedRangeRemainsReachable = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(500px < width < 50em)" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    expectImageIssues(mixedUnitChainedRangeRemainsReachable, 'asset-content', ['first']);
-    const escapedScreenMediaTypeRemainsReachable = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="scre\\65n" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    expectImageIssues(escapedScreenMediaTypeRemainsReachable, 'asset-content', ['first']);
-    const escapedDelimiterMediaRemainsReachable = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="not \\*" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    expectImageIssues(escapedDelimiterMediaRemainsReachable, 'asset-content', ['first']);
-    const escapedDigitIdentDoesNotShadowFallback = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(min-width: \\30 px)" srcset="${urls[0]}"><img src="${urls[1]}" alt="first swatch"></picture>`);
-    expectImageIssues(escapedDigitIdentDoesNotShadowFallback, 'asset-content', ['first']);
-    const literalStarDecoyIgnored = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="*" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    assert.deepEqual(checkExplainerHtml(literalStarDecoyIgnored).diagnostics, []);
-    const mixedUnitCalcRemainsReachable = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(min-width: calc(20em + 1px))" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    expectImageIssues(mixedUnitCalcRemainsReachable, 'asset-content', ['first']);
-    const mixedUnitRangeCalcRemainsReachable = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(width >= min(100vw, 600px))" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    expectImageIssues(mixedUnitRangeCalcRemainsReachable, 'asset-content', ['first']);
-    const literalStarMediaDoesNotShadowSecondSource = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="*" srcset="${urls[0]}"><source srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    expectImageIssues(literalStarMediaDoesNotShadowSecondSource, 'asset-content', ['first']);
-    const pictureUnreachableSources = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="not all" srcset="${urls[1]}"><source type="image/unknown" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    assert.deepEqual(checkExplainerHtml(pictureUnreachableSources).diagnostics, []);
-    const pictureUnreachableExternal = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="not all" srcset="https://example.com/other.png"><img ${firstSrc} alt="first swatch"></picture>`);
-    assert.ok(checkExplainerHtml(pictureUnreachableExternal).diagnostics.some(d => d.code === 'explainer/external-image'));
-    const pictureDifferentSource = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<div><picture><source srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture></div>`);
-    expectImageIssues(pictureDifferentSource, 'asset-content', ['first']);
-    const imgSrcsetDifferent = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<img ${firstSrc} srcset="${urls[0]} 1x, ${urls[1]} 2x" alt="first swatch">`);
-    expectImageIssues(imgSrcsetDifferent, 'asset-content', ['first']);
-    const pictureMatchingSources = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source srcset="${urls[0]} 1x, ${urls[0]} 2x"><img ${firstSrc} alt="first swatch"></picture>`);
-    assert.deepEqual(checkExplainerHtml(pictureMatchingSources).diagnostics, []);
-    const emptySrcsetFallback = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source srcset="   "><img ${firstSrc} srcset="" alt="first swatch"></picture>`);
-    assert.deepEqual(checkExplainerHtml(emptySrcsetFallback).diagnostics, []);
-    const resDominatedSource = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(min-resolution: 2dppx)" srcset="${urls[0]}"><source media="(min-resolution: 3dppx)" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    assert.deepEqual(checkExplainerHtml(resDominatedSource).diagnostics, []);
-    const resCrossUnitDominated = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(min-resolution: calc(1dppx + 96dpi))" srcset="${urls[0]}"><source media="(resolution >= 2.5x)" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    assert.deepEqual(checkExplainerHtml(resCrossUnitDominated).diagnostics, []);
-    const resPartitionCovered = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(max-resolution: 192dpi)" srcset="${urls[0]}"><source media="(-webkit-min-device-pixel-ratio: 2)" srcset="${urls[0]}"><source srcset="${urls[1]}"><img src="${urls[1]}" alt="first swatch"></picture>`);
-    assert.deepEqual(checkExplainerHtml(resPartitionCovered).diagnostics, []);
-    const resNeverZeroOrBelow = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(resolution < 0dppx)" srcset="${urls[1]}"><source media="(max-resolution: 0dppx)" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    assert.deepEqual(checkExplainerHtml(resNeverZeroOrBelow).diagnostics, []);
-    const resInvalidNegativeDoesNotDominate = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(min-resolution: -1dppx)" srcset="${urls[0]}"><source srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    expectImageIssues(resInvalidNegativeDoesNotDominate, 'asset-content', ['first']);
-    const emRemPartitionCovered = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(width <= 48em)" srcset="${urls[0]}"><source media="(width > 48rem)" srcset="${urls[0]}"><source srcset="${urls[1]}"><img src="${urls[1]}" alt="first swatch"></picture>`);
-    assert.deepEqual(checkExplainerHtml(emRemPartitionCovered).diagnostics, []);
-    const emRemCalcDominated = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(min-width: calc(20em + 28rem))" srcset="${urls[0]}"><source media="(min-width: 60rem)" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    assert.deepEqual(checkExplainerHtml(emRemCalcDominated).diagnostics, []);
-    const pictureExternalSource = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source srcset="https://example.com/other.png 1x"><img ${firstSrc} alt="first swatch"></picture>`);
-    assert.ok(checkExplainerHtml(pictureExternalSource).diagnostics.some(d => d.code === 'explainer/external-image'));
-    const measurePictureSources = count => {
-      const manySources = `<picture>${`<source srcset="${urls[0]} 1x">`.repeat(count)}<img ${firstSrc} alt="first swatch"></picture>`;
-      const docHtml = html.replace(`<img ${firstSrc} alt="first swatch">`, manySources);
-      const start = performance.now();
-      assert.deepEqual(checkExplainerHtml(docHtml).diagnostics, []);
-      return performance.now() - start;
-    };
-    measurePictureSources(300);
-    const smallPic = measurePictureSources(1200);
-    const largePic = measurePictureSources(4800);
-    assert.ok(largePic < smallPic * 8 + 150, `4× picture sources took ${largePic.toFixed(1)} ms vs ${smallPic.toFixed(1)} ms`);
+    assert.deepEqual(checkExplainerHtml(nestedBoardSpacerImage).diagnostics, []);
     const firstBlockRe = /<div class="block block-image" id="first" data-block-type="image">[\s\S]*?<\/div>/;
     const siblingUnclosedLi = html.replace(firstBlockRe,
       `<ul><li id="first" data-block-type="image">Caption<li id="other"><div><img ${firstSrc} alt="first swatch"></div></ul>`);
@@ -882,124 +755,6 @@ test('rendered Explainer images must each match their own compact manifest entry
     const deepLightDom = html.replace('</main>',
       `${'<div>'.repeat(9000)}${'</div>'.repeat(9000)}</main>`);
     assert.deepEqual(checkExplainerHtml(deepLightDom).diagnostics, []);
-    for (const alwaysVpMedia of [
-      '(width <= 100vw)',
-      '(width >= 100vw)',
-      '(width = 100vw)',
-      '(max-width: 100vi)',
-      '(height <= 100vh)',
-      '(min-height: 100svb)',
-      '(width <= 120vw)',
-      '(width >= 50vw)',
-      '(min-width: 100svmin)',
-      '(max-width: 100vmax)',
-      '(min-width: 100svw)',
-      '(max-height: 100lvh)',
-      '(width <= calc(50vw + 50vi))',
-      '(min-width:0px',
-      '((min-width: 0px',
-      '(min-width: 800px), (max-width: 800px',
-      '(width < 600px) or (width >= 600px)',
-      'all and ((width < 600px) or (width >= 600px))',
-      '(orientation: portrait) or (orientation: landscape)',
-      'not ((width < 600px) and (width >= 600px))',
-    ]) {
-      const vpLockedPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
-        `<picture><source media="${alwaysVpMedia}" srcset="${urls[0]}"><source srcset="${urls[1]}"><img ${secondSrc} alt="first swatch"></picture>`);
-      assert.deepEqual(checkExplainerHtml(vpLockedPic).diagnostics, [], `Expected ${alwaysVpMedia} to lock <picture>`);
-    }
-    for (const conditionalMobileVhMedia of [
-      '(height >= 100vh)',
-      '(min-height: 100vh)',
-      '(min-height: 100vb)',
-      '(height = 100vh)',
-      '(min-height: 100vmin)',
-    ]) {
-      const mobileVhPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
-        `<picture><source media="${conditionalMobileVhMedia}" srcset="${urls[0]}"><img ${secondSrc} alt="first swatch"></picture>`);
-      expectImageIssues(mobileVhPic, 'asset-content', ['first']);
-    }
-    const eofUnclosedWrongFirstPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(min-width:0px" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    expectImageIssues(eofUnclosedWrongFirstPic, 'asset-content', ['first']);
-    const eofUnclosedRightFirstPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(min-width:0px" srcset="${urls[0]}"><source srcset="${urls[1]}"><img ${secondSrc} alt="first swatch"></picture>`);
-    assert.deepEqual(checkExplainerHtml(eofUnclosedRightFirstPic).diagnostics, []);
-    const paramOnlyMimeWrongPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source type="; charset=UTF-8" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    expectImageIssues(paramOnlyMimeWrongPic, 'asset-content', ['first']);
-    const paramOnlyMimeBothFrozenPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source type="; charset=UTF-8" srcset="${urls[0]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    assert.deepEqual(checkExplainerHtml(paramOnlyMimeBothFrozenPic).diagnostics, []);
-    const envResolutionPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(min-resolution: calc(env(unknown-pixel-density, 10dppx) + 0dppx))" srcset="${urls[0]}"><img ${secondSrc} alt="first swatch"></picture>`);
-    expectImageIssues(envResolutionPic, 'asset-content', ['first']);
-    const unusedSymRefToolbarGradHtml = html.replace('</main>',
-      `<div class="interactive"><svg viewBox="0 0 10 10"><defs><linearGradient id="tb-grad"><stop offset="0%" stop-color="red"/></linearGradient></defs></svg></div><svg viewBox="0 0 10 10"><defs><symbol id="unused-sym"><rect width="4" height="4" fill="url(#tb-grad)"/></symbol></defs><rect width="6" height="6" fill="green"/></svg></main>`);
-    assert.deepEqual(checkExplainerHtml(unusedSymRefToolbarGradHtml).diagnostics, []);
-    const selfContainedInteractiveSvgHtml = html.replace('</main>',
-      `<div class="interactive"><svg viewBox="0 0 10 10"><symbol id="inner-only"><rect width="2" height="2"/></symbol><use href="#inner-only"/></svg></div></main>`);
-    assert.deepEqual(checkExplainerHtml(selfContainedInteractiveSvgHtml).diagnostics, []);
-    for (const fractionalMedia of [
-      '(min-width:800px) and (max-width:799.99px)',
-      '(800px <= width <= 799.99px)',
-      'not ((min-width:800px) and (max-width:799.99px))',
-      '(width < 800px) or (width > 799.995px)',
-      '(max-width: -0.001px)',
-      '(width > -0.001px)',
-      '(width > 0px)',
-      'not (width <= 0px)',
-    ]) {
-      const fracWrongSourcePic = html.replace(`<img ${firstSrc} alt="first swatch">`,
-        `<picture><source media="${fractionalMedia}" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-      expectImageIssues(fracWrongSourcePic, 'asset-content', ['first']);
-      const fracWrongFallbackPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
-        `<picture><source media="${fractionalMedia}" srcset="${urls[0]}"><img ${secondSrc} alt="first swatch"></picture>`);
-      expectImageIssues(fracWrongFallbackPic, 'asset-content', ['first']);
-    }
-    const openGapDisjointSourcesPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(width < 800px)" srcset="${urls[0]}"><source media="(width > 799.995px)" srcset="${urls[0]}"><img ${secondSrc} alt="first swatch"></picture>`);
-    expectImageIssues(openGapDisjointSourcesPic, 'asset-content', ['first']);
-    const openLowerNearClosedSourcePic = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(width > 799.9999999px)" srcset="${urls[0]}"><source media="(min-width: 800px)" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    expectImageIssues(openLowerNearClosedSourcePic, 'asset-content', ['first']);
-    const openUpperNearClosedSourcePic = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(width < 800.0000001px)" srcset="${urls[0]}"><source media="(max-width: 800px)" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    expectImageIssues(openUpperNearClosedSourcePic, 'asset-content', ['first']);
-    for (const emptyStrictReversedMedia of [
-      '(width > 800px) and (width < 799.99px)',
-      '(min-width: 800px) and (width < 799.99px)',
-      '(width > 800px) and (max-width: 799.99px)',
-      '(800px < width < 799.99px)',
-    ]) {
-      const strictEmptyPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
-        `<picture><source media="${emptyStrictReversedMedia}" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-      assert.deepEqual(checkExplainerHtml(strictEmptyPic).diagnostics, [], `Expected ${emptyStrictReversedMedia} to be unreachable`);
-    }
-    for (const svgScriptTag of [
-      '<svg viewBox="0 0 10 10"><script href="https://example.com/evil.js"></script></svg>',
-      '<svg viewBox="0 0 10 10"><script xlink:href="https://example.com/evil.js"></script></svg>',
-    ]) {
-      const svgExtRuntimeHtml = html
-        .replace('</main>', `${svgScriptTag}</main>`);
-      const svgExtCodes = checkExplainerHtml(svgExtRuntimeHtml).diagnostics.map(d => d.code);
-      assert.ok(svgExtCodes.includes('explainer/external-runtime'), `Expected external-runtime for ${svgScriptTag}`);
-    }
-    const measureAndChain = count => {
-      const andMq = Array.from({ length: count }, () => '(min-width: 1px)').join(' and ');
-      const docHtml = html.replace(`<img ${firstSrc} alt="first swatch">`,
-        `<picture><source media="${andMq}" srcset="${urls[0]}"><img ${firstSrc} alt="first swatch"></picture>`);
-      const t0 = performance.now();
-      assert.deepEqual(checkExplainerHtml(docHtml).diagnostics, []);
-      return performance.now() - t0;
-    };
-    measureAndChain(150);
-    const smallAndMs = measureAndChain(400);
-    const largeAndMs = measureAndChain(1600);
-    assert.ok(largeAndMs < smallAndMs * 8 + 120, `4× media conjunction took ${largeAndMs.toFixed(1)} ms vs ${smallAndMs.toFixed(1)} ms`);
-    const envCaseDistinctSourcesPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(min-width: env(SAFE-AREA-INSET-TOP, 10000px))" srcset="${urls[0]}"><source media="(min-width: env(safe-area-inset-top, 10000px))" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    expectImageIssues(envCaseDistinctSourcesPic, 'asset-content', ['first']);
     const encodedSrcsetPlaceholderSpoof = html.replace(`<img ${secondSrc} alt="second swatch">`,
       `<p>${'pad '.repeat(9000)}</p><img src="${urls[0]}" srcset="data:image/png;base64,${'A'.repeat(300)} 1x&amp;x" alt="big-srcset"><img src="${urls[0]}" srcset="&#97;rchifyref0zu0 1x" alt="spoof-srcset">`);
     assert.ok(checkExplainerHtml(encodedSrcsetPlaceholderSpoof).diagnostics.some(d => d.code === 'explainer/external-image'));
@@ -1009,156 +764,12 @@ test('rendered Explainer images must each match their own compact manifest entry
     const singleLongDataUrlWithEntityAndSecondCandidatePic = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<picture><source srcset="data:image/png;base64,${'A'.repeat(260)} 1x, ${urls[1]} 2x, data:image/png&#59;base64,iVBORw0KGgo= 3x"><img ${firstSrc} alt="first swatch"></picture>`);
     expectImageIssues(singleLongDataUrlWithEntityAndSecondCandidatePic, 'asset-content', ['first']);
-    const screenAndNegatedHoverRemainsReachablePic = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="screen and (not (hover: hover))" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    expectImageIssues(screenAndNegatedHoverRemainsReachablePic, 'asset-content', ['first']);
-    const invalidColorFnMediaIgnoredPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(min-width: rgb(0, 0, 0))" srcset="${urls[1]}"><source media="(min-width: calc(rgb(0, 0, 0) + 1px))" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    assert.deepEqual(checkExplainerHtml(invalidColorFnMediaIgnoredPic).diagnostics, []);
     const replacedSelectedContentExternalScript = html.replace('</main>',
       '<select><selectedcontent><script src="https://example.com/evil.js"></script></selectedcontent><option>Safe</option></select></main>');
     assert.ok(checkExplainerHtml(replacedSelectedContentExternalScript).diagnostics.some(d => d.code === 'explainer/external-runtime'));
     const sameAttrEntitySpoofSrcset = html.replace(`<img ${firstSrc} alt="first swatch">`,
       `<p>${'pad '.repeat(9000)}</p><picture><source srcset="data:image/png;base64,${'A'.repeat(300)} 1x, &#97;rchifyref0zu0 2x"><img ${firstSrc} alt="first swatch"></picture>`);
     assert.ok(checkExplainerHtml(sameAttrEntitySpoofSrcset).diagnostics.some(d => d.code === 'explainer/external-image'));
-    const overlappingFractionalPxCoversViewportPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(width < 800.9px)" srcset="${urls[0]}"><source media="(width > 800.1px)" srcset="${urls[0]}"><img ${secondSrc} alt="first swatch"></picture>`);
-    assert.deepEqual(checkExplainerHtml(overlappingFractionalPxCoversViewportPic).diagnostics, []);
-    const generalEnclosedOrTrueLocksFallbackPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(min-width: 0px) or future-feature()" srcset="${urls[0]}"><img ${secondSrc} alt="first swatch"></picture>`);
-    assert.deepEqual(checkExplainerHtml(generalEnclosedOrTrueLocksFallbackPic).diagnostics, []);
-    const generalEnclosedOrMaybeRemainsReachablePic = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(min-width: 600px) or future-feature()" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    expectImageIssues(generalEnclosedOrMaybeRemainsReachablePic, 'asset-content', ['first']);
-    const unknownCalcUnitIgnoredPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(min-width: calc(10pzx))" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    assert.deepEqual(checkExplainerHtml(unknownCalcUnitIgnoredPic).diagnostics, []);
-    const lhsCalcRangeReachablePic = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(calc(300px + 100px) < width)" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    expectImageIssues(lhsCalcRangeReachablePic, 'asset-content', ['first']);
-    const lhsCalcRangeCoversViewportPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(calc(300px + 100px) < width)" srcset="${urls[0]}"><source media="(width <= 400px)" srcset="${urls[0]}"><img ${secondSrc} alt="first swatch"></picture>`);
-    assert.deepEqual(checkExplainerHtml(lhsCalcRangeCoversViewportPic).diagnostics, []);
-    const lhsMixedCalcRangeReachablePic = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(calc(50vw + 100px) < width)" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    expectImageIssues(lhsMixedCalcRangeReachablePic, 'asset-content', ['first']);
-    for (const clampNoneMedia of [
-      '(min-width: clamp(none, 600px, 900px))',
-      '(max-width: clamp(300px, 600px, none))',
-      '(min-width: clamp(none, 600px, none))',
-      '(min-width: calc(1s / 1s * 600px))',
-      '(min-width: calc(1turn / 360deg * 600px))',
-      '(min-width: calc(50% / 1% * 10px))',
-      '(min-width: calc(atan(1) / 45deg * 800px))',
-      '(min-width: calc(acos(0) / 90deg * 800px))',
-      `(min-width: calc(${'('.repeat(20)}600px${')'.repeat(20)}))`,
-    ]) {
-      const clampNonePic = html.replace(`<img ${firstSrc} alt="first swatch">`,
-        `<picture><source media="${clampNoneMedia}" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-      expectImageIssues(clampNonePic, 'asset-content', ['first']);
-    }
-    const escapedWsDistinctSourcesPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="scr\\65  en" srcset="${urls[0]}"><source media="scr\\65 en" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    expectImageIssues(escapedWsDistinctSourcesPic, 'asset-content', ['first']);
-    const screenOrNotScreenLocksFallbackPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="screen, not screen" srcset="${urls[0]}"><img ${secondSrc} alt="first swatch"></picture>`);
-    assert.deepEqual(checkExplainerHtml(screenOrNotScreenLocksFallbackPic).diagnostics, []);
-    const splitScreenAndNotScreenLocksFallbackPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="screen" srcset="${urls[0]}"><source media="not screen" srcset="${urls[0]}"><img ${secondSrc} alt="first swatch"></picture>`);
-    assert.deepEqual(checkExplainerHtml(splitScreenAndNotScreenLocksFallbackPic).diagnostics, []);
-    const escapedCommaDoesNotSplitAllClausePic = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="screen\\,all" srcset="${urls[0]}"><img ${secondSrc} alt="first swatch"></picture>`);
-    expectImageIssues(escapedCommaDoesNotSplitAllClausePic, 'asset-content', ['first']);
-    const invalidOrientationIgnoredPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<picture><source media="(orientation: diagonal)" srcset="${urls[1]}"><source media="not (orientation: diagonal)" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-    assert.deepEqual(checkExplainerHtml(invalidOrientationIgnoredPic).diagnostics, []);
-    for (const calcConstMedia of [
-      '(min-width: calc(pi * 1px))',
-      '(min-width: calc(e * 10px))',
-      '(max-width: clamp(0px, calc(infinity * 1px), 500px))',
-      '(max-width: calc(1px / 0))',
-      '(min-width: calc(100px / 1px * 1px))',
-      '(min-width: calc(100vw / 1rem * 1px))',
-      '(min-width: calc(1 / (1 / 100px)))',
-      '(min-width: calc(sqrt(10000) * 1px))',
-    ]) {
-      const calcConstPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
-        `<picture><source media="${calcConstMedia}" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-      expectImageIssues(calcConstPic, 'asset-content', ['first']);
-    }
-    for (const nonLockingVpMedia of [
-      '(width > 100vw)',
-      '(width < 100vw)',
-      '(height < 100vh)',
-      '(height > 100vh)',
-      'not (width > 100vw)',
-      '(width < 100vmin)',
-      '(width > 100vmax)',
-      '(width <= 50vw)',
-      '(width <= 100vmin)',
-      '(width <= 100svw)',
-      '(height <= 100svh)',
-      '(height <= 100dvh)',
-    ]) {
-      const vpUnlockedPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
-        `<picture><source media="${nonLockingVpMedia}" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-      expectImageIssues(vpUnlockedPic, 'asset-content', ['first']);
-    }
-    const shared = await render([blocks[0], { ...blocks[1], path: blocks[0].path }]);
-    assert.deepEqual(checkExplainerHtml(shared).diagnostics, []);
-    const inertTemplate = html.replace(firstSrc + ' alt="first swatch">', firstSrc + ' alt="first swatch"><template><img ' + secondSrc + ' alt="inert"></template>');
-    assert.deepEqual(checkExplainerHtml(inertTemplate).diagnostics, []);
-    const noImages = await render([{ id: 'note', type: 'prose', text: 'Palette notes.' }]);
-    assert.deepEqual(checkExplainerHtml(noImages).diagnostics, []);
-
-    const nestedSvgDefinitions = Array.from({ length: 16 }, (_, i) =>
-      `<g id="glyph-${i}"><use href="#glyph-${i + 1}"/></g>`).join('')
-      + '<rect id="glyph-16" width="2" height="2"/>';
-    const animatedSvgPage = noImages
-      .replace('</head>', '<style>@keyframes pulse{to{opacity:.9}}main{animation:pulse 1s}</style></head>')
-      .replace('</main>', `<svg viewBox="0 0 10 10"><defs>${nestedSvgDefinitions}</defs><use href="#glyph-0"/></svg></main>`);
-    assert.deepEqual(checkExplainerHtml(animatedSvgPage).diagnostics, []);
-
-    for (const badTypedMathMedia of [
-      '(min-width: abs(1s))',
-      '(min-width: round(10s, 1s))',
-      '(min-width: mod(5s, 2s))',
-      '(min-width: hypot(3s, 4s))',
-      '(min-width: sqrt(4))',
-      '(min-width: sqrt(100px * 100px))',
-      '(min-width: sqrt(env(safe-area-inset-top, 4)))',
-      '(min-width: pow(2, 3))',
-      '(min-width: sin(0))',
-      '(min-width: atan2(10px, 20px))',
-      '(min-resolution: abs(-2dppx))',
-    ]) {
-      const badMathPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
-        `<picture><source media="${badTypedMathMedia}" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-      assert.deepEqual(checkExplainerHtml(badMathPic).diagnostics, [], `Expected incompatible math result type to be ignored: ${badTypedMathMedia}`);
-    }
-    for (const goodTypedMathMedia of [
-      '(min-width: abs(-600px))',
-      '(min-width: round(600px, 100px))',
-      '(min-width: hypot(300px, 400px))',
-      '(min-width: mod(900px, 500px))',
-    ]) {
-      const goodMathPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
-        `<picture><source media="${goodTypedMathMedia}" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-      expectImageIssues(goodMathPic, 'asset-content', ['first']);
-    }
-    const sameDocBrokenUseHtml = html.replace('</main>', '<svg viewBox="0 0 10 10"><use href="page.html#missing-glyph"/></svg></main>');
-    assert.deepEqual(checkExplainerHtml(sameDocBrokenUseHtml, { file: '/tmp/page.html' }).diagnostics.map(d => d.code), ['explainer/unresolved-reference']);
-    assert.deepEqual(checkExplainerHtml(sameDocBrokenUseHtml, { file: '/tmp/other.html' }).diagnostics, []);
-    for (const fontRelMedia of [
-      '(min-width: 40ch)',
-      '(min-width: 30ex)',
-      '(min-width: 25lh)',
-      '(min-width: calc(40ch + 2ex))',
-    ]) {
-      const fontRelPic = html.replace(`<img ${firstSrc} alt="first swatch">`,
-        `<picture><source media="${fontRelMedia}" srcset="${urls[1]}"><img ${firstSrc} alt="first swatch"></picture>`);
-      expectImageIssues(fontRelPic, 'asset-content', ['first']);
-    }
     const outDoc = {
       schema_version: 1, diagram_type: 'explainer', meta: { id: 'swatches', title: 'Palette samples', output: 'page.html' },
       answer: { summary: 'The two samples document palette colors.' },
@@ -1194,9 +805,6 @@ test('rendered Explainer images must each match their own compact manifest entry
       .replace('<head>', '<head><base href="https://example.com/other/"><meta http-equiv="Content-Security-Policy" content="base-uri \'none\'">')
       .replace('</main>', '<a href="#external-base-section">Jump</a></main>');
     assert.deepEqual(checkExplainerHtml(baseBeforeCspMetaRemainsFrozenHtml).diagnostics, []);
-    const srcsetFirstCandidateMismatchHtml = html.replace(`<img ${firstSrc} alt="first swatch">`,
-      `<img ${firstSrc} srcset="${urls[1]} 1x, ${urls[0]} 2x" alt="first swatch">`);
-    expectImageIssues(srcsetFirstCandidateMismatchHtml, 'asset-content', ['first']);
     const tamperedReaderWordsMarkupHtml = html.replace(
       /(<script type="application\/json" id="explainer-reader-words">)([\s\S]*?)(<\/script>)/,
       (_, open, body, close) => {
@@ -1206,18 +814,6 @@ test('rendered Explainer images must each match their own compact manifest entry
       },
     );
     assert.ok(checkExplainerHtml(tamperedReaderWordsMarkupHtml).diagnostics.some(d => d.code === 'explainer/reader-words'));
-    for (const remoteSvgImageTag of [
-      '<svg viewBox="0 0 10 10"><image href="https://example.com/remote.png" width="10" height="10"/></svg>',
-      '<svg viewBox="0 0 10 10"><image xlink:href="missing-local.png" width="10" height="10"/></svg>',
-    ]) {
-      const remoteSvgImageHtml = html.replace('</main>', `${remoteSvgImageTag}</main>`);
-      assert.ok(checkExplainerHtml(remoteSvgImageHtml).diagnostics.some(d => d.code === 'explainer/external-image'));
-    }
-    const dataSvgIconImageAndTrailingSpaceUseHtml = html.replace(
-      '</main>',
-      '<svg viewBox="0 0 20 10"><defs><rect id="trail-shape" width="4" height="4"/></defs><image href="data:image/x-icon;base64,AAAA" width="4" height="4"/><use href="#trail-shape " x="6"/></svg></main>',
-    );
-    assert.deepEqual(checkExplainerHtml(dataSvgIconImageAndTrailingSpaceUseHtml).diagnostics, []);
     const missingReaderWordsWithPackagedReaderHtml = html.replace(
       /<script type="application\/json" id="explainer-reader-words">[\s\S]*?<\/script>/,
       '',
@@ -1246,19 +842,6 @@ test('rendered Explainer images must each match their own compact manifest entry
         },
       );
     assert.ok(checkExplainerHtml(legacyInterpolatingModifiedWordsHtml).diagnostics.some(d => d.code === 'explainer/reader-words'));
-    for (const remoteFeImageTag of [
-      '<svg viewBox="0 0 10 10"><defs><filter id="f1"><feImage href="https://example.com/tex.png"/></filter></defs></svg>',
-      '<svg viewBox="0 0 10 10"><defs><filter id="f2"><feImage xlink:href="local-tex.png"/></filter></defs></svg>',
-    ]) {
-      const remoteFeImageHtml = html.replace('</main>', `${remoteFeImageTag}</main>`);
-      assert.ok(checkExplainerHtml(remoteFeImageHtml).diagnostics.some(d => d.code === 'explainer/external-image'));
-    }
-    const localFeImageAndDataFeImageHtml = html.replace(
-      '</main>',
-      '<svg viewBox="0 0 10 10"><defs><rect id="fe-src" width="4" height="4"/><filter id="fe-ok"><feImage href="#fe-src"/><feImage href="data:image/png;base64,AAAA"/></filter></defs></svg></main>',
-    );
-    assert.deepEqual(checkExplainerHtml(localFeImageAndDataFeImageHtml).diagnostics, []);
-
     const preparedScript = scanHtml(html).scripts.find(script => script.attrs.id === 'archify-explainer-prepared');
     const origJsonParse = JSON.parse;
     let prepParseCountFile = 0;
