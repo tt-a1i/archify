@@ -177,7 +177,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   <!-- ARCHIFY:DIAGNOSIS_END -->
 </head>
 <body>
-  <!-- Toolbar: theme, live visual style, trace motion, presentation stage, and export.
+  <!-- Toolbar: theme, live visual style, trace motion, presentation stage, export, and the opt-in meta.return close control.
        Motion appears only for trace-enabled artifacts and has no shortcut;
        Keyboard: T toggles theme, S cycles style, F toggles the stage, E opens export. -->
   <div class="toolbar" role="toolbar" aria-label="{{i18n:viewer.toolbar.actions}}">
@@ -282,6 +282,12 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         </div>
       </div>
     </div>
+    <!-- ARCHIFY:RETURN_START -->
+    <button id="btn-return" type="button" data-return-href="[RETURN HREF]" title="[RETURN HREF]">
+      <span class="return-icon" aria-hidden="true">&#10005;</span>
+      <span>[RETURN LABEL]</span>
+    </button>
+    <!-- ARCHIFY:RETURN_END -->
   </div>
 
   <div class="container">
@@ -900,6 +906,20 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     })();
 
     (function () {
+      var trigger = document.getElementById('btn-return');
+      if (!trigger) return;
+      // A reader who came from the target's site goes back, which keeps that
+      // page's scroll position; a direct visit or another referrer navigates.
+      trigger.addEventListener('click', function () {
+        var target = new URL(trigger.getAttribute('data-return-href'), location.href);
+        var cameFromTarget = false;
+        try { cameFromTarget = new URL(document.referrer).origin === target.origin; } catch (_) {}
+        if (cameFromTarget && history.length > 1) history.back();
+        else location.assign(target.href);
+      });
+    })();
+
+    (function () {
       var menu = document.getElementById('page-feedback-menu');
       if (!menu) return;
       var summary = menu.querySelector('summary');
@@ -978,7 +998,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
       attachToolbarNavigation(
         document.querySelector('.toolbar'),
-        ':scope > .toolbar-group > button, :scope > .toolbar-group > .preset-wrap > #btn-preset, :scope > .analysis-entry, :scope > .export-wrap > #btn-export'
+        ':scope > .toolbar-group > button, :scope > .toolbar-group > .preset-wrap > #btn-preset, :scope > .analysis-entry, :scope > .export-wrap > #btn-export, :scope > #btn-return'
       );
       attachToolbarNavigation(document.querySelector('.diagram-nav'), ':scope > button');
       attachToolbarNavigation(document.querySelector('.rail-controls'), ':scope > button');

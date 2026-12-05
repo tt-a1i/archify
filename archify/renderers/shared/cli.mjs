@@ -245,6 +245,7 @@ export function renderDiagramHtml({ template, diagramType, meta, svg, cards, sou
     visualPreset: meta.visual_preset || 'classic',
     diagramButton: diagramType === 'architecture' && Boolean(meta.repository),
     feedbackLinks: meta.feedback_links !== false,
+    returnLink: normalizeReturnLink(meta.return),
     sourceEvidence,
     explanations: diagram ? collectExplanations(diagramType, diagram) : null,
     payloads: diagram ? collectPayloads(diagramType, diagram) : null,
@@ -489,6 +490,17 @@ export function isSiblingHtmlHref(value) {
   const href = value.trim();
   if (!href || href.length > 512) return false;
   return /^[A-Za-z0-9][A-Za-z0-9._-]*\.html(?:\?[A-Za-z0-9._~/=&%+!?$-]*)?(?:#[A-Za-z0-9._~/=&%+!?$-]*)?$/.test(href);
+}
+
+// Mirrors common.schema.json#/$defs/returnLink so callers that skip schema
+// validation still cannot write javascript:, data: or other schemes into the page.
+const RETURN_HREF = /^(?:https?:\/\/|(?![A-Za-z][A-Za-z0-9+.-]*:))[^\s\u0000-\u001f\u007f]+$/i;
+
+export function normalizeReturnLink(value) {
+  const href = value?.href;
+  if (typeof href !== 'string' || href.length > 2048 || !RETURN_HREF.test(href)) return null;
+  const label = typeof value.label === 'string' && value.label ? value.label : null;
+  return { href, label };
 }
 
 /**

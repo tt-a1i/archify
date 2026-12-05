@@ -131,6 +131,10 @@ const SVG_SLOT_RE = /      <!-- ARCHIFY:SVG_SLOT_START -->[\s\S]*?      <!-- ARC
 const CARDS_SLOT_RE = /    <!-- ARCHIFY:CARDS_SLOT_START -->[\s\S]*?    <!-- ARCHIFY:CARDS_SLOT_END -->/;
 const FEEDBACK_SECTION_RE = /^ *<!-- ARCHIFY:FEEDBACK_START -->\r?\n([\s\S]*?)^ *<!-- ARCHIFY:FEEDBACK_END -->\r?\n/gm;
 const DIAGNOSIS_SECTION_RE = /^ *<!-- ARCHIFY:DIAGNOSIS_START -->\r?\n([\s\S]*?)^ *<!-- ARCHIFY:DIAGNOSIS_END -->\r?\n/gm;
+const RETURN_SECTION_START = '<!-- ARCHIFY:RETURN_START -->';
+const RETURN_SECTION_RE = /^ *<!-- ARCHIFY:RETURN_START -->\r?\n([\s\S]*?)^ *<!-- ARCHIFY:RETURN_END -->\r?\n/gm;
+const RETURN_HREF_PLACEHOLDER = '[RETURN HREF]';
+const RETURN_LABEL_PLACEHOLDER = '[RETURN LABEL]';
 const SUBTITLE_SLOT_RE = /^([ \t]*)<p class="subtitle">\[Subtitle description\]<\/p>[ \t]*(\r?\n)?/m;
 const SOURCE_EVIDENCE_PLACEHOLDER = '    <!-- ARCHIFY:SOURCE_EVIDENCE_DATA -->';
 const I18N_PLACEHOLDER = '    <!-- ARCHIFY:I18N_DATA -->';
@@ -160,6 +164,7 @@ export function applyTemplate(template, {
   visualPreset = 'classic',
   diagramButton = false,
   feedbackLinks = true,
+  returnLink = null,
   sourceEvidence = null,
   explanations = null,
   payloads = null,
@@ -198,6 +203,11 @@ export function applyTemplate(template, {
   if (hasPayloads && !template.includes(PAYLOADS_PLACEHOLDER)) {
     throw new Error(`applyTemplate: relationship payloads require placeholder ${JSON.stringify(PAYLOADS_PLACEHOLDER)}`);
   }
+  // The close control is opt-in like the authored blocks above: a custom
+  // template without its section must fail rather than drop it silently.
+  if (returnLink && !template.includes(RETURN_SECTION_START)) {
+    throw new Error(`applyTemplate: meta.return requires section ${JSON.stringify(RETURN_SECTION_START)}`);
+  }
   // Function replacers: a literal `$&`, `$'`, `$\`` or `$$` in titles, labels,
   // or rendered SVG must not be interpreted as a replacement pattern.
   const sourceEvidenceJson = serializeScriptJson(sourceEvidence);
@@ -209,7 +219,16 @@ export function applyTemplate(template, {
     ? `<p class="subtitle">${esc(subtitle)}</p>`
     : '';
   const i18nData = `    <script id="archify-i18n-data" type="application/json">${i18nJson}</script>`;
-  return localizeTemplate(template.replace(DIAGNOSIS_SECTION_RE, (_match, section) => diagramButton ? section : '').replace(FEEDBACK_SECTION_RE, (_match, section) => feedbackLinks ? section : ''), resolvedLocale)
+  const sections = template
+    .replace(DIAGNOSIS_SECTION_RE, (_match, section) => diagramButton ? section : '')
+    .replace(FEEDBACK_SECTION_RE, (_match, section) => feedbackLinks ? section : '')
+    // Without an authored label, the default stays a catalog message for localizeTemplate.
+    .replace(RETURN_SECTION_RE, (_match, section) => !returnLink ? ''
+      : returnLink.label ? section : section.replace(RETURN_LABEL_PLACEHOLDER, '{{i18n:viewer.common.close}}'));
+  return localizeTemplate(sections, resolvedLocale)
+    // Authored values enter after localization so their text is never read as a catalog token.
+    .replaceAll(RETURN_HREF_PLACEHOLDER, () => esc(returnLink.href))
+    .replace(RETURN_LABEL_PLACEHOLDER, () => esc(returnLink.label))
     .replace(I18N_PLACEHOLDER, () => i18nData)
     .replace(TEMPLATE_PLACEHOLDERS[0], () => `<html lang="${esc(resolvedLocale)}" data-theme="dark" data-preset="${esc(visualPreset)}">`)
     .replace(TEMPLATE_PLACEHOLDERS[1], () => `<title>${esc(translateMessage(resolvedLocale, 'page.title', { title }))}</title>`)

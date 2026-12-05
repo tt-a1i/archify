@@ -239,6 +239,7 @@ function presentation({ meta, layout, cards }) {
     quality_profile: meta.quality_profile,
     engineering_profile: meta.engineering_profile,
     parentHref: meta.parentHref,
+    return: meta.return,
     feedback_links: meta.feedback_links,
     legend: meta.legend,
     viewBox: meta.viewBox,

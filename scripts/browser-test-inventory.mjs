@@ -70,4 +70,5 @@ export const browserTestFiles = [
   'update-notice-browser.test.mjs',
   'visual-check.test.mjs',
   'tree-timeline-showcase-layout.test.mjs',
+  'return-link-browser.test.mjs',
 ];
