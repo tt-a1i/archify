@@ -194,6 +194,98 @@ test('styles must load without external resources', () => {
   }
 });
 
+test('@supports feature-query preludes do not load external style resources', () => {
+  const page = css => fixture().replace('</head>', `<style>${css}</style></head>`);
+  const dataCss = css => `data:text/css,${encodeURIComponent(css)}`;
+  const cases = [
+    '@supports (background-image: image-set("sample.png" 1x)) { .swatch { color: red } }',
+    '@supports (background-image: url("https://example.com/probe.png")) { .swatch { color: red } }',
+    '@supports (background-image: url(https://example.com/probe.png)) { .swatch { color: red } }',
+    '@supports selector(:has(.a > .b)) and ((display: grid) or (display: inline-grid)) and (not (color: red)) { .swatch { color: red } }',
+    '@supports (content: ";} /* url(https://example.com/text.png) */") and (display: grid) { .swatch { color: red } }',
+    '@supports /* url(https://example.com/comment.png) */ (display: grid) { .swatch { color: red } }',
+    '@supports (background-image: url("https://example.com/a;{b}.png")) { .swatch { color: red } }',
+    '@supports (background-image: url(https://example.com/a;{b}.png)) { .swatch { color: red } }',
+    String.raw`@supports (background-image: u\72l("https://example.com/probe.png")) { .swatch { color: red } }`,
+    String.raw`@su\70 ports (background-image: image-set("sample.png" 1x)) { .swatch { color: red } }`,
+    '@supports (display: grid) { @supports (background-image: url("nested.png")) { .swatch { color: red } } }',
+    '@SuPpOrTs/**/\nnot (display: grid) { .a { color: red } }',
+    '@supports font-tech(color-COLRv1) or font-format(woff2) { .a { color: red } }',
+    '@supports selector(a > [title="{"] /* } */) { .a { color: red } }',
+    '@supports (background: url("sample.png" /* ) { */)) { .a { color: red } }',
+    '@supports (background: \\75rl(sample{.png)) { .a { color: red } }',
+    '@supports (--theme: { swatch: red; icon: url(sample.png) }) { .a { color: red } }',
+    'a:hover { @supports (background: url(sample.png)) { color: red } }',
+    '<!-- @supports (background: url(sample.png)) { .a { color: red } } -->',
+  ];
+  for (const css of cases) {
+    assert.deepEqual(checkExplainerHtml(page(css), { file: '/tmp/page.html' }).diagnostics, [], css);
+  }
+  const linked = fixture().replace('</head>',
+    `<link rel="stylesheet" href="${dataCss(cases[0])}"></head>`);
+  assert.deepEqual(checkExplainerHtml(linked, { file: '/tmp/page.html' }).diagnostics, []);
+});
+
+test('@supports tokens in selectors and declaration values keep ordinary resource scanning', () => {
+  const styles = [
+    '.a { --label: @supports; content: "@supports"; --fallback: attr(title, @supports) }',
+    '.a { --tokens: { @supports; }; --list: [a; @supports]; }',
+    '.\\@supports[data-label="@supports"] { color: red }',
+  ];
+  for (const css of styles) {
+    const page = fixture().replace('</head>', '<style>' + css + '</style></head>');
+    assert.deepEqual(checkExplainerHtml(page).diagnostics, [], css);
+  }
+  const inline = fixture().replace('<main ', '<main style="--label: @supports;" ');
+  assert.deepEqual(checkExplainerHtml(inline).diagnostics, []);
+
+  for (const value of ['@supports url(sample.png) {}', '{ @supports (background: url(sample.png)) {} }']) {
+    for (const page of [
+      fixture().replace('</head>', '<style>.a { --tokens: ' + value + ' }</style></head>'),
+      fixture().replace('<main ', '<main style="--tokens: ' + value + '" '),
+    ]) {
+      assert.ok(checkExplainerHtml(page).diagnostics.some(issue => issue.code === 'explainer/external-style'), value);
+    }
+  }
+});
+
+test('@supports block bodies and nested at-rules still reject external style resources', () => {
+  const cases = [
+    '@supports (display: grid) { .a { background-image: image-set("evil.png" 1x); } }',
+    '@supports (display: grid) { .a { background-image: image-set("https://example.com/evil.png" 1x); } }',
+    '@supports (background-image: url("header.png")) { .a { background: url("https://example.com/evil.png"); } }',
+    '@supports (display: grid) { @import "https://example.com/evil.css"; }',
+    '@supports (display: grid) { @supports (background-image: image-set("header.png" 1x)) { .a { background: url(evil.png); } } }',
+    '@supports (display: grid) { @media all { .a { background-image: image-set("evil.png" 1x); } } }',
+    '@supports selector([title="{"]) { .a { color: red } } .later { background: url(later.png) }',
+  ];
+  for (const css of cases) {
+    const html = fixture().replace('</head>', `<style>${css}</style></head>`);
+    const receipt = checkExplainerHtml(html, { file: '/tmp/page.html' });
+    assert.ok(receipt.diagnostics.some(issue => issue.code === 'explainer/external-style'), css);
+  }
+});
+
+test('malformed @supports preludes fail closed without hiding later style resources', () => {
+  const cases = [
+    '@supports (background-image: image-set("evil.png" 1x) { .safe { color: red } } .later { color: blue }',
+    '@supports (display: grid; .safe { color: red } } .later { color: blue }',
+    '@supports (display: grid) .later { background: url("https://example.com/later.png"); }',
+    '@supports "unterminated\n .later { background: url("https://example.com/later.png"); }',
+    '@supports (display: grid)) { .safe { color: red } }',
+    '@supports selector([title=x)) { .safe { color: red } }',
+    '@supports (background: url(sample file)) { .safe { color: red } }',
+    '@supports /**/ { .safe { color: red } }',
+    '@supports (display: grid) /* unterminated',
+    '@supports (display: grid)',
+  ];
+  for (const css of cases) {
+    const html = fixture().replace('</head>', `<style>${css}</style></head>`);
+    const receipt = checkExplainerHtml(html, { file: '/tmp/page.html' });
+    assert.ok(receipt.diagnostics.some(issue => issue.code === 'explainer/external-style'), css);
+  }
+});
+
 test('render output dispatch uses only effective Explainer marker attributes', () => {
   const svg = '<svg viewBox="0 0 240 154"></svg>';
   const fakeMarkers = '<html data-archify-artifact="explainer"><script id="archify-explainer-prepared">';
