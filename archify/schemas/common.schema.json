@@ -263,7 +263,8 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 40,
-          "description": "Visible button text. Defaults to the localized viewer.common.close (\"Close\")."
+          "pattern": "\\S",
+          "description": "Visible button text with at least one non-whitespace character. Defaults to the localized viewer.common.close (\"Close\")."
         }
       }
     }

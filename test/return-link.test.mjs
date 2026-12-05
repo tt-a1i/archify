@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { renderDiagramHtml } from '../archify/renderers/shared/cli.mjs';
+import { loadViewerStyles } from '../archify/renderers/shared/svg-bake.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cli = path.join(repoRoot, 'archify/bin/archify.mjs');
@@ -73,25 +74,43 @@ test('the default close label follows meta.locale; an authored label is shown ve
   assert.equal(authored.html.match(button)?.[2], '&lt;b&gt;{{i18n:viewer.common.close}} $&amp;');
 });
 
-test('validate accepts http(s) and relative return links and rejects other schemes', (t) => {
+test('validate accepts http(s) and relative return links and rejects other schemes and unparseable URLs', (t) => {
   for (const href of ['https://github.com/owner/repo#readme', 'HTTP://example.com/', '../index.html', '/docs/', '?view=all']) {
     const { status, stderr } = run(t, 'validate', 'architecture', (spec) => { spec.meta.return = { href }; });
     assert.equal(status, 0, `${JSON.stringify(href)}: ${stderr}`);
   }
-  for (const href of ['javascript:alert(1)', 'JavaScript:alert(1)', 'java\tscript:alert(1)', 'data:text/html,x', 'mailto:a@example.com', 'file:///etc/hosts', ' https://example.com', 'https://']) {
+  for (const href of ['javascript:alert(1)', 'JavaScript:alert(1)', 'java\tscript:alert(1)', 'data:text/html,x', 'mailto:a@example.com', 'file:///etc/hosts', ' https://example.com', 'https://',
+    'https://example.com:65536/', '//[bad/']) {
     const { status, stderr } = run(t, 'validate', 'architecture', (spec) => { spec.meta.return = { href }; });
     assert.notEqual(status, 0, `${JSON.stringify(href)} must be rejected`);
     assert.match(stderr, /\/meta\/return\/href/, JSON.stringify(href));
   }
+  const blank = run(t, 'validate', 'architecture', (spec) => { spec.meta.return = { href: '../index.html', label: '   ' }; });
+  assert.notEqual(blank.status, 0, 'a blank label must be rejected');
+  assert.match(blank.stderr, /\/meta\/return\/label/);
 });
 
 test('rendering without schema validation still drops unsafe return links', () => {
   const render = (meta, page = template) => renderDiagramHtml({ template: page, diagramType: 'architecture', meta: { title: 'T', ...meta }, svg: '<svg></svg>', cards: [] });
   assert.ok(!render({ return: { href: 'javascript:alert(1)' } }).includes('<button id="btn-return"'));
   assert.ok(!render({ return: { href: 'java\nscript:alert(1)' } }).includes('<button id="btn-return"'));
+  assert.ok(!render({ return: { href: 'https://example.com:65536/' } }).includes('<button id="btn-return"'));
   assert.match(render({ return: { href: 'https://example.com/' } }), button);
-  // A custom template without the section must not drop an authored control silently.
+  assert.equal(render({ return: { href: 'https://example.com/', label: '   ' } }).match(button)?.[2], 'Close', 'a blank label keeps the default');
+  // The length limit counts code points, as the schema's maxLength does.
+  assert.match(render({ return: { href: '😀'.repeat(2048) } }), button);
+  assert.ok(!render({ return: { href: '😀'.repeat(2049) } }).includes('<button id="btn-return"'));
+  // A custom template without a complete section must not drop an authored control silently.
   const legacy = template.replace(/^ *<!-- ARCHIFY:RETURN_START -->[\s\S]*?<!-- ARCHIFY:RETURN_END -->\n/m, '');
+  const truncated = legacy.replace('</body>', '    <!-- ARCHIFY:RETURN_START -->\n    <!-- ARCHIFY:RETURN_END -->\n</body>');
   assert.doesNotThrow(() => render({}, legacy));
-  assert.throws(() => render({ return: { href: 'https://example.com/' } }, legacy), /meta\.return requires section/);
+  for (const page of [legacy, truncated]) {
+    assert.throws(() => render({ return: { href: 'https://example.com/' } }, page), /meta\.return requires a complete/);
+  }
+});
+
+test('story and PR stages keep their toolbar CSS free of the close control', () => {
+  const { css } = loadViewerStyles().toolbar;
+  assert.match(css, /#btn-export/, 'toolbar CSS was extracted');
+  assert.doesNotMatch(css, /btn-return|return-icon/);
 });

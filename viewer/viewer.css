@@ -3376,6 +3376,7 @@ html[data-reader-rail="bottom"] .node-outline-item::after {
   background: color-mix(in srgb, var(--panel) 78%, transparent);
 }
 .toolbar #btn-return:hover::before { background: color-mix(in srgb, var(--text) 6%, var(--panel)); }
+.toolbar #btn-return[hidden] { display: none !important; }
 .toolbar .return-icon { font-size: 0.75rem; line-height: 1; }
 
 /* Colophon footer: Archify mark on the left, centered GitHub Star pill-in-pill

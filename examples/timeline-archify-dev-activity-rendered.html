@@ -3546,6 +3546,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       background: color-mix(in srgb, var(--panel) 78%, transparent);
     }
     .toolbar #btn-return:hover::before { background: color-mix(in srgb, var(--text) 6%, var(--panel)); }
+    .toolbar #btn-return[hidden] { display: none !important; }
     .toolbar .return-icon { font-size: 0.75rem; line-height: 1; }
 
     /* Colophon footer: Archify mark on the left, centered GitHub Star pill-in-pill
@@ -7024,6 +7025,12 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     (function () {
       var trigger = document.getElementById('btn-return');
       if (!trigger) return;
+      // In a frame, such as a comparison snapshot or a hosted reader, closing
+      // could only navigate that frame, so the control stays hidden.
+      if (window.self !== window.top) {
+        trigger.hidden = true;
+        return;
+      }
       // A reader who came from the target's site goes back, which keeps that
       // page's scroll position; a direct visit or another referrer navigates.
       trigger.addEventListener('click', function () {

@@ -204,9 +204,12 @@ export function applyTemplate(template, {
     throw new Error(`applyTemplate: relationship payloads require placeholder ${JSON.stringify(PAYLOADS_PLACEHOLDER)}`);
   }
   // The close control is opt-in like the authored blocks above: a custom
-  // template without its section must fail rather than drop it silently.
-  if (returnLink && !template.includes(RETURN_SECTION_START)) {
-    throw new Error(`applyTemplate: meta.return requires section ${JSON.stringify(RETURN_SECTION_START)}`);
+  // template without a complete section must fail rather than drop it silently.
+  if (returnLink) {
+    const section = template.match(RETURN_SECTION_RE)?.[0] ?? '';
+    if (!section.includes(RETURN_HREF_PLACEHOLDER) || !section.includes(RETURN_LABEL_PLACEHOLDER)) {
+      throw new Error(`applyTemplate: meta.return requires a complete ${JSON.stringify(RETURN_SECTION_START)} section with ${RETURN_HREF_PLACEHOLDER} and ${RETURN_LABEL_PLACEHOLDER}`);
+    }
   }
   // Function replacers: a literal `$&`, `$'`, `$\`` or `$$` in titles, labels,
   // or rendered SVG must not be interpreted as a replacement pattern.

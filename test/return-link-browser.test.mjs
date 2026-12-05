@@ -104,4 +104,19 @@ test('meta.return goes back to the linking site, otherwise navigates to href, an
     assert.equal(state.wrapped, 'btn-theme', `${width}: ArrowRight wraps to the first control`);
     assert.deepEqual(state.offscreen, [], `${width}: toolbar wraps inside the viewport`);
   }
+
+  // Comparison snapshots and hosted readers show the page in a srcdoc frame,
+  // where closing could only navigate the frame.
+  await open(`${host}/start.html`);
+  const framed = await evaluate(`(async () => {
+    const frame = document.createElement('iframe');
+    frame.style.cssText = 'width:1200px;height:600px';
+    const loaded = new Promise(resolve => frame.addEventListener('load', resolve, { once: true }));
+    frame.srcdoc = await (await fetch('diagram.html')).text();
+    document.body.append(frame);
+    await loaded;
+    const button = frame.contentDocument.getElementById('btn-return');
+    return { present: Boolean(button), hidden: button?.hidden, visible: Boolean(button?.getClientRects().length) };
+  })()`);
+  assert.deepEqual(framed, { present: true, hidden: true, visible: false }, 'framed page hides the close control');
 });

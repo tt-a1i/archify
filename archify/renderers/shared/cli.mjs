@@ -87,6 +87,7 @@ export function loadDiagram({
   validateSchema(diagramType, diagram);
   applyLocaleTranslations(diagramType, diagram);
   validateCrossCollectionContracts(diagramType, diagram);
+  validateReturnLink(diagramType, diagram);
   validateEngineeringProfile(diagramType, diagram);
   const sourceEvidence = verifyRepositoryEvidence(diagramType, diagram, process.env.ARCHIFY_REPO_ROOT);
   const template = fs.readFileSync(path.join(skillRoot, 'assets/template.html'), 'utf8').replace('</head>', `${softwareNoticesHtml}\n</head>`);
@@ -496,10 +497,42 @@ export function isSiblingHtmlHref(value) {
 // validation still cannot write javascript:, data: or other schemes into the page.
 const RETURN_HREF = /^(?:https?:\/\/|(?![A-Za-z][A-Za-z0-9+.-]*:))[^\s\u0000-\u001f\u007f]+$/i;
 
+// The pattern checks the shape only. Parsing against a fixed base also rejects
+// what a browser cannot open, such as port 65536, while relative links pass.
+function parsesAsUrl(href) {
+  try {
+    new URL(href, 'https://archify.invalid/');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function validateReturnLink(diagramType, diagram) {
+  const href = diagram?.meta?.return?.href;
+  if (typeof href !== 'string' || parsesAsUrl(href)) return;
+  const message = '/meta/return/href is not a URL a browser can open';
+  const subject = { diagramType, path: '/meta/return/href' };
+  throwDiagnosticProblems('Return link validation failed', [message], {
+    code: 'return/invalid-href',
+    subject,
+    diagnostics: [{
+      code: 'return/invalid-href',
+      severity: 'error',
+      message,
+      subject,
+      evidence: { href },
+      supportedFixes: ['use an http(s) URL with a valid host and port, or a relative path'],
+    }],
+  });
+}
+
 export function normalizeReturnLink(value) {
   const href = value?.href;
-  if (typeof href !== 'string' || href.length > 2048 || !RETURN_HREF.test(href)) return null;
-  const label = typeof value.label === 'string' && value.label ? value.label : null;
+  // Count code points like the schema's maxLength, not UTF-16 units.
+  if (typeof href !== 'string' || [...href].length > 2048 || !RETURN_HREF.test(href) || !parsesAsUrl(href)) return null;
+  // A blank label would leave the button without a visible or accessible name.
+  const label = typeof value.label === 'string' && value.label.trim() ? value.label : null;
   return { href, label };
 }
 
