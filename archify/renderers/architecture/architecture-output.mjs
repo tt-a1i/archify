@@ -15,7 +15,7 @@ import {
   wrapSingleChildAnchor,
   svgAccessibleText,
   svgRootAttrs,
-} from '../shared/cli.mjs';
+} from '../shared/svg-semantics.mjs';
 import { componentBox, boundaryBox, connectionPath } from '../shared/layout-report.mjs';
 import { withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
 import { relationshipLegendObstacles, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
@@ -253,7 +253,7 @@ export function createArchitectureOutput({
     // shrinking a semantically rich graph to the universal emergency floor.
     const readerMinimumText = arch.meta?.viewBox ? '' : ` data-reader-min-text="${readerMinimumTextPx}"`;
     const readerPrimaryText = arch.meta?.viewBox ? '' : ' data-reader-primary-text="14"';
-    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(arch.meta)} ${NODE_CARD_ATTR}${readerFit}${readerMinimumText}${readerPrimaryText}>
+    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(arch.meta, undefined, process.env.ARCHIFY_QUALITY_PROFILE)} ${NODE_CARD_ATTR}${readerFit}${readerMinimumText}${readerPrimaryText}>
 ${svgAccessibleText(arch.meta, 'architecture')}
 ${renderDefinitions(markerDefinitions.join(''))}
 ${nodeCardStyle()}

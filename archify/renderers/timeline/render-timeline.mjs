@@ -1,15 +1,14 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { esc, renderDefinitions, textUnits } from '../shared/utils.mjs';
+import { loadDiagram, writeDiagram } from '../shared/cli.mjs';
 import {
   animateAttr,
   focusNodeAttrs,
   focusNodeTitle,
-  loadDiagram,
   svgAccessibleText,
   svgRootAttrs,
-  writeDiagram,
-} from '../shared/cli.mjs';
+} from '../shared/svg-semantics.mjs';
 import { throwDiagnosticProblems } from '../shared/diagnostics.mjs';
 import { findReadableLegendAxisWidth, legendFootprint, resolveLegend, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
 import {
@@ -994,7 +993,7 @@ export function compileTimeline(tl, {
         : `        <line ${attrs} x1="${card.x}" y1="${card.lineY}" x2="${card.x}" y2="${stemEndY(card)}" ${style}/>`;
     };
     const legend = legendEntries.length ? renderResolvedLegend({ entries: legendEntries, locale, layout: legendLayout(), renderSwatch: legendSwatch }) : '';
-    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(tl.meta, qualityProfile)} data-motion-choreography="sweep" data-timeline-ui="" data-reader-fit="intrinsic-height" data-reader-min-text="${READER_MIN_TEXT}">
+    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(tl.meta, qualityProfile, process.env.ARCHIFY_QUALITY_PROFILE)} data-motion-choreography="sweep" data-timeline-ui="" data-reader-fit="intrinsic-height" data-reader-min-text="${READER_MIN_TEXT}">
 ${svgAccessibleText(tl.meta, 'timeline')}
 ${renderDefinitions(breaks.length ? `
           <pattern id="tl-break-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" class="tl-hatch" stroke-width="1"/></pattern>` : '')}
