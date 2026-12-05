@@ -1,7 +1,10 @@
 export const DEFAULT_LOCALE = 'en';
 
-export { esc as escapeHtml } from './utils-core.mjs';
-import { esc as escapeHtml } from './utils-core.mjs';
+const ESCAPE_MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+
+export function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (character) => ESCAPE_MAP[character]);
+}
 
 // Bundled catalogs are package data, not renderer code. locales/manifest.json
 // enrolls the catalogs meta.locale selects automatically; only listed files
