@@ -538,7 +538,7 @@
     .crew-deck { position:relative; aspect-ratio:1.24; margin-right:-1rem; perspective:1600px; }
     .crew-card { position:absolute; width:82%; aspect-ratio:856 / 540; border-radius:3.27% / 5.19%; transform-origin:50% 100%; transition:transform .6s cubic-bezier(.2,.8,.2,1),filter .6s var(--ease-out),box-shadow .6s var(--ease-out); box-shadow:0 30px 60px -20px rgba(0,0,0,.75),0 0 0 1px rgba(148,163,184,.08); }
     .crew-card svg { display:block; width:100%; height:100%; }
-    .crew-card-0 { z-index:3; left:10%; top:30%; transform:rotate(-2deg); box-shadow:0 40px 80px -24px rgba(0,0,0,.85),0 0 60px -10px rgba(8,86,245,.35); }
+    .crew-card-0 { z-index:3; left:10%; top:30%; transform:rotate(-2deg); box-shadow:0 40px 80px -24px rgba(0,0,0,.85),0 0 70px -12px rgba(255,106,43,.32); }
     .crew-card-1 { z-index:2; right:0; top:6%; transform:rotate(7deg) scale(.92); filter:brightness(.72) saturate(.9); }
     .crew-card-2 { z-index:1; left:0; top:0; transform:rotate(-9deg) scale(.88); filter:brightness(.55) saturate(.85); }
     .crew-deck:hover .crew-card-0 { transform:rotate(-1deg) translateY(-3%); }
