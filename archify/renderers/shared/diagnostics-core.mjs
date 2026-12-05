@@ -5,7 +5,7 @@ let recordingSuppressionDepth = 0;
 let diagnosticMessageLookup = true;
 
 // Legacy Node callers used message-index enrichment only in JSON mode.
-// Recording itself is always available, including in browser contexts.
+// Only the active detailed policy accumulates diagnostics.
 export function setDiagnosticMessageLookup(enabled) { diagnosticMessageLookup = enabled; }
 
 function plainObject(value) {
@@ -31,7 +31,7 @@ function normalizedDiagnostic(diagnostic) {
 }
 
 export function recordDiagnostic(diagnostic) {
-  if (recordingSuppressionDepth > 0) return;
+  if (!diagnosticMessageLookup || recordingSuppressionDepth > 0) return;
   const normalized = normalizedDiagnostic(diagnostic);
   // Identical messages can describe different subjects; only exact repeats dedupe.
   const key = `${normalized.code}\0${normalized.message}\0${JSON.stringify(normalized.subject)}`;
