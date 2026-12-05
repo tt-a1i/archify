@@ -63,7 +63,8 @@ test('Atlas-only changes keep CLI, overlay, browser and package checks without u
     'test/export-browser.test.mjs',
   ]), ['test/browser-gate.test.mjs', 'test/code-analysis-browser.test.mjs', 'test/code-analysis.test.mjs']);
   assert.equal(workflow.jobs.scope.outputs.browserProfile, '${{ steps.classify.outputs.browserProfile }}');
-  assert.equal(classifyPaths([...paths, 'viewer/viewer.css']).browserProfile, 'full');
+  assert.equal(classifyPaths([...paths, 'viewer/css/01-theme.css']).browserProfile, 'full');
+  assert.equal(classifyPaths([...paths, 'viewer/fonts.css']).browserProfile, 'full');
   assert.equal(classifyPaths([...paths, 'test/export-browser.test.mjs']).browserProfile, 'full');
   for (const extra of ['archify/modules/code-analysis/extract/ts/index.mjs',
     'archify/modules/code-analysis/overlay/inject.mjs', 'archify/modules/code-analysis/overlay/client/atlas3d.js']) {
@@ -95,7 +96,7 @@ test('independent browser test edits run the exact suites once with their owned 
     assert.deepEqual(selectAffectedTests(plan.owners, plan.changedTests, available), [browserGate]);
   }
 
-  for (const extra of ['archify/renderers/erd/grid.mjs', 'viewer/viewer.css', 'test/new-browser.test.mjs',
+  for (const extra of ['archify/renderers/erd/grid.mjs', 'viewer/css/01-theme.css', 'viewer/fonts.css', 'test/new-browser.test.mjs',
     'test/helpers/browser.mjs', 'test/fixtures/viewer.html', 'CONTRIBUTING.md']) {
     const plan = classifyPaths([i18n, extra]);
     assert.equal(plan.browserProfile, 'full', extra);
@@ -119,7 +120,13 @@ test('Viewer interaction changes keep artifact coverage and use Chrome for Story
   const treeOnly = classifyPaths(['viewer/tree-branches.js', template, storyGolden, 'archify.zip']);
   assert.ok(treeOnly.generated && treeOnly.browser && treeOnly.package);
   assert.equal(treeOnly.webm, false);
-  for (const extra of ['viewer/viewer.css', 'viewer/export.js', 'viewer/motion-governor.js',
+  for (const css of ['viewer/css/01-theme.css', 'viewer/fonts.css']) {
+    const plan = classifyPaths([css]);
+    assert.deepEqual(plan.owners, ['viewer'], css);
+    assert.ok(plan.generated && plan.browser && plan.webm && plan.package, css);
+    assert.equal(plan.webmProfile, 'full', css);
+  }
+  for (const extra of ['viewer/css/01-theme.css', 'viewer/fonts.css', 'viewer/export.js', 'viewer/motion-governor.js',
     'archify/renderers/workflow/render-workflow.mjs', 'archify/examples/agent-tool-call.workflow.json',
     'archify/story/story-export.js', 'test/story-browser.test.mjs', 'test/fixtures/unknown.json',
     'archify/assets/generated-unknown.js']) {
@@ -213,8 +220,10 @@ test('DeepSeek Harness documentation runs the integration docs contract without 
   }
   assert.equal(classifyPaths([...files, 'integrations/deepseek-harness/package.json']).scope, 'full');
   assert.equal(classifyPaths([...files, 'archify.zip']).scope, 'full');
-  const mixed = classifyPaths([...files, 'viewer/viewer.css']);
-  assert.ok(mixed.owners.includes('dsh-docs') && mixed.generated && mixed.browser && mixed.webm && mixed.package);
+  for (const viewerSource of ['viewer/css/01-theme.css', 'viewer/fonts.css']) {
+    const mixed = classifyPaths([...files, viewerSource]);
+    assert.ok(mixed.owners.includes('dsh-docs') && mixed.generated && mixed.browser && mixed.webm && mixed.package);
+  }
 });
 
 test('five README languages and changelog use documentation checks and preserve mixed product gates', () => {
