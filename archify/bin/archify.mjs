@@ -6304,11 +6304,24 @@ async function commandDoctor(args) {
     missing: fs.existsSync(previewRuntime) ? 0 : 1,
   });
 
-  const visualCheckRuntime = path.join(skillRoot, 'bin/visual-check.mjs');
+  const visualCheckRuntime = [
+    'visual-check.mjs',
+    'visual-check-browser.mjs',
+    'visual-check-constants.mjs',
+    'visual-check-diagnostics.mjs',
+    'visual-check-failure.mjs',
+    'visual-check-metrics.mjs',
+    'visual-check-observation.mjs',
+    'visual-check-paths.mjs',
+    'visual-check-run.mjs',
+    'visual-check-state.mjs',
+    'visual-check-transaction.mjs',
+  ];
+  const missingVisualCheckRuntime = visualCheckRuntime.filter((file) => !fs.existsSync(path.join(skillRoot, 'bin', file))).length;
   checks.push({
     label: 'Visual-check runtime',
-    ok: fs.existsSync(visualCheckRuntime),
-    missing: fs.existsSync(visualCheckRuntime) ? 0 : 1,
+    ok: missingVisualCheckRuntime === 0,
+    missing: missingVisualCheckRuntime,
   });
 
   const finalizeRuntime = path.join(skillRoot, 'bin/finalize.mjs');
