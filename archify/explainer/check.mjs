@@ -1256,37 +1256,65 @@ function skipBadCssUrl(css, start) {
 
 function* cssResourceReferences(text) {
   const css = text.replace(/\r\n?|\f/g, '\n').replaceAll('\0', '\ufffd');
+  const fnStack = [];
   let pos = 0;
   let importPending = false;
+  let namespacePending = false;
   while ((pos = skipCssTrivia(css, pos)) < css.length) {
     const ch = css[pos];
     if (ch === '"' || ch === "'") {
       const { value, end } = readCssReference(css, pos + 1, ch);
-      if (importPending && (css[end] === ch || end === css.length)) {
-        yield { url: decodeCssEscapes(value), isImport: true };
+      if (!namespacePending && (importPending || fnStack.at(-1) === 'image-set') && (css[end] === ch || end === css.length)) {
+        yield { url: decodeCssEscapes(value), isImport: importPending };
       }
       importPending = false;
+      namespacePending = false;
       pos = end + (css[end] === ch ? 1 : 0);
+      continue;
+    }
+    if (ch === '(') {
+      fnStack.push('other');
+      importPending = false;
+      namespacePending = false;
+      pos += 1;
+      continue;
+    }
+    if (ch === ')') {
+      fnStack.pop();
+      importPending = false;
+      namespacePending = false;
+      pos += 1;
       continue;
     }
     const sigil = ch === '@' || ch === '#' ? ch : '';
     const name = cssTokenAt(CSS_NAME_TOKEN, css, pos + sigil.length)?.[0];
     if (!name) {
       importPending = false;
+      if (ch === ';' || ch === '{' || ch === '}') namespacePending = false;
       pos += 1;
       continue;
     }
     pos += sigil.length + name.length;
     const isImport = importPending;
+    const isNamespace = namespacePending;
     const normalized = toAsciiLower(decodeCssEscapes(name));
     importPending = sigil === '@' && normalized === 'import';
+    namespacePending = (sigil === '@' && normalized === 'namespace') || (isNamespace && !sigil && css[pos] !== '(');
+    if (!sigil && normalized !== 'url' && css[pos] === '(') {
+      fnStack.push(normalized === 'image-set' || normalized === '-webkit-image-set' ? 'image-set' : 'other');
+      namespacePending = false;
+      pos += 1;
+      continue;
+    }
     if (sigil || normalized !== 'url' || css[pos] !== '(') continue;
     importPending = false;
+    namespacePending = false;
     const start = skipCssWhitespace(css, pos + 1);
     if (css[start] === '"' || css[start] === "'") {
       const { value, end } = readCssReference(css, start + 1, css[start]);
-      pos = end + (css[end] === css[start] ? 1 : 0);
-      if (css[end] === css[start] || end === css.length) yield { url: decodeCssEscapes(value), isImport };
+      pos = skipCssWhitespace(css, end + (css[end] === css[start] ? 1 : 0));
+      if (css[pos] === ')') pos += 1;
+      if (!isNamespace && (css[end] === css[start] || end === css.length)) yield { url: decodeCssEscapes(value), isImport };
       continue;
     }
     const { value, end } = readCssReference(css, start);
@@ -1294,11 +1322,11 @@ function* cssResourceReferences(text) {
     pos = skipCssWhitespace(css, end);
     if (css[pos] !== ')' && pos !== css.length) {
       pos = skipBadCssUrl(css, pos);
-      if (!/^(?:javascript|vbscript):/i.test(url)) continue;
+      if (isNamespace || !/^(?:javascript|vbscript):/i.test(url)) continue;
     } else if (css[pos] === ')') {
       pos++;
     }
-    yield { url, isImport };
+    if (!isNamespace) yield { url, isImport };
   }
 }
 
@@ -1687,7 +1715,7 @@ function extractSameDocSvgFragment(cleaned, docCtx) {
   if (!cleaned.includes('#')) return null;
   // A synthetic document URL can resolve relative filenames but cannot establish
   // that a remote URL or an unknown filename refers to the delivered page.
-  if (/^(?:https?:|[/\\]{2})/i.test(cleaned) || (!docCtx.hasExplicitDoc && !cleaned.startsWith('#'))) return null;
+  if (/^(?:https?:|file:|[/\\]{2})/i.test(cleaned) || (!docCtx.hasExplicitDoc && !cleaned.startsWith('#'))) return null;
   try {
     const resolved = new URL(cleaned, docCtx.baseUrl).href;
     const hashIdx = resolved.indexOf('#');
@@ -1811,18 +1839,29 @@ export function checkExplainerHtml(html, {
         if (/^(?:javascript|vbscript):/i.test(url)) {
           issue('unsafe-url','An executable URL is not allowed.','Use an https URL or a stable #anchor.',e);
         }
-        if (isImage && !DATA_IMAGE_URL_RE.test(url) && !extractSameDocSvgFragment(url, viewDocCtx)) {
+        if (!isImage || DATA_IMAGE_URL_RE.test(url)) return;
+        const frag = extractSameDocSvgFragment(url, viewDocCtx);
+        if (!frag) {
           issue('external-image','Images must use embedded image data or a same-document fragment.',
             'Use a prepared local image or a reference to an image in this document.',e,'image');
+        } else if (!view.ids.has(decodeURIComponentSafe(frag))) {
+          issue('unresolved-reference',`Unresolved anchor: ${raw}.`,'Link to an existing panel, block or source ID.',e,'reference');
         }
       };
       for (const attr of ['href', 'src', 'xlink:href']) {
         if (Object.hasOwn(e.attrs, attr)) checkUrl(e.attrs[attr]);
       }
       if (isImage) {
-        if (e.ns === 'html' && (e.tag === 'input' || (e.tag === 'img' && !e.attrs.srcset))
-          && !Object.hasOwn(e.attrs, 'src')) checkUrl('');
-        for (const url of srcsetUrls(e.attrs.srcset)) checkUrl(url);
+        let hasCandidate = false;
+        if (Object.hasOwn(e.attrs, 'srcset')) {
+          for (const url of srcsetUrls(e.attrs.srcset)) {
+            hasCandidate = true;
+            checkUrl(url);
+          }
+          if (!hasCandidate && (e.tag === 'source' || !Object.hasOwn(e.attrs, 'src'))) checkUrl('');
+        } else if (e.ns === 'html' && (e.tag === 'input' || e.tag === 'img') && !Object.hasOwn(e.attrs, 'src')) {
+          checkUrl('');
+        }
       }
       if (hasExternalCssResource(e, viewDocCtx)) {
         issue('external-style', 'Styles must use embedded resources or same-document fragments.',

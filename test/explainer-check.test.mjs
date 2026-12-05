@@ -138,6 +138,9 @@ test('image resource URLs must be embedded or point to the same document', () =>
     ['<svg><filter><feImage href="https://example.com/texture.png"/></filter></svg>', 'external-image'],
     ['<svg><filter><feImage xlink:href="texture.png"/></filter></svg>', 'external-image'],
     [`<picture><source media="not all" srcset="${dataSvg} 1x, //example.com/photo.png 1x"><img src="${dataGif}" alt="Picture"></picture>`, 'external-image'],
+    ['<img srcset="   " alt="Empty candidates">', 'external-image'],
+    ['<img src="#missing" alt="Missing target">', 'unresolved-reference'],
+    ['<svg><image href="#missing"/></svg>', 'unresolved-reference'],
     [`<img src="${dataGif}" srcset="${dataGif} 1x, jav&#97;script:alert(1) invalid" alt="Candidate">`, 'unsafe-url'],
   ]) {
     const html = fixture().replace('</main>', `\n${markup}</main>`);
@@ -152,8 +155,9 @@ test('styles must load without external resources', () => {
   const dataCss = css => `data:text/css,${encodeURIComponent(css)}`;
   const offline = page([
     '<style>',
+    '  @namespace svg url(http://www.w3.org/2000/svg);',
     '  @font-face { font-family: sample; src: url(data:font/woff2;base64,d09GMg==) }',
-    '  .swatch { background: url("data:image/png;base64,iVBORw0KGgo=") }',
+    '  .swatch { background-image: image-set("data:image/png;base64,iVBORw0KGgo=" 1x type("image/png")) }',
     '  .swatch::after { content: "url(https://example.com/text)" }',
     '  /* url(https://example.com/comment) */',
     `  @import url("${dataCss('.imported{color:blue}')}");`,
@@ -170,6 +174,8 @@ test('styles must load without external resources', () => {
     ['<style>@import url(//example.com/theme.css);</style>'],
     ['<style>@font-face{font-family:sample;src:url(font.woff2)}</style>'],
     ['<style>.swatch{background:url(https://example.com/tile.png)}</style>'],
+    ['<style>.swatch{background-image:image-set("https://example.com/tile.png" 1x)}</style>'],
+    ['<style>.swatch{fill:url(file:///tmp/page.html#gradient)}</style>'],
     ['<style>.swatch{fill:url(other.html#gradient)}</style>'],
     [String.raw`<style>.swatch{background:u\72l(\68 ttps://example.com/tile.png)}</style>`],
     ['<style>.swatch{background:url(javascript:alert(1))}</style>'],
