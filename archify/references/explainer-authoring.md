@@ -271,6 +271,8 @@ When two examples need to start side by side below the conclusion, use `@answer 
 
 ## Delivery
 
+Use the generated light DOM for page content. The single-file page carries its frozen assets and native diagram payloads and must not fetch external resources automatically. The static check rejects hand-authored `<template>` elements with `shadowrootmode="open"` or `shadowrootmode="closed"`.
+
 ```sh
 node archify/bin/archify.mjs finalize explainer candidate.archify.md answer.html --json
 ```
