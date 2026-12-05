@@ -33,9 +33,15 @@
     document.getElementById('cc-match-card').href = person.href;
     document.getElementById('cc-match-open').href = person.href;
     document.getElementById('cc-match-github').href = 'https://github.com/' + encodeURIComponent(person.login);
+    // The author has no social image: show the inline card front instead.
+    var isAuthor = 'author' in data;
     var image = document.getElementById('cc-match-image');
-    image.src = 'assets/contributors/' + data.slug + '.jpg';
+    var inline = document.getElementById('cc-match-svg');
+    image.hidden = isAuthor;
+    if (inline) inline.hidden = !isAuthor;
+    if (!isAuthor) image.src = 'assets/contributors/' + data.slug + '.jpg';
     image.alt = person.login;
+    document.getElementById('cc-match-open').hidden = isAuthor;
     document.getElementById('cc-match-no').textContent = 'No. ' + pad(person.no);
     document.getElementById('cc-match-login').textContent = person.login;
     document.getElementById('cc-match-title').textContent = data.title;
