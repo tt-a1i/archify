@@ -8,18 +8,18 @@ This is Workflow-only; it does not define a stable SDK or publish an npm package
 Use Node 22 for building and testing. From this directory:
 
 ```sh
-npm ci
-npm run build
-npm test
-npm run preview -- --port 4173 --strictPort
+pnpm install --frozen-lockfile
+pnpm run build
+pnpm test
+pnpm run preview --port 4173 --strictPort
 ```
 
 Open [the local demo](http://127.0.0.1:4173) and edit the preloaded Workflow JSON.
-`npm run preview` keeps running; stop it when finished.
+`pnpm run preview` keeps running; stop it when finished.
 
-`archify` is a local `file:../../archify` dependency. The production bundle uses
+`archify` is a local `link:../../archify` dependency. The production bundle uses
 its browser ESM entry directly. Node is needed for building and testing, not for
-running the generated application. `npm test` requires a Chrome/Chromium/Edge
+running the generated application. `pnpm test` requires a Chrome/Chromium/Edge
 executable; set `ARCHIFY_CHROME` when automatic discovery does not find it.
 
 ## Browser API
@@ -132,7 +132,7 @@ including blocked prerequisites, rather than 119 successful tests. This
 historical record retains its original provenance. The final validation above
 records the newer compatibility fixes and final-product reruns separately.
 
-`npm test` writes screenshots and machine-readable results to
+`pnpm test` writes screenshots and machine-readable results to
 `../../out/workflow-browser/`; these run-specific outputs are not source inputs.
 The [historical report](https://github.com/mikoto2000/archify/blob/97ad206a6baa4f6a621abbb9f4ffb2cfe2c7ba25/experiments/workflow-browser/REPORT.md)
 and [historical evidence](https://github.com/mikoto2000/archify/tree/97ad206a6baa4f6a621abbb9f4ffb2cfe2c7ba25/experiments/workflow-browser/evidence)
