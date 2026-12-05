@@ -1795,6 +1795,7 @@ test('render output check: single_svg drops body SVGs detached or ignored by fra
     '<!doctype html><svg viewBox="0 0 240 154"><rect width="10" height="10"/></svg><frameset></frameset>',
     '<!doctype html><svg viewBox="0 0 240 154"><rect width="10" height="10"/></svg>&NewLine;<frameset></frameset>',
     '<!doctype html><head><template></template></head><frameset></frameset><svg viewBox="0 0 240 154"><rect width="10" height="10"/></svg>',
+    '<!doctype html><head><template></template></head><svg viewBox="0 0 240 154"><rect width="10" height="10"/></svg><frameset></frameset>',
     '<!doctype html><basefont><svg viewBox="0 0 240 154"><rect width="10" height="10"/></svg><frameset></frameset>',
   ]) {
     const { result } = checkRawHtml(raw);
@@ -1804,7 +1805,6 @@ test('render output check: single_svg drops body SVGs detached or ignored by fra
   }
   for (const raw of [
     '<!doctype html><div><template></template></div><svg viewBox="0 0 240 154"><rect width="10" height="10"/></svg><frameset></frameset>',
-    '<!doctype html><head><template></template></head><svg viewBox="0 0 240 154"><rect width="10" height="10"/></svg><frameset></frameset>',
     '<!doctype html><head><template></template></head><body><svg viewBox="0 0 240 154"><rect width="10" height="10"/></svg><frameset></frameset>',
     '<!doctype html><svg viewBox="0 0 240 154"><text><![CDATA[Label]]></text></svg><frameset></frameset>',
     '<!doctype html><basefont><body><frameset><svg viewBox="0 0 240 154"><rect width="10" height="10"/></svg>',

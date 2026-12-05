@@ -3315,7 +3315,7 @@ test('visual-check detects a Showcase Waterfall label overlapping an incomplete 
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const source = path.join(dir, 'trace.waterfall.json');
   const renderer = path.join(skillRoot, 'renderers', 'waterfall', 'render-waterfall.mjs');
-  const label = '﷽'.repeat(11);
+  const label = 'Pending operation awaiting response';
   async function inspect(name, file) {
     const output = path.join(dir, file);
     fs.writeFileSync(source, JSON.stringify({
@@ -3330,6 +3330,11 @@ test('visual-check detects a Showcase Waterfall label overlapping an incomplete 
       encoding: 'utf8', env: { ...process.env, ARCHIFY_QUALITY_PROFILE: 'showcase' },
     });
     assert.equal(rendered.status, 0, rendered.stdout + rendered.stderr);
+    // The renderer sizes the column from the name before CSS tracking. Add
+    // enough space between letters to push only the long name into the bar.
+    const html = fs.readFileSync(output, 'utf8');
+    const style = '<style>[data-node-id="pending"] text[data-node-label] { letter-spacing: 5px; }</style>';
+    fs.writeFileSync(output, html.replace('</head>', style + '</head>'));
     return runVisualCheck({ artifactPath: output, chromePath });
   }
 
@@ -3344,7 +3349,7 @@ test('visual-check detects a Showcase Waterfall label overlapping an incomplete 
     'increase layout.width or shorten the primary name of span "pending" so it clears the timing bar, deliver the updated source, and rerun visual-check',
   ]);
 
-  const repaired = await inspect('﷽', 'shortened.html');
+  const repaired = await inspect('Pending', 'shortened.html');
   assert.equal(repaired.exitCode, 0, JSON.stringify(repaired.receipt.diagnostics));
   assert.equal(repaired.receipt.readability.status, 'pass');
   assert.ok(!repaired.receipt.diagnostics.some(entry => entry.code === 'viewer/primary-label-collision'));

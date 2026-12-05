@@ -315,6 +315,13 @@ export function walkHtmlTags(source, { onOpen, onClose, onIgnore, onDetachBody, 
   let formOpen = false;
   let framesetOk = true;
   let framesetMode = false;
+  const startBody = start => {
+    inBody = true;
+    bodyStart = start;
+    // The "after head" insertion mode resets this flag for an implicit body.
+    // An explicit <body> start tag sets it to false when processed below.
+    framesetOk = true;
+  };
   const documentBody = { tag: 'body', ns: 'html', start: -1, hasShadowRoot: false };
   const shadowRoots = [];
   const htmlPositions = [];
@@ -406,8 +413,7 @@ export function walkHtmlTags(source, { onOpen, onClose, onIgnore, onDetachBody, 
       && templateDepth === 0 && !shadowRoots.length && i < lt
       && !isIgnorableFramesetText(source.slice(i, lt))) {
       if (current && !popThrough(0, i)) return;
-      inBody = true;
-      bodyStart = i;
+      startBody(i);
     }
     if (inBody && framesetOk && templateDepth === 0 && !shadowRoots.length && i < lt
       && !isIgnorableFramesetText(source.slice(i, lt))) {
@@ -480,8 +486,7 @@ export function walkHtmlTags(source, { onOpen, onClose, onIgnore, onDetachBody, 
     } else if (!/[A-Za-z]/.test(source[j] || '')) {
       if (!inBody && !framesetMode && templateDepth === 0 && !shadowRoots.length) {
         if (current && !popThrough(0, lt)) return;
-        inBody = true;
-        bodyStart = lt;
+        startBody(lt);
       }
       if (inBody && templateDepth === 0 && !shadowRoots.length) framesetOk = false;
       i = lt + 1;
@@ -561,8 +566,7 @@ export function walkHtmlTags(source, { onOpen, onClose, onIgnore, onDetachBody, 
         if (template === -1 && !shadowRoots.length) {
           if (!inBody) {
             if (contexts.length > 0 && !popThrough(0, lt)) return;
-            inBody = true;
-            bodyStart = lt;
+            startBody(lt);
           }
           if (tag === 'br') framesetOk = false;
         }
@@ -725,8 +729,7 @@ export function walkHtmlTags(source, { onOpen, onClose, onIgnore, onDetachBody, 
       if ((nowInHeadNoscript || (contexts.length === 1 && contexts[0].tag === 'head' && contexts[0].ns === 'html'))
         && !popThrough(0, lt)) return;
       if (!contexts.length) {
-        inBody = true;
-        bodyStart = lt;
+        startBody(lt);
       }
     }
     if (ns === 'html') {

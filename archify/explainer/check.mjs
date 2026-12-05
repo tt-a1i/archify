@@ -4222,6 +4222,8 @@ function normBlockWs(s, atStart, atEnd) {
   return r;
 }
 
+const isNonExportedScriptNode = ({ element: { ns, tag } }) => tag === 'script' || (ns === 'html' && tag === 'noscript');
+
 function analyzeShadowSlots(view, { checkOpenShadowEquivalence = false, skipNodePred = null } = {}) {
   const assignedNodes = new Map();
   const assignedHasText = new Set();
@@ -4260,7 +4262,9 @@ function analyzeShadowSlots(view, { checkOpenShadowEquivalence = false, skipNode
     if (!sr.open || checkOpenShadowEquivalence) {
       const hostContent = sr.hostNode.contentNodes ?? sr.hostNode.children;
       const srContent = sr.contentNodes ?? sr.children;
-      const shouldIgnoreShadowItem = (n, p) => (n.element.ns === 'html' && n.element.tag === 'template') || Boolean(skipNodePred?.(n, p));
+      const shouldIgnoreShadowItem = (n, p) => (n.element.ns === 'html' && n.element.tag === 'template')
+        || (sr.open && isNonExportedScriptNode(n))
+        || Boolean(skipNodePred?.(n, p));
       const assignedSeq = new Map();
       for (const slotNode of firstSlotByName.values()) assignedSeq.set(slotNode, []);
       if (!sr.manual) {
@@ -6057,8 +6061,7 @@ export function checkExplainerHtml(html, {
       }
     }
     const makeExportRun = (assumeUncertainInactive, omitBoardSpacers = false) => {
-      const skipAlways = node => node.element.tag === 'script'
-        || (node.element.ns === 'html' && node.element.tag === 'noscript')
+      const skipAlways = node => isNonExportedScriptNode(node)
         || (readerCaps.supportsShadowExport && isExportDisabledStyleNode(node, exportStyleSet, assumeUncertainInactive));
       const skipNodePred = node => {
         if (node.shadowRoot) {

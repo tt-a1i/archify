@@ -292,7 +292,7 @@ export function withoutCardRepairs(diagnostics, output) {
   for (const [index, { subject, evidence }] of diagnostics.entries()) {
     const repair = evidence?.verifiedRepair;
     if (repair?.kind === 'optional-card-backed-label' || repair?.kind === 'optional-card-backed-sublabel'
-      || repair?.changes?.some(({ path }) => path === '/cards' || path.startsWith('/cards/'))) {
+      || repair?.changes?.some(({ path: pointer }) => pointer === '/cards' || pointer.startsWith('/cards/'))) {
       suppressedIndices.add(index);
       if (subject?.path) suppressedPaths.add(subject.path);
     }

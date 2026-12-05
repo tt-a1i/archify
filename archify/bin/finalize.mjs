@@ -304,8 +304,7 @@ function stageBindingDiagnostic({ stage, receipt, expectedArtifact, expectedRece
         supportedFixes: ['rerun finalize with a delivery command for the requested diagram type'],
       };
     }
-    // Finalize passes its path.resolve(input) to deliver, which applies the
-    // same normalization and preserves the spelling of any symlinked directory.
+    // path-contract-allow: lexical-capability -- The receipt must echo the frozen input spelling, including symlinked directories.
     if (receipt.input !== specification.path || !identitiesMatch(receipt.specification, specification)) {
       return {
         code: 'finalize/candidate-changed-during-delivery',
@@ -409,6 +408,7 @@ function finalArtifactDiagnostic({ output, deliveryReceipt, type, deliveryPath, 
       && delivery.status === 'current'
       && delivery.receiptId === expectedReceiptId
       && delivery.type === type
+      // path-contract-allow: lexical-capability -- The sidecar must retain the input spelling verified at delivery.
       && delivery.input === deliveryReceipt.input
       && identitiesMatch(delivery.specification, deliveryReceipt.specification)
       && preparedEvidenceMatches

@@ -1124,7 +1124,7 @@ test('rendered Explainer images must each match their own compact manifest entry
       assert.ok(svgExtCodes.includes('explainer/asset-content'), `Expected shadow export certification withheld for ${svgScriptTag}`);
     }
     const shadowInlineReaderOverrideHtml = html
-      .replace('</main>', '<div><template shadowrootmode="open"><script>window.ArchifyExplainer = { pageImage: async () => null };</script></template></div></main>')
+      .replace('</main>', '<div><template shadowrootmode="open"><script>window.ArchifyExplainer = { pageImage: async () => null };</script><noscript>Static fallback</noscript></template></div></main>')
       .replace(`<img ${firstSrc} alt="first swatch">`, `<div><template shadowrootmode="open"><img ${firstSrc} alt="first swatch"></template></div>`);
     expectImageIssues(shadowInlineReaderOverrideHtml, 'asset-content', ['first']);
     const cspBlockingReaderHtml = html
@@ -1770,6 +1770,8 @@ test('scanner ignores markup inside raw JSON and gives actionable HTML positions
  const headTemplateFramesetReceipt=checkRenderOutputHtml(headTemplateFramesetAfterBody);
  assert.equal(headTemplateFramesetReceipt.family,undefined);
  assert.deepEqual(headTemplateFramesetReceipt.checks.find(c=>c.name==='single_svg').details,['found 0 <svg> block(s)']);
+ const headTemplateFramesetAfterExplicitBody=headTemplateFramesetAfterBody.replace('</head>','</head><body>');
+ assert.equal(checkRenderOutputHtml(headTemplateFramesetAfterExplicitBody).family,'explainer');
  const tableFosteredSelectHiddenInput=fixture().replace('</main>','<table><select><selectedcontent></selectedcontent><input type="hidden"><option><span id="foster-hidden-dup">One</span></option></select></table></main>');
  assert.ok(checkExplainerHtml(tableFosteredSelectHiddenInput).diagnostics.some(d=>d.code==='explainer/duplicate-id'&&d.message.includes('foster-hidden-dup')));
  const overflowSelectSizeDup=fixture().replace('</main>','<select size="4294967296"><selectedcontent></selectedcontent><option><span id="overflow-size-dup">One</span></option></select></main>');
