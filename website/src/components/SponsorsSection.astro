@@ -1,5 +1,5 @@
 ---
-import { featuredPartner, sponsorsList, devinAmbassador } from '../data/sponsors';
+import { sponsorsList, devinAmbassador } from '../data/sponsors';
 
 interface Props {
   lang?: 'en' | 'zh';
@@ -29,49 +29,8 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
     </header>
 
     <div class="drafting-plate fade-up d1">
-      <!-- 1. FEATURED TIER: KIMI WORK AND DEVIN AMBASSADOR, ONE SHARED CARD LAYOUT -->
-      <div class="featured-tier">
-        <a
-          class="feature-card feature-kimi"
-          href={lang === 'zh' ? featuredPartner.href.zh : featuredPartner.href.en}
-          target="_blank"
-          rel="noopener sponsored"
-        >
-          <div class="feature-top">
-            <span class="feature-eyebrow">
-              <i class="feature-dot" aria-hidden="true"></i>
-              <span data-en={featuredPartner.eyebrow.en} data-zh={featuredPartner.eyebrow.zh}>{featuredPartner.eyebrow.en}</span>
-            </span>
-            <span class="feature-badge" data-en={featuredPartner.status.en} data-zh={featuredPartner.status.zh}>
-              {featuredPartner.status.en}
-            </span>
-          </div>
-
-          <div class="feature-brand" aria-label={featuredPartner.name.en}>
-            <svg class="feature-logo kimi-lockup" viewBox="0 0 300 64" fill="none" aria-hidden="true">
-              <rect x="1" y="1" width="62" height="62" rx="15" class="kimi-tile" />
-              <path d="M21.5 18.5V45.5M21.5 33L39.5 18.5M29 26.5L40.5 45.5" stroke="#ffffff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />
-              <circle cx="46" cy="18.5" r="4.6" fill="#3b82f6" />
-              <text x="80" y="46" class="lockup-wordmark" font-size="41" font-weight="600" letter-spacing="-0.04em">Kimi Work</text>
-            </svg>
-          </div>
-
-          <h3 class="feature-headline" data-en={featuredPartner.headline.en} data-zh={featuredPartner.headline.zh}>
-            {featuredPartner.headline.en}
-          </h3>
-          <p class="feature-summary" data-en={featuredPartner.summary.en} data-zh={featuredPartner.summary.zh}>
-            {featuredPartner.summary.en}
-          </p>
-
-          <div class="feature-foot">
-            <span class="feature-cta">
-              <span data-en={featuredPartner.cta.en} data-zh={featuredPartner.cta.zh}>{featuredPartner.cta.en}</span>
-              <span class="feature-cta-arrow" aria-hidden="true">→</span>
-            </span>
-            <span class="feature-domain">{lang === 'zh' ? 'kimi.com' : 'kimi.ai'}</span>
-          </div>
-        </a>
-
+      <!-- 1. FEATURED TIER: DEVIN AMBASSADOR (Kimi Work paused 2026-12-07; restore from git history) -->
+      <div class="featured-tier is-solo">
         <a
           class="feature-card feature-devin"
           href={devinAmbassador.href}
@@ -314,7 +273,7 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
 
 
   /* ══════════════════════════════════════
-     1. FEATURED TIER — KIMI WORK + DEVIN
+     1. FEATURED TIER — DEVIN AMBASSADOR (Kimi Work paused)
      Both cards share one layout: eyebrow, logo lockup, headline,
      summary, and a CTA footer that mirrors the paid cards below.
   ══════════════════════════════════════ */
@@ -340,11 +299,34 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
     color: var(--text);
     transition: background 0.25s var(--ease-out);
   }
-  .feature-kimi {
-    --brand-rgb: 37, 99, 235;
-  }
   .feature-devin {
     border-left: 1px solid var(--line-hi);
+  }
+  /* One featured card spans the full plate width */
+  .featured-tier.is-solo {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .featured-tier.is-solo .feature-devin {
+    border-left: 0;
+  }
+  /* Wide solo card: brand + headline on the left, summary + CTA on the right */
+  @media (min-width: 1081px) {
+    .featured-tier.is-solo .feature-card {
+      grid-row: auto;
+      grid-template-rows: auto auto auto;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      grid-template-areas:
+        "top top"
+        "brand summary"
+        "headline foot";
+      column-gap: 4.5rem;
+      padding: 2.4rem 2.75rem 2.2rem;
+    }
+    .featured-tier.is-solo .feature-top { grid-area: top; }
+    .featured-tier.is-solo .feature-brand { grid-area: brand; align-self: end; margin-bottom: 1.1rem; }
+    .featured-tier.is-solo .feature-headline { grid-area: headline; align-self: start; margin-bottom: 0; }
+    .featured-tier.is-solo .feature-summary { grid-area: summary; align-self: end; margin-bottom: 1.1rem; }
+    .featured-tier.is-solo .feature-foot { grid-area: foot; align-self: start; }
   }
   /* Soft brand glow anchored behind the logo */
   .feature-card::before {
@@ -400,9 +382,6 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
     border-radius: 50%;
     background: rgb(var(--brand-rgb));
   }
-  .feature-kimi .feature-dot {
-    box-shadow: 0 0 10px rgba(var(--brand-rgb), 0.7);
-  }
   .feature-badge {
     padding: 0.22rem 0.6rem;
     border-radius: 999px;
@@ -423,9 +402,6 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
     display: block;
     width: auto;
     transition: transform 0.25s var(--ease-out);
-  }
-  .kimi-lockup {
-    height: 46px;
   }
   .devin-logo {
     height: 35px;
@@ -650,11 +626,6 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
     fill: var(--text-2);
     font-family: var(--font-grot);
   }
-  .kimi-tile {
-    fill: #0b0d12;
-    stroke: rgba(255, 255, 255, 0.16);
-    stroke-width: 1;
-  }
   .logo-cutout {
     fill: var(--surface);
   }
@@ -797,9 +768,6 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
     .feature-brand {
       height: 40px;
       margin-bottom: 1.25rem;
-    }
-    .kimi-lockup {
-      height: 38px;
     }
     .devin-logo {
       height: 31px;
