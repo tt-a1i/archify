@@ -48,5 +48,6 @@
 .markdown-citation pre { margin:1rem 0 .75rem; }
 .markdown-citation-actions { display:flex; align-items:center; flex-wrap:wrap; gap:.75rem; }
 .markdown-citation-actions button { min-height:44px; padding:.5rem .9rem; border:1px solid var(--line-hi); border-radius:8px; background:var(--surface); color:var(--text); font:inherit; cursor:pointer; }
-.copy-status { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; margin:0; font-size:.85rem; color:var(--text-2); }
+.copy-status { margin:0; font-size:.85rem; color:var(--text-2); }
+.copy-status:empty { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 @media(max-width:520px) { .task-evidence { grid-template-columns:1fr; } }
