@@ -248,6 +248,8 @@ a { color: inherit; }
 .cw-grid.is-solo::before { opacity: 1; inset: -40px -10vw; background: radial-gradient(46% 70% at 28% 50%, color-mix(in srgb, var(--solo) 26%, transparent), transparent 70%); }
 .cc-tile.is-solo .cw-card { animation: cw-bob 7s ease-in-out infinite; }
 .cc-tile.is-solo.is-tilting .cw-card, .cc-tile.is-solo.is-flipped .cw-card { animation: none; }
+/* The bob shorthands above reset play-state, so the ambient pause needs selectors that outrank them. */
+.cw-paused .cw-fan-card .cw-card, .cc-tile.is-solo.cw-paused .cw-card { animation-play-state: paused; }
 .cc-tile.is-solo .cw-face { box-shadow: var(--card-shadow), 0 50px 90px -40px color-mix(in srgb, var(--accent) 80%, transparent), inset 0 1px 0 rgba(255, 255, 255, .18), inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent); }
 .cw-solo.is-in > * { animation: cw-rise .7s cubic-bezier(.2, .8, .2, 1) backwards; }
 .cw-solo.is-in > :nth-child(2) { animation-delay: 60ms; } .cw-solo.is-in > :nth-child(3) { animation-delay: 120ms; }
