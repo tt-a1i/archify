@@ -359,6 +359,24 @@ export function parseFlowchart(source) {
       continue;
     }
 
+    // A bare "subgraph" keyword with no title is not a supported declaration:
+    // Mermaid requires a title (or `id[title]`) after the keyword, and
+    // without one there is no authored identity for the boundary. Falling
+    // through to statement parsing would invent an ordinary component named
+    // "subgraph" and leave a later `end` reporting an unmatched terminator,
+    // so fail closed here instead.
+    if (/^subgraph\b/i.test(line)) {
+      diagnostics.push(diag(
+        'import/untitled-subgraph',
+        'A "subgraph" declaration requires a title: use "subgraph Name" or "subgraph id[Name]".',
+        lineNo, indent + 1,
+        {
+          supportedFixes: ['give the subgraph a title, e.g. "subgraph Backend" or "subgraph be[Backend]"'],
+        },
+      ));
+      return { ok: false, diagnostics };
+    }
+
     // Subgraph end.
     if (line === 'end') {
       if (subgraphStack.length === 0) {
