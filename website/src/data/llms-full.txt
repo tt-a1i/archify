@@ -383,6 +383,24 @@ extension and any paid hosted service using the name "Archify" (such as
 - https://archify.si/cases/explainer/p99-tail-latency — technical explainer: why P99 tail latency spikes while averages stay flat.
 - https://archify.si/cases/explainer/finalize-delivery — internal architecture explainer: finalize delivery pipeline.
 - https://archify.si/cases/mco-runtime — source-backed case: MCO runtime at pinned commit.
+
+### 7.1 Task-level answers bound to verified Gallery artifacts
+
+Each answer below is backed by a Gallery manifest receipt with passing checks and
+matching artifact/source SHA-256. These pages explain topology or illustrative
+timing; they do not claim production traces, SLA evidence, or runtime guarantees.
+No competing P99 task page is published: use the existing explainer above.
+
+[[TASK_CASE_ANSWERS]]
+
+### 7.2 Fixed-commit source cases
+
+These bilingual articles are independent static source analyses, not upstream
+endorsement or runtime traces. Every evidence row links to an exact GitHub
+Permalink at the stated 40-character commit.
+
+[[SOURCE_CASE_ARTICLES]]
+
 - https://archify.si/cases/mco-runtime.architecture — the MCO architecture interactive artifact.
 - https://archify.si/cases/astron-agent-runtime.architecture — source-backed runtime architecture artifact for Astron Agent.
 - https://archify.si/gallery/artifacts/payments.class — validated class diagram example: payment module types and contracts.

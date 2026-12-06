@@ -32,7 +32,7 @@ export function extract(root, config) { … }
 ### Where it bites
 
 - Relative imports in ESM **must include the extension**: `'./files.mjs'`, not `'./files'`.
-- There is no `__dirname` in ESM. To find the directory of the current file use `fileURLToPath(import.meta.url)`; `scripts/build-python.mjs` uses it for the build entrypoint.
+- There is no `__dirname` in ESM. To find the directory of the current file use `fileURLToPath(import.meta.url)`; `modules/code-analysis/scripts/build-python.mjs` uses it for the build entrypoint.
 - `import()` with parentheses is a **dynamic import**: it returns a Promise and its argument can be any expression. This comes back in the "opaque" section below.
 
 ---

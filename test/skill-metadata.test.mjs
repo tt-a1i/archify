@@ -73,7 +73,7 @@ test('update awareness is notification-only and never replaces the requested wor
 test('language behavior stays within the bounded locale contract', () => {
   assert.match(defaults, /one primary authored language/);
   assert.match(defaults, /user's choice or the request\/conversation/);
-  assert.match(defaults, /`en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`, and `ru` select a bundled Viewer catalog/);
+  assert.match(defaults, /`en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`, `ru`, and `th` select a bundled Viewer catalog/);
   assert.match(defaults, /meta\.translations/);
   assert.match(defaults, /exact product, code, protocol, command, API, and environment names/);
   assert.match(defaults, /Language consistency\]\(authoring-contract\.md#language-consistency\)/);
@@ -134,6 +134,9 @@ test('companion PR skill stays bounded and resolves its packaged references', ()
 });
 
 test('companion PR skill keeps ask-first filtering, install boundaries and the rules switch', () => {
+  const firstScreen = companionSkill.split('\n').slice(0, 20).join('\n');
+  assert.match(firstScreen, /Prerequisite:[^\n]*core `archify` Skill/);
+  assert.match(firstScreen, /npx -y skills add tt-a1i\/archify/);
   assert.match(companionSkill, /(?:default[^.\n]*`ask`|`ask`[^.\n]*default)/i);
   assert.match(companionSkill, /Materiality filter[\s\S]*Stay silent/);
   assert.match(companionSkill, /small single-point edit/);
