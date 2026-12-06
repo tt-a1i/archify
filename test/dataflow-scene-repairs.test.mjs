@@ -1,0 +1,583 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { applyExactFix, applyVerifiedRepair, diagramCheck } from './helpers/scene-repairs.mjs';
+import { failedDiagnostic, showcase } from './helpers/showcase-validation.mjs';
+import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
+
+const stages = [{ label: 'Sources' }, { label: 'Processing' }];
+function flowNode(id, stage, row, extra = {}) {
+  return { id, type: stage ? 'database' : 'backend', label: id, stage, row, ...extra };
+}
+
+function threeStageFlow() {
+  return {
+    stages: [...stages, { label: 'Storage' }],
+    nodes: [flowNode('source', 0, 1), flowNode('transform', 1, 1), flowNode('store', 2, 1)],
+    flows: [{ from: 'source', to: 'transform', label: 'Load' }, { from: 'transform', to: 'store', label: 'Save' }],
+  };
+}
+
+test('Dataflow verifies a joint removal of the offsets that cross the vertical bounds', t => {
+  const validate = showcase(t, 'dataflow');
+  const diagram = { ...threeStageFlow(), meta: { viewBox: [920, 400] } };
+  diagram.nodes[0].yOffset = -140;
+  diagram.nodes[2].yOffset = 180;
+  const receipt = validate(diagram);
+  const top = failedDiagnostic(receipt, 'dataflow/node-above-area');
+  const bottom = failedDiagnostic(receipt, 'dataflow/node-below-area');
+  assert.equal(top.subject.path, '/nodes/0/yOffset');
+  assert.equal(bottom.subject.path, '/nodes/2/yOffset');
+  assert.equal(bottom.evidence.verifiedRepairAt, top.subject.path);
+  const changes = [top, bottom].map(({ subject: { path } }) => ({ op: 'remove', path }));
+  const repaired = applyVerifiedRepair(diagram, top, 'dataflow', 'optional-y-offset-removal', changes);
+  assert.equal(validate(repaired).ok, true);
+  assert.deepEqual(repaired.flows, diagram.flows);
+  diagramCheck(t, 'dataflow')(repaired, { legend: true });
+
+  diagram.flows[0].fromSide = 'right';
+  const pinned = validate(diagram);
+  failedDiagnostic(pinned, 'dataflow/node-above-area');
+  failedDiagnostic(pinned, 'dataflow/node-below-area');
+  assert.ok(pinned.diagnostics.every(({ evidence }) => !evidence.verifiedRepair));
+
+  const collision = { ...threeStageFlow(), meta: { viewBox: [920, 400] } };
+  collision.nodes.push(flowNode('backup', 0, 1, { yOffset: -140 }));
+  const separate = failedDiagnostic(validate(collision), 'dataflow/node-above-area');
+  assert.equal(separate.evidence.verifiedRepair, undefined);
+  delete collision.nodes.at(-1).yOffset;
+  failedDiagnostic(validate(collision), 'dataflow/node-overlap');
+});
+
+test('Dataflow grows an authored canvas to the tallest node that would clip when it fits the viewport', t => {
+  const validate = showcase(t, 'dataflow');
+  const diagram = { ...threeStageFlow(), meta: { viewBox: [920, 360] } };
+  diagram.nodes.slice(1).forEach(node => { node.height = 110; });
+  const receipt = validate(diagram);
+  const issue = failedDiagnostic(receipt, 'dataflow/node-below-area');
+  assert.deepEqual(receipt.diagnostics.map(({ subject }) => subject.path), ['/nodes/0', '/nodes/1', '/nodes/2']);
+  assert.deepEqual(receipt.diagnostics.map(({ evidence }) => evidence.requiredViewBoxHeight), [374, 426, 426]);
+  assert.equal(receipt.diagnostics[1].evidence.verifiedRepairAt, issue.subject.path);
+  assert.equal(receipt.diagnostics[2].evidence.verifiedRepairAt, issue.subject.path);
+  const changes = [{ op: 'replace', path: '/meta/viewBox', value: [920, 426] }];
+  assert.equal(validate(applyVerifiedRepair(diagram, issue, 'dataflow', 'optional-viewbox-height', changes)).ok, true);
+
+  // When every node has an offset, removing those fields alone still clips the nodes.
+  diagram.nodes.forEach(node => { node.yOffset = 0; });
+  const offset = failedDiagnostic(validate(diagram), 'dataflow/node-below-area');
+  const repaired = applyVerifiedRepair(diagram, offset, 'dataflow', 'optional-viewbox-height', changes);
+  diagramCheck(t, 'dataflow')(repaired, { legend: true });
+
+  diagram.meta.viewBox[0] = 640;
+  diagram.nodes.forEach(node => { node.height = 300; });
+  const tooTall = validate(diagram);
+  const blocked = failedDiagnostic(tooTall, 'dataflow/node-below-area');
+  assert.equal(blocked.evidence.requiredViewBoxFitsViewport, false);
+  assert.ok(tooTall.diagnostics.every(({ evidence }) => !evidence.verifiedRepair));
+});
+
+test('Dataflow verifies one width per overflowing node in a single repair', t => {
+  const validate = showcase(t, 'dataflow');
+  const diagram = threeStageFlow();
+  Object.assign(diagram.nodes[1], {
+    width: 64, label: 'Transformation', sublabel: 'regional replication policy', tag: 'customer ownership policy',
+  });
+  Object.assign(diagram.nodes[2], { width: 64, label: 'GitHub job', brand: 'github' });
+  const receipt = validate(diagram);
+  const affected = ['label', 'sublabel', 'tag'].map(field =>
+    failedDiagnostic(receipt, `dataflow/node-${field}-overflow`));
+  assert.deepEqual(affected.map(({ subject }) => subject.path), ['/nodes/1/label', '/nodes/1/sublabel', '/nodes/1/tag']);
+  affected.push(failedDiagnostic(receipt, 'layout/brand-top-rail'));
+  const [primary, ...extra] = receipt.diagnostics.filter(({ evidence }) => evidence.verifiedRepair);
+  assert.ok(primary);
+  assert.deepEqual(extra, []);
+  const repair = primary.evidence.verifiedRepair;
+  assert.equal(repair.kind, 'optional-node-width');
+  assert.deepEqual(repair.changes.map(({ op, path }) => [op, path]), [
+    ['replace', '/nodes/1/width'], ['replace', '/nodes/2/width'],
+  ]);
+  for (const diagnostic of affected.filter(entry => entry !== primary)) {
+    assert.equal(diagnostic.evidence.verifiedRepairAt, primary.subject.path);
+  }
+  const candidate = structuredClone(diagram);
+  applyRepairChanges(candidate, repair.changes);
+  assert.equal(validate(candidate).ok, true);
+  diagramCheck(t, 'dataflow')(candidate, { legend: true });
+
+  diagram.nodes[2].tag = 'An exceptionally long context line that cannot fit inside this stage. '.repeat(4);
+  const blocked = validate(diagram);
+  failedDiagnostic(blocked, 'dataflow/node-tag-overflow');
+  assert.ok(blocked.diagnostics.every(({ evidence }) => !evidence.verifiedRepair));
+});
+
+test('Dataflow verifies width alone for an authored canvas and checks showcase height', t => {
+  const validate = showcase(t, 'dataflow');
+  const check = diagramCheck(t, 'dataflow');
+  for (const height of [400, 490]) {
+    const diagram = { ...threeStageFlow(), meta: { viewBox: [540, height] } };
+    const stage = failedDiagnostic(validate(diagram), 'dataflow/stage-canvas-width');
+    assert.equal(stage.subject.path, '/meta/viewBox');
+    assert.equal(stage.evidence.verifiedRepair?.kind, 'optional-viewbox-width');
+    const [edit] = stage.evidence.verifiedRepair.changes;
+    const [width, nextHeight] = edit.value;
+    const floor = stage.evidence.requiredWidthPx;
+    assert.deepEqual([edit.op, edit.path, nextHeight], ['replace', '/meta/viewBox', height]);
+    if (height === 400) assert.equal(width, floor);
+    else {
+      assert.ok(width > floor);
+      check({ ...diagram, meta: { viewBox: [floor, height] } }, { viewportHeightIssues: 1 });
+    }
+    applyRepairChanges(diagram, [edit]);
+    assert.equal(validate(diagram).ok, true);
+    check(diagram, { legend: true });
+
+    diagram.meta.viewBox[0] = 540;
+    diagram.nodes[1].height = 450;
+    const blocked = validate(diagram);
+    failedDiagnostic(blocked, 'dataflow/node-below-area');
+    assert.ok(blocked.diagnostics.every(({ evidence }) => !evidence.verifiedRepair));
+  }
+});
+
+test('Dataflow verifies node and canvas widths together, including the Showcase height retry', t => {
+  const validate = showcase(t, 'dataflow');
+  for (const height of [400, 490]) {
+    const diagram = { ...threeStageFlow(), meta: { viewBox: [540, height] } };
+    Object.assign(diagram.nodes[1], { width: 64, label: 'Transformation' });
+    const receipt = validate(diagram);
+    const stage = failedDiagnostic(receipt, 'dataflow/stage-canvas-width');
+    const repair = stage.evidence.verifiedRepair;
+    assert.equal(repair?.kind, 'optional-node-and-canvas-width');
+    assert.equal(receipt.diagnostics.filter(({ evidence }) => evidence.verifiedRepair).length, 1);
+    const [nodeEdit, canvasEdit] = repair.changes;
+    const floor = stage.evidence.requiredWidthPx;
+    assert.deepEqual(nodeEdit, { op: 'replace', path: '/nodes/1/width', value: 81 });
+    assert.deepEqual([canvasEdit.op, canvasEdit.path, canvasEdit.value[1]], ['replace', '/meta/viewBox', height]);
+    if (height === 400) assert.equal(canvasEdit.value[0], floor);
+    else assert.ok(canvasEdit.value[0] > floor);
+    for (const issue of receipt.diagnostics.filter(issue => issue !== stage && issue.severity === 'error')) {
+      assert.equal(issue.evidence.verifiedRepairAt, stage.subject.path);
+    }
+    const candidate = structuredClone(diagram);
+    applyRepairChanges(candidate, repair.changes);
+    assert.equal(validate(candidate).ok, true);
+
+    diagram.nodes[1].height = 450;
+    const blocked = validate(diagram);
+    failedDiagnostic(blocked, 'dataflow/node-below-area');
+    assert.ok(blocked.diagnostics.every(({ evidence }) => !evidence.verifiedRepair));
+  }
+});
+
+test('Dataflow grows a canvas that would clip a widened rightmost node', t => {
+  const validate = showcase(t, 'dataflow');
+  const diagram = { ...threeStageFlow(), meta: { viewBox: [638, 400] } };
+  Object.assign(diagram.nodes[2], { width: 64, label: 'Quarterly customer reconciliation' });
+  const receipt = validate(diagram);
+  const issue = failedDiagnostic(receipt, 'dataflow/node-label-overflow');
+  assert.ok(receipt.diagnostics.every(({ code }) => code !== 'dataflow/stage-canvas-width'));
+  const repair = issue.evidence.verifiedRepair;
+  assert.equal(repair?.kind, 'optional-node-and-canvas-width');
+  assert.deepEqual(repair.changes, [
+    { op: 'replace', path: '/nodes/2/width', value: 199 },
+    { op: 'replace', path: '/meta/viewBox', value: [654, 400] },
+  ]);
+  applyRepairChanges(diagram, repair.changes);
+  assert.equal(validate(diagram).ok, true);
+
+  const alreadyClippedRight = { ...threeStageFlow(), meta: { viewBox: [638, 400] } };
+  Object.assign(alreadyClippedRight.nodes[1], { width: 64, label: 'Transformation' });
+  alreadyClippedRight.nodes[2].width = 200;
+  const clippedReceipt = validate(alreadyClippedRight);
+  const clippedPrimary = failedDiagnostic(clippedReceipt, 'dataflow/node-label-overflow');
+  assert.equal(clippedPrimary.evidence.verifiedRepair?.kind, 'optional-node-and-canvas-width');
+  applyRepairChanges(alreadyClippedRight, clippedPrimary.evidence.verifiedRepair.changes);
+  assert.equal(validate(alreadyClippedRight).ok, true);
+
+  const heightBound = { ...threeStageFlow(), meta: { viewBox: [638, 490] } };
+  Object.assign(heightBound.nodes[1], { width: 64, label: 'Transformation' });
+  const heightIssue = failedDiagnostic(validate(heightBound), 'dataflow/node-label-overflow');
+  assert.equal(heightIssue.evidence.verifiedRepair?.kind, 'optional-node-and-canvas-width');
+  applyRepairChanges(heightBound, heightIssue.evidence.verifiedRepair.changes);
+  assert.equal(validate(heightBound).ok, true);
+});
+
+test('Dataflow keeps the default width for a primary label that cannot fit its stage', t => {
+  const validate = showcase(t, 'dataflow');
+  const diagram = threeStageFlow();
+  const label = 'A'.repeat(84);
+  diagram.nodes[1].label = label;
+  const issue = failedDiagnostic(validate(diagram), 'dataflow/node-label-overflow');
+  assert.equal(issue.evidence.widthPx, 112);
+  assert.equal(issue.evidence.verifiedRepair?.kind, 'optional-card-backed-label');
+  applyRepairChanges(diagram, issue.evidence.verifiedRepair.changes);
+  assert.deepEqual(diagram.cards[0].items, [label]);
+  assert.equal(validate(diagram).ok, true);
+});
+
+test('Dataflow keeps width first, then verifies lossless card fallbacks for node text', t => {
+  const validate = showcase(t, 'dataflow');
+  for (const field of ['label', 'sublabel']) {
+    const diagram = threeStageFlow();
+    const node = diagram.nodes[1];
+    node.width = 64;
+    const code = `dataflow/node-${field}-overflow`;
+    node[field] = field === 'label' ? 'Transform records' : 'Regional replication policy';
+    const width = failedDiagnostic(validate(diagram), code).evidence.verifiedRepair;
+    assert.equal(width?.kind, 'optional-node-width');
+
+    const detail = 'Quarterly cross-regional compliance reconciliation and settlement orchestration service'.repeat(2);
+    const title = field === 'label' ? node.id : 'Café';
+    if (field === 'sublabel') node.label = title;
+    node[field] = detail;
+    diagram.cards = [{ dot: 'cyan', title: 'Overview', items: ['Existing context'] }];
+    const repair = failedDiagnostic(validate(diagram), code).evidence.verifiedRepair;
+    assert.equal(repair?.kind, `optional-card-backed-${field}`);
+    assert.deepEqual(repair.changes, [
+      field === 'label' ? { op: 'replace', path: '/nodes/1/label', value: node.id } : { op: 'remove', path: '/nodes/1/sublabel' },
+      { op: 'add', path: '/cards/1', value: { dot: 'slate', title, items: [detail] } },
+    ]);
+    const candidate = structuredClone(diagram);
+    applyRepairChanges(candidate, repair.changes);
+    assert.deepEqual(candidate.flows, diagram.flows);
+    assert.deepEqual(candidate.cards[0], diagram.cards[0]);
+    assert.equal(validate(candidate).ok, true);
+
+    const collidingTitle = ` ${title.normalize('NFD')} `;
+    const collision = structuredClone(diagram);
+    collision.cards[0].title = collidingTitle;
+    assert.equal(failedDiagnostic(validate(collision), code).evidence.verifiedRepair, undefined);
+    const duplicate = structuredClone(diagram);
+    duplicate.nodes[2].label = collidingTitle;
+    assert.equal(failedDiagnostic(validate(duplicate), code).evidence.verifiedRepair, undefined);
+
+    diagram.flows[1].to = 'undeclared';
+    const mixed = validate(diagram);
+    failedDiagnostic(mixed, 'dataflow/unknown-endpoint');
+    assert.equal(failedDiagnostic(mixed, code).evidence.verifiedRepair, undefined);
+  }
+});
+
+test('Dataflow verifies flow endpoint typos only when the complete scene passes', t => {
+  const validate = showcase(t, 'dataflow');
+  const good = {
+    stages,
+    nodes: [flowNode('source', 0, 0), flowNode('orders', 1, 0)],
+    flows: [{ from: 'source', to: 'orders', label: 'Orders' }],
+  };
+  assert.equal(validate(good).ok, true);
+  for (const [field, typo, id] of [['from', 'soucre', 'source'], ['to', 'ordres', 'orders']]) {
+    const draft = structuredClone(good);
+    draft.flows[0][field] = typo;
+    const issue = failedDiagnostic(validate(draft), 'dataflow/unknown-endpoint');
+    const path = `/flows/0/${field}`;
+    assert.equal(issue.subject.path, path);
+    assert.deepEqual(issue.evidence.candidates, [id]);
+    assert.equal(issue.evidence.verifiedNodeId, id);
+    assert.equal(issue.supportedFixes.length, 1);
+    assert.match(issue.supportedFixes[0], new RegExp(`^if .*, set ${path} to verified node id "${id}"$`));
+
+    draft.nodes.push(flowNode('overlap', 1, 0));
+    const broken = validate(draft);
+    failedDiagnostic(broken, 'dataflow/node-overlap');
+    const blocked = failedDiagnostic(broken, 'dataflow/unknown-endpoint');
+    assert.deepEqual(blocked.evidence.candidates, [id]);
+    assert.equal(blocked.evidence.verifiedNodeId, undefined);
+    assert.doesNotMatch(blocked.supportedFixes.join(' '), /verified node id/);
+  }
+
+  good.flows[0].to = 'benchmark-ghost-node';
+  good.nodes.push(flowNode('overlap', 1, 0));
+  const fallback = failedDiagnostic(validate(good), 'dataflow/unknown-endpoint');
+  assert.ok(fallback.evidence.candidates.length > 0);
+  assert.doesNotMatch(fallback.supportedFixes.join(' '), /set \//);
+
+  const retry = {
+    stages,
+    nodes: [flowNode('orders', 0, 0), flowNode('orders2', 1, 0)],
+    flows: [{ from: 'orders', to: 'orders', label: 'Retry', fromSide: 'bottom', toSide: 'right', via: [[100, 224], [208, 224], [208, 157]] }],
+  };
+  assert.equal(validate(retry).ok, true);
+  retry.flows[0].to = 'ordres';
+  const selfIssue = failedDiagnostic(validate(retry), 'dataflow/unknown-endpoint');
+  assert.deepEqual(selfIssue.evidence.candidates, ['orders']);
+  assert.equal(selfIssue.evidence.verifiedNodeId, 'orders');
+});
+
+test('Dataflow withholds a reference repair when the corrected scene is too tall for showcase', t => {
+  const validate = showcase(t, 'dataflow');
+  const diagram = {
+    meta: { viewBox: [630, 765] }, stages,
+    nodes: [flowNode('source', 0, 0), flowNode('orders', 1, 0)],
+    flows: [{ from: 'source', to: 'orders', label: 'Orders' }],
+  };
+  diagramCheck(t, 'dataflow')(diagram, { viewportHeightIssues: 1 });
+  diagram.flows[0].to = 'ordres';
+  const showcaseIssue = failedDiagnostic(validate(diagram), 'dataflow/unknown-endpoint');
+  assert.deepEqual(showcaseIssue.evidence.candidates, ['orders']);
+  assert.equal(showcaseIssue.evidence.verifiedNodeId, undefined);
+  assert.doesNotMatch(showcaseIssue.supportedFixes.join(' '), /verified node id/);
+  assert.equal(failedDiagnostic(validate(diagram, 'standard'), 'dataflow/unknown-endpoint').evidence.verifiedNodeId, 'orders');
+});
+
+test('Dataflow verifies a repaired endpoint only when its authored label belongs to the new route', t => {
+  const validate = showcase(t, 'dataflow');
+  const diagram = {
+    stages,
+    nodes: [
+      flowNode('source', 0, 0), flowNode('orders', 1, 0),
+      flowNode('events', 0, 1), flowNode('archive', 1, 1),
+    ],
+    flows: [
+      { from: 'source', to: 'orders', label: 'Orders' },
+      { from: 'events', to: 'archive', label: 'Archive' },
+    ],
+  };
+  const flow = diagram.flows[0];
+  // The two routes run at y=157 and y=271. A label at y=243 is closer
+  // to the second route, even though the rendered Dataflow passes showcase.
+  for (const placement of [{ labelAt: [220, 243] }, { labelDy: 96 }]) {
+    Object.assign(flow, placement);
+    const repaired = validate(diagram);
+    assert.equal(repaired.ok, true, JSON.stringify(repaired.diagnostics));
+    flow.to = 'ordres';
+    const issue = failedDiagnostic(validate(diagram), 'dataflow/unknown-endpoint');
+    assert.deepEqual(issue.evidence.candidates, ['orders']);
+    assert.equal(issue.evidence.verifiedNodeId, undefined);
+    assert.doesNotMatch(issue.supportedFixes.join(' '), /set \/flows/);
+    flow.to = 'orders';
+    delete flow[Object.keys(placement)[0]];
+  }
+  flow.to = 'ordres';
+  flow.labelAt = [220.25, 147.5];
+  const issue = failedDiagnostic(validate(diagram), 'dataflow/unknown-endpoint');
+  assert.equal(issue.evidence.verifiedNodeId, 'orders');
+
+  flow.labelAt = [220, 157];
+  assert.equal(failedDiagnostic(validate(diagram), 'dataflow/unknown-endpoint').evidence.verifiedNodeId, 'orders');
+
+  flow.labelAt = [295, 157];
+  assert.equal(failedDiagnostic(validate(diagram), 'dataflow/unknown-endpoint').evidence.verifiedNodeId, undefined);
+
+  flow.via = [[220, 157], [220, 210]];
+  flow.toSide = 'bottom';
+  flow.labelAt = [220, 157];
+  assert.equal(failedDiagnostic(validate(diagram), 'dataflow/unknown-endpoint').evidence.verifiedNodeId, undefined);
+});
+
+test('Dataflow withholds an endpoint repair when the new route competes for an existing pinned label', t => {
+  const validate = showcase(t, 'dataflow');
+  const diagram = {
+    stages,
+    nodes: [
+      flowNode('source', 0, 0), flowNode('orders', 1, 0),
+      flowNode('events', 0, 1), flowNode('archive', 1, 1),
+    ],
+    flows: [
+      { from: 'source', to: 'orders', label: 'Orders' },
+      { from: 'events', to: 'archive', label: 'Archive', labelAt: [220, 209] },
+    ],
+  };
+  assert.equal(validate(diagram).ok, true);
+  diagram.flows[0].to = 'ordres';
+  const issue = failedDiagnostic(validate(diagram), 'dataflow/unknown-endpoint');
+  assert.deepEqual(issue.evidence.candidates, ['orders']);
+  assert.equal(issue.evidence.verifiedNodeId, undefined);
+  assert.doesNotMatch(issue.supportedFixes.join(' '), /set \/flows/);
+
+  diagram.flows[1].labelAt[1] = 261;
+  assert.equal(failedDiagnostic(validate(diagram), 'dataflow/unknown-endpoint').evidence.verifiedNodeId, 'orders');
+});
+
+test('Dataflow reports declared endpoint IDs when its repair search exceeds the scene limit', t => {
+  const validate = showcase(t, 'dataflow');
+  const issue = failedDiagnostic(validate({
+    stages,
+    nodes: [flowNode('source', 0, 0), flowNode('orders', 1, 0)],
+    flows: Array.from({ length: 199 }, () => ({ from: 'source', to: 'ordres', label: 'Orders' })),
+  }), 'dataflow/unknown-endpoint');
+  assert.deepEqual(issue.evidence.availableNodeIds, ['source', 'orders']);
+  assert.equal(issue.evidence.repairSearchSkipped, 'scene-size-limit');
+  assert.equal(issue.evidence.candidates, undefined);
+  assert.equal(issue.evidence.verifiedNodeId, undefined);
+  assert.doesNotMatch(issue.supportedFixes.join(' '), /set \//);
+});
+
+function stageRepair(receipt) {
+  return receipt.diagnostics.find(diagnostic =>
+    diagnostic.evidence.verifiedRepair?.kind === 'optional-stage-row-placement')?.evidence.verifiedRepair;
+}
+
+function applyStageRepair(diagram, repair) {
+  const repaired = structuredClone(diagram);
+  for (const { op, path: pointer, value } of repair.changes) {
+    const match = pointer.match(/^\/nodes\/(\d+)\/row$/);
+    assert.ok(match, pointer);
+    const node = repaired.nodes[Number(match[1])];
+    assert.equal(op, 'replace');
+    assert.notEqual(node.row, undefined);
+    assert.notEqual(node.row, value);
+    node.row = value;
+  }
+  return repaired;
+}
+
+for (const variant of ['overlap', 'crossing']) {
+  test(`Dataflow: exact stage-row patch clears ${variant} and preserves the authored flow`, t => {
+    const validate = showcase(t, 'dataflow');
+    const check = diagramCheck(t, 'dataflow');
+    const diagramStages = [...stages];
+    const nodes = [flowNode('source', 0, 0), flowNode('events', 0, 1),
+      flowNode('store', 1, 1), flowNode('archive', 1, 0)];
+    const flows = [
+      { from: 'source', to: 'store', label: 'records', route: 'straight' },
+      { from: 'events', to: 'archive', label: 'events', route: 'straight' },
+    ];
+    if (variant === 'overlap') {
+      delete nodes[0].row;
+      nodes[1].row = 2;
+      nodes[2].row = 0;
+      nodes[3].row = 2;
+      nodes.push(flowNode('audit', 0, 2), flowNode('history', 1, 2));
+      flows.splice(1, 1);
+      delete flows[0].route;
+    } else {
+      diagramStages.push({ label: 'Output' });
+      nodes.push(flowNode('display', 2, 4));
+    }
+    const diagram = { stages: diagramStages, nodes, flows };
+    const receipt = validate(diagram);
+    failedDiagnostic(receipt, variant === 'overlap' ? 'dataflow/node-overlap' : 'composition/proper-crossing');
+    const repair = stageRepair(receipt);
+    assert.ok(repair, JSON.stringify(receipt.diagnostics));
+    assert.equal(repair.scope, 'complete-dataflow-compile');
+    const repaired = applyStageRepair(diagram, repair);
+    if (variant === 'crossing') assert.equal(repaired.nodes.find(node => node.id === 'display').row, 4);
+    const html = check(repaired, { legend: true });
+    for (const node of nodes) assert.ok(html.includes(`data-node-id="${node.id}"`));
+    for (const flow of flows) assert.ok(html.includes(`data-edge-label="${flow.label}"`));
+
+    const pinned = structuredClone(diagram);
+    pinned.flows[0].via = [];
+    assert.equal(stageRepair(validate(pinned)), undefined);
+  });
+}
+
+test('Dataflow: straight flows can get a verified target row swap', t => {
+  const validate = showcase(t, 'dataflow');
+  const diagram = {
+    stages,
+    nodes: [flowNode('a', 0, 0), flowNode('b', 0, 1), flowNode('d', 1, 0), flowNode('c', 1, 1)],
+    flows: [
+      { from: 'a', to: 'c', label: 'records', route: 'straight' },
+      { from: 'b', to: 'd', label: 'events', route: 'straight' },
+    ],
+  };
+  const receipt = validate(diagram);
+  failedDiagnostic(receipt, 'composition/proper-crossing');
+  const repair = stageRepair(receipt);
+  assert.ok(repair, JSON.stringify(receipt.diagnostics));
+  const repaired = applyStageRepair(diagram, repair);
+  assert.ok(repair.changes.length >= 1 && repair.changes.length <= 2, JSON.stringify(repair.changes));
+  assert.deepEqual(repaired.flows, diagram.flows);
+  diagramCheck(t, 'dataflow')(repaired, { legend: true });
+});
+
+test('Dataflow: a stage-row swap cannot hide the end of a thick straight flow', t => {
+  const validate = showcase(t, 'dataflow');
+  const diagram = {
+    stages: [{ label: 'Source' }, { label: 'Output' }],
+    nodes: [flowNode('a', 0, 0), flowNode('b', 0, 1), flowNode('c', 1, 1, { type: 'backend' }),
+      flowNode('d', 1, 0, { type: 'backend' })],
+    flows: [
+      { from: 'a', to: 'c', label: 'aaa', route: 'straight', width: 4 },
+      { from: 'b', to: 'd', label: 'b', route: 'straight' },
+    ],
+  };
+  const receipt = validate(diagram);
+  failedDiagnostic(receipt, 'composition/proper-crossing');
+  assert.equal(stageRepair(receipt), undefined);
+});
+
+test('Dataflow: a crossing repair keeps all eight rows in two disconnected stages', t => {
+  const validate = showcase(t, 'dataflow');
+  const disconnected = [2, 3].flatMap(stage => [1, 2, 3, 4].map(row =>
+    flowNode(`s${stage}n${row}`, stage, row)));
+  const diagram = {
+    stages: [...stages, { label: 'Archive' }, { label: 'Reports' }],
+    nodes: [flowNode('source', 0, 0), flowNode('events', 0, 1),
+      flowNode('store', 1, 1), flowNode('archive', 1, 0), ...disconnected],
+    flows: [
+      { from: 'source', to: 'store', label: 'records', route: 'straight' },
+      { from: 'events', to: 'archive', label: 'events', route: 'straight' },
+    ],
+  };
+  const receipt = validate(diagram);
+  failedDiagnostic(receipt, 'composition/proper-crossing');
+  const repair = stageRepair(receipt);
+  assert.ok(repair, JSON.stringify(receipt.diagnostics));
+  const repaired = applyStageRepair(diagram, repair);
+  assert.deepEqual(repaired.nodes.slice(4), disconnected);
+  diagramCheck(t, 'dataflow')(repaired, { legend: true });
+});
+
+test('Dataflow: a crossing repair can restore a whole stage from a ten-row candidate', t => {
+  const validate = showcase(t, 'dataflow');
+  const sourceRows = [2, 3, 4, 0, 1];
+  const targetRows = [3, 2, 1, 4, 0];
+  const diagram = {
+    stages,
+    nodes: [sourceRows, targetRows].flatMap((rows, stage) => rows.map((row, index) =>
+      flowNode(`s${stage}n${index}`, stage, row))),
+    flows: [
+      { from: 's0n0', to: 's1n0', label: 'records', route: 'straight' },
+      { from: 's0n1', to: 's1n1', label: 'events', route: 'straight' },
+    ],
+  };
+  const receipt = validate(diagram);
+  failedDiagnostic(receipt, 'composition/proper-crossing');
+  const repair = stageRepair(receipt);
+  assert.ok(repair, JSON.stringify(receipt.diagnostics));
+  const repaired = applyStageRepair(diagram, repair);
+  const rowsAt = stage => repaired.nodes.filter(node => node.stage === stage).map(node => node.row);
+  assert.ok([sourceRows, targetRows].some((rows, stage) => rowsAt(stage).every((row, index) => row === rows[index])),
+    JSON.stringify(repair.changes));
+  assert.deepEqual(rowsAt(0).slice(2), sourceRows.slice(2));
+  assert.deepEqual(rowsAt(1).slice(2), targetRows.slice(2));
+  diagramCheck(t, 'dataflow')(repaired, { legend: true });
+});
+
+test('Dataflow: a stage-row repair preserves the pinned row in a disconnected stage', t => {
+  const validate = showcase(t, 'dataflow');
+  const check = diagramCheck(t, 'dataflow');
+  const diagram = {
+    stages: [{ label: 'Inputs' }, { label: 'Processing' }, { label: 'Output' }],
+    nodes: [flowNode('first', 0, 0), flowNode('second', 0, 0),
+      flowNode('third', 1, 0, { type: 'backend' }), flowNode('fourth', 1, 0, { type: 'backend' }),
+      flowNode('display', 2, 4, { type: 'backend' })],
+    flows: [],
+  };
+  const receipt = validate(diagram);
+  failedDiagnostic(receipt, 'dataflow/node-overlap');
+  const repair = stageRepair(receipt);
+  assert.ok(repair, JSON.stringify(receipt.diagnostics));
+  const repaired = applyStageRepair(diagram, repair);
+  assert.equal(repaired.nodes[4].row, 4);
+  assert.equal(repair.changes.length, 2);
+  check(repaired);
+});
+
+test('Dataflow: a local row move cannot verify a showcase canvas with a height warning', t => {
+  const validate = showcase(t, 'dataflow');
+  const check = diagramCheck(t, 'dataflow');
+  const diagram = {
+    meta: { viewBox: [600, 700] }, stages, flows: [],
+    nodes: [flowNode('short', 0, 0), flowNode('tall', 0, 0, { height: 100 })],
+  };
+  const issue = failedDiagnostic(validate(diagram), 'dataflow/node-overlap');
+  assert.equal(issue.supportedFixes.length, 0);
+  assert.equal(issue.evidence.verifiedRepair, undefined);
+  const standard = failedDiagnostic(validate(diagram, 'standard'), 'dataflow/node-overlap');
+  const exact = standard.supportedFixes.find(fix => fix.startsWith('set /nodes/'));
+  assert.ok(exact);
+  check(applyExactFix(diagram, exact), { viewportHeightIssues: 1 });
+});

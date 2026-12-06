@@ -48,10 +48,10 @@ export function questionIncoming({ facts, inspect, entry, symbol, selectedFuncti
   const target = symbol ? { name: selectedFunction.name, line: calls.selection.range.line, column: calls.selection.range.column } : null;
   const matches = (target ? index.definitions.get(JSON.stringify([entry.file,target.name,target.line,target.column])) || [] : index.files.get(entry.file) || [])
     .filter(record => !context || record.fact.contexts?.includes(context)).sort(order);
+  const navigate = matches.length ? questionCallNavigator({ facts, inspect, capturedRangeModel: facts.repository.language !== 'ts' }) : null;
   const callers = bounded({ ...base, provenance: calls.provenance, bindingCoverage: calls.bindingCoverage,
     selection: { file: entry.file, kind: symbol ? 'exact-function-declaration' : 'entry-file-bound-targets', target } }, matches, record => {
     const origin = inspect(record.fact.file);
-    const navigate = questionCallNavigator({ facts, inspect, entry: origin, capturedRangeModel: facts.repository.language !== 'ts' });
     const checked = navigate(record);
     const status = sourceStatus(origin) !== 'valid' ? sourceStatus(origin) : checked.targetNavigation.status;
     const { file, line, column, endLine, endColumn } = record.fact;

@@ -73,7 +73,7 @@ test('update awareness is notification-only and never replaces the requested wor
 test('language behavior stays within the bounded locale contract', () => {
   assert.match(defaults, /one primary authored language/);
   assert.match(defaults, /user's choice or the request\/conversation/);
-  assert.match(defaults, /`en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`, and `ru` select a bundled Viewer catalog/);
+  assert.match(defaults, /`en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`, `ru`, and `th` select a bundled Viewer catalog/);
   assert.match(defaults, /meta\.translations/);
   assert.match(defaults, /exact product, code, protocol, command, API, and environment names/);
   assert.match(defaults, /Language consistency\]\(authoring-contract\.md#language-consistency\)/);
@@ -134,6 +134,9 @@ test('companion PR skill stays bounded and resolves its packaged references', ()
 });
 
 test('companion PR skill keeps ask-first filtering, install boundaries and the rules switch', () => {
+  const firstScreen = companionSkill.split('\n').slice(0, 20).join('\n');
+  assert.match(firstScreen, /Prerequisite:[^\n]*core `archify` Skill/);
+  assert.match(firstScreen, /npx -y skills add tt-a1i\/archify/);
   assert.match(companionSkill, /(?:default[^.\n]*`ask`|`ask`[^.\n]*default)/i);
   assert.match(companionSkill, /Materiality filter[\s\S]*Stay silent/);
   assert.match(companionSkill, /small single-point edit/);
@@ -163,28 +166,44 @@ test('contributor review skill is internal and retains its repository references
   }
 });
 
-// #1299: explainer pages are proactive by default (like Answer me with HTML),
-// remain switchable back to on-demand through the existing rules line, and a
-// produced page is always reachable from the last line of the final reply.
-test('explainer mode defaults to proactive and switches through the existing rules line', () => {
-  const metadata = parse(frontmatter[1]);
-  assert.match(metadata.description, /by default unasked/i);
-  assert.match(metadata.description, /\[archify explainer: on-demand\]/);
-  assert.match(skill, /Explainer mode is `proactive` by default/);
-  assert.match(skill, /`proactive` \(default, no line needed\)[^\n]*complex flow[^\n]*diagnosis or troubleshooting[^\n]*comparison[^\n]*test or review report/);
-  assert.match(skill, /`on-demand`: make a page only when asked/);
-  assert.match(skill, /`always-on` \(opt-in only\)/);
-  assert.match(skill, /Never switch to `always-on` unasked/);
-  assert.match(skill, /only when the user asks[^\n]*`\[archify explainer: <mode>\]` line in the current agent's global rules file[^\n]*deleting the line restores `proactive`/);
-  // The retired on-request upsell would contradict the new default and push the link off the last line.
-  assert.doesNotMatch(skill, /offering the proactive mode|mode offer/);
-  assert.doesNotMatch(explainerAuthoring, /mode offer/);
-  assert.match(explainerAuthoring, /default `proactive` mode, `on-demand` and opt-in `always-on`/);
+test('explainer instructions default to one offer per conversation and require opt-in for automatic pages', () => {
+  const { description } = parse(frontmatter[1]);
+  assert.match(description, /by default, briefly offer/i);
+  assert.match(description, /generate only on request/i);
+  for (const mode of ['on-demand', 'proactive']) {
+    assert.ok(description.includes('[archify explainer: ' + mode + ']'));
+  }
+
+  assert.match(skill, /Use `explainer` directly when the user asks/);
+  assert.match(skill, /Explainer mode is `offer` by default/);
+  const offer = skill.match(/^  - `offer`.*$/m)?.[0];
+  assert.ok(offer, 'the offer mode must define its own policy');
+  assert.match(offer, /Never generate a page unasked/);
+  assert.match(offer, /answer in text first/);
+  assert.match(offer, /at most one brief offer per conversation/);
+  assert.match(skill, /`on-demand`\. Make a page only when asked and never offer one/);
+  assert.match(skill, /`proactive` \(opt-in\)[^.]*\. Also make a page unasked/);
+  assert.match(skill, /`always-on` \(opt-in only\)[^.]*\. Every eligible reply[^\n]*at most four panels/);
+  for (const mode of ['on-demand', 'proactive', 'always-on']) {
+    assert.ok(skill.includes('`[archify explainer: ' + mode + ']`'));
+  }
+  assert.match(skill, /Only when the user asks to switch modes[^\n]*global rules file/);
+  assert.match(skill, /Deleting the line restores `offer`/);
+  assert.match(skill, /Never switch to `proactive` or `always-on` unasked/);
+  assert.match(explainerAuthoring, /default `offer` mode[^\n]*at most once per conversation/);
 });
 
-test('explainer suppression rules keep short, text-only and failed answers free of pages and links', () => {
-  assert.match(skill, /short or one-line answers, routine status updates[^\n]*raw command output, a requested native diagram and any reply where the user asks for text only or no page/);
-  assert.match(skill, /at most one page per reply, and none when the user names another page tool or another skill already made a page/);
+test('explainer exclusions suppress both offers and pages in every mode', () => {
+  const exclusions = skill.match(/^- In every mode, neither generate nor offer a page[^\n]*/m)?.[0];
+  assert.ok(exclusions, 'the same exclusions must apply to pages and offers');
+  for (const trigger of ['small talk', 'short or one-line answers', 'ordinary code edits', 'routine status updates',
+    'raw command output', 'requested native diagram', 'text-only or no-page requests', 'another page tool',
+    'another skill already made a page']) {
+    assert.ok(exclusions.includes(trigger), 'missing exclusion: ' + trigger);
+  }
+});
+
+test('failed explainers leave a text answer without a page link', () => {
   assert.match(skill, /When `finalize explainer` fails or the renderer is unavailable, answer in text, say in one line that the page was not produced, and give no page link/);
   assert.match(explainerAuthoring, /When finalize does not pass and repair stops, answer in text, say the page was not produced, and give no page link/);
 });
@@ -200,12 +219,22 @@ test('a delivered explainer ends its reply with a descriptive absolute-path link
   assert.match(explainerAuthoring, /Hosts differ[^\n]*do not tell the user a link is clickable or was opened in a host where you have not seen that happen/);
 });
 
-test('every README documents the proactive default and the on-demand switch', () => {
-  for (const name of ['README.md', 'README_EN.md', 'README_ZH.md', 'README_JA.md', 'README_KO.md']) {
+test('every README documents the once-per-conversation default and all mode switches', () => {
+  const readmes = {
+    'README.md': /once per conversation/,
+    'README_EN.md': /once per conversation/,
+    'README_ZH.md': /每次对话最多提一次/,
+    'README_JA.md': /会話につき一度だけ/,
+    'README_KO.md': /대화당 한 번만/,
+  };
+  for (const [name, frequency] of Object.entries(readmes)) {
     const readme = readFileSync(path.join(repositoryRoot, name), 'utf8');
-    assert.match(readme, /`\[archify explainer: on-demand\]`/, `${name} names the on-demand switch`);
-    assert.match(readme, /`\[archify explainer: always-on\]`/, `${name} names the opt-in always-on mode`);
-    assert.match(readme, /~\/\.codex\/AGENTS\.md/, `${name} names a global rules file`);
+    assert.match(readme, /`offer`/, name + ' names the default mode');
+    assert.match(readme, frequency, name + ' describes offer frequency');
+    for (const mode of ['on-demand', 'proactive', 'always-on']) {
+      assert.ok(readme.includes('`[archify explainer: ' + mode + ']`'), name + ' names the ' + mode + ' switch');
+    }
+    assert.match(readme, /~\/\.codex\/AGENTS\.md/, name + ' names a global rules file');
   }
 });
 

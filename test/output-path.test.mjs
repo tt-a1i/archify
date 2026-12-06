@@ -16,6 +16,24 @@ const workflowFixture = path.join(skillRoot, 'examples/agent-tool-call.workflow.
 const baseFixture = path.join(skillRoot, 'examples/checkout-platform.base.architecture.json');
 const headFixture = path.join(skillRoot, 'examples/checkout-platform.head.architecture.json');
 
+function writePassingChecker(installedScripts) {
+  fs.writeFileSync(path.join(installedScripts, 'check-render-output.mjs'), `
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+const candidate = fs.readFileSync(process.argv[2]);
+console.log(JSON.stringify({
+  ok: true,
+  artifact: { sha256: createHash('sha256').update(candidate).digest('hex'), bytes: candidate.byteLength },
+  checks: [{ name: 'single_svg', ok: true }],
+  composition: {
+    profile: 'showcase',
+    status: 'pass',
+    summary: { errors: 0, warnings: 0 }
+  }
+}));
+`);
+}
+
 function run(args, cwd) {
   return spawnSync(process.execPath, [cli, ...args], {
     cwd,
@@ -274,6 +292,7 @@ test('deliver rechecks aliases immediately before committing a verified candidat
   fs.mkdirSync(installedRenderer, { recursive: true });
   fs.mkdirSync(installedScripts, { recursive: true });
   fs.copyFileSync(cli, path.join(installedBin, 'archify.mjs'));
+  fs.cpSync(path.join(skillRoot, 'bin', 'cli'), path.join(installedBin, 'cli'), { recursive: true });
   fs.copyFileSync(
     path.join(skillRoot, 'bin/delivery-update.mjs'),
     path.join(installedBin, 'delivery-update.mjs'),
@@ -310,17 +329,7 @@ while (!fs.existsSync(release) && Date.now() < deadline) {
 if (!fs.existsSync(release)) throw new Error('timed out waiting for output-path race release');
 fs.writeFileSync(output, '<!doctype html><title>verified candidate</title><svg></svg>');
 `);
-  fs.writeFileSync(path.join(installedScripts, 'check-render-output.mjs'), `
-console.log(JSON.stringify({
-  ok: true,
-  checks: [{ name: 'single_svg', ok: true }],
-  composition: {
-    profile: 'showcase',
-    status: 'pass',
-    summary: { errors: 0, warnings: 0 }
-  }
-}));
-`);
+  writePassingChecker(installedScripts);
 
   const inputDirectory = path.join(cwd, 'input');
   const initialOutputDirectory = path.join(cwd, 'safe-output');
@@ -1006,6 +1015,7 @@ test('compare rechecks every target immediately before committing the artifact p
     fs.mkdirSync(directory, { recursive: true });
   }
   fs.copyFileSync(cli, path.join(installedBin, 'archify.mjs'));
+  fs.cpSync(path.join(skillRoot, 'bin', 'cli'), path.join(installedBin, 'cli'), { recursive: true });
   fs.copyFileSync(
     path.join(skillRoot, 'renderers/shared/output-path.mjs'),
     path.join(installedShared, 'output-path.mjs'),
@@ -1039,17 +1049,7 @@ if (path.basename(output) === 'head.html') {
 }
 fs.writeFileSync(output, '<!doctype html><svg role="img"></svg>');
 `);
-  fs.writeFileSync(path.join(installedScripts, 'check-render-output.mjs'), `
-console.log(JSON.stringify({
-  ok: true,
-  checks: [{ name: 'single_svg', ok: true }],
-  composition: {
-    profile: 'showcase',
-    status: 'pass',
-    summary: { errors: 0, warnings: 0 }
-  }
-}));
-`);
+  writePassingChecker(installedScripts);
   fs.writeFileSync(path.join(installedDelta, 'architecture-delta.mjs'), `
 export class ArchitectureDeltaError extends Error {}
 export const annotateArchitectureSideSvg = (svg) => svg;

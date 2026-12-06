@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
-  <meta name="generator" content="archify 3.3.3-dev.1">
+  <meta name="generator" content="archify 3.3.6-dev.1">
   <meta name="archify-reader-contract" content="declared-wide-v1">
   <title>AI Agent Automation with n8n Diagram</title>
   <script>
@@ -6267,315 +6267,318 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <rect width="100%" height="100%" fill="url(#grid)" />
 
         <!-- Boundaries (behind everything) -->
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="0" data-composition-frame-label="n8n Automation" x="160" y="270" width="380" height="110" rx="12" class="c-region" stroke-width="1"/>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="0" data-composition-frame-label="n8n Automation" x="140" y="166" width="388" height="110" rx="12" class="c-region" stroke-width="1"/>
 
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="1" data-composition-frame-label="AI Agent" x="520" y="90" width="400" height="530" rx="12" class="c-region" stroke-width="1"/>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="1" data-composition-frame-label="AI Agent" x="545" y="18" width="730" height="354" rx="12" class="c-region" stroke-width="1"/>
 
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="security-group" data-composition-frame-id="2" data-composition-frame-label="External Services" x="980" y="130" width="200" height="530" rx="8" class="c-security-group" stroke-width="1"/>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="security-group" data-composition-frame-id="2" data-composition-frame-label="External Services" x="712" y="384" width="228" height="338" rx="8" class="c-security-group" stroke-width="1"/>
 
         <!-- Connection paths (before components for correct z-order) -->
         <g data-graph-role="automatic-crossover" style="--step:0">
-          <path data-graph-role="automatic-crossover-underlay" d="M 150 330 L 190 330" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="user" data-edge-to="trigger" data-edge-label="request" data-edge-key="0" data-edge-id="user-to-trigger" data-composition-points="150,330;190,330" data-composition-crossover="halo" d="M 150 330 L 190 330" class="a-emphasis" data-animate="edge" style="--step:0" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 130 226 L 170 226" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="user" data-edge-to="trigger" data-edge-label="request" data-edge-key="0" data-edge-id="user-to-trigger" data-composition-points="130,226;170,226" data-composition-crossover="halo" data-composition-independent="true" d="M 130 226 L 170 226" class="a-emphasis" data-animate="edge" style="--step:0" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:1">
-          <path data-graph-role="automatic-crossover-underlay" d="M 320 330 L 360 330" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="trigger" data-edge-to="n8n_workflow" data-edge-label="event" data-edge-key="1" data-edge-id="trigger-to-workflow" data-composition-points="320,330;360,330" data-composition-crossover="halo" data-composition-independent="true" d="M 320 330 L 360 330" class="a-default" data-animate="edge" style="--step:1" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 300 226 L 348 226" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="trigger" data-edge-to="n8n_workflow" data-edge-label="event" data-edge-key="1" data-edge-id="trigger-to-workflow" data-composition-points="300,226;348,226" data-composition-crossover="halo" data-composition-independent="true" d="M 300 226 L 348 226" class="a-default" data-animate="edge" style="--step:1" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:2">
-          <path data-graph-role="automatic-crossover-underlay" d="M 510 330 L 550 330" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="n8n_workflow" data-edge-to="ai_agent" data-edge-label="invoke agent" data-edge-key="2" data-edge-id="workflow-to-agent" data-composition-points="510,330;550,330" data-composition-crossover="halo" d="M 510 330 L 550 330" class="a-emphasis" data-animate="edge" style="--step:2" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 498 234.05 L 871 234.05" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="n8n_workflow" data-edge-to="ai_agent" data-edge-label="invoke agent" data-edge-key="2" data-edge-id="workflow-to-agent" data-composition-points="498,234.05;871,234.05" data-composition-crossover="halo" data-composition-independent="true" d="M 498 234.05 L 871 234.05" class="a-emphasis" data-animate="edge" style="--step:2" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:3">
-          <path data-graph-role="automatic-crossover-underlay" d="M 613 300 L 613 212 Q 613 204 621 204 L 817 204 Q 825 204 825 196 L 825 180" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="ai_agent" data-edge-to="llm" data-edge-label="prompt" data-edge-key="3" data-edge-id="agent-to-llm" data-composition-points="613,300;613,204;825,204;825,180" data-composition-crossover="halo" data-composition-independent="true" d="M 613 300 L 613 212 Q 613 204 621 204 L 817 204 Q 825 204 825 196 L 825 180" class="a-default" data-animate="edge" style="--step:3" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 927 196 L 927 108" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="ai_agent" data-edge-to="llm" data-edge-label="prompt" data-edge-key="3" data-edge-id="agent-to-llm" data-composition-points="927,196;927,108" data-composition-crossover="halo" data-composition-independent="true" d="M 927 196 L 927 108" class="a-default" data-animate="edge" style="--step:3" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:4">
-          <path data-graph-role="automatic-crossover-underlay" d="M 760 150 L 635 150 Q 627 150 627 158 L 627 300" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="llm" data-edge-to="ai_agent" data-edge-label="completion" data-edge-key="4" data-edge-id="llm-to-agent" data-composition-points="760,150;627,150;627,300" data-composition-crossover="halo" data-composition-independent="true" d="M 760 150 L 635 150 Q 627 150 627 158 L 627 300" class="a-dashed" data-animate="edge" style="--step:4" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 941 108 L 941 196" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="llm" data-edge-to="ai_agent" data-edge-label="completion" data-edge-key="4" data-edge-id="llm-to-agent" data-composition-points="941,108;941,196" data-composition-crossover="halo" data-composition-independent="true" d="M 941 108 L 941 196" class="a-dashed" data-animate="edge" style="--step:4" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:5">
-          <path data-graph-role="automatic-crossover-underlay" d="M 760 270 L 649 270 Q 641 270 641 278 L 641 300" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="system_prompt" data-edge-to="ai_agent" data-edge-label="instructions" data-edge-key="5" data-edge-id="system-prompt-to-agent" data-composition-points="760,270;641,270;641,300" data-composition-crossover="halo" data-composition-independent="true" d="M 760 270 L 649 270 Q 641 270 641 278 L 641 300" class="a-security" data-animate="edge" style="--step:5" stroke-width="1.5" marker-end="url(#arrowhead-security)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 1110 115 L 1110 147.5 Q 1110 155.5 1102 155.5 L 963 155.5 Q 955 155.5 955 163.5 L 955 196" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="system_prompt" data-edge-to="ai_agent" data-edge-label="instructions" data-edge-key="5" data-edge-id="system-prompt-to-agent" data-composition-points="1110,115;1110,155.5;955,155.5;955,196" data-composition-crossover="halo" data-composition-independent="true" d="M 1110 115 L 1110 147.5 Q 1110 155.5 1102 155.5 L 963 155.5 Q 955 155.5 955 163.5 L 955 196" class="a-security" data-animate="edge" style="--step:5" stroke-width="1.5" marker-end="url(#arrowhead-security)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:6">
-          <path data-graph-role="automatic-crossover-underlay" d="M 641 360 L 641 435 Q 641 443 649 443 L 760 443" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="ai_agent" data-edge-to="memory" data-edge-label="write state" data-edge-key="6" data-edge-id="agent-to-memory" data-composition-points="641,360;641,443;760,443" data-composition-crossover="halo" data-composition-independent="true" d="M 641 360 L 641 435 Q 641 443 649 443 L 760 443" class="a-default" data-animate="edge" style="--step:6" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 1011 212 L 1115 212" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="ai_agent" data-edge-to="memory" data-edge-label="write state" data-edge-key="6" data-edge-id="agent-to-memory" data-composition-points="1011,212;1115,212" data-composition-crossover="halo" data-composition-independent="true" d="M 1011 212 L 1115 212" class="a-default" data-animate="edge" style="--step:6" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:7">
-          <path data-graph-role="automatic-crossover-underlay" d="M 760 457 L 744 457 Q 736 457 736 449 L 736 352 Q 736 344 728 344 L 690 344" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="memory" data-edge-to="ai_agent" data-edge-label="read context" data-edge-key="7" data-edge-id="memory-to-agent" data-composition-points="760,457;736,457;736,344;690,344" data-composition-crossover="halo" data-composition-independent="true" d="M 760 457 L 744 457 Q 736 457 736 449 L 736 352 Q 736 344 728 344 L 690 344" class="a-dashed" data-animate="edge" style="--step:7" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 1115 226 L 1011 226" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="memory" data-edge-to="ai_agent" data-edge-label="read context" data-edge-key="7" data-edge-id="memory-to-agent" data-composition-points="1115,226;1011,226" data-composition-crossover="halo" data-composition-independent="true" d="M 1115 226 L 1011 226" class="a-dashed" data-animate="edge" style="--step:7" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:8">
-          <path data-graph-role="automatic-crossover-underlay" d="M 627 360 L 627 562 Q 627 570 635 570 L 760 570" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="ai_agent" data-edge-to="tools" data-edge-label="select tool" data-edge-key="8" data-edge-id="agent-to-tools" data-composition-points="627,360;627,570;760,570" data-composition-crossover="halo" data-composition-independent="true" d="M 627 360 L 627 562 Q 627 570 635 570 L 760 570" class="a-default" data-animate="edge" style="--step:8" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 920 256 L 920 266 Q 920 274 912 274 L 648 274 Q 640 274 640 282 L 640 292" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="ai_agent" data-edge-to="tools" data-edge-label="select tool" data-edge-key="8" data-edge-id="agent-to-tools" data-composition-points="920,256;920,274;640,274;640,292" data-composition-crossover="halo" data-composition-independent="true" d="M 920 256 L 920 266 Q 920 274 912 274 L 648 274 Q 640 274 640 282 L 640 292" class="a-default" data-animate="edge" style="--step:8" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
-        <g data-graph-role="automatic-crossover" style="--step:9">
-          <path data-graph-role="automatic-crossover-underlay" d="M 832 540 L 832 499 Q 832 491 840 491 L 986 491 Q 994 491 994 483 L 994 252 Q 994 244 1002 244 L 1072 244 Q 1080 244 1080 236 L 1080 220" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="tools" data-edge-to="web_search" data-edge-label="search" data-edge-key="9" data-edge-id="tools-to-web-search" data-composition-points="832,540;832,491;994,491;994,244;1080,244;1080,220" data-composition-crossover="halo" data-composition-independent="true" d="M 832 540 L 832 499 Q 832 491 840 491 L 986 491 Q 994 491 994 483 L 994 252 Q 994 244 1002 244 L 1072 244 Q 1080 244 1080 236 L 1080 220" class="a-emphasis" data-animate="edge" style="--step:9" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
-        </g>
+        <path data-edge-from="tools" data-edge-to="web_search" data-edge-label="search" data-edge-key="9" data-edge-id="tools-to-web-search" data-composition-points="575,322;552,322;552,672;742,672" d="M 575 322 L 560 322 Q 552 322 552 330 L 552 664 Q 552 672 560 672 L 742 672" class="a-emphasis" data-animate="edge" style="--step:9" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         <g data-graph-role="automatic-crossover" style="--step:10">
-          <path data-graph-role="automatic-crossover-underlay" d="M 890 556 L 906 556 Q 914 556 914 548 L 914 345 Q 914 337 922 337 L 1010 337" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="tools" data-edge-to="gmail" data-edge-label="email" data-edge-key="10" data-edge-id="tools-to-gmail" data-composition-points="890,556;914,556;914,337;1010,337" data-composition-crossover="halo" data-composition-independent="true" d="M 890 556 L 906 556 Q 914 556 914 548 L 914 345 Q 914 337 922 337 L 1010 337" class="a-default" data-animate="edge" style="--step:10" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 705 329 L 729.5 329 Q 737.5 329 737.5 337 L 737.5 512 Q 737.5 520 745.5 520 L 770 520" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="tools" data-edge-to="gmail" data-edge-label="email" data-edge-key="10" data-edge-id="tools-to-gmail" data-composition-points="705,329;737.5,329;737.5,520;770,520" data-composition-crossover="halo" data-composition-independent="true" d="M 705 329 L 729.5 329 Q 737.5 329 737.5 337 L 737.5 512 Q 737.5 520 745.5 520 L 770 520" class="a-default" data-animate="edge" style="--step:10" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:11">
-          <path data-graph-role="automatic-crossover-underlay" d="M 890 570 L 1072 570 Q 1080 570 1080 562 L 1080 500" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="tools" data-edge-to="database" data-edge-label="query" data-edge-key="11" data-edge-id="tools-to-database" data-composition-points="890,570;1080,570;1080,500" data-composition-crossover="halo" data-composition-independent="true" d="M 890 570 L 1072 570 Q 1080 570 1080 562 L 1080 500" class="a-default" data-animate="edge" style="--step:11" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 705 315 L 832 315 Q 840 315 840 323 L 840 414" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="tools" data-edge-to="database" data-edge-label="query" data-edge-key="11" data-edge-id="tools-to-database" data-composition-points="705,315;840,315;840,414" data-composition-crossover="halo" data-composition-independent="true" d="M 705 315 L 832 315 Q 840 315 840 323 L 840 414" class="a-default" data-animate="edge" style="--step:11" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:12">
-          <path data-graph-role="automatic-crossover-underlay" d="M 874 600 L 874 605 Q 874 610 879 610 L 1010 610" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="tools" data-edge-to="other_apis" data-edge-label="call API" data-edge-key="12" data-edge-id="tools-to-other-apis" data-composition-points="874,600;874,610;1010,610" data-composition-crossover="halo" data-composition-independent="true" d="M 874 600 L 874 605 Q 874 610 879 610 L 1010 610" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 640 352 L 640 588 Q 640 596 648 596 L 770 596" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="tools" data-edge-to="other_apis" data-edge-label="call API" data-edge-key="12" data-edge-id="tools-to-other-apis" data-composition-points="640,352;640,596;770,596" data-composition-crossover="halo" data-composition-independent="true" d="M 640 352 L 640 588 Q 640 596 648 596 L 770 596" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:13">
-          <path data-graph-role="automatic-crossover-underlay" d="M 1010 190 L 976 190 Q 968 190 968 198 L 968 308 Q 968 316 960 316 L 690 316" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="web_search" data-edge-to="ai_agent" data-edge-key="13" data-edge-id="web-search-to-agent" data-composition-points="1010,190;968,190;968,316;690,316" data-composition-crossover="halo" data-composition-independent="true" d="M 1010 190 L 976 190 Q 968 190 968 198 L 968 308 Q 968 316 960 316 L 690 316" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 882 672 L 1027 672 Q 1035 672 1035 664 L 1035 248 Q 1035 240 1027 240 L 1011 240" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="web_search" data-edge-to="ai_agent" data-edge-key="13" data-edge-id="web-search-to-agent" data-composition-points="882,672;1035,672;1035,240;1011,240" data-composition-crossover="halo" data-composition-independent="true" d="M 882 672 L 1027 672 Q 1035 672 1035 664 L 1035 248 Q 1035 240 1027 240 L 1011 240" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:14">
-          <path data-graph-role="automatic-crossover-underlay" d="M 1010 323 L 722 323 Q 714 323 714 331 L 714 338 Q 714 346 714 338 L 714 338 Q 714 330 706 330 L 690 330" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="gmail" data-edge-to="ai_agent" data-edge-key="14" data-edge-id="gmail-to-agent" data-composition-points="1010,323;714,323;714,346;714,330;690,330" data-composition-crossover="halo" data-composition-independent="true" d="M 1010 323 L 722 323 Q 714 323 714 331 L 714 338 Q 714 346 714 338 L 714 338 Q 714 330 706 330 L 690 330" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 910 520 L 940 520 Q 948 520 948 512 L 948 256" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="gmail" data-edge-to="ai_agent" data-edge-key="14" data-edge-id="gmail-to-agent" data-composition-points="910,520;948,520;948,256" data-composition-crossover="halo" data-composition-independent="true" d="M 910 520 L 940 520 Q 948 520 948 512 L 948 256" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         </g>
-        <path data-edge-from="database" data-edge-to="ai_agent" data-edge-key="15" data-edge-id="database-to-agent" data-composition-points="1010,470;950,470;950,330;690,330" d="M 1010 470 L 958 470 Q 950 470 950 462 L 950 338 Q 950 330 942 330 L 690 330" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
-        <path data-edge-from="other_apis" data-edge-to="ai_agent" data-edge-key="16" data-edge-id="other-apis-to-agent" data-composition-points="1150,610;1174,610;1174,400;620,400;620,360" d="M 1150 610 L 1166 610 Q 1174 610 1174 602 L 1174 408 Q 1174 400 1166 400 L 628 400 Q 620 400 620 392 L 620 360" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+        <g data-graph-role="automatic-crossover" style="--step:15">
+          <path data-graph-role="automatic-crossover-underlay" d="M 910 444 L 926 444 Q 934 444 934 436 L 934 256" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="database" data-edge-to="ai_agent" data-edge-key="15" data-edge-id="database-to-agent" data-composition-points="910,444;934,444;934,256" data-composition-crossover="halo" data-composition-independent="true" d="M 910 444 L 926 444 Q 934 444 934 436 L 934 256" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+        </g>
+        <g data-graph-role="automatic-crossover" style="--step:16">
+          <path data-graph-role="automatic-crossover-underlay" d="M 910 596 L 954 596 Q 962 596 962 588 L 962 256" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="other_apis" data-edge-to="ai_agent" data-edge-key="16" data-edge-id="other-apis-to-agent" data-composition-points="910,596;962,596;962,256" data-composition-crossover="halo" data-composition-independent="true" d="M 910 596 L 954 596 Q 962 596 962 588 L 962 256" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+        </g>
         <g data-graph-role="automatic-crossover" style="--step:17">
-          <path data-graph-role="automatic-crossover-underlay" d="M 613 360 L 613 376 Q 613 384 605 384 L 443 384 Q 435 384 435 376 L 435 360" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="ai_agent" data-edge-to="n8n_workflow" data-edge-label="response" data-edge-key="17" data-edge-id="agent-to-workflow" data-composition-points="613,360;613,384;435,384;435,360" data-composition-crossover="halo" data-composition-independent="true" d="M 613 360 L 613 376 Q 613 384 605 384 L 443 384 Q 435 384 435 376 L 435 360" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 871 219 L 498 219" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="ai_agent" data-edge-to="n8n_workflow" data-edge-label="response" data-edge-key="17" data-edge-id="agent-to-workflow" data-composition-points="871,219;498,219" data-composition-crossover="halo" data-composition-independent="true" d="M 871 219 L 498 219" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         </g>
-        <path data-edge-from="n8n_workflow" data-edge-to="user" data-edge-label="deliver" data-edge-key="18" data-edge-id="workflow-to-user" data-composition-points="435,360;435,740;90,740;90,360" d="M 435 360 L 435 732 Q 435 740 427 740 L 98 740 Q 90 740 90 732 L 90 360" class="a-emphasis" data-animate="edge" style="--step:12" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        <path data-edge-from="n8n_workflow" data-edge-to="user" data-edge-label="deliver" data-edge-key="18" data-edge-id="workflow-to-user" data-composition-points="423,256;423,304;70,304;70,256" d="M 423 256 L 423 296 Q 423 304 415 304 L 78 304 Q 70 304 70 296 L 70 256" class="a-emphasis" data-animate="edge" style="--step:12" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
 
         <!-- Components -->
         <g id="node-user" data-node-id="user" data-node-label="User" tabindex="0" role="button" aria-label="Focus User, Request / response, Architecture component" aria-pressed="false" data-node-kind="external" data-node-sublabel="Request / response" data-node-tag="ENTRY" data-node-context="Architecture component">
           <title>User · Request / response · Architecture component · ENTRY</title>
-          <rect x="30" y="300" width="120" height="60" rx="8" class="c-mask"/>
-          <rect x="30" y="300" width="120" height="60" rx="8" class="c-external" data-animate="node" style="--step:0" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(36 306) scale(0.6875)">
+          <rect x="10" y="196" width="120" height="60" rx="8" class="c-mask"/>
+          <rect x="10" y="196" width="120" height="60" rx="8" class="c-external" data-animate="node" style="--step:0" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(16 202) scale(0.6875)">
             <rect x="2.5" y="5" width="8.5" height="8" rx="1.5"/>
             <path d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="90" y="328" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">User</text>
-        <text data-detail="context" x="90" y="344" class="t-muted" font-size="9" text-anchor="middle">Request / response</text>
-        <text data-detail="fine" x="90" y="352" class="t-external" font-size="7" text-anchor="middle">ENTRY</text>
+          <text data-node-label="" data-detail-anchor="" x="70" y="224" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">User</text>
+        <text data-detail="context" x="70" y="240" class="t-muted" font-size="9" text-anchor="middle">Request / response</text>
+        <text data-detail="fine" x="70" y="248" class="t-external" font-size="7" text-anchor="middle">ENTRY</text>
         </g>
 
         <g id="node-trigger" data-node-id="trigger" data-node-label="Trigger" tabindex="0" role="button" aria-label="Focus Trigger, Webhook / schedule, n8n Automation" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="Webhook / schedule" data-node-tag="EVENT" data-node-context="n8n Automation">
           <title>Trigger · Webhook / schedule · n8n Automation · EVENT</title>
-          <rect x="190" y="300" width="130" height="60" rx="8" class="c-mask"/>
-          <rect x="190" y="300" width="130" height="60" rx="8" class="c-messagebus" data-animate="node" style="--step:1" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(196 306) scale(0.6875)">
+          <rect x="170" y="196" width="130" height="60" rx="8" class="c-mask"/>
+          <rect x="170" y="196" width="130" height="60" rx="8" class="c-messagebus" data-animate="node" style="--step:1" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(176 202) scale(0.6875)">
             <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/>
             <circle cx="5" cy="4.5" r="1" class="sigil-fill"/>
             <circle cx="10.5" cy="8" r="1" class="sigil-fill"/>
             <circle cx="7" cy="11.5" r="1" class="sigil-fill"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="255" y="328" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Trigger</text>
-        <text data-detail="context" x="255" y="344" class="t-muted" font-size="9" text-anchor="middle">Webhook / schedule</text>
-        <text data-detail="fine" x="255" y="352" class="t-messagebus" font-size="7" text-anchor="middle">EVENT</text>
+          <text data-node-label="" data-detail-anchor="" x="235" y="224" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Trigger</text>
+        <text data-detail="context" x="235" y="240" class="t-muted" font-size="9" text-anchor="middle">Webhook / schedule</text>
+        <text data-detail="fine" x="235" y="248" class="t-messagebus" font-size="7" text-anchor="middle">EVENT</text>
         </g>
 
         <g id="node-n8n_workflow" data-node-id="n8n_workflow" data-node-label="n8n Workflow" tabindex="0" role="button" aria-label="Focus n8n Workflow, Orchestrate + route, n8n Automation" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Orchestrate + route" data-node-tag="AUTOMATION" data-node-context="n8n Automation">
           <title>n8n Workflow · Orchestrate + route · n8n Automation · AUTOMATION</title>
-          <rect x="360" y="300" width="150" height="60" rx="8" class="c-mask"/>
-          <rect x="360" y="300" width="150" height="60" rx="8" class="c-backend" data-animate="node" style="--step:2" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(366 306) scale(0.6875)">
+          <rect x="348" y="196" width="150" height="60" rx="8" class="c-mask"/>
+          <rect x="348" y="196" width="150" height="60" rx="8" class="c-backend" data-animate="node" style="--step:2" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(354 202) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="435" y="328" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">n8n Workflow</text>
-        <text data-detail="context" x="435" y="344" class="t-muted" font-size="9" text-anchor="middle">Orchestrate + route</text>
-        <text data-detail="fine" x="435" y="352" class="t-backend" font-size="7" text-anchor="middle">AUTOMATION</text>
+          <text data-node-label="" data-detail-anchor="" x="423" y="224" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">n8n Workflow</text>
+        <text data-detail="context" x="423" y="240" class="t-muted" font-size="9" text-anchor="middle">Orchestrate + route</text>
+        <text data-detail="fine" x="423" y="248" class="t-backend" font-size="7" text-anchor="middle">AUTOMATION</text>
         </g>
 
         <g id="node-ai_agent" data-node-id="ai_agent" data-node-label="AI Agent" tabindex="0" role="button" aria-label="Focus AI Agent, Reason + decide, AI Agent" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Reason + decide" data-node-tag="DECISION" data-node-context="AI Agent">
           <title>AI Agent · Reason + decide · AI Agent · DECISION</title>
-          <rect x="550" y="300" width="140" height="60" rx="8" class="c-mask"/>
-          <rect x="550" y="300" width="140" height="60" rx="8" class="c-backend" data-animate="node" style="--step:3" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(556 306) scale(0.6875)">
+          <rect x="871" y="196" width="140" height="60" rx="8" class="c-mask"/>
+          <rect x="871" y="196" width="140" height="60" rx="8" class="c-backend" data-animate="node" style="--step:3" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(877 202) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="620" y="328" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">AI Agent</text>
-        <text data-detail="context" x="620" y="344" class="t-muted" font-size="9" text-anchor="middle">Reason + decide</text>
-        <text data-detail="fine" x="620" y="352" class="t-backend" font-size="7" text-anchor="middle">DECISION</text>
+          <text data-node-label="" data-detail-anchor="" x="941" y="224" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">AI Agent</text>
+        <text data-detail="context" x="941" y="240" class="t-muted" font-size="9" text-anchor="middle">Reason + decide</text>
+        <text data-detail="fine" x="941" y="248" class="t-backend" font-size="7" text-anchor="middle">DECISION</text>
         </g>
 
         <g id="node-llm" data-node-id="llm" data-node-label="LLM" tabindex="0" role="button" aria-label="Focus LLM, Generate / classify, AI Agent" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="Generate / classify" data-node-tag="MODEL" data-node-context="AI Agent">
           <title>LLM · Generate / classify · AI Agent · MODEL</title>
-          <rect x="760" y="120" width="130" height="60" rx="8" class="c-mask"/>
-          <rect x="760" y="120" width="130" height="60" rx="8" class="c-cloud" data-animate="node" style="--step:4" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(766 126) scale(0.6875)">
+          <rect x="869" y="48" width="130" height="60" rx="8" class="c-mask"/>
+          <rect x="869" y="48" width="130" height="60" rx="8" class="c-cloud" data-animate="node" style="--step:4" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(875 54) scale(0.6875)">
             <path d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="825" y="148" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">LLM</text>
-        <text data-detail="context" x="825" y="164" class="t-muted" font-size="9" text-anchor="middle">Generate / classify</text>
-        <text data-detail="fine" x="825" y="172" class="t-cloud" font-size="7" text-anchor="middle">MODEL</text>
+          <text data-node-label="" data-detail-anchor="" x="934" y="76" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">LLM</text>
+        <text data-detail="context" x="934" y="92" class="t-muted" font-size="9" text-anchor="middle">Generate / classify</text>
+        <text data-detail="fine" x="934" y="100" class="t-cloud" font-size="7" text-anchor="middle">MODEL</text>
         </g>
 
         <g id="node-system_prompt" data-node-id="system_prompt" data-node-label="System Prompt" tabindex="0" role="button" aria-label="Focus System Prompt, Policy + persona, AI Agent" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Policy + persona" data-node-tag="CONTEXT" data-node-context="AI Agent">
           <title>System Prompt · Policy + persona · AI Agent · CONTEXT</title>
-          <rect x="760" y="240" width="130" height="60" rx="8" class="c-mask"/>
-          <rect x="760" y="240" width="130" height="60" rx="8" class="c-backend" data-animate="node" style="--step:5" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(766 246) scale(0.6875)">
+          <rect x="1045" y="55" width="130" height="60" rx="8" class="c-mask"/>
+          <rect x="1045" y="55" width="130" height="60" rx="8" class="c-backend" data-animate="node" style="--step:5" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(1051 61) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="825" y="268" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">System Prompt</text>
-        <text data-detail="context" x="825" y="284" class="t-muted" font-size="9" text-anchor="middle">Policy + persona</text>
-        <text data-detail="fine" x="825" y="292" class="t-backend" font-size="7" text-anchor="middle">CONTEXT</text>
+          <text data-node-label="" data-detail-anchor="" x="1110" y="83" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">System Prompt</text>
+        <text data-detail="context" x="1110" y="99" class="t-muted" font-size="9" text-anchor="middle">Policy + persona</text>
+        <text data-detail="fine" x="1110" y="107" class="t-backend" font-size="7" text-anchor="middle">CONTEXT</text>
         </g>
 
         <g id="node-memory" data-node-id="memory" data-node-label="Memory" tabindex="0" role="button" aria-label="Focus Memory, Conversation state, AI Agent" aria-pressed="false" data-node-kind="database" data-node-sublabel="Conversation state" data-node-tag="STATE" data-node-context="AI Agent">
           <title>Memory · Conversation state · AI Agent · STATE</title>
-          <rect x="760" y="420" width="130" height="60" rx="8" class="c-mask"/>
-          <rect x="760" y="420" width="130" height="60" rx="8" class="c-database" data-animate="node" style="--step:7" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(766 426) scale(0.6875)">
+          <rect x="1115" y="189" width="130" height="60" rx="8" class="c-mask"/>
+          <rect x="1115" y="189" width="130" height="60" rx="8" class="c-database" data-animate="node" style="--step:7" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(1121 195) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="825" y="448" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Memory</text>
-        <text data-detail="context" x="825" y="464" class="t-muted" font-size="9" text-anchor="middle">Conversation state</text>
-        <text data-detail="fine" x="825" y="472" class="t-database" font-size="7" text-anchor="middle">STATE</text>
+          <text data-node-label="" data-detail-anchor="" x="1180" y="217" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Memory</text>
+        <text data-detail="context" x="1180" y="233" class="t-muted" font-size="9" text-anchor="middle">Conversation state</text>
+        <text data-detail="fine" x="1180" y="241" class="t-database" font-size="7" text-anchor="middle">STATE</text>
         </g>
 
         <g id="node-tools" data-node-id="tools" data-node-label="Tools" tabindex="0" role="button" aria-label="Focus Tools, Capabilities, AI Agent" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Capabilities" data-node-tag="ACTIONS" data-node-context="AI Agent">
           <title>Tools · Capabilities · AI Agent · ACTIONS</title>
-          <rect x="760" y="540" width="130" height="60" rx="8" class="c-mask"/>
-          <rect x="760" y="540" width="130" height="60" rx="8" class="c-backend" data-animate="node" style="--step:9" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(766 546) scale(0.6875)">
+          <rect x="575" y="292" width="130" height="60" rx="8" class="c-mask"/>
+          <rect x="575" y="292" width="130" height="60" rx="8" class="c-backend" data-animate="node" style="--step:9" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(581 298) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="825" y="568" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Tools</text>
-        <text data-detail="context" x="825" y="584" class="t-muted" font-size="9" text-anchor="middle">Capabilities</text>
-        <text data-detail="fine" x="825" y="592" class="t-backend" font-size="7" text-anchor="middle">ACTIONS</text>
+          <text data-node-label="" data-detail-anchor="" x="640" y="320" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Tools</text>
+        <text data-detail="context" x="640" y="336" class="t-muted" font-size="9" text-anchor="middle">Capabilities</text>
+        <text data-detail="fine" x="640" y="344" class="t-backend" font-size="7" text-anchor="middle">ACTIONS</text>
         </g>
 
         <g id="node-web_search" data-node-id="web_search" data-node-label="Web Search" tabindex="0" role="button" aria-label="Focus Web Search, Retrieve live facts, External Services" aria-pressed="false" data-node-kind="external" data-node-sublabel="Retrieve live facts" data-node-tag="RETRIEVE" data-node-context="External Services">
           <title>Web Search · Retrieve live facts · External Services · RETRIEVE</title>
-          <rect x="1010" y="160" width="140" height="60" rx="8" class="c-mask"/>
-          <rect x="1010" y="160" width="140" height="60" rx="8" class="c-external" data-animate="node" style="--step:10" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(1016 166) scale(0.6875)">
+          <rect x="742" y="642" width="140" height="60" rx="8" class="c-mask"/>
+          <rect x="742" y="642" width="140" height="60" rx="8" class="c-external" data-animate="node" style="--step:10" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(748 648) scale(0.6875)">
             <rect x="2.5" y="5" width="8.5" height="8" rx="1.5"/>
             <path d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="1080" y="188" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Web Search</text>
-        <text data-detail="context" x="1080" y="204" class="t-muted" font-size="9" text-anchor="middle">Retrieve live facts</text>
-        <text data-detail="fine" x="1080" y="212" class="t-external" font-size="7" text-anchor="middle">RETRIEVE</text>
+          <text data-node-label="" data-detail-anchor="" x="812" y="670" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Web Search</text>
+        <text data-detail="context" x="812" y="686" class="t-muted" font-size="9" text-anchor="middle">Retrieve live facts</text>
+        <text data-detail="fine" x="812" y="694" class="t-external" font-size="7" text-anchor="middle">RETRIEVE</text>
         </g>
 
         <g id="node-gmail" data-node-id="gmail" data-node-label="Gmail" tabindex="0" role="button" aria-label="Focus Gmail, Send / read mail, External Services" aria-pressed="false" data-node-kind="external" data-node-sublabel="Send / read mail" data-node-tag="COMMUNICATE" data-node-context="External Services">
           <title>Gmail · Send / read mail · External Services · COMMUNICATE</title>
-          <rect x="1010" y="300" width="140" height="60" rx="8" class="c-mask"/>
-          <rect x="1010" y="300" width="140" height="60" rx="8" class="c-external" data-animate="node" style="--step:11" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(1016 306) scale(0.6875)">
+          <rect x="770" y="490" width="140" height="60" rx="8" class="c-mask"/>
+          <rect x="770" y="490" width="140" height="60" rx="8" class="c-external" data-animate="node" style="--step:11" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(776 496) scale(0.6875)">
             <rect x="2.5" y="5" width="8.5" height="8" rx="1.5"/>
             <path d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="1080" y="328" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Gmail</text>
-        <text data-detail="context" x="1080" y="344" class="t-muted" font-size="9" text-anchor="middle">Send / read mail</text>
-        <text data-detail="fine" x="1080" y="352" class="t-external" font-size="7" text-anchor="middle">COMMUNICATE</text>
+          <text data-node-label="" data-detail-anchor="" x="840" y="518" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Gmail</text>
+        <text data-detail="context" x="840" y="534" class="t-muted" font-size="9" text-anchor="middle">Send / read mail</text>
+        <text data-detail="fine" x="840" y="542" class="t-external" font-size="7" text-anchor="middle">COMMUNICATE</text>
         </g>
 
         <g id="node-database" data-node-id="database" data-node-label="Database" tabindex="0" role="button" aria-label="Focus Database, Read / write records, External Services" aria-pressed="false" data-node-kind="database" data-node-sublabel="Read / write records" data-node-tag="PERSIST" data-node-context="External Services">
           <title>Database · Read / write records · External Services · PERSIST</title>
-          <rect x="1010" y="440" width="140" height="60" rx="8" class="c-mask"/>
-          <rect x="1010" y="440" width="140" height="60" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(1016 446) scale(0.6875)">
+          <rect x="770" y="414" width="140" height="60" rx="8" class="c-mask"/>
+          <rect x="770" y="414" width="140" height="60" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(776 420) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="1080" y="468" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Database</text>
-        <text data-detail="context" x="1080" y="484" class="t-muted" font-size="9" text-anchor="middle">Read / write records</text>
-        <text data-detail="fine" x="1080" y="492" class="t-database" font-size="7" text-anchor="middle">PERSIST</text>
+          <text data-node-label="" data-detail-anchor="" x="840" y="442" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Database</text>
+        <text data-detail="context" x="840" y="458" class="t-muted" font-size="9" text-anchor="middle">Read / write records</text>
+        <text data-detail="fine" x="840" y="466" class="t-database" font-size="7" text-anchor="middle">PERSIST</text>
         </g>
 
         <g id="node-other_apis" data-node-id="other_apis" data-node-label="Other APIs" tabindex="0" role="button" aria-label="Focus Other APIs, Business actions, External Services" aria-pressed="false" data-node-kind="external" data-node-sublabel="Business actions" data-node-tag="EXTEND" data-node-context="External Services">
           <title>Other APIs · Business actions · External Services · EXTEND</title>
-          <rect x="1010" y="580" width="140" height="60" rx="8" class="c-mask"/>
-          <rect x="1010" y="580" width="140" height="60" rx="8" class="c-external" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(1016 586) scale(0.6875)">
+          <rect x="770" y="566" width="140" height="60" rx="8" class="c-mask"/>
+          <rect x="770" y="566" width="140" height="60" rx="8" class="c-external" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(776 572) scale(0.6875)">
             <rect x="2.5" y="5" width="8.5" height="8" rx="1.5"/>
             <path d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="1080" y="608" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Other APIs</text>
-        <text data-detail="context" x="1080" y="624" class="t-muted" font-size="9" text-anchor="middle">Business actions</text>
-        <text data-detail="fine" x="1080" y="632" class="t-external" font-size="7" text-anchor="middle">EXTEND</text>
+          <text data-node-label="" data-detail-anchor="" x="840" y="594" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Other APIs</text>
+        <text data-detail="context" x="840" y="610" class="t-muted" font-size="9" text-anchor="middle">Business actions</text>
+        <text data-detail="fine" x="840" y="618" class="t-external" font-size="7" text-anchor="middle">EXTEND</text>
         </g>
 
         <!-- Connection labels -->
         <g data-detail="context" data-edge-from="user" data-edge-to="trigger" data-edge-label="request" data-edge-key="0" data-edge-id="user-to-trigger">
-          <rect x="148.2" y="380" width="43.6" height="14" rx="3" class="c-mask"/>
-          <text x="170" y="390" class="t-edge-emphasis" font-size="10" font-weight="500" textLength="39.6" lengthAdjust="spacingAndGlyphs" text-anchor="middle">request</text>
+          <rect x="128.2" y="196" width="43.6" height="14" rx="3" class="c-mask"/>
+          <text x="150" y="206" class="t-edge-emphasis" font-size="10" font-weight="500" textLength="39.6" lengthAdjust="spacingAndGlyphs" text-anchor="middle">request</text>
         </g>
         <g data-detail="context" data-edge-from="trigger" data-edge-to="n8n_workflow" data-edge-label="event" data-edge-key="1" data-edge-id="trigger-to-workflow">
-          <rect x="323" y="288" width="34" height="14" rx="3" class="c-mask"/>
-          <text x="340" y="298" class="t-edge-default" font-size="10" font-weight="500" text-anchor="middle">event</text>
+          <rect x="307" y="196" width="34" height="14" rx="3" class="c-mask"/>
+          <text x="324" y="206" class="t-edge-default" font-size="10" font-weight="500" text-anchor="middle">event</text>
         </g>
         <g data-detail="context" data-edge-from="n8n_workflow" data-edge-to="ai_agent" data-edge-label="invoke agent" data-edge-key="2" data-edge-id="workflow-to-agent">
-          <rect x="496.2" y="364" width="67.6" height="14" rx="3" class="c-mask"/>
-          <text x="530" y="374" class="t-edge-emphasis" font-size="10" font-weight="500" textLength="63.599999999999994" lengthAdjust="spacingAndGlyphs" text-anchor="middle">invoke agent</text>
+          <rect x="650.7" y="239.05" width="67.6" height="14" rx="3" class="c-mask"/>
+          <text x="684.5" y="249.05" class="t-edge-emphasis" font-size="10" font-weight="500" textLength="63.599999999999994" lengthAdjust="spacingAndGlyphs" text-anchor="middle">invoke agent</text>
         </g>
         <g data-detail="context" data-edge-from="ai_agent" data-edge-to="llm" data-edge-label="prompt" data-edge-key="3" data-edge-id="agent-to-llm">
-          <rect x="699.6" y="184" width="38.8" height="14" rx="3" class="c-mask"/>
-          <text x="719" y="194" class="t-edge-default" font-size="10" font-weight="500" textLength="34.8" lengthAdjust="spacingAndGlyphs" text-anchor="middle">prompt</text>
+          <rect x="881.6" y="140" width="38.8" height="14" rx="3" class="c-mask"/>
+          <text x="901" y="150" class="t-edge-default" font-size="10" font-weight="500" textLength="34.8" lengthAdjust="spacingAndGlyphs" text-anchor="middle">prompt</text>
         </g>
         <g data-detail="context" data-edge-from="llm" data-edge-to="ai_agent" data-edge-label="completion" data-edge-key="4" data-edge-id="llm-to-agent">
-          <rect x="664.5" y="130" width="58" height="14" rx="3" class="c-mask"/>
-          <text x="693.5" y="140" class="t-edge-dashed" font-size="10" font-weight="500" textLength="54" lengthAdjust="spacingAndGlyphs" text-anchor="middle">completion</text>
+          <rect x="960" y="114" width="58" height="14" rx="3" class="c-mask"/>
+          <text x="989" y="124" class="t-edge-dashed" font-size="10" font-weight="500" textLength="54" lengthAdjust="spacingAndGlyphs" text-anchor="middle">completion</text>
         </g>
         <g data-detail="context" data-edge-from="system_prompt" data-edge-to="ai_agent" data-edge-label="instructions" data-edge-key="5" data-edge-id="system-prompt-to-agent">
-          <rect x="666.7" y="250" width="67.6" height="14" rx="3" class="c-mask"/>
-          <text x="700.5" y="260" class="t-edge-security" font-size="10" font-weight="500" textLength="63.599999999999994" lengthAdjust="spacingAndGlyphs" text-anchor="middle">instructions</text>
+          <rect x="998.7" y="135.5" width="67.6" height="14" rx="3" class="c-mask"/>
+          <text x="1032.5" y="145.5" class="t-edge-security" font-size="10" font-weight="500" textLength="63.599999999999994" lengthAdjust="spacingAndGlyphs" text-anchor="middle">instructions</text>
         </g>
         <g data-detail="context" data-edge-from="ai_agent" data-edge-to="memory" data-edge-label="write state" data-edge-key="6" data-edge-id="agent-to-memory">
-          <rect x="669.1" y="423" width="62.8" height="14" rx="3" class="c-mask"/>
-          <text x="700.5" y="433" class="t-edge-default" font-size="10" font-weight="500" textLength="58.8" lengthAdjust="spacingAndGlyphs" text-anchor="middle">write state</text>
+          <rect x="1031.6" y="192" width="62.8" height="14" rx="3" class="c-mask"/>
+          <text x="1063" y="202" class="t-edge-default" font-size="10" font-weight="500" textLength="58.8" lengthAdjust="spacingAndGlyphs" text-anchor="middle">write state</text>
         </g>
         <g data-detail="context" data-edge-from="memory" data-edge-to="ai_agent" data-edge-label="read context" data-edge-key="7" data-edge-id="memory-to-agent">
-          <rect x="702.2" y="380.5" width="67.6" height="14" rx="3" class="c-mask"/>
-          <text x="736" y="390.5" class="t-edge-dashed" font-size="10" font-weight="500" textLength="63.599999999999994" lengthAdjust="spacingAndGlyphs" text-anchor="middle">read context</text>
+          <rect x="1045.2" y="234" width="67.6" height="14" rx="3" class="c-mask"/>
+          <text x="1079" y="244" class="t-edge-dashed" font-size="10" font-weight="500" textLength="63.599999999999994" lengthAdjust="spacingAndGlyphs" text-anchor="middle">read context</text>
         </g>
         <g data-detail="context" data-edge-from="ai_agent" data-edge-to="tools" data-edge-label="select tool" data-edge-key="8" data-edge-id="agent-to-tools">
-          <rect x="662.1" y="550" width="62.8" height="14" rx="3" class="c-mask"/>
-          <text x="693.5" y="560" class="t-edge-default" font-size="10" font-weight="500" textLength="58.8" lengthAdjust="spacingAndGlyphs" text-anchor="middle">select tool</text>
+          <rect x="748.6" y="254" width="62.8" height="14" rx="3" class="c-mask"/>
+          <text x="780" y="264" class="t-edge-default" font-size="10" font-weight="500" textLength="58.8" lengthAdjust="spacingAndGlyphs" text-anchor="middle">select tool</text>
         </g>
         <g data-detail="context" data-edge-from="tools" data-edge-to="web_search" data-edge-label="search" data-edge-key="9" data-edge-id="tools-to-web-search">
-          <rect x="938.6" y="493" width="38.8" height="14" rx="3" class="c-mask"/>
-          <text x="958" y="503" class="t-edge-emphasis" font-size="10" font-weight="500" textLength="34.8" lengthAdjust="spacingAndGlyphs" text-anchor="middle">search</text>
+          <rect x="532.6" y="477" width="38.8" height="14" rx="3" class="c-mask"/>
+          <text x="552" y="487" class="t-edge-emphasis" font-size="10" font-weight="500" textLength="34.8" lengthAdjust="spacingAndGlyphs" text-anchor="middle">search</text>
         </g>
         <g data-detail="context" data-edge-from="tools" data-edge-to="gmail" data-edge-label="email" data-edge-key="10" data-edge-id="tools-to-gmail">
-          <rect x="897" y="434.5" width="34" height="14" rx="3" class="c-mask"/>
-          <text x="914" y="444.5" class="t-edge-default" font-size="10" font-weight="500" text-anchor="middle">email</text>
+          <rect x="692.5" y="453.5" width="34" height="14" rx="3" class="c-mask"/>
+          <text x="709.5" y="463.5" class="t-edge-default" font-size="10" font-weight="500" text-anchor="middle">email</text>
         </g>
         <g data-detail="context" data-edge-from="tools" data-edge-to="database" data-edge-label="query" data-edge-key="11" data-edge-id="tools-to-database">
-          <rect x="1063" y="515" width="34" height="14" rx="3" class="c-mask"/>
-          <text x="1080" y="525" class="t-edge-default" font-size="10" font-weight="500" text-anchor="middle">query</text>
+          <rect x="823" y="344.5" width="34" height="14" rx="3" class="c-mask"/>
+          <text x="840" y="354.5" class="t-edge-default" font-size="10" font-weight="500" text-anchor="middle">query</text>
         </g>
         <g data-detail="context" data-edge-from="tools" data-edge-to="other_apis" data-edge-label="call API" data-edge-key="12" data-edge-id="tools-to-other-apis">
-          <rect x="917.8" y="590" width="48.4" height="14" rx="3" class="c-mask"/>
-          <text x="942" y="600" class="t-edge-default" font-size="10" font-weight="500" textLength="44.4" lengthAdjust="spacingAndGlyphs" text-anchor="middle">call API</text>
+          <rect x="680.8" y="576" width="48.4" height="14" rx="3" class="c-mask"/>
+          <text x="705" y="586" class="t-edge-default" font-size="10" font-weight="500" textLength="44.4" lengthAdjust="spacingAndGlyphs" text-anchor="middle">call API</text>
         </g>
 
 
 
 
         <g data-detail="context" data-edge-from="ai_agent" data-edge-to="n8n_workflow" data-edge-label="response" data-edge-key="17" data-edge-id="agent-to-workflow">
-          <rect x="499.8" y="386" width="48.4" height="14" rx="3" class="c-mask"/>
-          <text x="524" y="396" class="t-edge-dashed" font-size="10" font-weight="500" textLength="44.4" lengthAdjust="spacingAndGlyphs" text-anchor="middle">response</text>
+          <rect x="660.3" y="199" width="48.4" height="14" rx="3" class="c-mask"/>
+          <text x="684.5" y="209" class="t-edge-dashed" font-size="10" font-weight="500" textLength="44.4" lengthAdjust="spacingAndGlyphs" text-anchor="middle">response</text>
         </g>
         <g data-detail="context" data-edge-from="n8n_workflow" data-edge-to="user" data-edge-label="deliver" data-edge-key="18" data-edge-id="workflow-to-user">
-          <rect x="240.7" y="720" width="43.6" height="14" rx="3" class="c-mask"/>
-          <text x="262.5" y="730" class="t-edge-emphasis" font-size="10" font-weight="500" textLength="39.6" lengthAdjust="spacingAndGlyphs" text-anchor="middle">deliver</text>
+          <rect x="224.7" y="284" width="43.6" height="14" rx="3" class="c-mask"/>
+          <text x="246.5" y="294" class="t-edge-emphasis" font-size="10" font-weight="500" textLength="39.6" lengthAdjust="spacingAndGlyphs" text-anchor="middle">deliver</text>
         </g>
 
         <!-- Boundary labels (foreground masks keep routes out of titles) -->
         <g data-graph-role="structural-frame-label" data-composition-frame-id="0" data-composition-frame-kind="region" data-composition-frame-label="n8n Automation">
-          <rect data-graph-role="structural-frame-label-mask" x="164" y="280" width="85.6" height="16" rx="3" class="c-mask"/>
-          <text data-boundary-label="" x="168" y="293" class="t-cloud" font-size="9" font-weight="600">n8n Automation</text>
+          <rect data-graph-role="structural-frame-label-mask" x="144" y="176" width="85.6" height="16" rx="3" class="c-mask"/>
+          <text data-boundary-label="" x="148" y="189" class="t-cloud" font-size="9" font-weight="600">n8n Automation</text>
         </g>
 
         <g data-graph-role="structural-frame-label" data-composition-frame-id="1" data-composition-frame-kind="region" data-composition-frame-label="AI Agent">
-          <rect data-graph-role="structural-frame-label-mask" x="524" y="100" width="53.199999999999996" height="16" rx="3" class="c-mask"/>
-          <text data-boundary-label="" x="528" y="113" class="t-cloud" font-size="9" font-weight="600">AI Agent</text>
+          <rect data-graph-role="structural-frame-label-mask" x="549" y="28" width="53.199999999999996" height="16" rx="3" class="c-mask"/>
+          <text data-boundary-label="" x="553" y="41" class="t-cloud" font-size="9" font-weight="600">AI Agent</text>
         </g>
 
         <g data-graph-role="structural-frame-label" data-composition-frame-id="2" data-composition-frame-kind="security-group" data-composition-frame-label="External Services">
-          <rect data-graph-role="structural-frame-label-mask" x="984" y="140" width="101.8" height="16" rx="3" class="c-mask"/>
-          <text data-boundary-label="" x="988" y="153" class="t-security" font-size="9" font-weight="600">External Services</text>
+          <rect data-graph-role="structural-frame-label-mask" x="716" y="394" width="101.8" height="16" rx="3" class="c-mask"/>
+          <text data-boundary-label="" x="720" y="407" class="t-security" font-size="9" font-weight="600">External Services</text>
         </g>
 
         <!-- Legend -->
@@ -8329,12 +8332,15 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             };
           }).filter(function (edge) { return edge && edge.points.length > 1; });
 
-          var nodes = Array.prototype.slice.call(root.querySelectorAll('[data-node-id][data-animate="node"]')).map(function (element, index) {
+          var nodeSelector = sequence ? '[data-animate="node"]' : '[data-node-id][data-animate="node"]';
+          var nodes = Array.prototype.slice.call(root.querySelectorAll(nodeSelector)).map(function (element, index) {
+            var wrapper = sequence ? element.closest('[data-node-id]') : element;
+            if (!wrapper) return null;
             var box;
             try { box = element.getBBox(); } catch (_) { return null; }
             var painted = element.querySelector('[class*="c-"]') || element;
             var computed = getComputedStyle(painted);
-            var windows = sequence && sequence.nodes[element.getAttribute('data-node-id')];
+            var windows = sequence && sequence.nodes[wrapper.getAttribute('data-node-id')];
             return {
               x: box.x,
               y: box.y,

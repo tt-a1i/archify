@@ -6,6 +6,18 @@ Archify 是面向 Coding Agent 的开源可视化技能，安装示例覆盖 Cla
 
 图表达的是作者提供的事实模型。通过图表校验，不等于证明真实系统确实如此运行。
 
+**快速安装（官方 `archify.si` / `tt-a1i/archify` Skills CLI 命令）：**
+
+- **Claude Code**（全局复制到 `~/.claude/skills/`）：
+
+<pre><code>npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent claude-code --global --copy --yes</code></pre>
+
+- **Codex CLI**（全局复制到 `~/.agents/skills/`）：
+
+<pre><code>npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent codex --global --copy --yes</code></pre>
+
+使用 Cursor、OpenCode、GitHub Copilot，或仅安装到当前项目？直接查看[先配置你实际使用的 Agent](#setup)或在[快速开始](start.html#install)中选择对应工具。
+
 <span id="responsibilities" class="section-anchor" aria-hidden="true"></span>
 
 ## Agent 和 Archify 分别负责什么？
@@ -176,7 +188,9 @@ Codex CLI 的全局 Skill 目录是 `~/.agents/skills/`，项目目录是 `.agen
 - [首次 TLS 访问发生了什么](cases/explainer/tls-first-visit.html)按面板走完一次协议流程。
 - [P99 尾延迟为什么会飙升](cases/explainer/p99-tail-latency.html)把常见的性能问题变成结论先行的排查。
 
-一页式解答默认处于 `proactive`（主动）模式。除了你明确要求做成一页之外，复杂流程、排障诊断、方案对比、测试或评审报告、计划等内容需要用表格、步骤或多个部分讲清时，Skill 也会主动生成页面。在 Agent 的全局规则文件中，`[archify explainer: on-demand]` 设为仅按明确请求生成，`[archify explainer: always-on]` 为符合条件且有结论的回复附上一页，最多四个面板。删除规则可恢复默认模式，也可以在对话中临时指定模式。成品是单个 HTML 文件，可切换四种排版样式，在环境支持时导出 PNG、WebP 或 JPG 长图，也可打印为 PDF。
+想直接生成一页式解答，说「做成一页」就行。默认的 `offer` 模式会先在对话里给出文字答案。遇到复杂流程、排障诊断、方案对比、测试或评审报告，以及需要分步骤说明的计划时，Skill 可以提议做成一页，每次对话最多提一次。
+
+在 Agent 的全局规则文件里，`[archify explainer: on-demand]` 会关闭提示，`[archify explainer: proactive]` 会为符合条件的复杂回答自动生成页面，`[archify explainer: always-on]` 会为符合条件且有结论的回复附上一页，最多四个面板。删除规则可恢复 `offer`，也可以在当前对话中临时指定模式。成品是单个 HTML 文件，可切换四种排版样式，在环境支持时导出 PNG、WebP 或 JPG 长图，也可打印为 PDF。
 
 <span id="review-and-share" class="section-anchor" aria-hidden="true"></span>
 
@@ -225,6 +239,10 @@ Archify 支持架构图、工作流、时序图、数据流、生命周期、实
 ### 免费吗？这里说的是哪个 Archify？
 
 这里指 [tt-a1i/archify 开源项目](https://github.com/tt-a1i/archify)，官方网站是 [archify.si](https://archify.si)。项目代码采用 Apache-2.0 许可证。你使用的 Agent 或其他服务可能另有费用与条款；同名浏览器插件或收费服务与该项目无关。何时选择其他画图工具，可看[工具对比](compare.html)。
+
+### 如何在 Claude Code 或 Codex CLI 中安装 Archify？
+
+直接使用官方 `https://archify.si`（或 `tt-a1i/archify`）源执行 Skills CLI 命令，避免误装第三方转包：Claude Code 执行 `npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent claude-code --global --copy --yes`，Codex CLI 将 `--agent` 改为 `codex`；仅项目级安装去掉 `--global`。详见[先配置你实际使用的 Agent](#setup)。
 
 ### 接下来做什么？
 

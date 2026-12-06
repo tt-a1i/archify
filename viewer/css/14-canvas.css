@@ -1,0 +1,771 @@
+/* ==========================================================
+   SVG SEMANTIC CLASSES — use these instead of inline fill/stroke
+   ========================================================== */
+.c-grid       { stroke: var(--grid); fill: none; }
+.c-mask       { fill: var(--mask); stroke: none; }
+.c-lane-rule  { stroke: var(--lane-stroke); fill: none; opacity: 0.7; }
+.c-lane-wash  { fill: var(--lane-fill); stroke: none; }
+
+.c-frontend   { fill: var(--frontend-fill);   stroke: var(--frontend-stroke); }
+.c-backend    { fill: var(--backend-fill);    stroke: var(--backend-stroke); }
+.c-database   { fill: var(--database-fill);   stroke: var(--database-stroke); }
+.c-cloud      { fill: var(--cloud-fill);      stroke: var(--cloud-stroke); }
+.c-security   { fill: var(--security-fill);   stroke: var(--security-stroke); }
+.c-messagebus { fill: var(--messagebus-fill); stroke: var(--messagebus-stroke); }
+.c-external   { fill: var(--external-fill);   stroke: var(--external-stroke); }
+
+/* Text helpers */
+.t-primary { fill: var(--text); }
+.t-muted   { fill: var(--text-muted); }
+.t-dim     { fill: var(--text-dim); }
+.t-frontend   { fill: var(--frontend-stroke); }
+.t-backend    { fill: var(--backend-stroke); }
+.t-database   { fill: var(--database-stroke); }
+.t-cloud      { fill: var(--cloud-stroke); }
+.t-security   { fill: var(--security-stroke); }
+.t-messagebus { fill: var(--messagebus-stroke); }
+.t-external   { fill: var(--external-stroke); }
+
+/* Colored relationship labels share the exact color token used by their path.
+   Default labels use --edge-label so light palettes can keep a quiet stroke
+   while the text stays readable on the label mask. */
+.t-edge-default  { fill: var(--edge-label); }
+.t-edge-emphasis { fill: var(--arrow-emphasis); }
+.t-edge-security { fill: var(--arrow-security); }
+.t-edge-dashed   { fill: var(--arrow-dashed); }
+
+/* Classic canvas: a quiet dot field replaces drafting grid lines, and nodes
+   read as lifted cards with hairline strokes. Paint only; authored geometry,
+   hit areas and exports keep their canonical shapes. */
+html[data-preset="classic"] .diagram-container {
+  background:
+    radial-gradient(circle at 1px 1px, var(--canvas-dot) 1px, transparent 1.4px) 0 0 / 20px 20px,
+    var(--panel);
+}
+svg[data-preset="classic"] .c-grid { stroke: transparent; }
+html[data-preset="classic"][data-theme="light"] .diagram-container > svg [data-node-id] > rect:not(.c-mask) {
+  --ambient-node-base-filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.045)) drop-shadow(0 6px 14px rgba(15, 23, 42, 0.055));
+  filter: var(--ambient-node-base-filter);
+}
+html[data-preset="classic"] .diagram-container > svg[data-node-ui] [data-node-id] > rect,
+html[data-preset="signal-flow"] .diagram-container > svg[data-node-ui] [data-node-id] > rect {
+  rx: 10px;
+}
+html[data-preset="classic"][data-theme="light"] .diagram-container > svg[data-node-ui] [data-node-id] > rect:not(.c-mask).c-frontend {
+  fill: color-mix(in srgb, var(--frontend-stroke) 8.5%, var(--mask));
+  stroke: color-mix(in srgb, var(--frontend-stroke) 56%, var(--lane-stroke));
+}
+html[data-preset="classic"][data-theme="light"] .diagram-container > svg[data-node-ui] [data-node-id] > rect:not(.c-mask).c-backend {
+  fill: color-mix(in srgb, var(--backend-stroke) 8.5%, var(--mask));
+  stroke: color-mix(in srgb, var(--backend-stroke) 56%, var(--lane-stroke));
+}
+html[data-preset="classic"][data-theme="light"] .diagram-container > svg[data-node-ui] [data-node-id] > rect:not(.c-mask).c-database {
+  fill: color-mix(in srgb, var(--database-stroke) 8.5%, var(--mask));
+  stroke: color-mix(in srgb, var(--database-stroke) 56%, var(--lane-stroke));
+}
+html[data-preset="classic"][data-theme="light"] .diagram-container > svg[data-node-ui] [data-node-id] > rect:not(.c-mask).c-cloud {
+  fill: color-mix(in srgb, var(--cloud-stroke) 8.5%, var(--mask));
+  stroke: color-mix(in srgb, var(--cloud-stroke) 56%, var(--lane-stroke));
+}
+html[data-preset="classic"][data-theme="light"] .diagram-container > svg[data-node-ui] [data-node-id] > rect:not(.c-mask).c-security {
+  fill: color-mix(in srgb, var(--security-stroke) 8.5%, var(--mask));
+  stroke: color-mix(in srgb, var(--security-stroke) 56%, var(--lane-stroke));
+}
+html[data-preset="classic"][data-theme="light"] .diagram-container > svg[data-node-ui] [data-node-id] > rect:not(.c-mask).c-messagebus {
+  fill: color-mix(in srgb, var(--messagebus-stroke) 8.5%, var(--mask));
+  stroke: color-mix(in srgb, var(--messagebus-stroke) 56%, var(--lane-stroke));
+}
+html[data-preset="classic"][data-theme="light"] .diagram-container > svg[data-node-ui] [data-node-id] > rect:not(.c-mask).c-external {
+  fill: color-mix(in srgb, var(--external-stroke) 8.5%, var(--mask));
+  stroke: color-mix(in srgb, var(--external-stroke) 56%, var(--lane-stroke));
+}
+html[data-preset="classic"] .diagram-container > svg[data-node-ui] g[data-edge-from] > rect.c-mask,
+html[data-preset="signal-flow"] .diagram-container > svg[data-node-ui] g[data-edge-from] > rect.c-mask {
+  rx: 6px;
+  stroke: none;
+}
+html[data-preset="classic"][data-theme="dark"] .diagram-container > svg [data-node-id] > rect:not(.c-mask) {
+  --ambient-node-base-filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.35));
+  filter: var(--ambient-node-base-filter);
+}
+html[data-preset="classic"] .diagram-container > svg [data-edge-from] {
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+html[data-preset="classic"] .diagram-container > svg .c-lane-wash { fill: color-mix(in srgb, var(--text) 2.6%, transparent); }
+html[data-preset="classic"] .diagram-container > svg .c-lane-rule { stroke: var(--panel-border); opacity: 1; }
+html[data-preset="classic"][data-theme="dark"] .diagram-container > svg .c-lane-rule { stroke: rgba(148, 163, 184, 0.16); }
+html[data-preset="classic"] .diagram-container > svg [data-node-id] {
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+html[data-preset="classic"]:not([data-motion="still"]) .diagram-container > svg [data-node-id]:hover {
+  transform: translateY(-1.5px);
+}
+
+/* Semantic Sigils are small authored role stamps, not icons from a brand
+   pack and not viewer controls. Prefix selectors with svg so the canonical
+   export's SVG-only stylesheet collector keeps them automatically. */
+svg .semantic-sigil {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.35;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.76;
+  pointer-events: none;
+}
+svg .semantic-sigil > * { vector-effect: non-scaling-stroke; }
+svg .semantic-sigil .sigil-fill { fill: currentColor; stroke: none; }
+svg .s-frontend   { color: var(--frontend-stroke); }
+svg .s-backend    { color: var(--backend-stroke); }
+svg .s-database   { color: var(--database-stroke); }
+svg .s-cloud      { color: var(--cloud-stroke); }
+svg .s-security   { color: var(--security-stroke); }
+svg .s-messagebus { color: var(--messagebus-stroke); }
+svg .s-external   { color: var(--external-stroke); }
+
+/* Brand Marks are authored identity badges. Their color is contained
+   inside one neutral plate so vendor color never replaces Archify's
+   semantic node and relationship vocabulary. */
+svg .brand-mark { pointer-events: none; }
+svg .brand-mark-badge { fill: #fff; stroke: none; }
+svg .brand-mark-frame {
+  fill: none;
+  stroke: #cbd5e1;
+  stroke-width: 0.8;
+  vector-effect: non-scaling-stroke;
+}
+svg .brand-mark-fallback {
+  fill: none;
+  stroke: #475569;
+  stroke-width: 1.15;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+svg[data-preset="blueprint"] .brand-mark-badge,
+svg[data-preset="blueprint"] .brand-mark-frame { rx: 1px; }
+
+/* Reading Depth is a viewer-only level-of-detail layer. MAP preserves the
+   authored structure and primary labels, READ restores relationship labels
+   and node context, and FULL restores tags and fine annotations. Semantic
+   intent can reveal the relevant detail without moving any geometry. */
+svg [data-detail] { transition: opacity 160ms ease; }
+svg [data-detail-anchor] {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 160ms ease;
+}
+.diagram-container[data-detail-level="map"] svg [data-detail="context"],
+.diagram-container[data-detail-level="map"] svg [data-detail="fine"],
+.diagram-container[data-detail-level="read"] svg [data-detail="fine"] {
+  opacity: 0;
+  pointer-events: none;
+}
+.diagram-container[data-detail-level="map"] svg [data-detail-anchor] {
+  transform: translateY(8px);
+}
+
+/* Focus, lens, preview, route, and story states are stronger reader intent than
+   the global zoom level. Reveal only their exact semantic matches. */
+svg[data-focus-active] [data-focus-match][data-detail],
+svg[data-focus-active] [data-focus-match] [data-detail],
+svg[data-reach-active] [data-reach-match][data-detail],
+svg[data-reach-active] [data-reach-match] [data-detail],
+svg[data-lens-active] [data-lens-match][data-detail],
+svg[data-lens-active] [data-lens-match] [data-detail],
+svg[data-legend-preview-active] [data-legend-preview-match][data-detail],
+svg[data-legend-preview-active] [data-legend-preview-match] [data-detail],
+svg[data-intent-trace-active] [data-intent-trace-match][data-detail],
+svg[data-intent-trace-active] [data-intent-trace-match] [data-detail],
+svg[data-route-active] [data-route-match][data-detail],
+svg[data-route-active] [data-route-match] [data-detail],
+svg[data-relationship-preview-active] [data-relationship-preview][data-detail],
+svg[data-relationship-preview-active] [data-relationship-preview] [data-detail],
+svg [data-node-id]:hover [data-detail],
+svg [data-node-id]:focus-visible [data-detail] {
+  opacity: 1;
+  pointer-events: auto;
+}
+svg[data-focus-active] [data-focus-match] [data-detail-anchor],
+svg[data-reach-active] [data-reach-match] [data-detail-anchor],
+svg[data-lens-active] [data-lens-match] [data-detail-anchor],
+svg[data-legend-preview-active] [data-legend-preview-match] [data-detail-anchor],
+svg[data-intent-trace-active] [data-intent-trace-match] [data-detail-anchor],
+svg[data-route-active] [data-route-match] [data-detail-anchor],
+svg [data-node-id]:hover [data-detail-anchor],
+svg [data-node-id]:focus-visible [data-detail-anchor] { transform: none; }
+
+/* Arrows */
+.a-default   { stroke: var(--arrow); fill: none; }
+.a-emphasis  { stroke: var(--arrow-emphasis); fill: none; }
+.a-security  { stroke: var(--arrow-security); fill: none; stroke-dasharray: 5,5; }
+.a-dashed    { stroke: var(--arrow-dashed); fill: none; stroke-dasharray: 4,4; }
+
+/* Arrowhead markers reference these */
+.m-default   { fill: var(--arrow); }
+.m-emphasis  { fill: var(--arrow-emphasis); }
+.m-security  { fill: var(--arrow-security); }
+.m-dashed    { fill: var(--arrow-dashed); }
+
+/* ==========================================================
+   CHANGE REVIEW MARKS — authored `change` / `emphasis` on elements.
+   Added = Proof Green, Modified = Cloud Amber, Removed = Boundary Rose
+   ghost. Every value is a theme/preset variable, so the eight theme ×
+   preset surfaces and the baked SVG export share one rule set.
+   ========================================================== */
+.c-change-swatch-added    { fill: var(--backend-fill);  stroke: var(--backend-stroke); }
+.c-change-swatch-modified { fill: var(--cloud-fill);    stroke: var(--cloud-stroke); }
+.c-change-swatch-removed  { fill: var(--security-fill); stroke: var(--security-stroke); }
+.c-change-badge-added     { fill: color-mix(in srgb, var(--backend-stroke) 18%, var(--mask));  stroke: var(--backend-stroke); }
+.c-change-badge-modified  { fill: color-mix(in srgb, var(--cloud-stroke) 18%, var(--mask));    stroke: var(--cloud-stroke); }
+.c-change-badge-removed   { fill: color-mix(in srgb, var(--security-stroke) 18%, var(--mask)); stroke: var(--security-stroke); }
+.c-change-swatch-removed { stroke-dasharray: 0.1,2.6; stroke-linecap: round; stroke-width: 1.4; }
+.c-change-swatch-unchanged { fill: var(--mask); stroke: var(--text-dim); }
+.t-change-added, .t-change-badge-added       { fill: var(--backend-stroke); }
+.t-change-modified, .t-change-badge-modified { fill: var(--cloud-stroke); }
+.t-change-removed, .t-change-badge-removed   { fill: var(--security-stroke); }
+.m-change-added    { fill: var(--backend-stroke); }
+.m-change-modified { fill: var(--cloud-stroke); }
+.m-change-removed  { fill: var(--security-stroke); }
+
+svg [data-change="added"] > :is(rect, circle, ellipse, polygon, path)[class^="c-"]:not(.c-mask) {
+  stroke: var(--backend-stroke);
+  stroke-width: 1.75;
+}
+svg [data-change="modified"] > :is(rect, circle, ellipse, polygon, path)[class^="c-"]:not(.c-mask) {
+  stroke: var(--cloud-stroke);
+  stroke-width: 1.75;
+}
+svg [data-change="removed"] > :is(rect, circle, ellipse, polygon, path)[class^="c-"]:not(.c-mask) {
+  stroke: var(--security-stroke);
+  stroke-width: 1.6;
+  /* Fine round dots: removal must not read as the security dash (5,5). */
+  stroke-dasharray: 0.1,3.4;
+  stroke-linecap: round;
+}
+svg rect[data-change="added"][data-graph-role],
+svg [data-change="added"] > rect.c-lane-wash,
+svg [data-change="added"] > rect.c-lane-rule { stroke: var(--backend-stroke); stroke-width: 1.25; stroke-dasharray: none; }
+svg rect[data-change="modified"][data-graph-role],
+svg [data-change="modified"] > rect.c-lane-wash,
+svg [data-change="modified"] > rect.c-lane-rule { stroke: var(--cloud-stroke); stroke-width: 1.25; stroke-dasharray: none; }
+svg rect[data-change="removed"][data-graph-role],
+svg [data-change="removed"] > rect.c-lane-wash,
+svg [data-change="removed"] > rect.c-lane-rule { stroke: var(--security-stroke); stroke-width: 1.4; stroke-dasharray: 0.1,3.4; stroke-linecap: round; }
+svg path[data-change="added"][data-edge-from],
+svg [data-change="added"][data-edge-from] > path { stroke: var(--backend-stroke); stroke-width: 1.75; }
+svg path[data-change="modified"][data-edge-from],
+svg [data-change="modified"][data-edge-from] > path { stroke: var(--cloud-stroke); stroke-width: 1.75; }
+svg path[data-change="removed"][data-edge-from],
+svg [data-change="removed"][data-edge-from] > path { stroke: var(--security-stroke); stroke-width: 1.6; stroke-dasharray: 0.1,3.4; stroke-linecap: round; }
+/* A changed edge's label stays in ink; only its +/~/− prefix carries the
+   change colour, so the label never competes with the line's colour. */
+svg [data-change]:not([data-change="unchanged"])[data-edge-from] > text:not([data-detail]):not([class*="t-change-badge"]),
+svg [data-change]:not([data-change="unchanged"])[data-edge-from] > g > text:not([class*="t-change-badge"]) { fill: var(--text); }
+svg [data-change="removed"],
+svg text[data-change="removed"] { opacity: 0.62; }
+svg [data-change="removed"] > text[data-node-label],
+svg [data-change="removed"][data-graph-role] > text,
+svg [data-change="removed"][data-edge-from] text,
+svg text[data-change="removed"],
+svg [data-er-row][data-change="removed"] > text,
+svg [data-class-row][data-change="removed"] > text { text-decoration: line-through; }
+svg [data-emphasis] > :is(rect, circle, ellipse, polygon, path)[class^="c-"]:not(.c-mask),
+svg path[data-emphasis][data-edge-from],
+svg [data-emphasis][data-edge-from] > path { stroke-width: 2.4; }
+svg [data-emphasis] > text[data-node-label] { font-weight: 800; }
+svg [data-change-context="subdued"] { opacity: 0.48; }
+svg [data-change-context="subdued"] > :is(rect, circle, ellipse, polygon, path)[class^="c-"]:not(.c-mask) { stroke-dasharray: none; }
+/* Change-only colour. Once a diagram carries change marks, colour means change:
+   unchanged nodes turn neutral and changed nodes take the change colour as
+   border and tint, so a type colour can never be read as "added" or
+   "modified". The node type stays readable from its icon. Card presets style
+   nodes with very specific selectors, so these review rules are important.
+   Class, ERD and tree cards recolour through their own hue variables, and
+   waterfall bars keep their service tone: their rows carry the change. */
+svg [data-node-id][data-change-context] > :is(rect, circle, ellipse, polygon, path):not(.c-mask, .wf-solid, .wf-span, .wf-open, .tree-root, .tree-branch, .tree-leaf, .cl-type, .er-table):is(.c-frontend, .c-backend, .c-database, .c-cloud, .c-security, .c-messagebus, .c-external) {
+  fill: color-mix(in srgb, var(--text-dim) 6%, var(--mask)) !important;
+  stroke: color-mix(in srgb, var(--text-dim) 72%, var(--mask)) !important;
+}
+svg [data-node-id][data-change="added"] > :is(rect, circle, ellipse, polygon, path):not(.c-mask, .wf-solid, .wf-span, .wf-open, .tree-root, .tree-branch, .tree-leaf, .cl-type, .er-table):is(.c-frontend, .c-backend, .c-database, .c-cloud, .c-security, .c-messagebus, .c-external) {
+  fill: color-mix(in srgb, var(--backend-stroke) 11%, var(--mask)) !important;
+  stroke: var(--backend-stroke) !important;
+}
+svg [data-node-id][data-change="modified"] > :is(rect, circle, ellipse, polygon, path):not(.c-mask, .wf-solid, .wf-span, .wf-open, .tree-root, .tree-branch, .tree-leaf, .cl-type, .er-table):is(.c-frontend, .c-backend, .c-database, .c-cloud, .c-security, .c-messagebus, .c-external) {
+  fill: color-mix(in srgb, var(--cloud-stroke) 12%, var(--mask)) !important;
+  stroke: var(--cloud-stroke) !important;
+}
+svg [data-node-id][data-change="removed"] > :is(rect, circle, ellipse, polygon, path):not(.c-mask, .wf-solid, .wf-span, .wf-open, .tree-root, .tree-branch, .tree-leaf, .cl-type, .er-table):is(.c-frontend, .c-backend, .c-database, .c-cloud, .c-security, .c-messagebus, .c-external) {
+  fill: color-mix(in srgb, var(--security-stroke) 7%, var(--mask)) !important;
+  stroke: var(--security-stroke) !important;
+}
+svg path[data-change-context][data-edge-from]:is(.a-emphasis, .a-security, .a-dashed),
+svg [data-change-context][data-edge-from] > path:is(.a-emphasis, .a-security, .a-dashed) { stroke: var(--arrow); }
+svg [data-change-context][data-edge-from] text:is(.t-edge-emphasis, .t-edge-security, .t-edge-dashed) { fill: var(--edge-label); }
+/* Frame titles and unchanged frames drop their type tint too; a changed frame
+   keeps its change-coloured outline and badge. */
+svg g[data-composition-frame-kind]:is([data-change], [data-change-context]) > [data-graph-role="structural-frame-label-mask"] {
+  fill: var(--mask) !important;
+  stroke: var(--lane-stroke) !important;
+}
+svg g[data-composition-frame-kind]:is([data-change], [data-change-context]) > text[data-boundary-label] { fill: var(--text-muted); }
+svg rect[data-graph-role="structural-frame"][data-change-context]:is(.c-security-group, .c-region) { stroke: var(--lane-stroke); }
+.c-activation-review { fill: color-mix(in srgb, var(--text-dim) 14%, var(--mask)); stroke: color-mix(in srgb, var(--text-dim) 80%, var(--mask)); }
+
+/* Stable semantic exploration hooks emitted by every renderer. */
+svg [data-node-id] {
+  cursor: pointer;
+  transition: opacity 0.18s ease, fill-opacity 0.18s ease, stroke-opacity 0.18s ease, filter 0.18s ease;
+}
+svg [data-edge-from],
+svg [data-graph-role="automatic-crossover-underlay"] { transition: opacity 0.18s ease, filter 0.18s ease; }
+svg [data-node-id]:hover,
+svg [data-node-id]:focus-visible {
+  filter: drop-shadow(0 0 7px var(--frontend-stroke));
+  outline: none;
+}
+svg [data-legend-kind][role="button"] { cursor: pointer; }
+svg [data-legend-kind]:focus { outline: none; }
+svg [data-legend-hit] {
+  fill: transparent;
+  stroke: transparent;
+  stroke-width: 1.4;
+  pointer-events: all;
+  vector-effect: non-scaling-stroke;
+  transition: stroke 150ms ease, stroke-width 150ms ease, filter 150ms ease;
+}
+svg [data-legend-count-badge] { pointer-events: none; }
+svg [data-legend-count-badge] rect {
+  fill: var(--mask);
+  stroke: var(--panel-border);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+svg [data-legend-count-badge] text {
+  fill: var(--text-muted);
+  font-size: 8px;
+  font-weight: 700;
+  text-anchor: middle;
+}
+svg [data-legend-kind][role="button"]:hover [data-legend-hit] {
+  stroke: color-mix(in srgb, var(--database-stroke) 58%, transparent);
+}
+svg [data-legend-kind][role="button"]:focus-visible [data-legend-hit] {
+  stroke: var(--frontend-stroke);
+  stroke-width: 1.8;
+  filter: drop-shadow(0 0 3px var(--frontend-stroke));
+}
+svg [data-legend-kind][data-legend-selected] [data-legend-hit] {
+  stroke: var(--database-stroke);
+  stroke-width: 2.2;
+  stroke-dasharray: 3 2;
+}
+svg [data-legend-kind][data-legend-selected] [data-legend-count-badge] rect {
+  stroke: var(--database-stroke);
+  stroke-width: 1.8;
+}
+svg [data-legend-kind][data-legend-zero] { opacity: 0.44; }
+svg[data-preset="signal-flow"] [data-legend-kind][data-legend-selected] [data-legend-hit] {
+  filter: drop-shadow(0 0 4px var(--database-stroke));
+}
+svg[data-preset="blueprint"] [data-legend-hit],
+svg[data-preset="blueprint"] [data-legend-count-badge] rect { rx: 0; filter: none; }
+svg[data-legend-preview-active] [data-node-id],
+svg[data-legend-preview-active] [data-edge-from] { opacity: 0.11; }
+svg[data-legend-preview-active] [data-legend-preview-match] { opacity: 1; }
+svg[data-legend-preview-active] [data-legend-preview-peer] { opacity: 0.62; }
+svg[data-legend-preview-active] [data-legend-preview-selected] {
+  filter: drop-shadow(0 0 8px var(--database-stroke));
+}
+svg[data-lens-active] [data-node-id],
+svg[data-lens-active] [data-edge-from] { opacity: 0.11; }
+svg[data-lens-active] [data-lens-match] { opacity: 1; }
+svg[data-lens-active] [data-lens-peer] { opacity: 0.62; }
+svg[data-lens-active] [data-lens-selected] {
+  filter: drop-shadow(0 0 10px var(--database-stroke));
+}
+.semantic-lens-overlay { pointer-events: none; }
+.semantic-lens-flow {
+  fill: none;
+  stroke-width: 3.05;
+  stroke-linecap: round;
+  stroke-dasharray: 0.075 0.925;
+  stroke-dashoffset: 0;
+  vector-effect: non-scaling-stroke;
+  opacity: 0.9;
+  animation: archify-semantic-lens-flow 1.35s linear 1 both;
+  animation-delay: var(--lens-flow-delay, 0s);
+}
+.semantic-lens-flow[data-direction="out"],
+.semantic-lens-flow[data-direction="forward"] {
+  stroke: var(--frontend-stroke);
+  filter: drop-shadow(0 0 3px var(--frontend-stroke));
+}
+.semantic-lens-flow[data-direction="in"],
+.semantic-lens-flow[data-direction="reverse"] {
+  stroke: var(--database-stroke);
+  filter: drop-shadow(0 0 3px var(--database-stroke));
+}
+.semantic-lens-flow[data-direction="within"] {
+  stroke: var(--messagebus-stroke);
+  filter: drop-shadow(0 0 3px var(--messagebus-stroke));
+}
+svg[data-preset="signal-flow"] .semantic-lens-flow {
+  stroke-width: 3.7;
+  opacity: 1;
+}
+svg[data-preset="signal-flow"] .semantic-lens-flow[data-direction="out"],
+svg[data-preset="signal-flow"] .semantic-lens-flow[data-direction="forward"] {
+  filter: drop-shadow(0 0 6px var(--frontend-stroke));
+}
+svg[data-preset="signal-flow"] .semantic-lens-flow[data-direction="in"],
+svg[data-preset="signal-flow"] .semantic-lens-flow[data-direction="reverse"] {
+  filter: drop-shadow(0 0 6px var(--database-stroke));
+}
+svg[data-preset="signal-flow"] .semantic-lens-flow[data-direction="within"] {
+  filter: drop-shadow(0 0 6px var(--messagebus-stroke));
+}
+svg[data-preset="blueprint"] .semantic-lens-flow {
+  stroke-width: 2.45;
+  stroke-linecap: square;
+  filter: none;
+  opacity: 0.78;
+}
+html[data-embed="true"] .semantic-lens-overlay { display: none; }
+/* Automatic crossover masks are visual companions of their one semantic
+   edge. Keep the mask free of data-edge-* identity so graph traversal and
+   export still observe exactly one edge, then mirror reader emphasis from
+   the paired foreground path in this presentation-only wrapper. */
+svg[data-legend-preview-active] [data-graph-role="automatic-crossover"] > [data-graph-role="automatic-crossover-underlay"],
+svg[data-lens-active] [data-graph-role="automatic-crossover"] > [data-graph-role="automatic-crossover-underlay"] { opacity: 0.11; }
+svg[data-legend-preview-active] [data-graph-role="automatic-crossover"]:has(> [data-legend-preview-match]) > [data-graph-role="automatic-crossover-underlay"],
+svg[data-lens-active] [data-graph-role="automatic-crossover"]:has(> [data-lens-match]) > [data-graph-role="automatic-crossover-underlay"] { opacity: 1; }
+svg[data-legend-preview-active] [data-graph-role="automatic-crossover"]:has(> [data-legend-preview-peer]) > [data-graph-role="automatic-crossover-underlay"],
+svg[data-lens-active] [data-graph-role="automatic-crossover"]:has(> [data-lens-peer]) > [data-graph-role="automatic-crossover-underlay"] { opacity: 0.62; }
+svg[data-focus-active] [data-node-id],
+svg[data-focus-active] [data-edge-from] { opacity: 0.13; }
+svg[data-focus-active] [data-graph-role="automatic-crossover"] > [data-graph-role="automatic-crossover-underlay"] { opacity: 0.13; }
+svg[data-focus-active] [data-lifecycle-rail] { opacity: 0; }
+svg[data-focus-active] [data-focus-match] { opacity: 1; }
+svg[data-focus-active] [data-graph-role="automatic-crossover"]:has(> [data-focus-match]) > [data-graph-role="automatic-crossover-underlay"] { opacity: 1; }
+svg[data-focus-active] [data-focus-selected] {
+  filter: drop-shadow(0 0 10px var(--frontend-stroke));
+}
+
+/* Authored Reachability is a bounded graph query over the relationships
+   already present in the artifact. Upstream walks incoming edges;
+   downstream walks outgoing edges. It never claims runtime causality and
+   changes only viewer emphasis, not canonical geometry or export bytes. */
+svg[data-reach-active] [data-node-id],
+svg[data-reach-active] [data-edge-from] { opacity: 0.09; }
+svg[data-reach-active] [data-graph-role="automatic-crossover"] > [data-graph-role="automatic-crossover-underlay"] { opacity: 0.09; }
+svg[data-reach-active] [data-reach-match] { opacity: 1; }
+svg[data-reach-active] [data-graph-role="automatic-crossover"]:has(> [data-reach-match]) > [data-graph-role="automatic-crossover-underlay"] { opacity: 1; }
+svg[data-reach-active="upstream"] [data-reach-origin] {
+  filter: drop-shadow(0 0 11px var(--database-stroke));
+}
+svg[data-reach-active="downstream"] [data-reach-origin] {
+  filter: drop-shadow(0 0 11px var(--backend-stroke));
+}
+svg[data-reach-active="upstream"] [data-edge-from][data-reach-match] {
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--database-stroke) 72%, transparent));
+}
+svg[data-reach-active="downstream"] [data-edge-from][data-reach-match] {
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--backend-stroke) 72%, transparent));
+}
+svg[data-preset="blueprint"][data-reach-active] [data-reach-origin],
+svg[data-preset="blueprint"][data-reach-active] [data-edge-from][data-reach-match] {
+  filter: none;
+}
+
+/* Direct Relationship Explorer makes authored paths a real input surface
+   without changing their visible stroke or canonical SVG. A transparent
+   runtime rail supplies forgiving pointer geometry; the exact authored
+   path and endpoints continue to carry every visible state. */
+.relationship-hit-overlay { pointer-events: none; }
+.relationship-hit-target { outline: none; }
+.relationship-hit-rail {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 24;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+.relationship-focus-rail {
+  fill: none;
+  stroke: color-mix(in srgb, var(--frontend-stroke) 34%, transparent);
+  stroke-width: 6;
+  stroke-dasharray: 2 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+  opacity: 0;
+}
+.relationship-hit-target:focus-visible .relationship-focus-rail {
+  opacity: 1;
+}
+svg[data-preset="blueprint"] .relationship-hit-target:focus-visible .relationship-focus-rail {
+  stroke-linecap: square;
+  filter: none;
+}
+svg[data-relationship-direct-active] [data-node-id],
+svg[data-relationship-direct-active] [data-edge-from] { opacity: 0.16; }
+svg[data-relationship-direct-active] [data-graph-role="automatic-crossover"] > [data-graph-role="automatic-crossover-underlay"] { opacity: 0.16; }
+svg[data-relationship-direct-active] [data-relationship-preview],
+svg[data-relationship-direct-active] [data-relationship-preview-node] { opacity: 1; }
+svg[data-relationship-direct-active] [data-graph-role="automatic-crossover"]:has(> [data-relationship-preview]) > [data-graph-role="automatic-crossover-underlay"] { opacity: 1; }
+svg[data-focus-active]:not([data-relationship-pin-active]) .relationship-hit-rail,
+svg[data-route-picking] .relationship-hit-rail,
+svg[data-route-active] .relationship-hit-rail,
+svg[data-lens-active] .relationship-hit-rail { pointer-events: none; }
+html[data-embed="true"] .relationship-hit-overlay { display: none; }
+@media (hover: none), (pointer: coarse) {
+  .relationship-hit-rail { stroke-width: 24; }
+}
+
+/* Relationship Preview is temporary exploration state layered on top of
+   neighborhood focus. It changes emphasis only; exported geometry and the
+   relationship's original solid/dashed visual language stay untouched. */
+svg[data-relationship-preview-active] [data-focus-match] { opacity: 0.18; }
+svg[data-relationship-preview-active] [data-graph-role="automatic-crossover"]:has(> [data-focus-match]) > [data-graph-role="automatic-crossover-underlay"] { opacity: 0.18; }
+svg[data-relationship-preview-active] [data-lifecycle-rail] { opacity: 0; }
+svg[data-relationship-preview-active] [data-relationship-preview],
+svg[data-relationship-preview-active] [data-relationship-preview-node] { opacity: 1; }
+svg[data-relationship-preview-active] [data-graph-role="automatic-crossover"]:has(> [data-relationship-preview]) > [data-graph-role="automatic-crossover-underlay"] { opacity: 1; }
+svg[data-relationship-preview-active] [data-relationship-preview] {
+  filter: drop-shadow(0 0 5px var(--arrow-emphasis));
+}
+svg[data-relationship-preview-active] [data-relationship-preview] path,
+svg[data-relationship-preview-active] path[data-relationship-preview],
+svg[data-relationship-preview-active] [data-relationship-preview] line,
+svg[data-relationship-preview-active] line[data-relationship-preview],
+svg[data-relationship-preview-active] [data-relationship-preview] polyline,
+svg[data-relationship-preview-active] polyline[data-relationship-preview] {
+  stroke-width: 2.75;
+}
+svg[data-relationship-preview-active] [data-relationship-preview-source] {
+  filter: drop-shadow(0 0 7px var(--frontend-stroke));
+}
+svg[data-relationship-preview-active] [data-relationship-preview-target] {
+  filter: drop-shadow(0 0 7px var(--database-stroke));
+}
+.relationship-pulse-overlay { pointer-events: none; }
+.relationship-flow-pulse {
+  fill: none;
+  stroke: var(--arrow-emphasis);
+  stroke-width: 3.35;
+  stroke-linecap: round;
+  stroke-dasharray: 0.085 0.915;
+  stroke-dashoffset: 0;
+  vector-effect: non-scaling-stroke;
+  opacity: 0;
+  filter: drop-shadow(0 0 4px var(--arrow-emphasis));
+  animation: archify-relationship-pulse 1.2s linear 1 both;
+}
+svg[data-preset="signal-flow"] .relationship-flow-pulse {
+  stroke: var(--frontend-stroke);
+  stroke-width: 3.85;
+  filter: drop-shadow(0 0 7px var(--frontend-stroke));
+}
+svg[data-preset="blueprint"] .relationship-flow-pulse {
+  stroke-width: 2.5;
+  stroke-linecap: square;
+  filter: none;
+}
+svg[data-preset="editorial"] .relationship-flow-pulse {
+  stroke: var(--arrow-emphasis);
+  stroke-width: 2.75;
+  filter: none;
+}
+.semantic-flow-token {
+  color: var(--frontend-stroke);
+  opacity: 0;
+  pointer-events: none;
+}
+.relationship-flow-token {
+  animation: archify-relationship-token-life 1.2s linear 1 both;
+}
+
+.semantic-flow-token-halo {
+  fill: var(--mask);
+  stroke: currentColor;
+  stroke-width: 1.1;
+  vector-effect: non-scaling-stroke;
+  opacity: 0.96;
+}
+.relationship-flow-token-shape {
+  fill: var(--mask);
+  stroke: currentColor;
+  stroke-width: 1.35;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.relationship-flow-token-ink {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.05;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.relationship-flow-token-dot { fill: currentColor; stroke: none; }
+.semantic-flow-token[data-token-kind="data"] { color: var(--database-stroke); }
+.semantic-flow-token[data-token-kind="event"] { color: var(--messagebus-stroke); }
+.semantic-flow-token[data-token-kind="security"] { color: var(--security-stroke); }
+.semantic-flow-token[data-token-kind="state"] { color: var(--cloud-stroke); }
+svg[data-preset="signal-flow"] .semantic-flow-token {
+  filter: drop-shadow(0 0 5px currentColor);
+}
+svg[data-preset="blueprint"] .semantic-flow-token { filter: none; }
+svg[data-preset="editorial"] .semantic-flow-token { filter: none; }
+html[data-embed="true"] .relationship-pulse-overlay { display: none; }
+
+/* Intent Trace is a temporary, pre-click exploration layer. Related
+   topology stays readable while a viewer-only signal follows the active trace over
+   cloned edge geometry; the authored edge remains untouched underneath. */
+/* Keep the node's opaque backing mask intact while its visible ink dims.
+   Fading the whole group also fades that mask and briefly exposes arrows
+   routed underneath the node when the pointer leaves. */
+svg[data-intent-trace-active] [data-node-id] { fill-opacity: 0.2; stroke-opacity: 0.2; }
+svg [data-node-id] > .c-mask { fill-opacity: 1; }
+svg[data-intent-trace-active] [data-node-id][data-intent-trace-match] { fill-opacity: 1; stroke-opacity: 1; }
+svg[data-intent-trace-active] [data-edge-from] { opacity: 0.2; }
+svg[data-intent-trace-active] [data-graph-role="automatic-crossover"] > [data-graph-role="automatic-crossover-underlay"] { opacity: 0.2; }
+svg[data-intent-trace-active] [data-lifecycle-rail] { opacity: 0; }
+svg[data-intent-trace-active] [data-intent-trace-match] { opacity: 1; }
+svg[data-intent-trace-active] [data-graph-role="automatic-crossover"]:has(> [data-intent-trace-match]) > [data-graph-role="automatic-crossover-underlay"] { opacity: 1; }
+svg[data-intent-trace-active] [data-intent-trace-selected] {
+  filter: drop-shadow(0 0 10px var(--frontend-stroke));
+}
+.intent-trace-overlay { pointer-events: none; }
+.intent-trace-flow {
+  fill: none;
+  stroke-width: 3.1;
+  stroke-linecap: round;
+  stroke-dasharray: 0.1 0.9;
+  stroke-dashoffset: 0;
+  vector-effect: non-scaling-stroke;
+  opacity: 0.94;
+  animation: archify-intent-trace-flow 1.15s linear infinite;
+}
+/* Direction names describe each edge relative to the focused node only.
+   The cloned geometry already runs from the authored source to target, so
+   incoming and outgoing signals must share the same playback direction. */
+.intent-trace-flow[data-direction="out"] {
+  stroke: var(--frontend-stroke);
+  filter: drop-shadow(0 0 4px var(--frontend-stroke));
+}
+.intent-trace-flow[data-direction="in"] {
+  stroke: var(--database-stroke);
+  filter: drop-shadow(0 0 4px var(--database-stroke));
+  animation-direction: normal;
+}
+.intent-trace-flow[data-direction="loop"] {
+  stroke: var(--security-stroke);
+  filter: drop-shadow(0 0 4px var(--security-stroke));
+}
+svg[data-preset="blueprint"] [data-intent-trace-selected],
+svg[data-preset="blueprint"] .intent-trace-flow {
+  filter: none;
+  stroke-linecap: square;
+}
+svg[data-preset="editorial"] [data-intent-trace-selected],
+svg[data-preset="editorial"] .intent-trace-flow { filter: none; }
+.intent-trace-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Route Probe separates a durable two-point query from selection and
+   one-hop hover. Only the chosen shortest directed path stays prominent;
+   the traveling signal is cloned viewer geometry and never authored SVG. */
+svg[data-route-picking="target"] [data-node-id] { opacity: 0.24; }
+svg[data-route-picking="target"] [data-route-candidate],
+svg[data-route-picking="target"] [data-route-start] { opacity: 1; }
+svg[data-route-picking] [data-node-id] { cursor: crosshair; }
+svg[data-route-picking] [data-route-start] {
+  filter: drop-shadow(0 0 10px var(--frontend-stroke));
+}
+svg[data-route-active] [data-node-id],
+svg[data-route-active] [data-edge-from] { opacity: 0.11; }
+svg[data-route-active] [data-graph-role="automatic-crossover"] > [data-graph-role="automatic-crossover-underlay"] { opacity: 0.11; }
+svg[data-route-active] [data-route-match] { opacity: 1; }
+svg[data-route-active] [data-graph-role="automatic-crossover"]:has(> [data-route-match]) > [data-graph-role="automatic-crossover-underlay"] { opacity: 1; }
+svg[data-route-active] [data-route-start] {
+  filter: drop-shadow(0 0 11px var(--frontend-stroke));
+}
+svg[data-route-active] [data-route-end] {
+  filter: drop-shadow(0 0 11px var(--security-stroke));
+}
+svg[data-route-active] [data-route-step]:not([data-route-start]):not([data-route-end]) {
+  filter: drop-shadow(0 0 7px var(--backend-stroke));
+}
+svg[data-route-journey] [data-route-match][data-route-journey-state="past"] { opacity: 0.62; }
+svg[data-route-journey] [data-route-match][data-route-journey-state="future"] { opacity: 0.34; }
+svg[data-route-journey] [data-route-match][data-route-journey-state="current"] { opacity: 1; }
+svg[data-route-journey] [data-graph-role="automatic-crossover"]:has(> [data-route-match][data-route-journey-state="past"]) > [data-graph-role="automatic-crossover-underlay"] { opacity: 0.62; }
+svg[data-route-journey] [data-graph-role="automatic-crossover"]:has(> [data-route-match][data-route-journey-state="future"]) > [data-graph-role="automatic-crossover-underlay"] { opacity: 0.34; }
+svg[data-route-journey] [data-graph-role="automatic-crossover"]:has(> [data-route-match][data-route-journey-state="current"]) > [data-graph-role="automatic-crossover-underlay"] { opacity: 1; }
+svg[data-route-journey] [data-node-id][data-route-journey-current] {
+  filter: drop-shadow(0 0 10px var(--backend-stroke));
+}
+svg[data-route-journey] [data-edge-from][data-route-journey-current] {
+  opacity: 1;
+  filter: drop-shadow(0 0 6px var(--backend-stroke));
+}
+.route-probe-overlay { pointer-events: none; }
+.route-journey-overlay { pointer-events: none; }
+.route-probe-flow {
+  fill: none;
+  stroke: var(--backend-stroke);
+  stroke-width: 3.25;
+  stroke-linecap: round;
+  stroke-dasharray: 0.085 0.915;
+  stroke-dashoffset: 0;
+  vector-effect: non-scaling-stroke;
+  opacity: 0.96;
+  filter: drop-shadow(0 0 5px var(--backend-stroke));
+  animation: archify-route-probe-flow 1.1s cubic-bezier(0.22, 1, 0.36, 1) 1 both;
+  animation-delay: calc(var(--route-step, 0) * 0.16s);
+}
+.route-journey-flow {
+  fill: none;
+  stroke: var(--backend-stroke);
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  stroke-dasharray: 0.1 0.9;
+  stroke-dashoffset: 0;
+  vector-effect: non-scaling-stroke;
+  opacity: 0;
+  filter: drop-shadow(0 0 6px var(--backend-stroke));
+  animation: archify-route-journey-flow 780ms cubic-bezier(0.22, 1, 0.36, 1) 1 both;
+}
+svg[data-preset="blueprint"] [data-route-start],
+svg[data-preset="blueprint"] [data-route-end],
+svg[data-preset="blueprint"] [data-route-step],
+svg[data-preset="blueprint"] .route-probe-flow {
+  filter: none;
+  stroke-linecap: square;
+}
+svg[data-preset="blueprint"] .route-journey-flow {
+  filter: none;
+  stroke-linecap: square;
+}
+svg[data-preset="editorial"] [data-route-start],
+svg[data-preset="editorial"] [data-route-end],
+svg[data-preset="editorial"] [data-route-step],
+svg[data-preset="editorial"] .route-probe-flow,
+svg[data-preset="editorial"] .route-journey-flow { filter: none; }
+

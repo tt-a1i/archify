@@ -45,6 +45,8 @@ const RISK_VERDICTS = ['SAFE', 'LOW RISK', 'MERGEABLE', 'NO IMPACT', 'VERIFIED P
 
 function renderHtml(type, name = EXAMPLES[type]) {
   const output = path.join(scratch, `${type}-${path.basename(name, '.json')}.html`);
+  // Only this helper writes these source-rendered fixtures in this file's private scratch directory.
+  if (fs.existsSync(output)) return fs.readFileSync(output, 'utf8');
   const result = spawnSync(process.execPath, [cli, 'render', type, path.join(skillRoot, 'examples', name), output], { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
   return fs.readFileSync(output, 'utf8');
@@ -236,6 +238,22 @@ test('assertCamoSafeSvg rejects scripts, javascript URLs, handlers, external ref
   assert.ok(oversize.problems.some((problem) => problem.code === 'svg/too-large'));
 });
 
+test('baking leaves every href outside sibling HTML drilldown navigation for the Camo check', () => {
+  const root = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 10 10">';
+  for (const [body, expected] of [
+    ['<a data-archify-drilldown="1" href="https://example.com/detail.html"/>', 'svg/external-href'],
+    ['<a data-archify-drilldown="1" href="../detail.html"/>', 'svg/external-href'],
+    ['<a data-archify-drilldown="1" href="javascript:void(0)"/>', 'svg/javascript-url'],
+    ['<a href="detail.html"/>', 'svg/external-href'],
+    ['<image data-archify-drilldown="1" href="detail.html"/>', 'svg/external-href'],
+    ['<a data-archify-drilldown="1" href="detail.html" xlink:href="other.html"/>', 'svg/external-href'],
+    ['<use xlink:href="https://example.com/defs.svg#shape"/>', 'svg/external-href'],
+  ]) {
+    const baked = bakeSvg(`${root}${body}</svg>`, { theme: 'light', styles });
+    assert.throws(() => assertCamoSafeSvg(baked), { code: expected }, body);
+  }
+});
+
 test('extractCanonicalSvg returns the diagram canvas, not viewer chrome', () => {
   const html = renderHtml('erd');
   const svg = extractCanonicalSvg(html);
@@ -282,6 +300,36 @@ test('export-svg writes theme-named files atomically with a receipt the browser 
   const programmatic = await exportSvgArtifacts({ type: 'erd', input: path.join(skillRoot, 'examples', EXAMPLES.erd), output: path.join(scratch, 'erd'), theme: 'light' });
   assert.equal(programmatic.outputs.length, 1);
   assert.ok(fs.existsSync(path.join(scratch, 'erd.svg')));
+});
+
+test('export-svg preserves drilldown nodes without exporting their HTML navigation', async () => {
+  const { parse: parseSvg } = await import('../archify/story/vendor/html-parser.mjs');
+  const name = 'drilldown-integrations.architecture.json';
+  const input = path.join(skillRoot, 'examples', name);
+  const canonical = extractCanonicalSvg(renderHtml('architecture', name));
+  assert.match(canonical, /<a\b[^>]*\bhref="drilldown-platform\.html"/);
+
+  const stem = path.join(scratch, 'drilldown');
+  const result = spawnSync(process.execPath, [cli, 'export-svg', 'architecture', input, stem, '--json'], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const receipt = JSON.parse(result.stdout);
+  assert.deepEqual(receipt.outputs.map(entry => entry.theme), ['light', 'dark']);
+  const walkNodes = node => [node, ...(node.childNodes || []).flatMap(walkNodes)];
+  for (const entry of receipt.outputs) {
+    const svg = fs.readFileSync(entry.path, 'utf8');
+    assert.doesNotThrow(() => parseXml(svg));
+    assert.equal(entry.camo.ok, true);
+    const elements = walkNodes(parseSvg(svg));
+    const drilldown = elements.find(node => node.tagName === 'a'
+      && node.attrs?.some(attr => attr.name === 'data-archify-drilldown' && attr.value === '1'));
+    assert.ok(drilldown, 'the drilldown anchor wrapper survives baking');
+    const attrs = Object.fromEntries(drilldown.attrs.map(({ name: key, value }) => [key, value]));
+    assert.equal(attrs.class, 'archify-drilldown-link');
+    assert.equal(attrs.href, undefined);
+    const descendants = walkNodes(drilldown);
+    assert.ok(descendants.some(node => node.attrs?.some(attr => attr.name === 'data-node-id' && attr.value === 'gateway')));
+    assert.ok(descendants.some(node => node.attrs?.some(attr => attr.name === 'class' && attr.value === 'archify-drilldown-mark')));
+  }
 });
 
 test('export-svg rejects bad arguments and renderer failures with structured receipts', () => {

@@ -1,6 +1,7 @@
 // C6 contracts: real detection is opt-in via ARCHIFY_TEST_JSCPD. Executable
 // doubles below inject process/report failures; they are not clone detectors.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -52,9 +53,15 @@ const NEGATIVE = `export function transform(point, scale, angle) {
 }
 `;
 
+const fallbackDirs = new Set();
+process.once('exit', () => {
+  for (const dir of fallbackDirs) fs.rmSync(dir, { recursive: true, force: true });
+});
+
 function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-duplicates-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  if (typeof t?.after === 'function') t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  else fallbackDirs.add(dir);
   const root = path.join(dir, 'source with spaces');
   fs.mkdirSync(root);
   fs.writeFileSync(path.join(root, 'original.js'), SOURCE);
@@ -290,23 +297,35 @@ test('duplicates: service worker failure preserves the last successful analysis'
   fs.writeFileSync(ir, JSON.stringify({ schema_version: 1, diagram_type: 'architecture', meta: { title: 'Duplicates', output: 'architecture.html' },
     components: [{ id: 'app', type: 'backend', label: 'App', pos: [40, 40], size: [170, 64] }], connections: [] }));
   const view = await startAnalysisView([input.root, '--ir', ir, '--out', out, '--language', 'ts', '--config', config]);
-  t.after(() => new Promise(resolve => { view.server.close(resolve); view.server.closeAllConnections?.(); }));
-  const headers = { Origin: view.url, 'X-Analysis-Token': view.token };
-  const initial = await fetch(view.url + '/analyze', { method: 'POST', headers });
-  assert.equal(initial.status, 200);
-  await initial.text();
-  const analysis = path.join(out, 'analysis');
-  const saved = new Map(fs.readdirSync(analysis).map(name => [name, fs.readFileSync(path.join(analysis, name))]));
-  fs.writeFileSync(config, JSON.stringify({ duplicates: enabled(path.join(input.dir, 'not-installed')) }));
-  const failed = await fetch(view.url + '/analyze', { method: 'POST', headers: { ...headers, 'X-Analysis-Refresh': '1' } });
-  assert.equal(failed.status, 500);
-  assert.equal((await failed.json()).diagnostics[0].code, 'duplicates/tool-unavailable');
-  for (const [name, bytes] of saved) assert.deepEqual(fs.readFileSync(path.join(analysis, name)), bytes, name);
-  assert.equal(fs.existsSync(path.join(out, '.archify-analysis.lock')), false, 'the failed run releases its staging directory');
-  fs.writeFileSync(config, '{}');
-  const retried = await fetch(view.url + '/analyze', { method: 'POST', headers });
-  assert.equal(retried.status, 200, 'pending state clears after the worker failure');
-  await retried.text();
+  const sockets = new Set();
+  view.server.on('connection', socket => {
+    sockets.add(socket);
+    socket.on('close', () => sockets.delete(socket));
+  });
+  try {
+    const headers = { Origin: view.url, 'X-Analysis-Token': view.token };
+    const initial = await fetch(view.url + '/analyze', { method: 'POST', headers });
+    assert.equal(initial.status, 200);
+    await initial.text();
+    const analysis = path.join(out, 'analysis');
+    const saved = new Map(fs.readdirSync(analysis).map(name => [name, fs.readFileSync(path.join(analysis, name))]));
+    fs.writeFileSync(config, JSON.stringify({ duplicates: enabled(path.join(input.dir, 'not-installed')) }));
+    const failed = await fetch(view.url + '/analyze', { method: 'POST', headers: { ...headers, 'X-Analysis-Refresh': '1' } });
+    assert.equal(failed.status, 500);
+    assert.equal((await failed.json()).diagnostics[0].code, 'duplicates/tool-unavailable');
+    for (const [name, bytes] of saved) assert.deepEqual(fs.readFileSync(path.join(analysis, name)), bytes, name);
+    assert.equal(fs.existsSync(path.join(out, '.archify-analysis.lock')), false, 'the failed run releases its staging directory');
+    fs.writeFileSync(config, '{}');
+    const retried = await fetch(view.url + '/analyze', { method: 'POST', headers });
+    assert.equal(retried.status, 200, 'pending state clears after the worker failure');
+    await retried.text();
+  } finally {
+    await new Promise(resolve => {
+      view.server.close(resolve);
+      view.server.closeAllConnections?.();
+      for (const socket of sockets) socket.destroy();
+    });
+  }
 });
 
 test('duplicates: real jscpd detects all clone members from captured source and excludes the independent negative', {
@@ -320,6 +339,15 @@ test('duplicates: real jscpd detects all clone members from captured source and 
   assert.ok(duplicates.length > 0);
   const members = [...new Set(duplicates.flatMap(finding => finding.subject.files))].sort();
   assert.deepEqual(members, ['copy.js', 'original.js', 'renamed.js']);
+  const hash = text => createHash('sha256').update(text).digest('hex');
+  const sources = new Map(input.facts.files.map(file => [file.path, file.sourceText.split('\n')]));
+  for (const { subject: { files, locations }, evidenceDigest } of duplicates) {
+    const ranges = locations.map(({ file, line, endLine }) => ({
+      file, startLine: line, endLine, sha256: hash(sources.get(file).slice(line - 1, endLine).join('\n')), capturedOccurrences: 1,
+    }));
+    const sha256 = hash(JSON.stringify(ranges.map(range => [range.file, range.sha256, 1])));
+    assert.equal(JSON.stringify(evidenceDigest), JSON.stringify({ files, ranges, sha256 }));
+  }
   assert.deepEqual(findings.analysis.duplicates.engine, { name: 'jscpd', version: '5.4.3', adapterRevision: 2 });
   assert.deepEqual(findings.analysis.duplicates.coverage.analyzed, input.facts.files.map(file => file.path).sort());
   assert.equal(findings.analysis.duplicates.coverage.complete, true);

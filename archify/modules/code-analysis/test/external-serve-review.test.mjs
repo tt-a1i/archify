@@ -6,18 +6,35 @@ import { request } from 'node:http';
 import { test } from 'node:test';
 import { startAnalysisView } from '../bin/serve.mjs';
 import { reviewTargetDigest } from '../lib/review.mjs';
+import { documentDigest } from '../lib/snapshot.mjs';
 
-test('serve review: token, explicit reason, current evidence, task review and revocation share one baseline', async (t) => {
+test('serve review: token, explicit reason, current evidence, task review and revocation share one baseline', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-external-review-http-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  fs.writeFileSync(path.join(root, 'main.mjs'), 'export const value = 1;\n');
-  fs.writeFileSync(path.join(root, 'eslint.json'), JSON.stringify([{ filePath: 'main.mjs', messages: [{ ruleId: 'example-rule', severity: 1, message: 'Review this declaration', line: 1, column: 14, endLine: 1, endColumn: 19 }] }]));
-  const config = path.join(root, 'config.json');
-  fs.writeFileSync(config, JSON.stringify({ external: { sources: [{ id: 'eslint-web', format: 'eslint', file: 'eslint.json' }] } }));
-  const ir = path.join(root, 'architecture.json');
-  fs.writeFileSync(ir, JSON.stringify({ schema_version: 1, diagram_type: 'architecture', meta: { title: 'Review fixture', output: 'architecture.html' }, components: [{ id: 'app', type: 'backend', label: 'App', pos: [40, 40], size: [170, 64] }], connections: [] }));
-  const view = await startAnalysisView([root, '--language', 'ts', '--config', config, '--ir', ir, '--out', path.join(root, 'view')]);
-  t.after(() => new Promise((resolve) => { view.server.close(resolve); view.server.closeAllConnections(); }));
+  const sockets = new Set();
+  let view;
+  try {
+    fs.writeFileSync(path.join(root, 'main.mjs'), 'export const value = 1;\n');
+    fs.writeFileSync(path.join(root, 'eslint.json'), JSON.stringify([{ filePath: 'main.mjs', messages: [{ ruleId: 'example-rule', severity: 1, message: 'Review this declaration', line: 1, column: 14, endLine: 1, endColumn: 19 }] }]));
+    const config = path.join(root, 'config.json');
+    fs.writeFileSync(config, JSON.stringify({ external: { sources: [{ id: 'eslint-web', format: 'eslint', file: 'eslint.json' }] } }));
+    const ir = path.join(root, 'architecture.json');
+    fs.writeFileSync(ir, JSON.stringify({ schema_version: 1, diagram_type: 'architecture', meta: { title: 'Review fixture', output: 'architecture.html' }, components: [{ id: 'app', type: 'backend', label: 'App', pos: [40, 40], size: [170, 64] }], connections: [] }));
+    view = await startAnalysisView([root, '--language', 'ts', '--config', config, '--ir', ir, '--out', path.join(root, 'view')]);
+    view.server.on('connection', socket => {
+      sockets.add(socket);
+      socket.once('close', () => sockets.delete(socket));
+    });
+    await exerciseReview(root, view, config);
+  } finally {
+    if (view) await new Promise(resolve => {
+      view.server.close(resolve);
+      for (const socket of sockets) socket.destroy();
+    });
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+async function exerciseReview(root, view, config) {
   const headers = { Origin: view.url, 'X-Analysis-Token': view.token, 'Content-Type': 'application/json' };
   const review = async (body, authorized = true) => fetch(`${view.url}/review`, { method: 'POST', headers: authorized ? headers : {}, body: JSON.stringify(body) });
   const id = 'CONV-012345abcdef';
@@ -40,6 +57,24 @@ test('serve review: token, explicit reason, current evidence, task review and re
   fs.rmSync(contextFile);
   assert.equal((await review({ action: 'accept', id: diagnostic.id, expected, reason: 'prepare the new view first' })).status, 422);
   assert.equal(fs.existsSync(view.baseline), false, 'a view preparation failure must not persist a review decision');
+  const mixedContext = JSON.parse(contextBytes);
+  mixedContext.inputs.graphSha256 = '0'.repeat(64);
+  fs.writeFileSync(contextFile, JSON.stringify(mixedContext));
+  const requestTask = () => fetch(`${view.url}/task`, { method: 'POST', headers, body: JSON.stringify({ ids: [diagnostic.id] }) });
+  const mismatchedTask = await requestTask();
+  assert.equal(mismatchedTask.status, 422);
+  assert.equal((await mismatchedTask.json()).diagnostics[0].code, 'overlay/context-mismatch');
+  const rejected = await review({ action: 'accept', id: diagnostic.id, expected, reason: 'prepare the matching view first' });
+  assert.equal(rejected.status, 422);
+  assert.equal((await rejected.json()).diagnostics[0].code, 'overlay/context-mismatch');
+  assert.equal(fs.existsSync(view.baseline), false);
+  fs.writeFileSync(contextFile, '{');
+  const damagedTask = await requestTask();
+  assert.equal(damagedTask.status, 422);
+  assert.equal((await damagedTask.json()).diagnostics[0].code, 'cli/input-not-json');
+  const damagedReview = await review({ action: 'accept', id: diagnostic.id, expected, reason: 'prepare valid JSON first' });
+  assert.equal(damagedReview.status, 422);
+  assert.equal((await damagedReview.json()).diagnostics[0].code, 'cli/input-not-json');
   fs.writeFileSync(contextFile, contextBytes);
   const configBytes = fs.readFileSync(config, 'utf8');
   const reportBytes = fs.readFileSync(path.join(root, 'eslint.json'), 'utf8');
@@ -66,6 +101,9 @@ test('serve review: token, explicit reason, current evidence, task review and re
   assert.equal(saved.body.review.findings[diagnostic.id].status, 'accepted');
   assert.equal(saved.body.refreshRequired, false);
   assert.equal(saved.body.artifactsSaved, true);
+  const persisted = JSON.parse(fs.readFileSync(path.join(root, 'view/analysis/review.json'), 'utf8'));
+  assert.equal(persisted.findingsSha256, documentDigest(findings));
+  assert.equal(persisted.findings[diagnostic.id].status, 'accepted');
   const acceptedPayload = payloadOf(saved.body.html);
   assert.equal(acceptedPayload.findings.find((f) => f.id === diagnostic.id).review.status, 'accepted');
   assert.equal(acceptedPayload.overview.counts.accepted, 1);
@@ -88,7 +126,7 @@ test('serve review: token, explicit reason, current evidence, task review and re
   assert.equal(recoveredCache.status, 200);
   assert.equal(await recoveredCache.text(), saved.body.html, 'a failed re-analysis preserves the prior successful HTML cache as well as its disk files');
   fs.writeFileSync(path.join(root, 'eslint.json'), reportBytes);
-  const task = await fetch(`${view.url}/task`, { method: 'POST', headers, body: JSON.stringify({ ids: [diagnostic.id] }) });
+  const task = await requestTask();
   assert.equal(task.status, 200);
   assert.equal((await task.json()).task.findings[0].review.reason, reason);
   const tooLarge = await fetch(`${view.url}/task`, { method: 'POST', headers, body: JSON.stringify({ ids: [diagnostic.id], padding: '字'.repeat(6000) }) });
@@ -128,4 +166,4 @@ test('serve review: token, explicit reason, current evidence, task review and re
   assert.equal(await (await fetch(`${view.url}/analyze`, { method: 'POST', headers })).text(), updated.html, 'an artifact write failure still leaves an authoritative in-memory view');
   assert.deepEqual(JSON.parse(fs.readFileSync(view.baseline, 'utf8')).accepted, []);
   assert.equal(fs.readdirSync(path.join(root, 'view/analysis')).some((name) => name.includes('.next-')), false, 'failed artifact publication removes its temporary files');
-});
+}

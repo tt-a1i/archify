@@ -82,7 +82,9 @@ Archify로 한 페이지로 답해 줘: API P99가 80 ms에서 600 ms로 올랐�
 평균은 거의 그대로야. 원인은 무엇이고 어떻게 조사해야 해?
 ```
 
-기본적으로 복잡한 흐름, 문제 진단 결과, 선택지 비교, 테스트 보고서 같은 답에서는 요청하지 않아도 에이전트가 페이지를 만듭니다. 답장에는 채팅에서 바로 읽을 수 있는 짧은 결론이 남고, 마지막 줄은 "테스트 보고서 열기" 같은 페이지 링크입니다. 짧은 답, 텍스트만 원하는 요청, 생성에 실패한 페이지에는 페이지도 링크도 붙지 않습니다. 요청할 때만 페이지를 만들게 하려면 에이전트에게 그렇게 말하거나 전역 규칙 파일(`~/.codex/AGENTS.md`, `~/.claude/CLAUDE.md` 등)에 `[archify explainer: on-demand]`를 추가하세요. `[archify explainer: always-on]`은 결론이 있는 모든 답에 간결한 페이지를 붙이며, 이 줄을 지우면 기본 동작으로 돌아갑니다.
+기본값인 `offer` 모드에서는 먼저 채팅으로 답합니다. 복잡한 절차, 문제 진단 결과, 선택지 비교, 테스트 보고서 등은 한 페이지로 정리하자고 제안할 수 있으며, 제안은 대화당 한 번만 합니다. “한 페이지로 정리해 줘”라고 요청하면 바로 만들어 줍니다.
+
+모드를 바꾸려면 에이전트에게 말하거나 전역 규칙 파일(`~/.codex/AGENTS.md`, `~/.claude/CLAUDE.md` 등)에 한 줄을 추가하세요. `[archify explainer: on-demand]`는 제안을 끄고 요청할 때만 페이지를 만듭니다. `[archify explainer: proactive]`는 조건에 맞는 복잡한 답변을 자동으로 페이지로 만들고, `[archify explainer: always-on]`은 조건에 맞고 결론이 있는 답변마다 짧은 페이지를 붙입니다. 설정 줄을 지우면 `offer`로 돌아갑니다.
 
 라이브 예시: [처음 HTTPS 접속(영어)](https://archify.si/cases/explainer/tls-first-visit.html) · [P99 지연(중국어)](https://archify.si/cases/explainer/p99-tail-latency.html) · [저장소에서 읽은 Archify finalize(중국어)](https://archify.si/cases/explainer/finalize-delivery.html) · [첫 임대 체크리스트(중국어)](https://archify.si/cases/explainer/first-rental.html)
 
@@ -124,7 +126,7 @@ Use archify to add a guided story to this diagram and export it as a video.
 
 ## 빠른 시작
 
-**현재 개발 버전:** `v3.3.3-dev.1`. [변경 이력](CHANGELOG.md#unreleased)을 확인하세요.
+**현재 개발 버전:** `v3.3.6-dev.1`. [변경 이력](CHANGELOG.md#unreleased)을 확인하세요.
 
 ### 1. 설치
 
@@ -136,7 +138,7 @@ Use archify to add a guided story to this diagram and export it as a video.
 Install Archify for me by reading https://raw.githubusercontent.com/tt-a1i/archify/main/llms.txt
 ```
 
-확인 없이 설치할 수도 있습니다. `--agent`는 하나, 또는 전환 대상마다 반복합니다 (`cursor`, `codex`, `claude-code`, `opencode`, `github-copilot`). `--copy`는 심볼릭 링크 대신 파일을 복사합니다.
+확인 없이 설치할 수도 있습니다. `--agent`는 하나, 또는 전환 대상마다 반복합니다 (`cursor`, `codex`, `claude-code`, `opencode`, `github-copilot`, `devin`). `--copy`는 심볼릭 링크 대신 파일을 복사합니다.
 
 Cursor에만 설치:
 
@@ -147,7 +149,7 @@ npx -y skills@latest add https://archify.si --skill archify --skill archify-pr -
 또는 다섯 에이전트가 모두 필요한 경우에만:
 
 ```bash
-npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent cursor --agent codex --agent claude-code --agent opencode --agent github-copilot --global --copy --yes
+npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent cursor --agent codex --agent claude-code --agent opencode --agent github-copilot --agent devin --global --copy --yes
 ```
 
 기본 설치에는 `archify-pr` 컴패니언이 포함됩니다. 문서, 잠금 파일, 포맷팅 같은 작은 변경에는 조용히 있고, PR을 준비할 때 실질적인 diff가 있을 때만 다이어그램을 제안합니다. 에이전트 전역 규칙 파일에 `[archify pr: on-demand]`를 추가하면 제안을 끌 수 있습니다. `/archify`만 남기려면 `npx -y skills@latest remove archify-pr --agent cursor --global --yes`로 컴패니언을 제거하세요(프로젝트 전용 설치에서는 `--global`을 생략합니다). 이미 `/archify`만 설치되어 있다면 `npx -y skills@latest add https://archify.si --skill archify-pr --agent cursor --global --copy --yes`로 컴패니언을 추가하세요.
@@ -206,6 +208,11 @@ dsh plugin --profile web add @tt-a1i/archify-dsh@1.2.0
 | **Sequence** | API 호출, 캐시 대체, 인증, 비동기 추적 | 호출자, 수신자, 응답, 시간 |
 | **Data Flow** | 파이프라인, 계보, PII, 소비자 | 소스, 변환, 저장소, 경계 |
 | **Lifecycle** | 상태, 재시도, 대기, 종료 결과 | 상태, 이벤트, 재시도와 취소 경로 |
+| **ERD** | 데이터베이스 스키마: 테이블, 열, 키, 카디널리티 | 테이블, 타입이 포함된 모든 열, 기본/외래/고유 키, 관계 카디널리티 |
+| **Class** | 클래스, 인터페이스, 주요 멤버, 타입 관계 | 타입, 주요 멤버, 상속과 인터페이스 구현, 합성과 의존성 |
+| **Tree** | 단일 부모 계층 구조: 저장소, 모듈, 기능 분해 | 루트, 계층, 각 분기의 내용 |
+| **Timeline** | 사건 검토, 릴리스 기록처럼 일어난 시점과 순서 | 시간대가 포함된 시점, 이벤트, 출처별 레인, 시간이 관측값인지 예시인지 |
+| **Waterfall** | 한 번의 요청 또는 에이전트 실행에서 시간이 쓰인 곳 | 스팬, 시작 시각과 소요 시간, 중첩 관계, 소요 시간이 실측값인지 예시인지 |
 
 어떤 유형이 맞는지 모르겠다면 [인터랙티브 시나리오 가이드](https://tt-a1i.github.io/archify/guide.html)를 보거나 CLI에 물어보세요.
 

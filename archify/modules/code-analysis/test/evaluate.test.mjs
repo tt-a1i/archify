@@ -1,7 +1,9 @@
 // evaluate: coupling/cycle (Tarjan) and coupling/hub on hand-built graphs.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { evaluate } from '../evaluate/index.mjs';
+import { run as runHub } from '../evaluate/rules/coupling/hub.mjs';
 import { schemaErrors } from '../extract/shared/schema.mjs';
 
 function graphOf(edges, extra = {}) {
@@ -117,17 +119,121 @@ test('evidenceDigest: module findings cover every file of their modules', () => 
   assert.deepEqual(cycle.evidenceDigest.files, ['a/w.py', 'a/x.py', 'b/y.py']);
 });
 
+test('evidenceDigest: repeated findings preserve whole-file bytes, normalized spans, and missing text', () => {
+  const lf = 'a/lf.py', crlf = 'b/crlf.py', missing = 'a/missing.py', absent = 'b/absent.py';
+  const graph = graphOf([['a', 'b'], ['b', 'a']], {
+    fileModules: { [absent]: 'b', [crlf]: 'b', [missing]: 'a', [lf]: 'a' },
+  });
+  const facts = factsOf([{ from: lf, to: crlf }, { from: crlf, to: lf }]);
+  const lfFile = facts.files.find(file => file.path === lf);
+  const crlfFile = facts.files.find(file => file.path === crlf);
+  crlfFile.sourceText = 'first\r\nsecond\r\nthird\r\n';
+  facts.files.push({ path: missing, sourceText: null, role: 'source' });
+  facts.functions = [
+    [lf, 'lfFirst', 1, 2], [lf, 'lfLast', 2, 3],
+    [crlf, 'crlfFirst', 1, 2], [crlf, 'crlfLast', 3, 4],
+    [missing, 'missing', 1, 2],
+  ].map(([file, qualname, line, endLine]) => ({ file, qualname, line, endLine, complexity: 25, nesting: 0, deepestLine: line }));
+  const hash = text => createHash('sha256').update(text).digest('hex');
+  const digest = (entries, lines) => JSON.stringify({
+    files: entries.map(([file]) => file),
+    ...(lines ? { lines } : {}),
+    sha256: hash(JSON.stringify(entries.map(([file, content]) => [file, content === null ? null : hash(content)]))),
+  });
+
+  for (const lastLine of ['third', 'edited']) {
+    lfFile.sourceText = `first\nsecond\n${lastLine}`;
+    const { diagnostics } = evaluate(graph, {}, facts);
+    assert.equal(diagnostics.length, 7);
+    const expected = new Map([
+      ['lfFirst', digest([[lf, 'first\nsecond']], [1, 2])],
+      ['lfLast', digest([[lf, `second\n${lastLine}`]], [2, 3])],
+      ['crlfFirst', digest([[crlf, 'first\nsecond']], [1, 2])],
+      ['crlfLast', digest([[crlf, 'third\n']], [3, 4])],
+      ['missing', digest([[missing, null]], [1, 2])],
+      ['coupling/import-cycle', digest([[lf, lfFile.sourceText], [crlf, crlfFile.sourceText]])],
+      ['coupling/cycle', digest([[lf, lfFile.sourceText], [missing, null], [absent, null], [crlf, crlfFile.sourceText]])],
+    ]);
+    for (const finding of diagnostics) {
+      const name = finding.subject.function ?? finding.code;
+      assert.equal(JSON.stringify(finding.evidenceDigest), expected.get(name), name);
+      expected.delete(name);
+    }
+    assert.equal(expected.size, 0);
+  }
+});
+
 test('hub: fires only when both fan-in and fan-out meet the configured thresholds, echoed in evidence', () => {
   const edges = [];
   for (const d of ['d1', 'd2', 'd3', 'd4', 'd5']) edges.push([d, 'core']);
   for (const u of ['u1', 'u2', 'u3', 'u4', 'u5']) edges.push(['core', u]);
-  const out = evaluate(graphOf(edges));
+  const graph = graphOf(edges);
+  const out = evaluate(graph);
   const hub = out.diagnostics.find((d) => d.code === 'coupling/hub');
   assert.ok(hub, 'core is a hub at the default 5/5 threshold');
   assert.deepEqual(hub.evidence.threshold, { fanIn: 5, fanOut: 5 });
   assert.equal(hub.evidence.dependents.length, 5);
-  const stricter = evaluate(graphOf(edges), { rules: { coupling: { hub: { fanIn: 6, fanOut: 6 } } } });
-  assert.ok(!stricter.diagnostics.some((d) => d.code === 'coupling/hub'));
+  for (const field of ['fanIn', 'fanOut']) {
+    const stricter = evaluate(graph, { rules: { coupling: { hub: { [field]: 6 } } } });
+    assert.ok(!stricter.diagnostics.some(d => d.code === 'coupling/hub'), field);
+  }
+  const suppressed = evaluate(graph, { ignore: ['coupling/hub'] });
+  assert.deepEqual(suppressed.diagnostics, out.diagnostics.filter(d => d.code !== 'coupling/hub'));
+  assert.equal(suppressed.summary.suppressed, 1);
+});
+
+test('hub: a graph below the thresholds yields no findings without reading edges', () => {
+  const graph = graphOf([['a', 'b']]);
+  const config = {};
+  assert.deepEqual(runHub({ graph, config }), []);
+  Object.defineProperty(graph, 'edges', { get() { assert.fail('No hubs need edge evidence'); } });
+  assert.deepEqual(runHub({ graph, config }), []);
+});
+
+test('hub: ranks multiple hubs and sorts neighbors while retaining self and duplicate edges', () => {
+  const graph = graphOf([
+    ['zeta', 'omega'], ['outside', 'zeta'], ['zeta', 'zeta'], ['zeta', 'omega'],
+    ['middle', 'alpha'], ['alpha', 'omega'], ['alpha', 'alpha'], ['alpha', 'omega'],
+    ['omega', 'zeta'], ['omega', 'alpha'], ['omega', 'outside'],
+  ]);
+  graph.modules.reverse();
+  const config = { rules: { coupling: { hub: { fanIn: 3, fanOut: 3 } } } };
+  const findings = runHub({ graph, config });
+  assert.deepEqual(findings.map(({ subject, evidence }) => [subject.module, evidence.dependents, evidence.dependencies]), [
+    ['omega', ['alpha', 'alpha', 'zeta', 'zeta'], ['alpha', 'outside', 'zeta']],
+    ['alpha', ['alpha', 'middle', 'omega'], ['alpha', 'omega', 'omega']],
+    ['zeta', ['omega', 'outside', 'zeta'], ['omega', 'omega', 'zeta']],
+  ]);
+});
+
+test('hub: thresholds require nonnegative safe integers and accept explicit zero', () => {
+  const graph = graphOf([['a', 'b']]);
+  const configWith = hub => ({ rules: { coupling: { hub } } });
+  for (const field of ['fanIn', 'fanOut']) {
+    for (const value of ['0', -1, 1.5, Number.MAX_SAFE_INTEGER + 1, null]) {
+      assert.throws(() => evaluate(graph, configWith({ [field]: value })), error => {
+        const [diagnostic] = error.diagnostics;
+        assert.equal(diagnostic.code, 'config/threshold-invalid');
+        assert.equal(diagnostic.subject.option, `rules.coupling.hub.${field}`);
+        assert.deepEqual(diagnostic.evidence, { value });
+        return true;
+      });
+    }
+  }
+  const hubs = evaluate(graph, configWith({ fanIn: 0, fanOut: 0 })).diagnostics.filter(d => d.code === 'coupling/hub');
+  assert.equal(hubs.length, 2);
+  assert.deepEqual(hubs.map(hub => hub.evidence.threshold), [{ fanIn: 0, fanOut: 0 }, { fanIn: 0, fanOut: 0 }]);
+});
+
+test('persisted findings reject duplicate diagnostic IDs, including historical numeric IDs', () => {
+  const findings = evaluate(graphOf([['a', 'b'], ['b', 'a']]));
+  assert.equal(findings.diagnostics.length, 1);
+  for (const id of [findings.diagnostics[0].id, 'COUP-0001']) {
+    const first = { ...findings.diagnostics[0], id };
+    assert.deepEqual(schemaErrors('findings', { ...findings, diagnostics: [first] }), []);
+    const errors = schemaErrors('findings', { ...findings, diagnostics: [first, { ...first, message: 'Another diagnostic.' }] });
+    assert.deepEqual(errors.map(error => error.path), ['/diagnostics/1/id']);
+  }
 });
 
 test('evaluate: ignore list suppresses a rule and counts it', () => {

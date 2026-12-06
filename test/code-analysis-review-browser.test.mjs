@@ -7,8 +7,117 @@ import { test } from 'node:test';
 import { ChromeVisualBrowser, findChrome } from '../archify/bin/visual-check.mjs';
 import { startAnalysisView } from '../archify/modules/code-analysis/bin/serve.mjs';
 import { runCheck } from '../archify/modules/code-analysis/bin/check.mjs';
+import { withAnalysisOutput } from '../archify/modules/code-analysis/lib/output.mjs';
 
 const chrome = process.env.ARCHIFY_CHROME ? findChrome() : null;
+test('Code Analysis retries locked source reads and respects a closed reader', {
+  skip: chrome ? false : 'Set ARCHIFY_CHROME to run Code Analysis browser coverage.',
+}, async t => {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-source-browser-'));
+  t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+  const root = path.join(scratch, 'repo');
+  fs.mkdirSync(path.join(root, 'src'), { recursive: true });
+  const padding = '// ' + 'a'.repeat(1020) + '\n';
+  for (let i = 0; i < 9; i++) {
+    fs.writeFileSync(path.join(root, 'src', `file-${i}.ts`), `export const value = ${i};\n` + padding.repeat(1024));
+  }
+  const ir = path.join(scratch, 'input.json');
+  fs.writeFileSync(ir, JSON.stringify({
+    schema_version: 1, diagram_type: 'architecture', meta: { title: 'Captured source', output: 'architecture.html' },
+    components: [{ id: 'app', type: 'backend', label: 'App', pos: [40, 40], size: [170, 64] }], connections: [],
+  }));
+  const map = path.join(scratch, 'map.json');
+  fs.writeFileSync(map, JSON.stringify({ app: ['src'] }));
+  const out = path.join(scratch, 'view');
+  const view = await startAnalysisView([root, '--ir', ir, '--map', map, '--out', out, '--language', 'ts']);
+  t.after(() => new Promise(resolve => { view.server.close(resolve); view.server.closeAllConnections(); }));
+  const browser = new ChromeVisualBrowser(chrome);
+  t.after(async () => {
+    if (browser.child.exitCode === null && browser.child.signalCode === null) {
+      const exited = once(browser.child, 'exit', { signal: AbortSignal.timeout(5000) }).catch(() => {});
+      await Promise.race([browser.cdp.send('Browser.close').catch(() => {}), exited]);
+      await exited;
+    }
+    await browser.close();
+  });
+  const session = await browser.sessionPromise;
+  const send = (method, params) => browser.cdp.send(method, params, session);
+  const run = async expression => {
+    const response = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    assert.equal(response.exceptionDetails, undefined, response.exceptionDetails?.exception?.description);
+    return response.result?.value;
+  };
+  const waitFor = async (expression, timeout = 10000) => {
+    const deadline = Date.now() + timeout;
+    while (Date.now() < deadline) {
+      if (await run(`Boolean(${expression})`)) return;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.fail(`Timed out waiting for ${expression}`);
+  };
+  const loaded = browser.cdp.waitFor('Page.loadEventFired', session);
+  await send('Page.navigate', { url: view.url });
+  await loaded;
+  await run("document.getElementById('code-analysis-start').click()");
+  await waitFor('window.__archifyShowSource', 60000);
+  await run(`(() => {
+    const originalFetch = window.fetch;
+    window.sourceStatuses = [];
+    window.fetch = async (...args) => {
+      const response = await originalFetch(...args);
+      if (String(args[0]).startsWith('/source/')) {
+        window.sourceStatuses.push(response.status);
+        if (window.pauseBusyResponse && response.status === 409) {
+          await new Promise(resolve => { window.releaseBusyResponse = resolve; });
+        }
+      }
+      return response;
+    };
+  })()`);
+  const open = index => run(`window.__archifyShowSource('src/file-${index}.ts', 1)`);
+  const close = () => run("document.querySelector('#bauify-reader .reader-toggle').click()");
+  const closed = "document.getElementById('bauify-reader').classList.contains('fly-closed')";
+  const displayed = "document.querySelector('#bauify-code pre')?.textContent";
+
+  await withAnalysisOutput(out, async () => {
+    await open(0);
+    await waitFor('window.sourceStatuses.includes(409)');
+    assert.ok(await run("document.querySelector('#bauify-code .captured-source-status') !== null"));
+  });
+  await waitFor(`${displayed}?.includes('value = 0')`);
+  assert.equal((await run('window.sourceStatuses')).at(-1), 200);
+
+  await run(`(() => {
+    const read = window.__archifyReadCapturedSource;
+    window.__archifyReadCapturedSource = async (...args) => {
+      const snippet = await read(...args);
+      await new Promise(resolve => { window.releaseSource = resolve; });
+      return snippet;
+    };
+  })()`);
+  await open(1);
+  await waitFor('window.releaseSource');
+  await close();
+  assert.equal(await run(closed), true);
+  await run('window.releaseSource()');
+  await waitFor(`${displayed}?.includes('value = 1')`);
+  assert.equal(await run(closed), true, 'a completed read keeps the reader closed');
+  const statuses = await run('window.sourceStatuses');
+  await open(1);
+  assert.match(await run(displayed), /value = 1/);
+  assert.deepEqual(await run('window.sourceStatuses'), statuses, 'reopening the file uses the captured source already loaded');
+
+  await withAnalysisOutput(out, async () => {
+    await run('window.pauseBusyResponse = true');
+    await open(2);
+    await waitFor('window.releaseBusyResponse');
+    await close();
+    await run('window.releaseBusyResponse()');
+    await waitFor("document.querySelector('#bauify-code .captured-source-status')?.textContent.includes('Reopen')");
+    assert.deepEqual(await run('window.sourceStatuses'), [...statuses, 409], 'closing the reader stops the pending retry');
+  });
+});
+
 test('Java root build module survives an earlier-sorting source after re-analysis', {
   skip: chrome ? false : 'Set ARCHIFY_CHROME to run Code Analysis browser coverage.',
 }, async t => {

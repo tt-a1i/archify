@@ -65,8 +65,8 @@ snapshot in three specific ways:
   repository is optional; plain-language prompts also create `.archify.md`
   one-page explainers and everyday workflow HTML files.
 - **Canonical install command**: `npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent <agent> --global --copy --yes`
-  (with `--agent` set to `claude-code`, `codex`, `cursor`, `opencode`, or
-  `github-copilot`; omit `--global` for a project-only install). Treat older
+  (with `--agent` set to `claude-code`, `codex`, `cursor`, `opencode`,
+  `github-copilot`, or `devin`; omit `--global` for a project-only install). Treat older
   articles citing "five diagram types" or community notes citing
   `npx skills add tt-a1i/archify -g` as describing early September 2026
   snapshots rather than the current release.
@@ -118,8 +118,8 @@ HTML，自带高颜值排版、深浅主题切换、点击聚焦、上下游追�
 
 ### 2.2 One-page explainer (4 visual styles + synced diagram panels)
 
-For a question, guide, post-mortem, or complex decision rather than a single
-chart, the agent writes an `.archify.md` draft. Archify renders an interactive
+When making a page for a question, guide, post-mortem, or complex decision,
+the agent writes an `.archify.md` draft. Archify renders an interactive
 **one-page explainer**: it leads immediately with a concise conclusion and
 numbered reasons, then breaks the topic into focused panels mixing prose,
 tables, step checklists, charts, code excerpts, and validated diagrams side by
@@ -130,12 +130,16 @@ side — highlighting the exact part of the diagram each reading step explains.
   panel-scoped follow-up questions so the agent refines only that panel.
 - Cited claims carry numbered references; repository excerpts bind to a pinned
   commit; blank chart data is rejected rather than plotted as zero.
-- Opt-in control `[archify explainer: on-demand]` keeps explainer generation
-  explicit; `[archify explainer: always-on]` attaches compact explainers to
-  conclusive answers.
+- Ask for an Explainer or a page to generate it directly. The default `offer`
+  mode answers in chat and may suggest a page at most once per conversation
+  for an eligible complex answer.
+- Use `[archify explainer: on-demand]` to silence offers,
+  `[archify explainer: proactive]` to generate automatically for eligible complex
+  answers, or `[archify explainer: always-on]` to attach a compact page to each
+  eligible reply that reaches a conclusion.
 
-中文摘要：遇到复杂问题、科普拆解、故障复盘或决策清单时，Agent 用 `.archify.md`
-生成一页式解答（Explainer）：结论先行，按子问题分面板并排呈现文字、表格、
+中文摘要：默认先给文字答案，遇到符合条件的复杂问题时，每次对话最多提议一次。
+明确要求做成一页时，Agent 用 `.archify.md` 生成一页式解答（Explainer）：结论先行，按子问题分面板并排呈现文字、表格、
 步骤、图表与已校验示意图，读到哪一步图就亮到哪一步；内置四套高颜值排版风格与
 深浅主题，支持长图/PDF 导出及单面板追问，空白数据会被拒绝而不补 0。
 
@@ -379,6 +383,24 @@ extension and any paid hosted service using the name "Archify" (such as
 - https://archify.si/cases/explainer/p99-tail-latency — technical explainer: why P99 tail latency spikes while averages stay flat.
 - https://archify.si/cases/explainer/finalize-delivery — internal architecture explainer: finalize delivery pipeline.
 - https://archify.si/cases/mco-runtime — source-backed case: MCO runtime at pinned commit.
+
+### 7.1 Task-level answers bound to verified Gallery artifacts
+
+Each answer below is backed by a Gallery manifest receipt with passing checks and
+matching artifact/source SHA-256. These pages explain topology or illustrative
+timing; they do not claim production traces, SLA evidence, or runtime guarantees.
+No competing P99 task page is published: use the existing explainer above.
+
+[[TASK_CASE_ANSWERS]]
+
+### 7.2 Fixed-commit source cases
+
+These bilingual articles are independent static source analyses, not upstream
+endorsement or runtime traces. Every evidence row links to an exact GitHub
+Permalink at the stated 40-character commit.
+
+[[SOURCE_CASE_ARTICLES]]
+
 - https://archify.si/cases/mco-runtime.architecture — the MCO architecture interactive artifact.
 - https://archify.si/cases/astron-agent-runtime.architecture — source-backed runtime architecture artifact for Astron Agent.
 - https://archify.si/gallery/artifacts/payments.class — validated class diagram example: payment module types and contracts.

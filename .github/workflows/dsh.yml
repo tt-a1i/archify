@@ -11,6 +11,7 @@ on:
       - 'archify/renderers/shared/portable-path.mjs'
       - 'archify/renderers/shared/sidecar-path.mjs'
       - 'scripts/stage-clean-skill.mjs'
+      - 'scripts/package-archive.mjs'
       - 'scripts/third-party-notices-contract.mjs'
   push:
     branches: [main, dev]
@@ -23,6 +24,7 @@ on:
       - 'archify/renderers/shared/portable-path.mjs'
       - 'archify/renderers/shared/sidecar-path.mjs'
       - 'scripts/stage-clean-skill.mjs'
+      - 'scripts/package-archive.mjs'
       - 'scripts/third-party-notices-contract.mjs'
     tags:
       - 'archify-dsh-v*'

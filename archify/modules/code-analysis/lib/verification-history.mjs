@@ -103,9 +103,14 @@ export function retainVerificationBaselines(dir, previousDir, previous, current,
 
 export function verificationContexts(dir, previous, current, facts, history = readHistory(dir)) {
   if (!current) return null;
-  const files = [...facts.files, ...(current.externalEvidence || [])].map((file) => file.path);
-  const contexts = distinctCaptures(current, [...history, previous]).map((capture) => {
-    const review = reviewFindings(current.diagnostics, { previous: capture, analysis: current.analysis, files });
+  const captures = distinctCaptures(current, [...history, previous]);
+  if (!captures.length) return null;
+  const currentFacts = typeof facts === 'function' ? facts() : facts;
+  const files = [...currentFacts.files, ...(current.externalEvidence || [])].map((file) => file.path);
+  const contexts = captures.map((capture) => {
+    const review = reviewFindings(current.diagnostics, {
+      previous: capture, analysis: current.analysis, repository: current.repository, files,
+    });
     return verificationContext(capture, current, review);
   }).filter(Boolean);
   return contexts.length ? contexts : null;

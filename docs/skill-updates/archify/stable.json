@@ -2,17 +2,17 @@
   "schemaVersion": 1,
   "skillId": "archify",
   "channel": "stable",
-  "version": "3.3.2",
-  "publishedAt": "2026-11-25T15:56:14Z",
+  "version": "3.3.5",
+  "publishedAt": "2026-12-06T11:42:24Z",
   "source": {
     "repository": "https://github.com/tt-a1i/archify",
-    "ref": "v3.3.2",
-    "treeSha": "e91df37318f9adec8b39150a2738beb4cd22bad5"
+    "ref": "v3.3.5",
+    "treeSha": "daf4c4b8f234956f3fe267b5063780040e1e1c00"
   },
   "artifact": {
-    "sha256": "932d915f83fdbf44796cc6b20b085455a763491306e1b8dee92047e11dddc0ea"
+    "sha256": "9bd02384334090925b39bd08475b08853969c123bd8d120e85eefcc11c903277"
   },
-  "summary": "Includes archify-pr in default installs, adds offline in-page update notices with Agent prompts, speeds slow update checks, and polishes PR diagrams.",
-  "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.3.2",
+  "summary": "Fixes the macOS Chrome disk leak in visual-check, speeds up Architecture routing ~28%, adds Thai locale, and ships Light-DOM Explainer and layout updates.",
+  "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.3.5",
   "severity": "normal"
 }

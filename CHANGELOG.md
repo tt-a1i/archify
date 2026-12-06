@@ -4,15 +4,90 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 ## [Unreleased]
 
-> Development identity: `v3.3.3-dev.1`. Not a stable release.
+> Development identity: `v3.3.6-dev.1`. Not a stable release.
 
-### Added
+### Changed
 
-- **Verdict and layout from one run (#1420).** `validate <type> <input.json> --json --with-layout` returns the passing `--json` verdict with the `--layout-json` report under `layout`. The renderer that writes the checked artifact also records the report. This works for all ten native types. Failed validations return the ordinary failure receipt. Thanks to [@HengYangDS](https://github.com/HengYangDS).
+- **Devin agent-switcher target (#1634, #1635).** The homepage quick start, Start page switcher, `llms.txt` install brief, and README quick starts add `devin` (installed by the Skills CLI to `.devin/skills`); the homepage "Works with" row leads with Devin, and the nav CTA reads "Install".
+
+## [3.3.5] — 2026-12-06
 
 ### Fixed
 
-- Code Analysis output publication recovery (#1471, #1472).
+- **macOS Chrome `code_sign_clone` disk leak in `visual-check` and showcase scripts (#1577, #1578, #1625).** Request graceful Chrome shutdown via CDP `Browser.close` and wait for exit before falling back to signals, fixing the ~1.5 GB per-run `code_sign_clone` leak on macOS caused by premature `SIGKILL`. Hardened `PipeCdp` pipe-EOF handling and deduplicated `stopChromeProcess` across `visual-check`, `build-readme-showcase`, and `refresh-contributors`. Thanks to [@sx4im](https://github.com/sx4im).
+- **Explainer CSS `image-set()` and SVG reference validation (#1601, #1605).** Handle CSS `image-set()` and SVG resource references cleanly in static Explainer verification.
+
+### Performance
+
+- **Byte-identical Architecture routing and label-solver speedup (#1622).** Reduce render time by ~27–28% on dense unpinned Architecture graphs (including `dense-186` and large real-repository diagrams) with zero byte differences in rendered output.
+- **Explainer pinned-source file read reuse (#1592).** Avoid redundant disk reads when citing pinned source files in Explainer pages. Thanks to [@CaoYuhaoCarl](https://github.com/CaoYuhaoCarl).
+
+### Added
+
+- **Bundled Thai (`th`) Viewer locale catalog (#1513).** `meta.locale: "th"` selects a complete bundled Thai Viewer catalog without `meta.translations`. Thanks to [@thititongumpun](https://github.com/thititongumpun).
+- **In-repo deterministic corpus replay tool (#1626).** `scripts/replay-corpus.mjs` compares rendered HTML/SVG hashes, exit codes, diagnostics, quality metrics, and durations across Git revisions.
+
+### Changed
+
+- **Ten-family diagram layout, verified one-turn repair, and Code Analysis performance (#1588).** Planarize unpinned layouts and corridor routing across native diagram renderers while keeping shared Viewer and card styles unchanged, add verified machine-readable repair edits for deterministic one-turn convergence, and optimize Code Analysis and validation hot paths.
+- **Self-contained Light-DOM Explainer contract (#1593, #1595, #1596).** Keep single-file Explainer pages lightweight (`~146 KB` smaller inline reader per page) and strictly offline. Hand-modified pages that declare `<template shadowrootmode="open|closed">`, load external stylesheets, or reference external/file URLs in CSS (`url()`, `@import`, `image-set()`) or SVG resource links now fail static verification (`explainer/unsupported-shadow-dom`, `explainer/external-style`, `explainer/unresolved-reference`); embed fonts and images as `data:` URLs instead.
+- **Documentation, CLI help, and portable Skill references (#1533, #1544, #1564, #1565, #1600, #1615).** Add `--pr`/`--repository` usage lines and C/C++ help to `code-analysis`, fix link verification and website dev URL docs, and make Skill documentation paths portable across agents. Thanks to [@Jay1023CN](https://github.com/Jay1023CN) and [@Carlo1911](https://github.com/Carlo1911).
+- **Website, contributor wall, and source-verified cases (#1582–#1590, #1620–#1624, #1628–#1637).** Poll the update manifest from `https://archify.si` (24-hour TTL), launch ranked flip-card contributor wall, and publish task-answer and pinned-commit source cases.
+- **Internal modularization and CI balance (#1602, #1603, #1606, #1607, #1610–#1613, #1616, #1617).** Split large renderer, CLI, `visual-check`, and Viewer CSS files with zero behavior change, balance CI test shards, and verify candidate `archify.zip` artifacts in CI smoke jobs.
+
+### Diagram output changes since v3.3.4 (`scripts/replay-corpus.mjs --base v3.3.4`)
+
+Across 176 replayed JSON inputs (39 checked-in examples across all 11 types + 137 test fixtures; 21 identical rejections, 0 errors):
+
+- **SVG geometry changed in 14 of 155 rendered diagrams** (1 of 39 checked-in examples: `archify/examples/subscription-billing.erd.json`; and 13 of 116 rendered test fixtures across architecture, class, dataflow, ERD, lifecycle, and workflow — all from `#1588`). Every changed metric improved with zero regressions:
+  - `resolvedCrossovers`: `118 → 74` (`-44`)
+  - `routesOverSuggestedBends`: `53 → 45` (`-8`)
+  - `routesOverSuggestedStretch`: `17 → 12` (`-5`)
+  - `desktopReadabilityIssues`: `2 → 1` (`-1`)
+- **Diagnostics-only changes (SVG byte-identical) in 5 diagrams** (2 examples + 3 fixtures), surfacing stricter `#1588` checks (`workflow/group-caption-obscured`, `workflow/main-path-missing-edge`, `workflow/phase-overlap`, and specific `architecture/connection-label-overlap`).
+- **Remaining 136 rendered diagrams** kept byte-identical SVG geometry; HTML diffs come only from the Viewer version (`3.3.5`), Thai locale catalog, and Light-DOM Explainer runtime.
+
+### Release follow-up
+
+- `docs/skill-updates/archify/stable.json` remains on `v3.3.4` until the `v3.3.5` GitHub Release asset is published and verified.
+- `archify-dsh` synchronization is deferred to its own release cycle (published DSH bundle remains `1.2.0`).
+
+## [3.3.4] — 2026-12-01
+
+### Changed
+
+- **Explainer defaults to lightweight `offer` mode (#1549).** The agent answers in text first and may offer an offline, shareable Archify Explainer at most once per conversation for eligible complex, structured answers. Explicit requests generate the page directly. Use `[archify explainer: proactive]` to generate pages automatically for eligible complex answers and `[archify explainer: on-demand]` to silence offers. `[archify explainer: always-on]` remains opt-in.
+- **Contributor card replies on `dev` and `main` (#1547, #1548).** External PRs merged into either branch receive a thank-you card linking to the contributor's bilingual interactive card at `archify.si/c/<slug>` or to `archify.si/contributors` for newcomers. The workflow skips automatic owner PRs.
+
+### Release follow-up
+
+- `docs/skill-updates/archify/stable.json` remains on `v3.3.3` until the `v3.3.4` GitHub Release asset is published and verified.
+
+## [3.3.3] — 2026-11-30
+
+### Added
+
+- **Validation verdict and layout in one run (#1420, #1469).** `validate <type> <input.json> --json --with-layout` adds a `layout` report to the passing JSON verdict for all ten native diagram types. Failed validations keep the ordinary failure receipt. Thanks to [@HengYangDS](https://github.com/HengYangDS).
+- **Atlas import evidence and source availability (#1421).** Inspect directed imports between files and see whether their source is available.
+
+### Changed
+
+- **Website and search (#1497, #1498, #1503–#1505, #1515–#1518, #1528, #1529, #1536, #1538–#1540).** Refresh the site and localized READMEs, redesign contributor cards with shareable links, refine search metadata and comparison pages, and add English Infistar sponsor banners.
+
+### Fixed
+
+- **Workflow lane-title clearance (#1404, #1526).** Keep inward-facing ports clear of lane titles while preserving authored positions.
+- **Sequence WebM export (#1481, #1514).** Preserve participant pulses during export and refresh the gallery and showcase proof.
+- **Code Analysis output publication (#1471, #1472, #1506).** Recover interrupted output publication and preserve existing output lock paths on Windows.
+- **Code Analysis review and verification (#1483, #1484).** Keep pinned reviews conservative when offline evidence is incomplete and retain the prior baseline during safe task verification.
+- **Desktop re-analysis (#1452).** Restore the analysis context when refreshing a repository.
+- **Lifecycle legend (#1494).** Retain an explicitly visible final legend key.
+- **Skill test fixtures (#1485).** Isolate copied Skill fixtures from repository package metadata.
+
+### Release follow-up
+
+- `docs/skill-updates/archify/stable.json` intentionally remains on `v3.3.2` until the `v3.3.3` GitHub Release asset is published and verified.
+- `archify-dsh` remains on `1.2.0` until the next DSH bundle cycle.
 
 ## [3.3.2] — 2026-11-25
 

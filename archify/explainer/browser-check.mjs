@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { scanHtml } from './check.mjs';
+import { findExplainerMarkup, scanHtml } from './check.mjs';
 import { REMOVE_UPDATE_NOTICE_SCRIPT } from '../bin/update-notice.mjs';
 
 export const EXPLAINER_VIEWPORTS = Object.freeze([Object.freeze({width:1280,height:900}),Object.freeze({width:1440,height:900})]);
@@ -28,12 +28,74 @@ function measureNativePreviews() {
 /** Actual CSS/CTM geometry of the current native previews, including live resize. */
 export async function inspectNativePreviewLayout(browser) {return evaluate(browser,expression(measureNativePreviews));}
 
+function showcaseReadingContract() {
+  const payload = document.getElementById('archify-explainer-prepared');
+  const bundle = JSON.parse(payload?.textContent || 'null');
+  const showcase = (bundle?.quality || bundle?.document?.meta?.quality_profile) === 'showcase';
+  if (!showcase) return { showcase };
+  const visible = element => {
+    const style = getComputedStyle(element);
+    const { width, height } = element.getBoundingClientRect();
+    return style.display !== 'none' && style.visibility !== 'hidden' && Number(style.opacity) !== 0 && width > 0 && height > 0;
+  };
+  const blocks = [...document.querySelectorAll('[data-block-type]')].filter(visible);
+  const invalidPreviews = blocks.filter(block => {
+    if (block.dataset.blockType !== 'diagram') return false;
+    const previews = block.querySelectorAll('.diagram-preview > svg');
+    if (previews.length !== 1) return true;
+    for (let element = previews[0]; element && element !== block; element = element.parentElement) {
+      if (!visible(element)) return true;
+    }
+    return false;
+  }).map(block => block.id);
+  const invalidFootnotes = [...document.querySelectorAll('.typical-ref')].filter(link => {
+    const number = /^\[(\d+)\]$/u.exec(link.textContent.trim())?.[1];
+    const id = `explainer-typical-${number}`;
+    return !number || link.getAttribute('href') !== `#${id}` || !document.getElementById(id)?.matches('.typical-footnotes li');
+  }).map(link => link.closest('[data-block-type], .panel')?.id || 'document');
+  return { showcase, blocks: blocks.map(block => [block.id, block.dataset.blockType]), invalidPreviews, invalidFootnotes };
+}
+
 async function measurePublicHtml(nativeClipping=true) {
   const visible=e=>{const c=getComputedStyle(e),r=e.getBoundingClientRect();return c.display!=='none'&&c.visibility!=='hidden'&&Number(c.opacity)!==0&&r.width>0&&r.height>0;};
   const owner=e=>e.closest('[data-block-type],.panel')?.id || e.id || e.tagName.toLowerCase();
   const domPath=e=>{const parts=[];for(let p=e;p;p=p.parentElement){const tag=p.localName,peers=p.parentElement?Array.from(p.parentElement.children).filter(c=>c.localName===tag):[p];parts.unshift(`${tag}:nth-of-type(${peers.indexOf(p)+1})`);}return parts.join(' > ');};
   const identity=e=>({stableComponent:domPath(e),text:(e.textContent||'').trim().slice(0,160),label:e.getAttribute('aria-label')||e.getAttribute('title')||'',href:e.getAttribute('href')||null});
-  const ancestors=e=>{const result=[];for(let p=e.parentElement;p;p=p.parentElement)result.push(p);return result;};
+  const clipsOverflow = value => ['auto', 'scroll', 'hidden', 'clip'].includes(value);
+  const clipsWithoutScroll = value => value === 'hidden' || value === 'clip';
+  const canScroll = value => value === 'auto' || value === 'scroll';
+  const clamp = (value, min, max) => Math.max(min, Math.min(value, max));
+  const clipAncestors = element => {
+    let { left, right, top, bottom } = element.getBoundingClientRect();
+    const clips = [];
+    for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+      const { overflowX, overflowY, clipPath, clip, contain } = getComputedStyle(parent);
+      const clipX = clipsOverflow(overflowX), clipY = clipsOverflow(overflowY);
+      const paintContainment = /(?:paint|strict|content)/.test(contain);
+      const otherClip = clipPath !== 'none' || clip !== 'auto';
+      if (!clipX && !clipY && !paintContainment && !otherClip) continue;
+      const bounds = parent.getBoundingClientRect();
+      const cropX = left < bounds.left - 1 || right > bounds.right + 1;
+      const cropY = top < bounds.top - 1 || bottom > bounds.bottom + 1;
+      clips.push({
+        ...identity(parent), overflowX, overflowY,
+        scrollableX: canScroll(overflowX) && parent.scrollWidth > parent.clientWidth + 1,
+        scrollableY: canScroll(overflowY) && parent.scrollHeight > parent.clientHeight + 1,
+        nonScrollableClip: (cropX && clipsWithoutScroll(overflowX)) || (cropY && clipsWithoutScroll(overflowY))
+          || otherClip || (paintContainment && (cropX || cropY)),
+      });
+      // Outer ancestors can crop only the part that reaches them through this clip.
+      if (clipX || paintContainment) {
+        left = clamp(left, bounds.left, bounds.right);
+        right = clamp(right, bounds.left, bounds.right);
+      }
+      if (clipY || paintContainment) {
+        top = clamp(top, bounds.top, bounds.bottom);
+        bottom = clamp(bottom, bounds.top, bounds.bottom);
+      }
+    }
+    return clips;
+  };
   const regions=Array.from(document.querySelectorAll('body *')).filter(visible);
   // Chrome computes the actual containing-block/clip chain. Expanding only the
   // observer root exposes off-viewport boxes while retaining every local clip,
@@ -48,7 +110,7 @@ async function measurePublicHtml(nativeClipping=true) {
   }):new Map();
   const overflows=(nativeClipping?regions:[]).filter(e=>{const r=intersections.get(e).intersectionRect;return r.width>0&&r.height>0&&(r.left<-1||r.right>innerWidth+1);}).slice(0,20).map(e=>{const entry=intersections.get(e),r=entry.intersectionRect;return {...identity(e),component:owner(e),tag:e.tagName,left:r.left,right:r.right,bounds:{left:entry.boundingClientRect.left,right:entry.boundingClientRect.right}};});
   const localClipping=(nativeClipping?regions:[]).filter(e=>{const entry=intersections.get(e),r=entry.boundingClientRect,i=entry.intersectionRect;const style=getComputedStyle(e),ownCrop=(['hidden','clip'].includes(style.overflowX)&&e.scrollWidth>e.clientWidth+1)||(['hidden','clip'].includes(style.overflowY)&&e.scrollHeight>e.clientHeight+1);return (ownCrop||i.width<r.width-1||i.height<r.height-1)&&(Array.from(e.childNodes).some(n=>n.nodeType===3&&n.textContent.trim())||e.matches('a[href],button,input,select,textarea,[role=button],[role=link]'));}).map(e=>{
-    const clips=ancestors(e).filter(p=>{const s=getComputedStyle(p);return ['auto','scroll','hidden','clip'].includes(s.overflowX)||['auto','scroll','hidden','clip'].includes(s.overflowY)||s.clipPath!=='none'||s.clip!=='auto'||/(?:paint|strict|content)/.test(s.contain);}).map(p=>{const s=getComputedStyle(p),b=p.getBoundingClientRect(),t=e.getBoundingClientRect(),cropX=t.left<b.left-1||t.right>b.right+1,cropY=t.top<b.top-1||t.bottom>b.bottom+1;return {...identity(p),overflowX:s.overflowX,overflowY:s.overflowY,scrollableX:['auto','scroll'].includes(s.overflowX)&&p.scrollWidth>p.clientWidth+1,scrollableY:['auto','scroll'].includes(s.overflowY)&&p.scrollHeight>p.clientHeight+1,nonScrollableClip:(cropX&&['hidden','clip'].includes(s.overflowX))||(cropY&&['hidden','clip'].includes(s.overflowY))||s.clipPath!=='none'||s.clip!=='auto'||((cropX||cropY)&&/(?:paint|strict|content)/.test(s.contain))};});
+    const clips=clipAncestors(e);
     const entry=intersections.get(e),r=entry.boundingClientRect,i=entry.intersectionRect,scrollable=clips.some(c=>c.scrollableX||c.scrollableY),ownStyle=getComputedStyle(e),ownCrop=(['hidden','clip'].includes(ownStyle.overflowX)&&e.scrollWidth>e.clientWidth+1)||(['hidden','clip'].includes(ownStyle.overflowY)&&e.scrollHeight>e.clientHeight+1),nonScrollable=ownCrop||clips.some(c=>c.nonScrollableClip);
     return {...identity(e),component:owner(e),tag:e.tagName,access:scrollable?(nonScrollable?'mixed-scroll-and-clipping':'manual-scroll'):'clipped-no-manual-scroll',ownContentClipped:ownCrop,actionable:e.matches('a[href],button,input,select,textarea,[role=button],[role=link]'),keyboardReachability:'not-measured-by-clipping',bounds:{left:r.left,right:r.right,top:r.top,bottom:r.bottom},painted:{left:i.left,right:i.right,top:i.top,bottom:i.bottom,width:i.width,height:i.height},clipAncestors:clips};
   });
@@ -172,6 +234,22 @@ export async function inspectExplainerBrowser(browser,options) {
     if(focus.nodes.length||focus.edges.length)check('diagram-focus',native.available&&native.ready==='complete'&&native.hasViewer&&Boolean(native.active)&&focus.nodes.length===native.nodes?.length&&focus.nodes.every(id=>native.nodes?.includes(id))&&(!focus.edges.length||focus.edges.length===native.edges?.length)&&focus.edges.every(id=>native.edges?.includes(id)),'The canonical Viewer did not focus the step’s exact nodes and edges.',focus.component,{...focus,dialog:frame,native});
     await press(browser,'Escape');
   }
+  const contract = await evaluate(browser, expression(showcaseReadingContract));
+  if (contract.showcase) {
+    if (metrics.measurementMethod?.clippingMeasured) {
+      const blocks = new Map(contract.blocks);
+      const reported = new Set();
+      for (const crop of metrics.localClipping) {
+        if (!['callout', 'comparison', 'chart', 'diagram'].includes(blocks.get(crop.component)) || reported.has(crop.component)) continue;
+        if (crop.ownContentClipped || crop.clipAncestors.some(ancestor => ancestor.nonScrollableClip)) {
+          check('local-clipping', false, 'Reading content is cropped within this block.', crop.component, crop);
+          reported.add(crop.component);
+        }
+      }
+    }
+    for (const id of contract.invalidPreviews) check('diagram-preview', false, 'Expected one visible native diagram preview SVG.', id);
+    for (const id of contract.invalidFootnotes) check('footnote-target', false, 'The reference number disagrees with its note target.', id);
+  }
   const nativeText=await inspectNativePreviewLayout(browser);
   for(const entry of nativeText){check('diagram-fit',entry.fit!=='insufficient'&&entry.scrollWidth<=entry.clientWidth+1&&entry.outsidePreview.length===0,'The native preview cannot fit its complete graph at the required text size.',entry.component,entry);check('diagram-text',entry.minimum!==null&&entry.minimum>=10&&(options.width<1440||entry.ratio>=0.75),'Native diagram text is below its viewport reading floor (10px; 75% of body at 1440).',entry.component,entry);}
   metrics.nativeText=nativeText;
@@ -196,7 +274,8 @@ export function explainerObservationDiagnostics({artifact,allObservations}) {
   const diagnostics=[];
   let locations=new Map(),sourceInput;
   try {
-    const parsed=scanHtml(fs.readFileSync(artifact,'utf8'));
+    const raw=fs.readFileSync(artifact,'utf8');
+    const parsed=findExplainerMarkup(raw) ?? scanHtml(raw);
     locations=new Map(parsed.elements.filter(e=>e.attrs.id).map(e=>[e.attrs.id,e.line]));
     const payload=parsed.scripts.find(s=>s.attrs.id==='archify-explainer-prepared');
     if(payload) {const bundle=JSON.parse(payload.text);sourceInput=bundle.sourcePath;bundle.document.panels.forEach((panel,index)=>{locations.set(panel.id,bundle.sourceMap?.[`/panels/${index}`]?.line||locations.get(panel.id)||1);panel.blocks.forEach((block,j)=>locations.set(block.id,bundle.sourceMap?.[`/panels/${index}/blocks/${j}`]?.line||locations.get(block.id)||1));});}
@@ -208,4 +287,9 @@ export function explainerObservationDiagnostics({artifact,allObservations}) {
   }
   return diagnostics;
 }
-function repairExample(name) {return name==='horizontal-overflow'?'Use min-width:0 and bounded horizontal scrolling for tables or code.':name.startsWith('keyboard')?'Use a native button/link/input with visible focus and keyboard activation.':name==='no-javascript'||name==='print'?'Keep canonical content visible and hide interactive controls in no-JavaScript and print styles.':name==='diagram-text'?'Increase the diagram panel span until projected node text reaches 75% of body text.':name==='readability'?'Give the diagram panel more columns (or pair it with @steps), split wide workflows with phase rows, or omit redundant linear edge labels so rendered text stays at or above 10px.':name==='diagram-fit'?'Use a wider panel span, split wide flows into phase lanes, or simplify parallel branches so the complete diagram fits at readable text size.':'Repair the reported component and re-render the source.';}
+function repairExample(name) {
+  if (name === 'local-clipping') return 'Remove the fixed size or hidden overflow that crops this block. For wide tables, use a keyboard-accessible horizontal scroller.';
+  if (name === 'diagram-preview') return 'Re-render the native diagram and keep one visible SVG as a direct child of the diagram preview.';
+  if (name === 'footnote-target') return 'Re-render the authored typical-value link so its [n] label points to the matching note in the footnote list.';
+  return name==='horizontal-overflow'?'Use min-width:0 and bounded horizontal scrolling for tables or code.':name.startsWith('keyboard')?'Use a native button/link/input with visible focus and keyboard activation.':name==='no-javascript'||name==='print'?'Keep canonical content visible and hide interactive controls in no-JavaScript and print styles.':name==='diagram-text'?'Increase the diagram panel span until projected node text reaches 75% of body text.':name==='readability'?'Give the diagram panel more columns (or pair it with @steps), split wide workflows with phase rows, or omit redundant linear edge labels so rendered text stays at or above 10px.':name==='diagram-fit'?'Use a wider panel span, split wide flows into phase lanes, or simplify parallel branches so the complete diagram fits at readable text size.':'Repair the reported component and re-render the source.';
+}

@@ -108,7 +108,66 @@ test('a data chart reads its CSV next to the draft, freezes it, and names a miss
   assert.ok(ok.receipt.diagnostics.length === 0);
   const missing = run(page('@chart type=bar data=latency.csv x=day y=p95'));
   assert.notEqual(missing.status, 0);
-  assert.ok(missing.receipt.diagnostics.some(d => /no column "p95"/.test(d.message)));
+  const missingColumn = missing.receipt.diagnostics.find(d => /no column "p95"/.test(d.message));
+  const example = '@chart type=bar data=latency.csv x=day y=p50,p99';
+  assert.equal(missingColumn?.evidence.example, example);
+  assert.deepEqual(missingColumn.supportedFixes, [example]);
+
+  fs.writeFileSync(path.join(dir, 'latency.csv'), 'day,p50,p99\nMon,78,"1,25"\n');
+  const ambiguous = run(page('@chart type=bar data=latency.csv x=day y=p50,p99'));
+  assert.equal(ambiguous.status, 1);
+  assert.equal(ambiguous.html, ok.html);
+  const issue = ambiguous.receipt.diagnostics.find(d => d.code === 'explainer/chart-data');
+  assert.equal(issue?.subject.component, 'chart');
+  assert.match(issue.message, /^Column "p99" in data row 1 needs a single numeric value/);
+  assert.equal(issue.evidence.example, example);
+  assert.deepEqual(issue.supportedFixes, ['Confirm the recorded number in the source and write it as a decimal scalar.']);
+});
+
+test('showcase data charts require scalar values and unambiguous number grouping', async () => {
+  const { chartFromData, compileExplainerChart } = await import('../archify/explainer/charts.mjs');
+  const bar = { kind: 'bar', x: 'day', y: ['value'] };
+  for (const [file, data, legacy] of [
+    ['values.json', '[{"day":"Mon","value":[1,2]}]', /\[12\]/],
+    ['values.json', '[{"day":"Mon","value":{"a":1}}]', /non-numeric/],
+    ['values.json', '[{"day":"Mon","value":true}]', /non-numeric/],
+    ['values.csv', 'day,value\nMon,"1,25"\n', /\[125\]/],
+    ['values.csv', 'day,value\nMon,"12,34,567"\n', /\[1234567\]/],
+  ]) {
+    const bytes = Buffer.from(data);
+    const standard = chartFromData(bytes, file, bar, { quality: 'standard' });
+    assert.match(standard.text ?? standard.error, legacy, data);
+    assert.deepEqual(chartFromData(bytes, file, bar, { quality: 'showcase' }), {
+      error: 'Column "value" in data row 1 needs a single numeric value with unambiguous decimal and grouping separators.',
+      fix: 'Confirm the recorded number in the source and write it as a decimal scalar.',
+    });
+  }
+
+  const csv = Buffer.from('day,value\nMon,"1,234"\nMon," +2,345.67e-1 "\n');
+  const grouped = chartFromData(csv, 'values.csv', bar, { quality: 'showcase' });
+  assert.deepEqual(grouped, chartFromData(csv, 'values.csv', bar, { quality: 'standard' }));
+  assert.equal(grouped.text, 'xychart-beta\n  x-axis ["Mon", "Mon"]\n  bar "value" [1234, 234.567]');
+  assert.match(compileExplainerChart(grouped.text).svg, /class="pele pele-xychart"/);
+  const infinite = Buffer.from('[{"day":"Mon","value":1e309}]');
+  assert.match(chartFromData(infinite, 'values.json', bar, { quality: 'showcase' }).error, /non-numeric value/);
+});
+
+test('showcase pies reject duplicate display labels and retain distinct slices', async () => {
+  const { chartFromData, compileExplainerChart } = await import('../archify/explainer/charts.mjs');
+  const options = { kind: 'pie', x: 'category', y: ['value'] };
+  const pie = (data, quality) => chartFromData(Buffer.from(data), 'pie.csv', options, { quality });
+  const duplicate = 'category,value\nPaid users,60\nOther,10\n Paid  users ,30\n';
+  assert.match(compileExplainerChart(pie(duplicate, 'standard').text).svg, /Paid users · 60 \(86%\)/);
+  assert.deepEqual(pie(duplicate, 'showcase'), {
+    error: 'Data rows 1 and 3 have the same pie label after display normalization.',
+    fix: 'Confirm the intended categories, then distinguish their labels or supply one verified total for that category.',
+  });
+  const distinct = 'category,value\nPaid users,90\nOther,10\n';
+  const chart = pie(distinct, 'showcase');
+  assert.deepEqual(chart, pie(distinct, 'standard'));
+  const { svg } = compileExplainerChart(chart.text);
+  assert.match(svg, /Paid users · 90 \(90%\)/);
+  assert.match(svg, /Other · 10 \(10%\)/);
 });
 
 test('a blank data cell is missing data, never drawn as zero', async () => {
@@ -117,6 +176,7 @@ test('a blank data cell is missing data, never drawn as zero', async () => {
     const result = chartFromData(Buffer.from(bytes), file, { kind: 'bar', x: 'day', y: ['p99'] });
     assert.equal(result.text, undefined, file);
     assert.match(result.error, /empty in data row 2/, file);
+    assert.deepEqual(chartFromData(Buffer.from(bytes), file, { kind: 'bar', x: 'day', y: ['p99'] }, { quality: 'showcase' }), result);
   }
   assert.match(chartFromData(Buffer.from('k,v\nA,60\nB,40\n'), 'a.csv', { kind: 'pie', x: 'k', y: ['v'] }).text, /"A" : 60\n {2}"B" : 40/);
 });

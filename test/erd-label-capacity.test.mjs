@@ -194,7 +194,10 @@ test('ERD capacity diagnostics give an executable full width without deleting te
   assert.equal(result.status, 1);
   const diagnostic = JSON.parse(result.stdout).diagnostics.find(entry => entry.code === 'erd/attribute-text-capacity');
   assert.ok(diagnostic, result.stdout);
-  assert.deepEqual(diagnostic.subject, { diagramType: 'erd', entityId: 'parent', attributeIndex: 0, attributeName: 'external_reference_code' });
+  assert.deepEqual(diagnostic.subject, {
+    diagramType: 'erd', entityId: 'parent', attributeIndex: 0, attributeName: 'external_reference_code',
+    path: '/entities/0/attributes/0',
+  });
   assert.ok(diagnostic.evidence.requiredEntityWidth > 240);
   assert.equal(diagnostic.evidence.keyColumnWidth, 50);
   assert.equal(diagnostic.evidence.paddingWidth, 24);
@@ -203,8 +206,7 @@ test('ERD capacity diagnostics give an executable full width without deleting te
   assert.equal(diagnostic.evidence.requiredEntityWidth, 310, 'name + type + text gap + key badges + both paddings');
   assert.ok(Math.abs(diagnostic.evidence.requiredTextWidth - 235.4) < 0.0001);
   assert.equal(diagnostic.evidence.availableTextWidth, 166);
-  assert.match(diagnostic.supportedFixes[0], /For this attribute row's text capacity/);
-  assert.match(diagnostic.supportedFixes[0], /entities\[0\]\.width/);
+  assert.ok(diagnostic.supportedFixes.some(fix => /For this attribute row's text capacity/.test(fix) && /entities\[0\]\.width/.test(fix)));
   assert.doesNotMatch(diagnostic.message + diagnostic.supportedFixes.join(' '), /drop|shorten/);
   document.entities[0].width = diagnostic.evidence.requiredEntityWidth - 1;
   const tooNarrow = invoke(t, document, 'validate');
@@ -269,8 +271,8 @@ test('ERD capacity uses inherited widths, the entity index and no type gap when 
   assert.equal(diagnostic.evidence.entityWidth, 180);
   assert.equal(diagnostic.evidence.keyColumnWidth, 30);
   assert.equal(diagnostic.evidence.requiredEntityWidth, 371);
-  assert.match(diagnostic.supportedFixes[0], /entities\[1\]\.width/);
-  assert.match(diagnostic.supportedFixes[1], /Remove layout\.entityW/);
+  assert.ok(diagnostic.supportedFixes.some(fix => /entities\[1\]\.width/.test(fix)));
+  assert.ok(diagnostic.supportedFixes.some(fix => /Remove layout\.entityW/.test(fix)));
   document.entities[1].width = diagnostic.evidence.requiredEntityWidth;
   const repaired = invoke(t, document);
   assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
@@ -302,5 +304,6 @@ test('ERD automatic grid widens a table for a complete row and moves the next co
   assert.equal(pinned.status, 1, pinned.stdout);
   const diagnostic = JSON.parse(pinned.stdout).diagnostics.find(entry => entry.code === 'erd/attribute-text-capacity');
   assert.equal(diagnostic.evidence.entityWidth, 240);
-  assert.equal(diagnostic.supportedFixes.length, 1);
+  assert.equal(diagnostic.evidence.verifiedRepair?.kind, 'optional-entity-width');
+  assert.equal(diagnostic.supportedFixes.filter(fix => !fix.startsWith('If the authored')).length, 1);
 });
