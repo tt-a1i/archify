@@ -88,7 +88,7 @@ function excerpt(spec,anchor,facts,repoRoot){
   const revision=facts.repository?.revision,root=repoRoot;
   if(!source||!root||!/^[a-f0-9]{40}$/i.test(revision||''))throw Error('Code requires a verified node source and an explicit --repo-root.');
   if(!source.path||path.isAbsolute(source.path)||source.path.split(/[\\/]/).includes('..')||/[\0\r\n:]/.test(source.path))throw Error('Invalid repository source path.');
-  const content=execFileSync('git',['show','--no-textconv',`${revision}:${source.path}`],{cwd:root,encoding:'utf8',maxBuffer:2*1024*1024,windowsHide:true});
+  const content=execFileSync('git',['--no-replace-objects','-c','core.fsmonitor=false','-c','core.hooksPath=','-C',root,'show','--no-textconv',`${revision}:${source.path}`],{encoding:'utf8',maxBuffer:2*1024*1024,windowsHide:true,env:{...process.env,GIT_NO_LAZY_FETCH:'1',GIT_ALLOW_PROTOCOL:'',GIT_TERMINAL_PROMPT:'0',NoDefaultCurrentDirectoryInExePath:'1'}});
   if(content.includes('\0'))throw Error('Code excerpts require text files.');
   const lines=content.split(/\r?\n/),first=source.line||1,last=source.endLine||lines.length;
   const from=spec.fromLine??first,to=spec.toLine??Math.min(last,from+13);
