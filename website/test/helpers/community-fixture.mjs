@@ -32,9 +32,13 @@ export function createCommunityFixture() {
   for (const relative of tracked) copy(relative);
   for (const relative of [
     'website/src/data/task-cases.mjs',
+    'website/src/data/source-cases.mjs',
     'website/src/components/TaskCaseArticle.astro',
+    'website/src/components/SourceCaseArticle.astro',
     'website/src/pages/cases/[slug].astro',
     'website/src/pages/zh/cases/[slug].astro',
+    'docs/cases/cobra-genman.architecture.html',
+    'docs/cases/cobra-genman.architecture.json',
   ]) copy(relative);
   fs.symlinkSync(path.join(websiteRoot, 'node_modules'), path.join(root, 'website/node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
   const publicRoot = path.join(root, 'website/.public');
