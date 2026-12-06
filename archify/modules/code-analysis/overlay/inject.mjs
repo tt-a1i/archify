@@ -121,7 +121,7 @@ export function alignDiagram({ ir, graph, map = null, facts = null, findings = [
   return { components, edges, undeclaredEdges, unmapped, listed, mapped, ambiguousModules };
 }
 
-export function buildOverlay({ ir, graph, html, map, facts = null, findings = [], findingsDocument = null, sourceRoot = null, run = {} }) {
+export function buildOverlay({ ir, graph, html, map, facts = null, findings = [], findingsDocument = null, sourceRoot = null, run = {}, writeSnippet = null }) {
   const pr = run.pullRequest;
   const tr = createTranslator(messagesFor(run.locale));
   if (!ir) html = standaloneShell({ locale: run.locale, title: pr ? pr.repository + ' · ' + (pr.local ? tr('Pinned local review') : pr.simulation ? tr('PR analysis · local simulation') : '#' + pr.number) : path.basename(sourceRoot || graph.repository.root || 'Repository') });
@@ -150,7 +150,7 @@ export function buildOverlay({ ir, graph, html, map, facts = null, findings = []
     verification: run.verification || null,
     tasks: facts && findingsDocument ? buildTaskPayloads({ findings: findingsDocument, facts, review: run.review }) : {},
     overview: buildOverview({ findings: listed, graph, facts, unmapped: ir ? unmapped : [], ambiguousModules, run, diagram: Boolean(ir) }),
-    snippets: sourceRoot ? collectSnippets(findings, sourceRoot, components.concat(unmapped.filter((m) => listed.some((f) => (f.moduleIds || []).includes(m.id))), { fileList: [...(run.pullRequest?.changedFiles || []).map(file => ({ path: file.path })), ...(run.pullRequest?.impact?.records || []).flatMap(record => record.locations.map(item => ({ path: item.file }))), ...(pr?.componentDrift?.edges || []).flatMap(edge => [...edge.base, ...edge.head])] }), facts, findingsDocument?.externalEvidence, run.pullRequest) : {},
+    snippets: sourceRoot ? collectSnippets(findings, sourceRoot, components.concat(unmapped.filter((m) => listed.some((f) => (f.moduleIds || []).includes(m.id))), { fileList: [...(run.pullRequest?.changedFiles || []).map(file => ({ path: file.path })), ...(run.pullRequest?.impact?.records || []).flatMap(record => record.locations.map(item => ({ path: item.file }))), ...(pr?.componentDrift?.edges || []).flatMap(edge => [...edge.base, ...edge.head])] }), facts, findingsDocument?.externalEvidence, run.pullRequest, writeSnippet) : {},
   };
 
   payload.architectureBrief = architectureHandoff({ overview: payload.overview, repository: graph.repository, locale: run.locale || ir?.meta?.locale, diagram: Boolean(ir) });
@@ -391,7 +391,25 @@ function aggregate(edges, side, owner, owners) {
 // partial-init proof), captured by the extractor, so the
 // page can show the cited line with the whole file around it to scroll
 // through. Include listed component files as well as cited evidence files.
-function collectSnippets(findings, sourceRoot, components, facts, externalEvidence = [], pullRequest = null) {
+const INLINE_SOURCE_LIMIT = 8 * 1024 * 1024;
+// JSON.stringify uses two-character escapes for the first group and six for
+// other controls and lone surrogates. scriptSafeJson also escapes <, LS and PS.
+const INLINE_LINE_ESCAPES = /(["\\\b\t\n\f\r])|[\x00-\x1f<\u2028\u2029\uD800-\uDFFF]/gu;
+
+function remainingSnippetBudget(file, snippet, budget) {
+  // Count source lines without creating an escaped copy of the source text.
+  for (const [index, line] of snippet.lines.entries()) {
+    budget -= line.length + 2 + (index === 0 ? 0 : 1); // quotes and array separators
+    if (budget < 0) return budget;
+    for (const [, shortEscape] of line.matchAll(INLINE_LINE_ESCAPES)) {
+      budget -= shortEscape ? 1 : 5;
+      if (budget < 0) return budget;
+    }
+  }
+  return budget - scriptSafeJson(file).length - 1 - scriptSafeJson({ ...snippet, lines: [] }).length;
+}
+
+function collectSnippets(findings, sourceRoot, components, facts, externalEvidence = [], pullRequest = null, writeSnippet = null) {
   const captured = new Map([...(pullRequest?.headSources || []), ...externalEvidence, ...(facts?.files || [])].filter(f => typeof f.sourceText === 'string').map(f => [f.path, f.sourceText]));
   const wanted = new Set(components.flatMap((c) => (c.fileList || []).map((f) => f.path)));
   for (const f of findings) {
@@ -403,7 +421,15 @@ function collectSnippets(findings, sourceRoot, components, facts, externalEviden
     if (f.subject && f.subject.file) wanted.add(f.subject.file);
     for (const location of f.external?.locations || []) if (location.file) wanted.add(location.file);
   }
+  const selected = new Map([...wanted].filter(file => captured.has(file)).map(file => [file, captured.get(file)]));
+  const previousPaths = new Map((pullRequest?.changedFiles || [])
+    .filter(file => file.status === 'renamed' && file.previousPath)
+    .map(file => [file.path, file.previousPath]));
+  const changes = sourceChanges(pullRequest?.sourceGitRoot || sourceRoot, facts?.repository, selected, previousPaths);
   const out = Object.create(null);
+  const deferSnippet = snippet => ({ total: snippet.total, sourceId: writeSnippet(snippet) });
+  let budget = INLINE_SOURCE_LIMIT - 2; // outer object braces
+  let hasInlineSnippet = false;
   for (const file of [...wanted].sort()) {
     let text = captured.get(file);
     // New working-tree facts must never fall back to mutable source files.
@@ -419,14 +445,18 @@ function collectSnippets(findings, sourceRoot, components, facts, externalEviden
     }
     const lines = text.split(/\r?\n/);
     if (lines.length && lines[lines.length - 1] === '') lines.pop();
-    out[file] = { total: lines.length, lines };
+    const snippet = { total: lines.length, lines, ...(changes.has(file) ? { changes: changes.get(file) } : {}) };
+    if (writeSnippet && budget >= 0) {
+      if (hasInlineSnippet) budget--; // object member separator
+      budget = remainingSnippetBudget(file, snippet, budget);
+      // Once the view outgrows the inline budget, publish every snippet as a sidecar.
+      if (budget < 0) {
+        for (const [name, inline] of Object.entries(out)) out[name] = deferSnippet(inline);
+      }
+      hasInlineSnippet = true;
+    }
+    out[file] = budget < 0 ? deferSnippet(snippet) : snippet;
   }
-  const previousPaths = new Map((pullRequest?.changedFiles || [])
-    .filter(file => file.status === 'renamed' && file.previousPath)
-    .map(file => [file.path, file.previousPath]));
-  const changes = sourceChanges(pullRequest?.sourceGitRoot || sourceRoot, facts?.repository,
-    new Map([...wanted].filter(file => captured.has(file)).map(file => [file, captured.get(file)])), previousPaths);
-  for (const [file, change] of changes) if (out[file]) out[file].changes = change;
   return out;
 }
 
