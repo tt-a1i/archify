@@ -138,7 +138,9 @@ test('real Chrome: task answers stay static, responsive, anchored, and language-
   assert.ok(chrome, 'The requested task-case gate requires usable Chrome.');
   const root = path.resolve(process.env.ARCHIFY_SITE_ROOT || output);
   const mount = process.env.ARCHIFY_SITE_BASE ?? (cloudflare ? '' : '/archify');
-  const evidenceDir = path.join(website, '.browser-evidence', cloudflare ? 'cloudflare' : 'github');
+  const extensionless = !mount;
+  const targetName = extensionless ? 'cloudflare' : 'github';
+  const evidenceDir = path.join(website, '.browser-evidence', targetName);
   fs.mkdirSync(evidenceDir, { recursive: true });
   const server = http.createServer((request, response) => {
     const url = new URL(request.url, 'http://127.0.0.1');
@@ -162,7 +164,7 @@ test('real Chrome: task answers stay static, responsive, anchored, and language-
     assert.ok(!result.exceptionDetails, JSON.stringify(result.exceptionDetails));
     return result.result.value;
   };
-  const urlFor = lang => `http://127.0.0.1:${server.address().port}${mount}/${lang === 'zh' ? 'zh/' : ''}cases/cache-miss-flow${cloudflare ? '' : '.html'}`;
+  const urlFor = lang => `http://127.0.0.1:${server.address().port}${mount}/${lang === 'zh' ? 'zh/' : ''}cases/cache-miss-flow${extensionless ? '' : '.html'}`;
   const navigate = async url => {
     const loaded = browser.cdp.waitFor('Page.loadEventFired', session);
     loaded.catch(() => {});
@@ -209,5 +211,5 @@ test('real Chrome: task answers stay static, responsive, anchored, and language-
     fs.writeFileSync(path.join(evidenceDir, `task-case-${other}-${width}.png`), Buffer.from(screenshot.data, 'base64'));
     receipts.push({ width, from: lang, toc, switchedTo: other, result: 'passed' });
   }
-  fs.writeFileSync(path.join(evidenceDir, 'task-case-manifest.json'), JSON.stringify({ target: cloudflare ? 'cloudflare' : 'github', receipts }, null, 2));
+  fs.writeFileSync(path.join(evidenceDir, 'task-case-manifest.json'), JSON.stringify({ target: targetName, receipts }, null, 2));
 });
