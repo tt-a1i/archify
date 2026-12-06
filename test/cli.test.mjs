@@ -751,7 +751,7 @@ test('cli: deliver XML guard parses markup instead of scanning attribute-like te
   );
 });
 
-test('cli: preview runs from an installed skill without node_modules and exits cleanly', { timeout: 30000 }, async () => {
+test('cli: preview runs from an installed skill without node_modules and exits cleanly', { timeout: 30000 }, async (t) => {
   const installedRoot = path.join(tmp, 'installed-preview-skill');
   copyInstalledSkill(installedRoot);
   const installedCli = path.join(installedRoot, 'bin/archify.mjs');
@@ -766,6 +766,11 @@ test('cli: preview runs from an installed skill without node_modules and exits c
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe', ...(process.platform === 'win32' ? ['ipc'] : [])],
   });
+  const closed = new Promise((resolve) => child.once('close', (code, signal) => resolve({ code, signal })));
+  const forceStop = () => {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+  };
+  t.signal.addEventListener('abort', forceStop, { once: true });
   let stdout = '';
   let stderr = '';
   child.stdout.setEncoding('utf8');
@@ -773,31 +778,37 @@ test('cli: preview runs from an installed skill without node_modules and exits c
   child.stdout.on('data', (chunk) => { stdout += chunk; });
   child.stderr.on('data', (chunk) => { stderr += chunk; });
 
-  let previewUrl;
-  const started = Date.now();
-  while (!previewUrl && Date.now() - started < 8000) {
-    previewUrl = stdout.match(/preview (http:\/\/127\.0\.0\.1:\d+\/)/)?.[1];
-    if (!previewUrl) await new Promise((resolve) => setTimeout(resolve, 40));
-  }
-  assert.ok(previewUrl, `preview URL missing; stdout=${stdout}; stderr=${stderr}`);
+  try {
+    let previewUrl;
+    const started = Date.now();
+    while (!previewUrl && Date.now() - started < 8000) {
+      previewUrl = stdout.match(/preview (http:\/\/127\.0\.0\.1:\d+\/)/)?.[1];
+      if (!previewUrl) await new Promise((resolve) => setTimeout(resolve, 40));
+    }
+    assert.ok(previewUrl, `preview URL missing; stdout=${stdout}; stderr=${stderr}`);
 
-  let state;
-  while (Date.now() - started < 15000) {
-    state = await fetch(new URL('/state', previewUrl)).then((response) => response.json());
-    if (state.status === 'verified') break;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  assert.equal(state?.status, 'verified', `preview did not verify; stdout=${stdout}; stderr=${stderr}`);
-  assert.equal(state.revision, 1);
-  assert.equal(fs.existsSync(output), true);
+    let state;
+    while (Date.now() - started < 15000) {
+      state = await fetch(new URL('/state', previewUrl)).then((response) => response.json());
+      if (state.status === 'verified') break;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.equal(state?.status, 'verified', `preview did not verify; stdout=${stdout}; stderr=${stderr}`);
+    assert.equal(state.revision, 1);
+    assert.equal(fs.existsSync(output), true);
 
-  if (process.platform === 'win32') child.send('stop');
-  else child.kill('SIGTERM');
-  const exit = await new Promise((resolve) => child.once('close', (code, signal) => resolve({ code, signal })));
-  assert.deepEqual(exit, { code: 0, signal: null });
-  assert.match(stdout, /stopping preview/);
-  await assert.rejects(fetch(previewUrl));
-  assert.deepEqual(fs.readdirSync(path.dirname(output)).filter((name) => name.startsWith('.archify-preview-')), []);
+    if (process.platform === 'win32') child.send('stop');
+    else child.kill('SIGTERM');
+    const exit = await closed;
+    assert.deepEqual(exit, { code: 0, signal: null });
+    assert.match(stdout, /stopping preview/);
+    await assert.rejects(fetch(previewUrl));
+    assert.deepEqual(fs.readdirSync(path.dirname(output)).filter((name) => name.startsWith('.archify-preview-')), []);
+  } finally {
+    t.signal.removeEventListener('abort', forceStop);
+    forceStop();
+    await closed;
+  }
 });
 
 test('cli: deliver preserves the previous artifact when the final check fails', () => {

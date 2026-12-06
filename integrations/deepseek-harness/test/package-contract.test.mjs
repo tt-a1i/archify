@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -94,6 +96,48 @@ test('distribution acceptance reserves stdout for its machine-readable JSON rece
   assert.match(source, /stdio:\s*\['ignore',\s*2,\s*2\]/);
   assert.doesNotMatch(source, /stdio:\s*['"]inherit['"]/);
   assert.equal([...source.matchAll(/process\.stdout\.write/g)].length, 2);
+});
+
+test('invalid archive arguments fail with a JSON receipt before setting up DSH', (t) => {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-dsh-archive-'));
+  t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+  const missing = path.join(scratch, 'missing.zip');
+  const env = {
+    ...process.env,
+    ARCHIFY_PACKAGE_ARCHIVE: path.join(repoRoot, 'archify.zip'),
+    // Prevent setup if a regression sends an invalid invocation past archive validation.
+    TMPDIR: missing,
+    TEMP: missing,
+    TMP: missing,
+  };
+  const script = path.join(integrationRoot, 'scripts', 'distribution-acceptance.mjs');
+  for (const [args, expected] of [
+    [[], `Package archive does not exist: ${missing}`],
+    [['--archive'], /--archive.*argument missing/],
+    [['--archive', '   '], '--archive requires exactly one non-empty ZIP path'],
+    [['--archive', missing], `Package archive does not exist: ${missing}`],
+    [['--archive', scratch], `Package archive is not a file: ${scratch}`],
+    [[`--archive=${missing}`], `Package archive does not exist: ${missing}`],
+    [['--archive='], '--archive requires exactly one non-empty ZIP path'],
+    [['--archive', missing, '--archive', missing], '--archive requires exactly one non-empty ZIP path'],
+    [['--unknown'], /Unknown option/],
+  ]) {
+    const result = spawnSync(process.execPath, [script, ...args], {
+      env: args.length ? env : { ...env, ARCHIFY_PACKAGE_ARCHIVE: missing },
+      cwd: repoRoot, encoding: 'utf8', timeout: 30_000,
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, 1, args.join(' '));
+    assert.equal(result.stderr, '', args.join(' '));
+    const receipt = JSON.parse(result.stdout);
+    assert.equal(receipt.ok, false);
+    assert.equal(receipt.stages.length, 1);
+    const [stage] = receipt.stages;
+    assert.equal(stage.name, 'zero-regression');
+    assert.equal(stage.ok, false);
+    if (expected instanceof RegExp) assert.match(stage.error, expected);
+    else assert.equal(stage.error, expected);
+  }
 });
 
 test('pack and acceptance enforce the pinned-runtime contract before executing it', () => {

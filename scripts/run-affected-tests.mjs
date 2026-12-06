@@ -16,6 +16,7 @@ const semanticsTests = {
   'svg-semantics': ['drilldown-navigation.test.mjs', 'settled-flow.test.mjs'],
   'diagram-semantics': ['explainer-validation.test.mjs', 'passport-explanation.test.mjs',
     'relationship-permalink.test.mjs', 'reference-bundle-repairs.test.mjs'],
+  'package-archive': ['package-archive.test.mjs', 'skill-installation.test.mjs', 'cursor-onboarding.test.mjs'],
 };
 export function selectAffectedTests(owners, changed, available) {
   if (!Array.isArray(owners) || !Array.isArray(changed)) throw new Error('CI test selection must contain arrays');
@@ -141,6 +142,7 @@ if (process.argv[1] && sameEntry(process.argv[1], fileURLToPath(import.meta.url)
     run(['--test', ...['atlas', 'client-assets', 'source-panel'].map(name =>
       `archify/modules/code-analysis/test/${name}.test.mjs`)]);
   }
+  if (owners.includes('package-archive')) run(['--test', 'website/test/skill-distribution.test.mjs']);
   if (files.length) run(['scripts/run-tests.mjs', ...files]);
   if (plan) {
     const story = `test/${storyMediaBrowserTest}`;
