@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1562,
+  "author": "goatliamia",
+  "title": "fix(code-analysis): load large working-tree source captures on demand",
+  "mergedAt": "2026-12-06T14:52:05Z",
+  "mergeCommit": "60c432d9c175a12067c0635b29d957e842e1c380",
+  "url": "https://github.com/tt-a1i/archify/pull/1562"
+}
