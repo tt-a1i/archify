@@ -103,9 +103,19 @@
     var front = tile.querySelector('.cw-front');
     var back = tile.querySelector('.cw-back');
     // In the wall a card opens its spotlight; the spotlight card itself flips.
+    // With JS the link acts as the spotlight/flip toggle; without JS it stays a plain link.
+    front.setAttribute('role', 'button');
+    front.setAttribute('aria-pressed', 'false');
     front.addEventListener('click', function (event) {
+      // Modified or middle clicks keep the link's own behaviour (open the card page in a new tab).
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+      event.preventDefault();
       if (tile.classList.contains('is-solo')) flipOnly(tile, event.detail === 0);
       else openSolo(tile);
+    });
+    front.addEventListener('keydown', function (event) {
+      // As a toggle button in the spotlight, Space flips like Enter.
+      if (event.key === ' ' && tile.classList.contains('is-solo')) { event.preventDefault(); front.click(); }
     });
     tile.querySelector('.cw-unflip').addEventListener('click', function (event) { setFlipped(tile, false, event.detail === 0); });
     // Clicking the back's empty space turns the card over again; its links still navigate.
@@ -227,10 +237,14 @@
     var exact = q && list.filter(function (person) { return person.key === q || (digits && person.no === Number(digits[1])); });
     return exact && exact.length === 1 ? exact : list;
   }
+  function setDomain(key) {
+    domain = chips.some(function (chip) { return chip.dataset.domain === key; }) ? key : '';
+    chips.forEach(function (chip) { chip.setAttribute('aria-pressed', String(chip.dataset.domain === domain)); });
+  }
   function openSolo(tile) {
     input.value = tile.dataset.login;
-    domain = '';
-    chips.forEach(function (chip) { chip.setAttribute('aria-pressed', String(chip.dataset.domain === '')); });
+    // The spotlight shows one card; the filter it came from stays in the previous history entry.
+    setDomain('');
     apply(true, true);
     window.scrollTo({ top: 0, behavior: motion ? 'smooth' : 'auto' });
     tile.querySelector('.cw-front').focus({ preventScroll: true });
@@ -304,6 +318,7 @@
   }
   document.getElementById('cw-solo-clear').addEventListener('click', function () {
     input.value = '';
+    setDomain('');
     apply(true);
     input.focus();
   });
@@ -327,6 +342,7 @@
     if (fromInput) {
       var url = new URL(location.href);
       if (query.trim()) url.searchParams.set('q', query.trim()); else url.searchParams.delete('q');
+      if (domain) url.searchParams.set('m', domain); else url.searchParams.delete('m');
       if (url.href !== location.href) history[push ? 'pushState' : 'replaceState'](null, '', url);
     }
     return list;
@@ -339,9 +355,8 @@
   });
   chips.forEach(function (chip) {
     chip.addEventListener('click', function () {
-      domain = chip.dataset.domain;
-      chips.forEach(function (other) { other.setAttribute('aria-pressed', String(other === chip)); });
-      apply(false);
+      setDomain(chip.dataset.domain);
+      apply(true);
     });
   });
   document.addEventListener('keydown', function (event) {
@@ -362,15 +377,15 @@
     new IntersectionObserver(function (entries) { tools.classList.toggle('is-stuck', !entries[0].isIntersecting); }).observe(sentinel);
   }
 
-  window.addEventListener('popstate', function () {
-    input.value = new URL(location.href).searchParams.get('q') || '';
-    apply(false);
-  });
-
-  var initial = new URL(location.href).searchParams.get('q');
-  if (initial) {
-    input.value = initial;
+  function restore() {
+    var params = new URL(location.href).searchParams;
+    input.value = params.get('q') || '';
+    setDomain(params.get('m') || '');
     apply(false);
   }
+  window.addEventListener('popstate', restore);
+
+  var start = new URL(location.href).searchParams;
+  if (start.get('q') || start.get('m')) restore();
   reveal(tiles.filter(function (tile) { return !tile.hidden; }));
 })();

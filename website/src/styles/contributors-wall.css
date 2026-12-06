@@ -123,7 +123,7 @@ a { color: inherit; }
   backface-visibility: hidden; -webkit-backface-visibility: hidden;
   transition: box-shadow .4s;
 }
-.cw-front { cursor: pointer; }
+.cw-front { cursor: pointer; text-decoration: none; }
 .cw-back { transform: rotateY(180deg); padding: 4.6cqw 5.2cqw; display: flex; flex-direction: column; gap: 2.6cqw; }
 .cc-tile:hover .cw-face, .cc-tile.is-flipped .cw-face { box-shadow: var(--card-shadow), 0 26px 60px -24px color-mix(in srgb, var(--accent) 75%, transparent), inset 0 1px 0 rgba(255, 255, 255, .18), inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); }
 .cw-front:focus-visible, .cw-back :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }

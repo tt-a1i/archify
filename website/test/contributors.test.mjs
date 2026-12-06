@@ -150,16 +150,18 @@ test('the homepage band searches the contributor wall and the wall carries searc
     const ranked = [...(data.author ? [data.author] : []), ...data.people].sort((a, b) => b.prs - a.prs || a.no - b.no);
     assert.deepEqual(tiles.map(tile => attr(tile, 'data-slug')), ranked.map(person => person.slug), lang);
     assert.deepEqual(tiles.map(tile => attr(tile, 'data-rank')), ranked.map((_, index) => String(index + 1)), lang);
-    // Every tile is a flip card: the front is a toggle button, the back starts inert and links out.
+    // Every tile is a flip card: the front is a real link without JS, the back starts inert and links out.
     for (const [index, tile] of tiles.entries()) {
       const inside = nodes(tile);
-      const front = inside.find(node => node.tagName === 'button' && /\bcw-front\b/.test(attr(node, 'class') || ''));
-      assert.equal(attr(front, 'aria-pressed'), 'false', `${lang}: ${attr(tile, 'data-slug')} front`);
+      const person = ranked[index];
+      const front = inside.find(node => node.tagName === 'a' && /\bcw-front\b/.test(attr(node, 'class') || ''));
+      const frontHref = attr(front, 'href') || '';
+      if (person === data.author) assert.match(frontHref, /^https:\/\/github\.com\//, `${lang}: author front link`);
+      else assert.ok(frontHref.endsWith(`c/${person.slug}${ext}`), `${lang}: ${person.slug} front link`);
       const back = inside.find(node => /\bcw-back\b/.test(attr(node, 'class') || ''));
       assert.ok(attr(back, 'inert') !== undefined, `${lang}: ${attr(tile, 'data-slug')} back starts inert`);
       assert.deepEqual(back.childNodes.filter(node => node.tagName).map(node => attr(node, 'class')), ['cw-grid-bg', 'cw-back-head', 'cw-actions'], `${lang}: ${attr(tile, 'data-slug')} static back shell`);
       const hrefs = nodes(back).filter(node => node.tagName === 'a').map(node => attr(node, 'href'));
-      const person = ranked[index];
       assert.ok(hrefs.includes(`https://github.com/${person.login}`), `${lang}: ${person.slug} GitHub link`);
       if (person !== data.author) assert.ok(hrefs.some(href => href.endsWith(`c/${person.slug}${ext}`)), `${lang}: ${person.slug} card link`);
     }
