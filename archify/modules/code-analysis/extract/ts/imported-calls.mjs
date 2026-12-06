@@ -4,6 +4,9 @@ import { syntaxNodes } from './syntax-walk.mjs';
 
 export function importedCallTools(ts) {
 
+// The source map belongs to one Program and is complete before call attribution.
+const commonJsRisks = new WeakMap();
+
 const exported = (node, name) => node.modifiers?.some(m => m.kind === ts.SyntaxKind.ExportKeyword)
   && node.modifiers.some(m => m.kind === ts.SyntaxKind.DefaultKeyword) === (name === 'default');
 
@@ -119,6 +122,22 @@ function commonJsCallTarget(node, source, callerFile, checker, importTargets, so
     || list.parent.parent !== source || !declaration.initializer || !isRequireCall(declaration.initializer, checker)) return null;
   const file = importTargets.get(declaration.initializer), info = sources.get(file);
   if (!info?.valid || !sources.get(callerFile)?.valid || !stable(sources.get(callerFile), checker, checker.getSymbolAtLocation(node.expression))) return null;
+  let unsafeTargets = commonJsRisks.get(sources);
+  if (unsafeTargets === undefined) {
+    unsafeTargets = scanCommonJsRisks(sources, checker, importTargets);
+    commonJsRisks.set(sources, unsafeTargets);
+  }
+  if (unsafeTargets === null || unsafeTargets.has(file)) return null;
+  if (info.commonJsExports === undefined) info.commonJsExports = commonJsExports(info.source, checker);
+  const symbol = info.commonJsExports?.get(name.text);
+  const target = referencedFunction(symbol, info, checker);
+  const measured = target && info.functionRecords.get(target);
+  if (!measured) return null;
+  const start = info.source.getLineAndCharacterOfPosition(target.getStart(info.source));
+  return { file, name: measured.name, line: start.line + 1, column: start.character + 1 };
+}
+
+function scanCommonJsRisks(sources, checker, importTargets) {
   // A captured loader alias, dynamic load or cache access can mutate a module
   // without a static import edge. Do not attribute any CommonJS target when
   // that escape is visible in this project.
@@ -129,21 +148,18 @@ function commonJsCallTarget(node, source, callerFile, checker, importTargets, so
   // A namespace result can expose the mutable exports object to a write or an
   // arbitrary consumer. Admit only named destructuring and side-effect loads
   // for this target throughout the captured project.
-  for (const [usage, target] of importTargets) {
-    if (target !== file) continue;
-    if (!ts.isCallExpression(usage)) return null;
+  const unsafeTargets = new Set();
+  for (const [usage, file] of importTargets) {
+    if (!ts.isCallExpression(usage)) {
+      unsafeTargets.add(file);
+      continue;
+    }
     const parent = usage.parent;
     if (ts.isExpressionStatement(parent)) continue;
     if (!ts.isVariableDeclaration(parent) || !ts.isObjectBindingPattern(parent.name)
-      || !parent.name.elements.every(element => ts.isIdentifier(element.name) && !element.dotDotDotToken && !element.initializer)) return null;
+      || !parent.name.elements.every(element => ts.isIdentifier(element.name) && !element.dotDotDotToken && !element.initializer)) unsafeTargets.add(file);
   }
-  const exports = commonJsExports(info.source, checker);
-  const symbol = exports?.get(name.text);
-  const target = referencedFunction(symbol, info, checker);
-  const measured = target && info.functionRecords.get(target);
-  if (!measured) return null;
-  const start = info.source.getLineAndCharacterOfPosition(target.getStart(info.source));
-  return { file, name: measured.name, line: start.line + 1, column: start.character + 1 };
+  return unsafeTargets;
 }
 
 function commonJsExports(source, checker) {

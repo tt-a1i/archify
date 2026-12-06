@@ -4,15 +4,49 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 ## [Unreleased]
 
-> Development identity: `v3.3.3-dev.1`. Not a stable release.
+> Development identity: `v3.3.5-dev.1`. Not a stable release.
+
+### Changed
+
+- **Ten-family diagram layout, verified one-turn repair, and Code Analysis performance (#1588).** Planarize unpinned layouts and corridor routing across native diagram renderers while keeping shared Viewer and card styles unchanged, add verified machine-readable repair edits for deterministic one-turn convergence, and optimize Code Analysis and validation hot paths.
+- **Self-contained Light-DOM Explainer contract (#1593, #1595, #1596).** Keep single-file Explainer pages lightweight (`~146 KB` smaller inline reader per page) and strictly offline. Hand-modified pages that declare `<template shadowrootmode="open|closed">`, load external stylesheets, or reference external/file URLs in CSS (`url()`, `@import`, `image-set()`) or SVG resource links now fail static verification (`explainer/unsupported-shadow-dom`, `explainer/external-style`, `explainer/unresolved-reference`); embed fonts and images as `data:` URLs instead.
+
+## [3.3.4] — 2026-12-01
+
+### Changed
+
+- **Explainer defaults to lightweight `offer` mode (#1549).** The agent answers in text first and may offer an offline, shareable Archify Explainer at most once per conversation for eligible complex, structured answers. Explicit requests generate the page directly. Use `[archify explainer: proactive]` to generate pages automatically for eligible complex answers and `[archify explainer: on-demand]` to silence offers. `[archify explainer: always-on]` remains opt-in.
+- **Contributor card replies on `dev` and `main` (#1547, #1548).** External PRs merged into either branch receive a thank-you card linking to the contributor's bilingual interactive card at `archify.si/c/<slug>` or to `archify.si/contributors` for newcomers. The workflow skips automatic owner PRs.
+
+### Release follow-up
+
+- `docs/skill-updates/archify/stable.json` remains on `v3.3.3` until the `v3.3.4` GitHub Release asset is published and verified.
+
+## [3.3.3] — 2026-11-30
 
 ### Added
 
-- **Verdict and layout from one run (#1420).** `validate <type> <input.json> --json --with-layout` returns the passing `--json` verdict with the `--layout-json` report under `layout`. The renderer that writes the checked artifact also records the report. This works for all ten native types. Failed validations return the ordinary failure receipt. Thanks to [@HengYangDS](https://github.com/HengYangDS).
+- **Validation verdict and layout in one run (#1420, #1469).** `validate <type> <input.json> --json --with-layout` adds a `layout` report to the passing JSON verdict for all ten native diagram types. Failed validations keep the ordinary failure receipt. Thanks to [@HengYangDS](https://github.com/HengYangDS).
+- **Atlas import evidence and source availability (#1421).** Inspect directed imports between files and see whether their source is available.
+
+### Changed
+
+- **Website and search (#1497, #1498, #1503–#1505, #1515–#1518, #1528, #1529, #1536, #1538–#1540).** Refresh the site and localized READMEs, redesign contributor cards with shareable links, refine search metadata and comparison pages, and add English Infistar sponsor banners.
 
 ### Fixed
 
-- Code Analysis output publication recovery (#1471, #1472).
+- **Workflow lane-title clearance (#1404, #1526).** Keep inward-facing ports clear of lane titles while preserving authored positions.
+- **Sequence WebM export (#1481, #1514).** Preserve participant pulses during export and refresh the gallery and showcase proof.
+- **Code Analysis output publication (#1471, #1472, #1506).** Recover interrupted output publication and preserve existing output lock paths on Windows.
+- **Code Analysis review and verification (#1483, #1484).** Keep pinned reviews conservative when offline evidence is incomplete and retain the prior baseline during safe task verification.
+- **Desktop re-analysis (#1452).** Restore the analysis context when refreshing a repository.
+- **Lifecycle legend (#1494).** Retain an explicitly visible final legend key.
+- **Skill test fixtures (#1485).** Isolate copied Skill fixtures from repository package metadata.
+
+### Release follow-up
+
+- `docs/skill-updates/archify/stable.json` intentionally remains on `v3.3.2` until the `v3.3.3` GitHub Release asset is published and verified.
+- `archify-dsh` remains on `1.2.0` until the next DSH bundle cycle.
 
 ## [3.3.2] — 2026-11-25
 

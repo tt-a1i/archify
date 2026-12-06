@@ -6,18 +6,11 @@ import {
 } from '../shared/geometry.mjs';
 import { shortestOrthogonalGridRoute } from '../shared/route-quality.mjs';
 
-const segments = points => points.slice(1).map((end, index) => ({ start: points[index], end }));
 const related = (a, b) => [a.from, a.to].some(id => id === b.from || id === b.to);
-const length = points => segments(points).reduce((sum, { start, end }) => sum
-  + Math.abs(start[0] - end[0]) + Math.abs(start[1] - end[1]), 0);
-const distance = (points, rect, limit = 36) => Math.min(...segments(points)
-  .map(segment => segmentRectClearanceWithin(segment, rect, limit)));
-const masks = (points, rect) => distance(points, rect, 4) + 0.0001 < 4;
-const pinned = flow => flow.via || (flow.route && flow.route !== 'auto')
+export const hasPinnedFlowGeometry = flow => Boolean(flow.via || (flow.route && flow.route !== 'auto')
   || ['fromSide', 'toSide', 'channelX', 'channelY', 'labelAt', 'labelDx', 'labelDy', 'labelSegment']
-    .some(key => flow[key] !== undefined);
-const crossingCount = (a, b) => segments(a).reduce((sum, s) => sum + segments(b)
-  .filter(t => properSegmentIntersection(s.start, s.end, t.start, t.end)).length, 0);
+    .some(key => flow[key] !== undefined));
+
 // One complete label, its own bridge, and the few routes blocking its slot
 // are a single proposal. Nothing is applied until all the geometry clears.
 // Keep all endpoint coordinates and every other label fixed.
@@ -27,6 +20,22 @@ export function repairLabelRoutes({ labels, routes, nodes, titles, frames, viewB
     Object.assign(metrics, { searches: 0, maximumSearches, changedLabels: 0, changedRoutes: 0 });
     return { labels, routes };
   }
+  const segmentCache = new WeakMap();
+  const cachedSegments = points => {
+    let segments = segmentCache.get(points);
+    if (!segments) {
+      segments = points.slice(1).map((end, index) => ({ start: points[index], end }));
+      segmentCache.set(points, segments);
+    }
+    return segments;
+  };
+  const length = points => cachedSegments(points).reduce((sum, { start, end }) => sum
+    + Math.abs(start[0] - end[0]) + Math.abs(start[1] - end[1]), 0);
+  const distance = (points, rect, limit = 36) => Math.min(...cachedSegments(points)
+    .map(segment => segmentRectClearanceWithin(segment, rect, limit)));
+  const masks = (points, rect) => distance(points, rect, 4) + 0.0001 < 4;
+  const crossingCount = (a, b) => cachedSegments(a).reduce((sum, s) => sum + cachedSegments(b)
+    .filter(t => properSegmentIntersection(s.start, s.end, t.start, t.end)).length, 0);
   let currentLabels = labels, currentRoutes = routes;
   let searches = 0;
   const rectangles = [...nodes, ...titles];
@@ -35,7 +44,7 @@ export function repairLabelRoutes({ labels, routes, nodes, titles, frames, viewB
     && rect.x + rect.width <= viewBox[0] && rect.y + rect.height <= placementBottom
     && !rectangles.some(node => rectsOverlap(rect, node, 2))
     && !currentLabels.some((other, i) => i !== index && rectsOverlap(rect, other, 2));
-  const intrudes = (route, points) => nodes.some(node => segments(points).some((segment, index) => (
+  const intrudes = (route, points) => nodes.some(node => cachedSegments(points).some((segment, index) => (
     !((node.id === route.relation.from && index === 0)
       || (node.id === route.relation.to && index === points.length - 2))
     && segmentIntersectsRect(segment, node, 2)
@@ -50,7 +59,7 @@ export function repairLabelRoutes({ labels, routes, nodes, titles, frames, viewB
       && !nextLabels.some(rect => rect.relationIndex !== route.relationIndex && masks(points, rect))
       && nextLabels.filter(rect => rect.relationIndex === route.relationIndex).every(rect => distance(points, rect) <= 36)
       && nextRoutes.every(other => other.relationIndex === route.relationIndex
-        || !pinned(other.relation) || crossingCount(points, other.points) === 0)
+        || !hasPinnedFlowGeometry(other.relation) || crossingCount(points, other.points) === 0)
       && nextRoutes.every(other => other.relationIndex === route.relationIndex
         || !collectAmbiguousCorridors({ routedRelations: [{ ...route, points }, other],
           includeSharedEndpoints: () => true }).length
@@ -60,7 +69,7 @@ export function repairLabelRoutes({ labels, routes, nodes, titles, frames, viewB
   for (const [labelIndex, label] of currentLabels.entries()) {
     if (searches >= maximumSearches) break;
     const own = currentRoutes.find(route => route.relationIndex === label.relationIndex);
-    if (!own || pinned(own.relation)
+    if (!own || hasPinnedFlowGeometry(own.relation)
       || (!currentRoutes.some(route => route !== own && masks(route.points, label))
         && !nodes.some(node => rectsOverlap(label, node, -2)))) continue;
     const { fromSide, toSide } = sideFor(own.relation);
@@ -69,37 +78,49 @@ export function repairLabelRoutes({ labels, routes, nodes, titles, frames, viewB
       endpointStubPx, accept: points => { ownOptions.set(JSON.stringify(points), points); return false; },
     });
     const xs = new Set([label.x]), ys = new Set([label.y]);
-    for (const points of ownOptions.values()) for (const { start, end } of segments(points)) {
+    for (const points of ownOptions.values()) for (const { start, end } of cachedSegments(points)) {
       for (const x of [start[0], end[0], (start[0] + end[0]) / 2]) xs.add(x - label.width / 2);
       for (const y of [start[1], end[1], (start[1] + end[1]) / 2]) {
         ys.add(y - label.height - 4); ys.add(y + 4);
       }
     }
-    const neighbours = [...rectangles, ...currentLabels.filter((_, index) => index !== labelIndex)];
+    const fixedLabels = currentLabels.filter((_, index) => index !== labelIndex);
+    const neighbours = [...rectangles, ...fixedLabels];
     for (const rect of neighbours) {
       xs.add(rect.x - label.width - 2); xs.add(rect.x + rect.width + 2);
       ys.add(rect.y - label.height - 2); ys.add(rect.y + rect.height + 2);
     }
-    for (const route of currentRoutes) for (const { start, end } of segments(route.points)) {
+    for (const route of currentRoutes) for (const { start, end } of cachedSegments(route.points)) {
       if (start[0] === end[0]) { xs.add(start[0] - label.width - 8); xs.add(start[0] + 8); }
       if (start[1] === end[1]) { ys.add(start[1] - label.height - 8); ys.add(start[1] + 8); }
     }
     const xPoints = [...ownOptions.values()].flatMap(points => points.map(point => point[0]));
     const yPoints = [...ownOptions.values()].flatMap(points => points.map(point => point[1]));
+    const minOwnX = Math.min(...xPoints) - 36;
+    const maxOwnX = Math.max(...xPoints) + 36;
+    const minOwnY = Math.min(...yPoints) - 36;
+    const maxOwnY = Math.max(...yPoints) + 36;
     const candidates = [];
+    // The moving label's distance is checked per slot. The remaining route
+    // constraints depend only on the bridge and the obstacles in this search.
+    const bridgeClearance = new Map();
     for (const x of xs) {
-      if (x + label.width < Math.min(...xPoints) - 36 || x > Math.max(...xPoints) + 36) continue;
+      if (x + label.width < minOwnX || x > maxOwnX) continue;
       for (const y of ys) {
-        if (y + label.height < Math.min(...yPoints) - 36 || y > Math.max(...yPoints) + 36) continue;
+        if (y + label.height < minOwnY || y > maxOwnY) continue;
         const rect = { ...label, x, y, lx: x + label.width / 2, ly: y + (label.ly - label.y) };
         if (!clearRect(rect, labelIndex)) continue;
         for (const points of ownOptions.values()) {
           const ownDistance = distance(points, rect);
-          if (ownDistance < 4 || ownDistance > 36) continue;
-          const nextLabels = currentLabels.map((other, index) => index === labelIndex ? rect : other);
-          if (!routeClear(own, points, nextLabels, currentRoutes, placementBottom)) continue;
+          if (!(ownDistance >= 4 && ownDistance <= 36)) continue;
+          let bridgeClear = bridgeClearance.get(points);
+          if (bridgeClear === undefined) {
+            bridgeClear = routeClear(own, points, fixedLabels, currentRoutes, placementBottom);
+            bridgeClearance.set(points, bridgeClear);
+          }
+          if (!bridgeClear) continue;
           const blocked = currentRoutes.filter(route => route !== own && masks(route.points, rect));
-          if (blocked.length > 4 || blocked.some(route => pinned(route.relation))) continue;
+          if (blocked.length > 4 || blocked.some(route => hasPinnedFlowGeometry(route.relation))) continue;
           const stableDistance = Math.min(...currentRoutes.filter(route => route !== own && !blocked.includes(route))
             .map(route => distance(route.points, rect)));
           if (ownDistance > stableDistance + 0.0001) continue;
@@ -140,7 +161,7 @@ export function repairLabelRoutes({ labels, routes, nodes, titles, frames, viewB
           points: [old.points[0], old.points.at(-1)], fromSide, toSide, obstacles,
           clearance: 2, maximumObstacleCount: 80, endpointStubPx: 24, maximumGridNodes: 4096,
           avoidedSegments: nextRoutes.filter(other => other.relationIndex !== old.relationIndex
-            && !related(old.relation, other.relation)).flatMap(other => segments(other.points)),
+            && !related(old.relation, other.relation)).flatMap(other => cachedSegments(other.points)),
           allowAvoidedCrossings: true, minimumAvoidedOverlapPx: 8, routeSeparationPx: 8,
           minimumSegmentPx: 16, bendPenaltyPx: 48, borderSegments,
           accept: points => routeClear(old, points, nextLabels, nextRoutes, placementBottom + label.height),

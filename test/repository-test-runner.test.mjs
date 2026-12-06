@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { testRunnerOptions } from '../scripts/test-runner-options.mjs';
 
 const repoRoot = fileURLToPath(new URL('../', import.meta.url));
 const runner = path.join(repoRoot, 'scripts/run-tests.mjs');
@@ -35,8 +36,21 @@ require('node:module').syncBuiltinESMExports();
   });
 }
 
+test('only the core smoke selection prints local scope guidance without changing stdout', (t) => {
+  const core = interceptedRun(t, ['test/core-smoke.test.mjs']);
+  assert.equal(core.status, 0, core.stderr);
+  assert.match(core.stderr, /Scope: core CLI smoke only.*test:changed.*test:full/);
+  assert.deepEqual(JSON.parse(core.stdout).args.filter(arg => !arg.startsWith('--')), [path.join('test', 'core-smoke.test.mjs')]);
+
+  for (const args of [['--list', 'test/core-smoke.test.mjs'], ['test/core-smoke.test.mjs', 'test/cli.test.mjs']]) {
+    const other = interceptedRun(t, args);
+    assert.equal(other.status, 0, other.stderr);
+    assert.doesNotMatch(other.stderr, /Scope: core CLI smoke only/);
+  }
+});
+
 test('focused runner selects exact files from an unrelated cwd and cleans isolated cache', (t) => {
-  const files = ['test/repository-test-runner.test.mjs', 'test/browser-gate.test.mjs'];
+  const files = ['test/repository-test-runner.test.mjs', 'test/browser-gate.test.mjs'].map(file => path.normalize(file));
   const result = interceptedRun(t, ['--require-files', files[0], path.join(repoRoot, files[1]), files[0],
     ...(supportsConcurrency ? ['--concurrency=3'] : [])]);
   assert.equal(result.status, 0, result.stderr);
@@ -50,7 +64,7 @@ test('focused runner selects exact files from an unrelated cwd and cleans isolat
 });
 
 test('the default compilation cache is temporary and respects caller settings', (t) => {
-  const args = ['test/repository-test-runner.test.mjs'];
+  const args = [path.join('test', 'repository-test-runner.test.mjs')];
   const probe = (env) => {
     const result = interceptedRun(t, args, { status: 0 }, process.versions.node, {
       env: { NODE_COMPILE_CACHE: undefined, NODE_OPTIONS: undefined, NODE_V8_COVERAGE: undefined, ...env },
@@ -68,7 +82,7 @@ test('the default compilation cache is temporary and respects caller settings', 
 });
 
 test('supported older Node retains default operation and rejects explicit concurrency', (t) => {
-  const args = ['test/repository-test-runner.test.mjs'];
+  const args = [path.join('test', 'repository-test-runner.test.mjs')];
   const result = interceptedRun(t, args, { status: 0 }, '18.18.0');
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout).args, ['--test', ...args]);
@@ -82,7 +96,7 @@ test('default Node concurrency uses available CPUs with a four-file ceiling and 
   for (const [parallelism, chrome, expected] of [[1, '', 1], [2, '', 2], [8, '', 4], [8, 'chrome', 2]]) {
     const result = interceptedRun(t, ['test/repository-test-runner.test.mjs'], { status: 0 }, '22.0.0', { parallelism, chrome });
     assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(JSON.parse(result.stdout).args, ['--test', `--test-concurrency=${expected}`, 'test/repository-test-runner.test.mjs']);
+    assert.deepEqual(JSON.parse(result.stdout).args, ['--test', `--test-concurrency=${expected}`, path.join('test', 'repository-test-runner.test.mjs')]);
   }
 });
 
@@ -98,7 +112,7 @@ test('focused runner forwards a validated test name pattern as one child argumen
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout).args, [
     '--test', ...(supportsConcurrency ? [`--test-concurrency=${defaultConcurrency}`] : []),
-    `--test-name-pattern=${pattern}`, 'test/repository-test-runner.test.mjs',
+    `--test-name-pattern=${pattern}`, path.join('test', 'repository-test-runner.test.mjs'),
   ]);
 });
 
@@ -111,7 +125,7 @@ test('test name selection fails clearly before Node 18.11 and works from that ve
   const supported = interceptedRun(t, args, { status: 0 }, '18.11.0');
   assert.equal(supported.status, 0, supported.stderr);
   assert.deepEqual(JSON.parse(supported.stdout).args, [
-    '--test', '--test-name-pattern=selected', 'test/repository-test-runner.test.mjs',
+    '--test', '--test-name-pattern=selected', path.join('test', 'repository-test-runner.test.mjs'),
   ]);
 });
 
@@ -124,7 +138,7 @@ test('runner lists inventory without launching or allocating a cache', (t) => {
   assert.equal(result.stderr, '');
   const selected = interceptedRun(t, ['--list', 'test/browser-gate.test.mjs']);
   assert.equal(selected.status, 0, selected.stderr);
-  assert.equal(selected.stdout.trim(), 'test/browser-gate.test.mjs');
+  assert.equal(selected.stdout.trim(), path.join('test', 'browser-gate.test.mjs'));
 });
 
 test('focus alias requires files and invalid options never launch a child', (t) => {
@@ -163,6 +177,23 @@ test('repository shards execute exactly their listed inventory and together cove
     }
     assert.equal(new Set(shards).size, shards.length, 'no test may execute in two shards');
     assert.deepEqual(shards.sort(), full, 'new and existing suites must all be dispatched');
+  }
+});
+
+test('shard priorities normalize aliases, ignore unknown files, and cover the inventory once', () => {
+  const testFiles = ['test/a.test.mjs', 'test/b.test.mjs', 'test/c.test.mjs', 'test/d.test.mjs'];
+  const shardFirst = [path.join(repoRoot, testFiles[1]), testFiles[1], 'test/missing.test.mjs', testFiles[0]];
+  for (const priorities of [shardFirst, new Set(shardFirst)]) {
+    const ordered = testRunnerOptions(['--shard=1/1'], {
+      repoRoot, testFiles, allowShards: true, shardFirst: priorities,
+    }).files;
+    assert.deepEqual(ordered, priorities instanceof Set
+      ? testFiles : [testFiles[1], testFiles[0], testFiles[2], testFiles[3]]);
+    const shards = [1, 2, 3].map(index => testRunnerOptions([`--shard=${index}/3`], {
+      repoRoot, testFiles, allowShards: true, shardFirst: priorities, snakeShards: true,
+    }).files);
+    // The partial second row starts on the last shard and runs backward.
+    assert.deepEqual(shards, [[ordered[0]], [ordered[1]], [ordered[2], ordered[3]]]);
   }
 });
 

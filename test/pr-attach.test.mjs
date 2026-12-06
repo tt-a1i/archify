@@ -14,7 +14,7 @@ function svg(label) {
 }
 
 // Writes a build receipt the way `archify pr build` lays it out.
-function receiptFixture({ views = ['topology', 'flow'], bytes, revisions, platform, prefix = 'archify-pr-attach-' } = {}) {
+function receiptFixture({ views = ['topology', 'flow'], bytes, revisions, platform, repository, prefix = 'archify-pr-attach-' } = {}) {
   const dir = createScratchDirectory(path.join(os.tmpdir(), prefix));
   const viewsDir = path.join(dir, 'views');
   fs.mkdirSync(viewsDir);
@@ -24,7 +24,8 @@ function receiptFixture({ views = ['topology', 'flow'], bytes, revisions, platfo
     for (const theme of platform === 'gitlab' ? ['light'] : ['light', 'dark']) {
       const file = path.join(viewsDir, `${view}-${theme}.svg`);
       fs.writeFileSync(file, bytes ? Buffer.alloc(bytes, 0x20) : svg(`${view}-${theme}`));
-      assets.push({ id: `${view}-${theme}`, view, theme, path: file, placeholder: `{{archify:asset:${view}-${theme}}}` });
+      const content = fs.readFileSync(file);
+      assets.push({ id: `${view}-${theme}`, view, theme, path: file, bytes: content.length, sha256: sha256(content), placeholder: `{{archify:asset:${view}-${theme}}}` });
     }
     const image = platform === 'gitlab'
       ? `![${view}]({{archify:asset:${view}-light}})`
@@ -35,7 +36,7 @@ function receiptFixture({ views = ['topology', 'flow'], bytes, revisions, platfo
   const markdown = lines.join('\n');
   const markdownPath = path.join(dir, 'pr-pack.md');
   fs.writeFileSync(markdownPath, `${markdown}\n`);
-  const receipt = { schemaVersion: 1, ok: true, command: 'pr build', kind: 'pr-pack-receipt', platform, revisions, markdown: { path: markdownPath, sha256: sha256(markdown) }, assets };
+  const receipt = { schemaVersion: 1, ok: true, command: 'pr build', kind: 'pr-pack-receipt', platform, repository, revisions, markdown: { path: markdownPath, sha256: sha256(markdown) }, assets };
   const receiptPath = path.join(dir, 'pr-pack.receipt.json');
   fs.writeFileSync(receiptPath, JSON.stringify(receipt, null, 2));
   return { dir, receiptPath, markdown, assets };
@@ -43,7 +44,7 @@ function receiptFixture({ views = ['topology', 'flow'], bytes, revisions, platfo
 
 // Scripted gh: models the one behaviour that matters, `--attach` rewriting
 // Markdown image references to user-attachments URLs and nothing else.
-function fakeGh({ body = '', comments = [], headRefOid = 'a'.repeat(40), version = '2.99.0', auth = true, rewrite = (token) => `https://github.com/user-attachments/assets/${token.replace(/[^a-z0-9]/gi, '')}`, fail = {} } = {}) {
+function fakeGh({ body = '', comments = [], headRefOid = 'a'.repeat(40), prUrl = 'https://github.com/acme/checkout/pull/42', version = '2.99.0', auth = true, rewrite = (token) => `https://github.com/user-attachments/assets/${token.replace(/[^a-z0-9]/gi, '')}`, fail = {} } = {}) {
   const state = { body, comments: comments.map((comment) => ({ ...comment })), calls: [], nextComment: 900 };
   const rewriteMarkdown = (text) => text.replace(/!\[([^\]]+)\]\((<[^>]*>|[^)]+)\)/g, (match, token, raw) => {
     const file = raw.startsWith('<') ? raw.slice(1, -1) : raw;
@@ -59,7 +60,7 @@ function fakeGh({ body = '', comments = [], headRefOid = 'a'.repeat(40), version
     if (key === 'auth status') return auth ? { status: 0, stdout: 'Logged in\n', stderr: '' } : { status: 1, stdout: '', stderr: 'You are not logged into any GitHub hosts.' };
     if (key === 'pr view') {
       const fields = args[args.indexOf('--json') + 1].split(',');
-      const full = { number: 42, headRefOid, url: 'https://github.com/acme/checkout/pull/42', body: state.body, comments: state.comments.map(({ id, url, body: commentBody }) => ({ id: `IC_${id}`, url, body: commentBody })) };
+      const full = { number: 42, headRefOid, url: prUrl, body: state.body, comments: state.comments.map(({ id, url, body: commentBody }) => ({ id: `IC_${id}`, url, body: commentBody })) };
       return { status: 0, stdout: JSON.stringify(Object.fromEntries(fields.map((field) => [field, full[field]]))), stderr: '' };
     }
     if (key === 'pr edit') {
@@ -122,9 +123,44 @@ test('attach keeps a spaced attachment path as one reference from upload through
   const result = await attachPrPack({ pullRequest: '42', repo: 'acme/checkout', receipt: receiptPath, gh });
   assert.equal(result.ok, true);
   const upload = state.calls.find((call) => call.args.includes('--attach'));
-  assert.match(upload.input, /!\[archify-asset-0:[a-f0-9]{16}\]\(<[^>]*topology-light\.svg>\)/);
-  assert.ok(upload.args.filter((arg, index) => upload.args[index - 1] === '--attach').every((arg) => !arg.startsWith('<')), '--attach receives the bare path');
+  const staged = upload.args.filter((arg, index) => upload.args[index - 1] === '--attach');
+  assert.equal(path.basename(staged[0]), 'topology-light.svg');
+  assert.ok(upload.input.includes(`](${markdownDestination(staged[0])})`), 'the token uses the same path as --attach');
+  assert.ok(staged.every((file) => !file.startsWith('<') && !fs.existsSync(file)), 'the paths are bare and removed after upload');
   for (const asset of assets) assert.match(result.assets[asset.path], /^https:\/\/github\.com\/user-attachments\/assets\//);
+});
+
+test('GitHub body and comment uploads use the verified bytes if the original SVG changes after preflight', async () => {
+  const { receiptPath, assets } = receiptFixture({ views: ['topology'] });
+  const original = assets[0].path;
+  const expected = fs.readFileSync(original, 'utf8');
+  const replacement = expected.replace('topology', 'modified');
+  const { gh: fake, state } = fakeGh();
+  let uploadedPath, uploadedBytes;
+  const gh = (request) => {
+    if (request.args[0] === 'auth') fs.writeFileSync(original, replacement);
+    if (request.args.includes('--attach')) {
+      uploadedPath = request.args[request.args.indexOf('--attach') + 1];
+      uploadedBytes = fs.readFileSync(uploadedPath, 'utf8');
+      if (process.platform !== 'win32') {
+        assert.equal(fs.statSync(uploadedPath).mode & 0o777, 0o600);
+        assert.equal(fs.statSync(path.dirname(uploadedPath)).mode & 0o777, 0o700);
+      }
+    }
+    return fake(request);
+  };
+  for (const target of ['body', 'comment']) {
+    fs.writeFileSync(original, expected);
+    uploadedPath = uploadedBytes = undefined;
+    const result = await attachPrPack({ pullRequest: '42', repo: 'acme/checkout', receipt: receiptPath, target, gh });
+    assert.equal(uploadedBytes, expected);
+    assert.notEqual(uploadedPath, original);
+    assert.equal(fs.existsSync(uploadedPath), false);
+    assert.equal(fs.readFileSync(original, 'utf8'), replacement);
+    assert.equal(result.attachments[0].path, original);
+    assert.match(result.assets[original], /user-attachments/);
+  }
+  assert.ok(state.body.includes('## Ledger rollout'));
 });
 
 test('attach --dry-run runs the preflight only and previews the final layout without writing', async () => {
@@ -145,6 +181,146 @@ test('attach --dry-run runs the preflight only and previews the final layout wit
   assert.ok(assets.every((asset) => fs.existsSync(asset.path)));
 });
 
+test('attach rejects a foreign repository before any writes, including a repository inferred by gh', async () => {
+  const { receiptPath } = receiptFixture({ repository: 'https://github.com/Acme/Checkout.git' });
+  const { gh, state } = fakeGh();
+  const attach = (repository) => attachPrPack({ pullRequest: `https://github.com/${repository}/pull/42`, receipt: receiptPath, dryRun: true, gh });
+  assert.equal((await attach('acme/checkout')).ok, true);
+  state.calls.length = 0;
+  await assert.rejects(attach('other/checkout'), { code: 'pr-attach/repo-mismatch' });
+  assert.deepEqual(state.calls, []);
+  const receipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
+  fs.writeFileSync(receiptPath, JSON.stringify({ ...receipt, repository: 'other/checkout' }));
+  await assert.rejects(attachPrPack({ pullRequest: '42', receipt: receiptPath, gh }), { code: 'pr-attach/repo-mismatch' });
+  assert.deepEqual(state.calls.map(call => call.args.slice(0, 2).join(' ')), ['--version', 'auth status', 'pr view']);
+});
+
+test('attach rejects enterprise URLs, repository redirects, and malformed PR URLs returned by gh', async () => {
+  const { receiptPath } = receiptFixture({ views: ['topology'], repository: 'acme/checkout' });
+  const candidates = [
+    ['42', 'acme/checkout', 'https://github.enterprise.example/acme/checkout/pull/42'],
+    ['https://github.com/acme/checkout/pull/42', undefined, 'https://github.com/acme/other/pull/42'],
+    ['42', 'acme/checkout', 'https://github.com/acme/checkout/pull/42invalid'],
+  ];
+  for (const [pullRequest, repo, prUrl] of candidates) {
+    const { gh, state } = fakeGh({ body: HAND_WRITTEN, prUrl });
+    await assert.rejects(attachPrPack({ pullRequest, repo, receipt: receiptPath, gh }), {
+      code: 'pr-attach/repo-mismatch', stage: 'preflight',
+    });
+    assert.deepEqual(state.calls.map(({ args }) => args.slice(0, 2).join(' ')), ['--version', 'auth status', 'pr view']);
+    assert.equal(state.body, HAND_WRITTEN);
+  }
+});
+
+test('attach preflight rejects invalid attachment lists and byte drift without invoking the forge', async () => {
+  const { receiptPath, assets } = receiptFixture({ views: ['topology'] });
+  const { gh, state } = fakeGh();
+  const attach = () => attachPrPack({ pullRequest: '42', repo: 'acme/checkout', receipt: receiptPath, dryRun: true, gh });
+  const receipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
+  const [light, dark] = assets;
+  for (const changed of [[light], [light, dark, light], [light, { ...dark, id: 'invalid id' }], [light, dark, { ...light, id: 'unreferenced' }]]) {
+    fs.writeFileSync(receiptPath, JSON.stringify({ ...receipt, assets: changed }));
+    await assert.rejects(attach(), { code: 'pr-attach/attachment-list-mismatch' });
+  }
+  fs.writeFileSync(receiptPath, JSON.stringify(receipt));
+  const content = fs.readFileSync(light.path);
+  content[content.indexOf('topology')] ^= 1;
+  fs.writeFileSync(light.path, content);
+  await assert.rejects(attach(), { code: 'pr-attach/attachment-drifted' });
+  fs.unlinkSync(light.path);
+  fs.mkdirSync(light.path);
+  await assert.rejects(attach(), { code: 'pr-attach/attachment-missing' });
+  assert.deepEqual(state.calls, []);
+});
+
+test('a staging failure removes files already staged and leaves the PR untouched', async () => {
+  const { receiptPath } = receiptFixture({ views: ['topology'] });
+  const { gh, state } = fakeGh({ body: HAND_WRITTEN });
+  const writeFile = fs.writeFileSync;
+  let stagingDirectory;
+  fs.writeFileSync = (file, ...args) => {
+    if (String(file).includes('archify-pr-upload-')) {
+      stagingDirectory = path.dirname(path.dirname(file));
+      if (path.basename(file) === 'topology-dark.svg') throw new Error('injected staging failure');
+    }
+    return writeFile(file, ...args);
+  };
+  try {
+    await assert.rejects(attachPrPack({ pullRequest: '42', repo: 'acme/checkout', receipt: receiptPath, gh }), {
+      code: 'pr-attach/staging-failed', stage: 'upload',
+    });
+  } finally {
+    fs.writeFileSync = writeFile;
+  }
+  assert.ok(stagingDirectory);
+  assert.equal(fs.existsSync(stagingDirectory), false);
+  assert.equal(state.body, HAND_WRITTEN);
+  assert.deepEqual(state.calls.map(call => call.args.slice(0, 2).join(' ')), ['--version', 'auth status', 'pr view']);
+});
+
+test('a replaced staging directory survives cleanup and the original upload error is preserved', async () => {
+  const { dir, receiptPath } = receiptFixture({ views: ['topology'] });
+  const { gh: fake, state } = fakeGh({ body: HAND_WRITTEN });
+  const moved = path.join(dir, 'original-staging');
+  let staging;
+  const gh = (request) => {
+    const index = request.args.indexOf('--attach');
+    if (index === -1) return fake(request);
+    staging = path.dirname(path.dirname(request.args[index + 1]));
+    fs.renameSync(staging, moved);
+    fs.mkdirSync(staging);
+    fs.writeFileSync(path.join(staging, 'replacement.txt'), 'unrelated data');
+    return { status: 1, stdout: '', stderr: 'injected upload failure' };
+  };
+  try {
+    await assert.rejects(attachPrPack({ pullRequest: '42', repo: 'acme/checkout', receipt: receiptPath, gh }), error => {
+      assert.equal(error.code, 'pr-attach/upload-failed');
+      assert.equal(error.stage, 'upload');
+      assert.match(error.message, /injected upload failure/);
+      assert.equal(error.diagnostics[0].evidence.retainedStagingDirectory, staging);
+      assert.match(error.diagnostics[0].evidence.stagingCleanupError, /identity changed/);
+      return true;
+    });
+    assert.equal(fs.readFileSync(path.join(staging, 'replacement.txt'), 'utf8'), 'unrelated data');
+    assert.ok(fs.existsSync(path.join(moved, '0', 'topology-light.svg')));
+    assert.equal(state.body, HAND_WRITTEN);
+  } finally {
+    if (staging) fs.rmSync(staging, { recursive: true, force: true });
+  }
+});
+
+test('cleanup failure after a comment upload deletes the temporary comment and reports the retained staging path', async () => {
+  const { receiptPath } = receiptFixture({ views: ['topology'] });
+  const { gh: fake, state } = fakeGh();
+  const gh = (request) => {
+    const index = request.args.indexOf('--attach');
+    if (index !== -1) staging = path.dirname(path.dirname(request.args[index + 1]));
+    return fake(request);
+  };
+  const remove = fs.rmSync;
+  let staging;
+  fs.rmSync = (file, options) => {
+    if (file === staging) throw Object.assign(new Error('injected busy staging directory'), { code: 'EBUSY' });
+    return remove(file, options);
+  };
+  try {
+    await assert.rejects(attachPrPack({ pullRequest: '42', repo: 'acme/checkout', target: 'comment', receipt: receiptPath, gh }), error => {
+      assert.equal(error.code, 'pr-attach/staging-cleanup-failed');
+      assert.equal(error.stage, 'cleanup');
+      assert.equal(error.diagnostics[0].evidence.retainedStagingDirectory, staging);
+      assert.equal(error.diagnostics[0].evidence.rollback.deletedComment, 901);
+      return true;
+    });
+    assert.ok(fs.existsSync(staging));
+    assert.deepEqual(state.comments, []);
+    const apiCalls = state.calls.filter(({ args }) => args[0] === 'api');
+    assert.deepEqual(apiCalls.map(({ args }) => args.slice(2)), [['DELETE', 'repos/acme/checkout/issues/comments/901', '--hostname', 'github.com']]);
+  } finally {
+    fs.rmSync = remove;
+    if (staging) remove(staging, { recursive: true, force: true });
+  }
+});
+
 test('attach --target body uploads through Markdown tokens, maps every asset and writes one-line pictures inside the anchors', async () => {
   const { receiptPath, assets } = receiptFixture();
   const { gh, state } = fakeGh({ body: HAND_WRITTEN });
@@ -155,6 +331,7 @@ test('attach --target body uploads through Markdown tokens, maps every asset and
   assert.equal(Object.keys(result.assets).length, 4);
   for (const asset of assets) assert.match(result.assets[asset.path], /^https:\/\/github\.com\/user-attachments\/assets\//);
   const upload = state.calls.find((call) => call.args.includes('--attach'));
+  assert.equal(upload.args[upload.args.indexOf('--repo') + 1], 'github.com/acme/checkout');
   assert.equal(upload.args.filter((arg) => arg === '--attach').length, 4);
   assert.match(upload.input, /!\[archify-asset-0:[a-f0-9]{16}\]\(.*topology-light\.svg\)/);
   assert.ok(upload.input.startsWith(HAND_WRITTEN.trimEnd()), 'staged body keeps the hand-written text');
@@ -336,6 +513,11 @@ test('attach fills PR URLs and caches unchanged SVG bytes across metadata-only a
   assert.equal(state.calls.filter((call) => call.args.slice(0, 2).join(' ') === 'pr edit').length, 1);
   fs.appendFileSync(assets[0].path, '<!-- changed -->');
   state.calls.length = 0;
+  await assert.rejects(attachPrPack({ pullRequest: '42', repo: 'acme/checkout', receipt: receiptPath, gh }), { code: 'pr-attach/attachment-drifted' });
+  assert.deepEqual(state.calls, []);
+  const updated = fs.readFileSync(assets[0].path);
+  Object.assign(receipt.assets[0], { bytes: updated.length, sha256: sha256(updated) });
+  fs.writeFileSync(receiptPath, JSON.stringify(receipt));
   const partial = await attachPrPack({ pullRequest: '42', repo: 'acme/checkout', receipt: receiptPath, gh });
   const upload = state.calls.find((call) => call.args.includes('--attach'));
   assert.equal(upload.args.filter((arg) => arg === '--attach').length, 1);
@@ -374,4 +556,26 @@ test('an unchanged-asset refresh restores its original body when the final write
   await assert.rejects(attachPrPack({ pullRequest: '42', repo: 'acme/checkout', receipt: receiptPath, gh: failOnce }), (error) => error.code === 'pr-attach/write-failed' && error.rollback.restored);
   assert.equal(state.body, original);
   assert.equal(state.calls.some((call) => call.args.includes('--attach')), false);
+});
+
+test('a generic story pack built with --platform github passes attach preflight and pins gh lookups to github.com', async () => {
+  const { buildPrPack } = await import('../archify/pr/build.mjs');
+  const dir = createScratchDirectory(path.join(os.tmpdir(), 'archify-pr-story-platform-'));
+  fs.copyFileSync(path.resolve('archify/examples/payment-platform.tree.json'), path.join(dir, 'tree.json'));
+  const manifestPath = path.join(dir, 'pack.json');
+  fs.writeFileSync(manifestPath, JSON.stringify({
+    schema_version: 1, kind: 'pr-pack', platform: 'generic', repository: 'acme/checkout',
+    title: 'Platform override story pack', summary: 'Verify story placeholders follow resolvedPlatform.',
+    views: [{ id: 'topology', title: 'Topology', type: 'tree', input: 'tree.json' }],
+    story: { duration: 10, stages: [{ view: 'topology' }], steps: [{ title: 'Step 1', body: 'Inspect tree.' }] },
+  }));
+  const built = await buildPrPack(manifestPath, { outDir: path.join(dir, 'out'), platform: 'github' });
+  const { gh, state } = fakeGh({ body: HAND_WRITTEN });
+  const result = await attachPrPack({ pullRequest: 'https://github.com/acme/checkout/pull/42', receipt: built.receipt, dryRun: true, gh });
+  assert.equal(result.ok, true);
+  assert.equal(result.attachments.length, 4);
+  const authCall = state.calls.find(({ args }) => args.slice(0, 2).join(' ') === 'auth status');
+  const viewCall = state.calls.find(({ args }) => args.slice(0, 2).join(' ') === 'pr view');
+  assert.ok(authCall.args.includes('--hostname') && authCall.args[authCall.args.indexOf('--hostname') + 1] === 'github.com');
+  assert.equal(viewCall.args[viewCall.args.indexOf('--repo') + 1], 'github.com/acme/checkout');
 });

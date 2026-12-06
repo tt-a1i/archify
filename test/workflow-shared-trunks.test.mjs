@@ -6,6 +6,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
+import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 
 const checker = fileURLToPath(new URL('../archify/scripts/check-render-output.mjs', import.meta.url));
 
@@ -102,11 +103,19 @@ test('automatic routing respects a fixed return even when its ID sorts last', ()
   assert.equal(result.ok,true,JSON.stringify(result.diagnostics));
 });
 
+function geometryHtml(body, profile, contract) {
+  return `<html><body><svg viewBox="0 0 400 240" data-diagram-type="workflow" data-layout-contract="${contract}" data-quality-profile="${profile}">${body}</svg></body></html>`;
+}
+
+function checkGeometry(t, body, profile = 'showcase', contract = 'readable-v2') {
+  return checkRenderOutputHtml(geometryHtml(body, profile, contract), { file: `<${t.name}>` });
+}
+
 function checkSvg(t, body, profile = 'showcase', contract = 'readable-v2') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-shared-trunks-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'diagram.html');
-  fs.writeFileSync(file, `<html><body><svg viewBox="0 0 400 240" data-diagram-type="workflow" data-layout-contract="${contract}" data-quality-profile="${profile}">${body}</svg></body></html>`);
+  fs.writeFileSync(file, geometryHtml(body, profile, contract));
   const result = spawnSync(process.execPath, [checker, file], { encoding: 'utf8' });
   return { code: result.status, receipt: JSON.parse(result.stdout) };
 }
@@ -125,10 +134,10 @@ test('workflow v2 artifact reports a long mixed-style shared endpoint even for e
 test('workflow v2 allows only compatible short terminal merges, including the 24px boundary', (t) => {
   for (const length of [16, 23, 24, 24.00005, 24.001, 25]) {
     for (const variant of ['dashed', 'emphasis']) {
-      const result = checkSvg(t, `
+      const result = checkGeometry(t, `
         <path data-edge-from="a" data-edge-to="result" data-edge-role="async" d="M 40 100 L 200 100" class="a-dashed" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
         <path data-edge-from="b" data-edge-to="result" data-edge-role="async" d="M ${200-length} 180 L ${200-length} 100 L 200 100" class="a-${variant}" stroke-width="1.4" marker-end="url(#arrowhead-${variant})"/>`);
-      const collisions = result.receipt.composition.issues.filter(x => x.code === 'composition/ambiguous-corridor');
+      const collisions = result.composition.issues.filter(x => x.code === 'composition/ambiguous-corridor');
       assert.equal(collisions.length, length <= 24.0001 && variant === 'dashed' ? 0 : 1, `${length}/${variant}`);
     }
   }
@@ -142,8 +151,8 @@ test('workflow v2 rejects mismatched roles, widths, nonterminal and opposing sho
     ['interior','b','result','async',1.4,'M 100 180 L 100 100 L 116 100 L 116 40 L 200 40'],
     ['opposing','result','a','async',1.4,'M 200 100 L 184 100 L 184 180'],
   ]) {
-    const checked=checkSvg(t,base+`<path data-edge-from="${from}" data-edge-to="${to}" data-edge-role="${role}" d="${route}" class="a-dashed" stroke-width="${width}" marker-end="url(#arrowhead-dashed)"/>`);
-    assert.equal(checked.receipt.composition.metrics.ambiguousCorridors,1,name);
+    const checked=checkGeometry(t,base+`<path data-edge-from="${from}" data-edge-to="${to}" data-edge-role="${role}" d="${route}" class="a-dashed" stroke-width="${width}" marker-end="url(#arrowhead-dashed)"/>`);
+    assert.equal(checked.composition.metrics.ambiguousCorridors,1,name);
   }
 });
 
@@ -200,17 +209,17 @@ test('workflow compiler diagnoses fixed shared trunks without overriding the aut
 });
 
 test('workflow v2 checker measures actual strokes, not stale composition point metadata', (t) => {
-  const result=checkSvg(t, `
+  const result=checkGeometry(t, `
     <path data-edge-from="a" data-edge-to="b" data-composition-points="40,40;180,40" d="M 40 100 L 180 100" class="a-default" marker-end="url(#arrowhead)"/>
     <path data-edge-from="a" data-edge-to="c" data-composition-points="40,60;180,60" d="M 40 100 L 180 100 L 180 180" class="a-default" marker-end="url(#arrowhead)"/>`);
-  assert.equal(result.receipt.composition.metrics.ambiguousCorridors,1);
+  assert.equal(result.composition.metrics.ambiguousCorridors,1);
 });
 
 test('workflow v2 does not exempt proper crossings between explicit paths sharing a node', (t) => {
-  const result=checkSvg(t,`
+  const result=checkGeometry(t,`
     <path data-edge-from="a" data-edge-to="b" d="M 40 100 L 150 100 L 150 20 L 220 20" class="a-default" marker-end="url(#arrowhead)"/>
     <path data-edge-from="a" data-edge-to="c" d="M 40 100 L 40 60 L 220 60 L 220 180" class="a-default" marker-end="url(#arrowhead)"/>`);
-  assert.equal(result.receipt.composition.metrics.properCrossings,1);
+  assert.equal(result.composition.metrics.properCrossings,1);
 });
 
 test('via crossing analysis preserves real touches and the v1 shared-endpoint contract', (t) => {
@@ -247,8 +256,8 @@ test('compiler and artifact checks both report independent shared arrowheads', (
   const result=compileWorkflow({workflow,qualityProfile:'standard'});
   assert.equal(result.ok,true,JSON.stringify(result));
   assert.equal(result.receipt.diagnostics.filter(d=>d.code==='composition/arrowhead-collision').length,1);
-  const checked=checkSvg(t,result.svg.replace(/^[\s\S]*?<svg[^>]*>/,'').replace(/<\/svg>\s*$/,''),'standard');
-  assert.equal(checked.receipt.composition.metrics.arrowheadCollisions,1);
+  const checked=checkGeometry(t,result.svg.replace(/^[\s\S]*?<svg[^>]*>/,'').replace(/<\/svg>\s*$/,''),'standard');
+  assert.equal(checked.composition.metrics.arrowheadCollisions,1);
 });
 
 test('composition diagnostics name edges by their authored index', () => {

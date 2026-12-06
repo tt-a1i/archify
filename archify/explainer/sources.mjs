@@ -40,11 +40,14 @@ function location(document, pointer, component) {
     ...(Number.isInteger(entry?.column) ? { column: entry.column } : {}) };
 }
 
+const CHART_EXAMPLE = '@chart type=bar data=latency.csv x=day y=p50,p99';
+
 function fail(document, pointer, component, reason, message, fix, example) {
   const examples = {
     source: '{"id":"router","title":"Router","path":"src/router.js","lines":[1,3]}',
     code: '{"id":"code","type":"code","source":"router"}',
     image: '{"id":"image","type":"image","path":"images/figure.png","alt":"Figure"}',
+    chart: CHART_EXAMPLE,
   };
   throwDiagnosticError(message, [{ code: `explainer/${reason}`, severity: 'error', message,
     subject: location(document, pointer, component),
@@ -168,7 +171,7 @@ function readContained(document, baseDir, relative, pointer, component, limit, l
 }
 
 /** Prepare source locations and freeze code/image bytes; never mutate author input. */
-export async function resolveExplainerSources(document, { repoRoot, baseDir, sourceMap, sourcePath } = {}) {
+export async function resolveExplainerSources(document, { repoRoot, baseDir, sourceMap, sourcePath, quality } = {}) {
   const context = { sourceMap, sourcePath };
   const sources = Object.create(null);
   const assets = Object.create(null);
@@ -206,6 +209,18 @@ export async function resolveExplainerSources(document, { repoRoot, baseDir, sou
       if (!entry.path || !entry.lines) fail(context,pointer,'code','code-source','Code requires a Git file and line range.','Add path and lines to the source.');
       repositorySources.push({entry,index});
     }
+  }
+
+  // Reuse the base64 payload already kept by dependencies without retaining a second full-file buffer.
+  const frozenFiles = new Map();
+  function readPinnedBytes(object, index) {
+    const frozen = frozenFiles.get(object);
+    return frozen ? Buffer.from(frozen.contentBase64, 'base64')
+      : gitBytes(context, repoRoot, ['show', object], `/sources/${index}`);
+  }
+  function freezePinnedBytes(object, bytes) {
+    if (!frozenFiles.has(object)) frozenFiles.set(object, digest(bytes));
+    return frozenFiles.get(object);
   }
 
   let repository = null;
@@ -246,7 +261,8 @@ export async function resolveExplainerSources(document, { repoRoot, baseDir, sou
         revision: repository.revision, path: reference.path, lines: Object.freeze([...entry.lines]),
         ...(reference.href ? { url: reference.href } : {}) };
       if (codeIds.has(entry.id)) {
-        const bytes = gitBytes(context, repoRoot, ['show', `${repository.revision}:${entry.path}`], `/sources/${index}`);
+        const object = `${repository.revision}:${entry.path}`;
+        const bytes = readPinnedBytes(object, index);
         let text;
         try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch {
           fail(context, `/sources/${index}`, 'code', 'source-encoding', 'Code sources must contain UTF-8 text.', 'Use a UTF-8 text source file.');
@@ -254,7 +270,7 @@ export async function resolveExplainerSources(document, { repoRoot, baseDir, sou
         if (text.includes('\0') || containsExplainerSecret(text, entry.path)) fail(context, `/sources/${index}`, 'code', 'secret-content',
           'This source cannot be displayed because it contains sensitive or binary content.', 'Use a public source file without secrets.');
         result.text = text.split(/\r\n|\n|\r/).slice(entry.lines[0] - 1, entry.lines[1]).join('\n');
-        const frozen = digest(bytes);
+        const frozen = freezePinnedBytes(object, bytes);
         Object.assign(result, { sha256: frozen.sha256, bytes: frozen.bytes });
         dependencies.push(Object.freeze({ kind: 'repository', id: entry.id, path: entry.path, revision: repository.revision, ...frozen }));
       }
@@ -269,12 +285,15 @@ export async function resolveExplainerSources(document, { repoRoot, baseDir, sou
     try { metadata = document.meta?.repository ? { ...document.meta.repository } : deriveRepository(context, repoRoot); } catch {}
     for (const { entry, index } of metadata ? cited : []) {
       try {
+        // Keep the plain citation if this checkout would supply another commit’s excerpt.
+        if (quality === 'showcase' && entry.revision && entry.revision.toLowerCase() !== String(metadata?.revision || '').toLowerCase()) continue;
         const verified = verifyRepositoryEvidence('architecture', { meta: { repository: metadata }, components: [{ id: entry.id, sources: [{ path: entry.path, line: entry.lines[0], end_line: entry.lines[1] }] }] }, repoRoot);
         const reference = verified.nodes[entry.id][0];
-        const bytes = gitBytes(context, repoRoot, ['show', `${verified.repository.revision}:${entry.path}`], `/sources/${index}`);
+        const object = `${verified.repository.revision}:${entry.path}`;
+        const bytes = readPinnedBytes(object, index);
         const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
         if (text.includes('\0') || containsExplainerSecret(text, entry.path)) continue;
-        const frozen = digest(bytes);
+        const frozen = freezePinnedBytes(object, bytes);
         sources[entry.id] = Object.freeze({ id: entry.id, ...(entry.title === undefined ? {} : { title: entry.title }), revision: verified.repository.revision, path: reference.path,
           lines: Object.freeze([...entry.lines]), ...(reference.href ? { url: reference.href } : {}), text: text.split(/\r\n|\n|\r/).slice(entry.lines[0] - 1, entry.lines[1]).join('\n'), sha256: frozen.sha256, bytes: frozen.bytes });
         dependencies.push(Object.freeze({ kind: 'repository', id: entry.id, path: entry.path, revision: verified.repository.revision, ...frozen }));
@@ -308,11 +327,47 @@ export async function resolveExplainerSources(document, { repoRoot, baseDir, sou
     if (!/\.(?:csv|json)$/iu.test(relative)) fail(context, `${pointer}/data/path`, 'chart', 'chart-data-format', 'Chart data is a .csv or .json file.', 'data=latency.csv');
     const bytes = readContained(context, baseDir, relative, pointer, 'chart', MAX_DATA_BYTES, '2 MiB');
     let built;
-    try { built = chartFromData(bytes, relative, block.data); } catch { built = { error: 'The data file is not UTF-8 text.' }; }
+    try { built = chartFromData(bytes, relative, block.data, { quality }); } catch { built = { error: 'The data file is not UTF-8 text.' }; }
     const chart = built.error ? built : compileExplainerChart(built.text);
-    if (chart.error) fail(context, pointer, 'chart', 'chart-data', chart.error, '@chart type=bar data=latency.csv x=day y=p50,p99');
+    if (chart.error) fail(context, pointer, 'chart', 'chart-data', chart.error, chart.fix || CHART_EXAMPLE);
     charts[block.id] = built.text;
     dependencies.push(Object.freeze({ kind: 'data', id: block.id, path: relative, ...digest(bytes) }));
   }
   return { sources: Object.freeze(sources), assets: Object.freeze(assets), charts: Object.freeze(charts), dependencies: Object.freeze(dependencies), repository };
+}
+
+export function validateRetainedExplainerCharts(document, {
+  dependencies = [], rebuiltIds = new Set(), quality, sourceMap, sourcePath, locateDiagnostic = entry => entry,
+} = {}) {
+  if (quality !== 'showcase') return;
+  const context = { sourceMap, sourcePath };
+  const dataById = new Map(dependencies.filter(dep => dep?.kind === 'data').map(dep => [dep.id, dep]));
+  for (const { block, pointer } of resources(document)) {
+    if (block.type !== 'chart' || !block.data || rebuiltIds.has(block.id)) continue;
+    const frozen = dataById.get(block.id);
+    if (!frozen || typeof frozen.contentBase64 !== 'string') {
+      throwDiagnosticError('The original chart has no frozen data evidence.', [locateDiagnostic({
+        code: 'explainer/patch-payload', severity: 'error',
+        message: 'The original chart has no frozen data evidence.',
+        subject: location(context, pointer, 'chart'),
+        evidence: { reason: 'payload', example: 'Rebuild the original artifact before patching.' },
+        supportedFixes: ['Rebuild the original artifact before patching.'],
+      })]);
+    }
+    const bytes = Buffer.from(frozen.contentBase64, 'base64');
+    const relative = frozen.path || block.data.path;
+    let built;
+    try { built = chartFromData(bytes, relative, block.data, { quality }); } catch { built = { error: 'The data file is not UTF-8 text.' }; }
+    const chart = built.error ? built : compileExplainerChart(built.text);
+    if (chart.error) {
+      try {
+        fail(context, pointer, 'chart', 'chart-data', chart.error, chart.fix || CHART_EXAMPLE);
+      } catch (error) {
+        if (error.archifyDiagnostics?.length) {
+          throwDiagnosticError(error.message, error.archifyDiagnostics.map(locateDiagnostic));
+        }
+        throw error;
+      }
+    }
+  }
 }
