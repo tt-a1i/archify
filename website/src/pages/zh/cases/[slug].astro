@@ -1,10 +1,17 @@
 ---
 import TaskCaseArticle from '../../../components/TaskCaseArticle.astro';
+import SourceCaseArticle from '../../../components/SourceCaseArticle.astro';
 import { taskCases } from '../../../data/task-cases.mjs';
+import { sourceCases } from '../../../data/source-cases.mjs';
 
 export function getStaticPaths() {
-  return taskCases.map(item => ({ params: { slug: item.slug }, props: { item } }));
+  return [
+    ...taskCases.map(item => ({ params: { slug: item.slug }, props: { item, kind: 'task' as const } })),
+    ...sourceCases.map(item => ({ params: { slug: item.slug }, props: { item, kind: 'source' as const } })),
+  ];
 }
-const { item } = Astro.props;
+const { item, kind } = Astro.props;
 ---
-<TaskCaseArticle item={item} lang="zh" />
+{kind === 'source'
+  ? <SourceCaseArticle item={item as typeof sourceCases[number]} lang="zh" />
+  : <TaskCaseArticle item={item as typeof taskCases[number]} lang="zh" />}

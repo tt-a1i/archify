@@ -35,6 +35,13 @@
 .task-evidence strong { display:block; margin-bottom:.5rem; font-size:.82rem; }
 .task-evidence p { margin:0; }
 .task-evidence code { overflow-wrap:anywhere; }
+.source-evidence { font-variant-numeric:tabular-nums; }
+.source-evidence td { min-width:9rem; }
+.source-evidence td:first-child, .source-evidence td:nth-child(2) { min-width:11rem; }
+.source-evidence p { margin:0 0 .65rem; }
+.source-permalink { display:block; margin:.35rem 0; overflow-wrap:anywhere; font-size:.78rem; line-height:1.55; }
+.source-boundary { margin:1.5rem 0; padding:1.25rem; border:1px solid var(--line-hi); border-left:3px solid var(--accent); border-radius:12px; background:var(--surface); }
+.source-boundary h3 { margin-top:0; }
 .digest-note { font-size:.85rem; line-height:1.7; }
 .markdown-citation { margin:1.5rem 0; padding:1rem; border:1px solid var(--line-hi); border-radius:12px; background:var(--surface); }
 .markdown-citation summary { min-height:44px; display:flex; align-items:center; cursor:pointer; font-weight:600; }
@@ -42,5 +49,5 @@
 .markdown-citation-actions { display:flex; align-items:center; flex-wrap:wrap; gap:.75rem; }
 .markdown-citation-actions button { min-height:44px; padding:.5rem .9rem; border:1px solid var(--line-hi); border-radius:8px; background:var(--surface); color:var(--text); font:inherit; cursor:pointer; }
 .copy-status { margin:0; font-size:.85rem; color:var(--text-2); }
-.copy-status:empty { display:none; }
+.copy-status:empty { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 @media(max-width:520px) { .task-evidence { grid-template-columns:1fr; } }
