@@ -6,6 +6,18 @@ Use it to make anything complex easy to see and explore — travel schedules, ap
 
 The generated diagram is a model of the facts its author supplied. Passing its checks does not prove that a running system behaves that way.
 
+**Quick install (official `archify.si` / `tt-a1i/archify` Skills CLI commands):**
+
+- **Claude Code** (global copy into `~/.claude/skills/`):
+
+<pre><code>npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent claude-code --global --copy --yes</code></pre>
+
+- **Codex CLI** (global copy into `~/.agents/skills/`):
+
+<pre><code>npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent codex --global --copy --yes</code></pre>
+
+Using Cursor, OpenCode, GitHub Copilot, or a project-only scope? Jump to [Set up your agent](#setup) or select your agent in [Start](start.html#install).
+
 <span id="responsibilities" class="section-anchor" aria-hidden="true"></span>
 
 ## What your agent does, and what Archify does
@@ -227,6 +239,10 @@ Use [Architecture Diagnosis](#repository-evidence) to run static Code Analysis o
 ### Is it free, and which Archify is this?
 
 This guide concerns the [tt-a1i/archify open-source project](https://github.com/tt-a1i/archify), whose official website is [archify.si](https://archify.si). Its code is Apache-2.0 licensed. Your agent or other services may have their own costs and terms. A similarly named browser extension or paid service is not affiliated with this project. See the [tool comparison](compare.html) for when another diagramming tool fits better.
+
+### How do I install Archify in Claude Code or Codex CLI?
+
+Run the official Skills CLI command from `https://archify.si` (or `tt-a1i/archify`) instead of third-party skill repackages: `npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent claude-code --global --copy --yes` for Claude Code, or `--agent codex` for Codex CLI. Omit `--global` for a repository-only installation. See [Set up your agent](#setup) for scope and environment details.
 
 ### What should I do next?
 

@@ -267,6 +267,10 @@ test('the bundled checkout-ledger example validates at showcase and builds a ver
     assert.match(svg, /data-change="removed"/);
     assert.doesNotMatch(svg, /<animate|<script/);
   }
+  const schemaSvg = fs.readFileSync(receipt.assets.find((asset) => asset.id === 'schema-light').path, 'utf8');
+  const ledgerGroup = schemaSvg.match(/<g id="node-ledger_entries"[\s\S]*?<\/g>\s*<\/g>/)[0];
+  assert.match(ledgerGroup, /data-story-node-badge=""/, 'ledger_entries keeps its labeled pill on the top edge');
+  assert.match(ledgerGroup, />\+ Added</, 'the schema view labels the added table');
   const markdown = fs.readFileSync(receipt.markdown.path, 'utf8');
   assert.equal(findRiskVerdict(markdown), null);
   assert.match(markdown, /<details>\s*<summary><b>Checkout request sequence<\/b><\/summary>/);

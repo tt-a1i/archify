@@ -616,13 +616,12 @@ function nodeTextBoxes(groupSvg) {
       : badgeTextWidth(match[2].replace(/<[^>]+>/g, ''), fontSize);
     const anchor = attrs['text-anchor'] || 'start';
     const left = anchor === 'middle' ? x - width / 2 : anchor === 'end' ? x - width : x;
-    boxes.push({ x: left, y: y - fontSize, width, height: fontSize * 1.3 });
+    boxes.push({ x: left, y: y - fontSize * 0.75, width, height: fontSize });
   }
   return boxes;
 }
 
-function pillOverlapsText(pill, boxes) {
-  const pad = 2;
+function pillOverlapsText(pill, boxes, pad = 2) {
   return boxes.some((box) => pill.x < box.x + box.width + pad
     && box.x < pill.x + pill.width + pad
     && pill.y < box.y + box.height + pad
@@ -695,7 +694,7 @@ export function upgradeSvgNodeBadges(svg, diagramType, { isZh = false, mode = 'l
       y = round1(Math.max(vy + 1.5, Math.min(maxY, node.y - pillH / 2)));
     }
     const pill = { x, y, width: pillW, height: pillH };
-    if (pillOverlapsText(pill, textBoxes) || pillCoversArrowhead(pill, arrowheads)) continue;
+    if (pillOverlapsText(pill, textBoxes, 0) || pillCoversArrowhead(pill, arrowheads)) continue;
     const revised = `<g data-change-badge="${state}" data-story-node-badge="" pointer-events="none"><rect x="${x}" y="${y}" width="${pillW}" height="${pillH}" rx="6" class="c-mask"/><rect x="${x}" y="${y}" width="${pillW}" height="${pillH}" rx="6" class="c-change-badge-${state}" stroke-width="1"/><text x="${round1(x + pillW / 2)}" y="${round1(y + 12.5)}" class="t-change-badge-${state}" font-size="${fontSize}" font-weight="600" text-anchor="middle">${labels[state]}</text></g>`;
     const updated = group.svg.slice(0, badge.index) + revised + group.svg.slice(badge.index + badge[0].length);
     result = result.slice(0, group.start) + updated + result.slice(group.end);

@@ -272,13 +272,12 @@ function nodeTextBoxesAst(group) {
       : badgeTextWidth(textContent(node), fontSize);
     const anchor = attr(node, 'text-anchor') || 'start';
     const left = anchor === 'middle' ? x - width / 2 : anchor === 'end' ? x - width : x;
-    boxes.push({ x: left, y: y - fontSize, width, height: fontSize * 1.3 });
+    boxes.push({ x: left, y: y - fontSize * 0.75, width, height: fontSize });
   }
   return boxes;
 }
 
-function pillOverlapsText(pill, boxes) {
-  const pad = 2;
+function pillOverlapsText(pill, boxes, pad = 2) {
   return boxes.some((box) => pill.x < box.x + box.width + pad
     && box.x < pill.x + pill.width + pad
     && pill.y < box.y + box.height + pad
@@ -346,7 +345,7 @@ function expandLabeledStatusBadgesAst(svgNode, layout, callouts, palette, isZh) 
       pillY = Math.max(minY, node.y - 9);
     }
     const pill = { x: pillX, y: pillY, width: pillW, height: 18 };
-    if (pillOverlapsText(pill, textBoxes) || pillCoversArrowhead(pill, arrowheads)) continue;
+    if (pillOverlapsText(pill, textBoxes, 0) || pillCoversArrowhead(pill, arrowheads)) continue;
     setAttr(badge, 'data-story-node-badge', '');
     setAttr(badge, 'pointer-events', 'none');
     renderPillChildren(badge, { x: pillX, y: pillY, width: pillW, text: labels[state], tone: state, palette });
