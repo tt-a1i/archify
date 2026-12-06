@@ -1,4 +1,4 @@
-# AI 画流程图怎么选？Archify、draw.io 和 ProcessOn 的交付方式
+# Mermaid 替代与 AI 架构图、流程图怎么选？Archify 对比 draw.io、D2 与 ProcessOn
 
 **先说结论：** 要在编辑器里继续拖拽、修改 `.drawio` 文件，选 **draw.io（diagrams.net）**，可用官方 AI 或 MCP 起稿。要用中文模板在线协作，选 **ProcessOn**，可用一句话生成流程图。要让多人实时手绘，或让 Agent 通过 MCP 参与编辑共享白板，选 **Excalidraw**。小流程图要嵌进 Markdown 代码块，选 **Mermaid**；要在 CI 里维护纯文本 DSL 或 C4 模型，选 **PlantUML、D2 或 LikeC4**。如果要把流程说明、规划或代码仓库交给 **Claude Code、Cursor、Codex、OpenCode 或 GitHub Copilot**，让同事双击打开 HTML、离线点选节点追踪上下游，选开源的 **Archify**。它的 10 种原生图型采用确定性路由，默认运行浏览器检查（先看[一年年假怎么排流程图](cases/life/leave-plan.workflow.html)）。需要把结论、图和步骤合在一页时，也可选用 4 套风格的一页式解答（Explainer）。
 
