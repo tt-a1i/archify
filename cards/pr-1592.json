@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1592,
+  "author": "CaoYuhaoCarl",
+  "title": "perf(explainer): reuse pinned file reads across citations",
+  "mergedAt": "2026-12-06T08:53:02Z",
+  "mergeCommit": "d4644cbbe6c0a58f4ce2445392aac02892b89b28",
+  "url": "https://github.com/tt-a1i/archify/pull/1592"
+}
