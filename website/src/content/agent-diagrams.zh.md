@@ -6,6 +6,18 @@ Archify 是面向 Coding Agent 的开源可视化技能，安装示例覆盖 Cla
 
 图表达的是作者提供的事实模型。通过图表校验，不等于证明真实系统确实如此运行。
 
+**快速安装（官方 `archify.si` / `tt-a1i/archify` Skills CLI 命令）：**
+
+- **Claude Code**（全局复制到 `~/.claude/skills/`）：
+
+<pre><code>npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent claude-code --global --copy --yes</code></pre>
+
+- **Codex CLI**（全局复制到 `~/.agents/skills/`）：
+
+<pre><code>npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent codex --global --copy --yes</code></pre>
+
+使用 Cursor、OpenCode、GitHub Copilot，或仅安装到当前项目？直接查看[先配置你实际使用的 Agent](#setup)或在[快速开始](start.html#install)中选择对应工具。
+
 <span id="responsibilities" class="section-anchor" aria-hidden="true"></span>
 
 ## Agent 和 Archify 分别负责什么？
@@ -227,6 +239,10 @@ Archify 支持架构图、工作流、时序图、数据流、生命周期、实
 ### 免费吗？这里说的是哪个 Archify？
 
 这里指 [tt-a1i/archify 开源项目](https://github.com/tt-a1i/archify)，官方网站是 [archify.si](https://archify.si)。项目代码采用 Apache-2.0 许可证。你使用的 Agent 或其他服务可能另有费用与条款；同名浏览器插件或收费服务与该项目无关。何时选择其他画图工具，可看[工具对比](compare.html)。
+
+### 如何在 Claude Code 或 Codex CLI 中安装 Archify？
+
+直接使用官方 `https://archify.si`（或 `tt-a1i/archify`）源执行 Skills CLI 命令，避免误装第三方转包：Claude Code 执行 `npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent claude-code --global --copy --yes`，Codex CLI 将 `--agent` 改为 `codex`；仅项目级安装去掉 `--global`。详见[先配置你实际使用的 Agent](#setup)。
 
 ### 接下来做什么？
 

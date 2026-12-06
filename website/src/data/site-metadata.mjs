@@ -19,11 +19,11 @@ const descriptions = {
   },
   'agent-diagrams': {
     en: ['Interactive Architecture Diagram Skill for AI Agents — Archify', 'Use Archify with Claude Code, Codex, or Cursor: 10 diagram types in offline interactive HTML, source architecture diagnosis, and PR change walkthroughs.'],
-    zh: ['Archify Agent 画图指南 — 从想法、生活规划到代码仓', '用 Claude Code、Codex、Cursor、OpenCode 或 GitHub Copilot 把自然语言想法、生活流程、Mermaid 草稿或代码仓库快速变成十种可交互 HTML 图、四风格一页式解答、Story 1080p 演练视频与内置架构诊断。'],
+    zh: ['Claude Code 与 Codex 架构图 Skill 指南 — Archify', '用 Claude Code、Codex CLI、Cursor、OpenCode 或 GitHub Copilot 安装 Archify Skill，把自然语言、Mermaid 草稿或代码仓库快速变成 10 种离线交互 HTML 架构图、一页式解答、源码架构诊断与 PR 变更导览。'],
   },
   compare: {
     en: ['Mermaid Alternatives for AI Coding Agents — Archify vs draw.io & D2', 'See how Archify compares with Mermaid, draw.io, Excalidraw, PlantUML, D2, and open-source Skills: offline interactive HTML with browser-verified layout.'],
-    zh: ['Archify 对比 draw.io、ProcessOn、Mermaid：AI 流程图怎么选', '流程图和架构图该用什么工具？对照 Archify 与 draw.io、ProcessOn、Mermaid、Excalidraw、PlantUML、D2、LikeC4、Eraser.io，了解 10 种图型和架构诊断的用途，查看实际成品，判断何时选择手动画图、文本绘图或 Agent 工作流。'],
+    zh: ['Mermaid 替代与 AI 架构图工具对比：Archify、draw.io、D2 与 ProcessOn', '找 Mermaid 替代或对比 AI 架构图与流程图工具？全面对照 Archify 与 Mermaid、draw.io、Excalidraw、PlantUML、D2、LikeC4、ProcessOn 及开源 Agent Skill，看何时选离线交互 HTML、手动画布或纯文本 DSL，并附真实成品。'],
   },
   index: {
     en: ['Archify — Interactive Diagrams, Explainers, Diagnosis & Story Video', 'An open-source Agent Skill (Apache-2.0) with offline HTML, 10 diagram types, explainers, Architecture Diagnosis, Story video export, and PR walkthroughs.'],
