@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { stageCleanSkill } from '../scripts/stage-clean-skill.mjs';
+import { resolvePackageArchive } from '../scripts/package-archive.mjs';
 import { stageSkillDistribution } from '../website/scripts/stage-skill-distribution.mjs';
 
 const require = createRequire(import.meta.url);
@@ -33,7 +34,7 @@ function metadata(content) {
 
 function extractArchive(destination) {
   fs.mkdirSync(destination, { recursive: true });
-  const archive = path.join(repoRoot, 'archify.zip');
+  const archive = resolvePackageArchive(repoRoot);
   // Avoid loading the PowerShell 7 Archive module in Windows PowerShell 5.1
   // when the test process inherits PSModulePath from a pwsh parent.
   const result = process.platform === 'win32'

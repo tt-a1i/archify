@@ -11,8 +11,8 @@ import { fail } from '../shared/diagnostics.mjs';
 export const id = 'java';
 // Extraction logic revision; see extract/ts/index.mjs and docs/TECH-GUIDE.md.
 export const REVISION = 14;
-export const detect = (root, config) => listFiles(root, config).some(isJavaSource);
-export const countSources = (root, config) => listFiles(root, config).filter(isJavaSource).length;
+export const detect = (root, config, files = listFiles(root, config)) => files.some(isJavaSource);
+export const countSources = (root, config, files = listFiles(root, config)) => files.filter(isJavaSource).length;
 
 export function extract(root, config, { onCapture } = {}) {
   if (config.java !== undefined && (config.java === null || typeof config.java !== 'object' || Array.isArray(config.java)

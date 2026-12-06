@@ -92,7 +92,7 @@ test('browser gate focuses maintained browser suites and supports explicit concu
     ...(supportsConcurrency ? ['--concurrency=1'] : [])]);
   assert.equal(result.status, 0, result.stderr);
   const call = JSON.parse(result.stdout);
-  assert.deepEqual(call.args, ['--test', ...(supportsConcurrency ? ['--test-concurrency=1'] : []), ...files]);
+  assert.deepEqual(call.args, ['--test', ...(supportsConcurrency ? ['--test-concurrency=1'] : []), ...files.map(file => path.normalize(file))]);
   assert.match(result.stderr, supportsConcurrency ? /2 files, concurrency 1/ : /2 files, concurrency Node default/);
 });
 
@@ -107,7 +107,7 @@ test('browser gate forwards a validated test name pattern', (t) => {
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout).args, [
     '--test', ...(supportsConcurrency ? ['--test-concurrency=2'] : []),
-    '--test-name-pattern=locale.*日本語', 'test/i18n-browser.test.mjs',
+    '--test-name-pattern=locale.*日本語', path.join('test', 'i18n-browser.test.mjs'),
   ]);
 });
 
@@ -198,29 +198,30 @@ test('CI browser profiles preserve the exact Atlas and media test inventories ac
   const list = (env = {}, args = []) => spawnSync(process.execPath, [runner, '--list', ...args], {
     encoding: 'utf8', env: { ...process.env, ARCHIFY_CHROME: '', ...env },
   });
-  const full = list().stdout.trim().split('\n');
+  const listedFiles = result => result.stdout.trim().split('\n').map(file => path.basename(file));
+  const full = listedFiles(list());
   const cases = [
-    [{ CI_BROWSER_PROFILE: 'atlas' }, full.filter(file => file.startsWith('test/code-analysis-'))],
-    [{ CI_STORY_BROWSER_OWNER: 'webm' }, full.filter(file => file !== 'test/story-browser.test.mjs')],
+    [{ CI_BROWSER_PROFILE: 'atlas' }, full.filter(file => file.startsWith('code-analysis-'))],
+    [{ CI_STORY_BROWSER_OWNER: 'webm' }, full.filter(file => file !== 'story-browser.test.mjs')],
   ];
   for (const [env, expected] of cases) {
     const selected = [];
     for (const index of [1, 2, 3, 4]) {
       const result = list(env, [`--shard=${index}/4`]);
       assert.equal(result.status, 0, result.stderr);
-      const files = result.stdout.trim().split('\n');
+      const files = listedFiles(result);
       assert.ok(files.every(Boolean));
       selected.push(...files);
     }
     assert.deepEqual(selected.sort(), expected.sort());
   }
-  assert.ok(full.includes('test/story-browser.test.mjs'));
-  const mediaShards = [1, 2, 3, 4].map(index => list(
+  assert.ok(full.includes('story-browser.test.mjs'));
+  const mediaShards = [1, 2, 3, 4].map(index => listedFiles(list(
     { CI_STORY_BROWSER_OWNER: 'webm' }, [`--shard=${index}/4`],
-  ).stdout.trim().split('\n'));
+  )));
   assert.notEqual(
-    mediaShards.findIndex(files => files.includes('test/desktop-reader-browser.test.mjs')),
-    mediaShards.findIndex(files => files.includes('test/packaged-examples-browser.test.mjs')),
+    mediaShards.findIndex(files => files.includes('desktop-reader-browser.test.mjs')),
+    mediaShards.findIndex(files => files.includes('packaged-examples-browser.test.mjs')),
   );
   for (const env of [{ CI_BROWSER_PROFILE: 'atals' }, { CI_STORY_BROWSER_OWNER: 'unknown' }]) {
     assert.notEqual(list(env).status, 0);

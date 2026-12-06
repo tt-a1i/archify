@@ -10,7 +10,12 @@ function normalizeRelPath(rawPath, repoRoot) {
 
 export function resolveMapping(ir, graph, map) {
   const result = new Map();
-  const files = new Map(graph.modules.map((m) => [m.id, []]));
+  const files = new Map();
+  const modulesById = new Map();
+  for (const m of graph.modules) {
+    files.set(m.id, []);
+    if (!modulesById.has(m.id)) modulesById.set(m.id, m);
+  }
   const fileModules = new Map(Object.entries(graph.fileModules || {}));
   for (const [file, id] of fileModules) files.get(id)?.push(file);
   // Historical graph exports lack fileModules; retain their entry-file anchors
@@ -27,6 +32,7 @@ export function resolveMapping(ir, graph, map) {
     seenPrefix.add(key);
     prefixes.push({ cid, prefix, depth: prefix ? prefix.split('/').length : 0 });
   };
+  let byDepth;
   for (const c of ir.components) {
     if (map && Array.isArray(map[c.id])) { result.set(c.id, [...new Set(map[c.id])]); continue; }
     const ids = new Set();
@@ -35,9 +41,11 @@ export function resolveMapping(ir, graph, map) {
       if (rel === null) continue;
       let id = fileModules.get(rel);
       if (!id && !graph.fileModules && rel) {
-        const byDepth = [...graph.modules].sort((a, b) => b.path.split('/').length - a.path.split('/').length);
+        byDepth ??= graph.modules.map(m => ({ module: m, depth: m.path.split('/').length }))
+          .sort((a, b) => b.depth - a.depth).map(({ module }) => module);
         const exact = byDepth.find((m) => m.path === rel);
-        const hasChildren = byDepth.some((m) => m.path.startsWith(`${rel}/`));
+        const prefix = `${rel}/`;
+        const hasChildren = byDepth.some((m) => m.path.startsWith(prefix));
         const enclosing = hasChildren ? null : byDepth.find((m) => m.path && rel.startsWith(`${m.path}/`));
         id = (exact || enclosing)?.id;
       }
@@ -46,9 +54,9 @@ export function resolveMapping(ir, graph, map) {
     }
     // A component with no sources whose id is a module id (the bridge IR, or an IR that reuses
     // module ids on purpose) maps to that module.
-    if (!ids.size && !(c.sources || []).length && graph.modules.some((m) => m.id === c.id)) ids.add(c.id);
+    if (!ids.size && !(c.sources || []).length && modulesById.has(c.id)) ids.add(c.id);
     for (const id of ids) {
-      const p = graph.modules.find((m) => m.id === id);
+      const p = modulesById.get(id);
       if (p?.path && files.get(id).some((file) => file.startsWith(`${p.path}/`))) addPrefix(c.id, p.path);
     }
     result.set(c.id, [...ids]);

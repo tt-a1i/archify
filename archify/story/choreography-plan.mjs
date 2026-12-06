@@ -56,6 +56,10 @@ export function validatePortableSourcePath(filePath, pointer = '/story/detail/pa
   }
 }
 
+export function splitStorySourceLines(text) {
+  return text === '' ? [] : text.replace(/\r?\n$/, '').split(/\r?\n/);
+}
+
 export function readLocalSourceLines(filePath, { baseDir, repoRoot, requireSource = false, onRead } = {}) {
   validatePortableSourcePath(filePath);
   const roots = [repoRoot, baseDir].filter(Boolean);
@@ -73,7 +77,7 @@ export function readLocalSourceLines(filePath, { baseDir, repoRoot, requireSourc
       });
     }
     onRead?.(candidate);
-    return text.split(/\r?\n/);
+    return splitStorySourceLines(text);
   }
   if (requireSource) {
     failChoreography('story/source-not-found', 'views', `Could not read source file "${filePath}" from ${repoRoot || baseDir || 'workspace'}.`, {
