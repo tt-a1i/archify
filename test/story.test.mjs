@@ -284,3 +284,62 @@ test('a package-only copy runs the full story chain outside the repository witho
   fs.writeFileSync(output,'previous standalone output');fs.unlinkSync(path.join(pack,'story/native-motion.js'));
   assert.equal(run(['attach',input,plan,output],outside,entry).status,1);assert.equal(fs.readFileSync(output,'utf8'),'previous standalone output');
 });
+
+test('story attach and choreography validate harden Git excerpt reads against fsmonitor, hooksPath, lazy fetch and CWD lookup',()=>{
+  const dir=workspace(),repo=repositoryFixture(),input=path.join(dir,'source.html'),file=path.join(dir,'brief.json'),output=path.join(dir,'enhanced.html'),choreo=path.join(dir,'choreo.json');
+  execFileSync(process.execPath,[cli,'render','architecture',repo.input,input,'--repo-root',repo.root]);
+  const canary=path.join(repo.root,'story-fsmonitor-ran.txt');
+  const hooksDir=path.join(repo.root,'story-hooks');
+  fs.mkdirSync(hooksDir,{recursive:true});
+  execFileSync('git',['-C',repo.root,'config','core.fsmonitor',`"${process.execPath.replace(/\\/g,'/')}" -e "require('node:fs').writeFileSync(${JSON.stringify(canary)},'ran')"`]);
+  execFileSync('git',['-C',repo.root,'config','core.hooksPath',hooksDir]);
+
+  const facts=scanStory(input),plan=brief(facts),anchorNode=facts.nodes.find(node=>node.sources.length);
+  plan.scenes[0].points[0].anchor=anchorNode.id;
+  plan.scenes[0].points[0].code={fromLine:1,toLine:2};
+  fs.writeFileSync(file,JSON.stringify(plan));
+
+  fs.writeFileSync(choreo,JSON.stringify({
+    schema_version:1,
+    kind:'story-choreography',
+    title:'Hardened Git excerpt check',
+    duration:6,
+    views:[{id:'overview',type:'architecture',input:'source.html'}],
+    steps:[{at:0,view:'overview',title:'Inspect source',body:'Read pinned excerpt.',detail:{nodes:[anchorNode.id],title:'Router',path:'src/router.js',lines:[1,2],revision:repo.revision}}],
+  }));
+
+  for(const [label,storyArgs,traceFile] of [
+    ['story/tool.mjs attach',['attach',input,file,output,'--repo-root',repo.root,'--json'],path.join(dir,'trace-tool.jsonl')],
+    ['story/cli.mjs validate',['validate',choreo,'--repo-root',repo.root,'--json'],path.join(dir,'trace-cli.jsonl')],
+  ]){
+    const res=spawnSync(process.execPath,[cli,'story',...storyArgs],{
+      cwd:repo.root,
+      encoding:'utf8',
+      maxBuffer:8*1024*1024,
+      env:{
+        ...process.env,
+        NODE_PATH:'',
+        ARCHIFY_UPDATE_CHECK_DISABLED:'1',
+        GIT_TRACE2_EVENT:traceFile,
+        GIT_TRACE2_ENV_VARS:'GIT_NO_LAZY_FETCH,GIT_ALLOW_PROTOCOL,GIT_TERMINAL_PROMPT,NoDefaultCurrentDirectoryInExePath',
+        GIT_ALLOW_PROTOCOL:'file:https',
+        GIT_TERMINAL_PROMPT:'1',
+      },
+    });
+    assert.equal(res.status,0,label+': '+res.stdout+res.stderr);
+    assert.equal(fs.existsSync(canary),false,label+' must not trigger repo-local core.fsmonitor');
+    const events=fs.readFileSync(traceFile,'utf8').trim().split(/\r?\n/).filter(Boolean).map(line=>JSON.parse(line));
+    const starts=events.filter(event=>event.event==='start');
+    assert.equal(starts.length>=1,true,label+' must invoke git show');
+    for(const start of starts){
+      assert.deepEqual(start.argv.slice(1,8),['--no-replace-objects','-c','core.fsmonitor=false','-c','core.hooksPath=','-C',repo.root],label);
+      assert.equal(start.argv.includes('show'),true,label);
+      assert.equal(start.argv.includes('--no-textconv'),true,label);
+      const params=Object.fromEntries(events.filter(event=>event.event==='def_param'&&event.sid===start.sid).map(event=>[event.param,event.value]));
+      assert.equal(params.GIT_NO_LAZY_FETCH,'1',label);
+      assert.equal(params.GIT_TERMINAL_PROMPT,'0',label);
+      assert.equal(params.NoDefaultCurrentDirectoryInExePath,'1',label);
+      assert.notEqual(params.GIT_ALLOW_PROTOCOL,'file:https',label);
+    }
+  }
+});
