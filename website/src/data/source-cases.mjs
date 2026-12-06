@@ -167,6 +167,86 @@ export const sourceCases = [
       starterPrompt: '只审查 spf13/cobra 固定提交 e392f3204db0445f1f4ad47448b04d8c8ad04c2a。追踪 ExampleGenMan:33 与 GenManTreeFromOpts:78 到 GenMan:104，展示 fillHeader:117 接收第 108 行的 DisableAutoGenTag，并在 w.Write(md2man.Render(b)):113 处以虚线静态未知 io.Writer 边停止。不要虚构具体 writer、文件路径或完整 caller 集合。',
     },
   },
+  {
+    slug: 'dify-plugin-sandbox',
+    page: 'cases/dify-plugin-sandbox',
+    artifact: 'cases/dify-plugin-sandbox.architecture.html',
+    input: 'cases/dify-plugin-sandbox.architecture.json',
+    diagramType: 'architecture',
+    repository: {
+      name: 'langgenius/dify',
+      url: 'https://github.com/langgenius/dify',
+      revision: '8394eb190b16544e0d6c8b005fd18d7f07a00e71',
+    },
+    en: {
+      title: 'Dify Plugin Daemon & Sandbox SSRF Boundaries — Archify',
+      description: "Inspect Dify's Nginx /e/ route, plugin_daemon trust_env=False client, sandbox network isolation, and dual Squid SSRF proxies at pinned commit 8394eb1.",
+      question: 'How do Dify API, Plugin Daemon, Code Sandbox, and SSRF proxies actually isolate traffic, and which assumptions mislead?',
+      shortAnswer: [
+        'At pinned commit 8394eb1, Dify wires two distinct ingress paths through Nginx: /console/api, /api, and /v1 route to api:5001, while /e/ proxies directly to plugin_daemon:5002 with Dify-Hook-Url. Internally, API and Celery workers call plugin_daemon via a pooled httpx client that explicitly sets trust_env=False, whereas CodeExecutor calls sandbox:8194 without disabling environment proxy inheritance.',
+        'Two network boundaries are easy to misread: sandbox sits solely on the internal-only ssrf_proxy_network and relies on ssrf_proxy:3128 for outbound requests, whereas plugin_daemon attaches to both ssrf_proxy_network and default; and Dify also runs a separate local_sandbox (shellctl:5004) with its own dedicated agent_ssrf_proxy:3128. This is independent static source analysis, not upstream endorsement or a runtime trace.',
+      ],
+      path: [
+        { heading: '1. Nginx splits public traffic between API and Plugin Daemon', paragraphs: ['docker/nginx/conf.d/default.conf.template sends /console/api, /api, and /v1 to api:5001, while location /e/ proxies directly to plugin_daemon:5002 and injects Dify-Hook-Url. Plugin endpoints therefore do not pass through the Python API container on ingress.'] },
+        { heading: '2. Asymmetric httpx proxy handling inside Dify API & Workers', paragraphs: ['BasePluginClient builds its pooled httpx.Client with trust_env=False (max_connections=100, max_keepalive_connections=50) and authenticates with X-Api-Key from PLUGIN_DAEMON_KEY. By contrast, _build_code_executor_client constructs httpx.Client without trust_env=False when posting to /v1/sandbox/run with enable_network=True.'] },
+        { heading: '3. Two isolated sandbox networks and two Squid proxies', paragraphs: ['The code-execution sandbox attaches only to ssrf_proxy_network (internal: true) and configures HTTP_PROXY/HTTPS_PROXY to http://ssrf_proxy:3128, where Squid blocks to_private_networks and allows .marketplace.dify.ai. Separately, local_sandbox runs shellctl on port 5004 with HTTP_PROXY/HTTPS_PROXY pointed to agent_ssrf_proxy:3128 over local_sandbox_proxy_network.'] },
+      ],
+      evidence: [
+        { from: 'nginx', to: 'api_worker', kind: 'config / deployment wiring', summary: 'Nginx routes /console/api, /api, and /v1 to api:5001.', sources: [{ path: 'docker/nginx/conf.d/default.conf.template', line: 8, endLine: 33 }] },
+        { from: 'nginx', to: 'plugin_daemon', kind: 'config / deployment wiring', summary: 'Nginx proxies /e/ directly to plugin_daemon:5002 with Dify-Hook-Url.', sources: [{ path: 'docker/nginx/conf.d/default.conf.template', line: 47, endLine: 52 }] },
+        { from: 'api_worker', to: 'plugin_daemon', kind: 'direct HTTP/RPC call', summary: 'Pooled httpx.Client uses PLUGIN_DAEMON_URL, X-Api-Key, and explicit trust_env=False.', sources: [{ path: 'api/core/plugin/impl/base.py', line: 52, endLine: 79 }, { path: 'api/core/plugin/impl/base.py', line: 154, endLine: 187 }] },
+        { from: 'plugin_daemon', to: 'api_worker', kind: 'config / deployment wiring', summary: 'Plugin Daemon configures DIFY_INNER_API_URL=http://api:5001 and shares both ssrf_proxy_network and default.', sources: [{ path: 'docker/envs/core-services/plugin-daemon.defaults', line: 69, endLine: 82 }, { path: 'docker/docker-compose.yaml', line: 657, endLine: 678 }] },
+        { from: 'api_worker', to: 'sandbox', kind: 'direct HTTP/RPC call', summary: 'CodeExecutor posts to /v1/sandbox/run with enable_network=True using an httpx.Client that omits trust_env=False.', sources: [{ path: 'api/core/helper/code_executor/code_executor.py', line: 19, endLine: 47 }, { path: 'api/core/helper/code_executor/code_executor.py', line: 81, endLine: 105 }] },
+        { from: 'sandbox', to: 'ssrf_proxy', kind: 'config / deployment wiring', summary: 'sandbox attaches only to internal ssrf_proxy_network and routes HTTP(S)_PROXY to ssrf_proxy:3128; Squid denies to_private_networks.', sources: [{ path: 'docker/docker-compose.yaml', line: 604, endLine: 620 }, { path: 'docker/envs/core-services/sandbox.defaults', line: 5, endLine: 25 }, { path: 'docker/ssrf_proxy/squid.conf.template', line: 3, endLine: 17 }] },
+        { from: 'local_sandbox', to: 'agent_ssrf_proxy', kind: 'config / deployment wiring', summary: 'local_sandbox runs shellctl on 5004 with HTTP(S)_PROXY set to dedicated agent_ssrf_proxy:3128 over local_sandbox_proxy_network.', sources: [{ path: 'docker/docker-compose.yaml', line: 631, endLine: 643 }, { path: 'docker/docker-compose.yaml', line: 813, endLine: 815 }, { path: 'docker/docker-compose.yaml', line: 1421, endLine: 1435 }] },
+      ],
+      boundaries: [
+        { heading: 'Plugin client disables env proxies (trust_env=False), while CodeExecutor does not', paragraphs: ['api/core/plugin/impl/base.py explicitly passes trust_env=False to its pooled httpx.Client so container HTTP_PROXY settings do not hijack api-to-plugin_daemon calls. api/core/helper/code_executor/code_executor.py omits trust_env=False, so misconfigured container proxy environment variables can intercept sandbox calls unless NO_PROXY excludes sandbox.'], sources: [{ path: 'api/core/plugin/impl/base.py', line: 76, endLine: 79 }, { path: 'api/core/helper/code_executor/code_executor.py', line: 43, endLine: 47 }] },
+        { heading: 'sandbox is internal-only, whereas plugin_daemon attaches to default and /e/ bypasses api', paragraphs: ['sandbox connects only to ssrf_proxy_network (internal: true), forcing egress through Squid ssrf_proxy:3128. By contrast, plugin_daemon connects to both ssrf_proxy_network and default, and Nginx exposes /e/ directly to plugin_daemon:5002 without traversing api:5001.'], sources: [{ path: 'docker/docker-compose.yaml', line: 619, endLine: 620 }, { path: 'docker/docker-compose.yaml', line: 676, endLine: 678 }, { path: 'docker/nginx/conf.d/default.conf.template', line: 47, endLine: 52 }] },
+      ],
+      limits: [
+        'This article is independent static source analysis, not an endorsement by the Dify maintainers. Conclusions are limited to langgenius/dify commit 8394eb190b16544e0d6c8b005fd18d7f07a00e71.',
+        'Direct Python HTTP client calls and Docker Compose / Nginx deployment wiring are labeled separately. Runtime overrides in docker/.env, custom Squid templates, Kubernetes manifests, or external reverse proxies can alter effective routing.',
+        'The seven evidence edges cover the Nginx, API/worker, Plugin Daemon, Code Sandbox, Local Sandbox, and Squid SSRF proxy boundary; database, vector store, Redis, and model-provider edges are intentionally outside this scope.',
+        'Static source review does not prove live SSRF enforcement, container firewall rules, or production request latency.',
+      ],
+      starterPrompt: 'Audit only langgenius/dify commit 8394eb190b16544e0d6c8b005fd18d7f07a00e71. Map the Nginx /e/ direct route to plugin_daemon:5002, contrast trust_env=False in api/core/plugin/impl/base.py against code_executor.py, separate internal-only sandbox + ssrf_proxy from dual-network plugin_daemon, and distinguish local_sandbox + agent_ssrf_proxy. Do not infer runtime firewall behavior or undocumented call sites.',
+    },
+    zh: {
+      title: 'Dify Plugin Daemon、Sandbox 与 SSRF 代理源码边界 — Archify',
+      description: '对照固定提交 8394eb1 源码永久链接，拆解 Dify 的 Nginx /e/ 直连 plugin_daemon、httpx 代理不对称行为、sandbox 内部隔离网与双 Squid SSRF 代理边界，并明确静态分析范围。',
+      question: 'Dify 的 API、Plugin Daemon、Code Sandbox 与 SSRF 代理实际如何隔离流量，哪些架构假设最容易误读？',
+      shortAnswer: [
+        '在固定提交 8394eb1 中，Nginx 存在两条不同入口：/console/api、/api 与 /v1 代理到 api:5001，而 /e/ 直接代理到 plugin_daemon:5002 并注入 Dify-Hook-Url。在 Python 客户端内部，API/Worker 调用 plugin_daemon 时显式设置 trust_env=False 禁用环境代理，而 CodeExecutor 调用 sandbox:8194 时未关闭环境代理继承。',
+        '两大网络边界最易误读：sandbox 仅挂接 internal: true 的 ssrf_proxy_network，出网必须经 ssrf_proxy:3128，而 plugin_daemon 同时挂接 ssrf_proxy_network 与 default；此外 Dify 还单独运行面向 Agent shell 的 local_sandbox（shellctl:5004）及专属 agent_ssrf_proxy:3128。本文为独立静态源码分析，不代表上游背书，也不是运行时 trace。',
+      ],
+      path: [
+        { heading: '1. Nginx 在入口就把 /e/ 直接分流给 Plugin Daemon', paragraphs: ['docker/nginx/conf.d/default.conf.template 将 /console/api、/api、/v1 转发至 api:5001，但 location /e/ 直接代理到 plugin_daemon:5002 并附加 Dify-Hook-Url。插件端点入站流量并不经过 Python API 容器。'] },
+        { heading: '2. API/Worker 内部两个 httpx 客户端对代理的处理并不对称', paragraphs: ['BasePluginClient 使用连接池 httpx.Client 时显式声明 trust_env=False（max_connections=100、max_keepalive_connections=50）并携带 PLUGIN_DAEMON_KEY；而 _build_code_executor_client 向 /v1/sandbox/run 发送 enable_network=True 请求时，没有传入 trust_env=False。'] },
+        { heading: '3. 两套独立的沙箱隔离网与两台 Squid 代理', paragraphs: ['代码执行 sandbox 仅接入 internal: true 的 ssrf_proxy_network，通过 HTTP_PROXY/HTTPS_PROXY 指向 ssrf_proxy:3128，由 Squid 拦截 to_private_networks 并放行 .marketplace.dify.ai。另一侧 local_sandbox 运行 shellctl:5004，通过 local_sandbox_proxy_network 接入专属 agent_ssrf_proxy:3128。'] },
+      ],
+      evidence: [
+        { from: 'nginx', to: 'api_worker', kind: 'config / deployment wiring', summary: 'Nginx 将 /console/api、/api 与 /v1 路由至 api:5001。', sources: [{ path: 'docker/nginx/conf.d/default.conf.template', line: 8, endLine: 33 }] },
+        { from: 'nginx', to: 'plugin_daemon', kind: 'config / deployment wiring', summary: 'Nginx 将 /e/ 直接代理至 plugin_daemon:5002 并设置 Dify-Hook-Url。', sources: [{ path: 'docker/nginx/conf.d/default.conf.template', line: 47, endLine: 52 }] },
+        { from: 'api_worker', to: 'plugin_daemon', kind: 'direct HTTP/RPC call', summary: '连接池 httpx.Client 使用 PLUGIN_DAEMON_URL、X-Api-Key，并显式设置 trust_env=False。', sources: [{ path: 'api/core/plugin/impl/base.py', line: 52, endLine: 79 }, { path: 'api/core/plugin/impl/base.py', line: 154, endLine: 187 }] },
+        { from: 'plugin_daemon', to: 'api_worker', kind: 'config / deployment wiring', summary: 'Plugin Daemon 配置 DIFY_INNER_API_URL=http://api:5001，同时接入 ssrf_proxy_network 与 default。', sources: [{ path: 'docker/envs/core-services/plugin-daemon.defaults', line: 69, endLine: 82 }, { path: 'docker/docker-compose.yaml', line: 657, endLine: 678 }] },
+        { from: 'api_worker', to: 'sandbox', kind: 'direct HTTP/RPC call', summary: 'CodeExecutor 向 /v1/sandbox/run 发起 POST（enable_network=True），其 httpx.Client 未设 trust_env=False。', sources: [{ path: 'api/core/helper/code_executor/code_executor.py', line: 19, endLine: 47 }, { path: 'api/core/helper/code_executor/code_executor.py', line: 81, endLine: 105 }] },
+        { from: 'sandbox', to: 'ssrf_proxy', kind: 'config / deployment wiring', summary: 'sandbox 仅接入内部 ssrf_proxy_network，经 ssrf_proxy:3128 出网；Squid 拒绝 to_private_networks。', sources: [{ path: 'docker/docker-compose.yaml', line: 604, endLine: 620 }, { path: 'docker/envs/core-services/sandbox.defaults', line: 5, endLine: 25 }, { path: 'docker/ssrf_proxy/squid.conf.template', line: 3, endLine: 17 }] },
+        { from: 'local_sandbox', to: 'agent_ssrf_proxy', kind: 'config / deployment wiring', summary: 'local_sandbox 在 5004 运行 shellctl，通过 local_sandbox_proxy_network 走专属 agent_ssrf_proxy:3128。', sources: [{ path: 'docker/docker-compose.yaml', line: 631, endLine: 643 }, { path: 'docker/docker-compose.yaml', line: 813, endLine: 815 }, { path: 'docker/docker-compose.yaml', line: 1421, endLine: 1435 }] },
+      ],
+      boundaries: [
+        { heading: 'Plugin 客户端显式禁用环境代理（trust_env=False），CodeExecutor 未禁用', paragraphs: ['api/core/plugin/impl/base.py 在创建连接池 httpx.Client 时显式传入 trust_env=False，避免容器内的 HTTP_PROXY 劫持 api 到 plugin_daemon 的内网请求；而 api/core/helper/code_executor/code_executor.py 未传入该参数，若容器配置了全局代理且 NO_PROXY 漏掉 sandbox，代码执行调用可能被代理拦截。'], sources: [{ path: 'api/core/plugin/impl/base.py', line: 76, endLine: 79 }, { path: 'api/core/helper/code_executor/code_executor.py', line: 43, endLine: 47 }] },
+        { heading: 'sandbox 仅在内部隔离网，而 plugin_daemon 双网挂接且 /e/ 绕过 api', paragraphs: ['sandbox 仅连接 internal: true 的 ssrf_proxy_network，出网必须经过 Squid ssrf_proxy:3128；但 plugin_daemon 同时挂接 ssrf_proxy_network 与 default，且 Nginx 直接把 /e/ 暴露给 plugin_daemon:5002，不经 api:5001。'], sources: [{ path: 'docker/docker-compose.yaml', line: 619, endLine: 620 }, { path: 'docker/docker-compose.yaml', line: 676, endLine: 678 }, { path: 'docker/nginx/conf.d/default.conf.template', line: 47, endLine: 52 }] },
+      ],
+      limits: [
+        '本文是独立静态源码分析，不代表 Dify 维护者背书；结论仅限 langgenius/dify 固定提交 8394eb190b16544e0d6c8b005fd18d7f07a00e71。',
+        'Python 直接 HTTP 调用与 Docker Compose / Nginx 部署连线已分别标注；docker/.env 覆写、自定义 Squid 模板、K8s 部署或外部反向代理都可能改变实际流量路径。',
+        '7 条证据边聚焦 Nginx、API/Worker、Plugin Daemon、Code Sandbox、Local Sandbox 与 Squid SSRF 代理边界；数据库、向量库、Redis 与模型供应商调用不在本轮范围内。',
+        '静态源码核对不能证明运行期 SSRF 拦截生效、容器防火墙规则或生产请求延迟。',
+      ],
+      starterPrompt: '只审查 langgenius/dify 固定提交 8394eb190b16544e0d6c8b005fd18d7f07a00e71。梳理 Nginx /e/ 直连 plugin_daemon:5002，对比 api/core/plugin/impl/base.py 的 trust_env=False 与 code_executor.py 的差异，区分仅挂内部网的 sandbox + ssrf_proxy 与双网 plugin_daemon，并单独标出 local_sandbox + agent_ssrf_proxy。不要推断运行期防火墙行为或未核证调用点。',
+    },
+  },
 ];
 
 export const sourceCasePages = sourceCases.map(item => item.page);
