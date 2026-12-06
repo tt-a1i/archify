@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { ChromeVisualBrowser, findChrome } from '../../archify/bin/visual-check.mjs';
+import { CASES } from '../src/data/gallery-presentation.mjs';
 
 const website = fileURLToPath(new URL('../', import.meta.url));
 const enabled = process.env.ARCHIFY_SITE_INTEGRATION === '1';
@@ -119,6 +120,51 @@ test('real Chrome: gallery evidence limits and life-card entry points stay reada
           const file = path.join(root, link.href.split('?')[0]);
           assert.ok(file.startsWith(`${root}${path.sep}`) && fs.existsSync(file), `${link.href} is a built artifact`);
         }
+      }
+      for (const entry of CASES) {
+        const cardSelector = `#proof-${entry.id}`;
+        const expected = `[${entry.titleEn} — interactive diagram](https://archify.si/gallery/artifacts/${entry.output.replace(/\.html$/, '')})`;
+        const citation = await evaluate(`(() => { const button = document.querySelector(${JSON.stringify(cardSelector)} + ' [data-copy-markdown]'); return { text: button.dataset.copyMarkdown, label: button.textContent, statusId: button.getAttribute('aria-describedby'), role: document.getElementById(button.getAttribute('aria-describedby')).getAttribute('role') }; })()`);
+        manifest.citations ||= [];
+        manifest.citations.push({ width, lang, id: entry.id, ...citation });
+        assert.equal(citation.text, expected);
+        assert.equal(citation.label, lang === 'zh' ? '复制 Markdown 引用' : 'Copy Markdown link');
+        assert.equal(citation.role, 'status');
+        assert.ok(!/[?&](utm_|gclid|fbclid)/i.test(citation.text));
+        for (const [api, fallback] of [['success', 'false'], ['missing', 'true'], ['missing', 'false'], ['reject', 'true']]) {
+          const receipt = await evaluate(`(async () => {
+            const button = document.querySelector(${JSON.stringify(cardSelector)} + ' [data-copy-markdown]');
+            const status = document.getElementById(button.getAttribute('aria-describedby'));
+            const writes = [], legacy = [];
+            Object.defineProperty(navigator, 'clipboard', { configurable: true, value: ${JSON.stringify(api)} === 'missing' ? undefined : { writeText: async text => { writes.push(text); if (${JSON.stringify(api)} === 'reject') throw Error('denied'); } } });
+            document.execCommand = command => { legacy.push({ command, text: document.activeElement.value }); return ${JSON.stringify(fallback)} === 'true'; };
+            status.textContent = '';
+            const details = button.closest('.card-cite').querySelector('.card-cite-details');
+            const manual = details.querySelector('code');
+            details.open = true;
+            const range = document.createRange(); range.selectNodeContents(manual);
+            const manualReceipt = { text: manual.textContent, visible: manual.getClientRects().length > 0, selectable: range.getClientRects().length > 0 && getComputedStyle(manual).userSelect !== 'none' };
+            details.open = false;
+            button.scrollIntoView({ block: 'center', behavior: 'instant' }); button.focus({ preventScroll: true });
+            const before = { scroll: scrollY };
+            button.click();
+            for (let i = 0; !status.textContent && i < 30; i++) await new Promise(resolve => setTimeout(resolve, 10));
+            return { writes, legacy, status: status.textContent, statusVisible: status.getBoundingClientRect().width > 10 && getComputedStyle(status).clipPath === 'none', focus: document.activeElement === button, scrollDelta: scrollY - before.scroll, overflow: document.documentElement.scrollWidth - innerWidth, areas: document.querySelectorAll('textarea').length, manual: manualReceipt };
+          })()`);
+          const ok = api === 'success' || fallback === 'true';
+          assert.deepEqual(receipt.writes, api === 'missing' ? [] : [expected]);
+          assert.deepEqual(receipt.legacy, api === 'success' ? [] : [{ command: 'copy', text: expected }]);
+          assert.equal(receipt.status, lang === 'zh' ? (ok ? '已复制到剪贴板。' : '复制失败，请手动选择文本。') : (ok ? 'Copied to clipboard.' : 'Copy failed. Select the text manually.'));
+          assert.equal(receipt.statusVisible, true, `${lang}/${width}/${entry.id}: populated copy status must be visible`);
+          assert.equal(receipt.focus, true); assert.equal(receipt.areas, 0); assert.equal(receipt.scrollDelta, 0);
+          assert.deepEqual(receipt.manual, { text: expected, visible: true, selectable: true });
+          assert.ok(receipt.overflow <= 0, `${lang}/${width}/${entry.id}: citation overflow ${receipt.overflow}px`);
+          if (api === 'success' && entry.id === 'cache-miss') {
+            const image = await browser.cdp.send('Page.captureScreenshot', { format: 'png' }, session);
+            fs.writeFileSync(path.join(output, `gallery-citation-${lang}-${width}.png`), Buffer.from(image.data, 'base64'));
+          }
+        }
+        saveManifest();
       }
     }
   } finally {

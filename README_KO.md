@@ -138,7 +138,7 @@ Use archify to add a guided story to this diagram and export it as a video.
 Install Archify for me by reading https://raw.githubusercontent.com/tt-a1i/archify/main/llms.txt
 ```
 
-확인 없이 설치할 수도 있습니다. `--agent`는 하나, 또는 전환 대상마다 반복합니다 (`cursor`, `codex`, `claude-code`, `opencode`, `github-copilot`). `--copy`는 심볼릭 링크 대신 파일을 복사합니다.
+확인 없이 설치할 수도 있습니다. `--agent`는 하나, 또는 전환 대상마다 반복합니다 (`cursor`, `codex`, `claude-code`, `opencode`, `github-copilot`, `devin`). `--copy`는 심볼릭 링크 대신 파일을 복사합니다.
 
 Cursor에만 설치:
 
@@ -149,7 +149,7 @@ npx -y skills@latest add https://archify.si --skill archify --skill archify-pr -
 또는 다섯 에이전트가 모두 필요한 경우에만:
 
 ```bash
-npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent cursor --agent codex --agent claude-code --agent opencode --agent github-copilot --global --copy --yes
+npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent cursor --agent codex --agent claude-code --agent opencode --agent github-copilot --agent devin --global --copy --yes
 ```
 
 기본 설치에는 `archify-pr` 컴패니언이 포함됩니다. 문서, 잠금 파일, 포맷팅 같은 작은 변경에는 조용히 있고, PR을 준비할 때 실질적인 diff가 있을 때만 다이어그램을 제안합니다. 에이전트 전역 규칙 파일에 `[archify pr: on-demand]`를 추가하면 제안을 끌 수 있습니다. `/archify`만 남기려면 `npx -y skills@latest remove archify-pr --agent cursor --global --yes`로 컴패니언을 제거하세요(프로젝트 전용 설치에서는 `--global`을 생략합니다). 이미 `/archify`만 설치되어 있다면 `npx -y skills@latest add https://archify.si --skill archify-pr --agent cursor --global --copy --yes`로 컴패니언을 추가하세요.
@@ -208,6 +208,11 @@ dsh plugin --profile web add @tt-a1i/archify-dsh@1.2.0
 | **Sequence** | API 호출, 캐시 대체, 인증, 비동기 추적 | 호출자, 수신자, 응답, 시간 |
 | **Data Flow** | 파이프라인, 계보, PII, 소비자 | 소스, 변환, 저장소, 경계 |
 | **Lifecycle** | 상태, 재시도, 대기, 종료 결과 | 상태, 이벤트, 재시도와 취소 경로 |
+| **ERD** | 데이터베이스 스키마: 테이블, 열, 키, 카디널리티 | 테이블, 타입이 포함된 모든 열, 기본/외래/고유 키, 관계 카디널리티 |
+| **Class** | 클래스, 인터페이스, 주요 멤버, 타입 관계 | 타입, 주요 멤버, 상속과 인터페이스 구현, 합성과 의존성 |
+| **Tree** | 단일 부모 계층 구조: 저장소, 모듈, 기능 분해 | 루트, 계층, 각 분기의 내용 |
+| **Timeline** | 사건 검토, 릴리스 기록처럼 일어난 시점과 순서 | 시간대가 포함된 시점, 이벤트, 출처별 레인, 시간이 관측값인지 예시인지 |
+| **Waterfall** | 한 번의 요청 또는 에이전트 실행에서 시간이 쓰인 곳 | 스팬, 시작 시각과 소요 시간, 중첩 관계, 소요 시간이 실측값인지 예시인지 |
 
 어떤 유형이 맞는지 모르겠다면 [인터랙티브 시나리오 가이드](https://tt-a1i.github.io/archify/guide.html)를 보거나 CLI에 물어보세요.
 

@@ -10,6 +10,8 @@ const horizontalGap = 92;
 const verticalGap = 96;
 const islandGap = 72;
 const comfortableWidth = 1040;
+const maximumRowWidth = 1000;
+const defaultComponentWidth = 120;
 const emphasisPriority = 2;
 
 export function boundaryInsets(pad = 30, composedTitle = false) {
@@ -434,7 +436,7 @@ function layOutSiblings(items, edges, vertical, allowParallel, allowedWidth, opt
     return { ...layout, edges };
   });
   layouts.sort((a, b) => b.items.length - a.items.length);
-  const rowLimit = Math.max(Math.min(1000, allowedWidth), layouts[0].width);
+  const rowLimit = Math.max(Math.min(maximumRowWidth, allowedWidth), layouts[0].width);
   let x = 0;
   let y = 0;
   let rowHeight = 0;
@@ -826,7 +828,7 @@ function avoidPinnedComponents(byId, connections, boundaries, viewBox, composedT
   }
 }
 
-export function automaticComponentPositions(arch, defaultSize = [120, 60], { fixedCanvasRecovery, balanceFanOut = false } = {}) {
+export function automaticComponentPositions(arch, defaultSize = [defaultComponentWidth, 60], { fixedCanvasRecovery, balanceFanOut = false } = {}) {
   const byId = new Map(asArray(arch.components).filter(Boolean).map((component, index) => {
     const [width, height] = isPoint(component.size) ? component.size : defaultSize;
     const pin = isPoint(component.pos) ? component.pos : undefined;

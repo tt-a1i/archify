@@ -632,6 +632,15 @@ test('an unpinned vertical channel moves away from a conflicting authored channe
   assert.equal(paths.lower[1][0], paths.lower[2][0]);
 });
 
+test('an automatic channel can separate from a pinned channel after the canvas grows', () => {
+  const dataflow = verticalChannelDiagram();
+  dataflow.nodes.find(node => node.id === 'd').yOffset = 147;
+  dataflow.flows[0].channelX = 200;
+  const paths = verticalChannelPaths(compileDataflow({ dataflow, qualityProfile: 'showcase' }));
+  assert.equal(paths.upper[1][0], 200);
+  assert.notEqual(paths.lower[1][0], 200);
+});
+
 for (const [name, width, pinned, channelX, automatic] of [
   ['offset 6px strokes separate before their centerlines coincide', 6, 'upper', 201, 'lower'],
   ['14px strokes find a clear rail inside the stage gutter', 14, 'lower', 200, 'upper'],
@@ -930,6 +939,15 @@ test('a crowded vertical flow renders its complete first-draft label without a r
   assert.ok(y + height <= Math.max(points[0][1], points[1][1]) - 8);
   assert.ok(segmentRectClearanceWithin({ start: points[0], end: points[1] }, { x, y, width, height }, 4) <= 4,
     'label remains attached to its own connector');
+});
+
+test('a crowded vertical flow keeps its label when a side bypass cannot fit it', () => {
+  const dataflow = JSON.parse(fs.readFileSync(new URL('./fixtures/dataflow-first-draft/vertical-label-corridor.dataflow.json', import.meta.url), 'utf8'));
+  const flow = dataflow.flows.find(flow => flow.id === 'flow5');
+  flow.label = 'Record reconciliation details';
+  const svg = compileDataflow({ dataflow, qualityProfile: 'showcase' });
+  assert.ok(svg.includes(flow.label));
+  assert.match(svg, /data-edge-id="flow5"/);
 });
 
 test('a vertical label keeps clear of another flow leaving the same node', t => {
