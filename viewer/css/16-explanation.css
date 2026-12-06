@@ -1,0 +1,67 @@
+    /* Authored explanation face. It overlays the passport's own footprint so
+       the placement beside the focused node is untouched; the passport may
+       grow within the visible stage while its prose scrolls independently. */
+    .focus-chip[data-explaining="true"] > :not(.semantic-passport-explanation) { visibility: hidden; }
+    .semantic-passport-explanation {
+      position: absolute;
+      inset: 0;
+      display: none;
+      flex-direction: column;
+      gap: 0.35rem;
+      padding: 0.7rem 0.75rem;
+      overflow: hidden;
+      scrollbar-width: thin;
+      color: var(--text);
+    }
+    .focus-chip[data-explaining="true"] .semantic-passport-explanation {
+      display: flex;
+      animation: passport-explanation-in 240ms cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .semantic-passport-explanation > :not(.semantic-passport-explanation-body) { flex: none; }
+    .semantic-passport-explanation-eyebrow {
+      display: block;
+      color: var(--reader-accent, var(--text));
+      font-size: 0.5rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .semantic-passport-explanation-title { display: block; font-size: 0.8rem; line-height: 1.35; }
+    .semantic-passport-explanation-body { display: grid; align-content: start; flex: 1 1 auto; min-height: 0; gap: 0.35rem; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+    .semantic-passport-explanation-body:focus-visible { outline: 2px solid var(--reader-accent, var(--text)); outline-offset: 2px; }
+    .semantic-passport-explanation-body p { margin: 0; color: var(--text-muted); font-size: 0.6875rem; line-height: 1.5; overflow-wrap: anywhere; }
+    .semantic-passport-explanation-back {
+      align-self: flex-start;
+      margin-top: auto;
+      padding: 0.15rem 0;
+      border: 0;
+      background: none;
+      color: var(--reader-accent, var(--text));
+      font: inherit;
+      font-size: 0.625rem;
+      text-decoration: underline;
+      cursor: pointer;
+    }
+    .semantic-passport-explanation-back:hover { color: var(--text); }
+    .semantic-passport-explanation-back:focus-visible { outline: 2px solid var(--frontend-stroke); outline-offset: 2px; }
+    @keyframes passport-explanation-in {
+      from { transform: rotateY(-90deg); opacity: 0; }
+      to { transform: rotateY(0); opacity: 1; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .focus-chip[data-explaining="true"] .semantic-passport-explanation { animation: none; }
+    }
+
+/* A short mobile viewport cannot fit the Passport below the page header.
+   Keep its controls in the viewport without shrinking the drawing or prose. */
+@media (max-width: 720px) and (max-height: 480px) {
+  .focus-chip {
+    position: fixed;
+    left: 8px !important;
+    top: var(--passport-viewport-top, 8px) !important;
+    width: min(22rem, calc(100vw - 16px));
+    max-width: calc(100vw - 16px);
+    max-height: calc(100vh - var(--passport-viewport-top, 8px) - 8px);
+    overflow-y: auto;
+  }
+  .focus-chip[data-explaining="true"] { overflow: hidden; }
+}

@@ -153,7 +153,7 @@ function fakeBrowser({
   };
 }
 
-function fakeChromeChild({ answerBrowserClose = true } = {}) {
+function fakeChromeChild({ answerBrowserClose = true, closePipeOnBrowserClose = null, exitDelayMs = 0 } = {}) {
   const child = new EventEmitter();
   child.exitCode = null;
   child.signalCode = null;
@@ -178,11 +178,15 @@ function fakeChromeChild({ answerBrowserClose = true } = {}) {
           continue;
         }
         if (message.method === 'Browser.close') {
-          child.exitCode = 0;
-          queueMicrotask(() => {
+          if (closePipeOnBrowserClose === 'read') child.stdio[4].end();
+          if (closePipeOnBrowserClose === 'write') child.stdio[3].destroy();
+          const exit = () => {
+            child.exitCode = 0;
             child.emit('exit', 0, null);
             child.emit('close', 0, null);
-          });
+          };
+          if (exitDelayMs) setTimeout(exit, exitDelayMs);
+          else queueMicrotask(exit);
         }
       }
     });
@@ -216,6 +220,50 @@ test('browser close sends Browser.close before any signal', async () => {
   assert.equal(fs.existsSync(browser.profileRoot), false);
 });
 
+for (const pipe of ['read', 'write']) test(`browser close waits for graceful exit after the ${pipe} pipe closes first`, async () => {
+  const child = fakeChromeChild({ closePipeOnBrowserClose: pipe, exitDelayMs: 20 });
+  const events = [];
+  child.stdio[3].on('data', (chunk) => {
+    for (const raw of String(chunk).split('\0')) {
+      if (!raw) continue;
+      const message = JSON.parse(raw);
+      if (message.method === 'Browser.close') events.push('Browser.close');
+    }
+  });
+  const kill = child.kill;
+  child.kill = (signal) => {
+    events.push(signal);
+    return kill(signal);
+  };
+  const browser = new ChromeVisualBrowser('/fake/chrome', {
+    spawnImpl: () => child,
+    shutdownTimeoutMs: 500,
+  });
+  const attached = browser.sessionPromise.catch(() => {});
+  await browser.close();
+  await attached;
+  assert.deepEqual(events, ['Browser.close']);
+  assert.equal(child.signalCode, null);
+  assert.equal(child.exitCode, 0);
+  assert.equal(fs.existsSync(browser.profileRoot), false);
+});
+
+test('browser close signals immediately when the write pipe is already closed', async () => {
+  const child = fakeChromeChild({ answerBrowserClose: false });
+  const browser = new ChromeVisualBrowser('/fake/chrome', {
+    spawnImpl: () => child,
+    shutdownTimeoutMs: 800,
+  });
+  const attached = browser.sessionPromise.catch(() => {});
+  child.stdio[3].destroy();
+  const started = Date.now();
+  await browser.close();
+  await attached;
+  assert.equal(child.signalCode, 'SIGTERM');
+  assert.ok(Date.now() - started < 400, 'a failed Browser.close write must not wait for the graceful timeout');
+  assert.equal(fs.existsSync(browser.profileRoot), false);
+});
+
 test('browser close falls back to signals when Browser.close times out', async () => {
   const child = fakeChromeChild({ answerBrowserClose: false });
   const events = [];
@@ -239,6 +287,31 @@ test('browser close falls back to signals when Browser.close times out', async (
   await browser.close();
   await attached;
   assert.deepEqual(events, ['Browser.close', 'SIGTERM']);
+  assert.equal(fs.existsSync(browser.profileRoot), false);
+});
+
+test('browser startup cleans its profile when spawn throws', async (t) => {
+  let profile;
+  t.after(() => {
+    if (profile) fs.rmSync(profile, { recursive: true, force: true });
+  });
+  const browser = new ChromeVisualBrowser('/fake/chrome', {
+    spawnImpl: (_command, args) => {
+      profile = args.find((arg) => arg.startsWith('--user-data-dir=')).slice('--user-data-dir='.length);
+      throw new Error('invalid launch options');
+    },
+  });
+  await assert.rejects(browser.sessionPromise, /invalid launch options/);
+  await browser.close();
+  assert.equal(fs.existsSync(profile), false);
+});
+
+test('browser can close before its initial session is awaited', async () => {
+  const child = fakeChromeChild();
+  const browser = new ChromeVisualBrowser('/fake/chrome', { spawnImpl: () => child });
+  await browser.close();
+  await new Promise((resolve) => setImmediate(resolve));
+  await assert.rejects(browser.sessionPromise, /Chrome DevTools process exit failed/);
   assert.equal(fs.existsSync(browser.profileRoot), false);
 });
 

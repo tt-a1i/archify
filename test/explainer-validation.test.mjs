@@ -9,7 +9,7 @@ import {prepareExplainer} from '../archify/explainer/prepare.mjs';
 import {renderExplainer} from '../archify/explainer/render.mjs';
 import {checkExplainerHtml} from '../archify/explainer/check.mjs';
 import {applyRepairChanges} from '../archify/renderers/shared/reference-repair.mjs';
-import {collectExplanations} from '../archify/renderers/shared/cli.mjs';
+import {collectExplanations} from '../archify/renderers/shared/diagram-semantics.mjs';
 import {NODE_COLLECTIONS} from '../archify/renderers/shared/node-collections.mjs';
 import {verifyRepositoryEvidence} from '../archify/renderers/shared/repository-evidence.mjs';
 import {createScratchDirectory} from './helpers/scratch-directory.mjs';
