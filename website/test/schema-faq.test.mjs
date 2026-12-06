@@ -5,6 +5,7 @@ import { parse } from 'parse5';
 import { pageMetadata } from '../src/data/site-metadata.mjs';
 import { faqFacts } from '../src/data/faq-facts.mjs';
 import { sitePages } from '../src/data/site-urls.mjs';
+import { taskCases } from '../src/data/task-cases.mjs';
 
 const nodeOf = (schema, type) => schema['@graph'].find(node => node['@type'] === type);
 function textWithoutScripts(node) {
@@ -35,7 +36,7 @@ test('every page graph binds the software entity, public source, and license wit
     const source = nodeOf(schema, 'SoftwareSourceCode');
     assert.equal(source.targetProduct['@id'], app['@id']);
     const article = nodeOf(schema, 'TechArticle');
-    assert.equal(Boolean(article), ['agent-diagrams', 'compare', 'cases/mco-runtime'].includes(page), `${page}: TechArticle scope`);
+    assert.equal(Boolean(article), ['agent-diagrams', 'compare'].includes(page) || page.startsWith('cases/'), `${page}: TechArticle scope`);
     if (article) assert.equal(article.about['@id'], app['@id']);
     assert.equal(Boolean(nodeOf(schema, 'FAQPage')), page === 'index', `${page}/${lang}: FAQPage scope`);
     assert.doesNotMatch(serialized, /aggregateRating|ratingValue|reviewCount|interactionStatistic/);
@@ -73,6 +74,10 @@ test('built graphs describe software features and the localized Home-to-page nav
     guide: ['Guide', '场景指南'],
     start: ['Get started', '开始使用'],
     community: ['Community', '社区包'],
+    ...Object.fromEntries(taskCases.map(item => [item.page, [
+      item.en.title.split(':')[0].replace(/ — Archify$/, ''),
+      item.zh.title.replace(/[？?].*$/, '').replace(/ — Archify$/, ''),
+    ]])),
   };
   for (const page of sitePages) for (const [lang, home, name, index] of [
     ['en', 'https://archify.si/', 'Home', 0],
