@@ -16,8 +16,8 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
       </div>
 
       <ul class="strip-brands">
-        <!-- Featured tier: Kimi Work and Devin Ambassador, side by side -->
-        <li>
+        <!-- Featured tier: Kimi Work and Devin Ambassador, grouped side by side -->
+        <li class="strip-pair">
           <a class="strip-item strip-featured" href="community.html#sponsors">
             <svg class="strip-kimi-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <rect width="24" height="24" rx="6" fill="#0b0d12" stroke="rgba(255,255,255,0.18)" />
@@ -27,8 +27,6 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
             <strong data-en={featuredPartner.name.en} data-zh={featuredPartner.name.zh}>{featuredPartner.name.en}</strong>
             <span class="strip-tag" data-en="Official Plugin" data-zh="官方插件">Official Plugin</span>
           </a>
-        </li>
-        <li>
           <a class="strip-item strip-featured" href="community.html#sponsors">
             <span class="strip-devin-icon" aria-hidden="true">
               <img class="strip-devin-for-light" src={`${sponsorAssetBase}/Devin_Symbol.svg`} width="22" height="25" alt="" />
@@ -83,6 +81,14 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
     align-items: center;
     justify-content: space-between;
     gap: 0.75rem 1.5rem;
+  }
+  .strip-pair {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+    margin-right: auto;
+    padding-right: 1.5rem;
   }
   .strip-item {
     display: inline-flex;
@@ -174,6 +180,11 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
     .strip-brands {
       justify-content: flex-start;
       gap: 0.5rem 1.25rem;
+    }
+    .strip-pair {
+      width: 100%;
+      margin-right: 0;
+      padding-right: 0;
     }
     .strip-item {
       font-size: 0.9375rem;
