@@ -3,7 +3,9 @@ import SiteLayout from '../layouts/SiteLayout.astro';
 import Navigation from './Navigation.astro';
 import head from '../data/agent-diagrams-head.html?raw';
 import css from '../styles/agent-diagrams.css?raw';
+import clipboardScript from '../scripts/clipboard.js?raw';
 import { galleryEntryFor, taskCases } from '../data/task-cases.mjs';
+import { canonicalUrl } from '../data/site-urls.mjs';
 
 interface Props { item: typeof taskCases[number]; lang: 'en' | 'zh' }
 const { item, lang } = Astro.props;
@@ -19,6 +21,8 @@ const sections = [
   { id: 'related', label: lang === 'zh' ? '相关延伸阅读' : 'Related answers' },
 ];
 const zh = lang === 'zh';
+const citationTitle = zh ? copy.question.replace(/[？?]$/, '') : copy.title.replace(/ — Archify$/, '');
+const markdownCitation = `[${citationTitle}](${canonicalUrl(item.page, lang)})\n\n${zh ? 'Archify 任务答案，附有经校验的源文件支撑图解。' : 'Archify task answer with a verified source-backed diagram.'}`;
 ---
 <SiteLayout page={item.page} lang={lang} head={head} css={css}>
   <div class="grid-bg" aria-hidden="true"></div>
@@ -45,9 +49,10 @@ const zh = lang === 'zh';
           <div class="task-evidence">
             <div><strong>{zh ? '自动检查' : 'Automated checks'}</strong><p>{checksPassed ? (zh ? `${evidence.checks.length}/${evidence.checks.length} 项通过` : `${evidence.checks.length}/${evidence.checks.length} passed`) : (zh ? '未全部通过' : 'Not all passed')}</p></div>
             <div><strong>{zh ? '构图状态' : 'Composition'}</strong><p>{evidence.composition.status} · {evidence.composition.summary.errors} {zh ? '错误' : 'errors'} · {evidence.composition.summary.warnings} {zh ? '警告' : 'warnings'}</p></div>
-            <div><strong>{zh ? '成品 SHA-256' : 'Artifact SHA-256'}</strong><code>{evidence.artifactSha256.slice(0, 12)}</code></div>
-            <div><strong>{zh ? '源输入 SHA-256' : 'Source SHA-256'}</strong><code>{evidence.sourceSha256.slice(0, 12)}</code></div>
+            <div><strong>{zh ? '原始导出 SHA-256' : 'Original export SHA-256'}</strong><code>{evidence.artifactSha256.slice(0, 12)}</code></div>
+            <div><strong>{zh ? '源 JSON SHA-256' : 'Source JSON SHA-256'}</strong><code>{evidence.sourceSha256.slice(0, 12)}</code></div>
           </div>
+          <p class="digest-note">{zh ? '成品摘要对应插入站点发布元信息块之前的原始独立导出文件；JSON 源输入按原字节提供。' : 'The artifact digest hashes the standalone export before the site publication metadata block is inserted; the JSON source is served byte-identical.'}</p>
           <p><a href={evidence.artifact}>{zh ? '打开离线交互成品' : 'Open the offline interactive artifact'}</a> · <a href={evidence.input}>{zh ? '查看 JSON 源输入' : 'Inspect the JSON source'}</a></p>
         </section>
         <section id="path">
@@ -62,6 +67,14 @@ const zh = lang === 'zh';
           <h2>{sections[4].label}</h2>
           <p>{zh ? '把下面这段提示词连同你的图型选择交给 Agent；先确认它读取了真实输入，再要求它列出未知项。' : 'Give this prompt and your diagram choice to an agent; require it to read the real input and list unknowns before drawing.'}</p>
           <pre><code>{copy.starterPrompt}</code></pre>
+          <details class="markdown-citation" open>
+            <summary>{zh ? '以 Markdown 引用此答案' : 'Cite this answer in Markdown'}</summary>
+            <pre><code id="task-markdown-citation">{markdownCitation}</code></pre>
+            <div class="markdown-citation-actions">
+              <button type="button" data-copy-markdown={markdownCitation} aria-describedby="task-copy-status">{zh ? '复制 Markdown 引用' : 'Copy Markdown citation'}</button>
+              <p id="task-copy-status" class="copy-status" role="status" aria-live="polite"></p>
+            </div>
+          </details>
           <p><a href={`start.html?type=${item.diagramType}`}>{zh ? `用 ${item.diagramType} 图型开始制作` : `Start with the ${item.diagramType} diagram type`} →</a></p>
         </section>
         <section id="related">
@@ -79,4 +92,5 @@ const zh = lang === 'zh';
     </div>
   </main>
   <footer class="article-footer"><a href="gallery.html">{zh ? '探索验证作品集 →' : 'Explore the Proof Lab →'}</a><a href="agent-diagrams.html">{zh ? '阅读 Agent 画图指南 →' : 'Read the agent diagramming guide →'}</a></footer>
+  <script is:inline set:html={clipboardScript}></script>
 </SiteLayout>
