@@ -1,0 +1,82 @@
+---
+import SiteLayout from '../layouts/SiteLayout.astro';
+import Navigation from './Navigation.astro';
+import head from '../data/agent-diagrams-head.html?raw';
+import css from '../styles/agent-diagrams.css?raw';
+import { galleryEntryFor, taskCases } from '../data/task-cases.mjs';
+
+interface Props { item: typeof taskCases[number]; lang: 'en' | 'zh' }
+const { item, lang } = Astro.props;
+const copy = item[lang];
+const evidence = galleryEntryFor(item.galleryId);
+const checksPassed = evidence.checks.length > 0 && evidence.checks.every((check: { ok: boolean }) => check.ok === true);
+const sections = [
+  { id: 'answer', label: lang === 'zh' ? '先说结论' : 'Short answer' },
+  { id: 'evidence', label: lang === 'zh' ? '交互成品与校验源' : 'Interactive diagram & verified source' },
+  { id: 'path', label: lang === 'zh' ? '路径拆解' : 'How to read the path' },
+  { id: 'limits', label: lang === 'zh' ? '适用边界与不能证明什么' : 'What this proves — and what it does not' },
+  { id: 'reuse', label: lang === 'zh' ? '用你的 Agent 复用' : 'Reuse with your agent' },
+  { id: 'related', label: lang === 'zh' ? '相关延伸阅读' : 'Related answers' },
+];
+const zh = lang === 'zh';
+---
+<SiteLayout page={item.page} lang={lang} head={head} css={css}>
+  <div class="grid-bg" aria-hidden="true"></div>
+  <Navigation page={item.page} />
+  <main class="agent-guide">
+    <header class="article-meta">
+      <p>{zh ? '任务级答案 · 绑定验证作品' : 'Task answer · bound to a verified artifact'}</p>
+      <p>{zh ? '结论仅覆盖所绑定 JSON 中明确写出的事实；运行时行为与未绘制的前提单独标注。' : 'Claims are limited to facts explicit in the bound JSON; runtime behavior and undrawn assumptions are identified separately.'}</p>
+    </header>
+    <div class="article-grid">
+      <nav class="article-toc" aria-label={zh ? '本页目录' : 'On this page'}>
+        <p>{zh ? '本页目录' : 'On this page'}</p>
+        <ol>{sections.map(section => <li><a href={`#${section.id}`}>{section.label}</a></li>)}</ol>
+      </nav>
+      <article class="article-body">
+        <h1>{copy.question}</h1>
+        <section id="answer">
+          <h2>{sections[0].label}</h2>
+          {copy.shortAnswer.map(paragraph => <p>{paragraph}</p>)}
+        </section>
+        <section id="evidence">
+          <h2>{sections[1].label}</h2>
+          <p>{zh ? `以下状态与摘要直接读取自 Gallery 清单，绑定 ID 为 ${evidence.id}。` : `The status and digests below come directly from the Gallery manifest, bound to ID ${evidence.id}.`}</p>
+          <div class="task-evidence">
+            <div><strong>{zh ? '自动检查' : 'Automated checks'}</strong><p>{checksPassed ? (zh ? `${evidence.checks.length}/${evidence.checks.length} 项通过` : `${evidence.checks.length}/${evidence.checks.length} passed`) : (zh ? '未全部通过' : 'Not all passed')}</p></div>
+            <div><strong>{zh ? '构图状态' : 'Composition'}</strong><p>{evidence.composition.status} · {evidence.composition.summary.errors} {zh ? '错误' : 'errors'} · {evidence.composition.summary.warnings} {zh ? '警告' : 'warnings'}</p></div>
+            <div><strong>{zh ? '成品 SHA-256' : 'Artifact SHA-256'}</strong><code>{evidence.artifactSha256.slice(0, 12)}</code></div>
+            <div><strong>{zh ? '源输入 SHA-256' : 'Source SHA-256'}</strong><code>{evidence.sourceSha256.slice(0, 12)}</code></div>
+          </div>
+          <p><a href={evidence.artifact}>{zh ? '打开离线交互成品' : 'Open the offline interactive artifact'}</a> · <a href={evidence.input}>{zh ? '查看 JSON 源输入' : 'Inspect the JSON source'}</a></p>
+        </section>
+        <section id="path">
+          <h2>{sections[2].label}</h2>
+          {copy.path.map(step => <><h3>{step.heading}</h3>{step.paragraphs.map(paragraph => <p>{paragraph}</p>)}</>)}
+        </section>
+        <section id="limits">
+          <h2>{sections[3].label}</h2>
+          <ul>{copy.limits.map(limit => <li>{limit}</li>)}</ul>
+        </section>
+        <section id="reuse">
+          <h2>{sections[4].label}</h2>
+          <p>{zh ? '把下面这段提示词连同你的图型选择交给 Agent；先确认它读取了真实输入，再要求它列出未知项。' : 'Give this prompt and your diagram choice to an agent; require it to read the real input and list unknowns before drawing.'}</p>
+          <pre><code>{copy.starterPrompt}</code></pre>
+          <p><a href={`start.html?type=${item.diagramType}`}>{zh ? `用 ${item.diagramType} 图型开始制作` : `Start with the ${item.diagramType} diagram type`} →</a></p>
+        </section>
+        <section id="related">
+          <h2>{sections[5].label}</h2>
+          <ul>
+            {taskCases.filter(other => other.slug !== item.slug).map(other => <li><a href={`${other.page}.html`}>{other[lang].question}</a></li>)}
+            <li><a href="compare.html">{zh ? 'Archify 与手动画图、文本绘图工具的对比' : 'Compare Archify with manual, text, and hosted diagram tools'}</a></li>
+            <li><a href="agent-diagrams.html">{zh ? 'Agent 画图指南' : 'Agent diagramming guide'}</a></li>
+            <li><a href="cases/mco-runtime.html">{zh ? 'MCO 运行时源码案例' : 'MCO runtime source-backed case'}</a></li>
+            <li><a href="cases/explainer/p99-tail-latency.html">{zh ? 'P99 长尾延迟：为什么平均值几乎没变' : 'Why P99 tail latency rises while the average stays flat (ZH)'}</a></li>
+            <li><a href="cases/explainer/tls-first-visit.html">{zh ? '首次 HTTPS 访问的 TLS 握手（EN）' : 'What happens during the first HTTPS visit and TLS handshake'}</a></li>
+          </ul>
+        </section>
+      </article>
+    </div>
+  </main>
+  <footer class="article-footer"><a href="gallery.html">{zh ? '探索验证作品集 →' : 'Explore the Proof Lab →'}</a><a href="agent-diagrams.html">{zh ? '阅读 Agent 画图指南 →' : 'Read the agent diagramming guide →'}</a></footer>
+</SiteLayout>

@@ -1,6 +1,12 @@
 import { canonicalUrl, canonicalOrigin } from './site-urls.mjs';
+import { taskCases } from './task-cases.mjs';
 import { faqFacts } from './faq-facts.mjs';
+const taskDescriptions = Object.fromEntries(taskCases.map(item => [item.page, {
+  en: [item.en.title, item.en.description],
+  zh: [item.zh.title, item.zh.description],
+}]));
 const descriptions = {
+  ...taskDescriptions,
   'cases/mco-runtime': {
     en: ['Archify MCO Runtime Case — Source-backed Architecture', 'Follow output decoding, streamed answer writes, and artifact retention in the Archify diagram and pinned MCO source at 9f1a1cf. Evidence is static only.'],
     zh: ['Archify MCO 运行时案例 — 对照源码阅读架构', '想知道 MCO 怎样解码输出、流式写入答案，以及何时保留产物？打开 Archify 交互架构图，对照固定提交 9f1a1cf 的源码，查看调用运行时与报告写入器各自负责什么，并追踪关闭持久化后临时目录如何清理。文中给出源码链接和复核步骤，结论仅限该版本的静态证据。'],
@@ -37,8 +43,12 @@ const descriptions = {
 const websiteId = `${canonicalOrigin}/#website`;
 const softwareId = `${canonicalOrigin}/#software`;
 const sourceId = `${canonicalOrigin}/#source`;
-const articlePages = ['agent-diagrams', 'cases/mco-runtime', 'compare'];
+const articlePages = ['agent-diagrams', 'cases/mco-runtime', 'compare', ...taskCases.map(item => item.page)];
 const breadcrumbNames = {
+  ...Object.fromEntries(taskCases.map(item => [item.page, {
+    en: item.en.title.split(':')[0].replace(/ — Archify$/, ''),
+    zh: item.zh.title.replace(/[？?].*$/, '').replace(/ — Archify$/, ''),
+  }])),
   index: { en: 'Home', zh: '首页' },
   'cases/mco-runtime': { en: 'MCO Case', zh: 'MCO 案例' },
   'agent-diagrams': { en: 'Agent Diagrams', zh: 'Agent 画图' },

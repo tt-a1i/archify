@@ -30,6 +30,12 @@ export function createCommunityFixture() {
     'docs/gallery/', 'docs/assets/', ...PUBLISHED_CASES.flatMap(entry => [entry.artifact, entry.input].filter(file => file !== null).map(file => `docs/${file}`))], { cwd: repoRoot, encoding: 'utf8' })
     .split('\0').filter(Boolean);
   for (const relative of tracked) copy(relative);
+  for (const relative of [
+    'website/src/data/task-cases.mjs',
+    'website/src/components/TaskCaseArticle.astro',
+    'website/src/pages/cases/[slug].astro',
+    'website/src/pages/zh/cases/[slug].astro',
+  ]) copy(relative);
   fs.symlinkSync(path.join(websiteRoot, 'node_modules'), path.join(root, 'website/node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
   const publicRoot = path.join(root, 'website/.public');
   fs.mkdirSync(publicRoot, { recursive: true });
