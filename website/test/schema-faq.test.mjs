@@ -6,6 +6,7 @@ import { pageMetadata } from '../src/data/site-metadata.mjs';
 import { faqFacts } from '../src/data/faq-facts.mjs';
 import { sitePages } from '../src/data/site-urls.mjs';
 import { taskCases } from '../src/data/task-cases.mjs';
+import { sourceCases } from '../src/data/source-cases.mjs';
 
 const nodeOf = (schema, type) => schema['@graph'].find(node => node['@type'] === type);
 function textWithoutScripts(node) {
@@ -77,6 +78,10 @@ test('built graphs describe software features and the localized Home-to-page nav
     ...Object.fromEntries(taskCases.map(item => [item.page, [
       item.en.title.split(':')[0].replace(/ — Archify$/, ''),
       item.zh.title.replace(/[？?].*$/, '').replace(/ — Archify$/, ''),
+    ]])),
+    ...Object.fromEntries(sourceCases.map(item => [item.page, [
+      item.en.title.replace(/ — Archify$/, ''),
+      item.zh.title.replace(/ — Archify$/, ''),
     ]])),
   };
   for (const page of sitePages) for (const [lang, home, name, index] of [

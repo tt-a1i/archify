@@ -393,6 +393,14 @@ No competing P99 task page is published: use the existing explainer above.
 
 [[TASK_CASE_ANSWERS]]
 
+### 7.2 Fixed-commit source cases
+
+These bilingual articles are independent static source analyses, not upstream
+endorsement or runtime traces. Every evidence row links to an exact GitHub
+Permalink at the stated 40-character commit.
+
+[[SOURCE_CASE_ARTICLES]]
+
 - https://archify.si/cases/mco-runtime.architecture — the MCO architecture interactive artifact.
 - https://archify.si/cases/astron-agent-runtime.architecture — source-backed runtime architecture artifact for Astron Agent.
 - https://archify.si/gallery/artifacts/payments.class — validated class diagram example: payment module types and contracts.

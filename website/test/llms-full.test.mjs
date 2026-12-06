@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { taskCases } from '../src/data/task-cases.mjs';
+import { sourceCases } from '../src/data/source-cases.mjs';
 
 const websiteRoot = fileURLToPath(new URL('../', import.meta.url));
 const repoRoot = path.resolve(websiteRoot, '..');
@@ -63,6 +64,19 @@ test('llms-full.txt indexes both localized task answers without a competing P99 
   }
   assert.match(text, /does not prove/i);
   assert.doesNotMatch(text, /https:\/\/archify\.si\/cases\/p99/);
+});
+
+test('llms-full.txt indexes bilingual source cases with their fixed commits and boundaries', () => {
+  const text = fs.readFileSync(path.join(output, 'llms-full.txt'), 'utf8');
+  for (const item of sourceCases) for (const lang of ['en', 'zh']) {
+    assert.ok(text.includes(`https://archify.si/${lang === 'zh' ? 'zh/' : ''}${item.page}`), `${item.slug}/${lang}`);
+  }
+  for (const item of sourceCases) {
+    assert.ok(text.includes(`${item.repository.name} @ ${item.repository.revision}`), `${item.slug}: fixed repository revision`);
+    for (const boundary of item.en.boundaries) assert.ok(text.includes(boundary.heading), `${item.slug}: ${boundary.heading}`);
+  }
+  assert.match(text, /Fixed-commit source cases/);
+  assert.doesNotMatch(text, /\[\[SOURCE_CASE_ARTICLES\]\]/);
 });
 
 test('every canonical site link in built llms-full.txt is extensionless HTML or a real static endpoint', () => {
