@@ -33,12 +33,14 @@ same Pyright 1.1.414 parser, which gates only lazy imports at 3.15; other
 3.15 grammar such as PEP 798 comprehension unpacking is not recognized. With the
 3.15 target, a lazy import is recorded with `lazy: true`, like a function-body
 import, so a cycle that closes only through lazy imports is reported as deferred.
-This is lexical evidence: a lazy name first used at module scope still loads its
-module during import, and that cycle is also reported as deferred. Like other
-`lazy` imports, these edges are not counted by architecture drift.
-Pyright reports a lazy wildcard import as a file-local parse error; it does not
-reject other PEP 810 restrictions, such as lazy imports inside functions, `try`
-blocks or `lazy from __future__`, which are then recorded as deferred edges.
+A bound name read later while the module executes (module-level code, class
+bodies, decorators or default values) loads the module during import, so that
+import stays eager. Reads inside function bodies, annotations and
+`TYPE_CHECKING` blocks do not. Like other `lazy` imports, deferred edges are not
+counted by architecture drift. PEP 810 placement rules are file-local parse
+errors with CPython 3.15's messages: lazy imports inside functions, class bodies
+or any part of a `try` statement, `lazy from __future__`, and lazy wildcard
+imports. Module-level `if`, `for`, `while`, `with` and `match` blocks are allowed.
 The pre-3.12 f-string quote/backslash checks come from the necessary portion of
 Pyright's checker; merely copying its parser would omit those checks.
 

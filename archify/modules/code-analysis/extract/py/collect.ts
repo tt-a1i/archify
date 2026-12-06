@@ -1,6 +1,6 @@
 import { ParseNode as Node, ParseNodeType as K } from './upstream/parser/parseNodes.js';
 import { OperatorType as Op } from './upstream/parser/tokenizerTypes.js';
-import { parsePython, walk } from './syntax.js';
+import { isLazyImport, parsePython, walk } from './syntax.js';
 import { Bindings, annotations, bindModule, flatChildren, headers, typeParameters } from './bindings.js';
 import { CallFact, ImportFact, SourceContext, body, decodePython, endOf, functionFacts, literalString, moduleBindings, moduleName, nameOf, sourceContext } from './facts.js';
 
@@ -17,6 +17,19 @@ export function collectImports(tree: Node, context: SourceContext, bindings: Bin
         if (value.kind === 'import' && value.imported === 'TYPE_CHECKING') checks.set(name, value.at);
     }
     const emit = (node: Node, flags: Flags, fields: Omit<ImportFact, 'line' | 'column'>) => found.push({ ...context.point(node.start), ...fields, ...flags });
+    const statements: { fact: ImportFact; names: string[]; end: number }[] = [];
+    const reads = new Map<string, number[]>();
+    // Records a read of a module-level name while the module executes; under
+    // PEP 810 such a read reifies a lazy binding during import.
+    const recordRead = (node: Node) => {
+        const name = (node.d as any).value as string, parent = node.parent, p = parent?.d as any;
+        if (parent && ((parent.nodeType === K.MemberAccess && p.member === node) || (parent.nodeType === K.Argument && p.name === node)
+            || (parent.nodeType === K.Assignment && p.leftExpr === node))) return;
+        let scope: Bindings['module'] | undefined = bindings.nodeScopes.get(node);
+        while (scope && scope !== bindings.module && !scope.events.has(name) && !scope.declarations.has(name)) scope = scope.parent;
+        if (scope !== bindings.module) return;
+        const at = reads.get(name) || []; at.push(node.start); reads.set(name, at);
+    };
     const many = (nodes: (Node | undefined)[], flags: Flags) => { for (const node of nodes) if (node) visit(node, flags); };
     const visit = (node: Node, flags: Flags): void => {
         const d = node.d as any;
@@ -62,16 +75,23 @@ export function collectImports(tree: Node, context: SourceContext, bindings: Bin
             const first = d.forIfNodes[0]; visit(first.d.iterableExpr, flags);
             many([first.d.targetExpr, ...d.forIfNodes.slice(1), d.expr], { ...flags, conditional: true, ...(d.isGenerator ? { lazy: true } : {}) }); return;
         }
-        // A PEP 810 `lazy` statement's range starts at its soft keyword; the
-        // module loads on first use, so the edge is deferred like a body import.
-        if ((node.nodeType === K.Import || node.nodeType === K.ImportFrom) && /^lazy\b/.test(context.text.slice(node.start, node.start + 5)))
-            flags = { ...flags, lazy: true };
+        // Reads inside deferred bodies or type-only code do not run at import.
+        if (node.nodeType === K.Name && !flags.lazy && !flags.typeOnly && !bindings.suppressed.has(node)) recordRead(node);
+        // A PEP 810 `lazy` statement loads its module on first use of a bound
+        // name; deferral is decided after the walk from later module-level reads.
+        const lazy = isLazyImport(node, context.text);
+        const record = (names: string[]) => { if (lazy) statements.push({ fact: found.at(-1)!, names, end: endOf(node) }); };
         if (node.nodeType === K.Import) {
-            for (const item of d.list) emit(node, flags, { kind: 'static', level: 0, module: moduleName(item.d.module), names: ['*'] }); return;
+            for (const item of d.list) {
+                emit(node, flags, { kind: 'static', level: 0, module: moduleName(item.d.module), names: ['*'] });
+                record([nameOf(item.d.alias) || moduleName(item.d.module).split('.')[0]]);
+            }
+            return;
         }
         if (node.nodeType === K.ImportFrom) {
             emit(node, flags, { kind: 'static', level: d.module.d.leadingDots, module: moduleName(d.module),
-                names: d.isWildcardImport ? ['*'] : d.imports.map((item: Node) => nameOf((item.d as any).name)!).sort() }); return;
+                names: d.isWildcardImport ? ['*'] : d.imports.map((item: Node) => nameOf((item.d as any).name)!).sort() });
+            record(d.imports.map((item: Node) => nameOf((item.d as any).alias) || nameOf((item.d as any).name)!)); return;
         }
         if (node.nodeType === K.Call) {
             const scope = bindings.nodeScopes.get(node)!;
@@ -87,6 +107,10 @@ export function collectImports(tree: Node, context: SourceContext, bindings: Bin
         many(flatChildren(node), flags);
     };
     visit(tree, {});
+    // A module-level read after the statement loads the module during import,
+    // so that edge keeps eager semantics.
+    for (const { fact, names, end } of statements)
+        if (!names.some(name => reads.get(name)?.some(at => at >= end))) fact.lazy = true;
     return found.sort((a, b) => a.line - b.line || a.module.localeCompare(b.module));
 }
 

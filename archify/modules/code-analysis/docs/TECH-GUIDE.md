@@ -544,7 +544,7 @@ Most tests call the library directly (`extractFacts`, `buildGraph`, `evaluateGra
 | IR | intermediate representation; Archify's `architecture` JSON is its IR |
 | fan-in / fan-out / instability | incoming edges / outgoing edges / out ÷ (in + out) |
 | SCC / Tarjan | a set of nodes that all reach each other / the one-pass algorithm that finds them |
-| lazy import | an import inside a function body; it runs when the function is called, not at load time |
+| lazy import | an import inside a function body, which runs when the function is called, or a Python 3.15 `lazy import` whose names are not read during module execution; neither runs at load time |
 | partially initialised module | a module that is in `sys.modules` but has not finished executing; the source of circular-import errors |
 | DAG | directed acyclic graph; the precondition of layered layout |
 | back edge | an edge to an in-progress node during DFS; marks a cycle |

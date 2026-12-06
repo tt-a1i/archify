@@ -23,8 +23,8 @@ export const confidence = 1.0;
 export const version = 2;
 
 // An edge is "lazy-only" when every import behind it sits inside a function
-// body or is a Python PEP 810 lazy statement. This is lexical evidence only;
-// the function or the first use of a lazy name may run at import time.
+// body or is a Python PEP 810 lazy statement that module execution does not
+// read. This is lexical evidence only; the function may run at import time.
 const lazyOnly = (e) => (e.kinds.lazy || 0) > 0 && e.kinds.lazy === e.weight;
 
 /** Explicit counts take precedence; legacy mixed flags remain conservatively unverified. */

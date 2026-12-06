@@ -81,15 +81,24 @@ test('Python parser matches upstream version gates and unterminated continuation
   assert.equal(parsePython('lazy from json import *\n', '3.15').errors.length, 1);
 });
 test('Python 3.15 target accepts lazy imports and keeps invalid lazy forms as parse errors', t => {
-  const files = { 'entry.py': 'lazy import helper\nimport lazy\nfrom lazy import value\n', 'helper.py': '', 'lazy.py': 'value = 1\n', 'star.py': 'lazy from helper import *\n' };
+  const files = { 'entry.py': 'lazy import helper\nimport lazy\nfrom lazy import value\nwith open(__file__):\n    lazy import helper\n', 'helper.py': '', 'lazy.py': 'value = 1\n',
+    'star.py': 'lazy from helper import *\n', 'func.py': 'def load():\n    lazy import helper\n', 'klass.py': 'class Box:\n    lazy import helper\n',
+    'guard.py': 'try:\n    pass\nfinally:\n    lazy import helper\n', 'future.py': 'lazy from __future__ import annotations\n' };
   const older = fixture(t, files).facts;
-  assert.deepEqual(older.parse_errors.map(error => error.path), ['entry.py', 'star.py']);
+  assert.deepEqual(older.parse_errors.map(error => error.path).sort(), ['entry.py', 'func.py', 'future.py', 'guard.py', 'klass.py', 'star.py']);
   assert.deepEqual(older.imports, []);
   const current = fixture(t, files, { targetVersion: '3.15' }).facts;
   assert.equal(current.repository.adapter, 'pyright-parser@1.1.414/python-3.15');
-  assert.deepEqual(current.parse_errors.map(error => [error.path, error.message]), [['star.py', "Wildcard imports cannot be used with 'lazy' (line 1)"]]);
+  // Placement errors match CPython 3.15; a lazy import in a module-level `with` is allowed.
+  assert.deepEqual(current.parse_errors.map(error => [error.path, error.message]).sort(), [
+    ['func.py', 'lazy import not allowed inside functions (line 2)'],
+    ['future.py', 'lazy from __future__ import is not allowed (line 1)'],
+    ['guard.py', 'lazy import not allowed inside try/except blocks (line 4)'],
+    ['klass.py', 'lazy import not allowed inside classes (line 2)'],
+    ['star.py', "Wildcard imports cannot be used with 'lazy' (line 1)"],
+  ]);
   assert.deepEqual(current.imports.map(edge => [edge.from, edge.to, edge.lazy]), [
-    ['entry.py', 'helper.py', true], ['entry.py', 'lazy.py', undefined], ['entry.py', 'lazy.py', undefined],
+    ['entry.py', 'helper.py', true], ['entry.py', 'lazy.py', undefined], ['entry.py', 'lazy.py', undefined], ['entry.py', 'helper.py', true],
   ]);
 });
 
