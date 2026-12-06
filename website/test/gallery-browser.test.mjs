@@ -149,12 +149,13 @@ test('real Chrome: gallery evidence limits and life-card entry points stay reada
             const before = { scroll: scrollY };
             button.click();
             for (let i = 0; !status.textContent && i < 30; i++) await new Promise(resolve => setTimeout(resolve, 10));
-            return { writes, legacy, status: status.textContent, focus: document.activeElement === button, scrollDelta: scrollY - before.scroll, overflow: document.documentElement.scrollWidth - innerWidth, areas: document.querySelectorAll('textarea').length, manual: manualReceipt };
+            return { writes, legacy, status: status.textContent, statusVisible: status.getBoundingClientRect().width > 10 && getComputedStyle(status).clipPath === 'none', focus: document.activeElement === button, scrollDelta: scrollY - before.scroll, overflow: document.documentElement.scrollWidth - innerWidth, areas: document.querySelectorAll('textarea').length, manual: manualReceipt };
           })()`);
           const ok = api === 'success' || fallback === 'true';
           assert.deepEqual(receipt.writes, api === 'missing' ? [] : [expected]);
           assert.deepEqual(receipt.legacy, api === 'success' ? [] : [{ command: 'copy', text: expected }]);
           assert.equal(receipt.status, lang === 'zh' ? (ok ? '已复制到剪贴板。' : '复制失败，请手动选择文本。') : (ok ? 'Copied to clipboard.' : 'Copy failed. Select the text manually.'));
+          assert.equal(receipt.statusVisible, true, `${lang}/${width}/${entry.id}: populated copy status must be visible`);
           assert.equal(receipt.focus, true); assert.equal(receipt.areas, 0); assert.equal(receipt.scrollDelta, 0);
           assert.deepEqual(receipt.manual, { text: expected, visible: true, selectable: true });
           assert.ok(receipt.overflow <= 0, `${lang}/${width}/${entry.id}: citation overflow ${receipt.overflow}px`);
