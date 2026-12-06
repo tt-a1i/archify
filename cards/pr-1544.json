@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1544,
+  "author": "Carlo1911",
+  "title": "docs: fix references that dangle in the packaged skill",
+  "mergedAt": "2026-12-06T09:03:37Z",
+  "mergeCommit": "a16d9e9703d051451a6affc9628c264bd9c2ea91",
+  "url": "https://github.com/tt-a1i/archify/pull/1544"
+}
