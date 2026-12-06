@@ -1,6 +1,6 @@
 import { arrowheadForPath, fixedArrowheadScales, labelArrowheadMaskPairs } from '../shared/arrowhead.mjs';
 import { changeMarkerDefinitions, changeMarkerFor } from '../shared/change-marks.mjs';
-import { validateCrossCollectionContracts } from '../shared/cli.mjs';
+import { validateCrossCollectionContracts } from '../shared/diagram-semantics.mjs';
 import {
   recordDiagnostic, throwDiagnosticError, withDiagnosticRecordingSuppressed,
 } from '../shared/diagnostics.mjs';

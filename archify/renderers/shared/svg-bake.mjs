@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isSiblingHtmlHref } from './cli.mjs';
+import { isSiblingHtmlHref } from './svg-semantics.mjs';
 import { softwareNotices } from './software-notices.mjs';
 import { parse } from '../../story/vendor/html-parser.mjs';
 

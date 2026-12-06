@@ -7,7 +7,7 @@ import {
 import {
   animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, renderDrilldownMark,
   resolveNodeDrilldowns, svgAccessibleText, svgRootAttrs, wrapSingleChildAnchor,
-} from '../shared/cli.mjs';
+} from '../shared/svg-semantics.mjs';
 import { predictedFixedWidthOverflow } from '../shared/desktop-readability.mjs';
 import {
   arrowClassMap, asArray, componentFill, componentText, edgeLabelAccent, roundedPath,
@@ -242,7 +242,7 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum) {
     ? ' data-reader-fit="width-first"'
     : '';
   const contract = workflow.schema_version === 2 ? ' data-layout-contract="readable-v2"' : '';
-  return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}"${readerFit}${contract} ${svgRootAttrs(workflow.meta, resolvedQualityProfile)} ${NODE_CARD_ATTR}>
+  return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}"${readerFit}${contract} ${svgRootAttrs(workflow.meta, resolvedQualityProfile, process.env.ARCHIFY_QUALITY_PROFILE)} ${NODE_CARD_ATTR}>
 ${svgAccessibleText(workflow.meta, 'workflow')}
 ${renderDefinitions(changeMarkerDefinitions(changeReview))}
 ${nodeCardStyle()}

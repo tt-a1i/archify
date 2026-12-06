@@ -265,15 +265,21 @@ export function placeAutomaticLabels({
         const nearZones = zones.filter(zone => rectsOverlap(band, zone));
         const nearby = blockers.filter(obstacle => rectsOverlap(band, obstacle, 2));
         const sample = { ...label };
-        for (const position of run) {
+        stationsInRow: for (const position of run) {
           if (!remainingBandProbes) return best;
           remainingBandProbes -= 1;
           sample.x = horizontal ? position : offset;
           sample.y = horizontal ? offset : position;
-          if (!inside(sample) || sample.y + sample.height > placementBottom
-            || nearby.some(obstacle => rectsOverlap(sample, obstacle, 2))
-            || nearZones.some(zone => rectsOverlap(sample, zone))
-            || markers.some(({ marker }) => maskCoversArrowhead(sample, marker))) continue;
+          if (!inside(sample) || sample.y + sample.height > placementBottom) continue;
+          for (const obstacle of nearby) {
+            if (rectsOverlap(sample, obstacle, 2)) continue stationsInRow;
+          }
+          for (const zone of nearZones) {
+            if (rectsOverlap(sample, zone)) continue stationsInRow;
+          }
+          for (const { marker } of markers) {
+            if (maskCoversArrowhead(sample, marker)) continue stationsInRow;
+          }
           sample.lx = sample.x + label.width / 2;
           sample.ly = sample.y + 10;
           if (accept(sample, segment, true)) {

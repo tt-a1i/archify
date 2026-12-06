@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { stageCleanCompanionSkill } from '../../scripts/stage-clean-companion-skill.mjs';
+import { resolvePackageArchive } from '../../scripts/package-archive.mjs';
 import { stageSkillDistribution } from '../scripts/stage-skill-distribution.mjs';
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
@@ -30,6 +31,7 @@ function assertMatchingTrees(left, right) {
 }
 
 test('discovery archives preserve every canonical package file without wrappers', () => {
+  const canonicalArchive = resolvePackageArchive(repo);
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-discovery-test-'));
   try {
     const output = path.join(scratch, 'public');
@@ -45,7 +47,7 @@ test('discovery archives preserve every canonical package file without wrappers'
     assert.equal(byName.archify.digest, `sha256:${createHash('sha256').update(fs.readFileSync(archifyArchive)).digest('hex')}`);
     const original = path.join(scratch, 'canonical');
     const downloaded = path.join(scratch, 'downloaded');
-    extractArchive(path.join(repo, 'archify.zip'), original);
+    extractArchive(canonicalArchive, original);
     extractArchive(archifyArchive, downloaded);
     assertMatchingTrees(path.join(original, 'archify'), downloaded);
     assert.equal(fs.existsSync(path.join(downloaded, 'SKILL.md')), true);
