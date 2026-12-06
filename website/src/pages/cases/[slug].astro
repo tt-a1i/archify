@@ -1,0 +1,10 @@
+---
+import TaskCaseArticle from '../../components/TaskCaseArticle.astro';
+import { taskCases } from '../../data/task-cases.mjs';
+
+export function getStaticPaths() {
+  return taskCases.map(item => ({ params: { slug: item.slug }, props: { item } }));
+}
+const { item } = Astro.props;
+---
+<TaskCaseArticle item={item} lang="en" />

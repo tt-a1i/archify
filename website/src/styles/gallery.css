@@ -93,6 +93,10 @@
     .card-link.primary { border-color: var(--line-strong); background:var(--ink-site); color: var(--paper-site); }
     .card-link.primary:hover { background:var(--accent-site); border-color: var(--accent-site); color:var(--paper-site); }
     .card-link.create-link { margin-left: auto; border-color: rgba(var(--emerald-rgb),.35); color: var(--emerald); background: rgba(var(--emerald-rgb),.05); }
+    .card-cite { flex-basis:100%; display:flex; align-items:center; flex-wrap:wrap; gap:.25rem .75rem; font-size:.75rem; }
+    .card-cite .card-link { min-height:44px; padding:0 .7rem; background:transparent; font-family:inherit; cursor:pointer; }
+    .card-cite-status { color:var(--muted); font-size:.75rem; }
+    .card-cite-status:empty { display:none; }
     .card-link.create-link:hover { border-color: var(--emerald); background: rgba(var(--emerald-rgb),.1); color:var(--emerald); }
     .empty-state { display: none; margin-top:14px; padding: 4rem 1.5rem; border: 1px dashed var(--line-hi); border-radius:14px; color: var(--muted); text-align: center; font-size: .8125rem; }
     .empty-state.visible { display: block; }
