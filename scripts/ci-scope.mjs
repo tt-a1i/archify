@@ -86,6 +86,11 @@ export function classifyPaths(paths, onFullPath) {
     if (name === 'archify/examples/agent-tool-call.workflow.json') media.add('full');
     if (name === 'archify/examples/checkout-request.waterfall.json' ||
         (storyGoldenFixtures.has(name) && !viewerRebuild)) media.add('story');
+    if (name === 'scripts/package-archive.mjs') {
+      // This resolver is shared by the installation, Cursor and website tests.
+      own('package-archive'); plan.windows = true;
+      continue;
+    }
     if (rootTest.test(name)) {
       plan.changedTests.push(name);
       if (name === 'test/repository-evidence-replacement.test.mjs' || name === 'test/cli-delivery-lock.test.mjs') plan.windows = true;
@@ -213,7 +218,7 @@ export function classifyPaths(paths, onFullPath) {
   // A change to the smoke itself must still exercise every supported runtime.
   plan.compatibility = plan.scope !== 'docs' && paths.some(name =>
     name === 'test/core-smoke.test.mjs' ||
-    !(rootTest.test(name) || /^(website\/|docs\/|journal\/geo-)/.test(name) ||
+    !(name === 'scripts/package-archive.mjs' || rootTest.test(name) || /^(website\/|docs\/|journal\/geo-)/.test(name) ||
       name === 'llms.txt' || /^[^/]+\.md$/.test(name)));
   return plan;
 }

@@ -471,6 +471,26 @@ test('unknown and delivery/build/fixture changes conservatively require every ga
   }
 });
 
+test('package archive resolver changes select their consumers without unrelated gates', () => {
+  const available = ['test/package-archive.test.mjs', 'test/skill-installation.test.mjs',
+    'test/cursor-onboarding.test.mjs', 'test/workflow-compiler.test.mjs'];
+  const plan = classifyPaths(['scripts/package-archive.mjs']);
+  assert.equal(plan.scope, 'core');
+  assert.deepEqual(selectAffectedTests(plan.owners, plan.changedTests, available), available.slice(0, 3).sort());
+  assert.equal(plan.windows, true);
+  for (const gate of ['generated', 'browser', 'webm', 'package', 'website', 'manifest', 'compatibility']) assert.equal(plan[gate], false, gate);
+  const testOnly = classifyPaths(['test/package-archive.test.mjs']);
+  assert.deepEqual(selectAffectedTests(testOnly.owners, testOnly.changedTests, available), [available[0]]);
+  assert.equal(testOnly.windows, false);
+  assert.equal(testOnly.website, false);
+  const mixed = classifyPaths(['scripts/package-archive.mjs', 'archify/bin/archify.mjs']);
+  assert.equal(mixed.scope, 'full');
+  const dsh = parse(fs.readFileSync(new URL('../.github/workflows/dsh.yml', import.meta.url), 'utf8'));
+  for (const event of ['pull_request', 'push']) {
+    assert.ok(dsh.on[event].paths.includes('scripts/package-archive.mjs'), event);
+  }
+});
+
 test('new changed tests run, deleted tests do not, and invalid selectors fail', () => {
   const changed = ['test/new-behavior.test.mjs', 'test/deleted.test.mjs'];
   const plan = classifyPaths(changed);
@@ -544,6 +564,11 @@ test('required jobs fail when classification fails or returns an unknown scope',
           RUN_WINDOWS: 'true',
           RUN_MANIFEST: 'true',
           CI_COMPATIBILITY: scope === 'docs' ? 'false' : 'true',
+          RUN_PACKAGE: scope === 'full' ? 'true' : 'false',
+          ZIP_RESULT: 'success',
+          EXPECTED_ARCHIVE_SHA: 'a'.repeat(40),
+          ARCHIVE_SHA: scope === 'full' ? 'a'.repeat(40) : '',
+          ARCHIVE_SHA256: scope === 'full' ? 'b'.repeat(64) : '',
         },
       });
       assert.equal(run.status, status, `${name}: ${result}/${scope}`);
@@ -552,6 +577,54 @@ test('required jobs fail when classification fails or returns an unknown scope',
   const fetch = workflow.jobs.scope.steps.find(step => step.name === 'Fetch PR comparison base');
   assert.ok(fetch.run.includes('--depth=1') && fetch.run.includes('--no-tags'));
   assert.equal(fetch.if, "github.event_name == 'pull_request'");
+});
+
+test('package smoke requires a bound candidate only when packaging is selected', () => {
+  assert.deepEqual(workflow.jobs['package-smoke'].needs, ['scope', 'zip-freshness']);
+  const producerGuard = workflow.jobs['zip-freshness'].steps[0];
+  assert.equal(producerGuard.env.RUN_PACKAGE, '${{ needs.scope.outputs.package }}');
+  for (const [scope, flag] of [['core', ''], ['core', 'unexpected'], ['full', 'false'], ['docs', 'true']]) {
+    const result = spawnSync('bash', ['-e', '-c', producerGuard.run], {
+      env: { ...process.env, SCOPE_RESULT: 'success', CI_SCOPE: scope, RUN_PACKAGE: flag },
+    });
+    assert.equal(result.status, 1, `${scope}/${flag}`);
+  }
+  const guard = workflow.jobs['package-smoke'].steps.find(step => step.name === 'Require successful scope checks');
+  const sha = 'a'.repeat(40);
+  const digest = 'b'.repeat(64);
+  for (const [overrides, expected] of [
+    [{}, 0],
+    [{ RUN_PACKAGE: 'true', ARCHIVE_SHA: sha, ARCHIVE_SHA256: digest }, 0],
+    [{ ZIP_RESULT: 'failure' }, 1],
+    [{ ZIP_RESULT: 'skipped' }, 1],
+    [{ RUN_PACKAGE: 'true' }, 1],
+    [{ RUN_PACKAGE: 'true', ARCHIVE_SHA: 'c'.repeat(40), ARCHIVE_SHA256: digest }, 1],
+    [{ RUN_PACKAGE: 'true', ARCHIVE_SHA: sha, ARCHIVE_SHA256: digest.toUpperCase() }, 1],
+    [{ RUN_PACKAGE: 'true', ARCHIVE_SHA: sha, ARCHIVE_SHA256: 'short' }, 1],
+  ]) {
+    const run = spawnSync('bash', ['-e', '-c', guard.run], {
+      env: {
+        ...process.env,
+        SCOPE_RESULT: 'success',
+        CI_SCOPE: 'core',
+        RUN_PACKAGE: 'false',
+        ZIP_RESULT: 'success',
+        EXPECTED_ARCHIVE_SHA: sha,
+        ARCHIVE_SHA: '',
+        ARCHIVE_SHA256: '',
+        ...overrides,
+      },
+    });
+    assert.equal(run.status, expected, JSON.stringify(overrides));
+  }
+  for (const step of workflow.jobs['package-smoke'].steps) {
+    if (step.uses === 'actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093'
+      || step.name === 'Verify candidate archive SHA-256 before extraction'
+      || step.name === 'Extract packaged skill'
+      || step.name === 'Validate packaged skill without installing dependencies') {
+      assert.ok(step.if.startsWith("needs.scope.outputs.package == 'true'"), step.name || step.uses);
+    }
+  }
 });
 
 test('local affected checks use committed and dirty paths and reject ambiguous or empty selections', t => {
