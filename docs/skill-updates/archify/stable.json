@@ -2,17 +2,17 @@
   "schemaVersion": 1,
   "skillId": "archify",
   "channel": "stable",
-  "version": "3.3.4",
-  "publishedAt": "2026-12-01T14:11:07Z",
+  "version": "3.3.5",
+  "publishedAt": "2026-12-06T11:42:24Z",
   "source": {
     "repository": "https://github.com/tt-a1i/archify",
-    "ref": "v3.3.4",
-    "treeSha": "17e3b5bf3bbccad96e2baf9c71791b02e8ca1734"
+    "ref": "v3.3.5",
+    "treeSha": "daf4c4b8f234956f3fe267b5063780040e1e1c00"
   },
   "artifact": {
-    "sha256": "5fe3dc8ea44ba520fb85bdd7ab7f0ceff6ee8c8957eef91d6540dc947d8c5f99"
+    "sha256": "9bd02384334090925b39bd08475b08853969c123bd8d120e85eefcc11c903277"
   },
-  "summary": "Defaults Explainer to lightweight offer mode with opt-in proactive and opt-out on-demand, and links contributor card replies to archify.si.",
-  "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.3.4",
+  "summary": "Fixes the macOS Chrome disk leak in visual-check, speeds up Architecture routing ~28%, adds Thai locale, and ships Light-DOM Explainer and layout updates.",
+  "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.3.5",
   "severity": "normal"
 }
