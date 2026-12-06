@@ -13,7 +13,7 @@ If you are an agent asked to install Archify, do only the steps below. Tell the 
 Confirm this scope first:
 
 - Global (`--global`) or the current project only.
-- Target agent: the agent you are running in, unless the user names others. Switcher ids: `cursor`, `codex`, `claude-code`, `opencode`, `github-copilot`.
+- Target agent: the agent you are running in, unless the user names others. Switcher ids: `cursor`, `codex`, `claude-code`, `opencode`, `github-copilot`, `devin`.
 
 1. Discover the skills. This only lists the package; it does not install it.
 
@@ -31,7 +31,7 @@ Confirm this scope first:
 
    Several agents, by repeating `--agent`:
 
-   `npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent cursor --agent codex --agent claude-code --agent opencode --agent github-copilot --global --copy --yes`
+   `npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent cursor --agent codex --agent claude-code --agent opencode --agent github-copilot --agent devin --global --copy --yes`
 
    Omit `--global` for a project-only install. Do not add other skills, agents, sources, or force flags.
 
