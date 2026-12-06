@@ -36,6 +36,7 @@ const COMMAND_USAGE = {
     'stage <choreography.json> <output.html> [--theme light|dark] [--preset name] [--repo-root path] [--json]',
     'video <choreography.json> <output.mp4|output.webm> [--format mp4|webm] [--fps 30|60] [--theme light|dark] [--preset name] [--repo-root path] [--json]',
   ],
+  import: 'flowchart <input.mmd> [output.json] [--json]',
   render: '<type> <input.json> [output.html] [--quality standard|showcase] [--repo-root path]',
   compare: 'architecture <base.json> <head.json> [output.html] [--receipt path] [--json] [--quality standard|showcase] [--repo-root path]',
   deliver: '<type> <input.json> [output.html] [--json] [--open] [--no-update-notice] [--quality standard|showcase] [--repo-root path]',
@@ -554,8 +555,11 @@ function formatDiagnostics(error, diagnostics = []) {
   return [
     error,
     ...diagnostics.map((entry) => {
+      const position = Number.isInteger(entry.subject?.line)
+        ? ` (line ${entry.subject.line}${Number.isInteger(entry.subject.column) ? `, column ${entry.subject.column}` : ''})`
+        : '';
       const fix = entry.supportedFixes?.length ? ` Fix: ${entry.supportedFixes.join('; ')}.` : '';
-      return `[${entry.code}] ${entry.message}${fix}`;
+      return `[${entry.code}] ${entry.message}${position}${fix}`;
     }),
   ].join('\n');
 }
