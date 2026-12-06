@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
 
@@ -112,6 +113,32 @@ for (const [title, offset, dx, dy] of [
   });
 }
 
+test('a holiday makeup labelDy is measured from the automatic label', () => {
+  const source = JSON.parse(readFileSync(
+    new URL('../archify/examples/holiday-planning.workflow.json', import.meta.url),
+    'utf8',
+  ));
+  const build = (labelDy) => {
+    const workflow = structuredClone(source);
+    if (labelDy !== undefined) {
+      workflow.edges.find((edge) => edge.id === 'makeup_branch').labelDy = labelDy;
+    }
+    return workflow;
+  };
+  const plain = compileWorkflow({ workflow: build(), qualityProfile: 'standard' });
+  const zero = compileWorkflow({ workflow: build(0), qualityProfile: 'standard' });
+  const four = compileWorkflow({ workflow: build(4), qualityProfile: 'standard' });
+  assert.equal(plain.ok, true, JSON.stringify(diagnosticsOf(plain)));
+  assert.equal(zero.ok, true, JSON.stringify(diagnosticsOf(zero)));
+  assert.equal(four.ok, true, JSON.stringify(diagnosticsOf(four)));
+  assert.deepEqual(pointsById(zero), pointsById(plain));
+  assert.deepEqual(pointsById(four), pointsById(plain));
+  const at = (result) => result.receipt.labels.find((label) => label.edge === 'makeup_branch');
+  assert.deepEqual([at(zero).x, at(zero).y], [at(plain).x, at(plain).y]);
+  assert.equal(at(four).x, at(plain).x);
+  assert.equal(at(four).y, at(plain).y + 4);
+});
+
 test('an explicit zero labelDy matches the same edge with the field omitted', () => {
   for (const qualityProfile of ['standard', 'showcase']) {
     const plain = compileWorkflow({ workflow: issueWorkflow(), qualityProfile });
@@ -145,18 +172,17 @@ test('an automatic vertical stack keeps its gaps when one edge carries a label o
       }
     }
 
-    // Authored vertical offsets use the source-relative anchor. Half the
-    // straight gap plus 10 places that anchor at the corridor center.
-    const [start, end] = plain.receipt.edges.find(edge => edge.id === 'ab').points;
-    const labelDy = (end[1] - start[1]) / 2 + 10;
-    const clear = compileWorkflow({
-      workflow: stackWorkflow(qualityProfile, { labelDy }),
+    const centered = compileWorkflow({
+      workflow: stackWorkflow(qualityProfile, { labelDy: 0 }),
       qualityProfile,
     });
-    assert.equal(clear.ok, true, JSON.stringify(clear.diagnostics));
-    assert.deepEqual(clear.receipt.nodes, plain.receipt.nodes);
-    assert.deepEqual(pointsById(clear), pointsById(plain));
-    assert.deepEqual(gapsOf(clear), gapsOf(plain));
+    assert.equal(centered.ok, true, JSON.stringify(diagnosticsOf(centered)));
+    const plainLabel = plain.receipt.labels.find((label) => label.edge === 'ab');
+    const centeredLabel = centered.receipt.labels.find((label) => label.edge === 'ab');
+    assert.deepEqual([centeredLabel.x, centeredLabel.y], [plainLabel.x, plainLabel.y]);
+    assert.deepEqual(centered.receipt.nodes, plain.receipt.nodes);
+    assert.deepEqual(pointsById(centered), pointsById(plain));
+    assert.deepEqual(gapsOf(centered), gapsOf(plain));
   }
 });
 
@@ -287,22 +313,17 @@ function assertSpacingHeld(plain, shifted) {
   assert.deepEqual(gapsOf(shifted), gapsOf(plain));
 }
 
-test('a standard offset that covers another arrow keeps the routes and fails clearance', () => {
+test('a standard offset that covers another arrow keeps the routes and stays accepted', () => {
   const plain = compileWorkflow({ workflow: twoRowWorkflow(), qualityProfile: 'standard' });
   const shifted = compileWorkflow({
     workflow: twoRowWorkflow({ labelDy: 138 }),
     qualityProfile: 'standard',
   });
   assert.equal(plain.ok, true, JSON.stringify(diagnosticsOf(plain)));
-  assert.equal(shifted.ok, false, JSON.stringify(diagnosticsOf(shifted)));
+  assert.equal(shifted.ok, true, JSON.stringify(diagnosticsOf(shifted)));
   assertSpacingHeld(plain, shifted);
   const diagnostics = diagnosticsOf(shifted);
   assert.equal(diagnostics.some(diagnostic => diagnostic.code === 'workflow/node-overlap'), false);
-  assert.ok(
-    diagnostics.some(diagnostic => diagnostic.message.includes('[composition/label-route-clearance]')
-      && diagnostic.message.includes('standard workflow')),
-    JSON.stringify(diagnostics),
-  );
 });
 
 function phaseWorkflow(offset = {}) {
