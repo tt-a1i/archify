@@ -34,7 +34,7 @@ for (const name of ['cloudflare', 'github']) test(`${name}: published discovery 
     const urls = publishSeo(root, { name });
     const contributors = contributorPaths();
     assert.equal(urls.length, sitePages.length * 2 + CASES.length + PUBLISHED_CASES.length + contributors.length);
-    assert.equal(urls.length - contributors.length, 49, '22 localized pages, 16 gallery artifacts and 11 standalone cases');
+    assert.equal(urls.length - contributors.length, 54, '26 localized pages, 16 gallery artifacts and 12 standalone cases');
     for (const route of contributors) assert.ok(urls.includes(`https://archify.si${route}`), route);
     assert.equal(new Set(urls).size, urls.length);
     for (const page of sitePages) for (const lang of ['en', 'zh']) assert.ok(urls.includes(canonicalUrl(page, lang)));
