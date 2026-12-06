@@ -353,8 +353,9 @@ export function createRouter(components, connections = [], {
   }
 
   function routeConflictsWithResolved(conn, points, resolvedRoutes) {
-    const unrelated = unrelatedResolvedRoutes(conn, resolvedRoutes);
-    for (const entry of unrelated) {
+    for (let i = 0, len = resolvedRoutes.length; i < len; i += 1) {
+      const entry = resolvedRoutes[i];
+      if (relationshipsShareEndpoint(conn, entry.conn)) continue;
       if (countSharedEndpointCrossings && crossingPoints(points, entry, 1)) return true;
       for (let left = 0; left < points.length - 1; left += 1) {
         for (let right = 0; right < entry.points.length - 1; right += 1) {
@@ -1167,7 +1168,34 @@ export function createRouter(components, connections = [], {
     return true;
   }
 
+  function polylinesBoundsOverlap(a, b) {
+    let aMinX = Infinity, aMaxX = -Infinity, aMinY = Infinity, aMaxY = -Infinity;
+    for (let i = 0, len = a.length; i < len; i += 1) {
+      const x = a[i][0], y = a[i][1];
+      if (!(Number.isFinite(x) && Number.isFinite(y))) return true;
+      if (x < aMinX) aMinX = x;
+      if (x > aMaxX) aMaxX = x;
+      if (y < aMinY) aMinY = y;
+      if (y > aMaxY) aMaxY = y;
+    }
+    let bMinX = Infinity, bMaxX = -Infinity, bMinY = Infinity, bMaxY = -Infinity;
+    for (let i = 0, len = b.length; i < len; i += 1) {
+      const x = b[i][0], y = b[i][1];
+      if (!(Number.isFinite(x) && Number.isFinite(y))) return true;
+      if (x < bMinX) bMinX = x;
+      if (x > bMaxX) bMaxX = x;
+      if (y < bMinY) bMinY = y;
+      if (y > bMaxY) bMaxY = y;
+    }
+    // Keep the exact 1e-6 EPSILON margin used by overlaps() in route-crossings.mjs
+    // so tangent or nearly-touching rounded paths are never skipped.
+    return aMinX <= bMaxX + 1e-6 && bMinX <= aMaxX + 1e-6
+      && aMinY <= bMaxY + 1e-6 && bMinY <= aMaxY + 1e-6;
+  }
+
   function crossingPoints(points, other, limit = Infinity) {
+    if (points.length < 2 || other.points.length < 2) return 0;
+    if (!polylinesBoundsOverlap(points, other.points)) return 0;
     if (countSharedEndpointCrossings) {
       return visibleCrossings(crossingPath(points), crossingPath(other.points), limit).length;
     }
@@ -1365,30 +1393,39 @@ export function createRouter(components, connections = [], {
   }
 
   function endpointSlotsClear(candidateRoutes, others, sidesOf, previous) {
-    const entries = [...others, ...candidateRoutes];
-    for (const candidate of candidateRoutes) {
-      const sides = sidesOf(candidate.conn);
-      for (const [componentId, side, point, field, index] of [
-        [candidate.conn.from, sides.fromSide, candidate.points[0], 'fromSide', 0],
-        [candidate.conn.to, sides.toSide, candidate.points.at(-1), 'toSide', -1],
-      ]) {
-        const prior = previous?.points.at(index);
-        if (prior && previous.sides[field] === side && point[0] === prior[0] && point[1] === prior[1]) continue;
-        const coordinate = side === 'left' || side === 'right' ? 1 : 0;
-        for (const other of entries) {
-          if (other.conn === candidate.conn) continue;
-          if (other.conn.from !== componentId && other.conn.to !== componentId) continue;
-          const otherSides = sidesOf(other.conn);
-          for (const [otherId, otherSide, otherPoint] of [
-            [other.conn.from, otherSides.fromSide, other.points[0]],
-            [other.conn.to, otherSides.toSide, other.points.at(-1)],
-          ]) {
-            if (componentId === otherId && side === otherSide
-                && Math.abs(point[coordinate] - otherPoint[coordinate])
-                  < portSpacing(candidate.conn, other.conn) - portSlotTolerancePx) return false;
-          }
+    const checkEndpoint = (candidateConn, componentId, side, point, field, isEnd) => {
+      if (previous) {
+        const prior = isEnd ? previous.points[previous.points.length - 1] : previous.points[0];
+        if (prior && previous.sides[field] === side && point[0] === prior[0] && point[1] === prior[1]) return true;
+      }
+      const coordinate = side === 'left' || side === 'right' ? 1 : 0;
+      const coordVal = point[coordinate];
+      for (let pass = 0; pass < 2; pass += 1) {
+        const list = pass === 0 ? others : candidateRoutes;
+        for (let i = 0, len = list.length; i < len; i += 1) {
+          const other = list[i];
+          const otherConn = other.conn;
+          if (otherConn === candidateConn) continue;
+          const matchFrom = otherConn.from === componentId;
+          const matchTo = otherConn.to === componentId;
+          if (!matchFrom && !matchTo) continue;
+          const otherSides = sidesOf(otherConn);
+          const minGap = portSpacing(candidateConn, otherConn) - portSlotTolerancePx;
+          if (matchFrom && side === otherSides.fromSide
+              && Math.abs(coordVal - other.points[0][coordinate]) < minGap) return false;
+          if (matchTo && side === otherSides.toSide
+              && Math.abs(coordVal - other.points[other.points.length - 1][coordinate]) < minGap) return false;
         }
       }
+      return true;
+    };
+    for (let i = 0, len = candidateRoutes.length; i < len; i += 1) {
+      const candidate = candidateRoutes[i];
+      const conn = candidate.conn;
+      const sides = sidesOf(conn);
+      const pts = candidate.points;
+      if (!checkEndpoint(conn, conn.from, sides.fromSide, pts[0], 'fromSide', false)) return false;
+      if (!checkEndpoint(conn, conn.to, sides.toSide, pts[pts.length - 1], 'toSide', true)) return false;
     }
     return true;
   }
