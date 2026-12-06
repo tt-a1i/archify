@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "generator": "scripts/build-gallery.mjs",
-  "archifyVersion": "3.3.5-dev.1",
+  "archifyVersion": "3.3.6-dev.1",
   "entryCount": 16,
   "checkCount": 144,
   "entries": [
@@ -20,7 +20,7 @@
       "nodeCount": 12,
       "edgeCount": 11,
       "artifactBytes": 950534,
-      "artifactSha256": "a4a07d1786e782bf6dcb8cec92432fa60c5af684ddc1be0cf82250aeb1c4e2e1",
+      "artifactSha256": "f9d4a80274c8ed0db5e103e078cc7a9972b3e097c90bc68eab41ba4b4db5c9ad",
       "sourceBytes": 4939,
       "sourceSha256": "d67965d50872c97e4ff3476271e645bf19fab6b3ab44e111bdb44b063e3aa36f",
       "checks": [
@@ -142,7 +142,7 @@
       "nodeCount": 12,
       "edgeCount": 12,
       "artifactBytes": 953389,
-      "artifactSha256": "e04fad0fe7fbe3611dd4e89e301a371fea478fd653ea70e039627a9594fc6c4b",
+      "artifactSha256": "5b579d59412237b3b5a9fee73aa1b0221b08f1b055ab197dc80862efc26612b0",
       "sourceBytes": 4734,
       "sourceSha256": "610a5614667e8f108bdcf1769c9d7af5c3ce0fb62be3ea50550b10eb752e4bda",
       "checks": [
@@ -273,7 +273,7 @@
       "nodeCount": 7,
       "edgeCount": 12,
       "artifactBytes": 940822,
-      "artifactSha256": "82a3830322205b00f2beb69ce6b9e40a94ba8b7f872f69325f32f599e30ed461",
+      "artifactSha256": "f370a3f4ee55bcbbe2031bf7e9b3d8d96a9bdcd99028cd034fe7e0497021958b",
       "sourceBytes": 3805,
       "sourceSha256": "f8486daa803fff6c295cecca4604c561fbbf9acb2e83326022b5a87639e8afe6",
       "checks": [
@@ -407,7 +407,7 @@
       "nodeCount": 10,
       "edgeCount": 10,
       "artifactBytes": 946094,
-      "artifactSha256": "286b49ed0cabb0c203e3414dd0a685aac9746f0daefb7372f0a7a999af452680",
+      "artifactSha256": "d0a4f01953f0a902c0cef65023f7745f82109f7fe0410ba55f517dbe035b055c",
       "sourceBytes": 4510,
       "sourceSha256": "dbd5c174af66296caec372e7214cf4df7158b50a563508e16826b95ab8d1cd6c",
       "checks": [
@@ -547,7 +547,7 @@
       "nodeCount": 11,
       "edgeCount": 10,
       "artifactBytes": 943494,
-      "artifactSha256": "5cd29d52bfad39d254ffb4dbbde088b8265e91fcc537fb860c396e0fe56544c6",
+      "artifactSha256": "7a28dc6332860d17a6a643c8e33521eaf938f245d1fb0560d53b22c0e64e6c3f",
       "sourceBytes": 4723,
       "sourceSha256": "630be98449925d2716ecb8439f404b2bff5fe65ba905b0ad0baea6d96890c526",
       "checks": [
@@ -733,7 +733,7 @@
       "nodeCount": 10,
       "edgeCount": 10,
       "artifactBytes": 943056,
-      "artifactSha256": "12205ae7728ab485755309c9b80b340187d63fffd298a8e45fbb78680f893b60",
+      "artifactSha256": "a19255dc2011ef56f3c1672b3965017dfdc6fdd722b025ceae413635179390e6",
       "sourceBytes": 5001,
       "sourceSha256": "87fc96f3e821e1700e886a3b2cf14ca2e2afd190419f93f4d3bffce8d71647ea",
       "checks": [
@@ -855,7 +855,7 @@
       "nodeCount": 7,
       "edgeCount": 14,
       "artifactBytes": 941168,
-      "artifactSha256": "a81249c532dd4feb5b51848e26f67244e75c38c7dda7347edcb53096673f34c6",
+      "artifactSha256": "ba18d999700157c244c1d3f4c537c38b01b82d05d001706bbdad5c54b86bf344",
       "sourceBytes": 3766,
       "sourceSha256": "b8c6c52f1763ede2933c77deb8da59b3e06917bc41d27e66df896136456b859a",
       "checks": [
@@ -1007,7 +1007,7 @@
       "nodeCount": 12,
       "edgeCount": 12,
       "artifactBytes": 946980,
-      "artifactSha256": "7f31a4d569c1d34161ad2089f224573c538da3d2b2477be4484e4e5098171c37",
+      "artifactSha256": "15ee37c8988b9825b3b442b5ede8828fb20709f4d3f5ae3a6c1ebcc24a065ab0",
       "sourceBytes": 4907,
       "sourceSha256": "801a28b8a4f592295e05d963ffb5dde842784e3eeb2e4ec1652b9f3be52c527f",
       "checks": [
@@ -1141,7 +1141,7 @@
       "nodeCount": 10,
       "edgeCount": 12,
       "artifactBytes": 946942,
-      "artifactSha256": "f4337921ea5f8ae1d44abba5cf710f71a7a1a9287ebff3b9d803a080ff598ee2",
+      "artifactSha256": "57cd09baaea76b38f47047eb76eb39ee6311f2a77a99939b7cb5cd361943065e",
       "sourceBytes": 3260,
       "sourceSha256": "5ba36f5ce91ed428cb48b599e275424916d82b619b9a3231cbd1bbc3966fc54b",
       "checks": [
@@ -1263,7 +1263,7 @@
       "nodeCount": 12,
       "edgeCount": 15,
       "artifactBytes": 953967,
-      "artifactSha256": "8158838f0c0adf4a05abba6017c8539070867bb3cf9944e92a9444e629ca64a7",
+      "artifactSha256": "704fb3d5ae622f386b6f1be84b1f2c3c26521e1e748ec914472271505e76131e",
       "sourceBytes": 4155,
       "sourceSha256": "e3dc105d03c1c9881160006cdace23cb5d8533803e337caf0ec287c64e775275",
       "checks": [
@@ -1385,7 +1385,7 @@
       "nodeCount": 10,
       "edgeCount": 9,
       "artifactBytes": 946193,
-      "artifactSha256": "18c38898039a9889eb5871e3cb4eeb0f71bba8d1d6fce243b05a7c1a975bc4de",
+      "artifactSha256": "897e440ae0612365a96108d023d4e3d0a0a81e610e50dad0435a6842a12bd3e3",
       "sourceBytes": 3135,
       "sourceSha256": "490b72be25ad2377ae1285b74eb411b0e7e83bc9d037210443d10e5c615d6b52",
       "checks": [
@@ -1516,7 +1516,7 @@
       "nodeCount": 6,
       "edgeCount": 5,
       "artifactBytes": 960513,
-      "artifactSha256": "0294be9a78e44e3410edda77ccd72326ba01331088f491b08dfce4f563aa8261",
+      "artifactSha256": "ff56e04e5df28b04303d3167ba485e7a976b4ddbb1cc614e1cc5b4d438861a87",
       "sourceBytes": 7321,
       "sourceSha256": "1777a374647084466f4d7ce3a968004be6ab70ac9cf82459b96bed7c556cdfdd",
       "checks": [
@@ -1641,7 +1641,7 @@
       "nodeCount": 5,
       "edgeCount": 4,
       "artifactBytes": 940139,
-      "artifactSha256": "a660985eae4ce08e12de083824da37ed6c6cbbbdb0d7fec04094a615efd264cc",
+      "artifactSha256": "7bf2a156940bed1f644de5984f8c7ad6df33a94fc3433c1f9eab0478b78f641e",
       "sourceBytes": 2828,
       "sourceSha256": "afba837f97a041e14687cbe8893523232c4afad7afd922d9b128606d1b3f12c8",
       "checks": [
@@ -1768,7 +1768,7 @@
       "nodeCount": 10,
       "edgeCount": 9,
       "artifactBytes": 939097,
-      "artifactSha256": "0bdb18569e69718c4e7a2a263a8d417625872831e0e2b0d029ab5046bcee6671",
+      "artifactSha256": "5a4787174cebdf92f8b30c931c6c5d27f3653a849cb4e5513d61415068d1682b",
       "sourceBytes": 1214,
       "sourceSha256": "1e99f37b3845d67fa97c9a2ff33109981c23bfdb0d03ba05b7d92944dcdfc61f",
       "checks": [
@@ -1893,7 +1893,7 @@
       "nodeCount": 5,
       "edgeCount": 0,
       "artifactBytes": 933571,
-      "artifactSha256": "3d21417c622cd8d7851a63b6410d4151c38f8d8860b0688438f234d63e666db0",
+      "artifactSha256": "30ca826934e5599107082cfa88c26d6b97e866839096ba395898c3eda10af5a3",
       "sourceBytes": 1445,
       "sourceSha256": "c1f535b3cc915ddd47ecd7df4e3ef02c441c8c3191daced5cf4422cff8dec95f",
       "checks": [
@@ -2018,7 +2018,7 @@
       "nodeCount": 6,
       "edgeCount": 5,
       "artifactBytes": 932763,
-      "artifactSha256": "6a5aefaaa7a14577d895dc4a5b83e214edbf9977f1b0c1a889f63950e7d1c38f",
+      "artifactSha256": "466bfb36cbc03f787d07330c897b4587024db6149535a5f8fbe789bdb22530cc",
       "sourceBytes": 1209,
       "sourceSha256": "55a5f74699a0f0e44018a4a000556d43c90430b95f39accac6141af8318b5133",
       "checks": [
