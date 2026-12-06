@@ -31,7 +31,8 @@ export function rectsOverlap(a, b, gap = 0) {
   // collision for every pair. Callers surface non-finite pos/size through their
   // own diagnostic; reporting it again as an overlap buries that message under
   // one bogus separation hint per pair.
-  if (!isFinitePoint(a.x, a.y, a.width, a.height, b.x, b.y, b.width, b.height)) {
+  if (!(Number.isFinite(a.x) && Number.isFinite(a.y) && Number.isFinite(a.width) && Number.isFinite(a.height)
+    && Number.isFinite(b.x) && Number.isFinite(b.y) && Number.isFinite(b.width) && Number.isFinite(b.height))) {
     return false;
   }
   return !(
@@ -43,19 +44,17 @@ export function rectsOverlap(a, b, gap = 0) {
 }
 
 export function segmentIntersectsRect(segment, rect, gap = 0) {
-  const box = {
-    x1: rect.x - gap,
-    y1: rect.y - gap,
-    x2: rect.x + rect.width + gap,
-    y2: rect.y + rect.height + gap
-  };
-  const [a, b] = [segment.start, segment.end];
-  if (pointInBox(a, box) || pointInBox(b, box)) return true;
+  const x1 = rect.x - gap;
+  const y1 = rect.y - gap;
+  const x2 = rect.x + rect.width + gap;
+  const y2 = rect.y + rect.height + gap;
+  const { start: a, end: b } = segment;
+  if (pointInBox(a, x1, y1, x2, y2) || pointInBox(b, x1, y1, x2, y2)) return true;
   return (
-    segmentsIntersect(a, b, [box.x1, box.y1], [box.x2, box.y1]) ||
-    segmentsIntersect(a, b, [box.x2, box.y1], [box.x2, box.y2]) ||
-    segmentsIntersect(a, b, [box.x2, box.y2], [box.x1, box.y2]) ||
-    segmentsIntersect(a, b, [box.x1, box.y2], [box.x1, box.y1])
+    segmentsIntersect(a, b, [x1, y1], [x2, y1]) ||
+    segmentsIntersect(a, b, [x2, y1], [x2, y2]) ||
+    segmentsIntersect(a, b, [x2, y2], [x1, y2]) ||
+    segmentsIntersect(a, b, [x1, y2], [x1, y1])
   );
 }
 
@@ -63,18 +62,25 @@ export function segmentRectClearance(segment, rect) {
   if (!segment || !rect) return null;
   const { start, end } = segment;
   if (!Array.isArray(start) || !Array.isArray(end) || start.length !== 2 || end.length !== 2) return null;
-  if (!isFinitePoint(start[0], start[1], end[0], end[1], rect.x, rect.y, rect.width, rect.height)) return null;
+  if (!(Number.isFinite(start[0]) && Number.isFinite(start[1]) && Number.isFinite(end[0]) && Number.isFinite(end[1])
+    && Number.isFinite(rect.x) && Number.isFinite(rect.y) && Number.isFinite(rect.width) && Number.isFinite(rect.height))) return null;
   if (rect.width < 0 || rect.height < 0) return null;
   if (segmentIntersectsRect(segment, rect)) return 0;
+  return disjointSegmentRectClearance(start, end, rect);
+}
 
+function disjointSegmentRectClearance(start, end, rect) {
   const right = rect.x + rect.width;
   const bottom = rect.y + rect.height;
   let clearance = Math.min(pointRectDistance(start, rect), pointRectDistance(end, rect));
-  const corners = [rect.x, rect.y, right, rect.y, right, bottom, rect.x, bottom];
-  for (let index = 0; index < 8; index += 2) {
-    const distance = pointSegmentDistanceXY(corners[index], corners[index + 1], start, end);
-    if (distance < clearance) clearance = distance;
-  }
+  const distance = pointSegmentDistanceXY(rect.x, rect.y, start, end);
+  if (distance < clearance) clearance = distance;
+  const rightTop = pointSegmentDistanceXY(right, rect.y, start, end);
+  if (rightTop < clearance) clearance = rightTop;
+  const rightBottom = pointSegmentDistanceXY(right, bottom, start, end);
+  if (rightBottom < clearance) clearance = rightBottom;
+  const leftBottom = pointSegmentDistanceXY(rect.x, bottom, start, end);
+  if (leftBottom < clearance) clearance = leftBottom;
   return clearance;
 }
 
@@ -85,7 +91,8 @@ export function segmentRectClearanceWithin(segment, rect, limit) {
   if (!segment || !rect) return segmentRectClearance(segment, rect);
   const { start, end } = segment;
   if (!Array.isArray(start) || !Array.isArray(end) || start.length !== 2 || end.length !== 2) return null;
-  if (!isFinitePoint(start[0], start[1], end[0], end[1], rect.x, rect.y, rect.width, rect.height)) return null;
+  if (!(Number.isFinite(start[0]) && Number.isFinite(start[1]) && Number.isFinite(end[0]) && Number.isFinite(end[1])
+    && Number.isFinite(rect.x) && Number.isFinite(rect.y) && Number.isFinite(rect.width) && Number.isFinite(rect.height))) return null;
   if (rect.width < 0 || rect.height < 0) return null;
   if (segmentIntersectsRect(segment, rect)) return 0;
   const minX = Math.min(start[0], end[0]);
@@ -95,7 +102,7 @@ export function segmentRectClearanceWithin(segment, rect, limit) {
   const gapX = Math.max(rect.x - maxX, minX - (rect.x + rect.width));
   const gapY = Math.max(rect.y - maxY, minY - (rect.y + rect.height));
   if (Math.max(gapX, gapY) > limit) return Number.POSITIVE_INFINITY;
-  return segmentRectClearance(segment, rect);
+  return disjointSegmentRectClearance(start, end, rect);
 }
 
 export function segmentRectIntersectionLength(segment, rect) {
@@ -1341,7 +1348,8 @@ const NORMALIZED_ROUTE_POINTS = new WeakMap();
 export function joinRoutePoints(start, via, end) {
   const normalized = [];
   const accept = (point) => {
-    if (!Array.isArray(point) || point.length !== 2 || !isFinitePoint(point[0], point[1])) return;
+    if (!Array.isArray(point) || point.length !== 2
+      || !(Number.isFinite(point[0]) && Number.isFinite(point[1]))) return;
     const previous = normalized.at(-1);
     if (previous
       && Math.abs(point[0] - previous[0]) <= 0.0001
@@ -1358,13 +1366,14 @@ export function joinRoutePoints(start, via, end) {
 }
 
 export function normalizeRoutePoints(points) {
-  if (Array.isArray(points)) {
-    const cached = NORMALIZED_ROUTE_POINTS.get(points);
-    if (cached) return cached;
-  }
+  if (!Array.isArray(points)) return [];
+  const cached = NORMALIZED_ROUTE_POINTS.get(points);
+  if (cached) return cached;
+
   const normalized = [];
-  for (const point of Array.isArray(points) ? points : []) {
-    if (!Array.isArray(point) || point.length !== 2 || !isFinitePoint(point[0], point[1])) continue;
+  for (const point of points) {
+    if (!Array.isArray(point) || point.length !== 2
+      || !(Number.isFinite(point[0]) && Number.isFinite(point[1]))) continue;
     const previous = normalized.at(-1);
     if (previous
       && Math.abs(point[0] - previous[0]) <= 0.0001
@@ -1372,10 +1381,10 @@ export function normalizeRoutePoints(points) {
     while (normalized.length >= 2 && collinearForward(normalized.at(-2), normalized.at(-1), point)) normalized.pop();
     normalized.push(point);
   }
-  if (Array.isArray(points)) {
-    Object.freeze(normalized);
-    NORMALIZED_ROUTE_POINTS.set(points, normalized);
-  }
+  Object.freeze(normalized);
+  // Removing a collinear point can leave two neighbors within the duplicate
+  // tolerance. Normalizing this result on a later pass can still change it.
+  NORMALIZED_ROUTE_POINTS.set(points, normalized);
   return normalized;
 }
 
@@ -1486,8 +1495,8 @@ function crossProduct(a, b, c) {
   return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
 }
 
-function pointInBox(point, box) {
-  return point[0] >= box.x1 && point[0] <= box.x2 && point[1] >= box.y1 && point[1] <= box.y2;
+function pointInBox(point, x1, y1, x2, y2) {
+  return point[0] >= x1 && point[0] <= x2 && point[1] >= y1 && point[1] <= y2;
 }
 
 function segmentsIntersect(a, b, c, d) {
