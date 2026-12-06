@@ -1,5 +1,5 @@
 ---
-import { featuredPartner, sponsorsList } from '../data/sponsors';
+import { featuredPartner, sponsorsList, devinAmbassador } from '../data/sponsors';
 
 interface Props {
   lang?: 'en' | 'zh';
@@ -7,6 +7,7 @@ interface Props {
 
 const { lang = 'en' } = Astro.props;
 const infistarBannerBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/sponsors/infistar-banner-en`;
+const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/sponsors`;
 ---
 
 <section id="sponsors" class="sponsors-section" aria-labelledby="sponsors-heading">
@@ -208,6 +209,46 @@ const infistarBannerBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/asset
           </a>
         ))}
       </div>
+
+      <a
+        class="devin-ambassador"
+        href={devinAmbassador.href}
+        target="_blank"
+        rel="noopener"
+        aria-label="Devin Ambassador"
+      >
+        <div class="devin-ambassador-brand">
+          <img
+            class="devin-logo-for-light"
+            src={`${sponsorAssetBase}/Devin_Primary_Logo.svg`}
+            alt=""
+            width="342"
+            height="80"
+            loading="lazy"
+            decoding="async"
+          />
+          <img
+            class="devin-logo-for-dark"
+            src={`${sponsorAssetBase}/Devin_Primary_Logo_Light.svg`}
+            alt=""
+            width="342"
+            height="80"
+            loading="lazy"
+            decoding="async"
+          />
+        </div>
+        <div class="devin-ambassador-copy">
+          <span class="devin-ambassador-label" data-en={devinAmbassador.category.en} data-zh={devinAmbassador.category.zh}>
+            {devinAmbassador.category.en}
+          </span>
+          <p class="devin-ambassador-summary" data-en={devinAmbassador.summary.en} data-zh={devinAmbassador.summary.zh}>
+            {devinAmbassador.summary.en}
+          </p>
+          <span class="devin-ambassador-cta" data-en={`${devinAmbassador.cta.en} →`} data-zh={`${devinAmbassador.cta.zh} →`}>
+            {devinAmbassador.cta.en} →
+          </span>
+        </div>
+      </a>
 
       <!-- FOOTER BAR: BECOME A SPONSOR + DISCLOSURE -->
       <div class="plate-footer">
@@ -598,6 +639,70 @@ const infistarBannerBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/asset
     transform: translateY(-1px);
   }
 
+  /* Unpaid Devin Ambassador row: full-width, official light/dark wordmarks, not a paid card */
+  .devin-ambassador {
+    display: grid;
+    grid-template-columns: minmax(160px, 240px) minmax(0, 1fr);
+    gap: 1.5rem 2rem;
+    align-items: center;
+    padding: 1.5rem 1.85rem 1.55rem;
+    border-top: 1px solid var(--line-hi);
+    text-decoration: none;
+    color: var(--text);
+    background: transparent;
+    transition: background 0.22s var(--ease-out);
+  }
+  .devin-ambassador:hover,
+  .devin-ambassador:focus-visible {
+    background: rgba(var(--fg-rgb), 0.028);
+  }
+  .devin-ambassador-brand {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+  }
+  .devin-ambassador-brand img {
+    display: block;
+    height: 38px;
+    width: auto;
+    max-width: 100%;
+  }
+  .devin-ambassador-brand .devin-logo-for-dark,
+  :global(html[data-theme="dark"]) .devin-ambassador-brand .devin-logo-for-light {
+    display: none;
+  }
+  :global(html[data-theme="dark"]) .devin-ambassador-brand .devin-logo-for-dark {
+    display: block;
+  }
+  .devin-ambassador-copy {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.55rem;
+    min-width: 0;
+  }
+  .devin-ambassador-label {
+    font-family: var(--font-mono);
+    font-size: 0.625rem;
+    font-weight: 500;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-3);
+  }
+  .devin-ambassador-summary {
+    margin: 0;
+    font-size: 0.9rem;
+    line-height: 1.7;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .devin-ambassador-cta {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--accent-text);
+  }
+
+
   .lockup-wordmark {
     fill: var(--text);
     font-family: var(--font-grot);
@@ -788,4 +893,12 @@ const infistarBannerBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/asset
       white-space: normal;
     }
   }
+
+  @media (max-width: 720px) {
+    .devin-ambassador {
+      grid-template-columns: 1fr;
+      gap: 1rem;
+    }
+  }
+
 </style>

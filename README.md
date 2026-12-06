@@ -141,6 +141,13 @@ Live examples: [First HTTPS visit](https://archify.si/cases/explainer/tls-first-
   <img src="website/public/assets/sponsors/infistar-banner-en-light.svg" alt="Infistar.cc" width="660" />
 </picture></a><br/>Infistar provides access to Claude, GPT, Gemini and DeepSeek with one API key for text, image and video creation. Model API pricing starts at 1% of official rates.<br/><br/>Archify users receive CNY 5 in trial credit when signing up through this link.<br/><br/><a href="https://www.infistar.cc/register?aff=9N89LEMV&amp;ref_source=link">Try Infistar →</a></td>
 </tr>
+<tr>
+<td align="center" width="240"><a href="https://devin.ai"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsors/Devin_Primary_Logo_Light.svg" />
+  <img src="docs/assets/sponsors/Devin_Primary_Logo.svg" alt="Devin" width="200" />
+</picture></a><br/><strong><a href="https://devin.ai">Devin</a></strong></td>
+<td>Archify's maintainer is a <strong>Devin Ambassador</strong>. We added Devin here on our own initiative to show our support and help more developers discover Devin.<br/><br/><a href="https://devin.ai">Visit Devin →</a></td>
+</tr>
 </table>
 
 > Want to sponsor Archify? [Contact us by email.](mailto:2801884530@qq.com)

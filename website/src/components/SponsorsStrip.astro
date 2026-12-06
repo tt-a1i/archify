@@ -1,5 +1,5 @@
 ---
-import { featuredPartner, sponsorsList } from '../data/sponsors';
+import { featuredPartner, sponsorsList, devinAmbassador } from '../data/sponsors';
 ---
 
 <section class="sponsors-strip" aria-label="Partners and sponsors">
@@ -35,6 +35,12 @@ import { featuredPartner, sponsorsList } from '../data/sponsors';
             </a>
           </li>
         ))}
+        <li>
+          <a class="strip-item" href="community.html#sponsors">
+            <span data-en={devinAmbassador.name.en} data-zh={devinAmbassador.name.zh}>{devinAmbassador.name.en}</span>
+            <span class="strip-tag" data-en="Ambassador" data-zh="Ambassador">Ambassador</span>
+          </a>
+        </li>
       </ul>
     </div>
   </div>

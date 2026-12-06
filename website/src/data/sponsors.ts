@@ -228,3 +228,37 @@ export const sponsorsList: SponsorItem[] = [
     href: 'https://www.infistar.cc/register?aff=9N89LEMV&ref_source=link',
   },
 ];
+
+/**
+ * Unpaid Devin Ambassador mark. Shown in the sponsors section, but not a
+ * paid sponsor — keep it out of sponsorsList so the 01–06 matrix stays intact
+ * and paid cards can keep rel="sponsored".
+ */
+export const devinAmbassador = {
+  id: 'devin' as const,
+  name: {
+    en: 'Devin',
+    zh: 'Devin',
+  },
+  category: {
+    en: 'DEVIN AMBASSADOR',
+    zh: 'DEVIN AMBASSADOR',
+  },
+  summary: {
+    en: "Archify's maintainer is a Devin Ambassador. We added Devin here on our own initiative to show our support and help more developers discover Devin.",
+    zh: 'Archify 的维护者是 Devin Ambassador。我们自发将 Devin 挂在此处，以表示支持，并帮助更多开发者了解 Devin。',
+  },
+  highlight: {
+    en: 'Added on our own initiative',
+    zh: '自发展示支持',
+  },
+  cta: {
+    en: 'Visit Devin',
+    zh: '了解 Devin',
+  },
+  href: 'https://devin.ai',
+  logo: {
+    light: 'assets/sponsors/Devin_Primary_Logo.svg',
+    dark: 'assets/sponsors/Devin_Primary_Logo_Light.svg',
+  },
+};
