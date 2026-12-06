@@ -9,11 +9,10 @@ interface Props {
 }
 const { person, isAuthor, title, lead, digits, domains, eager = false, t } = Astro.props;
 const avatar = (login: string, size: number) => `https://avatars.githubusercontent.com/${encodeURIComponent(login)}?s=${size}`;
-const MARK = '<svg viewBox="0 0 400 360" aria-hidden="true"><path d="M151 94 81 164C67 178 60 191 60 212V248H97V212C97 204 100 199 106 193L179 120Z" fill="#0856F5"/><path d="M238 135C252 132 261 126 270 116L321 167C334 180 339 194 339 213V248H303V213C303 204 300 199 294 193Z" fill="#1DBBB7"/><rect x="146" y="16" width="110" height="104" rx="30" fill="#0856F5"/><rect x="18" y="238" width="110" height="104" rx="28" fill="#0856F5"/><rect x="274" y="238" width="108" height="104" rx="28" fill="#1DBBB7"/></svg>';
 ---
 <span class="cw-grid-bg"></span>
 <span class="cw-glow"></span>
-<span class="cw-head"><span class="cw-brand" set:html={MARK + 'archify'} /><span class="cw-kind">{isAuthor ? t.authorKind : t.kind}</span></span>
+<span class="cw-head"><span class="cw-brand"><svg viewBox="0 0 400 360" aria-hidden="true"><use href="#cw-mark"></use></svg>archify</span><span class="cw-kind">{isAuthor ? t.authorKind : t.kind}</span></span>
 <span class="cw-no"><small>{t.no}</small><span class="cw-num">{lead && <i>{lead}</i>}<span class="cw-foil">{digits}</span></span></span>
 <span class="cw-login">{person.login}</span>
 <span class="cw-title"><i></i>{title}</span>

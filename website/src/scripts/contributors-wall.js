@@ -32,8 +32,61 @@
   syncTheme();
 
   // ---------- flip ----------
+  var soloData = new WeakMap();
+  function dataOf(tile) {
+    if (!soloData.has(tile)) soloData.set(tile, JSON.parse(tile.dataset.solo));
+    return soloData.get(tile);
+  }
+  function ensureBack(tile) {
+    var back = tile.querySelector('.cw-back');
+    if (back.querySelector('.cw-facts')) return;
+    var data = dataOf(tile);
+    var isAuthor = tile.hasAttribute('data-author');
+    var fragment = document.createDocumentFragment();
+    var facts = document.createElement('dl');
+    facts.className = 'cw-facts';
+    [[config.back.prs, data.prs], [config.back.releases, data.releases], [config.back.since, data.since], [isAuthor ? config.back.firstCommit : config.back.first, data.first]].forEach(function (fact) {
+      var div = document.createElement('div');
+      var dt = document.createElement('dt');
+      var dd = document.createElement('dd');
+      dt.textContent = fact[0];
+      dd.textContent = fact[1];
+      div.appendChild(dt);
+      div.appendChild(dd);
+      facts.appendChild(div);
+    });
+    fragment.appendChild(facts);
+    var mods = document.createElement('ul');
+    mods.className = 'cw-mods';
+    data.mods.slice(0, isAuthor ? 5 : 3).forEach(function (item) {
+      var domain = config.domains[item[0]];
+      var li = document.createElement('li');
+      li.setAttribute('style', '--c:' + domain.color + ';--w:' + (item[1] / data.prs * 100).toFixed(1) + '%');
+      var name = document.createElement('span');
+      var count = document.createElement('b');
+      name.textContent = domain.name;
+      count.textContent = item[1];
+      li.appendChild(name);
+      li.appendChild(count);
+      mods.appendChild(li);
+    });
+    fragment.appendChild(mods);
+    if (data.pulls.length) {
+      var latest = document.createElement('p');
+      latest.className = 'cw-latest';
+      var label = document.createElement('span');
+      label.textContent = config.back.latest + ' · #' + data.pulls[0][0];
+      latest.appendChild(label);
+      latest.appendChild(document.createTextNode(data.pulls[0][1]));
+      fragment.appendChild(latest);
+    }
+    back.insertBefore(fragment, back.querySelector('.cw-actions'));
+    // Commit the empty bars before the flip so their width transition still plays.
+    void back.offsetWidth;
+  }
   function setFlipped(tile, on, focus) {
     if (tile.classList.contains('is-flipped') === on) return;
+    if (on) ensureBack(tile);
     var front = tile.querySelector('.cw-front');
     var back = tile.querySelector('.cw-back');
     tile.classList.toggle('is-flipped', on);
@@ -112,9 +165,24 @@
       grid.style.setProperty('--sx', (event.clientX - rect.left + 60) + 'px');
       grid.style.setProperty('--sy', (event.clientY - rect.top + 60) + 'px');
       grid.style.setProperty('--spot', '1');
-      if (tile) grid.style.setProperty('--accent', getComputedStyle(tile).getPropertyValue('--accent'));
+      if (tile) grid.style.setProperty('--accent', tile.dataset.accent);
     });
     grid.addEventListener('pointerleave', function () { grid.style.setProperty('--spot', '0'); });
+  }
+
+  // ---------- offscreen ambient motion ----------
+  if (motion && 'IntersectionObserver' in window) {
+    var ambient = tiles.concat([fan, document.querySelector('.cw-hero'), document.querySelector('.cw-aurora')]).filter(Boolean);
+    var ambientVisible = new Map();
+    function syncAmbient(node) { node.classList.toggle('cw-paused', !ambientVisible.get(node) || document.hidden); }
+    var ambientObserver = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        ambientVisible.set(entry.target, entry.isIntersecting);
+        syncAmbient(entry.target);
+      });
+    }, { rootMargin: '0px' });
+    ambient.forEach(function (node) { ambientVisible.set(node, false); ambientObserver.observe(node); });
+    document.addEventListener('visibilitychange', function () { ambient.forEach(syncAmbient); });
   }
 
   // ---------- reveal ----------
@@ -179,9 +247,9 @@
     solo.hidden = !person;
     if (!person) { grid.style.removeProperty('--solo'); return; }
     var tile = person.tile;
-    var data = JSON.parse(tile.dataset.solo);
+    var data = dataOf(tile);
     var isAuthor = tile.hasAttribute('data-author');
-    var accent = getComputedStyle(tile).getPropertyValue('--accent').trim();
+    var accent = tile.dataset.accent;
     tile.classList.add('is-solo');
     setFlipped(tile, false);
     grid.style.setProperty('--solo', accent);
@@ -197,13 +265,14 @@
       .replace('{since}', data.since).replace('{first}', data.first).replace(/\s+/g, ' '));
     var mods = document.getElementById('cw-solo-mods');
     mods.textContent = '';
-    data.mods.forEach(function (mod) {
+    data.mods.forEach(function (item) {
+      var domain = config.domains[item[0]];
       var li = document.createElement('li');
-      li.style.setProperty('--c', mod[1]);
-      li.style.setProperty('--w', (mod[2] / data.prs * 100).toFixed(1) + '%');
+      li.style.setProperty('--c', domain.color);
+      li.style.setProperty('--w', (item[1] / data.prs * 100).toFixed(1) + '%');
       li.innerHTML = '<span></span><b></b><i></i>';
-      li.children[0].textContent = mod[0];
-      li.children[1].textContent = mod[2];
+      li.children[0].textContent = domain.name;
+      li.children[1].textContent = item[1];
       mods.appendChild(li);
     });
     var pulls = document.getElementById('cw-solo-pulls');
