@@ -139,17 +139,24 @@ test('real Chrome: gallery evidence limits and life-card entry points stay reada
             Object.defineProperty(navigator, 'clipboard', { configurable: true, value: ${JSON.stringify(api)} === 'missing' ? undefined : { writeText: async text => { writes.push(text); if (${JSON.stringify(api)} === 'reject') throw Error('denied'); } } });
             document.execCommand = command => { legacy.push({ command, text: document.activeElement.value }); return ${JSON.stringify(fallback)} === 'true'; };
             status.textContent = '';
+            const details = button.closest('.card-cite').querySelector('.card-cite-details');
+            const manual = details.querySelector('code');
+            details.open = true;
+            const range = document.createRange(); range.selectNodeContents(manual);
+            const manualReceipt = { text: manual.textContent, visible: manual.getClientRects().length > 0, selectable: range.getClientRects().length > 0 && getComputedStyle(manual).userSelect !== 'none' };
+            details.open = false;
             button.scrollIntoView({ block: 'center', behavior: 'instant' }); button.focus({ preventScroll: true });
             const before = { scroll: scrollY };
             button.click();
             for (let i = 0; !status.textContent && i < 30; i++) await new Promise(resolve => setTimeout(resolve, 10));
-            return { writes, legacy, status: status.textContent, focus: document.activeElement === button, scrollDelta: scrollY - before.scroll, overflow: document.documentElement.scrollWidth - innerWidth, areas: document.querySelectorAll('textarea').length };
+            return { writes, legacy, status: status.textContent, focus: document.activeElement === button, scrollDelta: scrollY - before.scroll, overflow: document.documentElement.scrollWidth - innerWidth, areas: document.querySelectorAll('textarea').length, manual: manualReceipt };
           })()`);
           const ok = api === 'success' || fallback === 'true';
           assert.deepEqual(receipt.writes, api === 'missing' ? [] : [expected]);
           assert.deepEqual(receipt.legacy, api === 'success' ? [] : [{ command: 'copy', text: expected }]);
           assert.equal(receipt.status, lang === 'zh' ? (ok ? '已复制到剪贴板。' : '复制失败，请手动选择文本。') : (ok ? 'Copied to clipboard.' : 'Copy failed. Select the text manually.'));
           assert.equal(receipt.focus, true); assert.equal(receipt.areas, 0); assert.equal(receipt.scrollDelta, 0);
+          assert.deepEqual(receipt.manual, { text: expected, visible: true, selectable: true });
           assert.ok(receipt.overflow <= 0, `${lang}/${width}/${entry.id}: citation overflow ${receipt.overflow}px`);
           if (api === 'success' && entry.id === 'cache-miss') {
             const image = await browser.cdp.send('Page.captureScreenshot', { format: 'png' }, session);

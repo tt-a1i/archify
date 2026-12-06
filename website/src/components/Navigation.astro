@@ -1,6 +1,7 @@
 ---
 import Brand from './Brand';
 import { taskCases } from '../data/task-cases.mjs';
+import { sourceCases } from '../data/source-cases.mjs';
 interface Props { page: string }
 const { page } = Astro.props;
 const home = page === 'index';
@@ -13,7 +14,7 @@ const identities: Record<string, { en: string; zh: string; label: string }> = {
   start: { en: '/ start', zh: '/ 快速上手', label: 'Archify project page' },
   community: { en: '/ community', zh: '/ 社区包', label: 'Archify home' },
 };
-const identity = home ? undefined : identities[page] || (taskCases.some(item => item.page === page) ? { en: '/ task answer', zh: '/ 任务答案', label: 'Archify home' } : undefined);
+const identity = home ? undefined : identities[page] || (sourceCases.some(item => item.page === page) ? { en: '/ source case', zh: '/ 源码专题', label: 'Archify home' } : taskCases.some(item => item.page === page) ? { en: '/ task answer', zh: '/ 任务答案', label: 'Archify home' } : undefined);
 const guideKeys: Record<string, string> = { guide: 'navGuide', gallery: 'navProof', start: 'navStart', community: 'navCommunity' };
 const links = [
   { page: 'guide', en: 'Guide', zh: '场景指南' },
