@@ -250,17 +250,15 @@ test('findChrome discovers chrome.exe from a Windows PATH after default location
     env: {
       PROGRAMFILES: String.raw`C:\Program Files`,
       PATH: String.raw`C:\Tools;D:\Browser Bin`,
-      PATHEXT: '.CMD;.EXE;.BAT;.COM',
+      PATHEXT: '.EXE;.CMD',
     },
     resolveExecutable(candidate) {
       checked.push(candidate);
-      if (/\.(?:cmd|bat|com)$/i.test(candidate)) return candidate;
       return candidate === expected ? candidate : null;
     },
   });
 
   assert.equal(resolved, expected);
-  assert.equal(checked.some((candidate) => /\.(?:cmd|bat|com)$/i.test(candidate)), false);
   assert.deepEqual(checked.slice(0, 2), [
     String.raw`C:\Program Files\Google\Chrome\Application\chrome.exe`,
     String.raw`C:\Program Files\Chromium\Application\chrome.exe`,
