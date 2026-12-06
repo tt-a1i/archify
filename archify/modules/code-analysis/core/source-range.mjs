@@ -1,19 +1,32 @@
 // Exact captured spans: UTF-16 columns and the producer's source line policy.
 import { createHash } from 'node:crypto';
 
-const LF_LINES = { lines: /[^\n]*(?:\n|$)/g, ending: /\n$/ };
-const CRLF_LINES = { lines: /[^\r\n]*(?:\r\n|\r|\n|$)/g, ending: /(?:\r\n|\r|\n)$/ };
-const TS_LINES = { lines: /[^\r\n\u2028\u2029]*(?:\r\n|[\r\n\u2028\u2029]|$)/g, ending: /(?:\r\n|[\r\n\u2028\u2029])$/ };
-let cachedText, cachedLines, cachedOffsets, cachedPolicy;
-function sourceLines(text, policy) {
+const LF_BREAK = /\n/g;
+const CRLF_BREAK = /\r\n?|\n/g;
+const TS_BREAK = /\r\n?|[\n\u2028\u2029]/g;
+let cachedText, cachedIndex, cachedPolicy;
+
+function lineIndex(text, policy) {
   if (text !== cachedText || policy !== cachedPolicy) {
+    const lengths = [], offsets = [0];
+    let offset = 0;
+    for (const ending of text.matchAll(policy)) {
+      lengths.push(ending.index - offset);
+      offset = ending.index + ending[0].length;
+      offsets.push(offset);
+    }
+    lengths.push(text.length - offset);
+    // The original line matcher also matched an empty string at EOF.
+    // A trailing break already contributes that line.
+    if (offset < text.length) {
+      offsets.push(text.length);
+      lengths.push(0);
+    }
     cachedText = text;
     cachedPolicy = policy;
-    cachedLines = text.match(policy.lines);
-    cachedOffsets = [0];
-    for (const line of cachedLines) cachedOffsets.push(cachedOffsets.at(-1) + line.length);
+    cachedIndex = { lengths, offsets };
   }
-  return { lines: cachedLines, offsets: cachedOffsets };
+  return cachedIndex;
 }
 
 export function rangeText(text, range, language) {
@@ -21,11 +34,9 @@ export function rangeText(text, range, language) {
   const { line, column, endLine, endColumn } = range;
   if (![line, column, endLine, endColumn].every(v => Number.isInteger(v) && v > 0)
     || endLine < line || (endLine === line && endColumn <= column)) return null;
-  const policy = language === 'ts' ? TS_LINES : language === 'go' || language === 'rust' ? LF_LINES : CRLF_LINES;
-  const { lines, offsets } = sourceLines(text, policy);
-  if (!lines || line > lines.length || endLine > lines.length) return null;
-  const content = value => value.replace(policy.ending, '');
-  if (column > content(lines[line - 1]).length + 1 || endColumn > content(lines[endLine - 1]).length + 1) return null;
+  const policy = language === 'ts' ? TS_BREAK : language === 'go' || language === 'rust' ? LF_BREAK : CRLF_BREAK;
+  const { lengths, offsets } = lineIndex(text, policy);
+  if (endLine > lengths.length || column > lengths[line - 1] + 1 || endColumn > lengths[endLine - 1] + 1) return null;
   return text.slice(offsets[line - 1] + column - 1, offsets[endLine - 1] + endColumn - 1);
 }
 

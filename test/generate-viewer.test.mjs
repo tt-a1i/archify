@@ -5,11 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { generateViewer } from '../scripts/generate-viewer.mjs';
+import { generateViewer, viewerCssSources } from '../scripts/generate-viewer.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const marker = '/* ARCHIFY:READER_LAYOUT */';
 const viewerCssMarker = '/* ARCHIFY:VIEWER_CSS */';
+const fontsMarker = '/* ARCHIFY:FONTS */';
 const analysisEntryMarker = '/* ARCHIFY:ANALYSIS_ENTRY_CSS */';
 const exportMarker = '/* ARCHIFY:EXPORT */';
 const cleanupMarker = '/* ARCHIFY:EXPORT_CLEANUP */';
@@ -24,7 +25,8 @@ const intentMarker = '/* ARCHIFY:INTENT_TRACE */';
 const lensMarker = '/* ARCHIFY:SEMANTIC_LENS */';
 const routeMarker = '/* ARCHIFY:ROUTE_PROBE */';
 const focusMarker = '/* ARCHIFY:FOCUS */';
-const fragments = { viewerCss: viewerCssMarker, analysisEntry: analysisEntryMarker, export: exportMarker, reader: marker, cleanup: cleanupMarker, chrome: chromeMarker, camera: cameraMarker, radar: radarMarker, motion: motionMarker, finder: finderMarker, outline: outlineMarker, tree: treeMarker, intent: intentMarker, lens: lensMarker, route: routeMarker, focus: focusMarker };
+const fragments = { fonts: fontsMarker, viewerCss: viewerCssMarker, analysisEntry: analysisEntryMarker, export: exportMarker, reader: marker, cleanup: cleanupMarker, chrome: chromeMarker, camera: cameraMarker, radar: radarMarker, motion: motionMarker, finder: finderMarker, outline: outlineMarker, tree: treeMarker, intent: intentMarker, lens: lensMarker, route: routeMarker, focus: focusMarker };
+const fragmentFiles = (f, name) => Array.isArray(f[name]) ? f[name] : [f[name]];
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-viewer-build-'));
@@ -37,13 +39,19 @@ function fixture(t) {
   fs.copyFileSync(path.join(repoRoot, analysisClient, 'entry.css'), path.join(root, analysisClient, 'entry.css'));
   fs.copyFileSync(path.join(repoRoot, 'archify/renderers/shared/path-semantics.mjs'), path.join(root, 'archify/renderers/shared/path-semantics.mjs'));
   fs.cpSync(path.join(repoRoot, 'viewer'), path.join(root, 'viewer'), { recursive: true });
-  fs.copyFileSync(path.join(repoRoot, 'scripts/generate-viewer.mjs'), path.join(root, 'scripts/generate-viewer.mjs'));
   const output = path.join(root, 'archify/assets/template.html');
+  fs.copyFileSync(path.join(repoRoot, 'scripts/generate-viewer.mjs'), path.join(root, 'scripts/generate-viewer.mjs'));
+  const cssDirectory = path.join(root, 'viewer/css');
+  const discoveredCss = fs.readdirSync(cssDirectory).filter(file => file.endsWith('.css'))
+    .sort().map(file => `css/${file}`);
+  assert.deepEqual(discoveredCss, viewerCssSources,
+    `viewer/css must match viewerCssSources; missing=${viewerCssSources.filter(file => !discoveredCss.includes(file)).join(', ') || 'none'}; extra=${discoveredCss.filter(file => !viewerCssSources.includes(file)).join(', ') || 'none'}`);
   fs.copyFileSync(path.join(repoRoot, 'archify/assets/template.html'), output);
   return {
     root, output,
     shell: path.join(root, 'viewer/template.source.html'),
-    viewerCss: path.join(root, 'viewer/viewer.css'),
+    fonts: path.join(root, 'viewer/fonts.css'),
+    viewerCss: discoveredCss.map(file => path.join(root, 'viewer', file)),
     analysisEntry: path.join(root, analysisClient, 'entry.css'),
     export: path.join(root, 'viewer/export.js'),
     reader: path.join(root, 'viewer/reader-layout.js'),
@@ -137,7 +145,8 @@ test('importing the generator with an unavailable entry path does not run or thr
 
 test('editing any authoritative source requires explicit regeneration', (t) => {
   const f = fixture(t);
-  for (const input of [f.shell, ...Object.keys(fragments).map(fragment => f[fragment])]) {
+  const inputs = [f.shell, ...Object.keys(fragments).flatMap((fragment) => fragmentFiles(f, fragment))];
+  for (const input of inputs) {
     const previous = fs.readFileSync(f.output);
     fs.appendFileSync(input, '\n/* source change */\n');
     const stale = f.run('--check');
@@ -172,37 +181,56 @@ test('assembly failure matrix preserves a valid artifact', { concurrency: false 
   const f = fixture(t);
   // Marker rejection depends on source structure, not production bundle size.
   // The CLI tests above and below retain the complete authoritative sources.
-  const shellSlots = Object.values(fragments).filter(slot => ![cleanupMarker, viewerCssMarker, analysisEntryMarker].includes(slot));
-  fs.writeFileSync(f.shell, `<style>\n${viewerCssMarker}\n</style><style>\n${analysisEntryMarker}\n</style><script>\n${shellSlots.join('\n')}\n</script>\n`);
+  const shellSlots = Object.values(fragments).filter(slot => ![cleanupMarker, fontsMarker, viewerCssMarker, analysisEntryMarker].includes(slot));
+  fs.writeFileSync(f.shell, `<style>\n${fontsMarker}\n</style><style>\n${viewerCssMarker}\n</style><style>\n${analysisEntryMarker}\n</style><script>\n${shellSlots.join('\n')}\n</script>\n`);
   for (const fragment of Object.keys(fragments)) {
-    fs.writeFileSync(f[fragment], `/* ${fragment} source */\n${fragment === 'export' ? `${cleanupMarker}\n` : ''}`);
+    for (const file of fragmentFiles(f, fragment)) {
+      fs.writeFileSync(file, `/* ${fragment} source */\n${fragment === 'export' ? `${cleanupMarker}\n` : ''}`);
+    }
   }
   generateViewer({ root: f.root });
-  // Each case restores its mutations before the next awaited subtest starts.
-  for (const [fragment, slot] of Object.entries(fragments)) {
-    for (const failure of ['missing shell', 'missing fragment', 'missing marker', 'duplicate marker', 'empty fragment', ...Object.keys(fragments).map(name => `${name} marker`)]) {
-      await t.test(`assembly rejects ${fragment}: ${failure} without overwriting a valid artifact`, () => {
-        const previous = fs.readFileSync(f.output);
-        const owner = fragment === 'cleanup' ? f.export : f.shell;
-        const sources = new Map([f.shell, f[fragment], owner].map(file => [file, fs.readFileSync(file)]));
-        try {
-          if (failure === 'missing shell') fs.unlinkSync(f.shell);
-          if (failure === 'missing fragment') fs.unlinkSync(f[fragment]);
-          if (failure === 'missing marker') fs.writeFileSync(owner, fs.readFileSync(owner, 'utf8').replace(slot, ''));
-          if (failure === 'duplicate marker') fs.appendFileSync(owner, slot);
-          if (failure === 'empty fragment') fs.writeFileSync(f[fragment], ' \n');
-          const embeddedSlot = fragments[failure.replace(/ marker$/, '')];
-          if (embeddedSlot) fs.appendFileSync(f[fragment], embeddedSlot);
-          for (const check of [false, true]) {
-            assert.throws(() => generateViewer({ root: f.root, check }), /ENOENT|marker|empty/, failure);
-            assert.deepEqual(fs.readFileSync(f.output), previous);
-            assert.deepEqual(fs.readdirSync(path.dirname(f.output)), ['template.html']);
-          }
-        } finally {
-          for (const [file, bytes] of sources) fs.writeFileSync(file, bytes);
-          fs.writeFileSync(f.output, previous);
+  const markerError = (slot, count) => new RegExp(`Expected exactly one ${slot.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} marker in Viewer source \\(found ${count}\\)\\.`);
+  async function rejectsWithoutOverwrite(label, owner, mutate, expected) {
+    await t.test(`assembly rejects ${label} without overwriting a valid artifact`, () => {
+      const previous = fs.readFileSync(f.output);
+      const original = fs.readFileSync(owner);
+      try {
+        mutate();
+        for (const check of [false, true]) {
+          assert.throws(() => generateViewer({ root: f.root, check }), expected, label);
+          assert.deepEqual(fs.readFileSync(f.output), previous);
+          assert.deepEqual(fs.readdirSync(path.dirname(f.output)), ['template.html']);
         }
-      });
+      } finally {
+        fs.writeFileSync(owner, original);
+        fs.writeFileSync(f.output, previous);
+      }
+    });
+  }
+  await rejectsWithoutOverwrite('missing shell', f.shell, () => fs.unlinkSync(f.shell), /ENOENT/);
+  for (const [fragment, slot] of Object.entries(fragments)) {
+    const owner = fragment === 'cleanup' ? f.export : f.shell;
+    const expectedMarkerError = fragment === 'cleanup'
+      ? /export\.js must contain exactly one \/\* ARCHIFY:EXPORT_CLEANUP \*\/ marker\./
+      : markerError(slot, 0);
+    await rejectsWithoutOverwrite(`${fragment}: missing marker`, owner,
+      () => fs.writeFileSync(owner, fs.readFileSync(owner, 'utf8').replace(slot, '')), expectedMarkerError);
+    await rejectsWithoutOverwrite(`${fragment}: duplicate marker`, owner,
+      () => fs.appendFileSync(owner, slot), fragment === 'cleanup'
+        ? /export\.js must contain exactly one \/\* ARCHIFY:EXPORT_CLEANUP \*\/ marker\./
+        : markerError(slot, 2));
+    for (const file of fragmentFiles(f, fragment)) {
+      const label = path.relative(f.root, file);
+      await rejectsWithoutOverwrite(`${label}: missing fragment`, file, () => fs.unlinkSync(file), /ENOENT/);
+      await rejectsWithoutOverwrite(`${label}: empty fragment`, file, () => fs.writeFileSync(file, ' \n'), /empty/);
+      for (const [embedded, embeddedSlot] of Object.entries(fragments)) {
+        const viewerRelative = path.relative(path.join(f.root, 'viewer'), file).split(path.sep).join('/');
+        const expected = fragment === 'export' && embedded === 'cleanup'
+          ? /export\.js must contain exactly one \/\* ARCHIFY:EXPORT_CLEANUP \*\/ marker\./
+          : new RegExp(`Unexpected ${embeddedSlot.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} marker in ${viewerRelative.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.`);
+        await rejectsWithoutOverwrite(`${label}: ${embedded} marker`, file,
+          () => fs.appendFileSync(file, embeddedSlot), expected);
+      }
     }
   }
 });
@@ -210,9 +238,13 @@ test('assembly failure matrix preserves a valid artifact', { concurrency: false 
 test('assembly preserves literal replacement tokens, Unicode and source line endings', (t) => {
   const f = fixture(t);
   const reader = '// $& $\' $` $$ 中文 \u{1f5fa}\r\n(function () {})();\r\n';
-  const css = '/* === TOKENS === */\r\n:root { --x: 1; }\r\n';
-  fs.writeFileSync(f.shell, `<style>${viewerCssMarker}</style><style>${analysisEntryMarker}</style><script>\r\n${focusMarker}${routeMarker}${lensMarker}${intentMarker}${finderMarker}${outlineMarker}${treeMarker}${motionMarker}${radarMarker}${cameraMarker}${chromeMarker}${exportMarker}${marker}</script>\n`);
-  fs.writeFileSync(f.viewerCss, css);
+  const css = '/* === TOKENS === */\r\n:root { --x: 1; }';
+  const tokens = "/* $& $' $` $$ 中文 */\r\n";
+  const fonts = tokens + '/* === FONT TOKENS === */\r\n@font-face { src: url(data:font/woff2;base64,AA==); }\r\n';
+  const cssSources = f.viewerCss.map((_, index) => `${tokens}\r\n:root { --index: ${index}; }\r\n`);
+  fs.writeFileSync(f.shell, `<style id="archify-fonts">\r\n${fontsMarker}\r\n</style><style>${viewerCssMarker}\r\n</style><style>${analysisEntryMarker}\n</style><script>\r\n${focusMarker}${routeMarker}${lensMarker}${intentMarker}${finderMarker}${outlineMarker}${treeMarker}${motionMarker}${radarMarker}${cameraMarker}${chromeMarker}${exportMarker}${marker}</script>\n`);
+  f.viewerCss.forEach((file, index) => fs.writeFileSync(file, cssSources[index]));
+  fs.writeFileSync(f.fonts, fonts);
   fs.writeFileSync(f.analysisEntry, css);
   fs.writeFileSync(f.export, reader + cleanupMarker);
   fs.writeFileSync(f.cleanup, reader);
@@ -230,16 +262,13 @@ test('assembly preserves literal replacement tokens, Unicode and source line end
   fs.writeFileSync(f.reader, reader);
   const generated = f.run();
   assert.equal(generated.status, 0, generated.stderr);
-  // The viewer.css file is inlined inside the <style> block. The marker sits
-  // at column 0 inside the shell so every line of the CSS gets a 4-space
-  // reindent, including the first. The <script> block then contains the JS
-  // fragments unchanged. Both the leading `\n` after the marker and the
-  // marker line itself are stripped from `parts[1]` so the reindented CSS
-  // ends flush with the closing </style> tag.
-  const indentedCss = css.split('\n').map((line) => line.length === 0 ? line : '    ' + line).join('\n');
+  // CSS fragments are concatenated in order, then each non-empty line gets a
+  // four-space reindent. The font source is injected verbatim, including CRLF.
+  const indentedCss = f.viewerCss.map((_, index) => `    ${tokens}\r\n    :root { --index: ${index}; }\r\n`).join('');
+  const indentedEntry = '    /* === TOKENS === */\r\n    :root { --x: 1; }';
   assert.equal(
     fs.readFileSync(f.output, 'utf8'),
-    `<style>${indentedCss}</style><style>${indentedCss}</style><script>\r\n${reader}${reader}${reader}${reader}${reader}${reader}${reader}${reader}${reader}${reader}${reader}${reader}${reader}${reader}</script>\n`,
+    `<style id="archify-fonts">\r\n${fonts}</style><style>${indentedCss}</style><style>${indentedEntry}\n</style><script>\r\n${reader}${reader}${reader}${reader}${reader}${reader}${reader}${reader}${reader}${reader}${reader}${reader}${reader}${reader}</script>\n`,
   );
   assert.equal(f.run('--check').status, 0);
 });

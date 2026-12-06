@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 import { canonicalFuturePath, pathsAlias, resolveNativeOutputDirectory, resolveOutputPath } from '../renderers/shared/output-path.mjs';
 import { boundedSidecarStem } from '../renderers/shared/sidecar-path.mjs';
@@ -19,7 +20,8 @@ import {
 } from './visual-check.mjs';
 import { startDeliveryUpdateCheck } from './delivery-update.mjs';
 import { UPDATE_NOTICE_ENV, resolveUpdateNotice } from './update-notice.mjs';
-import { declaredExplainerInputPaths } from '../explainer/prepare.mjs';
+import { EXPLAINER_VIEWPORTS } from '../explainer/browser-check.mjs';
+import { declaredExplainerInputPaths, explainerDeliveryEvidence } from '../explainer/prepare.mjs';
 
 export const FINALIZE_STAGES = Object.freeze(['validate', 'deliver', 'check', 'browser-check']);
 const FINALIZE_UPDATE_DEADLINE_MS = 4_000;
@@ -153,15 +155,34 @@ function exactViewportCoverage(entries, viewports, predicate) {
 
 function validBrowserEvidence(receipt) {
   if (receipt.family === 'explainer') {
-    const viewports = [1280, 1440].flatMap(width => ['light', 'dark'].map(theme => ({ width, height: 900, theme })));
-    const groups = ['containment', 'readability', 'viewerChrome', 'themeStates'];
+    const widths = EXPLAINER_VIEWPORTS.map(({ width }) => width);
+    const themes = ['light', 'dark'];
+    const viewports = EXPLAINER_VIEWPORTS.flatMap(viewport => themes.map(theme => ({ ...viewport, theme })));
+    const viewportGroup = (name, predicate = () => true) => {
+      const group = receipt[name];
+      if (group?.status !== 'pass' || !Array.isArray(group.viewports)) return false;
+      const entries = group.viewports.map(entry => ({ ...entry, requestedTheme: entry?.requestedTheme || entry?.theme }));
+      return exactViewportCoverage(entries, viewports, (entry, expected) => entry.ok === true && predicate(entry, expected));
+    };
+    const themedObservations = (name, predicate = () => true) => {
+      const group = receipt[name];
+      const rows = group?.observations;
+      return group?.status === 'pass' && Array.isArray(rows) && rows.length === viewports.length
+        && viewports.every(({ width, theme }) => rows.some(row => row?.width === width && row.theme === theme
+          && row.ok === true && predicate(row)));
+    };
+    const print = receipt.print?.observations;
     return receipt.viewportPolicy === 'explainer-desktop-v1'
-      && groups.every(group => receipt[group]?.status === 'pass'
-        && exactViewportCoverage(receipt[group].viewports?.map(entry => ({ ...entry, requestedTheme: entry.requestedTheme || entry.theme })), viewports, (entry, expected) =>
-          entry.ok === true && (entry.requestedTheme || entry.theme) === expected.theme))
-      && ['commonQa', 'interactions', 'references', 'noJavaScript', 'print'].every(group =>
-        receipt[group]?.status === 'pass' && Array.isArray(receipt[group].observations) && receipt[group].observations.length > 0
-        && receipt[group].observations.every(entry => entry.ok === true));
+      && viewportGroup('containment')
+      && viewportGroup('readability', entry => entry.readabilityOk === true)
+      && viewportGroup('viewerChrome', entry => entry.viewerChromeOk === true)
+      && viewportGroup('themeStates', (entry, expected) => entry.resolvedTheme === expected.theme)
+      && ['commonQa', 'interactions', 'references'].every(name => themedObservations(name))
+      && themedObservations('noJavaScript', ({ states }) => Array.isArray(states) && states.length === themes.length
+        && themes.every(theme => states.some(state => state?.theme === theme && state.ok === true)))
+      && receipt.print?.status === 'pass' && Array.isArray(print)
+      && print.every(row => row?.ok === true && widths.includes(row.width))
+      && widths.every(width => print.some(row => row.width === width));
   }
   return exactViewportCoverage(receipt.containment?.viewports, VISUAL_CHECK_VIEWPORTS, (entry) => (
     entry.theme === 'light' && entry.ok === true
@@ -271,7 +292,7 @@ function showcaseWarningDiagnostics(receipt) {
   });
 }
 
-function stageBindingDiagnostic({ stage, receipt, expectedArtifact, expectedReceiptId, output, specification, type, deliveryValidation }) {
+function stageBindingDiagnostic({ stage, receipt, expectedArtifact, expectedReceiptId, output, specification, type, deliveryValidation, expectedExplainer }) {
   if (stage === 'deliver') {
     if (receipt.type !== type) {
       return {
@@ -283,19 +304,36 @@ function stageBindingDiagnostic({ stage, receipt, expectedArtifact, expectedRece
         supportedFixes: ['rerun finalize with a delivery command for the requested diagram type'],
       };
     }
-    if (!identitiesMatch(receipt.specification, specification)) {
+    // path-contract-allow: lexical-capability -- The receipt must echo the frozen input spelling, including symlinked directories.
+    if (receipt.input !== specification.path || !identitiesMatch(receipt.specification, specification)) {
       return {
         code: 'finalize/candidate-changed-during-delivery',
         severity: 'error',
         message: 'The delivery command froze a different candidate than finalize started with.',
         subject: { stage: 'validate', candidate: specification.path },
         evidence: {
+          expectedInput: specification.path,
+          actualInput: receipt.input,
           expectedSha256: specification.sha256,
           actualSha256: receipt.specification?.sha256,
           expectedBytes: specification.bytes,
           actualBytes: receipt.specification?.bytes,
         },
         supportedFixes: ['restore the frozen candidate and rerun finalize'],
+      };
+    }
+    if (expectedExplainer && !isDeepStrictEqual(receipt.explainer, expectedExplainer)) {
+      return {
+        code: 'finalize/prepared-evidence-mismatch',
+        severity: 'error',
+        message: 'The delivery receipt does not identify the Explainer bundle and dependencies that finalize prepared.',
+        subject: { stage, candidate: specification.path },
+        evidence: {
+          expectedDigest: expectedExplainer.preparedSha256,
+          actualDigest: receipt.explainer?.preparedSha256,
+          dependenciesMatch: isDeepStrictEqual(receipt.explainer?.dependencies, expectedExplainer.dependencies),
+        },
+        supportedFixes: ['prepare the current draft and rerun finalize'],
       };
     }
     if ((!receipt.output || !pathsAlias(receipt.output, output)) || !identitiesMatch(receipt.artifact, identity(output))) {
@@ -346,7 +384,8 @@ function stageBindingDiagnostic({ stage, receipt, expectedArtifact, expectedRece
   return null;
 }
 
-function finalArtifactDiagnostic({ output, expectedArtifact, expectedReceiptId, type, deliveryPath, inspectDelivery }) {
+function finalArtifactDiagnostic({ output, deliveryReceipt, type, deliveryPath, inspectDelivery }) {
+  const { artifact: expectedArtifact, receiptId: expectedReceiptId } = deliveryReceipt;
   // Recheck dev's pending/lock, physical identity, and regular-file provenance barriers at handoff.
   const provenance = inspectDelivery?.(output);
   if (provenance && (!provenance.ok || provenance.receiptId !== expectedReceiptId)) {
@@ -362,12 +401,17 @@ function finalArtifactDiagnostic({ output, expectedArtifact, expectedReceiptId, 
   } catch {
     delivery = null;
   }
+  const preparedEvidenceMatches = isDeepStrictEqual(delivery?.explainer, deliveryReceipt.explainer);
   if (identitiesMatch(currentArtifact, expectedArtifact)
       && delivery?.schemaVersion === 1
       && delivery.command === 'deliver'
       && delivery.status === 'current'
       && delivery.receiptId === expectedReceiptId
       && delivery.type === type
+      // path-contract-allow: lexical-capability -- The sidecar must retain the input spelling verified at delivery.
+      && delivery.input === deliveryReceipt.input
+      && identitiesMatch(delivery.specification, deliveryReceipt.specification)
+      && preparedEvidenceMatches
       && typeof delivery.output === 'string' && pathsAlias(delivery.output, output)
       && identitiesMatch(delivery.artifact, expectedArtifact)) return null;
   return {
@@ -380,6 +424,11 @@ function finalArtifactDiagnostic({ output, expectedArtifact, expectedReceiptId, 
       currentArtifact,
       expectedDeliveryReceiptId: expectedReceiptId,
       expectedType: type,
+      expectedInput: deliveryReceipt.input,
+      currentInput: delivery?.input ?? null,
+      expectedSpecification: deliveryReceipt.specification,
+      currentSpecification: delivery?.specification ?? null,
+      preparedEvidenceMatches,
       ...(delivery?.receiptId ? { currentDeliveryReceiptId: delivery.receiptId } : {}),
       ...(delivery?.type ? { currentType: delivery.type } : {}),
       ...(delivery?.artifact ? { currentDeliveryArtifact: delivery.artifact } : {}),
@@ -628,10 +677,7 @@ export function compactFinalizeReceipt(receipt) {
   for (const stage of FINALIZE_STAGES) gates[stage] = receipt.stages?.[stage]?.status || 'not-run';
   const allDiagnostics = receipt.diagnostics || [];
   const diagnosticLimit = 8;
-  const selectedDiagnostics = [];
   const selectedIndexes = new Set();
-  const seenCodes = new Set();
-  const seenSubjects = new Set();
   const subjectKey = (entry) => {
     const subject = entry?.subject;
     if (!subject) return null;
@@ -642,32 +688,78 @@ export function compactFinalizeReceipt(receipt) {
     }
     return JSON.stringify(subject);
   };
-  const addDiagnostic = (entry, index) => {
-    if (selectedDiagnostics.length >= diagnosticLimit || selectedIndexes.has(index)) return;
-    selectedIndexes.add(index);
-    selectedDiagnostics.push({
+  const isRepairOwner = index => Boolean(allDiagnostics[index]?.evidence?.verifiedRepair);
+  const addIndex = index => {
+    if (selectedIndexes.size < diagnosticLimit) selectedIndexes.add(index);
+  };
+  const selectDistinct = keyFor => {
+    const preferred = new Map();
+    for (const [index, entry] of allDiagnostics.entries()) {
+      const key = keyFor(entry);
+      if (key === null) continue;
+      const current = preferred.get(key);
+      if (current === undefined || (isRepairOwner(index) && !isRepairOwner(current))) preferred.set(key, index);
+    }
+    for (const index of preferred.values()) addIndex(index);
+  };
+  selectDistinct(entry => entry.code);
+  selectDistinct(subjectKey);
+  for (const index of allDiagnostics.keys()) addIndex(index);
+
+  const ownersByPath = new Map();
+  for (const [index, entry] of allDiagnostics.entries()) {
+    const path = entry.subject?.path;
+    if (path !== undefined && isRepairOwner(index) && !ownersByPath.has(path)) ownersByPath.set(path, index);
+  }
+  const retainOwner = index => {
+    if (!isRepairOwner(index) || selectedIndexes.has(index)) return;
+    if (selectedIndexes.size === diagnosticLimit) {
+      const replace = [...selectedIndexes].reverse().find(selected => !isRepairOwner(selected));
+      if (replace === undefined) return;
+      selectedIndexes.delete(replace);
+    }
+    addIndex(index);
+  };
+  for (const index of selectedIndexes) {
+    const evidence = allDiagnostics[index].evidence;
+    if (Number.isInteger(evidence?.verifiedRepairIndex)) retainOwner(evidence.verifiedRepairIndex);
+    if (selectedIndexes.has(index) && evidence?.verifiedRepairAt !== undefined) {
+      retainOwner(ownersByPath.get(evidence.verifiedRepairAt));
+    }
+  }
+
+  const fullToCompact = new Map([...selectedIndexes].map((index, compactIndex) => [index, compactIndex]));
+  const selectedDiagnostics = [...selectedIndexes].map(index => {
+    const entry = allDiagnostics[index];
+    const evidence = { ...entry.evidence };
+    let supportedFixes = Array.isArray(entry.supportedFixes) ? [...entry.supportedFixes] : [];
+    const originalIndex = evidence.verifiedRepairIndex;
+    if (Number.isInteger(originalIndex)) {
+      const newIndex = isRepairOwner(originalIndex) ? fullToCompact.get(originalIndex) : undefined;
+      const reference = `diagnostics[${originalIndex}] together.`;
+      if (newIndex === undefined) {
+        delete evidence.verifiedRepairIndex;
+        supportedFixes = supportedFixes.filter(fix => !fix.endsWith(reference));
+      } else {
+        evidence.verifiedRepairIndex = newIndex;
+        supportedFixes = supportedFixes.map(fix => fix.endsWith(reference)
+          ? fix.slice(0, -reference.length) + `diagnostics[${newIndex}] together.` : fix);
+      }
+    }
+    const repairPath = evidence.verifiedRepairAt;
+    if (repairPath !== undefined && !fullToCompact.has(ownersByPath.get(repairPath))) {
+      delete evidence.verifiedRepairAt;
+      supportedFixes = supportedFixes.filter(fix => !fix.endsWith(`on ${repairPath} together.`));
+    }
+    return {
       code: entry.code,
       severity: entry.severity || 'error',
       message: entry.message,
       ...(entry.subject ? { subject: entry.subject } : {}),
-      ...(entry.evidence && Object.keys(entry.evidence).length ? { evidence: entry.evidence } : {}),
-      // Verified repairs may require every edit in the set to be applied together.
-      ...(Array.isArray(entry.supportedFixes) && entry.supportedFixes.length
-        ? { supportedFixes: [...entry.supportedFixes] } : {}),
-    });
-  };
-  for (const [index, entry] of allDiagnostics.entries()) {
-    if (seenCodes.has(entry.code)) continue;
-    seenCodes.add(entry.code);
-    addDiagnostic(entry, index);
-  }
-  for (const [index, entry] of allDiagnostics.entries()) {
-    const key = subjectKey(entry);
-    if (!key || seenSubjects.has(key)) continue;
-    seenSubjects.add(key);
-    addDiagnostic(entry, index);
-  }
-  for (const [index, entry] of allDiagnostics.entries()) addDiagnostic(entry, index);
+      ...(Object.keys(evidence).length ? { evidence } : {}),
+      ...(supportedFixes.length ? { supportedFixes } : {}),
+    };
+  });
   const truncated = allDiagnostics.length > selectedDiagnostics.length;
   const omittedCounts = new Map();
   if (truncated) {
@@ -906,6 +998,7 @@ export async function runFinalize({
   writingMode,
   candidateSha256,
   preparedExplainer,
+  prepareCandidate,
   browserCheck = false,
   updateNotice = true,
   resolveNotice = resolveUpdateNotice,
@@ -927,14 +1020,8 @@ export async function runFinalize({
   const started = process.hrtime.bigint();
   const startedAt = new Date().toISOString();
   const resolvedInput = path.resolve(input);
-  const inputPaths = type === 'explainer'
-    ? declaredExplainerInputPaths(fs.readFileSync(resolvedInput, 'utf8'), resolvedInput)
-    : [resolvedInput];
-  const resolvedOutput = resolveOutputPath({ requestedOutput: output, inputPaths }).outputPath;
-  const resolvedOutDir = outDir === undefined ? undefined : resolveNativeOutputDirectory(outDir);
-  let specification = identity(resolvedInput);
-  let specificationCapture;
-  try { specificationCapture = captureCandidate(resolvedInput); } catch {}
+  const candidate = readFileIdentity(resolvedInput);
+  let specification = candidate.identity;
   if (candidateSha256 && specification.sha256 !== candidateSha256) {
     const error = new Error(`The candidate changed after validation: expected sha256 ${candidateSha256}, found ${specification.sha256 || 'unreadable'}.`);
     error.finalizeCode = 'finalize/candidate-changed';
@@ -945,6 +1032,13 @@ export async function runFinalize({
     };
     throw error;
   }
+  const inputPaths = type === 'explainer'
+    ? declaredExplainerInputPaths(candidate.bytes ?? fs.readFileSync(resolvedInput), resolvedInput)
+    : [resolvedInput];
+  const resolvedOutput = resolveOutputPath({ requestedOutput: output, inputPaths }).outputPath;
+  const resolvedOutDir = outDir === undefined ? undefined : resolveNativeOutputDirectory(outDir);
+  let specificationCapture;
+  try { specificationCapture = captureCandidate(resolvedInput); } catch {}
   // Validate raw native CLI paths before creating directories or normalizing them.
   if (receiptPath !== undefined) resolveOutputPath({ requestedOutput: receiptPath, inputPaths, requiredExtension: '.json' });
   fs.mkdirSync(path.dirname(canonicalFuturePath(resolvedOutput)), { recursive: true });
@@ -992,6 +1086,7 @@ export async function runFinalize({
   };
   const persistReceipts = () => {
     if (type === 'explainer') receipt.diagnostics = (receipt.diagnostics || []).map(entry => {
+      if (entry.code?.startsWith('finalize/')) return entry;
       const location=preparedExplainer?.sourceMap?.[entry.subject?.path] || {};
       return {...entry,subject:{input:resolvedInput,line:location.line || 1,component:'document',...(entry.subject || {})},
         evidence:{reason:entry.code,example:entry.supportedFixes?.[0] || 'Repair the named original draft component and rerun finalize.',...(entry.evidence || {})}};
@@ -1005,6 +1100,30 @@ export async function runFinalize({
     summaryCapture = writeJsonAtomic(resolvedSummary, compactFinalizeReceipt(receipt), summaryCapture, assertReceiptPaths);
   };
   persistReceipts();
+  if (prepareCandidate) {
+    try {
+      const prepared = await prepareCandidate(candidate.bytes, resolvedInput);
+      preparedExplainer = prepared.preparedExplainer;
+      env = { ...env, ...prepared.env };
+    } catch (error) {
+      const diagnostics = error.archifyDiagnostics?.length ? consolidateDiagnostics(error.archifyDiagnostics) : [{
+        code: error.finalizeCode || 'finalize/runtime',
+        severity: 'error',
+        message: error.message,
+        ...(error.finalizeEvidence ? { evidence: error.finalizeEvidence } : {}),
+      }];
+      receipt.status = 'fail';
+      receipt.failedStage = 'validate';
+      receipt.diagnostics = diagnostics;
+      receipt.stages.validate = { status: 'fail', exitCode: 1, execution: 'prepare', diagnostics };
+      receipt.artifact = identity(resolvedOutput);
+      receipt.finishedAt = new Date().toISOString();
+      receipt.durationMs = durationMs(started);
+      persistReceipts();
+      return { exitCode: 1, receipt, summary: compactFinalizeReceipt(receipt) };
+    }
+  }
+  const expectedExplainer = preparedExplainer && explainerDeliveryEvidence(preparedExplainer);
   // The gates below usually take seconds, so a slower network can finish the
   // update check in parallel instead of timing out on every delivery.
   const updateCheck = startUpdateCheck({ env, deadlineMs: needsBrowser ? FINALIZE_UPDATE_DEADLINE_MS : 200 });
@@ -1136,6 +1255,7 @@ export async function runFinalize({
             specification,
             type,
             deliveryValidation: deliveryReceipt?.validation,
+            expectedExplainer,
           });
           if (bindingDiagnostic) stageDiagnostics = [bindingDiagnostic];
         } else if (stage === 'deliver' && code === 0 && quality === 'showcase'
@@ -1143,7 +1263,7 @@ export async function runFinalize({
             && stageReceipt.validation.warnings > 0
             && validStageReceipt(stage, stageReceipt, quality, { allowShowcaseWarnings: true })) {
           const bindingDiagnostic = stageBindingDiagnostic({
-            stage, receipt: stageReceipt, output: resolvedOutput, specification, type,
+            stage, receipt: stageReceipt, output: resolvedOutput, specification, type, expectedExplainer,
           });
           stageDiagnostics = bindingDiagnostic ? [bindingDiagnostic] : showcaseWarningDiagnostics(stageReceipt);
         }
@@ -1253,8 +1373,7 @@ export async function runFinalize({
       const deliveryReceipt = receipt.stages.deliver?.receipt;
       const diagnostic = finalArtifactDiagnostic({
         output: resolvedOutput,
-        expectedArtifact: deliveryReceipt?.artifact,
-        expectedReceiptId: deliveryReceipt?.receiptId,
+        deliveryReceipt,
         type,
         deliveryPath: deliveryPaths(resolvedOutput).provenance,
         inspectDelivery,

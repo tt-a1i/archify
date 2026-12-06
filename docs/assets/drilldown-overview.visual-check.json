@@ -8,7 +8,7 @@
   "provenance": "unknown",
   "artifact": {
     "path": "examples/drilldown-overview.html",
-    "sha256": "220298683f0a365f1701bafa43a62a4e4126dc60df6c6833bd1fdb668cfad320",
+    "sha256": "743f17565a2352bb54f0fa2efb879a889e0383049e6aa89e82ed4ffb8fe3ce8d",
     "bytes": 928897
   },
   "state": {
@@ -936,8 +936,8 @@
         "file": "drilldown-overview.visual-check.html"
       },
       {
-        "sha256": "f096a17d5d9c9d753f39894d9f3e082db8dc0e396e8424048ad03f7387b38962",
-        "bytes": 79795,
+        "sha256": "a0a4caff64cab5a69556dc7d079e88f42adc3f15ad356602ad1b0baf64759b1a",
+        "bytes": 79783,
         "file": "drilldown-overview.visual-check.1440x900.light.png"
       },
       {

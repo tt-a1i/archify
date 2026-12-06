@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "generator": "scripts/build-gallery.mjs",
-  "archifyVersion": "3.3.4",
+  "archifyVersion": "3.3.5",
   "entryCount": 16,
   "checkCount": 144,
   "entries": [
@@ -20,7 +20,7 @@
       "nodeCount": 12,
       "edgeCount": 11,
       "artifactBytes": 950528,
-      "artifactSha256": "c131029a37d33ad0ae94dca2ed735bf0296db1f8e684e91d81eecce10cecc4a1",
+      "artifactSha256": "3923a689a68b6a10e50ce3fda8a3225cae1874e76b44425495387daffdb042c5",
       "sourceBytes": 4939,
       "sourceSha256": "d67965d50872c97e4ff3476271e645bf19fab6b3ab44e111bdb44b063e3aa36f",
       "checks": [
@@ -142,7 +142,7 @@
       "nodeCount": 12,
       "edgeCount": 12,
       "artifactBytes": 953383,
-      "artifactSha256": "113b3dd0fc23718c2b7bd1401a33684070449fc5daf6ff89f43c1a463316a9a7",
+      "artifactSha256": "b51d98f940c9e1f9d478c77fac404a43c3d5bed11d83a4f3fba9207ecaf0c1a7",
       "sourceBytes": 4734,
       "sourceSha256": "610a5614667e8f108bdcf1769c9d7af5c3ce0fb62be3ea50550b10eb752e4bda",
       "checks": [
@@ -273,7 +273,7 @@
       "nodeCount": 7,
       "edgeCount": 12,
       "artifactBytes": 940816,
-      "artifactSha256": "bc4f0391f42f3ceef91db6b9f535ac74b176e94aa363b00dd36b3726d8171019",
+      "artifactSha256": "e8430617fdcc314fb29e1943456e94ecb6122c4c0250c08a85333629f5211f53",
       "sourceBytes": 3805,
       "sourceSha256": "f8486daa803fff6c295cecca4604c561fbbf9acb2e83326022b5a87639e8afe6",
       "checks": [
@@ -407,7 +407,7 @@
       "nodeCount": 10,
       "edgeCount": 10,
       "artifactBytes": 946088,
-      "artifactSha256": "a5e67b7176b875721c0b503a87956560db150af83229fa2cde189e4635ece6a9",
+      "artifactSha256": "fbd880f04d189cc9390a86e12c162464048841910d55fcadcc21636db29bcb85",
       "sourceBytes": 4510,
       "sourceSha256": "dbd5c174af66296caec372e7214cf4df7158b50a563508e16826b95ab8d1cd6c",
       "checks": [
@@ -547,7 +547,7 @@
       "nodeCount": 11,
       "edgeCount": 10,
       "artifactBytes": 943488,
-      "artifactSha256": "24abdea2e2ccd88b4e200a9c68769bd51e54753f6e51e6c150fd146471b92313",
+      "artifactSha256": "1f196a8ecb9e3a4593fdad5383e3f22cc003ac2d3ce0cc4a35ea8fb5f6d61b93",
       "sourceBytes": 4723,
       "sourceSha256": "630be98449925d2716ecb8439f404b2bff5fe65ba905b0ad0baea6d96890c526",
       "checks": [
@@ -732,10 +732,10 @@
       "engineeringProfile": null,
       "nodeCount": 10,
       "edgeCount": 10,
-      "artifactBytes": 943103,
-      "artifactSha256": "5b65f1f2d74db911e1d06d0eddcf29f8dc426a406d3c070e148499b4a1bce86c",
-      "sourceBytes": 5035,
-      "sourceSha256": "8a635db9e51a5b1a8d2955b9d66f5b9a450e0a298432ce8f2e2f0be11f372e05",
+      "artifactBytes": 943050,
+      "artifactSha256": "188d9e7498b14ca781d28a0fc91a61d64b9b6f7284baf223106f5b866bd328ae",
+      "sourceBytes": 5001,
+      "sourceSha256": "87fc96f3e821e1700e886a3b2cf14ca2e2afd190419f93f4d3bffce8d71647ea",
       "checks": [
         {
           "name": "single_svg",
@@ -794,12 +794,12 @@
           "desktopReadabilityIssues": 0,
           "viewportHeightIssues": 0,
           "minProjectedNodeTextPx": 6.027777777777779,
-          "maxBends": 3,
-          "routesOverSuggestedBends": 1,
-          "maxStretch": 1.369,
-          "routesOverSuggestedStretch": 1,
-          "minSegmentPx": 24,
-          "minInteriorSegmentPx": 45,
+          "maxBends": 2,
+          "routesOverSuggestedBends": 0,
+          "maxStretch": 1,
+          "routesOverSuggestedStretch": 0,
+          "minSegmentPx": 49,
+          "minInteriorSegmentPx": 114,
           "shortSegmentCount": 0,
           "shortEndpointSegmentCount": 0,
           "shortInteriorSegmentCount": 0,
@@ -813,20 +813,7 @@
         },
         "routeReview": {
           "crossings": [],
-          "detours": [
-            {
-              "relationship": {
-                "id": "consent-enrichment",
-                "from": "edge",
-                "to": "consent",
-                "label": "identity + consent",
-                "collectionIndex": 2,
-                "artifactIndex": 3
-              },
-              "bends": 3,
-              "stretch": 1.369
-            }
-          ]
+          "detours": []
         },
         "leadingSpace": {
           "measured": false,
@@ -868,7 +855,7 @@
       "nodeCount": 7,
       "edgeCount": 14,
       "artifactBytes": 941162,
-      "artifactSha256": "0a2ffb82469865d02b9be4d69be73f7970bd8b8ac6b9d7511ce60a5aad8363dd",
+      "artifactSha256": "f92f51d666d8d25fe2c2ce75ef157a22781dae03f5409ba665561b5730bb6357",
       "sourceBytes": 3766,
       "sourceSha256": "b8c6c52f1763ede2933c77deb8da59b3e06917bc41d27e66df896136456b859a",
       "checks": [
@@ -1019,10 +1006,10 @@
       "engineeringProfile": null,
       "nodeCount": 12,
       "edgeCount": 12,
-      "artifactBytes": 947023,
-      "artifactSha256": "3781ffe69a6fd01eb1543ee241cdc967ed2c5ebff3483ad5568cbd5f152d26cb",
-      "sourceBytes": 4769,
-      "sourceSha256": "3bdd77674282009c7c68d588cf8a3c495bc98a3be1b9c45327fd1801a6f83a23",
+      "artifactBytes": 946974,
+      "artifactSha256": "89f47f20f62939908a4808f32423ad0d6947151702afa07f1ad3379c8794e228",
+      "sourceBytes": 4907,
+      "sourceSha256": "801a28b8a4f592295e05d963ffb5dde842784e3eeb2e4ec1652b9f3be52c527f",
       "checks": [
         {
           "name": "single_svg",
@@ -1067,7 +1054,7 @@
         "status": "pass",
         "summary": {
           "errors": 0,
-          "warnings": 1
+          "warnings": 0
         },
         "metrics": {
           "properCrossings": 0,
@@ -1077,18 +1064,18 @@
           "containerBorderRuns": 0,
           "labelRouteClearanceIssues": 0,
           "labelCanvasOverflowIssues": 0,
-          "minLabelRouteClearance": 9,
+          "minLabelRouteClearance": 13.5,
           "desktopReadabilityIssues": 0,
-          "viewportHeightIssues": 1,
+          "viewportHeightIssues": 0,
           "minProjectedNodeTextPx": 6.027777777777779,
-          "maxBends": 4,
-          "routesOverSuggestedBends": 1,
-          "maxStretch": 2.663,
+          "maxBends": 2,
+          "routesOverSuggestedBends": 0,
+          "maxStretch": 1.773,
           "routesOverSuggestedStretch": 1,
-          "minSegmentPx": 34,
-          "minInteriorSegmentPx": 103,
-          "shortSegmentCount": 0,
-          "shortEndpointSegmentCount": 0,
+          "minSegmentPx": 9,
+          "minInteriorSegmentPx": 46,
+          "shortSegmentCount": 1,
+          "shortEndpointSegmentCount": 1,
           "shortInteriorSegmentCount": 0,
           "microSegmentCount": 0
         },
@@ -1103,14 +1090,14 @@
           "detours": [
             {
               "relationship": {
-                "from": "validate",
+                "from": "enrich",
                 "to": "dlq",
-                "label": "invalid event",
-                "collectionIndex": 8,
-                "artifactIndex": 9
+                "label": "poison event",
+                "collectionIndex": 9,
+                "artifactIndex": 10
               },
-              "bends": 4,
-              "stretch": 2.663
+              "bends": 2,
+              "stretch": 1.773
             }
           ]
         },
@@ -1136,25 +1123,7 @@
           "minimumProjectedTextPx": 6.027777777777779,
           "semanticTextCount": 36
         },
-        "issues": [
-          {
-            "severity": "warning",
-            "code": "composition/viewport-height",
-            "readerFit": null,
-            "viewBoxWidth": 1080,
-            "viewBoxHeight": 780,
-            "viewportWidth": 1440,
-            "viewportHeight": 900,
-            "ratio": 1.38,
-            "wideRatio": 1.55,
-            "svgWidthPx": 1346,
-            "svgHeightPx": 972,
-            "fixedChromePx": 126,
-            "pageHeightPx": 1098,
-            "overflowPx": 198,
-            "detail": "[composition/viewport-height] Preserve every node, relationship, and label. This 1080x780 canvas (ratio 1.38) declares no intrinsic-height fit and is below the 1.55 wide ratio, so the desktop Reader can neither narrow it nor accept vertical scroll: it renders 972px tall at the full 1346px width and the page reaches 1098px before cards against 900px, a certain visual-check failure. Either compact vertical spacing so meta.viewBox height is at most 696 at this width, or spread content sideways so the width is at least 1209 at this height; for architecture and readable-v2 workflow, omitting meta.viewBox lets the renderer size the canvas and declare the fit."
-          }
-        ]
+        "issues": []
       }
     },
     {
@@ -1172,7 +1141,7 @@
       "nodeCount": 10,
       "edgeCount": 12,
       "artifactBytes": 946936,
-      "artifactSha256": "79739fb1d871af73f9c85a401b0be09a82f70768bb08f2b3c3851f8f11ec87a4",
+      "artifactSha256": "8ed78eb2ee61281e25d8b878fa84215b180f243246d8b5bfc82e56de9873896e",
       "sourceBytes": 3260,
       "sourceSha256": "5ba36f5ce91ed428cb48b599e275424916d82b619b9a3231cbd1bbc3966fc54b",
       "checks": [
@@ -1294,7 +1263,7 @@
       "nodeCount": 12,
       "edgeCount": 15,
       "artifactBytes": 953961,
-      "artifactSha256": "19d9760464773f8959dd564651a9ec54ab7574cab102dbc77d6aa0acdfe48c2a",
+      "artifactSha256": "d1ef76f13b98a00e9733b2f9be6a7bc21a951ddb83be3443cbba445cb5dca6d9",
       "sourceBytes": 4155,
       "sourceSha256": "e3dc105d03c1c9881160006cdace23cb5d8533803e337caf0ec287c64e775275",
       "checks": [
@@ -1415,10 +1384,10 @@
       "engineeringProfile": null,
       "nodeCount": 10,
       "edgeCount": 9,
-      "artifactBytes": 945801,
-      "artifactSha256": "2ae02477dae8d48867545d013ee5a6d0c7be0b620f6d669fa361e1c8808385ce",
-      "sourceBytes": 3197,
-      "sourceSha256": "95e051b27a9e4a3307e194c0f666fca4af51470be7e2228d400ff48aea5b353b",
+      "artifactBytes": 946187,
+      "artifactSha256": "9cf38fa8500c6bbafe495f65d3483d68e29294bc62598b2f88c93143e7062f1b",
+      "sourceBytes": 3135,
+      "sourceSha256": "490b72be25ad2377ae1285b74eb411b0e7e83bc9d037210443d10e5c615d6b52",
       "checks": [
         {
           "name": "single_svg",
@@ -1473,16 +1442,16 @@
           "containerBorderRuns": 0,
           "labelRouteClearanceIssues": 0,
           "labelCanvasOverflowIssues": 0,
-          "minLabelRouteClearance": 20,
+          "minLabelRouteClearance": 55.2,
           "desktopReadabilityIssues": 0,
           "viewportHeightIssues": 0,
           "minProjectedNodeTextPx": 7.75,
-          "maxBends": 3,
-          "routesOverSuggestedBends": 1,
+          "maxBends": 2,
+          "routesOverSuggestedBends": 0,
           "maxStretch": 1,
           "routesOverSuggestedStretch": 0,
-          "minSegmentPx": 54,
-          "minInteriorSegmentPx": 104,
+          "minSegmentPx": 24,
+          "minInteriorSegmentPx": 181,
           "shortSegmentCount": 0,
           "shortEndpointSegmentCount": 0,
           "shortInteriorSegmentCount": 0,
@@ -1496,20 +1465,7 @@
         },
         "routeReview": {
           "crossings": [],
-          "detours": [
-            {
-              "relationship": {
-                "id": "jwt-verification",
-                "from": "auth",
-                "to": "api",
-                "label": "verify JWT",
-                "collectionIndex": 1,
-                "artifactIndex": 2
-              },
-              "bends": 3,
-              "stretch": 1
-            }
-          ]
+          "detours": []
         },
         "leadingSpace": {
           "measured": true,
@@ -1542,36 +1498,7 @@
           "minimumProjectedTextPx": 7.75,
           "semanticTextCount": 28
         },
-        "issues": [
-          {
-            "severity": "info",
-            "code": "composition/label-arrowhead-mask",
-            "label": "read-through",
-            "labelRelationship": {
-              "id": "cache-read-through",
-              "from": "api",
-              "to": "cache",
-              "label": "read-through",
-              "collectionIndex": 5,
-              "artifactIndex": 6
-            },
-            "otherRelationship": {
-              "id": "cache-read-through",
-              "from": "api",
-              "to": "cache",
-              "label": "read-through",
-              "collectionIndex": 5,
-              "artifactIndex": 6
-            },
-            "labelRect": {
-              "x": 701.2,
-              "y": 212,
-              "width": 67.6,
-              "height": 14
-            },
-            "detail": "Label \"read-through\" covers an arrowhead of relationship id \"cache-read-through\" (\"api\" -> \"cache\")."
-          }
-        ]
+        "issues": []
       }
     },
     {
@@ -1589,7 +1516,7 @@
       "nodeCount": 6,
       "edgeCount": 5,
       "artifactBytes": 960507,
-      "artifactSha256": "256bc087db8ddd25046bee5e5a03e919cef5a0e1e5d53a23374ff8ad84e5f789",
+      "artifactSha256": "3ec8ad47bf85959153e83ec69252dc5904efd410063a86e5d0e0537481b64810",
       "sourceBytes": 7321,
       "sourceSha256": "1777a374647084466f4d7ce3a968004be6ab70ac9cf82459b96bed7c556cdfdd",
       "checks": [
@@ -1714,7 +1641,7 @@
       "nodeCount": 5,
       "edgeCount": 4,
       "artifactBytes": 940133,
-      "artifactSha256": "61e32083aee2c6c494043f75cc08bbf7703320bf76caea5f524b7807e7aa5550",
+      "artifactSha256": "5126e7bc9ec8c7c912c710788790c010c745fa4ea8341cde5968c0e6128672cd",
       "sourceBytes": 2828,
       "sourceSha256": "afba837f97a041e14687cbe8893523232c4afad7afd922d9b128606d1b3f12c8",
       "checks": [
@@ -1841,7 +1768,7 @@
       "nodeCount": 10,
       "edgeCount": 9,
       "artifactBytes": 939091,
-      "artifactSha256": "21efefce9bbe050c7dc252cb65c18afe2e675b97dbdcb497bb284ce15da7820a",
+      "artifactSha256": "a2a113c2d73435839b4730168f126ef3437431ddde335fb951e34537a772edf9",
       "sourceBytes": 1214,
       "sourceSha256": "1e99f37b3845d67fa97c9a2ff33109981c23bfdb0d03ba05b7d92944dcdfc61f",
       "checks": [
@@ -1966,7 +1893,7 @@
       "nodeCount": 5,
       "edgeCount": 0,
       "artifactBytes": 933565,
-      "artifactSha256": "e197fe4c576c6671f9b24793de8b010e44f24f11265f55d66e591edce705ddbb",
+      "artifactSha256": "55ea91aad1c7929b018c63592b0f656f6cfcf183a2c263752f90d5afe2e4a2bd",
       "sourceBytes": 1445,
       "sourceSha256": "c1f535b3cc915ddd47ecd7df4e3ef02c441c8c3191daced5cf4422cff8dec95f",
       "checks": [
@@ -2091,7 +2018,7 @@
       "nodeCount": 6,
       "edgeCount": 5,
       "artifactBytes": 932757,
-      "artifactSha256": "ad38c419ce031a38b1bd6eac6d93233788ca1996d9b72dd7a0f5c41d3792e267",
+      "artifactSha256": "13993126ba82c58da216fd4863b8edfbd03248e434ad82970e7ad52b5c2a8cbd",
       "sourceBytes": 1209,
       "sourceSha256": "55a5f74699a0f0e44018a4a000556d43c90430b95f39accac6141af8318b5133",
       "checks": [

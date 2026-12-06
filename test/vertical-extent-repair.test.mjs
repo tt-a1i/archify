@@ -84,7 +84,7 @@ test('dataflow: a node below the area reports the repair contract and the raise 
   assert.equal(receipt.ok, false);
   const diagnostic = onlyExtent(receipt);
   assert.equal(diagnostic.code, 'dataflow/node-below-area');
-  assert.deepEqual(diagnostic.subject, { diagramType: 'dataflow', node: 'mobile' });
+  assert.deepEqual(diagnostic.subject, { diagramType: 'dataflow', node: 'mobile', path: '/nodes/1' });
   assert.match(diagnostic.message, /keep y within \[104, 388\] so that y \+ height does not pass 446/);
   assert.match(diagnostic.message, /Raising meta\.viewBox\[1\] to at least 602 and at most 696 also fits it and still fits the target viewport/);
 
@@ -151,7 +151,7 @@ test('dataflow: a node above the area offers only the yOffset move', t => {
 
   const diagnostic = onlyExtent(receipt);
   assert.equal(diagnostic.code, 'dataflow/node-above-area');
-  assert.deepEqual(diagnostic.subject, { diagramType: 'dataflow', node: 'mobile' });
+  assert.deepEqual(diagnostic.subject, { diagramType: 'dataflow', node: 'mobile', path: '/nodes/1/yOffset' });
   assert.match(diagnostic.message, /starts above the readable diagram area/);
   assert.equal(diagnostic.evidence.areaTop, 104);
   assert.equal(diagnostic.evidence.y, 56);

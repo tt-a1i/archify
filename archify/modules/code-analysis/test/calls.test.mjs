@@ -10,7 +10,11 @@ import { comparability } from '../lib/review.mjs';
 function extract(t, sources) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-calls-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  for (const [file, text] of Object.entries(sources)) fs.writeFileSync(path.join(root, file), text);
+  for (const [file, text] of Object.entries(sources)) {
+    const target = path.join(root, file);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, text);
+  }
   return extractFacts(root, { language: 'ts' });
 }
 
@@ -39,6 +43,50 @@ test('TS calls bind declarations rather than names across shadowing, nested scop
   assert.equal(calls.find((c) => c.line === 9).reason, 'optional-call');
   assert.deepEqual(facts.symbols, [], 'Python binding-order symbols are not repurposed');
   assert.deepEqual(schemaErrors('raw-facts', facts), []);
+});
+
+test('CommonJS attribution shares safe targets across callers and keeps loader risks local to the Program', (t) => {
+  const sources = {
+    'a.cjs': 'function run() {}\nmodule.exports = { run };',
+    'b.cjs': 'function run() {}\nmodule.exports = { run };',
+    'entry.cjs': [
+      'const { run } = require("./a.cjs");',
+      'const { run: other } = require("./b.cjs");',
+      'run();',
+      'run();',
+      'other();',
+    ].join('\n'),
+    'second.cjs': 'const { run: renamed } = require("./a.cjs");\nrenamed();',
+    'namespace.cjs': 'const ns = require("./b.cjs");',
+  };
+  const callsites = (facts) => facts.calls.filter(call =>
+    (call.file === 'entry.cjs' && call.line >= 3) || (call.file === 'second.cjs' && call.line === 2));
+  const bound = extract(t, sources).facts;
+  const safeTarget = { file: 'a.cjs', name: 'run', line: 1, column: 1 };
+  assert.deepEqual(callsites(bound).map(call => [call.file, call.line, call.resolution, call.target]), [
+    ['entry.cjs', 3, 'commonjs-function', safeTarget],
+    ['entry.cjs', 4, 'commonjs-function', safeTarget],
+    ['entry.cjs', 5, 'unresolved', undefined],
+    ['second.cjs', 2, 'commonjs-function', safeTarget],
+  ]);
+
+  const escaped = extract(t, { ...sources, 'loader.cjs': 'const path = "./a.cjs";\nrequire(path);' }).facts;
+  assert.deepEqual(callsites(escaped).map(call => call.resolution), Array(4).fill('unresolved'));
+  assert.deepEqual(callsites(extract(t, sources).facts), callsites(bound));
+
+  const multiProject = extract(t, {
+    'escaped/jsconfig.json': '{"include":["*.cjs"]}',
+    'escaped/a.cjs': 'function run() {}\nmodule.exports = { run };',
+    'escaped/entry.cjs': 'const { run } = require("./a.cjs");\nconst dynamic = "./a.cjs";\nrequire(dynamic);\nrun();',
+    'clean/jsconfig.json': '{"include":["*.cjs"]}',
+    'clean/a.cjs': 'function run() {}\nmodule.exports = { run };',
+    'clean/entry.cjs': 'const { run } = require("./a.cjs");\nrun();',
+  }).facts;
+  const escapedCall = multiProject.calls.find(call => call.file === 'escaped/entry.cjs' && call.line === 4);
+  const cleanCall = multiProject.calls.find(call => call.file === 'clean/entry.cjs' && call.line === 2);
+  assert.equal(escapedCall.resolution, 'unresolved');
+  assert.equal(cleanCall.resolution, 'commonjs-function');
+  assert.deepEqual(cleanCall.target, { file: 'clean/a.cjs', name: 'run', line: 1, column: 1 });
 });
 
 test('overloads select the sole body; duplicate bodies and cross-file global bindings stay unresolved', (t) => {

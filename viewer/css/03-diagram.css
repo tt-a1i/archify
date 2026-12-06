@@ -1,0 +1,377 @@
+.diagram-container {
+  --archify-nav-reserve: 0px;
+  background: var(--panel);
+  border-radius: 1rem;
+  border: 1px solid var(--panel-border);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 16px 40px -20px rgba(15, 23, 42, 0.18);
+  padding: 1.5rem;
+  padding-bottom: calc(1.5rem + var(--archify-nav-reserve));
+  overflow: hidden;
+  position: relative;
+}
+
+html[data-preset="signal-flow"] .diagram-container {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(180deg, rgba(8, 20, 38, 0.82), rgba(3, 8, 18, 0.94));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 28px 80px rgba(0, 0, 0, 0.34);
+}
+html[data-preset="signal-flow"][data-theme="light"] .diagram-container {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(237, 246, 250, 0.94));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 24px 60px rgba(45, 78, 99, 0.12);
+}
+html[data-preset="blueprint"] .diagram-container {
+  border-color: var(--panel-border);
+  border-radius: 0.35rem;
+  background: var(--panel);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--panel-border) 34%, transparent),
+    0 18px 48px rgba(0, 0, 0, 0.16);
+}
+html[data-preset="blueprint"] .diagram-container::after {
+  content: "";
+  position: absolute;
+  z-index: 10;
+  inset: 0.7rem;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--frontend-stroke), var(--frontend-stroke)) left top / 1.35rem 1px no-repeat,
+    linear-gradient(var(--frontend-stroke), var(--frontend-stroke)) left top / 1px 1.35rem no-repeat,
+    linear-gradient(var(--frontend-stroke), var(--frontend-stroke)) right top / 1.35rem 1px no-repeat,
+    linear-gradient(var(--frontend-stroke), var(--frontend-stroke)) right top / 1px 1.35rem no-repeat,
+    linear-gradient(var(--frontend-stroke), var(--frontend-stroke)) left bottom / 1.35rem 1px no-repeat,
+    linear-gradient(var(--frontend-stroke), var(--frontend-stroke)) left bottom / 1px 1.35rem no-repeat,
+    linear-gradient(var(--frontend-stroke), var(--frontend-stroke)) right bottom / 1.35rem 1px no-repeat,
+    linear-gradient(var(--frontend-stroke), var(--frontend-stroke)) right bottom / 1px 1.35rem no-repeat;
+  opacity: 0.58;
+}
+html[data-preset="editorial"] .diagram-container {
+  overflow: hidden;
+  border-color: var(--panel-border);
+  border-radius: 0.38rem;
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--security-fill) 58%, transparent), transparent 12%),
+    var(--panel);
+  box-shadow:
+    0 1px 0 color-mix(in srgb, var(--text) 6%, transparent),
+    0 18px 48px color-mix(in srgb, #000 19%, transparent);
+}
+html[data-preset="editorial"] .diagram-container::after {
+  position: absolute;
+  z-index: 10;
+  top: 0.72rem;
+  right: 1.25rem;
+  padding: 0.2rem 0.52rem;
+  border: 1px solid var(--panel-border);
+  background: var(--panel);
+  color: var(--arrow-emphasis);
+  content: attr(data-preset-badge-editorial-plate);
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 0.52rem;
+  font-style: italic;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  pointer-events: none;
+}
+html[data-embed="true"][data-preset="editorial"] .diagram-container::after { display: none; }
+/* A Viewer an explainer page opens keeps its tools and the preset's look; the page names the
+   diagram, so the standalone badges stay off, as the embedded plate does. */
+html[data-hosted="explainer"][data-preset] .header-row::after,
+html[data-hosted="explainer"][data-preset="editorial"] .diagram-container::after { display: none; }
+html[data-motion-capable="true"][data-preset="signal-flow"][data-ambient-entry="running"] .diagram-container::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(115deg, transparent 28%, rgba(103, 232, 249, 0.035) 48%, transparent 68%);
+  transform: translateX(-70%);
+  animation: archify-signal-scan 4.8s ease-in-out 1 both;
+}
+
+/* Motion Governor gives the reader a real static state and gives the
+   strongest semantic action the only motion budget. Atmosphere resets to
+   its authored base instead of freezing mid-cycle. Static artifacts never
+   start a decorative pulse or scan. */
+html:not([data-motion-capable="true"]) svg[data-animation="trace"] [data-animate] {
+  animation: none !important;
+}
+html:not([data-motion-capable="true"]) svg[data-animation="trace"] [data-graph-role="automatic-crossover"]:has(> [data-animate="edge"]) > [data-graph-role="automatic-crossover-underlay"] {
+  animation: none !important;
+}
+html[data-motion="still"] .pulse-dot,
+html[data-motion="still"] .diagram-container::before,
+html[data-motion="still"] svg[data-animation="trace"] [data-animate],
+html[data-motion-owner] .pulse-dot,
+html[data-motion-owner] .diagram-container::before,
+html[data-motion-owner] svg[data-animation="trace"] [data-animate],
+html[data-embed="true"] .pulse-dot,
+html[data-embed="true"] .diagram-container::before,
+html[data-share-playback="true"] .pulse-dot,
+html[data-share-playback="true"] .diagram-container::before,
+html[data-document-hidden="true"] .pulse-dot,
+html[data-document-hidden="true"] .diagram-container::before,
+html[data-document-hidden="true"] svg[data-animation="trace"] [data-animate],
+html[data-motion="still"] svg[data-animation="trace"] [data-graph-role="automatic-crossover"]:has(> [data-animate="edge"]) > [data-graph-role="automatic-crossover-underlay"],
+html[data-motion-owner] svg[data-animation="trace"] [data-graph-role="automatic-crossover"]:has(> [data-animate="edge"]) > [data-graph-role="automatic-crossover-underlay"],
+html[data-embed="true"] svg[data-animation="trace"] [data-graph-role="automatic-crossover"]:has(> [data-animate="edge"]) > [data-graph-role="automatic-crossover-underlay"],
+html[data-share-playback="true"] svg[data-animation="trace"] [data-graph-role="automatic-crossover"]:has(> [data-animate="edge"]) > [data-graph-role="automatic-crossover-underlay"],
+html[data-document-hidden="true"] svg[data-animation="trace"] [data-graph-role="automatic-crossover"]:has(> [data-animate="edge"]) > [data-graph-role="automatic-crossover-underlay"] {
+  animation: none !important;
+}
+html[data-motion="still"] .diagram-container::before,
+html[data-motion-owner] .diagram-container::before,
+html[data-embed="true"] .diagram-container::before,
+html[data-share-playback="true"] .diagram-container::before {
+  opacity: 0;
+}
+html[data-motion="still"] .intent-trace-flow,
+html[data-motion="still"] .route-probe-flow,
+html[data-motion="still"] .route-journey-flow,
+html[data-motion="still"] .semantic-lens-flow,
+html[data-motion="still"] .diagram-guide,
+html[data-motion="still"] .overview-map-live,
+html[data-document-hidden="true"] .intent-trace-flow,
+html[data-document-hidden="true"] .route-probe-flow,
+html[data-document-hidden="true"] .route-journey-flow,
+html[data-document-hidden="true"] .semantic-lens-flow,
+html[data-document-hidden="true"] .diagram-guide,
+html[data-document-hidden="true"] .overview-map-live {
+  animation: none !important;
+}
+
+html[data-motion="still"] .intent-trace-flow,
+html[data-motion="still"] .route-probe-flow {
+  stroke-dasharray: none;
+  stroke-dashoffset: 0;
+  opacity: 0.72;
+}
+html[data-motion="still"] .route-journey-overlay,
+html[data-document-hidden="true"] .route-journey-overlay { display: none !important; }
+html[data-motion="still"] .relationship-pulse-overlay { display: none !important; }
+
+html[data-motion="still"] svg [data-node-id],
+html[data-motion="still"] svg [data-edge-from],
+html[data-motion="still"] svg [data-detail],
+html[data-motion="still"] svg [data-detail-anchor],
+html[data-motion="still"] svg [data-legend-hit],
+html[data-motion="still"] svg {
+  transition: none !important;
+}
+
+svg {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Noto Sans Mono CJK SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', monospace;
+  width: 100%;
+  min-width: min(900px, 100%);
+  display: block;
+  transform-origin: 0 0;
+  transition: transform 0.18s ease;
+}
+
+.diagram-container.is-camera-moving svg {
+  transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.diagram-container.is-camera-transaction svg { transition: none; }
+.diagram-container.is-pannable { cursor: grab; }
+.diagram-container.is-panning { cursor: grabbing; user-select: none; }
+.diagram-container.is-panning svg { transition: none; }
+
+.diagram-nav {
+  position: absolute;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 12;
+  translate: 0 calc(-1 * var(--archify-dock-lift, 0px));
+  display: inline-flex;
+  align-items: center;
+  max-width: calc(100% - 2rem);
+  padding: 0.25rem;
+  gap: 0.0625rem;
+  overflow-x: auto;
+  border: 1px solid color-mix(in srgb, var(--panel-border) 80%, transparent);
+  border-radius: 0.75rem;
+  background: color-mix(in srgb, var(--panel) 84%, transparent);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 10px 28px -14px rgba(15, 23, 42, 0.28);
+  backdrop-filter: blur(14px) saturate(1.2);
+  scrollbar-width: none;
+}
+.diagram-nav::-webkit-scrollbar { display: none; }
+.diagram-nav button,
+.focus-chip button {
+  border: 0;
+  background: transparent;
+  color: var(--toolbar-text);
+  font: inherit;
+  cursor: pointer;
+}
+.diagram-nav button {
+  min-width: 2rem;
+  height: 2rem;
+  padding: 0 0.4rem;
+  border-radius: 0.5rem;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  transition: background 0.15s, color 0.15s;
+}
+.diagram-nav button:hover,
+.diagram-nav button:focus-visible {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+.diagram-nav button:hover,
+.diagram-nav button:focus-visible,
+.focus-chip button:hover,
+.focus-chip button:focus-visible { background: var(--toolbar-hover); }
+.diagram-nav button:focus-visible,
+.focus-chip button:focus-visible {
+  outline: 2px solid var(--frontend-stroke);
+  outline-offset: 1px;
+}
+.diagram-nav button:disabled { opacity: 0.38; cursor: default; }
+/* The Guide stays on the ? shortcut; Map only earns dock space once the
+   reader has zoomed past the full diagram (or opened it from the keyboard). */
+.diagram-nav button[hidden] { display: none; }
+.diagram-container:not(.is-pannable) #btn-overview-map:not([data-radar-requested]):not(:focus) { display: none; }
+.diagram-nav button:disabled:hover { background: transparent; }
+.diagram-nav #btn-route-probe,
+.diagram-nav #btn-overview-map,
+.diagram-nav #btn-semantic-lens {
+  min-width: auto;
+  padding-inline: 0.6rem;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+.diagram-nav #btn-node-finder,
+.diagram-nav [data-view="out"] {
+  position: relative;
+  margin-left: 0.375rem;
+}
+.diagram-nav #btn-node-finder::before,
+.diagram-nav [data-view="out"]::before {
+  position: absolute;
+  top: 0.55rem;
+  bottom: 0.55rem;
+  left: -0.19rem;
+  width: 1px;
+  background: color-mix(in srgb, var(--panel-border) 90%, transparent);
+  content: "";
+  pointer-events: none;
+}
+.diagram-nav-icon {
+  display: block;
+  width: 0.95rem;
+  height: 0.95rem;
+  margin: auto;
+  background: currentColor;
+  -webkit-mask-position: center;
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-size: contain;
+  mask-position: center;
+  mask-repeat: no-repeat;
+  mask-size: contain;
+}
+.diagram-nav-icon.find {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='8.5' cy='8.5' r='4.5' fill='none' stroke='black' stroke-width='1.8'/%3E%3Cpath d='m12 12 4 4' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='8.5' cy='8.5' r='4.5' fill='none' stroke='black' stroke-width='1.8'/%3E%3Cpath d='m12 12 4 4' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+.diagram-nav-icon.guide {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='10' r='7' fill='none' stroke='black' stroke-width='1.7'/%3E%3Cpath d='M7.8 7.3a2.4 2.4 0 014.6.9c0 1.8-2.4 2-2.4 3.7M10 14.9h.01' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='10' r='7' fill='none' stroke='black' stroke-width='1.7'/%3E%3Cpath d='M7.8 7.3a2.4 2.4 0 014.6.9c0 1.8-2.4 2-2.4 3.7M10 14.9h.01' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+.diagram-nav-icon.minus {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5 10h10' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5 10h10' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+.diagram-nav-icon.plus {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M10 5v10M5 10h10' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M10 5v10M5 10h10' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+.diagram-nav [data-view="reset"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  min-width: 3.1rem;
+  padding-inline: 0.35rem;
+}
+.diagram-nav [data-view="reset"][data-detail-visible] {
+  min-width: 3.8rem;
+}
+.diagram-nav-detail {
+  color: color-mix(in srgb, var(--toolbar-text) 52%, transparent);
+  font-size: 0.44rem;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.07em;
+}
+.diagram-nav-percent {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+/* Mode buttons carry a small glyph so the dock reads as one icon language. */
+.diagram-nav #btn-route-probe,
+.diagram-nav #btn-overview-map,
+.diagram-nav #btn-semantic-lens {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding-inline: 0.55rem 0.65rem;
+}
+.diagram-nav #btn-route-probe::before,
+.diagram-nav #btn-overview-map::before,
+.diagram-nav #btn-semantic-lens::before {
+  flex: none;
+  width: 0.95rem;
+  height: 0.95rem;
+  background: currentColor;
+  content: "";
+  opacity: 0.85;
+  -webkit-mask: var(--nav-glyph) center / contain no-repeat;
+  mask: var(--nav-glyph) center / contain no-repeat;
+}
+.diagram-nav #btn-route-probe { --nav-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cg fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round'%3E%3Ccircle cx='4.8' cy='14.8' r='2.2'/%3E%3Ccircle cx='15.2' cy='5.2' r='2.2'/%3E%3Cpath d='M6.9 13.9c3.8-1.4 2.6-6.3 6.2-7.8'/%3E%3C/g%3E%3C/svg%3E"); }
+.diagram-nav #btn-overview-map { --nav-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cg fill='none' stroke='black' stroke-width='1.7' stroke-linejoin='round'%3E%3Cpath d='M2.8 5.4 7.4 3.5l5.2 2 4.6-1.9v11l-4.6 1.9-5.2-2-4.6 1.9z'/%3E%3Cpath d='M7.4 3.5v11M12.6 5.5v11'/%3E%3C/g%3E%3C/svg%3E"); }
+.diagram-nav #btn-semantic-lens { --nav-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cg fill='none' stroke='black' stroke-width='1.7'%3E%3Ccircle cx='10' cy='10' r='6.8'/%3E%3Ccircle cx='10' cy='10' r='2.6'/%3E%3C/g%3E%3C/svg%3E"); }
+/* Zoom out / level / zoom in join into one stepper well. */
+.diagram-nav [data-view="out"],
+.diagram-nav [data-view="reset"],
+.diagram-nav [data-view="in"] {
+  position: relative;
+  border-radius: 0;
+  background: color-mix(in srgb, var(--panel-border) 38%, transparent);
+}
+.diagram-nav [data-view="out"] { margin-left: 0.375rem; border-radius: 0.5rem 0 0 0.5rem; }
+.diagram-nav [data-view="out"]::before { display: none; }
+.diagram-nav [data-view="reset"],
+.diagram-nav [data-view="in"] { margin-left: -0.0625rem; }
+.diagram-nav [data-view="in"] { border-radius: 0 0.5rem 0.5rem 0; }
+.diagram-nav [data-view="reset"]::after,
+.diagram-nav [data-view="in"]::after {
+  position: absolute;
+  top: 0.55rem;
+  bottom: 0.55rem;
+  left: 0;
+  width: 1px;
+  background: color-mix(in srgb, var(--panel-border) 75%, transparent);
+  content: "";
+  pointer-events: none;
+}
+.diagram-nav [data-view="out"]:hover,
+.diagram-nav [data-view="reset"]:hover,
+.diagram-nav [data-view="in"]:hover { background: color-mix(in srgb, var(--panel-border) 60%, transparent); }
+.diagram-nav [data-view="out"]:disabled,
+.diagram-nav [data-view="in"]:disabled { opacity: 1; color: color-mix(in srgb, var(--text-muted) 40%, transparent); }
+.diagram-nav [data-view="out"]:disabled:hover,
+.diagram-nav [data-view="in"]:disabled:hover { background: color-mix(in srgb, var(--panel-border) 38%, transparent); }
+.diagram-nav [data-view="reset"] { min-width: 3.25rem; }
+.diagram-container[data-camera-indicator="true"] .diagram-nav-detail,
+.diagram-container[data-camera-indicator="true"] .diagram-nav-percent { color: var(--frontend-stroke); }
+.diagram-nav #btn-diagram-guide[aria-expanded="true"] {
+  color: var(--cloud-stroke);
+  background: var(--toolbar-hover);
+}
+

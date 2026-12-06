@@ -10,7 +10,14 @@ Use Node.js 22.12 or newer (CI uses Node 22).
 cd website
 pnpm install --frozen-lockfile
 pnpm run dev
-# Open the printed local URL with /archify/ appended.
+```
+
+For the default GitHub Pages target, open `http://localhost:4321/archify/`.
+If Astro reports a different port, use that port with the same `/archify/` path.
+
+Run the checks from `website/` in another terminal or after stopping the dev server.
+
+```sh
 pnpm run check
 pnpm run build
 pnpm test
