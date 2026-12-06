@@ -48,10 +48,12 @@ test('extract: archify/ self-bootstrap is deterministic and preserves known impo
     'renderers/shared/diagnostics.mjs',
     'renderers/shared/generated-validators.mjs',
   ]);
-  // bin/archify.mjs reaches renderers only through dynamic imports (lazy loading).
+  // bin/archify.mjs reaches renderers through lazy dynamic imports via bin/cli/.
   const binImports = facts.imports.filter((i) => i.from === 'bin/archify.mjs' && i.resolved);
   assert.ok(binImports.length > 0);
-  assert.ok(binImports.some((i) => i.kind === 'dynamic' && i.to.startsWith('renderers/')));
+  assert.ok(binImports.some((i) => i.kind === 'dynamic' && i.to === 'bin/cli/artifact-commands.mjs'));
+  const artifactImports = facts.imports.filter((i) => i.from === 'bin/cli/artifact-commands.mjs' && i.resolved);
+  assert.ok(artifactImports.some((i) => i.kind === 'dynamic' && i.to.startsWith('renderers/')));
   // roles: test wins over generated (test/generated-artifact-xml.test.mjs is a test).
   // The two real generated files carry the generated role, and vendored bundles
   // default to generated so they are not reported as first-party complexity.
