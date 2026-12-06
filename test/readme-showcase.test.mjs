@@ -526,8 +526,8 @@ test('README preserves the visual proof set and key content', () => {
 
   for (const { file: filename, noRepository } of readmeLanguages) {
     const readme = fs.readFileSync(path.join(repoRoot, filename), 'utf8');
-    const supercode = readme.indexOf('https://supercode.sh/?utm_source=archify');
-    assert.ok(supercode >= 0, `${filename}: Supercode sponsor entry is missing`);
+    const openlux = readme.indexOf('https://www.openlux.ai/register?channel=c_qdvanbpc');
+    assert.ok(openlux >= 0, `${filename}: OpenLux sponsor entry is missing`);
     assert.match(readme, noRepository, `${filename}: the no-repository entry point is missing`);
     for (const asset of commonAssets) {
       assert.ok(readme.includes(`docs/assets/${asset}`), `${filename}: visual proof ${asset} was removed`);
