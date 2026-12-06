@@ -183,6 +183,49 @@ test('a ranked band keeps the first equal-scoring station while reusing its row 
   assert.deepEqual([placed.x, placed.y, placed.lx, placed.ly], [45, 45.5, 50.25, 55.5]);
 });
 
+function shortDiagonalBandScene() {
+  const scene = bandScene();
+  scene.labels[0] = { ...scene.labels[0], width: 11.5, lx: 5.75 };
+  scene.routes[0].points = [[60, 60], [63, 64]];
+  scene.viewBox = [110, 120];
+  return scene;
+}
+
+test('a diagonal band ranks the actual plate centers when projected distances tie', () => {
+  const scene = shortDiagonalBandScene();
+  const first = [64.55, 51.4];
+  const closer = [46.95, 64.6];
+  const distanceSquared = ([x, y]) => (x + 5.75 - 61.5) ** 2 + (y + 4 - 62) ** 2;
+  assert.ok(distanceSquared(closer) < distanceSquared(first));
+
+  scene.allowsPlacement = ({ x, y }) => (x === first[0] && y === first[1])
+    || (x === closer[0] && y === closer[1]);
+  const [placed] = placeAutomaticLabels(scene);
+  assert.deepEqual([placed.x, placed.y], closer);
+});
+
+test('a diagonal band tests shaft, stroke and frame policies before rejecting a distant plate', () => {
+  const scene = shortDiagonalBandScene();
+  const [label] = scene.labels;
+  const calls = [];
+  const isDistantPlate = ({ x, y }) => Math.abs(x - 46.85) < 1e-12 && Math.abs(y - 97.8) < 1e-12;
+  const check = name => rect => {
+    if (isDistantPlate(rect)) calls.push(name);
+    return false;
+  };
+  scene.allowsPlacement = rect => {
+    if (!isDistantPlate(rect)) return false;
+    calls.push('allowsPlacement');
+    return true;
+  };
+  scene.coversOwnShaft = check('coversOwnShaft');
+  scene.coversRouteStroke = check('coversRouteStroke');
+  scene.coversFrame = check('coversFrame');
+
+  assert.equal(placeAutomaticLabels(scene)[0], label);
+  assert.deepEqual(calls, ['allowsPlacement', 'coversOwnShaft', 'coversRouteStroke', 'coversFrame']);
+});
+
 test('an unranked band skips a pinned neighbor and keeps the first clear station', () => {
   const scene = bandScene();
   scene.coversOwnShaft = undefined;
@@ -196,31 +239,44 @@ test('an unranked band skips a pinned neighbor and keeps the first clear station
   assert.equal(neighbor, pinned);
 });
 
-test('band search stays within the shared probe budget across crowded labels and skips non-improving diagonal scans', () => {
+test('shaft repair leaves an unpinned label outside canMove at its original coordinates', () => {
   const scene = bandScene();
-  const late = { ...scene.labels[0], height: 200 };
-  const blocked = Array.from({ length: 6 }, (_, index) => ({ ...late, relationIndex: index + 1 }));
-  const lateSegment = { start: [3000, 850], end: [4100, 850] };
+  const moving = scene.labels[0];
+  const fixed = { ...moving, relationIndex: 1, relation: {} };
+  scene.labels.push(fixed);
+  scene.routes.push({ relationIndex: 1, points: [[20, 80], [80, 80]] });
+  scene.canMove = label => label.relation === moving.relation;
+  scene.repairOwnership = true;
+  scene.preferShaftAttachment = true;
+  const [repaired, unchanged] = placeAutomaticLabels(scene);
+  assert.notEqual(repaired, moving);
+  assert.equal(unchanged, fixed);
+  assert.deepEqual([unchanged.x, unchanged.y, unchanged.lx, unchanged.ly], [0, 0, 5.25, 10]);
+});
+
+test('band search spends the shared probe budget across valid labels', () => {
+  const scene = bandScene();
+  const labels = Array.from({ length: 6 }, (_, relationIndex) => ({ ...scene.labels[0], height: 200, relationIndex }));
   let policyChecks = 0;
   const results = placeAutomaticLabels({
     ...scene,
-    labels: [...blocked, late],
-    routes: [...blocked.map(({ relationIndex }) => ({ relationIndex, points: [[200, 850], [1600, 850]] })),
-      { relationIndex: 0, points: [lateSegment.start, lateSegment.end] }],
-    components: [{ x: 0, y: 0, width: 2300, height: 2000 }],
-    viewBox: [4300, 2000],
+    labels,
+    routes: labels.map(({ relationIndex }) => {
+      const y = 1000 + relationIndex * 2000;
+      return { relationIndex, points: [[900, y], [3300, y]] };
+    }),
+    viewBox: [4300, 12000],
     allowsPlacement: () => {
       policyChecks += 1;
       return true;
     },
   });
-  assert.ok(policyChecks <= 100_000, `policyChecks=${policyChecks}`);
-  const finalLate = results.at(-1);
-  if (finalLate !== late) {
-    assert.ok(finalLate.x >= 2302);
-    assert.ok(segmentRectClearanceWithin(lateSegment, finalLate, late.height * 3) <= late.height * 3);
-  }
+  assert.equal(policyChecks, 100_000);
+  assert.notEqual(results[0], labels[0]);
+  assert.equal(results.at(-1), labels.at(-1));
+});
 
+test('a ranked diagonal band skips obstacle scans for non-improving plates', () => {
   let obstacleReads = 0;
   const offRoute = Array.from({ length: 150 }, (_, index) => ({
     get x() { obstacleReads += 1; return 900 + (index % 15) * 40; },

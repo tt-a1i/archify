@@ -5,8 +5,9 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { roundedRoutePaths } from '../archify/renderers/architecture/architecture-composition.mjs';
 import { analyzeSvgPath } from '../archify/renderers/shared/svg-path-analysis.mjs';
-import { prepareCrossingPath, visibleCrossings } from '../archify/renderers/shared/route-crossings.mjs';
+import { prepareCrossingPath, visibleCrossings, drawnPathRectClearance, drawnPathViolatesClearance } from '../archify/renderers/shared/route-crossings.mjs';
 
 const cli = fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url));
 const spec = name => fileURLToPath(new URL(`fixtures/architecture-route-regressions/${name}.json`, import.meta.url));
@@ -55,6 +56,39 @@ for (const [name, paths] of Object.entries(reviewedPaths)) {
     }
   });
 }
+
+test('drawn path clearance uses a strict threshold with its numeric tolerance', () => {
+  const rect = { x: 40, y: 40, width: 20, height: 20 };
+  const drawn = path('M 0 35 L 100 35');
+  assert.equal(drawnPathRectClearance(drawn, rect, 5), 5);
+  assert.equal(drawnPathViolatesClearance(drawn, rect, 5.0001), false);
+  assert.equal(drawnPathViolatesClearance(drawn, rect, 5.0002), true);
+  assert.equal(drawnPathViolatesClearance(drawn, rect, Infinity), true);
+  assert.equal(drawnPathViolatesClearance(drawn, rect, NaN), false);
+});
+
+test('drawn path clearance still accounts for a later curve with non-finite coordinates', () => {
+  const rect = { x: 40, y: 40, width: 20, height: 20 };
+  const control = [50, 32];
+  const drawn = prepareCrossingPath([
+    { start: [0, 35], end: [100, 35] },
+    { start: [0, 35], control, end: [100, 35] },
+  ]);
+  assert.equal(drawnPathViolatesClearance(drawn, rect, 10), true);
+  control[0] = Infinity;
+  assert.ok(Number.isNaN(drawnPathRectClearance(drawn, rect, 10)));
+  assert.equal(drawnPathViolatesClearance(drawn, rect, 10), false);
+});
+
+test('rounded paths use the current route coordinates and a fresh map', () => {
+  const routes = [{ relationIndex: 0, points: [[0, 20], [100, 20]] }];
+  const first = roundedRoutePaths(routes);
+  routes[0].points[0][1] = 40;
+  routes[0].points[1][1] = 40;
+  assert.deepEqual(roundedRoutePaths(routes).get(0).bounds, [0, 40, 100, 40]);
+  first.clear();
+  assert.ok(roundedRoutePaths(routes).has(0));
+});
 
 test('a common tangent can cross at a command join only when the branches change sides', () => {
   const lineIntoCorner = path('M -10 0 L 0 0 Q 5 0 10 10');
