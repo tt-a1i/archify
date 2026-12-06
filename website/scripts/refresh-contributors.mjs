@@ -217,9 +217,10 @@ async function renderImages(people) {
       '--headless=new', '--remote-debugging-pipe', '--disable-gpu', '--hide-scrollbars', '--no-first-run',
       '--no-default-browser-check', '--force-device-scale-factor=1', `--window-size=${OG_WIDTH},${OG_HEIGHT}`,
       `--user-data-dir=${path.join(temp, 'profile')}`, 'about:blank',
-    ], { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
-    const cdp = new PipeCdp(chrome);
+    ], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+    let cdp;
     try {
+      cdp = new PipeCdp(chrome);
       const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
       const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
       await cdp.send('Page.enable', {}, sessionId);
@@ -235,14 +236,20 @@ async function renderImages(people) {
         const file = path.join(temp, `${person.slug}.html`);
         fs.writeFileSync(file, socialImageHtml(person, avatar, fonts));
         const loaded = cdp.waitFor('Page.loadEventFired', sessionId);
-        await cdp.send('Page.navigate', { url: pathToFileURL(file).href }, sessionId);
-        await loaded;
+        loaded.catch(() => {});
+        try {
+          const navigation = await cdp.send('Page.navigate', { url: pathToFileURL(file).href }, sessionId);
+          if (navigation.errorText) throw new Error(`${person.slug}: ${navigation.errorText}`);
+          await loaded;
+        } finally {
+          loaded.cancel();
+        }
         await cdp.send('Runtime.evaluate', { expression: 'document.fonts.ready.then(() => true)', awaitPromise: true }, sessionId);
         const shot = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 86, clip: { x: 0, y: 0, width: OG_WIDTH, height: OG_HEIGHT, scale: 1 } }, sessionId);
         fs.writeFileSync(path.join(IMAGE_DIR, `${person.slug}.jpg`), Buffer.from(shot.data, 'base64'));
       }
     } finally {
-      await stopChrome(chrome, path.join(temp, 'profile'));
+      await stopChrome(chrome, path.join(temp, 'profile'), undefined, cdp);
     }
   });
   const keep = new Set(people.map(person => `${person.slug}.jpg`));
