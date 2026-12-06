@@ -105,11 +105,19 @@ test('community sponsors: homepage strip anchor resolves and sponsor links discl
   assert.ok(section, 'community.html must carry the #sponsors anchor that the homepage strip links to');
 
   const outbound = elements(section, 'a').filter((node) => (attr(node, 'href') || '').startsWith('https://'));
-  assert.ok(outbound.length >= 7, 'featured partner and six sponsor cards must render outbound links');
-  for (const link of outbound) {
+  const ambassador = outbound.filter((node) => (attr(node, 'href') || '').startsWith('https://devin.ai'));
+  const paid = outbound.filter((node) => !(attr(node, 'href') || '').startsWith('https://devin.ai'));
+  assert.ok(paid.length >= 4, 'featured partner and three sponsor cards must render outbound links');
+  for (const link of paid) {
     assert.equal(attr(link, 'target'), '_blank', 'sponsor links must open externally');
     assert.ok((attr(link, 'rel') || '').split(/\s+/).includes('sponsored'), 'sponsor links must disclose rel="sponsored"');
   }
+  assert.equal(ambassador.length, 1, 'sponsors section must include the unpaid Devin Ambassador mark');
+  assert.equal(attr(ambassador[0], 'href'), 'https://devin.ai', 'Devin Ambassador mark must link to https://devin.ai');
+  assert.equal(attr(ambassador[0], 'target'), '_blank', 'Devin Ambassador mark must open externally');
+  const ambassadorRel = (attr(ambassador[0], 'rel') || '').split(/\s+/).filter(Boolean);
+  assert.ok(ambassadorRel.includes('noopener'), 'Devin Ambassador mark must use rel="noopener"');
+  assert.ok(!ambassadorRel.includes('sponsored'), 'Devin Ambassador mark must not imply paid sponsorship');
 
   const homeDom = parse(fs.readFileSync(path.join(dist, 'index.html'), 'utf8'));
   const strip = elements(homeDom, 'section').find((node) => hasClass(node, 'sponsors-strip'));
