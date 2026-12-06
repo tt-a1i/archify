@@ -20,7 +20,7 @@ const semanticsTests = {
 };
 export function selectAffectedTests(owners, changed, available) {
   if (!Array.isArray(owners) || !Array.isArray(changed)) throw new Error('CI test selection must contain arrays');
-  const allowed = new Set(['renderer', 'viewer', 'authoring', 'schema', 'pr', 'atlas', 'site', 'artifact', 'delta', 'readme', 'llms', 'changelog', 'policy', 'readme-assets', 'explainer', 'dsh-docs', 'architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle', 'erd', 'class', 'tree', 'timeline', 'waterfall', ...Object.keys(semanticsTests)]);
+  const allowed = new Set(['renderer', 'viewer', 'authoring', 'schema', 'pr', 'atlas', 'site', 'artifact', 'delta', 'readme', 'llms', 'changelog', 'policy', 'readme-assets', 'explainer', 'dsh-docs', 'corpus-replay', 'architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle', 'erd', 'class', 'tree', 'timeline', 'waterfall', ...Object.keys(semanticsTests)]);
   if (owners.some(owner => !allowed.has(owner))) throw new Error('Unknown CI test owner');
   if (changed.some(name => !/^test\/[^/]+\.test\.mjs$/.test(name))) throw new Error('Invalid changed test path');
   return available.filter(file => {
@@ -42,6 +42,7 @@ export function selectAffectedTests(owners, changed, available) {
             : owner === 'changelog' || owner === 'dsh-docs' ? false
             : owner === 'policy' ? name === 'community-proof-intake.test.mjs'
             : owner === 'readme-assets' ? name === 'readme-showcase.test.mjs'
+            : owner === 'corpus-replay' ? name === 'replay-corpus.test.mjs'
               : name.startsWith(`${owner}-`) || shared.test(name)
                 || (owner === 'architecture' && name === 'grid.test.mjs'));
   }).sort();
