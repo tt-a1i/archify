@@ -143,7 +143,8 @@ test('all four built source articles publish static evidence, reciprocal metadat
       assert.equal(attr(all.find(node => node.tagName === 'link' && attr(node, 'hreflang') === hreflang), 'href'), canonicalUrl(item.page, alternateLang), file);
     }
     assert.equal(attr(all.find(node => node.tagName === 'meta' && attr(node, 'property') === 'og:type'), 'content'), 'article');
-    const schema = JSON.parse(text(all.find(node => attr(node, 'type') === 'application/ld+json')));
+    const schemaScript = all.find(node => node.tagName === 'script' && attr(node, 'type') === 'application/ld+json');
+    const schema = JSON.parse((schemaScript?.childNodes || []).map(child => child.value || '').join(''));
     const graph = schema['@graph'];
     assert.equal(graph.find(node => node['@type'] === 'TechArticle').url, canonicalUrl(item.page, lang));
     assert.deepEqual(graph.find(node => node['@type'] === 'BreadcrumbList').itemListElement.map(node => node.item), [canonicalUrl('index', lang), canonicalUrl(item.page, lang)]);

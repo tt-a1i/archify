@@ -175,7 +175,6 @@ export function publishSeo(root, target) {
   }
   const selected = selectedArtifacts(root);
   validateTaskCases(taskCases, selected, { root });
-  validateSourceCases(sourceCases, { root });
   // Check the explicit case inventory before writing any publication metadata.
   // These are existing authored examples, not new generation or proof receipts.
   for (const entry of PUBLISHED_CASES) {
@@ -188,6 +187,7 @@ export function publishSeo(root, target) {
     const hasDescription = /<meta\b[^>]*name=["']description["']/i.test(original);
     assert.equal(hasDescription, entry.documentDescription === true, `${entry.artifact}: documentDescription must match the artifact <head>`);
   }
+  validateSourceCases(sourceCases, { root });
   const publications = [
     ...selected.map(({ entry, presentation }) => ({ entry, metadata: artifactMetadata(entry, presentation) })),
     ...PUBLISHED_CASES.map(entry => ({ entry, metadata: caseMetadata(entry) })),
