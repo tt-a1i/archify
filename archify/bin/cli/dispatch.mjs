@@ -22,6 +22,7 @@ import { commandDeliver } from './delivery-command.mjs';
 import { commandCheck, commandPatch, commandPreview, commandRender, commandValidate } from './artifact-commands.mjs';
 import { commandBrowserCheck, commandVisualCheck } from './browser-evidence.mjs';
 import { commandFinalize } from './finalize-command.mjs';
+import { commandImport } from './import-command.mjs';
 import { commandBrands, commandDemo, commandExamples, commandGuide, commandMigrate } from './maintenance-commands.mjs';
 
 const cliPath = fileURLToPath(new URL('../archify.mjs', import.meta.url));
@@ -120,6 +121,9 @@ async function executeCommand(command, args) {
       if (result.error) throw result.error;
       throw new CliExit(result.status ?? 1);
     }
+    case 'import':
+      await commandImport(args);
+      return;
     case 'render':
       await commandRender(args);
       return;
