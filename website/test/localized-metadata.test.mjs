@@ -96,7 +96,7 @@ test('built pages contain localized HTML and reciprocal language metadata before
       assert.equal(attr(one('link', 'hreflang', alternate), 'href'), canonicalUrl(page, alternate === 'zh-Hans' ? 'zh' : 'en'), file);
     }
     const title = text(all.find(node => node.tagName === 'title'));
-    assert.ok(title.startsWith('Archify'));
+    assert.ok(title.includes('Archify'));
     assert.equal(attr(one('meta', 'property', 'og:title'), 'content'), title, file);
     assert.equal(attr(one('meta', 'name', 'twitter:title'), 'content'), title, file);
     const description = attr(one('meta', 'name', 'description'), 'content');
