@@ -107,7 +107,7 @@ test('community sponsors: homepage strip anchor resolves and sponsor links discl
   const outbound = elements(section, 'a').filter((node) => (attr(node, 'href') || '').startsWith('https://'));
   const ambassador = outbound.filter((node) => (attr(node, 'href') || '').startsWith('https://devin.ai'));
   const paid = outbound.filter((node) => !(attr(node, 'href') || '').startsWith('https://devin.ai'));
-  assert.ok(paid.length >= 7, 'featured partner and six sponsor cards must render outbound links');
+  assert.ok(paid.length >= 4, 'featured partner and three sponsor cards must render outbound links');
   for (const link of paid) {
     assert.equal(attr(link, 'target'), '_blank', 'sponsor links must open externally');
     assert.ok((attr(link, 'rel') || '').split(/\s+/).includes('sponsored'), 'sponsor links must disclose rel="sponsored"');

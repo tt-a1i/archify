@@ -153,12 +153,12 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
           <i class="rail-dot" aria-hidden="true"></i>
           <span data-en="SPONSORS & PARTNERS" data-zh="赞助与合作伙伴">SPONSORS & PARTNERS</span>
         </span>
-        <span class="plate-rail-meta" data-en="01 — 06 · UNIFIED SPONSOR MATRIX" data-zh="01 — 06 · 赞助伙伴矩阵">
-          01 — 06 · UNIFIED SPONSOR MATRIX
+        <span class="plate-rail-meta" data-en="01 — 03 · UNIFIED SPONSOR MATRIX" data-zh="01 — 03 · 赞助伙伴矩阵">
+          01 — 03 · UNIFIED SPONSOR MATRIX
         </span>
       </div>
 
-      <!-- 2. UNIFIED 3×2 GRID FOR ALL OTHER 6 SPONSORS IN EXACT README ORDER -->
+      <!-- 2. UNIFIED GRID FOR THE REMAINING SPONSORS IN EXACT README ORDER -->
       <div class="sponsors-grid">
         {sponsorsList.map((sponsor) => (
           <a
@@ -175,14 +175,6 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
             </div>
 
             <div class="card-brand" aria-label={sponsor.name.en}>
-              {sponsor.id === 'supercode' && (
-                <svg class="sponsor-svg" viewBox="0 0 216 42" fill="none" aria-hidden="true">
-                  <rect x="2" y="3" width="36" height="36" rx="9" class="supercode-tile" />
-                  <path d="M15 15L10 21L15 27M25 15L30 21L25 27M21.8 13L18.2 29" stroke="currentColor" class="supercode-glyph" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
-                  <text x="48" y="27.5" class="lockup-wordmark" font-size="21" font-weight="600" letter-spacing="-0.035em">supercode</text>
-                  <text x="152" y="27.5" class="lockup-tld" font-size="15.5" font-weight="500">.sh</text>
-                </svg>
-              )}
 
               {sponsor.id === 'openlux' && (
                 <svg class="sponsor-svg" viewBox="0 0 200 42" fill="none" aria-hidden="true">
@@ -207,14 +199,6 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
                 </svg>
               )}
 
-              {sponsor.id === 'aicodemirror' && (
-                <svg class="sponsor-svg" viewBox="0 0 216 42" fill="none" aria-hidden="true">
-                  <g transform="translate(2, 5)">
-                    <path d="M4 3L17.5 16L30 4L20.5 16.5L31 29L17 18.5L3 30L14 16.5L4 3Z" fill="#f97316" stroke="#ea580c" stroke-width="1.2" stroke-linejoin="round" />
-                  </g>
-                  <text x="42" y="27.5" class="lockup-wordmark" font-size="20" font-weight="600" letter-spacing="-0.03em">AICodeMirror</text>
-                </svg>
-              )}
 
               {sponsor.id === 'infistar' && lang === 'en' && (
                 <div class="infistar-banner" aria-hidden="true">
@@ -240,19 +224,6 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
                 </svg>
               )}
 
-              {sponsor.id === 'zturbo' && (
-                <svg class="sponsor-svg" viewBox="0 0 196 42" fill="none" aria-hidden="true">
-                  <defs>
-                    <linearGradient id="zturbo-grad" x1="0" y1="0" x2="1" y2="1">
-                      <stop offset="0%" stop-color="#f472b6" />
-                      <stop offset="55%" stop-color="#a855f7" />
-                      <stop offset="100%" stop-color="#3b82f6" />
-                    </linearGradient>
-                  </defs>
-                  <path d="M9 6H33L16 20H29L8 37L13 25H3Z" fill="url(#zturbo-grad)" />
-                  <text x="42" y="27.5" class="lockup-wordmark" font-size="19.5" font-weight="700" font-style="italic" letter-spacing="-0.02em">ZTURBO</text>
-                </svg>
-              )}
             </div>
 
             <p class="card-summary" data-en={sponsor.summary.en} data-zh={sponsor.summary.zh}>
@@ -651,7 +622,7 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
   }
 
   /* ══════════════════════════════════════
-     2. UNIFIED 3×2 SPONSOR MATRIX (ALL 6 IDENTICAL IN SCALE & WEIGHT)
+     2. UNIFIED SPONSOR MATRIX (IDENTICAL IN SCALE & WEIGHT)
   ══════════════════════════════════════ */
   .sponsors-grid {
     display: grid;
@@ -763,14 +734,6 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
     fill: #0b0d12;
     stroke: rgba(255, 255, 255, 0.16);
     stroke-width: 1;
-  }
-  .supercode-tile {
-    fill: rgba(var(--fg-rgb), 0.06);
-    stroke: var(--line-strong);
-    stroke-width: 1.2;
-  }
-  .supercode-glyph {
-    color: var(--hue-amber);
   }
   .logo-cutout {
     fill: var(--surface);
