@@ -6,11 +6,11 @@ const descriptions = {
     zh: ['Archify MCO 运行时案例 — 对照源码阅读架构', '想知道 MCO 怎样解码输出、流式写入答案，以及何时保留产物？打开 Archify 交互架构图，对照固定提交 9f1a1cf 的源码，查看调用运行时与报告写入器各自负责什么，并追踪关闭持久化后临时目录如何清理。文中给出源码链接和复核步骤，结论仅限该版本的静态证据。'],
   },
   'agent-diagrams': {
-    en: ['Archify Agent Diagramming Guide — Explain Ideas, Plans & Code', 'Use Archify with Claude Code, Codex, or Cursor. Learn when to use each of 10 diagram types, explainers, Architecture Diagnosis, and PR walkthroughs.'],
+    en: ['Interactive Architecture Diagram Skill for AI Agents — Archify', 'Use Archify with Claude Code, Codex, or Cursor: 10 diagram types in offline interactive HTML, source architecture diagnosis, and PR change walkthroughs.'],
     zh: ['Archify Agent 画图指南 — 从想法、生活规划到代码仓', '用 Claude Code、Codex、Cursor、OpenCode 或 GitHub Copilot 把自然语言想法、生活流程、Mermaid 草稿或代码仓库快速变成十种可交互 HTML 图、四风格一页式解答、Story 1080p 演练视频与内置架构诊断。'],
   },
   compare: {
-    en: ['Archify | Mermaid Alternatives for AI Coding Agents', 'Compare Archify with Mermaid, draw.io, Excalidraw, PlantUML, D2, LikeC4, and Eraser.io. See its 10 diagram types and where each tool is a better fit.'],
+    en: ['Mermaid Alternatives for AI Coding Agents — Archify vs draw.io & D2', 'See how Archify compares with Mermaid, draw.io, Excalidraw, PlantUML, D2, and open-source Skills: offline interactive HTML with browser-verified layout.'],
     zh: ['Archify 对比 draw.io、ProcessOn、Mermaid：AI 流程图怎么选', '流程图和架构图该用什么工具？对照 Archify 与 draw.io、ProcessOn、Mermaid、Excalidraw、PlantUML、D2、LikeC4、Eraser.io，了解 10 种图型和架构诊断的用途，查看实际成品，判断何时选择手动画图、文本绘图或 Agent 工作流。'],
   },
   index: {
