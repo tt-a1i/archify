@@ -6,8 +6,51 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'parse5';
+import { chartFromData } from '../archify/explainer/charts.mjs';
 
 const cli = fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url));
+
+test('Showcase rejects rounded integers and nonzero underflow in CSV and JSON', () => {
+  const csv = cells => 'name,value\n' + cells.map((value, index) => `Row ${index + 1},"${value}"\n`).join('');
+  const json = (cells, quoted) => '[' + cells.map((value, index) =>
+    `{"name":"Row ${index + 1}","value":${quoted ? JSON.stringify(value) : value}}`).join(',') + ']';
+  const invalid = [
+    ['9007199254740993', '9007199254740992'], ['9007199254740993e0', '9007199254740992'],
+    ['9.007199254740993e15', '9007199254740992'], ['90071992547409930e-1', '9007199254740992'],
+    ['1e23', '1e+23'], ['1e-500', '0'], ['-1e-500', '0'],
+  ];
+  const valid = ['0.1', '-3', '1.5e6', '9007199254740992', '9.007199254740992e15', '90071992547409920e-1', '0', '-0', '0.0', '0e-500'];
+  const invalidTextOnly = [['-9,007,199,254,740,993.0', '-9007199254740992'], ['.1e-500', '0'], ['9007199254740993.', '9007199254740992']];
+  const encodings = [
+    ['values.csv', csv, true],
+    ['values.json', cells => json(cells, true), true],
+    ['values.json', cells => json(cells, false), false],
+  ];
+  for (const [file, encode, textCells] of encodings) {
+    const plot = (cells, quality) => chartFromData(Buffer.from(encode(cells)), file, { kind: 'bar', x: 'name', y: ['value'] }, { quality });
+    for (const [value, rounded] of textCells ? [...invalid, ...invalidTextOnly] : invalid) {
+      const result = plot(['2', value], 'showcase');
+      assert.equal(result.error, `Column "value" in data row 2 loses numeric precision when converted for plotting: ${value}.`);
+      assert.match(result.fix, /Rescale the column.*name that unit/);
+      assert.ok(plot(['2', value], 'standard').text.includes(`[2, ${rounded}]`));
+    }
+    const cells = textCells ? [...valid, '1,234.5'] : valid;
+    const expected = ['0.1', '-3', '1500000', '9007199254740992', '9007199254740992', '9007199254740992', '0', '0', '0', '0'];
+    if (textCells) expected.push('1234.5');
+    assert.ok(plot(cells, 'showcase').text.includes(`[${expected.join(', ')}]`));
+  }
+});
+
+test('Showcase reads escaped JSON keys and uses only the final top-level value in each row', () => {
+  const label = JSON.stringify('Bracket [], brace {}, quote " and backslash \\');
+  const first = `{"name":${label},"value":9007199254740993,"nested":[{"value":1e-500}],"\\u0076alue":2}`;
+  const second = '{"name":"Second","\\u0076alue":1E-500,"nested":{"value":3}}';
+  const plot = (rows, quality) => chartFromData(Buffer.from(`[${rows.join(',')}]`), 'values.json', { kind: 'bar', x: 'name', y: ['value'] }, { quality });
+  assert.ok(plot([first], 'showcase').text.includes('[2]'));
+  assert.equal(plot([first, second], 'showcase').error,
+    'Column "value" in data row 2 loses numeric precision when converted for plotting: 1E-500.');
+  assert.ok(plot([first, second], 'standard').text.includes('[2, 0]'));
+});
 const attr = (node, name) => node.attrs?.find(entry => entry.name === name)?.value;
 const content = node => node.nodeName === '#text' ? node.value : (node.childNodes || []).map(content).join('');
 function findAll(node, predicate) {
@@ -181,10 +224,11 @@ test('unrepresentable series names and units are diagnosed without publishing a 
     const result = context.run(bytes);
     assert.equal(result.status, 1, `${field}: 不可忠实绘制的文本须失败`);
     assert.equal(result.html, null, '首次失败不能留下误导性的图表');
-    const issue = result.receipt.diagnostics.find(entry => entry.code === 'explainer/chart-data');
+    const issue = result.receipt.diagnostics.find(entry => entry.code === 'explainer/malformed-text');
     assert.ok(issue, JSON.stringify(result.receipt.diagnostics));
     assert.equal(issue.subject.component, 'chart');
     assert.equal(issue.subject.input, context.input);
+    assert.equal(issue.subject.path, '/panels/0/blocks/0/data/' + (field === 'series' ? 'y/0' : 'unit'));
     assert.ok(issue.message && issue.supportedFixes.length);
   }
 });

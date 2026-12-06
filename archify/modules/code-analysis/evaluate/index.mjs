@@ -120,6 +120,8 @@ function attachEvidenceDigests(diagnostics, graph, facts) {
     if (!moduleFiles.has(id)) moduleFiles.set(id, []);
     moduleFiles.get(id).push(file);
   }
+  const sourceDigests = new Map();
+  const sourceLines = new Map();
   for (const d of diagnostics) {
     if (d.code === duplicate.code) {
       const digest = createRangeDigest(d.subject.locations, text);
@@ -133,9 +135,24 @@ function attachEvidenceDigests(diagnostics, graph, facts) {
     // A function finding covers only the function's own lines: edits elsewhere in the file keep it current.
     const span = typeof sub.function === 'string' && Number.isInteger(sub.line) && Number.isInteger(sub.endLine) ? [sub.line, sub.endLine] : null;
     const parts = files.map((f) => {
-      const source = text.has(f) && typeof text.get(f) === 'string' ? text.get(f) : null;
-      if (source === null) return [f, null];
-      return [f, sha256(span ? source.split(/\r?\n/).slice(span[0] - 1, span[1]).join('\n') : source)];
+      const source = text.get(f);
+      if (typeof source !== 'string') return [f, null];
+      if (span) {
+        // Keep the original split, including a final empty line, for digest parity.
+        // Bound retained line arrays so large repositories keep baseline peak memory.
+        let lines = sourceLines.get(f);
+        if (lines) {
+          sourceLines.delete(f);
+          sourceLines.set(f, lines);
+        } else {
+          lines = source.split(/\r?\n/);
+          if (sourceLines.size >= 8) sourceLines.delete(sourceLines.keys().next().value);
+          sourceLines.set(f, lines);
+        }
+        return [f, sha256(lines.slice(span[0] - 1, span[1]).join('\n'))];
+      }
+      if (!sourceDigests.has(f)) sourceDigests.set(f, sha256(source));
+      return [f, sourceDigests.get(f)];
     });
     d.evidenceDigest = { files, ...(span ? { lines: span } : {}), sha256: sha256(JSON.stringify(parts)) };
   }

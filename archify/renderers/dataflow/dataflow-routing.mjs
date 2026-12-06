@@ -1,0 +1,535 @@
+import { asArray, collectAmbiguousCorridors, collectBorderRuns, collectRouteRhythmIssues, anchor, automaticPortSpread, alignAutomaticFacingPorts, automaticPortRhythmBridge, segmentIntersectsRect, routeHonorsEndpointSides, normalizeRoutePoints, polylineSegments as segmentsOf, legacyDefaultFromSide as defaultFromSide, legacyDefaultToSide as defaultToSide, chosenSide, polylinePath, properSegmentIntersection } from '../shared/geometry.mjs';
+
+import { shortestOrthogonalGridRoute } from '../shared/route-quality.mjs';
+import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
+import { flowStrokeWidth, layout, stageX, diagramAreaTop, nodeGap, rowTops, portSpan } from './dataflow-layout.mjs';
+
+export function createDataflowRouting({
+  dataflow, nodes, viewBox, automaticShowcase, rebalancePorts, probe, getAutomaticSourceSides, stageFrame,
+}) {
+    // Seven incoming arrows cannot fit on a 58px box after the corner gutters.
+    // Use spare row space around its centre, so clear same-row outputs stay
+    // straight. Explicit geometry and incident route/label pins stay authoritative.
+    if (automaticShowcase) {
+      const flows = asArray(dataflow.flows);
+      const originalBoxes = [...nodes.values()].map(node => ({ ...node }));
+      const rowBudget = Math.min(...rowTops.slice(1).map((y, index) => y - rowTops[index])) - nodeGap;
+      for (const authored of asArray(dataflow.nodes)) {
+        if (authored.height !== undefined || authored.yOffset !== undefined) continue;
+        const node = nodes.get(authored.id);
+        const incident = flows.filter(flow => flow.from === node.id || flow.to === node.id);
+        if (incident.some(hasPinnedFlowGeometry)) continue;
+        const sides = { left: [], right: [] };
+        for (const flow of incident) {
+          if (!nodes.has(flow.from) || !nodes.has(flow.to)) continue;
+          // A finished-route bypass may redistribute ports on these boxes.
+          // Use the original sides when measuring the boxes themselves.
+          const { fromSide, toSide } = flowSides(flow, null);
+          if (flow.from === node.id) sides[fromSide]?.push({ incoming: false, width: flowStrokeWidth(flow) });
+          if (flow.to === node.id) sides[toSide]?.push({ incoming: true, width: flowStrokeWidth(flow) });
+        }
+        const desired = Math.max(node.height, ...Object.values(sides)
+          .filter(items => items.some(item => item.incoming)).map(portSpan));
+        const neighbours = originalBoxes.filter(other => other.id !== node.id
+          && other.x < node.x + node.width + nodeGap && other.x + other.width + nodeGap > node.x);
+        const height = Math.min(desired, rowBudget,
+          2 * (node.cy - diagramAreaTop),
+          ...neighbours.map(other => {
+            const distance = Math.abs(other.cy - node.cy);
+            // Split spare space with another growing box, and also respect a
+            // taller authored neighbour. Use original bounds for stable ordering.
+            return Math.min(distance - nodeGap, 2 * distance - other.height - 2 * nodeGap);
+          }));
+        if (height > node.height) {
+          node.autoHeightInset = (height - node.height) / 2;
+          node.y -= node.autoHeightInset;
+          node.height = height;
+        }
+      }
+    }
+    function supportsAutomaticCrossover(flow) {
+      return automaticShowcase && !flow.via && (!flow.route || flow.route === 'auto')
+        && flow.channelX === undefined && flow.channelY === undefined;
+    }
+
+    function routeVia(flow, from, to, start, end) {
+      if (flow.via) return flow.via;
+      switch (flow.route || 'auto') {
+        case 'straight':
+          return [];
+        case 'vertical-channel': {
+          const x = flow.channelX ?? start[0] + (end[0] > start[0] ? 44 : -44);
+          return [[x, start[1]], [x, end[1]]];
+        }
+        case 'bottom-channel': {
+          const y = flow.channelY ?? Math.max(from.y + from.height, to.y + to.height) + 26;
+          return [[start[0], y], [end[0], y]];
+        }
+        case 'top-channel': {
+          const y = flow.channelY ?? Math.min(from.y, to.y) - 24;
+          return [[start[0], y], [end[0], y]];
+        }
+        case 'auto':
+        default: {
+          const { fromSide, toSide } = flowSides(flow);
+          const fromVertical = fromSide === 'top' || fromSide === 'bottom';
+          const toVertical = toSide === 'top' || toSide === 'bottom';
+          const acrossDelta = fromVertical && toVertical
+            ? Math.abs(start[0] - end[0]) : Math.abs(start[1] - end[1]);
+          if (automaticShowcase && acrossDelta > 0.0001 && acrossDelta < 16) {
+            // Spread ports can differ by only 7px/14px. Reuse the bounded bridge
+            // rather than emit a midpoint turn below our own rhythm floor.
+            const bridge = automaticPortRhythmBridge(start, end, fromSide, toSide, {
+              accept: points => ![...nodes.values()].some(node => (
+                node.id !== from.id && node.id !== to.id && points.slice(1).some((point, index) =>
+                  segmentIntersectsRect({ start: points[index], end: point }, node, 2))
+              )),
+            });
+            if (bridge) return bridge.slice(1, -1);
+          }
+          if (fromVertical !== toVertical) {
+            // Perpendicular sides meet at one corner when both endpoints face it;
+            // otherwise each leaves through a short stub before the corner.
+            const outward = { left: [-24, 0], right: [24, 0], top: [0, -24], bottom: [0, 24] };
+            const stub = (point, side) => [point[0] + outward[side][0], point[1] + outward[side][1]];
+            const startStub = stub(start, fromSide);
+            const endStub = stub(end, toSide);
+            const route = [
+              [fromVertical ? [start[0], end[1]] : [end[0], start[1]]],
+              [startStub, [startStub[0], endStub[1]], endStub],
+              [startStub, [endStub[0], startStub[1]], endStub],
+            ].find(candidate => {
+              const points = normalizeRoutePoints([start, ...candidate, end]);
+              return routeHonorsEndpointSides(points, fromSide, toSide)
+                && ![...nodes.values()].some(node => points.slice(1).some((point, index) => (
+                  segmentIntersectsRect({ start: points[index], end: point }, node, 2)
+                  && !((node.id === from.id && index === 0) || (node.id === to.id && index === points.length - 2)))));
+            });
+            if (route) return route;
+          }
+          if (automaticShowcase && fromVertical && toVertical) {
+            if (Math.abs(start[0] - end[0]) < 0.0001) return [];
+            const midY = (start[1] + end[1]) / 2;
+            return [[start[0], midY], [end[0], midY]];
+          }
+          if (Math.abs(start[1] - end[1]) < 4) return [];
+          const midX = start[0] + (end[0] - start[0]) / 2;
+          // Across several stages the midpoint can fall inside a middle stage's
+          // node; then turn in the clear inter-stage gap nearest to it.
+          const gapXs = asArray(dataflow.stages).slice(1).map((_, index) => (stageX(index) + stageX(index + 1)) / 2)
+            .filter((x) => x > Math.min(start[0], end[0]) && x < Math.max(start[0], end[0]))
+            .sort((left, right) => Math.abs(left - midX) - Math.abs(right - midX));
+          const turnX = [midX, ...gapXs].find((x) => {
+            const points = [start, [x, start[1]], [x, end[1]], end];
+            return ![...nodes.values()].some((node) => node.id !== from.id && node.id !== to.id
+              && points.slice(1).some((point, index) => segmentIntersectsRect({ start: points[index], end: point }, node, 2)));
+          }) ?? midX;
+          return [[turnX, start[1]], [turnX, end[1]]];
+        }
+      }
+    }
+
+    // A free side can be tried against the finished diagram. Preserve other
+    // port slots and labels so an alternative cannot restart crowded routing.
+    const pathCache = new Map(probe ? [...probe.baseline.routes].map(([flow, route]) => {
+      const points = flow === probe.flow ? probe.points : route.points;
+      return [flow, { points, d: polylinePath(points) }];
+    }) : []);
+
+    function flowSides(flow, bypass = probe) {
+      const from = nodes.get(flow.from);
+      const to = nodes.get(flow.to);
+      if (bypass?.flow === flow) return { fromSide: bypass.side, toSide: bypass.side };
+      if (bypass?.baseline.routes.has(flow)) return bypass.baseline.routes.get(flow).sides;
+      return {
+        fromSide: chosenSide(flow.fromSide, getAutomaticSourceSides().get(flow) || defaultFromSide(from, to)),
+        toSide: chosenSide(flow.toSide, defaultToSide(from, to)),
+      };
+    }
+
+    // The shared default of 14px packs two 10px arrowheads on top of each other.
+    // Raise the ceiling so a side that has room spreads them; a short side still
+    // clamps to usable/(n-1) and keeps the previous layout.
+    const automaticPorts = automaticPortSpread(dataflow.flows, nodes, {
+      sideFor: (flow, endpoint) => flowSides(flow)[endpoint === 'source' ? 'fromSide' : 'toSide'],
+      maxSpacing: 18,
+    });
+
+    function pathFor(flow) {
+      if (pathCache.has(flow)) return pathCache.get(flow);
+      const from = nodes.get(flow.from);
+      const to = nodes.get(flow.to);
+      const ports = automaticPorts.get(flow);
+      const { fromSide, toSide } = flowSides(flow);
+      let start = ports?.from || anchor(from, fromSide);
+      let end = ports?.to || anchor(to, toSide);
+      if (automaticShowcase && flow.labelDx === undefined && flow.labelDy === undefined && flow.labelSegment === undefined) {
+        const aligned = alignAutomaticFacingPorts(flow, from, to, start, end, fromSide, toSide, ports, {
+          accept: points => {
+            if ([...nodes.values()].some(node => node.id !== from.id && node.id !== to.id
+                && segmentIntersectsRect({ start: points[0], end: points[1] }, node, 2))) return false;
+            // A pinned route still occupies its endpoint. Check both ends: on a
+            // short crowded side, keeping the bridge also preserves space for
+            // labels between neighbouring branches.
+            for (const [rect, side, point] of [
+              [from, fromSide, points[0]], [to, toSide, points[1]],
+            ]) {
+              for (const other of asArray(dataflow.flows)) {
+                if (other === flow || !nodes.has(other.from) || !nodes.has(other.to)) continue;
+                for (const field of ['from', 'to']) {
+                  if (other[field] !== rect.id || flowSides(other)[field === 'from' ? 'fromSide' : 'toSide'] !== side) continue;
+                  const occupied = automaticPorts.get(other)?.[field] || anchor(rect, side);
+                  if (Math.hypot(point[0] - occupied[0], point[1] - occupied[1]) < 18 - 0.0001) return false;
+                }
+              }
+            }
+            return true;
+          },
+        });
+        start = aligned.start;
+        end = aligned.end;
+      }
+      // Drop consecutive duplicate points so a purely vertical (or horizontal)
+      // auto-route never emits a zero-length final segment — SVG derives
+      // marker-end orientation from the last segment, and a degenerate segment
+      // leaves the arrowhead angle undefined (see #169).
+      const rawPoints = [start, ...routeVia(flow, from, to, start, end), end];
+      const points = [];
+      for (const p of rawPoints) {
+        const prev = points.at(-1);
+        if (!prev || Math.abs(p[0] - prev[0]) > 0.0001 || Math.abs(p[1] - prev[1]) > 0.0001) {
+          points.push(p);
+        }
+      }
+      // Guard against an all-degenerate route (e.g. start === end): keep both
+      // endpoints so the path is still well-formed even if the marker is hidden.
+      if (points.length < 2) points.push(end);
+      const routed = { d: polylinePath(points), points };
+      pathCache.set(flow, routed);
+      return routed;
+    }
+
+    const resolvedCrossoverFlows = new Set();
+    const routable = asArray(dataflow.flows).filter(flow => nodes.has(flow.from) && nodes.has(flow.to));
+    const related = (left, right) => [left.from, left.to].some(id => id === right.from || id === right.to);
+    // A forward-collinear via is interior to the drawn line. Keep the original
+    // points for rendering and labelSegment, and merge only for route analysis.
+    const crossingSegments = points => segmentsOf(normalizeRoutePoints(points));
+    const intersectionCount = (points, otherPoints) => {
+      const pts = normalizeRoutePoints(points);
+      const otherPts = normalizeRoutePoints(otherPoints);
+      let count = 0;
+      for (let i = 0; i < pts.length - 1; i += 1) {
+        for (let j = 0; j < otherPts.length - 1; j += 1) {
+          if (properSegmentIntersection(pts[i], pts[i + 1], otherPts[j], otherPts[j + 1])) count += 1;
+        }
+      }
+      return count;
+    };
+    const crosses = (left, right) => intersectionCount(pathFor(left).points, pathFor(right).points) > 0;
+    const unrelated = flow => routable.filter(other => other !== flow && !related(flow, other));
+    const length = points => {
+      let sum = 0;
+      for (let i = 0; i < points.length - 1; i += 1) {
+        sum += Math.abs(points[i + 1][0] - points[i][0]);
+        sum += Math.abs(points[i + 1][1] - points[i][1]);
+      }
+      return sum;
+    };
+    const DETOUR_NODE_GAP = 12;
+    const ENDPOINT_STUB = 24;
+    function intrudesNode(flow, points) {
+      return [...nodes.values()].some(node => segmentsOf(points).some((segment, index) => (
+        segmentIntersectsRect(segment, node, 2)
+        && !((node.id === flow.from && index === 0) || (node.id === flow.to && index === points.length - 2))
+      )));
+    }
+    function sharesCorridor(flow, points, deferred = new Set()) {
+      return unrelated(flow).some(other => {
+        const occupied = deferred.has(other)
+          ? endpointStubs(other).map(({ start, end }) => [start, end])
+          : [pathFor(other).points];
+        return occupied.some(otherPoints => collectAmbiguousCorridors({
+          routedRelations: [{ relation: flow, points }, { relation: other, points: otherPoints }],
+        }).length > 0);
+      });
+    }
+    function endpointStubs(flow) {
+      const points = pathFor(flow).points;
+      const { fromSide, toSide } = flowSides(flow);
+      const directions = { left: [-1, 0], right: [1, 0], top: [0, -1], bottom: [0, 1] };
+      return [[points[0], fromSide], [points.at(-1), toSide]].map(([start, side]) => ({
+        start, end: start.map((value, axis) => value + directions[side][axis] * ENDPOINT_STUB),
+      }));
+    }
+    function crossingFlows(flow, points) {
+      return unrelated(flow).filter(other => intersectionCount(points, pathFor(other).points) > 0);
+    }
+    function readingCost(flow, points) {
+      return length(points) + Math.max(0, points.length - 2) * 48 + crossingFlows(flow, points).length * 160;
+    }
+
+    // Check nearby simple corridors before accepting a grid detour. Coordinate
+    // thinning can discard an open two-bend corridor beside an occupied one.
+    // Bound these candidates; the grid still handles routes around obstacles.
+    function compactCorridors(flow, frames, { railBounds, occupiedRails = [] } = {}) {
+      const { fromSide, toSide } = flowSides(flow);
+      const axis = fromSide === 'right' && toSide === 'left' ? 0
+        : fromSide === 'left' && toSide === 'right' ? 0
+        : fromSide === 'bottom' && toSide === 'top' ? 1
+        : fromSide === 'top' && toSide === 'bottom' ? 1 : -1;
+      if (axis < 0) return [];
+      const [start, end] = [pathFor(flow).points[0], pathFor(flow).points.at(-1)];
+      const low = Math.min(start[axis], end[axis]) + ENDPOINT_STUB;
+      const high = Math.max(start[axis], end[axis]) - ENDPOINT_STUB;
+      if (low > high) return [];
+      const middle = (low + high) / 2;
+      const coordinates = new Set([low, middle, high, ...(railBounds ?? [])]);
+      for (const { points: [[x]], clearance } of occupiedRails) {
+        coordinates.add(x - Math.ceil(clearance));
+        coordinates.add(x + Math.ceil(clearance));
+      }
+      const others = routable.filter(other => other !== flow);
+      for (const other of others) {
+        for (const segment of segmentsOf(pathFor(other).points)) {
+          if (segment.start[axis] === segment.end[axis]) {
+            coordinates.add(segment.start[axis] - 8);
+            coordinates.add(segment.start[axis] + 8);
+            if (railBounds) {
+              coordinates.add(segment.start[axis] - 24);
+              coordinates.add(segment.start[axis] + 24);
+            }
+          }
+        }
+      }
+      return [...coordinates].filter(value => value >= low && value <= high
+        && (!railBounds || (value >= railBounds[0] && value <= railBounds[1]))
+        && occupiedRails.every(({ points: [[x]], clearance }) => Math.abs(value - x) >= clearance))
+        .sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle) || (railBounds ? a - b : 0)).slice(0, 16)
+        .map(value => {
+          const a = [...start], b = [...end];
+          a[axis] = b[axis] = value;
+          return normalizeRoutePoints([start, a, b, end]);
+        }).filter(points => routeHonorsEndpointSides(points, fromSide, toSide)
+          && !intrudesNode(flow, points)
+          && !collectRouteRhythmIssues({ routedRelations: [{ points }] }).length
+          && !collectBorderRuns({ routedRelations: [{ points }], frames })
+            .some(hit => railBounds !== undefined || hit.side !== 'bottom')
+          && crossingFlows(flow, points).every(supportsAutomaticCrossover)
+          && !others.some(other => collectAmbiguousCorridors({
+            routedRelations: [{ relation: flow, points }, { relation: other, points: pathFor(other).points }],
+            includeSharedEndpoints: () => true,
+          }).length));
+    }
+
+    // Preset paths can cross unrelated flows. Prefer a short clear detour, but
+    // give resolved crossings the same finite reading cost as Architecture rather
+    // than forcing a perimeter excursion. Crossings with authored routes still
+    // need a clear detour; only actual automatic/automatic crosses get halos.
+    if (automaticShowcase && !probe) {
+      // The stage bottoms are fitted below the final routes and labels later.
+      // Reserve the fixed tops/sides now, extending sides past the search area.
+      const routingBottom = Math.max(viewBox[1], ...[...nodes.values()].map(node => node.y + node.height),
+        ...routable.flatMap(flow => pathFor(flow).points.map(point => point[1]))) + DETOUR_NODE_GAP + ENDPOINT_STUB;
+      const routingFrames = asArray(dataflow.stages).map((stage, index) => ({
+        ...stageFrame(stage, index), height: routingBottom - layout.stageY,
+      }));
+      const stageBorders = routingFrames.flatMap(frame => frameBorderSegments(frame).filter(border => border.side !== 'bottom'));
+      function gridDetour(flow, allowAvoidedCrossings = false, deferred = new Set()) {
+        const { points } = pathFor(flow);
+        const { fromSide, toSide } = flowSides(flow);
+        const others = unrelated(flow);
+        const options = {
+          start: points[0],
+          end: points.at(-1),
+          points: [points[0], points.at(-1)],
+          // Keep a detour a readable gap away from the nodes it passes; only its
+          // own endpoints are held to the grid's 2-unit clearance.
+          obstacles: [...nodes.values()].map(node => (node.id === flow.from || node.id === flow.to ? node : {
+            x: node.x - DETOUR_NODE_GAP, y: node.y - DETOUR_NODE_GAP,
+            width: node.width + DETOUR_NODE_GAP * 2, height: node.height + DETOUR_NODE_GAP * 2,
+          })),
+          fromSide,
+          toSide,
+          clearance: 2,
+          maximumObstacleCount: 80,
+          endpointStubPx: ENDPOINT_STUB,
+          maximumGridNodes: 4096,
+          avoidedSegments: others.flatMap(other => deferred.has(other) ? endpointStubs(other) : crossingSegments(pathFor(other).points)),
+          allowAvoidedCrossings,
+          minimumAvoidedOverlapPx: 8,
+          routeSeparationPx: 8,
+          minimumSegmentPx: 16,
+          bendPenaltyPx: 48,
+        };
+        let detour = shortestOrthogonalGridRoute(options);
+        // Frame constraints add coordinates to the grid. Keep an already-clear
+        // route stable; only retry if this route actually borrows a frame side.
+        if (detour && collectBorderRuns({ routedRelations: [{ points: detour.points }], frames: routingFrames })
+          .some(hit => hit.side !== 'bottom')) {
+          detour = shortestOrthogonalGridRoute({ ...options, borderSegments: stageBorders });
+        }
+        // The grid preserves both endpoint coordinates, even when their axes
+        // are closer than its coalescing distance. Check the resulting route
+        // before a cheaper micro jog can replace a readable port bridge.
+        const normalized = detour && normalizeRoutePoints(detour.points);
+        return normalized && !collectRouteRhythmIssues({ routedRelations: [{ points: normalized }] }).length
+          ? normalized : null;
+      }
+      function detourFor(flow) {
+        const { points } = pathFor(flow);
+        const normalized = gridDetour(flow);
+        if (!normalized) return null;
+        // Reuse Architecture's finite reading cost: 48px per bend, 160px per
+        // resolved crossing. A small clear detour still wins over a crossover.
+        const currentCost = readingCost(flow, points);
+        const detourCost = length(normalized) + Math.max(0, normalized.length - 2) * 48;
+        // A halo resolves an edge/edge crossing, never an edge through a node.
+        // Keep the clear detour even when the obstructed preset costs less.
+        const canResolve = supportsAutomaticCrossover(flow) && crossingFlows(flow, points).every(supportsAutomaticCrossover)
+          && !sharesCorridor(flow, points) && !intrudesNode(flow, points);
+        if (canResolve && detourCost >= currentCost) return null;
+        return { flow, routed: { d: polylinePath(normalized), points: normalized }, cost: detourCost - currentCost };
+      }
+      // A skipped stage/row or shared corridor can obstruct a preset without a
+      // proper crossing. Repair those routes first; otherwise the crossing pass either
+      // misses them or treats every neighbouring edge as an impenetrable wall.
+      // Both bounded searches keep node clearance and separate corridors. Only
+      // automatic/automatic crosses can use the shorter, halo-resolved option.
+      // Repairing a later preset can free a corridor for an earlier one. An
+      // already-obstructed automatic preset is not a settled corridor: two such
+      // presets can cover each other's endpoint stubs. Defer those presets while
+      // repairing one route, but reserve their endpoint stubs so they can still
+      // leave and enter their nodes. Plan the others around that repaired route.
+      // Supplied routes and routes already clear of nodes remain obstacles.
+      // Node intrusions only decrease; stop as soon as no route improves. Final
+      // validation still checks every route, including any unrepaired preset.
+      for (let pass = 0; pass < routable.length; pass += 1) {
+        let repaired = false;
+        for (const flow of routable) {
+          if (!supportsAutomaticCrossover(flow)) continue;
+          const current = pathFor(flow).points;
+          if (!intrudesNode(flow, current) && !sharesCorridor(flow, current)) continue;
+          const { fromSide, toSide } = flowSides(flow);
+          const candidatesFor = deferred => [gridDetour(flow, false, deferred), gridDetour(flow, true, deferred)].filter(points => points
+            && routeHonorsEndpointSides(points, fromSide, toSide) && !intrudesNode(flow, points)
+            && !sharesCorridor(flow, points, deferred) && crossingFlows(flow, points).every(supportsAutomaticCrossover));
+          let candidates = candidatesFor(new Set());
+          if (!candidates.length) {
+            const deferred = new Set(unrelated(flow).filter(other => supportsAutomaticCrossover(other)
+              && intrudesNode(other, pathFor(other).points)));
+            if (deferred.size) candidates = candidatesFor(deferred);
+          }
+          candidates.push(...compactCorridors(flow, routingFrames));
+          candidates.sort((left, right) => readingCost(flow, left) - readingCost(flow, right));
+          if (candidates.length && JSON.stringify(candidates[0]) !== JSON.stringify(current)) {
+            pathCache.set(flow, { d: polylinePath(candidates[0]), points: candidates[0] });
+            repaired = true;
+          }
+        }
+        if (!repaired) break;
+      }
+      // Resolve the most useful clear detour first. Remaining automatic crosses
+      // get explicit halos; supplied geometry retains its crossing diagnostic.
+      for (let pass = 0; pass < routable.length; pass += 1) {
+        const crossing = routable.filter(flow => supportsAutomaticCrossover(flow) && unrelated(flow).some(other => crosses(flow, other)));
+        const options = crossing.map(detourFor).filter(Boolean).sort((left, right) => left.cost - right.cost);
+        const before = routable.filter(flow => unrelated(flow).some(other => crosses(flow, other))).length;
+        const chosen = options.find(({ flow, routed }) => {
+          const previous = pathCache.get(flow);
+          pathCache.set(flow, routed);
+          const after = routable.filter(other => unrelated(other).some(next => crosses(other, next))).length;
+          if (after < before) return true;
+          pathCache.set(flow, previous);
+          return false;
+        });
+        if (!chosen) break;
+      }
+    }
+
+    const foldsBack = points => {
+      const segments = segmentsOf(points);
+      return segments.some((segment, index) => segments.slice(index + 2).some(other => segmentIntersectsRect(segment, {
+        x: Math.min(other.start[0], other.end[0]), y: Math.min(other.start[1], other.end[1]),
+        width: Math.abs(other.end[0] - other.start[0]), height: Math.abs(other.end[1] - other.start[1]),
+      })));
+    };
+
+    // Route detours can reverse the direction used to sort a shared node's ports.
+    // Reorder the existing slots by the first turn of the settled route, only when
+    // the whole automatic group becomes shorter without adding any intersection.
+    if (automaticShowcase && !probe) {
+      const portFrames = asArray(dataflow.stages).map(stageFrame);
+      const groups = new Map();
+      for (const flow of routable) for (const field of ['from', 'to']) {
+        const side = flowSides(flow)[field === 'from' ? 'fromSide' : 'toSide'];
+        const key = `${flow[field]}\0${side}`;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push({ flow, field, side });
+      }
+      const pinned = flow => !supportsAutomaticCrossover(flow)
+        || ['fromSide', 'toSide', 'labelAt', 'labelDx', 'labelDy', 'labelSegment'].some(key => flow[key] !== undefined);
+      let probes = 0;
+      for (const group of groups.values()) {
+        if (probes >= 16) break;
+        if (group.length < 2 || group.length > 8
+          || group.some(({ flow, field }) => pinned(flow) || !automaticPorts.get(flow)?.[field])) continue;
+        const axis = ['left', 'right'].includes(group[0].side) ? 1 : 0;
+        const currentRoutes = group.map(item => ({ ...item, current: normalizeRoutePoints(pathFor(item.flow).points) }));
+        if (currentRoutes.some(({ current }) => current.length < 2
+          || current.some(point => !point.every(Number.isFinite)))) continue;
+        const items = currentRoutes.map(({ current, ...item }) => {
+          const outward = item.field === 'from' ? current : [...current].reverse();
+          return { ...item, current, outward, coordinate: outward[0][axis],
+            turn: outward.find(point => Math.abs(point[axis] - outward[0][axis]) > 0.0001)?.[axis] ?? outward[0][axis] };
+        });
+        const slots = items.map(item => item.coordinate).sort((a, b) => a - b);
+        const ordered = [...items].sort((a, b) => a.turn - b.turn || a.coordinate - b.coordinate);
+        if (ordered.every((item, index) => item.coordinate === slots[index])) continue;
+        probes++;
+        const proposal = new Map();
+        let straightened = false;
+        for (const [index, item] of ordered.entries()) {
+          const outward = item.outward.map(point => [...point]);
+          outward[0][axis] = slots[index];
+          if (outward.length > 2) outward[1][axis] = slots[index];
+          let points = item.field === 'from' ? outward : outward.reverse();
+          const { fromSide, toSide } = flowSides(item.flow);
+          const direct = [points[0], points.at(-1)];
+          if (routeHonorsEndpointSides(direct, fromSide, toSide)
+            && (direct[0][0] === direct[1][0] || direct[0][1] === direct[1][1])) points = direct;
+          points = normalizeRoutePoints(points);
+          if (points.length === 2 && item.current.length > 2) straightened = true;
+          proposal.set(item.flow, points);
+        }
+        if (!straightened || items.some(({ flow, current }) => {
+          const points = proposal.get(flow), { fromSide, toSide } = flowSides(flow);
+          return points.length > current.length || length(points) > length(current) + 0.0001 || foldsBack(points)
+            || !routeHonorsEndpointSides(points, fromSide, toSide) || intrudesNode(flow, points)
+            || collectRouteRhythmIssues({ routedRelations: [{ points }] }).length
+            || collectBorderRuns({ routedRelations: [{ points }], frames: portFrames }).length
+            || points.some(([x, y]) => x < 0 || y < 0 || x > viewBox[0] || y > viewBox[1] - layout.stageBottomPad)
+            || routable.some(other => other !== flow && (
+              intersectionCount(points, proposal.get(other) || pathFor(other).points)
+                > intersectionCount(current, pathFor(other).points)
+              || collectAmbiguousCorridors({
+                routedRelations: [{ relation: flow, points }, { relation: other, points: proposal.get(other) || pathFor(other).points }],
+                includeSharedEndpoints: () => true,
+              }).length));
+        })) continue;
+        for (const { flow, field } of items) {
+          const points = proposal.get(flow);
+          pathCache.set(flow, { points, d: polylinePath(points) });
+          automaticPorts.get(flow)[field] = field === 'from' ? points[0] : points.at(-1);
+        }
+      }
+    }
+  return {
+    pathFor, flowSides, automaticPorts, pathCache, routable, related,
+    crossingSegments, intersectionCount, crosses, length, foldsBack,
+    supportsAutomaticCrossover, compactCorridors, intrudesNode, sharesCorridor,
+    crossingFlows, readingCost, unrelated, resolvedCrossoverFlows,
+  };
+}
+
+import { frameBorderSegments } from '../shared/geometry.mjs';

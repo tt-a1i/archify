@@ -8,9 +8,10 @@ import * as cppAdapter from './cpp/index.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fail } from './shared/diagnostics.mjs';
-import { JAVA_BUILD_MARKERS } from './shared/files.mjs';
+import { JAVA_BUILD_MARKERS, listFiles } from './shared/files.mjs';
 
-const ADAPTERS = [tsAdapter, pyAdapter, javaAdapter, goAdapter, rustAdapter, cAdapter, cppAdapter];
+const INVENTORY_ADAPTERS = [tsAdapter, pyAdapter, javaAdapter, goAdapter, rustAdapter];
+const ADAPTERS = [...INVENTORY_ADAPTERS, cAdapter, cppAdapter];
 
 export function selectAdapter(root, config, requested) {
   const supported = ADAPTERS.map((a) => a.id);
@@ -22,7 +23,10 @@ export function selectAdapter(root, config, requested) {
     });
     return adapter;
   }
-  const matched = ADAPTERS.filter((a) => a.detect(root, config));
+  const files = listFiles(root, config);
+  const matched = ADAPTERS.filter((a) => INVENTORY_ADAPTERS.includes(a)
+    ? a.detect(root, config, files)
+    : a.detect(root, config));
   if (!matched.length) fail('extract/adapter-undetected', 'No language adapter matched the analyzed directory.', {
     subject: { root }, evidence: { supported },
     supportedFixes: ['point at a directory containing supported source files', 'pass --language explicitly'],
@@ -39,7 +43,11 @@ export function selectAdapter(root, config, requested) {
   if (detected.length > 1) {
     const cFiles = matched.includes(cAdapter) && detected.includes(cppAdapter) ? cAdapter.countSources(root, config) : 0;
     const counts = detected
-      .map((a) => ({ adapter: a.id, files: a.countSources(root, config) + (a === cppAdapter ? cFiles : 0) }))
+      .map((a) => ({
+        adapter: a.id,
+        files: INVENTORY_ADAPTERS.includes(a) ? a.countSources(root, config, files)
+          : a.countSources(root, config) + (a === cppAdapter ? cFiles : 0),
+      }))
       .sort((a, b) => b.files - a.files || (a.adapter < b.adapter ? -1 : 1));
     const total = counts.reduce((sum, count) => sum + count.files, 0);
     const leading = counts[0];
@@ -62,7 +70,8 @@ export function selectAdapter(root, config, requested) {
 
 // Report source counts for languages outside the selected adapter's coverage.
 export function otherLanguageFiles(root, config, selectedId) {
+  const files = listFiles(root, config);
   return ADAPTERS.filter((a) => a.id !== selectedId && !(selectedId === 'cpp' && a.id === 'c'))
-    .map((a) => ({ adapter: a.id, files: a.countSources(root, config) }))
+    .map((a) => ({ adapter: a.id, files: a.countSources(root, config, files) }))
     .filter((x) => x.files > 0);
 }

@@ -1,0 +1,540 @@
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  gap: 1rem;
+  margin-top: 2rem;
+}
+
+.card {
+  background: var(--panel);
+  border-radius: 0.75rem;
+  border: 1px solid var(--panel-border);
+  padding: 1.125rem 1.25rem;
+  /* Card notes are authored prose and may carry an unbreakable run such as a
+     slash-joined pipeline or a long identifier. Without this, that run sets the
+     card's min-content width, spills past its track in every rail placement,
+     and pushes the whole page into horizontal overflow at desktop widths.
+     `anywhere` rather than `break-word` because only `anywhere` shrinks the
+     intrinsic minimum the layout is sized from. */
+  overflow-wrap: anywhere;
+}
+
+html[data-preset="signal-flow"] .card {
+  background: linear-gradient(145deg, rgba(10, 24, 43, 0.86), rgba(5, 12, 24, 0.92));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+}
+html[data-preset="signal-flow"][data-theme="light"] .card {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.92), rgba(237, 246, 250, 0.9));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.82), 0 12px 32px rgba(45, 78, 99, 0.08);
+}
+
+/* Preserve the one-screen guarantee on ordinary laptop displays. The
+   high-screen expansion above must not trade a fuller canvas for page
+   scrolling at 900–1080px heights. */
+@media (min-width: 768px) and (max-height: 1100px) {
+  .header { margin-bottom: 1rem; }
+  .diagram-container {
+    padding: 0.875rem;
+    padding-bottom: calc(0.875rem + var(--archify-nav-reserve));
+  }
+  .cards { margin-top: 1rem; }
+  .card { padding: 1rem; }
+}
+@media (min-width: 768px) and (max-height: 920px) {
+  body { padding-block: 1.25rem; }
+  body { --archify-page-top: 1.25rem; }
+  .header { margin-bottom: 0.875rem; }
+  .cards { margin-top: 0.75rem; }
+  html[data-nav-stage-rail="true"] body { padding-block: 0.375rem; }
+  /* Align the fixed toolbar with the compact title row. Reserve its hit area
+     above the guide without taking extra height from a fitted diagram. */
+  html[data-nav-stage-rail="true"] .toolbar { top: 0.25rem; }
+  html[data-nav-stage-rail="true"] .header { min-height: 2.625rem; margin-bottom: 0.5rem; }
+  html[data-nav-stage-rail="true"] .diagram-container[data-nav-stage-rail="true"] { padding-top: 0.5rem; }
+  html[data-nav-stage-rail="true"] .cards { margin-top: 0.375rem; }
+}
+
+html[data-preset="blueprint"] .card {
+  position: relative;
+  border-color: var(--panel-border);
+  border-radius: 0.3rem;
+  background: var(--panel);
+  box-shadow: none;
+}
+html[data-preset="blueprint"] .card::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: 1rem;
+  width: 2.5rem;
+  border-top: 2px solid var(--frontend-stroke);
+}
+
+html[data-preset="editorial"] .card {
+  position: relative;
+  border-radius: 0.28rem;
+  background: var(--panel);
+  box-shadow: 0 10px 28px color-mix(in srgb, #000 10%, transparent);
+}
+html[data-preset="editorial"] .card::before {
+  position: absolute;
+  top: -1px;
+  left: 1.25rem;
+  width: 3.25rem;
+  border-top: 3px solid var(--arrow-emphasis);
+  content: "";
+}
+html[data-preset="editorial"] .card-dot { border-radius: 0; transform: rotate(45deg) scale(0.78); }
+
+/* Summary rail: the reader measures the viewport and enables it only when the
+   diagram keeps its readable width beside the notes. */
+.reader-rail { display: contents; }
+html[data-reader-rail="true"] .container {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--archify-rail-width);
+  grid-auto-flow: row dense;
+  column-gap: var(--archify-rail-gap);
+  align-items: start;
+}
+html[data-reader-rail="true"] .container > .header { grid-column: 1 / -1; }
+html[data-reader-rail="true"] .container > .diagram-container { grid-column: 1; }
+/* The rail is at least the diagram's height and may run on to the viewport
+   floor (--archify-rail-max, set by the reader); past that, notes scroll and
+   the index keeps a usable share instead of collapsing to its header. */
+html[data-reader-rail="true"] .reader-rail {
+  display: flex;
+  flex-direction: column;
+  grid-column: 2;
+  align-self: stretch;
+  min-height: 0;
+  max-height: var(--archify-rail-max, none);
+}
+html:is([data-reader-rail="true"], [data-reader-rail="overlay"]) .cards:empty { display: none; }
+html:is([data-reader-rail="true"], [data-reader-rail="overlay"]) .cards {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 0;
+  min-height: 0;
+  margin-top: 0;
+  padding: 0.125rem 0 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 1.25rem), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 1.25rem), transparent);
+}
+html:is([data-reader-rail="true"], [data-reader-rail="overlay"]) .cards::-webkit-scrollbar { display: none; }
+html:is([data-reader-rail="true"], [data-reader-rail="overlay"]) .cards .card { flex: none; }
+html:is([data-reader-rail="true"], [data-reader-rail="overlay"]) .cards .card {
+  padding: 0 0.25rem 1.125rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+html:is([data-reader-rail="true"], [data-reader-rail="overlay"]) .cards .card + .card {
+  padding-top: 1.125rem;
+  border-top: 1px solid var(--panel-border);
+}
+html:is([data-reader-rail="true"], [data-reader-rail="overlay"]) .cards .card::before { display: none; }
+html:is([data-reader-rail="true"], [data-reader-rail="overlay"]) .card-header { gap: 0.55rem; margin-bottom: 0.45rem; }
+html:is([data-reader-rail="true"], [data-reader-rail="overlay"]) .cards .card h3 { font-size: 0.875rem; letter-spacing: -0.005em; }
+html:is([data-reader-rail="true"], [data-reader-rail="overlay"]) .cards .card ul { font-size: 0.8125rem; line-height: 1.6; }
+
+.node-outline { display: none; }
+html:is([data-reader-rail="true"], [data-reader-rail="overlay"]) .node-outline:not([hidden]) {
+  display: flex;
+  flex: 1 0 min(13rem, 55%);
+  flex-direction: column;
+  min-height: 0;
+  margin-top: 0.25rem;
+  overflow: hidden;
+  border-top: 1px solid var(--panel-border);
+}
+html:is([data-reader-rail="true"], [data-reader-rail="overlay"]) .cards:empty + .node-outline:not([hidden]) { margin-top: 0; border-top: 0; }
+/* Collapsed: only the reveal control remains, so the diagram takes the width. */
+html[data-reader-rail="collapsed"] .reader-rail { display: none; }
+/* Overlay: a drawer for diagrams whose readable floor leaves no room to dock. */
+html[data-reader-rail="overlay"] .reader-rail {
+  position: fixed;
+  z-index: 150;
+  top: 1rem;
+  right: 1rem;
+  bottom: 1rem;
+  display: flex;
+  flex-direction: column;
+  width: var(--archify-rail-width);
+  padding: 0.75rem 1rem 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--panel-border) 90%, transparent);
+  border-radius: 1rem;
+  background: var(--toolbar-menu-bg);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 28px 64px -18px rgba(15, 23, 42, 0.38);
+  animation: rail-drawer-in 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes rail-drawer-in {
+  from { opacity: 0; transform: translateX(0.75rem); }
+  to { opacity: 1; transform: translateX(0); }
+}
+/* Bottom (default): the notes keep their full-width card row and the index
+   follows as one panel whose groups flow into columns, so nothing scrolls
+   inside it. The placement toggle sits in the index header. */
+html[data-reader-rail="bottom"] .reader-rail {
+  display: grid;
+  grid-template-areas: "cards" "index";
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 1rem;
+  margin-top: 1rem;
+}
+html[data-reader-rail="bottom"] .cards { grid-area: cards; margin-top: 0; }
+html[data-reader-rail="bottom"] .cards:empty { display: none; }
+html[data-reader-rail="bottom"] .node-outline:not([hidden]) {
+  display: block;
+  grid-area: index;
+  padding: 0 1.25rem 0.75rem;
+  border: 1px solid var(--panel-border);
+  border-radius: 0.75rem;
+  background: var(--panel);
+}
+html[data-reader-rail="bottom"] .reader-rail > .rail-controls {
+  z-index: 1;
+  grid-area: index;
+  align-self: start;
+  justify-self: end;
+  margin: 0.625rem 0.625rem 0 0;
+}
+html[data-reader-rail="bottom"] .node-outline-head { padding: 1rem 2.5rem 0.375rem 0.25rem; }
+html[data-reader-rail="bottom"] .node-outline-list {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0;
+  overflow: visible;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+html[data-reader-rail="bottom"] .node-outline-group + .node-outline-group { margin-top: 0; }
+html[data-reader-rail="bottom"] .node-outline-group:has(> .node-outline-heading) { padding-bottom: 0.25rem; }
+html[data-reader-rail="bottom"] .node-outline-group > ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+  align-items: start;
+  gap: 0.25rem 0.75rem;
+}
+html[data-reader-rail="bottom"] .node-outline-group > ul::before { display: none; }
+html[data-reader-rail="bottom"] .node-outline-group li {
+  min-width: 0;
+}
+html[data-reader-rail="bottom"] .node-outline-heading {
+  justify-content: flex-start;
+  gap: 0.5rem;
+}
+html[data-reader-rail="bottom"] .node-outline-heading > span { overflow-wrap: anywhere; }
+.rail-controls { display: none; }
+html:is([data-reader-rail="true"], [data-reader-rail="overlay"], [data-reader-rail="bottom"]) .rail-controls {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  gap: 0.125rem;
+  margin: -0.25rem -0.25rem 0.25rem 0;
+}
+.rail-control {
+  display: inline-grid;
+  place-items: center;
+  width: 1.875rem;
+  height: 1.875rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--text-faint);
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.rail-control[hidden] { display: none; }
+.rail-control:hover,
+.rail-control:focus-visible { color: var(--text); background: color-mix(in srgb, var(--text) 6%, transparent); }
+.rail-control:focus-visible { outline: 1.5px solid color-mix(in srgb, var(--frontend-stroke) 60%, transparent); outline-offset: -1.5px; }
+.rail-control-icon,
+.rail-reveal-icon {
+  width: 1rem;
+  height: 1rem;
+  background: currentColor;
+  -webkit-mask: var(--rail-glyph) center / contain no-repeat;
+  mask: var(--rail-glyph) center / contain no-repeat;
+}
+/* Panel glyphs: a frame with the panel drawn on the side it moves to. */
+.rail-control-icon.placement,
+#rail-placement[data-placement="right"] .rail-control-icon { --rail-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cg fill='none' stroke='black' stroke-width='1.6'%3E%3Crect x='2.8' y='3.8' width='14.4' height='12.4' rx='2'/%3E%3Cpath d='M2.8 12h14.4'/%3E%3C/g%3E%3C/svg%3E"); }
+#rail-placement[data-placement="bottom"] .rail-control-icon { --rail-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cg fill='none' stroke='black' stroke-width='1.6'%3E%3Crect x='2.8' y='3.8' width='14.4' height='12.4' rx='2'/%3E%3Cpath d='M12.6 3.8v12.4'/%3E%3C/g%3E%3C/svg%3E"); }
+.rail-control-icon.collapse { --rail-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='m8 5.5 4.5 4.5L8 14.5' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+.rail-reveal-icon { --rail-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cg fill='none' stroke='black' stroke-width='1.6'%3E%3Crect x='2.8' y='3.8' width='14.4' height='12.4' rx='2'/%3E%3Cpath d='M12.6 3.8v12.4M14.4 7.2h1M14.4 9.6h1M14.4 12h1'/%3E%3C/g%3E%3C/svg%3E"); }
+.rail-reveal[hidden] { display: none; }
+/* The collapsed rail leaves one quiet pill in the canvas corner. */
+.rail-reveal {
+  position: absolute;
+  z-index: 13;
+  top: 0.75rem;
+  right: 0.75rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2rem;
+  padding: 0 0.75rem 0 0.625rem;
+  border: 1px solid color-mix(in srgb, var(--panel-border) 85%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--panel) 86%, transparent);
+  color: var(--text-muted);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 8px 20px -12px rgba(15, 23, 42, 0.28);
+  backdrop-filter: blur(12px);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 0.14s ease, background 0.14s ease;
+}
+.rail-reveal:hover,
+.rail-reveal:focus-visible { color: var(--text); background: var(--panel); }
+.rail-reveal:focus-visible { outline: 1.5px solid color-mix(in srgb, var(--frontend-stroke) 60%, transparent); outline-offset: 2px; }
+html[data-motion="still"] .reader-rail { animation: none !important; }
+.node-outline-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 1.125rem 0.25rem 0.375rem;
+}
+.node-outline-head strong {
+  color: var(--text);
+  font-size: 0.875rem;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+.node-outline-count {
+  min-width: 1.35rem;
+  padding: 0.1rem 0.4rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  color: var(--text-muted);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.node-outline-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0 -0.375rem;
+  padding: 0 0 1.25rem;
+  overflow-y: auto;
+  list-style: none;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 2rem), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 2rem), transparent);
+}
+.node-outline-list::-webkit-scrollbar { display: none; }
+.node-outline-group + .node-outline-group { margin-top: 0.25rem; }
+.node-outline-group > ul {
+  position: relative;
+  list-style: none;
+}
+/* A quiet spine ties each group's swatches together like a lane. */
+.node-outline-group > ul::before {
+  position: absolute;
+  top: 0.95rem;
+  bottom: 0.95rem;
+  left: calc(0.625rem + 0.3125rem - 0.5px);
+  width: 1px;
+  background: var(--panel-border);
+  content: "";
+}
+.node-outline-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 0.7rem 0.625rem 0.25rem;
+  color: var(--text-faint);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.node-outline-heading small {
+  color: var(--text-dim);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+/* The rail frees the vertical budget, so compact viewports keep the normal
+   title spacing instead of the stacked layout's tight stage rail. */
+html[data-reader-rail]:not([data-reader-rail="bottom"]) body { --archify-page-top: 1.5rem; padding-block: 1.5rem; }
+html[data-reader-rail]:not([data-reader-rail="bottom"]) .toolbar { top: calc(var(--archify-page-top) - 0.1875rem); }
+html[data-reader-rail]:not([data-reader-rail="bottom"]) .header { min-height: 0; margin-bottom: 1.125rem; }
+.node-outline-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 0.625rem minmax(0, auto) minmax(0, 1fr) 0.75rem;
+  align-items: center;
+  column-gap: 0.625rem;
+  width: 100%;
+  min-height: 1.95rem;
+  padding: 0.28rem 0.5rem 0.28rem 0.625rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.16s ease;
+}
+/* Trailing chevron hints that a click focuses the node. */
+.node-outline-item::after {
+  grid-column: 4;
+  width: 0.75rem;
+  height: 0.75rem;
+  background: currentColor;
+  color: var(--text-muted);
+  content: "";
+  opacity: 0;
+  transform: translateX(-3px);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m4.5 3 3 3-3 3' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m4.5 3 3 3-3 3' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.node-outline-item:hover,
+.node-outline-item:focus-visible,
+.node-outline-item[data-previewing] { background: color-mix(in srgb, var(--text) 4.5%, transparent); }
+.node-outline-item:hover::after,
+.node-outline-item:focus-visible::after { opacity: 0.7; transform: translateX(0); }
+.node-outline-item:focus-visible { outline: 1.5px solid color-mix(in srgb, var(--outline-tone) 60%, transparent); outline-offset: -1.5px; }
+.node-outline-item[aria-current="true"] { background: color-mix(in srgb, var(--outline-tone) 10%, transparent); }
+.node-outline-item[aria-current="true"]::after { opacity: 0; }
+/* Swatches echo the diagram's node cards: tinted fill, hairline stroke. */
+.node-outline-dot {
+  width: 0.625rem;
+  height: 0.5rem;
+  border: 1.25px solid var(--outline-tone);
+  border-radius: 0.15rem;
+  background: color-mix(in srgb, var(--outline-tone) 16%, var(--bg));
+  transition: background 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease;
+}
+.node-outline-item:hover .node-outline-dot,
+.node-outline-item:focus-visible .node-outline-dot,
+.node-outline-item[data-previewing] .node-outline-dot,
+.node-outline-item[aria-current="true"] .node-outline-dot {
+  background: var(--outline-tone);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--outline-tone) 18%, transparent);
+  transform: scale(1.08);
+}
+.node-outline-item strong {
+  overflow: hidden;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.node-outline-item[aria-current="true"] strong { font-weight: 600; }
+.node-outline-item small {
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: 0.6875rem;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color 0.16s ease;
+}
+.node-outline-item:hover small,
+.node-outline-item[data-previewing] small,
+.node-outline-item[aria-current="true"] small { color: var(--text-muted); }
+
+/* The desktop bottom rail is an index: uniform columns align across rows and
+   groups while allowing full names and descriptions to wrap naturally. */
+html[data-reader-rail="bottom"] .node-outline-item {
+  grid-template-columns: 0.625rem minmax(0, 1fr) 0.75rem;
+  align-items: start;
+  row-gap: 0.125rem;
+  column-gap: 0.375rem;
+  min-height: 0;
+  padding-block: 0.375rem;
+}
+html[data-reader-rail="bottom"] .node-outline-item .node-outline-dot {
+  margin-top: 0.3125rem;
+}
+html[data-reader-rail="bottom"] .node-outline-item strong,
+html[data-reader-rail="bottom"] .node-outline-item small {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+html[data-reader-rail="bottom"] .node-outline-item strong {
+  grid-column: 2;
+  grid-row: 1;
+  line-height: 1.4;
+}
+html[data-reader-rail="bottom"] .node-outline-item small {
+  grid-column: 2;
+  grid-row: 2;
+  line-height: 1.35;
+  text-align: left;
+}
+html[data-reader-rail="bottom"] .node-outline-item::after {
+  grid-column: 3;
+  grid-row: 1;
+  align-self: center;
+}
+
+.card-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.625rem;
+}
+
+.card-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.card-dot.cyan     { background: var(--frontend-stroke); }
+.card-dot.emerald  { background: var(--backend-stroke); }
+.card-dot.violet   { background: var(--database-stroke); }
+.card-dot.amber    { background: var(--cloud-stroke); }
+.card-dot.rose     { background: var(--security-stroke); }
+.card-dot.orange   { background: var(--messagebus-stroke); }
+.card-dot.slate    { background: var(--external-stroke); }
+
+.card h3 { font-size: 0.9375rem; font-weight: 600; line-height: 1.4; color: var(--text); }
+
+.card ul {
+  list-style: none;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+}
+
+.card li {
+  position: relative;
+  margin-bottom: 0.3rem;
+  padding-left: 0.9rem;
+}
+.card li:last-child { margin-bottom: 0; }
+/* Hanging markers take the card's tone so wrapped lines align under text. */
+.card li::before {
+  position: absolute;
+  top: calc(0.8em - 2px);
+  left: 0.2rem;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--card-tone, var(--text-muted)) 70%, transparent);
+  content: "";
+}
+.card:has(.card-dot.cyan)    { --card-tone: var(--frontend-stroke); }
+.card:has(.card-dot.emerald) { --card-tone: var(--backend-stroke); }
+.card:has(.card-dot.violet)  { --card-tone: var(--database-stroke); }
+.card:has(.card-dot.amber)   { --card-tone: var(--cloud-stroke); }
+.card:has(.card-dot.rose)    { --card-tone: var(--security-stroke); }
+.card:has(.card-dot.orange)  { --card-tone: var(--messagebus-stroke); }
+.card:has(.card-dot.slate)   { --card-tone: var(--external-stroke); }
+.card-dot { box-shadow: 0 0 0 3px color-mix(in srgb, var(--card-tone, transparent) 16%, transparent); }
+

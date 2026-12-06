@@ -1,0 +1,464 @@
+import { gridLayout, resolveComponentPos } from './grid.mjs';
+import { translateMessage as i18nText } from '../shared/i18n.mjs';
+import { resolveNodeDrilldowns } from '../shared/svg-semantics.mjs';
+import { brandLabelFitWidth } from '../shared/brand-marks.mjs';
+import { minimumNodeTextWidth, nodeTextFit } from '../shared/text-fit.mjs';
+import {
+  asArray, isFinitePoint, rectsOverlap, routeBudgetMetrics, roundedPathSegments,
+  collectLabelRouteClearance, normalizeRoutePoints,
+} from '../shared/geometry.mjs';
+import { automaticComponentPositions, directedColumns } from './automatic-placement.mjs';
+import { isChangeMarked, changeReviewFor, reviewLegendEntries, changeLegendEntries } from '../shared/change-marks.mjs';
+import { resolveLegend } from '../shared/legend.mjs';
+import {
+  hasAuthoredLabelPlacement, createArchitectureRouter, routeStrokeWidth, routeLabelDistance,
+} from './routing.mjs';
+import { placeCrossedLeaf, placeCrossedSinks, facingFramePlacements } from './crossed-leaf-placement.mjs';
+import { withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
+import { textUnits } from '../shared/utils.mjs';
+import { prepareCrossingPath, drawnPathRectClearance } from '../shared/route-crossings.mjs';
+import { maskCoversArrowhead, labelArrowheadMaskPairs } from '../shared/arrowhead.mjs';
+import { paintedRouteStrokeWidth } from '../shared/route-proposal-clearance.mjs';
+import { createArchitectureOutput } from './architecture-output.mjs';
+import {
+  scalableComponentText, componentTextFit, hasAutomaticRouteGeometry, labelProblems, preservesLabels,
+  componentTextRows, meetsDesktopTextFloor, roundedRoutePaths, frameEnclosures, readerMinimumTextPx,
+  createArchitectureComposition,
+} from './architecture-composition.mjs';
+import { layout, forRouting, rectContains, createBoundaryLayout } from './architecture-boundaries.mjs';
+import { createPlacementPasses } from './architecture-placement.mjs';
+import { createRouteRefinements } from './architecture-route-refinement.mjs';
+import { createArchitectureValidator } from './architecture-validation.mjs';
+
+export function compileArchitecture(arch, { discoverFixes = true } = {}) {
+  const grid = gridLayout(arch);
+
+  const LEGEND_CATALOG = [
+    'frontend',
+    'backend',
+    'database',
+    'cloud',
+    'security',
+    'messagebus',
+    'external',
+  ].map((kind) => ({ kind, label: i18nText(arch.meta.locale, `legend.architecture.${kind}`) }));
+
+  function automaticComponentSize(c) {
+    const hasDrilldown = resolveNodeDrilldowns(c).length > 0;
+    const titleFont = scalableComponentText.test(c.label) ? 12 : 11;
+    const sublabelFont = scalableComponentText.test(c.sublabel ?? '')
+      ? componentTextFit.sublabelScalable : componentTextFit.sublabelPreferred;
+    const titleInset = Math.max(componentTextFit.titleCornerClearance,
+      layout.defaultW - brandLabelFitWidth(c, layout.defaultW));
+    const width = Math.ceil(Math.max(
+      layout.defaultW,
+      minimumNodeTextWidth(c.label, titleFont) + titleInset + nodeTextFit.horizontalPadding,
+      minimumNodeTextWidth(c.sublabel, sublabelFont) + nodeTextFit.horizontalPadding,
+      minimumNodeTextWidth(c.tag, componentTextFit.tagPreferred)
+        + (hasDrilldown ? 2 * componentTextFit.drilldownInset : nodeTextFit.horizontalPadding),
+    ));
+    // Leave space for neighboring cards and routes. Text that cannot fit at the
+    // legible minimum within this width still gets the usual overflow diagnostics.
+    const maxAutomaticComponentWidth = 256;
+    return [Math.min(width, maxAutomaticComponentWidth), c.sublabel && (c.tag || hasDrilldown) ? 72 : layout.defaultH];
+  }
+
+  const auto = arch.layout?.mode === 'auto';
+  const qualityProfile = process.env.ARCHIFY_QUALITY_PROFILE || arch.meta?.quality_profile;
+  const whollyInferred = auto && !arch.meta?.viewBox && arch.components.every(component => !component.pos);
+  const automaticLabelOwnershipMargin = 4;
+  const requiresNestedBoundaryMembership = arch.meta?.engineering_profile === 'deployment-ownership';
+  const fitInferredBoundaryNesting = auto && requiresNestedBoundaryMembership && !arch.meta?.viewBox
+    && arch.components.every(c => !c.pos);
+  const sizedComponents = asArray(arch.components).map(c => [
+    c, c.size ?? (auto ? automaticComponentSize(c) : [layout.defaultW, layout.defaultH]),
+  ]);
+  const placementInput = auto ? { ...arch, components: sizedComponents.map(([c, size]) => ({ ...c, size })) } : null;
+  const automaticPositions = placementInput ? automaticComponentPositions(placementInput) : null;
+
+  // ---- Measure components from resolved coordinates ----------------------------
+  function measureComponent(c, [w, h], positions = automaticPositions) {
+    const [x, y] = positions ? positions.get(c.id) : resolveComponentPos(c, grid);
+    return { ...c, x, y, width: w, height: h, cx: x + w / 2, cy: y + h / 2 };
+  }
+
+  const components = new Map(sizedComponents.map(([c, size]) => [c.id, measureComponent(c, size)]));
+  const enforcesBoundaryTitleComposition = Boolean(arch.meta?.quality_profile);
+
+  // Change-marked reviews also keep routes off boundary titles (and their change
+  // badge) even without a quality profile; unmarked diagrams keep legacy titles.
+  const changeMarkedDiagram = [...asArray(arch.components), ...asArray(arch.connections), ...asArray(arch.boundaries)]
+    .some(isChangeMarked);
+  const componentSteps = new Map();
+  for (const [index, conn] of asArray(arch.connections).entries()) {
+    if (!componentSteps.has(conn.from)) componentSteps.set(conn.from, index);
+    if (!componentSteps.has(conn.to)) componentSteps.set(conn.to, index + 1);
+  }
+  for (const [index, c] of asArray(arch.components).entries()) {
+    if (!componentSteps.has(c.id)) componentSteps.set(c.id, index);
+  }
+
+  const changeReview = changeReviewFor({
+    nodes: asArray(arch.components),
+    edges: asArray(arch.connections),
+    frames: asArray(arch.boundaries),
+  });
+
+  const architectureLegendEntries = [
+    ...reviewLegendEntries(changeReview, resolveLegend(
+      arch.meta?.legend,
+      LEGEND_CATALOG,
+      new Set([...components.values()].map((component) => component.type)),
+    ), arch.meta?.legend, LEGEND_CATALOG.map((entry) => entry.kind)),
+    ...changeLegendEntries(changeReview, arch.meta?.legend, arch.meta.locale),
+  ];
+
+  const boundaryLayout = createBoundaryLayout({
+    enforcesBoundaryTitleComposition, fitInferredBoundaryNesting, architectureLegendEntries, arch,
+    whollyInferred, changeMarkedDiagram,
+  });
+  const { boundsFor } = boundaryLayout;
+
+  const state = { components, rawBoundaries: boundsFor(components) };
+  const routingFrames = forRouting(state.rawBoundaries);
+  const connections = asArray(arch.connections);
+
+  const sceneTools = createArchitectureComposition({
+    changeReview, qualityProfile, connections, arch, whollyInferred, auto,
+    automaticLabelOwnershipMargin, architectureLegendEntries, boundaryLayout,
+  });
+  const {
+    resolveConnectionComposition, finishAutomaticLabels, legendFits, routeArrowheads,
+    drawnLabelProblems, architectureLegendLayout,
+  } = sceneTools;
+  const inferredStructure = whollyInferred && connections.every(conn => hasAutomaticRouteGeometry(conn)
+    && ['fromSide', 'toSide'].every(key => !conn[key] || conn[key] === 'auto')
+    && !hasAuthoredLabelPlacement(conn));
+  const inferredBoxes = inferredStructure ? new Map(components) : null;
+  const columnGroups = inferredBoxes && !state.rawBoundaries.length ? directedColumns(inferredBoxes, connections) : [];
+  const sharedSinks = columnGroups.flatMap(group => group.sharedSinks);
+  function preservesDirectedColumns(boxes) {
+    return sharedSinks.every(({ id, parents }) => [...parents].some(parent => boxes.get(parent).cx <= boxes.get(id).cx));
+  }
+  const makeRouter = (boxes, boundaries = state.rawBoundaries, routingOptions = {}) => {
+    let acceptedProblems;
+    return createArchitectureRouter(boxes, connections, {
+      automaticPlacement: Boolean(automaticPositions),
+      ...routingOptions,
+      fixedCanvas: Boolean(arch.meta?.viewBox),
+      frames: forRouting(boundaries),
+      acceptSimplification: (before, after) => {
+        acceptedProblems ??= labelProblems(resolveConnectionComposition(boxes, before, boundaries));
+        const candidateProblems = labelProblems(resolveConnectionComposition(boxes, after, boundaries));
+        if (!preservesLabels(acceptedProblems, candidateProblems)) return false;
+        acceptedProblems = candidateProblems;
+        return true;
+      },
+    });
+  };
+  const routable = new Map([...components].filter(([, box]) => isFinitePoint(box.x, box.y, box.width, box.height)));
+  state.router = makeRouter(routable);
+
+  // The ordinary placement passes share this allowance. Larger scenes
+  // already spend more on each routing call.
+  const largeScene = components.size >= 24 || connections.length >= 28;
+  const largeSceneRouteBudget = 4;
+  const ordinaryRouteBudget = 12;
+  const placementRouteLimit = largeScene ? largeSceneRouteBudget : ordinaryRouteBudget;
+  state.remainingPlacementRoutes = placementRouteLimit;
+  state.routedFrameLaneCandidates = 0;
+  state.routedStructuredCandidates = 0;
+  state.routedAuthoredSideCandidates = 0;
+  state.routedPinnedLabelCandidates = 0;
+  function routePlacement(boxes, bounds, options) {
+    if (!state.remainingPlacementRoutes) return null;
+    state.remainingPlacementRoutes -= 1;
+    return makeRouter(boxes, bounds, options);
+  }
+  if (automaticPositions && !arch.meta?.viewBox) {
+    const leaf = placeCrossedLeaf(routable, connections, routingFrames, state.router, routePlacement);
+    const sinks = placeCrossedSinks(routable, connections, routingFrames, state.router, routePlacement,
+      (boxes, before, after) => preservesDirectedColumns(boxes) && preservesLabels(
+        labelProblems(resolveConnectionComposition(routable, before)),
+        labelProblems(resolveConnectionComposition(boxes, after)),
+      ));
+    const placement = leaf || sinks;
+    if (placement) {
+      for (const box of leaf ? [leaf.box] : sinks.boxes) components.set(box.id, box);
+      state.router = placement.router;
+    } else if (routingFrames.length === 2) {
+      const right = Math.max(...routingFrames.map(frame => frame.x + frame.width),
+        ...[...routable.values()].map(box => box.x + box.width));
+      for (const moved of facingFramePlacements(routable, connections, routingFrames, right)) {
+        const bounds = boundsFor(moved);
+        if (bounds.some(frame => [...moved.values()].some(box => !frame.wraps.includes(box.id) && rectsOverlap(frame, box)))) continue;
+        const candidate = routePlacement(moved, bounds);
+        if (!candidate) break;
+        const previous = resolveConnectionComposition(routable, state.router.pathFor);
+        const next = resolveConnectionComposition(moved, candidate.pathFor, bounds);
+        const before = routeBudgetMetrics({ routedRelations: previous.routes });
+        const after = routeBudgetMetrics({ routedRelations: next.routes });
+        if (candidate.crossingPairs().length < state.router.crossingPairs().length
+            && after.routesOverSuggestedBends <= before.routesOverSuggestedBends
+            && after.routesOverSuggestedStretch <= before.routesOverSuggestedStretch
+            && next.viewBox.every((extent, axis) => extent <= previous.viewBox[axis])
+            && candidate.planIsClear(previous.viewBox, { checkProvisionalLabels: false })
+            && preservesLabels(labelProblems(previous), labelProblems(next))) {
+          for (const [id, box] of moved) components.set(id, box);
+          state.rawBoundaries = bounds;
+          state.router = candidate;
+          break;
+        }
+      }
+    }
+  }
+  const routedEndpointIds = new Set(routable.keys());
+  const canRoute = conn => routedEndpointIds.has(conn.from) && routedEndpointIds.has(conn.to);
+  const pathFor = conn => canRoute(conn) ? state.router.pathFor(conn) : { points: [] };
+
+  function validatesCandidateScene(scene, candidate, allowDiagnostic = () => false) {
+    return sceneValidationDiagnostics(scene, candidate).every(allowDiagnostic);
+  }
+
+  function sceneValidationDiagnostics(scene, candidate) {
+    try {
+      withIsolatedDiagnosticRecording(() => validateArchitecture(scene, candidate, { offerOverlapRepairs: false }));
+      return [];
+    } catch (error) {
+      if (!error.archifyDiagnostics?.length) throw error;
+      return error.archifyDiagnostics;
+    }
+  }
+
+  const measurements = { grid, sizedComponents, automaticPositions, placementInput, measureComponent };
+
+  const routing = { canRoute, pathFor, makeRouter, routePlacement, routedEndpointIds };
+  const placement = createPlacementPasses({
+    auto, arch, connections, largeScene, preservesDirectedColumns, validatesCandidateScene,
+    sceneValidationDiagnostics, automaticLabelOwnershipMargin, qualityProfile, whollyInferred,
+    inferredStructure, columnGroups, inferredBoxes, state, sceneTools, boundaryLayout, measurements,
+    routing,
+  });
+  const {
+    chooseAutomaticPlacement, repairFixedCanvasLabels, fixedCanvasComposition, compactLateralSubtrees,
+    compactJunctions, reserveFacingLabelSpace, improveFrameLanes, alignNearlyFacingCards,
+    simplifyFinishedComposition, reflowSmallDiagrams, balanceFanOutPlacement, reduceDenseCrossings,
+    refineStructuredPlacement, harmonizeColumnWidths,
+  } = placement;
+
+  const validateScene = createArchitectureValidator({
+    discoverFixes, arch, auto, connections, architectureLegendEntries, sceneValidationDiagnostics,
+    enforcesBoundaryTitleComposition, requiresNestedBoundaryMembership, compileArchitecture,
+    sceneTools, boundaryLayout, placement, measurements, routing,
+  });
+
+  function validateArchitecture(originalScene = composition, candidate = state.router, options) {
+    return validateScene(originalScene, candidate, options);
+  }
+
+  state.automaticComposition = chooseAutomaticPlacement();
+
+  const placedComposition = state.automaticComposition ? finishAutomaticLabels(state.automaticComposition)
+    : repairFixedCanvasLabels(fixedCanvasComposition(resolveConnectionComposition(components, pathFor, state.rawBoundaries)));
+
+  const compactedComposition = compactLateralSubtrees(compactJunctions(reserveFacingLabelSpace(improveFrameLanes(
+    alignNearlyFacingCards(simplifyFinishedComposition(placedComposition)),
+  ))));
+  const structuredReflow = reflowSmallDiagrams(compactedComposition);
+  const directReflow = reflowSmallDiagrams(structuredReflow, { direct: true });
+
+  // Keep a coordinated column or fold intact. A direct shortcut only protects
+  // the links it straightened and the number of remaining blocked links.
+  const settledComposition = structuredReflow === compactedComposition
+    ? balanceFanOutPlacement(directReflow,
+      reduceDenseCrossings(directReflow, directReflow !== structuredReflow ? structuredReflow : undefined))
+    : { next: directReflow, candidate: state.router };
+
+  const refinements = createRouteRefinements({
+    whollyInferred, connections, auto, sceneValidationDiagnostics, validatesCandidateScene, state,
+    placement, sceneTools, boundaryLayout, measurements, routing,
+  });
+  const {
+    freeLoopSpine, refineAuthoredSidePlacement, reducePinnedLabelCrossings, refineAuthoredFaceOrder,
+    retryCompactFanOut, clearPinnedLabelRoutes,
+  } = refinements;
+
+  const structuredPlacement = freeLoopSpine(refineStructuredPlacement(harmonizeColumnWidths(settledComposition)));
+  const authoredSides = refineAuthoredSidePlacement(structuredPlacement.next, structuredPlacement.candidate);
+  const { next: placedRoutes, candidate: compositionRouter } = reducePinnedLabelCrossings(authoredSides.next, authoredSides.candidate);
+
+  // Preserve the routing contract of manually placed diagrams.
+  // Run incident repairs after placement so they cannot change how boxes are ranked.
+  const finishedRoutes = auto
+    ? simplifyFinishedComposition(placedRoutes, compositionRouter, { tryIncidentRepairs: true })
+    : placedRoutes;
+  const finished = { next: finishedRoutes, candidate: compositionRouter };
+
+  const refinedFaces = refineAuthoredFaceOrder(finished);
+  const refinedRoutes = auto ? retryCompactFanOut(refinedFaces) : refinedFaces;
+  const { next: composition, candidate: finishedRouter } = clearPinnedLabelRoutes(refinedRoutes);
+  state.router = finishedRouter;
+  for (const [id, box] of composition.boxes) components.set(id, box);
+  const {
+    titles: { boundaries }, labels: connectionLabels, viewBox,
+  } = composition;
+  const labelBoxes = new Map(connectionLabels.map(rect => [rect.relation, rect]));
+
+  function componentCapacitySize(index, heightOverflow) {
+    const authored = arch.components[index];
+    const component = composition.boxes.get(authored.id);
+    const [width, height] = authored.size;
+    const nextWidth = Math.ceil(Math.max(
+      width,
+      textUnits(component.label) * 6.6 - 8,
+      minimumNodeTextWidth(component.label, 8) + (width - brandLabelFitWidth(component, width)) + nodeTextFit.horizontalPadding,
+      minimumNodeTextWidth(component.sublabel, componentTextFit.sublabelMinimum) + nodeTextFit.horizontalPadding,
+      minimumNodeTextWidth(component.tag, componentTextFit.tagMinimum) + nodeTextFit.horizontalPadding,
+    ));
+    if (!heightOverflow) return [nextWidth, height];
+    const drilldowns = resolveNodeDrilldowns(component);
+    // Use the fitted row layout at the proposed width. The ordinary baselines
+    // fit vertically at 60px, including when all three text rows are present.
+    for (let nextHeight = Math.ceil(height); nextHeight <= Math.max(60, Math.ceil(height)); nextHeight++) {
+      if (componentTextRows({ ...component, width: nextWidth, height: nextHeight }, drilldowns).fits) {
+        return [nextWidth, nextHeight];
+      }
+    }
+    return null;
+  }
+
+  function hasValidFixedLegendLayout() {
+    if (!legendFits(composition, pathFor)
+        || (qualityProfile === 'showcase' && !meetsDesktopTextFloor(composition, null))) return false;
+    validateArchitecture(composition, state.router, { offerOverlapRepairs: false });
+    return true;
+  }
+
+  function labelRepairDiagnostics(index, legendMustFit) {
+    const relation = connections[index];
+    const label = labelBoxes.get(relation);
+    const canvas = { x: 0, y: 0, width: viewBox[0], height: viewBox[1] };
+    if (!label || !rectContains(canvas, label)) return null;
+    const ownPoints = pathFor(relation).points;
+    if (ownPoints.length < 2 || !ownPoints.every(([x, y]) => isFinitePoint(x, y))) return null;
+    const ownFinalPath = prepareCrossingPath(roundedPathSegments(ownPoints, 8));
+    const ownDistance = drawnPathRectClearance(ownFinalPath, label, 20);
+    if (!(ownDistance >= Math.max(2, routeStrokeWidth(relation) / 2) && ownDistance <= 20)) return null;
+    if (!connections.every((other, i) => i === index || !canRoute(other)
+        || routeLabelDistance(pathFor(other).points, label, Math.max(4, ownDistance)) > ownDistance)) return null;
+    if (routeArrowheads(composition.routes, true).some(({ marker }) => maskCoversArrowhead(label, marker))) return null;
+    // Check the final route clearance in text mode too, where validation
+    // messages from shared rules do not carry structured subjects.
+    if (collectLabelRouteClearance({ labels: [label], routedRelations: composition.routes, threshold: 4 }).length) return null;
+    if (legendMustFit && !legendFits(composition, pathFor)) return null;
+
+    const problems = sceneValidationDiagnostics(composition, state.router);
+    const labelDiagnosticCodes = [
+      'architecture/connection-label-overlap',
+      'composition/label-route-clearance',
+      'composition/label-gap',
+      'composition/label-canvas-containment',
+    ];
+    if (problems.some(({ code, subject }) => subject.collection === 'connections' && subject.index === index
+        && labelDiagnosticCodes.includes(code))) return null;
+    return problems;
+  }
+
+  function verifyLabelAnchorRelease(original) {
+    validateArchitecture(composition, state.router, { offerOverlapRepairs: false });
+    // Existing labels may sit on their own straight shaft. Check that case against the original below.
+    if (drawnLabelProblems(composition, { checkDrawnOwnership: true, allowOwnShaftMask: true }).size) return false;
+    const labels = new Map(composition.labels.map(label => [label.relationIndex, label]));
+    const previousPaths = roundedRoutePaths(original.routes);
+    const nextPaths = roundedRoutePaths(composition.routes);
+    return legendFits(composition, pathFor) && !frameEnclosures(components, boundaries).length
+      && original.labels.every(label => {
+        const next = labels.get(label.relationIndex);
+        if (!next) return false;
+        const distance = drawnPathRectClearance(nextPaths.get(label.relationIndex), next);
+        const oldDistance = drawnPathRectClearance(previousPaths.get(label.relationIndex), label);
+        const halfStroke = paintedRouteStrokeWidth(label.relation, routeStrokeWidth(label.relation)) / 2;
+        if (distance < Math.min(halfStroke, oldDistance)) return false;
+        if (label.relation.labelAt === undefined) return true;
+        if (next.relation !== label.relation) return distance <= 20;
+        return next.lx === label.lx && next.ly === label.ly && (oldDistance > 20 || distance <= 20);
+      });
+  }
+
+  function frameRepairSceneFits(original) {
+    if (!legendFits(composition, pathFor) || !meetsDesktopTextFloor(composition, arch.meta?.viewBox ? null : readerMinimumTextPx)) {
+      return false;
+    }
+    const previousPaths = roundedRoutePaths(original.routes);
+    const paths = roundedRoutePaths(composition.routes);
+    const labels = new Map(composition.labels.map(label => [label.relationIndex, label]));
+    return original.labels.every(before => {
+      const label = labels.get(before.relationIndex);
+      if (!label) return false;
+      const pinned = hasAuthoredLabelPlacement(label.relation);
+      const wasPinned = hasAuthoredLabelPlacement(before.relation);
+      const fixedAnchor = label.relation.labelAt !== undefined && before.relation.labelAt !== undefined;
+      if (fixedAnchor && (label.lx !== before.lx || label.ly !== before.ly)) return false;
+      if (!pinned && !wasPinned) return true;
+      const clearance = drawnPathRectClearance(paths.get(label.relationIndex), label);
+      const halfStroke = paintedRouteStrokeWidth(label.relation, routeStrokeWidth(label.relation)) / 2;
+      if (!wasPinned || !pinned) return clearance >= halfStroke && clearance <= 20;
+      const oldDistance = drawnPathRectClearance(previousPaths.get(before.relationIndex), before);
+      if (clearance < Math.min(halfStroke, oldDistance)) return false;
+      return clearance <= (oldDistance <= 20 ? 20 : oldDistance + 0.5);
+    });
+  }
+
+  const { buildLayoutReport, renderSvg, renderLegend } = createArchitectureOutput({
+    arch, auto, composition, components, connections, labelBoxes, pathFor,
+    changeReview, componentSteps, architectureLegendEntries, grid, automaticPositions,
+    countRoutedPlacementCandidates: () => placementRouteLimit - state.remainingPlacementRoutes + state.routedFrameLaneCandidates
+      + state.routedStructuredCandidates + state.routedAuthoredSideCandidates + state.routedPinnedLabelCandidates,
+    discoverFixes,
+    compileArchitecture, architectureLegendLayout,
+  });
+
+  return {
+    validateArchitecture, labelRepairDiagnostics, hasValidFixedLegendLayout, buildLayoutReport, renderSvg, renderLegend,
+    componentCapacitySize,
+    endpointRoute(index) {
+      const connection = connections[index];
+      return {
+        points: pathFor(connection).points,
+        fromSide: state.router.connectionEndpointSide(connection, 'source'),
+        toSide: state.router.connectionEndpointSide(connection, 'target'),
+      };
+    },
+    hasVisibleLegend: () => architectureLegendEntries.length > 0 && legendFits(composition, pathFor),
+    referenceLabelGeometry: () => ({
+      paths: roundedRoutePaths(composition.routes),
+      labels: new Map(connectionLabels.map(label => [label.relationIndex, label])),
+      arrowheadMasks: new Set(labelArrowheadMaskPairs(connectionLabels, routeArrowheads(composition.routes, true))),
+      halfStroke(index) {
+        const connection = connections[index];
+        return paintedRouteStrokeWidth(connection, routeStrokeWidth(connection)) / 2;
+      },
+      coversOwnBend(index, rect, halfStroke) {
+        const route = composition.routes.find(entry => entry.relationIndex === index);
+        if (!route) return false;
+        const points = normalizeRoutePoints(route.points);
+        const corners = prepareCrossingPath(roundedPathSegments(points, 8).filter(segment => segment.control));
+        if (corners.segments.length && drawnPathRectClearance(corners, rect, halfStroke) < halfStroke) return true;
+        return points.slice(1, -1).some(([x, y], turnIndex) => {
+          const prev = points[turnIndex];
+          const next = points[turnIndex + 2];
+          return Math.min(Math.hypot(x - prev[0], y - prev[1]), Math.hypot(next[0] - x, next[1] - y)) < 2
+            && Math.hypot(Math.max(rect.x - x, 0, x - rect.x - rect.width),
+              Math.max(rect.y - y, 0, y - rect.y - rect.height)) < halfStroke;
+        });
+      },
+    }),
+    composition, verifyLabelAnchorRelease, frameRepairSceneFits,
+    repairDiagnostics: () => sceneValidationDiagnostics(composition, state.router),
+    enclosures: () => frameEnclosures(composition.boxes, composition.titles.boundaries),
+    predictedEnclosures: boxes => frameEnclosures(boxes, boundsFor(boxes)).length,
+    finishedLabels: () => finishAutomaticLabels(composition, true, {
+      sideOnly: true, canMove: label => !hasAuthoredLabelPlacement(label.relation),
+    }).labels,
+  };
+}

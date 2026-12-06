@@ -1,7 +1,7 @@
 import path from 'node:path';
 
 // Both runners accept exact files, never infer coverage from changed sources.
-export function testRunnerOptions(argv, { repoRoot, testFiles, allowRequireFiles = false, defaultConcurrency = 2, allowShards = false, shardFirst }) {
+export function testRunnerOptions(argv, { repoRoot, testFiles, allowRequireFiles = false, defaultConcurrency = 2, allowShards = false, shardFirst, snakeShards = false }) {
   let concurrency = defaultConcurrency;
   let explicitConcurrency = false;
   let list = false;
@@ -66,12 +66,23 @@ export function testRunnerOptions(argv, { repoRoot, testFiles, allowRequireFiles
   if (namePattern !== undefined && !supportsNamePattern) {
     throw new Error('--test-name-pattern requires Node 18.11 or newer');
   }
-  // Start expensive suites on separate workers before filling the modulo shards.
+  // Preserve declared priority order; Sets retain their historical inventory order.
+  const priorityFiles = new Set([...(shardFirst ?? [])]
+    .map(file => knownFiles.get(path.resolve(repoRoot, file)))
+    .filter(file => file !== undefined));
+  const prioritized = shardFirst instanceof Set
+    ? testFiles.filter(file => priorityFiles.has(file))
+    : [...priorityFiles];
   const inventory = shard && shardFirst
-    ? [...testFiles.filter(file => shardFirst.has(file)), ...testFiles.filter(file => !shardFirst.has(file))]
+    ? [...prioritized, ...testFiles.filter(file => !priorityFiles.has(file))]
     : testFiles;
   const files = shard
-    ? inventory.filter((_, index) => index % shard.count === shard.index - 1)
+    ? inventory.filter((_, index) => {
+      const row = Math.floor(index / shard.count);
+      const column = index % shard.count;
+      const shardColumn = snakeShards && row % 2 ? shard.count - 1 - column : column;
+      return shardColumn === shard.index - 1;
+    })
     : selected.length ? selected : testFiles;
   const args = ['--test'];
   if (supportsConcurrency) args.push(`--test-concurrency=${concurrency}`);

@@ -20,7 +20,7 @@ const skillRoot = path.resolve(here, '..', 'archify');
 const checkerPath = path.join(skillRoot, 'scripts', 'check-update.mjs');
 const contractPath = path.join(skillRoot, 'scripts', 'update-contract.mjs');
 const expectedRepository = 'https://github.com/tt-a1i/archify';
-const expectedManifestUrl = 'https://tt-a1i.github.io/archify/skill-updates/archify/stable.json';
+const expectedManifestUrl = 'https://archify.si/skill-updates/archify/stable.json';
 const baseTime = Date.parse('2026-08-28T08:00:00Z');
 const childCheckTimeoutMs = 2_000;
 const parentCheckTimeoutMs = 5_000;
@@ -466,7 +466,7 @@ function assertUnsafeCacheStateIsIgnored(testFixture) {
   });
 }
 
-test('production manifest URL is a fixed trusted GitHub Pages resource', () => {
+test('production manifest URL is a fixed trusted official-domain resource', () => {
   assert.equal(DEFAULT_MANIFEST_URL, expectedManifestUrl);
   const local = JSON.parse(fs.readFileSync(path.join(skillRoot, 'skill-release.json'), 'utf8'));
   assert.equal(local.updateManifestUrl, expectedManifestUrl);
@@ -589,8 +589,10 @@ test('opaque response validators are neither persisted nor replayed after the ch
   const testFixture = fixture();
   t.after(() => fs.rmSync(testFixture.root, { recursive: true, force: true }));
   let requests = 0;
-  const fetchImpl = async (_url, init) => {
+  const fetchImpl = async (url, init) => {
     requests += 1;
+    assert.equal(url, expectedManifestUrl);
+    assert.equal(init.redirect, 'error');
     assert.equal(init.headers['if-none-match'], undefined);
     return response(remoteRelease(), { etag: `"per-client-${requests}"` });
   };

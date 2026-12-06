@@ -4,10 +4,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { classifyPaths, comparisonPlan } from '../scripts/ci-scope.mjs';
 import { selectAffectedTests } from '../scripts/run-affected-tests.mjs';
+import { testRunnerOptions } from '../scripts/test-runner-options.mjs';
 
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const workflow = parse(fs.readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8'));
 
 test('owned changes add their real gates without requiring every unrelated lane', () => {
@@ -19,7 +22,9 @@ test('owned changes add their real gates without requiring every unrelated lane'
   assert.ok(render.generated && render.browser && render.package);
   assert.equal(render.windows, false);
   assert.equal(classifyPaths(['archify/renderers/workflow/render-workflow.mjs', 'archify.zip']).scope, 'core');
-  assert.equal(classifyPaths(['archify.zip']).scope, 'full');
+  const fullPaths = [];
+  assert.equal(classifyPaths(['README.md', 'archify.zip'], file => fullPaths.push(file)).scope, 'full');
+  assert.deepEqual(fullPaths, ['archify.zip']);
   const newBrowser = classifyPaths(['test/new-browser.test.mjs']);
   assert.equal(newBrowser.browser, true);
   assert.ok(newBrowser.changedTests.includes('test/browser-gate.test.mjs'));
@@ -33,6 +38,25 @@ test('owned changes add their real gates without requiring every unrelated lane'
   assert.equal(website.browser, false);
   assert.equal(website.package, false);
   assert.ok(classifyPaths(['docs/skill-updates/archify/stable.json']).manifest);
+});
+
+test('shared renderer semantics keep renderer ownership and all shared gates', () => {
+  const consumers = {
+    'svg-semantics': ['settled-flow', 'drilldown-navigation', 'svg-bake', 'animation'],
+    'diagram-semantics': ['explainer-validation', 'passport-explanation', 'relationship-permalink', 'reference-bundle-repairs'],
+  };
+  for (const [name, suites] of Object.entries(consumers)) {
+    const plan = classifyPaths([`archify/renderers/shared/${name}.mjs`]);
+    assert.equal(plan.scope, 'core', name);
+    assert.ok(plan.owners.includes('renderer'), name);
+    assert.deepEqual(plan.changedTests, [], name);
+    assert.ok(plan.generated && plan.browser && plan.package && plan.compatibility, name);
+    assert.equal(plan.windows, false, name);
+    assert.equal(plan.webm, name === 'svg-semantics', name);
+    assert.equal(plan.webmProfile, 'full', name);
+    const expected = suites.map(suite => `test/${suite}.test.mjs`).sort();
+    assert.deepEqual(selectAffectedTests(plan.owners, plan.changedTests, [...expected, 'test/readme-showcase.test.mjs']), expected);
+  }
 });
 
 test('site content and GEO notes keep the published install brief in sync without selecting media', () => {
@@ -61,7 +85,8 @@ test('Atlas-only changes keep CLI, overlay, browser and package checks without u
     'test/export-browser.test.mjs',
   ]), ['test/browser-gate.test.mjs', 'test/code-analysis-browser.test.mjs', 'test/code-analysis.test.mjs']);
   assert.equal(workflow.jobs.scope.outputs.browserProfile, '${{ steps.classify.outputs.browserProfile }}');
-  assert.equal(classifyPaths([...paths, 'viewer/viewer.css']).browserProfile, 'full');
+  assert.equal(classifyPaths([...paths, 'viewer/css/01-theme.css']).browserProfile, 'full');
+  assert.equal(classifyPaths([...paths, 'viewer/fonts.css']).browserProfile, 'full');
   assert.equal(classifyPaths([...paths, 'test/export-browser.test.mjs']).browserProfile, 'full');
   for (const extra of ['archify/modules/code-analysis/extract/ts/index.mjs',
     'archify/modules/code-analysis/overlay/inject.mjs', 'archify/modules/code-analysis/overlay/client/atlas3d.js']) {
@@ -93,7 +118,7 @@ test('independent browser test edits run the exact suites once with their owned 
     assert.deepEqual(selectAffectedTests(plan.owners, plan.changedTests, available), [browserGate]);
   }
 
-  for (const extra of ['archify/renderers/erd/grid.mjs', 'viewer/viewer.css', 'test/new-browser.test.mjs',
+  for (const extra of ['archify/renderers/erd/grid.mjs', 'viewer/css/01-theme.css', 'viewer/fonts.css', 'test/new-browser.test.mjs',
     'test/helpers/browser.mjs', 'test/fixtures/viewer.html', 'CONTRIBUTING.md']) {
     const plan = classifyPaths([i18n, extra]);
     assert.equal(plan.browserProfile, 'full', extra);
@@ -117,7 +142,13 @@ test('Viewer interaction changes keep artifact coverage and use Chrome for Story
   const treeOnly = classifyPaths(['viewer/tree-branches.js', template, storyGolden, 'archify.zip']);
   assert.ok(treeOnly.generated && treeOnly.browser && treeOnly.package);
   assert.equal(treeOnly.webm, false);
-  for (const extra of ['viewer/viewer.css', 'viewer/export.js', 'viewer/motion-governor.js',
+  for (const css of ['viewer/css/01-theme.css', 'viewer/fonts.css']) {
+    const plan = classifyPaths([css]);
+    assert.deepEqual(plan.owners, ['viewer'], css);
+    assert.ok(plan.generated && plan.browser && plan.webm && plan.package, css);
+    assert.equal(plan.webmProfile, 'full', css);
+  }
+  for (const extra of ['viewer/css/01-theme.css', 'viewer/fonts.css', 'viewer/export.js', 'viewer/motion-governor.js',
     'archify/renderers/workflow/render-workflow.mjs', 'archify/examples/agent-tool-call.workflow.json',
     'archify/story/story-export.js', 'test/story-browser.test.mjs', 'test/fixtures/unknown.json',
     'archify/assets/generated-unknown.js']) {
@@ -185,8 +216,10 @@ test('isolated Explainer rendering changes run its Node and Chrome cases and ret
   assert.deepEqual(selectAffectedTests(plan.owners, plan.changedTests, available),
     ['test/explainer-cli.test.mjs', 'test/explainer-input-publication.test.mjs', 'test/explainer-renderer.test.mjs']);
   assert.equal(classifyPaths([...files, 'docs/cases/explainer/first-rental.html']).website, true);
-  const sources = classifyPaths([...files, 'archify/explainer/sources.mjs']);
+  const fullPaths = [];
+  const sources = classifyPaths([...files, 'archify/explainer/sources.mjs'], file => fullPaths.push(file));
   assert.equal(sources.scope, 'full');
+  assert.ok(fullPaths.includes('archify/explainer/reader.js'));
   assert.ok(sources.windows && !sources.webm);
   for (const extra of ['archify/bin/archify.mjs',
     'archify/renderers/shared/generated-validators.mjs', 'archify/assets/template.html',
@@ -209,8 +242,10 @@ test('DeepSeek Harness documentation runs the integration docs contract without 
   }
   assert.equal(classifyPaths([...files, 'integrations/deepseek-harness/package.json']).scope, 'full');
   assert.equal(classifyPaths([...files, 'archify.zip']).scope, 'full');
-  const mixed = classifyPaths([...files, 'viewer/viewer.css']);
-  assert.ok(mixed.owners.includes('dsh-docs') && mixed.generated && mixed.browser && mixed.webm && mixed.package);
+  for (const viewerSource of ['viewer/css/01-theme.css', 'viewer/fonts.css']) {
+    const mixed = classifyPaths([...files, viewerSource]);
+    assert.ok(mixed.owners.includes('dsh-docs') && mixed.generated && mixed.browser && mixed.webm && mixed.package);
+  }
 });
 
 test('five README languages and changelog use documentation checks and preserve mixed product gates', () => {
@@ -385,11 +420,13 @@ test('the grid shared by ERD and Class retains both modes and their compatibilit
 test('the router shared by Architecture, ERD and Class retains all three callers', () => {
   const available = ['test/architecture-first-draft.test.mjs', 'test/erd-rendering.test.mjs',
     'test/class-rendering.test.mjs', 'test/tree-rendering.test.mjs'];
-  const plan = classifyPaths(['archify/renderers/architecture/routing.mjs']);
-  assert.equal(plan.scope, 'core');
-  assert.ok(plan.generated && plan.browser && plan.package);
-  assert.ok(['architecture', 'erd', 'class'].every(owner => plan.owners.includes(owner)));
-  assert.deepEqual(selectAffectedTests(plan.owners, [], available), available.slice(0, 3).sort());
+  for (const file of ['routing.mjs', 'routing-geometry.mjs', 'routing-readability.mjs', 'routing-finished.mjs']) {
+    const plan = classifyPaths([`archify/renderers/architecture/${file}`]);
+    assert.equal(plan.scope, 'core');
+    assert.ok(plan.generated && plan.browser && plan.package);
+    assert.ok(['architecture', 'erd', 'class'].every(owner => plan.owners.includes(owner)));
+    assert.deepEqual(selectAffectedTests(plan.owners, [], available), available.slice(0, 3).sort());
+  }
 });
 
 test('renderer changes retain cross-mode public regressions even without changing those tests', () => {
@@ -431,6 +468,26 @@ test('unknown and delivery/build/fixture changes conservatively require every ga
     const plan = classifyPaths(paths);
     assert.equal(plan.scope, 'full', `${paths}`);
     for (const gate of ['generated', 'browser', 'webm', 'package', 'windows', 'manifest', 'website']) assert.equal(plan[gate], true, `${paths}: ${gate}`);
+  }
+});
+
+test('package archive resolver changes select their consumers without unrelated gates', () => {
+  const available = ['test/package-archive.test.mjs', 'test/skill-installation.test.mjs',
+    'test/cursor-onboarding.test.mjs', 'test/workflow-compiler.test.mjs'];
+  const plan = classifyPaths(['scripts/package-archive.mjs']);
+  assert.equal(plan.scope, 'core');
+  assert.deepEqual(selectAffectedTests(plan.owners, plan.changedTests, available), available.slice(0, 3).sort());
+  assert.equal(plan.windows, true);
+  for (const gate of ['generated', 'browser', 'webm', 'package', 'website', 'manifest', 'compatibility']) assert.equal(plan[gate], false, gate);
+  const testOnly = classifyPaths(['test/package-archive.test.mjs']);
+  assert.deepEqual(selectAffectedTests(testOnly.owners, testOnly.changedTests, available), [available[0]]);
+  assert.equal(testOnly.windows, false);
+  assert.equal(testOnly.website, false);
+  const mixed = classifyPaths(['scripts/package-archive.mjs', 'archify/bin/archify.mjs']);
+  assert.equal(mixed.scope, 'full');
+  const dsh = parse(fs.readFileSync(new URL('../.github/workflows/dsh.yml', import.meta.url), 'utf8'));
+  for (const event of ['pull_request', 'push']) {
+    assert.ok(dsh.on[event].paths.includes('scripts/package-archive.mjs'), event);
   }
 });
 
@@ -507,6 +564,11 @@ test('required jobs fail when classification fails or returns an unknown scope',
           RUN_WINDOWS: 'true',
           RUN_MANIFEST: 'true',
           CI_COMPATIBILITY: scope === 'docs' ? 'false' : 'true',
+          RUN_PACKAGE: scope === 'full' ? 'true' : 'false',
+          ZIP_RESULT: 'success',
+          EXPECTED_ARCHIVE_SHA: 'a'.repeat(40),
+          ARCHIVE_SHA: scope === 'full' ? 'a'.repeat(40) : '',
+          ARCHIVE_SHA256: scope === 'full' ? 'b'.repeat(64) : '',
         },
       });
       assert.equal(run.status, status, `${name}: ${result}/${scope}`);
@@ -515,6 +577,54 @@ test('required jobs fail when classification fails or returns an unknown scope',
   const fetch = workflow.jobs.scope.steps.find(step => step.name === 'Fetch PR comparison base');
   assert.ok(fetch.run.includes('--depth=1') && fetch.run.includes('--no-tags'));
   assert.equal(fetch.if, "github.event_name == 'pull_request'");
+});
+
+test('package smoke requires a bound candidate only when packaging is selected', () => {
+  assert.deepEqual(workflow.jobs['package-smoke'].needs, ['scope', 'zip-freshness']);
+  const producerGuard = workflow.jobs['zip-freshness'].steps[0];
+  assert.equal(producerGuard.env.RUN_PACKAGE, '${{ needs.scope.outputs.package }}');
+  for (const [scope, flag] of [['core', ''], ['core', 'unexpected'], ['full', 'false'], ['docs', 'true']]) {
+    const result = spawnSync('bash', ['-e', '-c', producerGuard.run], {
+      env: { ...process.env, SCOPE_RESULT: 'success', CI_SCOPE: scope, RUN_PACKAGE: flag },
+    });
+    assert.equal(result.status, 1, `${scope}/${flag}`);
+  }
+  const guard = workflow.jobs['package-smoke'].steps.find(step => step.name === 'Require successful scope checks');
+  const sha = 'a'.repeat(40);
+  const digest = 'b'.repeat(64);
+  for (const [overrides, expected] of [
+    [{}, 0],
+    [{ RUN_PACKAGE: 'true', ARCHIVE_SHA: sha, ARCHIVE_SHA256: digest }, 0],
+    [{ ZIP_RESULT: 'failure' }, 1],
+    [{ ZIP_RESULT: 'skipped' }, 1],
+    [{ RUN_PACKAGE: 'true' }, 1],
+    [{ RUN_PACKAGE: 'true', ARCHIVE_SHA: 'c'.repeat(40), ARCHIVE_SHA256: digest }, 1],
+    [{ RUN_PACKAGE: 'true', ARCHIVE_SHA: sha, ARCHIVE_SHA256: digest.toUpperCase() }, 1],
+    [{ RUN_PACKAGE: 'true', ARCHIVE_SHA: sha, ARCHIVE_SHA256: 'short' }, 1],
+  ]) {
+    const run = spawnSync('bash', ['-e', '-c', guard.run], {
+      env: {
+        ...process.env,
+        SCOPE_RESULT: 'success',
+        CI_SCOPE: 'core',
+        RUN_PACKAGE: 'false',
+        ZIP_RESULT: 'success',
+        EXPECTED_ARCHIVE_SHA: sha,
+        ARCHIVE_SHA: '',
+        ARCHIVE_SHA256: '',
+        ...overrides,
+      },
+    });
+    assert.equal(run.status, expected, JSON.stringify(overrides));
+  }
+  for (const step of workflow.jobs['package-smoke'].steps) {
+    if (step.uses === 'actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093'
+      || step.name === 'Verify candidate archive SHA-256 before extraction'
+      || step.name === 'Extract packaged skill'
+      || step.name === 'Validate packaged skill without installing dependencies') {
+      assert.ok(step.if.startsWith("needs.scope.outputs.package == 'true'"), step.name || step.uses);
+    }
+  }
 });
 
 test('local affected checks use committed and dirty paths and reject ambiguous or empty selections', t => {
@@ -589,11 +699,23 @@ test('local affected checks use committed and dirty paths and reject ambiguous o
   assert.equal(dirty.status, 0, dirty.stderr);
   assert.deepEqual(executed(), tests.slice().sort());
 
+  fs.writeFileSync(path.join(root, 'README.md'), 'documentation');
   fs.writeFileSync(path.join(root, 'unknown.txt'), 'unclassified input');
   const unknown = local();
   assert.equal(unknown.status, 1);
-  assert.match(unknown.stderr, /require broader verification/);
+  assert.match(unknown.stderr, /require broader verification \(1 total\):\n  - unknown\.txt\nUse /);
+  assert.match(unknown.stderr, /test:focus.*test:full/);
+  const unknownPaths = Array.from({ length: 10 }, (_, index) => `unknown-${index}.txt`);
+  for (const file of unknownPaths) fs.writeFileSync(path.join(root, file), 'unclassified input');
+  const manyUnknown = local();
+  assert.equal(manyUnknown.status, 1);
+  assert.match(manyUnknown.stderr, /require broader verification \(11 total\)/);
+  assert.deepEqual(manyUnknown.stderr.split('\n').filter(line => line.startsWith('  - ')),
+    unknownPaths.slice(0, 8).map(file => `  - ${file}`));
+  assert.match(manyUnknown.stderr, /\.\.\. and 3 more/);
+  fs.unlinkSync(path.join(root, 'README.md'));
   fs.unlinkSync(path.join(root, 'unknown.txt'));
+  for (const file of unknownPaths) fs.unlinkSync(path.join(root, file));
   fs.unlinkSync(fixture('staged'));
   const deleted = local();
   assert.equal(deleted.status, 1);
@@ -642,6 +764,47 @@ for (const [job, gate, variable] of [
     }
   });
 }
+
+test('root shards cover the discovered inventory once and separate the four heaviest suites', () => {
+  const inventory = fs.readdirSync(path.join(repoRoot, 'test')).filter(file => file.endsWith('.test.mjs'))
+    .sort().map(file => path.join('test', file));
+  const shards = [];
+  for (let index = 1; index <= 4; index++) {
+    const result = spawnSync(process.execPath, ['scripts/run-tests.mjs', `--shard=${index}/4`, '--list'], {
+      cwd: repoRoot, encoding: 'utf8',
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stderr, '');
+    shards.push(result.stdout.trim().split('\n'));
+  }
+  assert.deepEqual(shards.flat().sort(), inventory, 'every discovered root suite runs exactly once');
+  assert.equal(new Set(shards.flat()).size, inventory.length, 'no duplicate shard assignments');
+  const heaviest = ['architecture-dense-crossings', 'architecture-route-regressions', 'visual-check', 'cli']
+    .map(name => path.join('test', `${name}.test.mjs`));
+  for (const file of heaviest) {
+    assert.equal(shards.filter(shard => shard.includes(file)).length, 1, file);
+  }
+  assert.equal(new Set(heaviest.map(file => shards.findIndex(shard => shard.includes(file)))).size, 4);
+});
+
+test('shardFirst preserves Array and Set ordering with opt-in snake filling and a modulo default', () => {
+  const repoRoot = process.cwd();
+  const testFiles = ['a', 'b', 'c', 'd', 'e', 'f'].map(name => path.join('test', `${name}.test.mjs`));
+  const priority = ['d', 'b', 'a', 'c'].map(name => path.join('test', `${name}.test.mjs`));
+  for (const [shardFirst, expected, moduloExpected] of [
+    [priority, [['d', 'c', 'e'], ['b', 'a', 'f']], [['d', 'a', 'e'], ['b', 'c', 'f']]],
+    [new Set(priority), [['a', 'd', 'e'], ['b', 'c', 'f']], [['a', 'c', 'e'], ['b', 'd', 'f']]],
+  ]) {
+    for (const [snakeShards, assignments] of [[false, moduloExpected], [true, expected]]) {
+      for (let index = 1; index <= 2; index++) {
+        const options = testRunnerOptions([`--shard=${index}/2`, '--list'], {
+          repoRoot, testFiles, allowShards: true, shardFirst, snakeShards,
+        });
+        assert.deepEqual(options.files, assignments[index - 1].map(name => path.join('test', `${name}.test.mjs`)));
+      }
+    }
+  }
+});
 
 test('canonical Node cannot pass full CI with failed, cancelled or skipped regression shards', () => {
   const step = workflow.jobs['canonical-test'].steps.find(step => step.name === 'Require complete regression shards');
