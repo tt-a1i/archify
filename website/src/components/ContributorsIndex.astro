@@ -78,7 +78,6 @@ const cards = [
     title: titleOf(person, isAuthor),
     lead, digits: padded.slice(lead.length),
     href: isAuthor ? `https://github.com/${encodeURIComponent(person.login)}` : links.card(person.slug),
-    latest: person.list?.[0],
   };
 });
 // The hero fan: the three most prolific contributors from different modules, the
@@ -115,6 +114,9 @@ const schema = {
   css={css}
   themed
 >
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs><symbol id="cw-mark" viewBox="0 0 400 360"><path d="M151 94 81 164C67 178 60 191 60 212V248H97V212C97 204 100 199 106 193L179 120Z" fill="#0856F5"/><path d="M238 135C252 132 261 126 270 116L321 167C334 180 339 194 339 213V248H303V213C303 204 300 199 294 193Z" fill="#1DBBB7"/><rect x="146" y="16" width="110" height="104" rx="30" fill="#0856F5"/><rect x="18" y="238" width="110" height="104" rx="28" fill="#0856F5"/><rect x="274" y="238" width="108" height="104" rx="28" fill="#1DBBB7"/></symbol></defs>
+  </svg>
   <div class="cw-aurora" aria-hidden="true"><span></span><span></span><span></span></div>
   <div class="cc-page">
     <ContributorTop lang={lang} themed />
@@ -158,7 +160,7 @@ const schema = {
 
       <p class="cw-empty" id="cc-empty" hidden></p>
       <ul class="cw-grid" id="cw-grid">
-        {cards.map(({ person, isAuthor, domains, rank, accent, title, lead, digits, href, latest }, index) => (
+        {cards.map(({ person, isAuthor, domains, rank, accent, title, lead, digits, href }, index) => (
           <li
             class:list={['cc-tile', { 'is-author': isAuthor }]}
             style={`--accent:${accent};--i:${Math.min(index, 24)}`}
@@ -166,11 +168,12 @@ const schema = {
             data-no={person.no}
             data-rank={rank}
             data-slug={person.slug}
+            data-accent={accent}
             data-domain={isAuthor ? '' : domains[0][0]}
             data-author={isAuthor ? '' : undefined}
             data-solo={JSON.stringify({
               title, prs: person.prs, releases: person.releases, since: person.since, first: person.firstMerged,
-              mods: domains.map(([key, count]) => [domainName(key), DOMAINS[key].color, count]),
+              mods: domains.map(([key, count]) => [key, count]),
               pulls: (person.list ?? []).slice(0, 3).map(pull => [pull.number, pull.title, pull.release]),
             })}
           >
@@ -182,22 +185,10 @@ const schema = {
                 <div class="cw-face cw-back" inert>
                   <span class="cw-grid-bg"></span>
                   <div class="cw-back-head">
-                    <img src={avatar(person.login, 80)} alt="" width="28" height="28" loading="lazy" decoding="async" />
+                    <img src={avatar(person.login, isAuthor ? 240 : 120)} alt="" width="28" height="28" loading="lazy" decoding="async" />
                     <span><b>@{person.login}</b><i>No. {padNumber(person.no)} · {title}</i></span>
                     <button type="button" class="cw-unflip" aria-label={copy.back}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.6-3.7M3 2.5v3h3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
                   </div>
-                  <dl class="cw-facts">
-                    <div><dt>{copy.prLabel}</dt><dd>{person.prs}</dd></div>
-                    <div><dt>{copy.releasesLabel}</dt><dd>{person.releases}</dd></div>
-                    <div><dt>{copy.since}</dt><dd>{person.since}</dd></div>
-                    <div><dt>{isAuthor ? copy.firstCommit : copy.first}</dt><dd>{person.firstMerged}</dd></div>
-                  </dl>
-                  <ul class="cw-mods">
-                    {domains.slice(0, isAuthor ? 5 : 3).map(([key, count]) => (
-                      <li style={`--c:${DOMAINS[key].color};--w:${(count / person.prs * 100).toFixed(1)}%`}><span>{domainName(key)}</span><b>{count}</b></li>
-                    ))}
-                  </ul>
-                  {latest && <p class="cw-latest"><span>{copy.latest} · #{latest.number}</span>{latest.title}</p>}
                   <div class="cw-actions">
                     {isAuthor
                       ? <a class="cw-btn is-primary" href={`https://github.com/${repository}`} target="_blank" rel="noopener noreferrer">{copy.repo} ↗</a>
@@ -236,6 +227,8 @@ const schema = {
     repo: `https://github.com/${repository}`,
     repoLabel: `${copy.repo} ↗`,
     rank: copy.rank,
+    back: { prs: copy.prLabel, releases: copy.releasesLabel, since: copy.since, first: copy.first, firstCommit: copy.firstCommit, latest: copy.latest },
+    domains: Object.fromEntries(domainKeys.map(key => [key, { name: domainName(key), color: DOMAINS[key].color }])),
   })}></script>
   <script is:inline set:html={script}></script>
 </ContributorLayout>

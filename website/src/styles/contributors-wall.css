@@ -102,6 +102,7 @@ a { color: inherit; }
 /* ---------- grid ---------- */
 .cw-grid { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(268px, 1fr)); gap: 20px; grid-auto-flow: dense; }
 .cc-tile { perspective: 1100px; min-width: 0; }
+.cw-paused .cw-card, .cw-paused .cw-dot, .cw-paused .cw-actor::after, .cw-paused .cw-ring, .cw-paused .cw-aurora span { animation-play-state: paused; }
 .cw-js .cc-tile { opacity: 0; transform: translateY(26px) scale(.965); }
 .cw-js .cc-tile.is-in { opacity: 1; transform: none; transition: opacity .7s cubic-bezier(.2, .8, .2, 1) var(--d, 0ms), transform .9s cubic-bezier(.2, .8, .2, 1) var(--d, 0ms); }
 

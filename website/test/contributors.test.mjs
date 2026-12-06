@@ -157,6 +157,7 @@ test('the homepage band searches the contributor wall and the wall carries searc
       assert.equal(attr(front, 'aria-pressed'), 'false', `${lang}: ${attr(tile, 'data-slug')} front`);
       const back = inside.find(node => /\bcw-back\b/.test(attr(node, 'class') || ''));
       assert.ok(attr(back, 'inert') !== undefined, `${lang}: ${attr(tile, 'data-slug')} back starts inert`);
+      assert.deepEqual(back.childNodes.filter(node => node.tagName).map(node => attr(node, 'class')), ['cw-grid-bg', 'cw-back-head', 'cw-actions'], `${lang}: ${attr(tile, 'data-slug')} static back shell`);
       const hrefs = nodes(back).filter(node => node.tagName === 'a').map(node => attr(node, 'href'));
       const person = ranked[index];
       assert.ok(hrefs.includes(`https://github.com/${person.login}`), `${lang}: ${person.slug} GitHub link`);
@@ -165,7 +166,12 @@ test('the homepage band searches the contributor wall and the wall carries searc
     // A single match becomes the spotlight: its panel ships hidden and each tile carries the panel's facts.
     const solo = wall.find(node => attr(node, 'id') === 'cw-solo');
     assert.ok(solo && attr(solo, 'hidden') !== undefined, `${lang}: solo panel`);
+    assert.equal(wall.filter(node => attr(node, 'id') === 'cw-mark').length, 1, `${lang}: shared mark`);
     for (const tile of tiles) {
+      const inside = nodes(tile);
+      assert.ok(inside.some(node => node.tagName === 'use' && attr(node, 'href') === '#cw-mark'), `${lang}: ${attr(tile, 'data-slug')} shared mark reference`);
+      const images = inside.filter(node => node.tagName === 'img');
+      assert.equal(attr(images[0], 'src'), attr(images[1], 'src'), `${lang}: ${attr(tile, 'data-slug')} reuses the front avatar on the back`);
       const facts = JSON.parse(attr(tile, 'data-solo'));
       assert.ok(facts.prs > 0 && facts.mods.length > 0 && Array.isArray(facts.pulls), `${lang}: ${attr(tile, 'data-slug')} solo facts`);
     }
