@@ -23,24 +23,11 @@ function evidenceFailure(code, message, { subject = {}, evidence = {}, supported
 
 export function runGit(repoRoot, args) {
   // 固定 SHA 的来源必须读取原始对象，不能使用本地 replacement refs 的替换内容。
-  const result = spawnSync('git', [
-    '--no-replace-objects',
-    '-c', 'core.fsmonitor=false',
-    '-c', 'core.hooksPath=',
-    '-C', repoRoot,
-    ...args,
-  ], {
+  const result = spawnSync('git', ['--no-replace-objects', '-C', repoRoot, ...args], {
     encoding: 'utf8',
     maxBuffer: MAX_SOURCE_BYTES,
-    windowsHide: true,
     // Older Git may ignore NO_LAZY_FETCH; no transport is needed for local reads.
-    env: {
-      ...process.env,
-      GIT_NO_LAZY_FETCH: '1',
-      GIT_ALLOW_PROTOCOL: '',
-      GIT_TERMINAL_PROMPT: '0',
-      NoDefaultCurrentDirectoryInExePath: '1',
-    },
+    env: { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' },
   });
   if (result.error) evidenceFailure('repository-evidence/git-unavailable', `Could not run Git: ${result.error.message}`, {
     evidence: { reason: result.error.message },
@@ -68,24 +55,10 @@ function prefetchBlobs(repoRoot, objectNeedsContent) {
 function readBatchObjects(repoRoot, objects, includeContent) {
   if (!objects.length) return new Map();
   const mode = includeContent ? '--batch' : '--batch-check';
-  const result = spawnSync('git', [
-    '--no-replace-objects',
-    '-c', 'core.fsmonitor=false',
-    '-c', 'core.hooksPath=',
-    '-C', repoRoot,
-    'cat-file',
-    mode,
-  ], {
+  const result = spawnSync('git', ['--no-replace-objects', '-C', repoRoot, 'cat-file', mode], {
     input: objects.join('\n') + '\n',
     maxBuffer: 64 * 1024 * 1024,
-    windowsHide: true,
-    env: {
-      ...process.env,
-      GIT_NO_LAZY_FETCH: '1',
-      GIT_ALLOW_PROTOCOL: '',
-      GIT_TERMINAL_PROMPT: '0',
-      NoDefaultCurrentDirectoryInExePath: '1',
-    },
+    env: { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' },
   });
   if (result.error || result.status !== 0 || !Buffer.isBuffer(result.stdout)) return null;
   const buffer = result.stdout;
