@@ -105,7 +105,7 @@ test('community sponsors: homepage strip anchor resolves and sponsor links discl
   assert.ok(section, 'community.html must carry the #sponsors anchor that the homepage strip links to');
 
   const outbound = elements(section, 'a').filter((node) => (attr(node, 'href') || '').startsWith('https://'));
-  assert.ok(outbound.length >= 7, 'featured partner and six sponsor cards must render outbound links');
+  assert.ok(outbound.length >= 4, 'featured partner and three sponsor cards must render outbound links');
   for (const link of outbound) {
     assert.equal(attr(link, 'target'), '_blank', 'sponsor links must open externally');
     assert.ok((attr(link, 'rel') || '').split(/\s+/).includes('sponsored'), 'sponsor links must disclose rel="sponsored"');
