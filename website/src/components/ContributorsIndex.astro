@@ -179,9 +179,10 @@ const schema = {
           >
             <div class="cw-card">
               <div class="cw-flip">
-                <button type="button" class="cw-face cw-front" aria-pressed="false" aria-label={copy.flip(person.login)}>
+                {/* A real link without JS (card page, or GitHub for the author); the script turns it into the spotlight opener. */}
+                <a class="cw-face cw-front" href={href} target={isAuthor ? '_blank' : undefined} rel={isAuthor ? 'noopener noreferrer' : undefined} aria-label={copy.flip(person.login)}>
                   <ContributorMiniFront person={person} isAuthor={isAuthor} title={title} lead={lead} digits={digits} domains={domains} eager={index < 12} t={copy} />
-                </button>
+                </a>
                 <div class="cw-face cw-back" inert>
                   <span class="cw-grid-bg"></span>
                   <div class="cw-back-head">
