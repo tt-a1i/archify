@@ -1082,7 +1082,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       let selected = plans[0];
       if (independentAutomaticRoute(edge) && selected.points.length > 4
         && from.lane !== to.lane && from.col === to.col
-        && ['labelDx', 'labelDy', 'labelSegment', 'bias'].every(field => edge[field] === undefined)) {
+        && ['labelSegment', 'bias'].every(field => edge[field] === undefined)) {
         const low = Math.max(from.x, to.x) + 16;
         const high = Math.min(from.x + from.width, to.x + to.width) - 16;
         const down = to.cy > from.cy;

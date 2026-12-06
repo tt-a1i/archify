@@ -746,6 +746,15 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
   }
 
   function workflowEdgeLabelPoint(edge, points) {
+    // Offsets move the label after its automatic position is chosen. An
+    // explicit zero stays on that position. labelAt remains the absolute point.
+    if (!edge.labelAt && (edge.labelDx !== undefined || edge.labelDy !== undefined)) {
+      const bare = { ...edge };
+      delete bare.labelDx;
+      delete bare.labelDy;
+      const [x, y] = workflowEdgeLabelPoint(bare, points);
+      return [x + (edge.labelDx || 0), y + (edge.labelDy || 0)];
+    }
     if (workflow.schema_version === 1) {
       if (edge.labelAt || Number.isInteger(edge.labelSegment) || points.length !== 3) {
         return labelPoint(edge, points);
@@ -762,8 +771,8 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
     if (!edge.labelAt && !Number.isInteger(edge.labelSegment)
       && edge.labelDx === undefined && edge.labelDy === undefined
       && points.length === 2 && points[0][0] === points[1][0]) {
-      // Center implicit v2 vertical labels in the corridor. Authored offsets
-      // retain their existing source-relative anchor, including explicit zero.
+      // Center implicit v2 vertical labels in the corridor. Offsets are added
+      // by the caller above, after this position is chosen.
       const x = points[0][0];
       let labelSide = 0;
       if (layoutFeedback.fanInLabelClearance && !preservesWorkflowAbsoluteGeometry(workflow)) {
