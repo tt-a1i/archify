@@ -361,8 +361,13 @@
   });
   document.addEventListener('keydown', function (event) {
     if (event.key === 'Escape' && input.value && !event.target.closest('.cw-back')) {
+      // Leaving the spotlight returns to all cards, like its own button; focus moves off the panel it hides.
+      var inSolo = !!soloOf;
+      var lostFocus = solo.contains(document.activeElement);
       input.value = '';
+      if (inSolo) setDomain('');
       apply(true);
+      if (lostFocus) input.focus();
       return;
     }
     if (event.key === '/' && document.activeElement !== input && !/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) {
