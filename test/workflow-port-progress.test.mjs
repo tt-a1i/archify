@@ -12,15 +12,16 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 test('occupied wide-node centers retain distinct clear automatic ports', () => {
   // Exercise the actual nested selector with controlled existing routes; the public
   // CLI case below separately protects its integration and bounded termination.
-  const source = fs.readFileSync(path.join(root, 'archify/renderers/workflow/workflow-compiler.mjs'), 'utf8');
+  const source = fs.readFileSync(path.join(root, 'archify/renderers/workflow/workflow-routing.mjs'), 'utf8');
+  const layoutSource = fs.readFileSync(path.join(root, 'archify/renderers/workflow/workflow-layout.mjs'), 'utf8');
   const start = source.search(/function automaticPort(?:Obstacles|Clearance|Candidates)\(/);
-  const end = source.indexOf('\nfunction automaticEndpointRepairs(', start);
+  const end = source.indexOf('\n  function automaticEndpointRepairs(', start);
   assert.ok(start >= 0 && end > start);
   const selector = source.slice(start, end);
-  const strokeWidthStart = source.indexOf('function workflowEdgeStrokeWidth(');
-  const strokeWidthEnd = source.indexOf('\n}', strokeWidthStart) + 2;
+  const strokeWidthStart = layoutSource.indexOf('function workflowEdgeStrokeWidth(');
+  const strokeWidthEnd = layoutSource.indexOf('\n}', strokeWidthStart) + 2;
   assert.ok(strokeWidthStart >= 0 && strokeWidthEnd > strokeWidthStart);
-  const strokeWidth = source.slice(strokeWidthStart, strokeWidthEnd);
+  const strokeWidth = layoutSource.slice(strokeWidthStart, strokeWidthEnd);
   for (const [coordinate, width, neighbours = [], edgeWidth = 1.4, side = 'bottom'] of [[0, 128], [1.5e17, 128], [-1.5e17, 128],
     [5e17, 104], [-5e17, 104], [2 ** 1000, 2 ** 951],
     [1e30, 1e16, [1e30 - 2 ** 47, 1e30 + 2 ** 47]],

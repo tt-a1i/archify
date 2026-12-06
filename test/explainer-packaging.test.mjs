@@ -69,6 +69,10 @@ if (spec.nodes.some(node => node.col > 0)) {
   const recovered = deliverCycle();
   assert.equal(recovered.status, 0, recovered.stdout + recovered.stderr);
   const lastGood = fs.readFileSync(cycleOutput);
+  const reader = lastGood.toString('utf8').match(/<script id="explainer-reader">([\s\S]*?)<\/script>/)?.[1];
+  assert.ok(reader, 'the delivered HTML must embed the reader');
+  const readerBytes = Buffer.byteLength(reader);
+  assert.ok(readerBytes <= 95_000, `expected at most 95,000 inline reader bytes per Explainer, got ${readerBytes}`);
   fs.writeFileSync(path.join(workflow, 'fault-mode.txt'), 'internal/unclassified');
   const internal = deliverCycle();
   assert.notEqual(internal.status, 0, 'internal errors must not be hidden by a successful alternative');
