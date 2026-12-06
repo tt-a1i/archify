@@ -22,9 +22,7 @@ const canonicalZipTest = (name, fn) => test(name, {
   skip: canonicalZipSkip,
 }, fn);
 
-function spawnBuildZip(outputPath, options = {}) {
-  const script = path.join(repoRoot, 'scripts', 'build-zip.sh');
-  const { cwd = repoRoot, env = process.env, ...rest } = options;
+function spawnBash(args, options) {
   const bashCandidates = process.platform === 'win32'
     ? [
       process.env.BASH,
@@ -32,26 +30,33 @@ function spawnBuildZip(outputPath, options = {}) {
       'bash',
     ].filter(Boolean)
     : ['bash'];
+  let result;
   for (const bash of bashCandidates) {
-    if (bash.includes('\\') && !fs.existsSync(bash)) continue;
-    // Native Windows argv decoding and MSYS path conversion must not alter
-    // the deliberately unsafe raw spelling before the validator sees it.
-    const result = spawnSync(bash, [
-      '-c', 'exec bash "$ARCHIFY_ZIP_BUILD_SCRIPT" "$ARCHIFY_ZIP_BUILD_OUTPUT"',
-    ], {
-      cwd,
-      encoding: 'utf8',
-      ...rest,
-      env: {
-        ...env,
-        ARCHIFY_ZIP_BUILD_SCRIPT: script,
-        ARCHIFY_ZIP_BUILD_OUTPUT: outputPath,
-        MSYS2_ARG_CONV_EXCL: outputPath,
-      },
-    });
-    if (result.status !== 127) return result;
+    if (path.isAbsolute(bash) && !fs.existsSync(bash)) continue;
+    result = spawnSync(bash, args, options);
+    if (result.error?.code !== 'ENOENT' && result.status !== 127) break;
   }
-  return spawnSync(script, [outputPath], { cwd, env, encoding: 'utf8', ...rest });
+  return result;
+}
+
+function spawnBuildZip(outputPath, options = {}) {
+  const script = path.join(repoRoot, 'scripts', 'build-zip.sh');
+  const { cwd = repoRoot, env = process.env, ...rest } = options;
+  // Native Windows argv decoding and MSYS path conversion must not alter
+  // the deliberately unsafe raw spelling before the validator sees it.
+  return spawnBash([
+    '-c', 'exec bash "$ARCHIFY_ZIP_BUILD_SCRIPT" "$ARCHIFY_ZIP_BUILD_OUTPUT"',
+  ], {
+    cwd,
+    encoding: 'utf8',
+    ...rest,
+    env: {
+      ...env,
+      ARCHIFY_ZIP_BUILD_SCRIPT: script,
+      ARCHIFY_ZIP_BUILD_OUTPUT: outputPath,
+      MSYS2_ARG_CONV_EXCL: outputPath,
+    },
+  });
 }
 
 function preparePackageIndex(indexPath, extraPaths) {
@@ -183,27 +188,42 @@ test('an exact tag fetch restores an annotated object after a SHA-only checkout'
 
 test('CI binds a public notifier manifest to the Release asset, tagged archive, and tag tree build', () => {
   const workflow = fs.readFileSync(path.join(repoRoot, '.github', 'workflows', 'ci.yml'), 'utf8');
-  const job = workflowJob(workflow, 'published-update-manifest');
-  assert.match(job, /validateStableUpdateManifest/);
-  assert.match(job, /releases\/latest/);
-  assert.match(job, /latest_stable_tag" != "v\$\{manifest_version\}"/);
-  assert.match(job, /releases\/tags\/v\$\{manifest_version\}/);
-  assert.match(job, /select\(\.draft == false and \.prerelease == false\)/);
-  assert.match(job, /select\(\.name == "archify\.zip"\)/);
-  assert.match(job, /releases\/assets\/\$\{release_asset_id\}/);
-  assert.match(job, /Accept: application\/octet-stream/);
-  assert.match(job, /refs\/tags\/v\$\{manifest_version\}:refs\/tags\/v\$\{manifest_version\}/);
-  assert.match(job, /git show "v\$\{manifest_version\}:archify\.zip" > "\$tagged_archive"/);
-  assert.match(job, /cmp -s "\$published_archive" "\$tagged_archive"/);
-  assert.match(job, /check-stable-update-manifest\.mjs/);
-  assert.match(job, /--archive "\$published_archive"/);
-  assert.match(job, /--tag "v\$\{manifest_version\}"/);
-  assert.match(job, /--source-ref "v\$\{manifest_version\}"/);
-  assert.match(job, /git worktree add --detach "\$tag_checkout" "v\$\{manifest_version\}"/);
-  assert.match(job, /"\$tag_checkout\/scripts\/build-zip\.sh" "\$rebuilt_archive"/);
-  assert.match(job, /cmp -s "\$rebuilt_archive" "\$tagged_archive"/);
-  assert.match(job, /manifest_version" == "2\.15\.0"/);
-  assert.match(job, /missing the deterministic archive builder/);
+  const job = parse(workflow).jobs['published-update-manifest'];
+  const step = job.steps.find(step => step.name === 'Public notifier manifest must reference an existing stable Release');
+  const script = step.run.split('\n').filter(line => !line.trimStart().startsWith('#')).join('\n');
+  // Capture the actual first API request. A filter left only in a comment must fail.
+  const gh = 'gh() { printf "%s\\n" "$@" >&2; case "$2" in */releases\\?*) echo v0.0.0;; *) return 71;; esac; }';
+  // Pass the script on stdin rather than -c so Windows CreateProcess argv
+  // quoting cannot strip a backslash inside the jq regex before bash runs.
+  const probe = spawnBash(['-e'], {
+    cwd: repoRoot, encoding: 'utf8', input: `${gh}\n${step.run}\n`,
+    env: { ...process.env, GITHUB_REPOSITORY: 'example/project' },
+  });
+  assert.equal(probe.status, 1, probe.stderr);
+  assert.match(probe.stdout, /must match the latest published stable Release v0\.0\.0/);
+  assert.deepEqual(probe.stderr.trim().split(/\r?\n/), [
+    'api', 'repos/example/project/releases?per_page=100', '--jq',
+    '[.[] | select(.draft == false and .prerelease == false) | select(.tag_name | test("^v[0-9]+\\\\.[0-9]+\\\\.[0-9]+$"))][0].tag_name',
+  ]);
+  assert.match(script, /validateStableUpdateManifest/);
+  assert.match(script, /latest_stable_tag" != "v\$\{manifest_version\}"/);
+  assert.match(script, /releases\/tags\/v\$\{manifest_version\}/);
+  assert.match(script, /select\(\.draft == false and \.prerelease == false\)/);
+  assert.match(script, /select\(\.name == "archify\.zip"\)/);
+  assert.match(script, /releases\/assets\/\$\{release_asset_id\}/);
+  assert.match(script, /Accept: application\/octet-stream/);
+  assert.match(script, /refs\/tags\/v\$\{manifest_version\}:refs\/tags\/v\$\{manifest_version\}/);
+  assert.match(script, /git show "v\$\{manifest_version\}:archify\.zip" > "\$tagged_archive"/);
+  assert.match(script, /cmp -s "\$published_archive" "\$tagged_archive"/);
+  assert.match(script, /check-stable-update-manifest\.mjs/);
+  assert.match(script, /--archive "\$published_archive"/);
+  assert.match(script, /--tag "v\$\{manifest_version\}"/);
+  assert.match(script, /--source-ref "v\$\{manifest_version\}"/);
+  assert.match(script, /git worktree add --detach "\$tag_checkout" "v\$\{manifest_version\}"/);
+  assert.match(script, /"\$tag_checkout\/scripts\/build-zip\.sh" "\$rebuilt_archive"/);
+  assert.match(script, /cmp -s "\$rebuilt_archive" "\$tagged_archive"/);
+  assert.match(script, /manifest_version" == "2\.15\.0"/);
+  assert.match(script, /missing the deterministic archive builder/);
 });
 
 test('release docs disclose that mutable Release assets are verified only at deployment time', () => {

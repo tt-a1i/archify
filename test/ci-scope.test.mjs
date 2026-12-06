@@ -4,10 +4,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { classifyPaths, comparisonPlan } from '../scripts/ci-scope.mjs';
 import { selectAffectedTests } from '../scripts/run-affected-tests.mjs';
+import { testRunnerOptions } from '../scripts/test-runner-options.mjs';
 
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const workflow = parse(fs.readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8'));
 
 test('owned changes add their real gates without requiring every unrelated lane', () => {
@@ -688,6 +691,47 @@ for (const [job, gate, variable] of [
     }
   });
 }
+
+test('root shards cover the discovered inventory once and separate the four heaviest suites', () => {
+  const inventory = fs.readdirSync(path.join(repoRoot, 'test')).filter(file => file.endsWith('.test.mjs'))
+    .sort().map(file => path.join('test', file));
+  const shards = [];
+  for (let index = 1; index <= 4; index++) {
+    const result = spawnSync(process.execPath, ['scripts/run-tests.mjs', `--shard=${index}/4`, '--list'], {
+      cwd: repoRoot, encoding: 'utf8',
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stderr, '');
+    shards.push(result.stdout.trim().split('\n'));
+  }
+  assert.deepEqual(shards.flat().sort(), inventory, 'every discovered root suite runs exactly once');
+  assert.equal(new Set(shards.flat()).size, inventory.length, 'no duplicate shard assignments');
+  const heaviest = ['architecture-dense-crossings', 'architecture-route-regressions', 'visual-check', 'cli']
+    .map(name => path.join('test', `${name}.test.mjs`));
+  for (const file of heaviest) {
+    assert.equal(shards.filter(shard => shard.includes(file)).length, 1, file);
+  }
+  assert.equal(new Set(heaviest.map(file => shards.findIndex(shard => shard.includes(file)))).size, 4);
+});
+
+test('shardFirst preserves Array and Set ordering with opt-in snake filling and a modulo default', () => {
+  const repoRoot = process.cwd();
+  const testFiles = ['a', 'b', 'c', 'd', 'e', 'f'].map(name => path.join('test', `${name}.test.mjs`));
+  const priority = ['d', 'b', 'a', 'c'].map(name => path.join('test', `${name}.test.mjs`));
+  for (const [shardFirst, expected, moduloExpected] of [
+    [priority, [['d', 'c', 'e'], ['b', 'a', 'f']], [['d', 'a', 'e'], ['b', 'c', 'f']]],
+    [new Set(priority), [['a', 'd', 'e'], ['b', 'c', 'f']], [['a', 'c', 'e'], ['b', 'd', 'f']]],
+  ]) {
+    for (const [snakeShards, assignments] of [[false, moduloExpected], [true, expected]]) {
+      for (let index = 1; index <= 2; index++) {
+        const options = testRunnerOptions([`--shard=${index}/2`, '--list'], {
+          repoRoot, testFiles, allowShards: true, shardFirst, snakeShards,
+        });
+        assert.deepEqual(options.files, assignments[index - 1].map(name => path.join('test', `${name}.test.mjs`)));
+      }
+    }
+  }
+});
 
 test('canonical Node cannot pass full CI with failed, cancelled or skipped regression shards', () => {
   const step = workflow.jobs['canonical-test'].steps.find(step => step.name === 'Require complete regression shards');
