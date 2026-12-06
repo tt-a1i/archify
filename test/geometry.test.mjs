@@ -36,6 +36,7 @@ import {
   chosenSide,
   routeHonorsEndpointSides,
   normalizeRoutePoints,
+  normalizeRoutePointsTransient,
   polylinePath,
   roundedPath,
   labelPoint,
@@ -180,6 +181,10 @@ test('normalizeRoutePoints can collapse a short foldback on a second pass', () =
   const normalized = normalizeRoutePoints(points);
   assert.deepEqual(normalized, [[0, 0], [0.00005, 0]]);
   assert.deepEqual(normalizeRoutePoints(normalized), [[0, 0]]);
+  const foldback = normalizeRoutePointsTransient(points);
+  assert.deepEqual(foldback, { points: [[0, 0], [0.00005, 0]], idempotent: false });
+  const regular = normalizeRoutePointsTransient([[0, 0], [50, 0], [100, 0], [100, 80]]);
+  assert.deepEqual(regular, { points: [[0, 0], [100, 0], [100, 80]], idempotent: true });
 });
 
 test('segmentRectClearanceWithin preserves exact distances and intersection at a negative limit', () => {
