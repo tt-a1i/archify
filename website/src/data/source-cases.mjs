@@ -247,6 +247,84 @@ export const sourceCases = [
       starterPrompt: '只审查 langgenius/dify 固定提交 8394eb190b16544e0d6c8b005fd18d7f07a00e71。梳理 Nginx /e/ 直连 plugin_daemon:5002，对比 api/core/plugin/impl/base.py 的 trust_env=False 与 code_executor.py 的差异，区分仅挂内部网的 sandbox + ssrf_proxy 与双网 plugin_daemon，并单独标出 local_sandbox + agent_ssrf_proxy。不要推断运行期防火墙行为或未核证调用点。',
     },
   },
+  {
+    slug: 'browser-use-repl-guard',
+    page: 'cases/browser-use-repl-guard',
+    artifact: 'cases/browser-use-repl-guard.architecture.html',
+    input: 'cases/browser-use-repl-guard.architecture.json',
+    diagramType: 'architecture',
+    repository: {
+      name: 'browser-use/browser-use',
+      url: 'https://github.com/browser-use/browser-use',
+      revision: '30dffbb9285e7bd8d2c81698d8a4712d5953ada5',
+    },
+    en: {
+      title: 'Browser-Use 1.0: Python REPL & Domain Guard Map — Archify',
+      description: "Trace Browser-Use 1.0's Pydantic AI Python REPL, browser-harness daemon buffer, and CDP Fetch.enable domain guard boundaries at commit 30dffbb.",
+      question: 'How does Browser-Use 1.0 execute cells over browser-harness, and where do its domain guard and event buffer stop?',
+      shortAnswer: [
+        'At pinned commit 30dffbb, Browser-Use 1.0 replaces 0.x action-dict tool calling and security_watchdog.py with a Pydantic AI agent loop calling one sequential python tool. The host Repl parent runs worker.py in its own subprocess group over a local socket, and the worker drives Chrome through the browser-harness daemon while killing only the worker process tree on cell timeouts so workspace files and Chrome survive.',
+        'Two runtime boundaries are easy to misread: domains.Guard is explicitly a guard for an aligned model rather than a sandbox—Fetch.enable filters only Document requests (iframes, fetch, and images pass), the REPL subprocess has its own Python networking outside the browser, and setting allowed_domains ignores prohibited_domains; and ax.AxHelpers polls a 500-event buffer shared by every client of one BU_NAME daemon. This is independent static source analysis, not upstream endorsement or a runtime trace.',
+      ],
+      path: [
+        { heading: '1. Sequential Python REPL cells replace 0.x action schemas', paragraphs: ['browser_use/agent/loop.py wires a Pydantic AI Agent with Tool(python, sequential=True) plus finish and finish_from_repl. Each cell executes through Repl.call("exec", code, ...), while Repl spawns worker.py with python -P in its own process group so _kill_tree can terminate runaway child processes without tearing down Chrome.'] },
+        { heading: '2. Worker IPC and the shared browser-harness event buffer', paragraphs: ['Inside worker.py, check_url() rejects disallowed URLs before helper calls navigate, and ultrafast mode wraps cdp() in ax.AxHelpers (bu). A background thread polls EVENT_BUFFER = 500 from the browser-harness daemon; because every client on the same BU_NAME daemon shares that buffer, concurrent agents or CLI sessions on one daemon can drop each other’s dialog and network events.'] },
+        { heading: '3. Three-layer domain enforcement and its explicit non-sandbox ceiling', paragraphs: ['Browser attaches domains.Guard on its own CDP WebSocket, calling Fetch.enable with resourceType="Document" and failing disallowed main-frame navigations with Fetch.failRequest(errorReason="BlockedByClient"), followed by post-cell sweep() tab resets. As documented in domains.py, subresources and iframes are unfiltered, Python networking in the REPL bypasses the browser guard, and allowed_domains supersedes prohibited_domains.'] },
+      ],
+      evidence: [
+        { from: 'agent_loop', to: 'repl_parent', kind: 'direct call', summary: 'Pydantic AI Agent exposes sequential python() tool that invokes repl.call("exec", code, timeout).', sources: [{ path: 'browser_use/agent/loop.py', line: 176, endLine: 214 }, { path: 'browser_use/agent/loop.py', line: 1209, endLine: 1228 }] },
+        { from: 'repl_parent', to: 'repl_worker', kind: 'process / socket IPC', summary: 'Repl spawns python -P worker.py in its own process group over a local socket and uses _kill_tree on timeout.', sources: [{ path: 'browser_use/repl/session.py', line: 222, endLine: 235 }, { path: 'browser_use/repl/session.py', line: 304, endLine: 412 }] },
+        { from: 'repl_worker', to: 'harness_daemon', kind: 'IPC relay', summary: 'worker.py loads browser_harness helpers, enforces check_url(), and wires ax.AxHelpers(cdp) against the daemon IPC.', sources: [{ path: 'browser_use/repl/worker.py', line: 525, endLine: 595 }, { path: 'browser_use/repl/worker.py', line: 969 }] },
+        { from: 'harness_daemon', to: 'chrome_cdp', kind: 'shared event buffer', summary: 'ax.py polls EVENT_BUFFER=500 from the daemon buffer shared across every client on one BU_NAME daemon.', sources: [{ path: 'browser_use/ax.py', line: 1, endLine: 9 }, { path: 'browser_use/ax.py', line: 38, endLine: 39 }] },
+        { from: 'domain_guard', to: 'chrome_cdp', kind: 'separate CDP Fetch guard', summary: 'Browser instantiates Guard(ws, self.domains) with Fetch.enable (Document only), BlockedByClient failures, and _sweep().', sources: [{ path: 'browser_use/browser/browser.py', line: 1001, endLine: 1012 }, { path: 'browser_use/browser/browser.py', line: 1088, endLine: 1090 }, { path: 'browser_use/domains.py', line: 356, endLine: 456 }] },
+        { from: 'domain_guard', to: 'policy_limits', kind: 'policy boundary', summary: 'allowed_domains ignores prohibited_domains; iframes, subresources, and REPL Python networking are not filtered.', sources: [{ path: 'browser_use/domains.py', line: 14, endLine: 19 }, { path: 'browser_use/domains.py', line: 206, endLine: 208 }] },
+      ],
+      boundaries: [
+        { heading: 'domains.Guard is an aligned-model guard, not a network sandbox', paragraphs: ['Fetch.enable intercepts only resourceType: "Document" on main frames. Subresources (fetch, images, iframes) pass unfiltered, Python code inside the REPL subprocess can open network sockets outside Chrome, and setting allowed_domains causes prohibited_domains to be ignored with only a warning log.'], sources: [{ path: 'browser_use/domains.py', line: 14, endLine: 19 }, { path: 'browser_use/domains.py', line: 206, endLine: 208 }, { path: 'browser_use/domains.py', line: 356 }] },
+        { heading: 'One browser-harness daemon shares its 500-event buffer across all clients', paragraphs: ['Ultrafast mode reads CDP dialogs and network events from the browser-harness daemon buffer (EVENT_BUFFER = 500) via a background thread. Sharing one BU_NAME daemon between two agents or an external browser-harness CLI can cause one client to drain events needed by another.'], sources: [{ path: 'browser_use/ax.py', line: 3, endLine: 8 }, { path: 'browser_use/ax.py', line: 39 }] },
+      ],
+      limits: [
+        'This article is independent static source analysis, not an endorsement by the Browser-Use maintainers. Conclusions are limited to browser-use/browser-use commit 30dffbb9285e7bd8d2c81698d8a4712d5953ada5.',
+        'The six evidence rows cover the Pydantic AI loop, REPL subprocess lifecycle, browser-harness event buffer, and domains.py Guard; cloud browser provisioning, proxy rotation, and external browser-harness daemon internals are outside this scope.',
+        'Static source review does not prove OS-level container isolation, Chrome version-specific CDP behavior, or runtime race outcomes when a CDP WebSocket drops.',
+        'Readers migrating from 0.x should verify against MIGRATING.md and their pinned package version rather than assuming 0.x watchdog classes still exist.',
+      ],
+      starterPrompt: 'Audit only browser-use/browser-use commit 30dffbb9285e7bd8d2c81698d8a4712d5953ada5. Map the Pydantic AI sequential python() tool in loop.py, Repl process-group lifecycle in session.py, worker.py + browser-harness shared EVENT_BUFFER=500 in ax.py, and domains.py Guard (Document-only Fetch.enable, allowed_domains ignoring prohibited_domains, unfiltered subresources and REPL Python networking). Do not infer 0.x watchdog classes or external daemon internals.',
+    },
+    zh: {
+      title: 'Browser-Use 1.0：Python REPL、守护进程与域名守卫源码边界 — Archify',
+      description: '对照固定提交 30dffbb 源码永久链接，拆解 Browser-Use 1.0 的 Pydantic AI Python REPL、browser-harness 共享事件缓冲与 CDP 域名守卫非沙箱边界，并明确静态分析范围。',
+      question: 'Browser-Use 1.0 如何经由 Python REPL 与 browser-harness 驱动浏览器，其域名守卫与事件缓冲又在哪里停下？',
+      shortAnswer: [
+        '在固定提交 30dffbb 中，Browser-Use 1.0 已用 Pydantic AI 单一串行 python 工具取代 0.x 的动作字典调用与 security_watchdog.py。宿主 Repl 通过本地 Socket 启动独立进程组内的 worker.py 子进程，由 worker 经 browser-harness 守护进程操控 Chrome；单步超时时仅用 _kill_tree 杀掉 worker 进程树，工作区文件与 Chrome 实例保持存活。',
+        '两大运行边界最易误读：domains.Guard 明确只是面向对齐模型的守卫而非安全沙箱——Fetch.enable 仅拦截主文档（Document），iframe 与 fetch/图片子资源直接放行，REPL 内的 Python 网络请求也不经浏览器，且设置 allowed_domains 时会忽略 prohibited_domains；同时 ax.AxHelpers 轮询单个 BU_NAME 守护进程下所有客户端共享的 500 条事件缓冲。本文为独立静态源码分析，不代表上游背书，也不是运行时 trace。',
+      ],
+      path: [
+        { heading: '1. 串行 Python REPL 单元格取代 0.x 动作 Schema', paragraphs: ['browser_use/agent/loop.py 为 Pydantic AI Agent 绑定 Tool(python, sequential=True) 与 finish/finish_from_repl。每步代码经 Repl.call("exec", code, ...) 发送给以 python -P 启动的独立进程组 worker.py，超时由 _kill_tree 清理子进程树而不关闭浏览器。'] },
+        { heading: '2. Worker IPC 与共享的 browser-harness 事件缓冲', paragraphs: ['worker.py 先用 check_url() 在导航前拦截违规 URL，并在 ultrafast 模式下用 ax.AxHelpers(cdp)（即 bu）封装操作。后台线程从 browser-harness 守护进程读取 EVENT_BUFFER = 500 缓冲区；由于同一 BU_NAME 守护进程的所有客户端共享该缓冲，多 Agent 或 CLI 共用同一守护进程会导致弹窗与网络事件漏读。'] },
+        { heading: '3. 三层域名守卫及其明确的非沙箱上限', paragraphs: ['Browser 在独立 CDP WebSocket 上启动 domains.Guard，启用 resourceType="Document" 的 Fetch.enable，对违规主文档返回 BlockedByClient，并在每个单元格结束后执行 sweep() 重置残留标签页。源码同时明确指出：子资源与 iframe 不过滤、REPL 自身 Python 联网不受浏览器约束，且配置 allowed_domains 后 prohibited_domains 会被忽略。'] },
+      ],
+      evidence: [
+        { from: 'agent_loop', to: 'repl_parent', kind: '直接调用', summary: 'Pydantic AI Agent 注册串行 python() 工具，通过 repl.call("exec", code, timeout) 执行代码单元。', sources: [{ path: 'browser_use/agent/loop.py', line: 176, endLine: 214 }, { path: 'browser_use/agent/loop.py', line: 1209, endLine: 1228 }] },
+        { from: 'repl_parent', to: 'repl_worker', kind: '进程 / Socket IPC', summary: 'Repl 在独立进程组内以 python -P 启动 worker.py 并通过本地 Socket 通信，超时执行 _kill_tree。', sources: [{ path: 'browser_use/repl/session.py', line: 222, endLine: 235 }, { path: 'browser_use/repl/session.py', line: 304, endLine: 412 }] },
+        { from: 'repl_worker', to: 'harness_daemon', kind: 'IPC 中继', summary: 'worker.py 加载 browser_harness helpers、执行 check_url() 预检，并构造 ax.AxHelpers(cdp) 对接守护进程。', sources: [{ path: 'browser_use/repl/worker.py', line: 525, endLine: 595 }, { path: 'browser_use/repl/worker.py', line: 969 }] },
+        { from: 'harness_daemon', to: 'chrome_cdp', kind: '共享事件缓冲', summary: 'ax.py 后台线程从同一 BU_NAME 守护进程共享的 EVENT_BUFFER=500 缓冲中读取 CDP 事件。', sources: [{ path: 'browser_use/ax.py', line: 1, endLine: 9 }, { path: 'browser_use/ax.py', line: 38, endLine: 39 }] },
+        { from: 'domain_guard', to: 'chrome_cdp', kind: '独立 CDP Fetch 守卫', summary: 'Browser 启动 Guard(ws, self.domains)，通过仅限 Document 的 Fetch.enable、BlockedByClient 与 _sweep() 拦截违规主文档。', sources: [{ path: 'browser_use/browser/browser.py', line: 1001, endLine: 1012 }, { path: 'browser_use/browser/browser.py', line: 1088, endLine: 1090 }, { path: 'browser_use/domains.py', line: 356, endLine: 456 }] },
+        { from: 'domain_guard', to: 'policy_limits', kind: '策略边界', summary: '设置 allowed_domains 会忽略 prohibited_domains；iframe、子资源与 REPL 的 Python 联网均不被拦截。', sources: [{ path: 'browser_use/domains.py', line: 14, endLine: 19 }, { path: 'browser_use/domains.py', line: 206, endLine: 208 }] },
+      ],
+      boundaries: [
+        { heading: 'domains.Guard 是对齐模型守卫，而非网络沙箱', paragraphs: ['Fetch.enable 仅拦截主框架的 Document 请求；fetch、图片、iframe 等子资源全部放行，worker 子进程里的 Python 代码可直接发起非浏览器网络请求，且同时配置 allowed_domains 与 prohibited_domains 时后者会被忽略（仅打印 warning）。'], sources: [{ path: 'browser_use/domains.py', line: 14, endLine: 19 }, { path: 'browser_use/domains.py', line: 206, endLine: 208 }, { path: 'browser_use/domains.py', line: 356 }] },
+        { heading: '单个 browser-harness 守护进程的 500 条事件缓冲由所有客户端共享', paragraphs: ['ultrafast 模式通过后台线程从守护进程的 EVENT_BUFFER = 500 缓冲区读取弹窗与网络事件。若多个 Agent 或 browser-harness CLI 共用同一个 BU_NAME 守护进程，一方读走缓冲事件会导致另一方漏掉弹窗或网络通知。'], sources: [{ path: 'browser_use/ax.py', line: 3, endLine: 8 }, { path: 'browser_use/ax.py', line: 39 }] },
+      ],
+      limits: [
+        '本文是独立静态源码分析，不代表 Browser-Use 维护者背书；结论仅限 browser-use/browser-use 固定提交 30dffbb9285e7bd8d2c81698d8a4712d5953ada5。',
+        '6 条证据覆盖 Pydantic AI 主循环、REPL 子进程生命周期、browser-harness 事件缓冲与 domains.py 守卫；云浏览器调度、代理轮换及外部 browser-harness 守护进程内部实现不在本轮范围内。',
+        '静态源码核对不能证明操作系统级容器隔离、特定 Chrome 版本的 CDP 细节，或 CDP WebSocket 断连瞬间的竞态结果。',
+        '从 0.x 迁移的读者应结合 MIGRATING.md 与实际锁定版本核对，切勿把旧版 watchdog 架构直接套用到 1.0。',
+      ],
+      starterPrompt: '只审查 browser-use/browser-use 固定提交 30dffbb9285e7bd8d2c81698d8a4712d5953ada5。梳理 loop.py 的串行 python() 工具、session.py 的 Repl 进程组生命周期、worker.py 与 ax.py 的共享 EVENT_BUFFER=500，以及 domains.py Guard（仅拦截 Document 的 Fetch.enable、allowed_domains 忽略 prohibited_domains、不过滤子资源与 REPL Python 联网）。不要套用 0.x watchdog 类或虚构外部守护进程内部实现。',
+    },
+  },
 ];
 
 export const sourceCasePages = sourceCases.map(item => item.page);

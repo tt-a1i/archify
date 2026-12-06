@@ -54,6 +54,13 @@ export const PUBLISHED_CASES = [
     lang: 'en',
   },
   {
+    artifact: 'cases/browser-use-repl-guard.architecture.html',
+    input: 'cases/browser-use-repl-guard.architecture.json',
+    title: 'Browser-Use 1.0: Python REPL, Harness Daemon & Domain Guard',
+    description: "Explore Browser-Use 1.0's Python REPL subprocess, shared browser-harness event buffer, and main-frame-only CDP domain guard at pinned commit 30dffbb.",
+    lang: 'en',
+  },
+  {
     artifact: 'cases/explainer/tls-first-visit.html',
     input: 'cases/explainer/tls-first-visit.archify.md',
     title: 'What happens when a browser opens an HTTPS site for the first time?',
