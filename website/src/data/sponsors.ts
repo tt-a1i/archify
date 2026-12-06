@@ -28,6 +28,10 @@ export interface SponsorItem {
   href: string;
 }
 
+/**
+ * Kimi Work featured partner. Paused on 2026-12-07 and not rendered by
+ * SponsorsSection / SponsorsStrip; kept here so it can be restored later.
+ */
 export const featuredPartner: FeaturedPartner = {
   id: 'kimi-work',
   name: {
