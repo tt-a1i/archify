@@ -610,6 +610,22 @@ test('edge source that names a subgraph is rejected too', () => {
   assert.ok(result.diagnostics.some((d) => d.code === 'import/edge-references-subgraph'));
 });
 
+test('untitled subgraph is rejected at its own line instead of inventing a component', () => {
+  const result = parseFlowchart('flowchart LR\nsubgraph\n  A --> B\n');
+  assert.ok(!result.ok, 'Expected a bare "subgraph" line to be rejected');
+  const untitled = result.diagnostics.find((d) => d.code === 'import/untitled-subgraph');
+  assert.ok(untitled, `Expected import/untitled-subgraph, got: ${JSON.stringify(result.diagnostics)}`);
+  assert.equal(untitled.subject.line, 2);
+});
+
+test('untitled subgraph followed by "end" is still rejected at the subgraph line', () => {
+  const result = parseFlowchart('flowchart LR\nsubgraph\n  A --> B\nend\n');
+  assert.ok(!result.ok, 'Expected a bare "subgraph" line to be rejected before the unmatched "end"');
+  const untitled = result.diagnostics.find((d) => d.code === 'import/untitled-subgraph');
+  assert.ok(untitled, `Expected import/untitled-subgraph, got: ${JSON.stringify(result.diagnostics)}`);
+  assert.equal(untitled.subject.line, 2);
+});
+
 test('empty subgraph is rejected before emitting IR that violates the schema', () => {
   const result = parseFlowchart('flowchart LR\nsubgraph Empty\nend\nA[One] --> B[Two]\n');
   assert.ok(!result.ok, 'Expected the empty subgraph to be rejected');
