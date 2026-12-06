@@ -1,6 +1,6 @@
-# Create diagrams with your coding agent
+# Interactive architecture diagram skill for coding agents
 
-Archify is an open-source visual explanation skill for coding agents. Installation examples cover Claude Code, Codex, Cursor, OpenCode, and GitHub Copilot. From a plain-language idea, an everyday plan, a complex topic, a Mermaid draft, or repository evidence, your agent writes typed JSON for one of **10 native diagram types** or an `.archify.md` draft for a **one-page explainer**. Archify renders a standalone interactive HTML file and checks its structure and layout. Native diagrams get real-browser checks by default. For explainers, enable those checks with `--browser-check`.
+Archify is an open-source interactive architecture diagram skill for coding agents. Installation examples cover Claude Code, Codex, Cursor, OpenCode, and GitHub Copilot. From a plain-language idea, an everyday plan, a complex topic, a Mermaid draft, or repository evidence, your agent writes typed JSON for one of **10 native diagram types** or an `.archify.md` draft for a **one-page explainer**. Archify renders a standalone offline interactive HTML file and checks its structure and layout. Native diagrams get real-browser checks by default. For explainers, enable those checks with `--browser-check`.
 
 Use it to make anything complex easy to see and explore — travel schedules, apartment-renting checklists, monthly cashflows, science/protocol explainers, workflows, or production system architectures. Start fast in plain words with zero diagram syntax to learn; add repository evidence when you want code-backed diagrams, or ask your agent afterward to extend the standalone HTML.
 
