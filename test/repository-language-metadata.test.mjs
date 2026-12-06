@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { viewerCssSources } from '../scripts/generate-viewer.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -38,6 +39,8 @@ test('repository language metadata separates generated artifacts from implementa
 
   for (const sourcePath of [
     'viewer/template.source.html',
+    'viewer/fonts.css',
+    ...viewerCssSources.map((file) => `viewer/${file}`),
     'viewer/reader-layout.js',
     'viewer/viewer-chrome-layout.js',
     'viewer/viewer-camera.js',

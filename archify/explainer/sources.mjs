@@ -211,6 +211,18 @@ export async function resolveExplainerSources(document, { repoRoot, baseDir, sou
     }
   }
 
+  // Reuse the base64 payload already kept by dependencies without retaining a second full-file buffer.
+  const frozenFiles = new Map();
+  function readPinnedBytes(object, index) {
+    const frozen = frozenFiles.get(object);
+    return frozen ? Buffer.from(frozen.contentBase64, 'base64')
+      : gitBytes(context, repoRoot, ['show', object], `/sources/${index}`);
+  }
+  function freezePinnedBytes(object, bytes) {
+    if (!frozenFiles.has(object)) frozenFiles.set(object, digest(bytes));
+    return frozenFiles.get(object);
+  }
+
   let repository = null;
   if (repositorySources.length) {
     const metadata = document.meta?.repository ? { ...document.meta.repository } : deriveRepository(context, repoRoot);
@@ -249,7 +261,8 @@ export async function resolveExplainerSources(document, { repoRoot, baseDir, sou
         revision: repository.revision, path: reference.path, lines: Object.freeze([...entry.lines]),
         ...(reference.href ? { url: reference.href } : {}) };
       if (codeIds.has(entry.id)) {
-        const bytes = gitBytes(context, repoRoot, ['show', `${repository.revision}:${entry.path}`], `/sources/${index}`);
+        const object = `${repository.revision}:${entry.path}`;
+        const bytes = readPinnedBytes(object, index);
         let text;
         try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch {
           fail(context, `/sources/${index}`, 'code', 'source-encoding', 'Code sources must contain UTF-8 text.', 'Use a UTF-8 text source file.');
@@ -257,7 +270,7 @@ export async function resolveExplainerSources(document, { repoRoot, baseDir, sou
         if (text.includes('\0') || containsExplainerSecret(text, entry.path)) fail(context, `/sources/${index}`, 'code', 'secret-content',
           'This source cannot be displayed because it contains sensitive or binary content.', 'Use a public source file without secrets.');
         result.text = text.split(/\r\n|\n|\r/).slice(entry.lines[0] - 1, entry.lines[1]).join('\n');
-        const frozen = digest(bytes);
+        const frozen = freezePinnedBytes(object, bytes);
         Object.assign(result, { sha256: frozen.sha256, bytes: frozen.bytes });
         dependencies.push(Object.freeze({ kind: 'repository', id: entry.id, path: entry.path, revision: repository.revision, ...frozen }));
       }
@@ -276,10 +289,11 @@ export async function resolveExplainerSources(document, { repoRoot, baseDir, sou
         if (quality === 'showcase' && entry.revision && entry.revision.toLowerCase() !== String(metadata?.revision || '').toLowerCase()) continue;
         const verified = verifyRepositoryEvidence('architecture', { meta: { repository: metadata }, components: [{ id: entry.id, sources: [{ path: entry.path, line: entry.lines[0], end_line: entry.lines[1] }] }] }, repoRoot);
         const reference = verified.nodes[entry.id][0];
-        const bytes = gitBytes(context, repoRoot, ['show', `${verified.repository.revision}:${entry.path}`], `/sources/${index}`);
+        const object = `${verified.repository.revision}:${entry.path}`;
+        const bytes = readPinnedBytes(object, index);
         const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
         if (text.includes('\0') || containsExplainerSecret(text, entry.path)) continue;
-        const frozen = digest(bytes);
+        const frozen = freezePinnedBytes(object, bytes);
         sources[entry.id] = Object.freeze({ id: entry.id, ...(entry.title === undefined ? {} : { title: entry.title }), revision: verified.repository.revision, path: reference.path,
           lines: Object.freeze([...entry.lines]), ...(reference.href ? { url: reference.href } : {}), text: text.split(/\r\n|\n|\r/).slice(entry.lines[0] - 1, entry.lines[1]).join('\n'), sha256: frozen.sha256, bytes: frozen.bytes });
         dependencies.push(Object.freeze({ kind: 'repository', id: entry.id, path: entry.path, revision: verified.repository.revision, ...frozen }));

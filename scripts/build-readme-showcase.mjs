@@ -5,7 +5,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { PipeCdp, stopChromeProcess } from '../archify/bin/visual-check-browser.mjs';
 import { sameEntry } from '../archify/renderers/shared/path-semantics.mjs';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 
@@ -55,14 +57,6 @@ const scenes = [
 
 function sha256(file) {
   return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-}
-
-function sleep(ms) {
-  let timer;
-  const promise = new Promise(resolve => {
-    timer = setTimeout(resolve, ms);
-  });
-  return { promise, cancel: () => clearTimeout(timer) };
 }
 
 function executable(file) {
@@ -169,91 +163,6 @@ function wrapperHtml(scene, index) {
 </html>`;
 }
 
-class PipeCdp {
-  constructor(child) {
-    this.child = child;
-    this.nextId = 1;
-    this.buffer = '';
-    this.pending = new Map();
-    this.waiters = [];
-    child.stdio[4].setEncoding('utf8');
-    child.stdio[4].on('data', chunk => this.consume(chunk));
-    child.once('exit', code => this.failAll(new Error(`Chrome exited before capture completed (${code})`)));
-  }
-
-  consume(chunk) {
-    this.buffer += chunk;
-    let boundary;
-    while ((boundary = this.buffer.indexOf('\0')) >= 0) {
-      const raw = this.buffer.slice(0, boundary);
-      this.buffer = this.buffer.slice(boundary + 1);
-      if (!raw) continue;
-      const message = JSON.parse(raw);
-      if (message.id) {
-        const pending = this.pending.get(message.id);
-        if (!pending) continue;
-        clearTimeout(pending.timer);
-        this.pending.delete(message.id);
-        if (message.error) pending.reject(new Error(`${pending.method}: ${message.error.message}`));
-        else pending.resolve(message.result || {});
-        continue;
-      }
-      for (const waiter of [...this.waiters]) {
-        if (waiter.method !== message.method) continue;
-        if (waiter.sessionId && waiter.sessionId !== message.sessionId) continue;
-        clearTimeout(waiter.timer);
-        this.waiters.splice(this.waiters.indexOf(waiter), 1);
-        waiter.resolve(message.params || {});
-      }
-    }
-  }
-
-  send(method, params = {}, sessionId = undefined, timeoutMs = 15000) {
-    const id = this.nextId++;
-    const message = { id, method, params };
-    if (sessionId) message.sessionId = sessionId;
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id);
-        reject(new Error(`${method}: timed out after ${timeoutMs}ms`));
-      }, timeoutMs);
-      this.pending.set(id, { method, resolve, reject, timer });
-      this.child.stdio[3].write(`${JSON.stringify(message)}\0`);
-    });
-  }
-
-  waitFor(method, sessionId, timeoutMs = 15000) {
-    let waiter;
-    const promise = new Promise((resolve, reject) => {
-      waiter = { method, sessionId, resolve, reject, timer: null };
-      waiter.timer = setTimeout(() => {
-        this.waiters.splice(this.waiters.indexOf(waiter), 1);
-        reject(new Error(`${method}: event timed out after ${timeoutMs}ms`));
-      }, timeoutMs);
-      this.waiters.push(waiter);
-    });
-    promise.cancel = () => {
-      const index = this.waiters.indexOf(waiter);
-      if (index >= 0) this.waiters.splice(index, 1);
-      clearTimeout(waiter.timer);
-    };
-    return promise;
-  }
-
-  failAll(error) {
-    for (const pending of this.pending.values()) {
-      clearTimeout(pending.timer);
-      pending.reject(error);
-    }
-    for (const waiter of this.waiters) {
-      clearTimeout(waiter.timer);
-      waiter.reject(error);
-    }
-    this.pending.clear();
-    this.waiters = [];
-  }
-}
-
 async function evaluate(cdp, sessionId, expression, awaitPromise = false) {
   const result = await cdp.send('Runtime.evaluate', {
     expression,
@@ -272,33 +181,19 @@ function releaseChildStreams(chrome) {
   }
 }
 
-async function stopChrome(chrome, profileRoot, timeoutMs = 5000) {
-  if (chrome.exitCode !== null || chrome.signalCode !== null) {
+async function stopChrome(chrome, profileRoot, timeoutMs = 5000, cdp = undefined) {
+  let stopped;
+  let failure;
+  try {
+    stopped = await stopChromeProcess(chrome, cdp, timeoutMs);
+  } catch (error) {
+    failure = error;
+  } finally {
+    cdp?.failAll(new Error('capture finished'));
     releaseChildStreams(chrome);
-    return;
   }
-  let settled = false;
-  const closed = new Promise(resolve => {
-    chrome.once('close', () => {
-      settled = true;
-      resolve(true);
-    });
-  });
-  const gracefulDelay = sleep(timeoutMs);
-  chrome.kill('SIGTERM');
-  const graceful = await Promise.race([closed, gracefulDelay.promise.then(() => false)]);
-  gracefulDelay.cancel();
-  if (graceful) {
-    releaseChildStreams(chrome);
-    return;
-  }
-  chrome.kill('SIGKILL');
-  const forcedDelay = sleep(timeoutMs);
-  const forced = await Promise.race([closed, forcedDelay.promise.then(() => false)]);
-  forcedDelay.cancel();
-  releaseChildStreams(chrome);
-  if (!forced && !settled) {
-    const error = new Error(`Chrome did not exit; profile retained at ${profileRoot}`);
+  if (!stopped) {
+    const error = new Error(`Chrome did not exit; profile retained at ${profileRoot}`, { cause: failure });
     error.retainProfile = true;
     throw error;
   }
@@ -324,11 +219,11 @@ async function captureFrames(chromePath, tempRoot) {
 
   const chrome = spawn(chromePath, chromeArgs, { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
   let chromeErrors = '';
-  chrome.stderr.setEncoding('utf8');
-  chrome.stderr.on('data', chunk => { chromeErrors = `${chromeErrors}${chunk}`.slice(-8000); });
-  const cdp = new PipeCdp(chrome);
-
+  let cdp;
   try {
+    cdp = new PipeCdp(chrome);
+    chrome.stderr.setEncoding('utf8');
+    chrome.stderr.on('data', chunk => { chromeErrors = `${chromeErrors}${chunk}`.slice(-8000); });
     const targets = await cdp.send('Target.getTargets');
     let target = targets.targetInfos?.find(item => item.type === 'page');
     if (!target) {
@@ -350,24 +245,20 @@ async function captureFrames(chromePath, tempRoot) {
       const wrapperPath = path.join(tempRoot, `showcase-${scene.id}.html`);
       fs.writeFileSync(wrapperPath, wrapperHtml(scene, sceneIndex));
       const loaded = cdp.waitFor('Page.loadEventFired', sessionId);
-      let navigation;
+      loaded.catch(() => {});
       try {
-        navigation = await cdp.send('Page.navigate', { url: pathToFileURL(wrapperPath).href }, sessionId);
-      } catch (error) {
+        const navigation = await cdp.send('Page.navigate', { url: pathToFileURL(wrapperPath).href }, sessionId);
+        if (navigation.errorText) throw new Error(`${scene.id}: ${navigation.errorText}`);
+        await loaded;
+      } finally {
         loaded.cancel();
-        throw error;
       }
-      if (navigation.errorText) {
-        loaded.cancel();
-        throw new Error(`${scene.id}: ${navigation.errorText}`);
-      }
-      await loaded;
       await evaluate(cdp, sessionId, `new Promise((resolve,reject)=>{const end=Date.now()+12000;const poll=()=>window.__archifyShowcaseReady?resolve(true):Date.now()>end?reject(new Error('artifact load timeout')):setTimeout(poll,40);poll()})`, true);
 
       for (let i = 0; i < framesPerScene; i += 1) {
         const fade = i === 0 ? 0.82 : i === 1 ? 0.38 : i === framesPerScene - 1 ? 0.42 : 0;
         await evaluate(cdp, sessionId, `document.documentElement.style.setProperty('--fade','${fade}')`);
-        if (i > 0) await sleep(88).promise;
+        if (i > 0) await delay(88);
         const screenshot = await cdp.send('Page.captureScreenshot', {
           format: 'png', fromSurface: true, captureBeyondViewport: false,
         }, sessionId, 20000);
@@ -381,8 +272,7 @@ async function captureFrames(chromePath, tempRoot) {
     if (chromeErrors.trim()) error.message += `\nChrome diagnostics:\n${chromeErrors.trim()}`;
     throw error;
   } finally {
-    cdp.failAll(new Error('capture finished'));
-    await stopChrome(chrome, profileRoot);
+    await stopChrome(chrome, profileRoot, undefined, cdp);
   }
 }
 
@@ -410,7 +300,7 @@ export async function withCaptureDirectory(capture) {
     retainProfile = error.retainProfile === true;
     throw error;
   } finally {
-    if (!retainProfile) fs.rmSync(tempRoot, { recursive: true, force: true });
+    if (!retainProfile) fs.rmSync(tempRoot, { recursive: true, force: true, maxRetries: 3 });
   }
 }
 
