@@ -10,6 +10,7 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 - **Ten-family diagram layout, verified one-turn repair, and Code Analysis performance (#1588).** Planarize unpinned layouts and corridor routing across native diagram renderers while keeping shared Viewer and card styles unchanged, add verified machine-readable repair edits for deterministic one-turn convergence, and optimize Code Analysis and validation hot paths.
 - **Self-contained Light-DOM Explainer contract (#1593, #1595, #1596).** Keep single-file Explainer pages lightweight (`~146 KB` smaller inline reader per page) and strictly offline. Hand-modified pages that declare `<template shadowrootmode="open|closed">`, load external stylesheets, or reference external/file URLs in CSS (`url()`, `@import`, `image-set()`) or SVG resource links now fail static verification (`explainer/unsupported-shadow-dom`, `explainer/external-style`, `explainer/unresolved-reference`); embed fonts and images as `data:` URLs instead.
+- **Devin agent-switcher target (#1634, #1635).** The homepage quick start, Start page switcher, `llms.txt` install brief, and README quick starts add `devin` (installed by the Skills CLI to `.devin/skills`); the homepage "Works with" row leads with Devin, and the nav CTA reads "Install".
 
 ## [3.3.4] — 2026-12-01
 

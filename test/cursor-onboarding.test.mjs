@@ -41,6 +41,7 @@ test('Cursor onboarding stays explicit, bilingual, and backed by the same Skill'
     ['claude-code', 'Claude Code'],
     ['opencode', 'OpenCode'],
     ['github-copilot', 'GitHub Copilot'],
+    ['devin', 'Devin'],
   ]) {
     assert.match(start, new RegExp(`data-agent="${id}">${label}<\\/button>`));
   }
