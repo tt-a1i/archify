@@ -5,10 +5,12 @@ import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
 import { containedBy, sameEntry } from '../../../archify/renderers/shared/path-semantics.mjs';
 import { spawnCli, spawnCliSync } from './resolve-cli.mjs';
 import { runWithTransientNetworkRetry } from './transient-retry.mjs';
 import { adapterCommit, manifest, release, releaseSnapshot } from './release-source.mjs';
+import { resolvePackageArchive } from '../../../scripts/package-archive.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const integrationRoot = path.resolve(here, '..');
@@ -149,6 +151,17 @@ function waitForProbe(child, file, timeoutMs) {
       else finish(new Error(`dsh boot exited ${code} signal ${signal} before writing the skill probe`));
     });
   });
+}
+
+let archivePath;
+try {
+  const { values } = parseArgs({ options: { archive: { type: 'string', multiple: true } } });
+  if (values.archive && (values.archive.length !== 1 || !values.archive[0].trim())) {
+    throw new Error('--archive requires exactly one non-empty ZIP path');
+  }
+  archivePath = resolvePackageArchive(repoRoot, values.archive?.[0]);
+} catch (error) {
+  fail('zero-regression', error.message);
 }
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-dsh-acceptance-'));
@@ -658,23 +671,24 @@ for (const PREVIOUS_RELEASE of PREVIOUS_RELEASES) {
   pass(`upgrade-uninstall-${PREVIOUS_RELEASE.version}`, { profile: UPGRADE_PROFILE, bundles: afterUpgrade.dsh?.profile?.bundles || [] });
 }
 
-const zipBlob = run('git', ['hash-object', 'archify.zip'], { cwd: repoRoot });
+const zipBlob = run('git', ['hash-object', '--no-filters', archivePath], { cwd: repoRoot });
+requireStatus('zero-regression', zipBlob, { command: 'git hash-object <selected-zip>', archivePath });
 const pkgBlob = run('git', ['hash-object', 'archify/package.json'], { cwd: repoRoot });
+requireStatus('zero-regression', pkgBlob, { command: 'git hash-object archify/package.json', archivePath });
 const skipFreshZipRebuild = process.platform === 'win32';
-const committedZip = path.join(repoRoot, 'archify.zip');
 let unzipContentsIdentical = 'not-asserted';
 let canonicalZipBytes = 'not-asserted';
 if (skipFreshZipRebuild) {
-  receipt.zipContainerNote = 'Windows extracts and smokes the committed ZIP; canonical rebuild and fresh-vs-committed equality are owned by Linux CI.';
+  receipt.zipContainerNote = 'Windows extracts and smokes the selected ZIP; canonical rebuild and fresh-vs-selected equality are owned by Linux CI.';
   const checkedDir = path.join(scratch, 'checked');
   fs.mkdirSync(checkedDir);
-  fs.copyFileSync(committedZip, path.join(checkedDir, 'committed.zip'));
-  requireStatus('zero-regression', run('tar', ['-xf', 'committed.zip'], { cwd: checkedDir }));
+  fs.copyFileSync(archivePath, path.join(checkedDir, 'selected.zip'));
+  requireStatus('zero-regression', run('tar', ['-xf', 'selected.zip'], { cwd: checkedDir }));
   const currentSmoke = run(process.execPath, [
     path.join(repoRoot, 'scripts', 'package-smoke.mjs'),
     path.join(checkedDir, 'archify'),
   ], { cwd: repoRoot, timeout: 120_000 });
-  requireStatus('zero-regression', currentSmoke, { command: 'current package-smoke.mjs <committed-zip-skill-root>' });
+  requireStatus('zero-regression', currentSmoke, { command: 'current package-smoke.mjs <selected-zip-skill-root>' });
   unzipContentsIdentical = 'not-asserted-on-windows';
 } else {
   const freshZip = path.join(scratch, 'fresh.zip');
@@ -684,14 +698,14 @@ if (skipFreshZipRebuild) {
   fs.mkdirSync(freshDir);
   fs.mkdirSync(checkedDir);
   requireStatus('zero-regression', run('unzip', ['-q', freshZip, '-d', freshDir]));
-  requireStatus('zero-regression', run('unzip', ['-q', committedZip, '-d', checkedDir]));
-  const unzipDiff = run('diff', ['-r', path.join(freshDir, 'archify'), path.join(checkedDir, 'archify')]);
+  requireStatus('zero-regression', run('unzip', ['-q', archivePath, '-d', checkedDir]));
+  const unzipDiff = run('diff', ['-r', freshDir, checkedDir]);
   if (unzipDiff.status !== 0) {
-    fail('zero-regression', 'fresh ZIP contents drifted from the committed ZIP', { diff: unzipDiff.stdout });
+    fail('zero-regression', 'fresh ZIP contents drifted from the selected archive', { diff: unzipDiff.stdout });
   }
   if (process.platform === 'linux') {
-    if (!fs.readFileSync(freshZip).equals(fs.readFileSync(committedZip))) {
-      fail('zero-regression', 'canonical Linux ZIP bytes drifted from the committed archive');
+    if (!fs.readFileSync(freshZip).equals(fs.readFileSync(archivePath))) {
+      fail('zero-regression', 'canonical Linux ZIP bytes drifted from the selected archive');
     }
     canonicalZipBytes = 'verified';
   }
@@ -700,6 +714,7 @@ if (skipFreshZipRebuild) {
 const skillsList = run('npx', ['-y', 'skills', 'add', repoRoot, '--list', '--full-depth'], { cwd: repoRoot, timeout: 120_000 });
 requireStatus('zero-regression', skillsList, { command: 'npx skills add --list --full-depth' });
 pass('zero-regression', {
+  archivePath,
   archifyZipBlob: zipBlob.stdout.trim(),
   archifyPackageBlob: pkgBlob.stdout.trim(),
   unzipContentsIdentical,
