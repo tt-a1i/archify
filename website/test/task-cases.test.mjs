@@ -109,6 +109,19 @@ test('all six built task answers publish static content, reciprocal metadata, an
     for (const value of [...copy.shortAnswer, ...copy.limits, ...copy.path.flatMap(step => step.paragraphs), copy.starterPrompt]) assert.ok(visible.includes(value), `${file}: missing authored answer text`);
     assert.ok(visible.includes(proof.artifactSha256.slice(0, 12)), `${file}: missing real artifact digest`);
     assert.ok(visible.includes(proof.sourceSha256.slice(0, 12)), `${file}: missing real source digest`);
+    assert.ok(visible.includes(lang === 'zh' ? '原始导出 SHA-256' : 'Original export SHA-256'), `${file}: original export digest label`);
+    assert.ok(visible.includes(lang === 'zh' ? '源 JSON SHA-256' : 'Source JSON SHA-256'), `${file}: source JSON digest label`);
+    assert.ok(visible.includes(lang === 'zh'
+      ? '成品摘要对应插入站点发布元信息块之前的原始独立导出文件；JSON 源输入按原字节提供。'
+      : 'The artifact digest hashes the standalone export before the site publication metadata block is inserted; the JSON source is served byte-identical.'), `${file}: digest scope clarification`);
+    const citation = nodes(article).find(node => node.tagName === 'code' && attr(node, 'id') === 'task-markdown-citation');
+    const citationTitle = lang === 'zh' ? copy.question.replace(/[？?]$/, '') : copy.title.replace(/ — Archify$/, '');
+    const citationNote = lang === 'zh' ? 'Archify 任务答案，附有经校验的源文件支撑图解。' : 'Archify task answer with a verified source-backed diagram.';
+    assert.equal(text(citation), `[${citationTitle}](${canonicalUrl(item.page, lang)})\n\n${citationNote}`, `${file}: clean Markdown citation`);
+    const citeButton = nodes(article).find(node => node.tagName === 'button' && attr(node, 'data-copy-markdown') !== undefined);
+    assert.ok(citeButton, `${file}: Markdown copy button`);
+    assert.equal(attr(citeButton, 'data-copy-markdown'), text(citation));
+    assert.ok(!/[?&](utm_|gclid|fbclid)/i.test(text(citation)), `${file}: citation has no tracking parameters`);
     const links = nodes(article).filter(node => node.tagName === 'a').map(node => attr(node, 'href'));
     for (const href of [proof.artifact, proof.input, 'cases/explainer/p99-tail-latency.html', 'cases/explainer/tls-first-visit.html', 'cases/mco-runtime.html']) {
       let expectedHref = lang === 'zh' && href === 'cases/mco-runtime.html' ? `zh/${href}` : href;
@@ -179,13 +192,43 @@ test('real Chrome: task answers stay static, responsive, anchored, and language-
     await browser.cdp.send('Emulation.setScriptExecutionDisabled', { value: true }, session);
     await browser.cdp.send('Page.reload', { ignoreCache: true }, session);
     await new Promise(resolve => setTimeout(resolve, 100));
-    const staticState = await evaluate(`({ lang: document.documentElement.lang, h1: document.querySelectorAll('article h1').length, answer: [...document.querySelectorAll('#answer > p')].map(node => node.textContent.trim()).join(''), overflow: document.documentElement.scrollWidth - innerWidth })`);
+    const staticState = await evaluate(`({ lang: document.documentElement.lang, h1: document.querySelectorAll('article h1').length, answer: [...document.querySelectorAll('#answer > p')].map(node => node.textContent.trim()).join(''), overflow: document.documentElement.scrollWidth - innerWidth, citation: document.getElementById('task-markdown-citation').textContent, citationVisible: document.querySelector('.markdown-citation').open && document.getElementById('task-markdown-citation').getBoundingClientRect().width > 0 })`);
+    const expectedCitation = `[${lang === 'zh' ? taskCases[0].zh.question.replace(/[？?]$/, '') : taskCases[0].en.title.replace(/ — Archify$/, '')}](${canonicalUrl(taskCases[0].page, lang)})\n\n${lang === 'zh' ? 'Archify 任务答案，附有经校验的源文件支撑图解。' : 'Archify task answer with a verified source-backed diagram.'}`;
+    assert.equal(staticState.citation, expectedCitation);
+    assert.equal(staticState.citationVisible, true);
+    assert.ok(!/[?&](utm_|gclid|fbclid)/i.test(staticState.citation));
     assert.equal(staticState.lang, lang === 'zh' ? 'zh-Hans' : 'en');
     assert.equal(staticState.h1, 1);
     assert.equal(staticState.answer, taskCases[0][lang].shortAnswer.join(''));
     assert.ok(staticState.overflow <= 0, `${lang}/${width}: horizontal overflow ${staticState.overflow}px`);
     await browser.cdp.send('Emulation.setScriptExecutionDisabled', { value: false }, session);
     await navigate(urlFor(lang));
+    for (const [api, fallback] of [['success', 'false'], ['missing', 'true'], ['missing', 'false'], ['reject', 'true']]) {
+      const receipt = await evaluate(`(async () => {
+        const button = document.querySelector('[data-copy-markdown]');
+        const status = document.getElementById(button.getAttribute('aria-describedby'));
+        const expected = document.getElementById('task-markdown-citation').textContent;
+        const writes = [], legacy = [];
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: ${JSON.stringify(api)} === 'missing' ? undefined : { writeText: async text => { writes.push(text); if (${JSON.stringify(api)} === 'reject') throw Error('denied'); } } });
+        document.execCommand = command => { legacy.push({ command, text: document.activeElement.value }); return ${JSON.stringify(fallback)} === 'true'; };
+        status.textContent = '';
+        button.scrollIntoView({ block: 'center', behavior: 'instant' }); button.focus({ preventScroll: true });
+        const before = { overflow: document.documentElement.scrollWidth - innerWidth, scroll: scrollY };
+        button.click();
+        for (let i = 0; !status.textContent && i < 30; i++) await new Promise(resolve => setTimeout(resolve, 10));
+        return { expected, writes, legacy, status: status.textContent, focus: document.activeElement === button, overflow: document.documentElement.scrollWidth - innerWidth, scrollDelta: scrollY - before.scroll, areas: document.querySelectorAll('textarea').length };
+      })()`);
+      const ok = api === 'success' || fallback === 'true';
+      assert.deepEqual(receipt.writes, api === 'missing' ? [] : [expectedCitation]);
+      assert.deepEqual(receipt.legacy, api === 'success' ? [] : [{ command: 'copy', text: expectedCitation }]);
+      assert.equal(receipt.status, lang === 'zh' ? (ok ? '已复制到剪贴板。' : '复制失败，请手动选择文本。') : (ok ? 'Copied to clipboard.' : 'Copy failed. Select the text manually.'));
+      assert.equal(receipt.focus, true); assert.equal(receipt.areas, 0); assert.equal(receipt.scrollDelta, 0);
+      assert.ok(receipt.overflow <= 0, `${lang}/${width}: copy feedback overflow ${receipt.overflow}px`);
+      if (api === 'success') {
+        const image = await browser.cdp.send('Page.captureScreenshot', { format: 'png' }, session);
+        fs.writeFileSync(path.join(evidenceDir, `task-case-citation-${lang}-${width}.png`), Buffer.from(image.data, 'base64'));
+      }
+    }
     const toc = await evaluate(`[...document.querySelectorAll('.article-toc a')].map(link => ({ hash: link.hash, exists: !!document.getElementById(link.hash.slice(1)) }))`);
     assert.equal(toc.length, 6);
     assert.ok(toc.every(link => link.exists));

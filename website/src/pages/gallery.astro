@@ -7,6 +7,7 @@ import Navigation from '../components/Navigation.astro';
 import head from '../data/gallery-head.html?raw';
 import css from '../styles/gallery.css?raw';
 import pageScript from '../scripts/gallery.js?raw';
+import clipboardScript from '../scripts/clipboard.js?raw';
 const { lang = 'en' } = Astro.props;
 ---
 <SiteLayout page="gallery" lang={lang} head={versioned(head)} css={css}>
@@ -184,6 +185,6 @@ receipt {gallery.checkCount} checks / {gallery.entryCount} artifacts / determini
 
   <script is:inline id="gallery-manifest" type="application/json" set:html={jsonScript(gallery, true)}></script>
   <script is:inline src="assets/site-language.js"></script>
-  <script is:inline set:html={versioned(pageScript)}></script>
+  <script is:inline set:html={versioned(pageScript + clipboardScript)}></script>
 
 </SiteLayout>

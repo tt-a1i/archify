@@ -35,4 +35,12 @@
 .task-evidence strong { display:block; margin-bottom:.5rem; font-size:.82rem; }
 .task-evidence p { margin:0; }
 .task-evidence code { overflow-wrap:anywhere; }
+.digest-note { font-size:.85rem; line-height:1.7; }
+.markdown-citation { margin:1.5rem 0; padding:1rem; border:1px solid var(--line-hi); border-radius:12px; background:var(--surface); }
+.markdown-citation summary { min-height:44px; display:flex; align-items:center; cursor:pointer; font-weight:600; }
+.markdown-citation pre { margin:1rem 0 .75rem; }
+.markdown-citation-actions { display:flex; align-items:center; flex-wrap:wrap; gap:.75rem; }
+.markdown-citation-actions button { min-height:44px; padding:.5rem .9rem; border:1px solid var(--line-hi); border-radius:8px; background:var(--surface); color:var(--text); font:inherit; cursor:pointer; }
+.copy-status { margin:0; font-size:.85rem; color:var(--text-2); }
+.copy-status:empty { display:none; }
 @media(max-width:520px) { .task-evidence { grid-template-columns:1fr; } }
