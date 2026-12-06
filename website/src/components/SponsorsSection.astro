@@ -29,7 +29,8 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
     </header>
 
     <div class="drafting-plate fade-up d1">
-      <!-- 1. FEATURED SPOTLIGHT: KIMI WORK (LARGEST, TOP FULL-WIDTH) -->
+      <!-- 1. FEATURED TIER: KIMI WORK AND DEVIN AMBASSADOR, SIDE BY SIDE -->
+      <div class="featured-tier">
       <a
         class="kimi-spotlight"
         href={lang === 'zh' ? featuredPartner.href.zh : featuredPartner.href.en}
@@ -86,6 +87,65 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
           </div>
         </div>
       </a>
+      <a
+        class="featured-devin"
+        href={devinAmbassador.href}
+        target="_blank"
+        rel="noopener"
+        aria-label="Devin Ambassador"
+      >
+        <div class="kimi-copy">
+          <div class="kimi-eyebrow-row">
+            <span class="kimi-eyebrow">
+              <i class="devin-dot" aria-hidden="true"></i>
+              <span data-en={devinAmbassador.category.en} data-zh={devinAmbassador.category.zh}>{devinAmbassador.category.en}</span>
+            </span>
+            <span class="devin-badge" data-en={devinAmbassador.highlight.en} data-zh={devinAmbassador.highlight.zh}>
+              {devinAmbassador.highlight.en}
+            </span>
+          </div>
+
+          <h3 class="kimi-headline" data-en={devinAmbassador.headline.en} data-zh={devinAmbassador.headline.zh}>
+            {devinAmbassador.headline.en}
+          </h3>
+
+          <p class="kimi-summary" data-en={devinAmbassador.summary.en} data-zh={devinAmbassador.summary.zh}>
+            {devinAmbassador.summary.en}
+          </p>
+
+          <div class="kimi-cta-row">
+            <span class="kimi-cta-btn">
+              <span data-en={`${devinAmbassador.cta.en} →`} data-zh={`${devinAmbassador.cta.zh} →`}>{devinAmbassador.cta.en} →</span>
+            </span>
+          </div>
+        </div>
+
+        <div class="kimi-visual">
+          <div class="kimi-poster-frame devin-mark-frame" aria-hidden="true">
+            <img
+              class="devin-logo-for-light"
+              src={`${sponsorAssetBase}/Devin_Primary_Logo.svg`}
+              alt=""
+              width="342"
+              height="80"
+              loading="lazy"
+              decoding="async"
+            />
+            <img
+              class="devin-logo-for-dark"
+              src={`${sponsorAssetBase}/Devin_Primary_Logo_Light.svg`}
+              alt=""
+              width="342"
+              height="80"
+              loading="lazy"
+              decoding="async"
+            />
+          </div>
+        </div>
+      </a>
+    </div>
+
+
 
       <!-- DIVIDER RAIL -->
       <div class="plate-rail">
@@ -210,46 +270,6 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
         ))}
       </div>
 
-      <a
-        class="devin-ambassador"
-        href={devinAmbassador.href}
-        target="_blank"
-        rel="noopener"
-        aria-label="Devin Ambassador"
-      >
-        <div class="devin-ambassador-brand">
-          <img
-            class="devin-logo-for-light"
-            src={`${sponsorAssetBase}/Devin_Primary_Logo.svg`}
-            alt=""
-            width="342"
-            height="80"
-            loading="lazy"
-            decoding="async"
-          />
-          <img
-            class="devin-logo-for-dark"
-            src={`${sponsorAssetBase}/Devin_Primary_Logo_Light.svg`}
-            alt=""
-            width="342"
-            height="80"
-            loading="lazy"
-            decoding="async"
-          />
-        </div>
-        <div class="devin-ambassador-copy">
-          <span class="devin-ambassador-label" data-en={devinAmbassador.category.en} data-zh={devinAmbassador.category.zh}>
-            {devinAmbassador.category.en}
-          </span>
-          <p class="devin-ambassador-summary" data-en={devinAmbassador.summary.en} data-zh={devinAmbassador.summary.zh}>
-            {devinAmbassador.summary.en}
-          </p>
-          <span class="devin-ambassador-cta" data-en={`${devinAmbassador.cta.en} →`} data-zh={`${devinAmbassador.cta.zh} →`}>
-            {devinAmbassador.cta.en} →
-          </span>
-        </div>
-      </a>
-
       <!-- FOOTER BAR: BECOME A SPONSOR + DISCLOSURE -->
       <div class="plate-footer">
         <p class="plate-disclosure">
@@ -355,6 +375,94 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
     content: '+';
     top: 0.65rem;
     right: 0.85rem;
+  }
+
+
+  /* Featured tier: Kimi and Devin share one row and typographic scale */
+  .featured-tier {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: stretch;
+  }
+  .featured-tier .kimi-spotlight,
+  .featured-devin {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    height: 100%;
+    padding: 1.85rem 1.85rem 1.75rem;
+    gap: 1.35rem;
+    grid-template-columns: none;
+  }
+  .featured-devin {
+    position: relative;
+    text-decoration: none;
+    color: var(--text);
+    border-left: 1px solid var(--line-hi);
+    background:
+      radial-gradient(540px circle at 18% 0%, rgba(var(--fg-rgb), 0.04), transparent 72%),
+      radial-gradient(520px circle at 88% 100%, rgba(var(--accent-rgb), 0.08), transparent 72%);
+    transition: background 0.25s var(--ease-out);
+  }
+  .featured-devin:hover,
+  .featured-devin:focus-visible {
+    background:
+      radial-gradient(580px circle at 18% 0%, rgba(var(--fg-rgb), 0.07), transparent 75%),
+      radial-gradient(560px circle at 88% 100%, rgba(var(--accent-rgb), 0.12), transparent 75%);
+  }
+  .featured-devin:hover .kimi-cta-btn,
+  .featured-devin:focus-visible .kimi-cta-btn {
+    background: var(--accent);
+    color: var(--on-accent);
+    transform: translateY(-1px);
+  }
+  .featured-devin:hover .kimi-poster-frame,
+  .featured-devin:focus-visible .kimi-poster-frame {
+    transform: translateY(-2px);
+    border-color: var(--line-strong);
+  }
+  .featured-tier .kimi-copy,
+  .featured-devin .kimi-copy {
+    flex: 1 1 auto;
+  }
+  .featured-tier .kimi-visual,
+  .featured-devin .kimi-visual {
+    margin-top: auto;
+  }
+  .devin-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--text);
+    opacity: 0.7;
+  }
+  .devin-badge {
+    padding: 0.2rem 0.6rem;
+    border-radius: 999px;
+    border: 1px solid var(--line-hi);
+    background: rgba(var(--fg-rgb), 0.04);
+    color: var(--text);
+    font-size: 0.5625rem;
+    font-weight: 600;
+  }
+  .devin-mark-frame {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 148px;
+    padding: 1.75rem 1.5rem;
+  }
+  .devin-mark-frame img {
+    width: auto;
+    height: 56px;
+    max-width: 100%;
+  }
+  .devin-mark-frame .devin-logo-for-dark,
+  :global(html[data-theme="dark"]) .devin-mark-frame .devin-logo-for-light {
+    display: none;
+  }
+  :global(html[data-theme="dark"]) .devin-mark-frame .devin-logo-for-dark {
+    display: block;
   }
 
   /* ══════════════════════════════════════
@@ -639,70 +747,6 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
     transform: translateY(-1px);
   }
 
-  /* Unpaid Devin Ambassador row: full-width, official light/dark wordmarks, not a paid card */
-  .devin-ambassador {
-    display: grid;
-    grid-template-columns: minmax(160px, 240px) minmax(0, 1fr);
-    gap: 1.5rem 2rem;
-    align-items: center;
-    padding: 1.5rem 1.85rem 1.55rem;
-    border-top: 1px solid var(--line-hi);
-    text-decoration: none;
-    color: var(--text);
-    background: transparent;
-    transition: background 0.22s var(--ease-out);
-  }
-  .devin-ambassador:hover,
-  .devin-ambassador:focus-visible {
-    background: rgba(var(--fg-rgb), 0.028);
-  }
-  .devin-ambassador-brand {
-    display: flex;
-    align-items: center;
-    min-width: 0;
-  }
-  .devin-ambassador-brand img {
-    display: block;
-    height: 38px;
-    width: auto;
-    max-width: 100%;
-  }
-  .devin-ambassador-brand .devin-logo-for-dark,
-  :global(html[data-theme="dark"]) .devin-ambassador-brand .devin-logo-for-light {
-    display: none;
-  }
-  :global(html[data-theme="dark"]) .devin-ambassador-brand .devin-logo-for-dark {
-    display: block;
-  }
-  .devin-ambassador-copy {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.55rem;
-    min-width: 0;
-  }
-  .devin-ambassador-label {
-    font-family: var(--font-mono);
-    font-size: 0.625rem;
-    font-weight: 500;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: var(--text-3);
-  }
-  .devin-ambassador-summary {
-    margin: 0;
-    font-size: 0.9rem;
-    line-height: 1.7;
-    color: var(--text-2);
-    text-wrap: pretty;
-  }
-  .devin-ambassador-cta {
-    font-size: 0.8125rem;
-    font-weight: 600;
-    color: var(--accent-text);
-  }
-
-
   .lockup-wordmark {
     fill: var(--text);
     font-family: var(--font-grot);
@@ -830,8 +874,19 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
      RESPONSIVE BREAKPOINTS
   ══════════════════════════════════════ */
   @media (max-width: 1080px) {
+    .featured-tier {
+      grid-template-columns: 1fr;
+    }
+    .featured-devin {
+      border-left: 0;
+      border-top: 1px solid var(--line-hi);
+    }
     .kimi-spotlight {
       grid-template-columns: 1fr;
+      padding: 1.75rem;
+    }
+    .featured-tier .kimi-spotlight,
+    .featured-devin {
       padding: 1.75rem;
     }
     .sponsors-grid {
@@ -856,6 +911,11 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
       padding: 0 1rem;
     }
     .kimi-spotlight {
+      padding: 1.25rem;
+      gap: 1.25rem;
+    }
+    .featured-tier .kimi-spotlight,
+    .featured-devin {
       padding: 1.25rem;
       gap: 1.25rem;
     }
@@ -891,13 +951,6 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
     }
     .plate-inquire {
       white-space: normal;
-    }
-  }
-
-  @media (max-width: 720px) {
-    .devin-ambassador {
-      grid-template-columns: 1fr;
-      gap: 1rem;
     }
   }
 

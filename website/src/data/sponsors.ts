@@ -244,6 +244,10 @@ export const devinAmbassador = {
     en: 'DEVIN AMBASSADOR',
     zh: 'DEVIN AMBASSADOR',
   },
+  headline: {
+    en: 'Devin Ambassador.',
+    zh: 'Devin Ambassador.',
+  },
   summary: {
     en: "Archify's maintainer is a Devin Ambassador. We added Devin here on our own initiative to show our support and help more developers discover Devin.",
     zh: 'Archify 的维护者是 Devin Ambassador。我们自发将 Devin 挂在此处，以表示支持，并帮助更多开发者了解 Devin。',

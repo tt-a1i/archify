@@ -1,5 +1,7 @@
 ---
 import { featuredPartner, sponsorsList, devinAmbassador } from '../data/sponsors';
+
+const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/sponsors`;
 ---
 
 <section class="sponsors-strip" aria-label="Partners and sponsors">
@@ -14,7 +16,7 @@ import { featuredPartner, sponsorsList, devinAmbassador } from '../data/sponsors
       </div>
 
       <ul class="strip-brands">
-        <!-- Featured: Kimi Work (prominent pill) -->
+        <!-- Featured tier: Kimi Work and Devin Ambassador, side by side -->
         <li>
           <a class="strip-item strip-featured" href="community.html#sponsors">
             <svg class="strip-kimi-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -26,6 +28,16 @@ import { featuredPartner, sponsorsList, devinAmbassador } from '../data/sponsors
             <span class="strip-tag" data-en="Official Plugin" data-zh="官方插件">Official Plugin</span>
           </a>
         </li>
+        <li>
+          <a class="strip-item strip-featured" href="community.html#sponsors">
+            <span class="strip-devin-icon" aria-hidden="true">
+              <img class="strip-devin-for-light" src={`${sponsorAssetBase}/Devin_Symbol.svg`} width="22" height="25" alt="" />
+              <img class="strip-devin-for-dark" src={`${sponsorAssetBase}/Devin_Symbol_Light.svg`} width="22" height="25" alt="" />
+            </span>
+            <strong data-en={devinAmbassador.name.en} data-zh={devinAmbassador.name.zh}>{devinAmbassador.name.en}</strong>
+            <span class="strip-tag" data-en="Ambassador" data-zh="Ambassador">Ambassador</span>
+          </a>
+        </li>
 
         <!-- Unified 6 sponsors in README order -->
         {sponsorsList.map((sponsor) => (
@@ -35,12 +47,6 @@ import { featuredPartner, sponsorsList, devinAmbassador } from '../data/sponsors
             </a>
           </li>
         ))}
-        <li>
-          <a class="strip-item" href="community.html#sponsors">
-            <span data-en={devinAmbassador.name.en} data-zh={devinAmbassador.name.zh}>{devinAmbassador.name.en}</span>
-            <span class="strip-tag" data-en="Ambassador" data-zh="Ambassador">Ambassador</span>
-          </a>
-        </li>
       </ul>
     </div>
   </div>
@@ -114,6 +120,26 @@ import { featuredPartner, sponsorsList, devinAmbassador } from '../data/sponsors
     width: 22px;
     height: 22px;
     flex-shrink: 0;
+  }
+  .strip-devin-icon {
+    width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .strip-devin-icon img {
+    width: 18px;
+    height: auto;
+    display: block;
+  }
+  .strip-devin-icon .strip-devin-for-dark,
+  :global(html[data-theme="dark"]) .strip-devin-icon .strip-devin-for-light {
+    display: none;
+  }
+  :global(html[data-theme="dark"]) .strip-devin-icon .strip-devin-for-dark {
+    display: block;
   }
   .strip-tag {
     padding: 0.12rem 0.45rem;
