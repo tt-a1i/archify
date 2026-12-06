@@ -33,7 +33,7 @@ Confirm this scope first:
 
    `npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent cursor --agent codex --agent claude-code --agent opencode --agent github-copilot --agent devin --global --copy --yes`
 
-   Omit `--global` for a project-only install. Do not add other skills, agents, sources, or force flags. On native Windows, install Devin per project (omit `--global`): the installer's global Devin path (`~/.config/devin/skills`) is not where Devin on Windows looks.
+   Omit `--global` for a project-only install. Do not add other skills, agents, sources, or force flags. On native Windows, omit `--global` for Devin.
 
 3. Verify with the installed package. `<installed-path>` is the directory the installer reported for `archify` (a global copy is often under a `skills/archify` directory the agent already scans; a project copy is often `.agents/skills/archify`). The companion is installed beside it as `archify-pr`.
 
