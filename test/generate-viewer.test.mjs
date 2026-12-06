@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { generateViewer } from '../scripts/generate-viewer.mjs';
+import { generateViewer, viewerCssSources } from '../scripts/generate-viewer.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const marker = '/* ARCHIFY:READER_LAYOUT */';
@@ -39,15 +39,19 @@ function fixture(t) {
   fs.copyFileSync(path.join(repoRoot, analysisClient, 'entry.css'), path.join(root, analysisClient, 'entry.css'));
   fs.copyFileSync(path.join(repoRoot, 'archify/renderers/shared/path-semantics.mjs'), path.join(root, 'archify/renderers/shared/path-semantics.mjs'));
   fs.cpSync(path.join(repoRoot, 'viewer'), path.join(root, 'viewer'), { recursive: true });
-  fs.copyFileSync(path.join(repoRoot, 'scripts/generate-viewer.mjs'), path.join(root, 'scripts/generate-viewer.mjs'));
   const output = path.join(root, 'archify/assets/template.html');
+  fs.copyFileSync(path.join(repoRoot, 'scripts/generate-viewer.mjs'), path.join(root, 'scripts/generate-viewer.mjs'));
+  const cssDirectory = path.join(root, 'viewer/css');
+  const discoveredCss = fs.readdirSync(cssDirectory).filter(file => file.endsWith('.css'))
+    .sort().map(file => `css/${file}`);
+  assert.deepEqual(discoveredCss, viewerCssSources,
+    `viewer/css must match viewerCssSources; missing=${viewerCssSources.filter(file => !discoveredCss.includes(file)).join(', ') || 'none'}; extra=${discoveredCss.filter(file => !viewerCssSources.includes(file)).join(', ') || 'none'}`);
   fs.copyFileSync(path.join(repoRoot, 'archify/assets/template.html'), output);
   return {
     root, output,
     shell: path.join(root, 'viewer/template.source.html'),
     fonts: path.join(root, 'viewer/fonts.css'),
-    viewerCss: fs.readdirSync(path.join(root, 'viewer/css')).filter(file => file.endsWith('.css'))
-      .sort().map(file => path.join(root, 'viewer/css', file)),
+    viewerCss: discoveredCss.map(file => path.join(root, 'viewer', file)),
     analysisEntry: path.join(root, analysisClient, 'entry.css'),
     export: path.join(root, 'viewer/export.js'),
     reader: path.join(root, 'viewer/reader-layout.js'),
@@ -185,14 +189,15 @@ test('assembly failure matrix preserves a valid artifact', { concurrency: false 
     }
   }
   generateViewer({ root: f.root });
-  async function rejectsWithoutOverwrite(label, owner, mutate) {
+  const markerError = (slot, count) => new RegExp(`Expected exactly one ${slot.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} marker in Viewer source \\(found ${count}\\)\\.`);
+  async function rejectsWithoutOverwrite(label, owner, mutate, expected) {
     await t.test(`assembly rejects ${label} without overwriting a valid artifact`, () => {
       const previous = fs.readFileSync(f.output);
       const original = fs.readFileSync(owner);
       try {
         mutate();
         for (const check of [false, true]) {
-          assert.throws(() => generateViewer({ root: f.root, check }), /ENOENT|marker|empty/, label);
+          assert.throws(() => generateViewer({ root: f.root, check }), expected, label);
           assert.deepEqual(fs.readFileSync(f.output), previous);
           assert.deepEqual(fs.readdirSync(path.dirname(f.output)), ['template.html']);
         }
@@ -202,20 +207,29 @@ test('assembly failure matrix preserves a valid artifact', { concurrency: false 
       }
     });
   }
-  await rejectsWithoutOverwrite('missing shell', f.shell, () => fs.unlinkSync(f.shell));
+  await rejectsWithoutOverwrite('missing shell', f.shell, () => fs.unlinkSync(f.shell), /ENOENT/);
   for (const [fragment, slot] of Object.entries(fragments)) {
     const owner = fragment === 'cleanup' ? f.export : f.shell;
+    const expectedMarkerError = fragment === 'cleanup'
+      ? /export\.js must contain exactly one \/\* ARCHIFY:EXPORT_CLEANUP \*\/ marker\./
+      : markerError(slot, 0);
     await rejectsWithoutOverwrite(`${fragment}: missing marker`, owner,
-      () => fs.writeFileSync(owner, fs.readFileSync(owner, 'utf8').replace(slot, '')));
+      () => fs.writeFileSync(owner, fs.readFileSync(owner, 'utf8').replace(slot, '')), expectedMarkerError);
     await rejectsWithoutOverwrite(`${fragment}: duplicate marker`, owner,
-      () => fs.appendFileSync(owner, slot));
+      () => fs.appendFileSync(owner, slot), fragment === 'cleanup'
+        ? /export\.js must contain exactly one \/\* ARCHIFY:EXPORT_CLEANUP \*\/ marker\./
+        : markerError(slot, 2));
     for (const file of fragmentFiles(f, fragment)) {
       const label = path.relative(f.root, file);
-      await rejectsWithoutOverwrite(`${label}: missing fragment`, file, () => fs.unlinkSync(file));
-      await rejectsWithoutOverwrite(`${label}: empty fragment`, file, () => fs.writeFileSync(file, ' \n'));
+      await rejectsWithoutOverwrite(`${label}: missing fragment`, file, () => fs.unlinkSync(file), /ENOENT/);
+      await rejectsWithoutOverwrite(`${label}: empty fragment`, file, () => fs.writeFileSync(file, ' \n'), /empty/);
       for (const [embedded, embeddedSlot] of Object.entries(fragments)) {
+        const viewerRelative = path.relative(path.join(f.root, 'viewer'), file).split(path.sep).join('/');
+        const expected = fragment === 'export' && embedded === 'cleanup'
+          ? /export\.js must contain exactly one \/\* ARCHIFY:EXPORT_CLEANUP \*\/ marker\./
+          : new RegExp(`Unexpected ${embeddedSlot.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} marker in ${viewerRelative.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.`);
         await rejectsWithoutOverwrite(`${label}: ${embedded} marker`, file,
-          () => fs.appendFileSync(file, embeddedSlot));
+          () => fs.appendFileSync(file, embeddedSlot), expected);
       }
     }
   }

@@ -419,6 +419,8 @@ export function createPlacementPasses({
         }
         titles = { ...titles, boundaries };
       }
+      // Label placement below can only move labels on the changed routes.
+      if (current.labels.some(label => !updates.has(label.relation) && coversStroke(label))) return false;
       const protectedEndpoints = new Map(current.protectedEndpoints);
       for (const route of changedRoutes) {
         if (protectedEndpoints.has(route.relationIndex)) protectedEndpoints.set(route.relationIndex, endpointLabelZones(route));
@@ -430,7 +432,7 @@ export function createPlacementPasses({
       const candidate = changes.some(({ conn }) => conn.label) ? finishAutomaticLabels(proposed, true, {
         canMove: label => updates.has(label.relation), sideOnly: changedRoutes.some(route => route.points.length === 2),
       }) : proposed;
-      if (candidate.labels.some(coversStroke)) return false;
+      if (candidate.labels.some(label => updates.has(label.relation) && coversStroke(label))) return false;
       if (reattach && !changedRoutes.every(route => {
         const label = candidate.labels.find(label => label.relation === route.relation);
         const previous = current.routes.find(previous => previous.relation === route.relation);
