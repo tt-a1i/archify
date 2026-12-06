@@ -65,8 +65,8 @@ snapshot in three specific ways:
   repository is optional; plain-language prompts also create `.archify.md`
   one-page explainers and everyday workflow HTML files.
 - **Canonical install command**: `npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent <agent> --global --copy --yes`
-  (with `--agent` set to `claude-code`, `codex`, `cursor`, `opencode`, or
-  `github-copilot`; omit `--global` for a project-only install). Treat older
+  (with `--agent` set to `claude-code`, `codex`, `cursor`, `opencode`,
+  `github-copilot`, or `devin`; omit `--global` for a project-only install). Treat older
   articles citing "five diagram types" or community notes citing
   `npx skills add tt-a1i/archify -g` as describing early September 2026
   snapshots rather than the current release.
