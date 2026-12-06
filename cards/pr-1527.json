@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1527,
+  "author": "asts-top",
+  "title": "fix(code-analysis): bound repeated Rust glob resolution",
+  "mergedAt": "2026-12-06T15:05:58Z",
+  "mergeCommit": "1a47833dd9ebbc9f568d49652a1252e3d318e413",
+  "url": "https://github.com/tt-a1i/archify/pull/1527"
+}
