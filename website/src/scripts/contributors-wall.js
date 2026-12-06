@@ -114,8 +114,10 @@
       else openSolo(tile);
     });
     front.addEventListener('keydown', function (event) {
-      // As a toggle button in the spotlight, Space flips like Enter.
-      if (event.key === ' ' && tile.classList.contains('is-solo')) { event.preventDefault(); front.click(); }
+      // It acts as a button, so Space activates it like Enter (opening the spotlight or flipping).
+      if (event.key !== ' ') return;
+      event.preventDefault();
+      if (!event.repeat) front.click();
     });
     tile.querySelector('.cw-unflip').addEventListener('click', function (event) { setFlipped(tile, false, event.detail === 0); });
     // Clicking the back's empty space turns the card over again; its links still navigate.
