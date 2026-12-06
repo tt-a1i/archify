@@ -392,6 +392,22 @@ function aggregate(edges, side, owner, owners) {
 // page can show the cited line with the whole file around it to scroll
 // through. Include listed component files as well as cited evidence files.
 const INLINE_SOURCE_LIMIT = 8 * 1024 * 1024;
+// JSON.stringify uses two-character escapes for the first group and six for
+// other controls and lone surrogates. scriptSafeJson also escapes <, LS and PS.
+const INLINE_LINE_ESCAPES = /(["\\\b\t\n\f\r])|[\x00-\x1f<\u2028\u2029\uD800-\uDFFF]/gu;
+
+function remainingSnippetBudget(file, snippet, budget) {
+  // Count source lines without creating an escaped copy of the source text.
+  for (const [index, line] of snippet.lines.entries()) {
+    budget -= line.length + 2 + (index === 0 ? 0 : 1); // quotes and array separators
+    if (budget < 0) return budget;
+    for (const [, shortEscape] of line.matchAll(INLINE_LINE_ESCAPES)) {
+      budget -= shortEscape ? 1 : 5;
+      if (budget < 0) return budget;
+    }
+  }
+  return budget - scriptSafeJson(file).length - 1 - scriptSafeJson({ ...snippet, lines: [] }).length;
+}
 
 function collectSnippets(findings, sourceRoot, components, facts, externalEvidence = [], pullRequest = null, writeSnippet = null) {
   const captured = new Map([...(pullRequest?.headSources || []), ...externalEvidence, ...(facts?.files || [])].filter(f => typeof f.sourceText === 'string').map(f => [f.path, f.sourceText]));
@@ -406,14 +422,14 @@ function collectSnippets(findings, sourceRoot, components, facts, externalEviden
     for (const location of f.external?.locations || []) if (location.file) wanted.add(location.file);
   }
   const selected = new Map([...wanted].filter(file => captured.has(file)).map(file => [file, captured.get(file)]));
-  let size = 0;
-  for (const text of selected.values()) size += text.length;
-  const defer = writeSnippet && size > INLINE_SOURCE_LIMIT;
   const previousPaths = new Map((pullRequest?.changedFiles || [])
     .filter(file => file.status === 'renamed' && file.previousPath)
     .map(file => [file.path, file.previousPath]));
   const changes = sourceChanges(pullRequest?.sourceGitRoot || sourceRoot, facts?.repository, selected, previousPaths);
   const out = Object.create(null);
+  const deferSnippet = snippet => ({ total: snippet.total, sourceId: writeSnippet(snippet) });
+  let budget = INLINE_SOURCE_LIMIT - 2; // outer object braces
+  let hasInlineSnippet = false;
   for (const file of [...wanted].sort()) {
     let text = captured.get(file);
     // New working-tree facts must never fall back to mutable source files.
@@ -430,10 +446,16 @@ function collectSnippets(findings, sourceRoot, components, facts, externalEviden
     const lines = text.split(/\r?\n/);
     if (lines.length && lines[lines.length - 1] === '') lines.pop();
     const snippet = { total: lines.length, lines, ...(changes.has(file) ? { changes: changes.get(file) } : {}) };
-    if (defer) {
-      const id = writeSnippet(snippet);
-      out[file] = { total: snippet.total, sourceId: id };
-    } else out[file] = snippet;
+    if (writeSnippet && budget >= 0) {
+      if (hasInlineSnippet) budget--; // object member separator
+      budget = remainingSnippetBudget(file, snippet, budget);
+      // Once the view outgrows the inline budget, publish every snippet as a sidecar.
+      if (budget < 0) {
+        for (const [name, inline] of Object.entries(out)) out[name] = deferSnippet(inline);
+      }
+      hasInlineSnippet = true;
+    }
+    out[file] = budget < 0 ? deferSnippet(snippet) : snippet;
   }
   return out;
 }

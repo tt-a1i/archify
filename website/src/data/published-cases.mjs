@@ -40,6 +40,20 @@ export const PUBLISHED_CASES = [
     lang: 'en',
   },
   {
+    artifact: 'cases/cobra-genman.architecture.html',
+    input: 'cases/cobra-genman.architecture.json',
+    title: 'Cobra GenMan: static call graph and writer boundary',
+    description: "Explore Cobra's GenMan static call graph at pinned revision e392f32: verified callers, fillHeader ownership of DisableAutoGenTag, and the unknown io.Writer boundary.",
+    lang: 'en',
+  },
+  {
+    artifact: 'cases/dify-plugin-sandbox.architecture.html',
+    input: 'cases/dify-plugin-sandbox.architecture.json',
+    title: 'Dify Plugin Daemon, Sandbox, and SSRF Proxy Boundaries',
+    description: "Explore Dify's Nginx /e/ route, plugin_daemon trust_env=False client, sandbox network isolation, and dual Squid SSRF proxies at pinned commit 8394eb1.",
+    lang: 'en',
+  },
+  {
     artifact: 'cases/explainer/tls-first-visit.html',
     input: 'cases/explainer/tls-first-visit.archify.md',
     title: 'What happens when a browser opens an HTTPS site for the first time?',

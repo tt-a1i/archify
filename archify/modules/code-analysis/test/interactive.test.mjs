@@ -9,13 +9,14 @@ import { ARCHIFY_AVAILABLE, BAUIFY_ROOT } from './helpers.mjs';
 import { startAnalysisView, parseArgs, runWorker } from '../bin/serve.mjs';
 import { withAnalysisOutput } from '../lib/output.mjs';
 
-test('serve: large working-tree views load exact captured files from the last successful results', { skip: !ARCHIFY_AVAILABLE && 'needs an Archify checkout' }, async t => {
+test('serve: escaped source stays compact and reads exact files from the last successful capture', { skip: !ARCHIFY_AVAILABLE && 'needs an Archify checkout' }, async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-large-analysis-'));
   const repo = path.join(dir, 'repo');
   const src = path.join(repo, 'src');
   fs.mkdirSync(src, { recursive: true });
+  // About 2 Mi of raw source exceeds the 8 Mi inline budget only after escaping.
   const padding = '/*' + '<'.repeat(1024 * 1024) + '*/\n';
-  for (let i = 0; i < 9; i++) fs.writeFileSync(path.join(src, `file-${i}.ts`), `export const value = ${i};\n` + padding);
+  for (let i = 0; i < 2; i++) fs.writeFileSync(path.join(src, `file-${i}.ts`), `export const value = ${i};\n` + padding);
   const ir = path.join(dir, 'input.json');
   const map = path.join(dir, 'map.json');
   const config = path.join(dir, 'config.json');
@@ -35,9 +36,9 @@ test('serve: large working-tree views load exact captured files from the last su
   async function sourceId(response) {
     assert.equal(response.status, 200);
     const html = await response.text();
-    assert.ok(html.length < 4 * 1024 * 1024);
+    assert.ok(html.length < 4 * 1024 * 1024, `Initial HTML has ${html.length} UTF-16 code units`);
     const snippets = JSON.parse(html.match(/id="bauify-analysis">([\s\S]*?)<\/script>/)[1]).snippets;
-    assert.equal(Object.keys(snippets).length, 9);
+    assert.equal(Object.keys(snippets).length, 2);
     assert.deepEqual(Object.keys(snippets['src/file-0.ts']), ['total', 'sourceId']);
     return snippets['src/file-0.ts'].sourceId;
   }

@@ -12,6 +12,7 @@ import {
   rectsOverlap,
   segmentIntersectsRect,
   segmentRectClearance,
+  segmentRectClearanceWithin,
   segmentRectIntersectionLength,
   collectLabelRouteClearance,
   minimumLabelRouteClearance,
@@ -34,6 +35,7 @@ import {
   defaultToSide,
   chosenSide,
   routeHonorsEndpointSides,
+  normalizeRoutePoints,
   polylinePath,
   roundedPath,
   labelPoint,
@@ -169,6 +171,29 @@ test('rectsOverlap: non-finite geometry is not an overlap', () => {
 test('segmentIntersectsRect: detects an edge crossing a node box', () => {
   assert.equal(segmentIntersectsRect({ start: [0, 5], end: [20, 5] }, rect(8, 0, 4, 10)), true);
   assert.equal(segmentIntersectsRect({ start: [0, 20], end: [20, 20] }, rect(8, 0, 4, 10)), false);
+  assert.equal(segmentIntersectsRect({ start: [0, 0], end: [1, 0] },
+    rect(1.000001, -0.0005, 1, 0.001)), true);
+});
+
+test('normalizeRoutePoints can collapse a short foldback on a second pass', () => {
+  const points = [[0, 0], [0.001, 0], [0.00005, 0]];
+  const normalized = normalizeRoutePoints(points);
+  assert.deepEqual(normalized, [[0, 0], [0.00005, 0]]);
+  assert.deepEqual(normalizeRoutePoints(normalized), [[0, 0]]);
+});
+
+test('segmentRectClearanceWithin preserves exact distances and intersection at a negative limit', () => {
+  const box = rect(10, 10, 10, 10);
+  for (const segment of [
+    { start: [0, 6], end: [30, 6] },
+    { start: [0, 0], end: [8, 8] },
+    { start: [0, 10], end: [30, 10] },
+  ]) {
+    assert.equal(segmentRectClearanceWithin(segment, box, Infinity), segmentRectClearance(segment, box));
+    assert.equal(segmentRectClearanceWithin(segment, box, 100), segmentRectClearance(segment, box));
+  }
+  assert.equal(segmentRectClearanceWithin({ start: [0, 0], end: [30, 0] }, box, 2), Infinity);
+  assert.equal(segmentRectClearanceWithin({ start: [0, 10], end: [30, 10] }, box, -1), 0);
 });
 
 test('segmentRectClearance measures horizontal, vertical, and reversed diagonal segments', () => {

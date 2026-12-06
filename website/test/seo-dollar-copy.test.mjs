@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { contributorPaths, publishSeo, stripPublishedArtifactMetadata } from '../scripts/publish-seo.mjs';
 import { CASES } from '../src/data/gallery-presentation.mjs';
 import { canonicalPath, sitePages } from '../src/data/site-urls.mjs';
+import { taskCases } from '../src/data/task-cases.mjs';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 
@@ -27,15 +28,18 @@ test('SEO insertion preserves replacement tokens in authored gallery copy', t =>
     fs.writeFileSync(path.join(root, `${route}.html`), '<html></html>');
   }
   const html = '<html><head></HEAD><body>Diagram</body></html>';
+  const boundIds = new Set(taskCases.map(item => item.galleryId));
   const entries = CASES.map(item => {
     const artifact = `gallery/artifacts/${item.output}`, input = `gallery/sources/${item.input}`;
-    const source = '{}';
-    for (const [name, content] of [[artifact, html], [input, source]]) {
+    const bound = boundIds.has(item.id);
+    const artifactBytes = bound ? fs.readFileSync(new URL(`../../docs/${artifact}`, import.meta.url)) : html;
+    const sourceBytes = bound ? fs.readFileSync(new URL(`../../docs/${input}`, import.meta.url)) : '{}';
+    for (const [name, content] of [[artifact, artifactBytes], [input, sourceBytes]]) {
       const file = path.join(root, name);
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, content);
     }
-    return { id: item.id, artifact, input, checks: [{ ok: true }], artifactSha256: digest(html), sourceSha256: digest(source) };
+    return { id: item.id, artifact, input, checks: [{ ok: true }], artifactSha256: digest(artifactBytes), sourceSha256: digest(sourceBytes) };
   });
   fs.writeFileSync(path.join(root, 'gallery/manifest.json'), JSON.stringify({ entries }));
   const original = CASES[0].titleEn;
