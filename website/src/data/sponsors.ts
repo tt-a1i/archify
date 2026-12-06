@@ -11,8 +11,6 @@ export interface FeaturedPartner {
   headline: LocalizedText;
   summary: LocalizedText;
   cta: LocalizedText;
-  poster: string;
-  posterAlt: LocalizedText;
   href: {
     en: string;
     zh: string;
@@ -37,29 +35,24 @@ export const featuredPartner: FeaturedPartner = {
     zh: 'Kimi Work',
   },
   eyebrow: {
-    en: 'FEATURED COLLABORATION · ARCHIFY × KIMI WORK',
-    zh: '旗舰合作 · ARCHIFY × KIMI WORK',
+    en: 'KIMI AMBASSADOR',
+    zh: 'KIMI AMBASSADOR',
   },
   status: {
     en: 'OFFICIAL PLUGIN STORE',
     zh: '插件商店已上架',
   },
   headline: {
-    en: 'Interactive Architecture Diagram in Kimi Work.',
-    zh: '在 Kimi Work 插件商店，一句话生成可交互架构图。',
+    en: 'Interactive diagrams, right inside Kimi Work.',
+    zh: '在 Kimi Work 里，一句话生成架构图。',
   },
   summary: {
-    en: 'Find Archify in the Kimi Work plugin store as "Interactive Architecture Diagram". Describe your system in one sentence to create an interactive diagram directly inside your Kimi Work workspace.',
-    zh: '在 Kimi Work 插件商店搜索「可交互架构图」，用一句话描述你的系统，即可直接生成可探索、可验证的交互式图。',
+    en: 'Archify’s author is a Kimi Ambassador. Search "Interactive Architecture Diagram" in the Kimi Work plugin store and describe your system in one sentence to get an explorable diagram.',
+    zh: 'Archify 作者是 Kimi Ambassador。在 Kimi Work 插件商店搜索「可交互架构图」，用一句话描述你的系统，即可在工作区生成可探索的交互式图。',
   },
   cta: {
     en: 'Try it in Kimi Work',
     zh: '在 Kimi Work 中使用',
-  },
-  poster: 'assets/sponsors/archify-kimi-work.webp',
-  posterAlt: {
-    en: 'Archify × Kimi Work collaboration banner',
-    zh: 'Archify × Kimi Work 合作海报',
   },
   href: {
     en: 'https://www.kimi.ai/?aff=archify',
@@ -167,12 +160,12 @@ export const devinAmbassador = {
     zh: 'DEVIN AMBASSADOR',
   },
   headline: {
-    en: 'Devin Ambassador.',
-    zh: 'Devin Ambassador.',
+    en: 'Meet Devin, the AI software engineer.',
+    zh: '认识 Devin，AI 软件工程师。',
   },
   summary: {
-    en: "Archify's maintainer is a Devin Ambassador. We added Devin here on our own initiative to show our support and help more developers discover Devin.",
-    zh: 'Archify 的维护者是 Devin Ambassador。我们自发将 Devin 挂在此处，以表示支持，并帮助更多开发者了解 Devin。',
+    en: "Archify’s author is a Devin Ambassador. We feature Devin here on our own initiative, unpaid, to show our support and help more developers discover it.",
+    zh: 'Archify 作者是 Devin Ambassador。我们自发在这里展示 Devin，不收取任何费用，以表示支持，并帮助更多开发者了解它。',
   },
   highlight: {
     en: 'Added on our own initiative',

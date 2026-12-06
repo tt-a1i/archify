@@ -112,7 +112,7 @@ API 优先读取 Redis，缓存未命中时查询 PostgreSQL 并回填缓存。
 <tr>
 <td align="center" valign="top" width="50%">
   <a href="https://www.kimi.com/?aff=archify"><img src="docs/assets/sponsors/archify-kimi-work.png" alt="Archify × Kimi Work 合作海报" width="400" /></a><br/>
-  <strong>Archify × Kimi Work。</strong> 在 Kimi Work 插件商店搜索 <strong>「可交互架构图」</strong>，用一句话描述你的系统，即可生成可交互的图。<br/><br/>
+  <strong>Archify × Kimi Work。</strong> Archify 作者是 Kimi Ambassador。在 Kimi Work 插件商店搜索 <strong>「可交互架构图」</strong>，用一句话描述你的系统，即可生成可交互的图。<br/><br/>
   <strong><a href="https://www.kimi.com/?aff=archify">在 Kimi Work 中使用 →</a></strong>
 </td>
 <td align="center" valign="top" width="50%">
@@ -120,7 +120,7 @@ API 优先读取 Redis，缓存未命中时查询 PostgreSQL 并回填缓存。
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsors/Devin_Primary_Logo_Light.svg" />
     <img src="docs/assets/sponsors/Devin_Primary_Logo.svg" alt="Devin" width="320" />
   </picture></a><br/>
-  <strong>Devin Ambassador。</strong> Archify 的维护者是 Devin Ambassador。我们自发将 Devin 挂在此处，以表示支持，并帮助更多开发者了解 Devin。<br/><br/>
+  <strong>Devin Ambassador。</strong> Archify 作者是 Devin Ambassador。我们自发将 Devin 挂在此处，以表示支持，并帮助更多开发者了解 Devin。<br/><br/>
   <strong><a href="https://devin.ai">了解 Devin →</a></strong>
 </td>
 </tr>
