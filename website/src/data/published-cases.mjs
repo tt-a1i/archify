@@ -61,6 +61,13 @@ export const PUBLISHED_CASES = [
     lang: 'en',
   },
   {
+    artifact: 'cases/cline-plugin-hook-sandbox.architecture.html',
+    input: 'cases/cline-plugin-hook-sandbox.architecture.json',
+    title: 'Cline SDK & CLI: Plugin Worker Sandbox, Hook Runner & Tool Policy',
+    description: "Explore Cline's PluginRegistry worker transport, WorkerSandbox non-security boundary, detached run-start hooks, and CLI tool policies at pinned commit fa6a345.",
+    lang: 'en',
+  },
+  {
     artifact: 'cases/explainer/tls-first-visit.html',
     input: 'cases/explainer/tls-first-visit.archify.md',
     title: 'What happens when a browser opens an HTTPS site for the first time?',

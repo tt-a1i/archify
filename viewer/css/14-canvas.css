@@ -16,6 +16,7 @@
 
 /* Text helpers */
 .t-primary { fill: var(--text); }
+.t-heading { fill: var(--text-heading); }
 .t-muted   { fill: var(--text-muted); }
 .t-dim     { fill: var(--text-dim); }
 .t-frontend   { fill: var(--frontend-stroke); }

@@ -6,6 +6,10 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 > Development identity: `v3.3.6-dev.1`. Not a stable release.
 
+### Fixed
+
+- **Workflow label offsets (#1405).** `labelDx` and `labelDy` on an automatic edge now move only that edge's label. They no longer reroute unrelated edges or collapse automatic vertical-stack spacing. An offset is measured from that edge's automatic label position, so an explicit zero matches an omitted field. On schema 2, clearance still rejects a shifted label that lands on a node, another label, or a lane, group, or phase heading. A phase heading is the painted title chip and the phase rule, so a label in the empty span stays accepted. A suggested repair is kept when applying it compiles, or when it clears this label and every remaining new error is another label covering a heading. A `labelAt` that clears the phase span after the pin narrows the columns is still offered. A same-column cross-lane straighten is no longer skipped just because `labelDx` or `labelDy` is present. `labelSegment` and `bias` still participate.
+
 ### Changed
 
 - **Devin agent-switcher target (#1634, #1635).** The homepage quick start, Start page switcher, `llms.txt` install brief, and README quick starts add `devin` (installed by the Skills CLI to `.devin/skills`); the homepage "Works with" row leads with Devin, and the nav CTA reads "Install".
