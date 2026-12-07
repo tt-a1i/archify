@@ -356,7 +356,13 @@
   function indicatorValue(c, indicator) {
     if (locale !== 'zh-CN') return indicator.value;
     var findings = (indicator.findings || []).map(function (id) { return findingById[id]; }).filter(Boolean);
-    if (indicator.key === 'cycle') return findings.length ? tr('{count} recorded cycles; inspect source evidence. Runtime failure is unverified.', { count: findings.length }) : tr('No recorded cycle; runtime behavior is unverified.');
+    if (indicator.key === 'cycle') {
+      if (!findings.length) return tr(indicator.value === 'none' ? 'No recorded cycle; runtime behavior is unverified.' : indicator.value);
+      var params = { count: findings.length };
+      if (indicator.value.endsWith('; file cycles not checked')) return tr('{count} recorded cycles; file cycles not checked.', params);
+      if (indicator.value.endsWith('; no open file-cycle findings')) return tr('{count} recorded cycles; no open file-cycle findings.', params);
+      return tr('{count} recorded cycles; inspect source evidence. Runtime failure is unverified.', params);
+    }
     if (indicator.key === 'instability') return indicator.instability == null ? tr('No edges') : tr('{value} · fan-in {incoming} / fan-out {outgoing}', { value: indicator.instability, incoming: indicator.fanIn, outgoing: indicator.fanOut });
     if (indicator.key === 'conventions' || indicator.key === 'external-review') return tr('{count} findings from {tools}', { count: findings.length, tools: [...new Set(findings.map(function (f) { return f.external.tool; }))].join(', ') });
     return findings.length ? findings.map(findingWhat).join('；') : tr(indicator.value);
@@ -489,16 +495,20 @@
     var fixes = (f.supportedFixes || []).length ? '<div class="ev fixes">' + f.supportedFixes.map(function (x) { return '<div>· ' + esc(x) + '</div>'; }).join('') + '</div>' : '';
     return (compact ? '' : nextStepHtml(f)) + '<div class="finding ' + esc(f.severity) + '">' + ev + ("<details class=\"technical\">" + "<summary>" + tr("Rule details and alternatives") + "</summary>" + "<b>") + esc(f.code) + '</b> · ' + esc(tr(f.severity)) + (f.id ? ' · ' + esc(f.id) : '') + '<p>' + esc(f.message) + '</p>' + fixes + '</details></div>';
   }
-  // Source excerpt for one file:line, from the windows embedded at overlay time.
-  function showCode(file, line, why, tone, full, rangeStart, rangeEnd, match, snapshot, sourcePair, returnFocus, returnPage) {
+  // Reuse the latest loaded file when switching between its excerpt and full text.
+  var loadedSource = null;
+  function showCode(file, line, why, tone, full, rangeStart, rangeEnd, match, snapshot, sourcePair, returnFocus, returnPage, updateOnly = false) {
     var sourceParent = returnPage || (sourcePair ? tr("Files") : readerView || tr("Component"));
-    readerPage(tr("Source"));
+    if (!updateOnly) readerPage(tr("Source"));
     function captured(sources, sourceFile) {
       return sourceFile && Object.hasOwn(sources || {}, sourceFile) ? sources[sourceFile] : null;
     }
     var pr = data.pullRequest;
     var before = pr && (sourcePair ? sourcePair.base : file), after = sourcePair ? sourcePair.head : file;
     var snip = snapshot === 'base' ? captured(pr && pr.beforeSources, file) : captured(data.snippets, file);
+    var sourceId = snip && snip.sourceId;
+    var loadingSource = sourceId && loadedSource?.id !== sourceId && typeof window.__archifyReadCapturedSource === 'function';
+    if (sourceId) snip = loadedSource?.id === sourceId ? loadedSource.snippet : null;
     line = Number.isInteger(line) && line > 0 ? line : null;
     var h = ("<div class=\"grip\">" + "<button class=\"close\" aria-label=\"" + tr("Close") + "\">" + "×" + "</button>" + "<button type=\"button\" class=\"source-back back\">" + "← ") + sourceParent + ("</button>" + "<div class=\"k\">" + tr("Source · ")) + (line ? tr("line ") + line : (full ? tr("full file") : tr("file preview")) + tr(" · no specific finding line")) + '</div><h3>' + esc(file) + '</h3></div>';
     if (pr) h += '<div class="pr-source-sides">' +
@@ -509,7 +519,9 @@
       '<span>' + esc(tr(pr.local ? (snapshot === 'base' ? 'Showing pinned base source' : 'Showing pinned head source') : (snapshot === 'base' ? 'Showing merge-base source' : 'Showing PR head source'))) + '</span>' +
       (sourcePair ? '<code class="pr-source-pin">' + esc(snapshot === 'base' ? pr.baseSHA : pr.headSHA) + '</code>' : '') + '</div>';
     if (why) h += '<div class="why">' + esc(why) + '</div>';
-    if (!snip) {
+    if (loadingSource) {
+      h += '<div class="why captured-source-status" role="status">' + esc(tr("Loading captured source…")) + '</div>';
+    } else if (!snip) {
       h += ("<div class=\"why\" style=\"margin-top:10px\">" + tr("Source is unavailable in this report. Re-analyze with the local service, or read this file in your editor.") + "</div>");
     } else {
       var changes = snip.changes;
@@ -540,9 +552,12 @@
       });
       h += '</pre>';
     }
+    var focusBack = (sourcePair || returnFocus) && (!updateOnly || codePane.contains(document.activeElement));
     codePane.innerHTML = h;
-    codePane.hidden = false;
-    document.documentElement.setAttribute('data-bauify-source', 'on');
+    if (!updateOnly) {
+      codePane.hidden = false;
+      document.documentElement.setAttribute('data-bauify-source', 'on');
+    }
     if (pr) codePane.querySelectorAll('[data-pr-side]').forEach(function (button) {
       button.addEventListener('click', function () {
         var target = button.dataset.prSide;
@@ -569,9 +584,21 @@
       event.stopPropagation();
       backToSourceParent();
     } : null;
-    if (sourcePair || returnFocus) codePane.querySelector('.source-back').focus();
+    if (focusBack) codePane.querySelector('.source-back').focus();
     var hit = codePane.querySelector('.ln.hit');
     if (hit) codePane.scrollTop = Math.max(0, hit.offsetTop - codePane.offsetTop - codePane.clientHeight / 2);
+    if (loadingSource) {
+      var status = codePane.querySelector('.captured-source-status');
+      var isCurrent = function () { return status.isConnected && !codePane.hidden; };
+      var canRetry = function () { return isCurrent() && !readerCollapsed && (!flyMode || flyOpen); };
+      window.__archifyReadCapturedSource(sourceId, canRetry).then(function (snippet) {
+        if (!isCurrent()) return;
+        loadedSource = { id: sourceId, snippet: snippet };
+        showCode(file, line, why, tone, full, rangeStart, rangeEnd, match, snapshot, sourcePair, returnFocus, sourceParent, true);
+      }).catch(function () {
+        if (isCurrent()) status.textContent = tr("Could not load captured source. Reopen the file to retry.");
+      });
+    }
   }
   function showDetail(c, key) {
     reading = { kind: 'indicator', id: c.id, key: key };
@@ -586,7 +613,9 @@
     h += '<div class="k">' + esc(c.label) + '</div><h3><i class="bauify-' + ind.status + '"></i>' + esc(tr(ind.label)) + '</h3>';
     var externalGroup = fl.length && fl.every(function (f) { return f.external; });
     h += '<div class="level"><b>' + esc(tr(lvl.name)) + '</b> — ' + esc(indicatorValue(c, ind)) + (ind.status === 'neutral' || externalGroup ? '' : '<br>' + esc(lvl.text)) + '</div>';
-    if (!externalGroup) h += ("<details class=\"relationship\">" + "<summary>" + tr("Relationships and metrics") + "</summary>") + diagram(c, key, fl) + '</details>';
+    if (!externalGroup && (key !== 'cycle' || fl.length || ind.value === 'none')) {
+      h += ("<details class=\"relationship\">" + "<summary>" + tr("Relationships and metrics") + "</summary>") + diagram(c, ind, fl) + '</details>';
+    }
     h += ("<div class=\"k\">" + tr("Findings · ")) + fl.length + '</div>';
     if (!fl.length) h += '<div class="ev">' + (key === 'instability' ? tr("Instability measures dependency direction: out / (in + out). 0 = no outgoing dependencies, 1 = no incoming dependents. It is not a failure probability or a quality verdict.") : tr("No finding for this indicator; this is not a safety guarantee.")) + '</div>';
     fl.forEach(function (f) { h += '<div data-evidence-owner="' + esc(f.id) + '">' + (f.external ? findingListRow(f) : quickHandoff(f) + evidencePreview(f) + findingCard(f) + taskHtml(f)) + '</div>'; });
@@ -1071,6 +1100,7 @@
       var snip = (data.snippets || {})[loc.file];
       h += '<div class="inline-evidence duplicate-location">' + ref(loc.file, loc.line, '', tr("Read both matched ranges and their callers before changing code."), toneOf(f.severity), loc.line, loc.endLine, match);
       if (!snip) { h += ("<div class=\"ev\">" + tr("Source unavailable in this report. Open the file in your editor or re-analyze.") + "</div>" + "</div>"); return; }
+      if (snip.sourceId) { h += '</div>'; return; }
       if (!Number.isInteger(loc.column) || !Number.isInteger(loc.endColumn)) h += ("<div class=\"ev\">" + tr("Exact highlight unavailable: this result has no column coordinates.") + "</div>");
       var start = Math.max(0, loc.line - 1), end = Math.min(snip.lines.length, loc.endLine);
       h += ("<pre aria-label=\"" + tr("Matched code in ") + "") + esc(loc.file) + '">';
@@ -1099,6 +1129,7 @@
       var h = '<div class="inline-evidence">' + ref(loc.file, focus, '', tr("Captured source evidence. Read the complete context before editing."), toneOf(f.severity), loc.startLine, loc.endLine);
       if (focus !== loc.startLine) h += '<p class="ev">' + esc(tr("The excerpt highlights line {line}, where nesting is deepest. The function starts at line {start}.", { line: focus, start: loc.startLine })) + '</p>';
       if (!snip) return h + ("<div class=\"ev\">" + tr("Source unavailable in this report. Open the file in your editor or re-analyze.") + "</div>" + "</div>");
+      if (snip.sourceId) return h + '</div>';
       var start = Math.max(0, focus - 5), end = Math.min(snip.lines.length, start + 9);
       h += ("<pre aria-label=\"" + tr("Code excerpt from ") + "") + esc(loc.file) + '">';
       snip.lines.slice(start, end).forEach(function (text, i) { var n = start + i + 1; h += '<span class="evidence-line' + (n === focus ? ' focus-line' : '') + '"><span class="line-number">' + n + '  </span>' + esc(text) + '</span>'; });
@@ -1117,7 +1148,7 @@
       var position = loc.file + (loc.line ? ':' + loc.line + (loc.column ? ':' + loc.column : '') : tr(" · position not verified"));
       var h = '<div class="inline-evidence external-evidence">' + (loc.line ? ref(loc.file, loc.line, '', tr("Location reported by ") + f.external.tool + tr(". Read the current code before editing."), toneOf(f.severity), loc.line, loc.endLine || loc.line, match) : fileLink(loc.file)) + '<div class="ev external-position">' + esc(position) + '</div>';
       if (!snip) h += ("<p class=\"ev\">" + tr("Source is unavailable in this report. Read this file in your editor.") + "</p>");
-      else {
+      else if (!snip.sourceId) {
         var start = loc.line ? Math.max(0, loc.line - 3) : 0, end = Math.min(snip.lines.length, start + 5);
         h += ("<pre aria-label=\"" + tr("Code excerpt from ") + "") + esc(loc.file) + '">';
         snip.lines.slice(start, end).forEach(function (text, i) { var n = start + i + 1; h += '<span class="evidence-line' + (n === loc.line ? ' focus-line' : '') + '"><span class="line-number">' + n + '  </span>' + duplicateText(text, n, match) + '</span>'; });
@@ -1381,9 +1412,10 @@
   function svgOpen(w, hgt) {
     return '<svg class="diagram" viewBox="0 0 ' + w + ' ' + hgt + '" role="img"><defs><marker id="bauify-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#94a3b8"/></marker></defs>';
   }
-  function diagram(c, key, fl) {
+  function diagram(c, indicator, fl) {
+    var key = indicator.key;
     if (key === 'cycle') return cycleDiagram(c, fl);
-    if (key === 'hub') return hubDiagram(c, fl);
+    if (key === 'hub') return hubDiagram(c, fl, indicator.status !== 'neutral');
     if (key === 'boundary') return boundaryDiagram(fl);
     if (key === 'complexity') return complexityDiagram(fl);
     return instabilityDiagram(c);
@@ -1466,7 +1498,7 @@
       (f.evidence.kind === 'structural' ? tr("Structural Java source dependencies. Class initialization order and runtime failure were not assessed.") : f.evidence.kind !== 'eager' ? tr("This dependency component contains deferred, conditional, or type-only edges. The drawing does not prove import-time safety.") : tr("Module-scope dependency cycle. Inspect execution order and binding access; a graph alone does not prove failure.")) + '</div></details>';
   }
   // Star: dependents on the left, dependencies on the right.
-  function hubDiagram(c, fl) {
+  function hubDiagram(c, fl, checked) {
     var f = fl[0];
     var left, right, centre;
     if (f) { left = f.evidence.dependents || []; right = f.evidence.dependencies || []; centre = f.subject.module; }
@@ -1487,7 +1519,9 @@
     right.slice(0, 12).forEach(function (m, i) { var p = { x: W - 70, y: 20 + i * rowH + bh / 2 }; svg += gutterArrow(mid.x + bw / 2 + 2, mid.y, p.x - bw / 2 - 4, p.y); boxes += nodeRect(p.x, p.y, bw, bh, short(m)); });
     svg += boxes;
     svg += nodeRect(mid.x, mid.y, bw, bh, centre, 'focus') + '</svg>';
-    return svg + ("<div class=\"caption\">" + tr("Left: modules that depend on it (fan-in ")) + left.length + tr("). Right: modules it depends on (fan-out ") + right.length + ').' + (f ? tr(" Threshold ") + f.evidence.threshold.fanIn + ' / ' + f.evidence.threshold.fanOut + tr(" from config.") : tr(" Below the hub threshold.")) +
+    var threshold = f ? tr(" Threshold ") + f.evidence.threshold.fanIn + ' / ' + f.evidence.threshold.fanOut + tr(" from config.")
+      : checked ? tr(" Below the hub threshold.") : '';
+    return svg + '<div class="caption">' + tr("Left: modules that depend on it (fan-in ") + left.length + tr("). Right: modules it depends on (fan-out ") + right.length + ').' + threshold +
       ("</div>" + "<details>" + "<summary>" + tr("What does high coupling mean?") + "</summary>" + "<div class=\"caption\">" + tr("A hub is a module that is both widely depended on (fan-in) and depends widely (fan-out). Changes may affect dependents or require coordination with dependencies. This is a design signal, not a proven bug. Check whether its dependents cluster by responsibility before deciding to split.") + "</div>" + "</details>") + (f ? hubSources(c, f) : '');
   }
   // Two bars: imports coming in vs going out, and where I = out / (in + out) lands.

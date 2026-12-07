@@ -40,7 +40,24 @@ test('finalize proves all four gates in real Chrome with bounded mixed-case side
     assert.deepEqual(fs.readdirSync(dir).filter(name => name.endsWith('.png')), ['unrelated.visual-check.light.png']);
   }
 });
-
+test('Explainer finalize passes the live Chrome gate at both desktop widths', {
+  skip: !process.env.ARCHIFY_CHROME,
+}, t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-finalize-explainer-browser-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const input = path.join(skillRoot, 'examples/delivery.explainer.json');
+  const output = path.join(dir, 'explainer.html');
+  const live = spawnSync(process.execPath, [
+    cli, 'finalize', 'explainer', input, output, '--quality', 'showcase', '--browser-check', '--json',
+  ], { cwd: skillRoot, encoding: 'utf8', timeout: 180000 });
+  assert.equal(live.status, 0, live.stdout + live.stderr);
+  const summary = JSON.parse(live.stdout);
+  assert.deepEqual(summary.gates, { validate: 'pass', deliver: 'pass', check: 'pass', 'browser-check': 'pass' });
+  const { stages } = JSON.parse(fs.readFileSync(summary.evidence.receipt, 'utf8'));
+  const browser = stages['browser-check'].receipt;
+  assert.equal(browser.family, 'explainer');
+  assert.equal(browser.containment.viewports.length, 4);
+});
 
 function relationshipRoutes(html) {
   return [...html.matchAll(/<path\b[^>]*marker-end[^>]*>/g)].map(([raw]) => {

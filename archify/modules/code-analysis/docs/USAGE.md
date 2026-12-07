@@ -80,6 +80,8 @@ In either mode choose a priority or browse all findings, copy an AI task, and in
 
 Keep the terminal running. After changing source code or the `--config` file, click **Re-analyze** on the overview: the repository and the config are read again without restarting, the page reloads with the new result, and the overview shows what changed since the previous analysis (new, no longer detected, and findings whose code changed). A finding that is no longer detected is not necessarily fixed: if the config, the rules that ran, or the files that parsed changed between the two runs, the comparison is marked as not directly comparable and says why (see [Comparing runs](#comparing-runs)). If a re-analysis fails, the last good result stays in place and the reason is shown next to the button. Only a changed architecture JSON needs a restart.
 
+Large working-tree views load source on demand when you open a file or an evidence link. The local server reads from the analysis capture. Keep the server running to view those files. Use `prepare` with a narrower `include` in your analysis config when you need a portable report.
+
 Analysis reads the working tree, including uncommitted and untracked source files. Results are labeled **Working tree**; any base commit is context only. Source panels use the text captured during extraction, and working-tree results do not provide commit-based source links. The raw facts retain that source text and a snapshot digest so findings, graphs, and source panels refer to the same extraction. Non-Git directories are supported.
 
 The source panel marks captured changes against the base commit: green gutters for added lines, amber for modified lines, and red deletion markers between lines. This includes staged and unstaged changes; files absent from the base are labeled **New file**. Markers stay tied to the captured source, so re-analyze to see later edits. Without a readable Git base, the panel reports that markers are unavailable rather than treating every line as new.
@@ -400,8 +402,9 @@ If the concentration is intended, accept the finding with that reason. An accept
 
 ## Duplicate code (C6, optional)
 
-All six source languages can use **jscpd 5.4.3** to report token duplicates as
-`redundancy/duplicate-block` warnings. Install the native executable separately
+C6 uses **jscpd 5.4.3** with the JS/TS, Python, Java, Go and Rust adapters to
+report token duplicates as `redundancy/duplicate-block` warnings. Install the
+native executable separately
 using [jscpd's distribution instructions](https://github.com/kucherenko/jscpd/blob/b82d84186389590fed0813d005391f3b8147dcfa/README.md#quick-start),
 then enable it in the existing analysis config:
 

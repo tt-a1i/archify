@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { factsSnapshotId } from '../lib/snapshot.mjs';
 import { evaluateVerification } from '../lib/verification.mjs';
 import { verificationContext } from '../lib/verification-context.mjs';
 import { schemaErrors } from '../schemas/index.mjs';
@@ -146,13 +147,17 @@ test('explicit legacy baseline comparison stays inconclusive and does not adopt 
   fs.mkdirSync(dir);
   const previous = JSON.parse(fs.readFileSync(new URL('./fixtures/tasks/findings.json', import.meta.url), 'utf8'));
   const current = structuredClone(previous);
-  current.repository.snapshotId = '2'.repeat(64);
+  const facts = {
+    schema_version: 1, repository: { ...current.repository }, files: [], imports: [], symbols: [], calls: [],
+    unresolved: { external: 0, outside: 0, unknown: 0, opaque: 0 },
+  };
+  current.repository.snapshotId = facts.repository.snapshotId = factsSnapshotId(facts);
   const task = JSON.parse(fs.readFileSync(new URL('./fixtures/tasks/complexity.task.json', import.meta.url), 'utf8'));
   delete task.source.analysisSha256;
   previous.externalEvidence = [{ path: 'large.py', sourceText: 'x'.repeat(5 * 1024 * 1024), sha256: 'a'.repeat(64) }];
   fs.writeFileSync(baseline, JSON.stringify(previous));
   fs.writeFileSync(path.join(dir, 'findings.json'), JSON.stringify(current));
-  fs.writeFileSync(path.join(dir, 'raw-facts.json'), JSON.stringify({ files: [] }));
+  fs.writeFileSync(path.join(dir, 'raw-facts.json'), JSON.stringify(facts));
   const taskPath = path.join(scratch, 'task.json'); fs.writeFileSync(taskPath, JSON.stringify(task));
   const cli = fileURLToPath(new URL('../../../bin/archify.mjs', import.meta.url));
   const args = [cli, 'code-analysis', 'verify-change', dir, '--task', taskPath, '--unverified-baseline', baseline];
