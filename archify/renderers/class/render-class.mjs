@@ -1,16 +1,15 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { esc, renderDefinitions, textUnits } from '../shared/utils.mjs';
+import { loadDiagram, writeDiagram } from '../shared/cli.mjs';
 import {
   animateAttr,
   focusEdgeAttrs,
   focusNodeAttrs,
   focusNodeTitle,
-  loadDiagram,
   svgAccessibleText,
   svgRootAttrs,
-  writeDiagram,
-} from '../shared/cli.mjs';
+} from '../shared/svg-semantics.mjs';
 import { duplicateDeclarationDiagnostics, rendererFailure, throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
 import { addFixedLegendRepair, addReferenceBundles, addVerifiedSceneRepair, applyRepairChanges, oneEditAway, referenceProbe } from '../shared/reference-repair.mjs';
 import { svgPathIsOrthogonal } from '../shared/svg-path-analysis.mjs';
@@ -401,6 +400,9 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
   const LEGEND_SWATCH = 34;
   const LEGEND_BASELINE_GAP = 16;
   const LEGEND_FONT_SIZE = 10;
+  // A box that ends exactly on the canvas edge leaves a float residual (80.4 + 240.3 - 320.7 is 5.7e-14), so the
+  // overflow comparison uses the same epsilon the architecture renderer's rectContains uses.
+  const EDGE_EPSILON = 1e-9;
   const legendEntries = [
     ...resolveLegend(cd.meta?.legend, LEGEND_CATALOG, presentKinds)
       .map((entry) => ({ ...entry, swatchWidth: LEGEND_SWATCH })),
@@ -1269,7 +1271,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
           left: Math.max(0, -x), top: Math.max(0, -y),
           right: Math.max(0, x + width - viewBox[0]), bottom: Math.max(0, y + height - viewBox[1]),
         };
-        if (!Object.values(overflow).some(value => value > 0)) continue;
+        if (!Object.values(overflow).some(value => value > EDGE_EPSILON)) continue;
         const index = typeIndexes.get(id);
         const path = `/types/${index}${Array.isArray(cd.types[index]?.pos) ? '/pos' : ''}`;
         fail(detail('class/type-outside-canvas',
@@ -1806,7 +1808,7 @@ ${renderMembers(type)}${changeBadge ? `\n          ${changeBadge}` : ''}
     // Like the ERD, an automatic canvas lets the reader scroll a tall model
     // instead of shrinking member rows past legibility.
     const readerFit = cd.meta?.viewBox ? '' : ` data-reader-fit="intrinsic-height" data-reader-min-text="${readerMinimumTextPx}"`;
-    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(cd.meta)} data-class-ui=""${readerFit}>
+    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(cd.meta, undefined, process.env.ARCHIFY_QUALITY_PROFILE)} data-class-ui=""${readerFit}>
 ${svgAccessibleText(cd.meta, 'class')}
 ${renderDefinitions(renderMarkerDefs())}
         <style>

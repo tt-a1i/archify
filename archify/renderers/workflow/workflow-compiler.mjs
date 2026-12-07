@@ -1,6 +1,6 @@
 import { arrowheadForPath, fixedArrowheadScales, labelArrowheadMaskPairs } from '../shared/arrowhead.mjs';
 import { changeMarkerDefinitions, changeMarkerFor } from '../shared/change-marks.mjs';
-import { validateCrossCollectionContracts } from '../shared/cli.mjs';
+import { validateCrossCollectionContracts } from '../shared/diagram-semantics.mjs';
 import {
   recordDiagnostic, throwDiagnosticError, withDiagnosticRecordingSuppressed,
 } from '../shared/diagnostics.mjs';
@@ -510,6 +510,45 @@ function compileWorkflowInternal({
     return preservesRepairGeometry(fixResults.get(key), measureBaselineRepairGeometry);
   }
 
+  // Heading repairs stay outside the eight-probe cache. Two labels can each
+  // cover a heading, and each probe has to see the other label still there.
+  function compileLabelRepair(edgeIndex, edit) {
+    const candidate = cloneWorkflowForRepair(workflow);
+    const edge = asArray(candidate.edges)[edgeIndex];
+    if (!edge) return null;
+    if (edit.labelAt) {
+      edge.labelAt = [...edit.labelAt];
+      delete edge.labelDx;
+      delete edge.labelDy;
+    } else {
+      delete edge.labelAt;
+      if (Object.hasOwn(edit, 'labelDx')) edge.labelDx = edit.labelDx;
+      if (Object.hasOwn(edit, 'labelDy')) edge.labelDy = edit.labelDy;
+    }
+    const authoredEdges = [];
+    workflow.edges.forEach((authored, index) => {
+      authoredEdges[sourceIndexes.edges.get(authored)] = candidate.edges[index];
+    });
+    candidate.edges = authoredEdges;
+    const result = withDiagnosticRecordingSuppressed(() => compileWorkflowWithFeedback({
+      workflow: candidate,
+      qualityProfile: resolvedQualityProfile,
+      sourceEvidence,
+      discoverFixes: false,
+    }));
+    if (result.ok) {
+      return {
+        ok: true,
+        diagnostics: [],
+        preservesGeometry: preservesRepairGeometry(
+          verifiedCandidateGeometry(result, verifyRenderedSvg),
+          measureBaselineRepairGeometry,
+        ),
+      };
+    }
+    return { ok: false, diagnostics: result.diagnostics, preservesGeometry: false };
+  }
+
   function repointReferences(document, unknownId, nodeId) {
     for (const entry of asArray(document.edges)) {
       if (entry.from === unknownId) entry.from = nodeId;
@@ -932,7 +971,7 @@ function compileWorkflowInternal({
   } = router;
 
   const validation = createWorkflowValidation(scene, router, {
-    acceptsFix, verifiedEndpointFixes, enforceLegacyColumnCapacity, hasCompleteMeasuredPlan,
+    acceptsFix, compileLabelRepair, verifiedEndpointFixes, enforceLegacyColumnCapacity, hasCompleteMeasuredPlan,
   });
   const {
     validateReadableInputsBeforeRouting, validateWorkflow, validateReadableNodeText,

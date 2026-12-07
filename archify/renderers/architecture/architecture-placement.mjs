@@ -10,7 +10,7 @@ import {
 } from './automatic-placement-candidates.mjs';
 import {
   routeBudgetMetrics, rectsOverlap, labelPoint, roundedPathSegments, frameBorderSegments,
-  segmentRectClearanceWithin, polylineSegments, asArray,
+  segmentRectClearanceWithin, polylineSegments, asArray, isFinitePoint,
 } from '../shared/geometry.mjs';
 import { automaticComponentPositions } from './automatic-placement.mjs';
 import { maskCoversArrowhead } from '../shared/arrowhead.mjs';
@@ -50,7 +50,36 @@ export function createPlacementPasses({
   const {
     resolveConnectionComposition, finishAutomaticLabels, routeArrowheads, drawnLabelProblems,
   } = sceneTools;
-  const { boundsFor, slideTitleOffRoutes } = boundaryLayout;
+  const { boundsFor, slideTitleOffRoutes, autoViewBoxFor } = boundaryLayout;
+
+  // Provable lower bound on the final [width, height] and area of a candidate
+  // placement before routing/title expansion:
+  // - resolveBoundaryTitles only widens frames symmetrically and never lowers
+  //   a frame's bottom edge; extra route/label rects only raise maxX and maxY.
+  // - autoViewBoxFor's width is monotonically non-decreasing in maxX.
+  // - autoViewBoxFor's height adds legendFootprint.extraHeight >= 0, which can
+  //   shrink if wider routes allow the legend to wrap onto fewer rows; using
+  //   extraHeight = 0 guarantees minHeight <= finalViewBox[1] unconditionally.
+  function minimumFinalViewBox(boxes, rawBounds) {
+    const fixed = arch.meta?.viewBox;
+    const minWidth = Array.isArray(fixed) && Number.isFinite(fixed[0])
+      ? fixed[0]
+      : autoViewBoxFor(boxes, rawBounds, [])[0];
+    let minHeight;
+    if (Array.isArray(fixed) && Number.isFinite(fixed[1])) {
+      minHeight = fixed[1];
+    } else {
+      let maxY = 0;
+      for (const box of boxes.values()) {
+        if (isFinitePoint(box.x, box.y, box.width, box.height)) maxY = Math.max(maxY, box.y + box.height);
+      }
+      for (const rect of rawBounds) {
+        if (isFinitePoint(rect.x, rect.y, rect.width, rect.height)) maxY = Math.max(maxY, rect.y + rect.height);
+      }
+      minHeight = Math.ceil(maxY + layout.margin + layout.legendH);
+    }
+    return { width: minWidth, height: minHeight, area: minWidth * minHeight };
+  }
 
   function chooseAutomaticPlacement() {
     if (!auto || arch.meta?.viewBox || components.size > 40 || connections.length > 64 || state.rawBoundaries.length > 24
@@ -419,6 +448,8 @@ export function createPlacementPasses({
         }
         titles = { ...titles, boundaries };
       }
+      // Label placement below can only move labels on the changed routes.
+      if (current.labels.some(label => !updates.has(label.relation) && coversStroke(label))) return false;
       const protectedEndpoints = new Map(current.protectedEndpoints);
       for (const route of changedRoutes) {
         if (protectedEndpoints.has(route.relationIndex)) protectedEndpoints.set(route.relationIndex, endpointLabelZones(route));
@@ -430,7 +461,7 @@ export function createPlacementPasses({
       const candidate = changes.some(({ conn }) => conn.label) ? finishAutomaticLabels(proposed, true, {
         canMove: label => updates.has(label.relation), sideOnly: changedRoutes.some(route => route.points.length === 2),
       }) : proposed;
-      if (candidate.labels.some(coversStroke)) return false;
+      if (candidate.labels.some(label => updates.has(label.relation) && coversStroke(label))) return false;
       if (reattach && !changedRoutes.every(route => {
         const label = candidate.labels.find(label => label.relation === route.relation);
         const previous = current.routes.find(previous => previous.relation === route.relation);
@@ -491,10 +522,21 @@ export function createPlacementPasses({
   function evaluateCandidateScene(boxes, {
     bounds = boundsFor(boxes), routingOptions, useAllowance = false, repairFixedCanvas = true, labelOptions,
     checkDesktopFloor = false, checkEnclosures = false, checkRoundedComponents = false, tryIncidentRepairs = false,
-    countAllCrossings = false, checkLabels,
+    countAllCrossings = false, checkLabels, canFinish, earlyReject = false,
   }) {
+    if (earlyReject && !useAllowance && !preservesDirectedColumns(boxes)) return null;
     const candidate = (useAllowance ? routePlacement : makeRouter)(boxes, bounds, routingOptions);
     const composed = resolveConnectionComposition(boxes, candidate.pathFor, bounds);
+    // finishAutomaticLabels and simplifyFinishedComposition never modify
+    // viewBox, component boxes, boundary frame rects, or label/title font sizes.
+    // Rejecting here avoids the expensive label-solver and finished-route
+    // repair passes for candidates that already fail exact scene invariants.
+    if (earlyReject && (
+      !preservesDirectedColumns(boxes)
+      || (checkEnclosures && frameEnclosures(boxes, composed.titles.boundaries).length > 0)
+      || (checkDesktopFloor && !meetsDesktopTextFloor(composed))
+      || (canFinish && !canFinish(composed))
+    )) return null;
     const placed = finishAutomaticLabels(composed, repairFixedCanvas, labelOptions?.(composed));
     const next = { ...simplifyFinishedComposition(placed, candidate, { tryIncidentRepairs }), routingOptions };
     const crossings = measuredCrossingPairs(next.routes, { countAll: countAllCrossings });
@@ -517,9 +559,13 @@ export function createPlacementPasses({
       for (const { relation, boxes } of nearAlignmentCandidates(before)) {
         if (!attempts || !state.remainingPlacementRoutes) break;
         attempts -= 1;
-        const { next: after, candidate, crossings, budget, spans, isValid } = evaluateCandidateScene(boxes, {
+        const evaluated = evaluateCandidateScene(boxes, {
           routingOptions: initial.routingOptions, useAllowance: true, checkEnclosures: true, checkLabels,
+          earlyReject: true,
+          canFinish: composed => !composed.viewBox.some((size, axis) => size > before.viewBox[axis]),
         });
+        if (!evaluated) continue;
+        const { next: after, candidate, crossings, budget, spans, isValid } = evaluated;
         if (after.routes.find(route => route.relation === relation).points.length !== 2
             || after.routes.some((route, index) => route.points.length > before.routes[index].points.length)
             || after.viewBox.some((size, axis) => size > before.viewBox[axis])
@@ -575,8 +621,13 @@ export function createPlacementPasses({
     // Keep a separate routing allowance for small framed scenes.
     for (const boxes of frameLanePlacements(initial, connections, affected, boundsFor).slice(0, frameLaneAttemptLimit)) {
       state.routedFrameLaneCandidates += 1;
-      const { next, candidate, area, budget: nextBudget, crossings: nextPairs, spans, isValid } =
-        evaluateCandidateScene(boxes, { repairFixedCanvas: false, checkEnclosures: true, checkLabels });
+      const evaluated = evaluateCandidateScene(boxes, {
+        repairFixedCanvas: false, checkEnclosures: true, checkLabels, earlyReject: true,
+        canFinish: composed => composed.viewBox[0] * composed.viewBox[1] <= initialArea
+          && !composed.viewBox.some((size, axis) => size > initial.viewBox[axis] * frameLaneExtentGrowthLimit),
+      });
+      if (!evaluated) continue;
+      const { next, candidate, area, budget: nextBudget, crossings: nextPairs, spans, isValid } = evaluated;
       const { length, spans: nextSpans } = spans;
       if (area > initialArea || next.viewBox.some((size, axis) => size > initial.viewBox[axis] * frameLaneExtentGrowthLimit)
           || straightChainLinks.some(index => nextSpans[index].bends
@@ -679,9 +730,14 @@ export function createPlacementPasses({
       const boxes = refitBoxesToMargin(moved, originalBounds, { axes: [0], minimumShift: layout.margin });
       const bounds = boxes === moved ? originalBounds : boundsFor(boxes);
       if (frameEnclosures(boxes, bounds).length) continue;
-      const { candidate, next, crossings, budget, spans, bends, avoidable, area, isValid } = evaluateCandidateScene(boxes, {
+      if (!preservesDirectedColumns(boxes) || minimumFinalViewBox(boxes, bounds).area > baseline.area) continue;
+      const evaluated = evaluateCandidateScene(boxes, {
         bounds, routingOptions: { separateRuns: true, sideFor }, checkDesktopFloor: true, checkLabels,
+        earlyReject: true,
+        canFinish: composed => composed.viewBox[0] * composed.viewBox[1] <= baseline.area,
       });
+      if (!evaluated) continue;
+      const { candidate, next, crossings, budget, spans, bends, avoidable, area, isValid } = evaluated;
       const corridors = corridorMeasures(next);
       const newLabels = new Map(next.labels.map(label => [label.relation, label]));
       if (spans.length > baseline.spans.length - 32 || spans.length >= bestLength || area > baseline.area
@@ -736,8 +792,23 @@ export function createPlacementPasses({
     }
     for (const { boxes: moved, sideFor, fan, axis, links } of proposals) {
       const boxes = direct ? refitBoxesToMargin(moved) : moved;
-      const { candidate, next, crossings, budget, spans, bends, avoidable, imbalance, isValid } =
-        evaluateCandidateScene(boxes, { routingOptions: { separateRuns: true, sideFor }, checkDesktopFloor: true, checkLabels });
+      if (!preservesDirectedColumns(boxes)) continue;
+      const bounds = boundsFor(boxes);
+      const checksReflowExtent = !direct && !fan;
+      if (checksReflowExtent) {
+        const minBox = minimumFinalViewBox(boxes, bounds);
+        const minAxis = axis ? minBox.height : minBox.width;
+        const minOther = axis ? minBox.width : minBox.height;
+        if (minAxis >= initial.viewBox[axis] * 0.8 || minOther > (axis ? maxReflowWidth : maxReflowHeight)) continue;
+      }
+      const evaluated = evaluateCandidateScene(boxes, {
+        bounds, routingOptions: { separateRuns: true, sideFor }, checkDesktopFloor: true, checkLabels,
+        earlyReject: true,
+        canFinish: checksReflowExtent ? composed => composed.viewBox[axis] < initial.viewBox[axis] * 0.8
+          && composed.viewBox[1 - axis] <= (axis ? maxReflowWidth : maxReflowHeight) : undefined,
+      });
+      if (!evaluated) continue;
+      const { candidate, next, crossings, budget, spans, bends, avoidable, imbalance, isValid } = evaluated;
       if (crossings.length > baseline.crossings.length || avoidable > baseline.avoidable
           || exceedsRouteBudget(baseline.budget, budget)) continue;
       const blocked = direct ? blockedLinkCount(next) : 0;
@@ -792,9 +863,24 @@ export function createPlacementPasses({
       for (const { boxes: moved, terminal, compactedSink } of proposals) {
         if (compactedSink && score[0] === 0) break;
         if (!preservesDirectedColumns(moved)) continue;
-        const proposal = evaluateCandidateScene(refitBoxesToMargin(moved, boundsFor(moved)), {
-          routingOptions: { separateRuns: true }, checkDesktopFloor: true, checkEnclosures: true, checkLabels,
+        const boxes = refitBoxesToMargin(moved, boundsFor(moved));
+        const bounds = boundsFor(boxes);
+        const minBox = minimumFinalViewBox(boxes, bounds);
+        const maxPossibleWidthLimit = maxWidth + (minBox.area <= baseline.area * uncrossedAreaGrowthLimit ? uncrossedWidthAllowance : 0);
+        if (minBox.width > maxPossibleWidthLimit) continue;
+        if (compositionImbalance({ boxes, routes: initial.routes, titles: initial.titles, viewBox: [minBox.width, minBox.height] }).sunkenRoots
+            > current.imbalance.sunkenRoots) continue;
+        const proposal = evaluateCandidateScene(boxes, {
+          bounds, routingOptions: { separateRuns: true }, checkDesktopFloor: true, checkEnclosures: true, checkLabels,
+          earlyReject: true,
+          canFinish: composed => {
+            const composedArea = composed.viewBox[0] * composed.viewBox[1];
+            const composedWidthLimit = maxWidth + (composedArea <= baseline.area * uncrossedAreaGrowthLimit ? uncrossedWidthAllowance : 0);
+            return composed.viewBox[0] <= composedWidthLimit
+              && compositionImbalance(composed).sunkenRoots <= current.imbalance.sunkenRoots;
+          },
         });
+        if (!proposal) continue;
         const { next, crossings, budget, spans, avoidable, area, imbalance, isValid } = proposal;
         const nextScore = scoreFor(proposal);
         const widthLimit = maxWidth + (!crossings.length && area <= baseline.area * uncrossedAreaGrowthLimit ? uncrossedWidthAllowance : 0);
@@ -846,7 +932,9 @@ export function createPlacementPasses({
       const proposal = evaluateCandidateScene(boxes, {
         routingOptions: { separateRuns: true, sideFor, portOrderFor },
         checkDesktopFloor: true, checkEnclosures: true, checkLabels: portOrderFor ? checkNestedLabels : checkLabels,
+        earlyReject: true,
       });
+      if (!proposal) continue;
       const nextScore = scoreFor(proposal, proposal.next.boxes);
       if (exceedsRouteBudget(baseline.budget, proposal.budget)
           || !betterScore(nextScore, score) || !proposal.isValid()) continue;
@@ -974,8 +1062,9 @@ export function createPlacementPasses({
       if (frameEnclosures(moved, bounds).length) return null;
       const proposal = evaluateCandidateScene(moved, {
         bounds, routingOptions: { separateRuns: true }, checkDesktopFloor: true, checkEnclosures: true,
-        checkLabels: candidateLabelCheck(cur),
+        checkLabels: candidateLabelCheck(cur), earlyReject: true,
       });
+      if (!proposal) return null;
       const { next, crossings, budget, bends, avoidable, isValid } = proposal;
       const corridors = corridorMeasures(next);
       const newLabels = new Map(next.labels.map(label => [label.relation, label]));
@@ -1050,9 +1139,14 @@ export function createPlacementPasses({
         const boxes = refitBoxesToMargin(moved, boundsFor(moved));
         const bounds = boundsFor(boxes);
         if (frameEnclosures(boxes, bounds).length) continue;
-        const { candidate, next, crossings, budget, spans, bends, avoidable, area, isValid } = evaluateCandidateScene(boxes, {
+        if (!preservesDirectedColumns(boxes) || minimumFinalViewBox(boxes, bounds).area > baseline.area * reducedBendAreaGrowthLimit) continue;
+        const evaluated = evaluateCandidateScene(boxes, {
           bounds, routingOptions: { separateRuns: true }, checkDesktopFloor: true, checkEnclosures: true, checkLabels,
+          earlyReject: true,
+          canFinish: composed => composed.viewBox[0] * composed.viewBox[1] <= baseline.area * reducedBendAreaGrowthLimit,
         });
+        if (!evaluated) continue;
+        const { candidate, next, crossings, budget, spans, bends, avoidable, area, isValid } = evaluated;
         const corridors = corridorMeasures(next);
         const newLabels = new Map(next.labels.map(label => [label.relation, label]));
         const score = [crossings.length, bends, spans.length];

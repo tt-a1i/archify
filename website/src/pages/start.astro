@@ -55,7 +55,7 @@ const { lang = 'en' } = Astro.props;
       <article class="panel" id="install">
         <div class="panel-kicker"><b>01</b><span data-en="Install the skill" data-zh="安装 Skill">Install the skill</span></div>
         <h2 data-en="Keep the tool local." data-zh="让工具留在本地。">Keep the tool local.</h2>
-        <p class="panel-intro" data-en="Choose Cursor, Codex, Claude Code, OpenCode, or GitHub Copilot. The switcher gives each one the same checked Skill and zero-dependency renderers—no vendor-specific fork." data-zh="选择 Cursor、Codex、Claude Code、OpenCode 或 GitHub Copilot。切换器为每个 Agent 提供同一份经过检查的 Skill 与零依赖渲染器，不维护厂商专属分叉。">Choose Cursor, Codex, Claude Code, OpenCode, or GitHub Copilot. The switcher gives each one the same checked Skill and zero-dependency renderers—no vendor-specific fork.</p>
+        <p class="panel-intro" data-en="Choose Cursor, Codex, Claude Code, OpenCode, GitHub Copilot, or Devin. The switcher gives each one the same checked Skill and zero-dependency renderers—no vendor-specific fork." data-zh="选择 Cursor、Codex、Claude Code、OpenCode、GitHub Copilot 或 Devin。切换器为每个 Agent 提供同一份经过检查的 Skill 与零依赖渲染器，不维护厂商专属分叉。">Choose Cursor, Codex, Claude Code, OpenCode, GitHub Copilot, or Devin. The switcher gives each one the same checked Skill and zero-dependency renderers—no vendor-specific fork.</p>
 
         <p class="question setup-guide-link"><a href="agent-diagrams.html#setup" data-en="Check environment requirements and Claude Code / Codex CLI setup →" data-zh="查看环境要求与 Claude Code / Codex CLI 配置说明 →">Check environment requirements and Claude Code / Codex CLI setup →</a></p>
 
@@ -74,6 +74,7 @@ const { lang = 'en' } = Astro.props;
             <button class="agent-tab" type="button" role="tab" data-agent="claude-code">Claude Code</button>
             <button class="agent-tab" type="button" role="tab" data-agent="opencode">OpenCode</button>
             <button class="agent-tab" type="button" role="tab" data-agent="github-copilot">GitHub Copilot</button>
+            <button class="agent-tab" type="button" role="tab" data-agent="devin">Devin</button>
           </div>
         </div>
 

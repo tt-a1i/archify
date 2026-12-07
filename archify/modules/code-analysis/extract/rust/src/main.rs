@@ -127,6 +127,10 @@ enum Binding {
     Use(Vec<String>, bool),
     Other,
 }
+// A query may revisit the same name through many glob paths. Include depth:
+// a result limited by the recursion guard must not hide a shallower result.
+// Keep this cache query-local because Analysis is populated between queries.
+type LookupCache = BTreeMap<(usize, String, usize), Option<Binding>>;
 #[derive(Clone)]
 struct TraitMethod {
     file: String,
@@ -1770,37 +1774,65 @@ impl Analysis {
         }
     }
     fn lookup(&self, module: usize, name: &str, depth: usize) -> Option<Binding> {
+        self.lookup_cached(module, name, depth, &mut LookupCache::new())
+    }
+    fn lookup_cached(
+        &self,
+        module: usize,
+        name: &str,
+        depth: usize,
+        cache: &mut LookupCache,
+    ) -> Option<Binding> {
         if depth > 32 {
             return None;
         }
+        let key = (module, name.to_owned(), depth);
+        if let Some(binding) = cache.get(&key) {
+            return binding.clone();
+        }
         let m = &self.modules[module];
-        if let Some(bindings) = m.bindings.get(name) {
+        let result = if let Some(bindings) = m.bindings.get(name) {
             if bindings.len() != 1 {
-                return None;
+                None
+            } else {
+                self.follow_cached(module, bindings[0].clone(), depth + 1, cache)
             }
-            return self.follow(module, bindings[0].clone(), depth + 1);
-        }
-        if m.uncertain_glob {
-            return Some(Binding::Other);
-        }
-        let mut found = Vec::new();
-        for glob in &m.globs {
-            if let Some(Binding::Module(other)) = self.resolve(module, glob, false, true, depth + 1)
-            {
-                if let Some(binding) = self.lookup(other, name, depth + 1) {
-                    found.push(binding)
+        } else if m.uncertain_glob {
+            Some(Binding::Other)
+        } else {
+            let mut found = Vec::new();
+            for glob in &m.globs {
+                if let Some(Binding::Module(other)) =
+                    self.resolve_cached(module, glob, false, true, depth + 1, cache)
+                {
+                    if let Some(binding) = self.lookup_cached(other, name, depth + 1, cache) {
+                        found.push(binding)
+                    }
                 }
             }
-        }
-        if found.len() == 1 {
-            Some(found.remove(0))
-        } else {
-            None
-        }
+            if found.len() == 1 {
+                Some(found.remove(0))
+            } else {
+                None
+            }
+        };
+        cache.insert(key, result.clone());
+        result
     }
     fn follow(&self, module: usize, b: Binding, depth: usize) -> Option<Binding> {
+        self.follow_cached(module, b, depth, &mut LookupCache::new())
+    }
+    fn follow_cached(
+        &self,
+        module: usize,
+        b: Binding,
+        depth: usize,
+        cache: &mut LookupCache,
+    ) -> Option<Binding> {
         match b {
-            Binding::Use(parts, absolute) => self.resolve(module, &parts, absolute, true, depth),
+            Binding::Use(parts, absolute) => {
+                self.resolve_cached(module, &parts, absolute, true, depth, cache)
+            }
             Binding::Other => Some(Binding::Other),
             Binding::External(id) => self.roots.get(&id).copied().map(Binding::Module),
             _ => Some(b),
@@ -1872,6 +1904,17 @@ impl Analysis {
         is_use: bool,
         depth: usize,
     ) -> Option<Binding> {
+        self.resolve_cached(module, parts, absolute, is_use, depth, &mut LookupCache::new())
+    }
+    fn resolve_cached(
+        &self,
+        module: usize,
+        parts: &[String],
+        absolute: bool,
+        is_use: bool,
+        depth: usize,
+        cache: &mut LookupCache,
+    ) -> Option<Binding> {
         if parts.is_empty() || depth > 32 {
             return None;
         }
@@ -1899,7 +1942,7 @@ impl Analysis {
                 module
             };
             let name = &parts[0];
-            current = if let Some(binding) = self.lookup(origin, name, depth + 1) {
+            current = if let Some(binding) = self.lookup_cached(origin, name, depth + 1, cache) {
                 binding
             } else if self.modules[origin].bindings.contains_key(name) {
                 return None;
@@ -1913,7 +1956,7 @@ impl Analysis {
         }
         for part in &parts[index..] {
             current = match current {
-                Binding::Module(m) => self.lookup(m, part, depth + 1)?,
+                Binding::Module(m) => self.lookup_cached(m, part, depth + 1, cache)?,
                 Binding::Nominal(m, name) => {
                     let parameters = self.nominal_parameters.get(&(m, name.clone()));
                     let key = (m, name, part.clone());

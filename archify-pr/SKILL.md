@@ -9,6 +9,8 @@ metadata:
 
 # Archify PR
 
+> **Prerequisite:** This Skill requires the core `archify` Skill (`archify/bin/archify.mjs`). Install both together with `npx -y skills add tt-a1i/archify`.
+
 Turn a branch change or pull request into diagrams that show what changed, where it propagates, and with what neighbours. Read the code as the authority; report evidence, never a risk verdict.
 
 Every command goes through this Skill's wrapper, `bin/archify-pr.mjs`:
