@@ -947,6 +947,10 @@ test('Explainer follow-ups track cited passages through swaps and preserve unver
   assert.equal(await read('document.querySelector(".follow-up-annotation .follow-up-body").textContent'),'Follow the first source');
   assert.equal(await read('document.querySelector(".follow-up-annotation blockquote").textContent'),'5ms');
 
+  await reopen([passage('example',plain.replace('60 attempts','100 attempts')),passage('example')].join('\n\n'));
+  assert.deepEqual(await read(`[...document.querySelectorAll('#claim p')].map(p=>Boolean(p.querySelector('.follow-up-marker')))`),[false,true],
+   'an intact paragraph takes precedence over the old position when both paragraphs cite the same source');
+
   await reopen([passage('another'),passage('example'),passage('example')].join('\n\n'));
   assert.equal(await read('document.querySelectorAll("#claim .follow-up-marker").length'),0);
   assert.match(await read('document.querySelector(".follow-up-list").innerText'),/Follow the first source\s*Original text location changed/);

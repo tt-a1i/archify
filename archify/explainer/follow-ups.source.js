@@ -11,8 +11,9 @@ function followUpTextIndex(panel, legacy = false) {
   const targetsByBlock = new Map();
   for (const link of panel.querySelectorAll('.cite a')) {
     const block = link.closest(FOLLOW_UP_TEXT_BLOCK);
-    if (!targetsByBlock.has(block)) targetsByBlock.set(block,[]);
-    targetsByBlock.get(block).push(link.getAttribute('href'));
+    const targets = targetsByBlock.get(block) ?? [];
+    targets.push(link.getAttribute('href'));
+    targetsByBlock.set(block,targets);
   }
   const nodes = [], citations = [];
   let text = '', previousBlock = null, scope;
@@ -82,16 +83,19 @@ function locateFollowUpQuote(index, anchor, relocate = true) {
   if (anchor.version === 3) {
     const { sources, sourceOffset } = anchor;
     if (!Array.isArray(sources)) return null;
-    const sites = citedBlocks(index,start,start + quote.length);
-    // The quote and its context already match. Only the citation targets must also match.
-    if (start < 0 || sites.length !== sources.length || !sites.every((site,i) =>
-      typeof sources[i] === 'string' && sources[i].startsWith('[' + JSON.stringify(site.targets) + ','))) {
-      // A cited paragraph may move past its original neighbors. Require a unique intact block.
-      if (sources.length !== 1 || !Number.isSafeInteger(sourceOffset) || sourceOffset < 0) return null;
-      const intact = index.citations.filter(site => site.key === sources[0]);
+    const intact = sources.length === 1 && Number.isSafeInteger(sourceOffset) && sourceOffset >= 0
+      ? index.citations.filter(site => site.key === sources[0]) : [];
+    if (intact.length) {
+      // Favor an intact original paragraph even if a neighbor matches the saved context.
       if (intact.length !== 1) return null;
-      start = intact[0].start + sourceOffset;
-      if (start + quote.length > intact[0].end || !text.startsWith(quote,start)) return null;
+      const site = intact[0];
+      start = site.start + sourceOffset;
+      if (start + quote.length > site.end || !text.startsWith(quote,start)) return null;
+    } else {
+      // A distant edit can leave the quote, context and citation targets unchanged.
+      const sites = citedBlocks(index,start,start + quote.length);
+      if (start < 0 || sites.length !== sources.length || !sites.every((site,i) =>
+        typeof sources[i] === 'string' && sources[i].startsWith('[' + JSON.stringify(site.targets) + ','))) return null;
     }
   }
   if (start < 0) return null;
@@ -283,7 +287,7 @@ function setupExplainerFollowUps({ root, words, say, domEl, all, copyText, notif
       }
     }
     if (grouped.some(group => group.context.panelId !== 'answer')) lines.push('',say(
-      'Use Archify panel replacement (patch explainer) for numbered panels that need revisions, keeping their IDs.',
+      'Use Archify panel replacement (patch explainer), keeping numbered panel IDs.',
       '需要修改编号面板时，请用 Archify 的面板替换（patch explainer），保留这些面板的 ID。',
     ));
     return lines.join('\n');
