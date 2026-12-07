@@ -61,6 +61,50 @@ function styleText(svg) {
   return svg.match(/<style><!\[CDATA\[([\s\S]*?)\]\]><\/style>/)[1];
 }
 
+function parseCssColor(value) {
+  const text = value.trim().toLowerCase();
+  const hex = text.match(/^#([0-9a-f]{6})$/);
+  if (hex) return [...hex[1].match(/../g)].map((pair) => parseInt(pair, 16)).concat(1);
+  const fn = text.match(/^rgba?\(([^)]+)\)$/);
+  assert.ok(fn, `unsupported baked colour ${value}`);
+  const parts = fn[1].split(',').map((part) => Number(part.trim()));
+  return [...parts.slice(0, 3), parts[3] ?? 1];
+}
+
+function compositeOver(foreground, background) {
+  return foreground.slice(0, 3).map((channel, index) => channel * foreground[3] + background[index] * (1 - foreground[3]));
+}
+
+function contrastRatio(foreground, background) {
+  const luminance = (rgb) => rgb.slice(0, 3).map((channel) => {
+    const value = channel / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  }).reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
+  const a = luminance(foreground);
+  const b = luminance(background);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+function cssFill(css, className) {
+  let fill = null;
+  for (const match of css.matchAll(new RegExp(`\\.${className}\\s*\\{([^}]*)\\}`, 'g'))) {
+    const declaration = match[1].match(/fill:\s*([^;]+);/);
+    if (declaration) fill = declaration[1];
+  }
+  assert.ok(fill, `.${className} must resolve to a baked fill`);
+  return parseCssColor(fill);
+}
+
+function frameHeadings(svg, kind) {
+  const pattern = new RegExp(
+    `<rect[^>]*data-composition-frame-kind="${kind}"[^>]*/>\\s*`
+    + '(<rect[^>]*data-composition-frame-kind="exception-lane"[^>]*/>\\s*)?'
+    + '<text[^>]*class="([^"]+)"[^>]*>([^<]+)</text>', 'g');
+  return [...svg.matchAll(pattern)]
+    .filter((match) => !match[1])
+    .map((match) => ({ className: match[2], label: match[3] }));
+}
+
 test('every standalone diagram type bakes into strict XML, Camo-safe SVG in both themes', () => {
   for (const type of Object.keys(EXAMPLES)) {
     const canonical = extractCanonicalSvg(renderHtml(type));
@@ -128,6 +172,51 @@ test('baked SVGs use the same stylesheet variables the Viewer resolves per theme
     assert.equal(rootAttributes(svg)['data-preset'], preset);
     assert.doesNotThrow(() => parseXml(svg));
     assert.match(styleText(svg), new RegExp(`svg\\[data-preset="${preset}"\\]`), 'preset rules are rescoped to the root');
+  }
+});
+
+test('baked stage and lane headings meet AA contrast on their lane surface in every preset and theme', () => {
+  const cases = [
+    ['dataflow', 'stage'],
+    ['workflow', 'lane'],
+  ];
+  for (const [type, kind] of cases) {
+    const canonical = extractCanonicalSvg(renderHtml(type));
+    for (const preset of ['classic', 'signal-flow', 'blueprint', 'editorial']) {
+      for (const theme of ['light', 'dark']) {
+        const svg = bakeSvg(canonical, { theme, preset, diagramType: type, styles });
+        const css = styleText(svg);
+        const background = parseCssColor(svg.match(/<rect class="archify-bake-background"[^>]*fill="([^"]+)"/)[1]);
+        const laneSurface = compositeOver(cssFill(css, 'c-lane'), background);
+        const headings = frameHeadings(svg, kind);
+        assert.ok(headings.length >= 3, `${type}/${preset}/${theme} must expose its ${kind} headings`);
+        assert.match(headings[0].label, /^01 \//, `${type}/${preset}/${theme} first heading is the authored ordinal label`);
+        for (const heading of headings) {
+          const ratio = contrastRatio(cssFill(css, heading.className), laneSurface);
+          assert.ok(ratio >= 4.5,
+            `${type}/${preset}/${theme} heading "${heading.label}" contrast ${ratio.toFixed(3)}:1 must be at least 4.5:1`);
+        }
+      }
+    }
+  }
+});
+
+test('a light export from a dark viewer keeps heading contrast (probe inheritance)', () => {
+  // viewer/export.js resolves the light palette through a probe element
+  // inside the dark document. Custom properties the light scope does not
+  // re-declare inherit their dark-resolved value, so --text-heading must
+  // be declared for the light theme itself, not only under :root/dark.
+  const lightDeclaresHeading = styles.rules.some((rule) => !rule.media
+    && rule.selector.split(',').some((part) => part.includes('[data-theme="light"]'))
+    && rule.declarations.some((declaration) => declaration.property === '--text-heading'));
+  for (const preset of ['classic', 'signal-flow', 'blueprint', 'editorial']) {
+    const light = resolveThemeVariables(styles.rules, { theme: 'light', preset });
+    const dark = resolveThemeVariables(styles.rules, { theme: 'dark', preset });
+    const probeHeading = lightDeclaresHeading ? light.get('--text-heading') : dark.get('--text-heading');
+    const laneSurface = compositeOver(parseCssColor(light.get('--lane-fill')), parseCssColor(light.get('--bg')));
+    const ratio = contrastRatio(parseCssColor(probeHeading), laneSurface);
+    assert.ok(ratio >= 4.5,
+      `${preset} dark viewer to light export heading contrast ${ratio.toFixed(3)}:1 must be at least 4.5:1`);
   }
 });
 

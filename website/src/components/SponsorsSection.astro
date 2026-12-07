@@ -1,5 +1,5 @@
 ---
-import { featuredPartner, sponsorsList, devinAmbassador } from '../data/sponsors';
+import { sponsorsList, devinAmbassador } from '../data/sponsors';
 
 interface Props {
   lang?: 'en' | 'zh';
@@ -29,122 +29,45 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
     </header>
 
     <div class="drafting-plate fade-up d1">
-      <!-- 1. FEATURED TIER: KIMI WORK AND DEVIN AMBASSADOR, SIDE BY SIDE -->
-      <div class="featured-tier">
-      <a
-        class="kimi-spotlight"
-        href={lang === 'zh' ? featuredPartner.href.zh : featuredPartner.href.en}
-        target="_blank"
-        rel="noopener sponsored"
-      >
-        <div class="kimi-copy">
-          <div class="kimi-eyebrow-row">
-            <span class="kimi-eyebrow">
-              <i class="kimi-dot" aria-hidden="true"></i>
-              <span data-en={featuredPartner.eyebrow.en} data-zh={featuredPartner.eyebrow.zh}>{featuredPartner.eyebrow.en}</span>
-            </span>
-            <span class="kimi-badge" data-en={featuredPartner.status.en} data-zh={featuredPartner.status.zh}>
-              {featuredPartner.status.en}
-            </span>
-          </div>
-
-          <div class="kimi-brand-row">
-            <svg class="kimi-logo-svg" viewBox="0 0 220 48" fill="none" aria-hidden="true">
-              <rect x="2" y="2" width="44" height="44" rx="11" class="kimi-tile" />
-              <path d="M16 14V34M16 24.5L29 14M21.5 20L30 34" stroke="#ffffff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
-              <circle cx="34" cy="14" r="3.3" fill="#2563eb" />
-              <text x="58" y="31.5" class="lockup-wordmark" font-size="24" font-weight="600" letter-spacing="-0.03em">Kimi Work</text>
-            </svg>
-            <span class="kimi-collab-pill">× Archify</span>
-          </div>
-
-          <h3 class="kimi-headline" data-en={featuredPartner.headline.en} data-zh={featuredPartner.headline.zh}>
-            {featuredPartner.headline.en}
-          </h3>
-
-          <p class="kimi-summary" data-en={featuredPartner.summary.en} data-zh={featuredPartner.summary.zh}>
-            {featuredPartner.summary.en}
-          </p>
-
-          <div class="kimi-cta-row">
-            <span class="kimi-cta-btn">
-              <span data-en={featuredPartner.cta.en} data-zh={featuredPartner.cta.zh}>{featuredPartner.cta.en}</span>
-              <span aria-hidden="true">→</span>
-            </span>
-          </div>
-        </div>
-
-        <div class="kimi-visual">
-          <div class="kimi-poster-frame">
-            <img
-              src={featuredPartner.poster}
-              alt={lang === 'zh' ? featuredPartner.posterAlt.zh : featuredPartner.posterAlt.en}
-              loading="lazy"
-              decoding="async"
-              width="800"
-              height="343"
-            />
-          </div>
-        </div>
-      </a>
-      <a
-        class="featured-devin"
-        href={devinAmbassador.href}
-        target="_blank"
-        rel="noopener"
-        aria-label="Devin Ambassador"
-      >
-        <div class="kimi-copy">
-          <div class="kimi-eyebrow-row">
-            <span class="kimi-eyebrow">
-              <i class="devin-dot" aria-hidden="true"></i>
+      <!-- 1. FEATURED TIER: DEVIN AMBASSADOR (Kimi Work paused 2026-12-07; restore from git history) -->
+      <div class="featured-tier is-solo">
+        <a
+          class="feature-card feature-devin"
+          href={devinAmbassador.href}
+          target="_blank"
+          rel="noopener"
+        >
+          <div class="feature-top">
+            <span class="feature-eyebrow">
+              <i class="feature-dot" aria-hidden="true"></i>
               <span data-en={devinAmbassador.category.en} data-zh={devinAmbassador.category.zh}>{devinAmbassador.category.en}</span>
             </span>
-            <span class="devin-badge" data-en={devinAmbassador.highlight.en} data-zh={devinAmbassador.highlight.zh}>
+            <span class="feature-badge" data-en={devinAmbassador.highlight.en} data-zh={devinAmbassador.highlight.zh}>
               {devinAmbassador.highlight.en}
             </span>
           </div>
 
-          <h3 class="kimi-headline" data-en={devinAmbassador.headline.en} data-zh={devinAmbassador.headline.zh}>
+          <div class="feature-brand" aria-label={devinAmbassador.name.en}>
+            <img class="feature-logo devin-logo devin-logo-for-light" src={`${sponsorAssetBase}/Devin_Primary_Logo.svg`} alt="" width="342" height="80" loading="lazy" decoding="async" />
+            <img class="feature-logo devin-logo devin-logo-for-dark" src={`${sponsorAssetBase}/Devin_Primary_Logo_Light.svg`} alt="" width="342" height="80" loading="lazy" decoding="async" />
+          </div>
+
+          <h3 class="feature-headline" data-en={devinAmbassador.headline.en} data-zh={devinAmbassador.headline.zh}>
             {devinAmbassador.headline.en}
           </h3>
-
-          <p class="kimi-summary" data-en={devinAmbassador.summary.en} data-zh={devinAmbassador.summary.zh}>
+          <p class="feature-summary" data-en={devinAmbassador.summary.en} data-zh={devinAmbassador.summary.zh}>
             {devinAmbassador.summary.en}
           </p>
 
-          <div class="kimi-cta-row">
-            <span class="kimi-cta-btn">
-              <span data-en={`${devinAmbassador.cta.en} →`} data-zh={`${devinAmbassador.cta.zh} →`}>{devinAmbassador.cta.en} →</span>
+          <div class="feature-foot">
+            <span class="feature-cta">
+              <span data-en={devinAmbassador.cta.en} data-zh={devinAmbassador.cta.zh}>{devinAmbassador.cta.en}</span>
+              <span class="feature-cta-arrow" aria-hidden="true">→</span>
             </span>
+            <span class="feature-domain">devin.ai</span>
           </div>
-        </div>
-
-        <div class="kimi-visual">
-          <div class="kimi-poster-frame devin-mark-frame" aria-hidden="true">
-            <img
-              class="devin-logo-for-light"
-              src={`${sponsorAssetBase}/Devin_Primary_Logo.svg`}
-              alt=""
-              width="342"
-              height="80"
-              loading="lazy"
-              decoding="async"
-            />
-            <img
-              class="devin-logo-for-dark"
-              src={`${sponsorAssetBase}/Devin_Primary_Logo_Light.svg`}
-              alt=""
-              width="342"
-              height="80"
-              loading="lazy"
-              decoding="async"
-            />
-          </div>
-        </div>
-      </a>
-    </div>
-
+        </a>
+      </div>
 
 
       <!-- DIVIDER RAIL -->
@@ -349,239 +272,212 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
   }
 
 
-  /* Featured tier: Kimi and Devin share one row and typographic scale */
+  /* ══════════════════════════════════════
+     1. FEATURED TIER — DEVIN AMBASSADOR (Kimi Work paused)
+     Both cards share one layout: eyebrow, logo lockup, headline,
+     summary, and a CTA footer that mirrors the paid cards below.
+  ══════════════════════════════════════ */
   .featured-tier {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    align-items: stretch;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .featured-tier .kimi-spotlight,
-  .featured-devin {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    height: 100%;
-    padding: 1.85rem 1.85rem 1.75rem;
-    gap: 1.35rem;
-    grid-template-columns: none;
-  }
-  .featured-devin {
+  /* Subgrid keeps eyebrow, logo, headline, summary and CTA rows aligned
+     across both cards even when one headline wraps and the other does not. */
+  .feature-card {
+    --brand-rgb: var(--fg-rgb);
     position: relative;
-    text-decoration: none;
-    color: var(--text);
-    border-left: 1px solid var(--line-hi);
-    background:
-      radial-gradient(540px circle at 18% 0%, rgba(var(--fg-rgb), 0.04), transparent 72%),
-      radial-gradient(520px circle at 88% 100%, rgba(var(--accent-rgb), 0.08), transparent 72%);
-    transition: background 0.25s var(--ease-out);
-  }
-  .featured-devin:hover,
-  .featured-devin:focus-visible {
-    background:
-      radial-gradient(580px circle at 18% 0%, rgba(var(--fg-rgb), 0.07), transparent 75%),
-      radial-gradient(560px circle at 88% 100%, rgba(var(--accent-rgb), 0.12), transparent 75%);
-  }
-  .featured-devin:hover .kimi-cta-btn,
-  .featured-devin:focus-visible .kimi-cta-btn {
-    background: var(--accent);
-    color: var(--on-accent);
-    transform: translateY(-1px);
-  }
-  .featured-devin:hover .kimi-poster-frame,
-  .featured-devin:focus-visible .kimi-poster-frame {
-    transform: translateY(-2px);
-    border-color: var(--line-strong);
-  }
-  .featured-tier .kimi-copy,
-  .featured-devin .kimi-copy {
-    flex: 1 1 auto;
-  }
-  .featured-tier .kimi-visual,
-  .featured-devin .kimi-visual {
-    margin-top: auto;
-  }
-  .devin-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--text);
-    opacity: 0.7;
-  }
-  .devin-badge {
-    padding: 0.2rem 0.6rem;
-    border-radius: 999px;
-    border: 1px solid var(--line-hi);
-    background: rgba(var(--fg-rgb), 0.04);
-    color: var(--text);
-    font-size: 0.5625rem;
-    font-weight: 600;
-  }
-  .devin-mark-frame {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 148px;
-    padding: 1.75rem 1.5rem;
-  }
-  .devin-mark-frame img {
-    width: auto;
-    height: 56px;
-    max-width: 100%;
-  }
-  .devin-mark-frame .devin-logo-for-dark,
-  :global(html[data-theme="dark"]) .devin-mark-frame .devin-logo-for-light {
-    display: none;
-  }
-  :global(html[data-theme="dark"]) .devin-mark-frame .devin-logo-for-dark {
-    display: block;
-  }
-
-  /* ══════════════════════════════════════
-     1. KIMI WORK SPOTLIGHT (LARGEST, FULL-WIDTH HERO CARD)
-  ══════════════════════════════════════ */
-  .kimi-spotlight {
-    position: relative;
+    isolation: isolate;
     display: grid;
-    grid-template-columns: minmax(0, 5.2fr) minmax(0, 6.8fr);
-    gap: 2.25rem;
-    align-items: center;
-    padding: 2.25rem 2.25rem 2.25rem 2.5rem;
+    grid-row: span 5;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+    align-content: start;
+    min-width: 0;
+    padding: 2.4rem 2.5rem 1.6rem;
+    overflow: hidden;
     text-decoration: none;
     color: var(--text);
-    background:
-      radial-gradient(540px circle at 18% 0%, rgba(37, 99, 235, 0.08), transparent 72%),
-      radial-gradient(520px circle at 88% 100%, rgba(var(--accent-rgb), 0.08), transparent 72%);
     transition: background 0.25s var(--ease-out);
   }
-  .kimi-spotlight:hover {
-    background:
-      radial-gradient(580px circle at 18% 0%, rgba(37, 99, 235, 0.13), transparent 75%),
-      radial-gradient(560px circle at 88% 100%, rgba(var(--accent-rgb), 0.12), transparent 75%);
+  .feature-devin {
+    border-left: 1px solid var(--line-hi);
+  }
+  /* One featured card spans the full plate width */
+  .featured-tier.is-solo {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .featured-tier.is-solo .feature-devin {
+    border-left: 0;
+  }
+  /* Wide solo card: brand + headline on the left, summary + CTA on the right */
+  @media (min-width: 1081px) {
+    .featured-tier.is-solo .feature-card {
+      grid-row: auto;
+      grid-template-rows: auto auto auto;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      grid-template-areas:
+        "top top"
+        "brand summary"
+        "headline foot";
+      column-gap: 4.5rem;
+      padding: 2.4rem 2.75rem 2.2rem;
+    }
+    .featured-tier.is-solo .feature-top { grid-area: top; }
+    .featured-tier.is-solo .feature-brand { grid-area: brand; align-self: end; margin-bottom: 1.1rem; }
+    .featured-tier.is-solo .feature-headline { grid-area: headline; align-self: start; margin-bottom: 0; }
+    .featured-tier.is-solo .feature-summary { grid-area: summary; align-self: end; margin-bottom: 1.1rem; }
+    .featured-tier.is-solo .feature-foot { grid-area: foot; align-self: start; }
+  }
+  /* Soft brand glow anchored behind the logo */
+  .feature-card::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: radial-gradient(620px circle at 0% 0%, rgba(var(--brand-rgb), 0.075), transparent 62%);
+    transition: opacity 0.3s var(--ease-out);
+  }
+  /* Drafting dot grid fading out from the top-right corner */
+  .feature-card::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 0;
+    z-index: -1;
+    width: 300px;
+    height: 220px;
+    background-image: radial-gradient(rgba(var(--fg-rgb), 0.16) 1px, transparent 1.4px);
+    background-size: 14px 14px;
+    -webkit-mask-image: radial-gradient(circle at 100% 0%, #000 0%, transparent 72%);
+    mask-image: radial-gradient(circle at 100% 0%, #000 0%, transparent 72%);
+    opacity: 0.7;
+    pointer-events: none;
+  }
+  .feature-card:hover,
+  .feature-card:focus-visible {
+    background: rgba(var(--brand-rgb), 0.03);
   }
 
-  .kimi-copy {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .kimi-eyebrow-row {
+  .feature-top {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.65rem;
-    margin-bottom: 1.25rem;
+    gap: 0.6rem 0.75rem;
+    margin-bottom: 2rem;
     font-family: var(--font-mono);
     font-size: 0.625rem;
     letter-spacing: 0.14em;
     text-transform: uppercase;
   }
-  .kimi-eyebrow {
+  .feature-eyebrow {
     display: inline-flex;
     align-items: center;
     gap: 0.5rem;
     color: var(--text-2);
     font-weight: 600;
   }
-  .kimi-dot {
+  .feature-dot {
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: #2563eb;
-    box-shadow: 0 0 10px rgba(37, 99, 235, 0.8);
+    background: rgb(var(--brand-rgb));
   }
-  .kimi-badge {
-    padding: 0.2rem 0.6rem;
+  .feature-badge {
+    padding: 0.22rem 0.6rem;
     border-radius: 999px;
-    border: 1px solid rgba(37, 99, 235, 0.35);
-    background: rgba(37, 99, 235, 0.1);
+    border: 1px solid rgba(var(--brand-rgb), 0.28);
+    background: rgba(var(--brand-rgb), 0.07);
     color: var(--text);
     font-size: 0.5625rem;
     font-weight: 600;
   }
 
-  .kimi-brand-row {
+  .feature-brand {
     display: flex;
     align-items: center;
-    gap: 0.85rem;
-    margin-bottom: 1rem;
+    height: 48px;
+    margin-bottom: 1.6rem;
   }
-  .kimi-logo-svg {
-    height: 44px;
+  .feature-logo {
+    display: block;
     width: auto;
+    transition: transform 0.25s var(--ease-out);
+  }
+  .devin-logo {
+    height: 35px;
+  }
+  .devin-logo-for-dark,
+  :global(html[data-theme="dark"]) .devin-logo-for-light {
+    display: none;
+  }
+  :global(html[data-theme="dark"]) .devin-logo-for-dark {
     display: block;
   }
-  .kimi-collab-pill {
-    font-family: var(--font-mono);
-    font-size: 0.75rem;
-    font-weight: 500;
-    color: var(--text-3);
-    padding: 0.25rem 0.65rem;
-    border-radius: 7px;
-    border: 1px dashed var(--line-hi);
+  .feature-card:hover .feature-logo {
+    transform: translateY(-1px);
   }
 
-  .kimi-headline {
+  .feature-headline {
+    margin-bottom: 0.7rem;
     font-family: var(--font-grot);
-    font-size: clamp(1.35rem, 2.1vw, 1.75rem);
+    font-size: clamp(1.3rem, 1.9vw, 1.6rem);
     font-weight: 600;
     letter-spacing: -0.025em;
     line-height: 1.25;
     color: var(--text);
-    margin-bottom: 0.75rem;
     text-wrap: balance;
   }
-
-  .kimi-summary {
+  :global(html[lang^="zh"]) .feature-headline {
+    word-break: keep-all;
+  }
+  .feature-summary {
+    max-width: 58ch;
+    margin-bottom: 1.9rem;
     font-size: 0.9rem;
     line-height: 1.7;
     color: var(--text-2);
-    margin-bottom: 1.5rem;
     text-wrap: pretty;
   }
 
-  .kimi-cta-row {
+  .feature-foot {
+    align-self: end;
     display: flex;
     align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding-top: 1.15rem;
+    border-top: 1px solid var(--line);
   }
-  .kimi-cta-btn {
+  .feature-cta {
     display: inline-flex;
     align-items: center;
     gap: 0.55rem;
-    padding: 0.6rem 1.15rem;
+    padding: 0.62rem 1.1rem;
     border-radius: 10px;
     background: var(--text);
     color: var(--btn-fg);
     font-size: 0.8125rem;
     font-weight: 600;
+    white-space: nowrap;
     transition: background 0.2s var(--ease-out), color 0.2s var(--ease-out), transform 0.2s var(--ease-out);
   }
-  .kimi-spotlight:hover .kimi-cta-btn {
+  .feature-cta-arrow {
+    transition: transform 0.2s var(--ease-out);
+  }
+  .feature-card:hover .feature-cta,
+  .feature-card:focus-visible .feature-cta {
     background: var(--accent);
     color: var(--on-accent);
-    transform: translateY(-1px);
   }
-
-  .kimi-visual {
-    min-width: 0;
+  .feature-card:hover .feature-cta-arrow,
+  .feature-card:focus-visible .feature-cta-arrow {
+    transform: translateX(3px);
   }
-  .kimi-poster-frame {
-    position: relative;
-    border-radius: 14px;
-    overflow: hidden;
-    border: 1px solid var(--line-hi);
-    background: var(--plate);
-    box-shadow: 0 18px 46px -18px rgba(var(--shadow-rgb), calc(0.45 * var(--shadow-k)));
-    transition: transform 0.3s var(--ease-out), border-color 0.3s var(--ease-out);
-  }
-  .kimi-spotlight:hover .kimi-poster-frame {
-    transform: translateY(-2px);
-    border-color: var(--line-strong);
-  }
-  .kimi-poster-frame img {
-    display: block;
-    width: 100%;
-    height: auto;
+  .feature-domain {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    letter-spacing: 0.04em;
+    color: var(--text-3);
   }
 
   /* ══════════════════════════════════════
@@ -730,11 +626,6 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
     fill: var(--text-2);
     font-family: var(--font-grot);
   }
-  .kimi-tile {
-    fill: #0b0d12;
-    stroke: rgba(255, 255, 255, 0.16);
-    stroke-width: 1;
-  }
   .logo-cutout {
     fill: var(--surface);
   }
@@ -840,17 +731,12 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
     .featured-tier {
       grid-template-columns: 1fr;
     }
-    .featured-devin {
+    .feature-devin {
       border-left: 0;
       border-top: 1px solid var(--line-hi);
     }
-    .kimi-spotlight {
-      grid-template-columns: 1fr;
-      padding: 1.75rem;
-    }
-    .featured-tier .kimi-spotlight,
-    .featured-devin {
-      padding: 1.75rem;
+    .feature-card {
+      padding: 2rem 1.85rem 1.5rem;
     }
     .sponsors-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -873,17 +759,18 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
     .sponsors-shell {
       padding: 0 1rem;
     }
-    .kimi-spotlight {
-      padding: 1.25rem;
-      gap: 1.25rem;
+    .feature-card {
+      padding: 1.5rem 1.25rem 1.25rem;
     }
-    .featured-tier .kimi-spotlight,
-    .featured-devin {
-      padding: 1.25rem;
-      gap: 1.25rem;
+    .feature-top {
+      margin-bottom: 1.5rem;
     }
-    .kimi-logo-svg {
-      height: 34px;
+    .feature-brand {
+      height: 40px;
+      margin-bottom: 1.25rem;
+    }
+    .devin-logo {
+      height: 31px;
     }
     .plate-rail {
       flex-direction: column;
