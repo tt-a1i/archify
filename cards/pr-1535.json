@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1535,
+  "author": "sx4im",
+  "title": "fix(pr): lift labeled badges clear of node titles",
+  "mergedAt": "2026-12-07T15:08:59Z",
+  "mergeCommit": "a2737de117b6d8505a542951693dffc32e11b272",
+  "url": "https://github.com/tt-a1i/archify/pull/1535"
+}
