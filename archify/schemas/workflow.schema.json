@@ -12,6 +12,22 @@
     "nodes",
     "edges"
   ],
+  "allOf": [
+    {
+      "if": {
+        "required": ["schema_version"],
+        "properties": { "schema_version": { "const": 1 } }
+      },
+      "then": {
+        "properties": {
+          "lanes": {
+            "type": "array",
+            "items": { "type": "object", "properties": { "labelMaxWidth": false } }
+          }
+        }
+      }
+    }
+  ],
   "properties": {
     "schema_version": {
       "enum": [
@@ -134,6 +150,11 @@
           "label": {
             "type": "string",
             "minLength": 1
+          },
+          "labelMaxWidth": {
+            "type": "number",
+            "minimum": 64,
+            "description": "Workflow v2 only. Wrap the lane heading to this width in SVG pixels, including its prefix."
           },
           "variant": {
             "enum": [

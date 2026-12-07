@@ -159,7 +159,7 @@ export function createWorkflowValidation(scene, router, {
 }) {
   const {
     resolvedQualityProfile, qualityResolvedWorkflow, workflow, sourceIndexes, layout,
-    laneHeight, laneGroupHeaderH, laneTop, legendY, nodeTextFit, nodes,
+    laneHeight, laneTitleHeight, laneGroupHeaderH, laneTop, legendY, nodeTextFit, nodes,
     workflowCompositionFrames, phaseSpan, workflowDiagnostics,
   } = scene;
   const { edgeSides, pathFor, labelRectFor } = router;
@@ -365,7 +365,7 @@ export function createWorkflowValidation(scene, router, {
       }
 
       const top = laneTop(node.lane);
-      const contentTop = top + layout.laneTitleH + laneGroupHeaderH(node.lane);
+      const contentTop = top + laneTitleHeight(node.lane) + laneGroupHeaderH(node.lane);
       const laneRight = layout.laneX + layout.laneW;
       if (node.x < layout.laneX || node.x + node.width > laneRight) {
         problems.push(`Node "${node.id}" exceeds the horizontal bounds of lane "${node.lane}".`);

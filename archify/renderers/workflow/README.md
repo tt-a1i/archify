@@ -57,6 +57,18 @@ derived from lane count. A complete worked example lives at
 `archify/examples/agent-tool-call.workflow.json`; its `schema_version` selects
 the applicable contract.
 
+On a v2 lane, `labelMaxWidth` sets the wrapping width of its heading, including
+the lane number, in SVG pixels (minimum 64). For example:
+
+```json
+{ "id": "approval", "label": "Release approval and readiness", "labelMaxWidth": 120 }
+```
+
+The heading stays in the lane and the lane grows vertically to fit it. Routing
+checks the bounds of each line. Workflows with absolute geometry retain their
+established horizontal title clearance. Check absolute y coordinates when a
+wrapped heading makes a lane taller. Leave the field out for a single-line title.
+
 The schema lives at:
 
 ```text
