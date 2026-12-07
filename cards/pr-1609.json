@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1609,
+  "author": "HengYangDS",
+  "title": "fix(ci): provision Windows path fixtures on a volume that can hold them",
+  "mergedAt": "2026-12-07T14:56:44Z",
+  "mergeCommit": "15b49a6c49df76ec63e2fed6927ae1b405095f93",
+  "url": "https://github.com/tt-a1i/archify/pull/1609"
+}
