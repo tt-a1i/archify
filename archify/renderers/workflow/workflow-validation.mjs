@@ -189,14 +189,14 @@ export function createWorkflowValidation(scene, router, {
   // and errors the document already had. A new label collision, route error,
   // or node error drops the move. Both labels may carry the same text, so the
   // surviving heading diagnostics are matched by the authored edge pointer.
-  function headingRepairSurvives(edgeIndex, authoredPath, edit, preExisting) {
+  function headingRepairSurvives(edgeIndex, authoredPointer, edit, preExisting) {
     const result = compileLabelRepair(edgeIndex, edit);
     if (!result) return false;
     if (result.ok) return result.preservesGeometry;
     const diagnostics = result.diagnostics || [];
     if (diagnostics.length === 0) return false;
     return diagnostics.every((diagnostic) => (diagnostic.code === 'workflow/label-heading-overlap'
-      ? diagnostic.subject?.path !== authoredPath
+      ? diagnostic.subject?.path !== authoredPointer
       : preExisting.has(diagnostic.message)));
   }
 
