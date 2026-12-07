@@ -25,6 +25,35 @@ import {
 
 const WIDTH_FIRST_STACK_HEIGHT_THRESHOLD_PX = 104;
 
+// The painted phase title is the chip. The rule is the hairline under it.
+// Clearance uses these boxes, not the full column span reserved while routing.
+export function phasePaint(phase, span, labelWidth) {
+  const labelW = Math.min(span.width - 12, labelWidth + 10);
+  const x1 = span.x + 8;
+  const x2 = span.x + span.width - 8;
+  return {
+    span,
+    x1,
+    x2,
+    chip: {
+      kind: 'phase-header',
+      id: phase.id ?? null,
+      x: span.cx - labelW / 2,
+      y: 27,
+      width: labelW,
+      height: 16,
+    },
+    rule: {
+      kind: 'phase-rule',
+      id: phase.id ?? null,
+      x: x1,
+      y: 34.5,
+      width: x2 - x1,
+      height: 1,
+    },
+  };
+}
+
 // Rounded corners must leave every visible straight segment above the
 // artifact check's 8px floor, including short arrow attachment stubs.
 export function workflowCornerRadius(points) {
@@ -97,17 +126,14 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum) {
   }
 
   function renderPhase(phase) {
-    const span = phaseSpan(phase);
+    const paint = phasePaint(phase, phaseSpan(phase), workflowLabelWidth(phase.label));
     const accent = variantAccent(phase.variant);
     const [lineClass] = arrowClassMap[phase.variant || 'default'] || arrowClassMap.default;
     // A hairline spans the phase's columns; only the label is masked, so the
     // span itself stays visible.
-    const labelW = Math.min(span.width - 12, workflowLabelWidth(phase.label) + 10);
-    const x1 = span.x + 8;
-    const x2 = span.x + span.width - 8;
-    return `        <path d="M ${x1} 35 H ${x2}" class="${lineClass} phase-rule" stroke-width="1" stroke-linecap="round" fill="none"/>
-        <rect x="${span.cx - labelW / 2}" y="27" width="${labelW}" height="16" rx="8" class="c-mask phase-chip"/>
-        <text x="${span.cx}" y="38.5" class="${accent}" font-size="8" font-weight="600" text-anchor="middle" letter-spacing=".04em">${esc(phase.label)}</text>`;
+    return `        <path d="M ${paint.x1} 35 H ${paint.x2}" class="${lineClass} phase-rule" stroke-width="1" stroke-linecap="round" fill="none"/>
+        <rect x="${paint.chip.x}" y="${paint.chip.y}" width="${paint.chip.width}" height="${paint.chip.height}" rx="8" class="c-mask phase-chip"/>
+        <text x="${paint.span.cx}" y="38.5" class="${accent}" font-size="8" font-weight="600" text-anchor="middle" letter-spacing=".04em">${esc(phase.label)}</text>`;
   }
 
   function renderGroup(group, index) {
