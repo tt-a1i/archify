@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1559,
+  "author": "sx4im",
+  "title": "fix(viewer): meet AA contrast for stage and lane headings",
+  "mergedAt": "2026-12-07T14:58:31Z",
+  "mergeCommit": "d9a2b556a1a3e57f78abcb6e1078dbb37afa4821",
+  "url": "https://github.com/tt-a1i/archify/pull/1559"
+}
