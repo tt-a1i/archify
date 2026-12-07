@@ -117,7 +117,9 @@ export function collectPayloads(diagramType, diagram) {
 
 // Mirrors common.schema.json#/$defs/returnLink so callers that skip schema
 // validation still cannot write javascript:, data: or other schemes into the page.
-const RETURN_HREF = /^(?:https?:\/\/|(?![A-Za-z][A-Za-z0-9+.-]*:))[^\s\u0000-\u001f\u007f]+$/i;
+// A leading // or \\ (browsers read \ as /) names a host, not a path: it leaves
+// the origin and, opened from file://, resolves to file://host/share.
+const RETURN_HREF = /^(?:https?:\/\/|(?![/\\]{2}|[A-Za-z][A-Za-z0-9+.-]*:))[^\s\u0000-\u001f\u007f]+$/i;
 
 // The pattern checks the shape only. Parsing against a fixed base also rejects
 // what a browser cannot open, such as port 65536, while relative links pass.

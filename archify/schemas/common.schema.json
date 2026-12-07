@@ -256,8 +256,8 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 2048,
-          "description": "http(s) URL or relative path. Other schemes, whitespace and control characters are rejected.",
-          "pattern": "^(?:[Hh][Tt][Tt][Pp][Ss]?://|(?![A-Za-z][A-Za-z0-9+.-]*:))[^\\s\\u0000-\\u001f\\u007f]+$"
+          "description": "http(s) URL or relative path. Other schemes, protocol-relative forms (leading // or \\\\), whitespace and control characters are rejected.",
+          "pattern": "^(?:[Hh][Tt][Tt][Pp][Ss]?://|(?![/\\\\]{2}|[A-Za-z][A-Za-z0-9+.-]*:))[^\\s\\u0000-\\u001f\\u007f]+$"
         },
         "label": {
           "type": "string",

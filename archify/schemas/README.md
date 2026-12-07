@@ -60,7 +60,8 @@ to omit it, for example in a client-facing document; Explainer shorthand uses
 Diagram pages that readers open from another site, such as a GitHub README, can set
 `meta.return: { "href": "https://github.com/owner/repo#readme" }` to end the toolbar
 with a close control. `href` is an `http(s)` URL or a relative path; other schemes,
-whitespace, control characters and URLs a browser cannot parse fail validation. The
+protocol-relative forms (a leading `//` or `\\`), whitespace, control characters and
+URLs a browser cannot parse fail validation. The
 optional `label` replaces the localized "Close". A click goes back in history when the
 reader came from `href`'s origin, which keeps that page's scroll position, and
 otherwise navigates to `href`. Without `meta.return` the page has no such control;

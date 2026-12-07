@@ -74,13 +74,15 @@ test('the default close label follows meta.locale; an authored label is shown ve
   assert.equal(authored.html.match(button)?.[2], '&lt;b&gt;{{i18n:viewer.common.close}} $&amp;');
 });
 
-test('validate accepts http(s) and relative return links and rejects other schemes and unparseable URLs', (t) => {
-  for (const href of ['https://github.com/owner/repo#readme', 'HTTP://example.com/', '../index.html', '/docs/', '?view=all']) {
+test('validate accepts http(s) and relative return links and rejects other schemes, protocol-relative forms and unparseable URLs', (t) => {
+  for (const href of ['https://github.com/owner/repo#readme', 'HTTP://example.com/', '../index.html', '/docs/', 'docs//index.html', '?view=all']) {
     const { status, stderr } = run(t, 'validate', 'architecture', (spec) => { spec.meta.return = { href }; });
     assert.equal(status, 0, `${JSON.stringify(href)}: ${stderr}`);
   }
   for (const href of ['javascript:alert(1)', 'JavaScript:alert(1)', 'java\tscript:alert(1)', 'data:text/html,x', 'mailto:a@example.com', 'file:///etc/hosts', ' https://example.com', 'https://',
-    'https://example.com:65536/', '//[bad/']) {
+    'https://example.com:65536/', '//[bad/',
+    // A leading // or \\ names a host, and browsers read \ as /, so mixed forms count too.
+    '//example.com/path', '\\\\example.com\\path', '/\\example.com/path', '\\/example.com/path']) {
     const { status, stderr } = run(t, 'validate', 'architecture', (spec) => { spec.meta.return = { href }; });
     assert.notEqual(status, 0, `${JSON.stringify(href)} must be rejected`);
     assert.match(stderr, /\/meta\/return\/href/, JSON.stringify(href));
@@ -95,6 +97,8 @@ test('rendering without schema validation still drops unsafe return links', () =
   assert.ok(!render({ return: { href: 'javascript:alert(1)' } }).includes('<button id="btn-return"'));
   assert.ok(!render({ return: { href: 'java\nscript:alert(1)' } }).includes('<button id="btn-return"'));
   assert.ok(!render({ return: { href: 'https://example.com:65536/' } }).includes('<button id="btn-return"'));
+  assert.ok(!render({ return: { href: '//example.com/path' } }).includes('<button id="btn-return"'));
+  assert.ok(!render({ return: { href: '\\\\example.com\\path' } }).includes('<button id="btn-return"'));
   assert.match(render({ return: { href: 'https://example.com/' } }), button);
   assert.equal(render({ return: { href: 'https://example.com/', label: '   ' } }).match(button)?.[2], 'Close', 'a blank label keeps the default');
   // The length limit counts code points, as the schema's maxLength does.
