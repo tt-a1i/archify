@@ -34,7 +34,7 @@ show that parse failures and unresolved imports remain visible in coverage.
 Python code is parsed in Node by a source subset transplanted from Pyright
 1.1.414. The default language target is 3.14; set
 `{"python":{"targetVersion":"3.11"}}` in the analysis config to select an
-older syntax target (3.8–3.14). The host Python version and `BAUIFY_PYTHON` do
+different syntax target (3.8–3.15). The host Python version and `BAUIFY_PYTHON` do
 not affect extraction. Full Pyright remains a test reference, not a runtime
 dependency. See [Python scope and migration](PYTHON.md).
 

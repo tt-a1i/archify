@@ -105,7 +105,7 @@ export function run({ graph, facts }) {
         ? `${scc.length} files form a module-scope import cycle with a possible partial-initialization read: ${candidate.importer}:${candidate.line} imports ${candidate.name} from ${candidate.entry}, whose recorded binding is at line ${candidate.boundAt}, after its line-${candidate.viaLine} import. Inspect the candidate load order starting with ${candidate.entry}; static line ordering alone does not prove failure.`
         : isEager
           ? `${scc.length} files form a module-scope import cycle: ${cycleText}. Load-time behavior is not verified; accesses to partially initialized modules may depend on import order.`
-          : `${scc.length} files form a dependency cycle containing deferred or conditional imports: ${cycleText}. Initialization-time behavior is not proven: functions can be called during import, and dynamic imports or guards need execution context. Any module-scope subcycles are reported separately.`,
+          : `${scc.length} files form a dependency cycle containing deferred or conditional imports: ${cycleText}. Initialization-time behavior is not proven: functions can be called during import, lazy imports load on first use, and dynamic imports or guards need execution context. Any module-scope subcycles are reported separately.`,
       subject: { files: scc },
       evidence: {
         kind: isEager ? 'eager' : 'deferred',
