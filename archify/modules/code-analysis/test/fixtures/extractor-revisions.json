@@ -18,5 +18,10 @@
     "fixture": "kotlin-basic",
     "revision": 2,
     "digest": "35d99909648741f8c135fe8d6e2fd229be791743bedadd0ecbd9f418b13cc9b8"
+  },
+  "php": {
+    "fixture": "php-basic",
+    "revision": 1,
+    "digest": "10581b3e969d3ddb4417db48826520ac876e41ef545235578b015e0a5add1fef"
   }
 }

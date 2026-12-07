@@ -16,6 +16,7 @@ import { REVISION as TS_REVISION } from '../extract/ts/index.mjs';
 import { REVISION as PY_REVISION } from '../extract/py/index.mjs';
 import { REVISION as JAVA_REVISION } from '../extract/java/index.mjs';
 import { REVISION as KOTLIN_REVISION } from '../extract/kotlin/index.mjs';
+import { REVISION as PHP_REVISION } from '../extract/php/index.mjs';
 import { MODULE_ROOT } from './helpers.mjs';
 
 const FIXTURES = path.join(MODULE_ROOT, 'test', 'fixtures');
@@ -25,6 +26,7 @@ const ADAPTERS = [
   { language: 'py', fixture: 'py-basic', revision: PY_REVISION, source: 'extract/py/index.mjs' },
   { language: 'java', fixture: 'java-basic', revision: JAVA_REVISION, source: 'extract/java/index.mjs' },
   { language: 'kotlin', fixture: 'kotlin-basic', revision: KOTLIN_REVISION, source: 'extract/kotlin/index.mjs' },
+  { language: 'php', fixture: 'php-basic', revision: PHP_REVISION, source: 'extract/php/index.mjs' },
 ];
 const UPDATE = process.env.UPDATE_EXTRACTOR_REVISIONS === '1';
 

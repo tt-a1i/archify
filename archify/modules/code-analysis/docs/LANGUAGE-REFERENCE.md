@@ -109,6 +109,20 @@ source definitions and bounded direct-call navigation under each recorded
 translation-unit context. See [C/C++ support and limitations](C_CPP.md) for
 configuration, platform status, questions and unknowns.
 
+## PHP
+
+```sh
+node archify/bin/archify.mjs code-analysis check archify/modules/code-analysis/test/fixtures/php-basic --language php --out out/php --fail-on never
+```
+
+PHP analysis requires an installed PHP 8.0+ CLI and uses its own tokenizer on
+the captured text; the project is never executed. The adapter records
+`require`/`include` paths built from literals, `__DIR__` and declared
+constants, class references through namespaces and `use` imports, calls to
+global functions declared in other files, and function complexity. The fixture
+includes a variable include kept as unresolved evidence and a malformed file
+reported as a parse error. See [PHP support and limitations](PHP.md).
+
 ## Evidence
 
 For every language, `raw-facts.json` records parsed files, source locations,

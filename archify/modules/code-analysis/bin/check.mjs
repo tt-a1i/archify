@@ -10,7 +10,7 @@ import { outputEntry, withAnalysisOutput, writeCheckOutputs } from '../lib/outpu
 import { baselineCommand, taskCommand } from '../lib/task-command.mjs';
 
 export const USAGE = `Usage:
-  archify code-analysis check <repo-root> [--language ts|py|java|kotlin|go|rust|c|cpp] [--config file.json]
+  archify code-analysis check <repo-root> [--language ts|py|java|kotlin|go|rust|c|cpp|php] [--config file.json]
                               [--ir architecture.json [--map overlay-map.json]]
                               [--baseline baseline.json] [--compare findings.json] [--out dir]
                               [--fail-on error|warning|info|never] [--new-only]

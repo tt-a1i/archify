@@ -18,7 +18,7 @@ are incomparable and cannot be used for `--new-only` gating.
 
 Code Analysis is Archify's integrated static code analysis module, imported from
 Bauify (commit 4bb811c) and maintained here. It reads source dependencies
-(JavaScript, TypeScript, Python, Java, Go, Rust, C and C++), folds files into
+(JavaScript, TypeScript, Python, Java, Go, Rust, C, C++ and PHP), folds files into
 modules, checks import cycles, coupling, function complexity and configured
 architecture boundaries, and presents a standalone workbench with Atlas. An
 optional authored architecture diagram remains unchanged and can be aligned
@@ -103,7 +103,7 @@ and Ajv with SARIF draft/format support) ship pre-bundled in
 regenerate them by running `pnpm run build:vendor` from `archify/modules/code-analysis/`
 after changing those pinned versions. Open the URL the command
 prints and keep the process running. Options:
-`--language ts|py|java|go|rust|c|cpp` (choose explicitly for a mixed-language root), `--map overlay-map.json`
+`--language ts|py|java|go|rust|c|cpp|php` (choose explicitly for a mixed-language root), `--map overlay-map.json`
 (`{"componentId": ["moduleId", …]}` when the IR's `sources` do not say which
 modules a component stands for), `--config file.json` (thresholds, include /
 exclude, roles), `--quality standard|showcase` (passed to `archify deliver`).

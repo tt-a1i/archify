@@ -51,9 +51,10 @@ test('adapter selection and coverage each share one source inventory', t => {
     fs.writeFileSync(path.join(root, 'src/Main.java'), '');
     fs.writeFileSync(path.join(root, 'src/main.go'), '');
     fs.writeFileSync(path.join(root, 'src/lib.rs'), '');
+    fs.writeFileSync(path.join(root, 'src/page.php'), '');
     const otherSources = [
       { adapter: 'py', files: 1 }, { adapter: 'java', files: 1 },
-      { adapter: 'go', files: 1 }, { adapter: 'rust', files: 1 },
+      { adapter: 'go', files: 1 }, { adapter: 'rust', files: 1 }, { adapter: 'php', files: 1 },
     ];
     // A selected C++ adapter already covers C, leaving just the shared walk.
     assert.deepEqual(otherLanguageFiles(root, config, 'cpp'), [{ adapter: 'ts', files: 9 }, ...otherSources]);

@@ -81,7 +81,8 @@
             "go",
             "rust",
             "c",
-            "cpp"
+            "cpp",
+            "php"
           ]
         },
         "adapter": {
