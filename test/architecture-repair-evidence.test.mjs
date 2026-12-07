@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
 
 const root = fileURLToPath(new URL('../archify/', import.meta.url));
 const cli = path.join(root, 'bin/archify.mjs');
@@ -30,6 +31,75 @@ function validate(input, cwd, flags = []) {
   assert.equal(result.stderr, '', result.stderr);
   return { result, receipt: JSON.parse(result.stdout) };
 }
+
+test('a verified anchor release removes only the label that covers a neighboring route', t => {
+  const { cwd, input, diagram } = setup(t, [[80, 100], [400, 100], [80, 260], [400, 260]], [700, 440]);
+  delete diagram.boundaries;
+  Object.assign(diagram.meta, { quality_profile: 'showcase', legend: { mode: 'auto' } });
+  diagram.connections = [
+    { id: 'request', from: 'n0', to: 'n1', label: 'Call Service', labelAt: [270, 290] },
+    { id: 'store', from: 'n2', to: 'n3', label: 'Save', labelAt: [300, 276] },
+  ].map(edge => ({ ...edge, fromSide: 'right', toSide: 'left', via: [] }));
+  const output = path.join(cwd, diagram.meta.output);
+  const original = JSON.stringify(diagram);
+  fs.writeFileSync(input, original);
+  fs.writeFileSync(output, 'previous artifact');
+  const failure = validate(input, cwd, ['--layout-json']).receipt;
+  assert.equal(failure.ok, false);
+  const diagnostic = failure.diagnostics.find(entry => entry.evidence.verifiedRepair);
+  assert.equal(diagnostic?.code, 'composition/label-route-clearance', JSON.stringify(failure.diagnostics));
+  const repair = diagnostic.evidence.verifiedRepair;
+  assert.deepEqual(repair, {
+    kind: 'optional-release-conflicting-label-anchors',
+    scope: 'complete-architecture-compile',
+    changes: [{ op: 'remove', path: '/connections/0/labelAt' }],
+  });
+  assert.equal(diagnostic.subject.path, '/connections/0/labelAt');
+  assert.match(diagnostic.supportedFixes[0], /remove \/connections\/0\/labelAt/u);
+  assert.ok(diagnostic.supportedFixes.every(fix => !fix.includes('remove labelAt from connections')));
+  assert.equal(fs.readFileSync(input, 'utf8'), original);
+  assert.equal(fs.readFileSync(output, 'utf8'), 'previous artifact');
+
+  const mixedFailure = structuredClone(diagram);
+  mixedFailure.components[0].label = 'W'.repeat(40);
+  fs.writeFileSync(input, JSON.stringify(mixedFailure));
+  const mixed = validate(input, cwd).receipt;
+  assert.equal(mixed.ok, false);
+  assert.ok(mixed.diagnostics.some(entry => entry.code === 'architecture/component-label-overflow'));
+  assert.ok(mixed.diagnostics.every(entry => !entry.evidence.verifiedRepair));
+
+  delete diagram.connections[Number(repair.changes[0].path.split('/')[2])].labelAt;
+  fs.writeFileSync(input, JSON.stringify(diagram));
+  const repaired = validate(input, cwd, ['--layout-json']).receipt;
+  assert.equal(repaired.ok, true, JSON.stringify(repaired));
+  assert.deepEqual(repaired.components, failure.components);
+  assert.deepEqual(repaired.connections.map(edge => edge.points), failure.connections.map(edge => edge.points));
+  assert.deepEqual(repaired.connections[1].labelAt, [300, 276]);
+  const rendered = run([cli, 'render', 'architecture', input, output], cwd);
+  assert.equal(rendered.status, 0, rendered.stdout + rendered.stderr);
+  assert.match(fs.readFileSync(output, 'utf8'), /<!-- Legend -->\s*<[^>]+data-(?:graph-role|legend)/);
+});
+
+test('standard validation withholds an anchor release that overlaps another label', t => {
+  const { cwd, input, diagram } = setup(t, [[80, 100], [400, 100], [80, 260], [400, 260]], [700, 440]);
+  delete diagram.boundaries;
+  diagram.connections = [
+    { from: 'n0', to: 'n1', label: 'Call Service', labelAt: [140, 125] },
+    { from: 'n2', to: 'n3', label: 'Save', labelAt: [300, 120] },
+  ].map(edge => ({ ...edge, fromSide: 'right', toSide: 'left', via: [] }));
+  fs.writeFileSync(input, JSON.stringify(diagram));
+  const failure = validate(input, cwd);
+  assert.equal(failure.result.status, 1, failure.result.stdout);
+  assert.ok(failure.receipt.diagnostics.some(entry => entry.code === 'architecture/connection-label-overlap'
+    && entry.subject.index === 0));
+
+  delete diagram.connections[0].labelAt;
+  fs.writeFileSync(input, JSON.stringify(diagram));
+  const released = validate(input, cwd, ['--layout-json']);
+  assert.equal(released.result.status, 0, released.result.stdout);
+  assert.deepEqual(released.receipt.labels.map(label => label.labelAt), [[300, 120], [300, 120]]);
+  assert.ok(failure.receipt.diagnostics.every(entry => !entry.evidence.verifiedRepair), failure.result.stdout);
+});
 
 test('layout route coordinates can be reused for an orthogonal repair at fractional ports', t => {
   const { cwd, input, diagram } = setup(t, [[80, 100], [340, 100]]);
@@ -71,7 +141,7 @@ for (const [side, positions, expected, growsCanvas] of [
   ['bottom', [[80, 70], [150, 350]], 10, true],
 ]) {
   test(`boundary ${side} overflow gives measured side, members and applicable fixes`, t => {
-    const { cwd, input } = setup(t, positions);
+    const { cwd, input, diagram } = setup(t, positions);
     const { result, receipt } = validate(input, cwd);
     assert.equal(result.status, 1);
     const entries = receipt.diagnostics.filter(d => d.code === 'layout/boundary-out-of-bounds');
@@ -82,10 +152,40 @@ for (const [side, positions, expected, growsCanvas] of [
     assert.deepEqual(diagnostic.evidence.members.map(m => m.id), ['n0', 'n1']);
     assert.deepEqual(diagnostic.evidence.viewBox, [600, 420]);
     assert.equal(diagnostic.supportedFixes.some(f => f.startsWith('increase meta.viewBox')), growsCanvas);
+    assert.equal(diagnostic.subject.path, '/boundaries/0');
+    if (growsCanvas) {
+      assert.equal(diagnostic.evidence.verifiedRepair?.kind, 'optional-viewbox-size');
+      diagram.meta.viewBox = diagnostic.evidence.verifiedRepair.changes[0].value;
+      fs.writeFileSync(input, JSON.stringify(diagram));
+      assert.equal(validate(input, cwd).result.status, 0);
+    } else {
+      assert.equal(diagnostic.evidence.verifiedRepair, undefined);
+    }
     if (!growsCanvas) assert.match(diagnostic.supportedFixes.join(' '), /enlarging meta.viewBox cannot fix left\/top/);
     assert.equal(receipt.diagnostics.filter(d => d.message === diagnostic.message).length, 1);
   });
 }
+
+test('one verified canvas edit contains both clipped components and their authored boundary', t => {
+  const { cwd, input, diagram } = setup(t, [[480, 70], [440, 240]], [550, 420]);
+  const rejected = validate(input, cwd, ['--layout-json']);
+  assert.equal(rejected.result.status, 1, rejected.result.stdout);
+  const { diagnostics } = rejected.receipt;
+  assert.deepEqual(diagnostics.filter(entry => entry.code === 'layout/component-out-of-bounds')
+    .map(entry => entry.subject.path).sort(), ['/components/0', '/components/1']);
+  assert.equal(diagnostics.find(entry => entry.code === 'layout/boundary-out-of-bounds')?.subject.path, '/boundaries/0');
+  const repairs = diagnostics.flatMap(entry => entry.evidence.verifiedRepair ? [entry.evidence.verifiedRepair] : []);
+  assert.equal(repairs.length, 1);
+  assert.equal(repairs[0].kind, 'optional-viewbox-size');
+  assert.deepEqual(repairs[0].changes, [{ op: 'replace', path: '/meta/viewBox', value: [630, 420] }]);
+  applyRepairChanges(diagram, repairs[0].changes);
+  fs.writeFileSync(input, JSON.stringify(diagram));
+  const repaired = validate(input, cwd, ['--layout-json']);
+  assert.equal(repaired.result.status, 0, repaired.result.stdout);
+  assert.equal(repaired.receipt.ok, true);
+  assert.deepEqual(repaired.receipt.components.map(component => component.pos), diagram.components.map(component => component.pos));
+  assert.deepEqual(repaired.receipt.boundaries.map(boundary => boundary.wraps), diagram.boundaries.map(boundary => boundary.wraps));
+});
 
 test('enlarging the canvas cannot repair top overflow; moving members preserves a valid multi-row boundary', t => {
   const { cwd, input, diagram } = setup(t, [[80, 20], [150, 240]]);

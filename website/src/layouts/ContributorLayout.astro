@@ -16,8 +16,10 @@ interface Props {
   schema: Record<string, unknown>;
   css: string;
   ogType?: 'profile' | 'website';
+  // Themed pages follow the main site's light/dark choice (same storage key).
+  themed?: boolean;
 }
-const { lang, title, description, path, alternates, image, imageAlt, schema, css, ogType = 'profile' } = Astro.props;
+const { lang, title, description, path, alternates, image, imageAlt, schema, css, ogType = 'profile', themed = false } = Astro.props;
 const depth = path.split('/').length - 2;
 const rootBase = depth ? '../'.repeat(depth) : './';
 const absolute = (value: string) => new URL(value, canonicalOrigin).href;
@@ -30,7 +32,8 @@ const absolute = (value: string) => new URL(value, canonicalOrigin).href;
   <base href={rootBase} />
   <title>{title}</title>
   <meta name="description" content={description} />
-  <meta name="theme-color" content="#020617" />
+  <meta name="theme-color" content={themed ? '#f5f6f3' : '#020617'} />
+  {themed && <script is:inline>(function () { var t = 'light'; try { t = localStorage.getItem('archify-site-theme') || 'light'; } catch (_) {} t = t === 'dark' ? 'dark' : 'light'; document.documentElement.setAttribute('data-theme', t); var m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', t === 'dark' ? '#07080a' : '#f5f6f3'); document.documentElement.classList.add('cw-js'); })();</script>}
   <link rel="canonical" href={absolute(path)} />
   <link rel="alternate" hreflang="en" href={absolute(alternates.en)} />
   <link rel="alternate" hreflang="zh-Hans" href={absolute(alternates.zh)} />

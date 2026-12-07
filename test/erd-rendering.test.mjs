@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import { createScratchDirectory } from './helpers/scratch-directory.mjs';
+import { failedDiagnostic, showcase } from './helpers/showcase-validation.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -7,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { segmentIntersectsRect } from '../archify/renderers/shared/geometry.mjs';
+import { collectAmbiguousCorridors, polylineSegments, rectsOverlap, segmentIntersectsRect, segmentRectClearance } from '../archify/renderers/shared/geometry.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
@@ -47,8 +48,25 @@ function artifactReceipt(htmlPath) {
   return { status: result.status, receipt: JSON.parse(result.stdout) };
 }
 
+test('ERD: dense entity placement reports a bounded set of overlap pairs', t => {
+  const validate = showcase(t, 'erd');
+  const entities = Array.from({ length: 24 }, (_, index) => ({
+    id: `entity-${index}`, label: 'Entity', pos: [40, 40], attributes: [{ name: 'id', type: 'int' }],
+  }));
+  const receipt = validate({ entities, relationships: [] }, 'standard');
+  const summary = failedDiagnostic(receipt, 'erd/entity-overlap-summary');
+  assert.equal(receipt.diagnostics.length, 257);
+  assert.equal(receipt.diagnostics.filter(({ message }) => / overlaps entity /.test(message)).length, 256);
+  assert.deepEqual(summary.evidence, { totalOverlaps: 276, omittedOverlapPairs: 20 });
+});
+
 function attrs(tag) {
   return Object.fromEntries([...tag.matchAll(/([a-zA-Z-]+)="([^"]*)"/g)].map((match) => [match[1], match[2]]));
+}
+
+function rectOfTag(tag) {
+  const { x, y, width, height } = attrs(tag);
+  return { x: Number(x), y: Number(y), width: Number(width), height: Number(height) };
 }
 
 function entityBoxes(html) {
@@ -142,6 +160,220 @@ test('an entity between two aligned anchors is routed around, never through', ()
   assert.ok(spanning.points.length > 2, 'the blocked relationship needs a detour, not a straight line');
   const { status: checkStatus } = artifactReceipt(output);
   assert.equal(checkStatus, 0, 'the detour must still satisfy every artifact check');
+});
+
+function outerRowDiagram(row) {
+  return {
+    schema_version: 1,
+    diagram_type: 'erd',
+    meta: { title: 'Outer row routing', quality_profile: 'showcase' },
+    layout: { mode: 'grid' },
+    entities: [
+      ['origin', row, 0], ['blocker', row, 1, 'Reference tables'],
+      ['finish', row, 2, 'Results'], ['remote', 1 - row, 0],
+    ].map(([id, row, col, tag]) => ({
+      id, label: id, row, col, ...(tag ? { tag } : {}),
+      attributes: [{ name: 'id', type: 'int', key: 'pk' }],
+    })),
+    relationships: [{ id: 'link', from: 'origin', to: 'finish', fromCardinality: 'many', toCardinality: 'one' }],
+  };
+}
+
+function renderOuterRow(diagram) {
+  const directory = createScratchDirectory(path.join(os.tmpdir(), 'archify-er-outer-row-'));
+  const result = render(diagram, directory);
+  assert.equal(result.status, 0, result.stderr);
+  const html = fs.readFileSync(result.output, 'utf8');
+  const { status, receipt } = artifactReceipt(result.output);
+  assert.equal(status, 0, JSON.stringify(receipt.composition.issues));
+  const [{ points }] = relationshipRoutes(html);
+  return { html, points, boxes: entityBoxes(html) };
+}
+
+function rowRoutingDiagram(tables, links, origin) {
+  return {
+    schema_version: 1,
+    diagram_type: 'erd',
+    meta: { title: 'Outer row relationships', quality_profile: 'showcase' },
+    layout: { mode: 'grid', ...(origin ? { origin } : {}) },
+    entities: tables.map(([id, row, col, count]) => ({
+      id, label: id.toUpperCase(), row, col,
+      attributes: Array.from({ length: count }, (_, index) => ({ name: `field${index}`, type: 'int' })),
+    })),
+    relationships: links.map(([from, to, options]) => ({
+      from, to, fromCardinality: 'many', toCardinality: 'one', ...options,
+    })),
+  };
+}
+
+test('an outer ERD bypass keeps the complete showcase diagram free of crossings', () => {
+  const diagram = rowRoutingDiagram(
+    [['a', 0, 0, 3], ['b', 0, 1, 4], ['c', 0, 2, 5], ['d', 0, 3, 1], ['g', 1, 2, 4]],
+    [['a', 'c', { label: 'A to C' }], ['b', 'd', { label: 'B to D' }], ['c', 'g', { label: 'C to G' }]],
+  );
+  const directory = createScratchDirectory(path.join(os.tmpdir(), 'archify-er-crossing-'));
+  const { status, stderr, output } = render(diagram, directory);
+  assert.equal(status, 0, stderr);
+  const checked = artifactReceipt(output);
+  assert.equal(checked.status, 0, JSON.stringify(checked.receipt.composition.issues));
+  assert.equal(checked.receipt.composition.metrics.properCrossings, 0);
+});
+
+function wideOuterRow(origin) {
+  return rowRoutingDiagram(['a', 'b', 'c', 'd', 'e'].map((id, col) => [id, 0, col, 1]),
+    [['b', 'd', { width: 6 }], ['a', 'e', { width: 6 }]], origin);
+}
+
+function assertParallelStrokeClearance(first, second, axes, gap = 0) {
+  const minimumClearance = (Number(attrs(first.raw)['stroke-width']) + Number(attrs(second.raw)['stroke-width'])) / 2 + gap;
+  const segments = ({ points }) => points.slice(1).map((end, index) => [points[index], end]);
+  for (const axis of axes) {
+    const perpendicular = 1 - axis;
+    for (const [start, end] of segments(first)) {
+      for (const [otherStart, otherEnd] of segments(second)) {
+        if (start[axis] !== end[axis] || otherStart[axis] !== otherEnd[axis]) continue;
+        const overlap = Math.min(Math.max(start[perpendicular], end[perpendicular]), Math.max(otherStart[perpendicular], otherEnd[perpendicular]))
+          - Math.max(Math.min(start[perpendicular], end[perpendicular]), Math.min(otherStart[perpendicular], otherEnd[perpendicular]));
+        if (overlap <= 0) continue;
+        assert.ok(Math.abs(start[axis] - otherStart[axis]) >= minimumClearance,
+          JSON.stringify({ start, end, otherStart, otherEnd, minimumClearance }));
+      }
+    }
+  }
+}
+
+test('wide ERD outer-row relationships leave space between their painted strokes', () => {
+  const diagram = wideOuterRow();
+  const { html, boxes } = renderOuterRow(diagram);
+  const [first, second] = relationshipRoutes(html);
+  const isOuter = ({ from, to, points }) => points[0][1] === points.at(-1)[1]
+    && [boxes.get(from), boxes.get(to)].every(box => (
+      points[0][1] === box.y || points[0][1] === box.y + box.height
+    ));
+  assertParallelStrokeClearance(first, second, [0, 1], isOuter(first) && isOuter(second) ? 4 : 0);
+});
+
+function assertWideStrokesFitCanvas(html, routes, halfStroke = 3) {
+  const [, width, height] = html.match(/<svg viewBox="0 0 ([\d.]+) ([\d.]+)"/).map(Number);
+  for (const { from, to, points } of routes) {
+    for (const [x, y] of points) {
+      assert.ok(x - halfStroke >= 0 && x + halfStroke <= width, `${from} to ${to} clips at x=${x}`);
+      assert.ok(y - halfStroke >= 0 && y + halfStroke <= height, `${from} to ${to} clips at y=${y}`);
+    }
+  }
+}
+
+test('a single ERD row with no room above uses a two-bend bypass below', () => {
+  const diagram = rowRoutingDiagram(
+    [['a', 0, 0, 1], ['b', 0, 1, 1], ['c', 0, 2, 1]], [['a', 'c', { width: 6 }]], [32, 24],
+  );
+  const { html, points, boxes } = renderOuterRow(diagram);
+  assert.equal(points.length, 4);
+  for (const [id, point] of [['a', points[0]], ['c', points.at(-1)]]) {
+    const box = boxes.get(id);
+    assert.equal(point[1], box.y + box.height);
+  }
+  assert.ok(points[1][1] > Math.max(points[0][1], points.at(-1)[1]));
+  assert.deepEqual(crossingsOfUnrelatedEntities(html), []);
+  assertWideStrokesFitCanvas(html, relationshipRoutes(html));
+});
+
+test('a top ERD row with no room above keeps facing ports when another row is below', () => {
+  const diagram = rowRoutingDiagram(
+    [['a', 0, 0, 1], ['b', 0, 1, 1], ['c', 0, 2, 1], ['d', 1, 1, 1]],
+    [['a', 'c', { width: 6 }]], [32, 24],
+  );
+  const { html, points, boxes } = renderOuterRow(diagram);
+  assert.equal(points[0][0], boxes.get('a').x + boxes.get('a').width);
+  assert.equal(points.at(-1)[0], boxes.get('c').x);
+  assertWideStrokesFitCanvas(html, relationshipRoutes(html));
+});
+
+test('an ERD bypass cannot push another relationship stroke off the canvas', () => {
+  const { html } = renderOuterRow(wideOuterRow([32, 28]));
+  assertWideStrokesFitCanvas(html, relationshipRoutes(html));
+});
+
+for (const [row, side] of [[0, 'top'], [1, 'bottom']]) {
+  test(`a blocked ${side} row uses a two-bend ERD route clear of tables and captions`, () => {
+    const { html, points, boxes } = renderOuterRow(outerRowDiagram(row));
+    assert.equal(points.length, 4);
+    const face = id => boxes.get(id).y + (row ? boxes.get(id).height : 0);
+    const [start, first, last, end] = points;
+    assert.equal(start[1], face('origin'));
+    assert.equal(end[1], face('finish'));
+    assert.equal(first[0], start[0]);
+    assert.equal(last[0], end[0]);
+    assert.equal(first[1], last[1]);
+    assert.ok(row ? first[1] > Math.max(start[1], end[1]) : first[1] < Math.min(start[1], end[1]));
+    assert.deepEqual(crossingsOfUnrelatedEntities(html), []);
+    const captions = [...html.matchAll(/<rect\b[^>]*class="er-band-pill"[^>]*>/g)].map(([rect]) => rectOfTag(rect));
+    assert.equal(captions.length, 2);
+    for (const rect of captions) {
+      for (const [index, end] of points.slice(1).entries()) {
+        assert.equal(segmentIntersectsRect({ start: points[index], end }, rect), false);
+      }
+    }
+  });
+}
+
+test('a labeled ERD top-row bypass keeps its mask clear of domain captions', () => {
+  const diagram = outerRowDiagram(0);
+  diagram.entities[0].tag = 'Core business contracts';
+  diagram.relationships[0].label = 'reads contract';
+
+  const { html, points, boxes } = renderOuterRow(diagram);
+  assert.equal(points.length, 4);
+  assert.equal(points[0][1], boxes.get('origin').y);
+  assert.equal(points.at(-1)[1], boxes.get('finish').y);
+  const [, mask] = html.match(/<g\b[^>]*data-edge-id="link"[^>]*>\s*(<rect\b[^>]*class="c-mask"[^>]*>)/);
+  const captions = [...html.matchAll(/<rect\b[^>]*class="er-band-pill"[^>]*>/g)].map(([rect]) => rectOfTag(rect));
+  assert.equal(captions.length, 3);
+  for (const caption of captions) assert.equal(rectsOverlap(rectOfTag(mask), caption), false);
+});
+
+test('a wide ERD top-row bypass clears the destination domain caption', () => {
+  const diagram = outerRowDiagram(0);
+  diagram.layout.origin = [32, 100];
+  delete diagram.entities[1].tag;
+  diagram.relationships[0].width = 26;
+
+  const { html, points, boxes } = renderOuterRow(diagram);
+  const [start, first, last, end] = points;
+  assert.equal(points.length, 4);
+  assert.equal(start[1], boxes.get('origin').y);
+  assert.equal(end[1], boxes.get('finish').y);
+  assert.equal(first[1], last[1]);
+
+  const caption = rectOfTag(html.match(/<rect\b[^>]*class="er-band-pill"[^>]*>/)[0]);
+  assert.ok(first[0] < caption.x && last[0] > caption.x + caption.width, 'the rail spans the caption');
+  const halfStroke = diagram.relationships[0].width / 2;
+  for (const [index, end] of points.slice(1).entries()) {
+    assert.equal(segmentIntersectsRect({ start: points[index], end }, caption, halfStroke), false,
+      `the painted stroke overlaps the domain caption on segment ${index}`);
+  }
+  assertWideStrokesFitCanvas(html, relationshipRoutes(html), halfStroke);
+});
+
+test('an ERD caption covering the entire launch interval keeps the facing ports', () => {
+  const diagram = outerRowDiagram(0);
+  Object.assign(diagram.entities[0], { width: 120, tag: 'Primary records and references' });
+  const { html, points, boxes } = renderOuterRow(diagram);
+  const origin = boxes.get('origin');
+  const { x, width } = attrs(html.match(/<rect\b[^>]*class="er-band-pill"[^>]*>/)[0]);
+  assert.ok(Number(x) <= origin.x + 16 && Number(x) + Number(width) >= origin.x + origin.width - 16);
+  assert.equal(points[0][0], origin.x + origin.width);
+  assert.equal(points.at(-1)[0], boxes.get('finish').x);
+});
+
+test('explicit ERD sides keep their facing ports on a blocked outer row', () => {
+  const diagram = outerRowDiagram(0);
+  Object.assign(diagram.relationships[0], { fromSide: 'right', toSide: 'left' });
+  const { points, boxes } = renderOuterRow(diagram);
+  assert.equal(points[0][0], boxes.get('origin').x + boxes.get('origin').width);
+  assert.equal(points.at(-1)[0], boxes.get('finish').x);
+  assert.equal(points[0][1], points[1][1]);
+  assert.equal(points.at(-1)[1], points.at(-2)[1]);
 });
 
 test('an author-forced through-box route fails with the clean-flow diagnostic', () => {
@@ -291,6 +523,24 @@ test('automatic route changes clear cardinality glyphs and authored waypoints re
   assert.deepEqual(port.point, authoredRoutes[0].points.at(-1));
   assert.deepEqual(port.ends.map(({ relationship, glyph, sideField }) => [relationship.id, glyph, sideField]),
     [['near_parent', 'one', 'toSide'], ['far_parent', 'one', 'toSide']]);
+});
+
+test('differently styled parallel foreign keys use separate corridor lanes', () => {
+  const diagram = rowRoutingDiagram(
+    [['parent', 0, 0, 1], ['child', 1, 1, 2]],
+    [['child', 'parent', { id: 'primary_parent' }],
+      ['child', 'parent', { id: 'backup_parent', identifying: false }]],
+  );
+  const directory = createScratchDirectory(path.join(os.tmpdir(), 'archify-er-parallel-'));
+  const { status, stderr, output } = render(diagram, directory);
+  assert.equal(status, 0, stderr);
+  const routes = relationshipRoutes(fs.readFileSync(output, 'utf8'));
+  assert.equal(routes.length, 2);
+  assert.deepEqual(collectAmbiguousCorridors({
+    routedRelations: routes.map(({ from, to, points }) => ({ relation: { from, to }, points })),
+    includeSharedEndpoints: () => true,
+  }), []);
+  assertParallelStrokeClearance(...routes, [0], 2);
 });
 
 test('differently styled fan-in groups never share one trunk coordinate', () => {
@@ -804,7 +1054,8 @@ test('a side that cannot space its cardinality glyphs is a layout diagnostic', (
   assert.match(message, /layout\/marker-capacity/);
   assert.match(message, /"hub" shares its right side with 5 relationship ends/);
   assert.match(message, /under the 14px a cardinality glyph is tall/);
-  assert.match(message, /add fields to "hub"/);
+  assert.match(message, /spread the relationships across the sides that have room/);
+  assert.doesNotMatch(message, /add fields/);
 });
 
 // The reader's review asked for the default legend to stay in the generated
@@ -877,7 +1128,7 @@ test('an authored viewBox that cannot hold the legend fails with a capacity diag
   const diagram = {
     schema_version: 1,
     diagram_type: 'erd',
-    meta: { title: 'Fixed area', locale: 'en', viewBox: [560, 240] },
+    meta: { title: 'Fixed area', locale: 'en', viewBox: [660, 240] },
     layout: { mode: 'grid' },
     entities: [
       // Tall enough that the fixed area cannot also hold the band below it.
@@ -1082,6 +1333,522 @@ test('the header draws the centered title alone and reports a title that cannot 
   assert.notEqual(failure.status, 0, 'an oversized title must never be drawn past the header');
   assert.match(failure.stderr + failure.stdout, /erd\/header-text-capacity/);
   assert.equal(fs.existsSync(failure.output), false);
+  const cli = path.join(skillRoot, 'bin', 'archify.mjs');
+  const validate = spawnSync(process.execPath, [cli, 'validate', 'erd', failure.input, '--quality', 'showcase', '--json'], { encoding: 'utf8' });
+  const diagnostic = JSON.parse(validate.stdout).diagnostics.find(({ code }) => code === 'erd/header-text-capacity');
+  const fix = diagnostic.supportedFixes.find((entry) => /^set \/entities\/0\/width to \d+$/.test(entry));
+  assert.ok(fix, validate.stdout);
+  diagram.entities[0].width = Number(fix.split(' ').at(-1));
+  const repaired = render(diagram, failureDirectory);
+  assert.equal(repaired.status, 0, repaired.stderr);
+  assert.match(fs.readFileSync(repaired.output, 'utf8'), />customer_subscription_billing_cycle_archive<\/text>/);
+});
+
+test('ERD: header width remains evidence when widening would overlap a pinned table', (t) => {
+  const validate = showcase(t, 'erd');
+  const diagram = {
+    entities: [
+      { id: 'subscription', label: 'customer_subscription_billing_cycle_archive', pos: [40, 120], width: 100 },
+      { id: 'account', label: 'Account', pos: [180, 120], width: 100 },
+    ],
+    relationships: [],
+  };
+  const diagnostic = failedDiagnostic(validate(diagram), 'erd/header-text-capacity');
+  assert.equal(diagnostic.subject.path, '/entities/0/label');
+  assert.ok(diagnostic.evidence.requiredEntityWidth > 140, JSON.stringify(diagnostic));
+  assert.match(diagnostic.message, /requires adjusting nearby layout or canvas space/);
+  assert.doesNotMatch(diagnostic.supportedFixes.join(' '), /set \/entities\/0\/width/i);
+  assert.match(diagnostic.supportedFixes.join(' '), /shortening/);
+
+  diagram.entities[1].pos = [420, 120];
+  const clear = failedDiagnostic(validate(diagram), 'erd/header-text-capacity');
+  const width = clear.evidence.requiredEntityWidth;
+  assert.ok(clear.supportedFixes.includes(`set /entities/0/width to ${width}`), JSON.stringify(clear));
+  diagram.entities[0].width = width;
+  const repaired = validate(diagram);
+  assert.equal(repaired.ok, true, JSON.stringify(repaired.diagnostics));
+});
+
+test('ERD: narrow headers get independent width repairs', (t) => {
+  const validate = showcase(t, 'erd');
+  const diagram = {
+    entities: [
+      { id: 'recent', label: 'Transaction history', pos: [40, 120], width: 80 },
+      { id: 'archive', label: 'Transaction history', pos: [540, 120], width: 80 },
+    ],
+    relationships: [],
+  };
+  const failure = validate(diagram);
+  assert.equal(failure.ok, false);
+  const headers = failure.diagnostics.filter(({ code }) => code === 'erd/header-text-capacity');
+  assert.equal(headers.length, 2);
+  for (const [index, entity] of diagram.entities.entries()) {
+    const path = `/entities/${index}/width`;
+    const issue = headers.find(({ subject }) => subject.path === `/entities/${index}/label`);
+    assert.ok(issue, JSON.stringify(headers));
+    const fix = issue.supportedFixes.find(entry => entry.startsWith(`set ${path} to `));
+    assert.equal(fix, `set ${path} to 156`);
+    entity.width = Number(fix.split(' ').at(-1));
+  }
+  const repaired = validate(diagram);
+  assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+});
+
+test('ERD: a header width repair can use the space inside a fixed canvas edge', (t) => {
+  const validate = showcase(t, 'erd');
+  const diagram = {
+    meta: { viewBox: [400, 240] },
+    entities: [{ id: 'history', label: 'Transaction history', pos: [230, 40], width: 80 }],
+    relationships: [],
+  };
+  const diagnostic = failedDiagnostic(validate(diagram), 'erd/header-text-capacity');
+  assert.ok(diagnostic.supportedFixes.includes('set /entities/0/width to 156'), JSON.stringify(diagnostic));
+  diagram.entities[0].width = 156;
+  const repaired = validate(diagram);
+  assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+  diagram.entities[0].pos = [245, 40];
+  diagram.entities[0].width = 80;
+  const outside = failedDiagnostic(validate(diagram), 'erd/header-text-capacity');
+  assert.match(outside.message, /requires adjusting nearby layout or canvas space/);
+  assert.ok(outside.supportedFixes.every(fix => !/^set /.test(fix)));
+});
+
+test('ERD: an unresolved foreign key leaves an otherwise clear header repair unverified', (t) => {
+  const validate = showcase(t, 'erd');
+  const diagram = {
+    entities: [
+      { id: 'history', label: 'Transaction history', pos: [40, 40], width: 80, attributes: [{ name: 'id' }] },
+      {
+        id: 'account', label: 'Account', pos: [400, 40], width: 180,
+        attributes: [{ name: 'history_id', key: 'fk', references: 'history.missing' }],
+      },
+    ],
+    relationships: [],
+  };
+  const diagnostic = failedDiagnostic(validate(diagram), 'erd/header-text-capacity');
+  assert.equal(diagnostic.evidence.requiredEntityWidth, 156);
+  assert.ok(diagnostic.supportedFixes.every(fix => !/^set /.test(fix)));
+  assert.match(diagnostic.message, /could not be verified until other reported errors are resolved/i);
+  assert.match(diagnostic.message, /widen the entity to at least 156px and revalidate the layout/i);
+  assert.doesNotMatch(diagnostic.message, /requires adjusting/i);
+
+  diagram.entities[1].pos = [190, 40];
+  const blocked = failedDiagnostic(validate(diagram), 'erd/header-text-capacity');
+  assert.match(blocked.message, /requires adjusting nearby layout or canvas space/);
+  assert.ok(blocked.supportedFixes.every(fix => !/^set /.test(fix)));
+
+  diagram.entities[1].pos = [400, 40];
+  diagram.entities[0].width = 156;
+  const widened = validate(diagram);
+  assert.equal(widened.diagnostics.length, 1, JSON.stringify(widened.diagnostics));
+  assert.match(failedDiagnostic(widened, 'layout/constraint').message, /references unknown attribute "history\.missing"/);
+  diagram.entities[1].attributes[0].references = 'history.id';
+  const repaired = validate(diagram);
+  assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+});
+
+test('ERD: narrow headers beyond the resize probe budget get neutral guidance', (t) => {
+  const validate = showcase(t, 'erd');
+  const failure = validate({
+    entities: Array.from({ length: 5 }, (_, index) => ({
+      id: `history-${index}`, label: 'Transaction history', width: 80,
+      pos: [40 + (index % 2) * 500, 120 + Math.floor(index / 2) * 160],
+    })),
+    relationships: [],
+  });
+  assert.equal(failure.ok, false);
+  const headers = failure.diagnostics.filter(({ code }) => code === 'erd/header-text-capacity');
+  assert.equal(headers.length, 5);
+  const offersVerifiedWidth = ({ subject, evidence, supportedFixes }) =>
+    supportedFixes.includes(`set ${subject.path.replace(/label$/, 'width')} to ${evidence.requiredEntityWidth}`);
+  assert.equal(headers.filter(offersVerifiedWidth).length, 4);
+  const unprobed = headers.find(header => !offersVerifiedWidth(header));
+  assert.doesNotMatch(unprobed.message, /requires adjusting/i);
+  assert.ok(unprobed.supportedFixes.every(fix => !/^set /.test(fix)));
+});
+
+test('ERD: a header width repair accounts for the fitted size of a short attribute', (t) => {
+  const validate = showcase(t, 'erd');
+  const diagram = {
+    meta: { viewBox: [1500, 600] },
+    entities: [{
+      id: 'subscription', label: 'customer_subscription_billing_cycle_archive', pos: [40, 120], width: 100,
+      attributes: [{ name: 'id' }],
+    }],
+    relationships: [],
+  };
+  const diagnostic = failedDiagnostic(validate(diagram), 'erd/header-text-capacity');
+  const width = diagnostic.evidence.requiredEntityWidth;
+  assert.ok(diagnostic.supportedFixes.includes(`set /entities/0/width to ${width}`), JSON.stringify(diagnostic));
+  diagram.entities[0].width = width;
+  const repaired = validate(diagram);
+  assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+
+  diagram.meta.viewBox = [2400, 600];
+  diagram.entities[0].width = 100;
+  const wide = failedDiagnostic(validate(diagram, 'standard'), 'erd/header-text-capacity');
+  const wideShowcase = failedDiagnostic(validate(diagram), 'erd/header-text-capacity');
+  const widthFix = `set /entities/0/width to ${width}`;
+  assert.ok(wide.supportedFixes.includes(widthFix), JSON.stringify(wide));
+  assert.ok(!wideShowcase.supportedFixes.includes(widthFix), JSON.stringify(wideShowcase));
+  diagram.entities[0].width = width;
+  const wideRepaired = validate(diagram, 'standard');
+  assert.ok(wideRepaired.ok, JSON.stringify(wideRepaired.diagnostics));
+});
+
+test('ERD: an unrelated crossing allows a header width repair in standard quality', (t) => {
+  const validate = showcase(t, 'erd');
+  const diagram = {
+    entities: [
+      { id: 'subscription', label: 'customer_subscription_billing_cycle_archive', pos: [40, 500], width: 100 },
+      { id: 'left', label: 'Left', pos: [40, 200], width: 100 },
+      { id: 'right', label: 'Right', pos: [580, 200], width: 100 },
+      { id: 'top', label: 'Top', pos: [260, 40], width: 100 },
+      { id: 'bottom', label: 'Bottom', pos: [260, 400], width: 100 },
+    ],
+    relationships: [
+      { from: 'left', to: 'right', fromCardinality: 'many', toCardinality: 'one', route: 'straight' },
+      { from: 'top', to: 'bottom', fromCardinality: 'many', toCardinality: 'one', route: 'straight' },
+    ],
+  };
+  const fix = 'set /entities/0/width to 300';
+  const standard = failedDiagnostic(validate(diagram, 'standard'), 'erd/header-text-capacity');
+  assert.ok(standard.supportedFixes.includes(fix), JSON.stringify(standard));
+  const strict = failedDiagnostic(validate(diagram), 'erd/header-text-capacity');
+  assert.ok(!strict.supportedFixes.includes(fix), JSON.stringify(strict));
+  assert.match(strict.message, /could not be verified until other reported errors are resolved/i);
+
+  diagram.entities[0].width = 300;
+  const repaired = validate(diagram, 'standard');
+  assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+  assert.ok(repaired.composition.issues.some(({ code, severity }) =>
+    code === 'composition/proper-crossing' && severity === 'warning'));
+});
+
+test('ERD: header width remains evidence when widening would shorten an incident relationship', (t) => {
+  const validate = showcase(t, 'erd');
+  const diagram = {
+    entities: [
+      { id: 'subscription', label: 'customer_subscription_billing_cycle_archive', pos: [40, 120], width: 100 },
+      { id: 'account', label: 'Account', pos: [350, 120], width: 100 },
+    ],
+    relationships: [{ from: 'subscription', to: 'account', fromCardinality: 'many', toCardinality: 'one' }],
+  };
+  const diagnostic = failedDiagnostic(validate(diagram), 'erd/header-text-capacity');
+  assert.equal(diagnostic.evidence.requiredEntityWidth, 300);
+  assert.match(diagnostic.message, /requires adjusting nearby layout or canvas space/);
+  assert.doesNotMatch(diagnostic.supportedFixes.join(' '), /set \/entities\/0\/width/i);
+  diagram.entities[0].width = diagnostic.evidence.requiredEntityWidth;
+  assert.match(failedDiagnostic(validate(diagram), 'layout/constraint').message, /too short \(10px; minimum 24px\)/);
+});
+
+test('ERD: a header resize that collapses a labeled relationship is blocked', (t) => {
+  const validate = showcase(t, 'erd');
+  const diagram = {
+    entities: [
+      { id: 'subscription', label: 'customer_subscription_billing_cycle_archive', pos: [40, 120], width: 100 },
+      { id: 'account', label: 'Account', pos: [340, 120], width: 100 },
+    ],
+    relationships: [{
+      from: 'subscription', to: 'account', fromCardinality: 'many', toCardinality: 'one',
+      fromSide: 'right', toSide: 'left', label: 'belongs to',
+    }],
+  };
+  const receipt = validate(diagram);
+  const diagnostic = failedDiagnostic(receipt, 'erd/header-text-capacity');
+  assert.ok(receipt.diagnostics.every(({ code }) => code !== 'internal/unclassified'));
+  assert.equal(diagnostic.evidence.requiredEntityWidth, 300);
+  assert.match(diagnostic.message, /requires adjusting nearby layout or canvas space/);
+  assert.doesNotMatch(diagnostic.supportedFixes.join(' '), /set \/entities\/0\/width/i);
+
+  diagram.entities[0].width = 300;
+  assert.match(failedDiagnostic(validate(diagram), 'layout/constraint').message, /too short \(0px; minimum 24px\)/);
+});
+
+test('ERD: a header can widen within a half-pixel gap when both ports are on top', (t) => {
+  const validate = showcase(t, 'erd');
+  const diagram = {
+    entities: [
+      { id: 'subscription', label: 'Transaction history', pos: [40, 120], width: 80 },
+      { id: 'account', label: 'Account', pos: [196.5, 120], width: 100 },
+    ],
+    relationships: [{
+      from: 'subscription', to: 'account', fromCardinality: 'many', toCardinality: 'one',
+      fromSide: 'top', toSide: 'top',
+    }],
+  };
+  const issue = failedDiagnostic(validate(diagram), 'erd/header-text-capacity');
+  assert.ok(issue.supportedFixes.includes('set /entities/0/width to 156'), JSON.stringify(issue));
+  diagram.entities[0].width = 156;
+  const repaired = validate(diagram);
+  assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+});
+
+test('ERD: an existing collapsed relationship does not block an unrelated header resize', (t) => {
+  const validate = showcase(t, 'erd');
+  const diagram = {
+    entities: [
+      { id: 'history', label: 'customer_subscription_billing_cycle_archive', pos: [40, 240], width: 100 },
+      { id: 'account', label: 'Account', pos: [40, 120], width: 100 },
+      { id: 'invoice', label: 'Invoice', pos: [140, 120], width: 100 },
+    ],
+    relationships: [{
+      from: 'account', to: 'invoice', fromCardinality: 'many', toCardinality: 'one',
+      fromSide: 'right', toSide: 'left',
+    }],
+  };
+  const receipt = validate(diagram);
+  const collapsed = failedDiagnostic(receipt, 'layout/constraint');
+  assert.match(collapsed.message, /too short \(0px; minimum 24px\)/);
+  const header = failedDiagnostic(receipt, 'erd/header-text-capacity');
+  assert.equal(header.subject.entityId, 'history');
+  assert.equal(header.evidence.requiredEntityWidth, 300);
+  assert.match(header.message, /could not be verified until other reported errors are resolved/);
+  assert.match(header.supportedFixes[0], /widen the entity to at least 300px and revalidate the layout/i);
+  assert.doesNotMatch(header.message, /requires adjusting nearby layout or canvas space/);
+
+  diagram.entities[0].width = header.evidence.requiredEntityWidth;
+  assert.deepEqual(validate(diagram).diagnostics, [collapsed]);
+});
+
+test('ERD: header width remains evidence when widening makes a straight relationship diagonal', (t) => {
+  const validate = showcase(t, 'erd');
+  const diagram = {
+    entities: [
+      { id: 'subscription', label: 'customer_subscription_billing_cycle_archive', pos: [110, 40], width: 120 },
+      { id: 'account', label: 'Account', pos: [110, 240], width: 120 },
+    ],
+    relationships: [{
+      from: 'subscription', to: 'account', fromCardinality: 'many', toCardinality: 'one', route: 'straight',
+    }],
+  };
+  const diagnostic = failedDiagnostic(validate(diagram), 'erd/header-text-capacity');
+  assert.equal(diagnostic.evidence.requiredEntityWidth, 300);
+  assert.doesNotMatch(diagnostic.supportedFixes.join(' '), /set \/entities\/0\/width/i);
+  diagram.entities[0].width = diagnostic.evidence.requiredEntityWidth;
+  failedDiagnostic(validate(diagram), 'artifact/orthogonal-arrows');
+  diagram.entities[1].pos[0] += (300 - 120) / 2;
+  const repaired = validate(diagram);
+  assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+});
+
+test('ERD: header width repairs account for pinned and automatic relationship labels', (t) => {
+  const validate = showcase(t, 'erd');
+  const diagram = {
+    entities: [
+      { id: 'subscription', label: 'customer_subscription_billing_cycle_archive', pos: [40, 120], width: 100 },
+      { id: 'account', label: 'Account', pos: [520, 120], width: 100 },
+    ],
+    relationships: [{
+      from: 'subscription', to: 'account', fromCardinality: 'many', toCardinality: 'one',
+      label: 'billed to', labelAt: [210, 135],
+    }],
+  };
+  const diagnostic = failedDiagnostic(validate(diagram), 'erd/header-text-capacity');
+  assert.equal(diagnostic.subject.path, '/entities/0/label');
+  assert.doesNotMatch(diagnostic.supportedFixes.join(' '), /set \/entities\/0\/width/i);
+
+  delete diagram.relationships[0].labelAt;
+  const automatic = failedDiagnostic(validate(diagram), 'erd/header-text-capacity');
+  const width = automatic.evidence.requiredEntityWidth;
+  assert.ok(automatic.supportedFixes.includes(`set /entities/0/width to ${width}`), JSON.stringify(automatic));
+  diagram.entities[0].width = width;
+  const repaired = validate(diagram);
+  assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+});
+
+test('ERD: missing entity geometry leaves header width advice unverified', (t) => {
+  const validate = showcase(t, 'erd');
+  const diagram = {
+    entities: [
+      { id: 'subscription', label: 'customer_subscription_billing_cycle_archive', pos: [40, 40], width: 100 },
+      { id: 'account', label: 'Account' },
+    ],
+    relationships: [{
+      from: 'subscription', to: 'account', fromCardinality: 'many', toCardinality: 'one', label: 'audit',
+    }],
+  };
+  const receipt = validate(diagram, 'standard');
+  const header = failedDiagnostic(receipt, 'erd/header-text-capacity');
+  assert.equal(header.evidence.requiredEntityWidth, 300);
+  assert.match(header.message, /revalidate the layout/);
+  assert.doesNotMatch(header.message, /requires adjusting/);
+  assert.ok(header.supportedFixes.every(fix => !/^set /.test(fix)));
+  assert.ok(receipt.diagnostics.some(({ message }) => /Entity "account" needs pos/.test(message)));
+});
+
+test('ERD: dense relationships skip header resize probes even with few tables', (t) => {
+  const validate = showcase(t, 'erd');
+  const diagram = {
+    entities: [
+      { id: 'subscription', label: 'customer_subscription_billing_cycle_archive', pos: [40, 40], width: 100 },
+      { id: 'account', label: 'Account', pos: [40, 260], width: 140 },
+      { id: 'invoice', label: 'Invoice', pos: [480, 260], width: 140 },
+    ],
+    relationships: Array.from({ length: 384 }, () => ({
+      from: 'account', to: 'invoice', fromCardinality: 'many', toCardinality: 'one',
+    })),
+  };
+  const header = failedDiagnostic(validate(diagram, 'standard'), 'erd/header-text-capacity');
+  assert.equal(header.subject.entityId, 'subscription');
+  assert.match(header.message, /revalidate the layout/);
+  assert.doesNotMatch(header.message, /could not be verified until/);
+  assert.match(header.supportedFixes[0], /^Widen the entity to at least \d+px and revalidate the layout\.$/);
+});
+
+test('ERD: a header width repair keeps a pinned label beside its own route', (t) => {
+  const validate = showcase(t, 'erd');
+  const diagram = {
+    entities: [
+      { id: 'subscription', label: 'customer_subscription_billing_cycle_archive', pos: [40, 40], width: 100 },
+      { id: 'account', label: 'Account', pos: [40, 1000], width: 300 },
+    ],
+    relationships: [{
+      from: 'subscription', to: 'account', fromCardinality: 'many', toCardinality: 'one',
+      fromSide: 'bottom', toSide: 'top', label: 'audit', labelAt: [110, 450],
+    }],
+  };
+  // Widening moves the vertical segment beside the label from x=90 to x=190.
+  const diagnostic = failedDiagnostic(validate(diagram), 'erd/header-text-capacity');
+  assert.equal(diagnostic.evidence.requiredEntityWidth, 300);
+  assert.match(diagnostic.message, /requires adjusting nearby layout or canvas space/);
+  assert.ok(!diagnostic.supportedFixes.includes('set /entities/0/width to 300'));
+
+  delete diagram.relationships[0].labelAt;
+  const automatic = failedDiagnostic(validate(diagram), 'erd/header-text-capacity');
+  assert.ok(automatic.supportedFixes.includes('set /entities/0/width to 300'), JSON.stringify(automatic));
+  diagram.entities[0].width = 300;
+  const repaired = validate(diagram);
+  assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+});
+
+test('ERD: header width repairs do not move the relationship under its pinned label mask', t => {
+  const validate = showcase(t, 'erd');
+  const diagram = {
+    entities: [
+      { id: 'subscription', label: 'customer_subscription_billing_cycle_archive', pos: [40, 40], width: 240 },
+      { id: 'account', label: 'Account', pos: [40, 1000], width: 300 },
+    ],
+    relationships: [{
+      from: 'subscription', to: 'account', fromCardinality: 'many', toCardinality: 'one',
+      fromSide: 'bottom', toSide: 'top', label: 'audit', labelAt: [190, 450],
+    }],
+  };
+  const maskingResize = 'set /entities/0/width to 300';
+  const header = failedDiagnostic(validate(diagram), 'erd/header-text-capacity');
+  assert.equal(header.evidence.requiredEntityWidth, 300);
+  assert.ok(!header.supportedFixes.includes(maskingResize), JSON.stringify(header));
+
+  delete diagram.relationships[0].labelAt;
+  const automatic = failedDiagnostic(validate(diagram), 'erd/header-text-capacity');
+  assert.ok(automatic.supportedFixes.includes(maskingResize), JSON.stringify(automatic));
+});
+
+test('ERD: a header width repair respects the painted width beside a pinned label', t => {
+  const validate = showcase(t, 'erd');
+  const diagram = {
+    entities: [
+      { id: 'subscription', label: 'customer_subscription_billing_cycle_archive', pos: [40, 40], width: 240 },
+      { id: 'account', label: 'Account', pos: [40, 1000], width: 300 },
+    ],
+    relationships: [{
+      from: 'subscription', to: 'account', fromCardinality: 'many', toCardinality: 'one',
+      fromSide: 'bottom', toSide: 'top', label: 'audit', labelAt: [182, 450], emphasis: true, width: 10,
+    }],
+  };
+  // The painted stroke clears the mask at x=160. Widening moves it to x=190, under the mask.
+  const diagnostic = failedDiagnostic(validate(diagram), 'erd/header-text-capacity');
+  assert.equal(diagnostic.evidence.requiredEntityWidth, 300);
+  assert.ok(!diagnostic.supportedFixes.includes('set /entities/0/width to 300'), JSON.stringify(diagnostic));
+  assert.match(diagnostic.message, /requires adjusting nearby layout or canvas space/);
+});
+
+test('ERD: a header width repair cannot make a tied route closer to a pinned label than its own route', t => {
+  const validate = showcase(t, 'erd');
+  const diagram = {
+    schema_version: 1, diagram_type: 'erd',
+    meta: { title: 'Pinned relationship label', output: 'diagram.html', legend: { mode: 'hidden' } },
+    entities: [
+      { id: 'own0', label: 'A', pos: [260, 20], width: 80 },
+      { id: 'own1', label: 'B', pos: [260, 1250], width: 80 },
+      { id: 'foreign0', label: 'F', pos: [180, 100], width: 80 },
+      { id: 'foreign1', label: 'D', pos: [90, 1000], width: 80 },
+    ],
+    relationships: [
+      { from: 'own0', to: 'own1', fromCardinality: 'one', toCardinality: 'one',
+        fromSide: 'bottom', toSide: 'top', label: 'x', labelAt: [260, 250] },
+      { from: 'foreign0', to: 'foreign1', fromCardinality: 'one', toCardinality: 'one',
+        fromSide: 'bottom', toSide: 'top' },
+    ],
+  };
+  const directory = createScratchDirectory(path.join(os.tmpdir(), 'archify-erd-tied-label-'));
+  const clearances = candidate => {
+    const result = render(candidate, directory);
+    assert.equal(result.status, 0, result.stderr);
+    const html = fs.readFileSync(result.output, 'utf8');
+    const label = rectOfTag(html.match(/<g data-detail="context" data-edge-from="own0"[^>]*>\s*(<rect[^>]*>)/)[1]);
+    return relationshipRoutes(html).map(({ points }) => Math.min(...polylineSegments(points)
+      .map(segment => segmentRectClearance(segment, label))));
+  };
+  const rejectsResize = (entityIndex, widenedClearances) => {
+    assert.deepEqual(clearances(diagram), [25, 25]);
+    const narrow = clone(diagram);
+    narrow.entities[entityIndex].label = 'LongTarget';
+    const diagnostic = failedDiagnostic(validate(narrow), 'erd/header-text-capacity');
+    const widthPath = `/entities/${entityIndex}/width`;
+    assert.equal(diagnostic.subject.path, `/entities/${entityIndex}/label`);
+    assert.equal(diagnostic.evidence.requiredEntityWidth, 102);
+    const widened = clone(narrow);
+    widened.entities[entityIndex].width = 102;
+    assert.deepEqual(clearances(widened), widenedClearances);
+    assert.match(diagnostic.message, /requires adjusting nearby layout or canvas space/);
+    assert.ok(!diagnostic.supportedFixes.includes(`set ${widthPath} to 102`));
+  };
+  rejectsResize(2, [25, 14]);
+
+  // The foreign route can also become closer without moving at all.
+  diagram.entities[0].pos[0] = 251;
+  diagram.entities[0].width = 100;
+  diagram.entities[2].pos[0] = 197;
+  diagram.relationships[0].labelAt[0] = 277;
+  rejectsResize(0, [26, 25]);
+});
+
+test('ERD header width repairs do not put a cardinality marker under a label', t => {
+  const validate = showcase(t, 'erd');
+  const diagram = {
+    schema_version: 1, diagram_type: 'erd', meta: { title: 'Billing', output: 'billing.html' },
+    entities: [
+      { id: 'subscription', label: 'customer_subscription_billing_cycle_archive', pos: [40, 120], width: 100 },
+      { id: 'account', label: 'Account', pos: [520, 120], width: 100 },
+    ],
+    relationships: [{
+      from: 'subscription', to: 'account', fromCardinality: 'many', toCardinality: 'one',
+      label: 'billed to', labelAt: [375, 151],
+    }],
+  };
+  const diagnostic = failedDiagnostic(validate(diagram), 'erd/header-text-capacity');
+  assert.equal(diagnostic.evidence.requiredEntityWidth, 300);
+  assert.match(diagnostic.message, /requires adjusting nearby layout or canvas space/);
+  assert.ok(!diagnostic.supportedFixes.includes('set /entities/0/width to 300'));
+
+  // The widened table moves the crow's foot without changing the shaft line.
+  const widened = structuredClone(diagram);
+  widened.entities[0].width = 300;
+  const directory = createScratchDirectory(path.join(os.tmpdir(), 'archify-erd-marker-mask-'));
+  const rendered = render(widened, directory);
+  assert.equal(rendered.status, 0, rendered.stderr);
+  const html = fs.readFileSync(rendered.output, 'utf8');
+  const [route] = relationshipRoutes(html);
+  assert.match(route.raw, /marker-start="url\(#er-many-start\)"/);
+  const [x, y] = route.points[0];
+  const mask = rectOfTag(html.match(/<g data-detail="context" data-edge-from="subscription"[^>]*>\s*(<rect[^>]*>)/)[1]);
+  assert.ok(mask.x > x && mask.x < x + 14 && mask.x + mask.width > x + 14);
+  assert.ok(mask.y < y && mask.y + mask.height > y);
+
+  diagram.relationships[0].labelAt = [400, 151];
+  const clear = failedDiagnostic(validate(diagram), 'erd/header-text-capacity');
+  assert.ok(clear.supportedFixes.includes('set /entities/0/width to 300'), JSON.stringify(clear));
 });
 
 test('a domain that cannot be drawn as a band stops the render instead of losing its name', () => {

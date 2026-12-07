@@ -9,6 +9,13 @@ export const DECLARED_WIDE_READER_MAX_WIDTH = 1920;
 export const DECLARED_WIDE_REFERENCE_BODY_HORIZONTAL_PX = 64;
 export const DECLARED_WIDE_REFERENCE_DIAGRAM_HORIZONTAL_PX = 30;
 
+export function maxWideReaderCanvasWidth(fontPx) {
+  const maxWideDiagramW = Math.min(DECLARED_WIDE_READER_MAX_WIDTH,
+    DESKTOP_READABILITY_VIEWPORT.width - DECLARED_WIDE_REFERENCE_BODY_HORIZONTAL_PX)
+    - DECLARED_WIDE_REFERENCE_DIAGRAM_HORIZONTAL_PX;
+  return Math.floor(maxWideDiagramW * fontPx / MIN_PROJECTED_NODE_TEXT_PX);
+}
+
 export function projectedNodeTextPx(sourceFontPx, viewBoxWidth, diagramWidth = DESKTOP_READER_DIAGRAM_WIDTH) {
   if (![sourceFontPx, viewBoxWidth, diagramWidth].every(Number.isFinite) || viewBoxWidth <= 0 || diagramWidth <= 0) {
     return Number.NaN;
@@ -79,6 +86,13 @@ export function declaredWideReadabilityBudget({
     requestedTargetMet: projectedMinimumTextPx >= requestedMinimumTextPx,
     limit,
   };
+}
+
+// For renderers that emit an eligible Reader fit and minimum text declaration.
+export function meetsDesktopReadabilityFloor([viewBoxWidth, viewBoxHeight], minimumSourceTextPx, requestedMinimumTextPx) {
+  const declared = declaredWideReadabilityBudget({ viewBoxWidth, viewBoxHeight, minimumSourceTextPx, requestedMinimumTextPx });
+  return declared?.hardFloorMet
+    ?? projectedNodeTextPx(minimumSourceTextPx, viewBoxWidth) >= MIN_PROJECTED_NODE_TEXT_PX;
 }
 
 // Vertical chrome that always stacks with the SVG at the 1440x900 desktop

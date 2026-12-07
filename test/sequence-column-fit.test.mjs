@@ -7,6 +7,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { textUnits } from '../archify/renderers/shared/utils.mjs';
 import { minimumNodeTextWidth } from '../archify/renderers/shared/text-fit.mjs';
+import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
+import { diagramCheck } from './helpers/scene-repairs.mjs';
+import { failedDiagnostic, showcase } from './helpers/showcase-validation.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
@@ -65,6 +68,147 @@ function wideSequence(columnFit) {
     ]
   };
 }
+
+function twoParticipantSequence(meta) {
+  return {
+    meta,
+    participants: [{ id: 'api', type: 'backend', label: 'API' }, { id: 'db', type: 'database', label: 'DB' }],
+    messages: [{ id: 'request', label: 'Query', y: 190, from: 'api', to: 'db' }],
+  };
+}
+
+test('Sequence prefers spread when it keeps the complete sublabel in place', t => {
+  const validate = showcase(t, 'sequence');
+  const diagram = twoParticipantSequence({ column_fit: 'fixed' });
+  const detail = 'scheduled reconciliation job';
+  diagram.participants[0].sublabel = detail;
+  const issue = failedDiagnostic(validate(diagram), 'sequence/participant-sublabel-overflow');
+  assert.equal(issue.evidence.verifiedRepair?.kind, 'optional-column-fit');
+  assert.deepEqual(issue.evidence.verifiedRepair.changes, [{ op: 'replace', path: '/meta/column_fit', value: 'spread' }]);
+  const candidate = structuredClone(diagram);
+  applyRepairChanges(candidate, issue.evidence.verifiedRepair.changes);
+  assert.deepEqual(candidate.participants, diagram.participants);
+  assert.deepEqual(candidate.messages, diagram.messages);
+  assert.equal(validate(candidate).ok, true);
+  assert.ok(diagramCheck(t, 'sequence')(candidate, { legend: true }).includes(`>${detail}</text>`));
+});
+
+test('Sequence prefers spread over cards for fixed-column participant titles', t => {
+  const validate = showcase(t, 'sequence');
+  const check = diagramCheck(t, 'sequence');
+  const label = 'Settlement processor';
+  const sublabel = 'scheduled reconciliation job';
+  for (const withSublabel of [false, true]) {
+    const diagram = twoParticipantSequence({ column_fit: 'fixed' });
+    Object.assign(diagram.participants[0], { label, ...(withSublabel && { sublabel }) });
+    const receipt = validate(diagram);
+    const primary = failedDiagnostic(receipt, 'sequence/participant-label-overflow');
+    assert.equal(primary.evidence.verifiedRepair?.kind, 'optional-column-fit');
+    assert.equal(receipt.diagnostics.filter(({ evidence }) => evidence.verifiedRepair).length, 1);
+    if (withSublabel) {
+      const detail = failedDiagnostic(receipt, 'sequence/participant-sublabel-overflow');
+      assert.equal(detail.evidence.verifiedRepairAt, primary.subject.path);
+    }
+    const changes = primary.evidence.verifiedRepair.changes;
+    assert.deepEqual(changes, [{ op: 'replace', path: '/meta/column_fit', value: 'spread' }]);
+    const candidate = structuredClone(diagram);
+    applyRepairChanges(candidate, changes);
+    assert.equal(validate(candidate).ok, true);
+    const html = check(candidate, { legend: true });
+    assert.ok(html.includes(`>${label}</text>`));
+    if (withSublabel) assert.ok(html.includes(`>${sublabel}</text>`));
+  }
+
+  const blocked = twoParticipantSequence({ column_fit: 'fixed' });
+  blocked.participants[0].label = label;
+  blocked.messages[0].to = 'undeclared';
+  const issue = failedDiagnostic(validate(blocked), 'sequence/participant-label-overflow');
+  assert.equal(issue.evidence.verifiedRepair, undefined);
+
+  const oversized = twoParticipantSequence({ column_fit: 'fixed' });
+  oversized.participants[0].label = 'A'.repeat(87);
+  const fallback = failedDiagnostic(validate(oversized), 'sequence/participant-label-overflow').evidence.verifiedRepair;
+  assert.equal(fallback?.kind, 'optional-card-backed-label');
+  applyRepairChanges(oversized, fallback.changes);
+  assert.equal(validate(oversized).ok, true);
+
+  const branded = twoParticipantSequence({ column_fit: 'fixed' });
+  Object.assign(branded.participants[0], { brand: 'github', label: 'GitHub actions', sublabel });
+  const brandedReceipt = validate(branded);
+  const brandedPrimary = failedDiagnostic(brandedReceipt, 'sequence/participant-label-overflow');
+  const brandedSibling = failedDiagnostic(brandedReceipt, 'sequence/participant-sublabel-overflow');
+  assert.equal(brandedPrimary.evidence.verifiedRepair?.kind, 'optional-column-fit');
+  assert.equal(brandedSibling.evidence.verifiedRepairAt, brandedPrimary.subject.path);
+  applyRepairChanges(branded, brandedPrimary.evidence.verifiedRepair.changes);
+  assert.equal(validate(branded).ok, true);
+});
+
+test('Sequence offers an exact detail card only for an unambiguous participant label', t => {
+  const validate = showcase(t, 'sequence');
+  const diagram = twoParticipantSequence({ column_fit: 'fixed' });
+  const detail = '保留完整的請求內容與稽核條件，供日後重新對帳並核對服務紀錄。';
+  Object.assign(diagram.participants[0], { label: 'Résumé API', sublabel: detail });
+  const issue = failedDiagnostic(validate(diagram), 'sequence/participant-sublabel-overflow');
+  assert.equal(issue.evidence.verifiedRepair?.kind, 'optional-card-backed-sublabel');
+  assert.deepEqual(issue.evidence.verifiedRepair.changes, [
+    { op: 'remove', path: '/participants/0/sublabel' },
+    { op: 'add', path: '/cards', value: [{ dot: 'slate', title: 'Résumé API', items: [detail] }] },
+  ]);
+  const candidate = structuredClone(diagram);
+  applyRepairChanges(candidate, issue.evidence.verifiedRepair.changes);
+  assert.equal(validate(candidate).ok, true);
+  assert.ok(diagramCheck(t, 'sequence')(candidate).includes(detail));
+  assert.deepEqual(candidate.messages, diagram.messages);
+
+  const sameLabel = 'Re\u0301sume\u0301  API';
+  for (const blocked of [
+    { ...diagram, cards: [{ dot: 'slate', title: sameLabel, items: ['Existing detail'] }] },
+    { ...diagram, participants: [diagram.participants[0], { ...diagram.participants[1], label: sameLabel }] },
+    { ...diagram, messages: [{ ...diagram.messages[0], to: 'undeclared' }] },
+  ]) {
+    const receipt = validate(blocked);
+    failedDiagnostic(receipt, 'sequence/participant-sublabel-overflow');
+    assert.ok(receipt.diagnostics.every(({ evidence }) => !evidence.verifiedRepair));
+  }
+});
+
+test('Sequence verifies pinned height with the original message timing and legend intact', t => {
+  const validate = showcase(t, 'sequence');
+  const diagram = twoParticipantSequence({ viewBox: [960, 480], locale: 'xx' });
+  diagram.messages[0].y = 435;
+  diagram.messages.push({ id: 'reply', from: 'db', to: 'api', label: 'Reply', y: 470, variant: 'return' });
+  const receipt = validate(diagram);
+  const primary = failedDiagnostic(receipt, 'sequence/timeline-height');
+  assert.ok(receipt.diagnostics.some(({ code }) => code === 'i18n/locale-fallback'));
+  assert.equal(primary.evidence.verifiedRepair?.kind, 'optional-viewbox-height');
+  assert.equal(receipt.diagnostics.filter(({ evidence }) => evidence.verifiedRepair).length, 1);
+  const sibling = receipt.diagnostics.find(({ evidence }) => Number.isInteger(evidence.verifiedRepairIndex));
+  assert.ok(sibling);
+  assert.equal(receipt.diagnostics[sibling.evidence.verifiedRepairIndex], primary);
+  assert.ok(sibling.supportedFixes[0].includes(`diagnostics[${sibling.evidence.verifiedRepairIndex}]`));
+  const [change] = primary.evidence.verifiedRepair.changes;
+  assert.deepEqual([change.op, change.path, change.value[0]], ['replace', '/meta/viewBox', 960]);
+  assert.ok(change.value[1] > 480);
+  const candidate = structuredClone(diagram);
+  applyRepairChanges(candidate, [change]);
+  assert.deepEqual(candidate.messages, diagram.messages);
+  assert.equal(validate(candidate).ok, true);
+  diagramCheck(t, 'sequence')(candidate, { legend: true });
+
+  diagram.messages[1].y = 1400;
+  const blocked = validate(diagram);
+  failedDiagnostic(blocked, 'sequence/timeline-height');
+  assert.ok(blocked.diagnostics.every(({ evidence }) => !evidence.verifiedRepair));
+
+  const pinnedLegend = twoParticipantSequence({ viewBox: [960, 480], legend: { mode: 'auto' } });
+  pinnedLegend.messages[0].y = 390;
+  const legendIssue = failedDiagnostic(validate(pinnedLegend), 'legend/vertical-overflow');
+  const legendRepair = legendIssue.evidence.verifiedRepair;
+  assert.equal(legendRepair?.kind, 'optional-viewbox-height');
+  applyRepairChanges(pinnedLegend, legendRepair.changes);
+  assert.equal(validate(pinnedLegend).ok, true);
+  diagramCheck(t, 'sequence')(pinnedLegend, { legend: true });
+});
 
 test('fixed column fit keeps the historical 108px gap regardless of viewBox width', () => {
   const boxes = participantBoxes(render(wideSequence('fixed')));
@@ -286,6 +430,32 @@ test('compact automatic sequence includes full message and segment label footpri
   }
 });
 
+test('automatic spread widens for timeline labels even when eight headings already fit', () => {
+  const messageLabel = '向清算系统返回交易状态和手续费明细并附凭证';
+  const segmentLabel = '付款确认后的余额预留与账目核对包括订单请求身份校验余额检查额度冻结重试与异常回滚支付结果发布审计记录生成以及最终向客户端返回支付凭证，并将交易结果推送到下游系统。';
+  const doc = {
+    schema_version: 1, diagram_type: 'sequence',
+    meta: { title: 'Settlement timeline', quality_profile: 'showcase' },
+    participants: Array.from({ length: 8 }, (_, index) => ({
+      id: `p${index}`, type: 'backend', label: `P${index}`, sublabel: 'Stage',
+    })),
+    messages: [{ id: 'request', from: 'p6', to: 'p7', y: 200, label: 'Process request' }],
+  };
+  const withMessage = structuredClone(doc);
+  Object.assign(withMessage.messages[0], { label: messageLabel, change: 'added' });
+  const withSegment = { ...doc, segments: [{ from: 160, to: 270, label: segmentLabel }] };
+  for (const [candidate, fullLabel] of [[withMessage, messageLabel], [withSegment, segmentLabel]]) {
+    const html = render(candidate, true);
+    const width = Number(html.match(/<svg viewBox="0 0 (\d+) /)[1]);
+    assert.ok(width > 920 && width <= 1085, `readable canvas width: ${width}`);
+    assert.ok(html.includes(fullLabel));
+    assert.match(html, /<path[^>]*d="M [\d.]+ 200 L [\d.]+ 200"/);
+    const authored = renderOutcome({ ...candidate, meta: { ...candidate.meta, viewBox: [920, 480] } }, true);
+    assert.notEqual(authored.code, 0, 'the authored canvas remains authoritative');
+    assert.match(authored.stderr, /label-canvas-containment|exceeds the segment frame/);
+  }
+});
+
 test('automatic timeline height includes late content when its legend is empty', () => {
   for (const legend of [{ mode: 'hidden' }, { entries: { default: { visible: false } } }]) {
     const doc = compactSequence();
@@ -321,6 +491,28 @@ test('eight participants fit the automatic 920px canvas with default and explici
   const fixedBoxes = participantBoxes(render({ ...doc, meta: { ...doc.meta, column_fit: 'fixed' } }, true));
   assert.deepEqual(fixedBoxes, Array.from({ length: 8 }, (_, index) => ({ x: 19 + index * 108, width: 86 })));
 });
+for (const count of [9, 10]) {
+  test(`an automatic showcase canvas fits ${count} participant headers`, () => {
+    const doc = {
+      schema_version: 1, diagram_type: 'sequence',
+      meta: { title: 'Event delivery', quality_profile: 'showcase' },
+      participants: ['Client', 'Gateway', 'Cache', 'Store', 'Audit', 'Queue', 'Service', 'Worker', 'Replica', 'Agent']
+        .slice(0, count).map((label, i) => ({ id: `p${i}`, type: 'backend', label })),
+      messages: [{ from: 'p0', to: 'p1', label: 'Request', y: 200 }, { from: 'p1', to: `p${count - 1}`, label: 'Authorize', y: 260 }],
+    };
+    const html = render(doc);
+    const width = Number(html.match(/<svg viewBox="0 0 (\d+) /)[1]);
+    const boxes = participantBoxes(html);
+    assert.ok(width >= 80 + count * 86 + (count - 1) * 16 && width <= 1085, `canvas width ${width}`);
+    assert.equal(boxes.length, count);
+    assert.ok(boxes[0].x >= 40 && boxes.at(-1).x + boxes.at(-1).width <= width - 40);
+    for (let i = 1; i < boxes.length; i++) {
+      assert.ok(boxes[i].x - boxes[i - 1].x - boxes[i - 1].width >= 16);
+    }
+    for (const { label } of doc.participants) assert.ok(html.includes(`>${label}</text>`), label);
+  });
+}
+
 // The Viewer fit declaration is independent of fixed/spread column geometry.
 test('automatic sequence declares width-first fit; authored viewBox does not', () => {
   for (const columnFit of [undefined, 'fixed', 'spread']) {
@@ -489,7 +681,7 @@ test('a widened automatic canvas reports sublabels at the size that stays readab
     assert.equal(diagnostic.subject.path, '/participants/6/sublabel');
     assert.ok(diagnostic.evidence.requiredWidth > diagnostic.evidence.availableWidth);
     assert.ok(diagnostic.evidence.minimumFontPx > 6);
-    assert.match(diagnostic.supportedFixes[0], /preserving its role or protocol/);
+    assert.ok(diagnostic.supportedFixes.some(fix => /preserving its role or protocol/u.test(fix)));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -526,4 +718,17 @@ test('automatic showcase spread retains a readable sublabel font after widening'
   const fonts = [...html.matchAll(/font-size="([\d.]+)"[^>]*>context<\/text>/g)].map(match => Number(match[1]));
   assert.ok(fonts.length >= 8);
   for (const font of fonts) assert.ok(font * Math.min(1, 930 / width) >= 6, `${font}px on ${width}px canvas`);
+});
+
+test('standard sequence preserves verified endpoint repairs when its implicit legend stays hidden', t => {
+  const receipt = showcase(t, 'sequence')({
+    meta: { viewBox: [960, 480] },
+    participants: [
+      { id: 'client', type: 'frontend', label: 'Client' },
+      { id: 'database', type: 'database', label: 'Database' },
+    ],
+    messages: [{ from: 'client', to: 'databsae', label: 'Query', y: 390 }],
+  }, 'standard');
+  const issue = failedDiagnostic(receipt, 'sequence/unknown-endpoint');
+  assert.equal(issue.evidence.verifiedNodeId, 'database');
 });

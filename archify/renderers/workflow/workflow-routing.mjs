@@ -1,0 +1,1386 @@
+import { throwDiagnosticError, withDiagnosticRecordingSuppressed } from '../shared/diagnostics.mjs';
+import {
+  anchor, automaticPortSpread, chosenSide, collectAmbiguousCorridors,
+  collectArrowheadCollisions, isFinitePoint, joinRoutePoints,
+  legacyDefaultFromSide as defaultFromSide, legacyDefaultToSide as defaultToSide,
+  normalizeRoutePoints, polylineBendContacts, polylinePath, rectsOverlap,
+  routeHonorsEndpointSides, segmentRectClearance,
+} from '../shared/geometry.mjs';
+import { shortestOrthogonalGridRoute } from '../shared/route-quality.mjs';
+import { createSpatialGrid } from '../shared/spatial-grid.mjs';
+import {
+  EDGE_LABEL_ASCENT, EDGE_LABEL_HEIGHT, HARD_ROUTE_RHYTHM, stableValueKey, workflowEdgeName,
+  workflowEdgeStrokeWidth, workflowLabelWidth,
+} from './workflow-layout.mjs';
+import {
+  createWorkflowPinChecks, hasAbsoluteRoutePins, presentChannelPins, routeContainsChannelPin,
+  routeMatchesPresetFamily,
+} from './workflow-pins.mjs';
+import {
+  compareCost, corridorViaX, createWorkflowRouteCandidates, rectToBounds, routeBounds,
+} from './workflow-route-candidates.mjs';
+
+const ROUTE_COORDINATE_SCALE = 1000;
+const CANDIDATE_ORDINALS = Object.freeze({
+  sidePairStride: 9,
+  portStride: 144,
+  internalDetourBase: 10000,
+  freeSpaceBase: 20000,
+});
+const FREE_SPACE_SEARCH_BUDGET = Object.freeze({ maximumObstacleCount: 200, maximumGridNodes: 25600 });
+const OBSTACLE_CELL = 160;
+
+export class WorkflowLayoutFeedback extends Error {
+  constructor(request) {
+    super(`Workflow layout requires ${request.kind} feedback.`);
+    this.name = 'WorkflowLayoutFeedback';
+    this.request = request;
+  }
+}
+
+// Automatic side selection: which sides an automatic one-bend route leaves and
+// enters. Uses the shared side cache and the readable candidate set, so both are
+// passed in rather than captured.
+function createAutomaticSideSelection({
+  workflow,
+  readableSideCache,
+  readableAutomaticCandidateSet,
+  compareCost,
+  oneBendCrossLaneVia,
+}) {
+  function legacyAutomaticOneBendSides(edge, from, to) {
+    const automaticRoute = !edge.via && (!edge.route || edge.route === 'auto');
+    const automaticFrom = !edge.fromSide || edge.fromSide === 'auto';
+    const automaticTo = !edge.toSide || edge.toSide === 'auto';
+    if (!automaticRoute || !automaticFrom || !automaticTo || from.lane === to.lane) return null;
+    if (from.cx === to.cx || from.cy === to.cy) return null;
+    const verticalFrom = to.cy < from.cy ? 'top' : 'bottom';
+    const horizontalTo = to.cx < from.cx ? 'right' : 'left';
+    const horizontalFrom = to.cx < from.cx ? 'left' : 'right';
+    const verticalTo = to.cy < from.cy ? 'bottom' : 'top';
+    const candidates = [
+      { fromSide: verticalFrom, toSide: horizontalTo },
+      { fromSide: horizontalFrom, toSide: verticalTo },
+    ];
+
+    return candidates.find(({ fromSide, toSide }) => {
+      const start = anchor(from, fromSide);
+      const end = anchor(to, toSide);
+      return oneBendCrossLaneVia(edge, start, end, fromSide, toSide);
+    }) || null;
+  }
+
+  function readableAutomaticSides(edge, from, to) {
+    const automaticRoute = !edge.via
+      && edge.channelX === undefined
+      && edge.channelY === undefined
+      && (!edge.route || edge.route === 'auto');
+    const authoredFrom = edge.fromSide && edge.fromSide !== 'auto' ? edge.fromSide : null;
+    const authoredTo = edge.toSide && edge.toSide !== 'auto' ? edge.toSide : null;
+    if (!automaticRoute || (authoredFrom && authoredTo)) return null;
+    if (readableSideCache.has(edge)) return readableSideCache.get(edge);
+
+    const preferred = [];
+    const legacyPreferred = legacyAutomaticOneBendSides(edge, from, to);
+    if (legacyPreferred) preferred.push(legacyPreferred);
+    preferred.push({
+      fromSide: authoredFrom || defaultFromSide(from, to),
+      toSide: authoredTo || defaultToSide(from, to),
+    });
+    const sideOrder = ['right', 'bottom', 'left', 'top'];
+    for (const fromSide of authoredFrom ? [authoredFrom] : sideOrder) {
+      for (const toSide of authoredTo ? [authoredTo] : sideOrder) {
+        preferred.push({ fromSide, toSide });
+      }
+    }
+
+    const seen = new Set();
+    const sidePairs = [];
+    for (const candidate of preferred) {
+      if (authoredFrom && candidate.fromSide !== authoredFrom) continue;
+      if (authoredTo && candidate.toSide !== authoredTo) continue;
+      const key = `${candidate.fromSide}:${candidate.toSide}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      sidePairs.push(candidate);
+    }
+
+    const naturalFromSide = authoredFrom || defaultFromSide(from, to);
+    const naturalToSide = authoredTo || defaultToSide(from, to);
+    const planFor = (candidate, pairOrdinal) => {
+      const start = anchor(from, candidate.fromSide);
+      const end = anchor(to, candidate.toSide);
+      return {
+        start,
+        end,
+        planned: readableAutomaticCandidateSet(
+          edge,
+          from,
+          to,
+          start,
+          end,
+          candidate.fromSide,
+          candidate.toSide,
+          {
+            ordinalOffset: pairOrdinal * 9,
+            naturalFromSide,
+            naturalToSide,
+          },
+        ),
+      };
+    };
+
+    const primary = sidePairs[0];
+    if (primary) {
+      const { planned } = planFor(primary, 0);
+      if (planned.candidates.length) {
+        readableSideCache.set(edge, primary);
+        return primary;
+      }
+    }
+
+    const candidates = [];
+    for (const [pairOrdinal, candidate] of sidePairs.entries()) {
+      const { planned } = planFor(candidate, pairOrdinal);
+      candidates.push(...planned.candidates.map((route) => ({ ...route, ...candidate })));
+    }
+    candidates.sort((left, right) => compareCost(left.cost, right.cost));
+    if (candidates.length) {
+      const selected = {
+        fromSide: candidates[0].fromSide,
+        toSide: candidates[0].toSide,
+      };
+      readableSideCache.set(edge, selected);
+      return selected;
+    }
+    readableSideCache.set(edge, null);
+    return null;
+  }
+
+  function automaticOneBendSides(edge, from, to) {
+    return workflow.schema_version === 2
+      ? readableAutomaticSides(edge, from, to)
+      : legacyAutomaticOneBendSides(edge, from, to);
+  }
+  return { automaticOneBendSides };
+}
+
+function sameLaneAutoVia(start, end) {
+  if (start[0] === end[0] || start[1] === end[1]) return [];
+  const midX = (start[0] + end[0]) / 2;
+  return [[midX, start[1]], [midX, end[1]]];
+}
+
+export function createWorkflowRouter(scene, { acceptsFix }) {
+  const {
+    discoverFixes, layoutFeedback, workflow, sourceIndexes, layout, autoHeight, nodes,
+    edgeIndexByEdge, gapYBetween,
+  } = scene;
+
+  const obstacleGrid = createSpatialGrid(OBSTACLE_CELL);
+  let rightmostNodeEdge = 0;
+  for (const node of nodes.values()) {
+    obstacleGrid.insert(rectToBounds(node), { kind: 'node', node, bounds: rectToBounds(node) });
+    rightmostNodeEdge = Math.max(rightmostNodeEdge, node.x + node.width);
+  }
+  let rightmostRoutedEdge = Number.NEGATIVE_INFINITY;
+
+  // Routed endpoints per node, so the port search reads only the routes that touch
+  // the node instead of walking every routed path.
+  const nodeRoutes = new Map();
+
+  const pathCache = new Map();
+  const readableSideCache = new Map();
+
+  const candidates = createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache });
+  const {
+    routeClearsUnrelatedNodes, firstRouteNodeCollision, candidateLabelRect, sceneLabelObstacles,
+    readableCandidateIsFeasible, readablePresetRejection, isReadableAutomaticRoute,
+    independentAutomaticRoute, readableCandidateCost, readableAutomaticCandidateSet,
+    workflowEdgeLabelPoint,
+  } = candidates;
+
+  // Bind route lookups before port allocation can evaluate any candidate.
+  const pinChecks = createWorkflowPinChecks(scene, {
+    clearStraightAutomaticPlan, pathCache, edgeSides, pathFor, labelRectFor,
+    firstRouteNodeCollision, candidateLabelRect, independentAutomaticRoute,
+  }, acceptsFix);
+  const {
+    validateReadablePinnedGeometry, verifiedEdgeFix, verifiedPinRemovalAlternatives,
+    conflictPinsFromRemovalSets, throwExplicitPinConflict, classifyFailedAutomaticCandidatePins,
+  } = pinChecks;
+
+  const { automaticOneBendSides } = createAutomaticSideSelection({
+    workflow,
+    readableSideCache,
+    readableAutomaticCandidateSet,
+    compareCost,
+    oneBendCrossLaneVia,
+  });
+
+  function clearStraightAutomaticPlan(edge) {
+    if (!independentAutomaticRoute(edge) || edge.from === edge.to) return null;
+    // A return must not reserve the shared facing corridor before its main
+    // relationship. It can still use a clear straight route in ordinary routing.
+    if (edge.role !== 'main' && workflow.edges.some(other => (
+      other.role === 'main' && other.from === edge.to && other.to === edge.from
+      && !pathCache.has(other)
+    ))) return null;
+    // Relative label pins are not absolute, but they still participate in
+    // placed-label conflict evidence. Reserving a straight path for them first
+    // can change which edge owns the corridor and scramble supportedFixes.
+    if (edge.labelDx !== undefined || edge.labelDy !== undefined || edge.labelSegment !== undefined) {
+      return null;
+    }
+    const from = nodes.get(edge.from);
+    const to = nodes.get(edge.to);
+    const start = anchor(from, defaultFromSide(from, to));
+    const end = anchor(to, defaultToSide(from, to));
+    const aligned = Math.abs(start[0] - end[0]) < 0.0001 || Math.abs(start[1] - end[1]) < 0.0001;
+    if (!aligned || !routeClearsUnrelatedNodes(edge, [start, end])) return null;
+    // Facing centres are only a cheap filter. Port selection, labels and route
+    // costs can still select a bent route; reserving that route first would let
+    // a long branch displace a shorter one. Preview the ordinary planner and
+    // reserve only its selected straight route, without registering obstacles.
+    const hadSides = readableSideCache.has(edge);
+    const previousSides = readableSideCache.get(edge);
+    try {
+      const plan = withDiagnosticRecordingSuppressed(() => readableAutomaticRoute(
+        edge, from, to, edgeSides(edge), automaticPorts.get(edge),
+      ));
+      return plan.points.length === 2 ? plan : null;
+    } catch (error) {
+      // A preview does not own layout feedback or failure diagnostics. Let the
+      // ordinary routing order establish them with its complete preceding scene.
+      if (error instanceof WorkflowLayoutFeedback || Array.isArray(error?.archifyDiagnostics)) return null;
+      throw error;
+    } finally {
+      if (hadSides) readableSideCache.set(edge, previousSides);
+      else readableSideCache.delete(edge);
+    }
+  }
+
+  function oneBendCrossLaneVia(edge, start, end, fromSide, toSide) {
+    const fromVertical = fromSide === 'top' || fromSide === 'bottom';
+    const toVertical = toSide === 'top' || toSide === 'bottom';
+    if (fromVertical === toVertical) return null;
+
+    const corner = fromVertical ? [start[0], end[1]] : [end[0], start[1]];
+    const points = normalizeRoutePoints([start, corner, end]);
+    if (points.length !== 3 || !routeHonorsEndpointSides(points, fromSide, toSide)) return null;
+
+    const segmentsAreReadable = points.slice(0, -1).every((point, index) => (
+      Math.hypot(
+        points[index + 1][0] - point[0],
+        points[index + 1][1] - point[1],
+      ) >= 8
+    ));
+    if (!segmentsAreReadable || !routeClearsUnrelatedNodes(edge, points)) return null;
+    return points.slice(1, -1);
+  }
+
+  function readableAutomaticVia(edge, from, to, start, end, fromSide, toSide) {
+    const { rawCandidates, candidates, outsideRight } = readableAutomaticCandidateSet(
+      edge,
+      from,
+      to,
+      start,
+      end,
+      fromSide,
+      toSide,
+    );
+
+    if (candidates.length) return candidates[0].points.slice(1, -1);
+    const outsideRightCandidate = rawCandidates.find(({ family }) => family === 'outside-right');
+    if (outsideRightCandidate) {
+      const currentPoints = normalizeRoutePoints([start, ...outsideRightCandidate.via, end]);
+      const labelRect = candidateLabelRect(edge, currentPoints);
+      let outsideRightMinX = outsideRight;
+      if (labelRect) {
+        // Only obstacles whose box can reach the label rect can push the corridor.
+        const labelQuery = {
+          minX: labelRect.x - 4, minY: labelRect.y - 4,
+          maxX: labelRect.x + labelRect.width + 4, maxY: labelRect.y + labelRect.height + 4,
+        };
+        for (const item of obstacleGrid.query(labelQuery)) {
+          if (item.kind === 'node') {
+            if (!rectsOverlap(labelRect, item.node, -2)) continue;
+            const rightwardLabelDeficit = item.node.x + item.node.width - 2 - labelRect.x;
+            if (rightwardLabelDeficit > 0) {
+              outsideRightMinX = Math.max(outsideRightMinX, outsideRight + rightwardLabelDeficit * 2);
+            }
+          } else if (item.kind === 'label') {
+            if (!rectsOverlap(labelRect, item.rect, -2)) continue;
+            const rightwardLabelDeficit = item.rect.x + item.rect.width - 2 - labelRect.x;
+            if (rightwardLabelDeficit > 0) {
+              outsideRightMinX = Math.max(outsideRightMinX, outsideRight + rightwardLabelDeficit * 2);
+            }
+          } else if (item.kind === 'route') {
+            const otherPoints = item.routed.points;
+            for (let index = 0; index < otherPoints.length - 1; index += 1) {
+              const clearance = segmentRectClearance({
+                start: otherPoints[index],
+                end: otherPoints[index + 1],
+              }, labelRect);
+              if (clearance == null || clearance + 0.0001 >= 4) continue;
+              const rightwardLabelDeficit = Math.max(otherPoints[index][0], otherPoints[index + 1][0])
+                + 4 - labelRect.x;
+              if (rightwardLabelDeficit > 0) {
+                outsideRightMinX = Math.max(outsideRightMinX, outsideRight + rightwardLabelDeficit * 2);
+              }
+            }
+          }
+        }
+      }
+      outsideRightMinX = Math.ceil(outsideRightMinX * ROUTE_COORDINATE_SCALE) / ROUTE_COORDINATE_SCALE;
+      const rightmostPlacedX = Math.max(outsideRight, rightmostNodeEdge, rightmostRoutedEdge);
+      let probeGrowth = Math.max(
+        32,
+        labelRect?.width ?? 0,
+        rightmostPlacedX + 16 - outsideRightMinX,
+      );
+      let lastInfeasibleX = outsideRight;
+      for (let probe = 0; probe < 7; probe += 1) {
+        if (outsideRightMinX > outsideRight + 0.0001) {
+          const expandedPoints = normalizeRoutePoints([
+            start,
+            ...corridorViaX(start, end, fromSide, toSide, outsideRightMinX),
+            end,
+          ]);
+          if (readableCandidateIsFeasible(edge, expandedPoints, from, to, fromSide, toSide)) {
+            let feasibleX = outsideRightMinX;
+            let feasiblePoints = expandedPoints;
+            let infeasibleX = lastInfeasibleX;
+            for (let refinement = 0;
+              refinement < 53 && feasibleX - infeasibleX > 0.001;
+              refinement += 1) {
+              const midpointX = Math.ceil(((infeasibleX + feasibleX) / 2) * ROUTE_COORDINATE_SCALE) / ROUTE_COORDINATE_SCALE;
+              if (midpointX >= feasibleX - 0.0001) break;
+              const midpointPoints = normalizeRoutePoints([
+                start,
+                ...corridorViaX(start, end, fromSide, toSide, midpointX),
+                end,
+              ]);
+              if (readableCandidateIsFeasible(
+                edge,
+                midpointPoints,
+                from,
+                to,
+                fromSide,
+                toSide,
+              )) {
+                feasibleX = midpointX;
+                feasiblePoints = midpointPoints;
+              } else {
+                infeasibleX = midpointX;
+              }
+            }
+            return feasiblePoints.slice(1, -1);
+          }
+          lastInfeasibleX = outsideRightMinX;
+        }
+        outsideRightMinX = Math.ceil((outsideRightMinX + probeGrowth) * ROUTE_COORDINATE_SCALE) / ROUTE_COORDINATE_SCALE;
+        probeGrowth *= 2;
+      }
+    }
+    const hasRelevantAbsolutePin = Array.isArray(edge.labelAt)
+      || [...pathCache.keys()].some((otherEdge) => (
+        Array.isArray(otherEdge.labelAt) || hasAbsoluteRoutePins(otherEdge)
+      ));
+    if (hasRelevantAbsolutePin) classifyFailedAutomaticCandidatePins(edge, rawCandidates);
+    const horizontallyFacing = (
+      fromSide === 'right' && toSide === 'left' && end[0] > start[0]
+    ) || (
+      fromSide === 'left' && toSide === 'right' && start[0] > end[0]
+    );
+    if (horizontallyFacing && from.col !== to.col) {
+      const fromCol = Math.min(from.col, to.col);
+      const toCol = Math.max(from.col, to.col);
+      const requiredRankGap = from.width / 2 + 32 + to.width / 2;
+      const actualRankGap = layout.colXs[toCol] - layout.colXs[fromCol];
+      if (actualRankGap + 0.0001 < requiredRankGap) {
+        throw new WorkflowLayoutFeedback({
+          kind: 'rank-gap-minimum',
+          fromCol,
+          toCol,
+          minimum: Math.ceil(requiredRankGap * ROUTE_COORDINATE_SCALE) / ROUTE_COORDINATE_SCALE,
+          edge: edge.id ?? null,
+          from: edge.from,
+          to: edge.to,
+          attemptedCandidateFamilies: rawCandidates.map(({ family }) => family),
+          candidateCount: rawCandidates.length,
+        });
+      }
+    }
+    if (from.lane !== to.lane && layout.laneGap < 32) {
+      throw new WorkflowLayoutFeedback({
+        kind: 'lane-gap-minimum',
+        minimum: 32,
+        edge: edge.id ?? null,
+        from: edge.from,
+        to: edge.to,
+        attemptedCandidateFamilies: rawCandidates.map(({ family }) => family),
+        candidateCount: rawCandidates.length,
+      });
+    }
+    const message = `Workflow edge "${workflowEdgeName(edge)}" has no feasible readable-v2 automatic route.`;
+    throwDiagnosticError(message, [{
+      code: 'workflow/solver-budget-exhausted',
+      severity: 'error',
+      message,
+      subject: {
+        diagramType: 'workflow',
+        edge: edge.id ?? null,
+        from: edge.from,
+        to: edge.to,
+      },
+      evidence: {
+        attemptedCandidateFamilies: rawCandidates.map(({ family }) => family),
+        candidateCount: rawCandidates.length,
+      },
+      supportedFixes: [],
+    }]);
+  }
+
+  function readablePresetVia(edge, from, to, start, end, fromSide, toSide) {
+    const preset = edge.route;
+    let via;
+    switch (preset) {
+      case 'straight':
+        via = [];
+        break;
+      case 'drop': {
+        const y = gapYBetween(from.lane, to.lane, edge.bias ?? 0.5);
+        via = [[start[0], y], [end[0], y]];
+        break;
+      }
+      case 'outside-right': {
+        const x = layout.laneX + layout.laneW + 12;
+        via = [[x, start[1]], [x, end[1]]];
+        break;
+      }
+      case 'return-left': {
+        const x = Math.min(from.x, to.x) - 28;
+        via = [[x, start[1]], [x, end[1]]];
+        break;
+      }
+      case 'bottom-channel': {
+        const y = Math.max(from.y + from.height, to.y + to.height) + 32;
+        via = [[start[0], y], [end[0], y]];
+        break;
+      }
+      case 'up-channel': {
+        const y = Math.min(from.y, to.y) - 28;
+        via = [[start[0], y], [end[0], y]];
+        break;
+      }
+      default:
+        return readableAutomaticVia(edge, from, to, start, end, fromSide, toSide);
+    }
+    const points = joinRoutePoints(start, via, end);
+    if (readableCandidateIsFeasible(edge, points, from, to, fromSide, toSide)
+      && routeMatchesPresetFamily(preset, points, from, to)) {
+      return points.slice(1, -1);
+    }
+    const rejection = readablePresetRejection(edge, points, from, to, fromSide, toSide);
+    const obstacle = rejection.obstacleNode
+      ? `: ${rejection.segmentIndex === undefined ? 'its label' : `segment ${rejection.segmentIndex}`} intersects node "${rejection.obstacleNode}"`
+      : '';
+    const message = `Workflow edge "${workflowEdgeName(edge)}" cannot satisfy route preset "${preset}": candidate violates ${rejection.invariant}${obstacle}.`;
+    const edgeIndex = workflow.edges.indexOf(edge);
+    const authoredEdgeIndex = sourceIndexes.edges.get(edge);
+    const edgeName = workflowEdgeName(edge);
+    const supportedFixes = [];
+    if (discoverFixes && rejection.invariant === 'edge-label node clearance' && edge.label
+      && ['labelAt', 'labelDx', 'labelDy', 'labelSegment'].every((field) => edge[field] === undefined)) {
+      for (let segment = 0; segment < Math.min(points.length - 1, 3); segment += 1) {
+        const fix = verifiedEdgeFix(
+          edge,
+          `set labelSegment on edge "${edgeName}" to ${segment}`,
+          (candidate) => { candidate.labelSegment = segment; },
+        );
+        if (fix) {
+          supportedFixes.push(fix);
+          break;
+        }
+      }
+    }
+    for (const candidatePreset of ['straight', 'drop', 'outside-right', 'return-left', 'bottom-channel', 'up-channel']) {
+      if (candidatePreset === preset) continue;
+      if (acceptsFix((document) => {
+        document.edges[edgeIndex].route = candidatePreset;
+      })) {
+        supportedFixes.push(`set edge "${edgeName}" route to verified preset "${candidatePreset}"`);
+      }
+    }
+    if (acceptsFix((document) => {
+      delete document.edges[edgeIndex].route;
+    })) {
+      supportedFixes.push(`remove route from edge "${edgeName}" so readable-v2 can use its verified automatic candidate`);
+    }
+    throwDiagnosticError(message, [{
+      code: 'workflow/route-preset-conflict',
+      severity: 'error',
+      message,
+      subject: {
+        diagramType: 'workflow',
+        edge: edge.id ?? null,
+        from: edge.from,
+        to: edge.to,
+        route: preset,
+        path: `/edges/${authoredEdgeIndex}/route`,
+      },
+      evidence: {
+        ...rejection,
+        attemptedCandidateFamily: preset,
+        points,
+        fromSide,
+        toSide,
+        requiredEndpointStubPx: HARD_ROUTE_RHYTHM.endpoint,
+        requiredInteriorSegmentPx: HARD_ROUTE_RHYTHM.interior,
+        requiredDirectClearancePx: HARD_ROUTE_RHYTHM.direct,
+      },
+      supportedFixes,
+    }]);
+  }
+
+  function routeVia(
+    edge,
+    from,
+    to,
+    start,
+    end,
+    fromSide,
+    toSide,
+    { validateReadablePreset = true } = {},
+  ) {
+    if (edge.via) return edge.via;
+    const hasCoordinatePins = edge.channelX !== undefined || edge.channelY !== undefined;
+    if (workflow.schema_version === 2
+      && edge.route
+      && edge.route !== 'auto'
+      && !hasCoordinatePins
+      && validateReadablePreset) {
+      return readablePresetVia(edge, from, to, start, end, fromSide, toSide);
+    }
+    switch (edge.route || 'auto') {
+      case 'straight':
+        return [];
+      case 'drop': {
+        const y = edge.channelY ?? gapYBetween(from.lane, to.lane, edge.bias ?? 0.5);
+        return [[start[0], y], [end[0], y]];
+      }
+      case 'outside-right': {
+        const x = edge.channelX ?? layout.laneX + layout.laneW + 12;
+        return [[x, start[1]], [x, end[1]]];
+      }
+      case 'return-left': {
+        const x = edge.channelX ?? Math.min(from.x, to.x) - 28;
+        return [[x, start[1]], [x, end[1]]];
+      }
+      case 'bottom-channel': {
+        const y = edge.channelY ?? Math.max(from.y + from.height, to.y + to.height) + 32;
+        return [[start[0], y], [end[0], y]];
+      }
+      case 'up-channel': {
+        const y = edge.channelY ?? Math.min(from.y, to.y) - 28;
+        return [[start[0], y], [end[0], y]];
+      }
+      case 'auto':
+      default: {
+        if (workflow.schema_version === 2) {
+          if (edge.channelX !== undefined && edge.channelY !== undefined) {
+            return [[edge.channelX, start[1]], [edge.channelX, edge.channelY], [end[0], edge.channelY]];
+          }
+          if (edge.channelX !== undefined) return [[edge.channelX, start[1]], [edge.channelX, end[1]]];
+          if (edge.channelY !== undefined) return [[start[0], edge.channelY], [end[0], edge.channelY]];
+          return readableAutomaticVia(edge, from, to, start, end, fromSide, toSide);
+        }
+        if (from.lane === to.lane) return sameLaneAutoVia(start, end);
+        const oneBendVia = oneBendCrossLaneVia(edge, start, end, fromSide, toSide);
+        if (oneBendVia) return oneBendVia;
+        const y = gapYBetween(from.lane, to.lane, edge.bias ?? 0.5);
+        return [[start[0], y], [end[0], y]];
+      }
+    }
+  }
+
+  function edgeSides(edge) {
+    const from = nodes.get(edge.from);
+    const to = nodes.get(edge.to);
+    const resolved = workflow.schema_version === 2 ? readableSideCache.get(edge) : null;
+    if (resolved) return resolved;
+    const oneBendSides = automaticOneBendSides(edge, from, to);
+    if (oneBendSides) return oneBendSides;
+    if (workflow.schema_version === 2
+      && layout.channelLabelEdgeKeys?.has(stableValueKey(edge))
+      && !edge.fromSide
+      && !edge.toSide) {
+      return { fromSide: 'top', toSide: 'top' };
+    }
+    return {
+      fromSide: chosenSide(edge.fromSide, defaultFromSide(from, to)),
+      toSide: chosenSide(edge.toSide, defaultToSide(from, to)),
+    };
+  }
+
+  // Drop is a relative family, not an absolute endpoint coordinate. Include it
+  // in port allocation without changing the authored edge or shared v1 policy.
+  const portOriginals = new Map();
+  const portRelations = workflow.edges.map(edge => {
+    if (!layoutFeedback.reverseSourcePorts || workflow.schema_version !== 2
+      || edge.route !== 'drop' || hasAbsoluteRoutePins(edge) || edge.labelAt) return edge;
+    const relative = { ...edge, route: 'auto' };
+    portOriginals.set(relative, edge);
+    return relative;
+  });
+  function allocatedPortSides(edge) {
+    if (workflow.schema_version === 2 && edge.route === 'drop' && !hasAbsoluteRoutePins(edge)) {
+      const down = nodes.get(edge.to).cy >= nodes.get(edge.from).cy;
+      return { fromSide: chosenSide(edge.fromSide, down ? 'bottom' : 'top'),
+        toSide: chosenSide(edge.toSide, down ? 'top' : 'bottom') };
+    }
+    return edgeSides(edge);
+  }
+  const automaticPorts = new Map([...automaticPortSpread(portRelations, nodes, {
+    spacingFor: (left, right) => portOriginals.has(left) || portOriginals.has(right)
+      ? Math.max(HARD_ROUTE_RHYTHM.interior,
+        (workflowLabelWidth(left.label, left) + workflowLabelWidth(right.label, right)) / 2 + 8) : 14,
+    sideFor: (edge, endpoint) => allocatedPortSides(portOriginals.get(edge) || edge)[endpoint === 'source' ? 'fromSide' : 'toSide'],
+  })].map(([edge, ports]) => [portOriginals.get(edge) || edge, ports]));
+
+  if (layoutFeedback.reverseSourcePorts) {
+    for (const [edge, ports] of automaticPorts) {
+      if (edge.from !== layoutFeedback.reverseSourcePorts || !ports.from) continue;
+      const node = nodes.get(edge.from);
+      const side = allocatedPortSides(edge).fromSide;
+      const axis = side === 'left' || side === 'right' ? 1 : 0;
+      ports.from = [...ports.from];
+      ports.from[axis] = 2 * (axis === 0 ? node.cx : node.cy) - ports.from[axis];
+    }
+  }
+
+  function automaticPortClearance(edge, node, side) {
+    const verticalSide = side === 'left' || side === 'right';
+    const axis = verticalSide ? 1 : 0;
+    const center = anchor(node, side);
+    const occupied = [];
+    for (const [other, routed] of nodeRoutes.get(node.id) ?? []) {
+      for (const endpoint of ['from', 'to']) {
+        if (other[endpoint] !== node.id) continue;
+        const point = endpoint === 'from' ? routed.points[0] : routed.points.at(-1);
+        const ownWidth = workflowEdgeStrokeWidth(edge);
+        const otherWidth = workflowEdgeStrokeWidth(other);
+        if (Math.abs(point[1 - axis] - center[1 - axis]) < 0.0001) {
+          occupied.push({ coordinate: point[axis], clearance: Math.max(16, 3.5 * (ownWidth + otherWidth)) });
+        }
+      }
+    }
+    return point => occupied.every(({ coordinate, clearance }) => Math.abs(coordinate - point[axis]) >= clearance - 0.0001);
+  }
+
+  function automaticPortCandidates(edge, node, side, preferred, counterpart) {
+    if ((!independentAutomaticRoute(edge) && !layoutFeedback.reverseSourcePorts)
+      || !isReadableAutomaticRoute(edge) || edge.labelAt) return [preferred];
+    const clear = automaticPortClearance(edge, node, side);
+    if (clear(preferred)) return [preferred];
+    const verticalSide = side === 'left' || side === 'right';
+    const axis = verticalSide ? 1 : 0;
+    const center = anchor(node, side);
+    const candidates = [];
+    const extent = verticalSide ? node.height : node.width;
+    const direction = (verticalSide ? counterpart.cy : counterpart.cx) >= center[axis] ? 1 : -1;
+    for (let offset = 0; offset <= extent / 2 - 16; offset += 12) {
+      for (const sign of [direction, -direction]) {
+        const point = [...center];
+        point[axis] += sign * offset;
+        if (clear(point) && !candidates.some((candidate) => candidate[axis] === point[axis])) candidates.push(point);
+      }
+      if (candidates.length >= 2) return candidates.slice(0, 2);
+    }
+    return candidates.length ? candidates : [preferred];
+  }
+
+  function automaticEndpointRepairs(edge, selected, from, to, naturalFromSide, naturalToSide, narrowSlots = false) {
+    if (!independentAutomaticRoute(edge)
+      || ['labelDx', 'labelDy', 'labelSegment', 'bias'].some(field => edge[field] !== undefined)
+      || selected.cost.properCrossingCount !== 0
+      || (!selected.cost.sharedCorridorPx && !selected.cost.unrelatedBendContactCount)
+      || selected.points.length < 3) return [];
+    const corridorHits = (points) => [...pathCache].flatMap(([relation, routed]) => (
+      collectAmbiguousCorridors({
+        routedRelations: [{ relation: edge, points }, { relation, points: routed.points }],
+        includeSharedEndpoints: () => true,
+        allowShortWorkflowTrunks: true,
+      })
+    ));
+    const originalHits = corridorHits(selected.points);
+    const originalNeighbours = new Set(originalHits.map(hit => hit.right.relation));
+    const contacts = selected.cost.unrelatedBendContactCount ? [...pathCache].flatMap(([other, routed]) => (
+      [edge.from, edge.to].some(id => id === other.from || id === other.to)
+        ? [] : polylineBendContacts(selected.points, routed.points)
+    )) : [];
+    const arrowRelation = relation => ({ ...relation, width: workflowEdgeStrokeWidth(relation) });
+    const ownArrow = arrowRelation(edge);
+    const incoming = [...(nodeRoutes.get(edge.to) ?? [])].map(([relation, routed]) => ({
+      relation: arrowRelation(relation), points: routed.points,
+    }));
+    const repairs = [];
+    for (const endpoint of ['from', 'to']) {
+      const first = endpoint === 'from';
+      const endpointIndex = first ? 0 : selected.points.length - 1;
+      const segmentIndex = first ? 0 : selected.points.length - 2;
+      const corner = selected.points[first ? 1 : selected.points.length - 2];
+      const touchingCorner = contacts.some(point => Math.hypot(point[0] - corner[0], point[1] - corner[1]) <= 0.0001);
+      if (!touchingCorner && !originalHits.some(hit => hit.leftSegment === segmentIndex)) continue;
+      const node = first ? from : to;
+      const side = first ? selected.fromSide : selected.toSide;
+      const axis = side === 'left' || side === 'right' ? 1 : 0;
+      const minimum = (axis ? node.y : node.x) + 16;
+      const maximum = (axis ? node.y + node.height : node.x + node.width) - 16;
+      // Keep the side, its perpendicular stub, and the existing corner gutter.
+      // Small slides can separate source strokes or a source from an arrow even
+      // when the normal 12px port-spread step cannot fit on a 52px node side.
+      const offsets = [-8, 8, -10, 10];
+      if (narrowSlots) {
+        const ownFootprint = (first ? 0.5 : 3.5) * workflowEdgeStrokeWidth(edge);
+        let slots = [[minimum, maximum]];
+        for (const [relation, routed] of nodeRoutes.get(node.id) ?? []) {
+          for (const otherEndpoint of ['from', 'to']) {
+            if (relation[otherEndpoint] !== node.id) continue;
+            const point = otherEndpoint === 'from' ? routed.points[0] : routed.points.at(-1);
+            if (Math.abs(point[1 - axis] - selected.points[endpointIndex][1 - axis]) > 0.0001) continue;
+            const radius = ownFootprint + (otherEndpoint === 'from' ? 0.5 : 3.5) * workflowEdgeStrokeWidth(relation);
+            const low = point[axis] - radius, high = point[axis] + radius;
+            slots = slots.flatMap(([start, end]) => high <= start || low >= end
+              ? [[start, end]]
+              : [[start, Math.min(end, low)], [Math.max(start, high), end]].filter(([a, b]) => b > a));
+          }
+        }
+        offsets.push(...slots.map(([start, end]) => (start + end) / 2 - selected.points[endpointIndex][axis])
+          .sort((a, b) => Math.abs(a) - Math.abs(b) || a - b).slice(0, 4));
+      }
+      for (const offset of offsets) {
+        const points = selected.points.map(point => [...point]);
+        points[endpointIndex][axis] += offset;
+        points[first ? 1 : points.length - 2][axis] += offset;
+        if (points[endpointIndex][axis] < minimum || points[endpointIndex][axis] > maximum) continue;
+        const endpointFootprint = (first ? 0.5 : 3.5) * workflowEdgeStrokeWidth(edge);
+        const clearPort = [...(nodeRoutes.get(node.id) ?? [])].every(([relation, routed]) => (
+          ['from', 'to'].every(otherEndpoint => {
+            if (relation[otherEndpoint] !== node.id) return true;
+            const point = otherEndpoint === 'from' ? routed.points[0] : routed.points.at(-1);
+            if (Math.abs(point[1 - axis] - points[endpointIndex][1 - axis]) > 0.0001) return true;
+            const otherFootprint = (otherEndpoint === 'from' ? 0.5 : 3.5) * workflowEdgeStrokeWidth(relation);
+            return Math.abs(point[axis] - points[endpointIndex][axis]) + 0.0001 >= endpointFootprint + otherFootprint;
+          })
+        ));
+        if (!clearPort) continue;
+        if (!readableCandidateIsFeasible(edge, points, from, to, selected.fromSide, selected.toSide)) continue;
+        const cost = readableCandidateCost(edge, points, selected.cost.stableCandidateOrdinal, naturalFromSide, naturalToSide);
+        if (cost.properCrossingCount !== 0
+          || cost.unrelatedBendContactCount > selected.cost.unrelatedBendContactCount
+          || cost.sharedCorridorPx > selected.cost.sharedCorridorPx
+          || (cost.sharedCorridorPx === selected.cost.sharedCorridorPx
+            && cost.unrelatedBendContactCount === selected.cost.unrelatedBendContactCount)) continue;
+        if (corridorHits(points).some(hit => !originalNeighbours.has(hit.right.relation))) continue;
+        if (collectArrowheadCollisions({
+          routedRelations: [{ relation: ownArrow, points }, ...incoming],
+          allowShortWorkflowTrunks: true,
+        }).some(hit => hit.left.relation === ownArrow || hit.right.relation === ownArrow)) continue;
+        repairs.push({ ...selected, points, cost });
+      }
+    }
+    return repairs;
+  }
+
+  // The fixed center/offset tracks can miss the open space beside a column.
+  // Only expand a severe vertical detour: try at most 24 nearby node-side tracks,
+  // preserving the existing feasibility, port and interaction checks.
+  function readableInternalDetourPlans(edge, selected, from, to, naturalFromSide, naturalToSide) {
+    if (!independentAutomaticRoute(edge) || from.col !== to.col) return [];
+    const length = selected.points.slice(1).reduce((sum, point, index) => sum
+      + Math.abs(point[0] - selected.points[index][0]) + Math.abs(point[1] - selected.points[index][1]), 0);
+    const direct = Math.abs(to.cx - from.cx) + Math.abs(to.cy - from.cy);
+    if (length <= direct * 2 || length - direct <= 64) return [];
+    const down = to.cy > from.cy;
+    const fromSide = down ? 'bottom' : 'top';
+    const toSide = down ? 'top' : 'bottom';
+    const starts = automaticPortCandidates(edge, from, fromSide, anchor(from, fromSide), to);
+    const ends = automaticPortCandidates(edge, to, toSide, anchor(to, toSide), from);
+    const midX = (from.cx + to.cx) / 2;
+    const lowY = Math.min(from.cy, to.cy);
+    const highY = Math.max(from.cy, to.cy);
+    const tracks = [...new Set([...nodes.values()]
+      .filter(node => node.y <= highY && node.y + node.height >= lowY)
+      .flatMap(node => [node.x - 8, node.x + node.width + 8]))]
+      .filter(x => x >= layout.laneX + 4 && x <= layout.laneX + layout.laneW - 4)
+      .sort((a, b) => Math.abs(a - midX) - Math.abs(b - midX) || a - b).slice(0, 24);
+    const plans = [];
+    for (const start of starts) for (const end of ends) for (const x of tracks) {
+      const points = joinRoutePoints(start, corridorViaX(start, end, fromSide, toSide, x), end);
+      if (!readableCandidateIsFeasible(edge, points, from, to, fromSide, toSide)) continue;
+      plans.push({
+        points, fromSide, toSide, family: 'internal-detour',
+        cost: readableCandidateCost(edge, points, CANDIDATE_ORDINALS.internalDetourBase + plans.length, naturalFromSide, naturalToSide),
+      });
+    }
+    return plans;
+  }
+
+  // Fixed offset tracks can miss a free corridor around several occupied rows.
+  // Search only after the cheaper automatic plans still collide; pins retain
+  // their existing paths. Four side pairs and explicit grid budgets bound work.
+  function readableFreeSpacePlans(edge, selected, from, to, naturalFromSide, naturalToSide) {
+    if (!independentAutomaticRoute(edge) || from.lane === to.lane
+      || ['labelDx', 'labelDy', 'labelSegment', 'bias'].some(field => edge[field] !== undefined)
+      || (!selected.cost.sharedCorridorPx && !selected.cost.properCrossingCount
+        && !selected.cost.unrelatedBendContactCount)) return [];
+    const obstacles = [];
+    const add = (x, y, width, height, padding) => obstacles.push({
+      x: x - padding, y: y - padding, width: width + padding * 2, height: height + padding * 2,
+    });
+    for (const node of nodes.values()) add(node.x, node.y, node.width, node.height, 8);
+    sceneLabelObstacles();
+    for (const item of obstacleGrid.query({ minX: 0, minY: 0,
+      maxX: layout.laneX + layout.laneW + 64, maxY: autoHeight + 64 })) {
+      if (item.kind === 'label' || item.kind === 'scene') {
+        const rect = item.rect ?? item.obstacle;
+        add(rect.x, rect.y, rect.width, rect.height, 4);
+      } else if (item.kind === 'route' && item.edge !== edge) {
+        for (let index = 1; index < item.routed.points.length; index += 1) {
+          const a = item.routed.points[index - 1], b = item.routed.points[index];
+          add(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), 8);
+        }
+      }
+    }
+    const down = to.cy > from.cy;
+    const pairs = [
+      { fromSide: down ? 'bottom' : 'top', toSide: down ? 'top' : 'bottom' },
+      { fromSide: 'left', toSide: 'left' },
+      { fromSide: 'right', toSide: 'right' },
+      { fromSide: selected.fromSide, toSide: selected.toSide },
+    ];
+    const plans = [];
+    const seen = new Set();
+    for (const [ordinal, { fromSide, toSide }] of pairs.entries()) {
+      const key = `${fromSide}:${toSide}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const start = automaticPortCandidates(edge, from, fromSide, anchor(from, fromSide), to)[0];
+      const end = automaticPortCandidates(edge, to, toSide, anchor(to, toSide), from)[0];
+      const candidate = shortestOrthogonalGridRoute({
+        start, end, points: selected.points, obstacles, fromSide, toSide,
+        clearance: 0, endpointStubPx: 16, bendPenaltyPx: 24,
+        ...FREE_SPACE_SEARCH_BUDGET,
+        // Keep nearby coordinate candidates: coalescing can erase a whole gap.
+        // Workflow's feasibility check still rejects short or reversing segments.
+        minimumSegmentPx: 0,
+        accept(points) {
+          if (!readableCandidateIsFeasible(edge, points, from, to, fromSide, toSide)) return false;
+          const cost = readableCandidateCost(edge, points, CANDIDATE_ORDINALS.freeSpaceBase + ordinal, naturalFromSide, naturalToSide);
+          return !cost.properCrossingCount && !cost.unrelatedBendContactCount
+            && !cost.sharedCorridorPx && !cost.labelRouteClearanceDeficit;
+        },
+      });
+      if (!candidate) continue;
+      plans.push({ points: candidate.points, fromSide, toSide, family: 'free-space',
+        cost: readableCandidateCost(edge, candidate.points, CANDIDATE_ORDINALS.freeSpaceBase + ordinal, naturalFromSide, naturalToSide) });
+    }
+    return plans;
+  }
+
+  function readableAutomaticRoute(edge, from, to, primarySides, primaryPorts) {
+    const authoredFrom = edge.fromSide && edge.fromSide !== 'auto' ? edge.fromSide : null;
+    const authoredTo = edge.toSide && edge.toSide !== 'auto' ? edge.toSide : null;
+    const sideOrder = ['right', 'bottom', 'left', 'top'];
+    const sidePairs = [primarySides];
+    for (const fromSide of authoredFrom ? [authoredFrom] : sideOrder) {
+      for (const toSide of authoredTo ? [authoredTo] : sideOrder) {
+        sidePairs.push({ fromSide, toSide });
+      }
+    }
+
+    const naturalFromSide = authoredFrom || defaultFromSide(from, to);
+    const naturalToSide = authoredTo || defaultToSide(from, to);
+    const seen = new Set();
+    const plans = [];
+    const feedback = [];
+    let firstFailure = null;
+    // Spreading ports for provisional sides can offset an otherwise clear
+    // facing pair. Keep the aligned route in the same feasibility/cost contest.
+    // Error and return roles do not imply a detour when that corridor is clear.
+    const alignedStart = automaticPortCandidates(edge, from, naturalFromSide, anchor(from, naturalFromSide), to)[0];
+    const alignedEnd = automaticPortCandidates(edge, to, naturalToSide, anchor(to, naturalToSide), from)[0];
+    const alignedPoints = [alignedStart, alignedEnd];
+    if (!edge.fromSide && !edge.toSide && !edge.labelAt
+      && readableCandidateIsFeasible(edge, alignedPoints, from, to, naturalFromSide, naturalToSide)) {
+      plans.push({
+        family: 'aligned-facing',
+        points: alignedPoints,
+        fromSide: naturalFromSide,
+        toSide: naturalToSide,
+        cost: readableCandidateCost(edge, alignedPoints, -1, naturalFromSide, naturalToSide),
+      });
+    }
+    for (const candidateSides of sidePairs) {
+      if (authoredFrom && candidateSides.fromSide !== authoredFrom) continue;
+      if (authoredTo && candidateSides.toSide !== authoredTo) continue;
+      const key = `${candidateSides.fromSide}:${candidateSides.toSide}`;
+      if (seen.has(key)) continue;
+      const pairOrdinal = seen.size;
+      seen.add(key);
+      const primary = pairOrdinal === 0;
+      const preferredStart = primaryPorts?.from && primary
+        ? primaryPorts.from
+        : anchor(from, candidateSides.fromSide);
+      const preferredEnd = primaryPorts?.to && primary
+        ? primaryPorts.to
+        : anchor(to, candidateSides.toSide);
+      const starts = automaticPortCandidates(edge, from, candidateSides.fromSide, preferredStart, to);
+      const ends = automaticPortCandidates(edge, to, candidateSides.toSide, preferredEnd, from);
+      const [start] = starts;
+      const [end] = ends;
+      const planned = readableAutomaticCandidateSet(
+        edge,
+        from,
+        to,
+        start,
+        end,
+        candidateSides.fromSide,
+        candidateSides.toSide,
+        {
+          ordinalOffset: pairOrdinal * CANDIDATE_ORDINALS.sidePairStride,
+          naturalFromSide,
+          naturalToSide,
+        },
+      );
+      plans.push(...planned.candidates.map((candidate) => ({
+        ...candidate,
+        ...candidateSides,
+      })));
+      let portOrdinal = 0;
+      for (const alternativeStart of starts) {
+        for (const alternativeEnd of ends) {
+          if (alternativeStart === start && alternativeEnd === end) continue;
+          portOrdinal += 1;
+          const alternative = readableAutomaticCandidateSet(edge, from, to, alternativeStart, alternativeEnd,
+            candidateSides.fromSide, candidateSides.toSide, {
+              ordinalOffset: pairOrdinal * CANDIDATE_ORDINALS.sidePairStride + portOrdinal * CANDIDATE_ORDINALS.portStride,
+              naturalFromSide,
+              naturalToSide,
+            });
+          plans.push(...alternative.candidates.map((candidate) => ({ ...candidate, ...candidateSides })));
+          if (!alternative.candidates.length) {
+            try {
+              const via = withDiagnosticRecordingSuppressed(() => readableAutomaticVia(
+                edge, from, to, alternativeStart, alternativeEnd, candidateSides.fromSide, candidateSides.toSide,
+              ));
+              const points = joinRoutePoints(alternativeStart, via, alternativeEnd);
+              plans.push({
+                points, ...candidateSides,
+                cost: readableCandidateCost(edge, points, pairOrdinal * CANDIDATE_ORDINALS.sidePairStride + portOrdinal * CANDIDATE_ORDINALS.portStride + 6, naturalFromSide, naturalToSide),
+              });
+            } catch (error) {
+              if (error instanceof WorkflowLayoutFeedback) feedback.push({ error, pairOrdinal });
+              else if (!firstFailure) firstFailure = error;
+            }
+          }
+        }
+      }
+      if (planned.candidates.length) continue;
+      try {
+        const expandedVia = withDiagnosticRecordingSuppressed(() => readableAutomaticVia(
+          edge,
+          from,
+          to,
+          start,
+          end,
+          candidateSides.fromSide,
+          candidateSides.toSide,
+        ));
+        const expandedPoints = joinRoutePoints(start, expandedVia, end);
+        const outsideRightOrdinal = planned.rawCandidates.findIndex(({ family }) => (
+          family === 'outside-right'
+        ));
+        const ordinal = pairOrdinal * CANDIDATE_ORDINALS.sidePairStride + Math.max(0, outsideRightOrdinal);
+        plans.push({
+          family: 'outside-right',
+          ordinal,
+          points: expandedPoints,
+          cost: readableCandidateCost(
+            edge,
+            expandedPoints,
+            ordinal,
+            naturalFromSide,
+            naturalToSide,
+          ),
+          ...candidateSides,
+        });
+      } catch (error) {
+        if (error instanceof WorkflowLayoutFeedback) {
+          feedback.push({ error, pairOrdinal });
+        } else if (!firstFailure) {
+          firstFailure = error;
+        }
+      }
+    }
+
+    plans.sort((left, right) => compareCost(left.cost, right.cost));
+    if (plans.length) {
+      // Before paying for a long outside detour, try the existing bounded port
+      // slides on up to four otherwise viable plans with a false bend junction.
+      // Pins never enter this repair; every slide keeps route and label checks.
+      const touchingPlans = plans.filter(plan => plan.cost.unrelatedBendContactCount
+        && !plan.cost.properCrossingCount).slice(0, 4);
+      for (const plan of touchingPlans) {
+        plans.push(...automaticEndpointRepairs(edge, plan, from, to, naturalFromSide, naturalToSide));
+      }
+      plans.sort((left, right) => compareCost(left.cost, right.cost));
+      plans.push(...readableInternalDetourPlans(edge, plans[0], from, to, naturalFromSide, naturalToSide));
+      plans.sort((a, b) => compareCost(a.cost, b.cost));
+      const endpointRepairs = automaticEndpointRepairs(edge, plans[0], from, to, naturalFromSide, naturalToSide);
+      const repairSeeds = plans[0].cost.sharedCorridorPx > 0
+        ? plans.filter((plan, index) => plans.findIndex(other => (
+          other.fromSide === plan.fromSide && other.toSide === plan.toSide
+          && String(other.points[0]) === String(plan.points[0])
+          && String(other.points.at(-1)) === String(plan.points.at(-1))
+        )) === index).slice(0, 8) : [];
+      // A crowded fan-out can exhaust the fixed corridor coordinates even with
+      // distinct ports. Repair only interior segments of this automatic route;
+      // One pass over at most eight seeds and four offsets bounds the search.
+      for (const selected of repairSeeds) {
+        if (selected.cost.sharedCorridorPx === 0) continue;
+        const alternatives = [];
+        for (let segment = 1; segment < selected.points.length - 2; segment += 1) {
+          const a = selected.points[segment], b = selected.points[segment + 1];
+          const axis = a[0] === b[0] ? 0 : 1;
+          for (const offset of [-16, 16, -32, 32]) {
+            const points = selected.points.map(point => [...point]);
+            points[segment][axis] += offset;
+            points[segment + 1][axis] += offset;
+            if (!readableCandidateIsFeasible(edge, points, from, to, selected.fromSide, selected.toSide)) continue;
+            const cost = readableCandidateCost(edge, points, selected.cost.stableCandidateOrdinal, naturalFromSide, naturalToSide);
+            if (compareCost(cost, selected.cost) < 0) alternatives.push({ ...selected, points, cost });
+          }
+        }
+        alternatives.sort((a, b) => compareCost(a.cost, b.cost));
+        if (alternatives.length) plans.push(alternatives[0]);
+      }
+      plans.push(...endpointRepairs);
+      plans.sort((a, b) => compareCost(a.cost, b.cost));
+      // A corner repair can expose a usable port slot that the original route
+      // could not reach. Try at most four measured gaps per endpoint, retaining
+      // stroke/arrow footprints and every route/label feasibility check.
+      if (plans[0].cost.sharedCorridorPx > 0) {
+        plans.push(...automaticEndpointRepairs(edge, plans[0], from, to, naturalFromSide, naturalToSide, true));
+        plans.sort((a, b) => compareCost(a.cost, b.cost));
+      }
+      plans.push(...readableFreeSpacePlans(edge, plans[0], from, to, naturalFromSide, naturalToSide));
+      plans.sort((a, b) => compareCost(a.cost, b.cost));
+      let selected = plans[0];
+      if (independentAutomaticRoute(edge) && selected.points.length > 4
+        && from.lane !== to.lane && from.col === to.col
+        && ['labelDx', 'labelDy', 'labelSegment', 'bias'].every(field => edge[field] === undefined)) {
+        const low = Math.max(from.x, to.x) + 16;
+        const high = Math.min(from.x + from.width, to.x + to.width) - 16;
+        const down = to.cy > from.cy;
+        const fromSide = down ? 'bottom' : 'top';
+        const toSide = down ? 'top' : 'bottom';
+        const [, startY] = anchor(from, fromSide);
+        const [, endY] = anchor(to, toSide);
+        const clearsSourcePort = automaticPortClearance(edge, from, fromSide);
+        const clearsTargetPort = automaticPortClearance(edge, to, toSide);
+        for (const x of new Set([from.cx, to.cx, low, high])) {
+          if (x < low || x > high) continue;
+          const points = [[x, startY], [x, endY]];
+          if (!clearsSourcePort(points[0]) || !clearsTargetPort(points[1])
+            || !readableCandidateIsFeasible(edge, points, from, to, fromSide, toSide)) continue;
+          const cost = readableCandidateCost(edge, points, selected.cost.stableCandidateOrdinal,
+            naturalFromSide, naturalToSide);
+          if (compareCost(cost, selected.cost) < 0) selected = { points, fromSide, toSide, cost };
+        }
+      }
+      return {
+        points: selected.points,
+        fromSide: selected.fromSide,
+        toSide: selected.toSide,
+      };
+    }
+
+    const feedbackPriority = {
+      'rank-gap-minimum': 0,
+      'lane-gap-minimum': 1,
+    };
+    feedback.sort((left, right) => (
+      (feedbackPriority[left.error.request?.kind] ?? 99)
+        - (feedbackPriority[right.error.request?.kind] ?? 99)
+      || left.pairOrdinal - right.pairOrdinal
+    ));
+    if (feedback.length) throw feedback[0].error;
+    const authoredSideFields = [
+      ...(authoredFrom ? ['fromSide'] : []),
+      ...(authoredTo ? ['toSide'] : []),
+    ];
+    if (authoredSideFields.length) {
+      const alternatives = verifiedPinRemovalAlternatives(
+        edge,
+        authoredSideFields,
+        'so readable-v2 can replan the remaining endpoint-side pins',
+      );
+      const sourceAnchor = primaryPorts?.from || anchor(from, primarySides.fromSide);
+      const targetAnchor = primaryPorts?.to || anchor(to, primarySides.toSide);
+      const attemptedEvidence = firstFailure?.archifyDiagnostics?.[0]?.evidence || {};
+      throwExplicitPinConflict(edge, 'readable route feasibility with authored endpoint sides', {
+        conflictingPins: conflictPinsFromRemovalSets(
+          edge,
+          alternatives.removalSets,
+          authoredSideFields,
+        ),
+        actualCoordinates: {
+          sourceAnchor: [...sourceAnchor],
+          targetAnchor: [...targetAnchor],
+        },
+        fromSide: primarySides.fromSide,
+        toSide: primarySides.toSide,
+        ...(attemptedEvidence.attemptedCandidateFamilies
+          ? { attemptedCandidateFamilies: attemptedEvidence.attemptedCandidateFamilies }
+          : {}),
+        ...(attemptedEvidence.candidateCount !== undefined
+          ? { candidateCount: attemptedEvidence.candidateCount }
+          : {}),
+      }, alternatives.supportedFixes);
+    }
+    if (firstFailure) throw firstFailure;
+    throw new Error('readable-v2 automatic route enumeration produced no result');
+  }
+
+  function isReadableControlledRoute(edge) {
+    return workflow.schema_version === 2 && (
+      Array.isArray(edge.via)
+      || edge.channelX !== undefined
+      || edge.channelY !== undefined
+      || (edge.route && edge.route !== 'auto')
+    );
+  }
+
+  function readableControlledRoute(edge, from, to) {
+    const authoredFrom = edge.fromSide && edge.fromSide !== 'auto' ? edge.fromSide : null;
+    const authoredTo = edge.toSide && edge.toSide !== 'auto' ? edge.toSide : null;
+    const naturalFromSide = authoredFrom || defaultFromSide(from, to);
+    const naturalToSide = authoredTo || defaultToSide(from, to);
+    const sideOrder = ['right', 'bottom', 'left', 'top'];
+    const preferredPairs = [{
+      fromSide: naturalFromSide,
+      toSide: naturalToSide,
+    }];
+    for (const fromSide of authoredFrom ? [authoredFrom] : sideOrder) {
+      for (const toSide of authoredTo ? [authoredTo] : sideOrder) {
+        preferredPairs.push({ fromSide, toSide });
+      }
+    }
+
+    const seen = new Set();
+    const sidePairs = preferredPairs.filter(({ fromSide, toSide }) => {
+      if (authoredFrom && fromSide !== authoredFrom) return false;
+      if (authoredTo && toSide !== authoredTo) return false;
+      const key = `${fromSide}:${toSide}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    const hasAbsoluteRoutePins = Array.isArray(edge.via)
+      || edge.channelX !== undefined
+      || edge.channelY !== undefined;
+    // Relative presets constrain the route family and endpoint directions, not
+    // one shared center point. Reuse the already measured spread only on its
+    // matching side; absolute geometry retains its original anchors.
+    const ports = hasAbsoluteRoutePins ? null : automaticPorts.get(edge);
+    const portSides = ports ? allocatedPortSides(edge) : null;
+    const candidates = [];
+    const diagnosticCandidates = [];
+    const materializedCandidates = [];
+    for (const [ordinal, { fromSide, toSide }] of sidePairs.entries()) {
+      const start = ports?.from && fromSide === portSides.fromSide ? ports.from : anchor(from, fromSide);
+      const end = ports?.to && toSide === portSides.toSide ? ports.to : anchor(to, toSide);
+      const via = routeVia(
+        edge,
+        from,
+        to,
+        start,
+        end,
+        fromSide,
+        toSide,
+        { validateReadablePreset: false },
+      );
+      const authoredPoints = [start, ...via, end];
+      const points = hasAbsoluteRoutePins
+        ? authoredPoints
+        : normalizeRoutePoints(authoredPoints);
+      const materialized = { points, fromSide, toSide, ordinal };
+      materializedCandidates.push(materialized);
+      if (points.length >= 2
+        && points.every((point) => (
+          Array.isArray(point) && point.length === 2 && isFinitePoint(...point)
+        ))
+        && routeHonorsEndpointSides(points, fromSide, toSide)) {
+        diagnosticCandidates.push(materialized);
+      }
+      if (!readableCandidateIsFeasible(edge, points, from, to, fromSide, toSide)) continue;
+      if (edge.route && edge.route !== 'auto' && !routeMatchesPresetFamily(
+        edge.route,
+        points,
+        from,
+        to,
+      )) continue;
+      if (presentChannelPins(edge).some((field) => (
+        !routeContainsChannelPin(points, field, edge[field])
+      ))) continue;
+      candidates.push({
+        points,
+        fromSide,
+        toSide,
+        cost: readableCandidateCost(
+          edge,
+          points,
+          ordinal,
+          naturalFromSide,
+          naturalToSide,
+        ),
+      });
+    }
+    candidates.sort((left, right) => compareCost(left.cost, right.cost));
+    if (candidates.length) return candidates[0];
+
+    // Absolute geometry is authoritative even when it is invalid. Preserve the
+    // best endpoint-side inference so validation can diagnose the authored
+    // segment or preset that actually failed instead of silently falling back to
+    // default sides and changing the route's meaning.
+    if (hasAbsoluteRoutePins) {
+      return diagnosticCandidates[0] || materializedCandidates[0] || null;
+    }
+
+    // Preset-only routes retain their dedicated typed conflict (and verified
+    // alternative search) when exhaustive side inference found no valid plan.
+    const fallback = materializedCandidates[0];
+    if (!fallback) return null;
+    const fallbackVia = readablePresetVia(
+      edge,
+      from,
+      to,
+      fallback.points[0],
+      fallback.points.at(-1),
+      fallback.fromSide,
+      fallback.toSide,
+    );
+    return {
+      ...fallback,
+      points: normalizeRoutePoints([
+        fallback.points[0],
+        ...fallbackVia,
+        fallback.points.at(-1),
+      ]),
+    };
+  }
+
+  // Registering a routed path also publishes it (and its label box) to the grid.
+  let obstacleSequence = 0;
+  function registerRouted(edge, routed) {
+    pathCache.set(edge, routed);
+    const sequence = obstacleSequence++;
+    const routeExtent = routeBounds(routed.points);
+    obstacleGrid.insert(routeExtent, { kind: 'route', edge, routed, sequence, bounds: routeExtent });
+    for (const [x] of routed.points) rightmostRoutedEdge = Math.max(rightmostRoutedEdge, x);
+    for (const end of ['from', 'to']) {
+      const nodeId = edge[end];
+      if (nodeId === undefined || nodeId === null) continue;
+      let byEdge = nodeRoutes.get(nodeId);
+      if (!byEdge) { byEdge = new Map(); nodeRoutes.set(nodeId, byEdge); }
+      byEdge.set(edge, routed);
+    }
+    const index = edgeIndexByEdge.get(edge);
+    const label = index === undefined ? null : labelRectFor(edge, index);
+    if (label) {
+      obstacleGrid.insert(rectToBounds(label), { kind: 'label', edge, rect: label, sequence });
+      rightmostRoutedEdge = Math.max(rightmostRoutedEdge, label.x + label.width);
+    }
+    return routed;
+  }
+
+  function pathFor(edge, automaticPlan = null) {
+    if (pathCache.has(edge)) return pathCache.get(edge);
+    const from = nodes.get(edge.from);
+    const to = nodes.get(edge.to);
+    if (isReadableControlledRoute(edge)) {
+      const planned = readableControlledRoute(edge, from, to);
+      if (planned) {
+        readableSideCache.set(edge, {
+          fromSide: planned.fromSide,
+          toSide: planned.toSide,
+        });
+        const routed = { d: polylinePath(planned.points), points: planned.points };
+        return registerRouted(edge, routed);
+      }
+    }
+    const ports = automaticPorts.get(edge);
+    const { fromSide, toSide } = edgeSides(edge);
+    if (isReadableAutomaticRoute(edge)) {
+      const planned = automaticPlan || readableAutomaticRoute(
+        edge,
+        from,
+        to,
+        { fromSide, toSide },
+        ports,
+      );
+      readableSideCache.set(edge, {
+        fromSide: planned.fromSide,
+        toSide: planned.toSide,
+      });
+      const routed = { d: polylinePath(planned.points), points: planned.points };
+      return registerRouted(edge, routed);
+    }
+    const start = ports?.from || anchor(from, fromSide);
+    const end = ports?.to || anchor(to, toSide);
+    const authoredPoints = [start, ...routeVia(edge, from, to, start, end, fromSide, toSide), end];
+    const hasAbsoluteRoutePins = Array.isArray(edge.via)
+      || edge.channelX !== undefined
+      || edge.channelY !== undefined;
+    const points = workflow.schema_version === 2 && !hasAbsoluteRoutePins
+      ? normalizeRoutePoints(authoredPoints)
+      : authoredPoints;
+    const routed = { d: polylinePath(points), points };
+    return registerRouted(edge, routed);
+  }
+
+  // The label rectangle follows from the routed path, which is fixed once it is
+  // cached; keying on that object means a re-routed edge gets a fresh rectangle.
+  const LABEL_RECT_CACHE = new WeakMap();
+
+  function labelRectFor(edge, relationIndex) {
+    if (!edge.label || !nodes.has(edge.from) || !nodes.has(edge.to)) return null;
+    const routed = pathFor(edge);
+    const cached = LABEL_RECT_CACHE.get(routed);
+    if (cached) return cached;
+    const [lx, ly] = workflowEdgeLabelPoint(edge, routed.points);
+    const width = workflowLabelWidth(edge.label, edge);
+    const rect = {
+      relation: edge,
+      relationIndex,
+      label: edge.label,
+      x: lx - width / 2,
+      y: ly - EDGE_LABEL_ASCENT,
+      width,
+      height: EDGE_LABEL_HEIGHT,
+      lx,
+      ly,
+    };
+    LABEL_RECT_CACHE.set(routed, rect);
+    return rect;
+  }
+
+  return {
+    pathFor, labelRectFor, edgeSides, registerRouted, validateReadablePinnedGeometry,
+    independentAutomaticRoute, workflowEdgeLabelPoint, pathCache, readableSideCache,
+    LABEL_RECT_CACHE,
+  };
+}

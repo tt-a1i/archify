@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ChromeVisualBrowser, findChrome } from '../bin/visual-check.mjs';
+import { withoutCardMessage, withoutCardRepairs } from '../renderers/shared/diagnostics.mjs';
 import { resolveOutputPath } from '../renderers/shared/output-path.mjs';
 import { createOwnedTempDirectory } from '../renderers/shared/owned-temp-directory.mjs';
 import { validateSchema } from '../renderers/shared/validator.mjs';
@@ -15,6 +16,7 @@ import {
   fromStoryBriefToChoreography,
   normalizeChoreographySpec,
   readLocalSourceLines,
+  splitStorySourceLines,
   validatePlanAgainstParts,
   validatePortableSourcePath,
 } from './choreography-plan.mjs';
@@ -22,7 +24,7 @@ import { publishStorySvgOutputs, writeStoryOutput } from './output.mjs';
 import { buildStoryStageHtml } from './story-stage-html.mjs';
 import { compileStorySvg, createCompiledStoryTheme } from './story-svg.mjs';
 import { BAKE_PRESETS, BAKE_THEMES, authoredPreset, bakeSvg, extractCanonicalSvg, loadViewerStyles } from './svg-bake.mjs';
-import { buildStory, draftStory, scanStory } from './tool.mjs';
+import { buildStory, draftStory, readStoryView, scanStory } from './tool.mjs';
 
 const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const EXPORT_TYPES = new Set(['architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle', 'erd', 'tree', 'class', 'timeline', 'waterfall']);
@@ -119,23 +121,6 @@ function renderDiagramToHtml({ type, input, out, env = {} }) {
   return fs.readFileSync(out, 'utf8');
 }
 
-function detectDiagramTypeFromSvg(svg, htmlText = '') {
-  const open = svg.slice(0, svg.indexOf('>') + 1);
-  const explicit = /\bdata-diagram-type="([a-z]+)"/.exec(open)?.[1];
-  if (explicit) return explicit;
-  if (/\bdata-class-ui\b/.test(open)) return 'class';
-  if (/\bdata-erd-ui\b/.test(open)) return 'erd';
-  if (/\bdata-tree-ui\b/.test(open)) return 'tree';
-  if (/\bdata-timeline-ui\b/.test(open)) return 'timeline';
-  if (/\bdata-waterfall-ui\b/.test(open)) return 'waterfall';
-  if (/\bdata-lifecycle-layout\b/.test(open)) return 'lifecycle';
-  if (/\bdata-sequence-column-fit\b|\bdata-motion-choreography="sequence"/.test(open)) return 'sequence';
-  if (/\bdata-motion-choreography="stream"/.test(open)) return 'dataflow';
-  if (/render-workflow|data-workflow-/.test(htmlText)) return 'workflow';
-  if (/\bdata-node-ui\b/.test(open)) return 'architecture';
-  return 'workflow';
-}
-
 function makeSourceLoader({ baseDir, repoRoot, viewDiagrams, inputPaths, htmlFacts = null, requireDetailSource = false }) {
   const revisionForView = (viewId) => {
     const repository = viewDiagrams.get(viewId)?.meta?.repository;
@@ -169,7 +154,7 @@ function makeSourceLoader({ baseDir, repoRoot, viewDiagrams, inputPaths, htmlFac
             supportedFixes: ['cite a text source file'],
           });
         }
-        return gitRes.stdout.split(/\r?\n/);
+        return splitStorySourceLines(gitRes.stdout);
       }
       failChoreography('story/source-not-found', 'views', `Could not read ${detail.path} at ${sha.slice(0, 7)}: ${(gitRes.stderr || '').trim() || 'missing file'}.`, {
         subject: { path: detail.path, revision: sha },
@@ -263,8 +248,7 @@ function parseChoreographyArgs(args, action) {
 }
 
 function bakeSingleHtmlBundleView({ singleHtml, presetOverride, rawPreset, themeList, styles, switchable }) {
-  const htmlText = fs.readFileSync(singleHtml.htmlPath, 'utf8');
-  const canonical = extractCanonicalSvg(htmlText);
+  const { canonical } = singleHtml;
   const resolvedPreset = presetOverride || rawPreset || authoredPreset(canonical) || 'classic';
   const byTheme = new Map(themeList.map((theme) => [theme, bakeSvg(canonical, { theme, preset: resolvedPreset, styles, switchable })]));
   return {
@@ -287,7 +271,44 @@ function resolveViewDiagramSource(view, { baseDir, tempDir, inputPaths }) {
   return { diagramObj: readJsonFile(diagramInputPath, { view: view.id }), diagramInputPath };
 }
 
-function loadCanonicalViewSvg(view, { baseDir, tempDir, env, inputPaths, viewDiagrams }) {
+function attributeViewDiagnostics(diagnostics, { input, root, view }) {
+  const pointerFields = ['verifiedRepairAt', 'availableNodeIdsAt', 'firstPath', 'duplicatePath', 'conflictingPath',
+    'existingPath', 'primaryPath', 'path', 'fromPath', 'toPath', 'segmentPath', 'participantPath'];
+  const authoredPointer = native => root + (native && native !== '/' ? native : '');
+  const rebasePointer = value => typeof value === 'string' && value.startsWith('/') ? authoredPointer(value) : value;
+  return withoutCardRepairs(diagnostics, 'the Story SVG').map(entry => {
+    const subject = { ...entry.subject, ...(input ? { input } : {}), view };
+    const evidence = { ...entry.evidence };
+    let { supportedFixes } = entry;
+    if (root) {
+      subject.path = authoredPointer(subject.path);
+      if (evidence.verifiedRepair) {
+        evidence.verifiedRepair = {
+          ...evidence.verifiedRepair,
+          changes: evidence.verifiedRepair.changes.map(change => ({ ...change, path: authoredPointer(change.path) })),
+        };
+      }
+      for (const field of pointerFields) {
+        if (Object.hasOwn(evidence, field)) evidence[field] = rebasePointer(evidence[field]);
+      }
+      for (const field of ['paths', 'conflictingPaths']) {
+        if (Array.isArray(evidence[field])) evidence[field] = evidence[field].map(rebasePointer);
+      }
+      if (Array.isArray(evidence.adjacentEdges)) {
+        evidence.adjacentEdges = evidence.adjacentEdges.map(edge => (
+          edge && typeof edge === 'object' && Object.hasOwn(edge, 'path')
+            ? { ...edge, path: rebasePointer(edge.path) }
+            : edge
+        ));
+      }
+      // Native advice can quote authored text. Scope its pointers without rewriting that text.
+      if (supportedFixes?.length) supportedFixes = supportedFixes.map(fix => `Apply this advice within ${root}. ${fix}`);
+    }
+    return { ...entry, subject, evidence, supportedFixes };
+  });
+}
+
+function loadCanonicalViewSvg(view, { baseDir, tempDir, env, inputPaths, viewDiagrams, specPath, viewIndex }) {
   if (!view.diagram && !/\.json$/i.test(view.input || '')) {
     const htmlPath = path.resolve(baseDir, view.input);
     inputPaths.push(htmlPath);
@@ -297,26 +318,42 @@ function loadCanonicalViewSvg(view, { baseDir, tempDir, env, inputPaths, viewDia
         supportedFixes: ['pass an existing rendered native HTML file'],
       });
     }
-    const facts = scanStory(htmlPath);
+    const { canonical, facts, type } = readStoryView(htmlPath);
+    if (type && type !== view.type) {
+      failChoreography('story/view-type-mismatch', 'views', `View "${view.id}" declares ${view.type} but the rendered HTML has type "${type}".`, {
+        subject: { view: view.id, input: specPath, path: `/views/${viewIndex}/type` },
+        evidence: { html: htmlPath, declaredType: view.type, renderedType: type },
+        supportedFixes: [`Set the view type to "${type}" if this is the intended diagram, or select the intended HTML input.`],
+      });
+    }
     if (facts.repository) viewDiagrams.set(view.id, { meta: { repository: {
       ...facts.repository, base_revision: facts.repository.baseRevision,
     } } });
-    return extractCanonicalSvg(fs.readFileSync(htmlPath, 'utf8'));
+    return canonical;
   }
 
   const { diagramObj, diagramInputPath } = resolveViewDiagramSource(view, { baseDir, tempDir, inputPaths });
-  validateSchema(view.type, diagramObj);
-  viewDiagrams.set(view.id, diagramObj);
-  const htmlText = renderDiagramToHtml({
-    type: view.type,
-    input: diagramInputPath,
-    out: path.join(tempDir, `${view.id}.html`),
-    env,
-  });
-  return extractCanonicalSvg(htmlText);
+  try {
+    validateSchema(view.type, diagramObj);
+    viewDiagrams.set(view.id, diagramObj);
+    const htmlText = renderDiagramToHtml({
+      type: view.type,
+      input: diagramInputPath,
+      out: path.join(tempDir, `${view.id}.html`),
+      env,
+    });
+    return extractCanonicalSvg(htmlText);
+  } catch (error) {
+    if (!error.archifyDiagnostics?.length) throw error;
+    const input = view.diagram ? specPath : diagramInputPath;
+    const root = view.diagram ? `/views/${viewIndex}/diagram` : '';
+    error.message = withoutCardMessage(error.message, error.archifyDiagnostics);
+    error.archifyDiagnostics = attributeViewDiagnostics(error.archifyDiagnostics, { input, root, view: view.id });
+    throw error;
+  }
 }
 
-async function bakeDeclaredChoreographyViews({ rawSpec, baseDir, presetOverride, env, themeList, styles, switchable }) {
+async function bakeDeclaredChoreographyViews({ rawSpec, baseDir, specPath, presetOverride, env, themeList, styles, switchable }) {
   const bakedViews = new Map();
   const viewTypes = new Map();
   const viewDiagrams = new Map();
@@ -324,7 +361,7 @@ async function bakeDeclaredChoreographyViews({ rawSpec, baseDir, presetOverride,
   let resolvedPreset;
   const temp = createOwnedTempDirectory('archify-story-choreo-');
   try {
-    for (const view of rawSpec.views) {
+    for (const [viewIndex, view] of rawSpec.views.entries()) {
       if (viewTypes.has(view.id)) {
         failChoreography('story/duplicate-view-id', 'manifest', `Duplicate view id "${view.id}" in choreography.`, {
           subject: { view: view.id },
@@ -332,7 +369,7 @@ async function bakeDeclaredChoreographyViews({ rawSpec, baseDir, presetOverride,
         });
       }
       viewTypes.set(view.id, view.type);
-      const canonical = loadCanonicalViewSvg(view, { baseDir, tempDir: temp.path, env, inputPaths, viewDiagrams });
+      const canonical = loadCanonicalViewSvg(view, { baseDir, tempDir: temp.path, env, inputPaths, viewDiagrams, specPath, viewIndex });
       const effectivePreset = presetOverride || view.preset || rawSpec.preset || authoredPreset(canonical) || 'classic';
       resolvedPreset ??= effectivePreset;
       const preset = switchable ? resolvedPreset : effectivePreset;
@@ -346,7 +383,7 @@ async function bakeDeclaredChoreographyViews({ rawSpec, baseDir, presetOverride,
 }
 
 async function prepareChoreographyBundle({
-  rawSpec, baseDir, themeList, presetOverride, quality, repoRoot,
+  rawSpec, baseDir, specPath, themeList, presetOverride, quality, repoRoot,
   singleHtml = null, requireDetailSource = false, validateParts = false, switchable = false,
 }) {
   validateSchema('storyChoreography', rawSpec);
@@ -358,7 +395,7 @@ async function prepareChoreographyBundle({
 
   const baked = singleHtml
     ? bakeSingleHtmlBundleView({ singleHtml, presetOverride, rawPreset: rawSpec.preset, themeList, styles, switchable })
-    : await bakeDeclaredChoreographyViews({ rawSpec, baseDir, presetOverride, env, themeList, styles, switchable });
+    : await bakeDeclaredChoreographyViews({ rawSpec, baseDir, specPath, presetOverride, env, themeList, styles, switchable });
 
   const loadSourceLines = makeSourceLoader({
     baseDir, repoRoot, viewDiagrams: baked.viewDiagrams, inputPaths: baked.inputPaths,
@@ -424,10 +461,7 @@ function buildInputSpec(positional, action, repoRoot) {
         supportedFixes: ['supply a valid version-2 story brief JSON object'],
       });
     }
-    const facts = scanStory(htmlPath);
-    const htmlText = fs.readFileSync(htmlPath, 'utf8');
-    const canonical = extractCanonicalSvg(htmlText);
-    const diagramType = detectDiagramTypeFromSvg(canonical, htmlText);
+    const { html: htmlText, canonical, facts, type: diagramType } = readStoryView(htmlPath, { inferLegacyType: true });
     const localeMatch = /<html\b[^>]*\blang="([^"]+)"/i.exec(htmlText);
     const rawSpec = fromStoryBriefToChoreography(brief, facts, {
       viewId: 'main',
@@ -440,7 +474,7 @@ function buildInputSpec(positional, action, repoRoot) {
       baseDir: path.dirname(briefPath),
       rawSpec,
       inputPaths: [htmlPath, briefPath],
-      singleHtml: { htmlPath, briefPath, facts, diagramType, repoRoot },
+      singleHtml: { htmlPath, briefPath, canonical, facts, diagramType, repoRoot },
     };
   }
   throw new Error(
@@ -610,6 +644,7 @@ async function runStoryValidateCommand(spec, opts) {
   const { plan } = await prepareChoreographyBundle({
     rawSpec: spec.rawSpec,
     baseDir: spec.baseDir,
+    specPath: spec.specPath,
     themeList: ['light'],
     presetOverride: opts.preset,
     quality: opts.quality,
@@ -641,6 +676,7 @@ async function runStorySvgCommand(spec, opts) {
   const bundle = await prepareChoreographyBundle({
     rawSpec: spec.rawSpec,
     baseDir: spec.baseDir,
+    specPath: spec.specPath,
     themeList: themes,
     presetOverride: opts.preset,
     quality: opts.quality,
@@ -757,6 +793,7 @@ async function runStoryVideoCommand(spec, opts, defaultTheme) {
   const bundle = await prepareChoreographyBundle({
     rawSpec: spec.rawSpec,
     baseDir: spec.baseDir,
+    specPath: spec.specPath,
     themeList: [defaultTheme],
     switchable: true,
     presetOverride: opts.preset,
@@ -812,6 +849,7 @@ async function runStoryStageCommand(spec, opts, defaultTheme) {
   const bundle = await prepareChoreographyBundle({
     rawSpec: spec.rawSpec,
     baseDir: spec.baseDir,
+    specPath: spec.specPath,
     themeList: [defaultTheme],
     switchable: true,
     presetOverride: opts.preset,

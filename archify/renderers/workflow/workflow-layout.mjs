@@ -1,0 +1,1101 @@
+import { measureBrandTopRailProblem } from '../shared/brand-marks.mjs';
+import {
+  changeEdgeLabelExtraWidth, changeLegendEntries, changeReviewFor, reviewLegendEntries,
+} from '../shared/change-marks.mjs';
+import { asArray } from '../shared/geometry.mjs';
+import { translateMessage as i18nText } from '../shared/i18n.mjs';
+import { legendFootprint, resolveLegend } from '../shared/legend.mjs';
+import { availableNodeTextWidth, minimumNodeTextWidth } from '../shared/text-fit.mjs';
+import { textUnits } from '../shared/utils.mjs';
+import { preservesWorkflowAbsoluteGeometry } from './workflow-migration-geometry.mjs';
+
+const FIXED_V1_LANE_WIDTH_PX = 640;
+const FIXED_V1_LANE_HEIGHT_PX = 104;
+const FIXED_V1_CANVAS_WIDTH_PX = 720;
+export const MAXIMUM_AUTOMATIC_NODE_WIDTH_PX = 200;
+const MINIMUM_READABLE_LANE_WIDTH_PX = 640;
+export const BASE_READABLE_LANE_HEIGHT_PX = 104;
+const baselinePitch = 120;
+const AUTO_HEIGHT_ALLOWANCE_PX = 124;
+const GROUP_NATURAL_SPAN_PX = 100;
+export const LEGACY_COLUMN_CENTERS = Object.freeze([88, 220, 300, 430, 500, 625]);
+
+export const GROUP_FRAME_TOP_INSET = 8;
+export const GROUP_FRAME_BOTTOM_INSET = 4;
+export const GROUP_LABEL_BASELINE_OFFSET = -2;
+export const GROUP_LABEL_MASK_ASCENT = 10;
+export const GROUP_LABEL_MASK_H = 14;
+export const GROUP_LABEL_INSET = 10;
+const GROUP_LABEL_GAP = 4;
+const GROUP_NODE_INSET = 4;
+export const EDGE_LABEL_ASCENT = 10;
+export const EDGE_LABEL_HEIGHT = 14;
+
+// Shared arrow markers end at refX=9 in stroke-width units.
+const ARROWHEAD_BACK_LENGTH = 9;
+
+export const HARD_ROUTE_RHYTHM = Object.freeze({ direct: 28, endpoint: 8, interior: 16 });
+
+export function hardRouteSegmentMinimum(points, index) {
+  if (points.length === 2) return HARD_ROUTE_RHYTHM.direct;
+  return index === 0 || index === points.length - 2
+    ? HARD_ROUTE_RHYTHM.endpoint : HARD_ROUTE_RHYTHM.interior;
+}
+
+export function createLegacyLayout() {
+  return {
+    contract: 'fixed-v1',
+    laneX: 40,
+    laneY: 52,
+    laneW: FIXED_V1_LANE_WIDTH_PX,
+    laneH: FIXED_V1_LANE_HEIGHT_PX,
+    laneGap: 20,
+    laneTitleH: 30,
+    colXs: [...LEGACY_COLUMN_CENTERS],
+    nodeW: 92,
+    nodeH: 52,
+    defaultViewBoxWidth: FIXED_V1_CANVAS_WIDTH_PX,
+  };
+}
+
+export function hasAbsoluteWorkflowPins(workflow) {
+  return asArray(workflow.edges).some((edge) => (
+    Array.isArray(edge.via)
+    || Array.isArray(edge.labelAt)
+    || edge.channelX !== undefined
+    || edge.channelY !== undefined
+  ));
+}
+
+export function hasVerticalStack(workflow) {
+  const offsetsByLaneAndColumn = new Map();
+  for (const node of asArray(workflow.nodes)) {
+    if (!Number.isInteger(node.col)) continue;
+    const key = `${node.lane}\u0000${node.col}`;
+    const offsets = offsetsByLaneAndColumn.get(key) || new Set();
+    offsets.add(Number(node.yOffset) || 0);
+    if (offsets.size > 1) return true;
+    offsetsByLaneAndColumn.set(key, offsets);
+  }
+  return false;
+}
+
+function usesIndependentLaneMeasurement(workflow) {
+  return hasVerticalStack(workflow)
+    && !workflow.meta?.viewBox
+    && !hasAbsoluteWorkflowPins(workflow);
+}
+
+export function workflowEdgeStrokeWidth(edge) {
+  return edge.width || (edge.variant === 'emphasis' ? 1.8 : 1.4);
+}
+
+export function automaticStackGap(edge) {
+  const arrowheadLength = ARROWHEAD_BACK_LENGTH * workflowEdgeStrokeWidth(edge);
+  const visibleStem = HARD_ROUTE_RHYTHM.endpoint + 1; // Leave room for the source box stroke.
+  if (!edge.label) return Math.max(HARD_ROUTE_RHYTHM.direct, Math.ceil(arrowheadLength + visibleStem));
+  // A midpoint label mask covers more of the incoming shaft than the
+  // outgoing shaft. Keep both the incoming stem and the complete arrowhead.
+  const labelDescent = EDGE_LABEL_HEIGHT - EDGE_LABEL_ASCENT;
+  return Math.ceil(2 * Math.max(EDGE_LABEL_ASCENT + visibleStem, labelDescent + arrowheadLength + 2));
+}
+
+// Only an unpinned chain in a single lane and column has an unambiguous
+// vertical order. Leave branches and manual route geometry to the usual layout.
+function singleColumnChain(workflow) {
+  const { lanes, nodes, edges } = workflow;
+  if (lanes.length !== 1 || nodes.length < 2 || edges.length !== nodes.length - 1
+    || preservesWorkflowAbsoluteGeometry(workflow)
+    || nodes.some(node => node.lane !== lanes[0].id || node.col !== nodes[0].col)) return null;
+
+  const byId = new Map(nodes.map(node => [node.id, node]));
+  const next = new Map();
+  const incoming = new Set();
+  for (const edge of edges) {
+    const { from, to, route = 'auto', fromSide = 'auto', toSide = 'auto' } = edge;
+    if (route !== 'auto' || fromSide !== 'auto' || toSide !== 'auto'
+      || ['bias', 'labelDx', 'labelDy', 'labelSegment'].some(field => edge[field] !== undefined)
+      || !byId.has(from) || !byId.has(to) || next.has(from) || incoming.has(to)) return null;
+    next.set(from, edge);
+    incoming.add(to);
+  }
+  const ordered = [];
+  let id = nodes.find(node => !incoming.has(node.id))?.id;
+  for (; id !== undefined && ordered.length < nodes.length; id = next.get(id)?.to) ordered.push(byId.get(id));
+  return ordered.length === nodes.length && id === undefined ? { nodes: ordered, next } : null;
+}
+
+function singleColumnOffsets(chain) {
+  if (!chain) return null;
+  const { nodes, next } = chain;
+  if (nodes.every(node => node.yOffset === undefined)) {
+    let bottom = 0;
+    const centers = nodes.map((node, index) => {
+      const incoming = index > 0 ? next.get(nodes[index - 1].id) : null;
+      const top = bottom + (incoming ? automaticStackGap(incoming) : 0);
+      const height = authoredNodeHeight(node);
+      bottom = top + height;
+      return top + height / 2;
+    });
+    const middle = bottom / 2;
+    return new Map(nodes.map((node, index) => [node.id, centers[index] - middle]));
+  }
+
+  const centers = nodes.map(node => node.yOffset ?? 0);
+  if (centers.some((center, index) => index > 0 && center <= centers[index - 1])) return null;
+  let top = Infinity;
+  let bottom = -Infinity;
+  for (const [index, node] of nodes.entries()) {
+    const halfHeight = authoredNodeHeight(node) / 2;
+    top = Math.min(top, centers[index] - halfHeight);
+    bottom = Math.max(bottom, centers[index] + halfHeight);
+  }
+  const middle = (top + bottom) / 2;
+  return new Map(nodes.map((node, index) => [node.id, centers[index] - middle]));
+}
+
+// A readable-v2 node without an authored width grows to fit its label, up to
+// 200px; longer labels still fail the label check. A sublabel or tag that
+// would not fit even at 6px also grows the node to fit it at its preferred 8px
+// or 7px. Keyed by the node object so the authored document is never rewritten.
+const automaticNodeWidths = new WeakMap();
+export function automaticNodeWidth(node) {
+  const labelWidth = Math.max(92, Math.ceil((textUnits(node.label) * 6.8 - 6) / 4) * 4);
+  const secondaryWidths = [[node.sublabel, 8], [node.tag, 7]]
+    .filter(([text]) => text && minimumNodeTextWidth(text, 6) > availableNodeTextWidth(labelWidth))
+    .map(([text, size]) => Math.ceil((minimumNodeTextWidth(text, size) + labelWidth - availableNodeTextWidth(labelWidth)) / 4) * 4);
+  const fitted = Math.max(labelWidth, ...secondaryWidths);
+  return fitted > 92 ? Math.min(MAXIMUM_AUTOMATIC_NODE_WIDTH_PX, fitted) : null;
+}
+
+function authoredNodeWidth(node) {
+  return Number.isFinite(node?.width) ? node.width : automaticNodeWidths.get(node) ?? 92;
+}
+
+function nodeWidthContributor(node) {
+  return `node ${node.id} width ${authoredNodeWidth(node)}px`;
+}
+
+function authoredNodeHeight(node) {
+  if (Number.isFinite(node?.height)) return node.height;
+  return node?.tag ? 68 : 52;
+}
+
+export function workflowLabelWidth(label, edge = null) {
+  return Math.max(30, textUnits(label) * 4.8 + 10) + changeEdgeLabelExtraWidth(edge);
+}
+
+export function readableGroupBounds(workflow, group, colXs) {
+  if (!Number.isInteger(group.fromCol) || !Number.isInteger(group.toCol)
+    || group.fromCol < 0 || group.fromCol > group.toCol || group.toCol >= colXs.length) {
+    return { x: 0, width: 0, cx: 0 };
+  }
+  const start = colXs[group.fromCol] - 50;
+  const end = colXs[group.toCol] + 50;
+  const naturalWidth = end - start;
+  const minimumWidth = textUnits(group.label) * 5.6 + 2 * GROUP_LABEL_INSET;
+  let width = Math.max(naturalWidth, minimumWidth);
+  let left = group.fromCol === group.toCol && width > naturalWidth
+    ? start
+    : (start + end - width) / 2;
+  let right = left + width;
+  for (const node of asArray(workflow.nodes)) {
+    if (node.lane !== group.lane
+      || !Number.isInteger(node.col)
+      || node.col < group.fromCol
+      || node.col > group.toCol
+      || node.col < 0
+      || node.col >= colXs.length) continue;
+    const halfWidth = authoredNodeWidth(node) / 2;
+    left = Math.min(left, colXs[node.col] - halfWidth - GROUP_NODE_INSET);
+    right = Math.max(right, colXs[node.col] + halfWidth + GROUP_NODE_INSET);
+  }
+  width = right - left;
+  return { x: left, width, cx: left + width / 2 };
+}
+
+function groupCaptionStart(label, nextX) {
+  const x = Math.max(label.start, nextX);
+  return x + label.width <= label.limit + 0.0001 ? x : null;
+}
+
+function packGroupCaptionsInOrder(labels) {
+  const placements = [];
+  let nextX = -Infinity;
+  for (const label of labels) {
+    const x = groupCaptionStart(label, nextX);
+    if (x === null) return null;
+    placements.push([label, x]);
+    nextX = Math.ceil(x + label.width + GROUP_LABEL_GAP);
+  }
+  return placements;
+}
+
+function searchGroupCaptionOrders(labels) {
+  let best = null;
+  let bestDisplacement = Infinity;
+  const placements = [];
+
+  function search(remaining, nextX, displacement) {
+    if (displacement >= bestDisplacement) return;
+    if (!remaining.length) {
+      best = [...placements];
+      bestDisplacement = displacement;
+      return;
+    }
+    const starts = remaining.map(label => groupCaptionStart(label, nextX));
+    if (starts.includes(null)) return;
+    const minimumDisplacement = remaining.reduce((sum, label, index) => sum + (starts[index] - label.start), displacement);
+    if (minimumDisplacement >= bestDisplacement) return;
+    for (const [index, label] of remaining.entries()) {
+      const x = starts[index];
+      placements.push([label, x]);
+      search(remaining.filter(other => other !== label), Math.ceil(x + label.width + GROUP_LABEL_GAP),
+        displacement + (x - label.start));
+      placements.pop();
+    }
+  }
+
+  search(labels, -Infinity, 0);
+  return best;
+}
+
+export function placeGroupCaptions(workflow, colXs) {
+  const labelsByLane = new Map();
+  for (const group of asArray(workflow.groups)) {
+    const span = readableGroupBounds(workflow, group, colXs);
+    if (!span.width) continue;
+    if (!labelsByLane.has(group.lane)) labelsByLane.set(group.lane, []);
+    labelsByLane.get(group.lane).push({
+      group,
+      start: span.x + GROUP_LABEL_INSET,
+      limit: span.x + span.width - GROUP_LABEL_INSET,
+      width: textUnits(group.label) * 5.6,
+    });
+  }
+  const captionXs = new Map();
+  for (const labels of labelsByLane.values()) {
+    if (labels.length < 2 || labels.some(({ group }) => group.change)) continue;
+    const leftEdgeOrder = (a, b) => a.start - b.start || a.limit - b.limit || stableCompare(a.group.id, b.group.id);
+    labels.sort(leftEdgeOrder);
+    let placements = packGroupCaptionsInOrder(labels);
+    if (!placements) {
+      labels.sort((a, b) => (a.limit - a.width) - (b.limit - b.width) || leftEdgeOrder(a, b));
+      placements = labels.length <= 8 ? searchGroupCaptionOrders(labels) : packGroupCaptionsInOrder(labels);
+    }
+    // Keep the original positions if the complete lane cannot fit on one row.
+    for (const [{ group, start }, x] of placements || []) {
+      if (x > start) captionXs.set(group, x);
+    }
+  }
+  return captionXs;
+}
+
+export function verticalIntervalsOverlap(a, b, clearance = 0) {
+  const aCenter = Number(a?.yOffset) || 0;
+  const bCenter = Number(b?.yOffset) || 0;
+  return Math.abs(aCenter - bCenter)
+    < authoredNodeHeight(a) / 2 + authoredNodeHeight(b) / 2 + clearance;
+}
+
+function edgeIsSameColumnInwardGap(edge, nodesById, center) {
+  const from = nodesById.get(edge.from);
+  const to = nodesById.get(edge.to);
+  if (!from || !to || from.lane !== to.lane || from.col !== to.col) return false;
+  const fromY = center(from);
+  const toY = center(to);
+  return (edge.fromSide === 'bottom' && edge.toSide === 'top' && toY > fromY)
+    || (edge.fromSide === 'top' && edge.toSide === 'bottom' && toY < fromY);
+}
+
+export function documentExemptsInwardGap(workflow, layoutFeedback = {}) {
+  if (workflow?.schema_version !== 2
+    || preservesWorkflowAbsoluteGeometry(workflow)
+    || layoutFeedback.keepLaneTitleShift) return false;
+  const nodesById = new Map(asArray(workflow.nodes).map((node) => [node.id, node]));
+  const offsets = singleColumnOffsets(singleColumnChain(workflow));
+  const center = (node) => offsets?.get(node.id) ?? (Number(node.yOffset) || 0);
+  return asArray(workflow.edges).some((edge) => (
+    !(Array.isArray(edge.via) || edge.channelX !== undefined)
+    && edgeIsSameColumnInwardGap(edge, nodesById, center)
+  ));
+}
+
+export function createReadableLayout(workflow, layoutFeedback = {}) {
+  const columnCount = 6;
+  const columnStart = 94;
+  const maxLayoutIterations = 3;
+  const channelDetourBudgetPx = 4 * 28;
+  const constraints = [];
+  const feedbackConstraints = [];
+  const channelLabelEdgeKeys = new Set();
+  const widthContributors = new Set();
+  const heightContributors = new Set();
+  const nodes = asArray(workflow.nodes);
+  const nodesById = new Map(nodes.map((node) => [node.id, node]));
+  const nodeOffsets = singleColumnOffsets(singleColumnChain(workflow));
+  const canPackFirstColumn = Boolean(nodeOffsets) && nodes[0].col === 0
+    && !asArray(workflow.phases).length
+    && asArray(workflow.groups).every(group => group.fromCol === 0 && group.toCol === 0)
+    && !workflow.edges.some(edge => {
+      if (!edge.label) return false;
+      const centerDistance = nodeOffsets.get(edge.to) - nodeOffsets.get(edge.from);
+      const combinedHalfHeights = (authoredNodeHeight(nodesById.get(edge.from))
+        + authoredNodeHeight(nodesById.get(edge.to))) / 2;
+      // Keep the established width when a short authored gap needs space for
+      // a detour and its label outside the stack.
+      return centerDistance - combinedHalfHeights + 0.0001 < HARD_ROUTE_RHYTHM.direct;
+    });
+  const nodeClearance = preservesWorkflowAbsoluteGeometry(workflow) ? 8 : 32;
+
+  for (let col = 0; col < columnCount - 1; col += 1) {
+    constraints.push({ from: col, to: col + 1, minimum: baselinePitch });
+  }
+  for (const [key, minimum] of Object.entries(layoutFeedback.rankGapMinimums || {}).sort()) {
+    const [from, to] = key.split(':').map(Number);
+    constraints.push({
+      from,
+      to,
+      minimum,
+      contributors: layoutFeedback.rankGapContributors?.[key]
+        || [`rank ${from}→${to} route clearance`],
+    });
+  }
+
+  for (let leftIndex = 0; leftIndex < nodes.length; leftIndex += 1) {
+    for (let rightIndex = leftIndex + 1; rightIndex < nodes.length; rightIndex += 1) {
+      const leftNode = nodes[leftIndex];
+      const rightNode = nodes[rightIndex];
+      if (leftNode.lane !== rightNode.lane || leftNode.col === rightNode.col) continue;
+      if (!verticalIntervalsOverlap(leftNode, rightNode, 8)) continue;
+      const fromNode = leftNode.col < rightNode.col ? leftNode : rightNode;
+      const toNode = fromNode === leftNode ? rightNode : leftNode;
+      // Unpinned drafts reserve a route corridor; absolute assertions keep
+      // their existing rank plan, including migration planning projections.
+      constraints.push({
+        from: fromNode.col,
+        to: toNode.col,
+        minimum: authoredNodeWidth(fromNode) / 2 + nodeClearance + authoredNodeWidth(toNode) / 2,
+        contributors: [
+          `rank ${fromNode.col}→${toNode.col} node width clearance`,
+          nodeWidthContributor(fromNode),
+          nodeWidthContributor(toNode),
+        ],
+      });
+    }
+  }
+
+  for (const edge of asArray(workflow.edges)) {
+    const fromNode = nodesById.get(edge.from);
+    const toNode = nodesById.get(edge.to);
+    if (!fromNode || !toNode || fromNode.lane !== toNode.lane || fromNode.col === toNode.col) continue;
+    if (edge.via || edge.channelX !== undefined || edge.channelY !== undefined
+      || !['auto', 'straight'].includes(edge.route || 'auto')) continue;
+    if ((Number(fromNode.yOffset) || 0) !== (Number(toNode.yOffset) || 0)) continue;
+    const earlier = fromNode.col < toNode.col ? fromNode : toNode;
+    const later = earlier === fromNode ? toNode : fromNode;
+    const labeledDirectClearance = edge.label && !edge.labelAt
+      ? Math.max(28, workflowLabelWidth(edge.label, edge) + 8)
+      : 28;
+    const directLabelExpansionCost = Math.max(0, labeledDirectClearance - 28);
+    const canUseAutomaticLabelChannel = edge.label
+      && !edge.labelAt
+      && (edge.route || 'auto') === 'auto'
+      && !edge.fromSide
+      && !edge.toSide
+      && edge.channelX === undefined
+      && edge.channelY === undefined;
+    const preferLabelChannel = canUseAutomaticLabelChannel
+      && directLabelExpansionCost > channelDetourBudgetPx;
+    if (preferLabelChannel) channelLabelEdgeKeys.add(stableValueKey(edge));
+    constraints.push({
+      from: earlier.col,
+      to: later.col,
+      minimum: authoredNodeWidth(earlier) / 2 + 28 + authoredNodeWidth(later) / 2,
+      contributors: [
+        `rank ${earlier.col}→${later.col} direct clearance`,
+        `rank ${earlier.col}→${later.col} node width clearance`,
+        nodeWidthContributor(earlier),
+        nodeWidthContributor(later),
+      ],
+    });
+    if (!preferLabelChannel && labeledDirectClearance > 28) {
+      const labelConstraintMinimum = authoredNodeWidth(earlier) / 2
+        + labeledDirectClearance
+        + authoredNodeWidth(later) / 2;
+      feedbackConstraints.push({
+        from: earlier.col,
+        to: later.col,
+        minimum: labelConstraintMinimum,
+        contributors: [
+          `rank ${earlier.col}→${later.col} direct clearance`,
+          `edge ${workflowEdgeName(edge)} label mask`,
+          nodeWidthContributor(earlier),
+          nodeWidthContributor(later),
+        ],
+      });
+    }
+  }
+
+  for (const phase of asArray(workflow.phases)) {
+    if (!Number.isInteger(phase.fromCol) || !Number.isInteger(phase.toCol)
+      || phase.fromCol < 0 || phase.fromCol > phase.toCol || phase.toCol >= columnCount) continue;
+    const minimumWidth = textUnits(phase.label) * 5.6 + 8;
+    if (phase.fromCol === phase.toCol) {
+      if (phase.toCol < columnCount - 1) {
+        constraints.push({
+          from: phase.toCol,
+          to: phase.toCol + 1,
+          minimum: baselinePitch + Math.max(0, minimumWidth - 92),
+          contributors: [`phase ${phase.id || phase.label} label span`],
+        });
+      }
+      continue;
+    }
+    constraints.push({
+      from: phase.fromCol,
+      to: phase.toCol,
+      minimum: Math.max(0, minimumWidth - 92),
+      contributors: [`phase ${phase.id || phase.label} label span`],
+    });
+  }
+
+  for (const group of asArray(workflow.groups)) {
+    if (!Number.isInteger(group.fromCol) || !Number.isInteger(group.toCol)
+      || group.fromCol < 0 || group.fromCol > group.toCol || group.toCol >= columnCount) continue;
+    const minimumWidth = textUnits(group.label) * 5.6 + 20;
+    if (group.fromCol === group.toCol) {
+      if (group.toCol < columnCount - 1) {
+        constraints.push({
+          from: group.toCol,
+          to: group.toCol + 1,
+          minimum: baselinePitch + Math.max(0, minimumWidth - GROUP_NATURAL_SPAN_PX),
+          contributors: [`group ${group.id || group.label} label span`],
+        });
+      }
+      continue;
+    }
+    constraints.push({
+      from: group.fromCol,
+      to: group.toCol,
+      minimum: Math.max(0, minimumWidth - GROUP_NATURAL_SPAN_PX),
+      contributors: [`group ${group.id || group.label} label span`],
+    });
+  }
+
+  let activeConstraints = [...constraints];
+  let colXs;
+  let colProvenance;
+  for (let iteration = 0; iteration < maxLayoutIterations; iteration += 1) {
+    colXs = Array.from({ length: columnCount }, (_, col) => columnStart + col * baselinePitch);
+    colProvenance = Array.from({ length: columnCount }, () => new Set());
+    const orderedConstraints = activeConstraints
+      .filter(({ from, to, minimum }) => (
+        Number.isInteger(from) && Number.isInteger(to)
+        && from >= 0 && from < to && to < columnCount
+        && Number.isFinite(minimum)
+      ))
+      .sort((a, b) => a.to - b.to || a.from - b.from || a.minimum - b.minimum);
+    for (let to = 1; to < columnCount; to += 1) {
+      for (const constraint of orderedConstraints) {
+        if (constraint.to !== to) continue;
+        const candidate = colXs[constraint.from] + constraint.minimum;
+        const candidateProvenance = new Set([
+          ...colProvenance[constraint.from],
+          ...asArray(constraint.contributors),
+        ]);
+        if (candidate > colXs[to] + 0.0001) {
+          colXs[to] = candidate;
+          colProvenance[to] = candidateProvenance;
+        } else if (Math.abs(candidate - colXs[to]) <= 0.0001
+          && candidate > columnStart + to * baselinePitch + 0.0001) {
+          for (const contributor of candidateProvenance) colProvenance[to].add(contributor);
+        }
+      }
+    }
+    if (iteration > 0 || !feedbackConstraints.length) break;
+    activeConstraints = [...activeConstraints, ...feedbackConstraints];
+  }
+
+  const firstRankNodes = nodes.filter((node) => node.col === 0);
+  const firstExtent = firstRankNodes.reduce(
+    (maximum, node) => Math.max(maximum, authoredNodeWidth(node) / 2),
+    46,
+  );
+  const leftInset = 8;
+  const leftShift = Math.max(0, 40 + leftInset + firstExtent - colXs[0]);
+  if (leftShift) {
+    for (let col = 0; col < colXs.length; col += 1) colXs[col] += leftShift;
+    for (const node of firstRankNodes) {
+      if (Math.abs(authoredNodeWidth(node) / 2 - firstExtent) > 0.0001) continue;
+      for (const provenance of colProvenance) provenance.add(nodeWidthContributor(node));
+    }
+  }
+
+  const verticalCenter = (node) => nodeOffsets?.get(node.id) ?? (Number(node.yOffset) || 0);
+  // The top port of an inward same-column gap faces the other card, not the
+  // lane title. Reserve heading clearance only for the remaining top ports.
+  // A document with absolute geometry already keeps its historical plan, and
+  // its authored points are placed against those column positions, so leave
+  // the shift in place there instead of relocating its columns.
+  const keepsAbsoluteGeometry = preservesWorkflowAbsoluteGeometry(workflow);
+  const sameColumnInwardGap = (edge) => (
+    !keepsAbsoluteGeometry
+    && !layoutFeedback.keepLaneTitleShift
+    && edgeIsSameColumnInwardGap(edge, nodesById, verticalCenter)
+  );
+  const unpinnedTopEndpointIds = new Set();
+  for (const edge of asArray(workflow.edges)) {
+    const preservesHorizontalPins = Array.isArray(edge.via) || edge.channelX !== undefined;
+    if (preservesHorizontalPins || sameColumnInwardGap(edge)) continue;
+    if (edge.fromSide === 'top') unpinnedTopEndpointIds.add(edge.from);
+    if (edge.toSide === 'top') unpinnedTopEndpointIds.add(edge.to);
+  }
+  const laneOrder = new Map(asArray(workflow.lanes).map((lane, index) => [lane.id, index]));
+  let laneHeaderShift = 0;
+  const laneHeaderShiftContributors = new Set();
+  for (const nodeId of unpinnedTopEndpointIds) {
+    const node = nodesById.get(nodeId);
+    if (!node || !Number.isInteger(node.col) || node.col < 0 || node.col >= columnCount) continue;
+    const lanePosition = laneOrder.get(node.lane);
+    const lane = asArray(workflow.lanes)[lanePosition];
+    if (!lane) continue;
+    const prefix = lane.variant === 'exception'
+      ? 'EX'
+      : String(lanePosition + 1).padStart(2, '0');
+    const laneHeaderRight = 40 + 14 + textUnits(`${prefix} / ${lane.label}`) * 6.2;
+    const requiredShift = laneHeaderRight + 2 - colXs[node.col];
+    if (requiredShift > laneHeaderShift + 0.0001) {
+      laneHeaderShift = requiredShift;
+      laneHeaderShiftContributors.clear();
+      laneHeaderShiftContributors.add(`lane ${lane.id} label width`);
+    } else if (requiredShift > 0 && Math.abs(requiredShift - laneHeaderShift) <= 0.0001) {
+      laneHeaderShiftContributors.add(`lane ${lane.id} label width`);
+    }
+  }
+  if (laneHeaderShift > 0) {
+    for (let col = 0; col < colXs.length; col += 1) colXs[col] += laneHeaderShift;
+    for (const provenance of colProvenance) {
+      for (const contributor of laneHeaderShiftContributors) provenance.add(contributor);
+    }
+  }
+
+  let measuredContentLeftShift = asArray(workflow.edges).reduce((maximum, edge) => {
+    if (!channelLabelEdgeKeys.has(stableValueKey(edge))) return maximum;
+    const fromNode = nodesById.get(edge.from);
+    const toNode = nodesById.get(edge.to);
+    if (!fromNode || !toNode) return maximum;
+    const labelCenter = (colXs[fromNode.col] + colXs[toNode.col]) / 2;
+    const labelLeft = labelCenter - workflowLabelWidth(edge.label, edge) / 2;
+    return Math.max(maximum, 16 - labelLeft);
+  }, 0);
+  for (const phase of asArray(workflow.phases)) {
+    if (!Number.isInteger(phase.fromCol) || !Number.isInteger(phase.toCol)) continue;
+    const width = Math.max(
+      colXs[phase.toCol] - colXs[phase.fromCol] + 92,
+      textUnits(phase.label) * 5.6 + 8,
+    );
+    const left = phase.fromCol === phase.toCol
+      ? colXs[phase.fromCol] - 46
+      : (colXs[phase.fromCol] + colXs[phase.toCol] - width) / 2;
+    measuredContentLeftShift = Math.max(measuredContentLeftShift, 16 - left);
+  }
+  for (const group of asArray(workflow.groups)) {
+    if (!Number.isInteger(group.fromCol) || !Number.isInteger(group.toCol)) continue;
+    const bounds = readableGroupBounds(workflow, group, colXs);
+    measuredContentLeftShift = Math.max(measuredContentLeftShift, 44 - bounds.x);
+  }
+  if (measuredContentLeftShift > 0) {
+    for (let col = 0; col < colXs.length; col += 1) colXs[col] += measuredContentLeftShift;
+  }
+
+  let compactHalfWidth = firstExtent;
+  let rightmost = colXs.at(-1) + 50;
+  let rightmostContributors = new Set(colProvenance.at(-1));
+  for (const node of nodes) {
+    if (!Number.isInteger(node.col) || node.col < 0 || node.col >= columnCount) continue;
+    const nodeRight = colXs[node.col] + authoredNodeWidth(node) / 2;
+    const nodeContributors = new Set([
+      ...colProvenance[node.col],
+      nodeWidthContributor(node),
+    ]);
+    if (nodeRight > rightmost + 0.0001) {
+      rightmost = nodeRight;
+      rightmostContributors = nodeContributors;
+    } else if (Math.abs(nodeRight - rightmost) <= 0.0001) {
+      for (const contributor of nodeContributors) rightmostContributors.add(contributor);
+    }
+  }
+  for (const group of asArray(workflow.groups)) {
+    if (!Number.isInteger(group.fromCol) || !Number.isInteger(group.toCol)) continue;
+    const bounds = readableGroupBounds(workflow, group, colXs);
+    const groupRight = bounds.x + bounds.width;
+    if (canPackFirstColumn) {
+      compactHalfWidth = Math.max(compactHalfWidth, colXs[0] - bounds.x, groupRight - colXs[0]);
+    }
+    const groupContributors = new Set([
+      ...colProvenance[group.fromCol],
+      ...colProvenance[group.toCol],
+      `group ${group.id || group.label} label span`,
+      ...nodes
+        .filter((node) => node.lane === group.lane
+          && node.col >= group.fromCol && node.col <= group.toCol)
+        .map(nodeWidthContributor),
+    ]);
+    if (groupRight > rightmost + 0.0001) {
+      rightmost = groupRight;
+      rightmostContributors = groupContributors;
+    } else if (Math.abs(groupRight - rightmost) <= 0.0001) {
+      for (const contributor of groupContributors) rightmostContributors.add(contributor);
+    }
+  }
+  const widestLaneLabel = asArray(workflow.lanes).reduce((widest, lane, index) => {
+    const width = textUnits(`${String(index + 1).padStart(2, '0')} / ${lane.label}`) * 6.2 + 30;
+    return width > widest.width ? { width, lane } : widest;
+  }, { width: 0, lane: null });
+  const laneLabelWidth = widestLaneLabel.width;
+  const rightmostLaneWidth = Math.ceil(rightmost - 40 + 8);
+  if (canPackFirstColumn) {
+    for (const edge of workflow.edges) {
+      if (edge.label) compactHalfWidth = Math.max(compactHalfWidth, workflowLabelWidth(edge.label, edge) / 2);
+    }
+  }
+  // Allow room on both sides for an automatic route around a short stack gap.
+  const stackLaneWidth = Math.ceil(2 * (compactHalfWidth + 2 * HARD_ROUTE_RHYTHM.interior));
+  const compactLaneWidth = canPackFirstColumn
+    ? Math.max(stackLaneWidth, Math.ceil(laneLabelWidth))
+    : null;
+  const laneW = Math.max(MINIMUM_READABLE_LANE_WIDTH_PX, rightmostLaneWidth, Math.ceil(laneLabelWidth));
+  if (laneW > MINIMUM_READABLE_LANE_WIDTH_PX) {
+    if (rightmostLaneWidth === laneW) {
+      for (const contributor of rightmostContributors) widthContributors.add(contributor);
+    }
+    if (Math.ceil(laneLabelWidth) === laneW && widestLaneLabel.lane) {
+      widthContributors.add(`lane ${widestLaneLabel.lane.id || widestLaneLabel.lane.label} label width`);
+    }
+  }
+  const verticalExtent = (laneId) => {
+    let maximum = 0;
+    const contributors = new Set();
+    for (const node of nodes) {
+      if (laneId !== undefined && node.lane !== laneId) continue;
+      const yOffset = nodeOffsets?.get(node.id) ?? node.yOffset ?? 0;
+      const extent = authoredNodeHeight(node) / 2 + Math.abs(yOffset);
+      const contributor = `node ${node.id} height ${authoredNodeHeight(node)}px${yOffset ? ` with yOffset ${yOffset}px` : ''}`;
+      if (extent > maximum + 0.0001) {
+        maximum = extent;
+        contributors.clear();
+        contributors.add(contributor);
+      } else if (Math.abs(extent - maximum) <= 0.0001) {
+        contributors.add(contributor);
+      }
+    }
+    return { maximum, contributors };
+  };
+  const sharedVerticalExtent = verticalExtent();
+  const laneH = 30 + Math.max(74, Math.ceil(sharedVerticalExtent.maximum * 2 + 8));
+  const independentLaneMeasurement = Boolean(nodeOffsets) || usesIndependentLaneMeasurement(workflow);
+  const laneBaseHeights = asArray(workflow.lanes).map((lane) => {
+    if (!independentLaneMeasurement) return laneH;
+    const ownVerticalExtent = verticalExtent(lane.id);
+    const height = 30 + Math.max(74, Math.ceil(ownVerticalExtent.maximum * 2 + 8));
+    if (height > BASE_READABLE_LANE_HEIGHT_PX) {
+      for (const contributor of ownVerticalExtent.contributors) heightContributors.add(contributor);
+    }
+    return height;
+  });
+  if (!independentLaneMeasurement && laneH > BASE_READABLE_LANE_HEIGHT_PX) {
+    for (const contributor of sharedVerticalExtent.contributors) heightContributors.add(contributor);
+  }
+  const groupsByLane = new Map();
+  for (const group of asArray(workflow.groups)) {
+    groupsByLane.set(group.lane, [...(groupsByLane.get(group.lane) || []), group]);
+  }
+  const groupLaneReserves = asArray(workflow.lanes).map((lane, laneIndex) => {
+    const baseContentH = laneBaseHeights[laneIndex] - 30;
+    let header = 0;
+    let footer = 0;
+    for (const group of groupsByLane.get(lane.id) || []) {
+      const bounds = readableGroupBounds(workflow, group, colXs);
+      const labelLeft = bounds.x + 10;
+      const labelRight = labelLeft + textUnits(group.label) * 5.6;
+      for (const node of nodes) {
+        if (node.lane !== group.lane
+          || !Number.isInteger(node.col)
+          || node.col < group.fromCol
+          || node.col > group.toCol
+          || node.col < 0
+          || node.col >= colXs.length) continue;
+        const halfWidth = authoredNodeWidth(node) / 2;
+        const nodeLeft = colXs[node.col] - halfWidth;
+        const nodeRight = colXs[node.col] + halfWidth;
+        const overlapsLabel = nodeRight > labelLeft && nodeLeft < labelRight;
+        const topOffset = (baseContentH - authoredNodeHeight(node)) / 2
+          + (nodeOffsets?.get(node.id) ?? node.yOffset ?? 0);
+        const minimumTopOffset = overlapsLabel ? 11 : 9;
+        header = Math.max(header, Math.ceil(minimumTopOffset - topOffset));
+        const bottomMargin = baseContentH - GROUP_FRAME_BOTTOM_INSET
+          - topOffset - authoredNodeHeight(node);
+        footer = Math.max(footer, Math.ceil(1 - bottomMargin));
+      }
+    }
+    return { header: Math.max(0, header), footer: Math.max(0, footer) };
+  });
+  const groupHeaderHeights = groupLaneReserves.map(({ header }) => header);
+  const groupFooterHeights = groupLaneReserves.map(({ footer }) => footer);
+  const laneHeights = groupLaneReserves.map(({ header, footer }, index) => (
+    laneBaseHeights[index] + header + footer
+  ));
+  const laneGap = Math.max(20, Math.ceil(layoutFeedback.laneGapMin || 0));
+  for (const [index, reserve] of groupHeaderHeights.entries()) {
+    if (!reserve) continue;
+    const lane = asArray(workflow.lanes)[index];
+    heightContributors.add(`lane ${lane.id || lane.label} group label clearance ${reserve}px`);
+  }
+  for (const [index, reserve] of groupFooterHeights.entries()) {
+    if (!reserve) continue;
+    const lane = asArray(workflow.lanes)[index];
+    heightContributors.add(`lane ${lane.id || lane.label} group frame containment ${reserve}px`);
+  }
+  if (laneGap > 20) {
+    for (const contributor of asArray(layoutFeedback.laneGapContributors)) {
+      heightContributors.add(contributor);
+    }
+  }
+  const requiredWidth = 40 + laneW + 16;
+
+  return {
+    contract: 'readable-v2',
+    laneX: 40,
+    laneY: 52,
+    laneW,
+    laneH,
+    laneHeights,
+    laneGap,
+    laneTitleH: 30,
+    groupHeaderHeights,
+    groupFooterHeights,
+    nodeOffsets,
+    compactLaneWidth,
+    laneLabelWidth,
+    colXs,
+    nodeW: 92,
+    nodeH: 52,
+    defaultViewBoxWidth: requiredWidth,
+    channelLabelEdgeKeys,
+    widthContributors: [...widthContributors].sort(stableCompare),
+    heightContributors: [...heightContributors].sort(stableCompare),
+  };
+}
+
+export function workflowEdgeName(edge) {
+  return edge.id || `${edge.from}->${edge.to}`;
+}
+
+function stableText(value) {
+  return value == null ? '' : String(value);
+}
+
+export function stableCompare(left, right) {
+  const a = stableText(left);
+  const b = stableText(right);
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+export function stableValueKey(value) {
+  if (Array.isArray(value)) return `[${value.map(stableValueKey).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value).sort(stableCompare).map((key) => `${JSON.stringify(key)}:${stableValueKey(value[key])}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+export function compareWorkflowEdges(left, right) {
+  return stableCompare(left.id, right.id)
+    || stableCompare(left.from, right.from)
+    || stableCompare(left.to, right.to)
+    || stableCompare(left.label, right.label)
+    || stableCompare(left.route, right.route)
+    || stableCompare(stableValueKey(left), stableValueKey(right));
+}
+
+export function canonicalReadableWorkflow(workflow, widthOverrides) {
+  if (workflow.schema_version !== 2) return workflow;
+  for (const node of asArray(workflow.nodes)) {
+    const width = !preservesWorkflowAbsoluteGeometry(workflow)
+      && !Number.isFinite(node.width)
+      && Math.max(automaticNodeWidth(node) || 0, widthOverrides?.get(node.id) || 0);
+    if (width) automaticNodeWidths.set(node, width);
+    else automaticNodeWidths.delete(node);
+  }
+  const laneOrder = new Map(asArray(workflow.lanes).map((lane, index) => [lane.id, index]));
+  const nodes = [...asArray(workflow.nodes)].sort((left, right) => (
+    (laneOrder.get(left.lane) ?? Number.MAX_SAFE_INTEGER) - (laneOrder.get(right.lane) ?? Number.MAX_SAFE_INTEGER)
+    || left.col - right.col
+    || stableCompare(left.id, right.id)
+  ));
+  const edges = [...asArray(workflow.edges)].sort(compareWorkflowEdges);
+  const phases = workflow.phases === undefined ? undefined : [...asArray(workflow.phases)].sort((left, right) => (
+    left.fromCol - right.fromCol || left.toCol - right.toCol
+    || stableCompare(left.id, right.id)
+  ));
+  const groups = workflow.groups === undefined ? undefined : [...asArray(workflow.groups)].sort((left, right) => (
+    (laneOrder.get(left.lane) ?? Number.MAX_SAFE_INTEGER) - (laneOrder.get(right.lane) ?? Number.MAX_SAFE_INTEGER)
+    || left.fromCol - right.fromCol || left.toCol - right.toCol
+    || stableCompare(left.id, right.id)
+  ));
+  return {
+    ...workflow,
+    nodes,
+    edges,
+    ...(phases ? { phases } : {}),
+    ...(groups ? { groups } : {}),
+  };
+}
+
+// Legend footprint and canvas width: one phase of the workflow compile, lifted
+// out of compileWorkflowInternal so the caller reads as a sequence of steps.
+export const laneFrame = (workflow, lane) => ({
+  ...lane,
+  members: asArray(workflow.nodes).filter((node) => node.lane === lane.id).map((node) => node.id),
+});
+export const groupFrame = (workflow, group) => ({
+  ...group,
+  members: asArray(workflow.nodes)
+    .filter((node) => node.lane === group.lane && node.col >= group.fromCol && node.col <= group.toCol)
+    .map((node) => node.id),
+});
+
+export function workflowChangeReview(workflow) {
+  return changeReviewFor({
+    nodes: asArray(workflow.nodes),
+    edges: asArray(workflow.edges),
+    frames: [
+      ...asArray(workflow.lanes).map((lane) => laneFrame(workflow, lane)),
+      ...asArray(workflow.groups).map((group) => groupFrame(workflow, group)),
+    ],
+  });
+}
+
+export function resolveWorkflowLegendFootprint(workflow, layout, changeReview) {
+  const LEGEND_CATALOG = [
+    'frontend',
+    'backend',
+    'security',
+    'messagebus',
+    'database',
+    'cloud',
+    'external',
+  ].map((kind) => ({ kind, label: i18nText(workflow.meta.locale, `legend.workflow.${kind}`) }));
+  const presentLegendKinds = new Set(asArray(workflow.nodes).map((node) => node.type));
+  const workflowLegendEntries = [
+    ...reviewLegendEntries(changeReview, resolveLegend(workflow.meta?.legend, LEGEND_CATALOG, presentLegendKinds), workflow.meta?.legend, LEGEND_CATALOG.map((entry) => entry.kind)),
+    ...changeLegendEntries(changeReview, workflow.meta?.legend, workflow.meta.locale),
+  ];
+  const legendFootprintOptions = { fontSize: 7, itemGap: 7 };
+  const oneRowLegendFootprint = legendFootprint(workflowLegendEntries, {
+    ...legendFootprintOptions,
+    width: Number.MAX_SAFE_INTEGER,
+  });
+  const naturalCanvasWidth = workflow.schema_version === 2
+    ? Math.max(layout.defaultViewBoxWidth, oneRowLegendFootprint.minWidth + 40)
+    : layout.defaultViewBoxWidth;
+  if (Number.isFinite(layout.compactLaneWidth)) {
+    const compactLaneWidth = Math.max(layout.compactLaneWidth, oneRowLegendFootprint.minWidth);
+    const compactCanvasWidth = layout.laneX + compactLaneWidth + 16;
+    // A long legend entry can widen the lane. Center the stack in the final
+    // width only if centering needs less room than the established layout.
+    if (compactCanvasWidth < naturalCanvasWidth) {
+      layout.laneW = compactLaneWidth;
+      const shift = layout.laneX + layout.laneW / 2 - layout.colXs[0];
+      layout.colXs = layout.colXs.map(x => x + shift);
+      layout.defaultViewBoxWidth = compactCanvasWidth;
+      layout.compactFirstColumn = true;
+    }
+  }
+  const minimumCanvasWidth = layout.compactFirstColumn ? layout.defaultViewBoxWidth : naturalCanvasWidth;
+  const legendPackingWidth = Math.max(
+    1,
+    layout.compactFirstColumn ? layout.laneW : (workflow.schema_version === 2
+      ? minimumCanvasWidth
+      : (workflow.meta?.viewBox?.[0] ?? minimumCanvasWidth)) - 40,
+  );
+  const packedLegendFootprint = legendFootprint(workflowLegendEntries, {
+    ...legendFootprintOptions,
+    width: legendPackingWidth,
+  });
+  const legendExtraHeight = workflow.schema_version === 2
+    ? packedLegendFootprint.extraHeight
+    : 0;
+  return {
+    workflowLegendEntries,
+    legendPackingWidth,
+    legendExtraHeight,
+    minimumCanvasWidth,
+  };
+}
+
+// Lane geometry: the canvas height, the lane lookups and the small position
+// helpers every later phase reads. Lifted out of compileWorkflowInternal so the
+// body reads as phases instead of one script.
+export function createWorkflowLaneGeometry(workflow, layout, legendExtraHeight, minimumCanvasWidth) {
+  // Content is 680px wide (laneX + laneW); auto height fits the lanes plus legend.
+  const autoHeight = layout.laneY
+    + (layout.laneHeights?.reduce((total, height) => total + height, 0)
+      ?? (workflow.lanes?.length || 1) * layout.laneH)
+    + ((workflow.lanes?.length || 1) - 1) * layout.laneGap
+    + AUTO_HEIGHT_ALLOWANCE_PX
+    + legendExtraHeight;
+  const initialViewBox = workflow.meta?.viewBox || [minimumCanvasWidth, autoHeight];
+
+
+  const laneIndex = new Map(asArray(workflow.lanes).map((lane, index) => [lane.id, index]));
+  const laneLabels = new Map(asArray(workflow.lanes).map((lane) => [lane.id, lane.label]));
+
+  function nodeContext(node) {
+    const group = asArray(workflow.groups).find((candidate) => (
+      candidate.lane === node.lane && node.col >= candidate.fromCol && node.col <= candidate.toCol
+    ));
+    const phase = asArray(workflow.phases).find((candidate) => (
+      node.col >= candidate.fromCol && node.col <= candidate.toCol
+    ));
+    return [laneLabels.get(node.lane), group?.label, phase?.label].filter(Boolean).join(' › ')
+      || i18nText(workflow.meta.locale, 'node.context.workflow');
+  }
+
+  function laneHeight(idOrIndex) {
+    const index = typeof idOrIndex === 'number' ? idOrIndex : laneIndex.get(idOrIndex);
+    return layout.laneHeights?.[index] ?? layout.laneH;
+  }
+
+  function laneGroupHeaderH(idOrIndex) {
+    const index = typeof idOrIndex === 'number' ? idOrIndex : laneIndex.get(idOrIndex);
+    return layout.groupHeaderHeights?.[index] ?? 0;
+  }
+
+  function laneGroupFooterH(idOrIndex) {
+    const index = typeof idOrIndex === 'number' ? idOrIndex : laneIndex.get(idOrIndex);
+    return layout.groupFooterHeights?.[index] ?? 0;
+  }
+
+  function laneTop(id) {
+    const index = laneIndex.get(id);
+    const precedingHeight = asArray(workflow.lanes).slice(0, index)
+      .reduce((total, _lane, lanePosition) => total + laneHeight(lanePosition), 0);
+    return layout.laneY + precedingHeight + index * layout.laneGap;
+  }
+
+  function lastLaneBottom() {
+    return layout.laneY
+      + asArray(workflow.lanes).reduce((total, _lane, index) => total + laneHeight(index), 0)
+      + (workflow.lanes.length - 1) * layout.laneGap;
+  }
+
+  function legendY() {
+    return lastLaneBottom() + 44 + legendExtraHeight;
+  }
+
+  return {
+    autoHeight,
+    initialViewBox,
+    laneIndex,
+    nodeContext,
+    laneHeight,
+    laneGroupHeaderH,
+    laneGroupFooterH,
+    laneTop,
+    lastLaneBottom,
+    legendY,
+  };
+}
+
+// Node measurement: the measured node map and the text-fit sizes every later
+// phase reads. Kept together so the compiler body reads as phases.
+export function measureWorkflowNodes(workflow, layout, laneGeometry) {
+  const { laneHeight, laneGroupHeaderH, laneGroupFooterH, laneTop } = laneGeometry;
+  function measureNode(node) {
+    const width = node.width || (workflow.schema_version === 2 && automaticNodeWidths.get(node)) || layout.nodeW;
+    const height = node.height || (node.tag ? 68 : layout.nodeH);
+    const cx = layout.colXs[node.col];
+    const groupHeaderH = laneGroupHeaderH(node.lane);
+    const contentH = laneHeight(node.lane) - layout.laneTitleH
+      - groupHeaderH - laneGroupFooterH(node.lane);
+    const y = laneTop(node.lane) + layout.laneTitleH + groupHeaderH
+      + (contentH - height) / 2 + (layout.nodeOffsets?.get(node.id) ?? node.yOffset ?? 0);
+    return {
+      ...node,
+      width,
+      height,
+      x: cx - width / 2,
+      y,
+      cx,
+      cy: y + height / 2
+    };
+  }
+
+  // Font sizes for this renderer's node text; the fitting geometry is shared.
+  const nodeTextFit = {
+    labelPreferred: 11,
+    labelMinimum: 9,
+    sublabelPreferred: 8,
+    sublabelMinimum: 6,
+    tagPreferred: 7,
+    tagMinimum: 6,
+  };
+
+  const nodes = new Map(asArray(workflow.nodes).map((node) => [node.id, measureNode(node)]));
+
+  return { nodeTextFit, nodes };
+}
+
+export function measureWorkflowNodeText(node, nodeTextFit) {
+  const problems = [];
+  const secondaryProblems = [];
+  const overflows = [];
+  const estLabelW = textUnits(node.label) * 6.8;
+  let ordinaryRequiredWidthPx = estLabelW - 6;
+  const brandRail = measureBrandTopRailProblem(node, node.width, nodeTextFit.labelMinimum);
+  if (brandRail) {
+    problems.push(brandRail.message);
+  } else if (estLabelW > node.width + 6) {
+    const message = `Label "${node.label}" (~${Math.round(estLabelW)}px) is wider than component "${node.id}" (${node.width}px) — shorten the label or increase node.width.`;
+    problems.push(message);
+    overflows.push({ field: 'label', message, requiredWidthPx: Math.ceil(estLabelW - 6) });
+  }
+  const availableTextW = availableNodeTextWidth(node.width);
+  for (const [field, value, minimum] of [
+    ['Sublabel', node.sublabel, nodeTextFit.sublabelMinimum],
+    ['Tag', node.tag, nodeTextFit.tagMinimum],
+  ]) {
+    if (!value) continue;
+    const minimumW = minimumNodeTextWidth(value, minimum);
+    if (minimumW > availableTextW) {
+      const requiredWidth = minimumW + (node.width - availableTextW);
+      ordinaryRequiredWidthPx = Math.max(ordinaryRequiredWidthPx, requiredWidth);
+      const key = field.toLowerCase();
+      const message = `${field} "${value}" needs ~${Math.ceil(minimumW)}px at the ${minimum}px legible minimum, but node "${node.id}" provides ${availableTextW}px — shorten the ${key} or increase node.width.`;
+      problems.push(message);
+      secondaryProblems.push(message);
+      if (!brandRail) overflows.push({ field: key, message, requiredWidthPx: Math.ceil(requiredWidth) });
+    }
+  }
+  return { problems, secondaryProblems, overflows, brandRail, ordinaryRequiredWidthPx: Math.ceil(ordinaryRequiredWidthPx) };
+}
+
+// Step indexes: where each edge and node sits on the main path. Lifted out so
+// the compiler body keeps only the phases that read them.
+export function createWorkflowStepIndexes(workflow) {
+  const mainPathSteps = new Map(asArray(workflow.mainPath).map((id, index) => [id, index]));
+  const edgeSteps = new Map(asArray(workflow.edges).map((edge, index) => {
+    const fromStep = mainPathSteps.get(edge.from);
+    const toStep = mainPathSteps.get(edge.to);
+    const mainStep = Number.isInteger(fromStep) && toStep === fromStep + 1 ? fromStep : null;
+    return [edge, mainStep ?? asArray(workflow.mainPath).length + index];
+  }));
+
+  function nodeStep(node) {
+    return mainPathSteps.get(node.id) ?? asArray(workflow.mainPath).length + asArray(workflow.nodes).findIndex((item) => item.id === node.id);
+  }
+
+  return { mainPathSteps, edgeSteps, nodeStep };
+}

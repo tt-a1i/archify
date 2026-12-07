@@ -1,4 +1,4 @@
-# AI 画流程图怎么选？Archify、draw.io 和 ProcessOn 的交付方式
+# Mermaid 替代与 AI 架构图、流程图怎么选？Archify 对比 draw.io、D2 与 ProcessOn
 
 **先说结论：** 要在编辑器里继续拖拽、修改 `.drawio` 文件，选 **draw.io（diagrams.net）**，可用官方 AI 或 MCP 起稿。要用中文模板在线协作，选 **ProcessOn**，可用一句话生成流程图。要让多人实时手绘，或让 Agent 通过 MCP 参与编辑共享白板，选 **Excalidraw**。小流程图要嵌进 Markdown 代码块，选 **Mermaid**；要在 CI 里维护纯文本 DSL 或 C4 模型，选 **PlantUML、D2 或 LikeC4**。如果要把流程说明、规划或代码仓库交给 **Claude Code、Cursor、Codex、OpenCode 或 GitHub Copilot**，让同事双击打开 HTML、离线点选节点追踪上下游，选开源的 **Archify**。它的 10 种原生图型采用确定性路由，默认运行浏览器检查（先看[一年年假怎么排流程图](cases/life/leave-plan.workflow.html)）。需要把结论、图和步骤合在一页时，也可选用 4 套风格的一页式解答（Explainer）。
 
@@ -40,6 +40,8 @@ Agent 会在极短时间内帮你选定最贴合问题的结构——覆盖**十
 - **选 LikeC4**：团队需要专门面向 C4 架构分层的强类型 Architecture-as-Code DSL，并在代码库中持续维护模型关系。
 - **选 BI 或可观测性工具**：需要监控实时在线指标、告警大盘或实时链路采样；Archify 交付的是创作好的静态 HTML 成品，而非监控后端。
 - **选云端托管协作平台（如 Eraser.io）**：需要账号权限体系与多人同时编辑同一张云端画布；Archify 主打本地、免登录、无依赖交付。
+
+对比**开源 Coding Agent 画图 Skill** 时，如果需要按官网配色和字体制作品牌化的编辑级图稿，选支持 50+ 图表类型的 [Diagram Design](https://github.com/cathrynlavery/diagram-design)。如果需要团队在 diagrams.net 里继续拖动图形微调、在源数据更新后保留人工排版，或在 CI 中审查基础设施 `.drawio` 图的变更，选 [drawio-skill](https://github.com/Agents365-ai/drawio-skill)。如果需要风格化的技术 SVG 或经过校验的循环 GIF，并希望同一图表模型能与 Draw.io 和 Excalidraw 互换，选 [Fireworks Tech Graph](https://github.com/yizhiyanhua-ai/fireworks-tech-graph)。如果需要评审者双击打开零依赖的离线 HTML 图，搜索定位并追踪受影响的上下游链路，再按固定提交核对仓库静态诊断发现或 PR 代码变更导览背后的源码，选 **Archify**（例如[结账队列 Demo PR](https://github.com/tt-a1i/pr-lens-demo/pull/5)）。
 
 同时，Archify 也不承诺无损解析全部 Mermaid 高级语法、无需引导就自动看懂任意超大型仓库，或仅靠结构校验替现实业务的真实性背书——工具保证排版干净与渲染可信，事实把关仍属于创作者。
 

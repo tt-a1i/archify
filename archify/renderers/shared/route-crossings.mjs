@@ -84,8 +84,15 @@ function polynomialRoots(coefficients, consume, includeTouches = true) {
   }
 
   const derivative = terms.slice(1).map((value, index) => value * (index + 1));
-  const cuts = [0, ...polynomialRoots(derivative, consume, false).map(([t]) => t).filter(t => t > 0 && t < 1), 1];
-  const evaluate = t => terms.reduceRight((value, term) => value * t + term, 0);
+  const derivativeRoots = polynomialRoots(derivative, consume, false);
+  const cuts = [0];
+  for (const [t] of derivativeRoots) if (t > 0 && t < 1) cuts.push(t);
+  cuts.push(1);
+  const evaluate = t => {
+    let value = 0;
+    for (let index = terms.length - 1; index >= 0; index--) value = value * t + terms[index];
+    return value;
+  };
   const signs = cuts.map(t => {
     const value = evaluate(t);
     return Math.abs(value) <= ROUND_OFF ? 0 : Math.sign(value);
@@ -119,6 +126,10 @@ function curveTerms({ start, control, end }) {
   return [first.map(value => 2 * value), subtract(last, first)];
 }
 
+export function drawnPathViolatesClearance(path, rect, clearance) {
+  return drawnPathRectClearance(path, rect, clearance) < clearance - 0.0001;
+}
+
 export function drawnPathRectClearance({ segments, bounds }, rect, limit = Infinity) {
   const low = [rect.x, rect.y];
   const high = [rect.x + rect.width, rect.y + rect.height];
@@ -134,16 +145,24 @@ export function drawnPathRectClearance({ segments, bounds }, rect, limit = Infin
     } else {
       const [linear, quadratic] = curveTerms(segment);
       const cuts = [0, 1];
-      for (const axis of [0, 1]) {
+      for (let axis = 0; axis < 2; axis++) {
         for (const bound of [low[axis], high[axis]]) {
           cuts.push(...polynomialRoots([segment.start[axis] - bound, linear[axis], quadratic[axis]])
             .map(([t]) => t));
         }
       }
       cuts.sort((a, b) => a - b);
-      const distanceAt = t => Math.hypot(...pointAt(segment, t).map((value, axis) =>
-        Math.max(0, low[axis] - value, value - high[axis])));
-      for (const [index, start] of cuts.entries()) {
+      const distanceAt = t => {
+        const firstX = segment.start[0] + (segment.control[0] - segment.start[0]) * t;
+        const firstY = segment.start[1] + (segment.control[1] - segment.start[1]) * t;
+        const secondX = segment.control[0] + (segment.end[0] - segment.control[0]) * t;
+        const secondY = segment.control[1] + (segment.end[1] - segment.control[1]) * t;
+        const x = firstX + (secondX - firstX) * t;
+        const y = firstY + (secondY - firstY) * t;
+        return Math.hypot(Math.max(0, low[0] - x, x - high[0]), Math.max(0, low[1] - y, y - high[1]));
+      };
+      for (let index = 0; index < cuts.length; index++) {
+        const start = cuts[index];
         nearest = Math.min(nearest, distanceAt(start));
         const end = cuts[index + 1];
         if (!(end > start) || !nearest) continue;
@@ -151,7 +170,8 @@ export function drawnPathRectClearance({ segments, bounds }, rect, limit = Infin
         // squared distance are fixed. Its extrema solve a cubic.
         const derivative = [0, 0, 0, 0];
         const midpoint = pointAt(segment, (start + end) / 2);
-        for (const [axis, value] of midpoint.entries()) {
+        for (let axis = 0; axis < 2; axis++) {
+          const value = midpoint[axis];
           if (value >= low[axis] && value <= high[axis]) continue;
           const a = segment.start[axis] - (value < low[axis] ? low[axis] : high[axis]);
           const b = linear[axis];
@@ -169,6 +189,31 @@ export function drawnPathRectClearance({ segments, bounds }, rect, limit = Infin
     if (!nearest) return nearest;
   }
   return nearest;
+}
+
+export function hasNewPinnedLabelCompetitor(owner, before, after) {
+  const tolerance = 0.0001;
+  const beforeLimit = before.distance + tolerance;
+  const afterLimit = after.distance + tolerance;
+  for (const [route, path] of after.paths) {
+    if (route === owner) continue;
+    const nextGap = drawnPathRectClearance(path, after.rect, afterLimit);
+    if (nextGap > afterLimit) continue;
+    const previous = before.paths.get(route);
+    const prevGap = previous ? drawnPathRectClearance(previous, before.rect, beforeLimit) : Infinity;
+    if (prevGap > beforeLimit || nextGap + tolerance < prevGap
+      || (prevGap + tolerance >= before.distance && nextGap + tolerance < after.distance)) return true;
+  }
+  return false;
+}
+
+export function pinnedLabelFitsNewRoute(owner, { rect, distance, paths }, halfStroke, maxDistance) {
+  if (distance < halfStroke || distance > maxDistance) return false;
+  const limit = distance + 0.0001;
+  for (const [route, path] of paths) {
+    if (route !== owner && drawnPathRectClearance(path, rect, limit) <= limit) return false;
+  }
+  return true;
 }
 
 function lineCurveRoots(line, curve, consume) {
