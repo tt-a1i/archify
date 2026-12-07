@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DiagnosticError, fail, receipt } from '../core/index.mjs';
 import { loadPrevious, readJsonInput } from '../lib/analysis.mjs';
+import { assertFactsMatch } from '../lib/snapshot.mjs';
 import { matchingPreviousPullRequest, sameVerificationRepository, verificationContexts } from '../lib/verification-history.mjs';
 import { evaluateVerification } from '../lib/verification.mjs';
 import { schemaErrors } from '../schemas/index.mjs';
@@ -43,6 +44,22 @@ function readInput(file, input) {
   }
   try { return JSON.parse(json); }
   catch { fail('cli/input-not-json', 'The selected file is not valid JSON.', guidance); }
+}
+
+function readFacts(dir, findings) {
+  const file = path.join(dir, 'raw-facts.json');
+  const guidance = { subject: { input: 'analysis', file }, supportedFixes: [reanalyze] };
+  let facts;
+  try { facts = JSON.parse(fs.readFileSync(file, 'utf8')); }
+  catch {
+    fail('verification/facts-invalid', 'Could not read the current raw facts as JSON.', guidance);
+  }
+  const errors = schemaErrors('raw-facts', facts);
+  if (errors.length) fail('verification/facts-invalid', 'The current raw facts are invalid.', {
+    ...guidance, evidence: { errors: errors.slice(0, 20) },
+  });
+  assertFactsMatch(findings, facts, 'verification/snapshot-mismatch', { requireSnapshotId: true });
+  return facts;
 }
 
 function readUnverifiedBaseline(file) {
@@ -86,7 +103,7 @@ async function run([dir, ...args]) {
   const previousDir = path.join(dir, '..', 'analysis.previous');
   const previous = pinned ? loadPrevious(path.join(dir, 'base/findings.json'))
     : sameVerificationRepository(dir, previousDir) ? loadPrevious(path.join(previousDir, 'findings.json')) : null;
-  const facts = current && readJsonInput(path.join(dir, 'raw-facts.json'), 'verify-change');
+  const facts = () => readFacts(dir, current);
   const previousHead = pinned && matchingPreviousPullRequest(previousDir, current, context.run.pullRequest);
   let contexts = options.has('--unverified-baseline')
     ? verificationContexts(dir, readUnverifiedBaseline(options.get('--unverified-baseline')), current, facts, [])

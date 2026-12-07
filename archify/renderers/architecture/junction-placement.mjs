@@ -2,6 +2,12 @@ import { normalizeRoutePoints, properSegmentIntersection, rectsOverlap, segmentI
 import { cardsHaveClearance } from './automatic-placement-candidates.mjs';
 import { horizontalLabelClearance } from './routing.mjs';
 
+// The score combines route cost, crossings, neighbor distance, and port room.
+const longLinkThreshold = 180;
+const crossingCost = 100;
+const neighborDistanceWeight = 0.12;
+const laneOrderCost = 0.045;
+
 const axes = [
   { pos: 'x', size: 'width', center: 'cx' },
   { pos: 'y', size: 'height', center: 'cy' },
@@ -74,7 +80,7 @@ export function junctionCandidates({ boxes, routes, titles, viewBox }, limit) {
       if (peers.size < 3) continue;
       const hub = boxes.get(id);
       const links = routes.filter(route => touches(route, id));
-      if (links.filter(({ points }) => length(points) >= 180).length < 2) continue;
+      if (links.filter(({ points }) => length(points) >= longLinkThreshold).length < 2) continue;
       const neighbors = [...peers].map(peer => boxes.get(peer));
       const otherCards = cards.filter(box => box !== hub);
       const labelGap = links.reduce((gap, { relation }) => Math.max(gap, horizontalLabelClearance(relation)), 92);
@@ -142,7 +148,7 @@ export function junctionCandidates({ boxes, routes, titles, viewBox }, limit) {
         }
         if (estimate >= before - 48) continue;
         const distance = neighbors.reduce((sum, box) => sum + Math.abs(x - box.cx) + Math.abs(y - box.cy), 0);
-        const score = (estimate + crossings * 100 + distance * 0.12 - portRoom) / before;
+        const score = (estimate + crossings * crossingCost + distance * neighborDistanceWeight - portRoom) / before;
         candidates.push({ moved, sides, score });
       }
       candidates.sort((a, b) => a.score - b.score);
@@ -166,7 +172,7 @@ export function junctionCandidates({ boxes, routes, titles, viewBox }, limit) {
         seen.add(key);
         const order = testedPerLane.get(lane) ?? 0;
         testedPerLane.set(lane, order + 1);
-        proposals.push({ moved, sides, score: score + order * 0.045 });
+        proposals.push({ moved, sides, score: score + order * laneOrderCost });
       }
     }
   }

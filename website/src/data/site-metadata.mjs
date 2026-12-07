@@ -1,17 +1,29 @@
 import { canonicalUrl, canonicalOrigin } from './site-urls.mjs';
+import { taskCases } from './task-cases.mjs';
+import { sourceCases } from './source-cases.mjs';
 import { faqFacts } from './faq-facts.mjs';
+const taskDescriptions = Object.fromEntries(taskCases.map(item => [item.page, {
+  en: [item.en.title, item.en.description],
+  zh: [item.zh.title, item.zh.description],
+}]));
+const sourceDescriptions = Object.fromEntries(sourceCases.map(item => [item.page, {
+  en: [item.en.title, item.en.description],
+  zh: [item.zh.title, item.zh.description],
+}]));
 const descriptions = {
+  ...taskDescriptions,
+  ...sourceDescriptions,
   'cases/mco-runtime': {
     en: ['Archify MCO Runtime Case — Source-backed Architecture', 'Follow output decoding, streamed answer writes, and artifact retention in the Archify diagram and pinned MCO source at 9f1a1cf. Evidence is static only.'],
     zh: ['Archify MCO 运行时案例 — 对照源码阅读架构', '想知道 MCO 怎样解码输出、流式写入答案，以及何时保留产物？打开 Archify 交互架构图，对照固定提交 9f1a1cf 的源码，查看调用运行时与报告写入器各自负责什么，并追踪关闭持久化后临时目录如何清理。文中给出源码链接和复核步骤，结论仅限该版本的静态证据。'],
   },
   'agent-diagrams': {
-    en: ['Archify Agent Diagramming Guide — Explain Ideas, Plans & Code', 'Use Archify with Claude Code, Codex, or Cursor. Learn when to use each of 10 diagram types, explainers, Architecture Diagnosis, and PR walkthroughs.'],
-    zh: ['Archify Agent 画图指南 — 从想法、生活规划到代码仓', '用 Claude Code、Codex、Cursor、OpenCode 或 GitHub Copilot 把自然语言想法、生活流程、Mermaid 草稿或代码仓库快速变成十种可交互 HTML 图、四风格一页式解答、Story 1080p 演练视频与内置架构诊断。'],
+    en: ['Interactive Architecture Diagram Skill for AI Agents — Archify', 'Use Archify with Claude Code, Codex, or Cursor: 10 diagram types in offline interactive HTML, source architecture diagnosis, and PR change walkthroughs.'],
+    zh: ['Claude Code 与 Codex 架构图 Skill 指南 — Archify', '用 Claude Code、Codex CLI、Cursor、OpenCode 或 GitHub Copilot 安装 Archify Skill，把自然语言、Mermaid 草稿或代码仓库快速变成 10 种离线交互 HTML 架构图、一页式解答、源码架构诊断与 PR 变更导览。'],
   },
   compare: {
-    en: ['Archify | Mermaid Alternatives for AI Coding Agents', 'Compare Archify with Mermaid, draw.io, Excalidraw, PlantUML, D2, LikeC4, and Eraser.io. See its 10 diagram types and where each tool is a better fit.'],
-    zh: ['Archify 对比 draw.io、ProcessOn、Mermaid：AI 流程图怎么选', '流程图和架构图该用什么工具？对照 Archify 与 draw.io、ProcessOn、Mermaid、Excalidraw、PlantUML、D2、LikeC4、Eraser.io，了解 10 种图型和架构诊断的用途，查看实际成品，判断何时选择手动画图、文本绘图或 Agent 工作流。'],
+    en: ['Mermaid Alternatives for AI Coding Agents — Archify vs draw.io & D2', 'See how Archify compares with Mermaid, draw.io, Excalidraw, PlantUML, D2, and open-source Skills: offline interactive HTML with browser-verified layout.'],
+    zh: ['Mermaid 替代与 AI 架构图工具对比：Archify、draw.io、D2 与 ProcessOn', '找 Mermaid 替代或对比 AI 架构图与流程图工具？全面对照 Archify 与 Mermaid、draw.io、Excalidraw、PlantUML、D2、LikeC4、ProcessOn 及开源 Agent Skill，看何时选离线交互 HTML、手动画布或纯文本 DSL，并附真实成品。'],
   },
   index: {
     en: ['Archify — Interactive Diagrams, Explainers, Diagnosis & Story Video', 'An open-source Agent Skill (Apache-2.0) with offline HTML, 10 diagram types, explainers, Architecture Diagnosis, Story video export, and PR walkthroughs.'],
@@ -37,8 +49,16 @@ const descriptions = {
 const websiteId = `${canonicalOrigin}/#website`;
 const softwareId = `${canonicalOrigin}/#software`;
 const sourceId = `${canonicalOrigin}/#source`;
-const articlePages = ['agent-diagrams', 'cases/mco-runtime', 'compare'];
+const articlePages = ['agent-diagrams', 'cases/mco-runtime', 'compare', ...taskCases.map(item => item.page), ...sourceCases.map(item => item.page)];
 const breadcrumbNames = {
+  ...Object.fromEntries(taskCases.map(item => [item.page, {
+    en: item.en.title.split(':')[0].replace(/ — Archify$/, ''),
+    zh: item.zh.title.replace(/[？?].*$/, '').replace(/ — Archify$/, ''),
+  }])),
+  ...Object.fromEntries(sourceCases.map(item => [item.page, {
+    en: item.en.title.replace(/ — Archify$/, ''),
+    zh: item.zh.title.replace(/ — Archify$/, ''),
+  }])),
   index: { en: 'Home', zh: '首页' },
   'cases/mco-runtime': { en: 'MCO Case', zh: 'MCO 案例' },
   'agent-diagrams': { en: 'Agent Diagrams', zh: 'Agent 画图' },

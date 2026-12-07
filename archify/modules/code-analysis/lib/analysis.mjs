@@ -4,7 +4,7 @@
 // page-building stage that turns these into the analysis view lives in
 // overlay/page.mjs: this file must not import overlay/, which builds on it.
 import fs from 'node:fs';
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { otherLanguageFiles, selectAdapter } from '../extract/index.mjs';
@@ -14,12 +14,11 @@ import { buildModuleGraph } from '../graphs/module.mjs';
 import { evaluate } from '../evaluate/index.mjs';
 import { validateBaseline } from './review.mjs';
 import { importExternal } from './external.mjs';
+import { factsSnapshotId, stableJson } from './snapshot.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
-export function stableJson(value) {
-  return `${JSON.stringify(value, null, 2)}\n`;
-}
+export { stableJson };
 
 export function loadConfig(explicit) {
   const defaults = JSON.parse(fs.readFileSync(path.join(HERE, '..', 'config', 'defaults.json'), 'utf8'));
@@ -79,7 +78,7 @@ export function extractFacts(root, { language = null, config = null, onCapture, 
   const cfg = config && typeof config === 'object' ? config : loadConfig(config);
   const adapter = selectAdapter(root, cfg, language);
   const facts = adapter.extract(root, cfg, { onCapture, capturedOnly });
-  facts.repository.snapshotId = createHash('sha256').update(stableJson(facts)).digest('hex');
+  facts.repository.snapshotId = factsSnapshotId(facts);
   const errors = schemaErrors('raw-facts', facts);
   if (errors.length) fail('extract/schema-invalid', 'Extractor output violates raw-facts.schema.json.', {
     subject: { adapter: adapter.id }, evidence: { errors: errors.slice(0, 20) }, supportedFixes: ['this is an analyzer bug; report it with the evidence'],
@@ -139,7 +138,22 @@ export function validateFacts(graph, facts) {
   }
   if (graph.fileModules && Array.isArray(facts.files)) {
     const roles = new Set(graph.excluded.roles);
-    const files = new Set(facts.files.filter((f) => !roles.has(f.role)).map((f) => f.path));
+    const files = new Set();
+    const linesByModule = new Map();
+    for (const file of facts.files) {
+      if (roles.has(file.role)) continue;
+      files.add(file.path);
+      const id = graph.fileModules[file.path];
+      linesByModule.set(id, (linesByModule.get(id) ?? 0) + file.loc);
+    }
+    if (graph.excluded.files !== facts.files.length - files.size) {
+      errors.push({ path: '/excluded/files', message: 'must match excluded raw-facts files' });
+    }
+    graph.modules.forEach((module, index) => {
+      if ((linesByModule.get(module.id) ?? 0) !== module.loc) {
+        errors.push({ path: `/modules/${index}/loc`, message: 'must match raw-facts lines in owned files' });
+      }
+    });
     const ownership = Object.keys(graph.fileModules);
     // Reconcile dependency aggregates using the supplied, validated ownership map.
     // Evidence samples and ordering are deliberately not part of this comparison.

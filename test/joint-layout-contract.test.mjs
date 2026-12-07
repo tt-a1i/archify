@@ -186,7 +186,7 @@ test('late owner work before the last comparison rejects at 960 instead of false
 // a fake transport/clock. No Chrome process and no real 15-second sleep needed.
 // Frame and wall-clock limits are independent: the CLI can time out before960.
 test('forever-pending joint inspection still fails at the unchanged 15000ms CDP boundary without fallback', async () => {
-  const visualSource = fs.readFileSync(path.join(root, 'archify/bin/visual-check.mjs'), 'utf8');
+  const visualSource = fs.readFileSync(path.join(root, 'archify/bin/visual-check-browser.mjs'), 'utf8');
   const pipeSource = visualSource.slice(visualSource.indexOf('class PipeCdp {'), visualSource.indexOf('export function chromeVisualBrowserArgs'));
   const timers = new Map();
   let nextTimer = 0;

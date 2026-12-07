@@ -197,6 +197,8 @@ Field rows: `entity.field | type | keys? | references?`, keys `pk`, `fk`, `uk` c
 
 Other native types (`dataflow`, `lifecycle`, `class`, `waterfall`) and diagrams that need explicit geometry use a same-directory spec file: `@diagram dataflow source=events.dataflow.json`, written with the Skill's native authoring workflow.
 
+For an inline diagram, edit the reported spec path; for an editable source file, edit that file. Correct shorthand on the indicated line; replace a frozen panel rather than editing its retained source. A native detail card is available in Explore, not in the static page or its print/image exports.
+
 ## Charts
 
 A ```` ```mermaid ```` fence draws a chart from numbers: `pie`, `xychart-beta` (bar and line), `quadrantChart`, `sankey-beta`, `radar-beta` or `venn-beta`. The page renders it to static SVG in the page theme. An optional `title="..."` becomes the caption.
@@ -226,7 +228,7 @@ Inline diagrams inherit the page locale unless they set their own. The Explainer
 | Directive | Header arguments | Rows |
 | --- | --- | --- |
 | `@answer` | `scope="..."`, optional `span=1..12` (exact desktop columns, like panel spans) | none |
-| `@meta` | `locale` (bundled diagram Viewer catalogs include `en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`, `ru`), `quality_profile`, `style` (`clean`, `editorial`, `product`, `swiss`; readers can switch), `repo_url`, `repo_revision` | none |
+| `@meta` | `locale` (bundled diagram Viewer catalogs include `en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`, `ru`, `th`), `quality_profile`, `style` (`clean`, `editorial`, `product`, `swiss`; readers can switch), `repo_url`, `repo_revision` | none |
 | `@source <id>` | `title`, `url`, or `path` with `lines=start:end` | none |
 | `@steps` | `id` | `id | title | detail? | diagram-id? | node? | from~to? | edge-ids?` (node and route are exclusive) |
 | `@callout` | `id`, `level=note|warning|open-question`, `title` | one cell per row; rows join into paragraphs |
@@ -268,6 +270,8 @@ Prefer a specific question as each panel title. `{#id}` gives a stable ID for li
 When two examples need to start side by side below the conclusion, use `@answer span=12` with `span=6` on each example panel. The optional answer span uses the same 1–12 column range as panels; phone layouts still stack at full width. Leave it out for automatic placement.
 
 ## Delivery
+
+Use the generated light DOM for page content. The single-file page carries its frozen assets and native diagram payloads and must not fetch external resources automatically. The static check rejects hand-authored `<template>` elements with `shadowrootmode="open"` or `shadowrootmode="closed"`.
 
 ```sh
 node archify/bin/archify.mjs finalize explainer candidate.archify.md answer.html --json

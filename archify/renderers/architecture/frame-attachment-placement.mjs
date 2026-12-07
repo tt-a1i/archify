@@ -2,6 +2,67 @@ import { horizontalLabelClearance } from './routing.mjs';
 
 const attachmentGap = 40;
 
+// A pair of frame members can reach a stack of common targets from opposite
+// sides. Split the targets across the frame so each stack needs fewer lanes.
+export function* sharedFrameTargetPlacements({ boxes, routes, titles }, crossings) {
+  const relations = routes.map(({ relation }) => relation);
+  const crossed = new Set(crossings.flat());
+  const framed = new Set(titles.boundaries.flatMap(frame => frame.wraps));
+  for (const frame of titles.boundaries) {
+    if (frame.wraps.length !== 2) continue;
+    const members = new Set(frame.wraps);
+    const attachments = relations.filter(({ from, to }) => members.has(from) || members.has(to));
+    const targets = [...new Set(attachments.filter(({ from, to }) => members.has(from) && !framed.has(to))
+      .map(({ to }) => to))].filter(id => {
+      const incoming = relations.filter(({ from, to }) => from === id || to === id);
+      return incoming.length === 2 && incoming.every(({ from, to }) => to === id && members.has(from))
+        && incoming[0].from !== incoming[1].from;
+    });
+    if (targets.length < 2 || targets.length > 6
+        || !attachments.some(edge => crossed.has(edge) && targets.includes(edge.to))) continue;
+    const entries = attachments.filter(edge => !targets.includes(edge.to));
+    const [entry] = entries;
+    if (entries.length > 1 || (entry && (!members.has(entry.to) || framed.has(entry.from)
+        || relations.some(edge => edge !== entry && (edge.from === entry.from || edge.to === entry.from))))) continue;
+    const [first, second] = (entry ? [entry.to, ...frame.wraps.filter(id => id !== entry.to)] : frame.wraps)
+      .map(id => boxes.get(id));
+    const sinks = targets.map(id => boxes.get(id));
+    for (const vertical of [false, true]) {
+      const [span, depth] = vertical ? ['height', 'width'] : ['width', 'height'];
+      const pad = frame.pad ?? 30;
+      const separation = (first[span] + second[span]) / 2 + Math.max(...sinks.map(box => box[span])) + 16;
+      const frameDepth = Math.max(first[depth], second[depth]) / 2 + pad;
+      for (const reverse of [false, true]) {
+        const moved = new Map(boxes);
+        const place = (box, u, v) => {
+          const cx = frame.x + frame.width / 2 + (vertical ? v : u);
+          const cy = frame.y + frame.height / 2 + (vertical ? u : v);
+          moved.set(box.id, { ...box, x: cx - box.width / 2, y: cy - box.height / 2, cx, cy });
+        };
+        place(first, -separation / 2, 0);
+        place(second, separation / 2, 0);
+        if (entry) {
+          const source = boxes.get(entry.from);
+          const leadingInset = vertical ? Math.max(pad, 24) : pad;
+          const externalGap = vertical ? 38 : Math.max(62, horizontalLabelClearance(entry) - 30);
+          const gap = Math.max(leadingInset + externalGap, vertical ? 68 : Math.max(92, horizontalLabelClearance(entry)));
+          place(source, -separation / 2 - (first[span] + source[span]) / 2 - gap, 0);
+        }
+        const ordered = reverse ? [...sinks].reverse() : sinks;
+        const split = Math.ceil(sinks.length / 2);
+        for (const [stack, direction] of [[ordered.slice(0, split), -1], [ordered.slice(split), 1]]) {
+          let offset = frameDepth + 12;
+          for (const sink of stack) {
+            place(sink, 0, direction * (offset + sink[depth] / 2));
+            offset += sink[depth] + 36;
+          }
+        }
+        yield moved;
+      }
+    }
+  }
+}
+
 function placeLeavesByAttachment(frames, links, layout, adjustedPeers, axes) {
   const [across, span, inset, along, depth] = axes;
   const ranks = new Map();

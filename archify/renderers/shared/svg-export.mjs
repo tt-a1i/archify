@@ -3,8 +3,10 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { withoutCardMessage, withoutCardRepairs } from './diagnostics.mjs';
 import { createOwnedTempDirectory } from './owned-temp-directory.mjs';
-import { publishOutputAtomically } from './cli.mjs';
+import { resolveOutputPath } from './output-path.mjs';
+import { publishStorySvgOutputs } from '../../story/output.mjs';
 import { BAKE_PRESETS, BAKE_THEMES, assertCamoSafeSvg, authoredPreset, bakeSvg, extractCanonicalSvg, loadViewerStyles } from './svg-bake.mjs';
 
 const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -82,6 +84,13 @@ async function renderToHtml({ type, input, env }) {
   const temporary = createOwnedTempDirectory('archify-export-svg-');
   try {
     return renderDiagramHtml({ type, input, out: path.join(temporary.path, `${type}.html`), env });
+  } catch (error) {
+    if (error instanceof SvgExportError) {
+      error.message = withoutCardMessage(error.message, error.diagnostics);
+      error.diagnostics = withoutCardRepairs(error.diagnostics, 'the exported SVG')
+        .map(entry => ({ ...entry, subject: { ...entry.subject, input } }));
+    }
+    throw error;
   } finally {
     await temporary.cleanup();
   }
@@ -113,11 +122,25 @@ export async function exportSvgArtifacts({ type, input, output, theme = 'both', 
       diagnostics: [{ code: 'input/not-found', message: `Input file not found: ${inputPath}`, supportedFixes: ['pass an existing diagram JSON path'] }],
     });
   }
+  const paths = exportOutputPaths(output, themes);
+  const files = Object.values(paths);
+  const guard = file => {
+    try {
+      resolveOutputPath({
+        requestedOutput: file, requiredExtension: '.svg', inputPaths: [inputPath],
+        inputDescription: 'the diagram input', otherOutputPaths: files.filter(sibling => sibling !== file),
+      });
+    } catch (error) {
+      const diagnostics = error.archifyDiagnostics ?? [];
+      throw new SvgExportError(error.message, {
+        code: diagnostics[0]?.code || 'export/output-publication', stage: 'output', diagnostics,
+      });
+    }
+  };
+  for (const file of files) guard(file);
   const canonical = extractCanonicalSvg(html ?? await renderToHtml({ type, input: inputPath, env }));
   const resolvedPreset = preset || authoredPreset(canonical) || 'classic';
-  const paths = exportOutputPaths(output, themes);
-  const outputs = [];
-  for (const currentTheme of themes) {
+  const prepared = themes.map(currentTheme => {
     const svg = bakeSvg(canonical, { theme: currentTheme, preset: resolvedPreset, diagramType: type, animateFlow, styles });
     const camo = assertCamoSafeSvg(svg, { assert: false });
     if (!camo.ok) {
@@ -127,16 +150,27 @@ export async function exportSvgArtifacts({ type, input, output, theme = 'both', 
         diagnostics: camo.problems.map((problem) => ({ code: problem.code, message: problem.message, subject: { theme: currentTheme }, supportedFixes: [problem.fix] })),
       });
     }
-    const target = paths[currentTheme];
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    publishOutputAtomically(target, svg);
-    outputs.push({
-      theme: currentTheme,
-      path: target,
-      bytes: camo.bytes,
-      sha256: sha256(svg),
-      animated: svg.includes('data-archify-bake="animate-flow"'),
-      camo: { ok: camo.ok, bytes: camo.bytes, maxBytes: camo.maxBytes, problems: camo.problems },
+    return {
+      svg,
+      receipt: {
+        theme: currentTheme,
+        path: paths[currentTheme],
+        bytes: camo.bytes,
+        sha256: sha256(svg),
+        animated: svg.includes('data-archify-bake="animate-flow"'),
+        camo: { ok: camo.ok, bytes: camo.bytes, maxBytes: camo.maxBytes, problems: camo.problems },
+      },
+    };
+  });
+  try {
+    publishStorySvgOutputs(files, guard, publish => {
+      for (const { receipt, svg } of prepared) publish(receipt.path, svg);
+    }, { svgLabel: 'SVG output', outputLabel: 'SVG output', codePrefix: 'export' });
+  } catch (error) {
+    if (error instanceof SvgExportError && !error.archifyDiagnostics?.length) throw error;
+    const diagnostics = error.archifyDiagnostics ?? [];
+    throw new SvgExportError(error.message, {
+      code: diagnostics[0]?.code || 'export/output-publication', stage: 'output', diagnostics,
     });
   }
   return {
@@ -148,6 +182,6 @@ export async function exportSvgArtifacts({ type, input, output, theme = 'both', 
     theme,
     preset: resolvedPreset,
     animateFlow: Boolean(animateFlow),
-    outputs,
+    outputs: prepared.map(({ receipt }) => receipt),
   };
 }

@@ -97,6 +97,7 @@ export async function runTask(argv, { now = new Date() } = {}) {
   if (options['--base-root']) return runChangeQuestion(options);
   const { buildTask, renderTaskMarkdown, validateTask, readJson } = await import('../lib/task.mjs');
   const { verifyTask } = await import('../lib/evidence.mjs');
+  const { savedReviewFor } = await import('../lib/review.mjs');
   const { stableJson } = await import('../lib/analysis.mjs');
   const root = options['--root'] ? path.resolve(options['--root']) : null;
   if (root && (!fs.existsSync(root) || !fs.statSync(root).isDirectory())) fail('cli/root-invalid', `Not a directory: ${options['--root']}`, { subject: { option: '--root' }, supportedFixes: ['pass the directory that was analyzed'] });
@@ -133,8 +134,8 @@ export async function runTask(argv, { now = new Date() } = {}) {
     const findings = need('findings.json');
     const facts = need('raw-facts.json');
     const reviewFile = path.join(analysis, 'review.json');
-    const review = fs.existsSync(reviewFile) ? readJson(reviewFile, 'review.json') : null;
-    task = buildTask({ findings, facts, ids: options['--finding'], review, commands: options['--command'].map((command) => ({ command, purpose: 'project check', source: 'provided with --command' })) });
+    const review = fs.existsSync(reviewFile) ? savedReviewFor(readJson(reviewFile, 'review.json'), findings) : null;
+    task = buildTask({ findings, facts, ids: options['--finding'], review, commands: options['--command'].map((command) => ({ command, purpose: 'project check', source: 'provided with --command' })) }, { requireSnapshotId: true });
   }
   if (root) task = verifyTask(task, root, { now });
 

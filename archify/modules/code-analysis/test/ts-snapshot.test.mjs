@@ -5,6 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import ts from '../vendor/typescript.cjs';
 import { extract } from '../extract/ts/index.mjs';
+import { snapshotHostTools } from '../extract/ts/snapshot-host.mjs';
 
 const config = JSON.parse(fs.readFileSync(new URL('../config/defaults.json', import.meta.url)));
 const nodeNext = { allowJs: true, module: 'NodeNext', moduleResolution: 'NodeNext' };
@@ -30,6 +31,39 @@ function afterCapture(action, operation) {
   try { const result = operation(); assert.ok(ran); return result; }
   finally { Object.defineProperty(ts.sys, 'useCaseSensitiveFileNames', descriptor); }
 }
+
+test('snapshot host lists immediate captured directories with the compiler host’s casing', () => {
+  const root = path.resolve('snapshot-root');
+  const capture = {
+    names: ['Src/Sibling/index.ts', 'Src/Feature/Zeta/c.ts', 'src/feature/Alpha/index.ts', 'Src/Feature/zeta/second.ts'],
+    contents: new Map(),
+    assertFileUnchanged() {},
+  };
+  const cases = [
+    ['', ['Src', 'src'], ['src']],
+    ['Src', ['Src/Feature', 'Src/Sibling'], ['src/feature', 'src/sibling']],
+    ['src', ['src/feature'], ['src/feature', 'src/sibling']],
+    ['Src/Feature', ['Src/Feature/Zeta', 'Src/Feature/zeta'], ['src/feature/alpha', 'src/feature/zeta']],
+    ['src/feature', ['src/feature/Alpha'], ['src/feature/alpha', 'src/feature/zeta']],
+    ['SRC/FEATURE', [], ['src/feature/alpha', 'src/feature/zeta']],
+    ['Src/Sibling', [], []],
+    ['Src/missing', [], []],
+    ['missing', [], []],
+  ];
+  for (const useCaseSensitiveFileNames of [true, false]) {
+    const { snapshotHost } = snapshotHostTools({ sys: { useCaseSensitiveFileNames } });
+    const host = snapshotHost(root, capture, { capturedOnly: true });
+    for (const [dir, sensitive, insensitive] of cases) {
+      const expected = useCaseSensitiveFileNames ? sensitive : insensitive;
+      assert.deepEqual(host.getDirectories(path.join(root, dir)), expected.map(child => {
+        const absolute = path.join(root, child);
+        return useCaseSensitiveFileNames ? absolute : absolute.toLowerCase();
+      }), `${dir || '.'} (case sensitive: ${useCaseSensitiveFileNames})`);
+    }
+    assert.equal(host.directoryExists(path.join(root, 'Src/Sibling')), true);
+    assert.equal(host.directoryExists(path.join(root, 'Src/missing')), false);
+  }
+});
 
 test('TypeScript pins root and extended config, package metadata, sources and resolution inventory', t => {
   const root = fixture(t, {

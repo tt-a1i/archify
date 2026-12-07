@@ -64,6 +64,8 @@ Semantic checks: a realization runs from a non-interface to an interface
 (`class/realization-target`); inheritance never crosses the interface boundary
 (`class/inheritance-kind`); inheritance cannot form a cycle
 (`class/inheritance-cycle`); a relationship cannot connect a type to itself.
+Unknown relationship endpoints report exact spelling candidates and offer
+`source-confirmed-reference` bundles when the declared types match uniquely and the edits pass verification.
 
 ## Layout
 

@@ -5,15 +5,72 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { renderSequence } from '../archify/renderers/sequence/render-sequence.mjs';
+import { renderDiagramHtml } from '../archify/renderers/shared/cli.mjs';
+import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
+import { failedDiagnostic, showcase } from './helpers/showcase-validation.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const renderer = path.resolve(__dirname, '..', 'archify', 'renderers', 'sequence', 'render-sequence.mjs');
 const cli = path.resolve(__dirname, '..', 'archify', 'bin', 'archify.mjs');
+const template = fs.readFileSync(new URL('../archify/assets/template.html', import.meta.url), 'utf8');
 // An unedited first draft with two abutting segments (140-300, 300-520). On
 // dev the first label climbed behind the participant headers and the second
 // climbed into the first segment, where it named the wrong phase.
 const fixture = path.join(__dirname, 'fixtures', 'sequence-first-draft', 'scan-to-pay.sequence.json');
 const PARTICIPANT_BOTTOM = 72 + 60;
+
+test('Sequence verifies message and activation typos against the full timeline', t => {
+  const validate = showcase(t, 'sequence');
+  const good = JSON.parse(fs.readFileSync(new URL('../archify/examples/cache-miss-request.sequence.json', import.meta.url), 'utf8'));
+  assert.equal(validate(good).ok, true);
+  for (const [collection, field, typo, expected, suffix, evidenceKey, pattern] of [
+    ['messages', 'from', 'uesr', 'user', 'unknown-endpoint', 'verifiedNodeId',
+      /^if .*, set \/messages\/0\/from to verified node id "user"$/],
+    ['messages', 'to', 'wbe', 'web', 'unknown-endpoint', 'verifiedNodeId',
+      /^if .*, set \/messages\/0\/to to verified node id "web"$/],
+    ['activations', 'participant', 'wbe', 'web', 'unknown-activation-participant', 'verifiedParticipantId',
+      /^if .*, set \/activations\/0\/participant to "web"$/],
+  ]) {
+    const draft = structuredClone(good);
+    draft[collection][0][field] = typo;
+    const code = `sequence/${suffix}`;
+    const issue = failedDiagnostic(validate(draft), code);
+    assert.equal(issue.subject.path, `/${collection}/0/${field}`);
+    assert.deepEqual(issue.evidence.candidates, [expected]);
+    assert.equal(issue.evidence[evidenceKey], expected);
+    assert.equal(issue.supportedFixes.length, 1);
+    assert.match(issue.supportedFixes[0], pattern);
+    draft.messages.at(-1).y = 9999;
+    const blocked = failedDiagnostic(validate(draft), code);
+    assert.deepEqual(blocked.evidence.candidates, [expected]);
+    assert.equal(blocked.evidence[evidenceKey], undefined);
+    assert.doesNotMatch(blocked.supportedFixes.join(' '), /set \//);
+  }
+});
+
+test('Sequence endpoint choices exclude the opposite endpoint and duplicate declarations', t => {
+  const validate = showcase(t, 'sequence');
+  const diagram = {
+    participants: ['ba', 'ab', 'bax'].map(id => ({ id, label: id, type: 'backend' })),
+    messages: [{ from: 'ba', to: 'bax', label: 'Send', y: 170 }],
+  };
+  diagram.messages[0].to = 'bac';
+  const self = failedDiagnostic(validate(diagram), 'sequence/unknown-endpoint');
+  assert.deepEqual(self.evidence.candidates, ['bax']);
+  assert.equal(self.evidence.verifiedNodeId, 'bax');
+
+  diagram.messages[0] = { ...diagram.messages[0], from: 'sender', to: 'ba' };
+  diagram.participants[0] = { id: 'sender', label: 'Sender', type: 'backend' };
+  const ambiguous = failedDiagnostic(validate(diagram), 'sequence/unknown-endpoint');
+  assert.deepEqual(ambiguous.evidence.candidates, ['ab', 'bax']);
+  assert.doesNotMatch(ambiguous.supportedFixes.join(' '), /set \//);
+
+  diagram.participants.push({ ...diagram.participants[1] });
+  const duplicate = failedDiagnostic(validate(diagram), 'sequence/unknown-endpoint');
+  assert.deepEqual(duplicate.evidence.candidates, ['bax']);
+  assert.equal(duplicate.evidence.verifiedNodeId, undefined);
+  assert.doesNotMatch(duplicate.supportedFixes.join(' '), /set \//);
+});
 
 // The draft's note at y320 touches the reply label at y352. Title-placement
 // cases retain the annotation and give that reply plus later messages 12px
@@ -26,16 +83,32 @@ function spacedScanToPay() {
 }
 
 function render(diagram, publicCli = false) {
+  if (!publicCli) {
+    try {
+      const svg = renderSequence(diagram, { template });
+      const html = renderDiagramHtml({
+        template, svg, diagram, diagramType: 'sequence', meta: diagram.meta, cards: diagram.cards,
+      });
+      return { status: 0, stdout: '', stderr: '', html };
+    } catch (error) {
+      if (!error.archifyDiagnostics?.length) throw error;
+      return { status: 1, stdout: '', stderr: error.message, html: '', diagnostics: error.archifyDiagnostics };
+    }
+  }
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-sequence-segments-'));
-  const input = path.join(directory, 'candidate.json');
-  const output = path.join(directory, 'candidate.html');
-  fs.writeFileSync(input, JSON.stringify(diagram));
-  const args = publicCli ? [cli, 'render', 'sequence', input, output] : [renderer, input, output];
-  const result = spawnSync(process.execPath, args, { cwd: directory, encoding: 'utf8' });
-  return { ...result, input, html: result.status === 0 ? fs.readFileSync(output, 'utf8') : '' };
+  try {
+    const input = path.join(directory, 'candidate.json');
+    const output = path.join(directory, 'candidate.html');
+    fs.writeFileSync(input, JSON.stringify(diagram));
+    const result = spawnSync(process.execPath, [cli, 'render', 'sequence', input, output],
+      { cwd: directory, encoding: 'utf8' });
+    return { ...result, html: result.status === 0 ? fs.readFileSync(output, 'utf8') : '' };
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
 }
 
-const labels = (html) => [...html.matchAll(/data-segment-id="(\d+)">\s*<rect x="([\d.]+)" y="([\d.-]+)" width="([\d.]+)" height="([\d.]+)"/g)]
+const labels = (html) => [...html.matchAll(/data-segment-id="(\d+)"[^>]*>\s*<rect x="([\d.]+)" y="([\d.-]+)" width="([\d.]+)" height="([\d.]+)"/g)]
   .map((match) => ({ index: +match[1], x: +match[2], y: +match[3], width: +match[4], height: +match[5] }));
 
 test('abutting segment labels stay in their own phase and clear of the participant headers', () => {
@@ -226,7 +299,7 @@ for (const profile of ['standard', 'showcase']) {
     else {
       assert.notEqual(result.status, 0);
       assert.match(result.stdout + result.stderr, /bottom edge at y 202 runs along message "ping"/);
-      const validated = spawnSync(process.execPath, [cli, 'validate', 'sequence', result.input, '--json'], { encoding: 'utf8' });
+      const validated = validateScheduleOnCli(diagram);
       const diagnostic = JSON.parse(validated.stdout).diagnostics.find(entry => entry.code === 'sequence/segment-message-border-run');
       assert.equal(diagnostic.subject.path, '/segments/0/to');
       assert.equal(diagnostic.evidence.borderY, 202);
@@ -244,19 +317,398 @@ test('the unedited payment draft reports its note overlap with a valid spacing r
   const diagram = JSON.parse(fs.readFileSync(fixture, 'utf8'));
   const rejected = render(diagram, true);
   assert.notEqual(rejected.status, 0);
-  const validated = spawnSync(process.execPath, [cli, 'validate', 'sequence', rejected.input, '--json'], { encoding: 'utf8' });
+  const validated = validateScheduleOnCli(diagram);
   const diagnostic = JSON.parse(validated.stdout).diagnostics.find(entry => entry.code === 'sequence/note-overlap');
   assert.ok(diagnostic, validated.stdout);
   assert.equal(diagnostic.subject.path, '/messages/5/note');
   assert.equal(diagnostic.evidence.blocker.path, '/messages/6/y');
-  assert.equal(diagnostic.evidence.requiredY, 364);
-  assert.deepEqual(diagnostic.supportedFixes, [], 'moving only the reply would crowd the following message');
-  const repaired = render(spacedScanToPay(), true);
+  const repair = diagnostic.evidence.verifiedRepair;
+  assert.equal(repair?.kind, 'optional-vertical-schedule', validated.stdout);
+  assert.equal(repair.scope, 'complete-sequence-compile');
+  assert.deepEqual(repair.changes.map(({ path }) => path), ['/messages/6/y', '/messages/7/y']);
+  const plain = validateScheduleOnCli(diagram, { json: false });
+  assert.equal(plain.status, 1);
+  for (const { path, value } of repair.changes) {
+    assert.ok(plain.stderr.includes(`${path} to ${value}`), plain.stderr);
+  }
+  const candidate = applySchedule(diagram, validated);
+  const [reply, publish] = candidate.messages.slice(6, 8);
+  assert.ok(reply.y >= diagnostic.evidence.requiredY, 'the reply clears the note');
+  assert.ok(publish.y - reply.y >= 28, 'the reply and publish arrows have room');
+  assert.deepEqual(candidate.messages.slice(8), diagram.messages.slice(8), 'downstream messages absorb the shift');
+  const repaired = render(candidate, true);
   assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
+  const check = checkRenderOutputHtml(repaired.html);
+  assert.equal(check.ok, true);
+  assert.deepEqual(check.composition.issues, []);
   assert.match(repaired.html, /需验签，并按订单号幂等处理/, 'repair preserves the authored annotation');
   diagram.meta.quality_profile = 'standard';
   const compatible = render(diagram, true);
   assert.equal(compatible.status, 0, compatible.stdout + compatible.stderr);
+});
+
+function validateSchedule(diagram, { json = true } = {}) {
+  if (!json) return validateScheduleOnCli(diagram, { json });
+  const rendered = render(diagram);
+  const receipt = rendered.status === 0
+    ? checkRenderOutputHtml(rendered.html)
+    : { ok: false, diagnostics: rendered.diagnostics };
+  return { status: receipt.ok ? 0 : 1, stdout: JSON.stringify(receipt), stderr: rendered.stderr };
+}
+
+function validateScheduleOnCli(diagram, { json = true } = {}) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-sequence-schedule-'));
+  try {
+    const input = path.join(directory, 'input.json');
+    fs.writeFileSync(input, JSON.stringify(diagram));
+    return spawnSync(process.execPath, [cli, 'validate', 'sequence', input, ...(json ? ['--json'] : [])],
+      { cwd: directory, encoding: 'utf8' });
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+function applySchedule(diagram, validated = validateSchedule(diagram)) {
+  assert.equal(validated.status, 1, validated.stdout + validated.stderr);
+  const { diagnostics } = JSON.parse(validated.stdout);
+  const repair = diagnostics.find(entry => entry.evidence.verifiedRepair)?.evidence.verifiedRepair;
+  assert.equal(repair?.kind, 'optional-vertical-schedule', validated.stdout);
+  const candidate = structuredClone(diagram);
+  for (const { op, path, value } of repair.changes) {
+    assert.equal(op, 'replace');
+    assert.match(path, /^\/(?:messages\/\d+\/y|(?:segments|activations)\/\d+\/(?:from|to))$/);
+    const [, collection, index, field] = path.split('/');
+    candidate[collection][Number(index)][field] = value;
+  }
+  return candidate;
+}
+
+function independentRequests() {
+  return {
+    schema_version: 1, diagram_type: 'sequence',
+    meta: { title: 'Independent requests', output: 'schedule.html', quality_profile: 'showcase' },
+    participants: ['a', 'b', 'c', 'd'].map(id => ({ id, type: 'backend', label: id.toUpperCase() })),
+    messages: [
+      { from: 'a', to: 'b', y: 200, label: 'Request' },
+      { from: 'b', to: 'a', y: 212, label: 'Response' },
+      { from: 'c', to: 'd', y: 220, label: 'Fetch' },
+    ],
+  };
+}
+
+test('a verified schedule cannot move a forward ahead of its request', () => {
+  const diagram = independentRequests();
+  diagram.messages = [
+    { from: 'a', to: 'b', y: 200, label: 'Start' },
+    { from: 'a', to: 'd', y: 200, label: 'Request' },
+    { from: 'd', to: 'c', y: 200, label: 'Forward' },
+  ];
+  const validated = validateSchedule(diagram);
+  assert.equal(validated.status, 1, validated.stdout + validated.stderr);
+  const { diagnostics } = JSON.parse(validated.stdout);
+  assert.ok(diagnostics.some(entry => entry.code === 'sequence/message-spacing'));
+  assert.ok(diagnostics.every(entry => !entry.evidence.verifiedRepair), validated.stdout);
+});
+
+test('a verified schedule preserves parallel rows, region membership, and downstream slack', () => {
+  const diagram = independentRequests();
+  diagram.messages[0].note = 'Keep this annotation';
+  diagram.messages[2].y = 212;
+  diagram.messages.push(
+    { from: 'a', to: 'b', y: 250, label: 'Confirm' },
+    { from: 'a', to: 'b', y: 410, label: 'Finish' },
+  );
+  diagram.segments = [{ from: 140, to: 214, label: 'Review' }];
+  diagram.activations = [{ participant: 'a', from: 212, to: 250 }];
+  const validated = validateSchedule(diagram);
+  const { diagnostics } = JSON.parse(validated.stdout);
+  for (const code of ['sequence/message-spacing', 'sequence/message-label-overlap', 'sequence/segment-message-border-run']) {
+    assert.ok(diagnostics.some(entry => entry.code === code), code);
+  }
+  const candidate = applySchedule(diagram, validated);
+  const [request, reply, fetch, confirm, finish] = candidate.messages;
+  assert.equal(reply.y, fetch.y, 'independent messages stay on the same row');
+  assert.ok(reply.y - request.y >= 28 && confirm.y - reply.y >= 28, 'overlapping arrows have room');
+  assert.ok(request.y + 22 + 2 <= reply.y - 20, 'the note clears the reply label');
+  assert.equal(finish.y, 410, 'downstream slack absorbs the earlier shifts');
+  for (const collection of ['segments', 'activations']) {
+    const membership = spec => spec.messages.map(({ y }) => y >= spec[collection][0].from && y <= spec[collection][0].to);
+    assert.deepEqual(membership(candidate), membership(diagram), collection);
+  }
+  assert.ok(candidate.segments[0].to - reply.y >= 4);
+  const repaired = render(candidate, true);
+  assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
+  const check = checkRenderOutputHtml(repaired.html);
+  assert.equal(check.ok, true, JSON.stringify(check.composition.issues));
+  assert.deepEqual(check.composition.sequenceNoteBorders ?? [], []);
+});
+
+test('a fixed standard canvas withholds a schedule that would hide the automatic legend', () => {
+  const diagram = independentRequests();
+  Object.assign(diagram.meta, { viewBox: [920, 480], quality_profile: 'standard' });
+  diagram.messages = [308, 316, 324, 332].map((y, i) => ({ from: 'a', to: 'b', y, label: `Message ${i}` }));
+
+  // A legal schedule with the same content bottom confirms the legend fits there.
+  const spaced = { ...diagram, messages: diagram.messages.map((message, i) => ({ ...message, y: 248 + i * 28 })) };
+  const rendered = render(spaced, true);
+  assert.equal(rendered.status, 0, rendered.stdout + rendered.stderr);
+  assert.ok(rendered.html.includes('<g data-legend=""'), 'the implicit legend fits at the original content bottom');
+
+  const validated = validateSchedule(diagram);
+  assert.equal(validated.status, 1, validated.stdout + validated.stderr);
+  const { diagnostics } = JSON.parse(validated.stdout);
+  assert.ok(diagnostics.some(entry => entry.code === 'sequence/message-spacing'));
+  assert.ok(diagnostics.every(entry => !entry.evidence.verifiedRepair), validated.stdout);
+});
+
+test('a fixed standard canvas uses a tighter schedule to keep the automatic legend visible', () => {
+  const diagram = independentRequests();
+  Object.assign(diagram.meta, { viewBox: [920, 480], quality_profile: 'standard' });
+  diagram.messages = [316, 324, 332].map((y, i) => ({ from: 'a', to: 'b', y, label: `Message ${i}` }));
+  diagram.messages.push({ from: 'c', to: 'd', y: 340, label: 'Fetch' });
+
+  const candidate = applySchedule(diagram);
+  const repaired = render(candidate, true);
+  assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
+  assert.match(repaired.html, /<svg viewBox="0 0 920 480"/);
+  assert.ok(repaired.html.includes('<g data-legend=""'), 'the repaired timeline still displays its legend');
+});
+
+test('a verified schedule keeps unaffected fractional activation boundaries exact', () => {
+  const diagram = independentRequests();
+  for (const to of [161.8, 160.8]) {
+    diagram.activations = [{ participant: 'a', from: 160.2, to }, { participant: 'b', from: 280.2, to: 280.8 }];
+    const validated = validateSchedule(diagram);
+    const candidate = applySchedule(diagram, validated);
+    const { diagnostics } = JSON.parse(validated.stdout);
+    const { changes } = diagnostics.find(entry => entry.evidence.verifiedRepair).evidence.verifiedRepair;
+    assert.deepEqual(changes.map(edit => edit.path), ['/messages/1/y', '/messages/2/y']);
+    assert.deepEqual(candidate.activations, diagram.activations);
+    const repaired = validateSchedule(candidate);
+    assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
+  }
+});
+
+test('a fixed canvas keeps trailing activation and segment ends that already clear the repaired rows', () => {
+  const diagram = independentRequests();
+  Object.assign(diagram.meta, { viewBox: [920, 480], legend: { mode: 'hidden' } });
+  diagram.messages = Array.from({ length: 6 }, (_, i) => ({ from: 'a', to: 'b', y: 185 + i * 8, label: `Message ${i}` }));
+  diagram.activations = [{ participant: 'a', from: 170, to: 398 }];
+
+  for (const segments of [[], [{ from: 150, to: 398, label: 'Requests' }]]) {
+    diagram.segments = segments;
+    const candidate = applySchedule(diagram);
+    assert.equal(candidate.activations[0].to, 398);
+    assert.deepEqual(candidate.segments, segments);
+    for (const { y } of candidate.messages) {
+      assert.ok(y >= candidate.activations[0].from && y <= candidate.activations[0].to);
+    }
+    const repaired = render(candidate, true);
+    assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
+    assert.match(repaired.html, /<svg viewBox="0 0 920 480"/);
+  }
+});
+
+test('a verified schedule shifts staggered trailing activations together if they fit', () => {
+  const diagram = independentRequests();
+  Object.assign(diagram.meta, { viewBox: [920, 480], legend: { mode: 'hidden' } });
+  diagram.messages = Array.from({ length: 6 }, (_, i) => ({ from: 'a', to: 'b', y: 180 + i * 8, label: `Message ${i}` }));
+  diagram.activations = [{ participant: 'a', from: 230, to: 280 }, { participant: 'b', from: 250, to: 290 }];
+
+  const candidate = applySchedule(diagram);
+  const lastY = candidate.messages.at(-1).y;
+  assert.equal(lastY, 320);
+  const [first, second] = candidate.activations;
+  assert.equal(first.participant, 'a');
+  assert.equal(second.participant, 'b');
+  assert.ok(first.from > lastY, 'both trailing activations stay strictly after the final message');
+  assert.equal(first.to - first.from, 50, 'first activation preserves its 50px duration');
+  assert.equal(second.to - second.from, 40, 'second activation preserves its 40px duration');
+  assert.equal(second.from - first.from, 20, 'trailing activations preserve their 20px stagger');
+  assert.ok(second.to <= 415, 'shifted activations stay within the fixed timeline');
+  const repaired = validateSchedule(candidate);
+  assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
+
+  // The repaired messages still fit, but the shifted tail would end below y=415.
+  for (const message of diagram.messages) message.y += 40;
+  for (const activation of diagram.activations) {
+    activation.from += 40;
+    activation.to += 40;
+  }
+  const tight = validateSchedule(diagram);
+  assert.equal(tight.status, 1, tight.stdout + tight.stderr);
+  const { diagnostics } = JSON.parse(tight.stdout);
+  assert.ok(diagnostics.some(entry => entry.code === 'sequence/message-spacing'));
+  assert.ok(diagnostics.every(entry => !entry.evidence.verifiedRepair), tight.stdout);
+});
+
+test('a fixed canvas repairs trailing note clearance only while the segment still fits the lifeline', () => {
+  const diagram = independentRequests();
+  Object.assign(diagram.meta, { viewBox: [920, 480], legend: { mode: 'hidden' } });
+  diagram.messages = Array.from({ length: 6 }, (_, i) => ({ from: 'a', to: 'b', y: 250 + i * 8, label: `Message ${i}` }));
+  diagram.messages.at(-1).note = 'Keep this annotation';
+  diagram.segments = [{ from: 150, to: 398, label: 'Requests' }];
+  const candidate = applySchedule(diagram);
+  const noteBottom = candidate.messages.at(-1).y + 22;
+  assert.ok(noteBottom > diagram.segments[0].to);
+  assert.ok(noteBottom <= candidate.segments[0].to && candidate.segments[0].to <= 415);
+
+  for (const message of diagram.messages) message.y += 5;
+  const validation = validateSchedule(diagram);
+  assert.equal(validation.status, 1, validation.stdout + validation.stderr);
+  const { diagnostics } = JSON.parse(validation.stdout);
+  assert.ok(diagnostics.some(entry => entry.code === 'sequence/message-spacing'));
+  assert.ok(diagnostics.every(entry => !entry.evidence.verifiedRepair), validation.stdout);
+});
+
+test('clearing a note moves both independent messages on the blocked row', () => {
+  const diagram = independentRequests();
+  const [request, reply, fetch] = diagram.messages;
+  request.note = 'Keep this annotation';
+  diagram.messages = [request, { ...fetch, y: 232 }, { ...reply, y: 232 }];
+  const validated = validateSchedule(diagram);
+  assert.equal(validated.status, 1, validated.stdout + validated.stderr);
+  const diagnostic = JSON.parse(validated.stdout).diagnostics.find(entry => entry.code === 'sequence/note-overlap');
+  assert.ok(diagnostic, validated.stdout);
+  assert.ok(!diagnostic.supportedFixes.includes('set /messages/2/y to 244'));
+  const candidate = applySchedule(diagram, validated);
+  assert.equal(candidate.messages[0].y, 200);
+  assert.equal(candidate.messages[1].y, candidate.messages[2].y);
+  assert.ok(candidate.messages[2].y >= diagnostic.evidence.requiredY);
+  const repaired = validateSchedule(candidate);
+  assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
+});
+
+test('distinct message rows preserve an 8px gap or the gap available in a tight fixed canvas', () => {
+  const diagram = independentRequests();
+  const roomy = applySchedule(diagram);
+  const [, reply, fetch] = roomy.messages;
+  assert.ok(fetch.y - reply.y >= 8);
+  const valid = validateSchedule(roomy);
+  assert.equal(valid.status, 0, valid.stdout + valid.stderr);
+
+  Object.assign(diagram.meta, { viewBox: [920, 480], legend: { mode: 'hidden' } });
+  for (const message of diagram.messages) message.y += 168;
+  const tight = applySchedule(diagram);
+  const [, tightReply, tightFetch] = tight.messages;
+  assert.equal(tightFetch.y - tightReply.y, 1);
+  const fixed = validateSchedule(tight);
+  assert.equal(fixed.status, 0, fixed.stdout + fixed.stderr);
+});
+
+test('a tight fixed canvas keeps a quarter-pixel gap between independent rows', () => {
+  const diagram = independentRequests();
+  Object.assign(diagram.meta, { viewBox: [920, 480], legend: { mode: 'hidden' } });
+  diagram.participants.push({ id: 'e', type: 'backend', label: 'E' }, { id: 'f', type: 'backend', label: 'F' });
+  const [request, reply, fetch] = diagram.messages;
+  diagram.messages = [
+    { ...request, y: 367.5 },
+    { ...reply, y: 379.5 },
+    { ...fetch, y: 387.5 },
+    { from: 'e', to: 'f', y: 387.75, label: 'Notify' },
+  ];
+  const candidate = applySchedule(diagram);
+  assert.equal(candidate.messages[3].y - candidate.messages[2].y, 0.25);
+  const repaired = validateSchedule(candidate);
+  assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
+  assert.deepEqual(JSON.parse(repaired.stdout).composition.issues, []);
+});
+
+test('the payment reply repair extends an activation that originally included the reply', () => {
+  const diagram = JSON.parse(fs.readFileSync(fixture, 'utf8'));
+  diagram.messages[7].y = 400;
+  diagram.messages[8].y = 440;
+  diagram.activations = [{ participant: 'svc', from: 310, to: 357 }];
+  const initial = validateSchedule(diagram);
+  const diagnostic = JSON.parse(initial.stdout).diagnostics.find(entry => entry.code === 'sequence/note-overlap');
+  assert.ok(!diagnostic.supportedFixes.includes('set /messages/6/y to 364'));
+  const candidate = applySchedule(diagram, initial);
+  const active = spec => spec.messages.map(({ y }) => spec.activations[0].from <= y && y <= spec.activations[0].to);
+  assert.ok(candidate.messages[6].y > diagram.activations[0].to);
+  assert.deepEqual(active(candidate), active(diagram));
+  const repaired = validateSchedule(candidate);
+  assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
+});
+
+test('a single-message edit that would jump past a subsequent activation uses a joint schedule', () => {
+  const diagram = independentRequests();
+  diagram.messages = [
+    { from: 'a', to: 'b', y: 200, label: 'Request', note: 'Explain the complete retry and backoff policy in detail before starting the next request' },
+    { from: 'b', to: 'a', y: 232, label: 'Reply' },
+  ];
+  diagram.activations = [{ participant: 'a', from: 235, to: 241 }];
+  const initial = validateSchedule(diagram);
+  const diagnostic = JSON.parse(initial.stdout).diagnostics.find(entry => entry.code === 'sequence/note-overlap');
+  assert.ok(!diagnostic.supportedFixes.some(fix => /^set \/messages\/1\/y to \d+$/.test(fix)),
+    'moving only the reply past [235, 241] would reverse event order');
+  const candidate = applySchedule(diagram, initial);
+  assert.ok(candidate.messages[1].y < candidate.activations[0].from, 'reply remains before the subsequent activation');
+  assert.equal(candidate.activations[0].to - candidate.activations[0].from, 6, 'activation preserves its duration');
+  const repaired = validateSchedule(candidate);
+  assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
+});
+
+test('a schedule keeps a moved note in its phase and outside the next phase', () => {
+  const diagram = independentRequests();
+  diagram.messages[1].note = 'Keep this annotation';
+  diagram.messages[2].y = 280;
+  diagram.segments = [{ from: 140, to: 240, label: 'Phase' }, { from: 240, to: 350, label: 'Next phase' }];
+  const candidate = applySchedule(diagram);
+  assert.equal(candidate.segments[0].to, candidate.segments[1].from, 'abutting phases still share their edge');
+  assert.ok(candidate.segments[0].to >= candidate.messages[1].y + 22, 'the edge clears the complete note');
+  const repaired = validateSchedule(candidate);
+  assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
+  assert.equal(JSON.parse(repaired.stdout).composition.sequenceNoteBorders?.length ?? 0, 0);
+});
+
+test('a single reply edit that would cross a note border requires a joint schedule', () => {
+  const diagram = JSON.parse(fs.readFileSync(fixture, 'utf8'));
+  for (const message of diagram.messages.slice(7)) message.y += 40;
+  diagram.messages[6].note = 'Reply acknowledged';
+  diagram.segments[1].to = 378;
+  const candidate = applySchedule(diagram);
+  assert.ok(candidate.messages[6].y < diagram.segments[1].to, 'the arrow alone would remain in its phase');
+  assert.ok(candidate.messages[6].y + 22 > diagram.segments[1].to, 'the moved note needs a later phase end');
+  assert.ok(candidate.segments[1].to >= candidate.messages[6].y + 22);
+  const repaired = validateSchedule(candidate);
+  assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
+  assert.equal(JSON.parse(repaired.stdout).composition.sequenceNoteBorders?.length ?? 0, 0);
+});
+
+test('a pre-existing note border crossing does not block an unrelated reply edit', () => {
+  const diagram = independentRequests();
+  const [request, reply, fetch] = diagram.messages;
+  diagram.messages = [
+    { ...fetch, y: 200, note: 'Early annotation' },
+    { ...request, y: 400, note: 'Later annotation' },
+    { ...reply, y: 432 },
+  ];
+  diagram.segments = [{ from: 140, to: 215, label: 'Early phase' }];
+  const validated = validateSchedule(diagram);
+  assert.equal(validated.status, 1, validated.stdout + validated.stderr);
+  const diagnostic = JSON.parse(validated.stdout).diagnostics.find(entry => entry.code === 'sequence/note-overlap');
+  assert.equal(diagnostic?.subject.path, '/messages/1/note', validated.stdout);
+  assert.deepEqual(diagnostic.supportedFixes, ['set /messages/2/y to 444']);
+
+  diagram.messages[2].y = 444;
+  const repaired = validateSchedule(diagram);
+  assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
+  const { composition } = JSON.parse(repaired.stdout);
+  assert.deepEqual(composition.issues, []);
+  assert.deepEqual(composition.sequenceNoteBorders.map(({ subject, evidence }) => [subject.path, evidence.segment.path]),
+    [['/messages/0/note', '/segments/0/to']]);
+});
+
+test('plain validation points to the structured edits when the schedule is long', () => {
+  const diagram = independentRequests();
+  const [request, reply] = diagram.messages;
+  diagram.messages = Array.from({ length: 10 }, (_, index) => ({
+    ...(index % 2 ? reply : request), y: 200 + index * 12,
+  }));
+  const plain = validateSchedule(diagram, { json: false });
+  assert.equal(plain.status, 1);
+  assert.ok(plain.stderr.includes('validate sequence <input> --json'));
+  assert.ok(plain.stderr.includes('evidence.verifiedRepair'));
 });
 
 function neutralTitleDraft() {
@@ -337,4 +789,97 @@ test('an exhausted horizontal strip preserves compatible legacy placement', () =
   assert.ok(title.x + title.width <= 872);
   assert.ok(maskRects(result.html).some((rect) => rect.y === 72 && rectOverlaps(title, rect)),
     'the retained overlap remains unresolved rather than being called repaired');
+
+  Object.assign(diagram.meta, { column_fit: 'fixed', quality_profile: 'standard', viewBox: [920, 760] });
+  diagram.segments[0].change = 'modified';
+  const marked = render(diagram);
+  assert.equal(marked.status, 0, marked.stdout + marked.stderr);
+  const [, badge] = markedSegmentRects(marked.html);
+  assert.ok(badge.x > 700, 'the detached change badge clears the fixed participant headers');
+});
+
+function badgeClearanceDraft() {
+  const diagram = neutralTitleDraft();
+  Object.assign(diagram.meta, { column_fit: 'fixed', viewBox: [920, 760], legend: { mode: 'hidden' } });
+  diagram.segments = [{ from: 200, to: 350, label: 'A'.repeat(22) }];
+  diagram.messages = [{ from: 'b', to: 'c', y: 205, label: 'Send' }];
+  return diagram;
+}
+
+function markedSegmentRects(html) {
+  const markup = html.match(/data-segment-id="0"[^>]*>[\s\S]*?<\/g>/)?.[0] ?? '';
+  return maskRects(markup);
+}
+
+test('an adjacent change badge clears the message label without enlarging its title mask', () => {
+  const diagram = badgeClearanceDraft();
+  const unmarked = render(diagram);
+  assert.equal(unmarked.status, 0, unmarked.stderr);
+  const [title] = labels(unmarked.html);
+  const messageLabel = maskRects(unmarked.html).find(rect => rect.y === 185 && rect.height === 18);
+  assert.ok(messageLabel);
+  assert.ok(!rectOverlaps(title, messageLabel));
+  const nominalBadge = { x: title.x + title.width + 4, y: title.y + 2.5, width: 18, height: 13 };
+  assert.ok(rectOverlaps(nominalBadge, messageLabel));
+
+  diagram.segments[0].change = 'modified';
+  const marked = render(diagram);
+  assert.equal(marked.status, 0, marked.stderr);
+  const [placedTitle, placedBadge] = markedSegmentRects(marked.html);
+  assert.equal(placedTitle.width, title.width);
+  assert.ok(Math.abs(placedBadge.x - placedTitle.x - placedTitle.width - 4) < 0.05);
+  assert.ok(!rectOverlaps(placedTitle, messageLabel) && !rectOverlaps(placedBadge, messageLabel));
+});
+
+test('a detached change badge is checked against a neighboring segment title', t => {
+  const validate = showcase(t, 'sequence');
+  const diagram = badgeClearanceDraft();
+  diagram.messages[0].y = 400;
+  diagram.segments[0] = { from: 210, to: 330, label: 'A'.repeat(150), change: 'modified' };
+  const single = render(diagram);
+  assert.equal(single.status, 0, single.stderr);
+  const [title, badge] = markedSegmentRects(single.html);
+  assert.ok(badge.y < diagram.segments[0].from && badge.y + badge.height > diagram.segments[0].from,
+    'the detached pill is centered on the frame border');
+  assert.ok(badge.x + badge.width <= 920 - 48);
+
+  diagram.segments.push({ from: 229, to: 350, label: 'B'.repeat(149) });
+  const collided = render(diagram);
+  assert.equal(collided.status, 1);
+  assert.match(collided.stderr, /Segment "A+" change badge and segment "B+" label overlap/);
+  const issue = failedDiagnostic(validate(diagram), 'sequence/segment-title-overlap');
+  assert.equal(issue.subject.path, '/segments/0/change');
+  assert.equal(issue.evidence.part, 'change badge');
+  assert.equal(issue.evidence.segmentPath, '/segments/0');
+  assert.equal(issue.evidence.other.part, 'label');
+  assert.equal(issue.evidence.other.path, '/segments/1/label');
+  assert.equal(issue.evidence.other.segmentPath, '/segments/1');
+  assert.ok(issue.evidence.bounds.width > 0 && issue.evidence.other.bounds.width > 0);
+  assert.ok(issue.supportedFixes.length > 0);
+
+  diagram.segments[0].change = 'unchanged';
+  const unmarked = render(diagram);
+  assert.equal(unmarked.status, 0, unmarked.stderr);
+  const [, nextTitle] = labels(unmarked.html);
+  assert.ok(!rectOverlaps(title, nextTitle, 0));
+  assert.ok(rectOverlaps(badge, nextTitle, 0));
+});
+
+test('segment-start repair checks neighboring segment titles before suggesting a new start', t => {
+  const validate = showcase(t, 'sequence');
+  const diagram = badgeClearanceDraft();
+  diagram.messages = [{ from: 'a', to: 'b', y: 160, label: 'Send' }];
+  diagram.segments = [
+    { from: 100, to: 300, label: 'AAA', change: 'modified' },
+    { from: 185, to: 325, label: 'B' },
+  ];
+  const issue = failedDiagnostic(validate(diagram), 'sequence/segment-label-overlap');
+  assert.ok(!issue.supportedFixes.includes('set /segments/0/from to 113'), JSON.stringify(issue));
+  for (const fix of issue.supportedFixes) {
+    const match = /^set \/segments\/0\/from to (\d+)$/.exec(fix);
+    if (!match) continue;
+    const candidate = structuredClone(diagram);
+    candidate.segments[0].from = Number(match[1]);
+    assert.equal(validate(candidate).ok, true, `${fix} must pass validation`);
+  }
 });
