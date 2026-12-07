@@ -8,18 +8,31 @@ function followUpTextIndex(panel, legacy = false) {
     acceptNode: node => node.length && !node.parentElement.closest(excluded)
       ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT,
   });
-  const nodes = [];
-  let text = '', previousBlock = null;
+  const targetsByBlock = new Map();
+  for (const link of panel.querySelectorAll('.cite a')) {
+    const block = link.closest(FOLLOW_UP_TEXT_BLOCK);
+    if (!targetsByBlock.has(block)) targetsByBlock.set(block,[]);
+    targetsByBlock.get(block).push(link.getAttribute('href'));
+  }
+  const nodes = [], citations = [];
+  let text = '', previousBlock = null, scope;
   while (walker.nextNode()) {
     const node = walker.currentNode;
     const block = node.parentElement.closest(FOLLOW_UP_TEXT_BLOCK);
-    if (nodes.length && block !== previousBlock) text += '\n';
+    if (block !== previousBlock) {
+      if (nodes.length) text += '\n';
+      const targets = targetsByBlock.get(block);
+      scope = targets && { start:text.length, targets };
+      if (scope) citations.push(scope);
+      previousBlock = block;
+    }
     const start = text.length;
     text += node.data;
     nodes.push({ node, start, end: text.length });
-    previousBlock = block;
+    if (scope) scope.end = text.length;
   }
-  return { text, nodes, fingerprint: followUpFingerprint(text) };
+  for (const site of citations) site.key = JSON.stringify([site.targets, followUpFingerprint(text.slice(site.start, site.end))]);
+  return { text, nodes, citations, fingerprint: followUpFingerprint(text) };
 }
 
 function followUpFingerprint(text) {
@@ -28,7 +41,12 @@ function followUpFingerprint(text) {
   return `${text.length}:${hash >>> 0}`;
 }
 
-function captureFollowUpQuote({ text, nodes, fingerprint }, range) {
+function citedBlocks(index, start, end) {
+  return index.citations.filter(site => site.start < end && start < site.end);
+}
+
+function captureFollowUpQuote(index, range) {
+  const { text, nodes, fingerprint } = index;
   const selected = nodes.filter(({ node }) => range.intersectsNode(node)
     && !(node === range.startContainer && node.length === range.startOffset)
     && !(node === range.endContainer && range.endOffset === 0));
@@ -41,9 +59,13 @@ function captureFollowUpQuote({ text, nodes, fingerprint }, range) {
   const before = text.slice(Math.max(0, start - 64), start);
   const after = text.slice(end, end + 64);
   const context = before + quote + after;
+  const sites = citedBlocks(index,start,end), site = sites[0];
   return {
-    version: 2, start, end, quote, before, after, fingerprint,
+    version: 3, start, end, quote, before, after, fingerprint,
     uniqueContext: text.indexOf(context) === text.lastIndexOf(context),
+    sources:sites.map(site => site.key),
+    sourceOffset:sites.length === 1 && start >= site.start && end <= site.end
+      && index.citations.filter(other => other.key === site.key).length === 1 ? start - site.start : undefined,
   };
 }
 
@@ -54,13 +76,23 @@ function locateFollowUpQuote(index, anchor, relocate = true) {
   let start = anchor.start;
   if (fingerprint !== anchor.fingerprint || !text.startsWith(context, start - before.length)) {
     // A changed panel needs a unique exact match of the quote and its context.
-    if (!relocate || !anchor.uniqueContext) return null;
-    const match = text.indexOf(context);
-    if (match < 0 || text.indexOf(context, match + 1) !== -1) return null;
-    // When the quote had no surrounding context, only accept an intact whole panel.
-    if (!before && !after && context !== text) return null;
-    start = match + before.length;
+    const match = relocate && anchor.uniqueContext && (before || after || context === text) ? text.indexOf(context) : -1;
+    start = match < 0 || text.indexOf(context, match + 1) !== -1 ? -1 : match + before.length;
   }
+  if (anchor.version === 3) {
+    const { sources, sourceOffset } = anchor;
+    const matches = () => start >= 0 && text.startsWith(quote,start) &&
+      JSON.stringify(citedBlocks(index,start,start + quote.length).map(site => site.key)) === JSON.stringify(sources);
+    if (!matches()) {
+      // A cited paragraph may move past its original neighbors. Require a unique intact block.
+      if (sources?.length !== 1 || !Number.isSafeInteger(sourceOffset) || sourceOffset < 0) return null;
+      const sites = index.citations.filter(site => site.key === sources[0]);
+      if (sites.length !== 1) return null;
+      start = sites[0].start + sourceOffset;
+      if (start + quote.length > sites[0].end || !matches()) return null;
+    }
+  }
+  if (start < 0) return null;
   const end = start + quote.length;
   const first = nodes.find(node => node.start <= start && start < node.end);
   const last = nodes.find(node => node.start < end && end <= node.end);
@@ -113,8 +145,9 @@ function setupExplainerFollowUps({ root, words, say, domEl, all, copyText, notif
   const button = (label, attrs = {}) => domEl('button', {type:'button', ...attrs}, label);
   const focus = element => element?.focus({preventScroll:true});
   const changed = say('Original text location changed', '原文位置已变化');
-  const saveFailure = say('Could not save locally. Your question is still here.', '无法保存到本机，已保留输入。');
-  const conflict = say('This follow-up changed in another tab. Your draft is still here.', '这条追问已在其他标签页更改，已保留草稿。');
+  const saveFailure = say('Could not save. Draft kept.', '无法保存，已保留输入。');
+  const conflict = say('Changed in another tab. Draft kept.', '这条追问已在其他标签页更改，已保留草稿。');
+  const temporaryNotice = say('This page only. Reloading or closing discards changes.','仅暂存在本页，刷新或关闭会丢失。');
   const reviewTitle = say('View follow-ups', '查看追问');
   const editLabel = say('Edit question', '编辑追问');
   const saveLabel = say('Save follow-up', '保存追问');
@@ -131,7 +164,7 @@ function setupExplainerFollowUps({ root, words, say, domEl, all, copyText, notif
   const listItems = domEl('div');
   const list = domEl('section',{id:listId,class:'follow-up-list','data-follow-up-ui':true,hidden:true,'aria-label':reviewTitle},
     domEl('header',{},listStatus,copyAll),listItems);
-  masthead.append(list);
+  masthead.after(list);
 
   const annotationTitle = domEl('h2',{id:'explainer-follow-up-annotation-title'});
   const annotationClose = button(words.close);
@@ -162,12 +195,15 @@ function setupExplainerFollowUps({ root, words, say, domEl, all, copyText, notif
 
   const manualTitle = domEl('h2',{id:'explainer-follow-up-copy-title'},say('Copy failed. Copy the selected text manually.','复制失败，请手动复制已选中的文本。'));
   const manualText = domEl('textarea',{rows:8,readonly:true,'aria-labelledby':manualTitle.id});
+  const closeCopy = button(words.close);
   const manual = domEl('dialog',{class:'ask-dialog','aria-labelledby':manualTitle.id},
-    domEl('form',{method:'dialog'},manualTitle,manualText,domEl('footer',{},domEl('button',{type:'submit'},words.close))));
+    domEl('form',{},manualTitle,manualText,domEl('footer',{},closeCopy)));
+  closeCopy.onclick = () => manual.close();
   const floating = button(words.askQuote,{class:'ask-floating',hidden:true,'aria-haspopup':'dialog'});
   document.body.append(annotation,dialog,manual,floating);
 
-  let records = [], groups = [], current = null, composer = null;
+  let persisted = [], records = [], groups = [], current = null, composer = null;
+  const temporary = new Map();
   let markers = [], selectedQuote = null, storageFailed = false;
   const markerById = new Map(), listById = new Map();
   const highlightName = 'archify-follow-ups';
@@ -178,13 +214,11 @@ function setupExplainerFollowUps({ root, words, say, domEl, all, copyText, notif
       const raw = storage.getItem(key);
       let record;
       try { record = JSON.parse(raw); } catch { return []; }
-      if (!record || typeof record !== 'object'
-        || typeof record.panelId !== 'string' || typeof record.title !== 'string' || typeof record.number !== 'string'
-        || typeof record.body !== 'string' || !record.body.trim() || !Number.isSafeInteger(record.saved)) return [];
+      if (!record || ![record.panelId,record.title,record.number,record.body].every(value => typeof value === 'string')
+        || !record.body.trim() || !Number.isSafeInteger(record.saved)) return [];
       const anchor = record.anchor;
-      if (anchor !== null && (!anchor || typeof anchor.quote !== 'string' || !anchor.quote.trim()
-        || typeof anchor.before !== 'string' || typeof anchor.after !== 'string' || typeof anchor.fingerprint !== 'string'
-        || !Number.isSafeInteger(anchor.start) || anchor.start < 0 || anchor.end !== anchor.start + anchor.quote.length)) return [];
+      if (anchor !== null && (!anchor || ![anchor.quote,anchor.before,anchor.after,anchor.fingerprint].every(value => typeof value === 'string')
+        || !anchor.quote.trim() || !Number.isSafeInteger(anchor.start) || anchor.start < 0 || anchor.end !== anchor.start + anchor.quote.length)) return [];
       return [{ key, raw, record }];
     });
   }
@@ -203,16 +237,19 @@ function setupExplainerFollowUps({ root, words, say, domEl, all, copyText, notif
       let located = null;
       if (anchor && panel) {
         group.index ??= followUpTextIndex(panel.element);
-        if (anchor.version === 2) located = locateFollowUpQuote(group.index, anchor);
-        else if (anchor.version === undefined) {
+        if (anchor.version === 3) located = locateFollowUpQuote(group.index, anchor);
+        else if (anchor.version === 2) {
+          const old = locateFollowUpQuote(group.index, anchor, false);
+          if (old && !citedBlocks(group.index,old.start,old.end).length) located = old;
+        } else if (anchor.version === undefined) {
           // A preview quote may include generated text. Translate only a proven old range.
           group.legacyIndex ??= followUpTextIndex(panel.element, true);
           const old = locateFollowUpQuote(group.legacyIndex, anchor, false);
           const clean = old && captureFollowUpQuote(group.index, old.range);
-          if (clean) located = locateFollowUpQuote(group.index, clean, false);
+          if (clean && !clean.sources.length) located = locateFollowUpQuote(group.index, clean, false);
         }
       }
-      const key = !anchor ? '' : located ? `${located.start}:${located.end}` : JSON.stringify(anchor);
+      const key = !anchor ? '' : located ? JSON.stringify([located.start,located.end,anchor.quote]) : JSON.stringify(anchor);
       if (!group.anchors.has(key)) group.anchors.set(key,{anchor,located,entries:[]});
       group.anchors.get(key).entries.push(entry);
     }
@@ -362,7 +399,7 @@ function setupExplainerFollowUps({ root, words, say, domEl, all, copyText, notif
     groups = buildGroups();
     renderList(groups);
     renderMarkers(groups);
-    listStatus.textContent = storageFailed ? say('Local storage is unavailable.','本地存储不可用。')
+    listStatus.textContent = storageFailed || temporary.size ? temporaryNotice
       : records.length ? '' : say('No saved follow-ups.','还没有保存的追问。');
     listStatus.hidden = !listStatus.textContent;
     replan();
@@ -433,7 +470,7 @@ function setupExplainerFollowUps({ root, words, say, domEl, all, copyText, notif
     quoteBox.textContent = record.anchor?.quote || '';
     quoteBox.hidden = !record.anchor;
     area.value = record.body;
-    note.textContent = '';
+    note.textContent = storageFailed || temporary.has(entry?.key) ? temporaryNotice : '';
     copyDraft.hidden = true;
     syncChips();
     dialog.showModal();
@@ -447,18 +484,30 @@ function setupExplainerFollowUps({ root, words, say, domEl, all, copyText, notif
 
   async function write(entry, record) {
     const key = entry?.key ?? prefix + Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16).padStart(8,'0')).join('');
+    const expected = entry?.raw ?? null;
+    const latest = entries => entries.reduce((time,item) => Math.max(time,item.record.saved),0);
+    if (record && !entry) record.saved = Math.max(Date.now(),latest(records) + 1);
+    const saveTemporarily = () => {
+      if ((records.find(item => item.key === key)?.raw ?? null) !== expected) return false;
+      if (record) temporary.set(key,{key,record,raw:JSON.stringify(record)});
+      else if (persisted.some(item => item.key === key)) temporary.set(key,null);
+      else temporary.delete(key);
+      return 'temporary';
+    };
     const commit = () => {
-      const storage = window.localStorage;
-      if (storage.getItem(key) !== (entry?.raw ?? null)) return false;
-      if (record) {
-        if (!entry) {
-          // The last committed timestamp sets the order even when saves share a clock tick.
-          const latest = readRecords(storage).reduce((time,entry) => Math.max(time,entry.record.saved),0);
-          record.saved = Math.max(Date.now(),latest + 1);
-        }
-        storage.setItem(key,JSON.stringify(record));
-      } else storage.removeItem(key);
-      return true;
+      if (temporary.has(key)) return saveTemporarily();
+      try {
+        const storage = window.localStorage;
+        if (storage.getItem(key) !== expected) return false;
+        if (record) {
+          if (!entry) record.saved = Math.max(record.saved,latest(readRecords(storage)) + 1);
+          storage.setItem(key,JSON.stringify(record));
+        } else storage.removeItem(key);
+        return true;
+      } catch (error) {
+        if (['SecurityError','QuotaExceededError'].includes(error.name)) return saveTemporarily();
+        throw error;
+      }
     };
     const locks = navigator.locks;
     if (!locks) return commit();
@@ -476,12 +525,13 @@ function setupExplainerFollowUps({ root, words, say, domEl, all, copyText, notif
 
   function refresh() {
     try {
-      records = readRecords(window.localStorage);
+      persisted = readRecords(window.localStorage);
       storageFailed = false;
     } catch {
       // Keep the last readable state when access is revoked while the page is open.
       storageFailed = true;
     }
+    records = persisted.filter(entry => !temporary.has(entry.key)).concat([...temporary.values()].filter(Boolean));
     render();
   }
   toggle.addEventListener('click', () => {
@@ -526,7 +576,8 @@ function setupExplainerFollowUps({ root, words, say, domEl, all, copyText, notif
     const nextIndex = listEntry.indexOf(listById.get(entry.key));
     remove.disabled = true;
     try {
-      if (!await write(entry,null)) {
+      const result = await write(entry,null);
+      if (!result) {
         annotationStatus.textContent = say('This follow-up changed in another tab.','这条追问已在其他标签页更改。');
         return;
       }
@@ -535,9 +586,9 @@ function setupExplainerFollowUps({ root, words, say, domEl, all, copyText, notif
       const next = [...listById.keys()][Math.min(nextIndex,records.length - 1)];
       const refocus = markerById.get(next) || listById.get(next) || toggle;
       refocus.focus();
-      notify(say('Follow-up deleted.','已删除追问。'));
+      notify(result === 'temporary' ? temporaryNotice : say('Follow-up deleted.','已删除追问。'));
     } catch {
-      annotationStatus.textContent = say('Could not delete this follow-up locally.','无法从本机删除此追问。');
+      annotationStatus.textContent = say('Could not delete.','无法删除。');
     } finally { remove.disabled = false; }
   });
 
@@ -565,7 +616,7 @@ function setupExplainerFollowUps({ root, words, say, domEl, all, copyText, notif
   form.addEventListener('keydown',event => {
     if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.isComposing) {
       event.preventDefault();
-      form.requestSubmit();
+      submit.click();
     }
   });
   copyDraft.addEventListener('click', () => {
@@ -573,7 +624,8 @@ function setupExplainerFollowUps({ root, words, say, domEl, all, copyText, notif
     const record = {...composer.record,body:area.value};
     copyMessage(message([{context:record,anchors:[{anchor:record.anchor,entries:[{record,number:1}]}]}]),1);
   });
-  form.addEventListener('submit',async event => {
+  // A sandbox can block submitting a form even when it permits opening the dialog.
+  async function saveQuestion(event) {
     event.preventDefault();
     if (submit.disabled) return;
     if (!area.value.trim()) {
@@ -585,10 +637,11 @@ function setupExplainerFollowUps({ root, words, say, domEl, all, copyText, notif
     submit.disabled = cancel.disabled = area.readOnly = true;
     for (const chip of chips) chip.disabled = true;
     try {
-      if (await write(entry,{...record,body:area.value})) {
+      const result = await write(entry,{...record,body:area.value});
+      if (result) {
         refresh();
         closeComposer();
-        notify(say('Follow-up saved.','已保存追问。'));
+        notify(result === 'temporary' ? temporaryNotice : say('Follow-up saved.','已保存追问。'));
         return;
       }
       note.textContent = conflict;
@@ -600,7 +653,9 @@ function setupExplainerFollowUps({ root, words, say, domEl, all, copyText, notif
     }
     copyDraft.hidden = false;
     focus(area);
-  });
+  }
+  form.addEventListener('submit',saveQuestion);
+  submit.addEventListener('click',saveQuestion);
 
   for (const panel of panels.values()) {
     panel.ask = button(words.ask,{class:'ask-button interactive','aria-haspopup':'dialog'});

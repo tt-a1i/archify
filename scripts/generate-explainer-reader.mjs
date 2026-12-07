@@ -8,6 +8,7 @@ const { code } = transformSync(source, {
   target: 'es2022',
   charset: 'utf8',
   minifyIdentifiers: true,
+  minifySyntax: true,
   minifyWhitespace: true,
   legalComments: 'none',
 });
