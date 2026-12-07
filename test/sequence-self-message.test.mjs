@@ -278,6 +278,24 @@ test('a phase border repair clears other arrows beyond the self-call', t => {
   render(t, doc);
 });
 
+test('independent phase borders each offer a repair around a self-call', t => {
+  const doc = sequence([
+    { from: 'left', to: 'left', y: 200, label: 'refresh' },
+    { from: 'left', to: 'left', y: 350, label: 'retry' },
+  ]);
+  doc.segments = [{ from: 150, to: 242, label: 'First' }, { from: 300, to: 392, label: 'Second' }];
+  const borderDiagnostics = () => JSON.parse(run(t, doc, 'validate').stdout).diagnostics
+    .filter(({ code }) => code === 'sequence/segment-message-border-run');
+  const repairs = borderDiagnostics();
+  assert.deepEqual(repairs.map(({ subject }) => subject.path), ['/segments/0/to', '/segments/1/to']);
+  assert.ok(repairs[0].supportedFixes.includes('set /segments/0/to to at least 246 to leave the message above it'));
+  assert.ok(repairs[1].supportedFixes.includes('set /segments/1/to to at least 396 to leave the message above it'));
+  doc.segments[0].to = 246;
+  assert.deepEqual(borderDiagnostics().map(({ subject }) => subject.path), ['/segments/1/to']);
+  doc.segments[1].to = 396;
+  render(t, doc);
+});
+
 test('a phase border repair clears fractional arrow positions using the same clearance bounds', t => {
   const doc = sequence([
     { from: 'left', to: 'left', y: 208, label: 'refresh' },

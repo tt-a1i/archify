@@ -115,6 +115,15 @@ test('repeated misspelling repairs require an unambiguous spelling and valid rel
   draft.activations[0].participant = 'web';
   assert.equal(sequence(draft).ok, true);
 
+  const misspelledLoop = { ...draft, messages: [{ ...draft.messages[0], from: 'weeb', to: 'weeb' }] };
+  const loopReceipt = sequence(misspelledLoop);
+  const loopRepair = loopReceipt.diagnostics.find(({ evidence }) => evidence.verifiedRepair?.kind === bundle);
+  assert.deepEqual(loopRepair?.evidence.verifiedRepair.changes, [
+    { op: 'replace', path: '/messages/0/from', value: 'web' },
+    { op: 'replace', path: '/messages/0/to', value: 'web' },
+  ]);
+  assert.deepEqual(applyChanges(misspelledLoop, loopRepair.evidence.verifiedRepair.changes), draft);
+
   // Both candidates are one edit away. A valid scene cannot settle the spelling.
   const tree = { nodes: [
     { id: 'root', label: 'Root' },

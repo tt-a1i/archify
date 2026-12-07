@@ -1813,6 +1813,8 @@ export function renderSequence(sequence, {
   });
   addReferenceRepairs(sequence, diagnostics, verifyReference);
   const canProbe = canProbeSceneRepairs(sequence, { template, discoverFixes });
+  const diagnosticIdentity = ({ code, subject, message }) => JSON.stringify([code, subject, message]);
+  const existingPhaseProbeProblems = new Set(result.phaseClearCandidates.size ? diagnostics.map(diagnosticIdentity) : []);
   for (const diagnostic of diagnostics) {
     const { path } = diagnostic.subject;
     if (canProbe && diagnostic.code === 'sequence/segment-message-border-run') {
@@ -1824,7 +1826,11 @@ export function renderSequence(sequence, {
           ...sequence,
           segments: sequence.segments.map((segment, i) => i === index ? { ...segment, [edge]: y } : segment),
         };
-        if (!evaluateSequence(candidate, { qualityProfile }).error) {
+        const remaining = evaluateSequence(candidate, { qualityProfile }).error?.archifyDiagnostics ?? [];
+        // A separate, unchanged conflict can be repaired with its own edit.
+        if (remaining.every(problem =>
+          !(problem.code === diagnostic.code && problem.subject.path === path)
+          && existingPhaseProbeProblems.has(diagnosticIdentity(problem)))) {
           diagnostic.supportedFixes.push(fix);
         }
       }
@@ -1971,7 +1977,8 @@ function addReferenceRepairs(sequence, diagnostics, verifyReference) {
       const [, collection, index] = path.split('/');
       if (collection !== 'messages') return true;
       const { from, to } = candidate.messages[index];
-      return from !== to;
+      const original = sequence.messages[index];
+      return from !== to || original.from === original.to;
     }),
   });
 }
