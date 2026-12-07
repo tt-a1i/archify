@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1509,
+  "author": "jether2011",
+  "title": "Add Kotlin language adapter to code analysis",
+  "mergedAt": "2026-12-07T16:00:22Z",
+  "mergeCommit": "b49ce0d1ad2120159118918d859fa8c989adede4",
+  "url": "https://github.com/tt-a1i/archify/pull/1509"
+}
