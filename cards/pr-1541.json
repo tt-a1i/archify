@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1541,
+  "author": "Amzp",
+  "title": "fix(code-analysis): accept Python 3.15 targets and PEP 810 lazy imports",
+  "mergedAt": "2026-12-07T16:23:06Z",
+  "mergeCommit": "6d982ee2feec0d22315e09841781647c15922948",
+  "url": "https://github.com/tt-a1i/archify/pull/1541"
+}
