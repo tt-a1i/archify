@@ -1241,6 +1241,7 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
               index: segmentIndex,
               segment: segment.label ?? null,
               path: ownPath,
+              otherPath,
             },
             evidence: {
               part: ownKind,
@@ -1811,10 +1812,13 @@ export function renderSequence(sequence, {
     template, sourceEvidence, qualityProfile,
     hasVisibleLegend: result.hasVisibleLegend || result.expectsVisibleLegend,
   });
-  addReferenceRepairs(sequence, diagnostics, verifyReference);
   const canProbe = canProbeSceneRepairs(sequence, { template, discoverFixes });
-  const diagnosticIdentity = ({ code, subject, message }) => JSON.stringify([code, subject, message]);
+  // Evidence distinguishes failures with the same text and subject, and
+  // detects changed bounds for an existing collision.
+  const diagnosticIdentity = ({ code, severity, subject, message, evidence }) =>
+    JSON.stringify([code, severity, subject, message, evidence]);
   const existingPhaseProbeProblems = new Set(result.phaseClearCandidates.size ? diagnostics.map(diagnosticIdentity) : []);
+  addReferenceRepairs(sequence, diagnostics, verifyReference);
   for (const diagnostic of diagnostics) {
     const { path } = diagnostic.subject;
     if (canProbe && diagnostic.code === 'sequence/segment-message-border-run') {

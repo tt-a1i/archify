@@ -296,6 +296,21 @@ test('independent phase borders each offer a repair around a self-call', t => {
   render(t, doc);
 });
 
+test('a phase border repair distinguishes title collisions between phases with the same label', t => {
+  const doc = sequence([{ from: 'left', to: 'left', y: 200, label: 'refresh' }]);
+  doc.segments = [{ from: 179, to: 259 }, { from: 170, to: 250 }, { from: 201, to: 260 }]
+    .map(segment => ({ ...segment, label: 'Phase' }));
+  const diagnostic = failure(t, doc, 'sequence/segment-message-border-run');
+  assert.equal(diagnostic.subject.path, '/segments/2/from');
+  assert.deepEqual(diagnostic.supportedFixes, [
+    'set /segments/2/from to at least 246 to leave the message above it',
+  ]);
+  doc.segments[2].from = 196;
+  const collisions = JSON.parse(run(t, doc, 'validate').stdout).diagnostics
+    .filter(({ code }) => code === 'sequence/segment-title-overlap');
+  assert.deepEqual(collisions.map(({ evidence }) => evidence.other.path), ['/segments/1/label', '/segments/2/label']);
+});
+
 test('a phase border repair clears fractional arrow positions using the same clearance bounds', t => {
   const doc = sequence([
     { from: 'left', to: 'left', y: 208, label: 'refresh' },
