@@ -123,10 +123,11 @@ function measureLaneTitles(workflow) {
   return new Map(asArray(workflow.lanes).map((lane, index) => {
     const prefix = lane.variant === 'exception' ? 'EX' : String(index + 1).padStart(2, '0');
     const text = `${prefix} / ${lane.label}`;
-    const lines = lane.labelMaxWidth === undefined
+    const textLines = lane.labelMaxWidth === undefined
       ? [text]
       : wrapLaneTitle(text.replace(/\s+/gu, ' ').trim(), lane.labelMaxWidth);
-    const width = lines.reduce((max, line) => Math.max(max, textUnits(line) * LANE_TITLE.advance), 0);
+    const lines = textLines.map((line) => ({ text: line, width: textUnits(line) * LANE_TITLE.advance }));
+    const width = lines.reduce((max, line) => Math.max(max, line.width), 0);
     return [lane.id, { text, lines, width, extraHeight: (lines.length - 1) * LANE_TITLE.lineHeight }];
   }));
 }
@@ -632,7 +633,10 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     if (!node || !Number.isInteger(node.col) || node.col < 0 || node.col >= columnCount) continue;
     const title = laneTitles.get(node.lane);
     if (!title) continue;
-    const laneHeaderRight = 40 + LANE_TITLE.inset + title.width;
+    // Absolute waypoints are tied to the established horizontal rank plan.
+    // Measure the wrapped lines for collisions, but keep that plan's clearance.
+    const clearanceWidth = keepsAbsoluteGeometry ? textUnits(title.text) * LANE_TITLE.advance : title.width;
+    const laneHeaderRight = 40 + LANE_TITLE.inset + clearanceWidth;
     const requiredShift = laneHeaderRight + 2 - colXs[node.col];
     if (requiredShift > laneHeaderShift + 0.0001) {
       laneHeaderShift = requiredShift;

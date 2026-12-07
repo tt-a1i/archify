@@ -426,15 +426,17 @@ function compileWorkflowInternal({
   function workflowSceneLabelObstacles() {
     const obstacles = [];
     for (const lane of asArray(workflow.lanes)) {
-      const { width, extraHeight } = laneTitle(lane.id);
-      obstacles.push({
-        kind: 'lane-header',
-        id: lane.id,
-        x: layout.laneX + LANE_TITLE.inset,
-        y: laneTop(lane.id) + LANE_TITLE.baseline - LANE_TITLE.fontSize,
-        width,
-        height: LANE_TITLE.lineHeight + extraHeight,
-      });
+      const top = laneTop(lane.id) + LANE_TITLE.baseline - LANE_TITLE.fontSize;
+      for (const [index, { width }] of laneTitle(lane.id).lines.entries()) {
+        obstacles.push({
+          kind: 'lane-header',
+          id: lane.id,
+          x: layout.laneX + LANE_TITLE.inset,
+          y: top + index * LANE_TITLE.lineHeight,
+          width,
+          height: LANE_TITLE.lineHeight,
+        });
+      }
     }
     for (const phase of asArray(workflow.phases)) {
       if (!Number.isInteger(phase.fromCol) || !Number.isInteger(phase.toCol)

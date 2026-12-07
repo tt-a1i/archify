@@ -101,6 +101,55 @@ test('a wrapped heading retains whole English words and escaped punctuation', ()
   assert.ok(spans.every((line) => !line.endsWith('（')));
 });
 
+function pinnedTitleWorkflow() {
+  return {
+    schema_version: 2,
+    diagram_type: 'workflow',
+    meta: { title: 'Pinned lane heading', output: 'pinned.html' },
+    lanes: [{ id: 'first', label: 'Build' }, { id: 'second', label: 'Release preparation X' }],
+    nodes: [
+      { id: 'a', lane: 'first', col: 0, type: 'backend', label: 'Build' },
+      { id: 'b', lane: 'first', col: 2, type: 'backend', label: 'Verify' },
+      { id: 'c', lane: 'second', col: 0, type: 'backend', label: 'Release' },
+    ],
+    edges: [
+      { id: 'pinned', from: 'a', to: 'b', fromSide: 'top', toSide: 'top', via: [[217.2, 83], [457.2, 83]] },
+      { id: 'handoff', from: 'a', to: 'c', fromSide: 'bottom', toSide: 'top' },
+    ],
+  };
+}
+
+test('wrapping a later lane preserves the shared columns for an absolute route', () => {
+  const workflow = pinnedTitleWorkflow();
+  const plain = compile(workflow);
+  assert.equal(plain.ok, true, JSON.stringify(plain.diagnostics));
+
+  workflow.lanes[1].labelMaxWidth = 150;
+  const wrapped = compile(workflow);
+  assert.equal(wrapped.ok, true, JSON.stringify(wrapped.diagnostics));
+  assert.match(wrapped.svg, /<tspan [^>]*>X<\/tspan>/u);
+  assert.deepEqual(wrapped.receipt.columns, plain.receipt.columns);
+  assert.deepEqual(wrapped.receipt.edges.find(({ id }) => id === 'pinned'),
+    plain.receipt.edges.find(({ id }) => id === 'pinned'));
+});
+
+test('a pinned route clears a short wrapped line and still rejects an intersection with a longer line', () => {
+  const workflow = pinnedTitleWorkflow();
+  workflow.lanes = [{ id: 'first', label: 'Release preparation X', labelMaxWidth: 150 }];
+  workflow.nodes.pop();
+  workflow.edges.pop();
+  workflow.edges[0].via = [[94, 83], [334, 83]];
+
+  const besideShortLine = compile(workflow);
+  assert.equal(besideShortLine.ok, true, JSON.stringify(besideShortLine.diagnostics));
+  assert.deepEqual(besideShortLine.receipt.edges[0].points.slice(1, -1), workflow.edges[0].via);
+
+  workflow.edges[0].via = [[94, 70], [334, 70]];
+  const throughLongLine = compile(workflow);
+  assert.equal(throughLongLine.ok, false);
+  assert.ok(throughLongLine.diagnostics.some(({ message }) => message.includes('lane/phase/group label clearance')));
+});
+
 const releaseFlow = {
   schema_version: 2,
   diagram_type: 'workflow',

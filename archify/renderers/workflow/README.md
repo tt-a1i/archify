@@ -65,7 +65,9 @@ the lane number, in SVG pixels (minimum 64). For example:
 ```
 
 The heading stays in the lane and the lane grows vertically to fit it. Routing
-uses the wrapped heading's bounds. Leave the field out for a single-line title.
+checks the bounds of each line. Workflows with absolute geometry retain their
+established horizontal title clearance. Check absolute y coordinates when a
+wrapped heading makes a lane taller. Leave the field out for a single-line title.
 
 The schema lives at:
 

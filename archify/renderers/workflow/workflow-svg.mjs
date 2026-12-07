@@ -91,11 +91,11 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum) {
     const { text, lines, width, extraHeight } = laneTitle(lane.id);
     const labelX = layout.laneX + LANE_TITLE.inset;
     const labelY = y + LANE_TITLE.baseline;
-    const titleBox = frameTitleBox(labelX, labelY, LANE_TITLE.fontSize, lines[0]);
+    const titleBox = frameTitleBox(labelX, labelY, LANE_TITLE.fontSize, lines[0].text);
     const wrapped = lines.length > 1;
     const caption = wrapped
-      ? lines.map((line, i) => `<tspan x="${labelX}" dy="${i ? LANE_TITLE.lineHeight : 0}">${esc(line)}</tspan>`).join('')
-      : esc(lines[0]);
+      ? lines.map(({ text: line }, i) => `<tspan x="${labelX}" dy="${i ? LANE_TITLE.lineHeight : 0}">${esc(line)}</tspan>`).join('')
+      : esc(lines[0].text);
     const accessibleLabel = wrapped ? ` aria-label="${esc(text)}"` : '';
     const badge = renderChangeBadge(lane, frameChangeBadgePos(
       wrapped ? { ...titleBox, width, height: titleBox.height + extraHeight } : titleBox,
