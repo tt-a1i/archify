@@ -40,6 +40,7 @@ export function describeUnit(unit) {
   // the declaration that introduces it. `fun <T> id(x: T)` in one function must
   // not suppress a `class T` reference in an unrelated function of the file.
   const shadowedScopes = [];
+  const valueShadowedScopes = [];
   const collectTypeParameterScopes = (decls) => {
     for (const decl of decls) {
       const startOffset = decl.declStart?.startOffset ?? decl.startOffset;
@@ -190,6 +191,7 @@ export function describeUnit(unit) {
     if (!(decl.bodyTokens || []).length) return;
     const evidence = evidenceOf(decl);
     const values = valueScopesIn(decl, evidence);
+    valueShadowedScopes.push(...values);
     const bodyEnd = decl.bodyTokens.at(-1)?.endOffset ?? decl.declEnd?.endOffset ?? 0;
     for (const ref of evidence.typeReferences) {
       // A construction candidate whose name — or whose qualified path's first
@@ -240,7 +242,7 @@ export function describeUnit(unit) {
   }
 
   return {
-    packageName, imports, types, references, shadowed, shadowedScopes, uncertainScopes, topLevel,
+    packageName, imports, types, references, shadowed, shadowedScopes, valueShadowedScopes, uncertainScopes, topLevel,
     declarations, file: unit.file, evidenceOf,
   };
 }

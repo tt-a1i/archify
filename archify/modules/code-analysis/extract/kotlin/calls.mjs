@@ -92,8 +92,10 @@ export function collectCalls(unit, described) {
     if (ownerChain.some(d => d.kind === 'enumEntry')) return;
     // Type parameters and same-named local declarations shadow only inside the
     // extent that introduces them; a shadowed call never binds outward.
-    if ((described.shadowedScopes || []).some(scope => scope.name === site.name
-      && scope.startOffset <= site.startOffset && scope.endOffset >= site.startOffset)) return;
+    const inScopeAtCall = scope => scope.name === site.name
+      && scope.startOffset <= site.startOffset && scope.endOffset >= site.startOffset;
+    if ((described.shadowedScopes || []).some(inScopeAtCall)
+      || (described.valueShadowedScopes || []).some(inScopeAtCall)) return;
     // Explicit import of this simple name wins over scope candidates; imported
     // targets are outside this lexical model.
     const imported = unit.imports.find(i => !i.wildcard && (i.alias || i.name.split('.').at(-1)) === site.name);

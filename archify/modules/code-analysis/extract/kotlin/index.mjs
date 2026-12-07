@@ -10,7 +10,7 @@ import { collectCalls, CALL_MODEL } from './calls.mjs';
 
 export const id = 'kotlin';
 // Extraction logic revision; see extract/ts/index.mjs and docs/TECH-GUIDE.md.
-export const REVISION = 1;
+export const REVISION = 2;
 export const detect = (root, config, files = listFiles(root, config)) => files.some(isKotlinSource);
 export const countSources = (root, config, files = listFiles(root, config)) => files.filter(isKotlinSource).length;
 

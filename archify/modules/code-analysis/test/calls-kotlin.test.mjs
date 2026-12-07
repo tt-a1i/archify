@@ -152,3 +152,68 @@ fun helper() {}
   assert.equal(bound.length, 1);
   assert.equal(bound[0].target.name, 'helper');
 });
+
+test('kotlin: a function-value parameter shadows a top-level scope binding', t => {
+  const root = fixture(t, {
+    'p1/Shadow.kt': `package p1
+fun work() {}
+fun run(work: () -> Unit) {
+  work()
+}
+`,
+  });
+  const { facts } = extractFacts(root, { language: 'kotlin', config: config() });
+  assert.ok(!facts.calls.some(call => call.resolution === 'kotlin-scope-function'));
+});
+
+test('kotlin: a function-value parameter shadows a member scope binding', t => {
+  const root = fixture(t, {
+    'p1/Member.kt': `package p1
+class Member {
+  fun work() {}
+  fun run(work: () -> Unit) {
+    work()
+  }
+}
+`,
+  });
+  const { facts } = extractFacts(root, { language: 'kotlin', config: config() });
+  assert.ok(!facts.calls.some(call => call.resolution === 'kotlin-scope-function'));
+});
+
+test('kotlin: a local function value shadows a member scope binding', t => {
+  const root = fixture(t, {
+    'p1/Member.kt': `package p1
+class Member {
+  fun work() {}
+  fun runLocal() {
+    val work = { }
+    work()
+  }
+}
+`,
+  });
+  const { facts } = extractFacts(root, { language: 'kotlin', config: config() });
+  assert.ok(!facts.calls.some(call => call.resolution === 'kotlin-scope-function'));
+});
+
+test('kotlin: local function-value shadowing ends with its containing block', t => {
+  const root = fixture(t, {
+    'p1/Member.kt': `package p1
+class Member {
+  fun work() {}
+  fun runLocal() {
+    work()
+    if (true) {
+      val work = { }
+      work()
+    }
+    work()
+  }
+}
+`,
+  });
+  const { facts } = extractFacts(root, { language: 'kotlin', config: config() });
+  const bound = facts.calls.filter(call => call.resolution === 'kotlin-scope-function');
+  assert.deepEqual(bound.map(call => call.line), [5, 10]);
+});
