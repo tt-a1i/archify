@@ -400,7 +400,7 @@ test('public system-theme mode starts with fresh storage and stable DOM identiti
 test('snippet copy reports confirmed writes and handles unavailable clipboards',{skip:!chrome},async()=>{
  const {renderExplainer}=await import('../archify/explainer/render.mjs');
  const browser=new ChromeVisualBrowser(chrome);
- const literal='const message = "literal <&> 中文";\nconsole.log(message);\n';
+ const literal='const message = "literal <&> 中文";\r\nconsole.log(message);\n';
  const doc=formalDocument();
  doc.panels[0].blocks.push({id:'copy-example',type:'snippet',title:'Complete example',language:'js',text:literal});
  const file=artifact('clipboard',renderExplainer(doc,{sourceText:JSON.stringify(doc)}));
@@ -418,6 +418,20 @@ test('snippet copy reports confirmed writes and handles unavailable clipboards',
      return new Promise(resolve=>window.finishCopy=resolve);
     }}});
    })()`);
+   if(mode==='success') {
+    await pageValue(browser,`(() => {
+     const node=document.querySelector('#copy-example pre code').firstChild, range=document.createRange();
+     range.setStart(node,0);range.setEnd(node,5);getSelection().removeAllRanges();getSelection().addRange(range);
+    })()`);
+    await pageValue(browser,'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+    await keyboardActivate(browser,'.ask-floating');
+    await pageValue(browser,`document.querySelector('.ask-dialog textarea').value='Why const?'`);
+    await keyboardActivate(browser,'.ask-dialog [type=submit]');
+    await pageValue(browser,`new Promise(resolve=>{const dialog=document.querySelector('.ask-dialog');
+     if(!dialog.open)resolve();else dialog.addEventListener('close',()=>resolve(),{once:true});})`);
+    await keyboardActivate(browser,'[aria-controls=explainer-follow-up-list]');
+    assert.ok(await pageValue(browser,`document.querySelector('#copy-example pre code .follow-up-marker')?.checkVisibility()`));
+   }
    await keyboardActivate(browser,'[data-copy]');
    const label=()=>pageValue(browser,'document.querySelector("[data-copy]").textContent');
    assert.equal(await label(),'Copy');
@@ -462,8 +476,8 @@ test('Explainer follow-ups survive file reload and keep repeated source selectio
  const file=generateFollowUpPage(doc,'follow ups 中文');
  const otherFile=generateFollowUpPage(doc,'same title different file');
  const browser=new ChromeVisualBrowser(chrome);
- const toggle='[aria-controls=follow-up-list]', list='#follow-up-list', annotation='#follow-up-annotation';
- const composer='.ask-dialog:has(#ask-title)', area=`${composer} textarea`;
+ const toggle='[aria-controls=explainer-follow-up-list]', list='#explainer-follow-up-list', annotation='#explainer-follow-up-annotation';
+ const composer='.ask-dialog:has(#explainer-follow-up-composer-title)', area=`${composer} textarea`;
  const read=expression=>pageValue(browser,expression);
  const activate=(selector,key)=>keyboardActivate(browser,selector,key);
  const enter=async value=>{ await read(`document.querySelector('${area}').value=${JSON.stringify(value)}`); };
@@ -540,7 +554,11 @@ test('Explainer follow-ups survive file reload and keep repeated source selectio
   assert.deepEqual(await markerText('#first-quote'),[]);
   assert.deepEqual(await markerText('#second-quote'),['2','3']);
   assert.deepEqual(await markerText('#why .panel-head'),['1']);
-  assert.deepEqual(await read('[...CSS.highlights.get("archify-follow-ups")].map(range=>range.toString())'),['Repeated ','phrase']);
+  assert.deepEqual(await read(`(() => {
+   const ranges=[...CSS.highlights.get('archify-follow-ups')], first=document.querySelector('#first-quote'), second=document.querySelector('#second-quote');
+   return {text:ranges.map(range=>range.toString()).join(''),
+    secondOnly:ranges.every(range=>second.contains(range.commonAncestorContainer)&&!range.intersectsNode(first))};
+  })()`),{text:'Repeated phrase',secondOnly:true});
   const marker=number=>`.follow-up-marker[aria-label="Ask ${number}"]`;
   const shown=()=>read(`document.querySelector('${annotation} .follow-up-body').textContent`);
   await activate(marker(2));
@@ -584,13 +602,13 @@ test('Explainer follow-ups survive file reload and keep repeated source selectio
   assert.equal(payload.split('Panel 1 · Why why panel? (ID: why)').length-1,1);
   assert.equal(payload.split('Quote: "Repeated phrase"').length-1,2);
   assert.equal(payload.split('patch explainer').length-1,1);
-  assert.ok(payload.indexOf('1. Panel question edited') < payload.indexOf('2. First position, third saved'));
-  assert.ok(payload.indexOf('2. First position, third saved') < payload.indexOf('3. Second position, first question <&> 中文'));
-  assert.ok(payload.includes('4. Second position, second question'));
+  assert.deepEqual(payload.split('\n').filter(line=>/^\d+\. /.test(line)),[
+   '1. Panel question edited','2. First position, third saved','3. Second position, first question <&> 中文','4. Second position, second question',
+  ]);
   assert.match(await read('document.querySelector("#toast").textContent'),/Copied 4 follow-ups/);
   await read('rejectCopy=true');
   await activate(copy);
-  const manual='dialog:has(#follow-up-copy-title)';
+  const manual='dialog:has(#explainer-follow-up-copy-title)';
   assert.deepEqual(await read(`(() => {const area=document.querySelector('${manual} textarea');
    return [area.value,area.selectionStart,area.selectionEnd,area===document.activeElement];})()`),[payload,0,payload.length,true]);
   await keyboardPress(browser,'Escape');
@@ -653,63 +671,187 @@ test('Explainer follow-up identity scopes hosted pages by address and document I
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  const browser=new ChromeVisualBrowser(chrome);
  const base=`http://127.0.0.1:${server.address().port}`;
+ const url=variant=>`${base}/one?edition=a%20b${variant || ''}`;
+ const openTab=async location=>{
+  const {targetId}=await browser.cdp.send('Target.createTarget',{url:'about:blank'});
+  const {sessionId}=await browser.cdp.send('Target.attachToTarget',{targetId,flatten:true});
+  const tab={cdp:browser.cdp,sessionPromise:Promise.resolve(sessionId),targetId};
+  await browser.cdp.send('Page.enable',{},sessionId);
+  await followUpNavigation(tab,'Page.navigate',{url:location});
+  return tab;
+ };
  try {
-  await followUpNavigation(browser,'Page.navigate',{url:`${base}/one`});
+  await followUpNavigation(browser,'Page.navigate',{url:url('&theme=light')});
+  // Seed the preview's original keys and exact text-index format without using current reader helpers.
+  const previewAnchor=number=>{
+   const before='Why does it work?\nA cached read takes ',quote=`5ms[${number}]`,after='.';
+   const text=before+quote+after;
+   let hash=2166136261;
+   for(const character of text)hash=Math.imul(hash^character.charCodeAt(0),16777619);
+   return {start:before.length,end:before.length+quote.length,quote,before,after,
+    fingerprint:`${text.length}:${hash>>>0}`,uniqueContext:true};
+  };
+  const previewPrefix=`archify-follow-ups:v1:${JSON.stringify(['browser-case',url('&theme=light')])}:`;
+  const previewRecords=['旧版原问','旧版失效原问'].map((body,index)=>({
+   panelId:'why',title:'Why does it work?',number:'1',anchor:previewAnchor(index+1),body,saved:index+1,
+  }));
+  for(const [index,record] of previewRecords.entries()) {
+   await pageValue(browser,`localStorage.setItem(${JSON.stringify(previewPrefix+String(index).padStart(32,'0'))},${JSON.stringify(JSON.stringify(record))})`);
+  }
+  await followUpNavigation(browser,'Page.navigate',{url:url('&theme=dark#why')});
   await keyboardActivate(browser,'#why .ask-button');
   await keyboardActivate(browser,'.ask-dialog [data-chip]');
   await keyboardActivate(browser,'.ask-dialog [type=submit]');
-  await pageValue(browser,`new Promise(resolve=>{const el=document.querySelector('#ask-title').closest('dialog');
+  await pageValue(browser,`new Promise(resolve=>{const el=document.querySelector('#explainer-follow-up-composer-title').closest('dialog');
    if(!el.open)resolve();else el.addEventListener('close',()=>resolve(),{once:true});})`);
-  const toggle='document.querySelector("[aria-controls=follow-up-list]").textContent';
-  assert.equal(await pageValue(browser,toggle),'查看追问（1）');
-  await followUpNavigation(browser,'Page.navigate',{url:`${base}/two`});
-  assert.equal(await pageValue(browser,toggle),'查看追问（0）');
-  await followUpNavigation(browser,'Page.navigate',{url:`${base}/one`});
-  assert.equal(await pageValue(browser,toggle),'查看追问（1）');
+  const toggle='document.querySelector("[aria-controls=explainer-follow-up-list]").textContent';
+  assert.equal(await pageValue(browser,toggle),'查看追问（3）');
+  await keyboardActivate(browser,'[aria-controls=explainer-follow-up-list]');
+  assert.equal(await pageValue(browser,"document.querySelectorAll('#claim .follow-up-marker').length"),1);
+  const listText=await pageValue(browser,'document.querySelector(".follow-up-list").innerText');
+  assert.match(listText,/旧版失效原问.*原文位置已变化/s);
+  assert.match(listText,/5ms\[2\]/);
+  for(const distinct of [`${base}/two?edition=a%20b`,`${base}/one?edition=a+b`,`${base}/one?edition=z`,url('&theme=content')]) {
+   await followUpNavigation(browser,'Page.navigate',{url:distinct});
+   assert.equal(await pageValue(browser,toggle),'查看追问（0）');
+  }
+  await followUpNavigation(browser,'Page.navigate',{url:url()});
+  assert.equal(await pageValue(browser,toggle),'查看追问（3）');
 
   // An edit opened before another tab saves should keep its draft and never replace that save.
   const openEdit=`(() => {
-   document.querySelector('[aria-controls=follow-up-list]').click();
-   document.querySelector('.follow-up-marker').click();
-   document.querySelector('#follow-up-annotation footer button').click();
+   document.querySelector('[aria-controls=explainer-follow-up-list]').click();
+   document.querySelector('.follow-up-panel-markers button').click();
+   document.querySelector('#explainer-follow-up-annotation footer button').click();
   })()`;
   await pageValue(browser,openEdit);
-  const {targetId}=await browser.cdp.send('Target.createTarget',{url:'about:blank'});
-  const {sessionId}=await browser.cdp.send('Target.attachToTarget',{targetId,flatten:true});
-  const peer={cdp:browser.cdp,sessionPromise:Promise.resolve(sessionId)};
-  await browser.cdp.send('Page.enable',{},sessionId);
-  await followUpNavigation(peer,'Page.navigate',{url:`${base}/one`});
+  const peer=await openTab(url('&theme=auto'));
   await pageValue(peer,openEdit);
-  const area='#ask-title', setBody=body=>`document.querySelector(${JSON.stringify(area)}).closest('dialog').querySelector('textarea').value=${JSON.stringify(body)}`;
-  const submit=`document.querySelector('#ask-title').closest('form').requestSubmit()`;
+  const area='#explainer-follow-up-composer-title', setBody=body=>`document.querySelector(${JSON.stringify(area)}).closest('dialog').querySelector('textarea').value=${JSON.stringify(body)}`;
+  const submit=`document.querySelector('#explainer-follow-up-composer-title').closest('form').requestSubmit()`;
   await pageValue(peer,setBody('另一个标签页已保存'));
   await pageValue(peer,submit);
-  await pageValue(peer,`new Promise(resolve=>{const el=document.querySelector('#ask-title').closest('dialog');
+  await pageValue(peer,`new Promise(resolve=>{const el=document.querySelector('#explainer-follow-up-composer-title').closest('dialog');
    if(!el.open)resolve();else el.addEventListener('close',()=>resolve(),{once:true});})`);
   await pageValue(browser,setBody('尚未保存的草稿'));
   await pageValue(browser,submit);
   const failed=await pageValue(browser,`new Promise(resolve=>{
-   const dialog=document.querySelector('#ask-title').closest('dialog'),note=dialog.querySelector('.ask-note');
+   const dialog=document.querySelector('#explainer-follow-up-composer-title').closest('dialog'),note=dialog.querySelector('.ask-note');
    const state=()=>[dialog.open,dialog.querySelector('textarea').value,note.textContent];
    if(note.textContent)resolve(state());else new MutationObserver((_,observer)=>{
     if(note.textContent){observer.disconnect();resolve(state());}
    }).observe(note,{childList:true});
   })`);
   assert.deepEqual(failed,[true,'尚未保存的草稿','这条追问已在其他标签页更改，已保留草稿。']);
-  assert.equal(await pageValue(peer,'document.querySelector(".follow-up-body").textContent'),'另一个标签页已保存');
-  await browser.cdp.send('Target.closeTarget',{targetId});
+  const fresh=await openTab(url('&theme=light'));
+  await pageValue(fresh,`document.querySelector('[aria-controls=explainer-follow-up-list]').click();document.querySelector('.follow-up-panel-markers button').click();`);
+  assert.equal(await pageValue(fresh,'document.querySelector(".follow-up-body").textContent'),'另一个标签页已保存');
+  assert.equal(await pageValue(fresh,toggle),'查看追问（3）');
+  for(const tab of [fresh,peer]) await browser.cdp.send('Target.closeTarget',{targetId:tab.targetId});
 
   replaced=true;
   await followUpNavigation(browser,'Page.reload',{ignoreCache:true});
   assert.equal(await pageValue(browser,toggle),'查看追问（0）');
   await pageValue(browser,`void Object.defineProperty(window,'localStorage',{get(){throw new DOMException('Denied','SecurityError')}})`);
-  await pageValue(browser,`document.querySelector('[aria-controls=follow-up-list]').click()`);
+  await pageValue(browser,`document.querySelector('[aria-controls=explainer-follow-up-list]').click()`);
   assert.equal(await pageValue(browser,'document.querySelector(".follow-up-list .follow-up-status").textContent'),'本地存储不可用。');
  } finally {
   await browser.close();
   await new Promise(resolve=>server.close(resolve));
  }
 });
+test('Explainer follow-ups keep authored anchors through walkthrough and reference changes',{skip:!chrome},async()=>{
+ const {compileExplainerDiagram}=await import('../archify/explainer/diagrams.mjs');
+ const doc=formalDocument(), diagramId='follow-up-list';
+ const spec=compileExplainerDiagram('workflow',['start | Start','audit | Audit','start > audit'],{title:'Audit workflow',id:diagramId});
+ doc.sources.push({id:'earlier',title:'Earlier example'});
+ doc.panels[0].id='ask-title';
+ doc.panels[0].blocks=[
+  {id:diagramId,type:'diagram',diagramType:'workflow',spec},
+  {id:'audit-steps',type:'steps',items:[
+   {id:'read-audit',text:'Consult [the audit log](block:follow-up-copy-title) for [5ms](typical:Illustrative timing)[](source:example) before proceeding.',target:{diagram:diagramId,node:'start'}},
+   {id:'end-audit',text:'Finish the audit after confirming the signal.',target:{diagram:diagramId,node:'audit'}},
+  ]},
+  {id:'follow-up-copy-title',type:'prose',text:'The audit log records each request.'},
+ ];
+ doc.panels.push({id:'follow-up-annotation',title:'Review the evidence',blocks:[
+  {id:'audit-context',type:'prose',text:'The captured evidence is independent of the walkthrough.'},
+ ]});
+ const name='review-anchors', file=generateFollowUpPage(doc,name), browser=new ChromeVisualBrowser(chrome);
+ const read=expression=>pageValue(browser,expression), activate=selector=>keyboardActivate(browser,selector);
+ const toggle='[aria-controls=explainer-follow-up-list]', composer='#explainer-follow-up-composer-title';
+ const paint=()=>read('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+ const saveSelection=async (body,quote)=>{
+  await paint();
+  await activate('.ask-floating');
+  assert.equal(await read('document.querySelector(".ask-dialog[open] blockquote").textContent'),quote);
+  await read(`document.querySelector('.ask-dialog[open] textarea').value=${JSON.stringify(body)}`);
+  await activate('.ask-dialog[open] [type=submit]');
+  await read(`new Promise(resolve=>{const dialog=document.querySelector('${composer}').closest('dialog');
+   if(!dialog.open)resolve();else dialog.addEventListener('close',()=>resolve(),{once:true});})`);
+ };
+ try {
+  const initial=await inspectPublicHtml(browser,{artifactPath:file,width:1280,keyboard:false});
+  assert.deepEqual(initial.consoleErrors,[]);
+  assert.deepEqual(initial.duplicateIds,[]);
+  await read(`document.querySelector('#ask-title .panel-id').click()`);
+  assert.equal(await read('document.querySelector(":target")?.id'),'ask-title');
+  assert.deepEqual(await read(`[document.getElementById('follow-up-list').dataset.blockType, document.getElementById('follow-up-copy-title').dataset.blockType,
+   document.getElementById('follow-up-annotation').classList.contains('panel')]`),['diagram','prose',true]);
+  await activate('#follow-up-list [data-open-diagram]');
+  assert.equal(await read('document.querySelector("#diagram-dialog-title").textContent'),'Audit workflow');
+  assert.equal(await read(`new Promise(resolve=>{
+   const dialog=document.querySelector('#diagram-dialog'), ready=()=>dialog.dataset.nativeReady==='true';
+   if(ready()){resolve(true);return;}
+   const observer=new MutationObserver(()=>{if(ready()){clearTimeout(timeout);observer.disconnect();resolve(true);}});
+   observer.observe(dialog,{attributes:true,attributeFilter:['data-native-ready']});
+   const timeout=setTimeout(()=>{observer.disconnect();resolve(false);},5000);
+  })`),true,'the authored diagram still launches the native Viewer');
+  await activate('[data-close-diagram]');
+
+  await activate('#audit-steps .walk-start');
+  assert.equal(await read('document.querySelector(".walk-count").textContent'),'1 / 2');
+  await read(`(() => {
+   const step=document.querySelector('#read-audit'), range=document.createRange();
+   step.scrollIntoView({block:'center'});
+   range.setStartBefore(step.querySelector('[data-block-ref]'));
+   range.setEndAfter(step.querySelector('.cite'));
+   getSelection().removeAllRanges();getSelection().addRange(range);
+  })()`);
+  await saveSelection('Explain the timing','the audit log for 5ms');
+  await activate('.walk-bar [data-walk=end]');
+  await activate(toggle);
+  assert.equal(await read('document.querySelectorAll("#read-audit .follow-up-marker").length'),1);
+
+  doc.answer.summary += ' Earlier reading takes [1ms](typical:Earlier illustrative timing)[](source:earlier).';
+  generateFollowUpPage(doc,name);
+  await followUpNavigation(browser,'Page.reload',{ignoreCache:true});
+  await paint();
+  await activate(toggle);
+  assert.deepEqual(await read(`['.cite','.typical-ref'].map(selector=>document.querySelector('#read-audit '+selector).textContent)`),['2','[2]']);
+  await activate('#read-audit .follow-up-marker');
+  assert.equal(await read('document.querySelector(".follow-up-annotation blockquote").textContent'),'the audit log for 5ms');
+
+  // Native diagram semantics are deliberately unindexed. Add an eligible disclosure to exercise placement.
+  await read(`(() => {
+   const details=document.createElement('details'),summary=document.createElement('summary'),range=document.createRange();
+   summary.textContent='More audit context';details.open=true;details.append(summary);
+   document.querySelector('#audit-context').append(details);
+   details.scrollIntoView({block:'center'});range.selectNodeContents(summary);
+   getSelection().removeAllRanges();getSelection().addRange(range);
+  })()`);
+  await saveSelection('Explain the disclosure','More audit context');
+  await read("document.querySelector('#audit-context details').open=false");
+  await activate('#audit-context .follow-up-marker');
+  assert.deepEqual(await read(`[document.querySelector('#audit-context details').open,document.querySelector('.follow-up-annotation .follow-up-body').textContent]`),
+   [false,'Explain the disclosure']);
+  assert.deepEqual(await read(`[...document.querySelectorAll('.tools button[aria-controls],.follow-up-marker[aria-controls],.ask-dialog[aria-labelledby],.ask-dialog textarea[aria-labelledby],.follow-up-annotation[aria-labelledby]')].filter(element=>{
+   const id=element.getAttribute('aria-controls')||element.getAttribute('aria-labelledby');
+   return document.querySelectorAll('#'+CSS.escape(id)).length!==1 || !id.startsWith('explainer-');
+  }).map(element=>element.outerHTML)`),[]);
+ } finally { await browser.close(); }
+});
+
 test('text names light their diagram nodes and walk-throughs step through steps and messages',{skip:!chrome},async()=>{
  const {renderExplainer}=await import('../archify/explainer/render.mjs');const {compileExplainerDiagram,prepareExplainerDiagrams}=await import('../archify/explainer/diagrams.mjs');
  const spec=compileExplainerDiagram('sequence',['actor api | API | backend','actor redis | Redis | database','api | redis | Read cache','redis | api | Return cache'],{title:'Cache lookup',id:'native',quality:'showcase'});

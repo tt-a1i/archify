@@ -977,10 +977,14 @@
       }));
     });
   }
-  all('[data-copy]').forEach(button=>button.addEventListener('click',()=>{
-    const text = button.closest('figure').querySelector('pre code').textContent;
-    copyText(text).then(()=>{button.textContent = words.copied;setTimeout(()=>{button.textContent = words.copy;},1600);},()=>notify(say('Copy failed. Select the code and copy it manually.','复制失败，请选中代码后手动复制。')));
-  }));
+  const snippets = prepared.document?.panels.flatMap(panel => panel.blocks).filter(block => block.type === 'snippet') || [];
+  all('[data-copy]').forEach(button=>{
+    const id = button.closest('.block-snippet')?.id;
+    const text = snippets.find(block => block.id === id)?.text ?? button.closest('figure').querySelector('pre code').textContent;
+    button.addEventListener('click',()=>{
+      copyText(text).then(()=>{button.textContent = words.copied;setTimeout(()=>{button.textContent = words.copy;},1600);},()=>notify(say('Copy failed. Select the code and copy it manually.','复制失败，请选中代码后手动复制。')));
+    });
+  });
   // Source cards: hovering or focusing a citation shows where the claim comes from, with the pinned
   // code excerpt for a repository source, so a reader can check it without leaving the page.
   const sourceIconPaths = {

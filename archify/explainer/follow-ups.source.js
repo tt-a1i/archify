@@ -2,9 +2,10 @@
 const FOLLOW_UP_CHROME = '[data-follow-up-ui],.panel-id,.diagram-fit-status,.diagram-semantics,button,input,svg,[hidden]';
 const FOLLOW_UP_TEXT_BLOCK = 'p,li,dt,dd,pre,th,td,figcaption,h2,h3,h4,summary,div';
 
-function followUpTextIndex(panel) {
+function followUpTextIndex(panel, legacy = false) {
+  const excluded = legacy ? FOLLOW_UP_CHROME : FOLLOW_UP_CHROME + ',.walk-bar,.cite,.typical-ref';
   const walker = document.createTreeWalker(panel, NodeFilter.SHOW_TEXT, {
-    acceptNode: node => node.length && !node.parentElement.closest(FOLLOW_UP_CHROME)
+    acceptNode: node => node.length && !node.parentElement.closest(excluded)
       ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT,
   });
   const nodes = [];
@@ -18,7 +19,7 @@ function followUpTextIndex(panel) {
     nodes.push({ node, start, end: text.length });
     previousBlock = block;
   }
-  return { text, nodes };
+  return { text, nodes, fingerprint: followUpFingerprint(text) };
 }
 
 function followUpFingerprint(text) {
@@ -27,8 +28,7 @@ function followUpFingerprint(text) {
   return `${text.length}:${hash >>> 0}`;
 }
 
-function captureFollowUpQuote(panel, range) {
-  const { text, nodes } = followUpTextIndex(panel);
+function captureFollowUpQuote({ text, nodes, fingerprint }, range) {
   const selected = nodes.filter(({ node }) => range.intersectsNode(node)
     && !(node === range.startContainer && node.length === range.startOffset)
     && !(node === range.endContainer && range.endOffset === 0));
@@ -42,19 +42,19 @@ function captureFollowUpQuote(panel, range) {
   const after = text.slice(end, end + 64);
   const context = before + quote + after;
   return {
-    start, end, quote, before, after, fingerprint: followUpFingerprint(text),
+    version: 2, start, end, quote, before, after, fingerprint,
     uniqueContext: text.indexOf(context) === text.lastIndexOf(context),
   };
 }
 
-function locateFollowUpQuote(index, anchor) {
+function locateFollowUpQuote(index, anchor, relocate = true) {
   const { text, nodes, fingerprint } = index;
   const { quote, before, after } = anchor;
   const context = before + quote + after;
   let start = anchor.start;
   if (fingerprint !== anchor.fingerprint || !text.startsWith(context, start - before.length)) {
     // A changed panel needs a unique exact match of the quote and its context.
-    if (!anchor.uniqueContext) return null;
+    if (!relocate || !anchor.uniqueContext) return null;
     const match = text.indexOf(context);
     if (match < 0 || text.indexOf(context, match + 1) !== -1) return null;
     // When the quote had no surrounding context, only accept an intact whole panel.
@@ -71,14 +71,34 @@ function locateFollowUpQuote(index, anchor) {
   return { start, end, range };
 }
 
+// Keep other query parameters byte-for-byte, including their order and encoding.
+function followUpAddress(url) {
+  const query = url.search.slice(1).split('&');
+  const retained = query.filter(part => !/^theme=(auto|light|dark)$/.test(part));
+  if (retained.length !== query.length) url.search = retained.join('&');
+  url.hash = '';
+  return url.href;
+}
+
 function setupExplainerFollowUps({ root, words, say, domEl, all, copyText, notify, replan }) {
   const masthead = document.querySelector('.masthead');
   const board = document.querySelector('.board');
   const pageTitle = masthead.dataset.title;
   const url = new URL(location.href);
   url.hash = '';
-  // A durable document ID survives panel replacement. The full address also distinguishes copies.
-  const prefix = `archify-follow-ups:v1:${JSON.stringify([root.dataset.artifact, url.href])}:`;
+  const namespace = 'archify-follow-ups:v1:';
+  const pageId = root.dataset.artifact, pageAddress = followUpAddress(new URL(url.href));
+  const prefix = namespace + JSON.stringify([pageId, pageAddress]) + ':';
+
+  // Read preview alias keys in place. Editing or deleting touches only the original key.
+  function ownsRecord(key) {
+    if (!key?.startsWith(namespace)) return false;
+    if (key.startsWith(prefix)) return true;
+    try {
+      const [id, href] = JSON.parse(key.slice(namespace.length, key.lastIndexOf(':')));
+      return id === pageId && followUpAddress(new URL(href)) === pageAddress;
+    } catch { return false; }
+  }
   let address = url.href;
   if (url.protocol === 'file:') {
     try { address = decodeURIComponent(url.pathname); } catch { address = url.pathname; }
@@ -103,28 +123,29 @@ function setupExplainerFollowUps({ root, words, say, domEl, all, copyText, notif
     : say(`Panel ${number} · ${title}`, `面板 ${number} · ${title}`);
   const panelContext = panel => ({ panelId:panel.id, title:panel.title, number:panel.number });
 
-  const toggle = button(reviewTitle,{class:'tool-button','aria-expanded':'false','aria-controls':'follow-up-list'});
+  const listId = 'explainer-follow-up-list';
+  const toggle = button(reviewTitle,{class:'tool-button','aria-expanded':'false','aria-controls':listId});
   masthead.querySelector('.tools').append(toggle);
   const copyAll = button(say('Copy all follow-ups', '复制全部追问'));
   const listStatus = domEl('p',{class:'follow-up-status',role:'status'});
   const listItems = domEl('div');
-  const list = domEl('section',{id:'follow-up-list',class:'follow-up-list','data-follow-up-ui':true,hidden:true,'aria-label':reviewTitle},
+  const list = domEl('section',{id:listId,class:'follow-up-list','data-follow-up-ui':true,hidden:true,'aria-label':reviewTitle},
     domEl('header',{},listStatus,copyAll),listItems);
   masthead.append(list);
 
-  const annotationTitle = domEl('h2',{id:'follow-up-annotation-title'});
+  const annotationTitle = domEl('h2',{id:'explainer-follow-up-annotation-title'});
   const annotationClose = button(words.close);
   const annotationBody = domEl('p',{class:'follow-up-body'});
   const annotationQuote = domEl('blockquote');
   const annotationStatus = domEl('p',{class:'follow-up-status',role:'status'});
   const edit = button(editLabel);
   const remove = button(say('Delete', '删除'));
-  const annotation = domEl('section',{id:'follow-up-annotation',class:'follow-up-annotation','data-follow-up-ui':true,
+  const annotation = domEl('section',{id:'explainer-follow-up-annotation',class:'follow-up-annotation','data-follow-up-ui':true,
     hidden:true,role:'region','aria-labelledby':annotationTitle.id},
     domEl('header',{},annotationTitle,annotationClose), annotationBody, annotationQuote, annotationStatus,
     domEl('footer',{},edit,remove));
 
-  const formTitle = domEl('h2',{id:'ask-title'},words.ask);
+  const formTitle = domEl('h2',{id:'explainer-follow-up-composer-title'},words.ask);
   const where = domEl('p',{class:'ask-where'});
   const quoteBox = domEl('blockquote',{hidden:true});
   const note = domEl('p',{class:'ask-note',role:'status'});
@@ -139,7 +160,7 @@ function setupExplainerFollowUps({ root, words, say, domEl, all, copyText, notif
     domEl('footer',{},note,copyDraft,cancel,submit));
   const dialog = domEl('dialog',{class:'ask-dialog','aria-labelledby':formTitle.id},form);
 
-  const manualTitle = domEl('h2',{id:'follow-up-copy-title'},say('Copy failed. Copy the selected text manually.','复制失败，请手动复制已选中的文本。'));
+  const manualTitle = domEl('h2',{id:'explainer-follow-up-copy-title'},say('Copy failed. Copy the selected text manually.','复制失败，请手动复制已选中的文本。'));
   const manualText = domEl('textarea',{rows:8,readonly:true,'aria-labelledby':manualTitle.id});
   const manual = domEl('dialog',{class:'ask-dialog','aria-labelledby':manualTitle.id},
     domEl('form',{method:'dialog'},manualTitle,manualText,domEl('footer',{},domEl('button',{type:'submit'},words.close))));
@@ -153,7 +174,7 @@ function setupExplainerFollowUps({ root, words, say, domEl, all, copyText, notif
 
   function readRecords(storage) {
     const keys = Array.from({length:storage.length}, (_, index) => storage.key(index));
-    return keys.filter(key => key?.startsWith(prefix)).flatMap(key => {
+    return keys.filter(ownsRecord).flatMap(key => {
       const raw = storage.getItem(key);
       let record;
       try { record = JSON.parse(raw); } catch { return []; }
@@ -179,11 +200,18 @@ function setupExplainerFollowUps({ root, words, say, domEl, all, copyText, notif
       });
       const group = byPanel.get(record.panelId);
       const { anchor } = record;
-      if (anchor && panel && !group.index) {
-        group.index = followUpTextIndex(panel.element);
-        group.index.fingerprint = followUpFingerprint(group.index.text);
+      let located = null;
+      if (anchor && panel) {
+        group.index ??= followUpTextIndex(panel.element);
+        if (anchor.version === 2) located = locateFollowUpQuote(group.index, anchor);
+        else if (anchor.version === undefined) {
+          // A preview quote may include generated text. Translate only a proven old range.
+          group.legacyIndex ??= followUpTextIndex(panel.element, true);
+          const old = locateFollowUpQuote(group.legacyIndex, anchor, false);
+          const clean = old && captureFollowUpQuote(group.index, old.range);
+          if (clean) located = locateFollowUpQuote(group.index, clean, false);
+        }
       }
-      const located = anchor && group.index ? locateFollowUpQuote(group.index, anchor) : null;
       const key = !anchor ? '' : located ? `${located.start}:${located.end}` : JSON.stringify(anchor);
       if (!group.anchors.has(key)) group.anchors.set(key,{anchor,located,entries:[]});
       group.anchors.get(key).entries.push(entry);
@@ -288,8 +316,11 @@ function setupExplainerFollowUps({ root, words, say, domEl, all, copyText, notif
         if (range) {
           const endpoint = range.cloneRange();
           endpoint.collapse(false);
-          const link = endpoint.endContainer.parentElement.closest('a,label,summary');
-          if (link) link.after(run);
+          const parent = endpoint.endContainer.parentElement;
+          const disclosure = parent.closest('summary')?.parentElement;
+          const link = parent.closest('a,label');
+          if (disclosure?.matches('details')) disclosure.before(run);
+          else if (link) link.after(run);
           else endpoint.insertNode(run);
         } else panel.element.querySelector('.panel-head h2').append(run);
         markers.push(run);
@@ -477,12 +508,12 @@ function setupExplainerFollowUps({ root, words, say, domEl, all, copyText, notif
   });
   document.addEventListener('click',event => {
     if (current && !annotation.contains(event.target) && !dialog.open && !manual.open
-      && !event.target.closest('[data-follow-up-ui],[aria-controls=follow-up-list]')) closeAnnotation(false);
+      && !toggle.contains(event.target) && !event.target.closest('[data-follow-up-ui]')) closeAnnotation(false);
   });
   window.addEventListener('resize',positionAnnotation);
   window.addEventListener('scroll',positionAnnotation,true);
   window.addEventListener('storage',event => {
-    if (event.key === null || event.key.startsWith(prefix)) refresh();
+    if (event.key === null || ownsRecord(event.key)) refresh();
   });
 
   edit.addEventListener('click', () => {
@@ -588,7 +619,7 @@ function setupExplainerFollowUps({ root, words, say, domEl, all, copyText, notif
     const container = range.commonAncestorContainer;
     const element = (container.nodeType === Node.ELEMENT_NODE ? container : container.parentElement).closest('.panel');
     const panel = panels.get(element?.id);
-    const anchor = panel && captureFollowUpQuote(panel.element,range);
+    const anchor = panel && captureFollowUpQuote(followUpTextIndex(panel.element),range);
     selectedQuote = anchor ? {...panelContext(panel),anchor,body:''} : null;
     floating.hidden = !selectedQuote;
     if (selectedQuote) {
