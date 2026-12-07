@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1604,
+  "author": "JoeEngineer",
+  "title": "feat(pr): attach story walkthroughs to GitLab merge requests",
+  "mergedAt": "2026-12-07T16:32:11Z",
+  "mergeCommit": "01efaa555812962eec2f82705dc85d1a7f4f2424",
+  "url": "https://github.com/tt-a1i/archify/pull/1604"
+}
