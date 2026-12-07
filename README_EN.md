@@ -47,7 +47,7 @@
   <a href="#support-archify"><img src="https://img.shields.io/badge/Support-E2500E?style=for-the-badge" alt="Support Archify" /></a>
 </p>
 
-<p align="center"><a href="#sponsors"><strong>❤️ Partners & sponsors: Kimi Work · Devin · OpenLux</strong></a></p>
+<p align="center"><a href="#sponsors"><strong>❤️ Partners & sponsors: Devin · OpenLux</strong></a></p>
 
 ## See Archify in action
 
@@ -110,17 +110,12 @@ Live examples: [First HTTPS visit](https://archify.si/cases/explainer/tls-first-
 
 <table>
 <tr>
-<td align="center" valign="top" width="50%">
-  <a href="https://www.kimi.ai/?aff=archify"><img src="docs/assets/sponsors/archify-kimi-work.png" alt="Archify × Kimi Work collaboration banner" width="400" /></a><br/>
-  <strong>Archify × Kimi Work.</strong> Find Archify in the Kimi Work plugin store as <strong>Interactive Architecture Diagram</strong>. Describe your system in one sentence to create an interactive diagram.<br/><br/>
-  <strong><a href="https://www.kimi.ai/?aff=archify">Try it in Kimi Work →</a></strong>
-</td>
-<td align="center" valign="top" width="50%">
+<td align="center" valign="top">
   <a href="https://devin.ai"><picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsors/Devin_Primary_Logo_Light.svg" />
     <img src="docs/assets/sponsors/Devin_Primary_Logo.svg" alt="Devin" width="320" />
   </picture></a><br/>
-  <strong>Devin Ambassador.</strong> Archify's maintainer is a Devin Ambassador. We added Devin here on our own initiative to show our support and help more developers discover Devin.<br/><br/>
+  <strong>Devin Ambassador.</strong> Archify's author is a Devin Ambassador. We added Devin here on our own initiative to show our support and help more developers discover Devin.<br/><br/>
   <strong><a href="https://devin.ai">Visit Devin →</a></strong>
 </td>
 </tr>
