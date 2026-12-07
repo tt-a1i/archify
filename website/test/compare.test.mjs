@@ -22,9 +22,10 @@ for (const lang of ['en', 'zh']) {
     const documentUrl = new URL(`${prefix}compare${extension}`, origin);
     const all = nodes(parse(fs.readFileSync(path.join(output, file), 'utf8')));
     const title = text(all.find(node => node.tagName === 'title'));
-    for (const term of lang === 'en' ? ['Mermaid'] : ['draw.io', 'ProcessOn', 'Mermaid']) {
+    for (const term of lang === 'en' ? ['Mermaid'] : ['Mermaid', '架构图', 'draw.io', 'D2', 'ProcessOn']) {
       assert.ok(title.includes(term), `${lang}: compare title includes ${term}`);
     }
+    if (lang === 'en') assert.match(title, /^Mermaid Alternatives for AI Coding Agents/);
     const base = new URL(attr(all.find(node => node.tagName === 'base'), 'href'), documentUrl);
     const article = all.find(node => node.tagName === 'article');
     assert.ok(article, file);

@@ -1,0 +1,109 @@
+---
+import SiteLayout from '../layouts/SiteLayout.astro';
+import Navigation from './Navigation.astro';
+import head from '../data/agent-diagrams-head.html?raw';
+import css from '../styles/agent-diagrams.css?raw';
+import clipboardScript from '../scripts/clipboard.js?raw';
+import { githubPermalink, sourceCases } from '../data/source-cases.mjs';
+import { canonicalUrl } from '../data/site-urls.mjs';
+
+interface Props { item: typeof sourceCases[number]; lang: 'en' | 'zh' }
+const { item, lang } = Astro.props;
+const copy = item[lang];
+const zh = lang === 'zh';
+const sections = [
+  { id: 'answer', label: zh ? '先说结论' : 'Short answer' },
+  { id: 'evidence', label: zh ? '固定提交证据表' : 'Pinned-commit evidence' },
+  { id: 'boundaries', label: zh ? '最易误读的边界' : 'Boundaries that mislead' },
+  { id: 'path', label: zh ? '调用与职责拆解' : 'Calls and ownership' },
+  { id: 'limits', label: zh ? '适用边界与不能证明什么' : 'What this proves — and what it does not' },
+  { id: 'reuse', label: zh ? '用你的 Agent 复核' : 'Reuse with your agent' },
+  { id: 'related', label: zh ? '相关延伸阅读' : 'Related reading' },
+];
+const citationTitle = zh ? copy.question.replace(/[？?]$/, '') : copy.title.replace(/ — Archify$/, '');
+const markdownCitation = `[${citationTitle}](${canonicalUrl(item.page, lang)})\n\n${zh ? 'Archify 独立静态源码专题，结论仅限固定提交。' : 'Archify independent static source analysis, limited to the pinned commit.'}`;
+const sourceLabel = (source: { path: string; line: number; endLine?: number }) =>
+  `${source.path}#L${source.line}${source.endLine && source.endLine !== source.line ? `-L${source.endLine}` : ''}`;
+---
+<SiteLayout page={item.page} lang={lang} head={head} css={css}>
+  <div class="grid-bg" aria-hidden="true"></div>
+  <Navigation page={item.page} />
+  <main class="agent-guide">
+    <header class="article-meta">
+      <p>{zh ? '源码专题 · 固定提交 · 永久链接证据' : 'Source case · pinned commit · permalink evidence'}</p>
+      <p>{zh
+        ? `独立静态源码分析，并非上游维护者背书；结论仅限 ${item.repository.name} @ ${item.repository.revision.slice(0, 7)}。`
+        : `Independent static source analysis, not upstream maintainer endorsement; conclusions are limited to ${item.repository.name} @ ${item.repository.revision.slice(0, 7)}.`}</p>
+    </header>
+    <div class="article-grid">
+      <nav class="article-toc" aria-label={zh ? '本页目录' : 'On this page'}>
+        <p>{zh ? '本页目录' : 'On this page'}</p>
+        <ol>{sections.map(section => <li><a href={`#${section.id}`}>{section.label}</a></li>)}</ol>
+      </nav>
+      <article class="article-body">
+        <h1>{copy.question}</h1>
+        <section id="answer">
+          <h2>{sections[0].label}</h2>
+          {copy.shortAnswer.map(paragraph => <p>{paragraph}</p>)}
+        </section>
+        <section id="evidence">
+          <h2>{sections[1].label}</h2>
+          <p>{zh
+            ? `以下证据全部绑定 ${item.repository.name} 固定提交 ${item.repository.revision}。每条链接都指向该提交的精确行范围。`
+            : `Every evidence link below is bound to ${item.repository.name} commit ${item.repository.revision} and points to an exact line or range.`}</p>
+          <p><a href={item.artifact}>{zh ? '打开离线交互成品' : 'Open the offline interactive artifact'}</a> · <a href={item.input}>{zh ? '查看 JSON 源输入' : 'Inspect the JSON source'}</a> · <a href={`${item.repository.url}/tree/${item.repository.revision}`} target="_blank" rel="noopener">{zh ? '打开固定提交' : 'Open the pinned commit'} ↗</a></p>
+          <table class="source-evidence">
+            <thead><tr><th>{zh ? '起点' : 'From'}</th><th>{zh ? '终点' : 'To'}</th><th>{zh ? '证据分类' : 'Evidence kind'}</th><th>{zh ? '结论与永久链接' : 'Finding and permalinks'}</th></tr></thead>
+            <tbody>{copy.evidence.map(row => <tr>
+              <td><code>{row.from}</code></td>
+              <td><code>{row.to}</code></td>
+              <td>{row.kind}</td>
+              <td><p>{row.summary}</p>{row.sources.map(source => <a class="source-permalink" href={githubPermalink(item.repository, source)} target="_blank" rel="noopener"><code>{sourceLabel(source)}</code></a>)}</td>
+            </tr>)}</tbody>
+          </table>
+        </section>
+        <section id="boundaries">
+          <h2>{sections[2].label}</h2>
+          {copy.boundaries.map(boundary => <div class="source-boundary">
+            <h3>{boundary.heading}</h3>
+            {boundary.paragraphs.map(paragraph => <p>{paragraph}</p>)}
+            {boundary.sources.map(source => <a class="source-permalink" href={githubPermalink(item.repository, source)} target="_blank" rel="noopener"><code>{sourceLabel(source)}</code></a>)}
+          </div>)}
+        </section>
+        <section id="path">
+          <h2>{sections[3].label}</h2>
+          {copy.path.map(step => <><h3>{step.heading}</h3>{step.paragraphs.map(paragraph => <p>{paragraph}</p>)}</>)}
+        </section>
+        <section id="limits">
+          <h2>{sections[4].label}</h2>
+          <ul>{copy.limits.map(limit => <li>{limit}</li>)}</ul>
+        </section>
+        <section id="reuse">
+          <h2>{sections[5].label}</h2>
+          <p>{zh ? '把固定提交与下列复核提示词一起交给 Agent；要求它逐条打开永久链接，并把未知项保留为未知。' : 'Give an agent the pinned commit and this review prompt; require it to open every permalink and keep unknowns explicit.'}</p>
+          <pre><code>{copy.starterPrompt}</code></pre>
+          <details class="markdown-citation" open>
+            <summary>{zh ? '以 Markdown 引用本专题' : 'Cite this source case in Markdown'}</summary>
+            <pre><code id="source-markdown-citation">{markdownCitation}</code></pre>
+            <div class="markdown-citation-actions">
+              <button type="button" data-copy-markdown={markdownCitation} aria-describedby="source-copy-status">{zh ? '复制 Markdown 引用' : 'Copy Markdown citation'}</button>
+              <p id="source-copy-status" class="copy-status" role="status" aria-live="polite"></p>
+            </div>
+          </details>
+          <p><a href={`start.html?type=${item.diagramType}`}>{zh ? `用 ${item.diagramType} 图型开始制作` : `Start with the ${item.diagramType} diagram type`} →</a></p>
+        </section>
+        <section id="related">
+          <h2>{sections[6].label}</h2>
+          <ul>
+            {sourceCases.filter(other => other.slug !== item.slug).map(other => <li><a href={`${other.page}.html`}>{other[lang].question}</a></li>)}
+            <li><a href="cases/mco-runtime.html">{zh ? 'MCO 运行时源码案例' : 'MCO runtime source-backed case'}</a></li>
+            <li><a href="agent-diagrams.html">{zh ? 'Agent 画图指南' : 'Agent diagramming guide'}</a></li>
+            <li><a href="compare.html">{zh ? 'Archify 与手动画图、文本绘图工具的对比' : 'Compare Archify with manual, text, and hosted diagram tools'}</a></li>
+          </ul>
+        </section>
+      </article>
+    </div>
+  </main>
+  <footer class="article-footer"><a href="gallery.html">{zh ? '探索验证作品集 →' : 'Explore the Proof Lab →'}</a><a href="agent-diagrams.html">{zh ? '阅读 Agent 画图指南 →' : 'Read the agent diagramming guide →'}</a></footer>
+  <script is:inline set:html={clipboardScript}></script>
+</SiteLayout>

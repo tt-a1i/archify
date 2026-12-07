@@ -27,3 +27,21 @@ window.ArchifyClipboard = {
     }
   }
 };
+
+(function () {
+  const attempts = new WeakMap();
+  document.addEventListener('click', async event => {
+    const button = event.target.closest('[data-copy-markdown]');
+    if (!button) return;
+    const status = document.getElementById(button.getAttribute('aria-describedby'));
+    const attempt = (attempts.get(button) || 0) + 1;
+    attempts.set(button, attempt);
+    status.textContent = '';
+    const isCurrent = () => attempts.get(button) === attempt && button.isConnected;
+    const ok = await window.ArchifyClipboard.copy(button.dataset.copyMarkdown, isCurrent);
+    if (!isCurrent()) return;
+    status.textContent = document.documentElement.lang.startsWith('zh')
+      ? (ok ? '已复制到剪贴板。' : '复制失败，请手动选择文本。')
+      : (ok ? 'Copied to clipboard.' : 'Copy failed. Select the text manually.');
+  });
+})();

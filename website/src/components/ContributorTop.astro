@@ -1,7 +1,7 @@
 ---
 import { contributorLinks } from '../data/contributor-links';
-interface Props { lang: 'en' | 'zh'; slug?: string }
-const { lang, slug } = Astro.props;
+interface Props { lang: 'en' | 'zh'; slug?: string; themed?: boolean }
+const { lang, slug, themed = false } = Astro.props;
 const links = contributorLinks(Astro.site, lang);
 const other = lang === 'zh' ? 'en' : 'zh';
 const switchHref = slug ? links.card(slug, other) : links.index(other);
@@ -17,5 +17,13 @@ const switchHref = slug ? links.card(slug, other) : links.index(other);
       ? <a class="cc-section" href={links.index()}>{lang === 'zh' ? '贡献者' : 'Contributors'}</a>
       : <span class="cc-section" aria-current="page">{lang === 'zh' ? '贡献者' : 'Contributors'}</span>}
   </nav>
+  <div class="cc-top-actions">
+  {themed && (
+    <button class="cc-theme" type="button" data-theme-toggle aria-label={lang === 'zh' ? '切换深浅色' : 'Toggle dark theme'}>
+      <svg class="theme-moon" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M13.5 9.6A5.8 5.8 0 0 1 6.4 2.5a5.8 5.8 0 1 0 7.1 7.1Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+      <svg class="theme-sun" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="3" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.2v1.6M8 13.2v1.6M1.2 8h1.6M13.2 8h1.6M3.2 3.2l1.1 1.1M11.7 11.7l1.1 1.1M3.2 12.8l1.1-1.1M11.7 4.3l1.1-1.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+    </button>
+  )}
   <a class="cc-lang" href={switchHref} hreflang={other === 'zh' ? 'zh-Hans' : 'en'} lang={other === 'zh' ? 'zh-Hans' : 'en'}>{other === 'zh' ? '中文' : 'English'}</a>
+  </div>
 </header>

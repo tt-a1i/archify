@@ -124,6 +124,19 @@ they need.
 
 For PRs that change diagram generation, select and link before/after evidence using the [real repository benchmark](benchmarks/real-repo-generation/README.md). Its initial rollout is an agreed three-PR pilot; record the selected scope or a justified exemption before running. Contributors supply the comparison and session records; maintainers review outcomes and sample evidence. Synthetic error injection alone does not establish real Agent benefit. Reuse unaffected evidence at its recorded revision.
 
+### Cross-version corpus replay
+
+Maintainers can compare deterministic output and quality metrics without changing normal PR CI:
+
+```sh
+node scripts/replay-corpus.mjs --base origin/dev --candidate . --limit 5
+node scripts/replay-corpus.mjs --base origin/dev --candidate . --corpus path/to/corpus
+node scripts/replay-corpus.mjs --base <ref> --candidate <dir> --types architecture,workflow --json replay.json --markdown replay.md
+node scripts/replay-corpus.mjs --base <ref> --candidate . --browser-check --allow-diffs
+```
+
+The default mode needs no browser; `--browser-check` runs `finalize` with Chrome. Git refs use temporary detached worktrees, and differences fail closed unless `--allow-diffs` is set.
+
 ### CI by affected responsibility
 
 CI uses the ownership groups in `scripts/ci-scope.mjs`. Product changes run core
