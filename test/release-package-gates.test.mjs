@@ -1792,6 +1792,8 @@ test('CI and tagged releases keep real Windows paths on both Nodes and detailed 
   assert.match(fixtureScript, /ARCHIFY_WINDOWS_UNC_ROOT/);
   assert.match(fixtureScript, /ARCHIFY_WINDOWS_EXTENDED_UNC_ROOT/);
   assert.match(fixtureScript, /fsutil[.]exe file setshortname/);
+  assert.match(fixtureScript, /DriveFormat/);
+  assert.match(fixtureScript, /Join-Path \$env:SystemDrive 'archify-path-fixtures'/);
   assert.doesNotMatch(fixtureScript, /fsutil[.]exe 8dot3name set/);
   assert.match(fixtureScript, /ARCHIFY_WINDOWS_8DOT3_ROOT/);
   assert.match(fixtureScript, /ARCHIFY_WINDOWS_8DOT3_SHORT_ROOT/);
