@@ -560,7 +560,7 @@ test('Explainer follow-ups survive file reload and keep repeated source selectio
   await followUpNavigation(browser,'Page.reload',{ignoreCache:true});
   await nextPaint();
   await clipboard();
-  await activate(toggle);
+  await read(`document.querySelector('${toggle}').click()`);
   const markerText=region=>read(`[...document.querySelectorAll('${region} .follow-up-marker')].map(e=>e.textContent)`);
   assert.deepEqual(await markerText('#first-quote'),[]);
   assert.deepEqual(await markerText('#second-quote'),['2','3']);
@@ -950,6 +950,10 @@ test('Explainer follow-ups track cited passages through swaps and preserve unver
   await reopen([passage('example',plain.replace('60 attempts','100 attempts')),passage('example')].join('\n\n'));
   assert.deepEqual(await read(`[...document.querySelectorAll('#claim p')].map(p=>Boolean(p.querySelector('.follow-up-marker')))`),[false,true],
    'an intact paragraph takes precedence over the old position when both paragraphs cite the same source');
+
+  await reopen([passage('example'),passage('another'),passage('example')].join('\n\n'));
+  assert.deepEqual(await read(`[...document.querySelectorAll('#claim p')].map(p=>Boolean(p.querySelector('.follow-up-marker')))`),[true,false,false],
+   'only the intact duplicate that matches the saved context and offset gets a marker');
 
   await reopen([passage('another'),passage('example'),passage('example')].join('\n\n'));
   assert.equal(await read('document.querySelectorAll("#claim .follow-up-marker").length'),0);

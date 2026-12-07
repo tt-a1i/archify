@@ -85,16 +85,16 @@ function locateFollowUpQuote(index, anchor, relocate = true) {
     if (!Array.isArray(sources)) return null;
     const intact = sources.length === 1 && Number.isSafeInteger(sourceOffset) && sourceOffset >= 0
       ? index.citations.filter(site => site.key === sources[0]) : [];
-    if (intact.length) {
-      // Favor an intact original paragraph even if a neighbor matches the saved context.
-      if (intact.length !== 1) return null;
-      const site = intact[0];
+    // Prefer an intact paragraph. If it was duplicated, the context must verify its offset.
+    const site = intact.length === 1 ? intact[0] : intact.find(site => site.start + sourceOffset === start);
+    if (site) {
       start = site.start + sourceOffset;
       if (start + quote.length > site.end || !text.startsWith(quote,start)) return null;
     } else {
       // A distant edit can leave the quote, context and citation targets unchanged.
+      if (intact.length || start < 0) return null;
       const sites = citedBlocks(index,start,start + quote.length);
-      if (start < 0 || sites.length !== sources.length || !sites.every((site,i) =>
+      if (sites.length !== sources.length || !sites.every((site,i) =>
         typeof sources[i] === 'string' && sources[i].startsWith('[' + JSON.stringify(site.targets) + ','))) return null;
     }
   }
@@ -199,7 +199,7 @@ function setupExplainerFollowUps({ root, words, say, domEl, all, copyText, notif
     domEl('footer',{},note,copyDraft,cancel,submit));
   const dialog = domEl('dialog',{class:'ask-dialog','aria-labelledby':formTitle.id},form);
 
-  const manualTitle = domEl('h2',{id:'explainer-follow-up-copy-title'},say('Copy failed. Copy the selected text manually.','复制失败，请手动复制已选中的文本。'));
+  const manualTitle = domEl('h2',{id:'explainer-follow-up-copy-title'},say('Copy failed. Copy the selected text.','复制失败，请手动复制选中文本。'));
   const manualText = domEl('textarea',{rows:8,readonly:true,'aria-labelledby':manualTitle.id});
   const closeCopy = button(words.close);
   const manual = domEl('dialog',{class:'ask-dialog','aria-labelledby':manualTitle.id},
@@ -585,7 +585,7 @@ function setupExplainerFollowUps({ root, words, say, domEl, all, copyText, notif
     try {
       const result = await write(entry,null);
       if (!result) {
-        annotationStatus.textContent = say('This follow-up changed in another tab.','这条追问已在其他标签页更改。');
+        annotationStatus.textContent = say('Changed in another tab.','追问已在其他标签页更改。');
         return;
       }
       closeAnnotation(false);
