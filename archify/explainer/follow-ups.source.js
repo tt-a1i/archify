@@ -81,15 +81,17 @@ function locateFollowUpQuote(index, anchor, relocate = true) {
   }
   if (anchor.version === 3) {
     const { sources, sourceOffset } = anchor;
-    const matches = () => start >= 0 && text.startsWith(quote,start) &&
-      JSON.stringify(citedBlocks(index,start,start + quote.length).map(site => site.key)) === JSON.stringify(sources);
-    if (!matches()) {
+    if (!Array.isArray(sources)) return null;
+    const sites = citedBlocks(index,start,start + quote.length);
+    // The quote and its context already match. Only the citation targets must also match.
+    if (start < 0 || sites.length !== sources.length || !sites.every((site,i) =>
+      typeof sources[i] === 'string' && sources[i].startsWith('[' + JSON.stringify(site.targets) + ','))) {
       // A cited paragraph may move past its original neighbors. Require a unique intact block.
-      if (sources?.length !== 1 || !Number.isSafeInteger(sourceOffset) || sourceOffset < 0) return null;
-      const sites = index.citations.filter(site => site.key === sources[0]);
-      if (sites.length !== 1) return null;
-      start = sites[0].start + sourceOffset;
-      if (start + quote.length > sites[0].end || !matches()) return null;
+      if (sources.length !== 1 || !Number.isSafeInteger(sourceOffset) || sourceOffset < 0) return null;
+      const intact = index.citations.filter(site => site.key === sources[0]);
+      if (intact.length !== 1) return null;
+      start = intact[0].start + sourceOffset;
+      if (start + quote.length > intact[0].end || !text.startsWith(quote,start)) return null;
     }
   }
   if (start < 0) return null;
@@ -147,7 +149,7 @@ function setupExplainerFollowUps({ root, words, say, domEl, all, copyText, notif
   const changed = say('Original text location changed', '原文位置已变化');
   const saveFailure = say('Could not save. Draft kept.', '无法保存，已保留输入。');
   const conflict = say('Changed in another tab. Draft kept.', '这条追问已在其他标签页更改，已保留草稿。');
-  const temporaryNotice = say('This page only. Reloading or closing discards changes.','仅暂存在本页，刷新或关闭会丢失。');
+  const temporaryNotice = say('This page only. Lost on reload or close.','仅暂存在本页，刷新或关闭会丢失。');
   const reviewTitle = say('View follow-ups', '查看追问');
   const editLabel = say('Edit question', '编辑追问');
   const saveLabel = say('Save follow-up', '保存追问');
@@ -547,6 +549,7 @@ function setupExplainerFollowUps({ root, words, say, domEl, all, copyText, notif
     }
     toggle.setAttribute('aria-expanded',String(!list.hidden));
     restoreReading(reading);
+    if (!list.hidden) list.firstChild.scrollIntoView({block:'nearest'});
   });
   list.addEventListener('keydown',event => {
     if (event.key === 'Escape') { event.stopPropagation(); toggle.click(); focus(toggle); }

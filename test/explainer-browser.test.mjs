@@ -462,6 +462,17 @@ async function followUpNavigation(browser, command, params={}) {
  await loaded;
 }
 
+function followUpCount(read,selector,count) {
+ return read(`new Promise(resolve=>{
+  const toggle=document.querySelector(${JSON.stringify(selector)}),suffix=' (${count})';
+  if(toggle.textContent.endsWith(suffix)){resolve(toggle.textContent);return;}
+  const finish=()=>{clearTimeout(timeout);observer.disconnect();resolve(toggle.textContent);};
+  const observer=new MutationObserver(()=>{if(toggle.textContent.endsWith(suffix))finish();});
+  const timeout=setTimeout(finish,4000);
+  observer.observe(toggle,{childList:true});
+ })`);
+}
+
 test('Explainer follow-ups survive file reload and keep repeated source selections distinct',{skip:!chrome},async()=>{
  const doc=formalDocument();
  doc.meta.title='Why does `flush()` **wait**?[](source:example)';
@@ -633,7 +644,7 @@ test('Explainer follow-ups survive file reload and keep repeated source selectio
   await activate(marker(4));
   assert.equal(await shown(),'Second position, second question');
   await activate(`${annotation} footer button:last-child`);
-  assert.match(await read(`document.querySelector('${toggle}').textContent`),/\(3\)/);
+  assert.match(await followUpCount(read,toggle,3),/\(3\)/);
   assert.deepEqual(await markerText('#second-quote'),['3']);
 
   await browser.resetPage();
@@ -883,7 +894,8 @@ test('Explainer follow-ups keep authored anchors through walkthrough and referen
 
 test('Explainer follow-ups track cited passages through swaps and preserve unverifiable quotes',{skip:!chrome},async()=>{
  const doc=formalDocument(), name='citation-identity', browser=new ChromeVisualBrowser(chrome);
- const passage=source=>`A cached read takes 5ms.[](source:${source})`;
+ const plain='A cached read takes 5ms. Our measurements include processing, queueing, and the time to send each reply. We ran 60 attempts.';
+ const passage=(source,wording=plain)=>`${wording}[](source:${source})`;
  doc.sources.push({id:'another',title:'Another source'});
  doc.panels[0].blocks[0].text=[passage('example'),passage('another')].join('\n\n');
  const file=generateFollowUpPage(doc,name);
@@ -896,17 +908,18 @@ test('Explainer follow-ups track cited passages through swaps and preserve unver
   generateFollowUpPage(doc,name);
   await followUpNavigation(browser,'Page.reload',{ignoreCache:true});
   await paint();
-  await keyboardActivate(browser,toggle);
+  await read(`document.querySelector('${toggle}').click()`);
+  await paint();
  };
  try {
   await inspectPublicHtml(browser,{artifactPath:file,width:1280,keyboard:false});
   // The previous candidate stored offsets against visible text only.
-  const before='Why does it work?\nA cached read takes ',quote='5ms',after='.\nA cached read takes 5ms.';
-  const text=before+quote+after;
+  const text=`Why does it work?\n${plain}\n${plain}`,quote='5ms',start=text.indexOf(quote),end=start+quote.length;
+  const before=text.slice(0,start),after=text.slice(end,end+64);
   let hash=2166136261;
   for(const character of text)hash=Math.imul(hash^character.charCodeAt(0),16777619);
   const old={panelId:'why',title:doc.panels[0].title,number:'1',body:'Previous candidate quote',saved:1,
-   anchor:{version:2,start:before.length,end:before.length+quote.length,quote,before,after,fingerprint:`${text.length}:${hash>>>0}`,uniqueContext:true}};
+   anchor:{version:2,start,end,quote,before,after,fingerprint:`${text.length}:${hash>>>0}`,uniqueContext:true}};
   await read(`localStorage.setItem('archify-follow-ups:v1:'+JSON.stringify(['browser-case',location.href])+':'+('1'.repeat(32)),${JSON.stringify(JSON.stringify(old))})`);
   await read(`(() => {
    const paragraph=document.querySelector('#claim p'),node=paragraph.firstChild,range=document.createRange();
@@ -923,6 +936,9 @@ test('Explainer follow-ups track cited passages through swaps and preserve unver
   assert.equal(await markedSource(),'#source-example');
   assert.match(await read('document.querySelector(".follow-up-list").innerText'),/Previous candidate quote\s*Original text location changed/);
   assert.equal(await read('document.querySelectorAll("#claim .follow-up-marker").length'),1);
+
+  await reopen([passage('example',plain.replace('60 attempts','100 attempts')),passage('another')].join('\n\n'));
+  assert.equal(await markedSource(),'#source-example','a distant edit within the cited paragraph preserves its exact quote context');
 
   await reopen([passage('another'),passage('example')].join('\n\n'));
   assert.equal(await markedSource(),'#source-example');
@@ -951,7 +967,7 @@ test('Explainer follow-ups work by pointer with an open list in a storage-denied
  const parent=expression=>pageValue(browser,expression);
  let read=parent;
  const paint=()=>read('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
- const width=async value=>browser.cdp.send('Emulation.setDeviceMetricsOverride',{width:value,height:900,deviceScaleFactor:1,mobile:false},session);
+ const width=(value,height=900)=>browser.cdp.send('Emulation.setDeviceMetricsOverride',{width:value,height,deviceScaleFactor:1,mobile:false},session);
  const click=async (selector,frame=false,nearTop=false)=>{
   const point=await read(`(() => {
    const element=document.querySelector(${JSON.stringify(selector)});
@@ -994,9 +1010,18 @@ test('Explainer follow-ups work by pointer with an open list in a storage-denied
   await click('#answer .ask-button');
   await save(false,'Persisted in a normal page');
   await followUpNavigation(browser,'Page.reload',{ignoreCache:true});
+  await width(1280,500);
+  await paint();
+  await read('scrollTo({top:40,behavior:"instant"})');
+  assert.equal(await read(`scrollY>document.querySelector('${toggle}').getBoundingClientRect().height`),true);
   await paint();
   await click(toggle);
   assert.match(await read(`document.querySelector('${list}').innerText`),/Persisted in a normal page/);
+  const copyPosition=await read(`(() => {
+   const box=document.querySelector('${list} header button').getBoundingClientRect();
+   return {top:box.top,bottom:box.bottom,height:innerHeight,scrollY};
+  })()`);
+  assert.ok(copyPosition.top>=0&&copyPosition.bottom<=copyPosition.height,`Copy all viewport position: ${JSON.stringify(copyPosition)}`);
   await selectText();
   await paint();
   await click('.ask-floating');
@@ -1027,7 +1052,7 @@ test('Explainer follow-ups work by pointer with an open list in a storage-denied
   assert.equal(await parent("document.querySelector('iframe').getAttribute('sandbox')"),'allow-scripts');
   assert.equal(await read("try {window.localStorage; 'allowed'} catch (error) {error.name}"),'SecurityError');
   await click(toggle,true);
-  assert.match(await read(`document.querySelector('${list}').innerText`),/This page only.*Reloading or closing/);
+  assert.match(await read(`document.querySelector('${list}').innerText`),/This page only.*Lost on reload or close/);
   await click('#answer .ask-button',true,true);
   await save(true,'First temporary question');
   assert.match(await read('document.querySelector("#toast").textContent'),/This page only/);
@@ -1057,6 +1082,7 @@ test('Explainer follow-ups work by pointer with an open list in a storage-denied
   await keyboardPress(browser,'Escape');
   await click('.follow-up-list li button',true);
   await click('.follow-up-annotation footer button:last-child',true);
+  assert.match(await followUpCount(read,toggle,1),/\(1\)/);
   assert.doesNotMatch(await read(`document.querySelector('${list}').innerText`),/Edited temporary question/);
   assert.match(await read(`document.querySelector('${list}').innerText`),/Second temporary question/);
  } finally {await browser.close();}

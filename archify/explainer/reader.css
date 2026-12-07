@@ -408,7 +408,7 @@ html[data-style="swiss"] :is(.colophon-btn,.colophon-star,.colophon-star-pill,.c
 .follow-up-list,.follow-up-annotation{background:var(--panel);color:var(--ink);border:1px solid var(--rule-strong);border-radius:12px;overflow:auto}
 .follow-up-list{width:min(440px,100%);max-height:40vh;margin:0 0 16px auto;padding:14px 16px;box-shadow:var(--shadow)}
 .follow-up-list>header,.follow-up-annotation>header,.follow-up-annotation>footer{display:flex;justify-content:space-between;align-items:center;gap:10px}
-.follow-up-list>header{justify-content:flex-end;flex-wrap:wrap}
+.follow-up-list>header{justify-content:flex-end;flex-wrap:wrap;scroll-margin-block:8px}
 @media(max-width:600px){.follow-up-list{width:100%}}
 .follow-up-list h2,.follow-up-annotation h2{font-size:15px;line-height:1.4;overflow-wrap:anywhere}
 .follow-up-list section{margin-top:12px}
