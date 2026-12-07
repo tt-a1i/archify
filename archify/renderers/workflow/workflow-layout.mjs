@@ -30,6 +30,8 @@ const GROUP_LABEL_GAP = 4;
 const GROUP_NODE_INSET = 4;
 export const EDGE_LABEL_ASCENT = 10;
 export const EDGE_LABEL_HEIGHT = 14;
+const LANE_TITLE_BASE_HEIGHT = 30;
+export const LANE_TITLE = Object.freeze({ inset: 14, baseline: 22, fontSize: 10, lineHeight: 14, advance: 6.2 });
 
 // Shared arrow markers end at refX=9 in stroke-width units.
 const ARROWHEAD_BACK_LENGTH = 9;
@@ -50,12 +52,83 @@ export function createLegacyLayout() {
     laneW: FIXED_V1_LANE_WIDTH_PX,
     laneH: FIXED_V1_LANE_HEIGHT_PX,
     laneGap: 20,
-    laneTitleH: 30,
     colXs: [...LEGACY_COLUMN_CENTERS],
     nodeW: 92,
     nodeH: 52,
     defaultViewBoxWidth: FIXED_V1_CANVAS_WIDTH_PX,
   };
+}
+
+let laneTitleWords;
+let laneTitleGraphemes;
+const LANE_TITLE_CLOSING_PUNCTUATION = /^[\p{Pe}\p{Pf}、。，．！？；：…]/u;
+const LANE_TITLE_OPENING_PUNCTUATION = /[\p{Ps}\p{Pi}]$/u;
+
+function laneTitleTokens(segmenter, text) {
+  const tokens = [];
+  for (const { segment } of segmenter.segment(text)) {
+    const previous = tokens.at(-1);
+    if (previous && segment !== ' ' && (
+      LANE_TITLE_OPENING_PUNCTUATION.test(previous)
+      || (previous !== ' ' && LANE_TITLE_CLOSING_PUNCTUATION.test(segment))
+    )) {
+      tokens[tokens.length - 1] += segment;
+    } else {
+      tokens.push(segment);
+    }
+  }
+  return tokens;
+}
+
+function wrapLaneTitle(text, maxWidth) {
+  const limit = Math.floor(maxWidth / LANE_TITLE.advance);
+  if (textUnits(text) <= limit) return [text];
+  laneTitleWords ??= new Intl.Segmenter('en', { granularity: 'word' });
+  const lines = [];
+  let line = '';
+  let lineUnits = 0;
+  let pendingSpace = false;
+  for (const token of laneTitleTokens(laneTitleWords, text)) {
+    if (token === ' ') {
+      pendingSpace = true;
+      continue;
+    }
+    const units = textUnits(token);
+    let parts = [token];
+    if (units > limit) {
+      laneTitleGraphemes ??= new Intl.Segmenter('en', { granularity: 'grapheme' });
+      parts = laneTitleTokens(laneTitleGraphemes, token);
+    }
+    for (const part of parts) {
+      const partUnits = textUnits(part);
+      if (line && lineUnits + Number(pendingSpace) + partUnits > limit) {
+        lines.push(line);
+        line = '';
+        lineUnits = 0;
+      }
+      if (line && pendingSpace) {
+        line += ' ';
+        lineUnits += 1;
+      }
+      line += part;
+      lineUnits += partUnits;
+      pendingSpace = false;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+function measureLaneTitles(workflow) {
+  return new Map(asArray(workflow.lanes).map((lane, index) => {
+    const prefix = lane.variant === 'exception' ? 'EX' : String(index + 1).padStart(2, '0');
+    const text = `${prefix} / ${lane.label}`;
+    const lines = lane.labelMaxWidth === undefined
+      ? [text]
+      : wrapLaneTitle(text.replace(/\s+/gu, ' ').trim(), lane.labelMaxWidth);
+    const width = lines.reduce((max, line) => Math.max(max, textUnits(line) * LANE_TITLE.advance), 0);
+    return [lane.id, { text, lines, width, extraHeight: (lines.length - 1) * LANE_TITLE.lineHeight }];
+  }));
 }
 
 export function hasAbsoluteWorkflowPins(workflow) {
@@ -331,6 +404,7 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
   const channelLabelEdgeKeys = new Set();
   const widthContributors = new Set();
   const heightContributors = new Set();
+  const laneTitles = measureLaneTitles(workflow);
   const nodes = asArray(workflow.nodes);
   const nodesById = new Map(nodes.map((node) => [node.id, node]));
   const nodeOffsets = singleColumnOffsets(singleColumnChain(workflow));
@@ -551,26 +625,21 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     if (edge.fromSide === 'top') unpinnedTopEndpointIds.add(edge.from);
     if (edge.toSide === 'top') unpinnedTopEndpointIds.add(edge.to);
   }
-  const laneOrder = new Map(asArray(workflow.lanes).map((lane, index) => [lane.id, index]));
   let laneHeaderShift = 0;
   const laneHeaderShiftContributors = new Set();
   for (const nodeId of unpinnedTopEndpointIds) {
     const node = nodesById.get(nodeId);
     if (!node || !Number.isInteger(node.col) || node.col < 0 || node.col >= columnCount) continue;
-    const lanePosition = laneOrder.get(node.lane);
-    const lane = asArray(workflow.lanes)[lanePosition];
-    if (!lane) continue;
-    const prefix = lane.variant === 'exception'
-      ? 'EX'
-      : String(lanePosition + 1).padStart(2, '0');
-    const laneHeaderRight = 40 + 14 + textUnits(`${prefix} / ${lane.label}`) * 6.2;
+    const title = laneTitles.get(node.lane);
+    if (!title) continue;
+    const laneHeaderRight = 40 + LANE_TITLE.inset + title.width;
     const requiredShift = laneHeaderRight + 2 - colXs[node.col];
     if (requiredShift > laneHeaderShift + 0.0001) {
       laneHeaderShift = requiredShift;
       laneHeaderShiftContributors.clear();
-      laneHeaderShiftContributors.add(`lane ${lane.id} label width`);
+      laneHeaderShiftContributors.add(`lane ${node.lane} label width`);
     } else if (requiredShift > 0 && Math.abs(requiredShift - laneHeaderShift) <= 0.0001) {
-      laneHeaderShiftContributors.add(`lane ${lane.id} label width`);
+      laneHeaderShiftContributors.add(`lane ${node.lane} label width`);
     }
   }
   if (laneHeaderShift > 0) {
@@ -650,7 +719,10 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     }
   }
   const widestLaneLabel = asArray(workflow.lanes).reduce((widest, lane, index) => {
-    const width = textUnits(`${String(index + 1).padStart(2, '0')} / ${lane.label}`) * 6.2 + 30;
+    const labelWidth = lane.labelMaxWidth === undefined
+      ? textUnits(`${String(index + 1).padStart(2, '0')} / ${lane.label}`) * LANE_TITLE.advance
+      : laneTitles.get(lane.id).width;
+    const width = labelWidth + 30;
     return width > widest.width ? { width, lane } : widest;
   }, { width: 0, lane: null });
   const laneLabelWidth = widestLaneLabel.width;
@@ -693,12 +765,12 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     return { maximum, contributors };
   };
   const sharedVerticalExtent = verticalExtent();
-  const laneH = 30 + Math.max(74, Math.ceil(sharedVerticalExtent.maximum * 2 + 8));
+  const laneH = LANE_TITLE_BASE_HEIGHT + Math.max(74, Math.ceil(sharedVerticalExtent.maximum * 2 + 8));
   const independentLaneMeasurement = Boolean(nodeOffsets) || usesIndependentLaneMeasurement(workflow);
   const laneBaseHeights = asArray(workflow.lanes).map((lane) => {
     if (!independentLaneMeasurement) return laneH;
     const ownVerticalExtent = verticalExtent(lane.id);
-    const height = 30 + Math.max(74, Math.ceil(ownVerticalExtent.maximum * 2 + 8));
+    const height = LANE_TITLE_BASE_HEIGHT + Math.max(74, Math.ceil(ownVerticalExtent.maximum * 2 + 8));
     if (height > BASE_READABLE_LANE_HEIGHT_PX) {
       for (const contributor of ownVerticalExtent.contributors) heightContributors.add(contributor);
     }
@@ -712,7 +784,7 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     groupsByLane.set(group.lane, [...(groupsByLane.get(group.lane) || []), group]);
   }
   const groupLaneReserves = asArray(workflow.lanes).map((lane, laneIndex) => {
-    const baseContentH = laneBaseHeights[laneIndex] - 30;
+    const baseContentH = laneBaseHeights[laneIndex] - LANE_TITLE_BASE_HEIGHT;
     let header = 0;
     let footer = 0;
     for (const group of groupsByLane.get(lane.id) || []) {
@@ -743,9 +815,12 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
   });
   const groupHeaderHeights = groupLaneReserves.map(({ header }) => header);
   const groupFooterHeights = groupLaneReserves.map(({ footer }) => footer);
-  const laneHeights = groupLaneReserves.map(({ header, footer }, index) => (
-    laneBaseHeights[index] + header + footer
-  ));
+  const laneHeights = asArray(workflow.lanes).map((lane, index) => {
+    const { header, footer } = groupLaneReserves[index];
+    const { extraHeight } = laneTitles.get(lane.id);
+    if (extraHeight) heightContributors.add(`lane ${lane.id} wrapped title ${extraHeight}px`);
+    return laneBaseHeights[index] + extraHeight + header + footer;
+  });
   const laneGap = Math.max(20, Math.ceil(layoutFeedback.laneGapMin || 0));
   for (const [index, reserve] of groupHeaderHeights.entries()) {
     if (!reserve) continue;
@@ -772,7 +847,7 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     laneH,
     laneHeights,
     laneGap,
-    laneTitleH: 30,
+    laneTitles,
     groupHeaderHeights,
     groupFooterHeights,
     nodeOffsets,
@@ -951,6 +1026,7 @@ export function createWorkflowLaneGeometry(workflow, layout, legendExtraHeight, 
 
   const laneIndex = new Map(asArray(workflow.lanes).map((lane, index) => [lane.id, index]));
   const laneLabels = new Map(asArray(workflow.lanes).map((lane) => [lane.id, lane.label]));
+  const laneTitles = layout.laneTitles ?? measureLaneTitles(workflow);
 
   function nodeContext(node) {
     const group = asArray(workflow.groups).find((candidate) => (
@@ -966,6 +1042,14 @@ export function createWorkflowLaneGeometry(workflow, layout, legendExtraHeight, 
   function laneHeight(idOrIndex) {
     const index = typeof idOrIndex === 'number' ? idOrIndex : laneIndex.get(idOrIndex);
     return layout.laneHeights?.[index] ?? layout.laneH;
+  }
+
+  function laneTitle(id) {
+    return laneTitles.get(id);
+  }
+
+  function laneTitleHeight(id) {
+    return LANE_TITLE_BASE_HEIGHT + (laneTitle(id)?.extraHeight ?? 0);
   }
 
   function laneGroupHeaderH(idOrIndex) {
@@ -1001,6 +1085,8 @@ export function createWorkflowLaneGeometry(workflow, layout, legendExtraHeight, 
     laneIndex,
     nodeContext,
     laneHeight,
+    laneTitle,
+    laneTitleHeight,
     laneGroupHeaderH,
     laneGroupFooterH,
     laneTop,
@@ -1012,15 +1098,16 @@ export function createWorkflowLaneGeometry(workflow, layout, legendExtraHeight, 
 // Node measurement: the measured node map and the text-fit sizes every later
 // phase reads. Kept together so the compiler body reads as phases.
 export function measureWorkflowNodes(workflow, layout, laneGeometry) {
-  const { laneHeight, laneGroupHeaderH, laneGroupFooterH, laneTop } = laneGeometry;
+  const { laneHeight, laneTitleHeight, laneGroupHeaderH, laneGroupFooterH, laneTop } = laneGeometry;
   function measureNode(node) {
     const width = node.width || (workflow.schema_version === 2 && automaticNodeWidths.get(node)) || layout.nodeW;
     const height = node.height || (node.tag ? 68 : layout.nodeH);
     const cx = layout.colXs[node.col];
     const groupHeaderH = laneGroupHeaderH(node.lane);
-    const contentH = laneHeight(node.lane) - layout.laneTitleH
+    const titleHeight = laneTitleHeight(node.lane);
+    const contentH = laneHeight(node.lane) - titleHeight
       - groupHeaderH - laneGroupFooterH(node.lane);
-    const y = laneTop(node.lane) + layout.laneTitleH + groupHeaderH
+    const y = laneTop(node.lane) + titleHeight + groupHeaderH
       + (contentH - height) / 2 + (layout.nodeOffsets?.get(node.id) ?? node.yOffset ?? 0);
     return {
       ...node,
