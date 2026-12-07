@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1530,
+  "author": "humingyu234",
+  "title": "fix(workflow): keep label offsets off automatic routing",
+  "mergedAt": "2026-12-07T15:28:40Z",
+  "mergeCommit": "a23e41905797f68ff810c7f96fe584fe0ac15e0b",
+  "url": "https://github.com/tt-a1i/archify/pull/1530"
+}
