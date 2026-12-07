@@ -77,6 +77,24 @@ test('PHP: php.constantFiles resolves path constants declared outside the analyz
     e => e.diagnostics?.[0]?.code === 'extract/php-constant-file-missing');
 });
 
+test('PHP: an unqualified call resolves only to a top-level function, never to a same-named method', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-php-methods-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(root, 'a.php'), [
+    '<?php',
+    'class Processor { public function getOptions(): array { return []; } }',
+    'interface Source { public function fetch(); }',
+    '$helper = new class { public function helper() {} };',
+  ].join('\n'));
+  fs.writeFileSync(path.join(root, 'lib.php'), "<?php\nfunction real_fn() {}\n");
+  // getOptions() is a global function declared in an uncaptured config file.
+  fs.writeFileSync(path.join(root, 'b.php'), "<?php\n$o = getOptions($db, 'x');\nfetch();\nhelper();\nreal_fn();\n");
+
+  const facts = capture(root);
+  assert.equal(edge(facts, 'b.php', 'a.php'), undefined, 'no edge to a file that only declares methods of that name');
+  assert.deepEqual(edge(facts, 'b.php', 'lib.php').names, ['real_fn()']);
+});
+
 test('PHP: a PHP tree selects the php adapter without --language', () => {
   assert.equal(selectAdapter(FIXTURE, loadConfig()).id, 'php');
 });

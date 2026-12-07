@@ -21,7 +21,7 @@
   },
   "php": {
     "fixture": "php-basic",
-    "revision": 1,
+    "revision": 2,
     "digest": "10581b3e969d3ddb4417db48826520ac876e41ef545235578b015e0a5add1fef"
   }
 }

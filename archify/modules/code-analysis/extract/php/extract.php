@@ -61,7 +61,8 @@ function declarations(string $file, array $tokens, array &$classes, array &$func
     $pending = null;
     $paren = 0;
     $n = count($tokens);
-    $global = fn() => !array_intersect($stack, ['class', 'function']);
+    // By reference: an arrow fn would capture the empty stack by value and index every method as a global function.
+    $global = function () use (&$stack) { return !array_intersect($stack, ['class', 'function']); };
     for ($i = 0; $i < $n; $i++) {
         [$name, $text] = $tokens[$i];
         $prev = $tokens[$i - 1][0] ?? '';
@@ -69,8 +70,9 @@ function declarations(string $file, array $tokens, array &$classes, array &$func
         elseif ($name === ')') $paren--;
         if ($name === 'T_NAMESPACE' && isset($tokens[$i + 1]) && isName($tokens[$i + 1])) {
             $namespace = ltrim($tokens[$i + 1][1], '\\');
-        } elseif (in_array($name, CLASS_TOKENS, true) && $prev !== 'T_DOUBLE_COLON' && $prev !== 'T_NEW' && ($tokens[$i + 1][0] ?? '') === 'T_STRING') {
-            if ($classesAndFunctions) $classes[strtolower(trim($namespace . '\\' . $tokens[$i + 1][1], '\\'))] ??= $file;
+        } elseif (in_array($name, CLASS_TOKENS, true) && $prev !== 'T_DOUBLE_COLON' && ($prev === 'T_NEW' || ($tokens[$i + 1][0] ?? '') === 'T_STRING')) {
+            // An anonymous class (new class) declares no name, but its methods are not global functions either.
+            if ($classesAndFunctions && $prev !== 'T_NEW') $classes[strtolower(trim($namespace . '\\' . $tokens[$i + 1][1], '\\'))] ??= $file;
             $pending = 'class';
         } elseif ($name === 'T_FUNCTION') {
             $j = $i + 1;

@@ -9,7 +9,7 @@ import { fail } from '../shared/diagnostics.mjs';
 // PHP adapter: tokenizes captured sources with the installed PHP's token_get_all
 // (extract.php); Archify ships no PHP grammar.
 export const id = 'php';
-export const REVISION = 1;
+export const REVISION = 2;
 const DEFAULT_INCLUDE = JSON.parse(fs.readFileSync(new URL('../../config/defaults.json', import.meta.url), 'utf8')).include;
 const PHP_INCLUDE = ['**/*.php'];
 const isPhp = file => file.endsWith('.php');
