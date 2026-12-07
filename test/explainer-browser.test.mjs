@@ -533,6 +533,7 @@ test('Explainer follow-ups survive file reload and keep repeated source selectio
   assert.equal(await read('document.activeElement.matches("#why .ask-button")'),true);
 
   await followUpNavigation(browser,'Page.reload',{ignoreCache:true});
+  await nextPaint();
   await clipboard();
   await activate(toggle);
   const markerText=region=>read(`[...document.querySelectorAll('${region} .follow-up-marker')].map(e=>e.textContent)`);

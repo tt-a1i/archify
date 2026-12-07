@@ -33,6 +33,7 @@ const RUNTIME_DEPENDENCIES = Object.freeze([
 ]);
 const EXCLUDED_FILES = new Set([
   'archify/package-lock.json',
+  'archify/explainer/follow-ups.source.js',
   'archify/scripts/generate-brand-marks.mjs',
   'archify/scripts/generate-validators.mjs',
   'archify/modules/code-analysis/scripts/build-python.mjs',
