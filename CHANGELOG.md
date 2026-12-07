@@ -6,6 +6,10 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 > Development identity: `v3.3.6-dev.1`. Not a stable release.
 
+### Added
+
+- **Sequence self-messages.** Messages whose `from` and `to` name the same participant now render as loop-back arrows, turn inward at the right edge, retain stable edge identity and Viewer interactions, and include the complete loop and wrapped note in automatic sizing. Active-profile label widths and route-end spacing keep labels, notes and subsequent messages clear; structured diagnostics identify insufficient lane space, crowded loops and timeline overflow.
+
 ### Changed
 
 - **Devin agent-switcher target (#1634, #1635).** The homepage quick start, Start page switcher, `llms.txt` install brief, and README quick starts add `devin` (installed by the Skills CLI to `.devin/skills`); the homepage "Works with" row leads with Devin, and the nav CTA reads "Install".

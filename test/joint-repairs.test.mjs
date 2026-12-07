@@ -100,19 +100,29 @@ for (const [fixture, declarations, id, typo, field, paths] of referenceCases) {
 
 test('repeated misspelling repairs require an unambiguous spelling and valid relationships', t => {
   const sequence = showcase(t, 'sequence');
-  const draft = readExample('cache-miss-request.sequence');
-  draft.messages[0].from = 'web';
-  draft.messages[0].to = 'weeb';
-  draft.activations[0].participant = 'weeb';
+  // A spelling repair would produce a drawable loop, but the geometry
+  // cannot confirm that the source intended an internal operation.
+  const draft = {
+    participants: [{ id: 'web', label: 'Web', type: 'backend' }, { id: 'db', label: 'DB', type: 'database' }],
+    messages: [{ from: 'web', to: 'weeb', label: 'Refresh', y: 200 }],
+    activations: [{ participant: 'weeb', from: 165, to: 285 }],
+  };
   const selfMessage = sequence(draft);
   assert.equal(selfMessage.ok, false);
   assert.ok(selfMessage.diagnostics.some(({ subject }) => subject.path === '/messages/0/to'), JSON.stringify(selfMessage.diagnostics));
   assert.ok(selfMessage.diagnostics.every(({ evidence }) => evidence.verifiedRepair?.kind !== bundle));
   draft.messages[0].to = 'web';
   draft.activations[0].participant = 'web';
-  const knownSelfMessage = sequence(draft);
-  assert.ok(knownSelfMessage.diagnostics.some(({ code, evidence }) =>
-    code === 'sequence/self-message-unsupported' && evidence.participantPath === '/participants/1'));
+  assert.equal(sequence(draft).ok, true);
+
+  const misspelledLoop = { ...draft, messages: [{ ...draft.messages[0], from: 'weeb', to: 'weeb' }] };
+  const loopReceipt = sequence(misspelledLoop);
+  const loopRepair = loopReceipt.diagnostics.find(({ evidence }) => evidence.verifiedRepair?.kind === bundle);
+  assert.deepEqual(loopRepair?.evidence.verifiedRepair.changes, [
+    { op: 'replace', path: '/messages/0/from', value: 'web' },
+    { op: 'replace', path: '/messages/0/to', value: 'web' },
+  ]);
+  assert.deepEqual(applyChanges(misspelledLoop, loopRepair.evidence.verifiedRepair.changes), draft);
 
   // Both candidates are one edit away. A valid scene cannot settle the spelling.
   const tree = { nodes: [

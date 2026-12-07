@@ -49,9 +49,10 @@ test('Sequence verifies canvas growth for both column fits and preserves the lif
 
     const self = structuredClone(diagram);
     self.messages[0].to = self.messages[0].from;
-    const blocked = validate(self);
-    assert.ok(blocked.diagnostics.some(({ code }) => code === 'sequence/self-message-unsupported'));
-    assert.equal(failedDiagnostic(blocked, code).evidence.verifiedRepair, undefined);
+    const selfWidth = failedDiagnostic(validate(self), code);
+    const resizedSelf = applyVerifiedRepair(self, selfWidth, 'sequence', 'optional-viewbox-width', changes);
+    assert.equal(validate(resizedSelf).ok, true);
+    assert.deepEqual(resizedSelf.messages, self.messages);
 
     const tall = { ...diagram, meta: { ...diagram.meta, viewBox: [640, 700] } };
     const tooTall = validate(tall);

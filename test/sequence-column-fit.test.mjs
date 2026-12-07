@@ -121,7 +121,7 @@ test('Sequence prefers spread over cards for fixed-column participant titles', t
 
   const blocked = twoParticipantSequence({ column_fit: 'fixed' });
   blocked.participants[0].label = label;
-  blocked.messages[0].to = 'api';
+  blocked.messages[0].to = 'undeclared';
   const issue = failedDiagnostic(validate(blocked), 'sequence/participant-label-overflow');
   assert.equal(issue.evidence.verifiedRepair, undefined);
 
@@ -164,7 +164,7 @@ test('Sequence offers an exact detail card only for an unambiguous participant l
   for (const blocked of [
     { ...diagram, cards: [{ dot: 'slate', title: sameLabel, items: ['Existing detail'] }] },
     { ...diagram, participants: [diagram.participants[0], { ...diagram.participants[1], label: sameLabel }] },
-    { ...diagram, messages: [{ ...diagram.messages[0], to: 'api' }] },
+    { ...diagram, messages: [{ ...diagram.messages[0], to: 'undeclared' }] },
   ]) {
     const receipt = validate(blocked);
     failedDiagnostic(receipt, 'sequence/participant-sublabel-overflow');
