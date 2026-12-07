@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1525,
+  "author": "asekia",
+  "title": "Treat a box flush with a decimal canvas edge as inside the canvas",
+  "mergedAt": "2026-12-07T15:14:34Z",
+  "mergeCommit": "6033ebfe9100b22c419eec270cca8315966fed1d",
+  "url": "https://github.com/tt-a1i/archify/pull/1525"
+}
