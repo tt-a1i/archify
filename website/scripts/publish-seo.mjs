@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { canonicalOrigin, canonicalUrl, canonicalPath, sitePages } from '../src/data/site-urls.mjs';
 import { CASES } from '../src/data/gallery-presentation.mjs';
 import { PUBLISHED_CASES } from '../src/data/published-cases.mjs';
 import { contributorRoutes, validateContributors } from '../src/data/contributor-card.mjs';
+import { taskCases, galleryManifest } from '../src/data/task-cases.mjs';
+import { sourceCases, githubPermalink } from '../src/data/source-cases.mjs';
 
 export const CANONICAL_ORIGIN = canonicalOrigin;
 export const SEO_BLOCK_START = '<!-- archify:published-artifact-metadata:start -->';
@@ -58,6 +61,107 @@ export function selectedArtifacts(root) {
   });
 }
 
+export function validateTaskCases(records, selected, { root = fileURLToPath(new URL('../../docs/', import.meta.url)), manifest = galleryManifest } = {}) {
+  const slugs = new Set();
+  const pages = new Set();
+  for (const item of records) {
+    assert.ok(item.slug && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(item.slug), 'Task case requires a valid slug');
+    assert.ok(!slugs.has(item.slug), `Duplicate task case slug: ${item.slug}`);
+    slugs.add(item.slug);
+    assert.notEqual(item.slug, 'mco-runtime', 'Task cases must not overlap the standalone MCO case');
+    assert.equal(item.page, `cases/${item.slug}`, `Task case page must match slug: ${item.slug}`);
+    assert.ok(!pages.has(item.page), `Duplicate task case page: ${item.page}`);
+    pages.add(item.page);
+    assert.ok(item.galleryId, `Task case requires galleryId: ${item.slug}`);
+    assert.ok(item.diagramType, `Task case requires diagramType: ${item.slug}`);
+    for (const lang of ['en', 'zh']) {
+      const copy = item[lang];
+      assert.ok(copy && typeof copy === 'object', `Task case requires ${lang} metadata: ${item.slug}`);
+      for (const field of ['title', 'description', 'question', 'starterPrompt']) {
+        assert.ok(typeof copy[field] === 'string' && copy[field].trim(), `Task case requires ${lang} ${field}: ${item.slug}`);
+      }
+      assert.ok([...copy.title].length <= 68, `Task case ${lang} title exceeds 68 characters: ${item.slug}`);
+      assert.ok(copy.title.includes('Archify'), `Task case ${lang} title must include Archify: ${item.slug}`);
+      const length = [...copy.description].length;
+      const [minimum, maximum] = lang === 'en' ? [135, 160] : [90, 160];
+      assert.ok(length >= minimum && length <= maximum, `Task case ${lang} description must be ${minimum}–${maximum} characters: ${item.slug} (${length})`);
+      assert.ok(Array.isArray(copy.shortAnswer) && copy.shortAnswer.length >= 2 && copy.shortAnswer.length <= 3 && copy.shortAnswer.every(value => typeof value === 'string' && value.trim()), `Task case requires a 2–3 sentence ${lang} conclusion: ${item.slug}`);
+      assert.ok(Array.isArray(copy.path) && copy.path.length > 0 && copy.path.every(step => step && typeof step.heading === 'string' && step.heading.trim() && Array.isArray(step.paragraphs) && step.paragraphs.length > 0 && step.paragraphs.every(value => typeof value === 'string' && value.trim())), `Task case requires ${lang} path explanation: ${item.slug}`);
+      assert.ok(Array.isArray(copy.limits) && copy.limits.length > 0 && copy.limits.every(value => typeof value === 'string' && value.trim()), `Task case requires ${lang} evidence boundaries: ${item.slug}`);
+    }
+    const proof = manifest.entries.find(entry => entry.id === item.galleryId);
+    assert.ok(proof, `Task case galleryId is not in the Gallery manifest: ${item.slug}`);
+    const verified = selected.find(candidate => candidate.entry?.id === item.galleryId);
+    assert.ok(verified, `Task case galleryId is not a selected artifact: ${item.slug}`);
+    assert.equal(verified.entry.artifact, proof.artifact, `Task case artifact receipt mismatch: ${item.slug}`);
+    assert.equal(verified.entry.input, proof.input, `Task case source receipt mismatch: ${item.slug}`);
+    assert.equal(verified.entry.artifactSha256, proof.artifactSha256, `Task case artifact hash mismatch: ${item.slug}`);
+    assert.equal(verified.entry.sourceSha256, proof.sourceSha256, `Task case source hash mismatch: ${item.slug}`);
+    assert.ok(proof.checks.length > 0 && proof.checks.every(check => check.ok === true), `Task case artifact checks did not pass: ${item.slug}`);
+    assert.equal(proof.composition.status, 'pass', `Task case artifact composition did not pass: ${item.slug}`);
+    assert.equal(sha256(stripPublishedArtifactMetadata(fs.readFileSync(path.join(root, proof.artifact), 'utf8'))), proof.artifactSha256, `Task case artifact proof hash mismatch: ${item.slug}`);
+    assert.equal(sha256(fs.readFileSync(path.join(root, proof.input))), proof.sourceSha256, `Task case source proof hash mismatch: ${item.slug}`);
+  }
+}
+
+export function validateSourceCases(records, { root = fileURLToPath(new URL('../../docs/', import.meta.url)) } = {}) {
+  const slugs = new Set(['mco-runtime', ...taskCases.map(item => item.slug)]);
+  const pages = new Set(['cases/mco-runtime', ...taskCases.map(item => item.page)]);
+  const permalinkPattern = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/blob\/[0-9a-f]{40}\/[^#\s]+#L\d+(?:-L\d+)?$/;
+  for (const item of records) {
+    assert.ok(item.slug && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(item.slug), 'Source case requires a valid slug');
+    assert.ok(!slugs.has(item.slug), `Duplicate or overlapping source case slug: ${item.slug}`);
+    slugs.add(item.slug);
+    assert.equal(item.page, `cases/${item.slug}`, `Source case page must match slug: ${item.slug}`);
+    assert.ok(!pages.has(item.page), `Duplicate source case page: ${item.page}`);
+    pages.add(item.page);
+    assert.equal(item.artifact, `cases/${item.slug}.architecture.html`, `Source case artifact must match slug: ${item.slug}`);
+    assert.equal(item.input, `cases/${item.slug}.architecture.json`, `Source case input must match slug: ${item.slug}`);
+    assert.ok(item.repository && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(item.repository.url), `Source case requires a GitHub repository: ${item.slug}`);
+    assert.match(item.repository.revision, /^[0-9a-f]{40}$/, `Source case requires a fixed 40-character commit SHA: ${item.slug}`);
+    for (const file of [item.artifact, item.input]) {
+      const fullPath = path.join(root, file);
+      assert.ok(fs.existsSync(fullPath) && fs.statSync(fullPath).size > 0, `Source case artifact is missing or empty: ${file}`);
+    }
+    const source = JSON.parse(fs.readFileSync(path.join(root, item.input), 'utf8'));
+    assert.equal(source.meta?.repository?.revision, item.repository.revision, `Source case JSON revision mismatch: ${item.slug}`);
+    for (const lang of ['en', 'zh']) {
+      const copy = item[lang];
+      assert.ok(copy && typeof copy === 'object', `Source case requires ${lang} metadata: ${item.slug}`);
+      for (const field of ['title', 'description', 'question', 'starterPrompt']) {
+        assert.ok(typeof copy[field] === 'string' && copy[field].trim(), `Source case requires ${lang} ${field}: ${item.slug}`);
+      }
+      assert.ok([...copy.title].length <= 68, `Source case ${lang} title exceeds 68 characters: ${item.slug}`);
+      assert.ok(copy.title.includes('Archify'), `Source case ${lang} title must include Archify: ${item.slug}`);
+      assert.ok(!copy.title.startsWith('Archify'), `Source case ${lang} title must lead with its subject: ${item.slug}`);
+      const length = [...copy.description].length;
+      const [minimum, maximum] = lang === 'en' ? [135, 160] : [90, 160];
+      assert.ok(length >= minimum && length <= maximum, `Source case ${lang} description must be ${minimum}–${maximum} characters: ${item.slug} (${length})`);
+      assert.ok(Array.isArray(copy.shortAnswer) && copy.shortAnswer.length >= 2 && copy.shortAnswer.length <= 3 && copy.shortAnswer.every(value => typeof value === 'string' && value.trim()), `Source case requires a 2–3 paragraph ${lang} conclusion: ${item.slug}`);
+      assert.ok(Array.isArray(copy.path) && copy.path.length > 0 && copy.path.every(step => step && typeof step.heading === 'string' && step.heading.trim() && Array.isArray(step.paragraphs) && step.paragraphs.length > 0 && step.paragraphs.every(value => typeof value === 'string' && value.trim())), `Source case requires ${lang} path explanation: ${item.slug}`);
+      assert.ok(Array.isArray(copy.evidence) && copy.evidence.length > 0, `Source case requires ${lang} evidence rows: ${item.slug}`);
+      for (const row of copy.evidence) {
+        for (const field of ['from', 'to', 'kind', 'summary']) assert.ok(typeof row[field] === 'string' && row[field].trim(), `Source case requires ${lang} evidence ${field}: ${item.slug}`);
+        assert.ok(Array.isArray(row.sources) && row.sources.length > 0, `Source case requires ${lang} evidence permalinks: ${item.slug}`);
+        for (const evidence of row.sources) {
+          assert.ok(typeof evidence.path === 'string' && evidence.path && !evidence.path.startsWith('/') && !evidence.path.split('/').includes('..'), `Source case has an invalid evidence path: ${item.slug}`);
+          assert.ok(Number.isInteger(evidence.line) && evidence.line > 0, `Source case evidence requires a positive line: ${item.slug}`);
+          if (evidence.endLine !== undefined) assert.ok(Number.isInteger(evidence.endLine) && evidence.endLine >= evidence.line, `Source case evidence has an invalid line range: ${item.slug}`);
+          assert.match(githubPermalink(item.repository, evidence), permalinkPattern, `Source case has an illegal GitHub Permalink: ${item.slug}`);
+        }
+      }
+      assert.ok(Array.isArray(copy.boundaries) && copy.boundaries.length > 0 && copy.boundaries.every(boundary => boundary && typeof boundary.heading === 'string' && boundary.heading.trim() && Array.isArray(boundary.paragraphs) && boundary.paragraphs.length > 0 && boundary.paragraphs.every(value => typeof value === 'string' && value.trim()) && Array.isArray(boundary.sources) && boundary.sources.length > 0), `Source case requires complete ${lang} boundaries: ${item.slug}`);
+      for (const boundary of copy.boundaries) for (const evidence of boundary.sources) {
+        assert.ok(typeof evidence.path === 'string' && evidence.path && !evidence.path.startsWith('/') && !evidence.path.split('/').includes('..'), `Source case has an invalid boundary path: ${item.slug}`);
+        assert.ok(Number.isInteger(evidence.line) && evidence.line > 0, `Source case boundary requires a positive line: ${item.slug}`);
+        if (evidence.endLine !== undefined) assert.ok(Number.isInteger(evidence.endLine) && evidence.endLine >= evidence.line, `Source case boundary has an invalid line range: ${item.slug}`);
+        assert.match(githubPermalink(item.repository, evidence), permalinkPattern, `Source case boundary has an illegal GitHub Permalink: ${item.slug}`);
+      }
+      assert.ok(Array.isArray(copy.limits) && copy.limits.length > 0 && copy.limits.every(value => typeof value === 'string' && value.trim()), `Source case requires ${lang} evidence boundaries: ${item.slug}`);
+    }
+  }
+}
+
 export function contributorPaths() {
   return contributorRoutes(validateContributors(JSON.parse(fs.readFileSync(new URL('../src/data/contributors.json', import.meta.url), 'utf8'))));
 }
@@ -70,6 +174,7 @@ export function publishSeo(root, target) {
     assert.ok(fs.existsSync(path.join(root, file)), `Missing indexable page: ${file}`);
   }
   const selected = selectedArtifacts(root);
+  validateTaskCases(taskCases, selected, { root });
   // Check the explicit case inventory before writing any publication metadata.
   // These are existing authored examples, not new generation or proof receipts.
   for (const entry of PUBLISHED_CASES) {
@@ -82,6 +187,7 @@ export function publishSeo(root, target) {
     const hasDescription = /<meta\b[^>]*name=["']description["']/i.test(original);
     assert.equal(hasDescription, entry.documentDescription === true, `${entry.artifact}: documentDescription must match the artifact <head>`);
   }
+  validateSourceCases(sourceCases, { root });
   const publications = [
     ...selected.map(({ entry, presentation }) => ({ entry, metadata: artifactMetadata(entry, presentation) })),
     ...PUBLISHED_CASES.map(entry => ({ entry, metadata: caseMetadata(entry) })),

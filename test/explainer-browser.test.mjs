@@ -905,49 +905,6 @@ test('image export settles picture sources and inline styles after the second ta
  }finally{await browser.close();}
 });
 
-test('picture asset checks and live selection cover media query boundaries',{skip:!chrome},async()=>{
- const png=makePng(250,13,191),decoyUrl=swatchUrl(227,101,7);
- fs.writeFileSync(path.join(dir,'swatch.png'),png);
- const dataUrl=`data:image/png;base64,${png.toString('base64')}`;
- const doc=formalDocument();doc.meta.id='light-export';doc.sources=[];
- doc.panels=[
-  {id:'results',title:'Wide comparison',blocks:[{id:'matrix',type:'comparison',labelColumn:'Measure',columns:Array.from({length:10},(_,i)=>'Col '+(i+1)),rows:[{id:'r1',label:'Row',cells:Array.from({length:10},(_,i)=>({text:'Value-'+i}))}]}]},
-  {id:'visual',title:'Image',blocks:[{id:'swatch',type:'image',path:'swatch.png',alt:'Magenta swatch'}]},
- ];
- const baseHtml=await renderPreparedExportDocument(doc);
- assert.equal(checkExplainerHtml(baseHtml).ok,true);
- const browser=new ChromeVisualBrowser(chrome);
- try{
-  const strictVh813Html=baseHtml.replace(`<img src="${dataUrl}" alt="Magenta swatch">`,`<picture><source media="(height < 100vh)" srcset="${decoyUrl}"><img id="vh813-img" src="${dataUrl}" alt="Magenta swatch"></picture>`);
-  assert.ok(checkExplainerHtml(strictVh813Html).diagnostics.some(d=>d.code==='explainer/asset-content'));
-  await browser.resetPage();
-  await inspectPublicHtml(browser,{artifactPath:artifact('strict-vh-813-export',strictVh813Html),width:1440,height:813,theme:'light',keyboard:false});
-  const vh813State=await pageValue(browser,`({matches:window.matchMedia('(height < 100vh)').matches,currentSrc:document.getElementById('vh813-img').currentSrc})`);
-  assert.equal(vh813State.currentSrc,vh813State.matches?decoyUrl:dataUrl);
-  const fracBoundaryHtml=baseHtml.replace(`<img src="${dataUrl}" alt="Magenta swatch">`,`<picture><source media="(min-width:800px) and (max-width:799.99px)" srcset="${decoyUrl}"><img id="frac-800-img" src="${dataUrl}" alt="Magenta swatch"></picture>`);
-  assert.ok(checkExplainerHtml(fracBoundaryHtml).diagnostics.some(d=>d.code==='explainer/asset-content'));
-  await browser.resetPage();
-  await inspectPublicHtml(browser,{artifactPath:artifact('frac-boundary-800-export',fracBoundaryHtml),width:800,theme:'light',keyboard:false});
-  const frac800State=await pageValue(browser,`({matches:window.matchMedia('(min-width:800px) and (max-width:799.99px)').matches,currentSrc:document.getElementById('frac-800-img').currentSrc})`);
-  assert.equal(frac800State.currentSrc,frac800State.matches?decoyUrl:dataUrl);
-  assert.ok([dataUrl,decoyUrl].includes(frac800State.currentSrc));
-  const envResPicHtml=baseHtml.replace(`<img src="${dataUrl}" alt="Magenta swatch">`,`<picture><source media="(min-resolution: calc(env(unknown-pixel-density, 10dppx) + 0dppx))" srcset="${dataUrl}"><img id="env-res-img" src="${decoyUrl}" alt="Magenta swatch"></picture>`);
-  const envResCheck=checkExplainerHtml(envResPicHtml);
-  assert.equal(envResCheck.ok,false);
-  assert.ok(envResCheck.diagnostics.some(d=>d.code==='explainer/asset-content'));
-  await browser.resetPage();
-  await inspectPublicHtml(browser,{artifactPath:artifact('env-res-pic-export',envResPicHtml),width:1440,theme:'light',keyboard:false});
-  const envResCurrentSrc=await pageValue(browser,`document.getElementById('env-res-img').currentSrc`);
-  assert.equal(envResCurrentSrc,decoyUrl,'Expected Chromium at 1dppx to display fallback image when env() fallback is 10dppx');
-  const typedCalcPicHtml=baseHtml.replace(`<img src="${dataUrl}" alt="Magenta swatch">`,`<picture><source media="(min-width: calc(100px / 1px * 1px))" srcset="${decoyUrl}"><img id="typed-calc-img" src="${dataUrl}" alt="Magenta swatch"></picture>`);
-  assert.ok(checkExplainerHtml(typedCalcPicHtml).diagnostics.some(d=>d.code==='explainer/asset-content'));
-  await browser.resetPage();
-  await inspectPublicHtml(browser,{artifactPath:artifact('typed-calc-pic-export',typedCalcPicHtml),width:1440,theme:'light',keyboard:false});
-  const typedCalcState=await pageValue(browser,`({matches:window.matchMedia('(min-width: calc(100px / 1px * 1px))').matches,currentSrc:document.getElementById('typed-calc-img').currentSrc})`);
-  assert.equal(typedCalcState.currentSrc,typedCalcState.matches?decoyUrl:dataUrl);
- }finally{await browser.close();}
-});
-
 test('image export preserves SVG references, text spacing and retained viewport geometry',{skip:!chrome},async()=>{
  const doc=formalDocument();doc.sources=[];
  const baseHtml=await renderPreparedExportDocument(doc);

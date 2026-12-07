@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { UPDATE_NOTICE_SCRIPT_SHA256 } from '../bin/update-notice.mjs';
 import { checkRenderOutputHtml } from '../scripts/check-render-output.mjs';
 import {
   endOfTag, firstHtmlAttrSpan, FORMATTING_TAGS, HTML_IMMEDIATE_CLOSE_TAGS,
@@ -11,8 +10,7 @@ import { parse as parseHtmlDocument } from '../story/vendor/html-parser.mjs';
 import { parseExplainer } from './parse.mjs';
 import { computeExplainerRevision } from './revision.mjs';
 import {
-  EXPLAINER_EXPORT_OMIT, EXPLAINER_PACKAGED_READER_SHA256,
-  EXPLAINER_READER_WORDS, unpackPageBundle,
+  EXPLAINER_EXPORT_OMIT, EXPLAINER_READER_WORDS, unpackPageBundle,
 } from './page-bundle.mjs';
 
 const HTML_NS = 'http://www.w3.org/1999/xhtml';
@@ -35,1849 +33,32 @@ export function decodeHtmlText(value) {
   return bodyNode.childNodes[0].childNodes.map(node => node.value ?? '').join('');
 }
 
-const ASCII_WS_RE = /[ \t\n\f\r]/;
-const DATA_IMAGE_URL_RE = /^data:image\/(?:png|jpeg|webp|gif);base64,/i;
-const SVG_DATA_IMAGE_URL_RE = /^data:image\/(?:png|jpeg|webp|gif|svg\+xml|x-icon|vnd\.microsoft\.icon)(?:;[a-z0-9.+-]+=[^,;]*)?(?:;base64)?,.+/i;
-const UNIVERSAL_IMAGE_MIMES = new Set([
-  'image/png', 'image/x-png', 'image/jpeg', 'image/jpg', 'image/pjpeg', 'image/webp', 'image/gif', 'image/svg+xml',
-]);
-const KNOWN_UNSUPPORTED_IMAGE_MIMES = new Set([
-  'image/unknown',
-]);
-const DEPRECATED_FALSE_MEDIA_TYPES = new Set([
-  'tty', 'tv', 'projection', 'handheld', 'braille', 'embossed', 'aural', 'speech',
-]);
-const FONT_REL_MEDIA_UNITS = new Set([
-  'em', 'rem', 'ch', 'rch', 'ex', 'rex', 'cap', 'rcap', 'ic', 'ric', 'lh', 'rlh',
-]);
-const CSS_LENGTH_UNIT_RE = `(?:${[
-  'px', 'em', 'rem', 'ch', 'rch', 'ex', 'rex', 'cap', 'rcap', 'ic', 'ric', 'lh', 'rlh',
-  'vw', 'vh', 'vmin', 'vmax', 'svw', 'svh', 'lvw', 'lvh', 'dvw', 'dvh',
-  'vi', 'vb', 'svi', 'svb', 'lvi', 'lvb', 'dvi', 'dvb',
-  'svmin', 'svmax', 'lvmin', 'lvmax', 'dvmin', 'dvmax',
-  'cqw', 'cqh', 'cqi', 'cqb', 'cqmin', 'cqmax',
-  'cm', 'mm', 'q', 'in', 'pt', 'pc',
-].join('|')})`;
-
-function stripCssComments(input, commentSep = ' ') {
-  const value = String(input ?? '');
-  if (!value.includes('/*')) return value;
-  let out = '';
-  let quote = '';
-  for (let i = 0; i < value.length; i += 1) {
-    const ch = value[i];
-    if (quote) {
-      out += ch;
-      if (ch === '\\' && i + 1 < value.length) {
-        out += value[i + 1];
-        i += 1;
-      } else if (ch === quote) {
-        quote = '';
-      }
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-      out += ch;
-      continue;
-    }
-    if (ch === '/' && value[i + 1] === '*') {
-      const end = value.indexOf('*/', i + 2);
-      out += commentSep;
-      if (end === -1) break;
-      i = end + 1;
-      continue;
-    }
-    out += ch;
-  }
-  return out;
-}
-
-function splitMediaQueryList(input) {
-  const value = String(input ?? '');
-  const parts = [];
-  let depth = 0;
-  let quote = '';
-  let start = 0;
-  for (let i = 0; i < value.length; i += 1) {
-    const ch = value[i];
-    if (quote) {
-      if (ch === '\\') i += 1;
-      else if (ch === quote) quote = '';
-    } else if (ch === '\\') {
-      if (i + 1 < value.length && !/[\n\r\f]/.test(value[i + 1])) i += 1;
-    } else if (ch === '"' || ch === "'") {
-      quote = ch;
-    } else if (ch === '(') {
-      depth += 1;
-    } else if (ch === ')' && depth > 0) {
-      depth -= 1;
-    } else if (ch === ',' && depth === 0) {
-      parts.push(value.slice(start, i));
-      start = i + 1;
-    }
-  }
-  parts.push(value.slice(start));
-  return parts;
-}
-
-const CSS_WS_OPT = '[ \\t\\n\\f\\r]*';
-const TRIM_CSS_WS_RE = /^[ \t\n\f\r]+|[ \t\n\f\r]+$/g;
-const RUN_CSS_WS_RE = /[ \t\n\f\r]+/g;
+const DATA_IMAGE_URL_RE = /^data:image\/(?:png|jpeg|webp|gif|svg\+xml|x-icon|vnd\.microsoft\.icon)(?:;[a-z0-9.+-]+=[^,;]*)*(?:;base64)?,[\s\S]/i;
 
 function trimCssWs(value) {
-  return String(value ?? '').replace(TRIM_CSS_WS_RE, '');
+  return value.replace(/^[ \t\n\f\r]+|[ \t\n\f\r]+$/g, '');
 }
 
-function collapseCssWs(value) {
-  return trimCssWs(value).replace(RUN_CSS_WS_RE, ' ');
-}
-
-function isNeverMatchingMediaQuery(rawQuery) {
-  const q = collapseCssWs(rawQuery).toLowerCase();
-  if (!q || q === 'not all') return true;
-  const typeMatch = q.match(/^(?:only )?([a-z-]+)(?: and \(.*\))?$/);
-  if (typeMatch && DEPRECATED_FALSE_MEDIA_TYPES.has(typeMatch[1]) && !/\bor\b/.test(q)) return true;
-  return false;
-}
-
-function isAlwaysMatchingMediaQuery(rawQuery) {
-  const q = collapseCssWs(rawQuery).toLowerCase();
-  if (!q) return false;
-  if (q === 'all' || q === 'only all') return true;
-  const notType = q.match(/^not ([a-z-]+)$/);
-  if (notType && DEPRECATED_FALSE_MEDIA_TYPES.has(notType[1])) return true;
-  return false;
-}
-
-const HTTP_TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
-const HTTP_QUOTED_VALUE_RE = /^[\t \x21-\x7e\x80-\xff]*$/;
-const DECODER_MIME_PARAMS = new Set(['codecs', 'profiles', 'itemtypes']);
-
-function parseImageMimeType(input) {
-  const s = String(input ?? '').replace(/^[ \t\n\r]+|[ \t\n\r]+$/g, '');
-  const slash = s.indexOf('/');
-  if (slash <= 0) return null;
-  const type = s.slice(0, slash).toLowerCase();
-  if (!HTTP_TOKEN_RE.test(type)) return null;
-  let pos = slash + 1;
-  const semi = s.indexOf(';', pos);
-  const rawSubtype = (semi === -1 ? s.slice(pos) : s.slice(pos, semi)).replace(/[ \t\n\r]+$/, '');
-  if (!rawSubtype || !HTTP_TOKEN_RE.test(rawSubtype)) return null;
-  const subtype = rawSubtype.toLowerCase();
-  const parameters = new Map();
-  pos = semi === -1 ? s.length : semi;
-  while (pos < s.length) {
-    pos += 1;
-    while (pos < s.length && (s[pos] === ' ' || s[pos] === '\t' || s[pos] === '\n' || s[pos] === '\r')) pos += 1;
-    const nameStart = pos;
-    while (pos < s.length && s[pos] !== ';' && s[pos] !== '=') pos += 1;
-    const paramName = s.slice(nameStart, pos).toLowerCase();
-    if (pos >= s.length) break;
-    if (s[pos] === ';') continue;
-    pos += 1;
-    let paramValue = '';
-    if (s[pos] === '"') {
-      pos += 1;
-      while (pos < s.length) {
-        if (s[pos] === '"') { pos += 1; break; }
-        if (s[pos] === '\\' && pos + 1 < s.length) pos += 1;
-        paramValue += s[pos];
-        pos += 1;
-      }
-      while (pos < s.length && s[pos] !== ';') pos += 1;
-    } else {
-      const valStart = pos;
-      while (pos < s.length && s[pos] !== ';') pos += 1;
-      paramValue = s.slice(valStart, pos).replace(/[ \t\n\r]+$/, '');
+// srcset URLs end at ASCII whitespace. Only trailing commas separate a URL
+// from the next candidate; internal commas belong to the URL (including data:).
+function* srcsetUrls(value = '') {
+  const token = /[^, \t\n\f\r][^ \t\n\f\r]*/g;
+  let match;
+  while ((match = token.exec(value))) {
+    const url = match[0];
+    let end = url.length;
+    while (url[end - 1] === ',') end--;
+    yield url.slice(0, end);
+    if (end < url.length) continue;
+    // Descriptors do not affect binding. Ignore commas inside a descriptor's parentheses.
+    let inParens = false;
+    while (token.lastIndex < value.length) {
+      const ch = value[token.lastIndex++];
+      if (ch === ',' && !inParens) break;
+      if (ch === '(') inParens = true;
+      if (ch === ')') inParens = false;
     }
-    if (paramName && HTTP_TOKEN_RE.test(paramName) && HTTP_QUOTED_VALUE_RE.test(paramValue) && !parameters.has(paramName)) {
-      parameters.set(paramName, paramValue);
-    }
-  }
-  return { essence: `${type}/${subtype}`, parameters };
-}
-
-const CSS_RESOLUTION_UNIT_RE = '(?:dppx|x|dpi|dpcm)';
-const MEDIA_BOUND_UNIT_RE = `(?:${CSS_LENGTH_UNIT_RE}|${CSS_RESOLUTION_UNIT_RE})`;
-const MEDIA_BOUND_NUM_RE = '([+-]?(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)(?:e[+-]?[0-9]+)?)';
-const MEDIA_BOUND_FEATURE_RE = '(width|height|device-width|device-height|resolution)';
-const WEBKIT_DPR_BOUND_RE = new RegExp(`^-webkit-(min-|max-)?device-pixel-ratio:${MEDIA_BOUND_NUM_RE}$`);
-const COLON_MIN_BOUND_RE = new RegExp(`^min-${MEDIA_BOUND_FEATURE_RE}:${MEDIA_BOUND_NUM_RE}(${MEDIA_BOUND_UNIT_RE})?$`);
-const COLON_MAX_BOUND_RE = new RegExp(`^max-${MEDIA_BOUND_FEATURE_RE}:${MEDIA_BOUND_NUM_RE}(${MEDIA_BOUND_UNIT_RE})?$`);
-const COLON_EQ_BOUND_RE = new RegExp(`^${MEDIA_BOUND_FEATURE_RE}:${MEDIA_BOUND_NUM_RE}(${MEDIA_BOUND_UNIT_RE})?$`);
-const RANGE_LHS_BOUND_RE = new RegExp(`^${MEDIA_BOUND_FEATURE_RE}(>=|>|<=|<|=)${MEDIA_BOUND_NUM_RE}(${MEDIA_BOUND_UNIT_RE})?$`);
-const RANGE_RHS_BOUND_RE = new RegExp(`^${MEDIA_BOUND_NUM_RE}(${MEDIA_BOUND_UNIT_RE})?(<=|<|>=|>|=)${MEDIA_BOUND_FEATURE_RE}$`);
-const RANGE_CHAIN_ASC_RE = new RegExp(`^${MEDIA_BOUND_NUM_RE}(${MEDIA_BOUND_UNIT_RE})?(<=|<)${MEDIA_BOUND_FEATURE_RE}(<=|<)${MEDIA_BOUND_NUM_RE}(${MEDIA_BOUND_UNIT_RE})?$`);
-const RANGE_CHAIN_DESC_RE = new RegExp(`^${MEDIA_BOUND_NUM_RE}(${MEDIA_BOUND_UNIT_RE})?(>=|>)${MEDIA_BOUND_FEATURE_RE}(>=|>)${MEDIA_BOUND_NUM_RE}(${MEDIA_BOUND_UNIT_RE})?$`);
-
-const ABS_LENGTH_TO_PX = {
-  px: 1,
-  in: 96,
-  cm: 96 / 2.54,
-  mm: 96 / 25.4,
-  q: 96 / 101.6,
-  pt: 96 / 72,
-  pc: 16,
-};
-
-const RESOLUTION_TO_DPPX = {
-  dppx: 1,
-  x: 1,
-  dpi: 1 / 96,
-  dpcm: 2.54 / 96,
-};
-
-const INITIAL_MEDIA_UNIT_ALIASES = {
-  rem: 'em', rlh: 'lh', rch: 'ch', rex: 'ex', rcap: 'cap', ric: 'ic',
-  vi: 'vw', vb: 'vh', svi: 'svw', svb: 'svh', lvi: 'lvw', lvb: 'lvh', dvi: 'dvw', dvb: 'dvh',
-};
-
-const VIEWPORT_MEDIA_UNITS = new Set([
-  'vw', 'vh', 'vmin', 'vmax', 'svw', 'svh', 'svmin', 'svmax',
-  'lvw', 'lvh', 'lvmin', 'lvmax', 'dvw', 'dvh', 'dvmin', 'dvmax',
-]);
-
-// Subpixel quantization bound: Blink LayoutUnit (1/64 px) and Gecko AppUnit (1/60 px)
-// can round sub-step px thresholds together, while >= 2/60 px (1/30 px) guarantees separation.
-function mediaQuantEps(unit = '*') {
-  if (unit === '*') return 0;
-  if (unit === 'px') return 1 / 30;
-  if (unit === 'dppx') return 0.01;
-  if (VIEWPORT_MEDIA_UNITS.has(unit) || unit.startsWith('cq')) return 2;
-  if (FONT_REL_MEDIA_UNITS.has(unit)) return 0.05;
-  return 1 / 30;
-}
-
-function initialAxisInterval(feat) {
-  return feat === 'resolution'
-    ? { lo: 0, loClosed: false, hi: Infinity, hiClosed: false }
-    : { lo: 0, loClosed: true, hi: Infinity, hiClosed: false };
-}
-
-function flipRangeOp(op) {
-  if (op === '<=') return '>=';
-  if (op === '<') return '>';
-  if (op === '>=') return '<=';
-  if (op === '>') return '<';
-  return '=';
-}
-
-function parseMediaFeatureBounds(compactFeature) {
-  const webkitDpr = compactFeature.match(WEBKIT_DPR_BOUND_RE);
-  if (webkitDpr) {
-    const dprVal = Number(webkitDpr[2]);
-    if (!Number.isFinite(dprVal)) return [];
-    const dprOp = webkitDpr[1] === 'min-' ? '>=' : webkitDpr[1] === 'max-' ? '<=' : '=';
-    return [{ feat: 'resolution', op: dprOp, val: dprVal, unit: 'dppx' }];
-  }
-  const toBound = (feat, op, rawNum, rawUnit) => {
-    const rawVal = Number(rawNum);
-    if (!Number.isFinite(rawVal)) return null;
-    if (feat === 'resolution') {
-      if (rawVal < 0 || !Object.hasOwn(RESOLUTION_TO_DPPX, rawUnit)) return null;
-      return { feat, op, val: rawVal * RESOLUTION_TO_DPPX[rawUnit], unit: 'dppx' };
-    }
-    if (Object.hasOwn(RESOLUTION_TO_DPPX, rawUnit)) return null;
-    if (rawVal !== 0 && !rawUnit) return null;
-    if (rawVal === 0) return { feat, op, val: 0, unit: '*' };
-    if (Object.hasOwn(ABS_LENGTH_TO_PX, rawUnit)) {
-      return { feat, op, val: rawVal * ABS_LENGTH_TO_PX[rawUnit], unit: 'px' };
-    }
-    const normUnit = INITIAL_MEDIA_UNIT_ALIASES[rawUnit] || rawUnit;
-    if (rawVal < 0 && (feat === 'width' || feat === 'height' || feat === 'device-width' || feat === 'device-height') && (op === '>=' || op === '<')) {
-      return { feat, op: op === '>=' ? '>=' : '<', val: 0, unit: '*' };
-    }
-    if (rawVal > 0 && op !== '<' && op !== '>') {
-      if (feat === 'width' && normUnit === 'vw') {
-        if ((rawVal <= 100 && op === '>=') || (rawVal >= 100 && op === '<=') || (rawVal === 100 && op === '=')) {
-          return { feat, op: '>=', val: 0, unit: '*' };
-        }
-      }
-      if (feat === 'height' && normUnit === 'vh' && rawVal >= 100 && op === '<=') {
-        return { feat, op: '>=', val: 0, unit: '*' };
-      }
-      if (feat === 'width' || feat === 'height') {
-        const isSmallVp = normUnit === 'svmin'
-          || (feat === 'width' ? normUnit === 'svw' : normUnit === 'svh');
-        if (isSmallVp && rawVal <= 100 && op === '>=') {
-          return { feat, op: '>=', val: 0, unit: '*' };
-        }
-        const isLargeVp = normUnit === 'vmax' || normUnit === 'lvmax'
-          || (feat === 'width' ? normUnit === 'lvw' : normUnit === 'lvh');
-        if (isLargeVp && rawVal >= 100 && op === '<=') {
-          return { feat, op: '>=', val: 0, unit: '*' };
-        }
-      }
-    }
-    if ((feat === 'device-width' || feat === 'device-height') && rawVal < 0 && (op === '>=' || op === '<')) {
-      return { feat, op: op === '>=' ? '>=' : '<', val: 0, unit: '*' };
-    }
-    return { feat, op, val: rawVal, unit: normUnit };
-  };
-  let m = compactFeature.match(COLON_MIN_BOUND_RE);
-  if (m) { const b = toBound(m[1], '>=', m[2], m[3] || ''); return b ? [b] : []; }
-  m = compactFeature.match(COLON_MAX_BOUND_RE);
-  if (m) { const b = toBound(m[1], '<=', m[2], m[3] || ''); return b ? [b] : []; }
-  m = compactFeature.match(COLON_EQ_BOUND_RE);
-  if (m) { const b = toBound(m[1], '=', m[2], m[3] || ''); return b ? [b] : []; }
-  m = compactFeature.match(RANGE_LHS_BOUND_RE);
-  if (m) { const b = toBound(m[1], m[2], m[3], m[4] || ''); return b ? [b] : []; }
-  m = compactFeature.match(RANGE_RHS_BOUND_RE);
-  if (m) { const b = toBound(m[4], flipRangeOp(m[3]), m[1], m[2] || ''); return b ? [b] : []; }
-  m = compactFeature.match(RANGE_CHAIN_ASC_RE);
-  if (m) {
-    const b1 = toBound(m[4], flipRangeOp(m[3]), m[1], m[2] || '');
-    const b2 = toBound(m[4], m[5], m[6], m[7] || '');
-    return b1 && b2 ? [b1, b2] : [];
-  }
-  m = compactFeature.match(RANGE_CHAIN_DESC_RE);
-  if (m) {
-    const b1 = toBound(m[4], flipRangeOp(m[3]), m[1], m[2] || '');
-    const b2 = toBound(m[4], m[5], m[6], m[7] || '');
-    return b1 && b2 ? [b1, b2] : [];
-  }
-  return [];
-}
-
-function isMediaIntervalEmpty(iv, unit = '*') {
-  if (iv.lo === iv.hi) return !iv.loClosed || !iv.hiClosed;
-  if (iv.lo > iv.hi) {
-    if (!iv.loClosed || !iv.hiClosed) return true;
-    return unit === '*' ? true : (iv.lo - iv.hi >= mediaQuantEps(unit));
-  }
-  return false;
-}
-
-function intersectBoundIntoInterval(iv, bound, unit = '*') {
-  const { op, val } = bound;
-  if (op === '>=' || op === '=') {
-    if (val > iv.lo) { iv.lo = val; iv.loClosed = true; }
-  } else if (op === '>') {
-    if (val > iv.lo || (val === iv.lo && iv.loClosed)) {
-      iv.lo = val;
-      iv.loClosed = false;
-    } else if (iv.lo === 0 && iv.loClosed && val < 0 && unit !== '*' && val > -mediaQuantEps(unit)) {
-      iv.loClosed = false;
-    }
-  }
-  if (op === '<=' || op === '=') {
-    if (val < iv.hi) { iv.hi = val; iv.hiClosed = true; }
-  } else if (op === '<') {
-    if (val < iv.hi || (val === iv.hi && iv.hiClosed)) { iv.hi = val; iv.hiClosed = false; }
-  }
-  return iv;
-}
-
-function leftCoversTargetLo(iv, lo, loClosed, eps) {
-  if (iv.lo > lo) return false;
-  if (!loClosed || iv.loClosed) return true;
-  if (iv.lo === lo) return false;
-  return lo - iv.lo >= eps;
-}
-
-function rightCoversTargetHi(curHi, curHiClosed, hi, hiClosed, eps) {
-  if (curHi < hi) return false;
-  if (!hiClosed || curHiClosed) return true;
-  if (curHi === hi) return false;
-  return curHi - hi >= eps;
-}
-
-function intervalsCoverTarget(intervals, target, unit = '*') {
-  if (isMediaIntervalEmpty(target, unit)) return true;
-  const eps = mediaQuantEps(unit);
-  if (target.lo > target.hi) {
-    return intervals.some(raw => (
-      !isMediaIntervalEmpty(raw, unit)
-      && leftCoversTargetLo(raw, target.lo, true, eps)
-      && rightCoversTargetHi(raw.hi, raw.hiClosed, target.hi, true, eps)
-    ));
-  }
-  const valid = intervals.filter(raw => raw.lo < raw.hi || (raw.lo === raw.hi && raw.loClosed && raw.hiClosed));
-  if (valid.length === 0) return false;
-  let started = false;
-  let curHi = -Infinity;
-  let curHiClosed = false;
-  for (const iv of valid) {
-    if (!leftCoversTargetLo(iv, target.lo, target.loClosed, eps)) continue;
-    if (!started || iv.hi > curHi || (iv.hi === curHi && iv.hiClosed)) {
-      started = true;
-      curHi = iv.hi;
-      curHiClosed = iv.hiClosed;
-    }
-  }
-  if (!started) return false;
-  if (rightCoversTargetHi(curHi, curHiClosed, target.hi, target.hiClosed, eps)) return true;
-  valid.sort((a, b) => (a.lo - b.lo) || ((b.loClosed ? 1 : 0) - (a.loClosed ? 1 : 0)));
-  for (const iv of valid) {
-    if (iv.lo > curHi) break;
-    if (iv.lo === curHi && !curHiClosed && !iv.loClosed) continue;
-    if (iv.lo < curHi && !curHiClosed && !iv.loClosed && curHi - iv.lo < eps) continue;
-    if (iv.hi > curHi || (iv.hi === curHi && iv.hiClosed)) {
-      curHi = iv.hi;
-      curHiClosed = iv.hiClosed;
-      if (rightCoversTargetHi(curHi, curHiClosed, target.hi, target.hiClosed, eps)) return true;
-    }
-  }
-  return rightCoversTargetHi(curHi, curHiClosed, target.hi, target.hiClosed, eps);
-}
-
-function mediaBoundImplies(laterBound, earlierBound) {
-  if (!laterBound || !earlierBound || laterBound.feat !== earlierBound.feat) return false;
-  if (laterBound.unit !== earlierBound.unit && laterBound.unit !== '*' && earlierBound.unit !== '*') return false;
-  const unit = laterBound.unit !== '*' ? laterBound.unit : earlierBound.unit;
-  const lIv = intersectBoundIntoInterval(initialAxisInterval(laterBound.feat), laterBound, laterBound.unit);
-  const eIv = intersectBoundIntoInterval(initialAxisInterval(earlierBound.feat), earlierBound, earlierBound.unit);
-  return intervalsCoverTarget([eIv], lIv, unit);
-}
-
-const EXHAUSTIVE_ENUM_MEDIA_FEATURES = new Map([
-  ['orientation', ['portrait', 'landscape']],
-]);
-
-const CSS_UNIT_EXACT_RE = new RegExp(`^${CSS_LENGTH_UNIT_RE}$`);
-const CSS_MATH_FN_OPEN_RE = /(?<![a-z0-9_-])(calc|min|max|clamp|abs|hypot)\(/;
-const CSS_TYPED_MATH_FNS = new Set([
-  'calc', 'min', 'max', 'clamp', 'abs', 'sign', 'round', 'mod', 'rem', 'hypot',
-  'sqrt', 'pow', 'exp', 'log', 'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'atan2',
-]);
-const KNOWN_NON_DIM_CSS_FNS = new Set([
-  'rgb', 'rgba', 'hsl', 'hsla', 'hwb', 'lab', 'lch', 'oklab', 'oklch', 'color', 'color-mix', 'device-cmyk',
-  'light-dark', 'contrast-color', 'url', 'src', 'image', 'image-set', 'cross-fade', 'element', 'paint',
-  'linear-gradient', 'radial-gradient', 'conic-gradient', 'repeating-linear-gradient', 'repeating-radial-gradient',
-  'repeating-conic-gradient', 'matrix', 'matrix3d', 'translate', 'translate3d', 'translatex', 'translatey',
-  'translatez', 'scale', 'scale3d', 'scalex', 'scaley', 'scalez', 'rotate', 'rotate3d', 'rotatex', 'rotatey',
-  'rotatez', 'skew', 'skewx', 'skewy', 'perspective', 'blur', 'brightness', 'contrast', 'drop-shadow', 'grayscale',
-  'hue-rotate', 'invert', 'opacity', 'saturate', 'sepia', 'cubic-bezier', 'steps', 'linear', 'path', 'polygon',
-  'circle', 'ellipse', 'inset', 'rect', 'xywh', 'ray', 'counter', 'counters', 'symbols', 'leader', 'target-counter',
-  'target-counters', 'target-text', 'fit-content', 'minmax', 'repeat', 'var', 'attr',
-]);
-const PROGRESS_NUMBER_FNS = new Set(['progress', 'media-progress', 'container-progress']);
-const ZERO_ARG_NUMBER_FNS = new Set(['sibling-index', 'sibling-count']);
-
-function canonicalLengthDim(val, rawUnit) {
-  if (!Number.isFinite(val)) return null;
-  if (Object.hasOwn(ABS_LENGTH_TO_PX, rawUnit)) {
-    return { kind: 'length', val: val * ABS_LENGTH_TO_PX[rawUnit], unit: 'px' };
-  }
-  if (Object.hasOwn(RESOLUTION_TO_DPPX, rawUnit)) {
-    return { kind: 'resolution', val: val * RESOLUTION_TO_DPPX[rawUnit], unit: 'dppx' };
-  }
-  if (CSS_UNIT_EXACT_RE.test(rawUnit)) {
-    const normUnit = INITIAL_MEDIA_UNIT_ALIASES[rawUnit] || rawUnit;
-    return { kind: 'length', val, unit: normUnit };
-  }
-  return null;
-}
-
-const ABS_ANGLE_TO_DEG = Object.freeze({ deg: 1, grad: 0.9, rad: 180 / Math.PI, turn: 360 });
-const ABS_TIME_TO_S = Object.freeze({ s: 1, ms: 0.001 });
-const ABS_FREQ_TO_HZ = Object.freeze({ hz: 1, khz: 1000 });
-const ZERO_DIMS = Object.freeze([0, 0, 0, 0, 0, 0, 0]);
-
-function sameDimVec(a, b) {
-  for (let i = 0; i < 7; i += 1) {
-    if (a[i] !== b[i]) return false;
-  }
-  return true;
-}
-
-function dimVecSumAbs(d) {
-  let s = 0;
-  for (let i = 0; i < 7; i += 1) s += Math.abs(d[i]);
-  return s;
-}
-
-function evalCssMathNode(fnName, inner, callDepth = 0) {
-  if (callDepth > 16) return { kind: 'runtime-bounded' };
-  let pos = 0;
-  const n = inner.length;
-  const skipWs = () => {
-    let hadWs = false;
-    while (pos < n) {
-      const ch = inner[pos];
-      if (ASCII_WS_RE.test(ch)) { hadWs = true; pos += 1; } else if (ch === '\x00') { pos += 1; } else break;
-    }
-    return hadWs;
-  };
-  const isCanonUnit = u => !u || u === 'px' || u === 'dppx';
-  const canonUnitFor = d => {
-    const absSum = dimVecSumAbs(d);
-    if (d[0] !== 0 && absSum === Math.abs(d[0])) return 'px';
-    if (d[1] !== 0 && absSum === Math.abs(d[1])) return 'dppx';
-    return '';
-  };
-  const parseExpr = (exprDepth = 0) => {
-    if (exprDepth > 16) return { kind: 'runtime-bounded' };
-    let left = parseTerm(exprDepth);
-    if (!left) return null;
-    while (pos < n) {
-      const save = pos;
-      const hadLeftWs = skipWs();
-      const op = inner[pos];
-      if (op !== '+' && op !== '-') { pos = save; break; }
-      if (!hadLeftWs) return null;
-      pos += 1;
-      if (!skipWs()) return null;
-      const right = parseTerm(exprDepth);
-      if (!right) return null;
-      if (left.kind === 'runtime-bounded' || right.kind === 'runtime-bounded') {
-        left = { kind: 'runtime-bounded' };
-        continue;
-      }
-      if (left.kind === 'env-any') {
-        left = right.kind === 'env-any' ? { kind: 'env-any' } : { kind: 'dim', dims: right.dims, exact: false, val: 0, unit: '' };
-        continue;
-      }
-      if (right.kind === 'env-any') {
-        left = { kind: 'dim', dims: left.dims, exact: false, val: 0, unit: '' };
-        continue;
-      }
-      if (!sameDimVec(left.dims, right.dims)) return null;
-      const isDimensionless = dimVecSumAbs(left.dims) === 0;
-      if (left.exact && right.exact && (isDimensionless || left.unit === right.unit || left.val === 0 || right.val === 0)) {
-        const nextVal = op === '+' ? left.val + right.val : left.val - right.val;
-        if (Number.isFinite(nextVal)) {
-          const nextUnit = isDimensionless ? '' : (left.unit === right.unit ? left.unit : (left.val === 0 ? right.unit : left.unit));
-          left = { kind: 'dim', dims: left.dims, exact: true, val: nextVal, unit: nextUnit };
-        } else {
-          left = { kind: 'dim', dims: left.dims, exact: false, val: 0, unit: '' };
-        }
-      } else {
-        left = { kind: 'dim', dims: left.dims, exact: false, val: 0, unit: '' };
-      }
-    }
-    return left;
-  };
-  const parseTerm = exprDepth => {
-    let left = parsePrimary(exprDepth);
-    if (!left) return null;
-    while (pos < n) {
-      const save = pos;
-      skipWs();
-      const op = inner[pos];
-      if (op !== '*' && op !== '/') { pos = save; break; }
-      pos += 1;
-      skipWs();
-      const right = parsePrimary(exprDepth);
-      if (!right) return null;
-      if (left.kind === 'runtime-bounded' || right.kind === 'runtime-bounded') {
-        left = { kind: 'runtime-bounded' };
-        continue;
-      }
-      if (left.kind === 'env-any' || right.kind === 'env-any') {
-        left = { kind: 'env-any' };
-        continue;
-      }
-      const nextDims = [0, 0, 0, 0, 0, 0, 0];
-      for (let i = 0; i < 7; i += 1) {
-        nextDims[i] = op === '*' ? left.dims[i] + right.dims[i] : left.dims[i] - right.dims[i];
-      }
-      if (left.exact && right.exact && (op === '*' || right.val !== 0)) {
-        const v = op === '*' ? left.val * right.val : left.val / right.val;
-        if (Number.isFinite(v)) {
-          if (isCanonUnit(left.unit) && isCanonUnit(right.unit)) {
-            left = { kind: 'dim', dims: nextDims, exact: true, val: v, unit: canonUnitFor(nextDims) };
-            continue;
-          }
-          if (dimVecSumAbs(right.dims) === 0 && dimVecSumAbs(left.dims) === 1) {
-            left = { kind: 'dim', dims: nextDims, exact: true, val: v, unit: left.unit };
-            continue;
-          }
-          if (op === '*' && dimVecSumAbs(left.dims) === 0 && dimVecSumAbs(right.dims) === 1) {
-            left = { kind: 'dim', dims: nextDims, exact: true, val: v, unit: right.unit };
-            continue;
-          }
-        }
-      }
-      left = { kind: 'dim', dims: nextDims, exact: false, val: 0, unit: '' };
-    }
-    return left;
-  };
-  const parsePrimary = exprDepth => {
-    skipWs();
-    if (pos >= n) return null;
-    const subFn = inner.slice(pos).match(/^([a-z_-][a-z0-9_-]*)\(/);
-    if (subFn) {
-      const fn = subFn[1];
-      if (KNOWN_NON_DIM_CSS_FNS.has(fn)) return null;
-      const closeIdx = readBalancedParenSpan(inner, pos + fn.length);
-      if (closeIdx < 0) return null;
-      const body = inner.slice(pos + fn.length + 1, closeIdx);
-      pos = closeIdx + 1;
-      if (CSS_TYPED_MATH_FNS.has(fn)) {
-        return evalCssMathNode(fn, body, callDepth + 1);
-      }
-      const trimmedBody = body.replace(/[ \t\n\f\r\x00]/g, '');
-      if (ZERO_ARG_NUMBER_FNS.has(fn)) {
-        return trimmedBody === '' ? { kind: 'dim', dims: ZERO_DIMS, exact: false, val: 0, unit: '' } : null;
-      }
-      if (!trimmedBody) return null;
-      if (PROGRESS_NUMBER_FNS.has(fn)) {
-        return { kind: 'dim', dims: ZERO_DIMS, exact: false, val: 0, unit: '' };
-      }
-      if (fn === 'anchor-size') {
-        return { kind: 'dim', dims: [1, 0, 0, 0, 0, 0, 0], exact: false, val: 0, unit: '' };
-      }
-      if (fn === 'env') {
-        return /^[a-z_-][a-z0-9_-]*/.test(trimmedBody) ? { kind: 'env-any' } : null;
-      }
-      return null;
-    }
-    if (inner[pos] === '(') {
-      if (exprDepth >= 16) {
-        const closeIdx = readBalancedParenSpan(inner, pos);
-        if (closeIdx < 0) return null;
-        pos = closeIdx + 1;
-        return { kind: 'runtime-bounded' };
-      }
-      pos += 1;
-      const sub = parseExpr(exprDepth + 1);
-      skipWs();
-      if (!sub || inner[pos] !== ')') return null;
-      pos += 1;
-      return sub;
-    }
-    const constMatch = inner.slice(pos).match(/^(e|pi|-?infinity|nan)(?![a-z0-9_(-])/);
-    if (constMatch) {
-      pos += constMatch[0].length;
-      const kw = constMatch[1];
-      if (kw === 'e') return { kind: 'dim', dims: ZERO_DIMS, exact: true, val: Math.E, unit: '' };
-      if (kw === 'pi') return { kind: 'dim', dims: ZERO_DIMS, exact: true, val: Math.PI, unit: '' };
-      return { kind: 'dim', dims: ZERO_DIMS, exact: false, val: 0, unit: '' };
-    }
-    const numMatch = inner.slice(pos).match(/^([+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:e[+-]?[0-9]+)?)(%|[a-z-]*)/);
-    if (!numMatch) return null;
-    pos += numMatch[0].length;
-    const numVal = Number(numMatch[1]);
-    const rawUnit = numMatch[2];
-    if (!Number.isFinite(numVal)) {
-      if (!rawUnit) return { kind: 'dim', dims: ZERO_DIMS, exact: false, val: 0, unit: '' };
-      if (Object.hasOwn(ABS_LENGTH_TO_PX, rawUnit) || CSS_UNIT_EXACT_RE.test(rawUnit)) {
-        return { kind: 'dim', dims: [1, 0, 0, 0, 0, 0, 0], exact: false, val: 0, unit: '' };
-      }
-      if (!numMatch[1].startsWith('-') && Object.hasOwn(RESOLUTION_TO_DPPX, rawUnit)) {
-        return { kind: 'dim', dims: [0, 1, 0, 0, 0, 0, 0], exact: false, val: 0, unit: '' };
-      }
-      if (Object.hasOwn(ABS_ANGLE_TO_DEG, rawUnit)) return { kind: 'dim', dims: [0, 0, 1, 0, 0, 0, 0], exact: false, val: 0, unit: '' };
-      if (Object.hasOwn(ABS_TIME_TO_S, rawUnit)) return { kind: 'dim', dims: [0, 0, 0, 1, 0, 0, 0], exact: false, val: 0, unit: '' };
-      if (Object.hasOwn(ABS_FREQ_TO_HZ, rawUnit)) return { kind: 'dim', dims: [0, 0, 0, 0, 1, 0, 0], exact: false, val: 0, unit: '' };
-      if (rawUnit === 'fr') return { kind: 'dim', dims: [0, 0, 0, 0, 0, 1, 0], exact: false, val: 0, unit: '' };
-      if (rawUnit === '%') return { kind: 'dim', dims: [0, 0, 0, 0, 0, 0, 1], exact: false, val: 0, unit: '' };
-      return null;
-    }
-    if (!rawUnit) return { kind: 'dim', dims: ZERO_DIMS, exact: true, val: numVal, unit: '' };
-    if (numVal < 0 && (Object.hasOwn(RESOLUTION_TO_DPPX, rawUnit) || rawUnit === 'fr')) return null;
-    const canon = canonicalLengthDim(numVal, rawUnit);
-    if (canon) {
-      return canon.kind === 'resolution'
-        ? { kind: 'dim', dims: [0, 1, 0, 0, 0, 0, 0], exact: true, val: canon.val, unit: canon.unit }
-        : { kind: 'dim', dims: [1, 0, 0, 0, 0, 0, 0], exact: true, val: canon.val, unit: canon.unit };
-    }
-    if (Object.hasOwn(ABS_ANGLE_TO_DEG, rawUnit)) {
-      return { kind: 'dim', dims: [0, 0, 1, 0, 0, 0, 0], exact: true, val: numVal * ABS_ANGLE_TO_DEG[rawUnit], unit: '' };
-    }
-    if (Object.hasOwn(ABS_TIME_TO_S, rawUnit)) {
-      return { kind: 'dim', dims: [0, 0, 0, 1, 0, 0, 0], exact: true, val: numVal * ABS_TIME_TO_S[rawUnit], unit: '' };
-    }
-    if (Object.hasOwn(ABS_FREQ_TO_HZ, rawUnit)) {
-      return { kind: 'dim', dims: [0, 0, 0, 0, 1, 0, 0], exact: true, val: numVal * ABS_FREQ_TO_HZ[rawUnit], unit: '' };
-    }
-    if (rawUnit === 'fr') return { kind: 'dim', dims: [0, 0, 0, 0, 0, 1, 0], exact: true, val: numVal, unit: '' };
-    if (rawUnit === '%') return { kind: 'dim', dims: [0, 0, 0, 0, 0, 0, 1], exact: true, val: numVal, unit: '' };
-    return null;
-  };
-  if (fnName === 'calc') {
-    const res = parseExpr(0);
-    skipWs();
-    if (res && pos === n) return res;
-    return /\benv\s*\(/.test(inner) ? { kind: 'env-any' } : null;
-  }
-  skipWs();
-  if (pos >= n) return null;
-  if (fnName === 'round') {
-    const stratMatch = inner.slice(pos).match(/^(?:nearest|up|down|to-zero)(?=[ \t\n\f\r\x00]*,)/);
-    if (stratMatch) {
-      pos += stratMatch[0].length;
-      skipWs();
-      if (inner[pos] !== ',') return null;
-      pos += 1;
-    }
-  }
-  const args = [];
-  for (;;) {
-    skipWs();
-    let arg = null;
-    if (fnName === 'clamp' && (args.length === 0 || args.length === 2)) {
-      const noneMatch = inner.slice(pos).match(/^none(?=[ \t\n\f\r\x00,]|$)/);
-      if (noneMatch) {
-        pos += 4;
-        arg = { kind: 'clamp-none' };
-      }
-    }
-    if (!arg) arg = parseExpr(0);
-    if (!arg) return /\benv\s*\(/.test(inner) ? { kind: 'env-any' } : null;
-    args.push(arg);
-    if (args.length > 1024) return { kind: 'runtime-bounded' };
-    skipWs();
-    if (pos >= n) break;
-    if (inner[pos] !== ',') return /\benv\s*\(/.test(inner) ? { kind: 'env-any' } : null;
-    pos += 1;
-  }
-  if (args.length === 0) return null;
-  if (args.some(a => a.kind === 'runtime-bounded')) return { kind: 'runtime-bounded' };
-  const isAngleOrNumber = d => dimVecSumAbs(d) === 0 || (d[2] === 1 && dimVecSumAbs(d) === 1);
-  if (fnName === 'abs') {
-    if (args.length !== 1) return null;
-    const a = args[0];
-    if (a.kind === 'env-any') return { kind: 'env-any' };
-    if (a.exact && Number.isFinite(a.val)) return { kind: 'dim', dims: a.dims, exact: true, val: Math.abs(a.val), unit: a.unit };
-    return { kind: 'dim', dims: a.dims, exact: false, val: 0, unit: '' };
-  }
-  if (fnName === 'sign') {
-    return args.length === 1 ? { kind: 'dim', dims: ZERO_DIMS, exact: false, val: 0, unit: '' } : null;
-  }
-  if (fnName === 'sqrt') {
-    if (args.length !== 1) return null;
-    const a = args[0];
-    if (a.kind !== 'env-any' && dimVecSumAbs(a.dims) !== 0) return null;
-    if (a.kind === 'dim' && a.exact && Number.isFinite(a.val) && a.val >= 0) {
-      return { kind: 'dim', dims: ZERO_DIMS, exact: true, val: Math.sqrt(a.val), unit: '' };
-    }
-    return { kind: 'dim', dims: ZERO_DIMS, exact: false, val: 0, unit: '' };
-  }
-  if (fnName === 'pow') {
-    if (args.length !== 2) return null;
-    if (args.some(a => a.kind !== 'env-any' && dimVecSumAbs(a.dims) !== 0)) return null;
-    return { kind: 'dim', dims: ZERO_DIMS, exact: false, val: 0, unit: '' };
-  }
-  if (fnName === 'exp') {
-    if (args.length !== 1) return null;
-    if (args[0].kind !== 'env-any' && dimVecSumAbs(args[0].dims) !== 0) return null;
-    return { kind: 'dim', dims: ZERO_DIMS, exact: false, val: 0, unit: '' };
-  }
-  if (fnName === 'log') {
-    if (args.length < 1 || args.length > 2) return null;
-    if (args.some(a => a.kind !== 'env-any' && dimVecSumAbs(a.dims) !== 0)) return null;
-    return { kind: 'dim', dims: ZERO_DIMS, exact: false, val: 0, unit: '' };
-  }
-  if (fnName === 'sin' || fnName === 'cos' || fnName === 'tan') {
-    if (args.length !== 1) return null;
-    if (args[0].kind !== 'env-any' && !isAngleOrNumber(args[0].dims)) return null;
-    return { kind: 'dim', dims: ZERO_DIMS, exact: false, val: 0, unit: '' };
-  }
-  if (fnName === 'asin' || fnName === 'acos' || fnName === 'atan') {
-    if (args.length !== 1) return null;
-    if (args[0].kind !== 'env-any' && dimVecSumAbs(args[0].dims) !== 0) return null;
-    return { kind: 'dim', dims: [0, 0, 1, 0, 0, 0, 0], exact: false, val: 0, unit: '' };
-  }
-  if (fnName === 'atan2') {
-    if (args.length !== 2) return null;
-    const nonEnvAtan = args.filter(a => a.kind !== 'env-any');
-    if (nonEnvAtan.length === 2 && !sameDimVec(nonEnvAtan[0].dims, nonEnvAtan[1].dims)) return null;
-    return { kind: 'dim', dims: [0, 0, 1, 0, 0, 0, 0], exact: false, val: 0, unit: '' };
-  }
-  if (fnName === 'mod' || fnName === 'rem') {
-    if (args.length !== 2) return null;
-    const nonEnvMod = args.filter(a => a.kind !== 'env-any');
-    if (nonEnvMod.length === 0) return { kind: 'env-any' };
-    const dm = nonEnvMod[0].dims;
-    if (!nonEnvMod.every(a => sameDimVec(a.dims, dm))) return null;
-    return { kind: 'dim', dims: dm, exact: false, val: 0, unit: '' };
-  }
-  if (fnName === 'round') {
-    if (args.length < 1 || args.length > 2) return null;
-    if (args.length === 1) {
-      if (args[0].kind === 'env-any') return { kind: 'dim', dims: ZERO_DIMS, exact: false, val: 0, unit: '' };
-      return dimVecSumAbs(args[0].dims) === 0 ? { kind: 'dim', dims: ZERO_DIMS, exact: false, val: 0, unit: '' } : null;
-    }
-    const nonEnvRnd = args.filter(a => a.kind !== 'env-any');
-    if (nonEnvRnd.length === 0) return { kind: 'env-any' };
-    const dr = nonEnvRnd[0].dims;
-    if (!nonEnvRnd.every(a => sameDimVec(a.dims, dr))) return null;
-    return { kind: 'dim', dims: dr, exact: false, val: 0, unit: '' };
-  }
-  if (fnName === 'clamp' && args.length !== 3) return /\benv\s*\(/.test(inner) ? { kind: 'env-any' } : null;
-  const typedArgs = args.filter(a => a.kind !== 'clamp-none');
-  const nonEnv = typedArgs.filter(a => a.kind !== 'env-any');
-  if (nonEnv.length === 0) return { kind: 'env-any' };
-  const d0 = nonEnv[0].dims;
-  if (!nonEnv.every(a => sameDimVec(a.dims, d0))) return null;
-  const isDimensionless = dimVecSumAbs(d0) === 0;
-  const firstUnit = nonEnv[0].unit || '';
-  if (!typedArgs.every(a => a.kind === 'dim' && a.exact && Number.isFinite(a.val) && (isDimensionless || (a.unit || '') === firstUnit))) {
-    return { kind: 'dim', dims: d0, exact: false, val: 0, unit: '' };
-  }
-  let outVal;
-  if (fnName === 'hypot') {
-    outVal = Math.hypot(...args.map(a => a.val));
-  } else if (fnName === 'clamp') {
-    outVal = args[1].val;
-    if (args[2].kind !== 'clamp-none') outVal = Math.min(outVal, args[2].val);
-    if (args[0].kind !== 'clamp-none') outVal = Math.max(args[0].val, outVal);
-  } else {
-    outVal = args[0].val;
-    for (let i = 1; i < args.length; i += 1) {
-      if (fnName === 'min' ? args[i].val < outVal : args[i].val > outVal) outVal = args[i].val;
-    }
-  }
-  if (!Number.isFinite(outVal)) return { kind: 'dim', dims: d0, exact: false, val: 0, unit: '' };
-  return { kind: 'dim', dims: d0, exact: true, val: outVal, unit: isDimensionless ? '' : firstUnit };
-}
-
-function evalCssMathCall(fnName, inner, callDepth = 0) {
-  const node = evalCssMathNode(fnName, inner, callDepth);
-  if (!node) return null;
-  if (node.kind === 'runtime-bounded' || node.kind === 'env-any') return node;
-  const d = node.dims;
-  const absSum = dimVecSumAbs(d);
-  if (absSum === 0) {
-    return node.exact && Number.isFinite(node.val) ? { kind: 'number', val: node.val } : { kind: 'number-mixed' };
-  }
-  if (d[0] === 1 && absSum === 1) {
-    return node.exact && Number.isFinite(node.val) && node.unit ? { kind: 'length', val: node.val, unit: node.unit } : { kind: 'length-mixed' };
-  }
-  if (d[1] === 1 && absSum === 1) {
-    return node.exact && Number.isFinite(node.val) && node.unit ? { kind: 'resolution', val: node.val, unit: node.unit } : { kind: 'resolution-mixed' };
-  }
-  return null;
-}
-
-function foldConstantCssMathLengths(input) {
-  if (!input.includes('(')) return input;
-  let out = input;
-  let guard = 0;
-  let searchFrom = 0;
-  while (guard < 16 && searchFrom < out.length) {
-    guard += 1;
-    const m = out.slice(searchFrom).match(CSS_MATH_FN_OPEN_RE);
-    if (!m) break;
-    const start = searchFrom + m.index;
-    const fnName = m[1];
-    let i = start + m[0].length;
-    let depth = 1;
-    while (i < out.length && depth > 0) {
-      if (out[i] === '(') depth += 1;
-      else if (out[i] === ')') depth -= 1;
-      i += 1;
-    }
-    if (depth !== 0) break;
-    const beforeTrim = out.slice(0, start).replace(/[ \t\n\f\r\x00]+$/g, '');
-    const afterTrim = out.slice(i).replace(/^[ \t\n\f\r\x00]+/g, '');
-    if ((beforeTrim !== '' && !/[:<>=]$/.test(beforeTrim)) || (afterTrim !== '' && !/^[<>=]/.test(afterTrim))) {
-      searchFrom = i;
-      continue;
-    }
-    const evaluated = evalCssMathCall(fnName, out.slice(start + m[0].length, i - 1));
-    if (!evaluated || (evaluated.kind !== 'length' && evaluated.kind !== 'resolution') || !Number.isFinite(evaluated.val)) {
-      searchFrom = i;
-      continue;
-    }
-    const clampedVal = evaluated.kind === 'resolution' ? Math.max(0, evaluated.val) : evaluated.val;
-    const cleanVal = Math.abs(clampedVal) < 1e-12 ? 0 : clampedVal;
-    const repl = `${cleanVal}${evaluated.unit}`;
-    out = `${out.slice(0, start)}${repl}${out.slice(i)}`;
-    searchFrom = start + repl.length;
-  }
-  return out;
-}
-
-function toMediaCaseFold(input) {
-  return String(input ?? '').replace(
-    /(?<![A-Za-z0-9_-])[eE][nN][vV]\(([ \t\n\f\r\x00]*)([A-Za-z_-][A-Za-z0-9_-]*)|(--[A-Za-z0-9_-]+)|[A-Z]+/g,
-    (m, envWs, envIdent, customProp) => {
-      if (envIdent !== undefined) return `env(${envWs}${envIdent}`;
-      if (customProp !== undefined) return customProp;
-      return m.toLowerCase();
-    },
-  );
-}
-
-function normalizeCompactMediaFeature(insideParens) {
-  let s = toMediaCaseFold(trimCssWs(insideParens));
-  if (!s || s.includes('"') || s.includes("'")) return s.replaceAll('\x00', ' ');
-  if (s.includes('(')) s = foldConstantCssMathLengths(s);
-  s = collapseCssWs(s.replaceAll('\x00', ' '));
-  if (s.includes('(') || s.includes(')')) return s;
-  if (/[<>=:][ \t\n\f\r]+[<>=:]/.test(s)) return s;
-  const identColon = s.match(/^([a-z-]+)[ \t\n\f\r]*:[ \t\n\f\r]*([a-z-]+)$/);
-  if (identColon && EXHAUSTIVE_ENUM_MEDIA_FEATURES.get(identColon[1])?.includes(identColon[2])) {
-    return `${identColon[1]}:${identColon[2]}`;
-  }
-  const compact = s.replace(/[ \t\n\f\r]*(:|<=|>=|<|>|=)[ \t\n\f\r]*/g, '$1');
-  return parseMediaFeatureBounds(compact).length > 0 ? compact : s;
-}
-
-function splitTopLevelMediaConjuncts(q) {
-  if (q.startsWith('not ')) return null;
-  let rest = q;
-  let mediaType = 'all';
-  const typePrefix = rest.match(/^(all|screen|print)(?:$| and (?=\())/);
-  if (typePrefix) {
-    mediaType = typePrefix[1];
-    if (rest === mediaType) return { mediaType, conjuncts: [] };
-    rest = rest.slice(mediaType.length + 5);
-  }
-  const conjuncts = [];
-  let pos = 0;
-  while (pos < rest.length) {
-    if (rest[pos] !== '(') return null;
-    let depth = 0;
-    let quote = '';
-    let i = pos;
-    for (; i < rest.length; i += 1) {
-      const ch = rest[i];
-      if (quote) {
-        if (ch === '\\') i += 1;
-        else if (ch === quote) quote = '';
-      } else if (ch === '"' || ch === "'") {
-        quote = ch;
-      } else if (ch === '(') {
-        depth += 1;
-      } else if (ch === ')') {
-        depth -= 1;
-        if (depth === 0) { i += 1; break; }
-      }
-    }
-    if (depth !== 0) return null;
-    const innerRaw = rest.slice(pos + 1, i - 1).replace(/^[ \t\n\f\r\x00]+|[ \t\n\f\r\x00]+$/g, '');
-    if (!innerRaw || innerRaw.startsWith('(') || /^not(?=[ \t\n\f\r\x00])/i.test(innerRaw)
-      || (GENERAL_ENCLOSED_FN_RE.test(innerRaw) && evalMediaConditionKleene(innerRaw, true, 0) !== 'ERR')) {
-      return null;
-    }
-    conjuncts.push(normalizeCompactMediaFeature(innerRaw));
-    if (i === rest.length) break;
-    if (rest.slice(i, i + 5) !== ' and ') return null;
-    pos = i + 5;
-  }
-  return { mediaType, conjuncts };
-}
-
-const MEDIA_TYPE_SCREEN = 1;
-const MEDIA_TYPE_PRINT = 2;
-const MEDIA_TYPE_OTHER = 4;
-const MEDIA_TYPE_ALL = MEDIA_TYPE_SCREEN | MEDIA_TYPE_PRINT | MEDIA_TYPE_OTHER;
-
-function mediaTypeNameToMask(mediaType) {
-  if (mediaType === 'screen') return MEDIA_TYPE_SCREEN;
-  if (mediaType === 'print') return MEDIA_TYPE_PRINT;
-  if (mediaType === 'not screen') return MEDIA_TYPE_ALL ^ MEDIA_TYPE_SCREEN;
-  if (mediaType === 'not print') return MEDIA_TYPE_ALL ^ MEDIA_TYPE_PRINT;
-  return MEDIA_TYPE_ALL;
-}
-
-function mediaTypesMaskLabel(mask) {
-  if (mask === MEDIA_TYPE_ALL) return 'all';
-  if (mask === MEDIA_TYPE_SCREEN) return 'screen';
-  if (mask === MEDIA_TYPE_PRINT) return 'print';
-  if (mask === (MEDIA_TYPE_ALL ^ MEDIA_TYPE_SCREEN)) return 'not screen';
-  if (mask === (MEDIA_TYPE_ALL ^ MEDIA_TYPE_PRINT)) return 'not print';
-  return `mask:${mask}`;
-}
-
-const UNCONDITIONAL_SOURCE_KEY = Symbol('unconditional');
-const UNCONDITIONAL_MEDIA_CLAUSE = Object.freeze({
-  key: UNCONDITIONAL_SOURCE_KEY,
-  structured: true,
-  mediaTypes: MEDIA_TYPE_ALL,
-  conjuncts: Object.freeze([]),
-});
-
-function negateAtomicMediaFeature(rawInner) {
-  const normNeg = normalizeCompactMediaFeature(rawInner);
-  const enumColon = normNeg.match(/^([a-z-]+):([a-z-]+)$/);
-  if (enumColon) {
-    const vals = EXHAUSTIVE_ENUM_MEDIA_FEATURES.get(enumColon[1]);
-    if (vals?.length === 2 && vals.includes(enumColon[2])) {
-      const other = vals[0] === enumColon[2] ? vals[1] : vals[0];
-      const text = `${enumColon[1]}:${other}`;
-      return [{ text, bounds: [] }];
-    }
-  }
-  const bList = parseMediaFeatureBounds(normNeg);
-  if (bList.length === 1 && bList[0].op !== '=' && !VIEWPORT_MEDIA_UNITS.has(bList[0].unit)) {
-    const b = bList[0];
-    const negOp = b.op === '>=' ? '<' : b.op === '>' ? '<=' : b.op === '<=' ? '>' : '>=';
-    const negBound = { feat: b.feat, op: negOp, val: b.val, unit: b.unit };
-    const fallbackUnit = b.feat === 'resolution' ? 'dppx' : 'px';
-    const text = `${b.feat}${negOp}${b.val}${b.unit === '*' ? fallbackUnit : b.unit}`;
-    return [{ text, bounds: [negBound] }];
-  }
-  return null;
-}
-
-function conjunctItemsToClause(mediaTypeOrMask, items) {
-  const mediaTypes = typeof mediaTypeOrMask === 'number' ? mediaTypeOrMask : mediaTypeNameToMask(mediaTypeOrMask);
-  const label = mediaTypesMaskLabel(mediaTypes);
-  const byText = new Map();
-  for (const item of items) {
-    if (!byText.has(item.text)) byText.set(item.text, item);
-  }
-  const unique = [...byText.values()].sort((a, b) => (a.text < b.text ? -1 : a.text > b.text ? 1 : 0));
-  const condStr = unique.map(c => `(${c.text})`).join(' and ');
-  const key = mediaTypes === MEDIA_TYPE_ALL ? (condStr || 'all') : (condStr ? `${label} and ${condStr}` : label);
-  return { key, structured: true, mediaTypes, conjuncts: unique };
-}
-
-const MEDIA_COND_OP_Y_RE = /(and|or)(?=[ \t\n\f\r\x00])/iy;
-
-function splitMediaConditionTerms(s) {
-  if (!s.startsWith('(')) return null;
-  const terms = [];
-  let pos = 0;
-  let opKind = '';
-  while (pos < s.length) {
-    if (s[pos] !== '(') return null;
-    const closeIdx = readBalancedParenSpan(s, pos);
-    if (closeIdx < 0) return null;
-    terms.push(s.slice(pos + 1, closeIdx));
-    pos = closeIdx + 1;
-    while (pos < s.length && /[ \t\n\f\r\x00]/.test(s[pos])) pos += 1;
-    if (pos >= s.length) break;
-    MEDIA_COND_OP_Y_RE.lastIndex = pos;
-    const opMatch = MEDIA_COND_OP_Y_RE.exec(s);
-    if (!opMatch) return null;
-    const nextOp = opMatch[1].toLowerCase();
-    if (opKind && opKind !== nextOp) return null;
-    opKind = nextOp;
-    pos += nextOp.length;
-    while (pos < s.length && /[ \t\n\f\r\x00]/.test(s[pos])) pos += 1;
-  }
-  return terms.length > 0 ? { opKind, terms } : null;
-}
-
-function expandMediaConditionDnf(rawCond, depth = 0, budget = { work: 0 }) {
-  if (depth > 16 || budget.work > 256) return null;
-  const s = rawCond.replace(/^[ \t\n\f\r\x00]+|[ \t\n\f\r\x00]+$/g, '');
-  if (!s) return null;
-  if (/^not(?=[ \t\n\f\r\x00])/i.test(s)) {
-    const rest = s.slice(3).replace(/^[ \t\n\f\r\x00]+/g, '');
-    if (!rest.startsWith('(') || readBalancedParenSpan(rest, 0) !== rest.length - 1) return null;
-    const inner = rest.slice(1, -1).replace(/^[ \t\n\f\r\x00]+|[ \t\n\f\r\x00]+$/g, '');
-    if (!inner) return null;
-    if (/^not(?=[ \t\n\f\r\x00])/i.test(inner)) {
-      const subRest = inner.slice(3).replace(/^[ \t\n\f\r\x00]+/g, '');
-      if (subRest.startsWith('(') && readBalancedParenSpan(subRest, 0) === subRest.length - 1) {
-        return expandMediaConditionDnf(subRest, depth + 1, budget);
-      }
-      return null;
-    }
-    if (inner.startsWith('(')) {
-      const split = splitMediaConditionTerms(inner);
-      if (!split || split.terms.length > 64) return null;
-      if (split.terms.length === 1) return expandMediaConditionDnf(`not (${split.terms[0]})`, depth + 1, budget);
-      const flippedOp = split.opKind === 'and' ? ' or ' : ' and ';
-      const deMorgan = split.terms.map(t => `(not (${t}))`).join(flippedOp);
-      return expandMediaConditionDnf(deMorgan, depth + 1, budget);
-    }
-    budget.work += 1;
-    if (budget.work > 256) return null;
-    const negAtom = negateAtomicMediaFeature(inner);
-    return negAtom ? [negAtom] : null;
-  }
-  const split = splitMediaConditionTerms(s);
-  if (!split) return null;
-  const termDnfs = [];
-  for (const term of split.terms) {
-    const trimmed = term.replace(/^[ \t\n\f\r\x00]+|[ \t\n\f\r\x00]+$/g, '');
-    if (!trimmed) return null;
-    if (trimmed.startsWith('(') || /^not(?=[ \t\n\f\r\x00])/i.test(trimmed)) {
-      const sub = expandMediaConditionDnf(trimmed, depth + 1, budget);
-      if (!sub) return null;
-      termDnfs.push(sub);
-    } else if (GENERAL_ENCLOSED_FN_RE.test(trimmed) && evalMediaConditionKleene(trimmed, true, 0) !== 'ERR') {
-      return null;
-    } else {
-      budget.work += 1;
-      if (budget.work > 256) return null;
-      const norm = normalizeCompactMediaFeature(term);
-      if (!norm) return null;
-      termDnfs.push([[{ text: norm, bounds: parseMediaFeatureBounds(norm) }]]);
-    }
-  }
-  if (!split.opKind) return termDnfs[0];
-  if (split.opKind === 'or') {
-    const flat = termDnfs.flat();
-    return flat.length <= 32 ? flat : null;
-  }
-  const singleBranch = [];
-  let prod = null;
-  for (const td of termDnfs) {
-    if (!prod && td.length === 1) {
-      for (const item of td[0]) singleBranch.push(item);
-      continue;
-    }
-    if (!prod) prod = [singleBranch];
-    const next = [];
-    for (const a of prod) {
-      for (const b of td) {
-        budget.work += a.length + b.length;
-        if (budget.work > 256) return null;
-        next.push([...a, ...b]);
-        if (next.length > 32) return null;
-      }
-    }
-    prod = next;
-  }
-  return prod || [singleBranch];
-}
-
-function parseMediaQueryClauses(rawQuery) {
-  let q = toMediaCaseFold(trimCssWs(rawQuery))
-    .replace(/[ \t\n\f\r]*\x00[ \t\n\f\r]*/g, m => (/[ \t\n\f\r]/.test(m) ? ' ' : '\x00'))
-    .replace(/\x00(?=\()/g, ' ')
-    .replace(RUN_CSS_WS_RE, ' ');
-  q = q.replace(/^only (all|screen|print)(?=$| and )/, '$1').replace(/^all and (?=\(|not[ \x00])/, '');
-  if (q === 'all' || q === 'screen' || q === 'print' || q === 'not screen' || q === 'not print') {
-    return [conjunctItemsToClause(q, [])];
-  }
-  const negTypeAnd = q.match(/^not (all|screen|print) and (?=\(|not[ \x00])/);
-  if (negTypeAnd) {
-    const posMask = mediaTypeNameToMask(negTypeAnd[1]);
-    const innerCond = q.slice(negTypeAnd[0].length);
-    const negDnf = expandMediaConditionDnf(`not (${innerCond})`, 0);
-    if (negDnf && negDnf.length > 0) {
-      const out = negDnf.map(items => conjunctItemsToClause(posMask, items));
-      const compMask = MEDIA_TYPE_ALL ^ posMask;
-      if (compMask !== 0) out.unshift(conjunctItemsToClause(compMask, []));
-      return out;
-    }
-    return [{ key: collapseCssWs(q.replaceAll('\x00', ' ')), structured: false }];
-  }
-  let mediaTypes = MEDIA_TYPE_ALL;
-  let condPart = q;
-  const typeMatch = q.match(/^(screen|print) and (?=\(|not[ \x00])/);
-  if (typeMatch) {
-    mediaTypes = mediaTypeNameToMask(typeMatch[1]);
-    condPart = q.slice(typeMatch[0].length);
-  }
-  if (condPart.startsWith('(') || /^not(?=[ \t\n\f\r\x00])/i.test(condPart)) {
-    const dnf = expandMediaConditionDnf(condPart, 0);
-    if (dnf && dnf.length > 0) {
-      return dnf.map(items => conjunctItemsToClause(mediaTypes, items));
-    }
-  }
-  const parsed = splitTopLevelMediaConjuncts(q);
-  if (!parsed) return [{ key: collapseCssWs(q.replaceAll('\x00', ' ')), structured: false }];
-  return [conjunctItemsToClause(parsed.mediaType, parsed.conjuncts.map(text => ({ text, bounds: parseMediaFeatureBounds(text) })))];
-}
-
-function clauseImpliesConjunct(laterClause, eConj) {
-  if (laterClause.conjuncts.some(lConj => lConj.text === eConj.text)) return true;
-  if (eConj.bounds.length === 0) return false;
-  return eConj.bounds.every(eb => laterClause.conjuncts.some(
-    lConj => lConj.bounds.some(lb => mediaBoundImplies(lb, eb)),
-  ));
-}
-
-function clauseAxisInterval(clause, feat, unit) {
-  const iv = initialAxisInterval(feat);
-  for (const conj of clause.conjuncts) {
-    for (const b of conj.bounds) {
-      if (b.feat === feat && (b.unit === unit || b.unit === '*')) {
-        intersectBoundIntoInterval(iv, b, b.unit === '*' ? '*' : unit);
-      }
-    }
-  }
-  return iv;
-}
-
-function mediaClauseDominates(earlier, later) {
-  if (earlier.key === UNCONDITIONAL_SOURCE_KEY || earlier.key === later.key) return true;
-  if (!earlier.structured || !later.structured) return false;
-  if ((earlier.mediaTypes & later.mediaTypes) !== later.mediaTypes) return false;
-  return earlier.conjuncts.every(eConj => clauseImpliesConjunct(later, eConj));
-}
-
-function mediaClausesCoverNumericAxis(eligibleClauses, later) {
-  const axes = new Map();
-  const addAxis = (feat, unit) => {
-    if (!axes.has(feat)) axes.set(feat, new Set());
-    if (unit !== '*') axes.get(feat).add(unit);
-  };
-  for (const conj of later.conjuncts) {
-    for (const b of conj.bounds) addAxis(b.feat, b.unit);
-  }
-  for (const eClause of eligibleClauses) {
-    for (const conj of eClause.conjuncts) {
-      for (const b of conj.bounds) addAxis(b.feat, b.unit);
-    }
-  }
-  for (const [feat, units] of axes.entries()) {
-    const defaultUnit = feat === 'resolution' ? 'dppx' : 'px';
-    const unitList = units.size > 0 ? [...units] : [defaultUnit];
-    for (const unit of unitList) {
-      const targetIv = clauseAxisInterval(later, feat, unit);
-      if (isMediaIntervalEmpty(targetIv, unit)) return true;
-      const parts = [];
-      for (const eClause of eligibleClauses) {
-        const compatible = eClause.conjuncts.every(eConj => (
-          (eConj.bounds.length > 0 && eConj.bounds.every(b => b.feat === feat && (b.unit === unit || b.unit === '*')))
-          || clauseImpliesConjunct(later, eConj)
-        ));
-        if (compatible) parts.push(clauseAxisInterval(eClause, feat, unit));
-      }
-      if (parts.length > 0 && intervalsCoverTarget(parts, targetIv, unit)) return true;
-    }
-  }
-  return false;
-}
-
-function mediaClausesCoverSingleMedium(eligibleClauses, later) {
-  if (eligibleClauses.some(e => mediaClauseDominates(e, later))) return true;
-  if (mediaClausesCoverNumericAxis(eligibleClauses, later)) return true;
-  for (const [enumFeat, allValues] of EXHAUSTIVE_ENUM_MEDIA_FEATURES.entries()) {
-    const prefix = `${enumFeat}:`;
-    let usedInEligible = false;
-    for (const eClause of eligibleClauses) {
-      if (eClause.conjuncts.some(c => c.text.startsWith(prefix))) { usedInEligible = true; break; }
-    }
-    const laterEnumVals = later.conjuncts.filter(c => c.text.startsWith(prefix)).map(c => c.text.slice(prefix.length));
-    if (laterEnumVals.length > 1 && new Set(laterEnumVals).size > 1) return true;
-    if (!usedInEligible) continue;
-    const targetVals = laterEnumVals.length > 0 ? [laterEnumVals[0]] : allValues;
-    const allBranchesCovered = targetVals.every(val => {
-      const branchText = `${enumFeat}:${val}`;
-      const branchClause = laterEnumVals.length > 0
-        ? later
-        : { ...later, conjuncts: [...later.conjuncts, { text: branchText, bounds: [] }] };
-      return eligibleClauses.some(e => mediaClauseDominates(e, branchClause))
-        || mediaClausesCoverNumericAxis(eligibleClauses, branchClause);
-    });
-    if (allBranchesCovered) return true;
-  }
-  return false;
-}
-
-function mediaClausesCoverClause(eligibleClauses, later) {
-  if (!later.structured) return false;
-  for (const bit of [MEDIA_TYPE_SCREEN, MEDIA_TYPE_PRINT, MEDIA_TYPE_OTHER]) {
-    if ((later.mediaTypes & bit) === 0) continue;
-    const bitEligible = eligibleClauses.filter(e => e.structured && (e.mediaTypes & bit) === bit);
-    if (bitEligible.length === 0) return false;
-    if (!mediaClausesCoverSingleMedium(bitEligible, { ...later, mediaTypes: bit })) return false;
-  }
-  return true;
-}
-
-function isStructuredClauseUnsatisfiable(clause) {
-  if (!clause.structured) return false;
-  if (clause.conjuncts.some(c => {
-    const kv = evalMediaInParensKleene(c.text, 0);
-    return kv === 'ERR' || kv === KV_U;
-  })) return true;
-  for (const [enumFeat] of EXHAUSTIVE_ENUM_MEDIA_FEATURES.entries()) {
-    const prefix = `${enumFeat}:`;
-    const vals = clause.conjuncts.filter(c => c.text.startsWith(prefix)).map(c => c.text.slice(prefix.length));
-    if (vals.length > 1 && new Set(vals).size > 1) return true;
-  }
-  const axes = new Map();
-  for (const conj of clause.conjuncts) {
-    for (const b of conj.bounds) {
-      if (!axes.has(b.feat)) axes.set(b.feat, new Set());
-      if (b.unit !== '*') axes.get(b.feat).add(b.unit);
-    }
-  }
-  for (const [feat, units] of axes.entries()) {
-    const defaultUnit = feat === 'resolution' ? 'dppx' : 'px';
-    const unitList = units.size > 0 ? [...units] : [defaultUnit];
-    for (const unit of unitList) {
-      if (isMediaIntervalEmpty(clauseAxisInterval(clause, feat, unit), unit)) return true;
-    }
-  }
-  return false;
-}
-
-const FORBIDDEN_MEDIA_TYPE_IDENTS = new Set(['only', 'not', 'and', 'or', 'layer']);
-const KNOWN_BOOL_DIM_FEATURES = new Set(['width', 'height', 'device-width', 'device-height', 'resolution', '-webkit-device-pixel-ratio']);
-const KNOWN_STRICT_DIM_RE = /^(?:(?:min-|max-)?(?:width|height|device-width|device-height|resolution)|-webkit-(?:min-|max-)?device-pixel-ratio)$/;
-const CSS_IDENT_SIMPLE_RE = /^(?:-[a-z_]|[a-z_])[a-z0-9_-]*$/;
-
-const KV_T = 1;
-const KV_F = 2;
-const KV_M = KV_T | KV_F;
-const KV_U = 4;
-const KV_ANY = KV_T | KV_F | KV_U;
-
-function kleeneNot(mask) {
-  let out = mask & KV_U;
-  if (mask & KV_T) out |= KV_F;
-  if (mask & KV_F) out |= KV_T;
-  return out;
-}
-
-function kleeneAnd(a, b) {
-  let out = 0;
-  for (const x of [KV_T, KV_F, KV_U]) {
-    if (!(a & x)) continue;
-    for (const y of [KV_T, KV_F, KV_U]) {
-      if (!(b & y)) continue;
-      if (x === KV_F || y === KV_F) out |= KV_F;
-      else if (x === KV_U || y === KV_U) out |= KV_U;
-      else out |= KV_T;
-    }
-  }
-  return out;
-}
-
-function kleeneOr(a, b) {
-  let out = 0;
-  for (const x of [KV_T, KV_F, KV_U]) {
-    if (!(a & x)) continue;
-    for (const y of [KV_T, KV_F, KV_U]) {
-      if (!(b & y)) continue;
-      if (x === KV_T || y === KV_T) out |= KV_T;
-      else if (x === KV_U || y === KV_U) out |= KV_U;
-      else out |= KV_F;
-    }
-  }
-  return out;
-}
-
-function readBalancedParenSpan(s, openIdx) {
-  if (s[openIdx] !== '(') return -1;
-  let depth = 0;
-  let quote = '';
-  for (let i = openIdx; i < s.length; i += 1) {
-    const ch = s[i];
-    if (quote) {
-      if (ch === '\\') i += 1;
-      else if (ch === quote) quote = '';
-    } else if (ch === '"' || ch === "'") {
-      quote = ch;
-    } else if (ch === ';' || ch === '{' || ch === '}') {
-      return -1;
-    } else if (ch === '(') {
-      depth += 1;
-    } else if (ch === ')') {
-      depth -= 1;
-      if (depth === 0) return i;
-    }
-  }
-  return -1;
-}
-
-function evalMediaFeatureAtom(rawInner) {
-  for (let i = 0, q = ''; i < rawInner.length; i += 1) {
-    const ch = rawInner[i];
-    if (q) {
-      if (ch === '\\') i += 1;
-      else if (ch === q) q = '';
-    } else if (ch === '"' || ch === "'") {
-      q = ch;
-    } else if (ch === ';' || ch === '{' || ch === '}' || ch === '[' || ch === ']' || ch === '!') {
-      return KV_U;
-    }
-  }
-  const norm = normalizeCompactMediaFeature(rawInner);
-  if (!norm) return 'ERR';
-  if (KNOWN_BOOL_DIM_FEATURES.has(norm)) return norm === 'resolution' ? KV_T : KV_M;
-  const bounds = parseMediaFeatureBounds(norm);
-  if (bounds.length > 0) {
-    const explicitUnits = new Set(bounds.map(b => b.unit).filter(u => u !== '*'));
-    if (explicitUnits.size > 1) return KV_M;
-    const feat = bounds[0].feat;
-    const unit = explicitUnits.size === 1 ? [...explicitUnits][0] : '*';
-    const iv = initialAxisInterval(feat);
-    for (const b of bounds) intersectBoundIntoInterval(iv, b, b.unit);
-    if (isMediaIntervalEmpty(iv, unit)) return KV_F;
-    if (intervalsCoverTarget([iv], initialAxisInterval(feat), unit)) return KV_T;
-    return KV_M;
-  }
-  const rawTrimmed = rawInner.toLowerCase().replace(/^[ \t\n\f\r\x00]+|[ \t\n\f\r\x00]+$/g, '');
-  const colonIdx = norm.indexOf(':');
-  if (colonIdx !== -1) {
-    const prop = norm.slice(0, colonIdx).trim();
-    const val = norm.slice(colonIdx + 1).trim();
-    if (!CSS_IDENT_SIMPLE_RE.test(prop) || !val || val.includes(':')) return KV_U;
-    if (KNOWN_STRICT_DIM_RE.test(prop)) {
-      const rawColon = rawTrimmed.indexOf(':');
-      const rawVal = rawColon === -1 ? '' : rawTrimmed.slice(rawColon + 1);
-      const expected = prop.includes('device-pixel-ratio') ? 'number' : prop.includes('resolution') ? 'resolution' : 'length';
-      return isRuntimeValidDimExpr(rawVal, expected) ? KV_M : KV_U;
-    }
-    if (prop === 'orientation') return (val === 'portrait' || val === 'landscape') ? KV_M : KV_U;
-    return KV_ANY;
-  }
-  if (CSS_IDENT_SIMPLE_RE.test(norm)) {
-    if (/^(?:min-|max-|-webkit-min-|-webkit-max-)/.test(norm)) return KV_U;
-    return KV_ANY;
-  }
-  if (/[<>=]/.test(norm) && !/[<>=][ \t\n\f\r]+[<>=]/.test(norm)) {
-    const topParts = splitTopLevelRangeTokens(rawTrimmed);
-    if (!topParts) return KV_U;
-    const idents = topParts.filter((_, idx) => idx % 2 === 0 && CSS_IDENT_SIMPLE_RE.test(_));
-    if (idents.length !== 1) return KV_U;
-    const featIdent = idents[0];
-    if (featIdent === 'orientation' || /^(?:min-|max-|-webkit-)/.test(featIdent)) return KV_U;
-    if (KNOWN_STRICT_DIM_RE.test(featIdent)) {
-      const expected = featIdent === 'resolution' ? 'resolution' : 'length';
-      if (topParts.length === 3) {
-        const other = topParts[0] === featIdent ? topParts[2] : topParts[0];
-        return isRuntimeValidDimExpr(other, expected) ? KV_M : KV_U;
-      }
-      if (topParts.length === 5 && topParts[2] === featIdent) {
-        const asc = (topParts[1] === '<' || topParts[1] === '<=') && (topParts[3] === '<' || topParts[3] === '<=');
-        const desc = (topParts[1] === '>' || topParts[1] === '>=') && (topParts[3] === '>' || topParts[3] === '>=');
-        if ((asc || desc) && isRuntimeValidDimExpr(topParts[0], expected) && isRuntimeValidDimExpr(topParts[4], expected)) {
-          return KV_M;
-        }
-      }
-      return KV_U;
-    }
-    if (topParts.length === 3 || topParts.length === 5) return KV_ANY;
-  }
-  return KV_U;
-}
-
-function splitTopLevelRangeTokens(s) {
-  const parts = [];
-  let depth = 0;
-  let quote = '';
-  let start = 0;
-  for (let i = 0; i < s.length; i += 1) {
-    const ch = s[i];
-    if (quote) {
-      if (ch === '\\') i += 1;
-      else if (ch === quote) quote = '';
-    } else if (ch === '"' || ch === "'") {
-      quote = ch;
-    } else if (ch === '(') {
-      depth += 1;
-    } else if (ch === ')') {
-      depth -= 1;
-      if (depth < 0) return null;
-    } else if (depth === 0 && (ch === '<' || ch === '>' || ch === '=')) {
-      const lhs = s.slice(start, i).replace(/^[ \t\n\f\r\x00]+|[ \t\n\f\r\x00]+$/g, '');
-      if (!lhs) return null;
-      parts.push(lhs);
-      let op = ch;
-      if ((ch === '<' || ch === '>') && s[i + 1] === '=') { op += '='; i += 1; }
-      parts.push(op);
-      start = i + 1;
-    }
-  }
-  if (quote || depth !== 0) return null;
-  const tail = s.slice(start).replace(/^[ \t\n\f\r\x00]+|[ \t\n\f\r\x00]+$/g, '');
-  if (!tail) return null;
-  parts.push(tail);
-  return (parts.length === 3 || parts.length === 5) ? parts : null;
-}
-
-function isRuntimeValidDimExpr(rawExpr, expectedKind) {
-  const s = rawExpr.replace(/^[ \t\n\f\r\x00]+|[ \t\n\f\r\x00]+$/g, '');
-  if (!s) return false;
-  const lit = s.match(/^([+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:e[+-]?[0-9]+)?)([a-z-]*)$/);
-  if (lit) {
-    const val = Number(lit[1]);
-    const unit = lit[2];
-    if (!Number.isFinite(val)) {
-      if (expectedKind === 'number') return unit === '';
-      if (expectedKind === 'resolution') return !lit[1].startsWith('-') && Object.hasOwn(RESOLUTION_TO_DPPX, unit);
-      return Object.hasOwn(ABS_LENGTH_TO_PX, unit) || CSS_UNIT_EXACT_RE.test(unit);
-    }
-    if (expectedKind === 'number') return unit === '';
-    if (expectedKind === 'resolution') return val >= 0 && Object.hasOwn(RESOLUTION_TO_DPPX, unit);
-    return (val === 0 && unit === '') || Object.hasOwn(ABS_LENGTH_TO_PX, unit) || CSS_UNIT_EXACT_RE.test(unit);
-  }
-  const fnMatch = s.match(/^([a-z_-][a-z0-9_-]*)\(/);
-  if (!fnMatch) return false;
-  const fn = fnMatch[1];
-  if (KNOWN_NON_DIM_CSS_FNS.has(fn)) return false;
-  const closeIdx = readBalancedParenSpan(s, fn.length);
-  if (closeIdx !== s.length - 1) return false;
-  const body = s.slice(fn.length + 1, closeIdx);
-  if (!CSS_TYPED_MATH_FNS.has(fn)) {
-    const trimmedBody = body.replace(/[ \t\n\f\r\x00]/g, '');
-    if (ZERO_ARG_NUMBER_FNS.has(fn)) {
-      return trimmedBody === '' && expectedKind === 'number';
-    }
-    if (!trimmedBody) return false;
-    if (PROGRESS_NUMBER_FNS.has(fn)) return expectedKind === 'number';
-    if (fn === 'anchor-size') return expectedKind === 'length';
-    if (fn === 'env') return /^[a-z_-][a-z0-9_-]*/.test(trimmedBody);
-    return false;
-  }
-  const res = evalCssMathCall(fn, body, 0);
-  if (!res) return false;
-  if (res.kind === 'runtime-bounded' || res.kind === 'env-any') return true;
-  if (expectedKind === 'length') return res.kind === 'length' || res.kind === 'length-mixed';
-  if (expectedKind === 'resolution') return res.kind === 'resolution' || res.kind === 'resolution-mixed';
-  return res.kind === 'number' || res.kind === 'number-mixed';
-}
-
-const GENERAL_ENCLOSED_FN_RE = /^(?:--|(?:-[a-z_]|[a-z_]))[a-z0-9_-]*\(/i;
-
-function readMediaInParensSpan(str, pos) {
-  if (str[pos] === '(') {
-    const closeIdx = readBalancedParenSpan(str, pos);
-    if (closeIdx < 0) return null;
-    return { isFn: false, inner: str.slice(pos + 1, closeIdx), end: closeIdx + 1 };
-  }
-  const fnMatch = str.slice(pos).match(GENERAL_ENCLOSED_FN_RE);
-  if (fnMatch) {
-    const openIdx = pos + fnMatch[0].length - 1;
-    const closeIdx = readBalancedParenSpan(str, openIdx);
-    if (closeIdx < 0) return null;
-    return { isFn: true, inner: '', end: closeIdx + 1 };
-  }
-  return null;
-}
-
-function evalMediaConditionKleene(rawCond, allowOr, depth = 0) {
-  if (depth > 32) return KV_ANY;
-  const s = rawCond.replace(/^[ \t\n\f\r\x00]+|[ \t\n\f\r\x00]+$/g, '');
-  if (!s) return 'ERR';
-  const notMatch = s.match(/^not(?=[ \t\n\f\r\x00])/i);
-  if (notMatch) {
-    const rest = s.slice(3).replace(/^[ \t\n\f\r\x00]+/g, '');
-    const tok = readMediaInParensSpan(rest, 0);
-    if (!tok || tok.end !== rest.length) return 'ERR';
-    const sub = tok.isFn ? KV_ANY : evalMediaInParensKleene(tok.inner, depth + 1);
-    return sub === 'ERR' ? 'ERR' : kleeneNot(sub);
-  }
-  let pos = 0;
-  let opKind = '';
-  let acc = null;
-  while (pos < s.length) {
-    const tok = readMediaInParensSpan(s, pos);
-    if (!tok) return 'ERR';
-    const term = tok.isFn ? KV_ANY : evalMediaInParensKleene(tok.inner, depth + 1);
-    if (term === 'ERR') return 'ERR';
-    acc = acc === null ? term : (opKind === 'and' ? kleeneAnd(acc, term) : kleeneOr(acc, term));
-    pos = tok.end;
-    while (pos < s.length && /[ \t\n\f\r\x00]/.test(s[pos])) pos += 1;
-    if (pos >= s.length) break;
-    MEDIA_COND_OP_Y_RE.lastIndex = pos;
-    const opMatch = MEDIA_COND_OP_Y_RE.exec(s);
-    if (!opMatch) return 'ERR';
-    const nextOp = opMatch[1].toLowerCase();
-    if (nextOp === 'or' && !allowOr) return 'ERR';
-    if (opKind && opKind !== nextOp) return 'ERR';
-    opKind = nextOp;
-    pos += nextOp.length;
-    while (pos < s.length && /[ \t\n\f\r\x00]/.test(s[pos])) pos += 1;
-  }
-  if ((acc & KV_T) && (acc & KV_F) && !(acc & KV_U) && !rawCond.includes('\\')) {
-    const dnf = expandMediaConditionDnf(s, 0);
-    if (dnf) {
-      const clauses = dnf.map(items => conjunctItemsToClause('all', items)).filter(c => !isStructuredClauseUnsatisfiable(c));
-      if (clauses.length === 0) return KV_F;
-      if (clauses.some(c => mediaClauseDominates(c, UNCONDITIONAL_MEDIA_CLAUSE))
-        || mediaClausesCoverClause(clauses, UNCONDITIONAL_MEDIA_CLAUSE)) {
-        return KV_T;
-      }
-    }
-  }
-  return acc ?? 'ERR';
-}
-
-function evalMediaInParensKleene(rawInner, depth) {
-  const trimmed = rawInner.replace(/^[ \t\n\f\r\x00]+|[ \t\n\f\r\x00]+$/g, '');
-  if (!trimmed) return 'ERR';
-  if (trimmed.startsWith('(') || /^not(?=[ \t\n\f\r\x00])/i.test(trimmed)) {
-    const cond = evalMediaConditionKleene(trimmed, true, depth);
-    return cond === 'ERR' ? KV_U : cond;
-  }
-  if (GENERAL_ENCLOSED_FN_RE.test(trimmed)) {
-    const cond = evalMediaConditionKleene(trimmed, true, depth);
-    if (cond !== 'ERR') return cond;
-  }
-  return evalMediaFeatureAtom(rawInner);
-}
-
-function kleeneMaskToQueryTruth(mask) {
-  const effective = (mask & (KV_T | KV_F)) | ((mask & KV_U) ? KV_F : 0);
-  if (effective === KV_T) return 'always';
-  if (effective === KV_F) return 'never';
-  return 'maybe';
-}
-
-function evaluateMediaQueryClauseTruth(rawQuery) {
-  let sawUnquotedBackslash = false;
-  for (let i = 0, d = 0, q = ''; i < rawQuery.length; i += 1) {
-    const ch = rawQuery[i];
-    if (q) {
-      if (ch === '\\') i += 1;
-      else if (ch === q) q = '';
-    } else if (ch === '"' || ch === "'") {
-      q = ch;
-    } else if (ch === '\\') {
-      sawUnquotedBackslash = true;
-      if (i + 1 < rawQuery.length && !/[\n\r\f]/.test(rawQuery[i + 1])) i += 1;
-    } else if (ch === ';' || ch === '{' || ch === '}') {
-      return 'never';
-    } else if (ch === '(') {
-      d += 1;
-    } else if (ch === ')') {
-      d -= 1;
-      if (d < 0) return 'never';
-    }
-    if (i === rawQuery.length - 1 && (q || d !== 0)) return 'never';
-  }
-  if (sawUnquotedBackslash) return 'maybe';
-  const s = rawQuery.replace(/^[ \t\n\f\r\x00]+|[ \t\n\f\r\x00]+$/g, '');
-  if (!s) return 'never';
-  if (s.startsWith('(') || /^not[ \t\n\f\r\x00]+(?:\(|(?:--|(?:-[a-z_]|[a-z_]))[a-z0-9_-]*\()/i.test(s) || GENERAL_ENCLOSED_FN_RE.test(s)) {
-    const kv = evalMediaConditionKleene(s, true, 0);
-    return kv === 'ERR' ? 'never' : kleeneMaskToQueryTruth(kv);
-  }
-  const headMatch = s.match(/^(?:(not|only)[ \t\n\f\r\x00]+)?([a-z_-][a-z0-9_-]*)/i);
-  if (!headMatch) return 'never';
-  const modifier = (headMatch[1] || '').toLowerCase();
-  const mediaType = headMatch[2].toLowerCase();
-  if (!CSS_IDENT_SIMPLE_RE.test(mediaType) || FORBIDDEN_MEDIA_TYPE_IDENTS.has(mediaType)) return 'never';
-  const typeKv = mediaType === 'all' ? KV_T : (mediaType === 'screen' || mediaType === 'print') ? KV_M : KV_F;
-  const rest = s.slice(headMatch[0].length).replace(/^[ \t\n\f\r\x00]+/g, '');
-  if (!rest) {
-    const finalKv = modifier === 'not' ? kleeneNot(typeKv) : typeKv;
-    return kleeneMaskToQueryTruth(finalKv);
-  }
-  const andMatch = rest.match(/^and(?=[ \t\n\f\r\x00])/i);
-  if (!andMatch) return 'never';
-  const condStr = rest.slice(3).replace(/^[ \t\n\f\r\x00]+/g, '');
-  if (!condStr.startsWith('(') && !/^not(?=[ \t\n\f\r\x00])/i.test(condStr) && !GENERAL_ENCLOSED_FN_RE.test(condStr)) return 'never';
-  const condKv = evalMediaConditionKleene(condStr, false, 0);
-  if (condKv === 'ERR') return 'never';
-  const combined = kleeneAnd(typeKv, condKv);
-  const finalKv = modifier === 'not' ? kleeneNot(combined) : combined;
-  return kleeneMaskToQueryTruth(finalKv);
-}
-
-function closeCssMediaAtEof(input) {
-  let quote = '';
-  let escaped = false;
-  let parenDepth = 0;
-  for (let i = 0; i < input.length; i += 1) {
-    const ch = input[i];
-    if (quote) {
-      if (escaped) {
-        escaped = false;
-      } else if (ch === '\\') {
-        escaped = true;
-      } else if (ch === quote) {
-        quote = '';
-      } else if (ch === '\n' || ch === '\r' || ch === '\f') {
-        return input;
-      }
-      continue;
-    }
-    if (ch === '\\') {
-      if (i + 1 < input.length && !/[\n\r\f]/.test(input[i + 1])) i += 1;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-    } else if (ch === '(') {
-      parenDepth += 1;
-    } else if (ch === ')' && parenDepth > 0) {
-      parenDepth -= 1;
-    }
-  }
-  if (!quote && parenDepth === 0) return input;
-  let out = input;
-  if (quote) {
-    if (escaped) out = out.slice(0, -1);
-    out += quote;
-  }
-  if (parenDepth > 0) out += ')'.repeat(parenDepth);
-  return out;
-}
-
-function describePictureSourceCondition(attrs) {
-  let alwaysType = true;
-  let typeKey = UNCONDITIONAL_SOURCE_KEY;
-  if (Object.hasOwn(attrs, 'type')) {
-    const rawType = String(attrs.type ?? '');
-    if (!/^[ ]*$/.test(rawType)) {
-      const asciiTrimmed = trimCssWs(rawType);
-      if (asciiTrimmed.length === 0 || asciiTrimmed.startsWith(';')) {
-        alwaysType = false;
-        typeKey = asciiTrimmed.length === 0 ? 'mime:__ws__' : 'mime:__empty_essence__';
-      } else {
-        const parsedMime = parseImageMimeType(asciiTrimmed);
-        if (!parsedMime
-          || !parsedMime.essence.startsWith('image/')
-          || KNOWN_UNSUPPORTED_IMAGE_MIMES.has(parsedMime.essence)) {
-          return { reachability: 'never', typeKey: '', mediaClauses: [] };
-        }
-        const decoderParams = [];
-        for (const [name, val] of parsedMime.parameters.entries()) {
-          if (DECODER_MIME_PARAMS.has(name)) decoderParams.push(`${name}=${val}`);
-        }
-        if (!UNIVERSAL_IMAGE_MIMES.has(parsedMime.essence) || decoderParams.length > 0) {
-          alwaysType = false;
-          decoderParams.sort();
-          typeKey = `mime:${parsedMime.essence}${decoderParams.length ? `;${decoderParams.join(';')}` : ''}`;
-        }
-      }
-    }
-  }
-  let alwaysMedia = true;
-  let mediaClauses = [UNCONDITIONAL_MEDIA_CLAUSE];
-  if (Object.hasOwn(attrs, 'media')) {
-    const rawCommentMarked = stripCssComments(attrs.media, '\x00');
-    const trimmed = trimCssWs(rawCommentMarked.replaceAll('\x00', ' '));
-    if (trimmed.length > 0) {
-      const commentMarked = closeCssMediaAtEof(rawCommentMarked);
-      const queries = splitMediaQueryList(commentMarked);
-      alwaysMedia = false;
-      const clauses = [];
-      for (const rawQ of queries) {
-        const q = rawQ.replaceAll('\x00', ' ');
-        if (!rawQ.includes('\\')) {
-          if (isNeverMatchingMediaQuery(q)) continue;
-          if (isAlwaysMatchingMediaQuery(q)) {
-            alwaysMedia = true;
-            break;
-          }
-        }
-        const truth = evaluateMediaQueryClauseTruth(rawQ);
-        if (truth === 'never') continue;
-        if (truth === 'always') {
-          alwaysMedia = true;
-          break;
-        }
-        if (rawQ.includes('\\')) {
-          clauses.push({ key: trimCssWs(rawQ), structured: false });
-          continue;
-        }
-        for (const parsedClause of parseMediaQueryClauses(rawQ)) {
-          if (isStructuredClauseUnsatisfiable(parsedClause)) continue;
-          clauses.push(parsedClause);
-        }
-      }
-      if (!alwaysMedia) {
-        if (clauses.length === 0) return { reachability: 'never', typeKey: '', mediaClauses: [] };
-        const structuredClauses = clauses.filter(c => c.structured);
-        if (structuredClauses.some(c => mediaClauseDominates(c, UNCONDITIONAL_MEDIA_CLAUSE))
-          || (structuredClauses.length > 0 && mediaClausesCoverClause(structuredClauses, UNCONDITIONAL_MEDIA_CLAUSE))) {
-          alwaysMedia = true;
-        } else {
-          mediaClauses = clauses;
-        }
-      }
-    }
-  }
-  return {
-    reachability: alwaysType && alwaysMedia ? 'always' : 'maybe',
-    typeKey,
-    mediaClauses: alwaysMedia ? [UNCONDITIONAL_MEDIA_CLAUSE] : mediaClauses,
-  };
-}
-
-function parseSrcsetDescriptorInfo(descriptors) {
-  let width = null;
-  let density = null;
-  let hasH = false;
-  for (const token of descriptors) {
-    if (/^[0-9]+w$/.test(token)) {
-      const w = Number(token.slice(0, -1));
-      if (width !== null || density !== null || !(w >= 1 && w <= 2147483647)) return null;
-      width = w;
-    } else if (/^-?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?x$/.test(token)) {
-      const x = Number(token.slice(0, -1));
-      if (width !== null || density !== null || hasH || !(x >= 0 && Number.isFinite(Math.fround(x)))) return null;
-      density = x;
-    } else if (/^[0-9]+h$/.test(token)) {
-      const h = Number(token.slice(0, -1));
-      if (hasH || density !== null || !(h >= 1 && h <= 2147483647)) return null;
-      hasH = true;
-    } else {
-      return null;
-    }
-  }
-  if (hasH && width === null) return null;
-  return { width, density: width === null && density === null ? 1 : density };
-}
-
-function parseSrcsetCandidates(input) {
-  const value = String(input ?? '');
-  const candidates = [];
-  let pos = 0;
-  const len = value.length;
-  while (pos < len) {
-    while (pos < len && (ASCII_WS_RE.test(value[pos]) || value[pos] === ',')) pos += 1;
-    if (pos >= len) break;
-    const urlStart = pos;
-    while (pos < len && !ASCII_WS_RE.test(value[pos])) pos += 1;
-    let url = value.slice(urlStart, pos);
-    const descriptors = [];
-    if (url.endsWith(',')) {
-      while (url.endsWith(',')) url = url.slice(0, -1);
-    } else {
-      while (pos < len && ASCII_WS_RE.test(value[pos])) pos += 1;
-      let state = 'descriptor';
-      let current = '';
-      while (pos < len) {
-        const ch = value[pos];
-        if (state === 'descriptor') {
-          if (ASCII_WS_RE.test(ch)) {
-            if (current) {
-              descriptors.push(current);
-              current = '';
-            }
-            state = 'after';
-            pos += 1;
-          } else if (ch === ',') {
-            if (current) {
-              descriptors.push(current);
-              current = '';
-            }
-            pos += 1;
-            break;
-          } else if (ch === '(') {
-            current += ch;
-            state = 'parens';
-            pos += 1;
-          } else {
-            current += ch;
-            pos += 1;
-          }
-        } else if (state === 'parens') {
-          current += ch;
-          if (ch === ')') state = 'descriptor';
-          pos += 1;
-        } else if (ASCII_WS_RE.test(ch)) {
-          pos += 1;
-        } else {
-          state = 'descriptor';
-        }
-      }
-      if (current) descriptors.push(current);
-    }
-    candidates.push({
-      url,
-      info: url.length > 0 ? parseSrcsetDescriptorInfo(descriptors) : null,
-    });
-  }
-  return candidates;
-}
-
-function parseSrcsetUrls(input) {
-  return parseSrcsetCandidates(input).map(item => item.url);
-}
-
-function buildEffectiveSourceUrls(srcsetValue, defaultSrc = null) {
-  if (srcsetValue === undefined) return defaultSrc ? [defaultSrc] : [];
-  const seenWidths = new Set();
-  const seenDensities = new Set();
-  const urls = [];
-  for (const { url, info } of parseSrcsetCandidates(srcsetValue)) {
-    if (!info) continue;
-    if (info.width !== null) {
-      if (seenWidths.has(info.width)) continue;
-      seenWidths.add(info.width);
-    } else {
-      if (seenDensities.has(info.density)) continue;
-      seenDensities.add(info.density);
-    }
-    urls.push(url);
-  }
-  if (defaultSrc && seenWidths.size === 0 && !seenDensities.has(1)) {
-    urls.push(defaultSrc);
   }
-  return urls;
 }
 
 function hasExplainerMarker(html) {
@@ -2788,6 +969,9 @@ function parseDomView(html, { scriptingEnabled = true, captureSvgMarkup = false,
       col: startTag?.startCol || 1,
       index: startTag?.startOffset ?? -1,
     };
+    if (!captureSvgMarkup && tag === 'style' && (ns === 'html' || ns === 'svg')) {
+      element.styleText = domTextContent(rawNode);
+    }
     const emitElement = Boolean(loc || rawNode.attrs.length > 0);
     let scriptRecord = null;
     if (tag === 'script' && (ns === 'html' || ns === 'svg')) {
@@ -2988,39 +1172,275 @@ export function scanDomDiagramMarkup(html, { maxSvgBytes = MAX_SERIALIZED_SVG_BY
   };
 }
 
-function isUnsupportedStyleElementType(rawType) {
-  if (rawType === undefined || rawType === null) return false;
-  const t = trimCssWs(toAsciiLower(String(rawType)));
-  return t !== '' && t !== 'text/css';
+function decodeDataTextCssHref(href) {
+  const data = /^data:([^,#]*),([^#]*)/i.exec(href);
+  if (!data || toAsciiLower(trimCssWs(data[1].split(';', 1)[0])) !== 'text/css') return null;
+  const [, mediaType, payload] = data;
+  // Percent escapes represent bytes, including in a base64 payload.
+  const binary = Buffer.from(payload).toString('latin1').replace(/%([\da-f]{2})/gi,
+    (_, hex) => String.fromCharCode(Number.parseInt(hex, 16)));
+  const bytes = Buffer.from(binary, /; *base64 *$/i.test(mediaType) ? 'base64' : 'latin1');
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes);
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes);
+  if (bytes.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf]))) return new TextDecoder().decode(bytes);
+  const charset = /;\s*charset\s*=\s*(?:"([^"]+)"|([^;\s]+))/i.exec(mediaType);
+  try {
+    return new TextDecoder(charset?.[1] ?? charset?.[2]).decode(bytes);
+  } catch {
+    return null;
+  }
 }
 
-function isUnsupportedLinkStyleMime(rawType) {
-  if (rawType === undefined || rawType === null) return false;
-  const raw = trimCssWs(String(rawType));
-  if (raw === '') return false;
-  const parsed = parseImageMimeType(raw);
-  return !parsed || parsed.essence !== 'text/css';
+const CSS_NAME_TOKEN = /(?:[\w\u0080-\uffff-]|\\(?:[a-f\d]{1,6}[ \t\n]?|[^\na-f\d]))+/iy;
+const CSS_ESCAPE_TOKEN = /\\(?:([a-f\d]{1,6})[ \t\n]?|([^\n])|\n|$)/iy;
+const CSS_URL_CHUNK = /[^ \t\n"'()\\\x00-\x1f\x7f]+/y;
+const CSS_DOUBLE_QUOTED_CHUNK = /[^"\\\n]+/y;
+const CSS_SINGLE_QUOTED_CHUNK = /[^'\\\n]+/y;
+const CSS_WHITESPACE = /[ \t\n]+/y;
+const CSS_BLOCK_END = { '(': ')', '[': ']', '{': '}' };
+
+function cssTokenAt(pattern, css, start) {
+  pattern.lastIndex = start;
+  return pattern.exec(css);
 }
 
-function decodeDataTextCssHref(rawHref) {
-  const cleaned = String(rawHref ?? '').replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '').replace(/[\t\n\r]/g, '');
-  if (!/^data:/i.test(cleaned)) return { kind: 'unknown', cssText: '' };
-  const comma = cleaned.indexOf(',');
-  if (comma < 5) return { kind: 'inactive', cssText: '' };
-  const meta = cleaned.slice(5, comma);
-  const payload = cleaned.slice(comma + 1);
-  const semi = meta.indexOf(';');
-  const rawEssence = trimCssWs(semi === -1 ? meta : meta.slice(0, semi)).toLowerCase();
-  if (rawEssence !== '' && rawEssence !== 'text/css') {
-    return { kind: 'inactive', cssText: '' };
+function decodeCssEscapes(value) {
+  return value.replace(/\\(?:([a-f\d]{1,6})[ \t\n]?|([^\n])|\n|$)/gi, (_, hex, literal) => {
+    if (!hex) return literal ?? '';
+    const codePoint = Number.parseInt(hex, 16);
+    return codePoint === 0 || codePoint > 0x10ffff || (codePoint >= 0xd800 && codePoint <= 0xdfff)
+      ? '\ufffd'
+      : String.fromCodePoint(codePoint);
+  });
+}
+
+function skipCssWhitespace(css, start) {
+  return start + (cssTokenAt(CSS_WHITESPACE, css, start)?.[0].length ?? 0);
+}
+
+function skipCssTrivia(css, start) {
+  let pos = skipCssWhitespace(css, start);
+  while (css.startsWith('/*', pos)) {
+    const end = css.indexOf('*/', pos + 2);
+    if (end === -1) return css.length;
+    pos = skipCssWhitespace(css, end + 2);
   }
-  if (rawEssence === '') {
-    return { kind: 'unknown', cssText: '' };
+  return pos;
+}
+
+function readCssReference(css, start, quote = '') {
+  const chunk = quote === '"' ? CSS_DOUBLE_QUOTED_CHUNK : quote ? CSS_SINGLE_QUOTED_CHUNK : CSS_URL_CHUNK;
+  let pos = start;
+  while (pos < css.length) {
+    const match = cssTokenAt(chunk, css, pos);
+    if (match) {
+      pos += match[0].length;
+      continue;
+    }
+    if (!quote && css[pos] === '\\' && css[pos + 1] === '\n') break;
+    const escape = cssTokenAt(CSS_ESCAPE_TOKEN, css, pos);
+    if (!escape) break;
+    pos += escape[0].length;
   }
-  const isBase64 = /;\s*base64\s*(?:;|$)/i.test(meta);
-  const decodedPayload = decodeURIComponentSafe(payload);
-  const cssText = isBase64 ? Buffer.from(decodedPayload, 'base64').toString('utf8') : decodedPayload;
-  return { kind: 'css', cssText };
+  return { value: css.slice(start, pos), end: pos };
+}
+
+function skipBadCssUrl(css, start) {
+  let pos = start;
+  while (pos < css.length) {
+    if (css[pos] === ')') return pos + 1;
+    const escape = css[pos] === '\\' && cssTokenAt(CSS_ESCAPE_TOKEN, css, pos);
+    pos += escape ? escape[0].length : 1;
+  }
+  return pos;
+}
+
+// Only a top-level opening brace ends an at-rule prelude. Strings, unquoted
+// URL tokens and balanced component values can all contain literal braces.
+function readCssSupportsBlock(css, start) {
+  const closers = [];
+  let pos = skipCssTrivia(css, start);
+  const first = pos;
+  while (pos < css.length) {
+    const ch = css[pos];
+    const sigil = ch === '@' || ch === '#' ? ch : '';
+    const name = cssTokenAt(CSS_NAME_TOKEN, css, pos + sigil.length)?.[0];
+    if (name) {
+      pos += sigil.length + name.length;
+      if (!sigil && css[pos] === '(' && toAsciiLower(decodeCssEscapes(name)) === 'url') {
+        const argument = skipCssWhitespace(css, pos + 1);
+        // Quoted url() is an ordinary function in the CSS tokenizer.
+        if (css[argument] !== '"' && css[argument] !== "'") {
+          const { end } = readCssReference(css, argument);
+          pos = skipCssWhitespace(css, end);
+          if (css[pos] !== ')') return -1;
+          pos += 1;
+        }
+      }
+    } else if (ch === '"' || ch === "'") {
+      const { end } = readCssReference(css, pos + 1, ch);
+      if (css[end] !== ch) return -1;
+      pos = end + 1;
+    } else {
+      if (ch === '{' && !closers.length) return pos === first ? -1 : pos + 1;
+      if (ch === ';' && !closers.length) return -1;
+      if (CSS_BLOCK_END[ch]) {
+        closers.push(CSS_BLOCK_END[ch]);
+      } else if ((ch === ')' || ch === ']' || ch === '}') && closers.pop() !== ch) {
+        return -1;
+      }
+      pos += 1;
+    }
+    pos = skipCssTrivia(css, pos);
+  }
+  return -1;
+}
+
+function* cssResourceReferences(text, { inline = false } = {}) {
+  const css = text.replace(/\r\n?|\f/g, '\n').replaceAll('\0', '\ufffd');
+  const components = [];
+  let atRuleStart = !inline;
+  let declarationBlockValue = false;
+  let ruleDepth = 0;
+  let pos = 0;
+  let importPending = false;
+  let namespacePending = false;
+  while ((pos = skipCssTrivia(css, pos)) < css.length) {
+    if (atRuleStart && ruleDepth === 0 && (css.startsWith('<!--', pos) || css.startsWith('-->', pos))) {
+      pos += css[pos] === '<' ? 4 : 3;
+      continue;
+    }
+    const ch = css[pos];
+    const wasRuleStart = atRuleStart;
+    atRuleStart = false;
+    if (ch === '"' || ch === "'") {
+      const { value, end } = readCssReference(css, pos + 1, ch);
+      if (!namespacePending && (importPending || components.at(-1) === 'image-set') && (css[end] === ch || end === css.length)) {
+        yield { url: decodeCssEscapes(value), isImport: importPending };
+      }
+      importPending = false;
+      namespacePending = false;
+      pos = end + (css[end] === ch ? 1 : 0);
+      continue;
+    }
+    if (ch === '(' || ch === '[' || (ch === '{' && (components.length || declarationBlockValue))) {
+      components.push(CSS_BLOCK_END[ch]);
+      importPending = false;
+      namespacePending = false;
+      pos += 1;
+      continue;
+    }
+    if (ch === ')' || ch === ']' || (ch === '}' && components.length)) {
+      const top = components.at(-1);
+      if (ch === top || (ch === ')' && top === 'image-set')) components.pop();
+      importPending = false;
+      namespacePending = false;
+      pos += 1;
+      continue;
+    }
+    const sigil = ch === '@' || ch === '#' ? ch : '';
+    const name = cssTokenAt(CSS_NAME_TOKEN, css, pos + sigil.length)?.[0];
+    if (!name) {
+      importPending = false;
+      if (ch === ';' || ch === '{' || ch === '}') {
+        namespacePending = false;
+        if (!components.length) {
+          atRuleStart = !inline;
+          declarationBlockValue = false;
+          if (ch === '{') ruleDepth += 1;
+          if (ch === '}') ruleDepth = Math.max(0, ruleDepth - 1);
+        }
+      }
+      pos += 1;
+      continue;
+    }
+    pos += sigil.length + name.length;
+    const isImport = importPending;
+    const isNamespace = namespacePending;
+    const normalized = toAsciiLower(decodeCssEscapes(name));
+    if (wasRuleStart && sigil === '@' && normalized === 'supports') {
+      const end = readCssSupportsBlock(css, pos);
+      if (end === -1) {
+        yield { malformedSupports: true };
+        return;
+      }
+      pos = end;
+      atRuleStart = true;
+      ruleDepth += 1;
+      importPending = false;
+      namespacePending = false;
+      continue;
+    }
+    // A brace in a declaration value opens a component, not a list of rules.
+    if (wasRuleStart && !sigil) {
+      const colon = skipCssTrivia(css, pos);
+      declarationBlockValue = css[colon] === ':' &&
+        (normalized.startsWith('--') || css[skipCssTrivia(css, colon + 1)] === '{');
+    }
+    importPending = sigil === '@' && normalized === 'import';
+    namespacePending = (sigil === '@' && normalized === 'namespace') || (isNamespace && !sigil && css[pos] !== '(');
+    if (!sigil && normalized !== 'url' && css[pos] === '(') {
+      components.push(normalized === 'image-set' || normalized === '-webkit-image-set' ? 'image-set' : ')');
+      namespacePending = false;
+      pos += 1;
+      continue;
+    }
+    if (sigil || normalized !== 'url' || css[pos] !== '(') continue;
+    importPending = false;
+    namespacePending = false;
+    const start = skipCssWhitespace(css, pos + 1);
+    if (css[start] === '"' || css[start] === "'") {
+      const { value, end } = readCssReference(css, start + 1, css[start]);
+      pos = skipCssTrivia(css, end + (css[end] === css[start] ? 1 : 0));
+      if (css[pos] === ')') pos += 1;
+      else components.push(')');
+      if (!isNamespace && (css[end] === css[start] || end === css.length)) yield { url: decodeCssEscapes(value), isImport };
+      continue;
+    }
+    const { value, end } = readCssReference(css, start);
+    const url = decodeCssEscapes(value);
+    pos = skipCssWhitespace(css, end);
+    if (css[pos] !== ')' && pos !== css.length) {
+      pos = skipBadCssUrl(css, pos);
+      if (isNamespace || !/^(?:javascript|vbscript):/i.test(url)) continue;
+    } else if (css[pos] === ')') {
+      pos++;
+    }
+    if (!isNamespace) yield { url, isImport };
+  }
+}
+
+function hasExternalCssResource(element, docCtx) {
+  const { tag, ns, attrs, styleText } = element;
+  const styles = [];
+  if (styleText) styles.push(cssResourceReferences(styleText));
+  if (attrs.style) styles.push(cssResourceReferences(attrs.style, { inline: true }));
+  if (ns === 'html' && tag === 'link' && hasRelToken(attrs.rel, 'stylesheet') && attrs.href !== undefined) {
+    const href = cleanResourceUrl(attrs.href);
+    const css = decodeDataTextCssHref(href);
+    if (css === null) return true;
+    styles.push(cssResourceReferences(css));
+  }
+  while (styles.length > 0) {
+    for (const { url, isImport, malformedSupports } of styles.pop()) {
+      if (malformedSupports) return true;
+      const cleaned = cleanResourceUrl(url);
+      if (!cleaned) continue;
+      if (/^data:/i.test(cleaned)) {
+        if (isImport) {
+          const css = decodeDataTextCssHref(cleaned);
+          if (css === null) return true;
+          styles.push(cssResourceReferences(css));
+        }
+        continue;
+      }
+      // Fragment-only CSS references are local, even with a document base URL.
+      if (!isImport && cleaned.startsWith('#')) continue;
+      if (extractSameDocSvgFragment(cleaned, docCtx) !== null) continue;
+      return true;
+    }
+  }
+  return false;
 }
 
 function hasRelToken(rawRel, expectedLower) {
@@ -3035,52 +1455,6 @@ function isExternalScriptAttrs(ns, attrs) {
   if (ns === 'html') return Object.hasOwn(attrs, 'src');
   if (ns === 'svg') return Object.hasOwn(attrs, 'href') || Object.hasOwn(attrs, 'xlink:href');
   return false;
-}
-
-function resolveStyleSheetSetState(view) {
-  let preferredTitle = null;
-  let pendingDataLinkTitle = null;
-  let uncertain = false;
-  for (const e of view.elements) {
-    if (e.ns === 'html' && e.tag === 'meta' && toAsciiLower(e.attrs['http-equiv'] || '') === 'default-style') {
-      if (e.attrs.content) {
-        preferredTitle = e.attrs.content;
-        pendingDataLinkTitle = null;
-        uncertain = false;
-      }
-      continue;
-    }
-    if (preferredTitle !== null || uncertain || !e.attrs.title) continue;
-    if (e.tag === 'style' && (e.ns === 'html' || e.ns === 'svg') && !isUnsupportedStyleElementType(e.attrs.type)) {
-      if (pendingDataLinkTitle !== null && pendingDataLinkTitle !== e.attrs.title) {
-        uncertain = true;
-      } else {
-        preferredTitle = e.attrs.title;
-        pendingDataLinkTitle = null;
-      }
-      continue;
-    }
-    if (e.ns === 'html' && e.tag === 'link' && hasRelToken(e.attrs.rel, 'stylesheet') && !hasRelToken(e.attrs.rel, 'alternate')
-      && !isUnsupportedLinkStyleMime(e.attrs.type) && !Object.hasOwn(e.attrs, 'disabled')
-      && e.attrs.href && trimCssWs(String(e.attrs.href)).length > 0) {
-      const decoded = decodeDataTextCssHref(e.attrs.href);
-      if (decoded.kind === 'css') {
-        if (pendingDataLinkTitle === null) pendingDataLinkTitle = e.attrs.title;
-        else if (pendingDataLinkTitle !== e.attrs.title) uncertain = true;
-      } else if (decoded.kind === 'unknown' || view.quirksMode) {
-        uncertain = true;
-      }
-    }
-  }
-  if (preferredTitle === null && !uncertain && pendingDataLinkTitle !== null) {
-    preferredTitle = pendingDataLinkTitle;
-  }
-  return { preferredTitle, uncertain };
-}
-
-function isKnownPackagedHelperScript(script) {
-  const normHash = hash((script.text || '').replace(/\r\n?/g, '\n'));
-  return normHash === EXPLAINER_PACKAGED_READER_SHA256 || normHash === UPDATE_NOTICE_SCRIPT_SHA256;
 }
 
 const isNonExportedScriptNode = ({ element: { ns, tag } }) => tag === 'script' || (ns === 'html' && tag === 'noscript');
@@ -3122,163 +1496,6 @@ function isExecutableInlineJsScript(script) {
   return JS_MIME_ESSENCES.has(trimCssWs(lowerRaw));
 }
 
-const READER_ASSIGN_RE = /\bArchifyExplainer\s*(?:=(?!=)|\.\s*pageImage\s*=(?!=)|\[\s*['"`]pageImage['"`]\s*\]\s*=(?!=))|\[\s*['"`]ArchifyExplainer['"`]\s*\]\s*=(?!=)|(?:Object\.(?:assign|definePropert(?:y|ies))|Reflect\.(?:set|defineProperty))\s*\([\s\S]{0,160}?ArchifyExplainer/;
-const JS_REGEX_PRECEDING_KW_RE = /^(?:return|throw|case|delete|void|typeof|yield|await|in|instanceof|new|else|do)$/;
-
-function unescapeSimpleJsString(raw) {
-  if (!raw.includes('\\')) return raw;
-  return raw.replace(/\\(?:x([0-9a-fA-F]{2})|u\{([0-9a-fA-F]{1,6})\}|u([0-9a-fA-F]{4})|([\s\S]))/g, (_, hex, cpHex, uHex, ch) => {
-    if (hex) return String.fromCharCode(parseInt(hex, 16));
-    if (cpHex) {
-      const cp = parseInt(cpHex, 16);
-      return cp <= 0x10ffff ? String.fromCodePoint(cp) : '\ufffd';
-    }
-    if (uHex) return String.fromCharCode(parseInt(uHex, 16));
-    if (ch === '\n' || ch === '\r') return '';
-    return ch;
-  });
-}
-
-function scanJsForReaderCheck(src) {
-  let out = '';
-  let i = 0;
-  const n = src.length;
-  let canStartRegex = true;
-  const tplBraceStack = [];
-  let braceDepth = 0;
-  while (i < n) {
-    const start = i;
-    const ch = src[i];
-    if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\f' || ch === '\v') {
-      out += ch === '\r' ? '\n' : ch;
-      i += 1;
-      continue;
-    }
-    if (ch === '/' && src[i + 1] === '/') {
-      i += 2;
-      while (i < n && src[i] !== '\n' && src[i] !== '\r' && src[i] !== '\u2028' && src[i] !== '\u2029') i += 1;
-      out += ' ';
-      continue;
-    }
-    if (ch === '/' && src[i + 1] === '*') {
-      const end = src.indexOf('*/', i + 2);
-      i = end === -1 ? n : end + 2;
-      out += ' ';
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      const quote = ch;
-      i += 1;
-      let lit = '';
-      while (i < n) {
-        const c = src[i];
-        i += 1;
-        if (c === quote) break;
-        if (c === '\\' && i < n) {
-          lit += c + src[i];
-          i += 1;
-        } else {
-          lit += c;
-        }
-      }
-      const unesc = lit.length <= 64 ? unescapeSimpleJsString(lit) : '';
-      out += (unesc === 'ArchifyExplainer' || unesc === 'pageImage') ? `"${unesc}"` : '""';
-      canStartRegex = false;
-      continue;
-    }
-    if (ch === '`' || (ch === '}' && tplBraceStack.length > 0 && braceDepth === tplBraceStack[tplBraceStack.length - 1])) {
-      const isStart = ch === '`';
-      if (!isStart) tplBraceStack.pop();
-      i += 1;
-      let lit = '';
-      let closedBacktick = false;
-      while (i < n) {
-        const c = src[i];
-        if (c === '`') { i += 1; closedBacktick = true; break; }
-        if (c === '$' && src[i + 1] === '{') {
-          i += 2;
-          tplBraceStack.push(braceDepth);
-          break;
-        }
-        if (c === '\\' && i + 1 < n) { lit += c + src[i + 1]; i += 2; }
-        else { lit += c; i += 1; }
-      }
-      if (isStart && closedBacktick) {
-        const unesc = lit.length <= 64 ? unescapeSimpleJsString(lit) : '';
-        out += (unesc === 'ArchifyExplainer' || unesc === 'pageImage') ? `"${unesc}"` : '""';
-        canStartRegex = false;
-      } else if (closedBacktick) {
-        out += ';""';
-        canStartRegex = false;
-      } else {
-        out += ';';
-        canStartRegex = true;
-      }
-      continue;
-    }
-    if (ch === '/' && canStartRegex) {
-      i += 1;
-      let inClass = false;
-      while (i < n) {
-        const c = src[i];
-        if (c === '\n' || c === '\r' || c === '\u2028' || c === '\u2029') break;
-        i += 1;
-        if (c === '\\' && i < n) {
-          if (src[i] !== '\n' && src[i] !== '\r' && src[i] !== '\u2028' && src[i] !== '\u2029') i += 1;
-          continue;
-        }
-        if (c === '[') inClass = true;
-        else if (c === ']') inClass = false;
-        else if (c === '/' && !inClass) break;
-      }
-      while (i < n && /[a-z]/i.test(src[i])) i += 1;
-      out += ' 0 ';
-      canStartRegex = false;
-      continue;
-    }
-    if (/[A-Za-z_$]/.test(ch)) {
-      i += 1;
-      while (i < n && /[A-Za-z0-9_$]/.test(src[i])) i += 1;
-      const word = src.slice(start, i);
-      const previous = out.slice(Math.max(0, out.length - 8)).trimEnd();
-      out += word;
-      canStartRegex = !previous.endsWith('.') && JS_REGEX_PRECEDING_KW_RE.test(word);
-      continue;
-    }
-    if (/[0-9]/.test(ch)) {
-      while (i < n && /[0-9A-Za-z_.]/.test(src[i])) i += 1;
-      out += '0';
-      canStartRegex = false;
-      continue;
-    }
-    if (ch === '{') braceDepth += 1;
-    else if (ch === '}' && braceDepth > 0) braceDepth -= 1;
-    out += ch;
-    if (ch === ')' || ch === ']') {
-      canStartRegex = false;
-    } else if ((ch === '+' && src[i + 1] === '+') || (ch === '-' && src[i + 1] === '-')) {
-      out += src[i + 1];
-      i += 2;
-      continue;
-    } else {
-      canStartRegex = true;
-    }
-    i += 1;
-  }
-  return out;
-}
-
-function findFirstLightDescendant(rootNode, pred) {
-  const stack = [];
-  for (let i = rootNode.children.length - 1; i >= 0; i -= 1) stack.push(rootNode.children[i]);
-  while (stack.length > 0) {
-    const cur = stack.pop();
-    if (pred(cur)) return cur;
-    for (let i = cur.children.length - 1; i >= 0; i -= 1) stack.push(cur.children[i]);
-  }
-  return null;
-}
-
 function parseCspDirectiveMap(rawPolicy) {
   const directives = new Map();
   for (const rawDir of String(rawPolicy ?? '').split(';')) {
@@ -3290,76 +1507,6 @@ function parseCspDirectiveMap(rawPolicy) {
     if (!directives.has(name)) directives.set(name, parts.slice(1));
   }
   return directives;
-}
-
-function cspSourceListAllowsUnnoncedInlineStyle(tokens) {
-  if (!tokens) return true;
-  let hasUnsafeInline = false;
-  for (const tok of tokens) {
-    const lower = toAsciiLower(tok);
-    if (lower === "'unsafe-inline'") hasUnsafeInline = true;
-    else if (/^'(?:nonce-|sha(?:256|384|512)-)/.test(lower)) return false;
-  }
-  return hasUnsafeInline;
-}
-
-function cspMetaAllowsPackagedReader(rawContent, readerScript, checkScriptExec) {
-  const scriptNormText = (readerScript.text || '').replace(/\r\n?/g, '\n');
-  const scriptNonce = readerScript.attrs.nonce || '';
-  const digestCache = new Map();
-  const getScriptB64 = alg => {
-    let val = digestCache.get(alg);
-    if (val === undefined) {
-      val = createHash(alg).update(scriptNormText, 'utf8').digest('base64').replace(/=+$/, '');
-      digestCache.set(alg, val);
-    }
-    return val;
-  };
-  for (const rawPolicy of String(rawContent ?? '').split(',')) {
-    const directives = parseCspDirectiveMap(rawPolicy);
-    if (directives.size === 0) continue;
-    const ttTokens = directives.get('require-trusted-types-for');
-    if (ttTokens?.some(tok => toAsciiLower(tok) === "'script'")) return false;
-    if (checkScriptExec) {
-      const scriptTokens = directives.get('script-src-elem') ?? directives.get('script-src') ?? directives.get('default-src') ?? null;
-      if (scriptTokens) {
-        let hasUnsafeInline = false;
-        let hasNeutralizer = false;
-        let matchedNonceOrHash = false;
-        for (const tok of scriptTokens) {
-          const lower = toAsciiLower(tok);
-          if (lower === "'unsafe-inline'") {
-            hasUnsafeInline = true;
-            continue;
-          }
-          if (lower === "'strict-dynamic'") {
-            hasNeutralizer = true;
-            continue;
-          }
-          const nonceMatch = tok.match(/^'nonce-([A-Za-z0-9+/_=-]+)'$/i);
-          if (nonceMatch) {
-            hasNeutralizer = true;
-            if (scriptNonce && nonceMatch[1] === scriptNonce) matchedNonceOrHash = true;
-            continue;
-          }
-          const hashMatch = tok.match(/^'(sha256|sha384|sha512)-([A-Za-z0-9+/_=-]+)'$/i);
-          if (hashMatch) {
-            hasNeutralizer = true;
-            const normTokHash = hashMatch[2].replaceAll('-', '+').replaceAll('_', '/').replace(/=+$/, '');
-            if (normTokHash === getScriptB64(toAsciiLower(hashMatch[1]))) matchedNonceOrHash = true;
-          }
-        }
-        if (!matchedNonceOrHash && (!hasUnsafeInline || hasNeutralizer)) return false;
-      }
-    }
-    const imgTokens = directives.get('img-src') ?? directives.get('default-src') ?? null;
-    if (imgTokens && !imgTokens.some(tok => toAsciiLower(tok) === 'data:')) return false;
-    const styleElemTokens = directives.get('style-src-elem') ?? directives.get('style-src') ?? directives.get('default-src') ?? null;
-    if (!cspSourceListAllowsUnnoncedInlineStyle(styleElemTokens)) return false;
-    const styleAttrTokens = directives.get('style-src-attr') ?? directives.get('style-src') ?? directives.get('default-src') ?? null;
-    if (!cspSourceListAllowsUnnoncedInlineStyle(styleAttrTokens)) return false;
-  }
-  return true;
 }
 
 const REQUIRED_READER_WORD_STRINGS = [
@@ -3434,160 +1581,6 @@ function parseScriptJsonCached(scriptObj) {
   return entry;
 }
 
-function canInitializePackagedReader(view, readerScript, liveScripts) {
-  if (!view || !liveScripts || !new Set(liveScripts).has(readerScript)) return false;
-  const isModule = toAsciiLower(readerScript.attrs.type || '') === 'module';
-  const rIdx = readerScript.index;
-  if (!isModule && (typeof rIdx !== 'number' || rIdx < 0)) return false;
-  const precedes = idx => isModule || (typeof idx === 'number' && idx >= 0 && idx < rIdx);
-  const prepEl = view.ids.get('archify-explainer-prepared');
-  const wordsEl = view.ids.get('explainer-reader-words');
-  const dialogEl = view.ids.get('diagram-dialog');
-  const toastEl = view.ids.get('toast');
-  if (!prepEl || prepEl.tag !== 'script' || !precedes(prepEl.index)) return false;
-  if (!wordsEl || wordsEl.tag !== 'script' || !precedes(wordsEl.index)) return false;
-  if (!dialogEl || dialogEl.ns !== 'html' || dialogEl.tag !== 'dialog' || !precedes(dialogEl.index)) return false;
-  if (!toastEl || toastEl.ns !== 'html' || !precedes(toastEl.index)) return false;
-  const prepScript = liveScripts.find(s => s.index === prepEl.index && s.attrs.id === 'archify-explainer-prepared');
-  const wordsScript = liveScripts.find(s => s.index === wordsEl.index && s.attrs.id === 'explainer-reader-words');
-  if (!prepScript || !wordsScript) return false;
-  const prepParsed = parseScriptJsonCached(prepScript);
-  const wordsParsed = parseScriptJsonCached(wordsScript);
-  if (!prepParsed.ok || !wordsParsed.ok) return false;
-  const prepVal = prepParsed.value;
-  const wordsVal = wordsParsed.value;
-  if (!isPlainObject(prepVal) || !prepVal.preparedDiagrams || !isSafeReaderWordsObject(wordsVal)
-    || !matchesKnownReaderWordsLocale(wordsVal, view.rootAttrs?.lang)) {
-    return false;
-  }
-  const qm = Boolean(view.quirksMode);
-  let hasHtmlBody = false;
-  let firstShell = null;
-  let firstBoard = null;
-  let firstStyleMenu = null;
-  let firstStyleToggle = null;
-  let firstExportMenu = null;
-  let firstExportToggle = null;
-  let firstCloseDiagram = null;
-  const stack = [];
-  for (let i = view.topNodes.length - 1; i >= 0; i -= 1) stack.push([view.topNodes[i], null]);
-  while (stack.length > 0) {
-    const [cur, parentNode] = stack.pop();
-    const { ns, tag, attrs, index } = cur.element;
-    if (!hasHtmlBody && ns === 'html' && tag === 'body') hasHtmlBody = true;
-    if (ns === 'html' && tag === 'meta' && parentNode?.element.ns === 'html' && parentNode?.element.tag === 'head'
-      && toAsciiLower(attrs['http-equiv'] || '') === 'content-security-policy' && Object.hasOwn(attrs, 'content')) {
-      if (!cspMetaAllowsPackagedReader(attrs.content, readerScript, precedes(index))) return false;
-    }
-    const cls = attrs.class;
-    if (!firstShell && hasClassToken(cls, 'shell', qm)) firstShell = cur;
-    if (precedes(index)) {
-      if (!firstBoard && hasClassToken(cls, 'board', qm)) firstBoard = cur;
-      if (!firstStyleMenu && hasClassToken(cls, 'style-menu', qm)) firstStyleMenu = cur;
-      if (!firstStyleToggle && Object.hasOwn(attrs, 'data-style-toggle')) firstStyleToggle = cur;
-      if (!firstExportMenu && hasClassToken(cls, 'export-menu', qm)) firstExportMenu = cur;
-      if (!firstExportToggle && Object.hasOwn(attrs, 'data-export-toggle')) firstExportToggle = cur;
-      if (!firstCloseDiagram && Object.hasOwn(attrs, 'data-close-diagram')) firstCloseDiagram = cur;
-    }
-    for (let i = cur.children.length - 1; i >= 0; i -= 1) stack.push([cur.children[i], cur]);
-  }
-  if (!hasHtmlBody || !firstShell || !precedes(firstShell.element.index) || firstShell.element.ns !== 'html'
-    || firstBoard?.element.ns !== 'html'
-    || firstStyleMenu?.element.ns !== 'html'
-    || firstStyleToggle?.element.ns !== 'html'
-    || firstExportMenu?.element.ns !== 'html'
-    || firstExportToggle?.element.ns !== 'html'
-    || firstCloseDiagram?.element.ns !== 'html') {
-    return false;
-  }
-  const styleHasPopup = findFirstLightDescendant(firstStyleMenu, n => Object.hasOwn(n.element.attrs, 'aria-haspopup') && precedes(n.element.index));
-  const styleRoleMenu = findFirstLightDescendant(firstStyleMenu, n => n.element.attrs.role === 'menu' && precedes(n.element.index));
-  const exportHasPopup = findFirstLightDescendant(firstExportMenu, n => Object.hasOwn(n.element.attrs, 'aria-haspopup') && precedes(n.element.index));
-  const exportRoleMenu = findFirstLightDescendant(firstExportMenu, n => n.element.attrs.role === 'menu' && precedes(n.element.index));
-  const styleLabel = findFirstLightDescendant(firstStyleToggle, n => Object.hasOwn(n.element.attrs, 'data-style-label') && precedes(n.element.index));
-  const styleSwatch = findFirstLightDescendant(firstStyleToggle, n => hasClassToken(n.element.attrs.class, 'style-swatch', qm) && precedes(n.element.index));
-  return styleHasPopup?.element.ns === 'html'
-    && styleRoleMenu?.element.ns === 'html'
-    && exportHasPopup === firstExportToggle
-    && exportRoleMenu?.element.ns === 'html'
-    && styleLabel?.element.ns === 'html'
-    && styleSwatch?.element.ns === 'html';
-}
-
-const GLOBAL_OBJ_RE_SRC = '(?:window|self|globalThis|top|parent|frames|(?:document\\s*\\.\\s*)?defaultView)';
-const GLOBAL_DYNAMIC_ACCESS_RE = new RegExp(
-  `\\b${GLOBAL_OBJ_RE_SRC}\\s*(?:\\?\\.)?\\[|`
-  + `(?:(?<![=!<>])=(?!=)|[:,(\\[\\?]|=>|\\breturn)\\s*${GLOBAL_OBJ_RE_SRC}\\b(?!\\s*(?:\\?\\.|\\.))|`
-  + `\\bin\\s+${GLOBAL_OBJ_RE_SRC}\\b`,
-);
-
-function scriptMayTamperWithReader(code) {
-  if (!code) return false;
-  if (code.includes('"ArchifyExplainer"') || code.includes('"pageImage"')) return true;
-  if (/\.\s*pageImage\s*=(?!=)/.test(code)) return true;
-  if (/\bdelete\b[^;{}\n]*\b(?:ArchifyExplainer|pageImage)\b/.test(code)) return true;
-  if (/\bfunction\s*\*?\s*pageImage\b|(?:[{,]\s*(?:async\s+)?(?:\*\s*)?|\b(?:get|set)\s+)pageImage\s*[:(]/.test(code)) return true;
-  if (/\b(?:eval|Function)\s*\(|\bObject\s*\.\s*prototype\b|\b__proto__\b/.test(code)) return true;
-  if (GLOBAL_DYNAMIC_ACCESS_RE.test(code)) return true;
-  const withoutDirectRead = code.replace(
-    /(?<!\bdelete\s+)(?:\b(?:window|self|globalThis)\s*(?:\?\.)?\.\s*)*\bArchifyExplainer\s*(?:\?\.)?\.\s*pageImage\b(?!\s*=(?!=))/g,
-    '0',
-  );
-  return /\bArchifyExplainer\b/.test(withoutDirectRead) || /\bARCHIFY_EXPORT_CONTRACT\s*=(?!=)/.test(withoutDirectRead);
-}
-
-function inspectEmbeddedReaderCapabilities(allScripts, primaryView = null, liveScripts = allScripts, hasExternalRuntime = false) {
-  const executable = allScripts.filter(isExecutableInlineJsScript);
-  const codeCache = new Map();
-  const codeOf = script => {
-    let stripped = codeCache.get(script);
-    if (stripped === undefined) {
-      stripped = scanJsForReaderCheck(script.text || '');
-      codeCache.set(script, stripped);
-    }
-    return stripped;
-  };
-  const readerAssigners = executable.filter(script => {
-    if (script.attrs.id === 'explainer-reader') return true;
-    const normHash = hash((script.text || '').replace(/\r\n?/g, '\n'));
-    if (normHash === EXPLAINER_PACKAGED_READER_SHA256) return true;
-    if (normHash === UPDATE_NOTICE_SCRIPT_SHA256) return false;
-    const code = codeOf(script);
-    return /\bARCHIFY_EXPORT_CONTRACT\s*=(?!=)/.test(code) || READER_ASSIGN_RE.test(code);
-  });
-  const candidates = readerAssigners.length > 0
-    ? readerAssigners
-    : executable.filter(script => !isKnownPackagedHelperScript(script) && /\basync\s+function\s+pageImage\b/.test(codeOf(script)));
-  if (candidates.length === 0) {
-    return {
-      hasEmbeddedPageImage: false,
-      skipsDisabledStyles: false,
-      scopesDirectBoardSpacer: false,
-    };
-  }
-  const candidateSet = new Set(candidates);
-  const hasTamperingScript = executable.some(
-    script => !candidateSet.has(script) && !isKnownPackagedHelperScript(script) && scriptMayTamperWithReader(codeOf(script)),
-  );
-  const normalizedCandidateText = (candidates[0].text || '').replace(/\r\n?/g, '\n');
-  const exactPackagedReader = candidates.length === 1
-    && hash(normalizedCandidateText) === EXPLAINER_PACKAGED_READER_SHA256;
-  const verifiedPackagedReader = exactPackagedReader && !hasExternalRuntime && !hasTamperingScript
-    && (!primaryView || canInitializePackagedReader(primaryView, candidates[0], liveScripts));
-  let allScopeSpacer = verifiedPackagedReader;
-  if (!verifiedPackagedReader && !hasExternalRuntime && !hasTamperingScript) {
-    allScopeSpacer = candidates.every(script => {
-      const text = script.text || '';
-      return !text.includes('root.cloneNode(true)') && text.includes(':scope>.board-spacer') && /\bArchifyExplainer\b/.test(codeOf(script));
-    });
-  }
-  return {
-    hasEmbeddedPageImage: true,
-    skipsDisabledStyles: verifiedPackagedReader,
-    scopesDirectBoardSpacer: allScopeSpacer,
-  };
-}
-
 function hasClassToken(rawClass, expected, quirksMode = false) {
   if (!rawClass) return false;
   for (const tok of rawClass.split(/[ \t\n\f\r]+/)) {
@@ -3629,151 +1622,35 @@ function findFirstLightClassNode(topNodes, className, quirksMode = false) {
   return null;
 }
 
-function resolveImgCandidates(picState, ownUrls) {
-  const unique = new Set();
-  let hasCandidate = false;
-  const addCandidate = url => {
-    hasCandidate = true;
-    if (unique.size < 2) unique.add(url);
-  };
-  if (picState?.urls) {
-    for (const url of picState.urls) addCandidate(url);
+// Group every declared candidate by its authored block. A standalone picture
+// or img is also a group for older manifest assets without an authored block.
+function collectViewImages(view, imageBlocks, omit = () => false) {
+  const groups = new Map();
+  const stack = view.topNodes.map(node => [node, undefined, undefined]);
+  while (stack.length) {
+    const [node, block, picture] = stack.pop();
+    if (omit(node)) continue;
+    const { ns, tag, attrs } = node.element;
+    if (ns === 'html' && (tag === 'img' || (tag === 'source' && attrs.srcset))) {
+      const owner = block ?? picture ?? node;
+      if (!groups.has(owner)) groups.set(owner, { images: 0, urls: new Set() });
+      const group = groups.get(owner);
+      if (tag === 'img') {
+        group.images++;
+        group.urls.add(attrs.src ?? '');
+      }
+      for (const url of srcsetUrls(attrs.srcset)) group.urls.add(url);
+    }
+    const nextBlock = imageBlocks.has(attrs.id) ? attrs.id
+      : Object.hasOwn(attrs, 'data-block-type') ? undefined : block;
+    const nextPicture = ns === 'html' && tag === 'picture' ? node : undefined;
+    for (const child of node.children) stack.push([child, nextBlock, nextPicture]);
   }
-  if (!picState?.locked) {
-    for (const url of ownUrls) addCandidate(url);
-  }
-  return { unique, hasCandidate };
-}
-
-function computePictureImgStates(pictureNode, skipSourcePred = null) {
-  const seenSources = new Set();
-  const seenExactByType = new Map();
-  const activeClauses = [];
-  let locked = false;
-  const imgStates = new Map();
-  const isClauseShadowed = (typeKey, clause) => {
-    const wildcardSet = seenExactByType.get(UNCONDITIONAL_SOURCE_KEY);
-    if (wildcardSet?.has(UNCONDITIONAL_SOURCE_KEY) || wildcardSet?.has(clause.key)) return true;
-    if (typeKey !== UNCONDITIONAL_SOURCE_KEY) {
-      const typedSet = seenExactByType.get(typeKey);
-      if (typedSet?.has(UNCONDITIONAL_SOURCE_KEY) || typedSet?.has(clause.key)) return true;
-    }
-    const eligible = [];
-    for (let i = 0; i < activeClauses.length; i += 1) {
-      const earlier = activeClauses[i];
-      if (earlier.typeKey === UNCONDITIONAL_SOURCE_KEY || earlier.typeKey === typeKey) {
-        if (mediaClauseDominates(earlier.clause, clause)) return true;
-        if (clause.structured && earlier.clause.structured && (earlier.clause.mediaTypes & clause.mediaTypes) !== 0) {
-          eligible.push(earlier.clause);
-        }
-      }
-    }
-    if (eligible.length > 0 && mediaClausesCoverClause(eligible, clause)) return true;
-    return false;
-  };
-  const recordClause = (typeKey, clause) => {
-    let exactSet = seenExactByType.get(typeKey);
-    if (!exactSet) {
-      exactSet = new Set();
-      seenExactByType.set(typeKey, exactSet);
-    }
-    if (!exactSet.has(clause.key)) {
-      exactSet.add(clause.key);
-      if (clause.structured && activeClauses.length < 64) {
-        activeClauses.push({ typeKey, clause });
-      }
-    }
-  };
-  for (const child of pictureNode.children) {
-    if (child.element.ns === 'html' && child.element.tag === 'source') {
-      if (skipSourcePred?.(child)) continue;
-      if (locked || !Object.hasOwn(child.element.attrs, 'srcset')) continue;
-      const cond = describePictureSourceCondition(child.element.attrs);
-      if (cond.reachability === 'never') continue;
-      const validUrls = buildEffectiveSourceUrls(child.element.attrs.srcset, null);
-      if (validUrls.length === 0) continue;
-      if (cond.mediaClauses.every(clause => isClauseShadowed(cond.typeKey, clause))) continue;
-      if (seenSources.size < 2) {
-        for (const url of validUrls) {
-          seenSources.add(url);
-          if (seenSources.size >= 2) break;
-        }
-      }
-      if (cond.reachability === 'always') {
-        locked = true;
-      } else {
-        for (const clause of cond.mediaClauses) recordClause(cond.typeKey, clause);
-        if (cond.typeKey === UNCONDITIONAL_SOURCE_KEY && isClauseShadowed(UNCONDITIONAL_SOURCE_KEY, UNCONDITIONAL_MEDIA_CLAUSE)) {
-          locked = true;
-        }
-      }
-    } else if (child.element.ns === 'html' && child.element.tag === 'img' && (seenSources.size > 0 || locked)) {
-      imgStates.set(child, { urls: [...seenSources], locked });
-    }
-  }
-  return imgStates;
-}
-
-// Bind each rendered image to its nearest active authored block.
-function collectViewImages(view, imageBlocks, skipNodePred = null) {
-  const byBlock = new Map();
   const allSrcs = new Set();
-  const stack = [];
-  for (let i = view.topNodes.length - 1; i >= 0; i -= 1) {
-    stack.push([view.topNodes[i], undefined, null]);
+  for (const { images, urls } of groups.values()) {
+    if (images && urls.size === 1) allSrcs.add(urls.values().next().value);
   }
-  while (stack.length > 0) {
-    const [node, inherited, picState] = stack.pop();
-    if (skipNodePred?.(node)) continue;
-    const { tag, ns, attrs } = node.element;
-    if (ns === 'html' && tag === 'img') {
-      const ownUrls = !picState?.locked
-        ? buildEffectiveSourceUrls(Object.hasOwn(attrs, 'srcset') ? attrs.srcset : undefined, attrs.src || null)
-        : [];
-      const cand = resolveImgCandidates(picState, ownUrls);
-      if (cand.hasCandidate && cand.unique.size === 1) {
-        const [onlyUrl] = cand.unique;
-        allSrcs.add(onlyUrl);
-        if (inherited !== undefined) {
-          if (!byBlock.has(inherited)) byBlock.set(inherited, []);
-          byBlock.get(inherited).push(onlyUrl);
-        }
-      } else if (inherited !== undefined) {
-        if (!byBlock.has(inherited)) byBlock.set(inherited, []);
-        byBlock.get(inherited).push(...(cand.unique.size >= 2 ? cand.unique : ['']));
-      }
-      continue;
-    }
-    const owner = imageBlocks.has(attrs.id)
-      ? attrs.id
-      : Object.hasOwn(attrs, 'data-block-type') ? undefined : inherited;
-    if (ns === 'html' && tag === 'picture') {
-      let hasDirectImg = false;
-      for (const child of node.children) {
-        if (skipNodePred?.(child)) continue;
-        if (child.element.ns === 'html' && child.element.tag === 'img') {
-          hasDirectImg = true;
-          break;
-        }
-      }
-      if (!hasDirectImg) {
-        for (let i = node.children.length - 1; i >= 0; i -= 1) {
-          stack.push([node.children[i], owner, null]);
-        }
-        continue;
-      }
-      const imgStates = computePictureImgStates(node, skipNodePred);
-      for (let i = node.children.length - 1; i >= 0; i -= 1) {
-        const child = node.children[i];
-        stack.push([child, owner, imgStates.get(child) ?? null]);
-      }
-      continue;
-    }
-    for (let i = node.children.length - 1; i >= 0; i -= 1) {
-      stack.push([node.children[i], owner, null]);
-    }
-  }
-  return { byBlock, allSrcs };
+  return { groups, allSrcs };
 }
 
 function defaultPortForScheme(proto) {
@@ -3897,7 +1774,7 @@ function resolveViewDocUrls(view, file, outputHint = '') {
   let baseUrl = docUrlNoHash;
   let hasExplicitBase = false;
   if (firstBaseHref !== null) {
-    const cleanedBase = String(firstBaseHref ?? '').replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '').replace(/[\t\n\r]/g, '');
+    const cleanedBase = cleanResourceUrl(firstBaseHref);
     try {
       const candUrl = new URL(cleanedBase, docUrlNoHash);
       if (candUrl.protocol !== 'data:' && candUrl.protocol !== 'javascript:'
@@ -3910,11 +1787,16 @@ function resolveViewDocUrls(view, file, outputHint = '') {
   return { docUrlNoHash, baseUrl, hasExplicitDoc, hasExplicitBase };
 }
 
-function extractSameDocSvgFragment(rawHref, docCtx) {
-  const cleaned = String(rawHref ?? '').replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '').replace(/[\t\n\r]/g, '');
-  if (!cleaned) return null;
+function cleanResourceUrl(value) {
+  return value.replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '').replace(/[\t\n\r]/g, '');
+}
+
+function extractSameDocSvgFragment(cleaned, docCtx) {
   if (cleaned.startsWith('#') && !docCtx.hasExplicitBase) return cleaned.slice(1);
   if (!cleaned.includes('#')) return null;
+  // A synthetic document URL can resolve relative filenames but cannot establish
+  // that a remote URL or an unknown filename refers to the delivered page.
+  if (/^(?:https?:|file:|[/\\]{2})/i.test(cleaned) || (!docCtx.hasExplicitDoc && !cleaned.startsWith('#'))) return null;
   try {
     const resolved = new URL(cleaned, docCtx.baseUrl).href;
     const hashIdx = resolved.indexOf('#');
@@ -3923,32 +1805,6 @@ function extractSameDocSvgFragment(rawHref, docCtx) {
     }
   } catch {}
   return null;
-}
-
-function isExportDisabledStyleNode(node, styleSet, assumeUncertainInactive = false) {
-  const { ns, tag, attrs } = node.element;
-  const isLinkSheet = ns === 'html' && tag === 'link' && hasRelToken(attrs.rel, 'stylesheet');
-  const isStyleTag = tag === 'style';
-  if (!isStyleTag && !isLinkSheet) return false;
-  if (isLinkSheet && Object.hasOwn(attrs, 'disabled')) return true;
-  const isAlt = isLinkSheet && hasRelToken(attrs.rel, 'alternate');
-  const title = attrs.title || '';
-  if (isAlt) {
-    if (!title) return true;
-    if (!attrs.href || trimCssWs(String(attrs.href)).length === 0 || isUnsupportedLinkStyleMime(attrs.type)) return true;
-    if (decodeDataTextCssHref(attrs.href).kind === 'inactive') return true;
-    if (styleSet.uncertain) return assumeUncertainInactive;
-    return styleSet.preferredTitle !== title;
-  }
-  if (title) {
-    if (isStyleTag && isUnsupportedStyleElementType(attrs.type)) return false;
-    if (isLinkSheet && (!attrs.href || trimCssWs(String(attrs.href)).length === 0 || isUnsupportedLinkStyleMime(attrs.type))) {
-      return false;
-    }
-    if (styleSet.uncertain) return assumeUncertainInactive;
-    if (styleSet.preferredTitle !== null && styleSet.preferredTitle !== title) return true;
-  }
-  return false;
 }
 
 const MAX_NATIVE_CHILD_HTML_BYTES = 16 * 1024 * 1024;
@@ -4055,50 +1911,60 @@ export function checkExplainerHtml(html, {
       if (Object.keys(e.attrs).some(key=>/^on/.test(key))) issue('inline-handler','Inline event attributes are not permitted.','Use the packaged reader event handlers.',e);
       if (e.tag === 'script' && isExternalScriptAttrs(e.ns, e.attrs)) issue('external-runtime','The explainer runtime must be self-contained.','Embed the packaged reader script.',e);
       if (['iframe','object','embed'].includes(e.tag)) issue('external-frame','Frames must be created from immutable native payloads on demand.','Keep a static native SVG preview and the frozen child HTML payload.',e);
-      for (const attr of ['href','src','xlink:href']) {
-        const value=e.attrs[attr];
-        if (!value) continue;
-        const cleanVal = value.replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '').replace(/[\t\n\r]/g, '');
-        if (/^(?:javascript|vbscript):/i.test(cleanVal)) issue('unsafe-url','An executable URL is not allowed.','Use an https URL or a stable #anchor.',e);
-      }
-      if (e.tag==='img' && !DATA_IMAGE_URL_RE.test(e.attrs.src || '')) issue('external-image','Images must contain their frozen local bytes.','Use a prepared local image with a data:image URL.',e,'image');
-      if (e.ns === 'svg' && (e.tag === 'image' || toAsciiLower(e.tag) === 'feimage')) {
-        const rawSvgImgHref = Object.hasOwn(e.attrs, 'href') ? e.attrs.href : e.attrs['xlink:href'];
-        const normSvgImgHref = String(rawSvgImgHref ?? '').replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '').replace(/[\t\n\r]/g, '');
-        const isSameDocFeRef = e.tag !== 'image' && extractSameDocSvgFragment(normSvgImgHref, viewDocCtx) !== null;
-        if (normSvgImgHref && !isSameDocFeRef && !SVG_DATA_IMAGE_URL_RE.test(normSvgImgHref)) {
-          issue('external-image','Images must contain their frozen local bytes.','Use a prepared local image with a data:image URL.',e,'image');
-        }
-      }
-      if (e.ns === 'html' && e.tag === 'input' && e.attrs.type?.toLowerCase() === 'image'
-        && !DATA_IMAGE_URL_RE.test(e.attrs.src || '')) {
-        issue('external-image','Images must contain their frozen local bytes.','Use a prepared local image with a data:image URL.',e,'image');
-      }
-      if (e.ns === 'html' && (e.tag === 'img' || e.tag === 'source') && Object.hasOwn(e.attrs, 'srcset')) {
-        const srcsetUrls = parseSrcsetUrls(e.attrs.srcset);
-        if (srcsetUrls.some(url => /^(?:javascript|vbscript):/i.test(url))) {
+      const isImage = (e.ns === 'html' && (e.tag === 'img'
+        || (e.tag === 'input' && e.attrs.type?.toLowerCase() === 'image')
+        || (e.tag === 'source' && Object.hasOwn(e.attrs, 'srcset'))))
+        || (e.ns === 'svg' && (e.tag === 'image' || e.tag.toLowerCase() === 'feimage'));
+      const checkUrl = raw => {
+        const url = cleanResourceUrl(raw);
+        if (/^(?:javascript|vbscript):/i.test(url)) {
           issue('unsafe-url','An executable URL is not allowed.','Use an https URL or a stable #anchor.',e);
         }
-        if (srcsetUrls.some(url => !DATA_IMAGE_URL_RE.test(url))) {
-          issue('external-image','Images must contain their frozen local bytes.','Use a prepared local image with a data:image URL.',e,'image');
+        if (!isImage || DATA_IMAGE_URL_RE.test(url)) return;
+        const frag = extractSameDocSvgFragment(url, viewDocCtx);
+        if (!frag) {
+          issue('external-image','Images must use embedded image data or a same-document fragment.',
+            'Use a prepared local image or a reference to an image in this document.',e,'image');
+        } else if (!view.ids.has(decodeURIComponentSafe(frag))) {
+          issue('unresolved-reference',`Unresolved anchor: ${raw}.`,'Link to an existing panel, block or source ID.',e,'reference');
         }
+      };
+      for (const attr of ['href', 'src', 'xlink:href']) {
+        if (Object.hasOwn(e.attrs, attr)) checkUrl(e.attrs[attr]);
+      }
+      if (isImage) {
+        let hasCandidate = false;
+        for (const url of srcsetUrls(e.attrs.srcset)) {
+          hasCandidate = true;
+          checkUrl(url);
+        }
+        if (e.ns === 'html' && (e.tag === 'input' || (e.tag === 'img' && !hasCandidate))
+          && !Object.hasOwn(e.attrs, 'src')) checkUrl('');
+      }
+      if (hasExternalCssResource(e, viewDocCtx)) {
+        issue('external-style', 'Styles must use embedded resources or same-document fragments.',
+          'Inline the stylesheet and embed its resources as data URLs.', e, 'style');
       }
     }
     for (const e of view.elements) {
       if (e.ns === 'svg' && e.tag === 'script') continue;
-      if (e.ns === 'svg' && e.tag !== 'a' && e.tag !== 'image') {
-        const rawSvgHref = Object.hasOwn(e.attrs, 'href') ? e.attrs.href : e.attrs['xlink:href'];
-        if (!rawSvgHref) continue;
-        const cleanedSvgHref = rawSvgHref.replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '').replace(/[\t\n\r]/g, '');
-        const frag = (cleanedSvgHref.startsWith('#') || viewDocCtx.hasExplicitDoc)
-          ? extractSameDocSvgFragment(cleanedSvgHref, viewDocCtx)
-          : null;
-        if (!frag) continue;
-        const target = decodeURIComponentSafe(frag);
-        if (!view.ids.has(target)) issue('unresolved-reference',`Unresolved anchor: ${rawSvgHref}.`,'Link to an existing panel, block or source ID.',e,'reference');
+      if (e.ns === 'svg' && e.tag !== 'a' && e.tag !== 'image' && e.tag.toLowerCase() !== 'feimage') {
+        for (const attr of ['href', 'xlink:href']) {
+          if (!Object.hasOwn(e.attrs, attr)) continue;
+          const rawSvgHref = e.attrs[attr];
+          const cleanedSvgHref = cleanResourceUrl(rawSvgHref);
+          if (!cleanedSvgHref || /^(?:javascript|vbscript):/i.test(cleanedSvgHref)) continue;
+          const frag = (cleanedSvgHref.startsWith('#') || viewDocCtx.hasExplicitDoc)
+            ? extractSameDocSvgFragment(cleanedSvgHref, viewDocCtx)
+            : null;
+          const target = frag ? decodeURIComponentSafe(frag) : null;
+          if (!target || !view.ids.has(target)) {
+            issue('unresolved-reference',`Unresolved anchor: ${rawSvgHref}.`,'Link to an existing panel, block or source ID.',e,'reference');
+          }
+        }
         continue;
       }
-      const cleanedAnchorHref = String(e.attrs.href ?? '').replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '').replace(/[\t\n\r]/g, '');
+      const cleanedAnchorHref = cleanResourceUrl(e.attrs.href ?? '');
       if (!cleanedAnchorHref.startsWith('#') || cleanedAnchorHref.length <= 1) continue;
       if (viewDocCtx.hasExplicitBase && extractSameDocSvgFragment(cleanedAnchorHref, viewDocCtx) === null) continue;
       const target = decodeURIComponentSafe(cleanedAnchorHref.slice(1));
@@ -4123,29 +1989,24 @@ export function checkExplainerHtml(html, {
   const document=bundle?.document;
   const source=bundle ? {text:bundle.sourceText} : null;
   const manifest=payload('explainer-manifest');
-  const readerExecScripts = [
-    ...new Set([
-      ...(primaryBase.parsedScripts || []),
-      ...scripts,
-    ]),
-  ].filter(isExecutableInlineJsScript);
-  const needsReaderWords = scripts.some(s => (
-    s.attrs.id === 'explainer-reader-words'
-    || s.attrs.id === 'explainer-reader'
-    || hash((s.text || '').replace(/\r\n?/g, '\n')) === EXPLAINER_PACKAGED_READER_SHA256
-  )) || readerExecScripts.some(s => (s.text || '').includes('explainer-reader-words'));
-  const hasInterpolatingWordsReader = readerExecScripts.some(
-    s => /\binnerHTML\b/.test(s.text || '') && /\bwords\s*\./.test(s.text || ''),
-  );
+  const readerWordsId = 'explainer-reader-words';
+  const readerScripts = [...new Set([...(primaryBase.parsedScripts || []), ...scripts])]
+    .filter(s => isExecutableInlineJsScript(s) && (s.attrs.id === 'explainer-reader' || s.text.includes(readerWordsId)));
+  const needsReaderWords = scripts.some(s => s.attrs.id === readerWordsId || s.attrs.id === 'explainer-reader')
+    || readerScripts.length > 0;
   if (needsReaderWords) {
-    const wordsPayload = payload('explainer-reader-words');
+    const wordsPayload = payload(readerWordsId);
+    // Historical readers interpolated the packaged dictionary into HTML.
+    const hasInterpolatingWordsReader = readerScripts.some(
+      s => /\binnerHTML\b/.test(s.text || '') && /\bwords\s*\./.test(s.text || ''),
+    );
     if (wordsPayload && (!isSafeReaderWordsObject(wordsPayload)
       || (hasInterpolatingWordsReader && !matchesKnownReaderWordsLocale(wordsPayload, rootAttrs?.lang)))) {
       issue(
         'reader-words',
         'The embedded reader dictionary contains missing or unsafe entries.',
         'Re-render the validated source with the packaged reader dictionary.',
-        scripts.find(s => s.attrs.id === 'explainer-reader-words'),
+        scripts.find(s => s.attrs.id === readerWordsId),
       );
     }
   }
@@ -4225,65 +2086,20 @@ export function checkExplainerHtml(html, {
   const imageBlocks = new Set(authoredBlocks
     .filter(block => block?.type === 'image' && typeof block.id === 'string').map(block => block.id));
   const hasManifestAssets = isPlainObject(manifest?.assets) && Object.keys(manifest.assets).length > 0;
-  const primarySafetyElements = primaryBase.parsedElements
-    ? [...new Set([...primaryBase.parsedElements, ...primaryBase.elements])]
-    : primaryBase.elements;
-  const hasPrimaryExternalRuntime = primarySafetyElements.some(e => e.tag === 'script' && isExternalScriptAttrs(e.ns, e.attrs));
-  const allParserScripts = [
-    ...new Set([
-      ...(primaryBase.parsedScripts || []),
-      ...scripts,
-    ]),
-  ];
-  const readerCaps = inspectEmbeddedReaderCapabilities(allParserScripts, primaryView, scripts, hasPrimaryExternalRuntime);
-  let liveByView = null;
-  let exportRuns = null;
+  const imageViews = [];
   if (imageBlocks.size || hasManifestAssets) {
-    liveByView = views.map(view => collectViewImages(view, imageBlocks));
-    const quirksMode = Boolean(views[0].quirksMode);
-    const rootNode = views[0].topNodes.find(n => n.element.ns === 'html' && n.element.tag === 'html') ?? null;
-    const firstBoardNode = findFirstLightClassNode(views[0].topNodes, 'board', quirksMode);
+    for (const view of views) imageViews.push(collectViewImages(view, imageBlocks));
+    const quirksMode = Boolean(primaryView.quirksMode);
+    const rootNode = primaryView.topNodes.find(n => n.element.ns === 'html' && n.element.tag === 'html') ?? null;
+    const firstBoard = findFirstLightClassNode(primaryView.topNodes, 'board', quirksMode);
+    const boardSpacers = new Set(firstBoard?.children.filter(
+      ({ element }) => hasClassToken(element.attrs.class, 'board-spacer', quirksMode),
+    ));
     const omitOpts = { quirksMode, rootNode };
-    const exportStyleSet = resolveStyleSheetSetState(views[0]);
-    const omittedBoardSpacers = new Set();
-    if (firstBoardNode) {
-      if (readerCaps.hasEmbeddedPageImage && !readerCaps.scopesDirectBoardSpacer) {
-        const spacerStack = [...firstBoardNode.children];
-        while (spacerStack.length > 0) {
-          const cur = spacerStack.pop();
-          if (hasClassToken(cur.element.attrs.class, 'board-spacer', quirksMode)) {
-            omittedBoardSpacers.add(cur);
-            continue;
-          }
-          for (let i = cur.children.length - 1; i >= 0; i -= 1) spacerStack.push(cur.children[i]);
-        }
-      } else {
-        for (const c of firstBoardNode.children) {
-          if (hasClassToken(c.element.attrs.class, 'board-spacer', quirksMode)) {
-            omittedBoardSpacers.add(c);
-          }
-        }
-      }
-    }
-    const exportSkipPred = (assumeUncertainInactive, omitSpacers = false) => node =>
-      (omitSpacers && omittedBoardSpacers.has(node))
-      || isOmittedLightExportControl(node, omitOpts)
-      || isNonExportedScriptNode(node)
-      || (readerCaps.skipsDisabledStyles && isExportDisabledStyleNode(node, exportStyleSet, assumeUncertainInactive));
-    const exportScenarios = [exportSkipPred(false)];
-    if (omittedBoardSpacers.size > 0) {
-      exportScenarios.push(exportSkipPred(false, true));
-    }
-    if (readerCaps.skipsDisabledStyles && exportStyleSet.uncertain) {
-      exportScenarios.push(exportSkipPred(true));
-      if (omittedBoardSpacers.size > 0) {
-        exportScenarios.push(exportSkipPred(true, true));
-      }
-    }
-    exportRuns = exportScenarios.map(skipNodePred => collectViewImages(
-      primaryView,
-      imageBlocks,
-      node => skipNodePred(node) || (readerCaps.hasEmbeddedPageImage && node.element.tag === 'style'),
+    // Check retained image bindings using the packaged export's structural exclusions.
+    imageViews.push(collectViewImages(primaryView, imageBlocks, node =>
+      isOmittedLightExportControl(node, omitOpts) || isNonExportedScriptNode(node)
+      || node.element.tag === 'style' || boardSpacers.has(node),
     ));
   }
   for (const id of imageBlocks) {
@@ -4302,14 +2118,14 @@ export function checkExplainerHtml(html, {
     if (!dep || dep.sha256!==asset.sha256 || dep.bytes!==asset.bytes) issue('asset-binding',`Image asset is not bound to its frozen dependency: ${id}.`,'Freeze the image before rendering.');
     const url = typeof dep?.contentBase64 === 'string' ? `data:${asset.mime};base64,${dep.contentBase64}` : null;
     if (imageBlocks.has(id)) {
-      const liveMismatch = liveByView?.some(({ byBlock }) => byBlock.get(id)?.length !== 1 || byBlock.get(id)[0] !== url);
-      const exportMismatch = exportRuns?.some(({ byBlock }) => byBlock.get(id)?.length !== 1 || byBlock.get(id)[0] !== url);
-      if (liveMismatch || exportMismatch) {
+      if (imageViews.some(({ groups }) => {
+        const group = groups.get(id);
+        return group?.images !== 1 || group.urls.size !== 1 || !group.urls.has(url);
+      })) {
         issue('asset-content',`Expected exactly one rendered image matching the frozen asset: ${id}.`,
-          'Render one image with the frozen data URL inside its authored image block.', ids.get(id), 'image');
+          'Use the block’s frozen data URL for its single img src and every srcset candidate.', ids.get(id), 'image');
       }
-    } else if (liveByView?.some(({ allSrcs }) => !allSrcs.has(url))
-      || exportRuns?.some(({ allSrcs }) => !allSrcs.has(url))) {
+    } else if (imageViews.some(({ allSrcs }) => !allSrcs.has(url))) {
       issue('asset-content',`Rendered image bytes differ from the frozen asset: ${id}.`,'Render the frozen data URL without replacing its bytes.');
     }
   }

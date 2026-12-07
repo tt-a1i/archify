@@ -3,7 +3,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkRenderOutputHtml } from '../../scripts/check-render-output.mjs';
 import { esc, renderDefinitions, renderSemanticSigil, textUnits } from '../shared/utils.mjs';
-import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, loadDiagramWithBrandMarks, renderDiagramHtml, renderDrilldownMark, resolveNodeDrilldowns, wrapSingleChildAnchor, writeDiagram, svgAccessibleText, svgRootAttrs } from '../shared/cli.mjs';
+import { loadDiagramWithBrandMarks, renderDiagramHtml, writeDiagram } from '../shared/cli.mjs';
+import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, renderDrilldownMark, resolveNodeDrilldowns, wrapSingleChildAnchor, svgAccessibleText, svgRootAttrs } from '../shared/svg-semantics.mjs';
 import { duplicateDeclarationDiagnostics, throwDiagnosticError, throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
 import { addCardBackedLabelRepair, addCardBackedSublabelRepair, addEndpointReferenceRepairs, addReferenceBundles, addVerifiedSceneRepair,
   applyRepairChanges, canProbeSceneRepairs, endpointReferenceSearch, oneEditAway,
@@ -1460,7 +1461,7 @@ ${messageLabel(message, start, end)}${noteBackdrop(message)}${note}
     // ratio, so without intrinsic-height the desktop Reader can neither narrow
     // nor scroll it and every default sequence fails the browser gate.
     const readerFit = sequence.meta?.viewBox ? '' : ' data-reader-fit="width-first"';
-    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" data-sequence-column-fit="${columnFit}"${readerFit} ${svgRootAttrs(sequence.meta, qualityProfile)} data-motion-choreography="sequence">
+    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" data-sequence-column-fit="${columnFit}"${readerFit} ${svgRootAttrs(sequence.meta, qualityProfile, process.env.ARCHIFY_QUALITY_PROFILE)} data-motion-choreography="sequence">
 ${svgAccessibleText(sequence.meta, 'sequence')}
 ${renderDefinitions(changeMarkerDefinitions(changeReview))}
 

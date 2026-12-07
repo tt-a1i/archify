@@ -60,6 +60,8 @@ Native diagram links retain real node, route and edge checks. Linked steps open 
 
 The single-file artifact contract covers generated light DOM content, frozen assets and embedded native diagram payloads. The static check rejects hand-authored declarative shadow DOM (`<template>` with `shadowrootmode="open"` or `shadowrootmode="closed"`). The page must not fetch external resources automatically.
 
+Each authored image block renders one `<img>` whose fallback `src` and every `srcset` candidate, including those on `<picture>` sources, use that block’s frozen image. Stylesheets and their `url()` and `@import` references must stay within the file, while readers can follow external source links.
+
 Code excerpts read a pinned commit and actual file lines. Check validates source and asset hashes, document references and native geometry.
 
 Writing checks advise “把限定条件写进 scope 或来源” for qualifier wording in summary, reasons and body. Scope and sources are excluded. Unsupported author syntax fails with a line, component, reason and repair example.

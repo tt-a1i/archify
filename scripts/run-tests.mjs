@@ -14,12 +14,14 @@ const testFiles = fs.readdirSync(testRoot)
   .sort()
   .map((entry) => path.join('test', entry));
 
-// These suites repeatedly dominated hosted Node 22 runs. This is a scheduling
-// hint only: discovery still supplies every file, including new suites.
-const shardFirst = new Set([
-  'architecture-delta', 'cli-delivery-lock', 'cli', 'dataflow-automatic-layout',
-  'i18n', 'output-path', 'repository-evidence-types', 'story',
-].map(name => path.join('test', `${name}.test.mjs`)));
+// Hosted Node 22 timings put the first four suites on separate shards. The
+// remaining order follows measured costs; alternating rows avoid CPU clustering.
+const shardFirst = [
+  'architecture-dense-crossings', 'architecture-route-regressions', 'visual-check', 'cli',
+  'architecture-delta', 'finalize', 'cli-delivery-lock', 'erd-rendering',
+  'repository-evidence-types', 'story', 'dataflow-automatic-layout', 'i18n',
+  'render-output-checks', 'output-path',
+].map(name => path.join('test', `${name}.test.mjs`));
 
 let options;
 try {
@@ -28,7 +30,7 @@ try {
   const parallelism = os.availableParallelism?.() ?? os.cpus().length;
   const defaultConcurrency = process.env.ARCHIFY_CHROME ? 2 : Math.max(1, Math.min(4, parallelism));
   options = testRunnerOptions(process.argv.slice(2), {
-    repoRoot, testFiles, allowRequireFiles: true, defaultConcurrency, allowShards: true, shardFirst,
+    repoRoot, testFiles, allowRequireFiles: true, defaultConcurrency, allowShards: true, shardFirst, snakeShards: true,
   });
 } catch (error) {
   console.error(error.message);
@@ -39,6 +41,9 @@ if (options.list) {
   process.exit(0);
 }
 console.error(`Repository tests: ${options.files.length} files, concurrency ${options.concurrency}${options.shard ? `, shard ${options.shard.index}/${options.shard.count}` : ''}`);
+if (options.files.length === 1 && options.files[0] === path.join('test', 'core-smoke.test.mjs')) {
+  console.error('Scope: core CLI smoke only. For local changes use pnpm run test:changed; for the complete Node suite use pnpm run test:full.');
+}
 
 // Delivery commands check for updates; keep that state out of the user's cache.
 const updateCache = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'archify-test-update-')));
