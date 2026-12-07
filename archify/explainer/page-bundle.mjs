@@ -56,7 +56,7 @@ export const EXPLAINER_EXPORT_OMIT = Object.freeze({
     'walk-start', 'interactive', 'diagram-fit-status', 'source-card',
   ]),
   attrs: Object.freeze([
-    'data-archify-update-notice', 'data-archify-update-notice-style',
+    'data-archify-update-notice', 'data-archify-update-notice-style', 'data-follow-up-ui',
   ]),
 });
 
@@ -126,14 +126,15 @@ export const EXPLAINER_READER_WORDS = Object.freeze({
   }),
 });
 
-const rawReaderJs = fs.readFileSync(new URL('./reader.js', import.meta.url), 'utf8').replace(/\r\n?/g, '\n');
+const readerJs = ['follow-ups.js','reader.js'].map(file =>
+  fs.readFileSync(new URL(file, import.meta.url), 'utf8').replace(/\r\n?/g, '\n')).join('\n');
 const escapeScriptJson = value => JSON.stringify(value).replace(
   /[<>&\u2028\u2029]/g,
   character => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`,
 );
 export const EXPLAINER_PACKAGED_READER_JS = `const ARCHIFY_EXPORT_CONTRACT=${escapeScriptJson({
   omitSelector: EXPLAINER_EXPORT_OMIT_SELECTOR,
-})};\n${rawReaderJs}`;
+})};\n${readerJs}`;
 
 export const packPageBundle = bundle => packDependencies(swap(bundle, 'html', 'htmlGzip', html => gzipSync(html, { level: 6 }).toString('base64')));
 

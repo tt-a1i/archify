@@ -1,4 +1,6 @@
 import {test} from 'node:test';
+import {execFileSync} from 'node:child_process';
+import {createServer} from 'node:http';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -395,78 +397,317 @@ test('public system-theme mode starts with fresh storage and stable DOM identiti
   await browser.resetPage();const disabled=await inspectPublicHtml(browser,{artifactPath:file,width:1440,theme:'dark',themeControl:'system',javascript:false,keyboard:false});assert.equal(await pageValue(browser,'Boolean(window.artifactRan)'),false);assert.equal(disabled.fontReadiness.status,'loaded');assert.equal(disabled.measurementMethod.clipCoverage,'not-measured-script-disabled');assert.equal(disabled.measurementMethod.documentExtentMeasured,true);assert.equal(disabled.background,'rgb(23, 23, 23)');
  }finally{await browser.close();}
 });
-test('copy controls report confirmed writes and retain manual-copy text on clipboard failure',{skip:!chrome},async()=>{
+test('snippet copy reports confirmed writes and handles unavailable clipboards',{skip:!chrome},async()=>{
  const {renderExplainer}=await import('../archify/explainer/render.mjs');
- const browser=new ChromeVisualBrowser(chrome),observations=[];
- const literal='const message = "literal <&> 中文";\nconsole.log(message);\n',question='Why this result? <&> 中文';
+ const browser=new ChromeVisualBrowser(chrome);
+ const literal='const message = "literal <&> 中文";\nconsole.log(message);\n';
+ const doc=formalDocument();
+ doc.panels[0].blocks.push({id:'copy-example',type:'snippet',title:'Complete example',language:'js',text:literal});
+ const file=artifact('clipboard',renderExplainer(doc,{sourceText:JSON.stringify(doc)}));
  try {
-  for(const locale of ['en','zh-CN']) {
-   const doc=formalDocument();doc.meta.locale=locale;
-   doc.meta.title='Why does `flush()` **wait**?[](source:example)';
-   doc.panels[0].title='Why `why` panel?[](source:example)';
-   doc.panels[0].blocks.push({id:'copy-example',type:'snippet',title:'Complete example',language:'js',text:literal});
-   const file=artifact(`clipboard-${locale}`,renderExplainer(doc,{sourceText:JSON.stringify(doc),preparedSources:{sources:{example:{title:'Example'}}}}));
-   for(const mode of ['success','missing','rejected','throws']) {
-    await browser.resetPage();await inspectPublicHtml(browser,{artifactPath:file,width:390,keyboard:false});
-    await pageValue(browser,`(()=>{window.copyErrors=[];addEventListener('error',e=>{copyErrors.push(e.message);e.preventDefault();});window.written=[];const mode=${JSON.stringify(mode)};Object.defineProperty(navigator,'clipboard',{configurable:true,value:mode==='missing'?undefined:{writeText(value){written.push(value);if(mode==='throws')throw new Error('Controlled synchronous failure');if(mode==='rejected')return Promise.reject(new Error('Controlled rejection'));return new Promise(resolve=>window.finishCopy=resolve);}}});})()`);
-    await keyboardActivate(browser,'[data-copy]');
-    const pendingSnippet=await pageValue(browser,'document.querySelector("[data-copy]").textContent');
-    if(mode==='success')await pageValue(browser,'finishCopy()');
-    const snippet=await pageValue(browser,`({label:document.querySelector('[data-copy]').textContent,toast:document.querySelector('#toast').textContent,written:[...written]})`);
-    await keyboardActivate(browser,'#why .ask-button');
-    const askWhere=await pageValue(browser,`document.querySelector('.ask-where').textContent`);
-    await pageValue(browser,`document.querySelector('.ask-dialog textarea').value=${JSON.stringify(question)};document.querySelector('#toast').textContent='';`);
-    await keyboardActivate(browser,'.ask-dialog [type=submit]');
-    const pendingDialog=await pageValue(browser,'document.querySelector(".ask-dialog").open');
-    if(mode==='success')await pageValue(browser,'finishCopy()');
-    const ask=await pageValue(browser,`(()=>{const area=document.querySelector('.ask-dialog textarea');return {open:document.querySelector('.ask-dialog').open,text:area.value,selection:[area.selectionStart,area.selectionEnd],focused:document.activeElement===area,note:document.querySelector('.ask-note').textContent,noteRole:document.querySelector('.ask-note').getAttribute('role'),toast:document.querySelector('#toast').textContent,written:[...written],errors:copyErrors};})()`);
-    let reopened,retry,editedRetry,chipRetry;
-    if(mode!=='success'){
-     await keyboardActivate(browser,'.ask-dialog [type=submit]');
-     retry=await pageValue(browser,`({open:document.querySelector('.ask-dialog').open,text:document.querySelector('.ask-dialog textarea').value,written:[...written]})`);
-     await pageValue(browser,`(()=>{const area=document.querySelector('.ask-dialog textarea');area.value=area.value.replace(${JSON.stringify(question)},'Updated follow-up');})()`);
-     await keyboardActivate(browser,'.ask-dialog [type=submit]');
-     editedRetry=await pageValue(browser,`({open:document.querySelector('.ask-dialog').open,text:document.querySelector('.ask-dialog textarea').value,written:[...written]})`);
-     await keyboardActivate(browser,'.ask-dialog [data-chip]');
-     const chipText=await pageValue(browser,`document.querySelector('.ask-dialog textarea').value`);
-     await keyboardActivate(browser,'.ask-dialog [type=submit]');
-     chipRetry={chipText,...await pageValue(browser,`({open:document.querySelector('.ask-dialog').open,text:document.querySelector('.ask-dialog textarea').value,written:[...written]})`)};
-     await keyboardActivate(browser,'.ask-dialog footer [data-ask-cancel]');
-     await keyboardActivate(browser,'#why .ask-button');
-     reopened=await pageValue(browser,`({note:document.querySelector('.ask-note').textContent,expected:JSON.parse(document.getElementById('explainer-reader-words').textContent).askNote,text:document.querySelector('.ask-dialog textarea').value})`);
-    }
-    observations.push({locale,mode,pendingSnippet,pendingDialog,snippet,askWhere,ask,retry,editedRetry,chipRetry,reopened});
-   }
-  }
-  for(const entry of observations) {
-   const {locale,mode,snippet,ask}=entry,copy=locale==='en'?'Copy':'复制',copied=locale==='en'?'Copied':'已复制',failed=locale==='en'?'Copy failed':'复制失败';
-   const pageHeader=locale==='en'?'Page: ':'页面：',patchLine=locale==='en'?'Revise only this panel with Archify panel replacement (patch explainer), keeping its ID.':'请用 Archify 的面板替换（patch explainer）只更新这个面板，保留它的 ID。';
-   const success=observations.find(item=>item.locale===locale&&item.mode==='success');
-   assert.deepEqual(ask.errors,[],JSON.stringify(entry));
-   assert.equal(entry.askWhere,locale==='en'?'Panel 1 · Why why panel?':'面板 1 · Why why panel?');
+  for(const mode of ['success','missing','rejected','throws']) {
+   await browser.resetPage();
+   await inspectPublicHtml(browser,{artifactPath:file,width:390,keyboard:false});
+   await pageValue(browser,`(() => {
+    window.written=[];
+    const mode=${JSON.stringify(mode)};
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:mode==='missing'?undefined:{writeText(value){
+     written.push(value);
+     if(mode==='throws')throw new Error('Controlled synchronous failure');
+     if(mode==='rejected')return Promise.reject(new Error('Controlled rejection'));
+     return new Promise(resolve=>window.finishCopy=resolve);
+    }}});
+   })()`);
+   await keyboardActivate(browser,'[data-copy]');
+   const label=()=>pageValue(browser,'document.querySelector("[data-copy]").textContent');
+   assert.equal(await label(),'Copy');
    if(mode==='success') {
-    assert.equal(entry.pendingSnippet,copy,'success must wait for the clipboard promise');assert.equal(entry.pendingDialog,true,'a pending write keeps the question available');
-    assert.equal(snippet.label,copied);assert.deepEqual(snippet.written,[literal]);assert.equal(ask.open,false);
-    assert.ok(ask.written[1].includes(question));assert.ok(ask.written[1].includes('why'));assert.ok(ask.toast.startsWith(copied));
-    assert.ok(ask.written[1].includes('flush() wait?'),`plain page title has no superscript number: ${ask.written[1]}`);
-    assert.ok(!ask.written[1].includes('wait?1'),`citation number must not leak into page title: ${ask.written[1]}`);
+    await pageValue(browser,'finishCopy()');
+    assert.equal(await label(),'Copied');
+    assert.deepEqual(await pageValue(browser,'written'),[literal]);
    } else {
-    assert.equal(snippet.label,copy,JSON.stringify(entry));assert.ok(snippet.toast.startsWith(failed),JSON.stringify(entry));
-    assert.equal(ask.open,true,JSON.stringify(entry));assert.equal(ask.text,success.ask.written[1],'manual copy retains the complete successful payload');
-    assert.deepEqual(ask.selection,[0,ask.text.length]);assert.equal(ask.focused,true);assert.ok(ask.note.startsWith(failed));assert.equal(ask.noteRole,'status');
-    assert.equal(entry.retry.open,true);assert.equal(entry.retry.text,ask.text,'a retry keeps the manual-copy text instead of nesting it');
-    assert.equal(entry.editedRetry.text.split(pageHeader).length-1,1,'editing after copy failure must not nest Page headers');
-    assert.equal(entry.editedRetry.text.split(patchLine).length-1,1,'editing after copy failure must not duplicate patch instruction');
-    assert.ok(entry.editedRetry.text.includes('Updated follow-up'));
-    assert.ok(!entry.chipRetry.chipText.includes(pageHeader),'clicking a chip strips the manual envelope cleanly');
-    assert.equal(entry.chipRetry.text.split(pageHeader).length-1,1,'submitting a chip retry must not nest Page headers');
-    assert.equal(entry.chipRetry.text.split(patchLine).length-1,1,'submitting a chip retry must not duplicate patch instruction');
-    if(mode!=='missing')assert.ok(entry.retry.written.length>ask.written.length,'a retry writes to the clipboard again');
-    if(mode!=='missing')assert.equal(entry.retry.written.at(-1),ask.text,'a retry copies the original message unchanged');
-    assert.equal(entry.reopened.note,entry.reopened.expected,'a new question restores its normal instruction');assert.equal(entry.reopened.text,'');
+    assert.match(await pageValue(browser,'document.querySelector("#toast").textContent'),/^Copy failed/);
    }
   }
- }finally{await browser.close();}
+ } finally { await browser.close(); }
+});
+
+function generateFollowUpPage(doc, name) {
+ const input=path.join(dir,`${name}.json`), file=path.join(dir,`${name}.html`);
+ fs.writeFileSync(input,JSON.stringify(doc));
+ execFileSync(process.execPath,['archify/bin/archify.mjs','render','explainer',input,file],{stdio:'pipe'});
+ return file;
+}
+
+async function followUpNavigation(browser, command, params={}) {
+ const session=await browser.sessionPromise;
+ const loaded=browser.cdp.waitFor('Page.loadEventFired',session);
+ loaded.catch(()=>{});
+ const response=await browser.cdp.send(command,params,session);
+ assert.equal(response.errorText,undefined);
+ await loaded;
+}
+
+test('Explainer follow-ups survive file reload and keep repeated source selections distinct',{skip:!chrome},async()=>{
+ const doc=formalDocument();
+ doc.meta.title='Why does `flush()` **wait**?[](source:example)';
+ doc.panels[0].title='Why `why` panel?[](source:example)';
+ doc.panels[0].blocks=[
+  {id:'first-quote',type:'prose',text:'Repeated **phrase** in the first location.'},
+  {id:'second-quote',type:'prose',text:'Repeated **phrase** in the second location.'},
+ ];
+ doc.panels.push({id:'later',title:'More context',blocks:Array.from({length:8},(_,i)=>({
+  id:`context-${i}`,type:'prose',text:'This later material keeps the quoted text away from the end of the page. It gives the reader some room to return to the exact earlier passage.',
+ }))});
+ const file=generateFollowUpPage(doc,'follow ups 中文');
+ const otherFile=generateFollowUpPage(doc,'same title different file');
+ const browser=new ChromeVisualBrowser(chrome);
+ const toggle='[aria-controls=follow-up-list]', list='#follow-up-list', annotation='#follow-up-annotation';
+ const composer='.ask-dialog:has(#ask-title)', area=`${composer} textarea`;
+ const read=expression=>pageValue(browser,expression);
+ const activate=(selector,key)=>keyboardActivate(browser,selector,key);
+ const enter=async value=>{ await read(`document.querySelector('${area}').value=${JSON.stringify(value)}`); };
+ const nextPaint=()=>read('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+ const closeComposer=async () => {
+  const failure=await read(`new Promise(resolve=>{
+   const dialog=document.querySelector('${composer}');
+   if(!dialog.open){resolve(null);return;}
+   const timeout=setTimeout(()=>resolve({note:dialog.querySelector('.ask-note').textContent,
+    body:dialog.querySelector('textarea').value,active:document.activeElement.outerHTML.slice(0,200)}),4000);
+   dialog.addEventListener('close',()=>{clearTimeout(timeout);resolve(null);},{once:true});
+  })`);
+  assert.equal(failure,null,JSON.stringify(failure));
+ };
+ const selectQuote=async (block,touch=false)=>{
+  await read(`(() => {
+   const p=document.querySelector('${block} p');
+   p.scrollIntoView({block:'center'});
+   const range=document.createRange();
+   range.setStart(p.firstChild,0);range.setEnd(p.querySelector('strong').firstChild,6);
+   getSelection().removeAllRanges();getSelection().addRange(range);
+  })()`);
+  await nextPaint();
+  if(touch) {
+   const point=await read(`(() => {const box=document.querySelector('.ask-floating').getBoundingClientRect();return {x:box.left+box.width/2,y:box.top+box.height/2};})()`);
+   const session=await browser.sessionPromise;
+   await browser.cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true},session);
+   await browser.cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]},session);
+   await browser.cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]},session);
+   await browser.cdp.send('Emulation.setTouchEmulationEnabled',{enabled:false},session);
+  } else await activate('.ask-floating');
+  assert.equal(await read(`document.querySelector('${composer} blockquote').textContent`),'Repeated phrase');
+ };
+ const clipboard=async () => {
+  await read(`(() => {window.writes=[]; window.clip='before saving'; window.rejectCopy=false;
+   Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText(text){
+    writes.push(text);if(rejectCopy)return Promise.reject(new DOMException('Denied','NotAllowedError'));
+    clip=text;return Promise.resolve();
+   }}});})()`);
+ };
+ try {
+  const initial=await inspectPublicHtml(browser,{artifactPath:file,width:390,keyboard:false});
+  assert.deepEqual(initial.consoleErrors,[]);
+  await clipboard();
+  await activate(toggle);
+  assert.equal(await read(`document.querySelector('${list} header p').textContent`),'No saved follow-ups.');
+  assert.equal(await read(`document.querySelector('${list} header button').disabled`),true);
+  await activate(toggle);
+  await selectQuote('#second-quote',true);
+  await enter('Second position, first question <&> 中文');
+  const session=await browser.sessionPromise;
+  for(const type of ['keyDown','keyUp'])await browser.cdp.send('Input.dispatchKeyEvent',{
+   type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,modifiers:2,
+  },session);
+  await closeComposer();
+  assert.equal(await read('clip'),'before saving');
+  assert.equal(await read('writes.length'),0);
+  await activate(toggle);
+  await selectQuote('#second-quote');
+  await enter('Second position, second question');
+  await activate(`${composer} [type=submit]`);
+  await closeComposer();
+  await activate('#why .ask-button');
+  await activate(`${composer} [data-chip]:nth-child(2)`,' ');
+  await activate(`${composer} [type=submit]`);
+  await closeComposer();
+  assert.equal(await read('document.activeElement.matches("#why .ask-button")'),true);
+
+  await followUpNavigation(browser,'Page.reload',{ignoreCache:true});
+  await clipboard();
+  await activate(toggle);
+  const markerText=region=>read(`[...document.querySelectorAll('${region} .follow-up-marker')].map(e=>e.textContent)`);
+  assert.deepEqual(await markerText('#first-quote'),[]);
+  assert.deepEqual(await markerText('#second-quote'),['2','3']);
+  assert.deepEqual(await markerText('#why .panel-head'),['1']);
+  assert.deepEqual(await read('[...CSS.highlights.get("archify-follow-ups")].map(range=>range.toString())'),['Repeated ','phrase']);
+  const marker=number=>`.follow-up-marker[aria-label="Ask ${number}"]`;
+  const shown=()=>read(`document.querySelector('${annotation} .follow-up-body').textContent`);
+  await activate(marker(2));
+  assert.equal(await shown(),'Second position, first question <&> 中文');
+  await keyboardPress(browser,'Escape');
+  assert.equal(await read(`document.activeElement.matches('${marker(2)}')`),true);
+  await activate(marker(3));
+  assert.equal(await shown(),'Second position, second question');
+  await keyboardPress(browser,'Escape');
+  await activate(marker(1));
+  assert.equal(await shown(),'Go deeper');
+  assert.match(await read('getComputedStyle(document.querySelector("#why")).borderColor'),/168, 68, 91/);
+  await keyboardPress(browser,'Escape');
+
+  await read('document.querySelector("#second-quote").scrollIntoView({block:"start"})');
+  const quoteTop='document.querySelector("#second-quote p").getBoundingClientRect().top';
+  const readingBefore=await read(quoteTop);
+  await read(`document.querySelector('${toggle}').click()`);
+  const readingAfter=await read(quoteTop);
+  assert.ok(Math.abs(readingAfter-readingBefore)<=1,`toggling preserves the visible passage: ${readingBefore}px → ${readingAfter}px`);
+  assert.deepEqual(await markerText('#why'),[]);
+  assert.equal(await read('CSS.highlights.has("archify-follow-ups")'),false);
+  await activate(toggle);
+  await activate(`${list} li button:nth-of-type(1)`);
+  assert.equal(await shown(),'Go deeper');
+  await activate(`${annotation} footer button:first-child`);
+  await enter('Panel question edited');
+  await activate(`${composer} [type=submit]`);
+  await closeComposer();
+  assert.equal(await shown(),'Panel question edited');
+  await keyboardPress(browser,'Escape');
+  await selectQuote('#first-quote');
+  await enter('First position, third saved');
+  await activate(`${composer} [type=submit]`);
+  await closeComposer();
+
+  const copy=`${list} > header button`;
+  await activate(copy);
+  const payload=await read('clip');
+  assert.match(payload,/^Page: "Why does flush\(\) wait\?"\nFile: .*follow ups 中文\.html\n/);
+  assert.equal(payload.split('Panel 1 · Why why panel? (ID: why)').length-1,1);
+  assert.equal(payload.split('Quote: "Repeated phrase"').length-1,2);
+  assert.equal(payload.split('patch explainer').length-1,1);
+  assert.ok(payload.indexOf('1. Panel question edited') < payload.indexOf('2. First position, third saved'));
+  assert.ok(payload.indexOf('2. First position, third saved') < payload.indexOf('3. Second position, first question <&> 中文'));
+  assert.ok(payload.includes('4. Second position, second question'));
+  assert.match(await read('document.querySelector("#toast").textContent'),/Copied 4 follow-ups/);
+  await read('rejectCopy=true');
+  await activate(copy);
+  const manual='dialog:has(#follow-up-copy-title)';
+  assert.deepEqual(await read(`(() => {const area=document.querySelector('${manual} textarea');
+   return [area.value,area.selectionStart,area.selectionEnd,area===document.activeElement];})()`),[payload,0,payload.length,true]);
+  await keyboardPress(browser,'Escape');
+  await activate(marker(4));
+  await activate(`${annotation} footer button:first-child`);
+  await enter('Draft stays after storage fails');
+  await read(`window.originalSet=Storage.prototype.setItem;Storage.prototype.setItem=function(){
+   throw new DOMException('Denied','QuotaExceededError');
+  };`);
+  await activate(`${composer} [type=submit]`);
+  assert.equal(await read(`document.querySelector('${area}').value`),'Draft stays after storage fails');
+  assert.match(await read(`document.querySelector('${composer} .ask-note').textContent`),/Could not save locally/);
+  await activate(`${composer} footer button:first-of-type`);
+  assert.match(await read(`document.querySelector('${manual} textarea').value`),/Draft stays after storage fails/);
+  await keyboardPress(browser,'Escape');
+  await keyboardPress(browser,'Escape');
+  await read('Storage.prototype.setItem=originalSet');
+  assert.equal(await shown(),'Second position, second question');
+  await activate(`${annotation} footer button:last-child`);
+  assert.match(await read(`document.querySelector('${toggle}').textContent`),/\(3\)/);
+  assert.deepEqual(await markerText('#second-quote'),['3']);
+
+  await browser.resetPage();
+  await inspectPublicHtml(browser,{artifactPath:otherFile,width:320,keyboard:false});
+  assert.match(await read(`document.querySelector('${toggle}').textContent`),/\(0\)/);
+  await browser.resetPage();
+  await inspectPublicHtml(browser,{artifactPath:file,width:320,keyboard:false});
+  await activate(toggle);
+  await activate(marker(3));
+  await activate('[data-theme-choice=dark]');
+  await activate(marker(3));
+  const narrow=await read(`(() => {const r=document.querySelector('${annotation}').getBoundingClientRect();
+    return {theme:document.documentElement.dataset.theme,contained:r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight,
+    pageFits:document.documentElement.scrollWidth===innerWidth};})()`);
+  assert.deepEqual(narrow,{theme:'dark',contained:true,pageFits:true});
+
+  doc.panels[0].blocks[1].text='This is a different passage. The retained phrase is only in the first location.';
+  generateFollowUpPage(doc,'follow ups 中文');
+  await followUpNavigation(browser,'Page.reload',{ignoreCache:true});
+  await activate(toggle);
+  assert.deepEqual(await markerText('#second-quote'),[]);
+  assert.match(await read(`document.querySelector('${list}').textContent`),/Original text location changed/);
+  await activate(`${list} li:last-child button`);
+  assert.equal(await shown(),'Second position, first question <&> 中文');
+  assert.equal(await read(`document.querySelector('${annotation} blockquote').textContent`),'Repeated phrase');
+ } finally { await browser.close(); }
+});
+
+test('Explainer follow-up identity scopes hosted pages by address and document ID',{skip:!chrome},async()=>{
+ const doc=formalDocument();
+ doc.meta.locale='zh-CN';
+ const first=generateFollowUpPage(doc,'hosted-first');
+ doc.meta.id='another-doc';
+ const replacement=generateFollowUpPage(doc,'hosted-replacement');
+ let replaced=false;
+ const server=createServer((req,res)=>{
+  res.setHeader('Content-Type','text/html; charset=utf-8');
+  res.end(fs.readFileSync(replaced?replacement:first));
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const browser=new ChromeVisualBrowser(chrome);
+ const base=`http://127.0.0.1:${server.address().port}`;
+ try {
+  await followUpNavigation(browser,'Page.navigate',{url:`${base}/one`});
+  await keyboardActivate(browser,'#why .ask-button');
+  await keyboardActivate(browser,'.ask-dialog [data-chip]');
+  await keyboardActivate(browser,'.ask-dialog [type=submit]');
+  await pageValue(browser,`new Promise(resolve=>{const el=document.querySelector('#ask-title').closest('dialog');
+   if(!el.open)resolve();else el.addEventListener('close',()=>resolve(),{once:true});})`);
+  const toggle='document.querySelector("[aria-controls=follow-up-list]").textContent';
+  assert.equal(await pageValue(browser,toggle),'查看追问（1）');
+  await followUpNavigation(browser,'Page.navigate',{url:`${base}/two`});
+  assert.equal(await pageValue(browser,toggle),'查看追问（0）');
+  await followUpNavigation(browser,'Page.navigate',{url:`${base}/one`});
+  assert.equal(await pageValue(browser,toggle),'查看追问（1）');
+
+  // An edit opened before another tab saves should keep its draft and never replace that save.
+  const openEdit=`(() => {
+   document.querySelector('[aria-controls=follow-up-list]').click();
+   document.querySelector('.follow-up-marker').click();
+   document.querySelector('#follow-up-annotation footer button').click();
+  })()`;
+  await pageValue(browser,openEdit);
+  const {targetId}=await browser.cdp.send('Target.createTarget',{url:'about:blank'});
+  const {sessionId}=await browser.cdp.send('Target.attachToTarget',{targetId,flatten:true});
+  const peer={cdp:browser.cdp,sessionPromise:Promise.resolve(sessionId)};
+  await browser.cdp.send('Page.enable',{},sessionId);
+  await followUpNavigation(peer,'Page.navigate',{url:`${base}/one`});
+  await pageValue(peer,openEdit);
+  const area='#ask-title', setBody=body=>`document.querySelector(${JSON.stringify(area)}).closest('dialog').querySelector('textarea').value=${JSON.stringify(body)}`;
+  const submit=`document.querySelector('#ask-title').closest('form').requestSubmit()`;
+  await pageValue(peer,setBody('另一个标签页已保存'));
+  await pageValue(peer,submit);
+  await pageValue(peer,`new Promise(resolve=>{const el=document.querySelector('#ask-title').closest('dialog');
+   if(!el.open)resolve();else el.addEventListener('close',()=>resolve(),{once:true});})`);
+  await pageValue(browser,setBody('尚未保存的草稿'));
+  await pageValue(browser,submit);
+  const failed=await pageValue(browser,`new Promise(resolve=>{
+   const dialog=document.querySelector('#ask-title').closest('dialog'),note=dialog.querySelector('.ask-note');
+   const state=()=>[dialog.open,dialog.querySelector('textarea').value,note.textContent];
+   if(note.textContent)resolve(state());else new MutationObserver((_,observer)=>{
+    if(note.textContent){observer.disconnect();resolve(state());}
+   }).observe(note,{childList:true});
+  })`);
+  assert.deepEqual(failed,[true,'尚未保存的草稿','这条追问已在其他标签页更改，已保留草稿。']);
+  assert.equal(await pageValue(peer,'document.querySelector(".follow-up-body").textContent'),'另一个标签页已保存');
+  await browser.cdp.send('Target.closeTarget',{targetId});
+
+  replaced=true;
+  await followUpNavigation(browser,'Page.reload',{ignoreCache:true});
+  assert.equal(await pageValue(browser,toggle),'查看追问（0）');
+  await pageValue(browser,`void Object.defineProperty(window,'localStorage',{get(){throw new DOMException('Denied','SecurityError')}})`);
+  await pageValue(browser,`document.querySelector('[aria-controls=follow-up-list]').click()`);
+  assert.equal(await pageValue(browser,'document.querySelector(".follow-up-list .follow-up-status").textContent'),'本地存储不可用。');
+ } finally {
+  await browser.close();
+  await new Promise(resolve=>server.close(resolve));
+ }
 });
 test('text names light their diagram nodes and walk-throughs step through steps and messages',{skip:!chrome},async()=>{
  const {renderExplainer}=await import('../archify/explainer/render.mjs');const {compileExplainerDiagram,prepareExplainerDiagrams}=await import('../archify/explainer/diagrams.mjs');
@@ -488,9 +729,7 @@ test('text names light their diagram nodes and walk-throughs step through steps 
    document.querySelector('.walk-bar [data-walk=end]').click();const ended=!document.querySelector('.walk-bar')&&!document.querySelector('.walk-current');
    const messages=document.querySelector('#native figcaption .walk-start');messages.click();
    const text=document.querySelector('.walk-text').textContent;
-   document.querySelector('#how .ask-button').click();document.querySelector('.ask-dialog [data-chip]').click();
-   let copied='';navigator.clipboard.writeText=value=>{copied=value;return Promise.resolve();};document.querySelector('.ask-dialog [type=submit]').click();
-   return new Promise(resolve=>setTimeout(()=>resolve({terms,lit,stepHover,cleared,current,stepLit,ended,text,copied,open:document.querySelector('.ask-dialog').open}),50));})()`);
+   return {terms,lit,stepHover,cleared,current,stepLit,ended,text};})()`);
   assert.deepEqual(result.terms,['API','Redis'],'each name is linked once per panel');
   assert.deepEqual(result.lit,['redis']);
   const flowWalk=await pageValue(browser,`(function(){const start=document.querySelector('#flow figcaption .walk-start');start.click();const hidden=start.hidden;document.querySelector('.walk-bar [data-walk=next]').click();const lit=[...document.querySelectorAll('#flow .reader-highlight')].map(e=>e.dataset.nodeId||e.dataset.edgeId);const text=document.querySelector('.walk-text').textContent;document.querySelector('.walk-bar [data-walk=end]').click();return {hidden,lit,text,restored:!start.hidden&&!document.querySelector('.walk-bar')};})()`);
@@ -504,10 +743,6 @@ test('text names light their diagram nodes and walk-throughs step through steps 
   assert.ok(result.stepLit.includes('redis-to-api-1'));
   assert.equal(result.ended,true);
   assert.equal(result.text,'API → Redis: Read cache');
-  assert.match(result.copied,/Where: Panel 2 "Where does the request go\?" \(ID: how\)/);
-  assert.match(result.copied,/Question: I do not follow this part/);
-  assert.match(result.copied,/patch explainer/);
-  assert.equal(result.open,false);
   const placement=`(function(){const guide=document.querySelector('#how .guided'),figure=guide.querySelector('.guide-figure').getBoundingClientRect(),text=guide.querySelector('.guide-text').getBoundingClientRect();return {beside:guide.classList.contains('beside'),right:figure.left>=text.right,above:figure.bottom<=text.top,fit:guide.querySelector('.diagram-preview').dataset.diagramFit};})()`;
   assert.deepEqual(await pageValue(browser,placement),{beside:true,right:true,above:false,fit:'fit'},'steps read beside the diagram they walk through');
   await browser.cdp.send('Emulation.setDeviceMetricsOverride',{width:600,height:900,deviceScaleFactor:1,mobile:false},await browser.sessionPromise);

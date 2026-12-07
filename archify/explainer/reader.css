@@ -25,7 +25,7 @@ code{font-size:.86em;background:var(--code);border:1px solid var(--rule);padding
 
 /* Page frame */
 .shell{width:min(1280px,calc(100% - 64px));margin:auto}
-.masthead{display:flex;align-items:center;justify-content:space-between;gap:32px;padding:36px 0 22px}
+.masthead{position:relative;display:flex;align-items:center;justify-content:space-between;gap:32px;padding:36px 0 22px}
 h1{font:700 26px/1.35 var(--sans);color:var(--ink);letter-spacing:-.015em;max-width:900px;overflow-wrap:anywhere}
 /* Toolbar: one height, one radius, one type size for every control */
 .js .tools{display:flex!important;align-items:center;gap:8px;flex-shrink:0}
@@ -45,7 +45,7 @@ h1{font:700 26px/1.35 var(--sans);color:var(--ink);letter-spacing:-.015em;max-wi
 .tool-menu{position:relative}
 /* The same control shape for the walk-through bar, its start buttons and the question dialog */
 .walk-bar button,.walk-start:not(.text-button),.ask-dialog footer button{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px;border:1px solid var(--control-border,var(--rule-strong));border-radius:8px;font-size:12.5px;line-height:1}
-.ask-dialog footer button{height:32px;padding:0 14px}
+.ask-dialog footer button{height:32px;padding:0 14px;white-space:nowrap}
 .tool-menu [aria-haspopup] .tool-icon:last-child{width:13px;height:13px;margin-left:1px;transition:transform .15s}
 .tool-menu [aria-expanded=true] .tool-icon:last-child{transform:rotate(180deg)}
 .style-swatch{width:14px;height:14px;flex-shrink:0;border-radius:50%;box-shadow:inset 0 0 0 1px rgb(0 0 0/.12)}
@@ -381,18 +381,13 @@ html[data-style="swiss"] :is(.colophon-btn,.colophon-star,.colophon-star-pill,.c
 .ask-button:hover{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 40%,var(--rule))}
 .ask-floating{position:absolute;z-index:20;font-size:12px;padding:3px 10px;border-radius:999px;background:var(--ink);color:var(--paper);border:0;box-shadow:0 4px 14px rgb(0 0 0/.18)}
 .ask-floating:hover{background:var(--accent);color:#fff}
-/* Follow-up dialog: where the question points, suggested questions, the reader's words, then copy. */
+/* Follow-up composer and manual-copy dialog. */
 .ask-dialog{width:min(560px,calc(100vw - 32px));padding:0;border-radius:14px}
 .ask-dialog form{margin:0;display:flex;flex-direction:column;gap:14px;padding:20px 22px 18px}
 .ask-dialog header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
 .ask-dialog h2{font:600 16px/1.35 var(--sans);color:var(--ink)}
 .ask-where{margin-top:3px;font-size:12.5px;line-height:1.5;color:var(--muted);overflow-wrap:anywhere}
-.ask-close{display:grid;place-items:center;flex-shrink:0;width:28px;height:28px;margin:-3px -5px 0 0;padding:0;border:0;border-radius:50%;background:none;color:var(--faint);transition:background .15s,color .15s}
-.ask-close:hover{background:color-mix(in srgb,var(--ink) 6%,transparent);color:var(--ink)}
-.ask-close:focus{outline:none}
-.ask-close:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-.ask-close svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
-.ask-dialog blockquote{margin:0;padding:9px 12px;border-radius:8px;background:var(--sunk);box-shadow:inset 3px 0 0 var(--accent);font-size:13px;line-height:1.6;color:var(--secondary);max-height:120px;overflow:auto}
+.ask-dialog blockquote,.follow-up-list blockquote,.follow-up-annotation blockquote{margin:0;padding:9px 12px;border-radius:8px;background:var(--sunk);box-shadow:inset 3px 0 0 var(--accent);font-size:13px;line-height:1.6;color:var(--secondary);max-height:120px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 .ask-chips{display:flex;flex-wrap:wrap;gap:6px}
 .ask-chips button{height:28px;padding:0 12px;border:1px solid var(--rule-strong);border-radius:999px;background:var(--panel);font-size:12.5px;line-height:1;color:var(--secondary);transition:background .15s,color .15s,border-color .15s}
 .ask-chips button:hover{color:var(--accent-ink);border-color:color-mix(in srgb,var(--accent) 45%,var(--rule))}
@@ -409,7 +404,38 @@ html[data-style="swiss"] :is(.colophon-btn,.colophon-star,.colophon-star-pill,.c
 .ask-dialog .primary kbd{margin-left:2px;font:500 10.5px/1 var(--sans);opacity:.75}
 :root[data-theme=dark] .ask-dialog .primary{color:#0c0d10}
 @media(max-width:560px){.ask-note{flex-basis:100%;margin:0 0 4px}.ask-dialog footer{flex-wrap:wrap;justify-content:flex-end}}
-@media print{.ask-button,.ask-floating{display:none!important}}
+/* Saved follow-ups */
+.follow-up-list,.follow-up-annotation{background:var(--panel);color:var(--ink);border:1px solid var(--rule-strong);border-radius:12px;overflow:auto}
+.follow-up-list{position:absolute;z-index:37;inset-inline-end:0;top:calc(100% - 8px);width:min(440px,100%);max-height:40vh;padding:14px 16px;box-shadow:0 12px 32px rgb(0 0 0/.16)}
+.follow-up-list>header,.follow-up-annotation>header,.follow-up-annotation>footer{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.follow-up-list>header{justify-content:flex-end}
+@media(max-width:600px){.follow-up-list{position:static;width:100%;margin-top:-16px}}
+.follow-up-list h2,.follow-up-annotation h2{font-size:15px;line-height:1.4;overflow-wrap:anywhere}
+.follow-up-list section{margin-top:12px}
+.follow-up-list ol{list-style:none;padding:0;margin:4px 0 0}
+.follow-up-list li{margin:4px 0}
+.follow-up-list li button{border-color:transparent;background:none;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%;padding:3px 8px}
+.follow-up-list li button:hover,.follow-up-list li button[aria-expanded=true]{background:var(--sunk);border-color:var(--rule-strong)}
+.follow-up-list small,.follow-up-status{font-size:12px;color:var(--bad);overflow-wrap:anywhere}
+.follow-up-list>header .follow-up-status{color:var(--muted);margin-right:auto}
+.follow-up-list button:disabled{opacity:.5;cursor:default}
+.follow-up-list-quote{margin-top:8px}
+.follow-up-annotation{position:fixed;z-index:45;width:min(396px,calc(100vw - 16px));max-height:65vh;padding:14px;box-shadow:0 12px 32px rgb(0 0 0/.22)}
+.follow-up-annotation .follow-up-body{white-space:pre-wrap;overflow-wrap:anywhere}
+.follow-up-annotation>*+*{margin-top:8px}
+.follow-up-annotation .follow-up-status:empty{display:none}
+.follow-up-annotation button,.follow-up-list>header button{padding:3px 9px;font-size:12px}
+.follow-up-annotation>footer{justify-content:flex-end;padding:0}
+.follow-up-markers{display:inline-flex;gap:4px;align-items:center;vertical-align:middle;margin-inline:4px;user-select:none;white-space:normal;max-width:100%;flex-wrap:wrap}
+.follow-up-marker,.follow-up-marker:hover{display:inline-grid;place-items:center;min-width:26px;min-height:26px;aspect-ratio:1;padding:0 4px;border:0;border-radius:50%;background:#8b253c;color:#fff;font:700 12px/1 var(--sans);font-variant-numeric:tabular-nums}
+@media(pointer:coarse){.follow-up-marker,.follow-up-marker:hover{min-width:34px;min-height:34px}}
+.follow-up-marker:hover,.follow-up-marker[aria-expanded=true]{box-shadow:0 0 0 2px var(--panel),0 0 0 4px #a8445b}
+@media screen{
+  .panel:has(.follow-up-panel-markers [aria-expanded=true]){border-color:#a8445b;box-shadow:inset 0 0 0 1px #a8445b}
+  ::highlight(archify-follow-ups){background-color:#f1cbd4;color:#511826}
+  :root[data-theme=dark] ::highlight(archify-follow-ups){background-color:#74273e;color:#fff}
+}
+@media print{.ask-button,.ask-floating,[data-follow-up-ui]{display:none!important}}
 
 /* Dialogs */
 dialog{color:var(--ink);background:var(--panel);border:1px solid var(--rule);border-radius:12px;box-shadow:0 24px 80px rgb(0 0 0/.25)}

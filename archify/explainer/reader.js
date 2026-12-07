@@ -981,100 +981,6 @@
     const text = button.closest('figure').querySelector('pre code').textContent;
     copyText(text).then(()=>{button.textContent = words.copied;setTimeout(()=>{button.textContent = words.copy;},1600);},()=>notify(say('Copy failed. Select the code and copy it manually.','复制失败，请选中代码后手动复制。')));
   }));
-  // Follow-up questions: a reader asks about a panel, or about selected text in it, and copies a
-  // message that names the page, the panel ID and the quote, so the agent can revise just that panel.
-  function setupAsk() {
-    const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
-    const closeIcon = svgIconEl('M4 4l8 8M12 4l-8 8');
-    closeIcon.setAttribute('aria-hidden','true');
-    const chipButtons = Array.isArray(words.askChips)
-      ? words.askChips.map(chip=>domEl('button',{type:'button','data-chip':true},String(chip)))
-      : [];
-    const dialog = domEl('dialog',{class:'ask-dialog'},
-      domEl('form',{method:'dialog'},
-        domEl('header',{},
-          domEl('div',{},domEl('h2',{id:'ask-title'},words.ask),domEl('p',{class:'ask-where'})),
-          domEl('button',{type:'button',class:'ask-close','data-ask-cancel':true,'aria-label':words.askCancel},closeIcon),
-        ),
-        domEl('blockquote',{hidden:true}),
-        domEl('div',{class:'ask-chips',role:'group','aria-label':words.askQuestion},...chipButtons),
-        domEl('textarea',{rows:'4','aria-labelledby':'ask-title',placeholder:words.askPlaceholder}),
-        domEl('footer',{},
-          domEl('p',{class:'ask-note',role:'status'},words.askNote),
-          domEl('button',{type:'button','data-ask-cancel':true},words.askCancel),
-          domEl('button',{type:'submit',class:'primary'},words.askCopy,domEl('kbd',{},mac ? '⌘↵' : 'Ctrl ↵')),
-        ),
-      ),
-    );
-    document.body.append(dialog);
-    const area = dialog.querySelector('textarea'), quoteBox = dialog.querySelector('blockquote'), note = dialog.querySelector('.ask-note');
-    // The generated message left in the textarea after a failed copy; a retry copies it unchanged,
-    // while editing or clicking a chip strips its outer envelope instead of nesting a second copy.
-    let context = null, manual = null;
-    const open = (panel, quote = '') => {
-      const number = panel.id === 'answer' ? words.answer : panel.querySelector('.panel-id')?.textContent.trim();
-      const title = panel.id === 'answer' ? words.answer : panel.dataset.title || panel.querySelector('h2')?.textContent.trim();
-      context = {panel,quote,number,title}; manual = null;
-      dialog.querySelector('.ask-where').textContent = panel.id === 'answer' ? title : say(`Panel ${number} · ${title}`,`面板 ${number} · ${title}`);
-      all('[data-chip]',dialog).forEach(chip=>chip.setAttribute('aria-pressed','false'));
-      quoteBox.hidden = !quote; quoteBox.textContent = quote;
-      area.value = ''; note.textContent = words.askNote; dialog.showModal(); area.focus();
-    };
-    function questionBody() {
-      const value = area.value;
-      if (!manual) return value;
-      const body = manual.prefix && value.startsWith(manual.prefix) ? value.slice(manual.prefix.length) : value;
-      return manual.suffix && body.endsWith(manual.suffix) ? body.slice(0, -manual.suffix.length) : body;
-    }
-    // A suggested question is added once; choosing it again takes it back out.
-    dialog.querySelectorAll('[data-chip]').forEach(chip=>chip.addEventListener('click',()=>{
-      const lines = questionBody().split('\n').filter(line=>line.trim()), on = !lines.includes(chip.textContent);
-      manual = null;
-      area.value = (on ? [...lines,chip.textContent] : lines.filter(line=>line !== chip.textContent)).join('\n');
-      chip.setAttribute('aria-pressed',String(on)); area.focus();
-    }));
-    area.addEventListener('keydown',event=>{ if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); dialog.querySelector('form').requestSubmit(); } });
-    dialog.querySelectorAll('[data-ask-cancel]').forEach(button=>button.addEventListener('click',()=>dialog.close()));
-    function buildMessage(question) {
-      const {panel,quote,number,title} = context, page = document.querySelector('.masthead')?.dataset.title || document.querySelector('h1')?.textContent.trim();
-      const file = location.protocol === 'file:' ? decodeURIComponent(location.pathname) : location.href.split('#')[0];
-      const quoteMark = text => english ? `"${text}"` : `「${text}」`;
-      const lines = [
-        `${words.askPage}${say(': ','：')}${quoteMark(page)}`,
-        `${words.askFile}${say(': ','：')}${file}`,
-        `${words.askWhere}${say(': ','：')}${panel.id === 'answer' ? title : say(`Panel ${number} ${quoteMark(title)}`,`面板 ${number}${quoteMark(title)}`)}${say(` (ID: ${panel.id})`,`（ID: ${panel.id}）`)}`,
-        ...(quote ? [`${words.askQuoteLabel}${say(': ','：')}${quoteMark(quote)}`] : []),
-      ];
-      const prefix = `${lines.join('\n')}\n${words.askQuestion}${say(': ','：')}`;
-      const suffix = panel.id === 'answer' ? '' : `\n${words.askPatch}`;
-      return { prefix, suffix, text: `${prefix}${question}${suffix}` };
-    }
-    dialog.querySelector('form').addEventListener('submit',event=>{
-      event.preventDefault();
-      const payload = manual !== null && area.value === manual.text ? manual : buildMessage(questionBody().trim() || words.askChips[0]);
-      copyText(payload.text).then(()=>{ manual = null; dialog.close(); notify(words.askCopied); },()=>{ manual = payload; area.value = payload.text; area.focus(); area.select(); note.textContent = say('Copy failed. The text is selected; copy it manually.','复制失败，已选中文本，请手动复制。'); });
-    });
-    all('.panel').forEach(panel=>{
-      const button = document.createElement('button'); button.type = 'button'; button.className = 'ask-button interactive'; button.textContent = words.ask;
-      button.addEventListener('click',()=>open(panel));
-      panel.querySelector('.panel-head')?.append(button);
-    });
-    const floating = document.createElement('button'); floating.type = 'button'; floating.className = 'ask-floating'; floating.textContent = words.askQuote; floating.hidden = true;
-    document.body.append(floating);
-    let selected = null;
-    document.addEventListener('selectionchange',()=>{
-      const selection = getSelection(), text = selection.toString().replace(/\s+/g,' ').trim();
-      const panel = selection.rangeCount ? selection.getRangeAt(0).commonAncestorContainer.parentElement?.closest?.('.panel') || (selection.getRangeAt(0).commonAncestorContainer.closest?.('.panel')) : null;
-      if (!panel || text.length < 2 || dialog.open) { floating.hidden = true; selected = null; return; }
-      const box = selection.getRangeAt(0).getBoundingClientRect();
-      selected = {panel,text:text.slice(0,400)};
-      floating.style.left = `${Math.max(8,Math.min(innerWidth - 120,box.left + box.width / 2 - 45 + scrollX))}px`;
-      floating.style.top = `${box.top + scrollY - 38}px`;
-      floating.hidden = false;
-    });
-    floating.addEventListener('mousedown',event=>event.preventDefault());
-    floating.addEventListener('click',()=>{ if (selected) open(selected.panel,selected.text); floating.hidden = true; });
-  }
   // Source cards: hovering or focusing a citation shows where the claim comes from, with the pinned
   // code excerpt for a repository source, so a reader can check it without leaving the page.
   const sourceIconPaths = {
@@ -1191,7 +1097,7 @@
   cropDiagramPreviews();
   linkTerms();
   setupWalks();
-  setupAsk();
+  setupExplainerFollowUps({ root, words, say, domEl, all, copyText, notify, replan: () => { layoutBoard(); ensureDiagramReadability(); } });
   setupSourceCards();
   all('[data-feedback-menu]').forEach(menu=>{
     const summary = menu.querySelector('summary'), copyBtn = menu.querySelector('[data-copy-email]');
