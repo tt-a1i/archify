@@ -481,6 +481,8 @@ const ZH_CN = {
   "file preview": "文件预览",
   " · no specific finding line": " · 没有具体发现行号",
   "Source is unavailable in this report. Re-analyze with the local service, or read this file in your editor.": "报告未包含此处源码。可通过本地服务重新分析，或在编辑器中打开文件。",
+  "Loading captured source…": "正在读取已捕获的源码…",
+  "Could not load captured source. Reopen the file to retry.": "无法读取已捕获的源码。请重新打开文件重试。",
   "Captured changes vs base commit ": "已捕获的变更，对照基线提交 ",
   " · No changes": " · 没有变化",
   "+ Added": "+ 新增",

@@ -55,7 +55,7 @@ export function createDataflowOutput({
 
     function renderStageHeader(stage, index, cx) {
       const { text, font, lines, fitsSingleLine, fitsWrapped } = measureStageHeader(stage, index);
-      const open = `<text x="${cx}" y="${layout.stageY + 22}" class="t-dim" font-size="${font}" font-weight="600" text-anchor="middle">`;
+      const open = `<text x="${cx}" y="${layout.stageY + 22}" class="t-heading" font-size="${font}" font-weight="600" text-anchor="middle">`;
       if (fitsSingleLine || !fitsWrapped) return `${open}${esc(text)}</text>`;
       const content = lines.length === 1 ? esc(text) : lines.map((line, i) =>
         `<tspan x="${cx}" dy="${i ? font + 4 : 0}">${esc(line)}</tspan>`).join('');
