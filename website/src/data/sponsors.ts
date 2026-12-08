@@ -160,16 +160,16 @@ export const devinAmbassador = {
     zh: 'Devin',
   },
   category: {
-    en: 'DEVIN AMBASSADOR',
-    zh: 'DEVIN AMBASSADOR',
+    en: 'DEVIN',
+    zh: 'DEVIN',
   },
   headline: {
     en: 'Meet Devin, the AI software engineer.',
     zh: '认识 Devin，AI 软件工程师。',
   },
   summary: {
-    en: "Archify’s author is a Devin Ambassador. Much of Archify’s development and automated PR review runs on Devin, so we feature it here on our own initiative, unpaid, to help more developers discover it.",
-    zh: 'Archify 作者是 Devin 大使。Archify 的很多开发和自动 PR review 都是用 Devin 完成的，我们主动在这里推荐它，不收取任何费用，帮助更多开发者认识 Devin。',
+    en: "Much of Archify’s development and automated PR review runs on Devin, so we feature it here on our own initiative to help more developers discover it.",
+    zh: 'Archify 的很多开发和自动 PR review 都是用 Devin 完成的，我们主动在这里推荐它，帮助更多开发者认识 Devin。',
   },
   highlight: {
     en: 'Added on our own initiative',
