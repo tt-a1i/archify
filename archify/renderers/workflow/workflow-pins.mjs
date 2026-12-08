@@ -185,7 +185,7 @@ export function createWorkflowPinChecks(scene, routeAccess, acceptsFix) {
   } = scene;
   const {
     clearStraightAutomaticPlan, pathCache, edgeSides, pathFor, labelRectFor,
-    firstRouteNodeCollision, candidateLabelRect, independentAutomaticRoute,
+    settleLabelSlides, firstRouteNodeCollision, candidateLabelRect, independentAutomaticRoute,
   } = routeAccess;
 
   function verifiedEdgeFix(edge, message, mutator) {
@@ -1019,6 +1019,7 @@ export function createWorkflowPinChecks(scene, routeAccess, acceptsFix) {
         }
       }
     }
+    settleLabelSlides();
     validateReadablePairwisePinConflicts();
   }
 
