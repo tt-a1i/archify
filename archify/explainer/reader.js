@@ -1397,11 +1397,14 @@
     document.addEventListener('click',event => {
       if (!dialog.open && !manual.open && !event.target.closest('[data-follow-up-ui]') && event.target !== toggle) hide();
     });
-    document.addEventListener('keydown',event => {
+    const dismissWithEscape = event => {
       if (event.key !== 'Escape') return;
-      if (annotation.contains(event.target)) hide(true);
-      if (list.contains(event.target)) { toggle.click(); focus(toggle); }
-    });
+      event.stopPropagation();
+      if (event.currentTarget === annotation) hide(true);
+      else { toggle.click(); focus(toggle); }
+    };
+    annotation.addEventListener('keydown',dismissWithEscape);
+    list.addEventListener('keydown',dismissWithEscape);
     manual.querySelector('button').onclick = () => manual.close();
     copyAll.onclick = () => copy(output,records.length);
     edit.onclick = () => open(current.record,edit,current);

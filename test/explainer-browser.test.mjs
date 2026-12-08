@@ -860,6 +860,15 @@ test('Explainer follow-ups keep authored anchors through walkthrough and referen
    getSelection().removeAllRanges();getSelection().addRange(range);
   })()`);
   await saveSelection('Explain the timing','the audit log for 5ms');
+  await activate('.walk-bar [data-walk=next]');
+  await activate(toggle);
+  await activate('#read-audit .follow-up-marker');
+  await keyboardPress(browser,'Escape');
+  assert.deepEqual(await read(`[document.querySelector('.follow-up-annotation').hidden,
+   document.activeElement.classList.contains('follow-up-marker'),document.querySelector('.walk-count')?.textContent]`),[true,true,'2 / 2']);
+  await keyboardActivate(browser,'.follow-up-list li button','Escape');
+  assert.deepEqual(await read(`[document.querySelector('.follow-up-list').hidden,
+   document.activeElement.getAttribute('aria-controls'),document.querySelector('.walk-count')?.textContent]`),[true,'explainer-follow-up-list','2 / 2']);
   await activate('.walk-bar [data-walk=end]');
   await activate(toggle);
   assert.equal(await read('document.querySelectorAll("#read-audit .follow-up-marker").length'),1);
@@ -900,6 +909,12 @@ test('Explainer follow-ups track cited passages through swaps and preserve unver
  doc.sources.push({id:'another',title:'Another source'});
  doc.panels[0].blocks[0].text=[passage('example'),passage('another')].join('\n\n');
  const file=generateFollowUpPage(doc,name);
+ const server=createServer((req,res)=>{
+  res.setHeader('Content-Type','text/html; charset=utf-8');
+  res.setHeader('Cache-Control','no-store');
+  res.end(fs.readFileSync(file));
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  const read=expression=>pageValue(browser,expression);
  const toggle='[aria-controls=explainer-follow-up-list]';
  const paint=()=>read('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
@@ -908,12 +923,12 @@ test('Explainer follow-ups track cited passages through swaps and preserve unver
   doc.panels[0].blocks[0].text=text;
   generateFollowUpPage(doc,name);
   await followUpNavigation(browser,'Page.reload',{ignoreCache:true});
-  await paint();
-  await read(`document.querySelector('${toggle}').click()`);
+  assert.match(await followUpCount(read,toggle,2),/ \(2\)$/);
+  await keyboardActivate(browser,toggle);
   await paint();
  };
  try {
-  await inspectPublicHtml(browser,{artifactPath:file,width:1280,keyboard:false});
+  await followUpNavigation(browser,'Page.navigate',{url:`http://127.0.0.1:${server.address().port}/citation-identity.html?theme=light`});
   // The previous candidate stored offsets against visible text only.
   const text=`Why does it work?\n${plain}\n${plain}`,quote='5ms',start=text.indexOf(quote),end=start+quote.length;
   const before=text.slice(0,start),after=text.slice(end,end+64);
@@ -961,7 +976,10 @@ test('Explainer follow-ups track cited passages through swaps and preserve unver
   assert.match(await read('document.querySelector(".follow-up-list").innerText'),/Follow the first source\s*Original text location changed/);
   await read(`[...document.querySelectorAll('.follow-up-list li button')].find(button=>button.textContent.endsWith('Follow the first source')).click()`);
   assert.equal(await read('document.querySelector(".follow-up-annotation blockquote").textContent'),'5ms');
- } finally { await browser.close(); }
+ } finally {
+  await browser.close();
+  await new Promise(resolve=>server.close(resolve));
+ }
 });
 
 test('Explainer follow-ups work by pointer with an open list in a storage-denied sandbox',{skip:!chrome},async()=>{
