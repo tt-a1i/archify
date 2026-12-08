@@ -26,7 +26,7 @@ function rejects(records, pattern, root = docs) {
 }
 
 test('source-case publication accepts all real bilingual fixed-commit bindings', () => {
-  assert.deepEqual(sourceCases.map(item => item.slug), ['astron-agent-runtime', 'cobra-genman', 'dify-plugin-sandbox', 'browser-use-repl-guard', 'cline-plugin-hook-sandbox', 'opencode-permission-policy-auth']);
+  assert.deepEqual(sourceCases.map(item => item.slug), ['astron-agent-runtime', 'cobra-genman', 'dify-plugin-sandbox', 'browser-use-repl-guard', 'cline-plugin-hook-sandbox', 'opencode-permission-policy-auth', 'mcp-ts-sdk-http-auth-session']);
   assert.deepEqual(sourceCases.map(item => item.repository.revision), [
     'a77c92a9dcd15dc55f5c2b19f778e643cb2e41f1',
     'e392f3204db0445f1f4ad47448b04d8c8ad04c2a',
@@ -34,8 +34,9 @@ test('source-case publication accepts all real bilingual fixed-commit bindings',
     '30dffbb9285e7bd8d2c81698d8a4712d5953ada5',
     'fa6a3452b84b64cf6b04c59aebdb42f1386c540a',
     '7d1900c27b1e838970d1c8360990ef7bde981236',
+    'afbf9de8303246c7af7a60fa5baa5c85fe6e20db',
   ]);
-  assert.deepEqual(sourceCases.map(item => item.en.evidence.length), [11, 7, 7, 6, 6, 6]);
+  assert.deepEqual(sourceCases.map(item => item.en.evidence.length), [11, 7, 7, 6, 6, 6, 6]);
   validateSourceCases(clone(sourceCases));
 });
 
@@ -109,7 +110,7 @@ test('source-case publication fails closed for missing, empty, or revision-misma
 test('all built source articles publish static evidence, reciprocal metadata, and discovery entries', () => {
   const sitemapUrls = parseSitemap(fs.readFileSync(path.join(output, 'sitemap.xml'), 'utf8'));
   const llms = fs.readFileSync(path.join(output, 'llms-full.txt'), 'utf8');
-  assert.equal(sitemapUrls.length, 272);
+  assert.equal(sitemapUrls.length, 275);
   assert.doesNotMatch(llms, /\[\[SOURCE_CASE_ARTICLES\]\]/);
   for (const item of sourceCases) for (const lang of ['en', 'zh']) {
     const file = `${lang === 'zh' ? 'zh/' : ''}${item.page}.html`;
