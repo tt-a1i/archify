@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1571,
+  "author": "humingyu234",
+  "title": "fix(workflow): slide a tucked edge label off an unrelated node",
+  "mergedAt": "2026-12-08T16:47:49Z",
+  "mergeCommit": "4c016e8a4cd7e6242e2e4eb1c0789059fdf1b89f",
+  "url": "https://github.com/tt-a1i/archify/pull/1571"
+}
