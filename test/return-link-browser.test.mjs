@@ -21,12 +21,14 @@ async function serve(t, directory) {
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(fs.readFileSync(file));
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise(resolve => server.close(resolve)));
+  // Chrome keeps spare connections open, and close() alone waits for them.
+  t.after(() => new Promise(resolve => { server.closeAllConnections?.(); server.close(resolve); }));
   return `http://127.0.0.1:${server.address().port}`;
 }
 
 test('meta.return goes back to the linking site, otherwise navigates to href, and joins toolbar navigation', {
   skip: chrome ? false : 'Set ARCHIFY_CHROME to run real-browser return control checks.',
+  timeout: 120_000,
 }, async (t) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-return-browser-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
