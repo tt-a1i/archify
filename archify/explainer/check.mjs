@@ -1533,12 +1533,14 @@ function deepEqualPlainJson(a, b) {
   return false;
 }
 
-function matchesKnownReaderWordsLocale(val, langAttr) {
+function matchesKnownReaderWordsLocale(val, langAttr, requiresMessages) {
   if (!isPlainObject(val)) return false;
-  const { facts, ...rest } = val;
+  const { facts, messages, ...rest } = val;
   if (facts !== undefined && (!isPlainObject(facts) || Object.keys(facts).length > 0)) return false;
   const expectedKey = String(langAttr || '').startsWith('zh') ? 'zh' : 'en';
-  return deepEqualPlainJson(rest, EXPLAINER_READER_WORDS[expectedKey]);
+  const { messages: expected, ...legacy } = EXPLAINER_READER_WORDS[expectedKey];
+  return deepEqualPlainJson(rest, legacy)
+    && (messages === undefined ? !requiresMessages : deepEqualPlainJson(messages, expected));
 }
 
 function isSafeReaderWordsObject(val) {
@@ -2000,8 +2002,10 @@ export function checkExplainerHtml(html, {
     const hasInterpolatingWordsReader = readerScripts.some(
       s => /\binnerHTML\b/.test(s.text || '') && /\bwords\s*\./.test(s.text || ''),
     );
+    const requiresMessages = readerScripts.some(s => /\bmessages\.diagramScroll\b/.test(s.text || ''));
     if (wordsPayload && (!isSafeReaderWordsObject(wordsPayload)
-      || (hasInterpolatingWordsReader && !matchesKnownReaderWordsLocale(wordsPayload, rootAttrs?.lang)))) {
+      || ((hasInterpolatingWordsReader || requiresMessages)
+        && !matchesKnownReaderWordsLocale(wordsPayload, rootAttrs?.lang, requiresMessages)))) {
       issue(
         'reader-words',
         'The embedded reader dictionary contains missing or unsafe entries.',
