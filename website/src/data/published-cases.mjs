@@ -75,6 +75,13 @@ export const PUBLISHED_CASES = [
     lang: 'en',
   },
   {
+    artifact: 'cases/mcp-ts-sdk-http-auth-session.architecture.html',
+    input: 'cases/mcp-ts-sdk-http-auth-session.architecture.json',
+    title: 'MCP TypeScript SDK: Streamable HTTP, OAuth & Session Guards',
+    description: "Explore the MCP TypeScript SDK's Streamable HTTP transport, opt-in Host header guard, Bearer expiresAt checks, and EventStore replay at afbf9de.",
+    lang: 'en',
+  },
+  {
     artifact: 'cases/explainer/tls-first-visit.html',
     input: 'cases/explainer/tls-first-visit.archify.md',
     title: 'What happens when a browser opens an HTTPS site for the first time?',
