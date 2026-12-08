@@ -470,7 +470,7 @@ function followUpCount(read,selector,count) {
   const finish=()=>{clearTimeout(timeout);observer.disconnect();resolve(toggle.textContent);};
   const observer=new MutationObserver(()=>{if(toggle.textContent.endsWith(suffix))finish();});
   const timeout=setTimeout(finish,4000);
-  observer.observe(toggle,{childList:true});
+  observer.observe(toggle,{childList:true,subtree:true});
  })`);
 }
 
@@ -562,7 +562,7 @@ test('Explainer follow-ups survive file reload and keep repeated source selectio
   await nextPaint();
   await clipboard();
   await read(`document.querySelector('${toggle}').click()`);
-  const markerText=region=>read(`[...document.querySelectorAll('${region} .follow-up-marker')].map(e=>e.textContent)`);
+  const markerText=region=>read(`[...document.querySelectorAll('${region} .follow-up-marker')].filter(e=>e.checkVisibility({visibilityProperty:true})).map(e=>e.textContent)`);
   assert.deepEqual(await markerText('#first-quote'),[]);
   assert.deepEqual(await markerText('#second-quote'),['2','3']);
   assert.deepEqual(await markerText('#why .panel-head'),['1']);
@@ -618,12 +618,23 @@ test('Explainer follow-ups survive file reload and keep repeated source selectio
    '1. Panel question edited','2. First position, third saved','3. Second position, first question <&> 中文','4. Second position, second question',
   ]);
   assert.match(await read('document.querySelector("#toast").textContent'),/Copied 4 follow-ups/);
+  const copyFourth=`${list} [aria-label="Copy question 4"]`;
+  await activate(copyFourth,' ');
+  const single=await read('clip');
+  assert.deepEqual(single.split('\n'),[
+   'Page: "Why does flush() wait?"',`File: ${file}`,'',
+   'Where: Panel 1 · Why why panel? (ID: why)','Quote: "Repeated phrase"',
+   '4. Second position, second question','','Use Archify panel replacement (patch explainer), keeping numbered panel IDs.',
+  ]);
+  assert.equal(await read('document.querySelector("#toast").textContent'),'Copied 1 follow-up.');
+  assert.equal(await read(`document.querySelector('${annotation}').hidden`),true);
   await read('rejectCopy=true');
-  await activate(copy);
+  await activate(copyFourth);
   const manual='dialog:has(#explainer-follow-up-copy-title)';
   assert.deepEqual(await read(`(() => {const area=document.querySelector('${manual} textarea');
-   return [area.value,area.selectionStart,area.selectionEnd,area===document.activeElement];})()`),[payload,0,payload.length,true]);
+   return [area.value,area.selectionStart,area.selectionEnd,area===document.activeElement];})()`),[single,0,single.length,true]);
   await keyboardPress(browser,'Escape');
+  assert.equal(await read(`document.activeElement.matches('${copyFourth}')`),true);
   await activate(marker(4));
   await activate(`${annotation} footer button:first-child`);
   await enter('Draft stays after storage fails');
@@ -1041,14 +1052,24 @@ test('Explainer follow-ups work by pointer with an open list in a storage-denied
   await paint();
   await read('scrollTo({top:40,behavior:"instant"})');
   assert.equal(await read(`scrollY>document.querySelector('${toggle}').getBoundingClientRect().height`),true);
+  await read(`document.querySelector('${toggle}').scrollIntoView({block:'nearest'})`);
   await paint();
+  const geometry=()=>read(`({
+   scroll:[scrollX,scrollY],height:document.documentElement.scrollHeight,
+   content:[...document.querySelectorAll('.panel,.panel-head,.verdict,.block p')].map(el=>el.getBoundingClientRect().toJSON())
+  })`);
+  const closed=await geometry();
   await click(toggle);
+  assert.deepEqual(await geometry(),closed);
   assert.match(await read(`document.querySelector('${list}').innerText`),/Persisted in a normal page/);
-  const copyPosition=await read(`(() => {
-   const box=document.querySelector('${list} header button').getBoundingClientRect();
-   return {top:box.top,bottom:box.bottom,height:innerHeight,scrollY};
-  })()`);
-  assert.ok(copyPosition.top>=0&&copyPosition.bottom<=copyPosition.height,`Copy all viewport position: ${JSON.stringify(copyPosition)}`);
+  assert.equal(await read(`(() => {
+   const box=document.querySelector('${list}').getBoundingClientRect();
+   return box.top>=0 && box.bottom<=innerHeight && innerWidth-box.right<=16 && box.height>box.width;
+  })()`),true);
+  await click(`${list} header button:last-child`);
+  assert.deepEqual(await geometry(),closed);
+  assert.equal(await read(`document.activeElement.matches('${toggle}')`),true);
+  await keyboardPress(browser,'Enter');
   await selectText();
   await paint();
   await click('.ask-floating');
@@ -1093,6 +1114,24 @@ test('Explainer follow-ups work by pointer with an open list in a storage-denied
   assert.equal(await read('document.documentElement.scrollWidth<=innerWidth'),true);
   assert.match(await read(`document.querySelector('${toggle}').textContent`),/\(2\)/);
 
+  await width(320,300);
+  await paint();
+  const outsideScroll=await read('scrollY');
+  await click('.follow-up-list [aria-label="Copy question 2"]',true);
+  assert.equal(await read('scrollY'),outsideScroll);
+  assert.ok(await read("document.querySelector('.follow-up-list > div').scrollTop>0"));
+  const selection=await read(`(() => {
+   const area=document.querySelector('${ask} textarea[readonly]');
+   return area && [area.value,area.selectionStart,area.selectionEnd];
+  })()`);
+  assert.ok(selection);
+  assert.match(selection[0],/Where: .*answer\)\nQuote: "Read"\n2\. Second temporary question$/);
+  assert.doesNotMatch(selection[0],/First temporary question/);
+  assert.deepEqual(selection.slice(1),[0,selection[0].length]);
+  await click(`${ask} footer button`,true);
+  assert.equal(await read('document.activeElement.getAttribute("aria-label")'),'Copy question 2');
+  await width(390);
+  await paint();
   await click('.follow-up-list li button',true);
   await click('.follow-up-annotation footer button',true);
   await read(`document.querySelector('${ask} textarea').select()`);

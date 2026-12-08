@@ -407,18 +407,23 @@ html[data-style="swiss"] :is(.colophon-btn,.colophon-star,.colophon-star-pill,.c
 /* Saved follow-ups */
 .js .follow-up-controls{display:contents!important}
 .follow-up-list,.follow-up-annotation{background:var(--panel);color:var(--ink);border:1px solid var(--rule-strong);border-radius:12px;overflow:auto}
-.follow-up-list{width:min(440px,100%);max-height:40vh;margin:0 0 16px auto;padding:14px 16px;box-shadow:var(--shadow)}
+.follow-up-list{position:fixed;z-index:18;inset:8px 8px 8px auto;width:min(320px,calc(100vw - 16px));display:flex;flex-direction:column;box-shadow:0 8px 30px rgb(0 0 0/.16);overscroll-behavior:contain}
 .follow-up-list>header,.follow-up-annotation>header,.follow-up-annotation>footer{display:flex;justify-content:space-between;align-items:center;gap:10px}
-.follow-up-list>header{justify-content:flex-end;flex-wrap:wrap;scroll-margin-block:8px}
-@media(max-width:600px){.follow-up-list{width:100%}}
+.follow-up-list>header{flex:none;flex-wrap:wrap;padding:10px 12px;border-bottom:1px solid var(--rule)}
+.follow-up-list>header h2{margin-right:auto}
+.follow-up-list>div{min-height:3rem;padding:0 12px 12px;overflow:auto;overscroll-behavior:contain}
+@media(max-width:600px){.follow-up-list{width:min(280px,80vw)}}
 .follow-up-list h2,.follow-up-annotation h2{font-size:15px;line-height:1.4;overflow-wrap:anywhere}
 .follow-up-list section{margin-top:12px}
 .follow-up-list ol{list-style:none;padding:0;margin:4px 0 0}
 .follow-up-list li{margin:4px 0}
-.follow-up-list li button{border-color:transparent;background:none;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%;padding:3px 8px}
-.follow-up-list li button:hover,.follow-up-list li button[aria-expanded=true]{background:var(--sunk);border-color:var(--rule-strong)}
+.follow-up-list li:has(button){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 6px;align-items:start}
+.follow-up-list li button:first-child{border-color:transparent;background:none;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;padding:3px 6px}
+.follow-up-list li button:first-child:hover,.follow-up-list li button[aria-expanded=true]{background:var(--sunk);border-color:var(--rule-strong)}
+.follow-up-list li button:last-child{grid-area:1/2;padding:3px 8px;font-size:12px}
+.follow-up-list li small{grid-column:1}
 .follow-up-list small,.follow-up-status{font-size:12px;color:var(--bad);overflow-wrap:anywhere}
-.follow-up-list>header .follow-up-status{color:var(--muted);margin-right:auto}
+.follow-up-list>header .follow-up-status{order:1;width:100%;color:var(--muted)}
 .follow-up-list button:disabled{opacity:.5;cursor:default}
 .follow-up-list-quote{margin-top:8px}
 .follow-up-annotation{position:fixed;z-index:45;width:min(396px,calc(100vw - 16px));max-height:65vh;padding:14px;box-shadow:0 12px 32px rgb(0 0 0/.22)}
@@ -428,6 +433,8 @@ html[data-style="swiss"] :is(.colophon-btn,.colophon-star,.colophon-star-pill,.c
 .follow-up-annotation button,.follow-up-list>header button{padding:3px 9px;font-size:12px}
 .follow-up-annotation>footer{justify-content:flex-end;padding:0}
 .follow-up-markers{display:inline-flex;gap:4px;align-items:center;vertical-align:middle;margin-inline:4px;user-select:none;white-space:normal;max-width:100%;flex-wrap:wrap}
+/* Keep the space for saved numbers when the reader closes the list. */
+body:has(.follow-up-list[hidden]) .follow-up-markers{visibility:hidden}
 .follow-up-marker,.follow-up-marker:hover{display:inline-grid;place-items:center;min-width:26px;min-height:26px;aspect-ratio:1;padding:0 4px;border:0;border-radius:50%;background:#8b253c;color:#fff;font:700 12px/1 var(--sans);font-variant-numeric:tabular-nums}
 @media(pointer:coarse){.follow-up-marker,.follow-up-marker:hover{min-width:34px;min-height:34px}}
 .follow-up-marker:hover,.follow-up-marker[aria-expanded=true]{box-shadow:0 0 0 2px var(--panel),0 0 0 4px #a8445b}

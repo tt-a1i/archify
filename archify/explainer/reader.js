@@ -1121,16 +1121,15 @@
     const list = named('list'), annotation = named('annotation'), heading = named('composer-title');
     const dialog = heading.closest('dialog'), form = dialog.firstElementChild;
     const [,quote,chips,area,footer] = form.children, [note,draft,cancel,save] = footer.children;
-    const [header,items] = list.children, [status,copyAll] = header.children;
+    const [header,items] = list.children, [,status,copyAll,closeList] = header.children;
     const [caption,answer,excerpt,error,actions] = annotation.children;
     const [number,close] = caption.children, [edit,remove] = actions.children;
-    const toggle = document.querySelector(`[aria-controls="${list.id}"]`), review = toggle.textContent;
+    const toggle = document.querySelector(`[aria-controls="${list.id}"]`);
     const floating = document.querySelector('.ask-floating'), manual = named('copy-title').closest('dialog');
     const selectedCopy = manual.querySelector('textarea'), mast = document.querySelector('.masthead');
-    const stale = messages.locationChanged;
-    const temporary = messages.temporaryStorage;
+    const {locationChanged:stale,temporaryStorage:temporary} = messages;
     const panels = new Map(all('.board > .panel').map((element,order) => [element.id,{
-      element,order,panelId:element.id,title:element.dataset.title || words.answer,
+      element,order,panelId:element.id,title:element.dataset.title || words.answer,ask:element.querySelector('.ask-button'),
       number:element.querySelector('.panel-id').textContent.trim(),
     }]));
     const title = ({panelId,title,number}) => panelId === 'answer' ? title : formatMessage(messages.panelTitle,number,title);
@@ -1148,7 +1147,7 @@
       try { file = decodeURIComponent(url.pathname); } catch { file = url.pathname; }
       file = url.host ? '//'+url.host+file : file.replace(/^\/([a-z]:\/)/i,'$1');
     }
-    const namespace = 'archify-follow-ups:v1:', page = root.dataset.artifact, href = address(new URL(url));
+    const namespace = 'archify-follow-ups:v1:', page = root.dataset.artifact, href = address(url);
     const prefix = namespace+JSON.stringify([page,href])+':';
     function owns(key) {
       if (key?.startsWith(prefix)) return true;
@@ -1227,6 +1226,13 @@
       try { await copyText(value); notify(formatMessage(count === 1 ? messages.followUpCopiedOne : messages.followUpsCopied,count)); }
       catch { selectedCopy.value = value; manual.showModal(); selectedCopy.select(); }
     }
+    function copyOne(panel,anchor,question) {
+      const lines = [...pageLines(),'',panelLine(panel)];
+      if (anchor) lines.push(quoteLine(anchor));
+      lines.push(question);
+      if (panel.panelId !== 'answer') lines.push('',messages.patchPanels);
+      copy(lines,1);
+    }
 
     const target = row => row.mark || row.button;
     const annotationControl = {'aria-controls':annotation.id,'aria-expanded':'false'};
@@ -1241,7 +1247,8 @@
     }
     function render() {
       const active = document.activeElement, opened = current?.key;
-      const focused = rows.find(row => row.mark === active || row.button === active)?.key;
+      const controls = ['mark','button','copy'];
+      const focused = rows.find(row => controls.some(key => row[key] === active));
       hide();
       for (const mark of all('.follow-up-markers')) {
         const parent = mark.parentNode;
@@ -1249,8 +1256,8 @@
         parent.normalize();
       }
       CSS.highlights?.delete(highlight);
-      toggle.textContent = review+say(` (${records.length})`,`（${records.length}）`);
-      if (list.hidden) return;
+      toggle.querySelector('[data-count]').textContent = records.length;
+      if (list.hidden && !records.length && !rows.length) return;
       copyAll.disabled = !records.length;
       showText(status,denied || memory.size ? temporary : records.length ? '' : messages.noFollowUps);
       rows = [];
@@ -1291,7 +1298,8 @@
             const label = `${row.number}. ${row.record.body}`;
             output.push(label);
             row.button = button(label,annotationControl,() => show(row,true));
-            ol.append(domEl('li',{},row.button,row.stale && domEl('small',{},stale)));
+            row.copy = button(words.copy,{'aria-label':words.askCopy+' '+row.number},() => copyOne(context,anchor,label));
+            ol.append(domEl('li',{},row.button,row.stale && domEl('small',{},stale),row.copy));
             if (row.stale) continue;
             const range = row.place?.range, end = row.place?.end ?? -1;
             if (!marks.has(end)) marks.set(end,{range,run:domEl('span',{
@@ -1331,14 +1339,17 @@
           }
         }
       }
-      if (painted?.size) CSS.highlights.set(highlight,painted);
+      if (!list.hidden && painted?.size) CSS.highlights.set(highlight,painted);
       if (rows.some(row => row.record.panelId !== 'answer')) output.push('',messages.patchPanels);
       relayout();
+      position();
       const next = rows.find(row => row.key === opened);
       if (next) show(next,false,annotation.contains(active));
       else if (opened && annotation.contains(active)) focus(toggle);
-      const row = rows.find(row => row.key === focused);
-      if (focused) focus(row ? target(row) : toggle);
+      if (focused) {
+        const key = controls.find(key => focused[key] === active);
+        focus(rows.find(row => row.key === focused.key)?.[key] || toggle);
+      }
     }
 
     function expand(row,value) {
@@ -1353,6 +1364,12 @@
       annotation.hidden = true;
     }
     function position() {
+      if (!list.hidden) {
+        const box = (current?.mark || panels.get('answer').ask).getBoundingClientRect();
+        const above = box.top > innerHeight / 2;
+        list.style.top = (above ? 8 : Math.max(8,box.bottom+8))+'px';
+        list.style.bottom = (above ? Math.max(8,innerHeight-box.top+8) : 8)+'px';
+      }
       if (!current) return;
       const box = target(current).getBoundingClientRect();
       positionCard(annotation,box,8,box.left);
@@ -1381,14 +1398,14 @@
       return () => scrollTo(x,block ? scrollY+block.getBoundingClientRect().top-top : y);
     }
     toggle.hidden = false;
-    toggle.onclick = () => {
-      const restore = reading();
+    toggle.onclick = closeList.onclick = () => {
       list.hidden = !list.hidden;
       expanded(toggle,!list.hidden);
-      if (list.hidden) { render(); relayout(); }
-      else refresh();
-      restore();
-      if (!list.hidden) header.scrollIntoView({block:'nearest'});
+      if (list.hidden) {
+        hide();
+        CSS.highlights?.delete(highlight);
+      } else refresh();
+      focus(list.hidden ? toggle : closeList);
     };
     close.onclick = () => hide(true);
     window.addEventListener('scroll',position,true);
@@ -1397,14 +1414,12 @@
     document.addEventListener('click',event => {
       if (!dialog.open && !manual.open && !event.target.closest('[data-follow-up-ui]') && event.target !== toggle) hide();
     });
-    const dismissWithEscape = event => {
+    list.onkeydown = annotation.onkeydown = event => {
       if (event.key !== 'Escape') return;
       event.stopPropagation();
       if (event.currentTarget === annotation) hide(true);
-      else { toggle.click(); focus(toggle); }
+      else closeList.click();
     };
-    annotation.addEventListener('keydown',dismissWithEscape);
-    list.addEventListener('keydown',dismissWithEscape);
     manual.querySelector('button').onclick = () => manual.close();
     copyAll.onclick = () => copy(output,records.length);
     edit.onclick = () => open(current.record,edit,current);
@@ -1462,11 +1477,8 @@
       }
     };
     draft.onclick = () => {
-      const {record} = composer, lines = [...pageLines(),'',panelLine(record)];
-      if (record.anchor) lines.push(quoteLine(record.anchor));
-      lines.push('1. '+area.value);
-      if (record.panelId !== 'answer') lines.push('',messages.patchPanels);
-      if (area.value.trim()) copy(lines,1);
+      const {record} = composer;
+      if (area.value.trim()) copyOne(record,record.anchor,'1. '+area.value);
     };
     form.onsubmit = save.onclick = async event => {
       event.preventDefault();
@@ -1495,8 +1507,7 @@
 
     const question = ({panelId,title,number},anchor = null) => ({panelId,title,number,anchor,body:''});
     for (const panel of panels.values()) {
-      panel.ask = button(words.ask,{class:'ask-button interactive','aria-haspopup':'dialog'},() => open(question(panel),panel.ask));
-      panel.element.querySelector('.panel-head').append(panel.ask);
+      panel.ask.onclick = () => open(question(panel),panel.ask);
     }
     document.addEventListener('selectionchange',() => {
       selected = null;
