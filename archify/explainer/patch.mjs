@@ -83,7 +83,7 @@ function recoverSiblingDraft(artifactPath, previous) {
     }
     for (const entry of entries) {
       if (tried.has(entry)) continue;
-      if (![...draftExtensions].some((extension) => entry.endsWith(extension))) continue;
+      if (![...draftExtensions].some((extension) => entry.toLowerCase().endsWith(extension))) continue;
       const candidate = path.join(searchDirectory, entry);
       searched.push(entry);
       let bytes;

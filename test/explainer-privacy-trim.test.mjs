@@ -223,3 +223,41 @@ test('validateRetainedExplainerCharts accepts series-bound chart evidence', () =
   assert.doesNotThrow(() => validateRetainedExplainerCharts(doc, { dependencies: [seriesDep], rebuiltIds: new Set(), quality: 'showcase', sourceMap: {}, sourcePath: 'draft.json' }));
   assert.throws(() => validateRetainedExplainerCharts(doc, { dependencies: [], rebuiltIds: new Set(), quality: 'showcase', sourceMap: {}, sourcePath: 'draft.json' }), /no frozen data evidence/);
 });
+
+test('patch explainer recovers a sibling draft with an uppercase extension', t => {
+  const repo = gitRepo(t);
+  const doc = document(repo.repository);
+  const { input, artifact } = deliver(repo.root, doc);
+  // Only an uppercase-extension copy of the draft sits beside the page, so
+  // recovery must find it through the content-addressed scan, not by name.
+  const draft = path.join(repo.root, 'Draft.MD');
+  fs.renameSync(input, draft);
+  const next = structuredClone(doc.panels.find(panel => panel.id === 'notes'));
+  next.blocks[0].text = 'Patched notes.';
+  const replacement = path.join(repo.root, 'replacement.json');
+  fs.writeFileSync(replacement, JSON.stringify(next, null, 2));
+  const output = path.join(repo.root, 'patched.html');
+  const result = run(['patch', 'explainer', artifact, 'notes', replacement, output, '--json']);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const patched = read(output);
+  assert.equal(patched.draftOmitted, true);
+  assert.equal(patched.document.panels.find(panel => panel.id === 'notes').blocks[0].text, 'Patched notes.');
+});
+
+test('patch explainer receipt revision matches the patched page after rebuilding a data chart', t => {
+  const repo = gitRepo(t);
+  const doc = document(repo.repository);
+  const { artifact } = deliver(repo.root, doc);
+  const before = manifest(artifact);
+  const series = doc.panels.find(panel => panel.id === 'series');
+  const replacementPanel = { ...series, blocks: [{ id: 'chart1', type: 'chart', data: { kind: 'bar', path: 'data/latency.csv', x: 'day', y: ['p99'] } }] };
+  const replacement = path.join(repo.root, 'replacement.json');
+  fs.writeFileSync(replacement, JSON.stringify(replacementPanel, null, 2));
+  const output = path.join(repo.root, 'patched.html');
+  const result = run(['patch', 'explainer', artifact, 'series', replacement, output, '--json']);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const receipt = JSON.parse(result.stdout);
+  const after = manifest(output);
+  assert.equal(receipt.revision, after.revision);
+  assert.equal(receipt.original.revision, before.revision);
+});

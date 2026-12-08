@@ -267,7 +267,7 @@ export function portableBundle({inputPath: _executionInput, sourceText: _draftTe
       // names private directories. Keep normal relative resolution inside the
       // project; block only escapes into a home the page does not live under.
       const home = homePrefix(absolute);
-      if (home && !directory.replace(/\\/g, '/').startsWith(home)) return null;
+    if (home && !isWithinHome(directory, home)) return null;
     }
     return relative || '.';
   };
@@ -277,10 +277,19 @@ export function portableBundle({inputPath: _executionInput, sourceText: _draftTe
 }
 
 // The leading /Users/<name> or /home/<name> (or <drive>:/Users/<name>) of a path, if any.
-function homePrefix(value) {
+export function homePrefix(value) {
   const posix = value.replace(/\\/g, '/');
-  const match = /^(?:[A-Za-z]:)?(\/(?:Users|home)\/[^/]+)/.exec(posix);
-  return match ? match[1] : null;
+  const match = /^([A-Za-z]:)?(\/(?:Users|home)\/[^/]+)/.exec(posix);
+  if (!match) return null;
+  const volume = match[1] ? match[1].toUpperCase() : '';
+  return volume + match[2];
+}
+
+export function isWithinHome(directory, home) {
+  const backslash = String.fromCharCode(92);
+  const normalized = directory.split(backslash).join('/');
+  const uppercased = normalized.length > 1 && normalized[1] === ':' ? normalized[0].toUpperCase() + ':' + normalized.slice(2) : normalized;
+  return uppercased === home || uppercased.startsWith(home + '/');
 }
 
 // Prefix native SVG identifiers in the preview only. Original native HTML is frozen above.
