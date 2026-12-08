@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1569,
+  "author": "armsword",
+  "title": "fix(browser): guard automatic Chrome launch in the macOS Codex sandbox",
+  "mergedAt": "2026-12-08T16:23:52Z",
+  "mergeCommit": "4ecd1e90db82ec38783aab37d1af3571961b2332",
+  "url": "https://github.com/tt-a1i/archify/pull/1569"
+}
