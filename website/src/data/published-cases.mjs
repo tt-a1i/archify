@@ -68,6 +68,13 @@ export const PUBLISHED_CASES = [
     lang: 'en',
   },
   {
+    artifact: 'cases/opencode-permission-policy-auth.architecture.html',
+    input: 'cases/opencode-permission-policy-auth.architecture.json',
+    title: 'OpenCode: Server Auth, Shell Scanner & Permission Policy',
+    description: "Explore OpenCode's optional server auth, deny-gated opaque shell scanner, org ManagedPolicy, and permission lattice at pinned commit 7d1900c.",
+    lang: 'en',
+  },
+  {
     artifact: 'cases/explainer/tls-first-visit.html',
     input: 'cases/explainer/tls-first-visit.archify.md',
     title: 'What happens when a browser opens an HTTPS site for the first time?',
