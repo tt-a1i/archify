@@ -6343,7 +6343,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         </g>
         <g data-graph-role="automatic-crossover" style="--step:2">
           <path data-graph-role="automatic-crossover-underlay" d="M 795 158.9 L 1000 158.9" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="bearer_auth" data-edge-to="streamable_http" data-edge-label="Web fetch(req, { authInfo })" data-edge-key="2" data-edge-id="bearer-to-streamable" data-composition-points="795,158.9;1000,158.9" data-composition-crossover="halo" data-composition-independent="true" d="M 795 158.9 L 1000 158.9" class="a-emphasis" data-animate="edge" style="--step:2" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-edge-from="bearer_auth" data-edge-to="streamable_http" data-edge-label="handleRequest(req, { authInfo })" data-edge-key="2" data-edge-id="bearer-to-streamable" data-composition-points="795,158.9;1000,158.9" data-composition-crossover="halo" data-composition-independent="true" d="M 795 158.9 L 1000 158.9" class="a-emphasis" data-animate="edge" style="--step:2" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:3">
           <path data-graph-role="automatic-crossover-underlay" d="M 657.5 216 L 657.5 390" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
@@ -6355,7 +6355,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         </g>
         <g data-graph-role="automatic-crossover" style="--step:5">
           <path data-graph-role="automatic-crossover-underlay" d="M 1137.5 216 L 1137.5 390" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="streamable_http" data-edge-to="event_store_sse" data-edge-label="pre-SSE 403 -&gt; SSE + EventStore" data-edge-key="5" data-edge-id="streamable-to-sse" data-composition-points="1137.5,216;1137.5,390" data-composition-crossover="halo" data-composition-independent="true" d="M 1137.5 216 L 1137.5 390" class="a-security" data-animate="edge" style="--step:5" stroke-width="1.5" marker-end="url(#arrowhead-security)"/>
+          <path data-edge-from="streamable_http" data-edge-to="event_store_sse" data-edge-label="scope ok -&gt; SSE + EventStore" data-edge-key="5" data-edge-id="streamable-to-sse" data-composition-points="1137.5,216;1137.5,390" data-composition-crossover="halo" data-composition-independent="true" d="M 1137.5 216 L 1137.5 390" class="a-security" data-animate="edge" style="--step:5" stroke-width="1.5" marker-end="url(#arrowhead-security)"/>
         </g>
 
         <!-- Components -->
@@ -6448,9 +6448,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <rect x="366.9" y="286.5" width="101.2" height="14" rx="3" class="c-mask"/>
           <text x="417.5" y="296.5" class="t-edge-dashed" font-size="10" font-weight="500" textLength="97.2" lengthAdjust="spacingAndGlyphs" text-anchor="middle">resourceMetadataUrl</text>
         </g>
-        <g data-detail="context" data-edge-from="bearer_auth" data-edge-to="streamable_http" data-edge-label="Web fetch(req, { authInfo })" data-edge-key="2" data-edge-id="bearer-to-streamable">
-          <rect x="825.3" y="138.9" width="144.4" height="14" rx="3" class="c-mask"/>
-          <text x="897.5" y="148.9" class="t-edge-emphasis" font-size="10" font-weight="500" textLength="140.4" lengthAdjust="spacingAndGlyphs" text-anchor="middle">Web fetch(req, { authInfo })</text>
+        <g data-detail="context" data-edge-from="bearer_auth" data-edge-to="streamable_http" data-edge-label="handleRequest(req, { authInfo })" data-edge-key="2" data-edge-id="bearer-to-streamable">
+          <rect x="815.7" y="138.9" width="163.6" height="14" rx="3" class="c-mask"/>
+          <text x="897.5" y="148.9" class="t-edge-emphasis" font-size="10" font-weight="500" textLength="159.6" lengthAdjust="spacingAndGlyphs" text-anchor="middle">handleRequest(req, { authInfo })</text>
         </g>
         <g data-detail="context" data-edge-from="bearer_auth" data-edge-to="node_adapter" data-edge-label="Express req.auth + req.body" data-edge-key="3" data-edge-id="bearer-to-node">
           <rect x="511.90000000000003" y="296" width="139.6" height="14" rx="3" class="c-mask"/>
@@ -6460,9 +6460,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <rect x="813.3" y="286.5" width="168.4" height="14" rx="3" class="c-mask"/>
           <text x="897.5" y="296.5" class="t-edge-emphasis" font-size="10" font-weight="500" textLength="164.4" lengthAdjust="spacingAndGlyphs" text-anchor="middle">getRequestListener() + parsedBody</text>
         </g>
-        <g data-detail="context" data-edge-from="streamable_http" data-edge-to="event_store_sse" data-edge-label="pre-SSE 403 -&gt; SSE + EventStore" data-edge-key="5" data-edge-id="streamable-to-sse">
-          <rect x="1143.5" y="296" width="158.79999999999998" height="14" rx="3" class="c-mask"/>
-          <text x="1222.9" y="306" class="t-edge-security" font-size="10" font-weight="500" textLength="154.79999999999998" lengthAdjust="spacingAndGlyphs" text-anchor="middle">pre-SSE 403 -&gt; SSE + EventStore</text>
+        <g data-detail="context" data-edge-from="streamable_http" data-edge-to="event_store_sse" data-edge-label="scope ok -&gt; SSE + EventStore" data-edge-key="5" data-edge-id="streamable-to-sse">
+          <rect x="987.0999999999999" y="296" width="144.4" height="14" rx="3" class="c-mask"/>
+          <text x="1059.3" y="306" class="t-edge-security" font-size="10" font-weight="500" textLength="140.4" lengthAdjust="spacingAndGlyphs" text-anchor="middle">scope ok -&gt; SSE + EventStore</text>
         </g>
 
         <!-- Boundary labels (foreground masks keep routes out of titles) -->

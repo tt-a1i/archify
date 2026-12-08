@@ -530,7 +530,7 @@ export const sourceCases = [
       description: '对照固定提交 afbf9de 源码永久链接，拆解 MCP TypeScript SDK 的 Streamable HTTP 传输、默认关闭的 DNS 重绑定保护、OAuth Bearer 过期校验与 SSE 续传边界，并说明静态分析范围。',
       question: 'MCP TypeScript SDK 如何衔接 Host 防护、OAuth Bearer 鉴权与 Streamable HTTP 会话，默认边界又在哪里停下？',
       shortAnswer: [
-        '在固定提交 afbf9de 中，MCP TypeScript SDK 以 WebStandardStreamableHTTPServerTransport 为核心（Node.js 通过 NodeStreamableHTTPServerTransport 与 @hono/node-server 桥接），并将鉴权与发现拆为可组合的 Web Standard 中间件：hostHeaderValidationResponse() 做端口无关的 Host 白名单校验，oauthMetadataResponse() 提供 RFC 9728 / RFC 8414 发现文档与开放 CORS，requireBearerAuth() 验签后把 AuthInfo 传入 handleRequest()。',
+        '在固定提交 afbf9de 中，MCP TypeScript SDK 以 WebStandardStreamableHTTPServerTransport 为核心（Node.js 通过 NodeStreamableHTTPServerTransport 与 @hono/node-server 桥接），并将鉴权与发现拆为可组合的 Web Standard 中间件：hostHeaderValidationResponse() 做端口无关的 Host 白名单校验，oauthMetadataResponse() 提供 RFC 9728 / RFC 8414 发现文档与开放 CORS，requireBearerAuth() 调用自定义 OAuthTokenVerifier 校验令牌后把 AuthInfo 传入 handleRequest()。',
         '三条上线边界最容易踩坑：传输层内置的 enableDnsRebindingProtection 已弃用且默认为 false（未外挂中间件时不校 Host/Origin）；通过 Express 等传入预解析 parsedBody 时会跳过传输层 4 MiB 的 maxRequestBodySize 413 限制；verifyBearerToken() 强制拒绝缺失 expiresAt 的令牌，但仅在显式配置 expectedResource 时才校验 RFC 8707 资源受众。本文为独立静态源码分析，不代表上游背书，也不是运行时 trace。',
       ],
       path: [

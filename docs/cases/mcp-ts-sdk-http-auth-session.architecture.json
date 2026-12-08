@@ -138,7 +138,7 @@
       "id": "bearer-to-streamable",
       "from": "bearer_auth",
       "to": "streamable_http",
-      "label": "Web fetch(req, { authInfo })",
+      "label": "handleRequest(req, { authInfo })",
       "variant": "emphasis",
       "fromSide": "right",
       "toSide": "left"
@@ -165,7 +165,7 @@
       "id": "streamable-to-sse",
       "from": "streamable_http",
       "to": "event_store_sse",
-      "label": "pre-SSE 403 -> SSE + EventStore",
+      "label": "scope ok -> SSE + EventStore",
       "variant": "security",
       "fromSide": "bottom",
       "toSide": "top"
