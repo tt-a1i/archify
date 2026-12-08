@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1662,
+  "author": "4shacklesss",
+  "title": "Improve source path and line number readability in the Semantic Passport",
+  "mergedAt": "2026-12-08T15:53:36Z",
+  "mergeCommit": "0db6784164a0e58b6e02e46e0255241e7ecadaca",
+  "url": "https://github.com/tt-a1i/archify/pull/1662"
+}
