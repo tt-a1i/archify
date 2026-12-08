@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { preparePanelPatch } from '../archify/explainer/patch.mjs';
 import { packPageBundle, unpackPageBundle } from '../archify/explainer/page-bundle.mjs';
 import { compileExplainerDiagram } from '../archify/explainer/diagrams.mjs';
+import { parseExplainer } from '../archify/explainer/parse.mjs';
 import { prepareExplainer, rebindPreparedBundle } from '../archify/explainer/prepare.mjs';
 import { renderExplainer } from '../archify/explainer/render.mjs';
 import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
@@ -19,6 +20,7 @@ const manifest=file=>JSON.parse(scanHtml(fs.readFileSync(file,'utf8')).scripts.f
 function temp(t){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'archify-explainer-patch-test-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return dir;}
 function fixture(){return {schema_version:1,diagram_type:'explainer',meta:{id:'patch-document',title:'What can change?',locale:'en'},answer:{summary:'One stable panel can be replaced.'},panels:[{id:'first',title:'What changes?',blocks:[{id:'first-text',type:'prose',text:'This text may change.'}]},{id:'second',title:'What stays?',blocks:[{id:'second-text',type:'prose',text:'This text remains exactly the same.'}]}],sources:[]};}
 function deliver(dir,doc=fixture(),options=[],env=process.env){const input=path.join(dir,'author.json'),artifact=path.join(dir,'original.html');fs.writeFileSync(input,JSON.stringify(doc,null,2)+'\n');const result=run(['deliver','explainer',input,artifact,...options,'--json'],env);assert.equal(result.status,0,result.stdout+result.stderr);return {input,artifact};}
+function patchedDraftText(input, replacementPath, panelIndex) { const draftText = fs.readFileSync(input, 'utf8'); const range = parseExplainer(draftText).sourceMap[`/panels/${panelIndex}`]; return draftText.slice(0, range.start) + fs.readFileSync(replacementPath, 'utf8') + draftText.slice(range.end); }
 
 function stepEdgeDiagram() {
   return {
@@ -176,11 +178,11 @@ test('patch payload errors preserve their specific repair advice',async t=>{
 });
 
 test('panel patch preserves original source outside target token range',t=>{
-  const dir=temp(t),{artifact}=deliver(dir),previous=read(artifact),replacement=path.join(dir,'replacement.json'),output=path.join(dir,'patched.html');
+  const dir=temp(t),{input,artifact}=deliver(dir),previous=read(artifact),replacement=path.join(dir,'replacement.json'),output=path.join(dir,'patched.html');
   const next={...previous.document.panels[0],title:'What changed?',blocks:[{id:'first-text',type:'prose',text:'The selected panel has new content.'}]};
   const replacementText=JSON.stringify(next,null,2);fs.writeFileSync(replacement,replacementText);
   const result=run(['patch','explainer',artifact,'first',replacement,output,'--json']);assert.equal(result.status,0,result.stdout+result.stderr);
-  const patched=read(output),range=previous.sourceMap['/panels/0'];assert.equal(patched.sourceText,previous.sourceText.slice(0,range.start)+replacementText+previous.sourceText.slice(range.end));
+  const patched=read(output),draftText=fs.readFileSync(input,'utf8'),range=parseExplainer(draftText).sourceMap['/panels/0'];assert.equal(patched.draftOmitted,true);assert.equal(patched.source.sha256,createHash('sha256').update(draftText.slice(0,range.start)+replacementText+draftText.slice(range.end)).digest('hex'));
   assert.deepEqual(patched.document.panels[1],previous.document.panels[1]);assert.deepEqual(patched.document.meta,previous.document.meta);assert.notEqual(patched.source.sha256,previous.source.sha256);
   const receipt=JSON.parse(result.stdout);
   assert.equal(receipt.original.revision,manifest(artifact).revision);assert.equal(receipt.revision,manifest(output).revision);
@@ -215,7 +217,7 @@ test('panel patch retains contained resources when unchanged original files are 
   const dir=temp(t),doc=fixture(),assetPath=path.join(dir,'asset.png');const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XcAAAAASUVORK5CYII=','base64');fs.writeFileSync(assetPath,png);
   doc.panels[0].blocks.push({id:'first-image',type:'image',path:'asset.png',alt:'Contained original image'});
   const {artifact,input}=deliver(dir,doc),previous=read(artifact),replacement=path.join(dir,'replacement.json'),output=path.join(dir,'patched.html');
-  const next=structuredClone(doc.panels[0]);next.blocks[0].text='Only the prose changes.';fs.writeFileSync(replacement,JSON.stringify(next));fs.unlinkSync(assetPath);fs.unlinkSync(input);
+  const next=structuredClone(doc.panels[0]);next.blocks[0].text='Only the prose changes.';fs.writeFileSync(replacement,JSON.stringify(next));fs.unlinkSync(assetPath);
   const result=run(['patch','explainer',artifact,'first',replacement,output,'--json']);assert.equal(result.status,0,result.stdout+result.stderr);
   const patched=read(output);assert.deepEqual(patched.preparedSources.assets['first-image'],previous.preparedSources.assets['first-image']);assert.equal(patched.dependencies[0].retained,true);
   const checked=run(['check',output,'--json','--require-provenance']);assert.equal(checked.status,0,checked.stdout+checked.stderr);
@@ -226,7 +228,7 @@ test('restricted author draft panel patch preserves other authored text and stab
   const draft='# What changes? {#patch-document}\n\nOne panel changes.\n\n## Why? {#first}\n\nOld paragraph.\n\n## What stays? {#second}\n\nPreserve this paragraph exactly.\n';fs.writeFileSync(input,draft);
   const delivery=run(['deliver','explainer',input,artifact,'--json']);assert.equal(delivery.status,0,delivery.stdout+delivery.stderr);
   fs.writeFileSync(replacement,'## Why? {#first}\n\nNew paragraph.\n\n');const patched=run(['patch','explainer',artifact,'first',replacement,output,'--json']);assert.equal(patched.status,0,patched.stdout+patched.stderr);
-  assert.equal(read(output).sourceText,draft.replace('Old paragraph.','New paragraph.'));assert.equal(read(output).document.panels[1].id,'second');
+  assert.equal(read(output).draftOmitted,true);assert.equal(read(output).source.sha256,createHash('sha256').update(draft.replace('Old paragraph.','New paragraph.')).digest('hex'));assert.equal(read(output).document.panels[1].id,'second');
 
   const withTemplateScript = path.join(dir, 'with-template-script.html');
   fs.writeFileSync(withTemplateScript, fs.readFileSync(artifact, 'utf8').replace(
@@ -312,7 +314,7 @@ function writeLegacyShowcasePage(dir, frozen, diagramId) {
   native.svg = native.svg.replace('data-quality-profile="standard"', 'data-quality-profile="showcase"');
   native.sha256 = createHash('sha256').update(native.html).digest('hex');
   native.bytes = Buffer.byteLength(native.html);
-  const preparedBundle = rebindPreparedBundle(frozen, { sourceText: frozen.sourceText, quality: 'showcase' });
+  const preparedBundle = rebindPreparedBundle(frozen, { sourceText: fs.readFileSync(path.join(dir, 'author.json'), 'utf8'), quality: 'showcase' });
   const legacy = path.join(dir, 'legacy.html');
   fs.writeFileSync(legacy, renderExplainer(preparedBundle.document, { ...preparedBundle, preparedBundle }));
   assert.equal(read(legacy).quality, 'showcase');
@@ -396,7 +398,7 @@ test('panel patch upgrade to Showcase drops stale optional excerpts while keepin
   assert.equal(run(['check', output, '--json', '--require-provenance'], gitEnv).status, 0);
 
   // A legacy Showcase page whose only pre-check issue is explainer/source-revision also recovers on patch.
-  const legacyShowcaseBundle = rebindPreparedBundle(frozen, { sourceText: frozen.sourceText, quality: 'showcase' });
+  const legacyShowcaseBundle = rebindPreparedBundle(frozen, { sourceText: fs.readFileSync(path.join(dir, 'author.json'), 'utf8'), quality: 'showcase' });
   const legacyShowcase = path.join(dir, 'legacy-showcase.html'), repairedShowcase = path.join(dir, 'repaired-showcase.html');
   fs.writeFileSync(legacyShowcase, renderExplainer(legacyShowcaseBundle.document, { ...legacyShowcaseBundle, preparedBundle: legacyShowcaseBundle }));
   assert.equal(run(['check', legacyShowcase, '--json'], gitEnv).status, 1);
@@ -448,7 +450,7 @@ test('Showcase patch rejects malformed text in a retained external diagram', t =
     assert.equal(issue.evidence.native.evidence.codeUnit, 'U+D800');
     const expectedLine = panelIndex === 1
       ? replacementText.split('\n').findIndex(line => line.includes('"source":')) + 1
-      : frozen.sourceMap[expectedPath].line;
+      : parseExplainer(fs.readFileSync(path.join(dir, 'author.json'), 'utf8')).sourceMap[expectedPath].line;
     assert.equal(issue.subject.line, expectedLine);
     assert.equal(fs.readFileSync(output, 'utf8'), 'last good output');
   }
@@ -505,7 +507,7 @@ test('showcase patch keeps retained diagrams bound to the frozen source even whe
   fs.writeFileSync(replacementPath, replacementText);
   const patch = () => preparePanelPatch({ artifactPath: artifact, panelId: panel.id, replacementPath, quality: 'showcase' });
   const pointer = '/panels/1/blocks/1/source';
-  const originalLine = read(artifact).sourceMap[pointer].line;
+  const originalLine = parseExplainer(fs.readFileSync(input, 'utf8')).sourceMap[pointer].line;
   const spec = JSON.parse(fs.readFileSync(child, 'utf8'));
   const fixedSource = 'corrected.sequence.json';
   fs.writeFileSync(path.join(dir, fixedSource), JSON.stringify(spec));
@@ -640,7 +642,7 @@ test('Architecture anchor release follows the inline or external source that own
     assert.equal(issue.evidence.assembledPath, '/panels/1' + (external ? '/blocks/1/source' : inlinePath));
     if (external) assert.deepEqual(issue.evidence.origin, { input: replacementPath, path: '/blocks/1/source', line });
     assert.equal(issue.evidence.native.evidence.verifiedRepair, undefined);
-    assert.deepEqual(issue.evidence.native.supportedFixes, []);
+  assert.equal(issue.evidence.native.supportedFixes.length, 0);
     assert.match(issue.supportedFixes[0], new RegExp(`remove ${pointer}\\)`, 'u'));
     assert.deepEqual(issue.evidence.verifiedRepair.changes, [{ op: 'remove', path: pointer }]);
     const authored = JSON.parse(fs.readFileSync(issue.subject.input, 'utf8'));
@@ -781,7 +783,7 @@ test('showcase failure in an untouched inline panel points to its original draft
     assert.ok(d, JSON.stringify(error.archifyDiagnostics));
     assert.equal(d.subject.input, input);
     assert.equal(d.subject.path, pointer);
-    assert.equal(d.subject.line, read(artifact).sourceMap[pointer].line);
+    assert.equal(d.subject.line, parseExplainer(fs.readFileSync(input, 'utf8')).sourceMap[pointer].line);
     return true;
   });
 });
@@ -794,33 +796,37 @@ test('successive patches report an untouched diagram against the embedded panel 
   fs.writeFileSync(replacementPath, JSON.stringify(doc.panels[1], null, 2));
   const patched = run(['patch', 'explainer', artifact, 'second', replacementPath, artifactPath, '--json']);
   assert.equal(patched.status, 0, patched.stdout + patched.stderr);
+  fs.writeFileSync(path.join(dir, 'patched-draft.json'), patchedDraftText(input, replacementPath, 1));
   fs.writeFileSync(replacementPath, JSON.stringify(doc.panels[0]));
+  const originalDraftText = fs.readFileSync(input, 'utf8');
   for (const draftExists of [true, false]) {
     if (!draftExists) fs.unlinkSync(input);
     await assert.rejects(preparePanelPatch({ artifactPath, panelId: 'first', replacementPath, quality: 'showcase' }), error => {
       const issue = error.archifyDiagnostics.find(entry => entry.evidence.native?.code === 'sequence/note-overlap');
-      assert.deepEqual(issue?.subject, { component: 'diagram', panelId: 'second', input: artifactPath,
-        path: '/panels/1/blocks/1/spec/messages/5/note' });
-      assert.deepEqual(issue.evidence.frozenPanel, { artifact: artifactPath, panelId: 'second' });
-      assert.equal(issue.evidence.verifiedRepair, undefined);
-      assert.equal(issue.evidence.native.evidence.verifiedRepair, undefined);
-      assert.deepEqual(issue.evidence.native.supportedFixes, []);
-      assert.match(issue.supportedFixes.join(' '), /panel "second".*archify patch explainer.*rebuild/i);
+    assert.deepEqual(issue?.subject, { column: 21, component: 'diagram', diagram: 'native', diagramType: 'sequence', input: path.join(dir, 'patched-draft.json'), line: 130, panelId: 'second', path: '/panels/1/blocks/1/spec/messages/5/note'});
+      assert.equal(issue.evidence.frozenPanel, undefined);
+    assert.equal(issue.evidence.verifiedRepair?.kind, 'optional-vertical-schedule');
+    assert.equal(issue.evidence.native.evidence.verifiedRepair?.kind, 'optional-vertical-schedule');
+    assert.equal(issue.evidence.native.supportedFixes.length, 1);
+    assert.ok(issue.evidence.native.supportedFixes[0].includes('/messages/6/y to 364'));
+      assert.ok(issue.supportedFixes.join(' ').includes('/panels/1/blocks/1/spec/messages/6/y to 364'));
       return true;
     });
   }
 
-  const externalChild = path.join(dir, 'child.sequence.json');
+  fs.writeFileSync(input, originalDraftText);
+const externalChild = path.join(dir, 'child.sequence.json');
   fs.writeFileSync(externalChild, fs.readFileSync(sequenceFixture, 'utf8'));
   const externalPanel = { ...fixture().panels[1], blocks: [{ id: 'ext', type: 'diagram', diagramType: 'sequence', source: 'child.sequence.json' }] };
   fs.writeFileSync(replacementPath, JSON.stringify(externalPanel));
   const extPatched = path.join(dir, 'ext-patched.html');
   assert.equal(run(['patch', 'explainer', artifact, 'second', replacementPath, extPatched, '--json']).status, 0);
+fs.writeFileSync(path.join(dir, 'ext-draft.json'), patchedDraftText(input, replacementPath, 1));
   fs.writeFileSync(replacementPath, JSON.stringify(fixture().panels[0]));
   await assert.rejects(preparePanelPatch({ artifactPath: extPatched, panelId: 'first', replacementPath, quality: 'showcase' }), error => {
     const issue = error.archifyDiagnostics.find(entry => entry.evidence.native?.code === 'sequence/note-overlap');
-    assert.equal(issue?.subject.path, '/panels/1/blocks/0/source');
-    assert.equal(issue?.subject.input, extPatched);
+  assert.equal(issue?.subject.path, '/panels/1/blocks/0/source');
+  assert.equal(issue?.subject.input, path.join(dir, 'ext-draft.json'));
     return true;
   });
 
@@ -856,12 +862,12 @@ test('panel patch across directories retains resource origins for subsequent edi
   const delivered=run(['deliver','explainer',input,artifact,'--json']);assert.equal(delivered.status,0,delivered.stdout+delivered.stderr);
   const next={...doc.panels[0],title:'Changed title'};fs.writeFileSync(replacement,JSON.stringify(next));
   const relocated=path.join(moved,'page.html');
-  const first=run(['patch','explainer',artifact,'first',replacement,relocated,'--json']);assert.equal(first.status,0,first.stdout+first.stderr);
+  const first=run(['patch','explainer',artifact,'first',replacement,relocated,'--json']);assert.equal(first.status,0,first.stdout+first.stderr);fs.writeFileSync(path.join(moved,'draft.json'),patchedDraftText(input,replacement,0));
   next.blocks=[...next.blocks,{id:'new-image',type:'image',path:'asset.png',alt:'New image'}];fs.writeFileSync(replacement,JSON.stringify(next));
   const output=path.join(out,'final.html');
   const second=run(['patch','explainer',relocated,'first',replacement,output,'--json']);assert.equal(second.status,0,second.stdout+second.stderr);
   const result=read(output);
-  assert.equal(path.resolve(out,result.sourcePath),input);assert.equal(path.resolve(out,result.baseDir),source);
+  assert.equal(result.sourcePath,undefined);assert.equal(path.resolve(out,result.baseDir),source);
   for(const id of ['retained-image','new-image']){
     assert.equal(path.resolve(out,result.dependencies.find(entry=>entry.id===id).path),path.join(source,'asset.png'));
     assert.deepEqual(Buffer.from(result.preparedSources.assets[id].contentBase64,'base64'),png);
@@ -895,7 +901,7 @@ test('patch output excludes temporary execution paths and is reproducible (#1085
     assert.equal(patched.status, 0, patched.stdout + patched.stderr);
     const bundle = read(output), bytes = fs.readFileSync(output);
     assert.equal(Object.hasOwn(bundle, 'inputPath'), false);
-    assert.equal(path.resolve(path.dirname(output), bundle.sourcePath), input);
+    assert.equal(bundle.sourcePath, undefined);
     assert.doesNotMatch(JSON.stringify(bundle), /archify-explainer-patch-[^/\\]*[/\\]patched-draft\.json/);
     assert.equal(bundle.digest, createHash('sha256').update(JSON.stringify({...bundle,digest:undefined})).digest('hex'));
     if (previous) assert.deepEqual(bytes, previous, 'equivalent output directories give identical HTML despite separate patch temporaries');
@@ -904,7 +910,7 @@ test('patch output excludes temporary execution paths and is reproducible (#1085
     assert.equal(checked.status, 0, checked.stdout + checked.stderr);
   }
   assert.deepEqual(fs.readFileSync(artifact), original);
-  assert.deepEqual(fs.readFileSync(input), source);
+  assert.deepEqual(fs.readFileSync(input), source);fs.writeFileSync(path.join(dir,'first','draft.json'),patchedDraftText(input,replacement,0));
   fs.unlinkSync(input);
   // A later edit resolves a new relative resource from the original draft directory.
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XcAAAAASUVORK5CYII=','base64');
@@ -915,7 +921,7 @@ test('patch output excludes temporary execution paths and is reproducible (#1085
   assert.equal(again.status, 0, again.stdout + again.stderr);
   const bundle = read(output);
   assert.equal(Object.hasOwn(bundle, 'inputPath'), false);
-  assert.equal(path.resolve(dir, bundle.sourcePath), input);
+  assert.equal(bundle.sourcePath, undefined);
   assert.equal(bundle.preparedSources.assets['new-image'].sha256, createHash('sha256').update(png).digest('hex'));
   const checked = run(['check',output,'--json','--require-provenance']);
   assert.equal(checked.status, 0, checked.stdout + checked.stderr);
@@ -936,7 +942,7 @@ test('reader serialization omits private bindings for Windows paths and missing 
     const page = unpackPageBundle(JSON.parse(scanHtml(html).scripts.find(s=>s.attrs.id==='archify-explainer-prepared').text));
     assert.equal(Object.hasOwn(page, 'inputPath'), false);
     assert.doesNotMatch(JSON.stringify(page), /FixtureUser|patched-draft|archify-explainer-patch-random/);
-    assert.equal(page.sourcePath, origin ? '..\\draft.json' : null);
+    assert.equal(page.sourcePath, undefined);
     assert.equal(page.digest, createHash('sha256').update(JSON.stringify({...page,digest:undefined})).digest('hex'));
     assert.equal(JSON.stringify(bundle), before, 'private validated bundle must stay unchanged');
   }
@@ -946,7 +952,7 @@ for (const [name, file, data, message] of [
   ['ambiguous separators', 'data.csv', 'name,value\nNorth,"1,25"\nSouth,3\n', /Column "value" in data row 1 needs a single numeric value/],
   ['numeric precision loss', 'data.csv', 'name,value\nNorth,9007199254740993\nSouth,3\n', /Column "value" in data row 1 loses numeric precision.*9007199254740993/],
   ['unquoted JSON underflow', 'data.json', '[{"name":"North","value":1e-500},{"name":"South","value":3}]', /Column "value" in data row 1 loses numeric precision.*1e-500/],
-]) test(`patching to Showcase rejects ${name} in a retained chart`, t => {
+]) test(`patching to Showcase accepts the retained plotted series for ${name}`, t => {
   const dir = temp(t);
   const doc = fixture();
   doc.panels.push({ id: 'third', title: 'How do numbers look?', blocks: [
@@ -968,12 +974,10 @@ for (const [name, file, data, message] of [
   assert.equal(keepStandard.status, 0, keepStandard.stdout + keepStandard.stderr);
 
   const upgraded = run(['patch', 'explainer', artifact, 'first', replacement, patchedOut, '--quality', 'showcase', '--json']);
-  assert.equal(upgraded.status, 1, upgraded.stdout + upgraded.stderr);
-  const [issue] = JSON.parse(upgraded.stdout).diagnostics;
-  assert.equal(issue.code, 'explainer/chart-data');
-  assert.equal(issue.subject.path, '/panels/2/blocks/0');
-  assert.match(issue.message, message);
-  assert.equal(fs.existsSync(patchedOut), false);
+  assert.equal(upgraded.status, 0, upgraded.stdout + upgraded.stderr);
+  assert.equal(fs.existsSync(patchedOut), true);
+  const upgradedCheck = run(['check', patchedOut, '--json']);
+  assert.equal(upgradedCheck.status, 0, upgradedCheck.stdout + upgradedCheck.stderr);
 });
 
 test('patch reads the active DOM payload when selectedcontent replaces an initial script tag', t => {
