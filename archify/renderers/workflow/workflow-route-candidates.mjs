@@ -844,8 +844,7 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
         return [...nodes.values()].some((node) => node.id !== edge.from && node.id !== edge.to
           && overlapX(rect, node) > 0 && verticalGap(rect, node) <= 8);
       };
-      const coversPlacedLabel = (lx, ly) => {
-        const rect = rectAt(lx, ly);
+      const coversPlacedLabel = (rect) => {
         for (const other of workflow.edges) {
           if (other === edge || !other.label || !Array.isArray(other.labelAt)) continue;
           const otherWidth = workflowLabelWidth(other.label, other);
@@ -860,13 +859,6 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
         for (const item of obstacleGrid.query(rectToBounds(rect))) {
           if (item.kind !== 'label' || item.edge === edge) continue;
           if (rectsOverlap(rect, item.rect, -2)) return true;
-        }
-        for (const item of obstacleGrid.query(rectToBounds(rect))) {
-          if (item.kind !== 'route' || item.edge === edge) continue;
-          const routePoints = item.routed?.points ?? [];
-          for (let index = 0; index < routePoints.length - 1; index += 1) {
-            if (segmentIntersectsRect({ start: routePoints[index], end: routePoints[index + 1] }, rect)) return true;
-          }
         }
         if (chosen) {
           for (const [other, otherPoint] of chosen) {
@@ -883,6 +875,22 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
         }
         return false;
       };
+      const crowdsRoute = (rect) => {
+        for (const item of obstacleGrid.query(rectToBounds(rect))) {
+          if (item.kind !== 'route' || item.edge === edge) continue;
+          const routePoints = item.routed?.points ?? [];
+          for (let index = 0; index < routePoints.length - 1; index += 1) {
+            const clearance = segmentRectClearance({
+              start: routePoints[index],
+              end: routePoints[index + 1],
+            }, rect);
+            if (clearance != null && clearance < 4) return true;
+          }
+        }
+        return false;
+      };
+      const coversHeading = (rect) => sceneLabelObstacles()
+        .some((obstacle) => rectsOverlap(rect, obstacle));
       if (edge.labelDx !== undefined || edge.labelDy !== undefined || !tucked(point[0], point[1])) return point;
       const [start, end] = [points[segmentIndex], points[segmentIndex + 1]];
       const low = Math.min(start[0], end[0]);
@@ -893,8 +901,12 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
         if (node.id === edge.from || node.id === edge.to) continue;
         candidates.push(node.x - pad - width / 2, node.x + node.width + pad + width / 2);
       }
-      const open = candidates.filter((x) => x >= low && x <= high
-        && !tucked(x, point[1]) && clearOfNodes([x, point[1]]) && !coversPlacedLabel(x, point[1]));
+      const open = candidates.filter((x) => {
+        const rect = rectAt(x, point[1]);
+        return x >= low && x <= high
+          && !tucked(x, point[1]) && clearOfNodes([x, point[1]])
+          && !coversPlacedLabel(rect) && !crowdsRoute(rect) && !coversHeading(rect);
+      });
       if (!open.length) return point;
       open.sort((left, right) => Math.abs(left - point[0]) - Math.abs(right - point[0]) || left - right);
       return [open[0], point[1]];

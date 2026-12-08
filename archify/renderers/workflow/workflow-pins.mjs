@@ -558,7 +558,6 @@ export function createWorkflowPinChecks(scene, routeAccess, acceptsFix) {
   }
 
   function validateReadablePairwisePinConflicts() {
-    settleLabelSlides();
     const labels = workflow.edges.map((edge, relationIndex) => (
       labelRectFor(edge, relationIndex)
     )).filter(Boolean);
@@ -1020,6 +1019,7 @@ export function createWorkflowPinChecks(scene, routeAccess, acceptsFix) {
         }
       }
     }
+    settleLabelSlides();
     validateReadablePairwisePinConflicts();
   }
 

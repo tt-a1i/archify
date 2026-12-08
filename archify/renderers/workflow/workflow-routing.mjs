@@ -1362,22 +1362,6 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
   const LABEL_RECT_CACHE = new WeakMap();
   let settledSlides = null;
 
-  function settleLabelSlides() {
-    const chosen = new Map();
-    for (const edge of workflow.edges) {
-      if (!edge.label || !nodes.has(edge.from) || !nodes.has(edge.to)) continue;
-      const routed = pathCache.get(edge);
-      if (!routed) continue;
-      chosen.set(edge, workflowEdgeLabelPoint(edge, routed.points, false));
-      LABEL_RECT_CACHE.delete(routed);
-    }
-    for (const edge of chosen.keys()) {
-      const routed = pathCache.get(edge);
-      chosen.set(edge, workflowEdgeLabelPoint(edge, routed.points, true, chosen));
-    }
-    settledSlides = chosen;
-  }
-
   function labelRectFor(edge, relationIndex) {
     if (!edge.label || !nodes.has(edge.from) || !nodes.has(edge.to)) return null;
     const routed = pathFor(edge);
@@ -1399,6 +1383,21 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     };
     LABEL_RECT_CACHE.set(routed, rect);
     return rect;
+  }
+
+  function settleLabelSlides() {
+    const chosen = new Map();
+    for (const edge of workflow.edges) {
+      if (!edge.label || !nodes.has(edge.from) || !nodes.has(edge.to)) continue;
+      const routed = pathCache.get(edge);
+      if (!routed) continue;
+      chosen.set(edge, workflowEdgeLabelPoint(edge, routed.points, false));
+      LABEL_RECT_CACHE.delete(routed);
+    }
+    for (const edge of chosen.keys()) {
+      chosen.set(edge, workflowEdgeLabelPoint(edge, pathCache.get(edge).points, true, chosen));
+    }
+    settledSlides = chosen;
   }
 
   return {
