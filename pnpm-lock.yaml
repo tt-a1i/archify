@@ -181,9 +181,6 @@ importers:
       ajv:
         specifier: ^8.17.1
         version: 8.20.0
-      esbuild:
-        specifier: 0.28.2
-        version: 0.28.2
       parse5:
         specifier: 7.3.0
         version: 7.3.0

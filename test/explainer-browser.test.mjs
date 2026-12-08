@@ -31,10 +31,11 @@ test('packaged image export traverses the root and preserves retained SVG geomet
  assert.match(EXPLAINER_PACKAGED_READER_JS,/new Set\(all\(ARCHIFY_EXPORT_CONTRACT\.omitSelector,\s*root\)\)/);
  const retainedGeometry=EXPLAINER_PACKAGED_READER_JS.slice(
   EXPLAINER_PACKAGED_READER_JS.indexOf('const snapshotRetainedSvgStyles'),
-  EXPLAINER_PACKAGED_READER_JS.indexOf('const scanRefIdsInCss'),
+  EXPLAINER_PACKAGED_READER_JS.indexOf('const referenceElements'),
  );
  assert.match(retainedGeometry,/for \(const \[prop,initial\] of svgPerShapeGeom\)/);
- assert.match(retainedGeometry,/value !== initial \|\| lEl\.hasAttribute\(prop\)/);
+ assert.match(retainedGeometry,/keep\(prop,initial,'important',lEl\.hasAttribute\(prop\)\)/);
+ assert.match(retainedGeometry,/value && \(force \|\| value !== initial\)/);
  assert.match(retainedGeometry,/for \(const prop of \['width','height'\]\)/);
  assert.match(retainedGeometry,/computed\?\.get\(prop\)\?\.toString\(\) \|\| cs\.getPropertyValue\(prop\)/);
 });

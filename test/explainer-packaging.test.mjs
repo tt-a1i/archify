@@ -38,7 +38,6 @@ test('tracked scratch package runs public explainer without dependencies and mis
   assert.ok(staged.fileCount > 0);
   t.diagnostic(`scratch snapshot tree ${snapshot.stdout.trim()}; staged ${staged.fileCount} files; no release archive or live installation`);
   assert.equal(fs.existsSync(path.join(packaged, 'node_modules')), false);
-  assert.equal(fs.existsSync(path.join(packaged, 'explainer/follow-ups.source.js')), false);
   const smoke = spawnSync(process.execPath, [path.join(repository, 'scripts/package-smoke.mjs'), packaged, '--explainer-only'], {
     cwd: outside, env, encoding: 'utf8', timeout: 60_000, maxBuffer: 64 * 1024 * 1024,
   });

@@ -4,15 +4,55 @@
   const read = id => JSON.parse(document.getElementById(id).textContent);
   const prepared = read('archify-explainer-prepared');
   const diagrams = prepared.preparedDiagrams.diagrams || prepared.preparedDiagrams;
-  const words = read('explainer-reader-words');
+  const words = read('explainer-reader-words'), {messages} = words;
+  const formatMessage = (pattern,...values) => pattern.replace(/\{(\d+)\}/g,(_,index)=>values[index]);
   const english = !root.lang.startsWith('zh');
   const say = (en,zh) => english ? en : zh;
   const byId = id => document.getElementById(id);
   const all = (selector, within = document) => Array.from(within.querySelectorAll(selector));
+  const focus = element => element?.focus({preventScroll:true});
+  const expanded = (element,open) => element?.setAttribute('aria-expanded',String(open));
+  const afterPaint = (callback,win = window) => win.requestAnimationFrame(()=>win.requestAnimationFrame(callback));
+  const horizontalOverflow = element => element.scrollWidth - element.clientWidth;
+  function showText(element,text) {
+    element.textContent = text || '';
+    element.hidden = !text;
+  }
+  function* textNodes(within, excluded) {
+    const walker = document.createTreeWalker(within,NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (!node.parentElement.closest(excluded)) yield node;
+    }
+  }
+  function hoverFocus(element, enter, leave, hover = element) {
+    hover.addEventListener('mouseenter',enter);
+    hover.addEventListener('mouseleave',leave);
+    element.addEventListener('focus',enter);
+    element.addEventListener('blur',leave);
+  }
+  function positionCard(card, box, pad, anchorLeft, documentOffset = false) {
+    const {offsetHeight:height,offsetWidth:width} = card;
+    const below = box.bottom + height + 8;
+    const top = below < innerHeight || below === innerHeight && !documentOffset ? box.bottom + 8 : box.top - 8 - height;
+    card.style.left = Math.max(pad,Math.min(innerWidth - width - pad,anchorLeft)) + (documentOffset ? scrollX : 0) + 'px';
+    card.style.top = Math.max(pad,Math.min(innerHeight - height - pad,top)) + (documentOffset ? scrollY : 0) + 'px';
+  }
   let toastTimer;
   function notify(text) { const toast=byId('toast');toast.textContent=text;toast.classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.classList.remove('visible'),3000); }
-  // Call during user activation; async also routes unavailable APIs and synchronous throws to failure handlers.
-  async function copyText(text) { await navigator.clipboard.writeText(text); }
+  // Call during user activation. Only the feedback email uses the legacy clipboard command.
+  async function copyText(text, legacy = false) {
+    try { await navigator.clipboard.writeText(text); }
+    catch (error) {
+      if (!legacy) throw error;
+      const area = domEl('textarea',{readonly:true,style:'position:fixed;opacity:0;pointer-events:none'});
+      area.value = text;
+      document.body.append(area);
+      area.select();
+      try { if (!document.execCommand('copy')) throw error; }
+      finally { area.remove(); }
+    }
+  }
   // Measured board layout. Each panel is measured at every column width, then each column template is
   // simulated and the one with the least page height and blank area wins. Panels keep source order on
   // a 1px row grid, so the DOM and reading order never change.
@@ -60,7 +100,7 @@
       for (const span of fixed ? [fixed] : SPANS) {
         panel.style.width = px(span) + 'px';
         height[span] = Math.ceil(panel.getBoundingClientRect().height);
-        fits[span] = fixed ? true : span >= min && !all('.table-scroll,.diff-scroll,pre',panel).some(element=>element.scrollWidth > element.clientWidth + 1);
+        fits[span] = fixed ? true : span >= min && !all('.table-scroll,.diff-scroll,pre',panel).some(element=>horizontalOverflow(element) > 1);
       }
       panel.style.width = '';
       return {panel,fixed,wide,height,fits,text:panel.dataset.measure === 'text'};
@@ -73,57 +113,66 @@
     // or the full width when automatic. The
     // last panel of every column stretches to the section bottom, so column edges and bottoms align.
     function simulate(template, section, forced = []) {
-      const lines = template.reduce((acc,span)=>[...acc,acc[acc.length - 1] + span],[1]);
+      let line = 1, cursor = 0, waste = 0, wide = 0, previous;
       const placed = [], options = [], chosen = [];
-      let cursor = 0, waste = 0, wide = 0, heights, last, previous;
-      const open = () => { heights = template.map(()=>0); last = template.map(()=>null); previous = {top:0,c:-1,height:0}; };
-      // heights[c] is the offset of the next panel in column c, so it includes one trailing gap.
-      const close = () => {
-        // A conclusion alone in its section takes the full width rather than leaving blank columns beside it.
-        const alone = last.filter(Boolean);
-        if (alone.length === 1 && !alone[0].item.fixed && alone[0] === placed[0] && placed.length === 1 && template.length > 1) {
-          Object.assign(alone[0],{line:1,span:12,height:alone[0].item.height[12]});
-          cursor += alone[0].height + gap;
-          open();
+      const columns = template.map((span,index)=>{
+        const column = {span,line,index};
+        line += span;
+        return column;
+      });
+      function reset() {
+        for (const column of columns) { column.next = 0; column.last = null; }
+        previous = {top:0,index:-1,height:0};
+      }
+      function close() {
+        const first = placed[0];
+        if (placed.length === 1 && !first.item.fixed && columns.length > 1
+          && columns.some(column=>column.last === first)) {
+          Object.assign(first,{line:1,span:12,height:first.item.height[12]});
+          cursor += first.height + gap;
+          reset();
           return;
         }
-        const bottom = Math.max(...heights) - gap;
+        const bottom = Math.max(...columns.map(column=>column.next)) - gap;
         if (bottom <= 0) return;
-        template.forEach((span,c)=>{
-          waste += px(span) * (heights[c] ? bottom - (heights[c] - gap) : bottom * 1.6);
-          if (last[c]) last[c].height = cursor + bottom - last[c].top;
-        });
+        for (const {span,next,last} of columns) {
+          waste += px(span) * (next ? bottom - (next - gap) : bottom * 1.6);
+          if (last) last.height = cursor + bottom - last.top;
+        }
         cursor += bottom + gap;
-        open();
-      };
-      open();
+        reset();
+      }
+      reset();
       for (const [index,item] of section.entries()) {
         const answer = item.panel.id === 'answer' && item === items[0];
-        const choices = template.map((span,c)=>({c,span})).filter(({c,span})=>template.length > 1 && !item.wide && item.fits[span] && (!answer || c === 0));
+        const choices = item.wide || columns.length === 1 ? []
+          : columns.filter(({span,index})=>item.fits[span] && (!answer || index === 0));
         options.push(choices.length);
         if (!choices.length) {
           chosen.push(0);
           close();
-          const span = item.fixed || 12;
-          placed.push({item,line:1,span,top:cursor,height:item.height[span]});
+          const span = item.fixed || 12, height = item.height[span];
+          placed.push({item,line:1,span,top:cursor,height});
           wide += excess(item,span);
-          cursor += item.height[span] + gap;
+          cursor += height + gap;
           continue;
         }
-        // Reading order is top to bottom, then left to right: a panel never starts above the previous
-        // one, and starts clearly lower when placed to its left. The panel above it stretches to close the gap.
-        const start = c => Math.max(heights[c], c < previous.c ? previous.top + Math.min(160, previous.height / 2) : previous.top);
-        const bottom = ({c,span}) => start(c) + item.height[span];
-        const selected = choices[forced[index]] || choices.reduce((a,b)=>bottom(b) < bottom(a) - 1 ? b : a), {c,span} = selected;
-        chosen.push(choices.indexOf(selected));
-        const top = start(c);
-        // A gap with no panel above it to stretch is a visible hole, which reads worse than room inside a card.
-        if (top > heights[c]) { waste += px(span) * (top - heights[c]) * (last[c] ? 1 : 1.6); if (last[c]) last[c].height += top - heights[c]; }
-        const entry = {item,line:lines[c],span,top:cursor + top,height:item.height[span]};
+        // Keep reading order even when a later panel fits in a column farther left.
+        const start = column => Math.max(column.next,column.index < previous.index
+          ? previous.top + Math.min(160,previous.height / 2) : previous.top);
+        const bottom = column => start(column) + item.height[column.span];
+        const column = choices[forced[index]] || choices.reduce((a,b)=>bottom(b) < bottom(a) - 1 ? b : a);
+        chosen.push(choices.indexOf(column));
+        const {span,next,last} = column, top = start(column), height = item.height[span];
+        if (top > next) {
+          waste += px(span) * (top - next) * (last ? 1 : 1.6);
+          if (last) last.height += top - next;
+        }
+        const entry = {item,line:column.line,span,top:cursor + top,height};
         placed.push(entry);
-        previous = {top,c,height:item.height[span]};
-        heights[c] = top + item.height[span] + gap;
-        last[c] = entry;
+        previous = {top,index:column.index,height};
+        column.next = top + height + gap;
+        column.last = entry;
         wide += excess(item,span);
       }
       close();
@@ -195,6 +244,8 @@
   // A fit notice that appears or goes away changes a panel's height after the board was planned,
   // so the board is planned again and the notices rechecked at the new widths.
   function ensureDiagramReadability() { if (fitDiagrams()) { layoutBoard(); fitDiagrams(); } }
+  // The largest singular value of the 2×2 screen transform gives its greatest stretch.
+  const screenStretch = ({a,b,c,d}) => (Math.hypot(a+d,b-c) + Math.hypot(a-d,b+c)) / 2;
   function fitDiagrams() {
     const minimumText = textFloor();
     let changed = false;
@@ -203,13 +254,17 @@
     all('.diagram-preview>svg').forEach(svg=>{
       // Measure the current available width, rather than retaining a wider viewport's floor.
       svg.style.minWidth = '0px';
-      const sizes = all('text',svg).filter(text=>text.textContent.trim() && text.getBoundingClientRect().width > 0).map(text=>{const matrix = text.getScreenCTM();return matrix ? parseFloat(getComputedStyle(text).fontSize) / secondary(text) * (()=>{const trace=matrix.a**2+matrix.b**2+matrix.c**2+matrix.d**2;const determinant=matrix.a*matrix.d-matrix.b*matrix.c;return Math.sqrt(Math.max(0,(trace-Math.sqrt(Math.max(0,trace**2-4*determinant**2)))/2));})() : Infinity;});
+      const sizes = all('text',svg).filter(text=>text.textContent.trim() && text.getBoundingClientRect().width > 0).map(text=>{
+        const matrix = text.getScreenCTM();
+        return matrix ? parseFloat(getComputedStyle(text).fontSize) * screenStretch(matrix) / secondary(text) : Infinity;
+      });
       const smallest = Math.min(...sizes);
       const preview = svg.parentElement;
       const needed = svg.getBoundingClientRect().width * minimumText / smallest;
-      const widened = smallest > 0 && smallest < minimumText && needed <= preview.clientWidth;
+      const tooSmall = smallest > 0 && smallest < minimumText;
+      const widened = tooSmall && needed <= preview.clientWidth;
       if (widened) preview.style.setProperty('--native-width',Math.ceil(needed / 1.25) + 'px');
-      const insufficient = smallest > 0 && smallest < minimumText && !widened;
+      const insufficient = tooSmall && !widened;
       // On a phone, preserve the reading floor inside a local scroll surface.
       // Desktop keeps the complete-fit contract and its actionable fit warning.
       const scrolling = insufficient && window.innerWidth <= 760;
@@ -226,8 +281,8 @@
       changed ||= status.hidden === insufficient;
       status.hidden = !insufficient;
       status.textContent = scrolling
-        ? say('Scroll the diagram sideways, or focus it and use the arrow keys. Open the interactive view for the full diagram.','左右滑动查看图表；也可聚焦图框后按方向键。打开交互图可查看全图。')
-        : insufficient ? say('This diagram cannot fit this page width with readable text. Open the interactive view to inspect it.','此图在当前页宽下放不下且文字会太小，请打开交互图查看。') : '';
+        ? messages.diagramScroll
+        : insufficient ? messages.diagramTooSmall : '';
     });
     return changed;
   }
@@ -246,7 +301,7 @@
   // closes, and a click elsewhere closes.
   function toolMenu(container, pick, current = () => null) {
     const toggle = container.querySelector('[aria-haspopup]'), panel = container.querySelector('[role=menu]'), items = all('[role^=menuitem]',panel);
-    const set = open => { panel.hidden = !open; toggle.setAttribute('aria-expanded',String(open)); if (open) (current() || items[0]).focus(); };
+    const set = open => { panel.hidden = !open; expanded(toggle,open); if (open) (current() || items[0]).focus(); };
     toggle.addEventListener('click',()=>set(panel.hidden));
     items.forEach(item=>item.addEventListener('click',()=>{ set(false); toggle.focus(); pick(item); }));
     panel.addEventListener('keydown',event=>{
@@ -288,15 +343,15 @@
       const readingElements = selector => all(selector,shell).filter(el=>!el.closest(ARCHIFY_EXPORT_CONTRACT.omitSelector));
       const maxOverflow = tables => {
         let overflow = 0;
-        for (const table of tables) overflow = Math.max(overflow,table.scrollWidth - table.clientWidth);
+        for (const table of tables) overflow = Math.max(overflow,horizontalOverflow(table));
         return Math.ceil(overflow);
       };
-      const expandingTables = new Set(readingElements('.table-scroll').filter(el=>el.scrollWidth > el.clientWidth));
+      const expandingTables = new Set(readingElements('.table-scroll').filter(el=>horizontalOverflow(el) > 0));
       const tableAncestors = new Set();
       for (const table of readingElements('table')) {
         if (table.closest('pre,.diff-scroll,.diagram-preview')) continue;
         for (let el = table.parentElement; el && el !== shell; el = el.parentElement) {
-          if (el.scrollWidth > el.clientWidth + 1 && ['auto','scroll'].includes(getComputedStyle(el).overflowX)) expandingTables.add(el);
+          if (horizontalOverflow(el) > 1 && ['auto','scroll'].includes(getComputedStyle(el).overflowX)) expandingTables.add(el);
         }
       }
       for (const table of expandingTables) {
@@ -304,7 +359,7 @@
       }
       let width = liveWidth + maxOverflow(expandingTables);
       let height = Math.ceil(shell.getBoundingClientRect().height + 48);
-      const wrap = new Set(readingElements('pre,.diff-scroll').filter(el=>el.scrollWidth > el.clientWidth + 1));
+      const wrap = new Set(readingElements('pre,.diff-scroll').filter(el=>horizontalOverflow(el) > 1));
       const wrapAncestors = new Set();
       for (const item of wrap) {
         for (let el = item.parentElement; el && el !== shell; el = el.parentElement) wrapAncestors.add(el);
@@ -318,55 +373,55 @@
       const pinScriptingMedia = media => media.replace(/\(\s*scripting(?:\s*:\s*[\w-]+)?\s*\)/gi,
         feature=>window.matchMedia(feature).matches ? '(min-width: 0px)' : '(max-width: -1px)');
       const inlineRule = rule => {
-        if (rule.cssRules && rule.selectorText === undefined) {
+        const {cssText,cssRules,selectorText} = rule;
+        if (cssRules && selectorText === undefined) {
           const header = rule.type === CSSRule.MEDIA_RULE
             ? `@media ${pinScriptingMedia(rule.conditionText)}`
-            : rule.cssText.slice(0,rule.cssText.indexOf('{'));
-          return `${header}{${Array.from(rule.cssRules,inlineRule).join('\n')}}`;
+            : cssText.slice(0,cssText.indexOf('{'));
+          return `${header}{${Array.from(cssRules,inlineRule).join('\n')}}`;
         }
         // In a foreignObject the document element no longer matches :root. Rewrite the
         // selector only, keeping declaration values (including generated content) intact.
-        if (rule.type === CSSRule.STYLE_RULE && rule.selectorText.includes(':root')) {
-          const selector = rule.selectorText.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|:root\b/g,
+        if (rule.type === CSSRule.STYLE_RULE && selectorText.includes(':root')) {
+          const selector = selectorText.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|:root\b/g,
             token=>token === ':root' ? '[data-archify-artifact]' : token);
-          return selector + rule.cssText.slice(rule.selectorText.length);
+          return selector + cssText.slice(selectorText.length);
         }
-        return rule.cssText;
+        return cssText;
       };
 
       // Copy the light tree once, skipping payload scripts and reader UI before their
       // descendants are copied. Only the clone receives export layout and serialized form state.
       const clone = root.cloneNode(false);
+      const excludedContent = 'script,noscript,iframe,link[rel~=stylesheet i]';
       const parents = [[root,clone]];
       while (parents.length) {
         const [source,parent] = parents.pop();
         for (const node of source.childNodes) {
-          if (node.nodeType !== Node.ELEMENT_NODE) {
-            parent.append(node.cloneNode(false));
-            continue;
-          }
-          if (omitLightControls.has(node) || node.matches('script,noscript,iframe,link[rel~=stylesheet i]')) continue;
-          if (node.localName === 'style' && (node.disabled || node.sheet?.disabled)) continue;
+          const tag = node.localName;
+          if (tag && (omitLightControls.has(node) || node.matches(excludedContent))) continue;
+          if (tag === 'style' && (node.disabled || node.sheet?.disabled)) continue;
           const copy = node.cloneNode(false);
           parent.append(copy);
-          if (node.localName === 'style') {
+          if (!tag) continue;
+          if (tag === 'style') {
             copy.textContent = node.sheet ? Array.from(node.sheet.cssRules,inlineRule).join('\n') : node.textContent;
             if (node.media) copy.setAttribute('media',pinScriptingMedia(node.media));
             continue;
           }
-          if (node.localName === 'textarea') {
+          if (tag === 'textarea') {
             copy.textContent = node.value;
             continue;
           }
-          if (node.localName === 'input') {
+          if (tag === 'input') {
             copy.toggleAttribute('checked',node.checked);
             if (node.type !== 'file' && (node.value || node.hasAttribute('value'))) copy.setAttribute('value',node.value);
-          } else if (node.localName === 'option') {
+          } else if (tag === 'option') {
             copy.toggleAttribute('selected',node.selected);
           }
           if (expandingTables.has(node)) copy.setAttribute('data-export-table-scroll','');
           if (tableAncestors.has(node)) copy.setAttribute('data-export-table-ancestor','');
-          if (wrap.has(node)) copy.classList.add(node.localName === 'pre' ? 'export-code' : 'export-diff');
+          if (wrap.has(node)) copy.classList.add(tag === 'pre' ? 'export-code' : 'export-diff');
           if (wrapAncestors.has(node)) copy.setAttribute('data-export-wrap-ancestor','');
           if (node.childNodes.length) parents.push([node,copy]);
         }
@@ -423,21 +478,18 @@
           if (lEl.matches('style,script,noscript')) continue;
           const painted = inPaintServer || paintServerTags.has(lEl.localName);
           if (lEl.namespaceURI === svgNamespace) {
-            const cs = window.getComputedStyle(lEl);
-            const parentStyle = !painted && lEl !== liveRoot && window.getComputedStyle(lEl.parentElement);
-            for (const prop of inheritedSvgProps) {
+            const cs = getComputedStyle(lEl), priority = painted ? 'important' : '';
+            const parentStyle = painted || lEl === liveRoot ? null : getComputedStyle(lEl.parentElement);
+            function keep(prop,initial,priority,force) {
               const value = cs.getPropertyValue(prop);
-              if (value && (painted || (parentStyle && value !== parentStyle.getPropertyValue(prop)))) copy.style.setProperty(prop,value,painted ? 'important' : '');
+              if (value && (force || value !== initial)) copy.style.setProperty(prop,value,priority);
             }
-            for (const [prop,initial] of paintSvgProps) {
-              const value = cs.getPropertyValue(prop);
-              if (value && (painted || value !== initial)) copy.style.setProperty(prop,value,painted ? 'important' : '');
+            if (painted || parentStyle) for (const prop of inheritedSvgProps) {
+              keep(prop,parentStyle?.getPropertyValue(prop),priority,painted);
             }
+            for (const [prop,initial] of paintSvgProps) keep(prop,initial,priority,painted);
             // The relocated copy may no longer match the selectors that set its geometry.
-            for (const [prop,initial] of svgPerShapeGeom) {
-              const value = cs.getPropertyValue(prop);
-              if (value && (value !== initial || lEl.hasAttribute(prop))) copy.style.setProperty(prop,value,'important');
-            }
+            for (const [prop,initial] of svgPerShapeGeom) keep(prop,initial,'important',lEl.hasAttribute(prop));
             if (svgSizeTags.has(lEl.localName)) {
               const computed = lEl.computedStyleMap?.();
               for (const prop of ['width','height']) {
@@ -454,13 +506,21 @@
         }
       };
 
-      const scanRefIdsInCss = (css,addRef) => mapSvgCssUrls(css,raw=>{ addRef(resolveSvgFragment(raw,true)); });
-      const scanSvgElementRefs = (el,addRef) => {
-        for (const attr of el.attributes) {
-          if (svgHrefAttr(el,attr)) addRef(resolveSvgFragment(attr.value));
-          else if (svgCssAttr(el,attr)) scanRefIdsInCss(attr.value,addRef);
+      const referenceElements = 'svg,svg *,[style],style';
+      function visitReferences(el,visit) {
+        const css = source => mapSvgCssUrls(source,raw=>visit(resolveSvgFragment(raw,true),raw));
+        if (el.localName === 'style') {
+          const text = css(el.textContent);
+          if (text !== el.textContent) el.textContent = text;
         }
-      };
+        for (const attr of [...el.attributes]) {
+          const href = svgHrefAttr(el,attr);
+          const mapped = href ? visit(resolveSvgFragment(attr.value),attr.value,true)
+            : svgCssAttr(el,attr) ? css(attr.value) : undefined;
+          if (mapped === null) el.removeAttributeNode(attr);
+          else if (mapped !== undefined && mapped !== attr.value) attr.value = mapped;
+        }
+      }
       const buildRetainedOmittedSvgDefs = exportRoot => {
         const candidates = new Map();
         for (const control of omitLightControls) {
@@ -477,10 +537,7 @@
           pending.add(id);
           try { pending.add(decodeURIComponent(id)); } catch {}
         };
-        for (const el of [exportRoot,...all('style,[style],svg,svg *',exportRoot)]) {
-          if (el.localName === 'style') scanRefIdsInCss(el.textContent,addRef);
-          scanSvgElementRefs(el,addRef);
-        }
+        for (const el of [exportRoot,...all(referenceElements,exportRoot)]) visitReferences(el,addRef);
         const retained = new Map();
         // Iterating a Set visits IDs added while scanning a retained definition.
         for (const id of pending) {
@@ -488,16 +545,14 @@
           if (!candidate || keptIds.has(id) || retained.has(candidate)) continue;
           const copy = candidate.cloneNode(true);
           snapshotRetainedSvgStyles(candidate,copy);
-          for (const child of all('script,noscript,style,iframe,link[rel~=stylesheet i]',copy)) child.remove();
-          for (const el of [copy,...all('*',copy)]) scanSvgElementRefs(el,addRef);
+          for (const child of all(excludedContent+',style',copy)) child.remove();
+          for (const el of [copy,...all('*',copy)]) visitReferences(el,addRef);
           retained.set(candidate,copy);
         }
         if (!retained.size) return null;
 
-        const holder = document.createElement('div');
-        holder.setAttribute('data-archify-retained-defs','');
-        holder.setAttribute('aria-hidden','true');
-        holder.style.cssText = 'position:fixed!important;left:-100000px!important;top:0!important;width:0!important;height:0!important;overflow:hidden!important;contain:layout paint style!important;pointer-events:none!important';
+        const template = byId('explainer-image-definitions').content.firstElementChild;
+        const holder = template.cloneNode(false);
         const byViewport = new Map();
         const seenIds = new Set(keptIds);
         for (const candidate of candidates.values()) {
@@ -518,21 +573,19 @@
           const owner = candidate.ownerSVGElement;
           let defs = byViewport.get(owner);
           if (!defs) {
-            const viewport = document.createElementNS(svgNamespace,'svg');
-            let width = 0, height = 0;
+            const viewport = template.firstElementChild.cloneNode(true);
             if (owner) {
               for (const name of ['viewBox','preserveAspectRatio']) {
                 if (owner.hasAttribute(name)) viewport.setAttribute(name,owner.getAttribute(name));
               }
-              const cs = window.getComputedStyle(owner), rect = owner.getBoundingClientRect();
-              width = parseFloat(cs.width) || rect.width || owner.width?.baseVal?.value || owner.viewBox?.baseVal?.width || 0;
-              height = parseFloat(cs.height) || rect.height || owner.height?.baseVal?.value || owner.viewBox?.baseVal?.height || 0;
             }
-            viewport.setAttribute('width',String(width));
-            viewport.setAttribute('height',String(height));
-            viewport.style.cssText = `display:block!important;width:${width}px!important;height:${height}px!important;overflow:hidden!important`;
-            defs = document.createElementNS(svgNamespace,'defs');
-            viewport.append(defs);
+            const cs = owner && getComputedStyle(owner), box = owner?.getBoundingClientRect();
+            for (const dim of ['width','height']) {
+              const value = parseFloat(cs?.[dim]) || box?.[dim] || owner?.[dim]?.baseVal?.value || owner?.viewBox?.baseVal?.[dim] || 0;
+              viewport.setAttribute(dim,String(value));
+              viewport.style.setProperty(dim,value + 'px','important');
+            }
+            defs = viewport.firstElementChild;
             holder.append(viewport);
             byViewport.set(owner,defs);
           }
@@ -541,49 +594,36 @@
         return holder;
       };
 
-      const normalizeSameDocRefsInTree = treeRoot => {
-        for (const el of [treeRoot,...all('svg,svg *,[style],style',treeRoot)]) {
-          if (el.localName === 'style') el.textContent = mapSvgCssUrls(el.textContent,url=>resolveSvgFragment(url,true));
-          for (const attr of [...el.attributes]) {
-            if (svgHrefAttr(el,attr)) {
-              const resolved = resolveSvgFragment(attr.value);
-              if (attr.value.trim().startsWith('#') && !resolved.startsWith('#')) el.removeAttributeNode(attr);
-              else attr.value = resolved;
-            } else if (svgCssAttr(el,attr)) attr.value = mapSvgCssUrls(attr.value,url=>resolveSvgFragment(url,true));
-          }
-        }
-        for (const base of all('base[href]',treeRoot)) base.removeAttribute('href');
-      };
-
       const retainedDefs = buildRetainedOmittedSvgDefs(clone);
       if (retainedDefs) clone.querySelector('body').append(retainedDefs);
-      normalizeSameDocRefsInTree(clone);
+      const localizeReference = (resolved,raw,href) => href && raw.trim().startsWith('#') && !resolved.startsWith('#') ? null : resolved;
+      for (const el of [clone,...all(referenceElements,clone)]) visitReferences(el,localizeReference);
+      for (const base of all('base[href]',clone)) base.removeAttribute('href');
       for (const el of all('.reader-highlight,.focusing',clone)) el.classList.remove('reader-highlight','focusing');
       for (const svg of all('.diagram-preview>svg',clone)) svg.style.setProperty('min-width','0px','important');
 
-      const exportStyle = document.createElement('style');
-      exportStyle.textContent = `
-        *,*::before,*::after{animation:none!important;transition:none!important}
-        [data-export-table-scroll],[data-export-table-ancestor]{width:auto!important;inline-size:auto!important;max-width:none!important;max-inline-size:none!important;flex-basis:auto!important;height:auto!important;max-height:none!important;block-size:auto!important;max-block-size:none!important;overflow:visible!important}
-        [data-export-table-scroll]{overflow-x:auto!important}
-        [data-export-wrap-ancestor],.export-code,.export-diff{height:auto!important;max-height:none!important;block-size:auto!important;max-block-size:none!important;overflow-y:visible!important}
-        .export-code,.export-diff{overflow:visible!important}
-        .export-code,.export-code *,.export-diff code,.export-diff code *{white-space:pre-wrap!important;overflow-wrap:anywhere!important}
-      `;
-      clone.querySelector('head').append(exportStyle);
+      const exportStyle = clone.querySelector('#explainer-image-style');
+      if (exportStyle) {
+        exportStyle.removeAttribute('media');
+        clone.querySelector('head').append(exportStyle);
+      }
       const copyBoard = clone.querySelector('.board');
       if (wrap.size) {
         copyBoard.classList.remove('measured');
         all(':scope>.panel',copyBoard).forEach(panel=>panel.style.gridRow='');
       }
       const copyShell = clone.querySelector('.shell');
+      function resizeExport(frame) {
+        clone.style.width = width + 'px';
+        if (frame) frame.style.width = clone.style.width;
+        if (width > liveWidth) copyShell.style.width = liveShellWidth + width - liveWidth + 'px';
+      }
       if (width > liveWidth) {
         copyBoard.style.display = 'flex';
         copyBoard.style.flexDirection = 'column';
-        copyShell.style.width = `${liveShellWidth + width - liveWidth}px`;
         copyShell.style.maxWidth = 'none';
       }
-      clone.style.width = `${width}px`;
+      resizeExport();
 
       const pictureMedia = all('picture>source[media]',clone).map(source=>[source,pinScriptingMedia(source.media)]);
       const syncPictureMedia = win => {
@@ -601,7 +641,7 @@
         if (!images.length) return;
         // Give responsive sources a rendering opportunity to update currentSrc before decode.
         await Promise.race([
-          new Promise(resolve=>doc.defaultView.requestAnimationFrame(()=>doc.defaultView.requestAnimationFrame(resolve))),
+          new Promise(resolve=>afterPaint(resolve,doc.defaultView)),
           new Promise(resolve=>setTimeout(resolve,40)),
         ]);
         let timer;
@@ -622,13 +662,12 @@
         const tables = all('.table-scroll,[data-export-table-scroll]',copyShell);
         const widen = extra => {
           width += extra;
-          frame.style.width = clone.style.width = `${width}px`;
-          copyShell.style.width = `${liveShellWidth + width - liveWidth}px`;
+          resizeExport(frame);
         };
         const remaining = maxOverflow(tables);
         if (remaining) widen(remaining);
         for (const table of tables) {
-          if (!table.hasAttribute('data-export-table-scroll') || table.scrollWidth <= table.clientWidth + 1) continue;
+          if (!table.hasAttribute('data-export-table-scroll') || horizontalOverflow(table) <= 1) continue;
           table.style.setProperty('min-width',`${table.scrollWidth}px`,'important');
           table.style.setProperty('overflow-x','visible','important');
           const panel = table.closest('.panel');
@@ -637,7 +676,7 @@
             if (clipped > 0) widen(clipped);
           }
         }
-        if (tables.some(table=>table.scrollWidth > table.clientWidth + 1)) throw new Error('Export table does not fit');
+        if (tables.some(table=>horizontalOverflow(table) > 1)) throw new Error('Export table does not fit');
       };
       if (width > liveWidth || wrap.size || clone.querySelector('[data-diagram-fit="scroll"]')) {
         // Measure the clone at the export viewport. Its styles, focus and layout stay
@@ -668,32 +707,26 @@
         syncPictureMedia(window);
       }
 
-      const xmlNcNameRe = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
-      for (const el of [clone,...clone.querySelectorAll('*')]) {
-        for (const attr of [...el.attributes]) {
-          if (attr.namespaceURI) continue;
-          const name = attr.name, colon = name.indexOf(':');
-          if (colon < 0) continue;
-          const prefix = name.slice(0,colon), local = name.slice(colon + 1);
-          el.removeAttributeNode(attr);
-          if (!xmlNcNameRe.test(prefix) || !xmlNcNameRe.test(local)) continue;
-          if (prefix.toLowerCase() === 'xmlns') {
-            if (attr.value && local.toLowerCase() !== 'xml' && local.toLowerCase() !== 'xmlns') {
-              try { el.setAttributeNS('http://www.w3.org/2000/xmlns/',name,attr.value); } catch {}
-            }
-            continue;
-          }
-          let ns = prefix === 'xml' ? 'http://www.w3.org/XML/1998/namespace' : prefix === 'xlink' ? 'http://www.w3.org/1999/xlink' : '';
-          if (!ns) {
-            for (let anc = el; anc; anc = anc.parentElement) {
-              const decl = anc.getAttributeNS('http://www.w3.org/2000/xmlns/',prefix) || anc.getAttribute(`xmlns:${prefix}`);
-              if (decl) { ns = decl; break; }
-            }
-            if (!ns) ns = `urn:archify-ns:${prefix}`;
-          }
-          if (!el.hasAttributeNS(ns,local)) {
-            try { el.setAttributeNS(ns,name,attr.value); } catch {}
-          }
+      const namespaces = new Map([
+        ['xml','http://www.w3.org/XML/1998/namespace'],['xlink','http://www.w3.org/1999/xlink'],
+        ['xmlns','http://www.w3.org/2000/xmlns/'],
+      ]);
+      const xmlns = namespaces.get('xmlns');
+      for (const el of [clone,...all('*',clone)]) for (const attr of [...el.attributes]) {
+        const {name,value} = attr;
+        if (attr.namespaceURI || !name.includes(':')) continue;
+        el.removeAttributeNode(attr);
+        const qualified = /^([A-Za-z_][\w.-]*):([A-Za-z_][\w.-]*)$/.exec(name);
+        if (!qualified) continue;
+        const [,prefix,local] = qualified, declaration = prefix.toLowerCase() === 'xmlns';
+        if (declaration && (!value || /^(xml|xmlns)$/i.test(local))) continue;
+        let ns = declaration ? xmlns : namespaces.get(prefix);
+        for (let anc = el; !ns && anc; anc = anc.parentElement) {
+          ns = anc.getAttributeNS(xmlns,prefix) || anc.getAttribute(`xmlns:${prefix}`);
+        }
+        ns ||= `urn:archify-ns:${prefix}`;
+        if (declaration || !el.hasAttributeNS(ns,local)) {
+          try { el.setAttributeNS(ns,name,value); } catch {}
         }
       }
       const xhtml = new XMLSerializer().serializeToString(clone);
@@ -718,10 +751,10 @@
     if (exportToggle) exportToggle.disabled = true;
     try {
       const blob = await pageImage(format), link = document.createElement('a'), extension = {'image/jpeg':'jpg','image/webp':'webp'}[blob.type] || 'png';
-      if (blob.type !== `image/${format}`) notify(say(`This browser cannot save ${format.toUpperCase()}; saved as PNG.`,`当前浏览器不支持导出 ${format.toUpperCase()}，已改存为 PNG。`));
+      if (blob.type !== `image/${format}`) notify(formatMessage(messages.exportSubstituted,format.toUpperCase()));
       link.href = URL.createObjectURL(blob); link.download = `${(document.querySelector('h1')?.textContent || 'explainer').trim().replace(/[\\/:*?"<>|]+/g,' ').slice(0,80)}.${extension}`;
       document.body.append(link); link.click(); link.remove(); setTimeout(()=>URL.revokeObjectURL(link.href),4000);
-    } catch { notify(say('This browser cannot export the page as an image. Use Print / PDF instead.','当前浏览器无法导出长图，请用"打印 / PDF"。')); }
+    } catch { notify(formatMessage(messages.exportFailed,`"${words.print}"`)); }
     finally { if (exportToggle) exportToggle.disabled = false; }
   }
   window.ArchifyExplainer = {pageImage};
@@ -729,24 +762,35 @@
   const viewerDialog = byId('diagram-dialog');
   let viewer = null;
   let viewerOpener;
-  function validHash(diagram,hash) {
-    if(!hash) return true;
-    const nodes = new Set((diagram.semantic?.nodes || []).map(node=>node.id));
+  function hashNodes(hash) {
+    if (!hash) return [];
     try {
-      if(hash.startsWith('focus=')) return nodes.has(decodeURIComponent(hash.slice(6)));
-      if(hash.startsWith('route=')) { const parts = hash.slice(6).split('~').map(decodeURIComponent); return parts.length === 2 && parts.every(id=>nodes.has(id)); }
+      if (hash.startsWith('focus=')) return [decodeURIComponent(hash.slice(6))];
+      const parts = hash.slice(6).split('~');
+      if (hash.startsWith('route=') && parts.length === 2) return parts.map(decodeURIComponent);
     } catch {}
-    return false;
+    return null;
+  }
+  function diagramEdges(link) {
+    try { return JSON.parse(link.dataset.diagramEdges || '[]'); } catch { return []; }
   }
   // The Viewer follows the page's theme, and its editorial preset matches the editorial style.
-  function sendViewer() { if(!viewer?.ready) return; viewer.frame.contentWindow.postMessage({kind:'archify-explainer-host',token:viewer.token,theme:root.dataset.theme,preset:root.dataset.style === 'editorial' ? 'editorial' : 'classic',hash:viewer.hash,nodes:viewer.nodes,edges:viewer.edges},'*'); }
+  const viewerProtocol = 'archify-explainer-';
+  function sendViewer() {
+    if (!viewer?.ready) return;
+    const {frame,token,hash,nodes,edges} = viewer;
+    frame.contentWindow.postMessage({kind:viewerProtocol+'host',token,hash,nodes,edges,
+      theme:root.dataset.theme,preset:root.dataset.style === 'editorial' ? 'editorial' : 'classic'},'*');
+  }
   function openViewer(id,hash,opener) {
-    const diagram = diagrams[id];
-    if(!diagram || !validHash(diagram,hash)) { notify(say('Diagram target unavailable.','图中目标不可用。')); return; }
-    let requestedEdges = []; try { requestedEdges = JSON.parse(opener.dataset.diagramEdges || '[]'); } catch {}
-    requestedEdges = requestedEdges.filter(id=>(diagram.semantic?.edges || []).some(edge=>edge.id === id));
-    const selectedEdges = (diagram.semantic?.edges || []).filter(edge=>requestedEdges.includes(edge.id));
-    const requestedNodes = [...new Set(hash.startsWith('focus=') ? [decodeURIComponent(hash.slice(6))] : hash.startsWith('route=') ? hash.slice(6).split('~').map(decodeURIComponent) : selectedEdges.flatMap(edge=>[edge.from,edge.to]))];
+    const diagram = diagrams[id], targets = hashNodes(hash);
+    if (!diagram || !targets?.every(id=>diagram.semantic?.nodes?.some(node=>node.id === id))) {
+      notify(messages.diagramTargetUnavailable);
+      return;
+    }
+    const edges = diagram.semantic?.edges || [];
+    const requestedEdges = diagramEdges(opener).filter(id=>edges.some(edge=>edge.id === id));
+    const requestedNodes = [...new Set(hash ? targets : edges.filter(edge=>requestedEdges.includes(edge.id)).flatMap(edge=>[edge.from,edge.to]))];
     viewerOpener = opener;
     byId('diagram-dialog-title').textContent = byId(id).querySelector('.diagram-title').textContent;
     viewerDialog.showModal(); document.body.classList.add('dialog-open');
@@ -759,7 +803,9 @@
     const script = `<script>(()=>{
       // The page around this Viewer names the diagram, so the preset's standalone badges stay off.
       document.documentElement.dataset.hosted='explainer';
-      const token=${JSON.stringify(token)};
+      const token=${JSON.stringify(token)}, protocol=${JSON.stringify(viewerProtocol)};
+      const post=(kind,data={})=>parent.postMessage({kind:protocol+kind,token,...data},'*');
+      const afterPaint=run=>requestAnimationFrame(()=>requestAnimationFrame(run));
       let pending=null;
       const settle=data=>requestAnimationFrame(()=>{
         if(pending!==data)return;
@@ -767,20 +813,20 @@
           if(window.Archify?.focus?.setMany)window.Archify.focus.setMany(data.nodes,{toggle:false,mode:'selection',updateUrl:false});
           document.querySelectorAll('[data-edge-id]').forEach(edge=>{if(data.edges.includes(edge.dataset.edgeId))edge.setAttribute('data-focus-match','');else edge.removeAttribute('data-focus-match');});
         }
-        requestAnimationFrame(()=>requestAnimationFrame(()=>{
+        afterPaint(()=>{
           if(pending!==data)return;
           pending=null;
           const active=document.querySelector('svg[data-focus-active]');
           const selected=Array.from(document.querySelectorAll('[data-focus-selected]')).map(node=>node.dataset.nodeId);
           const matched=Array.from(document.querySelectorAll('[data-edge-id][data-focus-match]')).map(edge=>edge.dataset.edgeId);
-          parent.postMessage({kind:'archify-explainer-focus-result',token,nodes:[...new Set(selected)],edges:[...new Set(matched)],active:active?.dataset.focusActive||''},'*');
-        }));
+          post('focus-result',{nodes:[...new Set(selected)],edges:[...new Set(matched)],active:active?.dataset.focusActive||''});
+        });
       });
       // The native hash listeners restore focus before the explicit host selection.
       addEventListener('hashchange',()=>{if(pending&&location.hash.slice(1)===pending.hash)settle(pending);});
       addEventListener('message',event=>{
         const data=event.data;
-        if(event.source!==parent||data?.kind!=='archify-explainer-host'||data.token!==token)return;
+        if(event.source!==parent||data?.kind!==protocol+'host'||data.token!==token)return;
         if(['light','dark'].includes(data.theme))document.documentElement.dataset.theme=data.theme;
         if(['classic','editorial'].includes(data.preset))window.Archify?.preset?.apply?.(data.preset);
         if(typeof data.hash!=='string'||!/^(?:|focus=[^&]+|route=[^&]+~[^&]+)$/.test(data.hash))return;
@@ -788,8 +834,8 @@
         if(location.hash.slice(1)===data.hash)dispatchEvent(new HashChangeEvent('hashchange'));
         else location.hash=data.hash;
       });
-      addEventListener('keydown',event=>{if(event.key==='Escape')parent.postMessage({kind:'archify-explainer-escape',token},'*');},true);
-      const ready=()=>requestAnimationFrame(()=>requestAnimationFrame(()=>parent.postMessage({kind:'archify-explainer-ready',token},'*')));
+      addEventListener('keydown',event=>{if(event.key==='Escape')post('escape');},true);
+      const ready=()=>afterPaint(()=>post('ready'));
       if(document.readyState==='complete')ready();else addEventListener('load',ready,{once:true});
     })();<\/script>`;
     viewer = {id,frame,token,hash,nodes:requestedNodes,edges:requestedEdges,ready:false};
@@ -799,7 +845,7 @@
       if (viewer?.frame !== frame) return;
       const end = html.toLowerCase().lastIndexOf('<\/body>');
       frame.srcdoc = end < 0 ? html + script : html.slice(0,end) + script + html.slice(end);
-    },()=>notify(say('This diagram could not be opened.','无法打开此交互图。')));
+    },()=>notify(messages.diagramOpenFailed));
   }
   // The page stores each native Viewer gzip-compressed; inflate it once, on first open.
   function nativeHtml(diagram) {
@@ -809,8 +855,19 @@
   }
   function closeViewer() { if(viewerDialog.open) viewerDialog.close(); }
   document.querySelector('[data-close-diagram]').addEventListener('click',closeViewer);
-  viewerDialog.addEventListener('close',()=>{ document.body.classList.remove('dialog-open'); viewerOpener?.focus({preventScroll:true}); });
-  window.addEventListener('message',event=>{ if(!viewer || event.source !== viewer.frame.contentWindow || event.data?.token !== viewer.token) return; if(event.data.kind === 'archify-explainer-ready') {viewer.ready = true; viewerDialog.dataset.nativeReady = 'true'; viewerDialog.querySelector('.dialog-loading').hidden = true; sendViewer();} else if(event.data.kind === 'archify-explainer-focus-result') {viewerDialog.dataset.nativeFocus = JSON.stringify({nodes:event.data.nodes,edges:event.data.edges,active:event.data.active});} else if(event.data.kind === 'archify-explainer-escape') closeViewer(); });
+  viewerDialog.addEventListener('close',()=>{ document.body.classList.remove('dialog-open'); focus(viewerOpener); });
+  window.addEventListener('message',({source,data})=>{
+    if (!viewer || source !== viewer.frame.contentWindow || data?.token !== viewer.token) return;
+    if (data.kind === viewerProtocol+'ready') {
+      viewer.ready = true;
+      viewerDialog.dataset.nativeReady = 'true';
+      viewerDialog.querySelector('.dialog-loading').hidden = true;
+      sendViewer();
+    } else if (data.kind === viewerProtocol+'focus-result') {
+      const {nodes,edges,active} = data;
+      viewerDialog.dataset.nativeFocus = JSON.stringify({nodes,edges,active});
+    } else if (data.kind === viewerProtocol+'escape') closeViewer();
+  });
   all('[data-open-diagram]').forEach(button=>button.addEventListener('click',()=>openViewer(button.dataset.openDiagram,'',button)));
   // A node clicked in the preview opens the interactive view focused on it, with its links.
   all('.diagram-preview').forEach(preview=>preview.addEventListener('click',event=>{
@@ -825,18 +882,16 @@
     all('[data-node-id],[data-edge-id]',preview).forEach(element=>{const hit = nodes.includes(element.dataset.nodeId) || edges.includes(element.dataset.edgeId); matched ||= hit; element.classList.toggle('reader-highlight',hit);});
     preview.classList.toggle('focusing',matched);
   }
-  const targetOf = link => {
-    const hash = link.dataset.diagramHash || '';
-    let edges = []; try { edges = JSON.parse(link.dataset.diagramEdges || '[]'); } catch {}
-    return {preview:previewOf(link.dataset.diagramLink),nodes:hash.startsWith('focus=') ? [decodeURIComponent(hash.slice(6))] : hash.startsWith('route=') ? hash.slice(6).split('~').map(decodeURIComponent) : [],edges};
-  };
+  const targetOf = link => ({
+    preview:previewOf(link.dataset.diagramLink),nodes:hashNodes(link.dataset.diagramHash) || [],edges:diagramEdges(link),
+  });
   all('[data-diagram-link]').forEach(link=>{
     link.addEventListener('click',event=>{ event.preventDefault(); openViewer(link.dataset.diagramLink,link.dataset.diagramHash || '',link); });
     // A walk-through owns the highlight while it runs.
     const highlight = active => { if (walking) return; const {preview,nodes,edges} = targetOf(link); spotlight(preview,active ? nodes : [],active ? edges : []); };
     // A step lights its part of the diagram from anywhere in it, its description included.
     const hover = link.closest('.steps>li') || link;
-    hover.addEventListener('mouseenter',()=>highlight(true)); hover.addEventListener('mouseleave',()=>highlight(false)); link.addEventListener('focus',()=>highlight(true)); link.addEventListener('blur',()=>highlight(false));
+    hoverFocus(link,()=>highlight(true),()=>highlight(false),hover);
   });
   // A name in the text that is also a node label is linked to that node, once per panel, both ways:
   // hovering the word lights the node, hovering the node lights the word.
@@ -855,19 +910,19 @@
     const word = /[\p{L}\p{N}_]/u;
     all('.panel').forEach(panel=>{
       const seen = new Set();
-      const walker = document.createTreeWalker(panel.querySelector('.panel-body') || panel,NodeFilter.SHOW_TEXT,{acceptNode:text=>text.parentElement.closest('.block-diagram,.block-chart,pre,code,a,button,svg,figcaption,.term,.diagram-semantics,thead') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT});
-      const texts = []; while (walker.nextNode()) texts.push(walker.currentNode);
+      const texts = [...textNodes(panel.querySelector('.panel-body') || panel,'.block-diagram,.block-chart,pre,code,a,button,svg,figcaption,.term,.diagram-semantics,thead')];
       for (const text of texts) {
-        const value = text.nodeValue, parts = []; let last = 0;
+        const value = text.nodeValue, fragment = document.createDocumentFragment();
+        let last = 0;
         for (const match of value.matchAll(pattern)) {
-          const before = value[match.index - 1], after = value[match.index + match[0].length];
-          if (seen.has(match[0].toLowerCase()) || (!/\p{Script=Han}/u.test(match[0]) && ((before && word.test(before)) || (after && word.test(after))))) continue;
-          seen.add(match[0].toLowerCase()); parts.push(value.slice(last,match.index),match[0]); last = match.index + match[0].length;
+          const name = match[0], key = name.toLowerCase(), end = match.index + name.length;
+          if (seen.has(key) || (!/\p{Script=Han}/u.test(name) && [match.index-1,end].some(i=>value[i] && word.test(value[i])))) continue;
+          seen.add(key);
+          const {diagram,node} = terms.get(key);
+          fragment.append(value.slice(last,match.index),domEl('span',{class:'term','data-diagram':diagram,'data-node':node},name));
+          last = end;
         }
-        if (!parts.length) continue;
-        const fragment = document.createDocumentFragment();
-        parts.forEach((part,index)=>{ if (index % 2 === 0) { fragment.append(part); return; } const target = terms.get(part.toLowerCase()), span = document.createElement('span'); span.className = 'term'; span.dataset.diagram = target.diagram; span.dataset.node = target.node; span.textContent = part; fragment.append(span); });
-        fragment.append(value.slice(last)); text.replaceWith(fragment);
+        if (last) text.replaceWith(fragment,value.slice(last));
       }
     });
     all('.term').forEach(term=>{ const lit = on => spotlight(previewOf(term.dataset.diagram),on ? [term.dataset.node] : []); term.addEventListener('mouseenter',()=>lit(true)); term.addEventListener('mouseleave',()=>lit(false)); });
@@ -886,14 +941,11 @@
     for (const kid of kids) if (kid !== false && kid !== null && kid !== undefined) node.append(kid);
     return node;
   };
-  const svgIconEl = pathData => {
-    const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
-    svg.setAttribute('viewBox','0 0 16 16');
-    const p = document.createElementNS('http://www.w3.org/2000/svg','path');
-    p.setAttribute('d',pathData);
-    svg.append(p);
-    return svg;
-  };
+  function button(label,attrs,click) {
+    const element = domEl('button',{type:'button', ...attrs},label);
+    element.onclick = click;
+    return element;
+  }
   // Walk-through: step lists that point into a diagram, and sequence diagrams message by message.
   // Each step lights its part of the diagram; arrow keys move, Escape ends.
   let walking = null;
@@ -902,23 +954,21 @@
     if (walking?.control === control) { stop(); return; }
     stop();
     let index = 0;
-    const bar = domEl('div',{class:'walk-bar'},
-      domEl('button',{type:'button','data-walk':'prev'},`← ${words.prev}`),
-      domEl('span',{class:'walk-count'}),
-      domEl('button',{type:'button','data-walk':'next'},`${words.next} →`),
-      domEl('span',{class:'walk-text','aria-live':'polite'}),
-      domEl('button',{type:'button','data-walk':'end'},words.end),
-    );
+    const bar = byId('explainer-walk-bar').content.firstElementChild.cloneNode(true);
+    const [,count,next,description] = bar.children;
     // A diagram's bar sits above the diagram, so it stays in view while a tall diagram scrolls past.
     const figure = control.closest('figcaption')?.closest('figure'); if (figure) figure.before(bar); else control.after(bar);
     // The bar takes the start button's place while the walk runs, so one set of controls shows.
     const hadFocus = document.activeElement === control;
     control.setAttribute('aria-pressed','true'); control.hidden = true;
-    if (hadFocus) bar.querySelector('[data-walk=next]').focus();
+    if (hadFocus) next.focus();
     // The bar changes the panel height the board was planned with.
-    const replan = () => requestAnimationFrame(()=>{ layoutBoard(); ensureDiagramReadability(); });
+    const replan = () => requestAnimationFrame(relayout);
     replan();
-    const render = () => { bar.querySelector('.walk-count').textContent = `${index + 1} / ${items.length}`; bar.querySelector('.walk-text').textContent = show(index) || ''; };
+    const render = () => {
+      count.textContent = `${index + 1} / ${items.length}`;
+      description.textContent = show(index) || '';
+    };
     const move = delta => { index = Math.max(0,Math.min(items.length - 1,index + delta)); render(); };
     bar.addEventListener('click',event=>{ const action = event.target.closest('[data-walk]')?.dataset.walk; if (action === 'end') stop(); else if (action) move(action === 'next' ? 1 : -1); });
     const keys = event => { if (event.target.closest('input,textarea') || viewerDialog.open) return; if (event.key === 'ArrowRight') { event.preventDefault(); move(1); } else if (event.key === 'ArrowLeft') { event.preventDefault(); move(-1); } else if (event.key === 'Escape') stop(); };
@@ -926,13 +976,16 @@
     walking = {control,end:()=>{ const refocus = bar.contains(document.activeElement); document.removeEventListener('keydown',keys); bar.remove(); control.hidden = false; control.setAttribute('aria-pressed','false'); if (refocus) control.focus(); show(-1); walking = null; replan(); }};
     render();
   }
+  function addWalk(label,items,show,interactive = false) {
+    const control = button(`▶ ${label}`,{class:interactive ? 'walk-start interactive' : 'walk-start','aria-pressed':'false'},
+      ()=>walk(control,items,show));
+    return control;
+  }
   function setupWalks() {
     all('ol.steps').forEach(list=>{
       const steps = all(':scope>li',list).filter(item=>item.querySelector('[data-diagram-link]'));
       if (steps.length < 2) return;
-      const button = document.createElement('button'); button.type = 'button'; button.className = 'walk-start interactive'; button.textContent = `▶ ${words.walk}`; button.setAttribute('aria-pressed','false');
-      list.before(button);
-      button.addEventListener('click',()=>walk(button,steps,index=>{
+      list.before(addWalk(words.walk,steps,index=>{
         steps.forEach((step,i)=>step.classList.toggle('walk-current',i === index));
         all('.diagram-preview').forEach(preview=>spotlight(preview));
         if (index < 0) return;
@@ -940,62 +993,547 @@
         spotlight(preview,nodes,edges);
         const box = preview?.getBoundingClientRect();
         if (box && (box.bottom < 0 || box.top > innerHeight)) preview.scrollIntoView({block:'nearest',behavior:'smooth'});
-      }));
+      },true));
     });
     // A workflow no step list walks through can be walked node by node, in the order it was written,
     // each node lit with the edges that lead into it.
     const walked = new Set(all('ol.steps [data-diagram-link]').map(link=>link.dataset.diagramLink));
     all('.block-diagram').forEach(block=>{
-      const diagram = diagrams[block.id], nodes = diagram?.semantic?.nodes || [], edges = diagram?.semantic?.edges || [];
-      if (diagram?.diagramType !== 'workflow' || walked.has(block.id) || nodes.length < 3) return;
+      const diagram = diagrams[block.id], flow = diagram?.diagramType === 'workflow';
+      if (flow ? walked.has(block.id) : diagram?.diagramType !== 'sequence') return;
       const preview = block.querySelector('.diagram-preview');
-      const button = document.createElement('button'); button.type = 'button'; button.className = 'walk-start'; button.textContent = `▶ ${words.walkFlow}`; button.setAttribute('aria-pressed','false');
-      block.querySelector('.diagram-title')?.after(button);
-      button.addEventListener('click',()=>walk(button,nodes,index=>{
+      const items = flow ? diagram.semantic?.nodes || [] : all('[data-edge-id]',preview);
+      if (items.length < (flow ? 3 : 2)) return;
+      const nodeElement = id => preview.querySelector(`[data-node-id="${CSS.escape(id)}"]`);
+      const label = id => nodeElement(id)?.dataset.nodeLabel || id;
+      const heading = block.querySelector('.diagram-title');
+      heading?.after(addWalk(flow ? words.walkFlow : words.walkMessages,items,index=>{
         if (index < 0) { spotlight(preview); return; }
-        const node = nodes[index], into = edges.filter(edge=>edge.to === node.id && (index === 0 || nodes.slice(0,index).some(seen=>seen.id === edge.from)));
-        spotlight(preview,[node.id,...into.map(edge=>edge.from)],into.map(edge=>edge.id));
-        const target = preview.querySelector(`[data-node-id="${CSS.escape(node.id)}"]`), box = target?.getBoundingClientRect();
+        const item = items[index];
+        let target, text;
+        if (flow) {
+          const into = (diagram.semantic?.edges || []).filter(edge=>edge.to === item.id
+            && (index === 0 || items.slice(0,index).some(seen=>seen.id === edge.from)));
+          spotlight(preview,[item.id,...into.map(edge=>edge.from)],into.map(edge=>edge.id));
+          target = nodeElement(item.id);
+          text = item.label || item.id;
+        } else {
+          const {edgeFrom,edgeTo,edgeId,edgeLabel} = item.dataset;
+          spotlight(preview,[edgeFrom,edgeTo],[edgeId]);
+          target = item;
+          text = `${label(edgeFrom)} → ${label(edgeTo)}${say(': ','：')}${edgeLabel || ''}`;
+        }
+        const box = target?.getBoundingClientRect();
         if (box && (box.top < 0 || box.bottom > innerHeight - 80)) target.scrollIntoView({block:'center',behavior:'smooth'});
-        return node.label || node.id;
-      }));
-    });
-    all('.block-diagram').forEach(block=>{
-      if (diagrams[block.id]?.diagramType !== 'sequence') return;
-      const preview = block.querySelector('.diagram-preview'), messages = all('[data-edge-id]',preview);
-      if (messages.length < 2) return;
-      const button = document.createElement('button'); button.type = 'button'; button.className = 'walk-start'; button.textContent = `▶ ${words.walkMessages}`; button.setAttribute('aria-pressed','false');
-      block.querySelector('.diagram-title')?.after(button);
-      const label = id => preview.querySelector(`[data-node-id="${CSS.escape(id)}"]`)?.dataset.nodeLabel || id;
-      button.addEventListener('click',()=>walk(button,messages,index=>{
-        if (index < 0) { spotlight(preview); return; }
-        const message = messages[index];
-        spotlight(preview,[message.dataset.edgeFrom,message.dataset.edgeTo],[message.dataset.edgeId]);
-        const box = message.getBoundingClientRect();
-        if (box.top < 0 || box.bottom > innerHeight - 80) message.scrollIntoView({block:'center',behavior:'smooth'});
-        return `${label(message.dataset.edgeFrom)} → ${label(message.dataset.edgeTo)}${say(': ','：')}${message.dataset.edgeLabel || ''}`;
+        return text;
       }));
     });
   }
+  const quoteBlock = 'p,li,dt,dd,pre,th,td,figcaption,h2,h3,h4,summary,div';
+  function fingerprint(text) {
+    let hash = 2166136261;
+    for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+    return `${text.length}:${hash >>> 0}`;
+  }
+  function quoteIndex(panel, preview) {
+    const skip = '[data-follow-up-ui],.panel-id,.diagram-fit-status,.diagram-semantics,button,input,svg,[hidden]'
+      + (preview ? '' : ',.walk-bar,.cite,.typical-ref');
+    const nodes = [], sites = [];
+    let text = '', block, site;
+    for (const node of textNodes(panel,skip)) {
+      if (!node.length) continue;
+      const next = node.parentElement.closest(quoteBlock);
+      if (block !== next) {
+        if (nodes.length) text += '\n';
+        block = next;
+        const targets = all('.cite a',block).filter(link => link.closest(quoteBlock) === block);
+        site = targets.length ? {start:text.length, targets:targets.map(link => link.hash)} : null;
+        if (site) sites.push(site);
+      }
+      const start = text.length;
+      text += node.data;
+      nodes.push({node,start,end:text.length});
+      if (site) site.end = text.length;
+    }
+    for (const site of sites) {
+      site.prefix = '[' + JSON.stringify(site.targets) + ',';
+      site.key = site.prefix + JSON.stringify(fingerprint(text.slice(site.start,site.end))) + ']';
+    }
+    return {text,nodes,sites};
+  }
+  const citations = ({sites},start,end) => sites.filter(site => site.start < end && start < site.end);
+  const unique = (text,part) => text.indexOf(part) === text.lastIndexOf(part);
+  function capture(index,range) {
+    const {text,nodes} = index;
+    const selected = nodes.filter(({node}) => range.intersectsNode(node)
+      && (node !== range.startContainer || node.length !== range.startOffset)
+      && (node !== range.endContainer || range.endOffset));
+    if (!selected.length) return null;
+    const first = selected[0], last = selected.at(-1);
+    const start = first.start + (first.node === range.startContainer ? range.startOffset : 0);
+    const end = last.start + (last.node === range.endContainer ? range.endOffset : last.node.length);
+    const quote = text.slice(start,end);
+    if (quote.trim().length < 2) return null;
+    const before = text.slice(Math.max(0,start-64),start), after = text.slice(end,end+64);
+    const sources = citations(index,start,end), site = sources[0];
+    const anchor = {version:3,start,end,quote,before,after,fingerprint:fingerprint(text),
+      uniqueContext:unique(text,before+quote+after),sources:sources.map(site => site.key)};
+    if (sources.length === 1 && start >= site.start && end <= site.end
+      && index.sites.filter(other => other.key === site.key).length === 1) anchor.sourceOffset = start-site.start;
+    return anchor;
+  }
+  function locate(index,anchor) {
+    const {text,nodes,sites} = index, {quote,before,after,version,sources,sourceOffset} = anchor;
+    const context = before+quote+after;
+    let start = anchor.start;
+    if (anchor.fingerprint !== fingerprint(text) || !text.startsWith(context,start-before.length)) {
+      const at = text.indexOf(context);
+      start = version === 3 && at >= 0 && anchor.uniqueContext && unique(text,context)
+        && (before || after || context === text) ? at+before.length : -1;
+    }
+    if (version === 3) {
+      if (!Array.isArray(sources)) return null;
+      const intact = sources.length === 1 && Number.isSafeInteger(sourceOffset) && sourceOffset >= 0
+        ? sites.filter(site => site.key === sources[0]) : [];
+      const site = intact.length === 1 ? intact[0] : intact.find(site => site.start+sourceOffset === start);
+      if (site) {
+        start = site.start+sourceOffset;
+        if (start+quote.length > site.end || !text.startsWith(quote,start)) return null;
+      } else {
+        const blocks = citations(index,start,start+quote.length);
+        if (intact.length || blocks.length !== sources.length
+          || blocks.some((block,i) => typeof sources[i] !== 'string' || !sources[i].startsWith(block.prefix))) return null;
+      }
+    } else if (version !== undefined && version !== 2 || citations(index,start,start+quote.length).length) return null;
+    const end = start+quote.length;
+    if (start < 0) return null;
+    const first = nodes.find(node => node.start <= start && node.end > start);
+    const last = nodes.find(node => node.start < end && node.end >= end);
+    if (!first || !last) return null;
+    const range = document.createRange();
+    range.setStart(first.node,start-first.start);
+    range.setEnd(last.node,end-last.start);
+    return {start,end,range};
+  }
+
+  function setupFollowUps() {
+    const named = name => byId('explainer-follow-up-'+name);
+    const list = named('list'), annotation = named('annotation'), heading = named('composer-title');
+    const dialog = heading.closest('dialog'), form = dialog.firstElementChild;
+    const [,quote,chips,area,footer] = form.children, [note,draft,cancel,save] = footer.children;
+    const [header,items] = list.children, [status,copyAll] = header.children;
+    const [caption,answer,excerpt,error,actions] = annotation.children;
+    const [number,close] = caption.children, [edit,remove] = actions.children;
+    const toggle = document.querySelector(`[aria-controls="${list.id}"]`), review = toggle.textContent;
+    const floating = document.querySelector('.ask-floating'), manual = named('copy-title').closest('dialog');
+    const selectedCopy = manual.querySelector('textarea'), mast = document.querySelector('.masthead');
+    const stale = messages.locationChanged;
+    const temporary = messages.temporaryStorage;
+    const panels = new Map(all('.board > .panel').map((element,order) => [element.id,{
+      element,order,panelId:element.id,title:element.dataset.title || words.answer,
+      number:element.querySelector('.panel-id').textContent.trim(),
+    }]));
+    const title = ({panelId,title,number}) => panelId === 'answer' ? title : formatMessage(messages.panelTitle,number,title);
+    const url = new URL(location.href);
+    url.hash = '';
+    function address(url) {
+      url.hash = '';
+      const parts = url.search.slice(1).split('&');
+      const retained = parts.filter(part => !/^theme=(auto|light|dark)$/.test(part));
+      if (retained.length !== parts.length) url.search = retained.join('&');
+      return url.href;
+    }
+    let file = url.href;
+    if (url.protocol === 'file:') {
+      try { file = decodeURIComponent(url.pathname); } catch { file = url.pathname; }
+      file = url.host ? '//'+url.host+file : file.replace(/^\/([a-z]:\/)/i,'$1');
+    }
+    const namespace = 'archify-follow-ups:v1:', page = root.dataset.artifact, href = address(new URL(url));
+    const prefix = namespace+JSON.stringify([page,href])+':';
+    function owns(key) {
+      if (key?.startsWith(prefix)) return true;
+      if (!key?.startsWith(namespace)) return false;
+      try {
+        const [id,other] = JSON.parse(key.slice(namespace.length,key.lastIndexOf(':')));
+        return id === page && address(new URL(other)) === href;
+      } catch { return false; }
+    }
+    let disk = new Map(), records = [], denied, rows = [], output, current, composer, selected;
+    const memory = new Map(), highlight = 'archify-follow-ups';
+    function readNotes(storage) {
+      const notes = new Map();
+      for (const key of Object.keys(storage).filter(owns)) {
+        const raw = storage.getItem(key);
+        try {
+          const record = JSON.parse(raw), a = record.anchor;
+          if (![record.panelId,record.title,record.number,record.body].every(value => typeof value === 'string')
+            || !record.body.trim() || !Number.isSafeInteger(record.saved)) continue;
+          if (a !== null && (!a.quote.trim() || !Number.isSafeInteger(a.start) || a.start < 0 || a.end !== a.start+a.quote.length
+            || ![a.fingerprint,a.before,a.after].every(value => typeof value === 'string'))) continue;
+          notes.set(key,{key,raw,record});
+        } catch { /* Ignore a malformed record without touching it. */ }
+      }
+      return notes;
+    }
+    function refresh() {
+      try { disk = readNotes(localStorage); denied = false; }
+      catch { denied = true; }
+      records = [...new Map([...disk,...memory]).values()].filter(Boolean);
+      render();
+    }
+    async function write(entry,record) {
+      const key = entry?.key ?? prefix+[...crypto.getRandomValues(new Uint8Array(16))]
+        .map(byte => byte.toString(16).padStart(2,'0')).join('');
+      const expected = entry?.raw ?? null;
+      function serialize(notes) {
+        if (record && !entry) record.saved = [...notes].reduce((time, note) => Math.max(time,note.record.saved+1),Date.now());
+        return record && JSON.stringify(record);
+      }
+      function local() {
+        if ((records.find(row => row.key === key)?.raw ?? null) !== expected) return false;
+        if (record || disk.has(key)) memory.set(key,record && {key,record,raw:serialize(records)});
+        else memory.delete(key);
+        return temporary;
+      }
+      let started = false;
+      function commit() {
+        started = true;
+        if (memory.has(key)) return local();
+        try {
+          const storage = localStorage;
+          if (storage.getItem(key) !== expected) return false;
+          if (record) storage.setItem(key,serialize(entry ? [] : readNotes(storage).values()));
+          else storage.removeItem(key);
+          return true;
+        } catch (error) {
+          if (['SecurityError','QuotaExceededError'].includes(error.name)) return local();
+          throw error;
+        }
+      }
+      try { return navigator.locks ? await navigator.locks.request(prefix,commit) : commit(); }
+      catch (error) {
+        if (started || error.name !== 'SecurityError') throw error;
+        return commit();
+      }
+    }
+
+    const label = (name,value) => name+say(': ','：')+value;
+    const quoted = value => say(`"${value}"`,`「${value}」`);
+    const pageLines = () => [label(words.askPage,quoted(mast.dataset.title)),label(words.askFile,file)];
+    const panelLine = panel => label(words.askWhere,title(panel)+say(` (ID: ${panel.panelId})`,`（ID: ${panel.panelId}）`));
+    const quoteLine = anchor => label(words.askQuoteLabel,quoted(anchor.quote));
+    async function copy(lines,count) {
+      const value = lines.join('\n');
+      try { await copyText(value); notify(formatMessage(count === 1 ? messages.followUpCopiedOne : messages.followUpsCopied,count)); }
+      catch { selectedCopy.value = value; manual.showModal(); selectedCopy.select(); }
+    }
+
+    const target = row => row.mark || row.button;
+    const annotationControl = {'aria-controls':annotation.id,'aria-expanded':'false'};
+    function groups(items,key) {
+      const result = new Map();
+      for (const item of items) {
+        const id = key(item);
+        if (!result.has(id)) result.set(id,[]);
+        result.get(id).push(item);
+      }
+      return result;
+    }
+    function render() {
+      const active = document.activeElement, opened = current?.key;
+      const focused = rows.find(row => row.mark === active || row.button === active)?.key;
+      hide();
+      for (const mark of all('.follow-up-markers')) {
+        const parent = mark.parentNode;
+        mark.remove();
+        parent.normalize();
+      }
+      CSS.highlights?.delete(highlight);
+      toggle.textContent = review+say(` (${records.length})`,`（${records.length}）`);
+      if (list.hidden) return;
+      copyAll.disabled = !records.length;
+      showText(status,denied || memory.size ? temporary : records.length ? '' : messages.noFollowUps);
+      rows = [];
+      items.replaceChildren();
+      output = pageLines();
+      const painted = typeof Highlight === 'function' && new Highlight();
+      const panelOrder = id => panels.get(id)?.order ?? Infinity;
+      for (const [id,entries] of [...groups(records,entry => entry.record.panelId)].sort(([a],[b]) => panelOrder(a)-panelOrder(b))) {
+        const panel = panels.get(id), element = panel?.element, index = element && quoteIndex(element);
+        const context = panel || entries[0].record, ol = domEl('ol');
+        items.append(domEl('section',{},domEl('h2',{},title(context)),ol));
+        output.push('',panelLine(context));
+        let preview;
+        const mapped = entries.map(entry => {
+          const anchor = entry.record.anchor;
+          let place;
+          if (index && anchor) {
+            if (anchor.version === undefined) {
+              const old = locate(preview ??= quoteIndex(element,true),anchor);
+              const clean = old && capture(index,old.range);
+              if (clean && !clean.sources.length) place = locate(index,clean);
+            } else place = locate(index,anchor);
+          }
+          const {start = -1,end = -1} = place || anchor || {};
+          return {...entry,anchor,place,start,end,stale:!element || anchor && !place};
+        });
+        mapped.sort((a,b) => a.start-b.start || a.end-b.end || a.record.saved-b.record.saved || a.key.localeCompare(b.key));
+        const locations = groups(mapped,row => JSON.stringify([row.start,row.end,row.anchor?.quote,row.stale && row.anchor]));
+        const marks = new Map();
+        for (const group of locations.values()) {
+          const anchor = group[0].anchor;
+          if (anchor) {
+            output.push(quoteLine(anchor));
+            ol.append(domEl('li',{class:'follow-up-list-quote'},domEl('blockquote',{},anchor.quote)));
+          }
+          for (const row of group) {
+            row.number = rows.push(row);
+            const label = `${row.number}. ${row.record.body}`;
+            output.push(label);
+            row.button = button(label,annotationControl,() => show(row,true));
+            ol.append(domEl('li',{},row.button,row.stale && domEl('small',{},stale)));
+            if (row.stale) continue;
+            const range = row.place?.range, end = row.place?.end ?? -1;
+            if (!marks.has(end)) marks.set(end,{range,run:domEl('span',{
+              class:'follow-up-markers' + (range ? '' : ' follow-up-panel-markers'),'data-follow-up-ui':true,
+            })});
+            row.mark = button(row.number,{...annotationControl,class:'follow-up-marker','aria-label':words.ask+' '+row.number},() => show(row));
+            marks.get(end).run.append(row.mark);
+          }
+        }
+        for (const [,{range,run}] of [...marks].sort(([a],[b]) => b-a)) {
+          if (!range) element.querySelector('.panel-head h2').append(run);
+          else {
+            const point = range.cloneRange();
+            point.collapse(false);
+            const parent = point.endContainer.parentElement, details = parent.closest('summary')?.parentElement;
+            const link = parent.closest('a,label');
+            if (details?.matches('details')) details.before(run);
+            else if (link) link.after(run);
+            else point.insertNode(run);
+          }
+        }
+        if (painted && marks.size) {
+          const spans = [];
+          for (const {place} of mapped) {
+            if (!place) continue;
+            const last = spans.at(-1);
+            if (last && place.start <= last.end) last.end = Math.max(last.end,place.end);
+            else spans.push({start:place.start,end:place.end});
+          }
+          for (const {node,start,end} of quoteIndex(element).nodes) {
+            for (const span of spans) if (span.start < end && start < span.end) {
+              const range = document.createRange();
+              range.setStart(node,Math.max(start,span.start)-start);
+              range.setEnd(node,Math.min(end,span.end)-start);
+              painted.add(range);
+            }
+          }
+        }
+      }
+      if (painted?.size) CSS.highlights.set(highlight,painted);
+      if (rows.some(row => row.record.panelId !== 'answer')) output.push('',messages.patchPanels);
+      relayout();
+      const next = rows.find(row => row.key === opened);
+      if (next) show(next,false,annotation.contains(active));
+      else if (opened && annotation.contains(active)) focus(toggle);
+      const row = rows.find(row => row.key === focused);
+      if (focused) focus(row ? target(row) : toggle);
+    }
+
+    function expand(row,value) {
+      expanded(row.mark,value);
+      expanded(row.button,value);
+    }
+    function hide(restore) {
+      if (!current) return;
+      expand(current,'false');
+      if (restore) focus(target(current));
+      current = null;
+      annotation.hidden = true;
+    }
+    function position() {
+      if (!current) return;
+      const box = target(current).getBoundingClientRect();
+      positionCard(annotation,box,8,box.left);
+    }
+    function show(row,jump,takeFocus = true) {
+      hide();
+      current = row;
+      if (jump) {
+        const element = target(row);
+        for (let details = element.closest('details'); details; details = details.parentElement.closest('details')) details.open = true;
+        element.scrollIntoView({block:'center'});
+      }
+      expand(row,'true');
+      number.textContent = words.ask+' '+row.number;
+      answer.textContent = row.record.body;
+      showText(excerpt,row.anchor?.quote);
+      error.textContent = row.stale ? stale : '';
+      annotation.hidden = false;
+      position();
+      if (takeFocus) focus(close);
+    }
+    function reading() {
+      const block = scrollY > toggle.offsetHeight && all('.panel-head,.block,.answer-scope',board)
+        .find(element => element.getBoundingClientRect().bottom > 0);
+      const x = scrollX, y = scrollY, top = block && block.getBoundingClientRect().top;
+      return () => scrollTo(x,block ? scrollY+block.getBoundingClientRect().top-top : y);
+    }
+    toggle.hidden = false;
+    toggle.onclick = () => {
+      const restore = reading();
+      list.hidden = !list.hidden;
+      expanded(toggle,!list.hidden);
+      if (list.hidden) { render(); relayout(); }
+      else refresh();
+      restore();
+      if (!list.hidden) header.scrollIntoView({block:'nearest'});
+    };
+    close.onclick = () => hide(true);
+    window.addEventListener('scroll',position,true);
+    window.addEventListener('resize',position);
+    window.addEventListener('storage',event => { if (!event.key || owns(event.key)) refresh(); });
+    document.addEventListener('click',event => {
+      if (!dialog.open && !manual.open && !event.target.closest('[data-follow-up-ui]') && event.target !== toggle) hide();
+    });
+    document.addEventListener('keydown',event => {
+      if (event.key !== 'Escape') return;
+      if (annotation.contains(event.target)) hide(true);
+      if (list.contains(event.target)) { toggle.click(); focus(toggle); }
+    });
+    manual.querySelector('button').onclick = () => manual.close();
+    copyAll.onclick = () => copy(output,records.length);
+    edit.onclick = () => open(current.record,edit,current);
+    remove.onclick = async () => {
+      const row = current;
+      remove.disabled = true;
+      try {
+        const result = await write(row,null);
+        if (!result) { error.textContent = messages.followUpConflict; return; }
+        hide();
+        refresh();
+        const next = rows[Math.min(row.number-1,rows.length-1)];
+        focus(next ? target(next) : toggle);
+        notify(result === true ? messages.followUpDeleted : result);
+      } catch { error.textContent = messages.followUpDeleteFailed; }
+      finally { remove.disabled = false; }
+    };
+
+    function sync() {
+      for (const chip of chips.children) chip.setAttribute('aria-pressed',String(area.value.split('\n').includes(chip.textContent)));
+    }
+    chips.onclick = event => {
+      if (!event.target.matches('button')) return;
+      const lines = area.value ? area.value.split('\n') : [], text = event.target.textContent;
+      area.value = (lines.includes(text) ? lines.filter(line => line !== text) : [...lines,text]).join('\n');
+      sync();
+      area.focus();
+    };
+    area.oninput = sync;
+    if (/Mac|iPhone|iPad/.test(navigator.platform)) save.lastElementChild.textContent = '⌘↵';
+    function open(record,opener,entry) {
+      composer = {record,opener,entry,restore:reading()};
+      heading.textContent = entry ? edit.textContent : words.ask;
+      heading.nextElementSibling.textContent = title(record);
+      showText(quote,record.anchor?.quote);
+      area.value = record.body;
+      note.textContent = denied || memory.has(entry?.key) ? temporary : '';
+      draft.hidden = true;
+      sync();
+      dialog.showModal();
+      area.focus();
+    }
+    function dismiss() {
+      const {record,opener,restore} = composer;
+      dialog.close();
+      focus(opener.closest('[hidden]') ? panels.get(record.panelId)?.ask || toggle : opener);
+      restore();
+    }
+    cancel.onclick = dismiss;
+    dialog.oncancel = event => { event.preventDefault(); if (!save.disabled) dismiss(); };
+    form.onkeydown = event => {
+      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.isComposing) {
+        event.preventDefault();
+        save.click();
+      }
+    };
+    draft.onclick = () => {
+      const {record} = composer, lines = [...pageLines(),'',panelLine(record)];
+      if (record.anchor) lines.push(quoteLine(record.anchor));
+      lines.push('1. '+area.value);
+      if (record.panelId !== 'answer') lines.push('',messages.patchPanels);
+      if (area.value.trim()) copy(lines,1);
+    };
+    form.onsubmit = save.onclick = async event => {
+      event.preventDefault();
+      if (save.disabled) return;
+      if (!area.value.trim()) { note.textContent = messages.emptyQuestion; return; }
+      const {record,entry} = composer, controls = [save,cancel,...chips.children];
+      controls.forEach(button => button.disabled = true);
+      area.readOnly = true;
+      try {
+        const result = await write(entry,{...record,body:area.value});
+        if (result) {
+          refresh();
+          dismiss();
+          notify(result === true ? messages.followUpSaved : result);
+          return;
+        }
+        note.textContent = messages.draftConflict;
+      } catch { note.textContent = messages.draftSaveFailed; }
+      finally {
+        controls.forEach(button => button.disabled = false);
+        area.readOnly = false;
+      }
+      draft.hidden = false;
+      area.focus();
+    };
+
+    const question = ({panelId,title,number},anchor = null) => ({panelId,title,number,anchor,body:''});
+    for (const panel of panels.values()) {
+      panel.ask = button(words.ask,{class:'ask-button interactive','aria-haspopup':'dialog'},() => open(question(panel),panel.ask));
+      panel.element.querySelector('.panel-head').append(panel.ask);
+    }
+    document.addEventListener('selectionchange',() => {
+      selected = null;
+      const selection = getSelection();
+      floating.hidden = true;
+      if (dialog.open || !selection?.rangeCount || selection.isCollapsed) return;
+      const range = selection.getRangeAt(0), node = range.commonAncestorContainer;
+      const panel = panels.get((node.closest?.('.panel') || node.parentElement?.closest('.panel'))?.id);
+      const anchor = panel && capture(quoteIndex(panel.element),range);
+      if (!anchor) return;
+      selected = question(panel,anchor);
+      floating.hidden = false;
+      const box = range.getBoundingClientRect(), width = floating.offsetWidth;
+      floating.style.left = scrollX+Math.max(8,Math.min(innerWidth-width-8,box.left+(box.width-width)/2))+'px';
+      floating.style.top = Math.max(4,box.top+scrollY-floating.offsetHeight-6)+'px';
+    });
+    floating.onpointerdown = event => event.preventDefault();
+    floating.onclick = () => {
+      if (selected) open(selected,floating);
+      floating.hidden = true;
+    };
+    refresh();
+  }
+
   const snippets = prepared.document?.panels.flatMap(panel => panel.blocks).filter(block => block.type === 'snippet') || [];
   all('[data-copy]').forEach(button=>{
     const id = button.closest('.block-snippet')?.id;
     const text = snippets.find(block => block.id === id)?.text ?? button.closest('figure').querySelector('pre code').textContent;
     button.addEventListener('click',()=>{
-      copyText(text).then(()=>{button.textContent = words.copied;setTimeout(()=>{button.textContent = words.copy;},1600);},()=>notify(say('Copy failed. Select the code and copy it manually.','复制失败，请选中代码后手动复制。')));
+      copyText(text).then(()=>{button.textContent = words.copied;setTimeout(()=>{button.textContent = words.copy;},1600);},()=>notify(messages.snippetCopyFailed));
     });
   });
   // Source cards: hovering or focusing a citation shows where the claim comes from, with the pinned
   // code excerpt for a repository source, so a reader can check it without leaving the page.
-  const sourceIconPaths = {
-    code:'M5.5 5 2.5 8l3 3M10.5 5l3 3-3 3M9 3.5 7 12.5',
-    web:'M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zM2 8h12M8 2c1.7 1.6 2.5 3.6 2.5 6S9.7 12.4 8 14C6.3 12.4 5.5 10.4 5.5 8S6.3 3.6 8 2z',
-    note:'M4 2.5h5.5l2.5 2.5v8.5H4zM9.5 2.5V5H12M6 8h4M6 10.5h4',
-  };
   function setupSourceCards() {
     const sources = prepared.preparedSources?.sources || {};
-    const card = document.createElement('div'); card.className = 'source-card'; card.hidden = true; card.setAttribute('role','group'); card.setAttribute('aria-label',say('Source details','来源详情'));
-    document.body.append(card);
+    const card = document.querySelector('.source-card');
+    const [head,context,excerpt,note,footer] = card.children;
+    const [icon,label,citation] = head.children, [sourceTitle,location] = label.children;
+    const [paragraph,pin,website] = footer.children;
     let hideTimer, opener;
     const hide = () => { clearTimeout(hideTimer); hideTimer = setTimeout(()=>{ if (!card.contains(document.activeElement)) card.hidden = true; },160); };
     card.addEventListener('mouseenter',()=>clearTimeout(hideTimer)); card.addEventListener('mouseleave',hide);
@@ -1010,51 +1548,40 @@
       const host = (()=>{ try { return new URL(source.url).host.replace(/^www\./,''); } catch { return ''; } })();
       const where = source.path ? `${source.path}${source.lines ? `:${source.lines.join('–')}` : ''}` : host || (content ? source.title || '' : '');
       const kind = source.path ? 'code' : source.url ? 'web' : 'note';
+      for (const svg of icon.children) svg.toggleAttribute('hidden',svg.dataset.sourceKind !== kind);
+      icon.dataset.kind = kind;
+      const title = content ? link.getAttribute('data-node-label') || content.closest('.panel')?.querySelector('h2')?.textContent : source.title || source.path || id;
+      sourceTitle.textContent = title || '';
+      showText(location,where);
+      const number = link.textContent.trim();
+      showText(citation,/^\d+$/.test(number) ? number : '');
+      context.hidden = !content;
+      context.textContent = content ? (content.innerText || content.textContent).trim() : '';
       const lines = source.path && typeof source.text === 'string' ? source.text.split('\n') : [];
       const first = source.lines?.[0] || 1;
-      const excerptEl = lines.length
-        ? domEl('pre',{},domEl('code',{},
-            ...lines.slice(0,14).map((line,idx)=>domEl('span',{class:'line'},domEl('i',{},String(first + idx)),line || ' ')),
-            lines.length > 14 ? domEl('span',{class:'line more'},domEl('i',{}),'…') : null,
-          ))
-        : null;
-      const noteEl = !source.path && (source.text || source.method)
-        ? domEl('p',{class:'source-note'},source.text || '',source.method ? domEl('span',{},source.method) : null)
-        : null;
-      const contentNoteEl = content
-        ? domEl('p',{class:'source-note source-content'},(content.innerText || content.textContent).trim())
-        : null;
-      const title = content ? link.getAttribute('data-node-label') || content.closest('.panel')?.querySelector('h2')?.textContent : source.title || source.path || id;
-      const number = /^\d+$/.test(link.textContent.trim()) ? link.textContent.trim() : '';
+      const lineNode = (line,n) => domEl('span',{class:n === undefined ? 'line more' : 'line'},domEl('i',{},n),line);
+      excerpt.firstElementChild.replaceChildren(...lines.slice(0,14).map((line,i)=>lineNode(line || ' ',first+i)));
+      if (lines.length > 14) excerpt.firstElementChild.append(lineNode('…'));
+      excerpt.hidden = !lines.length;
+      showText(note,!source.path && source.text);
+      if (!source.path && source.method) {
+        note.hidden = false;
+        note.append(domEl('span',{},source.method));
+      }
       const safeUrl = typeof source.url === 'string' && /^https?:/i.test(source.url.trim()) ? source.url.trim() : '';
-      const footerEl = (source.revision || safeUrl || content)
-        ? domEl('footer',{},
-            content ? domEl('a',{href:`#${encodeURIComponent(blockId)}`},`${say('Read this paragraph','阅读这段')} ↗`) : null,
-            source.revision ? domEl('span',{class:'source-pin'},`${say('Pinned at','固定在')} `,domEl('code',{},String(source.revision).slice(0,7))) : null,
-            safeUrl ? domEl('a',{href:safeUrl,target:'_blank',rel:'noopener noreferrer'},`${say('Open source','打开原文')} ↗`) : null,
-          )
-        : null;
-      card.replaceChildren(
-        domEl('header',{},
-          domEl('span',{class:'source-icon','data-kind':kind,'aria-hidden':'true'},svgIconEl(sourceIconPaths[kind])),
-          domEl('span',{class:'source-head'},domEl('b',{},title || ''),where ? domEl('span',{class:'source-where'},where) : null),
-          number ? domEl('span',{class:'source-number'},number) : null,
-        ),
-        ...[contentNoteEl,excerptEl,noteEl,footerEl].filter(Boolean),
-      );
+      if (content) paragraph.href = `#${encodeURIComponent(blockId)}`;
+      if (safeUrl) website.href = safeUrl;
+      if (source.revision) pin.firstElementChild.textContent = String(source.revision).slice(0,7);
+      const links = [content && paragraph,source.revision && pin,safeUrl && website].filter(Boolean);
+      footer.replaceChildren(...links);
+      footer.hidden = !links.length;
       card.hidden = false;
       card.scrollTop = 0;
-      const box = link.getBoundingClientRect(), width = Math.min(520,innerWidth - 24);
-      card.style.width = `${width}px`;
-      card.style.left = `${Math.max(12,Math.min(innerWidth - width - 12,box.left - 24)) + scrollX}px`;
-      const below = box.bottom + 8 + card.offsetHeight < innerHeight;
-      const top = below ? box.bottom + 8 : box.top - 8 - card.offsetHeight;
-      card.style.top = `${Math.max(12,Math.min(innerHeight - card.offsetHeight - 12,top)) + scrollY}px`;
+      const box = link.getBoundingClientRect();
+      card.style.width = Math.min(520,innerWidth - 24) + 'px';
+      positionCard(card,box,12,box.left - 24,true);
     };
-    all('.cite a[href^="#source-"]').forEach(link=>{
-      link.addEventListener('mouseenter',()=>show(link)); link.addEventListener('focus',()=>show(link));
-      link.addEventListener('mouseleave',hide); link.addEventListener('blur',hide);
-    });
+    all('.cite a[href^="#source-"]').forEach(link=>hoverFocus(link,()=>show(link),hide));
     // A diagram node tied to a source opens the same card, so a code diagram doubles as a code tour.
     all('.diagram-preview[data-node-sources],.diagram-preview[data-node-blocks]').forEach(preview=>{
       let map = {}, blocks = {}; try { map = JSON.parse(preview.dataset.nodeSources || '{}'); blocks = JSON.parse(preview.dataset.nodeBlocks || '{}'); } catch {}
@@ -1062,8 +1589,7 @@
         const nodeId = node.dataset.nodeId;
         const id = Object.hasOwn(map,nodeId) ? map[nodeId] : '', blockId = Object.hasOwn(blocks,nodeId) ? blocks[nodeId] : ''; if (!id && !blockId) return;
         node.classList.add('has-source');
-        node.addEventListener('mouseenter',()=>show(node,id || '',blockId)); node.addEventListener('mouseleave',hide);
-        node.addEventListener('focus',()=>show(node,id || '',blockId)); node.addEventListener('blur',hide);
+        hoverFocus(node,()=>show(node,id || '',blockId),hide);
         if (blockId) {
           node.setAttribute('tabindex','0'); node.setAttribute('role','button');
           node.setAttribute('aria-label',node.getAttribute('data-node-label') || node.dataset.nodeId);
@@ -1101,26 +1627,20 @@
   cropDiagramPreviews();
   linkTerms();
   setupWalks();
-  setupExplainerFollowUps({ root, words, say, domEl, all, copyText, notify, replan: () => { layoutBoard(); ensureDiagramReadability(); } });
+  setupFollowUps();
   setupSourceCards();
   all('[data-feedback-menu]').forEach(menu=>{
     const summary = menu.querySelector('summary'), copyBtn = menu.querySelector('[data-copy-email]');
     let copyTimer;
     document.addEventListener('click',event=>{ if (menu.open && !menu.contains(event.target)) menu.open = false; });
     menu.addEventListener('keydown',event=>{
-      if (event.key === 'Escape' && menu.open) { event.stopPropagation(); menu.open = false; summary?.focus({preventScroll:true}); }
+      if (event.key === 'Escape' && menu.open) { event.stopPropagation(); menu.open = false; focus(summary); }
     });
     if (copyBtn) {
       const label = copyBtn.querySelector('[data-copy-label]'), initialText = label?.textContent || '';
       copyBtn.addEventListener('click',async()=>{
-        const email = copyBtn.dataset.copyEmail || '';
-        let ok = false;
-        try { await copyText(email); ok = true; } catch {
-          const area = document.createElement('textarea'); area.value = email; area.setAttribute('readonly','');
-          area.style.cssText = 'position:fixed;opacity:0;pointer-events:none'; document.body.appendChild(area); area.select();
-          try { ok = document.execCommand('copy'); } catch {} area.remove();
-        }
-        if (!label || !ok) return;
+        try { await copyText(copyBtn.dataset.copyEmail || '',true); } catch { return; }
+        if (!label) return;
         label.textContent = words.copied;
         copyBtn.classList.add('is-copied');
         clearTimeout(copyTimer);
@@ -1129,7 +1649,7 @@
     }
   });
   layoutBoard();
-  Promise.resolve(document.fonts?.ready).then(()=>requestAnimationFrame(()=>requestAnimationFrame(relayout)));
+  Promise.resolve(document.fonts?.ready).then(()=>afterPaint(relayout));
   let resizeFrame;
   window.addEventListener('resize',()=>{cancelAnimationFrame(resizeFrame);resizeFrame = requestAnimationFrame(relayout);});
 })();

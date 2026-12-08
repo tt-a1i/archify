@@ -13,14 +13,12 @@
     "test:browser": "node scripts/run-browser-tests.mjs",
     "test:webm": "node test/webm-artifact.smoke.mjs && node --test test/site-language-integration.mjs",
     "test:core": "node scripts/run-tests.mjs test/core-smoke.test.mjs",
-    "generate:explainer-reader": "node scripts/generate-explainer-reader.mjs",
-    "test:generated": "node scripts/generate-explainer-reader.mjs --check && pnpm --dir archify run check:viewer && pnpm --dir archify run check:brand-marks && pnpm --dir archify run check:validators && pnpm --dir archify run check:release-identity && node test/golden.mjs",
+    "test:generated": "pnpm --dir archify run check:viewer && pnpm --dir archify run check:brand-marks && pnpm --dir archify run check:validators && pnpm --dir archify run check:release-identity && node test/golden.mjs",
     "test:full": "pnpm run test:generated && pnpm --dir archify/modules/code-analysis test && node scripts/run-tests.mjs",
     "test:affected": "node scripts/run-affected-tests.mjs"
   },
   "devDependencies": {
     "ajv": "^8.17.1",
-    "esbuild": "0.28.2",
     "parse5": "7.3.0",
     "saxes": "6.0.0",
     "skills": "1.7.0",
