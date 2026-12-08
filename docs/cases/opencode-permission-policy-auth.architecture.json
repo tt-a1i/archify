@@ -1,0 +1,200 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "OpenCode: Server Auth, Shell Scanner & Permission Policy",
+    "subtitle": "anomalyco/opencode @ 7d1900c · fixed-commit static auth, policy lattice & shell scan boundaries",
+    "output": "docs/cases/opencode-permission-policy-auth.architecture.html",
+    "visual_preset": "signal-flow",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/anomalyco/opencode",
+      "revision": "7d1900c27b1e838970d1c8360990ef7bde981236"
+    }
+  },
+  "components": [
+    {
+      "id": "server_auth",
+      "type": "security",
+      "label": "Server Auth & Scoped Tickets",
+      "sublabel": "Optional password · port cookie · WS & 1h file tickets",
+      "pos": [40, 120],
+      "size": [275, 96],
+      "tag": "password optional",
+      "sources": [
+        { "path": "packages/server/src/auth.ts", "line": 43, "label": "Basic password or pairing session token" },
+        { "path": "packages/server/src/auth.ts", "line": 67, "label": "1h path-bound issueFileTicket()" },
+        { "path": "packages/server/src/middleware/authorization.ts", "line": 111, "label": "No-op when password unset; WS ticket bypasses" }
+      ]
+    },
+    {
+      "id": "shell_scanner",
+      "type": "backend",
+      "label": "Portable Shell Scanner",
+      "sublabel": "UnverifiableError if shell deny exists · else asks raw cmd",
+      "pos": [40, 390],
+      "size": [275, 96],
+      "tag": "deny-gated",
+      "sources": [
+        { "path": "packages/core/src/shell/permissions.ts", "line": 28, "label": "ShellParse.scan() subcommands & dirs" },
+        { "path": "packages/core/src/shell/permissions.ts", "line": 37, "label": "UnverifiableError when shell deny configured" },
+        { "path": "packages/core/src/shell/permissions.ts", "line": 41, "label": "Opaque fallback: external_directory * no save" }
+      ]
+    },
+    {
+      "id": "permission_engine",
+      "type": "backend",
+      "label": "Permission Evaluator",
+      "sublabel": "base deny -> ManagedPolicy -> fallback(saved) -> hooks",
+      "pos": [520, 255],
+      "size": [275, 96],
+      "tag": "6-stage pipeline",
+      "sources": [
+        { "path": "packages/core/src/permission.ts", "line": 29, "label": "Missing agent fails closed to deny *:*" },
+        { "path": "packages/core/src/permission.ts", "line": 248, "label": "evaluateInput() decision sequence" },
+        { "path": "packages/core/src/permission.ts", "line": 255, "label": "saveDenied skips saved Allow-always rules" }
+      ]
+    },
+    {
+      "id": "managed_policy",
+      "type": "security",
+      "label": "Org ManagedPolicy",
+      "sublabel": "tool.use deny > tool.auto deny · blocks save replay",
+      "pos": [1000, 60],
+      "size": [275, 96],
+      "tag": "org precedence",
+      "sources": [
+        { "path": "packages/core/src/managed-policy.ts", "line": 11, "label": "Earliest-loaded org policies win" },
+        { "path": "packages/core/src/managed-policy.ts", "line": 53, "label": "tool.use deny outranks tool.auto & opaque shell" },
+        { "path": "packages/core/src/managed-policy.ts", "line": 93, "label": "experimental.permission.save blocks replay" }
+      ]
+    },
+    {
+      "id": "policy_lattice",
+      "type": "security",
+      "label": "Policy Lattice & Case Guard",
+      "sublabel": "deny > ask > allow · explicit artifact_publish · OS casing",
+      "pos": [1000, 255],
+      "size": [275, 96],
+      "tag": "fallback != override",
+      "sources": [
+        { "path": "packages/core/src/permission/policy.ts", "line": 20, "label": "ignoresCase(): OS & wrk_ sandbox casing" },
+        { "path": "packages/core/src/permission/policy.ts", "line": 62, "label": "explicitActions guards artifact_publish" },
+        { "path": "packages/core/src/permission/policy.ts", "line": 98, "label": "fallback() settles ask, preserves deny/allow" }
+      ]
+    },
+    {
+      "id": "plugin_hooks_approval",
+      "type": "messagebus",
+      "label": "Hooks, Unattended & Prompt",
+      "sublabel": "permission.evaluate hook · Unattended denies ask · Deferred",
+      "pos": [1000, 450],
+      "size": [275, 96],
+      "tag": "unattended fail-closed",
+      "sources": [
+        { "path": "packages/core/src/permission.ts", "line": 258, "label": "hooks.trigger('permission', 'evaluate')" },
+        { "path": "packages/core/src/permission.ts", "line": 268, "label": "ManagedPolicy ask + Unattended fail-closed" },
+        { "path": "packages/core/src/permission.ts", "line": 325, "label": "Deferred prompt + Event.Asked bus publish" }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Ingress auth & portable shell scanner",
+      "wraps": ["server_auth", "shell_scanner"]
+    },
+    {
+      "kind": "region",
+      "label": "Core permission pipeline",
+      "wraps": ["permission_engine"]
+    },
+    {
+      "kind": "security-group",
+      "label": "Policy lattice, org overrides & approval settlement",
+      "wraps": ["managed_policy", "policy_lattice", "plugin_hooks_approval"]
+    }
+  ],
+  "connections": [
+    {
+      "id": "auth-to-permission",
+      "from": "server_auth",
+      "to": "permission_engine",
+      "label": "authenticated API / WS calls",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "shell-to-permission",
+      "from": "shell_scanner",
+      "to": "permission_engine",
+      "label": "parsed cmds or opaque ask",
+      "variant": "security",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "permission-to-managed",
+      "from": "permission_engine",
+      "to": "managed_policy",
+      "label": "tool.use & saveDenied",
+      "variant": "security",
+      "fromSide": "top",
+      "toSide": "left"
+    },
+    {
+      "id": "permission-to-lattice",
+      "from": "permission_engine",
+      "to": "policy_lattice",
+      "label": "fallback(base, saved)",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "permission-to-hooks",
+      "from": "permission_engine",
+      "to": "plugin_hooks_approval",
+      "label": "hooks -> Unattended -> UI",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "left"
+    },
+    {
+      "id": "managed-to-lattice",
+      "from": "managed_policy",
+      "to": "policy_lattice",
+      "label": "ignoresCase()",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "top"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "amber",
+      "title": "Opaque shell commands depend on shell deny rules",
+      "items": [
+        "shell/permissions.ts:37-38 throws UnverifiableError only when PermissionPolicy.hasDeny(policy, 'shell') is true",
+        "Without a shell deny rule, opaque commands emit external_directory:* + raw shell ask with save: undefined"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Saved approvals & blanket allow cannot bypass guards",
+      "items": [
+        "permission/policy.ts:62-67: blanket allow never grants artifact_publish; fallback() never overrides deny/allow",
+        "permission.ts:255-256: experimental.permission.save deny skips saved Allow-always rules completely"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Server auth & unattended execution boundaries",
+      "items": [
+        "authorization.ts:111: HTTP auth middleware is a no-op when ServerAuth password is unset; ticketed WS upgrades bypass Basic auth",
+        "permission.ts:268-293: Unattended runs fail closed to deny on ManagedPolicy ask or plugin-downgraded ask"
+      ]
+    }
+  ]
+}
