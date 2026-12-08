@@ -1,0 +1,200 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "MCP TypeScript SDK: Streamable HTTP, OAuth & Session Guards",
+    "subtitle": "modelcontextprotocol/typescript-sdk @ afbf9de · fixed-commit static auth, host & SSE boundaries",
+    "output": "docs/cases/mcp-ts-sdk-http-auth-session.architecture.html",
+    "visual_preset": "signal-flow",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/modelcontextprotocol/typescript-sdk",
+      "revision": "afbf9de8303246c7af7a60fa5baa5c85fe6e20db"
+    }
+  },
+  "components": [
+    {
+      "id": "host_guard",
+      "type": "security",
+      "label": "Host Header / DNS Guard",
+      "sublabel": "Port-agnostic Host allowlist · opt-in external middleware",
+      "pos": [40, 120],
+      "size": [275, 96],
+      "tag": "opt-in guard",
+      "sources": [
+        { "path": "packages/server/src/server/middleware/hostHeaderValidation.ts", "line": 17, "label": "validateHostHeader() port-agnostic check" },
+        { "path": "packages/server/src/server/middleware/hostHeaderValidation.ts", "line": 40, "label": "localhostAllowedHostnames() list" },
+        { "path": "packages/server/src/server/middleware/hostHeaderValidation.ts", "line": 51, "label": "403 JSON-RPC hostHeaderValidationResponse" }
+      ]
+    },
+    {
+      "id": "oauth_metadata",
+      "type": "frontend",
+      "label": "OAuth Metadata (RFC 9728)",
+      "sublabel": "Path-aware well-known JSON · HTTPS issuer checked on match",
+      "pos": [40, 390],
+      "size": [275, 96],
+      "tag": "CORS * discovery",
+      "sources": [
+        { "path": "packages/server/src/server/middleware/oauthMetadata.ts", "line": 47, "label": "checkIssuerUrl() HTTPS outside localhost" },
+        { "path": "packages/server/src/server/middleware/oauthMetadata.ts", "line": 91, "label": "getOAuthProtectedResourceMetadataUrl()" },
+        { "path": "packages/server/src/server/middleware/oauthMetadata.ts", "line": 168, "label": "oauthMetadataResponse() lazy route match" }
+      ]
+    },
+    {
+      "id": "bearer_auth",
+      "type": "security",
+      "label": "Bearer Auth Gate (RFC 6750)",
+      "sublabel": "Requires expiresAt · optional expectedResource · stamps URL",
+      "pos": [520, 120],
+      "size": [275, 96],
+      "tag": "expiresAt required",
+      "sources": [
+        { "path": "packages/server/src/server/middleware/bearerAuth.ts", "line": 163, "label": "expectedResource checked only when set" },
+        { "path": "packages/server/src/server/middleware/bearerAuth.ts", "line": 176, "label": "Rejects missing, NaN or expired expiresAt" },
+        { "path": "packages/server/src/server/middleware/bearerAuth.ts", "line": 252, "label": "requireBearerAuth() first-segment header" }
+      ]
+    },
+    {
+      "id": "node_adapter",
+      "type": "backend",
+      "label": "Node.js HTTP Adapter",
+      "sublabel": "@hono/node-server bridge · forwards req.auth & parsedBody",
+      "pos": [520, 390],
+      "size": [275, 96],
+      "tag": "parsedBody skips 4 MiB cap",
+      "sources": [
+        { "path": "packages/middleware/node/src/streamableHttp.ts", "line": 91, "label": "getRequestListener overrideGlobalObjects:false" },
+        { "path": "packages/middleware/node/src/streamableHttp.ts", "line": 173, "label": "Forwards versions & scopeChallengeResolver" },
+        { "path": "packages/middleware/node/src/streamableHttp.ts", "line": 192, "label": "handleRequest passes req.auth & parsedBody" }
+      ]
+    },
+    {
+      "id": "streamable_http",
+      "type": "backend",
+      "label": "Web Standard Streamable HTTP",
+      "sublabel": "Single-use stateless · session/version · pre-SSE 403 scope",
+      "pos": [1000, 120],
+      "size": [275, 96],
+      "tag": "DNS guard off by default",
+      "sources": [
+        { "path": "packages/server/src/server/streamableHttp.ts", "line": 296, "label": "enableDnsRebindingProtection defaults false" },
+        { "path": "packages/server/src/server/streamableHttp.ts", "line": 428, "label": "Stateless transport throws on 2nd request" },
+        { "path": "packages/server/src/server/streamableHttp.ts", "line": 812, "label": "4 MiB cap skipped when parsedBody provided" }
+      ]
+    },
+    {
+      "id": "event_store_sse",
+      "type": "messagebus",
+      "label": "SSE & EventStore Resumability",
+      "sublabel": "Priming events (>=2025-11-25) · dedup replay · keepalive",
+      "pos": [1000, 390],
+      "size": [275, 96],
+      "tag": "in-memory mapping",
+      "sources": [
+        { "path": "packages/server/src/server/streamableHttp.ts", "line": 467, "label": "supportsEmptySSEData() >= 2025-11-25 check" },
+        { "path": "packages/server/src/server/streamableHttp.ts", "line": 688, "label": "replayedEventIds dedup & finished stream close" },
+        { "path": "packages/server/src/server/streamableHttp.ts", "line": 896, "label": "Pre-SSE _checkScopeChallenge() HTTP 403" }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "security-group",
+      "label": "Edge discovery & DNS rebinding middleware (opt-in)",
+      "wraps": ["host_guard", "oauth_metadata"]
+    },
+    {
+      "kind": "region",
+      "label": "OAuth Resource Server gate & Node bridge",
+      "wraps": ["bearer_auth", "node_adapter"]
+    },
+    {
+      "kind": "region",
+      "label": "Core Streamable HTTP transport & SSE stream state",
+      "wraps": ["streamable_http", "event_store_sse"]
+    }
+  ],
+  "connections": [
+    {
+      "id": "host-to-bearer",
+      "from": "host_guard",
+      "to": "bearer_auth",
+      "label": "Host allowlist (403 on fail)",
+      "variant": "security",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "metadata-to-bearer",
+      "from": "oauth_metadata",
+      "to": "bearer_auth",
+      "label": "resourceMetadataUrl",
+      "variant": "dashed",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "bearer-to-streamable",
+      "from": "bearer_auth",
+      "to": "streamable_http",
+      "label": "Web fetch(req, { authInfo })",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "bearer-to-node",
+      "from": "bearer_auth",
+      "to": "node_adapter",
+      "label": "Express req.auth + req.body",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "node-to-streamable",
+      "from": "node_adapter",
+      "to": "streamable_http",
+      "label": "getRequestListener() + parsedBody",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "streamable-to-sse",
+      "from": "streamable_http",
+      "to": "event_store_sse",
+      "label": "pre-SSE 403 -> SSE + EventStore",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "top"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "amber",
+      "title": "DNS rebinding & 4 MiB body cap can be bypassed",
+      "items": [
+        "streamableHttp.ts:296: built-in enableDnsRebindingProtection defaults to false (deprecated in favor of external middleware)",
+        "streamableHttp.ts:165, 812: 4 MiB maxRequestBodySize is skipped whenever callers pass parsedBody"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Bearer verification requires expiresAt, audience is opt-in",
+      "items": [
+        "bearerAuth.ts:176-180: tokens missing expiresAt or NaN are rejected with 401 invalid_token",
+        "bearerAuth.ts:80, 163: AuthInfo.resource audience is only checked when expectedResource is configured"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Stateless single-use & pre-SSE 403 scope challenges",
+      "items": [
+        "streamableHttp.ts:428-430: stateless transport (no sessionIdGenerator) throws if reused across requests",
+        "streamableHttp.ts:895-905: per-operation scope challenges run before opening SSE so clients still receive HTTP 403"
+      ]
+    }
+  ]
+}
