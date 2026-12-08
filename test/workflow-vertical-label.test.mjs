@@ -104,27 +104,39 @@ test('workflow v2 explicit labelAt remains authoritative over offsets and labelS
   assert.deepEqual(edgeLabel(result.svg).point, labelAt);
 });
 
-for (const edge of [{ labelDy: 40 }, { labelDx: 80 }]) {
-  test(`workflow v2 preserves authored vertical offsets ${JSON.stringify(edge)}`, () => {
+test('workflow v2 measures labelDx from the automatic vertical label', () => {
+  const plain = compile(verticalWorkflow());
+  const result = compile(verticalWorkflow({ edge: { labelDx: 80 } }));
+  const [x, y] = edgeLabel(plain.svg).point;
+  assert.deepEqual(result.receipt.edges[0].points, plain.receipt.edges[0].points);
+  assert.deepEqual(edgeLabel(result.svg).point, [x + 80, y]);
+});
+
+test('workflow v2 labelDy 40 from the automatic label lands on the lower node', () => {
+  const plain = compile(verticalWorkflow());
+  const result = compileWorkflow({ workflow: verticalWorkflow({ edge: { labelDy: 40 } }) });
+  assert.equal(result.ok, false);
+  const conflict = result.diagnostics.find(({ code }) => code === 'workflow/route-preset-conflict');
+  assert.ok(conflict, JSON.stringify(result.diagnostics));
+  const plainRect = edgeLabel(plain.svg).rect;
+  assert.equal(conflict.evidence.labelRect.y, plainRect.y + 40);
+  assert.equal(conflict.evidence.labelRect.x, plainRect.x);
+});
+
+for (const edge of [{ labelDx: 0 }, { labelDy: 0 }, { labelDx: 0, labelDy: 0 }]) {
+  test(`workflow v2 explicit zero matches the omitted offset ${JSON.stringify(edge)}`, () => {
+    const plain = compile(verticalWorkflow());
     const result = compile(verticalWorkflow({ edge }));
-    const [start, end] = result.receipt.edges[0].points;
-    assert.deepEqual(edgeLabel(result.svg).point, [
-      (start[0] + end[0]) / 2 + (edge.labelDx ?? 0),
-      start[1] - 10 + (edge.labelDy ?? 0),
-    ]);
+    assert.deepEqual(result.receipt.edges[0].points, plain.receipt.edges[0].points);
+    assert.deepEqual(edgeLabel(result.svg).point, edgeLabel(plain.svg).point);
   });
 }
 
-for (const edge of [{ labelDx: 0 }, { labelDy: 0 }, { labelDx: 0, labelDy: 0 }, { labelSegment: 0 }]) {
-  test(`workflow v2 preserves explicit zero or segment placement ${JSON.stringify(edge)}`, () => {
-    // These authored controls previously kept the source-relative anchor and
-    // collided with the source node. A default-placement fix must not silently
-    // reposition explicitly authored geometry to turn that rejection green.
-    const result = compileWorkflow({ workflow: verticalWorkflow({ edge }) });
-    assert.equal(result.ok, false);
-    assert.ok(result.diagnostics.some(({ code }) => code === 'workflow/route-preset-conflict'));
-  });
-}
+test('workflow v2 explicit labelSegment keeps its authored rejection', () => {
+  const result = compileWorkflow({ workflow: verticalWorkflow({ edge: { labelSegment: 0 } }) });
+  assert.equal(result.ok, false);
+  assert.ok(result.diagnostics.some(({ code }) => code === 'workflow/route-preset-conflict'));
+});
 
 test('workflow v2 horizontal two-point default placement is unchanged', () => {
   const workflow = verticalWorkflow();

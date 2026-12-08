@@ -1,0 +1,212 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Cline SDK & CLI: Plugin Worker Sandbox, Hook Runner & Tool Policy",
+    "subtitle": "cline/cline @ fa6a345 · fixed-commit static source isolation & approval boundaries",
+    "output": "docs/cases/cline-plugin-hook-sandbox.architecture.html",
+    "visual_preset": "signal-flow",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/cline/cline",
+      "revision": "fa6a3452b84b64cf6b04c59aebdb42f1386c540a"
+    }
+  },
+  "components": [
+    {
+      "id": "runtime_builder",
+      "type": "backend",
+      "label": "RuntimeBuilder & Plan Guard",
+      "sublabel": "Merges toolPolicies['*'] · Plan beforeTool guard · splits MCP",
+      "pos": [40, 140],
+      "size": [280, 96],
+      "sources": [
+        { "path": "sdk/packages/core/src/runtime/orchestration/runtime-builder.ts", "line": 76, "label": "merge toolPolicies['*'] + tool" },
+        { "path": "sdk/packages/core/src/runtime/orchestration/runtime-builder.ts", "line": 234, "label": "agent-plugin MCP origin header guard" },
+        { "path": "sdk/packages/core/src/runtime/orchestration/runtime-builder.ts", "line": 585, "label": "Plan mode beforeTool command guard" }
+      ]
+    },
+    {
+      "id": "tool_policy_gate",
+      "type": "security",
+      "label": "CLI Tool Policy & Desktop IPC",
+      "sublabel": "7 safe tools auto-approved · 200ms JSON file poll (5m)",
+      "pos": [40, 410],
+      "size": [280, 96],
+      "tag": "7 safe tools default",
+      "sources": [
+        { "path": "apps/cli/src/runtime/tool-policies.ts", "line": 3, "label": "SAFE_AUTO_APPROVE_TOOL_NAMES" },
+        { "path": "apps/cli/src/runtime/tool-policies.ts", "line": 30, "label": "resolveInteractiveAutoApprovePolicy" },
+        { "path": "sdk/packages/core/src/runtime/tools/tool-approval.ts", "line": 29, "label": "requestDesktopToolApproval file IPC" }
+      ]
+    },
+    {
+      "id": "plugin_registry",
+      "type": "backend",
+      "label": "PluginRegistry & Sandbox Router",
+      "sublabel": "Forces transport:'worker' · 5-fail breaker · 30m idle reclaim",
+      "pos": [520, 140],
+      "size": [280, 96],
+      "tag": "forces worker",
+      "sources": [
+        { "path": "sdk/packages/core/src/extensions/plugin/plugin-registry.ts", "line": 40, "label": "DEFAULT_PLUGIN_FAILURE_THRESHOLD = 5" },
+        { "path": "sdk/packages/core/src/extensions/plugin/plugin-registry.ts", "line": 549, "label": "loadSandboxedPlugins({ transport: 'worker' })" },
+        { "path": "sdk/packages/core/src/extensions/plugin/plugin-sandbox.ts", "line": 500, "label": "WorkerSandbox vs SubprocessSandbox switch" }
+      ]
+    },
+    {
+      "id": "hook_runner",
+      "type": "messagebus",
+      "label": "Hook File & Subprocess Runner",
+      "sublabel": "tool_call blocks (120s) · agent_start detached by default",
+      "pos": [520, 410],
+      "size": [280, 96],
+      "tag": "start hooks detached",
+      "sources": [
+        { "path": "sdk/packages/core/src/hooks/hook-file-hooks.ts", "line": 111, "label": "blockingRunStartHooks off by default" },
+        { "path": "sdk/packages/core/src/hooks/hook-file-hooks.ts", "line": 799, "label": "agent_start fire-and-forget branch" },
+        { "path": "sdk/packages/core/src/hooks/hook-file-hooks.ts", "line": 842, "label": "blocking tool_call hook runner" }
+      ]
+    },
+    {
+      "id": "worker_sandbox",
+      "type": "backend",
+      "label": "WorkerSandbox (worker_threads)",
+      "sublabel": "Own module graph & terminate() · shares host memory, cwd & env",
+      "pos": [1000, 60],
+      "size": [280, 96],
+      "tag": "isolation only",
+      "sources": [
+        { "path": "sdk/packages/core/src/runtime/tools/worker-sandbox.ts", "line": 86, "label": "isolation, not a security boundary" },
+        { "path": "sdk/packages/core/src/runtime/tools/worker-sandbox.ts", "line": 48, "label": "disposeMethod skipped on timeout" }
+      ]
+    },
+    {
+      "id": "subprocess_sandbox",
+      "type": "security",
+      "label": "SubprocessSandbox (Alt Transport)",
+      "sublabel": "node/bun child or BUN_BE_BUN=1 · unused by PluginRegistry",
+      "pos": [1000, 235],
+      "size": [280, 96],
+      "tag": "not default in registry",
+      "sources": [
+        { "path": "sdk/packages/core/src/runtime/tools/subprocess-sandbox.ts", "line": 107, "label": "isCompiledBunExecutable (BUN_BE_BUN=1)" },
+        { "path": "sdk/packages/core/src/runtime/tools/subprocess-sandbox.ts", "line": 158, "label": "buildSubprocessSandboxCommand" },
+        { "path": "sdk/packages/core/src/runtime/tools/subprocess-sandbox.ts", "line": 249, "label": "parent-owned idle timer" }
+      ]
+    },
+    {
+      "id": "hook_child_proc",
+      "type": "frontend",
+      "label": "OS Hook Child Process",
+      "sublabel": "Inherits process.env · HOOK_CONTROL JSON · 1s exit stdio drain",
+      "pos": [1000, 410],
+      "size": [280, 96],
+      "tag": "inherits process.env",
+      "sources": [
+        { "path": "sdk/packages/core/src/hooks/subprocess-runner.ts", "line": 82, "label": "HOOK_CONTROL\\t stdout protocol" },
+        { "path": "sdk/packages/core/src/hooks/subprocess-runner.ts", "line": 195, "label": "spawn with env & detached stdio" },
+        { "path": "sdk/packages/core/src/hooks/subprocess-runner.ts", "line": 273, "label": "EXIT_OUTPUT_GRACE_MS=1000 pipe drop" }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Host runtime process · orchestration, policy & routers",
+      "wraps": ["runtime_builder", "tool_policy_gate", "plugin_registry", "hook_runner"]
+    },
+    {
+      "kind": "security-group",
+      "label": "Same host process · worker thread (not a security boundary)",
+      "wraps": ["worker_sandbox"]
+    },
+    {
+      "kind": "region",
+      "label": "Separate OS child processes · subprocess transport & hook commands",
+      "wraps": ["subprocess_sandbox", "hook_child_proc"]
+    }
+  ],
+  "connections": [
+    {
+      "id": "builder-to-registry",
+      "from": "runtime_builder",
+      "to": "plugin_registry",
+      "label": "extensions + origin-locked MCP",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "builder-to-policy",
+      "from": "runtime_builder",
+      "to": "tool_policy_gate",
+      "label": "toolPolicies['*'] + approval",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "builder-to-hooks",
+      "from": "runtime_builder",
+      "to": "hook_runner",
+      "label": "Plan beforeTool + hook files",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "registry-to-worker",
+      "from": "plugin_registry",
+      "to": "worker_sandbox",
+      "label": "transport: 'worker' (active)",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "registry-to-subprocess",
+      "from": "plugin_registry",
+      "to": "subprocess_sandbox",
+      "label": "transport: 'subprocess' (alt)",
+      "variant": "dashed",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "hooks-to-child",
+      "from": "hook_runner",
+      "to": "hook_child_proc",
+      "label": "spawn() · blocking or detached",
+      "variant": "security",
+      "fromSide": "right",
+      "toSide": "left"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "amber",
+      "title": "PluginRegistry picks worker threads",
+      "items": [
+        "plugin-registry.ts:549-550 explicitly sets transport: 'worker' despite 'subprocess' default",
+        "worker-sandbox.ts:88-89: shares host memory, cwd, env snapshot & native addons — not a security boundary"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Run-start hooks ignore control output by default",
+      "items": [
+        "hook-file-hooks.ts:111, 799: agent_start/agent_resume run detached with ignored stdio unless blockingRunStartHooks is set",
+        "tool_call hooks block (120s) with env: process.env and 1s EXIT_OUTPUT_GRACE_MS pipe cleanup"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "CLI safe tools & file-IPC approval",
+      "items": [
+        "tool-policies.ts:3-11, 44: 7 read/ask/skills tools stay auto-approved when interactive toggle is off",
+        "tool-approval.ts:74-101: desktop IPC polls JSON files every 200ms and fails closed after 5 minutes"
+      ]
+    }
+  ]
+}
