@@ -335,15 +335,15 @@ a.semantic-passport-source:focus-visible {
 .semantic-passport-source code {
   color: var(--backend-stroke);
   font: inherit;
-  font-size: 0.5rem;
+  font-size: 0.75rem;
 }
 .semantic-passport-source small {
   grid-column: 1 / -1;
-  overflow: hidden;
   color: var(--text-faint);
-  font-size: 0.5rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .relationship-lens-summary {
   display: block;
