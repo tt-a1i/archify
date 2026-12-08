@@ -876,7 +876,15 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
         return false;
       };
       const crowdsRoute = (rect) => {
-        for (const item of obstacleGrid.query(rectToBounds(rect))) {
+        // The grid only returns cells this box touches. A route within the
+        // 4px clearance can sit entirely in the next cell, so the lookup
+        // reaches that far. The measurement below still uses the real segment.
+        const clearancePx = 4;
+        const bounds = rectToBounds(rect);
+        for (const item of obstacleGrid.query({
+          minX: bounds.minX - clearancePx, minY: bounds.minY - clearancePx,
+          maxX: bounds.maxX + clearancePx, maxY: bounds.maxY + clearancePx,
+        })) {
           if (item.kind !== 'route' || item.edge === edge) continue;
           const routePoints = item.routed?.points ?? [];
           for (let index = 0; index < routePoints.length - 1; index += 1) {
@@ -884,7 +892,7 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
               start: routePoints[index],
               end: routePoints[index + 1],
             }, rect);
-            if (clearance != null && clearance < 4) return true;
+            if (clearance != null && clearance < clearancePx) return true;
           }
         }
         return false;

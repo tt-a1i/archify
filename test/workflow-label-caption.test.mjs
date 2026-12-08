@@ -176,6 +176,67 @@ test('an automatic label slides clear of an authored route that stops short of t
   );
 });
 
+test('an automatic label stays put when an authored route is just across a grid boundary', () => {
+  // The route runs at x=159 while the slide candidate starts at x=160, so the
+  // route sits in the cell before the label: 1px away and easy to miss. The
+  // spot must stay unused rather than produce a diagram the clearances reject.
+  const workflow = {
+    schema_version: 2,
+    diagram_type: 'workflow',
+    meta: { title: 'Label ownership', output: 'label.html' },
+    lanes: [
+      { id: 'req', label: 'Requests' },
+      { id: 'svc', label: 'Services' },
+    ],
+    nodes: [
+      { id: 'client', lane: 'req', col: 0, type: 'external', label: 'Client', width: 110 },
+      { id: 'gateway', lane: 'req', col: 1, type: 'backend', label: 'Gateway' },
+      { id: 'orders', lane: 'svc', col: 0, type: 'backend', label: 'Orders' },
+      { id: 'pricing', lane: 'svc', col: 1, type: 'backend', label: 'Pricing' },
+    ],
+    edges: [
+      {
+        id: 'client-orders',
+        from: 'client',
+        to: 'orders',
+        fromSide: 'bottom',
+        toSide: 'bottom',
+        via: [[103, 154], [16, 154], [16, 174], [159, 174], [159, 157], [159, 310], [103, 310]],
+      },
+      {
+        id: 'gateway-orders',
+        from: 'gateway',
+        to: 'orders',
+        label: 'order',
+        fromSide: 'bottom',
+        toSide: 'left',
+        via: [[233, 166], [32, 166], [32, 243]],
+      },
+      { id: 'orders-pricing', from: 'orders', to: 'pricing', label: 'next' },
+    ],
+  };
+  for (const profile of ['showcase', 'standard']) {
+    const result = compileWorkflow({ workflow: structuredClone(workflow), qualityProfile: profile });
+    const diagnostics = result.diagnostics ?? result.receipt.diagnostics;
+    assert.equal(diagnostics.some((item) => item.code === 'workflow/explicit-pin-conflict'), false, profile);
+    // Showcase still rejects the two authored route crossings, and it does so
+    // with this label removed, so only standard is asserted to compile here.
+    if (profile === 'standard') {
+      assert.equal(result.ok, true, `${profile} ${JSON.stringify(diagnostics)}`);
+    }
+    const order = result.receipt.labels.find((label) => label.label === 'order');
+    const blocking = result.receipt.edges.find((item) => item.id === 'client-orders');
+    const gatewayOrders = result.receipt.edges.find((item) => item.id === 'gateway-orders');
+    assert.deepEqual([order.x, order.y], [132.5, 156], profile);
+    assert.ok(order.x + order.width / 2 <= 159 - 4,
+      `${profile} order still crowds the route in the next cell at ${order.x + order.width / 2}`);
+    assert.deepEqual(blocking.points, [
+      [103, 145], [103, 154], [16, 154], [16, 174], [159, 174], [159, 157], [159, 310], [103, 310], [103, 269],
+    ], profile);
+    assert.deepEqual(gatewayOrders.points, [[233, 145], [233, 166], [32, 166], [32, 243], [57, 243]], profile);
+  }
+});
+
 test('gallery labels that already read on their own edge stay put', () => {
   const expected = [
     ['docs/gallery/sources/incident-response.workflow.json', 'page', { x: 154, y: 156, width: 30 }],
