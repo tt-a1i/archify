@@ -1,34 +1,96 @@
 ---
 import ContributorLayout from '../layouts/ContributorLayout.astro';
 import ContributorTop from './ContributorTop.astro';
+import ContributorMiniFront from './ContributorMiniFront.astro';
 import { contributorLinks } from '../data/contributor-links';
-import { people, repository } from '../data/contributors';
+import { author, people, repository, type Contributor } from '../data/contributors';
 import { canonicalOrigin } from '../data/site-urls.mjs';
-import { contributorTitle, contributorsIndexPath, padNumber, primaryDomain } from '../data/contributor-card.mjs';
-import css from '../styles/contributor.css?raw';
+import { AUTHOR, DOMAINS, contributorsIndexPath, padNumber, primaryDomain, sortedDomains } from '../data/contributor-card.mjs';
+import css from '../styles/contributors-wall.css?raw';
+import script from '../scripts/contributors-wall.js?raw';
+import { jsonScript } from '../data/site';
 interface Props { lang: 'en' | 'zh' }
 const { lang } = Astro.props;
 const zh = lang === 'zh';
 const links = contributorLinks(Astro.site, lang);
 const path = contributorsIndexPath(lang);
 const pulls = people.reduce((sum, person) => sum + person.prs, 0);
+const releases = author?.releases ?? Math.max(...people.map(person => person.releases));
+type DomainKey = keyof typeof DOMAINS;
+const domainKeys = Object.keys(DOMAINS) as DomainKey[];
+// Filter chips count contributors by the module that gives them their title.
+const byDomain = Object.fromEntries(domainKeys.map(key => [key, people.filter(person => sortedDomains(person)[0][0] === key).length]));
 const copy = zh
   ? {
       title: `Archify 贡献者 — ${people.length} 位共建者的卡片`,
       description: `${people.length} 位外部贡献者向 Archify 合并了 ${pulls} 个 PR。每人一张可翻面、可分享的贡献者卡片，按首次合并的先后编号。`,
-      eyebrow: '贡献者墙', heading: '谢谢你，让 Archify 更好。',
-      lead: `${people.length} 位外部贡献者合并了 ${pulls} 个 PR。点开任何一张，翻到背面，看看他们为 Archify 做了什么。`,
-      note: `数据来自 ${repository} 中已合并的外部 PR，不含维护者本人和机器人账号。编号按首次合并的先后排列；称号取自改动最多的模块。`,
-      prs: (n: number) => `${n} PR`,
+      eyebrow: '贡献者墙', heading: ['谢谢你，', '让 Archify 更好。'],
+      lead: `每位合并过 PR 的外部贡献者都有一张编号卡片。按合并的 PR 数量排名，点开任何一张，看看他们为 Archify 做了什么。`,
+      stats: [[people.length, '位贡献者'], [pulls, '个合并的 PR'], [domainKeys.length, '个模块'], [releases, '个版本']] as [number, string][],
+      note: `数据来自 ${repository} 中已合并的外部 PR，不含维护者本人和机器人账号。按合并的 PR 数量排名，数量相同时按首次合并先后；卡片编号按首次合并的先后排列；称号取自改动最多的模块。`,
+      prs: (n: number) => `${n} PR`, releasesLabel: '版本', since: '起始', first: '首次合并', firstCommit: '首次提交', prLabel: 'PR',
+      kind: '贡献者', authorKind: '作者', no: '编号',
+      search: '搜索贡献者', placeholder: '输入 GitHub 用户名或编号', all: '全部',
+      open: '打开卡片', github: 'GitHub', repo: '仓库', back: '翻回正面', latest: '最近合并', modules: '模块分布',
+      flip: (login: string) => `打开 ${login} 的贡献者卡片`,
+      count: (n: number, total: number) => (n === total ? `共 ${total} 张卡片` : `找到 ${n} 张`),
+      none: (q: string) => `没有找到“${q}”。卡片收录已合并到 ${repository} 的外部 PR，新合并的 PR 会在下次刷新数据后出现。`,
+      hint: '点击卡片查看详情',
+      recent: '最近合并', clear: '← 全部卡片', soloHint: '点击卡片翻到背面 · Esc 返回全部', rank: '贡献第 {n} 名',
+      summary: '从 {since} 起，在 {releases} 个版本中合并了 {prs} 个 PR，首次合并于 {first}。',
+      authorSummary: 'Archify 的作者。从 {since} 起，在 {releases} 个版本中合并了 {prs} 个 PR，首次提交于 {first}。',
+      units: { pr: ['', ''], release: ['', ''] },
     }
   : {
       title: `Archify Contributors — Cards for ${people.length} People Who Built It`,
       description: `${people.length} external contributors have merged ${pulls} pull requests into Archify. Each has a flippable, shareable card, numbered in order of their first merge.`,
-      eyebrow: 'Contributor wall', heading: 'Thank you for making Archify better.',
-      lead: `${people.length} external contributors have merged ${pulls} pull requests. Open any card and flip it to see what they built.`,
-      note: `Data comes from merged external pull requests to ${repository}, excluding the maintainer and bot accounts. Numbers follow each contributor's first merge; titles come from the module they changed most.`,
-      prs: (n: number) => `${n} PR${n === 1 ? '' : 's'}`,
+      eyebrow: 'Contributor wall', heading: ['Thank you for', 'making Archify better.'],
+      lead: 'Every outside contributor with a merged pull request gets a numbered card. Ranked by merged pull requests — open any card to see what they built.',
+      stats: [[people.length, 'contributors'], [pulls, 'merged PRs'], [domainKeys.length, 'modules'], [releases, 'releases']] as [number, string][],
+      note: `Data comes from merged external pull requests to ${repository}, excluding the maintainer and bot accounts. The wall is ranked by merged pull requests, ties by first merge; card numbers follow each contributor's first merge; titles come from the module they changed most.`,
+      prs: (n: number) => `${n} PR${n === 1 ? '' : 's'}`, releasesLabel: 'Releases', since: 'Since', first: 'First merge', firstCommit: 'First commit', prLabel: 'PRs',
+      kind: 'Contributor', authorKind: 'Author', no: 'No.',
+      search: 'Search contributors', placeholder: 'GitHub username or card number', all: 'All',
+      open: 'Open card', github: 'GitHub', repo: 'Repository', back: 'Flip back', latest: 'Latest merge', modules: 'Modules',
+      flip: (login: string) => `Open ${login}'s contributor card`,
+      count: (n: number, total: number) => (n === total ? `${total} cards` : `${n} found`),
+      none: (q: string) => `No contributor matches “${q}”. Cards cover external pull requests merged into ${repository}; new merges appear after the next data refresh.`,
+      hint: 'Tap a card to open it',
+      recent: 'Recent merges', clear: '← All cards', soloHint: 'Tap the card to flip it · Esc returns to all cards', rank: 'Rank #{n}',
+      summary: '{prs} {prUnit} across {releases} {releaseUnit} since {since}, first merged on {first}.',
+      units: { pr: ['merged pull request', 'merged pull requests'], release: ['release', 'releases'] },
+      authorSummary: 'Creator of Archify. {prs} {prUnit} across {releases} {releaseUnit} since {since}, first commit on {first}.',
     };
+const avatar = (login: string, size: number) => `https://avatars.githubusercontent.com/${encodeURIComponent(login)}?s=${size}`;
+const domainName = (key: DomainKey) => (zh ? DOMAINS[key].zh : DOMAINS[key].en);
+const titleOf = (person: Contributor, isAuthor: boolean) => (isAuthor ? AUTHOR : primaryDomain(person)).title[zh ? 1 : 0];
+const cards = [
+  ...(author ? [{ person: author, isAuthor: true }] : []),
+  ...people.map(person => ({ person, isAuthor: false })),
+// Ranked by merged pull requests; ties go to the earlier first merge (lower number).
+].sort((a, b) => b.person.prs - a.person.prs || a.person.no - b.person.no).map(({ person, isAuthor }, rank) => {
+  const domains = sortedDomains(person) as [DomainKey, number][];
+  const padded = padNumber(person.no);
+  const lead = isAuthor ? '' : padded.match(/^0*/)![0].slice(0, 3);
+  return {
+    person, isAuthor, domains, rank: rank + 1,
+    accent: isAuthor ? AUTHOR.color : DOMAINS[domains[0][0]].color,
+    title: titleOf(person, isAuthor),
+    lead, digits: padded.slice(lead.length),
+    href: isAuthor ? `https://github.com/${encodeURIComponent(person.login)}` : links.card(person.slug),
+  };
+});
+// The hero fan: the three most prolific contributors from different modules, the
+// busiest in front (the author's plate already leads the wall below).
+const fan = (() => {
+  const picked: typeof cards = [];
+  for (const card of [...cards].filter(card => !card.isAuthor).sort((a, b) => b.person.prs - a.person.prs || a.person.no - b.person.no)) {
+    if (picked.some(other => other.domains[0][0] === card.domains[0][0])) continue;
+    picked.push(card);
+    if (picked.length === 3) break;
+  }
+  return [picked[1], picked[2], picked[0]].filter(Boolean);
+})();
 const schema = {
   '@context': 'https://schema.org',
   '@type': 'CollectionPage',
@@ -50,27 +112,124 @@ const schema = {
   imageAlt="Archify"
   schema={schema}
   css={css}
+  themed
 >
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs><symbol id="cw-mark" viewBox="0 0 400 360"><path d="M151 94 81 164C67 178 60 191 60 212V248H97V212C97 204 100 199 106 193L179 120Z" fill="#0856F5"/><path d="M238 135C252 132 261 126 270 116L321 167C334 180 339 194 339 213V248H303V213C303 204 300 199 294 193Z" fill="#1DBBB7"/><rect x="146" y="16" width="110" height="104" rx="30" fill="#0856F5"/><rect x="18" y="238" width="110" height="104" rx="28" fill="#0856F5"/><rect x="274" y="238" width="108" height="104" rx="28" fill="#1DBBB7"/></symbol></defs>
+  </svg>
+  <div class="cw-aurora" aria-hidden="true"><span></span><span></span><span></span></div>
   <div class="cc-page">
-    <ContributorTop lang={lang} />
+    <ContributorTop lang={lang} themed />
     <main>
-      <section class="cc-hero">
-        <div class="cc-eyebrow">{copy.eyebrow}</div>
-        <h1>{copy.heading}</h1>
-        <p>{copy.lead}</p>
+      <section class="cw-hero">
+        <div class="cw-hero-copy">
+        <div class="cw-eyebrow"><span class="cw-dot"></span>{copy.eyebrow}</div>
+        <h1><span>{copy.heading[0]}</span> <span class="cw-grad">{copy.heading[1]}</span></h1>
+        <p class="cw-lead">{copy.lead}</p>
+        <dl class="cw-stats">
+          {copy.stats.map(([n, label]) => <div><dt>{label}</dt><dd data-count={n}>{n}</dd></div>)}
+        </dl>
+        </div>
+        <div class="cw-fan" id="cw-fan" aria-hidden="true">
+          {fan.map((card, index) => (
+            <div class:list={['cw-fan-card', `cw-fan-${index}`, { 'is-author': card.isAuthor }]} style={`--accent:${card.accent}`}>
+              <div class="cw-card"><div class="cw-face cw-front cw-static">
+                <ContributorMiniFront person={card.person} isAuthor={card.isAuthor} title={card.title} lead={card.lead} digits={card.digits} domains={card.domains} eager t={copy} />
+              </div></div>
+            </div>
+          ))}
+          <span class="cw-fan-floor"></span>
+        </div>
       </section>
-      <ul class="cc-grid">
-        {people.map(person => (
-          <li class="cc-tile" style={`--accent:${primaryDomain(person).color}`}>
-            <a href={links.card(person.slug)}>
-              <img src={`https://avatars.githubusercontent.com/${encodeURIComponent(person.login)}?s=80`} alt="" width="40" height="40" loading="lazy" decoding="async" />
-              <span><b>{person.login}</b><i>{contributorTitle(person, lang)}</i></span>
-              <em>No. {padNumber(person.no)}<br />{copy.prs(person.prs)}</em>
-            </a>
+
+      <div class="cw-tools" id="cw-tools">
+        <form class="cw-search" role="search" action="" method="get" id="cc-search">
+          <label class="cc-sr" for="cc-q">{copy.search}</label>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m16 16 4.5 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          <input id="cc-q" name="q" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder={copy.placeholder} />
+          <kbd aria-hidden="true">/</kbd>
+        </form>
+        <div class="cw-chips" role="group" aria-label={copy.modules}>
+          <button type="button" class="cw-chip" data-domain="" aria-pressed="true">{copy.all}<b>{cards.length}</b></button>
+          {domainKeys.filter(key => byDomain[key]).map(key => (
+            <button type="button" class="cw-chip" data-domain={key} aria-pressed="false" style={`--c:${DOMAINS[key].color}`}><i></i>{domainName(key)}<b>{byDomain[key]}</b></button>
+          ))}
+        </div>
+        <p class="cw-count" id="cc-count" role="status" aria-live="polite">{copy.count(cards.length, cards.length)}<span class="cw-hint"> · {copy.hint}</span></p>
+      </div>
+
+      <p class="cw-empty" id="cc-empty" hidden></p>
+      <ul class="cw-grid" id="cw-grid">
+        {cards.map(({ person, isAuthor, domains, rank, accent, title, lead, digits, href }, index) => (
+          <li
+            class:list={['cc-tile', { 'is-author': isAuthor }]}
+            style={`--accent:${accent};--i:${Math.min(index, 24)}`}
+            data-login={person.login}
+            data-no={person.no}
+            data-rank={rank}
+            data-slug={person.slug}
+            data-accent={accent}
+            data-domain={isAuthor ? '' : domains[0][0]}
+            data-author={isAuthor ? '' : undefined}
+            data-solo={JSON.stringify({
+              title, prs: person.prs, releases: person.releases, since: person.since, first: person.firstMerged,
+              mods: domains.map(([key, count]) => [key, count]),
+              pulls: (person.list ?? []).slice(0, 3).map(pull => [pull.number, pull.title, pull.release]),
+            })}
+          >
+            <div class="cw-card">
+              <div class="cw-flip">
+                {/* A real link without JS (card page, or GitHub for the author); the script turns it into the spotlight opener. */}
+                <a class="cw-face cw-front" href={href} target={isAuthor ? '_blank' : undefined} rel={isAuthor ? 'noopener noreferrer' : undefined} aria-label={copy.flip(person.login)}>
+                  <ContributorMiniFront person={person} isAuthor={isAuthor} title={title} lead={lead} digits={digits} domains={domains} eager={index < 12} t={copy} />
+                </a>
+                <div class="cw-face cw-back" inert>
+                  <span class="cw-grid-bg"></span>
+                  <div class="cw-back-head">
+                    <img src={avatar(person.login, isAuthor ? 240 : 120)} alt="" width="28" height="28" loading="lazy" decoding="async" />
+                    <span><b>@{person.login}</b><i>No. {padNumber(person.no)} · {title}</i></span>
+                    <button type="button" class="cw-unflip" aria-label={copy.back}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.6-3.7M3 2.5v3h3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                  </div>
+                  <div class="cw-actions">
+                    {isAuthor
+                      ? <a class="cw-btn is-primary" href={`https://github.com/${repository}`} target="_blank" rel="noopener noreferrer">{copy.repo} ↗</a>
+                      : <a class="cw-btn is-primary" href={href}>{copy.open} →</a>}
+                    <a class="cw-btn" href={`https://github.com/${encodeURIComponent(person.login)}`} target="_blank" rel="noopener noreferrer">{copy.github} ↗</a>
+                  </div>
+                </div>
+              </div>
+            </div>
           </li>
         ))}
+        <li class="cw-solo" id="cw-solo" hidden aria-live="polite">
+          <div class="cw-solo-eyebrow"><span id="cw-solo-rank" class="cw-solo-rank"></span><span id="cw-solo-no"></span><i></i><span id="cw-solo-title"></span></div>
+          <h2 id="cw-solo-login"></h2>
+          <p class="cw-solo-summary" id="cw-solo-summary"></p>
+          <div class="cw-solo-block"><h3>{copy.modules}</h3><ul class="cw-solo-mods" id="cw-solo-mods"></ul></div>
+          <div class="cw-solo-block" id="cw-solo-pulls-block"><h3>{copy.recent}</h3><ol class="cw-solo-pulls" id="cw-solo-pulls"></ol></div>
+          <div class="cw-solo-actions">
+            <a class="cw-sbtn is-primary" id="cw-solo-open" href="">{copy.open} →</a>
+            <a class="cw-sbtn" id="cw-solo-github" href="" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+            <button type="button" class="cw-sbtn is-ghost" id="cw-solo-clear">{copy.clear}</button>
+          </div>
+          <p class="cw-solo-hint">{copy.soloHint}</p>
+        </li>
       </ul>
-      <p class="cc-note">{copy.note}</p>
+      <p class="cw-note">{copy.note}</p>
     </main>
   </div>
+  <script is:inline id="cc-search-config" type="application/json" set:html={jsonScript({
+    total: cards.length,
+    count: { all: copy.count(cards.length, cards.length), many: copy.count(2, cards.length).replace('2', '{n}') },
+    none: copy.none('{q}'),
+    summary: copy.summary,
+    authorSummary: copy.authorSummary,
+    units: copy.units,
+    repo: `https://github.com/${repository}`,
+    repoLabel: `${copy.repo} ↗`,
+    rank: copy.rank,
+    back: { prs: copy.prLabel, releases: copy.releasesLabel, since: copy.since, first: copy.first, firstCommit: copy.firstCommit, latest: copy.latest },
+    domains: Object.fromEntries(domainKeys.map(key => [key, { name: domainName(key), color: DOMAINS[key].color }])),
+  })}></script>
+  <script is:inline set:html={script}></script>
 </ContributorLayout>

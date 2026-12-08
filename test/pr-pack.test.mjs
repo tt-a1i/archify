@@ -8,7 +8,8 @@ import test from 'node:test';
 import { assertCamoSafeSvg } from '../archify/renderers/shared/svg-bake.mjs';
 import { attachPrPack } from '../archify/pr/attach.mjs';
 import { RISK_VERDICTS, fillAssets, findRiskVerdict, renderPackMarkdown, replacePackBlock, themedPicture } from '../archify/pr/markdown.mjs';
-import { resolveStorySteps } from '../archify/pr/story-svg.mjs';
+import { resolveStorySteps, upgradeSvgNodeBadges } from '../archify/pr/story-svg.mjs';
+import { attr, prepareStageSvg, visitAst } from '../archify/story/component-stage.mjs';
 import { createScratchDirectory } from './helpers/scratch-directory.mjs';
 import { cli, git, skillRoot } from './helpers/repository-evidence-fixture.mjs';
 import { parseXml } from './helpers/xml.mjs';
@@ -86,6 +87,106 @@ function writePack(dir, { manifest: data = manifest(), topology = architecture()
 function scratch() {
   return createScratchDirectory(path.join(os.tmpdir(), 'archify-pr-pack-'));
 }
+
+test('pr validate and build reserve SVG paths and Markdown asset IDs before writing', () => {
+  const dir = scratch();
+  const view = { id: 'overview', title: 'Checkout overview', type: 'architecture', input: 'topology.json' };
+  const story = {
+    id: 'overview',
+    duration: 6,
+    stages: [{ view: 'overview' }],
+    steps: [{ at: 0, title: 'Checkout request', body: 'Client calls the checkout service.' }],
+  };
+  const suffixedView = { ...view, id: 'overview-light', theme: 'light' };
+  const cases = [
+    {
+      name: 'case-only-views', views: [{ ...view, id: 'Overview' }, view],
+      kind: 'snapshot path', value: 'overview.json',
+    },
+    {
+      name: 'case-only-default-story', views: [{ ...view, id: 'Walkthrough' }],
+      story: { ...story, id: undefined, stages: [{ view: 'Walkthrough' }] },
+      kind: 'SVG path', value: 'walkthrough-light.svg',
+    },
+    {
+      name: 'case-only-theme-suffix', views: [view, { ...suffixedView, id: 'Overview-LIGHT' }],
+      kind: 'SVG path', value: 'Overview-LIGHT.svg',
+    },
+    { name: 'same-view-and-story', views: [view], story, kind: 'SVG path', value: 'overview-light.svg' },
+    {
+      name: 'default-story-id', views: [{ ...view, id: 'walkthrough' }],
+      story: { ...story, id: undefined, stages: [{ view: 'walkthrough' }] },
+      kind: 'SVG path', value: 'walkthrough-light.svg',
+    },
+    { name: 'theme-suffix', views: [view, suffixedView], kind: 'SVG path', value: 'overview-light.svg' },
+    {
+      name: 'staged-view-theme', views: [{ ...view, theme: 'light', storyOnly: true }, suffixedView],
+      story: { ...story, id: 'story' }, kind: 'SVG path', value: 'overview-light.svg',
+    },
+    {
+      name: 'asset-id-only', views: [{ ...view, theme: 'light' }, { ...view, id: 'detail' }],
+      story: { ...story, stages: [{ view: 'detail' }] }, kind: 'asset ID', value: 'overview-light',
+    },
+  ];
+  for (const { name, views, story: packStory, kind, value } of cases) {
+    const file = writePack(dir, { manifest: manifest({ views, story: packStory, changes: [] }) });
+    const outDir = path.join(dir, name);
+    for (const args of [['validate', file], ['build', file, '--out-dir', outDir]]) {
+      const result = run(['pr', ...args, '--json']);
+      assert.equal(result.status, 1, name + ': ' + result.stdout + result.stderr);
+      const failure = JSON.parse(result.stdout);
+      assert.equal(failure.stage, 'manifest', name);
+      const [diagnostic] = failure.diagnostics;
+      assert.equal(diagnostic.code, 'pr-pack/output-collision', name);
+      assert.equal(diagnostic.evidence.kind, kind, name);
+      assert.equal(diagnostic.evidence.value, value, name);
+      assert.equal(new Set(diagnostic.evidence.owners).size, 2, name);
+    }
+    assert.equal(fs.existsSync(outDir), false, name);
+  }
+
+  const file = writePack(dir, { manifest: manifest({ platform: 'gitlab', views: [view, suffixedView], changes: [] }) });
+  const valid = run(['pr', 'validate', file, '--json']);
+  assert.equal(valid.status, 0, valid.stdout + valid.stderr);
+  const outDir = path.join(dir, 'platform-override');
+  const viewsDir = path.join(outDir, 'views');
+  const existing = path.join(viewsDir, 'overview-light.svg');
+  fs.mkdirSync(viewsDir, { recursive: true });
+  fs.writeFileSync(existing, 'previous SVG');
+  const build = run(['pr', 'build', file, '--platform', 'github', '--out-dir', outDir, '--json']);
+  assert.equal(build.status, 1, build.stdout + build.stderr);
+  assert.equal(JSON.parse(build.stdout).diagnostics[0].code, 'pr-pack/output-collision');
+  assert.deepEqual(fs.readdirSync(outDir), ['views']);
+  assert.deepEqual(fs.readdirSync(viewsDir), ['overview-light.svg']);
+  assert.equal(fs.readFileSync(existing, 'utf8'), 'previous SVG');
+});
+
+test('pr build keeps differently cased Markdown asset IDs when the filenames are distinct', () => {
+  const dir = scratch();
+  const data = manifest({
+    views: [
+      { id: 'Overview', title: 'Overview view', type: 'architecture', input: 'topology.json', theme: 'light' },
+      { id: 'detail', title: 'Detail view', type: 'architecture', input: 'topology.json', storyOnly: true },
+    ],
+    story: {
+      id: 'overview',
+      duration: 6,
+      stages: [{ view: 'detail' }],
+      steps: [{ at: 0, title: 'Checkout request', body: 'Client calls the checkout service.' }],
+    },
+    changes: [],
+  });
+  const file = writePack(dir, { manifest: data });
+  const outDir = path.join(dir, 'out');
+  const result = run(['pr', 'build', file, '--out-dir', outDir, '--json']);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const { assets, markdown } = JSON.parse(result.stdout);
+  assert.deepEqual(assets.map(({ id, path: file }) => [id, path.basename(file)]), [
+    ['overview-light', 'overview-light.svg'], ['overview-dark', 'overview-dark.svg'], ['Overview-light', 'Overview.svg'],
+  ]);
+  const draft = fs.readFileSync(markdown.path, 'utf8');
+  for (const { placeholder } of assets) assert.ok(draft.includes(placeholder), placeholder);
+});
 
 test('pr build renders offline HTML, Camo-safe dual-theme SVGs, an anchored Markdown draft and a receipt', () => {
   const dir = scratch();
@@ -166,6 +267,10 @@ test('the bundled checkout-ledger example validates at showcase and builds a ver
     assert.match(svg, /data-change="removed"/);
     assert.doesNotMatch(svg, /<animate|<script/);
   }
+  const schemaSvg = fs.readFileSync(receipt.assets.find((asset) => asset.id === 'schema-light').path, 'utf8');
+  const ledgerGroup = schemaSvg.match(/<g id="node-ledger_entries"[\s\S]*?<\/g>\s*<\/g>/)[0];
+  assert.match(ledgerGroup, /data-story-node-badge=""/, 'ledger_entries keeps its labeled pill on the top edge');
+  assert.match(ledgerGroup, />\+ Added</, 'the schema view labels the added table');
   const markdown = fs.readFileSync(receipt.markdown.path, 'utf8');
   assert.equal(findRiskVerdict(markdown), null);
   assert.match(markdown, /<details>\s*<summary><b>Checkout request sequence<\/b><\/summary>/);
@@ -785,6 +890,60 @@ test('pr build upgrades static/ERD badges, sanitizes pair.shared baselines, auto
   assert.equal(emptyRes.status, 1);
   assert.equal(JSON.parse(emptyRes.stdout).diagnostics[0].code, 'pr-story/empty-diff');
   fs.rmSync(repo.root, { recursive: true, force: true });
+});
+
+test('labeled node badges lift clear of node titles they would otherwise cover', () => {
+  const svg = '<svg viewBox="0 0 900 500"><g data-node-id="audit-db" data-change="removed">'
+    + '<rect x="740" y="390" width="140" height="60"/>'
+    + '<text data-node-label="" x="810" y="418" font-size="14" text-anchor="middle">Audit log</text>'
+    + '<text data-detail="context" x="810" y="434" font-size="10.5" text-anchor="middle">PostgreSQL</text>'
+    + '<g data-change-badge="removed"><rect x="857" y="395" width="18" height="13"/><text x="866" y="405" class="t-change-badge-removed" font-size="9.5" text-anchor="middle">−</text></g>'
+    + '</g></svg>';
+  const layout = { nodes: [{ id: 'audit-db', x: 740, y: 390, width: 140, height: 60 }] };
+
+  const upgraded = upgradeSvgNodeBadges(svg, 'architecture', { layout });
+  const pill = upgraded.match(/<g data-change-badge="removed" data-story-node-badge=""[^>]*><rect x="([\d.]+)" y="([\d.]+)" width="68" height="18"/);
+  assert.ok(pill, upgraded);
+  assert.equal(Number(pill[2]), 381, 'the labeled pill straddles the node top edge instead of covering the title');
+  assert.ok(Number(pill[2]) + 18 <= 404, 'the pill bottom clears the title text box');
+
+  const stage = prepareStageSvg({ view: { id: 'topology', type: 'architecture' }, rawSvg: svg });
+  const badge = visitAst(stage.svgNode).find((node) => node.tagName === 'g' && attr(node, 'data-story-node-badge') !== undefined);
+  const stagePill = visitAst(badge).find((node) => node.tagName === 'rect');
+  assert.equal(Number(attr(stagePill, 'y')), 381, 'story stages lift the pill the same way');
+});
+
+test('labeled node badges keep the compact badge when lifting would hide an arrowhead or still cover text', () => {
+  const nodeSvg = (extra = '', nodeY = 390) => '<svg viewBox="0 0 900 500">' + extra
+    + `<g data-node-id="audit-db" data-change="removed"><rect x="740" y="${nodeY}" width="140" height="60"/>`
+    + `<text data-node-label="" x="810" y="${nodeY + 28}" font-size="14" text-anchor="middle">Audit log</text>`
+    + `<g data-change-badge="removed"><rect x="857" y="${nodeY + 5}" width="18" height="13"/><text x="866" y="${nodeY + 15}" class="t-change-badge-removed" font-size="9.5" text-anchor="middle">−</text></g>`
+    + '</g></svg>';
+  const layoutFor = (nodeY) => ({ nodes: [{ id: 'audit-db', x: 740, y: nodeY, width: 140, height: 60 }] });
+  const upgradedPill = (svg) => svg.match(/<g data-change-badge="removed" data-story-node-badge=""/);
+
+  const topEntry = '<path data-composition-points="760,300;810,300;810,390" d="M 760 300 L 810 300 L 810 390" marker-end="url(#arrow)"/>';
+  assert.equal(upgradedPill(upgradeSvgNodeBadges(nodeSvg(topEntry), 'architecture', { layout: layoutFor(390) })), null,
+    'a lifted pill over a top-entry arrowhead keeps the compact badge');
+  assert.ok(upgradedPill(upgradeSvgNodeBadges(nodeSvg('<path data-composition-points="700,300;760,300;760,390" d="M 700 300 L 760 300 L 760 390" marker-end="url(#arrow)"/>'), 'architecture', { layout: layoutFor(390) })),
+    'an arrowhead clear of the lifted pill still upgrades');
+
+  assert.equal(upgradedPill(upgradeSvgNodeBadges(nodeSvg('', 0), 'architecture', { layout: layoutFor(0) })), null,
+    'a node at the viewBox top keeps the compact badge when the clamped pill still covers its title');
+
+  const clearSvg = '<svg viewBox="0 0 900 500"><g data-node-id="audit-db" data-change="removed">'
+    + '<rect x="740" y="390" width="140" height="60"/>'
+    + '<text data-node-label="" x="750" y="418" font-size="14">DB</text>'
+    + '<g data-change-badge="removed"><rect x="857" y="395" width="18" height="13"/><text x="866" y="405" class="t-change-badge-removed" font-size="9.5" text-anchor="middle">−</text></g>'
+    + '</g></svg>';
+  const clearPill = upgradeSvgNodeBadges(clearSvg, 'architecture', { layout: layoutFor(390) })
+    .match(/<g data-change-badge="removed" data-story-node-badge=""[^>]*><rect x="([\d.]+)" y="([\d.]+)"/);
+  assert.ok(clearPill, 'a pill clear of the title still upgrades');
+  assert.equal(Number(clearPill[2]), 392.5, 'the clear case keeps its original y');
+
+  const stage = prepareStageSvg({ view: { id: 'topology', type: 'architecture' }, rawSvg: nodeSvg(topEntry) });
+  assert.equal(visitAst(stage.svgNode).find((node) => node.tagName === 'g' && attr(node, 'data-story-node-badge') !== undefined), undefined,
+    'story stages keep the compact badge over a top-entry arrowhead too');
 });
 
 test('pr source anchors render GitHub diff links and story navigation with readable platform fallbacks', () => {

@@ -80,7 +80,7 @@ chooses one primary locale for the Viewer; follow an explicit primary-language
 request, then prompt order or conversation dominance.
 
 Bundled Viewer catalogs are enrolled in `locales/manifest.json`: currently
-`en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`, and `ru`. For these, `meta.locale` alone selects the full
+`en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`, `ru`, and `th`. For these, `meta.locale` alone selects the full
 catalog. Tags match case-insensitively (`zh-cn` selects `zh-CN`), but region
 and script variants are distinct: `zh-Hant`, `es-MX`, or `ko-KR` select no
 bundled catalog.
@@ -288,6 +288,8 @@ Compare diagnostics by code, subject, and stage instead of total count alone.
 
 After every edit, rerun the complete `finalize` as the delivery contract requires; use `validate` only for focused diagnosis between finalize runs. Consume `diagnostics[]` by stable `code`, exact `subject`, measured `evidence`, and `supportedFixes`. If the diagnostic gives `labelAt`, use that point instead of estimating another offset.
 
+If a diagnostic supplies `evidence.verifiedRepair`, read its condition before editing. Confirm reference changes against the source. Apply all listed changes together, in order, to the indicated document; sibling diagnostics can point to the same repair by path (`verifiedRepairAt`) or diagnostic index (`verifiedRepairIndex`). A successful candidate check does not establish author intent or replace finalization. Without a bundle, use the measured evidence and supported advice; do not assume every suggestion passes the whole diagram.
+
 ## Mode placement
 
 ### Architecture
@@ -347,13 +349,13 @@ not settle viewport fit. These are repair directions, not guaranteed coordinates
 
 Participants are ordered by conversation role. Messages own their vertical order. Use return/async/security variants for meaning, not decoration; sequence does not use Automatic Port Spread. A segment's `from`/`to` edges must stay at least 4px off every message arrow (`message.y`): an edge along an arrow leaves the reader unable to tell which phase the message belongs to, and showcase quality reports `sequence/segment-message-border-run`. Standard retains its existing acceptance behavior.
 
-First-draft shape: every message needs an `id`, `from`, `to`, `label`, and integer `y` at least 160. `from` and `to` must be different participants — self-messages are unsupported (`sequence/self-message-unsupported`). Optional phase bands are `segments[]` with only `from`, `to`, and `label` (no segment `id`). Inventing `pos`/`size` on participants fails schema validation — order alone places them. Omit `meta.viewBox` so automatic height fits the timeline + legend (minimum 327px readable band) instead of a fixed 760px floor, and so 2–3 participant spreads pack below the 920px default when labels fit (4+ stay at 920px; long labels still widen).
+First-draft shape: every message needs `from`, `to`, `label`, and numeric `y` of at least 160. A message with `payload` also needs an `id`. `from` and `to` must be different participants — self-messages are unsupported (`sequence/self-message-unsupported`). Optional phase bands are `segments[]` with required `from`, `to`, and `label` (no segment `id`). Inventing `pos`/`size` on participants fails schema validation — order alone places them. Omit `meta.viewBox` so automatic height fits the timeline + legend (minimum 327px readable band) instead of a fixed 760px floor, and so 2–3 participant spreads pack below the 920px default when labels fit (4+ stay at 920px; long labels still widen).
 
 ### Dataflow
 
 Stages express transformation or custody. Rows separate parallel streams. Give every flow a concise data-contract or movement label; choose its visual convention using the required [Dataflow authoring defaults](authoring-defaults.md#presentation-and-modes).
 
-First-draft shape: declare `stages[]` (each a `{label}`), then place every node with integer `stage` and `row` — not `pos`/`size`. Flows are `flows[]` with required `from`, `to`, and non-empty `label`.
+First-draft shape: declare `stages[]` (each a `{label}`), then give every node an integer `stage`. An optional `row` (0–4) pins its slot. Omitted rows use the free slots in that stage and can change order to reduce crossings. Flows are `flows[]` with required `from`, `to`, and non-empty `label`.
 
 Omit `meta.viewBox` to fit canvas width to all stages and nodes in either quality
 profile, including explicit node widths. Width uses content + 24px right padding
@@ -424,10 +426,7 @@ the table, the side, and the ways out — add fields so the side is taller, spre
 the relationships, or reduce the fan-in. Never fix it by hiding the cardinality.
 
 Give the domains a column each when the model has to read completely inside a
-laptop viewport. The Reader scales a wide canvas up to the reader width and
-narrows a tall one until the whole page fits, so the same eleven tables cost text
-size when they are stacked as four horizontal domains instead of four vertical
-ones. Leave a whole tile of the grid free where a long relationship has to cross
+laptop viewport. A tall ERD with an automatic canvas can scroll vertically to keep fields legible. Leave a whole tile of the grid free where a long relationship has to cross
 a domain: a run that crosses an occupied cell forces a jog, and a jog below the
 interior floor is a `composition/short-interior-segment` failure.
 
@@ -484,10 +483,10 @@ with a single triangle. Members never truncate: a type grows to its widest
 member up to `layout.typeMaxW` and longer members wrap at parameter boundaries.
 See [`../renderers/class/README.md`](../renderers/class/README.md).
 
-First-draft shape: types use `row`/`col` (not `pos`/`size`), fields go in
+First-draft shape: use `row`/`col` for grid placement or `pos` for supplied coordinates. Fields go in
 `attributes[]`, operations in `methods[]` with `parameters` as one string such as
 `"msg: Message"` (not an array of objects). Enum members are attributes with only
-`name`. Relationships need an `id`, `from`, `to`, and `kind`.
+`name`. Relationships need `from`, `to`, and `kind`; `id` is optional.
 
 ### Timeline
 

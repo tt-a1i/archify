@@ -17,15 +17,16 @@ function verifyStoryOutputSlot(snapshot) {
 
 export function writeStoryOutput(file,content,guard=()=>{},{
   createOnly=false,committed,fallbackMode,expectedPreviousSha256,expectedPreviousBytes,expectedSnapshot,
+  outputLabel='Story output',codePrefix='story',
 }={}){
   let descriptor,identity,binding,record,error;
   const failure=result=>{
-    const message=(record?'Story output was published but cleanup failed':'Story output could not be published')
+    const message=outputLabel+(record?' was published but cleanup failed':' could not be published')
       +': '+(result.cleanupState?.code||result.reason?.code||result.status)
       +(result.recoveryDirectory?'; recovery directory: '+result.recoveryDirectory:'')
       +(result.recoveryFile?'; recovery file: '+result.recoveryFile:'');
     throw Object.assign(new Error(message),{archifyDiagnostics:[{
-      code:'story/output-publication',severity:'error',message,subject:{output:file},
+      code:`${codePrefix}/output-publication`,severity:'error',message,subject:{output:file},
       evidence:{publication:record?'committed':'not-committed',reason:result.reason||result.status,
         ...(result.cleanupState?{cleanupState:result.cleanupState}:{}),
         ...(result.recoveryDirectory?{recoveryDirectory:result.recoveryDirectory}:{}),
@@ -89,7 +90,7 @@ export function rollbackStoryOutput(output){
   return {...removal,...(released.status!=='released'?{release:released}:{})};
 }
 
-function inspectStorySvgOutput(snapshot, { expected, includeContent = false } = {}) {
+function inspectStorySvgOutput(snapshot, svgLabel, { expected, includeContent = false } = {}) {
   const { target, slot, requestedPath } = snapshot;
   const captured = captureRegularFileBinding(slot.commitPath, {
     subject: 'story-svg-output',
@@ -99,11 +100,11 @@ function inspectStorySvgOutput(snapshot, { expected, includeContent = false } = 
     includeContent,
   });
   if (captured.status !== 'captured') {
-    throw new Error(`Could not verify Story SVG output "${requestedPath}" (${captured.reason.code}).`);
+    throw new Error(`Could not verify ${svgLabel} "${requestedPath}" (${captured.reason.code}).`);
   }
   const released = releaseRegularFileBinding(captured.binding);
   if (released.status !== 'released') {
-    throw new Error(`Could not release Story SVG output "${requestedPath}" (${released.reason.code}).`);
+    throw new Error(`Could not release ${svgLabel} "${requestedPath}" (${released.reason.code}).`);
   }
   return captured.content;
 }
@@ -117,14 +118,14 @@ function withOutputTarget(snapshot, record) {
   return { ...snapshot, requestedEntry, target };
 }
 
-function verifyStorySvgOutput(snapshot, content) {
+function verifyStorySvgOutput(snapshot, svgLabel, content) {
   if (verifyStoryOutputSlot(snapshot).status !== 'match') {
-    throw new Error('Story SVG output changed during publication: ' + snapshot.requestedPath);
+    throw new Error(`${svgLabel} changed during publication: ${snapshot.requestedPath}`);
   }
-  if (content) inspectStorySvgOutput(snapshot, { expected: content });
+  if (content) inspectStorySvgOutput(snapshot, svgLabel, { expected: content });
 }
 
-function vacantStorySvgOutput(snapshot) {
+function vacantStorySvgOutput(snapshot, svgLabel) {
   const commitPath = canonicalFuturePath(snapshot.requestedPath);
   // An absent filename can have a different spelling on a case-insensitive filesystem.
   // Match it against the original physical slot before allowing restoration.
@@ -132,16 +133,18 @@ function vacantStorySvgOutput(snapshot) {
     ...withOutputTarget(snapshot),
     slot: { ...snapshot.slot, commitPath, name: path.basename(commitPath) },
   };
-  verifyStorySvgOutput(vacant);
+  verifyStorySvgOutput(vacant, svgLabel);
   if (sameLocation(commitPath, snapshot.slot.commitPath).status !== 'match') {
-    throw new Error('Story SVG output changed during restoration: ' + snapshot.requestedPath);
+    throw new Error(`${svgLabel} changed during restoration: ${snapshot.requestedPath}`);
   }
   return vacant;
 }
 
-// Both the legacy HTML bridge and the multi-view compiler use this boundary.
-export function publishStorySvgOutputs(files, guard, render) {
-  if (files.length === 1) return render((file, content) => writeStoryOutput(file, content, () => guard(file)));
+export function publishStorySvgOutputs(files, guard, render, {
+  svgLabel = 'Story SVG output', outputLabel = 'Story output', codePrefix = 'story',
+} = {}) {
+  const outputOptions = { outputLabel, codePrefix };
+  if (files.length === 1) return render((file, content) => writeStoryOutput(file, content, () => guard(file), outputOptions));
 
   const original = new Map();
   const committed = [];
@@ -178,9 +181,9 @@ export function publishStorySvgOutputs(files, guard, render) {
       guard(file);
       fs.mkdirSync(path.dirname(file), { recursive: true });
       const captured = captureAtomicOutput(file);
-      if (captured.status !== 'captured') throw new Error('Story SVG output cannot be published: ' + file);
+      if (captured.status !== 'captured') throw new Error(`${svgLabel} cannot be published: ${file}`);
       const { mode, snapshot } = captured;
-      const content = snapshot.target.kind === 'file' ? inspectStorySvgOutput(snapshot, { includeContent: true }) : null;
+      const content = snapshot.target.kind === 'file' ? inspectStorySvgOutput(snapshot, svgLabel, { includeContent: true }) : null;
       const originalOutput = { snapshot, content, expected: snapshot, published: null, backups: [] };
       original.set(file, originalOutput);
       if (!content) continue;
@@ -189,6 +192,7 @@ export function publishStorySvgOutputs(files, guard, render) {
       recoveryDirectory ??= fs.mkdtempSync(path.join(os.tmpdir(), 'archify-story-recovery-'));
       const backup = path.join(recoveryDirectory, 'prior-' + index + '.svg');
       writeStoryOutput(backup, content.buffer, undefined, {
+        ...outputOptions,
         createOnly: true, committed: originalOutput.backups, fallbackMode: mode,
       });
     }
@@ -196,6 +200,7 @@ export function publishStorySvgOutputs(files, guard, render) {
     render((file, content) => {
       const output = original.get(file);
       const published = writeStoryOutput(file, content, () => guard(file), {
+        ...outputOptions,
         committed, expectedSnapshot: output.snapshot,
         expectedPreviousSha256: output.content?.sha256, expectedPreviousBytes: output.content?.bytes,
       });
@@ -204,7 +209,7 @@ export function publishStorySvgOutputs(files, guard, render) {
     });
     for (const file of files) guard(file);
     for (const output of original.values()) {
-      verifyStorySvgOutput(output.expected, output.published ?? output.content);
+      verifyStorySvgOutput(output.expected, svgLabel, output.published ?? output.content);
     }
   } catch (error) {
     const cause = error.archifyDiagnostics ?? error.code ?? error.message;
@@ -212,12 +217,13 @@ export function publishStorySvgOutputs(files, guard, render) {
     for (const record of committed.reverse()) {
       try {
         const output = original.get(record.requestedPath);
-        verifyStorySvgOutput(withOutputTarget(output.snapshot, record));
+        verifyStorySvgOutput(withOutputTarget(output.snapshot, record), svgLabel);
         const removed = rollbackStoryOutput(record);
         if (removed.status !== 'removed') throw new Error('Output was not removed: ' + record.file);
-        const vacant = vacantStorySvgOutput(output.snapshot);
+        const vacant = vacantStorySvgOutput(output.snapshot, svgLabel);
         const restored = output.content && writeStoryOutput(record.requestedPath, output.content.buffer,
           () => guard(record.requestedPath), {
+            ...outputOptions,
             createOnly: true, fallbackMode: output.snapshot.target.mode, expectedSnapshot: vacant,
           });
         output.expected = restored
@@ -232,7 +238,7 @@ export function publishStorySvgOutputs(files, guard, render) {
     // inside the single-file publisher, before it had any commit to record.
     for (const [file, { expected, content }] of original) {
       try {
-        verifyStorySvgOutput(expected, content);
+        verifyStorySvgOutput(expected, svgLabel, content);
       } catch (failure) {
         failures.push(`Previous output could not be verified: ${file} (${failure.message})`);
       }
@@ -247,7 +253,7 @@ export function publishStorySvgOutputs(files, guard, render) {
     if (failures.length) error.message += '\nRecovery incomplete.\n' + failures.join('\n');
     const recovery = failures.length ? reportRecovery(error) : {};
     error.archifyDiagnostics = [...validationDiagnostics, {
-      code: 'story/svg-publication', severity: 'error', message: error.message, subject: { outputs: files },
+      code: `${codePrefix}/svg-publication`, severity: 'error', message: error.message, subject: { outputs: files },
       evidence: { cause, restoration, ...recovery },
       supportedFixes: [failures.length
         ? 'Inspect any reported recovery copies before retrying.'
@@ -260,7 +266,7 @@ export function publishStorySvgOutputs(files, guard, render) {
     error.message = 'SVG outputs were published. Recovery cleanup failed: ' + error.message;
     const recovery = reportRecovery(error);
     error.archifyDiagnostics = [{
-      code: 'story/svg-recovery-cleanup', severity: 'error', message: error.message, subject: { outputs: files },
+      code: `${codePrefix}/svg-recovery-cleanup`, severity: 'error', message: error.message, subject: { outputs: files },
       evidence: { publication: 'committed', ...recovery },
       supportedFixes: ['Inspect the published outputs before removing the reported recovery directory.'],
     }];

@@ -124,6 +124,58 @@ test('an automatic label stays put when the open spot covers an authored route',
   }
 });
 
+function orderBlockedBy(via, toSide) {
+  const workflow = structuredClone(labelOwnership);
+  workflow.edges[0] = {
+    id: 'client-orders',
+    from: 'client',
+    to: 'orders',
+    fromSide: 'bottom',
+    toSide,
+    via,
+  };
+  Object.assign(workflow.edges.find((edge) => edge.id === 'gateway-orders'), {
+    fromSide: 'bottom',
+    toSide: 'left',
+    via: [[224, 166], [32, 166], [32, 243]],
+  });
+  return workflow;
+}
+
+function assertSlidClearOf(via, toSide, blockingX, routePoints) {
+  const workflow = orderBlockedBy(via, toSide);
+  for (const profile of ['showcase', 'standard']) {
+    const result = compileWorkflow({ workflow: structuredClone(workflow), qualityProfile: profile });
+    assert.equal(result.ok, true, `${profile} ${JSON.stringify(result.diagnostics)}`);
+    const order = result.receipt.labels.find((label) => label.label === 'order');
+    const blocking = result.receipt.edges.find((item) => item.id === 'client-orders');
+    const gatewayOrders = result.receipt.edges.find((item) => item.id === 'gateway-orders');
+    assert.deepEqual([order.x, order.y], [159, 156], profile);
+    assert.ok(order.x - order.width / 2 >= blockingX + 4,
+      `${profile} slid label meets the authored route at ${order.x - order.width / 2}`);
+    assert.deepEqual(blocking.points, routePoints, profile);
+    assert.deepEqual(gatewayOrders.points, [[224, 145], [224, 166], [32, 166], [32, 243], [48, 243]], profile);
+  }
+}
+
+test('an automatic label slides clear of an authored route across its unslid spot', () => {
+  assertSlidClearOf(
+    [[94, 154], [135, 154], [16, 154], [16, 290], [94, 290]],
+    'bottom',
+    135,
+    [[94, 145], [94, 154], [135, 154], [16, 154], [16, 290], [94, 290], [94, 269]],
+  );
+});
+
+test('an automatic label slides clear of an authored route that stops short of the gap', () => {
+  assertSlidClearOf(
+    [[94, 154], [120, 154], [16, 154], [16, 290], [94, 290]],
+    'bottom',
+    120,
+    [[94, 145], [94, 154], [120, 154], [16, 154], [16, 290], [94, 290], [94, 269]],
+  );
+});
+
 test('gallery labels that already read on their own edge stay put', () => {
   const expected = [
     ['docs/gallery/sources/incident-response.workflow.json', 'page', { x: 154, y: 156, width: 30 }],

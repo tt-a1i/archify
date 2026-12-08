@@ -13032,15 +13032,38 @@ function validateStringVersion(node, lines, sink) {
 
 // extract/py/syntax.ts
 function parsePython(text, targetVersion = "3.14") {
-  if (!/^3\.(?:[8-9]|1[0-4])$/.test(targetVersion)) throw new Error(`Unsupported target Python version: ${targetVersion}`);
+  if (!/^3\.(?:[8-9]|1[0-5])$/.test(targetVersion)) throw new Error(`Unsupported target Python version: ${targetVersion}`);
   const options = new ParseOptions();
   options.pythonVersion = PythonVersion.create(...targetVersion.split(".").map(Number));
   const sink = new DiagnosticSink();
   const { parseTree, tokenizerOutput: { tokens, lines } } = new Parser().parseSourceFile(text, options, sink);
-  if (Number(targetVersion.split(".")[1]) < 12)
+  const minor = Number(targetVersion.split(".")[1]);
+  if (minor < 12)
     for (const node of walk(parseTree)) validateStringVersion(node, lines, sink);
+  if (minor >= 15)
+    for (const node of walk(parseTree)) validateLazyImport(node, text, lines, sink);
   const errors = sink.fetchAndClear().filter((error) => error.category === 0 /* Error */);
   return { parseTree, tokens, errors };
+}
+var lazyScopes = /* @__PURE__ */ new Map([
+  [31 /* Function */, "lazy import not allowed inside functions"],
+  [33 /* Lambda */, "lazy import not allowed inside functions"],
+  [10 /* Class */, "lazy import not allowed inside classes"],
+  [53 /* Try */, "lazy import not allowed inside try/except blocks"]
+]);
+var isLazyImport = (node, text) => (node.nodeType === 23 /* Import */ || node.nodeType === 25 /* ImportFrom */) && /^lazy\b/.test(text.slice(node.start, node.start + 5));
+function validateLazyImport(node, text, lines, sink) {
+  if (!isLazyImport(node, text)) return;
+  const range = convertOffsetsToRange(node.start, node.start + 4, lines);
+  for (let parent = node.parent; parent; parent = parent.parent) {
+    const message = lazyScopes.get(parent.nodeType);
+    if (message) {
+      sink.addError(message, range);
+      return;
+    }
+  }
+  if (node.nodeType === 25 /* ImportFrom */ && !node.d.module.d.leadingDots && node.d.module.d.nameParts.map((part) => part.d.value).join(".") === "__future__")
+    sink.addError("lazy from __future__ import is not allowed", range);
 }
 function children(node) {
   const out = [];
@@ -13503,6 +13526,18 @@ function collectImports(tree, context, bindings) {
     if (value.kind === "import" && value.imported === "TYPE_CHECKING") checks.set(name, value.at);
   }
   const emit = (node, flags, fields) => found.push({ ...context.point(node.start), ...fields, ...flags });
+  const statements = [];
+  const reads = /* @__PURE__ */ new Map();
+  const recordRead = (node) => {
+    const name = node.d.value, parent = node.parent, p = parent?.d;
+    if (parent && (parent.nodeType === 35 /* MemberAccess */ && p.member === node || parent.nodeType === 1 /* Argument */ && p.name === node || parent.nodeType === 3 /* Assignment */ && p.leftExpr === node)) return;
+    let scope = bindings.nodeScopes.get(node);
+    while (scope && scope !== bindings.module && !scope.events.has(name) && !scope.declarations.has(name)) scope = scope.parent;
+    if (scope !== bindings.module) return;
+    const at = reads.get(name) || [];
+    at.push(node.start);
+    reads.set(name, at);
+  };
   const many = (nodes, flags) => {
     for (const node of nodes) if (node) visit(node, flags);
   };
@@ -13574,8 +13609,16 @@ function collectImports(tree, context, bindings) {
       many([first.d.targetExpr, ...d.forIfNodes.slice(1), d.expr], { ...flags, conditional: true, ...d.isGenerator ? { lazy: true } : {} });
       return;
     }
+    if (node.nodeType === 38 /* Name */ && !flags.lazy && !flags.typeOnly && !bindings.suppressed.has(node)) recordRead(node);
+    const lazy = isLazyImport(node, context.text);
+    const record = (names) => {
+      if (lazy) statements.push({ fact: found.at(-1), names, end: endOf(node) });
+    };
     if (node.nodeType === 23 /* Import */) {
-      for (const item of d.list) emit(node, flags, { kind: "static", level: 0, module: moduleName(item.d.module), names: ["*"] });
+      for (const item of d.list) {
+        emit(node, flags, { kind: "static", level: 0, module: moduleName(item.d.module), names: ["*"] });
+        record([nameOf(item.d.alias) || moduleName(item.d.module).split(".")[0]]);
+      }
       return;
     }
     if (node.nodeType === 25 /* ImportFrom */) {
@@ -13585,6 +13628,7 @@ function collectImports(tree, context, bindings) {
         module: moduleName(d.module),
         names: d.isWildcardImport ? ["*"] : d.imports.map((item) => nameOf(item.d.name)).sort()
       });
+      record(d.imports.map((item) => nameOf(item.d.alias) || nameOf(item.d.name)));
       return;
     }
     if (node.nodeType === 9 /* Call */) {
@@ -13599,6 +13643,8 @@ function collectImports(tree, context, bindings) {
     many(flatChildren(node), flags);
   };
   visit(tree, {});
+  for (const { fact, names, end } of statements)
+    if (!names.some((name) => reads.get(name)?.some((at) => at >= end))) fact.lazy = true;
   return found.sort((a, b) => a.line - b.line || a.module.localeCompare(b.module));
 }
 function analyzeFile(path, bytes, targetVersion = "3.14", declarationsOnly = false) {

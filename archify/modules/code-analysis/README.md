@@ -18,8 +18,11 @@ are incomparable and cannot be used for `--new-only` gating.
 
 Code Analysis is Archify's integrated static code analysis module, imported from
 Bauify (commit 4bb811c) and maintained here. It reads source dependencies
-(JavaScript, TypeScript, Python, Java, Go and Rust), folds files into modules, checks import cycles, coupling,
-function complexity and configured architecture boundaries, and presents a standalone workbench with Atlas. An optional authored architecture diagram remains unchanged and can be aligned with the same analysis.
+(JavaScript, TypeScript, Python, Java, Go, Rust, C and C++), folds files into
+modules, checks import cycles, coupling, function complexity and configured
+architecture boundaries, and presents a standalone workbench with Atlas. An
+optional authored architecture diagram remains unchanged and can be aligned
+with the same analysis.
 
 Its review workflows share the same extraction and graph pipeline:
 
@@ -83,9 +86,8 @@ belong to another default project; each source is still recorded once. See the
 [ts-pattern acceptance](docs/TS-REAL-PROJECT-ACCEPTANCE.md) for the verified improvement.
 
 Optional [C6 duplicate detection](docs/USAGE.md#duplicate-code-c6-optional) uses a
-separately installed jscpd 5.4.3 executable for all six languages. They use five
-analysis adapters: `ts` covers JavaScript and TypeScript, alongside `py`, `java`,
-`go` and `rust`. C6 preserves
+separately installed jscpd 5.4.3 executable with the `ts` (JavaScript and
+TypeScript), `py`, `java`, `go` and `rust` adapters. C6 preserves
 both source locations, scan coverage, baselines and AI task evidence. It is
 disabled by default and does not replace dependency or function analysis.
 
@@ -101,12 +103,14 @@ and Ajv with SARIF draft/format support) ship pre-bundled in
 regenerate them by running `pnpm run build:vendor` from `archify/modules/code-analysis/`
 after changing those pinned versions. Open the URL the command
 prints and keep the process running. Options:
-`--language ts|py|java|go|rust` (choose explicitly for a mixed-language root), `--map overlay-map.json`
+`--language ts|py|java|go|rust|c|cpp` (choose explicitly for a mixed-language root), `--map overlay-map.json`
 (`{"componentId": ["moduleId", …]}` when the IR's `sources` do not say which
 modules a component stands for), `--config file.json` (thresholds, include /
 exclude, roles), `--quality standard|showcase` (passed to `archify deliver`).
 Use `--baseline baseline.json` to retain review decisions at a stable project
 path; otherwise the local viewer writes `<out>/baseline.json`.
+See [C and C++ source analysis](docs/C_CPP.md) for the compilation database
+and parser prerequisites for `c` and `cpp`.
 
 Output under `--out`: `architecture.html` (Archify's artifact, untouched) and,
 after the click, `analysis/raw-facts.json`, `analysis/module-graph.json`,

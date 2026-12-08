@@ -1,9 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { parseValidatedExplainer, rebindPreparedBundle, validatePreparedTargets } from './prepare.mjs';
-import { resolveExplainerSources } from './sources.mjs';
-import { prepareExplainerDiagrams } from './diagrams.mjs';
+import { addVerifiedStepEdgeDeduplication, assertExplainerSourceBudget, parseValidatedExplainer, rebindPreparedBundle, replacementDiagnostic, validatePreparedTargets } from './prepare.mjs';
+import { parseExplainer } from './parse.mjs';
+import { findExplainerMarkup } from './check.mjs';
+import { resolveExplainerSources, validateRetainedExplainerCharts } from './sources.mjs';
+import { prepareExplainerDiagrams, retainedDiagramShowcaseDiagnostics } from './diagrams.mjs';
 import { computeExplainerRevision } from './revision.mjs';
 import { unpackPageBundle } from './page-bundle.mjs';
 import { throwDiagnosticError } from '../renderers/shared/diagnostics.mjs';
@@ -13,12 +15,39 @@ function fail(reason, message, input, panelId, example) {
     subject:{input,panelId,line:1,component:'panel'},evidence:{reason,example},supportedFixes:[example]}]);
 }
 function embedded(html, id, input) {
-  const matches = [...html.matchAll(new RegExp(`<script\\b[^>]*\\bid=["']${id}["'][^>]*>([\\s\\S]*?)<\\/script>`, 'gi'))];
-  if(matches.length !== 1) fail('payload','The artifact must contain one original draft and prepared resource payload.',input,undefined,'Use an artifact produced by the formal explainer CLI.');
-  try { return JSON.parse(matches[0][1]); } catch { fail('payload','Embedded draft payload is invalid.',input,undefined,'Rebuild the artifact from its original draft.'); }
+  const view = findExplainerMarkup(html);
+  if (view?.cloneBudgetExhausted) {
+    fail('payload', 'Selected-content cloning exceeded the static DOM inspection budget (100,000 nodes or 16 MiB).', input, undefined, 'Reduce repeated <selectedcontent> targets or deeply populated <option> subtrees before patching.');
+  }
+  const matches = (view?.scripts ?? []).filter(script => script.attrs.id === id);
+  if (matches.length !== 1 || matches[0].attrs.type !== 'application/json') {
+    fail('payload', 'The artifact must contain one original draft and prepared resource payload.', input, undefined, 'Use an artifact produced by the formal explainer CLI.');
+  }
+  try { return JSON.parse(matches[0].text); } catch { fail('payload', 'Embedded draft payload is invalid.', input, undefined, 'Rebuild the artifact from its original draft.'); }
 }
+
+function matchesLiveDraft(sourcePath, sourceText) {
+  if (!sourcePath) return false;
+  const expected = Buffer.from(sourceText, 'utf8');
+  let fd;
+  try {
+    const lstat = fs.lstatSync(sourcePath);
+    if (!lstat.isFile() || lstat.size !== expected.length) return false;
+    fd = fs.openSync(sourcePath, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0));
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile() || stat.size !== expected.length) return false;
+    const actual = Buffer.allocUnsafe(expected.length);
+    return fs.readSync(fd, actual, 0, expected.length, 0) === expected.length && actual.equals(expected);
+  } catch { return false; } finally { if (fd !== undefined) fs.closeSync(fd); }
+}
+
 /** Replace an authored stable panel while retaining immutable resources outside that panel. */
-export async function preparePanelPatch({artifactPath,panelId,replacementPath,repoRoot,quality,writingMode,expectedArtifact}) {
+export async function preparePanelPatch(options) {
+  return preparePanelPatchCandidate(options);
+}
+
+async function preparePanelPatchCandidate(options, replacementOverride) {
+  const {artifactPath,panelId,replacementPath,repoRoot,quality,writingMode,expectedArtifact}=options;
   const artifactBytes=fs.readFileSync(artifactPath);
   if(expectedArtifact && (artifactBytes.length!==expectedArtifact.bytes || createHash('sha256').update(artifactBytes).digest('hex')!==expectedArtifact.sha256)) fail('artifact-changed','The original artifact changed after validation.',artifactPath,panelId,'Finish other writes to the artifact and retry the panel patch.');
   const html = artifactBytes.toString('utf8');
@@ -32,17 +61,60 @@ export async function preparePanelPatch({artifactPath,panelId,replacementPath,re
     || createHash('sha256').update(JSON.stringify({...previous,digest:undefined})).digest('hex') !== previous.digest) {
     fail('payload','The embedded original draft is not bound to the prepared resources.',artifactPath,panelId,'Rebuild the original artifact before patching.');
   }
-  const oldParsed = parseValidatedExplainer(draft.sourceText,{inputPath:draft.sourcePath || artifactPath,writingMode:'off'});
+  // The original snapshot establishes the patch range, including drafts saved
+  // before the current quality checks. Validate the assembled draft below.
+  const oldParsed = parseValidatedExplainer(draft.sourceText,{inputPath:draft.sourcePath || artifactPath,writingMode:'off',quality:'standard'});
   if(JSON.stringify(oldParsed.document)!==JSON.stringify(previous.document)) fail('payload','The original draft and normalized document disagree.',artifactPath,panelId,'Rebuild the original artifact before patching.');
   const index = oldParsed.document.panels.findIndex(panel=>panel.id===panelId);
   if(index<0) fail('target','The requested panel does not exist.',artifactPath,panelId,'Choose a stable panel id from the original artifact.');
   const range=oldParsed.sourceMap[`/panels/${index}`];
   if(!Number.isInteger(range?.start)||!Number.isInteger(range?.end)) fail('range','The original draft has no replaceable panel range.',artifactPath,panelId,'Rebuild the artifact using the current parser.');
-  const replacementBytes = fs.readFileSync(replacementPath);
-  const replacement = replacementBytes.toString('utf8');
-  if(!Buffer.from(replacement).equals(replacementBytes)) fail('source-encoding','Panel replacement must contain valid UTF-8 bytes.',replacementPath,panelId,'Save the replacement panel as UTF-8 text.');
-  const sourceText = draft.sourceText.slice(0,range.start)+replacement+draft.sourceText.slice(range.end);
-  const parsed=parseValidatedExplainer(sourceText,{inputPath:draft.sourcePath || artifactPath,writingMode:writingMode || previous.writingMode || 'warn'});
+  const replacementBytes = replacementOverride === undefined ? fs.readFileSync(replacementPath) : Buffer.from(replacementOverride);
+  const replacementText = replacementBytes.toString('utf8');
+  if(!Buffer.from(replacementText).equals(replacementBytes)) fail('source-encoding','Panel replacement must contain valid UTF-8 bytes.',replacementPath,panelId,'Save the replacement panel as UTF-8 text.');
+  const prefix = draft.sourceText.slice(0, range.start);
+  const suffix = draft.sourceText.slice(range.end);
+  const sourceText = prefix + replacementText + suffix;
+  assertExplainerSourceBudget(sourceText, replacementPath);
+  const startLine = prefix.split('\n').length;
+  // A final newline belongs to the replacement, but the line it starts belongs to the suffix.
+  const endLine = startLine + (replacementText.slice(0, -1).match(/\n/gu)?.length || 0);
+  const firstLineColumnOffset = prefix.length - prefix.lastIndexOf('\n') - 1;
+  const replacementSpan = { startLine, endLine, firstLineColumnOffset, sourcePath: replacementPath,
+    pointerPrefix: `/panels/${index}`, panelId, format: oldParsed.format };
+  const replacementParsed = parseExplainer(replacementText, { inputPath: replacementPath });
+  if ((oldParsed.format === 'json' || replacementParsed.format === 'json')
+      && (!replacementParsed.document || replacementParsed.diagnostics.some(entry => entry.severity !== 'warning'))) {
+    throwDiagnosticError('Explainer draft could not be parsed.', replacementParsed.diagnostics);
+  }
+  const replacementMap = replacementParsed.format === 'json' ? replacementParsed.sourceMap
+    : Object.fromEntries(Object.entries(replacementParsed.sourceMap)
+      .filter(([pointer]) => pointer.startsWith('/panels/0/blocks/'))
+      .map(([pointer, location]) => [pointer.slice('/panels/0'.length), location]));
+  const diagramOrigins = new Map();
+  for (const pointer of Object.keys(replacementMap)) {
+    if (/^\/blocks\/\d+$/u.test(pointer)) {
+      diagramOrigins.set(replacementSpan.pointerPrefix + pointer, { pointer, sourcePath: replacementPath, sourceMap: replacementMap });
+    }
+  }
+  const selectedQuality=quality || previous.quality || 'standard';
+  const parseOptions={inputPath:draft.sourcePath || artifactPath,writingMode:writingMode || previous.writingMode || 'warn',diagramOrigins,replacementSpan,quality:selectedQuality};
+  let parsed;
+  try {
+    parsed=parseValidatedExplainer(sourceText,parseOptions);
+  } catch (error) {
+    if (replacementOverride === undefined && error.archifyDiagnostics?.length) {
+      await addVerifiedStepEdgeDeduplication(sourceText,error.archifyDiagnostics,{
+        ...parseOptions,
+        async prepareCandidate(candidate) {
+          if (!candidate.startsWith(prefix) || !candidate.endsWith(suffix) || candidate.length < prefix.length + suffix.length) return;
+          const corrected = candidate.slice(prefix.length,candidate.length - suffix.length);
+          return (await preparePanelPatchCandidate(options,corrected)).bundle;
+        },
+      });
+    }
+    throw error;
+  }
   if(parsed.document.panels.length!==oldParsed.document.panels.length || parsed.document.panels[index]?.id!==panelId) {
     fail('identity','A panel replacement must retain the target stable id and panel count.',replacementPath,panelId,oldParsed.format==='json'?'{"id":"'+panelId+'","title":"Question?","blocks":[...]}':'## Question? {#'+panelId+'}\n\nReplacement content.');
   }
@@ -51,15 +123,40 @@ export async function preparePanelPatch({artifactPath,panelId,replacementPath,re
   if(JSON.stringify(expected)!==JSON.stringify(parsed.document)) fail('scope','The replacement changes content outside the selected panel.',replacementPath,panelId,'Replace only the target panel; preserve document metadata, sources and other panels.');
   const oldBlocks=new Map(oldParsed.document.panels[index].blocks.map(block=>[block.id,block]));
   const changed=parsed.document.panels[index].blocks.filter(block=>JSON.stringify(oldBlocks.get(block.id))!==JSON.stringify(block));
-  // Already verified immutable code excerpts remain usable after the original checkout disappears.
-  const changedCodeIds=new Set(changed.filter(block=>block.type==='code' && typeof previous.preparedSources?.sources?.[block.source]?.text !== 'string').map(block=>block.source));
-  const selectedQuality=quality || previous.quality || 'standard';
+  // Already verified immutable code excerpts remain usable after the original checkout disappears,
+  // unless an explicit authored revision disagrees with a stale optional excerpt.
+  const authoredSourcesById = new Map((parsed.document.sources || []).map(source => [source.id, source]));
+  const reusableCodeExcerpt = sourceId => {
+    const retained = previous.preparedSources?.sources?.[sourceId];
+    if (typeof retained?.text !== 'string') return false;
+    const authored = authoredSourcesById.get(sourceId);
+    return !(typeof authored?.revision === 'string'
+      && authored.revision.toLowerCase() !== String(retained.revision || '').toLowerCase());
+  };
+  const changedCodeIds=new Set(changed.filter(block=>block.type==='code' && !reusableCodeExcerpt(block.source)).map(block=>block.source));
   const qualityChanged=selectedQuality !== previous.quality;
-  const oldDiagramBlocks=new Map(oldParsed.document.panels.flatMap(panel=>panel.blocks).filter(block=>block.type==='diagram').map(block=>[block.id,block]));
-  const reusedDiagramSources=new Set();
+  const liveDraftMatches = matchesLiveDraft(draft.sourcePath, draft.sourceText);
+  const oldDiagramBlocks = new Map();
+  for (const [panelIndex, panel] of oldParsed.document.panels.entries()) {
+    for (const [blockIndex, block] of panel.blocks.entries()) {
+      if (block.type !== 'diagram') continue;
+      const pointer = `/panels/${panelIndex}/blocks/${blockIndex}`;
+      const origin = liveDraftMatches ? { pointer, sourcePath: draft.sourcePath, sourceMap: oldParsed.sourceMap }
+        : { pointer, sourcePath: artifactPath, frozenPanel: panel.id };
+      oldDiagramBlocks.set(block.id, { block, origin });
+      if (panelIndex !== index) diagramOrigins.set(pointer, origin);
+    }
+  }
+  const reusedDiagramSources=new Map();
+  const originalDiagramDependencies=new Map((previous.dependencies || [])
+    .filter(dep=>dep.kind==='diagram-spec').map(dep=>[dep.id,dep]));
   const frozenDiagramInput=block=>{
-    if(block.type==='diagram' && block.source && oldDiagramBlocks.get(block.id)?.source===block.source && previous.preparedDiagrams?.diagrams?.[block.id]?.spec) {
-      reusedDiagramSources.add(block.id);
+    const oldDiagram = oldDiagramBlocks.get(block.id);
+    if(block.type==='diagram' && block.source && oldDiagram?.block.source===block.source && previous.preparedDiagrams?.diagrams?.[block.id]?.spec) {
+      const original=originalDiagramDependencies.get(block.id);
+      if(!original) fail('payload','The original diagram has no frozen specification evidence.',artifactPath,panelId,'Rebuild the original artifact before patching.');
+      const source=near(original.path);
+      reusedDiagramSources.set(block.id,{path:source,editable:false,origin:oldDiagram.origin});
       return {...block,source:undefined,spec:previous.preparedDiagrams.diagrams[block.id].spec};
     }
     return block;
@@ -71,9 +168,11 @@ export async function preparePanelPatch({artifactPath,panelId,replacementPath,re
     .map(frozenDiagramInput)}],sources:parsed.document.sources.filter(source=>changedCodeIds.has(source.id))};
   const common={repoRoot,baseDir:previous.baseDir===null ? null : near(previous.baseDir) || path.dirname(draft.sourcePath || artifactPath),sourceMap:parsed.sourceMap,sourcePath:draft.sourcePath || artifactPath,quality:selectedQuality};
   const partialMap={...parsed.sourceMap};
+  const blockPointers=new Map();
   for(const [partialIndex,block] of partial.panels[0].blocks.entries()) {
     const originalIndex=parsed.document.panels[index].blocks.findIndex(entry=>entry.id===block.id);
     const originalPrefix=`/panels/${index}/blocks/${originalIndex}`;
+    blockPointers.set(block.id,originalPrefix);
     for(const [pointer,location] of Object.entries(parsed.sourceMap)) if(pointer===originalPrefix || pointer.startsWith(`${originalPrefix}/`)) partialMap[`/panels/0/blocks/${partialIndex}${pointer.slice(originalPrefix.length)}`]=location;
   }
   for(const [partialIndex,source] of partial.sources.entries()) {
@@ -82,20 +181,81 @@ export async function preparePanelPatch({artifactPath,panelId,replacementPath,re
     for(const [pointer,location] of Object.entries(parsed.sourceMap)) if(pointer===originalPrefix || pointer.startsWith(`${originalPrefix}/`)) partialMap[`/sources/${partialIndex}${pointer.slice(originalPrefix.length)}`]=location;
   }
   const newSources=await resolveExplainerSources(partial,{...common,sourceMap:partialMap});
+  if (qualityChanged) {
+    validateRetainedExplainerCharts(parsed.document, {
+      dependencies: previous.dependencies,
+      rebuiltIds: new Set(Object.keys(newSources.charts || {})),
+      quality: selectedQuality,
+      sourceMap: parsed.sourceMap,
+      sourcePath: liveDraftMatches ? draft.sourcePath : artifactPath,
+      locateDiagnostic: entry => {
+        if (entry.subject?.path === replacementSpan.pointerPrefix || entry.subject?.path?.startsWith(`${replacementSpan.pointerPrefix}/`)) {
+          return replacementDiagnostic(entry, replacementSpan);
+        }
+        return liveDraftMatches ? entry : { ...entry, subject: { ...entry.subject, line: 1, column: undefined } };
+      },
+    });
+  }
   // A profile change needs fresh native validation for every child, including
   // untouched panels. Frozen original specs keep this independent of old files.
   const diagramDocument=qualityChanged ? {...parsed.document,panels:parsed.document.panels.map(panel=>({...panel,blocks:panel.blocks.map(frozenDiagramInput)}))} : partial;
-  const newDiagrams=await prepareExplainerDiagrams(diagramDocument,{...common,sourceMap:qualityChanged ? parsed.sourceMap : partialMap});
+  const newDiagrams=await prepareExplainerDiagrams(diagramDocument,{...common,
+    blockPointers:qualityChanged ? undefined : blockPointers,diagramOrigins,retainedDiagramSources:reusedDiagramSources,
+    targetDocument:parsed.document});
+  if (selectedQuality === 'showcase') {
+    const diagnostics = [];
+    for (const [panelIndex, panel] of parsed.document.panels.entries()) {
+      for (const [blockIndex, block] of panel.blocks.entries()) {
+        if (block.type !== 'diagram' || Object.hasOwn(newDiagrams.diagrams, block.id)) continue;
+        const spec = previous.preparedDiagrams?.diagrams?.[block.id]?.spec;
+        const pointer = `/panels/${panelIndex}/blocks/${blockIndex}`;
+        const original = originalDiagramDependencies.get(block.id);
+        const context = { pointer, panelId: panel.id, sourceMap: parsed.sourceMap, sourcePath: common.sourcePath,
+          ...(panelIndex !== index ? diagramOrigins.get(pointer) : {}),
+          ...(block.source ? { external: { path: near(original?.path) || block.source, editable: false } } : {}) };
+        for (const entry of retainedDiagramShowcaseDiagnostics(block, spec, context)) {
+          diagnostics.push(panelIndex === index ? replacementDiagnostic(entry, replacementSpan) : entry);
+        }
+      }
+    }
+    if (diagnostics.length) {
+      const message = diagnostics.some(entry => entry.code === 'explainer/diagram-schema')
+        ? 'Native diagram validation failed.' : 'Retained native diagrams contain malformed text.';
+      throwDiagnosticError(message, diagnostics);
+    }
+  }
   newDiagrams.dependencies=newDiagrams.dependencies.map(entry=>{
     if(!reusedDiagramSources.has(entry.id)) return entry;
-    const original=(previous.dependencies || []).find(dep=>dep.kind==='diagram-spec' && dep.id===entry.id);
-    if(!original) fail('payload','The original diagram has no frozen specification evidence.',artifactPath,panelId,'Rebuild the original artifact before patching.');
+    const original=originalDiagramDependencies.get(entry.id);
     newDiagrams.diagrams[entry.id].specification=previous.preparedDiagrams.diagrams[entry.id].specification;
-    return {...original,path:near(original.path),retained:true};
+    return {...original,path:reusedDiagramSources.get(entry.id).path,retained:true};
   });
   const preparedSources={...previous.preparedSources,sources:{...previous.preparedSources.sources,...newSources.sources},assets:{...previous.preparedSources.assets,...newSources.assets},charts:{...previous.preparedSources.charts,...newSources.charts}};
   const preparedDiagrams={...previous.preparedDiagrams,diagrams:{...previous.preparedDiagrams.diagrams,...newDiagrams.diagrams}};
   const activeBlocks=parsed.document.panels.flatMap(panel=>panel.blocks);
+  const activeCodeIds=new Set(activeBlocks.filter(block=>block.type==='code').map(block=>block.source));
+  const droppedExcerptIds=new Set();
+  if (selectedQuality === 'showcase') {
+    for (const authored of parsed.document.sources || []) {
+      const retained = preparedSources.sources?.[authored.id];
+      if (!activeCodeIds.has(authored.id) && typeof retained?.text === 'string' && typeof authored.revision === 'string'
+          && authored.revision.toLowerCase() !== String(retained.revision || '').toLowerCase()) {
+        droppedExcerptIds.add(authored.id);
+        preparedSources.sources[authored.id] = Object.freeze({
+          id: authored.id, title: authored.title,
+          ...(authored.url ? { url: authored.url } : {}),
+          ...(authored.path ? { path: authored.path } : {}),
+          ...(authored.lines ? { lines: [...authored.lines] } : {}),
+          ...(authored.revision ? { revision: authored.revision } : {}),
+        });
+      }
+    }
+    if (droppedExcerptIds.size && Array.isArray(preparedSources.dependencies)) {
+      preparedSources.dependencies = preparedSources.dependencies.filter(
+        entry => !(entry.kind === 'repository' && droppedExcerptIds.has(entry.id)),
+      );
+    }
+  }
   const imageIds=new Set(activeBlocks.filter(block=>block.type==='image').map(block=>block.id));
   const diagramIds=new Set(activeBlocks.filter(block=>block.type==='diagram').map(block=>block.id));
   const dataChartIds=new Set(activeBlocks.filter(block=>block.type==='chart'&&block.data).map(block=>block.id));
@@ -108,7 +268,7 @@ export async function preparePanelPatch({artifactPath,panelId,replacementPath,re
   const newDependencies=[...(newSources.dependencies||[]),...(newDiagrams.dependencies||[])];
   const preparedIds=new Set(newDependencies.map(dependencyKey));
   const localDependency=(entry,baseDir)=>({...entry,...(entry.kind==='repository'||entry.inline||!entry.path?{}:{path:path.resolve(baseDir,entry.path)})});
-  const dependencies=[...(previous.dependencies||[]).filter(entry=>!preparedIds.has(dependencyKey(entry)) && (entry.kind!=='image'||imageIds.has(entry.id)) && (entry.kind!=='data'||dataChartIds.has(entry.id)) && (entry.kind!=='diagram-spec'||diagramIds.has(entry.id))).map(entry=>localDependency(entry,path.dirname(artifactPath))),
+  const dependencies=[...(previous.dependencies||[]).filter(entry=>!preparedIds.has(dependencyKey(entry)) && !(entry.kind==='repository'&&droppedExcerptIds.has(entry.id)) && (entry.kind!=='image'||imageIds.has(entry.id)) && (entry.kind!=='data'||dataChartIds.has(entry.id)) && (entry.kind!=='diagram-spec'||diagramIds.has(entry.id))).map(entry=>localDependency(entry,path.dirname(artifactPath))),
     ...newDependencies.map(entry=>localDependency(entry,common.baseDir))];
   // Old dependencies are embedded immutable bytes. Only newly prepared resources are reread/verified.
   const bundle=rebindPreparedBundle({...previous,sourcePath:common.sourcePath,baseDir:common.baseDir,preparedSources,preparedDiagrams,dependencies,quality:selectedQuality,writingMode:writingMode || previous.writingMode || 'warn'},parsed);

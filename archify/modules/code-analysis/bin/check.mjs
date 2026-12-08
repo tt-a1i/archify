@@ -10,7 +10,7 @@ import { outputEntry, withAnalysisOutput, writeCheckOutputs } from '../lib/outpu
 import { baselineCommand, taskCommand } from '../lib/task-command.mjs';
 
 export const USAGE = `Usage:
-  archify code-analysis check <repo-root> [--language ts|py|java|go|rust|c|cpp] [--config file.json]
+  archify code-analysis check <repo-root> [--language ts|py|java|kotlin|go|rust|c|cpp] [--config file.json]
                               [--ir architecture.json [--map overlay-map.json]]
                               [--baseline baseline.json] [--compare findings.json] [--out dir]
                               [--fail-on error|warning|info|never] [--new-only]
@@ -125,7 +125,7 @@ export async function runCheck(argv) {
 
 async function finishCheck({ root, out, options, irDoc, mapDoc, baselineFile, explicitPrevious, facts, config, otherLanguages, graph, findings, lock }) {
   const { loadBaseline, loadPrevious, stableJson, reviewSummary } = await import('../lib/analysis.mjs');
-  const { reviewFindings, isOpen } = await import('../lib/review.mjs');
+  const { reviewAnalysis, isOpen, repositoryScopeChanged } = await import('../lib/review.mjs');
   const { buildOverview, findingWhere } = await import('../overlay/overview.mjs');
   const { alignDiagram, findingModules } = await import('../overlay/inject.mjs');
   let previous = explicitPrevious;
@@ -133,7 +133,12 @@ async function finishCheck({ root, out, options, irDoc, mapDoc, baselineFile, ex
     const file = path.join(out, 'findings.json');
     if (outputEntry(file)) previous = loadPrevious(file);
   }
-  const review = reviewFindings(findings.diagnostics, { baseline: loadBaseline(baselineFile), previous, analysis: findings.analysis, files: [...facts.files, ...(findings.externalEvidence || [])].map((f) => f.path) });
+  if (previous && options['--new-only'] && repositoryScopeChanged(previous.repository, findings.repository)) {
+    fail('check/comparison-source-mismatch', 'The previous findings refer to a different analyzed repository or subtree.', {
+      supportedFixes: ['compare findings from the same repository and analysis root'],
+    });
+  }
+  const review = reviewAnalysis(findings, facts, { baseline: loadBaseline(baselineFile), previous });
   if (options['--new-only'] && review.comparison && (findings.analysis.external?.length || previous?.analysis?.external?.length) && review.comparison.comparable !== true) {
     fail('external/comparison-unverified', 'New-only gating requires comparable external reports.', { evidence: { reasons: review.comparison.reasons }, supportedFixes: ['provide matching tool versions, rule configuration, complete scan scope and source-bound reports', 'run a full check without --new-only to inspect the available diagnostics'] });
   }
@@ -266,7 +271,7 @@ export function formatText(r) {
   const c = r.counts;
   lines.push(`Code analysis: ${r.verdict} — ${c.findings} finding${c.findings === 1 ? '' : 's'} (${c.error} error, ${c.warning} warning, ${c.info} info open; ${c.accepted} accepted)`);
   if (c.acceptedErrors) lines.push(`  ${c.acceptedErrors} accepted error${c.acceptedErrors === 1 ? ' is' : 's are'} still present: the baseline keeps ${c.acceptedErrors === 1 ? 'it' : 'them'} from failing this run, the finding${c.acceptedErrors === 1 ? '' : 's'} remain${c.acceptedErrors === 1 ? 's' : ''}.`);
-  lines.push(`  ${({ py: 'Python', ts: 'JS/TS', java: 'Java', go: 'Go', rust: 'Rust', c: 'C', cpp: 'C++' })[r.language] || r.language} · ${r.files} files · rules: ${r.rules.join(', ')}`);
+  lines.push(`  ${({ py: 'Python', ts: 'JS/TS', java: 'Java', kotlin: 'Kotlin', go: 'Go', rust: 'Rust', c: 'C', cpp: 'C++' })[r.language] || r.language} · ${r.files} files · rules: ${r.rules.join(', ')}`);
   if (['c', 'cpp'].includes(r.coverage?.languageScope?.language)) {
     const scope = r.coverage.languageScope;
     lines.push(`  Compilation database: ${scope.build.units.length} translation units · ${scope.excludedFiles.length} source files without commands · ${r.coverage.parseErrors.length} parse failures`);

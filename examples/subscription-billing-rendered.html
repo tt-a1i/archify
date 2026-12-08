@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
-  <meta name="generator" content="archify 3.3.5-dev.1">
+  <meta name="generator" content="archify 3.3.6-dev.1">
   <meta name="archify-reader-contract" content="declared-wide-v1">
   <title>Subscription billing schema Diagram</title>
   <script>
@@ -184,6 +184,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       --text-dim: #475569;
       /* UI chrome and menu hints need more contrast than SVG .t-dim accents */
       --text-faint: #7d8da1;
+      /* Stage/lane headings carry information, so they sit closer to --text
+         than muted body copy and clear AA on lane surfaces in every preset. */
+      --text-heading: color-mix(in srgb, var(--text-muted) 70%, var(--text));
 
       --panel: rgba(15, 23, 42, 0.5);
       --panel-border: #1e293b;
@@ -231,6 +234,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       --text-muted: #5b6474;
       --text-dim: #9aa3b2;
       --text-faint: #6b7280;
+      /* Declared per theme: a light export probe inside a dark viewer would
+         otherwise inherit the dark-resolved heading colour. */
+      --text-heading: color-mix(in srgb, var(--text-muted) 70%, var(--text));
 
       --panel: #ffffff;
       --panel-border: #e5e7eb;
@@ -4946,6 +4952,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
     /* Text helpers */
     .t-primary { fill: var(--text); }
+    .t-heading { fill: var(--text-heading); }
     .t-muted   { fill: var(--text-muted); }
     .t-dim     { fill: var(--text-dim); }
     .t-frontend   { fill: var(--frontend-stroke); }
@@ -6338,14 +6345,14 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 
         <!-- Relationship paths (before entities for correct z-order) -->
-        <path data-edge-from="membership" data-edge-to="tenant" data-edge-key="0" data-edge-id="membership_tenant" data-er-ends="many one" data-composition-points="282,532;306,532;306,136;277,136" d="M 282 532 L 298 532 Q 306 532 306 524 L 306 144 Q 306 136 298 136 L 277 136" class="a-default" data-animate="edge" style="--step:0" stroke-width="1.5" marker-start="url(#er-many-start)" marker-end="url(#er-one-end)"/>
+        <path data-edge-from="membership" data-edge-to="tenant" data-edge-key="0" data-edge-id="membership_tenant" data-er-ends="many one" data-composition-points="282,532;306,532;306,124;277,124" d="M 282 532 L 298 532 Q 306 532 306 524 L 306 132 Q 306 124 298 124 L 277 124" class="a-default" data-animate="edge" style="--step:0" stroke-width="1.5" marker-start="url(#er-many-start)" marker-end="url(#er-one-end)"/>
         <path data-edge-from="membership" data-edge-to="user_account" data-edge-key="1" data-edge-id="membership_user" data-er-ends="many one" data-composition-points="169,464;169,398" d="M 169 464 L 169 398" class="a-default" data-animate="edge" style="--step:1" stroke-width="1.5" marker-start="url(#er-many-start)" marker-end="url(#er-one-end)"/>
         <path data-edge-from="price" data-edge-to="plan" data-edge-key="2" data-edge-id="price_plan" data-er-ends="many one" data-composition-points="782,242;782,176" d="M 782 242 L 782 176" class="a-default" data-animate="edge" style="--step:2" stroke-width="1.5" marker-start="url(#er-many-start)" marker-end="url(#er-one-end)"/>
-        <path data-edge-from="subscription" data-edge-to="tenant" data-edge-key="3" data-edge-id="subscription_tenant" data-er-ends="many one" data-composition-points="352,120;277,120" d="M 352 120 L 277 120" class="a-default" data-animate="edge" style="--step:3" stroke-width="1.5" marker-start="url(#er-many-start)" marker-end="url(#er-one-end)"/>
+        <path data-edge-from="subscription" data-edge-to="tenant" data-edge-key="3" data-edge-id="subscription_tenant" data-er-ends="many one" data-composition-points="352,108;277,108" d="M 352 108 L 277 108" class="a-default" data-animate="edge" style="--step:3" stroke-width="1.5" marker-start="url(#er-many-start)" marker-end="url(#er-one-end)"/>
         <path data-edge-from="subscription" data-edge-to="price" data-edge-key="4" data-edge-id="subscription_price" data-er-ends="many one" data-composition-points="592,200;678,200;678,242" d="M 592 200 L 670 200 Q 678 200 678 208 L 678 242" class="a-default" data-animate="edge" style="--step:4" stroke-width="1.5" marker-start="url(#er-many-start)" marker-end="url(#er-one-end)"/>
         <path data-edge-from="invoice" data-edge-to="subscription" data-edge-key="5" data-edge-id="invoice_subscription" data-er-ends="many one" data-composition-points="472,242;472,216" d="M 472 242 L 472 216" class="a-default" data-animate="edge" style="--step:5" stroke-width="1.5" marker-start="url(#er-many-start)" marker-end="url(#er-one-end)"/>
         <path data-edge-from="invoice_line" data-edge-to="invoice" data-edge-key="6" data-edge-id="invoice_line_invoice" data-er-ends="many one" data-composition-points="472,464;472,438" d="M 472 464 L 472 438" class="a-default" data-animate="edge" style="--step:6" stroke-width="1.5" marker-start="url(#er-many-start)" marker-end="url(#er-one-end)"/>
-        <path data-edge-from="payment_method" data-edge-to="tenant" data-edge-key="7" data-edge-id="payment_method_tenant" data-er-ends="many one" data-composition-points="966,118;942,118;942,27;301,27;301,96;277,96" d="M 966 118 L 950 118 Q 942 118 942 110 L 942 35 Q 942 27 934 27 L 309 27 Q 301 27 301 35 L 301 88 Q 301 96 293 96 L 277 96" class="a-default" data-animate="edge" style="--step:7" stroke-width="1.5" marker-start="url(#er-many-start)" marker-end="url(#er-one-end)"/>
+        <path data-edge-from="payment_method" data-edge-to="tenant" data-edge-key="7" data-edge-id="payment_method_tenant" data-er-ends="many one" data-composition-points="1036,40;1036,9;261,9;261,40" d="M 1036 40 L 1036 17 Q 1036 9 1028 9 L 269 9 Q 261 9 261 17 L 261 40" class="a-default" data-animate="edge" style="--step:7" stroke-width="1.5" marker-start="url(#er-many-start)" marker-end="url(#er-one-end)"/>
         <path data-edge-from="payment" data-edge-to="invoice" data-edge-key="8" data-edge-id="payment_invoice" data-er-ends="many one optional" data-composition-points="982,398;982,422;598,422" d="M 982 398 L 982 414 Q 982 422 974 422 L 598 422" class="a-default" data-animate="edge" style="--step:8" stroke-width="1.5" marker-start="url(#er-many-optional-start)" marker-end="url(#er-one-end)"/>
         <path data-edge-from="payment" data-edge-to="payment_method" data-edge-key="9" data-edge-id="payment_method_of_payment" data-er-ends="many one" data-composition-points="1086,242;1086,196" d="M 1086 242 L 1086 196" class="a-default" data-animate="edge" style="--step:9" stroke-width="1.5" marker-start="url(#er-many-start)" marker-end="url(#er-one-end)"/>
         <path data-edge-from="refund" data-edge-to="payment" data-edge-key="10" data-edge-id="refund_payment" data-er-ends="many one" data-composition-points="1086,464;1086,398" d="M 1086 464 L 1086 398" class="a-default" data-animate="edge" style="--step:10" stroke-width="1.5" marker-start="url(#er-many-start)" marker-end="url(#er-one-end)"/>

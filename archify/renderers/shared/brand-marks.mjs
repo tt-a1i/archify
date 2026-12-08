@@ -1,7 +1,4 @@
 import { createHash } from 'node:crypto';
-import { lookup } from 'node:dns/promises';
-import http from 'node:http';
-import https from 'node:https';
 import net from 'node:net';
 import { BRAND_MARKS } from './generated-brand-marks.mjs';
 import { throwDiagnosticError } from './diagnostics.mjs';
@@ -159,7 +156,7 @@ function beforeDeadline(promise, deadline) {
   });
 }
 
-async function resolveRequestTarget(url, deadline) {
+async function resolveRequestTarget(url, deadline, lookup) {
   const allowPrivate = process.env.ARCHIFY_BRAND_ALLOW_PRIVATE === '1';
   const host = validateUrlShape(url, allowPrivate);
   const directFamily = net.isIP(host);
@@ -186,9 +183,8 @@ function captureTimeoutMilliseconds() {
   return Math.max(100, Math.min(30000, Math.round(configured)));
 }
 
-function requestPinned(url, accept, target, deadline) {
+function requestPinned(transport, url, accept, target, deadline) {
   return new Promise((resolve, reject) => {
-    const transport = url.protocol === 'https:' ? https : http;
     const request = transport.request(url, {
       method: 'GET',
       signal: timeoutSignal(Math.max(1, Math.min(4500, deadline - Date.now()))),
@@ -218,12 +214,20 @@ function requestPinned(url, accept, target, deadline) {
   });
 }
 
+let networkDepsPromise;
+function networkDependencies() {
+  return networkDepsPromise ??= Promise.all([
+    import('node:dns/promises'), import('node:http'), import('node:https'),
+  ]);
+}
+
 async function checkedFetch(input, accept, deadline) {
   let current = new URL(input);
+  const [{ lookup }, { default: http }, { default: https }] = await networkDependencies();
   for (let redirects = 0; redirects <= 3; redirects += 1) {
     if (Date.now() >= deadline) throw new Error('brand capture timed out');
-    const target = await resolveRequestTarget(current, deadline);
-    const response = await requestPinned(current, accept, target, deadline);
+    const target = await resolveRequestTarget(current, deadline, lookup);
+    const response = await requestPinned(current.protocol === 'https:' ? https : http, current, accept, target, deadline);
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       const location = response.headers.get('location');
       response.body.resume();
@@ -691,6 +695,16 @@ export function brandMarkFor(node) {
   return node?.[RESOLVED_MARK] || RESOLVED_BY_NODE.get(node) || null;
 }
 
+export function cloneDiagramWithBrandMarks(diagram) {
+  const clone = structuredClone(diagram);
+  const collection = COLLECTIONS[diagram.diagram_type];
+  diagram[collection]?.forEach((node, index) => {
+    const mark = brandMarkFor(node);
+    if (mark) clone[collection][index][RESOLVED_MARK] = mark;
+  });
+  return clone;
+}
+
 export function brandMetadataFor(node) {
   const mark = brandMarkFor(node);
   return mark ? {
@@ -701,17 +715,24 @@ export function brandMetadataFor(node) {
   } : {};
 }
 
+const brandLabelReservePx = 48;
+
 export function brandLabelFitWidth(node, width) {
-  return brandMarkFor(node) ? Math.max(1, width - 48) : width;
+  return brandMarkFor(node) ? Math.max(1, width - brandLabelReservePx) : width;
 }
 
-export function brandTopRailProblem(node, width, minimumFontSize, subject = 'Node') {
+export function measureBrandTopRailProblem(node, width, minimumFontSize, subject = 'Node') {
   if (!brandMarkFor(node)) return null;
-  const available = width - 48;
+  const available = width - brandLabelReservePx;
   const required = textUnits(node.label) * minimumFontSize * 0.6;
   if (available >= required) return null;
-  return `${subject} "${node.id}" brand top rail leaves ${Math.max(0, available)}px for its label, but `
+  const message = `${subject} "${node.id}" brand top rail leaves ${Math.max(0, available)}px for its label, but `
     + `"${node.label}" needs ~${Math.ceil(required)}px at the ${minimumFontSize}px legible minimum — widen the node or shorten the label.`;
+  return { message, widthPx: width, minimumWidthPx: Math.ceil(required) + brandLabelReservePx };
+}
+
+export function brandTopRailProblem(node, width, minimumFontSize, subject) {
+  return measureBrandTopRailProblem(node, width, minimumFontSize, subject)?.message ?? null;
 }
 
 function markAttrs(mark) {

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isSiblingHtmlHref } from './svg-semantics.mjs';
 import { softwareNotices } from './software-notices.mjs';
 import { parse } from '../../story/vendor/html-parser.mjs';
 
@@ -575,9 +576,34 @@ export function authoredPreset(svg) {
   return splitRootTag(svg).attributes.get('data-preset') || null;
 }
 
+// A baked image cannot follow the Viewer's sibling HTML navigation. Keep the
+// linked node and its styling, and let the Camo gate inspect all other URLs.
+function withoutDrilldownNavigation(svg) {
+  if (!svg.includes('data-archify-drilldown')) return svg;
+  const ranges = [];
+  const pending = [parse(svg, { sourceCodeLocationInfo: true })];
+  while (pending.length) {
+    const node = pending.pop();
+    pending.push(...(node.childNodes || []));
+    if (node.tagName !== 'a' || node.namespaceURI !== 'http://www.w3.org/2000/svg') continue;
+    if (!node.attrs.some(attr => attr.name === 'data-archify-drilldown' && attr.value === '1')) continue;
+    const href = node.attrs.find(attr => attr.name === 'href' && !attr.namespace);
+    const range = node.sourceCodeLocation?.attrs?.href;
+    if (range && isSiblingHtmlHref(href?.value)) ranges.push(range);
+  }
+  const parts = [];
+  let offset = 0;
+  for (const { startOffset, endOffset } of ranges.sort((a, b) => a.startOffset - b.startOffset)) {
+    const start = svg[startOffset - 1] === ' ' ? startOffset - 1 : startOffset;
+    parts.push(svg.slice(offset, start));
+    offset = endOffset;
+  }
+  return parts.join('') + svg.slice(offset);
+}
+
 export function bakeSvg(svg, { theme, preset, diagramType = null, animateFlow = false, styles = loadViewerStyles(), switchable = false }) {
   if (!BAKE_THEMES.includes(theme)) throw new Error(`svg-bake: unsupported theme ${JSON.stringify(theme)}`);
-  const { attributes, body: rawBody } = splitRootTag(svg);
+  const { attributes, body: rawBody } = splitRootTag(withoutDrilldownNavigation(svg));
   const resolvedPreset = preset || attributes.get('data-preset') || 'classic';
   const variables = resolveThemeVariables(styles.rules, { theme, preset: resolvedPreset });
   const body = switchable ? rawBody : bakeBodyStyles(rawBody, variables);
@@ -617,7 +643,8 @@ function activeSvgContent(svgString) {
     if (node.tagName) tags.add(node.tagName.toLowerCase());
     for (const attribute of node.attrs || []) {
       if (/^on[a-z]+$/i.test(attribute.name)) eventHandler = true;
-      if (attribute.name === 'href') hrefs.push(attribute.value.trim());
+      // In SVG, the HTML parser exposes xlink:href under its local name href.
+      if (attribute.name === 'href' || attribute.name === 'xlink:href') hrefs.push(attribute.value.trim());
       if (urlAttributes.has(attribute.name)) css.push(attribute.value);
     }
     if (node.tagName === 'style') css.push((node.childNodes || []).filter(child => child.nodeName === '#text').map(child => child.value).join(''));
