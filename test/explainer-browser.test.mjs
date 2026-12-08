@@ -1007,9 +1007,10 @@ test('Explainer follow-ups work by pointer with an open list in a storage-denied
  const paint=()=>read('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
  const width=(value,height=900)=>browser.cdp.send('Emulation.setDeviceMetricsOverride',{width:value,height,deviceScaleFactor:1,mobile:false},session);
  const click=async (selector,frame=false,nearTop=false)=>{
+  await read(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:'nearest'})`);
+  await paint();
   const point=await read(`(() => {
    const element=document.querySelector(${JSON.stringify(selector)});
-   element.scrollIntoView({block:'nearest'});
    const box=element.getBoundingClientRect(),x=box.left+box.width/2,y=box.top+${nearTop?'2':'box.height/2'};
    const hit=document.elementFromPoint(x,y);
    return {x,y,hit:element.contains(hit),actual:hit?.className||hit?.tagName};
