@@ -138,19 +138,44 @@ test('authored endpoint sides keep their ports without the straight shortcut', (
   }
 });
 
-test('labelDx zero alone keeps the authored anchor and skips shared-port alignment', () => {
-  const workflow = load();
-  workflow.edges[0].labelDx = 0;
+test('labelDx and labelDy leave the same-column cross-lane branch straight', () => {
+  const labelOf = result => result.receipt.labels.find(entry => entry.edge === 'begin-messages');
+  const compile = (qualityProfile, fields) => {
+    const workflow = load();
+    Object.assign(workflow.edges[0], fields);
+    return compileWorkflow({ workflow, qualityProfile });
+  };
   for (const qualityProfile of ['standard', 'showcase']) {
+    const omitted = compile(qualityProfile, {});
+    assert.equal(omitted.ok, true, JSON.stringify(omitted.diagnostics));
+    const omittedPoints = edgeById(omitted, 'begin-messages').points;
+    assertStraightBranch(omittedPoints, omitted.receipt.nodes);
+    const omittedLabel = labelOf(omitted);
+    for (const fields of [{ labelDx: 0 }, { labelDy: 0 }]) {
+      const result = compile(qualityProfile, fields);
+      assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+      const points = edgeById(result, 'begin-messages').points;
+      assertStraightBranch(points, result.receipt.nodes);
+      assert.deepEqual(points, omittedPoints);
+      const label = labelOf(result);
+      assert.deepEqual([label.x, label.y], [omittedLabel.x, omittedLabel.y]);
+    }
+    const shifted = compile(qualityProfile, { labelDy: 4 });
+    assert.equal(shifted.ok, true, JSON.stringify(shifted.diagnostics));
+    assert.deepEqual(edgeById(shifted, 'begin-messages').points, omittedPoints);
+    const shiftedLabel = labelOf(shifted);
+    assert.equal(shiftedLabel.x, omittedLabel.x);
+    assert.equal(shiftedLabel.y, omittedLabel.y + 4);
+  }
+});
+
+test('bias alone does not straighten the same-column cross-lane branch', () => {
+  for (const qualityProfile of ['standard', 'showcase']) {
+    const workflow = load();
+    workflow.edges[0].bias = 0.5;
     const result = compileWorkflow({ workflow, qualityProfile });
-    assertShortFanOut(result);
-    const { points } = edgeById(result, 'begin-messages');
-    assert.ok(points.length > 2);
-    const label = result.receipt.labels.find(entry => entry.edge === 'begin-messages');
-    const [start, end] = points.slice(1).map((end, index) => [points[index], end])
-      .sort((a, b) => length(b) - length(a))[0];
-    assert.equal(start[0], end[0]);
-    assert.deepEqual([label.x, label.y], [start[0], (start[1] + end[1]) / 2]);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(edgeById(result, 'begin-messages').points.length > 2);
   }
 });
 

@@ -226,10 +226,10 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       other.role === 'main' && other.from === edge.to && other.to === edge.from
       && !pathCache.has(other)
     ))) return null;
-    // Relative label pins are not absolute, but they still participate in
-    // placed-label conflict evidence. Reserving a straight path for them first
-    // can change which edge owns the corridor and scramble supportedFixes.
-    if (edge.labelDx !== undefined || edge.labelDy !== undefined || edge.labelSegment !== undefined) {
+    // A labelSegment pin participates in placed-label conflict evidence, so
+    // reserving a straight path for it first can change which edge owns the
+    // corridor and scramble supportedFixes.
+    if (edge.labelSegment !== undefined) {
       return null;
     }
     const from = nodes.get(edge.from);
@@ -732,7 +732,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
 
   function automaticEndpointRepairs(edge, selected, from, to, naturalFromSide, naturalToSide, narrowSlots = false) {
     if (!independentAutomaticRoute(edge)
-      || ['labelDx', 'labelDy', 'labelSegment', 'bias'].some(field => edge[field] !== undefined)
+      || ['labelSegment', 'bias'].some(field => edge[field] !== undefined)
       || selected.cost.properCrossingCount !== 0
       || (!selected.cost.sharedCorridorPx && !selected.cost.unrelatedBendContactCount)
       || selected.points.length < 3) return [];
@@ -858,11 +858,12 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
   }
 
   // Fixed offset tracks can miss a free corridor around several occupied rows.
-  // Search only after the cheaper automatic plans still collide; pins retain
-  // their existing paths. Four side pairs and explicit grid budgets bound work.
+  // Search only after the cheaper automatic plans still collide; explicit route
+  // pins, labelAt, labelSegment and bias keep their existing paths. Four side
+  // pairs and explicit grid budgets bound work.
   function readableFreeSpacePlans(edge, selected, from, to, naturalFromSide, naturalToSide) {
     if (!independentAutomaticRoute(edge) || from.lane === to.lane
-      || ['labelDx', 'labelDy', 'labelSegment', 'bias'].some(field => edge[field] !== undefined)
+      || ['labelSegment', 'bias'].some(field => edge[field] !== undefined)
       || (!selected.cost.sharedCorridorPx && !selected.cost.properCrossingCount
         && !selected.cost.unrelatedBendContactCount)) return [];
     const obstacles = [];
@@ -1110,7 +1111,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       let selected = plans[0];
       if (independentAutomaticRoute(edge) && selected.points.length > 4
         && from.lane !== to.lane && from.col === to.col
-        && ['labelDx', 'labelDy', 'labelSegment', 'bias'].every(field => edge[field] === undefined)) {
+        && ['labelSegment', 'bias'].every(field => edge[field] === undefined)) {
         const low = Math.max(from.x, to.x) + 16;
         const high = Math.min(from.x + from.width, to.x + to.width) - 16;
         const down = to.cy > from.cy;
@@ -1312,7 +1313,8 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     };
   }
 
-  // Registering a routed path also publishes it (and its label box) to the grid.
+  // Registering a routed path also publishes it and the routing-measured label
+  // box to the grid.
   let obstacleSequence = 0;
   function registerRouted(edge, routed) {
     pathCache.set(edge, routed);
@@ -1330,8 +1332,11 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     const index = edgeIndexByEdge.get(edge);
     const label = index === undefined ? null : labelRectFor(edge, index);
     if (label) {
-      obstacleGrid.insert(rectToBounds(label), { kind: 'label', edge, rect: label, sequence });
-      rightmostRoutedEdge = Math.max(rightmostRoutedEdge, label.x + label.width);
+      // Publish the offset-free box that routing measured. The rendered label
+      // keeps labelDx/labelDy, and validation compares that one.
+      const published = candidateLabelRect(edge, routed.points);
+      obstacleGrid.insert(rectToBounds(published), { kind: 'label', edge, rect: published, sequence });
+      rightmostRoutedEdge = Math.max(rightmostRoutedEdge, published.x + published.width);
     }
     return routed;
   }

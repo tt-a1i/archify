@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
-  <meta name="generator" content="archify 3.3.5-dev.1">
+  <meta name="generator" content="archify 3.3.6-dev.1">
   <meta name="archify-reader-contract" content="declared-wide-v1">
   <title>Product Analytics Data Flow Diagram</title>
   <script>
@@ -184,6 +184,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       --text-dim: #475569;
       /* UI chrome and menu hints need more contrast than SVG .t-dim accents */
       --text-faint: #7d8da1;
+      /* Stage/lane headings carry information, so they sit closer to --text
+         than muted body copy and clear AA on lane surfaces in every preset. */
+      --text-heading: color-mix(in srgb, var(--text-muted) 70%, var(--text));
 
       --panel: rgba(15, 23, 42, 0.5);
       --panel-border: #1e293b;
@@ -231,6 +234,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       --text-muted: #5b6474;
       --text-dim: #9aa3b2;
       --text-faint: #6b7280;
+      /* Declared per theme: a light export probe inside a dark viewer would
+         otherwise inherit the dark-resolved heading colour. */
+      --text-heading: color-mix(in srgb, var(--text-muted) 70%, var(--text));
 
       --panel: #ffffff;
       --panel-border: #e5e7eb;
@@ -4946,6 +4952,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
     /* Text helpers */
     .t-primary { fill: var(--text); }
+    .t-heading { fill: var(--text-heading); }
     .t-muted   { fill: var(--text-muted); }
     .t-dim     { fill: var(--text-dim); }
     .t-frontend   { fill: var(--frontend-stroke); }
@@ -6247,19 +6254,19 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
         <!-- Data Stages -->
         <rect data-graph-role="structural-frame" data-composition-frame-kind="stage" data-composition-frame-id="0" x="16" y="46" width="168" height="400" rx="10" class="c-lane" stroke-width="1"/>
-        <text x="100" y="68" class="t-dim" font-size="9" font-weight="600" text-anchor="middle">01 / Sources</text>
+        <text x="100" y="68" class="t-heading" font-size="9" font-weight="600" text-anchor="middle">01 / Sources</text>
 
         <rect data-graph-role="structural-frame" data-composition-frame-kind="stage" data-composition-frame-id="1" x="231" y="46" width="168" height="400" rx="10" class="c-lane" stroke-width="1"/>
-        <text x="315" y="68" class="t-dim" font-size="9" font-weight="600" text-anchor="middle">02 / Ingest</text>
+        <text x="315" y="68" class="t-heading" font-size="9" font-weight="600" text-anchor="middle">02 / Ingest</text>
 
         <rect data-graph-role="structural-frame" data-composition-frame-kind="stage" data-composition-frame-id="2" x="446" y="46" width="168" height="400" rx="10" class="c-lane" stroke-width="1"/>
-        <text x="530" y="68" class="t-dim" font-size="9" font-weight="600" text-anchor="middle">03 / Process</text>
+        <text x="530" y="68" class="t-heading" font-size="9" font-weight="600" text-anchor="middle">03 / Process</text>
 
         <rect data-graph-role="structural-frame" data-composition-frame-kind="stage" data-composition-frame-id="3" x="661" y="46" width="168" height="400" rx="10" class="c-lane" stroke-width="1"/>
-        <text x="745" y="68" class="t-dim" font-size="9" font-weight="600" text-anchor="middle">04 / Store</text>
+        <text x="745" y="68" class="t-heading" font-size="9" font-weight="600" text-anchor="middle">04 / Store</text>
 
         <rect data-graph-role="structural-frame" data-composition-frame-kind="stage" data-composition-frame-id="4" x="876" y="46" width="168" height="400" rx="10" class="c-lane" stroke-width="1"/>
-        <text x="960" y="68" class="t-dim" font-size="9" font-weight="600" text-anchor="middle">05 / Consume</text>
+        <text x="960" y="68" class="t-heading" font-size="9" font-weight="600" text-anchor="middle">05 / Consume</text>
 
         <!-- Flow paths -->
         <path data-edge-from="web" data-edge-to="edge" data-edge-label="clickstream" data-edge-key="0" data-edge-id="web-clickstream" data-composition-points="156,157;205,157;205,271;259,271" d="M 156 157 L 205 157 L 205 271 L 259 271" class="a-emphasis" data-animate="edge" style="--step:0" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>

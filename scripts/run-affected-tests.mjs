@@ -16,10 +16,11 @@ const semanticsTests = {
   'svg-semantics': ['drilldown-navigation.test.mjs', 'settled-flow.test.mjs'],
   'diagram-semantics': ['explainer-validation.test.mjs', 'passport-explanation.test.mjs',
     'relationship-permalink.test.mjs', 'reference-bundle-repairs.test.mjs'],
+  'package-archive': ['package-archive.test.mjs', 'skill-installation.test.mjs', 'cursor-onboarding.test.mjs'],
 };
 export function selectAffectedTests(owners, changed, available) {
   if (!Array.isArray(owners) || !Array.isArray(changed)) throw new Error('CI test selection must contain arrays');
-  const allowed = new Set(['renderer', 'viewer', 'authoring', 'schema', 'pr', 'atlas', 'site', 'artifact', 'delta', 'readme', 'llms', 'changelog', 'policy', 'readme-assets', 'explainer', 'dsh-docs', 'architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle', 'erd', 'class', 'tree', 'timeline', 'waterfall', ...Object.keys(semanticsTests)]);
+  const allowed = new Set(['renderer', 'viewer', 'authoring', 'schema', 'pr', 'atlas', 'site', 'artifact', 'delta', 'readme', 'llms', 'changelog', 'policy', 'readme-assets', 'explainer', 'dsh-docs', 'corpus-replay', 'architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle', 'erd', 'class', 'tree', 'timeline', 'waterfall', ...Object.keys(semanticsTests)]);
   if (owners.some(owner => !allowed.has(owner))) throw new Error('Unknown CI test owner');
   if (changed.some(name => !/^test\/[^/]+\.test\.mjs$/.test(name))) throw new Error('Invalid changed test path');
   return available.filter(file => {
@@ -41,6 +42,7 @@ export function selectAffectedTests(owners, changed, available) {
             : owner === 'changelog' || owner === 'dsh-docs' ? false
             : owner === 'policy' ? name === 'community-proof-intake.test.mjs'
             : owner === 'readme-assets' ? name === 'readme-showcase.test.mjs'
+            : owner === 'corpus-replay' ? name === 'replay-corpus.test.mjs'
               : name.startsWith(`${owner}-`) || shared.test(name)
                 || (owner === 'architecture' && name === 'grid.test.mjs'));
   }).sort();
@@ -141,6 +143,7 @@ if (process.argv[1] && sameEntry(process.argv[1], fileURLToPath(import.meta.url)
     run(['--test', ...['atlas', 'client-assets', 'source-panel'].map(name =>
       `archify/modules/code-analysis/test/${name}.test.mjs`)]);
   }
+  if (owners.includes('package-archive')) run(['--test', 'website/test/skill-distribution.test.mjs']);
   if (files.length) run(['scripts/run-tests.mjs', ...files]);
   if (plan) {
     const story = `test/${storyMediaBrowserTest}`;

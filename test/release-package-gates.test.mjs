@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,9 +23,7 @@ const canonicalZipTest = (name, fn) => test(name, {
   skip: canonicalZipSkip,
 }, fn);
 
-function spawnBuildZip(outputPath, options = {}) {
-  const script = path.join(repoRoot, 'scripts', 'build-zip.sh');
-  const { cwd = repoRoot, env = process.env, ...rest } = options;
+function spawnBash(args, options) {
   const bashCandidates = process.platform === 'win32'
     ? [
       process.env.BASH,
@@ -32,26 +31,33 @@ function spawnBuildZip(outputPath, options = {}) {
       'bash',
     ].filter(Boolean)
     : ['bash'];
+  let result;
   for (const bash of bashCandidates) {
-    if (bash.includes('\\') && !fs.existsSync(bash)) continue;
-    // Native Windows argv decoding and MSYS path conversion must not alter
-    // the deliberately unsafe raw spelling before the validator sees it.
-    const result = spawnSync(bash, [
-      '-c', 'exec bash "$ARCHIFY_ZIP_BUILD_SCRIPT" "$ARCHIFY_ZIP_BUILD_OUTPUT"',
-    ], {
-      cwd,
-      encoding: 'utf8',
-      ...rest,
-      env: {
-        ...env,
-        ARCHIFY_ZIP_BUILD_SCRIPT: script,
-        ARCHIFY_ZIP_BUILD_OUTPUT: outputPath,
-        MSYS2_ARG_CONV_EXCL: outputPath,
-      },
-    });
-    if (result.status !== 127) return result;
+    if (path.isAbsolute(bash) && !fs.existsSync(bash)) continue;
+    result = spawnSync(bash, args, options);
+    if (result.error?.code !== 'ENOENT' && result.status !== 127) break;
   }
-  return spawnSync(script, [outputPath], { cwd, env, encoding: 'utf8', ...rest });
+  return result;
+}
+
+function spawnBuildZip(outputPath, options = {}) {
+  const script = path.join(repoRoot, 'scripts', 'build-zip.sh');
+  const { cwd = repoRoot, env = process.env, ...rest } = options;
+  // Native Windows argv decoding and MSYS path conversion must not alter
+  // the deliberately unsafe raw spelling before the validator sees it.
+  return spawnBash([
+    '-c', 'exec bash "$ARCHIFY_ZIP_BUILD_SCRIPT" "$ARCHIFY_ZIP_BUILD_OUTPUT"',
+  ], {
+    cwd,
+    encoding: 'utf8',
+    ...rest,
+    env: {
+      ...env,
+      ARCHIFY_ZIP_BUILD_SCRIPT: script,
+      ARCHIFY_ZIP_BUILD_OUTPUT: outputPath,
+      MSYS2_ARG_CONV_EXCL: outputPath,
+    },
+  });
 }
 
 function preparePackageIndex(indexPath, extraPaths) {
@@ -183,27 +189,137 @@ test('an exact tag fetch restores an annotated object after a SHA-only checkout'
 
 test('CI binds a public notifier manifest to the Release asset, tagged archive, and tag tree build', () => {
   const workflow = fs.readFileSync(path.join(repoRoot, '.github', 'workflows', 'ci.yml'), 'utf8');
-  const job = workflowJob(workflow, 'published-update-manifest');
-  assert.match(job, /validateStableUpdateManifest/);
-  assert.match(job, /releases\/latest/);
-  assert.match(job, /latest_stable_tag" != "v\$\{manifest_version\}"/);
-  assert.match(job, /releases\/tags\/v\$\{manifest_version\}/);
-  assert.match(job, /select\(\.draft == false and \.prerelease == false\)/);
-  assert.match(job, /select\(\.name == "archify\.zip"\)/);
-  assert.match(job, /releases\/assets\/\$\{release_asset_id\}/);
-  assert.match(job, /Accept: application\/octet-stream/);
-  assert.match(job, /refs\/tags\/v\$\{manifest_version\}:refs\/tags\/v\$\{manifest_version\}/);
-  assert.match(job, /git show "v\$\{manifest_version\}:archify\.zip" > "\$tagged_archive"/);
-  assert.match(job, /cmp -s "\$published_archive" "\$tagged_archive"/);
-  assert.match(job, /check-stable-update-manifest\.mjs/);
-  assert.match(job, /--archive "\$published_archive"/);
-  assert.match(job, /--tag "v\$\{manifest_version\}"/);
-  assert.match(job, /--source-ref "v\$\{manifest_version\}"/);
-  assert.match(job, /git worktree add --detach "\$tag_checkout" "v\$\{manifest_version\}"/);
-  assert.match(job, /"\$tag_checkout\/scripts\/build-zip\.sh" "\$rebuilt_archive"/);
-  assert.match(job, /cmp -s "\$rebuilt_archive" "\$tagged_archive"/);
-  assert.match(job, /manifest_version" == "2\.15\.0"/);
-  assert.match(job, /missing the deterministic archive builder/);
+  const job = parse(workflow).jobs['published-update-manifest'];
+  const step = job.steps.find(step => step.name === 'Public notifier manifest must reference an existing stable Release');
+  const script = step.run.split('\n').filter(line => !line.trimStart().startsWith('#')).join('\n');
+  // Capture the actual first API request. A filter left only in a comment must fail.
+  const gh = 'gh() { printf "%s\\n" "$@" >&2; case "$2" in */releases\\?*) echo v0.0.0;; *) return 71;; esac; }';
+  // Pass the script on stdin rather than -c so Windows CreateProcess argv
+  // quoting cannot strip a backslash inside the jq regex before bash runs.
+  const probe = spawnBash(['-e'], {
+    cwd: repoRoot, encoding: 'utf8', input: `${gh}\n${step.run}\n`,
+    env: { ...process.env, GITHUB_REPOSITORY: 'example/project' },
+  });
+  assert.equal(probe.status, 1, probe.stderr);
+  assert.match(probe.stdout, /must match the latest published stable Release v0\.0\.0/);
+  assert.deepEqual(probe.stderr.trim().split(/\r?\n/), [
+    'api', 'repos/example/project/releases?per_page=100', '--jq',
+    '[.[] | select(.draft == false and .prerelease == false) | select(.tag_name | test("^v[0-9]+\\\\.[0-9]+\\\\.[0-9]+$"))][0].tag_name',
+  ]);
+  assert.match(script, /validateStableUpdateManifest/);
+  assert.match(script, /latest_stable_tag" != "v\$\{manifest_version\}"/);
+  assert.match(script, /releases\/tags\/v\$\{manifest_version\}/);
+  assert.match(script, /select\(\.draft == false and \.prerelease == false\)/);
+  assert.match(script, /select\(\.name == "archify\.zip"\)/);
+  assert.match(script, /releases\/assets\/\$\{release_asset_id\}/);
+  assert.match(script, /Accept: application\/octet-stream/);
+  assert.match(script, /refs\/tags\/v\$\{manifest_version\}:refs\/tags\/v\$\{manifest_version\}/);
+  assert.match(script, /git show "v\$\{manifest_version\}:archify\.zip" > "\$tagged_archive"/);
+  assert.match(script, /cmp -s "\$published_archive" "\$tagged_archive"/);
+  assert.match(script, /check-stable-update-manifest\.mjs/);
+  assert.match(script, /--archive "\$published_archive"/);
+  assert.match(script, /--tag "v\$\{manifest_version\}"/);
+  assert.match(script, /--source-ref "v\$\{manifest_version\}"/);
+  assert.match(script, /git worktree add --detach "\$tag_checkout" "v\$\{manifest_version\}"/);
+  assert.match(script, /"\$tag_checkout\/scripts\/build-zip\.sh" "\$rebuilt_archive"/);
+  assert.match(script, /cmp -s "\$rebuilt_archive" "\$tagged_archive"/);
+  assert.match(script, /manifest_version" == "2\.15\.0"/);
+  assert.match(script, /missing the deterministic archive builder/);
+});
+
+test('CI passes the byte-matched candidate archive to package smoke with a bound SHA-256', () => {
+  const workflow = fs.readFileSync(path.join(repoRoot, '.github', 'workflows', 'ci.yml'), 'utf8');
+  const jobs = parse(workflow).jobs;
+  const zip = jobs['zip-freshness'];
+  const rebuild = zip.steps.find(step => step.id === 'rebuild');
+  const upload = zip.steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
+  const selected = "needs.scope.outputs.package == 'true'";
+  assert.equal(zip.outputs.archive_sha, '${{ steps.rebuild.outputs.archive_sha }}');
+  assert.equal(zip.outputs.archive_sha256, '${{ steps.rebuild.outputs.archive_sha256 }}');
+  assert.equal(rebuild.env.ARCHIVE_SHA, '${{ github.sha }}');
+  assert.equal(rebuild.if, selected);
+  assert.equal(upload.if, selected);
+  assert.equal(upload.uses, 'actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808');
+  assert.equal(upload.with.path, '${{ runner.temp }}/candidate-package/archify.zip');
+  assert.equal(upload.with['if-no-files-found'], 'error');
+  assert.ok(zip.steps.indexOf(rebuild) < zip.steps.indexOf(upload));
+
+  const smoke = jobs['package-smoke'];
+  assert.deepEqual(smoke.needs, ['scope', 'zip-freshness']);
+  assert.equal(smoke.if, 'always() && !cancelled()');
+  const guard = smoke.steps[0];
+  assert.equal(guard.env.RUN_PACKAGE, '${{ needs.scope.outputs.package }}');
+  assert.equal(guard.env.SCOPE_RESULT, '${{ needs.scope.result }}');
+  assert.equal(guard.env.ARCHIVE_SHA256, '${{ needs.zip-freshness.outputs.archive_sha256 }}');
+  assert.equal(guard.env.ZIP_RESULT, '${{ needs.zip-freshness.result }}');
+  assert.equal(guard.env.ARCHIVE_SHA, '${{ needs.zip-freshness.outputs.archive_sha }}');
+  assert.equal(guard.env.EXPECTED_ARCHIVE_SHA, '${{ github.sha }}');
+  const download = smoke.steps.find(step => step.uses?.startsWith('actions/download-artifact@'));
+  assert.equal(download.uses, 'actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093');
+  assert.ok(upload.with.name);
+  assert.equal(download.with.name, upload.with.name);
+  assert.equal(download.with.path, '${{ runner.temp }}/archify-candidate');
+  const verify = smoke.steps.find(step => step.name === 'Verify candidate archive SHA-256 before extraction');
+  assert.equal(verify.env.ARCHIVE_SHA256, '${{ needs.zip-freshness.outputs.archive_sha256 }}');
+  assert.equal(verify.shell, 'bash');
+  const setup = smoke.steps.find(step => step.uses?.startsWith('actions/setup-node@'));
+  assert.ok(setup);
+  for (const step of [download, setup]) assert.ok(smoke.steps.indexOf(step) < smoke.steps.indexOf(verify));
+  const validate = smoke.steps.find(step => step.run === 'node scripts/package-smoke.mjs');
+  for (const [osCondition, extractCommand] of [
+    ["runner.os != 'Windows'", /^\s*unzip -q "\$RUNNER_TEMP\/archify-candidate\/archify[.]zip" -d "\$package_root"\s*$/m],
+    ["runner.os == 'Windows'", /^\s*Expand-Archive -LiteralPath \(Join-Path \$env:RUNNER_TEMP 'archify-candidate\\archify[.]zip'\) -DestinationPath \$packageRoot\s*$/m],
+  ]) {
+    const extract = smoke.steps.find(step => step.if === selected + ' && (' + osCondition + ')');
+    assert.match(extract.run, extractCommand);
+    assert.ok(smoke.steps.indexOf(verify) < smoke.steps.indexOf(extract));
+    assert.ok(smoke.steps.indexOf(extract) < smoke.steps.indexOf(validate));
+  }
+  for (const step of [download, verify, validate]) assert.equal(step.if, selected);
+  for (const step of smoke.steps.slice(0, smoke.steps.indexOf(validate) + 1)) {
+    assert.doesNotMatch(step.run || '', /\b(?:pnpm|npm)\s+(?:ci|install)\b/);
+  }
+
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify candidate [digest]-'));
+  try {
+    // Exercise the workflow's shell and output wiring with a tiny stand-in for the builder.
+    fs.mkdirSync(path.join(scratch, 'scripts'));
+    fs.writeFileSync(path.join(scratch, 'scripts/build-zip.sh'), '#!/usr/bin/env bash\ncp built.zip "$1"\n', { mode: 0o755 });
+    const bytes = Buffer.from('candidate archive');
+    fs.writeFileSync(path.join(scratch, 'built.zip'), bytes);
+    const archive = path.join(scratch, 'archify.zip');
+    fs.writeFileSync(archive, 'stale archive');
+    const output = path.join(scratch, 'outputs');
+    const sha = 'a'.repeat(40);
+    const runRebuild = () => spawnBash(['-e', '-c', rebuild.run], {
+      cwd: scratch, encoding: 'utf8', env: { ...process.env, RUNNER_TEMP: '.', ARCHIVE_SHA: sha, GITHUB_OUTPUT: 'outputs' },
+    });
+    const stale = runRebuild();
+    assert.equal(stale.status, 1, stale.stderr);
+    assert.equal(fs.existsSync(output), false);
+    fs.writeFileSync(archive, bytes);
+    const fresh = runRebuild();
+    assert.equal(fresh.status, 0, fresh.stderr);
+    const digest = createHash('sha256').update(bytes).digest('hex');
+    assert.deepEqual(fs.readFileSync(output, 'utf8').trim().split(/\r?\n/).sort(),
+      ['archive_sha=' + sha, 'archive_sha256=' + digest].sort());
+
+    const downloaded = path.join(scratch, 'archify-candidate');
+    fs.mkdirSync(downloaded);
+    const candidate = path.join(downloaded, 'archify.zip');
+    fs.copyFileSync(path.join(scratch, 'candidate-package', 'archify.zip'), candidate);
+    const runVerify = () => spawnBash(['-e', '-o', 'pipefail', '-c', verify.run], {
+      cwd: repoRoot, encoding: 'utf8', env: { ...process.env, RUNNER_TEMP: scratch, ARCHIVE_SHA256: digest },
+    });
+    const match = runVerify();
+    assert.equal(match.status, 0, match.stderr);
+    fs.appendFileSync(candidate, 'tampered');
+    const mismatch = runVerify();
+    assert.equal(mismatch.status, 1);
+    assert.match(mismatch.stderr, /Candidate archive SHA-256 mismatch/);
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
 });
 
 test('release docs disclose that mutable Release assets are verified only at deployment time', () => {
@@ -1554,6 +1670,7 @@ test('CI and tagged releases keep real Windows paths on both Nodes and detailed 
     'test/repository-evidence-replacement.test.mjs',
     'test/renderer-atomic-write.test.mjs',
     'test/atomic-output-recovery.test.mjs',
+    'test/package-archive.test.mjs',
   ];
   for (const suite of fullSuites) {
     assert.ok(complete.groups.flat().includes(suite), `canonical runner must execute ${suite}`);
@@ -1675,6 +1792,8 @@ test('CI and tagged releases keep real Windows paths on both Nodes and detailed 
   assert.match(fixtureScript, /ARCHIFY_WINDOWS_UNC_ROOT/);
   assert.match(fixtureScript, /ARCHIFY_WINDOWS_EXTENDED_UNC_ROOT/);
   assert.match(fixtureScript, /fsutil[.]exe file setshortname/);
+  assert.match(fixtureScript, /DriveFormat/);
+  assert.match(fixtureScript, /Join-Path \$env:SystemDrive 'archify-path-fixtures'/);
   assert.doesNotMatch(fixtureScript, /fsutil[.]exe 8dot3name set/);
   assert.match(fixtureScript, /ARCHIFY_WINDOWS_8DOT3_ROOT/);
   assert.match(fixtureScript, /ARCHIFY_WINDOWS_8DOT3_SHORT_ROOT/);

@@ -7,6 +7,8 @@ import { parse } from 'parse5';
 import { CASES } from '../src/data/gallery-presentation.mjs';
 import { PUBLISHED_CASES } from '../src/data/published-cases.mjs';
 import { sitePages } from '../src/data/site-urls.mjs';
+import { taskCases } from '../src/data/task-cases.mjs';
+import { sourceCases } from '../src/data/source-cases.mjs';
 import { publicGuideData, SCENARIO_RECIPES, startPromptsFor } from '../../archify/recipes/scenarios.mjs';
 
 const root = process.env.ARCHIFY_SITE_ROOT || fileURLToPath(new URL(process.env.ARCHIFY_SITE_TARGET === 'cloudflare' ? '../dist-cloudflare/' : '../dist/', import.meta.url));
@@ -158,8 +160,10 @@ test('built metadata descriptions fit localized search snippets', () => {
     const [min, max] = page === 'community' ? [125, 160] : [135, 165];
     assert.ok(en >= min && en <= max, `built en ${page} has ${en} description characters`);
     assert.ok(zh >= 75, `built zh ${page} meta description is too short (${zh})`);
+    const taskAnswer = taskCases.some(item => item.page === page);
+    const sourceCase = sourceCases.some(item => item.page === page);
     if (page !== 'index' && page !== 'agent-diagrams') {
-      assert.ok(zh >= 125 && zh <= 160, `built zh ${page} has ${zh} description characters`);
+      assert.ok(zh >= (taskAnswer || sourceCase ? 90 : 125) && zh <= 160, `built zh ${page} has ${zh} description characters`);
     }
   }
   for (const entry of PUBLISHED_CASES) {

@@ -107,7 +107,7 @@ export function findChrome({
   return null;
 }
 
-class PipeCdp {
+export class PipeCdp {
   constructor(child, { failureDetails = () => '' } = {}) {
     this.child = child;
     this.failureDetails = failureDetails;
@@ -129,11 +129,13 @@ class PipeCdp {
     this.readPipe.once('end', () => this.failAll(this.failure('read pipe', new Error('stream ended'))));
     this.readPipe.once('close', () => this.failAll(this.failure('read pipe', new Error('stream closed'))));
     this.writePipe.once('close', () => this.failAll(this.failure('write pipe', new Error('stream closed'))));
-    child.once('error', (error) => this.failAll(this.failure('process launch', error)));
-    child.once('close', (code, signal) => {
+    child.on('error', (error) => this.failAll(this.failure('process launch', error)));
+    const onExit = (code, signal) => {
       const ending = signal ? `signal ${signal}` : `exit code ${code}`;
       this.failAll(this.failure('process exit', new Error(`Chrome closed with ${ending}`)));
-    });
+    };
+    child.once('exit', onExit);
+    child.once('close', onExit);
   }
 
   failure(stage, error) {
@@ -148,6 +150,7 @@ class PipeCdp {
     ].filter(Boolean).join('\n'));
     if (error?.code) failure.code = error.code;
     if (error?.method) failure.method = error.method;
+    failure.transportStage = stage;
     return failure;
   }
 
@@ -204,44 +207,70 @@ class PipeCdp {
         error.method = method;
         reject(this.failure('protocol timeout', error));
       }, timeoutMs);
-      this.pending.set(id, { method, resolve, reject, timer });
+      const pending = {
+        method, resolve, reject, timer, writeCompleted: false, transportError: null,
+        fail: (error) => {
+          if (!this.pending.delete(id)) return;
+          clearTimeout(timer);
+          const failure = new Error(error.message, { cause: error });
+          failure.code = error.code;
+          failure.method = method;
+          failure.transportStage = error.transportStage;
+          failure.writeCompleted = pending.writeCompleted;
+          reject(failure);
+        },
+      };
+      this.pending.set(id, pending);
       try {
         const serialized = `${JSON.stringify(message)}\0`;
         this.writePipe.write(serialized, (error) => {
           if (error) {
-            this.failAll(this.failure('write pipe', error));
-          } else {
-            this.completedWrites += 1;
-            this.writtenBytes += Buffer.byteLength(serialized);
+            pending.fail(this.failure('write pipe', error));
+            return;
           }
+          pending.writeCompleted = true;
+          this.completedWrites += 1;
+          this.writtenBytes += Buffer.byteLength(serialized);
+          if (pending.transportError) pending.fail(pending.transportError);
         });
       } catch (error) {
-        this.failAll(this.failure('write pipe', error));
+        pending.fail(this.failure('write pipe', error));
       }
     });
   }
 
   waitFor(method, sessionId, timeoutMs = 15000) {
-    return new Promise((resolve, reject) => {
-      const waiter = { method, sessionId, resolve, reject, timer: null };
+    let waiter;
+    const promise = new Promise((resolve, reject) => {
+      waiter = { method, sessionId, resolve, reject, timer: null };
       waiter.timer = setTimeout(() => {
         this.waiters.splice(this.waiters.indexOf(waiter), 1);
         reject(this.failure('event timeout', new Error(`${method}: event timed out after ${timeoutMs}ms`)));
       }, timeoutMs);
       this.waiters.push(waiter);
     });
+    promise.cancel = () => {
+      const index = this.waiters.indexOf(waiter);
+      if (index >= 0) this.waiters.splice(index, 1);
+      clearTimeout(waiter.timer);
+    };
+    return promise;
   }
 
   failAll(error) {
     for (const pending of this.pending.values()) {
-      clearTimeout(pending.timer);
-      pending.reject(error);
+      // Chrome can close a pipe before Node calls back for the Browser.close
+      // write. Keep that command until the write succeeds, fails, or times out.
+      if (pending.method === 'Browser.close' && !pending.writeCompleted && isTransportEnd(error)) {
+        pending.transportError ??= error;
+      } else {
+        pending.fail(error);
+      }
     }
     for (const waiter of this.waiters) {
       clearTimeout(waiter.timer);
       waiter.reject(error);
     }
-    this.pending.clear();
     this.waiters = [];
   }
 }
@@ -299,6 +328,55 @@ function browserEnvironment(env, platform) {
       && /^\s*DetectorsAppHealth\s*$/i.test(String(value)))));
 }
 
+function isTransportEnd(error) {
+  return ['read pipe', 'write pipe', 'process exit'].includes(error?.transportStage);
+}
+
+export async function stopChromeProcess(child, cdp, timeoutMs) {
+  const exited = () => child.exitCode !== null || child.signalCode !== null;
+  if (exited()) return true;
+
+  let onExit;
+  let ended = false;
+  const exit = new Promise((resolve) => {
+    onExit = () => {
+      ended = true;
+      resolve(true);
+    };
+    child.once('exit', onExit);
+    child.once('close', onExit);
+  });
+  const waitForExit = async (attempt) => {
+    let timer;
+    const timeout = new Promise((resolve) => {
+      timer = setTimeout(resolve, timeoutMs, false);
+    });
+    try {
+      return await Promise.race([exit, timeout, attempt()]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  try {
+    if (cdp && await waitForExit(() => cdp.send('Browser.close', {}, undefined, timeoutMs).then(
+      () => exit,
+      (error) => isTransportEnd(error) && error.writeCompleted ? exit : false,
+    ))) return true;
+
+    for (const signal of ['SIGTERM', 'SIGKILL']) {
+      if (ended || exited()) return true;
+      if (await waitForExit(() => {
+        child.kill(signal);
+        return exit;
+      })) return true;
+    }
+    return ended || exited();
+  } finally {
+    child.removeListener('exit', onExit);
+    child.removeListener('close', onExit);
+  }
+}
+
 export class ChromeVisualBrowser {
   #profile;
   constructor(chromePath, {
@@ -312,7 +390,19 @@ export class ChromeVisualBrowser {
     this.#profile = createOwnedTempDirectory('archify-visual-check-profile-');
     this.profileRoot = this.#profile.path;
     this.shutdownTimeoutMs = shutdownTimeoutMs;
+    this.startupTimeoutMs = startupTimeoutMs;
     this.stderr = '';
+    try {
+      this.#startChrome(chromePath, { platform, env, getuid, spawnImpl });
+      this.sessionPromise = this.attach();
+    } catch (error) {
+      this.sessionPromise = this.close().then(() => { throw error; });
+    }
+    // A caller can close the browser before awaiting its initial session.
+    this.sessionPromise.catch(() => {});
+  }
+
+  #startChrome(chromePath, { platform, env, getuid, spawnImpl }) {
     const args = chromeVisualBrowserArgs(this.profileRoot, { env, getuid });
     this.child = spawnImpl(chromePath, args, {
       stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'],
@@ -342,8 +432,6 @@ export class ChromeVisualBrowser {
         ].filter(Boolean).join('\n');
       },
     });
-    this.startupTimeoutMs = startupTimeoutMs;
-    this.sessionPromise = this.attach();
   }
 
   async attach() {
@@ -702,72 +790,27 @@ export class ChromeVisualBrowser {
   }
 
   async finishClose() {
+    if (!this.child) return this.#profile.cleanup();
+    let stopped;
+    let failure;
     try {
-      const exited = () => this.child.exitCode !== null || this.child.signalCode !== null;
-      if (!exited()) {
-        const waitForExit = () => new Promise((resolve) => {
-          if (exited()) {
-            resolve(true);
-            return;
-          }
-          let timer;
-          const finish = () => {
-            clearTimeout(timer);
-            this.child.removeListener('exit', finish);
-            resolve(true);
-          };
-          this.child.once('exit', finish);
-          timer = setTimeout(() => {
-            this.child.removeListener('exit', finish);
-            resolve(exited());
-          }, this.shutdownTimeoutMs);
-        });
-        const gracefulExit = waitForExit();
-        const closeSent = this.cdp.send('Browser.close', {}, undefined, this.shutdownTimeoutMs)
-          .then(() => true, () => false);
-        const graceful = await Promise.race([
-          gracefulExit,
-          closeSent.then((sent) => (sent ? gracefulExit : exited())),
-        ]);
-        this.cdp.failAll(new Error('visual-check finished'));
-        if (!graceful) {
-          const signalAndWait = (signal) => new Promise((resolve, reject) => {
-            let timer;
-            const finish = () => {
-              clearTimeout(timer);
-              this.child.removeListener('exit', finish);
-              resolve(true);
-            };
-            this.child.once('exit', finish);
-            timer = setTimeout(() => {
-              this.child.removeListener('exit', finish);
-              resolve(exited());
-            }, this.shutdownTimeoutMs);
-            try {
-              this.child.kill(signal);
-            } catch (error) {
-              clearTimeout(timer);
-              this.child.removeListener('exit', finish);
-              reject(error);
-            }
-          });
-          if (!await signalAndWait('SIGTERM') && !await signalAndWait('SIGKILL')) {
-            const error = new Error(`Chrome did not exit; retained temporary profile "${this.#profile.path}".`);
-            error.code = 'ARCHIFY_TEMP_CLEANUP';
-            error.directory = this.#profile.path;
-            throw error;
-          }
-        }
-      } else {
-        this.cdp.failAll(new Error('visual-check finished'));
-      }
+      stopped = await stopChromeProcess(this.child, this.cdp, this.shutdownTimeoutMs);
+    } catch (error) {
+      failure = error;
     } finally {
       // `exit` only reports that Chrome's main process is gone. A helper may
       // still hold an inherited pipe open, so explicitly release every stream
       // this browser instance owns before its test cleanup hook resolves.
-      for (const stream of [this.child.stderr, this.child.stdio[3], this.child.stdio[4]]) {
+      this.cdp?.failAll(new Error('visual-check finished'));
+      for (const stream of this.child.stdio || []) {
         if (stream && !stream.destroyed) stream.destroy();
       }
+    }
+    if (!stopped) {
+      const error = new Error(`Chrome did not exit; retained temporary profile "${this.#profile.path}".`, { cause: failure });
+      error.code = 'ARCHIFY_TEMP_CLEANUP';
+      error.directory = this.#profile.path;
+      throw error;
     }
     await this.#profile.cleanup();
   }
