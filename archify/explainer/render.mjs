@@ -153,10 +153,10 @@ export function renderExplainer(document, options = {}) {
   const followId = 'explainer-follow-up-';
   const ask = (en, zh) => english ? en : zh;
   const followButton = `<button type="button" class="tool-button" aria-controls="${followId}list" aria-expanded="false" hidden>${ask('View follow-ups','查看追问')}</button>`;
-  const followList = `<section id="${followId}list" class="follow-up-list" data-follow-up-ui hidden aria-label="${ask('View follow-ups','查看追问')}">
+  const followList = `<div class="interactive follow-up-controls"><section id="${followId}list" class="follow-up-list" data-follow-up-ui hidden aria-label="${ask('View follow-ups','查看追问')}">
     <header><p class="follow-up-status" role="status"></p><button type="button">${ask('Copy all follow-ups','复制全部追问')}</button></header><div></div>
-  </section>`;
-  const followDialogs = `<section id="${followId}annotation" class="follow-up-annotation" data-follow-up-ui hidden aria-labelledby="${followId}annotation-title">
+  </section></div>`;
+  const followDialogs = `<div class="interactive follow-up-controls"><section id="${followId}annotation" class="follow-up-annotation" data-follow-up-ui hidden aria-labelledby="${followId}annotation-title">
     <header><h2 id="${followId}annotation-title"></h2><button type="button">${words.close}</button></header>
     <p class="follow-up-body"></p><blockquote></blockquote><p class="follow-up-status" role="status"></p>
     <footer><button type="button">${ask('Edit question','编辑追问')}</button><button type="button">${ask('Delete','删除')}</button></footer>
@@ -175,7 +175,7 @@ export function renderExplainer(document, options = {}) {
     <textarea rows="8" readonly aria-labelledby="${followId}copy-title"></textarea>
     <footer><button type="button">${words.close}</button></footer>
   </form></dialog>
-  <button type="button" class="ask-floating" hidden aria-haspopup="dialog">${words.askQuote}</button>`;
+  <button type="button" class="ask-floating" hidden aria-haspopup="dialog">${words.askQuote}</button></div>`;
   const imageDefinitions = `<template id="explainer-image-definitions">
     <div data-archify-retained-defs aria-hidden="true" style="position:fixed!important;left:-100000px!important;top:0!important;width:0!important;height:0!important;overflow:hidden!important;contain:layout paint style!important;pointer-events:none!important">
       <svg style="display:block!important;overflow:hidden!important"><defs></defs></svg>
