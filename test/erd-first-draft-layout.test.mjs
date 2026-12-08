@@ -63,12 +63,12 @@ function glyphBox([x, y], box) {
   return { x: x - GLYPH_HALF, y, width: GLYPH_HALF * 2, height: GLYPH_REACH };
 }
 
-function properCrossings(html) {
+function properCrossings(html, { includeSharedEndpoints = false } = {}) {
   const all = routes(html);
   const crossings = [];
   for (const [index, left] of all.entries()) {
     for (const right of all.slice(index + 1)) {
-      if ([left.from, left.to].some((id) => id === right.from || id === right.to)) continue;
+      if (!includeSharedEndpoints && [left.from, left.to].some((id) => id === right.from || id === right.to)) continue;
       const crosses = left.points.slice(1).some((end, i) => right.points.slice(1).some((otherEnd, j) => (
         properSegmentIntersection(left.points[i], end, right.points[j], otherEnd))));
       if (crosses) crossings.push([left.id, right.id]);
@@ -98,14 +98,51 @@ for (const name of ['blog', 'shop', 'warehouse']) {
     const result = render(diagram);
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assertLabelsClear(result.html);
-    assert.deepEqual(properCrossings(result.html), []);
+    assert.deepEqual(properCrossings(result.html, { includeSharedEndpoints: name === 'warehouse' }), []);
+    const drawnRoutes = routes(result.html);
+    if (name === 'warehouse') {
+      const delivery = drawnRoutes.find(({ id }) => id === 'purchase_orders_warehouses');
+      assert.ok(delivery.points.length - 2 <= 3, 'the bypass drops its extra approach bend');
+    }
     // A detour keeps a readable gap from the tables it passes (warehouse used
     // to run 3 units along the products table for its full width).
-    assert.deepEqual(routeHugs(routes(result.html), entityBoxes(result.html)), []);
+    assert.deepEqual(routeHugs(drawnRoutes, entityBoxes(result.html)), []);
     const check = spawnSync(process.execPath, [checker, result.output], { encoding: 'utf8' });
     assert.equal(check.status, 0, check.stdout);
   });
 }
+
+test('aligned peers at different depths approach a shared table face in reading order', () => {
+  const table = (id, row, col) => ({ id, label: id, row, col, attributes: [
+    { name: 'id', type: 'bigint', key: 'pk' },
+    { name: 'name', type: 'text' },
+    { name: 'status', type: 'text' },
+    { name: 'created', type: 'date' },
+  ] });
+  const diagram = {
+    schema_version: 1,
+    diagram_type: 'erd',
+    meta: { title: 'Shared table face', locale: 'en', quality_profile: 'showcase' },
+    layout: { mode: 'grid' },
+    entities: [table('hub', 1, 0), table('near', 0, 1), table('far', 0, 2)],
+    relationships: [
+      { id: 'a_far', from: 'hub', to: 'far', fromCardinality: 'one', toCardinality: 'many', identifying: false, label: 'far link' },
+      { id: 'z_near', from: 'near', to: 'hub', fromCardinality: 'many', toCardinality: 'one', identifying: true, label: 'near link' },
+    ],
+  };
+  for (const relationships of [diagram.relationships, [...diagram.relationships].reverse()]) {
+    const result = render({ ...diagram, relationships });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const hub = entityBoxes(result.html).get('hub');
+    const [farX, farY] = routes(result.html).find(({ id }) => id === 'a_far').points[0];
+    const [nearX, nearY] = routes(result.html).find(({ id }) => id === 'z_near').points.at(-1);
+    assert.equal(farX, hub.x + hub.width);
+    assert.equal(nearX, farX);
+    assert.ok(farY - nearY >= 16, 'the nearer peer uses the port toward its row with room between glyphs');
+    assert.deepEqual(properCrossings(result.html, { includeSharedEndpoints: true }), []);
+    assertLabelsClear(result.html);
+  }
+});
 
 const twoTables = (relationship, extra = {}) => ({
   schema_version: 1,

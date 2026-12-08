@@ -413,18 +413,31 @@ export function shortestOrthogonalGridRoute({
     const adjacency = new Map([...nodes.keys()].map((key) => [key, []]));
     let graphEdgeCount = 0;
     const connectLine = (line, axis) => {
+      if (line.length < 2) return;
+      const coordIndex = axis === 'h' ? 1 : 0;
+      const coordinate = line[0][coordIndex];
+      const spansCoord = (a, b) => !(coordinate < Math.min(a, b) - 0.0001
+        || coordinate > Math.max(a, b) + 0.0001);
+      const lineObstacles = expanded.filter(rect => coordIndex === 1
+        ? spansCoord(rect.y, rect.y + rect.height)
+        : spansCoord(rect.x, rect.x + rect.width));
+      // A nonpositive overlap threshold still rejects disjoint segments.
+      const lineAvoided = minimumAvoidedOverlapPx > 0
+        ? relevantAvoidedSegments.filter(seg => spansCoord(seg.start[coordIndex], seg.end[coordIndex]))
+        : relevantAvoidedSegments;
+      const lineBorders = relevantBorderSegments.filter(seg => spansCoord(seg.start[coordIndex], seg.end[coordIndex]));
       for (let index = 0; index < line.length - 1; index += 1) {
         const left = line[index];
         const right = line[index + 1];
-        if (segmentBlocked(left, right, expanded)) continue;
+        if (segmentBlocked(left, right, lineObstacles)) continue;
         if (segmentConflictsWithAvoided(
           left,
           right,
-          relevantAvoidedSegments,
+          lineAvoided,
           minimumAvoidedOverlapPx,
           allowAvoidedCrossings,
         )) continue;
-        if (relevantBorderSegments.some((segment) => (
+        if (lineBorders.some((segment) => (
           collinearOverlap(left, right, segment.start, segment.end) > 0.0001
         ))) continue;
         const distance = Math.abs(right[0] - left[0]) + Math.abs(right[1] - left[1]);

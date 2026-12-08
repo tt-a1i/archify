@@ -15,6 +15,22 @@ test('analysis UI locale is explicit, falls back to English and preserves litera
   assert.equal(tr('Unknown {name}', { name: '$&<source>' }), 'Unknown $&<source>');
 });
 
+test('Chinese workbench copy distinguishes unchecked, accepted and clean cycle coverage', () => {
+  const tr = createTranslator(messagesFor('zh-CN'));
+  const states = {
+    'not checked': '未检查',
+    'no open cycle findings': '无待处理的循环依赖发现。',
+    'No recorded cycle; runtime behavior is unverified.': '未记录到循环依赖；运行时行为尚未验证。',
+    'no file cycles; module cycles not checked': '未记录到文件导入环；未检查模块循环依赖。',
+    'no module cycles; file cycles not checked': '未记录到模块循环依赖；未检查文件导入环。',
+    'no open file-cycle findings; module cycles not checked': '无待处理的文件导入环发现；未检查模块循环依赖。',
+    'no open module-cycle findings; file cycles not checked': '无待处理的模块循环依赖发现；未检查文件导入环。',
+  };
+  for (const [value, expected] of Object.entries(states)) assert.equal(tr(value), expected);
+  assert.equal(tr('{count} recorded cycles; file cycles not checked.', { count: 2 }), '记录到 2 组循环依赖；未检查文件导入环。');
+  assert.equal(tr('{count} recorded cycles; no open file-cycle findings.', { count: 2 }), '记录到 2 组循环依赖；无待处理的文件导入环发现。');
+});
+
 test('architecture handoff retains the shared reading order and coverage limits without declaring runtime impact', () => {
   const repository = { language: 'ts', snapshotId: 'a'.repeat(64) };
   const module = (id, loc, fanIn) => ({ id, path: id, files: 2, loc, fanIn, fanOut: 1, entry: [] });

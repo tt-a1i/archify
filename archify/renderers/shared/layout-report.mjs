@@ -93,23 +93,48 @@ export function layoutReportFromSvg(svg, diagramType) {
   }
   const edges = [];
   const seenEdges = new Set();
-  const pending = new Map();
-  for (const match of svg.matchAll(/<(?:g|path)\b[^>]*>/g)) {
-    const values = tagAttributes(match[0]);
-    const from = values['data-edge-from'] ?? values['data-composition-edge-from'];
-    const to = values['data-edge-to'] ?? values['data-composition-edge-to'];
+  const groups = [];
+  for (const [tag, closing, name, attributes] of svg.matchAll(/<(\/?)(g|path)\b([^>]*)>/gi)) {
+    if (name.toLowerCase() === 'g') {
+      if (closing) groups.pop();
+      else if (!/\/\s*>$/.test(tag)) {
+        const values = tagAttributes(attributes);
+        const from = values['data-edge-from'];
+        const to = values['data-edge-to'];
+        groups.push(from !== undefined && to !== undefined ? {
+          from, to, explicitId: values['data-edge-id'], key: values['data-edge-key'], label: values['data-edge-label'],
+        } : null);
+      }
+      continue;
+    }
+    if (closing) continue;
+    const values = tagAttributes(attributes);
+    const route = values['data-composition-points'];
+    if (route === undefined) continue;
+    let from = values['data-edge-from'] ?? values['data-composition-edge-from'];
+    let to = values['data-edge-to'] ?? values['data-composition-edge-to'];
+    let parentEdge;
+    for (let index = groups.length - 1; index >= 0; index--) {
+      const group = groups[index];
+      if (group && (from === undefined || from === group.from) && (to === undefined || to === group.to)) {
+        parentEdge = group;
+        break;
+      }
+    }
+    from ??= parentEdge?.from;
+    to ??= parentEdge?.to;
     if (from === undefined || to === undefined) continue;
-    const id = values['data-edge-id'] ?? values['data-composition-edge-id'] ?? values['data-edge-key'] ?? `${from}~${to}`;
-    const entry = pending.get(id) || { id: decodeEntities(id), from: decodeEntities(from), to: decodeEntities(to) };
-    if (values['data-edge-label'] !== undefined) entry.label = decodeEntities(values['data-edge-label']);
-    if (values['data-composition-points'] !== undefined) {
-      entry.points = values['data-composition-points'].split(';').filter(Boolean).map((point) => point.split(',').map(Number));
-    }
-    pending.set(id, entry);
-    if (entry.points && !seenEdges.has(id)) {
-      seenEdges.add(id);
-      edges.push(entry);
-    }
+    const pathId = values['data-edge-id'] ?? values['data-composition-edge-id'];
+    const edgeKey = pathId ?? values['data-edge-key'] ?? parentEdge?.explicitId ?? parentEdge?.key ?? `${from}~${to}`;
+    if (seenEdges.has(edgeKey)) continue;
+    seenEdges.add(edgeKey);
+    const label = values['data-edge-label'] ?? parentEdge?.label;
+    edges.push({
+      id: decodeEntities(pathId ?? parentEdge?.explicitId ?? edgeKey),
+      from: decodeEntities(from), to: decodeEntities(to),
+      ...(label !== undefined ? { label: decodeEntities(label) } : {}),
+      points: route.split(';').filter(Boolean).map((point) => point.split(',').map(Number)),
+    });
   }
   return {
     ok: true,

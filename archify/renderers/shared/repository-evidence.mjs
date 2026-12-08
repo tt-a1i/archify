@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { NODE_COLLECTIONS } from './node-collections.mjs';
 import { throwDiagnosticError, withDiagnosticRecordingSuppressed } from './diagnostics.mjs';
 import { sameEntry } from './path-semantics.mjs';
 import { parseRepositoryRemote, redactRepositoryRemote, repositorySourceHref, repositoryTreeHref } from './repository-location.mjs';
@@ -170,25 +171,8 @@ export function verifyRepositorySourceAnchors(repoRoot, anchors) {
   }
 }
 
-// Every diagram type carries its nodes under a different property name, and
-// source evidence is authored on those nodes. One table keeps the verification
-// below identical for all five types instead of branching per type: the only
-// per-type fact is which array to read and which JSON pointer to quote back.
-const EVIDENCE_NODE_COLLECTIONS = {
-  architecture: 'components',
-  workflow: 'nodes',
-  sequence: 'participants',
-  dataflow: 'nodes',
-  lifecycle: 'states',
-  erd: 'entities',
-  tree: 'nodes',
-  class: 'types',
-  timeline: 'events',
-  waterfall: 'spans',
-};
-
 function evidenceNodes(diagramType, diagram) {
-  const collection = EVIDENCE_NODE_COLLECTIONS[diagramType];
+  const collection = NODE_COLLECTIONS[diagramType];
   if (!collection) return null;
   return { collection, nodes: Array.isArray(diagram?.[collection]) ? diagram[collection] : [] };
 }

@@ -109,6 +109,39 @@ test('overlay: historical graphs retain directory fallback while new graphs use 
   assert.deepEqual(resolveMapping(source, captured, null).get('lib'), []);
 });
 
+test('overlay: legacy sources preserve anchor precedence with bounded module path reads', () => {
+  const modules = [
+    { id: 'parent', path: 'src', entry: ['src/main.mjs'] },
+    { id: 'first-child', path: 'src/lib', entry: ['src/lib/first.mjs'] },
+    { id: 'second-child', path: 'src/lib', entry: ['src/lib/second.mjs'] },
+    { id: 'nested', path: 'src/packages/child', entry: ['src/packages/child/main.mjs'] },
+    { id: 'sibling', path: 'src/packages-extra', entry: ['src/packages-extra/main.mjs'] },
+    { id: 'loose', path: 'unrelated', entry: ['src/loose/extra.mjs'] },
+    { id: 'parent', path: 'duplicate-parent' },
+  ];
+  let pathReads = 0;
+  const legacy = { modules: modules.map(module => ({
+    ...module,
+    get path() { pathReads++; return module.path; },
+  })) };
+  const paths = (id, ...sources) => ({ id, sources: sources.map(path => ({ path })) });
+  const map = { overridden: ['parent', 'parent'] };
+  const sources = [
+    paths('exact', 'src/lib'),
+    paths('entry', 'src/lib/second.mjs'),
+    paths('deep', ...Array.from({ length: 64 }, (_, index) => `src/lib/file-${index}.mjs`)),
+    paths('folder', 'src/packages'),
+    paths('overridden', 'src/packages-extra/main.mjs'),
+    { id: 'parent' },
+  ];
+  assert.deepEqual(resolveMapping({ components: sources }, legacy, map), new Map([
+    ['exact', ['first-child']], ['entry', ['second-child']], ['deep', ['first-child']],
+    ['folder', ['nested']], ['overridden', ['parent']], ['parent', ['loose', 'parent', 'sibling']],
+  ]));
+  // Allow the three matching scans and a small setup cost. Sorting for each source exceeds this bound.
+  assert.ok(pathReads <= 3 * modules.length * (64 + 2), `Read module paths ${pathReads} times`);
+});
+
 test('overlay: shared module ownership stays ambiguous across component order and edge direction', () => {
   const shared = { id: 'other-lib', label: 'Other lib', sources: [{ path: 'src/lib/helper.mjs' }] };
   for (const edges of [graph.edges, graph.edges.map((e) => ({ ...e, from: e.to, to: e.from }))]) {
@@ -152,7 +185,7 @@ test('overlay: the cycle indicator takes the colour of the highest severity amon
   const base = { id: 'COUP-0001', dimension: 'coupling', confidence: 1, message: 'm', supportedFixes: [] };
   const fileCycle = (kind, severity = kind === 'eager' ? 'warning' : 'info') => ({ ...base, code: 'coupling/import-cycle', severity, subject: { files: ['src/index.mjs', 'src/lib/helper.mjs'] }, evidence: { kind, risk: { loading: severity === 'error' ? 'proven-failure' : kind === 'eager' ? 'order-dependent' : 'none-at-import', coupling: 'present', loadingNote: 'n' }, path: [], imports: [], lazyImports: 0, totalImports: 2, threshold: null } });
   const pkgCycle = { ...base, code: 'coupling/cycle', severity: 'info', subject: { modules: ['src', 'src-lib'] }, evidence: { kind: 'eager', path: [], edges: [], imports: [], totalImports: 2, threshold: null } };
-  const status = (findings) => payloadOf(buildOverlay({ ir, graph, html: FAKE_HTML, map: null, facts, findings }).html).components.find((c) => c.id === 'app').indicators;
+  const status = (findings, run) => payloadOf(buildOverlay({ ir, graph, html: FAKE_HTML, map: null, facts, findings, run }).html).components.find((c) => c.id === 'app').indicators;
   assert.equal(status([fileCycle('eager', 'error')]).status, 'red');
   assert.match(status([fileCycle('eager', 'error')]).items[0].value, /^module-scope import cycle \(2 files\)/);
   assert.equal(status([fileCycle('lazy-closed', 'warning')]).status, 'amber');
@@ -173,6 +206,30 @@ test('overlay: the cycle indicator takes the colour of the highest severity amon
   assert.equal(clean.status, 'green');
   assert.equal(clean.items[0].value, 'none');
   assert.equal(payloadOf(buildOverlay({ ir, graph, html: FAKE_HTML, map: null, facts, findings: [fileCycle('eager')] }).html).components.find((c) => c.id === 'lib').findings.length, 1, 'file-level findings attach through file paths');
+
+  const rules = ['coupling/import-cycle', 'coupling/cycle', 'coupling/hub'];
+  const indicatorsFor = (suppressed, findings = [], metadata = {}) => status(findings, {
+    rules, suppressed, ...metadata,
+  }).items.filter(({ key }) => key === 'cycle' || key === 'hub').map(({ key, status, value }) => [key, status, value]);
+  assert.deepEqual(indicatorsFor(rules), [
+    ['cycle', 'neutral', 'not checked'], ['hub', 'neutral', 'not checked'],
+  ]);
+  assert.deepEqual(indicatorsFor([], [], { rules: [] }), indicatorsFor(rules));
+  assert.deepEqual(indicatorsFor(['coupling/import-cycle'], [pkgCycle]), [
+    ['cycle', 'blue', 'package-level cycle with 1 other; file cycles not checked'], ['hub', 'green', 'none'],
+  ]);
+  assert.deepEqual(indicatorsFor(['coupling/import-cycle'])[0], ['cycle', 'green', 'no module cycles; file cycles not checked']);
+  assert.deepEqual(indicatorsFor(['coupling/cycle'])[0], ['cycle', 'green', 'no file cycles; module cycles not checked']);
+
+  const acceptedCycle = fileCycle('lazy-closed', 'warning');
+  const review = { findings: { [acceptedCycle.id]: { status: 'accepted' } } };
+  assert.deepEqual(indicatorsFor([], [acceptedCycle], { review })[0], ['cycle', 'green', 'no open cycle findings']);
+  assert.deepEqual(indicatorsFor(['coupling/cycle'], [acceptedCycle], { review })[0],
+    ['cycle', 'green', 'no open file-cycle findings; module cycles not checked']);
+  assert.deepEqual(indicatorsFor(['coupling/import-cycle'], [pkgCycle], { review })[0],
+    ['cycle', 'green', 'no open module-cycle findings; file cycles not checked']);
+  assert.deepEqual(indicatorsFor([], [acceptedCycle, { ...pkgCycle, id: 'COUP-0002' }], { review })[0],
+    ['cycle', 'blue', 'package-level cycle with 1 other; no open file-cycle findings']);
 });
 
 test('overlay: every finding is listed once at the top level with its modules and components, including unmapped ones', () => {

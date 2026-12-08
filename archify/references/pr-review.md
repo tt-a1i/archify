@@ -104,7 +104,10 @@ node bin/archify.mjs pr attach <pr-number-or-url> --manifest <out>/pr-pack.recei
 node bin/archify.mjs pr attach <pr-number-or-url> --manifest <out>/pr-pack.receipt.json --target "$target" --json
 ```
 
-On GitLab, use a static pack of standalone views. Sign in to the MR host with a
+On GitLab, build the pack with `--platform gitlab`. A `story` walkthrough is
+published as one animated SVG in the manifest theme (`both` builds the light
+theme); GitLab renders it through
+`<img>`, which plays its CSS animation and runs no script. Sign in to the MR host with a
 version of `glab` that supports `glab api --form`. Use the full HTTPS MR URL.
 The GitLab target defaults to `comment`. If the URL uses a nondefault HTTPS
 port, configure `glab` with `api_host` set to `hostname:port` and `api_protocol`

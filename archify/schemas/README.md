@@ -13,24 +13,28 @@ against one of the schemas in this folder before any layout work happens.
 | `lifecycle.schema.json` | `diagram_type: "lifecycle"` | `mainPath`, `states`, `transitions` |
 | `architecture.schema.json` | `diagram_type: "architecture"` | `components`, `boundaries`, `connections` |
 | `erd.schema.json` | `diagram_type: "erd"` | `entities`, `relationships` |
-| `tree.schema.json` | `diagram_type: "tree"` | `nodes` (each with one `parent`) |
+| `tree.schema.json` | `diagram_type: "tree"` | `nodes` (one root, each other node with one `parent`) |
 | `class.schema.json` | `diagram_type: "class"` | `types`, `relationships` |
 | `timeline.schema.json` | `diagram_type: "timeline"` | `events` (`lanes` optional) |
 | `waterfall.schema.json` | `diagram_type: "waterfall"` | `spans` (each with optional `parent`) |
 | `common.schema.json` | shared `$defs` only (no top-level document) | — |
 
-Every diagram schema requires `schema_version`, `diagram_type`, `meta` (with
-`title` and a durable portable `output`), and its structural arrays — except `segments`, `activations`, ERD and class
-`relationships`, and `cards`, which are optional — and sets `additionalProperties: false` at every
-level, so unknown fields are rejected rather than silently ignored.
+Every diagram schema requires `schema_version`, `diagram_type`, and
+`meta.title`. Timeline and Waterfall also require `meta.evidence`. Each mode's
+schema defines which structural arrays are required. Native delivery requires
+a durable portable `meta.output`. Architecture, Workflow, Sequence, Data Flow,
+and Lifecycle also require it during schema validation. Unknown fields on
+these objects fail validation.
 
-Every `meta` object also accepts `animation: "trace"` for opt-in SVG/CSS motion
-in generated HTML. Omit it, or set `"none"`, for the default static output.
+Omit `meta.animation` in new diagrams. Generated HTML includes the Viewer's
+Live/Still control. The Viewer starts in Still when the reader has no saved
+preference, and respects reduced motion. The legacy values `"trace"` and
+`"none"` remain valid inputs and have no effect on playback.
 It also accepts `locale`, any well-formed language tag (schema pattern
 `^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$`). The field selects the fixed Viewer UI,
 renderer-owned default legend and accessibility copy, document-title suffix,
 and `<html lang>` value; it does not translate authored strings. The bundled
-catalogs enrolled in `locales/manifest.json` (`en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`, `ru`) are
+catalogs enrolled in `locales/manifest.json` (`en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`, `ru`, `th`) are
 selected by tag, case-insensitively; region and script variants are distinct
 tags. Any other tag needs a matching `translations` object (see below) or the
 renderer falls back to English and discloses it.
@@ -113,15 +117,15 @@ by exact compiled node facts receive the interactive Semantic Legend bridge;
 this includes Dataflow `database` when a real `nodes[].type: "database"` fact
 exists.
 
-Every relationship collection (`connections`, `edges`, `messages`, `flows`, and
-`transitions`) accepts an optional author-controlled `id` using the shared ID
+Every authored relationship collection (`connections`, `edges`, `messages`,
+`flows`, `transitions`, and ERD and Class `relationships`) accepts an optional author-controlled `id` using the shared ID
 pattern. The renderer keeps its source-order runtime key separately, while the
 authored ID enables a stable `#relation=<id>` viewer link that survives array
 reordering. ID-less documents remain valid and their relationship pins stay
 local to the current page.
 
-Every semantic node collection (`components`, `nodes`, `participants`, and
-`states`) also accepts one optional `brand`: either a canonical string returned
+Architecture components, Workflow and Data Flow nodes, Sequence participants,
+and Lifecycle states also accept one optional `brand`: either a canonical string returned
 by `archify brands --json`, or a digest-pinned `{ "url", "sha256" }` object
 returned by `archify brands capture <url> --json`. Known IDs and known-brand
 domains use the bundled vector catalogue. Unknown URLs must be captured in that
@@ -137,8 +141,8 @@ compatibility contract; version 2 opts into the readable workflow compiler and
 can be produced explicitly with `archify migrate workflow ... --to-schema 2`.
 Lifecycle accepts only version 3, an automatic main-path layout (see the
 [lifecycle renderer](../renderers/lifecycle/README.md)).
-The other three diagram schemas keep `schema_version` pinned to `1`; they have
-no schema-version migration command. For any of the five diagram types, repair
+The other eight diagram schemas keep `schema_version` pinned to `1`; they have
+no schema-version migration command. For any of the ten diagram types, repair
 a legacy missing or nonportable `meta.output` in the source and run `validate`.
 For a workflow v1-to-v2 migration specifically, `migrate workflow` also accepts
 `--output reports/diagram.html` to put that portable value in the separate v2
@@ -168,7 +172,7 @@ version; additive, backwards-compatible fields do not.
 
 ## Shared definitions (common.schema.json)
 
-The five diagram schemas reference `common.schema.json#/$defs/...`:
+The ten diagram schemas reference `common.schema.json#/$defs/...`:
 
 - `id` — element identifiers, pattern `^[a-zA-Z][a-zA-Z0-9_-]*$`
 - `point` — an `[x, y]` pair of numbers (used by `via` and `labelAt`)
@@ -206,8 +210,8 @@ that need the same cross-platform acceptance boundary should use that wrapper.
 
 ## Runtime validation
 
-At development time, `scripts/generate-validators.mjs` compiles all five
-schemas with ajv's draft 2020-12 standalone generator using `strict: true` and
+At development time, `scripts/generate-validators.mjs` compiles all ten
+diagram schemas with ajv's draft 2020-12 standalone generator using `strict: true` and
 `allErrors: true`. The generated `renderers/shared/generated-validators.mjs`
 is committed and shipped with the skill, so runtime validation has no npm or
 network dependency. `renderers/shared/validator.mjs` applies the matching
@@ -217,14 +221,15 @@ express cleanly here: duplicate view IDs, duplicate focus IDs, focus IDs that do
 not exist in the diagram's semantic collection, and duplicate authored
 relationship IDs within the mode's relationship collection.
 
-All five modes support opt-in, revision-pinned repository evidence.
+All ten modes support opt-in, revision-pinned repository evidence.
 `meta.repository` names the repository URL and full commit SHA, with optional
 `provider` (`github`, `gitee`, or `gitlab`) and `link_mode` (`web` or `local-only`; see the
 authoring contract); a node may carry one to three `sources` with repo-relative POSIX paths, optional line
 ranges, and optional labels. Sources are authored on the mode's own node
 collection — Architecture `components`, Workflow and Data Flow `nodes`,
-Sequence `participants`, Lifecycle `states` — and the verified payload is keyed
-by node id. Shape is schema-checked, then the renderer requires
+Sequence `participants`, Lifecycle `states`, ERD `entities`, Class `types`,
+Tree `nodes`, Timeline `events`, and Waterfall `spans` — and the verified
+payload is keyed by node id. Shape is schema-checked, then the renderer requires
 `--repo-root`: the local Git origin must match, and Git must prove the commit,
 blobs, and requested lines. Verified evidence is embedded outside the canonical
 SVG for the Semantic Passport and Node Finder; ordinary documents and visual
@@ -233,7 +238,7 @@ exports carry no repository evidence.
 ## Visual quality and engineering truth
 
 `meta.quality_profile` and `meta.engineering_profile` answer different
-questions. `quality_profile` is available in all five modes and controls how
+questions. `quality_profile` is available in all ten modes and controls how
 strictly Archify judges composition. `engineering_profile` is an optional
 Architecture-only semantic contract; omitting it preserves the ordinary v1
 behavior.

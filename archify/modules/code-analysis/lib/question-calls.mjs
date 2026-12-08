@@ -141,13 +141,15 @@ const bindingCoverage = cppModel ? 'libclang-direct-source-definitions-visible-i
 // Shared by outgoing orientation and reverse lookup; it verifies source
 // evidence, not runtime execution or a fresh whole-project resolution.
 export function questionCallNavigator({ facts, inspect, entry, capturedRangeModel }) {
-  const capturedFiles = new Set(facts.files.map((file) => file.path));
-  const capturedTexts = capturedRangeModel ? new Map(facts.files.map(file => [file.path, file.sourceText])) : null;
+  const captured = capturedRangeModel
+    ? new Map(facts.files.map(file => [file.path, file.sourceText]))
+    : new Set(facts.files.map(file => file.path));
   return record => {
     const target = record.fact.target;
     if (!target) return { ...record, targetNavigation: { status: 'unresolved', location: null, reason: record.fact.reason } };
-    const file = target.file || entry.file;
-    if (!capturedFiles.has(file)) return { ...record, targetNavigation: { status: 'unverifiable', location: null, reason: 'target-not-captured' } };
+    const originFile = entry?.file ?? record.fact.file;
+    const file = target.file || originFile;
+    if (!captured.has(file)) return { ...record, targetNavigation: { status: 'unverifiable', location: null, reason: 'target-not-captured' } };
     if (capturedRangeModel) {
       const traitDeclaration = facts.repository.language === 'rust' && facts.callModel === 'rust-source-direct-v15' && record.fact.resolution === 'rust-trait-method-candidate';
       const measured = traitDeclaration
@@ -158,9 +160,9 @@ export function questionCallNavigator({ facts, inspect, entry, capturedRangeMode
           && declaration.sourceRange?.line === target.line && declaration.sourceRange?.column === target.column) : [];
       const candidates = [...measured, ...abstractDeclarations];
       const valid = traitDeclaration
-        ? measured.length > 0 && measured.every(method => validSourceRange(capturedTexts.get(file), { ...method, endLine: method.sourceRange?.endLine }, 'rust')
-          && method.sourceRange.column === target.column && rangeText(capturedTexts.get(file), method.sourceRange, 'rust') === target.name)
-        : candidates.length === 1 && validSourceRange(capturedTexts.get(file), candidates[0], facts.repository.language);
+        ? measured.length > 0 && measured.every(method => validSourceRange(captured.get(file), { ...method, endLine: method.sourceRange?.endLine }, 'rust')
+          && method.sourceRange.column === target.column && rangeText(captured.get(file), method.sourceRange, 'rust') === target.name)
+        : candidates.length === 1 && validSourceRange(captured.get(file), candidates[0], facts.repository.language);
       if (!valid) return { ...record, targetNavigation: { status: 'unverifiable', location: null, reason: 'target-range-unavailable' } };
     }
     const support = {};
@@ -177,7 +179,7 @@ export function questionCallNavigator({ facts, inspect, entry, capturedRangeMode
       const stale = checked.find(item => item.evidence.factsStatus !== 'valid' || item.evidence.parseErrors.length);
       if (stale) return { ...record, targetNavigation: { status: 'unverifiable', location: null, reason: prefix + '-' + (stale.evidence.factsStatus === 'valid' ? 'parse-error' : stale.evidence.factsStatus), ...support } };
     }
-    const evidence = file === entry.file ? entry : inspect(file);
+    const evidence = file === entry?.file ? entry : inspect(file);
     const status = evidence.factsStatus === 'valid' && evidence.parseErrors.length ? 'parse-error' : evidence.factsStatus;
     return { ...record, targetNavigation: {
       status, location: status === 'valid' ? { ...target, file } : null,

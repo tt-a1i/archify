@@ -64,6 +64,33 @@ test('explainer sources bind real pinned Git lines and freeze bytes without muta
   assert.equal(Buffer.from(result.dependencies[0].contentBase64, 'base64').toString(), frozen.toString());
 });
 
+test('code and citations share one pinned file read but keep their own line ranges', async t => {
+  const data = fixture(t);
+  const doc = document(data.repository, { lines: [1, 1] });
+  doc.sources.push(
+    { id: 'body', path: 'src/router.js', lines: [2, 2] },
+    { id: 'outside', path: 'src/router.js', lines: [20, 21] },
+  );
+  const trace = path.join(data.root, 'git-trace.jsonl');
+  const previousTrace = process.env.GIT_TRACE2_EVENT;
+  process.env.GIT_TRACE2_EVENT = trace;
+  let result;
+  try {
+    result = await resolveExplainerSources(doc, { repoRoot: data.root });
+  } finally {
+    if (previousTrace === undefined) delete process.env.GIT_TRACE2_EVENT;
+    else process.env.GIT_TRACE2_EVENT = previousTrace;
+  }
+
+  assert.equal(result.sources.router.text, 'export function route(input) {');
+  assert.equal(result.sources.body.text, '  return input.kind;');
+  assert.ok(!Object.hasOwn(result.sources.outside, 'text'));
+  assert.deepEqual(result.dependencies.map(dep => dep.id), ['router', 'body']);
+  const events = fs.readFileSync(trace, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+  const reads = events.filter(event => event.event === 'start' && event.argv.includes('show'));
+  assert.ok(reads.length <= 1, `expected at most one git show for the same file, got ${reads.length}`);
+});
+
 test('explainer derives a credential-free origin and HEAD; private credentials never reach source links', async t => {
   const data = fixture(t);
   data.git('remote', 'set-url', 'origin', 'https://user:privatecredential@github.com/example/explainer.git');

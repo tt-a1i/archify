@@ -34,7 +34,29 @@ test('incoming uses exact bound declaration identity, including initializer and 
   assert.equal(buildQuestion({ ...args, symbol: undefined }).callers.total, 3, 'file mode counts all bound targets in that file');
   const wrongColumn = structuredClone(args.facts);
   wrongColumn.calls[record.factIndex].target.column++;
-  assert.equal(buildQuestion({ ...args, facts: wrongColumn }).callers.total, 0, 'declaration column participates in identity');
+  const none = buildQuestion({ ...args, facts: wrongColumn }).callers;
+  assert.equal(none.coverage, 'available', 'declaration column participates in identity');
+  assert.deepEqual([none.total, none.included, none.omitted, none.records], [0, 0, 0, []]);
+});
+
+test('incoming resolves same-file targets with either implicit or explicit file identity', t => {
+  const args = fixture(t, {
+    'target.mjs': 'export function work() {}\nwork();\nwork();\n',
+  });
+  const [first, second] = args.facts.calls;
+  delete first.target.file;
+  second.target.file = second.file;
+  const { callers } = buildQuestion(args);
+  assert.equal(callers.total, 2);
+  assert.deepEqual(callers.records.map(record => record.navigation.location), [
+    { file: 'target.mjs', line: 2, column: 1, endLine: 2, endColumn: 7 },
+    { file: 'target.mjs', line: 3, column: 1, endLine: 3, endColumn: 7 },
+  ]);
+  for (const record of callers.records) {
+    assert.equal(record.targetNavigation.status, 'valid');
+    assert.deepEqual(record.targetNavigation.location, { name: 'work', line: 1, column: 1, file: 'target.mjs' });
+    assert.deepEqual(record.targetNavigation.evidence, record.origin);
+  }
 });
 
 test('reverse limits apply after target selection, with deterministic omitted counts', t => {
@@ -48,6 +70,9 @@ test('reverse limits apply after target selection, with deterministic omitted co
     assert.equal(list.records.length, 40);
   }
   assert.equal(brief.callers.records[0].navigation.location.line, 47, 'outgoing per-file limits must not hide later incoming matches');
+  assert.deepEqual(brief.callers.records.map(record => record.navigation.location.file), Object.keys(files).slice(1, 41));
+  assert.ok(brief.callers.records.every(record =>
+    record.targetNavigation.status === 'valid' && record.targetNavigation.location.file === 'target.mjs'));
   const reordered = { ...args, facts: { ...args.facts, calls: [...args.facts.calls].reverse(), imports: [...args.facts.imports].reverse() } };
   assert.deepEqual(buildQuestion(reordered).callers.records.map(r => r.navigation), brief.callers.records.map(r => r.navigation));
 });
@@ -67,7 +92,9 @@ test('incoming freshness checks origins and forwarding paths without claiming cu
   assert.equal(brief.importers.records[0].origin.factsStatus, 'changed');
   fs.appendFileSync(path.join(args.root, 'caller.mjs'), '// caller changed\n');
   brief = buildQuestion(args);
-  assert.equal(brief.callers.records[0].navigation.status, 'changed');
+  assert.equal(brief.callers.total, 1);
+  assert.equal(brief.callers.records[0].origin.factsStatus, 'changed');
+  assert.deepEqual(brief.callers.records[0].navigation, { status: 'changed', location: null });
   fs.rmSync(path.join(args.root, 'caller.mjs'));
   assert.equal(buildQuestion(args).callers.records[0].origin.factsStatus, 'missing');
   fs.appendFileSync(path.join(args.root, 'target.mjs'), '// target changed\n');

@@ -77,6 +77,7 @@ export function alignDiagram({ ir, graph, map = null, facts = null, findings = [
     const outgoing = aggregate(graph.edges.filter((e) => unique.has(e.from) && !unique.has(e.to)), 'to', uniqueOwner, owners);
     const incoming = aggregate(graph.edges.filter((e) => unique.has(e.to) && !unique.has(e.from)), 'from', uniqueOwner, owners);
     const internal = graph.edges.filter((e) => unique.has(e.from) && unique.has(e.to)).reduce((n, e) => n + e.weight, 0);
+    const componentFindings = findings.filter((f) => touches(f, set, c.id, filePaths));
     return {
       id: c.id,
       label: c.label,
@@ -88,8 +89,8 @@ export function alignDiagram({ ir, graph, map = null, facts = null, findings = [
       outgoing,
       incoming,
       fileList: ids.flatMap((id) => (fileIndex.get(id) || []).map((f) => ({ ...f, module: id }))).map((f) => ({ ...f, findings: findingsByFile.get(f.path) || [] })),
-      findings: findings.filter((f) => touches(f, set, c.id, filePaths)),
-      indicators: indicators(set, mods, openFindings, uniqueOwner, filePaths),
+      findings: componentFindings,
+      indicators: indicators(set, mods, openFindings, uniqueOwner, filePaths, run, componentFindings, accepted),
     };
   });
 
@@ -120,7 +121,7 @@ export function alignDiagram({ ir, graph, map = null, facts = null, findings = [
   return { components, edges, undeclaredEdges, unmapped, listed, mapped, ambiguousModules };
 }
 
-export function buildOverlay({ ir, graph, html, map, facts = null, findings = [], findingsDocument = null, sourceRoot = null, run = {} }) {
+export function buildOverlay({ ir, graph, html, map, facts = null, findings = [], findingsDocument = null, sourceRoot = null, run = {}, writeSnippet = null }) {
   const pr = run.pullRequest;
   const tr = createTranslator(messagesFor(run.locale));
   if (!ir) html = standaloneShell({ locale: run.locale, title: pr ? pr.repository + ' · ' + (pr.local ? tr('Pinned local review') : pr.simulation ? tr('PR analysis · local simulation') : '#' + pr.number) : path.basename(sourceRoot || graph.repository.root || 'Repository') });
@@ -149,7 +150,7 @@ export function buildOverlay({ ir, graph, html, map, facts = null, findings = []
     verification: run.verification || null,
     tasks: facts && findingsDocument ? buildTaskPayloads({ findings: findingsDocument, facts, review: run.review }) : {},
     overview: buildOverview({ findings: listed, graph, facts, unmapped: ir ? unmapped : [], ambiguousModules, run, diagram: Boolean(ir) }),
-    snippets: sourceRoot ? collectSnippets(findings, sourceRoot, components.concat(unmapped.filter((m) => listed.some((f) => (f.moduleIds || []).includes(m.id))), { fileList: [...(run.pullRequest?.changedFiles || []).map(file => ({ path: file.path })), ...(run.pullRequest?.impact?.records || []).flatMap(record => record.locations.map(item => ({ path: item.file }))), ...(pr?.componentDrift?.edges || []).flatMap(edge => [...edge.base, ...edge.head])] }), facts, findingsDocument?.externalEvidence, run.pullRequest) : {},
+    snippets: sourceRoot ? collectSnippets(findings, sourceRoot, components.concat(unmapped.filter((m) => listed.some((f) => (f.moduleIds || []).includes(m.id))), { fileList: [...(run.pullRequest?.changedFiles || []).map(file => ({ path: file.path })), ...(run.pullRequest?.impact?.records || []).flatMap(record => record.locations.map(item => ({ path: item.file }))), ...(pr?.componentDrift?.edges || []).flatMap(edge => [...edge.base, ...edge.head])] }), facts, findingsDocument?.externalEvidence, run.pullRequest, writeSnippet) : {},
   };
 
   payload.architectureBrief = architectureHandoff({ overview: payload.overview, repository: graph.repository, locale: run.locale || ir?.meta?.locale, diagram: Boolean(ir) });
@@ -221,23 +222,40 @@ function touches(f, set, componentId, filePaths) {
 
 // Key indicators shown on the diagram and at the top of the panel. Each one
 // states what was checked and the value found; status is red / amber / blue / green.
-function indicators(set, mods, findings, owner, filePaths) {
+function indicators(set, mods, findings, owner, filePaths, run, componentFindings, accepted) {
   if (!mods.length) return { status: 'grey', items: [] };
   // The colour follows the highest reported severity among the cycles here
   // (module-scope and Java cycles are errors, deferred ones warnings, Rust
   // ones info); the text follows the kind of cycle. Neither a deferred cycle
   // nor a missing finding establishes import safety.
-  const fileCycles = findings.filter((f) => f.code === 'coupling/import-cycle' && f.subject.files.some((p) => filePaths.has(p)));
+  const measured = code => !run?.suppressed?.includes(code) && (!run?.rules || run.rules.includes(code));
+  const fileChecked = measured('coupling/import-cycle');
+  const moduleChecked = measured('coupling/cycle');
+  const hubChecked = measured('coupling/hub');
+  const isFileCycle = f => f.code === 'coupling/import-cycle' && f.subject.files.some(p => filePaths.has(p));
+  const isModuleCycle = f => f.code === 'coupling/cycle' && f.subject.modules.some(m => set.has(m));
+  const fileCycles = findings.filter(isFileCycle);
   const eagerFileCycles = fileCycles.filter((f) => f.evidence.kind === 'eager');
   const structuralFileCycles = fileCycles.filter((f) => f.evidence.kind === 'structural');
   const lazyFileCycles = fileCycles.filter((f) => !['eager', 'structural'].includes(f.evidence.kind));
-  const cycles = findings.filter((f) => f.code === 'coupling/cycle' && f.subject.modules.some((m) => set.has(m)));
+  const cycles = findings.filter(isModuleCycle);
+  const hasAcceptedFileCycle = componentFindings.some(f => accepted.has(f.id) && isFileCycle(f));
+  const hasAcceptedModuleCycle = componentFindings.some(f => accepted.has(f.id) && isModuleCycle(f));
+  const fileConclusion = !fileChecked ? 'file cycles not checked'
+    : hasAcceptedFileCycle ? 'no open file-cycle findings' : 'no file cycles';
+  const moduleConclusion = !moduleChecked ? 'module cycles not checked'
+    : hasAcceptedModuleCycle ? 'no open module-cycle findings' : 'no module cycles';
   const partners = new Set();
   for (const f of cycles) for (const m of f.subject.modules) if (!set.has(m)) partners.add(owner.get(m) ? `component:${owner.get(m)}` : `module:${m}`);
   const internalOnly = cycles.length > 0 && partners.size === 0;
   const worst = ['error', 'warning', 'info'].find((level) => [...fileCycles, ...cycles].some((f) => f.severity === level));
-  const cycleStatus = worst ? { error: 'red', warning: 'amber', info: 'blue' }[worst] : 'green';
+  const cycleStatus = worst ? { error: 'red', warning: 'amber', info: 'blue' }[worst]
+    : fileChecked || moduleChecked ? 'green' : 'neutral';
   const rustCycle = structuralFileCycles.some((f) => /^Rust /.test(f.evidence.risk?.loadingNote || ''));
+  let noOpenCycles = 'not checked';
+  if (fileChecked && moduleChecked) noOpenCycles = hasAcceptedFileCycle || hasAcceptedModuleCycle ? 'no open cycle findings' : 'none';
+  else if (fileChecked) noOpenCycles = `${fileConclusion}; ${moduleConclusion}`;
+  else if (moduleChecked) noOpenCycles = `${moduleConclusion}; ${fileConclusion}`;
   const cycleValue = eagerFileCycles.length
       ? `module-scope import cycle (${eagerFileCycles.map((f) => f.subject.files.length).join(', ')} files); load-time behavior unverified`
       : structuralFileCycles.length
@@ -245,8 +263,8 @@ function indicators(set, mods, findings, owner, filePaths) {
       : lazyFileCycles.length
         ? `cycle with deferred or conditional imports (${lazyFileCycles.map((f) => f.subject.files.length).join(', ')} files); initialization behavior not proven`
         : cycles.length
-          ? (internalOnly ? 'package-level cycle inside this component; no file cycles' : `package-level cycle with ${partners.size} other${partners.size === 1 ? '' : 's'}; no file cycles`)
-          : 'none';
+          ? `${internalOnly ? 'package-level cycle inside this component' : `package-level cycle with ${partners.size} other${partners.size === 1 ? '' : 's'}`}; ${fileConclusion}`
+          : noOpenCycles;
   const hubs = findings.filter((f) => f.code === 'coupling/hub' && set.has(f.subject.module));
   // Only present when the rule reported a module or file here.
   const concentrated = findings.filter((f) => f.code === 'coupling/concentration' && (set.has(f.subject.module) || filePaths.has(f.subject.file)));
@@ -281,8 +299,8 @@ function indicators(set, mods, findings, owner, filePaths) {
     },
     {
       key: 'hub', label: 'Hub module',
-      status: hubs.length ? 'amber' : 'green',
-      value: hubs.length ? hubs.map((h) => `${h.subject.module} (in ${h.evidence.fanIn} · out ${h.evidence.fanOut})`).join(', ') : 'none',
+      status: hubs.length ? 'amber' : hubChecked ? 'green' : 'neutral',
+      value: hubs.length ? hubs.map((h) => `${h.subject.module} (in ${h.evidence.fanIn} · out ${h.evidence.fanOut})`).join(', ') : hubChecked ? 'none' : 'not checked',
       detail: [],
       findings: hubs.map((f) => f.id).filter(Boolean),
     },
@@ -373,7 +391,25 @@ function aggregate(edges, side, owner, owners) {
 // partial-init proof), captured by the extractor, so the
 // page can show the cited line with the whole file around it to scroll
 // through. Include listed component files as well as cited evidence files.
-function collectSnippets(findings, sourceRoot, components, facts, externalEvidence = [], pullRequest = null) {
+const INLINE_SOURCE_LIMIT = 8 * 1024 * 1024;
+// JSON.stringify uses two-character escapes for the first group and six for
+// other controls and lone surrogates. scriptSafeJson also escapes <, LS and PS.
+const INLINE_LINE_ESCAPES = /(["\\\b\t\n\f\r])|[\x00-\x1f<\u2028\u2029\uD800-\uDFFF]/gu;
+
+function remainingSnippetBudget(file, snippet, budget) {
+  // Count source lines without creating an escaped copy of the source text.
+  for (const [index, line] of snippet.lines.entries()) {
+    budget -= line.length + 2 + (index === 0 ? 0 : 1); // quotes and array separators
+    if (budget < 0) return budget;
+    for (const [, shortEscape] of line.matchAll(INLINE_LINE_ESCAPES)) {
+      budget -= shortEscape ? 1 : 5;
+      if (budget < 0) return budget;
+    }
+  }
+  return budget - scriptSafeJson(file).length - 1 - scriptSafeJson({ ...snippet, lines: [] }).length;
+}
+
+function collectSnippets(findings, sourceRoot, components, facts, externalEvidence = [], pullRequest = null, writeSnippet = null) {
   const captured = new Map([...(pullRequest?.headSources || []), ...externalEvidence, ...(facts?.files || [])].filter(f => typeof f.sourceText === 'string').map(f => [f.path, f.sourceText]));
   const wanted = new Set(components.flatMap((c) => (c.fileList || []).map((f) => f.path)));
   for (const f of findings) {
@@ -385,7 +421,15 @@ function collectSnippets(findings, sourceRoot, components, facts, externalEviden
     if (f.subject && f.subject.file) wanted.add(f.subject.file);
     for (const location of f.external?.locations || []) if (location.file) wanted.add(location.file);
   }
+  const selected = new Map([...wanted].filter(file => captured.has(file)).map(file => [file, captured.get(file)]));
+  const previousPaths = new Map((pullRequest?.changedFiles || [])
+    .filter(file => file.status === 'renamed' && file.previousPath)
+    .map(file => [file.path, file.previousPath]));
+  const changes = sourceChanges(pullRequest?.sourceGitRoot || sourceRoot, facts?.repository, selected, previousPaths);
   const out = Object.create(null);
+  const deferSnippet = snippet => ({ total: snippet.total, sourceId: writeSnippet(snippet) });
+  let budget = INLINE_SOURCE_LIMIT - 2; // outer object braces
+  let hasInlineSnippet = false;
   for (const file of [...wanted].sort()) {
     let text = captured.get(file);
     // New working-tree facts must never fall back to mutable source files.
@@ -401,14 +445,18 @@ function collectSnippets(findings, sourceRoot, components, facts, externalEviden
     }
     const lines = text.split(/\r?\n/);
     if (lines.length && lines[lines.length - 1] === '') lines.pop();
-    out[file] = { total: lines.length, lines };
+    const snippet = { total: lines.length, lines, ...(changes.has(file) ? { changes: changes.get(file) } : {}) };
+    if (writeSnippet && budget >= 0) {
+      if (hasInlineSnippet) budget--; // object member separator
+      budget = remainingSnippetBudget(file, snippet, budget);
+      // Once the view outgrows the inline budget, publish every snippet as a sidecar.
+      if (budget < 0) {
+        for (const [name, inline] of Object.entries(out)) out[name] = deferSnippet(inline);
+      }
+      hasInlineSnippet = true;
+    }
+    out[file] = budget < 0 ? deferSnippet(snippet) : snippet;
   }
-  const previousPaths = new Map((pullRequest?.changedFiles || [])
-    .filter(file => file.status === 'renamed' && file.previousPath)
-    .map(file => [file.path, file.previousPath]));
-  const changes = sourceChanges(pullRequest?.sourceGitRoot || sourceRoot, facts?.repository,
-    new Map([...wanted].filter(file => captured.has(file)).map(file => [file, captured.get(file)])), previousPaths);
-  for (const [file, change] of changes) if (out[file]) out[file].changes = change;
   return out;
 }
 

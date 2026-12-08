@@ -90,7 +90,7 @@ See [Java bounds](docs/JAVA.md#method-invocation-source-navigation).
 
 ## JS/TS call facts
 
-Current `js-ts-lexical-v5` adds stable explicit ESM forwarding over captured module-acyclic value paths, with each forwarding statement retained in `calls[].via`; implementation bodies are distinguished from overload signatures. See [the technical guide](docs/TECH-GUIDE.md#explicit-esm-call-forwarding) for scope and unknowns. The v1/v2 contracts below describe historical captures and remain readable without rebinding them.
+Current `js-ts-lexical-v5` adds stable explicit ESM forwarding over captured module-acyclic value paths, with each forwarding statement retained in `calls[].via`; implementation bodies are distinguished from overload signatures. See [the technical guide](docs/TECH-GUIDE.md#bounded-esm-and-commonjs-call-targets) for scope and unknowns. The v1/v2 contracts below describe historical captures and remain readable without rebinding them.
 
 The JS/TS adapter records `CallExpression` sites from parse-valid, non-declaration files. `callModel: "js-ts-lexical-v2"` explicitly identifies this coverage; an empty array without a recognized model does not establish that calls were collected. Adapter revisions identify extraction changes and are not capability flags. Python and Java do not emit this call model.
 

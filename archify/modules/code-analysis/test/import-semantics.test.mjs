@@ -17,14 +17,14 @@ import { runPythonFixture as python } from './helpers.mjs';
 
 const config = JSON.parse(fs.readFileSync(new URL('../config/defaults.json', import.meta.url)));
 
-function analyze(t, files, language = 'py', options = {}) {
+function analyze(t, files, language = 'py', options = {}, pythonConfig) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bauify-semantics-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   for (const [name, content] of Object.entries(files)) {
     const file = path.join(root, name);
     fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content);
   }
-  const { facts } = extractFacts(root, { language, config });
+  const { facts } = extractFacts(root, { language, config: pythonConfig ? { ...config, python: pythonConfig } : config });
   const graph = buildModuleGraph(facts, options);
   const findings = evaluate(graph, {}, facts);
   for (const [name, doc] of [['raw-facts', facts], ['module-graph', graph], ['findings', findings]]) assert.deepEqual(schemaErrors(name, doc), []);
@@ -215,6 +215,44 @@ test('Python match evaluates its subject before conditionally loading case guard
     ['subject.py', false], ['guard.py', true], ['b.py', true],
   ]);
   assert.deepEqual(cycles.map(cycle => [cycle.severity, cycle.evidence.kind]), [['warning', 'deferred']]);
+});
+
+test('Python 3.15 lazy imports are deferred edges, so cycles through them are not eager', (t) => {
+  const { facts, cycles } = analyze(t, {
+    'a.py': 'lazy import b\n', 'b.py': 'lazy from c import value\n', 'c.py': 'import a\nvalue = 1\n',
+  }, 'py', {}, { targetVersion: '3.15' });
+  assert.equal(facts.parse_errors, undefined);
+  assert.deepEqual(facts.imports.map(edge => [edge.from, edge.to, edge.lazy]), [
+    ['a.py', 'b.py', true], ['b.py', 'c.py', true], ['c.py', 'a.py', undefined],
+  ]);
+  assert.deepEqual(cycles.map(cycle => [cycle.severity, cycle.evidence.kind, cycle.evidence.lazyImports]), [['warning', 'deferred', 2]]);
+});
+
+test('Python 3.15 lazy imports read during module execution keep their cycle eager', (t) => {
+  const { facts, cycles } = analyze(t, {
+    'a.py': 'lazy import b\nvalue = b.value\n', 'b.py': 'import a\nvalue = 1\n',
+  }, 'py', {}, { targetVersion: '3.15' });
+  assert.deepEqual(facts.imports.map(edge => [edge.from, edge.to, edge.lazy]), [['a.py', 'b.py', undefined], ['b.py', 'a.py', undefined]]);
+  assert.deepEqual(cycles.map(cycle => [cycle.severity, cycle.evidence.kind]), [['error', 'eager']]);
+});
+
+test('Python 3.15 lazy names stay deferred unless module execution reads them', (t) => {
+  const { facts } = analyze(t, {
+    'a.py': [
+      'from typing import TYPE_CHECKING', 'lazy import b', 'lazy from c import Item as Thing', 'lazy import d', 'lazy import e',
+      'def use():\n    return b.run()', 'value: Thing = 1', 'if TYPE_CHECKING:\n    alias = d', 'import other\nother.e = 2',
+      'lazy import f', 'f.x', 'lazy import g', '[g for _ in range(1)]', 'class Box:\n    h = 1', 'lazy import h',
+      'lazy import i', 'class Holder:\n    held = i', 'if True:\n    lazy import j\n    j.x',
+      'lazy import k', 'lazy import l', '@k.wrap\ndef wrapped(x=l.v):\n    pass', '',
+    ].join('\n'),
+    'b.py': '', 'c.py': 'Item = 1\n', 'd.py': '', 'e.py': '', 'f.py': '', 'g.py': '', 'h.py': '', 'i.py': '', 'j.py': '', 'k.py': '', 'l.py': '', 'other.py': '',
+  }, 'py', {}, { targetVersion: '3.15' });
+  assert.equal(facts.parse_errors, undefined);
+  const lazy = Object.fromEntries(facts.imports.filter(edge => edge.to && edge.to !== 'other.py').map(edge => [edge.to, Boolean(edge.lazy)]));
+  assert.deepEqual(lazy, {
+    'b.py': true, 'c.py': true, 'd.py': true, 'e.py': true, 'h.py': true,
+    'f.py': false, 'g.py': false, 'i.py': false, 'j.py': false, 'k.py': false, 'l.py': false,
+  });
 });
 
 test('Python dynamic and opaque imports inherit function scope; default expressions do not', (t) => {
@@ -580,10 +618,56 @@ test('review regressions: overlay renders candidate references without safety cl
 test('evaluate rejects changed dependency aggregates with identical metadata', (t) => {
   const { graph, facts } = analyze(t, { 'a.py': 'import b\n', 'b.py': 'import a\n' });
   assert.doesNotThrow(() => evaluateGraph(graph, {}, facts));
-  for (const change of [(g) => { g.edges.pop(); }, (g) => { g.edges[0].weight++; }, (g) => { g.edges[0].kinds.eager = 0; }]) {
+  const changes = [
+    (g) => {
+      const removed = g.edges.pop();
+      g.modules.find((module) => module.id === removed.from).fanOut--;
+      g.modules.find((module) => module.id === removed.to).fanIn--;
+    },
+    (g) => { g.edges[0].weight++; },
+    (g) => { g.edges[0].kinds.eager = 0; },
+  ];
+  for (const change of changes) {
     const altered = structuredClone(graph); change(altered);
     assert.throws(() => evaluateGraph(altered, {}, facts), (error) => error instanceof DiagnosticError && error.diagnostics[0].code === 'input/facts-incompatible');
   }
+});
+
+test('evaluate reconciles persisted module lines and excluded file counts with raw facts', t => {
+  const { graph, facts } = analyze(t, {
+    'app/main.py': 'import engine.core\n',
+    'app/setup.py': 'ready = True\n',
+    'engine/core.py': 'def run():\n    pass\n',
+    'tests/test_app.py': 'import app.main\n',
+    'empty.py': '',
+  });
+  assert.equal(graph.excluded.files, 1);
+  const index = graph.modules.findIndex(module => module.path === 'app');
+  assert.equal(graph.modules[index].loc, 2);
+  assert.equal(graph.modules.find(module => module.entry.includes('empty.py')).loc, 0);
+  const valid = evaluateGraph(graph, {}, facts);
+  for (const [issuePath, change] of [
+    ['/excluded/files', altered => { altered.excluded.files++; }],
+    [`/modules/${index}/loc`, altered => { altered.modules[index].loc += 100_000; }],
+  ]) {
+    const altered = structuredClone(graph);
+    change(altered);
+    assert.throws(() => evaluateGraph(altered, {}, facts), error => {
+      const [issue] = error.diagnostics;
+      assert.equal(issue.code, 'input/facts-incompatible');
+      assert.deepEqual(issue.evidence.errors.map(entry => entry.path), [issuePath]);
+      return true;
+    });
+  }
+  const reordered = structuredClone(graph);
+  reordered.modules.reverse();
+  assert.deepEqual(evaluateGraph(reordered, {}, facts).diagnostics, valid.diagnostics);
+
+  const legacy = structuredClone(graph);
+  delete legacy.fileModules;
+  legacy.modules[index].loc += 100_000;
+  legacy.excluded.files++;
+  assert.doesNotThrow(() => evaluateGraph(legacy, {}, facts));
 });
 
 test('Python generic function bounds retain deferred imports on 3.12+', (t) => {
