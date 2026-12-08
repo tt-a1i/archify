@@ -225,9 +225,20 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
     return true;
   }
 
+  // Routing measures the label without labelDx/labelDy. Those offsets move
+  // only the rendered label, which final validation checks as drawn.
+  function labelRoutingEdge(edge) {
+    if (!independentAutomaticRoute(edge)
+      || (edge.labelDx === undefined && edge.labelDy === undefined)) return edge;
+    const routingEdge = { ...edge };
+    delete routingEdge.labelDx;
+    delete routingEdge.labelDy;
+    return routingEdge;
+  }
+
   function candidateLabelRect(edge, points) {
     if (!edge.label) return null;
-    const [lx, ly] = workflowEdgeLabelPoint(edge, points);
+    const [lx, ly] = workflowEdgeLabelPoint(labelRoutingEdge(edge), points);
     const width = workflowLabelWidth(edge.label, edge);
     return { x: lx - width / 2, y: ly - EDGE_LABEL_ASCENT, width, height: EDGE_LABEL_HEIGHT };
   }
@@ -568,7 +579,7 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
   const laterArrivalCache = new Map();
   function laterArrivalBlockCount(edge, points) {
     if (!independentAutomaticRoute(edge)
-      || ['labelDx', 'labelDy', 'labelSegment'].some(field => edge[field] !== undefined)) return 0;
+      || edge.labelSegment !== undefined) return 0;
     const from = nodes.get(edge.from), to = nodes.get(edge.to);
     if (from.col !== to.col || to.cy >= from.cy) return 0;
     let cached = laterArrivalCache.get(edge);
@@ -576,7 +587,7 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
       const arrivals = [];
       const eligible = workflow.edges.filter(incoming => {
         if (incoming === edge || pathCache.has(incoming) || !independentAutomaticRoute(incoming)
-          || ['labelDx', 'labelDy', 'labelSegment'].some(field => incoming[field] !== undefined)) return false;
+          || incoming.labelSegment !== undefined) return false;
         const source = nodes.get(incoming.from), target = nodes.get(incoming.to);
         return source && target && target.col === from.col && source.col !== target.col
           && target.cy > to.cy && target.cy < from.cy;
@@ -735,6 +746,15 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
   }
 
   function workflowEdgeLabelPoint(edge, points) {
+    // Offsets move the label after its automatic position is chosen. An
+    // explicit zero stays on that position. labelAt remains the absolute point.
+    if (!edge.labelAt && (edge.labelDx !== undefined || edge.labelDy !== undefined)) {
+      const bare = { ...edge };
+      delete bare.labelDx;
+      delete bare.labelDy;
+      const [x, y] = workflowEdgeLabelPoint(bare, points);
+      return [x + (edge.labelDx || 0), y + (edge.labelDy || 0)];
+    }
     if (workflow.schema_version === 1) {
       if (edge.labelAt || Number.isInteger(edge.labelSegment) || points.length !== 3) {
         return labelPoint(edge, points);
@@ -751,8 +771,8 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
     if (!edge.labelAt && !Number.isInteger(edge.labelSegment)
       && edge.labelDx === undefined && edge.labelDy === undefined
       && points.length === 2 && points[0][0] === points[1][0]) {
-      // Center implicit v2 vertical labels in the corridor. Authored offsets
-      // retain their existing source-relative anchor, including explicit zero.
+      // Center implicit v2 vertical labels in the corridor. Offsets are added
+      // by the caller above, after this position is chosen.
       const x = points[0][0];
       let labelSide = 0;
       if (layoutFeedback.fanInLabelClearance && !preservesWorkflowAbsoluteGeometry(workflow)) {

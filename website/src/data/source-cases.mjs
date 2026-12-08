@@ -403,6 +403,84 @@ export const sourceCases = [
       starterPrompt: '只审查 cline/cline 固定提交 fa6a3452b84b64cf6b04c59aebdb42f1386c540a。梳理 runtime-builder.ts 的策略合并、Plan 模式 beforeTool 守卫与 agent-plugin MCP 同源头限制；核对为何 PluginRegistry.startWorkerCopy 强制走 WorkerSandbox（故障隔离、非安全边界）而非 SubprocessSandbox；对比默认 detached 的 agent_start Hook 与继承 process.env、1 秒管道清理的阻塞式 tool_call Hook；并对照 CLI 的 SAFE_AUTO_APPROVE_TOOL_NAMES 与桌面端文件 IPC 审批。不要推断 apps/vscode 旧逻辑或云端服务。',
     },
   },
+  {
+    slug: 'opencode-permission-policy-auth',
+    page: 'cases/opencode-permission-policy-auth',
+    artifact: 'cases/opencode-permission-policy-auth.architecture.html',
+    input: 'cases/opencode-permission-policy-auth.architecture.json',
+    diagramType: 'architecture',
+    repository: {
+      name: 'anomalyco/opencode',
+      url: 'https://github.com/anomalyco/opencode',
+      revision: '7d1900c27b1e838970d1c8360990ef7bde981236',
+    },
+    en: {
+      title: 'OpenCode: Server Auth, Shell Scanner & Permission Policy — Archify',
+      description: "Trace OpenCode's optional server auth, deny-gated opaque shell scanner, org ManagedPolicy, and permission lattice boundaries at commit 7d1900c.",
+      question: 'How does OpenCode evaluate server auth, shell commands, org policies, and saved approvals—and where do those boundaries stop?',
+      shortAnswer: [
+        'At pinned commit 7d1900c, OpenCode separates HTTP/WebSocket ingress authentication from a 6-stage core permission pipeline. In packages/server, authorizationLayer becomes a no-op whenever no server password is set; when a password is configured, it validates Basic auth, ?auth_token=, or a port-scoped same-origin session cookie while letting ticketed PTY, MCP, browser-tunnel, machine-link upgrades, and 1-hour path-bound file tickets pass to their own handlers.',
+        'Inside packages/core, three rules are easy to misread: ShellPermissions.requests() throws UnverifiableError on opaque commands (such as eval) only when a shell deny rule exists—otherwise it emits external_directory: ["*"] and an unsavable raw shell ask; ManagedPolicy can disable both auto-approval and saved "Allow always" replay via experimental.permission.save; and PermissionPolicy separates override from fallback while excluding artifact_publish from blanket allow rules and applying OS-aware path casing. This is independent static source analysis, not upstream endorsement or a runtime trace.',
+      ],
+      path: [
+        { heading: '1. Optional server auth with port-scoped cookies and scoped WebSocket/file tickets', paragraphs: ['packages/server/src/middleware/authorization.ts returns a pass-through layer when ServerAuth.required(config) is false. When a password is set, ServerAuth.authorized() accepts either the password or an HMAC-signed 30-day session token derived from that password (so password rotation revokes every session and 1-hour path-bound file ticket), while WebSocket upgrade routes authenticate via route-specific tickets or handshakes.'] },
+        { heading: '2. Portable shell scanning fails closed on opaque commands only when a shell deny rule exists', paragraphs: ['packages/core/src/shell/permissions.ts parses shell commands via ShellParse.scan() into subcommands and resolved directory targets. When scanning fails, it checks PermissionPolicy.hasDeny(policy, "shell"): if true, it aborts with UnverifiableError because deny patterns cannot be checked; if false, it falls back to requesting external_directory: ["*"] and the raw shell command with save: undefined.'] },
+        { heading: '3. Six-stage permission lattice, org ManagedPolicy overrides, and Unattended fail-closed settlement', paragraphs: ['packages/core/src/permission.ts evaluates base agent+session rules first (a missing agent fails closed to deny *:*), then org ManagedPolicy (tool.use deny outranks experimental.tool.auto deny, and experimental.permission.save skips saved approvals), then PermissionPolicy.fallback(base, saved) under deny > ask > allow (with explicitActions blocking blanket allow on artifact_publish and ignoresCase handling macOS/Windows vs POSIX wrk_ sandboxes), followed by permission.evaluate plugin hooks and Unattended fail-closed checks before suspending on a Deferred UI prompt.'] },
+      ],
+      evidence: [
+        { from: 'server_auth', to: 'permission_engine', kind: 'HTTP / WS auth middleware', summary: 'authorizationLayer is a no-op without a password; when set, Basic/cookie auth runs alongside signed 1-hour file tickets and ticketed WS bypasses.', sources: [{ path: 'packages/server/src/auth.ts', line: 16, endLine: 81 }, { path: 'packages/server/src/middleware/authorization.ts', line: 98, endLine: 155 }] },
+        { from: 'shell_scanner', to: 'permission_engine', kind: 'shell AST scan & fallback', summary: 'Opaque commands throw UnverifiableError only if PermissionPolicy.hasDeny(policy, "shell") is true; otherwise they emit external_directory:* and an unsavable shell ask.', sources: [{ path: 'packages/core/src/shell/permissions.ts', line: 9, endLine: 15 }, { path: 'packages/core/src/shell/permissions.ts', line: 28, endLine: 45 }] },
+        { from: 'permission_engine', to: 'managed_policy', kind: 'org policy precedence', summary: 'Earliest-loaded config/org policies win: tool.use deny blocks, experimental.tool.auto and opaque shells force ask, and experimental.permission.save skips saved approvals.', sources: [{ path: 'packages/core/src/managed-policy.ts', line: 11, endLine: 39 }, { path: 'packages/core/src/managed-policy.ts', line: 53, endLine: 100 }] },
+        { from: 'permission_engine', to: 'policy_lattice', kind: 'lattice & fallback evaluation', summary: 'override is last-match-wins while fallback(base, saved) only settles ask; evaluateAll applies deny > ask > allow and explicitActions guards artifact_publish.', sources: [{ path: 'packages/core/src/permission.ts', line: 29, endLine: 29 }, { path: 'packages/core/src/permission.ts', line: 248, endLine: 257 }, { path: 'packages/core/src/permission/policy.ts', line: 62, endLine: 148 }] },
+        { from: 'permission_engine', to: 'plugin_hooks_approval', kind: 'hooks, Unattended & Deferred', summary: 'Plugin permission.evaluate hooks run after lattice evaluation, cannot clear ManagedPolicy ask, and Unattended runs fail closed to deny before creating a Deferred prompt.', sources: [{ path: 'packages/core/src/permission.ts', line: 258, endLine: 294 }, { path: 'packages/core/src/permission.ts', line: 325, endLine: 360 }] },
+        { from: 'managed_policy', to: 'policy_lattice', kind: 'shared path case normalization', summary: 'ManagedPolicy calls ignoresCase() so macOS/Windows path rules match case-insensitively while POSIX wrk_ workspace sandboxes stay case-sensitive.', sources: [{ path: 'packages/core/src/managed-policy.ts', line: 60, endLine: 62 }, { path: 'packages/core/src/permission/policy.ts', line: 20, endLine: 43 }] },
+      ],
+      boundaries: [
+        { heading: 'Opaque shell commands fail closed only when a shell deny rule is configured', paragraphs: ['ShellPermissions.requests() calls PermissionPolicy.hasDeny(policy, "shell") when ShellParse.scan() cannot analyze dynamic constructs like eval. Only when a shell deny rule exists does it throw UnverifiableError; without one, it emits external_directory: ["*"] and a raw shell ask with save: undefined (and ManagedPolicy separately forces ask if an org shell deny applies).'], sources: [{ path: 'packages/core/src/shell/permissions.ts', line: 35, endLine: 45 }, { path: 'packages/core/src/managed-policy.ts', line: 74, endLine: 90 }] },
+        { heading: 'Server auth is optional by default, while ManagedPolicy and explicitActions cap blanket allow', paragraphs: ['When ServerAuth.Config carries no password, authorizationLayer passes requests straight through. Inside the permission engine, however, blanket allow rules cannot grant artifact_publish, saved "Allow always" rules only settle ask via fallback() (and are skipped entirely when experimental.permission.save denies), and Unattended mode fails closed to deny whenever approval is still required.'], sources: [{ path: 'packages/server/src/middleware/authorization.ts', line: 107, endLine: 112 }, { path: 'packages/core/src/permission/policy.ts', line: 62, endLine: 67 }, { path: 'packages/core/src/permission.ts', line: 255, endLine: 293 }] },
+      ],
+      limits: [
+        'This article is independent static source analysis, not an endorsement by the OpenCode maintainers. Conclusions are limited to anomalyco/opencode commit 7d1900c27b1e838970d1c8360990ef7bde981236.',
+        'The six evidence rows cover server authorization middleware, HMAC session/file tickets, portable shell permission scanning, org ManagedPolicy, PermissionPolicy lattice evaluation, and Deferred approval handling; full ShellParse.scan grammar internals, codemode REPL execution, and desktop/TUI frontends are outside this scope.',
+        'Static source review does not prove OS-level container isolation, reverse-proxy TLS configuration, or runtime behavior of third-party plugins attached to permission.evaluate hooks.',
+        'Effective runtime behavior depends on the active ServerAuth password, loaded organization integration documents, agent rulesets, and whether Unattended context is provided.',
+      ],
+      starterPrompt: 'Audit only anomalyco/opencode commit 7d1900c27b1e838970d1c8360990ef7bde981236. Map ServerAuth password-derived HMAC sessions/file tickets and optional authorizationLayer bypasses in packages/server; verify why ShellPermissions.requests throws UnverifiableError only when PermissionPolicy.hasDeny(policy, "shell") is true; trace the 6-stage evaluateInput pipeline in packages/core/src/permission.ts across ManagedPolicy (tool.use, experimental.tool.auto, experimental.permission.save), PermissionPolicy override vs fallback and explicitActions/ignoresCase, plugin evaluate hooks, and Unattended fail-closed settlement. Do not infer codemode REPL or UI layers.',
+    },
+    zh: {
+      title: 'OpenCode：服务端鉴权、Shell 扫描与权限策略源码边界 — Archify',
+      description: '对照固定提交 7d1900c 源码永久链接，拆解 OpenCode 的可选服务端鉴权、不可分析 Shell 命令的 deny 触发边界、组织 ManagedPolicy 与权限格规则，并明确静态分析范围。',
+      question: 'OpenCode 如何衔接服务端鉴权、Shell 命令扫描、组织策略与持久化审批，这些边界又在哪里停下？',
+      shortAnswer: [
+        '在固定提交 7d1900c 中，OpenCode 将 HTTP/WebSocket 入口鉴权与 6 阶段核心权限评估清晰解耦。packages/server 下的 authorizationLayer 在未配置服务端密码时直接透传；配置密码后校验 Basic 认证、?auth_token= 或按端口隔离的同源 Session Cookie，同时允许携带签发票据的 PTY、MCP、浏览器隧道、机器链路 WebSocket 升级以及 1 小时路径绑定文件票据直达各自处理器验证。',
+        '在 packages/core 内部，三条边界最容易被误读：ShellPermissions.requests() 对 eval 等不可静态分析命令仅在存在 shell deny 规则时抛出 UnverifiableError，否则回落为 external_directory: ["*"] 与不可保存的原始 shell 询问；组织级 ManagedPolicy 可通过 experimental.permission.save 彻底跳过已保存的“始终允许”规则；PermissionPolicy 区分 override 与 fallback，并禁止通配 allow 放行 artifact_publish、按宿主与 wrk_ 沙箱差异处理路径大小写。本文为独立静态源码分析，不代表上游背书，也不是运行时 trace。',
+      ],
+      path: [
+        { heading: '1. 可选服务端鉴权、按端口隔离 Cookie 与单用途票据', paragraphs: ['packages/server/src/middleware/authorization.ts 在 ServerAuth.required(config) 为假时返回空操作中间件。设置密码后，ServerAuth.authorized() 接受原密码或基于密码派生的 30 天 HMAC 会话令牌（改密码即同步吊销全部会话与 1 小时路径绑定文件票据），而 WebSocket 升级路径按路由消费各自短时票据或握手密钥。'] },
+        { heading: '2. 不可分析 Shell 命令仅在配置了 shell deny 规则时硬拦截', paragraphs: ['packages/core/src/shell/permissions.ts 先用 ShellParse.scan() 提取子命令与目录参数。扫描失败时检查 PermissionPolicy.hasDeny(policy, "shell")：存在 shell deny 规则才抛出 UnverifiableError 阻断执行；否则降级为请求 external_directory: ["*"] 和原始命令，且把 save 置为 undefined 禁止保存为长期放行模式。'] },
+        { heading: '3. 六阶段权限格、组织 ManagedPolicy 与无人值守默认拒绝', paragraphs: ['packages/core/src/permission.ts 按顺序执行：基础 Agent+Session 规则（缺失 Agent 默认拒绝 *:*）→ 组织 ManagedPolicy（tool.use deny 优先于 experimental.tool.auto，且 experimental.permission.save 跳过历史“始终允许”）→ PermissionPolicy.fallback(base, saved) 按 deny > ask > allow 合并（explicitActions 拦住对 artifact_publish 的通配放行，ignoresCase 区分 macOS/Windows 与 POSIX wrk_ 沙箱）→ 插件 permission.evaluate Hook → 无人值守 Unattended 默认拒绝，最后才挂起 Deferred 等待人工审批。'] },
+      ],
+      evidence: [
+        { from: 'server_auth', to: 'permission_engine', kind: 'HTTP / WS 鉴权中间件', summary: '未设密码时 authorizationLayer 直接透传；设密码后校验 Basic/端口 Cookie，同时放行 1 小时路径文件票据与带票据 WS 升级。', sources: [{ path: 'packages/server/src/auth.ts', line: 16, endLine: 81 }, { path: 'packages/server/src/middleware/authorization.ts', line: 98, endLine: 155 }] },
+        { from: 'shell_scanner', to: 'permission_engine', kind: 'Shell 扫描与降级', summary: '不可分析命令仅在 PermissionPolicy.hasDeny(policy, "shell") 为真时抛 UnverifiableError，否则发出 external_directory:* 与不可保存的 shell 询问。', sources: [{ path: 'packages/core/src/shell/permissions.ts', line: 9, endLine: 15 }, { path: 'packages/core/src/shell/permissions.ts', line: 28, endLine: 45 }] },
+        { from: 'permission_engine', to: 'managed_policy', kind: '组织策略优先', summary: '最早加载的配置/组织策略胜出：tool.use deny 直接阻断，experimental.tool.auto 与不可分析 Shell 强制 ask，experimental.permission.save 禁用历史放行回放。', sources: [{ path: 'packages/core/src/managed-policy.ts', line: 11, endLine: 39 }, { path: 'packages/core/src/managed-policy.ts', line: 53, endLine: 100 }] },
+        { from: 'permission_engine', to: 'policy_lattice', kind: '权限格与回退评估', summary: 'override 后匹配胜出，fallback(base, saved) 仅结算 ask 不覆盖 deny/allow；evaluateAll 按 deny > ask > allow 合并且 explicitActions 保护 artifact_publish。', sources: [{ path: 'packages/core/src/permission.ts', line: 29, endLine: 29 }, { path: 'packages/core/src/permission.ts', line: 248, endLine: 257 }, { path: 'packages/core/src/permission/policy.ts', line: 62, endLine: 148 }] },
+        { from: 'permission_engine', to: 'plugin_hooks_approval', kind: 'Hook、无人值守与挂起审批', summary: '插件 permission.evaluate Hook 无法绕过 ManagedPolicy 强制 ask；无人值守模式遇未明确放行的 ask 直接拒绝，交互模式挂起 Deferred 并广播 Event.Asked。', sources: [{ path: 'packages/core/src/permission.ts', line: 258, endLine: 294 }, { path: 'packages/core/src/permission.ts', line: 325, endLine: 360 }] },
+        { from: 'managed_policy', to: 'policy_lattice', kind: '共享路径大小写规则', summary: 'ManagedPolicy 调用 ignoresCase()：macOS/Windows 路径不区分大小写，POSIX wrk_ 工作区沙箱在任何宿主机均严格区分大小写。', sources: [{ path: 'packages/core/src/managed-policy.ts', line: 60, endLine: 62 }, { path: 'packages/core/src/permission/policy.ts', line: 20, endLine: 43 }] },
+      ],
+      boundaries: [
+        { heading: '不可分析的 Shell 命令只在配置了 shell deny 规则时硬拒绝', paragraphs: ['当 ShellParse.scan() 遇到 eval 等无法静态分析的动态命令时，ShellPermissions.requests() 先查 PermissionPolicy.hasDeny(policy, "shell")：只有在存在 shell deny 规则时才抛 UnverifiableError 阻断；否则降级为 external_directory: ["*"] 与不可保存的原始 shell 询问（若命中组织 shell 策略，ManagedPolicy 也会强制 ask）。'], sources: [{ path: 'packages/core/src/shell/permissions.ts', line: 35, endLine: 45 }, { path: 'packages/core/src/managed-policy.ts', line: 74, endLine: 90 }] },
+        { heading: '服务端默认无密码透传，而 ManagedPolicy 与 explicitActions 限制了通配放行', paragraphs: ['未配置 ServerAuth 密码时 authorizationLayer 不拦截请求。但在核心权限引擎内，通配 allow 永远无法放行 artifact_publish；已保存的“始终允许”只能经 fallback() 结算 ask（且一旦命中 experimental.permission.save deny 会整层跳过）；无人值守 Unattended 场景下凡仍需确认的请求一律默认拒绝。'], sources: [{ path: 'packages/server/src/middleware/authorization.ts', line: 107, endLine: 112 }, { path: 'packages/core/src/permission/policy.ts', line: 62, endLine: 67 }, { path: 'packages/core/src/permission.ts', line: 255, endLine: 293 }] },
+      ],
+      limits: [
+        '本文是独立静态源码分析，不代表 OpenCode 维护者背书；结论仅限 anomalyco/opencode 固定提交 7d1900c27b1e838970d1c8360990ef7bde981236。',
+        '6 条证据聚焦服务端鉴权中间件、HMAC 会话/文件票据、可移植 Shell 权限扫描、组织 ManagedPolicy、PermissionPolicy 权限格与 Deferred 审批；ShellParse.scan 词法细节、codemode REPL 与桌面/TUI 前端不在本轮范围内。',
+        '静态源码核对不能证明操作系统级容器隔离、反向代理 TLS 配置，或挂载在 permission.evaluate Hook 上的第三方插件运行期行为。',
+        '实际运行结果取决于是否设置了 ServerAuth 密码、加载的组织策略文档、Agent 规则集以及是否处于 Unattended 无人值守上下文。',
+      ],
+      starterPrompt: '只审查 anomalyco/opencode 固定提交 7d1900c27b1e838970d1c8360990ef7bde981236。梳理 packages/server 中密码派生的 HMAC 会话/文件票据与无密码透传及带票据 WS 升级；核对为何 ShellPermissions.requests 仅在 PermissionPolicy.hasDeny(policy, "shell") 为真时抛 UnverifiableError；追踪 packages/core/src/permission.ts 的 6 阶段 evaluateInput 链路（ManagedPolicy、override vs fallback、explicitActions/ignoresCase、插件 evaluate Hook 与 Unattended 默认拒绝）。不要推断 codemode REPL 或前端 UI 逻辑。',
+    },
+  },
 ];
 
 export const sourceCasePages = sourceCases.map(item => item.page);
