@@ -595,6 +595,62 @@ function stripNodeChangeBadge(markup) {
   return out;
 }
 
+function badgeTextWidth(text, fontSize) {
+  let units = 0;
+  for (const ch of String(text ?? '')) units += /[\u2E80-\uFFFF]/u.test(ch) ? 2 : 1;
+  return units * fontSize * 0.62;
+}
+
+function nodeTextBoxes(groupSvg) {
+  const boxes = [];
+  for (const match of groupSvg.matchAll(/<text\b([^>]*)>([\s\S]*?)<\/text>/g)) {
+    const attrs = parseAttributes(match[1]);
+    if ((attrs.class || '').includes('t-change-badge')) continue;
+    const x = Number(attrs.x);
+    const y = Number(attrs.y);
+    const fontSize = Number(attrs['font-size']) || 12;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    const textLength = Number(attrs.textLength);
+    const width = Number.isFinite(textLength) && textLength > 0
+      ? textLength
+      : badgeTextWidth(match[2].replace(/<[^>]+>/g, ''), fontSize);
+    const anchor = attrs['text-anchor'] || 'start';
+    const left = anchor === 'middle' ? x - width / 2 : anchor === 'end' ? x - width : x;
+    boxes.push({ x: left, y: y - fontSize * 0.75, width, height: fontSize });
+  }
+  return boxes;
+}
+
+function pillOverlapsText(pill, boxes, pad = 2) {
+  return boxes.some((box) => pill.x < box.x + box.width + pad
+    && box.x < pill.x + pill.width + pad
+    && pill.y < box.y + box.height + pad
+    && box.y < pill.y + pill.height + pad);
+}
+
+function arrowheadPoints(svg) {
+  const points = [];
+  for (const match of svg.matchAll(/<path\b([^>]*)>/g)) {
+    const attrs = parseAttributes(match[1]);
+    if (!attrs['marker-end']) continue;
+    const pairs = [...(attrs['data-composition-points'] || '').matchAll(/(-?\d*\.?\d+)\s*,\s*(-?\d*\.?\d+)/g)];
+    if (pairs.length) {
+      const last = pairs[pairs.length - 1];
+      points.push({ x: Number(last[1]), y: Number(last[2]) });
+      continue;
+    }
+    const coords = (attrs.d || '').match(/-?\d*\.?\d+/g)?.map(Number) || [];
+    if (coords.length >= 2) points.push({ x: coords[coords.length - 2], y: coords[coords.length - 1] });
+  }
+  return points;
+}
+
+function pillCoversArrowhead(pill, points) {
+  const pad = 10;
+  return points.some((point) => point.x + pad > pill.x && point.x - pad < pill.x + pill.width
+    && point.y + pad > pill.y && point.y - pad < pill.y + pill.height);
+}
+
 // Upgrades node-level 18x13 change badges into labeled pills while leaving 14x12 row badges untouched.
 export function upgradeSvgNodeBadges(svg, diagramType, { isZh = false, mode = 'labeled', layout } = {}) {
   if (mode === 'compact') return svg;
@@ -611,6 +667,7 @@ export function upgradeSvgNodeBadges(svg, diagramType, { isZh = false, mode = 'l
   const minNodeWidth = isZh ? 104 : 116;
   const round1 = (n) => Math.round(n * 10) / 10;
 
+  const arrowheads = arrowheadPoints(svg);
   let result = svg;
   for (const node of resolvedLayout.nodes) {
     if (!node.width || node.width < minNodeWidth) continue;
@@ -630,7 +687,14 @@ export function upgradeSvgNodeBadges(svg, diagramType, { isZh = false, mode = 'l
     const maxX = Number.isFinite(vw) ? vx + vw - pillW - 2 : Infinity;
     const maxY = Number.isFinite(vh) ? vy + vh - pillH - 1.5 : Infinity;
     const x = round1(Math.max(vx + 2, Math.max(node.x + 6, Math.min(maxX, rawX))));
-    const y = round1(Math.max(vy + 1.5, Math.min(maxY, rawY)));
+    let y = round1(Math.max(vy + 1.5, Math.min(maxY, rawY)));
+    const textBoxes = nodeTextBoxes(group.svg);
+    if (Number(rectMatch[2]) >= node.y
+      && pillOverlapsText({ x, y, width: pillW, height: pillH }, textBoxes)) {
+      y = round1(Math.max(vy + 1.5, Math.min(maxY, node.y - pillH / 2)));
+    }
+    const pill = { x, y, width: pillW, height: pillH };
+    if (pillOverlapsText(pill, textBoxes, 0) || pillCoversArrowhead(pill, arrowheads)) continue;
     const revised = `<g data-change-badge="${state}" data-story-node-badge="" pointer-events="none"><rect x="${x}" y="${y}" width="${pillW}" height="${pillH}" rx="6" class="c-mask"/><rect x="${x}" y="${y}" width="${pillW}" height="${pillH}" rx="6" class="c-change-badge-${state}" stroke-width="1"/><text x="${round1(x + pillW / 2)}" y="${round1(y + 12.5)}" class="t-change-badge-${state}" font-size="${fontSize}" font-weight="600" text-anchor="middle">${labels[state]}</text></g>`;
     const updated = group.svg.slice(0, badge.index) + revised + group.svg.slice(badge.index + badge[0].length);
     result = result.slice(0, group.start) + updated + result.slice(group.end);

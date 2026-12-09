@@ -175,7 +175,7 @@ The adapter reuses its TypeScript Program and traversal for import edges, functi
 The Python adapter now runs entirely in Node. `extract/py/upstream` contains the
 required MIT-licensed tokenizer, parser, source positions and parser diagnostics
 from Pyright 1.1.414. Its exact commit, original file hashes and modifications
-are recorded in `UPSTREAM.json`. `syntax.ts` selects Python 3.8–3.14 syntax
+are recorded in `UPSTREAM.json`. `syntax.ts` selects Python 3.8–3.15 syntax
 independently of the host Python installation; the default is 3.14.
 
 ### Syntax, binding and source declarations
@@ -544,7 +544,7 @@ Most tests call the library directly (`extractFacts`, `buildGraph`, `evaluateGra
 | IR | intermediate representation; Archify's `architecture` JSON is its IR |
 | fan-in / fan-out / instability | incoming edges / outgoing edges / out ÷ (in + out) |
 | SCC / Tarjan | a set of nodes that all reach each other / the one-pass algorithm that finds them |
-| lazy import | an import inside a function body; it runs when the function is called, not at load time |
+| lazy import | an import inside a function body, which runs when the function is called, or a Python 3.15 `lazy import` whose names are not read during module execution; neither runs at load time |
 | partially initialised module | a module that is in `sys.modules` but has not finished executing; the source of circular-import errors |
 | DAG | directed acyclic graph; the precondition of layered layout |
 | back edge | an edge to an in-progress node during DFS; marks a cycle |

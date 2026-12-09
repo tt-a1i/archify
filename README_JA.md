@@ -47,7 +47,7 @@
   <a href="#archify-を支援する"><img src="https://img.shields.io/badge/Support-E2500E?style=for-the-badge" alt="Support Archify" /></a>
 </p>
 
-<p align="center"><a href="#sponsors"><strong>❤️ パートナーとスポンサー：Kimi Work · Devin · OpenLux</strong></a></p>
+<p align="center"><a href="#sponsors"><strong>❤️ パートナーとスポンサー：Devin · OpenLux</strong></a></p>
 
 ## 実際の Archify
 
@@ -110,17 +110,12 @@ Archify で 1 ページにまとめて答えて：API の P99 が 80 ms から 6
 
 <table>
 <tr>
-<td align="center" valign="top" width="50%">
-  <a href="https://www.kimi.ai/?aff=archify"><img src="docs/assets/sponsors/archify-kimi-work.png" alt="Archify × Kimi Work" width="400" /></a><br/>
-  <strong>Archify × Kimi Work。</strong> Kimi Work のプラグインストアで <strong>インタラクティブなアーキテクチャ図</strong> として Archify を見つけられます。システムを一言で説明すれば、インタラクティブな図を作成できます。<br/><br/>
-  <strong><a href="https://www.kimi.ai/?aff=archify">Kimi Work で試す →</a></strong>
-</td>
-<td align="center" valign="top" width="50%">
+<td align="center" valign="top">
   <a href="https://devin.ai"><picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsors/Devin_Primary_Logo_Light.svg" />
     <img src="docs/assets/sponsors/Devin_Primary_Logo.svg" alt="Devin" width="320" />
   </picture></a><br/>
-  <strong>Devin Ambassador。</strong> Archify のメンテナーは Devin Ambassador です。支援の表明として、またより多くの開発者に Devin を知ってもらうために、自発的にここに Devin を掲載しています。<br/><br/>
+  <strong>Devin Ambassador。</strong> Archify の作者は Devin Ambassador です。支援の表明として、またより多くの開発者に Devin を知ってもらうために、自発的にここに Devin を掲載しています。<br/><br/>
   <strong><a href="https://devin.ai">Devin を見る →</a></strong>
 </td>
 </tr>

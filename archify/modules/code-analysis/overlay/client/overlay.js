@@ -495,16 +495,20 @@
     var fixes = (f.supportedFixes || []).length ? '<div class="ev fixes">' + f.supportedFixes.map(function (x) { return '<div>· ' + esc(x) + '</div>'; }).join('') + '</div>' : '';
     return (compact ? '' : nextStepHtml(f)) + '<div class="finding ' + esc(f.severity) + '">' + ev + ("<details class=\"technical\">" + "<summary>" + tr("Rule details and alternatives") + "</summary>" + "<b>") + esc(f.code) + '</b> · ' + esc(tr(f.severity)) + (f.id ? ' · ' + esc(f.id) : '') + '<p>' + esc(f.message) + '</p>' + fixes + '</details></div>';
   }
-  // Source excerpt for one file:line, from the windows embedded at overlay time.
-  function showCode(file, line, why, tone, full, rangeStart, rangeEnd, match, snapshot, sourcePair, returnFocus, returnPage) {
+  // Reuse the latest loaded file when switching between its excerpt and full text.
+  var loadedSource = null;
+  function showCode(file, line, why, tone, full, rangeStart, rangeEnd, match, snapshot, sourcePair, returnFocus, returnPage, updateOnly = false) {
     var sourceParent = returnPage || (sourcePair ? tr("Files") : readerView || tr("Component"));
-    readerPage(tr("Source"));
+    if (!updateOnly) readerPage(tr("Source"));
     function captured(sources, sourceFile) {
       return sourceFile && Object.hasOwn(sources || {}, sourceFile) ? sources[sourceFile] : null;
     }
     var pr = data.pullRequest;
     var before = pr && (sourcePair ? sourcePair.base : file), after = sourcePair ? sourcePair.head : file;
     var snip = snapshot === 'base' ? captured(pr && pr.beforeSources, file) : captured(data.snippets, file);
+    var sourceId = snip && snip.sourceId;
+    var loadingSource = sourceId && loadedSource?.id !== sourceId && typeof window.__archifyReadCapturedSource === 'function';
+    if (sourceId) snip = loadedSource?.id === sourceId ? loadedSource.snippet : null;
     line = Number.isInteger(line) && line > 0 ? line : null;
     var h = ("<div class=\"grip\">" + "<button class=\"close\" aria-label=\"" + tr("Close") + "\">" + "×" + "</button>" + "<button type=\"button\" class=\"source-back back\">" + "← ") + sourceParent + ("</button>" + "<div class=\"k\">" + tr("Source · ")) + (line ? tr("line ") + line : (full ? tr("full file") : tr("file preview")) + tr(" · no specific finding line")) + '</div><h3>' + esc(file) + '</h3></div>';
     if (pr) h += '<div class="pr-source-sides">' +
@@ -515,7 +519,9 @@
       '<span>' + esc(tr(pr.local ? (snapshot === 'base' ? 'Showing pinned base source' : 'Showing pinned head source') : (snapshot === 'base' ? 'Showing merge-base source' : 'Showing PR head source'))) + '</span>' +
       (sourcePair ? '<code class="pr-source-pin">' + esc(snapshot === 'base' ? pr.baseSHA : pr.headSHA) + '</code>' : '') + '</div>';
     if (why) h += '<div class="why">' + esc(why) + '</div>';
-    if (!snip) {
+    if (loadingSource) {
+      h += '<div class="why captured-source-status" role="status">' + esc(tr("Loading captured source…")) + '</div>';
+    } else if (!snip) {
       h += ("<div class=\"why\" style=\"margin-top:10px\">" + tr("Source is unavailable in this report. Re-analyze with the local service, or read this file in your editor.") + "</div>");
     } else {
       var changes = snip.changes;
@@ -546,9 +552,12 @@
       });
       h += '</pre>';
     }
+    var focusBack = (sourcePair || returnFocus) && (!updateOnly || codePane.contains(document.activeElement));
     codePane.innerHTML = h;
-    codePane.hidden = false;
-    document.documentElement.setAttribute('data-bauify-source', 'on');
+    if (!updateOnly) {
+      codePane.hidden = false;
+      document.documentElement.setAttribute('data-bauify-source', 'on');
+    }
     if (pr) codePane.querySelectorAll('[data-pr-side]').forEach(function (button) {
       button.addEventListener('click', function () {
         var target = button.dataset.prSide;
@@ -575,9 +584,21 @@
       event.stopPropagation();
       backToSourceParent();
     } : null;
-    if (sourcePair || returnFocus) codePane.querySelector('.source-back').focus();
+    if (focusBack) codePane.querySelector('.source-back').focus();
     var hit = codePane.querySelector('.ln.hit');
     if (hit) codePane.scrollTop = Math.max(0, hit.offsetTop - codePane.offsetTop - codePane.clientHeight / 2);
+    if (loadingSource) {
+      var status = codePane.querySelector('.captured-source-status');
+      var isCurrent = function () { return status.isConnected && !codePane.hidden; };
+      var canRetry = function () { return isCurrent() && !readerCollapsed && (!flyMode || flyOpen); };
+      window.__archifyReadCapturedSource(sourceId, canRetry).then(function (snippet) {
+        if (!isCurrent()) return;
+        loadedSource = { id: sourceId, snippet: snippet };
+        showCode(file, line, why, tone, full, rangeStart, rangeEnd, match, snapshot, sourcePair, returnFocus, sourceParent, true);
+      }).catch(function () {
+        if (isCurrent()) status.textContent = tr("Could not load captured source. Reopen the file to retry.");
+      });
+    }
   }
   function showDetail(c, key) {
     reading = { kind: 'indicator', id: c.id, key: key };
@@ -1079,6 +1100,7 @@
       var snip = (data.snippets || {})[loc.file];
       h += '<div class="inline-evidence duplicate-location">' + ref(loc.file, loc.line, '', tr("Read both matched ranges and their callers before changing code."), toneOf(f.severity), loc.line, loc.endLine, match);
       if (!snip) { h += ("<div class=\"ev\">" + tr("Source unavailable in this report. Open the file in your editor or re-analyze.") + "</div>" + "</div>"); return; }
+      if (snip.sourceId) { h += '</div>'; return; }
       if (!Number.isInteger(loc.column) || !Number.isInteger(loc.endColumn)) h += ("<div class=\"ev\">" + tr("Exact highlight unavailable: this result has no column coordinates.") + "</div>");
       var start = Math.max(0, loc.line - 1), end = Math.min(snip.lines.length, loc.endLine);
       h += ("<pre aria-label=\"" + tr("Matched code in ") + "") + esc(loc.file) + '">';
@@ -1107,6 +1129,7 @@
       var h = '<div class="inline-evidence">' + ref(loc.file, focus, '', tr("Captured source evidence. Read the complete context before editing."), toneOf(f.severity), loc.startLine, loc.endLine);
       if (focus !== loc.startLine) h += '<p class="ev">' + esc(tr("The excerpt highlights line {line}, where nesting is deepest. The function starts at line {start}.", { line: focus, start: loc.startLine })) + '</p>';
       if (!snip) return h + ("<div class=\"ev\">" + tr("Source unavailable in this report. Open the file in your editor or re-analyze.") + "</div>" + "</div>");
+      if (snip.sourceId) return h + '</div>';
       var start = Math.max(0, focus - 5), end = Math.min(snip.lines.length, start + 9);
       h += ("<pre aria-label=\"" + tr("Code excerpt from ") + "") + esc(loc.file) + '">';
       snip.lines.slice(start, end).forEach(function (text, i) { var n = start + i + 1; h += '<span class="evidence-line' + (n === focus ? ' focus-line' : '') + '"><span class="line-number">' + n + '  </span>' + esc(text) + '</span>'; });
@@ -1125,7 +1148,7 @@
       var position = loc.file + (loc.line ? ':' + loc.line + (loc.column ? ':' + loc.column : '') : tr(" · position not verified"));
       var h = '<div class="inline-evidence external-evidence">' + (loc.line ? ref(loc.file, loc.line, '', tr("Location reported by ") + f.external.tool + tr(". Read the current code before editing."), toneOf(f.severity), loc.line, loc.endLine || loc.line, match) : fileLink(loc.file)) + '<div class="ev external-position">' + esc(position) + '</div>';
       if (!snip) h += ("<p class=\"ev\">" + tr("Source is unavailable in this report. Read this file in your editor.") + "</p>");
-      else {
+      else if (!snip.sourceId) {
         var start = loc.line ? Math.max(0, loc.line - 3) : 0, end = Math.min(snip.lines.length, start + 5);
         h += ("<pre aria-label=\"" + tr("Code excerpt from ") + "") + esc(loc.file) + '">';
         snip.lines.slice(start, end).forEach(function (text, i) { var n = start + i + 1; h += '<span class="evidence-line' + (n === loc.line ? ' focus-line' : '') + '"><span class="line-number">' + n + '  </span>' + duplicateText(text, n, match) + '</span>'; });
