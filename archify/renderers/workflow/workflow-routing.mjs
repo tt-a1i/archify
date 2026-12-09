@@ -203,7 +203,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
   // Bind route lookups before port allocation can evaluate any candidate.
   const pinChecks = createWorkflowPinChecks(scene, {
     clearStraightAutomaticPlan, pathCache, edgeSides, pathFor, labelRectFor,
-    firstRouteNodeCollision, candidateLabelRect, independentAutomaticRoute,
+    settleLabelSlides, firstRouteNodeCollision, candidateLabelRect, independentAutomaticRoute,
   }, acceptsFix);
   const {
     validateReadablePinnedGeometry, verifiedEdgeFix, verifiedPinRemovalAlternatives,
@@ -1389,13 +1389,15 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
   // The label rectangle follows from the routed path, which is fixed once it is
   // cached; keying on that object means a re-routed edge gets a fresh rectangle.
   const LABEL_RECT_CACHE = new WeakMap();
+  let settledSlides = null;
 
   function labelRectFor(edge, relationIndex) {
     if (!edge.label || !nodes.has(edge.from) || !nodes.has(edge.to)) return null;
     const routed = pathFor(edge);
+    const settled = settledSlides?.get(edge);
     const cached = LABEL_RECT_CACHE.get(routed);
-    if (cached) return cached;
-    const [lx, ly] = workflowEdgeLabelPoint(edge, routed.points);
+    if (cached && (!settled || (cached.lx === settled[0] && cached.ly === settled[1]))) return cached;
+    const [lx, ly] = settled || workflowEdgeLabelPoint(edge, routed.points, false);
     const width = workflowLabelWidth(edge.label, edge);
     const rect = {
       relation: edge,
@@ -1410,6 +1412,21 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     };
     LABEL_RECT_CACHE.set(routed, rect);
     return rect;
+  }
+
+  function settleLabelSlides() {
+    const chosen = new Map();
+    for (const edge of workflow.edges) {
+      if (!edge.label || !nodes.has(edge.from) || !nodes.has(edge.to)) continue;
+      const routed = pathCache.get(edge);
+      if (!routed) continue;
+      chosen.set(edge, workflowEdgeLabelPoint(edge, routed.points, false));
+      LABEL_RECT_CACHE.delete(routed);
+    }
+    for (const edge of chosen.keys()) {
+      chosen.set(edge, workflowEdgeLabelPoint(edge, pathCache.get(edge).points, true, chosen));
+    }
+    settledSlides = chosen;
   }
 
   return {

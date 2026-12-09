@@ -745,7 +745,7 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
     return { rawCandidates, candidates, outsideRight };
   }
 
-  function workflowEdgeLabelPoint(edge, points) {
+  function workflowEdgeLabelPoint(edge, points, slide = false, chosen = null) {
     // Offsets move the label after its automatic position is chosen. An
     // explicit zero stays on that position. labelAt remains the absolute point.
     if (!edge.labelAt && (edge.labelDx !== undefined || edge.labelDy !== undefined)) {
@@ -826,8 +826,104 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
         && ly - EDGE_LABEL_ASCENT + EDGE_LABEL_HEIGHT <= top + laneHeight(index) - 4;
     });
     const preferred = pointOn(segments[0]?.index ?? 0);
-    if (!edge.label || !segments[0]?.horizontal || segments[0].length >= width + 8
-        || clearOfNodes(preferred)) return preferred;
+    const slideOffUnrelatedNode = (point, segmentIndex) => {
+      const rectAt = (lx, ly) => ({
+        x: lx - width / 2,
+        y: ly - EDGE_LABEL_ASCENT,
+        width,
+        height: EDGE_LABEL_HEIGHT,
+      });
+      const verticalGap = (rect, node) => {
+        if (rect.y >= node.y + node.height) return rect.y - (node.y + node.height);
+        if (node.y >= rect.y + rect.height) return node.y - (rect.y + rect.height);
+        return 0;
+      };
+      const overlapX = (rect, node) => Math.min(rect.x + rect.width, node.x + node.width) - Math.max(rect.x, node.x);
+      const tucked = (lx, ly) => {
+        const rect = rectAt(lx, ly);
+        return [...nodes.values()].some((node) => node.id !== edge.from && node.id !== edge.to
+          && overlapX(rect, node) > 0 && verticalGap(rect, node) <= 8);
+      };
+      const coversPlacedLabel = (rect) => {
+        for (const other of workflow.edges) {
+          if (other === edge || !other.label || !Array.isArray(other.labelAt)) continue;
+          const otherWidth = workflowLabelWidth(other.label, other);
+          const pinned = {
+            x: other.labelAt[0] - otherWidth / 2,
+            y: other.labelAt[1] - EDGE_LABEL_ASCENT,
+            width: otherWidth,
+            height: EDGE_LABEL_HEIGHT,
+          };
+          if (rectsOverlap(rect, pinned, -2)) return true;
+        }
+        for (const item of obstacleGrid.query(rectToBounds(rect))) {
+          if (item.kind !== 'label' || item.edge === edge) continue;
+          if (rectsOverlap(rect, item.rect, -2)) return true;
+        }
+        if (chosen) {
+          for (const [other, otherPoint] of chosen) {
+            if (other === edge || !other.label || !otherPoint) continue;
+            const otherWidth = workflowLabelWidth(other.label, other);
+            const occupied = {
+              x: otherPoint[0] - otherWidth / 2,
+              y: otherPoint[1] - EDGE_LABEL_ASCENT,
+              width: otherWidth,
+              height: EDGE_LABEL_HEIGHT,
+            };
+            if (rectsOverlap(rect, occupied, -2)) return true;
+          }
+        }
+        return false;
+      };
+      const crowdsRoute = (rect) => {
+        // The grid only returns cells this box touches. A route within the
+        // 4px clearance can sit entirely in the next cell, so the lookup
+        // reaches that far. The measurement below still uses the real segment.
+        const clearancePx = 4;
+        const bounds = rectToBounds(rect);
+        for (const item of obstacleGrid.query({
+          minX: bounds.minX - clearancePx, minY: bounds.minY - clearancePx,
+          maxX: bounds.maxX + clearancePx, maxY: bounds.maxY + clearancePx,
+        })) {
+          if (item.kind !== 'route' || item.edge === edge) continue;
+          const routePoints = item.routed?.points ?? [];
+          for (let index = 0; index < routePoints.length - 1; index += 1) {
+            const clearance = segmentRectClearance({
+              start: routePoints[index],
+              end: routePoints[index + 1],
+            }, rect);
+            if (clearance != null && clearance < clearancePx) return true;
+          }
+        }
+        return false;
+      };
+      const coversHeading = (rect) => sceneLabelObstacles()
+        .some((obstacle) => rectsOverlap(rect, obstacle));
+      if (edge.labelDx !== undefined || edge.labelDy !== undefined || !tucked(point[0], point[1])) return point;
+      const [start, end] = [points[segmentIndex], points[segmentIndex + 1]];
+      const low = Math.min(start[0], end[0]);
+      const high = Math.max(start[0], end[0]);
+      const pad = 2;
+      const candidates = [];
+      for (const node of nodes.values()) {
+        if (node.id === edge.from || node.id === edge.to) continue;
+        candidates.push(node.x - pad - width / 2, node.x + node.width + pad + width / 2);
+      }
+      const open = candidates.filter((x) => {
+        const rect = rectAt(x, point[1]);
+        return x >= low && x <= high
+          && !tucked(x, point[1]) && clearOfNodes([x, point[1]])
+          && !coversPlacedLabel(rect) && !crowdsRoute(rect) && !coversHeading(rect);
+      });
+      if (!open.length) return point;
+      open.sort((left, right) => Math.abs(left - point[0]) - Math.abs(right - point[0]) || left - right);
+      return [open[0], point[1]];
+    };
+    if (!edge.label || !segments[0]?.horizontal) return preferred;
+    if (segments[0].length >= width + 8) {
+      return slide ? slideOffUnrelatedNode(preferred, segments[0].index) : preferred;
+    }
+    if (clearOfNodes(preferred)) return preferred;
     for (const segment of segments.slice(1)) {
       if (segment.length < 28) continue;
       const point = pointOn(segment.index);
