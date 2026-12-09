@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {deflateSync} from 'node:zlib';
+import vm from 'node:vm';
 import {ChromeVisualBrowser,findChrome,runBrowserCheck} from '../archify/bin/visual-check.mjs';
 import {checkExplainerHtml} from '../archify/explainer/check.mjs';
 import {EXPLAINER_PACKAGED_READER_JS,unpackPageBundle} from '../archify/explainer/page-bundle.mjs';
@@ -25,6 +26,39 @@ test('common public HTML QA measures real keyboard, references, themes and horiz
   const invalid=artifact('invalid',`<!doctype html><html><head>${style}</head><body><div style="width:2000px">Overflow</div><a href="#absent">Missing</a><div role="button" tabindex="-1" onclick="void 0">Unreachable</div><script>console.error('deliberate regression')</script></body></html>`);
   const measured=await inspectPublicHtml(browser,{artifactPath:invalid,width:1280});assert.ok(measured.scrollWidth>1280);assert.ok(measured.overflowElements.length);assert.ok(measured.keyboardIssues.length);assert.ok(measured.references.length);assert.ok(measured.references[0].stableComponent);assert.equal(measured.references[0].text,'Missing');assert.ok(measured.consoleErrors.some(e=>e.includes('deliberate regression')));
  }finally{await browser.close();}
+});
+test('mock CDP radio traversal safely evaluates special-character group names',async()=>{
+ const name='group"\'\\';
+ const radios=['0','1'].map(qaKey=>({dataset:{qaKey,qaPath:`input:nth-of-type(${Number(qaKey)+1})`},textContent:`Choice ${qaKey}`,type:'radio',name,tabIndex:0,id:'',tagName:'INPUT',getAttribute(attribute){return attribute==='aria-label'?this.textContent:null;},closest(){return null;}}));
+ let active=-1,tabbed=false,arrowRights=0;
+ const body={dataset:{},blur(){active=-1;}};
+ const document={body:{offsetHeight:1},fonts:{status:'loaded'},activeElement:body,querySelector(){return null;},querySelectorAll(selector){
+  if(selector==='input[type=radio][data-qa-key]'||selector==='[data-qa-key]')return radios;
+  throw new Error(`Unexpected selector: ${selector}`);
+ }};
+ const context=vm.createContext({document,window:{scrollTo(){}}});
+ const expressions=[];
+ const browser={sessionPromise:Promise.resolve('mock-session'),cdp:{subscribe(){return()=>{};},waitFor:async()=>({}),async send(method,params){
+  if(method==='Runtime.evaluate') {
+   expressions.push(params.expression);
+   if(params.expression.includes('public-html-qa-v2'))return {result:{value:{controlCount:radios.length}}};
+   try {return {result:{value:structuredClone(vm.runInContext(params.expression,context))}};}
+   catch(error){return {exceptionDetails:{exception:{description:error.message}}};}
+  }
+  if(method==='Input.dispatchKeyEvent'&&params.type==='keyDown') {
+   if(params.key==='Tab'){active=active===-1&&!tabbed?0:-1;tabbed=true;}
+   if(params.key==='ArrowRight'){arrowRights++;if(active!==-1)active=(active+1)%radios.length;}
+   document.activeElement=active===-1?body:radios[active];
+  }
+  return {};
+ }}};
+ const measured=await inspectPublicHtml(browser,{artifactPath:artifact('radio-special-name','<!doctype html><title>mock CDP</title>'),width:1280});
+ assert.deepEqual(measured.keyboardTraversal,{count:2,reached:2,missing:[],ok:true});
+ assert.deepEqual(measured.consoleErrors,[]);
+ assert.equal(arrowRights,2,'ArrowRight reaches both radio siblings');
+ const siblingCount=expressions.find(expression=>expression.includes('input[type=radio][data-qa-key]'));
+ assert.ok(siblingCount?.includes(`.filter(e=>e.name===${JSON.stringify(name)})`));
+ assert.ok(!siblingCount.includes('[name='),'the raw name is not interpolated into a CSS selector');
 });
 function formalDocument(){return {schema_version:1,diagram_type:'explainer',meta:{id:'browser-case',title:'A test explanation',locale:'en'},answer:{summary:'Read the cache first.',reasons:['Fewer database queries'],scope:'Illustrative request path'},panels:[{id:'why',title:'Why does it work?',blocks:[{id:'claim',type:'prose',text:'A cached read takes [5ms](typical:Illustrative timing only, not measured).'}]}],sources:[{id:'example',title:'Example'}]};}
 test('packaged image export traverses the root and preserves retained SVG geometry',()=>{
