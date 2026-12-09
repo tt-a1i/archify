@@ -28,11 +28,10 @@ function findOnPath(command, env, platform, resolveExecutable) {
   const pathApi = platform === 'win32' ? path.win32 : path.posix;
   const directories = String(env.PATH || '').split(pathApi.delimiter).filter(Boolean);
   const extensions = platform === 'win32'
-    ? String(env.PATHEXT || '.EXE').split(';').filter((ext) => /^\.exe$/i.test(ext))
+    ? String(env.PATHEXT || '.EXE;.CMD;.BAT;.COM').split(';').filter(Boolean)
     : [''];
-  const executableExtensions = platform === 'win32' && !extensions.length ? ['.EXE'] : extensions;
   for (const directory of directories) {
-    for (const extension of executableExtensions) {
+    for (const extension of extensions) {
       const candidate = pathApi.join(directory, `${command}${extension}`);
       const resolved = resolveExecutable(candidate, platform);
       if (resolved) return resolved;
