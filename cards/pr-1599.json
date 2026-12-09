@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1599,
+  "author": "alexander-zimmermann",
+  "title": "feat(viewer): add opt-in meta.return close control (#1561)",
+  "mergedAt": "2026-12-09T01:15:58Z",
+  "mergeCommit": "a1639a13c99fb60d0bc8ac1a3611fd6ee70e2e1c",
+  "url": "https://github.com/tt-a1i/archify/pull/1599"
+}
