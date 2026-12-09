@@ -355,8 +355,9 @@
       if(spec.image&&plan.images?.[spec.image]){
         const open=el('button','note-screen-open'),screen=el('img','note-screen');screen.alt=spec.title;open.type='button';open.setAttribute('aria-label','Enlarge screen: '+spec.title);
         open.onclick=()=>enlargeScreen(screen);open.append(screen);item.append(open);item.classList.add('has-screen');
-        // The size is set before the data URL decodes, since the note is measured as soon as it is built.
-        const size=screenSizes.get(plan.images[spec.image]);if(size?.[0])[screen.width,screen.height]=size;screen.src=plan.images[spec.image];
+        // A screen dropped from memory loads after the note is fitted, which makes the note taller, so it is fitted again.
+        screen.addEventListener('load',()=>refitNote(item));
+        screen.src=plan.images[spec.image];
       }
       if(spec.body)item.append(el('p','note-body',spec.body));
       for(const field of spec.fields||[]){const row=el('div','note-field');row.append(el('span','note-term',field.label),el('span','note-detail',field.detail));body.append(row);}
@@ -380,6 +381,10 @@
       const shape=nodeShape(nodes.find(node=>node.dataset.nodeId===spec.anchor));item.style.setProperty('--note-ink',shape?getComputedStyle(shape).stroke:getComputedStyle(svg).getPropertyValue('--frontend-stroke'));
       annotations.push({spec,item,width:noteWidth(spec),height:0,position:null});
     }
+  }
+  function refitNote(item){
+    const note=annotations.find(note=>note.item===item);if(!note)return;
+    note.fitWidth=null;if(!playing)seek(t,false);
   }
   function projectBox(b,camera){return {x:layout.left+(b.x*camera.scale+camera.x)/stageWidth*1000,y:layout.top+(b.y*camera.scale+camera.y)/stageWidth*1000,w:b.width*camera.scale/stageWidth*1000,h:b.height*camera.scale/stageWidth*1000};}
   function projected(id,camera){const b=boxes.get(id);return b?projectBox(b,camera):null;}
@@ -519,8 +524,9 @@
       });
     }
   }
-  const screenSizes=new Map(),screensMeasured=Object.values(plan.images||{}).map(src=>{const image=new Image();image.src=src;return image.decode().then(()=>screenSizes.set(src,[image.naturalWidth,image.naturalHeight]),()=>{});});
+  // Screens decoded before the story is ready show at full size on the frame their note is first fitted.
+  const screensDecoded=Object.values(plan.images||{}).map(src=>{const image=new Image();image.src=src;return image.decode().catch(()=>{});});
   new ResizeObserver(resize).observe(stage);
   window.Story={seek,play,pause,setSound,setAppearance,duration:total,shots,plan,mode,actions,audioCues,metrics(){return {samples:[...samples],sourceNodes:nodes.length,sourceEdges:edgeById.size,nativeAnimations:nativeAnimations.length,openingView:openingScans.has(0)?'scan-'+openingScans.get(0).axis:'fit',sound:soundOn,audioTime:audioOrigin!==null?Math.max(playbackStart,audioContext.currentTime-audioOrigin):t,audioPlaying:!!audioSources.size,playing};},resetMetrics(){samples=[];}};
-  Promise.all([document.fonts.ready,...screensMeasured]).then(()=>{resize();document.documentElement.dataset.storyReady='true';window.storyReady=true;});
+  Promise.all([document.fonts.ready,...screensDecoded]).then(()=>{resize();document.documentElement.dataset.storyReady='true';window.storyReady=true;});
 })();

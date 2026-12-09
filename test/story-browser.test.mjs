@@ -6,6 +6,7 @@ import path from 'node:path';
 import {execFileSync,spawnSync} from 'node:child_process';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import vm from 'node:vm';
+import {deflateSync} from 'node:zlib';
 import {ChromeVisualBrowser,findChrome} from '../archify/bin/visual-check.mjs';
 import {audioIsComplete,decodeDiagnostics,ffmpegVersion,isFfmpeg80} from './ffmpeg-diagnostics.mjs';
 
@@ -333,6 +334,39 @@ test('a point screen opens enlarged by pointer or keyboard, pauses the story and
   await press('Enter','Enter',13);assert.equal((await state()).open,false,'the Close button closes the screen from the keyboard');
   await press('Enter','Enter',13);assert.equal((await inStory('win.Story.seek(0);return viewer().open;')),false,'leaving the step closes its enlarged screen');
   assert.deepEqual(errors,[]);
+});
+
+test('a dense note stays above the caption when its screen loads after the note is laid out',{
+  timeout:60000,skip:chrome?false:'Set ARCHIFY_CHROME for the real-browser story check.',
+},async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'archify-story-screen-load-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const source=path.join(dir,'source.html'),plan=path.join(dir,'brief.json'),output=path.join(dir,'story.html'),cli=path.join(skill,'bin/archify.mjs');
+  execFileSync(process.execPath,[cli,'render','workflow',path.join(skill,'examples/agent-tool-call.workflow.json'),source]);
+  fs.mkdirSync(path.join(dir,'screens'));
+  // A PNG, since Chrome keeps a decoded SVG screen through garbage collection.
+  const crcTable=Uint32Array.from({length:256},(_,n)=>{let c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;return c>>>0;});
+  const crc32=bytes=>{let c=0xffffffff;for(const byte of bytes)c=crcTable[(c^byte)&0xff]^(c>>>8);return (c^0xffffffff)>>>0;};
+  const chunk=(type,data)=>{const out=Buffer.alloc(12+data.length);out.writeUInt32BE(data.length,0);out.write(type,4,'ascii');data.copy(out,8);out.writeUInt32BE(crc32(out.subarray(4,8+data.length)),8+data.length);return out;};
+  const width=625,height=618,header=Buffer.alloc(13);header.writeUInt32BE(width,0);header.writeUInt32BE(height,4);header[8]=8;header[9]=2;
+  const rows=Buffer.alloc((width*3+1)*height,0xee);for(let y=0;y<height;y++)rows[y*(width*3+1)]=0;
+  fs.writeFileSync(path.join(dir,'screens/approval.png'),Buffer.concat([Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]),chunk('IHDR',header),chunk('IDAT',deflateSync(rows)),chunk('IEND',Buffer.alloc(0))]));
+  fs.writeFileSync(plan,JSON.stringify({version:2,title:'Show the screen of a step',intro:'Establish the flow.',outro:'Return to the flow.',scenes:[{title:'Read the screen',points:[{anchor:'approval',title:'The reviewer approves the call',text:'The screen shows what the reviewer decides on: the tool, its arguments and the risk the planner assigned. '.repeat(3).trim(),image:'screens/approval.png'}]}]}));
+  execFileSync(process.execPath,[cli,'story','attach',source,plan,output,'--json']);
+  const browser=new ChromeVisualBrowser(chrome);t.after(()=>browser.close());const session=await browser.sessionPromise;
+  const send=(method,params={})=>browser.cdp.send(method,params,session,30000);
+  const evaluate=async expression=>{const result=await send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true,userGesture:true});assert.equal(result.exceptionDetails,undefined,result.exceptionDetails?.exception?.description);return result.result?.value;};
+  await send('Network.enable');await send('Network.setBlockedURLs',{urls:['http://*','https://*','ws://*','wss://*']});
+  await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+  const loaded=browser.cdp.waitFor('Page.loadEventFired',session);await send('Page.navigate',{url:pathToFileURL(output).href});await loaded;
+  await evaluate(`(async()=>{await Archify.story.setView('story');const win=document.querySelector('.story-panel iframe').contentWindow;if(!win.storyReady)throw Error('Story did not initialize');win.Story.setSound(false);})()`);
+  // Garbage collection drops the screen decoded while the story got ready, as it does during a long playback, so the note is laid out before its screen loads.
+  await send('HeapProfiler.collectGarbage');
+  const shown=await evaluate(`(async()=>{await Archify.story.play();const win=document.querySelector('.story-panel iframe').contentWindow,doc=win.document,shot=win.Story.shots.find(shot=>shot.annotations?.some(note=>note.image)),at=shot.start+shot.annotations.find(note=>note.image).at+.9;
+    await new Promise(resolve=>{const wait=()=>win.Story.metrics().audioTime>=at?resolve():requestAnimationFrame(wait);wait();});
+    await new Promise(resolve=>requestAnimationFrame(resolve));win.Story.pause();
+    const note=doc.querySelector('.note-screen').closest('.note');return {noteBottom:Math.round(note.getBoundingClientRect().bottom),captionTop:Math.round(doc.querySelector('.subtitle').getBoundingClientRect().top),screenLoaded:doc.querySelector('.note-screen').complete};})()`);
+  assert.equal(shown.screenLoaded,true);
+  assert.ok(shown.noteBottom<=shown.captionTop,`the note (bottom ${shown.noteBottom}px) stays above the caption (top ${shown.captionTop}px)`);
 });
 
 
