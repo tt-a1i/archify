@@ -104,7 +104,7 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum) {
     workflowLegendEntries, nodeContext, laneHeight, laneTop, workflowLegendLayout, nodeTextFit,
     nodes, edgeSteps, nodeStep, phaseSpan, groupSpan, groupCaptionBox,
   } = scene;
-  const { pathFor, labelRectFor, independentAutomaticRoute, workflowEdgeLabelPoint } = router;
+  const { pathFor, labelRectFor, independentAutomaticRoute } = router;
 
   function renderLane(lane, index) {
     const renderedLaneWidth = scene.renderedLaneWidth;
@@ -207,9 +207,9 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum) {
 
   function renderEdgeLabel(edge, index) {
     if (!edge.label) return '';
-    const routed = pathFor(edge);
-    const [lx, ly] = workflowEdgeLabelPoint(edge, routed.points);
-    const labelW = workflowLabelWidth(edge.label, edge);
+    const rect = labelRectFor(edge, workflow.edges.indexOf(edge));
+    if (!rect) return '';
+    const { lx, ly, width: labelW } = rect;
     return `        <g data-detail="context" ${focusEdgeAttrs(edge.from, edge.to, edge.label, index, edge.id)}${changeEdgeAttrs(changeReview, edge)}>
           <rect x="${lx - labelW / 2}" y="${ly - EDGE_LABEL_ASCENT}" width="${labelW}" height="${EDGE_LABEL_HEIGHT}" rx="3" class="c-mask"/>
           <text x="${lx}" y="${ly}" class="${!edge.variant || edge.variant === 'default' ? 't-muted' : edgeLabelAccent(edge.variant)}" font-size="8" text-anchor="middle">${renderChangeEdgePrefix(edge)}${esc(edge.label)}</text>
