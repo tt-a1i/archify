@@ -103,6 +103,13 @@ export const PUBLISHED_CASES = [
     lang: 'en',
   },
   {
+    artifact: 'cases/open-webui-tool-approval-monty-sandbox.architecture.html',
+    input: 'cases/open-webui-tool-approval-monty-sandbox.architecture.json',
+    title: 'Open WebUI: Tool Approval, Decisions Review & Monty Sandbox',
+    description: "Explore Open WebUI's SHA-256 tool approval hashes, 5s Decisions review, agent_session JWTs, AST-only Monty sandbox, and SSRF-safe HTTP bridge at f8e9e6c.",
+    lang: 'en',
+  },
+  {
     artifact: 'cases/explainer/tls-first-visit.html',
     input: 'cases/explainer/tls-first-visit.archify.md',
     title: 'What happens when a browser opens an HTTPS site for the first time?',
