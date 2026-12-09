@@ -89,6 +89,13 @@ export const PUBLISHED_CASES = [
     lang: 'en',
   },
   {
+    artifact: 'cases/codex-approval-guardian-sandbox.architecture.html',
+    input: 'cases/codex-approval-guardian-sandbox.architecture.json',
+    title: 'OpenAI Codex: Approval, Guardian & Sandbox Boundary Map',
+    description: "Explore OpenAI Codex's approval hooks, human-once locks, Guardian review scope, denied-read sandbox guards, and OS backend selection at d482f28.",
+    lang: 'en',
+  },
+  {
     artifact: 'cases/explainer/tls-first-visit.html',
     input: 'cases/explainer/tls-first-visit.archify.md',
     title: 'What happens when a browser opens an HTTPS site for the first time?',
