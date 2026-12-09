@@ -82,6 +82,13 @@ export const PUBLISHED_CASES = [
     lang: 'en',
   },
   {
+    artifact: 'cases/langgraph-pregel-interrupt-checkpoint.architecture.html',
+    input: 'cases/langgraph-pregel-interrupt-checkpoint.architecture.json',
+    title: 'LangGraph 1.3: Pregel Durability, Interrupt & Checkpoint Map',
+    description: "Explore LangGraph 1.3's Pregel durability modes (async, sync, exit), order-indexed interrupt() replay, and selective commit() at pinned commit 07eb85e.",
+    lang: 'en',
+  },
+  {
     artifact: 'cases/explainer/tls-first-visit.html',
     input: 'cases/explainer/tls-first-visit.archify.md',
     title: 'What happens when a browser opens an HTTPS site for the first time?',
