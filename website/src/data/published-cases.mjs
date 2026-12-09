@@ -96,6 +96,13 @@ export const PUBLISHED_CASES = [
     lang: 'en',
   },
   {
+    artifact: 'cases/n8n-task-runner-broker-sandbox.architecture.html',
+    input: 'cases/n8n-task-runner-broker-sandbox.architecture.json',
+    title: 'n8n Task Runner: Broker Auth, WS Liveness & JS Sandbox Map',
+    description: "Explore n8n Task Runner's single-use grant tokens, duplicate ID eviction, 80% shutdown drain cap, JS VM hardening, and require() Proxy membrane at b43661d.",
+    lang: 'en',
+  },
+  {
     artifact: 'cases/explainer/tls-first-visit.html',
     input: 'cases/explainer/tls-first-visit.archify.md',
     title: 'What happens when a browser opens an HTTPS site for the first time?',
