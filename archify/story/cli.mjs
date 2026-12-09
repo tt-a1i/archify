@@ -33,10 +33,23 @@ const CHOREO_ACTIONS = new Set(['validate', 'svg', 'stage', 'video']);
 const VALUE_FLAGS = new Set(['--repo-root', '--theme', '--preset', '--quality', '--format', '--fps', '--start', '--seconds']);
 
 function runGit(repoRoot, args) {
-  return spawnSync('git', ['--no-replace-objects', '-C', repoRoot, ...args], {
+  return spawnSync('git', [
+    '--no-replace-objects',
+    '-c', 'core.fsmonitor=false',
+    '-c', 'core.hooksPath=',
+    '-C', repoRoot,
+    ...args,
+  ], {
     encoding: 'utf8',
     maxBuffer: 16 * 1024 * 1024,
-    env: { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' },
+    windowsHide: true,
+    env: {
+      ...process.env,
+      GIT_NO_LAZY_FETCH: '1',
+      GIT_ALLOW_PROTOCOL: '',
+      GIT_TERMINAL_PROMPT: '0',
+      NoDefaultCurrentDirectoryInExePath: '1',
+    },
   });
 }
 
