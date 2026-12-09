@@ -313,17 +313,23 @@ function assertSpacingHeld(plain, shifted) {
   assert.deepEqual(gapsOf(shifted), gapsOf(plain));
 }
 
-test('a standard offset that covers another arrow keeps the routes and stays accepted', () => {
-  const plain = compileWorkflow({ workflow: twoRowWorkflow(), qualityProfile: 'standard' });
-  const shifted = compileWorkflow({
-    workflow: twoRowWorkflow({ labelDy: 138 }),
-    qualityProfile: 'standard',
-  });
-  assert.equal(plain.ok, true, JSON.stringify(diagnosticsOf(plain)));
-  assert.equal(shifted.ok, true, JSON.stringify(diagnosticsOf(shifted)));
-  assertSpacingHeld(plain, shifted);
-  const diagnostics = diagnosticsOf(shifted);
-  assert.equal(diagnostics.some(diagnostic => diagnostic.code === 'workflow/node-overlap'), false);
+test('an offset that covers another arrow keeps the routes and fails clearance', () => {
+  for (const qualityProfile of ['standard', 'showcase']) {
+    const plain = compileWorkflow({ workflow: twoRowWorkflow(), qualityProfile });
+    const shifted = compileWorkflow({
+      workflow: twoRowWorkflow({ labelDy: 138 }),
+      qualityProfile,
+    });
+    assert.equal(plain.ok, true, JSON.stringify(diagnosticsOf(plain)));
+    assert.equal(shifted.ok, false, JSON.stringify(diagnosticsOf(shifted)));
+    assertSpacingHeld(plain, shifted);
+    const diagnostics = diagnosticsOf(shifted);
+    assert.equal(diagnostics.some(diagnostic => diagnostic.code === 'workflow/node-overlap'), false);
+    assert.ok(
+      diagnostics.some(diagnostic => diagnostic.message.includes('[composition/label-route-clearance]')),
+      JSON.stringify(diagnostics),
+    );
+  }
 });
 
 function phaseWorkflow(offset = {}) {
