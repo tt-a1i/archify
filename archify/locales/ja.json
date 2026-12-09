@@ -280,7 +280,7 @@
   "viewer.passport.upstream.trace": "アップストリームの編集済み到達可能性をトレース",
   "viewer.passport.downstream.trace": "ダウンストリームの編集済み到達可能性をトレース",
   "viewer.passport.close": "セマンティックパスポートを閉じる",
-  "viewer.passport.move": "セマンティックパスポートを移動します。ドラッグ、矢印キー、またはHomeキーでリセットします。",
+  "viewer.passport.move": "セマンティックパスポートを移動します。ドラッグまたは矢印キーで移動し、Homeキーで位置をリセットします。",
   "viewer.passport.copy": "リンクをコピー",
   "viewer.passport.copy.focus": "フォーカス中のノードへのリンクをコピー",
   "viewer.passport.relations": "関係",
