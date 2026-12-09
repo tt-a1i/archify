@@ -142,6 +142,40 @@ mod local {
  assert.equal(site(19).target.line, 18, 'a local declaration takes precedence over globs');
 });
 
+for (const reexport of ['*', 'work']) test(`Rust depth-limited ${reexport} reexports explain unresolved call navigation`, t => {
+ const chain = Array.from({length: 40}, (_, i) =>
+  `pub mod via${i} { pub use crate::${i === 39 ? 'target' : `via${i + 1}`}::${reexport}; }`);
+ const root = fixture(t, {'src/lib.rs': [
+  'pub mod target { pub fn work() {} }',
+  ...chain,
+  'pub fn caller() {',
+  ' via0::work();',
+  ' { use crate::via0::work; work(); }',
+  ' { use crate::via0::*; work(); }',
+  ' std::mem::drop(1);',
+  ' target::work();',
+  ' { use crate::via0::*; use crate::target::*; work(); }',
+  '}',
+ ].join('\n')});
+ const facts = capture(root);
+ assert.deepEqual(schemaErrors('raw-facts', facts), []);
+ assert.equal(facts.parse_errors, undefined, 'valid syntax must not be reported as a parse failure');
+ assert.equal(facts.calls.length, 6);
+ for (const call of facts.calls.slice(0, 3)) {
+  assert.equal(call.resolution, 'unresolved');
+  assert.equal(call.target, undefined);
+  assert.equal(call.reason, 'rust-resolution-depth-limit');
+ }
+ assert.equal(facts.calls[3].reason, 'no-local-function-binding', 'depth state must not leak to another call');
+ for (const call of facts.calls.slice(4)) {
+  assert.equal(call.resolution, 'rust-direct-function');
+  assert.equal(call.reason, undefined, 'a successful shorter route must not carry the depth diagnostic');
+ }
+ const question = buildQuestion({root, facts, entry: 'src/lib.rs', symbol: 'caller', question: 'Where do these calls go?'});
+ assert.deepEqual(question.calls.records.slice(0, 3).map(record => record.targetNavigation),
+  Array.from({length: 3}, () => ({status: 'unresolved', location: null, reason: 'rust-resolution-depth-limit'})));
+});
+
 test('Rust depth-limited glob results do not hide a shorter alias path', t => {
  // The first route exhausts the existing depth guard while following the
  // provider's alias; the second reaches the same binding with room to resolve it.

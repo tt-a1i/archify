@@ -130,7 +130,11 @@ enum Binding {
 // A query may revisit the same name through many glob paths. Include depth:
 // a result limited by the recursion guard must not hide a shallower result.
 // Keep this cache query-local because Analysis is populated between queries.
-type LookupCache = BTreeMap<(usize, String, usize), Option<Binding>>;
+#[derive(Default)]
+struct LookupCache {
+    bindings: BTreeMap<(usize, String, usize), Option<Binding>>,
+    depth_limited: bool,
+}
 #[derive(Clone)]
 struct TraitMethod {
     file: String,
@@ -1774,7 +1778,7 @@ impl Analysis {
         }
     }
     fn lookup(&self, module: usize, name: &str, depth: usize) -> Option<Binding> {
-        self.lookup_cached(module, name, depth, &mut LookupCache::new())
+        self.lookup_cached(module, name, depth, &mut LookupCache::default())
     }
     fn lookup_cached(
         &self,
@@ -1784,10 +1788,11 @@ impl Analysis {
         cache: &mut LookupCache,
     ) -> Option<Binding> {
         if depth > 32 {
+            cache.depth_limited = true;
             return None;
         }
         let key = (module, name.to_owned(), depth);
-        if let Some(binding) = cache.get(&key) {
+        if let Some(binding) = cache.bindings.get(&key) {
             return binding.clone();
         }
         let m = &self.modules[module];
@@ -1816,11 +1821,11 @@ impl Analysis {
                 None
             }
         };
-        cache.insert(key, result.clone());
+        cache.bindings.insert(key, result.clone());
         result
     }
     fn follow(&self, module: usize, b: Binding, depth: usize) -> Option<Binding> {
-        self.follow_cached(module, b, depth, &mut LookupCache::new())
+        self.follow_cached(module, b, depth, &mut LookupCache::default())
     }
     fn follow_cached(
         &self,
@@ -1904,7 +1909,7 @@ impl Analysis {
         is_use: bool,
         depth: usize,
     ) -> Option<Binding> {
-        self.resolve_cached(module, parts, absolute, is_use, depth, &mut LookupCache::new())
+        self.resolve_cached(module, parts, absolute, is_use, depth, &mut LookupCache::default())
     }
     fn resolve_cached(
         &self,
@@ -1915,7 +1920,11 @@ impl Analysis {
         depth: usize,
         cache: &mut LookupCache,
     ) -> Option<Binding> {
-        if parts.is_empty() || depth > 32 {
+        if parts.is_empty() {
+            return None;
+        }
+        if depth > 32 {
+            cache.depth_limited = true;
             return None;
         }
         let krate = self.modules[module].krate;
@@ -2688,8 +2697,12 @@ impl Scanner<'_> {
         } else if let Some(p) = path {
             let parts = path_parts(&p.path);
             let mut target = None;
+            let mut cache = LookupCache::default();
             if p.qself.is_none() && !parts.is_empty() {
-                target = self.resolve_call_path(p);
+                target = self.resolve_call_path_cached(p, &mut cache);
+            }
+            if target.is_none() && cache.depth_limited {
+                r["reason"] = json!("rust-resolution-depth-limit");
             }
             let resolved = match target {
                 Some(Binding::Function(index)) => Some((index, "rust-direct-function")),
@@ -2735,6 +2748,13 @@ impl Scanner<'_> {
         self.a.calls.push(r);
     }
     fn resolve_call_path(&self, path: &ExprPath) -> Option<Binding> {
+        self.resolve_call_path_cached(path, &mut LookupCache::default())
+    }
+    fn resolve_call_path_cached(
+        &self,
+        path: &ExprPath,
+        cache: &mut LookupCache,
+    ) -> Option<Binding> {
         if path.qself.is_some() {
             return None;
         }
@@ -2755,16 +2775,16 @@ impl Scanner<'_> {
                 if let Some((prefix, absolute)) = scope.uses.get(&parts[0]) {
                     let mut full = prefix.clone();
                     full.extend_from_slice(&parts[1..]);
-                    return self
-                        .a
-                        .resolve(self.function.module, &full, *absolute, true, 0);
+                    return self.a.resolve_cached(
+                        self.function.module, &full, *absolute, true, 0, cache,
+                    );
                 }
                 let mut found = Vec::new();
                 for glob in &scope.globs {
                     let mut full = glob.clone();
                     full.extend_from_slice(&parts);
                     if let Some(binding) =
-                        self.a.resolve(self.function.module, &full, false, true, 0)
+                        self.a.resolve_cached(self.function.module, &full, false, true, 0, cache)
                     {
                         found.push(binding)
                     }
@@ -2774,12 +2794,13 @@ impl Scanner<'_> {
                 }
             }
         }
-        self.a.resolve(
+        self.a.resolve_cached(
             self.function.module,
             &parts,
             path.path.leading_colon.is_some(),
             false,
             0,
+            cache,
         )
     }
     fn resolve_trait(&self, parts: &[String], absolute: bool) -> Option<usize> {
