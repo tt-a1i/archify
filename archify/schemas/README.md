@@ -57,6 +57,16 @@ Every diagram page, and the Explainer footer, ends with a quiet line linking to 
 feedback, GitHub Issues and the GitHub repository (star). Set `meta.feedback_links: false`
 to omit it, for example in a client-facing document; Explainer shorthand uses
 `@meta feedback_links=false`. The line never appears in SVG, image or video exports.
+Diagram pages that readers open from another site, such as a GitHub README, can set
+`meta.return: { "href": "https://github.com/owner/repo#readme" }` to end the toolbar
+with a close control. `href` is an `http(s)` URL or a relative path; other schemes,
+protocol-relative forms (a leading `//` or `\\`), whitespace, control characters and
+URLs a browser cannot parse fail validation. The
+optional `label` replaces the localized "Close". A click goes back in history when the
+reader came from `href`'s origin, which keeps that page's scroll position, and
+otherwise navigates to `href`. Without `meta.return` the page has no such control;
+embeds (`?embed=1`), pages shown in a frame (such as comparison snapshots), print and
+exports never show it.
 Sequence `meta` additionally accepts `column_fit`. The default `spread` applies whether or not `meta.viewBox` is supplied.
 Explicit `fixed` keeps the historical 108px column gap and 86px participant
 boxes. `spread` derives column distance and box width from the viewBox, with
