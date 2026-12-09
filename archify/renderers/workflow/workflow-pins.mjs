@@ -185,7 +185,7 @@ export function createWorkflowPinChecks(scene, routeAccess, acceptsFix) {
   } = scene;
   const {
     clearStraightAutomaticPlan, pathCache, edgeSides, pathFor, labelRectFor,
-    firstRouteNodeCollision, candidateLabelRect, independentAutomaticRoute,
+    settleLabelSlides, firstRouteNodeCollision, candidateLabelRect, independentAutomaticRoute,
   } = routeAccess;
 
   function verifiedEdgeFix(edge, message, mutator) {
@@ -725,15 +725,13 @@ export function createWorkflowPinChecks(scene, routeAccess, acceptsFix) {
     // Fix probes use the same reservation policy as public compilation. A
     // verified labelAt replacement retains causal label-pin evidence even when
     // deleting that pin lets automatic routing recreate its collision.
-    // Skip when any edge carries a relative/absolute label pin: straight-first
-    // would reorder corridors and scramble placed-label conflict evidence.
-    const hasLabelPins = workflow.edges.some((edge) => (
+    // Skip when an edge carries labelAt or labelSegment: straight-first would
+    // reorder corridors and scramble placed-label conflict evidence.
+    const hasLabelAtOrSegment = workflow.edges.some((edge) => (
       edge.labelAt !== undefined
-      || edge.labelDx !== undefined
-      || edge.labelDy !== undefined
       || edge.labelSegment !== undefined
     ));
-    if (!hasLabelPins) {
+    if (!hasLabelAtOrSegment) {
       for (const edge of workflow.edges) {
         if (!nodes.has(edge.from) || !nodes.has(edge.to)) continue;
         const plan = clearStraightAutomaticPlan(edge);
@@ -1021,6 +1019,7 @@ export function createWorkflowPinChecks(scene, routeAccess, acceptsFix) {
         }
       }
     }
+    settleLabelSlides();
     validateReadablePairwisePinConflicts();
   }
 

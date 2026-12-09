@@ -7,13 +7,13 @@
   "fps": 10,
   "frameCount": 54,
   "durationSeconds": 5.4,
-  "bytes": 841674,
-  "sha256": "3b3a6d867fe0785238653dc518e453db6e18b96a8b61acfe2bed857a668a91b3",
+  "bytes": 841653,
+  "sha256": "cdef67152304667429bd00af55b35503c2cbdaa5f7f217c51adb7c2036001728",
   "scenes": [
     {
       "id": "signal-flow",
       "artifact": "docs/gallery/artifacts/agent-tool-call.workflow.html",
-      "artifactSha256": "f9d4a80274c8ed0db5e103e078cc7a9972b3e097c90bc68eab41ba4b4db5c9ad",
+      "artifactSha256": "4c58021f60e3e01ee3a25f528d7378a741ef6ff850c0dbbc35940aee051319a0",
       "hash": "#focus=planner&reach=downstream",
       "eyebrow": "WORKFLOW · SIGNAL FLOW",
       "title": "Agent Tool Call",
@@ -22,7 +22,7 @@
     {
       "id": "blueprint",
       "artifact": "docs/gallery/artifacts/production-deployment.architecture.html",
-      "artifactSha256": "5b579d59412237b3b5a9fee73aa1b0221b08f1b055ab197dc80862efc26612b0",
+      "artifactSha256": "c1b05e23ee0a8b9d00aff02b3dfc006ee11a1f5a6d289cf35359f059c9c84c65",
       "hash": "#lens=backend~database",
       "eyebrow": "ARCHITECTURE · BLUEPRINT",
       "title": "Production Deployment",
@@ -31,7 +31,7 @@
     {
       "id": "classic",
       "artifact": "docs/gallery/artifacts/cache-miss.sequence.html",
-      "artifactSha256": "f370a3f4ee55bcbbe2031bf7e9b3d8d96a9bdcd99028cd034fe7e0497021958b",
+      "artifactSha256": "df95da3296673b8b1f47de114706c36f7a1110e390ca911e139f838d3f3f75d1",
       "hash": "#route=web~db",
       "eyebrow": "SEQUENCE · CLASSIC",
       "title": "Cache Miss Request",

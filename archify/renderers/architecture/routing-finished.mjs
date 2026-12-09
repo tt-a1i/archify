@@ -1,5 +1,6 @@
 import {
-  anchor, hasAuthoredLabelPlacement, normalizeRoutePoints, portHasCornerClearance, roundedPath, routeBudgetMetrics,
+  anchor, hasAuthoredLabelPlacement, normalizeRoutePoints,
+  normalizeRoutePointsTransient, portHasCornerClearance, roundedPath, routeBudgetMetrics,
 } from '../shared/geometry.mjs';
 import {
   AUTOMATIC_PORT_CORNER_GUTTER, READABLE_FRAME_GAP, SIDE_ORDER, closeParallelRuns, facingPortCorridor,
@@ -213,24 +214,41 @@ export function createFinishedRouteRepairs({
         && oldSides.fromSide === inferred.fromSide && oldSides.toSide === inferred.toSide
         && !routeClearsComponents(conn,
           routedForGeometryWithoutGrid(conn, [], connectionGeometry(conn, oldSides)).points, 2, []);
-      const seen = new Set([JSON.stringify(before)]);
+      const routePointsKey = pts => {
+        let key = '';
+        for (let i = 0, len = pts.length; i < len; i += 1) {
+          key += `${pts[i][0]},${pts[i][1]};`;
+        }
+        return key;
+      };
+      const seen = new Set([routePointsKey(before)]);
       const candidates = [];
       function consider(raw, sides, from, to) {
         if (!limit || !probes) return;
         limit -= 1;
         probes -= 1;
-        const points = normalizeRoutePoints(raw);
-        if (points.length < 2 || points.length > maxPoints || terminal(points) < minimumApproach
-          || points.slice(1).some((end, index) => end[0] !== points[index][0] && end[1] !== points[index][1])
-          || !points.every(inScene)) return;
-        if (!joint && !crossed.size && !stretch && !(keepEndpointSides && oldJogs) && points.length > 4) return;
+        const { points, idempotent } = normalizeRoutePointsTransient(raw);
+        const pointCount = points.length;
+        if (pointCount < 2 || pointCount > maxPoints) return;
+        const pLast = points[pointCount - 1];
+        const pPrev = points[pointCount - 2];
+        if (Math.abs(pLast[0] - pPrev[0]) + Math.abs(pLast[1] - pPrev[1]) < minimumApproach) return;
+        for (let i = 0; i < pointCount; i += 1) {
+          const pt = points[i];
+          if (pt[0] < 0 || pt[1] < 0 || pt[0] > viewBox[0] || pt[1] > viewBox[1]) return;
+          if (i > 0) {
+            const prev = points[i - 1];
+            if (pt[0] !== prev[0] && pt[1] !== prev[1]) return;
+          }
+        }
+        if (!joint && !crossed.size && !stretch && !(keepEndpointSides && oldJogs) && pointCount > 4) return;
         const length = routeLength(points);
-        const metrics = budget({ points });
+        const metrics = budget(idempotent ? { points, normalized: true } : { points });
         const bendGain = bends - metrics.routesOverSuggestedBends;
         const stretchGain = stretch - metrics.routesOverSuggestedStretch;
         const jogGain = oldJogs - jogs(points).length;
         if (bendGain < 0 || stretchGain < 0 || jogGain < 0 || parallelFrameRunLength(points, borders)) return;
-        const key = JSON.stringify(points);
+        const key = routePointsKey(points);
         if (seen.has(key)) return;
         seen.add(key);
         const next = { conn, points, sides };
