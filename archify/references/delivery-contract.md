@@ -197,7 +197,10 @@ link, without scanning for or guessing the sibling name.
 
 If a currently verified owner fails after an older HTML exists, Archify writes
 a new `status: "failed"` sidecar and leaves the journal until recovery is
-complete. An unreadable old HTML does not prevent that marker; its artifact hash
+complete. When delivery rejects an inconsistent checker receipt before publishing,
+it removes its journal after recording failed provenance or verifying that both
+the artifact and provenance paths are still absent.
+An unreadable old HTML does not prevent that marker; its artifact hash
 and byte count may be absent. If the sidecar is locked or otherwise unwritable,
 Archify keeps the prior sidecar rather than deleting evidence, and the journal
 prevents checkers from trusting it. A rejected concurrent, stale, or invalid
@@ -518,6 +521,12 @@ Pass `--out-dir <dir>` to place the receipt in a separate evidence directory.
 The receipt binds the artifact SHA-256 and byte count, identifies
 `evidenceKind: "automated-browser"`, and reports
 `visualReview: "not-requested"`.
+
+In a macOS Codex Seatbelt session, Archify avoids automatically starting a
+desktop browser bundle. macOS application registration can abort before the
+DevTools handshake. Retry the browser operation with host approval, or use
+`ARCHIFY_CHROME` for a runtime known to work in that environment. A blocked
+launch leaves the browser gate failed until a real check succeeds.
 
 Horizontal overflow always fails. Normal document-level vertical scrolling is
 accepted only with a renderer-declared contract and measured readable text.

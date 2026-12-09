@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { after, test } from 'node:test';
+import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 
 const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'archify');
 const checker = path.join(skillRoot, 'scripts/check-render-output.mjs');
@@ -77,11 +79,50 @@ function arrow(d, { id = 'route', from = 'a', to = 'b', extra = '' } = {}) {
 
 const normalChecks = ['single_svg', 'finite_svg', 'orthogonal_arrows', 'label_route_clearance',
   'relationship_crossings', 'relationship_corridors', 'container_border_runs', 'route_rhythm', 'legend_clearance'];
+
+test('in-process checks keep path analyses and diagnostics local to each document', () => {
+  const svg = (d) => `<svg viewBox="0 0 400 250" data-quality-profile="showcase">${arrow(d)}</svg>`;
+  const valid = svg('M 20 40 H 200');
+  const invalid = svg('M 20 40 C 60 40 160 40 200 40');
+  const first = checkRenderOutputHtml(valid);
+  assertPass({ code: 0, receipt: first });
+  assert.equal(first.file, '<memory>');
+
+  const rejected = checkRenderOutputHtml(invalid, { file: 'invalid.html' });
+  assertPathError({ code: 1, receipt: rejected }, 'artifact/svg-path-unsupported');
+  assert.equal(rejected.file, 'invalid.html');
+  assert.deepEqual(checkRenderOutputHtml(valid), first);
+  assert.equal(first.diagnostics, undefined);
+});
+
 function assertPass(result) {
   assert.equal(result.code, 0, JSON.stringify(result.receipt));
   assert.equal(result.receipt.ok, true);
   assert.deepEqual(result.receipt.checks.map(item => item.name), normalChecks, '正常产物仍保留原有九项检查');
 }
+
+test('artifact receipts hash the original bytes from files and stdin', () => {
+  const html = '<svg viewBox="0 0 400 250"><title>Café 書 🐋';
+  const suffix = '</title></svg>';
+  const bytes = Buffer.concat([Buffer.from(html), Buffer.of(0xff), Buffer.from(suffix)]);
+  const file = path.join(scratch, 'malformed-utf8.html');
+  fs.writeFileSync(file, bytes);
+  const expected = { sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length };
+  for (const input of [file, '--stdin']) {
+    const result = spawnSync(process.execPath, [checker, input], { input: bytes, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    const receipt = JSON.parse(result.stdout);
+    assertPass({ code: result.status, receipt });
+    assert.deepEqual(receipt.artifact, expected);
+  }
+
+  const decoded = bytes.toString('utf8');
+  const normalized = Buffer.from(decoded);
+  assert.deepEqual(checkRenderOutputHtml(decoded).artifact, {
+    sha256: createHash('sha256').update(normalized).digest('hex'), bytes: normalized.length,
+  });
+});
+
 function assertPathError(result, code, { role = 'relationship', pathIndex = 1, id = 'route' } = {}) {
   assert.equal(result.code, 1, JSON.stringify(result.receipt));
   assert.equal(result.receipt.ok, false);
@@ -193,6 +234,74 @@ test('architecture checking finds a crossing at an exact rounded-corner sample',
   assert.deepEqual(crossing?.point, [98, 22]);
 });
 
+test('crossover underlays require an SVG length with no space before the unit', () => {
+  const checkWidth = width => checkRenderOutputHtml(
+    `<svg viewBox="0 0 400 250" data-quality-profile="showcase">${[
+      ['M20 60H200', 'left', 'a', 'b'], ['M100 20V120', 'right', 'c', 'd'],
+    ].map(([d, id, from, to]) =>
+      `<path data-graph-role="automatic-crossover-underlay" d="${d}" fill="none" stroke="var(--mask)" stroke-width="${width}" pointer-events="none"/>`
+      + arrow(d, { id, from, to, extra: 'data-composition-crossover="halo" stroke-width="1.5"' }),
+    ).join('')}</svg>`,
+  );
+  const valid = checkWidth(' 1cm ');
+  assert.equal(valid.ok, true);
+  assert.equal(valid.composition.metrics.resolvedCrossovers, 1);
+
+  const decimal = checkWidth('5.5');
+  const encoded = checkWidth('5&#46;5');
+  assert.equal(decimal.ok, true);
+  assert.equal(decimal.composition.metrics.resolvedCrossovers, 1);
+  assert.equal(encoded.ok, true);
+  assert.deepEqual(encoded.composition, decimal.composition);
+
+  const invalid = checkWidth('1 cm');
+  assert.equal(invalid.ok, false);
+  assert.equal(invalid.composition.metrics.properCrossings, 1);
+  assert.equal(invalid.composition.metrics.resolvedCrossovers, 0);
+});
+
+test('showcase crossover halos resolve stroke percentages against the SVG viewport diagonal', () => {
+  const checkWidths = (root, routeWidth, underlayWidth) => checkRenderOutputHtml(
+    `<svg ${root} data-quality-profile="showcase">${[
+      ['M20 50H80', 'left', 'a', 'b'], ['M50 20V80', 'right', 'c', 'd'],
+    ].map(([d, id, from, to]) =>
+      `<path data-graph-role="automatic-crossover-underlay" d="${d}" fill="none" stroke="var(--mask)" stroke-width="${underlayWidth}" pointer-events="none"/>`
+      + arrow(d, { id, from, to, extra: `data-composition-crossover="halo" stroke-width="${routeWidth}"` }),
+    ).join('')}</svg>`,
+  );
+  const square = 'viewBox="0 0 100 100"';
+  const absolute = checkWidths(square, '1', '5');
+  const percentage = checkWidths(square, '1%', '5%');
+  assert.equal(absolute.ok, true);
+  assert.equal(percentage.ok, true);
+  assert.equal(percentage.composition.metrics.resolvedCrossovers, 1);
+  assert.deepEqual(percentage.composition, absolute.composition);
+
+  const rectangle = 'viewBox="0 0 120 90"';
+  assert.equal(checkWidths(rectangle, '1%', '4%').composition.metrics.resolvedCrossovers, 1);
+  assert.equal(checkWidths(rectangle, '1%', '3.7%').composition.metrics.properCrossings, 1);
+  assert.equal(checkWidths('width="120px" height="90px"', '1%', '4%').composition.metrics.resolvedCrossovers, 1);
+});
+
+test('showcase crossover halos use the nearest SVG viewport and restore the outer viewport', () => {
+  const crossing = [
+    ['M5 25H45', 'left', 'a', 'b'], ['M25 5V45', 'right', 'c', 'd'],
+  ].map(([d, id, from, to]) =>
+    `<path data-graph-role="automatic-crossover-underlay" d="${d}" fill="none" stroke="var(--mask)" stroke-width="3%" pointer-events="none"/>`
+    + arrow(d, { id, from, to, extra: 'data-composition-crossover="halo" stroke-width="1%"' }),
+  ).join('');
+  const root = '<svg viewBox="0 0 400 400" data-quality-profile="showcase">';
+  for (const viewport of ['viewBox="0 0 50 50"', 'width="50px" height="50px"', 'width="12.5%" height="12.5%"', 'width="5em" height="50"']) {
+    const result = checkRenderOutputHtml(`${root}<svg ${viewport}>${crossing}</svg></svg>`);
+    assert.equal(result.ok, false, viewport);
+    assert.equal(result.composition.metrics.properCrossings, 1, viewport);
+    assert.equal(result.composition.metrics.resolvedCrossovers, 0, viewport);
+  }
+  const outerCrossing = checkRenderOutputHtml(`${root}<svg width="50" height="50"/><svg width="50" height="50"></svg>${crossing}</svg>`);
+  assert.equal(outerCrossing.ok, true);
+  assert.equal(outerCrossing.composition.metrics.resolvedCrossovers, 1);
+});
+
 test('architecture checking flags a label over a neighboring arrowhead without requiring a shaft hit', async t => {
   const another = arrow('M60 145H160', { id: 'other', from: 'c', to: 'd', extra: 'data-edge-key="1"' });
   const label = '<g data-edge-key="1" data-edge-from="c" data-edge-to="d" data-edge-label="Return"><rect class="c-mask" x="86.7" y="104.2" width="4" height="4"/></g>';
@@ -204,6 +313,358 @@ test('architecture checking flags a label over a neighboring arrowhead without r
   const issue = result.receipt.composition.issues.find(item => item.code === 'composition/label-arrowhead-mask');
   assert.equal(issue?.labelRelationship.id, 'other');
   assert.equal(issue?.otherRelationship.id, 'route');
+});
+
+test('arrowhead mask checks read scales from SVG marker elements', () => {
+  const route = arrow('M 10 30 L 100 30');
+  const another = arrow('M 60 145 H 160', { id: 'other', from: 'c', to: 'd', extra: 'data-edge-key="1"' });
+  const label = '<g data-edge-key="1" data-edge-from="c" data-edge-to="d" data-edge-label="Return"><rect class="c-mask" x="81" y="34.2" width="4" height="4"/></g>';
+  const marker = '<marker id="arrowhead" markerUnits="userSpaceOnUse" viewBox="0 0 10 7" markerWidth="20" markerHeight="14" refX="9" refY="3.5" orient="auto"><polygon points="0,0 10,3.5 0,7"/></marker>';
+  const smaller = marker.replace('markerWidth="20" markerHeight="14"', 'markerWidth="1" markerHeight="0.7"');
+  const masks = (definitions, extra = '') => checkRenderOutputHtml(
+    `<svg viewBox="0 0 400 250" data-diagram-type="architecture"><defs>${definitions}</defs>${extra}${route}${another}${label}</svg>`,
+  ).composition.issues.filter(({ code }) => code === 'composition/label-arrowhead-mask');
+  const expected = masks(marker);
+  assert.equal(expected.length, 1);
+  assert.equal(expected[0].otherRelationship.id, 'route');
+  for (const viewBox of ['0,0,10,7', ' -0 , +0\n1E1 7. ', '0&#x2c;0&#32;10,&#55;']) {
+    assert.deepEqual(masks(marker.replace('0 0 10 7', viewBox)), expected, viewBox);
+  }
+  for (const points of [
+    '0,0 10,3.50 0,7', '0\t+0 1e1,.35E1 -0,7.', '0,0 10,3&#46;5 0&#x2c;7',
+    '10 3.5, 0 7, 0 0', '0 0, 0 7, 10 3.5', '10 3.5, 0 7, 0 0, 10 3.5',
+  ]) {
+    assert.deepEqual(masks(marker.replace('0,0 10,3.5 0,7', points)), expected, points);
+  }
+  for (const viewBox of [',0 0 10 7', '0 0 10 7,', '0,,0 10 7', '0 0 +10+7', '0 0 0xA 7', '0 0 1e999 7', '0 0 10']) {
+    assert.deepEqual(masks(marker.replace('0 0 10 7', viewBox)), [], viewBox);
+  }
+  for (const points of [
+    ',0 0 10 3.5 0 7', '0 0 10 3.5 0 7,', '0, ,0 10 3.5 0 7', '0 0 10 3.5 0 7 1', '0 0 10 junk 0 7',
+    '0 0 10 3.5 0 0', '0 0 10 3.5 0 7 1 1',
+  ]) {
+    assert.deepEqual(masks(marker.replace('0,0 10,3.5 0,7', points)), [], points);
+  }
+  assert.deepEqual(masks(smaller), []);
+  assert.deepEqual(masks(marker, `<!-- ${smaller} -->`), expected);
+  assert.deepEqual(masks(marker, `<![CDATA[${smaller}]]>`), expected);
+  assert.deepEqual(masks(marker, `<g data-note='${smaller}'/>`), expected);
+  assert.deepEqual(masks(marker, `<desc>${smaller.replaceAll('<', '&lt;').replaceAll('>', '&gt;')}</desc>`), expected);
+  assert.deepEqual(masks(marker.replace('<marker ', '<marker data-note="a > b" ')), expected);
+  assert.deepEqual(masks(marker.replace('<marker ', '<marker data-note="&#34; &#60;path/>" ')), expected);
+});
+
+test('arrowhead mask checks honor the marker reference point and orientation', () => {
+  const route = arrow('M10 30H100');
+  const another = arrow('M60 145H160', { id: 'other', from: 'c', to: 'd', extra: 'data-edge-key="1"' });
+  const marker = (refX, refY, orient) => `<marker id="arrowhead" markerUnits="userSpaceOnUse" viewBox="0 0 10 7" markerWidth="20" markerHeight="14" refX="${refX}" refY="${refY}" orient="${orient}"><polygon points="0,0 10,3.5 0,7"/></marker>`;
+  const masks = (definition, x, y, targetRoute = route) => {
+    const label = `<g data-edge-key="1" data-edge-from="c" data-edge-to="d" data-edge-label="Return"><rect class="c-mask" x="${x}" y="${y}" width="4" height="4"/></g>`;
+    return checkRenderOutputHtml(
+      `<svg viewBox="0 0 400 250" data-diagram-type="architecture"><defs>${definition}</defs>${targetRoute}${another}${label}</svg>`,
+    ).composition.issues.filter(({ code }) => code === 'composition/label-arrowhead-mask')
+      .map(issue => issue.otherRelationship.id);
+  };
+  const shifted = marker('0', '3.5', 'auto');
+  const atTip = marker('9', '3.5', 'auto');
+  assert.deepEqual(masks(atTip, 81, 34.2), ['route']);
+  assert.deepEqual(masks(marker('90%', '50%', 'auto'), 81, 34.2), masks(atTip, 81, 34.2));
+  assert.deepEqual(masks(marker(' +9e1&#37; ', '5.0E1%', 'aut&#111;'), 81, 34.2), ['route']);
+  assert.deepEqual(masks(marker('90 %', '50%', 'auto'), 81, 34.2), []);
+  const withoutViewBox = definition => definition.replace(' viewBox="0 0 10 7"', '');
+  assert.deepEqual(masks(withoutViewBox(atTip), 91, 32), ['route']);
+  assert.deepEqual(masks(withoutViewBox(marker('2.25%', '1.4%', 'auto')), 91, 32), ['route']);
+  const unscaled = withoutViewBox(shifted);
+  assert.deepEqual(masks(unscaled, 107, 29), ['route']);
+  assert.deepEqual(masks(unscaled.replace('markerWidth="20"', 'markerWidth="5"'), 107, 29), []);
+  assert.deepEqual(masks(shifted, 81, 34.2), []);
+  assert.deepEqual(masks(shifted, 108, 31), ['route']);
+  assert.deepEqual(masks(shifted, 124, 31), []);
+  assert.deepEqual(masks(shifted.replace('userSpaceOnUse', 'strokeWidth'), 124, 31), ['route']);
+  assert.deepEqual(masks(shifted.replace('userSpaceOnUse', 'stroke&#87;idth'), 124, 31), ['route']);
+  const shorter = shifted.replace('markerHeight="14"', 'markerHeight="7"');
+  assert.deepEqual(masks(shorter, 108, 29), ['route']);
+  assert.deepEqual(masks(shorter, 108, 33), []);
+  assert.deepEqual(masks(shorter, 115, 29), []);
+  const withAspectRatio = (definition, value) => definition.replace('<marker ', `<marker preserveAspectRatio="${value}" `);
+  for (const value of ['none', ' defer\nnone slice ']) {
+    assert.deepEqual(masks(withAspectRatio(shorter, value), 115, 29), ['route'], value);
+  }
+  assert.deepEqual(masks(withAspectRatio(shorter, 'xMaxYMin'), 115, 29), []);
+  for (const value of ['', 'defer', 'xMiddleYMid meet', 'xMidYMid stretch', 'none meet slice']) {
+    assert.deepEqual(masks(withAspectRatio(shorter, value), 108, 29), [], value);
+  }
+  const centeredSlice = withAspectRatio(shorter, 'xMidYMid slice');
+  assert.deepEqual(masks(centeredSlice, 115, 29), ['route']);
+  assert.deepEqual(masks(centeredSlice, 117, 23), []);
+  assert.deepEqual(masks(centeredSlice, 101, 22), []);
+  assert.deepEqual(masks(withAspectRatio(shorter, 'xMidYMin slice'), 101, 22), ['route']);
+  for (const [overflow, expected] of [['visible', ['route']], [' ViSiBlE ', ['route']], ['vis&#105;ble', ['route']], ['scroll', []]]) {
+    assert.deepEqual(masks(centeredSlice.replace('<marker ', `<marker overflow="${overflow}" `), 101, 22), expected, overflow);
+  }
+  const tall = shifted.replace('markerWidth="20"', 'markerWidth="10"');
+  // Clipping the tip makes a quadrilateral. The second mask crosses only its bounds.
+  const clippedTip = withAspectRatio(tall, 'xMinYMid slice');
+  assert.deepEqual(masks(clippedTip, 108, 29), ['route']);
+  assert.deepEqual(masks(clippedTip, 109, 22), []);
+  assert.deepEqual(masks(clippedTip, 115, 29), []);
+  assert.deepEqual(masks(withAspectRatio(tall, 'xMaxYMid slice'), 115, 29), ['route']);
+  assert.deepEqual(masks(withAspectRatio(tall, 'xMaxYMid&#32;slice'), 115, 29), ['route']);
+  assert.deepEqual(masks(marker('left', 'top', 'auto-start-reverse'), 108, 38), ['route']);
+  assert.deepEqual(masks(marker('le&#102;t', 't&#111;p', 'auto-start-reverse'), 108, 38), ['route']);
+  assert.deepEqual(masks(shifted, 108, 38), []);
+  for (const orient of ['90', '90deg', '9&#48;deg', '1.5708rad', '100grad', '0.25turn']) {
+    const rotated = marker('0px', '3.5px', orient);
+    assert.deepEqual(masks(rotated, 100, 38), ['route'], orient);
+    assert.deepEqual(masks(rotated, 108, 31), [], orient);
+  }
+  assert.deepEqual(masks(marker('0', '3.5', '90 deg'), 100, 38), []);
+  assert.deepEqual(masks(marker('0', '3.5', '90 deg'), 81, 34.2), []);
+  assert.deepEqual(masks(marker('9', 'invalid', 'auto'), 81, 34.2), []);
+  const otherViewBox = marker('9', '3.5', 'auto').replace('viewBox="0 0 10 7"', 'viewBox="0 0 20 14"');
+  assert.deepEqual(masks(otherViewBox, 81, 34.2), []);
+
+  const defaults = '<marker id="arrowhead" viewBox="0 0 10 7"><polygon points="0,0 10,3.5 0,7"/></marker>';
+  const vertical = arrow('M100 10V30');
+  assert.deepEqual(masks(defaults, 102, 30, vertical), ['route']);
+  assert.deepEqual(masks(defaults, 105, 30, vertical), []);
+});
+
+test('arrowhead mask checks resolve absolute and percentage SVG lengths and skip invalid marker dimensions', () => {
+  const another = arrow('M60 145H160', { id: 'other', from: 'c', to: 'd', extra: 'data-edge-key="1"' });
+  const label = '<g data-edge-key="1" data-edge-from="c" data-edge-to="d" data-edge-label="Return"><rect class="c-mask" x="84" y="34.2" width="4" height="4"/></g>';
+  const marker = (width, height) => `<marker id="arrowhead" markerUnits="userSpaceOnUse" viewBox="0 0 10 7" markerWidth="${width}" markerHeight="${height}" refX="9" refY="3.5" orient="auto"><polygon points="0,0 10,3.5 0,7"/></marker>`;
+  const masks = (definition, strokeWidth) => {
+    const route = arrow('M10 30H100', { extra: strokeWidth ? `stroke-width="${strokeWidth}"` : '' });
+    return checkRenderOutputHtml(
+      `<svg viewBox="0 0 400 250" data-diagram-type="architecture"><defs>${definition}</defs>${route}${another}${label}</svg>`,
+    ).composition.issues.filter(({ code }) => code === 'composition/label-arrowhead-mask');
+  };
+  const expected = masks(marker('15', '10.5'), '0.5');
+  assert.equal(expected.length, 1);
+  assert.equal(expected[0].otherRelationship.id, 'route');
+  assert.deepEqual(masks('', '0.5'), []);
+  const equivalentLengths = [
+    ['0.15625in', '0.109375in'], [' +1.5E1PX ', '10.5px'], ['0.396875cm', '0.2778125cm'],
+    ['3.96875mm', '2.778125mm'], ['15.875q', '11.1125q'], ['11.25pt', '7.875pt'], ['.9375pc', '.65625pc'],
+    ['3.75%', '4.2%'],
+  ];
+  for (const [width, height] of equivalentLengths) {
+    assert.deepEqual(masks(marker(width, height), '0.5'), expected, `${width} × ${height}`);
+  }
+  const fallback = masks('');
+  assert.deepEqual(fallback, expected);
+  for (const [width, height] of [['1.5em', '1.05em'], ['15px junk', '10.5px junk'], ['15 px', '10.5px'], ['15', '0'], ['15', '0%']]) {
+    assert.deepEqual(masks(marker(width, height)), [], `${width} × ${height}`);
+  }
+  const standard = marker('10', '7').replace(' markerUnits="userSpaceOnUse" viewBox="0 0 10 7"', '');
+  assert.deepEqual(masks(standard, '1.5'), expected);
+  const larger = standard.replace('markerWidth="10"', 'markerWidth="11"');
+  assert.deepEqual(masks(larger, '1.5'), expected);
+  const narrow = standard.replace('markerWidth="10"', 'markerWidth="5"');
+  assert.deepEqual(masks(narrow, '1.5'), expected);
+  const short = narrow.replace('markerHeight="7"', 'markerHeight="5"');
+  assert.deepEqual(masks(short, '1.5'), []);
+  assert.deepEqual(masks(short.replace('<marker ', '<marker overflow="vis&#105;ble" '), '1.5'), expected);
+  assert.deepEqual(masks(standard, '0.5'), []);
+  assert.deepEqual(masks(standard, '0.15%'), []);
+  assert.deepEqual(masks('', '1.5'), expected);
+  assert.deepEqual(masks('', '0.015625in'), expected);
+  assert.deepEqual(masks('', '0.15em'), fallback);
+});
+
+test('arrowhead mask checks resolve marker percentages in the nearest SVG viewport', () => {
+  const route = arrow('M10 30H100', { extra: 'stroke-width="1.5"' });
+  const another = arrow('M60 145H160', { id: 'other', from: 'c', to: 'd', extra: 'data-edge-key="1"' });
+  const label = '<g data-edge-key="1" data-edge-from="c" data-edge-to="d" data-edge-label="Return"><rect class="c-mask" x="84" y="34.2" width="4" height="4"/></g>';
+  const marker = (width, height, refX, refY) => `<marker id="arrowhead" markerWidth="${width}" markerHeight="${height}" refX="${refX}" refY="${refY}" orient="auto"><polygon points="0 0, 10 3.5, 0 7"/></marker>`;
+  const masks = definitions => checkRenderOutputHtml(
+    `<svg viewBox="0 0 400 250" data-diagram-type="architecture">${definitions}${route}${another}${label}</svg>`,
+  ).composition.issues.filter(({ code }) => code === 'composition/label-arrowhead-mask');
+  const expected = masks(`<defs>${marker(10, 7, 9, 3.5)}</defs>`);
+  assert.equal(expected.length, 1);
+  const percentages = `<defs>${marker('20%', '14%', '18%', '7%')}</defs>`;
+  assert.deepEqual(masks(`<svg viewBox="0 0 50 50">${percentages}</svg>`), expected);
+  assert.deepEqual(masks(`<SVG viewbox="0 0 50 50" viewBox="0 0 400 250">${percentages}</SVG>`), expected);
+  assert.deepEqual(masks(`<SVG WIDTH="50" width="400" HEIGHT="50" height="250">${percentages}</SVG>`), expected);
+  assert.deepEqual(masks(`<svg viewBox="0 0 50 50"></svg>${percentages}`), []);
+});
+
+test('arrowhead mask checks use HTML SVG name casing and keep the first duplicate attribute', () => {
+  const route = arrow('M10 30H100', { extra: 'stroke-width="0.5"' });
+  const another = arrow('M60 145H160', { id: 'other', from: 'c', to: 'd', extra: 'data-edge-key="1"' });
+  const label = '<g data-edge-key="1" data-edge-from="c" data-edge-to="d" data-edge-label="Return"><rect class="c-mask" x="84" y="32" width="4" height="4"/></g>';
+  const masks = definition => {
+    const result = checkRenderOutputHtml(
+      `<svg viewBox="0 0 400 250" data-diagram-type="architecture"><defs>${definition}</defs>${route}${another}${label}</svg>`,
+    );
+    assert.equal(result.checks.find(({ name }) => name === 'finite_svg').ok, true);
+    return result.composition.issues.filter(({ code }) => code === 'composition/label-arrowhead-mask');
+  };
+  const contents = '<g><title>Arrow</title><polygon points="0 0, 10 3.5, 0 7"><desc/></polygon><metadata/></g>';
+  const canonical = '<marker id="arrowhead" markerWidth="20" markerHeight="7" refX="9" refY="3.5" viewBox="0 0 10 7" preserveAspectRatio="none" markerUnits="userSpaceOnUse" orient="auto"';
+  const lowercase = '<marker id="arrowhead" markerwidth="20" markerheight="7" refx="9" refy="3.5" viewbox="0 0 10 7" preserveaspectratio="none" markerunits="userSpaceOnUse" orient="auto"';
+  const expected = masks(`${canonical}>${contents}</marker>`);
+  assert.equal(expected.length, 1);
+  assert.deepEqual(masks(`${lowercase}>${contents}</marker>`), expected);
+  assert.deepEqual(masks(`${lowercase} MARKERWIDTH="NaN" markerHeight="0" refX="0" refY="0" viewBox="0 0 1 1" preserveAspectRatio="xMidYMid" markerUnits="strokeWidth" ORIENT="90" ID="ignored">${contents}</marker>`), expected);
+  const uppercaseMarkup = `${lowercase}>${contents}</marker>`.replace(/<\/?[a-z]+|[a-z]+(?==")/g, name => name.toUpperCase());
+  assert.deepEqual(masks(uppercaseMarkup), expected);
+  assert.deepEqual(masks(`${lowercase}>${contents.replace('><desc', ' POINTS="1 1, 2 2, 3 1"><desc')}</marker>`), expected);
+  assert.deepEqual(masks(`${lowercase}>${contents.replace('points=', 'POINTS points=')}</marker>`), []);
+});
+
+test('arrowhead mask checks accept plain groups, both SVG polygon closing forms, and descriptive children', () => {
+  const route = arrow('M10 30H100');
+  const another = arrow('M60 145H160', { id: 'other', from: 'c', to: 'd', extra: 'data-edge-key="1"' });
+  const label = '<g data-edge-key="1" data-edge-from="c" data-edge-to="d" data-edge-label="Return"><rect class="c-mask" x="88" y="34.2" width="4" height="4"/></g>';
+  const marker = '<marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"';
+  const polygon = '<polygon points="0 0, 10 3.5, 0 7"';
+  const masks = definition => checkRenderOutputHtml(
+    `<svg viewBox="0 0 400 250" data-diagram-type="architecture"><defs>${definition}</defs>${route}${another}${label}</svg>`,
+  ).composition.issues.filter(({ code }) => code === 'composition/label-arrowhead-mask');
+  const expected = masks(`${marker}>${polygon}/></marker>`);
+  assert.equal(expected.length, 1);
+  assert.equal(expected[0].otherRelationship.id, 'route');
+  for (const attrs of ['', ' viewBox="0 0 10 7"']) {
+    assert.deepEqual(masks(`${marker}${attrs}>${polygon}></polygon></marker>`), expected);
+    assert.deepEqual(masks(`${marker}${attrs}><g>${polygon}/></g></marker>`), expected);
+    assert.deepEqual(masks(`${marker}${attrs}><g><title>Arrow</title><g>${polygon}/></g><desc/></g></marker>`), expected);
+    assert.deepEqual(masks(`${marker}${attrs}><g visibility="visible" opacity="1" data-note="arrow">${polygon}/></g></marker>`), expected);
+    for (const groupAttrs of ['transform="translate(20 0)"', 'display="none"', 'visibility="hidden"', 'opacity="0"', 'hidden', 'style="display: none"']) {
+      assert.deepEqual(masks(`${marker}${attrs}><g ${groupAttrs}>${polygon}/></g></marker>`), [], groupAttrs);
+    }
+    assert.deepEqual(masks(`${marker}${attrs}><g>${polygon}/><path/></g></marker>`), []);
+    assert.deepEqual(masks(`${marker}${attrs}>\n<!-- <path/> --><![CDATA[<path/>]]>\n${polygon}>\n<!-- <path/> -->\n</polygon><!-- <path/> --></marker>`), expected);
+    assert.deepEqual(masks(`${marker}${attrs}><title>Direction</title>${polygon}/></marker>`), expected);
+    assert.deepEqual(masks(`${marker}${attrs}><desc/>${polygon}/><metadata>Notes <g><path/></g></metadata><desc>End</desc></marker>`), expected);
+    assert.deepEqual(masks(`${marker}${attrs}><metadata><metadata>Notes</metadata><path/></metadata>${polygon}/><title/></marker>`), expected);
+    assert.deepEqual(masks(`${marker}${attrs}><title>Direction</title>Stray text${polygon}/></marker>`), []);
+    assert.deepEqual(masks(`${marker}${attrs}>${polygon}/><desc>End</desc><path/></marker>`), []);
+    assert.deepEqual(masks(`${marker}${attrs}>${polygon}>text</polygon></marker>`), []);
+    assert.deepEqual(masks(`${marker}${attrs}>${polygon}><title>Arrow</title></polygon></marker>`), expected);
+    assert.deepEqual(masks(`${marker}${attrs}>${polygon}><desc/><metadata><path/></metadata></polygon></marker>`), expected);
+    assert.deepEqual(masks(`${marker}${attrs}>${polygon}><title>Arrow</title><path/></polygon></marker>`), []);
+    assert.deepEqual(masks(`${marker}${attrs}>${polygon}></polygon><path/></marker>`), []);
+    assert.deepEqual(masks(`${marker}${attrs}><path/></marker>`), []);
+    assert.deepEqual(masks(`${marker}${attrs}></marker>`), []);
+    assert.deepEqual(masks(`${marker}${attrs}/><marker id="unrelated">${polygon}/></marker>`), []);
+  }
+});
+
+test('arrowhead mask checks account for inherited paint and skip unsupported paint and geometry', () => {
+  const route = arrow('M10 30H100');
+  const another = arrow('M60 145H160', { id: 'other', from: 'c', to: 'd', extra: 'data-edge-key="1"' });
+  // The mask is entirely inside the triangle and clears every edge of a thin outline.
+  const label = '<g data-edge-key="1" data-edge-from="c" data-edge-to="d" data-edge-label="Return"><rect class="c-mask" x="87" y="33" width="1" height="1"/></g>';
+  const masks = (marker = '', group = '', polygon = '', { svg = '', outer = '', defs = '' } = {}) => checkRenderOutputHtml(
+    `<svg viewBox="0 0 400 250" data-diagram-type="architecture" ${svg}><g ${outer}><defs ${defs}>
+      <marker id="arrowhead" markerWidth="20" markerHeight="14" viewBox="0 0 10 7" markerUnits="userSpaceOnUse" refX="9" refY="3.5" orient="auto" ${marker}>
+        <g ${group}><polygon points="0 0, 10 3.5, 0 7" ${polygon}/></g>
+      </marker>
+    </defs></g>${route}${another}${label}</svg>`,
+  ).composition.issues.filter(({ code }) => code === 'composition/label-arrowhead-mask');
+  const expected = masks();
+  assert.equal(expected.length, 1);
+  for (const place of [attrs => [attrs], attrs => ['', attrs], attrs => ['', '', attrs]]) {
+    for (const attrs of [
+      'visibility="hidden"', 'visibility="collapse"', 'opacity="0%"',
+      'style="visibility: Collapse"', 'style="opacity: 0"',
+      'fill="none"', 'fill-opacity="0"', 'fill="none" stroke="red" stroke-opacity="0"',
+      'fill="none" stroke="red" stroke-width="0.1"', 'stroke="red" stroke-width="4"',
+      'stroke="red" stroke-width="1em"',
+      'transform="translate(40 0)"', 'clip-path="url(#clip)"', 'mask="url(#mask)"',
+      'style="transform: translate(40px, 0)"', 'style="clip-path: circle(3px)"', 'style="d: path(\'M 0 0\')"',
+      'style="translate: 40px"', 'style="mask-image: url(#mask)"', 'style="stroke-dasharray: 1 2"',
+      'style="fill: revert"', 'visibility="revert-layer"', 'style="fill: var(--broken"', 'style="fill none"',
+      String.raw`style="tr\61 nsform: translate(40px)"`, String.raw`style="fill: re\76 ert-layer"`,
+    ]) {
+      assert.deepEqual(masks(...place(attrs)), [], attrs);
+    }
+    assert.deepEqual(masks(...place('fill="var(--arrow)" class="m-default" data-note="arrow"')), expected);
+    const metadata = 'role="presentation" focusable="false" tabindex="-1" xml:lang="en" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="pointer-events: none; --note: &quot;a;b&quot;; --custom: { a: 1; }"';
+    assert.deepEqual(masks(...place(metadata)), expected, metadata);
+  }
+  for (const display of ['DISPLAY="none"', 'style="display: none"']) {
+    assert.deepEqual(masks(display), expected, display);
+    assert.deepEqual(masks('', display), [], display);
+    assert.deepEqual(masks('', '', display), [], display);
+    assert.deepEqual(masks('', '', '', { outer: display }), expected, display);
+    assert.deepEqual(masks('', '', '', { defs: display }), [], display);
+  }
+  assert.deepEqual(masks('display="none"', 'display="inherit"'), []);
+  assert.deepEqual(masks('', '', '', { outer: 'opacity="0"', defs: 'opacity="0"' }), expected);
+  assert.deepEqual(masks('opacity="inherit"', '', '', { defs: 'opacity="0"' }), []);
+  assert.deepEqual(masks('', '', '', {
+    outer: 'transform="translate(40 0)" style="clip-path: inset(100%)"',
+    defs: 'filter="opacity(0)"',
+  }), expected);
+  assert.deepEqual(masks('', '', '', { svg: 'fill="none"' }), []);
+  assert.deepEqual(masks('', '', '', { defs: 'fill="none"' }), []);
+  assert.deepEqual(masks('', '', '', { outer: 'visibility="hidden"' }), []);
+  assert.deepEqual(masks('', '', 'visibility="visible"', { outer: 'visibility="hidden"' }), expected);
+  assert.deepEqual(masks('', '', '', { defs: 'fill-opacity="0" stroke="red" stroke-opacity="0"' }), []);
+  assert.deepEqual(masks('', '', '', { defs: 'stroke="red" stroke-width="0"' }), expected);
+  assert.deepEqual(masks('', '', '', { defs: 'stroke="red" stroke-width="2"' }), []);
+  assert.deepEqual(masks('', '', '', { defs: 'color="#f000" fill="currentColor"' }), []);
+  assert.deepEqual(masks('', '', 'color="red"', { defs: 'color="#f000" fill="currentColor"' }), expected);
+
+  for (const color of [
+    'rgba(255,0,0,0)', 'rgb(255 0 0 / 0)', 'rgb(255 0 0 / 0%)', 'rgb(255 0 0 / none)',
+    '#0000', '#ff000000', 'hsla(0, 100%, 50%, 0)', 'hsl(0 100% 50% / -0.5)',
+  ]) {
+    assert.deepEqual(masks('', '', `fill="${color}"`), [], color);
+    assert.deepEqual(masks('', '', `stroke="${color}"`), expected, color);
+  }
+  for (const color of [
+    'rgba(255,0,0,1)', 'rgb(255 0 0 / 50%)', 'hsl(.5turn 100% 50%)', '#0001', '#ff000001',
+    'rebeccapurple', 'var(--arrow, red)',
+  ]) {
+    assert.deepEqual(masks('', '', `fill="${color}"`), expected, color);
+  }
+  for (const color of [
+    'url(#gradient)', 'color(srgb 1 0 0)', 'oklch(60% 0.2 30)', 'color-mix(in srgb, red, blue)',
+    'context-stroke', 'context-fill', 'notacolor', '#12345', 'var(--arrow, #0000)',
+    'rgba(no,0,0,1)', 'rgb(100%, 0, 0)', 'rgb(1 2 3 / 0 / 1)', 'hsl(0, 100, 50, 1)',
+  ]) {
+    assert.deepEqual(masks('', '', `fill="${color}"`), [], color);
+  }
+
+  assert.deepEqual(masks('visibility="collapse"', 'visibility="hidden"', 'visibility="visible"'), expected);
+  assert.deepEqual(masks('visibility="hidden"', '', 'visibility="hidden" style="visibility: visible"'), expected);
+  assert.deepEqual(masks('opacity="0"', '', 'opacity="1"'), []);
+  assert.deepEqual(masks('', 'display="none"', 'display="inline"'), []);
+  assert.deepEqual(masks('fill="none"', 'fill-opacity="0"', 'fill="var(--arrow)" fill-opacity="1"'), expected);
+  assert.deepEqual(masks('', '', 'fill-opacity="0" stroke="red"'), []);
+  for (const width of ['0', '-0.1']) {
+    assert.deepEqual(masks('', '', `stroke="red" stroke-width="${width}"`), expected, width);
+    assert.deepEqual(masks('', '', `fill="none" stroke="red" stroke-width="${width}"`), [], width);
+  }
+  assert.deepEqual(masks('', '', 'stroke="red" stroke-opacity="0" stroke-width="1em"'), expected);
+  assert.deepEqual(masks('', '', 'display="inline" DISPLAY="none"'), expected);
+  assert.deepEqual(masks('', '', 'style="display: inline; display: none !important; display: inline"'), []);
+  assert.deepEqual(masks('', '', 'display="none" style="display: inline"'), expected);
+});
+
+test('arrowhead mask checks use the final SVG subpath and default to a rightward marker', () => {
+  const another = arrow('M60 145H160', { id: 'other', from: 'c', to: 'd', extra: 'data-edge-key="1"' });
+  const label = '<g data-edge-key="1" data-edge-from="c" data-edge-to="d" data-edge-label="Return"><rect class="c-mask" x="86.7" y="34.2" width="4" height="4"/></g>';
+  const masks = route => checkRenderOutputHtml(`<svg viewBox="0 0 400 250" data-diagram-type="architecture">${route}${another}${label}</svg>`)
+    .composition.issues.filter(({ code }) => code === 'composition/label-arrowhead-mask');
+  const expected = masks(arrow('M 10 30 L 100 30'));
+  assert.equal(expected.length, 1);
+  assert.equal(expected[0].otherRelationship.id, 'route');
+  for (const d of ['M 10 30 L 100 30 L 100 30', 'M 10 30 Q 100 30 100 30', 'M 10 30 L 100 30 Q 100 30 100 30']) {
+    assert.deepEqual(masks(arrow(d)), expected, d);
+  }
+  const attributes = 'data-edge-id="route" data-edge-from="a" data-edge-to="b" class="a-default" marker-end="url(#arrowhead)"';
+  assert.deepEqual(masks(`<line ${attributes} x1="10" y1="30" x2="100" y2="30"/>`), expected);
+  assert.deepEqual(masks(`<line ${attributes} x1="100" y1="30" x2="100" y2="30"/>`), expected);
+  assert.deepEqual(masks(`<polyline ${attributes} points="10,30 100,30 100,30"/>`), []);
+  assert.deepEqual(masks(arrow('M 10 30 L 100 30 M 100 30 L 100 30')), expected);
+  assert.deepEqual(masks(arrow('M 150 30 L 100 30 M 100 30 L 100 30')), expected);
+  assert.deepEqual(masks(arrow('M 10 30 L 100 30 M 300 200 L 300 200')), []);
+  assert.deepEqual(masks(arrow('M 100 30')), []);
 });
 
 const disconnected = 'M20 20L100 20M100 100L200 100';

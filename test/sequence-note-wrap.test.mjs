@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { minimumNodeTextWidth } from '../archify/renderers/shared/text-fit.mjs';
+import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 
 // Sequence message notes wrap inside one gap between neighbouring lifelines and
 // keep every character (#676).
@@ -422,6 +423,57 @@ test('a wrapped note crossing its phase reports a usable boundary repair', t => 
   assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
   assert.ok(!(JSON.parse(repaired.stdout).composition?.sequenceNoteBorders || []).some(d => d.code === 'sequence/note-segment-border'));
   assert.equal(notes(render(t, spec))[0].lines.join(' '), LONG_NOTE, 'repair keeps the complete note');
+});
+
+test('fixed phase repair advice leaves space for a wrapped legend', t => {
+  const spec = sequence({ messages: [{ id: 'reply', from: 'api', to: 'client', y: 260, label: 'reply', note: LONG_NOTE }] });
+  spec.meta.viewBox = [960, 480];
+  spec.meta.legend = { mode: 'all', entries: Object.fromEntries(
+    ['default', 'emphasis', 'security', 'dashed', 'return'].map(kind => [kind, {
+      label: 'Detailed explanation of this variant and its role in the request',
+    }]),
+  ) };
+  spec.segments = [{ from: 220, to: 288, label: 'Response' }];
+  const phaseIssue = candidate => {
+    const { result } = run(t, 'validate', candidate);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const issue = JSON.parse(result.stdout).composition?.sequenceNoteBorders.find(d => d.code === 'sequence/note-segment-border');
+    assert.ok(issue);
+    return issue;
+  };
+
+  const html = render(t, spec);
+  const legend = html.slice(html.indexOf('<g data-legend=""'));
+  const [, titleY, firstEntryY] = legend.match(/<text x="[\d.]+" y="([\d.]+)"[^>]*>Legend<\/text>[\s\S]*?<text x="[\d.]+" y="([\d.]+)"/);
+  assert.ok(Number(firstEntryY) + 22 < 480 - 54, 'the legend uses multiple rows');
+  const clear = phaseIssue(spec);
+  assert.equal(clear.evidence.requiredTo + 22, Number(titleY));
+  assert.deepEqual(clear.supportedFixes, [`set /segments/0/to to ${clear.evidence.requiredTo}`]);
+  const noMarker = checkRenderOutputHtml(html.replace('<!-- Legend -->', ''));
+  assert.deepEqual(noMarker.composition.sequenceNoteBorders[0].supportedFixes, []);
+
+  const retry = structuredClone(spec);
+  retry.segments[0].to = clear.evidence.requiredTo;
+  const repaired = run(t, 'validate', retry).result;
+  assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
+  assert.deepEqual(JSON.parse(repaired.stdout).composition?.sequenceNoteBorders ?? [], []);
+  assert.match(render(t, retry), /data-legend=""/);
+
+  spec.messages[0].y += 1;
+  const crowded = phaseIssue(spec);
+  assert.ok(crowded.evidence.requiredTo + 22 > Number(titleY));
+  assert.ok(crowded.evidence.requiredTo <= 480 - 45);
+  assert.deepEqual(crowded.supportedFixes, []);
+  assert.match(crowded.message, /Review the note and neighbouring phase boundaries together/);
+  const unsafe = structuredClone(spec);
+  unsafe.segments[0].to = crowded.evidence.requiredTo;
+  const rejected = run(t, 'validate', unsafe).result;
+  assert.equal(rejected.status, 1, rejected.stdout + rejected.stderr);
+  assert.ok(JSON.parse(rejected.stdout).diagnostics.some(({ code }) => code === 'legend/vertical-overflow'));
+
+  delete spec.meta.viewBox;
+  const automatic = phaseIssue(spec);
+  assert.deepEqual(automatic.supportedFixes, [`set /segments/0/to to ${automatic.evidence.requiredTo}`]);
 });
 
 test('phase repair advice does not absorb the next phase, outside arrow, or fixed canvas', t => {

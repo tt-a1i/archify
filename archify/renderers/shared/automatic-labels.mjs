@@ -2,6 +2,10 @@ import { normalizeRoutePoints, rectsOverlap, segmentRectClearanceWithin } from '
 import { createSpatialGrid } from './spatial-grid.mjs';
 import { maskCoversArrowhead } from './arrowhead.mjs';
 
+export function fallbackLabelRouteDistance(label) {
+  return label.height * 2;
+}
+
 // A bounded fallback for an unpinned label whose usual position collides.
 // It never routes an edge, moves a node, expands the canvas, or rewrites input.
 export function placeAutomaticLabels({
@@ -83,15 +87,19 @@ export function placeAutomaticLabels({
     }
     return distance;
   };
-  const clear = (rect, index) => (
-    allowsPlacement(rect) && inside(rect) && rect.y + rect.height <= placementBottom
+  const cheapBounds = (rect, index) => (
+    inside(rect) && rect.y + rect.height <= placementBottom
     && !obstacles.some(obstacle => rectsOverlap(rect, obstacle, 2))
-    && !overlapsLabel(rect, index, 2) && !masksRoute(rect) && !coversRouteStroke(rect)
-    && !coversEndpoint(rect) && !touchesBorder(rect) && keepsOwner(rect)
+    && !overlapsLabel(rect, index, 2) && !coversEndpoint(rect)
+  );
+  const cheap = (rect, index) => cheapBounds(rect, index) && allowsPlacement(rect);
+  const deep = rect => (
+    !masksRoute(rect) && !coversRouteStroke(rect) && !touchesBorder(rect) && keepsOwner(rect)
     && (!Number.isFinite(maxOwnRouteDistance) || segments.some(segment =>
       segment.relationIndex === rect.relationIndex
       && segmentRectClearanceWithin(segment, rect, maxOwnRouteDistance) <= maxOwnRouteDistance))
   );
+  const clear = (rect, index) => cheap(rect, index) && deep(rect);
   const rectAt = (label, lx, ly) => ({
     ...label, lx, ly, x: lx - label.width / 2, y: ly - 10,
   });
@@ -179,29 +187,35 @@ export function placeAutomaticLabels({
     // Permit a shaft interruption only if the current label has a hard
     // collision. A candidate that leaves the shaft clear always wins.
     let bestMasksShaft = !coversOwnShaft || needsPlacement(label, index);
-    const accept = (rect, segment) => {
+    const accept = (rect, segment, rowClear = false) => {
+      if (!allowsPlacement(rect)) return false;
       if (!coversOwnShaft) {
-        if (!clear(rect, index) || segmentRectClearanceWithin(segment, rect, reach) > reach) return false;
-        best = rect;
+        if ((!rowClear && !cheapBounds(rect, index))
+          || !deep(rect) || segmentRectClearanceWithin(segment, rect, reach) > reach) return false;
+        best = { ...rect };
         return true;
       }
       const dx = rect.x + rect.width / 2 - anchorX;
       const dy = rect.y + rect.height / 2 - anchorY;
       const distance = dx * dx + dy * dy;
+      if (!bestMasksShaft && bestCardGap === 0 && bestGap === 0 && distance >= bestDistance) return false;
       const gap = preferShaftAttachment ? distanceToOwner(rect, ownSegments) : 0;
       const cardGap = preferShaftAttachment ? Math.max(0, gap - cardDistance(rect, gap)) : 0;
       const order = cardGap - bestCardGap || gap - bestGap || distance - bestDistance;
       if (!bestMasksShaft && order >= 0) return false;
+      if (!rowClear && !cheapBounds(rect, index)) return false;
       const masksShaft = coversOwnShaft(rect);
       if ((masksShaft && !bestMasksShaft) || (masksShaft === bestMasksShaft && order >= 0)
-        || !clear(rect, index) || segmentRectClearanceWithin(segment, rect, reach) > reach) return false;
-      best = rect;
+        || !deep(rect) || segmentRectClearanceWithin(segment, rect, reach) > reach) return false;
+      best = { ...rect };
       bestDistance = distance;
       bestGap = gap;
       bestCardGap = cardGap;
       bestMasksShaft = masksShaft;
       return false;
     };
+    const blockers = [...obstacles, ...placed.filter((_, i) => i !== index)];
+    const zones = protectedEndpoints.get(label.relationIndex) ?? [];
     const perSegment = Math.max(1, Math.floor(24_000 / ownSegments.length));
     for (const segment of ownSegments) {
       const { start, end } = segment;
@@ -240,22 +254,35 @@ export function placeAutomaticLabels({
       const high = Math.min(extent[axis] - span, Math.max(start[axis], end[axis]) - span / 2 + endReach);
       const run = stations(low, high, preferred[axis], Math.max(2, Math.floor(perSegment / offsets.length) - 3));
       if (!run.length) continue;
-      // Reject card-blocked samples before constructing a candidate or testing
-      // its strokes. Each row needs only the obstacles that touch its band.
+      // Round the far edge outward so building the band cannot lose an overlap
+      // at the last station. The sample checks use the exact plate dimensions.
+      const bandSpan = high - low + span + 2 * Number.EPSILON * (high + span);
       for (const offset of offsets) {
         const band = horizontal
-          ? { x: low, y: offset, width: high - low + span, height: thickness }
-          : { x: offset, y: low, width: thickness, height: high - low + span };
-        const nearby = obstacles.filter(obstacle => rectsOverlap(band, obstacle, 2));
-        const sample = { width: label.width, height: label.height, x: band.x, y: band.y };
-        for (const position of run) {
+          ? { x: low, y: offset, width: bandSpan, height: thickness }
+          : { x: offset, y: low, width: thickness, height: bandSpan };
+        const markers = arrowheads.filter(({ marker }) => marker && rectsOverlap(band, marker.bounds));
+        const nearZones = zones.filter(zone => rectsOverlap(band, zone));
+        const nearby = blockers.filter(obstacle => rectsOverlap(band, obstacle, 2));
+        const sample = { ...label };
+        stationsInRow: for (const position of run) {
           if (!remainingBandProbes) return best;
           remainingBandProbes -= 1;
           sample.x = horizontal ? position : offset;
           sample.y = horizontal ? offset : position;
-          if (nearby.some(obstacle => rectsOverlap(sample, obstacle, 2))) continue;
-          const { x, y } = sample;
-          if (accept({ ...label, x, y, lx: x + label.width / 2, ly: y + 10 }, segment)) {
+          if (!inside(sample) || sample.y + sample.height > placementBottom) continue;
+          for (const obstacle of nearby) {
+            if (rectsOverlap(sample, obstacle, 2)) continue stationsInRow;
+          }
+          for (const zone of nearZones) {
+            if (rectsOverlap(sample, zone)) continue stationsInRow;
+          }
+          for (const { marker } of markers) {
+            if (maskCoversArrowhead(sample, marker)) continue stationsInRow;
+          }
+          sample.lx = sample.x + label.width / 2;
+          sample.ly = sample.y + 10;
+          if (accept(sample, segment, true)) {
             return rectAt(label, best.lx, best.ly);
           }
         }
@@ -515,10 +542,11 @@ export function placeAutomaticLabels({
       [-(label.width + 20), -76], [label.width + 20, -76],
       [-(label.width + 20), 86], [label.width + 20, 86],
     ];
+    const fallbackDistance = fallbackLabelRouteDistance(label);
     const fallback = baseAnchors.flatMap(([baseX, baseY]) => (
       ringOffsets.map(([dx, dy]) => rectAt(label, baseX + dx, baseY + dy))
     )).find(rect => clear(rect, index) && (!keepFallbackNearRoute || ownSegments.some(segment => (
-      segmentRectClearanceWithin(segment, rect, label.height * 2) <= label.height * 2
+      segmentRectClearanceWithin(segment, rect, fallbackDistance) <= fallbackDistance
     ))));
     if (fallback) placed[index] = fallback;
   };

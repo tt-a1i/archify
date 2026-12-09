@@ -116,13 +116,15 @@ test('render layout rejection exposes the existing diagnostic and preserves an e
   assertHumanFailure(result, 'architecture/component-label-overflow');
   assert.match(result.stderr, /shorten the label or widen size/);
   assert.equal(fs.readFileSync(output, 'utf8'), 'trusted artifact');
+  const subject = { diagramType: 'architecture', nodeId: 'node', path: '/components/0/label' };
   for (const command of ['validate', 'deliver']) {
     const machine = run([cli, command, 'architecture', input, ...(command === 'deliver' ? [output] : []), '--json'], cwd);
     assert.equal(machine.status, 1);
     assert.equal(machine.stderr, '');
     const failure = JSON.parse(machine.stdout);
     assert.equal(failure.diagnostics[0].code, 'architecture/component-label-overflow');
-    assert.deepEqual(failure.diagnostics[0].subject, { diagramType: 'architecture', nodeId: 'node' });
+    assert.deepEqual(failure.diagnostics[0].subject, subject);
+    assert.equal(failure.diagnostics[0].evidence.verifiedRepair?.kind, 'optional-component-size');
   }
   assert.equal(fs.readFileSync(output, 'utf8'), 'trusted artifact');
 
@@ -141,7 +143,7 @@ test('render layout rejection exposes the existing diagnostic and preserves an e
     const layout = failure.diagnostics.find(entry => entry.code === 'architecture/component-label-overflow');
     assert.equal(warning?.severity, 'warning');
     assert.equal(layout?.severity, 'error');
-    assert.deepEqual(layout.subject, { diagramType: 'architecture', nodeId: 'node' });
+    assert.deepEqual(layout.subject, subject);
     assert.match(layout.message, /shorten the label or widen size/);
     assert.ok(Array.isArray(layout.supportedFixes));
     assert.equal(fs.readFileSync(output, 'utf8'), 'trusted artifact');
@@ -400,20 +402,19 @@ test('invalid output arguments keep their implementation error instead of a file
   assert.equal(JSON.parse(machine.stderr).diagnostics[0].code, 'internal/unclassified');
 });
 
-test('renderer and standalone CLI format the same diagnostics consistently', () => {
-  // Evaluate only the pure formatter: importing the CLI would run its command
-  // dispatch, and sharing its renderer import would break incomplete-install doctor.
-  const formatters = [cli, path.join(skillRoot, 'renderers/shared/diagnostics.mjs')].map(file => {
-    const source = fs.readFileSync(file, 'utf8');
-    const start = source.indexOf('function formatDiagnostics(');
-    assert.notEqual(start, -1);
-    const end = source.indexOf('\n}', start) + 2;
-    return vm.runInNewContext(`(${source.slice(start, end)})`);
-  });
+test('renderer and standalone CLI format the same diagnostics consistently', async () => {
+  // Import the standalone CLI formatter from bin/cli/runtime.mjs (no command dispatch on import)
+  // and evaluate the renderer's internal formatter for exact parity.
+  const { formatDiagnostics: cliFormatDiagnostics } = await import('../archify/bin/cli/runtime.mjs');
+  const rendererSource = fs.readFileSync(path.join(skillRoot, 'renderers/shared/diagnostics.mjs'), 'utf8');
+  const start = rendererSource.indexOf('function formatDiagnostics(');
+  assert.notEqual(start, -1);
+  const end = rendererSource.indexOf('\n}', start) + 2;
+  const rendererFormatDiagnostics = vm.runInNewContext(`(${rendererSource.slice(start, end)})`);
   for (const diagnostics of [[], [
     { code: 'layout/constraint', message: '标签过宽', supportedFixes: ['widen size', 'shorten label'] },
     { code: 'internal/unclassified', message: 'No repair available' },
   ]]) {
-    assert.equal(formatters[0]('Render failed', diagnostics), formatters[1]('Render failed', diagnostics));
+    assert.equal(cliFormatDiagnostics('Render failed', diagnostics), rendererFormatDiagnostics('Render failed', diagnostics));
   }
 });

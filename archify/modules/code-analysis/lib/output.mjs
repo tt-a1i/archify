@@ -210,6 +210,28 @@ export function outputEntry(target, { directory = false } = {}) {
   }
 }
 
+export function capturedSourceWriter(dir) {
+  const store = path.join(dir, 'source-snippets');
+  return snippet => {
+    const json = JSON.stringify(snippet);
+    const id = createHash('sha256').update(json).digest('hex');
+    if (!outputEntry(store, { directory: true })) fs.mkdirSync(store, { mode: 0o700 });
+    const file = path.join(store, id + '.json');
+    if (!outputEntry(file)) fs.writeFileSync(file, json, { flag: 'wx', mode: 0o600 });
+    return id;
+  };
+}
+
+export function readCapturedSource(dir, id) {
+  if (!/^[a-f0-9]{64}$/.test(id)) return null;
+  const store = path.join(dir, 'source-snippets');
+  if (!outputEntry(dir, { directory: true }) || !outputEntry(store, { directory: true })) return null;
+  const file = path.join(store, id + '.json');
+  if (!outputEntry(file)) return null;
+  const json = fs.readFileSync(file);
+  return createHash('sha256').update(json).digest('hex') === id ? json : null;
+}
+
 // All destinations have been made vacant by the time their move is applied.
 // Reverse order restores both the staged candidate and any public entries.
 export function publishAnalysisMoves(moves, lock) {

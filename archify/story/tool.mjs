@@ -17,8 +17,8 @@ const walk=node=>[node,...(node.childNodes||[]).flatMap(walk)];
 const text=node=>(node?.childNodes||[]).map(child=>child.value||text(child)).join('').trim();
 const esc=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-function read(file){
-  const html=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(fs.readFileSync(file)),tree=walk(parse(html));
+function read(file, parseOptions){
+  const html=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(fs.readFileSync(file)),tree=walk(parse(html, parseOptions));
   const diagrams=tree.filter(node=>node.tagName==='svg'&&attr(node,'data-quality-profile'));
   if(diagrams.length!==1)throw Error('Story needs exactly one Archify native diagram in the HTML.');
   const [svg]=diagrams;
@@ -31,6 +31,11 @@ function read(file){
     for(const [name,value]of Object.entries({'data-composition-frame-id':'domain:'+attr(node,'data-domain-band'),'data-composition-frame-kind':'domain','data-composition-frame-label':attr(node,'data-domain-band'),...Object.fromEntries(['x','y','width','height'].map(key=>[key,attr(rect,key)]))}))node.attrs.push({name,value});
   }
   return {html,tree,svg,elements};
+}
+
+function structuralViewType(svg, edges) {
+  return ['class', 'tree', 'timeline', 'waterfall'].find(type => attr(svg, `data-${type}-ui`) !== undefined)
+    || (attr(svg, 'data-erd-ui') !== undefined || edges.some(edge => edge.ends) ? 'erd' : null);
 }
 
 function factsOf(source){
@@ -46,8 +51,7 @@ function factsOf(source){
   }
   const edges=[...edgeMap.values()];
   for(const edge of edges)edge.animated=!!edge.animated;
-  const structure=['class','tree','timeline','waterfall'].find(type=>attr(source.svg,'data-'+type+'-ui')!==undefined)
-    ||(attr(source.svg,'data-erd-ui')!==undefined||edges.some(edge=>edge.ends)?'erd':null);
+  const structure=structuralViewType(source.svg, edges);
   const nodes=source.elements.filter(node=>attr(node,'data-node-id')).map(node=>{
     const id=attr(node,'data-node-id');
     return {id,label:attr(node,'data-node-label'),kind:attr(node,'data-node-kind'),sublabel:attr(node,'data-node-sublabel'),
@@ -160,6 +164,45 @@ export function buildStory(file,planFile,out,{standalone=false,repoRoot}={}){
   writeStoryOutput(out,html,()=>resolveOutputPath(outputGuard));
   return {output:out,bytes:Buffer.byteLength(html),duration:plan.shots.reduce((sum,shot)=>sum+(plan.defaultMode==='explain'?shot.explain?.duration??shot.duration:shot.duration),0),source:facts.title,nodes:facts.nodes.length,edges:facts.edges.length,
     briefCharacters:[...JSON.stringify(input)].length,planCharacters:[...JSON.stringify(plan)].length};
+}
+
+const KNOWN_VIEW_TYPES = new Set([
+  'architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle',
+  'erd', 'tree', 'class', 'timeline', 'waterfall',
+]);
+
+function markedViewType(svg, { edges, lanes }) {
+  const structural = structuralViewType(svg, edges);
+  if (structural) return structural;
+  if (attr(svg, 'data-lifecycle-layout') !== undefined) return 'lifecycle';
+  if (attr(svg, 'data-sequence-column-fit') !== undefined) return 'sequence';
+  if (attr(svg, 'data-layout-contract') === 'readable-v2' || lanes.length) return 'workflow';
+  if (attr(svg, 'data-reader-primary-text') !== undefined && attr(svg, 'data-node-ui') !== undefined) return 'architecture';
+  const explicit = attr(svg, 'data-diagram-type');
+  if (KNOWN_VIEW_TYPES.has(explicit)) return explicit;
+  const motion = attr(svg, 'data-motion-choreography');
+  if (motion === 'walk') return 'lifecycle';
+  if (motion === 'sequence') return 'sequence';
+  if (motion === 'stream') return 'dataflow';
+  return null;
+}
+
+export function readStoryView(file, { inferLegacyType = false } = {}) {
+  const source = read(file, { sourceCodeLocationInfo: true });
+  const facts = factsOf(source);
+  const { html, svg } = source;
+  // Bake the same native SVG that supplied the type and source facts.
+  const { startOffset, endTag } = svg.sourceCodeLocation;
+  if (!endTag) throw new Error('svg-bake: canonical <svg> is not closed');
+  const canonical = html.slice(startOffset, endTag.endOffset);
+  let type = markedViewType(svg, facts);
+  if (!type && inferLegacyType) {
+    // Single-HTML briefs have no manifest declaration. Preserve their historic
+    // fallback for exports from older Viewers.
+    type = /render-workflow|data-workflow-/.test(html) || attr(svg, 'data-node-ui') === undefined
+      ? 'workflow' : 'architecture';
+  }
+  return { html, canonical, facts, type };
 }
 
 export function scanStory(file){return factsOf(read(file));}

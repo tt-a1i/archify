@@ -21,6 +21,17 @@ test('agent guide is readable without JavaScript, honest about examples, and lin
     assert.ok(article);
     assert.equal(nodes(article).filter(node => node.tagName === 'h1').length, 1);
     const visible = text(article);
+    if (lang === 'en') {
+      assert.match(text(all.find(node => node.tagName === 'title')), /^Interactive Architecture Diagram Skill for AI Agents/);
+      assert.match(text(nodes(article).find(node => node.tagName === 'h1')), /^Interactive architecture diagram skill/);
+    } else {
+      const zhTitle = text(all.find(node => node.tagName === 'title'));
+      for (const term of ['Claude Code', 'Codex', '架构图', 'Archify']) assert.ok(zhTitle.includes(term), `zh title includes ${term}`);
+    }
+    const leadEnd = visible.indexOf(lang === 'en' ? 'What your agent does' : 'Agent 和 Archify 分别负责什么');
+    const leadCopy = visible.slice(0, leadEnd);
+    assert.ok(leadCopy.includes('npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent claude-code --global --copy --yes'), `${lang}: first-screen Claude Code install command`);
+    assert.ok(leadCopy.includes('npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent codex --global --copy --yes'), `${lang}: first-screen Codex CLI install command`);
     assert.match(visible, lang === 'en' ? /two separate sequence diagrams/i : /分别画两张时序图/);
     assert.match(visible, lang === 'en' ? /not the output of this prompt/ : /不是上述提示词的生成结果/);
     assert.match(text(all.find(node => node.tagName === 'main')), lang === 'en' ? /not recorded agent runs/ : /并非 Agent 实测记录/);

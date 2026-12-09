@@ -16,12 +16,13 @@ const BASE = 'c'.repeat(40);
 function fixture({ head = HEAD, base = BASE, verified = true, repository = PROJECT } = {}) {
   const dir = createScratchDirectory(path.join(os.tmpdir(), 'archify-gitlab-attach-'));
   const file = path.join(dir, 'topology-light.svg');
-  fs.writeFileSync(file, '<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+  const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+  fs.writeFileSync(file, svg);
   const markdown = `${PACK_START}\n## Architecture\n\n![Topology]({{archify:asset:topology-light}})\n${PACK_END}`;
   const markdownPath = path.join(dir, 'pr-pack.md');
   fs.writeFileSync(markdownPath, `${markdown}\n`);
   const receiptPath = path.join(dir, 'receipt.json');
-  fs.writeFileSync(receiptPath, JSON.stringify({ schemaVersion: 1, ok: true, command: 'pr build', kind: 'pr-pack-receipt', platform: 'gitlab', repository, revisions: { headSha: head, baseSha: base, verified }, markdown: { path: markdownPath, sha256: sha256(markdown) }, assets: [{ id: 'topology-light', view: 'topology', theme: 'light', path: file, placeholder: '{{archify:asset:topology-light}}' }] }));
+  fs.writeFileSync(receiptPath, JSON.stringify({ schemaVersion: 1, ok: true, command: 'pr build', kind: 'pr-pack-receipt', platform: 'gitlab', repository, revisions: { headSha: head, baseSha: base, verified }, markdown: { path: markdownPath, sha256: sha256(markdown) }, assets: [{ id: 'topology-light', view: 'topology', theme: 'light', path: file, bytes: svg.length, sha256: sha256(svg), placeholder: '{{archify:asset:topology-light}}' }] }));
   return receiptPath;
 }
 
@@ -84,6 +85,30 @@ function fakeGlab({ notes = [], head = HEAD, headAfterUpload = head, base = BASE
   };
   return { glab, state };
 }
+
+test('GitLab uploads the verified bytes if the original SVG changes after preflight', async () => {
+  const receipt = fixture();
+  const original = JSON.parse(fs.readFileSync(receipt, 'utf8')).assets[0].path;
+  const expected = fs.readFileSync(original, 'utf8');
+  const replacement = expected.replace('2000', '1999');
+  const { glab: fake } = fakeGlab();
+  let uploadedPath, uploadedBytes;
+  const glab = (request) => {
+    if (request.args.some(arg => arg.endsWith('/merge_requests/42'))) fs.writeFileSync(original, replacement);
+    if (request.args.includes('--form')) {
+      uploadedPath = request.args[request.args.indexOf('--form') + 1].slice('file=@'.length);
+      uploadedBytes = fs.readFileSync(uploadedPath, 'utf8');
+    }
+    return fake(request);
+  };
+  const result = await attachPrPack({ pullRequest: MR, receipt, glab });
+  assert.equal(uploadedBytes, expected);
+  assert.notEqual(uploadedPath, original);
+  assert.equal(fs.existsSync(uploadedPath), false);
+  assert.equal(fs.readFileSync(original, 'utf8'), replacement);
+  assert.equal(result.attachments[0].path, original);
+  assert.match(result.assets[original], /^\/uploads\//);
+});
 
 const writes = (state) => state.calls.filter(({ args }) => args.includes('--form') || args.includes('--input'));
 
@@ -196,12 +221,31 @@ test('GitLab rechecks both revisions after upload before publishing a comment', 
   }
 });
 
-test('GitLab rejects a story pack before contacting the MR', async () => {
+test('GitLab publishes an animated story walkthrough like a static view', async () => {
   const { glab, state } = fakeGlab();
   const receipt = fixture();
   const pack = JSON.parse(fs.readFileSync(receipt, 'utf8'));
-  pack.assets[0].animated = true;
+  Object.assign(pack.assets[0], { animated: true, story: 'walkthrough' });
   fs.writeFileSync(receipt, JSON.stringify(pack));
-  await assert.rejects(attachPrPack({ pullRequest: MR, receipt, glab }), (error) => error.code === 'pr-attach/gitlab-static-pack-required');
-  assert.equal(state.calls.length, 0);
+  assert.equal((await attachPrPack({ pullRequest: MR, receipt, glab })).ok, true);
+  assert.equal(state.uploads, 1);
+  assert.match(state.notes[0].body, new RegExp(`/uploads/${'a'.repeat(32)}/topology-light\\.svg`));
+});
+
+test('GitLab rejects a pack built for another platform or with a non-SVG asset before contacting the MR', async () => {
+  // The renamed asset keeps its receipt-verified bytes, so only the guard can reject it.
+  const asPng = (pack) => {
+    const svg = pack.assets[0].path;
+    pack.assets[0].path = svg.replace(/\.svg$/, '.png');
+    fs.copyFileSync(svg, pack.assets[0].path);
+  };
+  for (const mutate of [(pack) => { pack.platform = 'github'; }, asPng]) {
+    const { glab, state } = fakeGlab();
+    const receipt = fixture();
+    const pack = JSON.parse(fs.readFileSync(receipt, 'utf8'));
+    mutate(pack);
+    fs.writeFileSync(receipt, JSON.stringify(pack));
+    await assert.rejects(attachPrPack({ pullRequest: MR, receipt, glab }), (error) => error.code === 'pr-attach/gitlab-static-pack-required');
+    assert.equal(state.calls.length, 0);
+  }
 });

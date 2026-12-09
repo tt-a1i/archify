@@ -80,6 +80,86 @@ test('Rust crate paths, module use aliases and block-use hoisting navigate to ex
  const question=buildQuestion({root,facts,entry:'src/lib.rs',symbol:'caller',question:'Where is work?'});assert.equal(question.calls.coverage,'available');assert.ok(question.calls.records.every(r=>r.targetNavigation.status==='valid'));
 });
 
+test('Rust glob cycles finish without losing direct and aliased call targets', t => {
+ const children = Array.from({length: 5}, (_, i) => `m${i}`);
+ const files = {
+  'src/lib.rs': 'mod p; pub fn caller() { p::run(); }\n',
+  'src/p.rs': [
+   ...children.map(name => `mod ${name};`),
+   ...children.map(name => `use ${name}::*;`),
+   'use m0::m0_f as alias;',
+   `pub fn run() { ${children.map(name => `${name}_f();`).join(' ')} m0::m0_f(); alias(); std::mem::drop(0); }`,
+  ].join('\n'),
+  ...Object.fromEntries(children.map(name => [`src/p/${name}.rs`, `use super::*;\npub fn ${name}_f() {}\n`])),
+ };
+ const facts = capture(fixture(t, files));
+ assert.deepEqual(schemaErrors('raw-facts', facts), []);
+ assert.equal(facts.parse_errors, undefined);
+ assert.equal(calls(facts, 'src/lib.rs')[0].target.name, 'run');
+ const body = calls(facts, 'src/p.rs');
+ assert.equal(body.length, 8, 'all calls remain inventoried, including the external call');
+ for (const call of body.slice(5, 7)) {
+  assert.equal(call.resolution, 'rust-direct-function');
+  assert.deepEqual(call.target, {file: 'src/p/m0.rs', name: 'm0_f', line: 2, column: 1});
+ }
+ assert.equal(body[7].resolution, 'unresolved', 'a missing local name must not acquire an arbitrary glob target');
+ assert.equal(body[7].target, undefined);
+});
+
+test('Rust repeated glob paths preserve shadowing and conservative ambiguity', t => {
+ const root = fixture(t, {'src/lib.rs': `mod first { pub fn work() {} }
+mod second { pub fn work() {} }
+mod left { pub use crate::first::*; }
+mod right { pub use crate::first::*; }
+mod diamond {
+ use crate::left::*; use crate::right::*;
+ pub fn caller() { work(); }
+}
+mod ambiguous {
+ use crate::first::*; use crate::second::*;
+ pub fn caller() { work(); }
+}
+mod explicit {
+ use crate::first::*; use crate::second::work;
+ pub fn caller() { work(); }
+}
+mod local {
+ use crate::first::*; fn work() {}
+ pub fn caller() { work(); }
+}
+`});
+ const facts = capture(root);
+ assert.deepEqual(schemaErrors('raw-facts', facts), []);
+ const body = calls(facts, 'src/lib.rs');
+ assert.equal(body.length, 4);
+ const site = line => body.find(call => call.line === line);
+ for (const line of [7, 11]) {
+  const call = site(line);
+  assert.equal(call.resolution, 'unresolved');
+  assert.equal(call.target, undefined);
+ }
+ assert.equal(site(15).target.line, 2, 'an explicit import takes precedence over globs');
+ assert.equal(site(19).target.line, 18, 'a local declaration takes precedence over globs');
+});
+
+test('Rust depth-limited glob results do not hide a shorter alias path', t => {
+ // The first route exhausts the existing depth guard while following the
+ // provider's alias; the second reaches the same binding with room to resolve it.
+ const chain = Array.from({length: 29}, (_, i) =>
+  `mod via${i} { pub use crate::${i === 28 ? 'provider' : `via${i + 1}`}::*; }`);
+ const root = fixture(t, {'src/lib.rs': [
+  'mod target { pub fn work() {} }',
+  'mod provider { pub use crate::target::work; }',
+  ...chain,
+  'mod consumer { use crate::via0::*; use crate::provider::*; pub fn caller() { work(); } }',
+ ].join('\n')});
+ const facts = capture(root);
+ assert.deepEqual(schemaErrors('raw-facts', facts), []);
+ assert.equal(facts.calls.length, 1);
+ assert.equal(facts.calls[0].resolution, 'rust-direct-function');
+ assert.deepEqual(facts.calls[0].target, {file: 'src/lib.rs', name: 'work', line: 1, column: 14});
+});
+
 test('Rust editions preserve root vs local use namespaces and value names do not shadow modules',t=>{
  for(const edition of ['2015','2018','2021']){
   const root=fixture(t,{'src/lib.rs':'mod a { pub fn run(){} }\nmod b { pub mod a { pub fn run(){} } use a::run; pub fn caller(){run();} }\nfn value(){let a=0;a::run();}\n'},edition);

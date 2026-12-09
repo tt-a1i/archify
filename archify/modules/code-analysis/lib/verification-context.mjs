@@ -1,15 +1,12 @@
-import { createHash } from 'node:crypto';
-import { stableJson } from './analysis.mjs';
+import { documentDigest } from './snapshot.mjs';
 
-export function analysisDigest(doc) {
-  return createHash('sha256').update(stableJson(doc)).digest('hex');
-}
+export { documentDigest as analysisDigest };
 
 // Supplemental source is already bound by the evidence and report digests.
 // Duplicate copies of those bytes do not change a task's capture identity.
 export function taskAnalysisDigest(doc) {
   const { externalEvidence, ...capture } = doc;
-  return analysisDigest(capture);
+  return documentDigest(capture);
 }
 
 const sha = /^[a-f0-9]{64}$/;
@@ -24,7 +21,7 @@ export function verificationContext(previous, current, review) {
 
   const snapshot = (doc) => ({
     snapshotId: doc.repository.snapshotId,
-    analysisSha256: analysisDigest(doc),
+    analysisSha256: documentDigest(doc),
   });
   const reports = (doc) => new Map((doc.analysis?.external || []).map((source) => [source.id, source.reportSha256]));
   const beforeReports = reports(previous), afterReports = reports(current);
