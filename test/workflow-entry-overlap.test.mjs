@@ -256,27 +256,30 @@ test('a shorter overlap on the same entry is still diagnosed when a longer one i
   skip.fromSide = 'bottom';
   skip.toSide = 'bottom';
   skip.via = [[94, 177], [354, 177]];
-  const compiled = compileWorkflow({ workflow: source, qualityProfile: 'standard' });
-  const hits = compiled.receipt.diagnostics.filter((item) => item.code === 'composition/reversed-entry-overlap');
-  assert.equal(hits.length, 1, JSON.stringify(compiled.receipt.diagnostics));
-  assert.equal(hits[0].subject.id, 'req2-svc2');
-  assert.equal(hits[0].evidence.otherRelationship.id, 'req0-req2');
-  assert.equal(hits[0].evidence.overlapLengthPx, 6);
-  assert.deepEqual(hits[0].evidence.from, [354, 171]);
-  assert.deepEqual(hits[0].evidence.to, [354, 177]);
-  assert.deepEqual(
-    edge(compiled, hits[0].subject.id).points.slice(hits[0].evidence.segmentIndex, hits[0].evidence.segmentIndex + 2),
-    [[354, 171], [354, 193]],
-  );
-  assert.deepEqual(
-    edge(compiled, hits[0].evidence.otherRelationship.id).points.slice(hits[0].evidence.otherSegmentIndex, hits[0].evidence.otherSegmentIndex + 2),
-    [[354, 177], [354, 145]],
-  );
-  const corridor = compiled.receipt.diagnostics.find((item) => item.code === 'composition/ambiguous-corridor');
-  assert.equal(corridor.evidence.overlapLengthPx, 10);
+  for (const profile of ['standard', 'showcase']) {
+    const compiled = compileWorkflow({ workflow: source, qualityProfile: profile });
+    const hits = compiled.receipt.diagnostics.filter((item) => item.code === 'composition/reversed-entry-overlap');
+    assert.equal(hits.length, 1, JSON.stringify(compiled.receipt.diagnostics));
+    assert.equal(hits[0].subject.id, 'req2-svc2');
+    assert.equal(hits[0].evidence.otherRelationship.id, 'req0-req2');
+    assert.equal(hits[0].evidence.overlapLengthPx, 6);
+    assert.deepEqual(hits[0].evidence.from, [354, 171]);
+    assert.deepEqual(hits[0].evidence.to, [354, 177]);
+    assert.deepEqual(
+      edge(compiled, hits[0].subject.id).points.slice(hits[0].evidence.segmentIndex, hits[0].evidence.segmentIndex + 2),
+      [[354, 171], [354, 193]],
+    );
+    assert.deepEqual(
+      edge(compiled, hits[0].evidence.otherRelationship.id).points.slice(hits[0].evidence.otherSegmentIndex, hits[0].evidence.otherSegmentIndex + 2),
+      [[354, 177], [354, 145]],
+    );
+    assert.equal(compiled.ok, false);
+  }
+  const showcase = compileWorkflow({ workflow: source, qualityProfile: 'showcase' });
+  const corridor = showcase.receipt.diagnostics.find((item) => item.code === 'composition/ambiguous-corridor');
+  assert.equal(corridor.evidence.overlapLengthPx, 10, JSON.stringify(showcase.receipt.diagnostics));
   assert.deepEqual(corridor.evidence.from, [354, 145]);
   assert.deepEqual(corridor.evidence.to, [354, 155]);
-  assert.equal(compiled.ok, false);
 });
 
 test('a 7px entry overlap stays on the reversed-entry diagnostic', () => {

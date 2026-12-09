@@ -1441,29 +1441,26 @@ function mergeBorderOverlaps(overlaps, border) {
   }));
 }
 
-export function reversedEntryOverlap(points, otherPoints) {
+export function reversedEntryOverlaps(points, otherPoints) {
   const route = normalizeRoutePoints(points);
   const other = normalizeRoutePoints(otherPoints);
-  if (route.length < 2 || other.length < 2) return null;
+  if (route.length < 2 || other.length < 2) return [];
   const entryStart = other.at(-2);
   const entryEnd = other.at(-1);
   const entryDelta = [entryEnd[0] - entryStart[0], entryEnd[1] - entryStart[1]];
-  let longest = null;
+  const overlaps = [];
   for (let index = 0; index < route.length - 1; index += 1) {
     const overlap = collinearAxisOverlap(route[index], route[index + 1], entryStart, entryEnd);
     if (!overlap) continue;
     const delta = [route[index + 1][0] - route[index][0], route[index + 1][1] - route[index][1]];
     if (delta[0] * entryDelta[0] + delta[1] * entryDelta[1] >= 0) continue;
-    if (!longest || overlap.length > longest.length) {
-      longest = {
-        length: overlap.length,
-        start: overlap.start,
-        end: overlap.end,
-        segmentIndex: index,
-      };
-    }
+    overlaps.push({
+      length: overlap.length,
+      start: overlap.start,
+      end: overlap.end,
+    });
   }
-  return longest;
+  return overlaps;
 }
 
 function collinearAxisOverlap(a, b, c, d) {

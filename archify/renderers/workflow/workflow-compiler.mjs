@@ -55,7 +55,7 @@ import {
   cleanLabelRouteClearanceProblems,
   cleanLabelCanvasContainmentProblems,
   collectAmbiguousCorridors,
-  reversedEntryOverlap,
+  reversedEntryOverlaps,
   relationshipSubject,
   collectArrowheadCollisions,
   collectLabelRouteClearance,
@@ -3135,38 +3135,39 @@ function validateWorkflow() {
     for (let leftIndex = 0; leftIndex < routed.length; leftIndex += 1) {
       for (let rightIndex = 0; rightIndex < routed.length; rightIndex += 1) {
         if (leftIndex === rightIndex) continue;
-        const hit = reversedEntryOverlap(routed[leftIndex].points, routed[rightIndex].points);
-        if (!hit || hit.length + 0.0001 >= 8) continue;
-        const reverse = reversedEntryOverlap(routed[rightIndex].points, routed[leftIndex].points);
-        const sameSpan = sameReversedEntrySpan(hit, reverse);
-        if (sameSpan && rightIndex < leftIndex) continue;
-        const left = routed[leftIndex].edge;
-        const right = routed[rightIndex].edge;
-        const pinned = isReadableControlledRoute(left) || isReadableControlledRoute(right);
-        const severity = (pinned || resolvedQualityProfile === 'showcase') ? 'error' : 'warning';
-        const length = Math.round(hit.length * 10) / 10;
-        const from = hit.start.map((value) => Math.round(value * 10) / 10);
-        const to = hit.end.map((value) => Math.round(value * 10) / 10);
-        const leftName = left.id || `${left.from}->${left.to}`;
-        const rightName = right.id || `${right.from}->${right.to}`;
-        const message = `[composition/reversed-entry-overlap] ${leftName} runs against the entry of ${rightName} for ${length}px at [${from.join(', ')}] -> [${to.join(', ')}].`;
-        workflowDiagnostics.push({
-          code: 'composition/reversed-entry-overlap',
-          severity,
-          message,
-          subject: relationshipSubject('workflow', 'edges', leftIndex, left),
-          evidence: {
-            otherRelationship: relationshipSubject('workflow', 'edges', rightIndex, right),
-            otherSegmentIndex: receiptSegmentIndex(routed[rightIndex].points, hit.start, hit.end),
-            overlapLengthPx: length,
-            from: hit.start,
-            to: hit.end,
-            segmentIndex: receiptSegmentIndex(routed[leftIndex].points, hit.start, hit.end),
-            pinned,
-          },
-          supportedFixes: ['keep the authored port and choose a corridor that does not reverse along the other edge\'s entry'],
-        });
-        if (severity === 'error') problems.push(message);
+        const hits = reversedEntryOverlaps(routed[leftIndex].points, routed[rightIndex].points);
+        const reverseHits = reversedEntryOverlaps(routed[rightIndex].points, routed[leftIndex].points);
+        for (const hit of hits) {
+          if (hit.length + 0.0001 >= 8) continue;
+          if (reverseHits.some((other) => sameReversedEntrySpan(hit, other)) && rightIndex < leftIndex) continue;
+          const left = routed[leftIndex].edge;
+          const right = routed[rightIndex].edge;
+          const pinned = isReadableControlledRoute(left) || isReadableControlledRoute(right);
+          const severity = (pinned || resolvedQualityProfile === 'showcase') ? 'error' : 'warning';
+          const length = Math.round(hit.length * 10) / 10;
+          const from = hit.start.map((value) => Math.round(value * 10) / 10);
+          const to = hit.end.map((value) => Math.round(value * 10) / 10);
+          const leftName = left.id || `${left.from}->${left.to}`;
+          const rightName = right.id || `${right.from}->${right.to}`;
+          const message = `[composition/reversed-entry-overlap] ${leftName} runs against the entry of ${rightName} for ${length}px at [${from.join(', ')}] -> [${to.join(', ')}].`;
+          workflowDiagnostics.push({
+            code: 'composition/reversed-entry-overlap',
+            severity,
+            message,
+            subject: relationshipSubject('workflow', 'edges', leftIndex, left),
+            evidence: {
+              otherRelationship: relationshipSubject('workflow', 'edges', rightIndex, right),
+              otherSegmentIndex: receiptSegmentIndex(routed[rightIndex].points, hit.start, hit.end),
+              overlapLengthPx: length,
+              from: hit.start,
+              to: hit.end,
+              segmentIndex: receiptSegmentIndex(routed[leftIndex].points, hit.start, hit.end),
+              pinned,
+            },
+            supportedFixes: ['keep the authored port and choose a corridor that does not reverse along the other edge\'s entry'],
+          });
+          if (severity === 'error') problems.push(message);
+        }
       }
     }
   }
@@ -4094,12 +4095,15 @@ function routeInteractionMetrics(edge, points) {
       includeSharedEndpoints: () => workflow.schema_version === 2,
       allowShortWorkflowTrunks: workflow.schema_version === 2,
     }).reduce((total, hit) => total + hit.overlapLength, 0);
-    const forwardEntry = reversedEntryOverlap(points, routed.points);
-    const reverseEntry = reversedEntryOverlap(routed.points, points);
-    const sameEntrySpan = sameReversedEntrySpan(forwardEntry, reverseEntry);
-    for (const hit of [forwardEntry, reverseEntry]) {
-      if (!hit || hit.length + 0.0001 >= 8) continue;
-      if (hit === reverseEntry && sameEntrySpan) continue;
+    const forwardEntries = reversedEntryOverlaps(points, routed.points);
+    const reverseEntries = reversedEntryOverlaps(routed.points, points);
+    for (const hit of forwardEntries) {
+      if (hit.length + 0.0001 >= 8) continue;
+      sharedCorridorPx += hit.length;
+    }
+    for (const hit of reverseEntries) {
+      if (hit.length + 0.0001 >= 8) continue;
+      if (forwardEntries.some((other) => sameReversedEntrySpan(hit, other))) continue;
       sharedCorridorPx += hit.length;
     }
     for (let left = 0; left < points.length - 1; left += 1) {
