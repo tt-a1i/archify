@@ -345,3 +345,34 @@ test('an entry overlap of at least 8px stays on the corridor diagnostic', () => 
   assert.equal(codes.includes('composition/reversed-entry-overlap'), false);
   assert.equal(compiled.ok, false);
 });
+
+test('a horizontal entry reports the short reversed overlap', () => {
+  const source = workflow({
+    fromSide: 'bottom',
+    toSide: 'top',
+    via: [[354, 172], [302, 172], [302, 119], [286, 119], [286, 190], [354, 190]],
+  });
+  const entry = source.edges.find((item) => item.id === 'req0-req2');
+  entry.fromSide = 'bottom';
+  entry.toSide = 'left';
+  entry.via = [[94, 172], [296, 172], [296, 119]];
+  for (const profile of ['standard', 'showcase']) {
+    const compiled = compileWorkflow({ workflow: source, qualityProfile: profile });
+    const hits = compiled.receipt.diagnostics.filter((item) => item.code === 'composition/reversed-entry-overlap');
+    assert.equal(hits.length, 1, JSON.stringify(compiled.receipt.diagnostics));
+    assert.equal(hits[0].subject.id, 'req2-svc2');
+    assert.equal(hits[0].evidence.otherRelationship.id, 'req0-req2');
+    assert.equal(hits[0].evidence.overlapLengthPx, 6);
+    assert.deepEqual(hits[0].evidence.from, [296, 119]);
+    assert.deepEqual(hits[0].evidence.to, [302, 119]);
+    assert.deepEqual(
+      edge(compiled, hits[0].subject.id).points.slice(hits[0].evidence.segmentIndex, hits[0].evidence.segmentIndex + 2),
+      [[302, 119], [286, 119]],
+    );
+    assert.deepEqual(
+      edge(compiled, hits[0].evidence.otherRelationship.id).points.slice(hits[0].evidence.otherSegmentIndex, hits[0].evidence.otherSegmentIndex + 2),
+      [[296, 119], [308, 119]],
+    );
+    assert.equal(compiled.ok, false);
+  }
+});
