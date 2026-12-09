@@ -59,7 +59,7 @@ export function compileBrief(brief, facts) {
       }
       annotations.push({anchor: point.anchor, title: heading, body, ...(point.meaning ? {kindExplanation: point.meaning} : {}),
         relations: related, ...(point.figureCaption || point.figure ? {figureCaption: point.figureCaption || point.figure} : {}),
-        ...(point.code ? {code:point.code} : {}), at: cursor, until: cursor + duration - .25,
+        ...(point.code ? {code:point.code} : {}), ...(point.image ? {image:point.image} : {}), at: cursor, until: cursor + duration - .25,
         preferred: scene.side || 'right', ...(point.scopeText?{scopeText:point.scopeText}:{})});
       captions.push({at: captions.length ? cursor : 0, text: point.caption || heading});
       focus.push(point.anchor,...(point.focus||[])); cursor += duration;

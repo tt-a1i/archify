@@ -296,6 +296,45 @@ test('flowless guides stay out of the story opening clock',{
   assert.deepEqual(errors,[]);
 });
 
+test('a point screen opens enlarged by pointer or keyboard, pauses the story and closes back to its note',{
+  skip:chrome?false:'Set ARCHIFY_CHROME for the real-browser story check.',
+},async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'archify-story-screen-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const source=path.join(dir,'source.html'),plan=path.join(dir,'brief.json'),output=path.join(dir,'story.html'),cli=path.join(skill,'bin/archify.mjs');
+  execFileSync(process.execPath,[cli,'render','workflow',path.join(skill,'examples/agent-tool-call.workflow.json'),source]);
+  fs.mkdirSync(path.join(dir,'screens'));
+  fs.writeFileSync(path.join(dir,'screens/approval.svg'),'<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900"><rect width="1440" height="900" fill="#f4f7fb"/><text x="80" y="160" font-size="56" fill="#1f2a3a">Approve the tool call</text></svg>');
+  fs.writeFileSync(plan,JSON.stringify({version:2,title:'Show the screen of a step',intro:'Establish the flow.',outro:'Return to the flow.',scenes:[{title:'Read the screen',points:[{anchor:'approval',title:'The reviewer approves the call',text:'The screen shows what the reviewer decides on: the tool, its arguments and the risk the planner assigned. '.repeat(6).trim(),image:'screens/approval.svg'}]}]}));
+  execFileSync(process.execPath,[cli,'story','attach',source,plan,output,'--json']);
+  const browser=new ChromeVisualBrowser(chrome);t.after(()=>browser.close());const session=await browser.sessionPromise,errors=[];
+  browser.cdp.subscribe(event=>{if(event.method==='Runtime.exceptionThrown')errors.push(event.params.exceptionDetails.exception?.description||event.params.exceptionDetails.text);});
+  const send=(method,params={})=>browser.cdp.send(method,params,session,30000);
+  const evaluate=async expression=>{const result=await send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true,userGesture:true});assert.equal(result.exceptionDetails,undefined,result.exceptionDetails?.exception?.description);return result.result?.value;};
+  const press=async(key,code,keyCode)=>{await send('Input.dispatchKeyEvent',{type:'keyDown',key,code,windowsVirtualKeyCode:keyCode,...(key==='Escape'?{}:{text:key==='Enter'?'\r':key})});await send('Input.dispatchKeyEvent',{type:'keyUp',key,code,windowsVirtualKeyCode:keyCode});};
+  const click=async({x,y})=>{for(const type of ['mousePressed','mouseReleased'])await send('Input.dispatchMouseEvent',{type,x,y,button:'left',clickCount:1});};
+  await send('Network.enable');await send('Network.setBlockedURLs',{urls:['http://*','https://*','ws://*','wss://*']});
+  await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+  const loaded=browser.cdp.waitFor('Page.loadEventFired',session);await send('Page.navigate',{url:pathToFileURL(output).href});await loaded;
+  const timing=await evaluate(`(async()=>{await Archify.story.setView('story');const win=document.querySelector('.story-panel iframe').contentWindow;if(!win.storyReady)throw Error('Story did not initialize');win.Story.setSound(false);const shot=win.Story.shots.find(shot=>shot.annotations?.some(note=>note.image)),note=shot.annotations.find(note=>note.image);return {before:shot.start+note.at/2,during:shot.start+note.at+1};})()`);
+  const inStory=body=>evaluate(`(async()=>{const frame=document.querySelector('.story-panel iframe'),win=frame.contentWindow,doc=win.document,offset=frame.getBoundingClientRect(),open=()=>doc.querySelector('.note-screen-open'),viewer=()=>doc.querySelector('.screen-viewer');${body}})()`);
+  const state=()=>inStory('return {open:!!viewer()?.open,playing:win.Story.metrics().playing,focus:doc.activeElement?.className||doc.activeElement?.tagName};');
+  assert.deepEqual(await inStory(`win.Story.seek(${timing.before});open().focus();return {inert:open().closest('.note').inert,focused:doc.activeElement===open()};`),{inert:true,focused:false},'a screen is out of reach before its note appears');
+  const thumbnail=await inStory(`win.Story.seek(${timing.during});await new Promise(resolve=>requestAnimationFrame(resolve));const box=open().getBoundingClientRect();return {label:open().getAttribute('aria-label'),inert:open().closest('.note').inert,fits:open().closest('.note').getBoundingClientRect().bottom<=win.innerHeight,width:box.width,frameLeft:offset.left,x:offset.left+box.left+box.width/2,y:offset.top+box.top+box.height/2};`);
+  assert.equal(thumbnail.label,'Enlarge screen: The reviewer approves the call');assert.equal(thumbnail.inert,false);assert.equal(thumbnail.fits,true,'a long note with a screen fits the frame on its first frame');
+  await inStory('await win.Story.play();');await click(thumbnail);
+  const pointer=await inStory('await new Promise(resolve=>requestAnimationFrame(resolve));const box=doc.querySelector(".screen-viewer-image").getBoundingClientRect();return {open:viewer().open,playing:win.Story.metrics().playing,focus:doc.activeElement.className,width:box.width,fill:Math.max(box.width/win.innerWidth,box.height/win.innerHeight),inside:box.left>=0&&box.top>=0&&box.right<=win.innerWidth&&box.bottom<=win.innerHeight};');
+  assert.deepEqual({...pointer,width:undefined,fill:undefined},{open:true,playing:false,focus:'screen-viewer-close',width:undefined,fill:undefined,inside:true},'a click opens the screen as a modal over the paused story');
+  assert.ok(pointer.width>=2*thumbnail.width&&pointer.fill>=.85,`the enlarged screen (${pointer.width}px, ${Math.round(pointer.fill*100)}% of the frame) fills the frame, far larger than its thumbnail (${thumbnail.width}px)`);
+  await press('Escape','Escape',27);
+  assert.deepEqual(await state(),{open:false,playing:false,focus:'note-screen-open'},'Escape closes the screen and returns focus to its thumbnail');
+  await press('Enter','Enter',13);assert.equal((await state()).open,true,'Enter on the focused thumbnail opens the screen');
+  await click({x:thumbnail.frameLeft+12,y:thumbnail.y});assert.deepEqual(await state(),{open:false,playing:false,focus:'note-screen-open'},'a click outside the screen closes it');
+  await press(' ','Space',32);assert.deepEqual(await state(),{open:true,playing:false,focus:'screen-viewer-close'},'Space opens the screen instead of resuming playback');
+  await press('Enter','Enter',13);assert.equal((await state()).open,false,'the Close button closes the screen from the keyboard');
+  await press('Enter','Enter',13);assert.equal((await inStory('win.Story.seek(0);return viewer().open;')),false,'leaving the step closes its enlarged screen');
+  assert.deepEqual(errors,[]);
+});
+
 
 test('story snapshots preserve appearance across styles, cascade capabilities and authored animations',{
   timeout:120000,skip:chrome?false:'Set ARCHIFY_CHROME for story snapshot compatibility.'

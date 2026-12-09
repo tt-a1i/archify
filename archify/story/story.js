@@ -144,7 +144,7 @@
   let audioContext,audioOrigin=null,audioToken=0;
   const audioSources=new Set();
   const format=s=>`${Math.floor(s/60).toString().padStart(2,'0')}:${Math.floor(s%60).toString().padStart(2,'0')}`;
-  const noteWidth=note=>note?.excerpt?440:note?.body?350:250;
+  const noteWidth=note=>note?.image?520:note?.excerpt?440:note?.body?350:250;
   function camera(ids,overview=false,note,expand=false,connections=[]){
     const selected=overview?[...boxes.values(),...(facts.frames||facts.lanes),...[...edgeBoxes.values()].flat()]:[...ids.map(id=>boxes.get(id)).filter(Boolean),...connections.flatMap(id=>edgeBoxes.get(id)||[])];
     if(facts.sequence&&!overview&&connections.length){
@@ -330,8 +330,21 @@
     return figure;
   }
 
+  // The story pauses under an enlarged screen, so the step it belongs to is still showing when the reader closes it.
+  function enlargeScreen(screen){
+    let viewer=document.querySelector('.screen-viewer');
+    if(!viewer){
+      viewer=el('dialog','screen-viewer');viewer.setAttribute('aria-label','Enlarged screen');
+      const close=el('button','screen-viewer-close','Close');close.type='button';
+      viewer.append(close,el('img','screen-viewer-image'));viewer.onclick=()=>viewer.close();document.body.append(viewer);
+    }
+    pause();
+    const image=viewer.querySelector('.screen-viewer-image');image.src=screen.src;image.alt=screen.alt;
+    viewer.showModal();
+  }
   function buildAnnotations(shot){
-    $('.callouts').replaceChildren();annotations=[];
+    // An enlarged screen belongs to a note of the shot being replaced.
+    document.querySelector('.screen-viewer')?.close();$('.callouts').replaceChildren();annotations=[];
     for(const spec of shot.annotations||[]){
       const item=el('div','callout note'),heading=el('div','note-heading',spec.title),body=el('div','note-fields');
       item.append(heading);
@@ -339,6 +352,12 @@
       const legends=[...new Set(ids.map(id=>nodeById.get(id)?.kind))].map(legendMark).filter(Boolean);
       if(legends.length){const row=el('div','note-legends');row.append(...legends);item.append(row);}
       if(spec.kindExplanation)item.append(el('p','kind-explanation',spec.kindExplanation));
+      if(spec.image&&plan.images?.[spec.image]){
+        const open=el('button','note-screen-open'),screen=el('img','note-screen');screen.alt=spec.title;open.type='button';open.setAttribute('aria-label','Enlarge screen: '+spec.title);
+        open.onclick=()=>enlargeScreen(screen);open.append(screen);item.append(open);item.classList.add('has-screen');
+        // The size is set before the data URL decodes, since the note is measured as soon as it is built.
+        const size=screenSizes.get(plan.images[spec.image]);if(size?.[0])[screen.width,screen.height]=size;screen.src=plan.images[spec.image];
+      }
       if(spec.body)item.append(el('p','note-body',spec.body));
       for(const field of spec.fields||[]){const row=el('div','note-field');row.append(el('span','note-term',field.label),el('span','note-detail',field.detail));body.append(row);}
       if(spec.fields?.length)item.append(body);
@@ -409,17 +428,20 @@
     for(const note of annotations){
       const pop=ease((local-(note.spec.at??1.45))/.65)*ease(((note.spec.until??shot.duration-.12)-local)/.5);
       if(note.fitWidth!==stageWidth){
-        note.item.classList.remove('is-dense');const drawings=[...note.item.querySelectorAll('.note-diagram > svg')];
-        for(const drawing of drawings)drawing.style.maxHeight='';
+        note.item.classList.remove('is-dense');const drawings=[...note.item.querySelectorAll('.note-diagram > svg')],screens=[...note.item.querySelectorAll('.note-screen')];
+        for(const drawing of [...drawings,...screens])drawing.style.maxHeight='';
         if(note.item.getBoundingClientRect().height>layout.localHeight)note.item.classList.add('is-dense');
         const overflow=note.item.getBoundingClientRect().height-layout.localHeight,height=drawings.reduce((sum,drawing)=>sum+drawing.getBoundingClientRect().height,0);
         if(overflow>0&&height>0)for(const drawing of drawings)drawing.style.maxHeight=Math.max(1,drawing.getBoundingClientRect().height*(height-overflow)/height)+'px';
+        // A screen is what the reader came to see, so it gives up at most half its height.
+        const stillOver=note.item.getBoundingClientRect().height-layout.localHeight;
+        for(const screen of screens)if(stillOver>0)screen.style.maxHeight=Math.max(screen.getBoundingClientRect().height/2,screen.getBoundingClientRect().height-stillOver)+'px';
         note.fitWidth=stageWidth;
       }
       note.height=note.item.getBoundingClientRect().height/stageWidth*1000;
       note.position=locate(note);
       const nx=note.position.x,ny=note.position.y+(1-pop)*7;
-      note.item.style.opacity=pop;
+      note.item.style.opacity=pop;if(note.item.inert!==!pop)note.item.inert=!pop;
       note.item.style.transform='translate3d('+nx/10+'cqw,'+ny/10+'cqw,0)';
     }
     const activeLanes=new Set(to.nodes.map(id=>nodeById.get(id)?.context?.split(' › ')[0]));
@@ -475,7 +497,7 @@
     current=-1;resize(false);
   }
   playButton.onclick=()=>playing?pause():play();$('[data-replay]').onclick=()=>{pause();seek(0);play();};range.max=total;range.oninput=()=>{pause();seek(range.value);};soundButton.onclick=()=>setSound(!soundOn);
-  document.addEventListener('keydown',e=>{if(e.target.matches('input')||e.target.closest('[data-feedback-menu]'))return;if(e.code==='Space'){e.preventDefault();playing?pause():play();}if(e.key==='ArrowRight'){pause();seek(t+2);}if(e.key==='ArrowLeft'){pause();seek(t-2);}});
+  document.addEventListener('keydown',e=>{if(e.target.matches('input')||e.target.closest('[data-feedback-menu],.note-screen-open,.screen-viewer'))return;if(e.code==='Space'){e.preventDefault();playing?pause():play();}if(e.key==='ArrowRight'){pause();seek(t+2);}if(e.key==='ArrowLeft'){pause();seek(t-2);}});
   const feedbackMenu=$('[data-feedback-menu]');
   if(feedbackMenu){
     const summary=feedbackMenu.querySelector('summary'),copyBtn=feedbackMenu.querySelector('[data-copy-email]');
@@ -497,7 +519,8 @@
       });
     }
   }
+  const screenSizes=new Map(),screensMeasured=Object.values(plan.images||{}).map(src=>{const image=new Image();image.src=src;return image.decode().then(()=>screenSizes.set(src,[image.naturalWidth,image.naturalHeight]),()=>{});});
   new ResizeObserver(resize).observe(stage);
   window.Story={seek,play,pause,setSound,setAppearance,duration:total,shots,plan,mode,actions,audioCues,metrics(){return {samples:[...samples],sourceNodes:nodes.length,sourceEdges:edgeById.size,nativeAnimations:nativeAnimations.length,openingView:openingScans.has(0)?'scan-'+openingScans.get(0).axis:'fit',sound:soundOn,audioTime:audioOrigin!==null?Math.max(playbackStart,audioContext.currentTime-audioOrigin):t,audioPlaying:!!audioSources.size,playing};},resetMetrics(){samples=[];}};
-  document.fonts.ready.then(()=>{resize();document.documentElement.dataset.storyReady='true';window.storyReady=true;});
+  Promise.all([document.fonts.ready,...screensMeasured]).then(()=>{resize();document.documentElement.dataset.storyReady='true';window.storyReady=true;});
 })();

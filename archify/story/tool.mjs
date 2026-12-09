@@ -96,6 +96,45 @@ function excerpt(spec,anchor,facts,repoRoot){
   return {path:source.path,revision,line:from,endLine:to,lines:lines.slice(from-1,to).map((value,index)=>({number:from+index,text:value,emphasis:(spec.emphasis||[]).includes(from+index)}))};
 }
 
+const IMAGE_TYPES={'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.svg':'image/svg+xml'};
+const MAX_IMAGE_BYTES=2*1024*1024;
+// The prolog is scanned in one pass, so no crafted comment run can make the check backtrack.
+function isSvg(bytes){
+  let text=bytes.subarray(0,4096).toString('utf8').replace(/^\uFEFF/,'').trimStart();
+  if(/^<\?xml/i.test(text)){const end=text.indexOf('?>');if(end<0)return false;text=text.slice(end+2).trimStart();}
+  for(let comments=0;text.startsWith('<!--');comments++){
+    const end=text.indexOf('-->',4);
+    if(end<0||comments===16)return false;
+    text=text.slice(end+3).trimStart();
+  }
+  if(/^<!DOCTYPE svg/i.test(text)){const end=text.indexOf('>');if(end<0)return false;text=text.slice(end+1).trimStart();}
+  return /^<svg[\s>]/i.test(text);
+}
+// The bytes must be the format the extension names, so a renamed file cannot pass as an image.
+const IMAGE_SIGNATURES={
+  'image/png':bytes=>bytes.subarray(0,8).equals(Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a])),
+  'image/jpeg':bytes=>bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff,
+  'image/webp':bytes=>bytes.subarray(0,4).toString('latin1')==='RIFF'&&bytes.subarray(8,12).toString('latin1')==='WEBP',
+  'image/svg+xml':isSvg,
+};
+// A point image is a file inside the brief folder, frozen into the story so the page stays self-contained.
+function imageData(image,planFile){
+  if(typeof image!=='string'||!image||path.isAbsolute(image))throw Error('A point image must be a relative path inside the brief folder: '+image);
+  const type=IMAGE_TYPES[path.extname(image).toLowerCase()];
+  if(!type)throw Error('A point image must be PNG, JPEG, WebP or SVG: '+image);
+  // Containment is checked on real paths, so a symlink inside the folder cannot reach a file outside it.
+  const base=fs.realpathSync(path.dirname(path.resolve(planFile)));
+  let file;
+  try{file=fs.realpathSync(path.resolve(base,image));}catch{throw Error('A point image must exist inside the brief folder: '+image);}
+  const inside=path.relative(base,file);
+  if(!inside||path.isAbsolute(inside)||inside.split(path.sep)[0]==='..')throw Error('A point image must be a path inside the brief folder: '+image);
+  if(!fs.statSync(file).isFile())throw Error('A point image must be a file: '+image);
+  const bytes=fs.readFileSync(file);
+  if(bytes.length>MAX_IMAGE_BYTES)throw Error('A point image must be at most 2 MiB: '+image);
+  if(!IMAGE_SIGNATURES[type](bytes))throw Error('A point image must hold the format its extension names: '+image);
+  return 'data:'+type+';base64,'+bytes.toString('base64');
+}
+
 export function buildStory(file,planFile,out,{standalone=false,repoRoot}={}){
   const attach=!standalone;
   const outputGuard={requestedOutput:out,inputPaths:[file,planFile],inputDescription:'the source HTML or brief'};
@@ -135,6 +174,7 @@ export function buildStory(file,planFile,out,{standalone=false,repoRoot}={}){
         if(!Number.isFinite(note.at??1.45)||!Number.isFinite(note.until??variant.duration)|| (note.at??1.45)<0 || (note.until??variant.duration)>(variant.duration) || (note.at??1.45)>=(note.until??variant.duration))throw Error('Invalid annotation time range.');
         for(const id of note.relations||[])if(!edges.has(id))throw Error('Unknown annotation relationship '+id);
         if(note.code)note.excerpt=excerpt(note.code,note.anchor,facts,repoRoot);
+        if(note.image)(plan.images??={})[note.image]??=imageData(note.image,planFile);
       }
     }
     if(base.preset==='establish')base.duration=Math.min(6,base.duration);
