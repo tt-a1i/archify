@@ -254,6 +254,7 @@
     all('.diagram-preview>svg').forEach(svg=>{
       // Measure the current available width, rather than retaining a wider viewport's floor.
       svg.style.minWidth = '0px';
+      if (!svg.getBoundingClientRect().width) return;
       const sizes = all('text',svg).filter(text=>text.textContent.trim() && text.getBoundingClientRect().width > 0).map(text=>{
         const matrix = text.getScreenCTM();
         return matrix ? parseFloat(getComputedStyle(text).fontSize) * screenStretch(matrix) / secondary(text) : Infinity;
