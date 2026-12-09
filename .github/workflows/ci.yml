@@ -346,16 +346,20 @@ jobs:
     needs: scope
     if: always() && !cancelled()
     runs-on: ubuntu-latest
+    outputs:
+      archive_sha: ${{ steps.rebuild.outputs.archive_sha }}
+      archive_sha256: ${{ steps.rebuild.outputs.archive_sha256 }}
     steps:
       # Keep every required matrix check present; fail closed if classification/checks fail.
       - name: Require successful scope checks
         env:
           SCOPE_RESULT: ${{ needs.scope.result }}
           CI_SCOPE: ${{ needs.scope.outputs.scope }}
+          RUN_PACKAGE: ${{ needs.scope.outputs.package }}
         shell: bash
         run: |
           test "$SCOPE_RESULT" = success
-          case "$CI_SCOPE" in docs|core|full) ;; *) exit 1 ;; esac
+          case "$CI_SCOPE:$RUN_PACKAGE" in docs:false|core:false|core:true|full:true) ;; *) exit 1 ;; esac
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         if: needs.scope.outputs.package == 'true'
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
@@ -364,13 +368,30 @@ jobs:
           package-manager-cache: false
           node-version: 22
       - name: Rebuild archify.zip and compare exact bytes
+        id: rebuild
         if: needs.scope.outputs.package == 'true'
+        env:
+          ARCHIVE_SHA: ${{ github.sha }}
         run: |
-          scripts/build-zip.sh /tmp/fresh.zip
-          if ! cmp -s /tmp/fresh.zip archify.zip; then
+          candidate_dir="$RUNNER_TEMP/candidate-package"
+          mkdir -p "$candidate_dir"
+          candidate_archive="$candidate_dir/archify.zip"
+          scripts/build-zip.sh "$candidate_archive"
+          if ! cmp -s "$candidate_archive" archify.zip; then
             echo '::error::archify.zip is stale — run scripts/build-zip.sh and commit the result'
             exit 1
           fi
+          archive_sha256="$(node -e 'process.stdout.write(require("node:crypto").createHash("sha256").update(require("node:fs").readFileSync(process.argv[1])).digest("hex"))' "$candidate_archive")"
+          [[ "$archive_sha256" =~ ^[0-9a-f]{64}$ ]]
+          printf 'archive_sha=%s\n' "$ARCHIVE_SHA" >> "$GITHUB_OUTPUT"
+          printf 'archive_sha256=%s\n' "$archive_sha256" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.3.3
+        if: needs.scope.outputs.package == 'true'
+        with:
+          name: candidate-archify-zip
+          path: ${{ runner.temp }}/candidate-package/archify.zip
+          retention-days: 1
+          if-no-files-found: error
 
   published-update-manifest:
     needs: scope
@@ -448,7 +469,7 @@ jobs:
           fi
 
   package-smoke:
-    needs: scope
+    needs: [scope, zip-freshness]
     if: always() && !cancelled()
     name: package smoke (${{ matrix.os }})
     strategy:
@@ -462,10 +483,25 @@ jobs:
         env:
           SCOPE_RESULT: ${{ needs.scope.result }}
           CI_SCOPE: ${{ needs.scope.outputs.scope }}
+          RUN_PACKAGE: ${{ needs.scope.outputs.package }}
+          ZIP_RESULT: ${{ needs.zip-freshness.result }}
+          ARCHIVE_SHA: ${{ needs.zip-freshness.outputs.archive_sha }}
+          ARCHIVE_SHA256: ${{ needs.zip-freshness.outputs.archive_sha256 }}
+          EXPECTED_ARCHIVE_SHA: ${{ github.sha }}
         shell: bash
         run: |
           test "$SCOPE_RESULT" = success
           case "$CI_SCOPE" in docs|core|full) ;; *) exit 1 ;; esac
+          test "$ZIP_RESULT" = success
+          if [[ "$RUN_PACKAGE" == true ]]; then
+            test "$ARCHIVE_SHA" = "$EXPECTED_ARCHIVE_SHA"
+            [[ "$ARCHIVE_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          fi
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: needs.scope.outputs.package == 'true'
+        with:
+          name: candidate-archify-zip
+          path: ${{ runner.temp }}/archify-candidate
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         if: needs.scope.outputs.package == 'true' || (needs.scope.outputs.windows == 'true' && runner.os != 'Linux')
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
@@ -473,6 +509,23 @@ jobs:
         with:
           package-manager-cache: false
           node-version: 22
+      - name: Verify candidate archive SHA-256 before extraction
+        shell: bash
+        if: needs.scope.outputs.package == 'true'
+        env:
+          ARCHIVE_SHA256: ${{ needs.zip-freshness.outputs.archive_sha256 }}
+        run: |
+          node --input-type=module -e '
+            import fs from "node:fs";
+            import path from "node:path";
+            import { createHash } from "node:crypto";
+            const archive = path.join(process.env.RUNNER_TEMP, "archify-candidate", "archify.zip");
+            const actual = createHash("sha256").update(fs.readFileSync(archive)).digest("hex");
+            if (actual !== process.env.ARCHIVE_SHA256) {
+              process.stderr.write(`Candidate archive SHA-256 mismatch: expected ${process.env.ARCHIVE_SHA256}, got ${actual}\n`);
+              process.exit(1);
+            }
+          '
       - name: Extract packaged skill
         if: needs.scope.outputs.package == 'true' && (runner.os != 'Windows')
         run: |
@@ -480,14 +533,14 @@ jobs:
           package_root="$RUNNER_TEMP/archify-package"
           rm -rf "$package_root"
           mkdir -p "$package_root"
-          unzip -q archify.zip -d "$package_root"
+          unzip -q "$RUNNER_TEMP/archify-candidate/archify.zip" -d "$package_root"
       - name: Extract packaged skill
         if: needs.scope.outputs.package == 'true' && (runner.os == 'Windows')
         shell: pwsh
         run: |
           $packageRoot = Join-Path $env:RUNNER_TEMP 'archify-package'
-          if (Test-Path $packageRoot) { Remove-Item -Recurse -Force $packageRoot }
-          Expand-Archive -Path archify.zip -DestinationPath $packageRoot
+          if (Test-Path -LiteralPath $packageRoot) { Remove-Item -LiteralPath $packageRoot -Recurse -Force }
+          Expand-Archive -LiteralPath (Join-Path $env:RUNNER_TEMP 'archify-candidate\archify.zip') -DestinationPath $packageRoot
       - name: Validate packaged skill without installing dependencies
         if: needs.scope.outputs.package == 'true'
         run: node scripts/package-smoke.mjs

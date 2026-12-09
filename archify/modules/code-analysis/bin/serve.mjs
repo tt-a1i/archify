@@ -22,7 +22,7 @@ import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { DiagnosticError, fail } from '../core/index.mjs';
-import { needsOutputRecovery, outputEntry, OUTPUT_BUSY, publishAnalysisMoves, withAnalysisOutput } from '../lib/output.mjs';
+import { needsOutputRecovery, outputEntry, OUTPUT_BUSY, publishAnalysisMoves, readCapturedSource, withAnalysisOutput } from '../lib/output.mjs';
 import { analysisStartCommand } from '../lib/task-command.mjs';
 import { standaloneShell } from '../overlay/standalone.mjs';
 import { clientAsset } from '../overlay/client-assets.mjs';
@@ -44,16 +44,38 @@ export function runWorker(options, { offline = false } = {}) {
       stdio: ['pipe', 'pipe', 'pipe'],
       ...(offline ? { env: { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '', CARGO_NET_OFFLINE: 'true', RUSTUP_AUTO_INSTALL: '0' } } : {}),
     });
-    let stdout = '', stderr = '';
+    let stdout = '', partial = '', stage = 'prepare', fatal = null;
+    const tail = [];
+    const recordStderr = line => {
+      const stageLine = /^archify-analysis-stage=(extract|facts|graph|evaluate|overlay|write)$/.exec(line);
+      if (stageLine) { stage = stageLine[1]; return; }
+      if (!line.trim()) return;
+      if (!fatal && /FATAL ERROR:/.test(line)) fatal = line.slice(0, 1024);
+      tail.push(line.slice(0, 1024));
+      if (tail.length > 3) tail.shift();
+    };
     child.stdout.setEncoding('utf8').on('data', (chunk) => { stdout += chunk; });
-    child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk; });
+    child.stderr.setEncoding('utf8').on('data', (chunk) => {
+      const lines = (partial + chunk).split(/\r?\n/);
+      partial = lines.pop().slice(0, 4096);
+      for (const line of lines) recordStderr(line);
+    });
     child.on('error', reject);
-    child.on('close', (code) => {
+    child.on('close', (code, signal) => {
       let message = null;
       try { message = JSON.parse(stdout.trim().split('\n').pop()); } catch { /* no JSON line */ }
       if (message && message.status !== 'error' && code === 0) return resolve(message);
       if (message && message.diagnostics) return reject(new DiagnosticError(message.diagnostics.map((d) => d.message).join('\n'), message.diagnostics));
-      reject(new Error(`analysis process exited with ${code}: ${(stderr || stdout).trim().split('\n').slice(-3).join(' ')}`));
+      recordStderr(partial);
+      const heap = Boolean(fatal && /heap out of memory|heap limit/i.test(fatal));
+      const reason = fatal || tail.join(' ') || stdout.trim().slice(-1024);
+      const status = signal ? `signal ${signal}` : `exit code ${code}`;
+      const error = `Code Analysis worker stopped during ${stage} (${status})${reason ? ': ' + reason : ''}`;
+      reject(new DiagnosticError(error, [{
+        code: heap ? 'analysis/worker-heap-limit' : 'analysis/worker-exited', severity: 'error', message: error,
+        subject: {}, evidence: { stage, exitCode: code, signal, ...(fatal ? { fatal } : {}) },
+        supportedFixes: heap ? ['narrow the analysis include patterns in the --config file and retry'] : ['retry the analysis and report the worker failure if it persists'],
+      }]));
     });
     child.stdin.end(JSON.stringify(options));
   });
@@ -67,7 +89,7 @@ export function missingAnalysisDependencies(root = moduleRoot) {
 
 export const USAGE = `Usage:
   archify code-analysis serve <repo-root> --out <dir> [--ir <architecture.json>] [--locale en|zh-CN]
-                              [--pr <GitHub-URL-or-number> [--repository OWNER/REPO] | --base <commit> --head <commit>] [--scope path] [--language ts|py|java|go|rust|c|cpp] [--map overlay-map.json] [--config file.json]
+                              [--pr <GitHub-URL-or-number> [--repository OWNER/REPO] | --base <commit> --head <commit>] [--scope path] [--language ts|py|java|kotlin|go|rust|c|cpp] [--map overlay-map.json] [--config file.json]
                               [--baseline baseline.json] [--quality standard|showcase]
 
 Without --ir, opens a standalone workbench with Atlas and analyzes on page load.
@@ -165,7 +187,7 @@ async function createAnalysisSession({ root, ir, out, options, irBytes, doc, loc
 }
 
 // Callers hold the output lock for the lifetime of the comparison and publish.
-export async function runSessionAnalysis({ root, ir, doc, locale, delivered, out, options, baselineFile, resume, pullRequest = null, openAnalysis = false }, lock, { preparePRSources = preparePullRequest } = {}) {
+export async function runSessionAnalysis({ root, ir, doc, locale, delivered, out, options, baselineFile, resume, pullRequest = null, openAnalysis = false, deferSources = false }, lock, { preparePRSources = preparePullRequest } = {}) {
   const analysisDir = path.join(out, 'analysis');
   const previousDir = path.join(out, 'analysis.previous');
   const next = path.join(lock, 'next');
@@ -201,6 +223,7 @@ export async function runSessionAnalysis({ root, ir, doc, locale, delivered, out
       previous: capture ? path.join(next, 'base/findings.json') : path.join(current ? analysisDir : previousDir, 'findings.json'),
       previousHeadDir: capture ? (current ? analysisDir : previousDir) : null,
       retainBaselines: !capture,
+      deferSources: deferSources && !capture,
     }, { offline });
     // Read what the caller will return while the old pair is still in place.
     const html = fs.readFileSync(path.join(next, 'repo.analysis.html'), 'utf8');
@@ -227,12 +250,23 @@ export async function startAnalysisView(argv, dependencies = {}) {
   const page = (delivered ? fs.readFileSync(delivered, 'utf8') : standaloneShell({ locale, title: path.basename(root) })).replace('</body>', `<script>(${client.toString()})(${JSON.stringify(token)}, ${JSON.stringify(messagesFor(locale))}, ${createTranslator.toString()}, ${!ir}, ${JSON.stringify(clientAsset('entry.css'))})</script></body>`);
   let pending = null, result = null, origin, reviewing = false;
   const analysisDir = path.join(out, 'analysis');
-  const runAnalysis = () => withAnalysisOutput(out, lock => runSessionAnalysis(session, lock, dependencies));
-  const currentRoot = () => {
+  const deferSources = !session.pullRequest;
+  const runAnalysis = () => withAnalysisOutput(out, lock => runSessionAnalysis({ ...session, deferSources }, lock, dependencies));
+  const readAnalysis = async (name, what = name) => {
+    const { readJsonInput } = await import('../lib/analysis.mjs');
+    return readJsonInput(path.join(analysisDir, name), what);
+  };
+  const readViewContext = async (findings) => {
+    if (!fs.existsSync(path.join(analysisDir, 'view-context.json'))) return null;
+    const { assertViewContextMatches } = await import('../overlay/page.mjs');
+    const context = await readAnalysis('view-context.json', 'review view');
+    assertViewContextMatches(context, await readAnalysis('module-graph.json', 'review view'), findings);
+    return context;
+  };
+  const currentRoot = (context) => {
     if (!session.pullRequest) return root;
-    const file = path.join(analysisDir, 'view-context.json');
-    if (!fs.existsSync(file)) fail('overlay/context-invalid', 'The captured PR view context is missing. Re-analyze before building a task or saving a review.');
-    const sourceRoot = JSON.parse(fs.readFileSync(file, 'utf8')).run?.pullRequest?.sourceRoot;
+    if (!context) fail('overlay/context-invalid', 'The captured PR view context is missing. Re-analyze before building a task or saving a review.');
+    const sourceRoot = context.run?.pullRequest?.sourceRoot;
     if (!sourceRoot) fail('overlay/context-invalid', 'The captured PR source root is missing. Re-analyze the PR.');
     return sourceRoot;
   };
@@ -241,8 +275,18 @@ export async function startAnalysisView(argv, dependencies = {}) {
     const send = (status, body, type = 'application/json') => { res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }); res.end(body); };
     if (req.headers.host !== new URL(origin).host) return send(403, '{}');
     if (req.method === 'GET' && new URL(req.url, origin).pathname === '/') return send(200, page, 'text/html; charset=utf-8');
-    if (req.method !== 'POST' || !['/analyze', '/task', '/review'].includes(req.url)) return send(404, '{}');
+    const sourceId = /^\/source\/([a-f0-9]{64})$/.exec(req.url)?.[1];
+    if (req.method !== 'POST' || !(sourceId || ['/analyze', '/task', '/review'].includes(req.url))) return send(404, '{}');
     if (req.headers.origin !== origin || req.headers['x-analysis-token'] !== token) return send(403, '{}');
+    if (sourceId) {
+      if (!deferSources) return send(404, '{}');
+      try {
+        const json = await withAnalysisOutput(out, () => readCapturedSource(analysisDir, sourceId) || readCapturedSource(path.join(out, 'analysis.previous'), sourceId));
+        return json ? send(200, json) : send(404, '{}');
+      } catch (error) {
+        return send(error.diagnostics?.some(d => d.code === OUTPUT_BUSY) ? 409 : 500, '{}');
+      }
+    }
     if (req.url === '/task') return handleTask(req, send);
     if (req.url === '/review') return handleReview(req, send);
     if (reviewing) return send(409, JSON.stringify({ error: 'A review decision is being saved; retry when it has finished.' }));
@@ -284,12 +328,12 @@ export async function startAnalysisView(argv, dependencies = {}) {
         const { buildTask, renderTaskMarkdown } = await import('../lib/task.mjs');
         const { verifyTask } = await import('../lib/evidence.mjs');
         const { loadBaseline, loadPrevious } = await import('../lib/analysis.mjs');
-        const { reviewFindings, reviewTargetDigest } = await import('../lib/review.mjs');
-        const read = (name) => JSON.parse(fs.readFileSync(path.join(analysisDir, name), 'utf8'));
-        const findings = read('findings.json'), facts = read('raw-facts.json');
+        const { reviewAnalysis, reviewTargetDigest } = await import('../lib/review.mjs');
+        const findings = await readAnalysis('findings.json'), facts = await readAnalysis('raw-facts.json');
         if (expected && findings.diagnostics.some((finding) => ids.includes(finding.id) && reviewTargetDigest(finding) !== expected[finding.id])) return fail409('task/finding-changed', 'The finding changed since this page was loaded. Re-analyze to refresh the displayed claim before exporting its task.', ['refresh the analysis page and review the current finding']);
-        const review = reviewFindings(findings.diagnostics, { baseline: fs.existsSync(baselineFile) ? loadBaseline(baselineFile) : null, previous: loadPrevious(comparisonFile()), analysis: findings.analysis, files: [...facts.files, ...(findings.externalEvidence || [])].map((f) => f.path) });
-        const task = verifyTask(buildTask({ findings, facts, ids, review }), currentRoot());
+        const review = reviewAnalysis(findings, facts, { baseline: fs.existsSync(baselineFile) ? loadBaseline(baselineFile) : null, previous: loadPrevious(comparisonFile()) });
+        const captured = buildTask({ findings, facts, ids, review }, { requireSnapshotId: true });
+        const task = verifyTask(captured, currentRoot(await readViewContext(findings)));
         send(200, JSON.stringify({ task, markdown: renderTaskMarkdown(task) }));
       });
     } catch (error) {
@@ -315,24 +359,25 @@ export async function startAnalysisView(argv, dependencies = {}) {
     const save = async () => {
       if (!fs.existsSync(path.join(analysisDir, 'findings.json'))) return send(409, JSON.stringify({ error: 'Run an analysis before reviewing a finding.' }));
       const { loadBaseline, saveBaseline, loadPrevious } = await import('../lib/analysis.mjs');
-      const { acceptFinding, revokeFinding, reviewFindings, reviewTargetDigest } = await import('../lib/review.mjs');
+      const { acceptFinding, revokeFinding, reviewAnalysis, reviewTargetDigest } = await import('../lib/review.mjs');
       const { buildTask } = await import('../lib/task.mjs');
       const { verifyTask } = await import('../lib/evidence.mjs');
       const { renderAnalysisSnapshot, writeAnalysisView } = await import('../overlay/page.mjs');
-      const findings = JSON.parse(fs.readFileSync(path.join(analysisDir, 'findings.json'), 'utf8'));
-      const facts = JSON.parse(fs.readFileSync(path.join(analysisDir, 'raw-facts.json'), 'utf8'));
+      const findings = await readAnalysis('findings.json'), facts = await readAnalysis('raw-facts.json');
+      const sourceRoot = currentRoot(await readViewContext(findings));
       const existing = fs.existsSync(baselineFile) ? loadBaseline(baselineFile) : null;
       let next;
       if (input.action === 'accept') {
         const diagnostic = findings.diagnostics.find((d) => d.id === input.id);
         if (!diagnostic) return send(409, JSON.stringify({ error: 'This finding is not in the current analysis; refresh the result.' }));
         if (reviewTargetDigest(diagnostic) !== input.expected) return send(409, JSON.stringify({ error: 'The finding changed since this page was loaded. Refresh the result before accepting.' }));
-        const checked = verifyTask(buildTask({ findings, facts, ids: [input.id] }), currentRoot()).evidence.findings[input.id];
+        const captured = buildTask({ findings, facts, ids: [input.id] }, { requireSnapshotId: true });
+        const checked = verifyTask(captured, sourceRoot).evidence.findings[input.id];
         if ((checked.sourceStatus || checked.status) !== 'valid' || checked.reportBinding === 'changed') return send(409, JSON.stringify({ error: 'The captured evidence changed or cannot be checked. Re-analyze before accepting.', evidence: checked }));
         next = acceptFinding(diagnostic, { existing, reason: input.reason });
       } else next = revokeFinding(input.id, { existing });
-      const review = reviewFindings(findings.diagnostics, { baseline: next, previous: loadPrevious(comparisonFile()), analysis: findings.analysis, files: [...facts.files, ...(findings.externalEvidence || [])].map((f) => f.path) });
-      const overlay = renderAnalysisSnapshot({ dir: analysisDir, html: delivered, root: currentRoot(), review });
+      const review = reviewAnalysis(findings, facts, { baseline: next, previous: loadPrevious(comparisonFile()) });
+      const overlay = renderAnalysisSnapshot({ dir: analysisDir, html: delivered, root: sourceRoot, review, deferSources });
       phase = 'save';
       saveBaseline(baselineFile, next);
       result = overlay.html;
@@ -414,6 +459,17 @@ function client(token, messages, makeTranslator, standalone, entryCss) {
   var toolbarObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(reposition) : null;
   if (toolbarObserver) toolbarObserver.observe(toolbar);
   var say = function (text) { note.textContent = text; note.style.display = text ? 'block' : 'none'; reposition(); };
+  window.__archifyReadCapturedSource = async function (id, canRetry) {
+    var delays = [200, 500, 1000, 2000];
+    for (var attempt = 0; ; attempt++) {
+      var response = await fetch('/source/' + id, { method: 'POST', headers: { 'X-Analysis-Token': token } });
+      if (response.ok) return response.json();
+      if (response.status !== 409 || attempt === delays.length || !canRetry()) break;
+      await new Promise(function (resolve) { setTimeout(resolve, delays[attempt]); });
+      if (!canRetry()) break;
+    }
+    throw new Error('Captured source unavailable');
+  };
   window.__archifyBuildTask = async function (id, expected) {
     var input = { ids: [id] };
     if (expected !== undefined) input.expected = { [id]: expected };

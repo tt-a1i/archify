@@ -151,7 +151,7 @@ test('a pinned check moves the unpinned skip to the left entry', () => {
   }
 });
 
-test('a pinned check keeps an automatic skip on a clear bottom entry', () => {
+test('a pinned check leaves an automatic bottom entry on the short overlap', () => {
   const source = workflow({
     fromSide: 'right',
     toSide: 'top',
@@ -160,14 +160,20 @@ test('a pinned check keeps an automatic skip on a clear bottom entry', () => {
   source.edges.find((item) => item.id === 'req0-req2').toSide = 'bottom';
   for (const profile of ['standard', 'showcase']) {
     const compiled = compileWorkflow({ workflow: source, qualityProfile: profile });
-    assert.equal(compiled.ok, true, JSON.stringify(compiled.receipt.diagnostics));
-    assert.deepEqual(edge(compiled, 'req0-req2').points, [[94, 145], [94, 164], [354, 164], [354, 145]]);
-    assert.equal(compiled.receipt.diagnostics.some((item) => item.code === 'composition/reversed-entry-overlap'), false);
+    assert.equal(compiled.ok, false, JSON.stringify(compiled.receipt.diagnostics));
+    assert.deepEqual(edge(compiled, 'req0-req2').points, [[94, 145], [94, 172], [354, 172], [354, 145]]);
+    const hits = compiled.receipt.diagnostics.filter((item) => item.code === 'composition/reversed-entry-overlap');
+    assert.equal(hits.length, 1, JSON.stringify(compiled.receipt.diagnostics));
+    assert.equal(hits[0].evidence.overlapLengthPx, 6);
+    assert.deepEqual(hits[0].evidence.from, [354, 166]);
+    assert.deepEqual(hits[0].evidence.to, [354, 172]);
+    assert.equal(segmentContainsSpan(edge(compiled, hits[0].subject.id).points, hits[0].evidence.segmentIndex, hits[0].evidence.from, hits[0].evidence.to), true);
+    assert.equal(segmentContainsSpan(edge(compiled, hits[0].evidence.otherRelationship.id).points, hits[0].evidence.otherSegmentIndex, hits[0].evidence.from, hits[0].evidence.to), true);
   }
 });
 
 test('a left-side departure that still meets the entry reports the short overlap', () => {
-  const checkPoints = [[308, 129], [300, 129], [300, 166], [354, 166], [354, 217]];
+  const checkPoints = [[308, 129], [292, 129], [292, 166], [354, 166], [354, 217]];
   const skipPoints = [[94, 145], [94, 172], [354, 172], [354, 145]];
   for (const check of [{ fromSide: 'left', toSide: 'top' }, { fromSide: 'left' }]) {
     for (const [profile, severity, ok] of [['standard', 'warning', true], ['showcase', 'error', false]]) {

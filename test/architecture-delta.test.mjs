@@ -14,6 +14,7 @@ import {
   renderArchitectureDeltaHtml,
   validateArchitectureDeltaHtml,
 } from '../archify/delta/architecture-delta.mjs';
+import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
@@ -160,6 +161,83 @@ test('legend-only changes are presentation changes and never topology changes', 
     rerouted: 0,
   });
   assert.deepEqual(receipt.changes, { components: [], connections: [], boundaries: [] });
+});
+
+test('the Architecture comparison accounts for every schema field', () => {
+  const { properties } = read(path.join(skillRoot, 'schemas/architecture.schema.json'));
+  const base = read(baseFixture);
+  const entities = {
+    components: {
+      keys: { id: 'renamed-buyer' },
+      groups: {
+        semantic: { type: 'frontend', label: 'Customers', sublabel: 'Web', tag: 'Public', brand: 'redis', icon: 'none',
+          explanation: 'Starts checkout.', href: 'buyers.html', drilldowns: [{ label: 'Details', href: 'details.html' }], change: 'modified', emphasis: true },
+        evidence: { sources: [{ path: 'src/buyers.js' }] },
+        geometry: { row: 1, col: 1, pos: [50, 250], size: [130, 60] },
+      },
+      statuses: { semantic: 'changed', evidence: 'evidence-changed', geometry: 'moved' },
+    },
+    connections: {
+      keys: { id: 'renamed-request' },
+      groups: {
+        topology: { from: 'checkout', to: 'orders' },
+        semantic: { label: 'Web request', variant: 'muted', change: 'modified', emphasis: true },
+        geometry: { fromSide: 'right', toSide: 'left', route: 'straight', via: [[180, 260]], labelAt: [190, 260],
+          labelDx: 10, labelDy: 10, labelSegment: 0, width: 3 },
+      },
+      statuses: { topology: 'changed', semantic: 'changed', geometry: 'rerouted' },
+    },
+    boundaries: {
+      keys: { kind: 'security-group', label: 'Primary region' },
+      groups: { scope: { wraps: ['edge'] }, geometry: { pad: 25 }, semantic: { change: 'modified', emphasis: true } },
+      statuses: { scope: 'changed', geometry: 'geometry-changed', semantic: 'changed' },
+    },
+  };
+  for (const [collection, { keys, groups, statuses }] of Object.entries(entities)) {
+    const covered = [keys, ...Object.values(groups)].flatMap(Object.keys);
+    assert.deepEqual(covered.sort(), Object.keys(properties[collection].items.properties).sort(), collection);
+    for (const [field, value] of Object.entries(keys)) {
+      const head = structuredClone(base);
+      head[collection][0][field] = value;
+      assert.deepEqual(compareArchitecture(base, head).changes[collection].map(change => change.status).sort(),
+        ['added', 'removed'], `${collection}.${field}`);
+    }
+    for (const [group, fields] of Object.entries(groups)) {
+      for (const [field, value] of Object.entries(fields)) {
+        const head = structuredClone(base);
+        head[collection][0][field] = value;
+        const changes = compareArchitecture(base, head).changes[collection];
+        assert.equal(changes.length, 1, `${collection}.${field}`);
+        const { key, id, status, classifications, changedFields } = changes[0];
+        const entityKey = collection === 'boundaries' ? `${base.boundaries[0].kind}:${base.boundaries[0].label}` : base[collection][0].id;
+        assert.deepEqual([key ?? id, status, classifications, changedFields],
+          [entityKey, statuses[group], [group], [`/${field}`]], `${collection}.${field}`);
+      }
+    }
+  }
+
+  const metaPresentation = {
+    title: 'Updated title', locale: 'en', translations: { 'meta.title': 'Title' }, subtitle: 'Overview', animation: 'trace',
+    visual_preset: 'blueprint', feedback_links: false, quality_profile: 'showcase', parentHref: 'parent.html',
+    return: { href: 'https://example.com/' }, engineering_profile: 'deployment-ownership', legend: { entries: { backend: { visible: false } } }, viewBox: [0, 0, 1200, 800],
+  };
+  const provenance = { repository: { url: 'https://github.com/example/checkout', revision: 'a'.repeat(40) } };
+  const ignoredMeta = { output: 'renamed.html', views: [] }; // Output path and retired guided views.
+  assert.deepEqual([metaPresentation, provenance, ignoredMeta].flatMap(Object.keys).sort(), Object.keys(properties.meta.properties).sort());
+  for (const [fields, presentationChanged, provenanceChanged] of [[metaPresentation, true, false], [provenance, false, true], [ignoredMeta, false, false]]) {
+    for (const [field, value] of Object.entries(fields)) {
+      const { summary } = compareArchitecture(base, { ...base, meta: { ...base.meta, [field]: value } });
+      assert.equal(summary.presentationChanged, presentationChanged, `meta.${field}`);
+      assert.equal(summary.provenanceChanged, provenanceChanged, `meta.${field}`);
+    }
+  }
+
+  const topLevelPresentation = { layout: { mode: 'auto' }, cards: [] };
+  const shape = ['schema_version', 'diagram_type']; // Checked before comparing entities.
+  assert.deepEqual([...shape, 'meta', ...Object.keys(entities), ...Object.keys(topLevelPresentation)].sort(), Object.keys(properties).sort());
+  for (const [field, value] of Object.entries(topLevelPresentation)) {
+    assert.equal(compareArchitecture(base, { ...base, [field]: value }).summary.presentationChanged, true, field);
+  }
 });
 
 test('canonical architecture ignores formatting, entity order, and set-like order', () => {
@@ -807,6 +885,62 @@ test('compare artifact exports standalone SVG with a UTF-8 XML declaration', () 
   );
 });
 
+test('artifact validation binds the embedded compare receipt and each navigator row to the published receipt', () => {
+  const output = path.join(tmp, 'review-markup.html');
+  const result = run(['compare', 'architecture', baseFixture, headFixture, output, '--json']);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const receipt = JSON.parse(result.stdout);
+  const html = fs.readFileSync(output, 'utf8');
+  const embedded = /(<script id="archify-compare-receipt" type="application\/json">)([\s\S]*?)(<\/script>)/;
+  const match = html.match(embedded);
+  assert.ok(match);
+  const projected = JSON.parse(match[2]);
+  assert.equal(validateArchitectureDeltaHtml(html, receipt).ok, true);
+  assert.equal(validateArchitectureDeltaHtml(html, projected).ok, true);
+  const rowPattern = /<button class="change-row"[^>]*>[\s\S]*?<\/button>/g;
+  const [first, second] = html.match(rowPattern);
+  assert.ok(second);
+  const withReceipt = (body) => html.replace(embedded, (_, open, _content, close) => open + body + close);
+  const { artifact, validation, ...fullComparison } = receipt;
+  assert.ok(fullComparison.head.rawSha256);
+  assert.equal(validateArchitectureDeltaHtml(withReceipt(JSON.stringify(fullComparison)), receipt).ok, true);
+  const equivalentMarkup = html
+    .replace('<script id="archify-compare-receipt" type="application/json">', "<script type='application/json' id='archify-compare-receipt'>")
+    .replace(first, first.replace('class="change-row"', 'class="change-row extra-class"'));
+  assert.equal(validateArchitectureDeltaHtml(equivalentMarkup, receipt).ok, true);
+  const receiptMismatch = /embedded compare receipt does not match/;
+  const rowMismatch = /conflicting change row metadata/;
+  const badArtifacts = [
+    ['invalid JSON', withReceipt('{'), receiptMismatch],
+    ['different changes', withReceipt(JSON.stringify({ ...projected, changes: { ...projected.changes, components: [] } })), receiptMismatch],
+    ['sidecar fields', withReceipt(JSON.stringify(receipt)), receiptMismatch],
+    ['wrong receipt type', html.replace(match[0], match[0].replace('type="application/json"', 'type="text/plain"')), /expected exactly one embedded compare receipt/],
+    ['iframe receipt ID', html.replace('<iframe ', '<iframe id="archify-compare-receipt" '), /expected exactly one embedded compare receipt/],
+    ['iframe change row', html.replace(first, `<iframe class="change-row"></iframe>${first}`), /change navigator row count/],
+    ['wrong element', html.replace(first, first.replace(/^<button/, '<div').replace(/<\/button>$/, '</div>')), rowMismatch],
+    ['reordered rows', html.replace(rowPattern, row => row === first ? second : row === second ? first : row), rowMismatch],
+    ['missing row', html.replace(first, ''), /change navigator row count/],
+  ];
+  for (const attribute of ['index', 'key', 'kind', 'id', 'label', 'status', 'classifications', 'target-signature']) {
+    const pattern = new RegExp(`data-change-${attribute}="[^"]*"`);
+    assert.match(first, pattern);
+    badArtifacts.push([
+      attribute,
+      html.replace(first, first.replace(pattern, `data-change-${attribute}="bad-value"`)),
+      attribute === 'target-signature' ? /ambiguous Delta target signature/ : rowMismatch,
+    ]);
+  }
+  for (const [label, changed, reason] of badArtifacts) {
+    assert.notEqual(changed, html, label);
+    assert.throws(
+      () => validateArchitectureDeltaHtml(changed, receipt),
+      (error) => error instanceof ArchitectureDeltaError && error.code === 'delta/artifact-invalid'
+        && error.details.failures.some(failure => reason.test(failure)),
+      label,
+    );
+  }
+});
+
 test('artifact validation fails closed on missing, duplicate, or self-blessed review identity', () => {
   const output = path.join(tmp, 'review-identity.html');
   const result = run(['compare', 'architecture', baseFixture, headFixture, output, '--json']);
@@ -948,6 +1082,62 @@ test('compare validates raw snapshots before canonicalization can discard invali
   assert.equal(receipt.diagnostics[0].subject.side, 'base');
   assert.equal(receipt.diagnostics[0].subject.path, '/');
   assert.equal(receipt.diagnostics[0].evidence.additionalProperty, 'unknown_top_level_fact');
+});
+
+test('compare returns the complete verified repair bundle for either authored snapshot', () => {
+  const diagram = {
+    schema_version: 1, diagram_type: 'architecture',
+    meta: { title: 'Order intake', output: 'intake.html', viewBox: [620, 420] },
+    components: [
+      { id: 'client', type: 'frontend', label: 'Client', pos: [70, 75], size: [120, 64] },
+      { id: 'orders', type: 'backend', label: 'Orders', pos: [350, 75], size: [120, 64] },
+      { id: 'audit', type: 'backend', label: 'Audit', pos: [350, 240], size: [120, 64] },
+    ],
+    connections: [
+      { id: 'order', from: 'client', to: 'orders', label: 'Submit' },
+      { id: 'record', from: 'client', to: 'audit', label: 'Record' },
+    ],
+    boundaries: [{ kind: 'region', label: 'Audit region', wraps: ['audit'] }],
+  };
+  const valid = path.join(tmp, 'repair-control.json');
+  fs.writeFileSync(valid, JSON.stringify(diagram));
+  const broken = structuredClone(diagram);
+  broken.boundaries[0].wraps[0] = 'auidt';
+  broken.connections[0].to = 'ordres';
+  const expectedPaths = ['/boundaries/0/wraps/0', '/connections/0/to'];
+
+  for (const side of ['base', 'head']) {
+    const caseRoot = fs.mkdtempSync(path.join(tmp, 'reference-repair-'));
+    const input = path.join(caseRoot, 'broken.json');
+    const output = path.join(caseRoot, 'review.html');
+    const receiptPath = path.join(caseRoot, 'review.receipt.json');
+    fs.writeFileSync(input, JSON.stringify(broken));
+    const snapshots = side === 'base' ? [input, valid] : [valid, input];
+    const args = ['compare', 'architecture', ...snapshots, output, '--json'];
+    const failure = run(args);
+    assert.equal(failure.status, 1, failure.stdout + failure.stderr);
+    const { diagnostics } = JSON.parse(failure.stdout);
+    assert.deepEqual(diagnostics.map(({ subject }) => subject.path), expectedPaths);
+    for (const { subject } of diagnostics) {
+      assert.equal(subject.side, side);
+      assert.equal(subject.input, input);
+    }
+    const [sibling, primary] = diagnostics;
+    const repair = primary.evidence.verifiedRepair;
+    assert.equal(repair.kind, 'optional-reference-bundle');
+    assert.equal(sibling.evidence.verifiedRepairAt, primary.subject.path);
+    assert.deepEqual(repair.changes.map(({ path }) => path).sort(), expectedPaths);
+    assert.equal(fs.existsSync(output), false);
+    assert.equal(fs.existsSync(receiptPath), false);
+
+    const repaired = read(input);
+    applyRepairChanges(repaired, repair.changes);
+    fs.writeFileSync(input, JSON.stringify(repaired));
+    const retry = run(args);
+    assert.equal(retry.status, 0, retry.stdout + retry.stderr);
+    assert.equal(read(receiptPath).ok, true);
+    assert.ok(fs.existsSync(output));
+  }
 });
 
 test('compare rejects either unsupported target before staging a trusted pair', () => {

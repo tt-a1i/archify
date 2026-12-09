@@ -7,12 +7,13 @@ import { parseExplainerDiff } from './diff.mjs';
 import { computeExplainerRevision } from './revision.mjs';
 import { layoutExplainerPanels, isGuidedPanel } from './layout.mjs';
 import { compileExplainerChart } from './charts.mjs';
-import { packPageBundle } from './page-bundle.mjs';
+import { EXPLAINER_PACKAGED_READER_JS, EXPLAINER_READER_WORDS, packPageBundle } from './page-bundle.mjs';
 
 const css = fs.readFileSync(new URL('./reader.css', import.meta.url), 'utf8');
-const js = fs.readFileSync(new URL('./reader.js', import.meta.url), 'utf8');
+const imageCss = fs.readFileSync(new URL('./image.css', import.meta.url), 'utf8');
 const escape = value => String(value ?? '').replace(/[&<>"']/g, character => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[character]));
 const json = value => JSON.stringify(value).replace(/[<>&\u2028\u2029]/g, character => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`);
+const js = EXPLAINER_PACKAGED_READER_JS;
 const hash = text => createHash('sha256').update(text).digest('hex');
 // Toolbar glyphs, drawn with currentColor so they follow the theme.
 const icon = path => `<svg class="tool-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="${path}"/></svg>`;
@@ -28,9 +29,19 @@ const icons = {
 // The Archify symbol (docs/assets/archify-mark.svg), for the favicon and the colophon.
 const mark = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 360" fill="none"><path d="M151 94 81 164C67 178 60 191 60 212V248H97V212C97 204 100 199 106 193L179 120Z" fill="#0856F5"/><path d="M238 135C252 132 261 126 270 116L321 167C334 180 339 194 339 213V248H303V213C303 204 300 199 294 193Z" fill="#1DBBB7"/><rect x="146" y="16" width="110" height="104" rx="30" fill="#0856F5"/><rect x="18" y="238" width="110" height="104" rx="28" fill="#0856F5"/><rect x="274" y="238" width="108" height="104" rx="28" fill="#1DBBB7"/></svg>';
 const favicon = `data:image/svg+xml,${encodeURIComponent(mark)}`;
-const dictionaries = {
-  en:{answer:'Answer',feedback:{trigger:'Feedback',issue:'Open an issue',issueHint:'Bug report or suggestion',email:'Send email',copyEmail:'Copy email address',starPrompt:'If Archify helped you',star:'Star',starLabel:'Star Archify on GitHub',starTitle:'Support Archify on GitHub',starBody:'Every star helps us keep building and sharing it openly.'},answerMark:'A',scope:'Applies to',sources:'Sources',print:'Print / PDF',image:'Long image',imageHints:['Sharpest','Smallest','Opens anywhere'],export:'Export',style:'Style',styles:{clean:'Clean',editorial:'Editorial',product:'Product',swiss:'Swiss'},auto:'System',light:'Light',dark:'Dark',typical:'Typical value',explore:'Open interactive view',exploreTitle:'Zoom, find nodes, trace paths, upstream and downstream, export images or motion',close:'Close',loading:'Opening diagram…',graph:'Diagram structure',changes:'Structure changes',added:'Added',removed:'Removed',modified:'Modified',copy:'Copy',copied:'Copied',walk:'Step through',walkMessages:'Play messages',walkFlow:'Walk the flow',prev:'Back',next:'Next',end:'Done',ask:'Ask',askQuote:'Ask about this',askPlaceholder:'What is unclear, or what should this part cover?',askCopy:'Copy question',askCopied:'Copied. Paste it to your agent.',askCancel:'Cancel',askChips:['I do not follow this part','Go deeper','Give an example','What is this based on?'],askPage:'Page',askFile:'File',askWhere:'Where',askQuoteLabel:'Quote',askQuestion:'Question',askNote:'Copies the page, the panel and its ID, so your agent can revise just this part.',askPatch:'Revise only this panel with Archify panel replacement (patch explainer), keeping its ID.',tagline:'Turn anything you want to understand, plan, or share into an interactive visual.',facts:{panels:n=>`${n} ${n === 1 ? 'panel' : 'panels'}`,diagrams:n=>`${n} ${n === 1 ? 'diagram' : 'diagrams'} validated`,sources:n=>`${n} ${n === 1 ? 'source' : 'sources'}`,pinned:rev=>`code pinned to ${rev}`}},
-  zh:{answer:'结论',feedback:{trigger:'反馈',issue:'提交 Issue',issueHint:'反馈问题或功能建议',email:'发邮件反馈',copyEmail:'复制邮箱地址',starPrompt:'如果 Archify 帮到了你',star:'点个 Star',starLabel:'在 GitHub 给 Archify 点 Star',starTitle:'在 GitHub 支持 Archify',starBody:'你的每一颗 Star，都是我们持续开源打磨的最大动力。'},answerMark:'答',scope:'适用于',sources:'来源',print:'打印 / PDF',image:'长图',imageHints:['最清晰','体积最小','兼容最好'],export:'导出',style:'样式',styles:{clean:'简洁',editorial:'杂志',product:'产品',swiss:'网格'},auto:'系统',light:'浅色',dark:'深色',typical:'典型值',explore:'打开交互图',exploreTitle:'缩放、搜索节点、追踪路径和上下游，导出图片或动画',close:'关闭',loading:'正在打开交互图…',graph:'图的结构',changes:'结构改动',added:'新增',removed:'删除',modified:'修改',copy:'复制',copied:'已复制',walk:'逐步看',walkMessages:'逐条看消息',walkFlow:'沿流程看',prev:'上一步',next:'下一步',end:'结束',ask:'追问',askQuote:'追问这段',askPlaceholder:'哪里没看懂，或者希望这块补充什么？',askCopy:'复制追问',askCopied:'已复制，粘贴给 agent 即可',askCancel:'取消',askChips:['没看懂这块','展开讲讲','举个例子','依据是什么？'],askPage:'页面',askFile:'文件',askWhere:'位置',askQuoteLabel:'引用',askQuestion:'问题',askNote:'会一并复制页面、面板位置和 ID，agent 可以只改这一块。',askPatch:'请用 Archify 的面板替换（patch explainer）只更新这个面板，保留它的 ID。',tagline:'把你想理解、规划或分享的事，变成可以互动的可视化作品。',facts:{panels:n=>`${n} 个面板`,diagrams:n=>`${n} 张图已通过结构校验`,sources:n=>`${n} 个来源`,pinned:rev=>`代码固定在提交 ${rev}`}}
+const factFormatters = {
+  en: {
+    panels: n => `${n} ${n === 1 ? 'panel' : 'panels'}`,
+    diagrams: n => `${n} ${n === 1 ? 'diagram' : 'diagrams'} validated`,
+    sources: n => `${n} ${n === 1 ? 'source' : 'sources'}`,
+    pinned: rev => `code pinned to ${rev}`,
+  },
+  zh: {
+    panels: n => `${n} 个面板`,
+    diagrams: n => `${n} 张图已通过结构校验`,
+    sources: n => `${n} 个来源`,
+    pinned: rev => `代码固定在提交 ${rev}`,
+  },
 };
 
 /** Render a validated canonical explainer with separately prepared, immutable resources. */
@@ -39,7 +50,9 @@ export function renderExplainer(document, options = {}) {
   const locale = document.meta.locale || 'zh-CN';
   // Chinese pages get Chinese controls; every other language gets the English ones.
   const english = !locale.startsWith('zh');
-  const words = dictionaries[english ? 'en' : 'zh'];
+  const langKey = english ? 'en' : 'zh';
+  const words = EXPLAINER_READER_WORDS[langKey];
+  const formatFacts = factFormatters[langKey];
   const sources = preparedSources.sources || preparedSources;
   const assets = preparedSources.assets || {};
   const diagrams = preparedDiagrams.diagrams || preparedDiagrams;
@@ -95,7 +108,8 @@ export function renderExplainer(document, options = {}) {
   const plainText = value => plain(parseInline(value).tokens);
   const titleHtml = inline(document.meta.title);
   const titleText = plainText(document.meta.title);
-  const answerHtml = `<header class="panel-head"><span class="panel-id answer-id" aria-hidden="true">${words.answerMark}</span><h2>${words.answer}</h2></header><div class="panel-body"><p class="verdict">${inline(document.answer.summary)}</p>${document.answer.reasons?.length ? `<ol class="reasons">${document.answer.reasons.map(reason=>`<li>${inline(reason)}</li>`).join('')}</ol>` : ''}</div>${document.answer.scope ? `<p class="answer-scope"><span class="scope-label">${words.scope}</span>${scopeHtml(document.answer.scope)}</p>` : ''}`;
+  const askButton = `<button type="button" class="ask-button interactive" aria-haspopup="dialog">${words.ask}</button>`;
+  const answerHtml = `<header class="panel-head"><span class="panel-id answer-id" aria-hidden="true">${words.answerMark}</span><h2>${words.answer}</h2>${askButton}</header><div class="panel-body"><p class="verdict">${inline(document.answer.summary)}</p>${document.answer.reasons?.length ? `<ol class="reasons">${document.answer.reasons.map(reason=>`<li>${inline(reason)}</li>`).join('')}</ol>` : ''}</div>${document.answer.scope ? `<p class="answer-scope"><span class="scope-label">${words.scope}</span>${scopeHtml(document.answer.scope)}</p>` : ''}`;
   const rows=layoutExplainerPanels(document,diagrams);
   const panels=rows.flatMap((row,rowIndex)=>row.map(item=>{
     if(item.spacer)return `<div class="board-spacer span${item.span}" data-row="${rowIndex}" aria-hidden="true"></div>`;
@@ -108,7 +122,7 @@ export function renderExplainer(document, options = {}) {
     // Steps that point into the panel's one diagram are read beside it: text left, diagram right.
     const guided=isGuidedPanel(panel);
     const body=guided ? `<div class="panel-body guided"><div class="guide-figure">${blocks[panel.blocks.indexOf(figures[0])]}</div><div class="guide-text">${blocks.filter((_,n)=>panel.blocks[n] !== figures[0]).join('')}</div></div>` : `<div class="panel-body">${blocks.join('')}</div>`;
-    return `<section class="panel span${item.span}${figures.length ? ' diagram-panel' : ''}" id="${escape(panel.id)}" data-row="${rowIndex}" data-span-min="${item.min}"${item.explicit ? ` data-span-fixed="${item.span}"` : ''}${measure} data-title="${escape(panelTitle)}"><header class="panel-head"><a class="panel-id" href="#${escape(panel.id)}" aria-label="${escape(panelTitle)}">${index+1}</a><h2>${panelHeading}</h2></header>${body}</section>`;
+    return `<section class="panel span${item.span}${figures.length ? ' diagram-panel' : ''}" id="${escape(panel.id)}" data-row="${rowIndex}" data-span-min="${item.min}"${item.explicit ? ` data-span-fixed="${item.span}"` : ''}${measure} data-title="${escape(panelTitle)}"><header class="panel-head"><a class="panel-id" href="#${escape(panel.id)}" aria-label="${escape(panelTitle)}">${index+1}</a><h2>${panelHeading}</h2>${askButton}</header>${body}</section>`;
   })).join('');
   for(const source of document.sources)if(!citations.has(source.id))citations.set(source.id,citations.size+1);
   const sourceList=[...citations].map(([id,number])=>{
@@ -120,8 +134,11 @@ export function renderExplainer(document, options = {}) {
   for (const [id,diagram] of Object.entries(diagrams)) { if (diagram.sha256 && diagram.sha256 !== hash(diagram.html)) throw new Error(`Native child hash mismatch: ${id}`); if (diagram.bytes !== undefined && diagram.bytes !== Buffer.byteLength(diagram.html)) throw new Error(`Native child byte count mismatch: ${id}`); }
   const children = Object.fromEntries(Object.entries(diagrams).map(([id,diagram]) => [id,{diagramType:diagram.diagramType,html:diagram.html,sha256:diagram.sha256 || hash(diagram.html),bytes:diagram.bytes ?? Buffer.byteLength(diagram.html),semantic:diagram.semantic,checks:portableChecks(diagram.checks),composition:diagram.composition,specSha256:diagram.specSha256}]));
   // What a reader can check, stated next to the maker's mark.
-  const pinned = Object.values(sources).find(source=>source?.path && source.revision)?.revision;
-  const facts = [words.facts.panels(document.panels.length),Object.keys(diagrams).length && words.facts.diagrams(Object.keys(diagrams).length),citations.size && words.facts.sources(citations.size),pinned && words.facts.pinned(String(pinned).slice(0,7))].filter(Boolean);
+  const excerptRevisions = new Set(Object.values(sources)
+    .filter(source => source?.path && typeof source.text === 'string' && source.revision)
+    .map(source => String(source.revision).toLowerCase()));
+  const pinned = excerptRevisions.size === 1 ? excerptRevisions.values().next().value : undefined;
+  const facts = [formatFacts.panels(document.panels.length),Object.keys(diagrams).length && formatFacts.diagrams(Object.keys(diagrams).length),citations.size && formatFacts.sources(citations.size),pinned && formatFacts.pinned(String(pinned).slice(0,7))].filter(Boolean);
   const hasFeedback = document.meta.feedback_links !== false;
   const starHtml = hasFeedback ? `<span class="colophon-star-wrap"><a class="colophon-star" href="https://github.com/tt-a1i/archify" target="_blank" rel="noopener noreferrer" aria-label="${words.feedback.starLabel}" aria-describedby="colophon-star-tip"><span class="colophon-gh" aria-hidden="true"></span><span class="colophon-star-prompt">${words.feedback.starPrompt}</span><span class="colophon-star-pill"><span class="colophon-star-icon" aria-hidden="true"></span><span>${words.feedback.star}</span><span class="colophon-star-arrow" aria-hidden="true">&#8599;</span></span></a><span class="colophon-star-tip" id="colophon-star-tip" role="tooltip"><strong>${words.feedback.starTitle}</strong><span>${words.feedback.starBody}</span></span></span>` : '';
   const feedbackHtml = hasFeedback ? `<div class="colophon-feedback"><details class="colophon-feedback-menu" data-feedback-menu><summary class="colophon-btn"><span class="colophon-btn-icon" data-icon="chat" aria-hidden="true"></span><span>${words.feedback.trigger}</span></summary><div class="colophon-popover" role="menu" aria-label="${words.feedback.trigger}"><a class="colophon-popover-item" role="menuitem" href="https://github.com/tt-a1i/archify/issues/new/choose" target="_blank" rel="noopener noreferrer"><span class="colophon-item-icon" data-icon="issue" aria-hidden="true"></span><span class="colophon-item-copy"><strong>${words.feedback.issue}</strong><span>${words.feedback.issueHint}</span></span></a><a class="colophon-popover-item" role="menuitem" href="mailto:2801884530@qq.com?subject=Archify%20feedback"><span class="colophon-item-icon" data-icon="mail" aria-hidden="true"></span><span class="colophon-item-copy"><strong>${words.feedback.email}</strong><span>2801884530@qq.com</span></span></a><div class="colophon-popover-divider interactive" role="separator"></div><button class="colophon-popover-item colophon-popover-copy interactive" type="button" role="menuitem" data-copy-email="2801884530@qq.com"><span class="colophon-item-icon" data-icon="copy" aria-hidden="true"></span><span class="colophon-item-copy"><strong data-copy-label>${words.feedback.copyEmail}</strong></span></button></div></details></div>` : '';
@@ -134,7 +151,57 @@ export function renderExplainer(document, options = {}) {
   const page = portableBundle(bundle, pageDirectory || bundle.baseDir || (bundle.sourcePath && path.dirname(bundle.sourcePath)));
   manifest.diagnostics = page.diagnostics;
   manifest.dependencies = (page.dependencies || []).map(({contentBase64,...entry})=>entry);
-  return `<!doctype html>\n<html lang="${escape(locale)}" data-style="${escape(document.meta.style || 'clean')}" data-archify-artifact="explainer" data-artifact="${escape(document.meta.id)}" data-revision="${revision}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="description" content="${escape(document.answer.summary)}"><title>${escape(titleText)} · Archify</title><link rel="icon" type="image/svg+xml" href="${favicon}"><style>${css}</style>${softwareNoticesHtml}</head><body><a class="skip-link" href="#board">${english?'Skip to content':'跳至正文'}</a><div class="shell"><header class="masthead" data-title="${escape(titleText)}"><h1>${titleHtml}</h1><div class="tools interactive"><div class="theme-controls" role="group" aria-label="${english?'Theme':'主题'}">${['auto','light','dark'].map(theme=>`<button type="button" data-theme-choice="${theme}" aria-pressed="${theme === 'auto'}">${words[theme]}</button>`).join('')}</div><div class="tool-menu style-menu"><button type="button" class="tool-button" data-style-toggle aria-haspopup="menu" aria-expanded="false" aria-label="${words.style}"><span class="style-swatch" data-swatch="${escape(document.meta.style || 'clean')}"></span><span data-style-label>${words.styles[document.meta.style || 'clean']}</span>${icons.chevron}</button><div class="menu-options style-options" role="menu" aria-label="${words.style}" hidden>${['clean','editorial','product','swiss'].map(style=>`<button type="button" role="menuitemradio" aria-checked="${style === (document.meta.style || 'clean')}" data-style-choice="${style}" tabindex="-1"><span class="style-swatch" data-swatch="${style}"></span><span>${words.styles[style]}</span>${icons.check}</button>`).join('')}</div></div><div class="tool-menu export-menu"><button type="button" class="tool-button" data-export-toggle aria-haspopup="menu" aria-expanded="false">${icons.export}<span>${words.export}</span>${icons.chevron}</button><div class="menu-options" role="menu" aria-label="${words.export}" hidden><p class="menu-label" role="presentation">${words.image}</p>${[['png','PNG'],['webp','WebP'],['jpeg','JPG']].map(([format,label],index)=>`<button type="button" role="menuitem" tabindex="-1" data-export-image="${format}" aria-label="${words.image} ${label}">${icons.image}<span>${label}</span><small>${words.imageHints[index]}</small></button>`).join('')}<hr role="separator"><button type="button" role="menuitem" tabindex="-1" data-print>${icons.print}<span>${words.print}</span></button></div></div></div></header><main id="board"><div class="board">${panels}</div></main><footer>${footnotesHtml}<section class="sources"><h2>${words.sources}</h2><ol>${sourceList}</ol></section>${colophon}</footer></div><dialog class="viewer-dialog" id="diagram-dialog" aria-labelledby="diagram-dialog-title"><header><h2 id="diagram-dialog-title"></h2><button type="button" class="viewer-close" data-close-diagram>${icons.close}<span>${words.close}</span><kbd>Esc</kbd></button></header><p class="dialog-loading" role="status">${words.loading}</p></dialog><div id="toast" role="status" aria-live="polite"></div><script type="application/json" id="archify-explainer-prepared">${json(packPageBundle(page))}</script><script type="application/json" id="explainer-manifest">${json(manifest)}</script><script type="application/json" id="explainer-reader-words">${json(words)}</script><script>${js}</script></body></html>`;
+  const followId = 'explainer-follow-up-';
+  const ask = (en, zh) => english ? en : zh;
+  const count = '<span data-count>0</span>';
+  const followButton = `<button type="button" class="tool-button" aria-controls="${followId}list" aria-expanded="false" hidden><span>${ask(`View follow-ups (${count})`,`查看追问（${count}）`)}</span></button>`;
+  const followDialogs = `<div class="interactive follow-up-controls"><section id="${followId}list" class="follow-up-list" data-follow-up-ui hidden aria-label="${ask('View follow-ups','查看追问')}">
+    <header><h2>${ask('Follow-ups','追问')}</h2><p class="follow-up-status" role="status"></p><button type="button">${ask('Copy all follow-ups','复制全部追问')}</button><button type="button">${words.close}</button></header><div></div>
+  </section>
+  <section id="${followId}annotation" class="follow-up-annotation" data-follow-up-ui hidden aria-labelledby="${followId}annotation-title">
+    <header><h2 id="${followId}annotation-title"></h2><button type="button">${words.close}</button></header>
+    <p class="follow-up-body"></p><blockquote></blockquote><p class="follow-up-status" role="status"></p>
+    <footer><button type="button">${ask('Edit question','编辑追问')}</button><button type="button">${ask('Delete','删除')}</button></footer>
+  </section>
+  <dialog class="ask-dialog" aria-labelledby="${followId}composer-title"><form>
+    <header><div><h2 id="${followId}composer-title">${words.ask}</h2><p class="ask-where"></p></div></header>
+    <blockquote></blockquote><div class="ask-chips" role="group" aria-label="${words.askQuestion}">${words.askChips.map(chip =>
+      `<button type="button" data-chip aria-pressed="false">${chip}</button>`).join('')}</div>
+    <textarea rows="4" aria-labelledby="${followId}composer-title" placeholder="${words.askPlaceholder}"></textarea>
+    <footer><p class="ask-note" role="status"></p><button type="button" hidden>${words.askCopy}</button>
+      <button type="button">${words.askCancel}</button><button class="primary" type="submit">${ask('Save follow-up','保存追问')}<kbd>Ctrl ↵</kbd></button>
+    </footer>
+  </form></dialog>
+  <dialog class="ask-dialog" aria-labelledby="${followId}copy-title"><form>
+    <h2 id="${followId}copy-title">${ask('Copy failed. Copy the selected text.','复制失败，请手动复制选中文本。')}</h2>
+    <textarea rows="8" readonly aria-labelledby="${followId}copy-title"></textarea>
+    <footer><button type="button">${words.close}</button></footer>
+  </form></dialog>
+  <button type="button" class="ask-floating" hidden aria-haspopup="dialog">${words.askQuote}</button></div>`;
+  const imageDefinitions = `<template id="explainer-image-definitions">
+    <div data-archify-retained-defs aria-hidden="true" style="position:fixed!important;left:-100000px!important;top:0!important;width:0!important;height:0!important;overflow:hidden!important;contain:layout paint style!important;pointer-events:none!important">
+      <svg style="display:block!important;overflow:hidden!important"><defs></defs></svg>
+    </div>
+  </template>`;
+  const walkBar = `<template id="explainer-walk-bar"><div class="walk-bar">
+    <button type="button" data-walk="prev">← ${words.prev}</button><span class="walk-count"></span>
+    <button type="button" data-walk="next">${words.next} →</button><span class="walk-text" aria-live="polite"></span>
+    <button type="button" data-walk="end">${words.end}</button>
+  </div></template>`;
+  const sourceCard = `<div class="source-card" role="group" aria-label="${escape(words.messages.sourceDetails)}" hidden>
+    <header><span class="source-icon" aria-hidden="true">
+      <svg viewBox="0 0 16 16" data-source-kind="code" hidden><path d="M5.5 5 2.5 8l3 3M10.5 5l3 3-3 3M9 3.5 7 12.5"/></svg>
+      <svg viewBox="0 0 16 16" data-source-kind="web" hidden><path d="M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zM2 8h12M8 2c1.7 1.6 2.5 3.6 2.5 6S9.7 12.4 8 14C6.3 12.4 5.5 10.4 5.5 8S6.3 3.6 8 2z"/></svg>
+      <svg viewBox="0 0 16 16" data-source-kind="note" hidden><path d="M4 2.5h5.5l2.5 2.5v8.5H4zM9.5 2.5V5H12M6 8h4M6 10.5h4"/></svg>
+    </span><span class="source-head"><b></b><span class="source-where"></span></span><span class="source-number"></span></header>
+    <p class="source-note source-content"></p><pre><code></code></pre><p class="source-note"></p>
+    <footer>
+      <a>${escape(words.messages.readParagraph)} ↗</a>
+      <span class="source-pin">${escape(words.messages.sourcePinned)} <code></code></span>
+      <a target="_blank" rel="noopener noreferrer">${escape(words.messages.openSource)} ↗</a>
+    </footer>
+  </div>`;
+  return `<!doctype html>\n<html lang="${escape(locale)}" data-style="${escape(document.meta.style || 'clean')}" data-archify-artifact="explainer" data-artifact="${escape(document.meta.id)}" data-revision="${revision}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="description" content="${escape(document.answer.summary)}"><title>${escape(titleText)} · Archify</title><link rel="icon" type="image/svg+xml" href="${favicon}"><style>${css}</style><style id="explainer-image-style" media="not all">${imageCss}</style>${softwareNoticesHtml}</head><body><a class="skip-link" href="#board">${english?'Skip to content':'跳至正文'}</a><div class="shell"><header class="masthead" data-title="${escape(titleText)}"><h1>${titleHtml}</h1><div class="tools interactive"><div class="theme-controls" role="group" aria-label="${english?'Theme':'主题'}">${['auto','light','dark'].map(theme=>`<button type="button" data-theme-choice="${theme}" aria-pressed="${theme === 'auto'}">${words[theme]}</button>`).join('')}</div><div class="tool-menu style-menu"><button type="button" class="tool-button" data-style-toggle aria-haspopup="menu" aria-expanded="false" aria-label="${words.style}"><span class="style-swatch" data-swatch="${escape(document.meta.style || 'clean')}"></span><span data-style-label>${words.styles[document.meta.style || 'clean']}</span>${icons.chevron}</button><div class="menu-options style-options" role="menu" aria-label="${words.style}" hidden>${['clean','editorial','product','swiss'].map(style=>`<button type="button" role="menuitemradio" aria-checked="${style === (document.meta.style || 'clean')}" data-style-choice="${style}" tabindex="-1"><span class="style-swatch" data-swatch="${style}"></span><span>${words.styles[style]}</span>${icons.check}</button>`).join('')}</div></div><div class="tool-menu export-menu"><button type="button" class="tool-button" data-export-toggle aria-haspopup="menu" aria-expanded="false">${icons.export}<span>${words.export}</span>${icons.chevron}</button><div class="menu-options" role="menu" aria-label="${words.export}" hidden><p class="menu-label" role="presentation">${words.image}</p>${[['png','PNG'],['webp','WebP'],['jpeg','JPG']].map(([format,label],index)=>`<button type="button" role="menuitem" tabindex="-1" data-export-image="${format}" aria-label="${words.image} ${label}">${icons.image}<span>${label}</span><small>${words.imageHints[index]}</small></button>`).join('')}<hr role="separator"><button type="button" role="menuitem" tabindex="-1" data-print>${icons.print}<span>${words.print}</span></button></div></div>${followButton}</div></header><main id="board"><div class="board">${panels}</div></main><footer>${footnotesHtml}<section class="sources"><h2>${words.sources}</h2><ol>${sourceList}</ol></section>${colophon}</footer></div><dialog class="viewer-dialog" id="diagram-dialog" aria-labelledby="diagram-dialog-title"><header><h2 id="diagram-dialog-title"></h2><button type="button" class="viewer-close" data-close-diagram>${icons.close}<span>${words.close}</span><kbd>Esc</kbd></button></header><p class="dialog-loading" role="status">${words.loading}</p></dialog>${followDialogs}${sourceCard}${walkBar}${imageDefinitions}<div id="toast" role="status" aria-live="polite"></div><script type="application/json" id="archify-explainer-prepared">${json(packPageBundle(page))}</script><script type="application/json" id="explainer-manifest">${json(manifest)}</script><script type="application/json" id="explainer-reader-words">${json(words)}</script><script id="explainer-reader">${js}</script></body></html>`;
 }
 
 // Native check filenames refer to disposable build files, not reader resources.

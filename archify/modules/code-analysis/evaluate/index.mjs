@@ -52,6 +52,16 @@ export function analysisContext({ graph, config = {}, facts = null, active = RUL
   // settings and coverage. It must not change the internal analyzer's context.
   const { schema_version: _ignored, external: _external, ...settings } = config || {};
   if (graph?.repository?.language !== 'ts') delete settings.typescript;
+  // Kotlin-only source globs cannot affect another language's extraction,
+  // because no non-Kotlin adapter reads .kt files: they stay out of the
+  // comparability digest for non-Kotlin runs, even when a user wrote them.
+  // Without this, adding Kotlin defaults would read as a config change for
+  // every unchanged TypeScript/Python/Java comparison after upgrade.
+  if (graph?.repository?.language !== 'kotlin') {
+    const kotlinOnly = entry => typeof entry === 'string' && /\*\.kt$/.test(entry);
+    if (Array.isArray(settings.include)) settings.include = settings.include.filter(entry => !kotlinOnly(entry));
+    if (Array.isArray(settings.exclude)) settings.exclude = settings.exclude.filter(entry => !kotlinOnly(entry));
+  }
   const goBuild = graph?.repository?.language === 'go' ? facts?.languageScope?.build : null;
   const tsProjects = graph?.repository?.language === 'ts' ? facts?.languageScope?.projects : null;
   const tsSdks = graph?.repository?.language === 'ts' ? facts?.languageScope?.sdks : null;
@@ -120,6 +130,8 @@ function attachEvidenceDigests(diagnostics, graph, facts) {
     if (!moduleFiles.has(id)) moduleFiles.set(id, []);
     moduleFiles.get(id).push(file);
   }
+  const sourceDigests = new Map();
+  const sourceLines = new Map();
   for (const d of diagnostics) {
     if (d.code === duplicate.code) {
       const digest = createRangeDigest(d.subject.locations, text);
@@ -133,9 +145,24 @@ function attachEvidenceDigests(diagnostics, graph, facts) {
     // A function finding covers only the function's own lines: edits elsewhere in the file keep it current.
     const span = typeof sub.function === 'string' && Number.isInteger(sub.line) && Number.isInteger(sub.endLine) ? [sub.line, sub.endLine] : null;
     const parts = files.map((f) => {
-      const source = text.has(f) && typeof text.get(f) === 'string' ? text.get(f) : null;
-      if (source === null) return [f, null];
-      return [f, sha256(span ? source.split(/\r?\n/).slice(span[0] - 1, span[1]).join('\n') : source)];
+      const source = text.get(f);
+      if (typeof source !== 'string') return [f, null];
+      if (span) {
+        // Keep the original split, including a final empty line, for digest parity.
+        // Bound retained line arrays so large repositories keep baseline peak memory.
+        let lines = sourceLines.get(f);
+        if (lines) {
+          sourceLines.delete(f);
+          sourceLines.set(f, lines);
+        } else {
+          lines = source.split(/\r?\n/);
+          if (sourceLines.size >= 8) sourceLines.delete(sourceLines.keys().next().value);
+          sourceLines.set(f, lines);
+        }
+        return [f, sha256(lines.slice(span[0] - 1, span[1]).join('\n'))];
+      }
+      if (!sourceDigests.has(f)) sourceDigests.set(f, sha256(source));
+      return [f, sourceDigests.get(f)];
     });
     d.evidenceDigest = { files, ...(span ? { lines: span } : {}), sha256: sha256(JSON.stringify(parts)) };
   }

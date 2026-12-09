@@ -2,8 +2,8 @@
 
 The maintainer-selected compact-row treatment is now integrated into the default
 desktop bottom Viewer index. The review variants below remain as the decision
-record; production styling lives in `viewer/viewer.css` and is regenerated into
-`archify/assets/template.html`.
+record; production styling lives in `viewer/css/10-reader.css` and is
+regenerated into `archify/assets/template.html`.
 
 `prototype.css` replaces bottom-index columns with full-width group sections
 and a wrapping grid of items. Existing group/node order, counts, text,

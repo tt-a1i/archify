@@ -68,4 +68,7 @@ export const browserTestFiles = [
   'diagram-quality-e2e-browser.test.mjs',
   'node-index-route-browser.test.mjs',
   'update-notice-browser.test.mjs',
+  'visual-check.test.mjs',
+  'tree-timeline-showcase-layout.test.mjs',
+  'return-link-browser.test.mjs',
 ];

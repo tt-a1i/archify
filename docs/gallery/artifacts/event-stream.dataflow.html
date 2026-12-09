@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
-  <meta name="generator" content="archify 3.3.5-dev.1">
+  <meta name="generator" content="archify 3.3.6-dev.1">
   <meta name="archify-reader-contract" content="declared-wide-v1">
   <title>Order Event-stream Topology Diagram</title>
   <script>
@@ -184,6 +184,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       --text-dim: #475569;
       /* UI chrome and menu hints need more contrast than SVG .t-dim accents */
       --text-faint: #7d8da1;
+      /* Stage/lane headings carry information, so they sit closer to --text
+         than muted body copy and clear AA on lane surfaces in every preset. */
+      --text-heading: color-mix(in srgb, var(--text-muted) 70%, var(--text));
 
       --panel: rgba(15, 23, 42, 0.5);
       --panel-border: #1e293b;
@@ -231,6 +234,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       --text-muted: #5b6474;
       --text-dim: #9aa3b2;
       --text-faint: #6b7280;
+      /* Declared per theme: a light export probe inside a dark viewer would
+         otherwise inherit the dark-resolved heading colour. */
+      --text-heading: color-mix(in srgb, var(--text-muted) 70%, var(--text));
 
       --panel: #ffffff;
       --panel-border: #e5e7eb;
@@ -2095,15 +2101,15 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     .semantic-passport-source code {
       color: var(--backend-stroke);
       font: inherit;
-      font-size: 0.5rem;
+      font-size: 0.75rem;
     }
     .semantic-passport-source small {
       grid-column: 1 / -1;
-      overflow: hidden;
       color: var(--text-faint);
-      font-size: 0.5rem;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      font-size: 0.75rem;
+      line-height: 1.4;
+      white-space: normal;
+      overflow-wrap: anywhere;
     }
     .relationship-lens-summary {
       display: block;
@@ -3536,6 +3542,18 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     .toolbar { gap: 0.5rem; }
     .toolbar #btn-export { margin-left: 0; }
     .toolbar #btn-export::before { inset: 0.25rem 0; border-radius: 0.6875rem; }
+    /* The opt-in meta.return control closes the page, so it sits last in the
+       same quiet capsule as Code Analysis rather than competing with Export. */
+    .toolbar #btn-return { padding-inline: 0.75rem 0.8rem; color: var(--text); }
+    .toolbar #btn-return::before {
+      inset: 0.25rem 0;
+      border: 1px solid color-mix(in srgb, var(--panel-border) 85%, transparent);
+      border-radius: 0.6875rem;
+      background: color-mix(in srgb, var(--panel) 78%, transparent);
+    }
+    .toolbar #btn-return:hover::before { background: color-mix(in srgb, var(--text) 6%, var(--panel)); }
+    .toolbar #btn-return[hidden] { display: none !important; }
+    .toolbar .return-icon { font-size: 0.75rem; line-height: 1; }
 
     /* Colophon footer: Archify mark on the left, centered GitHub Star pill-in-pill
        with hover card, and Feedback popover on the right. Excluded from exports,
@@ -4658,7 +4676,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         margin-left: auto;
         margin-bottom: 1rem;
       }
-      .toolbar:has(> #code-analysis-info) { flex-wrap: wrap; }
+      .toolbar:has(> #code-analysis-info),
+      .toolbar:has(> #btn-return) { flex-wrap: wrap; }
       .header { margin-bottom: 1.25rem; padding-right: 0; }
       html[data-preset="signal-flow"] .header,
       html[data-preset="blueprint"] .header,
@@ -4946,6 +4965,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
     /* Text helpers */
     .t-primary { fill: var(--text); }
+    .t-heading { fill: var(--text-heading); }
     .t-muted   { fill: var(--text-muted); }
     .t-dim     { fill: var(--text-dim); }
     .t-frontend   { fill: var(--frontend-stroke); }
@@ -6095,7 +6115,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <script type="application/json" id="archify-software-notices">"NOTICE\nArchify\nCopyright (c) 2026 tt-a1i (Archify)\nCopyright (c) 2025 Cocoon AI\n\nArchify is distributed under the Apache License, Version 2.0 (LICENSE),\nexcept where a file, package manifest, or third-party notice specifies otherwise.\nThe separately versioned DeepSeek Harness adapter remains MIT; its bundled\nSkill retains the license of the immutable source selected in release.json.\n\nCode and contributions received under the MIT License through pre-transition\ncommit 82c7e0f089a02a4d514714adf37dc2061682da5f remain available under their\noriginal terms. Previously published releases keep their existing licenses. The complete historical MIT\ncopyright and permission notice is preserved in LICENSE-MIT. This transition\ndoes not revoke existing MIT grants or assert a new patent grant on behalf\nof historical contributors.\n\nArchify originated from Cocoon-AI/architecture-diagram-generator:\nhttps://github.com/Cocoon-AI/architecture-diagram-generator\n\nThird-party components retain their own licenses; see THIRD_PARTY_NOTICES.md\nand the license files beside those components. Names and logos do not imply\nofficial endorsement, and the software license grants no general trademark\npermission.\n\nThese software licenses cover Archify's embedded runtime and templates, not\nownership of a user's authored content, business data, or source repository.\n\nLICENSE\n\n                                 Apache License\n                           Version 2.0, January 2004\n                        http://www.apache.org/licenses/\n\n   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION\n\n   1. Definitions.\n\n      \"License\" shall mean the terms and conditions for use, reproduction,\n      and distribution as defined by Sections 1 through 9 of this document.\n\n      \"Licensor\" shall mean the copyright owner or entity authorized by\n      the copyright owner that is granting the License.\n\n      \"Legal Entity\" shall mean the union of the acting entity and all\n      other entities that control, are controlled by, or are under common\n      control with that entity. For the purposes of this definition,\n      \"control\" means (i) the power, direct or indirect, to cause the\n      direction or management of such entity, whether by contract or\n      otherwise, or (ii) ownership of fifty percent (50%) or more of the\n      outstanding shares, or (iii) beneficial ownership of such entity.\n\n      \"You\" (or \"Your\") shall mean an individual or Legal Entity\n      exercising permissions granted by this License.\n\n      \"Source\" form shall mean the preferred form for making modifications,\n      including but not limited to software source code, documentation\n      source, and configuration files.\n\n      \"Object\" form shall mean any form resulting from mechanical\n      transformation or translation of a Source form, including but\n      not limited to compiled object code, generated documentation,\n      and conversions to other media types.\n\n      \"Work\" shall mean the work of authorship, whether in Source or\n      Object form, made available under the License, as indicated by a\n      copyright notice that is included in or attached to the work\n      (an example is provided in the Appendix below).\n\n      \"Derivative Works\" shall mean any work, whether in Source or Object\n      form, that is based on (or derived from) the Work and for which the\n      editorial revisions, annotations, elaborations, or other modifications\n      represent, as a whole, an original work of authorship. For the purposes\n      of this License, Derivative Works shall not include works that remain\n      separable from, or merely link (or bind by name) to the interfaces of,\n      the Work and Derivative Works thereof.\n\n      \"Contribution\" shall mean any work of authorship, including\n      the original version of the Work and any modifications or additions\n      to that Work or Derivative Works thereof, that is intentionally\n      submitted to Licensor for inclusion in the Work by the copyright owner\n      or by an individual or Legal Entity authorized to submit on behalf of\n      the copyright owner. For the purposes of this definition, \"submitted\"\n      means any form of electronic, verbal, or written communication sent\n      to the Licensor or its representatives, including but not limited to\n      communication on electronic mailing lists, source code control systems,\n      and issue tracking systems that are managed by, or on behalf of, the\n      Licensor for the purpose of discussing and improving the Work, but\n      excluding communication that is conspicuously marked or otherwise\n      designated in writing by the copyright owner as \"Not a Contribution.\"\n\n      \"Contributor\" shall mean Licensor and any individual or Legal Entity\n      on behalf of whom a Contribution has been received by Licensor and\n      subsequently incorporated within the Work.\n\n   2. Grant of Copyright License. Subject to the terms and conditions of\n      this License, each Contributor hereby grants to You a perpetual,\n      worldwide, non-exclusive, no-charge, royalty-free, irrevocable\n      copyright license to reproduce, prepare Derivative Works of,\n      publicly display, publicly perform, sublicense, and distribute the\n      Work and such Derivative Works in Source or Object form.\n\n   3. Grant of Patent License. Subject to the terms and conditions of\n      this License, each Contributor hereby grants to You a perpetual,\n      worldwide, non-exclusive, no-charge, royalty-free, irrevocable\n      (except as stated in this section) patent license to make, have made,\n      use, offer to sell, sell, import, and otherwise transfer the Work,\n      where such license applies only to those patent claims licensable\n      by such Contributor that are necessarily infringed by their\n      Contribution(s) alone or by combination of their Contribution(s)\n      with the Work to which such Contribution(s) was submitted. If You\n      institute patent litigation against any entity (including a\n      cross-claim or counterclaim in a lawsuit) alleging that the Work\n      or a Contribution incorporated within the Work constitutes direct\n      or contributory patent infringement, then any patent licenses\n      granted to You under this License for that Work shall terminate\n      as of the date such litigation is filed.\n\n   4. Redistribution. You may reproduce and distribute copies of the\n      Work or Derivative Works thereof in any medium, with or without\n      modifications, and in Source or Object form, provided that You\n      meet the following conditions:\n\n      (a) You must give any other recipients of the Work or\n          Derivative Works a copy of this License; and\n\n      (b) You must cause any modified files to carry prominent notices\n          stating that You changed the files; and\n\n      (c) You must retain, in the Source form of any Derivative Works\n          that You distribute, all copyright, patent, trademark, and\n          attribution notices from the Source form of the Work,\n          excluding those notices that do not pertain to any part of\n          the Derivative Works; and\n\n      (d) If the Work includes a \"NOTICE\" text file as part of its\n          distribution, then any Derivative Works that You distribute must\n          include a readable copy of the attribution notices contained\n          within such NOTICE file, excluding those notices that do not\n          pertain to any part of the Derivative Works, in at least one\n          of the following places: within a NOTICE text file distributed\n          as part of the Derivative Works; within the Source form or\n          documentation, if provided along with the Derivative Works; or,\n          within a display generated by the Derivative Works, if and\n          wherever such third-party notices normally appear. The contents\n          of the NOTICE file are for informational purposes only and\n          do not modify the License. You may add Your own attribution\n          notices within Derivative Works that You distribute, alongside\n          or as an addendum to the NOTICE text from the Work, provided\n          that such additional attribution notices cannot be construed\n          as modifying the License.\n\n      You may add Your own copyright statement to Your modifications and\n      may provide additional or different license terms and conditions\n      for use, reproduction, or distribution of Your modifications, or\n      for any such Derivative Works as a whole, provided Your use,\n      reproduction, and distribution of the Work otherwise complies with\n      the conditions stated in this License.\n\n   5. Submission of Contributions. Unless You explicitly state otherwise,\n      any Contribution intentionally submitted for inclusion in the Work\n      by You to the Licensor shall be under the terms and conditions of\n      this License, without any additional terms or conditions.\n      Notwithstanding the above, nothing herein shall supersede or modify\n      the terms of any separate license agreement you may have executed\n      with Licensor regarding such Contributions.\n\n   6. Trademarks. This License does not grant permission to use the trade\n      names, trademarks, service marks, or product names of the Licensor,\n      except as required for reasonable and customary use in describing the\n      origin of the Work and reproducing the content of the NOTICE file.\n\n   7. Disclaimer of Warranty. Unless required by applicable law or\n      agreed to in writing, Licensor provides the Work (and each\n      Contributor provides its Contributions) on an \"AS IS\" BASIS,\n      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or\n      implied, including, without limitation, any warranties or conditions\n      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A\n      PARTICULAR PURPOSE. You are solely responsible for determining the\n      appropriateness of using or redistributing the Work and assume any\n      risks associated with Your exercise of permissions under this License.\n\n   8. Limitation of Liability. In no event and under no legal theory,\n      whether in tort (including negligence), contract, or otherwise,\n      unless required by applicable law (such as deliberate and grossly\n      negligent acts) or agreed to in writing, shall any Contributor be\n      liable to You for damages, including any direct, indirect, special,\n      incidental, or consequential damages of any character arising as a\n      result of this License or out of the use or inability to use the\n      Work (including but not limited to damages for loss of goodwill,\n      work stoppage, computer failure or malfunction, or any and all\n      other commercial damages or losses), even if such Contributor\n      has been advised of the possibility of such damages.\n\n   9. Accepting Warranty or Additional Liability. While redistributing\n      the Work or Derivative Works thereof, You may choose to offer,\n      and charge a fee for, acceptance of support, warranty, indemnity,\n      or other liability obligations and/or rights consistent with this\n      License. However, in accepting such obligations, You may act only\n      on Your own behalf and on Your sole responsibility, not on behalf\n      of any other Contributor, and only if You agree to indemnify,\n      defend, and hold each Contributor harmless for any liability\n      incurred by, or claims asserted against, such Contributor by reason\n      of your accepting any such warranty or additional liability.\n\n   END OF TERMS AND CONDITIONS\n\n   APPENDIX: How to apply the Apache License to your work.\n\n      To apply the Apache License to your work, attach the following\n      boilerplate notice, with the fields enclosed by brackets \"[]\"\n      replaced with your own identifying information. (Don't include\n      the brackets!)  The text should be enclosed in the appropriate\n      comment syntax for the file format. We also recommend that a\n      file or class name and description of purpose be included on the\n      same \"printed page\" as the copyright notice for easier\n      identification within third-party archives.\n\n   Copyright [yyyy] [name of copyright owner]\n\n   Licensed under the Apache License, Version 2.0 (the \"License\");\n   you may not use this file except in compliance with the License.\n   You may obtain a copy of the License at\n\n       http://www.apache.org/licenses/LICENSE-2.0\n\n   Unless required by applicable law or agreed to in writing, software\n   distributed under the License is distributed on an \"AS IS\" BASIS,\n   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n   See the License for the specific language governing permissions and\n   limitations under the License.\n\nLICENSE-MIT\nMIT License\n\nCopyright (c) 2026 tt-a1i (Archify)\nCopyright (c) 2025 Cocoon AI\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n\nTHIRD_PARTY_NOTICES.md\n# Third-party notices\n\nArchify includes optional vector data for third-party brand marks. These marks\nare provided only to identify technologies and services in user-authored\ndiagrams. Their inclusion does not imply sponsorship, endorsement, partnership,\nor affiliation with Archify.\n\nArchify's license and historical MIT grants are described in LICENSE, NOTICE,\nand LICENSE-MIT. The software license does not\nreplace the copyright licenses, trademark policies, or brand guidelines that\napply to third-party marks. Users are responsible for confirming that their\nparticular use is permitted.\n\n## Simple Icons\n\nMost of the built-in vector paths and their metadata were generated from\n[Simple Icons 16.28.0](https://github.com/simple-icons/simple-icons/tree/16.28.0).\nSimple Icons makes its collection work available under\n[CC0 1.0 Universal](https://github.com/simple-icons/simple-icons/blob/16.28.0/LICENSE.md).\n\nAs Simple Icons explains in its\n[disclaimer](https://github.com/simple-icons/simple-icons/blob/16.28.0/DISCLAIMER.md),\nCC0 for the collection does not mean that every underlying icon is CC0. License\nand brand-guideline metadata may be incomplete or change over time. The absence\nof an individual license entry is not a grant of permission.\n\nArchify embeds the selected icons as vector-path data and may render them in a\nuser-selected color. The following individual licenses were recorded in the\npinned Simple Icons 16.28.0 metadata:\n\n| Mark | Recorded source | Recorded license | Archify treatment |\n|---|---|---|---|\n| Angular | [Angular press kit](https://angular.dev/press-kit) | [`CC-BY-4.0`](https://creativecommons.org/licenses/by/4.0/) | Embedded as vector-path data; color may be changed by the authored diagram. |\n| Apache Airflow | [Apache logos](https://apache.org/logos) | [`Apache-2.0`](https://www.apache.org/licenses/LICENSE-2.0) | Embedded as vector-path data; Apache trademarks remain subject to the [ASF trademark policy](https://www.apache.org/foundation/marks/). |\n| Apache Kafka | [Apache logos](https://apache.org/logos) | [`Apache-2.0`](https://www.apache.org/licenses/LICENSE-2.0) | Embedded as vector-path data; Apache trademarks remain subject to the [ASF trademark policy](https://www.apache.org/foundation/marks/). |\n| .NET | [.NET brand repository](https://github.com/dotnet/brand/blob/c7d0f51b8ec59531332d05fb27a5b758a7a3d689/logo/dotnet-logo.svg) | [`CC0-1.0`](https://creativecommons.org/publicdomain/zero/1.0/) | Embedded as vector-path data; color may be changed by the authored diagram. |\n| JavaScript | [JS community logo](https://github.com/voodootikigod/logo.js/blob/1544bdeed6d618a6cfe4f0650d04ab8d9cfa76d9/js.svg) | [`MIT`](https://github.com/voodootikigod/logo.js/blob/1544bdeed6d618a6cfe4f0650d04ab8d9cfa76d9/LICENSE) | Embedded as vector-path data; color may be changed by the authored diagram. |\n| Jenkins | [Jenkins artwork source](https://get.jenkins.io/art/) | [`CC-BY-SA-3.0`](https://creativecommons.org/licenses/by-sa/3.0/) | Embedded as vector-path data; color may be changed by the authored diagram. Jenkins retains its trademark rights. |\n| Rust | [Rust project](https://www.rust-lang.org) | [`CC-BY-SA-4.0`](https://creativecommons.org/licenses/by-sa/4.0/) | Embedded as vector-path data; color may be changed by the authored diagram. See the [Rust media guide](https://www.rust-lang.org/policies/media-guide). |\n| Vue.js | [Vue logo source](https://github.com/vuejs/art/blob/a1c78b74569b70a25300925b4eacfefcc143b8f6/logo.svg) | [`CC-BY-NC-SA-4.0`](https://creativecommons.org/licenses/by-nc-sa/4.0/) | Embedded as vector-path data; color may be changed by the authored diagram. The non-commercial and share-alike conditions remain applicable; see the [Vue artwork terms](https://github.com/vuejs/art/blob/a1c78b74569b70a25300925b4eacfefcc143b8f6/README.md). |\n\nThe source, guideline, and known license fields for every packaged mark are\npreserved in `renderers/shared/generated-brand-marks.mjs`.\n\n## OpenAI mark\n\nThe OpenAI vector path is recorded from the\n[OpenAI brand guidelines](https://openai.com/brand/), not from Simple Icons.\nUse remains subject to those current guidelines and any applicable trademark\nrights. Its inclusion does not state or imply endorsement by OpenAI.\n\n## JetBrains Mono\n\nDelivered Archify viewer artifacts embed the JetBrains Mono variable font\nsubsets served by Google Fonts. For characters covered by these subsets, font\nselection does not depend on a network request or a locally installed copy.\nUncovered characters (including CJK) still use the system fallback stack;\nbrowser and operating-system rasterization can differ.\nJetBrains Mono is maintained at\n[github.com/JetBrains/JetBrainsMono](https://github.com/JetBrains/JetBrainsMono)\nand is distributed under the SIL Open Font License 1.1. The complete license\ntext is preserved in `assets/JetBrainsMono-OFL.txt` in the packaged Skill and\nin the font CSS carried by standalone HTML and SVG exports.\n\n## Pele\n\nThe explainer renders Mermaid chart fences with an unmodified subset of\n[Pele 1.3.0](https://github.com/obsidianmd/pele), copyright (c) 2026 kepano,\ndistributed under the MIT License. The subset and its license text are in\n`explainer/vendor/pele/` in the packaged Skill. Charts are rendered to static\nSVG when a page is built; delivered pages contain no Pele code.\n\n## No additional rights granted\n\nBrand names, logos, and trademarks remain the property of their respective\nowners. This notice records provenance and known terms; it does not grant rights\nthat Archify does not hold, and it does not state that every packaged mark has\nbeen cleared for every commercial, promotional, or redistributive use.\n\n## Story HTML parser\n\nThe Node story scanner and builder include parse5 7.3.0 (MIT) and entities\n6.0.1 (BSD-2-Clause), bundled into `story/vendor/html-parser.mjs`. The parser is\nnot embedded in generated HTML. Pinned sources, rebuild instructions and the\ncomplete licenses are in `story/vendor/`.\n\n## Code Analysis external diagnostics\n\nThe Code Analysis module includes the unmodified\n[OASIS SARIF 2.1.0 schema](https://github.com/oasis-tcs/sarif-spec/blob/1742a253eb654bf8a4ed7c60eaef7412b2c23553/sarif-2.1/schema/sarif-schema-2.1.0.json)\nfrom revision `1742a253`. Its repository content is governed by the\n[OASIS license terms and policies](https://github.com/oasis-tcs/sarif-spec/blob/1742a253eb654bf8a4ed7c60eaef7412b2c23553/LICENSE.md),\nincluding RF on RAND Terms Mode. The original terms are preserved in\n`modules/code-analysis/import/vendor/OASIS-LICENSE.md` in the packaged Skill.\n\nThe line-context fingerprint algorithm is adapted from\n[github/codeql-action](https://github.com/github/codeql-action/blob/592d162ba3b2f5a3411d2cbf01df9f82c492f269/src/fingerprints.ts),\nrevision `592d162b`, copyright (c) 2020 GitHub, under the MIT License.\nThe complete license is preserved in\n`modules/code-analysis/import/vendor/CODEQL-LICENSE.txt` in the packaged Skill.\n\n## Code Analysis Atlas 3D\n\nThe Atlas 3D view includes the unmodified minified build of\n[three.js](https://github.com/mrdoob/three.js) r128 (`three@0.128.0` on npm,\n`build/three.min.js`), copyright 2010-2021 three.js authors, under the MIT\nLicense. It is embedded in the analysis page and runs only when Atlas 3D is\nopened. The complete license is preserved in\n`modules/code-analysis/overlay/vendor/THREE-LICENSE.txt` in the packaged Skill."</script>
 </head>
 <body>
-  <!-- Toolbar: theme, live visual style, trace motion, presentation stage, and export.
+  <!-- Toolbar: theme, live visual style, trace motion, presentation stage, export, and the opt-in meta.return close control.
        Motion appears only for trace-enabled artifacts and has no shortcut;
        Keyboard: T toggles theme, S cycles style, F toggles the stage, E opens export. -->
   <div class="toolbar" role="toolbar" aria-label="Diagram actions">
@@ -6220,7 +6240,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <!-- Main Diagram -->
     <div class="diagram-container" data-detail-level="read"
          data-preset-badge-editorial-plate="ARCHIFY / PLATE 04">
-      <svg viewBox="0 0 1080 780" role="img" lang="en" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-preset="signal-flow" data-quality-profile="showcase" data-motion-choreography="stream">
+      <svg viewBox="0 0 1080 696" role="img" lang="en" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-preset="signal-flow" data-quality-profile="showcase" data-motion-choreography="stream">
         <title id="archify-diagram-title">Order Event-stream Topology</title>
         <desc id="archify-diagram-description">A data-flow diagram generated by Archify.</desc>
         <!-- Definitions -->
@@ -6246,115 +6266,115 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <rect width="100%" height="100%" fill="url(#grid)" />
 
         <!-- Data Stages -->
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="stage" data-composition-frame-id="0" x="16" y="46" width="168" height="660" rx="10" class="c-lane" stroke-width="1"/>
-        <text x="100" y="68" class="t-dim" font-size="9" font-weight="600" text-anchor="middle">01 / Producers</text>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="stage" data-composition-frame-id="0" x="16" y="46" width="168" height="576" rx="10" class="c-lane" stroke-width="1"/>
+        <text x="100" y="68" class="t-heading" font-size="9" font-weight="600" text-anchor="middle">01 / Producers</text>
 
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="stage" data-composition-frame-id="1" x="231" y="46" width="168" height="660" rx="10" class="c-lane" stroke-width="1"/>
-        <text x="315" y="68" class="t-dim" font-size="9" font-weight="600" text-anchor="middle">02 / Transit</text>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="stage" data-composition-frame-id="1" x="231" y="46" width="168" height="576" rx="10" class="c-lane" stroke-width="1"/>
+        <text x="315" y="68" class="t-heading" font-size="9" font-weight="600" text-anchor="middle">02 / Transit</text>
 
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="stage" data-composition-frame-id="2" x="446" y="46" width="168" height="660" rx="10" class="c-lane" stroke-width="1"/>
-        <text x="530" y="68" class="t-dim" font-size="9" font-weight="600" text-anchor="middle">03 / Processors</text>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="stage" data-composition-frame-id="2" x="446" y="46" width="168" height="576" rx="10" class="c-lane" stroke-width="1"/>
+        <text x="530" y="68" class="t-heading" font-size="9" font-weight="600" text-anchor="middle">03 / Processors</text>
 
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="stage" data-composition-frame-id="3" x="661" y="46" width="168" height="660" rx="10" class="c-lane" stroke-width="1"/>
-        <text x="745" y="68" class="t-dim" font-size="9" font-weight="600" text-anchor="middle">04 / State + recovery</text>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="stage" data-composition-frame-id="3" x="661" y="46" width="168" height="576" rx="10" class="c-lane" stroke-width="1"/>
+        <text x="745" y="68" class="t-heading" font-size="9" font-weight="600" text-anchor="middle">04 / State + recovery</text>
 
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="stage" data-composition-frame-id="4" x="876" y="46" width="168" height="660" rx="10" class="c-lane" stroke-width="1"/>
-        <text x="960" y="68" class="t-dim" font-size="9" font-weight="600" text-anchor="middle">05 / Consumers</text>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="stage" data-composition-frame-id="4" x="876" y="46" width="168" height="576" rx="10" class="c-lane" stroke-width="1"/>
+        <text x="960" y="68" class="t-heading" font-size="9" font-weight="600" text-anchor="middle">05 / Consumers</text>
 
         <!-- Flow paths -->
-        <path data-edge-from="checkout" data-edge-to="orders" data-edge-label="OrderPlaced" data-edge-key="0" data-composition-points="156,157;259,157" d="M 156 157 L 259 157" class="a-emphasis" data-animate="edge" style="--step:0" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
-        <path data-edge-from="billing" data-edge-to="payments" data-edge-label="PaymentCaptured" data-edge-key="1" data-composition-points="156,385;259,385" d="M 156 385 L 259 385" class="a-emphasis" data-animate="edge" style="--step:1" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
-        <path data-edge-from="orders" data-edge-to="validate" data-edge-label="ordered orders" data-edge-key="2" data-composition-points="371,157;474,157" d="M 371 157 L 474 157" class="a-emphasis" data-animate="edge" style="--step:2" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
-        <path data-edge-from="payments" data-edge-to="enrich" data-edge-label="payment facts" data-edge-key="3" data-composition-points="371,385;474,385" d="M 371 385 L 474 385" class="a-emphasis" data-animate="edge" style="--step:3" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
-        <path data-edge-from="validate" data-edge-to="state" data-edge-label="valid order" data-edge-key="4" data-composition-points="586,157;630,157;630,271;689,271" d="M 586 157 L 630 157 L 630 271 L 689 271" class="a-emphasis" data-animate="edge" style="--step:4" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
-        <path data-edge-from="enrich" data-edge-to="state" data-edge-label="enriched payment" data-edge-key="5" data-composition-points="586,385;630,385;630,271;689,271" d="M 586 385 L 630 385 L 630 271 L 689 271" class="a-default" data-animate="edge" style="--step:5" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="state" data-edge-to="fulfillment" data-edge-label="ready orders" data-edge-key="6" data-composition-points="801,271;845,271;845,157;904,157" d="M 801 271 L 845 271 L 845 157 L 904 157" class="a-emphasis" data-animate="edge" style="--step:6" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
-        <path data-edge-from="state" data-edge-to="analytics" data-edge-label="order facts" data-edge-key="7" data-composition-points="801,271;845,271;845,385;904,385" d="M 801 271 L 845 271 L 845 385 L 904 385" class="a-default" data-animate="edge" style="--step:7" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="validate" data-edge-to="dlq" data-edge-label="invalid event" data-edge-key="8" data-composition-points="530,128;530,80;20,80;20,550;745,550;745,584" d="M 530 128 L 530 80 L 20 80 L 20 550 L 745 550 L 745 584" class="a-security" data-animate="edge" style="--step:8" stroke-width="1.4" marker-end="url(#arrowhead-security)"/>
-        <path data-edge-from="enrich" data-edge-to="dlq" data-edge-label="poison event" data-edge-key="9" data-composition-points="586,385;586,668;689,668;689,613" d="M 586 385 L 586 668 L 689 668 L 689 613" class="a-security" data-animate="edge" style="--step:9" stroke-width="1.4" marker-end="url(#arrowhead-security)"/>
-        <path data-edge-from="dlq" data-edge-to="ops" data-edge-label="failure sample" data-edge-key="10" data-composition-points="801,613;845,613;845,481;904,481" d="M 801 613 L 845 613 L 845 481 L 904 481" class="a-security" data-animate="edge" style="--step:10" stroke-width="1.4" marker-end="url(#arrowhead-security)"/>
-        <path data-edge-from="dlq" data-edge-to="replay" data-edge-label="approved replay" data-edge-key="11" data-composition-points="801,613;904,613" d="M 801 613 L 904 613" class="a-dashed" data-animate="edge" style="--step:11" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
+        <path data-edge-from="checkout" data-edge-to="orders" data-edge-label="OrderPlaced" data-edge-key="0" data-composition-points="156,385;259,385" d="M 156 385 L 259 385" class="a-emphasis" data-animate="edge" style="--step:0" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        <path data-edge-from="billing" data-edge-to="payments" data-edge-label="PaymentCaptured" data-edge-key="1" data-composition-points="156,157;259,157" d="M 156 157 L 259 157" class="a-emphasis" data-animate="edge" style="--step:1" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        <path data-edge-from="orders" data-edge-to="validate" data-edge-label="ordered orders" data-edge-key="2" data-composition-points="371,385;474,385" d="M 371 385 L 474 385" class="a-emphasis" data-animate="edge" style="--step:2" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        <path data-edge-from="payments" data-edge-to="enrich" data-edge-label="payment facts" data-edge-key="3" data-composition-points="371,157;474,157" d="M 371 157 L 474 157" class="a-emphasis" data-animate="edge" style="--step:3" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        <path data-edge-from="validate" data-edge-to="state" data-edge-label="valid order" data-edge-key="4" data-composition-points="586,385;630,385;630,271;689,271" d="M 586 385 L 630 385 L 630 271 L 689 271" class="a-emphasis" data-animate="edge" style="--step:4" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        <path data-edge-from="enrich" data-edge-to="state" data-edge-label="enriched payment" data-edge-key="5" data-composition-points="530,186;530,213;745,213;745,242" d="M 530 186 L 530 213 L 745 213 L 745 242" class="a-default" data-animate="edge" style="--step:5" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="state" data-edge-to="fulfillment" data-edge-label="ready orders" data-edge-key="6" data-composition-points="801,271;845,271;845,225;904,225" d="M 801 271 L 845 271 L 845 225 L 904 225" class="a-emphasis" data-animate="edge" style="--step:6" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        <path data-edge-from="state" data-edge-to="analytics" data-edge-label="order facts" data-edge-key="7" data-composition-points="745,300;745,385;904,385" d="M 745 300 L 745 385 L 904 385" class="a-default" data-animate="edge" style="--step:7" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="validate" data-edge-to="dlq" data-edge-label="invalid event" data-edge-key="8" data-composition-points="530,414;530,540;689,540" d="M 530 414 L 530 540 L 689 540" class="a-security" data-animate="edge" style="--step:8" stroke-width="1.4" marker-end="url(#arrowhead-security)"/>
+        <path data-edge-from="enrich" data-edge-to="dlq" data-edge-label="poison event" data-edge-key="9" data-composition-points="586,157;1032,157;1032,540;801,540" d="M 586 157 L 1032 157 L 1032 540 L 801 540" class="a-security" data-animate="edge" style="--step:9" stroke-width="1.4" marker-end="url(#arrowhead-security)"/>
+        <path data-edge-from="dlq" data-edge-to="ops" data-edge-label="failure sample" data-edge-key="10" data-composition-points="801,531;960,531;960,510" d="M 801 531 L 960 531 L 960 510" class="a-security" data-animate="edge" style="--step:10" stroke-width="1.4" marker-end="url(#arrowhead-security)"/>
+        <path data-edge-from="dlq" data-edge-to="replay" data-edge-label="approved replay" data-edge-key="11" data-composition-points="801,549;960,549;960,558" d="M 801 549 L 960 549 L 960 558" class="a-dashed" data-animate="edge" style="--step:11" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
 
         <!-- Nodes -->
         <g id="node-checkout" data-node-id="checkout" data-node-label="Checkout API" tabindex="0" role="button" aria-label="Focus Checkout API, order producer, 01 / Producers" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="order producer" data-node-tag="team commerce" data-node-context="01 / Producers">
           <title>Checkout API · order producer · 01 / Producers · team commerce</title>
-          <rect x="44" y="128" width="112" height="58" rx="6" class="c-mask"/>
-          <rect x="44" y="128" width="112" height="58" rx="6" class="c-frontend" data-animate="node" style="--step:0" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(50 134) scale(0.6875)">
+          <rect x="44" y="356" width="112" height="58" rx="6" class="c-mask"/>
+          <rect x="44" y="356" width="112" height="58" rx="6" class="c-frontend" data-animate="node" style="--step:0" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(50 362) scale(0.6875)">
             <rect x="2" y="3" width="12" height="10" rx="2"/>
             <path d="M2 6.5h12"/>
             <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
             <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="100" y="149" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">Checkout API</text>
-          <text data-detail="context" x="100" y="165" class="t-muted" font-size="7" text-anchor="middle">order producer</text>
-        <text data-detail="fine" x="100" y="175" class="t-frontend" font-size="7" text-anchor="middle">team commerce</text>
+          <text data-node-label="" data-detail-anchor="" x="100" y="377" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">Checkout API</text>
+          <text data-detail="context" x="100" y="393" class="t-muted" font-size="7" text-anchor="middle">order producer</text>
+        <text data-detail="fine" x="100" y="403" class="t-frontend" font-size="7" text-anchor="middle">team commerce</text>
         </g>
 
         <g id="node-billing" data-node-id="billing" data-node-label="Billing API" tabindex="0" role="button" aria-label="Focus Billing API, payment producer, 01 / Producers" aria-pressed="false" data-node-kind="backend" data-node-sublabel="payment producer" data-node-tag="team money" data-node-context="01 / Producers">
           <title>Billing API · payment producer · 01 / Producers · team money</title>
-          <rect x="44" y="356" width="112" height="58" rx="6" class="c-mask"/>
-          <rect x="44" y="356" width="112" height="58" rx="6" class="c-backend" data-animate="node" style="--step:1" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(50 362) scale(0.6875)">
+          <rect x="44" y="128" width="112" height="58" rx="6" class="c-mask"/>
+          <rect x="44" y="128" width="112" height="58" rx="6" class="c-backend" data-animate="node" style="--step:1" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(50 134) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="100" y="377" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">Billing API</text>
-          <text data-detail="context" x="100" y="393" class="t-muted" font-size="7" text-anchor="middle">payment producer</text>
-        <text data-detail="fine" x="100" y="403" class="t-backend" font-size="7" text-anchor="middle">team money</text>
+          <text data-node-label="" data-detail-anchor="" x="100" y="149" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">Billing API</text>
+          <text data-detail="context" x="100" y="165" class="t-muted" font-size="7" text-anchor="middle">payment producer</text>
+        <text data-detail="fine" x="100" y="175" class="t-backend" font-size="7" text-anchor="middle">team money</text>
         </g>
 
         <g id="node-orders" data-node-id="orders" data-node-label="orders.v1" tabindex="0" role="button" aria-label="Focus orders.v1, 12 partitions, 02 / Transit" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="12 partitions" data-node-tag="key: order_id" data-node-context="02 / Transit">
           <title>orders.v1 · 12 partitions · 02 / Transit · key: order_id</title>
-          <rect x="259" y="128" width="112" height="58" rx="6" class="c-mask"/>
-          <rect x="259" y="128" width="112" height="58" rx="6" class="c-messagebus" data-animate="node" style="--step:1" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(265 134) scale(0.6875)">
-            <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/>
-            <circle cx="5" cy="4.5" r="1" class="sigil-fill"/>
-            <circle cx="10.5" cy="8" r="1" class="sigil-fill"/>
-            <circle cx="7" cy="11.5" r="1" class="sigil-fill"/>
-          </g>
-          <text data-node-label="" data-detail-anchor="" x="315" y="149" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">orders.v1</text>
-          <text data-detail="context" x="315" y="165" class="t-muted" font-size="7" text-anchor="middle">12 partitions</text>
-        <text data-detail="fine" x="315" y="175" class="t-messagebus" font-size="7" text-anchor="middle">key: order_id</text>
-        </g>
-
-        <g id="node-payments" data-node-id="payments" data-node-label="payments.v2" tabindex="0" role="button" aria-label="Focus payments.v2, 8 partitions, 02 / Transit" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="8 partitions" data-node-tag="key: order_id" data-node-context="02 / Transit">
-          <title>payments.v2 · 8 partitions · 02 / Transit · key: order_id</title>
           <rect x="259" y="356" width="112" height="58" rx="6" class="c-mask"/>
-          <rect x="259" y="356" width="112" height="58" rx="6" class="c-messagebus" data-animate="node" style="--step:2" stroke-width="1.5"/>
+          <rect x="259" y="356" width="112" height="58" rx="6" class="c-messagebus" data-animate="node" style="--step:1" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(265 362) scale(0.6875)">
             <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/>
             <circle cx="5" cy="4.5" r="1" class="sigil-fill"/>
             <circle cx="10.5" cy="8" r="1" class="sigil-fill"/>
             <circle cx="7" cy="11.5" r="1" class="sigil-fill"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="315" y="377" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">payments.v2</text>
-          <text data-detail="context" x="315" y="393" class="t-muted" font-size="7" text-anchor="middle">8 partitions</text>
+          <text data-node-label="" data-detail-anchor="" x="315" y="377" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">orders.v1</text>
+          <text data-detail="context" x="315" y="393" class="t-muted" font-size="7" text-anchor="middle">12 partitions</text>
         <text data-detail="fine" x="315" y="403" class="t-messagebus" font-size="7" text-anchor="middle">key: order_id</text>
+        </g>
+
+        <g id="node-payments" data-node-id="payments" data-node-label="payments.v2" tabindex="0" role="button" aria-label="Focus payments.v2, 8 partitions, 02 / Transit" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="8 partitions" data-node-tag="key: order_id" data-node-context="02 / Transit">
+          <title>payments.v2 · 8 partitions · 02 / Transit · key: order_id</title>
+          <rect x="259" y="128" width="112" height="58" rx="6" class="c-mask"/>
+          <rect x="259" y="128" width="112" height="58" rx="6" class="c-messagebus" data-animate="node" style="--step:2" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(265 134) scale(0.6875)">
+            <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/>
+            <circle cx="5" cy="4.5" r="1" class="sigil-fill"/>
+            <circle cx="10.5" cy="8" r="1" class="sigil-fill"/>
+            <circle cx="7" cy="11.5" r="1" class="sigil-fill"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="315" y="149" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">payments.v2</text>
+          <text data-detail="context" x="315" y="165" class="t-muted" font-size="7" text-anchor="middle">8 partitions</text>
+        <text data-detail="fine" x="315" y="175" class="t-messagebus" font-size="7" text-anchor="middle">key: order_id</text>
         </g>
 
         <g id="node-validate" data-node-id="validate" data-node-label="Order Validate" tabindex="0" role="button" aria-label="Focus Order Validate, group fulfillment, 03 / Processors" aria-pressed="false" data-node-kind="backend" data-node-sublabel="group fulfillment" data-node-tag="ordered" data-node-context="03 / Processors">
           <title>Order Validate · group fulfillment · 03 / Processors · ordered</title>
-          <rect x="474" y="128" width="112" height="58" rx="6" class="c-mask"/>
-          <rect x="474" y="128" width="112" height="58" rx="6" class="c-backend" data-animate="node" style="--step:3" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(480 134) scale(0.6875)">
+          <rect x="474" y="356" width="112" height="58" rx="6" class="c-mask"/>
+          <rect x="474" y="356" width="112" height="58" rx="6" class="c-backend" data-animate="node" style="--step:3" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(480 362) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="535" y="149" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">Order Validate</text>
-          <text data-detail="context" x="530" y="165" class="t-muted" font-size="7" text-anchor="middle">group fulfillment</text>
-        <text data-detail="fine" x="530" y="175" class="t-backend" font-size="7" text-anchor="middle">ordered</text>
+          <text data-node-label="" data-detail-anchor="" x="535" y="377" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">Order Validate</text>
+          <text data-detail="context" x="530" y="393" class="t-muted" font-size="7" text-anchor="middle">group fulfillment</text>
+        <text data-detail="fine" x="530" y="403" class="t-backend" font-size="7" text-anchor="middle">ordered</text>
         </g>
 
         <g id="node-enrich" data-node-id="enrich" data-node-label="Payment Enrich" tabindex="0" role="button" aria-label="Focus Payment Enrich, group analytics, 03 / Processors" aria-pressed="false" data-node-kind="backend" data-node-sublabel="group analytics" data-node-tag="at-least-once" data-node-context="03 / Processors">
           <title>Payment Enrich · group analytics · 03 / Processors · at-least-once</title>
-          <rect x="474" y="356" width="112" height="58" rx="6" class="c-mask"/>
-          <rect x="474" y="356" width="112" height="58" rx="6" class="c-backend" data-animate="node" style="--step:4" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(480 362) scale(0.6875)">
+          <rect x="474" y="128" width="112" height="58" rx="6" class="c-mask"/>
+          <rect x="474" y="128" width="112" height="58" rx="6" class="c-backend" data-animate="node" style="--step:4" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(480 134) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="535" y="377" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">Payment Enrich</text>
-          <text data-detail="context" x="530" y="393" class="t-muted" font-size="7" text-anchor="middle">group analytics</text>
-        <text data-detail="fine" x="530" y="403" class="t-backend" font-size="7" text-anchor="middle">at-least-once</text>
+          <text data-node-label="" data-detail-anchor="" x="535" y="149" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">Payment Enrich</text>
+          <text data-detail="context" x="530" y="165" class="t-muted" font-size="7" text-anchor="middle">group analytics</text>
+        <text data-detail="fine" x="530" y="175" class="t-backend" font-size="7" text-anchor="middle">at-least-once</text>
         </g>
 
         <g id="node-state" data-node-id="state" data-node-label="Order State" tabindex="0" role="button" aria-label="Focus Order State, materialized view, 04 / State + recovery" aria-pressed="false" data-node-kind="database" data-node-sublabel="materialized view" data-node-tag="idempotent" data-node-context="04 / State + recovery">
@@ -6372,29 +6392,29 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
         <g id="node-dlq" data-node-id="dlq" data-node-label="events.dlq" tabindex="0" role="button" aria-label="Focus events.dlq, poison events, 04 / State + recovery" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="poison events" data-node-tag="7-day retention" data-node-context="04 / State + recovery">
           <title>events.dlq · poison events · 04 / State + recovery · 7-day retention</title>
-          <rect x="689" y="584" width="112" height="58" rx="6" class="c-mask"/>
-          <rect x="689" y="584" width="112" height="58" rx="6" class="c-messagebus" data-animate="node" style="--step:9" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(695 590) scale(0.6875)">
+          <rect x="689" y="511" width="112" height="58" rx="6" class="c-mask"/>
+          <rect x="689" y="511" width="112" height="58" rx="6" class="c-messagebus" data-animate="node" style="--step:9" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(695 517) scale(0.6875)">
             <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/>
             <circle cx="5" cy="4.5" r="1" class="sigil-fill"/>
             <circle cx="10.5" cy="8" r="1" class="sigil-fill"/>
             <circle cx="7" cy="11.5" r="1" class="sigil-fill"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="745" y="605" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">events.dlq</text>
-          <text data-detail="context" x="745" y="621" class="t-muted" font-size="7" text-anchor="middle">poison events</text>
-        <text data-detail="fine" x="745" y="631" class="t-messagebus" font-size="7" text-anchor="middle">7-day retention</text>
+          <text data-node-label="" data-detail-anchor="" x="745" y="532" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">events.dlq</text>
+          <text data-detail="context" x="745" y="548" class="t-muted" font-size="7" text-anchor="middle">poison events</text>
+        <text data-detail="fine" x="745" y="558" class="t-messagebus" font-size="7" text-anchor="middle">7-day retention</text>
         </g>
 
         <g id="node-fulfillment" data-node-id="fulfillment" data-node-label="Fulfillment" tabindex="0" role="button" aria-label="Focus Fulfillment, shipping workflow, 05 / Consumers" aria-pressed="false" data-node-kind="backend" data-node-sublabel="shipping workflow" data-node-tag="consumer" data-node-context="05 / Consumers">
           <title>Fulfillment · shipping workflow · 05 / Consumers · consumer</title>
-          <rect x="904" y="128" width="112" height="58" rx="6" class="c-mask"/>
-          <rect x="904" y="128" width="112" height="58" rx="6" class="c-backend" data-animate="node" style="--step:7" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(910 134) scale(0.6875)">
+          <rect x="904" y="196" width="112" height="58" rx="6" class="c-mask"/>
+          <rect x="904" y="196" width="112" height="58" rx="6" class="c-backend" data-animate="node" style="--step:7" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(910 202) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="960" y="149" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">Fulfillment</text>
-          <text data-detail="context" x="960" y="165" class="t-muted" font-size="7" text-anchor="middle">shipping workflow</text>
-        <text data-detail="fine" x="960" y="175" class="t-backend" font-size="7" text-anchor="middle">consumer</text>
+          <text data-node-label="" data-detail-anchor="" x="960" y="217" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">Fulfillment</text>
+          <text data-detail="context" x="960" y="233" class="t-muted" font-size="7" text-anchor="middle">shipping workflow</text>
+        <text data-detail="fine" x="960" y="243" class="t-backend" font-size="7" text-anchor="middle">consumer</text>
         </g>
 
         <g id="node-analytics" data-node-id="analytics" data-node-label="Analytics" tabindex="0" role="button" aria-label="Focus Analytics, streaming facts, 05 / Consumers" aria-pressed="false" data-node-kind="database" data-node-sublabel="streaming facts" data-node-tag="consumer" data-node-context="05 / Consumers">
@@ -6412,15 +6432,15 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
         <g id="node-replay" data-node-id="replay" data-node-label="Replay Tool" tabindex="0" role="button" aria-label="Focus Replay Tool, approved batch, 05 / Consumers" aria-pressed="false" data-node-kind="security" data-node-sublabel="approved batch" data-node-tag="operator gate" data-node-context="05 / Consumers">
           <title>Replay Tool · approved batch · 05 / Consumers · operator gate</title>
-          <rect x="904" y="584" width="112" height="58" rx="6" class="c-mask"/>
-          <rect x="904" y="584" width="112" height="58" rx="6" class="c-security" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(910 590) scale(0.6875)">
+          <rect x="904" y="558" width="112" height="58" rx="6" class="c-mask"/>
+          <rect x="904" y="558" width="112" height="58" rx="6" class="c-security" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(910 564) scale(0.6875)">
             <path d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/>
             <path d="m5.8 8 1.5 1.5 3-3"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="960" y="605" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">Replay Tool</text>
-          <text data-detail="context" x="960" y="621" class="t-muted" font-size="7" text-anchor="middle">approved batch</text>
-        <text data-detail="fine" x="960" y="631" class="t-security" font-size="7" text-anchor="middle">operator gate</text>
+          <text data-node-label="" data-detail-anchor="" x="960" y="579" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">Replay Tool</text>
+          <text data-detail="context" x="960" y="595" class="t-muted" font-size="7" text-anchor="middle">approved batch</text>
+        <text data-detail="fine" x="960" y="605" class="t-security" font-size="7" text-anchor="middle">operator gate</text>
         </g>
 
         <g id="node-ops" data-node-id="ops" data-node-label="On-call" tabindex="0" role="button" aria-label="Focus On-call, DLQ owner, 05 / Consumers" aria-pressed="false" data-node-kind="external" data-node-sublabel="DLQ owner" data-node-tag="SRE" data-node-context="05 / Consumers">
@@ -6438,88 +6458,88 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
         <!-- Flow labels -->
         <g data-detail="context" data-edge-from="checkout" data-edge-to="orders" data-edge-label="OrderPlaced" data-edge-key="0">
-          <rect x="174.55" y="125" width="65.9" height="27" rx="4" class="c-mask"/>
-          <text x="207.5" y="136" class="t-edge-emphasis" font-size="8" text-anchor="middle">OrderPlaced</text>
-        <text data-detail="fine" x="207.5" y="147" class="t-dim" font-size="7" text-anchor="middle">schema v1</text>
+          <rect x="174.55" y="353" width="65.9" height="27" rx="4" class="c-mask"/>
+          <text x="207.5" y="364" class="t-edge-emphasis" font-size="8" text-anchor="middle">OrderPlaced</text>
+        <text data-detail="fine" x="207.5" y="375" class="t-dim" font-size="7" text-anchor="middle">schema v1</text>
         </g>
         <g data-detail="context" data-edge-from="billing" data-edge-to="payments" data-edge-label="PaymentCaptured" data-edge-key="1">
-          <rect x="164.75" y="353" width="85.5" height="27" rx="4" class="c-mask"/>
-          <text x="207.5" y="364" class="t-edge-emphasis" font-size="8" text-anchor="middle">PaymentCaptured</text>
-        <text data-detail="fine" x="207.5" y="375" class="t-dim" font-size="7" text-anchor="middle">schema v2</text>
+          <rect x="164.75" y="125" width="85.5" height="27" rx="4" class="c-mask"/>
+          <text x="207.5" y="136" class="t-edge-emphasis" font-size="8" text-anchor="middle">PaymentCaptured</text>
+        <text data-detail="fine" x="207.5" y="147" class="t-dim" font-size="7" text-anchor="middle">schema v2</text>
         </g>
         <g data-detail="context" data-edge-from="orders" data-edge-to="validate" data-edge-label="ordered orders" data-edge-key="2">
-          <rect x="382.2" y="125" width="80.6" height="27" rx="4" class="c-mask"/>
-          <text x="422.5" y="136" class="t-edge-emphasis" font-size="8" text-anchor="middle">ordered orders</text>
-        <text data-detail="fine" x="422.5" y="147" class="t-dim" font-size="7" text-anchor="middle">consumer group</text>
+          <rect x="382.2" y="353" width="80.6" height="27" rx="4" class="c-mask"/>
+          <text x="422.5" y="364" class="t-edge-emphasis" font-size="8" text-anchor="middle">ordered orders</text>
+        <text data-detail="fine" x="422.5" y="375" class="t-dim" font-size="7" text-anchor="middle">consumer group</text>
         </g>
         <g data-detail="context" data-edge-from="payments" data-edge-to="enrich" data-edge-label="payment facts" data-edge-key="3">
-          <rect x="384.65" y="353" width="75.7" height="27" rx="4" class="c-mask"/>
-          <text x="422.5" y="364" class="t-edge-emphasis" font-size="8" text-anchor="middle">payment facts</text>
-        <text data-detail="fine" x="422.5" y="375" class="t-dim" font-size="7" text-anchor="middle">at-least-once</text>
+          <rect x="384.65" y="125" width="75.7" height="27" rx="4" class="c-mask"/>
+          <text x="422.5" y="136" class="t-edge-emphasis" font-size="8" text-anchor="middle">payment facts</text>
+        <text data-detail="fine" x="422.5" y="147" class="t-dim" font-size="7" text-anchor="middle">at-least-once</text>
         </g>
         <g data-detail="context" data-edge-from="validate" data-edge-to="state" data-edge-label="valid order" data-edge-key="4">
-          <rect x="597.05" y="193" width="65.9" height="27" rx="4" class="c-mask"/>
-          <text x="630" y="204" class="t-edge-emphasis" font-size="8" text-anchor="middle">valid order</text>
-        <text data-detail="fine" x="630" y="215" class="t-dim" font-size="7" text-anchor="middle">idempotent</text>
-        </g>
-        <g data-detail="context" data-edge-from="enrich" data-edge-to="state" data-edge-label="enriched payment" data-edge-key="5">
-          <rect x="584.8" y="307" width="90.4" height="27" rx="4" class="c-mask"/>
-          <text x="630" y="318" class="t-edge-default" font-size="8" text-anchor="middle">enriched payment</text>
+          <rect x="597.05" y="307" width="65.9" height="27" rx="4" class="c-mask"/>
+          <text x="630" y="318" class="t-edge-emphasis" font-size="8" text-anchor="middle">valid order</text>
         <text data-detail="fine" x="630" y="329" class="t-dim" font-size="7" text-anchor="middle">idempotent</text>
         </g>
+        <g data-detail="context" data-edge-from="enrich" data-edge-to="state" data-edge-label="enriched payment" data-edge-key="5">
+          <rect x="590.8" y="176" width="90.4" height="27" rx="4" class="c-mask"/>
+          <text x="636" y="187" class="t-edge-default" font-size="8" text-anchor="middle">enriched payment</text>
+        <text data-detail="fine" x="636" y="198" class="t-dim" font-size="7" text-anchor="middle">idempotent</text>
+        </g>
         <g data-detail="context" data-edge-from="state" data-edge-to="fulfillment" data-edge-label="ready orders" data-edge-key="6">
-          <rect x="809.6" y="193" width="70.8" height="27" rx="4" class="c-mask"/>
-          <text x="845" y="204" class="t-edge-emphasis" font-size="8" text-anchor="middle">ready orders</text>
-        <text data-detail="fine" x="845" y="215" class="t-dim" font-size="7" text-anchor="middle">read model</text>
+          <rect x="809.6" y="227" width="70.8" height="27" rx="4" class="c-mask"/>
+          <text x="845" y="238" class="t-edge-emphasis" font-size="8" text-anchor="middle">ready orders</text>
+        <text data-detail="fine" x="845" y="249" class="t-dim" font-size="7" text-anchor="middle">read model</text>
         </g>
         <g data-detail="context" data-edge-from="state" data-edge-to="analytics" data-edge-label="order facts" data-edge-key="7">
-          <rect x="812.05" y="307" width="65.9" height="27" rx="4" class="c-mask"/>
-          <text x="845" y="318" class="t-edge-default" font-size="8" text-anchor="middle">order facts</text>
-        <text data-detail="fine" x="845" y="329" class="t-dim" font-size="7" text-anchor="middle">non-PII</text>
+          <rect x="791.55" y="353" width="65.9" height="27" rx="4" class="c-mask"/>
+          <text x="824.5" y="364" class="t-edge-default" font-size="8" text-anchor="middle">order facts</text>
+        <text data-detail="fine" x="824.5" y="375" class="t-dim" font-size="7" text-anchor="middle">non-PII</text>
         </g>
         <g data-detail="context" data-edge-from="validate" data-edge-to="dlq" data-edge-label="invalid event" data-edge-key="8">
-          <rect x="262.15" y="539" width="75.7" height="27" rx="4" class="c-mask"/>
-          <text x="300" y="550" class="t-edge-security" font-size="8" text-anchor="middle">invalid event</text>
-        <text data-detail="fine" x="300" y="561" class="t-dim" font-size="7" text-anchor="middle">dead letter</text>
+          <rect x="571.65" y="508" width="75.7" height="27" rx="4" class="c-mask"/>
+          <text x="609.5" y="519" class="t-edge-security" font-size="8" text-anchor="middle">invalid event</text>
+        <text data-detail="fine" x="609.5" y="530" class="t-dim" font-size="7" text-anchor="middle">dead letter</text>
         </g>
         <g data-detail="context" data-edge-from="enrich" data-edge-to="dlq" data-edge-label="poison event" data-edge-key="9">
-          <rect x="602.1" y="677" width="70.8" height="27" rx="4" class="c-mask"/>
-          <text x="637.5" y="688" class="t-edge-security" font-size="8" text-anchor="middle">poison event</text>
-        <text data-detail="fine" x="637.5" y="699" class="t-dim" font-size="7" text-anchor="middle">dead letter</text>
+          <rect x="824.6" y="123" width="70.8" height="27" rx="4" class="c-mask"/>
+          <text x="860" y="134" class="t-edge-security" font-size="8" text-anchor="middle">poison event</text>
+        <text data-detail="fine" x="860" y="145" class="t-dim" font-size="7" text-anchor="middle">dead letter</text>
         </g>
         <g data-detail="context" data-edge-from="dlq" data-edge-to="ops" data-edge-label="failure sample" data-edge-key="10">
-          <rect x="804.7" y="526" width="80.6" height="27" rx="4" class="c-mask"/>
-          <text x="845" y="537" class="t-edge-security" font-size="8" text-anchor="middle">failure sample</text>
-        <text data-detail="fine" x="845" y="548" class="t-dim" font-size="7" text-anchor="middle">restricted</text>
+          <rect x="811.7" y="499.5" width="80.6" height="27" rx="4" class="c-mask"/>
+          <text x="852" y="510.5" class="t-edge-security" font-size="8" text-anchor="middle">failure sample</text>
+        <text data-detail="fine" x="852" y="521.5" class="t-dim" font-size="7" text-anchor="middle">restricted</text>
         </g>
         <g data-detail="context" data-edge-from="dlq" data-edge-to="replay" data-edge-label="approved replay" data-edge-key="11">
-          <rect x="809.75" y="622" width="85.5" height="27" rx="4" class="c-mask"/>
-          <text x="852.5" y="633" class="t-edge-dashed" font-size="8" text-anchor="middle">approved replay</text>
-        <text data-detail="fine" x="852.5" y="644" class="t-dim" font-size="7" text-anchor="middle">audited batch</text>
+          <rect x="816.5" y="559" width="85.5" height="27" rx="4" class="c-mask"/>
+          <text x="859.25" y="570" class="t-edge-dashed" font-size="8" text-anchor="middle">approved replay</text>
+        <text data-detail="fine" x="859.25" y="581" class="t-dim" font-size="7" text-anchor="middle">audited batch</text>
         </g>
 
         <!-- Legend -->
         <g data-legend="" data-legend-bridge="">
-          <text x="40" y="724" class="t-primary" font-size="12" font-weight="650">Legend</text>
-          <g data-legend-semantic-kind="emphasis" data-legend-x="40" data-legend-baseline="744" data-legend-width="118">
-            <path d="M 40 741 L 74 741" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
-            <text x="83" y="744" class="t-muted" font-size="10" font-weight="500">primary data</text>
+          <text x="40" y="640" class="t-primary" font-size="12" font-weight="650">Legend</text>
+          <g data-legend-semantic-kind="emphasis" data-legend-x="40" data-legend-baseline="660" data-legend-width="118">
+            <path d="M 40 657 L 74 657" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+            <text x="83" y="660" class="t-muted" font-size="10" font-weight="500">primary data</text>
           </g>
-          <g data-legend-semantic-kind="security" data-legend-x="180" data-legend-baseline="744" data-legend-width="118">
-            <path d="M 180 741 L 214 741" class="a-security" stroke-width="1.4" marker-end="url(#arrowhead-security)"/>
-            <text x="223" y="744" class="t-muted" font-size="10" font-weight="500">policy / PII</text>
+          <g data-legend-semantic-kind="security" data-legend-x="180" data-legend-baseline="660" data-legend-width="118">
+            <path d="M 180 657 L 214 657" class="a-security" stroke-width="1.4" marker-end="url(#arrowhead-security)"/>
+            <text x="223" y="660" class="t-muted" font-size="10" font-weight="500">policy / PII</text>
           </g>
-          <g data-legend-semantic-kind="dashed" data-legend-x="320" data-legend-baseline="744" data-legend-width="112">
-            <path d="M 320 741 L 354 741" class="a-dashed" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
-            <text x="363" y="744" class="t-muted" font-size="10" font-weight="500">async batch</text>
+          <g data-legend-semantic-kind="dashed" data-legend-x="320" data-legend-baseline="660" data-legend-width="112">
+            <path d="M 320 657 L 354 657" class="a-dashed" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
+            <text x="363" y="660" class="t-muted" font-size="10" font-weight="500">async batch</text>
           </g>
-          <g data-legend-semantic-kind="database" data-legend-kind="database" data-legend-label="data store" data-legend-x="454" data-legend-baseline="744" data-legend-width="105">
-            <rect x="454" y="736" width="14" height="9" rx="2" class="c-database" stroke-width="1"/>
-            <text x="476" y="744" class="t-muted" font-size="10" font-weight="500">data store</text>
+          <g data-legend-semantic-kind="database" data-legend-kind="database" data-legend-label="data store" data-legend-x="454" data-legend-baseline="660" data-legend-width="105">
+            <rect x="454" y="652" width="14" height="9" rx="2" class="c-database" stroke-width="1"/>
+            <text x="476" y="660" class="t-muted" font-size="10" font-weight="500">data store</text>
           </g>
-          <g data-legend-semantic-kind="default" data-legend-x="581" data-legend-baseline="744" data-legend-width="99">
-            <path d="M 581 741 L 615 741" class="a-default" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-            <text x="624" y="744" class="t-muted" font-size="10" font-weight="500">data flow</text>
+          <g data-legend-semantic-kind="default" data-legend-x="581" data-legend-baseline="660" data-legend-width="99">
+            <path d="M 581 657 L 615 657" class="a-default" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+            <text x="624" y="660" class="t-muted" font-size="10" font-weight="500">data flow</text>
           </g>
         </g>
       </svg>
@@ -6926,6 +6946,26 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     })();
 
     (function () {
+      var trigger = document.getElementById('btn-return');
+      if (!trigger) return;
+      // In a frame, such as a comparison snapshot or a hosted reader, closing
+      // could only navigate that frame, so the control stays hidden.
+      if (window.self !== window.top) {
+        trigger.hidden = true;
+        return;
+      }
+      // A reader who came from the target's site goes back, which keeps that
+      // page's scroll position; a direct visit or another referrer navigates.
+      trigger.addEventListener('click', function () {
+        var target = new URL(trigger.getAttribute('data-return-href'), location.href);
+        var cameFromTarget = false;
+        try { cameFromTarget = new URL(document.referrer).origin === target.origin; } catch (_) {}
+        if (cameFromTarget && history.length > 1) history.back();
+        else location.assign(target.href);
+      });
+    })();
+
+    (function () {
       var menu = document.getElementById('page-feedback-menu');
       if (!menu) return;
       var summary = menu.querySelector('summary');
@@ -7004,7 +7044,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
       attachToolbarNavigation(
         document.querySelector('.toolbar'),
-        ':scope > .toolbar-group > button, :scope > .toolbar-group > .preset-wrap > #btn-preset, :scope > .analysis-entry, :scope > .export-wrap > #btn-export'
+        ':scope > .toolbar-group > button, :scope > .toolbar-group > .preset-wrap > #btn-preset, :scope > .analysis-entry, :scope > .export-wrap > #btn-export, :scope > #btn-return'
       );
       attachToolbarNavigation(document.querySelector('.diagram-nav'), ':scope > button');
       attachToolbarNavigation(document.querySelector('.rail-controls'), ':scope > button');

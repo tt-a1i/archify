@@ -12,6 +12,7 @@ export function semanticErrors(name, data) {
   if (name === 'baseline') report.unique(data.accepted, 'id', '/accepted');
   if (name === 'raw-facts') rawFactsErrors(data, report);
   if (name === 'module-graph') moduleGraphErrors(data, report);
+  if (name === 'findings') report.unique(data.diagnostics, 'id', '/diagnostics');
   return report.errors;
 }
 
@@ -42,6 +43,7 @@ const isPoint = (point) => Number.isInteger(point.line) && point.line >= 1 && Nu
 const CALL_MODELS = {
   py: { prefix: 'python-lexical', latest: 2 },
   java: { prefix: 'java-static-lexical', latest: 6 },
+  kotlin: { prefix: 'kotlin-static-lexical', latest: 1 },
   go: { prefix: 'go-source-direct', latest: 4 },
   rust: { prefix: 'rust-source-direct', latest: 15 },
   c: { prefix: 'cpp-source-direct', latest: 1 },
@@ -49,7 +51,7 @@ const CALL_MODELS = {
 };
 
 function callModelVersions(data) {
-  const versions = { py: 0, java: 0, go: 0, rust: 0, c: 0, cpp: 0 };
+  const versions = { py: 0, java: 0, kotlin: 0, go: 0, rust: 0, c: 0, cpp: 0 };
   const language = data.repository.language;
   if (!Object.hasOwn(CALL_MODELS, language)) return versions;
   const { prefix, latest } = CALL_MODELS[language];
@@ -67,6 +69,7 @@ const RESOLUTION_MODELS = new Map([
   ['python-source-declaration', ['py', 3, 'requires the Python source declaration model']],
   ['java-qualified-static-method', ['java', 2, 'requires the Java v2 source model']],
   ['java-compiler-source-method', ['java', 6, 'requires the Java v6 compiler binding model']],
+  ['kotlin-scope-function', ['kotlin', 1, 'requires the Kotlin static lexical model']],
   ['rust-inherent-source-candidate', ['rust', 2, 'requires the Rust v2 inherent source-candidate model']],
   ['rust-specialized-inherent-source-candidate', ['rust', 3, 'requires the Rust v3 concrete-specialization source-candidate model']],
   ['rust-lifetime-inherent-source-candidate', ['rust', 4, 'requires the Rust v4 lifetime-only inherent source-candidate model']],
@@ -216,11 +219,11 @@ function javaProjectMetadata(data, files, model, { add, unique }) {
   return metadata;
 }
 
-const DEFINITION_LANGUAGE = { FunctionDef: 'py', AsyncFunctionDef: 'py', FuncDecl: 'go', InterfaceMethod: 'go', RustItemFn: 'rust' };
+const DEFINITION_LANGUAGE = { FunctionDef: 'py', AsyncFunctionDef: 'py', FuncDecl: 'go', InterfaceMethod: 'go', RustItemFn: 'rust', KtNamedFunction: 'kotlin', KtSecondaryConstructor: 'kotlin', KtClassInitializer: 'kotlin', KtProperty: 'kotlin' };
 
 function functionRangeErrors(data, sourceTexts, model, add) {
   const language = data.repository.language;
-  const exactRanges = model.py || model.java || model.go || model.rust || model.c || model.cpp
+  const exactRanges = model.py || model.java || model.kotlin || model.go || model.rust || model.c || model.cpp
     || (language === 'ts' && data.repository.adapterRevision >= 23);
   data.functions?.forEach((fn, i) => {
     if ((exactRanges || fn.sourceRange) && !validSourceRange(sourceTexts.get(fn.file), fn, language)) add(`/functions/${i}/sourceRange`, 'must match exact captured definition range and digest');
@@ -447,12 +450,19 @@ function followsForwardingPath(call, targetFile, { staticImports, capturedPoint,
 function moduleGraphErrors(data, { add, unique }) {
   const ids = unique(data.modules, 'id', '/modules');
   const pairs = new Set();
+  const fanIn = new Map(), fanOut = new Map();
   data.edges.forEach((edge, i) => {
     for (const key of ['from', 'to']) if (!ids.has(edge[key])) add(`/edges/${i}/${key}`, 'must reference an existing module');
     if (edge.from === edge.to) add(`/edges/${i}`, 'must connect two distinct modules');
     const pair = JSON.stringify([edge.from, edge.to]);
     if (pairs.has(pair)) add(`/edges/${i}`, 'must be aggregated into one edge per module pair');
     pairs.add(pair);
+    fanIn.set(edge.to, (fanIn.get(edge.to) || 0) + 1);
+    fanOut.set(edge.from, (fanOut.get(edge.from) || 0) + 1);
+  });
+  data.modules.forEach((module, i) => {
+    if (module.fanIn !== (fanIn.get(module.id) || 0)) add(`/modules/${i}/fanIn`, 'must match graph edge counts');
+    if (module.fanOut !== (fanOut.get(module.id) || 0)) add(`/modules/${i}/fanOut`, 'must match graph edge counts');
   });
   if (!data.fileModules) return;
   const counts = new Map();

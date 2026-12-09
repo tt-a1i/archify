@@ -1,4 +1,7 @@
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createOwnedTempDirectory } from '../renderers/shared/owned-temp-directory.mjs';
 import { PrPackError, packDiagnostic } from './manifest.mjs';
 import { PR_URL_PLACEHOLDER, fillAssets } from './markdown.mjs';
 import { readPackMetadata, setPackMetadata } from './metadata.mjs';
@@ -15,6 +18,50 @@ export function createExecutor({ binary, cwd }) {
     if (result.error) return { status: null, stdout: '', stderr: result.error.message };
     return { status: result.status, stdout: result.stdout || '', stderr: result.stderr || '' };
   };
+}
+
+export async function withStagedAttachments(assets, upload) {
+  if (!assets.length) return upload([]);
+  let temporary, failure;
+  try {
+    let staged;
+    try {
+      temporary = createOwnedTempDirectory('archify-pr-upload-');
+      // The forge opens paths itself. Give it the verified bytes even when a
+      // rebuild has since changed the original files.
+      staged = assets.map((asset, index) => {
+        const parent = path.join(temporary.path, String(index));
+        fs.mkdirSync(parent, { mode: 0o700 });
+        const uploadPath = path.join(parent, path.basename(asset.path));
+        fs.writeFileSync(uploadPath, asset.content, { flag: 'wx', mode: 0o600 });
+        return { ...asset, path: uploadPath };
+      });
+    } catch (error) {
+      fail('pr-attach/staging-failed', 'upload', `Could not stage the verified attachments: ${error.message}`, {
+        supportedFixes: ['verify the temporary directory is writable and retry'],
+      });
+    }
+    return await upload(staged);
+  } catch (error) {
+    failure = error;
+    throw error;
+  } finally {
+    if (temporary) {
+      try { await temporary.cleanup(); }
+      catch (error) {
+        const evidence = { retainedStagingDirectory: error.directory ?? temporary.path };
+        if (!failure) fail('pr-attach/staging-cleanup-failed', 'cleanup', error.message, {
+          evidence, supportedFixes: ['inspect the retained temporary directory before retrying'],
+        });
+        evidence.stagingCleanupError = error.message;
+        if (failure instanceof PrPackError) {
+          for (const diagnostic of failure.diagnostics) Object.assign(diagnostic.evidence, evidence);
+        } else if (failure instanceof Error) {
+          failure.evidence = { ...failure.evidence, ...evidence };
+        }
+      }
+    }
+  }
 }
 
 export function preparePublication({ body, attachments, markdown, receipt, url, acceptUrl }) {

@@ -316,7 +316,9 @@ pass-through containers. Text width is estimated CJK-aware: fullwidth glyphs
 count as two units.
 
 Diagnostics are causal: a rank-capacity failure suppresses derivative short
-edge, endpoint-direction, and label-overlap findings. `supportedFixes[]` can
+edge, endpoint-direction, and label-overlap findings. The
+`workflow/node-{label,sublabel,tag}-overflow` codes identify intrinsic node-text
+capacity failures. `supportedFixes[]` can
 contain concrete edits checked by the compiler's fix search or general repair
 guidance from shared composition checks. General guidance is not a verified
 edit. After any edit, rerun the complete `finalize` command. A diagnostic never

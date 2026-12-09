@@ -6,6 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { changeReviewFor, changeLegendEntries, changeMarkerDefinitions, changeMarkerFor, frameChangeBadgePos, nodeChangeBadgePos, reviewLegendEntries, CHANGE_STATES } from '../archify/renderers/shared/change-marks.mjs';
+import { layoutReportFromSvg } from '../archify/renderers/shared/layout-report.mjs';
 import { createScratchDirectory } from './helpers/scratch-directory.mjs';
 import { extractSvgs, parseXml } from './helpers/xml.mjs';
 
@@ -255,9 +256,10 @@ for (const type of ['sequence', 'dataflow']) {
     delete edges[0].id;
     const input = path.join(scratch, `${type}-payload-noid.json`);
     fs.writeFileSync(input, JSON.stringify(document));
-    const rejected = spawnSync(process.execPath, [cli, 'render', type, input, path.join(scratch, `${type}-payload-noid.html`)], { cwd: scratch, encoding: 'utf8' });
-    assert.notEqual(rejected.status, 0);
-    assert.match(rejected.stdout + rejected.stderr, /payload\/missing-id/);
+    const rejected = spawnSync(process.execPath, [cli, 'validate', type, input, '--json'], { cwd: scratch, encoding: 'utf8' });
+    assert.equal(rejected.status, 1, rejected.stdout + rejected.stderr);
+    const diagnostic = JSON.parse(rejected.stdout).diagnostics.find(({ code }) => code === 'payload/missing-id');
+    assert.equal(diagnostic?.subject.path, `/${edgeCollection[type]}/0/payload`);
   });
 }
 
@@ -276,6 +278,45 @@ for (const type of ['sequence', 'dataflow', 'lifecycle']) {
     assert.equal(run().stdout, first.stdout, 'layout evidence is deterministic');
   });
 }
+
+test('sequence layout reports each anonymous parallel message and preserves authored ids', () => {
+  const messages = [
+    { from: 'a', to: 'b', y: 183, label: 'Submit', change: 'added' },
+    { from: 'b', to: 'a', y: 220, label: 'Queued & ready' },
+    { from: 'a', to: 'b', y: 260, label: 'Poll' },
+    { id: 'poll-result', from: 'b', to: 'a', y: 300, label: 'Result' },
+  ];
+  const input = path.join(scratch, 'parallel-messages.json');
+  fs.writeFileSync(input, JSON.stringify({
+    schema_version: 1, diagram_type: 'sequence', meta: { title: 'Parallel messages', output: 'parallel-messages.html' },
+    participants: [{ id: 'a', type: 'frontend', label: 'Client' }, { id: 'b', type: 'backend', label: 'Server' }],
+    messages,
+  }));
+  const result = spawnSync(process.execPath, [cli, 'validate', 'sequence', input, '--layout-json'], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const { edges } = JSON.parse(result.stdout);
+  assert.equal(new Set(edges.map(({ id }) => id)).size, messages.length);
+  assert.deepEqual(edges.map(({ from, to, label, points }) => ({ from, to, label, rows: points.map(([, y]) => y) })),
+    messages.map(({ from, to, label, y }) => ({ from, to, label, rows: [y, y] })));
+  assert.equal(edges[3].id, 'poll-result');
+});
+
+test('layout reporting joins routed paths to the matching enclosing group only', () => {
+  const { edges } = layoutReportFromSvg(`<svg>
+    <g data-edge-key="0" data-edge-from="a" data-edge-to="b" data-edge-label="Submit">
+      <g><path data-edge-key="0" d="M 0 0"/></g>
+      <g data-edge-key="8" data-edge-from="a" data-edge-to="b"/>
+      <g data-edge-key="9" data-edge-from="b" data-edge-to="a">
+        <path data-composition-edge-from="a" data-composition-edge-to="b" data-composition-points="1,2;3,2"/>
+      </g>
+    </g>
+    <path data-composition-edge-from="a" data-composition-edge-to="b" data-composition-points="1,3;3,3"/>
+  </svg>`, 'sequence');
+  assert.deepEqual(edges, [
+    { id: '0', from: 'a', to: 'b', label: 'Submit', points: [[1, 2], [3, 2]] },
+    { id: 'a~b', from: 'a', to: 'b', points: [[1, 3], [3, 3]] },
+  ]);
+});
 
 test('change and emphasis arrowheads keep a fixed size while CSS widens their strokes', () => {
   const review = changeReviewFor({ nodes: [{ id: 'a' }, { id: 'b' }], edges: [{ from: 'a', to: 'b', change: 'added' }, { from: 'b', to: 'a', emphasis: true }] });

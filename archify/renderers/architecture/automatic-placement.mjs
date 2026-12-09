@@ -10,6 +10,8 @@ const horizontalGap = 92;
 const verticalGap = 96;
 const islandGap = 72;
 const comfortableWidth = 1040;
+const maximumRowWidth = 1000;
+const defaultComponentWidth = 120;
 const emphasisPriority = 2;
 
 export function boundaryInsets(pad = 30, composedTitle = false) {
@@ -36,6 +38,41 @@ function membersOf(items, neighbors) {
       }
     }
     groups.push(group);
+  }
+  return groups;
+}
+
+// A weak component whose original edges all run between disjoint columns
+// has a left-to-right topological order. Record it before local repairs.
+export function directedColumns(boxes, connections) {
+  const neighbors = new Map([...boxes.keys()].map(id => [id, new Set()]));
+  const incoming = new Map([...boxes.keys()].map(id => [id, []]));
+  for (const edge of connections) {
+    if (!boxes.has(edge.from) || !boxes.has(edge.to)) continue;
+    neighbors.get(edge.from).add(edge.to);
+    neighbors.get(edge.to).add(edge.from);
+    incoming.get(edge.to).push(edge);
+  }
+  const groups = [];
+  for (const ids of membersOf(boxes.keys(), neighbors)) {
+    if (ids.length < 5) continue;
+    const links = ids.flatMap(id => incoming.get(id));
+    if (links.some(({ from, to }) => boxes.get(from).x + boxes.get(from).width > boxes.get(to).x)) continue;
+    const rank = new Map();
+    const columns = [];
+    for (const id of ids.sort((a, b) => boxes.get(a).x - boxes.get(b).x)) {
+      const level = Math.max(0, ...incoming.get(id).map(({ from }) => rank.get(from) + 1));
+      rank.set(id, level);
+      (columns[level] ??= []).push(id);
+    }
+    if (columns.length < 4) continue;
+    const sources = new Set(links.map(({ from }) => from));
+    const sharedSinks = ids.flatMap(id => {
+      if (sources.has(id)) return [];
+      const parents = new Set(incoming.get(id).map(({ from }) => from));
+      return parents.size > 1 ? [{ id, parents }] : [];
+    });
+    if (sharedSinks.length) groups.push({ columns, links, sharedSinks });
   }
   return groups;
 }
@@ -130,7 +167,7 @@ function fitBalancedColumn(column, preferred, crossGap) {
   return true;
 }
 
-function layOutIsland(items, edges, incoming, outgoing, vertical, { alternateTies = false, centerDependency = false, alignExternalSource = false, balanceFanOut = false } = {}) {
+function layOutIsland(items, edges, incoming, outgoing, vertical, { alternateTies = false, centerDependency = false, alignExternalSource = false, balanceFanOut = false, orderTerminalSources = false } = {}) {
   const { order, backward } = forwardOrder(items, incoming, outgoing);
   const parents = new Map();
   const rank = new Map();
@@ -163,6 +200,16 @@ function layOutIsland(items, edges, incoming, outgoing, vertical, { alternateTie
 
   const spine = new Set();
   for (let item = last; item; item = predecessor.get(item)) spine.add(item);
+  const roots = columns[0];
+  const terminalTargets = orderTerminalSources && roots.length >= 6
+    && roots.every(item => !incoming.get(item).length && outgoing.get(item).length === 1
+      && spine.has(outgoing.get(item)[0].to))
+    ? new Map(roots.map(item => [item, rank.get(outgoing.get(item)[0].to)])) : null;
+  // Keep sources that join the same point on the main path together when
+  // their document order would otherwise take a later branch first.
+  const orderSources = terminalTargets && new Set(terminalTargets.values()).size >= 3
+    && [...roots].sort((a, b) => a.index - b.index).some((item, index, documentOrder) =>
+      index > 0 && terminalTargets.get(item) < terminalTargets.get(documentOrder[index - 1]));
   const gaps = Array(columns.length).fill(vertical ? 68 : horizontalGap);
   for (const edge of vertical ? [] : edges) {
     if (!edge.label) continue;
@@ -189,7 +236,8 @@ function layOutIsland(items, edges, incoming, outgoing, vertical, { alternateTie
     // normal order stays authoritative unless it needlessly blocks routes.
     const anchorOrder = column.find((item) => spine.has(item))?.index ?? 0;
     const side = (item) => alternateTies ? Math.abs(item.index - anchorOrder) % 2 : 0;
-    column.sort((a, b) => preferred.get(a) - preferred.get(b) || side(a) - side(b) || a.index - b.index);
+    column.sort((a, b) => (index === 0 && orderSources ? terminalTargets.get(a) - terminalTargets.get(b) : 0)
+      || preferred.get(a) - preferred.get(b) || side(a) - side(b) || a.index - b.index);
 
     if (index === 0 && alignExternalSource) {
       // A root that joins the main path partway through can be separated
@@ -325,35 +373,41 @@ function layOutReciprocalPeers(items, edges, incoming, outgoing, allowedWidth) {
   return { items, width, height, top: 0 };
 }
 
-function chooseIslandLayout(items, edges, incoming, outgoing, vertical, allowAlternate, allowedWidth, balanceFanOut) {
+function chooseIslandLayout(items, edges, incoming, outgoing, vertical, allowAlternate, allowedWidth, {
+  balanceFanOut, orderTerminalSources,
+}) {
   const small = items.length >= 4 && items.length <= 24 && edges.length <= 36;
   const threeNodeCandidate = !vertical && items.length === 3 && edges.length >= 4 && edges.length <= 6;
   const allowsAlternatives = allowAlternate && (small || threeNodeCandidate)
     && items.every((item) => !item.children && !item.parent.members);
   const smallUnframed = small && allowsAlternatives;
-  const layout = layOutIsland(items, edges, incoming, outgoing, vertical, { centerDependency: smallUnframed, balanceFanOut });
+  const options = { centerDependency: smallUnframed, balanceFanOut };
+  const layout = layOutIsland(items, edges, incoming, outgoing, vertical, options);
   if (allowsAlternatives && threeNodeCandidate) {
     const reciprocal = layOutReciprocalPeers(items, edges, incoming, outgoing, allowedWidth);
     if (reciprocal) return reciprocal;
   }
-  // Try bounded alternatives for small unframed drafts. Explicit geometry
-  // and frame membership can influence routes in ways this estimate does not see.
-  if (!smallUnframed) return layout;
+  const tryTerminalOrder = orderTerminalSources && !vertical && items.length >= 24;
+  if (!smallUnframed && !tryTerminalOrder) return layout;
   const score = directRouteInterference(items, edges);
-  if (score < 2) return layout;
+  if (score < (tryTerminalOrder ? 1 : 2)) return layout;
   const positions = items.map(({ x, y }) => [x, y]);
-  const alternatives = [{ alternateTies: true }];
-  if (vertical) alternatives.push({ alignExternalSource: true });
-  for (const options of alternatives) {
-    const alternate = layOutIsland(items, edges, incoming, outgoing, vertical, { ...options, centerDependency: true, balanceFanOut });
+  const alternatives = tryTerminalOrder ? [{ orderTerminalSources: true }] : [];
+  if (smallUnframed && score >= 2) {
+    alternatives.push({ alternateTies: true });
+    if (vertical) alternatives.push({ alignExternalSource: true });
+  }
+  for (const alternative of alternatives) {
+    const alternate = layOutIsland(items, edges, incoming, outgoing, vertical, { ...options, ...alternative });
+    const minimumImprovement = alternative.orderTerminalSources ? 1 : 2;
     if (alternate.width <= layout.width && alternate.height <= layout.height
-      && directRouteInterference(items, edges) <= score - 2) return alternate;
+      && directRouteInterference(items, edges) <= score - minimumImprovement) return alternate;
   }
   for (const [index, item] of items.entries()) [item.x, item.y] = positions[index];
   return layout;
 }
 
-function layOutSiblings(items, edges, vertical, allowParallel, allowedWidth, balanceFanOut) {
+function layOutSiblings(items, edges, vertical, allowParallel, allowedWidth, options) {
   if (!items.length) return { width: 0, height: 0 };
   const { outgoing, incoming, neighbors } = directedRelationships(items, edges);
   const islands = membersOf(items, neighbors).map((group) => ({ group, edges: [] }));
@@ -369,7 +423,7 @@ function layOutSiblings(items, edges, vertical, allowParallel, allowedWidth, bal
       for (const item of group) [item.width, item.height] = [item.height, item.width];
     }
     const layout = (allowParallel && !direction && layOutParallelPaths(group, edges, neighbors, islandVertical))
-      || chooseIslandLayout(group, edges, incoming, outgoing, islandVertical, allowParallel, allowedWidth, balanceFanOut);
+      || chooseIslandLayout(group, edges, incoming, outgoing, islandVertical, allowParallel, allowedWidth, options);
     for (const item of group) {
       item.y -= layout.top;
       if (direction?.reverse) item.x = layout.width - item.x - item.width;
@@ -382,7 +436,7 @@ function layOutSiblings(items, edges, vertical, allowParallel, allowedWidth, bal
     return { ...layout, edges };
   });
   layouts.sort((a, b) => b.items.length - a.items.length);
-  const rowLimit = Math.max(Math.min(1000, allowedWidth), layouts[0].width);
+  const rowLimit = Math.max(Math.min(maximumRowWidth, allowedWidth), layouts[0].width);
   let x = 0;
   let y = 0;
   let rowHeight = 0;
@@ -418,15 +472,15 @@ function layOutSiblings(items, edges, vertical, allowParallel, allowedWidth, bal
   return { width, height: y + rowHeight, parallel: layouts.length === 1 && layouts[0].parallel, vertical };
 }
 
-function fitSiblingLayout(items, edges, allowParallel, viewBox, balanceFanOut) {
+function fitSiblingLayout(items, edges, allowParallel, viewBox, options) {
   const allowedWidth = viewBox ? viewBox[0] - canvasMargin : comfortableWidth;
   const allowedHeight = viewBox ? viewBox[1] - canvasMargin : Infinity;
   const overflow = ({ width, height }) => Math.max(0, width - allowedWidth) + Math.max(0, height - allowedHeight);
-  const horizontal = layOutSiblings(items, edges, false, allowParallel, allowedWidth, balanceFanOut);
+  const horizontal = layOutSiblings(items, edges, false, allowParallel, allowedWidth, options);
   if (!overflow(horizontal)) return horizontal;
 
   const positions = items.map(({ x, y }) => [x, y]);
-  const vertical = layOutSiblings(items, edges, true, allowParallel, allowedWidth, balanceFanOut);
+  const vertical = layOutSiblings(items, edges, true, allowParallel, allowedWidth, options);
   if (overflow(vertical) < overflow(horizontal)) return vertical;
   for (const [index, item] of items.entries()) [item.x, item.y] = positions[index];
   return horizontal;
@@ -533,7 +587,7 @@ function placeParallelPeer(group) {
   };
 }
 
-function idealPositions(root, { allowParallel, viewBox, relocatesLabels, balanceFanOut }) {
+function idealPositions(root, { allowParallel, viewBox, relocatesLabels, ...options }) {
   const groups = [root];
   for (const group of groups) {
     for (const child of group.children) {
@@ -542,7 +596,7 @@ function idealPositions(root, { allowParallel, viewBox, relocatesLabels, balance
   }
   for (const group of [...groups].reverse()) {
     group.children.sort((a, b) => a.index - b.index);
-    const layout = fitSiblingLayout(group.children, group.edges, allowParallel, viewBox, balanceFanOut);
+    const layout = fitSiblingLayout(group.children, group.edges, allowParallel, viewBox, options);
     group.parallel = layout.parallel;
     group.vertical = layout.vertical;
     const parallelPeer = placeParallelPeer(group);
@@ -774,7 +828,7 @@ function avoidPinnedComponents(byId, connections, boundaries, viewBox, composedT
   }
 }
 
-export function automaticComponentPositions(arch, defaultSize = [120, 60], { fixedCanvasRecovery, balanceFanOut = false } = {}) {
+export function automaticComponentPositions(arch, defaultSize = [defaultComponentWidth, 60], { fixedCanvasRecovery, balanceFanOut = false } = {}) {
   const byId = new Map(asArray(arch.components).filter(Boolean).map((component, index) => {
     const [width, height] = isPoint(component.size) ? component.size : defaultSize;
     const pin = isPoint(component.pos) ? component.pos : undefined;
@@ -792,7 +846,11 @@ export function automaticComponentPositions(arch, defaultSize = [120, 60], { fix
       && !edge?.labelAt && edge?.labelDx == null && edge?.labelDy == null && edge?.labelSegment == null
       && (!edge?.route || edge.route === 'auto'));
   const viewBox = isPoint(arch.meta?.viewBox) ? arch.meta.viewBox : undefined;
-  idealPositions(root, { allowParallel, viewBox, balanceFanOut, relocatesLabels: arch.meta?.quality_profile === 'showcase' });
+  const orderTerminalSources = allowParallel && !boundaries.length && !balanceFanOut
+    && byId.size >= 24 && byId.size <= 40 && connections.length <= 64
+    && connections.every(edge => edge?.channelX === undefined && edge?.channelY === undefined);
+  idealPositions(root, { allowParallel, viewBox, balanceFanOut, orderTerminalSources,
+    relocatesLabels: arch.meta?.quality_profile === 'showcase' });
   avoidPinnedComponents(byId, connections, boundaries, viewBox, Boolean(arch.meta?.quality_profile),
     viewBox && fixedCanvasRecovery);
   return new Map([...byId].map(([id, item]) => [id, item.pin ?? [item.x, item.y]]));
