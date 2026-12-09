@@ -2101,15 +2101,15 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     .semantic-passport-source code {
       color: var(--backend-stroke);
       font: inherit;
-      font-size: 0.5rem;
+      font-size: 0.75rem;
     }
     .semantic-passport-source small {
       grid-column: 1 / -1;
-      overflow: hidden;
       color: var(--text-faint);
-      font-size: 0.5rem;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      font-size: 0.75rem;
+      line-height: 1.4;
+      white-space: normal;
+      overflow-wrap: anywhere;
     }
     .relationship-lens-summary {
       display: block;
@@ -3542,6 +3542,18 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     .toolbar { gap: 0.5rem; }
     .toolbar #btn-export { margin-left: 0; }
     .toolbar #btn-export::before { inset: 0.25rem 0; border-radius: 0.6875rem; }
+    /* The opt-in meta.return control closes the page, so it sits last in the
+       same quiet capsule as Code Analysis rather than competing with Export. */
+    .toolbar #btn-return { padding-inline: 0.75rem 0.8rem; color: var(--text); }
+    .toolbar #btn-return::before {
+      inset: 0.25rem 0;
+      border: 1px solid color-mix(in srgb, var(--panel-border) 85%, transparent);
+      border-radius: 0.6875rem;
+      background: color-mix(in srgb, var(--panel) 78%, transparent);
+    }
+    .toolbar #btn-return:hover::before { background: color-mix(in srgb, var(--text) 6%, var(--panel)); }
+    .toolbar #btn-return[hidden] { display: none !important; }
+    .toolbar .return-icon { font-size: 0.75rem; line-height: 1; }
 
     /* Colophon footer: Archify mark on the left, centered GitHub Star pill-in-pill
        with hover card, and Feedback popover on the right. Excluded from exports,
@@ -4664,7 +4676,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         margin-left: auto;
         margin-bottom: 1rem;
       }
-      .toolbar:has(> #code-analysis-info) { flex-wrap: wrap; }
+      .toolbar:has(> #code-analysis-info),
+      .toolbar:has(> #btn-return) { flex-wrap: wrap; }
       .header { margin-bottom: 1.25rem; padding-right: 0; }
       html[data-preset="signal-flow"] .header,
       html[data-preset="blueprint"] .header,
@@ -6149,7 +6162,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   <!-- ARCHIFY:DIAGNOSIS_END -->
 </head>
 <body>
-  <!-- Toolbar: theme, live visual style, trace motion, presentation stage, and export.
+  <!-- Toolbar: theme, live visual style, trace motion, presentation stage, export, and the opt-in meta.return close control.
        Motion appears only for trace-enabled artifacts and has no shortcut;
        Keyboard: T toggles theme, S cycles style, F toggles the stage, E opens export. -->
   <div class="toolbar" role="toolbar" aria-label="{{i18n:viewer.toolbar.actions}}">
@@ -6254,6 +6267,12 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         </div>
       </div>
     </div>
+    <!-- ARCHIFY:RETURN_START -->
+    <button id="btn-return" type="button" data-return-href="[RETURN HREF]" title="[RETURN HREF]">
+      <span class="return-icon" aria-hidden="true">&#10005;</span>
+      <span>[RETURN LABEL]</span>
+    </button>
+    <!-- ARCHIFY:RETURN_END -->
   </div>
 
   <div class="container">
@@ -6872,6 +6891,26 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     })();
 
     (function () {
+      var trigger = document.getElementById('btn-return');
+      if (!trigger) return;
+      // In a frame, such as a comparison snapshot or a hosted reader, closing
+      // could only navigate that frame, so the control stays hidden.
+      if (window.self !== window.top) {
+        trigger.hidden = true;
+        return;
+      }
+      // A reader who came from the target's site goes back, which keeps that
+      // page's scroll position; a direct visit or another referrer navigates.
+      trigger.addEventListener('click', function () {
+        var target = new URL(trigger.getAttribute('data-return-href'), location.href);
+        var cameFromTarget = false;
+        try { cameFromTarget = new URL(document.referrer).origin === target.origin; } catch (_) {}
+        if (cameFromTarget && history.length > 1) history.back();
+        else location.assign(target.href);
+      });
+    })();
+
+    (function () {
       var menu = document.getElementById('page-feedback-menu');
       if (!menu) return;
       var summary = menu.querySelector('summary');
@@ -6950,7 +6989,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
       attachToolbarNavigation(
         document.querySelector('.toolbar'),
-        ':scope > .toolbar-group > button, :scope > .toolbar-group > .preset-wrap > #btn-preset, :scope > .analysis-entry, :scope > .export-wrap > #btn-export'
+        ':scope > .toolbar-group > button, :scope > .toolbar-group > .preset-wrap > #btn-preset, :scope > .analysis-entry, :scope > .export-wrap > #btn-export, :scope > #btn-return'
       );
       attachToolbarNavigation(document.querySelector('.diagram-nav'), ':scope > button');
       attachToolbarNavigation(document.querySelector('.rail-controls'), ':scope > button');
