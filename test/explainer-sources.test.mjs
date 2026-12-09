@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { resolveExplainerSources } from '../archify/explainer/sources.mjs';
+import { containsExplainerSecret, resolveExplainerSources } from '../archify/explainer/sources.mjs';
 
 function fixture(t, files = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'explainer-sources-'));
@@ -108,7 +108,7 @@ test('explainer derives a credential-free origin and HEAD; private credentials n
 });
 
 test('secret and escaping paths reject before Git can read any declared sources', async t => {
-  for (const sourcePath of ['.env', '.env.production', 'config/credentials.json', 'private.pem', '.git/config']) {
+  for (const sourcePath of ['.env', '.env.production', 'config/credentials.json', 'private.pem', 'kubeconfig', 'deploy/kubeconfig', 'vpn/client.ovpn', '.git-credentials', '.pgpass', '.my.cnf', '.docker/config.json', 'certs/server.jks', 'vault/secrets.kdbx', '.git/config']) {
     // No repository is supplied: a failure from the path guard rather than Git proves preflight ordering.
     const doc = document(undefined, { path: sourcePath });
     await rejects(doc, { repoRoot: '/nonexistent' }, sourcePath === '.git/config' ? 'source-path' : 'secret-path');
@@ -133,10 +133,61 @@ test('repository verification rejects wrong ranges, origin and source revisions'
 
 test('secret-like code never appears in results or diagnostics', async t => {
   const sensitive = 'ghp_123456789012345678901234567890';
-  const data = fixture(t, { 'src/token.js': `export const token = '${sensitive}';\n`,
-    'src/config.js': "const password = 'dont-display-this';\n" });
+  const hashSecret = 's3cr3t#with//markers';
+  const data = fixture(t, {
+    'src/token.js': `export const token = '${sensitive}';\n`,
+    'src/config.js': "const password = 'dont-display-this';\n",
+    'src/hash-password.js': `const password = "${hashSecret}";\n`,
+    'config/inline.json': '{"password": null, "apiKey": "inline-json-secret-value"}\n',
+    'config/schema.json': '{"properties":{"password":{"type":"string"},"apiKey":{"type":"string"}}}\n',
+  });
   await rejects(document(data.repository, { path: 'src/token.js', lines: [1, 1] }), { repoRoot: data.root }, 'secret-content', sensitive);
   await rejects(document(data.repository, { path: 'src/config.js', lines: [1, 1] }), { repoRoot: data.root }, 'secret-content', 'dont-display-this');
+  await rejects(document(data.repository, { path: 'src/hash-password.js', lines: [1, 1] }), { repoRoot: data.root }, 'secret-content', hashSecret);
+  await rejects(document(data.repository, { path: 'config/inline.json', lines: [1, 1] }), { repoRoot: data.root }, 'secret-content', 'inline-json-secret-value');
+  const benignSchema = await resolveExplainerSources(document(data.repository, { path: 'config/schema.json', lines: [1, 1] }), { repoRoot: data.root });
+  assert.equal(benignSchema.sources.router.text, '{"properties":{"password":{"type":"string"},"apiKey":{"type":"string"}}}');
+});
+
+test('expanded token patterns, same-line JSON keys and exact documentation placeholders avoid false negatives and false positives', () => {
+  // Real secrets with prefix-like words must still be blocked (no open-ended your.../example... prefix skip)
+  assert.equal(containsExplainerSecret('const api_key = "example-private-credential";', 'src/config.js'), true);
+  assert.equal(containsExplainerSecret('api_key: your-real-password-123', 'config.yaml'), true);
+  assert.equal(containsExplainerSecret('const api_key = "your-real-password-123";', 'src/config.js'), true);
+
+  // Common README / config documentation placeholders must stay allowed
+  assert.equal(containsExplainerSecret('postgres://user:password@localhost:5432/mydb'), false);
+  assert.equal(containsExplainerSecret('postgres://user:<password>@localhost:5432/mydb'), false);
+  assert.equal(containsExplainerSecret('redis://:password@localhost:6379/0'), false);
+  assert.equal(containsExplainerSecret('Authorization: Bearer replace-with-your-token'), false);
+  assert.equal(containsExplainerSecret('glpat-xxxxxxxxxxxxxxxxxxxx'), false);
+  assert.equal(containsExplainerSecret('database_url: postgres://user:password@localhost:5432/mydb', 'config.yaml'), false);
+  assert.equal(containsExplainerSecret('api_key: your-api-key', 'config.yaml'), false);
+  assert.equal(containsExplainerSecret('api_key: <api-key>', 'config.yaml'), false);
+  assert.equal(containsExplainerSecret('password: changeme', 'config.yaml'), false);
+  assert.equal(containsExplainerSecret('postgres://app:${DB_PASSWORD}@localhost:5432/dev'), false);
+  assert.equal(containsExplainerSecret('redis://:$REDIS_PASSWORD@localhost:6379/0'), false);
+  assert.equal(containsExplainerSecret('Authorization: Bearer $API_TOKEN'), false);
+
+  // Real credentials, tokens, webhooks, JWTs, JSON objects and quoted # values must be blocked
+  assert.equal(containsExplainerSecret('postgres://app:syntheticpass@db.internal:5432/prod'), true);
+  assert.equal(containsExplainerSecret('redis://:syntheticpass@cache.internal:6379/0'), true);
+  assert.equal(containsExplainerSecret('database_url: postgres://app:syntheticpass@db.internal:5432/prod', 'config.yaml'), true);
+  assert.equal(containsExplainerSecret(`eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.${'b'.repeat(16)}`), true);
+  assert.equal(containsExplainerSecret(`Authorization: Bearer ${'t'.repeat(24)}`), true);
+  assert.equal(containsExplainerSecret(`AIza${'A'.repeat(35)}`), true);
+  assert.equal(containsExplainerSecret(`${'sk_' + 'live_'}${'1'.repeat(20)}`), true);
+  assert.equal(containsExplainerSecret(`glpat-${'a'.repeat(22)}`), true);
+  assert.equal(containsExplainerSecret(`hf_${'a'.repeat(22)}`), true);
+  assert.equal(containsExplainerSecret(`npm_${'a'.repeat(22)}`), true);
+  assert.equal(containsExplainerSecret(`pypi-${'a'.repeat(34)}`), true);
+  assert.equal(containsExplainerSecret(`${'https://hooks.slack.com/' + 'services/'}T00000000/B00000000/SyntheticToken123`), true);
+  assert.equal(containsExplainerSecret('{"password": null, "apiKey": "live_secret_value"}', 'config.json'), true);
+  assert.equal(containsExplainerSecret('{"auth": {"password": "nested_secret_value"}}', 'config.jsonc'), true);
+  assert.equal(containsExplainerSecret('{"properties": {"password": {"type": "string"}}}', 'schema.json'), false);
+  assert.equal(containsExplainerSecret('{"password": null, "apiKey": "$API_KEY", "secret": "REDACTED"}', 'config.json'), false);
+  assert.equal(containsExplainerSecret('const password = "p@ss#word//123";', 'src/auth.js'), true);
+  assert.equal(containsExplainerSecret('password: ${PASSWORD} # injected at deploy', 'config.yaml'), false);
 });
 
 test('unquoted config credentials are blocked while environment and code references remain usable', async t => {

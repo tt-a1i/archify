@@ -11,21 +11,95 @@ const MAX_CODE_BYTES = 16 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_DATA_BYTES = 2 * 1024 * 1024;
 const MAX_ASSET_BYTES = 32 * 1024 * 1024;
-const SECRET_NAME = /^(?:\.env(?:\..*)?|\.npmrc|\.netrc|\.pypirc|\.(?:ssh|aws|gnupg|kube)|(?:id_(?:rsa|dsa|ecdsa|ed25519))(?:\..*)?|(?:credentials?|secrets?)(?:[._-].*)?|.*\.(?:pem|key|p12|pfx|keystore))$/i;
-const SECRET_CONTENT = /-----BEGIN (?:[A-Z ]*PRIVATE KEY|PGP PRIVATE KEY BLOCK)-----|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-(?:proj-)?[A-Za-z0-9_-]{20,})\b/i;
-const CREDENTIAL_ASSIGNMENT = /\b(?:password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret)\b["']?[ \t]*[:=][ \t]*([^\r\n]*)/gi;
+const SECRET_NAME = /^(?:\.env(?:\..*)?|\.(?:npmrc|netrc|pypirc|git-credentials|pgpass)|\.my\.cnf|kubeconfig|\.(?:ssh|aws|gnupg|kube|docker)|(?:id_(?:rsa|dsa|ecdsa|ed25519))(?:\..*)?|(?:credentials?|secrets?)(?:[._-].*)?|.*\.(?:pem|key|p12|pfx|keystore|jks|kdbx|ovpn))$/i;
+const PRIVATE_KEY_HEADER = /-----BEGIN (?:[A-Z0-9 ]*PRIVATE KEY|PGP PRIVATE KEY BLOCK)-----/;
+const AWS_ACCESS_KEY = /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g;
+const PREFIXED_TOKEN = /\b(gh[pousr]_|github_pat_|sk-(?:proj-|ant-)?|(?:sk|rk)_(?:live|test)_|AIza|xox[baprs]-|glpat-|hf_|npm_|pypi-)([A-Za-z0-9_-]{10,})\b/g;
+const COMPACT_JWT = /\beyJ[A-Za-z0-9_-]{8,}\.ey[A-Za-z0-9_-]{8,}\.([A-Za-z0-9_-]{10,})\b/g;
+const CREDENTIALED_URL = /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis|rediss|amqp|amqps):\/\/([^\s:@/"'`]*):([^\s@/"'`]+)@([^\s"'`]+)/gi;
+const SLACK_WEBHOOK = /https:\/\/hooks\.slack\.com\/services\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+)/g;
+const BEARER_HEADER = /\bAuthorization["']?[ \t]*[:=][ \t]*["']?Bearer[ \t]+([^\s"'`,;]+)/gi;
+const CREDENTIAL_KEY = /\b(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token|client[_-]?secret|private[_-]?key|signing[_-]?key|webhook[_-]?secret|connection[_-]?string|database[_-]?url)\b["']?[ \t]*[:=][ \t]*/gi;
 const ENVIRONMENT_REFERENCE = /^(?:\$(?:[A-Za-z_][\w]*|\{[A-Za-z_][\w]*\})|(?:process\.env|os\.environ|env)(?:\.[A-Za-z_][\w]*|\[['"][A-Za-z_][\w]*['"]\])|(?:os\.getenv|getenv|env)\(\s*['"][A-Za-z_][\w]*['"]\s*\))$/;
+const ENVIRONMENT_PREFIX = /^(?:\$(?:[A-Za-z_][\w]*|\{[A-Za-z_][\w]*\})|(?:process\.env|os\.environ|env)(?:\.[A-Za-z_][\w]*|\[['"][A-Za-z_][\w]*['"]\])|(?:os\.getenv|getenv|env)\(\s*['"][A-Za-z_][\w]*['"]\s*\))(?=[;,\]\}]|\s|$)/;
+const PLACEHOLDER_SECRET = /^(?:null|nil|none|undefined|~|true|false|todo|tbd|dummy|redacted|changeme|change[_-]?me|replace[_-]?me|fixme|\*+|x{4,}|\.{3,}|<[^>\r\n]+>|\{\{[^}\r\n]+\}\}|\$\{\{[^}\r\n]+\}\}|your[_-]?(?:api[_-]?key|secret(?:[_-]?key)?|token|access[_-]?token|auth[_-]?token|refresh[_-]?token|client[_-]?secret|private[_-]?key|signing[_-]?key|webhook[_-]?secret|password|passwd|pwd)(?:[_-]?here)?|replace[_-]?with[_-]?(?:your[_-]?)?(?:api[_-]?key|secret|token|password))$/i;
+const PLACEHOLDER_URL_PASSWORD = /^(?:password|passwd|pass|pwd|secret|token|changeme|change[_-]?me|replace[_-]?me|redacted|dummy|\*+|x{4,}|\.{3,}|<[^>\r\n]+>|\{[A-Za-z0-9_.-]+\}|\{\{[^}\r\n]+\}\}|your[_-]?(?:db[_-]?)?(?:password|passwd|pwd|secret|token)(?:[_-]?here)?|replace[_-]?with[_-]?(?:your[_-]?)?(?:password|passwd|pwd|secret|token))$/i;
+const PLACEHOLDER_TOKEN_BODY = /^(?:[x0*._-]+|redacted|changeme|change[_-]?me|replace[_-]?me|dummy|placeholder|your[_-]?(?:[a-z0-9]+[_-])?(?:key|token|secret|pat|jwt)(?:[_-]?here)?|replace[_-]?with[_-]?(?:your[_-]?)?(?:[a-z0-9]+[_-])?(?:key|token|secret|pat|jwt))$/i;
+
+function isPlaceholderUrlPassword(rawPassword) {
+  let decoded = rawPassword;
+  try { decoded = decodeURIComponent(rawPassword); } catch {}
+  return ENVIRONMENT_REFERENCE.test(rawPassword) || ENVIRONMENT_REFERENCE.test(decoded)
+    || PLACEHOLDER_SECRET.test(rawPassword) || PLACEHOLDER_SECRET.test(decoded)
+    || PLACEHOLDER_URL_PASSWORD.test(rawPassword) || PLACEHOLDER_URL_PASSWORD.test(decoded);
+}
+
+function isBenignUrlScalar(value) {
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) return false;
+  const authority = value.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').split(/[/?#]/)[0];
+  const at = authority.lastIndexOf('@');
+  if (at < 0) return true;
+  const userinfo = authority.slice(0, at);
+  const colon = userinfo.indexOf(':');
+  if (colon < 0) return true;
+  const password = userinfo.slice(colon + 1);
+  return !password || isPlaceholderUrlPassword(password);
+}
+
+function tokenBodyLongEnough(prefix, body) {
+  if (prefix === 'AIza') return body.length === 35;
+  if (prefix === 'pypi-') return body.length >= 32;
+  if (/^(?:sk|rk)_(?:live|test)_$/i.test(prefix)) return body.length >= 16;
+  if (/^xox[baprs]-$/i.test(prefix)) return body.length >= 10;
+  return body.length >= 20;
+}
+
+function hasSecretContent(text) {
+  if (PRIVATE_KEY_HEADER.test(text)) return true;
+  for (const [key] of text.matchAll(AWS_ACCESS_KEY)) {
+    if (!/(?:EXAMPLE|X{8,})$/.test(key)) return true;
+  }
+  for (const [, prefix, body] of text.matchAll(PREFIXED_TOKEN)) {
+    if (tokenBodyLongEnough(prefix, body) && !PLACEHOLDER_TOKEN_BODY.test(body)) return true;
+  }
+  for (const [, signature] of text.matchAll(COMPACT_JWT)) {
+    if (!/^(?:[x0*_-]+|sig|signature|placeholder|redacted)$/i.test(signature)) return true;
+  }
+  for (const [, , password] of text.matchAll(CREDENTIALED_URL)) {
+    if (!isPlaceholderUrlPassword(password)) return true;
+  }
+  for (const [, , , token] of text.matchAll(SLACK_WEBHOOK)) {
+    if (!PLACEHOLDER_TOKEN_BODY.test(token)) return true;
+  }
+  for (const [, bearer] of text.matchAll(BEARER_HEADER)) {
+    if (bearer.length >= 20 && !ENVIRONMENT_REFERENCE.test(bearer)
+        && !PLACEHOLDER_SECRET.test(bearer) && !PLACEHOLDER_TOKEN_BODY.test(bearer)) return true;
+  }
+  return false;
+}
 
 export function containsExplainerSecret(text, sourcePath = '') {
-  if (SECRET_CONTENT.test(text)) return true;
-  const configuration = /\.(?:ya?ml|toml|ini|conf|config|properties|cfg|sh|bash)$/i.test(sourcePath);
-  for (const match of text.matchAll(CREDENTIAL_ASSIGNMENT)) {
-    const value = match[1].trim().replace(/\s+(?:#|\/\/).*$/, '').replace(/[;,]\s*$/, '').trim();
-    if (!value || /^(?:null|nil|none|undefined|~)$/i.test(value) || ENVIRONMENT_REFERENCE.test(value)) continue;
-    const quoted = value.match(/^(['"`])([\s\S]*?)\1/);
+  if (hasSecretContent(text)) return true;
+  const configuration = /\.(?:ya?ml|toml|ini|conf|config|properties|cfg|sh|bash|jsonc?)$/i.test(sourcePath);
+  for (const match of text.matchAll(CREDENTIAL_KEY)) {
+    const start = match.index + match[0].length;
+    const lineEnd = text.slice(start).search(/\r|\n/);
+    const rest = (lineEnd < 0 ? text.slice(start) : text.slice(start, start + lineEnd)).trim();
+    if (!rest) continue;
+    const quoted = rest.match(/^(['"`])((?:\\.|(?!\1)[\s\S])*)\1/);
     if (quoted) {
-      if (quoted[2].length >= 4 && !ENVIRONMENT_REFERENCE.test(quoted[2])) return true;
-    } else if (configuration) {
+      const inner = quoted[2].trim();
+      if (inner.length >= 4 && !PLACEHOLDER_SECRET.test(inner)
+          && !ENVIRONMENT_REFERENCE.test(inner) && !isBenignUrlScalar(inner)) return true;
+      continue;
+    }
+    if (/^[\{\[]/.test(rest)) continue;
+    const uncommented = rest.replace(/(?:^|\s)(?:#|\/\/).*$/, '').trim();
+    if (!uncommented || ENVIRONMENT_PREFIX.test(uncommented)) continue;
+    const scalar = uncommented.replace(/[;,\]\}]\s*$/, '').split(/[,\};\]\s]/)[0].trim();
+    if (!scalar || PLACEHOLDER_SECRET.test(scalar)
+        || ENVIRONMENT_REFERENCE.test(scalar) || isBenignUrlScalar(scalar)) continue;
+    if (configuration) {
       // Configuration scalars are values, whereas an unquoted JS/Python identifier can be a code reference.
       return true;
     }
