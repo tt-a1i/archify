@@ -225,9 +225,20 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
     return true;
   }
 
+  // Routing measures the label without labelDx/labelDy. Those offsets move
+  // only the rendered label, which final validation checks as drawn.
+  function labelRoutingEdge(edge) {
+    if (!independentAutomaticRoute(edge)
+      || (edge.labelDx === undefined && edge.labelDy === undefined)) return edge;
+    const routingEdge = { ...edge };
+    delete routingEdge.labelDx;
+    delete routingEdge.labelDy;
+    return routingEdge;
+  }
+
   function candidateLabelRect(edge, points) {
     if (!edge.label) return null;
-    const [lx, ly] = workflowEdgeLabelPoint(edge, points);
+    const [lx, ly] = workflowEdgeLabelPoint(labelRoutingEdge(edge), points);
     const width = workflowLabelWidth(edge.label, edge);
     return { x: lx - width / 2, y: ly - EDGE_LABEL_ASCENT, width, height: EDGE_LABEL_HEIGHT };
   }
@@ -568,7 +579,7 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
   const laterArrivalCache = new Map();
   function laterArrivalBlockCount(edge, points) {
     if (!independentAutomaticRoute(edge)
-      || ['labelDx', 'labelDy', 'labelSegment'].some(field => edge[field] !== undefined)) return 0;
+      || edge.labelSegment !== undefined) return 0;
     const from = nodes.get(edge.from), to = nodes.get(edge.to);
     if (from.col !== to.col || to.cy >= from.cy) return 0;
     let cached = laterArrivalCache.get(edge);
@@ -576,7 +587,7 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
       const arrivals = [];
       const eligible = workflow.edges.filter(incoming => {
         if (incoming === edge || pathCache.has(incoming) || !independentAutomaticRoute(incoming)
-          || ['labelDx', 'labelDy', 'labelSegment'].some(field => incoming[field] !== undefined)) return false;
+          || incoming.labelSegment !== undefined) return false;
         const source = nodes.get(incoming.from), target = nodes.get(incoming.to);
         return source && target && target.col === from.col && source.col !== target.col
           && target.cy > to.cy && target.cy < from.cy;
@@ -734,7 +745,16 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
     return { rawCandidates, candidates, outsideRight };
   }
 
-  function workflowEdgeLabelPoint(edge, points) {
+  function workflowEdgeLabelPoint(edge, points, slide = false, chosen = null) {
+    // Offsets move the label after its automatic position is chosen. An
+    // explicit zero stays on that position. labelAt remains the absolute point.
+    if (!edge.labelAt && (edge.labelDx !== undefined || edge.labelDy !== undefined)) {
+      const bare = { ...edge };
+      delete bare.labelDx;
+      delete bare.labelDy;
+      const [x, y] = workflowEdgeLabelPoint(bare, points);
+      return [x + (edge.labelDx || 0), y + (edge.labelDy || 0)];
+    }
     if (workflow.schema_version === 1) {
       if (edge.labelAt || Number.isInteger(edge.labelSegment) || points.length !== 3) {
         return labelPoint(edge, points);
@@ -751,8 +771,8 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
     if (!edge.labelAt && !Number.isInteger(edge.labelSegment)
       && edge.labelDx === undefined && edge.labelDy === undefined
       && points.length === 2 && points[0][0] === points[1][0]) {
-      // Center implicit v2 vertical labels in the corridor. Authored offsets
-      // retain their existing source-relative anchor, including explicit zero.
+      // Center implicit v2 vertical labels in the corridor. Offsets are added
+      // by the caller above, after this position is chosen.
       const x = points[0][0];
       let labelSide = 0;
       if (layoutFeedback.fanInLabelClearance && !preservesWorkflowAbsoluteGeometry(workflow)) {
@@ -806,8 +826,104 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
         && ly - EDGE_LABEL_ASCENT + EDGE_LABEL_HEIGHT <= top + laneHeight(index) - 4;
     });
     const preferred = pointOn(segments[0]?.index ?? 0);
-    if (!edge.label || !segments[0]?.horizontal || segments[0].length >= width + 8
-        || clearOfNodes(preferred)) return preferred;
+    const slideOffUnrelatedNode = (point, segmentIndex) => {
+      const rectAt = (lx, ly) => ({
+        x: lx - width / 2,
+        y: ly - EDGE_LABEL_ASCENT,
+        width,
+        height: EDGE_LABEL_HEIGHT,
+      });
+      const verticalGap = (rect, node) => {
+        if (rect.y >= node.y + node.height) return rect.y - (node.y + node.height);
+        if (node.y >= rect.y + rect.height) return node.y - (rect.y + rect.height);
+        return 0;
+      };
+      const overlapX = (rect, node) => Math.min(rect.x + rect.width, node.x + node.width) - Math.max(rect.x, node.x);
+      const tucked = (lx, ly) => {
+        const rect = rectAt(lx, ly);
+        return [...nodes.values()].some((node) => node.id !== edge.from && node.id !== edge.to
+          && overlapX(rect, node) > 0 && verticalGap(rect, node) <= 8);
+      };
+      const coversPlacedLabel = (rect) => {
+        for (const other of workflow.edges) {
+          if (other === edge || !other.label || !Array.isArray(other.labelAt)) continue;
+          const otherWidth = workflowLabelWidth(other.label, other);
+          const pinned = {
+            x: other.labelAt[0] - otherWidth / 2,
+            y: other.labelAt[1] - EDGE_LABEL_ASCENT,
+            width: otherWidth,
+            height: EDGE_LABEL_HEIGHT,
+          };
+          if (rectsOverlap(rect, pinned, -2)) return true;
+        }
+        for (const item of obstacleGrid.query(rectToBounds(rect))) {
+          if (item.kind !== 'label' || item.edge === edge) continue;
+          if (rectsOverlap(rect, item.rect, -2)) return true;
+        }
+        if (chosen) {
+          for (const [other, otherPoint] of chosen) {
+            if (other === edge || !other.label || !otherPoint) continue;
+            const otherWidth = workflowLabelWidth(other.label, other);
+            const occupied = {
+              x: otherPoint[0] - otherWidth / 2,
+              y: otherPoint[1] - EDGE_LABEL_ASCENT,
+              width: otherWidth,
+              height: EDGE_LABEL_HEIGHT,
+            };
+            if (rectsOverlap(rect, occupied, -2)) return true;
+          }
+        }
+        return false;
+      };
+      const crowdsRoute = (rect) => {
+        // The grid only returns cells this box touches. A route within the
+        // 4px clearance can sit entirely in the next cell, so the lookup
+        // reaches that far. The measurement below still uses the real segment.
+        const clearancePx = 4;
+        const bounds = rectToBounds(rect);
+        for (const item of obstacleGrid.query({
+          minX: bounds.minX - clearancePx, minY: bounds.minY - clearancePx,
+          maxX: bounds.maxX + clearancePx, maxY: bounds.maxY + clearancePx,
+        })) {
+          if (item.kind !== 'route' || item.edge === edge) continue;
+          const routePoints = item.routed?.points ?? [];
+          for (let index = 0; index < routePoints.length - 1; index += 1) {
+            const clearance = segmentRectClearance({
+              start: routePoints[index],
+              end: routePoints[index + 1],
+            }, rect);
+            if (clearance != null && clearance < clearancePx) return true;
+          }
+        }
+        return false;
+      };
+      const coversHeading = (rect) => sceneLabelObstacles()
+        .some((obstacle) => rectsOverlap(rect, obstacle));
+      if (edge.labelDx !== undefined || edge.labelDy !== undefined || !tucked(point[0], point[1])) return point;
+      const [start, end] = [points[segmentIndex], points[segmentIndex + 1]];
+      const low = Math.min(start[0], end[0]);
+      const high = Math.max(start[0], end[0]);
+      const pad = 2;
+      const candidates = [];
+      for (const node of nodes.values()) {
+        if (node.id === edge.from || node.id === edge.to) continue;
+        candidates.push(node.x - pad - width / 2, node.x + node.width + pad + width / 2);
+      }
+      const open = candidates.filter((x) => {
+        const rect = rectAt(x, point[1]);
+        return x >= low && x <= high
+          && !tucked(x, point[1]) && clearOfNodes([x, point[1]])
+          && !coversPlacedLabel(rect) && !crowdsRoute(rect) && !coversHeading(rect);
+      });
+      if (!open.length) return point;
+      open.sort((left, right) => Math.abs(left - point[0]) - Math.abs(right - point[0]) || left - right);
+      return [open[0], point[1]];
+    };
+    if (!edge.label || !segments[0]?.horizontal) return preferred;
+    if (segments[0].length >= width + 8) {
+      return slide ? slideOffUnrelatedNode(preferred, segments[0].index) : preferred;
+    }
+    if (clearOfNodes(preferred)) return preferred;
     for (const segment of segments.slice(1)) {
       if (segment.length < 28) continue;
       const point = pointOn(segment.index);

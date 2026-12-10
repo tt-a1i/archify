@@ -28,7 +28,7 @@ const templatePath = path.join(skillRoot, 'assets/template.html');
 const { tmp, run, deliverKoreanFixture, deliverJapaneseFixture, cliJson } = createLocaleFixture();
 
 test('zh-CN localizes renderer-owned output across all five modes without translating authored content', () => {
-  assert.deepEqual(SUPPORTED_LOCALES, ['en', 'zh-CN', 'zh-TW', 'es', 'ko', 'ar', 'ru', 'th']);
+  assert.deepEqual(SUPPORTED_LOCALES, ['en', 'zh-CN', 'zh-TW', 'es', 'ko', 'ar', 'ru', 'th', 'ja', 'pt-BR']);
   for (const type of Object.keys(EXAMPLES)) {
     const document = example(type);
     const authoredTitle = document.meta.title;
@@ -391,6 +391,19 @@ test('empty translations and equivalent tag casing select the same bundled catal
   assert.equal(bundledLocaleFor('ZH-cn'), 'zh-CN');
   assert.equal(bundledLocaleFor('zh-Hant'), null);
   assert.equal(bundledLocaleFor('zh'), null);
+  assert.equal(bundledLocaleFor('JA'), 'ja');
+  assert.equal(bundledLocaleFor('ja-JP'), null);
+});
+
+test('meta.locale ja renders Japanese chrome from the bundled catalog', () => {
+  const result = run('architecture', localeDocument('architecture', { locale: 'ja' }));
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.equal(result.stderr, '');
+  assert.doesNotMatch(result.stderr, /has no bundled catalog/);
+  assert.match(result.html, /^<!DOCTYPE html>\n<html lang="ja"/);
+  assert.match(result.html, /<svg\b[^>]*\blang="ja"/);
+  assert.match(result.html, /<text\b[^>]*>凡例<\/text>/);
+  assert.match(result.html, />ダイアグラムをエクスポート</);
 });
 
 test('rejected overrides keep the bundled message and are reported apart from English fallback gaps', () => {
@@ -592,7 +605,7 @@ test('the bundled Korean catalog is complete and preserves interpolation variabl
 // requested in tt-a1i's review on #457): reusable catalogs a caller can
 // supply via meta.translations. Historical key gaps fall back explicitly;
 // newly added diagram types must carry their own translations.
-for (const locale of ['fr', 'pt', 'ja', 'de', 'it']) {
+for (const locale of ['fr', 'pt', 'de', 'it']) {
   test(`the checked-in ${locale} example catalog validates reusable translations and discloses historical gaps`, () => {
     const translations = JSON.parse(fs.readFileSync(path.join(skillRoot, `examples/locales/${locale}.json`), 'utf8'));
     const report = validateTranslations(translations);

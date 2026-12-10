@@ -628,7 +628,8 @@ html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner])
     margin-left: auto;
     margin-bottom: 1rem;
   }
-  .toolbar:has(> #code-analysis-info) { flex-wrap: wrap; }
+  .toolbar:has(> #code-analysis-info),
+  .toolbar:has(> #btn-return) { flex-wrap: wrap; }
   .header { margin-bottom: 1.25rem; padding-right: 0; }
   html[data-preset="signal-flow"] .header,
   html[data-preset="blueprint"] .header,

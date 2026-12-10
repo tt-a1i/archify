@@ -100,8 +100,9 @@ export function automaticStackGap(edge) {
   return Math.ceil(2 * Math.max(EDGE_LABEL_ASCENT + visibleStem, labelDescent + arrowheadLength + 2));
 }
 
-// Only an unpinned chain in a single lane and column has an unambiguous
-// vertical order. Leave branches and manual route geometry to the usual layout.
+// Only an auto-routed chain without bias or labelSegment pins has an
+// unambiguous vertical order. Leave branches and manual route geometry to the
+// usual layout.
 function singleColumnChain(workflow) {
   const { lanes, nodes, edges } = workflow;
   if (lanes.length !== 1 || nodes.length < 2 || edges.length !== nodes.length - 1
@@ -114,7 +115,7 @@ function singleColumnChain(workflow) {
   for (const edge of edges) {
     const { from, to, route = 'auto', fromSide = 'auto', toSide = 'auto' } = edge;
     if (route !== 'auto' || fromSide !== 'auto' || toSide !== 'auto'
-      || ['bias', 'labelDx', 'labelDy', 'labelSegment'].some(field => edge[field] !== undefined)
+      || ['bias', 'labelSegment'].some(field => edge[field] !== undefined)
       || !byId.has(from) || !byId.has(to) || next.has(from) || incoming.has(to)) return null;
     next.set(from, edge);
     incoming.add(to);

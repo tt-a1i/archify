@@ -160,7 +160,7 @@ test('Viewer interaction changes keep artifact coverage and use Chrome for Story
   assert.equal(treeOnly.webm, false);
   for (const css of ['viewer/css/01-theme.css', 'viewer/fonts.css']) {
     const plan = classifyPaths([css]);
-    assert.deepEqual(plan.owners, ['viewer'], css);
+    assert.deepEqual(plan.owners, ['viewer', 'viewer-artifacts'], css);
     assert.ok(plan.generated && plan.browser && plan.webm && plan.package, css);
     assert.equal(plan.webmProfile, 'full', css);
   }
@@ -176,6 +176,28 @@ test('Viewer interaction changes keep artifact coverage and use Chrome for Story
   assert.ok(unattributed.webm && unattributed.generated);
   assert.equal(unattributed.webmProfile, 'full');
   assert.equal(classifyPaths([storyGolden]).webmProfile, 'story');
+});
+
+test('Viewer CSS and template changes select embedded artifact freshness without a full regression', () => {
+  const freshness = ['test/gallery.test.mjs', 'test/readme-showcase.test.mjs', 'test/architecture-delta.test.mjs'];
+  const available = [...freshness, 'test/guide-page.test.mjs', 'test/start-page.test.mjs',
+    'test/generated-artifact-xml.test.mjs', 'test/readme-support.test.mjs', 'test/cursor-onboarding.test.mjs',
+    'test/llms-txt.test.mjs', 'test/workflow-compiler.test.mjs'];
+  for (const name of ['viewer/css/07-focus.css', 'viewer/template.source.html', 'archify/assets/template.html', 'viewer/tree-branches.js']) {
+    const plan = classifyPaths([name]);
+    assert.equal(plan.scope, 'core', name);
+    assert.ok(plan.owners.includes('viewer') && plan.owners.includes('viewer-artifacts'), name);
+    assert.deepEqual(plan.changedTests, [], name);
+    assert.deepEqual(selectAffectedTests(plan.owners, plan.changedTests, available), freshness.slice().sort(), name);
+  }
+  const readme = classifyPaths(['viewer/README.md']);
+  assert.deepEqual(readme.owners, ['viewer']);
+  assert.deepEqual(selectAffectedTests(readme.owners, readme.changedTests, available), []);
+  const license = 'archify/assets/JetBrainsMono-OFL.txt';
+  const font = classifyPaths([license]);
+  assert.equal(font.scope, 'core', license);
+  assert.deepEqual(font.owners, ['viewer'], license);
+  assert.deepEqual(selectAffectedTests(font.owners, font.changedTests, available), [], license);
 });
 
 test('media fixtures and Story inputs select the check that reads them', () => {

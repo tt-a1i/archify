@@ -18,7 +18,13 @@ import {
 } from './atomic-output.mjs';
 import { registerLocale, localeDiagnostics } from './i18n.mjs';
 import { prepareDiagramBrandMarks } from './brand-marks.mjs';
-import { collectExplanations, collectPayloads, validateCrossCollectionContracts } from './diagram-semantics.mjs';
+import {
+  collectExplanations,
+  collectPayloads,
+  normalizeReturnLink,
+  validateCrossCollectionContracts,
+  validateReturnLink,
+} from './diagram-semantics.mjs';
 
 // Preserve the original module entry point for programmatic renderer callers.
 export * from './svg-semantics.mjs';
@@ -86,6 +92,7 @@ export function loadDiagram({
   validateSchema(diagramType, diagram);
   applyLocaleTranslations(diagramType, diagram);
   validateCrossCollectionContracts(diagramType, diagram);
+  validateReturnLink(diagramType, diagram);
   validateEngineeringProfile(diagramType, diagram);
   const sourceEvidence = verifyRepositoryEvidence(diagramType, diagram, process.env.ARCHIFY_REPO_ROOT);
   const template = fs.readFileSync(path.join(skillRoot, 'assets/template.html'), 'utf8').replace('</head>', `${softwareNoticesHtml}\n</head>`);
@@ -244,6 +251,7 @@ export function renderDiagramHtml({ template, diagramType, meta, svg, cards, sou
     visualPreset: meta.visual_preset || 'classic',
     diagramButton: diagramType === 'architecture' && Boolean(meta.repository),
     feedbackLinks: meta.feedback_links !== false,
+    returnLink: normalizeReturnLink(meta.return),
     sourceEvidence,
     explanations: diagram ? collectExplanations(diagramType, diagram) : null,
     payloads: diagram ? collectPayloads(diagramType, diagram) : null,
