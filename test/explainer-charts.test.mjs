@@ -253,6 +253,65 @@ test('short xychart categories and horizontal xycharts keep their existing label
   assert.match(horizontal.svg, /viewBox="0 0 480 260"/);
 });
 
+test('a crowded label keeps dollar signs instead of treating them as replacements', async () => {
+  const { chartFromData, compileExplainerChart } = await import('../archify/explainer/charts.mjs');
+  const built = chartFromData(Buffer.from([
+    'name,value',
+    '"cost $& tax for the whole quarter",1',
+    '"price $1 after the annual discount",2',
+    '"US$\'EU tariff schedule",3',
+    '"$$ total spend this year",4',
+    '"plain label that also runs long",5',
+    '"another crowded category",6',
+    '',
+  ].join('\n')), 'a.csv', { kind: 'bar', x: 'name', y: ['value'] });
+  const chart = compileExplainerChart(built.text);
+  assert.equal(chart.error, undefined);
+  assert.match(chart.svg, />cost \$&amp; tax for the whole quarter<\/text>/);
+  assert.match(chart.svg, />US\$'EU tariff schedule<\/text>/);
+  assert.match(chart.svg, />\$\$ total spend this year<\/text>/);
+  assert.doesNotMatch(chart.svg, /<\/g>amp;/);
+  assert.equal(chart.svg.match(/<text\b/g).length, chart.svg.match(/<\/text>/g).length);
+});
+
+test('wide letters rotate and a vertical label with fullwidth punctuation stays inside the viewBox', async () => {
+  const { compileExplainerChart } = await import('../archify/explainer/charts.mjs');
+  const wide = compileExplainerChart('xychart-beta\n  x-axis ["WWWWWWWWWW", "MMMMMMMMMM", "iiiiiiiiii", "@@@@@@@@@@", "short", "ok"]\n  bar [1, 2, 3, 4, 5, 6]');
+  assert.match(wide.svg, /transform="rotate\(-45 [\d.]+ [\d.]+\)">WWWWWWWWWW<\/text>/);
+  assert.match(wide.svg, /transform="rotate\(-45 [\d.]+ [\d.]+\)">MMMMMMMMMM<\/text>/);
+  assert.match(wide.svg, /text-anchor="middle">iiiiiiiiii<\/text>/);
+  assert.match(wide.svg, /text-anchor="middle">ok<\/text>/);
+  const full = compileExplainerChart('xychart-beta\n  x-axis ["一", "二", "星期三（下午）测验", "四", "五", "六"]\n  bar [1, 2, 3, 4, 5, 6]');
+  const fontSize = Number(full.svg.match(/class="pele-axis-labels" font-size="([\d.]+)"/)[1]);
+  const y = Number(full.svg.match(/<text\b[^>]* y="([\d.]+)"[^>]*writing-mode="vertical-rl">星期三（下午）测验<\/text>/)[1]);
+  const [minY, height] = full.svg.match(/viewBox="[\d.-]+ ([\d.-]+) [\d.-]+ ([\d.-]+)"/).slice(1).map(Number);
+  assert.ok(minY + height >= y + [...'星期三（下午）测验'].length * fontSize, 'every upright character stays inside the viewBox');
+});
+
+test('an x-axis title sits below rotated category labels', async () => {
+  const { compileExplainerChart } = await import('../archify/explainer/charts.mjs');
+  const chart = compileExplainerChart('xychart-beta\n  x-axis "Quarter" ["Before release", "After the slow path", "P99 tail latency", "Mean response", "Median response", "Throughput drop", "Error budget", "Queue delay"]\n  line [80, 90, 600, 70, 75, 40, 20, 55]');
+  const titleY = Number(chart.svg.match(/<text x="[\d.-]+" y="([\d.]+)" text-anchor="middle">Quarter<\/text>/)[1]);
+  const anchorY = Number(chart.svg.match(/transform="rotate\(-45 [\d.]+ ([\d.]+)\)">After the slow path<\/text>/)[1]);
+  const fontSize = Number(chart.svg.match(/class="pele-axis-labels" font-size="([\d.]+)"/)[1]);
+  assert.ok(titleY >= anchorY + 'After the slow path'.length * fontSize * 0.3, 'the title clears the diagonal labels');
+  const [minY, height] = chart.svg.match(/viewBox="[\d.-]+ ([\d.-]+) [\d.-]+ ([\d.-]+)"/).slice(1).map(Number);
+  assert.ok(minY + height >= titleY + fontSize * 0.3);
+});
+
+test('a wrapped category label hangs each line from its own baseline', async () => {
+  const { chartFromData, compileExplainerChart } = await import('../archify/explainer/charts.mjs');
+  const built = chartFromData(Buffer.from('name,value\n"North, ""east""\nSouth campus",60\n"West campus building",40\n"East annex",20\n"Central office",10\n"Headquarters",5\n"Remote crew",8\n'), 'a.csv', { kind: 'bar', x: 'name', y: ['value'] });
+  const chart = compileExplainerChart(built.text);
+  const north = chart.svg.match(/transform="rotate\(-45 [\d.]+ ([\d.]+)\)">North, &quot;east&quot;<\/text>/);
+  const south = chart.svg.match(/transform="rotate\(-45 [\d.]+ ([\d.]+)\)">South campus<\/text>/);
+  assert.ok(north && south);
+  assert.ok(Number(south[1]) > Number(north[1]), 'the second line steps downward');
+  const fontSize = Number(chart.svg.match(/class="pele-axis-labels" font-size="([\d.]+)"/)[1]);
+  const [minY, height] = chart.svg.match(/viewBox="[\d.-]+ ([\d.-]+) [\d.-]+ ([\d.-]+)"/).slice(1).map(Number);
+  assert.ok(minY + height >= Number(south[1]) + 'South campus'.length * fontSize * 0.45);
+});
+
 test('the delivered page carries every restored category label', t => {
   const { status, html } = finalize(t, 'xychart-beta\n  x-axis ["周一晨跑", "周二游泳", "周三下午的测验", "周四排练", "周五接力赛", "周六家长会"]\n  bar "改之前" [80, 90, 70, 60, 88, 40]');
   assert.equal(status, 0);
