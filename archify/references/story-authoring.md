@@ -44,7 +44,7 @@ Give each area a distinct job:
 Selection & motion rules:
 - `anchor` selects a node; optional `via` selects an edge ID or array. Point or scene `action`: `trace` follows edges in order, `parallel` shows branches together, `relation` shows associations without live token transfer (default for `erd`, `class`, `tree`, `timeline`, `waterfall`).
 - For code excerpts, pass `--repo-root <repository>` to `story attach`. Point `code` selects `node` (default: `anchor`), `source` index, optional `fromLine`, `toLine`, and `emphasis` line numbers within verified bounds (at most 20 lines).
-- Point `image` shows a screen, such as a redacted screenshot of the step, in the side note: a relative path to a PNG, JPEG, WebP or SVG file of at most 2 MiB inside the brief's folder. `attach` embeds it in the story and rejects any other path or file. The note shows a thumbnail; a click, or Enter or Space on the focused thumbnail, pauses the story and opens the screen enlarged, and Esc, a click or Close returns to the note.
+- Point `image` shows a screen, such as a redacted screenshot of the step, in the side note: a relative path to a PNG, JPEG, WebP or SVG file of at most 2 MiB inside the brief's folder. `attach` embeds it in the story and rejects any other path or file. The note shows a thumbnail; a click, or Enter or Space on the focused thumbnail, pauses the story and opens the screen enlarged, and Esc, a click or Close returns to the note. Story image and video exports draw the thumbnail in its note; the enlarged screen is for reading only and never appears in an export.
 
 Attached Viewer video export defaults to **WebM (VP9/Opus), 1080p at 60 fps**. The export menu offers WebM and MP4. Downloads stream via `showSaveFilePicker` when supported. Programmatic `Archify.story.exportVideo()` returns a Blob. Pass `{format: "mp4"}` to request H.264/AAC.
 
@@ -61,6 +61,7 @@ node bin/archify.mjs story video <choreography.json> <out.mp4|out.webm> [--forma
 
 `svg`, `stage`, and `video` also accept the 3-positional single-diagram bridge `<native.html> <brief.json> <out>` to compile an existing brief into standalone SVGs, a stage player, or MP4/WebM video.
 With the single-diagram bridge, `story svg diagram.html brief.json story.svg` writes the animated `story.svg` and the static first frame `story.still.svg`. Use `--theme both` to produce one pair per theme.
+The bridge draws no point `image`: its SVGs, stage and video are the same as for the brief without images.
 
 Minimal `story-choreography` spec (validated against `schemas/story-choreography.schema.json`):
 
