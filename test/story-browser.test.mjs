@@ -17,6 +17,19 @@ let ffmpegProbe;
 const ffmpegInfo=()=>{if(!ffmpegProbe){let version='',allow=false;if(ffmpegBin){try{const banner=execFileSync(ffmpegBin,['-version'],{encoding:'utf8',timeout:5000});version=ffmpegVersion(banner);allow=isFfmpeg80(banner);}catch{}}ffmpegProbe={version,allow};}return ffmpegProbe;};
 const ffprobeBin=process.env.ARCHIFY_FFPROBE||'ffprobe';
 const audioPackets=file=>{const probe=spawnSync(ffprobeBin,['-v','error','-select_streams','a:0','-count_packets','-show_entries','stream=nb_read_packets','-of','default=nw=1:nk=1',file],{encoding:'utf8',timeout:5000});if(probe.error||probe.status!==0)return {count:NaN,error:probe.stderr?.trim()||probe.error?.message||`ffprobe exited ${probe.status}`};const count=Number.parseInt(probe.stdout?.trim(),10);return {count,error:Number.isInteger(count)?'':`unexpected ffprobe output: ${probe.stdout?.trim()||'<empty>'}`};};
+const crcTable=Uint32Array.from({length:256},(_,n)=>{let c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;return c>>>0;});
+const crc32=bytes=>{let c=0xffffffff;for(const byte of bytes)c=crcTable[(c^byte)&0xff]^(c>>>8);return (c^0xffffffff)>>>0;};
+const pngChunk=(type,data)=>{const out=Buffer.alloc(12+data.length);out.writeUInt32BE(data.length,0);out.write(type,4,'ascii');data.copy(out,8);out.writeUInt32BE(crc32(out.subarray(4,8+data.length)),8+data.length);return out;};
+const solidPng=(width,height,color)=>{const header=Buffer.alloc(13);header.writeUInt32BE(width,0);header.writeUInt32BE(height,4);header[8]=8;header[9]=2;const row=Buffer.concat([Buffer.alloc(1),...Array.from({length:width},()=>Buffer.from(color))]);return Buffer.concat([Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]),pngChunk('IHDR',header),pngChunk('IDAT',deflateSync(Buffer.concat(Array.from({length:height},()=>row)))),pngChunk('IEND',Buffer.alloc(0))]);};
+// A one-point Story whose note shows screens/<name>.
+function screenStory(dir,name,bytes,text){
+  const source=path.join(dir,'source.html'),plan=path.join(dir,'brief.json'),output=path.join(dir,'story.html'),cli=path.join(skill,'bin/archify.mjs');
+  execFileSync(process.execPath,[cli,'render','workflow',path.join(skill,'examples/agent-tool-call.workflow.json'),source]);
+  fs.mkdirSync(path.join(dir,'screens'));fs.writeFileSync(path.join(dir,'screens',name),bytes);
+  fs.writeFileSync(plan,JSON.stringify({version:2,title:'Show the screen of a step',intro:'Establish the flow.',outro:'Return to the flow.',scenes:[{title:'Read the screen',points:[{anchor:'approval',title:'The reviewer approves the call',text,image:'screens/'+name}]}]}));
+  execFileSync(process.execPath,[cli,'story','attach',source,plan,output,'--json']);
+  return output;
+}
 const decodeAudio=(file,seconds,label,tolerance)=>{const decoded=spawnSync(ffmpegBin,['-v','error','-i',file,'-map','0:a:0','-f','f32le','-ac','2','-ar','48000','-'],{timeout:15000}),info=ffmpegInfo(),log=decodeDiagnostics(decoded.stderr,{allowFlushNoise:info.allow});assert.ok(!decoded.error,`${label} decoder could not run: ${decoded.error?.message||decoded.error}`);assert.equal(decoded.status,0,decoded.stderr?.toString());assert.equal(log.text,'',`${label} decodes without timestamp errors (ffmpeg ${info.version||'unknown'}, tolerated ${log.tolerated})`);const frames=decoded.stdout.length/(2*4),probed=audioPackets(file),packets=probed.count;assert.ok(audioIsComplete(frames,packets),`${label} has ${frames} decoded samples from ${packets} Opus packets (ffmpeg ${info.version||'unknown'})${probed.error?`; ${probed.error}`:''}`);assert.ok(Math.abs(frames/48000-seconds)<tolerance,`${label} decodes for the requested interval (${tolerance}s)`);assert.ok(decoded.stdout.some(byte=>byte!==0),`${label} contains sound`);};
 
 test('MP4 preserves reordered video frames and trims AAC encoder priming',{
@@ -301,12 +314,8 @@ test('a point screen opens enlarged by pointer or keyboard, pauses the story and
   skip:chrome?false:'Set ARCHIFY_CHROME for the real-browser story check.',
 },async t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'archify-story-screen-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
-  const source=path.join(dir,'source.html'),plan=path.join(dir,'brief.json'),output=path.join(dir,'story.html'),cli=path.join(skill,'bin/archify.mjs');
-  execFileSync(process.execPath,[cli,'render','workflow',path.join(skill,'examples/agent-tool-call.workflow.json'),source]);
-  fs.mkdirSync(path.join(dir,'screens'));
-  fs.writeFileSync(path.join(dir,'screens/approval.svg'),'<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900"><rect width="1440" height="900" fill="#f4f7fb"/><text x="80" y="160" font-size="56" fill="#1f2a3a">Approve the tool call</text></svg>');
-  fs.writeFileSync(plan,JSON.stringify({version:2,title:'Show the screen of a step',intro:'Establish the flow.',outro:'Return to the flow.',scenes:[{title:'Read the screen',points:[{anchor:'approval',title:'The reviewer approves the call',text:'The screen shows what the reviewer decides on: the tool, its arguments and the risk the planner assigned. '.repeat(6).trim(),image:'screens/approval.svg'}]}]}));
-  execFileSync(process.execPath,[cli,'story','attach',source,plan,output,'--json']);
+  const output=screenStory(dir,'approval.svg','<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900"><rect width="1440" height="900" fill="#f4f7fb"/><text x="80" y="160" font-size="56" fill="#1f2a3a">Approve the tool call</text></svg>',
+    'The screen shows what the reviewer decides on: the tool, its arguments and the risk the planner assigned. '.repeat(6).trim());
   const browser=new ChromeVisualBrowser(chrome);t.after(()=>browser.close());const session=await browser.sessionPromise,errors=[];
   browser.cdp.subscribe(event=>{if(event.method==='Runtime.exceptionThrown')errors.push(event.params.exceptionDetails.exception?.description||event.params.exceptionDetails.text);});
   const send=(method,params={})=>browser.cdp.send(method,params,session,30000);
@@ -340,18 +349,8 @@ test('a dense note stays above the caption when its screen loads after the note 
   timeout:60000,skip:chrome?false:'Set ARCHIFY_CHROME for the real-browser story check.',
 },async t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'archify-story-screen-load-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
-  const source=path.join(dir,'source.html'),plan=path.join(dir,'brief.json'),output=path.join(dir,'story.html'),cli=path.join(skill,'bin/archify.mjs');
-  execFileSync(process.execPath,[cli,'render','workflow',path.join(skill,'examples/agent-tool-call.workflow.json'),source]);
-  fs.mkdirSync(path.join(dir,'screens'));
   // A PNG, since Chrome keeps a decoded SVG screen through garbage collection.
-  const crcTable=Uint32Array.from({length:256},(_,n)=>{let c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;return c>>>0;});
-  const crc32=bytes=>{let c=0xffffffff;for(const byte of bytes)c=crcTable[(c^byte)&0xff]^(c>>>8);return (c^0xffffffff)>>>0;};
-  const chunk=(type,data)=>{const out=Buffer.alloc(12+data.length);out.writeUInt32BE(data.length,0);out.write(type,4,'ascii');data.copy(out,8);out.writeUInt32BE(crc32(out.subarray(4,8+data.length)),8+data.length);return out;};
-  const width=625,height=618,header=Buffer.alloc(13);header.writeUInt32BE(width,0);header.writeUInt32BE(height,4);header[8]=8;header[9]=2;
-  const rows=Buffer.alloc((width*3+1)*height,0xee);for(let y=0;y<height;y++)rows[y*(width*3+1)]=0;
-  fs.writeFileSync(path.join(dir,'screens/approval.png'),Buffer.concat([Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]),chunk('IHDR',header),chunk('IDAT',deflateSync(rows)),chunk('IEND',Buffer.alloc(0))]));
-  fs.writeFileSync(plan,JSON.stringify({version:2,title:'Show the screen of a step',intro:'Establish the flow.',outro:'Return to the flow.',scenes:[{title:'Read the screen',points:[{anchor:'approval',title:'The reviewer approves the call',text:'The screen shows what the reviewer decides on: the tool, its arguments and the risk the planner assigned. '.repeat(3).trim(),image:'screens/approval.png'}]}]}));
-  execFileSync(process.execPath,[cli,'story','attach',source,plan,output,'--json']);
+  const output=screenStory(dir,'approval.png',solidPng(625,618,[0xee,0xee,0xee]),'The screen shows what the reviewer decides on: the tool, its arguments and the risk the planner assigned. '.repeat(3).trim());
   const browser=new ChromeVisualBrowser(chrome);t.after(()=>browser.close());const session=await browser.sessionPromise;
   const send=(method,params={})=>browser.cdp.send(method,params,session,30000);
   const evaluate=async expression=>{const result=await send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true,userGesture:true});assert.equal(result.exceptionDetails,undefined,result.exceptionDetails?.exception?.description);return result.result?.value;};
@@ -368,7 +367,6 @@ test('a dense note stays above the caption when its screen loads after the note 
   assert.equal(shown.screenLoaded,true);
   assert.ok(shown.noteBottom<=shown.captionTop,`the note (bottom ${shown.noteBottom}px) stays above the caption (top ${shown.captionTop}px)`);
 });
-
 
 test('story snapshots preserve appearance across styles, cascade capabilities and authored animations',{
   timeout:120000,skip:chrome?false:'Set ARCHIFY_CHROME for story snapshot compatibility.'
