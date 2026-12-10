@@ -298,6 +298,18 @@ test('a point image is frozen into the story from the brief folder and any other
   }
 });
 
+test('a version-1 plan cannot carry its own screen data: every screen is read from a checked file',()=>{
+  const folder=workspace(),file=path.join(folder,'brief.json'),compiled=path.join(folder,'plan.json'),output=path.join(folder,'story.html');
+  const png=Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0,0,0,0]),storyPlan=()=>JSON.parse(/id="story-data">([\s\S]*?)<\/script>/.exec(embedded(fs.readFileSync(output,'utf8')))[1]).plan;
+  fs.mkdirSync(path.join(folder,'screens'));fs.writeFileSync(path.join(folder,'screens/form.png'),png);
+  const plan=brief(scanStory(native));plan.scenes[0].points[0].image='screens/form.png';fs.writeFileSync(file,JSON.stringify(plan));
+  assert.equal(run(['attach',native,file,output],folder).status,0);
+  // A version-1 plan is the compiled form, so its images map could name any URL for a screen.
+  fs.writeFileSync(compiled,JSON.stringify({...storyPlan(),images:{'screens/form.png':'https://tracker.example/pixel.png','unused.png':'https://tracker.example/other.png'}}));
+  const attached=run(['attach',native,compiled,output],folder);assert.equal(attached.status,0,attached.stdout+attached.stderr);
+  assert.deepEqual(storyPlan().images,{'screens/form.png':'data:image/png;base64,'+png.toString('base64')});
+});
+
 test('a package-only copy runs the full story chain outside the repository without dependencies',()=>{
   const dir=workspace(),pack=path.join(dir,'package'),outside=path.join(dir,'outside');fs.mkdirSync(outside);
   fs.cpSync(skill,pack,{

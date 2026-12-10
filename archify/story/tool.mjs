@@ -149,6 +149,7 @@ export function buildStory(file,planFile,out,{standalone=false,repoRoot}={}){
   if(plan.version!==1||!plan.shots?.length)throw Error('Invalid story plan.');
   if(plan.scopeStyle&&plan.scopeStyle!=='field')throw Error('Unknown scope presentation.');
   if(plan.opening&&!openingModes.includes(plan.opening))throw Error('Opening must be auto, fit, scan-x or scan-y.');
+  const images={};
   for(const base of plan.shots){
     if(base.explain){const {explain,...common}=base;base.explain={...common,...explain};}
     for(const variant of [base,base.explain].filter(Boolean)){
@@ -174,12 +175,14 @@ export function buildStory(file,planFile,out,{standalone=false,repoRoot}={}){
         if(!Number.isFinite(note.at??1.45)||!Number.isFinite(note.until??variant.duration)|| (note.at??1.45)<0 || (note.until??variant.duration)>(variant.duration) || (note.at??1.45)>=(note.until??variant.duration))throw Error('Invalid annotation time range.');
         for(const id of note.relations||[])if(!edges.has(id))throw Error('Unknown annotation relationship '+id);
         if(note.code)note.excerpt=excerpt(note.code,note.anchor,facts,repoRoot);
-        if(note.image)(plan.images??={})[note.image]??=imageData(note.image,planFile);
+        if(note.image)images[note.image]??=imageData(note.image,planFile);
       }
     }
     if(base.preset==='establish')base.duration=Math.min(6,base.duration);
     if(base.explain&&(base.explain.preset||base.preset)==='establish')base.explain.duration=Math.min(6,base.explain.duration??base.duration);
   }
+  // Screens come only from files checked here, never from an images map a version-1 plan carries.
+  plan.images=Object.keys(images).length?images:undefined;
   const styles=source.tree.filter(node=>node.tagName==='style').map(node=>(node.childNodes||[]).map(child=>child.value||'').join('')).join('\n');
   const nativeMotion=fs.readFileSync(path.join(here,'native-motion.js'),'utf8');
   const data=JSON.stringify({plan,source:{file:path.basename(file),sha256:createHash('sha256').update(source.html).digest('hex')},facts}).replace(/</g,'\\u003c');
