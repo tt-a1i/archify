@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1463,
+  "author": "GabrielMesquitaOliveira",
+  "title": "feat(locales): bundle Brazilian Portuguese (pt-BR) Viewer catalog",
+  "mergedAt": "2026-12-10T01:52:23Z",
+  "mergeCommit": "27ae7af7e327a5dea9e6676b2805841a175c74fc",
+  "url": "https://github.com/tt-a1i/archify/pull/1463"
+}
