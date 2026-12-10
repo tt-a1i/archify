@@ -281,6 +281,8 @@ test('wide letters rotate and a vertical label with fullwidth punctuation stays 
   assert.match(wide.svg, /transform="rotate\(-45 [\d.]+ [\d.]+\)">MMMMMMMMMM<\/text>/);
   assert.match(wide.svg, /text-anchor="middle">iiiiiiiiii<\/text>/);
   assert.match(wide.svg, /text-anchor="middle">ok<\/text>/);
+  const labelY = name => Number(wide.svg.match(new RegExp(`<text x="[\\d.-]+" y="([\\d.]+)" text-anchor="middle">${name}</text>`, 'u'))[1]);
+  assert.equal(labelY('ok'), labelY('iiiiiiiiii'), 'a fitting label stays on the axis instead of being read as the title');
   const full = compileExplainerChart('xychart-beta\n  x-axis ["一", "二", "星期三（下午）测验", "四", "五", "六"]\n  bar [1, 2, 3, 4, 5, 6]');
   const fontSize = Number(full.svg.match(/class="pele-axis-labels" font-size="([\d.]+)"/)[1]);
   const y = Number(full.svg.match(/<text\b[^>]* y="([\d.]+)"[^>]*writing-mode="vertical-rl">星期三（下午）测验<\/text>/)[1]);
@@ -295,6 +297,11 @@ test('an x-axis title sits below rotated category labels', async () => {
   const anchorY = Number(chart.svg.match(/transform="rotate\(-45 [\d.]+ ([\d.]+)\)">After the slow path<\/text>/)[1]);
   const fontSize = Number(chart.svg.match(/class="pele-axis-labels" font-size="([\d.]+)"/)[1]);
   assert.ok(titleY >= anchorY + 'After the slow path'.length * fontSize * 0.3, 'the title clears the diagonal labels');
+  const short = compileExplainerChart('xychart-beta\n  x-axis "Quarter" ["a much longer first category", ok, B]\n  bar [1, 2, 3]');
+  const labelY = name => Number(short.svg.match(new RegExp(`<text x="[\\d.-]+" y="([\\d.]+)" text-anchor="middle">${name}</text>`, 'u'))[1]);
+  const shortTitleY = Number(short.svg.match(/<text x="[\d.-]+" y="([\d.]+)" text-anchor="middle">Quarter<\/text>/)[1]);
+  assert.equal(labelY('B'), labelY('ok'), 'the last fitting label stays on the axis');
+  assert.ok(shortTitleY > labelY('B') + fontSize, 'the title still clears the diagonal label');
   const [minY, height] = chart.svg.match(/viewBox="[\d.-]+ ([\d.-]+) [\d.-]+ ([\d.-]+)"/).slice(1).map(Number);
   assert.ok(minY + height >= titleY + fontSize * 0.3);
 });
