@@ -290,6 +290,17 @@ test('wide letters rotate and a vertical label with fullwidth punctuation stays 
   assert.ok(minY + height >= y + [...'星期三（下午）测验'].length * fontSize, 'every upright character stays inside the viewBox');
 });
 
+test('a y-axis title stays upright while the x-axis title moves down', async () => {
+  const { compileExplainerChart } = await import('../archify/explainer/charts.mjs');
+  const chart = compileExplainerChart('xychart-beta\n  x-axis "Quarter" ["a much longer first category", ok, B]\n  y-axis "Revenue" 0 --> 10\n  bar [1, 2, 3]');
+  assert.match(chart.svg, /<g transform="translate\([\d.-]+,[\d.-]+\) rotate\(-90\)"><text x="0" y="[\d.-]+" text-anchor="middle">Revenue<\/text><\/g>/);
+  const y = Number(chart.svg.match(/rotate\(-90\)"><text x="0" y="([\d.-]+)"/)[1]);
+  const labelY = Number(chart.svg.match(/<text x="[\d.-]+" y="([\d.]+)" text-anchor="middle">B<\/text>/)[1]);
+  const titleY = Number(chart.svg.match(/<text x="[\d.-]+" y="([\d.]+)" text-anchor="middle">Quarter<\/text>/)[1]);
+  assert.ok(titleY > labelY, 'the x-axis title still clears the labels');
+  assert.ok(y < labelY, 'the vertical title keeps its own place');
+});
+
 test('an x-axis title sits below rotated category labels', async () => {
   const { compileExplainerChart } = await import('../archify/explainer/charts.mjs');
   const chart = compileExplainerChart('xychart-beta\n  x-axis "Quarter" ["Before release", "After the slow path", "P99 tail latency", "Mean response", "Median response", "Throughput drop", "Error budget", "Queue delay"]\n  line [80, 90, 600, 70, 75, 40, 20, 55]');
