@@ -364,6 +364,20 @@ test('a restored second line stays below the axis and a diagonal clears the left
   assert.ok(minX < -24.5, 'the diagonal stays inside the left edge');
 });
 
+test('an init directive that turns the chart horizontal keeps its numeric axis', async () => {
+  const { compileExplainerChart } = await import('../archify/explainer/charts.mjs');
+  const chart = compileExplainerChart('%%{init: {"xyChart": {"chartOrientation": "horizontal"}}}%%\n  xychart-beta\n  x-axis ["a much longer first category", "ok", "B", "C", "D", "E"]\n  bar [1, 2, 3, 4, 5, 6]');
+  assert.equal(chart.error, undefined);
+  assert.match(chart.svg, /text-anchor="middle">0<\/text>/, 'the value ticks stay numeric');
+  assert.doesNotMatch(chart.svg, /text-anchor="middle">ok<\/text>/, 'no category name lands on the value axis');
+  assert.doesNotMatch(chart.svg, /rotate\(-45|writing-mode="vertical-rl"/);
+  for (const name of ['a much longer first category', 'ok', 'B', 'C', 'D', 'E']) {
+    assert.equal([...chart.svg.matchAll(new RegExp(`>${name}</text>`, 'g'))].length, 1, name);
+  }
+  const headerWins = compileExplainerChart('%%{init: {"xyChart": {"chartOrientation": "horizontal"}}}%%\n  xychart-beta vertical\n  x-axis ["a much longer first category", "ok", "B", "C", "D", "E"]\n  bar [1, 2, 3, 4, 5, 6]');
+  assert.match(headerWins.svg, /transform="rotate\(-45 [\d.]+ [\d.]+\)">a much longer first category<\/text>/, 'the header orientation still wins');
+});
+
 test('the delivered page carries every restored category label', t => {
   const { status, html } = finalize(t, 'xychart-beta\n  x-axis ["周一晨跑", "周二游泳", "周三下午的测验", "周四排练", "周五接力赛", "周六家长会"]\n  bar "改之前" [80, 90, 70, 60, 88, 40]');
   assert.equal(status, 0);
