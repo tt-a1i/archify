@@ -212,3 +212,50 @@ test('pie diagnostics retain authored blank and showData lines', async () => {
     assert.equal(compileExplainerChart(input.replaceAll('\n', '\r\n')).svg, canonical);
   }
 });
+
+test('a chart keeps every category label, so short names stay horizontal', async () => {
+  const { compileExplainerChart } = await import('../archify/explainer/charts.mjs');
+  const chart = compileExplainerChart('xychart-beta\n  x-axis ["周一晨跑", "周二游泳", "周三下午的测验", "周四排练", "周五接力赛", "周六家长会"]\n  bar [80, 90, 70, 60, 88, 40]');
+  for (const name of ['周一晨跑', '周二游泳', '周三下午的测验', '周四排练', '周五接力赛', '周六家长会']) assert.ok(chart.svg.includes(`>${name}</text>`), name);
+  assert.match(chart.svg, / writing-mode="vertical-rl">周三下午的测验<\/text>/);
+  for (const name of ['周一晨跑', '周六家长会']) assert.match(chart.svg, new RegExp(` text-anchor="middle">${name}</text>`), name);
+  assert.ok(Number(chart.svg.match(/viewBox="0 0 480 (\d+)"/)[1]) > 300, 'the taller labels stay inside the viewBox');
+  assert.ok(chart.height > 300);
+});
+
+test('long Latin category labels hang at -45 degrees without leaving the viewBox', async () => {
+  const { compileExplainerChart } = await import('../archify/explainer/charts.mjs');
+  const chart = compileExplainerChart('xychart-beta\n  x-axis ["Before release", "After the slow path", "P99 tail latency", "Mean response", "Median response", "Throughput drop", "Error budget", "Queue delay"]\n  bar [80, 90, 600, 70, 75, 40, 20, 55]');
+  for (const name of ['Before release', 'After the slow path', 'Throughput drop', 'Queue delay']) {
+    assert.equal([...chart.svg.matchAll(new RegExp(`>${name}</text>`, 'g'))].length, 1, name);
+  }
+  assert.match(chart.svg, /transform="rotate\(-45 [\d.]+ [\d.]+\)">After the slow path<\/text>/);
+  assert.ok(Number(chart.svg.match(/viewBox="0 0 480 (\d+)"/)[1]) > 260, 'the diagonals extend the viewBox');
+  const edge = compileExplainerChart('xychart-beta\n  x-axis ["A very long category label that reaches past the left edge", "Short"]\n  bar [80, 600]');
+  assert.ok(Number(edge.svg.match(/viewBox="(-?[\d.]+) /)[1]) < 0, 'a diagonal that crosses x=0 widens the viewBox left');
+  assert.ok(edge.width > 480);
+  assert.match(edge.svg, />A very long category label that reaches past the left edge<\/text>/);
+});
+
+test('short xychart categories and horizontal xycharts keep their existing labels', async () => {
+  const { compileExplainerChart } = await import('../archify/explainer/charts.mjs');
+  const short = compileExplainerChart('xychart-beta\n  x-axis ["前", "后"]\n  bar [80, 600]');
+  assert.doesNotMatch(short.svg, /writing-mode|rotate\(-45/);
+  assert.match(short.svg, /viewBox="0 0 480 260"/);
+  assert.doesNotMatch(short.svg, /pele-legend/);
+  const named = compileExplainerChart('xychart-beta\n  x-axis ["前", "后"]\n  bar "改之前" [80, 600]\n  bar "改完后" [70, 500]');
+  assert.match(named.svg, /pele-legend/);
+  assert.match(named.svg, />改之前<\/text>/);
+  assert.match(named.svg, />改完后<\/text>/);
+  const horizontal = compileExplainerChart('xychart-beta horizontal\n  x-axis ["星期三下午的数学小测验", "星期四早上的语文默写", "星期五的家长会", "星期六的运动会"]\n  bar [80, 90, 70, 60]');
+  for (const name of ['星期三下午的数学小测验', '星期四早上的语文默写', '星期五的家长会', '星期六的运动会']) assert.ok(horizontal.svg.includes(`>${name}</text>`), name);
+  assert.doesNotMatch(horizontal.svg, /writing-mode|rotate\(-45/);
+  assert.match(horizontal.svg, /viewBox="0 0 480 260"/);
+});
+
+test('the delivered page carries every restored category label', t => {
+  const { status, html } = finalize(t, 'xychart-beta\n  x-axis ["周一晨跑", "周二游泳", "周三下午的测验", "周四排练", "周五接力赛", "周六家长会"]\n  bar "改之前" [80, 90, 70, 60, 88, 40]');
+  assert.equal(status, 0);
+  for (const name of ['周一晨跑', '周二游泳', '周三下午的测验', '周四排练', '周五接力赛', '周六家长会']) assert.ok(html.includes(`>${name}</text>`), name);
+  assert.match(html, /class="pele pele-xychart"/);
+});

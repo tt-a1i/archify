@@ -34,6 +34,101 @@ function pieLegend(model) {
   return model;
 }
 
+// Pele widens its label stride when one name is wider than its band and drops every name it
+// skipped. A dropped name is absent from the SVG, so it cannot be recovered by styling later.
+// Keep the labels Pele drew well and rebuild only the missing or crowded ones.
+const CJK = /\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}/u;
+const ENTITY = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0', bsol: '\\', num: '#', percnt: '%', colon: ':', para: '¶' };
+const XML_TEXT = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
+
+// Written labels carry authored entities, and Pele decodes them before it writes SVG text. Reading
+// a parsed category back needs the same decode before the text is written out again.
+function labelLines(category, fontSize) {
+  return category.replace(/&(#[xX]?[0-9a-fA-F]+|[a-zA-Z]+);/gu, (entity, name) => {
+    if (name[0] !== '#') return ENTITY[name.toLowerCase()] ?? entity;
+    const code = /^[xX]/u.test(name) ? parseInt(name.slice(1), 16) : Number(name.slice(1));
+    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : entity;
+  }).split(/\r?\n/u).map(line => line.replace(/[ \t]+/gu, ' ').trim()).filter(Boolean)
+    .map(line => ({ text: line, width: [...line].reduce((total, character) => total + (CJK.test(character) ? fontSize : fontSize * 0.55), 0) }));
+}
+
+const xmlText = text => text.replace(/[&<>"]/gu, character => XML_TEXT[character]);
+const chartNumber = value => Number(value.toFixed(2));
+
+// Wide CJK names stand upright so each character stays readable; wide Latin names hang away from
+// the plot. The viewBox grows downward, and grows left when a diagonal would cross the left edge.
+function fitXychartCategoryLabels(svg, model) {
+  if (model?.orientation === 'horizontal' || model?.xAxis?.type !== 'band' || !model.xAxis.categories?.length) return null;
+  const group = /<g class="pele-axis-labels"[^>]*>[\s\S]*?<\/g>/u.exec(svg);
+  const axis = /<path class="pele-axis" d="M([\d.-]+),[\d.-]+V([\d.-]+)M[\d.-]+,([\d.-]+)H([\d.-]+)/u.exec(svg);
+  const box = /viewBox="([\d.-]+) ([\d.-]+) ([\d.-]+) ([\d.-]+)"/u.exec(svg);
+  const font = group && /font-size="([\d.]+)"/u.exec(group[0]);
+  if (!group || !axis || !box || !font) return null;
+  const categories = model.xAxis.categories;
+  const left = Number(axis[1]), baseline = Number(axis[2]), right = Number(axis[4]);
+  const fontSize = Number(font[1]);
+  const lineHeight = Math.round(fontSize * 1.5);
+  // Pele puts a one-line label 8px below the axis, one half line further, plus its own descent.
+  const textY = baseline + 8 + lineHeight / 2 + fontSize * 0.35;
+  const band = (right - left) / categories.length;
+  const centers = categories.map((_, index) => left + (index + 0.5) * band);
+  const drawn = [], kept = new Map(), placed = new Set();
+  for (const block of group[0].matchAll(/<text\b[^>]*text-anchor="middle"[^>]*>[\s\S]*?<\/text>/gu)) {
+    const anchor = Number(/<text\b[^>]*?\bx="([\d.-]+)"/u.exec(block[0])?.[1] ?? /<tspan\b[^>]*?\bx="([\d.-]+)"/u.exec(block[0])?.[1]);
+    const index = Number.isFinite(anchor) ? centers.findIndex(center => Math.abs(center - anchor) < band / 2) : -1;
+    drawn.push({ index, start: block.index, raw: block[0] });
+    if (index >= 0) { placed.add(index); kept.set(index, block[0]); }
+  }
+  const labels = new Map(), replaced = new Set();
+  let depth = Number(box[2]) + Number(box[4]), edge = Number(box[1]);
+  categories.forEach((category, index) => {
+    const lines = labelLines(category, fontSize);
+    const width = Math.max(0, ...lines.map(line => line.width));
+    if (width <= band && placed.has(index)) return;
+    replaced.add(index);
+    if (!lines.length) return;
+    const x = chartNumber(centers[index]);
+    const top = chartNumber(textY);
+    const stacked = (lines.length - 1) * lineHeight;
+    const rows = lines.map((line, row) => `<tspan x="${x}" y="${chartNumber(textY - (lines.length - 1 - row) * lineHeight)}">${xmlText(line.text)}</tspan>`).join('');
+    if (width <= band) {
+      labels.set(index, lines.length === 1 ? `<text x="${x}" y="${top}" text-anchor="middle">${xmlText(lines[0].text)}</text>` : `<text text-anchor="middle" xml:space="preserve">${rows}</text>`);
+      return;
+    }
+    if (lines.length === 1 && CJK.test(lines[0].text)) {
+      labels.set(index, `<text x="${x}" y="${baseline + 8}" text-anchor="start" writing-mode="vertical-rl">${xmlText(lines[0].text)}</text>`);
+      depth = Math.max(depth, baseline + 8 + width + fontSize * 0.25);
+      return;
+    }
+    const transform = `rotate(-45 ${x} ${top})`;
+    labels.set(index, lines.length === 1
+      ? `<text x="${x}" y="${top}" text-anchor="end" transform="${transform}">${xmlText(lines[0].text)}</text>`
+      : `<text text-anchor="end" transform="${transform}" xml:space="preserve">${rows}</text>`);
+    const run = width * Math.SQRT1_2;
+    depth = Math.max(depth, textY + stacked + run + fontSize * 0.25);
+    edge = Math.min(edge, centers[index] - run);
+  });
+  if (!replaced.size) return null;
+  // Category labels are written in category order so assistive tech reads them along the axis;
+  // labels that still fit keep their original markup byte for byte.
+  const ordered = categories.map((_, index) => (replaced.has(index) ? labels.get(index) : kept.get(index))).filter(Boolean);
+  let rebuilt = '', cursor = 0;
+  for (const block of drawn) {
+    rebuilt += group[0].slice(cursor, block.start) + (block.index < 0 ? block.raw : '');
+    cursor = block.start + block.raw.length;
+  }
+  let next = svg.replace(group[0], () => (rebuilt + group[0].slice(cursor)).replace(/<\/g>$/u, ordered.join('') + '</g>'));
+  if (depth <= Number(box[2]) + Number(box[4]) && edge >= Number(box[1])) return { svg: next, width: Number(box[3]), height: Number(box[4]) };
+  const minX = Math.floor(edge * 100) / 100;
+  const width = chartNumber(Number(box[1]) + Number(box[3]) - minX);
+  const height = Math.ceil(depth);
+  next = next.replace(/^<svg\b[^>]*>/u, tag => tag
+    .replace(/viewBox="[^"]*"/u, `viewBox="${minX} ${Number(box[2])} ${width} ${height}"`)
+    .replace(/\swidth="[^"]*"/u, ` width="${width}"`)
+    .replace(/\sheight="[^"]*"/u, ` height="${height}"`));
+  return { svg: next, width, height };
+}
+
 /** Render a Mermaid chart to static SVG, or return a located diagnostic reason. */
 export function compileExplainerChart(text) {
   const type = detectType(text);
@@ -43,7 +138,9 @@ export function compileExplainerChart(text) {
     const result = render(input, { padding: 8, fontSize: 13, links: false, images: false, config: { xyChart: { width: 480, height: 260, showDataLabel: true }, quadrantChart: { chartWidth: 400, chartHeight: 400 } } });
     // A rotated CJK axis title lies on its side; vertical writing keeps the characters upright.
     const svg = result.svg.replace(/<g transform="translate\(([\d.-]+),([\d.-]+)\) rotate\(-90\)"><text x="0" y="[\d.-]+" text-anchor="middle">([^<]*\p{Script=Han}[^<]*)<\/text><\/g>/gu, (_, x, y, label) => `<text x="${x}" y="${y}" text-anchor="middle" writing-mode="vertical-rl">${label}</text>`);
-    return { svg, width: result.width, height: result.height, type: result.type };
+    // The parsed model is read only here: rendering it instead of the text changes the layout.
+    const fitted = type === 'xychart' ? fitXychartCategoryLabels(svg, parse(text)) : null;
+    return { svg: fitted?.svg ?? svg, width: fitted?.width ?? result.width, height: fitted?.height ?? result.height, type: result.type };
   } catch (error) {
     if (!(error instanceof PeleError)) throw error;
     const supported = 'pie, xychart-beta (bar and line), quadrantChart, sankey-beta, radar-beta or venn-beta';
