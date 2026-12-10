@@ -6,6 +6,10 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 > Development identity: `v3.3.6-dev.1`. Not a stable release.
 
+### Added
+
+- **Bundled Brazilian Portuguese Viewer catalog.** Set `meta.locale: "pt-BR"` to localize all 542 Viewer messages without `meta.translations`. Authored diagram content stays unchanged.
+
 ### Fixed
 
 - **Workflow label offsets (#1405).** `labelDx` and `labelDy` on an automatic edge now move only that edge's label. They no longer reroute unrelated edges or collapse automatic vertical-stack spacing. An offset is measured from that edge's automatic label position, so an explicit zero matches an omitted field. On schema 2, clearance still rejects a shifted label that lands on a node, another label, or a lane, group, or phase heading. A phase heading is the painted title chip and the phase rule, so a label in the empty span stays accepted. A suggested repair is kept when applying it compiles, or when it clears this label and every remaining new error is another label covering a heading. A `labelAt` that clears the phase span after the pin narrows the columns is still offered. A same-column cross-lane straighten is no longer skipped just because `labelDx` or `labelDy` is present. `labelSegment` and `bias` still participate.
@@ -134,9 +138,6 @@ Across 176 replayed JSON inputs (39 checked-in examples across all 11 types + 13
 ### Release follow-up
 - The stable update manifest (`docs/skill-updates/archify/stable.json`) remains on `v3.3.0` until the `v3.3.1` GitHub Release is published and its `archify.zip` digest is verified.
 - The separately versioned DSH plugin (`integrations/deepseek-harness/release.json`, currently `1.2.0`) is explicitly deferred and remains on `1.2.0` until the next DSH bundle cycle.
-
-### Added
-- **Bundled Brazilian Portuguese Viewer catalog.** Set `meta.locale: "pt-BR"` to localize all 542 Viewer messages without `meta.translations`. Authored diagram content stays unchanged.
 
 ## [3.3.0] — 2026-11-23
 

@@ -8,6 +8,7 @@
     { "locale": "ar", "file": "ar.json" },
     { "locale": "ru", "file": "ru.json" },
     { "locale": "th", "file": "th.json" },
+    { "locale": "ja", "file": "ja.json" },
     { "locale": "pt-BR", "file": "pt-BR.json" }
   ]
 }

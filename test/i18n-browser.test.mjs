@@ -203,6 +203,21 @@ const BROWSER_LOCALES = {
     },
     shareCardFailure: 'ไม่พร้อมใช้งาน 2D canvas context สำหรับ การ์ดแชร์',
   },
+  ja: {
+    title: (type) => `ブラウザ翻訳-${type}`,
+    toolbarLabel: 'ダイアグラム表示コントロール',
+    finder: { hidden: false, title: 'ノードを検索', searchLabel: 'ダイアグラムノードを検索' },
+    route: { hidden: false, title: '開始ノードを選択', label: 'トレース済みルートをクリア' },
+    exportLabel: 'ダイアグラムをエクスポート',
+    exportMenuLabel: 'エクスポート',
+    exportMenuText: /ダイアグラムをコピー/,
+    presetBadges: {
+      'signal-flow': { header: 'シグナルフロー', plate: 'none' },
+      blueprint: { header: 'ブループリント / 改訂01', plate: '' },
+      editorial: { header: 'エディトリアル / フィールドノート', plate: 'ARCHIFY / プレート04' },
+    },
+    shareCardFailure: 'シェアカード の2Dキャンバスコンテキストを利用できません',
+  },
 };
 
 async function assertLocalizedViewer(browser, locale, expected) {
@@ -379,6 +394,17 @@ test('real Chrome keeps Thai Viewer controls, exports, and accessibility labels 
   const browser = new ChromeVisualBrowser(chromePath);
   try {
     await assertLocalizedViewer(browser, 'th', BROWSER_LOCALES.th);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('real Chrome keeps Japanese Viewer controls, exports, and accessibility labels localized', {
+  skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser localization regression.',
+}, async () => {
+  const browser = new ChromeVisualBrowser(chromePath);
+  try {
+    await assertLocalizedViewer(browser, 'ja', BROWSER_LOCALES.ja);
   } finally {
     await browser.close();
   }

@@ -28,6 +28,7 @@ never collapsed onto another catalog.
 | `ar` | jahfaliabdulrahman-dev | Complete: 486/486 keys with placeholder parity checked mechanically; not independently native-reviewed |
 | `ru` | uygnoey (#457 example catalog) | Complete: 516/516 keys with placeholder parity checked mechanically; count-neutral `.other` wording; UI fit reviewed in the bundled Viewer; not independently native-reviewed |
 | `th` | thititongumpun | Complete: 542/542 keys with placeholder parity checked mechanically; not independently native-reviewed |
+| `ja` | checked-in example catalog | Complete: 542/542 keys with placeholder parity checked mechanically; `.one`/`.other` share count-neutral wording; not independently native-reviewed |
 | `pt-BR` | GabrielMesquitaOliveira | Complete: 542/542 keys with placeholder parity checked mechanically; based on `examples/locales/pt.json`, completed and copy-edited for Brazilian Portuguese with AI assistance; UI fit checked in the bundled Viewer; not independently native-reviewed |
 
 Completeness checks prove key and placeholder coverage, not native wording,
