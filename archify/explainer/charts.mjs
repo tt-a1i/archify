@@ -104,10 +104,22 @@ function placeCategoryTitle(svg, depth, fontSize) {
   return { svg: svg.slice(0, at) + text + svg.slice(at + match[0].length), depth: y + fontSize * 0.35 };
 }
 
+// Pele applies %%{init: {...}}%% before it renders, and a header value still wins over the
+// directive. Reading that one field keeps the fitter off a chart drawn horizontally.
+function directiveDirection(text) {
+  let direction;
+  for (const [, body] of text.replace(/'/gu, '"').matchAll(/%%\{([\s\S]*?)\}%%/gu)) {
+    const value = /"chartOrientation"\s*:\s*"(horizontal|vertical)"/u.exec(body)?.[1];
+    if (value) direction = value;
+  }
+  return direction;
+}
+
 // Wide CJK names stand upright so each character stays readable; wide Latin names hang away from
 // the plot. The viewBox grows downward, and grows left when a diagonal would cross the left edge.
-function fitXychartCategoryLabels(svg, model) {
-  if (model?.orientation === 'horizontal' || model?.xAxis?.type !== 'band' || !model.xAxis.categories?.length) return null;
+function fitXychartCategoryLabels(svg, model, text) {
+  const direction = model?.orientation ?? directiveDirection(text);
+  if (direction === 'horizontal' || model?.xAxis?.type !== 'band' || !model.xAxis.categories?.length) return null;
   const group = /<g class="pele-axis-labels"[^>]*>[\s\S]*?<\/g>/u.exec(svg);
   const axis = /<path class="pele-axis" d="M([\d.-]+),[\d.-]+V([\d.-]+)M[\d.-]+,([\d.-]+)H([\d.-]+)/u.exec(svg);
   const box = /viewBox="([\d.-]+) ([\d.-]+) ([\d.-]+) ([\d.-]+)"/u.exec(svg);
@@ -196,7 +208,7 @@ export function compileExplainerChart(text) {
     // A rotated CJK axis title lies on its side; vertical writing keeps the characters upright.
     const svg = result.svg.replace(/<g transform="translate\(([\d.-]+),([\d.-]+)\) rotate\(-90\)"><text x="0" y="[\d.-]+" text-anchor="middle">([^<]*\p{Script=Han}[^<]*)<\/text><\/g>/gu, (_, x, y, label) => `<text x="${x}" y="${y}" text-anchor="middle" writing-mode="vertical-rl">${label}</text>`);
     // The parsed model is read only here: rendering it instead of the text changes the layout.
-    const fitted = type === 'xychart' ? fitXychartCategoryLabels(svg, parse(text)) : null;
+    const fitted = type === 'xychart' ? fitXychartCategoryLabels(svg, parse(text), text) : null;
     return { svg: fitted?.svg ?? svg, width: fitted?.width ?? result.width, height: fitted?.height ?? result.height, type: result.type };
   } catch (error) {
     if (!(error instanceof PeleError)) throw error;
