@@ -174,7 +174,10 @@ export function classifyPaths(paths, onFullPath) {
       } else if (!viewerWithoutMedia.has(name) && (name !== viewerTemplate || !viewerRebuild)) {
         media.add('full');
       }
-      own('viewer'); plan.generated = plan.browser = plan.package = true; continue;
+      own('viewer');
+      // Checked-in gallery, showcase, and checkout delta embed this CSS and template, not the README.
+      if ((name.startsWith('viewer/') && name !== 'viewer/README.md') || name === viewerTemplate) own('viewer-artifacts');
+      plan.generated = plan.browser = plan.package = true; continue;
     }
     // The companion PR Skill ships outside archify.zip, so it needs the PR
     // authoring suites and release-identity check without packaging gates.
