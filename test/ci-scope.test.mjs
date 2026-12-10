@@ -203,6 +203,8 @@ test('Viewer CSS and template changes select embedded artifact freshness without
 test('media fixtures and Story inputs select the check that reads them', () => {
   for (const [source, profile] of [
     ['archify/story/story-container.js', 'story'],
+    ['archify/story/story-screen.js', 'story'],
+    ['archify/story/story-screen.css', 'story'],
     ['archify/renderers/shared/svg-bake.mjs', 'story'],
     ['archify/schemas/story-choreography.schema.json', 'story'],
     ['examples/checkout-platform-delta.html', 'viewer'],

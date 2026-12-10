@@ -28,6 +28,7 @@ const storyPresentationFiles = new Set([
   'component-stage.mjs', 'story-svg.mjs', 'svg-bake.mjs', 'story-stage-html.mjs', 'story-plan.mjs',
   'story.js', 'story.css', 'story-attachment.js', 'story-attachment.css', 'story-audio.js',
   'story-container.js', 'story-export.js', 'story-stage-runtime.js', 'native-motion.js',
+  'story-screen.js', 'story-screen.css',
 ]);
 // Story's offline renderer uses authored SVG, styles and the motion governor.
 // Native reader interactions are still tested by the ordinary Story browser
