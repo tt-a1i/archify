@@ -378,6 +378,24 @@ test('an init directive that turns the chart horizontal keeps its numeric axis',
   assert.match(headerWins.svg, /transform="rotate\(-45 [\d.]+ [\d.]+\)">a much longer first category<\/text>/, 'the header orientation still wins');
 });
 
+test('a rewritten label keeps authored entities and line breaks', async () => {
+  const { compileExplainerChart } = await import('../archify/explainer/charts.mjs');
+  const money = compileExplainerChart('xychart-beta\n  x-axis ["A #36;5 fee that runs long", "ok", "B"]\n  bar [1, 2, 3]');
+  assert.match(money.svg, />A \$5 fee that runs long</, 'the dollar sign survives');
+  assert.doesNotMatch(money.svg, /ﬂ|°°|¶ß/u, 'no parse-time escape marker reaches the page');
+  const br = compileExplainerChart('xychart-beta\n  x-axis ["First line<br/>second line", "ok", "B"]\n  bar [1, 2, 3]');
+  assert.doesNotMatch(br.svg, /&lt;br/u, 'a break is not written out as text');
+  assert.match(br.svg, />First line</);
+  assert.match(br.svg, />second line</);
+  const escape = compileExplainerChart('xychart-beta\n  x-axis ["St John\\nSecond line runs long", "ok", "B"]\n  bar [1, 2, 3]');
+  assert.match(escape.svg, />St John</);
+  assert.match(escape.svg, />Second line runs long</);
+  assert.doesNotMatch(escape.svg, /\\n/u);
+  const named = compileExplainerChart('xychart-beta\n  x-axis ["&copy; notice that runs long enough", "Tom &amp; Jerry meeting", "B"]\n  bar [1, 2, 3]');
+  assert.match(named.svg, />© notice that runs long enough</, 'a named entity decodes');
+  assert.match(named.svg, />Tom &amp; Jerry meeting</, 'an escaped ampersand stays escaped exactly once');
+});
+
 test('the delivered page carries every restored category label', t => {
   const { status, html } = finalize(t, 'xychart-beta\n  x-axis ["周一晨跑", "周二游泳", "周三下午的测验", "周四排练", "周五接力赛", "周六家长会"]\n  bar "改之前" [80, 90, 70, 60, 88, 40]');
   assert.equal(status, 0);
