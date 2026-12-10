@@ -43,18 +43,28 @@ const XML_TEXT = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
 // Upper bounds in em, measured at 11px on the reader font stack, plus about 0.03em. A later
 // estimate must stay above the real advance, or a wide label stays horizontal and overlaps.
 const ADVANCE = [
-  [1.06, 'W%'], [0.92, 'Mmw@'], [0.84, 'AOQY&'], [0.79, 'G'], [0.77, 'BCDHKNRTUVX'],
-  [0.7, 'ELPSZxy4'], [0.47, 'rt'], [0.55, 'fsz'], [0.32, 'ilI|'], [0.38, " j',.;:`"],
+  [1.42, 'ǄǅǆǊǱǲǳЉ'],
+  [1.06, 'W%ÆæŒœŴƜƢǋǢǣǶǼǽȸȹϖϢЊЖШЩЫЮ'],
+  [0.92, 'Mmw@ĄĦŵƊƕƝƣǇɊΜϓϣϺМљ'],
+  [0.84, 'AOQY&€ÀÁÂÃÄÅÐÒÓÔÕÖØÝĀĂďĐĜĞĠĢĲŌŎŐŶŸƉƟƠƯƱǌǍǑǞǠǦǪǬǴǺǾȀȂȌȎȡȦȪȬȮȰȲȵȺɄͶΆΌΎΑΔΘΟΥΦΨΫωώϴАЛОФЪжфщюњ'],
+  [0.79, 'G'],
+  [0.77, 'BCDHKNRTUVXÇÑÙÚÛÜĆĈĊČĎĤĶŃŅŇŊŔŖŘŢŤŦŨŪŬŮŰŲƁƇƏƓƔƤƲƳƷǈǓǕǗǙǛǤǨǮǷǸȐȒȔȖȚȞȠȤȻȾɅɋɌΉΏΒΗΚΛΝΠΤΧΩφψϑϒϔϗϘϠϦϪϮϰϻЂЋЌЍЎЏБВДИЙКНПСТУХЦЬЭмшы'],
+  [0.7, 'ELPSZxy4#_¥ÈÉÊËÞßýÿąđĒĔĖĘĚħĹĻĽŉŚŜŞŠŷŹŻŽƀƅƆƒƘƛơƬƮưƴƵƸǥȄȆȘȢȨȳȼɃɎɏΈΓΕΖΞΡΣάαγλπσχϏϕϚϞϡϧϨϬϼϽϾϿЀЁЄЕЗРЧЯухъђћў'],
+  [0.47, 'rt'], [0.55, 'fsz'], [0.32, 'ilI|'], [0.38, " j',.;:`"],
 ];
 
 function eastAsian(character) {
   if (CJK.test(character)) return true;
   const code = character.codePointAt(0);
+  // Hangul is as wide as Han. It stays out of the upright path, which is only Han, Hiragana, and Katakana.
+  if ((code >= 0x1100 && code <= 0x11ff) || (code >= 0x3130 && code <= 0x318f) || (code >= 0xac00 && code <= 0xd7a3)) return true;
   return (code >= 0x3000 && code <= 0x303f) || (code >= 0xff01 && code <= 0xff60) || (code >= 0xffe0 && code <= 0xffe6);
 }
 
 function emAdvance(character) {
   if (eastAsian(character)) return 1.06;
+  const code = character.codePointAt(0);
+  if ((code >= 0x2600 && code <= 0x27bf) || (code >= 0x1f300 && code <= 0x1faff)) return 1.42;
   const bucket = ADVANCE.find(([, letters]) => letters.includes(character));
   return bucket ? bucket[0] : 0.62;
 }
@@ -128,9 +138,10 @@ function fitXychartCategoryLabels(svg, model) {
     if (!lines.length) return;
     const x = chartNumber(centers[index]);
     const top = chartNumber(textY);
-    const rows = lines.map((line, row) => `<tspan x="${x}" y="${chartNumber(textY - (lines.length - 1 - row) * lineHeight)}">${xmlText(line.text)}</tspan>`).join('');
+    const rows = lines.map((line, row) => `<tspan x="${x}" y="${chartNumber(textY + row * lineHeight)}">${xmlText(line.text)}</tspan>`).join('');
     if (width <= band) {
       labels.set(index, lines.length === 1 ? `<text x="${x}" y="${top}" text-anchor="middle">${xmlText(lines[0].text)}</text>` : `<text text-anchor="middle" xml:space="preserve">${rows}</text>`);
+      if (lines.length > 1) ink = Math.max(ink, textY + (lines.length - 1) * lineHeight + fontSize * 0.35);
       return;
     }
     if (lines.length === 1 && CJK.test(lines[0].text)) {
@@ -147,7 +158,8 @@ function fitXychartCategoryLabels(svg, model) {
     labels.set(index, hung.join(''));
     const reach = Math.max(...lines.map(line => line.width)) * Math.SQRT1_2;
     ink = Math.max(ink, textY + (lines.length - 1) * step + reach + fontSize * 0.25);
-    edge = Math.min(edge, centers[index] - reach);
+    // The em box crosses x=0 about half a font past the baseline projection.
+    edge = Math.min(edge, centers[index] - reach - fontSize * 0.5);
   });
   if (!replaced.size) return null;
   // Category labels are written in category order so assistive tech reads them along the axis;

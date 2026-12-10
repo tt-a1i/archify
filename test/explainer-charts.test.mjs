@@ -230,7 +230,8 @@ test('long Latin category labels hang at -45 degrees without leaving the viewBox
     assert.equal([...chart.svg.matchAll(new RegExp(`>${name}</text>`, 'g'))].length, 1, name);
   }
   assert.match(chart.svg, /transform="rotate\(-45 [\d.]+ [\d.]+\)">After the slow path<\/text>/);
-  assert.ok(Number(chart.svg.match(/viewBox="0 0 480 (\d+)"/)[1]) > 260, 'the diagonals extend the viewBox');
+  const height = Number(chart.svg.match(/viewBox="(-?[\d.]+) (-?[\d.]+) (-?[\d.]+) (-?[\d.]+)"/)[4]);
+  assert.ok(height > 260, 'the diagonals extend the viewBox');
   const edge = compileExplainerChart('xychart-beta\n  x-axis ["A very long category label that reaches past the left edge", "Short"]\n  bar [80, 600]');
   assert.ok(Number(edge.svg.match(/viewBox="(-?[\d.]+) /)[1]) < 0, 'a diagonal that crosses x=0 widens the viewBox left');
   assert.ok(edge.width > 480);
