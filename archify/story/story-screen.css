@@ -3,7 +3,7 @@
 .note-screen-open:focus-visible{outline:2px solid var(--note-ink,#477bbe);outline-offset:2px}
 .note-screen{display:block;width:auto;max-width:100%;height:auto;max-height:24cqw;object-fit:contain;border:1px solid #cfdbe7;border-radius:.4cqw;background:#fff}
 .note-screen-open:hover .note-screen{border-color:var(--note-ink,#477bbe)}
-.screen-viewer{max-width:96vw;max-height:96vh;padding:0;border:0;background:none;overflow:visible;cursor:zoom-out}
+.screen-viewer{margin:auto;max-width:96vw;max-height:96vh;padding:0;border:0;background:none;overflow:visible;cursor:zoom-out}
 .screen-viewer::backdrop{background:rgb(15 23 42/.78)}
 .screen-viewer-close{display:block;margin:0 0 8px auto;padding:5px 12px;border:1px solid rgb(255 255 255/.45);border-radius:999px;background:rgb(15 23 42/.6);color:#fff;font:600 13px/1.2 system-ui,sans-serif;cursor:pointer}
 .screen-viewer-close:focus-visible{outline:2px solid #fff;outline-offset:2px}
