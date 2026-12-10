@@ -360,7 +360,9 @@ test('a dense note stays above the caption when its screen loads after the note 
   await evaluate(`(async()=>{await Archify.story.setView('story');const win=document.querySelector('.story-panel iframe').contentWindow;if(!win.storyReady)throw Error('Story did not initialize');win.Story.setSound(false);})()`);
   // Garbage collection drops the screen decoded while the story got ready, as it does during a long playback, so the note is laid out before its screen loads.
   await send('HeapProfiler.collectGarbage');
-  const shown=await evaluate(`(async()=>{await Archify.story.play();const win=document.querySelector('.story-panel iframe').contentWindow,doc=win.document,shot=win.Story.shots.find(shot=>shot.annotations?.some(note=>note.image)),at=shot.start+shot.annotations.find(note=>note.image).at+.9;
+  const shown=await evaluate(`(async()=>{const win=document.querySelector('.story-panel iframe').contentWindow,doc=win.document,shot=win.Story.shots.find(shot=>shot.annotations?.some(note=>note.image)),at=shot.start+shot.annotations.find(note=>note.image).at+.9;
+    // Playback starts just before the screen's shot, so its note is built during playback.
+    win.Story.seek(Math.max(0,shot.start-.5));await Archify.story.play();
     await new Promise(resolve=>{const wait=()=>win.Story.metrics().audioTime>=at?resolve():requestAnimationFrame(wait);wait();});
     await new Promise(resolve=>requestAnimationFrame(resolve));win.Story.pause();
     const note=doc.querySelector('.note-screen').closest('.note');return {noteBottom:Math.round(note.getBoundingClientRect().bottom),captionTop:Math.round(doc.querySelector('.subtitle').getBoundingClientRect().top),screenLoaded:doc.querySelector('.note-screen').complete};})()`);
