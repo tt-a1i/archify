@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
+import { migrateWorkflowDocument } from '../archify/migrations/workflow-v2.mjs';
 
 function issueWorkflow(offset = {}) {
   return {
@@ -378,6 +379,18 @@ test('a schema 2 offset that covers another arrow fails without a quality profil
   assert.equal(shifted.ok, false, JSON.stringify(diagnosticsOf(shifted)));
   assertSpacingHeld(plain, shifted);
   assertRouteClearance(shifted, 0);
+});
+
+test('schema 2 migration reports the same route-clearance diagnostic as compile', () => {
+  const clear = migrateWorkflowDocument(twoRowWorkflow({ labelDy: 126 }));
+  assert.equal(clear.ok, true, JSON.stringify(clear.preExistingDiagnostics));
+  const compiled = compileWorkflow({ workflow: twoRowWorkflow({ labelDy: 138 }) });
+  const covered = migrateWorkflowDocument(twoRowWorkflow({ labelDy: 138 }));
+  assert.equal(covered.ok, false);
+  assertRouteClearance({ diagnostics: covered.preExistingDiagnostics }, 0);
+  const fromCompile = diagnosticsOf(compiled).find((item) => item.code === 'composition/label-route-clearance');
+  const fromMigrate = covered.preExistingDiagnostics.find((item) => item.code === 'composition/label-route-clearance');
+  assert.deepEqual(fromMigrate, fromCompile);
 });
 
 function phaseWorkflow(offset = {}) {
