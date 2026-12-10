@@ -313,6 +313,24 @@ function assertSpacingHeld(plain, shifted) {
   assert.deepEqual(gapsOf(shifted), gapsOf(plain));
 }
 
+function assertRouteClearance(result, clearancePx) {
+  const diagnostic = diagnosticsOf(result)
+    .find((item) => item.code === 'composition/label-route-clearance');
+  assert.ok(diagnostic, JSON.stringify(diagnosticsOf(result)));
+  assert.equal(diagnostic.subject.diagramType, 'workflow');
+  assert.equal(diagnostic.subject.collection, 'edges');
+  assert.equal(diagnostic.subject.index, 0);
+  assert.equal(diagnostic.subject.id, 'upper');
+  assert.equal(diagnostic.subject.from, 'u0');
+  assert.equal(diagnostic.subject.to, 'u1');
+  assert.equal(diagnostic.evidence.label, 'next');
+  assert.equal(diagnostic.evidence.clearancePx, clearancePx);
+  assert.equal(diagnostic.evidence.minimumPx, 4);
+  assert.equal(diagnostic.evidence.otherRelationship.id, 'lower');
+  assert.ok(diagnostic.supportedFixes.some((fix) => fix.includes('labelDy')));
+  assert.match(diagnostic.message, /\[composition\/label-route-clearance\]/);
+}
+
 test('an offset that covers another arrow keeps the routes and fails clearance', () => {
   for (const qualityProfile of ['standard', 'showcase']) {
     const plain = compileWorkflow({ workflow: twoRowWorkflow(), qualityProfile });
@@ -323,12 +341,11 @@ test('an offset that covers another arrow keeps the routes and fails clearance',
     assert.equal(plain.ok, true, JSON.stringify(diagnosticsOf(plain)));
     assert.equal(shifted.ok, false, JSON.stringify(diagnosticsOf(shifted)));
     assertSpacingHeld(plain, shifted);
-    const diagnostics = diagnosticsOf(shifted);
-    assert.equal(diagnostics.some(diagnostic => diagnostic.code === 'workflow/node-overlap'), false);
-    assert.ok(
-      diagnostics.some(diagnostic => diagnostic.message.includes('[composition/label-route-clearance]')),
-      JSON.stringify(diagnostics),
+    assert.equal(
+      diagnosticsOf(shifted).some((diagnostic) => diagnostic.code === 'workflow/node-overlap'),
+      false,
     );
+    assertRouteClearance(shifted, 0);
   }
 });
 
@@ -346,10 +363,11 @@ test('an offset that keeps 4px from another arrow stays accepted while 3px fails
     qualityProfile: 'standard',
   });
   assert.equal(refused.ok, false, JSON.stringify(diagnosticsOf(refused)));
-  const refusal = diagnosticsOf(refused)
-    .find(diagnostic => diagnostic.message.includes('[composition/label-route-clearance]'));
-  assert.ok(refusal, JSON.stringify(diagnosticsOf(refused)));
-  assert.match(refusal.message, /is 3px from/);
+  assertRouteClearance(refused, 3);
+  assert.match(
+    diagnosticsOf(refused).find((diagnostic) => diagnostic.code === 'composition/label-route-clearance').message,
+    /is 3px from/,
+  );
   assertSpacingHeld(plain, refused);
 });
 
@@ -359,11 +377,7 @@ test('a schema 2 offset that covers another arrow fails without a quality profil
   const shifted = compileWorkflow({ workflow: twoRowWorkflow({ labelDy: 138 }) });
   assert.equal(shifted.ok, false, JSON.stringify(diagnosticsOf(shifted)));
   assertSpacingHeld(plain, shifted);
-  assert.ok(
-    diagnosticsOf(shifted)
-      .some(diagnostic => diagnostic.message.includes('[composition/label-route-clearance]')),
-    JSON.stringify(diagnosticsOf(shifted)),
-  );
+  assertRouteClearance(shifted, 0);
 });
 
 function phaseWorkflow(offset = {}) {

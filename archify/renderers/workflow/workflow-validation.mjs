@@ -645,6 +645,7 @@ export function createWorkflowValidation(scene, router, {
       profileIsAuthoritative: true,
       // Schema 1 keeps the showcase-only check. Schema 2 also checks standard.
       showcaseOnly: workflow.schema_version !== 2,
+      onDiagnostic: (diagnostic) => workflowDiagnostics.push(diagnostic),
     }));
     if (workflow.schema_version === 2) {
       const sceneObstacles = renderedHeadingObstacles();
