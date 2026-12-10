@@ -434,7 +434,9 @@
       note.height=note.item.getBoundingClientRect().height/stageWidth*1000;
       note.position=locate(note);
       const nx=note.position.x,ny=note.position.y+(1-pop)*7;
-      note.item.style.opacity=pop;if(note.item.inert!==!pop)note.item.inert=!pop;
+      note.item.style.opacity=pop;
+      // A hidden note keeps its screen out of reach.
+      if(note.spec.image&&note.item.inert!==!pop)note.item.inert=!pop;
       note.item.style.transform='translate3d('+nx/10+'cqw,'+ny/10+'cqw,0)';
     }
     const activeLanes=new Set(to.nodes.map(id=>nodeById.get(id)?.context?.split(' › ')[0]));
