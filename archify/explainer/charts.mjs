@@ -40,7 +40,8 @@ function pieLegend(model) {
 const CJK = /\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}/u;
 const ENTITY = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0', bsol: '\\', num: '#', percnt: '%', colon: ':', para: '¶' };
 const XML_TEXT = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
-// Upper bounds in em, measured once in Edge at 11px on the reader font stack, plus about 0.03em.
+// Upper bounds in em, measured at 11px on the reader font stack, plus about 0.03em. A later
+// estimate must stay above the real advance, or a wide label stays horizontal and overlaps.
 const ADVANCE = [
   [1.06, 'W%'], [0.92, 'Mmw@'], [0.84, 'AOQY&'], [0.79, 'G'], [0.77, 'BCDHKNRTUVX'],
   [0.7, 'ELPSZxy4'], [0.47, 'rt'], [0.55, 'fsz'], [0.32, 'ilI|'], [0.38, " j',.;:`"],
@@ -73,13 +74,24 @@ const xmlText = text => text.replace(/[&<>"]/gu, character => XML_TEXT[character
 const chartNumber = value => Number(value.toFixed(2));
 
 // The x-axis title stays where Pele put it, inside the space a diagonal label now occupies.
-// Drop it below those labels. The y-axis title is inside a rotate group, so this match leaves it.
+// Drop it below those labels. It is the last direct child of pele-axis-titles; the y-axis title
+// sits in a rotate wrapper or carries writing-mode, and the labels group ends the same way, so
+// the search stays inside the titles group.
 function placeCategoryTitle(svg, depth, fontSize) {
-  const match = /<text x="([\d.-]+)" y="([\d.-]+)" text-anchor="middle">([^<]*)<\/text>(<\/g>(?=<g class="pele-(?:data-labels|point-labels|legend)"|<\/svg>))/u.exec(svg);
+  const start = svg.indexOf('<g class="pele-axis-titles"');
+  if (start < 0) return { svg, depth };
+  const stop = Math.min(...['<g class="pele-data-labels"', '<g class="pele-point-labels"', '<g class="pele-legend"', '</svg>']
+    .map(marker => svg.indexOf(marker, start)).filter(at => at >= 0));
+  const group = svg.slice(start, stop);
+  const body = group.endsWith('</g>') ? group.slice(0, -4) : group;
+  const nested = body.lastIndexOf('</g>');
+  const tail = nested < 0 ? body : body.slice(nested + 4);
+  const match = [...tail.matchAll(/<text x="([\d.-]+)" y="([\d.-]+)" text-anchor="middle">([^<]*)<\/text>/gu)].at(-1);
   if (!match || Number(match[2]) - fontSize * 0.8 >= depth) return { svg, depth };
   const y = chartNumber(depth + fontSize * 0.9);
-  const text = `<text x="${match[1]}" y="${y}" text-anchor="middle">${match[3]}</text>${match[4]}`;
-  return { svg: svg.slice(0, match.index) + text + svg.slice(match.index + match[0].length), depth: y + fontSize * 0.35 };
+  const at = start + (nested < 0 ? 0 : nested + 4) + match.index;
+  const text = `<text x="${match[1]}" y="${y}" text-anchor="middle">${match[3]}</text>`;
+  return { svg: svg.slice(0, at) + text + svg.slice(at + match[0].length), depth: y + fontSize * 0.35 };
 }
 
 // Wide CJK names stand upright so each character stays readable; wide Latin names hang away from
@@ -126,7 +138,7 @@ function fitXychartCategoryLabels(svg, model) {
       ink = Math.max(ink, baseline + 8 + width + fontSize * 0.25);
       return;
     }
-    // Each line hangs from its own baseline, so a wrapped name stays below the axis.
+    // One text per line: a tspan stack rotated around one baseline lifts the upper line into the plot.
     const step = lineHeight * Math.SQRT2;
     const hung = lines.map((line, row) => {
       const y = chartNumber(textY + row * step);
