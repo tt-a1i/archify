@@ -4639,9 +4639,19 @@ fn main() {
             }
             let first_outcome = outcome(&first);
             if v.iter().any(|call| outcome(call) != first_outcome) {
-                first.as_object_mut().unwrap().remove("target");
-                first["resolution"] = json!("unresolved");
-                first["reason"] = json!("rust-context-dependent");
+                // A truncated lookup and an ordinary miss agree that no target
+                // was found; retain the diagnostic from either crate context.
+                if v.iter().all(|call| {
+                    call["resolution"] == "unresolved"
+                        && call.get("target").is_none()
+                        && matches!(call["reason"].as_str(), Some("rust-resolution-depth-limit" | "no-local-function-binding"))
+                }) {
+                    first["reason"] = json!("rust-resolution-depth-limit");
+                } else {
+                    first.as_object_mut().unwrap().remove("target");
+                    first["resolution"] = json!("unresolved");
+                    first["reason"] = json!("rust-context-dependent");
+                }
             }
             first
         })

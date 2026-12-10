@@ -194,6 +194,30 @@ test('Rust depth-limited glob results do not hide a shorter alias path', t => {
  assert.deepEqual(facts.calls[0].target, {file: 'src/lib.rs', name: 'work', line: 1, column: 14});
 });
 
+for (const deepTarget of ['lib', 'main']) test(`Rust shared depth diagnostics survive a deep ${deepTarget} target`, t => {
+ const chain = Array.from({length: 17}, (_, i) =>
+  `pub mod via${i} { pub use crate::${i === 16 ? 'target' : `via${i + 1}`}::{work, known}; }`);
+ const deep = [...chain, 'pub use via0::{work, known};', 'pub use target::left as choice;'].join('\n');
+ const direct = 'pub use target::{work, known, right as choice};';
+ const root = fixture(t, {
+  'src/lib.rs': `mod target; mod shared;\n${deepTarget === 'lib' ? deep : direct}\n`,
+  'src/main.rs': `mod target; mod shared;\n${deepTarget === 'main' ? deep : direct}\nfn main() {}\n`,
+  'src/target.rs': 'pub use std::mem::drop as work;\npub fn known(_: i32) {}\npub fn left(_: i32) {}\npub fn right(_: i32) {}\n',
+  'src/shared.rs': 'pub fn caller() {\n crate::work(1);\n crate::known(1);\n crate::choice(1);\n std::mem::drop(1);\n}\n',
+ });
+ const facts = capture(root);
+ assert.deepEqual(schemaErrors('raw-facts', facts), []);
+ assert.equal(facts.parse_errors, undefined);
+ const body = calls(facts, 'src/shared.rs');
+ assert.equal(body.length, 4, 'each physical call must remain deduplicated');
+ assert.deepEqual(body.map(call => call.reason), [
+  'rust-resolution-depth-limit', 'rust-context-dependent', 'rust-context-dependent', 'no-local-function-binding',
+ ]);
+ assert.ok(body.every(call => call.resolution === 'unresolved' && call.target === undefined));
+ const question = buildQuestion({root, facts, entry: 'src/shared.rs', symbol: 'caller', question: 'Where do these calls go?'});
+ assert.deepEqual(question.calls.records.map(record => record.targetNavigation.reason), body.map(call => call.reason));
+});
+
 test('Rust editions preserve root vs local use namespaces and value names do not shadow modules',t=>{
  for(const edition of ['2015','2018','2021']){
   const root=fixture(t,{'src/lib.rs':'mod a { pub fn run(){} }\nmod b { pub mod a { pub fn run(){} } use a::run; pub fn caller(){run();} }\nfn value(){let a=0;a::run();}\n'},edition);
