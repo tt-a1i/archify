@@ -38,7 +38,25 @@ function pieLegend(model) {
 // skipped. A dropped name is absent from the SVG, so it cannot be recovered by styling later.
 // Keep the labels Pele drew well and rebuild only the missing or crowded ones.
 const CJK = /\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}/u;
-const ENTITY = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0', bsol: '\\', num: '#', percnt: '%', colon: ':', para: '¶' };
+// Pele decodes authored entities with this table before it draws a label. A label this module
+// rebuilds has to resolve them the same way, so the table is kept in step with the vendored renderer.
+const ENTITY = new Map(('amp:38,lt:60,gt:62,quot:34,apos:39,nbsp:160,iexcl:161,cent:162,pound:163,curren:164,yen:165,'
+  + 'sect:167,copy:169,laquo:171,not:172,reg:174,deg:176,plusmn:177,sup2:178,sup3:179,micro:181,para:182,middot:183,'
+  + 'sup1:185,raquo:187,frac14:188,frac12:189,frac34:190,iquest:191,times:215,divide:247,ndash:8211,mdash:8212,'
+  + 'lsquo:8216,rsquo:8217,sbquo:8218,ldquo:8220,rdquo:8221,bdquo:8222,dagger:8224,Dagger:8225,bull:8226,hellip:8230,'
+  + 'permil:8240,prime:8242,Prime:8243,lsaquo:8249,rsaquo:8250,euro:8364,trade:8482,larr:8592,uarr:8593,rarr:8594,'
+  + 'darr:8595,harr:8596,lArr:8656,uArr:8657,rArr:8658,dArr:8659,hArr:8660,forall:8704,part:8706,exist:8707,empty:8709,'
+  + 'nabla:8711,isin:8712,notin:8713,ni:8715,prod:8719,sum:8721,minus:8722,radic:8730,infin:8734,and:8743,or:8744,'
+  + 'cap:8745,cup:8746,int:8747,there4:8756,sim:8764,cong:8773,asymp:8776,ne:8800,equiv:8801,le:8804,ge:8805,sub:8834,'
+  + 'sup:8835,sube:8838,supe:8839,oplus:8853,otimes:8855,perp:8869,sdot:8901,loz:9674,spades:9824,clubs:9827,'
+  + 'hearts:9829,diams:9830,check:10003,cross:10007,equals:61,colon:58,semi:59,num:35,percnt:37,lpar:40,rpar:41,'
+  + 'lbrack:91,rbrack:93,lbrace:123,rbrace:125,vert:124,sol:47,bsol:92,quest:63,excl:33,ast:42,plus:43,comma:44,'
+  + 'period:46,dollar:36,commat:64,grave:96,hat:94,lowbar:95,tilde:126,Alpha:913,Beta:914,Gamma:915,Delta:916,'
+  + 'Epsilon:917,Zeta:918,Eta:919,Theta:920,Iota:921,Kappa:922,Lambda:923,Mu:924,Nu:925,Xi:926,Omicron:927,Pi:928,'
+  + 'Rho:929,Sigma:931,Tau:932,Upsilon:933,Phi:934,Chi:935,Psi:936,Omega:937,alpha:945,beta:946,gamma:947,delta:948,'
+  + 'epsilon:949,zeta:950,eta:951,theta:952,iota:953,kappa:954,lambda:955,mu:956,nu:957,xi:958,omicron:959,pi:960,'
+  + 'rho:961,sigmaf:962,sigma:963,tau:964,upsilon:965,phi:966,chi:967,psi:968,omega:969')
+  .split(',').map(entry => [entry.slice(0, entry.indexOf(':')), String.fromCodePoint(Number(entry.slice(entry.indexOf(':') + 1)))]));
 const XML_TEXT = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
 // Upper bounds in em, measured at 11px on the reader font stack, plus about 0.03em. A later
 // estimate must stay above the real advance, or a wide label stays horizontal and overlaps.
@@ -69,15 +87,39 @@ function emAdvance(character) {
   return bucket ? bucket[0] : 0.62;
 }
 
+const measureWidth = (line, fontSize) => [...line].reduce((total, character) => total + emAdvance(character) * fontSize, 0);
+
+// Parsing an authored `#36;` leaves Pele's own marker in the category, so `A #36;5` arrives as
+// `A ﬂ°°36¶ß5`. This mirrors the renderer's unescape, including a named entity it does not know.
+const unescapeMarker = text => {
+  let restored = '', copied = 0;
+  for (let at = text.indexOf('ﬂ°'); at !== -1;) {
+    const close = text.indexOf('¶', at + 2);
+    if (close === -1) break;
+    if (text[close + 1] === 'ß') {
+      const numeric = text[at + 2] === '°';
+      const name = text.slice(at + (numeric ? 3 : 2), close);
+      const code = Number(name);
+      const fallback = text.slice(at, close + 2);
+      restored += text.slice(copied, at) + (numeric
+        ? (code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff) ? String.fromCodePoint(code) : fallback)
+        : ENTITY.get(name) ?? `&${name};`);
+      copied = close + 2;
+    }
+    at = text.indexOf('ﬂ°', close + 1);
+  }
+  return copied ? restored + text.slice(copied) : text;
+};
+
 // Written labels carry authored entities, and Pele decodes them before it writes SVG text. Reading
-// a parsed category back needs the same decode before the text is written out again.
+// a parsed category back needs the same decode, plus the line breaks Pele draws as separate lines.
 function labelLines(category, fontSize) {
-  return category.replace(/&(#[xX]?[0-9a-fA-F]+|[a-zA-Z]+);/gu, (entity, name) => {
-    if (name[0] !== '#') return ENTITY[name.toLowerCase()] ?? entity;
-    const code = /^[xX]/u.test(name) ? parseInt(name.slice(1), 16) : Number(name.slice(1));
+  return unescapeMarker(category).replace(/&(#[xX]?[0-9a-fA-F]+|[a-zA-Z]+);/gu, (entity, name) => {
+    if (name[0] !== '#') return ENTITY.get(name) ?? entity;
+    const code = /^#[xX]/u.test(name) ? parseInt(name.slice(2), 16) : Number(name.slice(1));
     return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : entity;
-  }).split(/\r?\n/u).map(line => line.replace(/[ \t]+/gu, ' ').trim()).filter(Boolean)
-    .map(line => ({ text: line, width: [...line].reduce((total, character) => total + emAdvance(character) * fontSize, 0) }));
+  }).split(/\r?\n|\\n|<br\s*\/?>/u).map(line => line.replace(/[ \t]+/gu, ' ').trim()).filter(Boolean)
+    .map(line => ({ text: line, width: measureWidth(line, fontSize) }));
 }
 
 const xmlText = text => text.replace(/[&<>"]/gu, character => XML_TEXT[character]);
