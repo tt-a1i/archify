@@ -146,13 +146,3 @@ html:not([data-story-ready]) .viewport{opacity:0}
 @media(max-width:560px){.story-feedback-popover{right:auto;left:0}.story-star-tip{left:0;transform:translateY(4px)}.story-star-wrap:is(:hover,:focus-within) .story-star-tip{transform:translateY(0)}}
 @media(forced-colors:active){.story-star-icon{forced-color-adjust:none;background:LinkText}.story-gh,.story-feedback-icon,.story-feedback-item-icon{forced-color-adjust:none;background:ButtonText}}
 body.export .story-feedback{display:none}
-.note-screen-open{display:block;align-self:flex-start;max-width:100%;padding:0;border:0;border-radius:.4cqw;background:none;cursor:zoom-in;pointer-events:auto}
-.note-screen-open:focus-visible{outline:2px solid var(--note-ink,#477bbe);outline-offset:2px}
-.note-screen{display:block;width:auto;max-width:100%;height:auto;max-height:24cqw;object-fit:contain;border:1px solid #cfdbe7;border-radius:.4cqw;background:#fff}
-.note-screen-open:hover .note-screen{border-color:var(--note-ink,#477bbe)}
-.screen-viewer{max-width:96vw;max-height:96vh;padding:0;border:0;background:none;overflow:visible;cursor:zoom-out}
-.screen-viewer::backdrop{background:rgb(15 23 42/.78)}
-.screen-viewer-close{display:block;margin:0 0 8px auto;padding:5px 12px;border:1px solid rgb(255 255 255/.45);border-radius:999px;background:rgb(15 23 42/.6);color:#fff;font:600 13px/1.2 system-ui,sans-serif;cursor:pointer}
-.screen-viewer-close:focus-visible{outline:2px solid #fff;outline-offset:2px}
-.screen-viewer-image{display:block;width:auto;max-width:96vw;height:auto;max-height:calc(96vh - 40px);border-radius:6px;background:#fff;box-shadow:0 18px 48px rgb(0 0 0/.35)}
-.has-screen .note-body{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden}

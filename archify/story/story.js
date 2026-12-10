@@ -330,21 +330,9 @@
     return figure;
   }
 
-  // The story pauses under an enlarged screen, so the step it belongs to is still showing when the reader closes it.
-  function enlargeScreen(screen){
-    let viewer=document.querySelector('.screen-viewer');
-    if(!viewer){
-      viewer=el('dialog','screen-viewer');viewer.setAttribute('aria-label','Enlarged screen');
-      const close=el('button','screen-viewer-close','Close');close.type='button';
-      viewer.append(close,el('img','screen-viewer-image'));viewer.onclick=()=>viewer.close();document.body.append(viewer);
-    }
-    pause();
-    const image=viewer.querySelector('.screen-viewer-image');image.src=screen.src;image.alt=screen.alt;
-    viewer.showModal();
-  }
   function buildAnnotations(shot){
     // An enlarged screen belongs to a note of the shot being replaced.
-    document.querySelector('.screen-viewer')?.close();$('.callouts').replaceChildren();annotations=[];
+    globalThis.StoryScreen?.close();$('.callouts').replaceChildren();annotations=[];
     for(const spec of shot.annotations||[]){
       const item=el('div','callout note'),heading=el('div','note-heading',spec.title),body=el('div','note-fields');
       item.append(heading);
@@ -354,7 +342,7 @@
       if(spec.kindExplanation)item.append(el('p','kind-explanation',spec.kindExplanation));
       if(spec.image&&plan.images?.[spec.image]){
         const open=el('button','note-screen-open'),screen=el('img','note-screen');screen.alt=spec.title;open.type='button';open.setAttribute('aria-label','Enlarge screen: '+spec.title);
-        open.onclick=()=>enlargeScreen(screen);open.append(screen);item.append(open);item.classList.add('has-screen');
+        open.onclick=()=>StoryScreen.open(screen);open.append(screen);item.append(open);item.classList.add('has-screen');
         // A screen dropped from memory loads after the note is fitted, which makes the note taller, so it is fitted again.
         screen.addEventListener('load',()=>refitNote(item));
         screen.src=plan.images[spec.image];
@@ -502,7 +490,7 @@
     current=-1;resize(false);
   }
   playButton.onclick=()=>playing?pause():play();$('[data-replay]').onclick=()=>{pause();seek(0);play();};range.max=total;range.oninput=()=>{pause();seek(range.value);};soundButton.onclick=()=>setSound(!soundOn);
-  document.addEventListener('keydown',e=>{if(e.target.matches('input')||e.target.closest('[data-feedback-menu],.note-screen-open,.screen-viewer'))return;if(e.code==='Space'){e.preventDefault();playing?pause():play();}if(e.key==='ArrowRight'){pause();seek(t+2);}if(e.key==='ArrowLeft'){pause();seek(t-2);}});
+  document.addEventListener('keydown',e=>{if(e.target.matches('input')||e.target.closest('[data-feedback-menu],.note-screen-open'))return;if(e.code==='Space'){e.preventDefault();playing?pause():play();}if(e.key==='ArrowRight'){pause();seek(t+2);}if(e.key==='ArrowLeft'){pause();seek(t-2);}});
   const feedbackMenu=$('[data-feedback-menu]');
   if(feedbackMenu){
     const summary=feedbackMenu.querySelector('summary'),copyBtn=feedbackMenu.querySelector('[data-copy-email]');

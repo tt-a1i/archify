@@ -340,7 +340,8 @@ test('a point screen opens enlarged by pointer or keyboard, pauses the story and
   await press('Enter','Enter',13);assert.equal((await state()).open,true,'Enter on the focused thumbnail opens the screen');
   await click({x:thumbnail.frameLeft+12,y:thumbnail.y});assert.deepEqual(await state(),{open:false,playing:false,focus:'note-screen-open'},'a click outside the screen closes it');
   await press(' ','Space',32);assert.deepEqual(await state(),{open:true,playing:false,focus:'screen-viewer-close'},'Space opens the screen instead of resuming playback');
-  await press('Enter','Enter',13);assert.equal((await state()).open,false,'the Close button closes the screen from the keyboard');
+  await press(' ','Space',32);assert.deepEqual(await state(),{open:false,playing:false,focus:'note-screen-open'},'Space on the open screen presses Close instead of resuming playback');
+  await press('Enter','Enter',13);await press('Enter','Enter',13);assert.equal((await state()).open,false,'the Close button closes the screen from the keyboard');
   await press('Enter','Enter',13);assert.equal((await inStory('win.Story.seek(0);return viewer().open;')),false,'leaving the step closes its enlarged screen');
   assert.deepEqual(errors,[]);
 });
