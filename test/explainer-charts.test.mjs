@@ -330,6 +330,39 @@ test('a wrapped category label hangs each line from its own baseline', async () 
   assert.ok(minY + height >= Number(south[1]) + 'South campus'.length * fontSize * 0.45);
 });
 
+test('wide Hangul, emoji, ae, and shcha rotate while a short name stays horizontal', async () => {
+  const { compileExplainerChart } = await import('../archify/explainer/charts.mjs');
+  const hangul = compileExplainerChart('xychart-beta\n  x-axis ["가나다라마바사아", "화요일", "ok", "B", "C", "D"]\n  bar [1, 2, 3, 4, 5, 6]');
+  assert.match(hangul.svg, /transform="rotate\(-45 [\d.]+ [\d.]+\)">가나다라마바사아<\/text>/);
+  assert.match(hangul.svg, /text-anchor="middle">화요일<\/text>/);
+  assert.doesNotMatch(hangul.svg, /writing-mode="vertical-rl">화요일/);
+  const emoji = compileExplainerChart('xychart-beta\n  x-axis ["😀😀😀😀😀😀😀😀", "ok", "B", "C", "D", "E"]\n  bar [1, 2, 3, 4, 5, 6]');
+  assert.match(emoji.svg, /transform="rotate\(-45 [\d.]+ [\d.]+\)">😀😀😀😀😀😀😀😀<\/text>/);
+  const wide = compileExplainerChart('xychart-beta\n  x-axis ["ææææææææ", "ЩЩЩЩЩЩЩЩ", "ok", "B", "C", "D"]\n  bar [1, 2, 3, 4, 5, 6]');
+  assert.match(wide.svg, /transform="rotate\(-45 [\d.]+ [\d.]+\)">ææææææææ<\/text>/);
+  assert.match(wide.svg, /transform="rotate\(-45 [\d.]+ [\d.]+\)">ЩЩЩЩЩЩЩЩ<\/text>/);
+  const month = compileExplainerChart('xychart-beta\n  x-axis ["Сентябрь", "январь", "ok", "B", "C", "D"]\n  bar [1, 2, 3, 4, 5, 6]');
+  assert.match(month.svg, /text-anchor="middle">Сентябрь<\/text>/);
+  assert.doesNotMatch(month.svg, /rotate\(-45[^>]*>Сентябрь/);
+});
+
+test('a restored second line stays below the axis and a diagonal clears the left edge', async () => {
+  const { chartFromData, compileExplainerChart } = await import('../archify/explainer/charts.mjs');
+  const built = chartFromData(Buffer.from('name,value\n"WWWWWWWWWWWWWWWW",1\n"North\nCampus",2\n"ok",3\n"B",4\n'), 'a.csv', { kind: 'bar', x: 'name', y: ['value'] });
+  const chart = compileExplainerChart(built.text);
+  const north = Number(chart.svg.match(/<tspan x="[\d.]+" y="([\d.]+)">North<\/tspan>/)[1]);
+  const campus = Number(chart.svg.match(/<tspan x="[\d.]+" y="([\d.]+)">Campus<\/tspan>/)[1]);
+  const ok = Number(chart.svg.match(/<text x="[\d.]+" y="([\d.]+)" text-anchor="middle">ok<\/text>/)[1]);
+  assert.equal(north, ok, 'the first restored line stays on the axis');
+  assert.ok(campus > north, 'the second line steps downward');
+  const fontSize = Number(chart.svg.match(/class="pele-axis-labels" font-size="([\d.]+)"/)[1]);
+  const [minY, height] = chart.svg.match(/viewBox="[\d.-]+ ([\d.-]+) [\d.-]+ ([\d.-]+)"/).slice(1).map(Number);
+  assert.ok(minY + height >= campus + fontSize * 0.25, 'the second line stays inside the viewBox');
+  const diagonal = compileExplainerChart('xychart-beta\n  x-axis ["ＡＢＣＤＥＦＧＨＩＪ", "ok", "B", "C", "D", "E"]\n  bar [1, 2, 3, 4, 5, 6]');
+  const minX = Number(diagonal.svg.match(/viewBox="(-?[\d.]+)/)[1]);
+  assert.ok(minX < -24.5, 'the diagonal stays inside the left edge');
+});
+
 test('the delivered page carries every restored category label', t => {
   const { status, html } = finalize(t, 'xychart-beta\n  x-axis ["周一晨跑", "周二游泳", "周三下午的测验", "周四排练", "周五接力赛", "周六家长会"]\n  bar "改之前" [80, 90, 70, 60, 88, 40]');
   assert.equal(status, 0);
