@@ -110,6 +110,13 @@ export const PUBLISHED_CASES = [
     lang: 'en',
   },
   {
+    artifact: 'cases/gemini-cli-policy-trust-sandbox.architecture.html',
+    input: 'cases/gemini-cli-policy-trust-sandbox.architecture.json',
+    title: 'Gemini CLI: Workspace Trust, Policy Engine & OS Sandbox',
+    description: "Explore Gemini CLI's workspace .env proxy/TLS isolation, RE2 TOML policy SHA-256 integrity, shell heuristics, trusted hooks, and bwrap/Seatbelt sandbox at 35ffa2f.",
+    lang: 'en',
+  },
+  {
     artifact: 'cases/explainer/tls-first-visit.html',
     input: 'cases/explainer/tls-first-visit.archify.md',
     title: 'What happens when a browser opens an HTTPS site for the first time?',
