@@ -40,6 +40,23 @@ function pieLegend(model) {
 const CJK = /\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}/u;
 const ENTITY = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0', bsol: '\\', num: '#', percnt: '%', colon: ':', para: '¶' };
 const XML_TEXT = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
+// Upper bounds in em, measured once in Edge at 11px on the reader font stack, plus about 0.03em.
+const ADVANCE = [
+  [1.06, 'W%'], [0.92, 'Mmw@'], [0.84, 'AOQY&'], [0.79, 'G'], [0.77, 'BCDHKNRTUVX'],
+  [0.7, 'ELPSZxy4'], [0.47, 'rt'], [0.55, 'fsz'], [0.32, 'ilI|'], [0.38, " j',.;:`"],
+];
+
+function eastAsian(character) {
+  if (CJK.test(character)) return true;
+  const code = character.codePointAt(0);
+  return (code >= 0x3000 && code <= 0x303f) || (code >= 0xff01 && code <= 0xff60) || (code >= 0xffe0 && code <= 0xffe6);
+}
+
+function emAdvance(character) {
+  if (eastAsian(character)) return 1.06;
+  const bucket = ADVANCE.find(([, letters]) => letters.includes(character));
+  return bucket ? bucket[0] : 0.62;
+}
 
 // Written labels carry authored entities, and Pele decodes them before it writes SVG text. Reading
 // a parsed category back needs the same decode before the text is written out again.
@@ -49,11 +66,21 @@ function labelLines(category, fontSize) {
     const code = /^[xX]/u.test(name) ? parseInt(name.slice(1), 16) : Number(name.slice(1));
     return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : entity;
   }).split(/\r?\n/u).map(line => line.replace(/[ \t]+/gu, ' ').trim()).filter(Boolean)
-    .map(line => ({ text: line, width: [...line].reduce((total, character) => total + (CJK.test(character) ? fontSize : fontSize * 0.55), 0) }));
+    .map(line => ({ text: line, width: [...line].reduce((total, character) => total + emAdvance(character) * fontSize, 0) }));
 }
 
 const xmlText = text => text.replace(/[&<>"]/gu, character => XML_TEXT[character]);
 const chartNumber = value => Number(value.toFixed(2));
+
+// The x-axis title stays where Pele put it, inside the space a diagonal label now occupies.
+// Drop it below those labels. The y-axis title is inside a rotate group, so this match leaves it.
+function placeCategoryTitle(svg, depth, fontSize) {
+  const match = /<text x="([\d.-]+)" y="([\d.-]+)" text-anchor="middle">([^<]*)<\/text>(<\/g>(?=<g class="pele-(?:data-labels|point-labels|legend)"|<\/svg>))/u.exec(svg);
+  if (!match || Number(match[2]) - fontSize * 0.8 >= depth) return { svg, depth };
+  const y = chartNumber(depth + fontSize * 0.9);
+  const text = `<text x="${match[1]}" y="${y}" text-anchor="middle">${match[3]}</text>${match[4]}`;
+  return { svg: svg.slice(0, match.index) + text + svg.slice(match.index + match[0].length), depth: y + fontSize * 0.35 };
+}
 
 // Wide CJK names stand upright so each character stays readable; wide Latin names hang away from
 // the plot. The viewBox grows downward, and grows left when a diagonal would cross the left edge.
@@ -80,7 +107,7 @@ function fitXychartCategoryLabels(svg, model) {
     if (index >= 0) { placed.add(index); kept.set(index, block[0]); }
   }
   const labels = new Map(), replaced = new Set();
-  let depth = Number(box[2]) + Number(box[4]), edge = Number(box[1]);
+  let ink = textY + fontSize * 0.25, edge = Number(box[1]);
   categories.forEach((category, index) => {
     const lines = labelLines(category, fontSize);
     const width = Math.max(0, ...lines.map(line => line.width));
@@ -89,7 +116,6 @@ function fitXychartCategoryLabels(svg, model) {
     if (!lines.length) return;
     const x = chartNumber(centers[index]);
     const top = chartNumber(textY);
-    const stacked = (lines.length - 1) * lineHeight;
     const rows = lines.map((line, row) => `<tspan x="${x}" y="${chartNumber(textY - (lines.length - 1 - row) * lineHeight)}">${xmlText(line.text)}</tspan>`).join('');
     if (width <= band) {
       labels.set(index, lines.length === 1 ? `<text x="${x}" y="${top}" text-anchor="middle">${xmlText(lines[0].text)}</text>` : `<text text-anchor="middle" xml:space="preserve">${rows}</text>`);
@@ -97,16 +123,19 @@ function fitXychartCategoryLabels(svg, model) {
     }
     if (lines.length === 1 && CJK.test(lines[0].text)) {
       labels.set(index, `<text x="${x}" y="${baseline + 8}" text-anchor="start" writing-mode="vertical-rl">${xmlText(lines[0].text)}</text>`);
-      depth = Math.max(depth, baseline + 8 + width + fontSize * 0.25);
+      ink = Math.max(ink, baseline + 8 + width + fontSize * 0.25);
       return;
     }
-    const transform = `rotate(-45 ${x} ${top})`;
-    labels.set(index, lines.length === 1
-      ? `<text x="${x}" y="${top}" text-anchor="end" transform="${transform}">${xmlText(lines[0].text)}</text>`
-      : `<text text-anchor="end" transform="${transform}" xml:space="preserve">${rows}</text>`);
-    const run = width * Math.SQRT1_2;
-    depth = Math.max(depth, textY + stacked + run + fontSize * 0.25);
-    edge = Math.min(edge, centers[index] - run);
+    // Each line hangs from its own baseline, so a wrapped name stays below the axis.
+    const step = lineHeight * Math.SQRT2;
+    const hung = lines.map((line, row) => {
+      const y = chartNumber(textY + row * step);
+      return `<text x="${x}" y="${y}" text-anchor="end" transform="rotate(-45 ${x} ${y})">${xmlText(line.text)}</text>`;
+    });
+    labels.set(index, hung.join(''));
+    const reach = Math.max(...lines.map(line => line.width)) * Math.SQRT1_2;
+    ink = Math.max(ink, textY + (lines.length - 1) * step + reach + fontSize * 0.25);
+    edge = Math.min(edge, centers[index] - reach);
   });
   if (!replaced.size) return null;
   // Category labels are written in category order so assistive tech reads them along the axis;
@@ -117,11 +146,15 @@ function fitXychartCategoryLabels(svg, model) {
     rebuilt += group[0].slice(cursor, block.start) + (block.index < 0 ? block.raw : '');
     cursor = block.start + block.raw.length;
   }
-  let next = svg.replace(group[0], () => (rebuilt + group[0].slice(cursor)).replace(/<\/g>$/u, ordered.join('') + '</g>'));
-  if (depth <= Number(box[2]) + Number(box[4]) && edge >= Number(box[1])) return { svg: next, width: Number(box[3]), height: Number(box[4]) };
+  const head = rebuilt + group[0].slice(cursor);
+  const nextGroup = `${head.endsWith('</g>') ? head.slice(0, -4) : head}${ordered.join('')}</g>`;
+  let next = svg.slice(0, group.index) + nextGroup + svg.slice(group.index + group[0].length);
+  ({ svg: next, depth: ink } = placeCategoryTitle(next, ink, fontSize));
+  const bottom = Math.max(Number(box[2]) + Number(box[4]), ink);
+  if (bottom <= Number(box[2]) + Number(box[4]) && edge >= Number(box[1])) return { svg: next, width: Number(box[3]), height: Number(box[4]) };
   const minX = Math.floor(edge * 100) / 100;
   const width = chartNumber(Number(box[1]) + Number(box[3]) - minX);
-  const height = Math.ceil(depth);
+  const height = Math.ceil(bottom);
   next = next.replace(/^<svg\b[^>]*>/u, tag => tag
     .replace(/viewBox="[^"]*"/u, `viewBox="${minX} ${Number(box[2])} ${width} ${height}"`)
     .replace(/\swidth="[^"]*"/u, ` width="${width}"`)
