@@ -371,6 +371,52 @@ test('a dense note stays above the caption when its screen loads after the note 
   assert.ok(shown.noteBottom<=shown.captionTop,`the note (bottom ${shown.noteBottom}px) stays above the caption (top ${shown.captionTop}px)`);
 });
 
+test('Story image and video exports draw a point screen in its note as laid out, with or without reduced motion',{
+  timeout:60000,skip:chrome?false:'Set ARCHIFY_CHROME for the real-browser story check.',
+},async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'archify-story-screen-export-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  // One color no diagram uses, so the screen can be found in an exported frame.
+  const output=screenStory(dir,'approval.png',solidPng(1440,900,[255,0,255]),'The screen shows what the reviewer decides on: the tool, its arguments and the risk the planner assigned. '.repeat(3).trim());
+  const browser=new ChromeVisualBrowser(chrome);t.after(()=>browser.close());const session=await browser.sessionPromise,errors=[];
+  browser.cdp.subscribe(event=>{if(event.method==='Runtime.exceptionThrown')errors.push(event.params.exceptionDetails.exception?.description||event.params.exceptionDetails.text);});
+  const send=(method,params={})=>browser.cdp.send(method,params,session,30000);
+  const evaluate=async expression=>{const result=await send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true,userGesture:true});assert.equal(result.exceptionDetails,undefined,result.exceptionDetails?.exception?.description);return result.result?.value;};
+  await send('Network.enable');await send('Network.setBlockedURLs',{urls:['http://*','https://*','ws://*','wss://*']});
+  await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+  const loaded=browser.cdp.waitFor('Page.loadEventFired',session);await send('Page.navigate',{url:pathToFileURL(output).href});await loaded;
+  const during=await evaluate(`(async()=>{await Archify.story.setView('story');const win=document.querySelector('.story-panel iframe').contentWindow;if(!win.storyReady)throw Error('Story did not initialize');win.Story.setSound(false);const shot=win.Story.shots.find(shot=>shot.annotations?.some(note=>note.image));return shot.start+shot.annotations.find(note=>note.image).at+1;})()`);
+  // An export renders in its own 1920x1080 frame, so the note's layout there, once the export has moved to its time, is what the pixels must show. Boxes are fractions of the frame width.
+  const layouts=`(()=>{const layouts=[],observer=new MutationObserver(()=>{for(const frame of document.querySelectorAll('.story-render-frame'))if(!frame.dataset.probed){frame.dataset.probed='true';frame.addEventListener('load',()=>{const story=frame.contentWindow.Story,seek=story.seek;story.seek=(...args)=>{const result=seek(...args),doc=frame.contentDocument,stage=doc.querySelector('.stage').getBoundingClientRect(),screen=doc.querySelector('.note-screen'),box=element=>{const b=element.getBoundingClientRect();return [b.left-stage.left,b.top-stage.top,b.width,b.height].map(value=>value/stage.width);};layouts.push(screen&&{screen:box(screen),note:box(screen.closest('.note')),caption:box(doc.querySelector('.subtitle'))});return result;};},{once:true});}});observer.observe(document.body,{childList:true});return {layouts,stop:()=>observer.disconnect()};})()`;
+  const pixels=`async source=>{const image=await createImageBitmap(source),canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height;const context=canvas.getContext('2d');context.drawImage(image,0,0);image.close();const {data,width,height}=context.getImageData(0,0,canvas.width,canvas.height);let left=width,top=height,right=-1,bottom=-1;for(let y=0;y<height;y++)for(let x=0;x<width;x++){const at=(y*width+x)*4;if(data[at]>200&&data[at+1]<60&&data[at+2]>200){left=Math.min(left,x);top=Math.min(top,y);right=Math.max(right,x);bottom=Math.max(bottom,y);}}const digest=[...new Uint8Array(await crypto.subtle.digest('SHA-256',data))].map(value=>value.toString(16).padStart(2,'0')).join('');return {size:[width,height],digest,screen:right<0?null:[left,top,right-left+1,bottom-top+1].map(value=>value/width)};}`;
+  const exported=request=>evaluate(`(async()=>{const probe=${layouts};let blob;try{blob=await ${request};}finally{probe.stop();}
+    const drawn=blob.type.startsWith('video/')?{video:await new Promise(resolve=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.readAsDataURL(blob);})}:await (${pixels})(blob);
+    return {...drawn,layout:probe.layouts[0]};})()`);
+  const drawsNote=(result,label,tolerance)=>{
+    assert.deepEqual(result.size,[1920,1080]);assert.ok(result.layout,label+' lays out the screen');
+    const {screen,note,caption}=result.layout,within=(inner,outer)=>inner[0]>=outer[0]&&inner[1]>=outer[1]&&inner[0]+inner[2]<=outer[0]+outer[2]+1e-3&&inner[1]+inner[3]<=outer[1]+outer[3]+1e-3;
+    assert.ok(within(screen,note)&&note[1]+note[3]<=caption[1],`${label} keeps the screen in its note and the note above the caption: ${JSON.stringify(result.layout)}`);
+    assert.ok(result.screen?.every((value,index)=>Math.abs(value-screen[index])<=tolerance),`${label} draws the screen at ${JSON.stringify(result.screen)}, where its frame lays it out: ${JSON.stringify(screen)}`);
+  };
+  const image=()=>exported(`Archify.story.exportPNG({time:${during}})`);
+  const still=await image();drawsNote(still,'the image export',.0015);
+  await evaluate(`(async()=>{const doc=document.querySelector('.story-panel iframe').contentDocument;doc.defaultView.Story.seek(${during});await new Promise(resolve=>requestAnimationFrame(resolve));doc.querySelector('.note-screen-open').click();})()`);
+  assert.equal(await evaluate(`document.querySelector('.story-panel iframe').contentDocument.querySelector('.screen-viewer').open`),true);
+  assert.equal((await image()).digest,still.digest,'a screen the reader has enlarged stays out of the export');
+  await evaluate(`document.querySelector('.story-panel iframe').contentDocument.querySelector('.screen-viewer').close()`);
+  await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+  assert.equal((await image()).digest,still.digest,'the image export does not depend on the reduced-motion preference');
+  const video=await exported(`Archify.story.exportVideo({format:'webm',start:${during},seconds:.05})`);
+  assert.ok(video.video&&video.layout,'the WebM export lays out the screen');
+  // FFmpeg decodes the first WebM frame, which the page then scans like an image export. The Story media gate always sets it.
+  if(ffmpegBin){
+    const webm=path.join(dir,'screen.webm'),first=path.join(dir,'screen-frame.png');fs.writeFileSync(webm,Buffer.from(video.video,'base64'));
+    execFileSync(ffmpegBin,['-v','error','-i',webm,'-frames:v','1',first],{timeout:15000});
+    const decoded=await evaluate(`(async()=>(${pixels})(await (await fetch('data:image/png;base64,${fs.readFileSync(first).toString('base64')}')).blob()))()`);
+    drawsNote({...decoded,layout:video.layout},'the WebM export under reduced motion',.0025);
+  }
+  assert.deepEqual(errors,[]);
+});
+
 test('story snapshots preserve appearance across styles, cascade capabilities and authored animations',{
   timeout:120000,skip:chrome?false:'Set ARCHIFY_CHROME for story snapshot compatibility.'
 },async t=>{
