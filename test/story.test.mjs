@@ -269,6 +269,47 @@ test('authored figure captions and code references reach the presentation with p
   assert.equal(run(['attach',input,file,output,'--repo-root',repo.root],dir).status,1);assert.deepEqual(fs.readFileSync(output),previous);
 });
 
+test('a point image is frozen into the story from the brief folder and any other file fails closed',()=>{
+  const base=workspace(),folder=path.join(base,'brief'),screens=path.join(folder,'screens'),outside=path.join(base,'outside'),file=path.join(folder,'brief.json'),output=path.join(folder,'story.html');
+  fs.mkdirSync(screens,{recursive:true});fs.mkdirSync(outside);fs.mkdirSync(path.join(screens,'folder.png'));
+  const png=Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0,0,0,0]);
+  fs.writeFileSync(path.join(screens,'form.png'),png);fs.writeFileSync(path.join(outside,'secret.png'),png);
+  const svg='<svg xmlns="http://www.w3.org/2000/svg" width="4" height="3"></svg>';
+  fs.writeFileSync(path.join(screens,'form.svg'),'<?xml version="1.0"?>\n<!-- drawn -->\n<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "x">\n'+svg);
+  // Crafted prologs must be rejected in one pass: a backtracking check ran past two minutes on the second.
+  fs.writeFileSync(path.join(screens,'comments.svg'),'<!--<!--'.repeat(512));fs.writeFileSync(path.join(screens,'closed-comments.svg'),'<!---->'.repeat(585)+'x');
+  fs.writeFileSync(path.join(screens,'many-comments.svg'),'<!-- c -->'.repeat(17)+svg);
+  fs.writeFileSync(path.join(screens,'renamed.png'),'not an image');fs.writeFileSync(path.join(screens,'page.svg'),'<html><body>not an image</body></html>');
+  fs.writeFileSync(path.join(screens,'large.png'),Buffer.concat([png,Buffer.alloc(2*1024*1024)]));fs.writeFileSync(path.join(screens,'form.gif'),'GIF89a');
+  const rejected=['/etc/hosts.png',path.join(screens,'form.png'),'../outside/secret.png','screens/missing.png','screens/folder.png','screens/renamed.png','screens/page.svg','screens/large.png','screens/form.gif','screens/comments.svg','screens/closed-comments.svg','screens/many-comments.svg'];
+  try{fs.symlinkSync(path.join(outside,'secret.png'),path.join(screens,'link.png'),'file');rejected.push('screens/link.png');}
+  catch(error){if(!['EPERM','EACCES'].includes(error.code))throw error;}
+  const plan=brief(scanStory(native)),attach=image=>{plan.scenes[0].points[0].image=image;fs.writeFileSync(file,JSON.stringify(plan));return run(['attach',native,file,output],folder);};
+  for(const [image,type]of [['screens/form.png','image/png'],['screens/form.svg','image/svg+xml']]){
+    const attached=attach(image);assert.equal(attached.status,0,attached.stdout+attached.stderr);
+    const payload=JSON.parse(/id="story-data">([\s\S]*?)<\/script>/.exec(embedded(fs.readFileSync(output,'utf8')))[1]);
+    assert.equal(payload.plan.shots[1].annotations[0].image,image);
+    assert.equal(payload.plan.images[image],`data:${type};base64,`+fs.readFileSync(path.join(folder,image)).toString('base64'));
+  }
+  for(const image of rejected){
+    fs.writeFileSync(output,'previous artifact');const failed=attach(image);
+    assert.equal(failed.status,1,image);assert.match(JSON.parse(failed.stdout).diagnostics[0].message,/point image/,image);
+    assert.equal(fs.readFileSync(output,'utf8'),'previous artifact',image);
+  }
+});
+
+test('a version-1 plan cannot carry its own screen data: every screen is read from a checked file',()=>{
+  const folder=workspace(),file=path.join(folder,'brief.json'),compiled=path.join(folder,'plan.json'),output=path.join(folder,'story.html');
+  const png=Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0,0,0,0]),storyPlan=()=>JSON.parse(/id="story-data">([\s\S]*?)<\/script>/.exec(embedded(fs.readFileSync(output,'utf8')))[1]).plan;
+  fs.mkdirSync(path.join(folder,'screens'));fs.writeFileSync(path.join(folder,'screens/form.png'),png);
+  const plan=brief(scanStory(native));plan.scenes[0].points[0].image='screens/form.png';fs.writeFileSync(file,JSON.stringify(plan));
+  assert.equal(run(['attach',native,file,output],folder).status,0);
+  // A version-1 plan is the compiled form, so its images map could name any URL for a screen.
+  fs.writeFileSync(compiled,JSON.stringify({...storyPlan(),images:{'screens/form.png':'https://tracker.example/pixel.png','unused.png':'https://tracker.example/other.png'}}));
+  const attached=run(['attach',native,compiled,output],folder);assert.equal(attached.status,0,attached.stdout+attached.stderr);
+  assert.deepEqual(storyPlan().images,{'screens/form.png':'data:image/png;base64,'+png.toString('base64')});
+});
+
 test('a package-only copy runs the full story chain outside the repository without dependencies',()=>{
   const dir=workspace(),pack=path.join(dir,'package'),outside=path.join(dir,'outside');fs.mkdirSync(outside);
   fs.cpSync(skill,pack,{

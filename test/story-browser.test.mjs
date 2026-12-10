@@ -6,6 +6,7 @@ import path from 'node:path';
 import {execFileSync,spawnSync} from 'node:child_process';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import vm from 'node:vm';
+import {deflateSync} from 'node:zlib';
 import {ChromeVisualBrowser,findChrome} from '../archify/bin/visual-check.mjs';
 import {audioIsComplete,decodeDiagnostics,ffmpegVersion,isFfmpeg80} from './ffmpeg-diagnostics.mjs';
 
@@ -16,6 +17,19 @@ let ffmpegProbe;
 const ffmpegInfo=()=>{if(!ffmpegProbe){let version='',allow=false;if(ffmpegBin){try{const banner=execFileSync(ffmpegBin,['-version'],{encoding:'utf8',timeout:5000});version=ffmpegVersion(banner);allow=isFfmpeg80(banner);}catch{}}ffmpegProbe={version,allow};}return ffmpegProbe;};
 const ffprobeBin=process.env.ARCHIFY_FFPROBE||'ffprobe';
 const audioPackets=file=>{const probe=spawnSync(ffprobeBin,['-v','error','-select_streams','a:0','-count_packets','-show_entries','stream=nb_read_packets','-of','default=nw=1:nk=1',file],{encoding:'utf8',timeout:5000});if(probe.error||probe.status!==0)return {count:NaN,error:probe.stderr?.trim()||probe.error?.message||`ffprobe exited ${probe.status}`};const count=Number.parseInt(probe.stdout?.trim(),10);return {count,error:Number.isInteger(count)?'':`unexpected ffprobe output: ${probe.stdout?.trim()||'<empty>'}`};};
+const crcTable=Uint32Array.from({length:256},(_,n)=>{let c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;return c>>>0;});
+const crc32=bytes=>{let c=0xffffffff;for(const byte of bytes)c=crcTable[(c^byte)&0xff]^(c>>>8);return (c^0xffffffff)>>>0;};
+const pngChunk=(type,data)=>{const out=Buffer.alloc(12+data.length);out.writeUInt32BE(data.length,0);out.write(type,4,'ascii');data.copy(out,8);out.writeUInt32BE(crc32(out.subarray(4,8+data.length)),8+data.length);return out;};
+const solidPng=(width,height,color)=>{const header=Buffer.alloc(13);header.writeUInt32BE(width,0);header.writeUInt32BE(height,4);header[8]=8;header[9]=2;const row=Buffer.concat([Buffer.alloc(1),...Array.from({length:width},()=>Buffer.from(color))]);return Buffer.concat([Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]),pngChunk('IHDR',header),pngChunk('IDAT',deflateSync(Buffer.concat(Array.from({length:height},()=>row)))),pngChunk('IEND',Buffer.alloc(0))]);};
+// A one-point Story whose note shows screens/<name>.
+function screenStory(dir,name,bytes,text){
+  const source=path.join(dir,'source.html'),plan=path.join(dir,'brief.json'),output=path.join(dir,'story.html'),cli=path.join(skill,'bin/archify.mjs');
+  execFileSync(process.execPath,[cli,'render','workflow',path.join(skill,'examples/agent-tool-call.workflow.json'),source]);
+  fs.mkdirSync(path.join(dir,'screens'));fs.writeFileSync(path.join(dir,'screens',name),bytes);
+  fs.writeFileSync(plan,JSON.stringify({version:2,title:'Show the screen of a step',intro:'Establish the flow.',outro:'Return to the flow.',scenes:[{title:'Read the screen',points:[{anchor:'approval',title:'The reviewer approves the call',text,image:'screens/'+name}]}]}));
+  execFileSync(process.execPath,[cli,'story','attach',source,plan,output,'--json']);
+  return output;
+}
 const decodeAudio=(file,seconds,label,tolerance)=>{const decoded=spawnSync(ffmpegBin,['-v','error','-i',file,'-map','0:a:0','-f','f32le','-ac','2','-ar','48000','-'],{timeout:15000}),info=ffmpegInfo(),log=decodeDiagnostics(decoded.stderr,{allowFlushNoise:info.allow});assert.ok(!decoded.error,`${label} decoder could not run: ${decoded.error?.message||decoded.error}`);assert.equal(decoded.status,0,decoded.stderr?.toString());assert.equal(log.text,'',`${label} decodes without timestamp errors (ffmpeg ${info.version||'unknown'}, tolerated ${log.tolerated})`);const frames=decoded.stdout.length/(2*4),probed=audioPackets(file),packets=probed.count;assert.ok(audioIsComplete(frames,packets),`${label} has ${frames} decoded samples from ${packets} Opus packets (ffmpeg ${info.version||'unknown'})${probed.error?`; ${probed.error}`:''}`);assert.ok(Math.abs(frames/48000-seconds)<tolerance,`${label} decodes for the requested interval (${tolerance}s)`);assert.ok(decoded.stdout.some(byte=>byte!==0),`${label} contains sound`);};
 
 test('MP4 preserves reordered video frames and trims AAC encoder priming',{
@@ -296,6 +310,112 @@ test('flowless guides stay out of the story opening clock',{
   assert.deepEqual(errors,[]);
 });
 
+test('a point screen opens enlarged by pointer or keyboard, pauses the story and closes back to its note',{
+  skip:chrome?false:'Set ARCHIFY_CHROME for the real-browser story check.',
+},async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'archify-story-screen-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const output=screenStory(dir,'approval.svg','<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900"><rect width="1440" height="900" fill="#f4f7fb"/><text x="80" y="160" font-size="56" fill="#1f2a3a">Approve the tool call</text></svg>',
+    'The screen shows what the reviewer decides on: the tool, its arguments and the risk the planner assigned. '.repeat(6).trim());
+  const browser=new ChromeVisualBrowser(chrome);t.after(()=>browser.close());const session=await browser.sessionPromise,errors=[];
+  browser.cdp.subscribe(event=>{if(event.method==='Runtime.exceptionThrown')errors.push(event.params.exceptionDetails.exception?.description||event.params.exceptionDetails.text);});
+  const send=(method,params={})=>browser.cdp.send(method,params,session,30000);
+  const evaluate=async expression=>{const result=await send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true,userGesture:true});assert.equal(result.exceptionDetails,undefined,result.exceptionDetails?.exception?.description);return result.result?.value;};
+  const press=async(key,code,keyCode)=>{await send('Input.dispatchKeyEvent',{type:'keyDown',key,code,windowsVirtualKeyCode:keyCode,...(key==='Escape'?{}:{text:key==='Enter'?'\r':key})});await send('Input.dispatchKeyEvent',{type:'keyUp',key,code,windowsVirtualKeyCode:keyCode});};
+  const click=async({x,y})=>{for(const type of ['mousePressed','mouseReleased'])await send('Input.dispatchMouseEvent',{type,x,y,button:'left',clickCount:1});};
+  await send('Network.enable');await send('Network.setBlockedURLs',{urls:['http://*','https://*','ws://*','wss://*']});
+  await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+  const loaded=browser.cdp.waitFor('Page.loadEventFired',session);await send('Page.navigate',{url:pathToFileURL(output).href});await loaded;
+  const timing=await evaluate(`(async()=>{await Archify.story.setView('story');const win=document.querySelector('.story-panel iframe').contentWindow;if(!win.storyReady)throw Error('Story did not initialize');win.Story.setSound(false);const shot=win.Story.shots.find(shot=>shot.annotations?.some(note=>note.image)),note=shot.annotations.find(note=>note.image);return {before:shot.start+note.at/2,during:shot.start+note.at+1};})()`);
+  const inStory=body=>evaluate(`(async()=>{const frame=document.querySelector('.story-panel iframe'),win=frame.contentWindow,doc=win.document,offset=frame.getBoundingClientRect(),open=()=>doc.querySelector('.note-screen-open'),viewer=()=>doc.querySelector('.screen-viewer');${body}})()`);
+  const state=()=>inStory('return {open:!!viewer()?.open,playing:win.Story.metrics().playing,focus:doc.activeElement?.className||doc.activeElement?.tagName};');
+  assert.deepEqual(await inStory(`win.Story.seek(${timing.before});open().focus();return {inert:open().closest('.note').inert,focused:doc.activeElement===open()};`),{inert:true,focused:false},'a screen is out of reach before its note appears');
+  const thumbnail=await inStory(`win.Story.seek(${timing.during});await new Promise(resolve=>requestAnimationFrame(resolve));const box=open().getBoundingClientRect();return {label:open().getAttribute('aria-label'),inert:open().closest('.note').inert,fits:open().closest('.note').getBoundingClientRect().bottom<=win.innerHeight,width:box.width,frameLeft:offset.left,x:offset.left+box.left+box.width/2,y:offset.top+box.top+box.height/2};`);
+  assert.equal(thumbnail.label,'Enlarge screen: The reviewer approves the call');assert.equal(thumbnail.inert,false);assert.equal(thumbnail.fits,true,'a long note with a screen fits the frame on its first frame');
+  await inStory('await win.Story.play();');await click(thumbnail);
+  const pointer=await inStory('await new Promise(resolve=>requestAnimationFrame(resolve));const box=doc.querySelector(".screen-viewer-image").getBoundingClientRect(),dialog=viewer().getBoundingClientRect();return {open:viewer().open,centered:[box.left-(win.innerWidth-box.right),dialog.top-(win.innerHeight-dialog.bottom)].every(gap=>Math.abs(gap)<=2),playing:win.Story.metrics().playing,focus:doc.activeElement.className,width:box.width,fill:Math.max(box.width/win.innerWidth,box.height/win.innerHeight),inside:box.left>=0&&box.top>=0&&box.right<=win.innerWidth&&box.bottom<=win.innerHeight};');
+  assert.deepEqual({...pointer,width:undefined,fill:undefined},{open:true,centered:true,playing:false,focus:'screen-viewer-close',width:undefined,fill:undefined,inside:true},'a click opens the screen as a modal, centered over the paused story');
+  assert.ok(pointer.width>=2*thumbnail.width&&pointer.fill>=.85,`the enlarged screen (${pointer.width}px, ${Math.round(pointer.fill*100)}% of the frame) fills the frame, far larger than its thumbnail (${thumbnail.width}px)`);
+  await press('Escape','Escape',27);
+  assert.deepEqual(await state(),{open:false,playing:false,focus:'note-screen-open'},'Escape closes the screen and returns focus to its thumbnail');
+  await press('Enter','Enter',13);assert.equal((await state()).open,true,'Enter on the focused thumbnail opens the screen');
+  await click({x:thumbnail.frameLeft+12,y:thumbnail.y});assert.deepEqual(await state(),{open:false,playing:false,focus:'note-screen-open'},'a click outside the screen closes it');
+  await press(' ','Space',32);assert.deepEqual(await state(),{open:true,playing:false,focus:'screen-viewer-close'},'Space opens the screen instead of resuming playback');
+  await press(' ','Space',32);assert.deepEqual(await state(),{open:false,playing:false,focus:'note-screen-open'},'Space on the open screen presses Close instead of resuming playback');
+  await press('Enter','Enter',13);await press('Enter','Enter',13);assert.equal((await state()).open,false,'the Close button closes the screen from the keyboard');
+  await press('Enter','Enter',13);assert.equal((await inStory('win.Story.seek(0);return viewer().open;')),false,'leaving the step closes its enlarged screen');
+  assert.deepEqual(errors,[]);
+});
+
+test('a dense note stays above the caption when its screen loads after the note is laid out',{
+  timeout:60000,skip:chrome?false:'Set ARCHIFY_CHROME for the real-browser story check.',
+},async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'archify-story-screen-load-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  // A PNG, since Chrome keeps a decoded SVG screen through garbage collection.
+  const output=screenStory(dir,'approval.png',solidPng(625,618,[0xee,0xee,0xee]),'The screen shows what the reviewer decides on: the tool, its arguments and the risk the planner assigned. '.repeat(3).trim());
+  const browser=new ChromeVisualBrowser(chrome);t.after(()=>browser.close());const session=await browser.sessionPromise;
+  const send=(method,params={})=>browser.cdp.send(method,params,session,30000);
+  const evaluate=async expression=>{const result=await send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true,userGesture:true});assert.equal(result.exceptionDetails,undefined,result.exceptionDetails?.exception?.description);return result.result?.value;};
+  await send('Network.enable');await send('Network.setBlockedURLs',{urls:['http://*','https://*','ws://*','wss://*']});
+  await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+  const loaded=browser.cdp.waitFor('Page.loadEventFired',session);await send('Page.navigate',{url:pathToFileURL(output).href});await loaded;
+  await evaluate(`(async()=>{await Archify.story.setView('story');const win=document.querySelector('.story-panel iframe').contentWindow;if(!win.storyReady)throw Error('Story did not initialize');win.Story.setSound(false);})()`);
+  // Garbage collection drops the screen decoded while the story got ready, as it does during a long playback, so the note is laid out before its screen loads.
+  await send('HeapProfiler.collectGarbage');
+  const shown=await evaluate(`(async()=>{const win=document.querySelector('.story-panel iframe').contentWindow,doc=win.document,shot=win.Story.shots.find(shot=>shot.annotations?.some(note=>note.image)),at=shot.start+shot.annotations.find(note=>note.image).at+.9;
+    // Playback starts just before the screen's shot, so its note is built during playback.
+    win.Story.seek(Math.max(0,shot.start-.5));await Archify.story.play();
+    await new Promise(resolve=>{const wait=()=>win.Story.metrics().audioTime>=at?resolve():requestAnimationFrame(wait);wait();});
+    await new Promise(resolve=>requestAnimationFrame(resolve));win.Story.pause();
+    const note=doc.querySelector('.note-screen').closest('.note');return {noteBottom:Math.round(note.getBoundingClientRect().bottom),captionTop:Math.round(doc.querySelector('.subtitle').getBoundingClientRect().top),screenLoaded:doc.querySelector('.note-screen').complete};})()`);
+  assert.equal(shown.screenLoaded,true);
+  assert.ok(shown.noteBottom<=shown.captionTop,`the note (bottom ${shown.noteBottom}px) stays above the caption (top ${shown.captionTop}px)`);
+});
+
+test('Story image and video exports draw a point screen in its note as laid out, with or without reduced motion',{
+  timeout:60000,skip:chrome?false:'Set ARCHIFY_CHROME for the real-browser story check.',
+},async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'archify-story-screen-export-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  // One color no diagram uses, so the screen can be found in an exported frame.
+  const output=screenStory(dir,'approval.png',solidPng(1440,900,[255,0,255]),'The screen shows what the reviewer decides on: the tool, its arguments and the risk the planner assigned. '.repeat(3).trim());
+  const browser=new ChromeVisualBrowser(chrome);t.after(()=>browser.close());const session=await browser.sessionPromise,errors=[];
+  browser.cdp.subscribe(event=>{if(event.method==='Runtime.exceptionThrown')errors.push(event.params.exceptionDetails.exception?.description||event.params.exceptionDetails.text);});
+  const send=(method,params={})=>browser.cdp.send(method,params,session,30000);
+  const evaluate=async expression=>{const result=await send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true,userGesture:true});assert.equal(result.exceptionDetails,undefined,result.exceptionDetails?.exception?.description);return result.result?.value;};
+  await send('Network.enable');await send('Network.setBlockedURLs',{urls:['http://*','https://*','ws://*','wss://*']});
+  await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+  const loaded=browser.cdp.waitFor('Page.loadEventFired',session);await send('Page.navigate',{url:pathToFileURL(output).href});await loaded;
+  const during=await evaluate(`(async()=>{await Archify.story.setView('story');const win=document.querySelector('.story-panel iframe').contentWindow;if(!win.storyReady)throw Error('Story did not initialize');win.Story.setSound(false);const shot=win.Story.shots.find(shot=>shot.annotations?.some(note=>note.image));return shot.start+shot.annotations.find(note=>note.image).at+1;})()`);
+  // An export renders in its own 1920x1080 frame, so the note's layout there, once the export has moved to its time, is what the pixels must show. Boxes are fractions of the frame width.
+  const layouts=`(()=>{const layouts=[],observer=new MutationObserver(()=>{for(const frame of document.querySelectorAll('.story-render-frame'))if(!frame.dataset.probed){frame.dataset.probed='true';frame.addEventListener('load',()=>{const story=frame.contentWindow.Story,seek=story.seek;story.seek=(...args)=>{const result=seek(...args),doc=frame.contentDocument,stage=doc.querySelector('.stage').getBoundingClientRect(),screen=doc.querySelector('.note-screen'),box=element=>{const b=element.getBoundingClientRect();return [b.left-stage.left,b.top-stage.top,b.width,b.height].map(value=>value/stage.width);};layouts.push(screen&&{screen:box(screen),note:box(screen.closest('.note')),caption:box(doc.querySelector('.subtitle'))});return result;};},{once:true});}});observer.observe(document.body,{childList:true});return {layouts,stop:()=>observer.disconnect()};})()`;
+  const pixels=`async source=>{const image=await createImageBitmap(source),canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height;const context=canvas.getContext('2d');context.drawImage(image,0,0);image.close();const {data,width,height}=context.getImageData(0,0,canvas.width,canvas.height);let left=width,top=height,right=-1,bottom=-1;for(let y=0;y<height;y++)for(let x=0;x<width;x++){const at=(y*width+x)*4;if(data[at]>200&&data[at+1]<60&&data[at+2]>200){left=Math.min(left,x);top=Math.min(top,y);right=Math.max(right,x);bottom=Math.max(bottom,y);}}const digest=[...new Uint8Array(await crypto.subtle.digest('SHA-256',data))].map(value=>value.toString(16).padStart(2,'0')).join('');return {size:[width,height],digest,screen:right<0?null:[left,top,right-left+1,bottom-top+1].map(value=>value/width)};}`;
+  const exported=request=>evaluate(`(async()=>{const probe=${layouts};let blob;try{blob=await ${request};}finally{probe.stop();}
+    const drawn=blob.type.startsWith('video/')?{video:await new Promise(resolve=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.readAsDataURL(blob);})}:await (${pixels})(blob);
+    return {...drawn,layout:probe.layouts[0]};})()`);
+  const drawsNote=(result,label,tolerance)=>{
+    assert.deepEqual(result.size,[1920,1080]);assert.ok(result.layout,label+' lays out the screen');
+    const {screen,note,caption}=result.layout,within=(inner,outer)=>inner[0]>=outer[0]&&inner[1]>=outer[1]&&inner[0]+inner[2]<=outer[0]+outer[2]+1e-3&&inner[1]+inner[3]<=outer[1]+outer[3]+1e-3;
+    assert.ok(within(screen,note)&&note[1]+note[3]<=caption[1],`${label} keeps the screen in its note and the note above the caption: ${JSON.stringify(result.layout)}`);
+    assert.ok(result.screen?.every((value,index)=>Math.abs(value-screen[index])<=tolerance),`${label} draws the screen at ${JSON.stringify(result.screen)}, where its frame lays it out: ${JSON.stringify(screen)}`);
+  };
+  const image=()=>exported(`Archify.story.exportPNG({time:${during}})`);
+  const still=await image();drawsNote(still,'the image export',.0015);
+  await evaluate(`(async()=>{const doc=document.querySelector('.story-panel iframe').contentDocument;doc.defaultView.Story.seek(${during});await new Promise(resolve=>requestAnimationFrame(resolve));doc.querySelector('.note-screen-open').click();})()`);
+  assert.equal(await evaluate(`document.querySelector('.story-panel iframe').contentDocument.querySelector('.screen-viewer').open`),true);
+  assert.equal((await image()).digest,still.digest,'a screen the reader has enlarged stays out of the export');
+  await evaluate(`document.querySelector('.story-panel iframe').contentDocument.querySelector('.screen-viewer').close()`);
+  await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+  assert.equal((await image()).digest,still.digest,'the image export does not depend on the reduced-motion preference');
+  const video=await exported(`Archify.story.exportVideo({format:'webm',start:${during},seconds:.05})`);
+  assert.ok(video.video&&video.layout,'the WebM export lays out the screen');
+  // FFmpeg decodes the first WebM frame, which the page then scans like an image export. The Story media gate always sets it.
+  if(ffmpegBin){
+    const webm=path.join(dir,'screen.webm'),first=path.join(dir,'screen-frame.png');fs.writeFileSync(webm,Buffer.from(video.video,'base64'));
+    execFileSync(ffmpegBin,['-v','error','-i',webm,'-frames:v','1',first],{timeout:15000});
+    const decoded=await evaluate(`(async()=>(${pixels})(await (await fetch('data:image/png;base64,${fs.readFileSync(first).toString('base64')}')).blob()))()`);
+    drawsNote({...decoded,layout:video.layout},'the WebM export under reduced motion',.0025);
+  }
+  assert.deepEqual(errors,[]);
+});
 
 test('story snapshots preserve appearance across styles, cascade capabilities and authored animations',{
   timeout:120000,skip:chrome?false:'Set ARCHIFY_CHROME for story snapshot compatibility.'

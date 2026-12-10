@@ -317,6 +317,24 @@ test('wide frozen native previews keep every node visible at 1280 and reclaim th
  }finally{await browser.close();}
 });
 
+test('native previews regain their width after the window is briefly 1px wide',{skip:!chrome},async()=>{
+ const {renderExplainer}=await import('../archify/explainer/render.mjs'),{prepareExplainerDiagrams}=await import('../archify/explainer/diagrams.mjs');
+ // A region label is drawn below 10px, the reading floor of a 1px window, so the fit runs there.
+ const doc=formalDocument();doc.meta.id='collapsed-window';
+ doc.panels.push({id:'path',title:'Request path',blocks:[{id:'request-path',type:'diagram',diagramType:'architecture',spec:{schema_version:1,diagram_type:'architecture',meta:{title:'Request path',output:'preview.html',locale:'en'},components:[{id:'browser',type:'external',label:'Browser',sublabel:'reader tab',pos:[40,40],size:[120,64]},{id:'api',type:'backend',label:'API',sublabel:'reads the cache first',pos:[300,40],size:[150,72]},{id:'postgres',type:'database',label:'PostgreSQL',sublabel:'source of truth',pos:[690,40],size:[150,72]}],boundaries:[{kind:'region',label:'Production region',wraps:['api','postgres']}],connections:[{id:'request',from:'browser',to:'api',label:'request'},{id:'query',from:'api',to:'postgres',label:'query on a miss'}]}}]});
+ const preparedDiagrams=await prepareExplainerDiagrams(doc,{baseDir:dir,sourcePath:path.join(dir,'collapsed.json'),quality:'showcase'});
+ const file=artifact('collapsed-window',renderExplainer(doc,{sourceText:JSON.stringify(doc),preparedDiagrams,preparedSources:{sources:{example:{title:'Example'}}}})),browser=new ChromeVisualBrowser(chrome);
+ const resize=async(width,height)=>{await browser.cdp.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false},await browser.sessionPromise);await pageValue(browser,'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');};
+ const measure=()=>pageValue(browser,'(()=>{const p=document.querySelector(".diagram-preview");return {nativeWidth:p.style.getPropertyValue("--native-width"),svgWidth:Math.round(p.querySelector("svg").getBoundingClientRect().width),fit:p.dataset.diagramFit};})()');
+ try{
+  await inspectPublicHtml(browser,{artifactPath:file,width:1440,theme:'light',keyboard:false});
+  const before=await measure();assert.ok(parseFloat(before.nativeWidth)>0&&before.svgWidth>0,JSON.stringify(before));
+  // A screenshot tool can shrink the window to 1x1 for a frame, where the diagram has no width to measure.
+  await resize(1,1);await resize(1440,900);
+  assert.deepEqual(await measure(),before,'the preview keeps the width it had before the window collapsed');
+ }finally{await browser.close();}
+});
+
 test('public overflow uses actual clip chains and separates local scroll access from irreversible cropping',{skip:!chrome},async()=>{
  const css=`<style>body{margin:0;font:16px sans-serif}.port{margin:20px 40px;width:500px;height:100px;overflow:auto}.wide{width:1800px;height:60px;position:relative}.far{position:absolute;left:1400px;width:80px}.crop{overflow:hidden}.nested{width:300px;height:70px;overflow:auto}.rtl{direction:rtl}.own-crop{width:100px;overflow:hidden;white-space:nowrap}</style>`;
  const positive=artifact('real-clips',`<!doctype html><html><head>${css}</head><body><div class=port><pre class=wide><code class=far>token</code></pre></div><div class=port><table style="width:1800px;table-layout:fixed"><tr><td style="width:1700px">first cell</td><td>small cell</td></tr></table></div><div class=port><svg width=1800 height=60><rect x=1400 y=10 width=80 height=40 /><text x=1410 y=35>SVG label</text></svg></div><div class="port crop"><div class=wide><span class=far>hidden text</span></div></div><div class=port><div class=nested><div class=wide><span class=far style="transform:translateX(50px)">nested transform</span></div></div></div><div class="port rtl"><div class=wide><span class=far style=left:0>RTL text</span></div></div><div class=port style="transform:translateX(20px)"><span style="position:fixed;left:1400px;width:80px">contained fixed</span></div><p class=own-crop>A sentence whose content exceeds its own hidden box.</p></body></html>`);

@@ -354,6 +354,26 @@ test('3-positional story svg and story stage bridge existing native HTML and ver
   assert.equal(fs.existsSync(longOut), false);
 });
 
+test('the single-diagram bridge draws no point image: its SVGs and stage match the brief without one', () => {
+  const dir = scratch();
+  const { htmlPath, briefPath } = writeLegacyStoryBrief(dir);
+  fs.mkdirSync(path.join(dir, 'screens'));
+  fs.writeFileSync(path.join(dir, 'screens', 'dispatch.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]));
+  const withImage = path.join(dir, 'with-image.json');
+  const brief = JSON.parse(fs.readFileSync(briefPath, 'utf8'));
+  brief.scenes[0].points[0].image = 'screens/dispatch.png';
+  fs.writeFileSync(withImage, JSON.stringify(brief));
+  const outputs = {};
+  for (const [name, input] of [['plain', briefPath], ['image', withImage]]) {
+    const svg = run(['story', 'svg', htmlPath, input, path.join(dir, `${name}.svg`), '--json'], dir);
+    assert.equal(svg.status, 0, svg.stdout + svg.stderr);
+    const stage = run(['story', '--theme', 'light', 'stage', htmlPath, input, path.join(dir, `${name}-stage.html`), '--json'], dir);
+    assert.equal(stage.status, 0, stage.stdout + stage.stderr);
+    outputs[name] = [`${name}.svg`, `${name}.still.svg`, `${name}-stage.html`].map(file => fs.readFileSync(path.join(dir, file), 'utf8'));
+  }
+  assert.deepEqual(outputs.image.map((text, index) => text === outputs.plain[index]), [true, true, true], 'the animated SVG, the static still and the stage that story video records are unchanged by a point image');
+});
+
 test('story SVG preserves invalid node diagnostics in the default dual-theme export', () => {
   const dir = scratch();
   multiViewFixtures(dir);

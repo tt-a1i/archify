@@ -96,6 +96,45 @@ function excerpt(spec,anchor,facts,repoRoot){
   return {path:source.path,revision,line:from,endLine:to,lines:lines.slice(from-1,to).map((value,index)=>({number:from+index,text:value,emphasis:(spec.emphasis||[]).includes(from+index)}))};
 }
 
+const IMAGE_TYPES={'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.svg':'image/svg+xml'};
+const MAX_IMAGE_BYTES=2*1024*1024;
+// The prolog is scanned in one pass, so no crafted comment run can make the check backtrack.
+function isSvg(bytes){
+  let text=bytes.subarray(0,4096).toString('utf8').replace(/^\uFEFF/,'').trimStart();
+  if(/^<\?xml/i.test(text)){const end=text.indexOf('?>');if(end<0)return false;text=text.slice(end+2).trimStart();}
+  for(let comments=0;text.startsWith('<!--');comments++){
+    const end=text.indexOf('-->',4);
+    if(end<0||comments===16)return false;
+    text=text.slice(end+3).trimStart();
+  }
+  if(/^<!DOCTYPE svg/i.test(text)){const end=text.indexOf('>');if(end<0)return false;text=text.slice(end+1).trimStart();}
+  return /^<svg[\s>]/i.test(text);
+}
+// The bytes must be the format the extension names, so a renamed file cannot pass as an image.
+const IMAGE_SIGNATURES={
+  'image/png':bytes=>bytes.subarray(0,8).equals(Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a])),
+  'image/jpeg':bytes=>bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff,
+  'image/webp':bytes=>bytes.subarray(0,4).toString('latin1')==='RIFF'&&bytes.subarray(8,12).toString('latin1')==='WEBP',
+  'image/svg+xml':isSvg,
+};
+// A point image is a file inside the brief folder, frozen into the story so the page stays self-contained.
+function imageData(image,planFile){
+  if(typeof image!=='string'||!image||path.isAbsolute(image))throw Error('A point image must be a relative path inside the brief folder: '+image);
+  const type=IMAGE_TYPES[path.extname(image).toLowerCase()];
+  if(!type)throw Error('A point image must be PNG, JPEG, WebP or SVG: '+image);
+  // Containment is checked on real paths, so a symlink inside the folder cannot reach a file outside it.
+  const base=fs.realpathSync(path.dirname(path.resolve(planFile)));
+  let file;
+  try{file=fs.realpathSync(path.resolve(base,image));}catch{throw Error('A point image must exist inside the brief folder: '+image);}
+  const inside=path.relative(base,file);
+  if(!inside||path.isAbsolute(inside)||inside.split(path.sep)[0]==='..')throw Error('A point image must be a path inside the brief folder: '+image);
+  if(!fs.statSync(file).isFile())throw Error('A point image must be a file: '+image);
+  const bytes=fs.readFileSync(file);
+  if(bytes.length>MAX_IMAGE_BYTES)throw Error('A point image must be at most 2 MiB: '+image);
+  if(!IMAGE_SIGNATURES[type](bytes))throw Error('A point image must hold the format its extension names: '+image);
+  return 'data:'+type+';base64,'+bytes.toString('base64');
+}
+
 export function buildStory(file,planFile,out,{standalone=false,repoRoot}={}){
   const attach=!standalone;
   const outputGuard={requestedOutput:out,inputPaths:[file,planFile],inputDescription:'the source HTML or brief'};
@@ -110,6 +149,7 @@ export function buildStory(file,planFile,out,{standalone=false,repoRoot}={}){
   if(plan.version!==1||!plan.shots?.length)throw Error('Invalid story plan.');
   if(plan.scopeStyle&&plan.scopeStyle!=='field')throw Error('Unknown scope presentation.');
   if(plan.opening&&!openingModes.includes(plan.opening))throw Error('Opening must be auto, fit, scan-x or scan-y.');
+  const images={};
   for(const base of plan.shots){
     if(base.explain){const {explain,...common}=base;base.explain={...common,...explain};}
     for(const variant of [base,base.explain].filter(Boolean)){
@@ -135,11 +175,15 @@ export function buildStory(file,planFile,out,{standalone=false,repoRoot}={}){
         if(!Number.isFinite(note.at??1.45)||!Number.isFinite(note.until??variant.duration)|| (note.at??1.45)<0 || (note.until??variant.duration)>(variant.duration) || (note.at??1.45)>=(note.until??variant.duration))throw Error('Invalid annotation time range.');
         for(const id of note.relations||[])if(!edges.has(id))throw Error('Unknown annotation relationship '+id);
         if(note.code)note.excerpt=excerpt(note.code,note.anchor,facts,repoRoot);
+        if(note.image)images[note.image]??=imageData(note.image,planFile);
       }
     }
     if(base.preset==='establish')base.duration=Math.min(6,base.duration);
     if(base.explain&&(base.explain.preset||base.preset)==='establish')base.explain.duration=Math.min(6,base.explain.duration??base.duration);
   }
+  // Screens come only from files checked here, never from an images map a version-1 plan carries.
+  plan.images=Object.keys(images).length?images:undefined;
+  const screens=plan.images?{style:fs.readFileSync(path.join(here,'story-screen.css'),'utf8'),script:'<script>'+fs.readFileSync(path.join(here,'story-screen.js'),'utf8')+'</script>'}:{style:'',script:''};
   const styles=source.tree.filter(node=>node.tagName==='style').map(node=>(node.childNodes||[]).map(child=>child.value||'').join('')).join('\n');
   const nativeMotion=fs.readFileSync(path.join(here,'native-motion.js'),'utf8');
   const data=JSON.stringify({plan,source:{file:path.basename(file),sha256:createHash('sha256').update(source.html).digest('hex')},facts}).replace(/</g,'\\u003c');
@@ -155,11 +199,11 @@ export function buildStory(file,planFile,out,{standalone=false,repoRoot}={}){
   const storyZh=/^zh/i.test(attr(source.tree.find(node=>node.tagName==='html'),'lang')||'');
   const fb=storyZh?{label:'反馈与支持',tagline:'把你想理解、规划或分享的事，变成可以互动的可视化作品。',trigger:'反馈',issue:'提交 Issue',issueHint:'反馈问题或功能建议',email:'发邮件反馈',copyEmail:'复制邮箱地址',copied:'已复制',starPrompt:'如果 Archify 帮到了你',star:'点个 Star',starLabel:'在 GitHub 给 Archify 点 Star',starTitle:'在 GitHub 支持 Archify',starBody:'你的每一颗 Star，都是我们持续开源打磨的最大动力。'}:{label:'Feedback and support',tagline:'Turn anything you want to understand, plan, or share into an interactive visual.',trigger:'Feedback',issue:'Open an issue',issueHint:'Bug report or suggestion',email:'Send email',copyEmail:'Copy email address',copied:'Copied',starPrompt:'If Archify helped you',star:'Star',starLabel:'Star Archify on GitHub',starTitle:'Support Archify on GitHub',starBody:'Every star helps us keep building and sharing it openly.'};
   const feedbackLine=source.html.includes('class="page-feedback')?`<footer class="story-feedback" lang="${storyZh?'zh-CN':'en'}" aria-label="${fb.label}"><a class="story-feedback-brand" href="https://github.com/tt-a1i/archify" target="_blank" rel="noopener noreferrer"><span class="story-feedback-mark" aria-hidden="true"></span><span class="story-feedback-words"><span class="story-feedback-name">Archify</span><span class="story-feedback-tagline">${fb.tagline}</span></span></a><span class="story-star-wrap"><a class="story-star" href="https://github.com/tt-a1i/archify" target="_blank" rel="noopener noreferrer" aria-label="${fb.starLabel}" aria-describedby="story-star-tip"><span class="story-gh" aria-hidden="true"></span><span class="story-star-prompt">${fb.starPrompt}</span><span class="story-star-pill"><span class="story-star-icon" aria-hidden="true"></span><span>${fb.star}</span><span class="story-star-arrow" aria-hidden="true">&#8599;</span></span></a><span class="story-star-tip" id="story-star-tip" role="tooltip"><strong>${fb.starTitle}</strong><span>${fb.starBody}</span></span></span><details class="story-feedback-menu" data-feedback-menu><summary class="story-feedback-btn"><span class="story-feedback-icon" data-icon="chat" aria-hidden="true"></span><span>${fb.trigger}</span></summary><div class="story-feedback-popover" role="menu" aria-label="${fb.trigger}"><a class="story-feedback-item" role="menuitem" href="https://github.com/tt-a1i/archify/issues/new/choose" target="_blank" rel="noopener noreferrer"><span class="story-feedback-item-icon" data-icon="issue" aria-hidden="true"></span><span class="story-feedback-item-copy"><strong>${fb.issue}</strong><span>${fb.issueHint}</span></span></a><a class="story-feedback-item" role="menuitem" href="mailto:2801884530@qq.com?subject=Archify%20feedback"><span class="story-feedback-item-icon" data-icon="mail" aria-hidden="true"></span><span class="story-feedback-item-copy"><strong>${fb.email}</strong><span>2801884530@qq.com</span></span></a><div class="story-feedback-divider" role="separator"></div><button class="story-feedback-item story-feedback-copy" type="button" role="menuitem" data-copy-email="2801884530@qq.com" data-copied-text="${fb.copied}"><span class="story-feedback-item-icon" data-icon="copy" aria-hidden="true"></span><span class="story-feedback-item-copy"><strong data-copy-label>${fb.copyEmail}</strong></span></button></div></details></footer>`:'';
-  const storyHtml=`<!doctype html><html lang="${esc(attr(source.tree.find(node=>node.tagName==='html'),'lang')||'en')}" data-theme="light" style="--accent:${esc(plan.accent||'#477bbe')}"><head><meta charset="utf-8">${softwareNoticesHtml}<meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(plan.title)} · Archify Story Studio</title><style>${styles}</style><style id="story-style">${fs.readFileSync(path.join(here,'story.css'),'utf8')}</style></head><body>
+  const storyHtml=`<!doctype html><html lang="${esc(attr(source.tree.find(node=>node.tagName==='html'),'lang')||'en')}" data-theme="light" style="--accent:${esc(plan.accent||'#477bbe')}"><head><meta charset="utf-8">${softwareNoticesHtml}<meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(plan.title)} · Archify Story Studio</title><style>${styles}</style><style id="story-style">${fs.readFileSync(path.join(here,'story.css'),'utf8')}${screens.style}</style></head><body>
 <div class="lab"><header class="lab-head" lang="en"><b>Archify · Story Studio / Detailed walkthrough</b><nav><a data-mode="explain" aria-current="page">Detailed walkthrough</a><a href="${esc(scriptRef)}">Story brief ↗</a></nav></header>
 <main class="stage"><div class="ambient"></div><div class="mast"><div class="brand"><img src="${brandRef}" alt="">Archify<span>STORY STUDIO</span></div><div class="chapter"></div></div><div class="heading"><div class="eyebrow">${esc(plan.eyebrow)}</div><div class="headlines"><div class="headline-old" aria-hidden="true"></div><h1>${esc(plan.title)}</h1></div></div><div class="phase-rail"></div><div class="plot-safe-area" aria-hidden="true"></div><div class="viewport"><div class="art diagram-container">${serializeOuter(source.svg)}</div></div><div class="callouts"></div><div class="subtitle-wrap"><div class="subtitle"></div></div><div class="transition-light"></div></main>
 <div class="controls" lang="en"><button data-play>Play</button><button data-replay>Replay</button><input class="timeline" aria-label="Story playback position" type="range" min="0" max="30" step="0.01" value="0"><span class="clock"></span><button data-sound aria-pressed="true">Sound on</button></div><p class="notes" lang="en">Native node entrances, connections and sound share the story timeline. Space to play or pause.</p>${feedbackLine}</div><div hidden><button id="btn-motion"><span id="motion-label"></span></button></div>
-<script type="application/json" id="story-data">${data}</script><script>if(new URLSearchParams(location.search).has('export'))document.body.classList.add('export');window.Archify={};function viewerText(key){return key;}</script><script>${nativeMotion}</script><script>${fs.readFileSync(path.join(here,'story-audio.js'),'utf8')}</script><script>${fs.readFileSync(path.join(here,'scope-field.js'),'utf8')}</script><script>${fs.readFileSync(path.join(here,'story.js'),'utf8')}</script><script>${fs.readFileSync(path.join(here,'story-container.js'),'utf8')}</script><script>${fs.readFileSync(path.join(here,'story-export.js'),'utf8')}</script></body></html>`;
+<script type="application/json" id="story-data">${data}</script><script>if(new URLSearchParams(location.search).has('export'))document.body.classList.add('export');window.Archify={};function viewerText(key){return key;}</script><script>${nativeMotion}</script><script>${fs.readFileSync(path.join(here,'story-audio.js'),'utf8')}</script><script>${fs.readFileSync(path.join(here,'scope-field.js'),'utf8')}</script><script>${fs.readFileSync(path.join(here,'story.js'),'utf8')}</script>${screens.script}<script>${fs.readFileSync(path.join(here,'story-container.js'),'utf8')}</script><script>${fs.readFileSync(path.join(here,'story-export.js'),'utf8')}</script></body></html>`;
   const html=attach?attachStory(source.html,storyHtml):storyHtml;
   writeStoryOutput(out,html,()=>resolveOutputPath(outputGuard));
   return {output:out,bytes:Buffer.byteLength(html),duration:plan.shots.reduce((sum,shot)=>sum+(plan.defaultMode==='explain'?shot.explain?.duration??shot.duration:shot.duration),0),source:facts.title,nodes:facts.nodes.length,edges:facts.edges.length,
