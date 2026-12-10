@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1700,
+  "author": "humingyu234",
+  "title": "fix(ci): run gallery, showcase and checkout-delta freshness for Viewer changes",
+  "mergedAt": "2026-12-10T01:35:43Z",
+  "mergeCommit": "e4218eec7b26040fb5c3126963fcb9a32c604b0c",
+  "url": "https://github.com/tt-a1i/archify/pull/1700"
+}
