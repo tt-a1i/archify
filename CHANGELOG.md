@@ -6,6 +6,10 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 > Development identity: `v3.3.6-dev.1`. Not a stable release.
 
+### Added
+
+- **Bundled Brazilian Portuguese Viewer catalog.** Set `meta.locale: "pt-BR"` to localize all 542 Viewer messages without `meta.translations`. Authored diagram content stays unchanged.
+
 ### Fixed
 
 - **Workflow reversed entry overlap (#1406).** A reversed run shorter than 8px along another edge's entry is counted in the corridor cost and reported on its own. A longer overlap on that same entry does not hide a shorter one. The reported segment is the saved segment that contains the span. A pinned overlap is an error. An unpinned overlap is an error in showcase and a warning in standard.
@@ -14,6 +18,7 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 ### Changed
 
+- **Workflow standard route clearance.** On schema 2, a label that covers another route fails at `standard` as well as `showcase`. The route stays put. Schema 1 standard still accepts that label. The diagnostic code is `composition/label-route-clearance`, and the edge, clearance, and repair hint are in the structured fields.
 - **Devin agent-switcher target (#1634, #1635).** The homepage quick start, Start page switcher, `llms.txt` install brief, and README quick starts add `devin` (installed by the Skills CLI to `.devin/skills`); the homepage "Works with" row leads with Devin, and the nav CTA reads "Install".
 
 ## [3.3.5] — 2026-12-06

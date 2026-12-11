@@ -1178,6 +1178,7 @@ export function cleanLabelRouteClearanceProblems({
   showcaseOnly = true,
   threshold = 4,
   routeHint = 'adjust labelAt, labelDx, labelDy, or labelSegment; otherwise adjust the other relationship route/via/channel',
+  onDiagnostic = recordDiagnostic,
 }) {
   const activeProfile = qualityProfileForGate(profile, profileIsAuthoritative);
   if (showcaseOnly && activeProfile !== 'showcase') return [];
@@ -1199,7 +1200,7 @@ export function cleanLabelRouteClearanceProblems({
       ? [`If the label position is optional, remove labelAt from ${relationCollection}[${hit.labelRelationIndex}] and validate again.`, hint]
       : [hint];
     const message = `[composition/label-route-clearance] ${profileName} ${diagramType} label "${hit.label?.label || hit.labelRelation?.label || ''}" on ${describe(hit.labelRelation, hit.labelRelationIndex)} is ${clearance}px from ${describe(hit.otherRelation, hit.otherRelationIndex)} segment ${hit.segmentIndex} [${from}] -> [${to}] (label rect ${formatRect(hit.rect)}; minimum ${threshold}px) — ${hint}.`;
-    recordDiagnostic({
+    onDiagnostic({
       code: 'composition/label-route-clearance',
       severity: 'error',
       message,
