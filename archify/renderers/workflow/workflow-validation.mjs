@@ -6,7 +6,8 @@ import {
   asArray, cleanAmbiguousCorridorProblems, cleanBorderRunProblems, cleanCrossingProblems,
   cleanEndpointSideProblems, cleanFlowProblems, cleanLabelCanvasContainmentProblems,
   cleanLabelRouteClearanceProblems, cleanRouteRhythmProblems, collectArrowheadCollisions,
-  isFinitePoint, measureLabelObstacleFix, rectsOverlap, suggestLabelObstacleFix, suggestLabelPairFix,
+  isFinitePoint, measureLabelObstacleFix, rectsOverlap, relationshipSubject,
+  reversedEntryOverlaps, sameReversedEntrySpan, suggestLabelObstacleFix, suggestLabelPairFix,
 } from '../shared/geometry.mjs';
 import { availableNodeTextWidth, minimumNodeTextWidth } from '../shared/text-fit.mjs';
 import { textUnits } from '../shared/utils.mjs';
@@ -303,6 +304,41 @@ export function createWorkflowValidation(scene, router, {
     });
   }
 
+  function hasReadableRoutePin(edge) {
+    return Array.isArray(edge.via)
+      || edge.channelX !== undefined
+      || edge.channelY !== undefined
+      || (typeof edge.route === 'string' && edge.route !== 'auto');
+  }
+
+  function receiptSegmentIndex(points, start, end) {
+    const epsilon = 0.0001;
+    const span = Math.hypot(end[0] - start[0], end[1] - start[1]);
+    let bestIndex = points.length - 2;
+    let bestLength = 0;
+    for (let index = 0; index < points.length - 1; index += 1) {
+      const a = points[index];
+      const b = points[index + 1];
+      const horizontal = Math.abs(a[1] - b[1]) <= epsilon
+        && Math.abs(start[1] - end[1]) <= epsilon
+        && Math.abs(a[1] - start[1]) <= epsilon;
+      const vertical = Math.abs(a[0] - b[0]) <= epsilon
+        && Math.abs(start[0] - end[0]) <= epsilon
+        && Math.abs(a[0] - start[0]) <= epsilon;
+      if (!horizontal && !vertical) continue;
+      const axis = horizontal ? 0 : 1;
+      const low = Math.max(Math.min(a[axis], b[axis]), Math.min(start[axis], end[axis]));
+      const high = Math.min(Math.max(a[axis], b[axis]), Math.max(start[axis], end[axis]));
+      const length = high - low;
+      if (length + epsilon >= span) return index;
+      if (length > bestLength) {
+        bestLength = length;
+        bestIndex = index;
+      }
+    }
+    return bestIndex;
+  }
+
   function validateWorkflow() {
     // Report edges by their authored index; the canonical order is internal.
     const authoredEdges = asArray(qualityResolvedWorkflow.edges);
@@ -546,6 +582,47 @@ export function createWorkflowValidation(scene, router, {
       onDiagnostic: (diagnostic) => workflowDiagnostics.push(diagnostic),
       routeHint: 'adjust route/via, bias, or channel coordinates so unrelated edges do not visually merge'
     }));
+    if (workflow.schema_version === 2) {
+      const routed = authoredEdges.map((edge) => ({ edge, points: pathFor(edge).points }));
+      for (let leftIndex = 0; leftIndex < routed.length; leftIndex += 1) {
+        for (let rightIndex = 0; rightIndex < routed.length; rightIndex += 1) {
+          if (leftIndex === rightIndex) continue;
+          const hits = reversedEntryOverlaps(routed[leftIndex].points, routed[rightIndex].points);
+          const reverseHits = reversedEntryOverlaps(routed[rightIndex].points, routed[leftIndex].points);
+          for (const hit of hits) {
+            if (hit.length + 0.0001 >= 8) continue;
+            if (reverseHits.some((other) => sameReversedEntrySpan(hit, other)) && rightIndex < leftIndex) continue;
+            const left = routed[leftIndex].edge;
+            const right = routed[rightIndex].edge;
+            const pinned = hasReadableRoutePin(left) || hasReadableRoutePin(right);
+            const severity = (pinned || resolvedQualityProfile === 'showcase') ? 'error' : 'warning';
+            const length = Math.round(hit.length * 10) / 10;
+            const from = hit.start.map((value) => Math.round(value * 10) / 10);
+            const to = hit.end.map((value) => Math.round(value * 10) / 10);
+            const leftName = left.id || `${left.from}->${left.to}`;
+            const rightName = right.id || `${right.from}->${right.to}`;
+            const message = `[composition/reversed-entry-overlap] ${leftName} runs against the entry of ${rightName} for ${length}px at [${from.join(', ')}] -> [${to.join(', ')}].`;
+            workflowDiagnostics.push({
+              code: 'composition/reversed-entry-overlap',
+              severity,
+              message,
+              subject: relationshipSubject('workflow', 'edges', leftIndex, left),
+              evidence: {
+                otherRelationship: relationshipSubject('workflow', 'edges', rightIndex, right),
+                otherSegmentIndex: receiptSegmentIndex(routed[rightIndex].points, hit.start, hit.end),
+                overlapLengthPx: length,
+                from: hit.start,
+                to: hit.end,
+                segmentIndex: receiptSegmentIndex(routed[leftIndex].points, hit.start, hit.end),
+                pinned,
+              },
+              supportedFixes: ['keep the authored port and choose a corridor that does not reverse along the other edge\'s entry'],
+            });
+            if (severity === 'error') problems.push(message);
+          }
+        }
+      }
+    }
     if (workflow.schema_version === 2) {
       const routedRelations = workflow.edges.map((relation, relationIndex) => ({
         relation: { ...relation, width: workflowEdgeStrokeWidth(relation) },
