@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1655,
+  "author": "Jay1023CN",
+  "title": "fix(skills): 缩短技能描述以节省 Antigravity 加载预算",
+  "mergedAt": "2026-12-11T01:46:15Z",
+  "mergeCommit": "556a73fc1c3c23e3d3fb7b688f8e9b102accc7ea",
+  "url": "https://github.com/tt-a1i/archify/pull/1655"
+}
