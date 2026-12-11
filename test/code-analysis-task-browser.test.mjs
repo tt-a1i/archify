@@ -112,18 +112,27 @@ test('AI task reader: evidence first, live validation, clipboard fallback, downl
   // into a generic timeout. Use the download events instead: wait for Page.downloadWillBegin,
   // click, then wait for Page.downloadProgress to report completion before reading the file
   // once, so the equality check below fails on the exact diff.
+  // PipeCdp.waitFor does not queue events, and downloadProgress fires inProgress and then
+  // completed back to back, so a completed event can arrive while no waiter is registered.
+  // Collect the progress events with subscribe() from before the click, then wait for the
+  // completed one for this download in that list.
+  const downloadProgressEvents = [];
+  const stopCollectingProgress = browser.cdp.subscribe((message) => {
+    if (message.method === 'Page.downloadProgress' && message.sessionId === session) downloadProgressEvents.push(message.params);
+  });
   const downloadBegun = browser.cdp.waitFor('Page.downloadWillBegin', session, 5000);
-  const downloadDone = browser.cdp.waitFor('Page.downloadProgress', session, 15000);
   await send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
   await run("document.querySelector('#bauify-detail .task-download').click()");
   await wait("/Download requested/.test(document.querySelector('#bauify-detail .task-status').textContent)");
   const { guid } = await downloadBegun;
-  // downloadProgress fires more than once (inProgress, then completed), so keep waiting
-  // for the completed event for this download instead of accepting the first progress event.
-  let progress = await downloadDone;
-  while (progress.state === 'inProgress') {
-    progress = await browser.cdp.waitFor('Page.downloadProgress', session, 15000);
+  const downloadDeadline = Date.now() + 15000;
+  let progress = downloadProgressEvents.find(event => event.guid === guid && event.state === 'completed');
+  while (!progress && Date.now() < downloadDeadline) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+    progress = downloadProgressEvents.find(event => event.guid === guid && event.state === 'completed');
   }
+  stopCollectingProgress();
+  assert.ok(progress, 'download did not complete');
   assert.equal(progress.state, 'completed');
   assert.equal(progress.guid, guid);
   const downloaded = fs.readdirSync(downloads).find(name => name.endsWith('.md'));
