@@ -149,13 +149,7 @@ function placeCategoryTitle(svg, depth, fontSize) {
   return { svg: svg.slice(0, at) + text + svg.slice(at + match[0].length), depth: y + fontSize * 0.35 };
 }
 
-// Pele reads chartOrientation from an init directive or a frontmatter config block before it
-// renders, and a header value still wins over both. Reading that one field keeps the fitter off
-// a chart drawn horizontally. Only the nested xyChart key counts: an init directive must carry
-// it under xyChart, frontmatter must carry xyChart under config, and a top-level chartOrientation
-// is ignored there too. A repeated key resolves to its last value, matching the JSON and YAML
-// parsers Pele renders from.
-// The text inside the braces opening at `open`, or null when they never balance.
+// A header value wins. Only the nested xyChart key counts, and a top-level chartOrientation is ignored.
 function bracedBody(text, open) {
   let depth = 0;
   for (let at = open; at < text.length; at++) {
@@ -163,6 +157,10 @@ function bracedBody(text, open) {
     else if (text[at] === '}' && --depth === 0) return text.slice(open + 1, at);
   }
   return null;
+}
+
+function yamlKey(name) {
+  return `(?:${name}|["']${name}["'])`;
 }
 
 function directiveDirection(text) {
@@ -177,30 +175,36 @@ function directiveDirection(text) {
   if (direction) return direction;
   const frontMatter = /^---\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)/u.exec(text)?.[1];
   if (!frontMatter) return direction;
-  const configAt = /\bconfig\s*:/u.exec(frontMatter)?.index;
+  const configAt = new RegExp(`^\\s*${yamlKey('config')}\\s*:`, 'mu').exec(frontMatter)?.index;
   if (configAt !== undefined) {
     const afterConfig = frontMatter.slice(configAt);
-    for (const xy of afterConfig.matchAll(/xyChart\s*:\s*\{/gu)) {
+    const flowChart = new RegExp(`${yamlKey('xyChart')}\\s*:\\s*\\{`, 'gu');
+    const flowDirection = new RegExp(`${yamlKey('chartOrientation')}\\s*:\\s*["']?(horizontal|vertical)["']?`, 'gu');
+    for (const xy of afterConfig.matchAll(flowChart)) {
       const inner = bracedBody(afterConfig, xy.index + xy[0].length - 1);
       if (inner === null) continue;
-      for (const [, value] of inner.matchAll(/chartOrientation\s*:\s*["']?(horizontal|vertical)["']?/gu)) direction = value;
+      for (const [, value] of inner.matchAll(flowDirection)) direction = value;
     }
     if (direction) return direction;
   }
+  const configLine = new RegExp(`^\\s*${yamlKey('config')}\\s*:`, 'u');
+  const chartLine = new RegExp(`^\\s*${yamlKey('xyChart')}\\s*:`, 'u');
+  const directionLine = new RegExp(`^\\s*${yamlKey('chartOrientation')}\\s*:\\s*["']?(horizontal|vertical)["']?`, 'u');
   let configIndent = -1, xyIndent = -1;
   for (const line of frontMatter.split(/\r?\n/u)) {
+    if (line.trim().startsWith('#')) continue;
     const indent = line.length - line.trimStart().length;
     if (configIndent < 0) {
-      if (/^\s*config\s*:/u.test(line)) configIndent = indent;
+      if (configLine.test(line)) configIndent = indent;
       continue;
     }
     if (xyIndent < 0) {
-      if (indent > configIndent && /^\s*xyChart\s*:/u.test(line)) xyIndent = indent;
+      if (indent > configIndent && chartLine.test(line)) xyIndent = indent;
       else if (line.trim() && indent <= configIndent) break;
       continue;
     }
     if (line.trim() && indent <= xyIndent) break;
-    const value = /^\s*chartOrientation\s*:\s*["']?(horizontal|vertical)["']?/u.exec(line)?.[1];
+    const value = directionLine.exec(line)?.[1];
     if (value) direction = value;
   }
   return direction;
