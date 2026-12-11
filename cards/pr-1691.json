@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1691,
+  "author": "rdxrahul12",
+  "title": "test(story): wait for the seeked video frame to decode before sampling",
+  "mergedAt": "2026-12-11T15:24:26Z",
+  "mergeCommit": "cc907ec521879362939572361193a44cb8f34b59",
+  "url": "https://github.com/tt-a1i/archify/pull/1691"
+}
