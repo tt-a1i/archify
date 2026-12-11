@@ -837,6 +837,96 @@ def shadow(ctx):
     'conflicting-join': null, 'agreeing-join': 'Item.work', carried: null, 'match-store': null, 'early-exit': 'Item.work', 'guard-invalidated': 'Other.work', 'conditional-walrus': null, 'decorator-shadow': null });
 });
 
+test('Python loop exits join receiver rebindings before break and continue', t => {
+  const text = `class Item:
+    def work(self): pass
+class Other:
+    def work(self): pass
+def chosen(flag, ctx):
+    item = Item()
+    for _ in (0,):
+        item = Other()
+        break
+    item.work() # site: for-break-conflict
+    item = Item()
+    for _ in (0,):
+        item = Item()
+        break
+    item.work() # site: for-break-agreeing
+    item = Item()
+    while flag:
+        item = Other()
+        break
+    item.work() # site: while-break-conflict
+    item = Item()
+    while flag:
+        item = Other()
+        continue
+    item.work() # site: while-continue-conflict
+    item = Item()
+    for _ in (0,):
+        item = Other()
+        continue
+    item.work() # site: for-continue-conflict
+    item = Item()
+    while flag:
+        item = Item()
+        continue
+    item.work() # site: while-continue-agreeing
+    item = Item()
+    for _ in (0,):
+        break
+    item.work() # site: break-no-rebind
+    item = Item()
+    while flag:
+        if flag:
+            item = Other()
+            break
+    item.work() # site: conditional-break
+    item = Item()
+    for _ in (0,):
+        for _ in (0,):
+            item = Other()
+            break
+        item.work() # site: nested-inner-break
+    item.work() # site: nested-after-outer
+    item = Item()
+    for _ in (0,):
+        for _ in (0,):
+            pass
+        else:
+            item = Other()
+            break
+    item.work() # site: loop-else-outer-break
+    item = Item()
+    for _ in (0,):
+        item = Other()
+        break
+    else:
+        item = Item()
+    item.work() # site: break-skips-else
+    item = Item()
+    for _ in (0,):
+        try:
+            item = Other()
+            break
+        finally:
+            item = Item()
+    item.work() # site: finally-after-break
+    item = Item()
+    for _ in (0,):
+        with ctx:
+            item = Other()
+            break
+    item.work() # site: with-break
+`;
+  const { facts } = fixture(t, { 'entry.py': text });
+  assert.deepEqual(markedTargets(facts, text), { 'for-break-conflict': null, 'for-break-agreeing': 'Item.work', 'while-break-conflict': null,
+    'while-continue-conflict': null, 'for-continue-conflict': null, 'while-continue-agreeing': 'Item.work', 'break-no-rebind': 'Item.work',
+    'conditional-break': null, 'nested-inner-break': null, 'nested-after-outer': null, 'loop-else-outer-break': null,
+    'break-skips-else': null, 'finally-after-break': 'Item.work', 'with-break': null });
+});
+
 test('Python typed iteration, generator send, awaited returns and source super calls retain their static declarations', t => {
   const text = `from typing import Generator, Sequence, AsyncIterator
 class Item:
