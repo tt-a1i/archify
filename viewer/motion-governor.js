@@ -728,6 +728,7 @@
           setMode: function () { return 'still'; },
           speed: function () { return 1; },
           setSpeed: function () { return 1; },
+          cloneAuthored: function (node) { return node.cloneNode(true); },
           mode: function () { return 'still'; },
           claim: function () { return 0; },
           release: function () { return false; },
@@ -742,7 +743,7 @@
       html.setAttribute('data-motion-capable', 'true');
       btn.hidden = false;
       readerPaused = readStored() !== 'live';
-      if (!rendering) speed = readSpeed();
+      if (!rendering && speedBtn) speed = readSpeed();
       applySpeed();
       btn.addEventListener('click', function () { setPaused(!readerPaused); });
       if (speedBtn) speedBtn.addEventListener('click', function () { setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]); });
@@ -778,6 +779,15 @@
         toggle: function () { return setPaused(!readerPaused); },
         speed: function () { return speed; },
         setSpeed: setSpeed,
+        cloneAuthored: function (node) {
+          var chosen = speed;
+          speed = 1;
+          applySpeed();
+          var copy = node.cloneNode(true);
+          speed = chosen;
+          applySpeed();
+          return copy;
+        },
         setMode: function (next, options) {
           setPaused(next === 'still', options);
           return effectivePaused() ? 'still' : 'live';

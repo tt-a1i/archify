@@ -244,7 +244,7 @@
         }
         var autoTheme = requestedTheme === 'auto';
         var svg = document.querySelector('.diagram-container svg');
-        var clone = svg.cloneNode(true);
+        var clone = Archify.motionGovernor ? Archify.motionGovernor.cloneAuthored(svg) : svg.cloneNode(true);
         var softwareNotices = document.getElementById('archify-software-notices');
         if (softwareNotices) {
           var softwareMetadata = document.createElementNS('http://www.w3.org/2000/svg', 'metadata');

@@ -116,6 +116,14 @@ test('Live motion speed rescales every choreography and respects reader context'
       close(slow.chrome, base.chrome * 2, `${name} chrome cycle at 0.5x`);
       close(slow.delaySum, base.delaySum * 2, `${name} delays at 0.5x`);
       assert.equal(slow.stored, '0.5', name);
+      const authored = await run(`(() => {
+        const copy = Archify.motionGovernor.cloneAuthored(document.querySelector('.diagram-container svg'));
+        const delays = Array.from(copy.querySelectorAll('.ambient-edge-flow')).map(e => parseFloat(e.style.getPropertyValue('--flow-delay')) || 0);
+        return { cycle: parseFloat(copy.style.getPropertyValue('--flow-cycle')), delaySum: delays.reduce((a, b) => a + b, 0) };
+      })()`);
+      close(authored.cycle, base.cycle, `${name} export clone keeps authored cycle at 0.5x`);
+      close(authored.delaySum, base.delaySum, `${name} export clone keeps authored delays at 0.5x`);
+      close((await state()).cycle, base.cycle * 2, `${name} live timing restored after the clone`);
       await click();
       const fast = await state();
       assert.equal(fast.text, '1.5×', name);

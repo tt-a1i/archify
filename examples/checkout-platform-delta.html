@@ -13538,7 +13538,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         }
         var autoTheme = requestedTheme === &#39;auto&#39;;
         var svg = document.querySelector(&#39;.diagram-container svg&#39;);
-        var clone = svg.cloneNode(true);
+        var clone = Archify.motionGovernor ? Archify.motionGovernor.cloneAuthored(svg) : svg.cloneNode(true);
         var softwareNotices = document.getElementById(&#39;archify-software-notices&#39;);
         if (softwareNotices) {
           var softwareMetadata = document.createElementNS(&#39;http://www.w3.org/2000/svg&#39;, &#39;metadata&#39;);
@@ -15466,6 +15466,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           setMode: function () { return &#39;still&#39;; },
           speed: function () { return 1; },
           setSpeed: function () { return 1; },
+          cloneAuthored: function (node) { return node.cloneNode(true); },
           mode: function () { return &#39;still&#39;; },
           claim: function () { return 0; },
           release: function () { return false; },
@@ -15480,7 +15481,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       html.setAttribute(&#39;data-motion-capable&#39;, &#39;true&#39;);
       btn.hidden = false;
       readerPaused = readStored() !== &#39;live&#39;;
-      if (!rendering) speed = readSpeed();
+      if (!rendering &amp;&amp; speedBtn) speed = readSpeed();
       applySpeed();
       btn.addEventListener(&#39;click&#39;, function () { setPaused(!readerPaused); });
       if (speedBtn) speedBtn.addEventListener(&#39;click&#39;, function () { setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]); });
@@ -15516,6 +15517,15 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         toggle: function () { return setPaused(!readerPaused); },
         speed: function () { return speed; },
         setSpeed: setSpeed,
+        cloneAuthored: function (node) {
+          var chosen = speed;
+          speed = 1;
+          applySpeed();
+          var copy = node.cloneNode(true);
+          speed = chosen;
+          applySpeed();
+          return copy;
+        },
         setMode: function (next, options) {
           setPaused(next === &#39;still&#39;, options);
           return effectivePaused() ? &#39;still&#39; : &#39;live&#39;;
@@ -30620,7 +30630,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         }
         var autoTheme = requestedTheme === &#39;auto&#39;;
         var svg = document.querySelector(&#39;.diagram-container svg&#39;);
-        var clone = svg.cloneNode(true);
+        var clone = Archify.motionGovernor ? Archify.motionGovernor.cloneAuthored(svg) : svg.cloneNode(true);
         var softwareNotices = document.getElementById(&#39;archify-software-notices&#39;);
         if (softwareNotices) {
           var softwareMetadata = document.createElementNS(&#39;http://www.w3.org/2000/svg&#39;, &#39;metadata&#39;);
@@ -32548,6 +32558,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           setMode: function () { return &#39;still&#39;; },
           speed: function () { return 1; },
           setSpeed: function () { return 1; },
+          cloneAuthored: function (node) { return node.cloneNode(true); },
           mode: function () { return &#39;still&#39;; },
           claim: function () { return 0; },
           release: function () { return false; },
@@ -32562,7 +32573,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       html.setAttribute(&#39;data-motion-capable&#39;, &#39;true&#39;);
       btn.hidden = false;
       readerPaused = readStored() !== &#39;live&#39;;
-      if (!rendering) speed = readSpeed();
+      if (!rendering &amp;&amp; speedBtn) speed = readSpeed();
       applySpeed();
       btn.addEventListener(&#39;click&#39;, function () { setPaused(!readerPaused); });
       if (speedBtn) speedBtn.addEventListener(&#39;click&#39;, function () { setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]); });
@@ -32598,6 +32609,15 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         toggle: function () { return setPaused(!readerPaused); },
         speed: function () { return speed; },
         setSpeed: setSpeed,
+        cloneAuthored: function (node) {
+          var chosen = speed;
+          speed = 1;
+          applySpeed();
+          var copy = node.cloneNode(true);
+          speed = chosen;
+          applySpeed();
+          return copy;
+        },
         setMode: function (next, options) {
           setPaused(next === &#39;still&#39;, options);
           return effectivePaused() ? &#39;still&#39; : &#39;live&#39;;
