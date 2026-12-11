@@ -112,13 +112,16 @@ const unescapeMarker = text => {
 };
 
 // Written labels carry authored entities, and Pele decodes them before it writes SVG text. Reading
-// a parsed category back needs the same decode, plus the line breaks Pele draws as separate lines.
+// a parsed category back needs the same decode. Split first, though: Pele splits authored breaks
+// before decoding, so escaped data text (a literal backslash-n or br tag from a data file) stays
+// in one line instead of breaking where the escape used to hide the character.
 function labelLines(category, fontSize) {
-  return unescapeMarker(category).replace(/&(#[xX]?[0-9a-fA-F]+|[a-zA-Z]+);/gu, (entity, name) => {
+  const decode = line => unescapeMarker(line).replace(/&(#[xX]?[0-9a-fA-F]+|[a-zA-Z]+);/gu, (entity, name) => {
     if (name[0] !== '#') return ENTITY.get(name) ?? entity;
     const code = /^#[xX]/u.test(name) ? parseInt(name.slice(2), 16) : Number(name.slice(1));
     return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : entity;
-  }).split(/\r?\n|\\n|<br\s*\/?>/u).map(line => line.replace(/[ \t]+/gu, ' ').trim()).filter(Boolean)
+  });
+  return category.split(/\r?\n|\\n|<br\s*\/?>/u).map(line => decode(line).replace(/[ \t]+/gu, ' ').trim()).filter(Boolean)
     .map(line => ({ text: line, width: measureWidth(line, fontSize) }));
 }
 
@@ -148,26 +151,52 @@ function placeCategoryTitle(svg, depth, fontSize) {
 
 // Pele reads chartOrientation from an init directive or a frontmatter config block before it
 // renders, and a header value still wins over both. Reading that one field keeps the fitter off
-// a chart drawn horizontally. Only the nested xyChart key counts in frontmatter: Pele ignores a
-// top-level chartOrientation, so this module ignores it too. A repeated key resolves to its last
-// value, matching the JSON and YAML parsers Pele renders from.
+// a chart drawn horizontally. Only the nested xyChart key counts: an init directive must carry
+// it under xyChart, frontmatter must carry xyChart under config, and a top-level chartOrientation
+// is ignored there too. A repeated key resolves to its last value, matching the JSON and YAML
+// parsers Pele renders from.
+// The text inside the braces opening at `open`, or null when they never balance.
+function bracedBody(text, open) {
+  let depth = 0;
+  for (let at = open; at < text.length; at++) {
+    if (text[at] === '{') depth++;
+    else if (text[at] === '}' && --depth === 0) return text.slice(open + 1, at);
+  }
+  return null;
+}
+
 function directiveDirection(text) {
   let direction;
   for (const [, body] of text.replace(/'/gu, '"').matchAll(/%%\{([\s\S]*?)\}%%/gu)) {
-    for (const [, value] of body.matchAll(/"chartOrientation"\s*:\s*"(horizontal|vertical)"/gu)) direction = value;
+    for (const xy of body.matchAll(/"xyChart"\s*:\s*\{/gu)) {
+      const inner = bracedBody(body, xy.index + xy[0].length - 1);
+      if (inner === null) continue;
+      for (const [, value] of inner.matchAll(/"chartOrientation"\s*:\s*"(horizontal|vertical)"/gu)) direction = value;
+    }
   }
   if (direction) return direction;
   const frontMatter = /^---\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)/u.exec(text)?.[1];
   if (!frontMatter) return direction;
-  for (const [, body] of frontMatter.matchAll(/xyChart\s*:\s*\{([^}]*)\}/gu)) {
-    for (const [, value] of body.matchAll(/chartOrientation\s*:\s*["']?(horizontal|vertical)["']?/gu)) direction = value;
+  const configAt = /\bconfig\s*:/u.exec(frontMatter)?.index;
+  if (configAt !== undefined) {
+    const afterConfig = frontMatter.slice(configAt);
+    for (const xy of afterConfig.matchAll(/xyChart\s*:\s*\{/gu)) {
+      const inner = bracedBody(afterConfig, xy.index + xy[0].length - 1);
+      if (inner === null) continue;
+      for (const [, value] of inner.matchAll(/chartOrientation\s*:\s*["']?(horizontal|vertical)["']?/gu)) direction = value;
+    }
+    if (direction) return direction;
   }
-  if (direction) return direction;
-  let xyIndent = -1;
+  let configIndent = -1, xyIndent = -1;
   for (const line of frontMatter.split(/\r?\n/u)) {
     const indent = line.length - line.trimStart().length;
+    if (configIndent < 0) {
+      if (/^\s*config\s*:/u.test(line)) configIndent = indent;
+      continue;
+    }
     if (xyIndent < 0) {
-      if (/^\s*xyChart\s*:/u.test(line)) xyIndent = indent;
+      if (indent > configIndent && /^\s*xyChart\s*:/u.test(line)) xyIndent = indent;
+      else if (line.trim() && indent <= configIndent) break;
       continue;
     }
     if (line.trim() && indent <= xyIndent) break;
