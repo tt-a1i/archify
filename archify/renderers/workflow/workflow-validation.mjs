@@ -6,14 +6,17 @@ import {
   asArray, cleanAmbiguousCorridorProblems, cleanBorderRunProblems, cleanCrossingProblems,
   cleanEndpointSideProblems, cleanFlowProblems, cleanLabelCanvasContainmentProblems,
   cleanLabelRouteClearanceProblems, cleanRouteRhythmProblems, collectArrowheadCollisions,
-  isFinitePoint, rectsOverlap, suggestLabelObstacleFix, suggestLabelPairFix,
+  isFinitePoint, measureLabelObstacleFix, rectsOverlap, relationshipSubject,
+  reversedEntryOverlaps, sameReversedEntrySpan, suggestLabelObstacleFix, suggestLabelPairFix,
 } from '../shared/geometry.mjs';
 import { availableNodeTextWidth, minimumNodeTextWidth } from '../shared/text-fit.mjs';
 import { textUnits } from '../shared/utils.mjs';
 import {
   HARD_ROUTE_RHYTHM, automaticNodeWidth, automaticStackGap, measureWorkflowNodeText,
   stableCompare, verticalIntervalsOverlap, workflowEdgeName, workflowEdgeStrokeWidth,
+  workflowLabelWidth,
 } from './workflow-layout.mjs';
+import { phasePaint } from './workflow-svg.mjs';
 import { preservesWorkflowAbsoluteGeometry } from './workflow-migration-geometry.mjs';
 
 const ENDPOINT_FIX_VERIFICATION = 'Returned suggestions were verified by applying all repoints for each suggested ID together and recompiling.';
@@ -155,14 +158,48 @@ export function semanticContractDiagnostics(workflow) {
 }
 
 export function createWorkflowValidation(scene, router, {
-  acceptsFix, verifiedEndpointFixes, enforceLegacyColumnCapacity, hasCompleteMeasuredPlan,
+  acceptsFix, compileLabelRepair, verifiedEndpointFixes, enforceLegacyColumnCapacity, hasCompleteMeasuredPlan,
 }) {
   const {
     resolvedQualityProfile, qualityResolvedWorkflow, workflow, sourceIndexes, layout,
     laneHeight, laneGroupHeaderH, laneTop, legendY, nodeTextFit, nodes,
-    workflowCompositionFrames, phaseSpan, workflowDiagnostics,
+    workflowCompositionFrames, phaseSpan, workflowDiagnostics, discoverFixes,
+    edgeIndexByEdge, workflowSceneLabelObstacles,
   } = scene;
   const { edgeSides, pathFor, labelRectFor } = router;
+
+  function validPhase(phase) {
+    return Number.isInteger(phase.fromCol) && Number.isInteger(phase.toCol)
+      && phase.fromCol >= 0 && phase.toCol < layout.colXs.length && phase.fromCol <= phase.toCol;
+  }
+
+  function renderedHeadingObstacles() {
+    return [
+      ...workflowSceneLabelObstacles().filter((obstacle) => obstacle.kind !== 'phase-header'),
+      ...asArray(workflow.phases).flatMap((phase) => {
+        if (!validPhase(phase)) return [];
+        const paint = phasePaint(phase, phaseSpan(phase), workflowLabelWidth(phase.label));
+        return [paint.chip, paint.rule];
+      }),
+    ];
+  }
+
+  // A move can clear this label while another label still covers its own
+  // heading. That document does not compile, and the move is still the repair
+  // for this label when the only remaining errors are other heading overlaps
+  // and errors the document already had. A new label collision, route error,
+  // or node error drops the move. Both labels may carry the same text, so the
+  // surviving heading diagnostics are matched by the authored edge pointer.
+  function headingRepairSurvives(edgeIndex, authoredPointer, edit, preExisting) {
+    const result = compileLabelRepair(edgeIndex, edit);
+    if (!result) return false;
+    if (result.ok) return result.preservesGeometry;
+    const diagnostics = result.diagnostics || [];
+    if (diagnostics.length === 0) return false;
+    return diagnostics.every((diagnostic) => (diagnostic.code === 'workflow/label-heading-overlap'
+      ? diagnostic.subject?.path !== authoredPointer
+      : preExisting.has(diagnostic.message)));
+  }
 
   function phaseIntervalConflicts() {
     const MAX_CONFLICTS = 32;
@@ -265,6 +302,41 @@ export function createWorkflowValidation(scene, router, {
         supportedFixes: ['Check the source for the intended mainPath steps and direct relationships.'],
       }];
     });
+  }
+
+  function hasReadableRoutePin(edge) {
+    return Array.isArray(edge.via)
+      || edge.channelX !== undefined
+      || edge.channelY !== undefined
+      || (typeof edge.route === 'string' && edge.route !== 'auto');
+  }
+
+  function receiptSegmentIndex(points, start, end) {
+    const epsilon = 0.0001;
+    const span = Math.hypot(end[0] - start[0], end[1] - start[1]);
+    let bestIndex = points.length - 2;
+    let bestLength = 0;
+    for (let index = 0; index < points.length - 1; index += 1) {
+      const a = points[index];
+      const b = points[index + 1];
+      const horizontal = Math.abs(a[1] - b[1]) <= epsilon
+        && Math.abs(start[1] - end[1]) <= epsilon
+        && Math.abs(a[1] - start[1]) <= epsilon;
+      const vertical = Math.abs(a[0] - b[0]) <= epsilon
+        && Math.abs(start[0] - end[0]) <= epsilon
+        && Math.abs(a[0] - start[0]) <= epsilon;
+      if (!horizontal && !vertical) continue;
+      const axis = horizontal ? 0 : 1;
+      const low = Math.max(Math.min(a[axis], b[axis]), Math.min(start[axis], end[axis]));
+      const high = Math.min(Math.max(a[axis], b[axis]), Math.max(start[axis], end[axis]));
+      const length = high - low;
+      if (length + epsilon >= span) return index;
+      if (length > bestLength) {
+        bestLength = length;
+        bestIndex = index;
+      }
+    }
+    return bestIndex;
   }
 
   function validateWorkflow() {
@@ -511,6 +583,47 @@ export function createWorkflowValidation(scene, router, {
       routeHint: 'adjust route/via, bias, or channel coordinates so unrelated edges do not visually merge'
     }));
     if (workflow.schema_version === 2) {
+      const routed = authoredEdges.map((edge) => ({ edge, points: pathFor(edge).points }));
+      for (let leftIndex = 0; leftIndex < routed.length; leftIndex += 1) {
+        for (let rightIndex = 0; rightIndex < routed.length; rightIndex += 1) {
+          if (leftIndex === rightIndex) continue;
+          const hits = reversedEntryOverlaps(routed[leftIndex].points, routed[rightIndex].points);
+          const reverseHits = reversedEntryOverlaps(routed[rightIndex].points, routed[leftIndex].points);
+          for (const hit of hits) {
+            if (hit.length + 0.0001 >= 8) continue;
+            if (reverseHits.some((other) => sameReversedEntrySpan(hit, other)) && rightIndex < leftIndex) continue;
+            const left = routed[leftIndex].edge;
+            const right = routed[rightIndex].edge;
+            const pinned = hasReadableRoutePin(left) || hasReadableRoutePin(right);
+            const severity = (pinned || resolvedQualityProfile === 'showcase') ? 'error' : 'warning';
+            const length = Math.round(hit.length * 10) / 10;
+            const from = hit.start.map((value) => Math.round(value * 10) / 10);
+            const to = hit.end.map((value) => Math.round(value * 10) / 10);
+            const leftName = left.id || `${left.from}->${left.to}`;
+            const rightName = right.id || `${right.from}->${right.to}`;
+            const message = `[composition/reversed-entry-overlap] ${leftName} runs against the entry of ${rightName} for ${length}px at [${from.join(', ')}] -> [${to.join(', ')}].`;
+            workflowDiagnostics.push({
+              code: 'composition/reversed-entry-overlap',
+              severity,
+              message,
+              subject: relationshipSubject('workflow', 'edges', leftIndex, left),
+              evidence: {
+                otherRelationship: relationshipSubject('workflow', 'edges', rightIndex, right),
+                otherSegmentIndex: receiptSegmentIndex(routed[rightIndex].points, hit.start, hit.end),
+                overlapLengthPx: length,
+                from: hit.start,
+                to: hit.end,
+                segmentIndex: receiptSegmentIndex(routed[leftIndex].points, hit.start, hit.end),
+                pinned,
+              },
+              supportedFixes: ['keep the authored port and choose a corridor that does not reverse along the other edge\'s entry'],
+            });
+            if (severity === 'error') problems.push(message);
+          }
+        }
+      }
+    }
+    if (workflow.schema_version === 2) {
       const routedRelations = workflow.edges.map((relation, relationIndex) => ({
         relation: { ...relation, width: workflowEdgeStrokeWidth(relation) },
         relationIndex, points: pathFor(relation).points,
@@ -596,14 +709,68 @@ export function createWorkflowValidation(scene, router, {
     }
     problems.push(...cleanLabelRouteClearanceProblems({
       relations: authoredEdges,
-      labels: labelRects,
+      labels: labelRects.map((rect) => ({
+        // The rect remembers canonical edge order. The diagnostic has to name the authored edge.
+        ...rect,
+        relationIndex: sourceIndexes.edges.get(rect.relation) ?? rect.relationIndex,
+      })),
       endpointIds: new Set(nodes.keys()),
       pathFor,
       diagramType: 'workflow',
       relationCollection: 'edges',
       profile: workflow.meta?.quality_profile,
       profileIsAuthoritative: true,
+      // Schema 1 keeps the showcase-only check. Schema 2 also checks standard.
+      showcaseOnly: workflow.schema_version !== 2,
+      onDiagnostic: (diagnostic) => workflowDiagnostics.push(diagnostic),
     }));
+    if (workflow.schema_version === 2) {
+      const sceneObstacles = renderedHeadingObstacles();
+      const routePhaseBands = workflowSceneLabelObstacles().filter((candidate) => candidate.kind === 'phase-header');
+      // A heading probe must not blame the move for errors the document
+      // already reported before the move.
+      const preExistingProblems = new Set(problems);
+      for (const rect of labelRects) {
+        const obstacle = sceneObstacles.find((candidate) => rectsOverlap(rect, candidate));
+        if (!obstacle) continue;
+        const name = obstacle.id ? ` "${obstacle.id}"` : '';
+        const edgeIndex = edgeIndexByEdge.get(rect.relation);
+        // This label's repair is judged by the authored pointer, not its text,
+        // because two edges may share the label text.
+        const authoredPath = `/edges/${sourceIndexes.edges.get(rect.relation)}`;
+        const repairFits = (edit) => {
+          if (discoverFixes && edgeIndex !== undefined) {
+            return headingRepairSurvives(edgeIndex, authoredPath, edit, preExistingProblems);
+          }
+          if (!edit.labelAt) return true;
+          const [x, y] = edit.labelAt;
+          const placed = {
+            x: x + rect.x - rect.lx, y: y + rect.y - rect.ly, width: rect.width, height: rect.height,
+          };
+          return routePhaseBands.every((band) => !rectsOverlap(placed, band, -2));
+        };
+        const message = `Label "${rect.label}" overlaps ${obstacle.kind}${name} — adjust labelDx/labelDy/labelSegment or set labelAt.\n${measureLabelObstacleFix(rect, rect.lx, rect.ly, obstacle, obstacle.kind, scene.viewBox, sceneObstacles, { repairFits }).message}`;
+        problems.push(message);
+        workflowDiagnostics.push({
+          code: 'workflow/label-heading-overlap',
+          severity: 'error',
+          message,
+          subject: {
+            diagramType: 'workflow',
+            path: authoredPath,
+            edge: rect.relation.id ?? null,
+            label: rect.label,
+            obstacle: obstacle.kind,
+            obstacleId: obstacle.id ?? null,
+          },
+          evidence: {
+            labelRect: [rect.x, rect.y, rect.width, rect.height],
+            obstacleRect: [obstacle.x, obstacle.y, obstacle.width, obstacle.height],
+          },
+          supportedFixes: [],
+        });
+      }
+    }
 
     if (workflow.schema_version === 1) {
       if (scene.viewBox[0] < layout.laneX + layout.laneW + 16) {

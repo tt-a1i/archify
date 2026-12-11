@@ -399,6 +399,27 @@ test('GitHub Pages deploys the verified website artifact only after every reposi
   assert.match(windows, /Verify maintained Windows path contracts/);
 });
 
+test('a rerun of deploy-pages publishes only that attempt\'s Pages artifact', () => {
+  const workflow = parse(fs.readFileSync(path.join(repoRoot, '.github', 'workflows', 'ci.yml'), 'utf8'));
+  const steps = workflow.jobs['deploy-pages'].steps;
+  const upload = steps.find(step => step.uses?.startsWith('actions/upload-pages-artifact@'));
+  const deploy = steps.find(step => step.uses?.startsWith('actions/deploy-pages@'));
+  const download = steps.find(step => step.uses?.startsWith('actions/download-artifact@'));
+  const attemptArtifact = 'github-pages-${{ github.run_attempt }}';
+  const resolve = (value, attempt) => (value ?? 'github-pages').replaceAll('${{ github.run_attempt }}', String(attempt));
+  const stored = [];
+  for (const attempt of [1, 2]) {
+    stored.push(resolve(upload.with?.name, attempt));
+    const wanted = resolve(deploy.with?.artifact_name, attempt);
+    const count = stored.filter(name => name === wanted).length;
+    assert.equal(count, 1, `attempt ${attempt} must find one ${wanted} artifact`);
+  }
+  assert.equal(upload.with?.name, attemptArtifact);
+  assert.equal(deploy.with?.artifact_name, attemptArtifact);
+  assert.equal(upload.with.path, 'website/dist');
+  assert.equal(download.with.name, 'website-dist');
+});
+
 test('release tags with a SemVer prerelease are marked prerelease and never become latest', () => {
   const workflow = fs.readFileSync(path.join(repoRoot, '.github', 'workflows', 'release.yml'), 'utf8');
   const classifier = workflowStep(workflow, 'Classify stable and prerelease tags');
@@ -1792,6 +1813,8 @@ test('CI and tagged releases keep real Windows paths on both Nodes and detailed 
   assert.match(fixtureScript, /ARCHIFY_WINDOWS_UNC_ROOT/);
   assert.match(fixtureScript, /ARCHIFY_WINDOWS_EXTENDED_UNC_ROOT/);
   assert.match(fixtureScript, /fsutil[.]exe file setshortname/);
+  assert.match(fixtureScript, /DriveFormat/);
+  assert.match(fixtureScript, /Join-Path \$env:SystemDrive 'archify-path-fixtures'/);
   assert.doesNotMatch(fixtureScript, /fsutil[.]exe 8dot3name set/);
   assert.match(fixtureScript, /ARCHIFY_WINDOWS_8DOT3_ROOT/);
   assert.match(fixtureScript, /ARCHIFY_WINDOWS_8DOT3_SHORT_ROOT/);

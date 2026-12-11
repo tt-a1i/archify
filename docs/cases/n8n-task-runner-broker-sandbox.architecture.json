@@ -1,0 +1,200 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "n8n Task Runner: Broker Auth, WS Liveness & JS Sandbox Map",
+    "subtitle": "n8n-io/n8n @ b43661d · fixed-commit static task broker, WebSocket auth & JS VM hardening boundaries",
+    "output": "docs/cases/n8n-task-runner-broker-sandbox.architecture.html",
+    "visual_preset": "signal-flow",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/n8n-io/n8n",
+      "revision": "b43661df0f4748a57b8c3a41fa6b4a649dbccb4d"
+    }
+  },
+  "components": [
+    {
+      "id": "broker_auth",
+      "type": "security",
+      "label": "Broker Auth & Upgrade Gate",
+      "sublabel": "5 req/s limit · timingSafeEqual · single-use grant token",
+      "pos": [40, 120],
+      "size": [275, 96],
+      "tag": "single-use token",
+      "sources": [
+        { "path": "packages/cli/src/task-runners/task-broker/task-broker-server.ts", "line": 184, "label": "5 req/s auth route & upgrade rate limit" },
+        { "path": "packages/cli/src/task-runners/task-broker/auth/task-broker-auth.service.ts", "line": 33, "label": "timingSafeEqual & single-use take(key)" },
+        { "path": "packages/cli/src/task-runners/task-broker/task-broker-server.ts", "line": 239, "label": "Pre-upgrade auth & boundRunnerId win" }
+      ]
+    },
+    {
+      "id": "ws_liveness",
+      "type": "backend",
+      "label": "WS Liveness & Shutdown Drain",
+      "sublabel": "Duplicate ID evicts live socket · 80% drain timeout cap",
+      "pos": [40, 390],
+      "size": [275, 96],
+      "tag": "80% drain cap",
+      "sources": [
+        { "path": "packages/cli/src/task-runners/task-broker/task-broker-ws-server.ts", "line": 98, "label": "Ping/pong checkConnectionLiveness() drop" },
+        { "path": "packages/cli/src/task-runners/task-broker/task-broker-ws-server.ts", "line": 174, "label": "Duplicate runner ID evicts live socket" },
+        { "path": "packages/cli/src/task-runners/task-broker/task-broker-ws-server.ts", "line": 120, "label": "80% shutdown timeout cap & broker:drain" }
+      ]
+    },
+    {
+      "id": "task_broker",
+      "type": "backend",
+      "label": "TaskBroker Offer Scheduler",
+      "sublabel": "Prunes unreachable offers · max 3 timeout refreshes",
+      "pos": [520, 120],
+      "size": [275, 96],
+      "tag": "offer matching",
+      "sources": [
+        { "path": "packages/cli/src/task-runners/task-broker/task-broker.service.ts", "line": 175, "label": "refreshRequestTimeout capped at 3 retries" },
+        { "path": "packages/cli/src/task-runners/task-broker/task-broker.service.ts", "line": 213, "label": "expireTasks & prune unreachable offers" },
+        { "path": "packages/cli/src/task-runners/task-broker/task-broker.service.ts", "line": 248, "label": "deregisterRunner fails in-flight tasks" }
+      ]
+    },
+    {
+      "id": "runner_client",
+      "type": "frontend",
+      "label": "TaskRunner WS Client Loop",
+      "sublabel": "Sends 5s offers every 250ms · exits(1) on broken WS",
+      "pos": [520, 390],
+      "size": [275, 96],
+      "tag": "exit on drop",
+      "sources": [
+        { "path": "packages/@n8n/task-runner/src/task-runner.ts", "line": 125, "label": "Bearer grantToken WS connect & exit(1)" },
+        { "path": "packages/@n8n/task-runner/src/task-runner.ts", "line": 173, "label": "Unexpected broker close triggers exit(1)" },
+        { "path": "packages/@n8n/task-runner/src/task-runner.ts", "line": 216, "label": "sendOffers() up to maxConcurrency" }
+      ]
+    },
+    {
+      "id": "js_sandbox",
+      "type": "security",
+      "label": "JsTaskRunner VM & Hardening",
+      "sublabel": "Buffer.poolSize=0 · locks Error.prepareStackTrace · insecureMode",
+      "pos": [1000, 120],
+      "size": [275, 96],
+      "tag": "VM vs Function",
+      "sources": [
+        { "path": "packages/@n8n/task-runner/src/js-task-runner/js-task-runner.ts", "line": 186, "label": "Disable Buffer.allocUnsafe & poolSize=0" },
+        { "path": "packages/@n8n/task-runner/src/js-task-runner/js-task-runner.ts", "line": 352, "label": "runInContext(timeout) vs runDirectly()" },
+        { "path": "packages/@n8n/task-runner/src/js-task-runner/js-task-runner.ts", "line": 664, "label": "VM prelude locks Error.prepareStackTrace" }
+      ]
+    },
+    {
+      "id": "require_membrane",
+      "type": "security",
+      "label": "Prototype Freeze & Require Proxy",
+      "sublabel": "Allowlists builtins/externals · write-blocking Proxy membrane",
+      "pos": [1000, 390],
+      "size": [275, 96],
+      "tag": "Proxy membrane",
+      "sources": [
+        { "path": "packages/@n8n/task-runner/src/js-task-runner/prototype-hardening.ts", "line": 27, "label": "Lock 6 EventEmitter.prototype methods" },
+        { "path": "packages/@n8n/task-runner/src/js-task-runner/prototype-hardening.ts", "line": 99, "label": "freezeGlobals() & unreachable prototypes" },
+        { "path": "packages/@n8n/task-runner/src/js-task-runner/require-resolver.ts", "line": 68, "label": "Write-blocking Proxy membrane for require" }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "security-group",
+      "label": "Broker grant-token auth, WS liveness & shutdown drain",
+      "wraps": ["broker_auth", "ws_liveness"]
+    },
+    {
+      "kind": "region",
+      "label": "Offer scheduling & single-use WS runner lifecycle",
+      "wraps": ["task_broker", "runner_client"]
+    },
+    {
+      "kind": "security-group",
+      "label": "JS VM execution, prototype hardening & require membrane",
+      "wraps": ["js_sandbox", "require_membrane"]
+    }
+  ],
+  "connections": [
+    {
+      "id": "auth-to-ws",
+      "from": "broker_auth",
+      "to": "ws_liveness",
+      "label": "valid grantToken & runnerId",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "auth-to-broker",
+      "from": "broker_auth",
+      "to": "task_broker",
+      "label": "registered runner channel",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "ws-to-runner",
+      "from": "ws_liveness",
+      "to": "runner_client",
+      "label": "ping/pong & broker:drain",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "broker-to-sandbox",
+      "from": "task_broker",
+      "to": "js_sandbox",
+      "label": "task offer -> executeTask()",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "runner-to-membrane",
+      "from": "runner_client",
+      "to": "require_membrane",
+      "label": "shared process module cache",
+      "variant": "security",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "sandbox-to-membrane",
+      "from": "js_sandbox",
+      "to": "require_membrane",
+      "label": "require() allowlist & freeze",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "top"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "amber",
+      "title": "Single-use grant tokens & duplicate ID eviction",
+      "items": [
+        "task-broker-auth.service.ts:33, 59: timingSafeEqual auth + cacheService.take() single-use grant token consumed before WS upgrade",
+        "task-broker-ws-server.ts:174 & task-runner.ts:149: duplicate runner IDs evict live sockets; broken WS forces runner process.exit(1)"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "VM prelude & prototype hardening vs insecureMode",
+      "items": [
+        "js-task-runner.ts:186, 664: secure mode locks Buffer.poolSize=0, deletes Error.prepareStackTrace, and runs node:vm with timeout",
+        "js-task-runner.ts:357, 696: insecureMode bypasses VM, prototype freeze, and module membranes via new Function('with(context)')"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Write-blocking Proxy membrane & selective EventEmitter locks",
+      "items": [
+        "require-resolver.ts:68-111: wraps shared require() exports in a recursive write-blocking Proxy so tasks cannot mutate module state",
+        "prototype-hardening.ts:27, 99: freezes globals & unreachable prototypes while locking only 6 EventEmitter methods so streams work"
+      ]
+    }
+  ]
+}

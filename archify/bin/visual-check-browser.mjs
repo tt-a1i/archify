@@ -294,6 +294,10 @@ export function chromeVisualBrowserArgs(profileRoot, {
     '--disable-background-timer-throttling',
     '--disable-backgrounding-occluded-windows',
     '--disable-renderer-backgrounding',
+    // Prevent Chromium's blank-password LogonUser probe on fresh temporary
+    // profiles from accumulating Windows Security Event 4625 failures and
+    // tripping local account lockout (Event 4740) across repeated headless runs.
+    '--disable-features=AutofillAiWalletPrivatePasses',
     '--force-device-scale-factor=1',
     `--user-data-dir=${profileRoot}`,
     'about:blank',
@@ -377,6 +381,17 @@ export async function stopChromeProcess(child, cdp, timeoutMs) {
   }
 }
 
+function isMacAppExecutable(file) {
+  const bundle = /\.app\/Contents\/MacOS\//i;
+  if (bundle.test(file)) return true;
+  try {
+    return bundle.test(fs.realpathSync.native(file));
+  } catch (error) {
+    if (error.code === 'ENOENT') return false; // Preserve the existing missing-executable launch diagnostic.
+    throw error;
+  }
+}
+
 export class ChromeVisualBrowser {
   #profile;
   constructor(chromePath, {
@@ -387,6 +402,14 @@ export class ChromeVisualBrowser {
     startupTimeoutMs = CHROME_STARTUP_TIMEOUT_MS,
     shutdownTimeoutMs = 1500,
   } = {}) {
+    // Even in headless mode, a desktop Chromium app registers with macOS
+    // before its first DevTools reply. A restricted Codex launch can abort
+    // there and display a system crash dialog. Keep explicit runtimes usable.
+    if (platform === 'darwin' && env.CODEX_SANDBOX === 'seatbelt'
+      && !env.ARCHIFY_CHROME && isMacAppExecutable(chromePath)) {
+      throw new Error('Archify did not launch a desktop browser in the macOS Codex sandbox. '
+        + 'Retry this browser operation in an approved session outside the command sandbox.');
+    }
     this.#profile = createOwnedTempDirectory('archify-visual-check-profile-');
     this.profileRoot = this.#profile.path;
     this.shutdownTimeoutMs = shutdownTimeoutMs;

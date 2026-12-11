@@ -6,8 +6,19 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 > Development identity: `v3.3.6-dev.1`. Not a stable release.
 
+### Added
+
+- **Bundled Brazilian Portuguese Viewer catalog.** Set `meta.locale: "pt-BR"` to localize all 542 Viewer messages without `meta.translations`. Authored diagram content stays unchanged.
+
+### Fixed
+
+- **Workflow reversed entry overlap (#1406).** A reversed run shorter than 8px along another edge's entry is counted in the corridor cost and reported on its own. A longer overlap on that same entry does not hide a shorter one. The reported segment is the saved segment that contains the span. A pinned overlap is an error. An unpinned overlap is an error in showcase and a warning in standard.
+- **Workflow label offsets (#1405).** `labelDx` and `labelDy` on an automatic edge now move only that edge's label. They no longer reroute unrelated edges or collapse automatic vertical-stack spacing. An offset is measured from that edge's automatic label position, so an explicit zero matches an omitted field. On schema 2, clearance still rejects a shifted label that lands on a node, another label, or a lane, group, or phase heading. A phase heading is the painted title chip and the phase rule, so a label in the empty span stays accepted. A suggested repair is kept when applying it compiles, or when it clears this label and every remaining new error is another label covering a heading. A `labelAt` that clears the phase span after the pin narrows the columns is still offered. A same-column cross-lane straighten is no longer skipped just because `labelDx` or `labelDy` is present. `labelSegment` and `bias` still participate.
+- **Workflow label clearance (#1406).** An automatic edge label that sits against a node other than its own ends slides along that same edge to a clear spot when the run leaves room. The slide is chosen after every route is fixed, and the authored-route clearance check reads that settled position. A spot that would cover another label or heading, or crowd another edge's route within 4px, stays unused. The routing grid keeps the unslid label box. Routes and labels with `labelAt`, `labelSegment`, `labelDx`, or `labelDy` stay unchanged.
+
 ### Changed
 
+- **Workflow standard route clearance.** On schema 2, a label that covers another route fails at `standard` as well as `showcase`. The route stays put. Schema 1 standard still accepts that label. The diagnostic code is `composition/label-route-clearance`, and the edge, clearance, and repair hint are in the structured fields.
 - **Devin agent-switcher target (#1634, #1635).** The homepage quick start, Start page switcher, `llms.txt` install brief, and README quick starts add `devin` (installed by the Skills CLI to `.devin/skills`); the homepage "Works with" row leads with Devin, and the nav CTA reads "Install".
 
 ## [3.3.5] — 2026-12-06

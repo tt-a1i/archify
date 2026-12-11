@@ -532,6 +532,54 @@ test('visual-check disables the Chrome sandbox only for root or an explicit envi
   assert.equal(root.includes('--no-sandbox'), true);
 });
 
+test('headless Chrome args disable AutofillAiWalletPrivatePasses to avoid Windows blank-password logon probes', () => {
+  const args = chromeVisualBrowserArgs(path.join(tmp, 'chrome-profile'), { env: {}, getuid: null });
+  const disabledFeatures = args
+    .filter((arg) => arg.startsWith('--disable-features='))
+    .flatMap((arg) => arg.slice('--disable-features='.length).split(','))
+    .map((name) => name.trim())
+    .filter(Boolean);
+  assert.ok(disabledFeatures.includes('AutofillAiWalletPrivatePasses'));
+});
+
+test('browser-check reports a restricted macOS launch before spawning desktop Chrome', async () => {
+  const app = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+  let launches = 0;
+  const result = await runBrowserCheck({
+    artifactPath: artifact('restricted-desktop-chrome.html'),
+    chromePath: app,
+    browserFactory: () => new ChromeVisualBrowser(app, {
+      platform: 'darwin',
+      env: { CODEX_SANDBOX: 'seatbelt' },
+      spawnImpl() { launches++; throw new Error('unexpected desktop launch'); },
+    }),
+  });
+  assert.equal(launches, 0);
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.receipt.ok, false);
+  assert.match(result.receipt.error, /approved.*outside/i);
+});
+
+test('macOS Seatbelt refuses a PATH symlink into an Edge app bundle before spawn', {
+  skip: process.platform === 'win32',
+}, () => {
+  const app = path.join(tmp, 'Edge.app', 'Contents', 'MacOS', 'Edge');
+  fs.mkdirSync(path.dirname(app), { recursive: true });
+  fs.writeFileSync(app, '', { mode: 0o755 });
+  const link = path.join(tmp, 'microsoft-edge');
+  fs.symlinkSync(app, link);
+  const env = { PATH: tmp, CODEX_SANDBOX: 'seatbelt' };
+  const chrome = findChrome({
+    env, platform: 'darwin',
+    // Exclude browsers installed on the host; only the fixture is discoverable.
+    resolveExecutable: (file) => file === link && fs.existsSync(file) ? file : null,
+  });
+  assert.equal(chrome, link);
+  assert.throws(() => new ChromeVisualBrowser(chrome, {
+    env, platform: 'darwin', spawnImpl: () => assert.fail('unexpected desktop launch'),
+  }), /approved.*outside/i);
+});
+
 test('Windows browser launch removes only the standalone inherited app-health layer', async () => {
   for (const [key, layer] of [
     ['__COMPAT_LAYER', 'DetectorsAppHealth'],

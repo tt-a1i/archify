@@ -142,6 +142,40 @@ mod local {
  assert.equal(site(19).target.line, 18, 'a local declaration takes precedence over globs');
 });
 
+for (const reexport of ['*', 'work']) test(`Rust depth-limited ${reexport} reexports explain unresolved call navigation`, t => {
+ const chain = Array.from({length: 40}, (_, i) =>
+  `pub mod via${i} { pub use crate::${i === 39 ? 'target' : `via${i + 1}`}::${reexport}; }`);
+ const root = fixture(t, {'src/lib.rs': [
+  'pub mod target { pub fn work() {} }',
+  ...chain,
+  'pub fn caller() {',
+  ' via0::work();',
+  ' { use crate::via0::work; work(); }',
+  ' { use crate::via0::*; work(); }',
+  ' std::mem::drop(1);',
+  ' target::work();',
+  ' { use crate::via0::*; use crate::target::*; work(); }',
+  '}',
+ ].join('\n')});
+ const facts = capture(root);
+ assert.deepEqual(schemaErrors('raw-facts', facts), []);
+ assert.equal(facts.parse_errors, undefined, 'valid syntax must not be reported as a parse failure');
+ assert.equal(facts.calls.length, 6);
+ for (const call of facts.calls.slice(0, 3)) {
+  assert.equal(call.resolution, 'unresolved');
+  assert.equal(call.target, undefined);
+  assert.equal(call.reason, 'rust-resolution-depth-limit');
+ }
+ assert.equal(facts.calls[3].reason, 'no-local-function-binding', 'depth state must not leak to another call');
+ for (const call of facts.calls.slice(4)) {
+  assert.equal(call.resolution, 'rust-direct-function');
+  assert.equal(call.reason, undefined, 'a successful shorter route must not carry the depth diagnostic');
+ }
+ const question = buildQuestion({root, facts, entry: 'src/lib.rs', symbol: 'caller', question: 'Where do these calls go?'});
+ assert.deepEqual(question.calls.records.slice(0, 3).map(record => record.targetNavigation),
+  Array.from({length: 3}, () => ({status: 'unresolved', location: null, reason: 'rust-resolution-depth-limit'})));
+});
+
 test('Rust depth-limited glob results do not hide a shorter alias path', t => {
  // The first route exhausts the existing depth guard while following the
  // provider's alias; the second reaches the same binding with room to resolve it.
@@ -158,6 +192,30 @@ test('Rust depth-limited glob results do not hide a shorter alias path', t => {
  assert.equal(facts.calls.length, 1);
  assert.equal(facts.calls[0].resolution, 'rust-direct-function');
  assert.deepEqual(facts.calls[0].target, {file: 'src/lib.rs', name: 'work', line: 1, column: 14});
+});
+
+for (const deepTarget of ['lib', 'main']) test(`Rust shared depth diagnostics survive a deep ${deepTarget} target`, t => {
+ const chain = Array.from({length: 17}, (_, i) =>
+  `pub mod via${i} { pub use crate::${i === 16 ? 'target' : `via${i + 1}`}::{work, known}; }`);
+ const deep = [...chain, 'pub use via0::{work, known};', 'pub use target::left as choice;'].join('\n');
+ const direct = 'pub use target::{work, known, right as choice};';
+ const root = fixture(t, {
+  'src/lib.rs': `mod target; mod shared;\n${deepTarget === 'lib' ? deep : direct}\n`,
+  'src/main.rs': `mod target; mod shared;\n${deepTarget === 'main' ? deep : direct}\nfn main() {}\n`,
+  'src/target.rs': 'pub use std::mem::drop as work;\npub fn known(_: i32) {}\npub fn left(_: i32) {}\npub fn right(_: i32) {}\n',
+  'src/shared.rs': 'pub fn caller() {\n crate::work(1);\n crate::known(1);\n crate::choice(1);\n std::mem::drop(1);\n}\n',
+ });
+ const facts = capture(root);
+ assert.deepEqual(schemaErrors('raw-facts', facts), []);
+ assert.equal(facts.parse_errors, undefined);
+ const body = calls(facts, 'src/shared.rs');
+ assert.equal(body.length, 4, 'each physical call must remain deduplicated');
+ assert.deepEqual(body.map(call => call.reason), [
+  'rust-resolution-depth-limit', 'rust-context-dependent', 'rust-context-dependent', 'no-local-function-binding',
+ ]);
+ assert.ok(body.every(call => call.resolution === 'unresolved' && call.target === undefined));
+ const question = buildQuestion({root, facts, entry: 'src/shared.rs', symbol: 'caller', question: 'Where do these calls go?'});
+ assert.deepEqual(question.calls.records.map(record => record.targetNavigation.reason), body.map(call => call.reason));
 });
 
 test('Rust editions preserve root vs local use namespaces and value names do not shadow modules',t=>{

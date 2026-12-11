@@ -1,4 +1,6 @@
 import {test} from 'node:test';
+import {execFileSync} from 'node:child_process';
+import {createServer} from 'node:http';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -29,10 +31,11 @@ test('packaged image export traverses the root and preserves retained SVG geomet
  assert.match(EXPLAINER_PACKAGED_READER_JS,/new Set\(all\(ARCHIFY_EXPORT_CONTRACT\.omitSelector,\s*root\)\)/);
  const retainedGeometry=EXPLAINER_PACKAGED_READER_JS.slice(
   EXPLAINER_PACKAGED_READER_JS.indexOf('const snapshotRetainedSvgStyles'),
-  EXPLAINER_PACKAGED_READER_JS.indexOf('const scanRefIdsInCss'),
+  EXPLAINER_PACKAGED_READER_JS.indexOf('const referenceElements'),
  );
  assert.match(retainedGeometry,/for \(const \[prop,initial\] of svgPerShapeGeom\)/);
- assert.match(retainedGeometry,/value !== initial \|\| lEl\.hasAttribute\(prop\)/);
+ assert.match(retainedGeometry,/keep\(prop,initial,'important',lEl\.hasAttribute\(prop\)\)/);
+ assert.match(retainedGeometry,/value && \(force \|\| value !== initial\)/);
  assert.match(retainedGeometry,/for \(const prop of \['width','height'\]\)/);
  assert.match(retainedGeometry,/computed\?\.get\(prop\)\?\.toString\(\) \|\| cs\.getPropertyValue\(prop\)/);
 });
@@ -191,7 +194,7 @@ test('Explainer toolbar and menus remain inside narrow viewports',{skip:!chrome}
  } finally { await browser.close(); }
 });
 
-async function pageValue(browser,expression){const result=await browser.cdp.send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true},await browser.sessionPromise);if(result.exceptionDetails)throw new Error(result.exceptionDetails.exception?.description||result.exceptionDetails.text);return result.result.value;}
+async function pageValue(browser,expression,contextId){const result=await browser.cdp.send('Runtime.evaluate',{expression,contextId,returnByValue:true,awaitPromise:true},await browser.sessionPromise);if(result.exceptionDetails)throw new Error(result.exceptionDetails.exception?.description||result.exceptionDetails.text);return result.result.value;}
 async function keyboardActivate(browser,selector,key='Enter',shift=false) {assert.equal(await pageValue(browser,`(function(){const e=document.querySelector(${JSON.stringify(selector)});if(!e)return false;e.scrollIntoView({block:'center'});e.focus();return document.activeElement===e;})()`),true,selector);await keyboardPress(browser,key,shift);}
 async function keyboardPress(browser,key,shift=false) {for(const type of ['keyDown','keyUp'])await browser.cdp.send('Input.dispatchKeyEvent',{type,key,code:key===' '?'Space':key,windowsVirtualKeyCode:key==='Escape'?27:key===' '?32:key==='Tab'?9:13,modifiers:shift?8:0,...(key==='Enter'&&type==='keyDown'?{text:'\r',unmodifiedText:'\r'}:{})},await browser.sessionPromise);await pageValue(browser,'new Promise(resolve=>setTimeout(resolve,0))');}
 test('native step opens the complete Viewer and focuses exact nodes and edges with readable graph text',{skip:!chrome},async()=>{
@@ -395,79 +398,763 @@ test('public system-theme mode starts with fresh storage and stable DOM identiti
   await browser.resetPage();const disabled=await inspectPublicHtml(browser,{artifactPath:file,width:1440,theme:'dark',themeControl:'system',javascript:false,keyboard:false});assert.equal(await pageValue(browser,'Boolean(window.artifactRan)'),false);assert.equal(disabled.fontReadiness.status,'loaded');assert.equal(disabled.measurementMethod.clipCoverage,'not-measured-script-disabled');assert.equal(disabled.measurementMethod.documentExtentMeasured,true);assert.equal(disabled.background,'rgb(23, 23, 23)');
  }finally{await browser.close();}
 });
-test('copy controls report confirmed writes and retain manual-copy text on clipboard failure',{skip:!chrome},async()=>{
+test('snippet copy reports confirmed writes and handles unavailable clipboards',{skip:!chrome},async()=>{
  const {renderExplainer}=await import('../archify/explainer/render.mjs');
- const browser=new ChromeVisualBrowser(chrome),observations=[];
- const literal='const message = "literal <&> 中文";\nconsole.log(message);\n',question='Why this result? <&> 中文';
+ const browser=new ChromeVisualBrowser(chrome);
+ const literal='const message = "literal <&> 中文";\r\nconsole.log(message);\n';
+ const doc=formalDocument();
+ doc.panels[0].blocks.push({id:'copy-example',type:'snippet',title:'Complete example',language:'js',text:literal});
+ const file=artifact('clipboard',renderExplainer(doc,{sourceText:JSON.stringify(doc)}));
  try {
-  for(const locale of ['en','zh-CN']) {
-   const doc=formalDocument();doc.meta.locale=locale;
-   doc.meta.title='Why does `flush()` **wait**?[](source:example)';
-   doc.panels[0].title='Why `why` panel?[](source:example)';
-   doc.panels[0].blocks.push({id:'copy-example',type:'snippet',title:'Complete example',language:'js',text:literal});
-   const file=artifact(`clipboard-${locale}`,renderExplainer(doc,{sourceText:JSON.stringify(doc),preparedSources:{sources:{example:{title:'Example'}}}}));
-   for(const mode of ['success','missing','rejected','throws']) {
-    await browser.resetPage();await inspectPublicHtml(browser,{artifactPath:file,width:390,keyboard:false});
-    await pageValue(browser,`(()=>{window.copyErrors=[];addEventListener('error',e=>{copyErrors.push(e.message);e.preventDefault();});window.written=[];const mode=${JSON.stringify(mode)};Object.defineProperty(navigator,'clipboard',{configurable:true,value:mode==='missing'?undefined:{writeText(value){written.push(value);if(mode==='throws')throw new Error('Controlled synchronous failure');if(mode==='rejected')return Promise.reject(new Error('Controlled rejection'));return new Promise(resolve=>window.finishCopy=resolve);}}});})()`);
-    await keyboardActivate(browser,'[data-copy]');
-    const pendingSnippet=await pageValue(browser,'document.querySelector("[data-copy]").textContent');
-    if(mode==='success')await pageValue(browser,'finishCopy()');
-    const snippet=await pageValue(browser,`({label:document.querySelector('[data-copy]').textContent,toast:document.querySelector('#toast').textContent,written:[...written]})`);
-    await keyboardActivate(browser,'#why .ask-button');
-    const askWhere=await pageValue(browser,`document.querySelector('.ask-where').textContent`);
-    await pageValue(browser,`document.querySelector('.ask-dialog textarea').value=${JSON.stringify(question)};document.querySelector('#toast').textContent='';`);
-    await keyboardActivate(browser,'.ask-dialog [type=submit]');
-    const pendingDialog=await pageValue(browser,'document.querySelector(".ask-dialog").open');
-    if(mode==='success')await pageValue(browser,'finishCopy()');
-    const ask=await pageValue(browser,`(()=>{const area=document.querySelector('.ask-dialog textarea');return {open:document.querySelector('.ask-dialog').open,text:area.value,selection:[area.selectionStart,area.selectionEnd],focused:document.activeElement===area,note:document.querySelector('.ask-note').textContent,noteRole:document.querySelector('.ask-note').getAttribute('role'),toast:document.querySelector('#toast').textContent,written:[...written],errors:copyErrors};})()`);
-    let reopened,retry,editedRetry,chipRetry;
-    if(mode!=='success'){
-     await keyboardActivate(browser,'.ask-dialog [type=submit]');
-     retry=await pageValue(browser,`({open:document.querySelector('.ask-dialog').open,text:document.querySelector('.ask-dialog textarea').value,written:[...written]})`);
-     await pageValue(browser,`(()=>{const area=document.querySelector('.ask-dialog textarea');area.value=area.value.replace(${JSON.stringify(question)},'Updated follow-up');})()`);
-     await keyboardActivate(browser,'.ask-dialog [type=submit]');
-     editedRetry=await pageValue(browser,`({open:document.querySelector('.ask-dialog').open,text:document.querySelector('.ask-dialog textarea').value,written:[...written]})`);
-     await keyboardActivate(browser,'.ask-dialog [data-chip]');
-     const chipText=await pageValue(browser,`document.querySelector('.ask-dialog textarea').value`);
-     await keyboardActivate(browser,'.ask-dialog [type=submit]');
-     chipRetry={chipText,...await pageValue(browser,`({open:document.querySelector('.ask-dialog').open,text:document.querySelector('.ask-dialog textarea').value,written:[...written]})`)};
-     await keyboardActivate(browser,'.ask-dialog footer [data-ask-cancel]');
-     await keyboardActivate(browser,'#why .ask-button');
-     reopened=await pageValue(browser,`({note:document.querySelector('.ask-note').textContent,expected:JSON.parse(document.getElementById('explainer-reader-words').textContent).askNote,text:document.querySelector('.ask-dialog textarea').value})`);
-    }
-    observations.push({locale,mode,pendingSnippet,pendingDialog,snippet,askWhere,ask,retry,editedRetry,chipRetry,reopened});
-   }
-  }
-  for(const entry of observations) {
-   const {locale,mode,snippet,ask}=entry,copy=locale==='en'?'Copy':'复制',copied=locale==='en'?'Copied':'已复制',failed=locale==='en'?'Copy failed':'复制失败';
-   const pageHeader=locale==='en'?'Page: ':'页面：',patchLine=locale==='en'?'Revise only this panel with Archify panel replacement (patch explainer), keeping its ID.':'请用 Archify 的面板替换（patch explainer）只更新这个面板，保留它的 ID。';
-   const success=observations.find(item=>item.locale===locale&&item.mode==='success');
-   assert.deepEqual(ask.errors,[],JSON.stringify(entry));
-   assert.equal(entry.askWhere,locale==='en'?'Panel 1 · Why why panel?':'面板 1 · Why why panel?');
+  for(const mode of ['success','missing','rejected','throws']) {
+   await browser.resetPage();
+   await inspectPublicHtml(browser,{artifactPath:file,width:390,keyboard:false});
+   await pageValue(browser,`(() => {
+    window.written=[];
+    const mode=${JSON.stringify(mode)};
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:mode==='missing'?undefined:{writeText(value){
+     written.push(value);
+     if(mode==='throws')throw new Error('Controlled synchronous failure');
+     if(mode==='rejected')return Promise.reject(new Error('Controlled rejection'));
+     return new Promise(resolve=>window.finishCopy=resolve);
+    }}});
+   })()`);
    if(mode==='success') {
-    assert.equal(entry.pendingSnippet,copy,'success must wait for the clipboard promise');assert.equal(entry.pendingDialog,true,'a pending write keeps the question available');
-    assert.equal(snippet.label,copied);assert.deepEqual(snippet.written,[literal]);assert.equal(ask.open,false);
-    assert.ok(ask.written[1].includes(question));assert.ok(ask.written[1].includes('why'));assert.ok(ask.toast.startsWith(copied));
-    assert.ok(ask.written[1].includes('flush() wait?'),`plain page title has no superscript number: ${ask.written[1]}`);
-    assert.ok(!ask.written[1].includes('wait?1'),`citation number must not leak into page title: ${ask.written[1]}`);
+    await pageValue(browser,`(() => {
+     const node=document.querySelector('#copy-example pre code').firstChild, range=document.createRange();
+     range.setStart(node,0);range.setEnd(node,5);getSelection().removeAllRanges();getSelection().addRange(range);
+    })()`);
+    await pageValue(browser,'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+    await keyboardActivate(browser,'.ask-floating');
+    await pageValue(browser,`document.querySelector('.ask-dialog textarea').value='Why const?'`);
+    await keyboardActivate(browser,'.ask-dialog [type=submit]');
+    await pageValue(browser,`new Promise(resolve=>{const dialog=document.querySelector('.ask-dialog');
+     if(!dialog.open)resolve();else dialog.addEventListener('close',()=>resolve(),{once:true});})`);
+    await keyboardActivate(browser,'[aria-controls=explainer-follow-up-list]');
+    assert.ok(await pageValue(browser,`document.querySelector('#copy-example pre code .follow-up-marker')?.checkVisibility()`));
+   }
+   await keyboardActivate(browser,'[data-copy]');
+   const label=()=>pageValue(browser,'document.querySelector("[data-copy]").textContent');
+   assert.equal(await label(),'Copy');
+   if(mode==='success') {
+    await pageValue(browser,'finishCopy()');
+    assert.equal(await label(),'Copied');
+    assert.deepEqual(await pageValue(browser,'written'),[literal]);
    } else {
-    assert.equal(snippet.label,copy,JSON.stringify(entry));assert.ok(snippet.toast.startsWith(failed),JSON.stringify(entry));
-    assert.equal(ask.open,true,JSON.stringify(entry));assert.equal(ask.text,success.ask.written[1],'manual copy retains the complete successful payload');
-    assert.deepEqual(ask.selection,[0,ask.text.length]);assert.equal(ask.focused,true);assert.ok(ask.note.startsWith(failed));assert.equal(ask.noteRole,'status');
-    assert.equal(entry.retry.open,true);assert.equal(entry.retry.text,ask.text,'a retry keeps the manual-copy text instead of nesting it');
-    assert.equal(entry.editedRetry.text.split(pageHeader).length-1,1,'editing after copy failure must not nest Page headers');
-    assert.equal(entry.editedRetry.text.split(patchLine).length-1,1,'editing after copy failure must not duplicate patch instruction');
-    assert.ok(entry.editedRetry.text.includes('Updated follow-up'));
-    assert.ok(!entry.chipRetry.chipText.includes(pageHeader),'clicking a chip strips the manual envelope cleanly');
-    assert.equal(entry.chipRetry.text.split(pageHeader).length-1,1,'submitting a chip retry must not nest Page headers');
-    assert.equal(entry.chipRetry.text.split(patchLine).length-1,1,'submitting a chip retry must not duplicate patch instruction');
-    if(mode!=='missing')assert.ok(entry.retry.written.length>ask.written.length,'a retry writes to the clipboard again');
-    if(mode!=='missing')assert.equal(entry.retry.written.at(-1),ask.text,'a retry copies the original message unchanged');
-    assert.equal(entry.reopened.note,entry.reopened.expected,'a new question restores its normal instruction');assert.equal(entry.reopened.text,'');
+    assert.match(await pageValue(browser,'document.querySelector("#toast").textContent'),/^Copy failed/);
    }
   }
- }finally{await browser.close();}
+ } finally { await browser.close(); }
 });
+
+function generateFollowUpPage(doc, name) {
+ const input=path.join(dir,`${name}.json`), file=path.join(dir,`${name}.html`);
+ fs.writeFileSync(input,JSON.stringify(doc));
+ execFileSync(process.execPath,['archify/bin/archify.mjs','render','explainer',input,file],{stdio:'pipe'});
+ return file;
+}
+
+async function followUpNavigation(browser, command, params={}) {
+ const session=await browser.sessionPromise;
+ const loaded=browser.cdp.waitFor('Page.loadEventFired',session);
+ loaded.catch(()=>{});
+ const response=await browser.cdp.send(command,params,session);
+ assert.equal(response.errorText,undefined);
+ await loaded;
+}
+
+function followUpCount(read,selector,count) {
+ return read(`new Promise(resolve=>{
+  const toggle=document.querySelector(${JSON.stringify(selector)}),suffix=' (${count})';
+  if(toggle.textContent.endsWith(suffix)){resolve(toggle.textContent);return;}
+  const finish=()=>{clearTimeout(timeout);observer.disconnect();resolve(toggle.textContent);};
+  const observer=new MutationObserver(()=>{if(toggle.textContent.endsWith(suffix))finish();});
+  const timeout=setTimeout(finish,4000);
+  observer.observe(toggle,{childList:true,subtree:true});
+ })`);
+}
+
+test('Explainer follow-ups survive file reload and keep repeated source selections distinct',{skip:!chrome},async()=>{
+ const doc=formalDocument();
+ doc.meta.title='Why does `flush()` **wait**?[](source:example)';
+ doc.panels[0].title='Why `why` panel?[](source:example)';
+ doc.panels[0].blocks=[
+  {id:'first-quote',type:'prose',text:'Repeated **phrase** in the first location.'},
+  {id:'second-quote',type:'prose',text:'Repeated **phrase** in the second location.'},
+ ];
+ doc.panels.push({id:'later',title:'More context',blocks:Array.from({length:8},(_,i)=>({
+  id:`context-${i}`,type:'prose',text:'This later material keeps the quoted text away from the end of the page. It gives the reader some room to return to the exact earlier passage.',
+ }))});
+ const file=generateFollowUpPage(doc,'follow ups 中文');
+ const otherFile=generateFollowUpPage(doc,'same title different file');
+ const browser=new ChromeVisualBrowser(chrome);
+ const toggle='[aria-controls=explainer-follow-up-list]', list='#explainer-follow-up-list', annotation='#explainer-follow-up-annotation';
+ const composer='.ask-dialog:has(#explainer-follow-up-composer-title)', area=`${composer} textarea`;
+ const read=expression=>pageValue(browser,expression);
+ const activate=(selector,key)=>keyboardActivate(browser,selector,key);
+ const enter=async value=>{ await read(`document.querySelector('${area}').value=${JSON.stringify(value)}`); };
+ const nextPaint=()=>read('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+ const closeComposer=async () => {
+  const failure=await read(`new Promise(resolve=>{
+   const dialog=document.querySelector('${composer}');
+   if(!dialog.open){resolve(null);return;}
+   const timeout=setTimeout(()=>resolve({note:dialog.querySelector('.ask-note').textContent,
+    body:dialog.querySelector('textarea').value,active:document.activeElement.outerHTML.slice(0,200)}),4000);
+   dialog.addEventListener('close',()=>{clearTimeout(timeout);resolve(null);},{once:true});
+  })`);
+  assert.equal(failure,null,JSON.stringify(failure));
+ };
+ const selectQuote=async (block,touch=false)=>{
+  await read(`(() => {
+   const p=document.querySelector('${block} p');
+   p.scrollIntoView({block:'center'});
+   const range=document.createRange();
+   range.setStart(p.firstChild,0);range.setEnd(p.querySelector('strong').firstChild,6);
+   getSelection().removeAllRanges();getSelection().addRange(range);
+  })()`);
+  await nextPaint();
+  if(touch) {
+   const point=await read(`(() => {const box=document.querySelector('.ask-floating').getBoundingClientRect();return {x:box.left+box.width/2,y:box.top+box.height/2};})()`);
+   const session=await browser.sessionPromise;
+   await browser.cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true},session);
+   await browser.cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]},session);
+   await browser.cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]},session);
+   await browser.cdp.send('Emulation.setTouchEmulationEnabled',{enabled:false},session);
+  } else await activate('.ask-floating');
+  assert.equal(await read(`document.querySelector('${composer} blockquote').textContent`),'Repeated phrase');
+ };
+ const clipboard=async () => {
+  await read(`(() => {window.writes=[]; window.clip='before saving'; window.rejectCopy=false;
+   Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText(text){
+    writes.push(text);if(rejectCopy)return Promise.reject(new DOMException('Denied','NotAllowedError'));
+    clip=text;return Promise.resolve();
+   }}});})()`);
+ };
+ try {
+  const initial=await inspectPublicHtml(browser,{artifactPath:file,width:390,keyboard:false});
+  assert.deepEqual(initial.consoleErrors,[]);
+  await clipboard();
+  await activate(toggle);
+  assert.equal(await read(`document.querySelector('${list} header p').textContent`),'No saved follow-ups.');
+  assert.equal(await read(`document.querySelector('${list} header button').disabled`),true);
+  await activate(toggle);
+  await selectQuote('#second-quote',true);
+  await enter('Second position, first question <&> 中文');
+  const session=await browser.sessionPromise;
+  for(const type of ['keyDown','keyUp'])await browser.cdp.send('Input.dispatchKeyEvent',{
+   type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,modifiers:2,
+  },session);
+  await closeComposer();
+  assert.equal(await read('clip'),'before saving');
+  assert.equal(await read('writes.length'),0);
+  await activate(toggle);
+  await selectQuote('#second-quote');
+  await enter('Second position, second question');
+  await activate(`${composer} [type=submit]`);
+  await closeComposer();
+  await activate('#why .ask-button');
+  await activate(`${composer} [data-chip]:nth-child(2)`,' ');
+  await activate(`${composer} [type=submit]`);
+  await closeComposer();
+  assert.equal(await read('document.activeElement.matches("#why .ask-button")'),true);
+
+  await followUpNavigation(browser,'Page.reload',{ignoreCache:true});
+  await nextPaint();
+  await clipboard();
+  await read(`document.querySelector('${toggle}').click()`);
+  const markerText=region=>read(`[...document.querySelectorAll('${region} .follow-up-marker')].filter(e=>e.checkVisibility({visibilityProperty:true})).map(e=>e.textContent)`);
+  assert.deepEqual(await markerText('#first-quote'),[]);
+  assert.deepEqual(await markerText('#second-quote'),['2','3']);
+  assert.deepEqual(await markerText('#why .panel-head'),['1']);
+  assert.deepEqual(await read(`(() => {
+   const ranges=[...CSS.highlights.get('archify-follow-ups')], first=document.querySelector('#first-quote'), second=document.querySelector('#second-quote');
+   return {text:ranges.map(range=>range.toString()).join(''),
+    secondOnly:ranges.every(range=>second.contains(range.commonAncestorContainer)&&!range.intersectsNode(first))};
+  })()`),{text:'Repeated phrase',secondOnly:true});
+  const marker=number=>`.follow-up-marker[aria-label="Ask ${number}"]`;
+  const shown=()=>read(`document.querySelector('${annotation} .follow-up-body').textContent`);
+  await activate(marker(2));
+  assert.equal(await shown(),'Second position, first question <&> 中文');
+  await keyboardPress(browser,'Escape');
+  assert.equal(await read(`document.activeElement.matches('${marker(2)}')`),true);
+  await activate(marker(3));
+  assert.equal(await shown(),'Second position, second question');
+  await keyboardPress(browser,'Escape');
+  await activate(marker(1));
+  assert.equal(await shown(),'Go deeper');
+  assert.match(await read('getComputedStyle(document.querySelector("#why")).borderColor'),/168, 68, 91/);
+  await keyboardPress(browser,'Escape');
+
+  await read('document.querySelector("#second-quote").scrollIntoView({block:"start"})');
+  const quoteTop='document.querySelector("#second-quote p").getBoundingClientRect().top';
+  const readingBefore=await read(quoteTop);
+  await read(`document.querySelector('${toggle}').click()`);
+  const readingAfter=await read(quoteTop);
+  assert.ok(Math.abs(readingAfter-readingBefore)<=1,`toggling preserves the visible passage: ${readingBefore}px → ${readingAfter}px`);
+  assert.deepEqual(await markerText('#why'),[]);
+  assert.equal(await read('CSS.highlights.has("archify-follow-ups")'),false);
+  await activate(toggle);
+  await activate(`${list} li button:nth-of-type(1)`);
+  assert.equal(await shown(),'Go deeper');
+  await activate(`${annotation} footer button:first-child`);
+  await enter('Panel question edited');
+  await activate(`${composer} [type=submit]`);
+  await closeComposer();
+  assert.equal(await shown(),'Panel question edited');
+  await keyboardPress(browser,'Escape');
+  await selectQuote('#first-quote');
+  await enter('First position, third saved');
+  await activate(`${composer} [type=submit]`);
+  await closeComposer();
+
+  const copy=`${list} > header button`;
+  await activate(copy);
+  const payload=await read('clip');
+  assert.match(payload,/^Page: "Why does flush\(\) wait\?"\nFile: .*follow ups 中文\.html\n/);
+  assert.equal(payload.split('Panel 1 · Why why panel? (ID: why)').length-1,1);
+  assert.equal(payload.split('Quote: "Repeated phrase"').length-1,2);
+  assert.equal(payload.split('patch explainer').length-1,1);
+  assert.deepEqual(payload.split('\n').filter(line=>/^\d+\. /.test(line)),[
+   '1. Panel question edited','2. First position, third saved','3. Second position, first question <&> 中文','4. Second position, second question',
+  ]);
+  assert.match(await read('document.querySelector("#toast").textContent'),/Copied 4 follow-ups/);
+  const copyFourth=`${list} [aria-label="Copy question 4"]`;
+  await activate(copyFourth,' ');
+  const single=await read('clip');
+  assert.deepEqual(single.split('\n'),[
+   'Page: "Why does flush() wait?"',`File: ${file}`,'',
+   'Where: Panel 1 · Why why panel? (ID: why)','Quote: "Repeated phrase"',
+   '4. Second position, second question','','Use Archify panel replacement (patch explainer), keeping numbered panel IDs.',
+  ]);
+  assert.equal(await read('document.querySelector("#toast").textContent'),'Copied 1 follow-up.');
+  assert.equal(await read(`document.querySelector('${annotation}').hidden`),true);
+  await read('rejectCopy=true');
+  await activate(copyFourth);
+  const manual='dialog:has(#explainer-follow-up-copy-title)';
+  assert.deepEqual(await read(`(() => {const area=document.querySelector('${manual} textarea');
+   return [area.value,area.selectionStart,area.selectionEnd,area===document.activeElement];})()`),[single,0,single.length,true]);
+  await keyboardPress(browser,'Escape');
+  assert.equal(await read(`document.activeElement.matches('${copyFourth}')`),true);
+  await activate(marker(4));
+  await activate(`${annotation} footer button:first-child`);
+  await enter('Draft stays after storage fails');
+  await read(`window.originalSet=Storage.prototype.setItem;Storage.prototype.setItem=function(){
+   throw new DOMException('Denied','QuotaExceededError');
+  };`);
+  await activate(`${composer} [type=submit]`);
+  await closeComposer();
+  assert.equal(await shown(),'Draft stays after storage fails');
+  assert.match(await read('document.querySelector("#toast").textContent'),/This page only/);
+  await keyboardPress(browser,'Escape');
+  await activate(copy);
+  assert.match(await read(`document.querySelector('${manual} textarea').value`),/Draft stays after storage fails/);
+  await keyboardPress(browser,'Escape');
+  await read('Storage.prototype.setItem=originalSet');
+  await followUpNavigation(browser,'Page.reload',{ignoreCache:true});
+  await nextPaint();
+  await activate(toggle);
+  await activate(marker(4));
+  assert.equal(await shown(),'Second position, second question');
+  await activate(`${annotation} footer button:last-child`);
+  assert.match(await followUpCount(read,toggle,3),/\(3\)/);
+  assert.deepEqual(await markerText('#second-quote'),['3']);
+
+  await browser.resetPage();
+  await inspectPublicHtml(browser,{artifactPath:otherFile,width:320,keyboard:false});
+  assert.match(await read(`document.querySelector('${toggle}').textContent`),/\(0\)/);
+  await browser.resetPage();
+  await inspectPublicHtml(browser,{artifactPath:file,width:320,keyboard:false});
+  await activate(toggle);
+  await activate(marker(3));
+  await activate('[data-theme-choice=dark]');
+  await activate(marker(3));
+  const narrow=await read(`(() => {const r=document.querySelector('${annotation}').getBoundingClientRect();
+    return {theme:document.documentElement.dataset.theme,contained:r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight,
+    pageFits:document.documentElement.scrollWidth===innerWidth};})()`);
+  assert.deepEqual(narrow,{theme:'dark',contained:true,pageFits:true});
+
+  doc.panels[0].blocks[1].text='This is a different passage. The retained phrase is only in the first location.';
+  generateFollowUpPage(doc,'follow ups 中文');
+  await followUpNavigation(browser,'Page.reload',{ignoreCache:true});
+  await activate(toggle);
+  assert.deepEqual(await markerText('#second-quote'),[]);
+  assert.match(await read(`document.querySelector('${list}').textContent`),/Original text location changed/);
+  await activate(`${list} li:last-child button`);
+  assert.equal(await shown(),'Second position, first question <&> 中文');
+  assert.equal(await read(`document.querySelector('${annotation} blockquote').textContent`),'Repeated phrase');
+ } finally { await browser.close(); }
+});
+
+test('Explainer follow-up identity scopes hosted pages by address and document ID',{skip:!chrome},async()=>{
+ const doc=formalDocument();
+ doc.meta.locale='zh-CN';
+ const first=generateFollowUpPage(doc,'hosted-first');
+ doc.meta.id='another-doc';
+ const replacement=generateFollowUpPage(doc,'hosted-replacement');
+ let replaced=false;
+ const server=createServer((req,res)=>{
+  res.setHeader('Content-Type','text/html; charset=utf-8');
+  res.end(fs.readFileSync(replaced?replacement:first));
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const browser=new ChromeVisualBrowser(chrome);
+ const base=`http://127.0.0.1:${server.address().port}`;
+ const url=variant=>`${base}/one?edition=a%20b${variant || ''}`;
+ const openTab=async location=>{
+  const {targetId}=await browser.cdp.send('Target.createTarget',{url:'about:blank'});
+  const {sessionId}=await browser.cdp.send('Target.attachToTarget',{targetId,flatten:true});
+  const tab={cdp:browser.cdp,sessionPromise:Promise.resolve(sessionId),targetId};
+  await browser.cdp.send('Page.enable',{},sessionId);
+  await followUpNavigation(tab,'Page.navigate',{url:location});
+  return tab;
+ };
+ try {
+  await followUpNavigation(browser,'Page.navigate',{url:url('&theme=light')});
+  // Seed the preview's original keys and exact text-index format without using current reader helpers.
+  const previewAnchor=number=>{
+   const before='Why does it work?\nA cached read takes ',quote=number ? `5ms[${number}]` : '5ms',after='.';
+   const text=before+quote+after;
+   let hash=2166136261;
+   for(const character of text)hash=Math.imul(hash^character.charCodeAt(0),16777619);
+   return {start:before.length,end:before.length+quote.length,quote,before,after,
+    fingerprint:`${text.length}:${hash>>>0}`,uniqueContext:true,...(!number && {version:2})};
+  };
+  const previewPrefix=`archify-follow-ups:v1:${JSON.stringify(['browser-case',url('&theme=light')])}:`;
+  const previewRecords=['旧版原问','旧版失效原问','上一候选问题'].map((body,index)=>({
+   panelId:'why',title:'Why does it work?',number:'1',anchor:previewAnchor([1,2,null][index]),body,saved:index+1,
+  }));
+  for(const [index,record] of previewRecords.entries()) {
+   await pageValue(browser,`localStorage.setItem(${JSON.stringify(previewPrefix+String(index).padStart(32,'0'))},${JSON.stringify(JSON.stringify(record))})`);
+  }
+  await followUpNavigation(browser,'Page.navigate',{url:url('&theme=dark#why')});
+  await keyboardActivate(browser,'#why .ask-button');
+  await keyboardActivate(browser,'.ask-dialog [data-chip]');
+  await keyboardActivate(browser,'.ask-dialog [type=submit]');
+  await pageValue(browser,`new Promise(resolve=>{const el=document.querySelector('#explainer-follow-up-composer-title').closest('dialog');
+   if(!el.open)resolve();else el.addEventListener('close',()=>resolve(),{once:true});})`);
+  await pageValue(browser,`(() => {
+   const label=document.querySelector('#claim .typical'),range=document.createRange();
+   label.scrollIntoView({block:'center'});range.selectNodeContents(label);
+   getSelection().removeAllRanges();getSelection().addRange(range);
+  })()`);
+  await pageValue(browser,'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+  await keyboardActivate(browser,'.ask-floating');
+  await pageValue(browser,`document.querySelector('.ask-dialog[open] textarea').value='本版新问'`);
+  await keyboardActivate(browser,'.ask-dialog[open] [type=submit]');
+  await pageValue(browser,`new Promise(resolve=>{const dialog=document.querySelector('#explainer-follow-up-composer-title').closest('dialog');
+   if(!dialog.open)resolve();else dialog.addEventListener('close',()=>resolve(),{once:true});})`);
+  const toggle='document.querySelector("[aria-controls=explainer-follow-up-list]").textContent';
+  assert.equal(await pageValue(browser,toggle),'查看追问（5）');
+  await keyboardActivate(browser,'[aria-controls=explainer-follow-up-list]');
+  assert.deepEqual(await pageValue(browser,`[...document.querySelectorAll('#claim .follow-up-markers')].map(run=>[...run.querySelectorAll('button')].map(button=>button.textContent))`),[['2','3','4']]);
+  assert.equal(await pageValue(browser,`[...CSS.highlights.get('archify-follow-ups')].map(range=>range.toString()).join('')`),'5ms');
+  await pageValue(browser,`(() => {
+   window.copiedQuestions='';
+   Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText(text){copiedQuestions=text;return Promise.resolve();}}});
+  })()`);
+  await keyboardActivate(browser,'.follow-up-list > header button');
+  const copied=await pageValue(browser,'copiedQuestions');
+  assert.match(copied,/引用：「5ms\[1\]」\n2\. 旧版原问/);
+  assert.match(copied,/引用：「5ms」\n3\. 上一候选问题\n4\. 本版新问/);
+  assert.match(copied,/引用：「5ms\[2\]」\n5\. 旧版失效原问/);
+  await pageValue(browser,`[...document.querySelectorAll('.follow-up-list li button')].find(button=>button.textContent==='4. 本版新问').click()`);
+  assert.equal(await pageValue(browser,`document.querySelector('#claim .follow-up-marker[aria-expanded="true"]').textContent`),'4');
+  assert.equal(await pageValue(browser,`document.querySelector('.follow-up-annotation blockquote').textContent`),'5ms');
+  const listText=await pageValue(browser,'document.querySelector(".follow-up-list").innerText');
+  assert.match(listText,/旧版失效原问.*原文位置已变化/s);
+  assert.match(listText,/5ms\[2\]/);
+  for(const distinct of [`${base}/two?edition=a%20b`,`${base}/one?edition=a+b`,`${base}/one?edition=z`,url('&theme=content')]) {
+   await followUpNavigation(browser,'Page.navigate',{url:distinct});
+   assert.equal(await pageValue(browser,toggle),'查看追问（0）');
+  }
+  await followUpNavigation(browser,'Page.navigate',{url:url()});
+  assert.equal(await pageValue(browser,toggle),'查看追问（5）');
+
+  // An edit opened before another tab saves should keep its draft and never replace that save.
+  const openEdit=`(() => {
+   document.querySelector('[aria-controls=explainer-follow-up-list]').click();
+   document.querySelector('.follow-up-panel-markers button').click();
+   document.querySelector('#explainer-follow-up-annotation footer button').click();
+  })()`;
+  await pageValue(browser,openEdit);
+  const peer=await openTab(url('&theme=auto'));
+  await pageValue(peer,openEdit);
+  const area='#explainer-follow-up-composer-title', setBody=body=>`document.querySelector(${JSON.stringify(area)}).closest('dialog').querySelector('textarea').value=${JSON.stringify(body)}`;
+  const submit=`document.querySelector('#explainer-follow-up-composer-title').closest('form').requestSubmit()`;
+  await pageValue(peer,setBody('另一个标签页已保存'));
+  await pageValue(peer,submit);
+  await pageValue(peer,`new Promise(resolve=>{const el=document.querySelector('#explainer-follow-up-composer-title').closest('dialog');
+   if(!el.open)resolve();else el.addEventListener('close',()=>resolve(),{once:true});})`);
+  await pageValue(browser,setBody('尚未保存的草稿'));
+  await pageValue(browser,submit);
+  const failed=await pageValue(browser,`new Promise(resolve=>{
+   const dialog=document.querySelector('#explainer-follow-up-composer-title').closest('dialog'),note=dialog.querySelector('.ask-note');
+   const state=()=>[dialog.open,dialog.querySelector('textarea').value,note.textContent];
+   if(note.textContent)resolve(state());else new MutationObserver((_,observer)=>{
+    if(note.textContent){observer.disconnect();resolve(state());}
+   }).observe(note,{childList:true});
+  })`);
+  assert.deepEqual(failed,[true,'尚未保存的草稿','这条追问已在其他标签页更改，已保留草稿。']);
+  const fresh=await openTab(url('&theme=light'));
+  await pageValue(fresh,`document.querySelector('[aria-controls=explainer-follow-up-list]').click();document.querySelector('.follow-up-panel-markers button').click();`);
+  assert.equal(await pageValue(fresh,'document.querySelector(".follow-up-body").textContent'),'另一个标签页已保存');
+  assert.equal(await pageValue(fresh,toggle),'查看追问（5）');
+  for(const tab of [fresh,peer]) await browser.cdp.send('Target.closeTarget',{targetId:tab.targetId});
+
+  replaced=true;
+  await followUpNavigation(browser,'Page.reload',{ignoreCache:true});
+  assert.equal(await pageValue(browser,toggle),'查看追问（0）');
+  await pageValue(browser,`void Object.defineProperty(window,'localStorage',{get(){throw new DOMException('Denied','SecurityError')}})`);
+  await pageValue(browser,`document.querySelector('[aria-controls=explainer-follow-up-list]').click()`);
+  assert.equal(await pageValue(browser,'document.querySelector(".follow-up-list .follow-up-status").textContent'),'仅暂存在本页，刷新或关闭会丢失。');
+ } finally {
+  await browser.close();
+  await new Promise(resolve=>server.close(resolve));
+ }
+});
+test('Explainer follow-ups keep authored anchors through walkthrough and reference changes',{skip:!chrome},async()=>{
+ const {compileExplainerDiagram}=await import('../archify/explainer/diagrams.mjs');
+ const doc=formalDocument(), diagramId='follow-up-list';
+ const spec=compileExplainerDiagram('workflow',['start | Start','audit | Audit','start > audit'],{title:'Audit workflow',id:diagramId});
+ doc.sources.push({id:'earlier',title:'Earlier example'});
+ doc.panels[0].id='ask-title';
+ doc.panels[0].blocks=[
+  {id:diagramId,type:'diagram',diagramType:'workflow',spec},
+  {id:'audit-steps',type:'steps',items:[
+   {id:'read-audit',text:'Consult [the audit log](block:follow-up-copy-title) for [5ms](typical:Illustrative timing)[](source:example) before proceeding.',target:{diagram:diagramId,node:'start'}},
+   {id:'end-audit',text:'Finish the audit after confirming the signal.',target:{diagram:diagramId,node:'audit'}},
+  ]},
+  {id:'follow-up-copy-title',type:'prose',text:'The audit log records each request.'},
+ ];
+ doc.panels.push({id:'follow-up-annotation',title:'Review the evidence',blocks:[
+  {id:'audit-context',type:'prose',text:'The captured evidence is independent of the walkthrough.'},
+ ]});
+ const name='review-anchors', file=generateFollowUpPage(doc,name), browser=new ChromeVisualBrowser(chrome);
+ const read=expression=>pageValue(browser,expression), activate=selector=>keyboardActivate(browser,selector);
+ const toggle='[aria-controls=explainer-follow-up-list]', composer='#explainer-follow-up-composer-title';
+ const paint=()=>read('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+ const saveSelection=async (body,quote)=>{
+  await paint();
+  await activate('.ask-floating');
+  assert.equal(await read('document.querySelector(".ask-dialog[open] blockquote").textContent'),quote);
+  await read(`document.querySelector('.ask-dialog[open] textarea').value=${JSON.stringify(body)}`);
+  await activate('.ask-dialog[open] [type=submit]');
+  await read(`new Promise(resolve=>{const dialog=document.querySelector('${composer}').closest('dialog');
+   if(!dialog.open)resolve();else dialog.addEventListener('close',()=>resolve(),{once:true});})`);
+ };
+ try {
+  const initial=await inspectPublicHtml(browser,{artifactPath:file,width:1280,keyboard:false});
+  assert.deepEqual(initial.consoleErrors,[]);
+  assert.deepEqual(initial.duplicateIds,[]);
+  await read(`document.querySelector('#ask-title .panel-id').click()`);
+  assert.equal(await read('document.querySelector(":target")?.id'),'ask-title');
+  assert.deepEqual(await read(`[document.getElementById('follow-up-list').dataset.blockType, document.getElementById('follow-up-copy-title').dataset.blockType,
+   document.getElementById('follow-up-annotation').classList.contains('panel')]`),['diagram','prose',true]);
+  await activate('#follow-up-list [data-open-diagram]');
+  assert.equal(await read('document.querySelector("#diagram-dialog-title").textContent'),'Audit workflow');
+  assert.equal(await read(`new Promise(resolve=>{
+   const dialog=document.querySelector('#diagram-dialog'), ready=()=>dialog.dataset.nativeReady==='true';
+   if(ready()){resolve(true);return;}
+   const observer=new MutationObserver(()=>{if(ready()){clearTimeout(timeout);observer.disconnect();resolve(true);}});
+   observer.observe(dialog,{attributes:true,attributeFilter:['data-native-ready']});
+   const timeout=setTimeout(()=>{observer.disconnect();resolve(false);},5000);
+  })`),true,'the authored diagram still launches the native Viewer');
+  await activate('[data-close-diagram]');
+
+  await activate('#audit-steps .walk-start');
+  assert.equal(await read('document.querySelector(".walk-count").textContent'),'1 / 2');
+  await read(`(() => {
+   const step=document.querySelector('#read-audit'), range=document.createRange();
+   step.scrollIntoView({block:'center'});
+   range.setStartBefore(step.querySelector('[data-block-ref]'));
+   range.setEndAfter(step.querySelector('.cite'));
+   getSelection().removeAllRanges();getSelection().addRange(range);
+  })()`);
+  await saveSelection('Explain the timing','the audit log for 5ms');
+  await activate('.walk-bar [data-walk=next]');
+  await activate(toggle);
+  await activate('#read-audit .follow-up-marker');
+  await keyboardPress(browser,'Escape');
+  assert.deepEqual(await read(`[document.querySelector('.follow-up-annotation').hidden,
+   document.activeElement.classList.contains('follow-up-marker'),document.querySelector('.walk-count')?.textContent]`),[true,true,'2 / 2']);
+  await keyboardActivate(browser,'.follow-up-list li button','Escape');
+  assert.deepEqual(await read(`[document.querySelector('.follow-up-list').hidden,
+   document.activeElement.getAttribute('aria-controls'),document.querySelector('.walk-count')?.textContent]`),[true,'explainer-follow-up-list','2 / 2']);
+  await activate('.walk-bar [data-walk=end]');
+  await activate(toggle);
+  assert.equal(await read('document.querySelectorAll("#read-audit .follow-up-marker").length'),1);
+
+  doc.answer.summary += ' Earlier reading takes [1ms](typical:Earlier illustrative timing)[](source:earlier).';
+  generateFollowUpPage(doc,name);
+  await followUpNavigation(browser,'Page.reload',{ignoreCache:true});
+  await paint();
+  await activate(toggle);
+  assert.deepEqual(await read(`['.cite','.typical-ref'].map(selector=>document.querySelector('#read-audit '+selector).textContent)`),['2','[2]']);
+  await activate('#read-audit .follow-up-marker');
+  assert.equal(await read('document.querySelector(".follow-up-annotation blockquote").textContent'),'the audit log for 5ms');
+
+  // Native diagram semantics are deliberately unindexed. Add an eligible disclosure to exercise placement.
+  await read(`(() => {
+   const details=document.createElement('details'),summary=document.createElement('summary'),range=document.createRange();
+   summary.textContent='More audit context';details.open=true;details.append(summary);
+   document.querySelector('#audit-context').append(details);
+   details.scrollIntoView({block:'center'});range.selectNodeContents(summary);
+   getSelection().removeAllRanges();getSelection().addRange(range);
+  })()`);
+  await saveSelection('Explain the disclosure','More audit context');
+  await read("document.querySelector('#audit-context details').open=false");
+  await activate('#audit-context .follow-up-marker');
+  assert.deepEqual(await read(`[document.querySelector('#audit-context details').open,document.querySelector('.follow-up-annotation .follow-up-body').textContent]`),
+   [false,'Explain the disclosure']);
+  assert.deepEqual(await read(`[...document.querySelectorAll('.tools button[aria-controls],.follow-up-marker[aria-controls],.ask-dialog[aria-labelledby],.ask-dialog textarea[aria-labelledby],.follow-up-annotation[aria-labelledby]')].filter(element=>{
+   const id=element.getAttribute('aria-controls')||element.getAttribute('aria-labelledby');
+   return document.querySelectorAll('#'+CSS.escape(id)).length!==1 || !id.startsWith('explainer-');
+  }).map(element=>element.outerHTML)`),[]);
+ } finally { await browser.close(); }
+});
+
+test('Explainer follow-ups track cited passages through swaps and preserve unverifiable quotes',{skip:!chrome},async()=>{
+ const doc=formalDocument(), name='citation-identity', browser=new ChromeVisualBrowser(chrome);
+ const plain='A cached read takes 5ms. Our measurements include processing, queueing, and the time to send each reply. We ran 60 attempts.';
+ const passage=(source,wording=plain)=>`${wording}[](source:${source})`;
+ doc.sources.push({id:'another',title:'Another source'});
+ doc.panels[0].blocks[0].text=[passage('example'),passage('another')].join('\n\n');
+ const file=generateFollowUpPage(doc,name);
+ const server=createServer((req,res)=>{
+  res.setHeader('Content-Type','text/html; charset=utf-8');
+  res.setHeader('Cache-Control','no-store');
+  res.end(fs.readFileSync(file));
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const read=expression=>pageValue(browser,expression);
+ const toggle='[aria-controls=explainer-follow-up-list]';
+ const paint=()=>read('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+ const markedSource=()=>read(`document.querySelector('#claim .follow-up-marker')?.closest('p').querySelector('.cite a').hash`);
+ const reopen=async (text)=>{
+  doc.panels[0].blocks[0].text=text;
+  generateFollowUpPage(doc,name);
+  await followUpNavigation(browser,'Page.reload',{ignoreCache:true});
+  assert.match(await followUpCount(read,toggle,2),/ \(2\)$/);
+  await keyboardActivate(browser,toggle);
+  await paint();
+ };
+ try {
+  await followUpNavigation(browser,'Page.navigate',{url:`http://127.0.0.1:${server.address().port}/citation-identity.html?theme=light`});
+  // The previous candidate stored offsets against visible text only.
+  const text=`Why does it work?\n${plain}\n${plain}`,quote='5ms',start=text.indexOf(quote),end=start+quote.length;
+  const before=text.slice(0,start),after=text.slice(end,end+64);
+  let hash=2166136261;
+  for(const character of text)hash=Math.imul(hash^character.charCodeAt(0),16777619);
+  const old={panelId:'why',title:doc.panels[0].title,number:'1',body:'Previous candidate quote',saved:1,
+   anchor:{version:2,start,end,quote,before,after,fingerprint:`${text.length}:${hash>>>0}`,uniqueContext:true}};
+  await read(`localStorage.setItem('archify-follow-ups:v1:'+JSON.stringify(['browser-case',location.href])+':'+('1'.repeat(32)),${JSON.stringify(JSON.stringify(old))})`);
+  await read(`(() => {
+   const paragraph=document.querySelector('#claim p'),node=paragraph.firstChild,range=document.createRange();
+   range.setStart(node,node.textContent.indexOf('5ms'));range.setEnd(node,node.textContent.indexOf('5ms')+3);
+   paragraph.scrollIntoView({block:'center'});getSelection().removeAllRanges();getSelection().addRange(range);
+  })()`);
+  await paint();
+  await keyboardActivate(browser,'.ask-floating');
+  await read(`document.querySelector('.ask-dialog[open] textarea').value='Follow the first source'`);
+  await keyboardActivate(browser,'.ask-dialog[open] [type=submit]');
+  await read(`new Promise(resolve=>{const dialog=document.querySelector('.ask-dialog');
+   if(!dialog.open)resolve();else dialog.addEventListener('close',()=>resolve(),{once:true});})`);
+  await keyboardActivate(browser,toggle);
+  assert.equal(await markedSource(),'#source-example');
+  assert.match(await read('document.querySelector(".follow-up-list").innerText'),/Previous candidate quote\s*Original text location changed/);
+  assert.equal(await read('document.querySelectorAll("#claim .follow-up-marker").length'),1);
+
+  await reopen([passage('example',plain.replace('60 attempts','100 attempts')),passage('another')].join('\n\n'));
+  assert.equal(await markedSource(),'#source-example','a distant edit within the cited paragraph preserves its exact quote context');
+
+  await reopen([passage('another'),passage('example')].join('\n\n'));
+  assert.equal(await markedSource(),'#source-example');
+  assert.equal(await read(`document.querySelector('#claim .follow-up-marker').closest('p').querySelector('.cite').textContent`),'2');
+  await keyboardActivate(browser,'#claim .follow-up-marker');
+  assert.equal(await read('document.querySelector(".follow-up-annotation .follow-up-body").textContent'),'Follow the first source');
+  assert.equal(await read('document.querySelector(".follow-up-annotation blockquote").textContent'),'5ms');
+
+  await reopen([passage('example',plain.replace('60 attempts','100 attempts')),passage('example')].join('\n\n'));
+  assert.deepEqual(await read(`[...document.querySelectorAll('#claim p')].map(p=>Boolean(p.querySelector('.follow-up-marker')))`),[false,true],
+   'an intact paragraph takes precedence over the old position when both paragraphs cite the same source');
+
+  await reopen([passage('example'),passage('another'),passage('example')].join('\n\n'));
+  assert.deepEqual(await read(`[...document.querySelectorAll('#claim p')].map(p=>Boolean(p.querySelector('.follow-up-marker')))`),[true,false,false],
+   'only the intact duplicate that matches the saved context and offset gets a marker');
+
+  await reopen([passage('another'),passage('example'),passage('example')].join('\n\n'));
+  assert.equal(await read('document.querySelectorAll("#claim .follow-up-marker").length'),0);
+  assert.match(await read('document.querySelector(".follow-up-list").innerText'),/Follow the first source\s*Original text location changed/);
+  await read(`[...document.querySelectorAll('.follow-up-list li button')].find(button=>button.textContent.endsWith('Follow the first source')).click()`);
+  assert.equal(await read('document.querySelector(".follow-up-annotation blockquote").textContent'),'5ms');
+ } finally {
+  await browser.close();
+  await new Promise(resolve=>server.close(resolve));
+ }
+});
+
+test('Explainer follow-ups work by pointer with an open list in a storage-denied sandbox',{skip:!chrome},async()=>{
+ const doc=formalDocument(), browser=new ChromeVisualBrowser(chrome);
+ doc.meta.style='editorial';
+ doc.answer.summary='Read the cache first. The stored response is available before the next request arrives.';
+ const file=generateFollowUpPage(doc,'editorial-follow-ups');
+ const child=fs.readFileSync(file,'utf8').replace(/[&"<>]/g,char=>({'&':'&amp;','"':'&quot;','<':'&lt;','>':'&gt;'})[char]);
+ const host=artifact('sandbox-follow-ups',`<!doctype html><style>body{margin:0}iframe{display:block;width:100vw;height:100vh;border:0}</style><iframe sandbox="allow-scripts" srcdoc="${child}"></iframe>`);
+ const toggle='[aria-controls=explainer-follow-up-list]', list='.follow-up-list', ask='.ask-dialog[open]';
+ const session=await browser.sessionPromise;
+ const parent=expression=>pageValue(browser,expression);
+ let read=parent;
+ const paint=()=>read('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+ const width=(value,height=900)=>browser.cdp.send('Emulation.setDeviceMetricsOverride',{width:value,height,deviceScaleFactor:1,mobile:false},session);
+ const click=async (selector,frame=false,nearTop=false)=>{
+  await read(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:'nearest'})`);
+  await paint();
+  const point=await read(`(() => {
+   const element=document.querySelector(${JSON.stringify(selector)});
+   const box=element.getBoundingClientRect(),x=box.left+box.width/2,y=box.top+${nearTop?'2':'box.height/2'};
+   const hit=document.elementFromPoint(x,y);
+   return {x,y,hit:element.contains(hit),actual:hit?.className||hit?.tagName};
+  })()`);
+  assert.equal(point.hit,true,`Pointer hit for ${selector}: ${point.actual}`);
+  const offset=frame?await parent(`(() => {const box=document.querySelector('iframe').getBoundingClientRect();return {x:box.x,y:box.y};})()`):{x:0,y:0};
+  for(const [type,buttons] of [['mousePressed',1],['mouseReleased',0]]) {
+   await browser.cdp.send('Input.dispatchMouseEvent',{type,x:point.x+offset.x,y:point.y+offset.y,button:'left',buttons,clickCount:1},session);
+  }
+  await paint();
+ };
+ const typeQuestion=body=>browser.cdp.send('Input.insertText',{text:body},session);
+ const save=async(frame,body,shortcut=false)=>{
+  await typeQuestion(body);
+  if(shortcut){
+   for(const type of ['keyDown','keyUp'])await browser.cdp.send('Input.dispatchKeyEvent',{
+    type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,modifiers:2,
+   },session);
+  } else await click(`${ask} [type=submit]`,frame);
+  const failure=await read(`new Promise(resolve=>{
+   const dialog=document.querySelector('.ask-dialog');
+   if(!dialog.open){resolve(null);return;}
+   const timeout=setTimeout(()=>resolve(dialog.querySelector('.ask-note').textContent||'dialog still open'),4000);
+   dialog.addEventListener('close',()=>{clearTimeout(timeout);resolve(null);},{once:true});
+  })`);
+  assert.equal(failure,null);
+ };
+ const selectText=()=>read(`(() => {
+  const p=document.querySelector('#answer .answer-summary')||document.querySelector('#answer p'),node=p.firstChild,range=document.createRange();
+  p.scrollIntoView({block:'center'});range.setStart(node,0);range.setEnd(node,4);
+  getSelection().removeAllRanges();getSelection().addRange(range);
+ })()`);
+ try {
+  await inspectPublicHtml(browser,{artifactPath:file,width:1280,keyboard:false});
+  await click(toggle);
+  await click('#answer .ask-button');
+  await save(false,'Persisted in a normal page');
+  await followUpNavigation(browser,'Page.reload',{ignoreCache:true});
+  await width(1280,500);
+  await paint();
+  await read('scrollTo({top:40,behavior:"instant"})');
+  assert.equal(await read(`scrollY>document.querySelector('${toggle}').getBoundingClientRect().height`),true);
+  await read(`document.querySelector('${toggle}').scrollIntoView({block:'nearest'})`);
+  await paint();
+  const geometry=()=>read(`({
+   scroll:[scrollX,scrollY],height:document.documentElement.scrollHeight,
+   content:[...document.querySelectorAll('.panel,.panel-head,.verdict,.block p')].map(el=>el.getBoundingClientRect().toJSON())
+  })`);
+  const closed=await geometry();
+  await click(toggle);
+  assert.deepEqual(await geometry(),closed);
+  assert.match(await read(`document.querySelector('${list}').innerText`),/Persisted in a normal page/);
+  assert.equal(await read(`(() => {
+   const box=document.querySelector('${list}').getBoundingClientRect();
+   return box.top>=0 && box.bottom<=innerHeight && innerWidth-box.right<=16 && box.height>box.width;
+  })()`),true);
+  await click(`${list} header button:last-child`);
+  assert.deepEqual(await geometry(),closed);
+  assert.equal(await read(`document.activeElement.matches('${toggle}')`),true);
+  await keyboardPress(browser,'Enter');
+  await selectText();
+  await paint();
+  await click('.ask-floating');
+  assert.equal(await read(`document.querySelector('${ask} blockquote').textContent`),'Read');
+  await keyboardPress(browser,'Escape');
+
+  await inspectPublicHtml(browser,{artifactPath:host,width:720,keyboard:false});
+  const frameTree=await browser.cdp.send('Page.getFrameTree',{},session);
+  const targets=await browser.cdp.send('Target.getTargets');
+  const childTarget=targets.targetInfos.find(target=>target.type==='iframe'&&target.parentId===frameTree.frameTree.frame.id);
+  if(childTarget){
+   const {sessionId}=await browser.cdp.send('Target.attachToTarget',{targetId:childTarget.targetId,flatten:true});
+   const frame={cdp:browser.cdp,sessionPromise:Promise.resolve(sessionId)};
+   read=expression=>pageValue(frame,expression);
+  } else {
+   const childId=frameTree.frameTree.childFrames[0].frame.id;
+   await browser.cdp.send('Runtime.disable',{},session);
+   let contextId;
+   const stop=browser.cdp.subscribe(message=>{
+    if(message.sessionId!==session||message.method!=='Runtime.executionContextCreated')return;
+    const context=message.params.context;
+    if(context.auxData?.frameId===childId&&context.auxData.isDefault)contextId=context.id;
+   });
+   try { await browser.cdp.send('Runtime.enable',{},session); } finally { stop(); }
+   assert.ok(contextId,'the sandbox has its own execution context');
+   read=expression=>pageValue(browser,expression,contextId);
+  }
+  assert.equal(await parent("document.querySelector('iframe').getAttribute('sandbox')"),'allow-scripts');
+  assert.equal(await read("try {window.localStorage; 'allowed'} catch (error) {error.name}"),'SecurityError');
+  await click(toggle,true);
+  assert.match(await read(`document.querySelector('${list}').innerText`),/This page only.*Lost on reload or close/);
+  await click('#answer .ask-button',true,true);
+  await save(true,'First temporary question');
+  assert.match(await read('document.querySelector("#toast").textContent'),/This page only/);
+
+  await width(390);
+  await paint();
+  await selectText();
+  await paint();
+  await click('.ask-floating',true);
+  await save(true,'Second temporary question',true);
+  assert.equal(await read('document.documentElement.scrollWidth<=innerWidth'),true);
+  assert.match(await read(`document.querySelector('${toggle}').textContent`),/\(2\)/);
+
+  await width(320,300);
+  await paint();
+  const outsideScroll=await read('scrollY');
+  await click('.follow-up-list [aria-label="Copy question 2"]',true);
+  assert.equal(await read('scrollY'),outsideScroll);
+  assert.ok(await read("document.querySelector('.follow-up-list > div').scrollTop>0"));
+  const selection=await read(`(() => {
+   const area=document.querySelector('${ask} textarea[readonly]');
+   return area && [area.value,area.selectionStart,area.selectionEnd];
+  })()`);
+  assert.ok(selection);
+  assert.match(selection[0],/Where: .*answer\)\nQuote: "Read"\n2\. Second temporary question$/);
+  assert.doesNotMatch(selection[0],/First temporary question/);
+  assert.deepEqual(selection.slice(1),[0,selection[0].length]);
+  await click(`${ask} footer button`,true);
+  assert.equal(await read('document.activeElement.getAttribute("aria-label")'),'Copy question 2');
+  await width(390);
+  await paint();
+  await click('.follow-up-list li button',true);
+  await click('.follow-up-annotation footer button',true);
+  await read(`document.querySelector('${ask} textarea').select()`);
+  await save(true,'Edited temporary question');
+  await keyboardPress(browser,'Escape');
+  await click('.follow-up-list > header button',true);
+  const manual=await read(`(() => {
+   const area=document.querySelector('${ask} textarea[readonly]');if(!area)return null;
+   return {text:area.value,selection:area.value.slice(area.selectionStart,area.selectionEnd)};
+  })()`);
+  assert.ok(manual,'the sandbox clipboard denial opens manual copy');
+  assert.match(manual.text,/1\. Edited temporary question[^]*2\. Second temporary question/);
+  assert.equal(manual.selection,manual.text);
+  await keyboardPress(browser,'Escape');
+  await click('.follow-up-list li button',true);
+  await click('.follow-up-annotation footer button:last-child',true);
+  assert.match(await followUpCount(read,toggle,1),/\(1\)/);
+  assert.doesNotMatch(await read(`document.querySelector('${list}').innerText`),/Edited temporary question/);
+  assert.match(await read(`document.querySelector('${list}').innerText`),/Second temporary question/);
+ } finally {await browser.close();}
+});
+
 test('text names light their diagram nodes and walk-throughs step through steps and messages',{skip:!chrome},async()=>{
  const {renderExplainer}=await import('../archify/explainer/render.mjs');const {compileExplainerDiagram,prepareExplainerDiagrams}=await import('../archify/explainer/diagrams.mjs');
  const spec=compileExplainerDiagram('sequence',['actor api | API | backend','actor redis | Redis | database','api | redis | Read cache','redis | api | Return cache'],{title:'Cache lookup',id:'native',quality:'showcase'});
@@ -488,9 +1175,7 @@ test('text names light their diagram nodes and walk-throughs step through steps 
    document.querySelector('.walk-bar [data-walk=end]').click();const ended=!document.querySelector('.walk-bar')&&!document.querySelector('.walk-current');
    const messages=document.querySelector('#native figcaption .walk-start');messages.click();
    const text=document.querySelector('.walk-text').textContent;
-   document.querySelector('#how .ask-button').click();document.querySelector('.ask-dialog [data-chip]').click();
-   let copied='';navigator.clipboard.writeText=value=>{copied=value;return Promise.resolve();};document.querySelector('.ask-dialog [type=submit]').click();
-   return new Promise(resolve=>setTimeout(()=>resolve({terms,lit,stepHover,cleared,current,stepLit,ended,text,copied,open:document.querySelector('.ask-dialog').open}),50));})()`);
+   return {terms,lit,stepHover,cleared,current,stepLit,ended,text};})()`);
   assert.deepEqual(result.terms,['API','Redis'],'each name is linked once per panel');
   assert.deepEqual(result.lit,['redis']);
   const flowWalk=await pageValue(browser,`(function(){const start=document.querySelector('#flow figcaption .walk-start');start.click();const hidden=start.hidden;document.querySelector('.walk-bar [data-walk=next]').click();const lit=[...document.querySelectorAll('#flow .reader-highlight')].map(e=>e.dataset.nodeId||e.dataset.edgeId);const text=document.querySelector('.walk-text').textContent;document.querySelector('.walk-bar [data-walk=end]').click();return {hidden,lit,text,restored:!start.hidden&&!document.querySelector('.walk-bar')};})()`);
@@ -504,10 +1189,6 @@ test('text names light their diagram nodes and walk-throughs step through steps 
   assert.ok(result.stepLit.includes('redis-to-api-1'));
   assert.equal(result.ended,true);
   assert.equal(result.text,'API → Redis: Read cache');
-  assert.match(result.copied,/Where: Panel 2 "Where does the request go\?" \(ID: how\)/);
-  assert.match(result.copied,/Question: I do not follow this part/);
-  assert.match(result.copied,/patch explainer/);
-  assert.equal(result.open,false);
   const placement=`(function(){const guide=document.querySelector('#how .guided'),figure=guide.querySelector('.guide-figure').getBoundingClientRect(),text=guide.querySelector('.guide-text').getBoundingClientRect();return {beside:guide.classList.contains('beside'),right:figure.left>=text.right,above:figure.bottom<=text.top,fit:guide.querySelector('.diagram-preview').dataset.diagramFit};})()`;
   assert.deepEqual(await pageValue(browser,placement),{beside:true,right:true,above:false,fit:'fit'},'steps read beside the diagram they walk through');
   await browser.cdp.send('Emulation.setDeviceMetricsOverride',{width:600,height:900,deviceScaleFactor:1,mobile:false},await browser.sessionPromise);

@@ -8,7 +8,8 @@ import test from 'node:test';
 import { assertCamoSafeSvg } from '../archify/renderers/shared/svg-bake.mjs';
 import { attachPrPack } from '../archify/pr/attach.mjs';
 import { RISK_VERDICTS, fillAssets, findRiskVerdict, renderPackMarkdown, replacePackBlock, themedPicture } from '../archify/pr/markdown.mjs';
-import { resolveStorySteps } from '../archify/pr/story-svg.mjs';
+import { resolveStorySteps, upgradeSvgNodeBadges } from '../archify/pr/story-svg.mjs';
+import { attr, prepareStageSvg, visitAst } from '../archify/story/component-stage.mjs';
 import { createScratchDirectory } from './helpers/scratch-directory.mjs';
 import { cli, git, skillRoot } from './helpers/repository-evidence-fixture.mjs';
 import { parseXml } from './helpers/xml.mjs';
@@ -266,6 +267,10 @@ test('the bundled checkout-ledger example validates at showcase and builds a ver
     assert.match(svg, /data-change="removed"/);
     assert.doesNotMatch(svg, /<animate|<script/);
   }
+  const schemaSvg = fs.readFileSync(receipt.assets.find((asset) => asset.id === 'schema-light').path, 'utf8');
+  const ledgerGroup = schemaSvg.match(/<g id="node-ledger_entries"[\s\S]*?<\/g>\s*<\/g>/)[0];
+  assert.match(ledgerGroup, /data-story-node-badge=""/, 'ledger_entries keeps its labeled pill on the top edge');
+  assert.match(ledgerGroup, />\+ Added</, 'the schema view labels the added table');
   const markdown = fs.readFileSync(receipt.markdown.path, 'utf8');
   assert.equal(findRiskVerdict(markdown), null);
   assert.match(markdown, /<details>\s*<summary><b>Checkout request sequence<\/b><\/summary>/);
@@ -885,6 +890,60 @@ test('pr build upgrades static/ERD badges, sanitizes pair.shared baselines, auto
   assert.equal(emptyRes.status, 1);
   assert.equal(JSON.parse(emptyRes.stdout).diagnostics[0].code, 'pr-story/empty-diff');
   fs.rmSync(repo.root, { recursive: true, force: true });
+});
+
+test('labeled node badges lift clear of node titles they would otherwise cover', () => {
+  const svg = '<svg viewBox="0 0 900 500"><g data-node-id="audit-db" data-change="removed">'
+    + '<rect x="740" y="390" width="140" height="60"/>'
+    + '<text data-node-label="" x="810" y="418" font-size="14" text-anchor="middle">Audit log</text>'
+    + '<text data-detail="context" x="810" y="434" font-size="10.5" text-anchor="middle">PostgreSQL</text>'
+    + '<g data-change-badge="removed"><rect x="857" y="395" width="18" height="13"/><text x="866" y="405" class="t-change-badge-removed" font-size="9.5" text-anchor="middle">−</text></g>'
+    + '</g></svg>';
+  const layout = { nodes: [{ id: 'audit-db', x: 740, y: 390, width: 140, height: 60 }] };
+
+  const upgraded = upgradeSvgNodeBadges(svg, 'architecture', { layout });
+  const pill = upgraded.match(/<g data-change-badge="removed" data-story-node-badge=""[^>]*><rect x="([\d.]+)" y="([\d.]+)" width="68" height="18"/);
+  assert.ok(pill, upgraded);
+  assert.equal(Number(pill[2]), 381, 'the labeled pill straddles the node top edge instead of covering the title');
+  assert.ok(Number(pill[2]) + 18 <= 404, 'the pill bottom clears the title text box');
+
+  const stage = prepareStageSvg({ view: { id: 'topology', type: 'architecture' }, rawSvg: svg });
+  const badge = visitAst(stage.svgNode).find((node) => node.tagName === 'g' && attr(node, 'data-story-node-badge') !== undefined);
+  const stagePill = visitAst(badge).find((node) => node.tagName === 'rect');
+  assert.equal(Number(attr(stagePill, 'y')), 381, 'story stages lift the pill the same way');
+});
+
+test('labeled node badges keep the compact badge when lifting would hide an arrowhead or still cover text', () => {
+  const nodeSvg = (extra = '', nodeY = 390) => '<svg viewBox="0 0 900 500">' + extra
+    + `<g data-node-id="audit-db" data-change="removed"><rect x="740" y="${nodeY}" width="140" height="60"/>`
+    + `<text data-node-label="" x="810" y="${nodeY + 28}" font-size="14" text-anchor="middle">Audit log</text>`
+    + `<g data-change-badge="removed"><rect x="857" y="${nodeY + 5}" width="18" height="13"/><text x="866" y="${nodeY + 15}" class="t-change-badge-removed" font-size="9.5" text-anchor="middle">−</text></g>`
+    + '</g></svg>';
+  const layoutFor = (nodeY) => ({ nodes: [{ id: 'audit-db', x: 740, y: nodeY, width: 140, height: 60 }] });
+  const upgradedPill = (svg) => svg.match(/<g data-change-badge="removed" data-story-node-badge=""/);
+
+  const topEntry = '<path data-composition-points="760,300;810,300;810,390" d="M 760 300 L 810 300 L 810 390" marker-end="url(#arrow)"/>';
+  assert.equal(upgradedPill(upgradeSvgNodeBadges(nodeSvg(topEntry), 'architecture', { layout: layoutFor(390) })), null,
+    'a lifted pill over a top-entry arrowhead keeps the compact badge');
+  assert.ok(upgradedPill(upgradeSvgNodeBadges(nodeSvg('<path data-composition-points="700,300;760,300;760,390" d="M 700 300 L 760 300 L 760 390" marker-end="url(#arrow)"/>'), 'architecture', { layout: layoutFor(390) })),
+    'an arrowhead clear of the lifted pill still upgrades');
+
+  assert.equal(upgradedPill(upgradeSvgNodeBadges(nodeSvg('', 0), 'architecture', { layout: layoutFor(0) })), null,
+    'a node at the viewBox top keeps the compact badge when the clamped pill still covers its title');
+
+  const clearSvg = '<svg viewBox="0 0 900 500"><g data-node-id="audit-db" data-change="removed">'
+    + '<rect x="740" y="390" width="140" height="60"/>'
+    + '<text data-node-label="" x="750" y="418" font-size="14">DB</text>'
+    + '<g data-change-badge="removed"><rect x="857" y="395" width="18" height="13"/><text x="866" y="405" class="t-change-badge-removed" font-size="9.5" text-anchor="middle">−</text></g>'
+    + '</g></svg>';
+  const clearPill = upgradeSvgNodeBadges(clearSvg, 'architecture', { layout: layoutFor(390) })
+    .match(/<g data-change-badge="removed" data-story-node-badge=""[^>]*><rect x="([\d.]+)" y="([\d.]+)"/);
+  assert.ok(clearPill, 'a pill clear of the title still upgrades');
+  assert.equal(Number(clearPill[2]), 392.5, 'the clear case keeps its original y');
+
+  const stage = prepareStageSvg({ view: { id: 'topology', type: 'architecture' }, rawSvg: nodeSvg(topEntry) });
+  assert.equal(visitAst(stage.svgNode).find((node) => node.tagName === 'g' && attr(node, 'data-story-node-badge') !== undefined), undefined,
+    'story stages keep the compact badge over a top-entry arrowhead too');
 });
 
 test('pr source anchors render GitHub diff links and story navigation with readable platform fallbacks', () => {

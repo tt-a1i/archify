@@ -78,6 +78,18 @@
 .toolbar { gap: 0.5rem; }
 .toolbar #btn-export { margin-left: 0; }
 .toolbar #btn-export::before { inset: 0.25rem 0; border-radius: 0.6875rem; }
+/* The opt-in meta.return control closes the page, so it sits last in the
+   same quiet capsule as Code Analysis rather than competing with Export. */
+.toolbar #btn-return { padding-inline: 0.75rem 0.8rem; color: var(--text); }
+.toolbar #btn-return::before {
+  inset: 0.25rem 0;
+  border: 1px solid color-mix(in srgb, var(--panel-border) 85%, transparent);
+  border-radius: 0.6875rem;
+  background: color-mix(in srgb, var(--panel) 78%, transparent);
+}
+.toolbar #btn-return:hover::before { background: color-mix(in srgb, var(--text) 6%, var(--panel)); }
+.toolbar #btn-return[hidden] { display: none !important; }
+.toolbar .return-icon { font-size: 0.75rem; line-height: 1; }
 
 /* Colophon footer: Archify mark on the left, centered GitHub Star pill-in-pill
    with hover card, and Feedback popover on the right. Excluded from exports,
