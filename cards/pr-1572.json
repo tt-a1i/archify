@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1572,
+  "author": "sx4im",
+  "title": "fix(viewer): fade Classic hover dimming alongside the lift",
+  "mergedAt": "2026-12-11T15:45:13Z",
+  "mergeCommit": "6fd89925bc735b95c2c4e1df33a17911b39b205b",
+  "url": "https://github.com/tt-a1i/archify/pull/1572"
+}
