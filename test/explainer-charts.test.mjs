@@ -429,6 +429,27 @@ test('a repeated chartOrientation key in frontmatter resolves to the last value'
   assert.match(vertical.svg, /transform="rotate\(-45 [\d.]+ [\d.]+\)">a much longer first category<\/text>/, 'the last value draws vertical and still gets fitted');
 });
 
+test('a chartOrientation outside the xyChart config does not skip fitting', async () => {
+  const { compileExplainerChart } = await import('../archify/explainer/charts.mjs');
+  const rotated = /transform="rotate\(-45 [\d.]+ [\d.]+\)">a much longer first category<\/text>/u;
+  const rootInit = compileExplainerChart('%%{init: {"chartOrientation": "horizontal"}}%%\nxychart-beta\n  x-axis ["a much longer first category", "ok", "B", "C", "D", "E"]\n  bar [1, 2, 3, 4, 5, 6]');
+  assert.match(rootInit.svg, rotated, 'a root-level init key does not turn the chart horizontal');
+  const rootFrontmatter = compileExplainerChart('---\nxyChart:\n  chartOrientation: horizontal\n---\nxychart-beta\n  x-axis ["a much longer first category", "ok", "B", "C", "D", "E"]\n  bar [1, 2, 3, 4, 5, 6]');
+  assert.match(rootFrontmatter.svg, rotated, 'an xyChart key outside config does not turn the chart horizontal');
+  const flowFrontmatter = compileExplainerChart('---\nxyChart: {chartOrientation: horizontal}\n---\nxychart-beta\n  x-axis ["a much longer first category", "ok", "B", "C", "D", "E"]\n  bar [1, 2, 3, 4, 5, 6]');
+  assert.match(flowFrontmatter.svg, rotated, 'a flow xyChart key outside config does not turn the chart horizontal');
+});
+
+test('a data-backed label keeps literal backslashes and angle brackets when rewritten', async () => {
+  const { compileExplainerChart, chartFromData } = await import('../archify/explainer/charts.mjs');
+  const built = chartFromData(Buffer.from('name,value\n"C:\\new releases for Windows",1\n"<br/> tag in templates",2\n"ok",3\n"B",4\n"C",5\n"D",6\n'), 'a.csv', { kind: 'bar', x: 'name', y: ['value'] });
+  assert.equal(built.error, undefined);
+  const chart = compileExplainerChart(built.text);
+  assert.equal(chart.error, undefined);
+  assert.match(chart.svg, />C:\\new releases for Windows<\/text>/u, 'a literal backslash-n stays in one label');
+  assert.match(chart.svg, />&lt;br\/&gt; tag in templates<\/text>/u, 'a literal br tag stays in one label');
+});
+
 test('a rewritten label keeps authored entities and line breaks', async () => {
   const { compileExplainerChart } = await import('../archify/explainer/charts.mjs');
   const money = compileExplainerChart('xychart-beta\n  x-axis ["A #36;5 fee that runs long", "ok", "B"]\n  bar [1, 2, 3]');
