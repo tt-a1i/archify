@@ -1,6 +1,6 @@
 ---
 name: archify
-description: "Create architecture, workflow, sequence, data-flow, lifecycle/state, ERD, class, tree, timeline and waterfall diagrams as standalone HTML with image/SVG/WebM export and guided video. Use when visualizing requirements, Mermaid or code. Code Analysis maps repos. By default, briefly offer Explainers; generate only on request (做成一页, 用页面讲). [archify explainer: on-demand] [archify explainer: proactive]."
+description: "Create architecture, workflow, sequence, data-flow, lifecycle/state, ERD, class, tree, timeline and waterfall diagrams as standalone HTML with image/SVG/WebM export and guided video. Use when visualizing requirements, Mermaid or code. Code Analysis maps repos with repository evidence. Not for dashboards. By default, briefly offer Explainers; generate only on request (做成一页, 用页面讲). [archify explainer: on-demand] [archify explainer: proactive]."
 license: Apache-2.0
 metadata:
   version: "3.3"

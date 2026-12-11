@@ -32,6 +32,8 @@ test('skill description is portable across 1024-character runtimes and remains s
     assert.match(description, new RegExp(`\\b${trigger}\\b`, 'i'), `description must retain the ${trigger} trigger`);
   }
   assert.match(description, /standalone HTML/i);
+  assert.match(description, /\brepository evidence\b/i);
+  assert.match(description, /\bNot for dashboards\./i);
   assert.match(description, /Use when/i);
 });
 
