@@ -118,7 +118,12 @@ test('AI task reader: evidence first, live validation, clipboard fallback, downl
   await run("document.querySelector('#bauify-detail .task-download').click()");
   await wait("/Download requested/.test(document.querySelector('#bauify-detail .task-status').textContent)");
   const { guid } = await downloadBegun;
-  const progress = await downloadDone;
+  // downloadProgress fires more than once (inProgress, then completed), so keep waiting
+  // for the completed event for this download instead of accepting the first progress event.
+  let progress = await downloadDone;
+  while (progress.state === 'inProgress') {
+    progress = await browser.cdp.waitFor('Page.downloadProgress', session, 15000);
+  }
   assert.equal(progress.state, 'completed');
   assert.equal(progress.guid, guid);
   const downloaded = fs.readdirSync(downloads).find(name => name.endsWith('.md'));
