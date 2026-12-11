@@ -134,6 +134,13 @@ API 优先读取 Redis，缓存未命中时查询 PostgreSQL 并回填缓存。
 <td align="center" width="240"><a href="https://www.infistar.cc/register?aff=9N89LEMV&amp;ref_source=link"><img src="docs/assets/sponsors/infistar-logo.svg" alt="Infistar.cc 无限星河" width="140" /></a><br/><strong><a href="https://www.infistar.cc/register?aff=9N89LEMV&amp;ref_source=link">Infistar.cc 无限星河</a></strong></td>
 <td>Infistar 用一个 API Key 接入 Claude、GPT、Gemini 和 DeepSeek，支持文本、图像和视频创作。模型 API 价格低至官方的 1%。<br/><br/>Archify 用户通过此链接注册可获得 5 元人民币试用额度。<br/><br/><a href="https://www.infistar.cc/register?aff=9N89LEMV&amp;ref_source=link">试用 Infistar →</a></td>
 </tr>
+<tr>
+<td align="center" width="240"><a href="https://yuzuapi.com/auth.html?ref=TB69UI5JJ0CF"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsors/yuzuapi-logo-dark.svg" />
+  <img src="docs/assets/sponsors/yuzuapi-logo-light.svg" alt="柚子API Yuzuapi" width="200" />
+</picture></a><br/><strong><a href="https://yuzuapi.com/auth.html?ref=TB69UI5JJ0CF">柚子API（Yuzuapi）</a></strong></td>
+<td>柚子api中转服务，本站主打企业级稳定及可追溯售后，为开发而生。Claude系列低至0.2x，Codex系列低至0.1x，24小时展示模型连通性，排障手册完善助您顺利接入。按量计费售后无忧，支持对公开票及合同签订。由Archify 点击进入独享0.5$体验赠金。<br/><br/><a href="https://yuzuapi.com/auth.html?ref=TB69UI5JJ0CF">立即体验 Yuzuapi →</a></td>
+</tr>
 </table>
 
 > 想赞助 Archify？[欢迎通过邮件联系我们。](mailto:2801884530@qq.com)

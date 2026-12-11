@@ -136,6 +136,13 @@ Live examples: [First HTTPS visit](https://archify.si/cases/explainer/tls-first-
   <img src="website/public/assets/sponsors/infistar-banner-en-light.svg" alt="Infistar.cc" width="660" />
 </picture></a><br/>Infistar provides access to Claude, GPT, Gemini and DeepSeek with one API key for text, image and video creation. Model API pricing starts at 1% of official rates.<br/><br/>Archify users receive CNY 5 in trial credit when signing up through this link.<br/><br/><a href="https://www.infistar.cc/register?aff=9N89LEMV&amp;ref_source=link">Try Infistar →</a></td>
 </tr>
+<tr>
+<td align="center" width="240"><a href="https://yuzuapi.com/auth.html?ref=TB69UI5JJ0CF"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsors/yuzuapi-logo-dark.svg" />
+  <img src="docs/assets/sponsors/yuzuapi-logo-light.svg" alt="Yuzuapi 柚子API" width="200" />
+</picture></a><br/><strong><a href="https://yuzuapi.com/auth.html?ref=TB69UI5JJ0CF">Yuzuapi</a></strong></td>
+<td>Yuzu API: an API relay built for developers, with enterprise-grade reliability and support you can trace back to every request. Claude models start at 0.2x the official price, and Codex models at 0.1x. We show 24-hour connectivity for every model, and our troubleshooting guide helps you get set up smoothly. Pay-as-you-go billing with dependable after-sales support. Sign up through Archify to get an exclusive $0.5 trial credit.<br/><br/><a href="https://yuzuapi.com/auth.html?ref=TB69UI5JJ0CF">Get started with Yuzuapi →</a></td>
+</tr>
 </table>
 
 > Want to sponsor Archify? [Contact us by email.](mailto:2801884530@qq.com)
