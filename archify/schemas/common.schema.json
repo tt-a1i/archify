@@ -29,9 +29,24 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "storyFollowMinMs": { "type": "integer", "minimum": 1100, "maximum": 60000 },
-            "journeyStepMs": { "type": "integer", "minimum": 1100, "maximum": 60000 },
-            "viewIntervalMs": { "type": "integer", "minimum": 1100, "maximum": 60000 }
+            "storyFollowMinMs": {
+              "type": "integer",
+              "minimum": 1100,
+              "maximum": 60000,
+              "description": "Minimum dwell per Story follow beat in ms (inactive in delivered native diagrams while guided-views.js is not bundled)."
+            },
+            "journeyStepMs": {
+              "type": "integer",
+              "minimum": 1100,
+              "maximum": 60000,
+              "description": "Dwell per Route Journey step in ms (active in delivered native diagrams)."
+            },
+            "viewIntervalMs": {
+              "type": "integer",
+              "minimum": 1100,
+              "maximum": 60000,
+              "description": "Guided View autoplay interval in ms (inactive in delivered native diagrams while guided-views.js is not bundled)."
+            }
           }
         }
       }

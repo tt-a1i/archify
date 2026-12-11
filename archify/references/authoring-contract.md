@@ -675,10 +675,10 @@ See [holiday planning](../examples/holiday-planning.workflow.json) for a complet
 
 ## Authored playback dwell
 
-Diagrams with Guided Views / Story playback or Route Journey can override the Viewer's default autoplay dwell via optional `meta.motion.dwell` (schema: `common.schema.json#/$defs/motion`). All three fields are optional integer durations in milliseconds, bounded to `1100`–`60000` ms so readability floors remain intact:
+Native diagrams can override the Viewer's default autoplay dwell via optional `meta.motion.dwell` (schema: `common.schema.json#/$defs/motion`). All three fields are optional integer durations in milliseconds, bounded to `1100`–`60000` ms so readability floors remain intact:
 
-- `storyFollowMinMs` (default `1100` ms): minimum dwell per Story follow beat.
-- `journeyStepMs` (default `1100` ms): dwell per Route Journey step.
-- `viewIntervalMs` (default `3200` ms): chapter / Guided View autoplay interval.
+- `journeyStepMs` (default `1100` ms): **active in delivered diagrams**; sets the dwell per Route Journey step (`viewer/route-probe.js`).
+- `storyFollowMinMs` (default `1100` ms): **inactive in delivered native diagrams** (`meta.views` / `viewer/guided-views.js` is not bundled into `archify/assets/template.html` on `dev`); retained in the schema, `Archify.motionConfig.dwell`, and `viewer/guided-views.js` as the minimum dwell per Story follow beat.
+- `viewIntervalMs` (default `3200` ms): **inactive in delivered native diagrams** (same as `storyFollowMinMs`); retained as the chapter / Guided View autoplay interval, where the follow-beat formula is `max(storyFollowMinMs, viewIntervalMs / beatCount)`.
 
-Each Story follow beat's effective dwell is `max(storyFollowMinMs, viewIntervalMs / beatCount)`. Omitted fields, an absent `meta.motion` block, or malformed/out-of-bounds runtime data fall back per key to the defaults above.
+Omitted fields, an absent `meta.motion` block, or malformed/out-of-bounds runtime data fall back per key to the defaults above.
