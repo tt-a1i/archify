@@ -107,11 +107,20 @@ test('AI task reader: evidence first, live validation, clipboard fallback, downl
   await wait("window.copiedTask === document.querySelector('#bauify-detail .task-preview').value && ['Copied','已复制'].includes(document.querySelector('#bauify-detail .quick-copy').getAttribute('aria-label'))");
   assert.equal(await run("window.copiedTask === document.querySelector('#bauify-detail .task-preview').value"), true);
   const downloads = path.join(scratch, 'downloads'); fs.mkdirSync(downloads);
+  // Chrome creates the download file before it finishes writing, so waiting for the file to
+  // exist can read an empty or partial file, and polling the file content turns a real mismatch
+  // into a generic timeout. Use the download events instead: wait for Page.downloadWillBegin,
+  // click, then wait for Page.downloadProgress to report completion before reading the file
+  // once, so the equality check below fails on the exact diff.
+  const downloadBegun = browser.cdp.waitFor('Page.downloadWillBegin', session, 5000);
+  const downloadDone = browser.cdp.waitFor('Page.downloadProgress', session, 15000);
   await send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
   await run("document.querySelector('#bauify-detail .task-download').click()");
   await wait("/Download requested/.test(document.querySelector('#bauify-detail .task-status').textContent)");
-  const untilDownload = Date.now() + 5000;
-  while (!fs.readdirSync(downloads).some(name => name.endsWith('.md')) && Date.now() < untilDownload) await new Promise(resolve => setTimeout(resolve, 50));
+  const { guid } = await downloadBegun;
+  const progress = await downloadDone;
+  assert.equal(progress.state, 'completed');
+  assert.equal(progress.guid, guid);
   const downloaded = fs.readdirSync(downloads).find(name => name.endsWith('.md'));
   assert.ok(downloaded);
   assert.equal(fs.readFileSync(path.join(downloads, downloaded), 'utf8'), await run("document.querySelector('#bauify-detail .task-preview').value"));
