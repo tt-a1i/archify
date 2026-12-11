@@ -5,6 +5,7 @@ import {execFileSync} from 'node:child_process';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {createHash} from 'node:crypto';
 import {compileBrief,draftBrief,nativeMotions,openingModes,MAX_BRIEF_EXCERPT_LINES} from './story-plan.mjs';
+import {excerptTokenSpans} from './code-highlight.mjs';
 import {resolveOutputPath} from '../renderers/shared/output-path.mjs';
 import {writeStoryOutput,rollbackStoryOutput} from './output.mjs';
 import {parse,serializeOuter} from './vendor/html-parser.mjs';
@@ -92,8 +93,14 @@ function excerpt(spec,anchor,facts,repoRoot){
   if(content.includes('\0'))throw Error('Code excerpts require text files.');
   const lines=content.split(/\r?\n/),first=source.line||1,last=source.endLine||lines.length;
   const from=spec.fromLine??first,to=spec.toLine??Math.min(last,from+13);
-  if(!Number.isInteger(from)||!Number.isInteger(to)||from<first||to>last||to<from||to-from>=MAX_BRIEF_EXCERPT_LINES)throw Error(`Code excerpt must fit its source range and contain at most ${MAX_BRIEF_EXCERPT_LINES} lines.`);
-  return {path:source.path,revision,line:from,endLine:to,lines:lines.slice(from-1,to).map((value,index)=>({number:from+index,text:value,emphasis:(spec.emphasis||[]).includes(from+index)}))};
+  if(!Number.isInteger(from)||!Number.isInteger(to)||from<first||to>Math.min(last,lines.length)||to<from||to-from>=MAX_BRIEF_EXCERPT_LINES)throw Error(`Code excerpt must fit its source range and contain at most ${MAX_BRIEF_EXCERPT_LINES} lines.`);
+  // Tabs become two spaces so the presentation and its token offsets agree.
+  const shown=lines.slice(from-1,to).map(value=>value.replace(/\t/g,'  '));
+  const indents=shown.filter(value=>value.trim()).map(value=>/^\s*/.exec(value)[0].length);
+  const indent=indents.length?Math.min(...indents):0;
+  const numbers=shown.map((_,index)=>from+index);
+  const spans=excerptTokenSpans(source.path,lines,numbers,indent);
+  return {path:source.path,revision,line:from,endLine:to,indent,lines:shown.map((value,index)=>({number:numbers[index],text:value,emphasis:(spec.emphasis||[]).includes(numbers[index]),tokens:spans.get(numbers[index])||[]}))};
 }
 
 export function buildStory(file,planFile,out,{standalone=false,repoRoot}={}){
@@ -158,7 +165,7 @@ export function buildStory(file,planFile,out,{standalone=false,repoRoot}={}){
   const storyHtml=`<!doctype html><html lang="${esc(attr(source.tree.find(node=>node.tagName==='html'),'lang')||'en')}" data-theme="light" style="--accent:${esc(plan.accent||'#477bbe')}"><head><meta charset="utf-8">${softwareNoticesHtml}<meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(plan.title)} · Archify Story Studio</title><style>${styles}</style><style id="story-style">${fs.readFileSync(path.join(here,'story.css'),'utf8')}</style></head><body>
 <div class="lab"><header class="lab-head" lang="en"><b>Archify · Story Studio / Detailed walkthrough</b><nav><a data-mode="explain" aria-current="page">Detailed walkthrough</a><a href="${esc(scriptRef)}">Story brief ↗</a></nav></header>
 <main class="stage"><div class="ambient"></div><div class="mast"><div class="brand"><img src="${brandRef}" alt="">Archify<span>STORY STUDIO</span></div><div class="chapter"></div></div><div class="heading"><div class="eyebrow">${esc(plan.eyebrow)}</div><div class="headlines"><div class="headline-old" aria-hidden="true"></div><h1>${esc(plan.title)}</h1></div></div><div class="phase-rail"></div><div class="plot-safe-area" aria-hidden="true"></div><div class="viewport"><div class="art diagram-container">${serializeOuter(source.svg)}</div></div><div class="callouts"></div><div class="subtitle-wrap"><div class="subtitle"></div></div><div class="transition-light"></div></main>
-<div class="controls" lang="en"><button data-play>Play</button><button data-replay>Replay</button><input class="timeline" aria-label="Story playback position" type="range" min="0" max="30" step="0.01" value="0"><span class="clock"></span><button data-sound aria-pressed="true">Sound on</button></div><p class="notes" lang="en">Native node entrances, connections and sound share the story timeline. Space to play or pause.</p>${feedbackLine}</div><div hidden><button id="btn-motion"><span id="motion-label"></span></button></div>
+<div class="controls" lang="en"><button data-play aria-pressed="false">Play</button><button data-replay>Replay</button><div class="timeline-track"><div class="timeline-ticks" aria-hidden="true"></div><input class="timeline" aria-label="Story playback position" type="range" min="0" max="30" step="0.01" value="0"></div><span class="clock"></span><button data-sound aria-pressed="true">Sound on</button></div><p class="notes" lang="en">Native node entrances, connections and sound share the story timeline. Space to play or pause.</p>${feedbackLine}</div><div hidden><button id="btn-motion"><span id="motion-label"></span></button></div>
 <script type="application/json" id="story-data">${data}</script><script>if(new URLSearchParams(location.search).has('export'))document.body.classList.add('export');window.Archify={};function viewerText(key){return key;}</script><script>${nativeMotion}</script><script>${fs.readFileSync(path.join(here,'story-audio.js'),'utf8')}</script><script>${fs.readFileSync(path.join(here,'scope-field.js'),'utf8')}</script><script>${fs.readFileSync(path.join(here,'story.js'),'utf8')}</script><script>${fs.readFileSync(path.join(here,'story-container.js'),'utf8')}</script><script>${fs.readFileSync(path.join(here,'story-export.js'),'utf8')}</script></body></html>`;
   const html=attach?attachStory(source.html,storyHtml):storyHtml;
   writeStoryOutput(out,html,()=>resolveOutputPath(outputGuard));

@@ -265,6 +265,7 @@ test('authored figure captions and code references reach the presentation with p
   const payload=JSON.parse(/id="story-data">([\s\S]*?)<\/script>/.exec(embedded(fs.readFileSync(output,'utf8')))[1]),note=payload.plan.shots[1].annotations[0];
   assert.equal(note.figureCaption,point.figureCaption);assert.equal(note.excerpt.revision,repo.revision);
   assert.deepEqual(note.excerpt.lines.map(line=>line.text),['export function route(input) {','  return input.kind;','}']);assert.equal(note.excerpt.lines[1].emphasis,true);
+  assert.deepEqual(note.excerpt.lines[1].tokens[0],{start:2,end:8,kind:'keyword'});
   const previous=fs.readFileSync(output);point.code.toLine=4;fs.writeFileSync(file,JSON.stringify(plan));
   assert.equal(run(['attach',input,file,output,'--repo-root',repo.root],dir).status,1);assert.deepEqual(fs.readFileSync(output),previous);
 });

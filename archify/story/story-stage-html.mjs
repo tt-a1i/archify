@@ -144,6 +144,10 @@ export function buildStoryStageHtml({ plan, stageSvg, lightSvg, darkSvg, default
     })),
   }).replace(/</g, '\\u003c');
 
+  const stageTicks = plan.duration > 0
+    ? plan.steps.filter(step => step.at > 0).map((step) => `<i style="left:${(step.at / plan.duration * 100).toFixed(3)}%"></i>`).join('')
+    : '';
+
   const stepButtons = plan.steps.map((step, index) => (
     `<button type="button" class="stage-step${index === 0 ? ' is-active' : ''}" data-step-index="${index}" data-step-at="${step.at}" title="${escapeHtml(step.title)}">`
     + `<span class="step-num">${String(index + 1).padStart(2, '0')}</span>`
@@ -176,7 +180,6 @@ ${toolbar.css}
   .stage-toolbar .toolbar-group,.stage-toolbar .export-wrap{position:static}
   .stage-toolbar :is(.preset-menu,.export-menu){position:absolute;top:calc(100% + .125rem);left:auto;right:0;width:min(19rem,calc(100vw - 40px))}
   .stage-toolbar .preset-menu{width:min(17.5rem,calc(100vw - 40px))}
-  .controls .timeline{min-width:0}
 }
 .canvas-wrap{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:10px}
 .stage-pane{display:none}
@@ -229,19 +232,35 @@ ${toolbar.css}
 @media(max-width:960px){.stage-feedback{display:flex;flex-wrap:wrap;justify-content:space-between}}
 @media(max-width:560px){.stage-feedback-popover{right:auto;left:0}.stage-star-tip{left:0;transform:translateY(4px)}.stage-star-wrap:is(:hover,:focus-within) .stage-star-tip{transform:translateY(0)}}
 @media(forced-colors:active){.stage-star-icon{forced-color-adjust:none;background:LinkText}.stage-gh,.stage-feedback-icon,.stage-feedback-item-icon{forced-color-adjust:none;background:ButtonText}}
-.controls{display:flex;align-items:center;gap:10px;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 14px}
-.timeline{flex:1;min-width:120px;accent-color:var(--accent)}
-@media (max-width:480px){
-  .controls{flex-wrap:wrap}
-  .controls .timeline{flex-basis:100%;order:1}
-}
-.clock{font:500 12px/1 ui-monospace,Consolas,monospace;color:var(--muted);min-width:96px;text-align:right;font-variant-numeric:tabular-nums}
 .steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}
 .stage-step{background-color:var(--surface);color:var(--ink);border-color:var(--border);border-radius:10px;padding:8px 10px;text-align:left;display:flex;align-items:center;gap:8px}
 .stage-step.is-active{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 .step-num{font:600 11px/1 ui-monospace,Consolas,monospace;color:var(--accent)}
 .step-title{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #stage-status{margin:0;font-size:12px;color:var(--muted)}
+.controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:7px 9px;border-radius:999px;border:1px solid var(--border);background:linear-gradient(180deg,color-mix(in srgb,var(--surface) 90%,#fff),var(--surface));box-shadow:0 1px 0 color-mix(in srgb,#fff 14%,transparent) inset,0 18px 40px -24px color-mix(in srgb,var(--ink) 48%,transparent);backdrop-filter:blur(16px) saturate(1.3)}
+.controls>button{height:32px;padding:0 14px;font-weight:550;transition:background-color .18s ease,border-color .18s ease,color .18s ease,transform .18s ease}
+.controls>button:active{transform:scale(.97)}
+#stage-play{display:inline-flex;align-items:center;gap:6px;min-width:82px;color:#fff;border-color:color-mix(in srgb,var(--accent) 62%,#000);background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 44%,#15243a),color-mix(in srgb,var(--accent) 30%,#15243a));box-shadow:0 1px 0 #ffffff5c inset,0 6px 14px -6px color-mix(in srgb,var(--accent) 70%,transparent)}
+#stage-play:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 44%,#15243a)}
+#stage-play::before{content:"";width:9px;height:10px;flex:0 0 auto;background:currentColor;-webkit-mask:var(--play-glyph) center/contain no-repeat;mask:var(--play-glyph) center/contain no-repeat}
+#stage-play[aria-pressed="false"]{--play-glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 12'%3E%3Cpath d='M1.6.9v10.2a.6.6 0 0 0 .93.5l7.9-5.1a.6.6 0 0 0 0-1L2.53.4a.6.6 0 0 0-.93.5Z' fill='black'/%3E%3C/svg%3E")}
+#stage-play[aria-pressed="true"]{--play-glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 12'%3E%3Crect x='1' y='1' width='2.8' height='10' rx='.8' fill='black'/%3E%3Crect x='6.2' y='1' width='2.8' height='10' rx='.8' fill='black'/%3E%3C/svg%3E")}
+.timeline-track{position:relative;flex:1;min-width:120px;height:30px;display:flex;align-items:center}
+.timeline-ticks{position:absolute;left:7px;right:7px;top:50%;height:10px;margin-top:-5px;pointer-events:none}
+.timeline-ticks i{position:absolute;top:0;width:2px;height:10px;margin-left:-1px;border-radius:1px;background:color-mix(in srgb,var(--ink) 28%,transparent)}
+.timeline{position:relative;z-index:1;flex:1;min-width:0;width:100%;height:18px;margin:0;appearance:none;-webkit-appearance:none;background:transparent;accent-color:var(--accent);cursor:pointer}
+.timeline::-webkit-slider-runnable-track{height:4px;border-radius:999px;background:linear-gradient(90deg,var(--accent) var(--progress,0%),color-mix(in srgb,var(--ink) 56%,transparent) var(--progress,0%))}
+.timeline::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:14px;height:14px;margin-top:-5px;border-radius:50%;background:var(--surface);border:1.5px solid var(--accent);box-shadow:0 2px 6px color-mix(in srgb,var(--ink) 28%,transparent);transition:transform .16s ease}
+.timeline:hover::-webkit-slider-thumb,.timeline:focus-visible::-webkit-slider-thumb{transform:scale(1.18)}
+.timeline::-moz-range-track{height:4px;border-radius:999px;background:color-mix(in srgb,var(--ink) 56%,transparent)}
+.timeline::-moz-range-progress{height:4px;border-radius:999px;background:var(--accent)}
+.timeline::-moz-range-thumb{width:11px;height:11px;border-radius:50%;background:var(--surface);border:1.5px solid var(--accent)}
+.timeline:focus-visible{outline:2px solid var(--accent);outline-offset:4px;border-radius:999px}
+.clock{margin-inline-start:auto;text-align:right;white-space:nowrap;color:var(--ink);font-variant-numeric:tabular-nums;font:500 11.5px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.02em}
+@media(max-width:480px){.controls{border-radius:16px}.controls .timeline-track{flex-basis:100%;order:1}}
+@media(forced-colors:active){.timeline{appearance:auto}}
+@media (prefers-reduced-motion:reduce){.controls>button,.timeline::-webkit-slider-thumb{transition:none}.controls>button:active{transform:none}.timeline:hover::-webkit-slider-thumb,.timeline:focus-visible::-webkit-slider-thumb{transform:none}}
 </style>
 </head>
 <body>
@@ -256,7 +275,7 @@ ${toolbar.css}
   <section class="controls">
     <button type="button" id="stage-play" aria-pressed="true">${labels.pause}</button>
     <button type="button" id="stage-replay">${labels.replay}</button>
-    <input id="stage-range" class="timeline" type="range" min="0" max="${plan.duration}" step="0.02" value="0" aria-label="Story playback time">
+    <div class="timeline-track"><div class="timeline-ticks" aria-hidden="true">${stageTicks}</div><input id="stage-range" class="timeline" type="range" min="0" max="${plan.duration}" step="0.02" value="0" aria-label="Story playback time"></div>
     <span id="stage-clock" class="clock">0.0s / ${plan.duration.toFixed(1)}s</span>
   </section>
   <nav class="steps" aria-label="Story steps">${stepButtons}</nav>
