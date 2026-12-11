@@ -115,7 +115,7 @@ Archify で 1 ページにまとめて答えて：API の P99 が 80 ms から 6
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsors/Devin_Primary_Logo_Light.svg" />
     <img src="docs/assets/sponsors/Devin_Primary_Logo.svg" alt="Devin" width="320" />
   </picture></a><br/>
-  <strong>Devin Ambassador。</strong> Archify の作者は Devin Ambassador です。支援の表明として、またより多くの開発者に Devin を知ってもらうために、自発的にここに Devin を掲載しています。<br/><br/>
+  Archify の開発や自動 PR レビューの多くは Devin で行われているため、より多くの開発者に Devin を知ってもらうべく、自発的にここに掲載しています。<br/><br/>
   <strong><a href="https://devin.ai">Devin を見る →</a></strong>
 </td>
 </tr>
