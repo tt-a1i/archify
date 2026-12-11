@@ -24,7 +24,6 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
               <img class="strip-devin-for-dark" src={`${sponsorAssetBase}/Devin_Symbol_Light.svg`} width="22" height="25" alt="" />
             </span>
             <strong data-en={devinAmbassador.name.en} data-zh={devinAmbassador.name.zh}>{devinAmbassador.name.en}</strong>
-            <span class="strip-tag" data-en="Ambassador" data-zh="Ambassador">Ambassador</span>
           </a>
         </li>
 
@@ -132,20 +131,6 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
   }
   :global(html[data-theme="dark"]) .strip-devin-icon .strip-devin-for-dark {
     display: block;
-  }
-  .strip-tag {
-    padding: 0.12rem 0.45rem;
-    border-radius: 999px;
-    background: rgba(37, 99, 235, 0.12);
-    color: #2563eb;
-    font-family: var(--font-mono);
-    font-size: 0.5625rem;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-  }
-  :root[data-theme="dark"] .strip-tag {
-    color: #60a5fa;
-    background: rgba(96, 165, 250, 0.15);
   }
   .strip-more {
     display: inline-flex;

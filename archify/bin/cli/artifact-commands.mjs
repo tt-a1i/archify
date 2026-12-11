@@ -144,8 +144,18 @@ async function commandPatch(rawArgs, cliPath) {
     const delivery=runNode([cliPath,'deliver','explainer',input,output,'--quality',qualityArgs.quality || prepared.bundle.quality || 'standard','--writing',prepared.bundle.writingMode || 'warn',...(repoArgs.repoRoot?['--repo-root',repoArgs.repoRoot]:[]),'--json'],{stdio:'pipe',env:{ARCHIFY_EXPLAINER_PREPARED:preparedFile},maxBuffer:artifactCheckMaxBuffer()});
     let receipt;
     try {receipt=JSON.parse(delivery.stdout);} catch {throw new Error('Patch delivery did not return a structured receipt.');}
-    const { computeExplainerRevision } = await import('../../explainer/revision.mjs');
-    const result={...receipt,command:'patch',panelId,original:{path:path.resolve(artifact),revision:prepared.previousRevision,sourceSha256:prepared.previousSourceSha256},replacement:{path:path.resolve(replacement)},revision:computeExplainerRevision(prepared.bundle),sourceSha256:prepared.bundle.source.sha256};
+// The delivered page stamps the trimmed revision onto its manifest. When the
+// delivery succeeded, report that revision so the receipt agrees with the page;
+// a failed delivery leaves the previous output untouched, so keep the prepared
+// bundle revision for the failure receipt.
+const { computeExplainerRevision } = await import('../../explainer/revision.mjs');
+let deliveredRevision = computeExplainerRevision(prepared.bundle);
+if (delivery.status === 0) {
+  const { scanHtml } = await import('../../explainer/check.mjs');
+  const deliveredManifest = JSON.parse(scanHtml(fs.readFileSync(output, 'utf8')).scripts.find(script => script.attrs.id === 'explainer-manifest').text);
+  deliveredRevision = deliveredManifest.revision;
+}
+    const result={...receipt,command:'patch',panelId,original:{path:path.resolve(artifact),revision:prepared.previousRevision,sourceSha256:prepared.previousSourceSha256},replacement:{path:path.resolve(replacement)},revision:deliveredRevision,sourceSha256:prepared.bundle.source.sha256};
     if(json)console.log(JSON.stringify(result,null,2));
     else if(result.ok)console.log(`patched ${panelId} ${result.output}`);
     else console.error(formatDiagnostics(result.error,result.diagnostics));
