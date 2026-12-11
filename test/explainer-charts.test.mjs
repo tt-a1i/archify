@@ -393,6 +393,29 @@ test('a frontmatter xyChart direction that turns the chart horizontal keeps its 
   assert.match(vertical.svg, /transform="rotate\(-45 [\d.]+ [\d.]+\)">a much longer first category<\/text>/, 'a vertical frontmatter chart still gets its labels fitted');
 });
 
+test('a quoted frontmatter key or a comment still keeps a horizontal numeric axis', async () => {
+  const { compileExplainerChart } = await import('../archify/explainer/charts.mjs');
+  const chartBody = 'xychart-beta\n  x-axis ["a much longer first category", "ok", "B", "C", "D", "E"]\n  bar [1, 2, 3, 4, 5, 6]';
+  const sources = [
+    ['quoted config', `---\n"config":\n  xyChart:\n    chartOrientation: horizontal\n---\n${chartBody}`],
+    ['single quoted config', `---\n'config':\n  xyChart:\n    chartOrientation: horizontal\n---\n${chartBody}`],
+    ['comment before xyChart', `---\nconfig:\n# Chart settings\n  xyChart:\n    chartOrientation: horizontal\n---\n${chartBody}`],
+    ['quoted nested keys', `---\nconfig:\n  "xyChart":\n    "chartOrientation": horizontal\n---\n${chartBody}`],
+    ['quoted flow config', `---\n"config": { xyChart: { chartOrientation: horizontal } }\n---\n${chartBody}`],
+    ['quoted flow keys', `---\nconfig: { "xyChart": { "chartOrientation": horizontal } }\n---\n${chartBody}`],
+    ['comment between keys', `---\nconfig:\n  xyChart:\n    chartOrientation: vertical\n# note\n    chartOrientation: horizontal\n---\n${chartBody}`],
+  ];
+  for (const [name, source] of sources) {
+    const chart = compileExplainerChart(source);
+    assert.equal(chart.error, undefined, name);
+    assert.match(chart.svg, /text-anchor="middle">0<\/text>/, `${name} keeps numeric ticks`);
+    assert.doesNotMatch(chart.svg, /text-anchor="middle">ok<\/text>/, `${name} does not move a category onto the value axis`);
+    assert.doesNotMatch(chart.svg, /rotate\(-45|writing-mode="vertical-rl"/, name);
+  }
+  const vertical = compileExplainerChart(`---\n"config":\n  xyChart:\n    chartOrientation: vertical\n---\n${chartBody}`);
+  assert.match(vertical.svg, /transform="rotate\(-45 [\d.]+ [\d.]+\)">a much longer first category<\/text>/, 'a quoted vertical config still gets its labels fitted');
+});
+
 test('a top-level chartOrientation key does not override the drawn orientation', async () => {
   const { compileExplainerChart } = await import('../archify/explainer/charts.mjs');
   const topLevel = compileExplainerChart('---\nchartOrientation: horizontal\n---\nxychart-beta\n  x-axis ["a much longer first category", "ok", "B", "C", "D", "E"]\n  bar [1, 2, 3, 4, 5, 6]');
