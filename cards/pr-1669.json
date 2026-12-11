@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1669,
+  "author": "AdityaxDeore",
+  "title": "fix(explainer): scope shared payload to cited excerpts and plotted series (#1594)",
+  "mergedAt": "2026-12-11T15:19:28Z",
+  "mergeCommit": "c0c9f7404cf4fabc1919ea47108c47bb4851cd1f",
+  "url": "https://github.com/tt-a1i/archify/pull/1669"
+}
