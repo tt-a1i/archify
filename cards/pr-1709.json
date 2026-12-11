@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1709,
+  "author": "Jay1023CN",
+  "title": "fix(explainer): 兼容旧版 Chrome 的 iframe 父帧字段",
+  "mergedAt": "2026-12-11T15:27:27Z",
+  "mergeCommit": "a5077389dc9aebe1103f3a2f66c1027d89690453",
+  "url": "https://github.com/tt-a1i/archify/pull/1709"
+}
