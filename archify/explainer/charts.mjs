@@ -149,18 +149,20 @@ function placeCategoryTitle(svg, depth, fontSize) {
 // Pele reads chartOrientation from an init directive or a frontmatter config block before it
 // renders, and a header value still wins over both. Reading that one field keeps the fitter off
 // a chart drawn horizontally. Only the nested xyChart key counts in frontmatter: Pele ignores a
-// top-level chartOrientation, so this module ignores it too.
+// top-level chartOrientation, so this module ignores it too. A repeated key resolves to its last
+// value, matching the JSON and YAML parsers Pele renders from.
 function directiveDirection(text) {
   let direction;
   for (const [, body] of text.replace(/'/gu, '"').matchAll(/%%\{([\s\S]*?)\}%%/gu)) {
-    const value = /"chartOrientation"\s*:\s*"(horizontal|vertical)"/u.exec(body)?.[1];
-    if (value) direction = value;
+    for (const [, value] of body.matchAll(/"chartOrientation"\s*:\s*"(horizontal|vertical)"/gu)) direction = value;
   }
   if (direction) return direction;
   const frontMatter = /^---\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)/u.exec(text)?.[1];
   if (!frontMatter) return direction;
-  const flow = /xyChart\s*:\s*\{[^}]*?chartOrientation\s*:\s*["']?(horizontal|vertical)["']?/u.exec(frontMatter)?.[1];
-  if (flow) return flow;
+  for (const [, body] of frontMatter.matchAll(/xyChart\s*:\s*\{([^}]*)\}/gu)) {
+    for (const [, value] of body.matchAll(/chartOrientation\s*:\s*["']?(horizontal|vertical)["']?/gu)) direction = value;
+  }
+  if (direction) return direction;
   let xyIndent = -1;
   for (const line of frontMatter.split(/\r?\n/u)) {
     const indent = line.length - line.trimStart().length;
@@ -170,7 +172,7 @@ function directiveDirection(text) {
     }
     if (line.trim() && indent <= xyIndent) break;
     const value = /^\s*chartOrientation\s*:\s*["']?(horizontal|vertical)["']?/u.exec(line)?.[1];
-    if (value) return value;
+    if (value) direction = value;
   }
   return direction;
 }
