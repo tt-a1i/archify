@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1706,
+  "author": "asts-top",
+  "title": "fix(code-analysis): explain depth-limited Rust call resolution",
+  "mergedAt": "2026-12-11T01:22:16Z",
+  "mergeCommit": "e72f5b93dadb1740038d2f04b88b047f73a8c627",
+  "url": "https://github.com/tt-a1i/archify/pull/1706"
+}
