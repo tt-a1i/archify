@@ -16,6 +16,37 @@ const chrome=process.env.ARCHIFY_CHROME || process.env.ARCHIFY_EXPLAINER_BROWSER
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'archify-explainer-browser-tests-'));
 function artifact(name,html){const file=path.join(dir,name+'.html');fs.writeFileSync(file,html);return file;}
 const style='<style>body{font:16px/1.5 sans-serif;margin:20px;color:#171717;background:white}button{font:inherit}:focus-visible{outline:2px solid blue}@media(prefers-color-scheme:dark){body{background:#171717;color:white}}</style>';
+test('native Viewer inspection finds srcdoc iframes with either CDP parent field',async()=>{
+ for (const field of ['parentFrameId','parentId']) {
+  const frameId='outer';
+  const calls=[];
+  const targetInfos=[
+   {targetId:'other-frame',type:'iframe',[field]:'other-parent',url:'about:srcdoc'},
+   {targetId:'other-url',type:'iframe',[field]:frameId,url:'about:blank'},
+   {targetId:'other-type',type:'page',[field]:frameId,url:'about:srcdoc'},
+   {targetId:'viewer',type:'iframe',[field]:frameId,url:'about:srcdoc'},
+  ];
+  const browser={sessionPromise:Promise.resolve('outer-session'),cdp:{async send(method,params,session){
+   calls.push([method,params,session]);
+   switch(method){
+    case 'Page.getFrameTree': return {frameTree:{frame:{id:frameId}}};
+    case 'Target.getTargets': return {targetInfos};
+    case 'Target.attachToTarget': return {sessionId:'viewer-session'};
+    case 'Runtime.enable':
+    case 'Target.detachFromTarget': return {};
+    case 'Runtime.evaluate': return {result:{value:{hasViewer:true}}};
+    default: assert.fail(`Unexpected CDP method: ${method}`);
+   }
+  }}};
+  assert.deepEqual(await inspectNativeViewer(browser),{available:true,targetId:'viewer',hasViewer:true,errors:[]},field);
+  assert.deepEqual(calls.find(([method])=>method==='Target.attachToTarget')?.[1],{targetId:'viewer',flatten:true});
+  assert.deepEqual(calls.at(-1).slice(0,2),['Target.detachFromTarget',{sessionId:'viewer-session'}]);
+  targetInfos.pop();
+  calls.length=0;
+  assert.deepEqual(await inspectNativeViewer(browser),{available:false,errors:[]},field);
+  assert.deepEqual(calls.map(([method])=>method),['Page.getFrameTree','Target.getTargets']);
+ }
+});
 test('common public HTML QA measures real keyboard, references, themes and horizontal layout without Archify markers',{skip:!chrome},async()=>{
  const browser=new ChromeVisualBrowser(chrome);try {
   const file=artifact('public',`<!doctype html><html><head>${style}</head><body><h1 id="answer">A public answer</h1><p>Readable content</p><a href="#answer">Answer</a><button>Choose</button></body></html>`);
