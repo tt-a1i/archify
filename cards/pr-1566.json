@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1566,
+  "author": "humingyu234",
+  "title": "fix(workflow): route around a short reversed entry",
+  "mergedAt": "2026-12-11T01:33:32Z",
+  "mergeCommit": "1f252f6e3a4b2b5741f0fa28a4dbbcf955e4ab46",
+  "url": "https://github.com/tt-a1i/archify/pull/1566"
+}
