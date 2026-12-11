@@ -82,6 +82,7 @@
       : Math.min(meta.duration, Math.max(0, time));
     currentTime = wrapped;
     range.value = wrapped.toFixed(2);
+    if (meta.duration > 0) range.style.setProperty('--progress', (wrapped / meta.duration * 100).toFixed(2) + '%');
     clock.textContent = `${wrapped.toFixed(1)}s / ${meta.duration.toFixed(1)}s`;
     const activeStep = resolveActiveStepIndex(wrapped);
     stepButtons.forEach((btn, idx) => btn.classList.toggle('is-active', idx === activeStep));
