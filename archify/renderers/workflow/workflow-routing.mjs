@@ -1078,14 +1078,15 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
         )) === index).slice(0, 8) : [];
       // A crowded fan-out can exhaust the fixed corridor coordinates even with
       // distinct ports. Repair only interior segments of this automatic route;
-      // One pass over at most eight seeds and four offsets bounds the search.
+      // One pass over at most eight seeds and six offsets bounds the search.
+      // The 8px step clears a short reversed entry without moving the endpoint.
       for (const selected of repairSeeds) {
         if (selected.cost.sharedCorridorPx === 0) continue;
         const alternatives = [];
         for (let segment = 1; segment < selected.points.length - 2; segment += 1) {
           const a = selected.points[segment], b = selected.points[segment + 1];
           const axis = a[0] === b[0] ? 0 : 1;
-          for (const offset of [-16, 16, -32, 32]) {
+          for (const offset of [-8, 8, -16, 16, -32, 32]) {
             const points = selected.points.map(point => [...point]);
             points[segment][axis] += offset;
             points[segment + 1][axis] += offset;

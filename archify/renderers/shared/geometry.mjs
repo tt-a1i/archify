@@ -297,7 +297,7 @@ function sameRelationship(left, right) {
   return Boolean(left.id && right.id && left.id === right.id && left.from === right.from && left.to === right.to);
 }
 
-function relationshipSubject(diagramType, relationCollection, relationIndex, relation) {
+export function relationshipSubject(diagramType, relationCollection, relationIndex, relation) {
   return {
     diagramType,
     collection: relationCollection,
@@ -1178,6 +1178,7 @@ export function cleanLabelRouteClearanceProblems({
   showcaseOnly = true,
   threshold = 4,
   routeHint = 'adjust labelAt, labelDx, labelDy, or labelSegment; otherwise adjust the other relationship route/via/channel',
+  onDiagnostic = recordDiagnostic,
 }) {
   const activeProfile = qualityProfileForGate(profile, profileIsAuthoritative);
   if (showcaseOnly && activeProfile !== 'showcase') return [];
@@ -1199,7 +1200,7 @@ export function cleanLabelRouteClearanceProblems({
       ? [`If the label position is optional, remove labelAt from ${relationCollection}[${hit.labelRelationIndex}] and validate again.`, hint]
       : [hint];
     const message = `[composition/label-route-clearance] ${profileName} ${diagramType} label "${hit.label?.label || hit.labelRelation?.label || ''}" on ${describe(hit.labelRelation, hit.labelRelationIndex)} is ${clearance}px from ${describe(hit.otherRelation, hit.otherRelationIndex)} segment ${hit.segmentIndex} [${from}] -> [${to}] (label rect ${formatRect(hit.rect)}; minimum ${threshold}px) — ${hint}.`;
-    recordDiagnostic({
+    onDiagnostic({
       code: 'composition/label-route-clearance',
       severity: 'error',
       message,
@@ -1497,6 +1498,36 @@ function mergeBorderOverlaps(overlaps, border) {
     start: horizontal ? [interval.low, fixed] : [fixed, interval.low],
     end: horizontal ? [interval.high, fixed] : [fixed, interval.high],
   }));
+}
+
+export function reversedEntryOverlaps(points, otherPoints) {
+  const route = normalizeRoutePoints(points);
+  const other = normalizeRoutePoints(otherPoints);
+  if (route.length < 2 || other.length < 2) return [];
+  const entryStart = other.at(-2);
+  const entryEnd = other.at(-1);
+  const entryDelta = [entryEnd[0] - entryStart[0], entryEnd[1] - entryStart[1]];
+  const overlaps = [];
+  for (let index = 0; index < route.length - 1; index += 1) {
+    const overlap = collinearAxisOverlap(route[index], route[index + 1], entryStart, entryEnd);
+    if (!overlap) continue;
+    const delta = [route[index + 1][0] - route[index][0], route[index + 1][1] - route[index][1]];
+    if (delta[0] * entryDelta[0] + delta[1] * entryDelta[1] >= 0) continue;
+    overlaps.push({
+      length: overlap.length,
+      start: overlap.start,
+      end: overlap.end,
+    });
+  }
+  return overlaps;
+}
+
+export function sameReversedEntrySpan(a, b) {
+  return Boolean(a && b)
+    && Math.abs(a.start[0] - b.start[0]) <= 0.0001
+    && Math.abs(a.start[1] - b.start[1]) <= 0.0001
+    && Math.abs(a.end[0] - b.end[0]) <= 0.0001
+    && Math.abs(a.end[1] - b.end[1]) <= 0.0001;
 }
 
 function collinearAxisOverlap(a, b, c, d) {

@@ -2781,10 +2781,10 @@ test('early causal failures retain diagnostic-only receipts after a complete rej
 
 
 test('rejected layout receipt belongs to the selected best route-order attempt', (t) => {
-  // K3,3 cannot be drawn without a crossing or shared corridor. A better
-  // automatic route may change the failure, but cannot make this graph planar.
-  // This keeps receipt/diagnostic binding covered without freezing an avoidable
-  // routing failure that a later planner can legitimately solve.
+  // K3,3 cannot be drawn without a crossing, a shared corridor, or a reversed
+  // entry. A better automatic route may change the failure, but cannot make
+  // this graph planar. This keeps receipt/diagnostic binding covered without
+  // freezing an avoidable routing failure that a later planner can solve.
   const document = workflow({
     lanes: [0, 1, 2].map(index => ({ id: `l${index}`, label: `Lane ${index}` })),
     nodes: [0, 1, 2].flatMap(index => ['a', 'b'].map(side => ({
@@ -2804,7 +2804,7 @@ test('rejected layout receipt belongs to the selected best route-order attempt',
   assert.equal(result.receipt.nodes.length, document.nodes.length);
   assert.equal(result.receipt.edges.length, document.edges.length);
   for (const diagnostic of result.diagnostics) {
-    assert.ok(['composition/proper-crossing', 'composition/ambiguous-corridor'].includes(diagnostic.code));
+    assert.ok(['composition/proper-crossing', 'composition/ambiguous-corridor', 'composition/reversed-entry-overlap'].includes(diagnostic.code));
     const first = result.receipt.edges.find(({ id }) => id === diagnostic.subject.id).points;
     const other = result.receipt.edges.find(({ id }) => id === diagnostic.evidence.otherRelationship.id).points;
     const [a, b] = first.slice(diagnostic.evidence.segmentIndex, diagnostic.evidence.segmentIndex + 2);
@@ -2830,6 +2830,11 @@ test('rejected layout receipt belongs to the selected best route-order attempt',
       expectedTo[axis] = high;
       assert.deepEqual(diagnostic.evidence.from, expectedFrom);
       assert.deepEqual(diagnostic.evidence.to, expectedTo);
+      if (diagnostic.code === 'composition/reversed-entry-overlap') {
+        const delta = [b[0] - a[0], b[1] - a[1]];
+        const entry = [d[0] - c[0], d[1] - c[1]];
+        assert.ok(delta[0] * entry[0] + delta[1] * entry[1] < 0);
+      }
     }
   }
   assert.deepEqual(document, original);
