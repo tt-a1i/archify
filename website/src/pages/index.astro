@@ -1,0 +1,485 @@
+---
+import { version, versioned } from '../data/site';
+import { productChannel } from '../data/product-facts';
+import SupportedDiagrams from '../components/SupportedDiagrams.astro';
+import SiteLayout from '../layouts/SiteLayout.astro';
+import Navigation from '../components/Navigation.astro';
+import Brand from '../components/Brand';
+import SponsorsStrip from '../components/SponsorsStrip.astro';
+import ProductFacts from '../components/ProductFacts.astro';
+import ContributorsBand from '../components/ContributorsBand.astro';
+import { contributorLinks } from '../data/contributor-links';
+import { sourceRef } from '../data/product-facts';
+import { defaultProofLabels } from '../data/default-proof-labels.mjs';
+import head from '../data/index-head.html?raw';
+import css from '../styles/index.css?raw';
+import pageScript from '../scripts/index.js?raw';
+import clipboardScript from '../scripts/clipboard.js?raw';
+
+const diagramTypes = [
+  ['arch', 'Architecture', 'What is it made of?'],
+  ['wf', 'Workflow', 'What happens next?'],
+  ['seq', 'Sequence', 'Who says what, in what order?'],
+  ['flow', 'Data flow', 'Where does it all go?'],
+  ['life', 'Lifecycle', 'Where does it stand now?'],
+  ['erd', 'Entity-relationship', 'How does the data relate?'],
+  ['class', 'Class / interface', 'Which types fulfil which contracts?'],
+  ['tree', 'Tree', 'How is it organised?'],
+  ['timeline', 'Timeline', 'What happened, and when?'],
+  ['waterfall', 'Waterfall', 'Where did the time go?'],
+];
+const installCommand = 'npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent claude-code --global --copy --yes';
+const { lang = 'en' } = Astro.props;
+---
+<SiteLayout page="index" lang={lang} head={versioned(head)} css={css}>
+
+  <!-- NAV -->
+  <Navigation page="index" />
+  <main id="main-content">
+
+  <!-- HERO — centered statement; the live artifact window peeks in below the fold line -->
+  <section class="hero" data-proof-aperture="first-fold">
+    <div class="hero-aura" aria-hidden="true"><div class="hero-spot"></div><div class="hero-horizon"></div></div>
+    <div class="hero-copy">
+      <a class="hero-eyebrow fade-up" href="https://github.com/tt-a1i/archify/blob/main/CHANGELOG.md" target="_blank" rel="noopener">
+        <span class="eyebrow-tag">v{version}</span>
+        <span data-i18n="hero-badge">{productChannel === 'development' ? "Development Agent Skill · see what's new" : "Stable Agent Skill · see what's new"}</span>
+        <span class="eyebrow-arrow" aria-hidden="true">→</span>
+      </a>
+      <h1 data-i18n="hero-h1"><span class="l">Ask in plain words.</span><span class="l">Get answers <em>you can trust.</em></span></h1>
+      <p class="hero-sub fade-up d2" data-i18n="hero-sub">A leave plan, a P99 spike, a first HTTPS visit, or a whole codebase — your AI agent answers with an explorable map, or a one-page answer that puts the conclusion first and cites its sources. Either way it is one HTML file, validated before it ships.</p>
+      <div class="hero-actions fade-up d3">
+        <div class="cmd-chip">
+          <span data-en="Paste into your agent to install" data-zh="复制给 Agent 安装">Paste into your agent to install</span>
+          <button class="cmd-copy" type="button" aria-describedby="hero-copy-status" data-copy-text="Install Archify for me by reading https://raw.githubusercontent.com/tt-a1i/archify/main/llms.txt" aria-label="Copy installation prompt">
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><rect x="4.5" y="4.5" width="8" height="8" rx="1.5" stroke="currentColor" stroke-width="1.3"/><path d="M9.5 4.5V3A1.5 1.5 0 0 0 8 1.5H3A1.5 1.5 0 0 0 1.5 3v5A1.5 1.5 0 0 0 3 9.5h1.5" stroke="currentColor" stroke-width="1.3"/></svg>
+            <span class="cmd-copy-label" data-i18n="copy">Copy</span>
+          </button>
+        </div>
+        <p id="hero-copy-status" class="copy-status" role="status" aria-live="polite"></p>
+        <code id="hero-copy-fallback" class="copy-fallback" hidden>Install Archify for me by reading https://raw.githubusercontent.com/tt-a1i/archify/main/llms.txt</code>
+        <a class="btn btn-primary" href="start.html">
+          <span data-i18n="hero-cta">Get started</span>
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M2 7h10M7 2l5 5-5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </a>
+        <button class="btn btn-ghost demo-trigger" id="demo-open" type="button" aria-haspopup="dialog">
+          <span class="play-ring" aria-hidden="true"><svg width="8" height="9" viewBox="0 0 9 10" fill="none"><path d="M1 1.2v7.6L8 5z" fill="currentColor"/></svg></span>
+          <span data-i18n="demo-watch">Watch the 60s tour</span>
+        </button>
+      </div>
+      <div class="hero-meta fade-up d4">
+        <span class="hero-works"><span data-i18n="hero-works">Works with</span>
+          <span class="works-item"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.033 9.867l2.554 1.483a.589.589 0 00.592 0l2.554-1.483.01-.008a.608.608 0 00.11-.084l.013-.015a.631.631 0 00.076-.1c.003-.005.008-.01.01-.016a.558.558 0 00.052-.125l.007-.028a.611.611 0 00.019-.14V7.868c0-.572.307-1.105.8-1.392a1.595 1.595 0 011.598 0l1.277.742a.54.54 0 00.129.053l.028.01c.044.01.088.015.133.016h.006l.013-.002a.587.587 0 00.27-.074l.011-.004 2.554-1.483a.596.596 0 00.297-.516V2.253a.595.595 0 00-.297-.516L12.293.257a.587.587 0 00-.591 0L9.148 1.737l-.01.01a.609.609 0 00-.109.083l-.014.015a.632.632 0 00-.076.1c-.003.005-.008.01-.01.016a.57.57 0 00-.052.124l-.007.028a.612.612 0 00-.018.14v1.483c0 .572-.307 1.105-.8 1.393a1.597 1.597 0 01-1.599 0l-1.276-.742a.603.603 0 00-.13-.053l-.028-.008a.658.658 0 00-.133-.018h-.02a.57.57 0 00-.269.074c-.003.002-.008.002-.012.005L2.033 5.872a.596.596 0 00-.297.515v2.966c0 .213.113.41.297.515z" fill="#3969CA"/><path d="M15.943 10.607a1.596 1.596 0 011.599 0l1.276.74c.041.025.085.04.13.055l.028.008c.043.01.088.016.133.018h.005c.005 0 .01-.002.014-.003a.474.474 0 00.122-.016l.021-.005a.616.616 0 00.126-.052c.004-.002.009-.002.013-.005l2.554-1.482a.597.597 0 00.297-.516V6.383a.596.596 0 00-.297-.515l-2.552-1.483a.587.587 0 00-.592 0l-2.553 1.482-.011.008a.61.61 0 00-.108.084l-.014.016a.637.637 0 00-.076.1c-.003.005-.008.01-.01.016a.57.57 0 00-.052.124l-.007.029a.612.612 0 00-.018.14v1.482c0 .572-.307 1.105-.8 1.393a1.597 1.597 0 01-1.599 0l-1.276-.742a.584.584 0 00-.13-.053l-.028-.008a.62.62 0 00-.133-.018h-.02a.587.587 0 00-.269.074l-.012.004L9.15 10a.596.596 0 00-.296.516v2.966c0 .212.112.409.296.515l2.554 1.483s.008.002.012.005c.04.022.082.04.126.052l.02.004a.57.57 0 00.123.017l.014.002h.006c.054 0 .108-.01.16-.025a.587.587 0 00.13-.054l1.277-.741a1.597 1.597 0 012.398 1.392v1.482c0 .049.007.095.019.14l.007.028a.619.619 0 00.051.125c.004.006.008.01.01.016a.6.6 0 00.076.1l.014.015c.033.032.069.06.108.084.004.002.006.006.011.008l2.554 1.483a.59.59 0 00.593 0l2.554-1.483a.597.597 0 00.296-.516v-2.965a.595.595 0 00-.296-.516l-2.554-1.483s-.008-.002-.012-.005a.54.54 0 00-.126-.051c-.007-.003-.013-.003-.02-.005a.635.635 0 00-.125-.017h-.018a.557.557 0 00-.16.026.588.588 0 00-.13.053l-1.276.742a1.595 1.595 0 01-1.598 0 1.615 1.615 0 010-2.785l-.005-.001z" fill="#21C19A"/><path d="M14.848 18.265l-2.554-1.482-.012-.005a.526.526 0 00-.126-.052c-.007-.002-.014-.002-.02-.005a.64.64 0 00-.124-.017h-.02a.56.56 0 00-.16.026.588.588 0 00-.13.053l-1.276.742a1.594 1.594 0 01-1.598 0c-.493-.286-.8-.82-.8-1.393V14.65a.563.563 0 00-.018-.14l-.008-.028a.604.604 0 00-.051-.124l-.01-.017a.603.603 0 00-.076-.1l-.014-.015a.596.596 0 00-.109-.084c-.003-.002-.005-.006-.01-.008L5.178 12.65a.587.587 0 00-.591 0l-2.554 1.483a.596.596 0 00-.297.516v2.965c0 .213.113.41.297.516l2.554 1.483.012.004a.618.618 0 00.267.074l.016.002h.007a.55.55 0 00.16-.026.584.584 0 00.129-.053l1.277-.742a1.597 1.597 0 012.398 1.393v1.482c0 .05.007.095.019.14l.007.028c.013.044.03.085.051.125l.01.016c.022.036.047.07.076.1l.014.015c.032.032.069.06.109.084l.01.008 2.554 1.483a.587.587 0 00.593 0l2.554-1.483a.596.596 0 00.296-.515v-2.966a.596.596 0 00-.296-.516h-.002z" fill="#0294DE"/></svg>Devin</span>
+          <span class="works-item"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#d97757" d="m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"/></svg>Claude Code</span>
+          <span class="works-item"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z"/></svg>Codex</span>
+          <span class="works-item"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M11.503.131 1.891 5.678a.84.84 0 0 0-.42.726v11.188c0 .3.162.575.42.724l9.609 5.55a1 1 0 0 0 .998 0l9.61-5.55a.84.84 0 0 0 .42-.724V6.404a.84.84 0 0 0-.42-.726L12.497.131a1.01 1.01 0 0 0-.996 0M2.657 6.338h18.55c.263 0 .43.287.297.515L12.23 22.918c-.062.107-.229.064-.229-.06V12.335a.59.59 0 0 0-.295-.51l-9.11-5.257c-.109-.063-.064-.23.061-.23"/></svg>Cursor</span>
+          <span class="works-item"><svg viewBox="0 0 800 800" aria-hidden="true"><path fill="#F09082" d="M165.29 165.29H517.36V400H400V282.65H165.29Z"/><path fill="#4D9ABF" d="M165.29 282.65H282.65V400H400V517.36H282.65V634.72H165.29Z"/><path fill="#F1BE58" d="M517.36 400H634.72V634.72H517.36Z"/></svg>Pi</span>
+          <span class="works-item"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M22 24H2V0h20zM17 4.8H7v14.4h10z"/></svg>OpenCode</span>
+        </span>
+        <a class="hero-stars" href="https://github.com/tt-a1i/archify" target="_blank" rel="noopener">
+          <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 .2a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.72 1.22 1.88.87 2.34.66.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.03 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.66 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 8 .2Z"/></svg>
+          <span class="stars-count" data-gh-stars hidden></span>
+          <span data-i18n="hero-stars">stars on GitHub</span>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <!-- LIVE STAGE — one real artifact, pinned; scrolling drives its semantic camera -->
+  <section class="stage" id="tour" aria-labelledby="tour-title">
+    <h2 class="sr-only" id="tour-title" data-i18n="tour-title">Live artifact tour</h2>
+    <div class="stage-pin">
+      <div class="stage-window" id="hero-proof-stage" data-proof-playback="first-fold-once" data-mode="map">
+        <div class="window-bar">
+          <span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+          <div class="mode-switch" role="group" aria-label={lang === 'zh' ? '选择 Archify 生成什么' : 'Choose what Archify makes'}>
+            <span class="mode-thumb" aria-hidden="true"></span>
+            <button type="button" data-mode="map" aria-pressed="true"><span data-i18n="mode-map">Map</span></button>
+            <button type="button" data-mode="page" aria-pressed="false"><span data-i18n="mode-page">Page</span><i class="mode-new" data-i18n="mode-new">New</i></button>
+          </div>
+          <div class="proof-rail" id="proof-tabs" role="tablist" aria-label="Choose a live Archify proof">
+            <button class="spec-card" id="proof-tab-signal" type="button" role="tab" aria-controls="hero-proof-panel" aria-selected="true" tabindex="0" data-proof="signal" data-mode="map">
+              <span class="spec-idx">01</span><span class="spec-name">Agent Tool Call</span>
+            </button>
+            <button class="spec-card" id="proof-tab-blueprint" type="button" role="tab" aria-controls="hero-proof-panel" aria-selected="false" tabindex="-1" data-proof="blueprint" data-mode="map">
+              <span class="spec-idx">02</span><span class="spec-name">Production Deployment</span>
+            </button>
+            <button class="spec-card" id="proof-tab-classic" type="button" role="tab" aria-controls="hero-proof-panel" aria-selected="false" tabindex="-1" data-proof="classic" data-mode="map">
+              <span class="spec-idx">03</span><span class="spec-name">Cache Miss</span>
+            </button>
+            <button class="spec-card" id="proof-tab-leave" type="button" role="tab" aria-controls="hero-proof-panel" aria-selected="false" tabindex="-1" data-proof="leave" data-mode="map">
+              <span class="spec-idx">04</span><span class="spec-name">Annual Leave</span>
+            </button>
+            <button class="spec-card" id="proof-tab-tls" type="button" role="tab" aria-controls="hero-proof-panel" aria-selected="false" tabindex="-1" data-proof="tls" data-mode="page" hidden>
+              <span class="spec-idx">01</span><span class="spec-name">First HTTPS Visit</span>
+            </button>
+            <button class="spec-card" id="proof-tab-repo" type="button" role="tab" aria-controls="hero-proof-panel" aria-selected="false" tabindex="-1" data-proof="repo" data-mode="page" hidden>
+              <span class="spec-idx">02</span><span class="spec-name">Read a Repo</span>
+            </button>
+          </div>
+          <div class="window-address" aria-hidden="true">
+            <svg width="11" height="11" viewBox="0 0 12 12" fill="none"><rect x="2" y="5.5" width="8" height="5.5" rx="1.2" stroke="currentColor" stroke-width="1.2"/><path d="M4 5.5V4a2 2 0 1 1 4 0v1.5" stroke="currentColor" stroke-width="1.2"/></svg>
+            <span id="address-file">agent-tool-call.workflow.html</span><b id="address-hash"></b>
+          </div>
+          <a class="proof-open" id="proof-open" href="gallery/artifacts/agent-tool-call.workflow.html?present=1#focus=planner&amp;reach=downstream" target="_blank" rel="noopener" aria-label={lang === 'zh' ? '在新标签页打开交互图表' : 'Open the interactive diagram in a new tab'}>
+            <span data-i18n="proof-open">Open artifact</span><span aria-hidden="true">↗</span>
+          </a>
+        </div>
+        <div class="hero-frame" id="hero-proof-panel" role="tabpanel" aria-labelledby="proof-tab-signal">
+          <iframe id="hero-proof-frame" data-proof="signal" src="gallery/artifacts/agent-tool-call.workflow.html?embed=1&amp;theme=dark#focus=planner&amp;reach=downstream" title="Agent Tool Call live Archify proof" loading="eager" sandbox="allow-scripts allow-same-origin"></iframe>
+          <!-- A real explainer page, driven by the scroll; the reader opens it in a tab to use it. -->
+          <iframe id="hero-page-frame" class="page-frame" title="One-page answer live Archify proof" tabindex="-1" sandbox="allow-scripts allow-same-origin"></iframe>
+        </div>
+        <div class="beat-card" aria-live="polite">
+          <div class="beat-rail" role="group" aria-label="Camera beats" data-mode="map">
+            <button class="beat-tick" type="button" data-beat="0" aria-pressed="true"><span data-i18n="beat-0-k">Map</span></button>
+            <button class="beat-tick" type="button" data-beat="1" aria-pressed="false"><span data-i18n="beat-1-k">Focus</span></button>
+            <button class="beat-tick" type="button" data-beat="2" aria-pressed="false"><span data-i18n="beat-2-k">Upstream</span></button>
+            <button class="beat-tick" type="button" data-beat="3" aria-pressed="false"><span data-i18n="beat-3-k">Lens</span></button>
+          </div>
+          <div class="beat-rail" role="group" aria-label="Page beats" data-mode="page" hidden>
+            <button class="beat-tick" type="button" data-beat="0" aria-pressed="false"><span data-i18n="pbeat-0-k">Answer</span></button>
+            <button class="beat-tick" type="button" data-beat="1" aria-pressed="false"><span data-i18n="pbeat-1-k">Walk</span></button>
+            <button class="beat-tick" type="button" data-beat="2" aria-pressed="false"><span data-i18n="pbeat-2-k">Check</span></button>
+            <button class="beat-tick" type="button" data-beat="3" aria-pressed="false"><span data-i18n="pbeat-3-k">Style</span></button>
+            <button class="beat-tick" type="button" data-beat="4" aria-pressed="false"><span data-i18n="pbeat-4-k">Ask</span></button>
+          </div>
+          <p class="beat-meta"><span class="proof-live" data-i18n="proof-live">Live proof</span><span id="proof-meta" data-en={defaultProofLabels.meta.en} data-zh={defaultProofLabels.meta.zh}>{defaultProofLabels.meta.en}</span></p>
+          <h3 class="beat-title" id="beat-title" data-i18n="beat-0-t">The whole system, in one readable frame.</h3>
+          <p class="beat-body" id="beat-body" data-i18n="beat-0-b">This is the real generated artifact, not a screenshot. Lanes, boundaries, and every authored edge — scroll to move its camera.</p>
+          <strong class="sr-only" id="proof-title" data-en={defaultProofLabels.title.en} data-zh={defaultProofLabels.title.zh}>{defaultProofLabels.title.en}</strong>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- PROOF STRIP — receipts, not adjectives -->
+  <section class="receipts" aria-label="Archify at a glance">
+    <div class="container receipts-row">
+      <div class="receipt fade-up"><b>2</b><span data-i18n="stat-modes">Ways to answer: map or page</span></div>
+      <div class="receipt fade-up d1"><b>10</b><span data-i18n="stat-types">Diagram types</span></div>
+      <div class="receipt fade-up d2"><b>4</b><span data-i18n="stat-styles">Page styles, light and dark</span></div>
+      <div class="receipt fade-up d3"><b>9/9</b><span data-i18n="stat-checks">Validation checks per diagram</span></div>
+      <div class="receipt fade-up d4"><b>0</b><span data-i18n="stat-deps">Runtime dependencies</span></div>
+    </div>
+  </section>
+
+  <!-- COMPACT SPONSORS STRIP — links to full matrix on /community#sponsors -->
+  <SponsorsStrip />
+
+  <!-- ANSWERS — one-page explainers: the conclusion first, then panels that explain and can be checked -->
+  <section id="answers">
+    <div class="container">
+      <header class="section-head section-head-row fade-up">
+        <div>
+          <p class="section-label"><span>01</span><span data-i18n="label-answers">One-page answers</span></p>
+          <h2 class="section-heading" data-i18n="answers-h2">Ask a question. <em>Get a page you can check.</em></h2>
+        </div>
+        <p class="section-body" data-i18n="answers-body">Conclusion first, then one panel per question: tables, steps, charts and checked diagrams, with numbered sources and code pinned to a commit.</p>
+      </header>
+      <!-- Each plate holds the whole page; hovering scrolls through it top to bottom. -->
+      <div class="page-grid">
+        <a class="page-card fade-up" href="cases/explainer/p99-tail-latency.html" target="_blank" rel="noopener">
+          <span class="page-plate"><img src="assets/explainer/p99-tail-latency.webp" alt="接口 P99 从 80 ms 涨到 600 ms" loading="lazy" decoding="async" width="640" height="882"></span>
+          <span class="life-meta"><span class="life-lang">中文</span><span class="life-kind" data-i18n="style-clean">Clean · light</span><span class="life-open" aria-hidden="true">↗</span></span>
+          <span class="life-q" data-i18n="answers-p99-q">Why did P99 jump while the mean stayed flat?</span>
+        </a>
+        <a class="page-card fade-up d1" href="cases/explainer/tls-first-visit.html" target="_blank" rel="noopener">
+          <span class="page-plate"><img src="assets/explainer/tls-first-visit.webp" alt="What happens when a browser opens an HTTPS site for the first time?" loading="lazy" decoding="async" width="640" height="1124"></span>
+          <span class="life-meta"><span class="life-lang">EN</span><span class="life-kind" data-i18n="style-editorial">Editorial · dark</span><span class="life-open" aria-hidden="true">↗</span></span>
+          <span class="life-q" data-i18n="answers-tls-q">What crosses the wire before the first request?</span>
+        </a>
+        <a class="page-card fade-up d2" href="cases/explainer/finalize-delivery.html" target="_blank" rel="noopener">
+          <span class="page-plate"><img src="assets/explainer/finalize-delivery.webp" alt="Archify finalize 经过哪些模块？失败时旧产物怎么保住？" loading="lazy" decoding="async" width="640" height="1152"></span>
+          <span class="life-meta"><span class="life-lang">中文</span><span class="life-kind" data-i18n="style-product">Product · light</span><span class="life-open" aria-hidden="true">↗</span></span>
+          <span class="life-q" data-i18n="answers-repo-q">How does finalize keep the last good file? Read from the repo.</span>
+        </a>
+        <a class="page-card fade-up d3" href="cases/explainer/first-rental.html" target="_blank" rel="noopener">
+          <span class="page-plate"><img src="assets/explainer/first-rental.webp" alt="第一次在大城市租房，签合同前要确认哪些事？" loading="lazy" decoding="async" width="640" height="912"></span>
+          <span class="life-meta"><span class="life-lang">中文</span><span class="life-kind" data-i18n="style-swiss">Swiss · light</span><span class="life-open" aria-hidden="true">↗</span></span>
+          <span class="life-q" data-i18n="answers-rent-q">What should I confirm before signing a lease?</span>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <!-- DIAGRAM TYPES — compact index drives one preview plate -->
+  <section id="types">
+    <div class="container">
+      <header class="section-head section-head-row fade-up">
+        <div>
+          <p class="section-label"><span>02</span><span data-i18n="label-types">Diagram types</span></p>
+          <h2 class="section-heading" data-i18n="types-h2">Ten questions. <em>Ten kinds of map.</em></h2>
+        </div>
+        <p class="section-body" data-i18n="types-body">Ask the question you have. Archify picks the picture that answers it, whether it is a system, a database, an incident or your own plans.</p>
+      </header>
+
+      <div class="types-index">
+        <div class="types-col">
+        <ol class="types-list" id="types-list">
+          {diagramTypes.map(([key, kind, question], index) => (
+            <li class={index === 0 ? 'type-item is-active' : 'type-item'} data-type={key}>
+              <button type="button" aria-controls="type-preview" aria-pressed={index === 0 ? 'true' : 'false'}>
+                <span class="type-no">{String(index + 1).padStart(2, '0')}</span><span class="type-name"><small class="type-kind" data-i18n={`${key}-k`}>{kind}</small><span data-i18n={`${key}-h`}>{question}</span></span>
+              </button>
+            </li>
+          ))}
+        </ol>
+        <SupportedDiagrams />
+        </div>
+
+        <div class="type-preview fade-up d1" id="type-preview">
+          <div class="type-plate">
+            <img class="is-active" data-type="arch" src="assets/archify-architecture.png" alt="Architecture diagram" loading="lazy" decoding="async" width="2752" height="1544">
+            <img data-type="wf" src="assets/archify-workflow.png" alt="Workflow diagram" loading="lazy" decoding="async" width="2752" height="1544">
+            <img data-type="seq" src="assets/archify-sequence.png" alt="Sequence diagram" loading="lazy" decoding="async" width="2752" height="1544">
+            <img data-type="flow" src="assets/archify-dataflow.png" alt="Data flow diagram" loading="lazy" decoding="async" width="2752" height="1544">
+            <img data-type="life" src="assets/archify-lifecycle.png" alt="Lifecycle diagram" loading="lazy" decoding="async" width="2752" height="1544">
+            <img data-type="erd" src="assets/archify-erd.png" alt="Entity-relationship diagram" loading="lazy" decoding="async" width="2752" height="1544">
+            <img data-type="class" src="assets/archify-class.png" alt="Class and interface diagram" loading="lazy" decoding="async" width="2752" height="1544">
+            <img data-type="tree" src="assets/archify-tree.png" alt="Tree diagram" loading="lazy" decoding="async" width="2752" height="1544">
+            <img data-type="timeline" src="assets/archify-timeline.png" alt="Timeline diagram" loading="lazy" decoding="async" width="2752" height="1544">
+            <img data-type="waterfall" src="assets/archify-waterfall.png" alt="Waterfall diagram" loading="lazy" decoding="async" width="2752" height="1544">
+          </div>
+          <a class="type-more" href="cases/mco-runtime.html">
+            <span data-i18n="types-more-case">Read the source-backed MCO case</span>
+            <span class="type-more-sub" data-en="Read the MCO case · replay the source · try your own repo" data-zh="阅读 MCO 案例 · 复现源文件 · 换成自己的仓库">Read the MCO case · replay the source · try your own repo</span>
+            <span class="type-more-arrow" aria-hidden="true">→</span>
+          </a>
+          <a class="type-more" href="gallery.html">
+            <span data-i18n="types-more">Browse the full proof gallery</span>
+            <span class="type-more-sub" data-i18n="types-more-sub">Live artifacts · every preset · every type</span>
+            <span class="type-more-arrow" aria-hidden="true">↗</span>
+          </a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- REPOSITORY INSIGHT — Architecture Diagnosis, Story video and PR walkthroughs -->
+  <section id="insight">
+    <div class="container">
+      <header class="section-head section-head-row fade-up">
+        <div>
+          <p class="section-label"><span>03</span><span data-i18n="label-insight">Inside your code</span></p>
+          <h2 class="section-heading" data-i18n="insight-h2">Point it at a repo. <em>See where it hurts.</em></h2>
+        </div>
+        <p class="section-body" data-i18n="insight-body">Architecture Diagnosis is built into the Skill. It maps how your code really depends on itself, then lets you walk anyone through it as a story or a pull request.</p>
+      </header>
+      <div class="insight-layout">
+        <figure class="insight-plate fade-up">
+          <img class="insight-main" src="assets/code-analysis-views/atlas.png" alt="Atlas star map of the Archify package: modules around a ring, file dependencies drawn across it, findings and module coupling in the side panel" loading="lazy" decoding="async" width="1600" height="1000">
+          <img class="insight-inset" src="assets/code-analysis-views/atlas-3d.png" alt="Atlas 3D model of the same run: the most-depended-on module as the trunk, other modules branching at their dependency layer" loading="lazy" decoding="async" width="1600" height="1000">
+          <figcaption data-i18n="insight-caption">Atlas star map and 3D model · one offline HTML file</figcaption>
+        </figure>
+        <ol class="insight-list">
+          <li class="insight-item">
+            <p class="insight-k" data-i18n="insight-1-k">Architecture Diagnosis</p>
+            <h3 data-i18n="insight-1-h">Cycles, coupling and hotspots, linked to the source.</h3>
+            <p data-i18n="insight-1-p">Each finding opens the code behind it and comes with a fix task you can hand back to your agent. Next to an architecture diagram, every component shows its issue count. JS/TS, Python, Java, Go, Rust, C and C++.</p>
+            <p class="insight-prompt"><span aria-hidden="true">›</span><code data-i18n="insight-1-prompt">Use archify Code Analysis on this repository: show module coupling, dependency cycles and hotspots.</code></p>
+          </li>
+          <li class="insight-item">
+            <p class="insight-k" data-i18n="insight-2-k">Story video</p>
+            <h3 data-i18n="insight-2-h">Turn any diagram into a guided 1080p video.</h3>
+            <p data-i18n="insight-2-p">Your agent writes the scenes; the page gains a timeline and captions, and Export records WebM or MP4 at 60 fps.</p>
+          </li>
+          <li class="insight-item">
+            <p class="insight-k" data-i18n="insight-3-k">PR walkthrough</p>
+            <h3 data-i18n="insight-3-h">Show reviewers what a change touches.</h3>
+            <p data-i18n="insight-3-p">Changes are marked on the diagram itself and can be attached to a GitHub PR or GitLab MR. The archify-pr Skill, included in the default install, only offers this for material diffs.</p>
+          </li>
+        </ol>
+      </div>
+      <a class="type-more insight-more" href={`https://github.com/tt-a1i/archify/blob/${sourceRef}/archify/modules/code-analysis/docs/USAGE.md`} target="_blank" rel="noopener">
+        <span data-i18n="insight-more">Read the Code Analysis guide</span>
+        <span class="type-more-sub" data-i18n="insight-more-sub">Languages · toolchains · offline and live modes</span>
+        <span class="type-more-arrow" aria-hidden="true">↗</span>
+      </a>
+    </div>
+  </section>
+
+  <!-- TRUST — the four finalize gates beside a replay of a real run (output and receipt values are verbatim) -->
+  <section id="trust">
+    <div class="container">
+      <header class="section-head section-head-row fade-up">
+        <div>
+          <p class="section-label"><span>04</span><span data-i18n="label-trust">Verified delivery</span></p>
+          <h2 class="section-heading" data-i18n="trust-h2">Checked before <em>it reaches you.</em></h2>
+        </div>
+        <p class="section-body" data-i18n="trust-body">Finalize validates and delivers the artifact, then checks the file it delivered. A failed render never replaces the last good one.</p>
+      </header>
+      <div class="trust-layout" id="trust-run">
+        <ol class="gates">
+          <li class="gate" style="--d:1.5s"><span class="gate-no">01</span><div><h3><code>validate</code><span data-i18n="gate-1-h">The source means what it says</span></h3><p data-i18n="gate-1-p">Schema and references, then the layout itself: crossings, label clearance and legend room.</p></div><span class="gate-pass">PASS</span></li>
+          <li class="gate" style="--d:2.3s"><span class="gate-no">02</span><div><h3><code>deliver</code><span data-i18n="gate-2-h">Nothing half-written</span></h3><p data-i18n="gate-2-p">Rendered beside the target and swapped in atomically, so a failed render leaves your file as it was.</p></div><span class="gate-pass">PASS</span></li>
+          <li class="gate" style="--d:2.9s"><span class="gate-no">03</span><div><h3><code>check</code><span data-i18n="gate-3-h">The file is the one that was checked</span></h3><p data-i18n="gate-3-p">The delivered HTML is read back and checked again; the receipt records its hash.</p></div><span class="gate-pass">PASS</span></li>
+          <li class="gate" style="--d:3.6s"><span class="gate-no">04</span><div><h3><code>browser-check</code><span data-i18n="gate-4-h">Readable in a real browser</span></h3><p data-i18n="gate-4-p">Chrome checks overflow and text size at several desktop sizes. Opt-in for one-page answers.</p></div><span class="gate-pass">PASS</span></li>
+        </ol>
+        <figure class="run">
+          <div class="run-bar"><span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="run-title">finalize · cache-miss</span></div>
+          <div class="run-body">
+            <p class="t-line t-cmd" style="--d:0s"><span aria-hidden="true">$ </span>archify finalize sequence cache-miss.json cache-miss.html --browser-check</p>
+            <p class="t-line t-ok" style="--d:3.9s">finalize pass: cache-miss.html</p>
+            <p class="t-line" style="--d:4.05s">gates <b>validate:pass</b> <b>deliver:pass</b> <b>check:pass</b> <b>browser-check:pass</b></p>
+            <p class="t-line" style="--d:4.2s">receipt cache-miss.finalize.json</p>
+          </div>
+          <div class="receipt-sum">
+            <p class="sum-head" data-i18n="sum-head">From the receipt</p>
+            <div class="sum-row"><span class="sum-k">check</span><span class="sum-v"><b>9/9</b><span class="chips"><i style="--d:1.6s">single_svg</i><i style="--d:1.7s">finite_svg</i><i style="--d:1.8s">orthogonal_arrows</i><i style="--d:1.9s">label_route_clearance</i><i style="--d:2s">relationship_crossings</i><i style="--d:2.1s">relationship_corridors</i><i style="--d:2.2s">container_border_runs</i><i style="--d:2.3s">route_rhythm</i><i style="--d:2.4s">legend_clearance</i></span></span></div>
+            <div class="sum-row"><span class="sum-k">browser</span><span class="sum-v"><span class="chips"><i style="--d:3s">1440×900</i><i style="--d:3.15s">1600×1000</i><i style="--d:3.3s">1920×1080</i><i style="--d:3.45s">2048×1320</i></span><small data-i18n="sum-text">smallest node text 7 px · required 6 px</small></span></div>
+            <div class="sum-row"><span class="sum-k">sha256</span><span class="sum-v"><code>252f687dbe79fbf9…</code></span></div>
+          </div>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <!-- QUICK START -->
+  <section id="quickstart">
+    <div class="container">
+      <header class="section-head section-head-row fade-up">
+        <div>
+          <p class="section-label"><span>05</span><span data-i18n="label-qs">Quick start</span></p>
+          <h2 class="section-heading" data-i18n="qs-h2">Three steps. <em>One command.</em></h2>
+        </div>
+        <p class="section-body" data-i18n="qs-body">One checked Skill for Claude Code, Codex, Cursor, OpenCode, GitHub Copilot, and Devin. Pick your agent for the exact command.</p>
+      </header>
+
+      <div class="qs-layout">
+        <div class="terminal fade-up">
+          <div class="terminal-bar">
+            <div class="agent-tabs" role="tablist" aria-label="Choose your agent">
+              <button type="button" role="tab" aria-selected="true" tabindex="0" data-agent="claude-code">Claude Code</button>
+              <button type="button" role="tab" aria-selected="false" tabindex="-1" data-agent="codex">Codex</button>
+              <button type="button" role="tab" aria-selected="false" tabindex="-1" data-agent="cursor">Cursor</button>
+              <button type="button" role="tab" aria-selected="false" tabindex="-1" data-agent="opencode">OpenCode</button>
+              <button type="button" role="tab" aria-selected="false" tabindex="-1" data-agent="github-copilot">Copilot</button>
+              <button type="button" role="tab" aria-selected="false" tabindex="-1" data-agent="devin">Devin</button>
+            </div>
+          </div>
+          <div class="terminal-body" role="tabpanel">
+            <p class="install-cmt" data-i18n="term-c1"># Install globally for your agent</p>
+            <div class="install-line">
+              <p class="install-cmd"><span aria-hidden="true">$ </span><code id="agent-command">{installCommand}</code></p>
+              <button class="cmd-copy" type="button" aria-describedby="agent-copy-status" data-copy-from="agent-command" aria-label="Copy install command">
+                <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><rect x="4.5" y="4.5" width="8" height="8" rx="1.5" stroke="currentColor" stroke-width="1.3"/><path d="M9.5 4.5V3A1.5 1.5 0 0 0 8 1.5H3A1.5 1.5 0 0 0 1.5 3v5A1.5 1.5 0 0 0 3 9.5h1.5" stroke="currentColor" stroke-width="1.3"/></svg>
+                <span class="cmd-copy-label" data-i18n="copy">Copy</span>
+              </button>
+            </div>
+            <p id="agent-copy-status" class="copy-status" role="status" aria-live="polite"></p>
+            <p class="install-cmt" data-i18n="term-c2"># Or try it once with Codex, no permanent install</p>
+            <p class="install-cmd"><span aria-hidden="true">$ </span><code>npx skills use tt-a1i/archify@archify --agent codex</code></p>
+            <p class="install-cmt" data-i18n="term-c3"># Then just ask</p>
+            <p class="install-ask" data-i18n="term-ask">› Use Archify to plan my annual leave: 10 days, plus 2 comp days that expire at the end of June.</p>
+            <p class="install-ask" data-i18n="term-ask2">› Use Archify to answer as one page: our API's P99 went from 80 ms to 600 ms while the mean barely moved. Why?</p>
+          </div>
+        </div>
+
+        <ol class="steps fade-up d1">
+          <li class="step">
+            <span class="step-num">1</span>
+            <div><h3 data-i18n="step1-h">Install in one command</h3>
+            <p data-i18n="step1-p">Run the command for your agent, or open the <a href="start.html?agent=cursor&amp;type=architecture">agent-aware quick start</a> for project-scoped installs.</p></div>
+          </li>
+          <li class="step">
+            <span class="step-num">2</span>
+            <div><h3 data-i18n="step2-h">Describe it, or ask</h3>
+            <p data-i18n="step2-p">Describe the steps, people, parts, or states, or ask the question you have — or ask your agent to read a repository first.</p></div>
+          </li>
+          <li class="step">
+            <span class="step-num">3</span>
+            <div><h3 data-i18n="step3-h">Get a map or a page</h3>
+            <p data-i18n="step3-p">Ask for a map to explore, or a one-page answer for the conclusion and its reasons. Either way you get one self-contained HTML file to open in any browser and refine in chat.</p></div>
+          </li>
+        </ol>
+      </div>
+
+      <p class="guide-discovery"><a href="agent-diagrams.html" data-en="Learn to create and check diagrams with your agent →" data-zh="学习用 Agent 画图并检查结果 →">Learn to create and check diagrams with your agent →</a></p>
+
+      <details class="shortcut-drawer fade-up d2">
+        <summary class="shortcut-summary">
+          <span data-i18n="kbd-label">Inside every artifact</span>
+          <span class="shortcut-hint" data-en="12 viewer keyboard shortcuts · click to expand" data-zh="12 个 Viewer 键盘快捷键 · 点击展开">12 viewer keyboard shortcuts · click to expand</span>
+        </summary>
+        <div class="shortcut-box">
+          <div class="shortcut-rows">
+            <div class="shortcut-row"><span data-i18n="kbd-guide">Diagram guide</span><kbd>?</kbd></div>
+            <div class="shortcut-row"><span data-i18n="kbd-theme">Toggle theme</span><kbd>T</kbd></div>
+            <div class="shortcut-row"><span data-i18n="kbd-find">Find node / route endpoint</span><kbd>/</kbd></div>
+            <div class="shortcut-row"><span data-i18n="kbd-route">Trace, inspect, and play a route</span><kbd>R</kbd></div>
+            <div class="shortcut-row"><span data-i18n="kbd-radar">Semantic radar</span><kbd>M</kbd></div>
+            <div class="shortcut-row"><span data-i18n="kbd-lens">Compare semantic kinds</span><kbd>L</kbd></div>
+            <div class="shortcut-row"><span data-i18n="kbd-present">Presentation stage</span><kbd>F</kbd></div>
+            <div class="shortcut-row"><span data-i18n="kbd-export">Open export menu</span><kbd>E</kbd></div>
+            <div class="shortcut-row"><span data-i18n="kbd-focus">Focus node</span><kbd>Enter</kbd></div>
+            <div class="shortcut-row"><span data-i18n="kbd-zoom">Reading depth / reset</span><kbd>+ − 0</kbd></div>
+            <div class="shortcut-row"><span data-i18n="kbd-nav">Navigate menu</span><kbd>↑ ↓</kbd></div>
+            <div class="shortcut-row"><span data-i18n="kbd-close">Close menu</span><kbd>Esc</kbd></div>
+          </div>
+        </div>
+      </details>
+    </div>
+  </section>
+
+  <ProductFacts />
+
+  <ContributorsBand lang={lang} />
+
+  <!-- CLOSING CTA -->
+  <section id="cta">
+    <div class="cta-glow" aria-hidden="true"></div>
+    <div class="container cta-inner">
+      <h2 class="cta-h fade-up" data-i18n="cta-h">Ask once.<br><em>Share the answer.</em></h2>
+      <p class="cta-sub fade-up d1" data-i18n="cta-sub">One command installs the checked skill for your agent — your next map or one-page answer is a chat message away.</p>
+      <p class="cta-prompt" aria-live="off"><span class="cta-mark" aria-hidden="true">›</span><span id="cta-prompt" data-i18n="cta-prompt">Use Archify to answer as one page: why did P99 jump while the mean stayed flat?</span><span class="cta-caret" aria-hidden="true"></span></p>
+      <div class="cta-actions fade-up d2">
+        <a class="btn btn-primary btn-lg" href="start.html" data-i18n="cta-install">Install the skill</a>
+        <a class="btn btn-ghost btn-lg" href="https://github.com/tt-a1i/archify" target="_blank" rel="noopener"><span data-i18n="cta-gh">Star on GitHub</span> <span aria-hidden="true">↗</span></a>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- FOOTER -->
+  </main>
+  <footer>
+    <div class="footer-inner">
+      <div class="footer-left">
+        <a class="nav-logo" href="#">
+          <Brand />
+        </a>
+        <p class="footer-meta" data-i18n="footer-meta">{productChannel} &nbsp;·&nbsp; v{version} &nbsp;·&nbsp; Apache License 2.0<br>Based on Cocoon-AI/architecture-diagram-generator</p>
+      </div>
+      <div class="footer-links">
+        <a href="guide.html" data-i18n="nav-guide">Guide</a>
+        <a href="gallery.html" data-i18n="nav-gallery">Proof Lab</a>
+        <a href="community.html" data-i18n="footer-community">Community</a>
+        <a href={contributorLinks(Astro.site, lang).index()}>{lang === 'zh' ? '贡献者' : 'Contributors'}</a>
+        <a href="https://github.com/tt-a1i/archify" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/tt-a1i/archify/blob/main/CHANGELOG.md" target="_blank" rel="noopener" data-i18n="footer-changelog">Changelog</a>
+        <a href="https://github.com/tt-a1i/archify/blob/main/LICENSE" target="_blank" rel="noopener" data-i18n="footer-license">License</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- DEMO LIGHTBOX — video src is only assigned when the dialog opens -->
+  <dialog class="demo-dialog" id="demo-dialog" aria-labelledby="demo-title">
+    <div class="demo-frame">
+      <div class="demo-frame-bar">
+        <span class="demo-title" id="demo-title" data-i18n="demo-title">Archify 60-second tour</span>
+        <button class="demo-close" id="demo-close" type="button">
+          <span aria-hidden="true">×</span>
+          <span class="sr-only" data-i18n="demo-close">Close demo</span>
+        </button>
+      </div>
+      <div class="demo-video-box">
+        <video id="demo-video" controls playsinline preload="none" poster="assets/archify-dark.png"></video>
+      </div>
+    </div>
+  </dialog>
+
+  <script is:inline src="assets/site-language.js"></script>
+  <script is:inline set:html={versioned(clipboardScript + "\n" + pageScript)}></script>
+
+</SiteLayout>

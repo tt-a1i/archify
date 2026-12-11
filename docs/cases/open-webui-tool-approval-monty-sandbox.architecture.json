@@ -1,0 +1,200 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Open WebUI: Tool Approval, Decisions Review & Monty Sandbox",
+    "subtitle": "open-webui/open-webui @ f8e9e6c · fixed-commit static approval, SHA-256 fingerprint & AST Monty sandbox map",
+    "output": "docs/cases/open-webui-tool-approval-monty-sandbox.architecture.html",
+    "visual_preset": "signal-flow",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/open-webui/open-webui",
+      "revision": "f8e9e6cef585b4bb83029d717ac4bef47ddb2a28"
+    }
+  },
+  "components": [
+    {
+      "id": "tool_calling",
+      "type": "frontend",
+      "label": "Call Normalization & Loop Guard",
+      "sublabel": "Depth<=32 · pops __approval__ · stops after 2 failed repeats",
+      "pos": [40, 120],
+      "size": [275, 96],
+      "tag": "arg hygiene",
+      "sources": [
+        { "path": "backend/open_webui/utils/tool_calling.py", "line": 23, "label": "Inject __approval__ only on plain objects" },
+        { "path": "backend/open_webui/utils/tool_calling.py", "line": 120, "label": "Bounded JSON/literal parse & depth <= 32" },
+        { "path": "backend/open_webui/utils/tool_calling.py", "line": 303, "label": "2-fail repetition stop & pop __approval__" }
+      ]
+    },
+    {
+      "id": "permission_gate",
+      "type": "security",
+      "label": "Mode & SHA-256 Fingerprint Gate",
+      "sublabel": "Disabled auto -> ask (never full) · re-checks call hash",
+      "pos": [40, 390],
+      "size": [275, 96],
+      "tag": "fail-closed hash",
+      "sources": [
+        { "path": "backend/open_webui/utils/tool_permissions.py", "line": 72, "label": "Disabled auto downgrades to ask, not full" },
+        { "path": "backend/open_webui/utils/tool_permissions.py", "line": 90, "label": "SHA-256 tool_permission_fingerprint()" },
+        { "path": "backend/open_webui/utils/tool_permissions.py", "line": 116, "label": "Fingerprint change pops approved -> ask" }
+      ]
+    },
+    {
+      "id": "auto_review",
+      "type": "security",
+      "label": "Auto & Decisions Review Engines",
+      "sublabel": "User msgs only <= 64 KiB · 5s timeout · errors fail closed",
+      "pos": [520, 120],
+      "size": [275, 96],
+      "tag": "5s classifier",
+      "sources": [
+        { "path": "backend/open_webui/utils/tool_permissions.py", "line": 108, "label": "Missing/non-bool __approval__ -> True" },
+        { "path": "backend/open_webui/utils/tool_permissions.py", "line": 160, "label": "User-only evidence <= 64 KiB & 5s timeout" },
+        { "path": "backend/open_webui/utils/tool_permissions.py", "line": 154, "label": "Exceptions fail closed as review_unavailable" }
+      ]
+    },
+    {
+      "id": "approval_tx",
+      "type": "backend",
+      "label": "Transactional Approval & Agent JWT",
+      "sublabel": "Owner check · agent_session JWT -> resume=None · last call",
+      "pos": [520, 390],
+      "size": [275, 96],
+      "tag": "DB lock",
+      "sources": [
+        { "path": "backend/open_webui/utils/tool_approval.py", "line": 45, "label": "Only last completed call starts model again" },
+        { "path": "backend/open_webui/utils/tool_approval.py", "line": 107, "label": "Verify agent_session JWT & return resume=None" },
+        { "path": "backend/open_webui/utils/tool_approval.py", "line": 130, "label": "409 already resolved & mode-aware resume" }
+      ]
+    },
+    {
+      "id": "ast_loader",
+      "type": "security",
+      "label": "AST-Only Monty Tool Loader",
+      "sublabel": "No requirements · async def only · dry-runs Tools() on save",
+      "pos": [1000, 120],
+      "size": [275, 96],
+      "tag": "zero host exec",
+      "sources": [
+        { "path": "backend/open_webui/utils/tool_sandbox.py", "line": 335, "label": "Reject requirements & sync public methods" },
+        { "path": "backend/open_webui/utils/tool_sandbox.py", "line": 155, "label": "Build Valves Pydantic models from AST only" },
+        { "path": "backend/open_webui/utils/tool_sandbox.py", "line": 408, "label": "Dry-run Tools() in Monty at save time" }
+      ]
+    },
+    {
+      "id": "monty_runtime",
+      "type": "security",
+      "label": "AsyncMonty & SSRF-Safe HTTP",
+      "sublabel": "JSON-only boundary · identity encoding · connect-IP SSRF check",
+      "pos": [1000, 390],
+      "size": [275, 96],
+      "tag": "SSRF + gzip lock",
+      "sources": [
+        { "path": "backend/open_webui/utils/tool_sandbox.py", "line": 273, "label": "AsyncMonty timeout & external_lookup bridge" },
+        { "path": "backend/open_webui/utils/tool_sandbox.py", "line": 294, "label": "SSRF-safe session, identity enc & size cap" },
+        { "path": "backend/open_webui/utils/tool_sandbox.py", "line": 377, "label": "Strip __request__ & JSON-serialize args" }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Tool-call normalization & SHA-256 fingerprint gate",
+      "wraps": ["tool_calling", "permission_gate"]
+    },
+    {
+      "kind": "security-group",
+      "label": "Auto/Decisions classifier & transactional approval state",
+      "wraps": ["auto_review", "approval_tx"]
+    },
+    {
+      "kind": "security-group",
+      "label": "AST-only Monty sandbox & SSRF-safe network egress",
+      "wraps": ["ast_loader", "monty_runtime"]
+    }
+  ],
+  "connections": [
+    {
+      "id": "calling-to-gate",
+      "from": "tool_calling",
+      "to": "permission_gate",
+      "label": "normalized args & __approval__",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "calling-to-auto",
+      "from": "tool_calling",
+      "to": "auto_review",
+      "label": "auto mode review",
+      "variant": "security",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "gate-to-tx",
+      "from": "permission_gate",
+      "to": "approval_tx",
+      "label": "fingerprint miss / ask pause",
+      "variant": "security",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "auto-to-loader",
+      "from": "auto_review",
+      "to": "ast_loader",
+      "label": "approved / auto-pass",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "tx-to-runtime",
+      "from": "approval_tx",
+      "to": "monty_runtime",
+      "label": "human approved -> run tool",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "loader-to-runtime",
+      "from": "ast_loader",
+      "to": "monty_runtime",
+      "label": "rewritten source & JSON valves",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "top"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "amber",
+      "title": "Disabled auto mode downgrades to ask & hashes bind approval",
+      "items": [
+        "tool_permissions.py:82-84 & 90-131: disabling auto turns saved auto preferences into ask (never full), and hash drift forces re-approval",
+        "tool_permissions.py:160-199: Decisions review reads only recent user messages (<= 64 KiB, 5s timeout) and fails closed on any error"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Transactional DB lock & agent_session JWT boundary",
+      "items": [
+        "tool_approval.py:45-65: Chats.edit_message_output ensures only the transaction completing the final pending call restarts the model",
+        "tool_approval.py:107-128: machine agent approvals verify meta.agent JWT (typ='agent_session') and return resume=None"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "AST-only Monty sandbox with SSRF & identity-encoding HTTP bridge",
+      "items": [
+        "tool_sandbox.py:335-375, 408: never execs tool code on host; rejects requirements/sync methods and dry-runs Tools() in Monty on save",
+        "tool_sandbox.py:294-332: http_request enforces validate_url, connect-time SSRF checks, identity encoding (anti-gzip-bomb), and MB cap"
+      ]
+    }
+  ]
+}

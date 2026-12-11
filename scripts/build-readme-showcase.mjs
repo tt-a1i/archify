@@ -5,7 +5,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { PipeCdp, stopChromeProcess } from '../archify/bin/visual-check-browser.mjs';
+import { sameEntry } from '../archify/renderers/shared/path-semantics.mjs';
+import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
@@ -17,11 +21,15 @@ const height = 540;
 const fps = 10;
 const framesPerScene = 18;
 
+function portableRelative(from, to) {
+  return path.relative(from, to).split(path.sep).join('/');
+}
+
 const scenes = [
   {
     id: 'signal-flow',
     artifact: 'docs/gallery/artifacts/agent-tool-call.workflow.html',
-    view: 'happy-path',
+    hash: '#focus=planner&reach=downstream',
     eyebrow: 'WORKFLOW · SIGNAL FLOW',
     title: 'Agent Tool Call',
     receipt: '12 nodes · 11 edges · 9/9 checks',
@@ -30,7 +38,7 @@ const scenes = [
   {
     id: 'blueprint',
     artifact: 'docs/gallery/artifacts/production-deployment.architecture.html',
-    view: 'request-boundary',
+    hash: '#lens=backend~database',
     eyebrow: 'ARCHITECTURE · BLUEPRINT',
     title: 'Production Deployment',
     receipt: '12 nodes · 12 edges · 9/9 checks',
@@ -39,7 +47,7 @@ const scenes = [
   {
     id: 'classic',
     artifact: 'docs/gallery/artifacts/cache-miss.sequence.html',
-    view: 'cache-fallback',
+    hash: '#route=web~db',
     eyebrow: 'SEQUENCE · CLASSIC',
     title: 'Cache Miss Request',
     receipt: '7 participants · 12 messages · 9/9 checks',
@@ -51,10 +59,6 @@ function sha256(file) {
   return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 }
 
-function sleep(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms));
-}
-
 function executable(file) {
   try {
     fs.accessSync(file, fs.constants.X_OK);
@@ -64,13 +68,32 @@ function executable(file) {
   }
 }
 
-function commandPath(command) {
-  const result = spawnSync('sh', ['-c', 'command -v "$1"', 'archify-showcase', command], {
+function commandPath(command, spawnCommand = spawnSync, platform = process.platform) {
+  if (platform === 'win32') {
+    const result = spawnCommand('where.exe', [command], {
+      encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true,
+    });
+    if (result.error || result.status !== 0) return null;
+    return result.stdout.split(/\r?\n/u).map(entry => entry.trim()).find(Boolean) || null;
+  }
+  const result = spawnCommand('sh', ['-c', 'command -v "$1"', 'archify-showcase', command], {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'ignore'],
   });
-  return result.status === 0 ? result.stdout.trim() : null;
+  if (result.error || result.status !== 0) return null;
+  return result.stdout.trim() || null;
 }
+
+function launchFfmpeg(ffmpeg, args, spawnCommand = spawnSync) {
+  const result = spawnCommand(ffmpeg, args, { encoding: 'utf8' });
+  if (result.error || result.status !== 0) {
+    const detail = result.error?.message || String(result.stderr || result.stdout || '').trim() || `exited ${result.status ?? 'without a status'}`;
+    throw new Error(`ffmpeg failed:\n${detail}`);
+  }
+  return result;
+}
+
+export { commandPath, requireCommand, launchFfmpeg };
 
 function findChrome() {
   const candidates = [
@@ -99,7 +122,7 @@ function esc(value) {
 
 function wrapperHtml(scene, index) {
   const artifact = path.join(repoRoot, scene.artifact);
-  const artifactUrl = `${pathToFileURL(artifact).href}?embed=1&play=1&theme=dark#view=${encodeURIComponent(scene.view)}`;
+  const artifactUrl = `${pathToFileURL(artifact).href}?embed=1&theme=dark${scene.hash}`;
   return `<!doctype html>
 <html lang="en" style="--accent:${esc(scene.accent)};--fade:1">
 <head>
@@ -140,84 +163,6 @@ function wrapperHtml(scene, index) {
 </html>`;
 }
 
-class PipeCdp {
-  constructor(child) {
-    this.child = child;
-    this.nextId = 1;
-    this.buffer = '';
-    this.pending = new Map();
-    this.waiters = [];
-    child.stdio[4].setEncoding('utf8');
-    child.stdio[4].on('data', chunk => this.consume(chunk));
-    child.once('exit', code => this.failAll(new Error(`Chrome exited before capture completed (${code})`)));
-  }
-
-  consume(chunk) {
-    this.buffer += chunk;
-    let boundary;
-    while ((boundary = this.buffer.indexOf('\0')) >= 0) {
-      const raw = this.buffer.slice(0, boundary);
-      this.buffer = this.buffer.slice(boundary + 1);
-      if (!raw) continue;
-      const message = JSON.parse(raw);
-      if (message.id) {
-        const pending = this.pending.get(message.id);
-        if (!pending) continue;
-        clearTimeout(pending.timer);
-        this.pending.delete(message.id);
-        if (message.error) pending.reject(new Error(`${pending.method}: ${message.error.message}`));
-        else pending.resolve(message.result || {});
-        continue;
-      }
-      for (const waiter of [...this.waiters]) {
-        if (waiter.method !== message.method) continue;
-        if (waiter.sessionId && waiter.sessionId !== message.sessionId) continue;
-        clearTimeout(waiter.timer);
-        this.waiters.splice(this.waiters.indexOf(waiter), 1);
-        waiter.resolve(message.params || {});
-      }
-    }
-  }
-
-  send(method, params = {}, sessionId = undefined, timeoutMs = 15000) {
-    const id = this.nextId++;
-    const message = { id, method, params };
-    if (sessionId) message.sessionId = sessionId;
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id);
-        reject(new Error(`${method}: timed out after ${timeoutMs}ms`));
-      }, timeoutMs);
-      this.pending.set(id, { method, resolve, reject, timer });
-      this.child.stdio[3].write(`${JSON.stringify(message)}\0`);
-    });
-  }
-
-  waitFor(method, sessionId, timeoutMs = 15000) {
-    return new Promise((resolve, reject) => {
-      const waiter = { method, sessionId, resolve, reject, timer: null };
-      waiter.timer = setTimeout(() => {
-        this.waiters.splice(this.waiters.indexOf(waiter), 1);
-        reject(new Error(`${method}: event timed out after ${timeoutMs}ms`));
-      }, timeoutMs);
-      this.waiters.push(waiter);
-    });
-  }
-
-  failAll(error) {
-    for (const pending of this.pending.values()) {
-      clearTimeout(pending.timer);
-      pending.reject(error);
-    }
-    for (const waiter of this.waiters) {
-      clearTimeout(waiter.timer);
-      waiter.reject(error);
-    }
-    this.pending.clear();
-    this.waiters = [];
-  }
-}
-
 async function evaluate(cdp, sessionId, expression, awaitPromise = false) {
   const result = await cdp.send('Runtime.evaluate', {
     expression,
@@ -229,6 +174,32 @@ async function evaluate(cdp, sessionId, expression, awaitPromise = false) {
   }
   return result.result?.value;
 }
+
+function releaseChildStreams(chrome) {
+  for (const stream of [chrome.stderr, chrome.stdout, ...(chrome.stdio || [])]) {
+    stream?.destroy?.();
+  }
+}
+
+async function stopChrome(chrome, profileRoot, timeoutMs = 5000, cdp = undefined) {
+  let stopped;
+  let failure;
+  try {
+    stopped = await stopChromeProcess(chrome, cdp, timeoutMs);
+  } catch (error) {
+    failure = error;
+  } finally {
+    cdp?.failAll(new Error('capture finished'));
+    releaseChildStreams(chrome);
+  }
+  if (!stopped) {
+    const error = new Error(`Chrome did not exit; profile retained at ${profileRoot}`, { cause: failure });
+    error.retainProfile = true;
+    throw error;
+  }
+}
+
+export { PipeCdp, stopChrome, releaseChildStreams };
 
 async function captureFrames(chromePath, tempRoot) {
   const profileRoot = path.join(tempRoot, 'profile');
@@ -248,15 +219,17 @@ async function captureFrames(chromePath, tempRoot) {
 
   const chrome = spawn(chromePath, chromeArgs, { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
   let chromeErrors = '';
-  chrome.stderr.setEncoding('utf8');
-  chrome.stderr.on('data', chunk => { chromeErrors = `${chromeErrors}${chunk}`.slice(-8000); });
-  const cdp = new PipeCdp(chrome);
-
+  let cdp;
   try {
+    cdp = new PipeCdp(chrome);
+    chrome.stderr.setEncoding('utf8');
+    chrome.stderr.on('data', chunk => { chromeErrors = `${chromeErrors}${chunk}`.slice(-8000); });
     const targets = await cdp.send('Target.getTargets');
     let target = targets.targetInfos?.find(item => item.type === 'page');
     if (!target) {
-      const created = await cdp.send('Target.createTarget', { url: 'about:blank', width, height });
+      // Current Chrome rejects a size for a tab in the existing window; the
+      // window size flag and the device metrics override below set it instead.
+      const created = await cdp.send('Target.createTarget', { url: 'about:blank' });
       target = { targetId: created.targetId };
     }
     const attached = await cdp.send('Target.attachToTarget', { targetId: target.targetId, flatten: true });
@@ -272,15 +245,20 @@ async function captureFrames(chromePath, tempRoot) {
       const wrapperPath = path.join(tempRoot, `showcase-${scene.id}.html`);
       fs.writeFileSync(wrapperPath, wrapperHtml(scene, sceneIndex));
       const loaded = cdp.waitFor('Page.loadEventFired', sessionId);
-      const navigation = await cdp.send('Page.navigate', { url: pathToFileURL(wrapperPath).href }, sessionId);
-      if (navigation.errorText) throw new Error(`${scene.id}: ${navigation.errorText}`);
-      await loaded;
+      loaded.catch(() => {});
+      try {
+        const navigation = await cdp.send('Page.navigate', { url: pathToFileURL(wrapperPath).href }, sessionId);
+        if (navigation.errorText) throw new Error(`${scene.id}: ${navigation.errorText}`);
+        await loaded;
+      } finally {
+        loaded.cancel();
+      }
       await evaluate(cdp, sessionId, `new Promise((resolve,reject)=>{const end=Date.now()+12000;const poll=()=>window.__archifyShowcaseReady?resolve(true):Date.now()>end?reject(new Error('artifact load timeout')):setTimeout(poll,40);poll()})`, true);
 
       for (let i = 0; i < framesPerScene; i += 1) {
         const fade = i === 0 ? 0.82 : i === 1 ? 0.38 : i === framesPerScene - 1 ? 0.42 : 0;
         await evaluate(cdp, sessionId, `document.documentElement.style.setProperty('--fade','${fade}')`);
-        if (i > 0) await sleep(88);
+        if (i > 0) await delay(88);
         const screenshot = await cdp.send('Page.captureScreenshot', {
           format: 'png', fromSurface: true, captureBeyondViewport: false,
         }, sessionId, 20000);
@@ -294,8 +272,7 @@ async function captureFrames(chromePath, tempRoot) {
     if (chromeErrors.trim()) error.message += `\nChrome diagnostics:\n${chromeErrors.trim()}`;
     throw error;
   } finally {
-    cdp.failAll(new Error('capture finished'));
-    chrome.kill('SIGTERM');
+    await stopChrome(chrome, profileRoot, undefined, cdp);
   }
 }
 
@@ -306,30 +283,60 @@ function buildGif(ffmpeg, framesRoot) {
     '[s0]palettegen=max_colors=112:stats_mode=diff[p]',
     '[s1][p]paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle',
   ].join(';');
-  const result = spawnSync(ffmpeg, [
+  launchFfmpeg(ffmpeg, [
     '-y', '-loglevel', 'error', '-framerate', String(fps),
     '-i', path.join(framesRoot, 'frame-%04d.png'),
     '-filter_complex', filter, '-loop', '0', outputPath,
-  ], { encoding: 'utf8' });
-  if (result.status !== 0) throw new Error(`ffmpeg failed:\n${result.stderr || result.stdout}`);
+  ]);
+}
+
+// The owner of the temporary root must honor Chrome shutdown failure too.
+export async function withCaptureDirectory(capture) {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-readme-showcase-'));
+  let retainProfile = false;
+  try {
+    return await capture(tempRoot);
+  } catch (error) {
+    retainProfile = error.retainProfile === true;
+    throw error;
+  } finally {
+    if (!retainProfile) fs.rmSync(tempRoot, { recursive: true, force: true, maxRetries: 3 });
+  }
+}
+
+export function verifyShowcaseSceneArtifacts(scenes, rootDir = repoRoot) {
+  for (const scene of scenes) {
+    const artifact = path.join(rootDir, scene.artifact);
+    if (!fs.existsSync(artifact)) throw new Error(`${scene.id}: missing ${scene.artifact}; run node scripts/build-gallery.mjs`);
+    const checked = checkRenderOutputHtml(fs.readFileSync(artifact, 'utf8'), { file: artifact });
+    const failed = checked.checks.filter(check => !check.ok);
+    const total = checked.checks.length;
+    const passed = total - failed.length;
+    if (!checked.ok || failed.length || passed === 0) {
+      const failures = failed.map(check => check.name).join(', ');
+      const reason = failures ? `failed: ${failures}` : 'artifact checker did not return a passing result with checks';
+      throw new Error(`${scene.id}: artifact check failed for ${scene.artifact} (${passed}/${total} checks; ${reason})`);
+    }
+    const declared = scene.receipt?.match(/\b\d+\/\d+ checks\b/)?.[0];
+    const actual = `${passed}/${total} checks`;
+    if (declared && declared !== actual) {
+      throw new Error(`${scene.id}: ${scene.artifact} receipt declares ${declared}, but the artifact has ${actual}`);
+    }
+  }
 }
 
 async function main() {
-  for (const scene of scenes) {
-    const artifact = path.join(repoRoot, scene.artifact);
-    if (!fs.existsSync(artifact)) throw new Error(`${scene.id}: missing ${scene.artifact}; run node scripts/build-gallery.mjs`);
-  }
+  verifyShowcaseSceneArtifacts(scenes);
   const chromePath = findChrome();
   if (!chromePath) throw new Error('Chrome or Chromium is required. Set ARCHIFY_CHROME to its executable path.');
   const ffmpeg = requireCommand('ffmpeg', 'Install it with your system package manager.');
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-readme-showcase-'));
-  try {
+  await withCaptureDirectory(async (tempRoot) => {
     const { framesRoot, frameCount } = await captureFrames(chromePath, tempRoot);
     buildGif(ffmpeg, framesRoot);
     const receipt = {
       schemaVersion: 1,
       generator: 'scripts/build-readme-showcase.mjs',
-      output: path.relative(repoRoot, outputPath),
+      output: portableRelative(repoRoot, outputPath),
       width,
       height,
       fps,
@@ -341,7 +348,7 @@ async function main() {
         id: scene.id,
         artifact: scene.artifact,
         artifactSha256: sha256(path.join(repoRoot, scene.artifact)),
-        view: scene.view,
+        hash: scene.hash,
         eyebrow: scene.eyebrow,
         title: scene.title,
         receipt: scene.receipt,
@@ -351,12 +358,14 @@ async function main() {
     console.log(`README showcase ${frameCount} frames / ${receipt.durationSeconds.toFixed(1)}s / ${receipt.bytes} bytes`);
     console.log(outputPath);
     console.log(receiptPath);
-  } finally {
-    fs.rmSync(tempRoot, { recursive: true, force: true });
-  }
+  });
 }
 
-main().catch(error => {
-  console.error(error.stack || error.message);
-  process.exitCode = 1;
-});
+const invokedDirectly = process.argv[1]
+  && sameEntry(fileURLToPath(import.meta.url), process.argv[1]).status === 'match';
+if (invokedDirectly) {
+  main().catch(error => {
+    console.error(error.stack || error.message);
+    process.exitCode = 1;
+  });
+}

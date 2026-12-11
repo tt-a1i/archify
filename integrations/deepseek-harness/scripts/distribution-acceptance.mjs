@@ -1,26 +1,48 @@
 #!/usr/bin/env node
 
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
+import { containedBy, sameEntry } from '../../../archify/renderers/shared/path-semantics.mjs';
 import { spawnCli, spawnCliSync } from './resolve-cli.mjs';
 import { runWithTransientNetworkRetry } from './transient-retry.mjs';
+import { adapterCommit, manifest, release, releaseSnapshot } from './release-source.mjs';
+import { resolvePackageArchive } from '../../../scripts/package-archive.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const integrationRoot = path.resolve(here, '..');
 const repoRoot = path.resolve(integrationRoot, '..', '..');
-const PACKAGE_NAME = '@tt-a1i/archify-dsh';
-const PACKAGE_VERSION = '0.1.0';
-const DSH_RELEASE_REF = 'archify-dsh-v0.1.0';
-const DSH_SPEC = '@deepseek-ai/dsh@0.1.0-rc.6';
+const PACKAGE_NAME = manifest.name;
+const PACKAGE_VERSION = manifest.version;
+const DSH_RELEASE_REF = release.sourceCommit;
+const DSH_PACKAGE_NAME = '@deepseek-ai/dsh';
+const DSH_SPEC = `${DSH_PACKAGE_NAME}@${release.dshVersion}`;
 const PROFILE = 'archify-dsh-acceptance';
+const PREVIOUS_RELEASES = Object.freeze([{
+  version: '0.1.0',
+  skillVersion: '2.14.0',
+  includeDefaultRoots: false,
+  integrity: 'sha512-D8fDqV6DV/vo80Gj/3rgidd+hwBbhTVncaVoD5Uhh+DbgYlEoQQOmBVbhU5HW33wE5OqJP/2HkTRPJ0hf7W0tA==',
+}, {
+  version: '1.0.0',
+  skillVersion: '3.0.1',
+  includeDefaultRoots: false,
+  integrity: 'sha512-ae5L+SyZngy3EzYnWHHfccAYJCZh5e9MTkEBh7mrwTMfpwpFtkIhiOg2vI5xnluCS8CSb+Ne1hi1kOWRQQtGBQ==',
+}, {
+  version: '1.1.0',
+  skillVersion: '3.2.0',
+  includeDefaultRoots: true,
+  integrity: 'sha512-UgC/xWfN9lh+ns0unXd5/+o5k9NdWGjar2stGtp4nPGdDw7eP1oiLqcLJusQhaaQKCqRyBvAn+HdKSsyR0zPWw==',
+}]);
 const DSH_RUNTIME_INSTALL_TIMEOUT = process.platform === 'win32' ? 600_000 : 300_000;
 const PLUGIN_MUTATION_TIMEOUT = 180_000;
 
 const receipt = {
   ok: false,
-  adapter: { name: PACKAGE_NAME, version: PACKAGE_VERSION },
+  adapter: { name: PACKAGE_NAME, version: PACKAGE_VERSION, commit: adapterCommit },
   dsh: { spec: DSH_SPEC },
   node: process.version,
   platform: process.platform,
@@ -131,17 +153,46 @@ function waitForProbe(child, file, timeoutMs) {
   });
 }
 
+let archivePath;
+try {
+  const { values } = parseArgs({ options: { archive: { type: 'string', multiple: true } } });
+  if (values.archive && (values.archive.length !== 1 || !values.archive[0].trim())) {
+    throw new Error('--archive requires exactly one non-empty ZIP path');
+  }
+  archivePath = resolvePackageArchive(repoRoot, values.archive?.[0]);
+} catch (error) {
+  fail('zero-regression', error.message);
+}
+
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-dsh-acceptance-'));
-const tarball = path.join(scratch, 'tt-a1i-archify-dsh-0.1.0.tgz');
+const tarball = path.join(scratch, `tt-a1i-archify-dsh-${PACKAGE_VERSION}.tgz`);
 const dshHome = path.join(scratch, 'dsh-home');
 const agentsHome = path.join(scratch, 'agents-home');
 const dshRuntime = path.join(scratch, 'dsh-runtime');
 const workspace = path.join(scratch, 'workspace');
-const probeOut = path.join(scratch, 'skill-probe.json');
 fs.mkdirSync(dshHome);
 fs.mkdirSync(agentsHome);
 fs.mkdirSync(dshRuntime);
 fs.mkdirSync(workspace);
+// Anchor host project-root discovery even if the temporary directory has a Git ancestor.
+fs.mkdirSync(path.join(workspace, '.git'));
+
+// Distinct names and bodies make discovery-only and wrong-root successes fail.
+// All homes and the project are disposable; never use the caller's live Skills.
+const defaultSkills = [
+  ['personal-dsh-probe', path.join(dshHome, 'skills')],
+  ['personal-agents-probe', path.join(agentsHome, 'skills')],
+  ['project-dsh-probe', path.join(workspace, '.dsh', 'skills')],
+  ['project-agents-probe', path.join(workspace, '.agents', 'skills')],
+].map(([name, root]) => {
+  const directory = path.join(root, name);
+  const content = `Acceptance fixture body for ${name}.`;
+  fs.mkdirSync(directory, { recursive: true });
+  const file = path.join(directory, 'SKILL.md');
+  fs.writeFileSync(file, `---\nname: ${name}\ndescription: Disposable default-root fixture\n---\n\n${content}\n`);
+  return { name, file, contentSha256: createHash('sha256').update(content).digest('hex') };
+});
+const candidateSkills = ['archify', ...defaultSkills.map(({ name }) => name)];
 
 function cleanup() {
   fs.rmSync(scratch, { recursive: true, force: true });
@@ -162,10 +213,18 @@ try {
 } catch (error) {
   fail('pack', `pack did not emit JSON: ${error.message}\n${pack.stdout}`);
 }
-if (packReceipt.name !== PACKAGE_NAME || packReceipt.version !== PACKAGE_VERSION || !fs.existsSync(tarball)) {
+if (packReceipt.name !== PACKAGE_NAME || packReceipt.version !== PACKAGE_VERSION
+  || packReceipt.adapterCommit !== adapterCommit || packReceipt.sourceCommit !== release.sourceCommit
+  || !fs.existsSync(tarball)) {
   fail('pack', 'pack receipt identity mismatch', { packReceipt, tarball });
 }
-pass('pack', { filename: packReceipt.filename, fileCount: packReceipt.files?.length });
+pass('pack', {
+  filename: packReceipt.filename,
+  fileCount: packReceipt.files?.length,
+  sha256: createHash('sha256').update(fs.readFileSync(tarball)).digest('hex'),
+  sourceCommit: release.sourceCommit,
+  skillVersion: release.skillVersion,
+});
 
 const inspectRoot = path.join(scratch, 'tarball');
 fs.mkdirSync(inspectRoot);
@@ -175,14 +234,18 @@ requireStatus('tarball-inspect', run('tar', ['-xzf', path.basename(tarball), '-C
 const packedPkg = JSON.parse(fs.readFileSync(path.join(inspectRoot, 'package', 'package.json'), 'utf8'));
 const packedFiles = listRelativeFiles(path.join(inspectRoot, 'package'));
 const forbidden = packedFiles.filter((file) => (
+  // path-contract-allow: portable-logical-path -- npm tar entries use normalized slash-separated names.
   file.startsWith('test/')
-  || file.includes('node_modules/')
-  || file.includes('package-lock.json')
-  || file.includes('.hive')
-  || file.includes('.workbuddy')
-  || file.includes('probe-skills')
-  || file.includes('generate-brand-marks.mjs')
-  || file.includes('generate-validators.mjs')
+  || [
+    'node_modules/',
+    'package-lock.json',
+    '.hive',
+    '.workbuddy',
+    'probe-skills',
+    'generate-brand-marks.mjs',
+    'generate-validators.mjs',
+  // path-contract-allow: portable-logical-path -- Each fragment is matched inside an npm tar entry name.
+  ].some((fragment) => file.includes(fragment))
 ));
 if (packedPkg.name !== PACKAGE_NAME || packedPkg.version !== PACKAGE_VERSION || forbidden.length > 0) {
   fail('tarball-inspect', 'packed identity or exclusions failed', { forbidden, packedPkg });
@@ -197,7 +260,6 @@ const dshEnv = {
   DSH_HOME: dshHome,
   DSH_AGENTS_HOME: agentsHome,
   DSH_TELEMETRY_DISABLED: '1',
-  ARCHIFY_DSH_PROBE_OUT: probeOut,
   npm_config_update_notifier: 'false',
 };
 
@@ -240,9 +302,12 @@ requireStatus('dsh-runtime-install', runtimeInstall, {
 const dshPackageRoot = path.join(dshRuntime, 'node_modules', '@deepseek-ai', 'dsh');
 const dshManifest = JSON.parse(fs.readFileSync(path.join(dshPackageRoot, 'package.json'), 'utf8'));
 const dshBin = path.join(dshPackageRoot, 'lib', 'bin.js');
-if (dshManifest.version !== DSH_SPEC.slice(DSH_SPEC.lastIndexOf('@') + 1) || !fs.existsSync(dshBin)) {
+if (dshManifest.name !== DSH_PACKAGE_NAME || dshManifest.version !== release.dshVersion
+  || !fs.existsSync(dshBin)) {
   fail('dsh-runtime-install', 'installed DSH runtime identity mismatch', {
+    name: dshManifest.name,
     version: dshManifest.version,
+    expectedVersion: release.dshVersion,
     binExists: fs.existsSync(dshBin),
   });
 }
@@ -294,12 +359,13 @@ if (!archifyProvider || extraProviders.length !== 1 || archifyLayer.rows.length 
     layerRows: archifyLayer.rows.map((row) => row.id),
   });
 }
-if (archifyProvider.config.includeDefaultRoots !== false || archifyProvider.config.providerName !== 'archify-plugin') {
-  fail('compose', 'Archify provider config is not isolated', { archifyProvider });
+if (archifyProvider.config.includeDefaultRoots !== true || archifyProvider.config.providerName !== 'archify-plugin') {
+  fail('compose', 'Archify provider does not preserve default Skill roots', { archifyProvider });
 }
 pass('compose', {
   extraIds: archifyLayer.rows.map((row) => row.id),
   providerName: 'archify-plugin',
+  includeDefaultRoots: true,
 });
 
 const probePatch = path.join(scratch, 'probe.patch.yml');
@@ -309,23 +375,75 @@ fs.writeFileSync(probePatch, `- insert:
       name: ${JSON.stringify(pathToFileURL(probeModule).href)}
       inject: [skills]
 `);
-const probeChild = spawnCli(process.execPath, [dshBin, '--profile', PROFILE, '--patch', probePatch], {
-  cwd: workspace,
-  env: dshEnv,
-  stdio: ['ignore', 'pipe', 'pipe'],
-});
-let probeStdout = '';
-let probeStderr = '';
-probeChild.stdout.on('data', (chunk) => { probeStdout += chunk; });
-probeChild.stderr.on('data', (chunk) => { probeStderr += chunk; });
-try {
-  await waitForProbe(probeChild, probeOut, 90_000);
-} catch (error) {
-  probeChild.kill('SIGTERM');
-  fail('skill-discovery', error.message, { stdout: probeStdout, stderr: probeStderr });
+const isolatedProbePatch = path.join(scratch, 'isolated-probe.patch.yml');
+// Reproduce #906 without relying on why Desktop made its base provider inactive.
+fs.writeFileSync(isolatedProbePatch, `- id: skill-filesystem
+  disabled: true
+${fs.readFileSync(probePatch, 'utf8')}`);
+async function probeProfile(profile, stage, { isolated = false, expectedNames = candidateSkills } = {}) {
+  const probeOut = path.join(scratch, `${stage}-probe.json`);
+  const child = spawnCli(process.execPath, [dshBin, '--profile', profile, '--patch', isolated ? isolatedProbePatch : probePatch], {
+    cwd: workspace,
+    env: {
+      ...dshEnv,
+      ARCHIFY_DSH_PROBE_OUT: probeOut,
+      // Query the fixture project explicitly, independently of the host process cwd.
+      ARCHIFY_DSH_PROBE_CWD: workspace,
+      ARCHIFY_DSH_PROBE_SKILLS: JSON.stringify(expectedNames),
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (chunk) => { stdout += chunk; });
+  child.stderr.on('data', (chunk) => { stderr += chunk; });
+  try {
+    await waitForProbe(child, probeOut, 90_000);
+  } catch (error) {
+    child.kill('SIGTERM');
+    fail(stage, error.message, { stdout, stderr });
+  } finally {
+    child.kill('SIGTERM');
+  }
+  return { probe: JSON.parse(fs.readFileSync(probeOut, 'utf8')), stdout, stderr };
 }
-probeChild.kill('SIGTERM');
-const probeReceipt = JSON.parse(fs.readFileSync(probeOut, 'utf8'));
+
+function verifyDefaultSkills(stage, probe, { isolated = false } = {}) {
+  for (const fixture of defaultSkills) {
+    const hits = probe.skills.filter((skill) => skill.name === fixture.name);
+    const definition = probe.definitions[fixture.name];
+    if (hits.length !== 1 || !definition || definition.contentSha256 !== fixture.contentSha256
+      || !definition.path || sameEntry(fixture.file, definition.path).status !== 'match'
+      || (isolated && (hits[0].provider !== 'archify-plugin' || definition.provider !== 'archify-plugin'))) {
+      fail(stage, 'personal/project Skill was not uniquely discovered and loaded from its original root', {
+        skill: fixture.name, hits, definition, isolated,
+      });
+    }
+  }
+  pass(stage, { skills: defaultSkills.map(({ name }) => name), baseProviderDisabled: isolated });
+}
+
+async function verifyIsolatedRoots(profile, stage, includeDefaultRoots) {
+  const { probe } = await probeProfile(profile, stage, {
+    isolated: true,
+    expectedNames: includeDefaultRoots ? candidateSkills : ['archify'],
+  });
+  if (!probe.definitions.archify?.contentLength || probe.definitions.archify.provider !== 'archify-plugin') {
+    fail(stage, 'isolated provider did not load Archify', { probe });
+  }
+  if (includeDefaultRoots) {
+    verifyDefaultSkills(stage, probe, { isolated: true });
+  } else {
+    if (defaultSkills.some(({ name }) => probe.skills.some((skill) => skill.name === name))) {
+      fail(stage, 'published isolated baseline unexpectedly exposed default roots', { probe });
+    }
+    pass(stage, { baseProviderDisabled: true, defaultRootsVisible: false });
+  }
+}
+
+const { probe: probeReceipt, stdout: probeStdout, stderr: probeStderr } = await probeProfile(PROFILE, 'skill-discovery');
+verifyDefaultSkills('default-skill-roots', probeReceipt);
+await verifyIsolatedRoots(PROFILE, 'isolated-default-skill-roots', true);
 const archifyHits = (probeReceipt.skills || []).filter((skill) => skill.name === 'archify');
 if (archifyHits.length !== 1 || archifyHits[0].provider !== 'archify-plugin') {
   fail('skill-discovery', 'public Skill registry did not discover archify only from archify-plugin', {
@@ -336,12 +454,12 @@ if (archifyHits.length !== 1 || archifyHits[0].provider !== 'archify-plugin') {
 }
 pass('skill-discovery', { provider: 'archify-plugin' });
 
-if (!probeReceipt.definition?.contentLength || probeReceipt.definition.provider !== 'archify-plugin') {
-  fail('skill-load', 'full Skill definition was not loaded', { definition: probeReceipt.definition });
+if (!probeReceipt.definitions.archify?.contentLength || probeReceipt.definitions.archify.provider !== 'archify-plugin') {
+  fail('skill-load', 'full Skill definition was not loaded', { definition: probeReceipt.definitions.archify });
 }
-pass('skill-load', { contentLength: probeReceipt.definition.contentLength });
+pass('skill-load', { contentLength: probeReceipt.definitions.archify.contentLength });
 
-const resourcePath = probeReceipt.definition.resourceBase?.path || probeReceipt.definition.path;
+const resourcePath = probeReceipt.definitions.archify.resourceBase?.path || probeReceipt.definitions.archify.path;
 const installedPackage = path.join(profileDir, 'node_modules', '@tt-a1i', 'archify-dsh');
 let resourceReal;
 let packageReal;
@@ -351,15 +469,19 @@ try {
 } catch (error) {
   fail('resource-base', `cannot realpath installed Skill root: ${error.message}`, { resourcePath, installedPackage });
 }
-const resourceRelative = path.relative(packageReal, resourceReal);
-const resourceInsidePackage = resourceRelative
-  && !resourceRelative.startsWith(`..${path.sep}`)
-  && resourceRelative !== '..'
-  && !path.isAbsolute(resourceRelative);
-if (!resourceInsidePackage || !resourceReal.includes(`${path.sep}skills${path.sep}archify`)) {
+const resourceContainment = containedBy(packageReal, resourceReal);
+const expectedResourceRoots = [
+  path.join(packageReal, 'skills'),
+  path.join(packageReal, 'skills', 'archify'),
+];
+const expectedResource = expectedResourceRoots.some((candidate) => (
+  fs.existsSync(candidate) && sameEntry(candidate, resourceReal).status === 'match'
+));
+if (resourceContainment.status !== 'match' || !expectedResource) {
   fail('resource-base', 'Skill resource base is not inside the installed tarball package', {
     resourcePath: resourceReal,
     installedPackage: packageReal,
+    relation: resourceContainment,
   });
 }
 pass('resource-base', { resourcePath: resourceReal });
@@ -367,18 +489,77 @@ pass('resource-base', { resourcePath: resourceReal });
 const skillRoot = fs.existsSync(path.join(resourceReal, 'SKILL.md'))
   ? resourceReal
   : path.join(resourceReal, 'archify');
-const taggedSmoke = run('git', ['show', `${DSH_RELEASE_REF}:scripts/package-smoke.mjs`], {
-  cwd: repoRoot,
-});
-requireStatus('package-smoke', taggedSmoke, { command: `git show ${DSH_RELEASE_REF}:scripts/package-smoke.mjs` });
-const taggedSmokePath = path.join(scratch, 'package-smoke-v0.1.0.mjs');
-fs.writeFileSync(taggedSmokePath, taggedSmoke.stdout);
-const smoke = run(process.execPath, [taggedSmokePath, skillRoot], {
-  cwd: repoRoot,
+// Exercise the installed CLI without writing into the package manager's store.
+const installedCli = path.join(skillRoot, 'bin', 'archify.mjs');
+for (const args of [['doctor'], ['demo', path.join(workspace, 'installed-smoke')]]) {
+  const installedSmoke = run(process.execPath, [installedCli, ...args], {
+    cwd: workspace,
+    timeout: 120_000,
+  });
+  requireStatus('installed-skill-smoke', installedSmoke, { command: `installed archify ${args[0]}` });
+}
+pass('installed-skill-smoke', { skillRoot, commands: ['doctor', 'demo'] });
+
+const sourceSnapshot = path.join(scratch, 'release-source');
+releaseSnapshot(sourceSnapshot);
+// The source's full package smoke rewrites bundled example HTML. pnpm may
+// hard-link those files to its content store, and Archify correctly refuses
+// to replace a multiply linked output. Copy the installed bytes into an owned
+// scratch tree for this mutating suite; keep the actual installation intact.
+const smokeRoot = path.join(scratch, 'smoke-skill');
+fs.cpSync(skillRoot, smokeRoot, { recursive: true, errorOnExist: true, force: false });
+const smoke = run(process.execPath, [path.join(sourceSnapshot, 'scripts', 'package-smoke.mjs'), smokeRoot], {
+  cwd: sourceSnapshot,
   timeout: 120_000,
 });
-requireStatus('package-smoke', smoke, { command: `${DSH_RELEASE_REF} package-smoke.mjs <installed-skill-root>` });
-pass('package-smoke', { skillRoot, source: DSH_RELEASE_REF, output: smoke.stdout.trim() });
+requireStatus('package-smoke', smoke, { command: `${DSH_RELEASE_REF} package-smoke.mjs <installed-skill-copy>` });
+pass('package-smoke', {
+  skillRoot,
+  smokeRoot,
+  source: DSH_RELEASE_REF,
+  mutatingExamples: 'isolated-copy-of-installed-skill',
+  output: smoke.stdout.trim(),
+});
+
+
+// A new bundle must not be mistaken for the effective Skill when an older
+// personal/project copy has precedence. Use a real historical Skill body,
+// only in disposable roots, and restart the host for each observation.
+const oldSkillSource = run('git', ['show', '7158026e852f3aa6578c741e673b46d7878c92c1:archify/SKILL.md'], { cwd: repoRoot });
+requireStatus('shadowing-source', oldSkillSource);
+// The pinned CLI host loads the frontmatter-free, trimmed Markdown body.
+// Hash that expected historical body independently of the host probe; hashing
+// raw SKILL.md bytes would test frontmatter/outer whitespace instead of loading.
+// A host parser change requires reviewing this exact-host contract, not weakening
+// the loaded-body/path checks or copying the observed hash into the expectation.
+const oldBody = oldSkillSource.stdout.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').trim();
+const personalShadow = path.join(agentsHome, 'skills', 'archify');
+const projectShadow = path.join(workspace, '.agents', 'skills', 'archify');
+async function verifyShadow(stage, expectedFile, expectedHash) {
+  const { probe } = await probeProfile(PROFILE, stage);
+  const definition = probe.definitions.archify;
+  if (!definition?.path || sameEntry(expectedFile, definition.path).status !== 'match'
+    || definition.contentSha256 !== expectedHash) {
+    fail(stage, 'effective Archify body/path does not match the expected precedence', { definition, expectedFile });
+  }
+  pass(stage, { effectivePath: definition.path, contentSha256: definition.contentSha256 });
+}
+const oldBodyHash = createHash('sha256').update(oldBody).digest('hex');
+for (const [label, root] of [['personal', personalShadow], ['project', projectShadow]]) {
+  fs.mkdirSync(root, { recursive: true });
+  fs.writeFileSync(path.join(root, 'SKILL.md'), oldSkillSource.stdout);
+  await verifyShadow(`shadowing-${label}`, path.join(root, 'SKILL.md'), oldBodyHash);
+  fs.rmSync(root, { recursive: true });
+}
+fs.mkdirSync(personalShadow, { recursive: true });
+fs.mkdirSync(projectShadow, { recursive: true });
+fs.writeFileSync(path.join(personalShadow, 'SKILL.md'), oldSkillSource.stdout);
+fs.writeFileSync(path.join(projectShadow, 'SKILL.md'), oldSkillSource.stdout);
+await verifyShadow('shadowing-project-over-personal', path.join(projectShadow, 'SKILL.md'), oldBodyHash);
+fs.rmSync(projectShadow, { recursive: true });
+fs.rmSync(personalShadow, { recursive: true });
+await verifyShadow('shadowing-removal-restores-bundle', probeReceipt.definitions.archify.path,
+  probeReceipt.definitions.archify.contentSha256);
 
 const remove = dsh(['plugin', '--profile', PROFILE, 'remove', PACKAGE_NAME], { timeout: PLUGIN_MUTATION_TIMEOUT });
 requireStatus('uninstall', remove, { command: `dsh plugin --profile ${PROFILE} remove ${PACKAGE_NAME}` });
@@ -399,23 +580,115 @@ if (leftover.length > 0) {
 }
 pass('base-profile', { bundles: removedManifest.dsh?.profile?.bundles || [] });
 
-const zipBlob = run('git', ['hash-object', 'archify.zip'], { cwd: repoRoot });
+// Exercise an existing published installation independently of the clean
+// installation above. Pin its registry bytes, not just an npm dist-tag.
+for (const PREVIOUS_RELEASE of PREVIOUS_RELEASES) {
+  const UPGRADE_PROFILE = `archify-dsh-upgrade-${PREVIOUS_RELEASE.version}`;
+  const previousSpec = `${PACKAGE_NAME}@${PREVIOUS_RELEASE.version}`;
+  const previousPack = runWithTransientNetworkRetry(() => run('npm', [
+    'pack', previousSpec, '--ignore-scripts', '--json',
+    '--registry=https://registry.npmjs.org', '--pack-destination', scratch,
+  ], { cwd: scratch, env: dshEnv, timeout: 120_000 }));
+  requireStatus(`upgrade-baseline-download-${PREVIOUS_RELEASE.version}`, previousPack.result, { command: `npm pack ${previousSpec}` });
+  const previousTarball = path.join(scratch, `tt-a1i-archify-dsh-${PREVIOUS_RELEASE.version}.tgz`);
+  const previousIntegrity = `sha512-${createHash('sha512').update(fs.readFileSync(previousTarball)).digest('base64')}`;
+  if (previousIntegrity !== PREVIOUS_RELEASE.integrity) {
+    fail(`upgrade-baseline-download-${PREVIOUS_RELEASE.version}`, 'published baseline tarball integrity mismatch', { previousIntegrity });
+  }
+  const previousRoot = path.join(scratch, `previous-package-${PREVIOUS_RELEASE.version}`);
+  fs.mkdirSync(previousRoot);
+  requireStatus(`upgrade-baseline-download-${PREVIOUS_RELEASE.version}`, run('tar', ['-xzf', previousTarball, '-C', previousRoot]));
+  pass(`upgrade-baseline-download-${PREVIOUS_RELEASE.version}`, { spec: previousSpec, integrity: previousIntegrity });
+
+  async function verifyUpgradeProfile(stage, version, skillVersion, expectedRoot, includeDefaultRoots) {
+    const root = path.join(dshHome, 'profiles', UPGRADE_PROFILE);
+    const installed = path.join(root, 'node_modules', '@tt-a1i', 'archify-dsh');
+    const pkg = JSON.parse(fs.readFileSync(path.join(installed, 'package.json'), 'utf8'));
+    const skill = path.join(installed, 'skills', 'archify');
+    const skillPkg = JSON.parse(fs.readFileSync(path.join(skill, 'package.json'), 'utf8'));
+    if (pkg.name !== PACKAGE_NAME || pkg.version !== version || skillPkg.version !== skillVersion) {
+      fail(stage, 'installed upgrade identity mismatch', { version: pkg.version, skillVersion: skillPkg.version });
+    }
+    const expectedFiles = listRelativeFiles(expectedRoot);
+    if (JSON.stringify(listRelativeFiles(installed)) !== JSON.stringify(expectedFiles)
+      || expectedFiles.some((file) => !fs.readFileSync(path.join(installed, file)).equals(fs.readFileSync(path.join(expectedRoot, file))))) {
+      fail(stage, 'installed upgrade payload differs from the verified tarball');
+    }
+    const config = dsh(['--profile', UPGRADE_PROFILE, '--dump-config']);
+    requireStatus(stage, config);
+    const rows = parseDump(config.stdout).rows;
+    const providers = rows.filter((row) => row.config.providerName === 'archify-plugin');
+    if (providers.length !== 1 || providers[0].config.includeDefaultRoots !== includeDefaultRoots
+      || !rows.some((row) => row.id === 'skill-filesystem' && row.config.providerName !== 'archify-plugin')) {
+      fail(stage, 'upgrade duplicated the provider, replaced the base Skill provider, or has the wrong default-root policy');
+    }
+    const { probe } = await probeProfile(UPGRADE_PROFILE, stage, {
+      expectedNames: includeDefaultRoots ? candidateSkills : ['archify'],
+    });
+    const hits = (probe.skills || []).filter((entry) => entry.name === 'archify');
+    const resource = probe.definitions.archify?.resourceBase?.path || probe.definitions.archify?.path;
+    const expectedRoots = [path.join(installed, 'skills'), skill];
+    if (hits.length !== 1 || hits[0].provider !== 'archify-plugin'
+      || !probe.definitions.archify?.contentLength || probe.definitions.archify.provider !== 'archify-plugin'
+      || !resource || !expectedRoots.some((entry) => sameEntry(entry, resource).status === 'match')) {
+      fail(stage, 'upgrade did not discover and load exactly one installed Archify Skill', { probe });
+    }
+    pass(stage, { version, skillVersion, provider: 'archify-plugin', includeDefaultRoots, fileCount: expectedFiles.length });
+    if (includeDefaultRoots) verifyDefaultSkills(`${stage}-default-roots`, probe);
+    await verifyIsolatedRoots(UPGRADE_PROFILE, `${stage}-isolated-roots`, includeDefaultRoots);
+    return skill;
+  }
+
+  requireStatus(`upgrade-baseline-install-${PREVIOUS_RELEASE.version}`, dsh(['plugin', '--profile', UPGRADE_PROFILE, 'add', previousTarball], {
+    timeout: PLUGIN_MUTATION_TIMEOUT,
+  }));
+  await verifyUpgradeProfile(`upgrade-baseline-load-${PREVIOUS_RELEASE.version}`, PREVIOUS_RELEASE.version, PREVIOUS_RELEASE.skillVersion,
+    path.join(previousRoot, 'package'), PREVIOUS_RELEASE.includeDefaultRoots);
+  requireStatus(`plugin-upgrade-${PREVIOUS_RELEASE.version}`, dsh(['plugin', '--profile', UPGRADE_PROFILE, 'add', tarball], {
+    timeout: PLUGIN_MUTATION_TIMEOUT,
+  }));
+  const upgradedSkill = await verifyUpgradeProfile(`plugin-upgrade-load-${PREVIOUS_RELEASE.version}`, PACKAGE_VERSION, release.skillVersion,
+    path.join(inspectRoot, 'package'), true);
+  for (const args of [['doctor'], ['demo', path.join(workspace, 'upgraded-smoke')]]) {
+    requireStatus(`upgraded-skill-smoke-${PREVIOUS_RELEASE.version}`, run(process.execPath, [path.join(upgradedSkill, 'bin', 'archify.mjs'), ...args], {
+      cwd: workspace,
+      timeout: 120_000,
+    }));
+  }
+  pass(`upgraded-skill-smoke-${PREVIOUS_RELEASE.version}`, { from: PREVIOUS_RELEASE.version, to: PACKAGE_VERSION, commands: ['doctor', 'demo'] });
+  requireStatus(`upgrade-uninstall-${PREVIOUS_RELEASE.version}`, dsh(['plugin', '--profile', UPGRADE_PROFILE, 'remove', PACKAGE_NAME], {
+    timeout: PLUGIN_MUTATION_TIMEOUT,
+  }));
+  const afterUpgrade = JSON.parse(fs.readFileSync(path.join(dshHome, 'profiles', UPGRADE_PROFILE, 'package.json'), 'utf8'));
+  const afterUpgradeDump = dsh(['--profile', UPGRADE_PROFILE, '--dump-config']);
+  requireStatus(`upgrade-uninstall-${PREVIOUS_RELEASE.version}`, afterUpgradeDump);
+  const afterRows = parseDump(afterUpgradeDump.stdout).rows;
+  if (afterUpgrade.dependencies?.[PACKAGE_NAME] || (afterUpgrade.dsh?.profile?.bundles || []).includes(PACKAGE_NAME)
+    || afterRows.some((row) => row.id === 'archify-skill-filesystem' || row.config.providerName === 'archify-plugin')
+    || !afterRows.some((row) => row.id === 'skill-filesystem')) {
+    fail(`upgrade-uninstall-${PREVIOUS_RELEASE.version}`, 'upgraded plugin did not uninstall cleanly while preserving the base profile');
+  }
+  pass(`upgrade-uninstall-${PREVIOUS_RELEASE.version}`, { profile: UPGRADE_PROFILE, bundles: afterUpgrade.dsh?.profile?.bundles || [] });
+}
+
+const zipBlob = run('git', ['hash-object', '--no-filters', archivePath], { cwd: repoRoot });
+requireStatus('zero-regression', zipBlob, { command: 'git hash-object <selected-zip>', archivePath });
 const pkgBlob = run('git', ['hash-object', 'archify/package.json'], { cwd: repoRoot });
+requireStatus('zero-regression', pkgBlob, { command: 'git hash-object archify/package.json', archivePath });
 const skipFreshZipRebuild = process.platform === 'win32';
-const committedZip = path.join(repoRoot, 'archify.zip');
 let unzipContentsIdentical = 'not-asserted';
 let canonicalZipBytes = 'not-asserted';
 if (skipFreshZipRebuild) {
-  receipt.zipContainerNote = 'Windows extracts and smokes the committed ZIP; canonical rebuild and fresh-vs-committed equality are owned by Linux CI.';
+  receipt.zipContainerNote = 'Windows extracts and smokes the selected ZIP; canonical rebuild and fresh-vs-selected equality are owned by Linux CI.';
   const checkedDir = path.join(scratch, 'checked');
   fs.mkdirSync(checkedDir);
-  fs.copyFileSync(committedZip, path.join(checkedDir, 'committed.zip'));
-  requireStatus('zero-regression', run('tar', ['-xf', 'committed.zip'], { cwd: checkedDir }));
+  fs.copyFileSync(archivePath, path.join(checkedDir, 'selected.zip'));
+  requireStatus('zero-regression', run('tar', ['-xf', 'selected.zip'], { cwd: checkedDir }));
   const currentSmoke = run(process.execPath, [
     path.join(repoRoot, 'scripts', 'package-smoke.mjs'),
     path.join(checkedDir, 'archify'),
   ], { cwd: repoRoot, timeout: 120_000 });
-  requireStatus('zero-regression', currentSmoke, { command: 'current package-smoke.mjs <committed-zip-skill-root>' });
+  requireStatus('zero-regression', currentSmoke, { command: 'current package-smoke.mjs <selected-zip-skill-root>' });
   unzipContentsIdentical = 'not-asserted-on-windows';
 } else {
   const freshZip = path.join(scratch, 'fresh.zip');
@@ -425,14 +698,14 @@ if (skipFreshZipRebuild) {
   fs.mkdirSync(freshDir);
   fs.mkdirSync(checkedDir);
   requireStatus('zero-regression', run('unzip', ['-q', freshZip, '-d', freshDir]));
-  requireStatus('zero-regression', run('unzip', ['-q', committedZip, '-d', checkedDir]));
-  const unzipDiff = run('diff', ['-r', path.join(freshDir, 'archify'), path.join(checkedDir, 'archify')]);
+  requireStatus('zero-regression', run('unzip', ['-q', archivePath, '-d', checkedDir]));
+  const unzipDiff = run('diff', ['-r', freshDir, checkedDir]);
   if (unzipDiff.status !== 0) {
-    fail('zero-regression', 'fresh ZIP contents drifted from the committed ZIP', { diff: unzipDiff.stdout });
+    fail('zero-regression', 'fresh ZIP contents drifted from the selected archive', { diff: unzipDiff.stdout });
   }
   if (process.platform === 'linux') {
-    if (!fs.readFileSync(freshZip).equals(fs.readFileSync(committedZip))) {
-      fail('zero-regression', 'canonical Linux ZIP bytes drifted from the committed archive');
+    if (!fs.readFileSync(freshZip).equals(fs.readFileSync(archivePath))) {
+      fail('zero-regression', 'canonical Linux ZIP bytes drifted from the selected archive');
     }
     canonicalZipBytes = 'verified';
   }
@@ -441,6 +714,7 @@ if (skipFreshZipRebuild) {
 const skillsList = run('npx', ['-y', 'skills', 'add', repoRoot, '--list', '--full-depth'], { cwd: repoRoot, timeout: 120_000 });
 requireStatus('zero-regression', skillsList, { command: 'npx skills add --list --full-depth' });
 pass('zero-regression', {
+  archivePath,
   archifyZipBlob: zipBlob.stdout.trim(),
   archifyPackageBlob: pkgBlob.stdout.trim(),
   unzipContentsIdentical,

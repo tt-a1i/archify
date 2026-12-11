@@ -1,6 +1,6 @@
 # Skill 内置可选更新提醒器：技术设计提案
 
-> 状态：Implementation draft / Issue #167 / 待评审
+> 状态：已被取代。现行行为见 `archify/references/update-awareness.md`：提醒写入 `finalize` / `deliver` 回执并每次重复，`--ack` 已停用，改为用户明确要求的 `--snooze` / `--ignore`。
 > 提案版本：v0.1
 > 日期：2026-08-28
 > 面向对象：Skill 维护者、Agent 集成开发者、安全与发布工程师
@@ -112,9 +112,11 @@ archify/
 外部组件：
 
 ```text
-https://tt-a1i.github.io/archify/skill-updates/archify/stable.json
+https://archify.si/skill-updates/archify/stable.json
 <system-cache-dir>/archify-skill/version-<version-sha256-prefix>/committed-<generation>/state.json
 ```
+
+迁移说明：新版本使用 `https://archify.si/skill-updates/archify/stable.json`，已发布的旧版本仍读取 `https://tt-a1i.github.io/archify/skill-updates/archify/stable.json`；GitHub Pages 需在过渡期内继续提供该文件，不增加回退逻辑。
 
 职责划分：
 
@@ -173,7 +175,7 @@ flowchart TD
   "source": {
     "repository": "https://github.com/tt-a1i/archify"
   },
-  "updateManifestUrl": "https://tt-a1i.github.io/archify/skill-updates/archify/stable.json"
+  "updateManifestUrl": "https://archify.si/skill-updates/archify/stable.json"
 }
 ```
 
@@ -346,7 +348,7 @@ Agent 只在提醒已经对用户可见后运行 `--ack "<eventKey>"`。成功 s
 
 | 参数 | 默认值 |
 |---|---:|
-| 正常检查 TTL | 72 小时 |
+| 正常检查 TTL | 24 小时 |
 | 随机 jitter | ±20% |
 | HTTP 总超时 | 1000 毫秒 |
 | 单次检查重试 | 0 |
@@ -420,7 +422,7 @@ v0.1 只实现“忽略”和“查看变更”。Snooze/Skip 不预留运行时
 
 ### 15.1 最小网络披露
 
-检查器在成功检查后的 72 小时 ±20% TTL 到期时，才会再次向固定的 `https://tt-a1i.github.io/archify/skill-updates/archify/stable.json` 执行静态无条件 `GET`；失败后若 Skill 再次被激活，则在首次 6 小时、后续 24 小时退避到期时允许重试。它不回传服务端 `ETag`，也不上传：
+检查器在成功检查后的 24 小时 ±20% TTL 到期时，才会再次向固定的 `https://archify.si/skill-updates/archify/stable.json` 执行静态无条件 `GET`；失败后若 Skill 再次被激活，则在首次 6 小时、后续 24 小时退避到期时允许重试。它不回传服务端 `ETag`，也不上传：
 
 - 本地安装版本。
 - Agent 宿主名称。
@@ -568,7 +570,7 @@ release identity 只允许公共 manifest 等于最新稳定版，或在稳定�
 - 本地 `skill-release.json`。
 - 远端 `stable.json`。
 - 无依赖检查脚本。
-- 72 小时 TTL、无条件 GET、1 秒超时、失败静默。
+- 24 小时 TTL、无条件 GET、1 秒超时、失败静默。
 - SemVer 更新资格判断、digest 事件身份和确认后去重。
 - Agent 提醒后继续原任务。
 - 只提供发布说明，不执行更新。
@@ -594,7 +596,7 @@ release identity 只允许公共 manifest 等于最新稳定版，或在稳定�
 实现分支为便于代码评审，先采用以下可撤销决策：
 
 1. 纯 Skill 激活增加一次本地检查器调用；网络频率由缓存限制。
-2. 正常 TTL 为 72 小时，带随机 ±20% jitter。
+2. 正常 TTL 为 24 小时，带随机 ±20% jitter。
 3. 采用 offered/acknowledged 两阶段确认，只有可见提醒之后才去重。
 4. 同一安装版本下，相同 ZIP digest 确认后不再提醒；不同安装版本状态分片。
 5. v0.1 不实现或预留 Snooze/Skip 状态字段。

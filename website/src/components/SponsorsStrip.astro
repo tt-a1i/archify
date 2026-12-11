@@ -1,0 +1,176 @@
+---
+import { sponsorsList, devinAmbassador } from '../data/sponsors';
+
+const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/sponsors`;
+---
+
+<section class="sponsors-strip" aria-label="Partners and sponsors">
+  <div class="container">
+    <div class="strip-inner">
+      <div class="strip-head">
+        <span class="strip-label" data-en="Partners & sponsors" data-zh="合作伙伴与赞助">Partners & sponsors</span>
+        <a class="strip-more" href="community.html#sponsors">
+          <span data-en="View partners & perks" data-zh="查看合作详情与专属福利">View partners & perks</span>
+          <span aria-hidden="true">→</span>
+        </a>
+      </div>
+
+      <ul class="strip-brands">
+        <!-- Featured tier: Devin Ambassador (Kimi Work paused) -->
+        <li class="strip-pair">
+          <a class="strip-item strip-featured" href="community.html#sponsors">
+            <span class="strip-devin-icon" aria-hidden="true">
+              <img class="strip-devin-for-light" src={`${sponsorAssetBase}/Devin_Symbol.svg`} width="22" height="25" alt="" />
+              <img class="strip-devin-for-dark" src={`${sponsorAssetBase}/Devin_Symbol_Light.svg`} width="22" height="25" alt="" />
+            </span>
+            <strong data-en={devinAmbassador.name.en} data-zh={devinAmbassador.name.zh}>{devinAmbassador.name.en}</strong>
+          </a>
+        </li>
+
+        <!-- Unified paid sponsors in README order -->
+        {sponsorsList.map((sponsor) => (
+          <li>
+            <a class="strip-item" href="community.html#sponsors">
+              <span data-en={sponsor.name.en} data-zh={sponsor.name.zh}>{sponsor.name.en}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
+  </div>
+</section>
+
+<style>
+  .sponsors-strip {
+    padding: 3.5rem 0 0;
+  }
+  .strip-inner {
+    padding: 1.35rem 0 1.5rem;
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+  }
+  .strip-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 1.1rem;
+  }
+  .strip-label {
+    font-family: var(--font-mono);
+    font-size: 0.625rem;
+    font-weight: 500;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--text-3);
+  }
+  .strip-brands {
+    list-style: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1.5rem;
+  }
+  .strip-pair {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+    margin-right: auto;
+    padding-right: 1.5rem;
+  }
+  .strip-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 40px;
+    padding: 0.35rem 0.25rem;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    color: var(--text-3);
+    font-family: var(--font-grot);
+    font-size: 1.0625rem;
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: color 0.2s var(--ease-out), border-color 0.2s var(--ease-out), background 0.2s var(--ease-out);
+  }
+  .strip-item:hover {
+    color: var(--text);
+  }
+  .strip-featured {
+    padding: 0.35rem 0.8rem 0.35rem 0.45rem;
+    border-color: var(--line-hi);
+    background: var(--surface);
+    color: var(--text);
+  }
+  .strip-featured:hover {
+    border-color: rgba(var(--accent-rgb), 0.5);
+  }
+  .strip-featured strong {
+    font-weight: 600;
+  }
+  .strip-devin-icon {
+    width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .strip-devin-icon img {
+    width: 18px;
+    height: auto;
+    display: block;
+  }
+  .strip-devin-icon .strip-devin-for-dark,
+  :global(html[data-theme="dark"]) .strip-devin-icon .strip-devin-for-light {
+    display: none;
+  }
+  :global(html[data-theme="dark"]) .strip-devin-icon .strip-devin-for-dark {
+    display: block;
+  }
+  .strip-more {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    font-weight: 500;
+    color: var(--accent-text);
+    text-decoration: none;
+    white-space: nowrap;
+    transition: transform 0.18s var(--ease-out);
+  }
+  .strip-more:hover {
+    transform: translateX(2px);
+  }
+  @media (max-width: 900px) {
+    .strip-brands {
+      justify-content: flex-start;
+      gap: 0.5rem 1.25rem;
+    }
+    .strip-pair {
+      width: 100%;
+      margin-right: 0;
+      padding-right: 0;
+    }
+    .strip-item {
+      font-size: 0.9375rem;
+    }
+  }
+  @media (max-width: 560px) {
+    .strip-head {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 0.5rem;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .strip-more:hover {
+      transform: none;
+    }
+  }
+</style>

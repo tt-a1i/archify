@@ -1,4 +1,13 @@
 import { throwDiagnosticError } from './diagnostics.mjs';
+import {
+  DECLARED_WIDE_READER_RATIO,
+  DESKTOP_READER_DIAGRAM_WIDTH,
+  MIN_PROJECTED_NODE_TEXT_PX,
+  maxWideReaderCanvasWidth,
+  meetsDesktopReadabilityFloor,
+  minimumReadableSourceTextPx,
+  predictedFixedWidthOverflow,
+} from './desktop-readability.mjs';
 import { rectsOverlap, segmentIntersectsRect } from './geometry.mjs';
 import { esc, textUnits } from './utils.mjs';
 import { translateMessage } from './i18n.mjs';
@@ -52,13 +61,20 @@ export function resolveLegend(config, catalog, presentKinds) {
   });
 }
 
+// Labels render slightly larger than the layout font size; measure the
+// rendered size so a long label cannot run into the next entry.
+function renderedLegendFontSize(fontSize) {
+  return fontSize < 8 ? fontSize + 0.5 : fontSize + 2;
+}
+
 function measuredEntryWidth(entry, fontSize, swatchGap) {
   const swatchWidth = entry.swatchWidth ?? 14;
   return Math.ceil(
     swatchWidth
     + swatchGap
-    + textUnits(entry.label) * fontSize * TEXT_ADVANCE_EM
-    + (entry.interactive ? INTERACTIVE_BADGE_ALLOWANCE : 0),
+    + textUnits(entry.label) * renderedLegendFontSize(fontSize) * TEXT_ADVANCE_EM
+    + (entry.interactive ? INTERACTIVE_BADGE_ALLOWANCE : 0)
+    + (entry.trailingWidth ?? 0),
   );
 }
 
@@ -96,9 +112,52 @@ export function legendFootprint(entries, {
     measured,
     rows,
     rowCount: rows.length,
-    minWidth: Math.max(...measured.map((entry) => entry.width)),
+    minWidth: measured.reduce((width, entry) => Math.max(width, entry.width), 0),
     extraHeight: (rows.length - 1) * lineGap,
   };
+}
+
+export function findReadableLegendAxisWidth({
+  axisWidth, canvasOverhead, measureCanvas, sourceTextPx, readerMinimumTextPx, minimumCanvasHeight = 0,
+}) {
+  let remainingProbes = 12;
+  let readableWidth = null;
+  const maxReadableCanvasW = maxWideReaderCanvasWidth(sourceTextPx);
+  const maxReadableAxisW = maxReadableCanvasW - canvasOverhead;
+  const probe = (width) => {
+    remainingProbes -= 1;
+    return measureCanvas(width);
+  };
+  const readable = (candidate) => candidate.viewBox.every(Number.isFinite) && candidate.legendFits
+    && candidate.viewBox[0] <= maxReadableCanvasW
+    && meetsDesktopReadabilityFloor(candidate.viewBox, sourceTextPx, readerMinimumTextPx);
+
+  const canUseWideReader = minimumCanvasHeight <= maxReadableCanvasW / DECLARED_WIDE_READER_RATIO;
+  const maxLegacyCanvasW = DESKTOP_READER_DIAGRAM_WIDTH * sourceTextPx / MIN_PROJECTED_NODE_TEXT_PX;
+  if (axisWidth <= maxReadableAxisW && (canUseWideReader || axisWidth + canvasOverhead <= maxLegacyCanvasW)) {
+    const initial = probe(axisWidth);
+    if (readable(initial)) {
+      readableWidth = axisWidth;
+    } else if (canUseWideReader) {
+      // Past the legacy width limit, only a wide canvas can pass. Packing can
+      // change with width, so offer only a measured candidate that passes.
+      let low = axisWidth + 1;
+      let high = maxReadableAxisW;
+      while (low <= high && remainingProbes > 0) {
+        const mid = Math.floor((low + high) / 2);
+        const candidate = probe(mid);
+        if (candidate.viewBox[0] > maxReadableCanvasW) {
+          high = mid - 1;
+        } else if (readable(candidate)) {
+          readableWidth = mid;
+          high = mid - 1;
+        } else {
+          low = mid + 1;
+        }
+      }
+    }
+  }
+  return { readableWidth, probes: 12 - remainingProbes };
 }
 
 export function measureLegend(entries, {
@@ -110,39 +169,85 @@ export function measureLegend(entries, {
   lineGap = DEFAULT_LINE_GAP,
   swatchGap = DEFAULT_SWATCH_GAP,
   minTitleY = 0,
+  fixedViewBox,
+  fixedMinimumTextPx,
+  qualityProfile,
+  canRemoveViewBox,
+  verifyFixedHeight,
+  onFixedLegendFailure,
+  widthRepair,
   obstacles = [],
   unfit = 'error',
   diagramType = 'diagram',
 } = {}) {
   if (!entries.length) return { entries: [], rowCount: 0, titleY: null };
   const footprint = legendFootprint(entries, { width, fontSize, itemGap, lineGap, swatchGap });
-  const tooWide = footprint.measured.find((entry) => entry.width > width);
+  const overflowingEntries = footprint.measured.filter((entry) => entry.width > width);
+  const [tooWide] = overflowingEntries;
   if (tooWide) {
     if (unfit === 'hide') return null;
-    const message = `[legend/label-too-wide] ${diagramType} legend label for "${tooWide.kind}" needs ${tooWide.width}px but only ${width}px is available.`;
+    const widestEntry = overflowingEntries.find((entry) => entry.width === footprint.minWidth);
+    const repair = widthRepair?.({ entry: tooWide, widestEntry, overflowingEntries, minimumWidth: footprint.minWidth, availableWidth: width });
+    const entry = repair?.entry ?? tooWide;
+    const message = `[legend/label-too-wide] ${diagramType} legend label for "${entry.kind}" needs ${entry.width}px but only ${width}px is available.`;
     throwDiagnosticError(message, [{
       code: 'legend/label-too-wide',
       severity: 'error',
       message,
-      subject: { diagramType, path: `/meta/legend/entries/${tooWide.kind}/label` },
-      evidence: { kind: tooWide.kind, measuredWidthPx: tooWide.width, availableWidthPx: width },
-      supportedFixes: ['shorten the legend label or use a wider viewBox'],
+      subject: { diagramType, path: `/meta/legend/entries/${entry.kind}/label`, ...repair?.subject },
+      evidence: { kind: entry.kind, measuredWidthPx: entry.width, availableWidthPx: width, ...repair?.evidence },
+      supportedFixes: repair?.supportedFixes ?? ['shorten the legend label or use a wider viewBox'],
     }]);
   }
 
   const titleY = baselineY - footprint.extraHeight - 20;
   const legendTopY = titleY - 10;
+  // Only callers with a fixed canvas and a bottom-anchored legend opt in.
+  // Placing the entire band below real routes also clears a label or segment
+  // that the title would otherwise meet at the proposed height.
+  function heightRepair(diagnostic) {
+    if (!fixedViewBox) return;
+    const showcaseQuality = (process.env.ARCHIFY_QUALITY_PROFILE || qualityProfile) === 'showcase';
+    let clearTop = minTitleY;
+    for (const obstacle of obstacles) {
+      const bottom = obstacle.start
+        ? Math.max(obstacle.start[1], obstacle.end[1])
+        : obstacle.y + obstacle.height;
+      clearTop = Math.max(clearTop, bottom + 8);
+    }
+    const height = Math.ceil(fixedViewBox[1] + (clearTop - legendTopY));
+    // The fixed width stays the same. Callers that reflow verify their new fonts.
+    const unreadableAtFixedWidth = fixedMinimumTextPx != null
+      && fixedMinimumTextPx < minimumReadableSourceTextPx(fixedViewBox[0]);
+    const readerOverflow = showcaseQuality && (unreadableAtFixedWidth || predictedFixedWidthOverflow({
+      viewBoxWidth: fixedViewBox[0], viewBoxHeight: height, diagramType,
+      readerFit: diagramType === 'architecture' ? 'authored-height' : undefined,
+    }));
+    const offersHeight = !readerOverflow && (!verifyFixedHeight || verifyFixedHeight(height));
+    if (offersHeight) {
+      diagnostic.supportedFixes.unshift(`If the canvas height can change, set /meta/viewBox to [${fixedViewBox[0]}, ${height}] to place the legend below the content and routes.`);
+    } else if (canRemoveViewBox?.()) {
+      diagnostic.supportedFixes.unshift('If the canvas dimensions can change, remove /meta/viewBox to fit the content and legend automatically.');
+    }
+    if (Array.isArray(fixedViewBox)) onFixedLegendFailure?.(diagnostic, { height, offersHeight });
+  }
+
+  function throwLegendFailure(diagnostic) {
+    // Enrich the single failure before it is normalized and recorded.
+    heightRepair(diagnostic);
+    throwDiagnosticError(diagnostic.message, [diagnostic]);
+  }
   if (legendTopY < minTitleY) {
     if (unfit === 'hide') return null;
     const message = `[legend/vertical-overflow] ${diagramType} legend needs ${footprint.rowCount} rows, which would start at y=${legendTopY} above the available legend band at y=${minTitleY}.`;
-    throwDiagnosticError(message, [{
+    throwLegendFailure({
       code: 'legend/vertical-overflow',
       severity: 'error',
       message,
       subject: { diagramType, path: '/meta/legend' },
       evidence: { rowCount: footprint.rowCount, requiredTopY: legendTopY, availableTopY: minTitleY },
       supportedFixes: ['shorten legend labels, hide nonessential entries, or use a wider viewBox'],
-    }]);
+    });
   }
 
   const positioned = [];
@@ -173,14 +278,14 @@ export function measureLegend(entries, {
   if (collision) {
     if (unfit === 'hide') return null;
     const message = `[legend/content-overlap] ${diagramType} legend entry "${collision.kind}" overlaps authored relationship geometry.`;
-    throwDiagnosticError(message, [{
+    throwLegendFailure({
       code: 'legend/content-overlap',
       severity: 'error',
       message,
       subject: { diagramType, path: '/meta/legend' },
       evidence: { legendKind: collision.kind, legendRect: collision },
       supportedFixes: ['shorten or hide legend entries, use a wider viewBox, or move the authored relationship route/label out of the legend band'],
-    }]);
+    });
   }
 
   return {
@@ -191,12 +296,15 @@ export function measureLegend(entries, {
   };
 }
 
-export function renderLegend({ entries, layout, renderSwatch, locale }) {
+// `labelClass`/`labelWeight` let a renderer state that its legend labels are
+// the same ink and weight as the value they describe; both default to the
+// shared presentation, so callers that pass nothing keep their exact bytes.
+export function renderLegend({ entries, layout, renderSwatch, locale, labelClass = 't-muted', labelWeight = 500 }) {
   if (!entries.length) return '';
   const measured = measureLegend(entries, layout);
   if (!measured) return '';
   const hasInteractiveEntries = measured.entries.some((entry) => entry.interactive);
-  const renderedFontSize = measured.fontSize < 8 ? measured.fontSize + 0.5 : measured.fontSize + 2;
+  const renderedFontSize = renderedLegendFontSize(measured.fontSize);
   const rootAttributes = hasInteractiveEntries ? ' data-legend="" data-legend-bridge=""' : ' data-legend=""';
   const parts = [
     `        <g${rootAttributes}>`,
@@ -209,7 +317,7 @@ export function renderLegend({ entries, layout, renderSwatch, locale }) {
       : '';
     parts.push(`          <g data-legend-semantic-kind="${esc(entry.kind)}"${interactive} data-legend-x="${entry.x}" data-legend-baseline="${entry.baseline}" data-legend-width="${entry.width}">`);
     parts.push(`            ${renderSwatch(entry)}`);
-    parts.push(`            <text x="${entry.x + (entry.swatchWidth ?? 14) + (entry.swatchGap ?? DEFAULT_SWATCH_GAP)}" y="${entry.baseline}" class="t-muted" font-size="${renderedFontSize}" font-weight="500">${esc(entry.label)}</text>`);
+    parts.push(`            <text x="${entry.x + (entry.swatchWidth ?? 14) + (entry.swatchGap ?? DEFAULT_SWATCH_GAP)}" y="${entry.baseline}" class="${labelClass}" font-size="${renderedFontSize}" font-weight="${labelWeight}">${esc(entry.label)}</text>`);
     parts.push('          </g>');
   }
   parts.push('        </g>');

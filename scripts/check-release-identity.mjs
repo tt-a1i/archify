@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parse } from 'parse5';
 
 import {
   compareSemver,
@@ -78,15 +79,21 @@ function versionLabels(source) {
     .map((match) => match[1]);
 }
 
-function checkReadme(relativePath, source, version, language, isDevelopment) {
+const readmeMarkers = {
+  en: { development: 'Current development version:', stable: 'Current stable version:' },
+  zh: { development: '当前开发版本：', stable: '当前稳定版本：' },
+  ja: { development: '現在の開発版:', stable: '現在の安定版:' },
+  ko: { development: '현재 개발 버전:', stable: '현재 안정 버전:' },
+};
+
+function checkReadme(relativePath, source, version, language, isDevelopment, requireBadge = true) {
   const badge = `/badge/version-${shieldEscape(version)}-`;
-  const markerLabel = language === 'zh'
-    ? isDevelopment ? '当前开发版本：' : '当前稳定版本：'
-    : isDevelopment ? 'Current development version:' : 'Current stable version:';
+  const markerLabel = readmeMarkers[language][isDevelopment ? 'development' : 'stable'];
   const identity = isDevelopment ? 'development' : 'stable';
   const hasMarker = source.split('\n').some((line) => line.includes(markerLabel) && line.includes(`\`v${version}\``));
-  if (!source.includes(badge) || !hasMarker) {
-    fail(`${relativePath} must advertise ${identity} identity v${version} with an exact escaped badge and explicit ${identity} marker.`);
+  if ((requireBadge && !source.includes(badge)) || !hasMarker) {
+    const badgeRequirement = requireBadge ? 'an exact escaped badge and ' : '';
+    fail(`${relativePath} must advertise ${identity} identity v${version} with ${badgeRequirement}explicit ${identity} marker.`);
   }
 }
 
@@ -101,52 +108,31 @@ function checkDocument(relativePath, source, version, isDevelopment) {
   }
 }
 
-function checkRavenBoundary(relativePath, source, language) {
-  const installParent = String.raw`~\/\.raven\/workspace\/skills`;
-  const installedRoot = `${installParent}\/archify`;
-  const pathBoundary = String.raw`(?=$|[\s\x60'"<>,.;:，；。])`;
-  const hasEnglishManual = /manual ZIP/i.test(source);
-  const hasChineseManual = /(?:手动[^\n<]{0,40}ZIP|ZIP[^\n<]{0,40}手动)/i.test(source);
-  const hasRequiredCopy = language === 'both'
-    ? hasEnglishManual && hasChineseManual
-    : language === 'zh' ? hasChineseManual : hasEnglishManual;
-  const englishExtractsIntoParent = new RegExp(
-    String.raw`(?:extract|unpack)[^\n]{0,180}archify\.zip[^\n]{0,180}(?:into|to)\s*[\x60'"<]*${installParent}${pathBoundary}`,
-    'i',
-  ).test(source);
-  const englishExplainsInstalledRoot = new RegExp(
-    String.raw`(?:yields?|creates?|produces?|results? in)[^\n]{0,120}${installedRoot}`,
-    'i',
-  ).test(source);
-  const chineseExtractsIntoParent = new RegExp(
-    String.raw`archify\.zip[^\n]{0,100}解压(?:到|至)\s*[\x60'"<]*${installParent}${pathBoundary}`,
-    'i',
-  ).test(source);
-  const chineseExplainsInstalledRoot = new RegExp(
-    String.raw`(?:得到|生成|产生|最终位于)[^\n]{0,120}${installedRoot}`,
-    'i',
-  ).test(source);
-  const hasCorrectDestination = language === 'both'
-    ? englishExtractsIntoParent && englishExplainsInstalledRoot
-      && chineseExtractsIntoParent && chineseExplainsInstalledRoot
-    : language === 'zh'
-      ? chineseExtractsIntoParent && chineseExplainsInstalledRoot
-      : englishExtractsIntoParent && englishExplainsInstalledRoot;
-  const nestedDestination = new RegExp(
-    String.raw`(?:\b(?:extract|unpack)[^\n]{0,220}(?:into|to)|解压(?:到|至))\s*[\x60'"<]*${installedRoot}`,
-    'i',
-  ).test(source);
-  const inventsSwitcher = /data-agent=["']raven["']/i.test(source)
-    || /--agent\s+raven\b/i.test(source)
-    || /[?&]agent=raven\b/i.test(source);
-  if (!/Raven/i.test(source) || !hasRequiredCopy || !hasCorrectDestination
-    || nestedDestination || inventsSwitcher) {
-    fail(`${relativePath}: Raven must remain a manual ZIP installation outside the agent switcher: extract archify.zip into ~/.raven/workspace/skills, yielding ~/.raven/workspace/skills/archify.`);
+function checkNoRavenSwitcher(relativePath, source) {
+  if (/data-agent=["']raven["']|--agent\s+raven\b|[?&]agent=raven\b/i.test(source)) {
+    fail(`${relativePath}: Raven is not an agent-switcher target.`);
   }
 }
 
 function checkIdentityTemplate(relativePath, source, isDevelopment) {
-  const hasHardcodedVersion = /\b\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?\b/.test(source);
+  // SVG path coordinates can resemble SemVer (for example, `4.3.6-3.1`).
+  // Remove only real SVG d attributes, not path-like text inside other
+  // attributes or scripts. Keep the original bytes everywhere else.
+  const pathDataRanges = [];
+  function collectPathData(node) {
+    const location = node.sourceCodeLocation?.attrs?.d;
+    if (node.namespaceURI === 'http://www.w3.org/2000/svg' && node.tagName === 'path' && location) {
+      pathDataRanges.push(location);
+    }
+    for (const child of node.childNodes || []) collectPathData(child);
+    if (node.content) collectPathData(node.content);
+  }
+  collectPathData(parse(source, { sourceCodeLocationInfo: true }));
+  let sourceWithoutPathData = source;
+  for (const { startOffset, endOffset } of pathDataRanges.sort((a, b) => b.startOffset - a.startOffset)) {
+    sourceWithoutPathData = sourceWithoutPathData.slice(0, startOffset) + sourceWithoutPathData.slice(endOffset);
+  }
+  const hasHardcodedVersion = /\b\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?\b/.test(sourceWithoutPathData);
   const identity = isDevelopment ? 'development and 开发版' : 'stable and 稳定版';
   const hasIdentity = isDevelopment
     ? /development/i.test(source) && /开发版/.test(source)
@@ -239,6 +225,17 @@ if (hasSupportedVersion) {
     fail(`archify/SKILL.md metadata version ${skillVersion || '(missing)'} must map to package ${version} as ${expectedSkillVersion}.`);
   }
 
+  // The companion PR Skill is optional in reduced checkouts, but when it ships
+  // it must track the same minor identity as the core Skill.
+  const companionSkillPath = 'archify-pr/SKILL.md';
+  if (fs.existsSync(path.join(repoRoot, companionSkillPath))) {
+    const companionVersion = read(companionSkillPath)
+      .match(/^\s*version:\s*["']?([^"'\s]+)["']?\s*$/m)?.[1];
+    if (companionVersion !== expectedSkillVersion) {
+      fail(`${companionSkillPath} metadata version ${companionVersion || '(missing)'} must map to package ${version} as ${expectedSkillVersion}.`);
+    }
+  }
+
   const rendererTemplate = read('archify/assets/template.html');
   const generatorVersions = [...rendererTemplate.matchAll(/<meta\s+name="generator"\s+content="archify\s+([^"]+)"\s*\/?>/g)]
     .map((match) => match[1]);
@@ -249,12 +246,17 @@ if (hasSupportedVersion) {
   const english = read('README.md');
   const englishMirror = read('README_EN.md');
   const chinese = read('README_ZH.md');
+  const japanese = read('README_JA.md');
+  const korean = read('README_KO.md');
   checkReadme('README.md', english, version, 'en', isDevelopment);
   checkReadme('README_EN.md', englishMirror, version, 'en', isDevelopment);
   checkReadme('README_ZH.md', chinese, version, 'zh', isDevelopment);
-  checkRavenBoundary('README.md', english, 'en');
-  checkRavenBoundary('README_EN.md', englishMirror, 'en');
-  checkRavenBoundary('README_ZH.md', chinese, 'zh');
+  checkReadme('README_JA.md', japanese, version, 'ja', isDevelopment);
+  // The Korean README uses a plain-text release marker rather than a version badge.
+  checkReadme('README_KO.md', korean, version, 'ko', isDevelopment, false);
+  for (const [path, content] of [['README.md', english], ['README_EN.md', englishMirror], ['README_ZH.md', chinese], ['README_JA.md', japanese]]) {
+    checkNoRavenSwitcher(path, content);
+  }
   if (english !== englishMirror) fail('README_EN.md must remain byte-identical to README.md.');
 
   if (newestStableLabel && isDevelopment) {
@@ -267,7 +269,7 @@ if (hasSupportedVersion) {
 
   const landing = read('docs/index.html');
   checkDocument('docs/index.html', landing, version, isDevelopment);
-  checkRavenBoundary('docs/index.html', landing, 'both');
+  checkNoRavenSwitcher('docs/index.html', landing);
   const proofCounts = [...landing.matchAll(/\b\d+\/\d+\b/g)].map((match) => match[0]);
   const staleProofCounts = [...new Set(proofCounts.filter((count) => count !== '9/9'))];
   if (proofCounts.length === 0 || staleProofCounts.length > 0) {
@@ -276,7 +278,7 @@ if (hasSupportedVersion) {
   }
   const start = read('docs/start.html');
   checkDocument('docs/start.html', start, version, isDevelopment);
-  checkRavenBoundary('docs/start.html', start, 'both');
+  checkNoRavenSwitcher('docs/start.html', start);
   checkRoadmap('ROADMAP.md', read('ROADMAP.md'), version, isDevelopment);
 
   for (const templatePath of [

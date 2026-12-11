@@ -23,7 +23,8 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "title"
+        "title",
+        "output"
       ],
       "properties": {
         "title": {
@@ -33,21 +34,33 @@
         "locale": {
           "$ref": "common.schema.json#/$defs/locale"
         },
+        "translations": {
+          "$ref": "common.schema.json#/$defs/translations"
+        },
         "subtitle": {
           "type": "string"
         },
         "output": {
-          "type": "string"
+          "$ref": "common.schema.json#/$defs/portableOutputPath"
         },
         "animation": {
           "$ref": "common.schema.json#/$defs/animation"
         },
+        "feedback_links": {
+          "type": "boolean",
+          "description": "false hides the page footer with feedback and GitHub star links."
+        },
+        "return": { "$ref": "common.schema.json#/$defs/returnLink" },
         "motion": { "$ref": "common.schema.json#/$defs/motion" },
         "visual_preset": {
           "$ref": "common.schema.json#/$defs/visualPreset"
         },
         "quality_profile": {
           "$ref": "common.schema.json#/$defs/qualityProfile"
+        },
+        "parentHref": { "$ref": "common.schema.json#/$defs/parentHref" },
+        "repository": {
+          "$ref": "common.schema.json#/$defs/repository"
         },
         "views": {
           "$ref": "common.schema.json#/$defs/guidedViews"
@@ -116,10 +129,11 @@
           "id",
           "type",
           "label",
-          "stage",
-          "row"
+          "stage"
         ],
         "properties": {
+          "change": { "$ref": "common.schema.json#/$defs/changeStatus" },
+          "emphasis": { "$ref": "common.schema.json#/$defs/emphasis" },
           "id": {
             "$ref": "common.schema.json#/$defs/id"
           },
@@ -130,14 +144,21 @@
             "type": "string",
             "minLength": 1
           },
+          "explanation": { "type": "string", "minLength": 1, "maxLength": 1200 },
           "sublabel": {
             "type": "string"
           },
           "tag": {
             "type": "string"
           },
+          "icon": { "$ref": "common.schema.json#/$defs/nodeIcon" },
           "brand": {
             "$ref": "common.schema.json#/$defs/brandMark"
+          },
+          "drilldowns": { "$ref": "common.schema.json#/$defs/drilldowns" },
+          "href": { "$ref": "common.schema.json#/$defs/nodeHrefSugar" },
+          "sources": {
+            "$ref": "common.schema.json#/$defs/sourceReferences"
           },
           "stage": {
             "type": "integer",
@@ -172,6 +193,9 @@
           "label"
         ],
         "properties": {
+          "change": { "$ref": "common.schema.json#/$defs/changeStatus" },
+          "emphasis": { "$ref": "common.schema.json#/$defs/emphasis" },
+          "payload": { "$ref": "common.schema.json#/$defs/payload" },
           "id": {
             "$ref": "common.schema.json#/$defs/id"
           },

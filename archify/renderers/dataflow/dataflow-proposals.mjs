@@ -1,0 +1,347 @@
+import { rectsOverlap, collectAmbiguousCorridors, collectBorderRuns, anchor, segmentIntersectsRect, segmentRectClearanceWithin, routeHonorsEndpointSides, normalizeRoutePoints, routeBudgetMetrics, polylineSegments as segmentsOf } from '../shared/geometry.mjs';
+import { arrowheadForPath, fixedArrowheadScales, labelArrowheadMaskPairs, maskCoversArrowhead } from '../shared/arrowhead.mjs';
+import { drawnPathRectClearance, drawnPathViolatesClearance, prepareCrossingPath } from '../shared/route-crossings.mjs';
+import { paintedRouteStrokeWidth, prepareRouteInk, routeInkStaysClear } from '../shared/route-proposal-clearance.mjs';
+import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
+import { layout, layoutFailure, MAX_OWN_ROUTE_DISTANCE, flowStrokeWidth } from './dataflow-layout.mjs';
+import { NODE_WIDTH_CODES, STAGE_WIDTH_CODE, VERTICAL_BOUNDS_CODES } from './dataflow-validation.mjs';
+import { measureLegend } from '../shared/legend.mjs';
+
+export function createDataflowProposals({
+  dataflow, nodes, viewBox, probe, capture, automaticShowcase, verifyNodeRowEdit, measurePresentationEdit,
+  measureSpreadLegend, discoverFixes, measureNodeEditGeometry, compareRows, getValidation, template, qualityProfile, ensureAutoLegendFits,
+  registerNodeEditGeometry, legendEntries, legendLayout, renderSvg, pathFor, flowSides,
+  automaticPorts, pathCache, routable, intersectionCount, length, intrudesNode,
+  resolvedLabelRects, resolvedLabelPoints, resolvedCrossoverFlows, compositionFrames,
+  flowLabelMask, flowMarkerId, labelPoint, nodeSteps, changeMarkers,
+}) {
+  registerNodeEditGeometry(nodeEditGeometry);
+    const geometryMatches = (left, right) => JSON.stringify(left) === JSON.stringify(right);
+    if (probe && ['left', 'right'].includes(probe.side)) {
+      const index = resolvedLabelRects.findIndex(rect => rect.relation === probe.flow);
+      const rect = resolvedLabelRects[index];
+      if (rect) {
+        const points = normalizeRoutePoints(pathFor(probe.flow).points);
+        if (points.length !== 4 || points[1][0] !== points[2][0]) return null;
+        const rail = points[1][0], side = probe.side === 'left' ? 1 : -1;
+        const [low, high] = [points[1][1], points[2][1]].sort((a, b) => a - b);
+        const stage = nodes.get(probe.flow.from).stage;
+        const frame = compositionFrames[stage];
+        const inStage = [...nodes.values()].filter(node => node.stage === stage).sort((a, b) => a.y - b.y);
+        const centers = [(low + high) / 2, ...inStage.slice(1)
+          .map((node, i) => (node.y + inStage[i].y + inStage[i].height) / 2)]
+          .sort((a, b) => Math.abs(a - (low + high) / 2) - Math.abs(b - (low + high) / 2));
+        const gap = Math.max(6, flowStrokeWidth(probe.flow) / 2 + 4);
+        const x = side > 0 ? rail + gap : rail - gap - rect.width;
+        const accepted = centers.map(center => {
+          const y = center - rect.height / 2;
+          return { ...rect, x, y, lx: x + rect.width / 2, ly: y + rect.ly - rect.y };
+        }).find(label => label.x >= frame.x + 4 && label.x + label.width <= frame.x + frame.width - 4
+          && label.y >= low + 8 && label.y + label.height <= high - 8
+          && label.y >= frame.y + layout.stageH + 4 && label.y + label.height <= frame.y + frame.height - 4
+          && [...nodes.values()].every(node => !rectsOverlap(node, label, 4))
+          && resolvedLabelRects.every(other => other === rect || !rectsOverlap(other, label, 4))
+          && routable.every(flow => segmentsOf(pathFor(flow).points)
+            .every(segment => segmentRectClearanceWithin(segment, label, 4) + 0.0001 >= 4)));
+        if (!accepted) return null;
+        resolvedLabelRects[index] = accepted;
+        resolvedLabelPoints.set(probe.flow, [accepted.lx, accepted.ly]);
+      }
+    }
+    function compactBottomBypasses(routes) {
+      // Long detours from the first routing pass can become unnecessary
+      // once labels and their blocking corridors have settled.
+      const options = [];
+      const side = 'bottom';
+      for (const [flow, route] of routes) {
+        if (route.stretch <= 2 || route.bends <= 2 || hasPinnedFlowGeometry(flow)) continue;
+        const from = nodes.get(flow.from), to = nodes.get(flow.to);
+        if (from.stage === to.stage) continue;
+        const others = [...routes].filter(([other]) => other !== flow);
+        const previousCrossings = others.reduce((sum, [, other]) => sum + intersectionCount(route.points, other.points), 0);
+        const rails = [...new Set([...nodes.values()].filter(node => (
+          node.stage >= Math.min(from.stage, to.stage) && node.stage <= Math.max(from.stage, to.stage)
+        )).map(node => node.y + node.height + 16))].sort((a, b) => a - b);
+        // Test the center and two nearby slots on both bottom edges.
+        for (const offset of [0, -24, 24]) {
+          const start = [from.cx + offset, from.y + from.height];
+          const end = [to.cx + offset, to.y + to.height];
+          if (Math.abs(offset) > Math.min(from.width, to.width) / 2 - 12) continue;
+          const occupied = (id, x) => others.some(([other, geometry]) => (
+            (other.from === id && geometry.sides.fromSide === side && Math.abs(geometry.points[0][0] - x) < 18)
+            || (other.to === id && geometry.sides.toSide === side && Math.abs(geometry.points.at(-1)[0] - x) < 18)
+          ));
+          if (occupied(from.id, start[0]) || occupied(to.id, end[0])) continue;
+          for (const rail of rails) {
+            if (rail < Math.max(start[1], end[1]) + 16 || rail > viewBox[1] - layout.stageBottomPad) continue;
+            const points = [start, [start[0], rail], [end[0], rail], end];
+            const distance = length(points);
+            if (distance > route.length * 0.8 || intrudesNode(flow, points)
+              || collectBorderRuns({ routedRelations: [{ points }], frames: compositionFrames }).length
+              || others.some(([, { rect }]) => rect && segmentsOf(points)
+                .some(segment => segmentRectClearanceWithin(segment, rect, 4) + 0.0001 < 4))) continue;
+            const crosses = others.map(([other, geometry]) => ({ other, count: intersectionCount(points, geometry.points) }));
+            if (crosses.some(({ other, count }) => count && hasPinnedFlowGeometry(other))) continue;
+            const currentCrossings = crosses.reduce((sum, { count }) => sum + count, 0);
+            if (currentCrossings > Math.max(previousCrossings - 1, 1)) continue;
+            options.push({ flow, side, rail, points, savedLength: route.length - distance,
+              savedCrossings: previousCrossings - currentCrossings });
+          }
+        }
+      }
+      return options.sort((a, b) => b.savedCrossings - a.savedCrossings || b.savedLength - a.savedLength).slice(0, 4);
+    }
+
+    let measuredNodeEditGeometry;
+    function currentArrowheadMasks(labels) {
+      const markerScales = fixedArrowheadScales(changeMarkers);
+      const arrowheads = dataflow.flows.flatMap((flow, relationIndex) => {
+        if (!nodes.has(flow.from) || !nodes.has(flow.to)) return [];
+        const { points } = pathFor(flow);
+        const scale = markerScales.get(flowMarkerId(flow)) ?? flowStrokeWidth(flow);
+        return [{ relationIndex, marker: arrowheadForPath(segmentsOf(points), scale) }];
+      });
+      return new Set(labelArrowheadMaskPairs(labels, arrowheads));
+    }
+
+    function referenceLabelGeometry() {
+      const paths = new Map();
+      for (const [index, flow] of dataflow.flows.entries()) {
+        if (nodes.has(flow.from) && nodes.has(flow.to)) {
+          paths.set(index, prepareCrossingPath(segmentsOf(pathFor(flow).points)));
+        }
+      }
+      const maskedLabels = resolvedLabelRects.map(rect =>
+        ({ relationIndex: rect.relationIndex, ...flowLabelMask(rect.relation, rect) }));
+      return {
+        paths,
+        labels: new Map(maskedLabels.map(label => [label.relationIndex, label])),
+        arrowheadMasks: currentArrowheadMasks(maskedLabels),
+        halfStroke(index) {
+          const flow = dataflow.flows[index];
+          return paintedRouteStrokeWidth(flow, flowStrokeWidth(flow)) / 2;
+        },
+        coversOwnBend(index, rect, halfStroke) {
+          const points = normalizeRoutePoints(pathFor(dataflow.flows[index]).points);
+          return points.slice(1, -1).some(([x, y]) =>
+            Math.hypot(Math.max(rect.x - x, 0, x - rect.x - rect.width),
+              Math.max(rect.y - y, 0, y - rect.y - rect.height)) < halfStroke);
+        },
+      };
+    }
+
+    function nodeEditGeometry() {
+      if (measuredNodeEditGeometry) return measuredNodeEditGeometry;
+      const labels = resolvedLabelRects.map(rect =>
+        ({ relationIndex: rect.relationIndex, ...flowLabelMask(rect.relation, rect) }));
+      const arrowheadMasks = currentArrowheadMasks(labels);
+      const paths = new Map();
+      const pinnedLabels = new Map();
+      const pinned = resolvedLabelRects.filter(({ relation }) => Array.isArray(relation.labelAt));
+      if (pinned.length) {
+        for (const [index, flow] of dataflow.flows.entries()) {
+          if (nodes.has(flow.from) && nodes.has(flow.to)) {
+            paths.set(index, prepareCrossingPath(segmentsOf(pathFor(flow).points)));
+          }
+        }
+        for (const rect of pinned) {
+          const { relation: flow, relationIndex: index } = rect;
+          const distance = drawnPathRectClearance(paths.get(index), rect);
+          pinnedLabels.set(index, { rect, distance, halfStroke: paintedRouteStrokeWidth(flow, flowStrokeWidth(flow)) / 2 });
+        }
+      }
+      measuredNodeEditGeometry = { paths, pinnedLabels, arrowheadMasks };
+      return measuredNodeEditGeometry;
+    }
+    try {
+      getValidation()();
+    } catch (error) {
+      const measureEdit = (verifyNodeRowEdit && qualityProfile === 'showcase')
+        || (measurePresentationEdit && error.archifyDiagnostics?.some(({ code }) =>
+          NODE_WIDTH_CODES.has(code) || code === STAGE_WIDTH_CODE || VERTICAL_BOUNDS_CODES.has(code)));
+      const needsLabelGeometry = template && error.archifyDiagnostics?.some(({ code }) =>
+        code === 'dataflow/unknown-endpoint' || code === 'clean-flow/endpoint-side-direction');
+      if (layoutFailure(error) && (measureSpreadLegend || (discoverFixes && (measureEdit || needsLabelGeometry)))) {
+        ensureAutoLegendFits();
+        const legend = measureLegend(legendEntries(), { ...legendLayout(), unfit: 'hide' });
+        error.visibleLegend = Boolean(legend?.entries.length);
+        if (discoverFixes && measureEdit) error.measureNodeEditGeometry = nodeEditGeometry;
+        if (discoverFixes && needsLabelGeometry) error.referenceLabelGeometry = referenceLabelGeometry;
+      }
+      throw error;
+    }
+    if (capture && automaticShowcase && routable.length <= 48) {
+      const terminalUses = (node, side) => routable.some(flow => {
+        const sides = flowSides(flow);
+        return (flow.from === node && sides.fromSide === side) || (flow.to === node && sides.toSide === side);
+      });
+      const options = [];
+      let crossings = 0;
+      let bends = 0;
+      const routes = new Map(), crossedPairs = new Map();
+      const crossedFlows = new Set();
+      const labels = new Map(resolvedLabelRects.map(rect => [rect.relation, rect]));
+      const markerScales = fixedArrowheadScales(changeMarkers);
+      for (const [index, flow] of routable.entries()) {
+        const points = pathFor(flow).points;
+        const routeBends = Math.max(0, normalizeRoutePoints(points).length - 2);
+        bends += routeBends;
+        for (const [otherIndex, other] of routable.slice(index + 1).entries()) {
+          const count = intersectionCount(points, pathFor(other).points);
+          if (count) {
+            crossedPairs.set(index * routable.length + index + 1 + otherIndex, count);
+            crossedFlows.add(flow);
+            crossedFlows.add(other);
+          }
+          crossings += count;
+        }
+        const direct = length([points[0], points.at(-1)]);
+        const distance = length(points);
+        const strokeWidth = flowStrokeWidth(flow);
+        const markerScale = markerScales.get(flowMarkerId(flow)) ?? strokeWidth;
+        const stroke = Math.max(paintedRouteStrokeWidth(flow, strokeWidth),
+          resolvedCrossoverFlows.has(flow) ? strokeWidth + 4 : 0);
+        routes.set(flow, { points, sides: flowSides(flow), rect: labels.get(flow), length: distance, bends: routeBends,
+          stretch: direct > 0 ? distance / direct : Infinity, markerScale, stroke });
+      }
+      if (probe && !bypassInkIsClear(routes, labels)) return null;
+      for (const [flow, { bends }] of routes) {
+        if (probe || options.length >= 4) break;
+        if (hasPinnedFlowGeometry(flow)) continue;
+        const from = nodes.get(flow.from), to = nodes.get(flow.to);
+        const span = Math.abs(from.stage - to.stage);
+        const unoccupied = side => !terminalUses(from.id, side) && !terminalUses(to.id, side);
+        // Facing points on free top sides keep a shallow bypass short.
+        if (span > 0 && bends >= 4 && unoccupied('top')) {
+          const rail = Math.min(from.y, to.y) - Math.max(8, Math.ceil(9 * flowStrokeWidth(flow)));
+          if (rail >= layout.stageY + layout.stageH + 4) {
+            const direction = Math.sign(to.cx - from.cx);
+            const start = [from.cx + direction * Math.max(0, from.width / 2 - 16), from.y];
+            const end = [to.cx - direction * Math.max(0, to.width / 2 - 16), to.y];
+            addBypass(flow, 'top', rail, start, end);
+          }
+        }
+        if (options.length >= 4) break;
+        if (span > 1 && (crossedFlows.has(flow) || bends >= 4) && unoccupied('bottom')) {
+          const firstStage = Math.min(from.stage, to.stage);
+          const lastStage = Math.max(from.stage, to.stage);
+          const rail = Math.max(...[...nodes.values()].filter(node => node.stage >= firstStage && node.stage <= lastStage)
+            .map(node => node.y + node.height)) + 24;
+          addBypass(flow, 'bottom', rail);
+        }
+        if (span === 0 && bends >= 4 && [...nodes.values()].some(node => node.stage === from.stage
+          && node.cy > Math.min(from.cy, to.cy) && node.cy < Math.max(from.cy, to.cy))) {
+          for (const side of ['left', 'right']) {
+            if (options.length >= 4) break;
+            if (!unoccupied(side)) continue;
+            const frame = compositionFrames[from.stage];
+            const x = side === 'left' ? Math.max(frame.x + 8, Math.min(from.x, to.x) - 16)
+              : Math.min(frame.x + frame.width - 8, Math.max(from.x + from.width, to.x + to.width) + 16);
+            if (compositionFrames.some(frame => Math.abs(x - frame.x) < 8
+                || Math.abs(x - (frame.x + frame.width)) < 8)) continue;
+            addBypass(flow, side, x);
+          }
+        }
+      }
+      function addBypass(flow, side, rail, start = anchor(nodes.get(flow.from), side), end = anchor(nodes.get(flow.to), side)) {
+        const points = side === 'bottom' || side === 'top' ? [start, [start[0], rail], [end[0], rail], end]
+          : [start, [rail, start[1]], [rail, end[1]], end];
+        if (!routeHonorsEndpointSides(points, side, side) || intrudesNode(flow, points)
+          || length(points) > routes.get(flow).length * 1.38) return;
+        const index = routable.indexOf(flow);
+        if (routable.some((other, i) => other !== flow && intersectionCount(points, routes.get(other).points)
+          > (crossedPairs.get(Math.min(index, i) * routable.length + Math.max(index, i)) ?? 0))) return;
+        options.push({ flow, side, rail, points });
+      }
+      const compactOptions = compactBottomBypasses(routes);
+      Object.assign(capture, { crossings, crossedPairs, bends, routes, options, compactOptions,
+        width: viewBox[0], height: viewBox[1] });
+    }
+    const svg = renderSvg();
+    const repairGeometry = measureNodeEditGeometry ? nodeEditGeometry() : undefined;
+    const endpointRoute = index => {
+      const flow = dataflow.flows[index];
+      return { points: pathFor(flow).points, ...flowSides(flow) };
+    };
+    const result = { svg, referenceLabelGeometry, endpointRoute, nodeEditGeometry: repairGeometry };
+    if (!compareRows) return result;
+    // Measure the final routes, including any accepted bypass. A better layer
+    // ordering can still produce exactly the same crossings around labels.
+    let crossings = 0, adjacentCrossings = 0;
+    const boundary = flow => {
+      const from = nodes.get(flow.from).stage, to = nodes.get(flow.to).stage;
+      return Math.abs(from - to) === 1 ? Math.min(from, to) : -1;
+    };
+    for (let i = 0; i < routable.length; i++) {
+      const flow = routable[i], stage = boundary(flow);
+      for (let j = 0; j < i; j++) {
+        const other = routable[j];
+        const count = intersectionCount(pathFor(flow).points, pathFor(other).points);
+        crossings += count;
+        if (stage >= 0 && boundary(other) === stage) adjacentCrossings += count;
+      }
+    }
+    return { ...result, crossings, adjacentCrossings,
+      budget: routeBudgetMetrics({ routedRelations: routable.map(pathFor) }) };
+
+    function bypassInkIsClear(routes, labels) {
+      const footprint = rect => rect && [rect.lx, rect.ly, rect.width, rect.height, rect.lines];
+      const paths = new Map([...routes].map(([flow, { points, stroke, markerScale }]) =>
+        [flow, prepareRouteInk(segmentsOf(points), stroke, markerScale)]));
+      const components = [...nodes.values()];
+      const movedLabels = [...labels].filter(([flow, rect]) =>
+        !geometryMatches(footprint(probe.baseline.routes.get(flow).rect), footprint(rect)));
+      if (movedLabels.some(([owner, rect]) => components.some(node => rectsOverlap(node, rect))
+          || [...labels].some(([other, label]) => other !== owner && rectsOverlap(label, rect)))) return false;
+      const bypassPath = paths.get(probe.flow).path;
+      for (const [owner, rect] of labels) {
+        if (owner === probe.flow) {
+          const ownDistance = drawnPathRectClearance(paths.get(owner).path, rect, MAX_OWN_ROUTE_DISTANCE);
+          if (ownDistance > MAX_OWN_ROUTE_DISTANCE || [...paths].some(([other, { path }]) => other !== owner
+            && drawnPathRectClearance(path, rect, ownDistance) + 0.0001 < ownDistance)) return false;
+        } else {
+          const ownDistance = drawnPathRectClearance(paths.get(owner).path, rect);
+          const before = Math.min(...segmentsOf(probe.baseline.routes.get(probe.flow).points)
+            .map(segment => segmentRectClearanceWithin(segment, rect, ownDistance)));
+          const limit = Math.min(ownDistance, before);
+          if (drawnPathRectClearance(bypassPath, rect, limit) + 0.0001 < limit) return false;
+        }
+      }
+      for (const [flow, { points, stroke }] of routes) {
+        const previous = probe.baseline.routes.get(flow);
+        const routeMoved = !geometryMatches(previous.points, points);
+        const labelMoved = movedLabels.some(([owner]) => owner === flow);
+        if ((routeMoved || labelMoved) && hasPinnedFlowGeometry(flow)) return false;
+        const inkChanged = routeMoved || stroke > previous.stroke;
+        if (inkChanged) {
+          const { path, marker } = paths.get(flow);
+          for (const [other, peer] of routes) {
+            if (other === flow) continue;
+            if (routeMoved && collectAmbiguousCorridors({
+              routedRelations: [{ relation: flow, points }, { relation: other, points: peer.points }],
+              includeSharedEndpoints: () => true,
+            }).length) return false;
+            const ink = paths.get(other);
+            if (!marker || drawnPathViolatesClearance(ink.path, marker.bounds, peer.stroke / 2)
+                || (ink.marker && (drawnPathViolatesClearance(path, ink.marker.bounds, stroke / 2)
+                  || maskCoversArrowhead(ink.marker.bounds, marker)))) return false;
+          }
+        }
+        // Existing labels may deliberately sit on their own lines. A new
+        // bypass label must stay clear, and no shaft may lose a foreign label.
+        const checkWholeRoute = inkChanged || labelMoved;
+        const checkedLabels = checkWholeRoute ? [...labels] : movedLabels;
+        if (!checkWholeRoute && !checkedLabels.length) continue;
+        const wasOnRoute = previous.rect && segmentsOf(previous.points).some(segment => segmentIntersectsRect(segment, previous.rect));
+        if (!routeInkStaysClear({
+          ink: paths.get(flow), from: flow.from, to: flow.to,
+          nodes: checkWholeRoute ? components : [], frames: checkWholeRoute ? compositionFrames : [],
+          viewBox, requireMarkerStub: routeMoved,
+          labels: checkedLabels.map(([owner, label]) => ({
+            rect: label, belongsToRoute: owner === flow, mayInterrupt: wasOnRoute && flow !== probe.flow,
+          })),
+        })) return false;
+      }
+      return true;
+    }
+}

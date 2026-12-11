@@ -1,420 +1,1469 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkRenderOutputHtml } from '../../scripts/check-render-output.mjs';
 import { esc, renderDefinitions, renderSemanticSigil, textUnits } from '../shared/utils.mjs';
-import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, loadDiagramWithBrandMarks, writeDiagram, svgAccessibleText, svgRootAttrs } from '../shared/cli.mjs';
-import { throwDiagnosticProblems } from '../shared/diagnostics.mjs';
-import { resolveLegend, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
-import { componentFill, arrowClassMap, rectsOverlap, cleanFlowProblems, cleanCrossingProblems, cleanAmbiguousCorridorProblems, cleanBorderRunProblems, cleanRouteRhythmProblems, cleanLabelRouteClearanceProblems, routePointsValue, asArray, isFinitePoint } from '../shared/geometry.mjs';
+import { loadDiagramWithBrandMarks, renderDiagramHtml, writeDiagram } from '../shared/cli.mjs';
+import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, renderDrilldownMark, resolveNodeDrilldowns, wrapSingleChildAnchor, svgAccessibleText, svgRootAttrs } from '../shared/svg-semantics.mjs';
+import { duplicateDeclarationDiagnostics, throwDiagnosticError, throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
+import { addCardBackedLabelRepair, addCardBackedSublabelRepair, addEndpointReferenceRepairs, addReferenceBundles, addVerifiedSceneRepair,
+  applyRepairChanges, canProbeSceneRepairs, endpointReferenceSearch, oneEditAway,
+  referenceProbe, repairOutputIsClean, groupedReferenceDiagnostics } from '../shared/reference-repair.mjs';
+import { legendFootprint, measureLegend, resolveLegend, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
+import { componentFill, arrowClassMap, rectsOverlap, cleanFlowProblems, cleanCrossingProblems, cleanAmbiguousCorridorProblems, cleanBorderRunProblems, cleanRouteRhythmProblems, cleanLabelRouteClearanceProblems, cleanLabelCanvasContainmentProblems, routePointsValue, asArray, isFinitePoint, edgeLabelAccent } from '../shared/geometry.mjs';
 import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth } from '../shared/text-fit.mjs';
 import { brandLabelFitWidth, brandMetadataFor, brandTopRailProblem, renderBrandMark } from '../shared/brand-marks.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
+import { layoutReportFromSvg } from '../shared/layout-report.mjs';
+import { sameEntry } from '../shared/path-semantics.mjs';
+import { changeEdgeAttrs, changeEdgeLabelExtraWidth, changeFrameAttrs, changeLegendEntries, changeMarkerDefinitions, changeMarkerFor, changeNodeAttrs, centredTextBox, changeReviewFor, reviewLegendEntries, frameChangeBadgePos, isChangeMarked, nodeChangeBadgePos, renderChangeBadge, renderChangeEdgePrefix, renderChangeLegendSwatch } from '../shared/change-marks.mjs';
+import {
+  DECLARED_WIDE_READER_RATIO, DESKTOP_READER_DIAGRAM_WIDTH, MIN_PROJECTED_NODE_TEXT_PX,
+  minimumReadableSourceTextPx, predictedFixedWidthOverflow,
+} from '../shared/desktop-readability.mjs';
 
 const participantTextFit = {
   sublabelPreferred: 7,
   sublabelMinimum: 6,
 };
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const { diagram: sequence, template, outPath } = await loadDiagramWithBrandMarks({
-  rendererDir: __dirname,
-  diagramType: 'sequence',
-  defaultExample: 'cache-miss-request.sequence.json'
-});
+let defaultTemplate;
 
-const viewBox = sequence.meta?.viewBox || [920, 760];
-// The timeline scales with viewBox height: a taller viewBox gains message room,
-// a shorter one shrinks the readable band (validated below) instead of clipping.
-// `column_fit: "spread"` widens the lanes with the viewBox instead of keeping
-// the fixed 108px gap, so a wide canvas gains column distance and label room
-// rather than dead space on the right. The default stays "fixed" so existing
-// diagrams keep their coordinates.
-const columnFit = sequence.meta?.column_fit === 'spread' ? 'spread' : 'fixed';
-const participantCount = Math.max(1, asArray(sequence.participants).length);
-const sideMargin = 62;
-const participantW = columnFit === 'spread'
-  ? Math.max(86, Math.min(190, Math.round((viewBox[0] - sideMargin * 2) / participantCount) - 24))
-  : 86;
-const colGap = columnFit === 'spread' && participantCount > 1
-  ? Math.max(108, (viewBox[0] - 40 - sideMargin - participantW) / (participantCount - 1))
-  : 108;
-
-const layout = {
-  topY: 72,
-  participantW,
-  participantH: 54,
-  lifelineTop: 142,
-  lifelineBottom: viewBox[1] - 65,
-  legendY: viewBox[1] - 54,
-  leftX: columnFit === 'spread' ? sideMargin + participantW / 2 : sideMargin,
-  colGap,
-  labelH: 16
-};
-
-const participantBoxWidthNote = columnFit === 'spread'
-  ? `participant boxes are ${participantW}px for this viewBox width and ${participantCount} participants`
-  : `participant boxes are a fixed ${participantW}px unless meta.column_fit is "spread"`;
-
-const arrowClass = {
-  ...arrowClassMap,
-  return: ['a-default', 'arrowhead']
-};
-
-function participantX(index) {
-  return layout.leftX + index * layout.colGap;
-}
-
-const participants = new Map(asArray(sequence.participants).map((participant, index) => [
-  participant.id,
-  {
-    ...participant,
-    index,
-    cx: participantX(index),
-    x: participantX(index) - layout.participantW / 2,
-    y: layout.topY,
-    width: layout.participantW,
-    height: layout.participantH,
-    cy: layout.topY + layout.participantH / 2
-  }
-]));
-
-function messageGeometry(message) {
-  const from = participants.get(message.from);
-  const to = participants.get(message.to);
-  if (!from || !to || typeof message.y !== 'number') return null;
-  const direction = to.cx > from.cx ? 1 : -1;
-  const start = from.cx + direction * 7;
-  const end = to.cx - direction * 7;
-  return { start, end, center: (start + end) / 2 };
-}
-
-function messageLabelBox(message, relationIndex = null) {
-  const geometry = messageGeometry(message);
-  if (!geometry) return null;
-  const width = Math.max(34, textUnits(message.label) * 5.2 + 12);
-  return {
-    relation: message,
-    relationIndex,
-    label: message.label,
-    x: geometry.center - width / 2,
-    y: message.y - 20,
-    width,
-    height: layout.labelH,
-  };
-}
-
-function messageRouteBox(message) {
-  const geometry = messageGeometry(message);
-  if (!geometry) return null;
-  return {
-    x: Math.min(geometry.start, geometry.end),
-    y: message.y - 2,
-    width: Math.abs(geometry.end - geometry.start),
-    height: 4,
-  };
-}
-
-const compositionFrames = asArray(sequence.segments).map((segment, index) => ({
-  id: index,
-  label: segment.label,
-  kind: 'segment',
-  x: 48,
-  y: segment.from,
-  width: viewBox[0] - 96,
-  height: segment.to - segment.from,
-  radius: 10,
-}));
-
-function messagePath(message) {
-  return {
-    points: participants.has(message.from) && participants.has(message.to)
-      ? [[participants.get(message.from).cx, message.y], [participants.get(message.to).cx, message.y]]
-      : []
-  };
-}
-
-function validateSequence() {
-  const problems = [];
-  if (participants.size !== asArray(sequence.participants).length) problems.push('Participant ids must be unique.');
-
-  if (layout.lifelineBottom - layout.lifelineTop < 120) {
-    problems.push(`viewBox height ${viewBox[1]} leaves under 120px of timeline — set meta.viewBox[1] to at least ${layout.lifelineTop + 120 + 65}.`);
-  }
-
-  for (const participant of participants.values()) {
-    const estLabelW = textUnits(participant.label) * 6.8;
-    if (estLabelW > layout.participantW + 6) {
-      problems.push(`Label "${participant.label}" (~${Math.round(estLabelW)}px) is wider than the ${layout.participantW}px participant box — shorten it.`);
-    }
-    const brandRailProblem = brandTopRailProblem(participant, layout.participantW, 8, 'Participant');
-    if (brandRailProblem) problems.push(brandRailProblem);
-    // sublabel renders as a single unwrapped <text>; shrink-to-fit handles the
-    // ordinary case, this rejects what it cannot rescue.
-    if (participant.sublabel) {
-      const availableTextW = availableNodeTextWidth(layout.participantW);
-      const minimumW = minimumNodeTextWidth(participant.sublabel, participantTextFit.sublabelMinimum);
-      if (minimumW > availableTextW) {
-        problems.push(`Sublabel "${participant.sublabel}" needs ~${Math.ceil(minimumW)}px at the ${participantTextFit.sublabelMinimum}px legible minimum, but participant "${participant.id}" provides ${availableTextW}px — shorten the sublabel (${participantBoxWidthNote}).`);
-      }
-    }
-  }
-
-  for (const message of asArray(sequence.messages)) {
-    if (!participants.has(message.from)) problems.push(`Message "${message.label}" references unknown source "${message.from}".`);
-    if (!participants.has(message.to)) problems.push(`Message "${message.label}" references unknown target "${message.to}".`);
-    if (typeof message.y !== 'number') problems.push(`Message "${message.label}" must provide a numeric y.`);
-    if (message.y < layout.lifelineTop + 18 || message.y > layout.lifelineBottom - 18) {
-      problems.push(`Message "${message.label}" sits outside the readable timeline — keep y between ${layout.lifelineTop + 18} and ${layout.lifelineBottom - 18}.`);
-    }
-    if (participants.has(message.from) && participants.has(message.to)) {
-      const distance = Math.abs(participants.get(message.to).cx - participants.get(message.from).cx);
-      if (distance < 60) problems.push(`Message "${message.label}" spans ${Math.round(distance)}px (minimum 60px) — give its participants more column distance.`);
-    }
-  }
-
-  // Participant headers are opaque nodes. Lifelines, activation bars, and
-  // segment bands remain intentional pass-through geometry and are excluded.
-  problems.push(...cleanFlowProblems({
-    relations: sequence.messages,
-    obstacles: participants.values(),
-    pathFor: messagePath,
-    diagramType: 'sequence',
-    relationCollection: 'messages',
-    obstacleKind: 'participant header',
-    clearance: 0,
-    routeHint: 'move the message y below the participant headers or reorder participants'
-  }));
-  problems.push(...cleanCrossingProblems({
-    relations: sequence.messages,
-    endpointIds: new Set(participants.keys()),
-    pathFor: messagePath,
-    diagramType: 'sequence',
-    relationCollection: 'messages',
-    profile: sequence.meta?.quality_profile,
-    routeHint: 'separate the message y values; lifeline crossings remain allowed'
-  }));
-  problems.push(...cleanAmbiguousCorridorProblems({
-    relations: sequence.messages,
-    endpointIds: new Set(participants.keys()),
-    pathFor: messagePath,
-    diagramType: 'sequence',
-    relationCollection: 'messages',
-    profile: sequence.meta?.quality_profile,
-    routeHint: 'separate the message y values so unrelated messages do not visually merge'
-  }));
-  problems.push(...cleanBorderRunProblems({
-    relations: sequence.messages,
-    endpointIds: new Set(participants.keys()),
-    frames: compositionFrames,
-    pathFor: messagePath,
-    diagramType: 'sequence',
-    relationCollection: 'messages',
-    profile: sequence.meta?.quality_profile,
-    routeHint: 'move the message y so it crosses a segment boundary perpendicularly or stays clearly inside the segment'
-  }));
-  problems.push(...cleanRouteRhythmProblems({
-    relations: sequence.messages,
-    endpointIds: new Set(participants.keys()),
-    pathFor: messagePath,
-    diagramType: 'sequence',
-    relationCollection: 'messages',
-    profile: sequence.meta?.quality_profile,
-    routeHint: 'increase participant spacing or simplify message routing so every turn has room to read'
+function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = sequence.meta?.quality_profile } = {}) {
+  let exceedsTimelineHeight = false;
+  const segmentClearCandidates = new Map();
+  const LEGEND_CATALOG = [
+    { kind: 'emphasis', className: 'a-emphasis', marker: 'arrowhead-emphasis', strokeWidth: 1.8 },
+    { kind: 'return', className: 'a-default', marker: 'arrowhead', dash: '3,5' },
+    { kind: 'security', className: 'a-security', marker: 'arrowhead-security' },
+    { kind: 'dashed', className: 'a-dashed', marker: 'arrowhead-dashed' },
+    { kind: 'default', className: 'a-default', marker: 'arrowhead' },
+  ].map((entry) => ({
+    ...entry,
+    interactive: false,
+    swatchWidth: 34,
+    swatchGap: 9,
+    label: i18nText(sequence.meta.locale, `legend.sequence.${entry.kind}`),
   }));
 
-  // Vertical crowding only matters when the arrows share horizontal space;
-  // disjoint arrows may legitimately run in parallel rows.
-  const placed = asArray(sequence.messages)
-    .filter((m) => participants.has(m.from) && participants.has(m.to))
-    .map((m) => ({
-      label: m.label,
-      y: m.y,
-      x1: Math.min(participants.get(m.from).cx, participants.get(m.to).cx),
-      x2: Math.max(participants.get(m.from).cx, participants.get(m.to).cx)
-    }))
-    .sort((a, b) => a.y - b.y);
-  for (let i = 0; i < placed.length; i += 1) {
-    for (let j = i + 1; j < placed.length && placed[j].y - placed[i].y < 28; j += 1) {
-      if (placed[i].x1 < placed[j].x2 && placed[j].x1 < placed[i].x2) {
-        problems.push(`Messages "${placed[i].label}" and "${placed[j].label}" are less than 28px apart and share horizontal space — spread their y values.`);
-      }
-    }
+  // A segment frames the messages inside its time range; its 1-hop context is
+  // the participants those messages connect.
+  const segmentFrame = (segment) => ({
+    ...segment,
+    members: asArray(sequence.messages)
+      .filter((message) => message.y >= segment.from && message.y <= segment.to)
+      .flatMap((message) => [message.from, message.to]),
+  });
+  const changeReview = changeReviewFor({
+    nodes: asArray(sequence.participants),
+    edges: asArray(sequence.messages),
+    frames: asArray(sequence.segments).map(segmentFrame),
+  });
+
+  function legendEntries() {
+    const presentKinds = new Set(asArray(sequence.messages).map((message) => message.variant || 'default'));
+    return [
+      ...reviewLegendEntries(changeReview, resolveLegend(sequence.meta?.legend, LEGEND_CATALOG, presentKinds), sequence.meta?.legend),
+      ...changeLegendEntries(changeReview, sequence.meta?.legend, sequence.meta.locale),
+    ];
   }
 
-  // Label masks can extend well past the arrow span, so check the actual
-  // label rectangles too — tangent arrows with long labels still collide.
-  const labelRects = asArray(sequence.messages)
-    .map((m, messageIndex) => messageLabelBox(m, messageIndex))
-    .filter(Boolean);
-  for (let i = 0; i < labelRects.length; i += 1) {
-    for (let j = i + 1; j < labelRects.length; j += 1) {
-      if (rectsOverlap(labelRects[i], labelRects[j], -2)) {
-        problems.push(`Labels "${labelRects[i].label}" and "${labelRects[j].label}" overlap — spread their message y values or shorten the labels.`);
-      }
-    }
-  }
-  problems.push(...cleanLabelRouteClearanceProblems({
-    relations: sequence.messages,
-    labels: labelRects,
-    endpointIds: new Set(participants.keys()),
-    pathFor: messagePath,
-    diagramType: 'sequence',
-    relationCollection: 'messages',
-    profile: sequence.meta?.quality_profile,
-    routeHint: 'spread the message y values, shorten the label, or reorder participants so the adjacent route stays visible'
-  }));
+  // The legend sits below the timeline content: the last message and its note,
+  // activation bars, and segment frames. Its block starts LEGEND_CONTENT_GAP
+  // below that content; from the block top to the canvas bottom a one-row legend
+  // needs LEGEND_BLOCK_HEIGHT (title glyphs, row, and the 54px baseline inset).
+  const LEGEND_CONTENT_GAP = 12;
+  const LEGEND_BLOCK_HEIGHT = 86;
 
-  for (const segment of asArray(sequence.segments)) {
-    if (segment.to <= segment.from) {
-      problems.push(`Segment "${segment.label}" has invalid y range (from ${segment.from} to ${segment.to}) — "to" must be greater than "from".`);
-    }
-    if (segment.from < layout.topY || segment.to > layout.lifelineBottom + 20) {
-      problems.push(`Segment "${segment.label}" extends outside the canvas — keep its y range between ${layout.topY} and ${layout.lifelineBottom + 20}.`);
-    }
+  const participantList = asArray(sequence.participants);
+  const participantCount = Math.max(1, participantList.length);
+  const participantIndexById = new Map(participantList.map((participant, index) => [participant.id, index]));
+  const columnFit = sequence.meta?.column_fit || 'spread';
+  // Showcase is the fast-authoring default; standard retains legacy label geometry.
+  const readableMessages = qualityProfile === 'showcase';
+  const messageUnitWidth = readableMessages ? 6.6 : 5.2;
+  const messageLabelHeight = readableMessages ? 18 : 16;
+  const messageLabelWidth = (message) => Math.max(34, textUnits(message.label) * messageUnitWidth + 12) + changeEdgeLabelExtraWidth(message);
+  const segmentLabelWidth = (segment) => Math.max(42, textUnits(segment.label) * 5.2 + 14);
+  const readableCanvasWidth = Math.floor(DESKTOP_READER_DIAGRAM_WIDTH * participantTextFit.sublabelPreferred / MIN_PROJECTED_NODE_TEXT_PX);
+
+  const spreadParticipantWidth = (canvasWidth) => Math.max(86,
+    Math.min(190, Math.round((canvasWidth - 124) / participantCount) - 24));
+  function spreadColumnGeometry(canvasWidth, width = spreadParticipantWidth(canvasWidth)) {
+    const span = participantCount * width + (participantCount - 1) * 16;
+    const margin = Math.max(40, Math.min(62, canvasWidth - 40 - span));
+    return { width, margin, gap: participantCount > 1
+      ? Math.max(width + 16, (canvasWidth - 40 - margin - width) / (participantCount - 1)) : 108 };
   }
 
-  for (const activation of asArray(sequence.activations)) {
-    if (!participants.has(activation.participant)) problems.push(`Activation references unknown participant "${activation.participant}".`);
-    if (activation.to <= activation.from) problems.push(`Activation for "${activation.participant}" has invalid time range — "to" must be greater than "from".`);
+  const readableAutomaticSublabel = readableMessages && !sequence.meta?.viewBox && columnFit === 'spread';
+  function sublabelMinimumAt(canvasWidth) {
+    return readableAutomaticSublabel
+      ? Math.max(participantTextFit.sublabelMinimum, Math.ceil(minimumReadableSourceTextPx(canvasWidth) * 10) / 10)
+      : participantTextFit.sublabelMinimum;
   }
 
-  const lastParticipant = asArray(sequence.participants)[asArray(sequence.participants).length - 1];
-  if (lastParticipant && participants.get(lastParticipant.id).cx + layout.participantW / 2 > viewBox[0] - 40) {
-    const requiredWidth = Math.ceil(participants.get(lastParticipant.id).cx + layout.participantW / 2 + 40);
-    problems.push(`Participants exceed viewBox width — set meta.viewBox[0] to at least ${requiredWidth} or remove a participant.`);
+  function timelineLabelWidths() {
+    const messages = asArray(sequence.messages).flatMap((message) => {
+      const from = participantIndexById.get(message.from);
+      const to = participantIndexById.get(message.to);
+      return from === undefined || to === undefined || from === to ? []
+        : [{ column: (from + to) / 2, halfWidth: messageLabelWidth(message) / 2 }];
+    });
+    const minimumSegmentWidth = Math.max(0, ...asArray(sequence.segments).map((segment) => 56 + segmentLabelWidth(segment) + 48));
+    return { messages, minimumSegmentWidth };
   }
 
-  if (problems.length) {
-    throwDiagnosticProblems('Sequence layout validation failed', problems, {
-      subject: { diagramType: 'sequence' },
+  function timelineLabelsFit(canvasWidth, labels, { width, margin, gap } = participantSpreadGeometry(canvasWidth)) {
+    if (labels.minimumSegmentWidth > canvasWidth) return false;
+    return labels.messages.every(({ column, halfWidth }) => {
+      const center = margin + width / 2 + column * gap;
+      return center - halfWidth >= 0 && center + halfWidth <= canvasWidth;
     });
   }
-}
 
-function renderParticipant(participant) {
-  const fill = componentFill[participant.type] || 'c-external';
-  const hasSub = participant.sublabel != null && participant.sublabel !== '';
-  const sub = hasSub
-    ? `\n          <text data-detail="context" x="${participant.cx}" y="${layout.topY + 39}" class="t-muted" font-size="${fittedNodeFontSize(participant.sublabel, layout.participantW, participantTextFit.sublabelPreferred, participantTextFit.sublabelMinimum)}" text-anchor="middle">${esc(participant.sublabel)}</text>`
-    : '';
-  const brand = renderBrandMark(participant, { x: participant.x + layout.participantW - 22, y: layout.topY + 6 });
-  const labelFontSize = fittedNodeFontSize(participant.label, brandLabelFitWidth(participant, layout.participantW), 11, 8);
-  const passport = {
-    kind: participant.type,
-    sublabel: participant.sublabel,
-    context: i18nText(sequence.meta.locale, 'node.context.sequence'),
-    ...brandMetadataFor(participant),
+  function automaticCanvasWidth() {
+    if (columnFit !== 'spread') return 920;
+    const labels = timelineLabelWidths();
+    const headerRowFits = (canvasWidth, { width, margin, gap }) =>
+      margin + width + (participantCount - 1) * gap <= canvasWidth - 40;
+    const participantsFit = (width, minimum = participantTextFit.sublabelMinimum) => participantList.every((participant) => (
+      textUnits(participant.label) * 6.8 <= width + 6
+      && (!participant.sublabel || minimumNodeTextWidth(participant.sublabel, minimum) <= availableNodeTextWidth(width))
+    ));
+    let participantWidth = 920;
+    if (participantsFit(spreadParticipantWidth(920))) {
+      // Few participants can pack below the normal 920px canvas.
+      if (participantCount <= 3) {
+        for (const candidate of [560, 640, 720, 800, 920]) {
+          const box = spreadParticipantWidth(candidate);
+          const span = participantCount * box + (participantCount - 1) * 16;
+          if (participantsFit(box) && candidate - 80 >= span && timelineLabelsFit(candidate, labels)) return candidate;
+        }
+      }
+    } else {
+      const needed = Math.max(...participantList.map((participant) => Math.max(
+        textUnits(participant.label) * 6.8 - 6,
+        participant.sublabel ? minimumNodeTextWidth(participant.sublabel, participantTextFit.sublabelPreferred) + 86 - availableNodeTextWidth(86) : 0,
+      )));
+      participantWidth = Math.min(readableCanvasWidth, Math.max(920, Math.ceil((Math.min(190, needed) + 25) * participantCount + 124)));
+    }
+    const nominal = participantSpreadGeometry(participantWidth);
+    if (headerRowFits(participantWidth, nominal) && timelineLabelsFit(participantWidth, labels, nominal)) return participantWidth;
+
+    // Check integer candidates within the existing readable budget. A wide
+    // timeline label alone must never make a previously fitting header fail.
+    for (let candidate = Math.max(participantWidth + 1, Math.ceil(labels.minimumSegmentWidth)); candidate <= readableCanvasWidth; candidate += 1) {
+      const geometry = participantSpreadGeometry(candidate);
+      if (!headerRowFits(candidate, geometry)) continue;
+      if (timelineLabelsFit(candidate, labels, geometry)
+        && participantsFit(geometry.width, sublabelMinimumAt(candidate))
+        && !participantList.some((participant) => brandTopRailProblem(participant, geometry.width, 8, 'Participant'))) return candidate;
+    }
+    return participantWidth;
+  }
+  const automaticWidth = sequence.meta?.viewBox ? null : automaticCanvasWidth();
+
+  // Notes wrap inside the final column gaps; their wrapped height feeds the
+  // automatic height. Authored canvases and fixed columns keep their geometry.
+  const canvasWidth = sequence.meta?.viewBox?.[0] ?? automaticWidth;
+  const readableSublabelMinimum = sublabelMinimumAt(canvasWidth);
+  const readableSublabelPreferred = Math.max(participantTextFit.sublabelPreferred, readableSublabelMinimum);
+
+  function participantSpreadGeometry(canvasWidth) {
+    const nominal = spreadColumnGeometry(canvasWidth);
+    // Preserve every already-fitting row and all authored/fixed geometry. Only
+    // a failed primary label opens this bounded use of spare horizontal room.
+    if (sequence.meta?.viewBox || columnFit !== 'spread'
+      || !participantList.some((participant) => textUnits(participant.label) * 6.8 > nominal.width + 6)) return nominal;
+    const required = Math.ceil(Math.max(nominal.width, ...participantList.map((participant) => Math.max(
+      textUnits(participant.label) * 6.8 - 6,
+      participant.sublabel ? minimumNodeTextWidth(participant.sublabel, sublabelMinimumAt(canvasWidth))
+        + nominal.width - availableNodeTextWidth(nominal.width) : 0,
+    ))));
+    const capacity = Math.floor(Math.min(190, (canvasWidth - 80 - (participantCount - 1) * 16) / participantCount));
+    if (required > capacity || participantList.some((participant) => brandTopRailProblem(participant, required, 8, 'Participant'))) return nominal;
+    return spreadColumnGeometry(canvasWidth, required);
+  }
+
+  const preferredSideMargin = 62;
+  const spreadGeometry = participantSpreadGeometry(canvasWidth);
+  const participantW = columnFit === 'spread' ? spreadGeometry.width : 86;
+  // Narrow feasible frames can reduce the left margin, while ordinary frames
+  // keep 62px. Compute card width first so this does not change its sizing rule.
+  const sideMargin = columnFit === 'spread'
+    ? spreadGeometry.margin
+    : preferredSideMargin;
+  // Fit the authored width when feasible, preserving a real 16px card gutter.
+  // Infeasible frames retain that minimum and fail the capacity check below.
+  const colGap = columnFit === 'spread' && participantCount > 1
+    ? spreadGeometry.gap
+    : 108;
+  const leftX = columnFit === 'spread' ? sideMargin + participantW / 2 : sideMargin;
+
+  function participantX(index) {
+    return leftX + index * colGap;
+  }
+
+  // A note wraps inside one gap between neighbouring lifelines, so it never
+  // crosses an unrelated lifeline or activation bar (#676). Every character
+  // stays visible, including in image exports: long unbroken text (a URL or
+  // path) breaks after its punctuation, otherwise at any character.
+  // Notes read at 8.5px, above the reader's 7.5px legibility floor, when every
+  // note keeps its original line count or better and still clears the later
+  // messages it cleared at 7px in showcase. Otherwise all notes stay at 7px.
+  const NOTE_FONT_SIZE = 8.5;
+  const NOTE_FALLBACK_FONT_SIZE = 7;
+  // The line advance and first baseline keep their original values, so a note's
+  // vertical footprint (message.y + 22 per line set) never changes with its size.
+  const NOTE_LINE_HEIGHT = NOTE_FALLBACK_FONT_SIZE + 4;
+  const NOTE_BASELINE_OFFSET = 18;
+  // The first line keeps its original position: 12px past the arrow start,
+  // which sits 7px from the lifeline.
+  const NOTE_ARROW_INSET = 7;
+  const NOTE_TEXT_INSET = 12;
+  // Activation bars reach 5px past a lifeline; keep 6px of air beyond them.
+  const NOTE_LIFELINE_CLEARANCE = 11;
+  // Spread columns share one computed gap, but subtracting floating-point column
+  // centres can differ in the last digits; such gaps still count as equal.
+  const NOTE_GAP_TOLERANCE = 0.5;
+  const NOTE_BREAK_AFTER = new Set(['/', '.', '-', '?', '&', '=', '#', '_']);
+  const noteSegmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+  let noteWordSegmenter;
+  const noteLayouts = new Map();
+
+  function noteTextWidth(text, fontSize) {
+    return minimumNodeTextWidth(text, fontSize);
+  }
+
+  // Break after the last punctuation cluster that leaves a suffix to carry.
+  function noteBreakClusterIndex(clusters) {
+    for (let index = clusters.length - 1; index > 0; index -= 1) {
+      if (NOTE_BREAK_AFTER.has(clusters[index - 1])) return index;
+    }
+    return clusters.length;
+  }
+
+  function wrapNoteText(text, width, fontSize) {
+    const original = wrapNoteWords(String(text).match(/\s+|\S+/gu) || [], width, fontSize);
+    if (!/\p{Script=Han}/u.test(text)) return original;
+
+    // Space-only tokens can waste half a line before a Chinese phrase. Split Han
+    // words, preserving other runs (identifiers, URLs, +4) and closing punctuation.
+    noteWordSegmenter ??= new Intl.Segmenter(undefined, { granularity: 'word' });
+    const words = [];
+    for (const token of String(text).match(/\s+|\p{Script=Han}[\p{Script=Han}\p{Mark}]*|[^\s\p{Script=Han}]+/gu) || []) {
+      if (/\p{Script=Han}/u.test(token)) {
+        for (const { segment } of noteWordSegmenter.segment(token)) words.push(segment);
+      } else if (/^[、。，；：！？）】》」』]+$/u.test(token) && words.length) {
+        words[words.length - 1] += token;
+      } else {
+        words.push(token);
+      }
+    }
+    const compact = wrapNoteWords(words, width, fontSize);
+    // Never grow a note or change a same-height wrap merely to rebalance lines.
+    return compact.length < original.length ? compact : original;
+  }
+
+  function wrapNoteWords(words, width, fontSize) {
+    const lines = [];
+    let line = '';
+    const flush = () => {
+      const trimmed = line.trimEnd();
+      if (trimmed) lines.push(trimmed);
+      line = '';
+    };
+    for (const word of words) {
+      if (/^\s+$/u.test(word)) {
+        if (line) line += ' ';
+        continue;
+      }
+      if (noteTextWidth(line + word, fontSize) <= width) {
+        line += word;
+        continue;
+      }
+      flush();
+      let piece = '';
+      const pieceClusters = [];
+      for (const { segment } of noteSegmenter.segment(word)) {
+        while (piece && noteTextWidth(piece + segment, fontSize) > width) {
+          const prefix = pieceClusters.splice(0, noteBreakClusterIndex(pieceClusters)).join('');
+          lines.push(prefix);
+          piece = piece.slice(prefix.length);
+        }
+        piece += segment;
+        pieceClusters.push(segment);
+      }
+      line = piece;
+    }
+    flush();
+    return lines;
+  }
+
+  // The widest gap the message spans; equal gaps resolve to the left-most one,
+  // where a note has always started, so notes keep their original position.
+  function noteGapIndex(fromIndex, toIndex) {
+    const low = Math.min(fromIndex, toIndex);
+    const high = Math.max(fromIndex, toIndex);
+    let best = null;
+    for (let gap = low; gap < high; gap += 1) {
+      const width = participantX(gap + 1) - participantX(gap);
+      if (!best || width > best.width + NOTE_GAP_TOLERANCE) best = { gap, width };
+    }
+    return best?.gap ?? null;
+  }
+
+  function noteRect(message, note = noteLayout(message)) {
+    return note && { x: note.x, y: note.top, width: note.width, height: note.bottom - note.top };
+  }
+
+  function noteGeometry(message) {
+    const fromIndex = participantIndexById.get(message.from);
+    const toIndex = participantIndexById.get(message.to);
+    if (!message.note || typeof message.y !== 'number' || fromIndex === undefined || toIndex === undefined || fromIndex === toIndex) return null;
+    const gap = noteGapIndex(fromIndex, toIndex);
+    const x = participantX(gap) + NOTE_ARROW_INSET + NOTE_TEXT_INSET;
+    return { x, maxWidth: Math.max(1, participantX(gap + 1) - NOTE_LIFELINE_CLEARANCE - x) };
+  }
+
+  function noteLines(text, maxWidth, fontSize) {
+    return noteTextWidth(text, fontSize) <= maxWidth ? [text] : wrapNoteText(text, maxWidth, fontSize);
+  }
+
+  function measureNote(message, geometry, fontSize) {
+    const lines = noteLines(message.note, geometry.maxWidth, fontSize);
+    const baseline = message.y + NOTE_BASELINE_OFFSET;
+    return {
+      x: geometry.x,
+      baseline,
+      lines,
+      fontSize,
+      width: Math.max(...lines.map((line) => noteTextWidth(line, fontSize))),
+      // Include fallback-font ascent in the same bounds used for title clearance.
+      top: baseline - fontSize * 1.2,
+      bottom: message.y + 22 + (lines.length - 1) * NOTE_LINE_HEIGHT,
+    };
+  }
+
+  function noteObstacles(message, note = noteRect(message)) {
+    return [
+      ['message label', messageLabelBox(message)],
+      ['message route', messageRouteBox(message)],
+      ['note', note],
+    ];
+  }
+
+  function largerNotesLoseClearance(preferred, fallback) {
+    const obstacles = asArray(sequence.messages).map((message) => ({
+      message,
+      preferred: noteObstacles(message, noteRect(message, preferred.get(message) ?? null)),
+      fallback: noteObstacles(message, noteRect(message, fallback.get(message) ?? null)),
+    }));
+    for (const [message, note] of preferred) {
+      const larger = noteRect(message, note);
+      const smaller = noteRect(message, fallback.get(message));
+      for (const other of obstacles) {
+        if (typeof other.message.y !== 'number' || other.message.y <= message.y) continue;
+        if (other.preferred.some(([, rect], index) => {
+          const original = other.fallback[index][1];
+          return rect && rectsOverlap(larger, rect, 2) && (!original || !rectsOverlap(smaller, original, 2));
+        })) return true;
+      }
+    }
+    return false;
+  }
+
+  // Choose one size for the whole diagram before calculating its height.
+  function selectNoteFontSize() {
+    const preferred = new Map();
+    const fallback = new Map();
+    for (const message of asArray(sequence.messages)) {
+      const geometry = noteGeometry(message);
+      if (!geometry) continue;
+      const larger = measureNote(message, geometry, NOTE_FONT_SIZE);
+      const smaller = measureNote(message, geometry, NOTE_FALLBACK_FONT_SIZE);
+      if (larger.lines.length > smaller.lines.length) return NOTE_FALLBACK_FONT_SIZE;
+      preferred.set(message, larger);
+      fallback.set(message, smaller);
+    }
+    if (readableMessages && preferred.size && largerNotesLoseClearance(preferred, fallback)) {
+      return NOTE_FALLBACK_FONT_SIZE;
+    }
+    return NOTE_FONT_SIZE;
+  }
+
+  const noteFontSize = selectNoteFontSize();
+
+  function noteLayout(message) {
+    if (noteLayouts.has(message)) return noteLayouts.get(message);
+    const geometry = noteGeometry(message);
+    const result = geometry ? measureNote(message, geometry, noteFontSize) : null;
+    noteLayouts.set(message, result);
+    return result;
+  }
+
+  const contentBottom = Math.max(
+    0,
+    ...asArray(sequence.messages).map((message) => (message.note
+      ? noteLayout(message)?.bottom ?? message.y + 22
+      : message.y + 6)),
+    ...asArray(sequence.activations).filter(({ participant, from, to }) => participantIndexById.has(participant) && to > from)
+      .map(({ to }) => to),
+    ...asArray(sequence.segments).map((segment) => segment.to),
+  );
+  function legendRequiredHeight(width) {
+    const entries = legendEntries();
+    if (!entries.length) return 0;
+    return Math.ceil(contentBottom + LEGEND_CONTENT_GAP + LEGEND_BLOCK_HEIGHT
+      + legendFootprint(entries, { width: width - 80 }).extraHeight);
+  }
+  // A renderer-sized canvas grows to keep the legend clear of late messages and
+  // shrinks when the timeline is short. Keep a readable minimum band (lifelineTop
+  // 142 + 120px timeline + 65px footer = 327); honor authored canvases below.
+  const SEQUENCE_MIN_AUTO_HEIGHT = 327;
+  // Timeline clearance is independent of legend visibility. Messages need 18px
+  // before the lifeline bottom; notes, activations and frames need their footer.
+  const timelineRequiredHeight = Math.max(contentBottom + 65,
+    ...asArray(sequence.messages).map((message) => message.y + 18 + 65));
+  const automaticHeight = Math.max(SEQUENCE_MIN_AUTO_HEIGHT, timelineRequiredHeight, legendRequiredHeight(automaticWidth));
+  const viewBox = sequence.meta?.viewBox || [automaticWidth, automaticHeight];
+  // The timeline scales with viewBox height: a taller viewBox gains message room,
+  // a shorter one shrinks the readable band (validated below) instead of clipping.
+
+  // Showcase is the fast-authoring default; standard retains legacy label geometry.
+  const messageFontSize = readableMessages ? 11 : 9;
+  const layout = {
+    topY: 72,
+    participantW,
+    // Center one/two-line text blocks while clearing the corner sigil/brand marks.
+    // Literal labels retain their fitted font size and full authored wording.
+    participantH: 60,
+    participantLabelY: 29,
+    participantSingleLabelY: 34,
+    participantSublabelY: 43,
+    lifelineTop: 142,
+    lifelineBottom: viewBox[1] - 65,
+    legendY: viewBox[1] - 54,
+    leftX,
+    colGap,
   };
-  return `        <g ${focusNodeAttrs(participant.id, participant.label, passport, sequence.meta.locale)}>
+
+  const participantBoxWidthNote = automaticWidth
+    ? `participant boxes are ${participantW}px: the automatic ${viewBox[0]}px canvas cannot widen further without its 7px sublabels falling below the desktop reading minimum, so keep meta.viewBox omitted`
+    : columnFit === 'spread'
+      ? `participant boxes are ${participantW}px for this viewBox width and ${participantCount} participants`
+      : `participant boxes are a fixed ${participantW}px unless meta.column_fit is "spread"`;
+
+  const arrowClass = {
+    ...arrowClassMap,
+    return: ['a-default', 'arrowhead']
+  };
+
+  const participants = new Map(asArray(sequence.participants).map((participant, index) => [
+    participant.id,
+    {
+      ...participant,
+      index,
+      cx: participantX(index),
+      x: participantX(index) - layout.participantW / 2,
+      y: layout.topY,
+      width: layout.participantW,
+      height: layout.participantH,
+      cy: layout.topY + layout.participantH / 2
+    }
+  ]));
+
+  function messageGeometry(message) {
+    const fromIndex = participantIndexById.get(message.from);
+    const toIndex = participantIndexById.get(message.to);
+    if (fromIndex === undefined || toIndex === undefined || typeof message.y !== 'number') return null;
+    const from = participantX(fromIndex);
+    const to = participantX(toIndex);
+    const direction = to > from ? 1 : -1;
+    const start = from + direction * 7;
+    const end = to - direction * 7;
+    return { start, end, center: (start + end) / 2 };
+  }
+
+  function messageLabelBox(message, relationIndex = null) {
+    const geometry = messageGeometry(message);
+    if (!geometry) return null;
+    const width = messageLabelWidth(message);
+    return {
+      relation: message,
+      relationIndex,
+      label: message.label,
+      x: geometry.center - width / 2,
+      y: message.y - 20,
+      width,
+      height: messageLabelHeight,
+    };
+  }
+
+  function messageRouteBox(message) {
+    const geometry = messageGeometry(message);
+    if (!geometry) return null;
+    return {
+      x: Math.min(geometry.start, geometry.end),
+      y: message.y - 2,
+      width: Math.abs(geometry.end - geometry.start),
+      height: 4,
+    };
+  }
+
+  const legacySegmentLabels = new WeakMap();
+  const segmentLabels = new WeakMap();
+  const headerOccupants = [...participants.entries()].map(([id, rect]) => ({
+    kind: 'participant header', path: `/participants/${rect.index}`, rect, participant: participantList[rect.index].label ?? id,
+  }));
+  const headers = headerOccupants.map(({ rect }) => rect);
+  let cachedOccupants;
+
+  // Message labels, routes and notes a segment label must not cover, with the
+  // source path of each so a failure can name what it hides.
+  function segmentLabelOccupants() {
+    return cachedOccupants ??= asArray(sequence.messages).flatMap((message, messageIndex) => [
+      { kind: 'message label', path: `/messages/${messageIndex}/label`, message, rect: messageLabelBox(message) },
+      { kind: 'message route', path: `/messages/${messageIndex}/y`, message, rect: messageRouteBox(message) },
+      { kind: 'note', path: `/messages/${messageIndex}/note`, message, rect: noteRect(message) },
+    ]).filter((occupant) => occupant.rect);
+  }
+
+  function segmentLabelPlacement(segment, label) {
+    if (!isChangeMarked(segment)) return { label, rects: [label] };
+    const frame = { x: 48, y: segment.from, width: viewBox[0] - 96, height: segment.to - segment.from };
+    const badgePos = frameChangeBadgePos(label, {
+      maxRight: frame.x + frame.width - 8,
+      fallback: nodeChangeBadgePos(frame, { rx: 10 }),
+    });
+    // The node-sized mask in renderChangeBadge is centred on this point.
+    const badge = { x: badgePos.x - 9, y: badgePos.y - 6.5, width: 18, height: 13 };
+    return { label, badgePos, badge, rects: [label, badge] };
+  }
+
+  const segmentLabelOverlaps = (placement, rect, gap) => placement.rects.some(box => rectsOverlap(box, rect, gap));
+
+  function legacySegmentLabelBox(segment) {
+    let placement = legacySegmentLabels.get(segment);
+    if (!placement) {
+      placement = placeLegacySegmentLabel(segment);
+      legacySegmentLabels.set(segment, placement);
+    }
+    return placement;
+  }
+
+  function placeLegacySegmentLabel(segment, sourceSegment = segment) {
+    const labelW = segmentLabelWidth(segment);
+    const occupied = segmentLabelOccupants();
+    let label = { x: 56, y: segment.from - 22, width: labelW, height: 18 };
+    let placement = segmentLabelPlacement(segment, label);
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      if (!occupied.some(({ rect }) => segmentLabelOverlaps(placement, rect, 2))) break;
+      label = { ...label, y: label.y - 22 };
+      placement = segmentLabelPlacement(segment, label);
+    }
+    if (!segmentLabelMisplaced(label, segment, sourceSegment)) return placement;
+    // Abutting segments can leave no room on the border: the badge climbed
+    // behind the participant headers or into the previous segment, where it
+    // names the wrong phase. Its own frame's top-left corner, clear of messages,
+    // names the right one.
+    // Another segment's title normally sits on that segment's own top border,
+    // so its strip is taken too.
+    const otherTitles = asArray(sequence.segments).filter((other) => other !== sourceSegment)
+      .flatMap((other) => segmentLabelPlacement(other, { x: 56, y: other.from - 22, width: segmentLabelWidth(other), height: 18 }).rects);
+    const obstacles = [...occupied.map(({ rect }) => rect), ...otherTitles, ...headers];
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const inside = { x: 56, y: segment.from + 4 + attempt * 22, width: labelW, height: 18 };
+      if (inside.y + inside.height > segment.to - 2) break;
+      const candidate = segmentLabelPlacement(segment, inside);
+      if (!segmentLabelMisplaced(inside, segment, sourceSegment)
+        && !obstacles.some(rect => segmentLabelOverlaps(candidate, rect, 2))) return candidate;
+    }
+    return placement;
+  }
+
+  function segmentLabelBox(segment) {
+    let placement = segmentLabels.get(segment);
+    if (!placement) {
+      placement = placeSegmentLabel(segment);
+      segmentLabels.set(segment, placement);
+    }
+    return placement;
+  }
+
+  function placeSegmentLabel(segment, sourceSegment = segment) {
+    const legacy = sourceSegment === segment ? legacySegmentLabelBox(segment) : placeLegacySegmentLabel(segment, sourceSegment);
+    const { label } = legacy;
+    const coveredHeaders = headers.filter(header => segmentLabelOverlaps(legacy, header, 0));
+    if (!coveredHeaders.length || label.y + label.height > segment.from) return legacy;
+
+    const others = asArray(sequence.segments).filter((other) => other !== sourceSegment);
+    // Only the unique first, non-overlapping phase gets this local adjustment.
+    // Nested phases keep their authored bounds and the existing title policy.
+    if (others.some((other) => other.from <= segment.from
+      || (other.from < segment.to && other.to > segment.from))) return legacy;
+
+    const candidate = { ...label, y: Math.max(...coveredHeaders.map((header) => header.y + header.height)) + 2 };
+    const bottom = candidate.y + candidate.height;
+    // The badge must still touch its own top border, before the first message;
+    // moving it deep into the phase would name the wrong part of the timeline.
+    if (candidate.y > segment.from || bottom < segment.from || bottom > segment.to - 2) return legacy;
+
+    const obstacles = [
+      ...segmentLabelOccupants().map(({ rect }) => rect),
+      ...headers,
+      // Use actual legacy placements: another title may have climbed above its
+      // nominal slot. Using legacy placements keeps this non-recursive.
+      ...others.flatMap(other => legacySegmentLabelBox(other).rects),
+    ];
+    const placement = segmentLabelPlacement(segment, candidate);
+    if (!obstacles.some(rect => segmentLabelOverlaps(placement, rect, 2))) return placement;
+
+    // Only this blocked header-clear strip gains a horizontal fallback. Keep
+    // successful legacy placements intact, including their activation policy.
+    const fallbackObstacles = [
+      ...obstacles,
+      ...asArray(sequence.activations).flatMap((activation) => {
+        const participant = participants.get(activation.participant);
+        return participant ? [{
+          x: participant.cx - 5, y: activation.from,
+          width: 10, height: activation.to - activation.from,
+        }] : [];
+      }),
+    ];
+    // Every free interval on this strip starts at the left frame inset or just
+    // beyond an obstacle. Scan those finite boundaries instead of pixel steps.
+    const boundaries = [...new Set([
+      candidate.x,
+      ...fallbackObstacles
+        .filter((rect) => candidate.y < rect.y + rect.height + 2
+          && rect.y < candidate.y + candidate.height + 2)
+        .map((rect) => rect.x + rect.width + 2),
+    ])].filter((x) => x >= candidate.x && x + candidate.width <= viewBox[0] - 48)
+      .sort((a, b) => a - b);
+    for (const x of boundaries) {
+      const shifted = segmentLabelPlacement(segment, { ...candidate, x });
+      if (!fallbackObstacles.some(rect => segmentLabelOverlaps(shifted, rect, 2))) return shifted;
+    }
+    return legacy;
+  }
+
+  // Whether moving one message to `y` keeps it readable: inside the timeline,
+  // 28px from messages sharing its horizontal span, and clear of every other
+  // label, route and note. Used to offer only repairs that hold.
+  function messageFitsAt(messageIndex, y) {
+    const messages = asArray(sequence.messages);
+    if (y < layout.lifelineTop + 18) return false;
+    // An automatic canvas recalculates its height after this edit; an authored
+    // canvas must still fit the suggested position without a second repair.
+    if (sequence.meta?.viewBox && y > layout.lifelineBottom - 18) return false;
+    const span = (message) => {
+      const from = participants.get(message.from)?.cx;
+      const to = participants.get(message.to)?.cx;
+      return [Math.min(from, to), Math.max(from, to)];
+    };
+    const moved = { ...messages[messageIndex], y };
+    const [left, right] = span(moved);
+    const movedRects = [messageLabelBox(moved), messageRouteBox(moved), noteRect(moved)].filter(Boolean);
+    return messages.every((other, otherIndex) => {
+      if (otherIndex === messageIndex || typeof other.y !== 'number') return true;
+      const [otherLeft, otherRight] = span(other);
+      if (Math.abs(other.y - y) < 28 && left < otherRight && otherLeft < right) return false;
+      const otherRects = [messageLabelBox(other), messageRouteBox(other), noteRect(other)].filter(Boolean);
+      return !movedRects.some((rect) => otherRects.some((otherRect) => rectsOverlap(rect, otherRect, 2)));
+    });
+  }
+
+  // The first occupant the segment label (or in standard, only its change pill)
+  // still covers after its upward steps.
+  function segmentLabelBlocker(segment, checkTitle = readableMessages, sourceSegment = segment) {
+    const placement = sourceSegment === segment ? segmentLabelBox(segment) : placeSegmentLabel(segment, sourceSegment);
+    const boxes = checkTitle ? placement.rects : (placement.badge ? [placement.badge] : []);
+    if (!boxes.length) return null;
+    const hits = (rect, gap) => boxes.some(box => rectsOverlap(box, rect, gap));
+    return segmentLabelOccupants().find(({ rect }) => hits(rect, 2))
+      ?? (placement.badge && headerOccupants.find(({ rect }) => rectsOverlap(placement.badge, rect, 0)))
+      ?? null;
+  }
+
+  // A badge on its frame's top border is the intended title. It stops naming
+  // that frame once it hides mostly behind the participant headers, or once
+  // message labels pushed it up into another segment.
+  function segmentLabelMisplaced(label, segment, sourceSegment = segment) {
+    const half = label.height / 2;
+    if (layout.topY + layout.participantH - label.y > half) return true;
+    if (label.y >= segment.from - 22) return false;
+    return asArray(sequence.segments).some((other) => other !== sourceSegment
+      && Math.min(label.y + label.height, other.to) - Math.max(label.y, other.from) > half);
+  }
+
+  const compositionFrames = asArray(sequence.segments).map((segment, index) => ({
+    id: index,
+    label: segment.label,
+    kind: 'segment',
+    x: 48,
+    y: segment.from,
+    width: viewBox[0] - 96,
+    height: segment.to - segment.from,
+    radius: 10,
+  }));
+
+  function messagePath(message) {
+    return {
+      points: participants.has(message.from) && participants.has(message.to)
+        ? [[participants.get(message.from).cx, message.y], [participants.get(message.to).cx, message.y]]
+        : []
+    };
+  }
+
+  function validateSequence() {
+    const problems = [];
+    const diagnostics = [];
+    const report = (problem, detail) => {
+      problems.push(problem);
+      const entry = { severity: 'error', message: problem, ...detail };
+      diagnostics.push(entry);
+      return entry;
+    };
+    const reportHeight = message => report(message, {
+      code: 'sequence/timeline-height',
+      subject: { diagramType: 'sequence', path: '/meta/viewBox' },
+    });
+    if (participants.size !== participantList.length) {
+      for (const detail of duplicateDeclarationDiagnostics('sequence', 'participants', participantList, () => 'Participant ids must be unique.')) {
+        report(detail.message, detail);
+      }
+    }
+
+    if (layout.lifelineBottom - layout.lifelineTop < 120) {
+      problems.push(`viewBox height ${viewBox[1]} leaves under 120px of timeline — set meta.viewBox[1] to at least ${layout.lifelineTop + 120 + 65}.`);
+    }
+
+    for (const participant of participants.values()) {
+      const participantIndex = asArray(sequence.participants).findIndex((entry) => entry.id === participant.id);
+      const participantProblem = (field, message, evidence, supportedFixes) => {
+        problems.push(message);
+        diagnostics.push({
+          code: `sequence/participant-${field}-overflow`, severity: 'error', message,
+          subject: { diagramType: 'sequence', nodeId: participant.id, path: `/participants/${participantIndex}/${field}` },
+          evidence: { viewBoxWidth: viewBox[0], participantWidth: layout.participantW, ...evidence },
+          supportedFixes,
+        });
+      };
+      const estLabelW = textUnits(participant.label) * 6.8;
+      if (estLabelW > layout.participantW + 6) {
+        const message = automaticWidth
+          ? `Label "${participant.label}" (~${Math.round(estLabelW)}px) is wider than component "${participant.id}" — shorten it to at most ${Math.floor((layout.participantW + 6) / 6.8)} text units (CJK counts 2; ${participantBoxWidthNote}).`
+          : `Label "${participant.label}" (~${Math.round(estLabelW)}px) is wider than component "${participant.id}" (${layout.participantW}px) — shorten the label or widen the participant box.`;
+        participantProblem('label', message, { text: participant.label, requiredWidth: estLabelW, availableWidth: layout.participantW + 6 },
+          ['shorten the participant label while preserving its role', ...(columnFit === 'fixed' ? ['set meta.column_fit to "spread" if fixed coordinates are not required'] : [])]);
+      }
+      const brandRailProblem = brandTopRailProblem(participant, layout.participantW, 8, 'Participant');
+      if (brandRailProblem) problems.push(brandRailProblem);
+      // sublabel renders as a single unwrapped <text>; shrink-to-fit handles the
+      // ordinary case, this rejects what it cannot rescue.
+      if (participant.sublabel) {
+        const availableTextW = availableNodeTextWidth(layout.participantW);
+        const minimumW = minimumNodeTextWidth(participant.sublabel, readableSublabelMinimum);
+        if (minimumW > availableTextW) {
+          const minimumDescription = readableAutomaticSublabel
+            ? `${readableSublabelMinimum}px minimum that stays readable on this ${viewBox[0]}px canvas`
+            : `${readableSublabelMinimum}px legible minimum`;
+          const message = `Sublabel "${participant.sublabel}" needs ~${Math.ceil(minimumW)}px at the ${minimumDescription}, but participant "${participant.id}" provides ${availableTextW}px — shorten the sublabel (${participantBoxWidthNote}).`;
+          participantProblem('sublabel', message, { text: participant.sublabel, requiredWidth: minimumW, availableWidth: availableTextW, minimumFontPx: readableSublabelMinimum },
+            ['shorten the participant sublabel while preserving its role or protocol; move supplementary detail into a card', ...(columnFit === 'fixed' ? ['set meta.column_fit to "spread" if fixed coordinates are not required'] : [])]);
+        }
+      }
+    }
+
+    const messageList = asArray(sequence.messages);
+    for (const [messageIndex, message] of messageList.entries()) {
+      for (const [field, endpoint] of [['from', 'source'], ['to', 'target']]) {
+        if (participants.has(message[field])) continue;
+        const problem = `Message "${message.label}" references unknown ${endpoint} "${message[field]}".`;
+        diagnostics.push({
+          code: 'sequence/unknown-endpoint', severity: 'error', message: problem,
+          subject: {
+            diagramType: 'sequence',
+            message: message.label ?? null,
+            path: `/messages/${messageIndex}/${field}`,
+            from: message.from,
+            to: message.to,
+          },
+          evidence: { endpoint, unknownNodeId: message[field] },
+        });
+        problems.push(problem);
+      }
+      if (typeof message.y !== 'number') problems.push(`Message "${message.label}" must provide a numeric y.`);
+      if (message.y < layout.lifelineTop + 18 || message.y > layout.lifelineBottom - 18) {
+        const problem = `Message "${message.label}" sits outside the readable timeline — keep y between ${layout.lifelineTop + 18} and ${layout.lifelineBottom - 18}.`;
+        if (message.y > layout.lifelineBottom - 18) {
+          exceedsTimelineHeight = true;
+          reportHeight(problem);
+        } else problems.push(problem);
+      }
+      if (participants.has(message.from) && participants.has(message.to)) {
+        if (message.from === message.to) {
+          const problem = `Message "${message.label}" is a self-message on participant "${message.from}"; this Sequence renderer supports only messages between distinct participants. Participant spacing cannot repair it. Preserve the internal step's meaning and order in a supported representation such as a note on a real message or a card; do not invent a participant.`;
+          diagnostics.push({
+            code: 'sequence/self-message-unsupported', severity: 'error', message: problem,
+            subject: {
+              diagramType: 'sequence',
+              message: message.label,
+              collection: 'messages',
+              index: messageIndex,
+              path: `/messages/${messageIndex}`,
+              ...(message.id ? { id: message.id } : {}),
+              from: message.from,
+              to: message.to,
+              fromPath: `/messages/${messageIndex}/from`,
+              toPath: `/messages/${messageIndex}/to`,
+            },
+            evidence: {
+              participant: message.from,
+              participantPath: `/participants/${participantIndexById.get(message.from)}`,
+              y: message.y,
+              supportedMessageGeometry: 'horizontal-between-distinct-participants',
+            },
+            supportedFixes: [],
+          });
+          problems.push(problem);
+        } else {
+          const distance = Math.abs(participants.get(message.to).cx - participants.get(message.from).cx);
+          if (distance < 60) problems.push(`Message "${message.label}" spans ${Math.round(distance)}px (minimum 60px) — give its participants more column distance.`);
+        }
+      }
+    }
+
+    // Participant headers are opaque nodes. Lifelines, activation bars, and
+    // segment bands remain intentional pass-through geometry and are excluded.
+    problems.push(...cleanFlowProblems({
+      relations: sequence.messages,
+      obstacles: participants.values(),
+      pathFor: messagePath,
+      diagramType: 'sequence',
+      relationCollection: 'messages',
+      obstacleKind: 'participant header',
+      clearance: 0,
+      routeHint: 'move the message y below the participant headers or reorder participants'
+    }));
+    problems.push(...cleanCrossingProblems({
+      relations: sequence.messages,
+      endpointIds: new Set(participants.keys()),
+      pathFor: messagePath,
+      diagramType: 'sequence',
+      relationCollection: 'messages',
+      profile: qualityProfile,
+      routeHint: 'separate the message y values; lifeline crossings remain allowed'
+    }));
+    problems.push(...cleanAmbiguousCorridorProblems({
+      relations: sequence.messages,
+      endpointIds: new Set(participants.keys()),
+      pathFor: messagePath,
+      diagramType: 'sequence',
+      relationCollection: 'messages',
+      profile: qualityProfile,
+      routeHint: 'separate the message y values so unrelated messages do not visually merge'
+    }));
+    problems.push(...cleanBorderRunProblems({
+      relations: sequence.messages,
+      endpointIds: new Set(participants.keys()),
+      frames: compositionFrames,
+      pathFor: messagePath,
+      diagramType: 'sequence',
+      relationCollection: 'messages',
+      profile: qualityProfile,
+      routeHint: 'move the message y so it crosses a segment boundary perpendicularly or stays clearly inside the segment'
+    }));
+    problems.push(...cleanRouteRhythmProblems({
+      relations: sequence.messages,
+      endpointIds: new Set(participants.keys()),
+      pathFor: messagePath,
+      diagramType: 'sequence',
+      relationCollection: 'messages',
+      profile: qualityProfile,
+      routeHint: 'increase participant spacing or simplify message routing so every turn has room to read'
+    }));
+
+    // Vertical crowding only matters when the arrows share horizontal space;
+    // disjoint arrows may legitimately run in parallel rows.
+    const placed = asArray(sequence.messages)
+      .flatMap((m, index) => participants.has(m.from) && participants.has(m.to) ? [{
+        index,
+        label: m.label,
+        y: m.y,
+        x1: Math.min(participants.get(m.from).cx, participants.get(m.to).cx),
+        x2: Math.max(participants.get(m.from).cx, participants.get(m.to).cx)
+      }] : [])
+      .sort((a, b) => a.y - b.y);
+    for (let i = 0; i < placed.length; i += 1) {
+      for (let j = i + 1; j < placed.length && placed[j].y - placed[i].y < 28; j += 1) {
+        if (placed[i].x1 < placed[j].x2 && placed[j].x1 < placed[i].x2) {
+          report(`Messages "${placed[i].label}" and "${placed[j].label}" are less than 28px apart and share horizontal space — spread their y values.`, {
+            code: 'sequence/message-spacing',
+            subject: { diagramType: 'sequence', path: `/messages/${placed[j].index}/y` },
+            evidence: { otherMessageIndex: placed[i].index, minimumClearancePx: 28 },
+          });
+        }
+      }
+    }
+
+    // Label masks can extend well past the arrow span, so check the actual
+    // label rectangles too — tangent arrows with long labels still collide.
+    const labelRects = asArray(sequence.messages)
+      .map((m, messageIndex) => messageLabelBox(m, messageIndex))
+      .filter(Boolean);
+    for (let i = 0; i < labelRects.length; i += 1) {
+      for (let j = i + 1; j < labelRects.length; j += 1) {
+        if (rectsOverlap(labelRects[i], labelRects[j], -2)) {
+          report(`Labels "${labelRects[i].label}" and "${labelRects[j].label}" overlap — spread their message y values or shorten the labels.`, {
+            code: 'sequence/message-label-overlap',
+            subject: { diagramType: 'sequence', path: `/messages/${labelRects[j].relationIndex}/y` },
+            evidence: { otherMessageIndex: labelRects[i].relationIndex },
+          });
+        }
+      }
+    }
+    problems.push(...cleanLabelRouteClearanceProblems({
+      relations: sequence.messages,
+      labels: labelRects,
+      endpointIds: new Set(participants.keys()),
+      pathFor: messagePath,
+      diagramType: 'sequence',
+      relationCollection: 'messages',
+      profile: qualityProfile,
+      routeHint: 'spread the message y values, shorten the label, or reorder participants so the adjacent route stays visible'
+    }));
+    problems.push(...cleanLabelCanvasContainmentProblems({
+      labels: labelRects,
+      viewBox,
+      diagramType: 'sequence',
+      relationCollection: 'messages',
+      profile: qualityProfile,
+      routeHint: 'shorten the label, reorder participants, or enlarge meta.viewBox',
+    }));
+
+    // A wrapped note keeps every character (#676), so a note that still reaches a
+    // later message or the canvas bottom needs the diagram changed; authored y
+    // values and viewBox stay as written. Showcase only, so standard keeps
+    // accepting existing diagrams.
+    const bounds = (rect) => ({
+      x: Math.round(rect.x * 10) / 10,
+      y: Math.round(rect.y * 10) / 10,
+      width: Math.round(rect.width * 10) / 10,
+      height: Math.round(rect.height * 10) / 10,
+    });
+    if (readableMessages) {
+      const messages = asArray(sequence.messages);
+      const noteFloor = layout.lifelineBottom + 20;
+      messages.forEach((message, messageIndex) => {
+        const note = noteLayout(message);
+        if (!note) return;
+        const lines = note.lines.length === 1 ? '1 line' : `${note.lines.length} lines`;
+        const bottom = Math.ceil(note.bottom);
+        const ownRect = noteRect(message);
+        const subject = {
+          diagramType: 'sequence',
+          message: message.label ?? null,
+          path: `/messages/${messageIndex}/note`,
+          from: message.from,
+          to: message.to,
+        };
+        if (note.bottom > noteFloor) {
+          exceedsTimelineHeight = true;
+          // A visible legend needs its own room below the note as well.
+          const requiredHeight = Math.max(Math.ceil(viewBox[1] + note.bottom - noteFloor), legendRequiredHeight(viewBox[0]));
+          const fix = sequence.meta?.viewBox
+            ? `set /meta/viewBox/1 to ${requiredHeight}`
+            : `set /meta/viewBox to [${viewBox[0]}, ${requiredHeight}]`;
+          report(`Note on message "${message.label}" wraps to ${lines} and ends at y=${bottom}, below the canvas content limit y=${noteFloor} — set meta.viewBox[1] to at least ${requiredHeight}, move the message up, or shorten the note.`, {
+            code: 'sequence/note-canvas-limit',
+            subject,
+            evidence: { lines: note.lines.length, note: bounds(ownRect), canvasLimitY: noteFloor, viewBoxHeight: viewBox[1], requiredViewBoxHeight: requiredHeight },
+            supportedFixes: [fix],
+          });
+        }
+        const blocker = messages
+          .map((other, otherIndex) => {
+            if (otherIndex === messageIndex || typeof other.y !== 'number' || other.y <= message.y) return null;
+            const hit = noteObstacles(other).find(([, rect]) => rect && rectsOverlap(ownRect, rect, 2));
+            return hit ? { message: other, index: otherIndex, kind: hit[0], rect: hit[1] } : null;
+          })
+          .filter(Boolean)
+          .sort((a, b) => a.message.y - b.message.y)[0];
+        if (!blocker) return;
+        const requiredY = Math.ceil(note.bottom + 22);
+        const blockerPath = `/messages/${blocker.index}/y`;
+        report(`Note on message "${message.label}" wraps to ${lines} (down to y=${bottom}) and reaches message "${blocker.message.label}" at y=${blocker.message.y} — move "${blocker.message.label}" and later messages down so it sits at y=${requiredY} or below, or shorten the note.`, {
+          code: 'sequence/note-overlap',
+          subject,
+          evidence: {
+            lines: note.lines.length,
+            note: bounds(ownRect),
+            blocker: { message: blocker.message.label ?? null, path: blockerPath, y: blocker.message.y, kind: blocker.kind, bounds: bounds(blocker.rect) },
+            requiredY,
+          },
+          supportedFixes: discoverFixes && messageFitsAt(blocker.index, requiredY) ? [`set ${blockerPath} to ${requiredY}`] : [],
+        });
+      });
+    }
+
+    asArray(sequence.segments).forEach((segment, segmentIndex) => {
+      if (segment.to <= segment.from) {
+        problems.push(`Segment "${segment.label}" has invalid y range (from ${segment.from} to ${segment.to}) — "to" must be greater than "from".`);
+      }
+      if (segment.from < layout.topY || segment.to > layout.lifelineBottom + 20) {
+        const problem = `Segment "${segment.label}" extends outside the canvas — keep its y range between ${layout.topY} and ${layout.lifelineBottom + 20}.`;
+        if (segment.to > layout.lifelineBottom + 20) {
+          exceedsTimelineHeight = true;
+          reportHeight(problem);
+        } else problems.push(problem);
+      }
+      // A frame edge may pass behind a masked message label, but an edge that
+      // runs along the arrow itself leaves the reader unable to tell which phase
+      // the message belongs to.
+      if (readableMessages) {
+        for (const edge of ['from', 'to']) {
+          const border = segment[edge];
+          const cut = asArray(sequence.messages).filter((message) => typeof message.y === 'number'
+            && Math.abs(border - message.y) < 4);
+          for (const message of cut) {
+            const problem = `Segment "${segment.label}" ${edge === 'from' ? 'top' : 'bottom'} edge at y ${border} runs along message "${message.label}" (arrow at y ${message.y}) — move the edge to at least ${message.y + 4} to leave the message above it, or to at most ${message.y - 4} to leave it below.`;
+            const segmentIndex = asArray(sequence.segments).indexOf(segment);
+            problems.push(problem);
+            diagnostics.push({
+              code: 'sequence/segment-message-border-run', severity: 'error', message: problem,
+              subject: { diagramType: 'sequence', collection: 'segments', index: segmentIndex, path: `/segments/${segmentIndex}/${edge}` },
+              evidence: { segmentLabel: segment.label, edge, borderY: border, messageIndex: messageList.indexOf(message), messageLabel: message.label, messageY: message.y, minimumClearancePx: 4 },
+              supportedFixes: [`set /segments/${segmentIndex}/${edge} to at least ${message.y + 4} to leave the message above it`, `set /segments/${segmentIndex}/${edge} to at most ${message.y - 4} to leave the message below it`],
+            });
+          }
+        }
+      }
+      const placement = segmentLabelBox(segment);
+      const { label: labelBox, badge } = placement;
+      const ownParts = [['label', labelBox], ...(badge ? [['change badge', badge]] : [])];
+      for (let index = segmentIndex + 1; index < sequence.segments.length; index += 1) {
+        const other = sequence.segments[index];
+        const otherPlacement = segmentLabelBox(other);
+        const otherParts = [['label', otherPlacement.label], ...(otherPlacement.badge ? [['change badge', otherPlacement.badge]] : [])];
+        let collision = null;
+        for (const [ownKind, ownRect] of ownParts) {
+          const hit = otherParts.find(([, otherRect]) => rectsOverlap(ownRect, otherRect, 0));
+          if (hit) {
+            collision = { ownKind, ownRect, otherKind: hit[0], otherRect: hit[1] };
+            break;
+          }
+        }
+        if (collision) {
+          const { ownKind, ownRect, otherKind, otherRect } = collision;
+          const ownPath = ownKind === 'change badge' ? `/segments/${segmentIndex}/change` : `/segments/${segmentIndex}/label`;
+          const otherPath = otherKind === 'change badge' ? `/segments/${index}/change` : `/segments/${index}/label`;
+          const message = ownKind === 'label' && otherKind === 'label'
+            ? `Segment labels "${segment.label}" and "${other.label}" overlap — leave more room between the segments' messages near their shared border, or shorten a label.`
+            : `Segment "${segment.label}" ${ownKind} and segment "${other.label}" ${otherKind} overlap — leave more room between the segments near their shared border, or shorten a label.`;
+          report(message, {
+            code: 'sequence/segment-title-overlap',
+            subject: {
+              diagramType: 'sequence',
+              collection: 'segments',
+              index: segmentIndex,
+              segment: segment.label ?? null,
+              path: ownPath,
+            },
+            evidence: {
+              part: ownKind,
+              path: ownPath,
+              segmentPath: `/segments/${segmentIndex}`,
+              bounds: bounds(ownRect),
+              other: {
+                segment: other.label ?? null,
+                index,
+                part: otherKind,
+                path: otherPath,
+                segmentPath: `/segments/${index}`,
+                bounds: bounds(otherRect),
+              },
+            },
+            supportedFixes: [
+              'Leave more room between the segments near their shared border.',
+              `Shorten /segments/${segmentIndex}/label while preserving its phase meaning.`,
+              `Shorten /segments/${index}/label while preserving its phase meaning.`,
+            ],
+          });
+        }
+      }
+      const availableWidth = Math.max(0, viewBox[0] - 48 - labelBox.x);
+      const right = Math.max(...placement.rects.map(rect => rect.x + rect.width));
+      if (right > viewBox[0] - 48) {
+        const requiredWidth = Math.ceil(right + 48);
+        problems.push(`Segment "${segment.label}" label (~${Math.round(right - labelBox.x)}px) exceeds the segment frame's available width (${availableWidth}px) — shorten the label or increase meta.viewBox[0] to at least ${requiredWidth}.`);
+      }
+      // Segment labels are drawn above messages and notes and step up to stay
+      // clear of them. Showcase checks all titles; change pills also need clearance.
+      const covered = readableMessages || badge ? segmentLabelBlocker(segment) : null;
+      if (covered) {
+        // Offer candidate starts whose label and badge land clear inside the segment.
+        const clearCandidates = [];
+        for (let distance = 1; discoverFixes && distance <= 300 && clearCandidates.length < 4; distance += 1) {
+          for (const candidate of [segment.from + distance, segment.from - distance]) {
+            if (candidate < layout.topY || candidate >= segment.to) continue;
+            if (!messageList.every(m => typeof m.y !== 'number' || m.y === segment.from || (m.y < segment.from) === (m.y < candidate))) continue;
+            if (readableMessages && messageList.some(m => typeof m.y === 'number' && Math.abs(candidate - m.y) < 4)) continue;
+            const moved = { ...segment, from: candidate };
+            if (segmentLabelBlocker(moved, readableMessages, segment)) continue;
+            const movedPlacement = placeSegmentLabel(moved, segment);
+            if (Math.max(...movedPlacement.rects.map(rect => rect.x + rect.width)) > viewBox[0] - 48) continue;
+            if (sequence.segments.some((other, index) => index !== segmentIndex
+              && segmentLabelBox(other).rects.some(rect => segmentLabelOverlaps(movedPlacement, rect, 0)))) continue;
+            clearCandidates.push(candidate);
+            if (clearCandidates.length >= 4) break;
+          }
+        }
+        const fromPath = `/segments/${segmentIndex}/from`;
+        const blocker = covered.message ? `the ${covered.kind} of message "${covered.message.label}"` : `participant header "${covered.participant}"`;
+        const fix = covered.message ? ` or that message so they are further apart${covered.kind === 'note' ? ', or shorten the note' : ''}` : ' or shorten its label';
+        segmentClearCandidates.set(fromPath, clearCandidates);
+        report(`Segment "${segment.label}" ${badge ? 'label or change badge' : 'label'} would cover ${blocker} — move the segment start (from: ${segment.from})${fix}.`, {
+          code: 'sequence/segment-label-overlap',
+          subject: { diagramType: 'sequence', segment: segment.label ?? null, path: fromPath },
+          evidence: {
+            label: bounds(labelBox),
+            ...(badge ? { badge: bounds(badge) } : {}),
+            attempts: 4,
+            covered: { kind: covered.kind, ...(covered.message ? { message: covered.message.label ?? null } : { participant: covered.participant }),
+              path: covered.path, bounds: bounds(covered.rect) },
+          },
+          supportedFixes: clearCandidates.length ? [`set ${fromPath} to ${clearCandidates[0]}`] : [],
+        });
+      }
+    });
+
+    for (const [index, activation] of asArray(sequence.activations).entries()) {
+      const knownParticipant = participants.has(activation.participant);
+      if (!knownParticipant) {
+        const message = `Activation references unknown participant "${activation.participant}".`;
+        problems.push(message);
+        diagnostics.push({
+          code: 'sequence/unknown-activation-participant', severity: 'error', message,
+          subject: { diagramType: 'sequence', path: `/activations/${index}/participant` },
+          evidence: { unknownParticipantId: activation.participant, candidates: [] },
+          supportedFixes: ['Check the source for the intended participant for this activation.'],
+        });
+      }
+      if (activation.to <= activation.from) problems.push(`Activation for "${activation.participant}" has invalid time range — "to" must be greater than "from".`);
+      if (knownParticipant && activation.to > activation.from && activation.from < layout.lifelineTop) {
+        report(`Activation for "${activation.participant}" starts at y=${activation.from}, above the lifeline top y=${layout.lifelineTop}.`, {
+          code: 'sequence/activation-start',
+          subject: { diagramType: 'sequence', path: `/activations/${index}/from` },
+          evidence: {
+            participant: activation.participant, from: activation.from, to: activation.to,
+            lifelineTop: layout.lifelineTop,
+          },
+          supportedFixes: [`Keep the activation start at or below y=${layout.lifelineTop} on the lifeline.`],
+        });
+      }
+      if (Array.isArray(sequence.meta?.viewBox) && knownParticipant
+        && activation.to > activation.from && activation.to > layout.lifelineBottom) {
+        exceedsTimelineHeight = true;
+        report(`Activation for "${activation.participant}" ends at y=${activation.to}, beyond the lifeline bottom y=${layout.lifelineBottom}.`, {
+          code: 'sequence/timeline-height',
+          subject: { diagramType: 'sequence', path: `/activations/${index}/to` },
+          evidence: {
+            participant: activation.participant, from: activation.from, to: activation.to,
+            lifelineBottom: layout.lifelineBottom, viewBoxHeight: viewBox[1],
+            requiredViewBoxHeight: timelineRequiredHeight,
+          },
+          supportedFixes: ['Keep the activation within the timeline or grow the canvas to preserve its timing.'],
+        });
+      }
+    }
+
+    const lastParticipant = asArray(sequence.participants)[asArray(sequence.participants).length - 1];
+    if (lastParticipant && participants.get(lastParticipant.id).cx + layout.participantW / 2 > viewBox[0] - 40) {
+      const requiredWidth = Math.ceil(participants.get(lastParticipant.id).cx + layout.participantW / 2 + 40);
+      report(`Participants exceed viewBox width (${viewBox[0]}px) — set meta.viewBox[0] to at least ${requiredWidth}.`, {
+        code: 'sequence/participant-canvas-width',
+        subject: { diagramType: 'sequence', path: '/meta/viewBox' },
+        evidence: { viewBoxWidth: viewBox[0], requiredViewBoxWidthPx: requiredWidth, columnFit },
+        supportedFixes: ['Grow /meta/viewBox width to fit every participant without dropping lifelines.'],
+      });
+    }
+
+    // Showcase must not silently drop the implicit legend because late content
+    // leaves no room for it; give the exact canvas height instead.
+    const legendHeight = legendRequiredHeight(viewBox[0]);
+    if (readableMessages && sequence.meta?.legend === undefined
+      && legendHeight > viewBox[1] && !measureLegend(legendEntries(), legendLayout())) {
+      exceedsTimelineHeight = true;
+      reportHeight(`Sequence content ends at y=${contentBottom}, leaving no room for the legend below it — set meta.viewBox[1] to at least ${legendHeight} or omit meta.viewBox so the canvas grows.`);
+    }
+
+    if (problems.length) {
+      throwDiagnosticProblems('Sequence layout validation failed', problems, {
+        subject: { diagramType: 'sequence' },
+        diagnostics,
+      });
+    }
+  }
+
+  function canShareScheduleRow(a, b) {
+    return !rectsOverlap(messageRouteBox(a), messageRouteBox(b))
+      && !rectsOverlap(messageLabelBox(a), messageLabelBox(b));
+  }
+
+  function proposeSchedule(rows, rowGap) {
+    const messages = asArray(sequence.messages);
+    const ys = messages.map(message => message.y);
+    const newY = [...ys];
+    const obstacles = messages.map(message => noteObstacles(message)
+      .map(([, rect]) => rect && { ...rect, y: rect.y - message.y }));
+    const spans = messages.map(message => messagePath(message).points.map(([x]) => x).sort((a, b) => a - b));
+    const routeClearance = readableMessages ? 4 : 2;
+
+    function spacing(i, j) {
+      const [left, right] = spans[i];
+      const [otherLeft, otherRight] = spans[j];
+      if (left < otherRight && otherLeft < right) return 28;
+      const [label] = obstacles[i];
+      const [otherLabel] = obstacles[j];
+      return rectsOverlap(label, otherLabel, -2) ? label.height - 2 : 0;
+    }
+
+    function verticalRouteClearance(label, [left, right]) {
+      const gap = Math.max(0, label.x - right, left - label.x - label.width);
+      return gap < routeClearance ? Math.sqrt(routeClearance ** 2 - gap ** 2) : 0;
+    }
+
+    function clearsEarlierMessage(i, j, y) {
+      const [label, , note] = obstacles[i];
+      const [otherLabel] = obstacles[j];
+      const routeGap = verticalRouteClearance(label, spans[j]);
+      const labelGap = verticalRouteClearance(otherLabel, spans[i]);
+      const earlier = newY[i];
+      y = Math.max(y, earlier + label.y + label.height + routeGap);
+      if (labelGap && y + otherLabel.y + otherLabel.height > earlier - labelGap + 0.0001) {
+        y = Math.max(y, earlier - otherLabel.y + labelGap);
+      }
+      if (!note) return y;
+      const top = note.y + earlier;
+      const movedNote = { ...note, y: top };
+      if (!obstacles[j].some(rect => rect && rectsOverlap(movedNote, { ...rect, y: rect.y + y }, 2))) return y;
+      return Math.ceil(top + note.height + 22);
+    }
+
+    const scheduled = [];
+    for (const row of rows) {
+      const previous = scheduled.at(-1);
+      const originalY = ys[row[0]];
+      let y = originalY;
+      if (previous !== undefined) {
+        y = Math.max(y, newY[previous] + minimumRowGap(originalY - ys[previous], rowGap));
+      }
+      for (const j of row) {
+        for (const i of scheduled) y = Math.max(y, newY[i] + spacing(i, j));
+      }
+      // A shift can enter another label or note's range. Once past an
+      // obstacle, a group can only move farther away from it.
+      let previousY;
+      do {
+        previousY = y;
+        for (const i of scheduled) {
+          for (const j of row) y = Math.max(y, clearsEarlierMessage(i, j, y));
+        }
+      } while (y > previousY);
+      for (const i of row) newY[i] = y;
+      scheduled.push(...row);
+    }
+
+    const boundaries = mapScheduleBoundaries(sequence, scheduled.map(i => ys[i]), scheduled.map(i => newY[i]),
+      scheduled.map(i => obstacles[i][2]), readableMessages);
+    if (!boundaries) return null;
+    const changes = [];
+    const replace = (path, oldValue, value) => {
+      if (value !== oldValue) changes.push({ op: 'replace', path, value });
+      return value;
+    };
+    const candidate = {
+      ...sequence,
+      messages: messages.map((message, i) => ({ ...message, y: replace(`/messages/${i}/y`, message.y, newY[i]) })),
+    };
+    for (const collection of ['segments', 'activations']) {
+      if (!sequence[collection]) continue;
+      candidate[collection] = sequence[collection].map((region, i) => ({
+        ...region,
+        from: replace(`/${collection}/${i}/from`, region.from, boundaries.get(region.from).y),
+        to: replace(`/${collection}/${i}/to`, region.to, boundaries.get(region.to).y),
+      }));
+    }
+    return changes.length ? { candidate, changes } : null;
+  }
+
+  function renderParticipant(participant) {
+    const fill = componentFill[participant.type] || 'c-external';
+    const hasSub = participant.sublabel != null && participant.sublabel !== '';
+    const labelFontSize = fittedNodeFontSize(participant.label, brandLabelFitWidth(participant, layout.participantW), 11, 8);
+    // Fitting a smaller title moves its top down; lift the whole text block equally.
+    const fittedTextOffset = (11 - labelFontSize) / 2;
+    const sublabelFontSize = hasSub ? fittedNodeFontSize(participant.sublabel, layout.participantW, readableSublabelPreferred, readableSublabelMinimum) : 0;
+    const labelY = layout.topY + (hasSub ? layout.participantLabelY : layout.participantSingleLabelY) - fittedTextOffset;
+    const sublabelY = layout.topY + layout.participantSublabelY - fittedTextOffset;
+    const sub = hasSub
+      ? `\n          <text data-detail="context" x="${participant.cx}" y="${sublabelY}" class="t-muted" font-size="${sublabelFontSize}" text-anchor="middle">${esc(participant.sublabel)}</text>`
+      : '';
+    const brand = renderBrandMark(participant, { x: participant.x + layout.participantW - 22, y: layout.topY + 6 });
+    // drilldowns / href 简写一并解析：单目标会包 <a> + 角标，多目标只写 Passport 属性
+    const drilldowns = resolveNodeDrilldowns(participant);
+    const passport = {
+      kind: participant.type,
+      sublabel: participant.sublabel,
+      context: i18nText(sequence.meta.locale, 'node.context.sequence'),
+      drilldowns,
+      href: participant.href,
+      ...brandMetadataFor(participant),
+    };
+    const mark = drilldowns.length
+      ? `\n          ${renderDrilldownMark({ x: participant.x, y: layout.topY, width: layout.participantW, height: layout.participantH })}`
+      : '';
+    const changeBadge = renderChangeBadge(participant, nodeChangeBadgePos({
+      x: participant.x,
+      y: layout.topY,
+      width: layout.participantW,
+      height: layout.participantH,
+    }, { rx: 6, rightInset: brand ? 26 : 0, avoid: [
+      centredTextBox(participant.cx, labelY, labelFontSize, participant.label),
+      hasSub && centredTextBox(participant.cx, sublabelY, sublabelFontSize, participant.sublabel),
+    ] }));
+    const badge = changeBadge ? `\n          ${changeBadge}` : '';
+    return wrapSingleChildAnchor(`        <g ${focusNodeAttrs(participant.id, participant.label, passport, sequence.meta.locale)}${changeNodeAttrs(changeReview, participant)}>
           ${focusNodeTitle(participant.label, passport)}
           <rect x="${participant.x}" y="${layout.topY}" width="${layout.participantW}" height="${layout.participantH}" rx="6" class="c-mask"/>
           <rect x="${participant.x}" y="${layout.topY}" width="${layout.participantW}" height="${layout.participantH}" rx="6" class="${fill}"${animateAttr(sequence.meta, 'node', participant.index)} stroke-width="1.5"/>
-          ${renderSemanticSigil(participant.type, { x: participant.x + 6, y: layout.topY + 6 })}${brand ? `\n          ${brand}` : ''}
-          <text data-node-label=""${hasSub ? ' data-detail-anchor=""' : ''} x="${participant.cx}" y="${layout.topY + 22}" class="t-primary" font-size="${labelFontSize}" font-weight="600" text-anchor="middle">${esc(participant.label)}</text>${sub}
-        </g>`;
-}
-
-function renderLifeline(participant) {
-  return `        <path d="M ${participant.cx} ${layout.lifelineTop} L ${participant.cx} ${layout.lifelineBottom}" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>`;
-}
-
-function renderSegment(segment, index) {
-  return `        <rect data-graph-role="structural-frame" data-composition-frame-kind="segment" data-composition-frame-id="${index}" x="48" y="${segment.from}" width="${viewBox[0] - 96}" height="${segment.to - segment.from}" rx="10" class="c-lane" stroke-width="1"/>`;
-}
-
-function renderSegmentLabel(segment, index) {
-  const labelW = Math.max(42, textUnits(segment.label) * 5.2 + 14);
-  const occupied = asArray(sequence.messages)
-    .flatMap((message) => [messageLabelBox(message), messageRouteBox(message)])
-    .filter(Boolean);
-  const label = { x: 56, y: segment.from - 22, width: labelW, height: 18 };
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    if (!occupied.some((rect) => rectsOverlap(label, rect, 2))) break;
-    label.y -= 22;
+          ${renderSemanticSigil(participant.type, { icon: participant.icon, x: participant.x + 6, y: layout.topY + 6 })}${brand ? `\n          ${brand}` : ''}
+          <text data-node-label=""${hasSub ? ' data-detail-anchor=""' : ''} x="${participant.cx}" y="${labelY}" class="t-primary" font-size="${labelFontSize}" font-weight="600" text-anchor="middle">${esc(participant.label)}</text>${sub}${mark}${badge}
+        </g>`, drilldowns);
   }
-  return `        <g data-graph-role="segment-label" data-segment-id="${index}">
+
+  // Lifelines never enter the legend band. The legend is placed below all
+  // timeline content, so stopping above its title still reaches every message.
+  function lifelineEnd() {
+    const legend = measureLegend(legendEntries(), legendLayout());
+    return legend?.titleY == null ? layout.lifelineBottom : Math.min(layout.lifelineBottom, legend.titleY - 22);
+  }
+
+  function renderLifeline(participant, end) {
+    return `        <path d="M ${participant.cx} ${layout.lifelineTop} L ${participant.cx} ${end}" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>`;
+  }
+
+  function renderSegment(segment, index) {
+    return `        <rect data-graph-role="structural-frame" data-composition-frame-kind="segment" data-composition-frame-id="${index}"${changeFrameAttrs(changeReview, segmentFrame(segment))} x="48" y="${segment.from}" width="${viewBox[0] - 96}" height="${segment.to - segment.from}" rx="10" class="c-lane" stroke-width="1"/>`;
+  }
+
+  function renderSegmentLabel(segment, index) {
+    const { label, badgePos } = segmentLabelBox(segment);
+    const badge = renderChangeBadge(segment, badgePos);
+    return `        <g data-graph-role="segment-label" data-segment-id="${index}"${changeFrameAttrs(changeReview, segmentFrame(segment))}>
           <rect x="${label.x}" y="${label.y}" width="${label.width}" height="${label.height}" rx="3" class="c-mask"/>
-          <text x="${label.x + 6}" y="${label.y + 13}" class="t-dim" font-size="9" font-weight="600">${esc(segment.label)}</text>
+          <text x="${label.x + 6}" y="${label.y + 13}" class="t-muted" font-size="9" font-weight="600">${esc(segment.label)}</text>${badge ? `\n          ${badge}` : ''}
         </g>`;
-}
+  }
 
-function renderActivation(activation) {
-  const participant = participants.get(activation.participant);
-  const fill = componentFill[activation.type] || componentFill[participant.type] || 'c-external';
-  const x = participant.cx - 5;
-  const height = activation.to - activation.from;
-  return `        <rect x="${x}" y="${activation.from}" width="10" height="${height}" rx="3" class="c-mask"/>
+  function renderActivation(activation) {
+    const participant = participants.get(activation.participant);
+    // In a change review colour means change, so activation bars stay neutral.
+    const fill = changeReview.active
+      ? 'c-activation-review'
+      : componentFill[activation.type] || componentFill[participant.type] || 'c-external';
+    const x = participant.cx - 5;
+    const height = activation.to - activation.from;
+    return `        <rect x="${x}" y="${activation.from}" width="10" height="${height}" rx="3" class="c-mask"/>
         <rect x="${x}" y="${activation.from}" width="10" height="${height}" rx="3" class="${fill}" stroke-width="1"/>`;
-}
+  }
 
-function messageLabel(message, x1, x2) {
-  const box = messageLabelBox(message);
-  const center = box ? box.x + box.width / 2 : (x1 + x2) / 2;
-  const y = message.y - 10;
-  const labelW = box?.width || Math.max(34, textUnits(message.label) * 5.2 + 12);
-  const accent = message.variant === 'security'
-    ? 't-security'
-    : message.variant === 'dashed'
-      ? 't-messagebus'
-      : message.variant === 'return'
-        ? 't-muted'
-        : 't-backend';
-  return `        <g data-detail="context">
-          <rect x="${center - labelW / 2}" y="${y - 10}" width="${labelW}" height="${layout.labelH}" rx="3" class="c-mask"/>
-          <text x="${center}" y="${y}" class="${accent}" font-size="9" text-anchor="middle">${esc(message.label)}</text>
+  function messageLabel(message, x1, x2) {
+    const box = messageLabelBox(message);
+    const center = box ? box.x + box.width / 2 : (x1 + x2) / 2;
+    const y = message.y - 10;
+    const labelW = box?.width || messageLabelWidth(message);
+    // A colored line gets a label in the same color, as in the legend swatches.
+    // Gray lines (default and return) keep the readable muted text color.
+    const accent = ['emphasis', 'security', 'dashed'].includes(message.variant) ? edgeLabelAccent(message.variant) : 't-muted';
+    return `        <g data-detail="context">
+          <rect x="${center - labelW / 2}" y="${y - 10}" width="${labelW}" height="${messageLabelHeight}" rx="3" class="c-mask"/>
+          <text x="${center}" y="${y}" class="${accent}" font-size="${messageFontSize}" text-anchor="middle">${renderChangeEdgePrefix(message)}${esc(message.label)}</text>
         </g>`;
-}
+  }
 
-function renderMessage(message, index) {
-  const { start, end } = messageGeometry(message);
-  const [cls, marker] = arrowClass[message.variant || 'default'] || arrowClass.default;
-  const strokeWidth = message.variant === 'emphasis' ? 1.8 : 1.4;
-  const dash = message.variant === 'return' ? ' stroke-dasharray="3,5"' : '';
-  const note = message.note
-    ? `\n        <text data-detail="fine" x="${Math.min(start, end) + 12}" y="${message.y + 18}" class="t-dim" font-size="7">${esc(message.note)}</text>`
-    : '';
-  return `        <g ${focusEdgeAttrs(message.from, message.to, message.label, index, message.id)}>
-          <path data-composition-edge-from="${esc(message.from)}" data-composition-edge-to="${esc(message.to)}"${message.id ? ` data-composition-edge-id="${esc(message.id)}"` : ''} data-composition-points="${routePointsValue([[start, message.y], [end, message.y]])}" d="M ${start} ${message.y} L ${end} ${message.y}" class="${cls}"${animateAttr(sequence.meta, 'edge', index)} stroke-width="${strokeWidth}"${dash} marker-end="url(#${marker})"/>
-${messageLabel(message, start, end)}${note}
+  function noteBackdrop(message) {
+    const note = noteRect(message);
+    if (!note) return '';
+    const box = { x: note.x - 2, y: note.y - 2, width: note.width + 4, height: note.height + 4 };
+    const crossed = asArray(sequence.segments).some((segment) => [segment.from, segment.to]
+      .some((border) => border >= box.y && border <= box.y + box.height));
+    if (!crossed) return '';
+    // The backdrop clears decorative frames, never another message. Standard
+    // quality can retain overlapping annotations that showcase rejects.
+    const coversMessage = asArray(sequence.messages).some((other) => other !== message
+      && [messageLabelBox(other), messageRouteBox(other), noteRect(other)]
+        .some((rect) => rect && rectsOverlap(box, rect, 0)));
+    if (coversMessage) return '';
+    return `\n        <rect data-detail="context" data-graph-role="message-note-background" x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" rx="2" class="c-mask" pointer-events="none"/>`;
+  }
+
+  function renderMessage(message, index) {
+    const { start, end } = messageGeometry(message);
+    const [cls, marker] = arrowClass[message.variant || 'default'] || arrowClass.default;
+    const strokeWidth = message.variant === 'emphasis' ? 1.8 : 1.4;
+    const dash = message.variant === 'return' ? ' stroke-dasharray="3,5"' : '';
+    const noteBox = noteLayout(message);
+    const noteContent = noteBox?.lines.length > 1
+      ? noteBox.lines.map((line, lineIndex) => `<tspan x="${noteBox.x}" dy="${lineIndex ? NOTE_LINE_HEIGHT : 0}">${esc(line)}</tspan>`).join('')
+      : esc(message.note);
+    // Notes carry message conditions and already reserve timeline space. Keep
+    // them readable at the default depth; Map still hides context without reflow.
+    const note = noteBox
+      ? `\n        <text data-detail="context" x="${noteBox.x}" y="${noteBox.baseline}" class="t-muted" font-size="${noteBox.fontSize}">${noteContent}</text>`
+      : '';
+    return `        <g ${focusEdgeAttrs(message.from, message.to, message.label, index, message.id)}${changeEdgeAttrs(changeReview, message)}>
+          <path data-composition-edge-from="${esc(message.from)}" data-composition-edge-to="${esc(message.to)}"${message.id ? ` data-composition-edge-id="${esc(message.id)}"` : ''} data-composition-points="${routePointsValue([[start, message.y], [end, message.y]])}" d="M ${start} ${message.y} L ${end} ${message.y}" class="${cls}"${animateAttr(sequence.meta, 'edge', index)} stroke-width="${strokeWidth}"${dash} marker-end="url(#${changeMarkerFor(message, marker, changeReview)})"/>
+${messageLabel(message, start, end)}${noteBackdrop(message)}${note}
         </g>`;
-}
+  }
 
-const LEGEND_CATALOG = [
-  { kind: 'emphasis', className: 'a-emphasis', marker: 'arrowhead-emphasis', strokeWidth: 1.8 },
-  { kind: 'return', className: 'a-default', marker: 'arrowhead', dash: '3,5' },
-  { kind: 'security', className: 'a-security', marker: 'arrowhead-security' },
-  { kind: 'dashed', className: 'a-dashed', marker: 'arrowhead-dashed' },
-  { kind: 'default', className: 'a-default', marker: 'arrowhead' },
-].map((entry) => ({
-  ...entry,
-  interactive: false,
-  swatchWidth: 34,
-  swatchGap: 9,
-  label: i18nText(sequence.meta.locale, `legend.sequence.${entry.kind}`),
-}));
 
-function renderLegend() {
-  const presentKinds = new Set(asArray(sequence.messages).map((message) => message.variant || 'default'));
-  const entries = resolveLegend(sequence.meta?.legend, LEGEND_CATALOG, presentKinds);
-  return renderResolvedLegend({
-    entries,
-    locale: sequence.meta.locale,
-    layout: {
+  function legendLayout(unfit = sequence.meta?.legend === undefined ? 'hide' : 'error') {
+    return {
       x: 40,
       baselineY: layout.legendY,
       width: viewBox[0] - 80,
-      minTitleY: layout.legendY - 30,
-      unfit: sequence.meta?.legend === undefined ? 'hide' : 'error',
+      // The same content-based budget as legendRequiredHeight(): a wrapped
+      // legend may use any rows it needs as long as it stays below the content.
+      minTitleY: Math.max(layout.lifelineTop, contentBottom + LEGEND_CONTENT_GAP),
+      unfit,
       diagramType: 'sequence',
-    },
-    renderSwatch: (entry) => `<path d="M ${entry.x} ${entry.baseline - 3} L ${entry.x + 34} ${entry.baseline - 3}" class="${entry.className}" stroke-width="${entry.strokeWidth || 1.4}"${entry.dash ? ` stroke-dasharray="${entry.dash}"` : ''} marker-end="url(#${entry.marker})"/>`,
-  });
-}
+    };
+  }
 
-function renderSvg() {
-  const participantList = [...participants.values()];
-  return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(sequence.meta)}>
+  function renderLegend(unfit) {
+    return renderResolvedLegend({
+      entries: legendEntries(),
+      locale: sequence.meta.locale,
+      layout: legendLayout(unfit),
+      renderSwatch: (entry) => renderChangeLegendSwatch(entry)
+        || `<path d="M ${entry.x} ${entry.baseline - 3} L ${entry.x + 34} ${entry.baseline - 3}" class="${entry.className}" stroke-width="${entry.strokeWidth || 1.4}"${entry.dash ? ` stroke-dasharray="${entry.dash}"` : ''} marker-end="url(#${entry.marker})"/>`,
+    });
+  }
+
+  function renderSvg(legend) {
+    const participantList = [...participants.values()];
+    // Same default-canvas contract as lifecycle: 920x760 is below the 1.55 wide
+    // ratio, so without intrinsic-height the desktop Reader can neither narrow
+    // nor scroll it and every default sequence fails the browser gate.
+    const readerFit = sequence.meta?.viewBox ? '' : ' data-reader-fit="width-first"';
+    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" data-sequence-column-fit="${columnFit}"${readerFit} ${svgRootAttrs(sequence.meta, qualityProfile, process.env.ARCHIFY_QUALITY_PROFILE)} data-motion-choreography="sequence">
 ${svgAccessibleText(sequence.meta, 'sequence')}
-${renderDefinitions()}
+${renderDefinitions(changeMarkerDefinitions(changeReview))}
 
         <!-- Background Grid -->
         <rect width="100%" height="100%" fill="url(#grid)" />
@@ -423,7 +1472,7 @@ ${renderDefinitions()}
 ${asArray(sequence.segments).map(renderSegment).join('\n\n')}
 
         <!-- Lifelines -->
-${participantList.map(renderLifeline).join('\n')}
+${participantList.map((participant) => renderLifeline(participant, lifelineEnd())).join('\n')}
 
         <!-- Activations -->
 ${asArray(sequence.activations).map(renderActivation).join('\n')}
@@ -438,16 +1487,428 @@ ${asArray(sequence.segments).map(renderSegmentLabel).join('\n')}
 ${participantList.map(renderParticipant).join('\n\n')}
 
         <!-- Legend -->
-${renderLegend()}
+${legend}
       </svg>`;
+  }
+
+  const getNoteRects = () => asArray(sequence.messages).map(message => noteRect(message));
+  try {
+    return withIsolatedDiagnosticRecording(() => {
+      validateSequence();
+      const legend = renderLegend();
+      return { svg: renderSvg(legend), hasVisibleLegend: Boolean(legend.trim()), getNoteRects, layout, viewBox };
+    }, { capture: discoverFixes });
+  } catch (error) {
+    if (!error.archifyDiagnostics?.length) throw error;
+    // Measure visibility on the rejected layout without replacing its original diagnostics.
+    const legend = renderLegend('hide');
+    const hasVisibleLegend = Boolean(legend.trim());
+    const renderUncheckedSvg = () => renderSvg(legend);
+    const expectsVisibleLegend = legendEntries().length > 0;
+    const requiredHeight = Math.ceil(Math.max(SEQUENCE_MIN_AUTO_HEIGHT, timelineRequiredHeight, legendRequiredHeight(viewBox[0])));
+    return { error, hasVisibleLegend, expectsVisibleLegend, proposeSchedule, canShareScheduleRow, getNoteRects,
+      segmentClearCandidates, layout, exceedsTimelineHeight, requiredHeight, renderUncheckedSvg };
+  }
 }
 
-validateSequence();
-writeDiagram({
-  outPath,
-  template,
-  diagramType: 'sequence',
-  meta: sequence.meta,
-  svg: renderSvg(),
-  cards: sequence.cards,
-});
+function groupScheduleRows(messages, canShareRow) {
+  const rows = [];
+  let sameTime = [];
+  for (const [index, message] of messages.entries()) {
+    if (message.y !== messages[index - 1]?.y) sameTime = [];
+    const matches = sameTime.filter(row => row.some(i => canShareRow(messages[i], message)));
+    const [row] = matches;
+    if (!row) {
+      const newRow = [index];
+      sameTime.push(newRow);
+      rows.push(newRow);
+    } else {
+      // Sharing a row is transitive. If one pair must share a row while
+      // another pair on that row collides, no edit can preserve both.
+      // Rejoining an earlier row would reverse the order of intervening messages.
+      if (matches.length > 1 || row !== sameTime.at(-1) || row.some(i => !canShareRow(messages[i], message))) return null;
+      row.push(index);
+    }
+  }
+  return rows;
+}
+
+function minimumRowGap(originalGap, rowGap) {
+  return originalGap <= 0 ? 0 : Math.min(originalGap, rowGap);
+}
+
+function noteSideOfBoundary(note, boundary) {
+  if (note.y + note.height <= boundary) return -1;
+  if (note.y >= boundary) return 1;
+  return 0;
+}
+
+function mapScheduleBoundaries(sequence, ys, newY, notes, showcase) {
+  const boundaries = new Map();
+  for (const collection of ['segments', 'activations']) {
+    const clearance = showcase && collection === 'segments' ? 4 : 0;
+    for (const region of asArray(sequence[collection])) {
+      for (const side of ['from', 'to']) {
+        const original = region[side];
+        if (!boundaries.has(original)) boundaries.set(original, { min: -Infinity, max: Infinity });
+        const range = boundaries.get(original);
+        for (const [i, y] of ys.entries()) {
+          // Keep excluded messages strictly outside, allowing for authored subpixel gaps.
+          const beforeBoundary = side === 'to' ? y <= original : y < original;
+          const included = side === 'to' ? beforeBoundary : !beforeBoundary;
+          const gap = clearance || (included ? 0 : Math.min(1, Math.abs(original - y)));
+          if (beforeBoundary) {
+            range.min = Math.max(range.min, newY[i] + gap);
+          } else {
+            range.max = Math.min(range.max, newY[i] - gap);
+          }
+          if (collection !== 'segments' || !notes[i]) continue;
+          const note = notes[i];
+          const noteSide = noteSideOfBoundary(note, original - y);
+          if (noteSide < 0) range.min = Math.max(range.min, newY[i] + note.y + note.height);
+          if (noteSide > 0) range.max = Math.min(range.max, newY[i] + note.y);
+        }
+      }
+    }
+  }
+  const ordered = [...boundaries].sort(([a], [b]) => a - b);
+  const steps = ordered.map(([original], i) => i === 0 ? 1 : Math.min(1, original - ordered[i - 1][0]));
+  for (let i = ordered.length - 1; i >= 0; i--) {
+    const [, range] = ordered[i];
+    if (i + 1 < ordered.length) range.max = Math.min(range.max, ordered[i + 1][1].max - steps[i + 1]);
+    if (range.min > range.max) return null;
+  }
+  const lastY = ys.at(-1);
+  const firstTailIndex = ordered.findIndex(([original]) => original > lastY);
+  let lower = -Infinity;
+  const headLength = firstTailIndex < 0 ? ordered.length : firstTailIndex;
+  for (let i = 0; i < headLength; i++) {
+    const [original, range] = ordered[i];
+    const right = ys.findIndex(y => y > original);
+    let shift = right === 0 ? newY[0] - ys[0] : newY.at(-1) - lastY;
+    if (right > 0) {
+      const left = right - 1;
+      const leftShift = newY[left] - ys[left];
+      const rightShift = newY[right] - ys[right];
+      shift = leftShift + (rightShift - leftShift) * (original - ys[left]) / (ys[right] - ys[left]);
+    }
+    const y = shift === 0 && original > lower && original >= range.min && original <= range.max
+      ? original : Math.max(lower + steps[i], range.min, Math.min(range.max, Math.round(original + shift)));
+    if (y <= lower || y > range.max) return null;
+    range.y = lower = y;
+  }
+  if (firstTailIndex >= 0) {
+    // Use existing slack first, then shift the entire tail to preserve its intervals.
+    const tail = ordered.slice(firstTailIndex);
+    const first = tail[0][0];
+    const tailShift = tail.reduce((shift, [original, range]) => Math.max(shift, range.min - original),
+      first > lower ? 0 : lower + steps[firstTailIndex] - first);
+    for (const [original, range] of tail) {
+      const y = original + tailShift;
+      if (y <= lower || y > range.max) return null;
+      range.y = lower = y;
+    }
+  }
+  return boundaries;
+}
+
+const VERTICAL_PROBLEMS = new Set([
+  'sequence/message-spacing', 'sequence/message-label-overlap', 'sequence/note-overlap',
+  'sequence/segment-message-border-run', 'sequence/segment-label-overlap', 'sequence/segment-title-overlap',
+  'composition/label-route-clearance', 'composition/container-border-run', 'composition/ambiguous-corridor',
+]);
+
+export function renderSequence(sequence, {
+  discoverFixes = true, template: customTemplate, sourceEvidence, qualityProfile = sequence.meta?.quality_profile,
+} = {}) {
+  const result = evaluateSequence(sequence, { discoverFixes, qualityProfile });
+  const { svg, error } = result;
+  if (!error) return svg;
+  const diagnostics = error.archifyDiagnostics;
+  if (!discoverFixes) throw error;
+  const template = customTemplate === undefined
+    ? (defaultTemplate ??= fs.readFileSync(new URL('../../assets/template.html', import.meta.url), 'utf8'))
+    : customTemplate;
+  const compileProbe = (candidate, options) => {
+    const { svg, error, hasVisibleLegend } = evaluateSequence(candidate, options);
+    if (error) throw error;
+    return { renderSvg: () => svg, hasVisibleLegend };
+  };
+  const verifyReference = referenceProbe(sequence, 'messages', compileProbe, {
+    template, sourceEvidence, qualityProfile, hasVisibleLegend: result.hasVisibleLegend,
+  });
+  const verifyHeightRepair = referenceProbe(sequence, 'messages', compileProbe, {
+    template, sourceEvidence, qualityProfile,
+    hasVisibleLegend: result.hasVisibleLegend || result.expectsVisibleLegend,
+  });
+  addReferenceRepairs(sequence, diagnostics, verifyReference);
+  const canProbe = canProbeSceneRepairs(sequence, { template, discoverFixes });
+  for (const diagnostic of diagnostics) {
+    if (diagnostic.code !== 'sequence/segment-label-overlap' || !diagnostic.supportedFixes?.length) continue;
+    const segmentIndex = Number(diagnostic.subject.path.split('/')[2]);
+    const candidates = result.segmentClearCandidates?.get(diagnostic.subject.path) ?? [];
+    const verified = canProbe ? candidates.find(value => {
+      const candidate = {
+        ...sequence,
+        segments: asArray(sequence.segments).map((segment, index) => index === segmentIndex ? { ...segment, from: value } : segment),
+      };
+      const candidateResult = evaluateSequence(candidate, { discoverFixes: false, qualityProfile });
+      if (candidateResult.error) return false;
+      if ((result.hasVisibleLegend || candidateResult.hasVisibleLegend) && !candidateResult.svg.includes(' data-legend=""')) return false;
+      return repairOutputIsClean(renderDiagramHtml({
+        template, diagramType: 'sequence',
+        meta: qualityProfile ? { ...candidate.meta, quality_profile: qualityProfile } : candidate.meta,
+        cards: candidate.cards, sourceEvidence, diagram: candidate, svg: candidateResult.svg,
+      }), qualityProfile);
+    }) : undefined;
+    diagnostic.supportedFixes = verified === undefined ? [] : [`set ${diagnostic.subject.path} to ${verified}`];
+  }
+  let presentationRepaired = canProbe && addPresentationRepair(sequence, diagnostics, result, verifyReference, verifyHeightRepair);
+  if (!presentationRepaired) {
+    addCardBackedLabelRepair(sequence, 'participants',
+      diagnostics.filter(({ code }) => code === 'sequence/participant-label-overflow'), {
+        role: 'participant', verifyReference,
+        fits: (participant, { evidence }) => textUnits(participant.id) * 6.8 <= evidence.availableWidth
+          && minimumNodeTextWidth(participant.id, 8) <= availableNodeTextWidth(brandLabelFitWidth(participant, evidence.participantWidth)),
+      });
+    presentationRepaired = canProbe && addCardBackedSublabelRepair(sequence, 'participants', diagnostics, {
+      role: 'participant', verifyReference,
+      affected: diagnostics.filter(({ code }) => code === 'sequence/participant-sublabel-overflow'),
+    });
+  }
+  const messages = asArray(sequence.messages);
+  const ids = new Set(asArray(sequence.participants).map(participant => participant.id));
+  if (template && !presentationRepaired && messages.length > 0 && messages.length <= 64
+      && messages.every(({ from, to, y }, i) => ids.has(from) && ids.has(to) && from !== to
+        && Number.isFinite(y) && (i === 0 || messages[i - 1].y <= y))
+      && diagnostics.every(({ code }) => VERTICAL_PROBLEMS.has(code))) {
+    addVerifiedSchedule(sequence, diagnostics, result, { template, sourceEvidence, qualityProfile });
+  }
+  throwDiagnosticError(error.message, diagnostics);
+}
+
+function addPresentationRepair(sequence, diagnostics, result, verifyReference, verifyHeightRepair = verifyReference) {
+  function tryRepair(affected, kind, changes, condition, probe = verifyReference) {
+    if (!probe(changes, applyRepairChanges)) return false;
+    addVerifiedSceneRepair(sequence, diagnostics, { affected, kind, changes, condition });
+    return true;
+  }
+
+  const errors = diagnostics.filter(({ severity }) => severity === 'error');
+  const heightProblems = errors.filter(({ code }) =>
+    code === 'sequence/timeline-height' || code === 'sequence/note-canvas-limit' || code === 'legend/vertical-overflow');
+  const viewBox = sequence.meta?.viewBox;
+  if (Array.isArray(viewBox)) {
+    const widthProblems = errors.filter(({ code }) => code === 'sequence/participant-canvas-width');
+    const rightLabelProblems = errors.filter(({ code, evidence }) =>
+      code === 'composition/label-canvas-containment' && evidence.overflowPx?.right > 0
+      && Object.keys(evidence.overflowPx).length === 1);
+    if (widthProblems.length > 0 && (widthProblems.length === errors.length
+      || (sequence.meta?.column_fit === 'fixed' && widthProblems.length + rightLabelProblems.length === errors.length))) {
+      const [width, height] = viewBox;
+      const requiredWidth = Math.ceil(Math.max(
+        ...widthProblems.map(({ evidence }) => evidence.requiredViewBoxWidthPx),
+        ...rightLabelProblems.map(({ evidence }) => width + evidence.overflowPx.right),
+      ));
+      const widths = new Set([requiredWidth]);
+      if (predictedFixedWidthOverflow({ viewBoxWidth: requiredWidth, viewBoxHeight: height })) {
+        widths.add(Math.ceil(height * DECLARED_WIDE_READER_RATIO));
+      }
+      for (const nextWidth of widths) {
+        if (nextWidth <= width) continue;
+        const changes = [{ op: 'replace', path: '/meta/viewBox', value: [nextWidth, height] }];
+        if (tryRepair(widthProblems, 'optional-viewbox-width', changes,
+          'If the authored canvas width is flexible, ', verifyHeightRepair)) return true;
+      }
+    }
+  }
+  if (Array.isArray(viewBox) && result.requiredHeight > viewBox[1] && heightProblems.length
+    && heightProblems.length === errors.length
+    && (result.exceedsTimelineHeight || heightProblems.some(({ code }) => code === 'legend/vertical-overflow'))) {
+    const changes = [{ op: 'replace', path: '/meta/viewBox', value: [viewBox[0], result.requiredHeight] }];
+    if (tryRepair(heightProblems, 'optional-viewbox-height', changes,
+      'If the authored canvas height is flexible, ', verifyHeightRepair)) return true;
+  }
+
+  const overflow = errors.filter(({ code }) =>
+    code === 'sequence/participant-label-overflow' || code === 'sequence/participant-sublabel-overflow');
+  return sequence.meta?.column_fit === 'fixed' && overflow.length > 0
+    && tryRepair(overflow, 'optional-column-fit',
+      [{ op: 'replace', path: '/meta/column_fit', value: 'spread' }], 'If the authored column fit is flexible, ');
+}
+
+function addReferenceRepairs(sequence, diagnostics, verifyReference) {
+  if (!diagnostics.some(({ code }) => code === 'sequence/unknown-endpoint' || code === 'sequence/unknown-activation-participant')) return;
+  const search = endpointReferenceSearch(sequence, 'participants');
+  const { ids, repairSearchSkipped } = search;
+  const reference = ({ code, evidence }) => ({
+    id: code === 'sequence/unknown-endpoint' ? evidence.unknownNodeId
+      : code === 'sequence/unknown-activation-participant' ? evidence.unknownParticipantId : undefined,
+    verifiedEvidence: code === 'sequence/unknown-endpoint' ? id => ({ verifiedNodeId: id }) : undefined,
+  });
+  const skipVerify = groupedReferenceDiagnostics(diagnostics, reference);
+
+  const participantOrder = new Map(ids.map((id, index) => [id, index]));
+  addEndpointReferenceRepairs(diagnostics, {
+    diagramType: 'sequence', ...search, verifyReference, skipVerify,
+    rank(eligible, { otherId }) {
+      const anchor = participantOrder.get(otherId) ?? 0;
+      return eligible.sort((a, b) => Math.abs(participantOrder.get(a) - anchor) - Math.abs(participantOrder.get(b) - anchor));
+    },
+  });
+  for (const diagnostic of diagnostics) {
+    if (diagnostic.code !== 'sequence/unknown-activation-participant') continue;
+    const { subject: { path }, evidence } = diagnostic;
+    diagnostic.supportedFixes ??= ['Check the source for the intended participant before replacing this activation reference.'];
+    if (repairSearchSkipped) {
+      evidence.repairSearchSkipped = repairSearchSkipped;
+      continue;
+    }
+    const index = Number(path.split('/')[2]);
+    const candidates = ids.filter(id => oneEditAway(evidence.unknownParticipantId, id));
+    evidence.candidates = candidates;
+    if (candidates.length > 1) {
+      diagnostic.supportedFixes = [`Check the source to distinguish the declared ids ${candidates.map(id => JSON.stringify(id)).join(', ')}.`];
+      continue;
+    }
+    const [id] = candidates;
+    if (candidates.length === 1 && !skipVerify.has(diagnostic)
+      && verifyReference(id, (candidate, value) => { candidate.activations[index].participant = value; })) {
+      evidence.verifiedParticipantId = id;
+      diagnostic.supportedFixes = [`if ${JSON.stringify(id)} is the intended participant in the source, set ${path} to ${JSON.stringify(id)}`];
+    }
+  }
+  addReferenceBundles(sequence, 'participants', diagnostics, {
+    role: 'participant', verifiedField: 'verifiedParticipantId', verifyReference, reference,
+  });
+}
+
+function addVerifiedSchedule(sequence, diagnostics, {
+  proposeSchedule, canShareScheduleRow, getNoteRects, layout, hasVisibleLegend: initialHasVisibleLegend, renderUncheckedSvg,
+}, { template, sourceEvidence, qualityProfile }) {
+  const rows = groupScheduleRows(sequence.messages, canShareScheduleRow);
+  const segments = asArray(sequence.segments);
+  const originalNotes = segments.length ? getNoteRects() : [];
+  let originalNoteBorderKeys;
+  const noteBorderKey = ({ subject, evidence }) => `${subject.path}:${evidence.segment.path}`;
+  const checkArtifact = (diagram, svg) => checkRenderOutputHtml(renderDiagramHtml({
+    template, diagramType: 'sequence',
+    meta: qualityProfile ? { ...diagram.meta, quality_profile: qualityProfile } : diagram.meta,
+    cards: diagram.cards, sourceEvidence, diagram, svg,
+  }));
+
+  function preservesRegions(candidate, candidateNotes) {
+    const regionOrder = (region, y) => (y < region.from ? -1 : y > region.to ? 1 : 0);
+    for (const collection of ['segments', 'activations']) {
+      for (const [index, original] of asArray(sequence[collection]).entries()) {
+        const moved = candidate[collection][index];
+        for (const [i, message] of sequence.messages.entries()) {
+          if (regionOrder(original, message.y) !== regionOrder(moved, candidate.messages[i].y)) return false;
+          if (collection !== 'segments' || !originalNotes[i]) continue;
+          for (const edge of ['from', 'to']) {
+            const originalSide = noteSideOfBoundary(originalNotes[i], original[edge]);
+            if (originalSide && originalSide !== noteSideOfBoundary(candidateNotes[i], moved[edge])) return false;
+          }
+        }
+      }
+    }
+    return true;
+  }
+
+  function verify(candidate) {
+    if (!candidate.messages.every((message, i) => i === 0 || candidate.messages[i - 1].y <= message.y)) return {};
+    const result = evaluateSequence(candidate, { qualityProfile });
+    if (initialHasVisibleLegend && !result.hasVisibleLegend) return { heightLimited: true };
+    if (!result.svg) {
+      const heightLimited = result.exceedsTimelineHeight
+        || result.error.archifyDiagnostics.some(({ code }) => code === 'legend/vertical-overflow');
+      return { heightLimited };
+    }
+    for (const collection of ['segments', 'activations']) {
+      for (const [index, original] of asArray(sequence[collection]).entries()) {
+        const moved = candidate[collection][index];
+        // Some authored frames extend past the lifelines. Keep repairs within
+        // the canvas and protect each edge that was inside the timeline.
+        if (moved.from < 0 || (original.from >= layout.lifelineTop && moved.from < result.layout.lifelineTop)) return {};
+        if (moved.to > result.viewBox[1] || (original.to <= layout.lifelineBottom && moved.to > result.layout.lifelineBottom)) {
+          return { heightLimited: true };
+        }
+      }
+    }
+    if (!preservesRegions(candidate, segments.length ? result.getNoteRects() : [])) return {};
+    const checked = checkArtifact(candidate, result.svg);
+    if (!checked.ok || checked.composition.issues.length) return {};
+    const noteBorders = checked.composition.sequenceNoteBorders ?? [];
+    if (noteBorders.length) {
+      // Compare the same artifact measurements even when the original failed layout validation.
+      originalNoteBorderKeys ??= new Set(
+        (checkArtifact(sequence, renderUncheckedSvg()).composition.sequenceNoteBorders ?? []).map(noteBorderKey),
+      );
+      if (noteBorders.some(border => !originalNoteBorderKeys.has(noteBorderKey(border)))) return {};
+    }
+    return { ok: true };
+  }
+
+  const preferredRowGap = 8;
+  let verifiedSingleEdit = false;
+  const checkedFixes = new Map();
+  for (const diagnostic of diagnostics) {
+    diagnostic.supportedFixes = diagnostic.supportedFixes.filter(fix => {
+      const edit = /^set \/messages\/(\d+)\/y to (\d+)$/.exec(fix);
+      if (!edit) return true;
+      if (!checkedFixes.has(fix)) {
+        const [, index, y] = edit;
+        const messages = sequence.messages.map((message, i) => i === Number(index) ? { ...message, y: Number(y) } : message);
+        const keepsOrder = rows?.every(row => row.every(i => messages[i].y === messages[row[0]].y))
+          && messages.every((message, i) => i === 0
+            || message.y - messages[i - 1].y >= minimumRowGap(sequence.messages[i].y - sequence.messages[i - 1].y, preferredRowGap));
+        checkedFixes.set(fix, keepsOrder && verify({ ...sequence, messages }).ok === true);
+      }
+      const verified = checkedFixes.get(fix);
+      verifiedSingleEdit ||= verified;
+      return verified;
+    });
+  }
+  if (verifiedSingleEdit || !rows) return;
+
+  let proposal = proposeSchedule(rows, preferredRowGap);
+  if (!proposal) return;
+  let verified = verify(proposal.candidate);
+  if (sequence.meta?.viewBox && verified.heightLimited) {
+    proposal = proposeSchedule(rows, 1);
+    if (!proposal) return;
+    verified = verify(proposal.candidate);
+  }
+  if (!verified.ok) return;
+  const primary = diagnostics[0];
+  primary.evidence.verifiedRepair = {
+    kind: 'optional-vertical-schedule',
+    scope: 'complete-sequence-compile',
+    changes: proposal.changes,
+  };
+  const instructions = proposal.changes.length <= 8
+    ? `set ${proposal.changes.map(({ path, value }) => `${path} to ${value}`).join(', ')} together`
+    : 'run validate sequence <input> --json and apply all changes in evidence.verifiedRepair together';
+  primary.supportedFixes.unshift(
+    `if message and region y coordinates are flexible, ${instructions} to clear the crowding and preserve region membership`,
+  );
+}
+
+if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match') {
+  const { diagram, template, outPath, sourceEvidence } = await loadDiagramWithBrandMarks({
+    rendererDir: path.dirname(fileURLToPath(import.meta.url)),
+    diagramType: 'sequence',
+    defaultExample: 'cache-miss-request.sequence.json',
+  });
+  const svg = renderSequence(diagram, {
+    template, sourceEvidence, qualityProfile: process.env.ARCHIFY_QUALITY_PROFILE || diagram.meta?.quality_profile,
+  });
+  if (process.argv.includes('--layout-json')) {
+    console.log(JSON.stringify(layoutReportFromSvg(svg, 'sequence'), null, 2));
+  } else {
+    writeDiagram({
+      outPath, template, diagramType: 'sequence', meta: diagram.meta, svg, cards: diagram.cards, sourceEvidence, diagram,
+      layoutReport: () => layoutReportFromSvg(svg, 'sequence'),
+    });
+  }
+}

@@ -2,19 +2,170 @@
 
 Community DeepSeek Harness integration for [Archify](https://github.com/tt-a1i/archify). This is **not** an official DeepSeek product and does not imply DeepSeek endorsement.
 
-v0.1.0 is experimental compatibility with developer-preview **`@deepseek-ai/dsh@0.1.0-rc.6`** on Node.js **`^22.19.0 || >=24.0.0`**. It is not a stable cross-version guarantee.
+The currently published npm package is **v1.2.0**. It bundles Archify Skill **3.3.0** and supports the exact developer-preview **`@deepseek-ai/dsh@0.2.2-rc.5`** on Node.js **`^22.19.0 || >=24.0.0`**. The 1.2 adapter contract covers this exact DSH host version; it does not make the host stable or guarantee compatibility with other DSH versions.
 
-The package is a Skill-only bundle: it inserts one filesystem Skill provider named `archify-plugin` and exposes the Archify 2.14 snapshot released with this package. It does not register native render/validate/deliver tools, a custom Web client, Produced Files chips, telemetry, network access, credentials handling, background services, or `prepare` / `install` / `postinstall` hooks.
+Version 1.2.0 was published on 2026-11-23: [npm package](https://www.npmjs.com/package/@tt-a1i/archify-dsh/v/1.2.0) · [release and verified tarball](https://github.com/tt-a1i/archify/releases/tag/archify-dsh-v1.2.0). It is a Skill-only bundle: it inserts one filesystem Skill provider named `archify-plugin` and exposes **Archify 3.3.0**, pinned to stable `main` commit `af3aaf3c36762f2afb62a4a09533f6c7273b07e5` (the `v3.3.0` tag). It adds Code Analysis & Architecture Diagnosis, Story walkthroughs and 1080p video, PR change walkthroughs, automatic architecture placement, cross-diagram drilldown, Russian locale, a lighter Skill package without pre-rendered example HTML, and the unified colophon, while retaining `includeDefaultRoots: true`. The adapter remains MIT-licensed; the bundled Skill is Apache-2.0 and retains historical MIT grants and third-party notices. Inspect `LICENSE`, `LICENSE-MIT`, `NOTICE` and `THIRD_PARTY_NOTICES.md` in the actual bundled Skill, not just the outer package's license field.
 
-Release maintenance is immutable: rebuilding `0.1.0` reads its payload from the `archify-dsh-v0.1.0` tag. Later Archify changes, including the embedded update notifier, are intentionally excluded until a separately authorized DSH release receives a new version.
+Version 1.1.0 was published on 2026-11-08: [npm package](https://www.npmjs.com/package/@tt-a1i/archify-dsh/v/1.1.0) · [release and verified tarball](https://github.com/tt-a1i/archify/releases/tag/archify-dsh-v1.1.0). It is a Skill-only bundle: it inserts one filesystem Skill provider named `archify-plugin` and exposes **Archify 3.2.0**, pinned to stable `main` commit `edf158c4e7a1d18d20cc329840f864289634c090`. This snapshot includes the Apache-2.0 transition (`9c306ee89`) and the standalone third-party notice fix (`edf158c4e`) that landed after the `v3.2.0` tag; it is not a byte-for-byte copy of that tag. Both bundled version manifests declare 3.2.0. It adds the ERD, Class, Tree, Timeline and Waterfall types from 3.1 and the one-page explainer from 3.2, and it is the first adapter release that sets `includeDefaultRoots: true`. The adapter remains MIT-licensed; the bundled Skill is Apache-2.0 and retains historical MIT grants and third-party notices. Inspect `LICENSE`, `LICENSE-MIT`, `NOTICE` and `THIRD_PARTY_NOTICES.md` in the actual bundled Skill, not just the outer package's license field.
+
+Version 1.0.0 (2026-10-04) bundled **Archify 3.0.1**, pinned to `main` commit `7158026e852f3aa6578c741e673b46d7878c92c1`, and supported `@deepseek-ai/dsh@0.1.2-rc.1`. It included the Skill installation fix from [#704](https://github.com/tt-a1i/archify/pull/704) after the `v3.0.1` tag, and it set `includeDefaultRoots: false`, which 1.1.0 fixes. Its [release record](https://github.com/tt-a1i/archify/releases/tag/archify-dsh-v1.0.0) remains the reference for that host.
+
+`release.json` records the released package's immutable Skill source commit, Skill version, and target DSH acceptance version; historical release pins remain in their tags. Packaging uses the canonical clean-Skill stager against that commit, preserving license notices and excluding development files. Adapter version 0.1.0 and its `archify-dsh-v0.1.0` tag remain unchanged; reproduce that old release by checking out its tag first.
+
+The adapter registers no native render/validate/deliver tools, custom Web client, Produced Files chips, telemetry, credentials handling, background services, or install hooks. The bundled Skill includes an optional, notification-only stable Archify update checker; it never upgrades the plugin. Authored remote brand assets may also use the Skill's bounded network path. The adapter itself makes no network requests.
+
+## Which Archify actually loads?
+
+On a supported host, personal and project Skill sources outrank the bundled snapshot. An existing same-name `archify` can therefore shadow the bundle, even after the plugin has upgraded successfully. Upgrading the plugin does **not** necessarily upgrade the effective Skill. The acceptance matrix must check the actual loaded body and source path for older personal and project copies, then check that removing only the disposable test copy restores the bundled body. A version in the installed package alone is insufficient evidence.
+
+When diagnosing a real installation, inspect the effective `archify` source path and version before changing anything. Updating or removing a personal/project copy is a separate user-controlled action; do not delete live Skills automatically to make the bundle win.
+
+## Default Skill roots
+
+Published **1.1.0** sets `includeDefaultRoots: true`, retaining the host's default personal and project roots alongside the packaged Archify root. The provider name and bundle directory are unchanged. Published **1.0.0** set `includeDefaultRoots: false`; when its `archify-plugin` provider was the profile's only live filesystem Skill source, personal and project Skills disappeared while Archify remained available. That was reported on macOS Desktop `0.2.0-rc.2` in [#906](https://github.com/tt-a1i/archify/issues/906) and is fixed by 1.1.0.
+
+The same `true` has a cost where the host's own `skill-filesystem` row is already live. Both providers then scan the same four default roots in the same registry layer, so the host logs one shadowing warning per personal or project Skill on every uncached catalog read even though only one copy exists on disk, and both providers keep a watcher on each of those roots. The warning reads `skill "<name>" from <source> ignored because a higher-priority skill already exists`. On the `web` template the global `archify-plugin` provider also carries the default roots into every preset scope, including presets whose own `skill-filesystem` sets `includeDefaultRoots: false`. That tradeoff is reported in [#1336](https://github.com/tt-a1i/archify/issues/1336) and reproduced against the pinned `0.2.1-rc.2` host with four fixture Skills: four warnings on the first read and four again after one invalidation. There is no patch-side switch for it; the provider flag is all-or-nothing, so removing the duplication needs a host-side change.
+
+The acceptance script seeds distinct Skills in both DSH and shared-agent personal/project roots and checks their actual loaded bodies and paths after clean installation and same-profile upgrade. It repeats those checks with the base filesystem provider disabled, so the Archify provider must preserve the roots by itself. The immutable 0.1.0 and 1.0.0 upgrade baselines retain their original `false` expectation; 1.1.0 requires `true`.
+
+The 1.2.0 automated checks target the exact npm CLI host in `release.json` (`0.2.2-rc.5`), retaining `includeDefaultRoots: true` from 1.1.0. Neither 1.1.0 (`0.2.1-rc.2`) nor 1.2.0 establishes macOS Desktop `0.2.0-rc.2` acceptance or explains why the reporter's original provider was inactive. That native Desktop verification remains pending, and no support range is claimed for all `0.2.x` hosts.
+
+## Patch execution boundary
+
+The `cordis.patch.yml` file is configuration consumed by the DSH host. Its `bundledSkillDir` value uses the host loader's `!!js` expression to resolve the installed package's `skills` directory when the entry is activated. This expression runs in the DSH host process, outside the agent sandbox; it is not an inert YAML value and should be treated as host-loaded code.
+
+The current expression is intentionally limited to Node's built-in `path` and `module` helpers for package resolution. It does not fetch data, read credentials, spawn processes, or register another permission path. The normal `lib/index.js` resolver documents the same package-root logic, but the filesystem provider is mounted directly by the patch, so that module is not the activation hook for this bundle. Keep the published install exact-pinned and review any patch change as host-process code.
 
 ## Install
 
 Use the prebuilt npm package with an exact version. Do not install from Git source.
 
 ```bash
-dsh plugin --profile web add @tt-a1i/archify-dsh@0.1.0
+dsh plugin --profile web add @tt-a1i/archify-dsh@1.2.0
 ```
+
+## Upgrade
+
+The 1.2.0 release gate covers a clean installation and upgrading the previous plugin releases 0.1.0, 1.0.0, and 1.1.0 to 1.2.0 in the same isolated profile on `@deepseek-ai/dsh@0.2.2-rc.5`. Older hosts are not 1.2 targets: update the host separately before upgrading the plugin. The Node requirement remains `^22.19.0 || >=24.0.0`; the three-platform release gate runs on Node 22. See the [adapter changelog](CHANGELOG.md) for the bundled Archify change.
+
+Run the same exact-version install command above in each profile that uses Archify. Updating DSH itself or the Archify repository does not update an already installed plugin.
+
+For newer-host investigations, see the [host migration review and evidence matrix](#host-migration-review). The CLI checks recorded there do not extend the published support contract to Desktop or other DSH versions.
+
+Do **not** use `dsh plugin add tt-a1i/archify`: the repository root is not a DSH package and has no bundle metadata (see [#341](https://github.com/tt-a1i/archify/issues/341)). For an npm download problem, a locally downloaded, integrity-verified `.tgz` can be passed to `dsh plugin --profile web add /absolute/path/to/package.tgz`.
+
+## Host activation configuration
+
+The bundle's `cordis.patch.yml` contains a `!!js` expression that DSH evaluates during host activation. Its current purpose is limited to resolving the installed `@tt-a1i/archify-dsh` package from the profile `baseUrl` and locating its packaged `skills` directory. The expression does not itself make network requests or handle credentials, but it is evaluated host-process code rather than entirely declarative data. Review the patch when upgrading, and keep the exact-version install guidance above.
+
+## Release maintenance
+
+Every Archify release records a sync or deferral decision in the [DSH synchronization checklist](../../CONTRIBUTING.md#release-checklist-dsh-synchronization). Plugin and Archify versions are independent.
+
+On a release branch, bump `package.json`, update `release.json` with the full source commit and matching Skill/DSH versions, and prepare `PACKAGE_README.md`, which is staged as the npm package’s `README.md`. This repository README tracks publication status separately. The pack command reads adapter files and release metadata from the current adapter Git HEAD blob: commit those changes before packing; working-tree edits are not package inputs. Run:
+
+```bash
+node --test integrations/deepseek-harness/test/*.test.mjs
+node integrations/deepseek-harness/scripts/distribution-acceptance.mjs
+node integrations/deepseek-harness/scripts/pack.mjs --out /tmp/archify-dsh.tgz --json
+```
+
+Distribution acceptance requires Node 22 for the canonical ZIP regression check and pnpm 10.
+
+Publishing runs in CI without a long-lived npm token or an OTP: after the three-platform gate passes, the `publish` job in [`.github/workflows/dsh.yml`](../../.github/workflows/dsh.yml) publishes the tagged tarball with npm Trusted Publishing (OIDC) and records the GitHub Release. One-time setup is required on npmjs.com: open the package's **Trusted Publishing** settings and add a GitHub Actions publisher for repository `tt-a1i/archify` and workflow `dsh.yml`. Until that binding exists the job fails closed and nothing is published.
+
+Run it from a Git checkout with full history (CI uses `fetch-depth: 0`), not an exported source archive: packaging needs the source commit in `release.json`, and the shadowing fixture reads `archify/SKILL.md` from historical commit `7158026e852f3aa6578c741e673b46d7878c92c1`. If that object is missing from a shallow checkout, fetch the repository history before acceptance; the script does not silently substitute the current Skill or fetch a moving branch.
+
+Acceptance installs the real pinned DSH runtime and tarball in temporary profiles, checks discovery and loading, runs `doctor` and `demo` through the installed CLI, and checks uninstall. It also installs each integrity-pinned published baseline (0.1.0, 1.0.0, and 1.1.0) in a separate temporary profile, upgrades that same profile to the release under test, checks both Skill identities and loading, exercises the upgraded CLI, and verifies removal preserves the base profile. The full source-version package smoke runs on a temporary copy of the installed Skill because it rewrites bundled examples; the copy preserves pnpm store hard links in the actual installation. Release CI runs this on Linux, macOS, and Windows. Publish only the tested tarball as a new version; tag the corresponding adapter commit as `archify-dsh-v<version>`. After each publication is publicly verified, update the public install examples and community metadata to the verified version. Rebuilding a released adapter uses its tag and recorded Skill commit, not a moving branch.
+
+## Host migration review
+
+<details>
+<summary>Review procedure, 0.2 host findings, and support-evidence matrix</summary>
+
+Use this review within the [central DSH release checklist](../../CONTRIBUTING.md#release-checklist-dsh-synchronization), without creating another release pipeline. Keep three identities separate: the **adapter version**, the **bundled Archify version / immutable source**, and the **exact DSH host**. The historical review below concerns 1.0.0 / 3.0.1; the 1.1.0 and 1.2.0 host acceptances are recorded in the evidence matrix. `release.json.dshVersion` pins this repository's acceptance runtime; it is not a host-enforced minimum version or a promise about later hosts.
+
+For each new target:
+
+1. Record the actual npm package or Desktop binary source, exact version and immutable source commit, Node/OS, profile and command owner. Read the repository rules and existing acceptance results before changing anything. Use only authorized disposable profiles; leave live installations and unrelated configuration alone.
+2. Compare the adapter's consumed surface against both exact official host revisions: bundle metadata, patch parsing/activation and `baseUrl`, filesystem provider configuration and Skill loading, and manifest/dependency compatibility checks. Separate Host, Web Client and standalone Skill CLI APIs. A migration card applies only if this adapter uses that surface; record missing version edges rather than treating a zero-hit scan as a complete audit.
+3. Baseline the existing package contracts. For an approved implementation change, rerun affected checks and real isolated installation, discovery/load, installed CLI smoke, same-profile upgrade and uninstall. Keep dependency cohorts coherent. Do not run a community verifier or its install lifecycle scripts implicitly, widen peer ranges, grant version exemptions, or disable security scanning to obtain a pass.
+4. Attach the tested artifact digest, source/host coordinates, date and results to the release record. Explicitly distinguish reused results from new-head checks and missing native-platform coverage. Change the support statement only after the proposed scope has its own acceptance evidence; publication remains a separate action.
+
+### Review recorded on 2026-11-23 (`0.2.1-rc.2` → `0.2.2-rc.5`)
+
+Official DeepSeek Harness tags compared for the 1.2.0 release:
+
+| Host | Official source commit |
+| --- | --- |
+| `0.2.1-rc.2` | [`687f282e8625c6b8d11ff58211a90524be2e4317`](https://github.com/deepseek-ai/deepseek-harness/tree/687f282e8625c6b8d11ff58211a90524be2e4317) |
+| `0.2.2-rc.5` | [`9c2670d3bce5275e0d1610272958121af87787bb`](https://github.com/deepseek-ai/deepseek-harness/tree/9c2670d3bce5275e0d1610272958121af87787bb) |
+
+| Actual touchpoint | Finding across those sources | Consequence for this adapter |
+| --- | --- | --- |
+| `packages/boot/app-boot/src/plugin-compatibility.ts` | Byte-identical (`2e4ca5736a`). | No peer compatibility change; adapter keeps zero `@deepseek-ai/dsh*` peer dependencies. |
+| `vendor/loader/src/config/utils.ts` | Byte-identical (`8e28be0c4c`). | `!!js` expression context (`baseUrl` / `createRequire`) is unchanged. |
+| `packages/boot/app-boot/src/profile.ts` | Moves shipped templates into `@deepseek-ai/dsh-official-bundles`, reads `optionalDependencies`, and adds optional `assertBundlePlatform(bundle.platforms, process.platform)`. | Single `dsh.bundle.patch` string and `cordis.patch.yml` loading are unchanged; adapter omits `platforms` and stays cross-platform. |
+| `packages/skill/skill-filesystem/src/index.ts` | Adds `AbortSignal` checks and catches individual root discovery errors without aborting remaining roots. | `providerName`, `includeDefaultRoots`, and `bundledSkillDir` options are unchanged; the [#1336](https://github.com/tt-a1i/archify/issues/1336) double-scan tradeoff remains. |
+| `vendor/include/src/index.ts` | Adds atomic temp-file/rename config writes and stable anonymous entry IDs. | Patch application (`applyPatches`) remains compatible. |
+
+### Review recorded on 2026-10-05
+
+The comparison uses official DeepSeek Harness tags resolved to these commits, not a moving `latest`:
+
+| Host | Official source commit |
+| --- | --- |
+| `0.1.2-rc.1` | [`a66e4702047846cdaa10c66c9d3df3951f5ea70d`](https://github.com/deepseek-ai/deepseek-harness/tree/a66e4702047846cdaa10c66c9d3df3951f5ea70d) |
+| `0.2.0-rc.2` | [`639ed015397290b3745d163aafe02ffee4aa3f84`](https://github.com/deepseek-ai/deepseek-harness/tree/639ed015397290b3745d163aafe02ffee4aa3f84) |
+| `0.2.1-alpha.1` | [`5badb15009ae1756c3afe0ae0cef1faafc290ccc`](https://github.com/deepseek-ai/deepseek-harness/tree/5badb15009ae1756c3afe0ae0cef1faafc290ccc) |
+
+| Actual touchpoint | Finding across those sources | Consequence for this adapter |
+| --- | --- | --- |
+| `package.json` → `dsh.bundle.patch` | The host still accepts a single patch-file string; newer hosts also support a list. See [profile bundle loading](https://github.com/deepseek-ai/deepseek-harness/blob/639ed015397290b3745d163aafe02ffee4aa3f84/packages/boot/app-boot/src/profile.ts). | The existing one-file declaration needs no conversion. |
+| `cordis.patch.yml` → `!!js` / profile `baseUrl` | The [include YAML schema](https://github.com/deepseek-ai/deepseek-harness/blob/639ed015397290b3745d163aafe02ffee4aa3f84/vendor/include/src/index.ts) preserves expression nodes; [loader interpolation](https://github.com/deepseek-ai/deepseek-harness/blob/639ed015397290b3745d163aafe02ffee4aa3f84/vendor/loader/src/config/utils.ts) still evaluates against the context. | Keep package resolution via `createRequire(baseUrl).resolve(...)`. The expression remains host-process code. `lib/index.js` is not the bundle's activation hook. Config dump alone is insufficient; the existing probes actually load the Skill. |
+| `@deepseek-ai/dsh-skill-filesystem` | `inject: ['skills']`, provider registration, `providerName`, `includeDefaultRoots` and `bundledSkillDir` remain available. Newer [provider code](https://github.com/deepseek-ai/deepseek-harness/blob/639ed015397290b3745d163aafe02ffee4aa3f84/packages/skill/skill-filesystem/src/index.ts) resolves the loaded Skill file's real path; the provider source is unchanged between the two reviewed 0.2 tags. | One `archify-plugin` provider with packaged resources still loads in the recorded CLI tests. Watcher disposal and Windows hot replacement require separate native evidence. |
+| Manifest / DSH peer enforcement | The two 0.2 tags have the same [compatibility checker](https://github.com/deepseek-ai/deepseek-harness/blob/639ed015397290b3745d163aafe02ffee4aa3f84/packages/boot/app-boot/src/plugin-compatibility.ts). It checks declared `@deepseek-ai/dsh` / `@deepseek-ai/dsh-*` peers with `includePrerelease: true`; the published adapter has no dependency or peer fields. | There is no DSH peer mismatch to reject here. A successful check does not certify support; no manifest change is justified by this review. |
+
+The actual official npm `@deepseek-ai/dsh-app-boot` checker was also exercised with synthetic peer declarations (no exemptions). These are boundary examples, **not recommended ranges**:
+
+| DSH peer declaration | `0.2.0-rc.2` | `0.2.1-alpha.1` |
+| --- | --- | --- |
+| None, as published | No incompatible peer reported | No incompatible peer reported |
+| `0.1.2-rc.1` or `^0.1.2-rc.1` | Rejected | Rejected |
+| `^0.2.0` | Rejected | Accepted |
+| `^0.2.0-rc.1` | Accepted | Accepted |
+| `>=0.1.0 <0.2.0` | Accepted | Rejected |
+
+In particular, prerelease inclusion does not lower `^0.2.0`'s stable lower bound, while the literal upper bound `<0.2.0` admits `0.2.0-rc.2`. Do not infer a safe support range from its spelling or from one passing install. That review left the then-published manifest and the `0.1.2-rc.1` contract unchanged; the 1.1.0 release moved declared support to `0.2.1-rc.2`, and 1.2.0 moves declared support to `0.2.2-rc.5`.
+
+The adapter has no Web Client, custom Remote service, session-fork hook, toolview renderer, schedule bundle or host native-command integration. Changes to those APIs in the reviewed community cards do not call for adapter changes. The bundled Skill's Node CLI and platform opener are a separate execution surface; they still need native-platform smoke when that surface or its claimed coverage changes.
+
+### Evidence matrix and outstanding work
+
+The first row is the current **1.2.0** release. The remaining rows are historical 1.1.0 and 1.0.0 evidence (1.0.0 tarball SHA256 `d009c4709000915e254d709b8f023b20d2cced142cd086e56f03d96baf370b50`, adapter tag commit `594f6087358610bd16e64e5602976020871b6bff`); they are not re-certified by this documentation revision.
+
+| Exact host / carrier | Environment and procedure | Evidence / status |
+| --- | --- | --- |
+| Published **1.2.0** tarball, SHA256 `6dbe684f5723d7ea07b1d66a0d3b1d4f810f4c58b889d3f2db1ea41d1f4d342a`, adapter tag commit `428ca6765`, Archify 3.3.0 | Three-platform tag gate on `@deepseek-ai/dsh@0.2.2-rc.5`, Node 22: adapter staging regressions and the real tarball install, discovery/full load, `doctor`/`demo`, package smoke, uninstall, and same-profile upgrades from 0.1.0, 1.0.0, and 1.1.0, plus npm Trusted Publishing (OIDC provenance). The same script also passed on macOS under Node 22.23.3. No running Desktop updater. | Current support baseline: [three-platform tag gate & npm publish](https://github.com/tt-a1i/archify/actions/runs/45095276646), [release record dated 2026-11-23](https://github.com/tt-a1i/archify/releases/tag/archify-dsh-v1.2.0). |
+| Published **1.1.0** tarball, SHA256 `e65d77e4d7ca34562d33f22480b0b4eae2b1e51ef13cd542c2618b228830b20d`, adapter tag commit `cfca6b601`, Archify 3.2.0 | Three-platform tag gate on `@deepseek-ai/dsh@0.2.1-rc.2`, Node 22: adapter staging regressions and the real tarball install, discovery/full load, `doctor`/`demo`, package smoke, uninstall, and same-profile upgrades from both 0.1.0 and 1.0.0. The same script also passed on macOS under official Node 22.23.2. No running Desktop updater. | Previous support baseline: [three-platform tag gate](https://github.com/tt-a1i/archify/actions/runs/42499004935), [release record dated 2026-11-08](https://github.com/tt-a1i/archify/releases/tag/archify-dsh-v1.1.0). |
+| Official npm CLI `0.1.2-rc.1` | Linux/macOS/Windows, Node 22, isolated profiles; clean install, load, installed CLI smoke, 0.1.0 → 1.0.0 upgrade, uninstall/base-profile preservation. No running Desktop updater. | Published support baseline: [three-platform tag gate](https://github.com/tt-a1i/archify/actions/runs/37219862967), [release record dated 2026-10-04](https://github.com/tt-a1i/archify/releases/tag/archify-dsh-v1.0.0). |
+| Official npm CLI `0.2.0-rc.2` | macOS, Node 26.8.1, pnpm 11.5.2, isolated `web` profile; clean install, unique discovery/full load, `doctor`/`demo`, uninstall, same-profile 0.1.0 → 1.0.0 upgrade and repeat checks. CLI probes stop before package mutation. | Passed in the 2026-10-05 investigation; [maintainer evidence](https://github.com/tt-a1i/archify/issues/716#issuecomment-5991963398). Reused, not an expansion of support. |
+| Official npm CLI `0.2.1-alpha.1` | Same isolated macOS procedure and Node/pnpm versions as the preceding row. | Passed in the same [2026-10-05 investigation](https://github.com/tt-a1i/archify/issues/716#issuecomment-5991963398); reused, not an expansion of support. |
+| Other OS/Node combinations on these 0.2 hosts; packaged Electron Desktop | Not covered by the two macOS CLI experiments. Reporter: Windows 11 build 26200, Desktop `0.2.0-rc.2`, separate CLI `0.2.1-alpha.1`, updater `1.6.4`; new adapter not yet installed when reported. | Pending native acceptance and exact Desktop binary/command provenance in [#716](https://github.com/tt-a1i/archify/issues/716). No Windows/Desktop success claim. |
+
+The 0.2 experiment installed official npm host dependencies with lifecycle scripts disabled; it tested Skill behavior, not all host native features. It did not rerun the full release gate or source-version package smoke. Its success cannot stand in for Electron packaging, Node 24, or a live third-party updater.
+
+For Desktop evidence, distinguish the standalone npm CLI from the command installed through Desktop's menu. The [official Desktop ownership documentation](https://github.com/deepseek-ai/deepseek-harness/blob/639ed015397290b3745d163aafe02ffee4aa3f84/apps/desktop/README.md#installation-ownership) reserves `desktop` for Electron: only the Desktop-installed command can manage its initialized profile while the application is fully quit. Do not use the standalone CLI or overwrite existing configuration to bypass this boundary. Confirm the binary and command source before any disposable-profile test.
+
+Two external tracks remain open: Windows watcher/rename behavior in [updater #37](https://github.com/Airmetro/dsh-update-checker/issues/37), and the third-party gate's exact rule/file/line evidence in [#716](https://github.com/tt-a1i/archify/issues/716). Watchers are a candidate cause, not a reproduced Windows root cause. Do not equate fault-injected rollback tests with observed data loss, or static package review with clearance of all scanner findings. Native acceptance must separately cover clean install/load, exited-host upgrade/uninstall, and any claimed running-host update path without disabling scanning.
+
+### Community reference boundary
+
+The independent community [dsh-plugin-upgrade-skill reference](https://github.com/oh-my-dsh/dsh-plugin-upgrade-skill/tree/ef075767b476e8000c716a18f848028eebcd5aef) informed the touchpoint inventory; it is not an official DeepSeek compatibility guarantee and was not installed or executed. At that snapshot, its [version index](https://github.com/oh-my-dsh/dsh-plugin-upgrade-skill/blob/ef075767b476e8000c716a18f848028eebcd5aef/skills/plugin-upgrade/references/README.md) has no carded edge for `0.1.7-rc.1 → 0.1.7-rc.2`, `0.2.0-rc.1 → 0.2.0-rc.2`, or `0.2.0-rc.2 → 0.2.1-alpha.1`. The rc.2 field notes are not complete version cards. This targeted official-source review covers Archify's consumed surface across those gaps, not every upstream API.
+
+Its planner is heuristic; its runtime verifier executes installation lifecycle scripts and is POSIX-only. Its release guide still contains a `0.1.1-rc.2` baseline and a broad `<0.2.0` example. Do not copy those examples as this adapter's dependency or support policy. Keep source review, host-checker acceptance, real runtime evidence and publication authorization distinct.
+
+</details>
 
 ## Invoke
 
@@ -43,7 +194,7 @@ The standard plugin command removes the adapter dependency and bundle layer. The
 
 ## Security posture
 
-- No telemetry, network client, credentials handling, or background service
+- The adapter has no telemetry, network client, credentials handling, or background service
 - No `prepare`, `install`, or `postinstall` scripts
 - Host-loaded adapter code does not spawn processes or open a second permission path
 - Package resolution, provider load, and composition errors fail during normal DSH boot

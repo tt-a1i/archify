@@ -1,6 +1,6 @@
 # Archify Roadmap
 
-The current development line is `v2.17.0-dev.1`; it contains the work under Changelog Unreleased and is not a stable release. [CHANGELOG.md](CHANGELOG.md) is the single owner for delivered feature history. This file owns architectural direction, retained rationale, and explicitly declined ideas.
+The current development line is `v3.3.6-dev.1`. Published changes are recorded in [CHANGELOG.md](CHANGELOG.md), which is the single owner for delivered feature history. This file owns architectural direction, retained rationale, and explicitly declined ideas.
 
 <details>
 <summary>Archived delivered-slice context (frozen; no longer maintained as a second changelog)</summary>
@@ -95,9 +95,9 @@ This roadmap was rewritten on 2026-04-16 after three independent design reviews,
 
 ### What
 
-Archify uses JSON intermediate representations to capture each diagram's semantic graph and stable layout inputs so Claude can make targeted edits without regenerating the entire HTML. **Mermaid is not a first-class parser target** — the validation experiment showed that auto-layout + archify CSS is not meaningfully better than stock Mermaid. Mermaid input is handled via SKILL.md prompt engineering: user pastes Mermaid, Claude reads the structure and lays out from scratch.
+Archify uses JSON intermediate representations to capture each diagram's semantic graph and layout inputs so the agent can make targeted source edits. Renderers compute geometry from mode-specific inputs and honor supported geometry controls. Some modes still require logical positions, such as Workflow columns and Data Flow stages. For Mermaid input, the agent reads the source and authors typed JSON.
 
-### Why this shape (and not the original "diagram.yaml" plan)
+### Historical rationale (v3.0)
 
 Three independent reviews converged on:
 
@@ -110,37 +110,27 @@ Three independent reviews converged on:
 ### Architecture
 
 ```
-                                              ┌→ Mermaid output (P4, v3.1+)
-                                              │
-   Mermaid input  ─┐                          │
-                   ├→ IR (JSON) ─→ Claude ────┼→ archify HTML
-   Claude direct ─┘                fills      │
-                                   coords     └→ PNG / JPEG / WebP / SVG
-                                   + classes
+Mermaid or direct request → Agent → Typed JSON → Renderer → Archify HTML
+                                                               └→ Viewer exports
 ```
 
-The "Claude in the loop" property is the moat, not a limitation. Auto-layout libraries see edges and nodes; Claude sees architectural meaning and lays out accordingly.
+The agent captures architectural meaning in typed JSON and supplies layout controls when the diagram needs them.
 
 ### IR shape
 
 ```json
 {
   "schema_version": 1,
+  "diagram_type": "architecture",
   "meta": {
-    "title": "agmon",
-    "subtitle": "AI agent observability",
-    "theme": "dark",
-    "viewBox": [1000, 680]
+    "title": "Agent observability",
+    "output": "agent-observability.html"
   },
-  "components": {
-    "claude_code": {
-      "type": "external",
-      "label": "Claude Code",
-      "sublabel": "AI coding agent",
-      "pos": [40, 80],
-      "size": [140, 60]
-    }
-  },
+  "layout": { "mode": "auto" },
+  "components": [
+    { "id": "claude_code", "type": "external", "label": "Claude Code" },
+    { "id": "agmon_emit", "type": "backend", "label": "agmon emit" }
+  ],
   "connections": [
     {
       "from": "claude_code",
@@ -152,11 +142,11 @@ The "Claude in the loop" property is the moat, not a limitation. Auto-layout lib
 }
 ```
 
-Architecture diagrams use a free-coordinate component graph. The typed modes use mode-specific arrays such as workflow lanes/nodes/edges, sequence participants/messages, data-flow stages/flows, and lifecycle lanes/states/transitions. Shared output chrome, theme switching, and export controls still live in the HTML template.
+With `layout.mode: "auto"`, Architecture computes positions for components that omit `pos`. The typed modes use mode-specific arrays such as Workflow lanes/nodes/edges, Sequence participants/messages, Data Flow stages/nodes/flows, Lifecycle mainPath/states/transitions, ERD entities/relationships, Class types/relationships, Tree nodes, Timeline events, and Waterfall spans. The shared HTML template provides theme switching and export controls.
 
-`schema_version: 1` is mandatory from day 1. Validated via JSON Schema. All fields except `schema_version` and the component `type` are optional with documented defaults.
+The renderer validates each input against its mode's JSON Schema. See the [schema reference](archify/schemas/README.md#schema_version-policy) for the supported versions.
 
-### Phasing (post-experiment, revised)
+### Historical phasing (v3.0, post-experiment)
 
 | Phase | Deliverable | Target |
 |---|---|---|
@@ -178,12 +168,14 @@ The experiment tested whether auto-layout (dagre) + archify CSS (version B) look
 
 ### Current status
 
-- The shared viewer now opens every renderer-backed artifact in `MAP`, reveals context at `READ` (125%), and reveals authored fine detail at `FULL` (175%). Semantic interactions override scale only for their exact matches, while print and canonical exports stay complete.
-- Architecture, workflow, sequence, data-flow, and lifecycle renderers ship under `archify/renderers/`.
-- `schema_version: 1` is documented in `archify/schemas/README.md`; schemas are precompiled with ajv during development and always enforced at runtime by the dependency-free standalone validators shipped with the skill.
+- The shared viewer starts at `READ` at the default 100% scale, reveals authored fine detail at `FULL` (175%), and falls back to `MAP` below 100%. Semantic interactions override scale only for their exact matches, while print and canonical exports stay complete.
+- Ten native renderers ship under `archify/renderers/`: Architecture, Workflow, Sequence, Data Flow, Lifecycle, ERD, Class, Tree, Timeline, and Waterfall.
+- Each diagram mode's supported schema versions are documented in `archify/schemas/README.md`. The Skill ships the dependency-free standalone validators generated with Ajv.
 - `SKILL.md` documents Mermaid as an accepted input dialect through prompt engineering, not a parser.
 - README describes the current install and usage surfaces; the bundled CLI wraps renderer, validate, check, and example-generation commands.
-- Generated artifacts expose a factual Diagram Guide over the current artifact's nodes, relationships, views, actions, and shortcuts; stable node identities; optional authored relationship identities with shareable `#relation=` links; a fine-pointer/keyboard Intent Trace that previews one-hop traffic before commitment; Direct Relationship Pin with one accessible target per exact authored relationship; a deterministic two-endpoint Route Probe with searchable valid sources, reachable destinations with hop previews, shareable shortest directed routes, and a finite inspectable Route Journey; searchable node navigation; keyboard-accessible one-hop focus with Semantic Passport context and a copyable deep link; a runtime-built Semantic Radar with live viewport state and stable-ID node activation; up to five typed guided reader views with path-aware Semantic Story Beats; a reduced-motion-aware one-shot share contract with a viewer-only Chapter Cue; a viewport-filling Presentation Stage; Semantic Camera; bounded pan/zoom; and canonical export isolation. `docs/gallery.html` proves these surfaces from checked-in examples.
+- Generated artifacts expose a factual Diagram Guide over the current artifact's nodes, relationships, actions, and shortcuts; stable node identities; optional authored relationship identities with shareable `#relation=` links; a fine-pointer/keyboard Intent Trace that previews one-hop traffic before commitment; Direct Relationship Pin with one accessible target per exact authored relationship; a deterministic two-endpoint Route Probe with searchable valid sources, reachable destinations with hop previews, shareable shortest directed routes, and a finite inspectable Route Journey; searchable node navigation; keyboard-accessible one-hop focus with Semantic Passport context and a copyable deep link; a runtime-built Semantic Radar with live viewport state and stable-ID node activation; a viewport-filling Presentation Stage; Semantic Camera; bounded pan/zoom; and canonical export isolation. `docs/gallery.html` proves these surfaces from checked-in examples.
+
+The following pilot sections retain their original v3.0 scope and constraints as historical rationale. Current renderers have since added automatic layout, so their statements about required coordinates or fully manual placement do not describe the current product.
 
 ### Workflow renderer pilot (2026-04-24)
 
@@ -220,7 +212,7 @@ Each item below was considered and explicitly declined. Listed so issue submitte
 | **`?exportScale=N` URL parameter** | v2.3 explicitly removed the scale selector because it encouraged users to pick a soft output. Re-adding it — even as URL-only with no UI — is a back door to the same footgun. Users needing smaller raster files can resize externally. |
 | **Color-blind-safe palette (Okabe-Ito)** | Maintenance burden — every new component class needs a CB variant — outweighs adoption. The CSS-variable system means downstream forks can roll their own palette in ~30 lines without an upstream change. |
 | **gzip+base64 share links** | Requires a long-running hosted decoder page, opens an XSS-via-share-link vector that's hard to fully close even with a separate hostname, and bumps URL length limits on realistic diagrams. The "send a single HTML file" workflow is already friction-free. |
-| **Auto-layout (dagre / elk-js)** | Independently flagged by all three v3.0 design reviews as the primary risk to archify's aesthetic. The hand-placed coordinate system *is* the product; automating it is automating away the differentiator. |
+| **Replacing authored layout with generic dagre / elk-js layout** | The v3.0 reviews cited the importance of hand-placed geometry to Archify's visual style. Current renderers support mode-specific automatic placement with authored layout controls. |
 | **YAML as the IR format** | LLM-generated YAML has a high "looks right, parses wrong" failure rate due to whitespace sensitivity. JSON is unambiguous, has native browser support, and is sufficient for `git diff` readability. |
 | **Mermaid flowchart parser + dagre auto-layout** | Validation experiment (2026-04-16) conclusively showed that auto-layout + archify CSS is not meaningfully better than stock Mermaid. Layout IS the product; removing Claude from the loop strips the differentiator. Mermaid input is instead handled via SKILL.md prompt engineering. |
 | **General-purpose graph IR adoption** (Cytoscape JSON / GraphViz DOT / GraphML / Mermaid AST / D2 / C4 DSL) | Each evaluated against archify's actual requirement: hybrid of graph topology + visual layout + non-graph metadata (cards, footer, region boundaries). None covers all three cleanly; the wrappers needed amount to inventing a custom schema anyway. |
