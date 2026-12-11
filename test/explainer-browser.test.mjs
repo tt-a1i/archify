@@ -1738,6 +1738,113 @@ test('wide answer panel without reasons spans cleanly while reasons sit side-by-
  }finally{await browser.close();}
 });
 
+test('metric rows fit wide and narrow Explainers while preserving each style in print',{skip:!chrome},async()=>{
+ const {renderExplainer}=await import('../archify/explainer/render.mjs');
+ const doc=formalDocument();
+ doc.answer.summary='Start with **measured results**.';
+ doc.sources=[];
+ const blocks=['Median delay','Peak delay','Slowest request','Target'].map((label,i)=>({
+  id:'metric-'+i,type:'metric',label,value:[12,34,12345,8][i],limit:30,unit:'ms',note:i===2?'Includes overnight traffic.':undefined,
+ }));
+ doc.panels=[
+  {id:'results',title:'Measured delays',span:12,blocks},
+  {id:'context',title:'How to read the delays',span:12,blocks:[
+   {...blocks[0],id:'example-delay'},{id:'explanation',type:'prose',text:'Taken after warmup.'},{...blocks[1],id:'peak-delay'},
+  ]},
+ ];
+ const browser=new ChromeVisualBrowser(chrome);
+ const appearance=()=>pageValue(browser,`(()=>{
+  const style=(selector,pseudo)=>getComputedStyle(document.querySelector(selector),pseudo);
+  const cards=[...document.querySelectorAll('#results .metric')].map(e=>e.getBoundingClientRect().toJSON());
+  const card=style('#results .metric');
+  const value=style('#results .metric-value');
+  return {cards,top:card.borderTopWidth,left:card.borderLeftWidth,shadow:card.boxShadow,
+   font:value.fontFamily,size:parseFloat(value.fontSize),quote:style('.verdict','::before').content,
+   rail:style('.answer-panel').backgroundSize.includes('3px 100%'),highlight:style('.verdict strong').backgroundImage,
+   mixed:style('#context .panel-body').display,scheme:style('html').colorScheme};
+ })()`);
+ try {
+  for(const style of ['clean','editorial','product','swiss']){
+   doc.meta.style=style;
+   const file=artifact('metric-rows-'+style,renderExplainer(doc));
+   for(const theme of ['light','dark'])for(const width of [1440,320]){
+    const info=`${style}, ${theme}, ${width}px`;
+    const metrics=await inspectPublicHtml(browser,{artifactPath:file,width,theme,themeControl:'system',keyboard:false});
+    assert.equal(metrics.resolvedTheme,theme,info);
+    assert.equal(metrics.scrollWidth,width,info);
+    assert.deepEqual(metrics.overflowElements,[],info);
+    assert.deepEqual(metrics.localClipping,[],info);
+    assert.deepEqual(metrics.smallText,[],info);
+    assert.deepEqual(metrics.consoleErrors,[],info);
+    const layout=await appearance(), [first,second,third,fourth]=layout.cards;
+    assert.equal(layout.mixed,'block',info);
+    if(width===320){
+     assert.ok(first.bottom<=second.top&&second.bottom<=third.top&&third.bottom<=fourth.top,info);
+    } else {
+     assert.ok(first.right<second.left&&second.right<third.left,info);
+     assert.equal(first.top,third.top,info);
+     if(style==='editorial')assert.ok(third.bottom<=fourth.top,info);
+    }
+    assert.equal(layout.rail,['clean','product'].includes(style),info);
+    assert.equal(layout.highlight==='none',['editorial','swiss'].includes(style),info);
+    if(style==='editorial'){
+     assert.match(layout.font,/Georgia|serif/i,info);
+     assert.match(layout.quote,/“/,info);
+    }
+    if(style==='product')assert.notEqual(layout.shadow,'none',info);
+    if(style==='swiss')assert.ok(layout.size>=38,info);
+    assert.equal(layout.left,['editorial','swiss'].includes(style)?'0px':'1px',info);
+    assert.equal(layout.top,style==='swiss'?'2px':'1px',info);
+   }
+   const printed=await inspectPublicHtml(browser,{artifactPath:file,width:760,theme:'dark',media:'print',keyboard:false});
+   assert.deepEqual(printed.localClipping,[],style);
+   const {rail,shadow,scheme}=await appearance();
+   assert.deepEqual({rail,shadow,scheme},{rail:false,shadow:'none',scheme:'light'},style);
+  }
+ }finally{await browser.close();}
+});
+
+test('static chart grid and slice rules stay readable in Chrome, print and image exports',{skip:!chrome},async()=>{
+ const {renderExplainer}=await import('../archify/explainer/render.mjs');
+ const doc=formalDocument();
+ doc.sources=[];
+ doc.panels=[{id:'results',title:'Measured delays',span:12,blocks:[
+  {id:'trend',type:'chart',text:'xychart-beta\n x-axis [A, B]\n y-axis "Milliseconds" 0 --> 10\n bar [3, 8]'},
+  {id:'share',type:'chart',text:'pie\n "Cache": 3\n "Database": 8'},
+ ]}];
+ const file=artifact('static-chart-rules',renderExplainer(doc));
+ const browser=new ChromeVisualBrowser(chrome);
+ const chartStyles=()=>pageValue(browser,`(()=>{
+  const style=selector=>getComputedStyle(document.querySelector(selector));
+  return {dash:style('.pele-grid').strokeDasharray,axisNumbers:style('.pele-axis-labels text').fontVariantNumeric,
+   sliceStroke:style('.pele-slice').stroke,sliceWidth:style('.pele-slice').strokeWidth,
+   paper:style('#results').backgroundColor};
+ })()`);
+ try{
+  for(const theme of ['light','dark']){
+   const {overflowElements,smallText,consoleErrors}=await inspectPublicHtml(browser,{artifactPath:file,width:760,theme,keyboard:false});
+   assert.deepEqual({overflowElements,smallText,consoleErrors},{overflowElements:[],smallText:[],consoleErrors:[]},theme);
+   const {dash,axisNumbers,sliceStroke,sliceWidth,paper}=await chartStyles();
+   assert.notEqual(dash,'none');
+   assert.equal(axisNumbers,'tabular-nums');
+   assert.equal(sliceStroke,paper);
+   assert.equal(sliceWidth,'2px');
+  }
+  for(const format of ['png','webp','jpeg']){
+   const image=await pageValue(browser,`(async()=>{
+    const blob=await window.ArchifyExplainer.pageImage(${JSON.stringify(format)});
+    const bitmap=await createImageBitmap(blob);
+    try{return {type:blob.type,width:bitmap.width};}finally{bitmap.close();}
+   })()`);
+   assert.deepEqual(image,{type:'image/'+format,width:1520});
+  }
+  await inspectPublicHtml(browser,{artifactPath:file,width:760,theme:'dark',media:'print',keyboard:false});
+  assert.equal((await chartStyles()).dash,'none');
+  const pdf=await browser.cdp.send('Page.printToPDF',{printBackground:true},await browser.sessionPromise);
+  assert.equal(Buffer.from(pdf.data,'base64').subarray(0,5).toString(),'%PDF-');
+ }finally{await browser.close();}
+});
+
 test('browser diagnostics include snippet context and specific repair guidance for readability and diagram-fit',()=>{
  const base={width:1440,height:900,theme:'light',resolvedTheme:'light',innerWidth:1440,innerHeight:900,scrollWidth:1440,overflowElements:[],keyboardIssues:[],keyboardTraversal:{ok:true,missing:[]},consoleErrors:[],references:[],duplicateIds:[],occluded:[],noJavaScript:[],print:{ok:true},smallText:[{component:'diag',text:'Compact edge label',fontSize:8.314},{component:'diag',text:'Boundary label',fontSize:9.999}],interactionFailures:[{name:'diagram-fit',component:'diag',reason:'Insufficient fit',measurement:{requiredWidth:1200,clientWidth:800}}]};
  const diags=explainerObservationDiagnostics({artifact:artifact('diag-dummy','<!doctype html><html></html>'),allObservations:[base]});
