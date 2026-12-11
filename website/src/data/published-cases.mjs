@@ -117,6 +117,13 @@ export const PUBLISHED_CASES = [
     lang: 'en',
   },
   {
+    artifact: 'cases/ollama-host-proxy-scheduler-runner.architecture.html',
+    input: 'cases/ollama-host-proxy-scheduler-runner.architecture.json',
+    title: 'Ollama: Host Guard, Cloud Proxy, Scheduler & llama-server',
+    description: "Explore Ollama's loopback-only Host guard, zstd-capped :cloud passthrough, Ed25519 realm verification, VRAM eviction scheduler, and 127.0.0.1 llama-server at 41f5fe1.",
+    lang: 'en',
+  },
+  {
     artifact: 'cases/explainer/tls-first-visit.html',
     input: 'cases/explainer/tls-first-visit.archify.md',
     title: 'What happens when a browser opens an HTTPS site for the first time?',
