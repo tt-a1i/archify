@@ -1810,25 +1810,34 @@ test('static chart grid and slice rules stay readable in Chrome, print and image
  doc.sources=[];
  doc.panels=[{id:'results',title:'Measured delays',span:12,blocks:[
   {id:'trend',type:'chart',text:'xychart-beta\n x-axis [A, B]\n y-axis "Milliseconds" 0 --> 10\n bar [3, 8]'},
+  {id:'horizontal',type:'chart',text:'xychart-beta horizontal\n x-axis ["Cache lookup", "Network request"]\n y-axis "ms" 0 --> 100\n bar [42, 88]'},
   {id:'share',type:'chart',text:'pie\n "Cache": 3\n "Database": 8'},
  ]}];
  const file=artifact('static-chart-rules',renderExplainer(doc));
  const browser=new ChromeVisualBrowser(chrome);
  const chartStyles=()=>pageValue(browser,`(()=>{
   const style=selector=>getComputedStyle(document.querySelector(selector));
+  const hSvg=document.querySelectorAll('.chart svg')[1];
+  const hBox=hSvg.getBoundingClientRect();
+  const hLabelEls=[...hSvg.querySelectorAll('.pele-axis-labels text')];
+  const hLabels=hLabelEls.map(t=>t.getBoundingClientRect());
   return {dash:style('.pele-grid').strokeDasharray,axisNumbers:style('.pele-axis-labels text').fontVariantNumeric,
+   axisFontSize:getComputedStyle(hLabelEls[0]).fontSize,
    sliceStroke:style('.pele-slice').stroke,sliceWidth:style('.pele-slice').strokeWidth,
-   paper:style('#results').backgroundColor};
+   paper:style('#results').backgroundColor,
+   clippedLabels:hLabels.filter(r=>r.left<hBox.left-1||r.right>hBox.right+1).length};
  })()`);
  try{
   for(const theme of ['light','dark']){
    const {overflowElements,smallText,consoleErrors}=await inspectPublicHtml(browser,{artifactPath:file,width:760,theme,keyboard:false});
    assert.deepEqual({overflowElements,smallText,consoleErrors},{overflowElements:[],smallText:[],consoleErrors:[]},theme);
-   const {dash,axisNumbers,sliceStroke,sliceWidth,paper}=await chartStyles();
+   const {dash,axisNumbers,axisFontSize,sliceStroke,sliceWidth,paper,clippedLabels}=await chartStyles();
    assert.notEqual(dash,'none');
    assert.equal(axisNumbers,'tabular-nums');
+   assert.equal(axisFontSize,'11px',theme);
    assert.equal(sliceStroke,paper);
    assert.equal(sliceWidth,'2px');
+   assert.equal(clippedLabels,0,theme);
   }
   for(const format of ['png','webp','jpeg']){
    const image=await pageValue(browser,`(async()=>{

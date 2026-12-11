@@ -280,7 +280,7 @@ td{min-width:112px;color:var(--secondary)}
 /* Static chart rules and numerals use the reader typography without changing series colors. */
 .chart .pele-grid{stroke:color-mix(in srgb,var(--ink) 9%,transparent);stroke-dasharray:2 6;stroke-width:1}
 .chart .pele-axis{stroke:var(--rule-strong);stroke-width:1}
-.chart :is(.pele-axis-labels,.pele-axis-titles){font-size:12px;font-variant-numeric:tabular-nums}
+.chart :is(.pele-axis-labels,.pele-axis-titles){font-variant-numeric:tabular-nums}
 .chart :is(.pele-axis-labels,.pele-axis-titles) text{fill:var(--muted)}
 .chart .pele-slices{stroke:var(--panel);stroke-width:2}
 .chart figcaption{font-size:12px;color:var(--muted);margin-top:8px;padding:0 4px}
@@ -584,7 +584,7 @@ dialog::backdrop{background:rgb(10 10 12/.55);backdrop-filter:blur(2px)}
 /* Narrow desktop windows */
 @media(max-width:1255px){.diagram-panel,.diagram-panel+.panel,.panel:has(+.diagram-panel){grid-column:span 12}}
 @media(max-width:1100px){:root{--panel-pad:16px}.shell{width:calc(100% - 40px)}.masthead{align-items:flex-start;flex-wrap:wrap}.board{gap:12px}.panel-head{padding-block:12px}.panel-body{padding-block:14px 16px}}
-@media(max-width:760px){.shell{width:calc(100% - 24px)}.board{display:flex;flex-direction:column}.sources ol{grid-template-columns:1fr}h1{font-size:22px}.answer-panel .verdict{font-size:18px}.steps li{padding-left:34px}.chart :is(.pele-axis-labels,.pele-axis-titles){font-size:13px}.js .tools{position:relative;min-width:0;max-width:100%;flex-wrap:wrap}.tools .tool-menu{position:static}.tools .menu-options{left:0;right:auto;max-width:100%;top:calc(100% + 6px)}}
+@media(max-width:760px){.shell{width:calc(100% - 24px)}.board{display:flex;flex-direction:column}.sources ol{grid-template-columns:1fr}h1{font-size:22px}.answer-panel .verdict{font-size:18px}.steps li{padding-left:34px}.js .tools{position:relative;min-width:0;max-width:100%;flex-wrap:wrap}.tools .tool-menu{position:static}.tools .menu-options{left:0;right:auto;max-width:100%;top:calc(100% + 6px)}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
 
 /* Print */
