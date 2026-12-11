@@ -146,13 +146,31 @@ function placeCategoryTitle(svg, depth, fontSize) {
   return { svg: svg.slice(0, at) + text + svg.slice(at + match[0].length), depth: y + fontSize * 0.35 };
 }
 
-// Pele applies %%{init: {...}}%% before it renders, and a header value still wins over the
-// directive. Reading that one field keeps the fitter off a chart drawn horizontally.
+// Pele reads chartOrientation from an init directive or a frontmatter config block before it
+// renders, and a header value still wins over both. Reading that one field keeps the fitter off
+// a chart drawn horizontally. Only the nested xyChart key counts in frontmatter: Pele ignores a
+// top-level chartOrientation, so this module ignores it too.
 function directiveDirection(text) {
   let direction;
   for (const [, body] of text.replace(/'/gu, '"').matchAll(/%%\{([\s\S]*?)\}%%/gu)) {
     const value = /"chartOrientation"\s*:\s*"(horizontal|vertical)"/u.exec(body)?.[1];
     if (value) direction = value;
+  }
+  if (direction) return direction;
+  const frontMatter = /^---\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)/u.exec(text)?.[1];
+  if (!frontMatter) return direction;
+  const flow = /xyChart\s*:\s*\{[^}]*?chartOrientation\s*:\s*["']?(horizontal|vertical)["']?/u.exec(frontMatter)?.[1];
+  if (flow) return flow;
+  let xyIndent = -1;
+  for (const line of frontMatter.split(/\r?\n/u)) {
+    const indent = line.length - line.trimStart().length;
+    if (xyIndent < 0) {
+      if (/^\s*xyChart\s*:/u.test(line)) xyIndent = indent;
+      continue;
+    }
+    if (line.trim() && indent <= xyIndent) break;
+    const value = /^\s*chartOrientation\s*:\s*["']?(horizontal|vertical)["']?/u.exec(line)?.[1];
+    if (value) return value;
   }
   return direction;
 }
