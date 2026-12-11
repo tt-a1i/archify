@@ -129,7 +129,7 @@ Omit `meta.animation`. The Viewer’s Live/Still button controls playback, and t
 - Child diagrams may set `meta.parentHref`. The header Back control appears when `parentHref` or URL `?from=` is present.
 - Examples: sibling pair `examples/drilldown-platform.architecture.json` ↔ `examples/drilldown-integrations.architecture.json`; multi-child `examples/drilldown-overview.architecture.json`.
 
-Read `references/viewer-runtime.md` only when the user explicitly asks for Share Cards, Route/Reach cards, motion, deep links, presentation, search/focus, or another Viewer Runtime feature.
+Read `references/viewer-runtime.md` only when the user explicitly asks for Share Cards, Route/Reach cards, motion, deep links, presentation, search/focus, or another Viewer Runtime feature. To adjust Story or Journey autoplay pacing in diagram JSON, see [Authored playback dwell](references/authoring-contract.md#authored-playback-dwell).
 
 ## Setup and fallback
 

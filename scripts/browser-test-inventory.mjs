@@ -71,4 +71,5 @@ export const browserTestFiles = [
   'visual-check.test.mjs',
   'tree-timeline-showcase-layout.test.mjs',
   'return-link-browser.test.mjs',
+  'autoplay-dwell-browser.test.mjs',
 ];

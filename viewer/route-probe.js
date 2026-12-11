@@ -37,7 +37,7 @@
       var journeyStartedAt = 0;
       var journeyElapsedMs = 0;
       var journeyOwnerToken = 0;
-      var JOURNEY_DWELL_MS = 1100;
+      var JOURNEY_DWELL_MS = Archify.motionConfig.dwell.journeyStepMs;
 
       function nodes() {
         return Array.prototype.slice.call(svg.querySelectorAll('[data-node-id]'));

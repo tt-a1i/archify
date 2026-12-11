@@ -253,6 +253,7 @@ export function renderDiagramHtml({ template, diagramType, meta, svg, cards, sou
     feedbackLinks: meta.feedback_links !== false,
     returnLink: normalizeReturnLink(meta.return),
     sourceEvidence,
+    motion: meta.motion || null,
     explanations: diagram ? collectExplanations(diagramType, diagram) : null,
     payloads: diagram ? collectPayloads(diagramType, diagram) : null,
   });

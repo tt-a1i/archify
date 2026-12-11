@@ -8,6 +8,7 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 ### Added
 
+- **Authored Story and Journey autoplay dwell (`meta.motion.dwell`, #57).** Diagrams across all ten native families can optionally set integer millisecond dwell bounds (`1100`–`60000` ms) for `storyFollowMinMs` (default `1100`), `journeyStepMs` (default `1100`), and `viewIntervalMs` (default `3200`). Story follow beats keep `max(storyFollowMinMs, viewIntervalMs / beatCount)`, and absent, partial, malformed, or out-of-bounds values fall back per key to the defaults.
 - **Bundled Brazilian Portuguese Viewer catalog.** Set `meta.locale: "pt-BR"` to localize all 542 Viewer messages without `meta.translations`. Authored diagram content stays unchanged.
 
 ### Fixed

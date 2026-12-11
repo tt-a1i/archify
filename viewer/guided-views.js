@@ -49,8 +49,8 @@
       var storyPulseOwnerToken = 0;
       var storyPulseGeneration = 0;
       var autoplayPending = false;
-      var VIEW_INTERVAL_MS = 3200;
-      var STORY_FOLLOW_MIN_DWELL_MS = 1100;
+      var VIEW_INTERVAL_MS = Archify.motionConfig.dwell.viewIntervalMs;
+      var STORY_FOLLOW_MIN_DWELL_MS = Archify.motionConfig.dwell.storyFollowMinMs;
       var STORY_FOLLOW_DURATION_MS = 320;
       var chapterButtons = [];
       var handoffGeneration = 0;

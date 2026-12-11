@@ -6299,6 +6299,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <!-- ARCHIFY:PAYLOADS_DATA -->
     <!-- ARCHIFY:SOURCE_EVIDENCE_DATA -->
     <!-- ARCHIFY:I18N_DATA -->
+    <!-- ARCHIFY:MOTION_DATA -->
     <!-- Main Diagram -->
     <div class="diagram-container" data-detail-level="read"
          data-preset-badge-editorial-plate="{{i18n:viewer.preset.badge.editorialPlate}}">
@@ -6797,6 +6798,28 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       catch (_) { return { locale: 'en', messages: {} }; }
     })();
     Archify.locale = archifyI18nData.locale || 'en';
+
+    // Authored playback pacing. Delivered artifacts may carry an optional
+    // motion data block (meta.motion.dwell); absent, malformed, null, or
+    // out-of-bounds values fall back to the readability-floor defaults.
+    Archify.motionConfig = (function () {
+      var node = document.getElementById('archify-motion-data');
+      var authored = null;
+      try { authored = node ? JSON.parse(node.textContent || '{}') : null; }
+      catch (_) { authored = null; }
+      var dwell = authored && typeof authored === 'object' && authored.dwell && typeof authored.dwell === 'object' ? authored.dwell : {};
+      var DEFAULTS = { storyFollowMinMs: 1100, journeyStepMs: 1100, viewIntervalMs: 3200 };
+      function readMs(value, fallback) {
+        return typeof value === 'number' && Number.isFinite(value) && value >= 1100 && value <= 60000 ? value : fallback;
+      }
+      return {
+        dwell: {
+          storyFollowMinMs: readMs(dwell.storyFollowMinMs, DEFAULTS.storyFollowMinMs),
+          journeyStepMs: readMs(dwell.journeyStepMs, DEFAULTS.journeyStepMs),
+          viewIntervalMs: readMs(dwell.viewIntervalMs, DEFAULTS.viewIntervalMs)
+        }
+      };
+    })();
 
     function viewerText(key, values) {
       var messages = archifyI18nData.messages || {};
@@ -14786,7 +14809,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       var journeyStartedAt = 0;
       var journeyElapsedMs = 0;
       var journeyOwnerToken = 0;
-      var JOURNEY_DWELL_MS = 1100;
+      var JOURNEY_DWELL_MS = Archify.motionConfig.dwell.journeyStepMs;
 
       function nodes() {
         return Array.prototype.slice.call(svg.querySelectorAll('[data-node-id]'));

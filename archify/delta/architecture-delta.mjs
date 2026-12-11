@@ -235,6 +235,7 @@ function presentation({ meta, layout, cards }) {
     translations: Object.keys(meta.translations || {}).length ? meta.translations : undefined,
     subtitle: meta.subtitle,
     animation: meta.animation,
+    motion: meta.motion,
     visual_preset: meta.visual_preset,
     quality_profile: meta.quality_profile,
     engineering_profile: meta.engineering_profile,

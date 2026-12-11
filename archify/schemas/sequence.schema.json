@@ -50,6 +50,7 @@
           "description": "false hides the page footer with feedback and GitHub star links."
         },
         "return": { "$ref": "common.schema.json#/$defs/returnLink" },
+        "motion": { "$ref": "common.schema.json#/$defs/motion" },
         "visual_preset": {
           "$ref": "common.schema.json#/$defs/visualPreset"
         },

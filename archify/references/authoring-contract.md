@@ -672,3 +672,13 @@ an appropriate legend label for make-up work. Keep the node label meaningful:
 icons are decorative and are hidden from assistive technology.
 
 See [holiday planning](../examples/holiday-planning.workflow.json) for a complete workflow example.
+
+## Authored playback dwell
+
+Native diagrams can override the Viewer's default autoplay dwell via optional `meta.motion.dwell` (schema: `common.schema.json#/$defs/motion`). All three fields are optional integer durations in milliseconds, bounded to `1100`–`60000` ms so readability floors remain intact:
+
+- `journeyStepMs` (default `1100` ms): **active in delivered diagrams**; sets the dwell per Route Journey step (`viewer/route-probe.js`).
+- `storyFollowMinMs` (default `1100` ms): **inactive in delivered native diagrams** (`meta.views` / `viewer/guided-views.js` is not bundled into `archify/assets/template.html` on `dev`); retained in the schema, `Archify.motionConfig.dwell`, and `viewer/guided-views.js` as the minimum dwell per Story follow beat.
+- `viewIntervalMs` (default `3200` ms): **inactive in delivered native diagrams** (same as `storyFollowMinMs`); retained as the chapter / Guided View autoplay interval, where the follow-beat formula is `max(storyFollowMinMs, viewIntervalMs / beatCount)`.
+
+Omitted fields, an absent `meta.motion` block, or malformed/out-of-bounds runtime data fall back per key to the defaults above.
