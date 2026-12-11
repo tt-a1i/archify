@@ -7,6 +7,14 @@ Base-vs-candidate screenshots of the README sponsors section after adding the pa
 - Base = `origin/dev` / `origin/main` before the change; candidate = this PR branch. The README sponsor sections are identical on `dev` and `main`, and the screenshots captured from both branches are pixel-identical, so this single set applies to both PRs.
 - Logo: the sponsor-supplied lockup that includes 「做最稳定的 API 中转站」 (`yuzu-sponsor-light.svg` / `yuzu-sponsor-dark.svg`), stored as `docs/assets/sponsors/yuzuapi-logo-{light,dark}.svg` (line endings normalized to LF).
 
+## Update: PackyCode removed, Yuzuapi moved to second (2026-12-12)
+
+- Owner follow-up: remove PackyCode from the README sponsor sections and put Yuzuapi second in the paid sponsors table. The paid order is now OpenLux, Yuzuapi, Infistar; the Devin featured block above is unchanged.
+- `docs/assets/sponsors/packycode-logo.png` was deleted because, after the README rows were removed, nothing else in the repository referenced it.
+- Each sponsor occupies its own `<tr>` (logo cell + text cell; the EN/JA Infistar entry is a full-width banner row), so the order is simply the row order. The separate Devin table above the paid table is untouched.
+- `README_JA.md` never listed PackyCode and already had OpenLux, Yuzuapi, so it is unchanged by this update.
+- Screenshots below were recaptured with the same method (2×, `domcontentloaded`, GitHub-like markdown CSS, 1100 px viewport, light and dark). Base is still `origin/dev` / `origin/main` before any Yuzuapi change.
+
 | File | Role |
 | --- | --- |
 | `readme-en-base-dark-sponsors.png` | README sponsors section |
