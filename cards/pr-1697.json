@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1697,
+  "author": "humingyu234",
+  "title": "fix(workflow): fail schema 2 standard when a label covers another route",
+  "mergedAt": "2026-12-11T01:14:44Z",
+  "mergeCommit": "da539e275e7a65db02371a2f622435b39946888f",
+  "url": "https://github.com/tt-a1i/archify/pull/1697"
+}
