@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1693,
+  "author": "weiox",
+  "title": "fix(browser): disable AutofillAiWalletPrivatePasses to prevent Windows account lockout (#1692)",
+  "mergedAt": "2026-12-11T01:03:28Z",
+  "mergeCommit": "c197e8f168b0bce25a95410cc8c576bb03c088dc",
+  "url": "https://github.com/tt-a1i/archify/pull/1693"
+}
