@@ -770,7 +770,7 @@ test('patch quality changes resolve shorthand under the new context and preserve
   fs.writeFileSync(input,source);fs.writeFileSync(replacement,'## Notes {#notes}\n\nEdited note.\n\n');
   const first=run(['deliver','explainer',input,output,'--quality','showcase','--json']);assert.equal(first.status,0,first.stdout+first.stderr);
   const change=run(['patch','explainer',output,'notes',replacement,patched,'--quality','standard','--json']);assert.equal(change.status,0,change.stdout+change.stderr);
-  const saved=bundle(patched);assert.equal(saved.quality,'standard');assert.equal(saved.sourceText,source.replace('Original note.','Edited note.'));
+  const saved=bundle(patched);assert.equal(saved.quality,'standard');assert.equal(saved.draftOmitted,true);assert.equal(saved.source.sha256,sha(Buffer.from(source.replace('Original note.','Edited note.'))));
   assert.equal(saved.document.panels[1].id,'graph');assert.equal(saved.document.panels[1].blocks[0].spec.connections.length,10);
   const checked=run(['check',patched,'--json','--require-provenance']);assert.equal(checked.status,0,checked.stdout+checked.stderr);
 });
@@ -781,7 +781,7 @@ test('explainer CLI binds original draft bytes through validate, deliver and str
   assert.equal(JSON.parse(validation.stdout).candidate.sha256,sha(fs.readFileSync(input)));
   const delivery=run(['deliver','explainer',input,output,'--json']);assert.equal(delivery.status,0,delivery.stdout+delivery.stderr);
   const receipt=JSON.parse(delivery.stdout);assert.equal(receipt.specification.sha256,sha(fs.readFileSync(input)));assert.equal(receipt.artifact.sha256,sha(fs.readFileSync(output)));
-  const frozen=bundle(output);assert.equal(frozen.sourceText,fs.readFileSync(input,'utf8'));assert.equal(path.isAbsolute(frozen.sourcePath),false);assert.equal(fs.realpathSync(path.resolve(path.dirname(output),frozen.sourcePath)),fs.realpathSync(input));
+  const frozen=bundle(output);assert.equal(frozen.draftOmitted,true);assert.equal(frozen.source.sha256,sha(fs.readFileSync(input)));assert.equal(frozen.sourcePath,undefined);
   const check=run(['check',output,'--json','--require-provenance']);assert.equal(check.status,0,check.stdout+check.stderr);assert.equal(JSON.parse(check.stdout).deliveryReceiptId,receipt.receiptId);
 });
 
@@ -1085,7 +1085,7 @@ test('literal heading separators survive public validate, deliver and finalize (
       assert.equal(JSON.parse(result.stdout).ok,true,result.stdout);
       if(command!=='validate') {
         const saved=bundle(output);
-        assert.equal(saved.sourceText,source);
+        assert.equal(saved.draftOmitted,true);assert.equal(saved.source.sha256,sha(fs.readFileSync(input)));
         assert.equal(saved.document.meta.title,`Title${separator}continued`);
         assert.equal(saved.document.meta.id,'heading');
         assert.equal(saved.document.panels[0].title,`Question${separator}continued`);
@@ -1106,7 +1106,7 @@ test('workflow shorthand carries page locale into rendered lane labels (#1082)',
     const result=run(['deliver','explainer',input,output,'--quality','standard','--json']);
     assert.equal(result.status,0,result.stdout+result.stderr);
     const frozen=bundle(output),html=fs.readFileSync(output,'utf8');
-    assert.equal(frozen.sourceText,source);
+    assert.equal(frozen.draftOmitted,true);assert.equal(frozen.source.sha256,sha(fs.readFileSync(input)));
     assert.equal(frozen.document.panels[0].blocks[0].spec.lanes[1].label,label);
     assert.ok(html.includes(`data-node-context="${label}"`),locale||'default');
     assert.ok(html.includes(`<title>Roll back · ${label}</title>`),locale||'default');
