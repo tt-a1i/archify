@@ -65,7 +65,7 @@ function recoverSiblingDraft(artifactPath, previous) {
         let bytes;
         try {
           const stat = fs.lstatSync(candidate);
-          if (!stat.isFile()) continue;
+          if (!stat.isFile() || stat.size > 16 * 1024 * 1024) continue;
           bytes = fs.readFileSync(candidate);
         } catch { continue; }
         if (createHash('sha256').update(bytes).digest('hex') !== previous.source?.sha256) continue;

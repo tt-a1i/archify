@@ -948,6 +948,50 @@ test('reader serialization omits private bindings for Windows paths and missing 
   }
 });
 
+test('portableBundle under a Windows home retains baseDir so patching finds the draft in the parent directory (#1669)', async t => {
+  const dir = fs.realpathSync(temp(t)), sourceText = JSON.stringify(fixture());
+  const prepared = await prepareExplainer(sourceText, {inputPath:path.join(dir,'draft.json')});
+  const home = 'C:\\Users\\alice\\project';
+  const bundle = rebindPreparedBundle({...prepared,
+    sourcePath:`${home}\\draft.json`,
+    baseDir:home,
+    inputPath:'C:\\Users\\alice\\AppData\\Local\\Temp\\archify-explainer-patch-random\\patched-draft.json'}, {sourceText:prepared.sourceText,document:prepared.document,sourceMap:prepared.sourceMap,format:prepared.format,diagnostics:prepared.diagnostics});
+  const render = pageDirectory => renderExplainer(bundle.document, {preparedBundle:bundle, sourceText:bundle.sourceText,
+    sourceMap:bundle.sourceMap, preparedSources:bundle.preparedSources, preparedDiagrams:bundle.preparedDiagrams, pageDirectory});
+  const unpack = html => unpackPageBundle(JSON.parse(scanHtml(html).scripts.find(s=>s.attrs.id==='archify-explainer-prepared').text));
+  const page = unpack(render(`${home}\\output`));
+  assert.equal(page.baseDir, '..', 'same-home baseDir stays relative instead of being dropped');
+  assert.equal(page.digest, createHash('sha256').update(JSON.stringify({...page,digest:undefined})).digest('hex'));
+  const crossVolume = unpack(render('D:\\Users\\alice\\project\\output'));
+  assert.equal(crossVolume.baseDir, null, 'a baseDir on another volume must not be mistaken for the output directory');
+  const output = path.join(dir, 'output');
+  fs.mkdirSync(output, {recursive:true});
+  const artifact = path.join(output, 'page.html');
+  fs.writeFileSync(artifact, render(`${home}\\output`));
+  fs.writeFileSync(path.join(dir, 'patch-document.archify.json'), sourceText);
+  const replacement = path.join(dir, 'replacement.json');
+  fs.writeFileSync(replacement, JSON.stringify({...fixture().panels[0], title:'Updated first panel'}));
+  const result = await preparePanelPatch({artifactPath:artifact, panelId:'first', replacementPath:replacement});
+  assert.equal(result.sourcePath, path.join(dir, 'patch-document.archify.json'), 'patching through the retained baseDir finds the draft in the parent directory');
+  assert.match(result.sourceText, /Updated first panel/, 'the patch applies onto the recovered draft');
+});
+
+test('guessed draft recovery skips files over the 16 MiB cap (#1669)', async t => {
+  const dir = fs.realpathSync(temp(t)), {artifact} = deliver(dir), bundle = read(artifact);
+  const big = Buffer.alloc(16 * 1024 * 1024 + 1, 0x78);
+  bundle.source.sha256 = createHash('sha256').update(big).digest('hex');
+  bundle.source.bytes = big.length;
+  bundle.digest = createHash('sha256').update(JSON.stringify({...bundle,digest:undefined})).digest('hex');
+  fs.writeFileSync(artifact, fs.readFileSync(artifact, 'utf8').replace(/(<script type="application\/json" id="archify-explainer-prepared">)[\s\S]*?(<\/script>)/, (_, open, close) => open + JSON.stringify(packPageBundle(bundle)) + close));
+  fs.writeFileSync(path.join(dir, 'patch-document.archify.md'), big);
+  const replacement = path.join(dir, 'replacement.json');
+  fs.writeFileSync(replacement, JSON.stringify({...fixture().panels[0], title:'Updated first panel'}));
+  await assert.rejects(preparePanelPatch({artifactPath:artifact, panelId:'first', replacementPath:replacement}), error => {
+    assert.ok(error.archifyDiagnostics?.some(entry => entry.message?.includes('no matching draft file was found')), `expected the no-matching-draft failure, got: ${error.message}`);
+    return true;
+  });
+});
+
 for (const [name, file, data, message] of [
   ['ambiguous separators', 'data.csv', 'name,value\nNorth,"1,25"\nSouth,3\n', /Column "value" in data row 1 needs a single numeric value/],
   ['numeric precision loss', 'data.csv', 'name,value\nNorth,9007199254740993\nSouth,3\n', /Column "value" in data row 1 loses numeric precision.*9007199254740993/],
