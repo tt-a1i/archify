@@ -294,6 +294,10 @@ export function chromeVisualBrowserArgs(profileRoot, {
     '--disable-background-timer-throttling',
     '--disable-backgrounding-occluded-windows',
     '--disable-renderer-backgrounding',
+    // Prevent Chromium's blank-password LogonUser probe on fresh temporary
+    // profiles from accumulating Windows Security Event 4625 failures and
+    // tripping local account lockout (Event 4740) across repeated headless runs.
+    '--disable-features=AutofillAiWalletPrivatePasses',
     '--force-device-scale-factor=1',
     `--user-data-dir=${profileRoot}`,
     'about:blank',

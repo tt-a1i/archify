@@ -532,6 +532,16 @@ test('visual-check disables the Chrome sandbox only for root or an explicit envi
   assert.equal(root.includes('--no-sandbox'), true);
 });
 
+test('headless Chrome args disable AutofillAiWalletPrivatePasses to avoid Windows blank-password logon probes', () => {
+  const args = chromeVisualBrowserArgs(path.join(tmp, 'chrome-profile'), { env: {}, getuid: null });
+  const disabledFeatures = args
+    .filter((arg) => arg.startsWith('--disable-features='))
+    .flatMap((arg) => arg.slice('--disable-features='.length).split(','))
+    .map((name) => name.trim())
+    .filter(Boolean);
+  assert.ok(disabledFeatures.includes('AutofillAiWalletPrivatePasses'));
+});
+
 test('browser-check reports a restricted macOS launch before spawning desktop Chrome', async () => {
   const app = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
   let launches = 0;
