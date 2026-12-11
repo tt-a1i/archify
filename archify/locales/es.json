@@ -121,6 +121,7 @@
   "viewer.motion.hidden": "Animación pausada mientras esta página está oculta",
   "viewer.motion.yielding": "Pausar animación; cediendo a {owner}",
   "viewer.motion.yielding.title": "Vista previa en vivo activada · cediendo a {owner}",
+  "viewer.motion.speed": "Velocidad de la animación {speed}; clic para cambiar",
   "viewer.owner.route": "Sonda de ruta",
   "viewer.owner.lens": "Lente semántico",
   "viewer.owner.relationship": "Vista previa de relación",

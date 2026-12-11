@@ -95,6 +95,7 @@
   "viewer.motion.hidden": "Animation suspendue pendant que la page est masquée",
   "viewer.motion.yielding": "Mettre l'animation en pause ; cède actuellement la place à {owner}",
   "viewer.motion.yielding.title": "Aperçu en direct activé · cède la place à {owner}",
+  "viewer.motion.speed": "Vitesse de l'animation {speed} ; cliquer pour changer",
   "viewer.owner.route": "Sonde d'itinéraire",
   "viewer.owner.lens": "Lentille sémantique",
   "viewer.owner.relationship": "Aperçu de relation",

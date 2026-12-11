@@ -109,6 +109,7 @@
   "viewer.motion.hidden": "หยุดการเคลื่อนไหวชั่วคราวขณะหน้านี้ถูกซ่อน",
   "viewer.motion.yielding": "หยุดการเคลื่อนไหวชั่วคราว ขณะนี้กำลังหลีกทางให้ {owner}",
   "viewer.motion.yielding.title": "เปิดพรีวิวแบบเคลื่อนไหวแล้ว · กำลังหลีกทางให้ {owner}",
+  "viewer.motion.speed": "ความเร็วแอนิเมชัน {speed} คลิกเพื่อเปลี่ยน",
   "viewer.owner.route": "ตัวสำรวจเส้นทาง",
   "viewer.owner.lens": "เลนส์เชิงความหมาย",
   "viewer.owner.relationship": "ตัวอย่างความสัมพันธ์",

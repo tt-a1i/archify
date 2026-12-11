@@ -109,6 +109,7 @@
   "viewer.motion.hidden": "页面不可见时已暂停动效",
   "viewer.motion.yielding": "暂停动效；当前让位于{owner}",
   "viewer.motion.yielding.title": "动态预览已启用 · 正在让位于{owner}",
+  "viewer.motion.speed": "动画速度 {speed}，点击切换",
   "viewer.owner.route": "路径探测",
   "viewer.owner.lens": "语义透镜",
   "viewer.owner.relationship": "关系预览",

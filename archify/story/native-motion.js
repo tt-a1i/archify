@@ -5,9 +5,12 @@
        ============================================================ */
     Archify.motionGovernor = (function () {
       var STORAGE_KEY = 'archify-motion';
+      var SPEED_KEY = 'archify-motion-speed';
+      var SPEEDS = [1, 0.5, 1.5];
       var html = document.documentElement;
       var svg = document.querySelector('.diagram-container svg');
       var btn = document.getElementById('btn-motion');
+      var speedBtn = document.getElementById('btn-motion-speed');
       var label = document.getElementById('motion-label');
       var motionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
       var rendering = html.hasAttribute('data-motion-render');
@@ -37,6 +40,10 @@
       var entryPending = new Set();
       var flowCount = 0;
       var sequencePlan = null;
+      // The reader speed rescales the planned cycle and start delays. Keyframes
+      // are percentages of the cycle, so geometry and recordings keep 1x timing.
+      var speed = 1;
+      var timeline = { cycle: 0, delays: [] };
 
       // Runtime decoration carries geometry and tree visibility only. Keep each
       // flow beside its authored edge so transforms, clipping and crossover
@@ -481,21 +488,20 @@
           };
         }
         writeKeyframes(active, windows, extras, cycle);
-        svg.style.setProperty('--flow-cycle', cycle.toFixed(3) + 's');
-        html.style.setProperty('--flow-cycle-chrome', cycle.toFixed(3) + 's');
+        timeline.cycle = cycle;
         active.forEach(function (record) {
           var gap = Math.min(0.22, record.travel * 0.28);
           record.layers.forEach(function (layer) {
             var flow = layer.flow;
             flow.style.setProperty('--flow-len', record.len.toFixed(1) + 'px');
-            flow.style.setProperty('--flow-delay', (record.depart + (layer.packet || 0) * gap).toFixed(3) + 's');
+            timeline.delays.push({ element: flow, seconds: record.depart + (layer.packet || 0) * gap });
             flow.style.setProperty('--flow-dash', layer.dash.toFixed(1) + 'px');
             flow.style.setProperty('--flow-shift', layer.shift.toFixed(1) + 'px');
             flow.style.setProperty('--flow-name', 'archify-relay-' + layer.kind + '-' + record.index);
             if (layer.dasharray) flow.style.setProperty('--flow-dasharray', layer.dasharray);
           });
           if (record.ripple) {
-            record.ripple.style.setProperty('--flow-delay', (record.depart + record.travel).toFixed(3) + 's');
+            timeline.delays.push({ element: record.ripple, seconds: record.depart + record.travel });
             record.ripple.style.setProperty('--flow-name', 'archify-relay-ripple');
           }
         });
@@ -506,6 +512,16 @@
           });
         });
         flowCount = active.length + extras.length;
+      }
+      function applySpeed() {
+        if (!timeline.cycle) return;
+        var scale = 1 / speed;
+        var cycle = (timeline.cycle * scale).toFixed(3) + 's';
+        svg.style.setProperty('--flow-cycle', cycle);
+        html.style.setProperty('--flow-cycle-chrome', cycle);
+        timeline.delays.forEach(function (entry) {
+          entry.element.style.setProperty('--flow-delay', (entry.seconds * scale).toFixed(3) + 's');
+        });
       }
       function settleEntry() {
         entryPending.clear();
@@ -547,6 +563,26 @@
           else localStorage.setItem(STORAGE_KEY, 'live');
         } catch (_) {}
       }
+      function readSpeed() {
+        var stored = null;
+        try { stored = localStorage.getItem(SPEED_KEY); } catch (_) {}
+        for (var i = 0; i < SPEEDS.length; i++) if (String(SPEEDS[i]) === stored) return SPEEDS[i];
+        return 1;
+      }
+      function writeSpeed() {
+        try {
+          if (speed === 1) localStorage.removeItem(SPEED_KEY);
+          else localStorage.setItem(SPEED_KEY, String(speed));
+        } catch (_) {}
+      }
+      function setSpeed(next) {
+        if (rendering || SPEEDS.indexOf(next) < 0) return speed;
+        speed = next;
+        writeSpeed();
+        applySpeed();
+        render();
+        return speed;
+      }
       function reducedMotion() {
         return !rendering && !!(motionQuery && motionQuery.matches);
       }
@@ -573,6 +609,13 @@
         renderAmbient(paused || owner || html.hasAttribute('data-embed') || html.hasAttribute('data-share-playback') || html.hasAttribute('data-document-hidden'));
         btn.setAttribute('aria-pressed', paused ? 'false' : 'true');
         btn.disabled = systemPaused;
+        if (speedBtn) {
+          var speedText = speed + '×';
+          speedBtn.hidden = rendering || paused || !flowCount || html.hasAttribute('data-embed') || html.hasAttribute('data-share-playback');
+          speedBtn.textContent = speedText;
+          speedBtn.setAttribute('aria-label', viewerText('viewer.motion.speed', { speed: speedText }));
+          speedBtn.title = viewerText('viewer.motion.speed', { speed: speedText });
+        }
         label.textContent = viewerText(paused ? 'viewer.motion.still' : 'viewer.motion.live');
         if (paused && lastEffectivePaused !== true && Archify.routeProbe && Archify.routeProbe.isJourneyPlaying && Archify.routeProbe.isJourneyPlaying()) {
           Archify.routeProbe.pauseJourney({ preserveElapsed: true, reason: systemPaused ? 'reduced-motion' : (hasSuspension() ? 'hidden' : 'still') });
@@ -671,6 +714,7 @@
 
       if (!capable) {
         btn.hidden = true;
+        if (speedBtn) speedBtn.hidden = true;
         html.removeAttribute('data-motion-capable');
         html.removeAttribute('data-motion');
         html.removeAttribute('data-motion-owner');
@@ -682,6 +726,8 @@
           resume: function () { return false; },
           toggle: function () { return false; },
           setMode: function () { return 'still'; },
+          speed: function () { return 1; },
+          setSpeed: function () { return 1; },
           mode: function () { return 'still'; },
           claim: function () { return 0; },
           release: function () { return false; },
@@ -696,7 +742,10 @@
       html.setAttribute('data-motion-capable', 'true');
       btn.hidden = false;
       readerPaused = readStored() !== 'live';
+      if (!rendering) speed = readSpeed();
+      applySpeed();
       btn.addEventListener('click', function () { setPaused(!readerPaused); });
+      if (speedBtn) speedBtn.addEventListener('click', function () { setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]); });
       if (motionQuery) {
         if (typeof motionQuery.addEventListener === 'function') motionQuery.addEventListener('change', render);
         else if (typeof motionQuery.addListener === 'function') motionQuery.addListener(render);
@@ -727,6 +776,8 @@
         pause: function () { return setPaused(true); },
         resume: function () { return setPaused(false); },
         toggle: function () { return setPaused(!readerPaused); },
+        speed: function () { return speed; },
+        setSpeed: setSpeed,
         setMode: function (next, options) {
           setPaused(next === 'still', options);
           return effectivePaused() ? 'still' : 'live';

@@ -109,6 +109,7 @@
   "viewer.motion.hidden": "الحركةُ متوقّفة ما دامت الصفحة مخفيّة",
   "viewer.motion.yielding": "أوقف الحركة؛ تُسلّم الآن إلى {owner}",
   "viewer.motion.yielding.title": "المعاينةُ الحيّة مفعّلة · تُسلّم إلى {owner}",
+  "viewer.motion.speed": "سرعة الحركة {speed}؛ انقر للتغيير",
   "viewer.owner.route": "مسبار المسار",
   "viewer.owner.lens": "العدسة الدلالية",
   "viewer.owner.relationship": "معاينة العلاقة",

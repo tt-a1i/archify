@@ -95,6 +95,7 @@
   "viewer.motion.hidden": "Animazione in pausa mentre la pagina è nascosta",
   "viewer.motion.yielding": "Metti in pausa l'animazione; attualmente cede il posto a {owner}",
   "viewer.motion.yielding.title": "Anteprima dinamica attiva · cede il posto a {owner}",
+  "viewer.motion.speed": "Velocità dell'animazione {speed}; clicca per cambiare",
   "viewer.owner.route": "Esplora percorso",
   "viewer.owner.lens": "Lente semantica",
   "viewer.owner.relationship": "Anteprima relazione",
