@@ -140,8 +140,9 @@ test('Live motion speed rescales every choreography and respects reader context'
   await t.test('speed persists, keeps geometry, and is hidden when Live is not active', async () => {
     await load('architecture');
     await click();
-    await load('architecture', { keepStorage: true });
-    assert.equal((await state()).text, '0.5×', 'a clicked speed survives a reload');
+    assert.equal((await state()).stored, '0.5', 'a clicked speed is written to storage');
+    await load('architecture', { speed: '0.5' });
+    assert.equal((await state()).text, '0.5×', 'a stored speed is restored on load');
     const geometry = () => run(`Array.from(document.querySelectorAll('svg path[data-animate="edge"], svg [data-node-id]')).map(e => e.getBBox().x.toFixed(2) + e.getBBox().width.toFixed(2)).join()`);
     const before = await geometry();
     await click();
