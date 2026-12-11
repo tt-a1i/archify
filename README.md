@@ -115,7 +115,7 @@ Live examples: [First HTTPS visit](https://archify.si/cases/explainer/tls-first-
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsors/Devin_Primary_Logo_Light.svg" />
     <img src="docs/assets/sponsors/Devin_Primary_Logo.svg" alt="Devin" width="320" />
   </picture></a><br/>
-  <strong>Devin Ambassador.</strong> Archify's author is a Devin Ambassador. We added Devin here on our own initiative to show our support and help more developers discover Devin.<br/><br/>
+  Much of Archify's development and automated PR review runs on Devin, so we feature it here on our own initiative to help more developers discover it.<br/><br/>
   <strong><a href="https://devin.ai">Visit Devin →</a></strong>
 </td>
 </tr>

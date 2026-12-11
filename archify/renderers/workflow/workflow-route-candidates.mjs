@@ -1,5 +1,6 @@
 import {
   anchor, asArray, collectAmbiguousCorridors, collectBorderRuns, isFinitePoint,
+  reversedEntryOverlaps, sameReversedEntrySpan,
   joinRoutePoints, labelPoint, normalizeRoutePoints, polylineBendContacts, rectsOverlap,
   routeHonorsEndpointSides, segmentIntersectsRect, segmentRectClearance,
 } from '../shared/geometry.mjs';
@@ -554,6 +555,17 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
         includeSharedEndpoints: () => workflow.schema_version === 2,
         allowShortWorkflowTrunks: workflow.schema_version === 2,
       }).reduce((total, hit) => total + hit.overlapLength, 0);
+      const forwardEntries = reversedEntryOverlaps(points, routed.points);
+      const reverseEntries = reversedEntryOverlaps(routed.points, points);
+      for (const hit of forwardEntries) {
+        if (hit.length + 0.0001 >= 8) continue;
+        sharedCorridorPx += hit.length;
+      }
+      for (const hit of reverseEntries) {
+        if (hit.length + 0.0001 >= 8) continue;
+        if (forwardEntries.some((other) => sameReversedEntrySpan(hit, other))) continue;
+        sharedCorridorPx += hit.length;
+      }
       for (let left = 0; left < points.length - 1; left += 1) {
         for (let right = 0; right < routed.points.length - 1; right += 1) {
           if (properAxisCrossing(points[left], points[left + 1], routed.points[right], routed.points[right + 1])) {

@@ -115,7 +115,7 @@ API 优先读取 Redis，缓存未命中时查询 PostgreSQL 并回填缓存。
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsors/Devin_Primary_Logo_Light.svg" />
     <img src="docs/assets/sponsors/Devin_Primary_Logo.svg" alt="Devin" width="320" />
   </picture></a><br/>
-  <strong>Devin Ambassador。</strong> Archify 作者是 Devin Ambassador。我们自发将 Devin 挂在此处，以表示支持，并帮助更多开发者了解 Devin。<br/><br/>
+  Archify 的很多开发和自动 PR review 都是用 Devin 完成的，我们主动在这里推荐它，帮助更多开发者认识 Devin。<br/><br/>
   <strong><a href="https://devin.ai">了解 Devin →</a></strong>
 </td>
 </tr>
