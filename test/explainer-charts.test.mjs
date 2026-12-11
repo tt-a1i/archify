@@ -401,6 +401,34 @@ test('a top-level chartOrientation key does not override the drawn orientation',
   assert.match(headerWins.svg, /transform="rotate\(-45 [\d.]+ [\d.]+\)">a much longer first category<\/text>/, 'the header orientation still wins over frontmatter');
 });
 
+test('a repeated chartOrientation key in an init directive resolves to the last value', async () => {
+  const { compileExplainerChart } = await import('../archify/explainer/charts.mjs');
+  const chart = compileExplainerChart('%%{init: {"xyChart": {"chartOrientation": "vertical", "chartOrientation": "horizontal"}}}%%\nxychart-beta\n  x-axis ["a much longer first category", "ok", "B", "C", "D", "E"]\n  bar [1, 2, 3, 4, 5, 6]');
+  assert.equal(chart.error, undefined);
+  assert.match(chart.svg, /text-anchor="middle">0<\/text>/, 'the value ticks stay numeric');
+  assert.doesNotMatch(chart.svg, /rotate\(-45|writing-mode="vertical-rl"/);
+  assert.equal(Number(chart.svg.match(/viewBox="[\d.-]+ [\d.-]+ [\d.-]+ ([\d.]+)"/)?.[1]), 500, 'the chart keeps its own height');
+  for (const name of ['a much longer first category', 'ok', 'B', 'C', 'D', 'E']) {
+    assert.equal([...chart.svg.matchAll(new RegExp(`>${name}</text>`, 'g'))].length, 1, name);
+  }
+  const vertical = compileExplainerChart('%%{init: {"xyChart": {"chartOrientation": "horizontal", "chartOrientation": "vertical"}}}%%\nxychart-beta\n  x-axis ["a much longer first category", "ok", "B", "C", "D", "E"]\n  bar [1, 2, 3, 4, 5, 6]');
+  assert.match(vertical.svg, /transform="rotate\(-45 [\d.]+ [\d.]+\)">a much longer first category<\/text>/, 'the last value draws vertical and still gets fitted');
+});
+
+test('a repeated chartOrientation key in frontmatter resolves to the last value', async () => {
+  const { compileExplainerChart } = await import('../archify/explainer/charts.mjs');
+  const chart = compileExplainerChart('---\nconfig:\n  xyChart:\n    chartOrientation: vertical\n    chartOrientation: horizontal\n---\nxychart-beta\n  x-axis ["a much longer first category", "ok", "B", "C", "D", "E"]\n  bar [1, 2, 3, 4, 5, 6]');
+  assert.equal(chart.error, undefined);
+  assert.match(chart.svg, /text-anchor="middle">0<\/text>/, 'the value ticks stay numeric');
+  assert.doesNotMatch(chart.svg, /rotate\(-45|writing-mode="vertical-rl"/);
+  assert.equal(Number(chart.svg.match(/viewBox="[\d.-]+ [\d.-]+ [\d.-]+ ([\d.]+)"/)?.[1]), 500, 'the chart keeps its own height');
+  for (const name of ['a much longer first category', 'ok', 'B', 'C', 'D', 'E']) {
+    assert.equal([...chart.svg.matchAll(new RegExp(`>${name}</text>`, 'g'))].length, 1, name);
+  }
+  const vertical = compileExplainerChart('---\nconfig:\n  xyChart:\n    chartOrientation: horizontal\n    chartOrientation: vertical\n---\nxychart-beta\n  x-axis ["a much longer first category", "ok", "B", "C", "D", "E"]\n  bar [1, 2, 3, 4, 5, 6]');
+  assert.match(vertical.svg, /transform="rotate\(-45 [\d.]+ [\d.]+\)">a much longer first category<\/text>/, 'the last value draws vertical and still gets fitted');
+});
+
 test('a rewritten label keeps authored entities and line breaks', async () => {
   const { compileExplainerChart } = await import('../archify/explainer/charts.mjs');
   const money = compileExplainerChart('xychart-beta\n  x-axis ["A #36;5 fee that runs long", "ok", "B"]\n  bar [1, 2, 3]');
