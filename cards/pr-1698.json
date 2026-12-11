@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1698,
+  "author": "humingyu234",
+  "title": "fix(ci): give each Pages attempt its own artifact name",
+  "mergedAt": "2026-12-11T01:38:30Z",
+  "mergeCommit": "f204a0c91fa0682f07657fb8bf381299162b3bac",
+  "url": "https://github.com/tt-a1i/archify/pull/1698"
+}
