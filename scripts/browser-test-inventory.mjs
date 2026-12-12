@@ -66,6 +66,7 @@ export const browserTestFiles = [
   'code-analysis-review-browser.test.mjs',
   'tree-timeline-showcase-layout.test.mjs',
   'story-choreography-browser.test.mjs',
+  'story-presenter-browser.test.mjs',
   storyMediaBrowserTest,
   'code-analysis-pr-browser.test.mjs',
   'diagram-quality-e2e-browser.test.mjs',
