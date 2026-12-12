@@ -26,9 +26,10 @@ function loadStageRuntimeAssets() {
 const stageLabelsFor = (isZh) => (isZh
   ? {
       play: '播放', pause: '暂停', replay: '重播',
+      present: '演示', exit: '退出', previous: '上一步', next: '下一步',
       video: '视频',
       exporting: '正在导出 1080p 视频…',
-      hint: '空格键播放/暂停 · 点击步骤条跳转 · 支持离线流式导出 1080p 60fps MP4 / WebM 视频',
+      hint: '空格键播放/暂停 · 点击步骤条跳转 · 按 P 演示，左右方向键切换步骤 · 支持离线流式导出 1080p 60fps MP4 / WebM 视频',
       feedbackLabel: '反馈与支持',
       feedbackTagline: '把你想理解、规划或分享的事，变成可以互动的可视化作品。',
       feedbackTrigger: '反馈', feedbackIssue: '提交 Issue', feedbackIssueHint: '反馈问题或功能建议',
@@ -39,9 +40,10 @@ const stageLabelsFor = (isZh) => (isZh
     }
   : {
       play: 'Play', pause: 'Pause', replay: 'Replay',
+      present: 'Present', exit: 'Exit', previous: 'Previous shot', next: 'Next shot',
       video: 'Video',
       exporting: 'Exporting 1080p video…',
-      hint: 'Space to play/pause · Click any step to seek · Streams 1080p 60fps MP4 / WebM offline',
+      hint: 'Space to play/pause · Click any step to seek · P to present · ← → to step · Streams 1080p 60fps MP4 / WebM offline',
       feedbackLabel: 'Feedback and support',
       feedbackTagline: 'Turn anything you want to understand, plan, or share into an interactive visual.',
       feedbackTrigger: 'Feedback', feedbackIssue: 'Open an issue', feedbackIssueHint: 'Bug report or suggestion',
@@ -139,6 +141,7 @@ export function buildStoryStageHtml({ plan, stageSvg, lightSvg, darkSvg, default
     steps: plan.steps.map((step, index) => ({
       index,
       at: step.at,
+      tEnd: step.tEnd ?? plan.steps[index + 1]?.at ?? plan.duration,
       title: step.title,
       body: step.body,
     })),
@@ -170,9 +173,9 @@ body{margin:0;background:var(--stage-bg);color:var(--ink);min-height:100vh;displ
 .shell{width:min(1040px,100%);display:flex;flex-direction:column;gap:10px}
 .bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
 .bar h1{margin:0;font-size:18px;font-weight:650;letter-spacing:-.01em}
-:where(.controls>button,.stage-step){appearance:none;border:1px solid var(--control-border);background-color:var(--control-bg);color:var(--control-ink);border-radius:999px;padding:7px 14px;font:inherit;font-size:12.5px;font-weight:500;line-height:1.2;cursor:pointer}
-:where(.controls>button,.stage-step):hover{border-color:var(--accent);background-color:var(--control-hover)}
-:where(.controls>button,.stage-step):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+:where(.controls button,.stage-step){appearance:none;border:1px solid var(--control-border);background-color:var(--control-bg);color:var(--control-ink);border-radius:999px;padding:7px 14px;font:inherit;font-size:12.5px;font-weight:500;line-height:1.2;cursor:pointer}
+:where(.controls button,.stage-step):hover{border-color:var(--accent);background-color:var(--control-hover)}
+:where(.controls button,.stage-step):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 button:disabled{opacity:.55;cursor:wait}
 ${toolbar.css}
 .stage-toolbar{position:relative;inset:auto;margin:0 0 0 auto}
@@ -239,8 +242,8 @@ ${toolbar.css}
 .step-title{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #stage-status{margin:0;font-size:12px;color:var(--muted)}
 .controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:7px 9px;border-radius:999px;border:1px solid var(--border);background:linear-gradient(180deg,color-mix(in srgb,var(--surface) 90%,#fff),var(--surface));box-shadow:0 1px 0 color-mix(in srgb,#fff 14%,transparent) inset,0 18px 40px -24px color-mix(in srgb,var(--ink) 48%,transparent);backdrop-filter:blur(16px) saturate(1.3)}
-.controls>button{height:32px;padding:0 14px;font-weight:550;transition:background-color .18s ease,border-color .18s ease,color .18s ease,transform .18s ease}
-.controls>button:active{transform:scale(.97)}
+.controls button{height:32px;padding:0 14px;font-weight:550;transition:background-color .18s ease,border-color .18s ease,color .18s ease,transform .18s ease}
+.controls button:active{transform:scale(.97)}
 #stage-play{display:inline-flex;align-items:center;gap:6px;min-width:82px;color:#fff;border-color:color-mix(in srgb,var(--accent) 62%,#000);background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 44%,#15243a),color-mix(in srgb,var(--accent) 30%,#15243a));box-shadow:0 1px 0 #ffffff5c inset,0 6px 14px -6px color-mix(in srgb,var(--accent) 70%,transparent)}
 #stage-play:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 44%,#15243a)}
 #stage-play::before{content:"";width:9px;height:10px;flex:0 0 auto;background:currentColor;-webkit-mask:var(--play-glyph) center/contain no-repeat;mask:var(--play-glyph) center/contain no-repeat}
@@ -258,9 +261,26 @@ ${toolbar.css}
 .timeline::-moz-range-thumb{width:11px;height:11px;border-radius:50%;background:var(--surface);border:1.5px solid var(--accent)}
 .timeline:focus-visible{outline:2px solid var(--accent);outline-offset:4px;border-radius:999px}
 .clock{margin-inline-start:auto;text-align:right;white-space:nowrap;color:var(--ink);font-variant-numeric:tabular-nums;font:500 11.5px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.02em}
-@media(max-width:480px){.controls{border-radius:16px}.controls .timeline-track{flex-basis:100%;order:1}}
+.stage-navigation{display:flex;align-items:center;gap:6px}
+.stage-navigation .shot-arrow{display:grid;place-items:center;width:32px;padding:0}
+.shot-arrow::before{content:"";width:7px;height:7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateX(-1px) rotate(-45deg)}
+#stage-prev::before{transform:translateX(1px) rotate(135deg)}
+.shot-arrow:disabled{opacity:.38;cursor:default}
+#stage-shot-count{min-width:4em;text-align:center;font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted)}
+@media(max-width:660px){.controls{border-radius:16px}.controls .timeline-track{flex-basis:100%;order:1}}
+@media(max-width:540px){.stage-navigation{flex-basis:100%;order:2}#stage-present{margin-left:auto}.controls>button{padding:0 9px}.controls #stage-play{min-width:68px}.clock{font-size:10px}}
+body.is-presenting{padding:0;overflow:hidden}
+.is-presenting .shell{width:100%;height:100vh;height:100dvh;gap:0;background:var(--stage-bg)}
+.is-presenting :is(.bar,.steps,#stage-status,.stage-feedback,#stage-play,#stage-replay,.timeline-track,.clock){display:none}
+.is-presenting .canvas-wrap{flex:1;min-height:0;padding:0;border:0;background:none;outline:none}
+.is-presenting .stage-pane,.is-presenting .stage-pane>svg{height:100%;border-radius:0}
+.is-presenting .controls{padding:4px 12px 8px;background:none;box-shadow:none;backdrop-filter:none;border:0}
+.is-presenting .stage-navigation{flex:1;justify-content:center;position:relative}
+.is-presenting .stage-navigation button{background:none;border-color:transparent;color:var(--muted)}
+.is-presenting .stage-navigation button:hover:not(:disabled){background:var(--control-hover);color:var(--ink)}
+.is-presenting #stage-present{position:absolute;right:0}
 @media(forced-colors:active){.timeline{appearance:auto}}
-@media (prefers-reduced-motion:reduce){.controls>button,.timeline::-webkit-slider-thumb{transition:none}.controls>button:active{transform:none}.timeline:hover::-webkit-slider-thumb,.timeline:focus-visible::-webkit-slider-thumb{transform:none}}
+@media (prefers-reduced-motion:reduce){.controls button,.timeline::-webkit-slider-thumb{transition:none}.controls button:active{transform:none}.timeline:hover::-webkit-slider-thumb,.timeline:focus-visible::-webkit-slider-thumb{transform:none}}
 </style>
 </head>
 <body>
@@ -269,7 +289,7 @@ ${toolbar.css}
     <h1>${escapeHtml(title)}</h1>
     ${toolbar.markup}
   </header>
-  <section class="canvas-wrap">
+  <section class="canvas-wrap" tabindex="-1" aria-label="${escapeHtml(title)}">
     ${panes}
   </section>
   <section class="controls">
@@ -277,6 +297,12 @@ ${toolbar.css}
     <button type="button" id="stage-replay">${labels.replay}</button>
     <div class="timeline-track"><div class="timeline-ticks" aria-hidden="true">${stageTicks}</div><input id="stage-range" class="timeline" type="range" min="0" max="${plan.duration}" step="0.02" value="0" aria-label="Story playback time"></div>
     <span id="stage-clock" class="clock">0.0s / ${plan.duration.toFixed(1)}s</span>
+    <div class="stage-navigation">
+      <button type="button" class="shot-arrow" id="stage-prev" aria-label="${labels.previous}" aria-keyshortcuts="ArrowLeft PageUp" title="${labels.previous} (←)" disabled></button>
+      <span id="stage-shot-count" aria-live="polite" aria-atomic="true">1 / ${plan.steps.length}</span>
+      <button type="button" class="shot-arrow" id="stage-next" aria-label="${labels.next}" aria-keyshortcuts="ArrowRight PageDown" title="${labels.next} (→)"></button>
+      <button type="button" id="stage-present" aria-pressed="false" aria-keyshortcuts="P" title="${labels.present} (P)">${labels.present}</button>
+    </div>
   </section>
   <nav class="steps" aria-label="Story steps">${stepButtons}</nav>
   <p class="hint" id="stage-status">${labels.hint}</p>

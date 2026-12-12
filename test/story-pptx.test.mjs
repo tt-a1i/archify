@@ -1,0 +1,395 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { gzipSync, inflateRawSync } from 'node:zlib';
+import { SaxesParser } from 'saxes';
+import { prepareStageSvg } from '../archify/story/component-stage.mjs';
+import { compileBrief } from '../archify/story/story-plan.mjs';
+import { buildStoryPptx } from '../archify/story/story-pptx.mjs';
+import { BAKE_PRESETS, BAKE_THEMES, loadViewerStyles, resolveThemeVariables } from '../archify/story/svg-bake.mjs';
+import { readStoryView } from '../archify/story/tool.mjs';
+import { run, runFast } from './helpers/cli.mjs';
+import { fixture as repositoryFixture } from './helpers/repository-evidence-fixture.mjs';
+import { createScratchDirectory } from './helpers/scratch-directory.mjs';
+
+const sha256 = data => createHash('sha256').update(data).digest('hex');
+const scratch = () => createScratchDirectory(path.join(os.tmpdir(), 'archify-story-pptx-'));
+const native = fileURLToPath(new URL('../examples/web-app-rendered.html', import.meta.url));
+const brief = {
+  version: 2, title: 'Jobs & "events" <2026>', intro: 'Establish the whole system.', outro: 'Return to the full picture.',
+  scenes: [{
+    title: 'Dispatch <jobs> & "events"',
+    points: [
+      { anchor: 'api', via: 'enqueue-job', title: 'Enqueue', text: 'Preserve the full explanation. '.repeat(12).trim(),
+        caption: 'Accept <one> job & return "queued".', meaning: 'The send is asynchronous.' },
+      { anchor: 'worker', via: 'queue-to-worker', title: 'Run', text: 'The worker consumes a job.', caption: 'Finish in the background.' },
+    ],
+  }],
+};
+
+// Read the central directory, cross-check its local records and verify the CRC
+// independently via the gzip trailer, including on Node versions before zlib.crc32.
+function unzip(bytes) {
+  const end = bytes.length - 22;
+  assert.equal(bytes.readUInt32LE(end), 0x06054b50);
+  let offset = bytes.readUInt32LE(end + 16);
+  const files = new Map();
+  for (let i = 0; i < bytes.readUInt16LE(end + 10); i++) {
+    assert.equal(bytes.readUInt32LE(offset), 0x02014b50);
+    const local = bytes.readUInt32LE(offset + 42);
+    assert.equal(bytes.readUInt32LE(local), 0x04034b50);
+    const length = bytes.readUInt16LE(offset + 28);
+    const name = bytes.toString('utf8', offset + 46, offset + 46 + length);
+    assert.equal(bytes.toString('utf8', local + 30, local + 30 + bytes.readUInt16LE(local + 26)), name);
+    assert.equal(bytes.readUInt16LE(offset + 10), 8);
+    assert.equal(bytes.readUInt32LE(offset + 12), 0x00210000, 'fixed ZIP date and time');
+    assert.equal(bytes.readUInt32LE(local + 10), 0x00210000);
+    const start = local + 30 + length + bytes.readUInt16LE(local + 28);
+    const data = inflateRawSync(bytes.subarray(start, start + bytes.readUInt32LE(offset + 20)));
+    assert.equal(data.length, bytes.readUInt32LE(offset + 24), name);
+    const gzip = gzipSync(data);
+    const crc = gzip.readUInt32LE(gzip.length - 8);
+    assert.equal(bytes.readUInt32LE(offset + 16), crc, name);
+    assert.equal(bytes.readUInt32LE(local + 14), crc, name);
+    assert.ok(!files.has(name), name);
+    files.set(name, data.toString('utf8'));
+    offset += 46 + length + bytes.readUInt16LE(offset + 30) + bytes.readUInt16LE(offset + 32);
+  }
+  assert.equal(offset, end);
+  return files;
+}
+
+function parse(source) {
+  const document = { children: [] };
+  const stack = [document];
+  const parser = new SaxesParser({ xmlns: true });
+  parser.on('opentag', element => {
+    const attrs = Object.fromEntries(Object.values(element.attributes).map(a => [a.name, a.value]));
+    const node = { name: element.name, attrs, children: [], text: '' };
+    stack.at(-1).children.push(node);
+    stack.push(node);
+  });
+  parser.on('text', text => { stack.at(-1).text += text; });
+  parser.on('closetag', () => stack.pop());
+  parser.write(source).close();
+  return document.children[0];
+}
+
+const all = (node, name) => [
+  ...(!name || node.name === name ? [node] : []),
+  ...node.children.flatMap(child => all(child, name)),
+];
+const texts = node => all(node, 'a:t').map(t => t.text);
+const shapeFor = (slide, text) => all(slide, 'p:sp').find(shape => texts(shape).includes(text));
+const stroke = shape => all(shape, 'a:ln')[0];
+const color = shape => all(shape, 'a:srgbClr')[0].attrs.val;
+
+function checkDeck(bytes, count) {
+  const files = unzip(bytes);
+  const parts = new Map([...files].map(([name, source]) => [name, parse(source)]));
+  const types = parts.get('[Content_Types].xml');
+  const overrides = new Map(all(types, 'Override').map(({ attrs }) => [attrs.PartName.slice(1), attrs.ContentType]));
+  const mime = 'application/vnd.openxmlformats-officedocument.presentationml.';
+  assert.equal(overrides.get('ppt/presentation.xml'), mime + 'presentation.main+xml');
+  assert.ok(all(types, 'Default').some(t => t.attrs.Extension === 'rels' && t.attrs.ContentType.endsWith('.relationships+xml')));
+  const links = new Map();
+  for (const [file, root] of parts) {
+    if (!file.endsWith('.rels')) {
+      if (file !== '[Content_Types].xml') assert.ok(overrides.has(file), file);
+      continue;
+    }
+    const base = path.posix.dirname(path.posix.dirname(file));
+    const owner = file === '_rels/.rels' ? '' : path.posix.join(base, path.posix.basename(file, '.rels'));
+    if (owner) assert.ok(parts.has(owner), owner);
+    const targets = new Map();
+    for (const { attrs } of all(root, 'Relationship')) {
+      const target = path.posix.join(base, attrs.Target);
+      assert.notEqual(attrs.TargetMode, 'External');
+      assert.ok(parts.has(target), `${file} references missing ${target}`);
+      assert.ok(!targets.has(attrs.Id), 'relationship IDs must be unique');
+      targets.set(attrs.Id, target);
+    }
+    links.set(owner, targets);
+  }
+  assert.deepEqual([...links.get('').values()], ['ppt/presentation.xml']);
+  const reachable = new Set();
+  const follow = file => {
+    if (reachable.has(file)) return;
+    reachable.add(file);
+    for (const target of links.get(file)?.values() || []) follow(target);
+  };
+  follow('');
+  for (const file of overrides.keys()) assert.ok(reachable.has(file), `unreachable part ${file}`);
+  for (const [file, root] of parts) {
+    for (const node of all(root)) {
+      if (node.attrs['r:id']) assert.ok(links.get(file)?.has(node.attrs['r:id']), `missing r:id in ${file}`);
+    }
+  }
+  const presentation = parts.get('ppt/presentation.xml');
+  const { cx, cy } = all(presentation, 'p:sldSz')[0].attrs;
+  assert.equal(cx * 9, cy * 16);
+  const ids = all(presentation, 'p:sldId');
+  assert.equal(ids.length, count);
+  assert.equal(new Set(ids.map(node => node.attrs.id)).size, count);
+  assert.equal(parts.get('ppt/theme/theme1.xml').name, 'a:theme');
+  assert.equal(parts.get('ppt/slideMasters/slideMaster1.xml').name, 'p:sldMaster');
+  assert.equal(parts.get('ppt/slideLayouts/slideLayout1.xml').name, 'p:sldLayout');
+  assert.equal(parts.get('ppt/notesMasters/notesMaster1.xml').name, 'p:notesMaster');
+  return ids.map(({ attrs }, i) => {
+    const slidePath = `ppt/slides/slide${i + 1}.xml`;
+    const notesPath = `ppt/notesSlides/notesSlide${i + 1}.xml`;
+    assert.equal(links.get('ppt/presentation.xml').get(attrs['r:id']), slidePath);
+    assert.equal(overrides.get(slidePath), mime + 'slide+xml');
+    assert.equal(overrides.get(notesPath), mime + 'notesSlide+xml');
+    assert.ok([...links.get(slidePath).values()].includes(notesPath));
+    assert.ok([...links.get(notesPath).values()].includes(slidePath));
+    const slide = parts.get(slidePath), notes = parts.get(notesPath);
+    assert.equal(slide.name, 'p:sld');
+    assert.equal(notes.name, 'p:notes');
+    const body = all(notes, 'p:sp').find(sp => all(sp, 'p:ph').some(ph => ph.attrs.type === 'body'));
+    assert.ok(body, 'notes belong to the speaker notes placeholder');
+    assert.equal(all(slide, 'p:pic').length, 0);
+    const shapeIds = all(slide, 'p:cNvPr').map(n => n.attrs.id);
+    assert.equal(shapeIds.length, new Set(shapeIds).size);
+    const objects = all(slide, 'p:sp').map(sp => all(sp, 'p:cNvPr')[0].attrs.id);
+    for (const link of [...all(slide, 'a:stCxn'), ...all(slide, 'a:endCxn')]) {
+      assert.ok(objects.includes(link.attrs.id), 'connectors attach to an existing shape');
+    }
+    assert.ok(shapeFor(slide, `${i + 1} / ${count}`));
+    for (const transform of all(slide, 'a:xfrm')) {
+      const pos = all(transform, 'a:off')[0].attrs, size = all(transform, 'a:ext')[0].attrs;
+      assert.ok(+pos.x >= 0 && +pos.y >= 0 && +size.cx >= 0 && +size.cy >= 0);
+      assert.ok(+pos.x + +size.cx <= +cx && +pos.y + +size.cy <= +cy, 'slide objects fit the canvas');
+    }
+    return { slide, notes: texts(body), xml: files.get(slidePath) };
+  });
+}
+
+test('each Story shot becomes a deterministic editable slide with full notes in every Viewer palette', () => {
+  const { canonical, type, facts } = readStoryView(native);
+  const main = prepareStageSvg({ view: { id: 'main', type }, rawSvg: canonical });
+  const plan = compileBrief(brief, facts);
+  plan.shots[1].annotations[0].excerpt = {
+    path: 'jobs.ts', lines: [
+      { number: 6, text: '// 佇列 🚀\u0007' },
+      { number: 7, text: 'emit("<job>&");', emphasis: true },
+    ],
+  };
+  const styles = loadViewerStyles();
+  for (const preset of BAKE_PRESETS) for (const theme of BAKE_THEMES) {
+    const options = { plan, parts: { main }, styles, theme, preset };
+    const bytes = buildStoryPptx(options);
+    assert.equal(sha256(bytes), sha256(buildStoryPptx(options)));
+    const deck = checkDeck(bytes, plan.shots.length);
+    const vars = resolveThemeVariables(styles.rules, { theme, preset });
+    const expected = key => vars.get('--' + key).slice(1).toUpperCase();
+    for (const [i, { slide, notes }] of deck.entries()) {
+      assert.equal(color(all(slide, 'p:bg')[0]), expected('bg'), theme + ' ' + preset);
+      assert.ok(shapeFor(slide, plan.shots[i].headline));
+      assert.ok(shapeFor(slide, plan.shots[i].caption));
+      assert.ok(notes.includes(plan.shots[i].caption));
+      assert.ok(shapeFor(slide, 'AWS Region: us-west-2'));
+      for (const node of facts.nodes) assert.ok(shapeFor(slide, node.label), node.label);
+      const lines = all(slide, 'p:cxnSp');
+      assert.equal(lines.length, main.edges.reduce((n, edge) => n + edge.points.length - 1, 0));
+      assert.equal(all(slide, 'a:tailEnd').length, facts.edges.length, 'only one arrow per routed edge');
+      assert.ok(lines.every(line => all(line, 'a:prstGeom')[0]?.attrs.prst === 'line'));
+    }
+    const { slide, notes, xml } = deck[1];
+    assert.ok(xml.includes('&lt;jobs&gt; &amp; &quot;events&quot;'));
+    assert.ok(texts(slide).some(text => text.includes('emit("<job>&");')));
+    assert.ok(notes.some(text => text.includes('佇列 🚀')), 'keep Unicode while stripping invalid XML controls');
+    for (const point of brief.scenes[0].points) {
+      assert.ok(notes.includes(point.text));
+      assert.ok(notes.includes(point.caption));
+    }
+    const api = stroke(shapeFor(slide, 'API Server')), auth = stroke(shapeFor(slide, 'Auth Provider'));
+    assert.equal(color(api), expected('backend-stroke'));
+    assert.ok(+api.attrs.w > +auth.attrs.w, 'active nodes have stronger outlines');
+    assert.notEqual(color(auth), color(stroke(shapeFor(deck[0].slide, 'Auth Provider'))));
+    const connectors = all(slide, 'p:cxnSp').map(stroke);
+    const strongest = Math.max(...connectors.map(line => +line.attrs.w));
+    const active = connectors.filter(line => +line.attrs.w === strongest);
+    assert.equal(active.filter(line => all(line, 'a:tailEnd').length).length, 2, 'both narrated edges stand out');
+    assert.ok(active.every(line => color(line) === expected('arrow-emphasis')));
+    const enqueue = all(slide, 'p:cxnSp').find(line => all(line, 'p:cNvPr')[0].attrs.name === 'Edge enqueue-job');
+    const idOf = text => all(shapeFor(slide, text), 'p:cNvPr')[0].attrs.id;
+    assert.deepEqual(all(enqueue, 'a:stCxn')[0].attrs, { id: idOf('API Server'), idx: '2' });
+    assert.deepEqual(all(enqueue, 'a:endCxn')[0].attrs, { id: idOf('SQS'), idx: '0' });
+  }
+});
+
+test('story pptx accepts a native HTML and brief, a compiled Story payload, and draft source maps', async () => {
+  const cwd = scratch();
+  const input = path.join(cwd, 'brief.json');
+  fs.writeFileSync(input, JSON.stringify(brief));
+  const result = run(['story', 'pptx', native, input, 'nested/story.pptx', '--theme', 'dark', '--preset', 'playbook', '--json'], { cwd });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const receipt = JSON.parse(result.stdout);
+  const bytes = fs.readFileSync(receipt.output);
+  assert.deepEqual(receipt, {
+    ok: true, command: 'story', action: 'pptx', slides: 3, bytes: bytes.length, sha256: sha256(bytes),
+    theme: 'dark', preset: 'playbook', output: path.resolve(fs.realpathSync(cwd), 'nested/story.pptx'),
+  });
+  const deck = checkDeck(bytes, 3);
+  assert.ok(deck[1].notes.includes(brief.scenes[0].points[1].text));
+  for (const flags of [['--preset', 'unknown'], ['--theme', 'both']]) {
+    const invalid = await runFast(['story', 'pptx', native, input, receipt.output, ...flags, '--json'], { cwd });
+    assert.equal(invalid.status, 1);
+    assert.equal(JSON.parse(invalid.stdout).ok, false);
+    assert.deepEqual(fs.readFileSync(receipt.output), bytes);
+  }
+  const { facts } = readStoryView(native);
+  const plan = compileBrief(brief, facts);
+  fs.writeFileSync(path.join(cwd, 'story.json'), JSON.stringify({ plan, facts }));
+  fs.writeFileSync(path.join(cwd, 'brief.source.json'), JSON.stringify(facts));
+  for (const file of ['story.json', 'brief.json']) {
+    const exported = await runFast(['story', 'pptx', file, 'from-json.pptx'], { cwd });
+    assert.equal(exported.status, 0, exported.stdout + exported.stderr);
+    const slides = checkDeck(fs.readFileSync(exported.stdout.trim()), plan.shots.length);
+    assert.ok(shapeFor(slides[1].slide, 'PostgreSQL'));
+    assert.ok(slides[1].notes.includes(brief.scenes[0].points[0].text));
+    // The source map has no positions. A direct line from Users to CloudFront
+    // would run through the Auth Provider and obscure the HTTPS label.
+    const box = text => {
+      const shape = shapeFor(slides[1].slide, text);
+      const { x, y } = all(shape, 'a:off')[0].attrs, { cx, cy } = all(shape, 'a:ext')[0].attrs;
+      return { left: +x, top: +y, right: +x + +cx, bottom: +y + +cy };
+    };
+    const label = box('HTTPS'), card = box('Auth Provider');
+    assert.ok(label.bottom <= card.top || label.top >= card.bottom || label.right <= card.left || label.left >= card.right);
+  }
+});
+
+test('Story source callouts use the verified revision and stay within the cited range', async () => {
+  const cwd = scratch(), repo = repositoryFixture();
+  const rendered = await runFast(['render', 'architecture', repo.input, 'web.html', '--repo-root', repo.root], { cwd });
+  assert.equal(rendered.status, 0, rendered.stdout + rendered.stderr);
+  fs.writeFileSync(path.join(repo.root, 'src/router.js'), 'uncommitted contents\n');
+  const story = structuredClone(brief);
+  const point = story.scenes[0].points[0];
+  point.code = { node: repo.diagram.components[0].id, fromLine: 2, toLine: 2, emphasis: [2] };
+  const save = () => fs.writeFileSync(path.join(cwd, 'story.json'), JSON.stringify(story));
+  save();
+  const args = ['story', 'pptx', 'web.html', 'story.json', 'story.pptx', '--json'];
+  const missing = await runFast(args, { cwd });
+  assert.equal(missing.status, 1);
+  assert.equal(JSON.parse(missing.stdout).diagnostics[0].code, 'story/source-revision-unavailable');
+  args.push('--repo-root', repo.root);
+  const result = await runFast(args, { cwd });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const output = JSON.parse(result.stdout).output;
+  const bytes = fs.readFileSync(output);
+  const { slide, notes } = checkDeck(bytes, 3)[1];
+  for (const text of [texts(slide), notes]) {
+    assert.ok(text.includes('src/router.js'));
+    assert.match(text.join(' '), /return input\.kind;/);
+    assert.doesNotMatch(text.join(' '), /uncommitted contents|export function route/);
+  }
+  point.code.toLine = 4;
+  save();
+  const invalid = await runFast(args, { cwd });
+  assert.equal(invalid.status, 1);
+  assert.match(invalid.stdout, /source range/);
+  assert.deepEqual(fs.readFileSync(output), bytes);
+});
+
+test('waterfall span widths, durations, and parent guides survive as editable objects', () => {
+  const input = fileURLToPath(new URL('../examples/waterfall-checkout-request-rendered.html', import.meta.url));
+  const { canonical, type } = readStoryView(input);
+  const main = prepareStageSvg({ view: { id: 'main', type }, rawSvg: canonical });
+  const plan = { shots: [{ headline: 'Latency', caption: 'Authentication', edges: ['edge:1'] }] };
+  const [{ slide }] = checkDeck(buildStoryPptx({ plan, parts: { main } }), 1);
+  assert.ok(shapeFor(slide, 'Authenticate caller') && shapeFor(slide, '100 ms'));
+  const width = id => {
+    const bar = all(slide, 'p:sp').find(el => all(el, 'p:cNvPr')[0].attrs.name === 'Node ' + id);
+    return +all(bar, 'a:ext')[0].attrs.cx;
+  };
+  assert.ok(Math.abs(width('request') / width('auth') - 12) < 0.01);
+  assert.ok(all(slide, 'p:cxnSp').length > 0);
+});
+
+test('choreography resolves views, timed focus, relabels, and only cited source lines', async () => {
+  const cwd = scratch();
+  fs.copyFileSync(native, path.join(cwd, 'web.html'));
+  fs.copyFileSync(new URL('../examples/erd-orders-rendered.html', import.meta.url), path.join(cwd, 'orders.html'));
+  const code = '  return html("<queue>&");';
+  fs.writeFileSync(path.join(cwd, 'send.js'), 'not cited\n' + code + '\nother code\n');
+  const spec = {
+    schema_version: 1, title: 'Checkout', theme: 'dark', preset: 'sketch',
+    views: [
+      { id: 'web', type: 'architecture', input: 'web.html' },
+      { id: 'seq', type: 'sequence', diagram: {
+        schema_version: 1, diagram_type: 'sequence', meta: { title: 'Queue handoff', output: 'queue.html' },
+        participants: [{ id: 'api', label: 'Jobs API', type: 'backend' }, { id: 'queue', label: 'Job Queue', type: 'messagebus' }],
+        messages: [
+          { from: 'api', to: 'queue', y: 175, label: 'enqueue()' },
+          { from: 'api', to: 'queue', y: 245, label: 'retry()', variant: 'dashed' },
+        ],
+      } },
+      { id: 'schema', type: 'erd', input: 'orders.html' },
+    ],
+    focus: [{ view: 'web', at: 1, nodes: ['api'] }],
+    steps: [
+      { view: 'web', duration: 5, title: 'API', body: 'Start with the API.' },
+      { view: 'seq', duration: 5, title: 'Dispatch <job>', body: 'Push "one" & wait.', trace: { edges: ['edge:1'] },
+        detail: { nodes: ['queue'], path: 'send.js', title: 'Source', note: 'Only one line', lines: [2], highlight: [2] } },
+      { view: 'schema', duration: 5, title: 'Records', body: 'Inspect the database.', focus: ['customer'] },
+      { view: 'web', duration: 5, title: 'Back', body: 'The API has changed.', relabel: [{ node: 'api', label: 'New API' }] },
+    ],
+  };
+  const input = path.join(cwd, 'choreography.json');
+  fs.writeFileSync(input, JSON.stringify(spec));
+  const args = ['story', 'pptx', 'choreography.json', 'deck.pptx', '--json'];
+  const result = await runFast(args, { cwd });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const receipt = JSON.parse(result.stdout);
+  assert.equal(receipt.theme, 'dark');
+  assert.equal(receipt.preset, 'sketch');
+  const bytes = fs.readFileSync(receipt.output);
+  assert.equal(receipt.sha256, sha256(bytes));
+  assert.equal(receipt.slides, spec.steps.length);
+  const deck = checkDeck(bytes, spec.steps.length);
+  for (const [i, item] of deck.entries()) {
+    assert.ok(shapeFor(item.slide, spec.steps[i].title));
+    assert.ok(item.notes.includes(spec.steps[i].body));
+    assert.equal(texts(item.slide).some(text => text.includes(code)), i === 1);
+    assert.doesNotMatch(item.xml + item.notes.join(' '), /not cited|other code/);
+  }
+  const [first, second, third, fourth] = deck.map(item => item.slide);
+  assert.ok(+stroke(shapeFor(first, 'API Server')).attrs.w > +stroke(shapeFor(first, 'Worker')).attrs.w);
+  assert.ok(shapeFor(second, 'Only one line') && deck[1].notes.includes('Only one line'));
+  assert.ok(shapeFor(second, 'Job Queue') && shapeFor(second, 'enqueue()') && shapeFor(second, 'retry()'));
+  const messages = all(second, 'p:cxnSp').filter(line => all(line, 'a:tailEnd').length);
+  assert.equal(messages.length, 2, 'repeated messages between the same participants retain separate paths');
+  assert.ok(+all(messages[0], 'a:off')[0].attrs.y < +all(messages[1], 'a:off')[0].attrs.y);
+  assert.ok(+stroke(messages[0]).attrs.w < +stroke(messages[1]).attrs.w, 'only the retry is active');
+  assert.equal(all(messages[1], 'a:prstDash')[0].attrs.val, 'dash');
+  assert.ok(!shapeFor(second, 'PostgreSQL'));
+  assert.equal(texts(third).filter(t => t === 'accounts').length, 1, 'an ERD domain owns one labeled frame');
+  assert.ok(shapeFor(fourth, 'New API') && !shapeFor(fourth, 'API Server'));
+  const repeated = await runFast(args, { cwd });
+  assert.equal(repeated.status, 0, repeated.stdout);
+  assert.equal(sha256(fs.readFileSync(receipt.output)), receipt.sha256);
+
+  // Failed validation and output aliases must preserve the previous bytes.
+  spec.steps[1].detail.lines = [42];
+  fs.writeFileSync(input, JSON.stringify(spec));
+  const invalid = await runFast(args, { cwd });
+  assert.equal(invalid.status, 1);
+  assert.equal(JSON.parse(invalid.stdout).diagnostics[0].code, 'story/source-line-out-of-range');
+  assert.deepEqual(fs.readFileSync(receipt.output), bytes);
+  spec.steps[1].detail = { ...spec.steps[1].detail, path: 'cited.pptx', lines: [1], highlight: [] };
+  fs.writeFileSync(input, JSON.stringify(spec));
+  const cited = path.join(cwd, 'cited.pptx');
+  fs.writeFileSync(cited, code);
+  const collision = await runFast(['story', 'pptx', input, cited, '--json'], { cwd });
+  assert.equal(collision.status, 1);
+  assert.match(JSON.parse(collision.stdout).diagnostics[0].code, /^output\//);
+  assert.equal(fs.readFileSync(cited, 'utf8'), code);
+  assert.ok(!fs.readdirSync(cwd).some(name => name.startsWith('.archify-story-')));
+});
