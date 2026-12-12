@@ -1,4 +1,5 @@
 import { rectsOverlap } from '../shared/geometry.mjs';
+import { boundaryInsets } from './automatic-placement.mjs';
 import { horizontalLabelClearance, MIN_PARALLEL_DEPARTURE } from './routing.mjs';
 
 const subtreeBoundsTolerance = 0.0001;
@@ -107,10 +108,10 @@ export function* spineFanOutCandidates(scene) {
   const { hub, entry, tail, leaves, returns } = branches;
   const { boxes, routes, titles } = scene;
   const gaps = spineRowGaps(boxes, routes);
-  const framePad = titles.boundaries[0]?.pad ?? 0;
-  const externalGap = Math.max(spineLaneGap, framePad + MIN_PARALLEL_DEPARTURE);
+  const insets = titles.boundaries[0] ? boundaryInsets(titles.boundaries[0].pad, true) : null;
   const spine = spineRow([...entry.ids].reverse().concat(hub, tail.ids), boxes, gaps, hub);
   const positions = new Map();
+  const externals = new Map();
   function placeRow(row, cy) {
     for (const { box, x } of row.cards) positions.set(box.id, { x, cy });
   }
@@ -130,7 +131,7 @@ export function* spineFanOutCandidates(scene) {
       const anchor = boxes.get(ids.at(-1));
       const box = boxes.get(external);
       const x = positions.get(anchor.id).x + (anchor.width - box.width) / 2;
-      positions.set(external, { x, cy: sign * (extent + externalGap + box.height / 2) });
+      externals.set(external, { x, sign, extent });
     }
   }
 
@@ -138,8 +139,17 @@ export function* spineFanOutCandidates(scene) {
   for (const side of [1, -1]) {
     const moved = new Map();
     for (const [id, box] of boxes) {
-      const { x, cy } = positions.get(id);
-      moved.set(id, move(box, x, side * cy - box.height / 2));
+      const ext = externals.get(id);
+      if (ext) {
+        const finalSign = side * ext.sign;
+        const inset = insets ? (finalSign < 0 ? insets.top : insets.bottom) : 0;
+        const gap = Math.max(spineLaneGap, inset + MIN_PARALLEL_DEPARTURE);
+        const cy = finalSign * (ext.extent + gap + box.height / 2);
+        moved.set(id, move(box, ext.x, cy - box.height / 2));
+      } else {
+        const { x, cy } = positions.get(id);
+        moved.set(id, move(box, x, side * cy - box.height / 2));
+      }
     }
     yield { boxes: moved };
   }

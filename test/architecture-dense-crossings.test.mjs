@@ -124,6 +124,22 @@ test('a mixed fan keeps external nodes clear of large authored frame padding', a
       || card.y + card.height <= frame.y || card.y >= frame.y + frame.height;
     assert.ok(disjoint, `${card.id} must stay outside the padded frame`);
   }
+
+  // Bottom external cards use the fixed bottom inset rather than top padding.
+  const withoutSink = mixedSpine();
+  withoutSink.components = withoutSink.components.filter(card => card.id !== 'sink');
+  withoutSink.connections = withoutSink.connections.filter(edge => edge.to !== 'sink');
+  withoutSink.boundaries[0].pad = 272;
+  const padded = await renderDense(t, withoutSink);
+  assert.equal(padded.composition.metrics.properCrossings + padded.composition.metrics.resolvedCrossovers, 0);
+  const { components: cards, boundaries: [paddedFrame] } = padded.layout();
+  const paddedWrapped = new Set(paddedFrame.wraps);
+  for (const card of cards) {
+    if (paddedWrapped.has(card.id)) continue;
+    const disjoint = card.x + card.width <= paddedFrame.x || card.x >= paddedFrame.x + paddedFrame.width
+      || card.y + card.height <= paddedFrame.y || card.y >= paddedFrame.y + paddedFrame.height;
+    assert.ok(disjoint, `${card.id} must stay outside the 272px-padded frame`);
+  }
 });
 
 test('an uncrossed fan keeps a short chain together and follows the longer cross-frame spine', async t => {
