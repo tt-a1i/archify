@@ -144,8 +144,33 @@ jobs:
           ARCHIFY_TEST_JSCPD: ${{ runner.temp }}/archify-jscpd/node_modules/.bin/jscpd
           ARCHIFY_CPP_PYTHON: ${{ runner.temp }}/archify-clang/bin/python
           ARCHIFY_CPP_REQUIRED: '1'
+      - name: Restore Node test cache
+        if: "!matrix.module-shard && github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci')"
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/archify-test-cache-ci
+          key: archify-node-test-cache-v1-${{ runner.os }}-node22-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-${{ github.run_id }}-${{ matrix.shard || 'core' }}
+          restore-keys: |
+            archify-node-test-cache-v1-${{ runner.os }}-node22-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-
+      - name: Ensure Node test cache permissions
+        if: "!matrix.module-shard && github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci')"
+        shell: bash
+        run: |
+          cache_dir="$RUNNER_TEMP/archify-test-cache-ci"
+          if [ -e "$cache_dir" ] || [ -L "$cache_dir" ]; then
+            [ ! -L "$cache_dir" ] && [ -d "$cache_dir" ]
+            chmod 700 "$cache_dir"
+            find "$cache_dir" -maxdepth 2 -type d -exec chmod 700 {} +
+            find "$cache_dir" -maxdepth 2 -type f -name '*.json' -exec chmod 600 {} +
+          else
+            mkdir -m 700 -p "$cache_dir"
+          fi
       - name: Run a complete regression shard
         if: '!matrix.module-shard'
+        env:
+          ARCHIFY_TEST_CACHE: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && '1' || '' }}
+          ARCHIFY_TEST_CACHE_CI: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && '1' || '' }}
+          ARCHIFY_TEST_CACHE_DIR: ${{ runner.temp }}/archify-test-cache-ci
         run: node scripts/run-tests.mjs --shard=${{ matrix.shard }}/6
 
   test:
@@ -222,8 +247,33 @@ jobs:
       - name: Install renderer dependencies
         if: needs.scope.outputs.scope == 'core'
         run: pnpm install --frozen-lockfile
+      - name: Restore Node test cache
+        if: "needs.scope.outputs.scope == 'core' && github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci')"
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/archify-test-cache-ci
+          key: archify-node-test-cache-v1-${{ runner.os }}-node22-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-${{ github.run_id }}-${{ matrix.shard || 'core' }}
+          restore-keys: |
+            archify-node-test-cache-v1-${{ runner.os }}-node22-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-
+      - name: Ensure Node test cache permissions
+        if: "needs.scope.outputs.scope == 'core' && github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci')"
+        shell: bash
+        run: |
+          cache_dir="$RUNNER_TEMP/archify-test-cache-ci"
+          if [ -e "$cache_dir" ] || [ -L "$cache_dir" ]; then
+            [ ! -L "$cache_dir" ] && [ -d "$cache_dir" ]
+            chmod 700 "$cache_dir"
+            find "$cache_dir" -maxdepth 2 -type d -exec chmod 700 {} +
+            find "$cache_dir" -maxdepth 2 -type f -name '*.json' -exec chmod 600 {} +
+          else
+            mkdir -m 700 -p "$cache_dir"
+          fi
       - name: Core public CLI contracts
         if: needs.scope.outputs.scope == 'core' && needs.scope.outputs.compatibility == 'true'
+        env:
+          ARCHIFY_TEST_CACHE: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && '1' || '' }}
+          ARCHIFY_TEST_CACHE_CI: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && '1' || '' }}
+          ARCHIFY_TEST_CACHE_DIR: ${{ runner.temp }}/archify-test-cache-ci
         run: pnpm test
       - name: Generated outputs and representative goldens
         if: needs.scope.outputs.scope == 'core' && needs.scope.outputs.generated == 'true'
@@ -237,6 +287,9 @@ jobs:
         env:
           CI_TEST_OWNERS: ${{ needs.scope.outputs.owners }}
           CI_CHANGED_TESTS: ${{ needs.scope.outputs.changedTests }}
+          ARCHIFY_TEST_CACHE: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && '1' || '' }}
+          ARCHIFY_TEST_CACHE_CI: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && '1' || '' }}
+          ARCHIFY_TEST_CACHE_DIR: ${{ runner.temp }}/archify-test-cache-ci
 
   browser-regression:
     needs: scope
