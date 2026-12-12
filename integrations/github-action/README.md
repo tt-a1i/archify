@@ -92,7 +92,7 @@ jobs:
           include-hidden-files: true
 ```
 
-Code Analysis uses the [offline pinned comparison](../../archify/modules/code-analysis/docs/USAGE.md#offline-review-of-two-local-commits). A changed source in the selected language triggers analysis of the whole selected directory so dependencies on unchanged files are visible. Use `.` to include cross-directory dependencies. Choose a smaller subtree for large repositories. Temporary captured trees and workbench pages contain source text and stay outside the published report. The receipt records coverage, new findings, changed dependencies and head hotspots. Static observations cannot establish runtime impact.
+Code Analysis uses the [offline pinned comparison](../../archify/modules/code-analysis/docs/USAGE.md#offline-review-of-two-local-commits). A changed source in the selected language triggers analysis of the whole selected directory so dependencies on unchanged files are visible. Use `.` to include cross-directory dependencies. For JS/TS, if either commit has a `tsconfig.json` or `jsconfig.json` above the selected directory, the action temporarily captures both full repository trees to resolve aliases. Source selection stays within the directory, but large repositories may require more disk space and memory. Temporary captured trees and workbench pages contain source text and stay outside the published report. The receipt records coverage, new findings, changed dependencies and head hotspots. Static observations cannot establish runtime impact.
 
 ### 3. Refresh the README images on merge to main
 
@@ -186,7 +186,7 @@ All paths are workspace-relative, with forward slashes. Use a complete [checkout
 
 File outputs are workspace-relative and empty when unavailable. Discovery handles up to ten changed diagrams, including detected renames. Additional artifact names use numeric suffixes. For each pair, `diagrams[i].comparison` contains the real CLI receipt with `summary`, `changes`, `proofLevel`, validation totals and the HTML digest. Mixed classifications overlap. An added diagram gets SVGs and a removed diagram triggers drift. Neither has a two-sided HTML comparison.
 
-The guard reports drift on component, connection or boundary removal, changed connection endpoints, lost revision evidence or incomplete validation. Source checks flag new or escalated warnings and errors, new undeclared component dependencies and incomplete comparisons. A move or reroute alone passes. Invalid inputs, missing Git objects, failed engine runs and failed API calls are operational errors even when the drift gate is advisory. Inspect the step summary and receipt before retrying.
+The guard reports drift on component, connection or boundary removal, changed connection endpoints, lost revision evidence or incomplete validation. Source checks flag new or escalated warnings and errors, new undeclared component dependencies and incomplete comparisons, including inconclusive component dependencies. A move or reroute alone passes. Invalid inputs, missing Git objects, failed engine runs and failed API calls are operational errors even when the drift gate is advisory. Inspect the step summary and receipt before retrying.
 
 ## Permissions and local testing
 

@@ -91,6 +91,26 @@ function snapshot(root, name, commit, target) {
   return target;
 }
 
+const defaults = JSON.parse(fs.readFileSync(new URL('../../../archify/modules/code-analysis/config/defaults.json', import.meta.url)));
+
+function analysisScope({ root, scope, language }, pins, temp) {
+  if (language === 'ts' && scope !== '.') {
+    const parts = scope.split('/');
+    const configs = parts.flatMap((_, i) => ['tsconfig.json', 'jsconfig.json']
+      .map(name => [...parts.slice(0, i), name].join('/')));
+    // A scoped Git tree drops ancestor configs. Keep their original layout
+    // on both pins and restrict source selection inside the analyzer instead.
+    if (Object.values(pins).some(pin => git(root, 'ls-tree', '-z', pin, '--', ...configs))) {
+      const prefix = scope.replace(/[*?{}]/g, '\\$&');
+      const scoped = patterns => patterns.map(pattern => `${prefix}/${pattern}`);
+      const file = path.join(temp, 'scope.json');
+      fs.writeFileSync(file, JSON.stringify({ include: scoped(defaults.include), exclude: scoped(defaults.exclude) }));
+      return ['--scope', '.', '--config', file];
+    }
+  }
+  return ['--scope', scope];
+}
+
 async function changedSourceCount({ root, scope, language }, files, pins) {
   if (!scope) return 0;
   if (scope !== '.' && !Object.values(pins).some(pin => treeMode(root, pin, scope) === '040000')) {
@@ -99,7 +119,6 @@ async function changedSourceCount({ root, scope, language }, files, pins) {
   // Use the same include/exclude globs and language detector as prepare.
   // Only the allowlisted bundled adapters can be selected by the workflow.
   const { detect } = await import(`../../../archify/modules/code-analysis/extract/${language}/index.mjs`);
-  const defaults = JSON.parse(fs.readFileSync(new URL('../../../archify/modules/code-analysis/config/defaults.json', import.meta.url)));
   const include = matcher(defaults.include), exclude = matcher(defaults.exclude);
   const selected = name => {
     const file = scope === '.' ? name : name.startsWith(`${scope}/`) ? name.slice(scope.length + 1) : '';
@@ -113,8 +132,10 @@ export async function prepareInputs(config, event, temp) {
   const discover = !base && !tracked && mode !== 'code-analysis';
   const pins = !base || scope ? revisions(config, event) : null;
   const files = discover || scope ? changedFiles(root, pins) : [];
-  const match = name => name.endsWith('.architecture.json');
-  const pairs = discover ? files.filter(file => match(file.basePath) || match(file.headPath))
+  const discovered = name => name.endsWith('.architecture.json') ? name : '';
+  const pairs = discover ? files
+    .map(({ basePath, headPath }) => ({ basePath: discovered(basePath), headPath: discovered(headPath) }))
+    .filter(pair => pair.basePath || pair.headPath)
     : [{ basePath: base || tracked, headPath: head || tracked }];
   if (pairs.length > 10) throw new ActionError('More than ten diagrams changed. Select a diagram-path explicitly.');
   if (!pairs.length && mode === 'compare') throw new ActionError('No diagrams found. Provide diagram-path or two explicit files.');
@@ -138,5 +159,6 @@ export async function prepareInputs(config, event, temp) {
     ir = snapshot(root, tracked, pins.head, path.join(temp, 'analysis.json'));
     if (!ir) throw new ActionError('diagram-path is missing from the analysis head.');
   }
-  return { pins, diagrams, changedSources, ir: language === 'ts' ? ir : null };
+  const scopeArgs = changedSources ? analysisScope(config, pins, temp) : null;
+  return { pins, diagrams, changedSources, scopeArgs, ir: language === 'ts' ? ir : null };
 }

@@ -65,9 +65,9 @@ function compare(config, temp, pair, index) {
   return diagram;
 }
 
-function analyze({ root, scope, language }, temp, { pins, changedSources, ir }) {
+function analyze({ root, scope, language }, temp, { pins, changedSources, scopeArgs, ir }) {
   const out = path.join(temp, 'analysis-run');
-  const result = invoke(temp, 'code-analysis', 'prepare', root, '--out', out, '--scope', scope, '--language', language,
+  const result = invoke(temp, 'code-analysis', 'prepare', root, '--out', out, ...scopeArgs, '--language', language,
     '--base', pins.base, '--head', pins.head, ...(ir ? ['--ir', ir] : []));
   if (result.status !== 'ok') return { scope, language, changedSources, failure: result, drift: [] };
 
@@ -86,7 +86,7 @@ function analyze({ root, scope, language }, temp, { pins, changedSources, ir }) 
   const drift = [];
   if (regressions.length) drift.push(`${regressions.length} new or escalated warnings or errors`);
   if (componentDrift?.summary.newUndeclared) drift.push(`${componentDrift.summary.newUndeclared} new undeclared dependencies`);
-  if (!comparison.comparable || coverage.files.parseErrors.length) drift.push('Incomplete source comparison');
+  if (!comparison.comparable || coverage.files.parseErrors.length || componentDrift?.summary.inconclusive) drift.push('Incomplete source comparison');
   return {
     scope, language, changedSources, drift, before, after, counts, regressions,
     comparison: { comparable: comparison.comparable, reasons: comparison.reasons.map(r => r.code),

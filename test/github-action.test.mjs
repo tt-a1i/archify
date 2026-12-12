@@ -194,6 +194,22 @@ test('auto discovers a PR rename from the merge base and publishes outputs befor
   assert.match(run(env, [], 1).stderr, /Missing base or head commit SHA/);
 });
 
+test('discovery treats renames across the diagram suffix as removals and additions', t => {
+  const { write, git, commit, run } = repository(t);
+  write('old.architecture.json', fixture('base'));
+  write('other.json', fixture('head'));
+  commit('base');
+  git('mv', 'old.architecture.json', 'old.json');
+  git('mv', 'other.json', 'new.architecture.json');
+  commit('feature');
+  const { receipt, values } = run({ INPUT_FAIL_ON_DRIFT: 'true' }, [], 1);
+  assert.equal(values['drift-status'], 'drift');
+  const removed = receipt.diagrams.find(d => d.basePath === 'old.architecture.json');
+  assert.equal(removed.headPath, null);
+  assert.deepEqual(removed.drift, ['Tracked diagram removed']);
+  assert.equal(receipt.diagrams.find(d => d.headPath === 'new.architecture.json').basePath, null);
+});
+
 test('auto reports additions and removals honestly when there is no shared history for either diagram', t => {
   const { root, commit, write, run, read } = repository(t);
   write('gone.architecture.json', fixture('base'));
@@ -259,6 +275,39 @@ test('Code Analysis gates new cycles, complexity and undeclared relations using 
   assert.match(markdown, /coupling\/import-cycle/);
   assert.deepEqual(fs.readdirSync(path.join(root, '.archify-action')).sort(), ['comment.md', 'receipt.json']);
   assert.doesNotMatch(markdown + read(values['receipt-json']), /OMIT_THIS_SOURCE/);
+});
+
+test('scoped TypeScript detects cycles through pinned root aliases and excludes unrelated sources', t => {
+  const { write, run, commit } = repository(t);
+  write('tsconfig.json', JSON.stringify({ compilerOptions: { paths: { '@app/*': ['src/*'] } } }));
+  write('src/api.ts', 'import "./store";');
+  write('src/store.ts', 'export const store = 1;');
+  commit('base');
+  write('src/store.ts', 'import "@app/api";');
+  write('outside.ts', 'export const outside = 1;');
+  commit('feature');
+  write('tsconfig.json', '{}');
+  const { receipt, values } = run({ INPUT_ANALYSIS_PATH: 'src', INPUT_FAIL_ON_DRIFT: 'true' }, [], 1);
+  assert.equal(values['drift-status'], 'drift');
+  assert.equal(receipt.analysis.coverage.files.analyzed, 2);
+  assert.ok(receipt.analysis.regressions.some(f => f.code === 'coupling/import-cycle'));
+});
+
+test('strict analysis flags an inconclusive dependency on a newly mapped component', t => {
+  const { write, run, commit } = repository(t);
+  write('docs/architecture.json', fixture('head'));
+  write('src/fraud/index.js', 'export const check = true;');
+  commit('base');
+  write('src/checkout/index.js', 'export const pay = true;');
+  write('src/fraud/index.js', 'import { pay } from "../checkout/index.js"; export const check = pay;');
+  commit('feature');
+  const { receipt, markdown, values } = run({ INPUT_MODE: 'code-analysis', INPUT_ANALYSIS_PATH: 'src',
+    INPUT_DIAGRAM_PATH: 'docs/architecture.json', INPUT_FAIL_ON_DRIFT: 'true' }, [], 1);
+  assert.equal(values['drift-status'], 'drift');
+  assert.deepEqual(receipt.analysis.regressions, []);
+  assert.equal(receipt.analysis.componentDrift.summary.newUndeclared, 0);
+  assert.match(markdown, /fraud.*→.*checkout.*inconclusive/);
+  assert.match(markdown, /Incomplete source comparison/);
 });
 
 test('auto checks changed Python sources without attributing an existing complexity warning to the PR', t => {
