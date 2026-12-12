@@ -93,7 +93,11 @@ test('all maintained Node check names remain and publication uses exhaustive ver
   const coreGenerated = canonical.steps.find(step => step.run === 'pnpm run test:generated');
   assert.equal(coreGenerated.if, "needs.scope.outputs.scope == 'core' && needs.scope.outputs.generated == 'true'");
   for (const step of canonical.steps.filter(step => step.uses || step.name === 'Install renderer dependencies')) {
-    assert.equal(step.if, "needs.scope.outputs.scope == 'core'", 'full aggregation must not bootstrap another runtime');
+    if (step.uses?.startsWith('actions/cache@')) {
+      assert.ok(step.if?.startsWith("needs.scope.outputs.scope == 'core' && "), 'full aggregation must not restore test cache');
+    } else {
+      assert.equal(step.if, "needs.scope.outputs.scope == 'core'", 'full aggregation must not bootstrap another runtime');
+    }
   }
   for (const name of ['deploy-pages', 'deploy-cloudflare']) {
     assert.ok(ci.jobs[name].needs.includes('test'));
