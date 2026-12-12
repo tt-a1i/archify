@@ -49,11 +49,13 @@ export function showcase(t, type, validateInput = validateWithCli) {
   };
 }
 
+export async function validateWithCliInProcess(type, input, cwd, quality) {
+  const result = await runFast(['validate', type, input, '--quality', quality, '--json'], { cwd });
+  return validationReceipt(result);
+}
+
 export function fastShowcase(t, type) {
-  return showcase(t, type, async (diagramType, input, cwd, quality) => {
-    const result = await runFast(['validate', diagramType, input, '--quality', quality, '--json'], { cwd });
-    return validationReceipt(result);
-  });
+  return showcase(t, type, validateWithCliInProcess);
 }
 
 export function axisShowcase(t, type, rendererPath, compile) {

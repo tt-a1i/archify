@@ -1,3 +1,4 @@
+import { runFast } from './helpers/cli.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -6,12 +7,12 @@ import path from 'node:path';
 import test from 'node:test';
 import { startPreview } from '../archify/bin/preview.mjs';
 import { verifyRepositoryEvidence } from '../archify/renderers/shared/repository-evidence.mjs';
-import { skillRoot, cli, git, fixture, run, evidencePayload } from './helpers/repository-evidence-fixture.mjs';
+import { skillRoot, cli, git, fixture, evidencePayload } from './helpers/repository-evidence-fixture.mjs';
 
 // Address variants exercise the same real Git verifier. Keep representative
 // CLI paths to prove that the verified payload reaches HTML and delivery receipts,
 // instead of rendering the same diagram again for every spelling of its origin.
-function verifyRemoteEvidence(data, output, { cli: throughCli = false, command = 'deliver' } = {}) {
+async function verifyRemoteEvidence(data, output, { cli: throughCli = false, command = 'deliver' } = {}) {
   if (!throughCli) {
     const evidence = verifyRepositoryEvidence('architecture', data.diagram, data.root);
     assert.equal(evidence.verified, true);
@@ -20,7 +21,7 @@ function verifyRemoteEvidence(data, output, { cli: throughCli = false, command =
   fs.writeFileSync(data.input, JSON.stringify(data.diagram));
   const args = [command, 'architecture', data.input, output, '--repo-root', data.root];
   if (command === 'deliver') args.push('--json');
-  const result = run(args);
+  const result = await runFast(args);
   assert.equal(result.status, 0, `${data.diagram.meta.repository.url}: ${result.stderr || result.stdout}`);
   const html = fs.readFileSync(output, 'utf8');
   const evidence = evidencePayload(html);
@@ -34,12 +35,12 @@ function verifyRemoteEvidence(data, output, { cli: throughCli = false, command =
   return evidence;
 }
 
-test('evidence reports independent source problems in authored order', (t) => {
+test('evidence reports independent source problems in authored order', async (t) => {
   const data = fixture();
   t.after(() => fs.rmSync(data.root, { recursive: true, force: true }));
   data.diagram.components[0].sources = [{ path: 'src/missing.js' }, { path: '../escape' }];
   fs.writeFileSync(data.input, JSON.stringify(data.diagram));
-  const result = run(['validate', 'architecture', data.input, '--repo-root', data.root, '--json']);
+  const result = await runFast(['validate', 'architecture', data.input, '--repo-root', data.root, '--json']);
   assert.equal(result.status, 1);
   const report = JSON.parse(result.stdout);
   assert.deepEqual(report.diagnostics.map(({ code, subject }) => [code, subject.path]), [
@@ -48,7 +49,7 @@ test('evidence reports independent source problems in authored order', (t) => {
   ]);
 });
 
-test('delivery reports all invalid source ranges for one repair and preserves the previous artifact', (t) => {
+test('delivery reports all invalid source ranges for one repair and preserves the previous artifact', async (t) => {
   const data = fixture();
   t.after(() => fs.rmSync(data.root, { recursive: true, force: true }));
   data.diagram.components[0].sources = [{ path: 'src/router.js', line: 1, end_line: 99 }];
@@ -57,7 +58,7 @@ test('delivery reports all invalid source ranges for one repair and preserves th
   const output = path.join(data.root, 'trusted.html');
   fs.writeFileSync(output, 'trusted previous artifact');
   const args = ['deliver', 'architecture', data.input, output, '--repo-root', data.root, '--json'];
-  const failed = run(args);
+  const failed = await runFast(args);
   assert.equal(failed.status, 1);
   const report = JSON.parse(failed.stdout);
   assert.deepEqual(report.diagnostics.map(({ code, subject, evidence }) =>
@@ -71,7 +72,7 @@ test('delivery reports all invalid source ranges for one repair and preserves th
   data.diagram.components[0].sources[0].end_line = report.diagnostics[0].evidence.lineCount;
   data.diagram.components[1].sources[0].end_line = report.diagnostics[1].evidence.lineCount;
   fs.writeFileSync(data.input, JSON.stringify(data.diagram));
-  const repaired = run(args);
+  const repaired = await runFast(args);
   assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
   assert.equal(JSON.parse(repaired.stdout).evidence.references, 2);
   assert.equal(evidencePayload(fs.readFileSync(output, 'utf8')).referenceCount, 2);
@@ -90,7 +91,7 @@ test('path-only evidence verifies types without reading blob contents', (t) => {
   assert.doesNotMatch(fs.readFileSync(trace, 'utf8'), /cat-file --batch(?:\s|$)|\bshow\s/);
 });
 
-test('line evidence retains the per-file read limit after batch prefetch', (t) => {
+test('line evidence retains the per-file read limit after batch prefetch', async (t) => {
   const data = fixture();
   t.after(() => fs.rmSync(data.root, { recursive: true, force: true }));
   fs.writeFileSync(path.join(data.root, 'large.txt'), Buffer.alloc(17 * 1024 * 1024, 'x'));
@@ -103,7 +104,7 @@ test('line evidence retains the per-file read limit after batch prefetch', (t) =
     { path: 'src/store.js', line: 99 },
   ];
   fs.writeFileSync(data.input, JSON.stringify(data.diagram));
-  const result = run(['validate', 'architecture', data.input, '--repo-root', data.root, '--json']);
+  const result = await runFast(['validate', 'architecture', data.input, '--repo-root', data.root, '--json']);
   assert.equal(result.status, 1, result.stdout);
   assert.deepEqual(JSON.parse(result.stdout).diagnostics.map(({ code }) => code), [
     'repository-evidence/line-out-of-range',
@@ -208,7 +209,7 @@ test('repository root fails closed when physical identity is indeterminate', (t)
   );
 });
 
-test('Gitee evidence generates provider-specific revision and line links', (t) => {
+test('Gitee evidence generates provider-specific revision and line links', async (t) => {
   const data = fixture();
   t.after(() => fs.rmSync(data.root, { recursive: true, force: true }));
   data.diagram.meta.repository.url = 'https://gitee.com/example/evidence-repo';
@@ -220,14 +221,14 @@ test('Gitee evidence generates provider-specific revision and line links', (t) =
     'ssh://git@gitee.com/example/evidence-repo.git',
   ].entries()) {
     git(data.root, 'remote', 'set-url', 'origin', remote);
-    const evidence = verifyRemoteEvidence(data, output, { cli: index === 0 });
+    const evidence = await verifyRemoteEvidence(data, output, { cli: index === 0 });
     assert.equal(evidence.repository.href, `https://gitee.com/example/evidence-repo/tree/${data.revision}`);
     assert.equal(evidence.nodes.users[0].href, `https://gitee.com/example/evidence-repo/blob/${data.revision}/src/router.js#L1-3`);
     assert.equal(evidence.nodes.users[1].href, `https://gitee.com/example/evidence-repo/blob/${data.revision}/src/store.js#L1`);
   }
 });
 
-test('GitLab evidence links nested groups and accepts SSH, HTTPS, suffix and case variants', (t) => {
+test('GitLab evidence links nested groups and accepts SSH, HTTPS, suffix and case variants', async (t) => {
   const data = fixture();
   t.after(() => fs.rmSync(data.root, { recursive: true, force: true }));
   fs.mkdirSync(path.join(data.root, 'docs'));
@@ -249,7 +250,7 @@ test('GitLab evidence links nested groups and accepts SSH, HTTPS, suffix and cas
     'git@gitlab.com:Example/Platform/evidence-repo.git',
   ].entries()) {
     git(data.root, 'remote', 'set-url', 'origin', remote);
-    const evidence = verifyRemoteEvidence(data, output, { cli: index === 1 || index === 2 });
+    const evidence = await verifyRemoteEvidence(data, output, { cli: index === 1 || index === 2 });
     assert.equal(evidence.repository.href, `${base}/-/tree/${revision}`);
     assert.deepEqual(evidence.nodes.users.map((source) => source.href), [
       `${base}/-/blob/${revision}/src/router.js#L1-3`,
@@ -262,7 +263,7 @@ test('GitLab evidence links nested groups and accepts SSH, HTTPS, suffix and cas
   }
 });
 
-test('self-managed GitLab links require an explicit provider and keep endpoint identity', (t) => {
+test('self-managed GitLab links require an explicit provider and keep endpoint identity', async (t) => {
   const data = fixture();
   t.after(() => fs.rmSync(data.root, { recursive: true, force: true }));
   const url = 'https://git.example.internal/Platform/Services/evidence-repo';
@@ -271,7 +272,7 @@ test('self-managed GitLab links require an explicit provider and keep endpoint i
     data.diagram.meta.repository = { url, revision: data.revision, provider: 'gitlab' };
     fs.writeFileSync(data.input, JSON.stringify(data.diagram));
     git(data.root, 'remote', 'set-url', 'origin', remote);
-    const evidence = verifyRemoteEvidence(data, output, { cli: index === 0 });
+    const evidence = await verifyRemoteEvidence(data, output, { cli: index === 0 });
     assert.equal(evidence.repository.href, `${url}/-/tree/${data.revision}`);
     assert.equal(evidence.nodes.users[0].href, `${url}/-/blob/${data.revision}/src/router.js#L1-3`);
   }
@@ -288,13 +289,13 @@ test('self-managed GitLab links require an explicit provider and keep endpoint i
     data.diagram.meta.repository = { revision: data.revision, ...repository };
     fs.writeFileSync(data.input, JSON.stringify(data.diagram));
     git(data.root, 'remote', 'set-url', 'origin', remote);
-    const result = run(['validate', 'architecture', data.input, '--repo-root', data.root, '--json']);
+    const result = await runFast(['validate', 'architecture', data.input, '--repo-root', data.root, '--json']);
     assert.equal(result.status, 1, `${JSON.stringify(repository)} with ${remote}`);
     assert.ok(JSON.parse(result.stdout).diagnostics.some((diagnostic) => diagnostic.code === code), `${JSON.stringify(repository)}: ${result.stdout}`);
   }
 });
 
-test('local-only evidence verifies HTTP self-hosted origins without generating links', () => {
+test('local-only evidence verifies HTTP self-hosted origins without generating links', async () => {
   const data = fixture();
   data.diagram.meta.repository = {
     url: 'http://git.example.internal:3000/Platform/Services/evidence-repo',
@@ -306,7 +307,7 @@ test('local-only evidence verifies HTTP self-hosted origins without generating l
   // Evidence is read from the pinned commit, not from the current working file.
   fs.writeFileSync(path.join(data.root, 'src/router.js'), 'changed\n');
   const output = path.join(data.root, 'local.html');
-  const result = run(['deliver', 'architecture', data.input, output, '--repo-root', data.root, '--json']);
+  const result = await runFast(['deliver', 'architecture', data.input, output, '--repo-root', data.root, '--json']);
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.equal(JSON.parse(result.stdout).evidence.linkMode, 'local-only');
   const evidence = evidencePayload(fs.readFileSync(output, 'utf8'));
@@ -317,7 +318,7 @@ test('local-only evidence verifies HTTP self-hosted origins without generating l
   assert.ok(evidence.nodes.users.every((source) => !Object.hasOwn(source, 'href')));
 });
 
-test('local-only supports nested HTTPS and Git SSH identities with bounded port equivalence', (t) => {
+test('local-only supports nested HTTPS and Git SSH identities with bounded port equivalence', async (t) => {
   const data = fixture();
   t.after(() => fs.rmSync(data.root, { recursive: true, force: true }));
   const output = path.join(data.root, 'portable.html');
@@ -335,7 +336,7 @@ test('local-only supports nested HTTPS and Git SSH identities with bounded port 
     data.diagram.meta.repository = { url, revision: data.revision, link_mode: 'local-only' };
     fs.writeFileSync(data.input, JSON.stringify(data.diagram));
     git(data.root, 'remote', 'set-url', 'origin', remote);
-    const evidence = verifyRemoteEvidence(data, output, { cli: index === 1 || index === 5, command: 'render' });
+    const evidence = await verifyRemoteEvidence(data, output, { cli: index === 1 || index === 5, command: 'render' });
     assert.doesNotMatch(JSON.stringify(evidence), /SYNTHETIC_TOKEN/);
     assert.equal(evidence.repository.href, undefined);
   }
@@ -345,21 +346,21 @@ for (const [name, url, origin] of [
   ['relative versus absolute SSH paths', 'ssh://git@git.internal/Team/repo', 'git@git.internal:Team/repo'],
   ['literal percent escapes in SCP paths', 'git@git.internal:Team/repoA', 'git@git.internal:Team/repo%41'],
 ]) {
-  test(`local-only rejects ${name} before replacing a trusted artifact`, () => {
+  test(`local-only rejects ${name} before replacing a trusted artifact`, async () => {
     const data = fixture();
     data.diagram.meta.repository = { url, revision: data.revision, link_mode: 'local-only' };
     fs.writeFileSync(data.input, JSON.stringify(data.diagram));
     git(data.root, 'remote', 'set-url', 'origin', origin);
     const output = path.join(data.root, 'trusted.html');
     fs.writeFileSync(output, 'trusted previous artifact');
-    const result = run(['deliver', 'architecture', data.input, output, '--repo-root', data.root, '--json']);
+    const result = await runFast(['deliver', 'architecture', data.input, output, '--repo-root', data.root, '--json']);
     assert.equal(result.status, 1, 'different Git paths must not verify as the declared repository');
     assert.ok(JSON.parse(result.stdout).diagnostics.some(({ code }) => code === 'repository-evidence/origin-mismatch'));
     assert.equal(fs.readFileSync(output, 'utf8'), 'trusted previous artifact');
   });
 }
 
-test('local-only rejects different hosts, paths, path case, endpoints and guessed prefixes', () => {
+test('local-only rejects different hosts, paths, path case, endpoints and guessed prefixes', async () => {
   const data = fixture();
   const output = path.join(data.root, 'trusted.html');
   fs.writeFileSync(output, 'trusted previous artifact');
@@ -382,14 +383,14 @@ test('local-only rejects different hosts, paths, path case, endpoints and guesse
     data.diagram.meta.repository = { url, revision: data.revision, link_mode: 'local-only' };
     fs.writeFileSync(data.input, JSON.stringify(data.diagram));
     git(data.root, 'remote', 'set-url', 'origin', remote);
-    const result = run(['deliver', 'architecture', data.input, output, '--repo-root', data.root, '--json']);
+    const result = await runFast(['deliver', 'architecture', data.input, output, '--repo-root', data.root, '--json']);
     assert.equal(result.status, 1, `${url} must differ from ${remote}`);
     assert.ok(JSON.parse(result.stdout).diagnostics.some(({ code }) => code === 'repository-evidence/origin-mismatch'));
     assert.equal(fs.readFileSync(output, 'utf8'), 'trusted previous artifact');
   }
 });
 
-test('local-only preserves root, origin, commit, blob, path and line checks', () => {
+test('local-only preserves root, origin, commit, blob, path and line checks', async () => {
   const data = fixture();
   data.diagram.meta.repository.url = 'http://git.internal/team/repo';
   data.diagram.meta.repository.link_mode = 'local-only';
@@ -411,19 +412,19 @@ test('local-only preserves root, origin, commit, blob, path and line checks', ()
     const diagram = structuredClone(original);
     change(diagram);
     fs.writeFileSync(data.input, JSON.stringify(diagram));
-    const result = run(['deliver', 'architecture', data.input, output, ...roots, '--json']);
+    const result = await runFast(['deliver', 'architecture', data.input, output, ...roots, '--json']);
     assert.equal(result.status, 1);
     assert.ok(JSON.parse(result.stdout).diagnostics.some(({ code }) => code === expectedCode), result.stdout);
     assert.equal(fs.readFileSync(output, 'utf8'), 'trusted previous artifact');
   }
   fs.writeFileSync(data.input, JSON.stringify(original));
   git(data.root, 'remote', 'remove', 'origin');
-  const result = run(['validate', 'architecture', data.input, '--repo-root', data.root, '--json']);
+  const result = await runFast(['validate', 'architecture', data.input, '--repo-root', data.root, '--json']);
   assert.equal(result.status, 1);
   assert.match(result.stdout, /must have an origin/);
 });
 
-test('unsupported web providers and invalid authored addresses fail without exposing credentials', () => {
+test('unsupported web providers and invalid authored addresses fail without exposing credentials', async () => {
   const data = fixture();
   for (const repository of [
     { url: 'https://git.internal/team/repo' },
@@ -440,13 +441,13 @@ test('unsupported web providers and invalid authored addresses fail without expo
   ]) {
     data.diagram.meta.repository = { revision: data.revision, ...repository };
     fs.writeFileSync(data.input, JSON.stringify(data.diagram));
-    const result = run(['validate', 'architecture', data.input, '--repo-root', data.root, '--json']);
+    const result = await runFast(['validate', 'architecture', data.input, '--repo-root', data.root, '--json']);
     assert.equal(result.status, 1, JSON.stringify(repository));
     assert.doesNotMatch(result.stdout + result.stderr, /SYNTHETIC_TOKEN/);
   }
 });
 
-test('portable origin failures redact HTTP credentials and query tokens', () => {
+test('portable origin failures redact HTTP credentials and query tokens', async () => {
   const data = fixture();
   data.diagram.meta.repository = { url: 'http://git.internal/Team/repo', revision: data.revision, link_mode: 'local-only' };
   fs.writeFileSync(data.input, JSON.stringify(data.diagram));
@@ -460,13 +461,13 @@ test('portable origin failures redact HTTP credentials and query tokens', () => 
     '\thttps://user:SYNTHETIC_TOKEN@git.internal/Team/other',
   ]) {
     git(data.root, 'remote', 'set-url', 'origin', origin);
-    const result = run(['validate', 'architecture', data.input, '--repo-root', data.root, '--json']);
+    const result = await runFast(['validate', 'architecture', data.input, '--repo-root', data.root, '--json']);
     assert.equal(result.status, 1);
     assert.doesNotMatch(result.stdout + result.stderr, /SYNTHETIC_TOKEN/);
   }
 });
 
-test('explicit providers retain GitHub links and encode Gitee source paths', () => {
+test('explicit providers retain GitHub links and encode Gitee source paths', async () => {
   const data = fixture();
   fs.writeFileSync(path.join(data.root, 'src', '中文 # router.js'), 'one\ntwo\n');
   git(data.root, 'add', 'src');
@@ -478,7 +479,7 @@ test('explicit providers retain GitHub links and encode Gitee source paths', () 
     git(data.root, 'remote', 'set-url', 'origin', `git@${provider}.com:example/evidence-repo.git`);
     fs.writeFileSync(data.input, JSON.stringify(data.diagram));
     const output = path.join(data.root, `${provider}.html`);
-    const result = run(['render', 'architecture', data.input, output, '--repo-root', data.root]);
+    const result = await runFast(['render', 'architecture', data.input, output, '--repo-root', data.root]);
     assert.equal(result.status, 0, result.stderr);
     const evidence = evidencePayload(fs.readFileSync(output, 'utf8'));
     assert.equal(evidence.nodes.users[0].href, `https://${provider}.com/example/evidence-repo/blob/${revision}/src/${encodeURIComponent('中文 # router.js')}#L1-${provider === 'github' ? 'L' : ''}2`);
@@ -494,7 +495,7 @@ test('local-only preview and compare publish only revision-verified evidence', {
   const head = path.join(data.root, 'head.architecture.json');
   fs.writeFileSync(head, JSON.stringify(data.diagram));
   const compared = path.join(data.root, 'compared.html');
-  const result = run(['compare', 'architecture', data.input, head, compared, '--repo-root', data.root, '--json']);
+  const result = await runFast(['compare', 'architecture', data.input, head, compared, '--repo-root', data.root, '--json']);
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.equal(JSON.parse(result.stdout).proofLevel, 'revision-pinned');
   assert.match(fs.readFileSync(compared, 'utf8'), /local-only/);
@@ -512,7 +513,7 @@ test('local-only preview and compare publish only revision-verified evidence', {
   } finally { await preview.stop(); }
 });
 
-test('repository evidence accepts canonical HTTPS and common SSH remotes', (t) => {
+test('repository evidence accepts canonical HTTPS and common SSH remotes', async (t) => {
   const data = fixture();
   t.after(() => fs.rmSync(data.root, { recursive: true, force: true }));
   const output = path.join(data.root, 'remote-form.html');
@@ -524,7 +525,7 @@ test('repository evidence accepts canonical HTTPS and common SSH remotes', (t) =
     'ssh://git@github.com/example/evidence-repo.git',
   ].entries()) {
     git(data.root, 'remote', 'set-url', 'origin', remote);
-    const evidence = verifyRemoteEvidence(data, output, { cli: index === 1 || index === 3 });
+    const evidence = await verifyRemoteEvidence(data, output, { cli: index === 1 || index === 3 });
     assert.equal(evidence.repository.href, `https://github.com/example/evidence-repo/tree/${data.revision}`);
     assert.equal(evidence.nodes.users[0].href, `https://github.com/example/evidence-repo/blob/${data.revision}/src/router.js#L1-L3`);
   }
@@ -541,10 +542,10 @@ async function waitForState(url, predicate, timeoutMs = 12000) {
   assert.fail(`preview did not settle; latest state: ${JSON.stringify(latest)}`);
 }
 
-test('repository evidence is revision-verified, receipt-backed, searchable, and export-clean', () => {
+test('repository evidence is revision-verified, receipt-backed, searchable, and export-clean', async () => {
   const data = fixture();
   const output = path.join(data.root, 'verified.html');
-  const result = run(['deliver', 'architecture', data.input, output, '--repo-root', data.root, '--json']);
+  const result = await runFast(['deliver', 'architecture', data.input, output, '--repo-root', data.root, '--json']);
   assert.equal(result.status, 0, result.stderr || result.stdout);
 
   const receipt = JSON.parse(result.stdout);
@@ -574,10 +575,10 @@ test('repository evidence is revision-verified, receipt-backed, searchable, and 
   assert.doesNotMatch(svg, /src\/router\.js|github\.com\/example\/evidence-repo|source-evidence/);
 });
 
-test('repository evidence is opt-in and never appears in ordinary artifacts', () => {
+test('repository evidence is opt-in and never appears in ordinary artifacts', async () => {
   const output = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'archify-no-evidence-')), 'plain.html');
   const input = path.join(skillRoot, 'examples', 'web-app.architecture.json');
-  const result = run(['render', 'architecture', input, output]);
+  const result = await runFast(['render', 'architecture', input, output]);
   assert.equal(result.status, 0, result.stderr);
   const html = fs.readFileSync(output, 'utf8');
   assert.doesNotMatch(html, /id="archify-source-evidence-data"/);
@@ -587,12 +588,12 @@ test('repository evidence is opt-in and never appears in ordinary artifacts', ()
 });
 
 
-test('origin-mismatch diagnostics redact HTTPS remote userinfo', () => {
+test('origin-mismatch diagnostics redact HTTPS remote userinfo', async () => {
   const data = fixture();
   const output = path.join(data.root, 'must-stay.html');
   fs.writeFileSync(output, 'trusted previous artifact');
   git(data.root, 'remote', 'set-url', 'origin', 'https://user:not-a-real-token@github.com/example/other-repo.git');
-  const result = run(['deliver', 'architecture', data.input, output, '--repo-root', data.root, '--json']);
+  const result = await runFast(['deliver', 'architecture', data.input, output, '--repo-root', data.root, '--json']);
   assert.equal(result.status, 1);
   const receipt = JSON.parse(result.stdout);
   const diagnostic = receipt.diagnostics.find((entry) => entry.code === 'repository-evidence/origin-mismatch');
@@ -603,12 +604,12 @@ test('origin-mismatch diagnostics redact HTTPS remote userinfo', () => {
   assert.equal(fs.readFileSync(output, 'utf8'), 'trusted previous artifact');
 });
 
-test('origin-mismatch diagnostics redact HTTP remote userinfo', () => {
+test('origin-mismatch diagnostics redact HTTP remote userinfo', async () => {
   const data = fixture();
   const output = path.join(data.root, 'must-stay.html');
   fs.writeFileSync(output, 'trusted previous artifact');
   git(data.root, 'remote', 'set-url', 'origin', 'http://user:FAKE_SECRET@github.com/example/other');
-  const result = run(['deliver', 'architecture', data.input, output, '--repo-root', data.root, '--json']);
+  const result = await runFast(['deliver', 'architecture', data.input, output, '--repo-root', data.root, '--json']);
   assert.equal(result.status, 1);
   const receipt = JSON.parse(result.stdout);
   const diagnostic = receipt.diagnostics.find((entry) => entry.code === 'repository-evidence/origin-mismatch');
@@ -619,15 +620,15 @@ test('origin-mismatch diagnostics redact HTTP remote userinfo', () => {
   assert.equal(fs.readFileSync(output, 'utf8'), 'trusted previous artifact');
 });
 
-test('validate accepts credentialed HTTPS remotes and redacts mismatch diagnostics', () => {
+test('validate accepts credentialed HTTPS remotes and redacts mismatch diagnostics', async () => {
   const data = fixture();
   git(data.root, 'remote', 'set-url', 'origin', 'https://x-access-token:not-a-real-token@github.com/example/evidence-repo.git');
-  let result = run(['validate', 'architecture', data.input, '--repo-root', data.root, '--json']);
+  let result = await runFast(['validate', 'architecture', data.input, '--repo-root', data.root, '--json']);
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.equal(JSON.parse(result.stdout).ok, true);
 
   git(data.root, 'remote', 'set-url', 'origin', 'https://user:VALIDATE_SECRET@github.com/example/other-repo.git');
-  result = run(['validate', 'architecture', data.input, '--repo-root', data.root, '--json']);
+  result = await runFast(['validate', 'architecture', data.input, '--repo-root', data.root, '--json']);
   assert.equal(result.status, 1);
   const receipt = JSON.parse(result.stdout);
   const diagnostic = receipt.diagnostics.find((entry) => entry.code === 'repository-evidence/origin-mismatch');
@@ -680,59 +681,59 @@ test('preview accepts credentialed HTTPS remotes and redacts mismatch diagnostic
   }
 });
 
-test('evidence fails closed without a root, on wrong origin, missing blobs, or impossible lines', () => {
+test('evidence fails closed without a root, on wrong origin, missing blobs, or impossible lines', async () => {
   const data = fixture();
   const output = path.join(data.root, 'must-stay.html');
   fs.writeFileSync(output, 'trusted previous artifact');
 
-  let result = run(['deliver', 'architecture', data.input, output, '--json']);
+  let result = await runFast(['deliver', 'architecture', data.input, output, '--json']);
   assert.equal(result.status, 1);
   assert.equal(JSON.parse(result.stdout).stage, 'render');
   assert.match(JSON.parse(result.stdout).error, /Pass --repo-root/);
   assert.equal(fs.readFileSync(output, 'utf8'), 'trusted previous artifact');
 
   git(data.root, 'remote', 'set-url', 'origin', 'https://github.com/example/other-repo.git');
-  result = run(['deliver', 'architecture', data.input, output, '--repo-root', data.root, '--json']);
+  result = await runFast(['deliver', 'architecture', data.input, output, '--repo-root', data.root, '--json']);
   assert.equal(result.status, 1);
   assert.match(JSON.parse(result.stdout).error, /does not match/);
   git(data.root, 'remote', 'set-url', 'origin', 'git@github.com:example/evidence-repo.git');
 
   data.diagram.components[0].sources = [{ path: '../outside.js' }];
   fs.writeFileSync(data.input, JSON.stringify(data.diagram));
-  result = run(['deliver', 'architecture', data.input, output, '--repo-root', data.root, '--json']);
+  result = await runFast(['deliver', 'architecture', data.input, output, '--repo-root', data.root, '--json']);
   assert.equal(result.status, 1);
   assert.match(JSON.parse(result.stdout).error, /must stay inside the repository/);
 
   data.diagram.components[0].sources = [{ path: 'src/router.js\n' }];
   fs.writeFileSync(data.input, JSON.stringify(data.diagram));
-  result = run(['deliver', 'architecture', data.input, output, '--repo-root', data.root, '--json']);
+  result = await runFast(['deliver', 'architecture', data.input, output, '--repo-root', data.root, '--json']);
   assert.equal(result.status, 1);
   assert.match(JSON.parse(result.stdout).error, /repo-relative POSIX path/);
 
   data.diagram.components[0].sources = [{ path: 'src/missing.js' }];
   fs.writeFileSync(data.input, JSON.stringify(data.diagram));
-  result = run(['deliver', 'architecture', data.input, output, '--repo-root', data.root, '--json']);
+  result = await runFast(['deliver', 'architecture', data.input, output, '--repo-root', data.root, '--json']);
   assert.equal(result.status, 1);
   assert.match(JSON.parse(result.stdout).error, /does not identify a file/);
 
   data.diagram.components[0].sources = [{ path: 'src/router.js', line: 99 }];
   fs.writeFileSync(data.input, JSON.stringify(data.diagram));
-  result = run(['deliver', 'architecture', data.input, output, '--repo-root', data.root, '--json']);
+  result = await runFast(['deliver', 'architecture', data.input, output, '--repo-root', data.root, '--json']);
   assert.equal(result.status, 1);
   assert.match(JSON.parse(result.stdout).error, /requests line 99/);
 
   data.diagram.components[0].sources = [{ path: 'src/router.js', line: 4 }];
   fs.writeFileSync(data.input, JSON.stringify(data.diagram));
-  result = run(['deliver', 'architecture', data.input, output, '--repo-root', data.root, '--json']);
+  result = await runFast(['deliver', 'architecture', data.input, output, '--repo-root', data.root, '--json']);
   assert.equal(result.status, 1);
   assert.match(JSON.parse(result.stdout).error, /has 3 lines/);
   assert.equal(fs.readFileSync(output, 'utf8'), 'trusted previous artifact');
 });
 
-test('--repo-root reaches every typed renderer and schema limits evidence shape', () => {
+test('--repo-root reaches every typed renderer and schema limits evidence shape', async () => {
   const data = fixture();
   const workflowOutput = path.join(data.root, 'workflow.html');
-  let result = run(['render', 'workflow', path.join(skillRoot, 'examples', 'agent-tool-call.workflow.json'), workflowOutput, '--repo-root', data.root]);
+  let result = await runFast(['render', 'workflow', path.join(skillRoot, 'examples', 'agent-tool-call.workflow.json'), workflowOutput, '--repo-root', data.root]);
   assert.equal(result.status, 0, result.stderr);
 
   data.diagram.components[0].sources = [
@@ -742,7 +743,7 @@ test('--repo-root reaches every typed renderer and schema limits evidence shape'
     { path: 'src/router.js' },
   ];
   fs.writeFileSync(data.input, JSON.stringify(data.diagram));
-  result = run(['validate', 'architecture', data.input, '--repo-root', data.root]);
+  result = await runFast(['validate', 'architecture', data.input, '--repo-root', data.root]);
   assert.equal(result.status, 1);
   assert.match(result.stderr, /must NOT have more than 3 items/);
 });
@@ -769,7 +770,7 @@ test('live preview forwards repo-root and publishes only verified evidence', { t
   }
 });
 
-test('every unresolved source reference is reported in one run, with the exact end_line to use', (t) => {
+test('every unresolved source reference is reported in one run, with the exact end_line to use', async (t) => {
   const data = fixture();
   t.after(() => fs.rmSync(data.root, { recursive: true, force: true }));
   data.diagram.components[0].sources = [
@@ -778,7 +779,7 @@ test('every unresolved source reference is reported in one run, with the exact e
     { path: 'src/missing.js' },
   ];
   fs.writeFileSync(data.input, JSON.stringify(data.diagram));
-  const result = run(['validate', 'architecture', data.input, '--repo-root', data.root, '--json']);
+  const result = await runFast(['validate', 'architecture', data.input, '--repo-root', data.root, '--json']);
   assert.equal(result.status, 1);
   const report = JSON.parse(result.stdout);
   assert.deepEqual(report.diagnostics.map(({ code, subject }) => [code, subject.path]), [

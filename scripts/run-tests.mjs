@@ -17,10 +17,18 @@ const testFiles = fs.readdirSync(testRoot)
 // Spread expensive suites across the six root shards. Alternating rows
 // avoid clustering the remaining CPU-heavy suites on the same runners.
 const shardFirst = [
-  'architecture-dense-crossings', 'architecture-route-regressions', 'visual-check', 'cli',
-  'architecture-delta', 'story', 'finalize', 'explainer-renderer',
-  'repository-evidence-types', 'code-analysis-drift', 'cli-delivery-lock', 'skill-installation',
-  'dataflow-automatic-layout', 'i18n', 'erd-rendering', 'render-output-checks', 'output-path',
+  'cli-delivery-lock', 'architecture-compare-recovery', 'architecture-delta',
+  'cli', 'architecture-route-regressions', 'architecture-dense-crossings',
+  'explainer-patch', 'architecture-reflow', 'explainer-cli',
+  'finalize', 'explainer-diagrams', 'code-analysis-drift',
+  'output-path', 'class-bus-routing', 'architecture-junction-placement',
+  'delivery-sidecar-path', 'ordinary-model-floor', 'offline-self-containment',
+  'architecture-delta-literals', 'story-choreography', 'waterfall-rendering',
+  'repository-evidence-replacement', 'release-package-gates', 'story',
+  'explainer-check', 'explainer-chart-data', 'architecture-component-diagnostics',
+  'repair-rounds', 'update-notifier', 'architecture-first-draft',
+  'preview', 'generate-viewer', 'sequence-width-review',
+  'skill-installation', 'visual-check', 'repository-evidence',
 ].map(name => path.join('test', `${name}.test.mjs`));
 
 const argv = process.argv.slice(2);
