@@ -159,7 +159,7 @@ try {
   if (values.archive && (values.archive.length !== 1 || !values.archive[0].trim())) {
     throw new Error('--archive requires exactly one non-empty ZIP path');
   }
-  archivePath = resolvePackageArchive(repoRoot, values.archive?.[0]);
+  archivePath = resolvePackageArchive(values.archive?.[0]);
 } catch (error) {
   fail('zero-regression', error.message);
 }

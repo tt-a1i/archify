@@ -1,8 +1,9 @@
 // Shared by PR CI and tag releases. WebM decoding stays in test:webm.
 export const storyMediaBrowserTest = 'story-browser.test.mjs';
-// Ordering spreads measured heavy suites across CI's four modulo shards.
+// The browser runner applies shard priorities after profile selection.
 export const browserTestFiles = [
   'i18n-browser.test.mjs',
+  'i18n-locales-browser.test.mjs',
   'export-browser.test.mjs',
   'packaged-examples-browser.test.mjs',
   'reader-layout-browser.test.mjs',
@@ -57,6 +58,7 @@ export const browserTestFiles = [
   'code-analysis-standalone-browser.test.mjs',
   'code-analysis-browser.test.mjs',
   'explainer-browser.test.mjs',
+  'explainer-embeds-browser.test.mjs',
   'bottom-node-index-browser.test.mjs',
   'update-notice-browser.test.mjs',
   'code-analysis-boundary-browser.test.mjs',
@@ -70,4 +72,5 @@ export const browserTestFiles = [
   'export-svg-delivery.test.mjs',
   'node-index-route-browser.test.mjs',
   'return-link-browser.test.mjs',
+  'chrome-daemon.test.mjs',
 ];

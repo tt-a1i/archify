@@ -84,7 +84,7 @@ test('real Chrome: comparison page answers first, keeps the table scrollable, an
       else assert.ok(layout.tableOverflow <= 1, `${lang}: the table fits the desktop column`);
 
       await evaluate('document.querySelector(".article-toc a").click()');
-      await new Promise(resolve => setTimeout(resolve, 250));
+      await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
       const anchor = await evaluate(`(() => {
         const heading = document.querySelector('article h2');
         const box = heading.getBoundingClientRect();
@@ -104,6 +104,7 @@ test('real Chrome: comparison page answers first, keeps the table scrollable, an
     }
   } finally {
     if (browser) await browser.close();
-    await new Promise(resolve => server.close(resolve));
+    server.closeAllConnections?.();
+    if (server.listening) await new Promise(resolve => server.close(resolve));
   }
 });

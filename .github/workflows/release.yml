@@ -8,37 +8,17 @@ permissions:
   contents: write
 
 jobs:
-  windows-test-portability:
-    name: Windows path contracts (Node ${{ matrix.node-version }})
-    strategy:
-      fail-fast: false
-      matrix:
-        node-version: [22, 24]
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        with:
-          package-manager-cache: false
-          node-version: ${{ matrix.node-version }}
-      - uses: ./.github/actions/setup-pnpm
-      - name: Install test dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts
-      - name: Provision controlled Windows path fixtures
-        shell: pwsh
-        run: scripts/windows-path-fixtures.ps1 -NodeVersion '${{ matrix.node-version }}'
-      - name: Verify maintained Windows path contracts
-        run: node scripts/run-windows-path-tests.mjs ${{ matrix.node-version == 24 && '--smoke' || '' }}
-        env:
-          ARCHIFY_REQUIRE_WINDOWS_8DOT3: '1'
-          ARCHIFY_REQUIRE_WINDOWS_REAL_PATHS: '1'
-      - name: Clean up controlled Windows path fixtures
-        if: ${{ always() }}
-        shell: pwsh
-        run: scripts/windows-path-fixtures.ps1 -NodeVersion '${{ matrix.node-version }}' -Cleanup
+  verify:
+    # Allow the called workflow's main-only Pages job at validation time.
+    # All verification jobs in ci.yml run with contents: read.
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/ci.yml
 
   release:
-    needs: windows-test-portability
+    needs: verify
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -54,25 +34,6 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Complete regression suite on canonical Node before releasing
         run: pnpm run test:full
-      - name: Provision a known Chrome runtime
-        id: setup-chrome
-        uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
-        with:
-          chrome-version: stable
-          install-dependencies: true
-      - name: Install the WebM decoder
-        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y ffmpeg
-      - name: WebM export must contain distinct decoded frames
-        run: pnpm run test:webm
-        env:
-          ARCHIFY_CHROME: ${{ steps.setup-chrome.outputs.chrome-path }}
-          ARCHIFY_CHROME_NO_SANDBOX: '1'
-      - name: Run shared browser regression gate
-        run: pnpm run test:browser
-        env:
-          ARCHIFY_CHROME: ${{ steps.setup-chrome.outputs.chrome-path }}
-          ARCHIFY_CHROME_NO_SANDBOX: '1'
-          CI_STORY_BROWSER_OWNER: webm
       - name: Tag must match package.json version
         run: |
           pkg_version="$(node -p "require('./archify/package.json').version")"
@@ -116,20 +77,26 @@ jobs:
             }
           ' "${GITHUB_REF_NAME#v}"
       - name: Build skill archive
-        run: scripts/build-zip.sh /tmp/archify-built.zip
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse "refs/tags/$GITHUB_REF_NAME^{commit}")" = "$(git rev-parse HEAD)"
+          git diff --exit-code HEAD -- archify scripts
+          mkdir -p "$RUNNER_TEMP/release"
+          scripts/build-zip.sh "$RUNNER_TEMP/release/archify.zip"
+          scripts/build-zip.sh "$RUNNER_TEMP/rebuilt.zip"
+          cmp -s "$RUNNER_TEMP/release/archify.zip" "$RUNNER_TEMP/rebuilt.zip"
       - name: Validate the exact release archive without installing dependencies
         run: |
           set -euo pipefail
           package_root="$RUNNER_TEMP/archify-release-package"
           mkdir -p "$package_root"
-          unzip -q /tmp/archify-built.zip -d "$package_root"
+          unzip -q "$RUNNER_TEMP/release/archify.zip" -d "$package_root"
           node scripts/package-smoke.mjs "$package_root/archify"
-      - name: Committed zip must match the build (same gate as CI)
-        run: cmp -s /tmp/archify-built.zip archify.zip
       - name: Create GitHub Release with the zip attached
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
-          files: archify.zip
+          files: ${{ runner.temp }}/release/archify.zip
+          fail_on_unmatched_files: true
           generate_release_notes: true
           prerelease: ${{ steps.release-kind.outputs.prerelease }}
           make_latest: ${{ steps.release-kind.outputs.make_latest }}

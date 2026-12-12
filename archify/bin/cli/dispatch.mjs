@@ -274,7 +274,7 @@ export async function prepareCli(argv, context = {}) {
 export async function runCli(argv, context = {}) {
   const args = [...argv];
   const [command, ...commandArgs] = args;
-  return withinInvocation([process.execPath, cliPath, ...args], context, false, async () => {
+  return withinInvocation([process.execPath, cliPath, ...args], context, context.capture, async () => {
     try {
       await executeCommand(command, commandArgs);
     } catch (error) {

@@ -12,7 +12,8 @@ import { extractFacts, buildGraph, evaluateGraph, loadConfig } from '../lib/anal
 import { RULES } from '../evaluate/index.mjs';
 import { schemaErrors } from '../schemas/index.mjs';
 import { startAnalysisView } from '../bin/serve.mjs';
-import { formatText, runCheck } from '../bin/check.mjs';
+import { captureCommand } from './cli.mjs';
+import { formatText, runCheck, runCheckCli } from '../bin/check.mjs';
 import { buildTask, renderTaskMarkdown } from '../lib/task.mjs';
 import { factsSnapshotId } from '../lib/snapshot.mjs';
 import { ARCHIFY_AVAILABLE } from './helpers.mjs';
@@ -60,10 +61,16 @@ function fixture(t) {
   const out = path.join(dir, 'check');
   const baseline = path.join(dir, 'baseline.json');
   const args = ['--language', 'ts', '--config', configFile];
-  const cli = (bin, arguments_, expected = 0) => {
-    const result = spawnSync(process.execPath, [bin, ...arguments_, '--json'], { encoding: 'utf8', timeout: 30000 });
+  const checkedReceipt = (result, bin, arguments_, expected) => {
     assert.equal(result.status, expected, `${path.basename(bin)} ${arguments_.join(' ')}\n${result.stderr}\n${result.stdout}`);
     return JSON.parse(result.stdout);
+  };
+  const cli = (bin, arguments_, expected = 0) => checkedReceipt(
+    spawnSync(process.execPath, [bin, ...arguments_, '--json'], { encoding: 'utf8', timeout: 30000 }),
+    bin, arguments_, expected);
+  const checkInProcess = async (extra = [], expected = 0) => {
+    const argv = [root, ...args, ...extra, '--json'];
+    return checkedReceipt(await captureCommand(runCheckCli, argv), CHECK, argv, expected);
   };
   const check = (extra = [], expected = 0) => cli(CHECK, [root, ...args, ...extra], expected);
   // Prepare real comparison artifacts with the same check command. The runs
@@ -72,7 +79,7 @@ function fixture(t) {
     const { exitCode } = await runCheck([root, ...args, '--out', out, '--fail-on', 'never']);
     assert.equal(exitCode, 0);
   };
-  return { dir, root, files, reports, config, configFile, out, baseline, args, cli, check, manifest, prepareComparison };
+  return { dir, root, files, reports, config, configFile, out, baseline, args, cli, check, checkInProcess, manifest, prepareComparison };
 }
 
 test('external workflow: default TypeScript settings remain comparable with pre-C++ findings', async (t) => {
@@ -87,7 +94,7 @@ test('external workflow: default TypeScript settings remain comparable with pre-
   assert.equal(after.review.comparison.new, 0);
 });
 
-test('external workflow: evaluateGraph validates combined findings and records checked sources even for valid empty reports', (t) => {
+test('external workflow: evaluateGraph validates combined findings and records checked sources even for valid empty reports', async (t) => {
   const f = fixture(t);
   const config = loadConfig(f.configFile);
   const { facts } = extractFacts(f.root, { language: 'ts', config });
@@ -107,7 +114,7 @@ test('external workflow: evaluateGraph validates combined findings and records c
     assert.ok(empty.rules.includes(code), `${code} ran even though it found no issue`);
     assert.equal(empty.analysis.ruleVersions[code], 1);
   }
-  const checked = f.check(['--out', f.out]);
+  const checked = await f.checkInProcess(['--out', f.out]);
   assert.equal(checked.counts.findings, 0);
   assert.equal(checked.coverage.external.length, 2);
   assert.equal(read(path.join(f.out, 'overview.json')).coverage.rules.run.includes('conventions/ruff'), true);
@@ -119,7 +126,7 @@ test('external workflow: evaluateGraph validates combined findings and records c
   const partial = f.manifest('ruff');
   partial.scope.complete = false;
   write(path.join(f.root, 'reports/ruff.manifest.json'), partial);
-  const uncertain = f.check();
+  const uncertain = await f.checkInProcess();
   assert.equal(uncertain.counts.findings, 0, 'an empty imported report keeps its coverage limitations');
   assert.match(formatText(uncertain), /External project-eslint: .*coverage unknown .*source binding unverified/);
   assert.match(formatText(uncertain), /External project-ruff: .*coverage incomplete .*source binding verified/);
@@ -207,15 +214,15 @@ test('verified ESLint comparison keeps a warning on an empty line after a nearby
   assert.equal(result.review.comparison.notDetected, 0);
 });
 
-test('external workflow: warning defaults preserve CLI gates and require re-review when the source policy changes', (t) => {
+test('external workflow: warning defaults preserve CLI gates and require re-review when the source policy changes', async (t) => {
   const f = fixture(t);
   write(path.join(f.root, 'reports/ruff.json'), []);
   const sourceOut = path.join(f.dir, 'source-policy');
-  f.check(['--out', sourceOut, '--fail-on', 'error'], 1);
+  await f.checkInProcess(['--out', sourceOut, '--fail-on', 'error'], 1);
   const before = read(path.join(sourceOut, 'findings.json'));
   const original = before.diagnostics[0];
   assert.equal(original.severity, 'error');
-  f.check(['--baseline', f.baseline, '--accept', original.id, '--reason', 'Reviewed under explicit source severity.']);
+  await f.checkInProcess(['--baseline', f.baseline, '--accept', original.id, '--reason', 'Reviewed under explicit source severity.']);
   const baselineBefore = read(f.baseline);
 
   delete f.config.external.severity;
@@ -245,12 +252,12 @@ test('external workflow: warning defaults preserve CLI gates and require re-revi
     if (input === null) fs.rmSync(reportFile);
     else if (typeof input === 'string') fs.writeFileSync(reportFile, input);
     else write(reportFile, input);
-    const failed = f.check([], 2);
+    const failed = await f.checkInProcess([], 2);
     assert.equal(failed.diagnostics[0].code, code, 'input failures remain analysis errors under the warning default');
   }
 });
 
-test('external workflow: check, task, explicit acceptance, revocation and changed source share one captured result', (t) => {
+test('external workflow: check, task, explicit acceptance, revocation and changed source share one captured result', async (t) => {
   const f = fixture(t);
   const first = f.check(['--out', f.out], 1);
   assert.equal(first.counts.findings, 2);
@@ -265,24 +272,24 @@ test('external workflow: check, task, explicit acceptance, revocation and change
   assert.match(task.locations[0].excerpt.segments[0].lines.join('\n'), /import os/);
   assert.match(task.verification.commands[0].command, /^ruff check/);
 
-  f.check(['--baseline', f.baseline, '--accept', eslint.id], 2);
-  f.check(['--baseline', f.baseline, '--accept', eslint.id, '--reason', 'Reviewed the existing convention in this integration fixture.']);
-  const oneAccepted = f.check(['--out', f.out, '--baseline', f.baseline], 1);
+  await f.checkInProcess(['--baseline', f.baseline, '--accept', eslint.id], 2);
+  await f.checkInProcess(['--baseline', f.baseline, '--accept', eslint.id, '--reason', 'Reviewed the existing convention in this integration fixture.']);
+  const oneAccepted = await f.checkInProcess(['--out', f.out, '--baseline', f.baseline], 1);
   assert.equal(oneAccepted.counts.accepted, 1);
   assert.match(formatText(oneAccepted), /accepted error is still present: .*the finding remains/);
   const baselineBefore = fs.readFileSync(f.baseline, 'utf8');
-  assert.equal(f.check(['--baseline', f.baseline, '--update-baseline'], 2).diagnostics[0].code, 'baseline/reason-required');
+  assert.equal((await f.checkInProcess(['--baseline', f.baseline, '--update-baseline'], 2)).diagnostics[0].code, 'baseline/reason-required');
   assert.equal(fs.readFileSync(f.baseline, 'utf8'), baselineBefore);
-  f.check(['--baseline', f.baseline, '--update-baseline', '--reason', 'Reviewed both source claims; retain until follow-up.']);
-  const accepted = f.check(['--out', f.out, '--baseline', f.baseline]);
+  await f.checkInProcess(['--baseline', f.baseline, '--update-baseline', '--reason', 'Reviewed both source claims; retain until follow-up.']);
+  const accepted = await f.checkInProcess(['--out', f.out, '--baseline', f.baseline]);
   assert.equal(accepted.counts.accepted, 2);
   assert.ok(read(f.baseline).accepted.every((entry) => /^[0-9a-f]{64}$/.test(entry.externalReviewDigest)));
 
   fs.rmSync(path.join(f.root, 'reports/ruff.json'));
-  f.check(['--baseline', f.baseline, '--revoke', ruff.id]);
+  await f.checkInProcess(['--baseline', f.baseline, '--revoke', ruff.id]);
   assert.deepEqual(read(f.baseline).accepted.map((entry) => entry.id), [eslint.id], 'revocation works without a readable report or a new scan');
   write(path.join(f.root, 'reports/ruff.json'), f.reports.ruff);
-  f.check(['--baseline', f.baseline, '--accept', ruff.id, '--reason', 'Reviewed this source claim again.']);
+  await f.checkInProcess(['--baseline', f.baseline, '--accept', ruff.id, '--reason', 'Reviewed this source claim again.']);
   fs.appendFileSync(path.join(f.root, 'app/worker.py'), '# later code changed, outside the matching anchor\n');
   const changed = f.check(['--out', f.out, '--baseline', f.baseline], 1);
   assert.equal(changed.review.baseline.changed, 1);
@@ -293,9 +300,9 @@ test('external workflow: check, task, explicit acceptance, revocation and change
   assert.equal(f.cli(TASK, ['--verify', exported, '--root', f.root, '--require-valid'], 1).evidence, 'changed');
 });
 
-test('external workflow: fresh empty reports remain comparable; removing a source cannot pass new-only gating', (t) => {
+test('external workflow: fresh empty reports remain comparable; removing a source cannot pass new-only gating', async (t) => {
   const f = fixture(t);
-  f.check(['--out', f.out], 1);
+  await f.checkInProcess(['--out', f.out], 1);
   const previous = path.join(f.out, 'findings.json');
   for (const tool of ['eslint', 'ruff']) write(path.join(f.root, `reports/${tool}.json`), []);
   const next = path.join(f.dir, 'empty');

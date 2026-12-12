@@ -13790,6 +13790,20 @@ function reachingBindings(scope, name, at) {
           if (inside) return scan(body(d.elseSuite), exhausted, limit, exits);
           state = merge([scan(body(d.elseSuite), exhausted, Infinity, exits), ...loopExits.breaks]);
         } else state = merge([exhausted, ...loopExits.breaks]);
+      } else if (node.nodeType === 63 /* Match */) {
+        const subject = opaqueStores(state, d.expr, limit, true);
+        if (inside && limit <= endOf(d.expr)) return subject;
+        const entry = (arm) => {
+          const captured = events.filter((event) => event.node.start >= arm.d.pattern.start && event.at <= endOf(arm.d.pattern));
+          const bound = captured.length ? { values: captured, guards: subject.guards.filter((guard) => guard.test.start > arm.d.pattern.start) } : subject;
+          return arm.d.guardExpr ? opaqueStores(bound, arm.d.guardExpr, limit, true) : bound;
+        };
+        if (inside) {
+          const arm = d.cases.find((arm2) => limit >= arm2.start && limit <= endOf(arm2));
+          if (!arm) return subject;
+          return limit >= arm.d.suite.start ? scan(body(arm.d.suite), entry(arm), limit, exits) : entry(arm);
+        }
+        state = merge([subject, ...d.cases.map((arm) => scan(body(arm.d.suite), entry(arm), Infinity, exits))]);
       } else if (node.nodeType === 58 /* With */) {
         for (const item of d.withItems) if (item.start < limit) state = assigned(state, item);
         if (inside && limit < d.suite.start) return state;

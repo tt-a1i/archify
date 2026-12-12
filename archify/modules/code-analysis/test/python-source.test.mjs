@@ -919,12 +919,21 @@ def chosen(flag, ctx):
             item = Other()
             break
     item.work() # site: with-break
+    item = Item()
+    for _ in (0,):
+        match flag:
+            case True:
+                item = Other()
+                break
+    else:
+        item = Item()
+    item.work() # site: match-break-skips-else
 `;
   const { facts } = fixture(t, { 'entry.py': text });
   assert.deepEqual(markedTargets(facts, text), { 'for-break-conflict': null, 'for-break-agreeing': 'Item.work', 'while-break-conflict': null,
     'while-continue-conflict': null, 'for-continue-conflict': null, 'while-continue-agreeing': 'Item.work', 'break-no-rebind': 'Item.work',
     'conditional-break': null, 'nested-inner-break': null, 'nested-after-outer': null, 'loop-else-outer-break': null,
-    'break-skips-else': null, 'finally-after-break': 'Item.work', 'with-break': null });
+    'break-skips-else': null, 'finally-after-break': 'Item.work', 'with-break': null, 'match-break-skips-else': null });
 });
 
 test('Python typed iteration, generator send, awaited returns and source super calls retain their static declarations', t => {

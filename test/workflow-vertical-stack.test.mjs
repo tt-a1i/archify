@@ -43,6 +43,219 @@ function laneBounds(svg) {
   return { x: numericAttribute(lane, 'x'), width: numericAttribute(lane, 'width') };
 }
 
+function releaseStack() {
+  const steps = [
+    ['start', 144], ['read', 168], ['plan', 136], ['inspect', 128], ['approve', 96], ['preflight', 168],
+    ['deploy', 112], ['receipt', 144], ['undo'], ['validate', 144], ['restore', 144], ['finish', 144],
+  ];
+  const stages = steps.map(([id]) => id);
+  const outcomes = [['blocked', 120], ['declined', 96], ['reverted', 128], ['help', 160], ['invalid', 140]];
+  const exits = [
+    ['plan', 'blocked', 'invalid release'], ['approve', 'declined', 'declined'],
+    ['preflight', 'blocked', 'version conflict'], ['deploy', 'reverted', 'restored previous'],
+    ['deploy', 'help', 'rollback incomplete'], ['receipt', 'help', 'publish error'],
+    ['undo', 'declined', 'declined'], ['validate', 'invalid', 'invalid release status'],
+    ['restore', 'help', 'restore failed'], ['finish', 'help', 'metadata write failed'],
+  ];
+  const document = {
+    schema_version: 2, diagram_type: 'workflow',
+    meta: { title: 'Release review', output: 'release.html', quality_profile: 'showcase' },
+    lanes: [{ id: 'flow', label: 'Release flow' }, { id: 'outcomes', label: 'Stops and recovery', variant: 'exception' }],
+    nodes: [...steps, ...outcomes].map(([id, width], i) => ({
+      id, label: id, type: 'backend',
+      lane: i < stages.length ? 'flow' : 'outcomes', col: Math.max(0, i - stages.length),
+      ...(id === 'undo' ? { sublabel: 'Preview paths, confirm' } : { width }),
+    })),
+    edges: [
+      ...stages.slice(1).map((to, i) => ({ from: stages[i], to })),
+      ...exits.map(([from, to, label]) => ({ from, to, label, role: 'error' })),
+    ].map((edge, i) => ({ ...edge, id: `edge${i}` })),
+  };
+  return { document, stages };
+}
+
+test('five terminal outcomes keep every branch and remeasure automatic text after nesting', () => {
+  const { document, stages } = releaseStack();
+  const { receipt, svg } = compile(document);
+  assert.deepEqual(receipt.diagnostics, []);
+  const chain = receipt.nodes.filter(n => n.lane === 'flow').sort((a, b) => a.y - b.y);
+  assert.deepEqual(chain.map(n => n.id), stages);
+  assert.equal(new Set(chain.map(n => n.x + n.width / 2)).size, 1);
+  assert.deepEqual(receipt.nodes.map(n => [n.id, n.lane, n.col]).sort(),
+    document.nodes.map(n => [n.id, n.lane, n.col]).sort());
+  assert.deepEqual(receipt.edges.map(e => [e.id, e.from, e.to]).sort(),
+    document.edges.map(e => [e.id, e.from, e.to]).sort());
+  assert.deepEqual(receipt.labels.map(l => [l.edge, l.label]).sort(),
+    document.edges.filter(e => e.label).map(e => [e.id, e.label]).sort());
+  const arrivals = receipt.edges.filter(e => e.to === 'help').map(e => e.points.at(-1).join(','));
+  assert.equal(new Set(arrivals).size, 4, 'each recovery branch needs a distinct arrival port');
+  assert.match(svg, />Preview paths, confirm<\/text>/);
+  assert.ok(chain.find(n => n.id === 'undo').width > 92, 'the default width cannot fit the final text size');
+  for (const node of document.nodes.filter(n => n.width)) {
+    assert.equal(receipt.nodes.find(n => n.id === node.id).width, node.width);
+  }
+
+  // Neither a mainPath nor declaration order should decide the four arrivals at help.
+  document.nodes.reverse();
+  document.edges.reverse();
+  assert.deepEqual(compile(document).receipt, receipt);
+});
+
+function verifiedStackRepair(input, expected, conflict) {
+  const original = structuredClone(input);
+  const { svg, receipt } = compile(expected);
+  assert.deepEqual(receipt.edges.map(e => [e.from, e.to]).sort(), input.edges.map(e => [e.from, e.to]).sort());
+  function probe(accept) {
+    function verifyRenderedSvg(rendered, options) {
+      if (!options?.complete) return false;
+      assert.deepEqual(options.diagram, expected);
+      assert.equal(rendered, svg);
+      return accept;
+    }
+    const result = compileWorkflow({ workflow: input, verifyRenderedSvg });
+    assert.deepEqual(input, original);
+    assert.equal(result.ok, false);
+    assert.ok(result.diagnostics.some(d => d.code === conflict));
+    const diagnostic = result.diagnostics.find(d => d.evidence.verifiedRepair);
+    if (!diagnostic) return;
+    assert.equal(diagnostic, result.diagnostics.find(d => d.severity !== 'warning'));
+    return { repair: diagnostic.evidence.verifiedRepair, instruction: diagnostic.supportedFixes[0] };
+  }
+  assert.equal(probe(false), undefined);
+  return probe(true);
+}
+
+test('manual offsets can be removed together only after every branch verifies', () => {
+  const { document, stages } = releaseStack();
+  const automatic = structuredClone(document);
+  document.nodes.forEach((node, i) => { node.yOffset = 110 * (i % stages.length); });
+  const { repair } = verifiedStackRepair(document, automatic, 'composition/ambiguous-corridor');
+  const changes = document.nodes.map((_, i) => ({ op: 'remove', path: `/nodes/${i}/yOffset` }));
+  assert.deepEqual(repair, { scope: 'complete-workflow-compile', kind: 'optional-stack-spacing', changes });
+});
+
+test('a terminal column swap preserves wide stages and respects fixed exit routes', () => {
+  const { document } = releaseStack();
+  document.nodes = document.nodes.filter(n => n.id !== 'invalid');
+  document.edges.find(e => e.to === 'invalid').to = 'blocked';
+  for (const edge of document.edges) delete edge.id;
+  const undo = document.nodes.find(n => n.id === 'undo');
+  delete undo.sublabel;
+  undo.width = 96;
+  const swapped = structuredClone(document);
+  const changes = ['blocked', 'declined'].map((id, i) => {
+    const index = swapped.nodes.findIndex(n => n.id === id);
+    swapped.nodes[index].col = 1 - i;
+    return { op: 'replace', path: `/nodes/${index}/col`, value: 1 - i };
+  });
+  const forward = verifiedStackRepair(document, swapped, 'composition/proper-crossing');
+  assert.deepEqual(forward.repair, { scope: 'complete-workflow-compile', kind: 'optional-node-placement', changes });
+
+  // The first crossing now involves two arrivals at help, not the columns to swap.
+  document.edges.reverse();
+  swapped.edges.reverse();
+  assert.deepEqual(verifiedStackRepair(document, swapped, 'composition/proper-crossing'), forward);
+
+  swapped.nodes.find(n => n.id === 'finish').width = 200;
+  assert.deepEqual(compile(swapped).receipt.labels.map(l => l.label).sort(),
+    document.edges.flatMap(e => e.label ?? []).sort());
+
+  document.edges.find(e => e.from === 'validate' && e.to === 'blocked').route = 'drop';
+  const pinned = compileWorkflow({ workflow: document, verifyRenderedSvg: () => true });
+  assert.deepEqual(pinned.diagnostics.map(d => d.code), ['workflow/route-preset-conflict']);
+  assert.equal(pinned.diagnostics[0].evidence.verifiedRepair, undefined);
+});
+
+test('relative offsets move only the chosen label on converging exits', () => {
+  const { document } = releaseStack();
+  const { receipt } = compile(document);
+  for (const offset of [{ labelDx: 0 }, { labelDx: 1 }, { labelDy: 1 }]) {
+    const input = structuredClone(document);
+    const exit = Object.assign(input.edges.at(-1), offset);
+    const expected = structuredClone(receipt);
+    const label = expected.labels.find(label => label.edge === exit.id);
+    label.x += offset.labelDx ?? 0;
+    label.y += offset.labelDy ?? 0;
+    assert.deepEqual(compile(input).receipt, expected);
+  }
+});
+
+test('a failed nested layout keeps the original route conflicts when text width is fixed', () => {
+  const { document } = releaseStack();
+  document.nodes.find(n => n.id === 'undo').width = 92;
+  const before = structuredClone(document);
+  const result = compileWorkflow({ workflow: document });
+  assert.deepEqual(document, before);
+  assert.equal(result.ok, false);
+  assert.ok(result.diagnostics.some(d => d.code === 'composition/proper-crossing'));
+  // Pin the default lane-gap bias to rule out nesting without moving the exit.
+  document.edges.at(-1).bias = 0.5;
+  const ordinary = compileWorkflow({ workflow: document });
+  assert.deepEqual(result.diagnostics, ordinary.diagnostics);
+});
+
+function workflowWithExit() {
+  const document = workflow();
+  document.lanes.push({ id: 'exits', label: 'Exits' });
+  document.nodes.push({ id: 'cancel', lane: 'exits', col: 1, type: 'backend', label: 'Cancel' });
+  document.edges.push({ from: 'review', to: 'cancel' });
+  return document;
+}
+
+test('compact stacks keep automatic exits clear at a shared outcome below either side', () => {
+  for (const [ids, col, targetCol] of [['abcd', 2, 1], ['abcdef', 1, 2]]) {
+    const stages = [...ids];
+    const document = workflowWithExit();
+    document.groups = [];
+    const target = document.nodes.at(-1);
+    target.col = targetCol;
+    document.nodes = [
+      ...stages.map(id => ({ id, label: id, type: 'backend', lane: 'release', col })),
+      target,
+    ];
+    document.edges = [
+      ...stages.slice(1).map((to, i) => ({ from: stages[i], to })),
+      ...stages.map(from => ({ from, to: target.id })),
+    ];
+    const { receipt } = compile(document);
+    assert.deepEqual(receipt.diagnostics, []);
+    assert.equal(receipt.edges.filter(edge => edge.to === target.id).length, stages.length);
+  }
+});
+
+test('a terminal branch respects explicit ports and keeps the single-lane stage spacing', () => {
+  const document = workflowWithExit();
+  Object.assign(document.edges.at(-1), { fromSide: 'left', toSide: 'bottom' });
+  const { receipt } = compile(document);
+  assert.deepEqual(receipt.diagnostics, []);
+  const nodes = new Map(receipt.nodes.map(node => [node.id, node]));
+  const { points } = receipt.edges.find(edge => edge.to === 'cancel');
+  assert.equal(points[0][0], nodes.get('review').x);
+  assert.equal(points.at(-1)[1], nodes.get('cancel').y + nodes.get('cancel').height);
+  const single = compile(workflow()).receipt;
+  for (const { id, y, height } of single.nodes) {
+    assert.equal(nodes.get(id).y, y);
+    assert.equal(nodes.get(id).height, height);
+  }
+});
+
+test('a terminal branch cannot override fixed placement or make a fork or cycle a chain', () => {
+  for (const edit of [
+    input => input.edges.push({ from: 'build', to: 'publish' }),
+    input => input.edges.push({ from: 'publish', to: 'build' }),
+    input => input.edges.push({ from: 'cancel', to: 'publish' }),
+    input => { input.nodes.at(-1).yOffset = 0; },
+    input => { input.meta.viewBox = [1200, 1600]; },
+    input => { input.edges[0].via = [[80, 120]]; },
+  ]) {
+    const document = workflowWithExit();
+    edit(document);
+    const result = compileWorkflow({ workflow: document });
+    assert.equal(result.ok, false);
+    assert.ok(result.diagnostics.some(d => d.code === 'workflow/node-overlap'), JSON.stringify(result.diagnostics));
+  }
+});
+
 test('an offset-free vertical chain leaves straight-arrow clearance for measured node heights', () => {
   const document = workflow();
   const { receipt, svg } = compile(document);

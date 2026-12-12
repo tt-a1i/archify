@@ -99,6 +99,8 @@ async function waitForLayout(browser, sessionId) {
           sampledFrames += 1;
           var container = document.querySelector('.diagram-container');
           var current = [
+            rect(document.querySelector('.header-row')),
+            rect(document.querySelector('.toolbar')),
             rect(container),
             rect(container && container.querySelector(':scope > svg')),
             rect(document.querySelector('.diagram-nav')),
@@ -567,6 +569,43 @@ test('the initial architecture Dock leaves the formatted-result return readable'
   assert.equal(geometry.hitsPlate, false);
 });
 
+test('the desktop dock clears workflow steps on first view and remains reachable by scrolling', {
+  skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
+}, async t => {
+  const browser = await pool.acquire();
+  t.after(() => browser.close());
+  for (const [example, width, height, node] of [
+    ['incident-response.workflow.json', 1366, 768, 'recover'],
+    [CASES.workflow, 1024, 560, 'external'],
+  ]) {
+    const session = await load(browser, render('workflow', example), { width, height });
+    const overlapsStep = `(() => {
+      const step = document.querySelector('[data-node-id="${node}"]').getBoundingClientRect();
+      const dock = document.querySelector('.diagram-nav').getBoundingClientRect();
+      return step.left < dock.right && step.right > dock.left
+        && step.top < dock.bottom && step.bottom > dock.top;
+    })()`;
+    assert.equal(await evaluate(browser, session, overlapsStep), false, example);
+    await evaluate(browser, session, "document.querySelector('.diagram-nav').scrollIntoView({ block: 'end' })");
+    await waitForLayout(browser, session);
+    assert.ok(await evaluate(browser, session, `(() => {
+      const button = document.querySelector('.diagram-nav [data-view="in"]');
+      const box = button.getBoundingClientRect();
+      return scrollY > 0 && button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    })()`), example);
+
+    // Keep the lane backgrounds and step bounds in place to measure where the dock would float.
+    await evaluate(browser, session, `(() => {
+      const style = document.createElement('style');
+      style.textContent = '.diagram-container svg :is([data-node-id], [data-edge-from], text) { visibility: hidden !important; }';
+      document.head.appendChild(style);
+      scrollTo(0, 0);
+    })()`);
+    await waitForLayout(browser, session);
+    assert.equal(await evaluate(browser, session, overlapsStep), true, example);
+  }
+});
+
 test('a diagonal route outside the lifted Dock leaves the controls in view', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async t => {
@@ -1009,6 +1048,14 @@ test('Chrome Layout preserves scheduling, mode restoration and Reader handoffs',
       const initial = await state('threshold-initial');
       for (const width of [719, 720, 721, 1023, 1024, 1025, 720, 1440]) {
         await resize(width);
+        const placement = await run(`(() => {
+          const row = document.querySelector('.header-row').getBoundingClientRect();
+          const tools = document.querySelector('.toolbar').getBoundingClientRect();
+          if (!row.width || !tools.width) return 'missing';
+          if (row.top >= tools.bottom) return 'below';
+          return row.right <= tools.left ? 'beside' : 'overlap';
+        })()`);
+        assert.equal(placement, width <= 721 ? 'below' : 'beside', `title at ${width}px`);
         const current = await state(`threshold-${width}-${observations.length}`);
         assert.equal(current.geometry.receiptEligible, width > 720);
         assert.equal(current.reader, width >= 1024 ? 'adaptive' : null);

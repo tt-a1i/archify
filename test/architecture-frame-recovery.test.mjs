@@ -1,6 +1,6 @@
+import { runCliInProcess } from './helpers/cli.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,18 +12,15 @@ import { drawnPathRectClearance, prepareCrossingPath } from '../archify/renderer
 
 const fixtures = new URL('fixtures/architecture-frame-recovery/', import.meta.url);
 const cases = JSON.parse(readFileSync(new URL('cases.json', fixtures), 'utf8'));
-const cli = fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url));
 
 for (const [name, { file, passes, diagnostic, round5Svg, round8Svg, round11Svg, cleanArtifact, routeLengthLimits, straightConnections }] of Object.entries(cases)) {
-  test(`frame recovery preserves the validated layout for ${name}`, t => {
+  test(`frame recovery preserves the validated layout for ${name}`, async t => {
     const scratch = mkdtempSync(join(tmpdir(), 'archify-fixed-canvas-'));
     t.after(() => rmSync(scratch, { recursive: true, force: true }));
     const output = join(scratch, 'chart.html');
     const env = { ...process.env, ARCHIFY_UPDATE_CHECK_DISABLED: '1' };
     delete env.ARCHIFY_QUALITY_PROFILE;
-    const result = spawnSync(process.execPath, [cli, 'render', 'architecture', fileURLToPath(new URL(file, fixtures)), output], {
-      encoding: 'utf8', env,
-    });
+    const result = await runCliInProcess(['render', 'architecture', fileURLToPath(new URL(file, fixtures)), output], { env });
     const failure = result.stdout + result.stderr;
     assert.equal(result.status === 0, passes, failure);
     if (diagnostic) assert.ok(failure.includes(`[${diagnostic}]`), failure);
@@ -35,13 +32,12 @@ for (const [name, { file, passes, diagnostic, round5Svg, round8Svg, round11Svg, 
       assert.equal(createHash('sha256').update(svg).digest('hex'), expectedSvg);
     }
     if (cleanArtifact || routeLengthLimits) {
-      const checked = spawnSync(process.execPath, [cli, 'check', output, '--json'], { encoding: 'utf8', env });
+      const checked = await runCliInProcess(['check', output, '--json'], { env });
       assert.equal(checked.status, 0, checked.stdout + checked.stderr);
       assert.deepEqual(JSON.parse(checked.stdout).composition.issues, []);
     }
     if (routeLengthLimits || straightConnections) {
-      const validated = spawnSync(process.execPath,
-        [cli, 'validate', 'architecture', fileURLToPath(new URL(file, fixtures)), '--layout-json'], { encoding: 'utf8', env });
+      const validated = await runCliInProcess(['validate', 'architecture', fileURLToPath(new URL(file, fixtures)), '--layout-json'], { env });
       assert.equal(validated.status, 0, validated.stdout + validated.stderr);
       const { connections } = JSON.parse(validated.stdout);
       for (const [from, to] of straightConnections ?? []) {
@@ -62,18 +58,18 @@ for (const [name, expectedLengths] of [
   ['fixed-canvas-reciprocal-detour', [80, 92, 92]],
   ['fixed-canvas-new-arrowhead-mask', [60]],
 ]) {
-  test(`fixed-canvas placement preserves the earlier route quality in ${name}`, t => {
+  test(`fixed-canvas placement preserves the earlier route quality in ${name}`, async t => {
     const fixture = fileURLToPath(new URL(`review7-${name}.json`, fixtures));
     const scratch = mkdtempSync(join(tmpdir(), 'archify-fixed-quality-'));
     t.after(() => rmSync(scratch, { recursive: true, force: true }));
     const output = join(scratch, 'chart.html');
-    const render = spawnSync(process.execPath, [cli, 'render', 'architecture', fixture, output], { encoding: 'utf8' });
+    const render = await runCliInProcess(['render', 'architecture', fixture, output]);
     assert.equal(render.status, 0, render.stdout + render.stderr);
-    const checked = spawnSync(process.execPath, [cli, 'check', output, '--json'], { encoding: 'utf8' });
+    const checked = await runCliInProcess(['check', output, '--json']);
     const receipt = JSON.parse(checked.stdout);
     assert.equal(checked.status, 0, checked.stdout + checked.stderr);
     assert.ok(!receipt.composition.issues.some(issue => issue.code === 'composition/label-arrowhead-mask'));
-    const diagnostic = spawnSync(process.execPath, [cli, 'validate', 'architecture', fixture, '--layout-json'], { encoding: 'utf8' });
+    const diagnostic = await runCliInProcess(['validate', 'architecture', fixture, '--layout-json']);
     const { connections } = JSON.parse(diagnostic.stdout);
     const lengths = connections.map(({ points }) => points.slice(1).reduce((length, [x, y], index) =>
       length + Math.abs(x - points[index][0]) + Math.abs(y - points[index][1]), 0));
@@ -81,12 +77,10 @@ for (const [name, expectedLengths] of [
   });
 }
 
-test('a fixed-canvas label clears both the frame border and the routes', () => {
+test('a fixed-canvas label clears both the frame border and the routes', async () => {
   const fixture = new URL('label-fixed-074-frame-16.json', fixtures);
   const input = JSON.parse(readFileSync(fixture, 'utf8'));
-  const result = spawnSync(process.execPath,
-    [cli, 'validate', 'architecture', fileURLToPath(fixture), '--quality', 'standard', '--layout-json'],
-    { encoding: 'utf8' });
+  const result = await runCliInProcess(['validate', 'architecture', fileURLToPath(fixture), '--quality', 'standard', '--layout-json']);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const { boundaries, connections } = JSON.parse(result.stdout);
   const index = connections.findIndex(({ label }) => label === 'Fetch data 5');
@@ -104,11 +98,9 @@ test('a fixed-canvas label clears both the frame border and the routes', () => {
   }
 });
 
-test('a route can cross the worker frame while leaving its border and title clear', t => {
+test('a route can cross the worker frame while leaving its border and title clear', async t => {
   const fixture = new URL('../architecture-route-regressions/label-fixed-125-frame-29.json', fixtures);
-  const result = spawnSync(process.execPath,
-    [cli, 'validate', 'architecture', fileURLToPath(fixture), '--quality', 'showcase', '--layout-json'],
-    { encoding: 'utf8' });
+  const result = await runCliInProcess(['validate', 'architecture', fileURLToPath(fixture), '--quality', 'showcase', '--layout-json']);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const { boundaries, connections } = JSON.parse(result.stdout);
   const { points } = connections.find(({ from, to }) => from === 'n4' && to === 'n1');
@@ -126,8 +118,7 @@ test('a route can cross the worker frame while leaving its border and title clea
   const scratch = mkdtempSync(join(tmpdir(), 'archify-frame-title-'));
   t.after(() => rmSync(scratch, { recursive: true, force: true }));
   const output = join(scratch, 'chart.html');
-  const rendered = spawnSync(process.execPath,
-    [cli, 'render', 'architecture', fileURLToPath(fixture), output, '--quality', 'showcase'], { encoding: 'utf8' });
+  const rendered = await runCliInProcess(['render', 'architecture', fileURLToPath(fixture), output, '--quality', 'showcase']);
   assert.equal(rendered.status, 0, rendered.stdout + rendered.stderr);
   const html = readFileSync(output, 'utf8');
   const mask = html.match(/<rect data-graph-role="structural-frame-label-mask" x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"/);
@@ -137,11 +128,9 @@ test('a route can cross the worker frame while leaving its border and title clea
   assert.ok(drawnPathRectClearance(path, { x, y, width, height }) >= 0.75, 'frame title covers the route');
 });
 
-test('facing ports eliminate the short dogleg between staggered cards', () => {
+test('facing ports eliminate the short dogleg between staggered cards', async () => {
   const fixture = new URL('label-fixed-074-frame-16.json', fixtures);
-  const result = spawnSync(process.execPath,
-    [cli, 'validate', 'architecture', fileURLToPath(fixture), '--quality', 'standard', '--layout-json'],
-    { encoding: 'utf8' });
+  const result = await runCliInProcess(['validate', 'architecture', fileURLToPath(fixture), '--quality', 'standard', '--layout-json']);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const { connections } = JSON.parse(result.stdout);
   const { points } = connections.find(({ from, to }) => from === 'n1' && to === 'n2');

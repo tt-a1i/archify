@@ -12,6 +12,7 @@ import {
   routeBudgetMetrics, rectsOverlap, labelPoint, frameBorderSegments,
   segmentRectClearanceWithin, polylineSegments, asArray, isFinitePoint,
 } from '../shared/geometry.mjs';
+import { spineFanOutCandidates } from './structured-subtree-candidates.mjs';
 import { automaticComponentPositions } from './automatic-placement.mjs';
 import { maskCoversArrowhead } from '../shared/arrowhead.mjs';
 import { cachedCrossingPath } from '../shared/route-shape-cache.mjs';
@@ -89,7 +90,7 @@ export function createPlacementPasses({
           || ['fromSide', 'toSide'].some(key => conn[key] && conn[key] !== 'auto')
           || hasAuthoredLabelPlacement(conn))) return null;
     const initial = resolveConnectionComposition(components, pathFor, state.rawBoundaries);
-    const enclosures = arch.meta?.quality_profile === 'showcase'
+    const enclosures = qualityProfile === 'showcase'
       ? frameEnclosures(components, initial.titles.boundaries) : [];
     const spacingRouteGrowthLimit = 1.025;
     const spacingSpanRatioAllowance = 0.025;
@@ -111,13 +112,25 @@ export function createPlacementPasses({
     }
     const baseline = measure(initial, crossings);
     let best = { ...baseline, enclosures, scene: initial, router: state.router };
+    const fitsFold = (height, area) => height < best.scene.viewBox[1] * 0.75 && area <= best.area * 1.25;
+    let checkFoldLabels;
+    function keepsLabels(scene, kind) {
+      if (kind !== 'fold') return preservesLabels(labels, labelProblems(scene));
+      // Compare settled labels on both sides. A label may cover its own straight shaft.
+      checkFoldLabels ??= candidateLabelCheck(finishAutomaticLabels(best.scene),
+        placed => drawnLabelProblems(placed, { allowOwnShaftMask: true }));
+      return checkFoldLabels(scene);
+    }
     function consider(moved, enclosureLimit = 0, kind = '', routingOptions) {
       if (!state.remainingPlacementRoutes || !preservesDirectedColumns(moved)) return;
       const bounds = boundsFor(moved);
+      if (kind === 'fold') {
+        const { height, area } = minimumFinalViewBox(moved, bounds);
+        if (!fitsFold(height, area)) return;
+      }
       const candidate = routePlacement(moved, bounds, routingOptions);
       const composed = resolveConnectionComposition(moved, candidate.pathFor, bounds);
-      // Compare the finished labels on rearranged branches and their new corridors.
-      const scene = kind === 'fan-out' || kind === 'terminal' ? finishAutomaticLabels(composed) : composed;
+      const scene = kind === 'fan-out' || kind === 'terminal' || kind === 'fold' ? finishAutomaticLabels(composed) : composed;
       const next = measure(scene);
       const nextCrossings = next.crossings;
       if (next.bends > baseline.bends || next.stretch > baseline.stretch) return;
@@ -157,13 +170,13 @@ export function createPlacementPasses({
             || debt.length > old.length + corridorLengthTolerance || debt.border > old.border + borderDebtTolerance || debt.debt > old.debt + corridorDebtTolerance
             || (debt.debt >= old.debt - corridorDebtTolerance && debt.border >= old.border - borderDebtTolerance)) return;
       } else if (kind === 'fold') {
-        if (nextCrossings.length > best.crossings.length || next.bends > best.bends || next.stretch > best.stretch
-            || scene.viewBox[1] >= best.scene.viewBox[1] * 0.75 || next.area > best.area * 1.25) return;
+        if (addsCrossings(best.crossings, nextCrossings) || next.bends > best.bends || next.stretch > best.stretch
+            || !fitsFold(scene.viewBox[1], next.area) || !meetsDesktopTextFloor(scene)) return;
       } else if (order >= 0 || nextCrossings.length >= crossings.length || next.length > baseline.length + routeLengthTolerance
           || scene.viewBox.some((size, axis) => size > initial.viewBox[axis])) return;
       if ((kind === 'fan-out' && frameEnclosures(moved, scene.titles.boundaries).length)
           || !candidate.planIsClear(scene.viewBox, { checkProvisionalLabels: false })
-          || !preservesLabels(labels, labelProblems(scene))) return;
+          || !keepsLabels(scene, kind)) return;
       if (!validatesCandidateScene(scene, candidate, d => nextEnclosures.length
           && d.code === 'layout/boundary-encloses-non-member')) return;
       best = { ...next, enclosures: nextEnclosures, scene, router: candidate, routingOptions };
@@ -238,8 +251,12 @@ export function createPlacementPasses({
         consider(best.scene.boxes, 0, 'spacing', { frameClearance: 8 });
         if (debt.portDebt) consider(best.scene.boxes, 0, 'spacing', { frameClearance: 8, readablePorts: true });
       }
-      const folded = foldedChain(best.scene);
-      if (folded) consider(folded, 0, 'fold');
+      const unfolded = best;
+      for (const moved of foldedChain(unfolded.scene)) {
+        if (!state.remainingPlacementRoutes) break;
+        consider(moved, 0, 'fold');
+        if (best !== unfolded) break;
+      }
       const corridor = corridorMeasures(best.scene);
       if (corridor.length || corridor.border) {
         consider(best.scene.boxes, 0, 'corridor', { ...best.routingOptions, separateRuns: true });
@@ -528,7 +545,7 @@ export function createPlacementPasses({
 
   function evaluateCandidateScene(boxes, {
     bounds = boundsFor(boxes), routingOptions, useAllowance = false, repairFixedCanvas = true, labelOptions,
-    checkDesktopFloor = false, checkEnclosures = false, checkRoundedComponents = false, tryIncidentRepairs = false,
+    checkDesktopFloor = false, desktopFloorBaseline, checkEnclosures = false, checkRoundedComponents = false, tryIncidentRepairs = false,
     countAllCrossings = false, checkLabels, canFinish, earlyReject = false,
   }) {
     if (earlyReject && !useAllowance && !preservesDirectedColumns(boxes)) return null;
@@ -541,7 +558,7 @@ export function createPlacementPasses({
     if (earlyReject && (
       !preservesDirectedColumns(boxes)
       || (checkEnclosures && frameEnclosures(boxes, composed.titles.boundaries).length > 0)
-      || (checkDesktopFloor && !meetsDesktopTextFloor(composed))
+      || (checkDesktopFloor && !meetsDesktopTextFloor(composed, undefined, desktopFloorBaseline))
       || (canFinish && !canFinish(composed))
     )) return null;
     const placed = finishAutomaticLabels(composed, repairFixedCanvas, labelOptions?.(composed));
@@ -549,7 +566,7 @@ export function createPlacementPasses({
     const crossings = measuredCrossingPairs(next.routes, { countAll: countAllCrossings });
     return { candidate, next, ...measureCandidateScene(next, crossings), isValid: () =>
       preservesDirectedColumns(boxes)
-      && (!checkDesktopFloor || meetsDesktopTextFloor(next))
+      && (!checkDesktopFloor || meetsDesktopTextFloor(next, undefined, desktopFloorBaseline))
       && candidate.planIsClear(next.viewBox, { checkProvisionalLabels: false, checkRoundedComponents })
       && (!checkEnclosures || !frameEnclosures(boxes, next.titles.boundaries).length)
       && checkLabels(next) && validatesCandidateScene(next, candidate) };
@@ -656,8 +673,9 @@ export function createPlacementPasses({
   }
 
   function tryFacingLabelSpacing(current, { moved, relations }, bounds, routingOptions) {
+    // Even ordinary gap expansion can shrink fitted text below the desktop floor.
     const { next, candidate, crossings, budget, isValid } = evaluateCandidateScene(moved, {
-      bounds, routingOptions, useAllowance: true, checkDesktopFloor: Boolean(routingOptions?.sideFor),
+      bounds, routingOptions, useAllowance: true, checkDesktopFloor: true, desktopFloorBaseline: current,
       checkLabels: candidateLabelCheck(current),
       labelOptions(composed) {
         const routes = new Map(composed.routes.map(route => [route.relation, route]));
@@ -909,10 +927,12 @@ export function createPlacementPasses({
 
   function refineStructuredPlacement(finished) {
     const structuredAttemptLimit = 8;
+    const uncrossedLimit = 0.9;
     const { next: initial } = finished;
     if (!inferredStructure || !state.automaticComposition || components.size > 16 || connections.length > 24) return finished;
     const baseline = measureCandidateScene(initial);
-    if (!baseline.crossings.length) return finished;
+    const proposals = [...spineFanOutCandidates(initial)];
+    if (!baseline.crossings.length && !proposals.length) return finished;
     const checkLabels = candidateLabelCheck(initial);
     // Nested lanes may need the renderer's ordinary straight-shaft label
     // placement. The corners, arrowheads and other lanes still stay clear.
@@ -925,12 +945,12 @@ export function createPlacementPasses({
     ];
     let best = finished;
     let score = scoreFor(baseline, initial.boxes);
-    const proposals = [
+    if (baseline.crossings.length) proposals.push(
       ...[...sharedFrameTargetPlacements(initial, baseline.crossings)].map(boxes => ({ boxes })),
       ...spineShortcutCandidates(initial, baseline.crossings),
       ...columnGroups.flatMap(group => [...directedColumnCandidates(initial.boxes, inferredBoxes, group)]),
       ...(columnGroups.length ? [] : [...dualHubBipartiteCandidates(initial)]),
-    ];
+    );
     for (const { boxes: moved, sideFor, portOrderFor } of proposals) {
       if (state.routedStructuredCandidates >= structuredAttemptLimit) break;
       if (!preservesDirectedColumns(moved) || !cardsHaveClearance(moved)) continue;
@@ -942,6 +962,10 @@ export function createPlacementPasses({
         earlyReject: true,
       });
       if (!proposal) continue;
+      // Replacing an uncrossed layout must save at least 10% in both measures.
+      if (!baseline.crossings.length && (proposal.crossings.length || proposal.bends > baseline.bends
+          || proposal.spans.length > baseline.spans.length * uncrossedLimit
+          || proposal.area > baseline.area * uncrossedLimit)) continue;
       const nextScore = scoreFor(proposal, proposal.next.boxes);
       if (exceedsRouteBudget(baseline.budget, proposal.budget)
           || !betterScore(nextScore, score) || !proposal.isValid()) continue;

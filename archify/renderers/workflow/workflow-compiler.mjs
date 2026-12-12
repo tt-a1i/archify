@@ -27,7 +27,7 @@ import {
   compareWorkflowEdges, createLegacyLayout, createReadableLayout, createWorkflowLaneGeometry,
   createWorkflowStepIndexes, documentExemptsInwardGap, hasAbsoluteWorkflowPins,
   hasVerticalStack, measureWorkflowNodes, placeGroupCaptions, readableGroupBounds,
-  resolveWorkflowLegendFootprint, stableCompare, verticalIntervalsOverlap,
+  resolveWorkflowLegendFootprint, singleColumnChain, stableCompare, verticalIntervalsOverlap,
   workflowChangeReview, workflowEdgeStrokeWidth, workflowLabelWidth,
 } from './workflow-layout.mjs';
 import {
@@ -36,7 +36,7 @@ import {
 } from './workflow-migration-geometry.mjs';
 import { hasAuthoredRouteAssertions } from './workflow-pins.mjs';
 import {
-  cloneWorkflowForRepair, proposeWorkflowPlacement, rankedWorkflowPlacement,
+  cloneWorkflowForRepair, proposeStackExitRepairs, proposeWorkflowPlacement, rankedWorkflowPlacement,
   separateWorkflowCellPeers,
 } from './workflow-placement-repair.mjs';
 import { WorkflowLayoutFeedback, createWorkflowRouter } from './workflow-routing.mjs';
@@ -1062,15 +1062,17 @@ const MAX_ROUTE_ORDER_RETRIES = 3;
 // Automatic routes are planned in canonical order, each against those already
 // placed, so an earlier edge can take the only clear corridor of a later one
 // (a long cross-lane branch dropping between two same-lane neighbours). When
-// the readable result fails only because two automatic edges share a corridor
-// or cross, plan the later edge first and keep the retry only if it removes
-// errors; the document itself is never changed.
+// two automatic edges share a corridor or cross, plan the later edge first
+// and keep the retry only if it removes errors. The document stays unchanged.
 function errorCount(result) {
   return result.ok ? 0 : result.diagnostics.filter((diagnostic) => diagnostic.severity !== 'warning').length;
 }
 function routeOrderRetryIndex(result, layoutFeedback, workflow) {
   if (result.ok || !Array.isArray(result.diagnostics)) return null;
-  const errors = result.diagnostics.filter((diagnostic) => diagnostic.severity !== 'warning');
+  // Routing cannot change the authored column order. Keep the assertion
+  // in the result while retrying independent automatic conflicts.
+  const errors = result.diagnostics.filter(({ severity, code }) =>
+    severity !== 'warning' && code !== 'workflow/main-path-backward-step');
   if (!errors.length || !errors.every((diagnostic) => ROUTE_ORDER_CODES.has(diagnostic.code))) return null;
   const tried = new Set(asArray(layoutFeedback.routeFirst));
   for (const diagnostic of errors) {
@@ -1106,12 +1108,12 @@ function canRepairAutomaticSublabels(result, { workflow, qualityProfile }) {
 
 function compileWithRouteOrderFeedback(options) {
   const first = compileWorkflowInternal(options);
-  if (options.workflow?.schema_version !== 2) return first;
+  if (first.ok || options.workflow?.schema_version !== 2 || options.layoutFeedback?.nestStackExits) return first;
   // A relative drop preset leaves endpoint positions to the renderer. When
-  // ordinary routing fails, test the other ordering at at most four forks.
+  // ordinary routing fails, test the other ordering at most four times.
   // Keep an alternative only after the complete compile passes unchanged
   // validation; successful scenes and absolute authored geometry stay intact.
-  const errors = first.ok ? [] : first.diagnostics.filter(d => d.severity !== 'warning');
+  const errors = first.diagnostics.filter(d => d.severity !== 'warning');
   if (errors.length && errors.every(d => ROUTE_ORDER_CODES.has(d.code)
     || d.code === 'workflow/explicit-pin-conflict' || d.code === 'workflow/route-preset-conflict')
     && !preservesWorkflowAbsoluteGeometry(options.workflow)) {
@@ -1213,15 +1215,36 @@ function acceptInwardGapOrRestore(result, options) {
   // when the restored document passes, so a label or a neighboring route that
   // needed the old columns gets them back.
   if (result.ok || !documentExemptsInwardGap(options.workflow, options.layoutFeedback)) return result;
-  const restored = compileWorkflowWithFeedback({
+  const restored = compileWithAutomaticSizing({
     ...options,
     layoutFeedback: { ...options.layoutFeedback, keepLaneTitleShift: true },
   });
   return restored.ok ? restored : result;
 }
 
-function compileWorkflowWithFeedback({ workflow, qualityProfile, ...feedbackOptions } = {}) {
-  const options = { workflow, qualityProfile, ...feedbackOptions };
+function compileWorkflowWithFeedback(options) {
+  const first = compileWithAutomaticSizing(options);
+  const { workflow } = options;
+  if (first.ok || workflow?.schema_version !== 2) return first;
+  const errors = first.diagnostics.filter(d => d.severity !== 'warning');
+  const arrowCollision = 'composition/arrowhead-collision';
+  if (errors.some(d => !ROUTE_ORDER_CODES.has(d.code) && d.code !== arrowCollision)
+    || (singleColumnChain(workflow)?.exits.length ?? 0) < 2
+    || workflow.edges.some(edge => hasAuthoredRouteAssertions(edge)
+      || edge.labelAt !== undefined || edge.labelSegment !== undefined || edge.bias !== undefined)) return first;
+
+  // Short exits can crowd out other arrowheads. Retry in canonical order
+  // for those collisions, or nest the exits to separate crossing routes.
+  const retry = errors.some(d => d.code === arrowCollision)
+    ? { canonicalStackExits: true } : { nestStackExits: true };
+  const candidate = withDiagnosticRecordingSuppressed(() => compileWithAutomaticSizing({
+    ...options, discoverFixes: false, layoutFeedback: { ...options.layoutFeedback, ...retry },
+  }));
+  return candidate.ok ? candidate : first;
+}
+
+function compileWithAutomaticSizing(options) {
+  const { workflow, qualityProfile } = options;
   let result = compileWithLayoutFeedback(options);
   // Keep successful output and authored geometry exactly as before.
   if (result.ok || workflow?.schema_version !== 2
@@ -1267,6 +1290,15 @@ function compileWorkflowWithFeedback({ workflow, qualityProfile, ...feedbackOpti
   return acceptInwardGapOrRestore(result, options);
 }
 
+function verifiesWorkflowRepair(candidate, result, options) {
+  const verified = withDiagnosticRecordingSuppressed(() => compileWorkflowWithFeedback({
+    ...options, workflow: candidate, discoverFixes: false,
+  }));
+  const geometry = verifiedCandidateGeometry(verified, options.verifyRenderedSvg &&
+    (svg => options.verifyRenderedSvg(svg, { complete: true, diagram: candidate })));
+  return preservesRepairGeometry(geometry, result.measureRepairGeometry);
+}
+
 function addVerifiedCrossingRepair(result, options) {
   const { workflow } = options;
   if (result.ok || workflow?.schema_version !== 2
@@ -1288,11 +1320,7 @@ function addVerifiedCrossingRepair(result, options) {
     seen.add(key);
     const candidate = cloneWorkflowForRepair(workflow);
     for (const { index, field } of removals) delete candidate.edges[index][field];
-    const verified = withDiagnosticRecordingSuppressed(() => compileWorkflowWithFeedback({
-      ...options, workflow: candidate, discoverFixes: false,
-    }));
-    const geometry = verifiedCandidateGeometry(verified, options.verifyRenderedSvg);
-    if (!preservesRepairGeometry(geometry, result.measureRepairGeometry)) continue;
+    if (!verifiesWorkflowRepair(candidate, result, options)) continue;
     const changes = removals.map(({ index, field }) => ({ op: 'remove', path: `/edges/${index}/${field}` }));
     const fix = `if these endpoint sides and route presets are optional, remove ${changes.map(({ path }) => path).join(', ')} together; this complete workflow passes compilation with those edits (browser verification still required)`;
     diagnostic.evidence = {
@@ -1317,21 +1345,30 @@ function addVerifiedPlacementRepair(result, options) {
   const routeConflict = errors.every(({ code }) => ROUTE_ORDER_CODES.has(code));
   const nodeOverlap = errors.every(({ code }) => code === 'workflow/node-overlap');
   if (!routeConflict && !nodeOverlap) return result;
-  if (nodeOverlap && options.verifyRenderedSvg) {
-    const proposal = separateWorkflowCellPeers(workflow, errors);
-    if (proposal?.changes.length) {
-      const verified = withDiagnosticRecordingSuppressed(() => compileWorkflowWithFeedback({
-        ...options, workflow: proposal.proposed, discoverFixes: false,
-      }));
-      const geometry = verifiedCandidateGeometry(verified, svg => options.verifyRenderedSvg(svg, { complete: true }));
-      if (preservesRepairGeometry(geometry, result.measureRepairGeometry)) {
+  if (options.verifyRenderedSvg) {
+    const candidates = nodeOverlap
+      ? [separateWorkflowCellPeers(workflow, errors)]
+      : proposeStackExitRepairs(workflow, errors);
+    let triedStackRepair = false;
+    for (const proposal of candidates) {
+      if (!proposal?.changes.length) continue;
+      if (routeConflict) triedStackRepair = true;
+      if (!verifiesWorkflowRepair(proposal.proposed, result, options)) continue;
+      if (nodeOverlap) {
         addVerifiedSceneRepair(workflow, errors, {
           kind: 'optional-node-placement', changes: proposal.changes,
           condition: 'If the authored row offsets are flexible, ',
         });
-        return result;
+      } else {
+        errors[0].evidence.verifiedRepair = {
+          scope: 'complete-workflow-compile', kind: proposal.kind, changes: proposal.changes,
+        };
+        errors[0].supportedFixes.unshift(`${proposal.instruction} All branches are preserved. Rerun finalize and review the result.`);
       }
+      return result;
     }
+    // A failed stack search must not fall back to repositioning the entire workflow.
+    if (triedStackRepair) return result;
   }
   const proposals = [
     proposeWorkflowPlacement,
@@ -1341,11 +1378,7 @@ function addVerifiedPlacementRepair(result, options) {
   for (const propose of proposals) {
     const proposal = propose(workflow);
     if (!proposal.eligible || !proposal.changes.length || (nodeOverlap && proposal.rails?.left)) continue;
-    const verified = withDiagnosticRecordingSuppressed(() => compileWorkflowWithFeedback({
-      ...options, workflow: proposal.proposed, discoverFixes: false,
-    }));
-    const geometry = verifiedCandidateGeometry(verified, options.verifyRenderedSvg);
-    if (!preservesRepairGeometry(geometry, result.measureRepairGeometry)) continue;
+    if (!verifiesWorkflowRepair(proposal.proposed, result, options)) continue;
     const diagnostic = errors[0];
     diagnostic.evidence = {
       ...diagnostic.evidence,

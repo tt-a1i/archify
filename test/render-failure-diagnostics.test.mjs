@@ -1,3 +1,4 @@
+import { runFast, runRendererInProcess } from './helpers/cli.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -26,11 +27,10 @@ function workspace(t) {
 }
 
 function run(args, cwd, json = false) {
-  return spawnSync(process.execPath, args, {
-    cwd,
-    encoding: 'utf8',
-    env: { ...process.env, ARCHIFY_DIAGNOSTIC_FORMAT: json ? 'json' : '' },
-  });
+  const env = { ...process.env, ARCHIFY_DIAGNOSTIC_FORMAT: json ? 'json' : '' };
+  if (args[0] === cli) return runFast(args.slice(1), { cwd, env });
+  if (args[0].startsWith('-')) return spawnSync(process.execPath, args, { cwd, env, encoding: 'utf8' });
+  return runRendererInProcess(args, { cwd, env });
 }
 
 function assertHumanFailure(result, code) {
@@ -41,25 +41,25 @@ function assertHumanFailure(result, code) {
 }
 
 for (const [type, example] of Object.entries(examples)) {
-  test(`render ${type}: input read/parse and output failures name the failing operation`, t => {
+  test(`render ${type}: input read/parse and output failures name the failing operation`, async t => {
     const cwd = workspace(t);
     const input = path.join(skillRoot, 'examples', example);
     const output = path.join(cwd, 'diagram.html');
-    const missing = run([cli, 'render', type, path.join(cwd, 'missing.json'), output], cwd);
+    const missing = await run([cli, 'render', type, path.join(cwd, 'missing.json'), output], cwd);
     assertHumanFailure(missing, 'input/read');
     assert.match(missing.stderr, /Fix: provide one readable JSON input file/);
 
     const malformed = path.join(cwd, 'malformed.json');
     fs.writeFileSync(malformed, '{"broken":');
-    assertHumanFailure(run([cli, 'render', type, malformed, output], cwd), 'input/json-parse');
+    assertHumanFailure(await run([cli, 'render', type, malformed, output], cwd), 'input/json-parse');
     assert.equal(fs.existsSync(output), false);
 
     // Directory targets fail on both POSIX and Windows without relying on
     // permission bits (which a privileged test process may bypass).
     fs.mkdirSync(output);
-    assertHumanFailure(run([cli, 'render', type, input, output], cwd), 'output/target-not-regular-file');
+    assertHumanFailure(await run([cli, 'render', type, input, output], cwd), 'output/target-not-regular-file');
     const renderer = path.join(skillRoot, 'renderers', type, `render-${type}.mjs`);
-    const machine = run([renderer, input, output], cwd, true);
+    const machine = await run([renderer, input, output], cwd, true);
     assert.equal(machine.status, 1);
     assert.equal(machine.stdout, '');
     const failure = JSON.parse(machine.stderr);
@@ -73,22 +73,22 @@ for (const [type, example] of Object.entries(examples)) {
     const blockedParent = path.join(cwd, 'parent');
     fs.writeFileSync(blockedParent, 'preserved');
     assertHumanFailure(
-      run([renderer, input, path.join(blockedParent, 'diagram.html')], cwd),
+      await run([renderer, input, path.join(blockedParent, 'diagram.html')], cwd),
       'output/path-resolution-indeterminate',
     );
     assert.equal(fs.readFileSync(blockedParent, 'utf8'), 'preserved');
   });
 
-  test(`render ${type}: successful direct and public rendering retain the output contract`, t => {
+  test(`render ${type}: successful direct and public rendering retain the output contract`, async t => {
     const cwd = workspace(t);
     const input = path.join(skillRoot, 'examples', example);
     const output = path.join(cwd, 'diagram.html');
-    const publicResult = run([cli, 'render', type, input, output], cwd);
+    const publicResult = await run([cli, 'render', type, input, output], cwd);
     assert.equal(publicResult.status, 0, publicResult.stderr);
     assert.equal(publicResult.stdout, `${output}\n`);
     assert.equal(publicResult.stderr, '');
     const bytes = fs.readFileSync(output);
-    const directResult = run([path.join(skillRoot, 'renderers', type, `render-${type}.mjs`), input, output], cwd);
+    const directResult = await run([path.join(skillRoot, 'renderers', type, `render-${type}.mjs`), input, output], cwd);
     assert.equal(directResult.status, 0, directResult.stderr);
     assert.equal(directResult.stdout, `${output}\n`);
     assert.equal(directResult.stderr, '');
@@ -96,7 +96,7 @@ for (const [type, example] of Object.entries(examples)) {
   });
 }
 
-test('render layout rejection exposes the existing diagnostic and preserves an existing artifact', t => {
+test('render layout rejection exposes the existing diagnostic and preserves an existing artifact', async t => {
   const cwd = workspace(t);
   const input = path.join(cwd, 'layout.json');
   const output = path.join(cwd, 'diagram.html');
@@ -112,13 +112,13 @@ test('render layout rejection exposes the existing diagnostic and preserves an e
     components: [{ id: 'node', type: 'security', label: '字'.repeat(40), pos: [40, 40], size: [88, 71] }],
   }));
   fs.writeFileSync(output, 'trusted artifact');
-  const result = run([cli, 'render', 'architecture', input, output], cwd);
+  const result = await run([cli, 'render', 'architecture', input, output], cwd);
   assertHumanFailure(result, 'architecture/component-label-overflow');
   assert.match(result.stderr, /shorten the label or widen size/);
   assert.equal(fs.readFileSync(output, 'utf8'), 'trusted artifact');
   const subject = { diagramType: 'architecture', nodeId: 'node', path: '/components/0/label' };
   for (const command of ['validate', 'deliver']) {
-    const machine = run([cli, command, 'architecture', input, ...(command === 'deliver' ? [output] : []), '--json'], cwd);
+    const machine = await run([cli, command, 'architecture', input, ...(command === 'deliver' ? [output] : []), '--json'], cwd);
     assert.equal(machine.status, 1);
     assert.equal(machine.stderr, '');
     const failure = JSON.parse(machine.stdout);
@@ -134,7 +134,7 @@ test('render layout rejection exposes the existing diagnostic and preserves an e
   withWarning.meta.locale = 'en-US';
   fs.writeFileSync(input, JSON.stringify(withWarning));
   for (const command of ['validate', 'deliver']) {
-    const machine = run([cli, command, 'architecture', input, ...(command === 'deliver' ? [output] : []), '--json'], cwd);
+    const machine = await run([cli, command, 'architecture', input, ...(command === 'deliver' ? [output] : []), '--json'], cwd);
     assert.equal(machine.status, 1);
     assert.equal(machine.stderr, '');
     const failure = JSON.parse(machine.stdout);
@@ -148,7 +148,7 @@ test('render layout rejection exposes the existing diagnostic and preserves an e
     assert.ok(Array.isArray(layout.supportedFixes));
     assert.equal(fs.readFileSync(output, 'utf8'), 'trusted artifact');
   }
-  const direct = run([path.join(skillRoot, 'renderers/architecture/render-architecture.mjs'), input, output], cwd, true);
+  const direct = await run([path.join(skillRoot, 'renderers/architecture/render-architecture.mjs'), input, output], cwd, true);
   assert.equal(direct.status, 1);
   assert.equal(direct.stdout, '');
   const receipt = JSON.parse(direct.stderr);
@@ -157,7 +157,7 @@ test('render layout rejection exposes the existing diagnostic and preserves an e
   assert.equal(fs.readFileSync(output, 'utf8'), 'trusted artifact');
 });
 
-test('locale warnings cannot classify an unrelated native renderer error', t => {
+test('locale warnings cannot classify an unrelated native renderer error', async t => {
   const cwd = workspace(t);
   const input = path.join(cwd, 'warning.json');
   const output = path.join(cwd, 'diagram.html');
@@ -168,18 +168,18 @@ test('locale warnings cannot classify an unrelated native renderer error', t => 
   const script = `import { loadDiagram } from ${JSON.stringify(helper)};
     loadDiagram({ rendererDir: ${JSON.stringify(path.join(skillRoot, 'renderers/architecture'))}, diagramType: 'architecture', argv: ['node', 'renderer', ${JSON.stringify(input)}, ${JSON.stringify(output)}] });
     throw new TypeError('unrelated implementation defect');`;
-  const human = run(['--input-type=module', '-e', script], cwd);
+  const human = await run(['--input-type=module', '-e', script], cwd);
   assert.equal(human.status, 1);
   assert.match(human.stderr, /archify: meta\.locale "en-US"/);
   assert.match(human.stderr, /TypeError: unrelated implementation defect/);
-  const machine = run(['--input-type=module', '-e', script], cwd, true);
+  const machine = await run(['--input-type=module', '-e', script], cwd, true);
   assert.equal(machine.status, 1);
   const receipt = JSON.parse(machine.stderr);
   assert.deepEqual(receipt.diagnostics.map(entry => entry.code), ['internal/unclassified']);
   assert.equal(fs.existsSync(output), false);
 });
 
-test('direct renderer warning modes preserve the successful artifact contract', t => {
+test('direct renderer warning modes preserve the successful artifact contract', async t => {
   const cwd = workspace(t);
   const input = path.join(cwd, 'warning.json');
   const output = path.join(cwd, 'diagram.html');
@@ -187,13 +187,13 @@ test('direct renderer warning modes preserve the successful artifact contract', 
   document.meta.locale = 'en-US';
   fs.writeFileSync(input, JSON.stringify(document));
   const renderer = path.join(skillRoot, 'renderers/architecture/render-architecture.mjs');
-  const human = run([renderer, input, output], cwd);
+  const human = await run([renderer, input, output], cwd);
   assert.equal(human.status, 0, human.stderr);
   assert.equal(human.stdout, `${output}\n`);
   assert.equal(human.stderr.trim().split('\n').length, 1);
   assert.match(human.stderr, /^archify: meta\.locale "en-US"/);
   const artifact = fs.readFileSync(output);
-  const machine = run([renderer, input, output], cwd, true);
+  const machine = await run([renderer, input, output], cwd, true);
   assert.equal(machine.status, 0, machine.stderr);
   assert.equal(machine.stdout, `${output}\n`);
   assert.equal(machine.stderr, '');
@@ -225,20 +225,20 @@ test('public post-render checker failures retain the locale warning once', t => 
   }
 });
 
-test('unexpected renderer exceptions keep native debugging information and are not relabelled as input errors', t => {
+test('unexpected renderer exceptions keep native debugging information and are not relabelled as input errors', async t => {
   const cwd = workspace(t);
   const helper = new URL('../archify/renderers/shared/cli.mjs', import.meta.url).href;
   const script = `${installBoundary} import ${JSON.stringify(helper)}; throw Object.assign(new SyntaxError('implementation defect'), { code: 'EACCES' });`;
-  const human = run(['--input-type=module', '-e', script], cwd);
+  const human = await run(['--input-type=module', '-e', script], cwd);
   assert.equal(human.status, 1);
   assert.match(human.stderr, /SyntaxError: implementation defect/);
   assert.match(human.stderr, /\n\s+at\s/);
-  const machine = run(['--input-type=module', '-e', script], cwd, true);
+  const machine = await run(['--input-type=module', '-e', script], cwd, true);
   assert.equal(machine.status, 1);
   assert.equal(JSON.parse(machine.stderr).diagnostics[0].code, 'internal/unclassified');
 });
 
-test('a recorded layout diagnostic cannot hide a later unclassified exception', t => {
+test('a recorded layout diagnostic cannot hide a later unclassified exception', async t => {
   const cwd = workspace(t);
   const helper = new URL('../archify/renderers/shared/diagnostics.mjs', import.meta.url).href;
   const setup = `import { installRendererDiagnosticBoundary, recordDiagnostic, throwDiagnosticError } from ${JSON.stringify(helper)};
@@ -248,18 +248,18 @@ test('a recorded layout diagnostic cannot hide a later unclassified exception', 
     `throw new TypeError('later implementation defect');`,
     `throwDiagnosticError('later implementation defect', []);`,
   ]) {
-    const result = run(['--input-type=module', '-e', setup + failure], cwd, true);
+    const result = await run(['--input-type=module', '-e', setup + failure], cwd, true);
     assert.equal(result.status, 1);
     const receipt = JSON.parse(result.stderr);
     assert.deepEqual(receipt.diagnostics.map(d => d.code), ['internal/unclassified']);
     assert.equal(receipt.diagnostics[0].message, 'later implementation defect');
   }
-  const classified = run(['--input-type=module', '-e', setup + `throwDiagnosticError('layout rejected', [{ code: 'layout/constraint', message: 'final layout problem' }]);`], cwd, true);
+  const classified = await run(['--input-type=module', '-e', setup + `throwDiagnosticError('layout rejected', [{ code: 'layout/constraint', message: 'final layout problem' }]);`], cwd, true);
   assert.equal(classified.status, 1);
   assert.deepEqual(JSON.parse(classified.stderr).diagnostics.map(d => d.message), ['earlier layout problem', 'final layout problem']);
 });
 
-test('isolated diagnostic work preserves typed lookup without polluting later failures', t => {
+test('isolated diagnostic work preserves typed lookup without polluting later failures', async t => {
   const script = `import assert from 'node:assert/strict';
     import { recordDiagnostic, throwDiagnosticProblems, rendererFailure, withIsolatedDiagnosticRecording } from ${JSON.stringify(diagnosticModule)};
     const local = { code: 'composition/proper-crossing', severity: 'error', message: 'same problem',
@@ -283,11 +283,11 @@ test('isolated diagnostic work preserves typed lookup without polluting later fa
     // Exact local repeats must record after leaving the speculative scope.
     recordDiagnostic(local);
     assert.deepEqual(rendererFailure(terminal).diagnostics, [outer, local]);`;
-  const result = run(['--input-type=module', '-e', script], workspace(t), true);
+  const result = await run(['--input-type=module', '-e', script], workspace(t), true);
   assert.equal(result.status, 0, result.stderr);
 });
 
-test('nested isolated diagnostics restore each caller and retain earlier plus terminal failures', t => {
+test('nested isolated diagnostics restore each caller and retain earlier plus terminal failures', async t => {
   const script = `import assert from 'node:assert/strict';
     import { recordDiagnostic, throwDiagnosticError, throwDiagnosticProblems, rendererFailure, withIsolatedDiagnosticRecording } from ${JSON.stringify(diagnosticModule)};
     const detail = id => ({ code: 'layout/constraint', severity: 'error', message: 'same problem',
@@ -307,11 +307,11 @@ test('nested isolated diagnostics restore each caller and retain earlier plus te
     const terminal = { ...detail('terminal'), message: 'terminal problem' };
     try { throwDiagnosticError('rejected', [terminal]); assert.fail('terminal must throw'); }
     catch (error) { assert.deepEqual(rendererFailure(error).diagnostics, [outer, terminal]); }`;
-  const result = run(['--input-type=module', '-e', script], workspace(t), true);
+  const result = await run(['--input-type=module', '-e', script], workspace(t), true);
   assert.equal(result.status, 0, result.stderr);
 });
 
-test('isolated diagnostic exceptions restore recording and preserve error identity', t => {
+test('isolated diagnostic exceptions restore recording and preserve error identity', async t => {
   const script = `import assert from 'node:assert/strict';
     import { recordDiagnostic, throwDiagnosticError, rendererFailure, withIsolatedDiagnosticRecording } from ${JSON.stringify(diagnosticModule)};
     const detail = id => ({ code: 'layout/constraint', severity: 'error', message: id + ' problem',
@@ -338,11 +338,11 @@ test('isolated diagnostic exceptions restore recording and preserve error identi
       for (const diagnostic of error.archifyDiagnostics) recordDiagnostic(diagnostic);
       assert.deepEqual(rendererFailure(error).diagnostics, [earlier, terminal, detail('escape')]);
     }`;
-  const result = run(['--input-type=module', '-e', script], workspace(t), true);
+  const result = await run(['--input-type=module', '-e', script], workspace(t), true);
   assert.equal(result.status, 0, result.stderr);
 });
 
-test('isolated diagnostic scopes compose with recording suppression in either order', t => {
+test('isolated diagnostic scopes compose with recording suppression in either order', async t => {
   for (const composition of ['scope inside suppression', 'suppression inside scope']) {
     const script = `import assert from 'node:assert/strict';
       import { recordDiagnostic, throwDiagnosticError, rendererFailure, withIsolatedDiagnosticRecording, withDiagnosticRecordingSuppressed } from ${JSON.stringify(diagnosticModule)};
@@ -363,12 +363,12 @@ test('isolated diagnostic scopes compose with recording suppression in either or
         : 'withIsolatedDiagnosticRecording(localWork);'}
       try { throwDiagnosticError('rejected', [terminal]); assert.fail('terminal must throw'); }
       catch (error) { assert.deepEqual(rendererFailure(error).diagnostics, [earlier, terminal]); }`;
-    const result = run(['--input-type=module', '-e', script], workspace(t), true);
+    const result = await run(['--input-type=module', '-e', script], workspace(t), true);
     assert.equal(result.status, 0, `${composition}: ${result.stderr}`);
   }
 });
 
-test('repeated problem messages keep their own subject and evidence', t => {
+test('repeated problem messages keep their own subject and evidence', async t => {
   const cwd = workspace(t);
   const message = 'Connection "ghost" references unknown target "ghost".';
   const script = `${installBoundary} import { throwDiagnosticProblems } from ${JSON.stringify(diagnosticModule)};
@@ -378,7 +378,7 @@ test('repeated problem messages keep their own subject and evidence', t => {
         { code: 'architecture/unknown-endpoint', message: ${JSON.stringify(message)}, subject: { path: '/connections/1/to' }, evidence: { connection: 1 }, supportedFixes: ['set /connections/1/to to verified node id "b"'] },
       ],
     });`;
-  const machine = run(['--input-type=module', '-e', script], cwd, true);
+  const machine = await run(['--input-type=module', '-e', script], cwd, true);
   assert.equal(machine.status, 1, machine.stderr);
   const failure = JSON.parse(machine.stderr);
   assert.equal(failure.diagnostics.length, 2);
@@ -386,18 +386,18 @@ test('repeated problem messages keep their own subject and evidence', t => {
   assert.deepEqual(failure.diagnostics.map((entry) => entry.evidence.connection), [0, 1]);
 });
 
-test('invalid output arguments keep their implementation error instead of a filesystem repair', t => {
+test('invalid output arguments keep their implementation error instead of a filesystem repair', async t => {
   const cwd = workspace(t);
   const helper = new URL('../archify/renderers/shared/cli.mjs', import.meta.url).href;
   const templatePath = path.join(skillRoot, 'assets/template.html');
   const script = `${installBoundary} import fs from 'node:fs'; import { writeDiagram } from ${JSON.stringify(helper)};
     writeDiagram({ outPath: undefined, template: fs.readFileSync(${JSON.stringify(templatePath)}, 'utf8'), diagramType: 'architecture', meta: { title: 'Test' }, svg: '', cards: [] });`;
-  const human = run(['--input-type=module', '-e', script], cwd);
+  const human = await run(['--input-type=module', '-e', script], cwd);
   assert.equal(human.status, 1);
   assert.match(human.stderr, /TypeError \[ERR_INVALID_ARG_TYPE\]/);
   assert.match(human.stderr, /\n\s+at\s/);
   assert.doesNotMatch(human.stderr, /output\/write|choose a writable/);
-  const machine = run(['--input-type=module', '-e', script], cwd, true);
+  const machine = await run(['--input-type=module', '-e', script], cwd, true);
   assert.equal(machine.status, 1);
   assert.equal(JSON.parse(machine.stderr).diagnostics[0].code, 'internal/unclassified');
 });

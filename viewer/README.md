@@ -1,7 +1,7 @@
 # Viewer source
 
 Edit `reader-layout.js` for Adaptive Reader Layout, `viewer-chrome-layout.js`
-for navigation clearance, `viewer-camera.js` for camera interactions and
+for desktop title and navigation clearance, `viewer-camera.js` for camera interactions and
 transactions, `semantic-radar.js` for the overview map, `motion-governor.js` for
 motion mode and ownership, `node-finder.js` for node search and endpoint picking,
 `intent-trace.js` for hover/focus previews, `semantic-lens.js` for type selection
@@ -652,15 +652,26 @@ probing or arranging follow-up work; `receipt` may measure if no receipt exists.
 | Probe fallback and pending Promise | If Camera changes during a probe, retain the prior reserve for recovery. They settle through the existing Reader Promise chain. |
 | Measurement frame, follow-up frame, receipt, event/observer subscriptions | Page lifetime. There is no unmount/destroy; leaving eligibility is a layout state change, not module disposal. |
 
-Eligibility requires the container, direct-child SVG, visible navigation, width
+On desktop, the header reserves at least the toolbar width plus the title row
+gap. When the remaining space cannot fit 12em of title text alongside the dot
+and optional preset badge, the header moves below the measured toolbar.
+Mobile and print keep their own CSS layouts.
+
+Navigation eligibility requires the container, direct-child SVG, visible navigation, width
 above 720px, no embed mode and no print media. This differs from Reader's 1024px
 threshold. Presentation is eligible when its navigation is visible. A hidden or
 absent legend does not disable protection of the SVG stage. `stageRect` removes
 camera scale/translation from measured geometry; it never rewrites SVG geometry.
 
-Resize, load, print, font readiness and the existing observers retain their
-original roles. ResizeObserver watches navigation/SVG/legend size; a separate
-container-size observation updates dock lift when Camera changes page flow,
+On the first screen of an Architecture or Workflow diagram, the desktop dock
+stays below the stage if lifting it would cover a node, label or route.
+Empty swimlane space and hidden Workflow content leave room for the dock to
+float. Scrolling brings the controls into view.
+
+ResizeObserver watches the toolbar, header, navigation, SVG and legend.
+The observer schedules measurement for the next animation frame so the
+header can move below the toolbar without changing layout in the callback.
+A separate container-size observation updates dock lift when Camera changes page flow,
 without remeasuring the baseline rail. The stability waiter includes that lift
 frame and its final value.
 MutationObserver watches legend content and the root embed/presentation/preset/

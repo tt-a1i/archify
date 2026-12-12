@@ -6,6 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ChromeVisualBrowser, findChrome } from '../archify/bin/visual-check.mjs';
+import { runFast } from './helpers/cli.mjs';
 
 const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'archify');
 const chromeConfigured = Object.prototype.hasOwnProperty.call(process.env, 'ARCHIFY_CHROME');
@@ -29,18 +30,19 @@ test('Tree branches collapse in place, follow the keyboard, reveal selections, a
   git('add', 'source.js');
   git('commit', '-m', 'source fixture');
   git('remote', 'add', 'origin', 'https://github.com/example/evidence-repo');
-  const render = (example, name) => {
+  const render = async (example, name) => {
     const output = path.join(scratch, name);
     const diagram = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', example), 'utf8'));
     diagram.meta.repository = { url: 'https://github.com/example/evidence-repo', revision: git('rev-parse', 'HEAD') };
     diagram.nodes.forEach((node) => { node.sources = [{ path: 'source.js', line: 1 }]; });
     const input = path.join(scratch, name + '.json');
     fs.writeFileSync(input, JSON.stringify(diagram));
-    execFileSync(process.execPath, [path.join(skillRoot, 'bin/archify.mjs'), 'render', 'tree', input, output, '--repo-root', scratch]);
+    const result = await runFast(['render', 'tree', input, output, '--repo-root', scratch], { cwd: process.cwd() });
+    assert.equal(result.status, 0, result.stderr || result.stdout);
     return output;
   };
-  const small = render('payment-platform.tree.json', 'small.html');
-  const large = render('archify-repository.tree.json', 'large.html');
+  const small = await render('payment-platform.tree.json', 'small.html');
+  const large = await render('archify-repository.tree.json', 'large.html');
   // Private export hook in this disposable copy only, as in export-cleanup-browser.
   const html = fs.readFileSync(small, 'utf8');
   const hooked = html.replace('      function download(blob, filename) {',
@@ -82,9 +84,13 @@ test('Tree branches collapse in place, follow the keyboard, reveal selections, a
   }
   await checkSources();
   const before = await run(box('operations'));
-  const started = await run('performance.now()');
-  await run(`document.querySelector('[data-tree-toggle="payments"]').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
-  const elapsed = (await run('performance.now()')) - started;
+  // Include the resulting layout in the budget, without two CDP round trips.
+  const elapsed = await run(`(() => {
+    const started = performance.now();
+    document.querySelector('[data-tree-toggle="payments"]').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    document.documentElement.getBoundingClientRect();
+    return performance.now() - started;
+  })()`);
   const collapsed = await run(`(() => ({
     hidden: [...document.querySelectorAll('[data-node-id][data-tree-hidden]')].map((n) => n.getAttribute('data-node-id')),
     hiddenEdges: document.querySelectorAll('[data-edge-to][data-tree-hidden]').length,

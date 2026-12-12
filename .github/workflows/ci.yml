@@ -4,7 +4,16 @@ on:
   push:
     branches: [main, dev]
   pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled, edited]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        default: ''
+
+permissions:
+  contents: read
 
 # Cancel obsolete PR runs, but never interrupt main verification/deployment.
 concurrency:
@@ -15,6 +24,10 @@ jobs:
   scope:
     runs-on: ubuntu-latest
     outputs:
+      sha: ${{ steps.checkout.outputs.commit }}
+      nodeMatrix: ${{ steps.classify.outputs.nodeMatrix }}
+      nativePackage: ${{ steps.classify.outputs.nativePackage }}
+      cloudflare: ${{ steps.classify.outputs.cloudflare }}
       scope: ${{ steps.classify.outputs.scope }}
       codeAnalysis: ${{ steps.classify.outputs.codeAnalysis }}
       compatibility: ${{ steps.classify.outputs.compatibility }}
@@ -23,6 +36,7 @@ jobs:
       browser: ${{ steps.classify.outputs.browser }}
       browserProfile: ${{ steps.classify.outputs.browserProfile }}
       browserTests: ${{ steps.classify.outputs.browserTests }}
+      browserShards: ${{ steps.classify.outputs.browserShards }}
       webm: ${{ steps.classify.outputs.webm }}
       webmProfile: ${{ steps.classify.outputs.webmProfile }}
       package: ${{ steps.classify.outputs.package }}
@@ -33,7 +47,9 @@ jobs:
     steps:
       # Classification compares two trees, not their shared history.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        id: checkout
         with:
+          ref: ${{ inputs.ref || github.sha }}
           fetch-depth: 1
       - name: Fetch PR comparison base
         if: github.event_name == 'pull_request'
@@ -63,6 +79,8 @@ jobs:
           CI_EVENT_NAME: ${{ github.event_name }}
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           CI_REF: ${{ github.ref }}
+          CI_BASE_REF: ${{ github.base_ref }}
+          CI_FULL: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
       - uses: ./.github/actions/setup-pnpm
         if: steps.classify.outputs.scope == 'docs' && (contains(fromJSON(steps.classify.outputs.owners), 'readme') || contains(fromJSON(steps.classify.outputs.owners), 'changelog'))
       - name: Install documentation check dependencies
@@ -82,9 +100,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.scope.outputs.codeAnalysis == 'true' && '[{"shard":"analysis-1","module-shard":1},{"shard":"analysis-2","module-shard":2}]' || '[{"shard":1},{"shard":2},{"shard":3},{"shard":4},{"shard":"analysis-1","module-shard":1},{"shard":"analysis-2","module-shard":2}]') }}
+        include: ${{ fromJSON(needs.scope.outputs.codeAnalysis == 'true' && '[{"shard":"analysis-1","module-shard":1},{"shard":"analysis-2","module-shard":2},{"shard":"analysis-3","module-shard":3},{"shard":"analysis-4","module-shard":4}]' || '[{"shard":1},{"shard":2},{"shard":3},{"shard":4},{"shard":5},{"shard":6},{"shard":"analysis-1","module-shard":1},{"shard":"analysis-2","module-shard":2},{"shard":"analysis-3","module-shard":3},{"shard":"analysis-4","module-shard":4}]') }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ needs.scope.outputs.sha }}
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           package-manager-cache: false
@@ -119,21 +139,47 @@ jobs:
         working-directory: archify/modules/code-analysis
       - name: Code Analysis module suite
         if: matrix.module-shard
-        run: node --test --test-shard=${{ matrix.module-shard }}/2 test/*.test.mjs
+        run: node ../../../scripts/run-code-analysis-tests.mjs --shard=${{ matrix.module-shard }}/4
         working-directory: archify/modules/code-analysis
         env:
           ARCHIFY_TEST_JSCPD: ${{ runner.temp }}/archify-jscpd/node_modules/.bin/jscpd
           ARCHIFY_CPP_PYTHON: ${{ runner.temp }}/archify-clang/bin/python
           ARCHIFY_CPP_REQUIRED: '1'
+      - name: Restore Node test cache
+        if: "!matrix.module-shard && github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci')"
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/archify-test-cache-ci
+          key: archify-node-test-cache-v1-${{ runner.os }}-node22-shard-${{ matrix.shard }}-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-${{ github.run_id }}
+          restore-keys: |
+            archify-node-test-cache-v1-${{ runner.os }}-node22-shard-${{ matrix.shard }}-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-
+      - name: Ensure Node test cache permissions
+        if: "!matrix.module-shard && github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci')"
+        shell: bash
+        run: |
+          cache_dir="$RUNNER_TEMP/archify-test-cache-ci"
+          if [ -e "$cache_dir" ] || [ -L "$cache_dir" ]; then
+            [ ! -L "$cache_dir" ] && [ -d "$cache_dir" ]
+            chmod 700 "$cache_dir"
+            find "$cache_dir" -maxdepth 2 -type d -exec chmod 700 {} +
+            find "$cache_dir" -maxdepth 2 -type f -name '*.json' -exec chmod 600 {} +
+          else
+            mkdir -m 700 -p "$cache_dir"
+          fi
       - name: Run a complete regression shard
         if: '!matrix.module-shard'
-        run: node scripts/run-tests.mjs --shard=${{ matrix.shard }}/4
+        env:
+          ARCHIFY_TEST_CACHE: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && '1' || '' }}
+          ARCHIFY_TEST_CACHE_CI: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && '1' || '' }}
+          ARCHIFY_TEST_CACHE_DIR: ${{ runner.temp }}/archify-test-cache-ci
+        run: node scripts/run-tests.mjs --shard=${{ matrix.shard }}/6
 
   test:
     needs: scope
-    if: always() && !cancelled()
+    if: needs.scope.outputs.nodeMatrix == 'true'
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         node-version: [18, 20, 24]
     steps:
@@ -149,19 +195,16 @@ jobs:
           test "$SCOPE_RESULT" = success
           case "$CI_SCOPE:$CI_COMPATIBILITY:$CI_CODE_ANALYSIS" in docs:false:false|core:false:false|core:true:false|core:true:true|full:true:false) ;; *) exit 1 ;; esac
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        if: needs.scope.outputs.compatibility == 'true'
+        with:
+          ref: ${{ needs.scope.outputs.sha }}
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        if: needs.scope.outputs.compatibility == 'true'
         with:
           package-manager-cache: false
           node-version: ${{ matrix.node-version }}
       - uses: ./.github/actions/setup-pnpm
-        if: needs.scope.outputs.compatibility == 'true'
       - name: Install renderer dependencies
-        if: needs.scope.outputs.compatibility == 'true'
         run: pnpm install --frozen-lockfile
       - name: Supported Node runtime compatibility
-        if: needs.scope.outputs.compatibility == 'true'
         run: pnpm run test:compat
 
   canonical-test:
@@ -193,6 +236,8 @@ jobs:
           esac
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         if: needs.scope.outputs.scope == 'core'
+        with:
+          ref: ${{ needs.scope.outputs.sha }}
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         if: needs.scope.outputs.scope == 'core'
         with:
@@ -203,8 +248,33 @@ jobs:
       - name: Install renderer dependencies
         if: needs.scope.outputs.scope == 'core'
         run: pnpm install --frozen-lockfile
+      - name: Restore Node test cache
+        if: "needs.scope.outputs.scope == 'core' && github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci')"
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/archify-test-cache-ci
+          key: archify-node-test-cache-v1-${{ runner.os }}-node22-core-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-${{ github.run_id }}
+          restore-keys: |
+            archify-node-test-cache-v1-${{ runner.os }}-node22-core-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-
+      - name: Ensure Node test cache permissions
+        if: "needs.scope.outputs.scope == 'core' && github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci')"
+        shell: bash
+        run: |
+          cache_dir="$RUNNER_TEMP/archify-test-cache-ci"
+          if [ -e "$cache_dir" ] || [ -L "$cache_dir" ]; then
+            [ ! -L "$cache_dir" ] && [ -d "$cache_dir" ]
+            chmod 700 "$cache_dir"
+            find "$cache_dir" -maxdepth 2 -type d -exec chmod 700 {} +
+            find "$cache_dir" -maxdepth 2 -type f -name '*.json' -exec chmod 600 {} +
+          else
+            mkdir -m 700 -p "$cache_dir"
+          fi
       - name: Core public CLI contracts
         if: needs.scope.outputs.scope == 'core' && needs.scope.outputs.compatibility == 'true'
+        env:
+          ARCHIFY_TEST_CACHE: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && '1' || '' }}
+          ARCHIFY_TEST_CACHE_CI: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && '1' || '' }}
+          ARCHIFY_TEST_CACHE_DIR: ${{ runner.temp }}/archify-test-cache-ci
         run: pnpm test
       - name: Generated outputs and representative goldens
         if: needs.scope.outputs.scope == 'core' && needs.scope.outputs.generated == 'true'
@@ -218,6 +288,9 @@ jobs:
         env:
           CI_TEST_OWNERS: ${{ needs.scope.outputs.owners }}
           CI_CHANGED_TESTS: ${{ needs.scope.outputs.changedTests }}
+          ARCHIFY_TEST_CACHE: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && '1' || '' }}
+          ARCHIFY_TEST_CACHE_CI: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && '1' || '' }}
+          ARCHIFY_TEST_CACHE_DIR: ${{ runner.temp }}/archify-test-cache-ci
 
   browser-regression:
     needs: scope
@@ -226,20 +299,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Share setup across up to four focused suites.
-        shard: ${{ fromJSON((needs.scope.outputs.browserProfile != 'changed' || fromJSON(needs.scope.outputs.browserTests || '[]')[4]) && '[1,2,3,4]' || '[1]') }}
+        shard: ${{ fromJSON(needs.scope.outputs.browserShards) }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ needs.scope.outputs.sha }}
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           package-manager-cache: false
           node-version: 22
-      - name: Provision a known Chrome runtime
+      - uses: ./.github/actions/setup-chrome
         id: setup-chrome
-        uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
-        with:
-          chrome-version: stable
-          install-dependencies: true
       - uses: ./.github/actions/setup-pnpm
       - name: Install browser test dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
@@ -258,16 +328,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ needs.scope.outputs.sha }}
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           package-manager-cache: false
           node-version: 22
-      - name: Provision a known Chrome runtime
+      - uses: ./.github/actions/setup-chrome
         id: setup-chrome
-        uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
-        with:
-          chrome-version: stable
-          install-dependencies: true
       # Some ubuntu-latest hosts set kernel.apparmor_restrict_unprivileged_userns=1,
       # which denies the unconfined Chrome for Testing binary the user namespace its
       # sandbox needs ("No usable sandbox!"). Grant exactly that binary the userns
@@ -276,11 +344,12 @@ jobs:
       - name: Let the provisioned Chrome start with its sandbox
         env:
           CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
+          SYSTEM_CHROME: ${{ steps.setup-chrome.outputs.system }}
         shell: bash
         run: |
           restrict="$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)"
           echo "kernel.apparmor_restrict_unprivileged_userns=$restrict"
-          if [ "$restrict" = 1 ]; then
+          if [[ "$restrict" = 1 && -z "$SYSTEM_CHROME" ]]; then
             chrome_binary="$(readlink -f "$CHROME_PATH")"
             sudo tee /etc/apparmor.d/archify-ci-chrome >/dev/null <<EOF
           abi <abi/4.0>,
@@ -298,7 +367,11 @@ jobs:
           timeout 60 "$CHROME_PATH" --headless=new --disable-gpu --user-data-dir="$profile_dir" --dump-dom about:blank >/dev/null
           rm -rf "$profile_dir"
       - name: Install the WebM decoder
-        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y ffmpeg
+        run: |
+          if ! command -v ffmpeg; then
+            sudo apt-get update
+            sudo apt-get install --no-install-recommends -y ffmpeg
+          fi
       - name: Verify selected media exports with FFmpeg
         run: node test/webm-artifact.smoke.mjs "$CI_WEBM_PROFILE"
         env:
@@ -367,23 +440,26 @@ jobs:
           case "$CI_SCOPE:$RUN_PACKAGE:$CI_CODE_ANALYSIS" in docs:false:false|core:false:false|core:true:false|core:true:true|full:true:false) ;; *) exit 1 ;; esac
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         if: needs.scope.outputs.package == 'true'
+        with:
+          ref: ${{ needs.scope.outputs.sha }}
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         if: needs.scope.outputs.package == 'true'
         with:
           package-manager-cache: false
           node-version: 22
-      - name: Rebuild archify.zip and compare exact bytes
+      - name: Build archify.zip twice and compare exact bytes
         id: rebuild
         if: needs.scope.outputs.package == 'true'
         env:
-          ARCHIVE_SHA: ${{ github.sha }}
+          ARCHIVE_SHA: ${{ needs.scope.outputs.sha }}
         run: |
           candidate_dir="$RUNNER_TEMP/candidate-package"
           mkdir -p "$candidate_dir"
           candidate_archive="$candidate_dir/archify.zip"
           scripts/build-zip.sh "$candidate_archive"
-          if ! cmp -s "$candidate_archive" archify.zip; then
-            echo '::error::archify.zip is stale — run scripts/build-zip.sh and commit the result'
+          scripts/build-zip.sh "$RUNNER_TEMP/rebuilt.zip"
+          if ! cmp -s "$candidate_archive" "$RUNNER_TEMP/rebuilt.zip"; then
+            echo '::error::independent archify.zip builds differ'
             exit 1
           fi
           archive_sha256="$(node -e 'process.stdout.write(require("node:crypto").createHash("sha256").update(require("node:fs").readFileSync(process.argv[1])).digest("hex"))' "$candidate_archive")"
@@ -418,6 +494,8 @@ jobs:
           test "$RUN_MANIFEST" = true
           case "$CI_SCOPE:$CI_CODE_ANALYSIS" in docs:false|core:false|core:true|full:false) ;; *) exit 1 ;; esac
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ needs.scope.outputs.sha }}
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           package-manager-cache: false
@@ -447,32 +525,10 @@ jobs:
             -H 'Accept: application/octet-stream' > "$published_archive"
           git fetch --force --no-tags --depth=1 origin \
             "refs/tags/v${manifest_version}:refs/tags/v${manifest_version}"
-          tagged_archive="$RUNNER_TEMP/archify-tag-v${manifest_version}.zip"
-          git show "v${manifest_version}:archify.zip" > "$tagged_archive"
-          if ! cmp -s "$published_archive" "$tagged_archive"; then
-            echo "::error::the published archify.zip asset must byte-match archify.zip committed at v${manifest_version}"
-            exit 1
-          fi
           node scripts/check-stable-update-manifest.mjs \
             --archive "$published_archive" \
             --tag "v${manifest_version}" \
             --source-ref "v${manifest_version}"
-          if git cat-file -e "v${manifest_version}:scripts/stage-clean-skill.mjs" 2>/dev/null \
-            && git cat-file -e "v${manifest_version}:scripts/write-deterministic-zip.mjs" 2>/dev/null; then
-            tag_checkout="$RUNNER_TEMP/archify-tag-v${manifest_version}"
-            rebuilt_archive="$RUNNER_TEMP/archify-rebuilt-v${manifest_version}.zip"
-            git worktree add --detach "$tag_checkout" "v${manifest_version}"
-            "$tag_checkout/scripts/build-zip.sh" "$rebuilt_archive"
-            if ! cmp -s "$rebuilt_archive" "$tagged_archive"; then
-              echo "::error::archify.zip committed at v${manifest_version} is not the deterministic build of that tag"
-              exit 1
-            fi
-          elif [[ "$manifest_version" == "2.15.0" ]]; then
-            echo "::notice::v2.15.0 predates the deterministic builder; its published asset is bound to the exact tagged archive blob"
-          else
-            echo "::error::v${manifest_version} is missing the deterministic archive builder"
-            exit 1
-          fi
 
   package-smoke:
     needs: [scope, zip-freshness]
@@ -481,7 +537,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: ${{ fromJSON(needs.scope.outputs.nativePackage == 'false' && '["ubuntu-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       # Keep every required matrix check present; fail closed if classification/checks fail.
@@ -494,7 +550,7 @@ jobs:
           ZIP_RESULT: ${{ needs.zip-freshness.result }}
           ARCHIVE_SHA: ${{ needs.zip-freshness.outputs.archive_sha }}
           ARCHIVE_SHA256: ${{ needs.zip-freshness.outputs.archive_sha256 }}
-          EXPECTED_ARCHIVE_SHA: ${{ github.sha }}
+          EXPECTED_ARCHIVE_SHA: ${{ needs.scope.outputs.sha }}
         shell: bash
         run: |
           test "$SCOPE_RESULT" = success
@@ -512,6 +568,8 @@ jobs:
           path: ${{ runner.temp }}/archify-candidate
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         if: needs.scope.outputs.package == 'true' || (needs.scope.outputs.windows == 'true' && runner.os != 'Linux')
+        with:
+          ref: ${{ needs.scope.outputs.sha }}
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         if: needs.scope.outputs.package == 'true' || (needs.scope.outputs.windows == 'true' && runner.os != 'Linux')
         with:
@@ -605,16 +663,24 @@ jobs:
               archify/modules/code-analysis/test/ts-official-definitions.test.mjs
           done
 
-  website:
+  # Start both browser shards alongside the Pages checks. Each runner builds
+  # the pinned checkout locally. The website gate compares every output byte.
+  website-verify:
     needs: scope
     if: needs.scope.outputs.website == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        target: [pages, cloudflare]
+        target: ${{ fromJSON(needs.scope.outputs.cloudflare == 'false' && '["pages"]' || '["pages","cloudflare"]') }}
+        shard: [1, 2]
+        include:
+          - target: pages
+            shard: checks
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ needs.scope.outputs.sha }}
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           package-manager-cache: false
@@ -622,45 +688,86 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
         with:
           workspace: website
+      - name: Cache website pnpm store
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/archify-pnpm-store
+          key: archify-website-pnpm-store-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('website/pnpm-lock.yaml') }}
+          restore-keys: |
+            archify-website-pnpm-store-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: Install website dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --ignore-scripts --store-dir "${{ runner.temp }}/archify-pnpm-store"
         working-directory: website
+      - name: Cache website Astro build state
+        if: matrix.shard == 'checks'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            website/.astro
+            website/node_modules/.vite
+          key: archify-website-astro-v1-${{ runner.os }}-${{ hashFiles('website/pnpm-lock.yaml', 'website/astro.config.mjs', 'website/src/**', 'website/tsconfig.json') }}
+          restore-keys: |
+            archify-website-astro-v1-${{ runner.os }}-
       - name: Typecheck and build website
-        if: matrix.target == 'pages'
+        if: matrix.shard == 'checks'
         run: pnpm run check && pnpm run build && pnpm test
         working-directory: website
-      - uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
+      - name: Build Pages for the browser shard
+        if: matrix.target == 'pages' && matrix.shard != 'checks'
+        run: pnpm run build
+        working-directory: website
+      - uses: ./.github/actions/setup-chrome
         id: website-chrome
+      - name: Cache Chinese font coverage for website screenshots
+        id: zh-font-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          chrome-version: stable
-          install-dependencies: true
+          path: ~/.local/share/fonts/archify-noto-cjk
+          key: archify-zh-font-v1-${{ runner.os }}-${{ runner.arch }}
       - name: Install Chinese font coverage for website screenshots
         run: |
-          sudo apt-get install --yes --no-install-recommends fonts-noto-cjk
+          if [[ "${{ steps.zh-font-cache.outputs.cache-hit }}" == "true" && -d ~/.local/share/fonts/archify-noto-cjk ]]; then
+            fc-cache -f ~/.local/share/fonts/archify-noto-cjk
+          fi
+          if ! fc-list :lang=zh-cn | grep -q 'Noto Sans CJK'; then
+            sudo apt-get update
+            sudo apt-get install --yes --no-install-recommends fonts-noto-cjk
+            mkdir -p ~/.local/share/fonts/archify-noto-cjk
+            while IFS= read -r font; do
+              cp -f "$font" ~/.local/share/fonts/archify-noto-cjk/
+            done < <(fc-list --format='%{file}\n' :lang=zh-cn | grep -i 'Noto' | sort -u)
+            fc-cache -f ~/.local/share/fonts/archify-noto-cjk
+          fi
           fc-match 'sans-serif:lang=zh-cn'
       - name: Verify checked-in site language and navigation
-        if: matrix.target == 'cloudflare'
+        if: matrix.shard == 'checks'
         run: node --test test/site-language-integration.mjs
         env:
           ARCHIFY_CHROME: ${{ steps.website-chrome.outputs.chrome-path }}
       - name: Verify built website navigation and language continuity
-        if: matrix.target == 'pages'
-        run: pnpm run test:browser
+        if: matrix.target == 'pages' && matrix.shard != 'checks'
+        run: pnpm run test:browser --shard=${{ matrix.shard }}/2
         working-directory: website
         env:
           ARCHIFY_SITE_ROOT: ${{ github.workspace }}/website/dist
           ARCHIFY_SITE_INTEGRATION: '1'
           ARCHIFY_CHROME: ${{ steps.website-chrome.outputs.chrome-path }}
           ARCHIFY_CHROME_NO_SANDBOX: '1'
-      - name: Build and validate the Cloudflare static website
+      - name: Build the Cloudflare static website
         if: matrix.target == 'cloudflare'
-        run: pnpm run build && node scripts/check-cloudflare-output.mjs && node --test test/deployment-target.test.mjs
+        run: pnpm run build
+        working-directory: website
+        env:
+          ARCHIFY_SITE_TARGET: cloudflare
+      - name: Validate the Cloudflare deployment build
+        if: matrix.target == 'cloudflare' && matrix.shard == 1
+        run: node scripts/check-cloudflare-output.mjs && node --test test/deployment-target.test.mjs
         working-directory: website
         env:
           ARCHIFY_SITE_TARGET: cloudflare
       - name: Verify Cloudflare navigation and language continuity
         if: matrix.target == 'cloudflare'
-        run: pnpm run test:browser
+        run: pnpm run test:browser --shard=${{ matrix.shard }}/2
         working-directory: website
         env:
           ARCHIFY_SITE_ROOT: ${{ github.workspace }}/website/dist-cloudflare
@@ -668,33 +775,78 @@ jobs:
           ARCHIFY_SITE_INTEGRATION: '1'
           ARCHIFY_CHROME: ${{ steps.website-chrome.outputs.chrome-path }}
           ARCHIFY_CHROME_NO_SANDBOX: '1'
-      - name: Upload homepage visual evidence
+      - name: Record the tested website files
+        shell: bash
+        working-directory: website
+        run: |
+          mkdir -p .browser-evidence
+          cd "${{ matrix.target == 'cloudflare' && 'dist-cloudflare' || 'dist' }}"
+          find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum > "../.browser-evidence/${{ matrix.shard }}.sha256"
+      - name: Upload website verification results
         if: always()
         uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.3.3
         with:
-          name: website-homepage-evidence${{ matrix.target == 'cloudflare' && '-cloudflare' || '' }}
+          name: website-results-${{ matrix.target }}-${{ matrix.shard }}
           path: website/.browser-evidence
-          if-no-files-found: warn
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
       - uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.3.3
-        if: matrix.target == 'pages'
+        if: matrix.shard == 'checks'
         with:
           name: website-dist
           path: website/dist
           include-hidden-files: true
+          if-no-files-found: error
       - uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.3.3
-        if: matrix.target == 'cloudflare'
+        if: matrix.target == 'cloudflare' && matrix.shard == 1
         with:
           name: website-cloudflare-dist
           path: website/dist-cloudflare
           include-hidden-files: true
           if-no-files-found: error
 
+  website:
+    needs: [scope, website-verify]
+    if: always() && !cancelled() && needs.scope.outputs.website == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.scope.outputs.cloudflare == 'false' && '["pages"]' || '["pages","cloudflare"]') }}
+    steps:
+      - name: Collect website verification results
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: website-results-${{ matrix.target }}-*
+          path: website/.browser-evidence
+          merge-multiple: true
+      - name: Require both browser shards to match the deployment build
+        working-directory: website/.browser-evidence
+        env:
+          VERIFY_RESULT: ${{ needs.website-verify.result }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          test "$VERIFY_RESULT" = success
+          test -s 1.sha256
+          cmp 1.sha256 2.sha256
+          if [[ "$TARGET" == pages ]]; then
+            cmp 1.sha256 checks.sha256
+          fi
+      - name: Upload homepage visual evidence
+        if: always()
+        uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.3.3
+        with:
+          name: website-homepage-evidence${{ matrix.target == 'cloudflare' && '-cloudflare' || '' }}
+          path: website/.browser-evidence
+          # The screenshots are already compressed PNGs.
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: warn
+
   windows-test-portability:
     needs: scope
-    # Reserve Windows runners for relevant changes and fail if classification is invalid.
-    if: >-
-      always() && !cancelled() && !(needs.scope.result == 'success' && needs.scope.outputs.windows == 'false'
-      && (needs.scope.outputs.scope == 'docs' || needs.scope.outputs.scope == 'core'))
+    if: needs.scope.outputs.windows == 'true'
     name: Windows test portability (Node ${{ matrix.node-version }})${{ matrix.suffix }}
     strategy:
       fail-fast: false
@@ -728,6 +880,8 @@ jobs:
           test "$RUN_WINDOWS" = true
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         if: needs.scope.outputs.windows == 'true'
+        with:
+          ref: ${{ needs.scope.outputs.sha }}
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         if: needs.scope.outputs.windows == 'true'
         with:

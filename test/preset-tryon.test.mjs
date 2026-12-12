@@ -1,6 +1,6 @@
+import { runRendererInProcess, successfulStdout } from './helpers/cli.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -18,7 +18,7 @@ const CASES = {
   lifecycle: 'agent-run.lifecycle.json',
 };
 
-function render(mode, preset) {
+async function render(mode, preset) {
   const source = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', CASES[mode]), 'utf8'));
   if (preset === undefined) delete source.meta.visual_preset;
   else source.meta.visual_preset = preset;
@@ -27,7 +27,7 @@ function render(mode, preset) {
   const input = path.join(tmp, `${mode}-${fixtureName}.json`);
   const output = path.join(tmp, `${mode}-${fixtureName}.html`);
   fs.writeFileSync(input, JSON.stringify(source));
-  execFileSync(process.execPath, [path.join(skillRoot, `renderers/${mode}/render-${mode}.mjs`), input, output]);
+  successfulStdout(await runRendererInProcess([path.join(skillRoot, `renderers/${mode}/render-${mode}.mjs`), input, output]));
   return fs.readFileSync(output, 'utf8');
 }
 
@@ -39,9 +39,9 @@ function presetRuntime(html) {
   return html.match(/Archify\.preset = \(function \(\) \{[\s\S]*?\n    \}\)\(\);/)?.[0] || '';
 }
 
-test('all five renderers expose one reader-controlled visual style picker', () => {
+test('all five renderers expose one reader-controlled visual style picker', async () => {
   for (const mode of Object.keys(CASES)) {
-    const html = render(mode);
+    const html = await render(mode);
     assert.match(html, /id="btn-preset"[^>]+aria-haspopup="menu"[^>]+aria-controls="preset-menu"/, mode);
     assert.match(html, /id="preset-label"/, mode);
     assert.match(html, /title="Choose visual style \(S cycles\)"/, mode);
@@ -54,8 +54,8 @@ test('all five renderers expose one reader-controlled visual style picker', () =
   }
 });
 
-test('style selection synchronizes page, picker, and canonical SVG without touching geometry', () => {
-  const html = render('architecture');
+test('style selection synchronizes page, picker, and canonical SVG without touching geometry', async () => {
+  const html = await render('architecture');
   const runtime = presetRuntime(html);
   assert.match(runtime, /\['classic', 'signal-flow', 'blueprint', 'editorial'\]/);
   assert.match(runtime, /html\.setAttribute\('data-preset', preset\)/);
@@ -65,8 +65,8 @@ test('style selection synchronizes page, picker, and canonical SVG without touch
   assert.match(runtime, /return \{ cycle: cycle, apply: apply, current: current, authored: authored, open: open, close: close, isOpen: isOpen \}/);
 });
 
-test('omitted visual preset opens as Classic and theme switching cannot change it', () => {
-  const html = render('architecture');
+test('omitted visual preset opens as Classic and theme switching cannot change it', async () => {
+  const html = await render('architecture');
   const themeRuntime = html.match(/Archify\.theme = \(function \(\) \{[\s\S]*?\n    \}\)\(\);/)?.[0] || '';
   assert.match(html, /<html lang="en" data-theme="dark" data-preset="classic">/);
   assert.match(svgBlock(html), /<svg\b[^>]* data-preset="classic"/);
@@ -74,8 +74,8 @@ test('omitted visual preset opens as Classic and theme switching cannot change i
   assert.doesNotMatch(themeRuntime, /data-preset|Archify\.preset/);
 });
 
-test('style picker follows the accessible menu-button interaction contract', () => {
-  const html = render('architecture');
+test('style picker follows the accessible menu-button interaction contract', async () => {
+  const html = await render('architecture');
   const runtime = presetRuntime(html);
   assert.match(runtime, /function open\(focusLast\)/);
   assert.match(runtime, /function close\(focusTrigger\)/);
@@ -93,8 +93,8 @@ test('style picker follows the accessible menu-button interaction contract', () 
   );
 });
 
-test('style try-on is session-only and unavailable to passive embeds', () => {
-  const html = render('workflow', 'signal-flow');
+test('style try-on is session-only and unavailable to passive embeds', async () => {
+  const html = await render('workflow', 'signal-flow');
   const runtime = presetRuntime(html);
   assert.match(runtime, /html\.getAttribute\('data-embed'\) === 'true'/);
   assert.doesNotMatch(runtime, /localStorage|sessionStorage|history\.|location\.|URLSearchParams/);
@@ -102,9 +102,12 @@ test('style try-on is session-only and unavailable to passive embeds', () => {
   assert.match(html, /@media print/);
 });
 
-test('same topology keeps identical canonical SVG geometry across all four styles', () => {
+test('same topology keeps identical canonical SVG geometry across all four styles', async () => {
   const normalize = (svg) => svg.replace(/ data-preset="(?:classic|signal-flow|blueprint|editorial)"/, '');
-  const variants = ['classic', 'signal-flow', 'blueprint', 'editorial'].map((preset) => normalize(svgBlock(render('architecture', preset))));
+  const variants = [];
+  for (const preset of ['classic', 'signal-flow', 'blueprint', 'editorial']) {
+    variants.push(normalize(svgBlock(await render('architecture', preset))));
+  }
   assert.equal(variants[1], variants[0]);
   assert.equal(variants[2], variants[0]);
   assert.equal(variants[3], variants[0]);

@@ -89,7 +89,7 @@ html[data-present="true"]:not([data-embed="true"]) .header {
   flex: none;
   min-width: 0;
   margin: 0;
-  padding-right: 23rem;
+  --archify-toolbar-reserve-rem: 23;
 }
 html[data-present="true"]:not([data-embed="true"]) .header-row { margin-bottom: 0.25rem; }
 html[data-present="true"]:not([data-embed="true"]) .subtitle {
@@ -156,11 +156,22 @@ html[data-reader-narrow="true"]:not([data-present="true"]) .diagram-container > 
   .card { padding: 1rem; }
 }
 
-.header { margin-bottom: 1.5rem; padding-right: 29.5rem; }
+.header {
+  --archify-toolbar-reserve-rem: 29.5;
+  margin-bottom: 1.5rem;
+  padding-right: calc(var(--archify-toolbar-reserve-rem) * 1rem);
+}
 
-html[data-preset="signal-flow"] .header,
-html[data-preset="blueprint"] .header,
-html[data-preset="editorial"] .header { padding-right: 29.5rem; }
+@media screen and (min-width: 721px) {
+  .header {
+    padding-right: var(--archify-toolbar-space, calc(var(--archify-toolbar-reserve-rem) * 1rem));
+  }
+  .header[data-toolbar-above] {
+    padding: var(--archify-toolbar-height) 0 0;
+  }
+  .header-row { width: fit-content; }
+  .header h1 { overflow-wrap: anywhere; text-wrap: balance; }
+}
 
 .header-row {
   display: flex;

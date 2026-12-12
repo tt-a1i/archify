@@ -10,6 +10,7 @@
 //
 //   node --test test/*.test.mjs
 
+import { runCliInProcess, runRendererInProcess } from './helpers/cli.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -17,6 +18,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 import { minimumReadableSourceTextPx } from '../archify/renderers/shared/desktop-readability.mjs';
 import { segmentRectClearanceWithin, segmentIntersectsRect } from '../archify/renderers/shared/geometry.mjs';
 
@@ -37,74 +39,33 @@ function load(mode) {
 }
 
 // Returns { code, stderr }. Never throws on non-zero exit.
-function render(mode, doc) {
+async function render(mode, doc) {
   const input = path.join(tmp, `${mode}-${Math.abs(hash(JSON.stringify(doc)))}.json`);
   const outPath = path.join(tmp, `${mode}-${Math.abs(hash(JSON.stringify(doc)))}.html`);
   const renderDoc = structuredClone(doc);
   renderDoc.meta = { ...renderDoc.meta, output: `${mode}-layout-rules.html` };
   fs.writeFileSync(input, JSON.stringify(renderDoc));
-  try {
-    execFileSync('node', [
-      path.join(skillRoot, `renderers/${mode}/render-${mode}.mjs`),
-      input,
-      outPath,
-    ], { stdio: ['ignore', 'ignore', 'pipe'] });
-    return { code: 0, stderr: '', outPath };
-  } catch (err) {
-    return { code: err.status ?? 1, stderr: String(err.stderr || ''), outPath };
-  }
+  const result = await runRendererInProcess([path.join(skillRoot, `renderers/${mode}/render-${mode}.mjs`), input, outPath]);
+  return { code: result.status ?? 1, stderr: result.status === 0 ? '' : result.stderr, outPath };
 }
 
-function validateCli(mode, doc, quality = 'showcase', ...options) {
+async function validateCli(mode, doc, quality = 'showcase', ...options) {
   const input = path.join(tmp, `${mode}-cli-${Math.abs(hash(JSON.stringify(doc)))}.json`);
   const cliDoc = structuredClone(doc);
   cliDoc.meta = { ...cliDoc.meta, output: `${mode}-validation.html` };
   fs.writeFileSync(input, JSON.stringify(cliDoc));
-  try {
-    const stdout = execFileSync('node', [
-      path.join(skillRoot, 'bin', 'archify.mjs'),
-      'validate',
-      mode,
-      input,
-      '--quality',
-      quality,
-      '--json',
-      ...options,
-    ], { encoding: 'utf8' });
-    return { code: 0, result: JSON.parse(stdout) };
-  } catch (err) {
-    return {
-      code: err.status ?? 1,
-      result: JSON.parse(String(err.stdout || '{}')),
-    };
-  }
+  const { status, stdout } = await runCliInProcess(['validate', mode, input, '--quality', quality, '--json', ...options]);
+  return { code: status ?? 1, result: JSON.parse(stdout || '{}') };
 }
 
-function deliverCli(mode, doc, quality = 'showcase') {
+async function deliverCli(mode, doc, quality = 'showcase') {
   const input = path.join(tmp, `${mode}-deliver-${Math.abs(hash(JSON.stringify(doc)))}.json`);
   const outPath = path.join(tmp, `${mode}-deliver-${Math.abs(hash(JSON.stringify(doc)))}.html`);
   const cliDoc = structuredClone(doc);
   cliDoc.meta = { ...cliDoc.meta, output: `${mode}-delivery.html` };
   fs.writeFileSync(input, JSON.stringify(cliDoc));
-  try {
-    const stdout = execFileSync('node', [
-      path.join(skillRoot, 'bin', 'archify.mjs'),
-      'deliver',
-      mode,
-      input,
-      outPath,
-      '--quality',
-      quality,
-      '--json',
-    ], { encoding: 'utf8' });
-    return { code: 0, result: JSON.parse(stdout), outPath };
-  } catch (err) {
-    return {
-      code: err.status ?? 1,
-      result: JSON.parse(String(err.stdout || '{}')),
-      outPath,
-    };
-  }
+  const { status, stdout } = await runCliInProcess(['deliver', mode, input, outPath, '--quality', quality, '--json']);
+  return { code: status ?? 1, result: JSON.parse(stdout || '{}'), outPath };
 }
 
 function hash(s) {
@@ -347,10 +308,10 @@ const CASES = [
 ];
 
 for (const [name, mode, mutate, expected] of CASES) {
-  test(name, () => {
+  test(name, async () => {
     const doc = load(mode);
     mutate(doc);
-    const { code, stderr } = render(mode, doc);
+    const { code, stderr } = await render(mode, doc);
     assert.notEqual(code, 0, `expected non-zero exit; stderr:\n${stderr}`);
     assert.doesNotMatch(stderr, /TypeError|is not a function|Cannot read/, `crashed instead of reporting:\n${stderr}`);
     for (const sub of expected) {
@@ -359,7 +320,7 @@ for (const [name, mode, mutate, expected] of CASES) {
   });
 }
 
-test('workflow: exact 8px clearance retains the floating-point tolerance (#583)', () => {
+test('workflow: exact 8px clearance retains the floating-point tolerance (#583)', async () => {
   // A label pin retains the compatibility rank policy. The historical pair
   // is therefore still checked at the validator's 8px boundary.
   const doc = {
@@ -375,7 +336,7 @@ test('workflow: exact 8px clearance retains the floating-point tolerance (#583)'
       { id: 'a3-a4', from: 'a3', to: 'a4', label: 'next', labelAt: [870, 82] },
     ],
   };
-  const rendered = render('workflow', doc);
+  const rendered = await render('workflow', doc);
   assert.equal(rendered.code, 0, rendered.stderr);
   const html = fs.readFileSync(rendered.outPath, 'utf8');
   const left = renderedNodeRect(html, 'a4');
@@ -384,7 +345,7 @@ test('workflow: exact 8px clearance retains the floating-point tolerance (#583)'
   assert.ok(left.x + left.width + 8 > right.x, 'the pair must need the floating-point tolerance');
 });
 
-test('workflow: same-lane nodes the solver separated by its exact minimum keep passing (#583)', () => {
+test('workflow: same-lane nodes the solver separated by its exact minimum keep passing (#583)', async () => {
   // Redacted reproduction from #583: the neighbour constraint produced a column
   // distance the check re-derived from the nodes' left edges as 1.14e-13px past
   // a5. The compiler rejected the layout it had just produced, with an empty
@@ -411,13 +372,13 @@ test('workflow: same-lane nodes the solver separated by its exact minimum keep p
     ],
   };
 
-  const { code, result } = validateCli('workflow', doc);
+  const { code, result } = await validateCli('workflow', doc);
   assert.equal(code, 0, JSON.stringify(result, null, 2));
   assert.equal(result.ok, true, JSON.stringify(result.diagnostics, null, 2));
 
   // The painted pair must sit on the minimum, not comfortably clear of it, or
   // this regression would pass with the tolerance set to anything.
-  const rendered = render('workflow', doc);
+  const rendered = await render('workflow', doc);
   assert.equal(rendered.code, 0, rendered.stderr);
   const html = fs.readFileSync(rendered.outPath, 'utf8');
   const left = renderedNodeRect(html, 'a4');
@@ -430,7 +391,7 @@ test('workflow: same-lane nodes the solver separated by its exact minimum keep p
 
   const overlapping = JSON.parse(JSON.stringify(doc));
   overlapping.nodes[5].col = 4;
-  const { result: overlapResult } = validateCli('workflow', overlapping);
+  const { result: overlapResult } = await validateCli('workflow', overlapping);
   assert.equal(overlapResult.ok, false, JSON.stringify(overlapResult, null, 2));
   assert.ok(
     overlapResult.diagnostics.some((diagnostic) => diagnostic.code === 'workflow/node-overlap'),
@@ -438,12 +399,12 @@ test('workflow: same-lane nodes the solver separated by its exact minimum keep p
   );
 });
 
-test('architecture: ordinary boundaries may express orthogonal overlapping memberships', () => {
+test('architecture: ordinary boundaries may express orthogonal overlapping memberships', async () => {
   const d = load('architecture');
   // users sits outside the region and cdn inside it, so the frames overlap
   // without either one drawing a component it does not wrap.
   d.boundaries[1].wraps = ['users', 'cdn'];
-  const { code, stderr, outPath } = render('architecture', d);
+  const { code, stderr, outPath } = await render('architecture', d);
   assert.equal(code, 0, stderr);
   const html = fs.readFileSync(outPath, 'utf8');
   assert.equal(rectanglesOverlap(boundaryFrameRect(html, 0), boundaryFrameRect(html, 1)), true);
@@ -452,7 +413,7 @@ test('architecture: ordinary boundaries may express orthogonal overlapping membe
   assert.equal(rectanglesOverlap(masks[0], masks[1]), false);
 });
 
-test('architecture: profile-less v1 keeps rendering when a boundary title cannot meet strict composition', () => {
+test('architecture: profile-less v1 keeps rendering when a boundary title cannot meet strict composition', async () => {
   const d = load('architecture');
   delete d.meta.quality_profile;
   d.meta.viewBox = [500, 400];
@@ -473,11 +434,11 @@ test('architecture: profile-less v1 keeps rendering when a boundary title cannot
     pad: 0,
   }];
 
-  const { code, stderr } = render('architecture', d);
+  const { code, stderr } = await render('architecture', d);
   assert.equal(code, 0, stderr);
 });
 
-test('architecture: profile-less v1 keeps legacy boundary geometry at the top edge', () => {
+test('architecture: profile-less v1 keeps legacy boundary geometry at the top edge', async () => {
   const d = load('architecture');
   delete d.meta.quality_profile;
   d.meta.viewBox = [500, 400];
@@ -498,23 +459,23 @@ test('architecture: profile-less v1 keeps legacy boundary geometry at the top ed
     pad: 0,
   }];
 
-  const { code, stderr } = render('architecture', d);
+  const { code, stderr } = await render('architecture', d);
   assert.equal(code, 0, stderr);
 });
 
-test('architecture: deployment ownership requires nested membership geometry to agree', () => {
+test('architecture: deployment ownership requires nested membership geometry to agree', async () => {
   const d = JSON.parse(fs.readFileSync(
     path.join(skillRoot, 'examples/production-deployment.architecture.json'),
     'utf8',
   ));
   d.boundaries.find((boundary) => boundary.label === 'private application network').pad = 260;
-  const { code, stderr } = render('architecture', d);
+  const { code, stderr } = await render('architecture', d);
   assert.notEqual(code, 0);
   assert.match(stderr, /final frames partially overlap/);
   assert.match(stderr, /adjust wraps, pad, or component positions/);
 });
 
-test('architecture: boundary labels reserve readable space above wrapped components', () => {
+test('architecture: boundary labels reserve readable space above wrapped components', async () => {
   const d = load('architecture');
   d.boundaries = [{
     kind: 'security-group',
@@ -523,7 +484,7 @@ test('architecture: boundary labels reserve readable space above wrapped compone
     pad: 14,
   }];
 
-  const { code, stderr, outPath } = render('architecture', d);
+  const { code, stderr, outPath } = await render('architecture', d);
   assert.equal(code, 0, stderr);
   const html = fs.readFileSync(outPath, 'utf8');
   const label = html.match(
@@ -541,7 +502,7 @@ test('architecture: boundary labels reserve readable space above wrapped compone
   );
 });
 
-test('architecture: auto viewBox keeps expanded boundary titles readable at desktop scale', () => {
+test('architecture: auto viewBox keeps expanded boundary titles readable at desktop scale', async () => {
   const d = load('architecture');
   delete d.meta.viewBox;
   d.meta.quality_profile = 'showcase';
@@ -562,7 +523,7 @@ test('architecture: auto viewBox keeps expanded boundary titles readable at desk
     pad: 30,
   }];
 
-  const { code, stderr, outPath } = render('architecture', d);
+  const { code, stderr, outPath } = await render('architecture', d);
   assert.equal(code, 0, stderr);
   const html = fs.readFileSync(outPath, 'utf8');
   const viewBoxWidth = Number(html.match(/\bviewBox="0 0 ([\d.]+) [\d.]+"/)?.[1]);
@@ -574,9 +535,9 @@ test('architecture: auto viewBox keeps expanded boundary titles readable at desk
   );
 });
 
-test('architecture: boundary labels and their masks paint above relationship routes', () => {
+test('architecture: boundary labels and their masks paint above relationship routes', async () => {
   const d = load('architecture');
-  const { code, stderr, outPath } = render('architecture', d);
+  const { code, stderr, outPath } = await render('architecture', d);
   assert.equal(code, 0, stderr);
   const html = fs.readFileSync(outPath, 'utf8');
   const lastRoute = html.lastIndexOf('data-composition-points=');
@@ -594,12 +555,12 @@ test('architecture: boundary labels and their masks paint above relationship rou
   );
 });
 
-test('architecture: nested boundary title rails stay inside frames and avoid labels and nodes', () => {
+test('architecture: nested boundary title rails stay inside frames and avoid labels and nodes', async () => {
   const d = JSON.parse(fs.readFileSync(
     path.join(skillRoot, 'examples/production-deployment.architecture.json'),
     'utf8',
   ));
-  const { code, stderr, outPath } = render('architecture', d);
+  const { code, stderr, outPath } = await render('architecture', d);
   assert.equal(code, 0, stderr);
   const html = fs.readFileSync(outPath, 'utf8');
   const masks = boundaryTitleMasks(html);
@@ -630,7 +591,7 @@ test('architecture: nested boundary title rails stay inside frames and avoid lab
   }
 });
 
-test('architecture: boundary title masks cannot obscure connection labels', () => {
+test('architecture: boundary title masks cannot obscure connection labels', async () => {
   const d = {
     schema_version: 1,
     diagram_type: 'architecture',
@@ -650,7 +611,7 @@ test('architecture: boundary title masks cannot obscure connection labels', () =
     }],
   };
 
-  const repaired = render('architecture', d);
+  const repaired = await render('architecture', d);
   assert.equal(repaired.code, 0, repaired.stderr);
   const html = fs.readFileSync(repaired.outPath, 'utf8');
   const match = html.match(/<g data-detail="context" data-edge-from="source" data-edge-to="target"[^>]*>[\s\S]*?<rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"/);
@@ -668,7 +629,7 @@ test('architecture: boundary title masks cannot obscure connection labels', () =
   // Retain rejection and executable author guidance for that real collision.
   d.connections[0].label = 'Route label across complete frame';
   d.connections[0].labelAt = [310, 88];
-  const { code, stderr } = render('architecture', d);
+  const { code, stderr } = await render('architecture', d);
   assert.notEqual(code, 0);
   assert.match(stderr, /Boundary label "Runtime scope" overlaps connection label "Route label across complete frame"/);
   assert.match(stderr, /labelAt\/labelDx\/labelDy\/labelSegment/);
@@ -692,10 +653,10 @@ const SHRINK_CASES = [
 ];
 
 for (const [mode, mutate, preferred] of SHRINK_CASES) {
-  test(`${mode}: an over-long sublabel shrinks to fit instead of overflowing`, () => {
+  test(`${mode}: an over-long sublabel shrinks to fit instead of overflowing`, async () => {
     const d = load(mode);
     mutate(d);
-    const { code, stderr, outPath } = render(mode, d);
+    const { code, stderr, outPath } = await render(mode, d);
     assert.equal(code, 0, stderr);
     const html = fs.readFileSync(outPath, 'utf8');
     const sub = html.match(/<text data-detail="context"[^>]*font-size="([\d.]+)"[^>]*>/);
@@ -718,10 +679,10 @@ const TAG_SHRINK_CASES = [
 ];
 
 for (const [mode, collection, tag, preferred] of TAG_SHRINK_CASES) {
-  test(`${mode}: an over-long tag shrinks to fit instead of overflowing`, () => {
+  test(`${mode}: an over-long tag shrinks to fit instead of overflowing`, async () => {
     const d = load(mode);
     d[collection][0].tag = tag;
-    const { code, stderr, outPath } = render(mode, d);
+    const { code, stderr, outPath } = await render(mode, d);
     assert.equal(code, 0, stderr);
     const html = fs.readFileSync(outPath, 'utf8');
     const escapedTag = tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -738,7 +699,7 @@ for (const [mode, collection, tag, preferred] of TAG_SHRINK_CASES) {
   });
 }
 
-test('contract: a too-wide label is never redirected into sublabel', () => {
+test('contract: a too-wide label is never redirected into sublabel', async () => {
   // Every renderer used to advise "move detail to sublabel" for an over-long
   // label. Sublabels are measured now, so that advice would move the problem
   // rather than fix it.
@@ -756,7 +717,7 @@ test('contract: a too-wide label is never redirected into sublabel', () => {
   for (const [mode, label] of Object.entries(LABELS)) {
     const d = load(mode);
     d[FIELD[mode]][0].label = label;
-    const { code, stderr } = render(mode, d);
+    const { code, stderr } = await render(mode, d);
     assert.notEqual(code, 0, `${mode}: expected non-zero exit; stderr:\n${stderr}`);
     assert.ok(stderr.includes('wider than'), `${mode}: expected a width message:\n${stderr}`);
     assert.ok(
@@ -767,27 +728,27 @@ test('contract: a too-wide label is never redirected into sublabel', () => {
 });
 
 // ---- error-message contract: threshold + remediation, not just a path ----
-test('contract: short-edge message carries both the px minimum and a fix verb', () => {
+test('contract: short-edge message carries both the px minimum and a fix verb', async () => {
   const d = load('workflow');
   // Force a too-short labeled edge between adjacent same-lane columns.
   d.nodes.push({ id: 'a1', lane: d.nodes[0].lane, col: 0, type: 'backend', label: 'A' });
   d.nodes.push({ id: 'a2', lane: d.nodes[0].lane, col: 0, type: 'backend', label: 'B', yOffset: 30 });
   d.edges.push({ from: 'a1', to: 'a2', label: 'x', route: 'straight' });
-  const { stderr } = render('workflow', d);
+  const { stderr } = await render('workflow', d);
   // Whatever rule fires, the messages must remain actionable (threshold + verb).
   assert.match(stderr, /\d+px|at least \d+|0\.\.\d+|less than/);
 });
 
-test('contract: ajv path errors are annotated with the element id', () => {
+test('contract: ajv path errors are annotated with the element id', async () => {
   const d = load('workflow');
   d.nodes[3].colour = 'red'; // unknown property → ajv additionalProperties
-  const { stderr } = render('workflow', d);
+  const { stderr } = await render('workflow', d);
   // Only meaningful when ajv is installed; skip the assertion in degraded mode.
   if (!/schema validation failed/.test(stderr)) return;
   assert.match(stderr, /id\/label:/);
 });
 
-test('workflow: same-lane offset auto edge stays orthogonal', () => {
+test('workflow: same-lane offset auto edge stays orthogonal', async () => {
   const d = {
     schema_version: 1,
     diagram_type: 'workflow',
@@ -799,19 +760,19 @@ test('workflow: same-lane offset auto edge stays orthogonal', () => {
     ],
     edges: [{ from: 'left', to: 'right' }],
   };
-  const { code, stderr, outPath } = render('workflow', d);
+  const { code, stderr, outPath } = await render('workflow', d);
   assert.equal(code, 0, stderr);
   const html = fs.readFileSync(outPath, 'utf8');
   assert.doesNotMatch(html, /M 236 105 L 284 133/);
   assert.match(html, /data-composition-points="236,105;260,105;260,133;284,133"/);
 });
 
-test('workflow: automatic routing uses one bend and avoids every node border', () => {
+test('workflow: automatic routing uses one bend and avoids every node border', async () => {
   const d = JSON.parse(fs.readFileSync(
     path.join(skillRoot, '..', 'test', 'fixtures/automatic-routing-node-border-clearance.workflow.json'),
     'utf8',
   ));
-  const { code, stderr, outPath } = render('workflow', d);
+  const { code, stderr, outPath } = await render('workflow', d);
   assert.equal(code, 0, stderr);
   const html = fs.readFileSync(outPath, 'utf8');
   const points = workflowEdgePoints(html, 'stdin');
@@ -833,7 +794,7 @@ test('workflow: automatic routing uses one bend and avoids every node border', (
   assert.ok(labelY > points[1][1] && labelY < points[0][1], 'the label should stay inside that segment');
 });
 
-test('workflow: shared automatic endpoints avoid every node border', () => {
+test('workflow: shared automatic endpoints avoid every node border', async () => {
   const d = {
     schema_version: 1,
     diagram_type: 'workflow',
@@ -852,12 +813,12 @@ test('workflow: shared automatic endpoints avoid every node border', () => {
       { id: 'right-to-target', from: 'source-right', to: 'target' },
     ],
   };
-  const { code, stderr, outPath } = render('workflow', d);
+  const { code, stderr, outPath } = await render('workflow', d);
   assert.equal(code, 0, stderr);
   assertWorkflowEdgesAvoidAllNodeBorders(fs.readFileSync(outPath, 'utf8'), d);
 });
 
-test('workflow: blocked first one-bend candidate selects the clear one-bend orientation', () => {
+test('workflow: blocked first one-bend candidate selects the clear one-bend orientation', async () => {
   const d = {
     schema_version: 1,
     diagram_type: 'workflow',
@@ -874,7 +835,7 @@ test('workflow: blocked first one-bend candidate selects the clear one-bend orie
     ],
     edges: [{ id: 'clear-corner', from: 'source', to: 'target' }],
   };
-  const { code, stderr, outPath } = render('workflow', d);
+  const { code, stderr, outPath } = await render('workflow', d);
   assert.equal(code, 0, stderr);
   const points = workflowEdgePoints(fs.readFileSync(outPath, 'utf8'), 'clear-corner');
   assert.equal(points.length, 3, `expected the alternate one-bend route, received ${JSON.stringify(points)}`);
@@ -884,7 +845,7 @@ test('workflow: blocked first one-bend candidate selects the clear one-bend orie
   assert.ok(points[2][1] < points[1][1], 'edge must enter the target through its bottom side');
 });
 
-test('workflow: explicit drop routing remains authoritative over the one-bend preference', () => {
+test('workflow: explicit drop routing remains authoritative over the one-bend preference', async () => {
   const d = {
     schema_version: 1,
     diagram_type: 'workflow',
@@ -906,7 +867,7 @@ test('workflow: explicit drop routing remains authoritative over the one-bend pr
       toSide: 'bottom',
     }],
   };
-  const { code, stderr, outPath } = render('workflow', d);
+  const { code, stderr, outPath } = await render('workflow', d);
   assert.equal(code, 0, stderr);
   const points = workflowEdgePoints(fs.readFileSync(outPath, 'utf8'), 'authored-drop');
   assert.equal(points.length, 4, `explicit drop route was replaced: ${JSON.stringify(points)}`);
@@ -915,7 +876,7 @@ test('workflow: explicit drop routing remains authoritative over the one-bend pr
   assert.equal(points[2][0], points[3][0]);
 });
 
-test('workflow: authored endpoint sides that follow a border are rejected generically', () => {
+test('workflow: authored endpoint sides that follow a border are rejected generically', async () => {
   const d = {
     schema_version: 1,
     diagram_type: 'workflow',
@@ -937,13 +898,13 @@ test('workflow: authored endpoint sides that follow a border are rejected generi
       toSide: 'left',
     }],
   };
-  const { code, stderr } = render('workflow', d);
+  const { code, stderr } = await render('workflow', d);
   assert.notEqual(code, 0);
   assert.match(stderr, /\[clean-flow\/endpoint-side-direction\] workflow edges\[0\] id "invalid-drop"/);
   assert.match(stderr, /cross node borders perpendicularly/);
 });
 
-test('dataflow: authored endpoint sides that follow a border are rejected generically', () => {
+test('dataflow: authored endpoint sides that follow a border are rejected generically', async () => {
   const d = {
     schema_version: 1,
     diagram_type: 'dataflow',
@@ -963,35 +924,35 @@ test('dataflow: authored endpoint sides that follow a border are rejected generi
       toSide: 'left',
     }],
   };
-  const { code, stderr } = render('dataflow', d);
+  const { code, stderr } = await render('dataflow', d);
   assert.notEqual(code, 0);
   assert.match(stderr, /\[clean-flow\/endpoint-side-direction\] dataflow flows\[0\] id "invalid-bottom"/);
   assert.match(stderr, /cross node borders perpendicularly/);
 });
 
-test('workflow: explicit labelAt remains authoritative on an automatic one-bend edge', () => {
+test('workflow: explicit labelAt remains authoritative on an automatic one-bend edge', async () => {
   const d = JSON.parse(fs.readFileSync(
     path.join(skillRoot, '..', 'test', 'fixtures/automatic-routing-node-border-clearance.workflow.json'),
     'utf8',
   ));
   d.edges[0].labelAt = [350, 166];
-  const { code, stderr, outPath } = render('workflow', d);
+  const { code, stderr, outPath } = await render('workflow', d);
   assert.equal(code, 0, stderr);
   const html = fs.readFileSync(outPath, 'utf8');
   assert.deepEqual(workflowEdgeLabelPoint(html, 'stdin'), [350, 166]);
 });
 
-test('workflow: bounded font fitting keeps an ordinary long sublabel inside its node', () => {
+test('workflow: bounded font fitting keeps an ordinary long sublabel inside its node', async () => {
   const d = load('workflow');
   d.nodes[0].width = 92;
   d.nodes[0].sublabel = 'shell/browser / MCP';
-  const { code, stderr, outPath } = render('workflow', d);
+  const { code, stderr, outPath } = await render('workflow', d);
   assert.equal(code, 0, stderr);
   const html = fs.readFileSync(outPath, 'utf8');
   assert.match(html, /font-size="7\.3"[^>]*>shell\/browser \/ MCP<\/text>/);
 });
 
-test('workflow: edge crossing a non-endpoint node is rejected', () => {
+test('workflow: edge crossing a non-endpoint node is rejected', async () => {
   const d = {
     schema_version: 1,
     diagram_type: 'workflow',
@@ -1004,13 +965,13 @@ test('workflow: edge crossing a non-endpoint node is rejected', () => {
     ],
     edges: [{ from: 'left', to: 'right', route: 'straight' }],
   };
-  const { code, stderr } = render('workflow', d);
+  const { code, stderr } = await render('workflow', d);
   assert.notEqual(code, 0, `expected non-zero exit; stderr:\n${stderr}`);
   assert.match(stderr, /crosses node "middle"/);
   assert.match(stderr, /fromSide\/toSide|channel|lane\/column/);
 });
 
-test('architecture: Clean Flow Gate rejects a connection through a component', () => {
+test('architecture: Clean Flow Gate rejects a connection through a component', async () => {
   const d = {
     schema_version: 1,
     diagram_type: 'architecture',
@@ -1022,14 +983,14 @@ test('architecture: Clean Flow Gate rejects a connection through a component', (
     ],
     connections: [{ id: 'direct', from: 'left', to: 'right', route: 'straight' }],
   };
-  const { code, stderr } = render('architecture', d);
+  const { code, stderr } = await render('architecture', d);
   assert.notEqual(code, 0, `expected non-zero exit; stderr:\n${stderr}`);
   assert.match(stderr, /\[clean-flow\/edge-through-node\] architecture connections\[0\] id "direct"/);
   assert.match(stderr, /crosses component "middle"/);
   assert.match(stderr, /segment 0 .*2px clearance/);
 });
 
-test('dataflow: showcase rejects a pinned relationship label that hides another route', () => {
+test('dataflow: showcase rejects a pinned relationship label that hides another route', async () => {
   const d = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'event-stream.dataflow.json'), 'utf8'));
   const approvedReplay = d.flows.find((flow) => flow.label === 'approved replay');
   delete approvedReplay.labelAt;
@@ -1039,18 +1000,18 @@ test('dataflow: showcase rejects a pinned relationship label that hides another 
   // Zero is still an authored pin. Keep this deliberately bad placement fixed
   // so the negative case tests the gate rather than automatic label repair.
   approvedReplay.labelDx = 0;
-  const { code, stderr } = render('dataflow', d);
+  const { code, stderr } = await render('dataflow', d);
   assert.notEqual(code, 0, `expected non-zero exit; stderr:\n${stderr}`);
   assert.match(stderr, /\[composition\/label-route-clearance\] showcase dataflow/);
   assert.match(stderr, /approved replay.*failure sample/);
   assert.match(stderr, /labelAt.*labelDx.*labelDy.*labelSegment/);
 });
 
-test('dataflow: an unpinned two-line label repairs its other-route collision without changing semantics or paths', () => {
+test('dataflow: an unpinned two-line label repairs its other-route collision without changing semantics or paths', async () => {
   const d = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'event-stream.dataflow.json'), 'utf8'));
   const approvedReplay = d.flows.find((flow) => flow.label === 'approved replay');
   for (const key of ['labelAt', 'labelDx', 'labelDy', 'labelSegment']) delete approvedReplay[key];
-  const { code, stderr, outPath } = render('dataflow', d);
+  const { code, stderr, outPath } = await render('dataflow', d);
   assert.equal(code, 0, stderr);
   const html = fs.readFileSync(outPath, 'utf8');
   const group = html.match(/<g data-detail="context"[^>]*data-edge-label="approved replay"[^>]*>[\s\S]*?<\/g>/)?.[0];
@@ -1080,17 +1041,17 @@ test('dataflow: an unpinned two-line label repairs its other-route collision wit
   const pinned = structuredClone(d);
   pinned.meta.quality_profile = 'standard';
   pinned.flows[replayIndex].labelDx = 0;
-  const reference = render('dataflow', pinned);
+  const reference = await render('dataflow', pinned);
   assert.equal(reference.code, 0, reference.stderr);
   assert.deepEqual(routes, paths(fs.readFileSync(reference.outPath, 'utf8')));
 });
 
-test('dataflow: validator and SVG share the 27px CJK/emoji classification mask', () => {
+test('dataflow: validator and SVG share the 27px CJK/emoji classification mask', async () => {
   const d = load('dataflow');
   const flow = d.flows[0];
   flow.label = '写入🚀';
   flow.classification = '机密🔐';
-  const { code, stderr, outPath } = render('dataflow', d);
+  const { code, stderr, outPath } = await render('dataflow', d);
   assert.equal(code, 0, stderr);
   const html = fs.readFileSync(outPath, 'utf8');
   const group = html.match(/<g data-detail="context"[^>]*data-edge-id="web-clickstream"[^>]*>[\s\S]*?<\/g>/)?.[0] || '';
@@ -1099,16 +1060,16 @@ test('dataflow: validator and SVG share the 27px CJK/emoji classification mask',
   assert.match(group, />机密🔐<\/text>/);
 });
 
-test('architecture: showcase rejects a connection label that hides another route', () => {
+test('architecture: showcase rejects a connection label that hides another route', async () => {
   const d = load('architecture');
   d.connections[0].labelAt = [620, 330];
-  const { code, stderr } = render('architecture', d);
+  const { code, stderr } = await render('architecture', d);
   assert.notEqual(code, 0, `expected non-zero exit; stderr:\n${stderr}`);
   assert.match(stderr, /\[composition\/label-route-clearance\] showcase architecture/);
   assert.match(stderr, /HTTPS.*lb-to-api/);
 });
 
-test('architecture: label clearance suggests releasing the label owner’s optional position first', () => {
+test('architecture: label clearance suggests releasing the label owner’s optional position first', async () => {
   const diagram = {
     schema_version: 1,
     diagram_type: 'architecture',
@@ -1121,7 +1082,7 @@ test('architecture: label clearance suggests releasing the label owner’s optio
     ],
   };
   const clearance = ({ result }) => result.diagnostics.find(issue => issue.code === 'composition/label-route-clearance');
-  const failed = validateCli('architecture', diagram);
+  const failed = await validateCli('architecture', diagram);
   assert.equal(failed.code, 1);
   const issue = clearance(failed);
   const [releaseHint, geometryHint] = issue.supportedFixes;
@@ -1137,7 +1098,7 @@ test('architecture: label clearance suggests releasing the label owner’s optio
   for (const field of ['labelDx', 'labelDy', 'labelSegment']) {
     const withPin = structuredClone(diagram);
     withPin.connections[0][field] = 0;
-    const pinned = validateCli('architecture', withPin);
+    const pinned = await validateCli('architecture', withPin);
     assert.equal(pinned.code, 1);
     const pinnedIssue = clearance(pinned);
     assert.equal(pinnedIssue.evidence.verifiedRepair, undefined);
@@ -1145,7 +1106,7 @@ test('architecture: label clearance suggests releasing the label owner’s optio
   }
 
   delete diagram.connections[0].labelAt;
-  const repaired = validateCli('architecture', diagram, 'showcase', '--with-layout');
+  const repaired = await validateCli('architecture', diagram, 'showcase', '--with-layout');
   assert.equal(repaired.code, 0, JSON.stringify(repaired.result.diagnostics));
   const { components, connections } = repaired.result.layout;
   const c = components.find(({ id }) => id === 'c');
@@ -1157,7 +1118,7 @@ test('architecture: label clearance suggests releasing the label owner’s optio
   assert.equal(points[1][0], d.x);
 });
 
-test('workflow: showcase rejects an edge label that hides another route', () => {
+test('workflow: showcase rejects an edge label that hides another route', async () => {
   const d = {
     schema_version: 1,
     diagram_type: 'workflow',
@@ -1182,13 +1143,13 @@ test('workflow: showcase rejects an edge label that hides another route', () => 
       { id: 'other-route', from: 'c', to: 'd' },
     ],
   };
-  const { code, stderr } = render('workflow', d);
+  const { code, stderr } = await render('workflow', d);
   assert.notEqual(code, 0, `expected non-zero exit; stderr:\n${stderr}`);
   assert.match(stderr, /\[composition\/label-route-clearance\] showcase workflow/);
   assert.match(stderr, /plan.*other-route/);
 });
 
-test('sequence: showcase rejects a message label that hides an adjacent route', () => {
+test('sequence: showcase rejects a message label that hides an adjacent route', async () => {
   const d = load('sequence');
   d.messages = d.messages.slice(0, 2);
   d.messages[0].label = 'customer authorization context';
@@ -1197,7 +1158,7 @@ test('sequence: showcase rejects a message label that hides an adjacent route', 
   d.messages[1].y = 245;
   d.segments = [];
   d.activations = [];
-  const { code, stderr } = render('sequence', d);
+  const { code, stderr } = await render('sequence', d);
   assert.notEqual(code, 0, `expected non-zero exit; stderr:\n${stderr}`);
   assert.match(stderr, /\[composition\/label-route-clearance\] showcase sequence/);
   assert.match(stderr, /customer authorization context.*dashboard-request/);
@@ -1224,8 +1185,8 @@ function offCanvasLabelDocument() {
   };
 }
 
-test('architecture: showcase rejects a connection label that leaves the canvas', () => {
-  const { code, stderr } = render('architecture', offCanvasLabelDocument());
+test('architecture: showcase rejects a connection label that leaves the canvas', async () => {
+  const { code, stderr } = await render('architecture', offCanvasLabelDocument());
   assert.notEqual(code, 0, `expected non-zero exit; stderr:\n${stderr}`);
   assert.match(stderr, /\[composition\/label-canvas-containment\] showcase architecture label "a very long edge label that runs off the canvas" on connections\[0\] id "left-to-right"/);
   assert.match(stderr, /extends past the right edge by 37\.8px/);
@@ -1233,10 +1194,10 @@ test('architecture: showcase rejects a connection label that leaves the canvas',
   assert.match(stderr, /labelAt.*labelDx.*labelDy.*labelSegment/);
 });
 
-test('architecture: standard keeps a label that leaves the canvas renderable', () => {
+test('architecture: standard keeps a label that leaves the canvas renderable', async () => {
   const d = offCanvasLabelDocument();
   d.meta.quality_profile = 'standard';
-  const { code, stderr } = render('architecture', d);
+  const { code, stderr } = await render('architecture', d);
   assert.equal(code, 0, stderr);
 });
 
@@ -1261,17 +1222,17 @@ function offCanvasWorkflowLabelDocument(schemaVersion) {
   };
 }
 
-test('workflow: showcase rejects a v1 edge label that leaves the canvas', () => {
-  const { code, stderr } = render('workflow', offCanvasWorkflowLabelDocument(1));
+test('workflow: showcase rejects a v1 edge label that leaves the canvas', async () => {
+  const { code, stderr } = await render('workflow', offCanvasWorkflowLabelDocument(1));
   assert.notEqual(code, 0, `expected non-zero exit; stderr:\n${stderr}`);
   assert.match(stderr, /\[composition\/label-canvas-containment\] showcase workflow label "dispatch the planned tool call" on edges\[0\] id "a-to-b"/);
   assert.match(stderr, /extends past the right edge by 57px \(label rect \[623, 230, 154, 14\]; viewBox 720x400\)/);
 });
 
-test('workflow: readable-v2 contains the same pinned label without this rule', () => {
+test('workflow: readable-v2 contains the same pinned label without this rule', async () => {
   const grown = offCanvasWorkflowLabelDocument(2);
   delete grown.meta.viewBox;
-  const { code, stderr, outPath } = render('workflow', grown);
+  const { code, stderr, outPath } = await render('workflow', grown);
   assert.equal(code, 0, stderr);
   const html = fs.readFileSync(outPath, 'utf8');
   const [, width] = html.match(/viewBox="0 0 (\d+) (\d+)"/).map(Number);
@@ -1279,17 +1240,17 @@ test('workflow: readable-v2 contains the same pinned label without this rule', (
 
   // An authored v2 viewBox that cannot hold the layout is already rejected by
   // the compiler's own contract, with its own minimum in the message.
-  const pinned = render('workflow', offCanvasWorkflowLabelDocument(2));
+  const pinned = await render('workflow', offCanvasWorkflowLabelDocument(2));
   assert.notEqual(pinned.code, 0, `expected non-zero exit; stderr:\n${pinned.stderr}`);
   assert.match(pinned.stderr, /cannot contain the readable-v2 layout; minimum \d+×\d+/);
   assert.doesNotMatch(pinned.stderr, /label-canvas-containment/);
 });
 
-test('dataflow: showcase rejects a flow label that leaves the canvas', () => {
+test('dataflow: showcase rejects a flow label that leaves the canvas', async () => {
   const d = load('dataflow');
   d.flows[0].label = 'clickstream ingest with enrichment';
   d.flows[0].labelAt = [1070, 400];
-  const { code, stderr } = render('dataflow', d);
+  const { code, stderr } = await render('dataflow', d);
   assert.notEqual(code, 0, `expected non-zero exit; stderr:\n${stderr}`);
   assert.match(stderr, /\[composition\/label-canvas-containment\] showcase dataflow label "clickstream ingest with enrichment" on flows\[0\]/);
   assert.match(stderr, /extends past the right edge by 79\.3px .*viewBox 1080x520/);
@@ -1304,10 +1265,10 @@ function suggestedLabelAts(stderr) {
     .map((match) => match.match(/\[(-?\d+), (-?\d+)\]/).slice(1, 3).map(Number));
 }
 
-test('dataflow: obstacle hints for a two-line classification label survive being applied', () => {
+test('dataflow: obstacle hints for a two-line classification label survive being applied', async () => {
   const d = load('dataflow');
   d.flows[0].labelAt = [100, 150];
-  const { code, stderr } = render('dataflow', d);
+  const { code, stderr } = await render('dataflow', d);
   assert.notEqual(code, 0, `expected non-zero exit; stderr:\n${stderr}`);
   assert.match(stderr, /Label "clickstream" overlaps node "web"/);
   const suggestions = suggestedLabelAts(stderr);
@@ -1315,18 +1276,18 @@ test('dataflow: obstacle hints for a two-line classification label survive being
   for (const labelAt of suggestions) {
     const applied = load('dataflow');
     applied.flows[0].labelAt = labelAt;
-    const result = render('dataflow', applied);
+    const result = await render('dataflow', applied);
     assert.equal(result.code, 0, `labelAt [${labelAt}]: ${result.stderr}`);
   }
 });
 
-test('sequence: showcase rejects a message label that leaves the canvas', () => {
+test('sequence: showcase rejects a message label that leaves the canvas', async () => {
   const d = load('sequence');
   d.messages = d.messages.slice(0, 1);
   d.messages[0].label = 'request the cached dashboard payload for the current reporting window and retry budget';
   d.segments = [];
   d.activations = [];
-  const { code, stderr } = render('sequence', d);
+  const { code, stderr } = await render('sequence', d);
   assert.notEqual(code, 0, `expected non-zero exit; stderr:\n${stderr}`);
   assert.match(stderr, /\[composition\/label-canvas-containment\] showcase sequence label ".*" on messages\[0\]/);
   assert.match(stderr, /extends past the left edge by 99\.2px .*viewBox 1080x580/);
@@ -1336,7 +1297,7 @@ test('sequence: showcase rejects a message label that leaves the canvas', () => 
 // An auto canvas is derived geometry, so it has to cover the label rects the
 // containment rule measures. An authored viewBox is the author's decision and
 // is never resized; there the rule reports the clipping instead.
-test('architecture: an auto viewBox grows to contain a wide connection label', () => {
+test('architecture: an auto viewBox grows to contain a wide connection label', async () => {
   const d = {
     schema_version: 1,
     diagram_type: 'architecture',
@@ -1353,7 +1314,7 @@ test('architecture: an auto viewBox grows to contain a wide connection label', (
       labelAt: [640, 140],
     }],
   };
-  const { code, stderr, outPath } = render('architecture', d);
+  const { code, stderr, outPath } = await render('architecture', d);
   assert.equal(code, 0, stderr);
   const html = fs.readFileSync(outPath, 'utf8');
   const [, width] = html.match(/viewBox="0 0 (\d+) (\d+)"/).map(Number);
@@ -1363,15 +1324,15 @@ test('architecture: an auto viewBox grows to contain a wide connection label', (
 
   const authored = structuredClone(d);
   authored.meta.viewBox = [720, 400];
-  const pinned = render('architecture', authored);
+  const pinned = await render('architecture', authored);
   assert.notEqual(pinned.code, 0, `expected non-zero exit; stderr:\n${pinned.stderr}`);
   assert.match(pinned.stderr, /\[composition\/label-canvas-containment\]/);
 });
 
-test('architecture: measured auto canvases opt into height-aware reader fitting', () => {
+test('architecture: measured auto canvases opt into height-aware reader fitting', async () => {
   const automatic = load('architecture');
   delete automatic.meta.viewBox;
-  const rendered = render('architecture', automatic);
+  const rendered = await render('architecture', automatic);
   assert.equal(rendered.code, 0, rendered.stderr);
   const automaticSvg = fs.readFileSync(rendered.outPath, 'utf8').match(/<svg\b[^>]*>/)?.[0];
   assert.ok(automaticSvg, 'expected an SVG root for the automatic canvas');
@@ -1380,7 +1341,7 @@ test('architecture: measured auto canvases opt into height-aware reader fitting'
 
   const authored = structuredClone(automatic);
   authored.meta.viewBox = [1080, 620];
-  const pinned = render('architecture', authored);
+  const pinned = await render('architecture', authored);
   assert.equal(pinned.code, 0, pinned.stderr);
   const authoredSvg = fs.readFileSync(pinned.outPath, 'utf8').match(/<svg\b[^>]*>/)?.[0];
   assert.ok(authoredSvg, 'expected an SVG root for the authored canvas');
@@ -1409,8 +1370,8 @@ for (const [mode, doc, authoredViewBox] of [
     flows: [{ from: 'a', to: 'b', label: 'write' }],
   }, [1080, 520]],
 ]) {
-  test(`${mode}: default canvas declares automatic Reader fit, authored viewBox does not`, () => {
-    const automatic = render(mode, doc);
+  test(`${mode}: default canvas declares automatic Reader fit, authored viewBox does not`, async () => {
+    const automatic = await render(mode, doc);
     assert.equal(automatic.code, 0, automatic.stderr);
     const automaticSvg = fs.readFileSync(automatic.outPath, 'utf8').match(/<svg\b[^>]*>/)?.[0];
     assert.ok(automaticSvg, `expected an SVG root for the default ${mode} canvas`);
@@ -1418,7 +1379,7 @@ for (const [mode, doc, authoredViewBox] of [
 
     const authored = structuredClone(doc);
     authored.meta.viewBox = authoredViewBox;
-    const pinned = render(mode, authored);
+    const pinned = await render(mode, authored);
     assert.equal(pinned.code, 0, pinned.stderr);
     const authoredSvg = fs.readFileSync(pinned.outPath, 'utf8').match(/<svg\b[^>]*>/)?.[0];
     assert.ok(authoredSvg, `expected an SVG root for the authored ${mode} canvas`);
@@ -1430,7 +1391,7 @@ for (const [mode, doc, authoredViewBox] of [
 // renders into. When a connection label alone widens the auto canvas past the
 // desktop reader width, the title font must rise with it — otherwise validate
 // would pass an artifact the desktop-readability check rejects.
-test('architecture: label-driven canvas growth keeps boundary titles at the readability floor', () => {
+test('architecture: label-driven canvas growth keeps boundary titles at the readability floor', async () => {
   const d = {
     schema_version: 1,
     diagram_type: 'architecture',
@@ -1454,7 +1415,7 @@ test('architecture: label-driven canvas growth keeps boundary titles at the read
       labelAt: [1310, 300],
     }],
   };
-  const { code, stderr, outPath } = render('architecture', d);
+  const { code, stderr, outPath } = await render('architecture', d);
   assert.equal(code, 0, stderr);
   const html = fs.readFileSync(outPath, 'utf8');
   const [, width] = html.match(/viewBox="0 0 (\d+) (\d+)"/).map(Number);
@@ -1471,7 +1432,7 @@ test('architecture: label-driven canvas growth keeps boundary titles at the read
 
 // The validator must not answer an off-canvas defect with another off-canvas
 // coordinate: every suggested labelAt has to keep the whole label rect inside.
-test('architecture: label obstacle fixes stay inside the viewBox', () => {
+test('architecture: label obstacle fixes stay inside the viewBox', async () => {
   const d = {
     schema_version: 1,
     diagram_type: 'architecture',
@@ -1488,7 +1449,7 @@ test('architecture: label obstacle fixes stay inside the viewBox', () => {
       labelAt: [660, 360],
     }],
   };
-  const { code, stderr } = render('architecture', d);
+  const { code, stderr } = await render('architecture', d);
   assert.notEqual(code, 0, `expected non-zero exit; stderr:\n${stderr}`);
   assert.match(stderr, /overlaps component "right"/);
   const rect = stderr.match(/label rect: \[(-?\d+), (-?\d+), (\d+), (\d+)\]/);
@@ -1541,8 +1502,8 @@ function suggestedLabelFixes(stderr) {
   return [...unique];
 }
 
-test('architecture: an automatic label clears its source and authored canvas edge without manual controls', () => {
-  const { code, stderr } = render('architecture', pinnedLabelDocument({}));
+test('architecture: an automatic label clears its source and authored canvas edge without manual controls', async () => {
+  const { code, stderr } = await render('architecture', pinnedLabelDocument({}));
   assert.equal(code, 0, stderr);
 });
 
@@ -1551,9 +1512,9 @@ for (const [name, labelControls] of [
   ['an authored labelDx', { labelDx: 120 }],
   ['an authored labelAt', { labelAt: [660, 104] }],
 ]) {
-  test(`architecture: every label obstacle fix renders clean when applied to a document with ${name}`, () => {
+  test(`architecture: every label obstacle fix renders clean when applied to a document with ${name}`, async () => {
     const source = pinnedLabelDocument(labelControls);
-    const { code, stderr } = render('architecture', source);
+    const { code, stderr } = await render('architecture', source);
     assert.notEqual(code, 0, `expected non-zero exit; stderr:\n${stderr}`);
     assert.match(stderr, /overlaps component "edge"/);
     assert.match(stderr, /\[composition\/label-canvas-containment\]/);
@@ -1567,7 +1528,7 @@ for (const [name, labelControls] of [
     for (const [hint, patch] of fixes) {
       const repaired = structuredClone(source);
       Object.assign(repaired.connections[0], patch);
-      const result = render('architecture', repaired);
+      const result = await render('architecture', repaired);
       assert.equal(result.code, 0, `applying "${hint}" still fails:\n${result.stderr}`);
     }
   });
@@ -1627,16 +1588,16 @@ function assertAutomaticRoute(html, from, to, obstacles = []) {
   return points;
 }
 
-test('architecture: default auto route selects a safe orthogonal candidate around an unrelated component', () => {
+test('architecture: default auto route selects a safe orthogonal candidate around an unrelated component', async () => {
   const d = autoRoutePassThroughDocument({ from: 'api', to: 'queue', variant: 'dashed' });
-  const { code, stderr, outPath } = render('architecture', d);
+  const { code, stderr, outPath } = await render('architecture', d);
   assert.equal(code, 0, stderr);
   const html = fs.readFileSync(outPath, 'utf8');
   assertAutomaticRoute(html, componentRect(d.components[0]), componentRect(d.components[2]),
     [componentRect(d.components[1])]);
 });
 
-test('architecture: aligned automatic endpoints still route around an unrelated component', () => {
+test('architecture: aligned automatic endpoints still route around an unrelated component', async () => {
   const d = {
     schema_version: 1,
     diagram_type: 'architecture',
@@ -1648,7 +1609,7 @@ test('architecture: aligned automatic endpoints still route around an unrelated 
     ],
     connections: [{ id: 'source-target', from: 'source', to: 'target' }],
   };
-  const { code, stderr, outPath } = render('architecture', d);
+  const { code, stderr, outPath } = await render('architecture', d);
   assert.equal(code, 0, `aligned automatic route must avoid the blocker: ${stderr}`);
   const html = fs.readFileSync(outPath, 'utf8');
   const encoded = html.match(/data-edge-id="source-target" data-composition-points="([^"]+)"/)?.[1];
@@ -1656,7 +1617,7 @@ test('architecture: aligned automatic endpoints still route around an unrelated 
   assert.ok(encoded.split(';').length >= 6, `expected obstacle-avoiding bends, found ${encoded}`);
 });
 
-test('architecture: auto route enters explicit top and bottom ports perpendicularly', () => {
+test('architecture: auto route enters explicit top and bottom ports perpendicularly', async () => {
   const d = {
     schema_version: 1,
     diagram_type: 'architecture',
@@ -1669,7 +1630,7 @@ test('architecture: auto route enters explicit top and bottom ports perpendicula
       { id: 'tasks-file', from: 'cli-agents', to: 'tasks-watch', variant: 'dashed', fromSide: 'bottom', toSide: 'top' },
     ],
   };
-  const { code, stderr, outPath } = render('architecture', d);
+  const { code, stderr, outPath } = await render('architecture', d);
   assert.equal(code, 0, stderr);
   const html = fs.readFileSync(outPath, 'utf8');
   const points = assertAutomaticRoute(html, [350, 160], [150, 240]);
@@ -1679,7 +1640,7 @@ test('architecture: auto route enters explicit top and bottom ports perpendicula
   assert.ok(points.at(-2)[1] < 240, 'enter from above');
 });
 
-test('architecture: auto route keeps normal node contacts when the primary dogleg is blocked', () => {
+test('architecture: auto route keeps normal node contacts when the primary dogleg is blocked', async () => {
   const d = {
     schema_version: 1,
     diagram_type: 'architecture',
@@ -1694,14 +1655,14 @@ test('architecture: auto route keeps normal node contacts when the primary dogle
       { id: 'terminal-return', from: 'stream-hub', to: 'workspace' },
     ],
   };
-  const { code, stderr, outPath } = render('architecture', d);
+  const { code, stderr, outPath } = await render('architecture', d);
   assert.equal(code, 0, stderr);
   const html = fs.readFileSync(outPath, 'utf8');
   assertAutomaticRoute(html, componentRect(d.components[3]), componentRect(d.components[0]),
     d.components.slice(1, 3).map(componentRect));
 });
 
-test('architecture: auto route finds a multi-bend path when both side-safe doglegs are blocked', () => {
+test('architecture: auto route finds a multi-bend path when both side-safe doglegs are blocked', async () => {
   const d = {
     schema_version: 1,
     diagram_type: 'architecture',
@@ -1716,7 +1677,7 @@ test('architecture: auto route finds a multi-bend path when both side-safe dogle
       { id: 'client-server', from: 'client', to: 'server' },
     ],
   };
-  const { code, stderr, outPath } = render('architecture', d);
+  const { code, stderr, outPath } = await render('architecture', d);
   assert.equal(code, 0, `automatic multi-bend route must render cleanly: ${stderr}`);
   const html = fs.readFileSync(outPath, 'utf8');
   const encoded = html.match(/data-edge-id="client-server" data-composition-points="([^"]+)"/)?.[1];
@@ -1729,7 +1690,7 @@ test('architecture: auto route finds a multi-bend path when both side-safe dogle
   assert.ok(points.at(-2)[0] > points.at(-1)[0], 'route must enter the inferred right port leftward');
 });
 
-test('architecture: explicit via cannot run tangentially into an authored top port', () => {
+test('architecture: explicit via cannot run tangentially into an authored top port', async () => {
   const d = {
     schema_version: 1,
     diagram_type: 'architecture',
@@ -1750,29 +1711,29 @@ test('architecture: explicit via cannot run tangentially into an authored top po
       },
     ],
   };
-  const { code, stderr } = render('architecture', d);
+  const { code, stderr } = await render('architecture', d);
   assert.notEqual(code, 0, `expected non-zero exit; stderr:\n${stderr}`);
   assert.match(stderr, /\[clean-flow\/endpoint-side-direction\] architecture connections\[0\] id "tasks-file"/);
   assert.match(stderr, /final segment 3 \[100, 240\] -> \[150, 240\]/);
   assert.match(stderr, /toSide "top".*vertical downward from above/);
 });
 
-test('architecture: explicit orthogonal route remains authoritative when it crosses a component', () => {
+test('architecture: explicit orthogonal route remains authoritative when it crosses a component', async () => {
   const d = autoRoutePassThroughDocument({
     from: 'api',
     to: 'queue',
     variant: 'dashed',
     route: 'orthogonal-h',
   });
-  const { code, stderr } = render('architecture', d);
+  const { code, stderr } = await render('architecture', d);
   assert.notEqual(code, 0, `expected non-zero exit; stderr:\n${stderr}`);
   assert.match(stderr, /connections\[0\] "api" -> "queue" crosses component "cache"/);
 });
 
-test('architecture: auto route clears stacked blockers after doglegs and side-aware bridges are blocked', () => {
+test('architecture: auto route clears stacked blockers after doglegs and side-aware bridges are blocked', async () => {
   const d = autoRoutePassThroughDocument({ id: 'api-queue', from: 'api', to: 'queue', variant: 'dashed' });
   d.components.push({ id: 'guard', type: 'security', label: 'Guard', pos: [825, 215], size: [70, 50] });
-  const { code, stderr, outPath } = render('architecture', d);
+  const { code, stderr, outPath } = await render('architecture', d);
   assert.equal(code, 0, `automatic route must clear both blockers: ${stderr}`);
   const html = fs.readFileSync(outPath, 'utf8');
   // Automatic ports may choose another clear side; both blockers must still
@@ -1781,7 +1742,7 @@ test('architecture: auto route clears stacked blockers after doglegs and side-aw
     [componentRect(d.components[1]), componentRect(d.components[3])]);
 });
 
-test('architecture: explicit waypoints around an obstacle remain valid by default', () => {
+test('architecture: explicit waypoints around an obstacle remain valid by default', async () => {
   const d = autoRoutePassThroughDocument({
     from: 'api',
     to: 'queue',
@@ -1790,11 +1751,11 @@ test('architecture: explicit waypoints around an obstacle remain valid by defaul
     toSide: 'top',
     via: [[620, 318], [620, 100], [940, 100]],
   });
-  const { code, stderr } = render('architecture', d);
+  const { code, stderr } = await render('architecture', d);
   assert.equal(code, 0, stderr);
 });
 
-test('architecture: showcase rejects an unrelated proper edge crossing', () => {
+test('architecture: showcase rejects an unrelated proper edge crossing', async () => {
   const d = {
     schema_version: 1,
     diagram_type: 'architecture',
@@ -1810,7 +1771,7 @@ test('architecture: showcase rejects an unrelated proper edge crossing', () => {
       { id: 'up-right', from: 'c', to: 'd', route: 'orthogonal-v', fromSide: 'top', toSide: 'bottom' },
     ],
   };
-  const { code, stderr } = render('architecture', d);
+  const { code, stderr } = await render('architecture', d);
   assert.notEqual(code, 0, `expected non-zero exit; stderr:\n${stderr}`);
   assert.match(stderr, /\[composition\/proper-crossing\] showcase architecture/);
   assert.match(stderr, /connections\[0\] id "down-right"/);
@@ -1820,7 +1781,7 @@ test('architecture: showcase rejects an unrelated proper edge crossing', () => {
   assert.match(stderr, /route\/via|fromSide\/toSide/);
 });
 
-test('architecture: unavoidable automatic crossing renders as a verified crossover', () => {
+test('architecture: unavoidable automatic crossing renders as a verified crossover', async () => {
   const d = {
     schema_version: 1,
     diagram_type: 'architecture',
@@ -1836,7 +1797,7 @@ test('architecture: unavoidable automatic crossing renders as a verified crossov
       { id: 'vertical', from: 'top', to: 'bottom', fromSide: 'bottom', toSide: 'top' },
     ],
   };
-  const { code, stderr, outPath } = render('architecture', d);
+  const { code, stderr, outPath } = await render('architecture', d);
   assert.equal(code, 0, stderr);
   const html = fs.readFileSync(outPath, 'utf8');
   const svg = html.match(/<svg\b[\s\S]*?<\/svg>/i)?.[0] || '';
@@ -1855,7 +1816,7 @@ test('architecture: unavoidable automatic crossing renders as a verified crossov
   assert.equal(receipt.composition.metrics.resolvedCrossovers, 1);
 });
 
-test('architecture: showcase detects a crossing at a straight-through explicit waypoint', () => {
+test('architecture: showcase detects a crossing at a straight-through explicit waypoint', async () => {
   const d = {
     schema_version: 1,
     diagram_type: 'architecture',
@@ -1877,12 +1838,12 @@ test('architecture: showcase detects a crossing at a straight-through explicit w
     ],
   };
 
-  const { code, stderr } = render('architecture', d);
+  const { code, stderr } = await render('architecture', d);
   assert.notEqual(code, 0, stderr);
   assert.match(stderr, /\[composition\/proper-crossing\].*\[300, 130\]/);
 });
 
-test('architecture: standard keeps the same proper crossing renderable', () => {
+test('architecture: standard keeps the same proper crossing renderable', async () => {
   const d = {
     schema_version: 1,
     diagram_type: 'architecture',
@@ -1898,7 +1859,7 @@ test('architecture: standard keeps the same proper crossing renderable', () => {
       { from: 'c', to: 'd', route: 'orthogonal-v', fromSide: 'top', toSide: 'bottom' },
     ],
   };
-  const { code, stderr } = render('architecture', d);
+  const { code, stderr } = await render('architecture', d);
   assert.equal(code, 0, stderr);
 });
 
@@ -1920,8 +1881,8 @@ function ambiguousCorridorDocument(profile) {
   };
 }
 
-test('architecture: showcase rejects an unrelated shared route corridor', () => {
-  const { code, stderr } = render('architecture', ambiguousCorridorDocument('showcase'));
+test('architecture: showcase rejects an unrelated shared route corridor', async () => {
+  const { code, stderr } = await render('architecture', ambiguousCorridorDocument('showcase'));
   assert.notEqual(code, 0, `expected non-zero exit; stderr:\n${stderr}`);
   assert.match(stderr, /\[composition\/ambiguous-corridor\] showcase architecture/);
   assert.match(stderr, /connections\[0\] id "first" "a" -> "b" shares a 240px corridor with connections\[1\] id "second" "c" -> "d"/);
@@ -1929,12 +1890,12 @@ test('architecture: showcase rejects an unrelated shared route corridor', () => 
   assert.match(stderr, /do not visually merge/);
 });
 
-test('architecture: standard keeps an ambiguous corridor renderable for repair', () => {
-  const { code, stderr } = render('architecture', ambiguousCorridorDocument('standard'));
+test('architecture: standard keeps an ambiguous corridor renderable for repair', async () => {
+  const { code, stderr } = await render('architecture', ambiguousCorridorDocument('standard'));
   assert.equal(code, 0, stderr);
 });
 
-test('architecture: route rhythm warns in standard and blocks a showcase micro segment', () => {
+test('architecture: route rhythm warns in standard and blocks a showcase micro segment', async () => {
   const base = {
     schema_version: 1,
     diagram_type: 'architecture',
@@ -1949,11 +1910,11 @@ test('architecture: route rhythm warns in standard and blocks a showcase micro s
   };
   const standard = structuredClone(base);
   standard.meta.quality_profile = 'standard';
-  assert.equal(render('architecture', standard).code, 0);
+  assert.equal((await render('architecture', standard)).code, 0);
 
   const showcase = structuredClone(base);
   showcase.meta.quality_profile = 'showcase';
-  const { code, stderr } = render('architecture', showcase);
+  const { code, stderr } = await render('architecture', showcase);
   assert.notEqual(code, 0);
   assert.match(stderr, /\[composition\/micro-segment\] showcase architecture connections\[0\] id "tight"/);
   assert.match(stderr, /5px source-stub segment 0/);
@@ -2005,19 +1966,39 @@ test('architecture: automatic reciprocal adjacent routes keep the showcase inter
   }
 });
 
-test('architecture: container border run is blocking in standard and showcase', () => {
+test('architecture: a container border run is advisory until a quality profile is requested', async () => {
+  const d = load('architecture');
+  delete d.meta.quality_profile;
+  d.connections.find((connection) => connection.id === 'jwt-verification').via = [[620, 142], [620, 270], [670, 270]];
+
+  const rendered = await render('architecture', d);
+  assert.equal(rendered.code, 0, rendered.stderr);
+  const html = fs.readFileSync(rendered.outPath, 'utf8');
+  assert.match(html, /data-quality-gates="advisory"/);
+  const receipt = checkRenderOutputHtml(html, { file: rendered.outPath });
+  assert.equal(receipt.ok, true, JSON.stringify(receipt.checks.filter(check => !check.ok)));
+  assert.equal(receipt.composition.profile, 'standard');
+  const issue = receipt.composition.issues.find(item => item.code === 'composition/container-border-run'
+    && item.relationship.id === 'jwt-verification');
+  assert.equal(issue?.severity, 'warning');
+
+  for (const source of [undefined, 'showcase']) {
+    d.meta.quality_profile = source;
+    const explicit = await validateCli('architecture', d, 'standard');
+    assert.equal(explicit.code, 1);
+    assert.ok(explicit.result.diagnostics.some(item => item.code === 'composition/container-border-run'));
+  }
+
   for (const profile of ['standard', 'showcase']) {
-    const d = load('architecture');
     d.meta.quality_profile = profile;
-    d.connections.find((connection) => connection.id === 'jwt-verification').via = [[620, 142], [620, 270], [735, 270]];
-    const { code, stderr } = render('architecture', d);
+    const { code, stderr } = await render('architecture', d);
     assert.notEqual(code, 0, `expected ${profile} to reject a border run`);
     assert.match(stderr, /\[composition\/container-border-run\] architecture connections\[1\] id "jwt-verification"/);
     assert.match(stderr, /security-group "sg-api :443\/:8000" top border/);
   }
 });
 
-test('architecture: vertically offset nodes keep valid automatic contacts through delivery', () => {
+test('architecture: vertically offset nodes keep valid automatic contacts through delivery', async () => {
   // Regression for issue #376. The hub sits above the spoke with a horizontal
   // offset (dx = -164, dy = +200). Inferring left/right from the bare sign
   // of dx made the Clean Flow Gate reject the router's own valid contact.
@@ -2039,7 +2020,7 @@ test('architecture: vertically offset nodes keep valid automatic contacts throug
     connections: [{ id: 'hub-spoke', from: 'hub', to: 'spoke' }],
   };
 
-  const { code, stderr, outPath } = render('architecture', doc);
+  const { code, stderr, outPath } = await render('architecture', doc);
   assert.equal(code, 0, `automatic offset route must render cleanly: ${stderr}`);
   assert.doesNotMatch(stderr, /clean-flow\/endpoint-side-direction/);
 
@@ -2047,40 +2028,40 @@ test('architecture: vertically offset nodes keep valid automatic contacts throug
   assertAutomaticRoute(html, componentRect(doc.components[0]), componentRect(doc.components[1]));
 
   // The CLI validation surface agrees with the renderer.
-  const cli = validateCli('architecture', doc, 'standard');
+  const cli = await validateCli('architecture', doc, 'standard');
   assert.equal(cli.code, 0, `validate must accept the inferred vertical route: ${JSON.stringify(cli.result)}`);
 
   // The public delivery path must accept the same inferred route and verify
   // the committed artifact, without authored side, route, or via fields.
-  const delivery = deliverCli('architecture', doc, 'standard');
+  const delivery = await deliverCli('architecture', doc, 'standard');
   assert.equal(delivery.code, 0, `deliver must accept the inferred vertical route: ${JSON.stringify(delivery.result)}`);
   assert.equal(delivery.result.ok, true);
   assert.equal(fs.existsSync(delivery.outPath), true);
 });
 
-test('dataflow: stage border run is blocking and the inter-stage gutter passes', () => {
+test('dataflow: stage border run is blocking and the inter-stage gutter passes', async () => {
   const bad = load('dataflow');
   bad.flows.find((flow) => flow.id === 'web-clickstream').via = [[184, 157], [184, 271]];
-  const failed = render('dataflow', bad);
+  const failed = await render('dataflow', bad);
   assert.notEqual(failed.code, 0);
   assert.match(failed.stderr, /\[composition\/container-border-run\] dataflow flows\[0\] id "web-clickstream"/);
   assert.match(failed.stderr, /stage "Sources" right border for 114px/);
 
   const clean = load('dataflow');
-  const passed = render('dataflow', clean);
+  const passed = await render('dataflow', clean);
   assert.equal(passed.code, 0, passed.stderr);
 });
 
-test('sequence: a message cannot masquerade as a time-segment border', () => {
+test('sequence: a message cannot masquerade as a time-segment border', async () => {
   const d = load('sequence');
   d.messages.find((message) => message.id === 'cache-read').y = d.segments[1].from;
-  const { code, stderr } = render('sequence', d);
+  const { code, stderr } = await render('sequence', d);
   assert.notEqual(code, 0);
   assert.match(stderr, /\[composition\/container-border-run\] sequence messages\[4\] id "cache-read"/);
   assert.match(stderr, /segment "Fallback" top border/);
 });
 
-test('dataflow: Clean Flow Gate rejects a flow through an unrelated node', () => {
+test('dataflow: Clean Flow Gate rejects a flow through an unrelated node', async () => {
   const d = {
     schema_version: 1,
     diagram_type: 'dataflow',
@@ -2093,23 +2074,23 @@ test('dataflow: Clean Flow Gate rejects a flow through an unrelated node', () =>
     ],
     flows: [{ id: 'direct', from: 'left', to: 'right', label: 'payload', route: 'straight', labelAt: [315, 190] }],
   };
-  const { code, stderr } = render('dataflow', d);
+  const { code, stderr } = await render('dataflow', d);
   assert.notEqual(code, 0, `expected non-zero exit; stderr:\n${stderr}`);
   assert.match(stderr, /\[clean-flow\/edge-through-node\] dataflow flows\[0\] id "direct"/);
   assert.match(stderr, /crosses node "middle"/);
   assert.match(stderr, /stage\/row/);
 });
 
-test('sequence: lifelines and activation bars remain intentional pass-through geometry', () => {
+test('sequence: lifelines and activation bars remain intentional pass-through geometry', async () => {
   const d = load('sequence');
-  const { code, stderr } = render('sequence', d);
+  const { code, stderr } = await render('sequence', d);
   assert.equal(code, 0, stderr);
   assert.doesNotMatch(stderr, /Clean Flow Gate/);
 });
 
-test('sequence: segment titles render as foreground badges near their borders and clear of headers', () => {
+test('sequence: segment titles render as foreground badges near their borders and clear of headers', async () => {
   const d = load('sequence');
-  const { code, stderr, outPath } = render('sequence', d);
+  const { code, stderr, outPath } = await render('sequence', d);
   assert.equal(code, 0, stderr);
   const html = fs.readFileSync(outPath, 'utf8');
   const firstSegment = d.segments[0];
@@ -2139,14 +2120,14 @@ test('sequence: segment titles render as foreground badges near their borders an
   }
 });
 
-test('sequence: segment title badge clears a nearby first message label', () => {
+test('sequence: segment title badge clears a nearby first message label', async () => {
   const d = load('sequence');
   const firstSegment = d.segments[0];
   const firstMessage = d.messages[0];
   firstSegment.from = 180;
   firstMessage.y = firstSegment.from + 5;
 
-  const { code, stderr, outPath } = render('sequence', d);
+  const { code, stderr, outPath } = await render('sequence', d);
   assert.equal(code, 0, stderr);
   const html = fs.readFileSync(outPath, 'utf8');
   const segment = html.match(
@@ -2167,23 +2148,23 @@ test('sequence: segment title badge clears a nearby first message label', () => 
   assert.equal(overlaps, false, 'segment title badge must not cover the first message label');
 });
 
-test('sequence: segment label exceeding segment frame available width fails layout validation with remediation', () => {
+test('sequence: segment label exceeding segment frame available width fails layout validation with remediation', async () => {
   const d = load('sequence');
   d.meta.viewBox[0] = 820;
   d.meta.column_fit = 'fixed';
   d.segments[0].label = 'Phase 1: Dual-Certificate mTLS Handshake & Distributed Token Verification Protocol Negotiation'.repeat(2);
 
-  const { code, stderr } = render('sequence', d);
+  const { code, stderr } = await render('sequence', d);
   assert.equal(code, 1);
   assert.match(stderr, /Segment "Phase 1: Dual-Certificate mTLS Handshake & Distributed Token Verification Protocol NegotiationPhase 1: Dual-Certificate mTLS Handshake & Distributed Token Verification Protocol Negotiation" label \(~992px\) exceeds the segment frame's available width \(716px\) — shorten the label or increase meta\.viewBox\[0\] to at least 1096\./);
 
   // Remediating by increasing viewBox[0] to the suggested minimum allows it to pass cleanly
   d.meta.viewBox[0] = 1096;
-  const fixed = render('sequence', d);
+  const fixed = await render('sequence', d);
   assert.equal(fixed.code, 0, fixed.stderr);
 });
 
-test('sequence: segment label boundary containment within canvas vs segment frame and exact-fit', () => {
+test('sequence: segment label boundary containment within canvas vs segment frame and exact-fit', async () => {
   // Available width in this fixed-column boundary scenario (viewBox[0] = 820):
   // frame right edge = 820 - 48 = 772
   // labelBox.x = 56
@@ -2197,7 +2178,7 @@ test('sequence: segment label boundary containment within canvas vs segment fram
   dExceed.meta.viewBox[0] = 820;
   dExceed.meta.column_fit = 'fixed';
   dExceed.segments[0].label = 'A'.repeat(136);
-  const resExceed = render('sequence', dExceed);
+  const resExceed = await render('sequence', dExceed);
   assert.equal(resExceed.code, 1, 'label exceeding segment frame must fail even if within canvas');
   assert.match(resExceed.stderr, /label \(~721px\) exceeds the segment frame's available width \(716px\) — shorten the label or increase meta\.viewBox\[0\] to at least 826\./);
 
@@ -2206,7 +2187,7 @@ test('sequence: segment label boundary containment within canvas vs segment fram
   dExact.meta.viewBox[0] = 820;
   dExact.meta.column_fit = 'fixed';
   dExact.segments[0].label = 'A'.repeat(135);
-  const resExact = render('sequence', dExact);
+  const resExact = await render('sequence', dExact);
   assert.equal(resExact.code, 0, `exact-fit label at segment frame boundary must pass cleanly: ${resExact.stderr}`);
 });
 
@@ -2234,12 +2215,12 @@ function renderedErdCaptionRect(html) {
   return { x, y, width, height };
 }
 
-function assertLabelAtRepair(mode, diagram, stderr, bottom = diagram.meta.viewBox[1]) {
+async function assertLabelAtRepair(mode, diagram, stderr, bottom = diagram.meta.viewBox[1]) {
   const suggestions = suggestedLabelAts(stderr);
   assert.equal(suggestions.length, 1, stderr);
   const applied = structuredClone(diagram);
   applied.relationships[0].labelAt = suggestions[0];
-  const result = render(mode, applied);
+  const result = await render(mode, applied);
   assert.equal(result.code, 0, result.stderr);
 
   const html = fs.readFileSync(result.outPath, 'utf8');
@@ -2260,7 +2241,7 @@ function assertLabelAtRepair(mode, diagram, stderr, bottom = diagram.meta.viewBo
   }
 }
 
-test('class: obstacle hints keep label masks inside the canvas and clear of marker and type boxes', () => {
+test('class: obstacle hints keep label masks inside the canvas and clear of marker and type boxes', async () => {
   const type = (id, pos, width = 120) => ({ id, label: id, kind: 'class', pos, width });
   const diagram = {
     schema_version: 1,
@@ -2272,13 +2253,13 @@ test('class: obstacle hints keep label masks inside the canvas and clear of mark
       { id: 'glyph', from: 'top', to: 'right', kind: 'inheritance' },
     ],
   };
-  const failure = render('class', diagram);
+  const failure = await render('class', diagram);
   assert.notEqual(failure.code, 0);
   assert.match(failure.stderr, /overlaps type "right"/);
-  assertLabelAtRepair('class', diagram, failure.stderr);
+  await assertLabelAtRepair('class', diagram, failure.stderr);
 
   diagram.types.push(type('below', [610, 281], 160));
-  const blocked = render('class', diagram);
+  const blocked = await render('class', diagram);
   assert.match(blocked.stderr, /no placement directly above or below "right" stays clear inside the 800x500 viewBox/);
   assert.deepEqual(suggestedLabelAts(blocked.stderr), []);
 
@@ -2289,21 +2270,21 @@ test('class: obstacle hints keep label masks inside the canvas and clear of mark
   diagram.types.at(-1).pos[1] = 282.125;
   delete diagram.relationships[0].labelAt;
   Object.assign(diagram.relationships[0], { labelDx: 530.125, labelDy: 198.875 });
-  const fractional = render('class', diagram);
+  const fractional = await render('class', diagram);
   assert.match(fractional.stderr, /overlaps type "right"/);
   assert.doesNotMatch(fractional.stderr, /or set labelD[xy]/);
-  assertLabelAtRepair('class', diagram, fractional.stderr, diagram.types.at(-1).pos[1]);
+  await assertLabelAtRepair('class', diagram, fractional.stderr, diagram.types.at(-1).pos[1]);
 
   // Without the neighbor, the same rounded replacement is valid and offered.
   diagram.types.pop();
-  const clear = render('class', diagram);
+  const clear = await render('class', diagram);
   assert.match(clear.stderr, /or set labelDx 517 with labelDy 227/);
   Object.assign(diagram.relationships[0], { labelDx: 517, labelDy: 227 });
-  const repairedRelative = render('class', diagram);
+  const repairedRelative = await render('class', diagram);
   assert.equal(repairedRelative.code, 0, repairedRelative.stderr);
 });
 
-test('class: an incoming composition leaves a clear label repair above its target', () => {
+test('class: an incoming composition leaves a clear label repair above its target', async () => {
   const type = (id, pos, width = 120) => ({ id, label: id, kind: 'class', pos, width });
   const diagram = {
     schema_version: 1,
@@ -2316,17 +2297,17 @@ test('class: an incoming composition leaves a clear label repair above its targe
       { id: 'glyph', from: 'top', to: 'right', kind: 'composition' },
     ],
   };
-  const failure = render('class', diagram);
+  const failure = await render('class', diagram);
   assert.notEqual(failure.code, 0);
   assert.match(failure.stderr, /overlaps type "right"/);
   const suggestions = suggestedLabelAts(failure.stderr);
   assert.deepEqual(suggestions, [[716, 222]]);
   diagram.relationships[0].labelAt = suggestions[0];
-  const repaired = validateCli('class', diagram);
+  const repaired = await validateCli('class', diagram);
   assert.equal(repaired.code, 0, JSON.stringify(repaired.result));
 });
 
-test('ERD: obstacle hints keep label masks inside the canvas and clear of domain captions and other tables', () => {
+test('ERD: obstacle hints keep label masks inside the canvas and clear of domain captions and other tables', async () => {
   const table = (id, placement) => ({
     id, label: id, width: 120, ...placement,
     attributes: [{ name: 'id', type: 'int', key: 'pk' }],
@@ -2346,13 +2327,13 @@ test('ERD: obstacle hints keep label masks inside the canvas and clear of domain
       labelAt: [750, 200], fromCardinality: 'many', toCardinality: 'one',
     }],
   };
-  const failure = render('erd', diagram);
+  const failure = await render('erd', diagram);
   assert.notEqual(failure.code, 0);
   assert.match(failure.stderr, /overlaps entity "right"/);
-  assertLabelAtRepair('erd', diagram, failure.stderr);
+  await assertLabelAtRepair('erd', diagram, failure.stderr);
 
   diagram.entities.push(table('below', { pos: [600, 249] }));
-  const blocked = render('erd', diagram);
+  const blocked = await render('erd', diagram);
   assert.match(blocked.stderr, /no placement directly above or below "right" stays clear inside the 800x500 viewBox/);
   assert.deepEqual(suggestedLabelAts(blocked.stderr), []);
 
@@ -2362,16 +2343,16 @@ test('ERD: obstacle hints keep label masks inside the canvas and clear of domain
   diagram.entities.at(-1).pos[1] = 250.125;
   delete diagram.relationships[0].labelAt;
   Object.assign(diagram.relationships[0], { labelDx: 548.125, labelDy: 141.875 });
-  const fractional = render('erd', diagram);
+  const fractional = await render('erd', diagram);
   assert.match(fractional.stderr, /overlaps entity "right"/);
   assert.doesNotMatch(fractional.stderr, /or set labelD[xy]/);
-  assertLabelAtRepair('erd', diagram, fractional.stderr, diagram.entities.at(-1).pos[1]);
+  await assertLabelAtRepair('erd', diagram, fractional.stderr, diagram.entities.at(-1).pos[1]);
 
   // Without the neighbor, the same rounded replacement is valid and offered.
   diagram.entities.pop();
-  const clear = render('erd', diagram);
+  const clear = await render('erd', diagram);
   assert.match(clear.stderr, /or set labelDx 425 with labelDy 188/);
   Object.assign(diagram.relationships[0], { labelDx: 425, labelDy: 188 });
-  const repairedRelative = render('erd', diagram);
+  const repairedRelative = await render('erd', diagram);
   assert.equal(repairedRelative.code, 0, repairedRelative.stderr);
 });

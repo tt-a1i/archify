@@ -1,8 +1,11 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { ChromeVisualBrowser } from '../../archify/bin/visual-check.mjs';
 
 // A new incognito context isolates storage, cache and pages without a new Chrome process per check.
 export async function isolatedVisualBrowser(browser) {
-  const { browserContextId } = await browser.cdp.send('Target.createBrowserContext');
+  const { browserContextId } = await browser.cdp.send('Target.createBrowserContext', { disposeOnDetach: true });
   try {
     const { targetId } = await browser.cdp.send('Target.createTarget', {
       url: 'about:blank', browserContextId,
@@ -55,7 +58,7 @@ export function createSharedVisualBrowser(chromePath, { createBrowser } = {}) {
       await Promise.race([start(), crashed]);
       if (crashError) throw crashError;
       const { browserContextId } = await Promise.race([
-        browser.cdp.send('Target.createBrowserContext'), crashed,
+        browser.cdp.send('Target.createBrowserContext', { disposeOnDetach: true }), crashed,
       ]);
       try {
         const { targetId } = await Promise.race([browser.cdp.send('Target.createTarget', {
@@ -126,4 +129,20 @@ export function createSharedVisualBrowser(chromePath, { createBrowser } = {}) {
       return closePromise;
     },
   };
+}
+
+// Each worker owns its artifact directory. Cases acquire fresh contexts, and
+// even on failure all workers must finish before the suite closes Chrome.
+export async function forEachBrowserCase(cases, run) {
+  const pending = cases.values();
+  async function worker() {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-browser-cases-'));
+    try {
+      for (const item of pending) await run(item, directory);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  }
+  const results = await Promise.allSettled(Array.from({ length: Math.min(3, cases.length) }, worker));
+  for (const result of results) if (result.status === 'rejected') throw result.reason;
 }

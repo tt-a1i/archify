@@ -285,22 +285,35 @@ export function createWorkflowValidation(scene, router, {
     }
   }
 
-  function missingMainPathEdges() {
+  function mainPathStepDiagnostics() {
     const mainPath = asArray(workflow.mainPath);
     const edges = asArray(qualityResolvedWorkflow.edges);
     return mainPath.slice(0, -1).flatMap((from, index) => {
       const to = mainPath[index + 1];
-      if (!nodes.has(from) || !nodes.has(to) || edges.some(edge => edge.from === from && edge.to === to)) return [];
+      if (!nodes.has(from) || !nodes.has(to)) return [];
       const fromPath = `/mainPath/${index}`;
       const toPath = `/mainPath/${index + 1}`;
-      return [{
+      const diagnostics = [];
+      if (!edges.some(edge => edge.from === from && edge.to === to)) diagnostics.push({
         code: 'workflow/main-path-missing-edge', severity: 'error',
         message: `mainPath step "${from}" -> "${to}" has no matching edge — consecutive mainPath entries require a direct edge.`,
         subject: { diagramType: 'workflow', from, to, path: fromPath },
         evidence: { fromPath, toPath, adjacentEdges: edges.flatMap((edge, edgeIndex) =>
           edge.from === from || edge.to === to ? [{ from: edge.from, to: edge.to, path: `/edges/${edgeIndex}` }] : []) },
         supportedFixes: ['Check the source for the intended mainPath steps and direct relationships.'],
-      }];
+      });
+      const fromCol = nodes.get(from).col;
+      const toCol = nodes.get(to).col;
+      if (toCol < fromCol) diagnostics.push({
+        code: 'workflow/main-path-backward-step', severity: 'error',
+        message: `mainPath step "${from}" -> "${to}" moves backward from col ${fromCol} to ${toCol}.`,
+        subject: { diagramType: 'workflow', from, to, path: toPath },
+        evidence: { fromPath, toPath, fromCol, toCol },
+        supportedFixes: [
+          'Keep the transition in edges. Place consecutive mainPath steps in the same or a later column, even across lanes. If the story wraps to the left, limit the optional mainPath to a continuous forward section.',
+        ],
+      });
+      return diagnostics;
     });
   }
 
@@ -504,7 +517,7 @@ export function createWorkflowValidation(scene, router, {
       if (!nodes.has(edge.to)) problems.push(`Edge "${edge.label || edge.to}" references unknown target "${edge.to}".`);
       if (nodes.has(edge.from) && nodes.has(edge.to)) {
         const routed = pathFor(edge);
-        if (layout.nodeOffsets && routed.points.length > 2) {
+        if (layout.nodeOffsets?.has(edge.from) && layout.nodeOffsets.has(edge.to) && routed.points.length > 2) {
           const from = nodes.get(edge.from);
           const to = nodes.get(edge.to);
           const gapPx = to.y - (from.y + from.height);
@@ -527,7 +540,7 @@ export function createWorkflowValidation(scene, router, {
         code: 'workflow/vertical-stack-clearance',
         severity: 'warning',
         message: `${shortStackGaps.length} connection(s) in the vertical stack bend around nodes because the authored gaps are below the ${requiredGapPx}px straight-arrow minimum.`,
-        subject: { diagramType: 'workflow', lane: workflow.lanes[0].id },
+        subject: { diagramType: 'workflow', lane: nodes.get(shortStackGaps[0].from).lane },
         evidence: { requiredGapPx, connections: shortStackGaps },
         supportedFixes: [
           'If spacing is flexible, omit yOffset from every node so the compiler places the steps in edge order with room for straight arrows.',
@@ -672,19 +685,9 @@ export function createWorkflowValidation(scene, router, {
           workflowDiagnostics.push(diagnostic);
         }
       }
-      for (const diagnostic of missingMainPathEdges()) {
+      for (const diagnostic of mainPathStepDiagnostics()) {
         problems.push(diagnostic.message);
         workflowDiagnostics.push(diagnostic);
-      }
-      for (let i = 0; i < workflow.mainPath.length - 1; i += 1) {
-        const fromId = workflow.mainPath[i];
-        const toId = workflow.mainPath[i + 1];
-        const from = nodes.get(fromId);
-        const to = nodes.get(toId);
-        if (!from || !to) continue;
-        if (to.col < from.col) {
-          problems.push(`mainPath step "${fromId}" -> "${toId}" moves backward from col ${from.col} to ${to.col} — use a return edge outside mainPath for loops.`);
-        }
       }
     }
 
@@ -1034,7 +1037,7 @@ export function createWorkflowValidation(scene, router, {
       }
     }
     if (overlaps.length) {
-      const diagnostics = [...overlaps, ...phaseIntervalConflicts(), ...missingMainPathEdges()];
+      const diagnostics = [...overlaps, ...phaseIntervalConflicts(), ...mainPathStepDiagnostics()];
       throwDiagnosticError(diagnostics.length === 1
         ? diagnostics[0].message
         : `Workflow layout validation failed:\n- ${diagnostics.map((entry) => entry.message).join('\n- ')}`, diagnostics);
