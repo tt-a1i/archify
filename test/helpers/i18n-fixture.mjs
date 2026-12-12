@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -111,6 +111,28 @@ export function createLocaleFixture() {
     };
   }
 
+  function runAsync(type, document, command = 'render') {
+    const id = sequence++;
+    const input = path.join(tmp, `${id}-${type}.json`);
+    const output = path.join(tmp, `${id}-${type}.html`);
+    fs.writeFileSync(input, JSON.stringify(document));
+    const args = command === 'render'
+      ? [cli, 'render', type, input, output]
+      : [cli, 'validate', type, input, '--json'];
+    return new Promise(resolve => {
+      execFile(process.execPath, args, { cwd: skillRoot, encoding: 'utf8' }, (error, stdout, stderr) => {
+        const status = error ? (Number.isInteger(error.code) ? error.code : 1) : 0;
+        resolve({
+          status,
+          stdout,
+          stderr,
+          output,
+          html: status === 0 && command === 'render' ? fs.readFileSync(output, 'utf8') : '',
+        });
+      });
+    });
+  }
+
   function deliverKoreanFixture() {
     const fixture = path.join(skillRoot, '..', 'test', 'fixtures/korean-locale.architecture.json');
     const source = JSON.parse(fs.readFileSync(fixture, 'utf8'));
@@ -181,5 +203,5 @@ export function createLocaleFixture() {
     return JSON.parse(result.stdout);
   }
 
-  return { tmp, run, deliverKoreanFixture, deliverJapaneseFixture, cliJson };
+  return { tmp, run, runAsync, deliverKoreanFixture, deliverJapaneseFixture, cliJson };
 }
