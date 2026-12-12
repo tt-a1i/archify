@@ -80,6 +80,8 @@ For a fresh Workflow use schema v2 and omit `meta.viewBox` so the compiler measu
 
 Choose lanes by responsibility or meaningful phase. Keep steps in the same phase and their local exception exits in one lane where possible. Avoid one lane per step. Keep rejection, cancellation, rollback and recovery paths distinct.
 
+**Default to a left-to-right main path.** Use columns 0–5. Advance one column per step in the same lane. A handoff to a lower lane may reuse the preceding column. For example, two steps in one lane followed by five in the next can use `0, 1 → 1, 2, 3, 4, 5`. Keep branch outcomes in distinct cells and preserve every outcome.
+
 For an automatic [top-to-bottom chain](../renderers/workflow/README.md#vertical-workflows), connect the main steps in order in the same lane and column. Place terminal outcomes in other lanes, one per column in each lane. Omit every `yOffset`, including on outcomes, and leave routes automatic so the compiler can space the steps and arrows.
 
 If edges conflict, check `evidence.verifiedRepair` before adding route controls. Apply the suggested edits together only if the affected positions can change.
@@ -88,7 +90,9 @@ In an unpinned draft, omit node `width`. A node starts at 92px and grows to fit 
 
 ## Sequence
 
-Give every message a numeric `y` of at least `160`.
+Give every message a numeric `y` of at least `160`. For an interior segment title, plan the first message at `firstY >= max(160, segment.from + 44)`. The 44px budget includes a 4px inset, an 18px title, a 2px gap and 20px for the message label above the arrow.
+
+Keep each participant sublabel to a short role, module or protocol. Move URLs and other details to cards or messages.
 
 For a fresh Sequence omit `meta.viewBox` and `meta.column_fit`: automatic height fits the timeline (no 760px floor), 2–3 short-label participants pack below 920px when labels fit, and the canvas still widens for crowded labels up to its readable width; preserve an authored `meta.viewBox`. Set `meta.column_fit: "fixed"` explicitly when historical fixed coordinates are required; use `spread` when a wide viewBox leaves unused horizontal space or meaningful labels need width.
 
