@@ -5,7 +5,7 @@ import { resolveNodeDrilldowns } from '../shared/svg-semantics.mjs';
 import { brandLabelFitWidth } from '../shared/brand-marks.mjs';
 import { minimumNodeTextWidth, nodeTextFit } from '../shared/text-fit.mjs';
 import {
-  asArray, isFinitePoint, rectsOverlap, routeBudgetMetrics, roundedPathSegments,
+  asArray, isFinitePoint, routeBudgetMetrics, roundedPathSegments,
   collectLabelRouteClearance, normalizeRoutePoints,
 } from '../shared/geometry.mjs';
 import { automaticComponentPositions, connectionPlan, directedColumns } from './automatic-placement.mjs';
@@ -24,7 +24,7 @@ import { createArchitectureOutput } from './architecture-output.mjs';
 import {
   scalableComponentText, componentTextFit, hasAutomaticRouteGeometry, labelProblems, preservesLabels,
   componentTextRows, meetsDesktopTextFloor, roundedRoutePaths, frameEnclosures, readerMinimumTextPx,
-  createArchitectureComposition, refitBoxesToMargin,
+  createArchitectureComposition, refitBoxesToMargin, frameConflicts,
 } from './architecture-composition.mjs';
 import { layout, forRouting, rectContains, createBoundaryLayout } from './architecture-boundaries.mjs';
 import { createPlacementPasses } from './architecture-placement.mjs';
@@ -203,11 +203,12 @@ export function compileArchitecture(arch, { discoverFixes = true } = {}) {
         ...[...routable.values()].map(box => box.x + box.width));
       for (const moved of facingFramePlacements(routable, planningOrder, routingFrames, right)) {
         const bounds = boundsFor(moved);
-        if (bounds.some(frame => [...moved.values()].some(box => !frame.wraps.includes(box.id) && rectsOverlap(frame, box)))) continue;
+        if (frameConflicts(moved, bounds)) continue;
         const candidate = routePlacement(moved, bounds);
         if (!candidate) break;
         const previous = resolveConnectionComposition(routable, state.router.pathFor);
         const next = resolveConnectionComposition(moved, candidate.pathFor, bounds);
+        if (frameConflicts(moved, next.titles.boundaries)) continue;
         const before = routeBudgetMetrics({ routedRelations: previous.routes });
         const after = routeBudgetMetrics({ routedRelations: next.routes });
         if (candidate.crossingPairs().length < state.router.crossingPairs().length

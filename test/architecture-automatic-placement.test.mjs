@@ -62,6 +62,28 @@ test('automatic architecture placement leaves nonmembers outside a padded owners
   assert.ok(!rectsOverlap(reader, frame) && !rectsOverlap(sink, frame));
 });
 
+for (const side of ['left', 'right']) {
+  test(`stacked regions stay in horizontal projection with a shared sink on the ${side}`, () => {
+    const sources = ['a', 'b'];
+    const workers = ['c', 'd', 'e'];
+    const targets = side === 'left' ? ['sink', ...workers] : [...workers, 'sink'];
+    const width = 166;
+    const pad = 30;
+    const components = [...sources, ...targets].map(id => ({ id, size: [width, 60] }));
+    const boundaries = [sources, workers].map(wraps => ({ kind: 'region', wraps, pad }));
+    const connections = targets.flatMap(to => sources.map(from =>
+      ({ from, to, variant: to === 'sink' ? 'emphasis' : 'default' })));
+    const positions = automaticComponentPositions({ components, boundaries, connections });
+    const [first, second] = boxes(components, positions);
+    const center = (first.x + second.x + width) / 2;
+    const row = workers.map(id => positions.get(id));
+    const left = Math.min(...row.map(([x]) => x)) - pad;
+    const right = Math.max(...row.map(([x]) => x)) + width + pad;
+    assert.ok(row.every(([, y]) => y > first.y + first.height && y === row[0][1]));
+    assert.ok(center >= left && center <= right);
+  });
+}
+
 test('automatic architecture placement handles a deep closed chain without recursive graph traversal', () => {
   const components = Array.from({ length: 5000 }, (_, index) => ({ id: String(index) }));
   const connections = components.map(({ id }, index) => ({
