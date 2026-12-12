@@ -49,7 +49,7 @@ Go straight to the candidate. Skip preliminary help, doctor, starter validation,
 
 ## Presentation and modes
 
-Motion is enabled automatically. Omit `meta.animation`; use the Viewer’s Live/Still button to pause or resume playback.
+Omit `meta.animation`. The Viewer starts in Still when the reader has no saved preference. Use the Live/Still button to control playback.
 
 Use one primary authored language from the user's choice or the request/conversation. Set `meta.locale`; `en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`, `ru`, `th`, `ja`, and `pt-BR` select a bundled Viewer catalog with nothing further. For other languages, supply `meta.translations` with reusable UI translations, or disclose the fixed Viewer UI and `<html lang>` English fallback. Keep exact product, code, protocol, command, API, and environment names while localizing surrounding explanation. See [Language consistency](authoring-contract.md#language-consistency) for bilingual cases.
 
@@ -76,9 +76,19 @@ For a schema-first ERD with more than 8 tables or 50 fields, start the complete-
 
 ## Workflow
 
-For a fresh Workflow use schema v2 and omit `meta.viewBox` so the compiler measures the real footprint; do not add empty canvas just to satisfy a viewport ratio. Preserve supplied fixed geometry and v1 sources. For a [top-to-bottom chain](../renderers/workflow/README.md#vertical-workflows), place successive steps in one lane and column and connect them in order. Omit `yOffset` and route controls to let the compiler space the steps and their arrows. In an unpinned draft, omit node `width`: a node starts at 92px and grows to fit its label, sublabel and tag up to 200px. Explicit canvases and absolute route or label pins retain the previous geometry contract. Use its [layout contracts](../renderers/workflow/README.md#layout-contracts) when lane or group geometry needs detail.
+For a fresh Workflow use schema v2 and omit `meta.viewBox` so the compiler measures the real footprint. Do not add empty canvas just to satisfy a viewport ratio. Preserve supplied fixed geometry and v1 sources.
+
+Choose lanes by responsibility or meaningful phase. Keep steps in the same phase and their local exception exits in one lane where possible. Avoid one lane per step. Keep rejection, cancellation, rollback and recovery paths distinct.
+
+For an automatic [top-to-bottom chain](../renderers/workflow/README.md#vertical-workflows), connect the main steps in order in the same lane and column. Place terminal outcomes in other lanes, one per column in each lane. Omit every `yOffset`, including on outcomes, and leave routes automatic so the compiler can space the steps and arrows.
+
+If edges conflict, check `evidence.verifiedRepair` before adding route controls. Apply the suggested edits together only if the affected positions can change.
+
+In an unpinned draft, omit node `width`. A node starts at 92px and grows to fit its label, sublabel and tag up to 200px. Explicit canvases and absolute route or label pins retain the previous geometry contract. See the [layout contracts](../renderers/workflow/README.md#layout-contracts) for lane and group geometry.
 
 ## Sequence
+
+Give every message a numeric `y` of at least `160`.
 
 For a fresh Sequence omit `meta.viewBox` and `meta.column_fit`: automatic height fits the timeline (no 760px floor), 2–3 short-label participants pack below 920px when labels fit, and the canvas still widens for crowded labels up to its readable width; preserve an authored `meta.viewBox`. Set `meta.column_fit: "fixed"` explicitly when historical fixed coordinates are required; use `spread` when a wide viewBox leaves unused horizontal space or meaningful labels need width.
 

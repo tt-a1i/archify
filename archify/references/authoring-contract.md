@@ -32,10 +32,12 @@ edge labels are never deleted as a spacing repair. Do not change only
 [migration and layout-receipt contract](../renderers/workflow/README.md#migration-and-layout-receipt).
 The complete normative invariants live in the workflow renderer's
 [layout contracts](../renderers/workflow/README.md#layout-contracts).
-For sequential stages stacked in one container, use one v2 lane and group,
-omit `meta.viewBox`, and center nodes around the lane content with symmetric
-`yOffset` values such as `-90 / 0 / 90`. Keep semantic edge labels and act on
-compiler diagnostics.
+
+For a new [vertical chain](../renderers/workflow/README.md#vertical-workflows),
+omit every `yOffset`, even on terminal outcomes. Omit `meta.viewBox`. A group can
+enclose steps that share a container. Use `yOffset` only to fine-tune multiple
+nodes that need manual placement in the same lane and column or to preserve
+existing manual geometry.
 
 ## Legend contract
 
@@ -315,14 +317,25 @@ Keep external actors outside the system boundary when that is factually true. A 
 
 ### Workflow
 
-Lanes express responsibility or phase. Columns `0..5` express logical
-progression. Start new workflows on `readable-v2`; retain `fixed-v1` only for
-legacy geometry compatibility. For a [vertical chain with terminal branches](../renderers/workflow/README.md#vertical-workflows),
-omit all `yOffset` values for automatic spacing. If branches collide, check
-`evidence.verifiedRepair` before moving outcomes or pinning routes. For manual
+Start new workflows on `readable-v2`. Retain `fixed-v1` for legacy geometry.
+Group steps by responsibility or meaningful phase. Avoid one lane per step.
+Keep steps in the same phase and their local exception exits together where
+ownership allows. Use columns `0..5` for logical progression and keep the
+happy path monotonic.
+
+For an automatic [vertical chain with terminal branches](../renderers/workflow/README.md#vertical-workflows),
+connect the main steps in order in the same lane and column. Place terminal
+outcomes in other lanes, one per column in each lane. Omit all `yOffset`
+values, including those on outcomes, and leave routes automatic. A fork or
+cycle within the chain or an outcome with outgoing edges requires explicit
+placement. Preserve distinct rejection, cancellation, rollback and recovery
+paths and their semantic labels.
+Route retries and exception returns outside the main lane corridor.
+
+If edges conflict, check `evidence.verifiedRepair` before adding route controls.
+Apply the edits together only if the affected positions can change. For manual
 placement in a shared `(lane, col)`, use distinct `yOffset` values with room for
-rectangles, labels and routes. Keep the happy path monotonic, preserve semantic edge labels,
-and route retries and exception returns outside the main lane corridor.
+rectangles, labels and routes.
 
 #### Workflow viewport repair
 
@@ -339,8 +352,10 @@ route or label pins, it measures each lane independently. Other cases retain
 shared-height geometry for compatibility; see the canonical
 [lane measurement contract](../renderers/workflow/README.md#readable-v2).
 
-Where the source's ownership and explicit geometry permit, redistribute steps
-across logical columns and meaningful lanes, keeping the main path monotonic.
+Where ownership and explicit geometry permit, combine single-step lanes that
+belong to the same phase. For an eligible vertical chain, remove all optional
+offsets together. Otherwise, redistribute steps across logical columns and
+meaningful lanes, keeping the main path monotonic.
 Preserve every required node, relationship, label and semantic check. If ownership
 or absolute pins prevent reflow, report that constraint instead of merging lanes
 or moving pins automatically. Validate the changed JSON, deliver a fresh HTML,
