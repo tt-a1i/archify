@@ -311,6 +311,50 @@ test('cli: --quality overrides the source profile for render, validate, and deli
   assert.equal(JSON.parse(delivered.stdout).validation.compositionProfile, 'standard');
 });
 
+for (const source of [undefined, 'standard', 'showcase']) {
+  for (const override of [undefined, 'standard', 'showcase']) {
+    test(`cli: architecture quality with JSON ${source ?? 'omitted'} and --quality ${override ?? 'omitted'}`, async () => {
+      const input = path.join(tmp, 'quality.architecture.json');
+      const flags = override ? ['--quality', override] : [];
+      const showcase = (override ?? source) === 'showcase';
+      async function validate(connection) {
+        fs.writeFileSync(input, JSON.stringify({
+          schema_version: 1, diagram_type: 'architecture',
+          meta: { title: 'Access', output: 'access.html', viewBox: [480, 240], quality_profile: source },
+          // Leave a 60px gap and no space to move a wide label above or below the endpoints.
+          components: [
+            { id: 'client', type: 'frontend', label: 'Client', pos: [80, 20], size: [120, 200] },
+            { id: 'api', type: 'backend', label: 'API', pos: [260, 20], size: [120, 200] },
+          ],
+          connections: [{ from: 'client', to: 'api', ...connection }],
+        }));
+        const result = await runFast(['validate', 'architecture', input, '--json', ...flags], {
+          env: { ...process.env, ARCHIFY_QUALITY_PROFILE: '' },
+        });
+        assert.equal(result.stderr, '');
+        return { status: result.status, diagnostics: JSON.parse(result.stdout).diagnostics ?? [] };
+      }
+
+      const route = await validate({ fromSide: 'bottom', toSide: 'bottom', via: [[140, 900], [320, 900]] });
+      assert.equal(route.status, showcase ? 1 : 0, JSON.stringify(route.diagnostics));
+      for (const code of ['layout/route-out-of-bounds', 'composition/excessive-route-detour']) {
+        assert.equal(route.diagnostics.some(issue => issue.code === code), showcase, code);
+      }
+
+      const label = await validate({ label: 'Authenticate user' });
+      assert.equal(label.status, 1);
+      const gap = label.diagnostics.find(issue => issue.code === 'composition/label-gap');
+      assert.equal(Boolean(gap), showcase);
+      if (showcase) {
+        assert.equal(gap.evidence.clearGapPx, 60);
+        assert.ok(gap.evidence.minimumGapPx > gap.evidence.clearGapPx);
+      } else {
+        assert.ok(label.diagnostics.some(issue => issue.code === 'architecture/connection-label-overlap'));
+      }
+    });
+  }
+}
+
 test('cli: rejects an unknown quality profile', async () => {
   const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const result = await runFast(['validate', 'workflow', input, '--quality', 'hero']);

@@ -1965,8 +1965,8 @@ test('architecture: automatic reciprocal adjacent routes keep the showcase inter
   }
 });
 
-test('architecture: container border run is blocking in standard and showcase', async () => {
-  for (const profile of ['standard', 'showcase']) {
+test('architecture: container border run is blocking by default and in both quality profiles', async () => {
+  for (const profile of [undefined, 'standard', 'showcase']) {
     const d = load('architecture');
     d.meta.quality_profile = profile;
     d.connections.find((connection) => connection.id === 'jwt-verification').via = [[620, 142], [620, 270], [735, 270]];
