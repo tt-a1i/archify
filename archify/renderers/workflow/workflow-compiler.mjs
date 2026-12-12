@@ -6,7 +6,7 @@ import {
 } from '../shared/diagnostics.mjs';
 import { validateEngineeringProfile } from '../shared/engineering-profiles.mjs';
 import {
-  arrowClassMap, asArray, isFinitePoint, rectsOverlap, roundedPathSegments,
+  arrowClassMap, asArray, hasAuthoredLabelPlacement, isFinitePoint, rectsOverlap, roundedPathSegments,
 } from '../shared/geometry.mjs';
 import { measureLegend } from '../shared/legend.mjs';
 import {
@@ -27,7 +27,7 @@ import {
   compareWorkflowEdges, createLegacyLayout, createReadableLayout, createWorkflowLaneGeometry,
   createWorkflowStepIndexes, documentExemptsInwardGap, hasAbsoluteWorkflowPins,
   hasVerticalStack, measureWorkflowNodes, placeGroupCaptions, readableGroupBounds,
-  resolveWorkflowLegendFootprint, stableCompare, verticalIntervalsOverlap,
+  resolveWorkflowLegendFootprint, singleColumnChain, stableCompare, verticalIntervalsOverlap,
   workflowChangeReview, workflowEdgeStrokeWidth, workflowLabelWidth,
 } from './workflow-layout.mjs';
 import {
@@ -1106,12 +1106,12 @@ function canRepairAutomaticSublabels(result, { workflow, qualityProfile }) {
 
 function compileWithRouteOrderFeedback(options) {
   const first = compileWorkflowInternal(options);
-  if (options.workflow?.schema_version !== 2) return first;
+  if (first.ok || options.workflow?.schema_version !== 2 || options.layoutFeedback?.nestStackExits) return first;
   // A relative drop preset leaves endpoint positions to the renderer. When
-  // ordinary routing fails, test the other ordering at at most four forks.
+  // ordinary routing fails, test the other ordering at most four times.
   // Keep an alternative only after the complete compile passes unchanged
   // validation; successful scenes and absolute authored geometry stay intact.
-  const errors = first.ok ? [] : first.diagnostics.filter(d => d.severity !== 'warning');
+  const errors = first.diagnostics.filter(d => d.severity !== 'warning');
   if (errors.length && errors.every(d => ROUTE_ORDER_CODES.has(d.code)
     || d.code === 'workflow/explicit-pin-conflict' || d.code === 'workflow/route-preset-conflict')
     && !preservesWorkflowAbsoluteGeometry(options.workflow)) {
@@ -1213,15 +1213,33 @@ function acceptInwardGapOrRestore(result, options) {
   // when the restored document passes, so a label or a neighboring route that
   // needed the old columns gets them back.
   if (result.ok || !documentExemptsInwardGap(options.workflow, options.layoutFeedback)) return result;
-  const restored = compileWorkflowWithFeedback({
+  const restored = compileWithAutomaticSizing({
     ...options,
     layoutFeedback: { ...options.layoutFeedback, keepLaneTitleShift: true },
   });
   return restored.ok ? restored : result;
 }
 
-function compileWorkflowWithFeedback({ workflow, qualityProfile, ...feedbackOptions } = {}) {
-  const options = { workflow, qualityProfile, ...feedbackOptions };
+function compileWorkflowWithFeedback(options) {
+  const first = compileWithAutomaticSizing(options);
+  const { workflow } = options;
+  if (first.ok || workflow?.schema_version !== 2
+    || first.diagnostics.some(d => d.severity !== 'warning' && !ROUTE_ORDER_CODES.has(d.code))
+    || (singleColumnChain(workflow)?.exits.length ?? 0) < 2
+    || workflow.edges.some(edge => hasAuthoredRouteAssertions(edge)
+      || hasAuthoredLabelPlacement(edge) || edge.bias !== undefined)) return first;
+
+  // One-edge retries cannot untangle several arrivals at a shared outcome.
+  // Nest the exits together, including a fresh width pass for sublabels on
+  // the new canvas. Keep the original diagnostics unless the whole plan passes.
+  const nested = withDiagnosticRecordingSuppressed(() => compileWithAutomaticSizing({
+    ...options, discoverFixes: false, layoutFeedback: { ...options.layoutFeedback, nestStackExits: true },
+  }));
+  return nested.ok ? nested : first;
+}
+
+function compileWithAutomaticSizing(options) {
+  const { workflow, qualityProfile } = options;
   let result = compileWithLayoutFeedback(options);
   // Keep successful output and authored geometry exactly as before.
   if (result.ok || workflow?.schema_version !== 2
