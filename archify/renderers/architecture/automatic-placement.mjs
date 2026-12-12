@@ -85,8 +85,8 @@ function edgePriority(edge) {
 }
 
 // A reciprocal pair competes for both ranking direction and the first free port.
-// Plan the stronger direction first. For a tie, prefer the endpoint fed by a
-// stronger one-way link. Leave ambiguous pairs and parallel bundles in order.
+// Plan the stronger direction first. Break ties by following a one-way path
+// before preferring the endpoint fed by a stronger one-way link.
 export function automaticConnectionOrder(connections) {
   const pairs = new Map();
   for (const [index, { from, to }] of connections.entries()) {
@@ -96,6 +96,7 @@ export function automaticConnectionOrder(connections) {
     pairs.get(key).push(index);
   }
   const incoming = new Map();
+  const oneWay = new Map();
   const reciprocal = [];
   for (const indices of pairs.values()) {
     const [i, j] = indices;
@@ -103,15 +104,31 @@ export function automaticConnectionOrder(connections) {
       reciprocal.push(indices);
     } else if (indices.length === 1) {
       const edge = connections[i];
+      if (!oneWay.has(edge.from)) oneWay.set(edge.from, []);
+      oneWay.get(edge.from).push(edge.to);
       incoming.set(edge.to, Math.max(incoming.get(edge.to) ?? -1, edgePriority(edge)));
     }
   }
   if (!reciprocal.length) return connections;
+
+  function hasOneWayPath({ from, to }) {
+    // Set iteration includes newly added nodes and visits each one only once.
+    const visited = new Set([from]);
+    for (const id of visited) {
+      for (const next of oneWay.get(id) ?? []) {
+        if (next === to) return true;
+        visited.add(next);
+      }
+    }
+    return false;
+  }
+
   const order = connections.slice();
   for (const [i, j] of reciprocal) {
     const first = connections[i];
     const second = connections[j];
     const priority = edgePriority(second) - edgePriority(first)
+      || Number(hasOneWayPath(second)) - Number(hasOneWayPath(first))
       || (incoming.get(second.from) ?? -1) - (incoming.get(first.from) ?? -1);
     if (priority > 0) [order[i], order[j]] = [second, first];
   }

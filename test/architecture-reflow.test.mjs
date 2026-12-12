@@ -153,6 +153,17 @@ test('declaring a reply first keeps the request and both proxy links direct', as
   }
 });
 
+test('a reciprocal shortcut follows the one-way request path even when the proxy is declared first', async t => {
+  const links = [['client', 'api'], ['client', 'proxy'], ['proxy', 'api'], ['api', 'client']];
+  for (const order of [links, [...links].reverse()]) {
+    const layout = await render(t, [['proxy'], ['client'], ['api']], order);
+    const x = new Map(layout.components.map(card => [card.id, card.x]));
+    assert.ok(x.get('client') < x.get('proxy') && x.get('proxy') < x.get('api'),
+      'the request reads from client through proxy to API');
+    assertDirectLink(layout, 'client', 'proxy');
+  }
+});
+
 test('a displaced intermediate card keeps its reciprocal neighbor aligned', async t => {
   const layout = await render(t, [...triangleCards, ['d', [125, 60]], ['e', [150, 60]],
     ...['g', 'h', 'i'].map(id => [id, [140, 60]])], [
