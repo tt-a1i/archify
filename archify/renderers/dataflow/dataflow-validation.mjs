@@ -3,7 +3,7 @@ import { availableNodeTextWidth, minimumNodeTextWidth } from '../shared/text-fit
 import { measureBrandTopRailProblem } from '../shared/brand-marks.mjs';
 import { DECLARED_WIDE_READER_RATIO, predictedFixedWidthOverflow } from '../shared/desktop-readability.mjs';
 import { textUnits } from '../shared/utils.mjs';
-import { asArray, isFinitePoint, rectsOverlap, cleanEndpointSideProblems, cleanFlowProblems, cleanCrossingProblems, cleanAmbiguousCorridorProblems, cleanBorderRunProblems, cleanRouteRhythmProblems, cleanLabelRouteClearanceProblems, cleanLabelCanvasContainmentProblems, suggestLabelObstacleFix, suggestLabelPairFix } from '../shared/geometry.mjs';
+import { asArray, isFinitePoint, rectsOverlap, cleanEndpointSideProblems, cleanFlowProblems, cleanCrossingProblems, cleanAmbiguousCorridorProblems, cleanBorderRunProblems, cleanRouteRhythmProblems, cleanLabelRouteClearanceProblems, cleanLabelCanvasContainmentProblems, measureLabelObstacleFix, relationshipSubject, suggestLabelPairFix } from '../shared/geometry.mjs';
 import { layout, stageX, maxReportedOverlapPairs, nodeGap, rowTops, diagramAreaTop } from './dataflow-layout.mjs';
 
 const NODE_WIDTH_CODES = new Set([
@@ -17,9 +17,9 @@ export { NODE_WIDTH_CODES, STAGE_WIDTH_CODE, HORIZONTAL_BOUNDS_CODE, VERTICAL_BO
 
 export function createDataflowValidation({
   dataflow, nodes, viewBox, qualityProfile, contextFontMinimum, minimumNodeHeight,
-  verifyNodeRowEdit, getNodeEditGeometry, measureStageHeader, pathFor, flowSides, resolvedCrossoverFlows,  getResolvedLabelRects, getCompositionFrames,
+  verifyNodeRowEdit, verifyLabelEdit, getNodeEditGeometry, measureStageHeader, pathFor, flowSides, resolvedCrossoverFlows,  getResolvedLabelRects, getCompositionFrames,
 }) {
-    function validateDataflow() {
+    function validateDataflow(referenceLabelGeometry) {
       const problems = [];
       const diagnostics = [];
       const duplicateNodeIds = new Set();
@@ -399,11 +399,31 @@ export function createDataflowValidation({
       }));
 
       const labelRects = getResolvedLabelRects();
+      let baseline;
+      const measureBaseline = () => baseline ??= referenceLabelGeometry();
       for (const rect of labelRects) {
         for (const node of nodes.values()) {
-          if (rectsOverlap(rect, node, -2)) {
-            problems.push(`Label "${rect.label}" overlaps node "${node.id}" — adjust labelDx/labelDy/labelSegment or set labelAt.\n${suggestLabelObstacleFix(rect, rect.lx, rect.ly, node, 'node', viewBox, nodes.values())}`);
-          }
+          if (!rectsOverlap(rect, node, -2)) continue;
+          const index = rect.relationIndex;
+          const path = `/flows/${index}`;
+          const supportedFixes = [];
+          const measured = verifyLabelEdit && measureLabelObstacleFix(rect, rect.lx, rect.ly, node, 'node', viewBox, nodes.values(), {
+            repairFits(edit) {
+              if (!verifyLabelEdit(index, edit, measureBaseline)) return false;
+              supportedFixes.push(Object.entries(edit).map(([key, value]) =>
+                `set ${path}/${key} to ${JSON.stringify(value)}`).join(' and '));
+              return true;
+            },
+          });
+          const hint = supportedFixes.length ? measured.message
+            : 'Move the label to an open area beside its flow with labelAt or labelDx/labelDy, or move the node and revalidate.';
+          const message = `Label "${rect.label}" overlaps node "${node.id}".\n${hint}`;
+          diagnostics.push({
+            code: 'layout/constraint', severity: 'error', message,
+            subject: { ...relationshipSubject('dataflow', 'flows', index, rect.relation), path },
+            evidence: { obstacleId: node.id }, supportedFixes,
+          });
+          problems.push(message);
         }
       }
       for (let i = 0; i < labelRects.length; i += 1) {

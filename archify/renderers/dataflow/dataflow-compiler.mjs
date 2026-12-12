@@ -8,7 +8,7 @@ import { createDataflowRouting } from './dataflow-routing.mjs';
 import { createDataflowValidation } from './dataflow-validation.mjs';
 import { createDataflowLabels } from './dataflow-labels.mjs';
 import { createDataflowOutput } from './dataflow-svg.mjs';
-import { createDataflowProposals } from './dataflow-proposals.mjs';
+import { createDataflowProposals, labelEditFits } from './dataflow-proposals.mjs';
 import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
 
 import { asArray, anchor, segmentIntersectsRect, routeHonorsEndpointSides, normalizeRoutePoints, legacyDefaultFromSide as defaultFromSide, legacyDefaultToSide as defaultToSide } from '../shared/geometry.mjs';
@@ -76,8 +76,28 @@ function compileDataflowScene({ verifyRenderedSvg, discoverFixes = true, measure
     const nextGeometry = tested.get(key);
     return Boolean(nextGeometry && nodeEditPreservesLabels(measureBaseline(), nextGeometry));
   } : null;
+  // Share the budget across inferred rows and port retries. A pin can change
+  // both, so replay just the advertised edit against the original input.
+  let remainingLabelProbes = 8;
+  const verifyLabelEdit = discoverFixes ? (index, edit, baseline) => {
+    if (!remainingLabelProbes) return false;
+    remainingLabelProbes--;
+    const flows = [...options.dataflow.flows];
+    flows[index] = { ...flows[index], ...edit };
+    const dataflow = { ...options.dataflow, flows };
+    try {
+      return withIsolatedDiagnosticRecording(() => {
+        const next = compileDataflowScene({ ...options, dataflow, verifyRenderedSvg, discoverFixes: false });
+        return labelEditFits(index, baseline(), next.referenceLabelGeometry())
+          && (!verifyRenderedSvg || verifyRenderedSvg(next.svg, dataflow));
+      });
+    } catch (error) {
+      if (!error.archifyDiagnostics?.length) throw error;
+      return false;
+    }
+  } : null;
   const measurePresentationEdit = Boolean(verifyRenderedSvg && canProbeSceneRepairs(options.dataflow, { ...options, discoverFixes }));
-  const compilation = { ...options, discoverFixes, verifyNodeRowEdit, measureNodeEditGeometry, measurePresentationEdit };
+  const compilation = { ...options, discoverFixes, verifyNodeRowEdit, verifyLabelEdit, measureNodeEditGeometry, measurePresentationEdit };
   const geometry = measureDataflow(options.dataflow, options.qualityProfile);
   if (!nodes.some(node => node.row === undefined)) return compileAtRows(compilation, geometry);
   const { baseline, ordered } = assignMissingStageRows(options.dataflow, geometry);
@@ -142,7 +162,7 @@ function compileInferredRows(baseline, ordered, compile) {
 }
 
 function compileAtRows({
-  dataflow, template, sourceEvidence, qualityProfile, discoverFixes, verifyNodeRowEdit, measureNodeEditGeometry,
+  dataflow, template, sourceEvidence, qualityProfile, discoverFixes, verifyNodeRowEdit, verifyLabelEdit, measureNodeEditGeometry,
   measurePresentationEdit, measureSpreadLegend,
 }, geometry, compareRows = false) {
   const { automaticShowcase, initialViewBox, contextFontMinimum, measureNode } = geometry;
@@ -249,7 +269,7 @@ function compileAtRows({
     const registerNodeEditGeometry = (measure) => { nodeEditGeometry = measure; };
     const validation = createDataflowValidation({
       dataflow, nodes, viewBox, qualityProfile, contextFontMinimum, minimumNodeHeight,
-      verifyNodeRowEdit, getNodeEditGeometry: () => nodeEditGeometry, measureStageHeader, pathFor, flowSides,
+      verifyNodeRowEdit, verifyLabelEdit, getNodeEditGeometry: () => nodeEditGeometry, measureStageHeader, pathFor, flowSides,
       resolvedCrossoverFlows, getResolvedLabelRects: () => resolvedLabelRects,
       getCompositionFrames: () => compositionFrames,
     });

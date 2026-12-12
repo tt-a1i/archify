@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { applyExactFix, applyVerifiedRepair, diagramCheck } from './helpers/scene-repairs.mjs';
-import { failedDiagnostic, fastShowcase } from './helpers/showcase-validation.mjs';
+import { failedDiagnostic, fastShowcase, renderedArrowheadMasks } from './helpers/showcase-validation.mjs';
 import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
 
 const stages = [{ label: 'Sources' }, { label: 'Processing' }];
@@ -16,6 +16,84 @@ function threeStageFlow() {
     flows: [{ from: 'source', to: 'transform', label: 'Load' }, { from: 'transform', to: 'store', label: 'Save' }],
   };
 }
+
+test('Dataflow filters a node repair that would put the label on a competing flow', async t => {
+  const validate = fastShowcase(t, 'dataflow');
+  const diagram = {
+    stages,
+    nodes: [flowNode('source', 0, 0), flowNode('sink', 1, 0), flowNode('archive', 0, 2)],
+    flows: [
+      { from: 'source', to: 'sink', label: 'Payload', labelAt: [100, 157] },
+      { from: 'source', to: 'archive', label: 'Logs' },
+    ],
+  };
+  const issue = failedDiagnostic(await validate(diagram), 'layout/constraint');
+  assert.match(issue.message, /Label "Payload" overlaps node "source"/);
+  diagram.flows[0].labelAt = [100, 201];
+  const conflict = failedDiagnostic(await validate(diagram), 'composition/label-route-clearance');
+  assert.equal(conflict.evidence.clearancePx, 0);
+  assert.equal(conflict.evidence.otherRelationship.index, 1);
+  assert.doesNotMatch([issue.message, ...issue.supportedFixes].join(' '), /\[100,\s*201\]/);
+});
+
+test('Dataflow offers both ways to put a single-line label on its own vertical flow', async t => {
+  const validate = fastShowcase(t, 'dataflow');
+  const diagram = {
+    stages,
+    nodes: [flowNode('source', 0, 0), flowNode('archive', 0, 2)],
+    flows: [{ from: 'source', to: 'archive', label: 'Logs', labelDy: -19 }],
+  };
+  const issue = failedDiagnostic(await validate(diagram), 'layout/constraint');
+  const absolute = issue.message.match(/set labelAt \[(\d+), (\d+)\]/);
+  const relative = issue.message.match(/set labelDy (-?\d+)/);
+  assert.ok(absolute && relative, issue.message);
+  for (const edit of [{ labelAt: absolute.slice(1).map(Number) }, { labelDy: Number(relative[1]) }]) {
+    const [key] = Object.keys(edit);
+    const fix = issue.supportedFixes.find(text => text.includes(`/flows/0/${key}`));
+    assert.ok(fix, issue.message);
+    const applied = applyExactFix(diagram, fix);
+    assert.deepEqual(applied.flows[0], { ...diagram.flows[0], ...edit });
+    const result = await validate(applied);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  }
+  // The slot above the source is detached from this downward route.
+  assert.doesNotMatch([issue.message, ...issue.supportedFixes].join(' '), /\[100,\s*119\]|-57/);
+});
+
+test('Dataflow does not offer an inline slot over the destination arrowhead', async t => {
+  const diagram = {
+    stages,
+    nodes: [flowNode('source', 0, 0), flowNode('archive', 0, 2)],
+    flows: [{ from: 'source', to: 'archive', label: 'Logs', labelAt: [100, 356] }],
+  };
+  const issue = failedDiagnostic(await fastShowcase(t, 'dataflow')(diagram), 'layout/constraint');
+  // The original label already covers the arrow. Moving clear of the node
+  // alone still leaves the same arrow hidden.
+  diagram.flows[0].labelAt = [100, 347];
+  const html = await diagramCheck(t, 'dataflow')(diagram);
+  assert.deepEqual(renderedArrowheadMasks(html), [['0', '0']]);
+  assert.doesNotMatch([issue.message, ...issue.supportedFixes].join(' '), /\[100,\s*347\]/);
+});
+
+test('Dataflow retains a relative repair when an absolute pin would merge incoming ports', async t => {
+  const validate = fastShowcase(t, 'dataflow');
+  const diagram = {
+    stages,
+    nodes: [flowNode('source', 0, 0), flowNode('sink', 1, 0), flowNode('archive', 0, 1)],
+    flows: [
+      { from: 'source', to: 'sink', label: 'Payload', labelDx: -60 },
+      { from: 'archive', to: 'sink', label: 'Logs' },
+    ],
+  };
+  const issue = failedDiagnostic(await validate(diagram), 'layout/constraint');
+  assert.doesNotMatch(issue.message, /set labelAt \[/);
+  assert.match(issue.message, /set labelDy -?\d+/);
+  assert.ok(issue.supportedFixes.length);
+  for (const fix of issue.supportedFixes) {
+    assert.doesNotMatch(fix, /labelAt/);
+    assert.equal((await validate(applyExactFix(diagram, fix))).ok, true);
+  }
+});
 
 test('Dataflow verifies a joint removal of the offsets that cross the vertical bounds', async t => {
   const validate = fastShowcase(t, 'dataflow');

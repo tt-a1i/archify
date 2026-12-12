@@ -1,11 +1,53 @@
-import { rectsOverlap, collectAmbiguousCorridors, collectBorderRuns, anchor, segmentIntersectsRect, segmentRectClearanceWithin, routeHonorsEndpointSides, normalizeRoutePoints, routeBudgetMetrics, polylineSegments as segmentsOf } from '../shared/geometry.mjs';
+import { collectArrowheadCollisions, rectsOverlap, collectAmbiguousCorridors, collectBorderRuns, anchor, segmentIntersectsRect, segmentRectClearanceWithin, routeHonorsEndpointSides, normalizeRoutePoints, routeBudgetMetrics, polylineSegments as segmentsOf } from '../shared/geometry.mjs';
 import { arrowheadForPath, fixedArrowheadScales, labelArrowheadMaskPairs, maskCoversArrowhead } from '../shared/arrowhead.mjs';
-import { drawnPathRectClearance, drawnPathViolatesClearance, prepareCrossingPath } from '../shared/route-crossings.mjs';
+import { drawnPathRectClearance, drawnPathViolatesClearance, hasNewPinnedLabelCompetitor, pinnedLabelFitsNewRoute, prepareCrossingPath } from '../shared/route-crossings.mjs';
 import { paintedRouteStrokeWidth, prepareRouteInk, routeInkStaysClear } from '../shared/route-proposal-clearance.mjs';
 import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
 import { layout, layoutFailure, MAX_OWN_ROUTE_DISTANCE, flowStrokeWidth } from './dataflow-layout.mjs';
 import { NODE_WIDTH_CODES, STAGE_WIDTH_CODE, VERTICAL_BOUNDS_CODES } from './dataflow-validation.mjs';
 import { measureLegend } from '../shared/legend.mjs';
+
+export function labelEditFits(index, before, after) {
+  for (const pair of after.arrowheadMasks) {
+    if (pair.startsWith(`${index}/`) || !before.arrowheadMasks.has(pair)) return false;
+  }
+  // An incident label pin can cancel automatic node growth, squeezing
+  // incoming ports together even when every label clears its obstacles.
+  const collisions = scene => collectArrowheadCollisions(scene)
+    .map(({ left, right }) => `${left.relationIndex}/${right.relationIndex}`);
+  const existing = new Set(collisions(before));
+  if (collisions(after).some(pair => !existing.has(pair))) return false;
+
+  for (const [owner, previous] of before.labels) {
+    const rect = after.labels.get(owner);
+    if (!rect) return false;
+    // Standard rendering can accept a clearance warning. Do not introduce
+    // a new tight pair even if the owner's shaft is still the closest.
+    for (const [other, path] of after.paths) {
+      if (other === owner) continue;
+      const gap = drawnPathRectClearance(path, rect, 4);
+      if (gap + 0.0001 < 4 && (owner === index
+        || gap + 0.0001 < drawnPathRectClearance(before.paths.get(other), previous, 4))) return false;
+    }
+    const distance = drawnPathRectClearance(after.paths.get(owner), rect);
+    const next = { rect, distance, paths: after.paths };
+    if (owner === index) {
+      // A single-line plate can interrupt its own straight shaft. Allow
+      // the extra line of a classification plate to clear the entire node.
+      const halfStroke = after.halfStroke(owner);
+      const extraHeight = rect.height - layout.labelH;
+      if (after.coversOwnBend(owner, rect, halfStroke)
+        || !pinnedLabelFitsNewRoute(owner, next, extraHeight ? halfStroke : 0,
+          MAX_OWN_ROUTE_DISTANCE + extraHeight)) return false;
+    } else {
+      const prevDistance = drawnPathRectClearance(before.paths.get(owner), previous);
+      if (distance > Math.max(MAX_OWN_ROUTE_DISTANCE, prevDistance)
+        || hasNewPinnedLabelCompetitor(owner,
+          { rect: previous, distance: prevDistance, paths: before.paths }, next)) return false;
+    }
+  }
+  return true;
+}
 
 export function createDataflowProposals({
   dataflow, nodes, viewBox, probe, capture, automaticShowcase, verifyNodeRowEdit, measurePresentationEdit,
@@ -106,15 +148,18 @@ export function createDataflowProposals({
 
     function referenceLabelGeometry() {
       const paths = new Map();
+      const routedRelations = [];
       for (const [index, flow] of dataflow.flows.entries()) {
         if (nodes.has(flow.from) && nodes.has(flow.to)) {
-          paths.set(index, prepareCrossingPath(segmentsOf(pathFor(flow).points)));
+          const { points } = pathFor(flow);
+          routedRelations.push({ relation: flow, relationIndex: index, points });
+          paths.set(index, prepareCrossingPath(segmentsOf(points)));
         }
       }
       const maskedLabels = resolvedLabelRects.map(rect =>
         ({ relationIndex: rect.relationIndex, ...flowLabelMask(rect.relation, rect) }));
       return {
-        paths,
+        paths, routedRelations,
         labels: new Map(maskedLabels.map(label => [label.relationIndex, label])),
         arrowheadMasks: currentArrowheadMasks(maskedLabels),
         halfStroke(index) {
@@ -154,7 +199,7 @@ export function createDataflowProposals({
       return measuredNodeEditGeometry;
     }
     try {
-      getValidation()();
+      getValidation()(referenceLabelGeometry);
     } catch (error) {
       const measureEdit = (verifyNodeRowEdit && qualityProfile === 'showcase')
         || (measurePresentationEdit && error.archifyDiagnostics?.some(({ code }) =>
