@@ -4,6 +4,8 @@ import { once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { ChromeVisualBrowser, findChrome, PipeCdp } from '../archify/bin/visual-check-browser.mjs';
 import { daemonEnabled, runBrowserTests, startChromeDaemon } from '../scripts/chrome-daemon.mjs';
@@ -135,6 +137,20 @@ test('shared Chrome isolates same-origin state and emulation and releases contex
   await first.resetPage();
   await navigate(first);
   assert.deepEqual(await evaluate(first, '[localStorage.theme, document.cookie]'), ['light', 'theme=light']);
+  // Enabling download notifications in one context must survive another browser attaching.
+  const downloadDir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-dl-'));
+  t.after(() => fs.rmSync(downloadDir, { recursive: true, force: true }));
+  await first.cdp.send('Browser.setDownloadBehavior', {
+    behavior: 'allowAndName', downloadPath: downloadDir, eventsEnabled: true,
+  });
+  const third = new ChromeVisualBrowser(chrome);
+  t.after(() => third.close());
+  await third.sessionPromise;
+  const started = first.cdp.waitFor('Browser.downloadWillBegin', undefined, 5000);
+  await evaluate(first, '(() => { const a = document.createElement("a"); a.href = "data:text/plain,ok"; a.download = "probe.txt"; a.click(); return true; })()');
+  const dl = await started;
+  assert.ok(dl.guid);
+  await third.close();
   await assert.rejects(first.cdp.send('Browser.close'), /shared Chrome/);
   await Promise.all([first.close(), first.close()]);
   assert.deepEqual(await contexts(), [second.browserContextId]);

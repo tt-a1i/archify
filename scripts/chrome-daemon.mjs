@@ -149,12 +149,14 @@ function startPipeMultiplexer(child, socketPath, token, { signal } = {}) {
       if (message.method === 'Browser.downloadWillBegin') {
         const owner = frames.get(message.params?.frameId);
         if (owner) {
-          if (message.params?.guid) {
-            downloads.set(message.params.guid, owner);
-            owner.downloads.add(message.params.guid);
-          }
-          if (!owner.socket.destroyed && owner.socket.writable) {
-            owner.socket.write(`${JSON.stringify(message)}\0`);
+          if (owner.downloadEvents) {
+            if (message.params?.guid) {
+              downloads.set(message.params.guid, owner);
+              owner.downloads.add(message.params.guid);
+            }
+            if (!owner.socket.destroyed && owner.socket.writable) {
+              owner.socket.write(`${JSON.stringify(message)}\0`);
+            }
           }
         } else {
           for (const candidate of clients) {
@@ -167,7 +169,7 @@ function startPipeMultiplexer(child, socketPath, token, { signal } = {}) {
         const guid = message.params?.guid;
         const owner = guid ? downloads.get(guid) : null;
         if (owner) {
-          if (!owner.socket.destroyed && owner.socket.writable) {
+          if (owner.downloadEvents && !owner.socket.destroyed && owner.socket.writable) {
             owner.socket.write(`${JSON.stringify(message)}\0`);
           }
           if (message.params?.state === 'completed' || message.params?.state === 'canceled') {
@@ -223,8 +225,14 @@ function startPipeMultiplexer(child, socketPath, token, { signal } = {}) {
           socket.write(`${JSON.stringify({ id: message.id, error: { message: 'Cannot close a shared Chrome process' } })}\0`);
           continue;
         }
-        if (message.method === 'Browser.setDownloadBehavior' && message.params?.eventsEnabled) {
-          client.downloadEvents = true;
+        if (message.method === 'Browser.setDownloadBehavior') {
+          if (message.params?.eventsEnabled) client.downloadEvents = true;
+          else if (message.params?.eventsEnabled === false) client.downloadEvents = false;
+          // Chromium applies eventsEnabled connection-wide and defaults omitted
+          // flags to false; keep it enabled while any client is subscribed.
+          if ([...clients].some((candidate) => candidate.downloadEvents)) {
+            message = { ...message, params: { ...message.params, eventsEnabled: true } };
+          }
         }
         const globalId = nextId++;
         inFlight.set(globalId, {
