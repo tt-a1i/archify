@@ -500,6 +500,8 @@ node bin/archify.mjs deliver workflow examples/agent-tool-call.workflow.json /tm
 
 ## インストール方法
 
+手動でアップロードする場合は、[GitHub Releases](https://github.com/tt-a1i/archify/releases) の Archify 最新安定版から `archify.zip` をダウンロードしてください。
+
 | 環境 | インストール先または方法 | 機能 |
 |---|---|---|
 | **Claude Code** | `~/.claude/skills/` または `.claude/skills/` | レンダラー + 検証ワークフローのフル機能 |

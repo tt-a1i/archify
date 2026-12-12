@@ -65,14 +65,6 @@ Compare against the last reviewed head, resolve outstanding findings, and inspec
 
 Finish when the agreed outcome is delivered, relevant evidence is sufficient, and no acceptance blockers remain. Report non-blocking limitations. A review conclusion does not itself authorize a GitHub approval or merge; follow the authorized action and [final integration requirements](CONTRIBUTING.md#final-integration-and-follow-up).
 
-## Integrating a sole generated ZIP conflict
+## Reviewing package changes
 
-When integration is authorized and the reviewed source is ready, the optional helper can handle a conflict limited to `archify.zip`. Fetch the target branch, check out the candidate in a clean linked worktree on a branch, and record both full commit SHAs. With the canonical build runtime on `PATH`, first inspect:
-
-```sh
-node scripts/integrate-pr-zip.mjs --base origin/dev --expect-head FULL_PR_HEAD --expect-base FETCHED_DEV_SHA
-```
-
-The default leaves the index and working tree unchanged. Add `--apply` to merge and run the existing canonical ZIP builder. Source conflicts, dirty state, ongoing Git operations, or changed pins stop the operation. The helper verifies non-ZIP source against Git's combined tree and leaves an **uncommitted merge** for inspection, preserving both contributions. It does not fetch, commit, push, approve, or merge a GitHub PR.
-
-Inspect the source delta and staged archive, then perform only the authorized commit/push steps. If building fails, inspect the retained merge state and follow the reported recovery instructions; builder edits may remain after aborting. Final-head CI, including the existing ZIP freshness check, is still required. Reuse unaffected source and generation evidence with its original identities and explain why it applies; an archive-only refresh or unrelated base movement does not by itself require repeating the generation matrix.
+Review the tracked Skill sources and build inputs. Keep the root `archify.zip` out of the diff. Check that `zip-freshness` reproduced identical bytes on the candidate SHA and that package smoke verified the downloaded artifact's SHA-256 before extraction. For releases, verify that the workflow built twice from the tag and uploaded the same `archify.zip` it smoke-tested. Follow the [release checklist](CONTRIBUTING.md#release-checklist) for historical tag checks.

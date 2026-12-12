@@ -12,6 +12,8 @@ on:
       - 'archify/renderers/shared/sidecar-path.mjs'
       - 'scripts/stage-clean-skill.mjs'
       - 'scripts/package-archive.mjs'
+      - 'scripts/build-zip.sh'
+      - 'scripts/write-deterministic-zip.mjs'
       - 'scripts/third-party-notices-contract.mjs'
   push:
     branches: [main, dev]
@@ -25,6 +27,8 @@ on:
       - 'archify/renderers/shared/sidecar-path.mjs'
       - 'scripts/stage-clean-skill.mjs'
       - 'scripts/package-archive.mjs'
+      - 'scripts/build-zip.sh'
+      - 'scripts/write-deterministic-zip.mjs'
       - 'scripts/third-party-notices-contract.mjs'
     tags:
       - 'archify-dsh-v*'
@@ -74,7 +78,10 @@ jobs:
           version: 10
           package_json_file: integrations/deepseek-harness/package.json
       - name: Real tarball install, discovery, package-smoke, uninstall
-        run: node integrations/deepseek-harness/scripts/distribution-acceptance.mjs
+        shell: bash
+        run: |
+          scripts/build-zip.sh "$RUNNER_TEMP/archify.zip"
+          node integrations/deepseek-harness/scripts/distribution-acceptance.mjs --archive "$RUNNER_TEMP/archify.zip"
 
   adapter-release:
     name: adapter release (${{ matrix.os }})
@@ -104,8 +111,10 @@ jobs:
         run: node --test integrations/deepseek-harness/test/adapter-staging.test.mjs
         shell: bash
       - name: Real DSH distribution acceptance
-        run: node integrations/deepseek-harness/scripts/distribution-acceptance.mjs
         shell: bash
+        run: |
+          scripts/build-zip.sh "$RUNNER_TEMP/archify.zip"
+          node integrations/deepseek-harness/scripts/distribution-acceptance.mjs --archive "$RUNNER_TEMP/archify.zip"
 
   publish:
     name: publish to npm
