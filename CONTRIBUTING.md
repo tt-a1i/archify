@@ -292,7 +292,8 @@ the selected groups without running tests or creating Windows fixtures.
 The test runners accept `--concurrency=N` to tune the number of simultaneous
 test files on Node 18.19+, for example `pnpm run test:focus test/geometry.test.mjs --concurrency=4`. Headless
 repository and compatibility runs default to the available CPU count, capped
-at 8. Setting `ARCHIFY_CHROME` or running `test:browser` keeps the default at 2.
+at 8. Setting `ARCHIFY_CHROME` keeps the ordinary repository runner at 2.
+The root `test:browser` gate defaults to 4 with shared Chrome and 2 with independent processes.
 Older Node versions that lack this concurrency option retain Node's default.
 Compare timing and results on the same machine before increasing concurrency;
 browser tests can become slower or unstable under CPU contention.
@@ -330,7 +331,16 @@ ARCHIFY_CHROME="/path/to/chrome" pnpm run test:browser
 ```
 
 This command requires a usable Chrome/Chromium and fails when none is available.
-Its maintained file list is in `scripts/browser-test-inventory.mjs`; add new browser
+The root and website browser gates share a headless Chrome process over a
+private, token-authenticated local IPC daemon (`--remote-debugging-pipe`)
+across files in one invocation. Each browser instance uses a separate incognito
+context. Suites that need desktop pointer settings share a second process. Set
+`ARCHIFY_CHROME_NO_DAEMON=1` to compare with independent processes. Tests
+requiring a fresh profile or process can pass `{ isolatedProcess: true }` to
+`ChromeVisualBrowser`. Custom launchers and environments always use the
+dedicated DevTools pipe.
+
+The root gate's maintained file list is in `scripts/browser-test-inventory.mjs`; add new browser
 suites there so both workflows keep the same coverage. `pnpm run test:full`
 retains optional browser skips. `pnpm run test:webm` runs the Viewer artifacts,
 Story media, and checked-in site-language integration. Website CI runs the

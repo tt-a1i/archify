@@ -10,7 +10,8 @@ export async function observeArtifact({ artifactPath, graph, chromePath, screens
   if (!fs.statSync(artifact).isFile()) throw new Error('artifact must be a regular file');
   const chrome = chromePath || findChrome();
   if (!chrome) throw new Error('Chrome is required for independent rendered observations');
-  const browser = new ChromeVisualBrowser(chrome);
+  // The grader attests that this observation's on-disk profile was removed.
+  const browser = new ChromeVisualBrowser(chrome, { isolatedProcess: true });
   try {
     const session = await browser.sessionPromise;
     const send = (method, params = {}) => browser.cdp.send(method, params, session);

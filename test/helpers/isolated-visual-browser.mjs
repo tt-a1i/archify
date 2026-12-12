@@ -2,7 +2,7 @@ import { ChromeVisualBrowser } from '../../archify/bin/visual-check.mjs';
 
 // A new incognito context isolates storage, cache and pages without a new Chrome process per check.
 export async function isolatedVisualBrowser(browser) {
-  const { browserContextId } = await browser.cdp.send('Target.createBrowserContext');
+  const { browserContextId } = await browser.cdp.send('Target.createBrowserContext', { disposeOnDetach: true });
   try {
     const { targetId } = await browser.cdp.send('Target.createTarget', {
       url: 'about:blank', browserContextId,
@@ -55,7 +55,7 @@ export function createSharedVisualBrowser(chromePath, { createBrowser } = {}) {
       await Promise.race([start(), crashed]);
       if (crashError) throw crashError;
       const { browserContextId } = await Promise.race([
-        browser.cdp.send('Target.createBrowserContext'), crashed,
+        browser.cdp.send('Target.createBrowserContext', { disposeOnDetach: true }), crashed,
       ]);
       try {
         const { targetId } = await Promise.race([browser.cdp.send('Target.createTarget', {
