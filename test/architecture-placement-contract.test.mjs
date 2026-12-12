@@ -365,6 +365,31 @@ test('architecture auto placement keeps overlapping scopes on the canvas', async
   assert.ok(report.components.every(card => !Object.hasOwn(card, 'pos')));
 });
 
+test('architecture auto placement fits nested padding within overlapping scopes before validation', async t => {
+  const { input, run } = workspace(t);
+  const spec = {
+    schema_version: 1,
+    diagram_type: 'architecture',
+    meta: { title: 'Overlapping scopes', output: 'diagram.html' },
+    layout: { mode: 'auto' },
+    components: ['a', 'b', 'c', 'd'].map(id => ({ id, type: 'backend', label: id })),
+    connections: [],
+    boundaries: [
+      { kind: 'region', label: 'Runtime', wraps: ['a', 'c', 'd'], pad: 0 },
+      { kind: 'region', label: 'Compliance', wraps: ['a', 'b', 'c'] },
+      { kind: 'security-group', label: 'Private', wraps: ['a', 'b'], pad: 60 },
+    ],
+  };
+  fs.writeFileSync(input, JSON.stringify(spec));
+  const report = await run(['validate', 'architecture', input, '--layout-json'], 0);
+  assert.equal(report.ok, true);
+  assert.ok(report.boundaries.every(frame => frame.x >= 0 && frame.y >= 0));
+  const [, outer, inner] = report.boundaries;
+  assert.ok(outer.x + 8 <= inner.x && outer.y + 24 <= inner.y);
+  assert.ok(outer.x + outer.width >= inner.x + inner.width + 8);
+  assert.ok(outer.y + outer.height >= inner.y + inner.height + 8);
+});
+
 test('architecture auto placement leaves a gap and a clear title above nested frames with default padding', () => {
   const spec = mixedPlacementSpec();
   spec.components = ['api', 'db'].map(id => ({ id, type: 'backend', label: id, tag: 'OPS' }));
