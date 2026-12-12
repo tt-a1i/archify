@@ -6,6 +6,10 @@
        ============================================================ */
     Archify.viewerChromeLayout = (function () {
       var html = document.documentElement;
+      var toolbar = document.querySelector('.toolbar');
+      var header = document.querySelector('.container > .header');
+      var row = header && header.querySelector('.header-row');
+      var title = row && row.querySelector('h1');
       var container = document.querySelector('.diagram-container');
       var svg = container && container.querySelector(':scope > svg');
       var nav = container && container.querySelector('.diagram-nav');
@@ -22,6 +26,27 @@
       var probeFallbackReserve = 0;
       var lastReceipt = null;
       var SAFE_GAP = 10;
+      // 13-menus.css switches to the mobile toolbar at max-width: 720px.
+      var MOBILE_MAX_WIDTH = 720;
+      // Keep room for a line of twelve full-width characters before stacking.
+      var MIN_TITLE_EM = 12;
+
+      function fitHeader() {
+        if (!toolbar || !title || window.innerWidth <= MOBILE_MAX_WIDTH) return;
+        var tools = toolbar.getBoundingClientRect();
+        if (!usable(tools)) return;
+        // Compute the side-by-side budget even when the toolbar is above the title.
+        var defaultSpace = Number(window.getComputedStyle(header).getPropertyValue('--archify-toolbar-reserve-rem'))
+          * parseFloat(window.getComputedStyle(html).fontSize);
+        var space = Math.max(defaultSpace, tools.width + parseFloat(window.getComputedStyle(row).columnGap));
+        // The fit-content row includes the dot, gaps and any localized preset badge.
+        var extras = row.getBoundingClientRect().width - title.getBoundingClientRect().width;
+        var minimum = MIN_TITLE_EM * parseFloat(window.getComputedStyle(title).fontSize) + extras;
+        var stack = header.clientWidth - space < minimum;
+        header.style.setProperty('--archify-toolbar-space', space + 'px');
+        header.style.setProperty('--archify-toolbar-height', tools.height + 'px');
+        header.toggleAttribute('data-toolbar-above', stack);
+      }
 
       function visible(element) {
         if (!element || element.hidden) return false;
@@ -82,7 +107,7 @@
       function eligible() {
         return Boolean(
           container && svg && nav &&
-          window.innerWidth > 720 &&
+          window.innerWidth > MOBILE_MAX_WIDTH &&
           html.getAttribute('data-embed') !== 'true' &&
           (!window.matchMedia || !window.matchMedia('print').matches) &&
           visible(nav)
@@ -218,6 +243,7 @@
       }
       function measure() {
         frame = 0;
+        fitHeader();
         scheduleLift();
         if (probingBaseline) return null;
         if (!eligible()) return clear({ preserveBaseline: !cameraAtBaseline() });
@@ -363,7 +389,7 @@
       if (document.fonts && document.fonts.ready) document.fonts.ready.then(reprobe).catch(function () {});
       if (typeof ResizeObserver === 'function') {
         var resizeObserver = new ResizeObserver(schedule);
-        [nav, svg, legend].forEach(function (element) { if (element) resizeObserver.observe(element); });
+        [toolbar, header, nav, svg, legend].forEach(function (element) { if (element) resizeObserver.observe(element); });
         // Camera zoom changes outer page flow without changing intrinsic SVG
         // size. Follow that box for dock placement, independently of scrolling
         // and the baseline stage-rail measurement.

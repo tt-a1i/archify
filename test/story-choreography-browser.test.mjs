@@ -705,9 +705,13 @@ test('Story Stage seeks by pointer and keyboard at 320px and 768px', { skip: !ch
       const slider = document.getElementById('stage-range');
       slider.scrollIntoView({ block: 'nearest' });
       const box = slider.getBoundingClientRect();
-      return { width: box.width, x: box.left + 0.8 * box.width, y: box.top + box.height / 2, value: Number(slider.value) };
+      const tick = document.querySelector('.timeline-ticks i');
+      return { width: box.width, x: box.left + 0.8 * box.width, y: box.top + box.height / 2, value: Number(slider.value), tick: parseFloat(tick.style.left), overflow: document.documentElement.scrollWidth > innerWidth };
     })()`);
     assert.ok(target.width >= 100, `${width}px viewport has a usable seek track`);
+    assert.equal(target.overflow, false);
+    const expectedTick = await read("4 / Number(document.getElementById('stage-range').max) * 100");
+    assert.ok(Math.abs(target.tick - expectedTick) < 0.001, 'the tick marks the second step start');
     const { x, y } = target;
     for (const type of ['mousePressed', 'mouseReleased']) {
       await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });

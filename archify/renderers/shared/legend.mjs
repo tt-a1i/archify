@@ -1,3 +1,4 @@
+import { rendererEnv } from './renderer-context.mjs';
 import { throwDiagnosticError } from './diagnostics.mjs';
 import {
   DECLARED_WIDE_READER_RATIO,
@@ -207,7 +208,7 @@ export function measureLegend(entries, {
   // that the title would otherwise meet at the proposed height.
   function heightRepair(diagnostic) {
     if (!fixedViewBox) return;
-    const showcaseQuality = (process.env.ARCHIFY_QUALITY_PROFILE || qualityProfile) === 'showcase';
+    const showcaseQuality = (rendererEnv().ARCHIFY_QUALITY_PROFILE || qualityProfile) === 'showcase';
     let clearTop = minTitleY;
     for (const obstacle of obstacles) {
       const bottom = obstacle.start

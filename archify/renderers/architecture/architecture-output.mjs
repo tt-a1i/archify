@@ -1,3 +1,4 @@
+import { rendererEnv } from '../shared/renderer-context.mjs';
 import { layout } from './architecture-boundaries.mjs';
 import {
   readerMinimumTextPx, minimumArchitectureSourceTextPx, hasAutomaticRouteGeometry, routeMarkerScale,
@@ -253,7 +254,7 @@ export function createArchitectureOutput({
     // shrinking a semantically rich graph to the universal emergency floor.
     const readerMinimumText = arch.meta?.viewBox ? '' : ` data-reader-min-text="${readerMinimumTextPx}"`;
     const readerPrimaryText = arch.meta?.viewBox ? '' : ' data-reader-primary-text="14"';
-    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(arch.meta, undefined, process.env.ARCHIFY_QUALITY_PROFILE)} ${NODE_CARD_ATTR}${readerFit}${readerMinimumText}${readerPrimaryText}>
+    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(arch.meta, undefined, rendererEnv().ARCHIFY_QUALITY_PROFILE)} ${NODE_CARD_ATTR}${readerFit}${readerMinimumText}${readerPrimaryText}>
 ${svgAccessibleText(arch.meta, 'architecture')}
 ${renderDefinitions(markerDefinitions.join(''))}
 ${nodeCardStyle()}

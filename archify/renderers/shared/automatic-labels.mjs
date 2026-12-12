@@ -1,6 +1,7 @@
-import { normalizeRoutePoints, rectsOverlap, segmentRectClearanceWithin } from './geometry.mjs';
-import { createSpatialGrid } from './spatial-grid.mjs';
+import { cachedNormalizedRoutePoints } from './route-shape-cache.mjs';
+import { rectsOverlap, segmentRectClearanceWithin } from './geometry.mjs';
 import { maskCoversArrowhead } from './arrowhead.mjs';
+import { createSpatialGrid } from './spatial-grid.mjs';
 
 export function fallbackLabelRouteDistance(label) {
   return label.height * 2;
@@ -13,13 +14,14 @@ export function placeAutomaticLabels({
   gridSweep = false, maxOwnRouteDistance = Infinity, protectedEndpoints = new Map(), onlyProtectedEndpoints = false,
   arrowheads = [], clearanceBorders = [], ownershipMargin = 0, repairOwnership = false, searchBand = false,
   coversRouteStroke = () => false, coversOwnShaft, coversFrame, preferShaftAttachment = false,
+  blockedShafts, pureBandChecks = false,
   canMove = () => true, allowsPlacement = () => true, requiresPlacement = () => false,
 }) {
   const preferRouteMidpoint = Boolean(coversOwnShaft);
   const placed = [...labels];
   const obstacles = [...components, ...titles];
   const segments = routes.flatMap(({ relationIndex, points }) => {
-    const normalized = normalizeRoutePoints(points);
+    const normalized = cachedNormalizedRoutePoints(points);
     return normalized.slice(1).map((end, index) => ({ relationIndex, start: normalized[index], end }));
   });
   const inside = rect => (
@@ -83,7 +85,7 @@ export function placeAutomaticLabels({
     for (const component of components) {
       const dx = Math.max(rect.x - component.x - component.width, component.x - rect.x - rect.width, 0);
       const dy = Math.max(rect.y - component.y - component.height, component.y - rect.y - rect.height, 0);
-      distance = Math.min(distance, Math.hypot(dx, dy));
+      if (!(dx >= distance || dy >= distance)) distance = Math.min(distance, Math.hypot(dx, dy));
     }
     return distance;
   };
@@ -200,6 +202,7 @@ export function placeAutomaticLabels({
       const distance = dx * dx + dy * dy;
       if (!bestMasksShaft && bestCardGap === 0 && bestGap === 0 && distance >= bestDistance) return false;
       const gap = preferShaftAttachment ? distanceToOwner(rect, ownSegments) : 0;
+      if (!bestMasksShaft && bestCardGap === 0 && gap > bestGap) return false;
       const cardGap = preferShaftAttachment ? Math.max(0, gap - cardDistance(rect, gap)) : 0;
       const order = cardGap - bestCardGap || gap - bestGap || distance - bestDistance;
       if (!bestMasksShaft && order >= 0) return false;
@@ -215,6 +218,10 @@ export function placeAutomaticLabels({
       return false;
     };
     const blockers = [...obstacles, ...placed.filter((_, i) => i !== index)];
+    // In side-only placement, crossing a straight part of the drawn
+    // shaft always fails the exact stroke test. Use just its centerline
+    // here. The full stroke and rounded corners are still checked below.
+    const shafts = blockedShafts?.get(label.relationIndex) ?? [];
     const zones = protectedEndpoints.get(label.relationIndex) ?? [];
     const perSegment = Math.max(1, Math.floor(24_000 / ownSegments.length));
     for (const segment of ownSegments) {
@@ -257,17 +264,41 @@ export function placeAutomaticLabels({
       // Round the far edge outward so building the band cannot lose an overlap
       // at the last station. The sample checks use the exact plate dimensions.
       const bandSpan = high - low + span + 2 * Number.EPSILON * (high + span);
+      // With an unmasked winner and no attachment penalty, squared
+      // distance is the last tie-breaker. The perpendicular component
+      // alone can rule out a row. Charge every station even on a miss:
+      // subsequent segments and labels share the same probe allowance.
+      const sample = { ...label };
+      const straight = preferShaftAttachment && ownSegments.length === 1
+        && Math.abs(end[axis] - start[axis]) >= 1 && thickness >= 1 && span >= 1;
       for (const offset of offsets) {
+        const across = offset + thickness / 2 - (horizontal ? anchorY : anchorX);
+        const acrossSquared = across * across;
+        // On a single straight shaft the perpendicular gap is also a
+        // lower bound on the attachment distance. Stay outside the
+        // segment intersection tolerance and keep equality for ties.
+        const line = start[1 - axis];
+        const gap = straight ? Math.max(offset - line, line - (offset + thickness)) : 0;
+        if (pureBandChecks && !bestMasksShaft && bestCardGap === 0
+            && ((bestGap === 0 && acrossSquared >= bestDistance) || gap > Math.max(1, bestGap))) {
+          remainingBandProbes -= Math.min(remainingBandProbes, run.length);
+          if (!remainingBandProbes) return best;
+          continue;
+        }
         const band = horizontal
           ? { x: low, y: offset, width: bandSpan, height: thickness }
           : { x: offset, y: low, width: thickness, height: bandSpan };
         const markers = arrowheads.filter(({ marker }) => marker && rectsOverlap(band, marker.bounds));
         const nearZones = zones.filter(zone => rectsOverlap(band, zone));
+        for (const shaft of shafts) if (rectsOverlap(band, shaft)) nearZones.push(shaft);
         const nearby = blockers.filter(obstacle => rectsOverlap(band, obstacle, 2));
-        const sample = { ...label };
         stationsInRow: for (const position of run) {
           if (!remainingBandProbes) return best;
           remainingBandProbes -= 1;
+          if (pureBandChecks && !bestMasksShaft && bestGap === 0 && bestCardGap === 0) {
+            const along = position + span / 2 - (horizontal ? anchorX : anchorY);
+            if (along * along + acrossSquared >= bestDistance) continue;
+          }
           sample.x = horizontal ? position : offset;
           sample.y = horizontal ? offset : position;
           if (!inside(sample) || sample.y + sample.height > placementBottom) continue;
@@ -550,6 +581,7 @@ export function placeAutomaticLabels({
     ))));
     if (fallback) placed[index] = fallback;
   };
+  const misses = pureBandChecks && preferRouteMidpoint ? new Map() : null;
   let pending = placed.flatMap((label, index) => !pinned(label) && canMove(label) ? [index] : []);
   // A later label can vacate the only slot available to an earlier one.
   // Retry only unresolved labels after a move; accepted placements clear all
@@ -559,8 +591,22 @@ export function placeAutomaticLabels({
     let moved = false;
     for (const index of pending) {
       const before = placed[index];
+      // A failed midpoint search is deterministic until another label
+      // moves. A shorter remaining budget can only visit a prefix of the
+      // same failed probes. Debit that prefix on every retry.
+      const miss = misses?.get(index);
+      if (miss) {
+        remainingBandProbes -= Math.min(remainingBandProbes, miss);
+        continue;
+      }
+      const available = remainingBandProbes;
       placeLabel(index, gridSweep && pass === 0);
-      moved ||= placed[index] !== before;
+      if (placed[index] !== before) {
+        misses?.clear();
+        moved = true;
+      } else if (misses && available > remainingBandProbes) {
+        misses.set(index, available - remainingBandProbes);
+      }
     }
     if (!moved) break;
     pending = pending.filter(index => needsPlacement(placed[index], index) || coversOwnShaft?.(placed[index]));

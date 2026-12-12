@@ -17,7 +17,7 @@ import {
   routeMatchesPresetFamily,
 } from './workflow-pins.mjs';
 import {
-  compareCost, corridorViaX, createWorkflowRouteCandidates, rectToBounds, routeBounds,
+  TRACK_PITCH_PX, compareCost, corridorViaX, createWorkflowRouteCandidates, rectToBounds, routeBounds,
 } from './workflow-route-candidates.mjs';
 
 const ROUTE_COORDINATE_SCALE = 1000;
@@ -178,9 +178,11 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
   } = scene;
 
   const obstacleGrid = createSpatialGrid(OBSTACLE_CELL);
+  let leftmostNodeEdge = Infinity;
   let rightmostNodeEdge = 0;
   for (const node of nodes.values()) {
     obstacleGrid.insert(rectToBounds(node), { kind: 'node', node, bounds: rectToBounds(node) });
+    leftmostNodeEdge = Math.min(leftmostNodeEdge, node.x);
     rightmostNodeEdge = Math.max(rightmostNodeEdge, node.x + node.width);
   }
   let rightmostRoutedEdge = Number.NEGATIVE_INFINITY;
@@ -192,7 +194,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
   const pathCache = new Map();
   const readableSideCache = new Map();
 
-  const candidates = createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache });
+  const candidates = createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, leftmostNodeEdge, rightmostNodeEdge });
   const {
     routeClearsUnrelatedNodes, firstRouteNodeCollision, candidateLabelRect, sceneLabelObstacles,
     readableCandidateIsFeasible, readablePresetRejection, isReadableAutomaticRoute,
@@ -643,6 +645,14 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     return edgeSides(edge);
   }
   const automaticPorts = new Map([...automaticPortSpread(portRelations, nodes, {
+    // In a stack all sources share an x coordinate. Give the nearest stage
+    // the near end of the target's top edge so longer exits can pass outside.
+    orderFor(edge, endpoint, side) {
+      if (!layoutFeedback.nestStackExits || endpoint !== 'target' || side !== 'top') return;
+      const from = nodes.get(edge.from), to = nodes.get(edge.to);
+      if (from.lane === to.lane || from.cx === to.cx) return;
+      return Math.sign(to.cx - from.cx) * (to.cy - from.cy);
+    },
     spacingFor: (left, right) => portOriginals.has(left) || portOriginals.has(right)
       ? Math.max(HARD_ROUTE_RHYTHM.interior,
         (workflowLabelWidth(left.label, left) + workflowLabelWidth(right.label, right)) / 2 + 8) : 14,
@@ -690,7 +700,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     const candidates = [];
     const extent = verticalSide ? node.height : node.width;
     const direction = (verticalSide ? counterpart.cy : counterpart.cx) >= center[axis] ? 1 : -1;
-    for (let offset = 0; offset <= extent / 2 - 16; offset += 12) {
+    for (let offset = 0; offset <= extent / 2 - 16; offset += TRACK_PITCH_PX) {
       for (const sign of [direction, -direction]) {
         const point = [...center];
         point[axis] += sign * offset;

@@ -1,3 +1,4 @@
+import { runCliInProcess } from './helpers/cli.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -36,9 +37,7 @@ function runMigration(source, destination, { importModule, env, output } = {}) {
   const preload = importModule ? ['--input-type=module', '--eval',
     `await import(${JSON.stringify(pathToFileURL(importModule).href)}); await import(${JSON.stringify(pathToFileURL(cli).href)})`,
   ] : [];
-  return spawnSync(process.execPath, [
-    ...preload,
-    cli,
+  const args = [
     'migrate',
     'workflow',
     source,
@@ -47,16 +46,14 @@ function runMigration(source, destination, { importModule, env, output } = {}) {
     '2',
     ...(output !== undefined ? ['--output', output] : []),
     '--json',
-  ], {
-    encoding: 'utf8',
-    ...(env ? { env: { ...process.env, ...env } } : {}),
-  });
+  ];
+  const options = env ? { env: { ...process.env, ...env } } : {};
+  if (importModule) return spawnSync(process.execPath, [...preload, cli, ...args], { encoding: 'utf8', ...options });
+  return runCliInProcess(args, options);
 }
 
 function runValidation(source) {
-  return spawnSync(process.execPath, [cli, 'validate', 'workflow', source, '--json'], {
-    encoding: 'utf8',
-  });
+  return runCliInProcess(['validate', 'workflow', source, '--json']);
 }
 
 function parseJsonOutput(result) {
@@ -229,14 +226,14 @@ test('document migration treats a legacy explicit viewBox as capacity and expand
   assert.deepEqual(migration.newSchemaDiagnostics, []);
 });
 
-test('CLI atomically commits a capacity-expanded migration and preserves source bytes', () => {
+test('CLI atomically commits a capacity-expanded migration and preserves source bytes', async () => {
   const source = path.join(tmp, 'height-capacity-source.workflow.json');
   const destination = path.join(tmp, 'height-capacity-destination.workflow.json');
   const sourceBytes = Buffer.from(`${JSON.stringify(heightConstrainedWorkflow(), null, 2)}\n`);
   fs.writeFileSync(source, sourceBytes);
   fs.writeFileSync(destination, 'destination sentinel\n');
 
-  const result = runMigration(source, destination);
+  const result = await runMigration(source, destination);
 
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.deepEqual(fs.readFileSync(source), sourceBytes, 'the CLI must preserve source bytes');
@@ -258,7 +255,7 @@ test('CLI atomically commits a capacity-expanded migration and preserves source 
   assert.deepEqual(report.newSchemaDiagnostics, []);
 });
 
-test('CLI migration can repair a missing legacy output only in the v2 destination', () => {
+test('CLI migration can repair a missing legacy output only in the v2 destination', async () => {
   const source = copyFixture('missing-output-source.workflow.json', (workflow) => {
     delete workflow.meta.output;
     return workflow;
@@ -266,12 +263,12 @@ test('CLI migration can repair a missing legacy output only in the v2 destinatio
   const destination = path.join(tmp, 'missing-output-destination.workflow.json');
   const sourceBytes = fs.readFileSync(source);
 
-  const withoutReplacement = runMigration(source, destination);
+  const withoutReplacement = await runMigration(source, destination);
   assert.notEqual(withoutReplacement.status, 0);
   assert.equal(fs.existsSync(destination), false);
   assert.deepEqual(fs.readFileSync(source), sourceBytes);
 
-  const result = runMigration(source, destination, { output: 'migrated/legacy-workflow.html' });
+  const result = await runMigration(source, destination, { output: 'migrated/legacy-workflow.html' });
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.deepEqual(fs.readFileSync(source), sourceBytes, 'migration must not repair the source in place');
   const migrated = JSON.parse(fs.readFileSync(destination, 'utf8'));
@@ -280,7 +277,7 @@ test('CLI migration can repair a missing legacy output only in the v2 destinatio
   assert.equal(parseJsonOutput(result).ok, true);
 });
 
-test('CLI migration repairs an invalid legacy output only with an explicit portable replacement', () => {
+test('CLI migration repairs an invalid legacy output only with an explicit portable replacement', async () => {
   const source = copyFixture('invalid-output-source.workflow.json', (workflow) => {
     workflow.meta.output = '/tmp/legacy-workflow.html';
     return workflow;
@@ -288,20 +285,20 @@ test('CLI migration repairs an invalid legacy output only with an explicit porta
   const destination = path.join(tmp, 'invalid-output-destination.workflow.json');
   const sourceBytes = fs.readFileSync(source);
 
-  const result = runMigration(source, destination, { output: 'migrated/portable-workflow.html' });
+  const result = await runMigration(source, destination, { output: 'migrated/portable-workflow.html' });
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.deepEqual(fs.readFileSync(source), sourceBytes);
   assert.equal(JSON.parse(fs.readFileSync(destination, 'utf8')).meta.output, 'migrated/portable-workflow.html');
 
   const rejectedDestination = path.join(tmp, 'invalid-replacement-destination.workflow.json');
-  const rejected = runMigration(source, rejectedDestination, { output: '/tmp/not-portable.html' });
+  const rejected = await runMigration(source, rejectedDestination, { output: '/tmp/not-portable.html' });
   assert.notEqual(rejected.status, 0);
   assert.equal(fs.existsSync(rejectedDestination), false);
   assert.deepEqual(fs.readFileSync(source), sourceBytes);
   assert.ok(parseJsonOutput(rejected).diagnostics.some(({ code }) => code.startsWith('output/')));
 });
 
-test('CLI migration replacement does not hide malformed non-output schema errors', () => {
+test('CLI migration replacement does not hide malformed non-output schema errors', async () => {
   const source = copyFixture('malformed-non-output-source.workflow.json', (workflow) => {
     delete workflow.meta.title;
     delete workflow.meta.output;
@@ -310,7 +307,7 @@ test('CLI migration replacement does not hide malformed non-output schema errors
   const destination = path.join(tmp, 'malformed-non-output-destination.workflow.json');
   const sourceBytes = fs.readFileSync(source);
 
-  const result = runMigration(source, destination, { output: 'migrated/repaired-output.html' });
+  const result = await runMigration(source, destination, { output: 'migrated/repaired-output.html' });
   assert.notEqual(result.status, 0);
   assert.equal(fs.existsSync(destination), false);
   assert.deepEqual(fs.readFileSync(source), sourceBytes);
@@ -363,13 +360,13 @@ test('document migration defaults an omitted profile to standard', () => {
   assert.equal(standalone.ok, true, JSON.stringify(standalone.diagnostics, null, 2));
 });
 
-test('CLI migration ignores ambient standard for an authored showcase workflow', () => {
+test('CLI migration ignores ambient standard for an authored showcase workflow', async () => {
   const source = path.join(tmp, 'authored-showcase-source.workflow.json');
   const destination = path.join(tmp, 'authored-showcase-destination.workflow.json');
   const sourceBytes = Buffer.from(`${JSON.stringify(profileDivergenceWorkflow(), null, 2)}\n`);
   fs.writeFileSync(source, sourceBytes);
 
-  const migration = runMigration(source, destination, {
+  const migration = await runMigration(source, destination, {
     env: { ARCHIFY_QUALITY_PROFILE: 'standard' },
   });
 
@@ -384,7 +381,7 @@ test('CLI migration ignores ambient standard for an authored showcase workflow',
   )), JSON.stringify(report, null, 2));
 });
 
-test('CLI migration ignores ambient showcase for an authored standard workflow', () => {
+test('CLI migration ignores ambient showcase for an authored standard workflow', async () => {
   const source = path.join(tmp, 'authored-standard-source.workflow.json');
   const destination = path.join(tmp, 'authored-standard-destination.workflow.json');
   const document = profileDivergenceWorkflow();
@@ -392,7 +389,7 @@ test('CLI migration ignores ambient showcase for an authored standard workflow',
   const sourceBytes = Buffer.from(`${JSON.stringify(document, null, 2)}\n`);
   fs.writeFileSync(source, sourceBytes);
 
-  const migration = runMigration(source, destination, {
+  const migration = await runMigration(source, destination, {
     env: { ARCHIFY_QUALITY_PROFILE: 'showcase' },
   });
 
@@ -406,12 +403,12 @@ test('CLI migration ignores ambient showcase for an authored standard workflow',
   assert.equal(standalone.ok, true, JSON.stringify(standalone.diagnostics, null, 2));
 });
 
-test('CLI migration makes the blocking new-schema diagnostic primary over pre-existing findings', () => {
+test('CLI migration makes the blocking new-schema diagnostic primary over pre-existing findings', async () => {
   const source = path.join(tmp, 'blocking-diagnostic-source.workflow.json');
   const destination = path.join(tmp, 'blocking-diagnostic-destination.workflow.json');
   fs.writeFileSync(source, `${JSON.stringify(profileDivergenceWorkflow(), null, 2)}\n`);
 
-  const migration = runMigration(source, destination, {
+  const migration = await runMigration(source, destination, {
     env: { ARCHIFY_QUALITY_PROFILE: 'showcase' },
   });
 
@@ -427,12 +424,12 @@ test('CLI migration makes the blocking new-schema diagnostic primary over pre-ex
   assert.ok(report.diagnostics.some(({ code }) => code === 'workflow/column-capacity'));
 });
 
-test('workflow migration remaps absolute x coordinates, expands only the constrained viewBox axis, and reports hashes', () => {
+test('workflow migration remaps absolute x coordinates, expands only the constrained viewBox axis, and reports hashes', async () => {
   const source = copyFixture('pinned-source.workflow.json');
   const destination = path.join(tmp, 'pinned-destination.workflow.json');
   const sourceBefore = fs.readFileSync(source);
 
-  const result = runMigration(source, destination);
+  const result = await runMigration(source, destination);
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.deepEqual(fs.readFileSync(source), sourceBefore, 'migration must not mutate its source bytes');
   assert.equal(fs.existsSync(destination), true);
@@ -473,14 +470,14 @@ test('workflow migration remaps absolute x coordinates, expands only the constra
   assert.deepEqual(report.newRequiredViewBox, [768, 652]);
 });
 
-test('workflow migration never shrinks an already spacious explicit viewBox', () => {
+test('workflow migration never shrinks an already spacious explicit viewBox', async () => {
   const source = copyFixture('spacious-source.workflow.json', (workflow) => {
     workflow.meta.viewBox = [1600, 900];
     return workflow;
   });
   const destination = path.join(tmp, 'spacious-destination.workflow.json');
 
-  const result = runMigration(source, destination);
+  const result = await runMigration(source, destination);
   assert.equal(result.status, 0, result.stderr || result.stdout);
   const migrated = JSON.parse(fs.readFileSync(destination, 'utf8'));
   assert.deepEqual(migrated.meta.viewBox, [1600, 900]);
@@ -510,17 +507,17 @@ test('workflow migration reports the measured legacy requirement separately from
   assert.deepEqual(migration.newRequiredViewBox, [768, 280]);
 });
 
-test('workflow migration staging never aliases a destination named like its verification artifact', () => {
+test('workflow migration staging never aliases a destination named like its verification artifact', async () => {
   const source = copyFixture('artifact-name-source.workflow.json');
   const destination = path.join(tmp, 'migration-check.html');
 
-  const result = runMigration(source, destination);
+  const result = await runMigration(source, destination);
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.equal(JSON.parse(fs.readFileSync(destination, 'utf8')).schema_version, 2);
   assert.equal(parseJsonOutput(result).destination.path, path.resolve(destination));
 });
 
-test('workflow migration cleanup failure warns without reversing a successful commit', () => {
+test('workflow migration cleanup failure warns without reversing a successful commit', async () => {
   const source = copyFixture('cleanup-warning-source.workflow.json');
   const destination = path.join(tmp, 'cleanup-warning-destination.workflow.json');
   const importModule = path.join(tmp, 'fail-migration-cleanup.mjs');
@@ -541,7 +538,7 @@ fs.rmdirSync = (directory, ...args) => {
 };
 `);
 
-  const result = runMigration(source, destination, { importModule });
+  const result = await runMigration(source, destination, { importModule });
 
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.equal(JSON.parse(fs.readFileSync(destination, 'utf8')).schema_version, 2);
@@ -550,7 +547,7 @@ fs.rmdirSync = (directory, ...args) => {
   assert.match(result.stderr, /simulated migration cleanup failure/);
 });
 
-test('workflow migration cleanup preserves an unexpected claimant in its private staging directory', () => {
+test('workflow migration cleanup preserves an unexpected claimant in its private staging directory', async () => {
   const source = copyFixture('cleanup-claimant-source.workflow.json');
   const destination = path.join(tmp, 'cleanup-claimant-destination.workflow.json');
   const importModule = path.join(tmp, 'claim-migration-staging-cleanup.mjs');
@@ -571,7 +568,7 @@ fs.rmdirSync = (directory, ...args) => {
 };
 `);
 
-  const result = runMigration(source, destination, { importModule });
+  const result = await runMigration(source, destination, { importModule });
 
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.match(result.stderr, /Warning: could not remove workflow migration staging directory/);
@@ -579,14 +576,14 @@ fs.rmdirSync = (directory, ...args) => {
   assert.equal(fs.readFileSync(claimant, 'utf8'), 'preserve migration claimant');
 });
 
-test('workflow migration is idempotent when its v2 destination is migrated again', () => {
+test('workflow migration is idempotent when its v2 destination is migrated again', async () => {
   const source = copyFixture('idempotent-source.workflow.json');
   const firstDestination = path.join(tmp, 'idempotent-first.workflow.json');
   const secondDestination = path.join(tmp, 'idempotent-second.workflow.json');
 
-  const first = runMigration(source, firstDestination);
+  const first = await runMigration(source, firstDestination);
   assert.equal(first.status, 0, first.stderr || first.stdout);
-  const second = runMigration(firstDestination, secondDestination);
+  const second = await runMigration(firstDestination, secondDestination);
   assert.equal(second.status, 0, second.stderr || second.stdout);
 
   const firstBytes = fs.readFileSync(firstDestination);
@@ -604,7 +601,7 @@ test('workflow migration is idempotent when its v2 destination is migrated again
   assert.deepEqual(report.newRequiredViewBox, report.oldRequiredViewBox);
 });
 
-test('fallback planning preserves straight-edge rank constraints when mapping absolute pins', () => {
+test('fallback planning preserves straight-edge rank constraints when mapping absolute pins', async () => {
   const source = path.join(tmp, 'fallback-rank-source.workflow.json');
   const destination = path.join(tmp, 'fallback-rank-destination.workflow.json');
   const document = {
@@ -645,7 +642,7 @@ test('fallback planning preserves straight-edge rank constraints when mapping ab
   };
   fs.writeFileSync(source, `${JSON.stringify(document, null, 2)}\n`);
 
-  const result = runMigration(source, destination);
+  const result = await runMigration(source, destination);
   assert.equal(result.status, 0, result.stderr || result.stdout);
   const migrated = JSON.parse(fs.readFileSync(destination, 'utf8'));
   assert.deepEqual(migrated.edges[0].labelAt, [643.52, 367]);
@@ -662,14 +659,14 @@ for (const { example, expectedEdge } of [
   { example: 'incident-response.workflow.json', expectedEdge: ['alert', 'page'] },
   { example: 'release-delivery.workflow.json', expectedEdge: ['pull_request', 'build'] },
 ]) {
-  test(`workflow migration preserves causal route diagnostics for packaged ${example}`, () => {
+  test(`workflow migration preserves causal route diagnostics for packaged ${example}`, async () => {
     const source = path.join(skillRoot, 'examples', example);
     const destination = path.join(tmp, `migrated-${example}`);
     const sourceBefore = fs.readFileSync(source);
 
-    const validation = runValidation(source);
+    const validation = await runValidation(source);
     assert.equal(validation.status, 0, validation.stderr || validation.stdout);
-    const result = runMigration(source, destination);
+    const result = await runMigration(source, destination);
     assert.notEqual(result.status, 0);
     assert.equal(fs.existsSync(destination), false);
     assert.deepEqual(fs.readFileSync(source), sourceBefore);
@@ -684,11 +681,11 @@ for (const { example, expectedEdge } of [
   });
 }
 
-test('workflow migration rejects the source path as its destination without changing the file', () => {
+test('workflow migration rejects the source path as its destination without changing the file', async () => {
   const source = copyFixture('same-path.workflow.json');
   const sourceBefore = fs.readFileSync(source);
 
-  const result = runMigration(source, source);
+  const result = await runMigration(source, source);
   assert.notEqual(result.status, 0);
   assert.deepEqual(fs.readFileSync(source), sourceBefore);
 
@@ -702,14 +699,14 @@ test('workflow migration rejects the source path as its destination without chan
   assert.ok(failure.diagnostics[0].supportedFixes.some((fix) => /different.*destination/i.test(fix)));
 });
 
-test('workflow migration reports a cyclic-symlink destination as structured JSON', () => {
+test('workflow migration reports a cyclic-symlink destination as structured JSON', async () => {
   const source = copyFixture('symlink-cycle-source.workflow.json');
   const destination = path.join(tmp, 'migration-cycle-a.workflow.json');
   const otherLink = path.join(tmp, 'migration-cycle-b.workflow.json');
   fs.symlinkSync(otherLink, destination, 'file');
   fs.symlinkSync(destination, otherLink, 'file');
 
-  const result = runMigration(source, destination);
+  const result = await runMigration(source, destination);
   assert.notEqual(result.status, 0);
   assert.equal(result.stderr, '');
   const failure = parseJsonOutput(result);
@@ -718,14 +715,14 @@ test('workflow migration reports a cyclic-symlink destination as structured JSON
   assert.equal(failure.diagnostics[0].subject.output, path.resolve(destination));
 });
 
-test('workflow migration rejects a dangling destination symlink without touching it', () => {
+test('workflow migration rejects a dangling destination symlink without touching it', async () => {
   const source = copyFixture('dangling-destination-source.workflow.json');
   const destination = path.join(tmp, 'dangling-destination.workflow.json');
   const missingTarget = path.join(tmp, 'missing-migration-target.workflow.json');
   fs.symlinkSync(missingTarget, destination, 'file');
   const linkBefore = fs.readlinkSync(destination);
 
-  const result = runMigration(source, destination);
+  const result = await runMigration(source, destination);
 
   assert.notEqual(result.status, 0, result.stderr || result.stdout);
   assert.equal(fs.lstatSync(destination).isSymbolicLink(), true);
@@ -734,7 +731,7 @@ test('workflow migration rejects a dangling destination symlink without touching
   assert.equal(parseJsonOutput(result).diagnostics[0].code, 'migration/destination-type');
 });
 
-test('workflow migration preserves a destination claimant created before final verification', () => {
+test('workflow migration preserves a destination claimant created before final verification', async () => {
   const source = copyFixture('destination-race-source.workflow.json');
   const destination = path.join(tmp, 'destination-race.workflow.json');
   const claimant = '{"claimant":"migration destination"}\n';
@@ -755,14 +752,14 @@ fs.readFileSync = (file, ...args) => {
 };
 `);
 
-  const result = runMigration(source, destination, { importModule });
+  const result = await runMigration(source, destination, { importModule });
 
   assert.notEqual(result.status, 0, result.stderr || result.stdout);
   assert.equal(fs.readFileSync(destination, 'utf8'), claimant);
   assert.equal(parseJsonOutput(result).diagnostics[0].code, 'migration/destination-changed');
 });
 
-test('workflow migration preserves candidate and destination claimants introduced in the publish window', () => {
+test('workflow migration preserves candidate and destination claimants introduced in the publish window', async () => {
   const source = copyFixture('candidate-publish-race-source.workflow.json');
   const destination = path.join(tmp, 'candidate-publish-race.workflow.json');
   const detachedCandidate = path.join(tmp, 'owned-candidate-before-publish.workflow.json');
@@ -785,7 +782,7 @@ fs.linkSync = (sourcePath, targetPath, ...args) => {
 };
 `);
 
-  const result = runMigration(source, destination, { importModule });
+  const result = await runMigration(source, destination, { importModule });
 
   assert.notEqual(result.status, 0, result.stderr || result.stdout);
   assert.equal(parseJsonOutput(result).diagnostics[0].code, 'migration/destination-changed');
@@ -798,7 +795,7 @@ fs.linkSync = (sourcePath, targetPath, ...args) => {
   assert.equal(JSON.parse(fs.readFileSync(detachedCandidate, 'utf8')).schema_version, 2);
 });
 
-test('workflow migration verifies the final published binding and preserves a last-window target claimant', () => {
+test('workflow migration verifies the final published binding and preserves a last-window target claimant', async () => {
   const source = copyFixture('final-publish-race-source.workflow.json');
   const destination = path.join(tmp, 'final-publish-race.workflow.json');
   const detachedPublished = path.join(tmp, 'detached-final-published.workflow.json');
@@ -822,7 +819,7 @@ fs.unlinkSync = (file, ...args) => {
 };
 `);
 
-  const result = runMigration(source, destination, { importModule });
+  const result = await runMigration(source, destination, { importModule });
 
   assert.notEqual(result.status, 0, result.stderr || result.stdout);
   assert.equal(parseJsonOutput(result).diagnostics[0].code, 'migration/destination-changed');
@@ -830,7 +827,7 @@ fs.unlinkSync = (file, ...args) => {
   assert.equal(JSON.parse(fs.readFileSync(detachedPublished, 'utf8')).schema_version, 2);
 });
 
-test('workflow migration preserves an existing destination replaced during candidate mode finalization', () => {
+test('workflow migration preserves an existing destination replaced during candidate mode finalization', async () => {
   const source = copyFixture('destination-chmod-race-source.workflow.json');
   const destination = path.join(tmp, 'destination-chmod-race.workflow.json');
   const detached = path.join(tmp, 'detached-destination-chmod-race.workflow.json');
@@ -858,7 +855,7 @@ fs.chmodSync = (file, ...args) => {
 };
 `);
 
-  const result = runMigration(source, destination, { importModule });
+  const result = await runMigration(source, destination, { importModule });
 
   assert.notEqual(result.status, 0, result.stderr || result.stdout);
   assert.equal(fs.readFileSync(destination, 'utf8'), claimant);
@@ -866,13 +863,13 @@ fs.chmodSync = (file, ...args) => {
   assert.equal(parseJsonOutput(result).diagnostics[0].code, 'migration/destination-changed');
 });
 
-test('failed workflow migration emits diagnostics and never writes its destination', () => {
+test('failed workflow migration emits diagnostics and never writes its destination', async () => {
   const source = path.join(tmp, 'pin-conflict-source.workflow.json');
   const destination = path.join(tmp, 'pin-conflict-destination.workflow.json');
   fs.writeFileSync(source, `${JSON.stringify(explicitPinConflictWorkflow(), null, 2)}\n`);
   assert.equal(fs.existsSync(destination), false);
 
-  const result = runMigration(source, destination);
+  const result = await runMigration(source, destination);
   assert.notEqual(result.status, 0);
   assert.equal(fs.existsSync(destination), false, 'a failed migration must not leave a partial destination');
 

@@ -1,5 +1,5 @@
+import { runCliInProcess } from './helpers/cli.mjs';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -24,7 +24,6 @@ import { parseXml } from './helpers/xml.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(here, '..', 'archify');
-const cli = path.join(skillRoot, 'bin', 'archify.mjs');
 const scratch = createScratchDirectory(path.join(os.tmpdir(), 'archify-svg-bake-'));
 const styles = loadViewerStyles();
 
@@ -43,11 +42,11 @@ const EXAMPLES = {
 
 const RISK_VERDICTS = ['SAFE', 'LOW RISK', 'MERGEABLE', 'NO IMPACT', 'VERIFIED PR'];
 
-function renderHtml(type, name = EXAMPLES[type]) {
+async function renderHtml(type, name = EXAMPLES[type]) {
   const output = path.join(scratch, `${type}-${path.basename(name, '.json')}.html`);
   // Only this helper writes these source-rendered fixtures in this file's private scratch directory.
   if (fs.existsSync(output)) return fs.readFileSync(output, 'utf8');
-  const result = spawnSync(process.execPath, [cli, 'render', type, path.join(skillRoot, 'examples', name), output], { encoding: 'utf8' });
+  const result = await runCliInProcess(['render', type, path.join(skillRoot, 'examples', name), output]);
   assert.equal(result.status, 0, result.stderr);
   return fs.readFileSync(output, 'utf8');
 }
@@ -105,9 +104,9 @@ function frameHeadings(svg, kind) {
     .map((match) => ({ className: match[2], label: match[3] }));
 }
 
-test('every standalone diagram type bakes into strict XML, Camo-safe SVG in both themes', () => {
+test('every standalone diagram type bakes into strict XML, Camo-safe SVG in both themes', async () => {
   for (const type of Object.keys(EXAMPLES)) {
-    const canonical = extractCanonicalSvg(renderHtml(type));
+    const canonical = extractCanonicalSvg(await renderHtml(type));
     for (const theme of ['light', 'dark']) {
       const svg = bakeSvg(canonical, { theme, diagramType: type, styles });
       assert.doesNotThrow(() => parseXml(svg), `${type}/${theme} must be strict XML`);
@@ -138,7 +137,7 @@ test('every standalone diagram type bakes into strict XML, Camo-safe SVG in both
   }
 });
 
-test('renderer-embedded stylesheets expand scoped custom properties per scope and drop unresolved declarations', () => {
+test('renderer-embedded stylesheets expand scoped custom properties per scope and drop unresolved declarations', async () => {
   const variables = new Map([['--database-stroke', '#7c3aed'], ['--text-muted', '#64748b']]);
   const css = `
     svg .er-hue-database { --er-hue: var(--database-stroke); }
@@ -151,12 +150,12 @@ test('renderer-embedded stylesheets expand scoped custom properties per scope an
   assert.match(baked, /svg \.er-hue-database:is\(svg \.er-band\), svg \.er-hue-database :is\(svg \.er-band\) \{ fill: rgba\(124, 58, 237, 0\.04\); \}/);
   assert.match(baked, /^svg \.er-legend \{ stroke: #64748b; \}$/m, 'declarations no scope can resolve are dropped');
 
-  const erd = bakeSvg(extractCanonicalSvg(renderHtml('erd')), { theme: 'light', diagramType: 'erd', styles });
+  const erd = bakeSvg(extractCanonicalSvg(await renderHtml('erd')), { theme: 'light', diagramType: 'erd', styles });
   assert.match(erd, /\.er-hue-[a-z]+:is\([^)]*\.er-band\)/, 'ERD hue scopes are expanded in the baked output');
   assert.doesNotMatch(erd, /style="[^"]*var\(/, 'inline style attributes are resolved');
 });
 
-test('baked SVGs use the same stylesheet variables the Viewer resolves per theme and preset', () => {
+test('baked SVGs use the same stylesheet variables the Viewer resolves per theme and preset', async () => {
   const light = resolveThemeVariables(styles.rules, { theme: 'light', preset: 'classic' });
   const dark = resolveThemeVariables(styles.rules, { theme: 'dark', preset: 'classic' });
   assert.notEqual(light.get('--bg'), dark.get('--bg'));
@@ -166,7 +165,7 @@ test('baked SVGs use the same stylesheet variables the Viewer resolves per theme
   }
   const blueprint = resolveThemeVariables(styles.rules, { theme: 'dark', preset: 'blueprint' });
   assert.notEqual(blueprint.get('--bg'), dark.get('--bg'), 'preset overrides land on top of theme');
-  const canonical = extractCanonicalSvg(renderHtml('sequence'));
+  const canonical = extractCanonicalSvg(await renderHtml('sequence'));
   for (const preset of ['classic', 'signal-flow', 'blueprint', 'editorial']) {
     const svg = bakeSvg(canonical, { theme: 'dark', preset, diagramType: 'sequence', styles });
     assert.equal(rootAttributes(svg)['data-preset'], preset);
@@ -175,13 +174,13 @@ test('baked SVGs use the same stylesheet variables the Viewer resolves per theme
   }
 });
 
-test('baked stage and lane headings meet AA contrast on their lane surface in every preset and theme', () => {
+test('baked stage and lane headings meet AA contrast on their lane surface in every preset and theme', async () => {
   const cases = [
     ['dataflow', 'stage'],
     ['workflow', 'lane'],
   ];
   for (const [type, kind] of cases) {
-    const canonical = extractCanonicalSvg(renderHtml(type));
+    const canonical = extractCanonicalSvg(await renderHtml(type));
     for (const preset of ['classic', 'signal-flow', 'blueprint', 'editorial']) {
       for (const theme of ['light', 'dark']) {
         const svg = bakeSvg(canonical, { theme, preset, diagramType: type, styles });
@@ -273,9 +272,9 @@ test('stylesheet collection rescopes canvas selectors, keeps per-type classes an
   assert.doesNotMatch(collected, /display: none/, 'media-scoped rules are skipped');
 });
 
-test('--animate-flow adds a finite, freezing pulse only for sequence and dataflow without touching the viewBox', () => {
+test('--animate-flow adds a finite, freezing pulse only for sequence and dataflow without touching the viewBox', async () => {
   for (const type of ['sequence', 'dataflow']) {
-    const canonical = extractCanonicalSvg(renderHtml(type));
+    const canonical = extractCanonicalSvg(await renderHtml(type));
     const svg = bakeSvg(canonical, { theme: 'light', diagramType: type, animateFlow: true, styles });
     assert.doesNotThrow(() => parseXml(svg));
     assert.deepEqual(assertCamoSafeSvg(svg, { assert: false }).problems, []);
@@ -295,7 +294,7 @@ test('--animate-flow adds a finite, freezing pulse only for sequence and dataflo
     assert.doesNotMatch(statics, /<animate\b/);
   }
   for (const type of ['architecture', 'erd']) {
-    const canonical = extractCanonicalSvg(renderHtml(type));
+    const canonical = extractCanonicalSvg(await renderHtml(type));
     const svg = bakeSvg(canonical, { theme: 'light', diagramType: type, animateFlow: true, styles });
     assert.doesNotMatch(svg, /<animate\b/, `${type} never animates`);
     assert.equal(rootAttributes(svg)['data-archify-bake'], 'static');
@@ -343,8 +342,8 @@ test('baking leaves every href outside sibling HTML drilldown navigation for the
   }
 });
 
-test('extractCanonicalSvg returns the diagram canvas, not viewer chrome', () => {
-  const html = renderHtml('erd');
+test('extractCanonicalSvg returns the diagram canvas, not viewer chrome', async () => {
+  const html = await renderHtml('erd');
   const svg = extractCanonicalSvg(html);
   assert.match(svg, /^<svg\b/);
   assert.match(svg, /<\/svg>$/);
@@ -361,7 +360,7 @@ test('export-svg writes theme-named files atomically with a receipt the browser 
   assert.deepEqual(exportOutputPaths(`${stem}.svg`, ['dark']), { dark: `${stem}.svg` });
   assert.deepEqual(exportOutputPaths(stem, ['dark']), { dark: `${stem}.svg` });
 
-  const result = spawnSync(process.execPath, [cli, 'export-svg', 'sequence', input, stem, '--json'], { encoding: 'utf8' });
+  const result = await runCliInProcess(['export-svg', 'sequence', input, stem, '--json']);
   assert.equal(result.status, 0, result.stderr);
   const receipt = JSON.parse(result.stdout);
   assert.equal(receipt.ok, true);
@@ -379,7 +378,7 @@ test('export-svg writes theme-named files atomically with a receipt the browser 
   }
   assert.equal(fs.readdirSync(path.dirname(stem)).filter((name) => name.includes('.tmp') || name.startsWith('.')).length, 0, 'no staging leftovers');
 
-  const single = spawnSync(process.execPath, [cli, 'export-svg', 'dataflow', path.join(skillRoot, 'examples', EXAMPLES.dataflow), path.join(scratch, 'flow.svg'), '--theme', 'dark', '--preset', 'blueprint', '--animate-flow', '--json'], { encoding: 'utf8' });
+  const single = await runCliInProcess(['export-svg', 'dataflow', path.join(skillRoot, 'examples', EXAMPLES.dataflow), path.join(scratch, 'flow.svg'), '--theme', 'dark', '--preset', 'blueprint', '--animate-flow', '--json']);
   assert.equal(single.status, 0, single.stderr);
   const singleReceipt = JSON.parse(single.stdout);
   assert.deepEqual(singleReceipt.outputs.map((entry) => [entry.theme, entry.path, entry.animated]), [['dark', path.join(scratch, 'flow.svg'), true]]);
@@ -395,11 +394,11 @@ test('export-svg preserves drilldown nodes without exporting their HTML navigati
   const { parse: parseSvg } = await import('../archify/story/vendor/html-parser.mjs');
   const name = 'drilldown-integrations.architecture.json';
   const input = path.join(skillRoot, 'examples', name);
-  const canonical = extractCanonicalSvg(renderHtml('architecture', name));
+  const canonical = extractCanonicalSvg(await renderHtml('architecture', name));
   assert.match(canonical, /<a\b[^>]*\bhref="drilldown-platform\.html"/);
 
   const stem = path.join(scratch, 'drilldown');
-  const result = spawnSync(process.execPath, [cli, 'export-svg', 'architecture', input, stem, '--json'], { encoding: 'utf8' });
+  const result = await runCliInProcess(['export-svg', 'architecture', input, stem, '--json']);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const receipt = JSON.parse(result.stdout);
   assert.deepEqual(receipt.outputs.map(entry => entry.theme), ['light', 'dark']);
@@ -421,20 +420,20 @@ test('export-svg preserves drilldown nodes without exporting their HTML navigati
   }
 });
 
-test('export-svg rejects bad arguments and renderer failures with structured receipts', () => {
+test('export-svg rejects bad arguments and renderer failures with structured receipts', async () => {
   const input = path.join(skillRoot, 'examples', EXAMPLES.sequence);
-  const badTheme = spawnSync(process.execPath, [cli, 'export-svg', 'sequence', input, path.join(scratch, 'x'), '--theme', 'neon', '--json'], { encoding: 'utf8' });
+  const badTheme = await runCliInProcess(['export-svg', 'sequence', input, path.join(scratch, 'x'), '--theme', 'neon', '--json']);
   assert.equal(badTheme.status, 2);
   const themeReceipt = JSON.parse(badTheme.stdout);
   assert.equal(themeReceipt.ok, false);
   assert.equal(themeReceipt.stage, 'arguments');
   assert.equal(themeReceipt.diagnostics[0].code, 'cli/unsupported-option');
 
-  const badType = spawnSync(process.execPath, [cli, 'export-svg', 'explainer', input, path.join(scratch, 'x'), '--json'], { encoding: 'utf8' });
+  const badType = await runCliInProcess(['export-svg', 'explainer', input, path.join(scratch, 'x'), '--json']);
   assert.equal(badType.status, 2);
   assert.equal(JSON.parse(badType.stdout).diagnostics[0].code, 'cli/unknown-diagram-type');
 
-  const unknownOption = spawnSync(process.execPath, [cli, 'export-svg', 'sequence', input, path.join(scratch, 'x'), '--bogus'], { encoding: 'utf8' });
+  const unknownOption = await runCliInProcess(['export-svg', 'sequence', input, path.join(scratch, 'x'), '--bogus']);
   assert.equal(unknownOption.status, 2);
   assert.match(unknownOption.stderr, /Unknown export-svg option "--bogus"/);
 
@@ -442,7 +441,7 @@ test('export-svg rejects bad arguments and renderer failures with structured rec
   const document = JSON.parse(fs.readFileSync(input, 'utf8'));
   delete document.participants;
   fs.writeFileSync(broken, JSON.stringify(document));
-  const failure = spawnSync(process.execPath, [cli, 'export-svg', 'sequence', broken, path.join(scratch, 'broken'), '--json'], { encoding: 'utf8' });
+  const failure = await runCliInProcess(['export-svg', 'sequence', broken, path.join(scratch, 'broken'), '--json']);
   assert.equal(failure.status, 1);
   const failureReceipt = JSON.parse(failure.stdout);
   assert.equal(failureReceipt.ok, false);

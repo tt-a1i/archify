@@ -67,7 +67,7 @@ Confirm that the intended tests actually executed, including filters, collection
 
 Reuse results whose revision identity, inputs, environment and coverage remain applicable, and disclose what was reused. Expand or repeat verification when a new change, failure or unresolved risk invalidates evidence. Narrow failures for diagnosis instead of repeatedly launching the complete suite.
 
-Claim speedups only from measurements. Distinguish case time, file time, a parallel pipeline's critical path and total compute. Attribute nested log timings correctly: a parent suite's duration is not its final child's duration. Control runtime, platform, inputs, cache state and competing work when comparing measurements.
+Claim speedups only from measurements. Distinguish case time, file time, a parallel pipeline's critical path and total compute, and subtract fixed runner startup, setup and artifact-transfer overhead before projecting CI gains from local shard times. Split tail-dominating monolithic files before adding more shards. Attribute nested log timings correctly: a parent suite's duration is not its final child's duration. Control runtime, platform, inputs, cache state and competing work when comparing measurements, and verify that sharded CI changes do not regress the unsharded local command.
 
 ## Learn from use
 

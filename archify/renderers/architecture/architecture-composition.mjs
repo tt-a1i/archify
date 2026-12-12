@@ -11,13 +11,14 @@ import { fixedArrowheadScales, arrowheadTriangle, maskCoversArrowhead } from '..
 import { changeMarkerDefinitions, changeMarkerFor, changeEdgeLabelExtraWidth } from '../shared/change-marks.mjs';
 import { placeAutomaticLabels } from '../shared/automatic-labels.mjs';
 import { legendFootprint, relationshipLegendObstacles, measureLegend } from '../shared/legend.mjs';
-import {
-  prepareCrossingPath, drawnPathRectClearance, drawnPathViolatesClearance, hasNewPinnedLabelCompetitor,
-} from '../shared/route-crossings.mjs';
+import { prepareCrossingPath, drawnPathRectClearance, drawnPathViolatesClearance, hasNewPinnedLabelCompetitor } from '../shared/route-crossings.mjs';
+import { cachedCrossingPath, cachedRoundedPathSegments } from '../shared/route-shape-cache.mjs';
 import { measuredCrossingPairs, routeSpanMeasures, compositionImbalance } from './automatic-placement-candidates.mjs';
 import { junctionBends } from './junction-placement.mjs';
 import { resolveNodeDrilldowns } from '../shared/svg-semantics.mjs';
-import { declaredWideReadabilityBudget, minimumReadableSourceTextPx } from '../shared/desktop-readability.mjs';
+import {
+  MIN_PROJECTED_NODE_TEXT_PX, declaredWideReadabilityBudget, projectedNodeTextPx,
+} from '../shared/desktop-readability.mjs';
 import { paintedRouteStrokeWidth } from '../shared/route-proposal-clearance.mjs';
 import { minimumNodeTextWidth, fittedNodeFontSize } from '../shared/text-fit.mjs';
 import { brandLabelFitWidth } from '../shared/brand-marks.mjs';
@@ -33,7 +34,13 @@ export const componentTextFit = {
   tagMinimum: 6,
 };
 
-export const scalableComponentText = /^[ -~·←↑→↓、。！？：；「」，“”\p{Unified_Ideograph}\u3041-\u3096\u30A1-\u30FA\uAC00-\uD7A3]+$/u;
+// Keep the extra punctuation local to edge labels. Component text also
+// determines automatic card widths and can change the entire layout.
+const scalableCharacters = String.raw` -~·←↑→↓、。！？：；「」，“”\p{Unified_Ideograph}\u3041-\u3096\u30A1-\u30FA\uAC00-\uD7A3`;
+export const scalableComponentText = new RegExp(`^[${scalableCharacters}]+$`, 'u');
+const scalableConnectionText = new RegExp(
+  `^[${scalableCharacters}\\p{P}\\u3000-\\u303F\\uFF01-\\uFF60\\uFFE0-\\uFFE6]+$`, 'u',
+);
 
 export const readerMinimumTextPx = 7.5;
 
@@ -54,7 +61,7 @@ export function routeMarkerScale(points, stroke) {
   // Preserve the marker's aspect ratio. Reserve 60% of the drawn approach
   // for the shaft and limit the full triangle to 24 × 16.8 SVG units.
   if (!lastLeg || lastLeg - 8 >= 25 * maxScale) return maxScale;
-  const last = roundedPathSegments(points, 8).findLast(({ start, end }) =>
+  const last = cachedRoundedPathSegments(points).findLast(({ start, end }) =>
     start[0] !== end[0] || start[1] !== end[1]);
   return Math.min(maxScale, Math.hypot(last.end[0] - last.start[0], last.end[1] - last.start[1]) / 25);
 }
@@ -113,7 +120,7 @@ export function labelFitsShaft(rect, slot) {
 
 export function roundedRoutePaths(routes) {
   return new Map(routes.map(({ relationIndex, points }) =>
-    [relationIndex, prepareCrossingPath(roundedPathSegments(points, 8))]));
+    [relationIndex, cachedCrossingPath(points)]));
 }
 
 export function labelProblems({ routes, labels, titles, viewBox, boxes, protectedEndpoints, arrowheads }, ownershipMargin = 0,
@@ -237,11 +244,11 @@ export function placementOrigin(boxes, boundaries = []) {
 }
 
 export function refitBoxesToMargin(boxes, boundaries, {
-  margin = [layout.margin, layout.margin], axes = [0, 1], minimumShift = -Infinity,
+  margin = [layout.margin, layout.margin], axes = [0, 1], minimumShift = -Infinity, maximumShift = Infinity,
 } = {}) {
   const [dx, dy] = placementOrigin(boxes, boundaries).map((start, axis) => {
     const shift = start - margin[axis];
-    return axes.includes(axis) && shift >= minimumShift ? shift : 0;
+    return axes.includes(axis) && shift >= minimumShift && shift <= maximumShift ? shift : 0;
   });
   return dx || dy ? new Map([...boxes].map(([id, box]) => [id, {
     ...box, x: box.x - dx, y: box.y - dy, cx: box.cx - dx, cy: box.cy - dy,
@@ -284,13 +291,20 @@ export function minimumArchitectureSourceTextPx({ boxes, labels, titles }) {
   return minimumFont;
 }
 
-export function meetsDesktopTextFloor(scene, requestedMinimumTextPx = readerMinimumTextPx) {
+function projectedArchitectureTextPx(scene, requestedMinimumTextPx) {
   const [width, height] = scene.viewBox;
   const minimumFont = minimumArchitectureSourceTextPx(scene);
   const declared = declaredWideReadabilityBudget({
     viewBoxWidth: width, viewBoxHeight: height, minimumSourceTextPx: minimumFont, requestedMinimumTextPx,
   });
-  return declared?.hardFloorMet ?? (minimumFont >= minimumReadableSourceTextPx(width));
+  return declared?.projectedMinimumTextPx ?? projectedNodeTextPx(minimumFont, width);
+}
+
+export function meetsDesktopTextFloor(scene, requestedMinimumTextPx = readerMinimumTextPx, baselineScene) {
+  const projected = projectedArchitectureTextPx(scene, requestedMinimumTextPx);
+  if (projected >= MIN_PROJECTED_NODE_TEXT_PX) return true;
+  if (!baselineScene) return false;
+  return projected + 1e-9 >= projectedArchitectureTextPx(baselineScene, requestedMinimumTextPx);
 }
 
 export function exceedsRouteBudget(before, after) {
@@ -307,7 +321,7 @@ export function pinnedLabelsPreserved(before, after, { preserveOwnership = false
   const pinnedClearanceTolerance = 0.0001;
   const nextLabels = new Map(after.labels.map(label => [label.relation, label]));
   const paths = scene => new Map(scene.routes.map(({ relation, points }) =>
-    [relation, prepareCrossingPath(roundedPathSegments(points, 8))]));
+    [relation, cachedCrossingPath(points)]));
   const oldPaths = paths(before);
   const newPaths = paths(after);
   return before.labels.every(label => {
@@ -342,7 +356,7 @@ export function connectionLabelTextFit(conn, width) {
   // Fit the bundled monospace glyphs to the existing mask. Keep CJK glyphs at
   // their natural proportions and leave other fallback text at its old size.
   let fontSize = mono ? preferredSize : 8;
-  if (!mono && /^[ -~·←↑→↓、。！？：「」，“”\p{Unified_Ideograph}\u3041-\u3096\u30A1-\u30FA\uAC00-\uD7A3]+$/u.test(label)) {
+  if (!mono && scalableConnectionText.test(label)) {
     // East Asian fallback glyphs typically use a full em. Leave extra room
     // for platform font differences and round the fitted size down.
     const lastLatin1CodePoint = 0xff;
@@ -559,7 +573,7 @@ export function createArchitectureComposition({
     const arrowheads = scene.arrowheads.length ? scene.arrowheads : routeArrowheads(scene.routes);
     const frameOutlines = repairFixedCanvas ? forRouting(scene.titles.boundaries).map(frameOutline) : [];
     const strokes = scene.routes.map(({ points, relation, relationIndex }) => {
-      const path = prepareCrossingPath(roundedPathSegments(points, 8));
+      const path = cachedCrossingPath(points);
       return { path, relationIndex, corners: { ...path, segments: path.segments.filter(segment => segment.control) },
         halfWidth: routeStrokeWidth(relation) / 2 };
     });
@@ -585,7 +599,14 @@ export function createArchitectureComposition({
       ownershipMargin: automaticLabelOwnershipMargin,
       repairOwnership: true,
       searchBand: true,
+      // These predicates only read the fixed scene and the current plate.
+      // Keep the full callback sequence for externally supplied slot tests.
+      pureBandChecks: !requiresSlot,
       preferShaftAttachment: sideOnly,
+      blockedShafts: sideOnly && repairFixedCanvas && !requiresSlot ? new Map(strokes.map(({ path, relationIndex, halfWidth }) =>
+        [relationIndex, path.segments.flatMap(({ box: [x, y, right, bottom], control }) =>
+          halfWidth > 0 && !control && (x === right || y === bottom)
+            ? [{ x, y, width: right - x, height: bottom - y }] : [])])) : undefined,
       keepFallbackNearRoute: true,
       // A wholly inferred scene can exhaust its provisional label slots.
       // Check its final masks against cards and corridors as well as ports.

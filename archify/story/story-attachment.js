@@ -28,9 +28,11 @@
     const appearanceObserver=new MutationObserver(syncAppearance);
     appearanceObserver.observe(root,{attributes:true,attributeFilter:['data-theme','data-preset','style','class']});
     if(diagram.querySelector('svg'))appearanceObserver.observe(diagram.querySelector('svg'),{attributes:true,attributeFilter:['data-theme','data-preset','style','class']});
-    const controls=element('div','story-panel-controls'),play=element('button','','Play'),range=element('input'),clock=element('span','story-panel-clock','0:00'),sound=element('button','','Sound on');
+    const controls=element('div','story-panel-controls'),play=element('button','','Play'),track=element('div','story-panel-track'),range=element('input'),clock=element('span','story-panel-clock','00:00 / 00:00'),sound=element('button','','Sound on');
     range.type='range';range.min=0;range.step=1/60;range.value=0;range.setAttribute('aria-label','Story playback position');
-    play.type=sound.type='button';sound.setAttribute('aria-pressed','true');controls.append(play,range,clock,sound);panel.append(controls);
+    play.type=sound.type='button';
+    play.setAttribute('aria-pressed','false');sound.setAttribute('aria-pressed','true');
+    track.append(range);controls.append(play,track,clock,sound);panel.append(controls);
     for(const control of [play,range,sound])control.disabled=true;
     const modes=Archify.motionGovernor.capable?['live','still','story']:['still','story'];
     const selectedMode=()=>view==='story'?'story':Archify.motionGovernor.mode();
@@ -61,7 +63,13 @@
     async function ensurePlayer(){
       if(loading)return loading;
       player=element('iframe');player.title='Diagram story';player.allow='autoplay';loading=loadFrame(player);panel.prepend(player);
-      try{const win=await loading;range.max=win.Story.duration;for(const control of [play,range,sound])control.disabled=false;return win;}catch(error){player.remove();player=undefined;loading=undefined;throw error;}
+      try{
+        const win=await loading;
+        range.max=win.Story.duration;
+        track.prepend(win.document.querySelector('.timeline-ticks').cloneNode(true));
+        for(const control of [play,range,sound])control.disabled=false;
+        return win;
+      }catch(error){player.remove();player=undefined;loading=undefined;throw error;}
     }
     async function setView(next,{persist=false}={}){
       if(!['live','still','story'].includes(next))throw Error('Unknown Viewer mode.');
@@ -77,15 +85,27 @@
       }
       return state();
     }
-    const format=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
+    const format=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+String(Math.floor(t%60)).padStart(2,'0');
     function state(){const story=player?.contentWindow?.Story,metrics=story?.metrics();return {view,playing:!!metrics?.playing,time:metrics?.audioTime||0,duration:story?.duration||0,sound:metrics?.sound??true};}
     function tick(){
-      if(view==='story'&&player?.contentWindow?.storyReady){const s=state();if(!scrubbing)range.value=s.time;play.textContent=s.playing?'Pause':'Play';clock.textContent=format(s.time)+' / '+format(s.duration);sound.textContent=s.sound?'Sound on':'Sound off';sound.setAttribute('aria-pressed',String(s.sound));}
+      if(view==='story'&&player?.contentWindow?.storyReady){
+        const s=state(),time=Math.min(s.time,s.duration);
+        if(!scrubbing)range.value=time;
+        if(s.duration>0)range.style.setProperty('--progress',(range.valueAsNumber/s.duration*100).toFixed(2)+'%');
+        const timeLabel=format(time)+' / '+format(s.duration);
+        if(clock.textContent!==timeLabel)clock.textContent=timeLabel;
+        if(play.getAttribute('aria-pressed')!==String(s.playing)){
+          play.textContent=s.playing?'Pause':'Play';play.setAttribute('aria-pressed',String(s.playing));
+        }
+        if(sound.getAttribute('aria-pressed')!==String(s.sound)){
+          sound.textContent=s.sound?'Sound on':'Sound off';sound.setAttribute('aria-pressed',String(s.sound));
+        }
+      }
       if(view==='story')controlFrame=requestAnimationFrame(tick);
     }
     play.onclick=async()=>{try{const win=await ensurePlayer();if(win.Story.metrics().playing)win.Story.pause();else await win.Story.play();}catch(error){showError(error);}};
     const beginScrub=()=>{if(scrubbing)return;scrubbing=true;wasPlaying=state().playing;player?.contentWindow?.Story?.pause();};
-    range.onpointerdown=beginScrub;range.oninput=()=>{beginScrub();player?.contentWindow?.Story?.seek(Number(range.value));};
+    range.oninput=()=>{beginScrub();player?.contentWindow?.Story?.seek(range.valueAsNumber);};
     range.onchange=()=>{scrubbing=false;if(wasPlaying)player.contentWindow.Story.play();wasPlaying=false;};
     range.onpointercancel=()=>{scrubbing=false;wasPlaying=false;};
     sound.onclick=()=>{const story=player.contentWindow.Story;story.setSound(!story.metrics().sound);};

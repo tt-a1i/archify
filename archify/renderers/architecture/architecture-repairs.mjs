@@ -1,3 +1,4 @@
+import { rendererEnv } from '../shared/renderer-context.mjs';
 import { rectContains } from './architecture-boundaries.mjs';
 import { checkRenderOutputHtml } from '../../scripts/check-render-output.mjs';
 import { renderDiagramHtml } from '../shared/cli.mjs';
@@ -219,7 +220,7 @@ export function validateWithRepairs({
   }
 
   function canProbeFrameRepair(diagram) {
-    return (process.env.ARCHIFY_QUALITY_PROFILE || diagram.meta?.quality_profile) === 'showcase'
+    return (rendererEnv().ARCHIFY_QUALITY_PROFILE || diagram.meta?.quality_profile) === 'showcase'
       && diagram.boundaries?.length && diagram.components.length <= maxLegacyRepairComponents
       && asArray(diagram.connections).length <= maxLegacyRepairConnections
       && diagram.components.every(component => Array.isArray(component.pos));
@@ -576,7 +577,7 @@ export function validateWithRepairs({
     const search = endpointReferenceSearch(arch, 'components');
     const { ids, repairSearchSkipped } = search;
     const verifyReference = referenceProbe(arch, 'connections', compileRepairCandidate, {
-      template, sourceEvidence, qualityProfile: process.env.ARCHIFY_QUALITY_PROFILE || arch.meta?.quality_profile,
+      template, sourceEvidence, qualityProfile: rendererEnv().ARCHIFY_QUALITY_PROFILE || arch.meta?.quality_profile,
       hasVisibleLegend: !repairSearchSkipped && ids.length > 0 && compiled.hasVisibleLegend(),
       baselineLabelGeometry: compiled.referenceLabelGeometry,
     });
@@ -654,7 +655,7 @@ export function validateWithRepairs({
     Object.hasOwn(conn, 'fromSide') || Object.hasOwn(conn, 'toSide')) || Array.isArray(arch.meta?.viewBox)
     || components.some(c => Array.isArray(c.size) || Array.isArray(c.pos)));
   const repairOptions = () => ({
-    template, sourceEvidence, qualityProfile: process.env.ARCHIFY_QUALITY_PROFILE || arch.meta?.quality_profile,
+    template, sourceEvidence, qualityProfile: rendererEnv().ARCHIFY_QUALITY_PROFILE || arch.meta?.quality_profile,
     hasVisibleLegend: compiled.hasVisibleLegend(), baselineLabelGeometry: compiled.referenceLabelGeometry,
   });
   const repairLegend = sceneDiscovery ? (diagnostic, measured) =>

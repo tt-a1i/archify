@@ -6,13 +6,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { ChromeVisualBrowser, findChrome } from '../archify/bin/visual-check.mjs';
+import { findChrome } from '../archify/bin/visual-check.mjs';
+import { createSharedVisualBrowser } from './helpers/isolated-visual-browser.mjs';
 import { MIN_PROJECTED_NODE_TEXT_PX } from '../archify/renderers/shared/desktop-readability.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-viewer-chrome-layout-'));
 const chromePath = process.env.ARCHIFY_CHROME ? findChrome() : null;
+const pool = createSharedVisualBrowser(chromePath);
+test.after(() => pool.close());
 const renderedArtifacts = new Map();
 
 const CASES = {
@@ -96,6 +99,8 @@ async function waitForLayout(browser, sessionId) {
           sampledFrames += 1;
           var container = document.querySelector('.diagram-container');
           var current = [
+            rect(document.querySelector('.header-row')),
+            rect(document.querySelector('.toolbar')),
             rect(container),
             rect(container && container.querySelector(':scope > svg')),
             rect(document.querySelector('.diagram-nav')),
@@ -280,7 +285,7 @@ test('Viewer chrome remains outside the canonical SVG export boundary', () => {
 test('Dock Safe Rail keeps typed renderers clear across themes, Presentation, and low-height desktops', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   const matrix = Object.keys(CASES).flatMap((mode) => [
     { mode, theme: 'light', width: 1440, height: 820, present: false },
     { mode, theme: 'dark', width: 1440, height: 900, present: true },
@@ -316,7 +321,7 @@ test('Dock Safe Rail keeps typed renderers clear across themes, Presentation, an
 test('an artifact with no Legend still receives the desktop stage rail', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   try {
     const sessionId = await load(browser, renderWithoutLegend());
     const receipt = await finalGeometry(browser, sessionId);
@@ -333,7 +338,7 @@ test('an artifact with no Legend still receives the desktop stage rail', {
 test('Dock Safe Rail resolves a forced Legend collision across the shared diagram viewer', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   try {
     for (const [mode, example] of Object.entries(CASES)) {
       const sessionId = await load(browser, render(mode, example));
@@ -381,7 +386,7 @@ test('Maka remains collision-free at the reported Retina-equivalent viewport', {
     path.resolve(skillRoot, '..', 'examples', 'maka-architecture.architecture.json'),
     output,
   ]);
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   try {
     const sessionId = await load(browser, output, { width: 1484, height: 724 });
     const receipt = await evaluate(browser, sessionId, `(function () {
@@ -406,7 +411,7 @@ test('Maka remains collision-free at the reported Retina-equivalent viewport', {
 test('a real 5px Legend gap keeps the stage rail and Legend clear', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   try {
     const sessionId = await load(browser, render('architecture', CASES.architecture));
     await evaluate(browser, sessionId, `(function () {
@@ -434,7 +439,7 @@ test('a real 5px Legend gap keeps the stage rail and Legend clear', {
 test('Presentation keeps its visible Dock clear of a colliding Legend', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   try {
     const sessionId = await load(browser, render('architecture', CASES.architecture), { query: '?present=1' });
     await evaluate(browser, sessionId, `(function () {
@@ -462,7 +467,7 @@ test('Presentation keeps its visible Dock clear of a colliding Legend', {
 test('manual zoom and pan reschedules Legend and Dock collision measurement', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   try {
     const sessionId = await load(browser, render('architecture', CASES.architecture));
     await evaluate(browser, sessionId, `(function () {
@@ -492,7 +497,7 @@ test('manual zoom and pan reschedules Legend and Dock collision measurement', {
 test('camera pan clips authored relationship paint at the protected stage boundary', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   try {
     const sessionId = await load(browser, render('architecture', CASES.architecture));
     await evaluate(browser, sessionId, `(function () {
@@ -524,7 +529,7 @@ test('camera pan clips authored relationship paint at the protected stage bounda
 test('the initial architecture Dock leaves the formatted-result return readable', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async t => {
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   t.after(() => browser.close());
   const spec = JSON.parse(fs.readFileSync(
     path.join(__dirname, 'fixtures/reader-readability/synthetic-wide.architecture.json'), 'utf8'));
@@ -567,7 +572,7 @@ test('the initial architecture Dock leaves the formatted-result return readable'
 test('a diagonal route outside the lifted Dock leaves the controls in view', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async t => {
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   t.after(() => browser.close());
   const input = path.join(__dirname, 'fixtures/architecture-route-regressions/dock-false-overlap-diagonal.json');
   const output = path.join(tmp, 'dock-diagonal.html');
@@ -584,7 +589,7 @@ test('a diagonal route outside the lifted Dock leaves the controls in view', {
 test('live camera transitions keep authored relationship paint outside the Dock on every frame', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   const artifact = render('architecture', CASES.architecture);
   const scenarios = [
     { name: 'zoom-in', setupZoomClicks: 7, action: 'in', duration: 260, clearsClip: false },
@@ -662,7 +667,7 @@ test('live camera transitions keep authored relationship paint outside the Dock 
 test('zoom keeps the desktop rail stable and reports protected stage geometry', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   try {
     const sessionId = await load(browser, render('architecture', CASES.architecture));
     const baseline = await finalGeometry(browser, sessionId);
@@ -693,7 +698,7 @@ test('zoom keeps the desktop rail stable and reports protected stage geometry', 
 test('Reset followed immediately by zoom and pan retains a collision-free desktop rail', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   try {
     const sessionId = await load(browser, render('architecture', CASES.architecture));
     const baseline = await finalGeometry(browser, sessionId);
@@ -725,7 +730,7 @@ test('Reset followed immediately by zoom and pan retains a collision-free deskto
 test('zoomed camera restores its bounded desktop rail after crossing the mobile breakpoint', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   try {
     const sessionId = await load(browser, render('architecture', CASES.architecture));
     const baseline = await finalGeometry(browser, sessionId);
@@ -772,7 +777,7 @@ test('zoomed camera restores its bounded desktop rail after crossing the mobile 
 test('localized multiline Legends remain clear across required viewports, themes, and presets', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   // Cover every supported viewport and every theme/preset pair without the
   // 32-state Cartesian product of shared collision code.
   const cases = [
@@ -846,7 +851,7 @@ test('localized multiline Legends remain clear across required viewports, themes
 test('Semantic Lens and Radar protect the final Legend and Dock rectangles', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   try {
     const sessionId = await load(browser, render('architecture', CASES.architecture), { width: 1440, height: 900 });
     await evaluate(browser, sessionId, `document.getElementById('btn-semantic-lens').click()`);
@@ -871,7 +876,7 @@ test('Semantic Lens and Radar protect the final Legend and Dock rectangles', {
 test('Radar, Passport, Legend, and Dock remain mutually clear on desktop and narrow viewports', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   try {
     const artifact = render('architecture', CASES.architecture);
     for (const viewport of [
@@ -905,7 +910,7 @@ test('Radar, Passport, Legend, and Dock remain mutually clear on desktop and nar
 test('mobile, embed, and print keep zero reserve while hidden Legends retain the stage rail', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   try {
     let sessionId = await load(browser, render('architecture', CASES.architecture), { width: 720, height: 900 });
     let receipt = await finalGeometry(browser, sessionId);
@@ -939,7 +944,7 @@ test('mobile, embed, and print keep zero reserve while hidden Legends retain the
 test('Chrome Layout preserves scheduling, mode restoration and Reader handoffs', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async (t) => {
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   t.after(() => browser.close());
   const evidence = process.env.ARCHIFY_CHROME_LAYOUT_EVIDENCE;
   if (evidence) fs.mkdirSync(evidence, { recursive: true });
@@ -1006,6 +1011,14 @@ test('Chrome Layout preserves scheduling, mode restoration and Reader handoffs',
       const initial = await state('threshold-initial');
       for (const width of [719, 720, 721, 1023, 1024, 1025, 720, 1440]) {
         await resize(width);
+        const placement = await run(`(() => {
+          const row = document.querySelector('.header-row').getBoundingClientRect();
+          const tools = document.querySelector('.toolbar').getBoundingClientRect();
+          if (!row.width || !tools.width) return 'missing';
+          if (row.top >= tools.bottom) return 'below';
+          return row.right <= tools.left ? 'beside' : 'overlap';
+        })()`);
+        assert.equal(placement, width <= 721 ? 'below' : 'beside', `title at ${width}px`);
         const current = await state(`threshold-${width}-${observations.length}`);
         assert.equal(current.geometry.receiptEligible, width > 720);
         assert.equal(current.reader, width >= 1024 ? 'adaptive' : null);
@@ -1171,7 +1184,7 @@ test('theme switches repaint the page and diagram without dropping the desktop r
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
   const file = render('architecture', CASES.architecture);
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   try {
     for (const initialTheme of ['dark', 'light']) {
       const theme = initialTheme === 'dark' ? 'light' : 'dark';

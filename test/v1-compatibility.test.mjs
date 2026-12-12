@@ -1,6 +1,6 @@
+import { runCliInProcess, runRendererInProcess, successfulStdout } from './helpers/cli.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,48 +10,34 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-v1-compat-'));
 
-function render(mode, doc) {
+async function render(mode, doc) {
   const input = path.join(tmp, `${mode}.json`);
   const output = path.join(tmp, `${mode}.html`);
   const renderDoc = structuredClone(doc);
   renderDoc.meta = { ...renderDoc.meta, output: `${mode}-v1-compatibility.html` };
   fs.writeFileSync(input, JSON.stringify(renderDoc));
-  try {
-    execFileSync('node', [
-      path.join(skillRoot, `renderers/${mode}/render-${mode}.mjs`),
-      input,
-      output,
-    ], { stdio: ['ignore', 'ignore', 'pipe'] });
-    return { code: 0, stderr: '', output };
-  } catch (error) {
-    return { code: error.status ?? 1, stderr: String(error.stderr || ''), output };
-  }
+  const { status, stderr, error } = await runRendererInProcess([
+    path.join(skillRoot, `renderers/${mode}/render-${mode}.mjs`), input, output,
+  ]);
+  assert.ifError(error);
+  return { code: status, stderr, output };
 }
 
-function validate(mode, doc) {
+async function validate(mode, doc) {
   const input = path.join(tmp, `${mode}-validate.json`);
   const cliDoc = structuredClone(doc);
   cliDoc.meta = { ...cliDoc.meta, output: `${mode}-v1-validation.html` };
   fs.writeFileSync(input, JSON.stringify(cliDoc));
-  try {
-    execFileSync('node', [
-      path.join(skillRoot, 'bin/archify.mjs'),
-      'validate',
-      mode,
-      input,
-      '--json',
-    ], { stdio: ['ignore', 'ignore', 'pipe'] });
-    return { code: 0, stderr: '' };
-  } catch (error) {
-    return { code: error.status ?? 1, stderr: String(error.stderr || error.stdout || '') };
-  }
+  const { status, stderr, stdout, error } = await runCliInProcess(['validate', mode, input, '--json']);
+  assert.ifError(error);
+  return { code: status, stderr: status === 0 ? stderr : stderr || stdout };
 }
 
-function check(output) {
-  const stdout = execFileSync('node', [
+async function check(output) {
+  const stdout = successfulStdout(await runRendererInProcess([
     path.join(skillRoot, 'scripts/check-render-output.mjs'),
     output,
-  ], { encoding: 'utf8' });
+  ]));
   return JSON.parse(stdout);
 }
 
@@ -87,19 +73,19 @@ const OFFICIAL_V1_EXAMPLES = {
 };
 
 for (const [mode, filename] of Object.entries(OFFICIAL_V1_EXAMPLES)) {
-  test(`official v1 ${mode} baseline remains renderable and valid`, () => {
+  test(`official v1 ${mode} baseline remains renderable and valid`, async () => {
     const doc = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/v1-baseline', filename), 'utf8'));
     assert.equal(doc.schema_version, 1);
     assert.equal(doc.meta.quality_profile, undefined);
-    const rendered = render(mode, doc);
+    const rendered = await render(mode, doc);
     assert.equal(rendered.code, 0, rendered.stderr);
     assert.ok(fs.statSync(rendered.output).size > 0);
-    const validated = validate(mode, doc);
+    const validated = await validate(mode, doc);
     assert.equal(validated.code, 0, validated.stderr);
   });
 }
 
-test('legacy v1 architecture auto viewBox accommodates all seven implicit auto legend kinds', () => {
+test('legacy v1 architecture auto viewBox accommodates all seven implicit auto legend kinds', async () => {
   const types = ['frontend', 'backend', 'database', 'cloud', 'security', 'messagebus', 'external'];
   const doc = {
     schema_version: 1,
@@ -115,7 +101,7 @@ test('legacy v1 architecture auto viewBox accommodates all seven implicit auto l
     connections: [],
   };
 
-  const rendered = render('architecture', doc);
+  const rendered = await render('architecture', doc);
   assert.equal(rendered.code, 0, rendered.stderr);
   const html = fs.readFileSync(rendered.output, 'utf8');
   const svg = html.match(/<svg\b[\s\S]*?<\/svg>/)?.[0] || '';
@@ -127,7 +113,7 @@ test('legacy v1 architecture auto viewBox accommodates all seven implicit auto l
   assert.ok(Math.max(...baselines) < viewBox[1]);
   assert.ok(Math.min(...baselines) > 40 + (types.length - 1) * 76 + 52);
 
-  const validated = validate('architecture', doc);
+  const validated = await validate('architecture', doc);
   assert.equal(validated.code, 0, validated.stderr);
 });
 
@@ -203,11 +189,11 @@ function narrowExplicitViewBoxDocuments() {
   };
 }
 
-test('legacy v1 explicit narrow viewBoxes never hard-fail on an implicit auto legend', () => {
+test('legacy v1 explicit narrow viewBoxes never hard-fail on an implicit auto legend', async () => {
   const expectedNodeCounts = { architecture: 7, workflow: 7, sequence: 2, dataflow: 8 };
   for (const [mode, doc] of Object.entries(narrowExplicitViewBoxDocuments())) {
     assert.equal(doc.meta.legend, undefined);
-    const rendered = render(mode, doc);
+    const rendered = await render(mode, doc);
     assert.equal(rendered.code, 0, `${mode}: ${rendered.stderr}`);
     const svg = fs.readFileSync(rendered.output, 'utf8').match(/<svg\b[\s\S]*?<\/svg>/)?.[0] || '';
     assert.equal((svg.match(/data-node-id=/g) || []).length, expectedNodeCounts[mode], `${mode}: topology must remain intact`);
@@ -221,12 +207,12 @@ test('legacy v1 explicit narrow viewBoxes never hard-fail on an implicit auto le
     } else {
       assert.doesNotMatch(svg, />Legend</, `${mode}: an unfit implicit legend should degrade without overlap`);
     }
-    const validated = validate(mode, doc);
+    const validated = await validate(mode, doc);
     assert.equal(validated.code, 0, `${mode}: ${validated.stderr}`);
   }
 });
 
-test('legacy v1 architecture geometry remains renderable without an explicit quality profile', () => {
+test('legacy v1 architecture geometry remains renderable without an explicit quality profile', async () => {
   const doc = {
     schema_version: 1,
     diagram_type: 'architecture',
@@ -248,26 +234,26 @@ test('legacy v1 architecture geometry remains renderable without an explicit qua
     ],
   };
 
-  const result = render('architecture', doc);
+  const result = await render('architecture', doc);
   assert.equal(result.code, 0, result.stderr);
   assert.ok(fs.statSync(result.output).size > 0);
 });
 
-test('legacy v1 data-flow geometry remains renderable without an explicit quality profile', () => {
-  const result = render('dataflow', legacyDataflowDocument());
+test('legacy v1 data-flow geometry remains renderable without an explicit quality profile', async () => {
+  const result = await render('dataflow', legacyDataflowDocument());
   assert.equal(result.code, 0, result.stderr);
   assert.ok(fs.statSync(result.output).size > 0);
 });
 
-test('legacy v1 data-flow artifact remains valid without an explicit quality profile', () => {
-  const result = validate('dataflow', legacyDataflowDocument());
+test('legacy v1 data-flow artifact remains valid without an explicit quality profile', async () => {
+  const result = await validate('dataflow', legacyDataflowDocument());
   assert.equal(result.code, 0, result.stderr);
 });
 
-test('legacy v1 composition findings remain visible as advisory warnings', () => {
-  const rendered = render('dataflow', legacyDataflowDocument());
+test('legacy v1 composition findings remain visible as advisory warnings', async () => {
+  const rendered = await render('dataflow', legacyDataflowDocument());
   assert.equal(rendered.code, 0, rendered.stderr);
-  const receipt = check(rendered.output);
+  const receipt = await check(rendered.output);
   assert.equal(receipt.ok, true);
   assert.equal(receipt.composition.metrics.containerBorderRuns, 1);
   assert.equal(receipt.composition.summary.errors, 0);
@@ -277,20 +263,20 @@ test('legacy v1 composition findings remain visible as advisory warnings', () =>
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
 
 
-test('historical v1 Sequence remains valid with default spread and supports explicit fixed coordinates', () => {
+test('historical v1 Sequence remains valid with default spread and supports explicit fixed coordinates', async () => {
   const doc = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/v1-baseline/cache-miss-request.sequence.json'), 'utf8'));
   assert.equal(doc.meta.column_fit, undefined, 'historical fixture retains its original omitted fit');
-  const defaultResult = render('sequence', doc);
+  const defaultResult = await render('sequence', doc);
   assert.equal(defaultResult.code, 0, defaultResult.stderr);
   const defaultHtml = fs.readFileSync(defaultResult.output, 'utf8');
   assert.match(defaultHtml, /data-sequence-column-fit="spread"/);
-  assert.equal(validate('sequence', doc).code, 0);
+  assert.equal((await validate('sequence', doc)).code, 0);
   doc.meta.column_fit = 'spread';
-  const spreadResult = render('sequence', doc);
+  const spreadResult = await render('sequence', doc);
   assert.equal(spreadResult.code, 0, spreadResult.stderr);
   assert.equal(fs.readFileSync(spreadResult.output, 'utf8'), defaultHtml);
   doc.meta.column_fit = 'fixed';
-  const fixedResult = render('sequence', doc);
+  const fixedResult = await render('sequence', doc);
   assert.equal(fixedResult.code, 0, fixedResult.stderr);
   const fixedHtml = fs.readFileSync(fixedResult.output, 'utf8');
   const boxes = [...fixedHtml.matchAll(/<rect x="([\d.]+)" y="72" width="([\d.]+)" height="60"/g)]
@@ -298,5 +284,5 @@ test('historical v1 Sequence remains valid with default spread and supports expl
     .filter((box, index, all) => all.findIndex(other => other.x === box.x) === index);
   assert.deepEqual(boxes, [19, 127, 235, 343, 451, 559, 667].map(x => ({ x, width: 86 })));
   assert.match(fixedHtml, /viewBox="0 0 820 760"/);
-  assert.equal(validate('sequence', doc).code, 0);
+  assert.equal((await validate('sequence', doc)).code, 0);
 });

@@ -1,5 +1,6 @@
 import { rectsOverlap } from '../shared/geometry.mjs';
-import { horizontalLabelClearance } from './routing.mjs';
+import { boundaryInsets } from './automatic-placement.mjs';
+import { horizontalLabelClearance, MIN_PARALLEL_DEPARTURE } from './routing.mjs';
 
 const subtreeBoundsTolerance = 0.0001;
 const subtreeHorizontalSlack = 48.0001;
@@ -11,7 +12,7 @@ export function move(box, x, y) {
   return { ...box, x, y, cx: x + box.width / 2, cy: y + box.height / 2 };
 }
 
-export function* pendantSubtreeCandidates({ boxes, routes, titles }) {
+function routeAdjacency(boxes, routes) {
   const neighbors = new Map([...boxes.keys()].map(id => [id, new Set()]));
   const outgoing = new Map([...boxes.keys()].map(id => [id, new Set()]));
   for (const { relation: { from, to } } of routes) {
@@ -20,6 +21,142 @@ export function* pendantSubtreeCandidates({ boxes, routes, titles }) {
     neighbors.get(to).add(from);
     outgoing.get(from).add(to);
   }
+  return { neighbors, outgoing };
+}
+
+// Removing the hub must leave disjoint paths. Walk through the frame edge
+// before ranking them so an exclusive external successor counts too.
+function spineBranches({ boxes, routes, titles }) {
+  if (titles.boundaries.length > 1 || routes.some(({ relation }) => relation.from === relation.to)) return;
+  const { neighbors, outgoing } = routeAdjacency(boxes, routes);
+  const members = new Set(titles.boundaries[0]?.wraps ?? boxes.keys());
+  const hub = [...boxes.keys()].find(id => members.has(id) && outgoing.get(id).size >= 4);
+  if (!hub) return;
+
+  const seen = new Set([hub]);
+  const branches = [];
+  for (const first of neighbors.get(hub)) {
+    const incoming = !outgoing.get(hub).has(first);
+    const reciprocal = !incoming && outgoing.get(first).has(hub);
+    const ids = [];
+    let previous = hub;
+    let current = first;
+    while (current !== undefined) {
+      if (seen.has(current) || neighbors.get(current).size > 2) return;
+      if (incoming ? !outgoing.get(current).has(previous) : !outgoing.get(previous).has(current)) return;
+      seen.add(current);
+      ids.push(current);
+      const next = [...neighbors.get(current)].find(id => id !== previous);
+      if (!members.has(current) && next !== undefined) return;
+      previous = current;
+      current = next;
+    }
+    const depth = ids.length;
+    const external = members.has(ids.at(-1)) ? undefined : ids.pop();
+    if (!ids.length) return;
+    branches.push({ ids, incoming, reciprocal, depth, external });
+  }
+  if (seen.size !== boxes.size) return;
+  const entries = branches.filter(branch => branch.incoming);
+  const forward = branches.filter(branch => !branch.incoming && !branch.reciprocal);
+  if (entries.length !== 1 || !forward.length) return;
+  const [entry] = entries;
+  const tail = forward.reduce((best, branch) => branch.depth > best.depth ? branch : best);
+  const leaves = forward.filter(branch => branch !== tail);
+  const returns = branches.filter(branch => branch.reciprocal);
+  if ([...leaves, ...returns].some(branch => branch.ids.length > 2)) return;
+  return { hub, entry, tail, leaves, returns };
+}
+
+// A connected pair needs room for departures from both ends and its label.
+// Unconnected neighbors in a fan only need one lane between their cards.
+const spineLaneGap = 2 * MIN_PARALLEL_DEPARTURE;
+
+function spineRowGaps(boxes, routes) {
+  const gaps = new Map([...boxes.keys()].map(id => [id, new Map()]));
+  for (const { relation } of routes) {
+    const { from, to } = relation;
+    const gap = Math.max(gaps.get(from).get(to) ?? spineLaneGap, horizontalLabelClearance(relation));
+    gaps.get(from).set(to, gap);
+    gaps.get(to).set(from, gap);
+  }
+  return gaps;
+}
+
+// Center the spine on its hub and each fan on the span of its cards.
+function spineRow(ids, boxes, gaps, pivot) {
+  let width = 0;
+  let pivotX;
+  const cards = ids.map((id, index) => {
+    const box = boxes.get(id);
+    if (index) width += gaps.get(ids[index - 1]).get(id) ?? MIN_PARALLEL_DEPARTURE;
+    const x = width;
+    if (id === pivot) pivotX = x + box.width / 2;
+    width += box.width;
+    return { box, x };
+  });
+  const center = pivotX ?? width / 2;
+  return {
+    height: Math.max(...cards.map(({ box }) => box.height)),
+    cards: cards.map(({ box, x }) => ({ box, x: x - center })),
+  };
+}
+
+export function* spineFanOutCandidates(scene) {
+  const branches = spineBranches(scene);
+  if (!branches) return;
+  const { hub, entry, tail, leaves, returns } = branches;
+  const { boxes, routes, titles } = scene;
+  const gaps = spineRowGaps(boxes, routes);
+  const insets = titles.boundaries[0] ? boundaryInsets(titles.boundaries[0].pad, true) : null;
+  const spine = spineRow([...entry.ids].reverse().concat(hub, tail.ids), boxes, gaps, hub);
+  const positions = new Map();
+  const externals = new Map();
+  function placeRow(row, cy) {
+    for (const { box, x } of row.cards) positions.set(box.id, { x, cy });
+  }
+  placeRow(spine, 0);
+
+  for (const [group, end, sign] of [[leaves, tail, 1], [returns, entry, -1]]) {
+    let extent = spine.height / 2;
+    if (group.length) {
+      // Extend short chains away from the center so their heads face the hub.
+      const ids = group.flatMap(({ ids }, i) => i < group.length / 2 ? [...ids].reverse() : ids);
+      const row = spineRow(ids, boxes, gaps);
+      placeRow(row, sign * (extent + spineLaneGap + row.height / 2));
+      extent += spineLaneGap + row.height;
+    }
+    for (const { ids, external } of [end, ...group]) {
+      if (!external) continue;
+      const anchor = boxes.get(ids.at(-1));
+      const box = boxes.get(external);
+      const x = positions.get(anchor.id).x + (anchor.width - box.width) / 2;
+      externals.set(external, { x, sign, extent });
+    }
+  }
+
+  // Reflect around the spine before the common margin and frame refit.
+  for (const side of [1, -1]) {
+    const moved = new Map();
+    for (const [id, box] of boxes) {
+      const ext = externals.get(id);
+      if (ext) {
+        const finalSign = side * ext.sign;
+        const inset = insets ? (finalSign < 0 ? insets.top : insets.bottom) : 0;
+        const gap = Math.max(spineLaneGap, inset + MIN_PARALLEL_DEPARTURE);
+        const cy = finalSign * (ext.extent + gap + box.height / 2);
+        moved.set(id, move(box, ext.x, cy - box.height / 2));
+      } else {
+        const { x, cy } = positions.get(id);
+        moved.set(id, move(box, x, side * cy - box.height / 2));
+      }
+    }
+    yield { boxes: moved };
+  }
+}
+
+export function* pendantSubtreeCandidates({ boxes, routes, titles }) {
+  const { neighbors, outgoing } = routeAdjacency(boxes, routes);
   const frames = titles.boundaries;
   const scopeOf = id => frames.map(frame => Number(frame.wraps.includes(id))).join('');
   const contentRight = Math.max(...[...boxes.values()].map(box => box.x + box.width));

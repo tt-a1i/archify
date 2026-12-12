@@ -1,8 +1,8 @@
+import { runRendererInProcess } from './helpers/cli.mjs';
 import { axisShowcase, failedDiagnostic, suggestedAxisWidth } from './helpers/showcase-validation.mjs';
 import { test } from 'node:test';
 import { createScratchDirectory } from './helpers/scratch-directory.mjs';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -18,7 +18,7 @@ const small = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'payme
 const large = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'archify-dev-activity.timeline.json'), 'utf8'));
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
-test('timeline: verifies a single-edit lane and an omitted lane with one declaration', t => {
+test('timeline: verifies a single-edit lane and an omitted lane with one declaration', async t => {
   const draft = clone(small);
   const validate = axisShowcase(t, 'timeline', renderer, compileTimeline);
   for (const lane of ['relese', undefined]) {
@@ -38,7 +38,7 @@ test('timeline: verifies a single-edit lane and an omitted lane with one declara
     assert.deepEqual(repair.changes, [{ op: lane === undefined ? 'add' : 'replace', path: '/events/0/lane', value: 'release' }]);
     assert.equal(draft.events[0].lane, lane);
     applyRepairChanges(draft, repair.changes);
-    const rendered = run(draft);
+    const rendered = await run(draft);
     assert.equal(rendered.status, 0, rendered.stderr);
     const html = fs.readFileSync(rendered.output, 'utf8');
     assert.equal(checkRenderOutputHtml(html).ok, true);
@@ -68,7 +68,7 @@ test('timeline: ties, duplicate lane declarations, and a second error withhold a
   }
 });
 
-test('timeline: a localized header needs a verified readable canvas width', t => {
+test('timeline: a localized header needs a verified readable canvas width', async t => {
   const validate = axisShowcase(t, 'timeline', renderer, compileTimeline);
   const draft = clone(small);
   const key = 'timeline.axis';
@@ -114,7 +114,7 @@ test('timeline: a localized header needs a verified readable canvas width', t =>
 
   applyRepairChanges(draft, verifiedRepair.changes);
   assert.equal(validate(draft).ok, true);
-  const rendered = run(draft);
+  const rendered = await run(draft);
   assert.equal(rendered.status, 0, rendered.stderr);
   const html = fs.readFileSync(rendered.output, 'utf8');
   assert.match(html, /data-legend=""/);
@@ -123,21 +123,21 @@ test('timeline: a localized header needs a verified readable canvas width', t =>
   assert.equal(checkRenderOutputHtml(html).ok, true);
 });
 
-function run(diagram, extra = []) {
+async function run(diagram, extra = []) {
   const directory = createScratchDirectory(path.join(os.tmpdir(), 'archify-timeline-'));
   const input = path.join(directory, 'candidate.timeline.json');
   const output = path.join(directory, 'candidate.html');
   fs.writeFileSync(input, JSON.stringify(diagram));
-  return { ...spawnSync(process.execPath, [renderer, input, output, ...extra], { cwd: directory, encoding: 'utf8' }), output };
+  return { ...await runRendererInProcess([renderer, input, output, ...extra], { cwd: directory }), output };
 }
-function layoutOf(diagram) {
-  const result = run(diagram, ['--layout-json']);
+async function layoutOf(diagram) {
+  const result = await run(diagram, ['--layout-json']);
   assert.equal(result.status, 0, result.stderr);
   return JSON.parse(result.stdout);
 }
 const overlap = (a, b) => a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height;
 
-test('timeline: subsecond events retain their time in cards and accessible context', () => {
+test('timeline: subsecond events retain their time in cards and accessible context', async () => {
   const diagram = clone(small);
   diagram.meta.timezone = 'Asia/Kolkata';
   diagram.events = [
@@ -145,7 +145,7 @@ test('timeline: subsecond events retain their time in cards and accessible conte
     { id: 'reply', title: 'Reply received', at: '2026-10-01T15:30:00.900+05:30', lane: 'release' },
     { id: 'done', title: 'Finished', at: '2026-10-01T10:00:01Z', lane: 'release' },
   ];
-  const result = run(diagram);
+  const result = await run(diagram);
   assert.equal(result.status, 0, result.stderr);
   const html = fs.readFileSync(result.output, 'utf8');
   for (const [id, time] of [['sent', '15:30:00.007'], ['reply', '15:30:00.900'], ['done', '15:30:01']]) {
@@ -157,7 +157,7 @@ test('timeline: subsecond events retain their time in cards and accessible conte
   }
   const axisLabels = [...html.matchAll(/<text [^>]*class="[^"]*\btl-tick\b[^"]*"[^>]*>([^<]*)<\/text>/g)].map(([, label]) => label);
   assert.ok(axisLabels.includes('15:30:00.007'), axisLabels.join(', '));
-  const report = layoutOf(diagram);
+  const report = await layoutOf(diagram);
   assert.equal(report.events[1].t - report.events[0].t, 893);
   assert.ok(report.events[1].x > report.events[0].x);
   for (const card of report.events) for (const other of report.events) {
@@ -165,9 +165,9 @@ test('timeline: subsecond events retain their time in cards and accessible conte
   }
 });
 
-test('timeline: both examples render and pass the showcase artifact checks', () => {
+test('timeline: both examples render and pass the showcase artifact checks', async () => {
   for (const diagram of [small, large]) {
-    const result = run(diagram);
+    const result = await run(diagram);
     assert.equal(result.status, 0, result.stderr);
     const receipt = checkRenderOutputHtml(fs.readFileSync(result.output, 'utf8'));
     assert.equal(receipt.ok, true, JSON.stringify(receipt.checks.filter((entry) => !entry.ok)));
@@ -175,18 +175,18 @@ test('timeline: both examples render and pass the showcase artifact checks', () 
   }
 });
 
-test('timeline: duplicate lane IDs fail before visual and accessible ownership diverge', () => {
+test('timeline: duplicate lane IDs fail before visual and accessible ownership diverge', async () => {
   const diagram = clone(small);
   diagram.lanes.push({ ...diagram.lanes[0], label: 'Conflicting lane' });
-  const result = run(diagram);
+  const result = await run(diagram);
   assert.equal(result.status, 1);
   assert.match(result.stderr, /timeline\/duplicate-lane-id/);
   assert.match(result.stderr, /Give every lane a unique id/);
   assert.equal(fs.existsSync(result.output), false);
 });
 
-test('timeline: position is linear in time on one shared axis across lanes', () => {
-  const report = layoutOf(small);
+test('timeline: position is linear in time on one shared axis across lanes', async () => {
+  const report = await layoutOf(small);
   assert.equal(report.breaks.length, 0);
   const [a, b, c] = report.events;
   // 10:00, 10:05, 10:10 in different lanes: equal time steps are equal x steps.
@@ -198,21 +198,21 @@ test('timeline: position is linear in time on one shared axis across lanes', () 
   }
 });
 
-test('timeline: events are drawn in chronological order whatever the authored order', () => {
+test('timeline: events are drawn in chronological order whatever the authored order', async () => {
   const diagram = clone(small);
   diagram.events.reverse();
-  const report = layoutOf(diagram);
+  const report = await layoutOf(diagram);
   const times = report.events.map((event) => event.t);
   assert.deepEqual(times, [...times].sort((x, y) => x - y));
   assert.ok(report.events.every((event, index, all) => !index || event.x >= all[index - 1].x));
 });
 
-test('timeline: historical years retain the actual display-zone UTC offset', () => {
+test('timeline: historical years retain the actual display-zone UTC offset', async () => {
   for (const year of ['0000', '0001', '0099', '0100', '2026']) {
     const diagram = clone(small);
     diagram.meta.timezone = 'UTC';
     diagram.events = [{ id: 'event', at: `${year}-01-01T00:00:00Z`, title: 'Historical event', lane: diagram.lanes[0].id }];
-    const result = run(diagram);
+    const result = await run(diagram);
     assert.equal(result.status, 0, result.stderr);
     const html = fs.readFileSync(result.output, 'utf8');
     assert.match(html, /UTC\+00:00/);
@@ -220,21 +220,21 @@ test('timeline: historical years retain the actual display-zone UTC offset', () 
   }
 });
 
-test('timeline: offsets are honoured, so the same instant in two offsets aligns', () => {
+test('timeline: offsets are honoured, so the same instant in two offsets aligns', async () => {
   const diagram = clone(small);
   diagram.events.push({ id: 'same_instant', at: '2026-10-01T07:35:00+05:30', title: 'Same instant as the alert', lane: 'release' });
-  const report = layoutOf(diagram);
+  const report = await layoutOf(diagram);
   const alert = report.events.find((event) => event.id === 'alert');
   const same = report.events.find((event) => event.id === 'same_instant');
   assert.equal(same.t, alert.t);
   assert.equal(same.x, alert.x);
 });
 
-test('timeline: long quiet periods become disclosed breaks, proportional inside each segment', () => {
-  const report = layoutOf(large);
+test('timeline: long quiet periods become disclosed breaks, proportional inside each segment', async () => {
+  const report = await layoutOf(large);
   assert.ok(report.breaks.length >= 1);
   for (const gap of report.breaks) assert.ok(gap.x1 - gap.x0 >= 56);
-  const result = run(large);
+  const result = await run(large);
   const svg = fs.readFileSync(result.output, 'utf8').match(/<svg\b[\s\S]*?<\/svg>/)[0];
   assert.equal((svg.match(/data-timeline-break=""/g) || []).length, report.breaks.length);
   assert.match(svg, /quiet period\(s\) compressed/);
@@ -242,45 +242,45 @@ test('timeline: long quiet periods become disclosed breaks, proportional inside 
   // Without breaks the axis is one proportional segment.
   const flat = clone(large);
   flat.layout = { breaks: 'none' };
-  assert.equal(layoutOf(flat).breaks.length, 0);
+  assert.equal((await layoutOf(flat)).breaks.length, 0);
 });
 
-test('timeline: simultaneous and close events stack instead of overprinting', () => {
+test('timeline: simultaneous and close events stack instead of overprinting', async () => {
   const diagram = clone(small);
   diagram.events.push(
     { id: 'page_1', at: '2026-10-01T10:05:00+08:00', title: 'Page primary on-call', lane: 'monitoring' },
     { id: 'page_2', at: '2026-10-01T10:05:20+08:00', title: 'Page secondary on-call', lane: 'monitoring' },
   );
-  const report = layoutOf(diagram);
+  const report = await layoutOf(diagram);
   const cards = report.events;
   for (const card of cards) for (const other of cards) if (card.id < other.id) assert.ok(!overlap(card, other), `${card.id} overlaps ${other.id}`);
   assert.equal(report.events.find((event) => event.id === 'page_1').x, report.events.find((event) => event.id === 'alert').x);
 });
 
-function failure(mutate) {
+async function failure(mutate) {
   const diagram = clone(small);
   mutate(diagram);
-  const result = run(diagram);
+  const result = await run(diagram);
   assert.notEqual(result.status, 0, 'renderer accepted invalid input');
   return result.stderr;
 }
 
-test('timeline: ambiguous or invalid time input is refused', () => {
-  assert.match(failure((d) => { d.events[0].at = '2026-10-01T10:00:00'; }), /\/events\/0\/at/);
-  assert.match(failure((d) => { d.events[0].at = '2026-02-30T25:00:00Z'; }), /timeline\/invalid-timestamp/);
-  assert.match(failure((d) => { d.meta.timezone = 'Mars/Olympus'; }), /timeline\/invalid-timezone/);
-  assert.match(failure((d) => { d.events[0].lane = 'billing'; }), /timeline\/unknown-lane/);
-  assert.match(failure((d) => { delete d.meta.evidence; }), /evidence/);
+test('timeline: ambiguous or invalid time input is refused', async () => {
+  assert.match(await failure((d) => { d.events[0].at = '2026-10-01T10:00:00'; }), /\/events\/0\/at/);
+  assert.match(await failure((d) => { d.events[0].at = '2026-02-30T25:00:00Z'; }), /timeline\/invalid-timestamp/);
+  assert.match(await failure((d) => { d.meta.timezone = 'Mars/Olympus'; }), /timeline\/invalid-timezone/);
+  assert.match(await failure((d) => { d.events[0].lane = 'billing'; }), /timeline\/unknown-lane/);
+  assert.match(await failure((d) => { delete d.meta.evidence; }), /evidence/);
 });
 
-test('timeline: invalid calendar dates are rejected before Date.parse can normalize them', () => {
+test('timeline: invalid calendar dates are rejected before Date.parse can normalize them', async () => {
   for (const at of ['2026-02-30T10:00:00Z', '2025-02-29T10:00:00+05:30', '2100-02-29T10:00:00Z', '2026-04-31T10:00:00-04:00']) {
-    assert.match(failure((diagram) => { diagram.events[0].at = at; }), /timeline\/invalid-timestamp/);
+    assert.match(await failure((diagram) => { diagram.events[0].at = at; }), /timeline\/invalid-timestamp/);
   }
   for (const at of ['2024-02-29T10:00:00+05:30', '2000-02-29T10:00:00Z']) {
     const diagram = clone(small);
     diagram.events[0].at = at;
-    const event = layoutOf(diagram).events.find((entry) => entry.id === diagram.events[0].id);
+    const event = (await layoutOf(diagram)).events.find((entry) => entry.id === diagram.events[0].id);
     assert.equal(event.t, Date.parse(at));
   }
 });
@@ -300,8 +300,8 @@ function crowdedBreaksDiagram() {
   return diagram;
 }
 
-test('timeline: automatic breaks leave room for proportional time on a narrow axis', () => {
-  const report = layoutOf(crowdedBreaksDiagram());
+test('timeline: automatic breaks leave room for proportional time on a narrow axis', async () => {
+  const report = await layoutOf(crowdedBreaksDiagram());
   assert.ok(report.breaks.length > 0, 'eligible quiet periods still compress');
   assert.ok(report.scalePxPerMinute > 0, 'distinct instants must retain a positive scale');
   assert.ok(report.events.every((event, index, all) => !index || event.x > all[index - 1].x), 'distinct instants must not collapse to one x');
@@ -310,7 +310,7 @@ test('timeline: automatic breaks leave room for proportional time on a narrow ax
     assert.ok(segment.x1 <= report.viewBox[0] - 28 - 72, 'segments stay within the authored axis');
   }
   for (const gap of report.breaks) assert.ok(gap.x1 <= report.viewBox[0] - 28 - 72, 'breaks stay within the authored axis');
-  const result = run(crowdedBreaksDiagram());
+  const result = await run(crowdedBreaksDiagram());
   assert.equal(result.status, 0, result.stderr);
   const html = fs.readFileSync(result.output, 'utf8');
   assert.equal((html.match(/data-timeline-break=""/g) || []).length, report.breaks.length);
@@ -318,55 +318,55 @@ test('timeline: automatic breaks leave room for proportional time on a narrow ax
   assert.equal(receipt.ok, true, JSON.stringify(receipt.checks.filter((entry) => !entry.ok)));
 });
 
-test('timeline: wide-reader lane labels keep their default axis', () => {
+test('timeline: wide-reader lane labels keep their default axis', async () => {
   const diagram = clone(small);
   delete diagram.layout;
   diagram.lanes[0].label = 'Payment incident response and escalation coordination team '.repeat(2);
-  const automatic = layoutOf(diagram);
+  const automatic = await layoutOf(diagram);
   assert.ok(automatic.segments[0].x1 > automatic.segments[0].x0);
   assert.ok(automatic.events.every((card, index, cards) => cards.every((other, j) => index === j || !overlap(card, other))));
   diagram.layout = { width: 960 };
-  const explicit = layoutOf(diagram);
+  const explicit = await layoutOf(diagram);
   assert.equal(explicit.viewBox[0], automatic.viewBox[0]);
 });
 
-test('timeline: a tall diagram with a wide lane passes the desktop text floor', () => {
+test('timeline: a tall diagram with a wide lane passes the desktop text floor', async () => {
   const diagram = clone(small);
   delete diagram.layout;
   diagram.lanes[0].label = 'Payment incident response and escalation coordination team '.repeat(2);
   diagram.events = Array.from({ length: 80 }, (_, i) => ({ id: `e${i}`, at: '2026-10-01T10:00:00Z', title: `Event ${i}`, lane: 'release' }));
   diagram.events.push({ id: 'later', at: '2026-10-01T10:10:00Z', title: 'Later', lane: 'release' });
-  const report = layoutOf(diagram);
+  const report = await layoutOf(diagram);
   assert.ok(report.events.at(-1).x > report.events[0].x);
   assert.ok(report.ticks.length >= 2);
-  const result = run(diagram);
+  const result = await run(diagram);
   assert.equal(result.status, 0, result.stderr);
   const receipt = checkRenderOutputHtml(fs.readFileSync(result.output, 'utf8'));
   assert.equal(receipt.composition.desktopReadability.budgetBasis, 'legacy-930');
   assert.equal(receipt.composition.desktopReadability.hardFloorMet, true);
   diagram.layout = { width: 960 };
-  const explicit = run(diagram);
+  const explicit = await run(diagram);
   assert.equal(explicit.status, 0, explicit.stderr);
   const original = checkRenderOutputHtml(fs.readFileSync(explicit.output, 'utf8'));
   assert.equal(original.composition.desktopReadability.hardFloorMet, false);
 });
 
-for (const laneCount of [14, 30]) test(`timeline: ${laneCount} occupied lanes with separate events meet the desktop text floor`, () => {
+for (const laneCount of [14, 30]) test(`timeline: ${laneCount} occupied lanes with separate events meet the desktop text floor`, async () => {
   const diagram = clone(small);
   delete diagram.layout;
   diagram.lanes = Array.from({ length: laneCount }, (_, i) => ({ id: `l${i}`, label: i ? `Lane ${i}` : 'Payment incident response and escalation coordination team '.repeat(2) }));
   diagram.events = diagram.lanes.map((lane, i) => ({ id: `e${i}`, lane: lane.id, at: new Date(Date.UTC(2026, 9, 1, 0, i)).toISOString(), title: `Event ${i}` }));
-  const result = run(diagram);
+  const result = await run(diagram);
   assert.equal(result.status, 0, result.stderr);
   const receipt = checkRenderOutputHtml(fs.readFileSync(result.output, 'utf8'));
   assert.equal(receipt.composition.desktopReadability.budgetBasis, 'legacy-930');
   assert.equal(receipt.composition.desktopReadability.hardFloorMet, true);
-  const automatic = layoutOf(diagram);
+  const automatic = await layoutOf(diagram);
   diagram.layout = { width: 960 };
-  const authored = layoutOf(diagram);
+  const authored = await layoutOf(diagram);
   const automaticAxisWidth = diagram.layout.width + automatic.viewBox[0] - authored.viewBox[0];
   assert.ok(automaticAxisWidth >= 420);
-  const explicit = run(diagram);
+  const explicit = await run(diagram);
   assert.equal(explicit.status, 0, explicit.stderr);
   const original = checkRenderOutputHtml(fs.readFileSync(explicit.output, 'utf8'));
   assert.equal(original.composition.desktopReadability.hardFloorMet, false);

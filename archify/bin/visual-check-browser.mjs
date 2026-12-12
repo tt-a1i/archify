@@ -1,8 +1,10 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createOwnedTempDirectory } from '../renderers/shared/owned-temp-directory.mjs';
+import { sameEntry } from '../renderers/shared/path-semantics.mjs';
 import { REMOVE_UPDATE_NOTICE_SCRIPT } from './update-notice.mjs';
 import {
   CHROME_NO_SANDBOX_ENV,
@@ -107,19 +109,113 @@ export function findChrome({
   return null;
 }
 
-export class PipeCdp {
+class Cdp {
+  nextId = 1;
+  pending = new Map();
+  waiters = [];
+  subscribers = new Set();
+
+  dispatch(message) {
+    if (message.id) {
+      const pending = this.pending.get(message.id);
+      if (!pending) return;
+      clearTimeout(pending.timer);
+      this.pending.delete(message.id);
+      if (message.error) pending.reject(new Error(`${pending.method}: ${message.error.message}`));
+      else pending.resolve(message.result || {});
+      return;
+    }
+    for (const subscriber of this.subscribers) subscriber(message);
+    for (const waiter of [...this.waiters]) {
+      if (waiter.method !== message.method) continue;
+      if (waiter.sessionId && waiter.sessionId !== message.sessionId) continue;
+      clearTimeout(waiter.timer);
+      this.waiters.splice(this.waiters.indexOf(waiter), 1);
+      waiter.resolve(message.params || {});
+    }
+  }
+
+  subscribe(callback) {
+    this.subscribers.add(callback);
+    return () => this.subscribers.delete(callback);
+  }
+
+  send(method, params = {}, sessionId = undefined, timeoutMs = 15000) {
+    const id = this.nextId++;
+    const message = { id, method, params };
+    if (sessionId) message.sessionId = sessionId;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        const error = new Error(`${method}: timed out after ${timeoutMs}ms`);
+        error.code = 'ERR_CHROME_CDP_TIMEOUT';
+        error.method = method;
+        reject(this.failure('protocol timeout', error));
+      }, timeoutMs);
+      const pending = {
+        method, resolve, reject, timer, writeCompleted: false, transportError: null,
+        fail: (error) => {
+          if (!this.pending.delete(id)) return;
+          clearTimeout(timer);
+          const failure = new Error(error.message, { cause: error });
+          failure.code = error.code;
+          failure.method = method;
+          failure.transportStage = error.transportStage;
+          failure.writeCompleted = pending.writeCompleted;
+          reject(failure);
+        },
+      };
+      this.pending.set(id, pending);
+      this.write(message, pending);
+    });
+  }
+
+  waitFor(method, sessionId, timeoutMs = 15000) {
+    let waiter;
+    const promise = new Promise((resolve, reject) => {
+      waiter = { method, sessionId, resolve, reject, timer: null };
+      waiter.timer = setTimeout(() => {
+        this.waiters.splice(this.waiters.indexOf(waiter), 1);
+        reject(this.failure('event timeout', new Error(`${method}: event timed out after ${timeoutMs}ms`)));
+      }, timeoutMs);
+      this.waiters.push(waiter);
+    });
+    promise.cancel = () => {
+      const index = this.waiters.indexOf(waiter);
+      if (index >= 0) this.waiters.splice(index, 1);
+      clearTimeout(waiter.timer);
+    };
+    return promise;
+  }
+
+  failAll(error) {
+    for (const pending of this.pending.values()) {
+      // Chrome can close a pipe before Node calls back for the Browser.close
+      // write. Keep that command until the write succeeds, fails, or times out.
+      if (pending.method === 'Browser.close' && !pending.writeCompleted && isTransportEnd(error)) {
+        pending.transportError ??= error;
+      } else {
+        pending.fail(error);
+      }
+    }
+    for (const waiter of this.waiters) {
+      clearTimeout(waiter.timer);
+      waiter.reject(error);
+    }
+    this.waiters = [];
+  }
+}
+
+export class PipeCdp extends Cdp {
   constructor(child, { failureDetails = () => '' } = {}) {
+    super();
     this.child = child;
     this.failureDetails = failureDetails;
-    this.nextId = 1;
     this.buffer = '';
     this.receivedBytes = 0;
     this.receivedMessages = 0;
     this.completedWrites = 0;
     this.writtenBytes = 0;
-    this.pending = new Map();
-    this.waiters = [];
-    this.subscribers = new Set();
     this.writePipe = child.stdio[3];
     this.readPipe = child.stdio[4];
     this.readPipe.setEncoding('utf8');
@@ -170,108 +266,134 @@ export class PipeCdp {
         continue;
       }
       this.receivedMessages += 1;
-      if (message.id) {
-        const pending = this.pending.get(message.id);
-        if (!pending) continue;
-        clearTimeout(pending.timer);
-        this.pending.delete(message.id);
-        if (message.error) pending.reject(new Error(`${pending.method}: ${message.error.message}`));
-        else pending.resolve(message.result || {});
-        continue;
-      }
-      for (const subscriber of this.subscribers) subscriber(message);
-      for (const waiter of [...this.waiters]) {
-        if (waiter.method !== message.method) continue;
-        if (waiter.sessionId && waiter.sessionId !== message.sessionId) continue;
-        clearTimeout(waiter.timer);
-        this.waiters.splice(this.waiters.indexOf(waiter), 1);
-        waiter.resolve(message.params || {});
-      }
+      this.dispatch(message);
     }
   }
 
-  subscribe(callback) {
-    this.subscribers.add(callback);
-    return () => this.subscribers.delete(callback);
+  write(message, pending) {
+    try {
+      const serialized = `${JSON.stringify(message)}\0`;
+      this.writePipe.write(serialized, (error) => {
+        if (error) {
+          pending.fail(this.failure('write pipe', error));
+          return;
+        }
+        pending.writeCompleted = true;
+        this.completedWrites += 1;
+        this.writtenBytes += Buffer.byteLength(serialized);
+        if (pending.transportError) pending.fail(pending.transportError);
+      });
+    } catch (error) {
+      pending.fail(this.failure('write pipe', error));
+    }
   }
+}
 
-  send(method, params = {}, sessionId = undefined, timeoutMs = 15000) {
-    const id = this.nextId++;
-    const message = { id, method, params };
-    if (sessionId) message.sessionId = sessionId;
-    return new Promise((resolve, reject) => {
+class DaemonCdp extends Cdp {
+  constructor(rawEndpoint, timeoutMs) {
+    super();
+    let endpoint;
+    try {
+      endpoint = JSON.parse(rawEndpoint);
+    } catch {
+      throw new Error('Expected a JSON Chrome daemon endpoint');
+    }
+    if (!endpoint || typeof endpoint.socket !== 'string' || !endpoint.socket
+      || typeof endpoint.token !== 'string' || !/^[a-f0-9]{64}$/.test(endpoint.token)) {
+      throw new Error('Expected an authenticated local Chrome daemon endpoint');
+    }
+    this.buffer = '';
+    this.authenticated = false;
+    const socket = net.createConnection(endpoint.socket);
+    this.socket = socket;
+    socket.setEncoding('utf8');
+    let settled = false;
+    this.ready = new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
-        this.pending.delete(id);
-        const error = new Error(`${method}: timed out after ${timeoutMs}ms`);
-        error.code = 'ERR_CHROME_CDP_TIMEOUT';
-        error.method = method;
-        reject(this.failure('protocol timeout', error));
+        if (settled) return;
+        settled = true;
+        reject(new Error('Chrome DevTools daemon connection timed out'));
+        socket.destroy();
       }, timeoutMs);
-      const pending = {
-        method, resolve, reject, timer, writeCompleted: false, transportError: null,
-        fail: (error) => {
-          if (!this.pending.delete(id)) return;
-          clearTimeout(timer);
-          const failure = new Error(error.message, { cause: error });
-          failure.code = error.code;
-          failure.method = method;
-          failure.transportStage = error.transportStage;
-          failure.writeCompleted = pending.writeCompleted;
-          reject(failure);
-        },
+      const fail = (error) => {
+        clearTimeout(timer);
+        if (!settled) {
+          settled = true;
+          reject(error);
+        }
+        this.failAll(error);
       };
-      this.pending.set(id, pending);
+      this.onReady = () => {
+        clearTimeout(timer);
+        if (!settled) {
+          settled = true;
+          resolve();
+        }
+      };
+      socket.once('connect', () => {
+        socket.write(`${JSON.stringify({ auth: endpoint.token })}\0`);
+      });
+      socket.on('data', (chunk) => this.consume(chunk));
+      socket.on('error', (error) => fail(this.failure('daemon socket', error)));
+      socket.once('close', () => fail(new Error('Chrome DevTools daemon disconnected')));
+    });
+  }
+
+  consume(chunk) {
+    this.buffer += chunk;
+    let boundary;
+    while ((boundary = this.buffer.indexOf('\0')) >= 0) {
+      const raw = this.buffer.slice(0, boundary);
+      this.buffer = this.buffer.slice(boundary + 1);
+      if (!raw) continue;
+      let message;
       try {
-        const serialized = `${JSON.stringify(message)}\0`;
-        this.writePipe.write(serialized, (error) => {
-          if (error) {
-            pending.fail(this.failure('write pipe', error));
-            return;
-          }
-          pending.writeCompleted = true;
-          this.completedWrites += 1;
-          this.writtenBytes += Buffer.byteLength(serialized);
-          if (pending.transportError) pending.fail(pending.transportError);
-        });
+        message = JSON.parse(raw);
       } catch (error) {
-        pending.fail(this.failure('write pipe', error));
+        this.failAll(error);
+        this.close();
+        return;
       }
-    });
+      if (!this.authenticated) {
+        if (message?.auth === 'ok') {
+          this.authenticated = true;
+          this.onReady();
+          continue;
+        }
+        this.failAll(new Error('Chrome DevTools daemon authentication failed'));
+        this.close();
+        return;
+      }
+      this.dispatch(message);
+    }
   }
 
-  waitFor(method, sessionId, timeoutMs = 15000) {
-    let waiter;
-    const promise = new Promise((resolve, reject) => {
-      waiter = { method, sessionId, resolve, reject, timer: null };
-      waiter.timer = setTimeout(() => {
-        this.waiters.splice(this.waiters.indexOf(waiter), 1);
-        reject(this.failure('event timeout', new Error(`${method}: event timed out after ${timeoutMs}ms`)));
-      }, timeoutMs);
-      this.waiters.push(waiter);
-    });
-    promise.cancel = () => {
-      const index = this.waiters.indexOf(waiter);
-      if (index >= 0) this.waiters.splice(index, 1);
-      clearTimeout(waiter.timer);
-    };
-    return promise;
+  failure(stage, error) {
+    error.transportStage = stage;
+    return error;
   }
 
-  failAll(error) {
-    for (const pending of this.pending.values()) {
-      // Chrome can close a pipe before Node calls back for the Browser.close
-      // write. Keep that command until the write succeeds, fails, or times out.
-      if (pending.method === 'Browser.close' && !pending.writeCompleted && isTransportEnd(error)) {
-        pending.transportError ??= error;
-      } else {
-        pending.fail(error);
+  write(message, pending) {
+    try {
+      if (!this.authenticated || this.socket.destroyed || !this.socket.writable) {
+        throw new Error('Chrome daemon socket is closed');
       }
+      if (message.method === 'Browser.close') throw new Error('Cannot close a shared Chrome process');
+      // Existing download callers omit the context when using a dedicated process.
+      if (message.method === 'Browser.setDownloadBehavior') {
+        message.params = { browserContextId: this.browserContextId, ...message.params };
+      }
+      this.socket.write(`${JSON.stringify(message)}\0`, (error) => {
+        if (error) pending.fail(this.failure('daemon write', error));
+        else pending.writeCompleted = true;
+      });
+    } catch (error) {
+      pending.fail(error);
     }
-    for (const waiter of this.waiters) {
-      clearTimeout(waiter.timer);
-      waiter.reject(error);
-    }
-    this.waiters = [];
+  }
+
+  close() {
+    if (!this.socket.destroyed) this.socket.end();
   }
 }
 
@@ -322,7 +444,7 @@ async function evaluate(cdp, sessionId, expression, awaitPromise = false) {
   return response.result?.value;
 }
 
-function browserEnvironment(env, platform) {
+export function browserEnvironment(env, platform) {
   if (platform !== 'win32') return env;
   // Agent-launched Git Bash can inherit this app-health shim. Edge then
   // relaunches and loses the DevTools pipes (#790). Change the browser's copy
@@ -392,29 +514,47 @@ function isMacAppExecutable(file) {
   }
 }
 
+export function assertDesktopBrowserLaunchAllowed(chromePath, {
+  platform = process.platform,
+  env = process.env,
+} = {}) {
+  // Even in headless mode, a desktop Chromium app registers with macOS
+  // before its first DevTools reply. A restricted Codex launch can abort
+  // there and display a system crash dialog. Keep explicit runtimes usable.
+  if (platform === 'darwin' && env.CODEX_SANDBOX === 'seatbelt'
+    && !env.ARCHIFY_CHROME && isMacAppExecutable(chromePath)) {
+    throw new Error('Archify did not launch a desktop browser in the macOS Codex sandbox. '
+      + 'Retry this browser operation in an approved session outside the command sandbox.');
+  }
+}
+
 export class ChromeVisualBrowser {
   #profile;
-  constructor(chromePath, {
-    platform = process.platform,
-    env = process.env,
-    getuid = typeof process.getuid === 'function' ? () => process.getuid() : null,
-    spawnImpl = spawn,
-    startupTimeoutMs = CHROME_STARTUP_TIMEOUT_MS,
-    shutdownTimeoutMs = 1500,
-  } = {}) {
-    // Even in headless mode, a desktop Chromium app registers with macOS
-    // before its first DevTools reply. A restricted Codex launch can abort
-    // there and display a system crash dialog. Keep explicit runtimes usable.
-    if (platform === 'darwin' && env.CODEX_SANDBOX === 'seatbelt'
-      && !env.ARCHIFY_CHROME && isMacAppExecutable(chromePath)) {
-      throw new Error('Archify did not launch a desktop browser in the macOS Codex sandbox. '
-        + 'Retry this browser operation in an approved session outside the command sandbox.');
-    }
-    this.#profile = createOwnedTempDirectory('archify-visual-check-profile-');
-    this.profileRoot = this.#profile.path;
+  constructor(chromePath, options = {}) {
+    const {
+      platform = process.platform,
+      env = process.env,
+      getuid = typeof process.getuid === 'function' ? () => process.getuid() : null,
+      spawnImpl = spawn,
+      startupTimeoutMs = CHROME_STARTUP_TIMEOUT_MS,
+      shutdownTimeoutMs = 1500,
+    } = options;
+    assertDesktopBrowserLaunchAllowed(chromePath, { platform, env });
+    const endpoint = options.desktop ? process.env.ARCHIFY_CHROME_DESKTOP_DAEMON : process.env.ARCHIFY_CHROME_DAEMON;
+    const shared = endpoint && process.env.ARCHIFY_CHROME_NO_DAEMON !== '1'
+      && !options.isolatedProcess && !('spawnImpl' in options) && !('env' in options) && !('userDataDir' in options)
+      && (!env.ARCHIFY_CHROME || sameEntry(env.ARCHIFY_CHROME, chromePath).status === 'match');
     this.shutdownTimeoutMs = shutdownTimeoutMs;
     this.startupTimeoutMs = startupTimeoutMs;
     this.stderr = '';
+    if (shared) {
+      this.cdp = new DaemonCdp(endpoint, startupTimeoutMs);
+      this.sessionPromise = this.attach();
+      this.sessionPromise.catch(() => this.cdp.close());
+      return;
+    }
+    this.#profile = createOwnedTempDirectory('archify-visual-check-profile-');
+    this.profileRoot = this.#profile.path;
     try {
       this.#startChrome(chromePath, { platform, env, getuid, spawnImpl });
       this.sessionPromise = this.attach();
@@ -458,21 +598,19 @@ export class ChromeVisualBrowser {
   }
 
   async attach() {
-    // Process launch can be delayed substantially on a busy desktop. Keep the
-    // longer allowance inside one gate invocation so an authoring agent does
-    // not turn startup jitter into repeated tool calls or candidate edits.
-    const targets = await this.cdp.send(
-      'Target.getTargets', {}, undefined, this.startupTimeoutMs,
-    );
-    // Deny downloads across this browser, including pages created by resetPage.
-    // If the browser rejects the policy, stop before loading an artifact whose
-    // exports could leave partial files in the user's Downloads folder (#1371).
-    await this.cdp.send('Browser.setDownloadBehavior', { behavior: 'deny' });
-    let target = targets.targetInfos?.find((item) => item.type === 'page');
-    if (!target) {
-      const created = await this.cdp.send('Target.createTarget', { url: 'about:blank' });
-      target = { targetId: created.targetId };
+    let target;
+    if (this.cdp instanceof DaemonCdp) {
+      await this.cdp.ready;
+      const { browserContextId } = await this.cdp.send('Target.createBrowserContext', { disposeOnDetach: true });
+      this.cdp.browserContextId = browserContextId;
+    } else {
+      // The first pipe command includes process startup time on busy desktops.
+      const targets = await this.cdp.send('Target.getTargets', {}, undefined, this.startupTimeoutMs);
+      target = targets.targetInfos?.find((item) => item.type === 'page');
     }
+    // Deny downloads before loading any artifact, including after resetPage (#1371).
+    await this.cdp.send('Browser.setDownloadBehavior', { behavior: 'deny' });
+    target ??= await this.#createTarget();
     this.targetId = target.targetId;
     const attached = await this.cdp.send('Target.attachToTarget', {
       targetId: target.targetId,
@@ -483,10 +621,20 @@ export class ChromeVisualBrowser {
     return attached.sessionId;
   }
 
+  get browserContextId() {
+    return this.cdp.browserContextId;
+  }
+
+  #createTarget() {
+    const params = { url: 'about:blank' };
+    if (this.browserContextId) params.browserContextId = this.browserContextId;
+    return this.cdp.send('Target.createTarget', params);
+  }
+
   async resetPage() {
     await this.sessionPromise;
     const previousTarget = this.targetId;
-    const created = await this.cdp.send('Target.createTarget', { url: 'about:blank' });
+    const created = await this.#createTarget();
     const attached = await this.cdp.send('Target.attachToTarget', { targetId: created.targetId, flatten: true });
     await this.cdp.send('Page.enable', {}, attached.sessionId);
     await this.cdp.send('Runtime.enable', {}, attached.sessionId);
@@ -813,6 +961,17 @@ export class ChromeVisualBrowser {
   }
 
   async finishClose() {
+    if (this.cdp instanceof DaemonCdp) {
+      try {
+        if (this.browserContextId) {
+          await this.cdp.send('Target.disposeBrowserContext', { browserContextId: this.browserContextId });
+        }
+      } finally {
+        // disposeOnDetach also covers a close racing context creation.
+        this.cdp.close();
+      }
+      return;
+    }
     if (!this.child) return this.#profile.cleanup();
     let stopped;
     let failure;

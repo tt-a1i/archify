@@ -3,12 +3,52 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { test } from 'node:test';
+import childProcess from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
+import { after, before, test } from 'node:test';
 import { extractFacts, loadConfig, mergeConfig, buildGraph, evaluateGraph } from '../lib/analysis.mjs';
 import { buildQuestion } from '../lib/explain.mjs';
 import { captureChangeSide, buildChangeQuestion } from '../lib/change-question.mjs';
 import { buildTask } from '../lib/task.mjs';
 import { schemaErrors } from '../extract/shared/schema.mjs';
+
+// All fixtures use the same installed toolchain and locked parser. Let Cargo
+// build and run it on the first capture, then feed each new input directly to
+// that executable. Cargo metadata still runs for every staged workspace.
+const spawn = childProcess.spawnSync;
+before(() => {
+  if (process.env.ARCHIFY_CARGO || process.env.ARCHIFY_RUSTC) return;
+  const probes = new Map();
+  const helpers = new Map();
+  childProcess.spawnSync = (command, args, options) => {
+    if (command !== 'cargo' && command !== 'rustc') return spawn(command, args, options);
+    const key = JSON.stringify([command, args, options.cwd]);
+    if (args[0] === '--version' || (command === 'rustc' && args[0] === '--print' && args[1] === 'cfg')) {
+      if (!probes.has(key)) {
+        const result = spawn(command, args, options);
+        if (result.status !== 0) return result;
+        probes.set(key, result);
+      }
+      return probes.get(key);
+    }
+    if (command === 'cargo' && args[0] === 'run' && options.env.CARGO_TARGET_DIR && args.includes('--target')) {
+      if (helpers.has(key)) return spawn(helpers.get(key), [], options);
+      const result = spawn(command, args, options);
+      const target = args[args.indexOf('--target') + 1];
+      const binary = path.join(options.env.CARGO_TARGET_DIR, target, 'debug',
+        process.platform === 'win32' ? 'archify-rust-source.exe' : 'archify-rust-source');
+      if (result.status === 0 && fs.existsSync(binary)) helpers.set(key, binary);
+      return result;
+    }
+    return spawn(command, args, options);
+  };
+  syncBuiltinESMExports();
+});
+after(() => {
+  childProcess.spawnSync = spawn;
+  syncBuiltinESMExports();
+});
+
 function fixture(t,files,edition='2021'){
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'archify-rust-calls-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  for(const[file,text]of Object.entries({'Cargo.toml':`[package]\nname="sample"\nversion="0.1.0"\nedition="${edition}"\n[features]\ndefault=[]\nchosen=[]\n`,...files})){fs.mkdirSync(path.dirname(path.join(root,file)),{recursive:true});fs.writeFileSync(path.join(root,file),text)}return root;

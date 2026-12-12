@@ -12,3 +12,6 @@ node_modules/
 /archify/.validator-check-*/
 __pycache__/
 *.py[cod]
+
+# Locally built Skill archive
+/archify.zip

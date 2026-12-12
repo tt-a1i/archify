@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { renderSequence } from '../archify/renderers/sequence/render-sequence.mjs';
 import { applyVerifiedRepair, diagramCheck } from './helpers/scene-repairs.mjs';
-import { failedDiagnostic, showcase } from './helpers/showcase-validation.mjs';
+import { failedDiagnostic, fastShowcase } from './helpers/showcase-validation.mjs';
 
 test('renderSequence applies qualityProfile consistently to layout, validation, and SVG output', () => {
   const scanToPay = JSON.parse(fs.readFileSync(new URL('./fixtures/sequence-first-draft/scan-to-pay.sequence.json', import.meta.url), 'utf8'));
@@ -17,8 +17,8 @@ test('renderSequence applies qualityProfile consistently to layout, validation, 
   });
 });
 
-test('Sequence verifies canvas growth for both column fits and preserves the lifelines and legend', t => {
-  const validate = showcase(t, 'sequence');
+test('Sequence verifies canvas growth for both column fits and preserves the lifelines and legend', async t => {
+  const validate = fastShowcase(t, 'sequence');
   const check = diagramCheck(t, 'sequence');
   const code = 'sequence/participant-canvas-width';
   for (const columnFit of ['spread', 'fixed']) {
@@ -28,15 +28,15 @@ test('Sequence verifies canvas growth for both column fits and preserves the lif
       participants: Array.from({ length: 7 }, (_, i) => ({ id: `p${i}`, label: `P${i}`, type: 'backend' })),
       messages: [{ from: 'p0', to: 'p1', label: 'Send', y: 180 }],
     };
-    const issue = failedDiagnostic(validate(diagram), code);
+    const issue = failedDiagnostic(await validate(diagram), code);
     assert.deepEqual(issue.subject, { diagramType: 'sequence', path: '/meta/viewBox' });
     const width = issue.evidence.requiredViewBoxWidthPx;
     assert.ok(Number.isInteger(width) && width > 640);
     assert.deepEqual([issue.evidence.viewBoxWidth, issue.evidence.columnFit], [640, columnFit]);
     const changes = [{ op: 'replace', path: '/meta/viewBox', value: [width, 480] }];
     const resized = applyVerifiedRepair(diagram, issue, 'sequence', 'optional-viewbox-width', changes);
-    assert.equal(validate(resized).ok, true);
-    const html = check(resized, { legend: true });
+    assert.equal((await validate(resized)).ok, true);
+    const html = await check(resized, { legend: true });
     assert.ok(resized.participants.every(({ id }) => html.includes(`data-node-id="${id}"`)));
     assert.match(html, new RegExp(`<svg viewBox="0 0 ${width} 480" data-sequence-column-fit="${columnFit}"`));
     assert.match(renderSequence(resized, { discoverFixes: false, qualityProfile: 'standard' }), /data-quality-profile="standard"/);
@@ -49,25 +49,25 @@ test('Sequence verifies canvas growth for both column fits and preserves the lif
 
     const self = structuredClone(diagram);
     self.messages[0].to = self.messages[0].from;
-    const blocked = validate(self);
+    const blocked = await validate(self);
     assert.ok(blocked.diagnostics.some(({ code }) => code === 'sequence/self-message-unsupported'));
     assert.equal(failedDiagnostic(blocked, code).evidence.verifiedRepair, undefined);
 
     const tall = { ...diagram, meta: { ...diagram.meta, viewBox: [640, 700] } };
-    const tooTall = validate(tall);
+    const tooTall = await validate(tall);
     assert.deepEqual(tooTall.diagnostics.map(({ code }) => code), [code]);
     const widened = applyVerifiedRepair(tall, tooTall.diagnostics[0], 'sequence', 'optional-viewbox-width', [
       { op: 'replace', path: '/meta/viewBox', value: [1085, 700] },
     ]);
-    assert.equal(validate(widened).ok, true);
+    assert.equal((await validate(widened)).ok, true);
     tall.meta.viewBox[0] = width;
-    const resizedTall = validate(tall);
+    const resizedTall = await validate(tall);
     assert.ok(resizedTall.composition.issues.some(({ code }) => code === 'composition/viewport-height'));
   }
 });
 
-test('Sequence verifies one fixed canvas edit for participant width and right-edge label overflow', t => {
-  const validate = showcase(t, 'sequence');
+test('Sequence verifies one fixed canvas edit for participant width and right-edge label overflow', async t => {
+  const validate = fastShowcase(t, 'sequence');
   for (const [height, labelText] of [
     [480, 'Send'],
     [480, 'Synchronize warehouse inventory across all regions'],
@@ -78,7 +78,7 @@ test('Sequence verifies one fixed canvas edit for participant width and right-ed
       participants: Array.from({ length: 7 }, (_, index) => ({ id: `p${index}`, label: `P${index}`, type: 'backend' })),
       messages: [{ from: 'p5', to: 'p6', label: labelText, y: 180 }],
     };
-    const failure = validate(diagram);
+    const failure = await validate(diagram);
     const width = failedDiagnostic(failure, 'sequence/participant-canvas-width');
     const label = failedDiagnostic(failure, 'composition/label-canvas-containment');
     assert.deepEqual(Object.keys(label.evidence.overflowPx), ['right']);
@@ -89,27 +89,27 @@ test('Sequence verifies one fixed canvas edit for participant width and right-ed
     assert.ok(Number.isInteger(repairedWidth) && repairedWidth > 640);
     assert.equal(repairedHeight, height);
     const resized = applyVerifiedRepair(diagram, width, 'sequence', 'optional-viewbox-width', changes);
-    assert.equal(validate(resized).ok, true);
+    assert.equal((await validate(resized)).ok, true);
     assert.deepEqual(resized.messages, diagram.messages);
     assert.deepEqual(resized.participants, diagram.participants);
     if (height === 560) {
-      const narrower = validate({ ...diagram, meta: { ...diagram.meta, viewBox: [width.evidence.requiredViewBoxWidthPx, height] } });
+      const narrower = await validate({ ...diagram, meta: { ...diagram.meta, viewBox: [width.evidence.requiredViewBoxWidthPx, height] } });
       assert.ok(narrower.composition.issues.some(({ code }) => code === 'composition/viewport-height'));
       assert.ok(repairedWidth > width.evidence.requiredViewBoxWidthPx);
     } else if (labelText !== 'Send') {
-      const narrower = validate({ ...diagram, meta: { ...diagram.meta, viewBox: [width.evidence.requiredViewBoxWidthPx, height] } });
+      const narrower = await validate({ ...diagram, meta: { ...diagram.meta, viewBox: [width.evidence.requiredViewBoxWidthPx, height] } });
       failedDiagnostic(narrower, 'composition/label-canvas-containment');
       assert.ok(repairedWidth > width.evidence.requiredViewBoxWidthPx);
     } else {
-      const spread = validate({ ...diagram, meta: { ...diagram.meta, column_fit: 'spread' } });
+      const spread = await validate({ ...diagram, meta: { ...diagram.meta, column_fit: 'spread' } });
       failedDiagnostic(spread, 'composition/label-canvas-containment');
       assert.equal(failedDiagnostic(spread, 'sequence/participant-canvas-width').evidence.verifiedRepair, undefined);
     }
   }
 });
 
-test('Sequence: clipped activations share verified growth that preserves their timing', t => {
-  const validate = showcase(t, 'sequence');
+test('Sequence: clipped activations share verified growth that preserves their timing', async t => {
+  const validate = fastShowcase(t, 'sequence');
   const diagram = {
     meta: { viewBox: [1080, 480], legend: { mode: 'hidden' } },
     participants: [{ id: 'api', label: 'API', type: 'backend' }, { id: 'db', label: 'Store', type: 'database' }],
@@ -117,34 +117,34 @@ test('Sequence: clipped activations share verified growth that preserves their t
     activations: [{ participant: 'db', from: 178, to: 512 }],
   };
   const code = 'sequence/timeline-height';
-  const issue = failedDiagnostic(validate(diagram), code);
-  failedDiagnostic(validate(diagram, 'standard'), code);
+  const issue = failedDiagnostic(await validate(diagram), code);
+  failedDiagnostic(await validate(diagram, 'standard'), code);
   assert.deepEqual(issue.subject, { diagramType: 'sequence', path: '/activations/0/to' });
   assert.equal(issue.evidence.to, 512);
   assert.equal(issue.evidence.lifelineBottom, 415);
   const changes = [{ op: 'replace', path: '/meta/viewBox', value: [1080, 577] }];
   const resized = applyVerifiedRepair(diagram, issue, 'sequence', 'optional-viewbox-height', changes);
   assert.deepEqual(resized.activations, diagram.activations);
-  assert.equal(validate(resized).ok, true);
+  assert.equal((await validate(resized)).ok, true);
 
   // Even when the bar is inside the SVG, the timeline ends above the footer.
   diagram.activations.push({ participant: 'api', from: 200, to: 450 });
-  const receipt = validate(diagram);
+  const receipt = await validate(diagram);
   const primary = failedDiagnostic(receipt, code);
   const sibling = receipt.diagnostics.find(({ subject }) => subject.path === '/activations/1/to');
   assert.equal(sibling?.code, code);
   assert.equal(sibling.evidence.verifiedRepairAt, primary.subject.path);
   assert.equal(sibling.evidence.verifiedRepair, undefined);
-  assert.equal(validate(applyVerifiedRepair(diagram, primary, 'sequence', 'optional-viewbox-height', changes)).ok, true);
+  assert.equal((await validate(applyVerifiedRepair(diagram, primary, 'sequence', 'optional-viewbox-height', changes))).ok, true);
 
   diagram.activations = [{ participant: 'db', from: 530, to: 512 }];
-  const invalid = validate(diagram);
+  const invalid = await validate(diagram);
   assert.equal(invalid.ok, false);
   assert.ok(invalid.diagnostics.some(({ message }) => message.includes('invalid time range')));
   assert.ok(invalid.diagnostics.every(diagnostic => diagnostic.code !== code && !diagnostic.evidence.verifiedRepair));
 
   diagram.activations = [{ participant: 'db', from: -20, to: 512 }];
-  const clippedTop = validate(diagram);
+  const clippedTop = await validate(diagram);
   const startIssue = failedDiagnostic(clippedTop, 'sequence/activation-start');
   assert.equal(startIssue.subject.path, '/activations/0/from');
   assert.ok(clippedTop.diagnostics.every(diagnostic => !diagnostic.evidence.verifiedRepair));
