@@ -5,13 +5,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { findChrome, runVisualCheck } from '../archify/bin/visual-check.mjs';
-import { createSharedVisualBrowser } from './helpers/isolated-visual-browser.mjs';
+import { createSharedVisualBrowser, forEachBrowserCase } from './helpers/isolated-visual-browser.mjs';
 import {
   skillRoot, cli, EXAMPLES, example, localeDocument, FR_PARTIAL_TRANSLATIONS, createLocaleFixture,
 } from './helpers/i18n-fixture.mjs';
 
 const chromePath = process.env.ARCHIFY_CHROME ? findChrome() : null;
-const { tmp, runAsync, deliverKoreanFixture, deliverJapaneseFixture, cliJson } = createLocaleFixture();
+const { tmp, run, deliverKoreanFixture, deliverJapaneseFixture, cliJson } = createLocaleFixture();
 const pool = createSharedVisualBrowser(chromePath);
 test.after(() => pool.close());
 
@@ -223,127 +223,120 @@ const BROWSER_LOCALES = {
 };
 
 async function assertLocalizedViewer(locale, expected) {
-  const types = Object.keys(EXAMPLES);
-  let nextType = 0;
-  const worker = async () => {
-    while (nextType < types.length) {
-      const type = types[nextType++];
-      const browser = await pool.acquire();
-      try {
-        const document = example(type);
-        document.meta.locale = locale;
-        const authoredTitle = expected.title(type);
-        document.meta.title = authoredTitle;
-        const result = await runAsync(type, document);
-        assert.equal(result.status, 0, `${locale}/${type}: ${result.stderr || result.stdout}`);
+  await forEachBrowserCase(Object.keys(EXAMPLES), async (type, directory) => {
+    const document = example(type);
+    document.meta.locale = locale;
+    const authoredTitle = expected.title(type);
+    document.meta.title = authoredTitle;
+    const result = await run(type, document, 'render', directory);
+    assert.equal(result.status, 0, `${locale}/${type}: ${result.stderr || result.stdout}`);
 
-        const sessionId = await loadArtifact(browser, result.output);
-        const state = await evaluate(browser, sessionId, `(function () {
-          var finderButton = document.getElementById('btn-node-finder');
-          var routeButton = document.getElementById('btn-route-probe');
-          var exportButton = document.getElementById('btn-export');
-          finderButton.click();
-          var finder = {
-            hidden: document.getElementById('node-finder').hidden,
-            title: document.getElementById('node-finder-title').textContent.trim(),
-            searchLabel: document.getElementById('node-finder-input').getAttribute('aria-label')
+    const browser = await pool.acquire();
+    try {
+      const sessionId = await loadArtifact(browser, result.output);
+      const state = await evaluate(browser, sessionId, `(function () {
+        var finderButton = document.getElementById('btn-node-finder');
+        var routeButton = document.getElementById('btn-route-probe');
+        var exportButton = document.getElementById('btn-export');
+        finderButton.click();
+        var finder = {
+          hidden: document.getElementById('node-finder').hidden,
+          title: document.getElementById('node-finder-title').textContent.trim(),
+          searchLabel: document.getElementById('node-finder-input').getAttribute('aria-label')
+        };
+        document.getElementById('node-finder-close').click();
+        routeButton.click();
+        var route = {
+          hidden: document.getElementById('route-probe').hidden,
+          title: document.getElementById('route-probe-title').textContent.trim(),
+          label: routeButton.getAttribute('aria-label')
+        };
+        routeButton.click();
+        exportButton.click();
+        var exportMenu = document.getElementById('export-menu');
+        function pseudoContent(selector) {
+          var content = getComputedStyle(document.querySelector(selector), '::after').content || '';
+          return content.replace(/^["']|["']$/g, '');
+        }
+        var presetBadges = {};
+        ['signal-flow', 'blueprint', 'editorial'].forEach(function (preset) {
+          document.documentElement.setAttribute('data-preset', preset);
+          presetBadges[preset] = {
+            header: pseudoContent('.header-row'),
+            plate: pseudoContent('.diagram-container')
           };
-          document.getElementById('node-finder-close').click();
-          routeButton.click();
-          var route = {
-            hidden: document.getElementById('route-probe').hidden,
-            title: document.getElementById('route-probe-title').textContent.trim(),
-            label: routeButton.getAttribute('aria-label')
-          };
-          routeButton.click();
-          exportButton.click();
-          var exportMenu = document.getElementById('export-menu');
-          function pseudoContent(selector) {
-            var content = getComputedStyle(document.querySelector(selector), '::after').content || '';
-            return content.replace(/^["']|["']$/g, '');
-          }
-          var presetBadges = {};
-          ['signal-flow', 'blueprint', 'editorial'].forEach(function (preset) {
-            document.documentElement.setAttribute('data-preset', preset);
-            presetBadges[preset] = {
-              header: pseudoContent('.header-row'),
-              plate: pseudoContent('.diagram-container')
-            };
-          });
-          return {
-            htmlLang: document.documentElement.lang,
-            svgLang: document.querySelector('.diagram-container svg').getAttribute('lang'),
-            heading: (document.querySelector('h1') || {}).textContent,
-            toolbarLabel: document.querySelector('.diagram-nav').getAttribute('aria-label'),
-            finder: finder,
-            route: route,
-            exportMenuOpen: exportMenu.classList.contains('open'),
-            exportLabel: exportButton.getAttribute('aria-label'),
-            exportMenuLabel: exportMenu.getAttribute('aria-label'),
-            exportMenuText: exportMenu.textContent,
-            presetBadges: presetBadges
-          };
-        })()`);
-
-        assert.equal(state.htmlLang, locale, `${locale}/${type}`);
-        assert.equal(state.svgLang, locale, `${locale}/${type}`);
-        // Authored copy stays verbatim while the surrounding chrome localizes.
-        assert.equal(state.heading, authoredTitle, `${locale}/${type}: authored heading changed`);
-        assert.equal(state.toolbarLabel, expected.toolbarLabel, `${locale}/${type}`);
-        assert.deepEqual(state.finder, expected.finder, `${locale}/${type}`);
-        assert.deepEqual(state.route, expected.route, `${locale}/${type}`);
-        assert.equal(state.exportMenuOpen, true, `${locale}/${type}`);
-        assert.equal(state.exportLabel, expected.exportLabel, `${locale}/${type}`);
-        assert.equal(state.exportMenuLabel, expected.exportMenuLabel, `${locale}/${type}`);
-        assert.match(state.exportMenuText, expected.exportMenuText, `${locale}/${type}`);
-        assert.deepEqual(state.presetBadges, expected.presetBadges, `${locale}/${type}`);
-
-        const shareCardFailure = await evaluate(browser, sessionId, `(async function () {
-          var originalGetContext = HTMLCanvasElement.prototype.getContext;
-          HTMLCanvasElement.prototype.getContext = function () { return null; };
-          try {
-            var edge = document.querySelector('.diagram-container svg [data-edge-from][data-edge-to]');
-            Archify.routeProbe.begin({ source: edge.getAttribute('data-edge-from'), focusNode: false });
-            Archify.routeProbe.choose(edge.getAttribute('data-edge-to'), { updateUrl: false });
-            await Archify.exportMenu.shareCard({ variant: 'route' });
-            return { rejected: false, message: '' };
-          } catch (error) {
-            return { rejected: true, message: String(error && error.message || error) };
-          } finally {
-            HTMLCanvasElement.prototype.getContext = originalGetContext;
-          }
-        })()`, true);
-        assert.deepEqual(shareCardFailure, {
-          rejected: true,
-          message: expected.shareCardFailure,
-        }, `${locale}/${type}`);
-
-        // Keep every locale/type's real viewport, theme, font and capture checks.
-        // The delivered fixtures above retain the public visual-check CLI receipt
-        // contract; this matrix calls the same checker without another CLI process.
-        const visual = await runVisualCheck({
-          artifactPath: result.output, chromePath,
-          browserFactory: () => pool.acquire(),
         });
-        assert.ok([0, 1].includes(visual.exitCode), `${locale}/${type}: ${JSON.stringify(visual.receipt)}`);
-        const receipt = visual.receipt;
-        assert.equal(receipt.visualReview, 'pending', `${locale}/${type}`);
-        assert.equal(receipt.chrome.status, 'available', `${locale}/${type}`);
-        assert.equal(receipt.readability.status, 'pass', `${locale}/${type}`);
-        assert.equal(receipt.viewerChrome.status, 'pass', `${locale}/${type}`);
-        assert.equal(receipt.captures.status, 'pass', `${locale}/${type}`);
-        assert.equal(
-          receipt.containment.viewports.every((viewport) => viewport.overflowX === false),
-          true,
-          `${locale}/${type}: localized Viewer introduced horizontal overflow`,
-        );
-      } finally {
-        await browser.close();
-      }
+        return {
+          htmlLang: document.documentElement.lang,
+          svgLang: document.querySelector('.diagram-container svg').getAttribute('lang'),
+          heading: (document.querySelector('h1') || {}).textContent,
+          toolbarLabel: document.querySelector('.diagram-nav').getAttribute('aria-label'),
+          finder: finder,
+          route: route,
+          exportMenuOpen: exportMenu.classList.contains('open'),
+          exportLabel: exportButton.getAttribute('aria-label'),
+          exportMenuLabel: exportMenu.getAttribute('aria-label'),
+          exportMenuText: exportMenu.textContent,
+          presetBadges: presetBadges
+        };
+      })()`);
+
+      assert.equal(state.htmlLang, locale, `${locale}/${type}`);
+      assert.equal(state.svgLang, locale, `${locale}/${type}`);
+      // Authored copy stays verbatim while the surrounding chrome localizes.
+      assert.equal(state.heading, authoredTitle, `${locale}/${type}: authored heading changed`);
+      assert.equal(state.toolbarLabel, expected.toolbarLabel, `${locale}/${type}`);
+      assert.deepEqual(state.finder, expected.finder, `${locale}/${type}`);
+      assert.deepEqual(state.route, expected.route, `${locale}/${type}`);
+      assert.equal(state.exportMenuOpen, true, `${locale}/${type}`);
+      assert.equal(state.exportLabel, expected.exportLabel, `${locale}/${type}`);
+      assert.equal(state.exportMenuLabel, expected.exportMenuLabel, `${locale}/${type}`);
+      assert.match(state.exportMenuText, expected.exportMenuText, `${locale}/${type}`);
+      assert.deepEqual(state.presetBadges, expected.presetBadges, `${locale}/${type}`);
+
+      const shareCardFailure = await evaluate(browser, sessionId, `(async function () {
+        var originalGetContext = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function () { return null; };
+        try {
+          var edge = document.querySelector('.diagram-container svg [data-edge-from][data-edge-to]');
+          Archify.routeProbe.begin({ source: edge.getAttribute('data-edge-from'), focusNode: false });
+          Archify.routeProbe.choose(edge.getAttribute('data-edge-to'), { updateUrl: false });
+          await Archify.exportMenu.shareCard({ variant: 'route' });
+          return { rejected: false, message: '' };
+        } catch (error) {
+          return { rejected: true, message: String(error && error.message || error) };
+        } finally {
+          HTMLCanvasElement.prototype.getContext = originalGetContext;
+        }
+      })()`, true);
+      assert.deepEqual(shareCardFailure, {
+        rejected: true,
+        message: expected.shareCardFailure,
+      }, `${locale}/${type}`);
+    } finally {
+      await browser.close();
     }
-  };
-  const results = await Promise.allSettled([worker(), worker()]);
-  for (const result of results) if (result.status === 'rejected') throw result.reason;
+
+    // Keep every locale/type's real viewport, theme, font and capture checks.
+    // The delivered fixtures above retain the public visual-check CLI receipt
+    // contract; this matrix calls the same checker without another CLI process.
+    const visual = await runVisualCheck({
+      artifactPath: result.output, chromePath,
+      browserFactory: () => pool.acquire(),
+    });
+    assert.ok([0, 1].includes(visual.exitCode), `${locale}/${type}: ${JSON.stringify(visual.receipt)}`);
+    const receipt = visual.receipt;
+    assert.equal(receipt.visualReview, 'pending', `${locale}/${type}`);
+    assert.equal(receipt.chrome.status, 'available', `${locale}/${type}`);
+    assert.equal(receipt.readability.status, 'pass', `${locale}/${type}`);
+    assert.equal(receipt.viewerChrome.status, 'pass', `${locale}/${type}`);
+    assert.equal(receipt.captures.status, 'pass', `${locale}/${type}`);
+    assert.equal(
+      receipt.containment.viewports.every((viewport) => viewport.overflowX === false),
+      true,
+      `${locale}/${type}: localized Viewer introduced horizontal overflow`,
+    );
+  });
 }
 
 test('real Chrome keeps zh-CN Finder, Route, Export, and accessibility UI localized in all five modes', {

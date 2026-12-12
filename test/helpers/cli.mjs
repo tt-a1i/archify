@@ -93,6 +93,12 @@ export async function runFast(args, options = {}) {
   return runCliInProcess(args, { cwd: skillRoot, ...options });
 }
 
+export async function renderFixture(mode, input, output) {
+  const renderer = path.join(skillRoot, `renderers/${mode}/render-${mode}.mjs`);
+  const result = await runRendererInProcess([renderer, input, output]);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+}
+
 export async function runRendererInProcess([script, ...args], options = {}) {
   const env = { ...(options.env || process.env) };
   const cwd = inlineCwd(options, env);

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { renderFixture, runFast } from './helpers/cli.mjs';
 import { ChromeVisualBrowser, findChrome } from '../archify/bin/visual-check.mjs';
 
 const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'archify');
@@ -60,7 +60,8 @@ test('Camera accessible names retain the visible readout after native actions', 
       const input = path.join(scratch, `${mode}-${locale}.json`);
       const artifact = path.join(scratch, `${mode}-${locale}.html`);
       fs.writeFileSync(input, JSON.stringify(candidate));
-      execFileSync(process.execPath, [path.join(skillRoot, 'bin/archify.mjs'), 'render', mode, input, artifact]);
+      const rendered = await runFast(['render', mode, input, artifact]);
+      assert.equal(rendered.status, 0, rendered.stderr || rendered.stdout);
       await assertAccessibleReadout(artifact, `${mode}/${locale}`);
     }
   }
@@ -91,15 +92,13 @@ test('Camera preserves transactions, rendered state and real caller handoffs', {
   const files = {};
   for (const [mode, example] of Object.entries(cases)) {
     files[mode] = path.join(scratch, `${mode}.html`);
-    execFileSync(process.execPath, [path.join(skillRoot, `renderers/${mode}/render-${mode}.mjs`),
-      path.join(skillRoot, 'examples', example), files[mode]]);
+    await renderFixture(mode, path.join(skillRoot, 'examples', example), files[mode]);
   }
   const trace = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', cases.architecture), 'utf8'));
   trace.meta.animation = 'trace';
   fs.writeFileSync(path.join(scratch, 'trace.json'), JSON.stringify(trace));
   files.trace = path.join(scratch, 'trace.html');
-  execFileSync(process.execPath, [path.join(skillRoot, 'renderers/architecture/render-architecture.mjs'),
-    path.join(scratch, 'trace.json'), files.trace]);
+  await renderFixture('architecture', path.join(scratch, 'trace.json'), files.trace);
   const longSequence = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', cases.sequence), 'utf8'));
   longSequence.meta.viewBox = [1080, 3400];
   longSequence.segments = [];
@@ -109,14 +108,12 @@ test('Camera preserves transactions, rendered state and real caller handoffs', {
   }));
   fs.writeFileSync(path.join(scratch, 'long-sequence.json'), JSON.stringify(longSequence));
   files.longSequence = path.join(scratch, 'long-sequence.html');
-  execFileSync(process.execPath, [path.join(skillRoot, 'renderers/sequence/render-sequence.mjs'),
-    path.join(scratch, 'long-sequence.json'), files.longSequence]);
+  await renderFixture('sequence', path.join(scratch, 'long-sequence.json'), files.longSequence);
   const mobileWide = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', cases.architecture), 'utf8'));
   mobileWide.meta.viewBox = [1600, 700];
   fs.writeFileSync(path.join(scratch, 'mobile-wide.json'), JSON.stringify(mobileWide));
   files.mobileWide = path.join(scratch, 'mobile-wide.html');
-  execFileSync(process.execPath, [path.join(skillRoot, 'renderers/architecture/render-architecture.mjs'),
-    path.join(scratch, 'mobile-wide.json'), files.mobileWide]);
+  await renderFixture('architecture', path.join(scratch, 'mobile-wide.json'), files.mobileWide);
   const browser = new ChromeVisualBrowser(chrome);
   t.after(() => browser.close());
   const session = await browser.sessionPromise;
@@ -732,7 +729,7 @@ test('zooming out a tall diagram keeps its top inside the frame', {
       return { from, to, y: 200 + i * 90, label, ...(i % 4 >= 2 ? { variant: 'return' } : {}) };
     }),
   }));
-  execFileSync(process.execPath, [path.join(skillRoot, 'renderers/sequence/render-sequence.mjs'), input, artifact]);
+  await renderFixture('sequence', input, artifact);
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
   const loaded = browser.cdp.waitFor('Page.loadEventFired', session);

@@ -328,6 +328,13 @@ const cloudflareInputs = [
 
 function matrixPlan(paths, { tiered, forceFull } = {}) {
   const plan = classifyPaths(forceFull ? [] : paths);
+  let browserJobs = plan.browserProfile === 'full' ? 6 : 4;
+  if (plan.browserProfile === 'changed') {
+    // Keep small selections on one runner, then aim for three files per job.
+    const files = plan.browserTests.length;
+    browserJobs = files <= 4 ? 1 : Math.min(4, Math.ceil(files / 3));
+  }
+  plan.browserShards = Array.from({ length: browserJobs }, (_, index) => index + 1);
   if (!tiered) return { ...plan, nodeMatrix: plan.compatibility, nativePackage: true, cloudflare: plan.website };
 
   // Unknown inputs retain complete Node and media coverage. Native and

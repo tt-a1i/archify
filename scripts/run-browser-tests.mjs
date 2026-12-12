@@ -37,12 +37,18 @@ try {
   options = testRunnerOptions(process.argv.slice(2), {
     repoRoot, testFiles: testFiles.map(file => path.join('test', file)), allowShards: true,
     defaultConcurrency: daemonEnabled() ? daemonConcurrency : 2,
-    // Filtering changes modulo positions. Spread the slow renderer checks again.
-    shardFirst: profile === 'changed' ? [
-      'visual-check', 'desktop-reader-browser', 'reader-layout-browser', 'packaged-examples-browser',
-      'motion-governor-browser', 'viewer-camera-browser', 'export-browser',
-    ].map(name => path.join('test', `${name}.test.mjs`)) : undefined,
-    snakeShards: profile === 'changed',
+    // Select heavy files after filtering so smaller profiles also spread their
+    // longest suites. With snake ordering, the two light layout checks land
+    // alongside Explainer in both full and architecture-renderer shards.
+    shardFirst: [
+      'explainer-browser', 'i18n-browser', 'visual-check', 'code-analysis-review-browser',
+      'packaged-examples-browser', 'desktop-reader-browser', 'code-analysis-workbench-browser',
+      'reader-layout-browser', 'motion-governor-browser', 'export-browser', 'focus-browser',
+      'reader-layout-settle-browser', 'compact-header-clearance', 'diagram-quality-e2e-browser',
+      'code-analysis-task-browser', 'viewer-chrome-layout', 'viewer-camera-browser',
+      'finalize-browser', 'code-analysis-browser', 'joint-layout-browser',
+    ].map(name => path.join('test', `${name}.test.mjs`)),
+    snakeShards: true,
   });
 } catch (error) {
   console.error(error.message);

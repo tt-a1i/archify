@@ -974,6 +974,19 @@ function devPr(...paths) {
     () => paths.map(name => `M\0${name}\0`).join(''));
 }
 
+test('browser jobs scale with the owned selection and retain full and Atlas coverage', () => {
+  assert.deepEqual(comparisonPlan({ event: 'workflow_dispatch' }).browserShards, [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(devPr('viewer/css/01-theme.css').browserShards, [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(devPr('archify/modules/code-analysis/overlay/client/atlas.js').browserShards, [1, 2, 3, 4]);
+  const files = browserTestFiles.filter(file => file !== 'story-browser.test.mjs').map(file => `test/${file}`);
+  for (const [size, jobs] of [[1, 1], [4, 1], [5, 2], [6, 2], [7, 3], [9, 3], [10, 4], [20, 4]]) {
+    const plan = devPr(...files.slice(0, size), 'test/story-browser.test.mjs');
+    assert.equal(plan.browserProfile, 'changed');
+    assert.equal(plan.browserTests.length, size);
+    assert.deepEqual(plan.browserShards, [1, 2, 3, 4].slice(0, jobs));
+  }
+});
+
 test('dev PRs decide Node, native package, Windows and Cloudflare runners independently', () => {
   for (const name of ['README.md', 'website/src/pages/index.astro', 'archify/renderers/workflow/render-workflow.mjs',
     'archify/modules/code-analysis/extract/py/parser.mjs', 'archify/modules/code-analysis/overlay/inject.mjs',

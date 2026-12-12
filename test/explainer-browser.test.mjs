@@ -1,5 +1,5 @@
-import {test} from 'node:test';
-import {execFileSync} from 'node:child_process';
+import {describe,test} from 'node:test';
+import {runFast} from './helpers/cli.mjs';
 import {createServer} from 'node:http';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -8,7 +8,7 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {deflateSync} from 'node:zlib';
 import {findChrome,runBrowserCheck} from '../archify/bin/visual-check.mjs';
-import {createSharedVisualBrowser} from './helpers/isolated-visual-browser.mjs';
+import {createSharedVisualBrowser,forEachBrowserCase} from './helpers/isolated-visual-browser.mjs';
 import {checkExplainerHtml} from '../archify/explainer/check.mjs';
 import {EXPLAINER_PACKAGED_READER_JS,unpackPageBundle} from '../archify/explainer/page-bundle.mjs';
 import {inspectPublicHtml,inspectExplainerBrowser,inspectNativePreviewLayout,inspectNativeViewer,explainerObservation,explainerObservationDiagnostics} from '../archify/explainer/browser-check.mjs';
@@ -16,7 +16,7 @@ const chrome=process.env.ARCHIFY_CHROME ? findChrome() : null;
 const pool=createSharedVisualBrowser(chrome);
 test.after(()=>pool.close());
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'archify-explainer-browser-tests-'));
-function artifact(name,html){const file=path.join(dir,name+'.html');fs.writeFileSync(file,html);return file;}
+function artifact(name,html,directory=dir){const file=path.join(directory,name+'.html');fs.writeFileSync(file,html);return file;}
 const style='<style>body{font:16px/1.5 sans-serif;margin:20px;color:#171717;background:white}button{font:inherit}:focus-visible{outline:2px solid blue}@media(prefers-color-scheme:dark){body{background:#171717;color:white}}</style>';
 test('native Viewer inspection finds srcdoc iframes with either CDP parent field',async()=>{
  for (const field of ['parentFrameId','parentId']) {
@@ -49,7 +49,27 @@ test('native Viewer inspection finds srcdoc iframes with either CDP parent field
   assert.deepEqual(calls.map(([method])=>method),['Page.getFrameTree','Target.getTargets']);
  }
 });
-test('common public HTML QA measures real keyboard, references, themes and horizontal layout without Archify markers',{skip:!chrome},async()=>{
+
+// Each document test acquires its own browser context and writes only here.
+function documentTest(title,run){
+ test(title,{skip:!chrome},()=>{
+  const directory=fs.mkdtempSync(path.join(dir,'document-'));
+  return run((name,html)=>artifact(name,html,directory),directory);
+ });
+}
+
+describe('Explainer reading and native previews',{concurrency:2},()=>{
+ documentTest('common public HTML QA measures real keyboard, references, themes and horizontal layout without Archify markers', publicHtml);
+ documentTest('formal renderer retains keyboard navigation, static reading and print modes', formalReader);
+ documentTest('native step opens the complete Viewer and focuses exact nodes and edges with readable graph text', nativeFocus);
+ documentTest('a hosted Viewer keeps preset controls and blueprint decoration without standalone badges', hostedPreset);
+ documentTest('wide frozen native previews keep every node visible at 1280 and reclaim the 1440 text floor on live resize', responsivePreview);
+ documentTest('public overflow uses actual clip chains and separates local scroll access from irreversible cropping', clipChains);
+ documentTest('Showcase checks cropped reading blocks, visible previews and numbered footnote targets in Chrome', readingContracts);
+ documentTest('public system-theme mode starts with fresh storage and stable DOM identities distinguish duplicate controls', systemTheme);
+});
+
+async function publicHtml(artifact){
  const browser=await pool.acquire();try {
   const file=artifact('public',`<!doctype html><html><head>${style}</head><body><h1 id="answer">A public answer</h1><p>Readable content</p><a href="#answer">Answer</a><button>Choose</button></body></html>`);
   for(const width of [1280,1440])for(const theme of ['light','dark']){
@@ -58,7 +78,7 @@ test('common public HTML QA measures real keyboard, references, themes and horiz
   const invalid=artifact('invalid',`<!doctype html><html><head>${style}</head><body><div style="width:2000px">Overflow</div><a href="#absent">Missing</a><div role="button" tabindex="-1" onclick="void 0">Unreachable</div><script>console.error('deliberate regression')</script></body></html>`);
   const measured=await inspectPublicHtml(browser,{artifactPath:invalid,width:1280});assert.ok(measured.scrollWidth>1280);assert.ok(measured.overflowElements.length);assert.ok(measured.keyboardIssues.length);assert.ok(measured.references.length);assert.ok(measured.references[0].stableComponent);assert.equal(measured.references[0].text,'Missing');assert.ok(measured.consoleErrors.some(e=>e.includes('deliberate regression')));
  }finally{await browser.close();}
-});
+}
 function formalDocument(){return {schema_version:1,diagram_type:'explainer',meta:{id:'browser-case',title:'A test explanation',locale:'en'},answer:{summary:'Read the cache first.',reasons:['Fewer database queries'],scope:'Illustrative request path'},panels:[{id:'why',title:'Why does it work?',blocks:[{id:'claim',type:'prose',text:'A cached read takes [5ms](typical:Illustrative timing only, not measured).'}]}],sources:[{id:'example',title:'Example'}]};}
 test('packaged image export traverses the root and preserves retained SVG geometry',()=>{
  assert.match(EXPLAINER_PACKAGED_READER_JS,/new Set\(all\(ARCHIFY_EXPORT_CONTRACT\.omitSelector,\s*root\)\)/);
@@ -72,13 +92,13 @@ test('packaged image export traverses the root and preserves retained SVG geomet
  assert.match(retainedGeometry,/for \(const prop of \['width','height'\]\)/);
  assert.match(retainedGeometry,/computed\?\.get\(prop\)\?\.toString\(\) \|\| cs\.getPropertyValue\(prop\)/);
 });
-test('formal renderer retains keyboard navigation, static reading and print modes',{skip:!chrome},async()=>{
+async function formalReader(artifact){
  const {renderExplainer}=await import('../archify/explainer/render.mjs');
  const document=formalDocument();
  const file=artifact('formal',renderExplainer(document,{preparedSources:{sources:{example:{id:'example',title:'Example'}}},sourceText:JSON.stringify(document)}));
  const browser=await pool.acquire();try {const metrics=await inspectExplainerBrowser(browser,{artifactPath:file,width:1440,height:900,theme:'light'});const entry=explainerObservation({width:1440,height:900,theme:'light',metrics});assert.deepEqual(explainerObservationDiagnostics({artifact:file,allObservations:[entry]}),[]);}finally{await browser.close();}
  const gate=await runBrowserCheck({artifactPath:file,chromePath:chrome,browserFactory:()=>pool.acquire()});assert.equal(gate.exitCode,0,JSON.stringify(gate.receipt.diagnostics));assert.equal(gate.receipt.family,'explainer');assert.equal(gate.receipt.containment.viewports.length,4);assert.equal(gate.receipt.noJavaScript.status,'pass');
-});
+}
 test.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
 
 test('source cards keep their evidence and return link reachable in short viewports',{skip:!chrome},async()=>{
@@ -196,11 +216,11 @@ test('retry layout and referenced node explanations remain readable and keyboard
 
 test('Explainer toolbar and menus remain inside narrow viewports',{skip:!chrome},async()=>{
  const {renderExplainer}=await import('../archify/explainer/render.mjs');
- const browser=await pool.acquire();
- try {
-  for(const locale of ['en','zh-CN']) {
+ await forEachBrowserCase(['en','zh-CN'],async(locale,directory)=>{
+  const browser=await pool.acquire();
+  try {
    const document=formalDocument();document.meta.locale=locale;
-   const file=artifact('toolbar-'+locale,renderExplainer(document));
+   const file=artifact('toolbar-'+locale,renderExplainer(document),directory);
    for(const width of [320,390,1440])for(const style of ['clean','editorial','product','swiss']) {
     await browser.resetPage();await inspectPublicHtml(browser,{artifactPath:file,width,height:900,keyboard:false});
     await keyboardActivate(browser,'.style-menu [aria-haspopup]');
@@ -223,14 +243,23 @@ test('Explainer toolbar and menus remain inside narrow viewports',{skip:!chrome}
     await browser.cdp.send('Emulation.setEmulatedMedia',{media:'print'},await browser.sessionPromise);
     assert.equal(await pageValue(browser,"getComputedStyle(document.querySelector('.tools')).display"),'none');
    }
-  }
- } finally { await browser.close(); }
+  } finally { await browser.close(); }
+ });
 });
 
 async function pageValue(browser,expression,contextId){const result=await browser.cdp.send('Runtime.evaluate',{expression,contextId,returnByValue:true,awaitPromise:true},await browser.sessionPromise);if(result.exceptionDetails)throw new Error(result.exceptionDetails.exception?.description||result.exceptionDetails.text);return result.result.value;}
 async function keyboardActivate(browser,selector,key='Enter',shift=false) {assert.equal(await pageValue(browser,`(function(){const e=document.querySelector(${JSON.stringify(selector)});if(!e)return false;e.scrollIntoView({block:'center'});e.focus();return document.activeElement===e;})()`),true,selector);await keyboardPress(browser,key,shift);}
 async function keyboardPress(browser,key,shift=false) {for(const type of ['keyDown','keyUp'])await browser.cdp.send('Input.dispatchKeyEvent',{type,key,code:key===' '?'Space':key,windowsVirtualKeyCode:key==='Escape'?27:key===' '?32:key==='Tab'?9:13,modifiers:shift?8:0,...(key==='Enter'&&type==='keyDown'?{text:'\r',unmodifiedText:'\r'}:{})},await browser.sessionPromise);await pageValue(browser,'new Promise(resolve=>setTimeout(resolve,0))');}
-test('native step opens the complete Viewer and focuses exact nodes and edges with readable graph text',{skip:!chrome},async()=>{
+async function closeNativeDiagram(browser){
+ // dialog.close() queues close; the reader restores opener focus in that
+ // event. Finish it before the next helper focuses its requested step.
+ await pageValue(browser,`(()=>{const dialog=document.querySelector('#diagram-dialog');window.__nativeCloseResult=new Promise(resolve=>{const state=closed=>({closed,open:dialog.open,activeElement:document.activeElement?.outerHTML?.slice(0,400)});const finish=()=>{clearTimeout(timeout);resolve(state(true));};const timeout=setTimeout(()=>{dialog.removeEventListener('close',finish);resolve(state(false));},5000);dialog.addEventListener('close',finish,{once:true});});})()`);
+ await keyboardActivate(browser,'[data-close-diagram]');
+ const closed=await pageValue(browser,'(async()=>{const result=await window.__nativeCloseResult;delete window.__nativeCloseResult;return result;})()');
+ assert.equal(closed.closed,true,JSON.stringify(closed));assert.equal(closed.open,false,JSON.stringify(closed));
+}
+
+async function nativeFocus(artifact,dir){
  const {renderExplainer}=await import('../archify/explainer/render.mjs');const {compileExplainerDiagram,prepareExplainerDiagrams}=await import('../archify/explainer/diagrams.mjs');
  const spec=compileExplainerDiagram('sequence',['actor api | API | backend','actor redis | Redis | database','api | redis | Read cache','redis | api | Return cache'],{title:'Cache lookup',id:'native',quality:'showcase'});
  const doc=formalDocument();doc.meta.id='native-browser';doc.meta.quality_profile='showcase';doc.panels.push({id:'how',title:'Where does the request go?',blocks:[{id:'native',type:'diagram',diagramType:'sequence',spec},{id:'step',type:'steps',items:[{id:'read-step',text:'Read cache',target:{diagram:'native',node:'api',edges:['api-to-redis-1']}},{id:'return-step',text:'Return cache',target:{diagram:'native',node:'redis',edges:['redis-to-api-1']}}]}]});
@@ -239,23 +268,15 @@ test('native step opens the complete Viewer and focuses exact nodes and edges wi
  const browser=await pool.acquire();try {const metrics=await inspectExplainerBrowser(browser,{artifactPath:file,width:1440,height:900,theme:'light'});assert.deepEqual(metrics.interactionFailures,[]);assert.equal(metrics.nativeText.length,1);assert.ok(metrics.nativeText[0].ratio>=.75,JSON.stringify(metrics.nativeText));assert.equal(metrics.print.ok,true);assert.ok(metrics.noJavaScript.every(e=>e.ok));
   await browser.resetPage();await inspectPublicHtml(browser,{artifactPath:file,width:1440,keyboard:false});
   const focusStep=async(index,nodes,edges)=>{await keyboardActivate(browser,`[data-block-type=steps] [data-diagram-hash="focus=${nodes[0]}"]`);let actual;for(let attempt=0;attempt<40;attempt++){actual=await inspectNativeViewer(browser);if(actual.available&&JSON.stringify(actual.nodes)===JSON.stringify(nodes)&&actual.edges.length===edges.length&&edges.every(id=>actual.edges.includes(id)))break;await new Promise(resolve=>setTimeout(resolve,50));}assert.deepEqual(actual.nodes,nodes,JSON.stringify(actual));assert.deepEqual(actual.edges,edges,JSON.stringify(actual));return actual;};
-  const closeStep=async()=>{
-   // dialog.close() queues close; the reader restores opener focus in that
-   // event. Finish it before the next helper focuses its requested step.
-   await pageValue(browser,`(()=>{const dialog=document.querySelector('#diagram-dialog');window.__nativeCloseResult=new Promise(resolve=>{const state=closed=>({closed,open:dialog.open,activeElement:document.activeElement?.outerHTML?.slice(0,400)});const finish=()=>{clearTimeout(timeout);resolve(state(true));};const timeout=setTimeout(()=>{dialog.removeEventListener('close',finish);resolve(state(false));},5000);dialog.addEventListener('close',finish,{once:true});});})()`);
-   await keyboardActivate(browser,'[data-close-diagram]');
-   const closed=await pageValue(browser,'(async()=>{const result=await window.__nativeCloseResult;delete window.__nativeCloseResult;return result;})()');
-   assert.equal(closed.closed,true,JSON.stringify(closed));assert.equal(closed.open,false,JSON.stringify(closed));
-  };
   // Closing the modal makes the next step reachable. Reopening uses the same
   // iframe with a different target, and the third opening changes it back. Actual child DOM selection is the proof, not the host's last ack.
-  const first=await focusStep(1,['api'],['api-to-redis-1']);await closeStep();const second=await focusStep(2,['redis'],['redis-to-api-1']);assert.equal(second.targetId,first.targetId,'The second step must update the existing native iframe');await closeStep();const reopened=await focusStep(1,['api'],['api-to-redis-1']);assert.equal(reopened.targetId,first.targetId);await closeStep();
+  const first=await focusStep(1,['api'],['api-to-redis-1']);await closeNativeDiagram(browser);const second=await focusStep(2,['redis'],['redis-to-api-1']);assert.equal(second.targetId,first.targetId,'The second step must update the existing native iframe');await closeNativeDiagram(browser);const reopened=await focusStep(1,['api'],['api-to-redis-1']);assert.equal(reopened.targetId,first.targetId);await closeNativeDiagram(browser);
   const corrupted=artifact('native-small-text',fs.readFileSync(file,'utf8').replace('</style>','\n.diagram-preview svg{width:100%!important;min-width:0!important}.diagram-preview{width:200px!important}\n</style>'));
   const broken=await inspectExplainerBrowser(browser,{artifactPath:corrupted,width:1440,height:900,theme:'light'});assert.ok(broken.interactionFailures.some(e=>e.name==='diagram-text'),'Actual reduced graph text must fail the 75% gate');
  }finally{await browser.close();}
-});
+}
 
-test('a hosted Viewer keeps preset controls and blueprint decoration without standalone badges',{skip:!chrome},async()=>{
+async function hostedPreset(artifact,dir){
  const {renderExplainer}=await import('../archify/explainer/render.mjs');const {compileExplainerDiagram,prepareExplainerDiagrams}=await import('../archify/explainer/diagrams.mjs');
  const spec=compileExplainerDiagram('sequence',['role backend | Cache engine','actor api | API | backend','actor redis | Redis | database','api | redis | Read cache'],{title:'Cache lookup',id:'native',quality:'showcase'});
  const doc=formalDocument();delete doc.meta.locale;doc.meta.id='hosted-browser';doc.meta.style='editorial';doc.meta.quality_profile='showcase';doc.panels.push({id:'how',title:'Where does the request go?',blocks:[{id:'native',type:'diagram',diagramType:'sequence',spec},{id:'step',type:'steps',items:[{id:'read-step',text:'Read cache',target:{diagram:'native',node:'api',edges:['api-to-redis-1']}}]}]});
@@ -293,9 +314,9 @@ test('a hosted Viewer keeps preset controls and blueprint decoration without sta
    }
   }finally{await browser.cdp.send('Target.detachFromTarget',{sessionId:attached.sessionId});}
  }finally{await browser.close();}
-});
+}
 
-test('wide frozen native previews keep every node visible at 1280 and reclaim the 1440 text floor on live resize',{skip:!chrome},async()=>{
+async function responsivePreview(artifact,dir){
  const {renderExplainer}=await import('../archify/explainer/render.mjs'),{prepareExplainerDiagrams}=await import('../archify/explainer/diagrams.mjs'),hash=bytes=>createHash('sha256').update(bytes).digest('hex');
  const components=[{id:'browser',type:'external',label:'Browser',pos:[40,40],size:[120,64]},{id:'api',type:'backend',label:'API',pos:[300,40],size:[150,72]},{id:'postgres',type:'database',label:'PostgreSQL',pos:[690,40],size:[150,72]}];
  const connections=[{id:'browser-request',from:'browser',to:'api',label:'请求'},{id:'database-query',from:'api',to:'postgres',label:'查询业务数据'}];
@@ -348,9 +369,9 @@ test('wide frozen native previews keep every node visible at 1280 and reclaim th
   const embedded=Object.fromEntries(Object.entries(unpackPageBundle(await pageValue(browser,"JSON.parse(document.querySelector('#archify-explainer-prepared').textContent)")).preparedDiagrams.diagrams).map(([id,c])=>[id,{html:c.html,sha256:c.sha256,bytes:c.bytes}]));
   for(const [id,c]of Object.entries(embedded)){assert.equal(hash(c.html),frozen[id].sha256);assert.equal(Buffer.byteLength(c.html),frozen[id].bytes);assert.equal(c.sha256,frozen[id].sha256);assert.equal(c.bytes,frozen[id].bytes);}
  }finally{await browser.close();}
-});
+}
 
-test('public overflow uses actual clip chains and separates local scroll access from irreversible cropping',{skip:!chrome},async()=>{
+async function clipChains(artifact){
  const css=`<style>body{margin:0;font:16px sans-serif}.port{margin:20px 40px;width:500px;height:100px;overflow:auto}.wide{width:1800px;height:60px;position:relative}.far{position:absolute;left:1400px;width:80px}.crop{overflow:hidden}.nested{width:300px;height:70px;overflow:auto}.rtl{direction:rtl}.own-crop{width:100px;overflow:hidden;white-space:nowrap}</style>`;
  const positive=artifact('real-clips',`<!doctype html><html><head>${css}</head><body><div class=port><pre class=wide><code class=far>token</code></pre></div><div class=port><table style="width:1800px;table-layout:fixed"><tr><td style="width:1700px">first cell</td><td>small cell</td></tr></table></div><div class=port><svg width=1800 height=60><rect x=1400 y=10 width=80 height=40 /><text x=1410 y=35>SVG label</text></svg></div><div class="port crop"><div class=wide><span class=far>hidden text</span></div></div><div class=port><div class=nested><div class=wide><span class=far style="transform:translateX(50px)">nested transform</span></div></div></div><div class="port rtl"><div class=wide><span class=far style=left:0>RTL text</span></div></div><div class=port style="transform:translateX(20px)"><span style="position:fixed;left:1400px;width:80px">contained fixed</span></div><p class=own-crop>A sentence whose content exceeds its own hidden box.</p></body></html>`);
  const escaped=artifact('escaping-clips',`<!doctype html><html><head>${css} <style>html,body{overflow-x:hidden}</style></head><body><div class="port crop"><span style="position:absolute;left:1400px;width:80px">absolute escape</span><span style="position:fixed;left:-150px;top:120px;width:80px">fixed escape</span></div><div style="position:fixed;left:1300px;top:250px;width:500px;overflow:auto"><span>scrollport escape</span></div><div style="position:relative;left:1350px;top:350px;width:80px">normal content escape</div></body></html>`);
@@ -360,9 +381,9 @@ test('public overflow uses actual clip chains and separates local scroll access 
   const spill=await inspectPublicHtml(browser,{artifactPath:escaped,width:1280,keyboard:false});for(const text of ['absolute escape','fixed escape','scrollport escape'])assert.ok(spill.overflowElements.some(e=>e.text===text),`Actual visible spill must report ${text}: ${JSON.stringify(spill.overflowElements)}`);
   assert.ok(!spill.overflowElements.some(e=>e.text==='normal content escape'),'Body clipping genuinely crops normal content');assert.ok(spill.localClipping.some(e=>e.text==='normal content escape'&&e.access!=='manual-scroll'));const hard=artifact('document-spill',`<!doctype html><html><body><div style="width:1800px;height:40px">real document width</div><span style="display:block;width:80px;transform:translateX(1350px)">transformed escape</span></body></html>`);const extent=await inspectPublicHtml(browser,{artifactPath:hard,width:1280,keyboard:false});assert.ok(extent.scrollWidth>1280);assert.ok(extent.overflowElements.some(e=>e.text==='transformed escape'));
  }finally{await browser.close();}
-});
+}
 
-test('Showcase checks cropped reading blocks, visible previews and numbered footnote targets in Chrome', {skip:!chrome}, async () => {
+async function readingContracts(artifact){
  const svg = '<svg width="100" height="40"><text x="5" y="25">Preview</text></svg>';
  const diagram = (id, preview, attrs = '') => `<div id="${id}" data-block-type="diagram" ${attrs}><div class="diagram-preview">${preview}</div></div>`;
  const page = bundle => `<!doctype html><html><head>${style}<style>
@@ -419,9 +440,9 @@ test('Showcase checks cropped reading blocks, visible previews and numbered foot
  } finally {
    await browser.close();
  }
-});
+}
 
-test('public system-theme mode starts with fresh storage and stable DOM identities distinguish duplicate controls',{skip:!chrome},async()=>{
+async function systemTheme(artifact){
  const file=artifact('system-theme',`<!doctype html><html><head>${style}<style>body[data-light]{background:white;color:black}.small{font-size:8px}.under{position:absolute;left:40px;top:220px}.cover{position:absolute;left:40px;top:220px;width:120px;height:30px;background:red}</style></head><body><button>Same label</button><button>Same label</button><div role=button tabindex=-1>Same label</div><p class=small>Small text</p><button class=under>Covered</button><div class=cover></div><script>window.artifactRan=true;window.seenStored=localStorage.getItem('chosen-theme');if(new URL(location.href).searchParams.has('theme'))document.documentElement.dataset.theme=new URL(location.href).searchParams.get('theme');else document.documentElement.dataset.theme=localStorage.getItem('chosen-theme')||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');localStorage.setItem('chosen-theme','light');</script></body></html>`);
  const browser=await pool.acquire();try {
   const queried=await inspectPublicHtml(browser,{artifactPath:file,width:1280,theme:'light'});assert.match(queried.navigationUrl,/theme=light/);assert.equal(queried.fontReadiness.status,'loaded');
@@ -430,7 +451,7 @@ test('public system-theme mode starts with fresh storage and stable DOM identiti
   const duplicates=await pageValue(browser,"Array.from(document.querySelectorAll('button')).filter(e=>e.textContent==='Same label').map(e=>e.dataset.qaPath)");assert.equal(new Set(duplicates).size,2,'Two buttons with the same label have different generic DOM paths');
   await browser.resetPage();const disabled=await inspectPublicHtml(browser,{artifactPath:file,width:1440,theme:'dark',themeControl:'system',javascript:false,keyboard:false});assert.equal(await pageValue(browser,'Boolean(window.artifactRan)'),false);assert.equal(disabled.fontReadiness.status,'loaded');assert.equal(disabled.measurementMethod.clipCoverage,'not-measured-script-disabled');assert.equal(disabled.measurementMethod.documentExtentMeasured,true);assert.equal(disabled.background,'rgb(23, 23, 23)');
  }finally{await browser.close();}
-});
+}
 test('snippet copy reports confirmed writes and handles unavailable clipboards',{skip:!chrome},async()=>{
  const {renderExplainer}=await import('../archify/explainer/render.mjs');
  const browser=await pool.acquire();
@@ -480,10 +501,11 @@ test('snippet copy reports confirmed writes and handles unavailable clipboards',
  } finally { await browser.close(); }
 });
 
-function generateFollowUpPage(doc, name) {
+async function generateFollowUpPage(doc, name) {
  const input=path.join(dir,`${name}.json`), file=path.join(dir,`${name}.html`);
  fs.writeFileSync(input,JSON.stringify(doc));
- execFileSync(process.execPath,['archify/bin/archify.mjs','render','explainer',input,file],{stdio:'pipe'});
+ const result=await runFast(['render','explainer',input,file],{cwd:process.cwd()});
+ assert.equal(result.status,0,result.stderr||result.stdout);
  return file;
 }
 
@@ -518,8 +540,8 @@ test('Explainer follow-ups survive file reload and keep repeated source selectio
  doc.panels.push({id:'later',title:'More context',blocks:Array.from({length:8},(_,i)=>({
   id:`context-${i}`,type:'prose',text:'This later material keeps the quoted text away from the end of the page. It gives the reader some room to return to the exact earlier passage.',
  }))});
- const file=generateFollowUpPage(doc,'follow ups 中文');
- const otherFile=generateFollowUpPage(doc,'same title different file');
+ const file=await generateFollowUpPage(doc,'follow ups 中文');
+ const otherFile=await generateFollowUpPage(doc,'same title different file');
  const browser=await pool.acquire();
  const toggle='[aria-controls=explainer-follow-up-list]', list='#explainer-follow-up-list', annotation='#explainer-follow-up-annotation';
  const composer='.ask-dialog:has(#explainer-follow-up-composer-title)', area=`${composer} textarea`;
@@ -707,7 +729,7 @@ test('Explainer follow-ups survive file reload and keep repeated source selectio
   assert.deepEqual(narrow,{theme:'dark',contained:true,pageFits:true});
 
   doc.panels[0].blocks[1].text='This is a different passage. The retained phrase is only in the first location.';
-  generateFollowUpPage(doc,'follow ups 中文');
+  await generateFollowUpPage(doc,'follow ups 中文');
   await followUpNavigation(browser,'Page.reload',{ignoreCache:true});
   await activate(toggle);
   assert.deepEqual(await markerText('#second-quote'),[]);
@@ -721,9 +743,9 @@ test('Explainer follow-ups survive file reload and keep repeated source selectio
 test('Explainer follow-up identity scopes hosted pages by address and document ID',{skip:!chrome},async()=>{
  const doc=formalDocument();
  doc.meta.locale='zh-CN';
- const first=generateFollowUpPage(doc,'hosted-first');
+ const first=await generateFollowUpPage(doc,'hosted-first');
  doc.meta.id='another-doc';
- const replacement=generateFollowUpPage(doc,'hosted-replacement');
+ const replacement=await generateFollowUpPage(doc,'hosted-replacement');
  let replaced=false;
  const server=createServer((req,res)=>{
   res.setHeader('Content-Type','text/html; charset=utf-8');
@@ -862,7 +884,7 @@ test('Explainer follow-ups keep authored anchors through walkthrough and referen
  doc.panels.push({id:'follow-up-annotation',title:'Review the evidence',blocks:[
   {id:'audit-context',type:'prose',text:'The captured evidence is independent of the walkthrough.'},
  ]});
- const name='review-anchors', file=generateFollowUpPage(doc,name), browser=await pool.acquire();
+ const name='review-anchors', file=await generateFollowUpPage(doc,name), browser=await pool.acquire();
  const read=expression=>pageValue(browser,expression), activate=selector=>keyboardActivate(browser,selector);
  const toggle='[aria-controls=explainer-follow-up-list]', composer='#explainer-follow-up-composer-title';
  const paint=()=>read('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
@@ -892,7 +914,7 @@ test('Explainer follow-ups keep authored anchors through walkthrough and referen
    observer.observe(dialog,{attributes:true,attributeFilter:['data-native-ready']});
    const timeout=setTimeout(()=>{observer.disconnect();resolve(false);},5000);
   })`),true,'the authored diagram still launches the native Viewer');
-  await activate('[data-close-diagram]');
+  await closeNativeDiagram(browser);
 
   await activate('#audit-steps .walk-start');
   assert.equal(await read('document.querySelector(".walk-count").textContent'),'1 / 2');
@@ -918,7 +940,7 @@ test('Explainer follow-ups keep authored anchors through walkthrough and referen
   assert.equal(await read('document.querySelectorAll("#read-audit .follow-up-marker").length'),1);
 
   doc.answer.summary += ' Earlier reading takes [1ms](typical:Earlier illustrative timing)[](source:earlier).';
-  generateFollowUpPage(doc,name);
+  await generateFollowUpPage(doc,name);
   await followUpNavigation(browser,'Page.reload',{ignoreCache:true});
   await paint();
   await activate(toggle);
@@ -952,7 +974,7 @@ test('Explainer follow-ups track cited passages through swaps and preserve unver
  const passage=(source,wording=plain)=>`${wording}[](source:${source})`;
  doc.sources.push({id:'another',title:'Another source'});
  doc.panels[0].blocks[0].text=[passage('example'),passage('another')].join('\n\n');
- const file=generateFollowUpPage(doc,name);
+ const file=await generateFollowUpPage(doc,name);
  const server=createServer((req,res)=>{
   res.setHeader('Content-Type','text/html; charset=utf-8');
   res.setHeader('Cache-Control','no-store');
@@ -965,7 +987,7 @@ test('Explainer follow-ups track cited passages through swaps and preserve unver
  const markedSource=()=>read(`document.querySelector('#claim .follow-up-marker')?.closest('p').querySelector('.cite a').hash`);
  const reopen=async (text)=>{
   doc.panels[0].blocks[0].text=text;
-  generateFollowUpPage(doc,name);
+  await generateFollowUpPage(doc,name);
   await followUpNavigation(browser,'Page.reload',{ignoreCache:true});
   assert.match(await followUpCount(read,toggle,2),/ \(2\)$/);
   await keyboardActivate(browser,toggle);
@@ -1030,7 +1052,7 @@ test('Explainer follow-ups work by pointer with an open list in a storage-denied
  const doc=formalDocument(), browser=await pool.acquire();
  doc.meta.style='editorial';
  doc.answer.summary='Read the cache first. The stored response is available before the next request arrives.';
- const file=generateFollowUpPage(doc,'editorial-follow-ups');
+ const file=await generateFollowUpPage(doc,'editorial-follow-ups');
  const child=fs.readFileSync(file,'utf8').replace(/[&"<>]/g,char=>({'&':'&amp;','"':'&quot;','<':'&lt;','>':'&gt;'})[char]);
  const host=artifact('sandbox-follow-ups',`<!doctype html><style>body{margin:0}iframe{display:block;width:100vw;height:100vh;border:0}</style><iframe sandbox="allow-scripts" srcdoc="${child}"></iframe>`);
  const toggle='[aria-controls=explainer-follow-up-list]', list='.follow-up-list', ask='.ask-dialog[open]';
@@ -1366,31 +1388,46 @@ test('Showcase passes a wide comparison inside a clipped panel and rejects a cro
  const doc = tableExportDocument(12);
  doc.meta.quality_profile = 'showcase';
  const html = renderExplainer(doc, {sourceText:JSON.stringify(doc)});
- const browser = await pool.acquire();
- try {
-   const options = {width:1280,height:900,theme:'light'};
-   const check = async (name, styles) => {
-     const file = artifact(name, html.replace('</head>', `<style>@media screen { #matrix table { min-width: 1800px; } ${styles} }</style></head>`));
+ const options = {width:1280,height:900,theme:'light'};
+ await forEachBrowserCase(['scroll','hidden','clip'], async (overflow,directory) => {
+   const name = `showcase-table-${overflow}`;
+   const styles = overflow === 'scroll' ? '' : `#matrix .table-scroll { overflow: ${overflow}; }`;
+   const file = artifact(name, html.replace('</head>', `<style>@media screen { #matrix table { min-width: 1800px; } ${styles} }</style></head>`), directory);
+   const browser = await pool.acquire();
+   try {
      const metrics = await inspectExplainerBrowser(browser, {...options, artifactPath:file});
      const diagnostics = explainerObservationDiagnostics({artifact:file,allObservations:[explainerObservation({...options,metrics})]});
-     return {metrics,diagnostics};
-   };
-   const reachable = await check('showcase-table-scroll', '');
-   const finalCell = reachable.metrics.localClipping.find(crop => crop.component === 'matrix' && crop.text === '-995');
-   assert.ok(finalCell.bounds.left > options.width, 'the unscrolled cell extends beyond the panel and viewport');
-   assert.ok(finalCell.clipAncestors.some(clip => clip.overflowX === 'clip'), 'the panel has a non-scrollable clip');
-   assert.equal(finalCell.access, 'manual-scroll');
-   assert.deepEqual(reachable.diagnostics, []);
-   for (const overflow of ['hidden', 'clip']) {
-     const cropped = await check(`showcase-table-${overflow}`, `#matrix .table-scroll { overflow: ${overflow}; }`);
-     assert.ok(cropped.diagnostics.some(issue => issue.code === 'explainer/browser-local-clipping' && issue.subject.component === 'matrix'));
+     if (overflow !== 'scroll') {
+       assert.ok(diagnostics.some(issue => issue.code === 'explainer/browser-local-clipping' && issue.subject.component === 'matrix'));
+       return;
+     }
+     const finalCell = metrics.localClipping.find(crop => crop.component === 'matrix' && crop.text === '-995');
+     assert.ok(finalCell.bounds.left > options.width, 'the unscrolled cell extends beyond the panel and viewport');
+     assert.ok(finalCell.clipAncestors.some(clip => clip.overflowX === 'clip'), 'the panel has a non-scrollable clip');
+     assert.equal(finalCell.access, 'manual-scroll');
+     assert.deepEqual(diagnostics, []);
+   } finally {
+     await browser.close();
    }
- } finally {
-   await browser.close();
- }
+ });
 });
 
-test('image export retains the final table column and footer across responsive widths',{skip:!chrome},async()=>{
+describe('Explainer export and responsive layout',{concurrency:2},()=>{
+ documentTest('image export retains the final table column and footer across responsive widths', completeTable);
+ documentTest('image export excludes floating source evidence and preserves the live reading state', floatingSource);
+ documentTest('image export wraps long snippets while preserving live code', longSnippets);
+ documentTest('image export bounds wide bitmaps and retains the final cells', wideBitmap);
+ documentTest('image export retains long diff rows and original line numbers', diffRows);
+ documentTest('image export keeps live form values, picture sources and native SVG use at the current viewport', formValues);
+ documentTest('image export settles picture sources and inline styles after the second table measurement', pictureSources);
+ documentTest('image export preserves SVG references, text spacing and retained viewport geometry', svgReferences);
+ documentTest('image export handles a large flat light DOM tree', largeTree);
+ documentTest('wide answer panel without reasons spans cleanly while reasons sit side-by-side at 1440px', answerPanel);
+ documentTest('metric rows fit wide and narrow Explainers while preserving each style in print', metricRows);
+ documentTest('static chart grid and slice rules stay readable in Chrome, print and image exports', staticCharts);
+});
+
+async function completeTable(artifact){
  const {renderExplainer}=await import('../archify/explainer/render.mjs');
  const doc=tableExportDocument(12),file=artifact('complete-table-export',renderExplainer(doc,{sourceText:JSON.stringify(doc)}));
  const browser=await pool.acquire();
@@ -1406,8 +1443,8 @@ test('image export retains the final table column and footer across responsive w
    assert.deepEqual(result.after,result.before,'Export leaves live geometry, scroll positions and document ownership intact');
   }
  }finally{await browser.close();}
-});
-test('image export excludes floating source evidence and preserves the live reading state',{skip:!chrome},async()=>{
+}
+async function floatingSource(artifact){
  const {renderExplainer}=await import('../archify/explainer/render.mjs');
  const doc=formalDocument();doc.answer.summary='Read the conclusion and its [source](source:example).';
  doc.panels=Array.from({length:3},(_,i)=>({id:'part-'+i,title:'Part '+(i+1),span:6,blocks:[{id:'code-'+i,type:'snippet',text:'A short complete command.'}]}));
@@ -1428,9 +1465,9 @@ test('image export excludes floating source evidence and preserves the live read
    assert.deepEqual(await liveState(),before,'export preserves the open live card, source text, focus and panel geometry');
   }
  }finally{await browser.close();}
-});
+}
 
-test('image export wraps long snippets while preserving live code',{skip:!chrome},async()=>{
+async function longSnippets(artifact){
  const {renderExplainer}=await import('../archify/explainer/render.mjs');
  const doc=formalDocument();doc.meta.id='complete-code-export';doc.sources=[];
  const code='printf "%s\\n" "'+ 'complete-result-'.repeat(40)+'"';
@@ -1449,8 +1486,8 @@ test('image export wraps long snippets while preserving live code',{skip:!chrome
   assert.deepEqual(result.after,result.before);
   }
  }finally{await browser.close();}
-});
-test('image export bounds wide bitmaps and retains the final cells',{skip:!chrome},async()=>{
+}
+async function wideBitmap(artifact){
  const {renderExplainer}=await import('../archify/explainer/render.mjs');
  const doc=tableExportDocument(160),file=artifact('bounded-table-export',renderExplainer(doc,{sourceText:JSON.stringify(doc)}));
  const browser=await pool.acquire();
@@ -1463,9 +1500,9 @@ test('image export bounds wide bitmaps and retains the final cells',{skip:!chrom
   assert.ok(result.marks.footer>4);
   assert.deepEqual(result.after,result.before);
  }finally{await browser.close();}
-});
+}
 
-test('image export retains long diff rows and original line numbers',{skip:!chrome},async()=>{
+async function diffRows(artifact){
  const {renderExplainer}=await import('../archify/explainer/render.mjs');
  const doc=formalDocument();doc.meta.id='complete-diff-export';doc.sources=[];
  const diff=['@@ -1,3 +1,3 @@',' function message() {','-  const message = "'+'alpha  beta  '.repeat(40)+'OLD-END";','+  const message = "'+'甲方  乙方  '.repeat(40)+'NEW-END";',' }'].join('\n');
@@ -1484,7 +1521,7 @@ test('image export retains long diff rows and original line numbers',{skip:!chro
    assert.deepEqual(rows.map(row=>[row.old,row.new]),[[null,null],['1','1'],['2',null],[null,'2'],['3','3']]);
   }
  }finally{await browser.close();}
-});
+}
 
 const makePng=(()=>{
  const crcTable=Uint32Array.from({length:256},(_,n)=>{let c=n;for(let k=0;k<8;k++)c=(c&1)?(0xedb88320^(c>>>1)):(c>>>1);return c>>>0;});
@@ -1526,7 +1563,7 @@ async function exportColorCounts(browser,palette){
  return pageValue(browser,`(async()=> (${readExportBitmap})(await window.ArchifyExplainer.pageImage(),${JSON.stringify(palette)}))()`);
 }
 
-test('image export keeps live form values, picture sources and native SVG use at the current viewport',{skip:!chrome},async()=>{
+async function formValues(artifact){
  const doc=formalDocument();doc.sources=[];
  doc.panels[0].blocks.push({id:'verified',type:'list',checklist:true,items:['Verified']});
  const uses=Array.from({length:1004},(_,i)=>`<use href="#light-sym" x="${(i%50)*3}" y="${Math.floor(i/50)*2}"/>`).join('');
@@ -1588,9 +1625,9 @@ test('image export keeps live form values, picture sources and native SVG use at
   assert.ok(counts.swatch>=500&&counts.fallback===0,`Expected the live picture source in the PNG, got ${JSON.stringify(counts)}`);
   assert.deepEqual(await state(),before);
  }finally{await browser.close();}
-});
+}
 
-test('image export settles picture sources and inline styles after the second table measurement',{skip:!chrome},async()=>{
+async function pictureSources(artifact){
  const wide=swatchUrl(250,13,191),narrow=swatchUrl(227,101,7);
  const doc=tableExportDocument(2);
  const html=(await renderPreparedExportDocument(doc))
@@ -1617,9 +1654,9 @@ test('image export settles picture sources and inline styles after the second ta
   assert.ok(result.counts.chip>=900,`Expected the narrow CSS animation to leave the expanded image visible, got ${result.counts.chip} pixels`);
   assert.deepEqual(await state(),before);
  }finally{await browser.close();}
-});
+}
 
-test('image export preserves SVG references, text spacing and retained viewport geometry',{skip:!chrome},async()=>{
+async function svgReferences(artifact){
  const doc=formalDocument();doc.sources=[];
  const baseHtml=await renderPreparedExportDocument(doc);
  const browser=await pool.acquire();
@@ -1707,9 +1744,9 @@ test('image export preserves SVG references, text spacing and retained viewport 
   assert.ok(toolbarHasRes.barPixels>=300&&toolbarHasRes.barWidth>=22&&toolbarHasRes.barWidth<=25&&toolbarHasRes.barLeft<toolbarHasRes.dotLeft,`Expected the retained rectangle to start at its CSS initial x and fill half the pattern width. ${JSON.stringify(toolbarHasRes)}`);
 
  }finally{await browser.close();}
-});
+}
 
-test('image export handles a large flat light DOM tree',{skip:!chrome},async()=>{
+async function largeTree(artifact){
  const doc=formalDocument();doc.sources=[];
  const html=(await renderPreparedExportDocument(doc)).replace('</main>',`<div>${'<span></span>'.repeat(130000)}</div></main>`);
  assert.deepEqual(checkExplainerHtml(html).diagnostics,[]);
@@ -1720,9 +1757,9 @@ test('image export handles a large flat light DOM tree',{skip:!chrome},async()=>
   assert.equal(blob.type,'image/png');
   assert.ok(blob.size>1000);
  }finally{await browser.close();}
-});
+}
 
-test('wide answer panel without reasons spans cleanly while reasons sit side-by-side at 1440px',{skip:!chrome},async()=>{
+async function answerPanel(artifact){
  const {renderExplainer}=await import('../archify/explainer/render.mjs');
  const base=formalDocument();base.answer.span=12;
  const withReasons=artifact('answer-with-reasons',renderExplainer(structuredClone(base),{sourceText:JSON.stringify(base)}));
@@ -1738,9 +1775,9 @@ test('wide answer panel without reasons spans cleanly while reasons sit side-by-
   const singleCol=await pageValue(browser,'(()=>{const b=document.querySelector(".answer-panel .panel-body"),bs=getComputedStyle(b),inner=b.getBoundingClientRect().width-parseFloat(bs.paddingLeft)-parseFloat(bs.paddingRight),v=document.querySelector(".answer-panel .verdict").getBoundingClientRect().width;return {inner,verdictWidth:v};})()');
   assert.ok(singleCol.verdictWidth>singleCol.inner*0.85,`Expected single-column verdict to fill panel body (${singleCol.verdictWidth}/${singleCol.inner})`);
  }finally{await browser.close();}
-});
+}
 
-test('metric rows fit wide and narrow Explainers while preserving each style in print',{skip:!chrome},async()=>{
+async function metricRows(artifact){
  const {renderExplainer}=await import('../archify/explainer/render.mjs');
  const doc=formalDocument();
  doc.answer.summary='Start with **measured results**.';
@@ -1804,9 +1841,9 @@ test('metric rows fit wide and narrow Explainers while preserving each style in 
    assert.deepEqual({rail,shadow,scheme},{rail:false,shadow:'none',scheme:'light'},style);
   }
  }finally{await browser.close();}
-});
+}
 
-test('static chart grid and slice rules stay readable in Chrome, print and image exports',{skip:!chrome},async()=>{
+async function staticCharts(artifact){
  const {renderExplainer}=await import('../archify/explainer/render.mjs');
  const doc=formalDocument();
  doc.sources=[];
@@ -1854,7 +1891,7 @@ test('static chart grid and slice rules stay readable in Chrome, print and image
   const pdf=await browser.cdp.send('Page.printToPDF',{printBackground:true},await browser.sessionPromise);
   assert.equal(Buffer.from(pdf.data,'base64').subarray(0,5).toString(),'%PDF-');
  }finally{await browser.close();}
-});
+}
 
 test('browser diagnostics include snippet context and specific repair guidance for readability and diagram-fit',()=>{
  const base={width:1440,height:900,theme:'light',resolvedTheme:'light',innerWidth:1440,innerHeight:900,scrollWidth:1440,overflowElements:[],keyboardIssues:[],keyboardTraversal:{ok:true,missing:[]},consoleErrors:[],references:[],duplicateIds:[],occluded:[],noJavaScript:[],print:{ok:true},smallText:[{component:'diag',text:'Compact edge label',fontSize:8.314},{component:'diag',text:'Boundary label',fontSize:9.999}],interactionFailures:[{name:'diagram-fit',component:'diag',reason:'Insufficient fit',measurement:{requiredWidth:1200,clientWidth:800}}]};
