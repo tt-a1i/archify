@@ -514,6 +514,8 @@ The complete generation and viewer contract lives in [`archify/SKILL.md`](archif
 
 ## Installation options
 
+For manual upload, download the `archify.zip` asset from the latest stable Archify release on [GitHub Releases](https://github.com/tt-a1i/archify/releases).
+
 | Surface | Install location or method | Capability |
 |---|---|---|
 | **Claude Code** | `~/.claude/skills/` or `.claude/skills/` | Full renderer + validation workflow |
@@ -568,7 +570,7 @@ Historical MIT grants remain in effect; see [NOTICE](NOTICE) and [LICENSE-MIT](L
 
 Building a standalone package on Archify? [Submit it to the community catalog](community/README.md#submitting-a-package); the guide includes a collapsible example and complete Chinese steps.
 
-Issues, pull requests, and real-world diagrams are welcome. Start with the [contribution guide](CONTRIBUTING.md), use the reproducible bug form for failures, or submit a validated diagram through the [community showcase form](https://github.com/tt-a1i/archify/issues/new?template=showcase.yml).&nbsp;·&nbsp;[LINUX&nbsp;DO](https://linux.do)
+Issues, pull requests, and real-world diagrams are welcome. Start with the [contribution guide](CONTRIBUTING.md), use the reproducible bug form for failures, or submit a validated diagram through the [community showcase form](https://github.com/tt-a1i/archify/issues/new?template=showcase.yml). To clone this repository without downloading historical binaries, run `git clone --filter=blob:none https://github.com/tt-a1i/archify.git`.&nbsp;·&nbsp;[LINUX&nbsp;DO](https://linux.do)
 
 ## Support Archify
 
