@@ -23,13 +23,17 @@ const shardFirst = [
   'dataflow-automatic-layout', 'i18n', 'erd-rendering', 'render-output-checks', 'output-path',
 ].map(name => path.join('test', `${name}.test.mjs`));
 
+const argv = process.argv.slice(2);
+const clear = argv.includes('--clear-cache');
+const cache = !argv.includes('--no-cache') && (argv.includes('--cache') || process.env.ARCHIFY_TEST_CACHE === '1');
+const args = argv.filter(arg => !['--cache', '--no-cache', '--clear-cache'].includes(arg));
 let options;
 try {
   // Node-only files benefit from independent CPU slots. Keep Chrome's lower
   // ceiling when a full run explicitly enables browser cases.
   const parallelism = os.availableParallelism?.() ?? os.cpus().length;
   const defaultConcurrency = process.env.ARCHIFY_CHROME ? 2 : Math.max(1, Math.min(8, parallelism));
-  options = testRunnerOptions(process.argv.slice(2), {
+  options = testRunnerOptions(args, {
     repoRoot, testFiles, allowRequireFiles: true, defaultConcurrency, allowShards: true, shardFirst, snakeShards: true,
   });
 } catch (error) {
@@ -40,6 +44,16 @@ if (options.list) {
   console.log(options.files.join('\n'));
   process.exit(0);
 }
+if (clear) {
+  const { clearTestCache } = await import('./test-cache.mjs');
+  clearTestCache(repoRoot);
+  console.error('Cleared repository test cache.');
+  if (!args.length && !argv.includes('--cache')) process.exit(0);
+}
+const useCache = cache && !options.shard && !args.some(arg => arg.startsWith('--test-name-pattern='))
+  && !process.env.ARCHIFY_CHROME && !process.env.CI && !process.env.NODE_V8_COVERAGE
+  && !process.env.NODE_OPTIONS && options.concurrency !== 'Node default';
+if (cache && !useCache) console.error('Test cache bypassed for filtered, sharded, browser, CI or instrumented runs, or unsupported Node.');
 console.error(`Repository tests: ${options.files.length} files, concurrency ${options.concurrency}${options.shard ? `, shard ${options.shard.index}/${options.shard.count}` : ''}`);
 if (options.files.length === 1 && options.files[0] === path.join('test', 'core-smoke.test.mjs')) {
   console.error('Scope: core CLI smoke only. For local changes use pnpm run test:changed; for the complete Node suite use pnpm run test:full.');
@@ -55,11 +69,14 @@ try {
   if (!env.NODE_V8_COVERAGE && !env.NODE_OPTIONS?.includes('--experimental-test-coverage')) {
     env.NODE_COMPILE_CACHE ??= path.join(updateCache, 'compile');
   }
-  result = spawnSync(process.execPath, options.args, {
-    cwd: repoRoot,
-    stdio: 'inherit',
-    env,
-  });
+  // Nested runner calls (including contract probes) must opt in independently.
+  delete env.ARCHIFY_TEST_CACHE;
+  if (useCache) {
+    const { runWithTestCache } = await import('./test-cache.mjs');
+    result = await runWithTestCache(repoRoot, options, env);
+  } else {
+    result = spawnSync(process.execPath, options.args, { cwd: repoRoot, stdio: 'inherit', env });
+  }
 } finally {
   fs.rmSync(updateCache, { recursive: true, force: true });
 }

@@ -63,7 +63,12 @@ function fullScopeGuidance(paths) {
     + '\nUse test:focus for a specific check or test:full for the complete Node suite.';
 }
 
-function localPlan(args) {
+function testInventory() {
+  return fs.readdirSync(path.join(root, 'test'))
+    .filter(name => name.endsWith('.test.mjs')).map(name => `test/${name}`);
+}
+
+async function localPlan(args) {
   if (args.length > 1 || (args.length && !/^--base=.+$/.test(args[0]))) {
     throw new Error('Use pnpm run test:changed --base=<ref> to include committed changes.');
   }
@@ -90,19 +95,42 @@ function localPlan(args) {
   const dirty = git(['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames']);
   for (const entry of dirty.split('\0').filter(Boolean)) add(entry.slice(0, 2), entry.slice(3));
   if (!paths.size) throw new Error('No changed files. Use pnpm test for the core smoke or supply --base=<ref> for a committed branch.');
+  // Only local helper edits use the reverse graph. Keep graph-selected suites
+  // separate from actual changed paths so CI's mixed-source guards stay strict
+  // while helpers shared across Code Analysis and ordinary suites still run.
+  const helpers = [...paths].filter(file => /^test\/helpers\/[^/]+\.mjs$/.test(file));
+  const graphSelected = [];
+  if (helpers.length) {
+    const { selectTestsByDepGraph } = await import('./test-dep-graph.mjs');
+    const selection = selectTestsByDepGraph(helpers, testInventory());
+    if (selection.mode === 'full' || !selection.files.length) throw new Error(fullScopeGuidance(helpers));
+    for (const helper of helpers) paths.delete(helper);
+    graphSelected.push(...selection.files);
+  }
   const fullPaths = [];
-  const plan = classifyPaths([...paths], file => fullPaths.push(file));
+  const plan = paths.size
+    ? classifyPaths([...paths], file => fullPaths.push(file))
+    : {
+      scope: 'core', codeAnalysis: false, browserProfile: 'changed', browserTests: [],
+      webmProfile: 'full', owners: [], changedTests: [], generated: false, browser: false,
+      webm: false, package: false, windows: false, manifest: false, website: false, compatibility: false,
+    };
   if (plan.scope === 'full') {
     throw new Error(fullScopeGuidance(fullPaths));
   }
+  const maintainedBrowserSet = new Set(browserTestFiles.map(file => `test/${file}`));
+  const graphBrowserFiles = graphSelected.filter(file => maintainedBrowserSet.has(file));
+  const graphNodeFiles = graphSelected.filter(file => !maintainedBrowserSet.has(file));
   const browserFiles = [...new Set([
     ...plan.browserTests,
     ...browserTestFiles.map(file => `test/${file}`).filter(file => paths.has(file)),
+    ...graphBrowserFiles,
   ])];
   // The Chrome runner validates exact files itself. CI still exercises its
   // whole inventory contract, including unregistered browser suites.
-  const changedTests = plan.browserProfile === 'changed' && !paths.has('test/browser-gate.test.mjs')
+  const baseChangedTests = plan.browserProfile === 'changed' && !paths.has('test/browser-gate.test.mjs')
     ? plan.changedTests.filter(file => file !== 'test/browser-gate.test.mjs') : plan.changedTests;
+  const changedTests = [...new Set([...baseChangedTests, ...graphNodeFiles])];
   const codeAnalysisTests = [...paths]
     .filter(file => /^archify\/modules\/code-analysis\/test\/[^/]+\.test\.mjs$/.test(file))
     .sort();
@@ -115,7 +143,7 @@ if (process.argv[1] && sameEntry(process.argv[1], fileURLToPath(import.meta.url)
   let plan;
   if (local) {
     try {
-      plan = localPlan(args.slice(1));
+      plan = await localPlan(args.slice(1));
     } catch (error) {
       console.error(error.message);
       process.exit(1);
@@ -125,8 +153,7 @@ if (process.argv[1] && sameEntry(process.argv[1], fileURLToPath(import.meta.url)
   if (!local && (args.length || (!CI_TEST_OWNERS && !CI_CHANGED_TESTS))) {
     throw new Error('Use pnpm run test:changed for local changes. The CI runner needs its scope outputs.');
   }
-  const available = fs.readdirSync(path.join(root, 'test'))
-    .filter(name => name.endsWith('.test.mjs')).map(name => `test/${name}`)
+  const available = testInventory()
     .filter(file => !plan?.browserFiles.includes(file));
   const owners = plan?.owners ?? JSON.parse(CI_TEST_OWNERS || '[]');
   const files = selectAffectedTests(owners, plan?.changedTests ?? JSON.parse(CI_CHANGED_TESTS || '[]'), available);
