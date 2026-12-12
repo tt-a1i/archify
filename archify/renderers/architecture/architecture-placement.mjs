@@ -90,7 +90,7 @@ export function createPlacementPasses({
           || ['fromSide', 'toSide'].some(key => conn[key] && conn[key] !== 'auto')
           || hasAuthoredLabelPlacement(conn))) return null;
     const initial = resolveConnectionComposition(components, pathFor, state.rawBoundaries);
-    const enclosures = arch.meta?.quality_profile === 'showcase'
+    const enclosures = qualityProfile === 'showcase'
       ? frameEnclosures(components, initial.titles.boundaries) : [];
     const spacingRouteGrowthLimit = 1.025;
     const spacingSpanRatioAllowance = 0.025;
