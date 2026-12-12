@@ -182,8 +182,17 @@ test('Lifecycle drafts keep guards visible and distinguish retries from new atte
   assert.match(lifecycle, /behavior-changing guards[^.]*transition label/i);
   assert.match(lifecycle, /notes[^.]*widen the same label box[^.]*hidden in (?:the default )?Read view/i);
   assert.match(lifecycle, /before drawing a retry loop[^.]*which identifier survives/i);
-  assert.match(lifecycle, /same attempt can resume[^.]*recoverable failure/i);
-  assert.match(lifecycle, /new attempt[^.]*handoff explicitly[^.]*preserve[^.]*previous attempt['’]s terminal state/i);
+  const readme = readFileSync(path.join(skillRoot, 'renderers', 'lifecycle', 'README.md'), 'utf8');
+  for (const [name, guidance] of [
+    ['authoring-defaults', lifecycle],
+    ['authoring-contract', authoringSection(authoringContract, '### Lifecycle')],
+    ['Lifecycle README', authoringSection(readme, '## Design rules')],
+  ]) {
+    assert.match(guidance, /same attempt resumes[^.]*transition back to an active state/i, name);
+    assert.match(guidance, /new attempt ID[^.]*`failed`[^.]*no outgoing transitions/i, name);
+    assert.match(guidance, /branch[^.]*terminal handoff/i, name);
+    assert.match(guidance, /Workflow[^.]*lanes/i, name);
+  }
 });
 
 test('the Viewer starts in Still without a saved preference', () => {

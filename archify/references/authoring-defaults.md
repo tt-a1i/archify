@@ -110,7 +110,9 @@ Dataflow requires a non-empty `label` on every flow. Choose `variant` by the mea
 
 For Lifecycle use schema v3: list the happy path in `mainPath` and author every transition, including the main path; the renderer places all other states and routes. Preserve each exit's label, note and variant; [eligible equivalent exits](../renderers/lifecycle/README.md#layout) share routing automatically. Keep transition labels short. Keep behavior-changing guards in the transition label. Notes can widen the same label box and are hidden in the default Read view.
 
-Before drawing a retry loop, check which identifier survives. If the same attempt can resume, a recoverable failure needs a real transition back. If retry creates a new attempt, show that handoff explicitly and preserve the previous attempt's terminal state.
+Before drawing a retry loop, check which identifier survives. If the same attempt resumes, a recoverable failure needs a real transition back to an active state. A “retry” card alone leaves the failure terminal.
+
+If retry creates a new attempt ID, leave the old attempt’s `failed` state with no outgoing transitions. Drawing `failed` → `queued` would reopen the old attempt. Branch before `failed` to a terminal handoff such as “Retry scheduled”, or use a Workflow with separate attempt lanes to show both attempts in full.
 
 ## Class
 

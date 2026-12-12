@@ -561,8 +561,16 @@ minimum width would exceed the original text readability budget; the final
 width and label-clearance checks still apply.
 
 Keep the main path to the phases a reader follows, at most about six states,
-and keep transition labels short. A recoverable failure needs a real transition
-back to an active state; a card saying “retry” is not topology.
+and keep transition labels short.
+
+Follow one entity’s ID. If the same attempt resumes, draw a transition back
+to an active state. A “retry” card alone leaves the failure terminal.
+
+If retry creates a new attempt ID, keep the old attempt’s `failed` state
+terminal with no outgoing transitions. Any exit, including `failed` → `queued`,
+removes its final border. Branch at the preceding decision to a separate
+terminal handoff outcome if needed. Use a Workflow with separate attempt
+lanes to show both the old attempt’s end and the new attempt’s full path.
 
 Pick each state's `type` by what the reader should notice, since color and the
 corner sigil follow it: `waiting` for a pause on a person, time, or input;
