@@ -441,6 +441,22 @@ test('a frontmatter key named xychart does not hide a horizontal chart', async (
   assert.doesNotMatch(chart.svg, /rotate\(-45|writing-mode="vertical-rl"/);
 });
 
+test('an init directive on the same line as the chart header follows the drawn chart', async () => {
+  const { compileExplainerChart } = await import('../archify/explainer/charts.mjs');
+  const chartBody = 'x-axis ["a much longer first category", "ok", "B", "C", "D", "E"]\n  bar [1, 2, 3, 4, 5, 6]';
+  const horizontal = compileExplainerChart(`%%{init: {"xyChart": {"chartOrientation": "horizontal"}}}%% xychart-beta\n  ${chartBody}`);
+  assert.match(horizontal.svg, /text-anchor="middle">0<\/text>/, 'a same-line horizontal init keeps numeric ticks');
+  assert.doesNotMatch(horizontal.svg, /text-anchor="middle">ok<\/text>/);
+  assert.doesNotMatch(horizontal.svg, /rotate\(-45|writing-mode="vertical-rl"/);
+  const vertical = compileExplainerChart(`%%{init: {"theme": "neutral"}}%% xychart-beta\n  ${chartBody}`);
+  assert.match(vertical.svg, /transform="rotate\(-45 [\d.]+ [\d.]+\)">a much longer first category<\/text>/, 'a same-line init without a direction still gets its labels fitted');
+  const headerVertical = compileExplainerChart(`%%{init: {"theme": "neutral"}}%% xychart-beta vertical\n  ${chartBody}`);
+  assert.match(headerVertical.svg, /transform="rotate\(-45 [\d.]+ [\d.]+\)">a much longer first category<\/text>/, 'a vertical word already on that line still gets its labels fitted');
+  const headerHorizontal = compileExplainerChart(`%%{init: {"theme": "neutral"}}%% xychart-beta horizontal\n  ${chartBody}`);
+  assert.match(headerHorizontal.svg, /text-anchor="middle">0<\/text>/, 'a horizontal word already on that line keeps numeric ticks');
+  assert.doesNotMatch(headerHorizontal.svg, /text-anchor="middle">ok<\/text>/);
+});
+
 test('a horizontal chart whose header line also carries a title keeps its numeric axis', async () => {
   const { compileExplainerChart } = await import('../archify/explainer/charts.mjs');
   const chart = compileExplainerChart('---\nconfig:\n  xyChart:\n    chartOrientation: horizontal\n---\nxychart-beta title "Sales"\n  x-axis ["a much longer first category", "ok", "B", "C", "D", "E"]\n  bar [1, 2, 3, 4, 5, 6]');
