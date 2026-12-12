@@ -17,9 +17,8 @@ test('renderSequence applies qualityProfile consistently to layout, validation, 
   });
 });
 
-test('Sequence note repairs keep the database result before the client reply', async t => {
-  const validate = fastShowcase(t, 'sequence');
-  const diagram = {
+function crowdedQuery(replyY) {
+  return {
     meta: { viewBox: [920, 480] },
     participants: [
       { id: 'client', label: 'Client', type: 'backend', sublabel: 'W'.repeat(60) },
@@ -29,9 +28,14 @@ test('Sequence note repairs keep the database result before the client reply', a
     messages: [
       { from: 'api', to: 'db', label: 'Query', y: 200, note: 'Read the matching records. '.repeat(6) },
       { from: 'db', to: 'api', label: 'Rows', y: 232 },
-      { from: 'api', to: 'client', label: 'Reply', y: 244 },
+      { from: 'api', to: 'client', label: 'Reply', y: replyY },
     ],
   };
+}
+
+test('Sequence note repairs keep the database result before the client reply', async t => {
+  const validate = fastShowcase(t, 'sequence');
+  const diagram = crowdedQuery(244);
   const code = 'sequence/note-overlap';
   const mixed = await validate(diagram);
   failedDiagnostic(mixed, 'sequence/participant-sublabel-overflow');
@@ -69,6 +73,244 @@ test('Sequence note repairs keep the database result before the client reply', a
     assert.ok(rows.y >= vertical.evidence.requiredY && rows.y < reply.y);
     assert.equal((await validate(repaired)).ok, true);
   }
+});
+
+test('Sequence mixed diagnostics only offer single moves that preserve the row and its regions', async t => {
+  const validate = fastShowcase(t, 'sequence');
+  const code = 'sequence/note-overlap';
+  const activation = { participant: 'db', from: 190, to: 245 };
+  const segment = { label: 'Read', from: 160, to: 266 };
+  const safe = {
+    ...crowdedQuery(296),
+    activations: [{ ...activation, to: 280 }],
+    segments: [{ ...segment, to: 280 }],
+  };
+  const allowed = failedDiagnostic(await validate(safe), code);
+  assert.deepEqual(allowed.supportedFixes, [`set /messages/1/y to ${allowed.evidence.requiredY}`]);
+
+  const noted = crowdedQuery(296);
+  noted.messages[1].note = 'Matched';
+  noted.segments = safe.segments;
+  for (const [name, diagram] of [
+    ['split a simultaneous row', crowdedQuery(232)],
+    ['leave an activation', { ...crowdedQuery(296), activations: [activation] }],
+    ['leave a segment', { ...crowdedQuery(296), segments: [{ ...segment, to: 250 }] }],
+    ['land on the segment border', { ...crowdedQuery(296), segments: [segment] }],
+    ['push a note through the segment border', noted],
+  ]) {
+    await t.test(name, async () => {
+      const mixed = await validate(diagram);
+      failedDiagnostic(mixed, 'sequence/participant-sublabel-overflow');
+      const overlap = failedDiagnostic(mixed, code);
+      assert.equal(overlap.evidence.blocker.path, '/messages/1/y');
+      assert.deepEqual(overlap.supportedFixes, []);
+    });
+  }
+
+  const combined = { ...crowdedQuery(232), activations: [activation], segments: [segment] };
+  delete combined.participants[0].sublabel;
+  const issue = failedDiagnostic(await validate(combined), code);
+  const repaired = applyVerifiedRepair(combined, issue, 'sequence', 'optional-vertical-schedule', issue.evidence.verifiedRepair?.changes);
+  const y = repaired.messages[1].y;
+  assert.equal(y, repaired.messages[2].y);
+  assert.ok(y >= issue.evidence.requiredY && y <= repaired.activations[0].to && y < repaired.segments[0].to);
+  assert.equal((await validate(repaired)).ok, true);
+});
+
+test('Sequence note repairs let the next segment title move only if it lands clear', async t => {
+  const validate = fastShowcase(t, 'sequence');
+  const diagram = crowdedQuery(296);
+  diagram.participants.reverse();
+  diagram.segments = [{ label: 'Prepare the next phase', from: 278, to: 360 }];
+  const code = 'sequence/note-overlap';
+  const mixed = await validate(diagram);
+  failedDiagnostic(mixed, 'sequence/participant-sublabel-overflow');
+  const overlap = failedDiagnostic(mixed, code);
+  const fix = ['set /messages/1/y to 266'];
+  assert.deepEqual(overlap.supportedFixes, fix);
+
+  // With only vertical errors, the solver should still leave the authored start at 278.
+  const vertical = structuredClone(diagram);
+  delete vertical.participants[2].sublabel;
+  assert.deepEqual(failedDiagnostic(await validate(vertical), code).supportedFixes, fix);
+  vertical.messages[1].y = overlap.evidence.requiredY;
+  assert.equal((await validate(vertical)).ok, true);
+
+  // Occupy the last free slot with an earlier arrow or another title.
+  const arrow = structuredClone(diagram);
+  arrow.messages.unshift({ from: 'api', to: 'db', label: 'Start', y: 170 });
+  diagram.segments.unshift({ label: 'Start', from: 190, to: 196 });
+  for (const [draft, index, conflict] of [
+    [arrow, 2, 'sequence/segment-label-overlap'],
+    [diagram, 1, 'sequence/segment-title-overlap'],
+  ]) {
+    const blocked = failedDiagnostic(await validate(draft), code);
+    assert.equal(blocked.evidence.blocker.path, `/messages/${index}/y`);
+    assert.deepEqual(blocked.supportedFixes, []);
+    draft.messages[index].y = blocked.evidence.requiredY;
+    failedDiagnostic(await validate(draft), conflict);
+  }
+});
+
+test('Sequence note repairs preserve unrelated overlapping segment titles', async t => {
+  const validate = fastShowcase(t, 'sequence');
+  const diagram = crowdedQuery(296);
+  diagram.segments = [
+    { label: 'A', from: 340, to: 400 },
+    { label: 'B', from: 345, to: 385 },
+  ];
+  // The last frame already crowds out the legend on the original 480px canvas.
+  const short = await validate(diagram);
+  failedDiagnostic(short, 'sequence/timeline-height');
+  const fix = ['set /messages/1/y to 266'];
+  assert.deepEqual(failedDiagnostic(short, 'sequence/note-overlap').supportedFixes, fix);
+
+  diagram.meta.viewBox = [920, 520];
+  const mixed = await validate(diagram);
+  failedDiagnostic(mixed, 'sequence/participant-sublabel-overflow');
+  failedDiagnostic(mixed, 'sequence/segment-title-overlap');
+  const overlap = failedDiagnostic(mixed, 'sequence/note-overlap');
+  assert.deepEqual(overlap.supportedFixes, fix);
+  diagram.messages[1].y = overlap.evidence.requiredY;
+  assert.deepEqual((await validate(diagram)).diagnostics, mixed.diagnostics.filter(issue => issue !== overlap));
+});
+
+test('Sequence note repairs ignore an unchanged later message beyond the canvas', async t => {
+  const validate = fastShowcase(t, 'sequence');
+  const diagram = crowdedQuery(450);
+  diagram.messages[2].note = 'Sent';
+  const mixed = await validate(diagram);
+  failedDiagnostic(mixed, 'sequence/timeline-height');
+  failedDiagnostic(mixed, 'sequence/note-canvas-limit');
+  const overlap = failedDiagnostic(mixed, 'sequence/note-overlap');
+  assert.deepEqual(overlap.supportedFixes, ['set /messages/1/y to 266']);
+  diagram.messages[1].y = overlap.evidence.requiredY;
+  assert.deepEqual((await validate(diagram)).diagnostics, mixed.diagnostics.filter(issue => issue !== overlap));
+});
+
+function collidingArrows() {
+  const diagram = crowdedQuery(232);
+  diagram.messages = [
+    { from: 'client', to: 'api', label: 'Request', y: 200, note: 'Read the matching records. '.repeat(8) },
+    { from: 'api', to: 'db', label: 'Query', y: 232 },
+    { from: 'client', to: 'db', label: 'Retry', y: 232 },
+  ];
+  return diagram;
+}
+
+test('Sequence note repairs respect the moved row, note and legend limits', () => {
+  // The CLI schema requires 480px, so exercise the compact canvas directly.
+  const isOverflow = ({ code }) => code === 'sequence/timeline-height' || code === 'sequence/note-canvas-limit'
+    || code === 'legend/vertical-overflow';
+  const note = 'Read the matching records. '.repeat(6);
+  for (const { height, qualityProfile = 'showcase', mode, retryNote, shift = 0, blockedBy, existingError } of [
+    { height: 360, blockedBy: 'sequence/timeline-height' },
+    { height: 379 }, // The measured legend fits 2px below the automatic height.
+    { height: 360, qualityProfile: 'standard' },
+    { height: 360, mode: 'auto', blockedBy: 'legend/vertical-overflow' },
+    { height: 360, mode: 'all', blockedBy: 'legend/vertical-overflow' },
+    { height: 360, qualityProfile: 'standard', mode: 'auto', blockedBy: 'legend/vertical-overflow' },
+    { height: 379, mode: 'auto' },
+    { height: 360, mode: 'hidden' },
+    { height: 359, mode: 'hidden', blockedBy: 'sequence/timeline-height' },
+    { height: 320, mode: 'hidden', shift: -40, existingError: 'layout/constraint' }, // Below the 327px minimum.
+    { height: 366, mode: 'hidden', retryNote: note }, // Note ends exactly at y=321.
+    { height: 365, mode: 'hidden', retryNote: note, blockedBy: 'sequence/note-canvas-limit' },
+  ]) {
+    const diagram = { ...collidingArrows(), diagram_type: 'sequence', meta: { viewBox: [920, height] } };
+    if (mode) diagram.meta.legend = { mode };
+    if (retryNote) diagram.messages[2].note = retryNote;
+    for (const message of diagram.messages) message.y += shift;
+    const render = () => renderSequence(diagram, { qualityProfile });
+    const y = 277 + shift;
+    // Only showcase diagnoses note overlap. Check the resulting row in both profiles.
+    if (qualityProfile === 'showcase') {
+      assert.throws(render, ({ archifyDiagnostics }) => {
+        assert.ok(!archifyDiagnostics.some(isOverflow));
+        const overlap = archifyDiagnostics.find(({ code }) => code === 'sequence/note-overlap');
+        assert.equal(overlap.evidence.requiredY, y);
+        assert.deepEqual(overlap.supportedFixes, blockedBy ? [] : [`set /messages/2/y to ${y}`], `height ${height}, legend ${mode}`);
+        return true;
+      });
+    }
+    // An unrelated validation error would prevent the explicit legend from rendering.
+    delete diagram.participants[0].sublabel;
+    diagram.messages[2].y = y;
+    const expectedError = blockedBy ?? existingError;
+    if (!expectedError) {
+      assert.match(render(), /<svg\b/);
+      continue;
+    }
+    assert.throws(render, ({ archifyDiagnostics }) => {
+      assert.deepEqual(archifyDiagnostics.map(({ code }) => code), [expectedError]);
+      if (!mode) assert.match(archifyDiagnostics[0].message, /at least 381/);
+      return true;
+    });
+  }
+});
+
+test('Sequence note repairs reserve height even when an explicit legend is already too wide', async t => {
+  const validate = fastShowcase(t, 'sequence');
+  const diagram = {
+    meta: { viewBox: [480, 480], legend: { entries: { default: { label: 'W'.repeat(77) } } } },
+    participants: [
+      { id: 'api', label: 'API', type: 'backend', sublabel: 'W'.repeat(60) },
+      { id: 'db', label: 'Store', type: 'database' },
+    ],
+    messages: [
+      { from: 'api', to: 'db', label: 'Query', y: 285, note: 'Read the matching records. '.repeat(4) },
+      { from: 'db', to: 'api', label: 'Rows', y: 317 },
+    ],
+  };
+  const mixed = await validate(diagram);
+  const overflow = 'sequence/participant-sublabel-overflow';
+  failedDiagnostic(mixed, overflow);
+  const overlap = failedDiagnostic(mixed, 'sequence/note-overlap');
+  assert.deepEqual(overlap.supportedFixes, ['set /messages/1/y to 351']);
+
+  // Moving to 377 would fit the timeline but require 481px with the legend.
+  const late = structuredClone(diagram);
+  for (const message of late.messages) message.y += 26;
+  const blocked = failedDiagnostic(await validate(late), 'sequence/note-overlap');
+  assert.equal(blocked.evidence.requiredY, 377);
+  assert.deepEqual(blocked.supportedFixes, []);
+
+  diagram.messages[1].y = overlap.evidence.requiredY;
+  assert.deepEqual((await validate(diagram)).diagnostics.map(({ code }) => code), [overflow]);
+  delete diagram.participants[0].sublabel;
+  failedDiagnostic(await validate(diagram), 'legend/label-too-wide');
+});
+
+test('Sequence note repairs leave room for the legend below the moved note', async t => {
+  // At exactly the required height the arrow fits, but its own note would not.
+  const validate = fastShowcase(t, 'sequence');
+  const exact = collidingArrows();
+  for (const message of exact.messages) message.y += 99;
+  const fit = failedDiagnostic(await validate(exact), 'sequence/note-overlap');
+  assert.deepEqual(fit.supportedFixes, ['set /messages/2/y to 376']);
+  exact.messages[2].note = 'Try again';
+  assert.deepEqual(failedDiagnostic(await validate(exact), 'sequence/note-overlap').supportedFixes, []);
+  exact.meta.legend = { mode: 'hidden' };
+  assert.deepEqual(failedDiagnostic(await validate(exact), 'sequence/note-overlap').supportedFixes, fit.supportedFixes);
+});
+
+test('Sequence note repairs separate colliding simultaneous arrows in declaration order', async t => {
+  const validate = fastShowcase(t, 'sequence');
+  const diagram = collidingArrows();
+  const mixed = await validate(diagram);
+  const overflow = 'sequence/participant-sublabel-overflow';
+  failedDiagnostic(mixed, overflow);
+  failedDiagnostic(mixed, 'sequence/message-spacing');
+  const overlap = failedDiagnostic(mixed, 'sequence/note-overlap');
+  assert.deepEqual(overlap.supportedFixes, ['set /messages/2/y to 277']);
+  diagram.messages[2].y = overlap.evidence.requiredY;
+  assert.deepEqual((await validate(diagram)).diagnostics.map(({ code }) => code), [overflow]);
+
+  diagram.messages[2].y = 232;
+  [diagram.messages[1], diagram.messages[2]] = [diagram.messages[2], diagram.messages[1]];
+  const reversed = failedDiagnostic(await validate(diagram), 'sequence/note-overlap');
+  assert.equal(reversed.evidence.blocker.path, '/messages/1/y');
+  assert.deepEqual(reversed.supportedFixes, []);
 });
 
 test('Sequence verifies canvas growth for both column fits and preserves the lifelines and legend', async t => {
