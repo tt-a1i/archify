@@ -289,6 +289,7 @@ td{min-width:112px;color:var(--secondary)}
    dimmed state. Series past the palette (indices >= 12) simply dim without an
    isolating partner rule. */
 .chart [data-chart-series]{transition:opacity .15s ease}
+.chart .pele-slice-labels{pointer-events:none}
 .chart svg:has([data-chart-series]:is(:hover,:focus-visible)) [data-chart-series]{opacity:.35}
 .chart [data-chart-series]:is(:hover,:focus-visible){opacity:1}
 .chart svg:has([data-chart-series="0"]:is(:hover,:focus-visible)) [data-chart-series="0"],.chart svg:has([data-chart-series="1"]:is(:hover,:focus-visible)) [data-chart-series="1"],.chart svg:has([data-chart-series="2"]:is(:hover,:focus-visible)) [data-chart-series="2"],.chart svg:has([data-chart-series="3"]:is(:hover,:focus-visible)) [data-chart-series="3"],.chart svg:has([data-chart-series="4"]:is(:hover,:focus-visible)) [data-chart-series="4"],.chart svg:has([data-chart-series="5"]:is(:hover,:focus-visible)) [data-chart-series="5"],.chart svg:has([data-chart-series="6"]:is(:hover,:focus-visible)) [data-chart-series="6"],.chart svg:has([data-chart-series="7"]:is(:hover,:focus-visible)) [data-chart-series="7"],.chart svg:has([data-chart-series="8"]:is(:hover,:focus-visible)) [data-chart-series="8"],.chart svg:has([data-chart-series="9"]:is(:hover,:focus-visible)) [data-chart-series="9"],.chart svg:has([data-chart-series="10"]:is(:hover,:focus-visible)) [data-chart-series="10"],.chart svg:has([data-chart-series="11"]:is(:hover,:focus-visible)) [data-chart-series="11"]{opacity:1}

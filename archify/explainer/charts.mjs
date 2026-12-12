@@ -38,7 +38,7 @@ function pieLegend(model) {
 // reader can isolate a series on hover or keyboard focus. Pele tags both with
 // the same data-id; the index keeps the pair matched even if a label is
 // rewritten, and legend items become focusable. Unnamed series stay untouched.
-function annotateChartSeries(svg) {
+export function annotateChartSeries(svg) {
   const order = new Map();
   const index = (id) => {
     if (!order.has(id)) order.set(id, order.size);
@@ -47,7 +47,7 @@ function annotateChartSeries(svg) {
   // Legend order defines the series index.
   for (const match of svg.matchAll(/<g[^>]*\bclass="[^"]*\bpele-legend-item\b[^"]*"[^>]*\bdata-id="([^"]*)"/g)) index(match[1]);
   return svg
-    .replace(/<(g|path)([^>]*\bclass="[^"]*\bpele-(?:series|slice|radar-curve|area)\b[^"]*"[^>]*\bdata-id="([^"]*)")/g,
+    .replace(/<(g|path|polygon)([^>]*\bclass="[^"]*\bpele-(?:series|slice|curve|area)\b[^"]*"[^>]*\bdata-id="([^"]*)")/g,
       (whole, tag, attrs, id) => (whole.includes('data-chart-series') ? whole : `<${tag}${attrs} data-chart-series="${index(id)}"`))
     .replace(/<g([^>]*\bclass="[^"]*\bpele-legend-item\b[^"]*"[^>]*\bdata-id="([^"]*)")/g,
       (whole, attrs, id) => (whole.includes('data-chart-series')
