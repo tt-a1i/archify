@@ -49,6 +49,15 @@ export function segmentIntersectsRect(segment, rect, gap = 0) {
   const x2 = rect.x + rect.width + gap;
   const y2 = rect.y + rect.height + gap;
   const { start: a, end: b } = segment;
+  // For orthogonal segments at least one pixel long, a separating
+  // gap above the orientation tolerance stays above it after multiplying
+  // by either edge length. Keep the original tests near contact and for
+  // tiny or diagonal geometry.
+  if (x2 - x1 >= 1 && y2 - y1 >= 1
+      && ((a[0] === b[0] && Math.abs(a[1] - b[1]) >= 1)
+        || (a[1] === b[1] && Math.abs(a[0] - b[0]) >= 1))
+      && (x1 - Math.max(a[0], b[0]) > NUMERIC_CLEARANCE_PX || Math.min(a[0], b[0]) - x2 > NUMERIC_CLEARANCE_PX
+        || y1 - Math.max(a[1], b[1]) > NUMERIC_CLEARANCE_PX || Math.min(a[1], b[1]) - y2 > NUMERIC_CLEARANCE_PX)) return false;
   if (pointInBox(a, x1, y1, x2, y2) || pointInBox(b, x1, y1, x2, y2)) return true;
   return (
     segmentsIntersect(a, b, [x1, y1], [x2, y1]) ||
@@ -102,6 +111,12 @@ export function segmentRectClearanceWithin(segment, rect, limit) {
   const gapX = Math.max(rect.x - maxX, minX - (rect.x + rect.width));
   const gapY = Math.max(rect.y - maxY, minY - (rect.y + rect.height));
   if (Math.max(gapX, gapY) > limit) return Number.POSITIVE_INFINITY;
+  // An endpoint projecting onto a parallel edge attains the axis lower
+  // bound exactly. Leave corner projections and degenerate cases alone.
+  if (start[0] === end[0] && gapX > 0 && ((start[1] >= rect.y && start[1] <= rect.y + rect.height)
+      || (end[1] >= rect.y && end[1] <= rect.y + rect.height))) return gapX;
+  if (start[1] === end[1] && gapY > 0 && ((start[0] >= rect.x && start[0] <= rect.x + rect.width)
+      || (end[0] >= rect.x && end[0] <= rect.x + rect.width))) return gapY;
   return disjointSegmentRectClearance(start, end, rect);
 }
 

@@ -584,7 +584,14 @@ export function createArchitectureComposition({
       ownershipMargin: automaticLabelOwnershipMargin,
       repairOwnership: true,
       searchBand: true,
+      // These predicates only read the fixed scene and the current plate.
+      // Keep the full callback sequence for externally supplied slot tests.
+      pureBandChecks: !requiresSlot,
       preferShaftAttachment: sideOnly,
+      blockedShafts: sideOnly && repairFixedCanvas && !requiresSlot ? new Map(strokes.map(({ path, relationIndex, halfWidth }) =>
+        [relationIndex, path.segments.flatMap(({ box: [x, y, right, bottom], control }) =>
+          halfWidth > 0 && !control && (x === right || y === bottom)
+            ? [{ x, y, width: right - x, height: bottom - y }] : [])])) : undefined,
       keepFallbackNearRoute: true,
       // A wholly inferred scene can exhaust its provisional label slots.
       // Check its final masks against cards and corridors as well as ports.
