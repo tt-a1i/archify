@@ -136,7 +136,8 @@ async function hostedPreset(artifact,dir){
   await inspectPublicHtml(browser,{artifactPath:file,width:1440,keyboard:false});
   await keyboardActivate(browser,'[data-block-type=steps] [data-diagram-hash="focus=api"]');
   // The host applies the page's preset once the Viewer reports ready.
-  let viewer;for(let attempt=0;attempt<40;attempt++){viewer=await inspectNativeViewer(browser);if(viewer.available&&viewer.preset==='editorial')break;await new Promise(resolve=>setTimeout(resolve,50));}
+  // A seeded preset is visible before the Viewer body has parsed, so wait for the badge elements too, not only the preset.
+  let viewer;for(let attempt=0;attempt<40;attempt++){viewer=await inspectNativeViewer(browser);if(viewer.available&&viewer.preset==='editorial'&&Array.isArray(viewer.badges)&&viewer.badges.every(b=>b!=='absent'))break;await new Promise(resolve=>setTimeout(resolve,50));}
   assert.equal(viewer.preset,'editorial',JSON.stringify(viewer));
   assert.deepEqual(viewer.badges,['none','none'],'The header badge and the plate stay off in a hosted Viewer');
   // Enter the hosted frame as a reader would. Chrome 158 keeps child focus
