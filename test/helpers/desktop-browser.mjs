@@ -4,7 +4,7 @@ import { ChromeVisualBrowser } from '../../archify/bin/visual-check.mjs';
 import { daemonEnabled, pointerSettings } from '../../scripts/chrome-daemon.mjs';
 
 export function desktopBrowser(chrome) {
-  if (process.env.ARCHIFY_CHROME_DESKTOP_WS_URL && daemonEnabled()) {
+  if (process.env.ARCHIFY_CHROME_DESKTOP_DAEMON && daemonEnabled()) {
     return new ChromeVisualBrowser(chrome, { desktop: true });
   }
   return new ChromeVisualBrowser(chrome, {

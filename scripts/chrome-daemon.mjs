@@ -32,6 +32,8 @@ function startPipeMultiplexer(child, socketPath, token, { signal } = {}) {
   const readPipe = child.stdio[4];
   const inFlight = new Map();
   const sessions = new Map();
+  const frames = new Map();
+  const downloads = new Map();
   const clients = new Set();
   let nextId = 1;
   let pipeBuffer = '';
@@ -63,6 +65,8 @@ function startPipeMultiplexer(child, socketPath, token, { signal } = {}) {
     clients.clear();
     inFlight.clear();
     sessions.clear();
+    frames.clear();
+    downloads.clear();
   }
 
   child.stderr.setEncoding('utf8');
@@ -115,6 +119,12 @@ function startPipeMultiplexer(child, socketPath, token, { signal } = {}) {
           client.contexts.add(message.result.browserContextId);
         } else if (method === 'Target.disposeBrowserContext' && !message.error && contextId) {
           client.contexts.delete(contextId);
+        } else if (method === 'Target.createTarget' && message.result?.targetId) {
+          frames.set(message.result.targetId, client);
+          client.frames.add(message.result.targetId);
+        } else if (method === 'Page.navigate' && message.result?.frameId) {
+          frames.set(message.result.frameId, client);
+          client.frames.add(message.result.frameId);
         } else if (method === 'Target.attachToTarget' && message.result?.sessionId) {
           sessions.set(message.result.sessionId, client);
           client.sessions.add(message.result.sessionId);
@@ -134,13 +144,53 @@ function startPipeMultiplexer(child, socketPath, token, { signal } = {}) {
           sessions.delete(message.params.sessionId);
           detachedOwner?.sessions.delete(message.params.sessionId);
         }
+        continue;
+      }
+      if (message.method === 'Browser.downloadWillBegin') {
+        const owner = frames.get(message.params?.frameId);
+        if (owner) {
+          if (message.params?.guid) {
+            downloads.set(message.params.guid, owner);
+            owner.downloads.add(message.params.guid);
+          }
+          if (!owner.socket.destroyed && owner.socket.writable) {
+            owner.socket.write(`${JSON.stringify(message)}\0`);
+          }
+        } else {
+          for (const candidate of clients) {
+            if (candidate.downloadEvents && !candidate.socket.destroyed && candidate.socket.writable) {
+              candidate.socket.write(`${JSON.stringify(message)}\0`);
+            }
+          }
+        }
+      } else if (message.method === 'Browser.downloadProgress') {
+        const guid = message.params?.guid;
+        const owner = guid ? downloads.get(guid) : null;
+        if (owner) {
+          if (!owner.socket.destroyed && owner.socket.writable) {
+            owner.socket.write(`${JSON.stringify(message)}\0`);
+          }
+          if (message.params?.state === 'completed' || message.params?.state === 'canceled') {
+            downloads.delete(guid);
+            owner.downloads.delete(guid);
+          }
+        } else {
+          for (const candidate of clients) {
+            if (candidate.downloadEvents && !candidate.socket.destroyed && candidate.socket.writable) {
+              candidate.socket.write(`${JSON.stringify(message)}\0`);
+            }
+          }
+        }
       }
     }
   });
 
   const server = net.createServer((socket) => {
     socket.setEncoding('utf8');
-    const client = { socket, authenticated: false, buffer: '', sessions: new Set(), contexts: new Set() };
+    const client = {
+      socket, authenticated: false, buffer: '', downloadEvents: false,
+      sessions: new Set(), contexts: new Set(), frames: new Set(), downloads: new Set(),
+    };
     clients.add(client);
     socket.on('data', (chunk) => {
       client.buffer += chunk;
@@ -173,6 +223,9 @@ function startPipeMultiplexer(child, socketPath, token, { signal } = {}) {
           socket.write(`${JSON.stringify({ id: message.id, error: { message: 'Cannot close a shared Chrome process' } })}\0`);
           continue;
         }
+        if (message.method === 'Browser.setDownloadBehavior' && message.params?.eventsEnabled) {
+          client.downloadEvents = true;
+        }
         const globalId = nextId++;
         inFlight.set(globalId, {
           client,
@@ -191,6 +244,10 @@ function startPipeMultiplexer(child, socketPath, token, { signal } = {}) {
       clients.delete(client);
       for (const sessionId of client.sessions) sessions.delete(sessionId);
       client.sessions.clear();
+      for (const frameId of client.frames) frames.delete(frameId);
+      client.frames.clear();
+      for (const guid of client.downloads) downloads.delete(guid);
+      client.downloads.clear();
       // Best-effort cleanup if a test process crashed before closing its context.
       for (const browserContextId of client.contexts) {
         sendToChrome({ id: nextId++, method: 'Target.disposeBrowserContext', params: { browserContextId } });
@@ -281,12 +338,16 @@ export async function startChromeDaemon(chrome, { desktop = false, signal, env =
 
 // Keep the parent event loop live to drain Chrome stderr and handle signals
 // while node --test runs its per-file children.
-export async function runBrowserTests(args, { chrome, cwd, desktop = false, env = {}, explicitChrome = false }) {
+export async function runBrowserTests(args, { chrome, cwd, desktop = false, env = {} }) {
   const childEnv = { ...process.env, ...env };
   delete childEnv.ARCHIFY_CHROME_DAEMON;
   delete childEnv.ARCHIFY_CHROME_DESKTOP_DAEMON;
-  if (chrome && explicitChrome) childEnv.ARCHIFY_CHROME = chrome;
-  if (chrome) assertDesktopBrowserLaunchAllowed(chrome, { env: childEnv });
+  // Validate the macOS launch guard against the original environment before
+  // forwarding a discovered executable to child test workers.
+  if (chrome) {
+    assertDesktopBrowserLaunchAllowed(chrome, { env: childEnv });
+    childEnv.ARCHIFY_CHROME = chrome;
+  }
   const controller = new AbortController();
   let standard;
   let pointer;

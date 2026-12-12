@@ -66,7 +66,6 @@ try {
     fs.readFileSync(path.join(repoRoot, file), 'utf8').includes('/desktop-browser.mjs'));
   process.exitCode = await runBrowserTests(options.args, {
     chrome, cwd: repoRoot, desktop, env: { ARCHIFY_UPDATE_CACHE_DIRECTORY: updateCache },
-    explicitChrome: Object.prototype.hasOwnProperty.call(process.env, 'ARCHIFY_CHROME'),
   });
 } finally {
   fs.rmSync(updateCache, { recursive: true, force: true });
