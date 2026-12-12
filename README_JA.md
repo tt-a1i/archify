@@ -554,7 +554,7 @@ Mermaid の自動パース、ホスティング型の共有、WYSIWYG 編集は�
 
 ## コントリビュート
 
-Issue、プルリクエスト、実際の図の投稿を歓迎します。まずは[コントリビューションガイド](CONTRIBUTING.md)をご覧ください。不具合は再現可能なバグ報告フォームから、検証済みの図は[コミュニティショーケースフォーム](https://github.com/tt-a1i/archify/issues/new?template=showcase.yml)から投稿できます。&nbsp;·&nbsp;[LINUX&nbsp;DO](https://linux.do)
+Issue、プルリクエスト、実際の図の投稿を歓迎します。まずは[コントリビューションガイド](CONTRIBUTING.md)をご覧ください。不具合は再現可能なバグ報告フォームから、検証済みの図は[コミュニティショーケースフォーム](https://github.com/tt-a1i/archify/issues/new?template=showcase.yml)から投稿できます。過去のバイナリ履歴を避けて軽量にクローンする場合は `git clone --filter=blob:none https://github.com/tt-a1i/archify.git` を推奨します。&nbsp;·&nbsp;[LINUX&nbsp;DO](https://linux.do)
 
 ## Archify を支援する
 
