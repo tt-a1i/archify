@@ -112,6 +112,20 @@ test('a mixed fan spreads independent leaves opposite the framed round trip', as
   }
 });
 
+test('a mixed fan keeps external nodes clear of large authored frame padding', async t => {
+  const spec = mixedSpine();
+  spec.boundaries[0].pad = 120;
+  const diagram = await renderDense(t, spec);
+  const { components, boundaries: [frame] } = diagram.layout();
+  const wrapped = new Set(frame.wraps);
+  for (const card of components) {
+    if (wrapped.has(card.id)) continue;
+    const disjoint = card.x + card.width <= frame.x || card.x >= frame.x + frame.width
+      || card.y + card.height <= frame.y || card.y >= frame.y + frame.height;
+    assert.ok(disjoint, `${card.id} must stay outside the padded frame`);
+  }
+});
+
 test('an uncrossed fan keeps a short chain together and follows the longer cross-frame spine', async t => {
   const spec = mixedSpine();
   // Both paths have two steps inside the frame. Only the worker continues outside.

@@ -105,8 +105,10 @@ export function* spineFanOutCandidates(scene) {
   const branches = spineBranches(scene);
   if (!branches) return;
   const { hub, entry, tail, leaves, returns } = branches;
-  const { boxes, routes } = scene;
+  const { boxes, routes, titles } = scene;
   const gaps = spineRowGaps(boxes, routes);
+  const framePad = titles.boundaries[0]?.pad ?? 0;
+  const externalGap = Math.max(spineLaneGap, framePad + MIN_PARALLEL_DEPARTURE);
   const spine = spineRow([...entry.ids].reverse().concat(hub, tail.ids), boxes, gaps, hub);
   const positions = new Map();
   function placeRow(row, cy) {
@@ -128,7 +130,7 @@ export function* spineFanOutCandidates(scene) {
       const anchor = boxes.get(ids.at(-1));
       const box = boxes.get(external);
       const x = positions.get(anchor.id).x + (anchor.width - box.width) / 2;
-      positions.set(external, { x, cy: sign * (extent + spineLaneGap + box.height / 2) });
+      positions.set(external, { x, cy: sign * (extent + externalGap + box.height / 2) });
     }
   }
 
