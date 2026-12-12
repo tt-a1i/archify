@@ -1,5 +1,5 @@
+import { runRendererInProcess } from './helpers/cli.mjs';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,12 +21,12 @@ function automaticDiagram(links, width = 120) {
   };
 }
 
-function render(t, diagram) {
+async function render(t, diagram) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-label-spacing-'));
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
   const input = path.join(cwd, 'input.json');
   fs.writeFileSync(input, JSON.stringify(diagram));
-  const result = spawnSync(process.execPath, [renderer, input, '--layout-json'], { cwd, encoding: 'utf8' });
+  const result = await runRendererInProcess([renderer, input, '--layout-json'], { cwd });
   assert.equal(result.status, 0, result.stderr || result.stdout);
   return JSON.parse(result.stdout);
 }
@@ -42,14 +42,14 @@ function horizontalSlot({ connections, labels }, from, to) {
   return right - left;
 }
 
-test('a long label opens only its own column gap on a row shared by parallel paths', t => {
+test('a long label opens only its own column gap on a row shared by parallel paths', async t => {
   const links = [
     ['writer', 'index', longLabel], ['index', 'store', 'Save'],
     ['writer', 'cache'], ['cache', 'store'],
     ['writer', 'backup'], ['backup', 'store'], ['store', 'reader', 'Read'],
   ];
-  const compact = render(t, automaticDiagram([['writer', 'index', 'Put'], ...links.slice(1)]));
-  const result = render(t, automaticDiagram(links));
+  const compact = await render(t, automaticDiagram([['writer', 'index', 'Put'], ...links.slice(1)]));
+  const result = await render(t, automaticDiagram(links));
   const required = result.labels.find(label => label.text === longLabel).width + 28;
   const reserved = horizontalSlot(result, 'writer', 'index');
   assert.ok(Math.abs(reserved - required) < 1);
@@ -58,14 +58,14 @@ test('a long label opens only its own column gap on a row shared by parallel pat
   }
 });
 
-test('a horizontal pair reserves space for the full relationship label', t => {
-  const result = render(t, automaticDiagram([['writer', 'store', longLabel]]));
+test('a horizontal pair reserves space for the full relationship label', async t => {
+  const result = await render(t, automaticDiagram([['writer', 'store', longLabel]]));
   assert.ok(Math.abs(horizontalSlot(result, 'writer', 'store') - result.labels[0].width - 28) < 1);
 });
 
-test('stacked cards use a side slot without adding a horizontal label width to their row gap', t => {
-  const compact = render(t, automaticDiagram([['writer', 'store', 'Put']], 500));
-  const result = render(t, automaticDiagram([['writer', 'store', longLabel]], 500));
+test('stacked cards use a side slot without adding a horizontal label width to their row gap', async t => {
+  const compact = await render(t, automaticDiagram([['writer', 'store', 'Put']], 500));
+  const result = await render(t, automaticDiagram([['writer', 'store', longLabel]], 500));
   const [{ points }] = result.connections;
   assert.equal(points.length, 2);
   const [[x, top], [endX, bottom]] = points;
@@ -123,40 +123,40 @@ function manifestShaft(result, { vertical = false } = {}) {
   return { span: right - left, plate };
 }
 
-test('a long label fits a straight route between two members of a tight frame', t => {
+test('a long label fits a straight route between two members of a tight frame', async t => {
   const diagram = rankedDiagram(4, 350, ['archive', 'catalog', 'stage-1', 'stage-2']);
-  const result = render(t, diagram);
+  const result = await render(t, diagram);
   const { span, plate } = manifestShaft(result);
   assert.ok(Math.abs(span - plate.width - 28) < 1);
   framedMemberBounds(result);
 });
 
-test('a link to a frame member keeps its label clear of the crossed border', t => {
-  const result = render(t, rankedDiagram(4, 350, ['archive']));
+test('a link to a frame member keeps its label clear of the crossed border', async t => {
+  const result = await render(t, rankedDiagram(4, 350, ['archive']));
   const frame = framedMemberBounds(result);
   const { span, plate } = manifestShaft(result);
   assert.ok(plate.x >= frame.x + frame.width + 2);
   assert.ok(Math.abs(span - plate.width - 30 - 14 - 2) < 1);
 });
 
-test('a large ranked layout reserves a label slot between cards of the same rank', t => {
+test('a large ranked layout reserves a label slot between cards of the same rank', async t => {
   const diagram = rankedDiagram(12, 120);
   const compact = structuredClone(diagram);
   compact.connections.at(-1).label = 'Copy';
-  const before = render(t, compact);
-  const result = render(t, diagram);
+  const before = await render(t, compact);
+  const result = await render(t, diagram);
   const { span, plate } = manifestShaft(result);
   assert.ok(Math.abs(span - plate.width - 28) < 1);
   assert.deepEqual(result.components.map(card => card.y), before.components.map(card => card.y));
 });
 
-test('stacked members keep their straight side slot and frame padding', t => {
+test('stacked members keep their straight side slot and frame padding', async t => {
   const diagram = automaticDiagram([['catalog', 'archive', manifestLabel]], 500);
   diagram.boundaries = [{ label: 'Storage', kind: 'region', wraps: ['catalog', 'archive'] }];
   const compact = structuredClone(diagram);
   compact.connections[0].label = 'Copy';
-  const before = render(t, compact);
-  const result = render(t, diagram);
+  const before = await render(t, compact);
+  const result = await render(t, diagram);
   manifestShaft(result, { vertical: true });
   framedMemberBounds(result);
   assert.deepEqual(result.components, before.components);
@@ -198,9 +198,9 @@ for (const {
   { side: 'right', count: 10, width: 560, height: 72, level: 4, peers: [6],
     label: 'Inject workspace restrictions', framed: true, mainVariant: 'emphasis' },
 ]) {
-  test(`a ${framed ? 'framed' : 'standalone'} side card on the ${side} reserves a label slot for its level link`, t => {
+  test(`a ${framed ? 'framed' : 'standalone'} side card on the ${side} reserves a label slot for its level link`, async t => {
     const diagram = sideCardDiagram({ side, count, width, height, level, peers, label, framed, mainVariant });
-    const result = render(t, diagram);
+    const result = await render(t, diagram);
     const policy = result.components.find(card => card.id === 'policy');
     const outgoing = result.connections.filter(route => route.from === 'policy');
     const levelRoute = outgoing.find(route => route.to === stage(level));
@@ -234,10 +234,10 @@ for (const {
   });
 }
 
-test('side-card spacing preserves a showcase diagram at the desktop text floor', t => {
+test('side-card spacing preserves a showcase diagram at the desktop text floor', async t => {
   const diagram = sideCardDiagram({ side: 'left', count: 10, width: 620, height: 86, level: 3, peers: [5],
     label: 'Apply retention and privacy', framed: true, mainVariant: 'emphasis' });
-  const result = render(t, diagram);
+  const result = await render(t, diagram);
   // At the 930 px Reader budget a 10 px source label must project to at least 6 px.
   assert.ok(result.viewBox[0] <= 930 * 10 / 6);
 });

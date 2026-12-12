@@ -1,6 +1,6 @@
+import { runRendererInProcess } from './helpers/cli.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -24,13 +24,13 @@ function fixture(mode) {
   return JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', CASES[mode].example), 'utf8'));
 }
 
-function run(mode, doc, suffix, env = {}) {
+async function run(mode, doc, suffix, env = {}) {
   const input = path.join(tmp, `${mode}-${suffix}.json`);
   const output = path.join(tmp, `${mode}-${suffix}.html`);
   fs.writeFileSync(input, JSON.stringify(doc));
-  const result = spawnSync(process.execPath, [
+  const result = await runRendererInProcess([
     path.join(skillRoot, `renderers/${mode}/render-${mode}.mjs`), input, output,
-  ], { encoding: 'utf8', env: { ...process.env, ...env } });
+  ], { env: { ...process.env, ...env } });
   return { result, html: fs.existsSync(output) ? fs.readFileSync(output, 'utf8') : '' };
 }
 
@@ -42,25 +42,25 @@ function relationshipKey(html, id) {
   return html.match(new RegExp(`data-edge-key="(\\d+)" data-edge-id="${id}"`))?.[1] ?? null;
 }
 
-test('all typed renderers preserve optional authored relationship ids beside runtime keys', () => {
+test('all typed renderers preserve optional authored relationship ids beside runtime keys', async () => {
   for (const mode of Object.keys(CASES)) {
     const doc = fixture(mode);
     doc[CASES[mode].collection][0].id = 'shareable-relation';
-    const { result, html } = run(mode, doc, 'stable-id');
+    const { result, html } = await run(mode, doc, 'stable-id');
     assert.equal(result.status, 0, `${mode}: ${result.stderr}`);
     assert.match(html, /data-edge-key="\d+" data-edge-id="shareable-relation"/, mode);
     assert.match(canonicalSvg(html), /data-edge-id="shareable-relation"/, mode);
   }
 });
 
-test('authored relationship identity and readable-v2 compiler keys survive source-order changes', () => {
+test('authored relationship identity and readable-v2 compiler keys survive source-order changes', async () => {
   const original = fixture('workflow');
   const reordered = fixture('workflow');
   const moved = reordered.edges.shift();
   reordered.edges.splice(1, 0, moved);
 
-  const first = run('workflow', original, 'original-order');
-  const second = run('workflow', reordered, 'reordered');
+  const first = await run('workflow', original, 'original-order');
+  const second = await run('workflow', reordered, 'reordered');
   assert.equal(first.result.status, 0, first.result.stderr);
   assert.equal(second.result.status, 0, second.result.stderr);
   assert.notEqual(relationshipKey(first.html, 'request-chat'), null);
@@ -70,11 +70,11 @@ test('authored relationship identity and readable-v2 compiler keys survive sourc
   );
 });
 
-test('relationship ids stay optional and duplicate ids fail closed in the shared zero-install path', () => {
+test('relationship ids stay optional and duplicate ids fail closed in the shared zero-install path', async () => {
   for (const mode of Object.keys(CASES)) {
     const idless = fixture(mode);
     delete idless[CASES[mode].collection][0].id;
-    const plain = run(mode, idless, 'idless');
+    const plain = await run(mode, idless, 'idless');
     assert.equal(plain.result.status, 0, `${mode}: ${plain.result.stderr}`);
     const keyZeroTags = Array.from(plain.html.matchAll(/<(?:path|g)\b[^>]*data-edge-key="0"[^>]*>/g), (match) => match[0]);
     assert.ok(keyZeroTags.length > 0, `${mode} emits runtime key zero`);
@@ -82,7 +82,7 @@ test('relationship ids stay optional and duplicate ids fail closed in the shared
 
     const duplicate = fixture(mode);
     duplicate[CASES[mode].collection][1].id = duplicate[CASES[mode].collection][0].id;
-    const rejected = run(mode, duplicate, 'duplicate', { ARCHIFY_DIAGNOSTIC_FORMAT: 'json' });
+    const rejected = await run(mode, duplicate, 'duplicate', { ARCHIFY_DIAGNOSTIC_FORMAT: 'json' });
     assert.notEqual(rejected.result.status, 0, mode);
     const receipt = JSON.parse(rejected.result.stderr);
     assert.match(receipt.error, /Relationship identity validation failed/);
@@ -97,18 +97,18 @@ test('relationship ids stay optional and duplicate ids fail closed in the shared
   }
 });
 
-test('relationship id syntax is schema-checked before viewer output is written', () => {
+test('relationship id syntax is schema-checked before viewer output is written', async () => {
   const doc = fixture('workflow');
   doc.edges[0].id = 'not a stable id';
-  const { result, html } = run('workflow', doc, 'invalid-id');
+  const { result, html } = await run('workflow', doc, 'invalid-id');
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /\/edges\/0\/id/);
   assert.match(result.stderr, /must match pattern/);
   assert.equal(html, '');
 });
 
-test('canonical SVG keeps authored identity without runtime relationship overlays', () => {
-  const { result, html } = run('architecture', fixture('architecture'), 'export-boundary');
+test('canonical SVG keeps authored identity without runtime relationship overlays', async () => {
+  const { result, html } = await run('architecture', fixture('architecture'), 'export-boundary');
   assert.equal(result.status, 0, result.stderr);
   assert.match(canonicalSvg(html), /data-edge-id="users-to-cdn"/);
   assert.doesNotMatch(canonicalSvg(html), /data-relationship-hit-overlay|data-relationship-id=/);

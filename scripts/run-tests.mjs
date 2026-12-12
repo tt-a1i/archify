@@ -17,10 +17,18 @@ const testFiles = fs.readdirSync(testRoot)
 // Spread expensive suites across the six root shards. Alternating rows
 // avoid clustering the remaining CPU-heavy suites on the same runners.
 const shardFirst = [
-  'architecture-dense-crossings', 'architecture-route-regressions', 'visual-check', 'cli',
-  'architecture-delta', 'story', 'finalize', 'explainer-renderer',
-  'repository-evidence-types', 'code-analysis-drift', 'cli-delivery-lock', 'skill-installation',
-  'dataflow-automatic-layout', 'i18n', 'erd-rendering', 'render-output-checks', 'output-path',
+  'cli-delivery-lock', 'architecture-compare-recovery', 'architecture-delta',
+  'cli', 'architecture-route-regressions', 'architecture-dense-crossings',
+  'explainer-patch', 'architecture-reflow', 'explainer-cli',
+  'finalize', 'explainer-diagrams', 'code-analysis-drift',
+  'output-path', 'class-bus-routing', 'architecture-junction-placement',
+  'delivery-sidecar-path', 'ordinary-model-floor', 'offline-self-containment',
+  'architecture-delta-literals', 'story-choreography', 'waterfall-rendering',
+  'repository-evidence-replacement', 'release-package-gates', 'story',
+  'explainer-check', 'explainer-chart-data', 'architecture-component-diagnostics',
+  'repair-rounds', 'update-notifier', 'architecture-first-draft',
+  'preview', 'generate-viewer', 'sequence-width-review',
+  'skill-installation', 'visual-check', 'repository-evidence',
 ].map(name => path.join('test', `${name}.test.mjs`));
 
 const argv = process.argv.slice(2);
@@ -50,8 +58,9 @@ if (clear) {
   console.error('Cleared repository test cache.');
   if (!args.length && !argv.includes('--cache')) process.exit(0);
 }
-const useCache = cache && !options.shard && !args.some(arg => arg.startsWith('--test-name-pattern='))
-  && !process.env.ARCHIFY_CHROME && !process.env.CI && !process.env.NODE_V8_COVERAGE
+const ciCacheOptIn = process.env.ARCHIFY_TEST_CACHE_CI === '1';
+const useCache = cache && (!options.shard || ciCacheOptIn) && !args.some(arg => arg.startsWith('--test-name-pattern='))
+  && !process.env.ARCHIFY_CHROME && (!process.env.CI || ciCacheOptIn) && !process.env.NODE_V8_COVERAGE
   && !process.env.NODE_OPTIONS && options.concurrency !== 'Node default';
 if (cache && !useCache) console.error('Test cache bypassed for filtered, sharded, browser, CI or instrumented runs, or unsupported Node.');
 console.error(`Repository tests: ${options.files.length} files, concurrency ${options.concurrency}${options.shard ? `, shard ${options.shard.index}/${options.shard.count}` : ''}`);
@@ -71,6 +80,7 @@ try {
   }
   // Nested runner calls (including contract probes) must opt in independently.
   delete env.ARCHIFY_TEST_CACHE;
+  delete env.ARCHIFY_TEST_CACHE_CI;
   if (useCache) {
     const { runWithTestCache } = await import('./test-cache.mjs');
     result = await runWithTestCache(repoRoot, options, env);

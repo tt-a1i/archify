@@ -1,28 +1,22 @@
+import { runFast } from './helpers/cli.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { automaticComponentPositions } from '../archify/renderers/architecture/automatic-placement.mjs';
 import { createArchitectureRouter } from '../archify/renderers/architecture/routing.mjs';
 import { properSegmentIntersection } from '../archify/renderers/shared/geometry.mjs';
 
-const cli = fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url));
 
 function workspace(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-auto-placement-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const input = path.join(directory, 'diagram.json');
   const output = path.join(directory, 'diagram.html');
-  function run(args, expectedStatus) {
-    const result = spawnSync(process.execPath, [cli, ...args, '--json'], {
-      cwd: directory,
-      env: { ...process.env, ARCHIFY_CHROME: path.join(directory, 'missing-chrome') },
-      encoding: 'utf8',
-    });
+  async function run(args, expectedStatus) {
+    const result = await runFast([...args, '--json'], { cwd: directory, env: { ...process.env, ARCHIFY_CHROME: path.join(directory, 'missing-chrome') } });
     assert.ifError(result.error);
     assert.equal(result.status, expectedStatus, result.stderr || result.stdout);
     return JSON.parse(result.stdout);
@@ -48,13 +42,13 @@ function mixedPlacementSpec() {
   };
 }
 
-test('architecture placement resolves missing positions through inspect and finalize', t => {
+test('architecture placement resolves missing positions through inspect and finalize', async t => {
   const { input, output, run } = workspace(t);
   const spec = mixedPlacementSpec();
   const bytes = JSON.stringify(spec);
   fs.writeFileSync(input, bytes);
 
-  const layout = run(['inspect', 'architecture', input, '--quality', 'showcase'], 0);
+  const layout = await run(['inspect', 'architecture', input, '--quality', 'showcase'], 0);
   assert.equal(layout.ok, true);
   assert.deepEqual(layout.layout, { mode: 'auto' });
   for (const [index, component] of spec.components.entries()) {
@@ -72,7 +66,7 @@ test('architecture placement resolves missing positions through inspect and fina
   assert.deepEqual(layout.connections[0].points, [[188, 106], [250, 106], [390, 106]]);
   assert.deepEqual(layout.connections[0].labelAt, spec.connections[0].labelAt);
 
-  const summary = run(['finalize', 'architecture', input, output, '--quality', 'showcase'], 2);
+  const summary = await run(['finalize', 'architecture', input, output, '--quality', 'showcase'], 2);
   assert.deepEqual(summary.gates, {
     validate: 'pass', deliver: 'pass', check: 'pass', 'browser-check': 'skipped',
   });
@@ -84,7 +78,7 @@ test('architecture placement resolves missing positions through inspect and fina
   assert.equal(provenance.specification.sha256, createHash('sha256').update(bytes).digest('hex'));
 });
 
-test('automatic architecture keeps reciprocal elbows separate on a shared endpoint side', t => {
+test('automatic architecture keeps reciprocal elbows separate on a shared endpoint side', async t => {
   const { input, run } = workspace(t);
   const spec = {
     schema_version: 1,
@@ -106,7 +100,7 @@ test('automatic architecture keeps reciprocal elbows separate on a shared endpoi
   };
   fs.writeFileSync(input, JSON.stringify(spec));
 
-  const { connections } = run(['inspect', 'architecture', input], 0);
+  const { connections } = await run(['inspect', 'architecture', input], 0);
   assert.deepEqual(connections.map(({ from, to, label }) => ({ from, to, label })),
     spec.connections.map(({ from, to, label }) => ({ from, to, label })));
   const [outgoing, incoming] = connections.map(edge => edge.points);
@@ -114,7 +108,7 @@ test('automatic architecture keeps reciprocal elbows separate on a shared endpoi
     properSegmentIntersection(outgoing[index], end, incoming[otherIndex], otherEnd))));
 });
 
-test('architecture placement reports conflicting grid fields before publishing an artifact', t => {
+test('architecture placement reports conflicting grid fields before publishing an artifact', async t => {
   const { input, output, run } = workspace(t);
   const spec = mixedPlacementSpec();
   spec.layout.gapX = 80;
@@ -124,7 +118,7 @@ test('architecture placement reports conflicting grid fields before publishing a
   const oldArtifact = '<!doctype html><title>Previous artifact</title>\n';
   fs.writeFileSync(output, oldArtifact);
 
-  const receipt = run(['deliver', 'architecture', input, output], 1);
+  const receipt = await run(['deliver', 'architecture', input, output], 1);
   assert.equal(receipt.ok, false);
   for (const [pointer, field] of [['/layout', 'gapX'], ['/components/0/col', 'col'], ['/components/2/row', 'row']]) {
     const issue = receipt.diagnostics.find(entry => entry.subject?.path === pointer);
@@ -134,12 +128,12 @@ test('architecture placement reports conflicting grid fields before publishing a
   assert.equal(fs.readFileSync(output, 'utf8'), oldArtifact);
 });
 
-test('architecture placement still rejects overlapping pins and missing free coordinates', t => {
+test('architecture placement still rejects overlapping pins and missing free coordinates', async t => {
   const { input, run } = workspace(t);
   const spec = mixedPlacementSpec();
   spec.components[1].pos = spec.components[0].pos;
   fs.writeFileSync(input, JSON.stringify(spec));
-  const overlap = run(['validate', 'architecture', input, '--layout-json'], 1);
+  const overlap = await run(['validate', 'architecture', input, '--layout-json'], 1);
   assert.equal(overlap.ok, false);
   assert.equal(overlap.layout.mode, 'auto');
   const issue = overlap.diagnostics.find(entry => entry.code === 'layout/component-overlap');
@@ -151,12 +145,12 @@ test('architecture placement still rejects overlapping pins and missing free coo
   spec.components = [spec.components[2]];
   spec.connections = [];
   fs.writeFileSync(input, JSON.stringify(spec));
-  const free = run(['validate', 'architecture', input], 1);
+  const free = await run(['validate', 'architecture', input], 1);
   assert.equal(free.ok, false);
   assert.ok(free.diagnostics.some(entry => /Component "store" must include pos/.test(entry.message)));
 });
 
-test('architecture straight chains honor explicit sides around pinned endpoints', t => {
+test('architecture straight chains honor explicit sides around pinned endpoints', async t => {
   const { input, run } = workspace(t);
   const pin = [600, 600];
   const spec = mixedPlacementSpec();
@@ -192,7 +186,7 @@ test('architecture straight chains honor explicit sides around pinned endpoints'
         // which side options it uses; the router above checks every combination.
         if (sideIndex === (directionIndex + pinIndex) % 3) {
           fs.writeFileSync(input, JSON.stringify(spec));
-          const report = run(['inspect', 'architecture', input], 0);
+          const report = await run(['inspect', 'architecture', input], 0);
           if (pinned) {
             const fixed = report.components.find(card => card.id === pinned);
             assert.deepEqual([fixed.x, fixed.y], pin, label);
@@ -205,7 +199,7 @@ test('architecture straight chains honor explicit sides around pinned endpoints'
 
   spec.connections = [{ from: 'a', to: 'b', route: 'straight', fromSide: 'left', toSide: 'left' }];
   fs.writeFileSync(input, JSON.stringify(spec));
-  const conflictingSides = run(['inspect', 'architecture', input], 1);
+  const conflictingSides = await run(['inspect', 'architecture', input], 1);
   assert.ok(conflictingSides.diagnostics.some(issue => issue.code === 'clean-flow/endpoint-side-direction'));
 
   spec.components = [
@@ -217,7 +211,7 @@ test('architecture straight chains honor explicit sides around pinned endpoints'
     from, to, route: 'straight', fromSide: 'left', toSide: 'right',
   }));
   fs.writeFileSync(input, JSON.stringify(spec));
-  const compatible = run(['inspect', 'architecture', input], 0);
+  const compatible = await run(['inspect', 'architecture', input], 0);
   for (const card of compatible.components) {
     const authored = spec.components.find(component => component.id === card.id);
     if (authored.pos) assert.deepEqual([card.x, card.y], authored.pos);
@@ -230,12 +224,12 @@ test('architecture straight chains honor explicit sides around pinned endpoints'
 
   spec.components[2].pos = [1100, 200];
   fs.writeFileSync(input, JSON.stringify(spec));
-  const incompatible = run(['inspect', 'architecture', input], 1);
+  const incompatible = await run(['inspect', 'architecture', input], 1);
   assert.deepEqual(incompatible.components.find(card => card.id === 'c').pos, [1100, 200]);
   assert.ok(incompatible.diagnostics.some(issue => issue.code === 'clean-flow/endpoint-side-direction'));
 });
 
-test('architecture sizes unmeasured auto cards for multilingual text and footers', t => {
+test('architecture sizes unmeasured auto cards for multilingual text and footers', async t => {
   const { input, run } = workspace(t);
   const spec = mixedPlacementSpec();
   const pinned = {
@@ -245,18 +239,18 @@ test('architecture sizes unmeasured auto cards for multilingual text and footers
   };
   spec.components = [pinned, { id: 'report', type: 'database', label: 'HiveBench 报告生成器' }];
   spec.connections = [{ from: 'local', to: 'report', label: '追加结果' }];
-  const inspect = (expectedStatus) => {
+  const inspect = async (expectedStatus) => {
     fs.writeFileSync(input, JSON.stringify(spec));
-    return run(['inspect', 'architecture', input, '--quality', 'showcase'], expectedStatus);
+    return await run(['inspect', 'architecture', input, '--quality', 'showcase'], expectedStatus);
   };
 
-  const fitted = inspect(0);
+  const fitted = await inspect(0);
   assert.deepEqual(fitted.components[0].pos, pinned.pos);
   assert.ok(fitted.components[0].width > 120 && fitted.components[0].height > 60);
   assert.ok(fitted.components[1].width > 120);
 
   pinned.size = [120, 60];
-  const explicit = inspect(1);
+  const explicit = await inspect(1);
   assert.deepEqual([explicit.components[0].width, explicit.components[0].height], pinned.size);
   assert.ok(explicit.diagnostics.some(issue => issue.code === 'architecture/component-label-overflow'
     && issue.subject.nodeId === pinned.id));
@@ -264,7 +258,7 @@ test('architecture sizes unmeasured auto cards for multilingual text and footers
   delete pinned.size;
   const label = pinned.label;
   pinned.label = '超长的体系结构说明'.repeat(10);
-  const oversized = inspect(1);
+  const oversized = await inspect(1);
   assert.ok(oversized.components[0].width < 320);
   assert.ok(oversized.diagnostics.some(issue => issue.code === 'architecture/component-label-overflow'
     && issue.subject.nodeId === pinned.id));
@@ -272,19 +266,19 @@ test('architecture sizes unmeasured auto cards for multilingual text and footers
   pinned.label = label;
   delete spec.layout;
   spec.components[1].pos = [390, 70];
-  const free = inspect(1);
+  const free = await inspect(1);
   assert.deepEqual([free.components[0].width, free.components[0].height], [120, 60]);
   assert.ok(free.diagnostics.some(issue => issue.code === 'architecture/component-label-overflow'
     && issue.subject.nodeId === pinned.id));
 });
 
-test('architecture auto placement keeps mixed pins, inferred cards, and ownership frames separate', t => {
+test('architecture auto placement keeps mixed pins, inferred cards, and ownership frames separate', async t => {
   const { input, run } = workspace(t);
   const spec = mixedPlacementSpec();
   const card = (id, pos) => ({ id, type: 'backend', label: id, ...(pos ? { pos } : {}) });
-  const inspect = () => {
+  const inspect = async () => {
     fs.writeFileSync(input, JSON.stringify(spec));
-    const report = run(['inspect', 'architecture', input, '--quality', 'showcase'], 0);
+    const report = await run(['inspect', 'architecture', input, '--quality', 'showcase'], 0);
     for (const { id, pos } of spec.components.filter(component => component.pos)) {
       assert.deepEqual(report.components.find(box => box.id === id).pos, pos);
     }
@@ -294,7 +288,7 @@ test('architecture auto placement keeps mixed pins, inferred cards, and ownershi
   spec.boundaries = [boundary];
   spec.components = [card('a', [100, 200]), card('b')];
   spec.connections = [{ from: 'b', to: 'a' }];
-  const inside = inspect();
+  const inside = await inspect();
   assert.ok(inside.boundaries[0].x >= 0 && inside.boundaries[0].y >= 0);
 
   function assertOutsiderIsSeparate(report) {
@@ -308,22 +302,22 @@ test('architecture auto placement keeps mixed pins, inferred cards, and ownershi
   boundary.pad = 80;
   spec.components = [card('a', [85, 120]), card('b', [800, 120]), card('c')];
   spec.connections = [];
-  assertOutsiderIsSeparate(inspect());
+  assertOutsiderIsSeparate(await inspect());
 
   boundary.pad = 60;
   spec.components = [card('a', [204, 200]), card('b'), card('c', [495, 200])];
   spec.connections = [{ from: 'a', to: 'b' }];
-  assertOutsiderIsSeparate(inspect());
+  assertOutsiderIsSeparate(await inspect());
 
   spec.components = [card('a', [204, 200]), card('b'), card('c')];
   spec.connections = [{ from: 'c', to: 'a' }, { from: 'a', to: 'b' }];
-  assertOutsiderIsSeparate(inspect());
+  assertOutsiderIsSeparate(await inspect());
 
   spec.boundaries.push({ kind: 'security-group', label: 'Outer system', wraps: ['a', 'b', 'c'], pad: 100 });
-  assertOutsiderIsSeparate(inspect());
+  assertOutsiderIsSeparate(await inspect());
 });
 
-test('architecture auto placement clears authored vias and absolute label positions', t => {
+test('architecture auto placement clears authored vias and absolute label positions', async t => {
   const { input, run } = workspace(t);
   const spec = mixedPlacementSpec();
   spec.components = [
@@ -333,19 +327,19 @@ test('architecture auto placement clears authored vias and absolute label positi
   ];
   const route = { from: 'a', to: 'b' };
   const position = [490, 70];
-  const inspect = () => {
+  const inspect = async () => {
     fs.writeFileSync(input, JSON.stringify(spec));
-    return run(['inspect', 'architecture', input, '--quality', 'showcase'], 0);
+    return await run(['inspect', 'architecture', input, '--quality', 'showcase'], 0);
   };
 
   spec.connections = [{ ...route, via: [position] }];
-  assert.deepEqual(inspect().connections[0].points.slice(1, -1), [position]);
+  assert.deepEqual((await inspect()).connections[0].points.slice(1, -1), [position]);
 
   spec.connections = [{ ...route, label: 'Authored label', labelAt: position }];
-  assert.deepEqual(inspect().connections[0].labelAt, position);
+  assert.deepEqual((await inspect()).connections[0].labelAt, position);
 
   for (const component of spec.components) delete component.pos;
-  const report = inspect();
+  const report = await inspect();
   const [{ x, y, width, height }] = report.labels;
   assert.deepEqual(report.connections[0].labelAt, position);
   for (const card of report.components) {
@@ -354,7 +348,7 @@ test('architecture auto placement clears authored vias and absolute label positi
   }
 });
 
-test('architecture auto placement keeps overlapping scopes on the canvas', t => {
+test('architecture auto placement keeps overlapping scopes on the canvas', async t => {
   const { input, run } = workspace(t);
   const spec = mixedPlacementSpec();
   spec.components = ['a', 'b', 'c'].map(id => ({ id, type: 'backend', label: id }));
@@ -364,13 +358,13 @@ test('architecture auto placement keeps overlapping scopes on the canvas', t => 
     { kind: 'region', label: 'Other', wraps: ['b', 'c'], pad: 130 },
   ];
   fs.writeFileSync(input, JSON.stringify(spec));
-  const report = run(['inspect', 'architecture', input, '--quality', 'showcase'], 0);
+  const report = await run(['inspect', 'architecture', input, '--quality', 'showcase'], 0);
   assert.deepEqual(report.boundaries.map(frame => frame.wraps), spec.boundaries.map(frame => frame.wraps));
   assert.ok(report.boundaries.every(frame => frame.x >= 0 && frame.y >= 0));
   assert.ok(report.components.every(card => !Object.hasOwn(card, 'pos')));
 });
 
-test('architecture auto placement contains deployment frames whose child needs larger padding', t => {
+test('architecture auto placement contains deployment frames whose child needs larger padding', async t => {
   const { input, run } = workspace(t);
   const spec = mixedPlacementSpec();
   spec.meta.engineering_profile = 'deployment-ownership';
@@ -384,7 +378,7 @@ test('architecture auto placement contains deployment frames whose child needs l
     { kind: 'security-group', label: 'Inner', wraps: ['c'], pad: 48 },
   ];
   fs.writeFileSync(input, JSON.stringify(spec));
-  const report = run(['inspect', 'architecture', input, '--quality', 'showcase'], 0);
+  const report = await run(['inspect', 'architecture', input, '--quality', 'showcase'], 0);
   const [outer, inner] = report.boundaries;
   assert.ok(outer.x < inner.x && outer.y < inner.y);
   assert.ok(outer.x + outer.width > inner.x + inner.width && outer.y + outer.height > inner.y + inner.height);

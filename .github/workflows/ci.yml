@@ -100,7 +100,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.scope.outputs.codeAnalysis == 'true' && '[{"shard":"analysis-1","module-shard":1},{"shard":"analysis-2","module-shard":2}]' || '[{"shard":1},{"shard":2},{"shard":3},{"shard":4},{"shard":5},{"shard":6},{"shard":"analysis-1","module-shard":1},{"shard":"analysis-2","module-shard":2}]') }}
+        include: ${{ fromJSON(needs.scope.outputs.codeAnalysis == 'true' && '[{"shard":"analysis-1","module-shard":1},{"shard":"analysis-2","module-shard":2},{"shard":"analysis-3","module-shard":3},{"shard":"analysis-4","module-shard":4}]' || '[{"shard":1},{"shard":2},{"shard":3},{"shard":4},{"shard":5},{"shard":6},{"shard":"analysis-1","module-shard":1},{"shard":"analysis-2","module-shard":2},{"shard":"analysis-3","module-shard":3},{"shard":"analysis-4","module-shard":4}]') }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -139,14 +139,39 @@ jobs:
         working-directory: archify/modules/code-analysis
       - name: Code Analysis module suite
         if: matrix.module-shard
-        run: node --test --test-shard=${{ matrix.module-shard }}/2 test/*.test.mjs
+        run: node ../../../scripts/run-code-analysis-tests.mjs --shard=${{ matrix.module-shard }}/4
         working-directory: archify/modules/code-analysis
         env:
           ARCHIFY_TEST_JSCPD: ${{ runner.temp }}/archify-jscpd/node_modules/.bin/jscpd
           ARCHIFY_CPP_PYTHON: ${{ runner.temp }}/archify-clang/bin/python
           ARCHIFY_CPP_REQUIRED: '1'
+      - name: Restore Node test cache
+        if: "!matrix.module-shard && github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci')"
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/archify-test-cache-ci
+          key: archify-node-test-cache-v1-${{ runner.os }}-node22-shard-${{ matrix.shard }}-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-${{ github.run_id }}
+          restore-keys: |
+            archify-node-test-cache-v1-${{ runner.os }}-node22-shard-${{ matrix.shard }}-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-
+      - name: Ensure Node test cache permissions
+        if: "!matrix.module-shard && github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci')"
+        shell: bash
+        run: |
+          cache_dir="$RUNNER_TEMP/archify-test-cache-ci"
+          if [ -e "$cache_dir" ] || [ -L "$cache_dir" ]; then
+            [ ! -L "$cache_dir" ] && [ -d "$cache_dir" ]
+            chmod 700 "$cache_dir"
+            find "$cache_dir" -maxdepth 2 -type d -exec chmod 700 {} +
+            find "$cache_dir" -maxdepth 2 -type f -name '*.json' -exec chmod 600 {} +
+          else
+            mkdir -m 700 -p "$cache_dir"
+          fi
       - name: Run a complete regression shard
         if: '!matrix.module-shard'
+        env:
+          ARCHIFY_TEST_CACHE: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && '1' || '' }}
+          ARCHIFY_TEST_CACHE_CI: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && '1' || '' }}
+          ARCHIFY_TEST_CACHE_DIR: ${{ runner.temp }}/archify-test-cache-ci
         run: node scripts/run-tests.mjs --shard=${{ matrix.shard }}/6
 
   test:
@@ -223,8 +248,33 @@ jobs:
       - name: Install renderer dependencies
         if: needs.scope.outputs.scope == 'core'
         run: pnpm install --frozen-lockfile
+      - name: Restore Node test cache
+        if: "needs.scope.outputs.scope == 'core' && github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci')"
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/archify-test-cache-ci
+          key: archify-node-test-cache-v1-${{ runner.os }}-node22-core-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-${{ github.run_id }}
+          restore-keys: |
+            archify-node-test-cache-v1-${{ runner.os }}-node22-core-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-
+      - name: Ensure Node test cache permissions
+        if: "needs.scope.outputs.scope == 'core' && github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci')"
+        shell: bash
+        run: |
+          cache_dir="$RUNNER_TEMP/archify-test-cache-ci"
+          if [ -e "$cache_dir" ] || [ -L "$cache_dir" ]; then
+            [ ! -L "$cache_dir" ] && [ -d "$cache_dir" ]
+            chmod 700 "$cache_dir"
+            find "$cache_dir" -maxdepth 2 -type d -exec chmod 700 {} +
+            find "$cache_dir" -maxdepth 2 -type f -name '*.json' -exec chmod 600 {} +
+          else
+            mkdir -m 700 -p "$cache_dir"
+          fi
       - name: Core public CLI contracts
         if: needs.scope.outputs.scope == 'core' && needs.scope.outputs.compatibility == 'true'
+        env:
+          ARCHIFY_TEST_CACHE: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && '1' || '' }}
+          ARCHIFY_TEST_CACHE_CI: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && '1' || '' }}
+          ARCHIFY_TEST_CACHE_DIR: ${{ runner.temp }}/archify-test-cache-ci
         run: pnpm test
       - name: Generated outputs and representative goldens
         if: needs.scope.outputs.scope == 'core' && needs.scope.outputs.generated == 'true'
@@ -238,6 +288,9 @@ jobs:
         env:
           CI_TEST_OWNERS: ${{ needs.scope.outputs.owners }}
           CI_CHANGED_TESTS: ${{ needs.scope.outputs.changedTests }}
+          ARCHIFY_TEST_CACHE: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && '1' || '' }}
+          ARCHIFY_TEST_CACHE_CI: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && '1' || '' }}
+          ARCHIFY_TEST_CACHE_DIR: ${{ runner.temp }}/archify-test-cache-ci
 
   browser-regression:
     needs: scope
@@ -650,20 +703,51 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
         with:
           workspace: website
+      - name: Cache website pnpm store
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/archify-pnpm-store
+          key: archify-website-pnpm-store-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('website/pnpm-lock.yaml') }}
+          restore-keys: |
+            archify-website-pnpm-store-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: Install website dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --ignore-scripts --store-dir "${{ runner.temp }}/archify-pnpm-store"
         working-directory: website
+      - name: Cache website Astro build state
+        if: matrix.target == 'pages'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            website/.astro
+            website/node_modules/.vite
+          key: archify-website-astro-v1-${{ runner.os }}-${{ hashFiles('website/pnpm-lock.yaml', 'website/astro.config.mjs', 'website/src/**', 'website/tsconfig.json') }}
+          restore-keys: |
+            archify-website-astro-v1-${{ runner.os }}-
       - name: Typecheck and build website
         if: matrix.target == 'pages'
         run: pnpm run check && pnpm run build && pnpm test
         working-directory: website
       - uses: ./.github/actions/setup-chrome
         id: website-chrome
+      - name: Cache Chinese font coverage for website screenshots
+        id: zh-font-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/fonts/archify-noto-cjk
+          key: archify-zh-font-v1-${{ runner.os }}-${{ runner.arch }}
       - name: Install Chinese font coverage for website screenshots
         run: |
+          if [[ "${{ steps.zh-font-cache.outputs.cache-hit }}" == "true" && -d ~/.local/share/fonts/archify-noto-cjk ]]; then
+            fc-cache -f ~/.local/share/fonts/archify-noto-cjk
+          fi
           if ! fc-list :lang=zh-cn | grep -q 'Noto Sans CJK'; then
             sudo apt-get update
             sudo apt-get install --yes --no-install-recommends fonts-noto-cjk
+            mkdir -p ~/.local/share/fonts/archify-noto-cjk
+            while IFS= read -r font; do
+              cp -f "$font" ~/.local/share/fonts/archify-noto-cjk/
+            done < <(fc-list --format='%{file}\n' :lang=zh-cn | grep -i 'Noto' | sort -u)
+            fc-cache -f ~/.local/share/fonts/archify-noto-cjk
           fi
           fc-match 'sans-serif:lang=zh-cn'
       - name: Verify checked-in site language and navigation

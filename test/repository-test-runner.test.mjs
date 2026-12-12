@@ -30,7 +30,7 @@ childProcess.spawnSync = (command, args, options) => {
 };
 require('node:module').syncBuiltinESMExports();
 `);
-  return spawnSync(process.execPath, ['--require', preload, runner, ...args], {
+  return spawnSync(process.execPath, ['--require', preload, runtime.runner ?? runner, ...args], {
     cwd: directory, encoding: 'utf8',
     env: { ...process.env, ...runtime.env, ...(runtime.chrome === undefined ? {} : { ARCHIFY_CHROME: runtime.chrome }), ARCHIFY_UPDATE_CACHE_DIRECTORY: path.join(directory, 'user-cache') },
   });
@@ -155,6 +155,25 @@ test('focus alias requires files and invalid options never launch a child', (t) 
     assert.equal(result.status, 1, `${args}: ${result.stderr}`);
     assert.equal(result.stdout, '', `${args} must not launch tests`);
     assert.ok(result.stderr.trim());
+  }
+});
+
+test('Code Analysis runs each listed shard from the module and propagates failure', t => {
+  const moduleRoot = path.join(repoRoot, 'archify', 'modules', 'code-analysis');
+  const runtime = { runner: path.join(repoRoot, 'scripts', 'run-code-analysis-tests.mjs'),
+    env: { NODE_COMPILE_CACHE: undefined, NODE_V8_COVERAGE: undefined, NODE_OPTIONS: undefined } };
+  for (let index = 1; index <= 4; index++) {
+    const shard = `--shard=${index}/4`;
+    const listed = interceptedRun(t, ['--list', shard], { status: 0 }, process.versions.node, runtime);
+    assert.equal(listed.status, 0, listed.stderr);
+    const executed = interceptedRun(t, [shard], { status: 7 }, process.versions.node, runtime);
+    assert.equal(executed.status, 7, executed.stderr);
+    const call = JSON.parse(executed.stdout);
+    assert.equal(fs.realpathSync(call.cwd), fs.realpathSync(moduleRoot));
+    assert.equal(call.args[0], '--test');
+    assert.deepEqual(call.args.filter(arg => !arg.startsWith('--')), listed.stdout.trim().split('\n'));
+    assert.ok(call.compileCache);
+    assert.equal(fs.existsSync(call.compileCache), false);
   }
 });
 

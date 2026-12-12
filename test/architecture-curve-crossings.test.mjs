@@ -1,6 +1,6 @@
+import { runCliInProcess } from './helpers/cli.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,12 +9,9 @@ import { roundedRoutePaths } from '../archify/renderers/architecture/architectur
 import { analyzeSvgPath } from '../archify/renderers/shared/svg-path-analysis.mjs';
 import { prepareCrossingPath, visibleCrossings, drawnPathRectClearance, drawnPathViolatesClearance } from '../archify/renderers/shared/route-crossings.mjs';
 
-const cli = fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url));
 const spec = name => fileURLToPath(new URL(`fixtures/architecture-route-regressions/${name}.json`, import.meta.url));
 const path = d => prepareCrossingPath(analyzeSvgPath(d).subpaths[0].commands);
-const run = (args, overrides = {}) => spawnSync(process.execPath, [cli, ...args], {
-  encoding: 'utf8', env: { ...process.env, ARCHIFY_UPDATE_CHECK_DISABLED: '1', ...overrides },
-});
+const run = (args, overrides = {}) => runCliInProcess(args, { env: { ...process.env, ARCHIFY_UPDATE_CHECK_DISABLED: '1', ...overrides } });
 
 function scratch(t) {
   const dir = mkdtempSync(join(tmpdir(), 'archify-visible-crossings-'));
@@ -36,7 +33,7 @@ const reviewedPaths = {
 };
 
 for (const [name, paths] of Object.entries(reviewedPaths)) {
-  test(`visible quadratic ${name} agrees with Chromium and the architecture checker`, t => {
+  test(`visible quadratic ${name} agrees with Chromium and the architecture checker`, async t => {
     const isCrossing = name === 'double crossing';
     const [a, b] = paths.map(path);
     const hits = visibleCrossings(a, b);
@@ -46,12 +43,12 @@ for (const [name, paths] of Object.entries(reviewedPaths)) {
     const arrows = paths.map((d, i) =>
       `<path class="a-default" data-edge-from="a${i}" data-edge-to="b${i}" d="${d}" marker-end="url(#arrowhead)"/>`);
     writeFileSync(output, `<!doctype html><html><body><svg viewBox="0 0 420 280" data-diagram-type="architecture" data-quality-profile="showcase">${arrows.join('')}</svg></body></html>`);
-    const result = run(['check', output, '--json']);
+    const result = await run(['check', output, '--json']);
     const receipt = JSON.parse(result.stdout);
     assert.equal(receipt.composition.metrics.properCrossings, Number(isCrossing));
     assert.equal(result.status, Number(isCrossing), result.stdout);
     if (isCrossing) {
-      const capped = run(['check', output, '--json'], { ARCHIFY_CHECK_MAX_CROSSING_SEGMENT_PAIR_CHECKS: '4' });
+      const capped = await run(['check', output, '--json'], { ARCHIFY_CHECK_MAX_CROSSING_SEGMENT_PAIR_CHECKS: '4' });
       assert.match(capped.stdout, /composition\/crossing-analysis-budget/);
     }
   });
@@ -98,11 +95,11 @@ test('a common tangent can cross at a command join only when the branches change
   assert.deepEqual(visibleCrossings(lineIntoCorner, sameSide), []);
 });
 
-test('the renderer and checker accept a rounded shared-origin near miss', t => {
+test('the renderer and checker accept a rounded shared-origin near miss', async t => {
   const output = join(scratch(t), 'chart.html');
-  const render = run(['render', 'architecture', spec('shared-origin-rounded-near-miss'), output]);
+  const render = await run(['render', 'architecture', spec('shared-origin-rounded-near-miss'), output]);
   assert.equal(render.status, 0, render.stdout + render.stderr);
-  const checked = run(['check', output, '--json']);
+  const checked = await run(['check', output, '--json']);
   assert.equal(checked.status, 0, checked.stdout + checked.stderr);
   assert.equal(JSON.parse(checked.stdout).composition.metrics.properCrossings, 0);
 });
@@ -112,15 +109,15 @@ for (const [name, point] of [
   ['B-straight-waypoint-crossing', [326, 162]],
   ['B-straight-waypoint-crossing-control', [326, 162]],
 ]) {
-  test(`showcase reports the drawn crossing for ${name}`, () => {
-    const result = run(['validate', 'architecture', spec(name), '--layout-json']);
+  test(`showcase reports the drawn crossing for ${name}`, async () => {
+    const result = await run(['validate', 'architecture', spec(name), '--layout-json']);
     assert.equal(result.status, 1);
     const receipt = JSON.parse(result.stdout);
     assert.deepEqual(receipt.diagnostics.find(({ code }) => code === 'composition/proper-crossing')?.evidence.point, point);
   });
 }
 
-test('collinear waypoint metadata cannot conceal an SVG crossing', t => {
+test('collinear waypoint metadata cannot conceal an SVG crossing', async t => {
   const html = join(scratch(t), 'chart.html');
   writeFileSync(html, `<!doctype html><html><body><svg viewBox="0 0 600 320" data-diagram-type="architecture" data-quality-profile="showcase">
     <path class="a-default" data-edge-from="a" data-edge-to="b" data-composition-points="130,130;300,130;450,130"
@@ -128,15 +125,15 @@ test('collinear waypoint metadata cannot conceal an SVG crossing', t => {
     <path class="a-default" data-edge-from="c" data-edge-to="d"
       d="M 300 60 L 300 200" marker-end="url(#arrowhead)"/>
     </svg></body></html>`);
-  const result = run(['check', html, '--json']);
+  const result = await run(['check', html, '--json']);
   assert.equal(result.status, 1);
   const { composition } = JSON.parse(result.stdout);
   assert.equal(composition.metrics.properCrossings, 1);
   assert.deepEqual(composition.issues.find(issue => issue.code === 'composition/proper-crossing').point, [300, 130]);
 });
 
-test('a rounded crossing diagnostic cites the original polyline segment', () => {
-  const result = run(['validate', 'architecture', spec('rounded-crossing-segment-index'), '--layout-json']);
+test('a rounded crossing diagnostic cites the original polyline segment', async () => {
+  const result = await run(['validate', 'architecture', spec('rounded-crossing-segment-index'), '--layout-json']);
   assert.equal(result.status, 1);
   const report = JSON.parse(result.stdout);
   const { evidence } = report.diagnostics.find(({ code }) => code === 'composition/proper-crossing');
@@ -146,7 +143,7 @@ test('a rounded crossing diagnostic cites the original polyline segment', () => 
 });
 
 
-test('the artifact checker names the route competing for a relationship label', t => {
+test('the artifact checker names the route competing for a relationship label', async t => {
   const html = join(scratch(t), 'chart.html');
   writeFileSync(html, `<!doctype html><html><body><svg viewBox="0 0 400 250" data-diagram-type="architecture">
     <path class="a-default" data-edge-from="a" data-edge-to="b" data-edge-key="1"
@@ -157,7 +154,7 @@ test('the artifact checker names the route competing for a relationship label', 
       <rect class="c-mask" x="140" y="108" width="80" height="10"/>
       <text x="180" y="115">Request</text>
     </g></svg></body></html>`);
-  const checked = run(['check', html, '--json']);
+  const checked = await run(['check', html, '--json']);
   assert.equal(checked.status, 0, checked.stdout);
   const issue = JSON.parse(checked.stdout).composition.issues.find(item => item.code === 'composition/label-route-ownership');
   assert.equal(issue.label, 'Request');
@@ -166,11 +163,11 @@ test('the artifact checker names the route competing for a relationship label', 
   assert.equal(issue.otherRelationship.from, 'b');
 });
 
-test('the artifact checker measures ownership against the drawn quadratic', t => {
+test('the artifact checker measures ownership against the drawn quadratic', async t => {
   const output = join(scratch(t), 'chart.html');
-  const render = run(['render', 'architecture', spec('review8-rounded-ownership'), output]);
+  const render = await run(['render', 'architecture', spec('review8-rounded-ownership'), output]);
   assert.equal(render.status, 0, render.stdout + render.stderr);
-  const checked = run(['check', output, '--json']);
+  const checked = await run(['check', output, '--json']);
   assert.equal(checked.status, 0, checked.stdout + checked.stderr);
   assert.ok(!JSON.parse(checked.stdout).composition.issues.some(({ code }) =>
     code === 'composition/label-route-ownership'));

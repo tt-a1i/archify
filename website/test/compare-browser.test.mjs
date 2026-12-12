@@ -104,6 +104,7 @@ test('real Chrome: comparison page answers first, keeps the table scrollable, an
     }
   } finally {
     if (browser) await browser.close();
-    await new Promise(resolve => server.close(resolve));
+    server.closeAllConnections?.();
+    if (server.listening) await new Promise(resolve => server.close(resolve));
   }
 });

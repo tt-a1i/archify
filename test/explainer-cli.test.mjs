@@ -1,43 +1,47 @@
+import { runCliInProcess } from './helpers/cli.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { prepareExplainer, writePreparedBundle } from '../archify/explainer/prepare.mjs';
 import { scanHtml } from '../archify/explainer/check.mjs';
 import { compileExplainerDiagram, inlineDiagramDiagnostic } from '../archify/explainer/diagrams.mjs';
 import { unpackPageBundle } from '../archify/explainer/page-bundle.mjs';
 import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
-const cli = path.resolve('archify/bin/archify.mjs');
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XcAAAAASUVORK5CYII=', 'base64');
-function run(args,env={}) { return spawnSync(process.execPath,[cli,...args],{encoding:'utf8',maxBuffer:64*1024*1024,env:{...process.env,ARCHIFY_UPDATE_CHECK_DISABLED:'1',...env}}); }
+function run(args, env = {}) {
+  return runCliInProcess(args, {
+    maxBuffer: 64 * 1024 * 1024,
+    env: { ...process.env, ARCHIFY_UPDATE_CHECK_DISABLED: '1', ...env },
+  });
+}
 function fixture() {return {schema_version:1,diagram_type:'explainer',meta:{id:'cli-document',title:'How is a draft delivered?',locale:'en'},answer:{summary:'A checked candidate preserves the authored draft.'},panels:[{id:'delivery',title:'What is checked?',blocks:[{id:'delivery-text',type:'prose',text:'The draft is parsed and checked before publication.'}]}],sources:[]};}
 function temporary(t) {const dir=fs.mkdtempSync(path.join(os.tmpdir(),'archify-explainer-cli-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return dir;}
 function write(dir,document=fixture()) {const input=path.join(dir,'author-draft.json');fs.writeFileSync(input,JSON.stringify(document,null,2)+'\n');return input;}
 function bundle(file) {const scripts=scanHtml(fs.readFileSync(file,'utf8')).scripts;return JSON.parse(scripts.find(script=>script.attrs.id==='archify-explainer-prepared').text);}
 
-test('explainer rejects layout receipts before reading input or creating temporary HTML', t => {
+test('explainer rejects layout receipts before reading input or creating temporary HTML', async t => {
   const dir = temporary(t);
   const input = write(dir);
   const before = fs.readdirSync(dir).sort();
   const env = { TMPDIR: dir, TEMP: dir, TMP: dir };
-  const plain = run(['validate', 'explainer', input, '--layout-json'], env);
+  const plain = await run(['validate', 'explainer', input, '--layout-json'], env);
   assert.equal(plain.status, 2, plain.stdout + plain.stderr);
   assert.match(plain.stderr, /--layout-json is supported for native diagram types; explainer has no layout report/);
   assert.equal(plain.stdout, '');
 
   for (const page of [input, path.join(dir, 'missing.md')]) {
-    const json = run(['validate', 'explainer', page, '--layout-json', '--json'], env);
+    const json = await run(['validate', 'explainer', page, '--layout-json', '--json'], env);
     assert.equal(json.status, 2, json.stdout + json.stderr);
     const [issue] = JSON.parse(json.stdout).diagnostics;
     assert.equal(issue.code, 'cli/unsupported-option');
     assert.deepEqual(issue.subject, { command: 'validate', option: '--layout-json', type: 'explainer' });
     assert.deepEqual(issue.supportedFixes, ['use validate explainer <input> --json for explainer validation']);
   }
-  const bothFlags = run(['validate', 'explainer', input, '--json', '--with-layout', '--layout-json'], env);
+  const bothFlags = await run(['validate', 'explainer', input, '--json', '--with-layout', '--layout-json'], env);
   assert.equal(bothFlags.status, 2, bothFlags.stdout + bothFlags.stderr);
   assert.deepEqual(JSON.parse(bothFlags.stdout).diagnostics[0].supportedFixes, [
     'use validate explainer <input> --json for explainer validation',
@@ -57,7 +61,7 @@ test('explainer rejects layout receipts before reading input or creating tempora
       ],
     },
   }];
-  const dupRun = run(['validate', 'explainer', write(dir, dupDoc), '--json'], env);
+  const dupRun = await run(['validate', 'explainer', write(dir, dupDoc), '--json'], env);
   assert.equal(dupRun.status, 1, dupRun.stdout + dupRun.stderr);
   const [dupIssue] = JSON.parse(dupRun.stdout).diagnostics;
   assert.equal(dupIssue.subject.path, '/panels/0/blocks/0/spec/messages/1/id');
@@ -65,7 +69,7 @@ test('explainer rejects layout receipts before reading input or creating tempora
     'Set /panels/0/blocks/0/spec/messages/1/id to a unique relationship id.',
   ]);
 
-  const inspect = run(['inspect', 'explainer', input, '--json'], env);
+  const inspect = await run(['inspect', 'explainer', input, '--json'], env);
   assert.equal(inspect.status, 2, inspect.stdout + inspect.stderr);
   const [issue] = JSON.parse(inspect.stdout).diagnostics;
   assert.equal(issue.code, 'cli/unsupported-option');
@@ -74,7 +78,7 @@ test('explainer rejects layout receipts before reading input or creating tempora
   ]);
 });
 
-test('verified Workflow rename replays from native, inline, and external receipts', t => {
+test('verified Workflow rename replays from native, inline, and external receipts', async t => {
   const dir = temporary(t);
   const document = fixture();
   const spec = {
@@ -88,7 +92,7 @@ test('verified Workflow rename replays from native, inline, and external receipt
 
   const nativeInput = path.join(dir, 'release.workflow.json');
   fs.writeFileSync(nativeInput, JSON.stringify(spec));
-  const native = run(['validate', 'workflow', nativeInput, '--json']);
+  const native = await run(['validate', 'workflow', nativeInput, '--json']);
   assert.equal(native.status, 1, native.stdout + native.stderr);
   const [nativeIssue] = JSON.parse(native.stdout).diagnostics;
   assert.equal(nativeIssue.code, 'workflow/duplicate-lane-id');
@@ -101,10 +105,10 @@ test('verified Workflow rename replays from native, inline, and external receipt
   applyRepairChanges(repairedNativeSpec, bundle.changes);
   const repairedInput = path.join(dir, 'repaired.workflow.json');
   fs.writeFileSync(repairedInput, JSON.stringify(repairedNativeSpec));
-  const repairedNative = run(['validate', 'workflow', repairedInput, '--json']);
+  const repairedNative = await run(['validate', 'workflow', repairedInput, '--json']);
   assert.equal(repairedNative.status, 0, repairedNative.stdout + repairedNative.stderr);
 
-  const check = run(['validate', 'explainer', write(dir, document), '--json']);
+  const check = await run(['validate', 'explainer', write(dir, document), '--json']);
   assert.equal(check.status, 1, check.stdout + check.stderr);
   const [issue] = JSON.parse(check.stdout).diagnostics.filter(entry => entry.evidence?.native?.code === 'workflow/duplicate-lane-id');
   assert.equal(issue.subject.path, '/panels/0/blocks/1/spec/lanes/1/id');
@@ -119,13 +123,13 @@ test('verified Workflow rename replays from native, inline, and external receipt
 
   const repairedInline = structuredClone(document);
   applyRepairChanges(repairedInline, issue.evidence.verifiedRepair.changes);
-  const repaired = run(['validate', 'explainer', write(dir, repairedInline), '--json']);
+  const repaired = await run(['validate', 'explainer', write(dir, repairedInline), '--json']);
   assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
 
   const block = document.panels[0].blocks[1];
   delete block.spec;
   block.source = path.basename(nativeInput);
-  const external = run(['validate', 'explainer', write(dir, document), '--json']);
+  const external = await run(['validate', 'explainer', write(dir, document), '--json']);
   assert.equal(external.status, 1, external.stdout + external.stderr);
   const [externalIssue] = JSON.parse(external.stdout).diagnostics;
   assert.equal(externalIssue.subject.input, nativeInput);
@@ -135,14 +139,14 @@ test('verified Workflow rename replays from native, inline, and external receipt
   const externalSpec = JSON.parse(fs.readFileSync(nativeInput, 'utf8'));
   applyRepairChanges(externalSpec, externalIssue.evidence.verifiedRepair.changes);
   fs.writeFileSync(nativeInput, JSON.stringify(externalSpec));
-  const repairedExternal = run(['validate', 'explainer', write(dir, document), '--json']);
+  const repairedExternal = await run(['validate', 'explainer', write(dir, document), '--json']);
   assert.equal(repairedExternal.status, 0, repairedExternal.stdout + repairedExternal.stderr);
 
   const danglingLane = {
     ...spec, groups: [{ id: 'group', label: 'Group', lane: 'team-2', fromCol: 0, toCol: 0 }],
   };
   fs.writeFileSync(nativeInput, JSON.stringify(danglingLane));
-  const unresolvedGroup = run(['validate', 'workflow', nativeInput, '--json']);
+  const unresolvedGroup = await run(['validate', 'workflow', nativeInput, '--json']);
   assert.equal(unresolvedGroup.status, 1, unresolvedGroup.stdout + unresolvedGroup.stderr);
   const [groupIssue] = JSON.parse(unresolvedGroup.stdout).diagnostics;
   assert.equal(groupIssue.code, 'workflow/duplicate-lane-id');
@@ -152,7 +156,7 @@ test('verified Workflow rename replays from native, inline, and external receipt
   externalSpec.nodes[0].col = 2;
   externalSpec.nodes.push({ ...externalSpec.nodes[0], col: 0 });
   fs.writeFileSync(nativeInput, JSON.stringify(externalSpec));
-  const duplicatedNode = run(['validate', 'workflow', nativeInput, '--json']);
+  const duplicatedNode = await run(['validate', 'workflow', nativeInput, '--json']);
   assert.equal(duplicatedNode.status, 1, duplicatedNode.stdout + duplicatedNode.stderr);
   const [nodeIssue] = JSON.parse(duplicatedNode.stdout).diagnostics;
   assert.equal(nodeIssue.code, 'workflow/duplicate-node-id');
@@ -162,13 +166,13 @@ test('verified Workflow rename replays from native, inline, and external receipt
   const repairedNodeSpec = structuredClone(externalSpec);
   applyRepairChanges(repairedNodeSpec, nodeIssue.evidence.verifiedRepair.changes);
   fs.writeFileSync(repairedInput, JSON.stringify(repairedNodeSpec));
-  const repairedNode = run(['validate', 'workflow', repairedInput, '--json']);
+  const repairedNode = await run(['validate', 'workflow', repairedInput, '--json']);
   assert.equal(repairedNode.status, 0, repairedNode.stdout + repairedNode.stderr);
 
   externalSpec.nodes.push({ id: 'publish', label: 'Publish', type: 'backend', lane: 'team', col: 4 });
   externalSpec.edges = [{ from: 'build-2', to: 'publish' }];
   fs.writeFileSync(nativeInput, JSON.stringify(externalSpec));
-  const unresolvedEdge = run(['validate', 'workflow', nativeInput, '--json']);
+  const unresolvedEdge = await run(['validate', 'workflow', nativeInput, '--json']);
   assert.equal(unresolvedEdge.status, 1, unresolvedEdge.stdout + unresolvedEdge.stderr);
   const [unresolvedIssue] = JSON.parse(unresolvedEdge.stdout).diagnostics;
   assert.equal(unresolvedIssue.code, 'workflow/duplicate-node-id');
@@ -178,14 +182,14 @@ test('verified Workflow rename replays from native, inline, and external receipt
   externalSpec.edges = [];
   externalSpec.lanes.push({ ...externalSpec.lanes[0], label: 'Another delivery lane' });
   fs.writeFileSync(nativeInput, JSON.stringify(externalSpec));
-  const multipleDuplicates = run(['validate', 'explainer', write(dir, document), '--json']);
+  const multipleDuplicates = await run(['validate', 'explainer', write(dir, document), '--json']);
   assert.equal(multipleDuplicates.status, 1, multipleDuplicates.stdout + multipleDuplicates.stderr);
   const [unverified] = JSON.parse(multipleDuplicates.stdout).diagnostics;
   assert.equal(unverified.evidence.native.code, 'workflow/duplicate-lane-id');
   assert.equal(unverified.evidence.verifiedRepair, undefined);
 });
 
-test('Explainer withholds a duplicate Workflow node rename that would capture an authored target', t => {
+test('Explainer withholds a duplicate Workflow node rename that would capture an authored target', async t => {
   const dir = temporary(t);
   const spec = {
     schema_version: 2, diagram_type: 'workflow',
@@ -213,7 +217,7 @@ test('Explainer withholds a duplicate Workflow node rename that would capture an
   ]) {
     const document = fixture();
     document.panels[0].blocks.push({ id: 'workflow', type: 'diagram', diagramType: 'workflow', ...diagramInput }, reference);
-    const check = run(['validate', 'explainer', write(dir, document), '--json']);
+    const check = await run(['validate', 'explainer', write(dir, document), '--json']);
     assert.equal(check.status, 1, check.stdout + check.stderr);
     const { diagnostics } = JSON.parse(check.stdout);
     if (diagramInput.spec) {
@@ -233,7 +237,7 @@ test('Explainer withholds a duplicate Workflow node rename that would capture an
     { id: 'same-workflow', type: 'diagram', diagramType: 'workflow', source },
     step({ diagram: 'same-workflow', node: 'build-2' }),
   );
-  const check = run(['validate', 'explainer', write(dir, aliased), '--json']);
+  const check = await run(['validate', 'explainer', write(dir, aliased), '--json']);
   assert.equal(check.status, 1, check.stdout + check.stderr);
   const [first] = JSON.parse(check.stdout).diagnostics;
   assert.equal(first.subject.diagram, 'workflow');
@@ -586,7 +590,7 @@ test('inline diagram repairs rebase the subject, bundle, and prose to the author
   }
 });
 
-test('an inline fixed-canvas legend repair removes the authored viewBox and replays cleanly', t => {
+test('an inline fixed-canvas legend repair removes the authored viewBox and replays cleanly', async t => {
   const dir = temporary(t);
   const document = fixture();
   document.panels[0].blocks[0] = { id: 'native', type: 'diagram', diagramType: 'erd', spec: {
@@ -598,7 +602,7 @@ test('an inline fixed-canvas legend repair removes the authored viewBox and repl
     relationships: [],
   } };
   const validate = () => run(['validate', 'explainer', write(dir, document), '--quality', 'showcase', '--json']);
-  const failed = validate();
+  const failed = await validate();
   assert.equal(failed.status, 1, failed.stdout + failed.stderr);
   const { diagnostics } = JSON.parse(failed.stdout);
   assert.equal(diagnostics.length, 1, failed.stdout);
@@ -612,11 +616,11 @@ test('an inline fixed-canvas legend repair removes the authored viewBox and repl
   assert.equal(evidence.native.evidence.verifiedRepair, undefined);
   assert.deepEqual(evidence.native.supportedFixes, []);
   applyRepairChanges(document, evidence.verifiedRepair.changes);
-  const repaired = validate();
+  const repaired = await validate();
   assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
 });
 
-test('inline and external Workflow card repairs target the authored source and keep the full text in Explore', t => {
+test('inline and external Workflow card repairs target the authored source and keep the full text in Explore', async t => {
   const dir = temporary(t);
   const document = fixture();
   const child = path.join(dir, 'workflow.json');
@@ -635,7 +639,7 @@ test('inline and external Workflow card repairs target the authored source and k
     };
     if (external) fs.writeFileSync(child, JSON.stringify(spec));
     const input = write(dir, document);
-    const failed = run(['validate', 'explainer', input, '--quality', 'showcase', '--json']);
+    const failed = await run(['validate', 'explainer', input, '--quality', 'showcase', '--json']);
     assert.equal(failed.status, 1, failed.stdout + failed.stderr);
     const { diagnostics } = JSON.parse(failed.stdout);
     const repairs = diagnostics.filter(({ evidence }) => evidence.verifiedRepair);
@@ -659,14 +663,14 @@ test('inline and external Workflow card repairs target the authored source and k
 
     applyRepairChanges(external ? spec : document, changes);
     if (external) fs.writeFileSync(child, JSON.stringify(spec));
-    const rendered = run(['render', 'explainer', write(dir, document), output, '--quality', 'showcase']);
+    const rendered = await run(['render', 'explainer', write(dir, document), output, '--quality', 'showcase']);
     assert.equal(rendered.status, 0, rendered.stdout + rendered.stderr);
     const { html } = unpackPageBundle(bundle(output)).preparedDiagrams.diagrams['tool-flow'];
     assert.ok(html.includes(`<li>${detail.replaceAll('"', '&quot;')}</li>`));
   }
 });
 
-test('inline Dataflow step selections resolve flow IDs and offer stable deduplication only for a clean page', t => {
+test('inline Dataflow step selections resolve flow IDs and offer stable deduplication only for a clean page', async t => {
   const dir = temporary(t);
   const document = fixture();
   const blocks = document.panels[0].blocks;
@@ -683,21 +687,21 @@ test('inline Dataflow step selections resolve flow IDs and offer stable deduplic
   blocks.push({ id: 'record-flow', type: 'diagram', diagramType: 'dataflow', spec: native },
     { id: 'steps', type: 'steps', items: [{ id: 'selected-flow', text: 'Follow the selected flows.', target }] });
   const validate = () => run(['validate', 'explainer', write(dir, document), '--quality', 'showcase', '--json']);
-  const check = () => {
-    const validation = validate();
+  const check = async () => {
+    const validation = await validate();
     assert.equal(validation.status, 0, validation.stdout + validation.stderr);
     const out = path.join(dir, 'record.html');
-    const render = run(['render', 'explainer', write(dir, document), out, '--quality', 'showcase']);
+    const render = await run(['render', 'explainer', write(dir, document), out, '--quality', 'showcase']);
     assert.equal(render.status, 0, render.stdout + render.stderr);
-    const checked = run(['check', out, '--json']);
+    const checked = await run(['check', out, '--json']);
     assert.equal(checked.status, 0, checked.stdout + checked.stderr);
     assert.deepEqual(JSON.parse(checked.stdout).composition.issues, []);
     assert.deepEqual(bundle(out).document.panels[0].blocks[2].items[0].target, target);
   };
-  check();
+  await check();
 
   target.edges = ['save', 'load', 'save', 'load'];
-  const failure = validate();
+  const failure = await validate();
   assert.equal(failure.status, 1);
   const { diagnostics } = JSON.parse(failure.stdout);
   const [primary, ...extra] = diagnostics.filter(({ evidence }) => evidence.verifiedRepair);
@@ -710,16 +714,16 @@ test('inline Dataflow step selections resolve flow IDs and offer stable deduplic
   assert.ok(primary.supportedFixes.some(fix => fix.includes(edgesPath)));
   assert.equal(diagnostics.find(entry => entry.subject.path === `${edgesPath}/3`).evidence.verifiedRepairAt, primary.subject.path);
   target.edges = repair.changes[0].value;
-  check();
+  await check();
 
   target.edges = ['load', 'missing', 'load'];
-  const unknown = JSON.parse(validate().stdout).diagnostics;
+  const unknown = JSON.parse((await validate()).stdout).diagnostics;
   assert.ok(unknown.some(({ code }) => code === 'explainer/unresolved-reference'));
   assert.ok(unknown.every(({ evidence }) => !evidence.verifiedRepair));
 
   target.edges = ['load', 'load'];
   blocks.push({ id: 'missing-asset', type: 'image', path: 'missing.png', alt: 'Missing file' });
-  const missingAsset = JSON.parse(validate().stdout).diagnostics;
+  const missingAsset = JSON.parse((await validate()).stdout).diagnostics;
   assert.ok(missingAsset.some(({ code }) => code === 'explainer/duplicate-reference'));
   assert.ok(missingAsset.every(({ evidence }) => !evidence.verifiedRepair));
 
@@ -729,18 +733,18 @@ test('inline Dataflow step selections resolve flow IDs and offer stable deduplic
   const source = ['# Where is the record?', '', 'The transformer prepares the record.', '',
     '## Follow the record', '', '@dataflow id=record-flow source=flow.json', '', '@steps id=selected-steps', row, ''].join('\n');
   fs.writeFileSync(markdown, source);
-  const markdownFailure = run(['validate', 'explainer', markdown, '--quality', 'showcase', '--json']);
+  const markdownFailure = await run(['validate', 'explainer', markdown, '--quality', 'showcase', '--json']);
   assert.equal(markdownFailure.status, 1, markdownFailure.stdout + markdownFailure.stderr);
   const markdownIssue = JSON.parse(markdownFailure.stdout).diagnostics.find(({ evidence }) => evidence.verifiedRepair);
   assert.equal(markdownIssue?.evidence.verifiedRepair.kind, 'optional-step-edge-dedup');
   assert.ok(markdownIssue.supportedFixes.some(fix => /edge IDs cell.*save, load/u.test(fix)));
   assert.equal(fs.readFileSync(markdown, 'utf8'), source);
   fs.writeFileSync(markdown, source.replace('save, load, save', 'save, load'));
-  const markdownRetry = run(['validate', 'explainer', markdown, '--quality', 'showcase', '--json']);
+  const markdownRetry = await run(['validate', 'explainer', markdown, '--quality', 'showcase', '--json']);
   assert.equal(markdownRetry.status, 0, markdownRetry.stdout + markdownRetry.stderr);
 });
 
-test('compact cyclic diagrams remain deliverable with a stricter quality override',t=>{
+test('compact cyclic diagrams remain deliverable with a stricter quality override',async t=>{
   const dir=temporary(t),input=path.join(dir,'ring.archify.md'),output=path.join(dir,'ring.html');
   const examples=[{type:'architecture',rows:[...Array.from({length:10},(_,i)=>`n${i} | Node ${i}`),...Array.from({length:10},(_,i)=>`n${i} > n${(i+1)%10}`)]},
     {type:'workflow',rows:[...Array.from({length:8},(_,i)=>`n${7-i} | N${7-i}`),...Array.from({length:8},(_,i)=>`n${i} > n${(i+1)%8}`),'n1 > n0','n1 > n3','n4 > n2']}];
@@ -748,53 +752,53 @@ test('compact cyclic diagrams remain deliverable with a stricter quality overrid
     const metadata='@meta quality_profile=standard locale=zh-CN';
     const source=`# Ring\n\nKeep every connection readable.\n\n${type==='workflow'?metadata+'\n\n':''}## Connections {#connections}\n\n@${type}\n${rows.map(row=>`| ${row} |`).join('\n')}\n${type==='architecture'?'\n'+metadata+'\n':''}`;
     fs.writeFileSync(input,source);
-    const delivered=run(['deliver','explainer',input,output,'--quality','showcase','--json']);
+    const delivered=await run(['deliver','explainer',input,output,'--quality','showcase','--json']);
     assert.equal(delivered.status,0,delivered.stdout+delivered.stderr);
     assert.equal(bundle(output).quality,'showcase');
     assert.equal(bundle(output).document.meta.quality_profile,'standard');
     assert.equal(bundle(output).document.meta.locale,'zh-CN');
     assert.equal(fs.readFileSync(input,'utf8'),source);
-    const checked=run(['check',output,'--json','--require-provenance']);
+    const checked=await run(['check',output,'--json','--require-provenance']);
     assert.equal(checked.status,0,checked.stdout+checked.stderr);
     const standardOutput=path.join(dir,'standard',path.basename(output));fs.mkdirSync(path.dirname(standardOutput),{recursive:true});
-    const standard=run(['deliver','explainer',input,standardOutput,'--quality','standard','--json']);
+    const standard=await run(['deliver','explainer',input,standardOutput,'--quality','standard','--json']);
     assert.equal(standard.status,0,standard.stdout+standard.stderr);
     assert.deepEqual(bundle(standardOutput).document,bundle(output).document,'render quality cannot change the normalized source or its automatic anchors');
   }
 });
 
-test('patch quality changes resolve shorthand under the new context and preserve other authored panels',t=>{
+test('patch quality changes resolve shorthand under the new context and preserve other authored panels',async t=>{
   const dir=temporary(t),input=path.join(dir,'draft.md'),output=path.join(dir,'original.html'),replacement=path.join(dir,'panel.md'),patched=path.join(dir,'patched.html');
   const rows=[...Array.from({length:10},(_,i)=>`n${i} | Node ${i}`),...Array.from({length:10},(_,i)=>`n${i} > n${(i+1)%10}`)];
   const source=`# Ring\n\nPreserve the graph.\n\n@meta quality_profile=standard\n\n## Notes {#notes}\n\nOriginal note.\n\n## Graph {#graph}\n\n@architecture id=ring\n${rows.join('\n')}\n`;
   fs.writeFileSync(input,source);fs.writeFileSync(replacement,'## Notes {#notes}\n\nEdited note.\n\n');
-  const first=run(['deliver','explainer',input,output,'--quality','showcase','--json']);assert.equal(first.status,0,first.stdout+first.stderr);
-  const change=run(['patch','explainer',output,'notes',replacement,patched,'--quality','standard','--json']);assert.equal(change.status,0,change.stdout+change.stderr);
+  const first=await run(['deliver','explainer',input,output,'--quality','showcase','--json']);assert.equal(first.status,0,first.stdout+first.stderr);
+  const change=await run(['patch','explainer',output,'notes',replacement,patched,'--quality','standard','--json']);assert.equal(change.status,0,change.stdout+change.stderr);
   const saved=bundle(patched);assert.equal(saved.quality,'standard');assert.equal(saved.draftOmitted,true);assert.equal(saved.source.sha256,sha(Buffer.from(source.replace('Original note.','Edited note.'))));
   assert.equal(saved.document.panels[1].id,'graph');assert.equal(saved.document.panels[1].blocks[0].spec.connections.length,10);
-  const checked=run(['check',patched,'--json','--require-provenance']);assert.equal(checked.status,0,checked.stdout+checked.stderr);
+  const checked=await run(['check',patched,'--json','--require-provenance']);assert.equal(checked.status,0,checked.stdout+checked.stderr);
 });
 
-test('explainer CLI binds original draft bytes through validate, deliver and strict check',t=>{
+test('explainer CLI binds original draft bytes through validate, deliver and strict check',async t=>{
   const dir=temporary(t),input=write(dir),output=path.join(dir,'result.html');
-  const validation=run(['validate','explainer',input,'--json']);assert.equal(validation.status,0,validation.stdout+validation.stderr);
+  const validation=await run(['validate','explainer',input,'--json']);assert.equal(validation.status,0,validation.stdout+validation.stderr);
   assert.equal(JSON.parse(validation.stdout).candidate.sha256,sha(fs.readFileSync(input)));
-  const delivery=run(['deliver','explainer',input,output,'--json']);assert.equal(delivery.status,0,delivery.stdout+delivery.stderr);
+  const delivery=await run(['deliver','explainer',input,output,'--json']);assert.equal(delivery.status,0,delivery.stdout+delivery.stderr);
   const receipt=JSON.parse(delivery.stdout);assert.equal(receipt.specification.sha256,sha(fs.readFileSync(input)));assert.equal(receipt.artifact.sha256,sha(fs.readFileSync(output)));
   const frozen=bundle(output);assert.equal(frozen.draftOmitted,true);assert.equal(frozen.source.sha256,sha(fs.readFileSync(input)));assert.equal(frozen.sourcePath,undefined);
-  const check=run(['check',output,'--json','--require-provenance']);assert.equal(check.status,0,check.stdout+check.stderr);assert.equal(JSON.parse(check.stdout).deliveryReceiptId,receipt.receiptId);
+  const check=await run(['check',output,'--json','--require-provenance']);assert.equal(check.status,0,check.stdout+check.stderr);assert.equal(JSON.parse(check.stdout).deliveryReceiptId,receipt.receiptId);
 });
 
-test('explainer CLI parse and semantic failures preserve an existing artifact and actionable locations',t=>{
+test('explainer CLI parse and semantic failures preserve an existing artifact and actionable locations',async t=>{
   const dir=temporary(t),input=write(dir),output=path.join(dir,'result.html');
-  assert.equal(run(['deliver','explainer',input,output,'--json']).status,0);const previous=fs.readFileSync(output);
+  assert.equal((await run(['deliver','explainer',input,output,'--json'])).status,0);const previous=fs.readFileSync(output);
   const doc=fixture();doc.panels[0].blocks[0].type='unsupported-widget';fs.writeFileSync(input,JSON.stringify(doc,null,2));
-  const failure=run(['deliver','explainer',input,output,'--json']);assert.equal(failure.status,1);assert.deepEqual(fs.readFileSync(output),previous);
+  const failure=await run(['deliver','explainer',input,output,'--json']);assert.equal(failure.status,1);assert.deepEqual(fs.readFileSync(output),previous);
   const diagnostic=JSON.parse(failure.stdout).diagnostics[0];assert.ok(diagnostic.code.startsWith('explainer/'));assert.ok(diagnostic.subject.line>0);assert.ok(diagnostic.subject.component);assert.ok(diagnostic.evidence.reason);assert.ok(diagnostic.evidence.example);
-  fs.writeFileSync(input,'{\n  broken');const malformed=run(['finalize','explainer',input,output,'--json']);assert.equal(malformed.status,1);const final=JSON.parse(malformed.stdout);assert.deepEqual(Object.keys(final.gates),['validate','deliver','check','browser-check']);assert.deepEqual(fs.readFileSync(output),previous);
+  fs.writeFileSync(input,'{\n  broken');const malformed=await run(['finalize','explainer',input,output,'--json']);assert.equal(malformed.status,1);const final=JSON.parse(malformed.stdout);assert.deepEqual(Object.keys(final.gates),['validate','deliver','check','browser-check']);assert.deepEqual(fs.readFileSync(output),previous);
 });
 
-test('Explainer Showcase rejects malformed source text with exact locations and Standard still delivers it', t => {
+test('Explainer Showcase rejects malformed source text with exact locations and Standard still delivers it', async t => {
   const dir = temporary(t);
   const doc = fixture();
   doc.answer.summary += '\u0000';
@@ -802,11 +806,11 @@ test('Explainer Showcase rejects malformed source text with exact locations and 
   doc.meta.quality_profile = 'showcase';
   const input = write(dir, doc);
   const output = path.join(dir, 'result.html');
-  const standard = run(['deliver', 'explainer', input, output, '--quality', 'standard', '--json']);
+  const standard = await run(['deliver', 'explainer', input, output, '--quality', 'standard', '--json']);
   assert.equal(standard.status, 0, standard.stdout + standard.stderr);
   const previous = fs.readFileSync(output);
   const sourceLines = fs.readFileSync(input, 'utf8').split('\n');
-  const showcase = run(['deliver', 'explainer', input, output, '--json']);
+  const showcase = await run(['deliver', 'explainer', input, output, '--json']);
   assert.equal(showcase.status, 1, showcase.stdout + showcase.stderr);
   assert.deepEqual(fs.readFileSync(output), previous);
   const diagnostics = JSON.parse(showcase.stdout).diagnostics;
@@ -823,7 +827,7 @@ test('Explainer Showcase rejects malformed source text with exact locations and 
 
   doc.meta.quality_profile = 'standard';
   write(dir, doc);
-  const overridden = run(['validate', 'explainer', input, '--quality', 'showcase', '--json']);
+  const overridden = await run(['validate', 'explainer', input, '--quality', 'showcase', '--json']);
   assert.equal(overridden.status, 1, overridden.stdout + overridden.stderr);
   assert.deepEqual(JSON.parse(overridden.stdout).diagnostics.map(issue => issue.code),
     ['explainer/malformed-text', 'explainer/malformed-text']);
@@ -831,7 +835,7 @@ test('Explainer Showcase rejects malformed source text with exact locations and 
   doc.answer.summary = 'The original glyphs remain valid 😀 �.';
   doc.panels[0].blocks[0].text = 'A valid surrogate pair and a deliberate replacement character.';
   write(dir, doc);
-  const corrected = run(['validate', 'explainer', input, '--quality', 'showcase', '--json']);
+  const corrected = await run(['validate', 'explainer', input, '--quality', 'showcase', '--json']);
   assert.equal(corrected.status, 0, corrected.stdout + corrected.stderr);
 
   const native = {
@@ -843,7 +847,7 @@ test('Explainer Showcase rejects malformed source text with exact locations and 
   fs.writeFileSync(nativeFile, JSON.stringify(native));
   doc.panels[0].blocks.push({ id: 'request-flow', type: 'diagram', diagramType: 'sequence', source: path.basename(nativeFile) });
   write(dir, doc);
-  const nested = run(['validate', 'explainer', input, '--quality', 'showcase', '--json']);
+  const nested = await run(['validate', 'explainer', input, '--quality', 'showcase', '--json']);
   assert.equal(nested.status, 1, nested.stdout + nested.stderr);
   const nativeIssue = JSON.parse(nested.stdout).diagnostics.find(issue => issue.evidence.native?.code === 'source/malformed-text');
   assert.equal(nativeIssue?.subject.input, nativeFile);
@@ -856,14 +860,14 @@ test('Explainer Showcase rejects malformed source text with exact locations and 
   assert.deepEqual(rebased.supportedFixes, nativeIssue.supportedFixes);
 });
 
-test('Explainer Showcase points malformed shorthand text to its authored row', t => {
+test('Explainer Showcase points malformed shorthand text to its authored row', async t => {
   const input = path.join(temporary(t), 'request.md');
   fs.writeFileSync(input, [
     '# Request', '', 'The API reads from storage.', '', '## What happens? {#request}', '',
     '@sequence id=flow', '| actor api | API | backend |', '| actor db | DB\u0000 | database |',
     '| api | db | Read |', '',
   ].join('\n'));
-  const result = run(['validate', 'explainer', input, '--quality', 'showcase', '--json']);
+  const result = await run(['validate', 'explainer', input, '--quality', 'showcase', '--json']);
   assert.equal(result.status, 1, result.stdout + result.stderr);
   const issue = JSON.parse(result.stdout).diagnostics.find(entry => entry.code === 'explainer/malformed-text');
   assert.equal(issue?.subject.input, input);
@@ -874,13 +878,13 @@ test('Explainer Showcase points malformed shorthand text to its authored row', t
   ]);
 });
 
-test('explainer finalize checks the candidate SHA before parsing or preparing changed drafts', t => {
+test('explainer finalize checks the candidate SHA before parsing or preparing changed drafts', async t => {
   const dir = temporary(t);
   const document = fixture();
   const input = write(dir, document);
   const output = path.join(dir, 'publication', 'page.html');
   const receiptPath = path.join(dir, 'evidence', 'finalize.json');
-  const validation = run(['validate', 'explainer', input, '--quality', 'showcase', '--json']);
+  const validation = await run(['validate', 'explainer', input, '--quality', 'showcase', '--json']);
   assert.equal(validation.status, 0, validation.stdout + validation.stderr);
   const { candidate } = JSON.parse(validation.stdout);
   const finalize = (...flags) => run(['finalize', 'explainer', input, output, '--receipt', receiptPath, ...flags, '--json']);
@@ -892,7 +896,7 @@ test('explainer finalize checks the candidate SHA before parsing or preparing ch
   const malformed = '{\n  broken';
   for (const bytes of [changedProse, JSON.stringify(document), malformed]) {
     fs.writeFileSync(input, bytes);
-    const result = finalize('--candidate-sha256', candidate.sha256);
+    const result = await finalize('--candidate-sha256', candidate.sha256);
     assert.equal(result.status, 1, result.stdout + result.stderr);
     const [issue] = JSON.parse(result.stdout).diagnostics;
     assert.equal(issue.code, 'finalize/candidate-changed');
@@ -901,7 +905,7 @@ test('explainer finalize checks the candidate SHA before parsing or preparing ch
     assert.equal(fs.existsSync(path.dirname(output)), false);
     assert.equal(fs.existsSync(path.dirname(receiptPath)), false);
   }
-  const unparseable = finalize('--candidate-sha256', sha(malformed));
+  const unparseable = await finalize('--candidate-sha256', sha(malformed));
   assert.equal(unparseable.status, 1, unparseable.stdout + unparseable.stderr);
   assert.match(JSON.parse(unparseable.stdout).diagnostics[0].code, /^explainer\/parse-/);
   assert.equal(fs.existsSync(path.dirname(output)), false);
@@ -909,19 +913,19 @@ test('explainer finalize checks the candidate SHA before parsing or preparing ch
 
   write(dir, document);
   const childPath = path.join(dir, 'invalid-child.json');
-  const aliased = run(['finalize', 'explainer', input, output, '--receipt', childPath, '--json']);
+  const aliased = await run(['finalize', 'explainer', input, output, '--receipt', childPath, '--json']);
   assert.equal(aliased.status, 1, aliased.stdout + aliased.stderr);
   assert.match(JSON.parse(aliased.stdout).diagnostics[0].message, /input/i);
   assert.equal(fs.readFileSync(childPath, 'utf8'), '{invalid');
   assert.equal(fs.existsSync(path.dirname(output)), false);
 });
 
-test('explainer finalize persists failed child preparation and rebases width advice to the full draft', t => {
+test('explainer finalize persists failed child preparation and rebases width advice to the full draft', async t => {
   const dir = temporary(t);
   const document = fixture();
   const input = write(dir, document);
   const output = path.join(dir, 'page.html');
-  const delivered = run(['deliver', 'explainer', input, output, '--json']);
+  const delivered = await run(['deliver', 'explainer', input, output, '--json']);
   assert.equal(delivered.status, 0, delivered.stdout + delivered.stderr);
   const previous = fs.readFileSync(output);
   document.panels[0].blocks.push({
@@ -936,7 +940,7 @@ test('explainer finalize persists failed child preparation and rebases width adv
   write(dir, document);
   const receiptPath = path.join(dir, 'custom.json');
   const finalize = () => run(['finalize', 'explainer', input, output, '--receipt', receiptPath, '--json']);
-  const result = finalize();
+  const result = await finalize();
   assert.equal(result.status, 1, result.stdout + result.stderr);
   const summary = JSON.parse(result.stdout);
   const full = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
@@ -962,7 +966,7 @@ test('explainer finalize persists failed child preparation and rebases width adv
   assert.equal(repair.kind, 'optional-viewbox-width');
   assert.deepEqual(repair.changes.map(change => change.path), [pointer]);
   write(dir, applyRepairChanges(document, repair.changes));
-  const repaired = finalize();
+  const repaired = await finalize();
   assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
 });
 
@@ -979,11 +983,11 @@ test('inline advice rebases only the edit operand and preserves quoted text', ()
   }
 });
 
-test('finalize reports a missing out-dir value as a structured argument error', t => {
+test('finalize reports a missing out-dir value as a structured argument error', async t => {
   const dir = temporary(t);
   const input = write(dir);
   for (const option of ['--out-dir', '--out-dir=']) {
-    const result = run(['finalize', 'explainer', input, path.join(dir, 'page.html'), option, '--json']);
+    const result = await run(['finalize', 'explainer', input, path.join(dir, 'page.html'), option, '--json']);
     assert.equal(result.status, 2, result.stdout + result.stderr);
     const [issue] = JSON.parse(result.stdout).diagnostics;
     assert.equal(issue.code, 'cli/missing-option-value');
@@ -996,73 +1000,73 @@ test('finalize reports a missing out-dir value as a structured argument error', 
 test('explainer prepared resource mutation fails before overwriting last good HTML',async t=>{
   const dir=temporary(t),doc=fixture();doc.panels[0].blocks.push({id:'contained-image',type:'image',path:'asset.png',alt:'A contained test image'});
   const input=write(dir,doc),output=path.join(dir,'result.html');fs.writeFileSync(path.join(dir,'asset.png'),png);
-  const delivered=run(['deliver','explainer',input,output,'--json']);assert.equal(delivered.status,0,delivered.stdout+delivered.stderr);const previous=fs.readFileSync(output);
+  const delivered=await run(['deliver','explainer',input,output,'--json']);assert.equal(delivered.status,0,delivered.stdout+delivered.stderr);const previous=fs.readFileSync(output);
   const prepared=await prepareExplainer(fs.readFileSync(input,'utf8'),{inputPath:input});const preparedPath=writePreparedBundle(dir,prepared);
   fs.writeFileSync(path.join(dir,'asset.png'),Buffer.concat([png,Buffer.from('mutation')]));
-  const result=run(['deliver','explainer',input,output,'--json'],{ARCHIFY_EXPLAINER_PREPARED:preparedPath});assert.equal(result.status,1);assert.ok(JSON.parse(result.stdout).diagnostics.some(d=>d.code==='explainer/dependency-changed'));assert.deepEqual(fs.readFileSync(output),previous);
+  const result=await run(['deliver','explainer',input,output,'--json'],{ARCHIFY_EXPLAINER_PREPARED:preparedPath});assert.equal(result.status,1);assert.ok(JSON.parse(result.stdout).diagnostics.some(d=>d.code==='explainer/dependency-changed'));assert.deepEqual(fs.readFileSync(output),previous);
 });
 
 test('explainer refuses a prepared bundle bound to different original source bytes',async t=>{
   const dir=temporary(t),input=write(dir),output=path.join(dir,'result.html');fs.writeFileSync(output,'last good artifact');
   const prepared=await prepareExplainer(fs.readFileSync(input,'utf8'),{inputPath:input});const preparedPath=writePreparedBundle(dir,prepared);fs.appendFileSync(input,'\n');
-  const result=run(['deliver','explainer',input,output,'--json'],{ARCHIFY_EXPLAINER_PREPARED:preparedPath});assert.equal(result.status,1);assert.equal(JSON.parse(result.stdout).diagnostics[0].code,'explainer/prepared-mismatch');assert.equal(fs.readFileSync(output,'utf8'),'last good artifact');
+  const result=await run(['deliver','explainer',input,output,'--json'],{ARCHIFY_EXPLAINER_PREPARED:preparedPath});assert.equal(result.status,1);assert.equal(JSON.parse(result.stdout).diagnostics[0].code,'explainer/prepared-mismatch');assert.equal(fs.readFileSync(output,'utf8'),'last good artifact');
 });
 
-test('explainer direct render resolves contained resources against author directory',t=>{
+test('explainer direct render resolves contained resources against author directory',async t=>{
   const dir=temporary(t),doc=fixture();doc.panels[0].blocks.push({id:'contained-image',type:'image',path:'asset.png',alt:'A contained test image'});
   const input=write(dir,doc),output=path.join(dir,'result.html');fs.writeFileSync(path.join(dir,'asset.png'),png);
-  const rendered=run(['render','explainer',input,output]);assert.equal(rendered.status,0,rendered.stderr);assert.ok(fs.readFileSync(output,'utf8').includes('data:image/png;base64,'));
+  const rendered=await run(['render','explainer',input,output]);assert.equal(rendered.status,0,rendered.stderr);assert.ok(fs.readFileSync(output,'utf8').includes('data:image/png;base64,'));
 });
 
-test('explainer finalize opts into the browser gate and reports unavailability',t=>{
+test('explainer finalize opts into the browser gate and reports unavailability',async t=>{
   const dir=temporary(t),input=write(dir),output=path.join(dir,'final.html');
-  const result=run(['finalize','explainer',input,output,'--browser-check','--json'],{ARCHIFY_CHROME:''});assert.equal(result.status,2,result.stdout+result.stderr);
+  const result=await run(['finalize','explainer',input,output,'--browser-check','--json'],{ARCHIFY_CHROME:''});assert.equal(result.status,2,result.stdout+result.stderr);
   const receipt=JSON.parse(result.stdout);assert.deepEqual(receipt.gates,{validate:'pass',deliver:'pass',check:'pass','browser-check':'skipped'});assert.deepEqual(receipt.browserCheck,{requested:true,ran:false});assert.equal(receipt.quality,'showcase');assert.equal(receipt.specification.sha256,sha(fs.readFileSync(input)));assert.equal(receipt.ok,false);
 });
 
 test('explainer prepared bundle cannot follow same-byte draft into a different author directory',async t=>{
   const dir=temporary(t),input=write(dir),subdir=path.join(dir,'moved');fs.mkdirSync(subdir);const moved=path.join(subdir,'author-draft.json');fs.copyFileSync(input,moved);
   const prepared=await prepareExplainer(fs.readFileSync(input,'utf8'),{inputPath:input});const preparedPath=writePreparedBundle(dir,prepared),output=path.join(dir,'result.html');fs.writeFileSync(output,'last good');
-  const result=run(['deliver','explainer',moved,output,'--json'],{ARCHIFY_EXPLAINER_PREPARED:preparedPath});assert.equal(result.status,1);assert.equal(JSON.parse(result.stdout).diagnostics[0].evidence.reason,'draft-path-mismatch');assert.equal(fs.readFileSync(output,'utf8'),'last good');
+  const result=await run(['deliver','explainer',moved,output,'--json'],{ARCHIFY_EXPLAINER_PREPARED:preparedPath});assert.equal(result.status,1);assert.equal(JSON.parse(result.stdout).diagnostics[0].evidence.reason,'draft-path-mismatch');assert.equal(fs.readFileSync(output,'utf8'),'last good');
 });
 
-test('explainer public writing modes warn, reject strict drafts, and permit explicit off',t=>{
+test('explainer public writing modes warn, reject strict drafts, and permit explicit off',async t=>{
   const dir=temporary(t),document=fixture();document.panels[0].blocks[0].text='We will perform an analysis of each and every request.';const input=write(dir,document),output=path.join(dir,'result.html');
-  const warning=run(['deliver','explainer',input,output,'--writing','warn','--json']);assert.equal(warning.status,0,warning.stdout+warning.stderr);assert.ok(JSON.parse(warning.stdout).diagnostics.some(d=>d.code.startsWith('explainer/writing-')&&d.severity==='warning'));assert.equal(bundle(output).writingMode,'warn');const previous=fs.readFileSync(output);
+  const warning=await run(['deliver','explainer',input,output,'--writing','warn','--json']);assert.equal(warning.status,0,warning.stdout+warning.stderr);assert.ok(JSON.parse(warning.stdout).diagnostics.some(d=>d.code.startsWith('explainer/writing-')&&d.severity==='warning'));assert.equal(bundle(output).writingMode,'warn');const previous=fs.readFileSync(output);
   for(const command of ['validate','deliver','finalize']) {
-    const result=run([command,'explainer',input,...(command==='validate'?[]:[output]),'--writing','strict','--json']);assert.equal(result.status,1,result.stdout+result.stderr);assert.ok(JSON.parse(result.stdout).diagnostics.some(d=>d.code.startsWith('explainer/writing-')&&d.severity==='error'));assert.deepEqual(fs.readFileSync(output),previous);
+    const result=await run([command,'explainer',input,...(command==='validate'?[]:[output]),'--writing','strict','--json']);assert.equal(result.status,1,result.stdout+result.stderr);assert.ok(JSON.parse(result.stdout).diagnostics.some(d=>d.code.startsWith('explainer/writing-')&&d.severity==='error'));assert.deepEqual(fs.readFileSync(output),previous);
   }
-  const disabled=run(['deliver','explainer',input,output,'--writing=off','--json']);assert.equal(disabled.status,0,disabled.stdout+disabled.stderr);assert.equal(bundle(output).writingMode,'off');assert.ok(!(JSON.parse(disabled.stdout).diagnostics||[]).some(d=>d.code.startsWith('explainer/writing-')));
-  const validation = run(['validate', 'explainer', input, '--writing', 'off', '--json']);
+  const disabled=await run(['deliver','explainer',input,output,'--writing=off','--json']);assert.equal(disabled.status,0,disabled.stdout+disabled.stderr);assert.equal(bundle(output).writingMode,'off');assert.ok(!(JSON.parse(disabled.stdout).diagnostics||[]).some(d=>d.code.startsWith('explainer/writing-')));
+  const validation = await run(['validate', 'explainer', input, '--writing', 'off', '--json']);
   assert.equal(validation.status, 0, validation.stdout + validation.stderr);
   const { command, arguments: args } = JSON.parse(validation.stdout).nextAction;
   assert.equal(command, 'finalize');
   assert.deepEqual(args.slice(args.indexOf('--writing'), args.indexOf('--writing') + 2), ['--writing', 'off']);
-  const replay = run([command, ...args.map(arg => arg === '<output.html>' ? output : arg)]);
+  const replay = await run([command, ...args.map(arg => arg === '<output.html>' ? output : arg)]);
   assert.equal(replay.status, 0, replay.stdout + replay.stderr);
   assert.equal(bundle(output).writingMode, 'off');
   assert.ok(JSON.parse(replay.stdout).diagnostics.every(d => !d.code.startsWith('explainer/writing-')));
-  const native=run(['validate','workflow',input,'--writing','strict','--json']);assert.equal(native.status,2,native.stdout+native.stderr);assert.equal(JSON.parse(native.stdout).diagnostics[0].code,'cli/unsupported-option');
+  const native=await run(['validate','workflow',input,'--writing','strict','--json']);assert.equal(native.status,2,native.stdout+native.stderr);assert.equal(JSON.parse(native.stdout).diagnostics[0].code,'cli/unsupported-option');
 });
 
 test('explainer prepared writing mode cannot silently change across stages',async t=>{
   const dir=temporary(t),input=write(dir),output=path.join(dir,'result.html');fs.writeFileSync(output,'last good');const prepared=await prepareExplainer(fs.readFileSync(input,'utf8'),{inputPath:input,writingMode:'off'});const preparedPath=writePreparedBundle(dir,prepared);
-  const result=run(['deliver','explainer',input,output,'--writing','strict','--json'],{ARCHIFY_EXPLAINER_PREPARED:preparedPath});assert.equal(result.status,1);assert.equal(JSON.parse(result.stdout).diagnostics[0].evidence.reason,'writing-mode-mismatch');assert.equal(fs.readFileSync(output,'utf8'),'last good');
+  const result=await run(['deliver','explainer',input,output,'--writing','strict','--json'],{ARCHIFY_EXPLAINER_PREPARED:preparedPath});assert.equal(result.status,1);assert.equal(JSON.parse(result.stdout).diagnostics[0].evidence.reason,'writing-mode-mismatch');assert.equal(fs.readFileSync(output,'utf8'),'last good');
 });
 
-test('default explainer finalize succeeds without discovering or launching a browser',t=>{
+test('default explainer finalize succeeds without discovering or launching a browser',async t=>{
  const dir=temporary(t),input=write(dir),output=path.join(dir,'fast.html');
- const result=run(['finalize','explainer',input,output,'--json'],{ARCHIFY_CHROME:path.join(dir,'does-not-exist')});assert.equal(result.status,0,result.stdout+result.stderr);
+ const result=await run(['finalize','explainer',input,output,'--json'],{ARCHIFY_CHROME:path.join(dir,'does-not-exist')});assert.equal(result.status,0,result.stdout+result.stderr);
  const summary=JSON.parse(result.stdout);assert.deepEqual(summary.gates,{validate:'pass',deliver:'pass',check:'pass','browser-check':'not-run'});assert.deepEqual(summary.browserCheck,{requested:false,ran:false});assert.equal(summary.ok,true);
  const full=JSON.parse(fs.readFileSync(summary.evidence.receipt,'utf8'));assert.deepEqual(full.browserCheck,summary.browserCheck);assert.equal(full.stages['browser-check'].execution,'not-requested');
 });
 
-test('CR-only drafts return structured failures through public commands and preserve output (#1083)',t=>{
+test('CR-only drafts return structured failures through public commands and preserve output (#1083)',async t=>{
   const dir=temporary(t),input=path.join(dir,'cr-only.md'),output=path.join(dir,'result.html');
   const source='# Title\r\rAnswer.\r\r## Question\r\rText.\r';
   fs.writeFileSync(input,source);fs.writeFileSync(output,'previous verified artifact');
   for(const command of ['validate','deliver','finalize']) {
-    const result=run([command,'explainer',input,...(command==='validate'?[]:[output]),'--json']);
+    const result=await run([command,'explainer',input,...(command==='validate'?[]:[output]),'--json']);
     assert.equal(result.status,1,result.stdout+result.stderr);
     const receipt=JSON.parse(result.stdout);
     assert.ok(receipt.diagnostics.some(entry=>entry.code.startsWith('explainer/parse-')),result.stdout);
@@ -1074,13 +1078,13 @@ test('CR-only drafts return structured failures through public commands and pres
 });
 
 
-test('literal heading separators survive public validate, deliver and finalize (#1083)',t=>{
+test('literal heading separators survive public validate, deliver and finalize (#1083)',async t=>{
   const dir=temporary(t),input=path.join(dir,'headings.md'),output=path.join(dir,'result.html');
   for(const separator of ['\r','\u2028','\u2029']) {
     const source=`# Title${separator}continued {#heading}\n\nAnswer.\n\n## Question${separator}continued {#question span=7}\n\nText.\n`;
     fs.writeFileSync(input,source);
     for(const command of ['validate','deliver','finalize']) {
-      const result=run([command,'explainer',input,...(command==='validate'?[]:[output]),'--json']);
+      const result=await run([command,'explainer',input,...(command==='validate'?[]:[output]),'--json']);
       assert.equal(result.status,0,result.stdout+result.stderr);
       assert.equal(JSON.parse(result.stdout).ok,true,result.stdout);
       if(command!=='validate') {
@@ -1097,13 +1101,13 @@ test('literal heading separators survive public validate, deliver and finalize (
   }
 });
 
-test('workflow shorthand carries page locale into rendered lane labels (#1082)',t=>{
+test('workflow shorthand carries page locale into rendered lane labels (#1082)',async t=>{
   const dir=temporary(t);
   for(const [locale,label] of [['en','Branch 1'],['es','Branch 1'],['zh-CN','分支 1'],['zh-TW','分支 1'],['zh-Hant','分支 1'],[undefined,'分支 1']]) {
     const input=path.join(dir,`${locale||'default'}.md`),output=path.join(dir,`${locale||'default'}.html`);
     const source=`# Release flow\n\nA build either ships or rolls back.\n\n${locale?`@meta locale=${locale}\n\n`:''}## How does a release branch? {#question}\n\n@workflow id=flow\n| a | Build | backend |\n| b | Ship | backend |\n| c | Roll back | backend |\n| a > b | green |\n| a > c | red |\n`;
     fs.writeFileSync(input,source);
-    const result=run(['deliver','explainer',input,output,'--quality','standard','--json']);
+    const result=await run(['deliver','explainer',input,output,'--quality','standard','--json']);
     assert.equal(result.status,0,result.stdout+result.stderr);
     const frozen=bundle(output),html=fs.readFileSync(output,'utf8');
     assert.equal(frozen.draftOmitted,true);assert.equal(frozen.source.sha256,sha(fs.readFileSync(input)));
@@ -1132,7 +1136,7 @@ test('page title links validate against prepared external native targets',async 
   });
 });
 
-test('failed speculative step-edge deduplication does not leak child diagnostics into render-explainer JSON output',t=>{
+test('failed speculative step-edge deduplication does not leak child diagnostics into render-explainer JSON output',async t=>{
   const dir=temporary(t),document=fixture();
   const badDataflow={
     schema_version:1,diagram_type:'dataflow',
@@ -1150,7 +1154,7 @@ test('failed speculative step-edge deduplication does not leak child diagnostics
     {id:'steps',type:'steps',items:[{id:'s1',text:'Load',target:{diagram:'flow-view',edges:['load','load']}}]},
   ];
   const input=write(dir,document),output=path.join(dir,'out.html');
-  const result=run(['validate','explainer',input,'--quality','showcase','--json']);
+  const result=await run(['validate','explainer',input,'--quality','showcase','--json']);
   assert.notEqual(result.status,0);
   const receipt=JSON.parse(result.stdout);
   assert.ok(receipt.diagnostics.every(d=>d.code==='explainer/duplicate-reference'),JSON.stringify(receipt.diagnostics));
@@ -1158,7 +1162,7 @@ test('failed speculative step-edge deduplication does not leak child diagnostics
   void output;
 });
 
-test('explainer finalize guards declared image paths, invalid UTF-8, preparation I/O receipts, and plain-text error output', t => {
+test('explainer finalize guards declared image paths, invalid UTF-8, preparation I/O receipts, and plain-text error output', async t => {
   const dir = temporary(t);
   const output = path.join(dir, 'out.html');
 
@@ -1169,14 +1173,14 @@ test('explainer finalize guards declared image paths, invalid UTF-8, preparation
   fs.writeFileSync(protectedFile, protectedBytes);
   collisionDoc.panels[0].blocks.push({ id: 'bad-img', type: 'image', path: 'mistaken-image.json', alt: 'Not an image' });
   const collisionInput = write(dir, collisionDoc);
-  const collided = run(['finalize', 'explainer', collisionInput, output, '--receipt', protectedFile, '--json']);
+  const collided = await run(['finalize', 'explainer', collisionInput, output, '--receipt', protectedFile, '--json']);
   assert.equal(collided.status, 1, collided.stdout + collided.stderr);
   assert.equal(fs.readFileSync(protectedFile, 'utf8'), protectedBytes);
 
   // 2. Invalid UTF-8 bytes report explainer/source-encoding on finalize just like validate.
   const invalidUtf8 = path.join(dir, 'invalid-utf8.md');
   fs.writeFileSync(invalidUtf8, Buffer.from([0xff, 0xfe, 0x23, 0x20, 0x54]));
-  const utf8Result = run(['finalize', 'explainer', invalidUtf8, output, '--json']);
+  const utf8Result = await run(['finalize', 'explainer', invalidUtf8, output, '--json']);
   assert.equal(utf8Result.status, 1, utf8Result.stdout + utf8Result.stderr);
   assert.equal(JSON.parse(utf8Result.stdout).diagnostics[0].code, 'explainer/source-encoding');
 
@@ -1184,7 +1188,7 @@ test('explainer finalize guards declared image paths, invalid UTF-8, preparation
   const validInput = path.join(dir, 'valid-draft.json');
   fs.writeFileSync(validInput, JSON.stringify(fixture(), null, 2));
   const ioReceipt = path.join(dir, 'io-receipt.json');
-  const ioFail = run(['finalize', 'explainer', validInput, output, '--receipt', ioReceipt, '--json'], {
+  const ioFail = await run(['finalize', 'explainer', validInput, output, '--receipt', ioReceipt, '--json'], {
     TMPDIR: path.join(dir, 'missing-tmpdir'),
   });
   assert.equal(ioFail.status, 1, ioFail.stdout + ioFail.stderr);
@@ -1201,7 +1205,7 @@ test('explainer finalize guards declared image paths, invalid UTF-8, preparation
   chartDoc.panels[0].blocks.push({ id: 'sales', type: 'chart', data: { path: 'ambiguous.csv', kind: 'bar', x: 'name', y: ['value'] } });
   const chartInput = path.join(dir, 'chart-draft.json');
   fs.writeFileSync(chartInput, JSON.stringify(chartDoc, null, 2));
-  const plainFail = run(['finalize', 'explainer', chartInput, output, '--quality', 'showcase']);
+  const plainFail = await run(['finalize', 'explainer', chartInput, output, '--quality', 'showcase']);
   assert.equal(plainFail.status, 1, plainFail.stdout + plainFail.stderr);
   assert.match(plainFail.stderr, /\[explainer\/chart-data\].*Column "value" in data row 1/);
   assert.match(plainFail.stderr, /Fix: Confirm the recorded number in the source/);

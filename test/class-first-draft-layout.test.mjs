@@ -1,6 +1,6 @@
+import { runCliInProcess, runRendererInProcess } from './helpers/cli.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,15 +12,14 @@ import { routeHugs } from './helpers/route-hugs.mjs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
 const renderer = path.join(skillRoot, 'renderers', 'class', 'render-class.mjs');
-const cli = path.join(skillRoot, 'bin', 'archify.mjs');
 const fixtures = path.join(__dirname, 'fixtures', 'class-first-draft');
 
-function render(diagram, env = process.env) {
+async function render(diagram, env = process.env) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-class-first-draft-'));
   const input = path.join(directory, 'candidate.json');
   const output = path.join(directory, 'candidate.html');
   fs.writeFileSync(input, JSON.stringify(diagram));
-  const result = spawnSync(process.execPath, [renderer, input, output], { cwd: directory, encoding: 'utf8', env });
+  const result = await runRendererInProcess([renderer, input, output], { cwd: directory, env });
   return { ...result, input, output, html: result.status === 0 ? fs.readFileSync(output, 'utf8') : '' };
 }
 
@@ -66,11 +65,11 @@ function properCrossings(html, { includeSharedEndpoints = false } = {}) {
 }
 
 for (const name of ['notifications', 'repository', 'shapes']) {
-  test(`unpinned class first draft "${name}" passes showcase without a crossing or a repair`, t => {
+  test(`unpinned class first draft "${name}" passes showcase without a crossing or a repair`, async t => {
     const diagram = JSON.parse(fs.readFileSync(path.join(fixtures, `${name}.class.json`), 'utf8'));
     assert.equal(diagram.meta.quality_profile, 'showcase');
     const env = { ...process.env, ARCHIFY_QUALITY_PROFILE: 'showcase' };
-    const result = render(diagram, env);
+    const result = await render(diagram, env);
     t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.deepEqual(properCrossings(result.html), []);
@@ -83,7 +82,7 @@ for (const name of ['notifications', 'repository', 'shapes']) {
       assert.deepEqual(properCrossings(result.html, { includeSharedEndpoints: true }), []);
       const explicitAuto = structuredClone(diagram);
       explicitAuto.relationships.find(relationship => relationship.id === 'r_store').route = 'auto';
-      const automatic = render(explicitAuto, env);
+      const automatic = await render(explicitAuto, env);
       t.after(() => fs.rmSync(path.dirname(automatic.input), { recursive: true, force: true }));
       assert.equal(automatic.status, 0, automatic.stdout + automatic.stderr);
       assert.deepEqual(routes(automatic.html).find(route => route.id === 'r_store').points, storeRoute.points);
@@ -92,14 +91,14 @@ for (const name of ['notifications', 'repository', 'shapes']) {
     const command = name === 'notifications'
       ? ['validate', 'class', result.input, '--quality', 'showcase', '--json']
       : ['check', result.output, '--json'];
-    const checked = spawnSync(process.execPath, [cli, ...command], { encoding: 'utf8' });
+    const checked = await runCliInProcess(command);
     assert.equal(checked.status, 0, checked.stdout + checked.stderr);
   });
 }
 
-test('the repository draft keeps the "publishes" label off the Order type', () => {
+test('the repository draft keeps the "publishes" label off the Order type', async () => {
   const diagram = JSON.parse(fs.readFileSync(path.join(fixtures, 'repository.class.json'), 'utf8'));
-  const result = render(diagram);
+  const result = await render(diagram);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const order = [...svgOf(result.html).matchAll(/data-node-id="order"[\s\S]{0,400}?<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/g)]
     .map((match) => ({ x: +match[1], y: +match[2], width: +match[3], height: +match[4] }))[0];
@@ -107,13 +106,13 @@ test('the repository draft keeps the "publishes" label off the Order type', () =
   for (const label of labelBoxes(result.html)) assert.ok(!rectsOverlap(label, order), `label ${label.id} overlaps Order`);
 });
 
-test('a pinned label point is never moved by the automatic placer', () => {
+test('a pinned label point is never moved by the automatic placer', async () => {
   const diagram = JSON.parse(fs.readFileSync(path.join(fixtures, 'shapes.class.json'), 'utf8'));
   const relationship = diagram.relationships.find((entry) => entry.label);
-  const before = render(diagram);
+  const before = await render(diagram);
   const [authored] = labelBoxes(before.html).filter((box) => box.id === relationship.id);
   relationship.labelAt = [authored.x + authored.width / 2 + 4, authored.y + 10];
-  const pinned = render(diagram);
+  const pinned = await render(diagram);
   assert.equal(pinned.status, 0, pinned.stdout + pinned.stderr);
   const [moved] = labelBoxes(pinned.html).filter((box) => box.id === relationship.id);
   assert.equal(moved.x, authored.x + 4);
@@ -131,11 +130,11 @@ function gridDiagram(title, cells, relationships) {
   };
 }
 
-test('an automatic route around a single row blocker passes in two bends', t => {
+test('an automatic route around a single row blocker passes in two bends', async t => {
   const diagram = gridDiagram('Invoice recovery across an archive', [
     ['invoice', 'InvoiceService', 0, 0], ['archive', 'ArchiveSnapshot', 0, 1], ['recover', 'RecoveryWorker', 0, 2],
   ], [['requests_recovery', 'invoice', 'recover', 'dependency', 'requests recovery']]);
-  const result = render(diagram);
+  const result = await render(diagram);
   t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.equal(routes(result.html)[0].points.length, 4);
@@ -145,20 +144,20 @@ test('an automatic route around a single row blocker passes in two bends', t => 
   explicit.fromSide = 'right';
   explicit.toSide = 'left';
   explicit.via = [[342, 72], [342, 27], [663, 27], [663, 72]];
-  const pinned = render(diagram);
+  const pinned = await render(diagram);
   t.after(() => fs.rmSync(path.dirname(pinned.input), { recursive: true, force: true }));
   assert.equal(pinned.status, 0, pinned.stdout + pinned.stderr);
   assert.deepEqual(routes(pinned.html)[0].points, [[227, 72], ...explicit.via, [687, 72]]);
   assert.deepEqual(typeBoxes(pinned.html), typeBoxes(result.html));
 });
 
-test('stacked generalizations keep vertical endpoints around an intervening class', t => {
+test('stacked generalizations keep vertical endpoints around an intervening class', async t => {
   for (const kind of ['inheritance', 'realization']) {
     const diagram = gridDiagram('Stacked hierarchy', [
       ['parent', 'Parent', 0, 0], ['middle', 'Middle', 1, 0], ['child', 'Child', 2, 0],
     ], [['generalizes', 'child', 'parent', kind]]);
     if (kind === 'realization') diagram.types[0].kind = 'interface';
-    const result = render(diagram);
+    const result = await render(diagram);
     t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
     assert.equal(result.status, 0, result.stdout + result.stderr);
     const [route] = routes(result.html);
@@ -174,7 +173,7 @@ test('stacked generalizations keep vertical endpoints around an intervening clas
   }
 });
 
-test('opposite directions keep distinct lanes between offset classes', t => {
+test('opposite directions keep distinct lanes between offset classes', async t => {
   const diagram = gridDiagram('Nested store references', [
     ['store', 'DocumentStore', 0, 1], ['preview', 'DocumentPreview', 1, 0],
     ['library', 'DocumentLibrary', 1, 1], ['document', 'DocumentRevision', 1, 2],
@@ -185,7 +184,7 @@ test('opposite directions keep distinct lanes between offset classes', t => {
     ['d_preview', 'preview', 'store', 'association', 'references storage'],
     ['e_document', 'document', 'store', 'association', 'references storage'],
   ]);
-  const result = render(diagram);
+  const result = await render(diagram);
   t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const routeEntries = routes(result.html).map(route => ({ relation: route, points: route.points }));
