@@ -1,3 +1,4 @@
+import { runCliInProcess } from './helpers/cli.mjs';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { compileDataflow } from '../archify/renderers/dataflow/dataflow-compiler.mjs';
@@ -7,14 +8,10 @@ import { recordDiagnostic, withIsolatedDiagnosticRecording } from '../archify/re
 import { labelPoint, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 import { renderedArrowheadMasks } from './helpers/showcase-validation.mjs';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
-
-const cli = fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url));
 
 test('explicit zero-valued geometry and empty waypoints pin a Dataflow route', () => {
   const flow = { from: 'a', to: 'b', route: 'auto' };
@@ -25,7 +22,7 @@ test('explicit zero-valued geometry and empty waypoints pin a Dataflow route', (
   assert.equal(hasPinnedFlowGeometry({ ...flow, via: [] }), true);
 });
 
-function inspect(t, diagram, { quality, envQuality, withLayout = false } = {}) {
+async function inspect(t, diagram, { quality, envQuality, withLayout = false } = {}) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-dataflow-auto-'));
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
   const input = path.join(cwd, 'source.json');
@@ -36,7 +33,7 @@ function inspect(t, diagram, { quality, envQuality, withLayout = false } = {}) {
   if (envQuality !== undefined) env.ARCHIFY_QUALITY_PROFILE = envQuality;
   const qualityArgs = quality ? ['--quality', quality] : [];
   const layoutArgs = withLayout ? ['--with-layout'] : [];
-  const result = spawnSync(process.execPath, [cli, 'validate', 'dataflow', input, '--json', ...qualityArgs, ...layoutArgs], { encoding: 'utf8', env });
+  const result = await runCliInProcess(['validate', 'dataflow', input, '--json', ...qualityArgs, ...layoutArgs], { env });
   assert.equal(fs.readFileSync(input, 'utf8'), source, 'automatic layout must not rewrite authored input');
   const receipt = JSON.parse(result.stdout);
   return { result, receipt, input, output: path.join(cwd, 'diagram.html'), env, qualityArgs };
@@ -67,7 +64,7 @@ function pipeline() {
   };
 }
 
-test('Showcase requires a packed stage heading to fit above its nodes', t => {
+test('Showcase requires a packed stage heading to fit above its nodes', async t => {
   const label = '客戶交易對帳與後續處理'.repeat(6);
   const diagram = {
     schema_version: 1, diagram_type: 'dataflow',
@@ -79,25 +76,25 @@ test('Showcase requires a packed stage heading to fit above its nodes', t => {
     ],
     flows: [{ from: 'input', to: 'output', label: 'Save' }],
   };
-  const packed = inspect(t, diagram, { quality: 'showcase' }).receipt;
+  const packed = (await inspect(t, diagram, { quality: 'showcase' })).receipt;
   assert.equal(packed.ok, false);
   const issue = packed.diagnostics.find(({ code }) => code === 'dataflow/stage-header-overflow');
   assert.deepEqual(issue?.subject, { diagramType: 'dataflow', stageIndex: 0, path: '/stages/0/label' });
   assert.ok(issue.evidence.requiredSingleLineWidthPx > issue.evidence.availableWidthPx);
   assert.ok(issue.evidence.wrappedLines > 1);
   assert.ok(issue.evidence.lastLineBottomY > issue.evidence.firstNodeY - 4);
-  assert.equal(inspect(t, diagram, { quality: 'standard' }).receipt.ok, true);
+  assert.equal((await inspect(t, diagram, { quality: 'standard' })).receipt.ok, true);
 
   diagram.nodes[0].label = 'Customer reconciliation';
   diagram.nodes[0].width = 70;
-  const withNarrowNode = inspect(t, diagram, { quality: 'showcase' }).receipt;
+  const withNarrowNode = (await inspect(t, diagram, { quality: 'showcase' })).receipt;
   assert.equal(withNarrowNode.ok, false);
   assert.ok(withNarrowNode.diagnostics.some(({ code }) => code === 'dataflow/node-label-overflow'));
   assert.ok(withNarrowNode.diagnostics.some(({ code }) => code === 'dataflow/stage-header-overflow'));
   assert.ok(withNarrowNode.diagnostics.every(({ evidence }) => evidence.verifiedRepair === undefined));
 
   diagram.meta.viewBox = [410, 400];
-  const withNarrowCanvas = inspect(t, diagram, { quality: 'showcase' }).receipt;
+  const withNarrowCanvas = (await inspect(t, diagram, { quality: 'showcase' })).receipt;
   assert.equal(withNarrowCanvas.ok, false);
   for (const code of ['dataflow/node-label-overflow', 'dataflow/stage-canvas-width', 'dataflow/stage-header-overflow']) {
     assert.ok(withNarrowCanvas.diagnostics.some(issue => issue.code === code), JSON.stringify(withNarrowCanvas.diagnostics));
@@ -106,10 +103,9 @@ test('Showcase requires a packed stage heading to fit above its nodes', t => {
   delete diagram.meta.viewBox;
 
   diagram.nodes[0] = { id: 'input', type: 'backend', label: 'Batch', stage: 0, row: 1 };
-  const roomy = inspect(t, diagram, { quality: 'showcase' });
+  const roomy = await inspect(t, diagram, { quality: 'showcase' });
   assert.equal(roomy.receipt.ok, true, JSON.stringify(roomy.receipt.diagnostics));
-  const rendered = spawnSync(process.execPath, [cli, 'render', 'dataflow', roomy.input, roomy.output, ...roomy.qualityArgs],
-    { encoding: 'utf8', env: roomy.env });
+  const rendered = await runCliInProcess(['render', 'dataflow', roomy.input, roomy.output, ...roomy.qualityArgs], { env: roomy.env });
   assert.equal(rendered.status, 0, rendered.stderr);
   const html = fs.readFileSync(roomy.output, 'utf8');
   const heading = html.match(/<text x="100" y="68"[^>]*>([\s\S]*?)<\/text>/)?.[1];
@@ -117,7 +113,7 @@ test('Showcase requires a packed stage heading to fit above its nodes', t => {
   assert.equal(heading.replace(/<[^>]+>/g, ''), `01 / ${label}`);
 });
 
-test('automatic Showcase fits primary labels within their stages on the first draft', t => {
+test('automatic Showcase fits primary labels within their stages on the first draft', async t => {
   const diagram = {
     schema_version: 1, diagram_type: 'dataflow',
     meta: { title: 'Reconciliation', output: 'diagram.html' },
@@ -129,7 +125,7 @@ test('automatic Showcase fits primary labels within their stages on the first dr
     ],
     flows: [{ from: 'input', to: 'process', label: 'Load' }, { from: 'process', to: 'output', label: 'Save' }],
   };
-  const { receipt } = inspect(t, diagram, { quality: 'showcase', withLayout: true });
+  const { receipt } = await inspect(t, diagram, { quality: 'showcase', withLayout: true });
   assert.equal(receipt.ok, true, JSON.stringify(receipt.diagnostics));
   assert.deepEqual(receipt.layout.nodes.map(({ label }) => label), [
     'Batch', 'Customer reconciliation', '客戶交易對帳與後續處理',
@@ -140,12 +136,12 @@ test('automatic Showcase fits primary labels within their stages on the first dr
   assert.ok(han.width > 112 && han.width <= 168);
 
   diagram.flows[0].fromSide = 'right';
-  const pinned = inspect(t, diagram, { quality: 'showcase' }).receipt;
+  const pinned = (await inspect(t, diagram, { quality: 'showcase' })).receipt;
   assert.ok(pinned.diagnostics.some(({ code, evidence }) =>
     code === 'dataflow/node-label-overflow' && evidence.widthPx === 112), JSON.stringify(pinned.diagnostics));
 });
 
-test('automatic dataflow width contains a nearby authored label without moving its pin', t => {
+test('automatic dataflow width contains a nearby authored label without moving its pin', async t => {
   const diagram = {
     schema_version: 1, diagram_type: 'dataflow',
     meta: { title: 'Pinned payload', output: 'diagram.html', quality_profile: 'showcase' },
@@ -157,9 +153,9 @@ test('automatic dataflow width contains a nearby authored label without moving i
     ],
     flows: [{ id: 'flow', from: 'sink', to: 'archive', label: 'versioned transaction payload contract', labelAt: [435, 225] }],
   };
-  const { result, receipt, input, output, env } = inspect(t, diagram);
+  const { result, receipt, input, output, env } = await inspect(t, diagram);
   assert.equal(result.status, 0, JSON.stringify(receipt));
-  const rendered = spawnSync(process.execPath, [cli, 'render', 'dataflow', input, output], { encoding: 'utf8', env });
+  const rendered = await runCliInProcess(['render', 'dataflow', input, output], { env });
   assert.equal(rendered.status, 0, rendered.stdout + rendered.stderr);
   const html = fs.readFileSync(output, 'utf8');
   const width = Number(html.match(/<svg viewBox="0 0 (\d+) /)[1]);
@@ -185,10 +181,10 @@ function longVerticalLabelDiagram(controls = {}) {
   };
 }
 
-function renderedFootprint(t, diagram) {
-  const { result, receipt, input, output, env } = inspect(t, diagram);
+async function renderedFootprint(t, diagram) {
+  const { result, receipt, input, output, env } = await inspect(t, diagram);
   assert.equal(result.status, 0, JSON.stringify(receipt));
-  const rendered = spawnSync(process.execPath, [cli, 'render', 'dataflow', input, output], { encoding: 'utf8', env });
+  const rendered = await runCliInProcess(['render', 'dataflow', input, output], { env });
   assert.equal(rendered.status, 0, rendered.stdout + rendered.stderr);
   const html = fs.readFileSync(output, 'utf8');
   return {
@@ -205,16 +201,16 @@ for (const [profile, name, controls] of [
   ['showcase', 'authored relative label controls', { labelDx: 20, labelDy: 40, labelSegment: 0 }],
   ['standard', 'authored relative label controls', { labelDx: 20, labelDy: 40, labelSegment: 0 }],
 ]) {
-  test(`automatic width includes the final ${profile} ${name} label footprint`, t => {
+  test(`automatic width includes the final ${profile} ${name} label footprint`, async t => {
     const diagram = longVerticalLabelDiagram(controls);
     diagram.meta.quality_profile = profile;
-    const actual = renderedFootprint(t, diagram);
+    const actual = await renderedFootprint(t, diagram);
     // Authored canvases retain their established placement policy. Give the
     // unpinned comparison a valid relative position to isolate node/route size.
     const wideDiagram = structuredClone(diagram);
     wideDiagram.meta.viewBox = [940, 398];
     if (name === 'unpinned') wideDiagram.flows[0].labelDy = 40;
-    const wide = renderedFootprint(t, wideDiagram);
+    const wide = await renderedFootprint(t, wideDiagram);
     assert.equal(actual.plates.length, 1);
     const [[left, , labelWidth]] = actual.plates;
     assert.ok(labelWidth > 480 && left > 0, 'complete label exceeds the compact canvas but has a valid left edge');
@@ -228,10 +224,10 @@ for (const [profile, name, controls] of [
   });
 }
 
-test('an authored narrow canvas still reports long-label overflow without resizing it', t => {
+test('an authored narrow canvas still reports long-label overflow without resizing it', async t => {
   const diagram = longVerticalLabelDiagram();
   diagram.meta.viewBox = [480, 398];
-  const { result, receipt } = inspect(t, diagram);
+  const { result, receipt } = await inspect(t, diagram);
   assert.notEqual(result.status, 0);
   const overflow = receipt.diagnostics.find(diagnostic => diagnostic.code === 'composition/label-canvas-containment');
   assert.ok(overflow);
@@ -239,13 +235,13 @@ test('an authored narrow canvas still reports long-label overflow without resizi
   assert.ok(overflow.evidence.overflowPx.right > 0);
 });
 
-test('five-stage unpinned pipeline passes first draft with complete text and projected typography', t => {
+test('five-stage unpinned pipeline passes first draft with complete text and projected typography', async t => {
   const diagram = pipeline();
-  const { result, receipt, input, output, env } = inspect(t, diagram);
+  const { result, receipt, input, output, env } = await inspect(t, diagram);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.equal(receipt.composition.metrics.desktopReadabilityIssues, 0);
   assert.ok(receipt.composition.metrics.minProjectedNodeTextPx >= 6);
-  const render = spawnSync(process.execPath, [cli, 'render', 'dataflow', input, output], { encoding: 'utf8', env });
+  const render = await runCliInProcess(['render', 'dataflow', input, output], { env });
   assert.equal(render.status, 0, render.stderr);
   const html = fs.readFileSync(output, 'utf8');
   assert.match(html, /viewBox="0 0 1068 512"/);
@@ -263,7 +259,7 @@ test('five-stage unpinned pipeline passes first draft with complete text and pro
   assert.equal(receipt.composition.metrics.maxBends, 0, 'aligned routes must remain straight');
 });
 
-test('spread vertical ports use perpendicular bridges without tiny interior segments', t => {
+test('spread vertical ports use perpendicular bridges without tiny interior segments', async t => {
   const diagram = pipeline();
   diagram.stages = [{ label: 'In' }, { label: 'Out' }];
   diagram.nodes = [
@@ -275,7 +271,7 @@ test('spread vertical ports use perpendicular bridges without tiny interior segm
     { from: 'a', to: 'b', label: 'local' },
     { from: 'a', to: 'c', label: 'remote', fromSide: 'bottom', toSide: 'top' },
   ];
-  const { result, receipt } = inspect(t, diagram);
+  const { result, receipt } = await inspect(t, diagram);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.equal(receipt.composition.metrics.microSegmentCount, 0);
   assert.equal(receipt.composition.metrics.shortInteriorSegmentCount, 0);
@@ -283,54 +279,54 @@ test('spread vertical ports use perpendicular bridges without tiny interior segm
 });
 
 for (const pin of [{ labelAt: [530, 176] }, { labelDx: 0 }, { labelDy: 0 }, { labelSegment: 0 }]) {
-  test(`authored ${Object.keys(pin)[0]} keeps its vertical-label collision`, t => {
+  test(`authored ${Object.keys(pin)[0]} keeps its vertical-label collision`, async t => {
     const diagram = pipeline();
     Object.assign(diagram.flows[2], pin);
-    const { result, receipt } = inspect(t, diagram);
+    const { result, receipt } = await inspect(t, diagram);
     assert.equal(result.status, 1);
     assert.ok(receipt.diagnostics.some(({ message }) => /Label "command" overlaps node "task"/.test(message)));
   });
 }
 
-test('explicit cross-row straight route and horizontal sides remain correctly rejected', t => {
+test('explicit cross-row straight route and horizontal sides remain correctly rejected', async t => {
   const diagram = pipeline();
   Object.assign(diagram.flows[3], { route: 'straight', fromSide: 'right', toSide: 'left' });
   diagram.nodes[4].row = 1;
-  const { result, receipt } = inspect(t, diagram);
+  const { result, receipt } = await inspect(t, diagram);
   assert.equal(result.status, 1);
   assert.ok(receipt.diagnostics.some(({ code }) => code === 'clean-flow/endpoint-side-direction'));
 });
 
-test('explicit canvas and node width retain the established typography and diagnostics', t => {
+test('explicit canvas and node width retain the established typography and diagnostics', async t => {
   const diagram = pipeline();
   diagram.meta.viewBox = [1180, 720];
   diagram.nodes[5].width = 160;
-  const { result, receipt } = inspect(t, diagram);
+  const { result, receipt } = await inspect(t, diagram);
   assert.equal(result.status, 1);
   assert.ok(receipt.diagnostics.some(({ message }) => /Label "command" overlaps node "task"/.test(message)));
   assert.ok(!receipt.diagnostics.some(({ message }) => /7\.7px legible minimum/.test(message)));
 });
 
-test('explicit wide adjacent nodes retain the 34px flow-length floor', t => {
+test('explicit wide adjacent nodes retain the 34px flow-length floor', async t => {
   const diagram = pipeline();
   diagram.meta.viewBox = [1080, 720];
   diagram.nodes[5].width = 200;
   diagram.nodes[6].width = 180;
-  const { result, receipt } = inspect(t, diagram);
+  const { result, receipt } = await inspect(t, diagram);
   assert.equal(result.status, 1);
   assert.ok(receipt.diagnostics.some(({ message }) => /too short \(25px; minimum 34px\)/.test(message)));
 });
 
-test('standard keeps default node sizing and label failure instead of silently restyling', t => {
+test('standard keeps default node sizing and label failure instead of silently restyling', async t => {
   const diagram = pipeline();
   diagram.meta.quality_profile = 'standard';
-  const { result, receipt } = inspect(t, diagram);
+  const { result, receipt } = await inspect(t, diagram);
   assert.equal(result.status, 1);
   assert.ok(receipt.diagnostics.some(({ message }) => /node "decoded" provides 104px/.test(message)));
   assert.ok(receipt.diagnostics.some(({ message }) => /Label "command" overlaps node "task"/.test(message)));
 });
 
-test('automatic labels recover beside their own route rather than escape to a distant island', t => {
+test('automatic labels recover beside their own route rather than escape to a distant island', async t => {
   const diagram = pipeline();
   diagram.stages = [{ label: 'In' }, { label: 'Out' }];
   diagram.nodes = [
@@ -340,7 +336,7 @@ test('automatic labels recover beside their own route rather than escape to a di
       sublabel: 'Long supporting description for target', height: 100 },
   ];
   diagram.flows = [{ from: 'a', to: 'b', label: 'Long asset description' }];
-  const { html } = renderedFootprint(t, diagram);
+  const { html } = await renderedFootprint(t, diagram);
   assert.ok(html.includes('Long asset description'));
   const plate = html.match(/<g data-detail="context"[^>]*>\s*<rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"/);
   assert.ok(plate);
@@ -351,7 +347,7 @@ test('automatic labels recover beside their own route rather than escape to a di
   assert.ok(distance >= 4 && distance <= 36, 'complete label stays beside its own connector');
 });
 
-test('automatic dataflow moves a blocking corridor to make room for a label beside its own route', t => {
+test('automatic dataflow moves a blocking corridor to make room for a label beside its own route', async t => {
   const diagram = {
     schema_version: 1, diagram_type: 'dataflow',
     meta: { title: 'Artifact processing', output: 'diagram.html', quality_profile: 'showcase' },
@@ -373,9 +369,9 @@ test('automatic dataflow moves a blocking corridor to make room for a label besi
       { id: 'f4', from: 'result', to: 'archive', label: 'metadata' },
     ],
   };
-  const { result, receipt, input, output, env } = inspect(t, diagram);
+  const { result, receipt, input, output, env } = await inspect(t, diagram);
   assert.equal(result.status, 0, JSON.stringify(receipt));
-  const rendered = spawnSync(process.execPath, [cli, 'render', 'dataflow', input, output], { encoding: 'utf8', env });
+  const rendered = await runCliInProcess(['render', 'dataflow', input, output], { env });
   assert.equal(rendered.status, 0, rendered.stdout + rendered.stderr);
   const html = fs.readFileSync(output, 'utf8');
   for (const node of diagram.nodes) assert.ok(html.includes(`id="node-${node.id}"`));
@@ -385,12 +381,12 @@ test('automatic dataflow moves a blocking corridor to make room for a label besi
   }
   // The same repair must not move a user's explicitly placed label.
   diagram.flows[2].labelAt = [951, 518];
-  const pinned = inspect(t, diagram);
+  const pinned = await inspect(t, diagram);
   assert.equal(pinned.result.status, 1);
   assert.ok(pinned.receipt.diagnostics.some(({ message }) => /Label "copy or export" overlaps node "bundle"/.test(message)));
 });
 
-test('natural height includes explicit outer route and two-line label plate', t => {
+test('natural height includes explicit outer route and two-line label plate', async t => {
   const diagram = pipeline();
   diagram.stages = [{ label: 'In' }, { label: 'Out' }];
   diagram.nodes = [
@@ -399,9 +395,9 @@ test('natural height includes explicit outer route and two-line label plate', t 
   ];
   diagram.flows = [{ from: 'a', to: 'b', label: 'archive', classification: 'restricted',
     fromSide: 'bottom', toSide: 'bottom', via: [[100, 560], [315, 560]], labelAt: [210, 560] }];
-  const { result, input, output, env } = inspect(t, diagram);
+  const { result, input, output, env } = await inspect(t, diagram);
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  const render = spawnSync(process.execPath, [cli, 'render', 'dataflow', input, output], { encoding: 'utf8', env });
+  const render = await runCliInProcess(['render', 'dataflow', input, output], { env });
   assert.equal(render.status, 0, render.stderr);
   const html = fs.readFileSync(output, 'utf8');
   assert.match(html, /viewBox="0 0 480 674"/);
@@ -422,10 +418,10 @@ function smallFootprintDiagram(flow) {
   };
 }
 
-function footprintSvg(t, diagram, options) {
-  const { result, input, output, env, qualityArgs } = inspect(t, diagram, options);
+async function footprintSvg(t, diagram, options) {
+  const { result, input, output, env, qualityArgs } = await inspect(t, diagram, options);
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  const render = spawnSync(process.execPath, [cli, 'render', 'dataflow', input, output, ...qualityArgs], { encoding: 'utf8', env });
+  const render = await runCliInProcess(['render', 'dataflow', input, output, ...qualityArgs], { env });
   assert.equal(render.status, 0, render.stderr);
   return fs.readFileSync(output, 'utf8').match(/<svg\b[^]*?<\/svg>/)[0];
 }
@@ -436,15 +432,15 @@ for (const [name, metaQuality, options] of [
   ['environment showcase overrides JSON standard', 'standard', { envQuality: 'showcase' }],
   ['CLI showcase overrides environment standard', 'standard', { quality: 'showcase', envQuality: 'standard' }],
 ]) {
-  test(`${name} enables the complete automatic showcase layout`, t => {
+  test(`${name} enables the complete automatic showcase layout`, async t => {
     const diagram = pipeline();
     if (metaQuality === undefined) delete diagram.meta.quality_profile;
     else diagram.meta.quality_profile = metaQuality;
-    const svg = footprintSvg(t, diagram, options);
+    const svg = await footprintSvg(t, diagram, options);
     assert.match(svg, /viewBox="0 0 1068 512"/);
     assert.match(svg, /data-reader-fit="intrinsic-height"/);
     assert.ok(svg.includes(diagram.nodes[5].sublabel));
-    assert.equal(svg, footprintSvg(t, pipeline()), 'CLI/environment selection must match JSON showcase geometry');
+    assert.equal(svg, await footprintSvg(t, pipeline()), 'CLI/environment selection must match JSON showcase geometry');
   });
 }
 
@@ -463,10 +459,10 @@ for (const [name, profile, options] of [
   ['environment standard overrides JSON showcase', 'showcase', { envQuality: 'standard' }],
   ['CLI standard overrides environment showcase', 'showcase', { quality: 'standard', envQuality: 'showcase' }],
 ]) {
-  test(`${name} fits five stages while preserving standard sizing and height`, t => {
+  test(`${name} fits five stages while preserving standard sizing and height`, async t => {
     const diagram = fiveStageDiagram(profile);
     if (profile === undefined) delete diagram.meta.quality_profile;
-    const svg = footprintSvg(t, diagram, options);
+    const svg = await footprintSvg(t, diagram, options);
     assert.match(svg, /viewBox="0 0 1068 720"/);
     assert.equal((svg.match(/width="112" height="58" rx="6" class="c-mask"/g) || []).length, 5);
     assert.equal((svg.match(/data-composition-frame-kind="stage"/g) || []).length, 5);
@@ -474,11 +470,11 @@ for (const [name, profile, options] of [
 }
 
 for (const profile of ['standard', 'showcase']) {
-  test(`${profile} automatic width contains mixed authored and default node widths`, t => {
+  test(`${profile} automatic width contains mixed authored and default node widths`, async t => {
     const diagram = fiveStageDiagram(profile);
     diagram.nodes[0].width = 152;
     diagram.nodes[4].width = 220;
-    const svg = footprintSvg(t, diagram);
+    const svg = await footprintSvg(t, diagram);
     assert.match(svg, /viewBox="0 0 1094 720"/);
     assert.match(svg, /x="24" y="128" width="152" height="58"/);
     assert.match(svg, /x="850" y="128" width="220" height="58"/);
@@ -486,48 +482,48 @@ for (const profile of ['standard', 'showcase']) {
   });
 }
 
-test('an explicit insufficient canvas retains its width and bounds diagnostics', t => {
+test('an explicit insufficient canvas retains its width and bounds diagnostics', async t => {
   const diagram = fiveStageDiagram('showcase');
   diagram.meta.viewBox = [940, 720];
-  const { result, receipt, input, output, env } = inspect(t, diagram, { quality: 'showcase' });
+  const { result, receipt, input, output, env } = await inspect(t, diagram, { quality: 'showcase' });
   assert.equal(result.status, 1);
   assert.ok(receipt.diagnostics.some(({ message }) => /Node "n4" exceeds the horizontal bounds/.test(message)));
   assert.ok(receipt.diagnostics.some(({ message }) => /Stages exceed viewBox width/.test(message)));
-  const render = spawnSync(process.execPath, [cli, 'render', 'dataflow', input, output, '--quality', 'showcase'], { encoding: 'utf8', env });
+  const render = await runCliInProcess(['render', 'dataflow', input, output, '--quality', 'showcase'], { env });
   assert.equal(render.status, 1);
   assert.equal(fs.existsSync(output), false, 'a fixed insufficient canvas must remain rejected');
 });
 
-test('straight ignores inactive channelY in both route and natural height', t => {
-  const plain = footprintSvg(t, smallFootprintDiagram({ route: 'straight' }));
-  const inactive = footprintSvg(t, smallFootprintDiagram({ route: 'straight', channelY: 1500 }));
+test('straight ignores inactive channelY in both route and natural height', async t => {
+  const plain = await footprintSvg(t, smallFootprintDiagram({ route: 'straight' }));
+  const inactive = await footprintSvg(t, smallFootprintDiagram({ route: 'straight', channelY: 1500 }));
   assert.match(plain, /viewBox="0 0 480 360"/);
   assert.match(plain, /data-composition-points="156,157;259,157"/);
   assert.equal(inactive, plain);
 });
 
-test('explicit via overrides channelY in both route and natural height', t => {
+test('explicit via overrides channelY in both route and natural height', async t => {
   const flow = { route: 'bottom-channel', fromSide: 'bottom', toSide: 'bottom',
     via: [[100, 560], [315, 560]], labelAt: [210, 560], classification: 'restricted' };
-  const plain = footprintSvg(t, smallFootprintDiagram(flow));
-  const inactive = footprintSvg(t, smallFootprintDiagram({ ...flow, channelY: 1500 }));
+  const plain = await footprintSvg(t, smallFootprintDiagram(flow));
+  const inactive = await footprintSvg(t, smallFootprintDiagram({ ...flow, channelY: 1500 }));
   assert.match(plain, /viewBox="0 0 480 674"/);
   assert.equal(inactive, plain);
 });
 
-test('labelAt overrides labelDy in both label and natural height', t => {
+test('labelAt overrides labelDy in both label and natural height', async t => {
   const flow = { route: 'straight', labelAt: [210, 210] };
-  const plain = footprintSvg(t, smallFootprintDiagram(flow));
-  const inactive = footprintSvg(t, smallFootprintDiagram({ ...flow, labelDy: 1500 }));
+  const plain = await footprintSvg(t, smallFootprintDiagram(flow));
+  const inactive = await footprintSvg(t, smallFootprintDiagram({ ...flow, labelDy: 1500 }));
   assert.match(plain, /viewBox="0 0 480 360"/);
   assert.match(plain, /<text x="210" y="210"/);
   assert.equal(inactive, plain);
 });
 
-test('empty authored via also suppresses the preset channel footprint', t => {
+test('empty authored via also suppresses the preset channel footprint', async t => {
   const flow = { route: 'bottom-channel', fromSide: 'right', toSide: 'left', via: [] };
-  const plain = footprintSvg(t, smallFootprintDiagram(flow));
-  const inactive = footprintSvg(t, smallFootprintDiagram({ ...flow, channelY: 1500 }));
+  const plain = await footprintSvg(t, smallFootprintDiagram(flow));
+  const inactive = await footprintSvg(t, smallFootprintDiagram({ ...flow, channelY: 1500 }));
   assert.match(plain, /viewBox="0 0 480 360"/);
   assert.equal(inactive, plain);
 });
@@ -544,8 +540,8 @@ for (const [name, flow, expectedPoints, expectedHeight] of [
   ['authored label offset', { route: 'straight', labelDy: 550, classification: 'restricted' },
     '156,157;259,157', 811],
 ]) {
-  test(`natural height contains actual points and final label plate for ${name}`, t => {
-    const svg = footprintSvg(t, smallFootprintDiagram(flow));
+  test(`natural height contains actual points and final label plate for ${name}`, async t => {
+    const svg = await footprintSvg(t, smallFootprintDiagram(flow));
     assert.ok(svg.includes(`viewBox="0 0 480 ${expectedHeight}"`), svg.slice(0, 200));
     assert.ok(svg.includes(`data-composition-points="${expectedPoints}"`));
     const contentBottom = expectedHeight - 74 - 24;
@@ -576,16 +572,16 @@ function verticalChannelPaths(svg) {
     .map(([, id, points]) => [id, points.split(';').map(point => point.split(',').map(Number))]));
 }
 
-function inspectVerticalChannelPaths(t, diagram) {
-  const { result, receipt } = inspect(t, diagram, { withLayout: true });
+async function inspectVerticalChannelPaths(t, diagram) {
+  const { result, receipt } = await inspect(t, diagram, { withLayout: true });
   assert.equal(result.status, 0, JSON.stringify(receipt));
   const paths = Object.fromEntries(receipt.layout.edges.map(({ id, points }) => [id, points]));
   return { paths, receipt };
 }
 
-test('overlapping vertical-channel presets separate in their stage gutter regardless of flow order', t => {
+test('overlapping vertical-channel presets separate in their stage gutter regardless of flow order', async t => {
   const diagram = verticalChannelDiagram();
-  const { paths, receipt } = inspectVerticalChannelPaths(t, diagram);
+  const { paths, receipt } = await inspectVerticalChannelPaths(t, diagram);
   const { metrics } = receipt.composition;
   assert.equal(metrics.ambiguousCorridors, 0);
   assert.equal(metrics.properCrossings, 0);
@@ -599,33 +595,33 @@ test('overlapping vertical-channel presets separate in their stage gutter regard
   }
   assert.notEqual(paths.upper[1][0], paths.lower[1][0]);
   diagram.flows.reverse();
-  assert.deepEqual(inspectVerticalChannelPaths(t, diagram).paths, paths);
+  assert.deepEqual((await inspectVerticalChannelPaths(t, diagram)).paths, paths);
 });
 
-test('an authored vertical-channel rail keeps its channelX', t => {
+test('an authored vertical-channel rail keeps its channelX', async t => {
   const diagram = verticalChannelDiagram();
   diagram.flows[0].channelX = 224;
-  const paths = inspectVerticalChannelPaths(t, diagram).paths;
+  const paths = (await inspectVerticalChannelPaths(t, diagram)).paths;
   assert.deepEqual(paths.upper, [[156, 157], [224, 157], [224, 385], [259, 385]]);
   assert.deepEqual(paths.lower, [[156, 271], [200, 271], [200, 499], [259, 499]]);
 });
 
-test('a vertical channel to an undeclared stage reports the valid stage range', t => {
+test('a vertical channel to an undeclared stage reports the valid stage range', async t => {
   const diagram = verticalChannelDiagram();
   diagram.nodes.find(node => node.id === 'a').stage = 1;
   diagram.nodes.find(node => node.id === 'c').stage = 2;
   diagram.flows = [diagram.flows[0]];
-  const { result, receipt } = inspect(t, diagram);
+  const { result, receipt } = await inspect(t, diagram);
   assert.notEqual(result.status, 0);
   assert.ok(receipt.diagnostics.some(diagnostic => diagnostic.code === 'layout/constraint'
     && /Node "c" uses invalid stage 2 .*valid stages are 0\.\.1/.test(diagnostic.message)), JSON.stringify(receipt.diagnostics));
   assert.ok(receipt.diagnostics.every(diagnostic => diagnostic.code !== 'internal/unclassified'));
 });
 
-test('an unpinned vertical channel moves away from a conflicting authored channelX', t => {
+test('an unpinned vertical channel moves away from a conflicting authored channelX', async t => {
   const diagram = verticalChannelDiagram();
   diagram.flows[0].channelX = 200;
-  const paths = inspectVerticalChannelPaths(t, diagram).paths;
+  const paths = (await inspectVerticalChannelPaths(t, diagram)).paths;
   assert.equal(paths.upper[1][0], 200);
   assert.equal(paths.upper[2][0], 200);
   assert.notEqual(paths.lower[1][0], 200);
@@ -645,12 +641,12 @@ for (const [name, width, pinned, channelX, automatic] of [
   ['offset 6px strokes separate before their centerlines coincide', 6, 'upper', 201, 'lower'],
   ['14px strokes find a clear rail inside the stage gutter', 14, 'lower', 200, 'upper'],
 ]) {
-  test(name, t => {
+  test(name, async t => {
     const diagram = verticalChannelDiagram();
     for (const flow of diagram.flows) flow.width = width;
     diagram.flows.find(flow => flow.id === pinned).channelX = channelX;
 
-    const paths = inspectVerticalChannelPaths(t, diagram).paths;
+    const paths = (await inspectVerticalChannelPaths(t, diagram)).paths;
     assert.equal(paths[pinned][1][0], channelX);
     assert.equal(paths[pinned][2][0], channelX);
     const [, [automaticX], [endX]] = paths[automatic];
@@ -659,18 +655,18 @@ for (const [name, width, pinned, channelX, automatic] of [
   });
 }
 
-test('vertical channels too wide for the gutter keep the overlap diagnostic', t => {
+test('vertical channels too wide for the gutter keep the overlap diagnostic', async t => {
   const diagram = verticalChannelDiagram();
   for (const flow of diagram.flows) flow.width = 26;
-  const { result, receipt } = inspect(t, diagram);
+  const { result, receipt } = await inspect(t, diagram);
   assert.notEqual(result.status, 0);
   assert.ok(receipt.diagnostics.some(diagnostic => diagnostic.code === 'composition/ambiguous-corridor'), JSON.stringify(receipt.diagnostics));
 });
 
-test('disjoint vertical-channel intervals keep the same default rail', t => {
+test('disjoint vertical-channel intervals keep the same default rail', async t => {
   const diagram = verticalChannelDiagram();
   [diagram.nodes[1].row, diagram.nodes[2].row] = [2, 1];
-  const paths = inspectVerticalChannelPaths(t, diagram).paths;
+  const paths = (await inspectVerticalChannelPaths(t, diagram)).paths;
   assert.deepEqual(paths.upper, [[156, 157], [200, 157], [200, 271], [259, 271]]);
   assert.deepEqual(paths.lower, [[156, 385], [200, 385], [200, 499], [259, 499]]);
 });
@@ -686,13 +682,13 @@ for (const [name, mutate, expectedSha256] of [
   ['explicit-one-width', diagram => { diagram.nodes[0].width = 152; }, '95c6514023db0bec8cfcc7b44e2eef09883fffad8be9db04321a5adb3e470fb5'],
   ['explicit-both', diagram => { diagram.meta.viewBox = [1080, 720]; diagram.nodes[0].width = 152; }, '2cf024b03e1f7413f94640bca138898cfbbe58a99d790fc12f91e628a4bde244'],
 ]) {
-  test(`dev geometry compatibility outside default motion for ${name}`, t => {
+  test(`dev geometry compatibility outside default motion for ${name}`, async t => {
     const diagram = smallFootprintDiagram({ id: 'f' });
     diagram.nodes[0].sublabel = 'context text for processing';
     mutate(diagram);
-    const { result, input, output, env } = inspect(t, diagram);
+    const { result, input, output, env } = await inspect(t, diagram);
     assert.equal(result.status, name === 'explicit-viewbox' ? 1 : 0, result.stdout + result.stderr);
-    const render = spawnSync(process.execPath, [cli, 'render', 'dataflow', input, output], { encoding: 'utf8', env });
+    const render = await runCliInProcess(['render', 'dataflow', input, output], { env });
     assert.equal(render.status, 0, render.stderr);
     const svg = fs.readFileSync(output, 'utf8').match(/<svg\b[^]*?<\/svg>/)[0]
       .replace(/ data-animation="trace"/g, '')
@@ -702,7 +698,7 @@ for (const [name, mutate, expectedSha256] of [
   });
 }
 
-test('automatic dataflow routes honor perpendicular pinned sides', t => {
+test('automatic dataflow routes honor perpendicular pinned sides', async t => {
   const diagram = {
     schema_version: 1, diagram_type: 'dataflow',
     meta: { title: 'Pinned sides', output: 'diagram.html', quality_profile: 'showcase' },
@@ -713,9 +709,9 @@ test('automatic dataflow routes honor perpendicular pinned sides', t => {
     ],
     flows: [{ id: 'push', from: 'source', to: 'target', label: 'push', fromSide: 'right', toSide: 'bottom' }],
   };
-  const { result, receipt, input, output, env } = inspect(t, diagram);
+  const { result, receipt, input, output, env } = await inspect(t, diagram);
   assert.equal(result.status, 0, JSON.stringify(receipt.diagnostics));
-  const render = spawnSync(process.execPath, [cli, 'render', 'dataflow', input, output], { encoding: 'utf8', env });
+  const render = await runCliInProcess(['render', 'dataflow', input, output], { env });
   assert.equal(render.status, 0, render.stderr);
   const points = fs.readFileSync(output, 'utf8').match(/data-composition-points="([^"]+)"/)[1]
     .split(';').map(point => point.split(',').map(Number));
@@ -723,7 +719,7 @@ test('automatic dataflow routes honor perpendicular pinned sides', t => {
   assert.ok(points[1][1] > points[2][1], 'final segment rises into the bottom side');
 });
 
-test('automatic dataflow routes across stages turn in a clear gap, not inside a middle node', t => {
+test('automatic dataflow routes across stages turn in a clear gap, not inside a middle node', async t => {
   const diagram = {
     schema_version: 1, diagram_type: 'dataflow',
     meta: { title: 'Across stages', output: 'diagram.html', quality_profile: 'showcase' },
@@ -736,7 +732,7 @@ test('automatic dataflow routes across stages turn in a clear gap, not inside a 
     ],
     flows: [{ id: 'push', from: 'source', to: 'target', label: 'push' }],
   };
-  const { result, receipt } = inspect(t, diagram);
+  const { result, receipt } = await inspect(t, diagram);
   assert.equal(result.status, 0, JSON.stringify(receipt.diagnostics));
 });
 
@@ -774,11 +770,11 @@ function labelCorridorDiagram() {
   };
 }
 
-test('automatic dataflow makes room for a complete label without adding bends or losing content', t => {
+test('automatic dataflow makes room for a complete label without adding bends or losing content', async t => {
   const diagram = labelCorridorDiagram();
-  const { result, receipt, input, output, env } = inspect(t, diagram);
+  const { result, receipt, input, output, env } = await inspect(t, diagram);
   assert.equal(result.status, 0, JSON.stringify(receipt.diagnostics));
-  const rendered = spawnSync(process.execPath, [cli, 'render', 'dataflow', input, output], { encoding: 'utf8', env });
+  const rendered = await runCliInProcess(['render', 'dataflow', input, output], { env });
   assert.equal(rendered.status, 0, rendered.stderr);
   const html = fs.readFileSync(output, 'utf8');
   assert.equal((html.match(/data-node-label=""/g) || []).length, diagram.nodes.length);
@@ -802,7 +798,7 @@ test('automatic dataflow makes room for a complete label without adding bends or
   assert.ok(routeLength <= direct * 1.35, 'a label repair must not become a perimeter excursion');
 });
 
-test('an occupied midpoint keeps a nearby simple corridor instead of a perimeter detour', t => {
+test('an occupied midpoint keeps a nearby simple corridor instead of a perimeter detour', async t => {
   const diagram = {
     schema_version: 1, diagram_type: 'dataflow',
     meta: { title: 'Shared corridor', output: 'diagram.html', quality_profile: 'showcase' },
@@ -816,9 +812,9 @@ test('an occupied midpoint keeps a nearby simple corridor instead of a perimeter
       ['metrics', 'result'], ['other', 'result'],
     ].map(([from, to], index) => ({ id: `f${index}`, label: `f${index}`, from, to })),
   };
-  const { result, receipt, input, output, env } = inspect(t, diagram);
+  const { result, receipt, input, output, env } = await inspect(t, diagram);
   assert.equal(result.status, 0, JSON.stringify(receipt));
-  const rendered = spawnSync(process.execPath, [cli, 'render', 'dataflow', input, output], { encoding: 'utf8', env });
+  const rendered = await runCliInProcess(['render', 'dataflow', input, output], { env });
   assert.equal(rendered.status, 0, rendered.stdout + rendered.stderr);
   const html = fs.readFileSync(output, 'utf8');
   const points = html.match(/data-edge-id="f1"[^>]*data-composition-points="([^"]+)"/)[1]
@@ -832,12 +828,12 @@ test('an occupied midpoint keeps a nearby simple corridor instead of a perimeter
 });
 
 for (const pin of [{ labelDx: 0 }, { labelDy: 0 }, { labelSegment: 0 }, { labelAt: [368, 217] }]) {
-  test(`label-aware routing preserves authored ${Object.keys(pin)[0]} on its obstructing route`, t => {
+  test(`label-aware routing preserves authored ${Object.keys(pin)[0]} on its obstructing route`, async t => {
     const diagram = labelCorridorDiagram();
     const pinned = Object.assign(diagram.flows.find(flow => flow.id === 'f5'), pin);
-    const { result, receipt, input, output, env } = inspect(t, diagram);
+    const { result, receipt, input, output, env } = await inspect(t, diagram);
     assert.equal(result.status, 0, JSON.stringify(receipt.diagnostics));
-    const rendered = spawnSync(process.execPath, [cli, 'render', 'dataflow', input, output], { encoding: 'utf8', env });
+    const rendered = await runCliInProcess(['render', 'dataflow', input, output], { env });
     assert.equal(rendered.status, 0, rendered.stderr);
     const html = fs.readFileSync(output, 'utf8');
     const points = html.match(/data-edge-id="f5"[^>]*data-composition-points="([^"]+)"/)[1]
@@ -868,10 +864,10 @@ function crowdedInputDiagram() {
   };
 }
 
-function renderedInputGeometry(t, diagram) {
-  const { result, receipt, input, output, env } = inspect(t, diagram);
+async function renderedInputGeometry(t, diagram) {
+  const { result, receipt, input, output, env } = await inspect(t, diagram);
   assert.equal(result.status, 0, JSON.stringify(receipt.diagnostics));
-  const rendered = spawnSync(process.execPath, [cli, 'render', 'dataflow', input, output], { encoding: 'utf8', env });
+  const rendered = await runCliInProcess(['render', 'dataflow', input, output], { env });
   assert.equal(rendered.status, 0, rendered.stdout + rendered.stderr);
   const html = fs.readFileSync(output, 'utf8');
   const group = html.match(/<g [^>]*id="node-combine"[\s\S]*?<\/g>/)[0];
@@ -881,9 +877,9 @@ function renderedInputGeometry(t, diagram) {
   return { html, group, x, y, width, height, paths };
 }
 
-test('crowded automatic dataflow inputs separate arrowheads while retaining a straight output and complete text', t => {
+test('crowded automatic dataflow inputs separate arrowheads while retaining a straight output and complete text', async t => {
   const diagram = crowdedInputDiagram();
-  const actual = renderedInputGeometry(t, diagram);
+  const actual = await renderedInputGeometry(t, diagram);
   const tips = diagram.flows.slice(0, 5).map(flow => actual.paths.get(flow.id)).sort((a, b) => a.points.at(-1)[1] - b.points.at(-1)[1]);
   for (let i = 1; i < tips.length; i++) {
     // SVG markers use strokeWidth units and a seven-unit height. Protect
@@ -906,27 +902,27 @@ for (const [label, modify] of [
   ['explicit zero yOffset', diagram => { diagram.nodes[5].yOffset = 0; }],
   ['authored endpoint side', diagram => { diagram.flows[0].toSide = 'left'; }],
 ]) {
-  test(`crowded dataflow inputs preserve ${label}`, t => {
+  test(`crowded dataflow inputs preserve ${label}`, async t => {
     const diagram = crowdedInputDiagram();
     modify(diagram);
-    const actual = renderedInputGeometry(t, diagram);
+    const actual = await renderedInputGeometry(t, diagram);
     assert.equal(actual.height, 58);
     assert.equal(actual.y, 356);
   });
 }
 
-test('crowded dataflow inputs keep clearance from a taller authored neighbour', t => {
+test('crowded dataflow inputs keep clearance from a taller authored neighbour', async t => {
   const diagram = crowdedInputDiagram();
   diagram.nodes.push({ id: 'neighbour', type: 'backend', label: 'Neighbour', stage: 1, row: 1, height: 100 });
-  const actual = renderedInputGeometry(t, diagram);
+  const actual = await renderedInputGeometry(t, diagram);
   assert.ok(actual.y >= 242 + 100 + 10, 'growth must leave the documented node gap');
   assert.equal(actual.y + actual.height / 2, 356 + 58 / 2);
   assert.equal(actual.paths.size, diagram.flows.length);
 });
 
-test('a crowded vertical flow renders its complete first-draft label without a repair pin', t => {
+test('a crowded vertical flow renders its complete first-draft label without a repair pin', async t => {
   const diagram = JSON.parse(fs.readFileSync(new URL('./fixtures/dataflow-first-draft/vertical-label-corridor.dataflow.json', import.meta.url), 'utf8'));
-  const { html, metrics } = renderedFootprint(t, diagram);
+  const { html, metrics } = await renderedFootprint(t, diagram);
   assert.ok(metrics.resolvedCrossovers <= 1, JSON.stringify(metrics));
   assert.ok(metrics.routesOverSuggestedBends <= 2, JSON.stringify(metrics));
   for (const flow of diagram.flows) assert.ok(html.includes(flow.label), flow.label);
@@ -951,9 +947,9 @@ test('a crowded vertical flow keeps its label when a side bypass cannot fit it',
   assert.match(svg, /data-edge-id="flow5"/);
 });
 
-test('a vertical label keeps clear of another flow leaving the same node', t => {
+test('a vertical label keeps clear of another flow leaving the same node', async t => {
   const diagram = JSON.parse(fs.readFileSync(new URL('./fixtures/dataflow-first-draft/vertical-label-neighbour.dataflow.json', import.meta.url), 'utf8'));
-  const { html } = renderedFootprint(t, diagram);
+  const { html } = await renderedFootprint(t, diagram);
   for (const flow of diagram.flows) assert.ok(html.includes(flow.label), flow.label);
   const mask = html.match(/<g data-detail="context"[^>]*data-edge-id="f2"[^>]*>\s*<rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"/);
   const [x, y, width, height] = mask.slice(1).map(Number);
@@ -967,7 +963,7 @@ test('a vertical label keeps clear of another flow leaving the same node', t => 
   assert.equal(railStart[0], railEnd[0], 'the bypass uses a vertical rail');
 
   diagram.flows.find(flow => flow.id === 'f4').width = 16;
-  const thick = renderedFootprint(t, diagram);
+  const thick = await renderedFootprint(t, diagram);
   const target = verticalChannelPaths(thick.html).f4;
   if (target.length === 4 && target[1][0] === target[2][0]) {
     assert.ok(Math.abs(target[2][0] - target[3][0]) > 16,
@@ -975,10 +971,10 @@ test('a vertical label keeps clear of another flow leaving the same node', t => 
   }
 });
 
-test('a width-two emphasized flow uses at most two bends with its rendered marker', t => {
+test('a width-two emphasized flow uses at most two bends with its rendered marker', async t => {
   const diagram = JSON.parse(fs.readFileSync(new URL('./fixtures/dataflow-first-draft/vertical-label-neighbour.dataflow.json', import.meta.url), 'utf8'));
   Object.assign(diagram.flows.find(flow => flow.id === 'f4'), { width: 2, emphasis: true });
-  const { html, metrics } = renderedFootprint(t, diagram);
+  const { html, metrics } = await renderedFootprint(t, diagram);
   const route = html.match(/<path[^>]*data-edge-id="f4"[^>]*>/)[0];
   assert.match(route, /marker-end="url\(#arrowhead-fixed\)"/);
   const points = route.match(/data-composition-points="([^"]+)"/)[1].split(';');
@@ -990,9 +986,9 @@ test('a width-two emphasized flow uses at most two bends with its rendered marke
   assert.deepEqual(renderedArrowheadMasks(html.match(/<svg\b[\s\S]*?<\/svg>/)[0]), []);
 });
 
-test('a crowded exit label and its blocking corridors settle together without dropping content', t => {
+test('a crowded exit label and its blocking corridors settle together without dropping content', async t => {
   const diagram = JSON.parse(fs.readFileSync(new URL('./fixtures/dataflow-first-draft/joint-label-routing.dataflow.json', import.meta.url), 'utf8'));
-  const { html, metrics } = renderedFootprint(t, diagram);
+  const { html, metrics } = await renderedFootprint(t, diagram);
   assert.ok(metrics.maxStretch <= 2, 'compacting the longer routes removes the perimeter detours');
   assert.ok(metrics.resolvedCrossovers <= 12, 'compacting routes must reduce crossing clutter');
   const routes = diagram.flows.map(flow => {
@@ -1013,9 +1009,9 @@ test('a crowded exit label and its blocking corridors settle together without dr
 });
 
 
-test('a rejected corridor search recovers a complete classified label without author repair', t => {
+test('a rejected corridor search recovers a complete classified label without author repair', async t => {
   const diagram = JSON.parse(fs.readFileSync(new URL('./fixtures/dataflow-first-draft/rejected-grid-recovery.dataflow.json', import.meta.url), 'utf8'));
-  const { html } = renderedFootprint(t, diagram);
+  const { html } = await renderedFootprint(t, diagram);
   for (const flow of diagram.flows) {
     assert.ok(html.includes(flow.label), `preserve label ${flow.id}`);
     assert.ok(html.includes(flow.classification), `preserve classification ${flow.id}`);
@@ -1053,7 +1049,7 @@ function dataflowFailure(options) {
   return { failure, diagnostics };
 }
 
-test('rowless rejected-grid recovery needs a complete Showcase check and keeps inferred rows off the input', t => {
+test('rowless rejected-grid recovery needs a complete Showcase check and keeps inferred rows off the input', async t => {
   const dataflow = rowlessDataflow('rejected-grid-recovery');
   const original = structuredClone(dataflow);
   const options = { dataflow, qualityProfile: 'showcase', discoverFixes: false };
@@ -1078,7 +1074,7 @@ test('rowless rejected-grid recovery needs a complete Showcase check and keeps i
     },
   }), /unexpected checker failure/);
 
-  const { result, receipt } = inspect(t, dataflow, { quality: 'showcase', withLayout: true });
+  const { result, receipt } = await inspect(t, dataflow, { quality: 'showcase', withLayout: true });
   assert.equal(result.status, 0, JSON.stringify(receipt));
   assert.deepEqual(receipt.composition.issues, []);
   const template = fs.readFileSync(new URL('../archify/assets/template.html', import.meta.url), 'utf8');
@@ -1142,9 +1138,9 @@ function mixedPortDiagram({ omitReturn = false, omitRelease = false } = {}) {
   return diagram;
 }
 
-test('a crowded mixed input and output side recovers without authored port or label repairs', t => {
+test('a crowded mixed input and output side recovers without authored port or label repairs', async t => {
   const diagram = mixedPortDiagram();
-  const { html, metrics } = renderedFootprint(t, diagram);
+  const { html, metrics } = await renderedFootprint(t, diagram);
   assert.ok(metrics.resolvedCrossovers <= 1, JSON.stringify(metrics));
   for (const node of diagram.nodes) assert.ok(html.includes(`data-node-id="${node.id}"`));
   for (const flow of diagram.flows) {
@@ -1153,26 +1149,26 @@ test('a crowded mixed input and output side recovers without authored port or la
   }
 });
 
-test('a valid mixed-port layout survives an alternative outlet that would mask its input label', t => {
+test('a valid mixed-port layout survives an alternative outlet that would mask its input label', async t => {
   // Removing the outer return and release edges exposes the counterexample:
   // unconditionally balancing the source side makes this valid input fail.
   const diagram = mixedPortDiagram({ omitReturn: true, omitRelease: true });
-  const { html } = renderedFootprint(t, diagram);
+  const { html } = await renderedFootprint(t, diagram);
   assert.ok(html.includes('value · key · TTL'));
   assert.ok(html.includes('未持有：完成或失败'));
 });
 
 
-test('an invalid authored label preserves its diagnosis and the existing artifact', t => {
+test('an invalid authored label preserves its diagnosis and the existing artifact', async t => {
   const diagram = mixedPortDiagram({ omitReturn: true });
   // Pin a label outside the canvas: automatic repair must respect author control.
   diagram.flows.find(flow => flow.id === 'e4').labelAt = [1, 1];
-  const { result, receipt, input, output, env } = inspect(t, diagram);
+  const { result, receipt, input, output, env } = await inspect(t, diagram);
   assert.equal(result.status, 1);
   assert.ok(receipt.diagnostics.some(diagnostic => /outside|clipp|viewBox|canvas/i.test(diagnostic.message)),
     'report the authored label overflow instead of silently moving its pin');
   fs.writeFileSync(output, 'previous complete diagram');
-  const rendered = spawnSync(process.execPath, [cli, 'render', 'dataflow', input, output], { encoding: 'utf8', env });
+  const rendered = await runCliInProcess(['render', 'dataflow', input, output], { env });
   assert.equal(rendered.status, 1);
   assert.equal(fs.readFileSync(output, 'utf8'), 'previous complete diagram');
 });

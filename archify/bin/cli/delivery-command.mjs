@@ -212,8 +212,9 @@ async function commandDeliver(args, { prepare = false } = {}) {
   let provenancePath;
   let preparedDeliveryTargets;
   try {
-    if (type !== 'explainer' || authoredOutput !== undefined) validateAuthoredOutputPath(authoredOutput);
+    if (type !== 'explainer' || authoredOutput !== undefined) validateAuthoredOutputPath(authoredOutput, { cwd: cliCwd() });
     ({ outputPath } = resolveOutputPath({
+      cwd: cliCwd(),
       requestedOutput,
       authoredOutput,
       defaultOutput: `${type}.html`,
@@ -352,7 +353,7 @@ async function commandDeliver(args, { prepare = false } = {}) {
     provenancePath = provenanceCapture.commitPath;
     outputDirectory = path.dirname(outputPath);
     const { startDeliveryUpdateCheck } = await import('../delivery-update.mjs');
-    updateCheck = startDeliveryUpdateCheck();
+    updateCheck = startDeliveryUpdateCheck({ env: cliEnv() });
   } catch (error) {
     await reportPreparedArtifactFailure({
       command: 'deliver', json, stage: 'prepare', type, input: inputPath, output: outputPath, receiptId,
@@ -840,6 +841,7 @@ async function commandDeliver(args, { prepare = false } = {}) {
     try {
       assertDeliveryInputPaths(outputPath);
       const currentOutputPath = canonicalFuturePath(resolveOutputPath({
+        cwd: cliCwd(),
         requestedOutput,
         authoredOutput,
         defaultOutput: `${type}.html`,

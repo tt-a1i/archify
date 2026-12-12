@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { run, runFast, skillRoot, tmp } from './helpers/cli.mjs';
+import { run, runFast, runRendererInProcess, sha256, skillRoot, tmp } from './helpers/cli.mjs';
 import { prepareCli } from '../archify/bin/cli/dispatch.mjs';
 import { TYPES, rendererPath } from '../archify/bin/cli/runtime.mjs';
 import { canInlineStage, checkerPath, isBundledStage, runInlineStage } from '../archify/renderers/shared/artifact-stages.mjs';
@@ -148,4 +148,55 @@ test('cli runner: concurrent renderers isolate quality, locale, layout output an
   assert.deepEqual(process.argv, argv);
   assert.deepEqual({ ...process.env }, env);
   assert.equal(process.cwd(), cwd);
+});
+
+test('cli runner: relative render, check and validation match the public CLI in independent directories', async () => {
+  const fixture = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
+  const original = { cwd: process.cwd(), env: { ...process.env }, exitCode: process.exitCode };
+  await Promise.all(['standard', 'showcase'].map(async quality => {
+    const cwd = fs.mkdtempSync(path.join(tmp, 'relative-'));
+    const env = { ...process.env, ARCHIFY_QUALITY_PROFILE: quality, ARCHIFY_LAYOUT_REPORT_PATH: path.join(cwd, 'unexpected.json') };
+    fs.copyFileSync(fixture, path.join(cwd, 'input.json'));
+    for (const args of [
+      ['render', 'workflow', 'input.json', 'output.html'],
+      ['check', 'output.html', '--json'],
+      ['validate', 'workflow', 'input.json', '--layout-json'],
+      ['validate', 'workflow', 'missing.json', '--json'],
+    ]) {
+      const actual = await runFast(args, { cwd, env });
+      if (args[0] === 'render') {
+        assert.equal(actual.status, 0, actual.stderr);
+        assert.ok(fs.readFileSync(path.join(cwd, 'output.html'), 'utf8').includes(`data-quality-profile="${quality}"`));
+      }
+      assertSameResult(actual, run(args, { cwd, env }));
+    }
+    assert.equal(fs.existsSync(env.ARCHIFY_LAYOUT_REPORT_PATH), false);
+  }));
+  assert.deepEqual({ cwd: process.cwd(), env: { ...process.env }, exitCode: process.exitCode }, original);
+});
+
+test('cli runner: delivery and compare publish relative artifacts and receipts in the invocation directory', async () => {
+  const cwd = fs.mkdtempSync(path.join(tmp, 'publish-'));
+  const examples = path.join(skillRoot, 'examples');
+  const delivered = await runFast(['deliver', 'workflow', path.join(examples, 'agent-tool-call.workflow.json'),
+    'delivered.html', '--json'], { cwd, env: { ...process.env, ARCHIFY_UPDATE_CHECK_DISABLED: '1' } });
+  assert.equal(delivered.status, 0, delivered.stderr || delivered.stdout);
+  const receipt = JSON.parse(delivered.stdout);
+  assert.equal(receipt.update.reason, 'disabled');
+  assert.equal(receipt.artifact.sha256, sha256(path.join(cwd, 'delivered.html')));
+  const compared = await runFast(['compare', 'architecture', path.join(examples, 'checkout-platform.base.architecture.json'),
+    path.join(examples, 'checkout-platform.head.architecture.json'), 'delta.html', '--receipt', 'receipt.json', '--json'], { cwd });
+  assert.equal(compared.status, 0, compared.stderr || compared.stdout);
+  assert.deepEqual(JSON.parse(compared.stdout), JSON.parse(fs.readFileSync(path.join(cwd, 'receipt.json'), 'utf8')));
+  assert.ok(fs.statSync(path.join(cwd, 'delta.html')).size > 0);
+});
+
+test('cli runner: a replacement renderer and explicit buffer limits retain process semantics', async () => {
+  const script = path.join(tmp, 'render-replacement.mjs');
+  fs.writeFileSync(script, 'console.log(process.pid); process.exitCode = 7;');
+  const result = await runRendererInProcess([script]);
+  assert.equal(result.status, 7);
+  assert.notEqual(Number(result.stdout), process.pid);
+  const limited = await runFast(['--help'], { maxBuffer: 16 });
+  assert.equal(limited.error.code, 'ENOBUFS');
 });

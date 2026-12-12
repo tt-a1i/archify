@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { runFast } from './cli.mjs';
 import { execFile, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -95,15 +96,15 @@ export function createLocaleFixture() {
   after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   let sequence = 0;
 
-  function run(type, document, command = 'render') {
+  async function run(type, document, command = 'render') {
     const id = sequence++;
     const input = path.join(tmp, `${id}-${type}.json`);
     const output = path.join(tmp, `${id}-${type}.html`);
     fs.writeFileSync(input, JSON.stringify(document));
     const args = command === 'render'
-      ? [cli, 'render', type, input, output]
-      : [cli, 'validate', type, input, '--json'];
-    const result = spawnSync(process.execPath, args, { cwd: skillRoot, encoding: 'utf8' });
+      ? ['render', type, input, output]
+      : ['validate', type, input, '--json'];
+    const result = await runFast(args, { cwd: skillRoot });
     return {
       ...result,
       output,
