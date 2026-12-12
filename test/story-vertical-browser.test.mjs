@@ -125,6 +125,32 @@ test('the default Stage and explicit 16:9 are identical and reject misspelled as
   assert.match(invalid.stdout, /--aspect/);
 });
 
+test('portrait connect keeps the authored detour inside the diagram clip during animation', options, async t => {
+  const dir = createScratchDirectory(path.join(os.tmpdir(), 'archify-detour-'));
+  const diagram = JSON.parse(fs.readFileSync(new URL('../archify/examples/incident-response.workflow.json', import.meta.url)));
+  fs.writeFileSync(path.join(dir, 'story.json'), JSON.stringify({
+    schema_version: 1, title: 'Incident response',
+    views: [{ id: 'incident', type: 'workflow', diagram }],
+    steps: [{ duration: 4, title: 'Notify users', body: 'Publish the status update.', connect: ['declare~update'] }],
+  }));
+  const result = await runFast(['story', 'stage', 'story.json', 'stage.html', '--aspect', '9:16', '--json'], { cwd: dir });
+  assert.equal(result.status, 0, result.stderr + result.stdout);
+  const evaluate = await openPage(t, path.join(dir, 'stage.html'));
+  const { route, clip, offset } = await evaluate(`(() => {
+    StoryStage.pause();
+    StoryStage.seek(0.65);
+    const svg = document.querySelector('.stage-pane.is-active > svg');
+    const path = svg.querySelector('path[data-story-edge-id="declare~update"]');
+    const { x, y, width, height } = svg.querySelector('#story-diagram-viewport rect').getBBox();
+    const point = (x, y) => new DOMPoint(x, y).matrixTransform(svg.getScreenCTM()).toJSON();
+    return { route: path.getBoundingClientRect().toJSON(), clip: [point(x, y), point(x + width, y + height)],
+      offset: parseFloat(getComputedStyle(path).strokeDashoffset) };
+  })()`);
+  assert.ok(offset > 0 && offset < 1, 'the connection is still drawing');
+  assert.ok(route.left >= clip[0].x && route.top >= clip[0].y && route.right <= clip[1].x && route.bottom <= clip[1].y,
+    JSON.stringify({ route, clip }));
+});
+
 test('portrait Stage frames shots, steps in Presenter and encodes a 1080 × 1920 canvas', options, async t => {
   const dir = stageFixture();
   const result = await runFast(['story', 'stage', 'story.json', 'stage.html', '--aspect', '9:16', '--json'], { cwd: dir });

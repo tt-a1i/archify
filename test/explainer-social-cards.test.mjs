@@ -7,6 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'parse5';
 import { runCli } from '../archify/bin/cli/dispatch.mjs';
+import { compileExplainerDiagram } from '../archify/explainer/diagrams.mjs';
 import { prepareExplainer } from '../archify/explainer/prepare.mjs';
 import { renderExplainer } from '../archify/explainer/render.mjs';
 import { buildSocialCards } from '../archify/explainer/social-cards.mjs';
@@ -49,6 +50,50 @@ test('social cards paginate a real Explainer with numbered citations and offline
       assert.match(text(pages.at(-1)), /Redis SET/);
     }
   }
+});
+
+async function deckFor(block) {
+  const input = {
+    schema_version: 1, diagram_type: 'explainer', meta: { id: 'cache', title: 'Cache', locale: 'en' },
+    answer: { summary: 'The API reads Redis.' }, sources: [],
+    panels: [{ id: 'request', title: 'Request', blocks: [block] }],
+  };
+  return buildSocialCards(await prepareExplainer(JSON.stringify(input), { inputPath: example })).html;
+}
+
+test('comparison cards keep the assessment alongside a custom verdict without repeating text', async () => {
+  const html = await deckFor({ type: 'comparison', id: 'cost', columns: ['A', 'B'], rows: [
+    { id: 'price', label: 'Cost', cells: [
+      { assessment: 'good', verdict: 'Cheap', text: 'Free tier' },
+      { assessment: 'caution', verdict: 'Metered', text: 'Metered' },
+    ] },
+  ] });
+  const body = cards(html).slice(1, -1).map(text).join('');
+  assert.match(body, /A\s*·\s*Favorable\s*·\s*Cheap\s*·\s*Free tier/);
+  assert.match(body, /B\s*·\s*Tradeoff\s*·\s*Metered/);
+  assert.equal(body.match(/Metered/g).length, 1);
+});
+
+test('change cards name and highlight only the modified parallel edge', async () => {
+  const spec = compileExplainerDiagram('sequence', [
+    'actor api | API | backend', 'actor redis | Redis | database', 'api | redis | Read', 'api | redis | Write',
+  ], { id: 'messages' });
+  const block = { type: 'diagram', id: 'messages', diagramType: 'sequence', spec,
+    changes: [{ target: 'api-to-redis-2', change: 'modified' }] };
+  const html = await deckFor(block);
+  const body = cards(html).slice(1, -1).map(text).join('');
+  assert.match(body, /Modified · API → Redis · Write/);
+  assert.doesNotMatch(body, /Read/);
+  const { media } = JSON.parse(html.match(/id="card-data">([^<]+)<\/script>/)[1]);
+  const svg = Buffer.from(media[0].split(',')[1], 'base64').toString();
+  const marked = svg.match(/<\w+[^>]*data-explainer-change="modified"[^>]*>/g);
+  assert.ok(marked?.length && marked.every(tag => tag.includes('data-edge-id="api-to-redis-2"')));
+  assert.ok(svg.includes('[data-explainer-change="modified"]') && svg.includes('stroke:var(--explainer-change)'));
+
+  spec.messages[0].label = 'Write';
+  const repeated = cards(await deckFor(block)).slice(1, -1).map(text).join('');
+  assert.match(repeated, /api-to-redis-2/);
+  assert.doesNotMatch(repeated, /api-to-redis-1/);
 });
 
 test('long panels continue without losing or executing authored code', async () => {

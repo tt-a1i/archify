@@ -720,11 +720,15 @@ function applyFocusCameraTracks(plan, parts, cameras, timeline, duration, portra
       if (focusOps.some(during)) continue;
       const nodes = new Set(plan.enter.filter(during).flatMap(op => op.nodes));
       for (const op of [...plan.metrics, ...plan.relabel].filter(during)) nodes.add(op.node);
+      const edgeBoxes = [];
       for (const edge of plan.connect.filter(during).flatMap(op => op.edges)) {
         const route = parts[step.view].paths.get(edge);
-        if (route) { nodes.add(route.from); nodes.add(route.to); }
+        if (!route) continue;
+        nodes.add(route.from);
+        nodes.add(route.to);
+        edgeBoxes.push(pathBounds(route.d) ?? parts[step.view].contentBox);
       }
-      focusOps.push({ view: step.view, at: step.at, nodes, fromStep: true });
+      focusOps.push({ view: step.view, at: step.at, nodes, edgeBoxes, fromStep: true });
     }
   }
   focusOps.sort((a, b) => a.at - b.at);
@@ -742,7 +746,7 @@ function applyFocusCameraTracks(plan, parts, cameras, timeline, duration, portra
         }
       : win;
     const narration = stepNarration(plan, part, op.view, opWin, { includeFocus: false });
-    const selected = [...narration.edgeBoxes];
+    const selected = [...narration.edgeBoxes, ...(op.edgeBoxes ?? [])];
     const frameNode = (nodeId) => {
       const node = part.nodes.find((n) => n.id === nodeId);
       if (!node || !Number.isFinite(node.x)) return;

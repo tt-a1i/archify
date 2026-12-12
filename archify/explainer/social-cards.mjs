@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { BAKE_PRESETS, BAKE_THEMES, assertCamoSafeSvg, bakeSvg, loadViewerStyles, resolveThemeVariables } from '../renderers/shared/svg-bake.mjs';
 import { softwareNoticesHtml } from '../renderers/shared/software-notices.mjs';
 import { fitPortraitText, portraitLines } from '../story/portrait-text.mjs';
+import { changePreviewCss, changeTargetName } from './diagram-changes.mjs';
 import { compileExplainerChart } from './charts.mjs';
 import { escapeHtml, parseInline } from './inline.mjs';
 
@@ -57,6 +58,12 @@ function figure(block, bundle, read, media) {
     const diagram = preparedDiagrams.diagrams[block.id];
     title = diagram.spec?.meta?.title || block.id;
     svg = bakeSvg(diagram.svg, { theme: 'light', preset: 'classic', switchable: true });
+    if (block.changes?.length) {
+      const styles = `svg{--good:#13834b;--caution:#b26a00;--bad:#c4321f}
+svg[data-theme="dark"]{--good:#5cc98d;--caution:#e9b04f;--bad:#f2806f}
+${changePreviewCss('svg')}`;
+      svg = svg.replace(/<\/svg>\s*$/, `<style>${styles}</style></svg>`);
+    }
   } else if (block.type === 'chart') {
     const chart = compileExplainerChart(block.text ?? preparedSources.charts?.[block.id]);
     if (chart.error) throw new Error(chart.error);
@@ -89,9 +96,8 @@ function blockRows(block, bundle, read, media, labels) {
     case 'comparison': return block.rows.map(item => ({
       label: [read(block.labelColumn), read(item.label)].filter(Boolean).join(' · '),
       body: item.cells.map((cell, i) => {
-        const verdict = cell.verdict ? read(cell.verdict) : labels[cell.assessment];
-        const text = cell.text === cell.verdict ? '' : read(cell.text);
-        return [read(block.columns[i]), verdict, text].filter(Boolean).join('  ·  ');
+        const details = new Set([labels[cell.assessment], read(cell.verdict), read(cell.text)].filter(Boolean));
+        return [read(block.columns[i]), ...details].join('  ·  ');
       }).join('\n'),
     }));
     case 'metric': {
@@ -103,11 +109,9 @@ function blockRows(block, bundle, read, media, labels) {
     }
     case 'chart': case 'diagram': case 'image': {
       const art = figure(block, bundle, read, media);
-      const { nodes = [], edges = [] } = bundle.preparedDiagrams?.diagrams?.[block.id]?.semantic || {};
-      const name = id => nodes.find(node => node.id === id)?.label || id;
       const changes = (block.changes || []).map(({ target, change }) => {
-        const edge = edges.find(edge => edge.id === target);
-        return { body: labels[change] + ' · ' + (edge ? name(edge.from) + ' → ' + name(edge.to) : name(target)) };
+        const { name, ambiguous } = changeTargetName(bundle.preparedDiagrams.diagrams[block.id].semantic, target);
+        return { body: labels[change] + ' · ' + name + (ambiguous ? ' ' + target : '') };
       });
       // A full image description belongs in the reading flow, where it can
       // paginate, rather than shrinking to fit the figure's two-line header.
