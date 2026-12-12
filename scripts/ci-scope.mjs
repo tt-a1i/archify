@@ -139,6 +139,7 @@ export function classifyPaths(paths, onFullPath) {
       continue;
     }
     if (/^docs\/assets\/community\/[^/]+\.(png|svg)$/.test(name)) { own('readme-assets'); continue; }
+    if (/^docs\/evidence\//.test(name)) { own('policy'); continue; }
     if (/^(website\/|docs\/)/.test(name)) {
       plan.website = true;
       if (/^docs\/(gallery(?:\/|\.html$)|guide\.html$|start\.html$)/.test(name)) own('site');
