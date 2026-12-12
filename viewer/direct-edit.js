@@ -3,6 +3,8 @@
     Archify.directEdit = (function () {
       const html = document.documentElement;
       const svg = document.querySelector('.diagram-container > svg');
+      // These renderers anchor separate lifelines, stems or bars to fixed axes.
+      const fixedLayout = svg.matches('[data-sequence-column-fit], [data-timeline-ui], [data-waterfall-ui]');
       const button = document.getElementById('btn-direct-edit');
       const bar = document.getElementById('direct-edit-bar');
       const input = document.getElementById('direct-edit-input');
@@ -36,6 +38,10 @@
           nodes.set(node.id, node);
           registerLabel(node, 'label', el.querySelector(':scope > text[data-node-label]'));
           registerLabel(node, 'sublabel', el.querySelector(':scope > text.t-muted[data-detail="context"]'));
+        });
+        svg.querySelectorAll('g[data-tree-toggle]').forEach(toggle => {
+          const node = nodes.get(toggle.dataset.treeToggle);
+          if (node) node.toggle = toggle;
         });
         svg.querySelectorAll('[data-edge-from][data-edge-to]').forEach(el => {
           // A path and its label often live in different painting layers.
@@ -173,6 +179,7 @@
         node.offset = offset;
         const translate = 'translate(' + offset.dx + ', ' + offset.dy + ')';
         restore(node.el, 'transform', offset === origin ? node.transform : translate + (node.transform ? ' ' + node.transform : ''));
+        if (node.toggle) restore(node.toggle, 'transform', offset === origin ? null : translate);
         node.links.forEach(drawRoute);
       }
 
@@ -248,6 +255,7 @@
           if (title) title.textContent = describe(owner.description.title);
           restore(owner.el, 'aria-label', describe(owner.description.aria));
           restore(owner.el, 'data-source-evidence-original-label', describe(owner.description.evidence));
+          Archify.finder.refreshNode(owner.el);
         }
       }
       function setHidden(edge, hidden) {
@@ -379,6 +387,24 @@
         else if (field.owner.plate) selectEdge(field);
       }
 
+      // Measure once per gesture, including any previous nudge and the
+      // separate tree control. Leave room for strokes at the export boundary.
+      function offsetLimiter(node) {
+        const view = svg.viewBox.baseVal;
+        const boxes = [node.el, node.toggle].filter(Boolean).map(Archify.view.diagramBounds);
+        const { dx, dy } = node.offset;
+        if (boxes.includes(null)) return () => node.offset;
+        const minX = dx + view.x + 4 - Math.min(...boxes.map(box => box.left));
+        const minY = dy + view.y + 4 - Math.min(...boxes.map(box => box.top));
+        const maxX = dx + view.x + view.width - 4 - Math.max(...boxes.map(box => box.right));
+        const maxY = dy + view.y + view.height - 4 - Math.max(...boxes.map(box => box.bottom));
+        return (x, y) => {
+          x = minX > maxX ? dx : round(Math.max(minX, Math.min(maxX, x)));
+          y = minY > maxY ? dy : round(Math.max(minY, Math.min(maxY, y)));
+          if (x === node.offset.dx && y === node.offset.dy) return node.offset;
+          return x || y ? { dx: x, dy: y } : origin;
+        };
+      }
       function startDrag(event) {
         if (event.button !== 0 || !event.isPrimary || drag) return;
         const group = event.target.closest('g[data-node-id]');
@@ -386,11 +412,11 @@
         event.preventDefault();
         event.stopPropagation();
         finishText(true);
-        if (!group) return;
+        if (!group || fixedLayout) return;
         const node = nodes.get(group.dataset.nodeId);
         const inverse = svg.getScreenCTM().inverse();
         const start = new DOMPoint(event.clientX, event.clientY).matrixTransform(inverse);
-        drag = { node, inverse, start, before: node.offset, pointer: event.pointerId, target: event.target };
+        drag = { node, inverse, start, limit: offsetLimiter(node), before: node.offset, pointer: event.pointerId, target: event.target };
         // Capturing the actual text/tspan preserves native double clicks.
         event.target.setPointerCapture(event.pointerId);
       }
@@ -403,10 +429,10 @@
           drag.moved = true;
           html.dataset.directEdit = 'dragging';
         }
-        const snap = value => event.shiftKey ? Math.round(value / 8) * 8 : round(value);
+        const snap = value => event.shiftKey ? Math.round(value / 8) * 8 : value;
         const dx = snap(before.dx + point.x - start.x);
         const dy = snap(before.dy + point.y - start.y);
-        if (dx !== node.offset.dx || dy !== node.offset.dy) move(node, dx || dy ? { dx, dy } : origin);
+        move(node, drag.limit(dx, dy));
       }
       function endDrag(event) {
         if (!drag || (event && drag.pointer !== event.pointerId)) return;
@@ -457,10 +483,12 @@
           if (delta) {
             event.preventDefault();
             event.stopPropagation();
+            if (fixedLayout) return;
             const amount = event.shiftKey ? 8 : 1;
-            const dx = round(node.offset.dx + delta[0] * amount);
-            const dy = round(node.offset.dy + delta[1] * amount);
-            commit(move, node, node.offset, dx || dy ? { dx, dy } : origin);
+            const dx = node.offset.dx + delta[0] * amount;
+            const dy = node.offset.dy + delta[1] * amount;
+            const next = offsetLimiter(node)(dx, dy);
+            if (next !== node.offset) commit(move, node, node.offset, next);
           } else if (key === 'enter' || key === ' ') {
             event.preventDefault();
             event.stopPropagation();
@@ -501,7 +529,7 @@
         window.addEventListener('resize', positionEditor, capture);
         window.addEventListener('scroll', positionEditor, capture);
         window.addEventListener('blur', cancelDrag, { signal: session.signal });
-        html.dataset.directEdit = 'true';
+        html.dataset.directEdit = fixedLayout ? 'labels' : 'true';
         button.setAttribute('aria-pressed', 'true');
         bar.hidden = false;
         updateBar();

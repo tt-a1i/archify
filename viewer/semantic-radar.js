@@ -55,8 +55,7 @@
         nodeLayer.textContent = '';
         nodes = [];
         Array.prototype.forEach.call(diagram.querySelectorAll('[data-node-id]'), function (node) {
-          var box;
-          try { box = node.getBBox(); } catch (_) { box = null; }
+          var box = Archify.view.diagramBounds(node);
           if (!box || box.width <= 0 || box.height <= 0) return;
           var id = node.getAttribute('data-node-id');
           var rect = document.createElementNS(namespace, 'rect');

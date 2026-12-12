@@ -58,8 +58,8 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
   const subtitle = api + ' > text.t-muted';
   const sql = 'g[data-edge-id="api-sql"] text';
   const cache = 'g[data-edge-id="cache-read-through"] text';
-  async function drag(dx, dy, modifiers = 0) {
-    const start = await point(title);
+  async function drag(dx, dy, modifiers = 0, selector = title) {
+    const start = await point(selector);
     const scale = await run("document.querySelector('.diagram-container > svg').getScreenCTM().a");
     const end = { x: start.x + dx * scale, y: start.y + dy * scale };
     await mouse('mousePressed', start);
@@ -102,7 +102,8 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
       if (downloads.length !== 1) throw Error('Expected one download: ' + format);
       const { name, blob } = await downloads.pop();
       if (format && document.documentElement.dataset.lastExportCanonical !== 'true') throw Error('Viewer state leaked');
-      if (format !== 'png') window.body = await blob.text();
+      if (format === 'png') window.png = blob;
+      else window.body = await blob.text();
       const hash = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
       return { name, type: blob.type, hash: Array.from(new Uint8Array(hash)) };
     };
@@ -255,6 +256,123 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
   await click(title);
   assert.equal(await run('Archify.focus.active()'), 'api', 'ordinary click-to-focus resumes');
   assert.deepEqual(await run('errors'), []);
+
+  await open();
+  await key('E', shift);
+  await drag(500, 400);
+  await run(`document.querySelector('${api}').focus()`);
+  const atEdge = await run('Archify.directEdit.patch().nodes.api');
+  await key('ArrowRight', shift);
+  await key('ArrowDown');
+  assert.deepEqual(await run('Archify.directEdit.patch().nodes.api'), atEdge);
+  await key('Escape');
+  await download('svg');
+  const card = await run(`(() => {
+    const doc = new DOMParser().parseFromString(body, 'image/svg+xml');
+    const rect = doc.querySelector('${api} > rect.c-backend');
+    const matrix = rect.parentNode.transform.baseVal.consolidate().matrix;
+    const vb = doc.documentElement.viewBox.baseVal;
+    const x = rect.x.baseVal.value + matrix.e, y = rect.y.baseVal.value + matrix.f;
+    const width = rect.width.baseVal.value, height = rect.height.baseVal.value;
+    return { x, y, width, height, right: vb.width - x - width, bottom: vb.height - y - height };
+  })()`);
+  assert.ok(card.right > 0 && card.right < 10 && card.bottom > 0 && card.bottom < 10);
+  await download('png');
+  // The figure adds equal side and bottom padding around the diagram.
+  assert.equal(await run(`(async () => {
+    const image = await createImageBitmap(png);
+    const canvas = new OffscreenCanvas(image.width, image.height);
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(image, 0, 0);
+    const scale = 4;
+    const padding = (image.width - document.querySelector('.diagram-container svg').viewBox.baseVal.width * scale) / 2;
+    const x = image.width - padding - ${card.right} * scale;
+    const y = image.height - padding - ${card.bottom} * scale;
+    const pixel = (x, y) => ctx.getImageData(x, y, 1, 1).data;
+    const stroke = (x, y, dx, dy) => {
+      const inside = pixel(x - dx, y - dy);
+      return pixel(x, y).some((channel, i) => Math.abs(channel - inside[i]) > 40);
+    };
+    return stroke(x, y - 16 * scale, 3 * scale, 0) && stroke(x - 16 * scale, y, 0, 3 * scale);
+  })()`), true, 'right and bottom card strokes survive rasterization');
+
+  await run('Archify.view.zoomIn(); Archify.radar.open(); Archify.layoutStability.whenStable()');
+  const radar = await run(`DOMRect.fromRect(document.querySelector('[data-radar-node-id="api"]').getBBox()).toJSON()`);
+  assert.ok(Math.abs(radar.x - card.x) < 1 && Math.abs(radar.y - card.y) < 1);
+  await run("Archify.radar.close(); Archify.view.reveal(['api'], { instant: true }); Archify.layoutStability.whenStable()");
+  const viewport = await run('Archify.view.logicalViewport()');
+  assert.ok(viewport.scale > 1 && viewport.x + viewport.width >= card.x + card.width &&
+    viewport.y + viewport.height >= card.y + card.height, 'camera reveals the moved card');
+
+  for (const [kind, fixture, id] of [
+    ['sequence', 'cache-miss-request', 'api'],
+    ['timeline', 'payment-incident', 'deploy'],
+    ['waterfall', 'checkout-request', 'request'],
+    ['tree', 'payment-platform', 'platform'],
+  ]) {
+    const artifact = path.join(tmp, 'direct-edit-' + kind + '.html');
+    await renderFixture(kind, path.join(skillRoot, 'examples', fixture + '.' + kind + '.json'), artifact);
+    await open('', artifact);
+    await key('E', shift);
+    const group = `g[data-node-id="${id}"]`;
+    const label = group + ' > text[data-node-label]';
+    const start = await point(label);
+    await drag(16, 8, 0, label);
+    if (kind === 'tree') {
+      const moved = await point(label);
+      const scale = await run("document.querySelector('.diagram-container svg').getScreenCTM().a");
+      assert.ok(Math.abs(moved.x - start.x - 16 * scale) < 0.1 && Math.abs(moved.y - start.y - 8 * scale) < 0.1);
+      assert.equal(await run(`(() => {
+        const disc = document.querySelector('[data-tree-toggle="platform"] .tree-toggle-disc');
+        const center = new DOMPoint(disc.cx.baseVal.value, disc.cy.baseVal.value).matrixTransform(disc.getCTM());
+        const edge = document.querySelector('path[data-edge-from="platform"]');
+        const tip = edge.getPointAtLength(0).matrixTransform(edge.getCTM());
+        const node = document.querySelector('${group}');
+        const anchor = new DOMPoint(disc.cx.baseVal.value, disc.cy.baseVal.value).matrixTransform(node.getCTM());
+        return Math.hypot(center.x - tip.x, center.y - tip.y) < 0.1 &&
+          Math.hypot(center.x - anchor.x, center.y - anchor.y) < 0.1;
+      })()`), true, 'branch control stays on the moved connector');
+      await click('#edit-reset');
+      assert.equal(await run(`document.querySelector('[data-tree-toggle="platform"]').hasAttribute('transform')`), false);
+    } else {
+      await run(`document.querySelector('${group}').focus()`);
+      await key('ArrowRight');
+      assert.deepEqual(await point(label), start, kind + ' stays aligned with its fixed geometry');
+      assert.deepEqual(await run('Archify.directEdit.patch().nodes'), {});
+      await change(label, 'Gateway');
+      assert.equal(await run(`document.querySelector('${label}').textContent`), 'Gateway');
+    }
+    if (kind === 'sequence') {
+      async function search(query) {
+        await run('Archify.finder.open(); new Promise(requestAnimationFrame)');
+        assert.equal(await focused(), 'node-finder-input');
+        await send('Input.insertText', { text: query });
+        const result = await run(`document.querySelector('.node-finder-result[data-node-id="api"] strong')?.textContent ?? null`);
+        await key('Escape');
+        return result;
+      }
+      await key('Escape');
+      assert.equal(await search('Gateway'), 'Gateway');
+      await key('E', shift);
+      await key('z', control);
+      await key('Escape');
+      assert.equal(await search('Gateway'), null);
+      assert.equal(await search('API'), 'API');
+      await key('E', shift);
+      await key('Z', control | shift);
+      await change(subtitle, 'Ingress');
+      await key('Escape');
+      assert.equal(await search('Ingress'), 'Gateway');
+      assert.equal(await search('request handler'), null);
+      await key('E', shift);
+      await change('g[data-edge-id="open-page"] text', 'Start');
+      assert.equal(await run("Archify.directEdit.patch().edges['open-page'].label"), 'Start');
+      await click('#edit-reset');
+      await key('Escape');
+      assert.equal(await search('Gateway'), null);
+    }
+    assert.deepEqual(await run('errors'), []);
+  }
 
   // Extra dock width can keep the entire toolbar below the fold when a tall
   // workflow only has a narrow gap available for the lifted controls.

@@ -386,13 +386,25 @@
         }
         return wanted;
       }
+      // getBBox omits the group's own transform. Cancel the root viewport
+      // transform so edits are measured in diagram units at any camera zoom.
+      function diagramBounds(node) {
+        try {
+          const box = node.getBBox();
+          const matrix = svg.getCTM().inverse().multiply(node.getCTM());
+          const x = box.x, y = box.y, right = x + box.width, bottom = y + box.height;
+          const corners = [[x, y], [right, y], [right, bottom], [x, bottom]]
+            .map(([cx, cy]) => new DOMPoint(cx, cy).matrixTransform(matrix));
+          const xs = corners.map(point => point.x), ys = corners.map(point => point.y);
+          const left = Math.min(...xs), top = Math.min(...ys);
+          return new DOMRect(left, top, Math.max(...xs) - left, Math.max(...ys) - top);
+        } catch (_) { return null; }
+      }
       function boxesFor(ids, includeNeighbors) {
         var wanted = semanticIds(ids, includeNeighbors);
         return Array.prototype.slice.call(svg.querySelectorAll('[data-node-id]'))
           .filter(function (node) { return wanted[node.getAttribute('data-node-id')]; })
-          .map(function (node) {
-            try { return node.getBBox(); } catch (_) { return null; }
-          })
+          .map(diagramBounds)
           .filter(Boolean);
       }
       function frameDesktop(ids, options) {
@@ -612,6 +624,7 @@
         zoomIn: function () { zoom(state.scale + 0.25); },
         zoomOut: function () { zoom(state.scale - 0.25); },
         reset: reset,
+        diagramBounds: diagramBounds,
         reveal: reveal,
         centerAt: centerAt,
         logicalViewport: logicalViewport,

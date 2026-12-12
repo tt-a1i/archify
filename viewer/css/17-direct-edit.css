@@ -54,6 +54,7 @@
     user-select: none;
     transition: none;
   }
+  html[data-direct-edit="labels"] .diagram-container svg g[data-node-id] { cursor: default; }
   /* Chrome checks the painted SVG child when deciding to start a scroll. */
   html[data-direct-edit] .diagram-container svg g[data-node-id] * { touch-action: none; }
   /* A preset's hover lift must yield to the SVG transform attribute,

@@ -54,7 +54,7 @@
         return count;
       }
 
-      var items = Array.prototype.map.call(svg.querySelectorAll('[data-node-id]'), function (node) {
+      function itemFor(node) {
         var id = node.getAttribute('data-node-id');
         var label = node.getAttribute('data-node-label') || (node.getAttribute('aria-label') || id).replace(/^Focus\s+/, '');
         var text = (node.textContent || '').replace(/\s+/g, ' ').trim();
@@ -80,7 +80,15 @@
           search: (id + ' ' + label + ' ' + type + ' ' + sublabel + ' ' + context + ' ' + tag + ' ' + sourceSearch + ' ' + text).toLowerCase() + ' ' + brand.toLowerCase(),
           node: node
         };
-      });
+      }
+
+      var items = Array.from(svg.querySelectorAll('[data-node-id]'), itemFor);
+      function refreshNode(node) {
+        var index = items.findIndex(item => item.node === node);
+        if (index < 0) return;
+        items[index] = itemFor(node);
+        if (!panel.hidden) render(input.value);
+      }
 
       function resultButtons() {
         return Array.prototype.slice.call(results.querySelectorAll('.node-finder-result'));
@@ -260,6 +268,7 @@
 
       render('');
       return {
+        refreshNode: refreshNode,
         open: open,
         close: close,
         toggle: toggle,
