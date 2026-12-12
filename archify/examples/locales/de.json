@@ -95,7 +95,6 @@
   "viewer.motion.hidden": "Bewegung pausiert, während diese Seite ausgeblendet ist",
   "viewer.motion.yielding": "Bewegung pausieren; derzeit an {owner} abgegeben",
   "viewer.motion.yielding.title": "Live-Vorschau aktiv · an {owner} abgegeben",
-  "viewer.motion.speed": "Animationsgeschwindigkeit {speed}; zum Ändern klicken",
   "viewer.owner.route": "Routensonde",
   "viewer.owner.lens": "Semantische Linse",
   "viewer.owner.relationship": "Beziehungsvorschau",

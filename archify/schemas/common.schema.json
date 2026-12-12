@@ -21,6 +21,15 @@
     "animation": {
       "enum": ["trace", "none"]
     },
+    "motion": {
+      "description": "Authored ambient motion pace. Omit for normal timing.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pace"],
+      "properties": {
+        "pace": { "enum": ["slow", "normal"] }
+      }
+    },
     "visualPreset": {
       "enum": ["classic", "signal-flow", "blueprint", "editorial"]
     },

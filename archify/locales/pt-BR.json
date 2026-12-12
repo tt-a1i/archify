@@ -109,7 +109,6 @@
   "viewer.motion.hidden": "Animação pausada enquanto a página está oculta",
   "viewer.motion.yielding": "Pausar animação. Controle temporário: {owner}",
   "viewer.motion.yielding.title": "Prévia ao vivo ativada · controle temporário: {owner}",
-  "viewer.motion.speed": "Velocidade da animação {speed}; clique para alterar",
   "viewer.owner.route": "Rota",
   "viewer.owner.lens": "Lente semântica",
   "viewer.owner.relationship": "Prévia da conexão",

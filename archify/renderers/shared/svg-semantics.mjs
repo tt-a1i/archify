@@ -5,6 +5,7 @@ import { escapeHtml as esc, resolveLocale, translateMessage } from './i18n.mjs';
 export function svgRootAttrs(meta, explicitQualityProfile, envQualityProfile = rendererEnv().ARCHIFY_QUALITY_PROFILE) {
   // Motion is a Viewer capability for every diagram; Live/Still controls playback.
   const animation = ' data-animation="trace"';
+  const motionPace = meta.motion?.pace === 'slow' ? ' data-motion-pace="slow"' : '';
   const preset = ` data-preset="${esc(meta.visual_preset || 'classic')}"`;
   const engineeringProfile = meta.engineering_profile
     ? ` data-engineering-profile="${esc(meta.engineering_profile)}"`
@@ -18,7 +19,7 @@ export function svgRootAttrs(meta, explicitQualityProfile, envQualityProfile = r
   const requestedProfile = explicitQualityProfile || envQualityProfile || meta.quality_profile;
   const qualityProfile = requestedProfile === 'showcase' ? 'showcase' : 'standard';
   const advisory = requestedProfile ? '' : ' data-quality-gates="advisory"';
-  return `role="img" lang="${esc(resolveLocale(meta.locale))}" aria-labelledby="archify-diagram-title archify-diagram-description"${animation}${preset}${engineeringProfile}${parentHref} data-quality-profile="${esc(qualityProfile)}"${advisory}`;
+  return `role="img" lang="${esc(resolveLocale(meta.locale))}" aria-labelledby="archify-diagram-title archify-diagram-description"${animation}${motionPace}${preset}${engineeringProfile}${parentHref} data-quality-profile="${esc(qualityProfile)}"${advisory}`;
 }
 
 // Keep the accessible name inside the SVG so it survives standalone SVG

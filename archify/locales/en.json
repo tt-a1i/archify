@@ -109,7 +109,6 @@
   "viewer.motion.hidden": "Motion paused while this page is hidden",
   "viewer.motion.yielding": "Pause motion; currently yielding to {owner}",
   "viewer.motion.yielding.title": "Live preview enabled · yielding to {owner}",
-  "viewer.motion.speed": "Motion speed {speed}; click to change",
   "viewer.owner.route": "Route Probe",
   "viewer.owner.lens": "Semantic Lens",
   "viewer.owner.relationship": "Relationship Preview",

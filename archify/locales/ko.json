@@ -121,7 +121,6 @@
   "viewer.motion.hidden": "페이지가 보이지 않는 동안 동작이 일시정지되었습니다",
   "viewer.motion.yielding": "동작 일시정지; 현재 {owner}에 양보 중",
   "viewer.motion.yielding.title": "실시간 미리보기 활성화 · {owner}에 양보 중",
-  "viewer.motion.speed": "애니메이션 속도 {speed}, 클릭하여 변경",
   "viewer.owner.route": "경로 탐색",
   "viewer.owner.lens": "시맨틱 렌즈",
   "viewer.owner.relationship": "관계 미리보기",

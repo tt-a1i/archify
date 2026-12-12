@@ -73,5 +73,5 @@ export const browserTestFiles = [
   'node-index-route-browser.test.mjs',
   'return-link-browser.test.mjs',
   'chrome-daemon.test.mjs',
-  'motion-speed-browser.test.mjs',
+  'motion-pace-browser.test.mjs',
 ];

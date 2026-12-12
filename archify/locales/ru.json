@@ -109,7 +109,6 @@
   "viewer.motion.hidden": "Анимация приостановлена, пока страница скрыта",
   "viewer.motion.yielding": "Приостановить анимацию; сейчас уступает: {owner}",
   "viewer.motion.yielding.title": "Динамический просмотр включён · уступает: {owner}",
-  "viewer.motion.speed": "Скорость анимации {speed}; нажмите, чтобы изменить",
   "viewer.owner.route": "Построение маршрута",
   "viewer.owner.lens": "Семантическая линза",
   "viewer.owner.relationship": "Предпросмотр связей",

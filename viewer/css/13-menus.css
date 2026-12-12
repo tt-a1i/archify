@@ -77,10 +77,8 @@ html[data-motion="still"] .toolbar #btn-theme::after,
 html[data-motion="still"] .toolbar #theme-icon { transition: none; }
 html[data-present="true"]:not([data-embed="true"]) .toolbar { right: 1rem; }
 html[data-preset="editorial"] .toolbar { border-radius: 0.45rem; }
-.toolbar #btn-motion[hidden],
-.toolbar #btn-motion-speed[hidden] { display: none !important; }
+.toolbar #btn-motion[hidden] { display: none !important; }
 .toolbar #btn-motion { min-width: 4.4rem; }
-.toolbar #btn-motion-speed { min-width: 2.75rem; padding-right: 0.58rem; padding-left: 0.58rem; justify-content: center; font-variant-numeric: tabular-nums; }
 .toolbar #btn-motion:disabled { cursor: default; opacity: 0.58; }
 .toolbar .preset-wrap,
 .toolbar .export-wrap {
@@ -892,11 +890,6 @@ html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner])
   .toolbar .preset-menu.open,
   .toolbar .export-menu.open { animation: none; }
   .toolbar-chevron { transition: none; }
-}
-
-@media (max-width: 480px) {
-  .toolbar:has(#btn-motion-speed:not([hidden])) #preset-label { display: none; }
-  .toolbar:has(#btn-motion-speed:not([hidden])) #btn-preset { min-width: 0; }
 }
 
 @media (max-width: 360px) {

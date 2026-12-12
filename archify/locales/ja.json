@@ -109,7 +109,6 @@
   "viewer.motion.hidden": "このページが非表示のため動きを一時停止しました",
   "viewer.motion.yielding": "動きを一時停止、現在 {owner} に譲っています",
   "viewer.motion.yielding.title": "ライブプレビュー有効 · {owner} に譲っています",
-  "viewer.motion.speed": "アニメーション速度 {speed}、クリックで変更",
   "viewer.owner.route": "ルートプローブ",
   "viewer.owner.lens": "セマンティックレンズ",
   "viewer.owner.relationship": "関係性プレビュー",

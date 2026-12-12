@@ -4146,10 +4146,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     html[data-motion="still"] .toolbar #theme-icon { transition: none; }
     html[data-present="true"]:not([data-embed="true"]) .toolbar { right: 1rem; }
     html[data-preset="editorial"] .toolbar { border-radius: 0.45rem; }
-    .toolbar #btn-motion[hidden],
-    .toolbar #btn-motion-speed[hidden] { display: none !important; }
+    .toolbar #btn-motion[hidden] { display: none !important; }
     .toolbar #btn-motion { min-width: 4.4rem; }
-    .toolbar #btn-motion-speed { min-width: 2.75rem; padding-right: 0.58rem; padding-left: 0.58rem; justify-content: center; font-variant-numeric: tabular-nums; }
     .toolbar #btn-motion:disabled { cursor: default; opacity: 0.58; }
     .toolbar .preset-wrap,
     .toolbar .export-wrap {
@@ -4961,11 +4959,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       .toolbar .preset-menu.open,
       .toolbar .export-menu.open { animation: none; }
       .toolbar-chevron { transition: none; }
-    }
-
-    @media (max-width: 480px) {
-      .toolbar:has(#btn-motion-speed:not([hidden])) #preset-label { display: none; }
-      .toolbar:has(#btn-motion-speed:not([hidden])) #btn-preset { min-width: 0; }
     }
 
     @media (max-width: 360px) {
@@ -6246,7 +6239,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       <span class="motion-control-dot" aria-hidden="true"></span>
       <span id="motion-label">{{i18n:viewer.motion.live}}</span>
     </button>
-    <button id="btn-motion-speed" type="button" hidden>1&times;</button>
     <button id="btn-present" type="button"
             title="{{i18n:viewer.present.enter.title}}"
             aria-label="{{i18n:viewer.present.enter}}"
@@ -7632,7 +7624,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         }
         var autoTheme = requestedTheme === 'auto';
         var svg = document.querySelector('.diagram-container svg');
-        var clone = Archify.motionGovernor ? Archify.motionGovernor.cloneAuthored(svg) : svg.cloneNode(true);
+        var clone = svg.cloneNode(true);
         var softwareNotices = document.getElementById('archify-software-notices');
         if (softwareNotices) {
           var softwareMetadata = document.createElementNS('http://www.w3.org/2000/svg', 'metadata');
@@ -8202,13 +8194,13 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         var duration = Math.max(250, Number(options.duration) || MOTION_DURATION);
         var fps = Math.max(1, Number(options.fps) || MOTION_FPS);
         var svg = document.querySelector('.diagram-container svg');
+        var durationScale = svg.getAttribute('data-motion-pace') === 'slow' ? 2 : 1;
         var vb = svg.viewBox.baseVal;
         var scale = Math.min(1, 1280 / vb.width);
         var data = serializeSvg(scale);
         var sequence = Archify.motionGovernor && Archify.motionGovernor.sequenceRecordingPlan
           ? Archify.motionGovernor.sequenceRecordingPlan() : null;
-        // Keep the requested WebM duration. Scale the complete live Sequence
-        // cycle into it so handoffs and the final arrival remain visible.
+        // Fit the complete Sequence cycle into the recording’s normal timeline.
         var secondsPerPlanSecond = sequence ? duration / (1000 * sequence.cycle) : 1;
 
         function createMotionScene(root) {
@@ -8427,7 +8419,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
                   if (settled) return;
                   try {
                     var elapsed = Math.max(0, ((Number(now) || performance.now()) - startedAt) / 1000);
-                    drawMotionFrame(ctx, backgroundImage, motionScene, elapsed);
+                    drawMotionFrame(ctx, backgroundImage, motionScene, elapsed / durationScale);
                     raf = requestAnimationFrame(draw);
                   } catch (error) { finish(error); }
                 }
@@ -8460,7 +8452,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
                     try { if (recorder.state !== 'inactive') recorder.stop(); }
                     catch (error) { finish(error); }
                   }, 120);
-                }, duration);
+                }, duration * durationScale);
               } catch (error) { finish(error); }
             };
             backgroundImage.onerror = function () {
@@ -8837,12 +8829,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
        ============================================================ */
     Archify.motionGovernor = (function () {
       var STORAGE_KEY = 'archify-motion';
-      var SPEED_KEY = 'archify-motion-speed';
-      var SPEEDS = [1, 0.5, 1.5];
       var html = document.documentElement;
       var svg = document.querySelector('.diagram-container svg');
       var btn = document.getElementById('btn-motion');
-      var speedBtn = document.getElementById('btn-motion-speed');
       var label = document.getElementById('motion-label');
       var motionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
       var rendering = html.hasAttribute('data-motion-render');
@@ -8872,10 +8861,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       var entryPending = new Set();
       var flowCount = 0;
       var sequencePlan = null;
-      // The reader speed rescales the planned cycle and start delays. Keyframes
-      // are percentages of the cycle, so geometry and recordings keep 1x timing.
-      var speed = 1;
-      var timeline = { cycle: 0, delays: [] };
 
       // Runtime decoration carries geometry and tree visibility only. Keep each
       // flow beside its authored edge so transforms, clipping and crossover
@@ -9320,20 +9305,23 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           };
         }
         writeKeyframes(active, windows, extras, cycle);
-        timeline.cycle = cycle;
+        var durationScale = svg.getAttribute('data-motion-pace') === 'slow' ? 2 : 1;
+        var duration = (cycle * durationScale).toFixed(3) + 's';
+        svg.style.setProperty('--flow-cycle', duration);
+        html.style.setProperty('--flow-cycle-chrome', duration);
         active.forEach(function (record) {
           var gap = Math.min(0.22, record.travel * 0.28);
           record.layers.forEach(function (layer) {
             var flow = layer.flow;
             flow.style.setProperty('--flow-len', record.len.toFixed(1) + 'px');
-            timeline.delays.push({ element: flow, seconds: record.depart + (layer.packet || 0) * gap });
+            flow.style.setProperty('--flow-delay', ((record.depart + (layer.packet || 0) * gap) * durationScale).toFixed(3) + 's');
             flow.style.setProperty('--flow-dash', layer.dash.toFixed(1) + 'px');
             flow.style.setProperty('--flow-shift', layer.shift.toFixed(1) + 'px');
             flow.style.setProperty('--flow-name', 'archify-relay-' + layer.kind + '-' + record.index);
             if (layer.dasharray) flow.style.setProperty('--flow-dasharray', layer.dasharray);
           });
           if (record.ripple) {
-            timeline.delays.push({ element: record.ripple, seconds: record.depart + record.travel });
+            record.ripple.style.setProperty('--flow-delay', ((record.depart + record.travel) * durationScale).toFixed(3) + 's');
             record.ripple.style.setProperty('--flow-name', 'archify-relay-ripple');
           }
         });
@@ -9344,16 +9332,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           });
         });
         flowCount = active.length + extras.length;
-      }
-      function applySpeed() {
-        if (!timeline.cycle) return;
-        var scale = 1 / speed;
-        var cycle = (timeline.cycle * scale).toFixed(3) + 's';
-        svg.style.setProperty('--flow-cycle', cycle);
-        html.style.setProperty('--flow-cycle-chrome', cycle);
-        timeline.delays.forEach(function (entry) {
-          entry.element.style.setProperty('--flow-delay', (entry.seconds * scale).toFixed(3) + 's');
-        });
       }
       function settleEntry() {
         entryPending.clear();
@@ -9395,26 +9373,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           else localStorage.setItem(STORAGE_KEY, 'live');
         } catch (_) {}
       }
-      function readSpeed() {
-        var stored = null;
-        try { stored = localStorage.getItem(SPEED_KEY); } catch (_) {}
-        for (var i = 0; i < SPEEDS.length; i++) if (String(SPEEDS[i]) === stored) return SPEEDS[i];
-        return 1;
-      }
-      function writeSpeed() {
-        try {
-          if (speed === 1) localStorage.removeItem(SPEED_KEY);
-          else localStorage.setItem(SPEED_KEY, String(speed));
-        } catch (_) {}
-      }
-      function setSpeed(next) {
-        if (rendering || SPEEDS.indexOf(next) < 0) return speed;
-        speed = next;
-        writeSpeed();
-        applySpeed();
-        render();
-        return speed;
-      }
       function reducedMotion() {
         return !rendering && !!(motionQuery && motionQuery.matches);
       }
@@ -9441,13 +9399,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         renderAmbient(paused || owner || html.hasAttribute('data-embed') || html.hasAttribute('data-share-playback') || html.hasAttribute('data-document-hidden'));
         btn.setAttribute('aria-pressed', paused ? 'false' : 'true');
         btn.disabled = systemPaused;
-        if (speedBtn) {
-          var speedText = speed + '×';
-          speedBtn.hidden = rendering || paused || !flowCount || html.hasAttribute('data-embed') || html.hasAttribute('data-share-playback');
-          speedBtn.textContent = speedText;
-          speedBtn.setAttribute('aria-label', viewerText('viewer.motion.speed', { speed: speedText }));
-          speedBtn.title = viewerText('viewer.motion.speed', { speed: speedText });
-        }
         label.textContent = viewerText(paused ? 'viewer.motion.still' : 'viewer.motion.live');
         if (paused && lastEffectivePaused !== true && Archify.routeProbe && Archify.routeProbe.isJourneyPlaying && Archify.routeProbe.isJourneyPlaying()) {
           Archify.routeProbe.pauseJourney({ preserveElapsed: true, reason: systemPaused ? 'reduced-motion' : (hasSuspension() ? 'hidden' : 'still') });
@@ -9546,7 +9497,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
       if (!capable) {
         btn.hidden = true;
-        if (speedBtn) speedBtn.hidden = true;
         html.removeAttribute('data-motion-capable');
         html.removeAttribute('data-motion');
         html.removeAttribute('data-motion-owner');
@@ -9558,9 +9508,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           resume: function () { return false; },
           toggle: function () { return false; },
           setMode: function () { return 'still'; },
-          speed: function () { return 1; },
-          setSpeed: function () { return 1; },
-          cloneAuthored: function (node) { return node.cloneNode(true); },
           mode: function () { return 'still'; },
           claim: function () { return 0; },
           release: function () { return false; },
@@ -9575,10 +9522,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       html.setAttribute('data-motion-capable', 'true');
       btn.hidden = false;
       readerPaused = readStored() !== 'live';
-      if (!rendering && speedBtn) speed = readSpeed();
-      applySpeed();
       btn.addEventListener('click', function () { setPaused(!readerPaused); });
-      if (speedBtn) speedBtn.addEventListener('click', function () { setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]); });
       if (motionQuery) {
         if (typeof motionQuery.addEventListener === 'function') motionQuery.addEventListener('change', render);
         else if (typeof motionQuery.addListener === 'function') motionQuery.addListener(render);
@@ -9609,17 +9553,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         pause: function () { return setPaused(true); },
         resume: function () { return setPaused(false); },
         toggle: function () { return setPaused(!readerPaused); },
-        speed: function () { return speed; },
-        setSpeed: setSpeed,
-        cloneAuthored: function (node) {
-          var chosen = speed;
-          speed = 1;
-          applySpeed();
-          var copy = node.cloneNode(true);
-          speed = chosen;
-          applySpeed();
-          return copy;
-        },
         setMode: function (next, options) {
           setPaused(next === 'still', options);
           return effectivePaused() ? 'still' : 'live';

@@ -109,7 +109,6 @@
   "viewer.motion.hidden": "頁面隱藏時已暫停動畫",
   "viewer.motion.yielding": "暫停動畫；目前讓給{owner}",
   "viewer.motion.yielding.title": "動態預覽已開啟 · 目前讓給{owner}",
-  "viewer.motion.speed": "動畫速度 {speed}，點擊切換",
   "viewer.owner.route": "路徑探測",
   "viewer.owner.lens": "語意透鏡",
   "viewer.owner.relationship": "關係預覽",
