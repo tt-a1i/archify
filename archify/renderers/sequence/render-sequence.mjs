@@ -575,6 +575,13 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
   const behindHeaders = label => layout.topY + layout.participantH - label.y > label.height / 2;
   const mostlyInFrame = (label, frame) =>
     Math.min(label.y + label.height, frame.to) - Math.max(label.y, frame.from) > label.height / 2;
+  function activationRect(activation) {
+    const participant = participants.get(activation.participant);
+    return participant && {
+      x: participant.cx - 5, y: activation.from, width: 10, height: activation.to - activation.from,
+    };
+  }
+  const activationBars = asArray(sequence.activations).map(activationRect).filter(Boolean);
   const originalScene = segments.length ? segmentLabelScene(asArray(sequence.messages)) : null;
 
   function nominalSegmentLabel(segment) {
@@ -603,16 +610,25 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
     return placeInsideSegment(segment, placement, titleObstacles(scene, sourceSegment, nominalSegmentLabel));
   }
 
-  function placeInsideSegment(segment, fallback, obstacles, scene = null) {
-    const blocked = [];
+  function* interiorTitleSlots(segment, fallback) {
     for (let attempt = 0; attempt < 4; attempt += 1) {
       const inside = { ...fallback.label, y: segment.from + 4 + attempt * 22 };
       if (inside.y + inside.height > segment.to - 2) break;
-      if (behindHeaders(inside)) continue;
-      const candidate = segmentLabelPlacement(segment, inside);
+      if (!behindHeaders(inside)) yield segmentLabelPlacement(segment, inside);
+    }
+  }
+
+  function placeInsideSegment(segment, fallback, obstacles, scene = null) {
+    const blocked = [];
+    for (const candidate of interiorTitleSlots(segment, fallback)) {
       if (!obstacles.some(rect => segmentLabelOverlaps(candidate, rect, 2))) return candidate;
       if (scene) blocked.push(candidate);
     }
+    if (!blocked.length) return fallback;
+    const safeTitle = (frame, placement) =>
+      !activationBars.some(rect => segmentLabelOverlaps(placement, rect, 2))
+      && !scene.frames.some(child => child.from > frame.from && child.to < frame.to
+        && mostlyInFrame(placement.label, child));
     // Exhaust free slots first. Only move an overlapping phase's interior
     // title if both placements fit with every other reservation intact.
     for (const candidate of blocked) {
@@ -626,10 +642,20 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
       const reserved = segmentLabelBox(other, scene);
       const remaining = titleObstacles(scene, other,
         frame => frame === segment ? candidate : segmentLabelBox(frame, scene));
-      const moved = placeInsideSegment(other, reserved, remaining);
-      if (moved === reserved) continue;
-      scene.placements.set(other, moved);
-      return candidate;
+      const slots = [...interiorTitleSlots(other, reserved)].filter(slot =>
+        !remaining.some(rect => segmentLabelOverlaps(slot, rect, 2)));
+      if (!slots.length) continue;
+      const moved = slots.find(slot => safeTitle(other, slot));
+      if (moved && safeTitle(segment, candidate)) {
+        scene.placements.set(other, moved);
+        return candidate;
+      }
+      // If the swap would hide a bar or misidentify a phase, share the
+      // strip horizontally without displacing the other title.
+      if (safeTitle(other, reserved)) {
+        const shifted = clearHorizontalSlot(segment, candidate.label, obstacles);
+        if (shifted && safeTitle(segment, shifted)) return shifted;
+      }
     }
     return fallback;
   }
@@ -669,18 +695,11 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
     const placement = segmentLabelPlacement(segment, candidate);
     if (!obstacles.some(rect => segmentLabelOverlaps(placement, rect, 2))) return placement;
 
-    // Only this blocked header-clear strip gains a horizontal fallback. Keep
-    // successful legacy placements intact, including their activation policy.
-    const fallbackObstacles = [
-      ...obstacles,
-      ...asArray(sequence.activations).flatMap((activation) => {
-        const participant = participants.get(activation.participant);
-        return participant ? [{
-          x: participant.cx - 5, y: activation.from,
-          width: 10, height: activation.to - activation.from,
-        }] : [];
-      }),
-    ];
+    return clearHorizontalSlot(segment, candidate, obstacles) ?? legacy;
+  }
+
+  function clearHorizontalSlot(segment, candidate, obstacles) {
+    const fallbackObstacles = [...obstacles, ...activationBars];
     // Every free interval on this strip starts at the left frame inset or just
     // beyond an obstacle. Scan those finite boundaries instead of pixel steps.
     const boundaries = [...new Set([
@@ -695,7 +714,6 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
       const shifted = segmentLabelPlacement(segment, { ...candidate, x });
       if (!fallbackObstacles.some(rect => segmentLabelOverlaps(shifted, rect, 2))) return shifted;
     }
-    return legacy;
   }
 
   // Whether moving one message to `y` keeps it readable: inside the timeline,
@@ -1494,10 +1512,9 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
     const fill = changeReview.active
       ? 'c-activation-review'
       : componentFill[activation.type] || componentFill[participant.type] || 'c-external';
-    const x = participant.cx - 5;
-    const height = activation.to - activation.from;
-    return `        <rect x="${x}" y="${activation.from}" width="10" height="${height}" rx="3" class="c-mask"/>
-        <rect x="${x}" y="${activation.from}" width="10" height="${height}" rx="3" class="${fill}" stroke-width="1"/>`;
+    const { x, y, width, height } = activationRect(activation);
+    return `        <rect x="${x}" y="${y}" width="${width}" height="${height}" rx="3" class="c-mask"/>
+        <rect x="${x}" y="${y}" width="${width}" height="${height}" rx="3" class="${fill}" stroke-width="1"/>`;
   }
 
   function messageLabel(message, x1, x2) {
