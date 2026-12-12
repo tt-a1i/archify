@@ -1,4 +1,5 @@
 import { withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
+import { collectArrowheadCollisions, collectLabelRouteClearance } from '../shared/geometry.mjs';
 import { addCardBackedLabelRepair, addCardBackedSublabelRepair, addEndpointReferenceRepairs, addReferenceBundles, endpointReferenceSearch,
   addVerifiedSceneRepair, applyRepairChanges, canProbeSceneRepairs, referenceProbe, groupedReferenceDiagnostics } from '../shared/reference-repair.mjs';
 import { validateCrossCollectionContracts } from '../shared/diagram-semantics.mjs';
@@ -18,6 +19,9 @@ export function nodeEditPreservesLabels(before, after) {
   }
   // Failed row assignment has no routed baseline to compare against.
   if (!before) {
+    // Standard SVG checks allow warnings, but a suggested slot must keep
+    // every label clear of other routes and separate incoming arrowheads.
+    if (collectArrowheadCollisions(after).length || collectLabelRouteClearance({ ...after, threshold: 4 }).length) return false;
     for (const [index, label] of after.pinnedLabels) {
       if (!pinnedLabelFitsNewRoute(index, { ...label, paths: after.paths }, label.halfStroke, MAX_OWN_ROUTE_DISTANCE)) return false;
     }

@@ -140,34 +140,31 @@ export function createDataflowProposals({
       return markerScales.get(flowMarkerId(flow)) ?? flowStrokeWidth(flow);
     }
 
-    let measuredNodeEditGeometry;
-    function currentArrowheadMasks(labels) {
-      const arrowheads = dataflow.flows.flatMap((flow, relationIndex) => {
-        if (!nodes.has(flow.from) || !nodes.has(flow.to)) return [];
-        const { points } = pathFor(flow);
-        return [{ relationIndex, marker: arrowheadForPath(segmentsOf(points), markerScaleFor(flow)) }];
-      });
-      return new Set(labelArrowheadMaskPairs(labels, arrowheads));
-    }
-
-    function referenceLabelGeometry() {
+    function routedLabelGeometry(preparePaths) {
       const paths = new Map();
       const routedRelations = [];
+      const arrowheads = [];
       for (const [index, flow] of dataflow.flows.entries()) {
         if (nodes.has(flow.from) && nodes.has(flow.to)) {
           const { points } = pathFor(flow);
+          const segments = segmentsOf(points);
           // The collision collector reads relation.width as the marker scale.
           const relation = { ...flow, width: markerScaleFor(flow) };
           routedRelations.push({ relation, relationIndex: index, points });
-          paths.set(index, prepareCrossingPath(segmentsOf(points)));
+          arrowheads.push({ relationIndex: index, marker: arrowheadForPath(segments, relation.width) });
+          if (preparePaths) paths.set(index, prepareCrossingPath(segments));
         }
       }
-      const maskedLabels = resolvedLabelRects.map(rect =>
+      const labels = resolvedLabelRects.map(rect =>
         ({ relationIndex: rect.relationIndex, ...flowLabelMask(rect.relation, rect) }));
+      return { paths, routedRelations, labels, arrowheadMasks: new Set(labelArrowheadMaskPairs(labels, arrowheads)) };
+    }
+
+    function referenceLabelGeometry() {
+      const geometry = routedLabelGeometry(true);
       return {
-        paths, routedRelations,
-        labels: new Map(maskedLabels.map(label => [label.relationIndex, label])),
-        arrowheadMasks: currentArrowheadMasks(maskedLabels),
+        ...geometry,
+        labels: new Map(geometry.labels.map(label => [label.relationIndex, label])),
         halfStroke(index) {
           const flow = dataflow.flows[index];
           return paintedRouteStrokeWidth(flow, flowStrokeWidth(flow)) / 2;
@@ -181,27 +178,18 @@ export function createDataflowProposals({
       };
     }
 
+    let measuredNodeEditGeometry;
     function nodeEditGeometry() {
       if (measuredNodeEditGeometry) return measuredNodeEditGeometry;
-      const labels = resolvedLabelRects.map(rect =>
-        ({ relationIndex: rect.relationIndex, ...flowLabelMask(rect.relation, rect) }));
-      const arrowheadMasks = currentArrowheadMasks(labels);
-      const paths = new Map();
-      const pinnedLabels = new Map();
       const pinned = resolvedLabelRects.filter(({ relation }) => Array.isArray(relation.labelAt));
-      if (pinned.length) {
-        for (const [index, flow] of dataflow.flows.entries()) {
-          if (nodes.has(flow.from) && nodes.has(flow.to)) {
-            paths.set(index, prepareCrossingPath(segmentsOf(pathFor(flow).points)));
-          }
-        }
-        for (const rect of pinned) {
-          const { relation: flow, relationIndex: index } = rect;
-          const distance = drawnPathRectClearance(paths.get(index), rect);
-          pinnedLabels.set(index, { rect, distance, halfStroke: paintedRouteStrokeWidth(flow, flowStrokeWidth(flow)) / 2 });
-        }
+      const geometry = routedLabelGeometry(pinned.length > 0);
+      const pinnedLabels = new Map();
+      for (const rect of pinned) {
+        const { relation: flow, relationIndex: index } = rect;
+        const distance = drawnPathRectClearance(geometry.paths.get(index), rect);
+        pinnedLabels.set(index, { rect, distance, halfStroke: paintedRouteStrokeWidth(flow, flowStrokeWidth(flow)) / 2 });
       }
-      measuredNodeEditGeometry = { paths, pinnedLabels, arrowheadMasks };
+      measuredNodeEditGeometry = { ...geometry, pinnedLabels };
       return measuredNodeEditGeometry;
     }
     try {

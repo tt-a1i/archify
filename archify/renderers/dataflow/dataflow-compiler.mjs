@@ -107,7 +107,7 @@ function compileDataflowScene({ verifyRenderedSvg, discoverFixes = true, measure
   if (!nodes.some(node => node.row === undefined)) return compileAtRows(compilation, geometry);
   const { baseline, ordered } = assignMissingStageRows(options.dataflow, geometry, {
     verifyPlacement: discoverFixes ? (index, edit) => {
-      const next = compileNodeEdit(index, edit, true);
+      const next = compileNodeEdit(index, edit, options.qualityProfile === 'showcase');
       return Boolean(next && nodeEditPreservesLabels(null, next));
     } : null,
   });
