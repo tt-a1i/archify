@@ -348,3 +348,394 @@
   --toolbar-menu-bg: #fbf8f1;
 }
 
+/* ==========================================================
+   SKETCH — Excalidraw-inspired whiteboard marker (light) and
+   vintage forest-green chalkboard (dark). Open Color pastels
+   with double-pass hand-drawn outlines and 45-deg hachure.
+   ========================================================== */
+[data-preset="sketch"][data-theme="dark"] {
+  --bg: #162922;
+  --grid: transparent;
+  --panel: #162922;
+  --panel-border: #2d473d;
+  --lane-fill: rgba(255, 255, 255, 0.035);
+  --lane-stroke: #4c6b5f;
+  --text: #f4f1e6;
+  --text-muted: #cdd6cf;
+  --text-dim: #8ba195;
+  --text-faint: #a7bab0;
+  --mask: #162922;
+  --frontend-fill: rgba(125, 226, 235, 0.16);
+  --frontend-stroke: #8ce9f0;
+  --backend-fill: rgba(134, 239, 172, 0.16);
+  --backend-stroke: #8ce99a;
+  --database-fill: rgba(196, 181, 253, 0.18);
+  --database-stroke: #d0bfff;
+  --cloud-fill: rgba(253, 224, 71, 0.16);
+  --cloud-stroke: #ffe066;
+  --security-fill: rgba(252, 165, 165, 0.18);
+  --security-stroke: #ffa8a8;
+  --messagebus-fill: rgba(253, 186, 116, 0.18);
+  --messagebus-stroke: #ffc078;
+  --external-fill: rgba(244, 241, 230, 0.11);
+  --external-stroke: #e9e5d6;
+  --arrow: #e9e5d6;
+  --arrow-emphasis: #8ce99a;
+  --arrow-security: #ffa8a8;
+  --arrow-dashed: #d0bfff;
+  --edge-label: #e9e5d6;
+  --toolbar-bg: rgba(22, 41, 34, 0.92);
+  --toolbar-border: #335247;
+  --toolbar-text: #f4f1e6;
+  --toolbar-hover: #213a31;
+  --toolbar-menu-bg: #1a3028;
+  --sketch-region-fill: rgba(255, 224, 102, 0.055);
+  --sketch-region-stroke: #ffd43b;
+  --sketch-sg-fill: rgba(255, 168, 168, 0.075);
+  --sketch-sg-stroke: #ffa8a8;
+  --sketch-hachure-opacity: 0.24;
+  --sketch-hachure-fill-opacity: 0.88;
+  --sketch-hachure-extra-display: inline;
+  --sketch-hachure-extra-fill-opacity: 0.88;
+  --sketch-edge-width: 2.1px;
+}
+
+[data-preset="sketch"][data-theme="light"] {
+  --bg: #ffffff;
+  --grid: transparent;
+  --panel: #ffffff;
+  --panel-border: #dee2e6;
+  --lane-fill: rgba(248, 249, 250, 0.78);
+  --lane-stroke: #adb5bd;
+  --text: #1e1e1e;
+  --text-muted: #495057;
+  --text-dim: #6c757d;
+  --text-faint: #596068;
+  --mask: #ffffff;
+  --frontend-fill: #c5f6fa;
+  --frontend-stroke: #0b7285;
+  --reader-accent: #0b7285;
+  --backend-fill: #d3f9d8;
+  --backend-stroke: #237a36;
+  --database-fill: #e5dbff;
+  --database-stroke: #5f3dc4;
+  --cloud-fill: #fff3bf;
+  --cloud-stroke: #b85d00;
+  --security-fill: #ffe3e3;
+  --security-stroke: #c92a2a;
+  --messagebus-fill: #ffe8cc;
+  --messagebus-stroke: #c2410c;
+  --external-fill: #f1f3f5;
+  --external-stroke: #495057;
+  --arrow: #495057;
+  --arrow-emphasis: #237a36;
+  --arrow-security: #c92a2a;
+  --arrow-dashed: #5f3dc4;
+  --edge-label: #495057;
+  --toolbar-bg: rgba(255, 255, 255, 0.94);
+  --toolbar-border: #dee2e6;
+  --toolbar-text: #1e1e1e;
+  --toolbar-hover: #f1f3f5;
+  --toolbar-menu-bg: #ffffff;
+  --sketch-region-fill: rgba(255, 249, 219, 0.74);
+  --sketch-region-stroke: #d97706;
+  --sketch-sg-fill: rgba(255, 245, 245, 0.80);
+  --sketch-sg-stroke: #e03131;
+  --sketch-hachure-opacity: 0.36;
+  --sketch-hachure-fill-opacity: 0.52;
+  --sketch-hachure-extra-display: none;
+  --sketch-hachure-extra-fill-opacity: 1;
+  --sketch-edge-width: 2.1px;
+}
+
+/* ==========================================================
+   PASTEL — soft modern tldraw-inspired sketch with generous
+   rounded corners, subtle cloud shadows, and crisp marker lines.
+   ========================================================== */
+[data-preset="pastel"][data-theme="dark"] {
+  --bg: #171920;
+  --grid: transparent;
+  --panel: #1b1e27;
+  --panel-border: #2e3342;
+  --lane-fill: rgba(255, 255, 255, 0.03);
+  --lane-stroke: #464e63;
+  --text: #f1f3f7;
+  --text-muted: #bcc3d4;
+  --text-dim: #818aa1;
+  --text-faint: #9aa3b8;
+  --mask: #1b1e27;
+  --frontend-fill: #123640;
+  --frontend-stroke: #5eead4;
+  --backend-fill: #143626;
+  --backend-stroke: #6ee7b7;
+  --database-fill: #291e47;
+  --database-stroke: #c4b5fd;
+  --cloud-fill: #3d2e10;
+  --cloud-stroke: #fcd34d;
+  --security-fill: #421923;
+  --security-stroke: #fda4af;
+  --messagebus-fill: #422412;
+  --messagebus-stroke: #fdba74;
+  --external-fill: #242834;
+  --external-stroke: #cbd5e1;
+  --arrow: #cbd5e1;
+  --arrow-emphasis: #6ee7b7;
+  --arrow-security: #fda4af;
+  --arrow-dashed: #c4b5fd;
+  --edge-label: #cbd5e1;
+  --toolbar-bg: rgba(27, 30, 39, 0.92);
+  --toolbar-border: #323848;
+  --toolbar-text: #f1f3f7;
+  --toolbar-hover: #252a37;
+  --toolbar-menu-bg: #1f232e;
+  --sketch-region-fill: rgba(252, 211, 77, 0.06);
+  --sketch-region-stroke: #f59e0b;
+  --sketch-sg-fill: rgba(253, 164, 175, 0.08);
+  --sketch-sg-stroke: #fb7185;
+  --sketch-hachure-opacity: 0;
+  --sketch-soft-shadow-color: #000000;
+  --sketch-soft-shadow-opacity: 0.32;
+  --sketch-edge-width: 2.2px;
+}
+
+[data-preset="pastel"][data-theme="light"] {
+  --bg: #f7f8fb;
+  --grid: transparent;
+  --panel: #f7f8fb;
+  --panel-border: #e2e6ee;
+  --lane-fill: rgba(255, 255, 255, 0.72);
+  --lane-stroke: #cbd5e1;
+  --text: #1f2328;
+  --text-muted: #505964;
+  --text-dim: #6e7781;
+  --text-faint: #57606a;
+  --mask: #f7f8fb;
+  --frontend-fill: #e0f7fa;
+  --frontend-stroke: #007d8c;
+  --reader-accent: #007d8c;
+  --backend-fill: #e6f9ed;
+  --backend-stroke: #15803d;
+  --database-fill: #f0e8ff;
+  --database-stroke: #6d28d9;
+  --cloud-fill: #fff8db;
+  --cloud-stroke: #b45309;
+  --security-fill: #ffe8ec;
+  --security-stroke: #be123c;
+  --messagebus-fill: #fff0e0;
+  --messagebus-stroke: #c2410c;
+  --external-fill: #ffffff;
+  --external-stroke: #526071;
+  --arrow: #475569;
+  --arrow-emphasis: #15803d;
+  --arrow-security: #be123c;
+  --arrow-dashed: #6d28d9;
+  --edge-label: #475569;
+  --toolbar-bg: rgba(255, 255, 255, 0.94);
+  --toolbar-border: #dce2ec;
+  --toolbar-text: #1f2328;
+  --toolbar-hover: #eef2f7;
+  --toolbar-menu-bg: #ffffff;
+  --sketch-region-fill: rgba(255, 248, 219, 0.62);
+  --sketch-region-stroke: #d97706;
+  --sketch-sg-fill: rgba(255, 232, 236, 0.62);
+  --sketch-sg-stroke: #e11d48;
+  --sketch-hachure-opacity: 0;
+  --sketch-soft-shadow-color: #1f2328;
+  --sketch-soft-shadow-opacity: 0.09;
+  --sketch-edge-width: 2.2px;
+}
+
+/* ==========================================================
+   PLAYBOOK — ByteByteGo-inspired clean technical illustration
+   with bold charcoal ink outlines and crisp hard offset shadows.
+   ========================================================== */
+[data-preset="playbook"][data-theme="dark"] {
+  --bg: #13161d;
+  --grid: transparent;
+  --panel: #161a23;
+  --panel-border: #2c3344;
+  --lane-fill: rgba(255, 255, 255, 0.03);
+  --lane-stroke: #485269;
+  --text: #f8fafc;
+  --text-muted: #cbd5e1;
+  --text-dim: #8a95a8;
+  --text-faint: #9ca7ba;
+  --mask: #161a23;
+  --frontend-fill: #0f3a4f;
+  --frontend-stroke: #7dd3fc;
+  --backend-fill: #123d28;
+  --backend-stroke: #86efac;
+  --database-fill: #2d1f57;
+  --database-stroke: #c4b5fd;
+  --cloud-fill: #45310b;
+  --cloud-stroke: #fde047;
+  --security-fill: #4c1724;
+  --security-stroke: #fda4af;
+  --messagebus-fill: #4a260c;
+  --messagebus-stroke: #fdba74;
+  --external-fill: #252b38;
+  --external-stroke: #e2e8f0;
+  --arrow: #e2e8f0;
+  --arrow-emphasis: #86efac;
+  --arrow-security: #fda4af;
+  --arrow-dashed: #c4b5fd;
+  --edge-label: #e2e8f0;
+  --toolbar-bg: rgba(22, 26, 35, 0.94);
+  --toolbar-border: #333b4f;
+  --toolbar-text: #f8fafc;
+  --toolbar-hover: #242a38;
+  --toolbar-menu-bg: #1b202b;
+  --sketch-region-fill: rgba(253, 224, 71, 0.06);
+  --sketch-region-stroke: #facc15;
+  --sketch-sg-fill: rgba(253, 164, 175, 0.08);
+  --sketch-sg-stroke: #fb7185;
+  --sketch-shadow: #05070b;
+  --sketch-ink: #e2e8f0;
+  --sketch-hachure-opacity: 0;
+  --sketch-edge-width: 2.25px;
+}
+
+[data-preset="playbook"][data-theme="light"] {
+  --bg: #fcfcfd;
+  --grid: transparent;
+  --panel: #fcfcfd;
+  --panel-border: #e5e7eb;
+  --lane-fill: rgba(243, 244, 246, 0.72);
+  --lane-stroke: #cbd5e1;
+  --text: #111827;
+  --text-muted: #4b5563;
+  --text-dim: #6b7280;
+  --text-faint: #57606a;
+  --mask: #fcfcfd;
+  --frontend-fill: #bae6fd;
+  --frontend-stroke: #0369a1;
+  --reader-accent: #0369a1;
+  --backend-fill: #bbf7d0;
+  --backend-stroke: #15803d;
+  --database-fill: #ddd6fe;
+  --database-stroke: #6d28d9;
+  --cloud-fill: #fef08a;
+  --cloud-stroke: #b45309;
+  --security-fill: #fecdd3;
+  --security-stroke: #be123c;
+  --messagebus-fill: #fed7aa;
+  --messagebus-stroke: #c2410c;
+  --external-fill: #f3f4f6;
+  --external-stroke: #374151;
+  --arrow: #374151;
+  --arrow-emphasis: #15803d;
+  --arrow-security: #be123c;
+  --arrow-dashed: #6d28d9;
+  --edge-label: #374151;
+  --toolbar-bg: rgba(255, 255, 255, 0.95);
+  --toolbar-border: #d1d5db;
+  --toolbar-text: #111827;
+  --toolbar-hover: #f3f4f6;
+  --toolbar-menu-bg: #ffffff;
+  --sketch-region-fill: rgba(254, 249, 195, 0.50);
+  --sketch-region-stroke: #d97706;
+  --sketch-sg-fill: rgba(255, 228, 230, 0.58);
+  --sketch-sg-stroke: #e11d48;
+  --sketch-shadow: #1f2937;
+  --sketch-ink: #1f2937;
+  --sketch-hachure-opacity: 0;
+  --sketch-edge-width: 2.25px;
+}
+
+/* ==========================================================
+   NOTEBOOK — warm graph-paper engineering journal with
+   fountain-pen double ink outlines and muted watercolor washes.
+   ========================================================== */
+[data-preset="notebook"][data-theme="dark"] {
+  --bg: #151c27;
+  --grid: rgba(138, 168, 204, 0.12);
+  --panel: #151c27;
+  --panel-border: #2e3b4e;
+  --lane-fill: rgba(255, 255, 255, 0.03);
+  --lane-stroke: #4f6078;
+  --text: #f2ede2;
+  --text-muted: #c8c1b4;
+  --text-dim: #8d877c;
+  --text-faint: #a8a093;
+  --mask: #151c27;
+  --frontend-fill: #1b3642;
+  --frontend-stroke: #95d5e0;
+  --backend-fill: #1d382c;
+  --backend-stroke: #9fd8b1;
+  --database-fill: #2e2545;
+  --database-stroke: #cbb9eb;
+  --cloud-fill: #3d331a;
+  --cloud-stroke: #ebd08c;
+  --security-fill: #452224;
+  --security-stroke: #eba09a;
+  --messagebus-fill: #422b1b;
+  --messagebus-stroke: #ebba91;
+  --external-fill: #242c38;
+  --external-stroke: #d6cfc2;
+  --arrow: #d6cfc2;
+  --arrow-emphasis: #9fd8b1;
+  --arrow-security: #eba09a;
+  --arrow-dashed: #cbb9eb;
+  --edge-label: #d6cfc2;
+  --toolbar-bg: rgba(21, 28, 39, 0.94);
+  --toolbar-border: #324156;
+  --toolbar-text: #f2ede2;
+  --toolbar-hover: #212b3b;
+  --toolbar-menu-bg: #1a2330;
+  --sketch-region-fill: rgba(235, 208, 140, 0.06);
+  --sketch-region-stroke: #d4b062;
+  --sketch-sg-fill: rgba(235, 160, 154, 0.08);
+  --sketch-sg-stroke: #df8b84;
+  --sketch-shadow: rgba(5, 8, 14, 0.45);
+  --sketch-ink: #dfd8ca;
+  --sketch-hachure-opacity: 0;
+  --sketch-edge-width: 1.95px;
+}
+
+[data-preset="notebook"][data-theme="light"] {
+  --bg: #faf6ee;
+  --grid: rgba(120, 148, 170, 0.14);
+  --panel: #faf6ee;
+  --panel-border: #dfd5c3;
+  --lane-fill: rgba(236, 228, 211, 0.45);
+  --lane-stroke: #b9ac94;
+  --text: #2b241d;
+  --text-muted: #584e43;
+  --text-dim: #847868;
+  --text-faint: #665b4e;
+  --mask: #faf6ee;
+  --frontend-fill: #cfe8ef;
+  --frontend-stroke: #1b6577;
+  --reader-accent: #1b6577;
+  --backend-fill: #d4ead9;
+  --backend-stroke: #246b45;
+  --database-fill: #e1d7f0;
+  --database-stroke: #58428c;
+  --cloud-fill: #f7e6b5;
+  --cloud-stroke: #8c621b;
+  --security-fill: #f6d0cc;
+  --security-stroke: #9c3026;
+  --messagebus-fill: #f5d9bf;
+  --messagebus-stroke: #a14b16;
+  --external-fill: #ece6da;
+  --external-stroke: #574d42;
+  --arrow: #2b241d;
+  --arrow-emphasis: #246b45;
+  --arrow-security: #9c3026;
+  --arrow-dashed: #58428c;
+  --edge-label: #3d342b;
+  --toolbar-bg: rgba(250, 246, 238, 0.94);
+  --toolbar-border: #d8ccb6;
+  --toolbar-text: #2b241d;
+  --toolbar-hover: #f2eadb;
+  --toolbar-menu-bg: #fbf7ef;
+  --sketch-region-fill: rgba(235, 223, 198, 0.44);
+  --sketch-region-stroke: #8c6d3b;
+  --sketch-sg-fill: rgba(224, 150, 140, 0.15);
+  --sketch-sg-stroke: #a63a2e;
+  --sketch-shadow: rgba(43, 36, 29, 0.14);
+  --sketch-ink: #2b241d;
+  --sketch-hachure-opacity: 0;
+  --sketch-edge-width: 1.95px;
+}
+

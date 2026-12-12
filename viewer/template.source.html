@@ -72,26 +72,56 @@
       </button>
       <div class="preset-menu" id="preset-menu" role="menu" aria-label="{{i18n:viewer.preset.menu}}">
         <div class="preset-menu-heading" role="presentation"><span>{{i18n:viewer.preset.identity}}</span><span class="preset-menu-shortcut"><kbd>S</kbd>{{i18n:viewer.preset.cycles}}</span></div>
-        <button class="preset-option" data-preset-value="classic" type="button" role="menuitemradio" aria-checked="false" tabindex="-1">
-          <span class="preset-option-swatch classic" aria-hidden="true"></span>
-          <span class="preset-option-copy"><strong>{{i18n:viewer.preset.classic}}</strong><small>{{i18n:viewer.preset.classic.hint}}</small></span>
-          <span class="preset-option-check" aria-hidden="true"></span>
-        </button>
-        <button class="preset-option" data-preset-value="signal-flow" type="button" role="menuitemradio" aria-checked="false" tabindex="-1">
-          <span class="preset-option-swatch signal-flow" aria-hidden="true"></span>
-          <span class="preset-option-copy"><strong>{{i18n:viewer.preset.flow}}</strong><small>{{i18n:viewer.preset.flow.hint}}</small></span>
-          <span class="preset-option-check" aria-hidden="true"></span>
-        </button>
-        <button class="preset-option" data-preset-value="blueprint" type="button" role="menuitemradio" aria-checked="false" tabindex="-1">
-          <span class="preset-option-swatch blueprint" aria-hidden="true"></span>
-          <span class="preset-option-copy"><strong>{{i18n:viewer.preset.blueprint}}</strong><small>{{i18n:viewer.preset.blueprint.hint}}</small></span>
-          <span class="preset-option-check" aria-hidden="true"></span>
-        </button>
-        <button class="preset-option" data-preset-value="editorial" type="button" role="menuitemradio" aria-checked="false" tabindex="-1">
-          <span class="preset-option-swatch editorial" aria-hidden="true"></span>
-          <span class="preset-option-copy"><strong>{{i18n:viewer.preset.editorial}}</strong><small>{{i18n:viewer.preset.editorial.hint}}</small></span>
-          <span class="preset-option-check" aria-hidden="true"></span>
-        </button>
+        <div class="preset-menu-group" role="group" aria-label="{{i18n:viewer.preset.group.technical}}">
+          <div class="preset-menu-group-label" role="presentation">{{i18n:viewer.preset.group.technical}}</div>
+          <div class="preset-menu-grid">
+            <button class="preset-option" data-preset-value="classic" type="button" role="menuitemradio" aria-checked="false" tabindex="-1">
+              <span class="preset-option-swatch classic" aria-hidden="true"></span>
+              <span class="preset-option-copy"><strong>{{i18n:viewer.preset.classic}}</strong><small>{{i18n:viewer.preset.classic.hint}}</small></span>
+              <span class="preset-option-check" aria-hidden="true"></span>
+            </button>
+            <button class="preset-option" data-preset-value="signal-flow" type="button" role="menuitemradio" aria-checked="false" tabindex="-1">
+              <span class="preset-option-swatch signal-flow" aria-hidden="true"></span>
+              <span class="preset-option-copy"><strong>{{i18n:viewer.preset.flow}}</strong><small>{{i18n:viewer.preset.flow.hint}}</small></span>
+              <span class="preset-option-check" aria-hidden="true"></span>
+            </button>
+            <button class="preset-option" data-preset-value="blueprint" type="button" role="menuitemradio" aria-checked="false" tabindex="-1">
+              <span class="preset-option-swatch blueprint" aria-hidden="true"></span>
+              <span class="preset-option-copy"><strong>{{i18n:viewer.preset.blueprint}}</strong><small>{{i18n:viewer.preset.blueprint.hint}}</small></span>
+              <span class="preset-option-check" aria-hidden="true"></span>
+            </button>
+            <button class="preset-option" data-preset-value="editorial" type="button" role="menuitemradio" aria-checked="false" tabindex="-1">
+              <span class="preset-option-swatch editorial" aria-hidden="true"></span>
+              <span class="preset-option-copy"><strong>{{i18n:viewer.preset.editorial}}</strong><small>{{i18n:viewer.preset.editorial.hint}}</small></span>
+              <span class="preset-option-check" aria-hidden="true"></span>
+            </button>
+          </div>
+        </div>
+        <div class="preset-menu-group" role="group" aria-label="{{i18n:viewer.preset.group.handdrawn}}">
+          <div class="preset-menu-group-label" role="presentation">{{i18n:viewer.preset.group.handdrawn}}</div>
+          <div class="preset-menu-grid">
+            <button class="preset-option" data-preset-value="sketch" type="button" role="menuitemradio" aria-checked="false" tabindex="-1">
+              <span class="preset-option-swatch sketch" aria-hidden="true"></span>
+              <span class="preset-option-copy"><strong>{{i18n:viewer.preset.sketch}}</strong><small>{{i18n:viewer.preset.sketch.hint}}</small></span>
+              <span class="preset-option-check" aria-hidden="true"></span>
+            </button>
+            <button class="preset-option" data-preset-value="pastel" type="button" role="menuitemradio" aria-checked="false" tabindex="-1">
+              <span class="preset-option-swatch pastel" aria-hidden="true"></span>
+              <span class="preset-option-copy"><strong>{{i18n:viewer.preset.pastel}}</strong><small>{{i18n:viewer.preset.pastel.hint}}</small></span>
+              <span class="preset-option-check" aria-hidden="true"></span>
+            </button>
+            <button class="preset-option" data-preset-value="playbook" type="button" role="menuitemradio" aria-checked="false" tabindex="-1">
+              <span class="preset-option-swatch playbook" aria-hidden="true"></span>
+              <span class="preset-option-copy"><strong>{{i18n:viewer.preset.playbook}}</strong><small>{{i18n:viewer.preset.playbook.hint}}</small></span>
+              <span class="preset-option-check" aria-hidden="true"></span>
+            </button>
+            <button class="preset-option" data-preset-value="notebook" type="button" role="menuitemradio" aria-checked="false" tabindex="-1">
+              <span class="preset-option-swatch notebook" aria-hidden="true"></span>
+              <span class="preset-option-copy"><strong>{{i18n:viewer.preset.notebook}}</strong><small>{{i18n:viewer.preset.notebook.hint}}</small></span>
+              <span class="preset-option-check" aria-hidden="true"></span>
+            </button>
+          </div>
+        </div>
       </div>
     </div>
     <button id="btn-motion" type="button" hidden
@@ -879,19 +909,26 @@
       attachToolbarNavigation(document.querySelector('.rail-controls'), ':scope > button');
     })();
 
+/* ARCHIFY:SKETCH_SURFACE */
+
     /* ============================================================
-       Visual style try-on — one topology, four bundled presets.
+       Visual style try-on — one topology, eight bundled presets
+       (four technical/editorial, four hand-drawn/illustrated).
        The reader's choice is intentionally session-only: it updates the
        live page and canonical SVG together, but never rewrites the source,
        URL, or a later diagram's authored default.
        ============================================================ */
     Archify.preset = (function () {
-      var PRESETS = ['classic', 'signal-flow', 'blueprint', 'editorial'];
+      var PRESETS = ['classic', 'signal-flow', 'blueprint', 'editorial', 'sketch', 'pastel', 'playbook', 'notebook'];
       var LABELS = {
         classic: viewerText('viewer.preset.classic.short'),
         'signal-flow': viewerText('viewer.preset.flow.short'),
         blueprint: viewerText('viewer.preset.blueprint'),
-        editorial: viewerText('viewer.preset.editorial')
+        editorial: viewerText('viewer.preset.editorial'),
+        sketch: viewerText('viewer.preset.sketch'),
+        pastel: viewerText('viewer.preset.pastel'),
+        playbook: viewerText('viewer.preset.playbook'),
+        notebook: viewerText('viewer.preset.notebook')
       };
       var html = document.documentElement;
       var svg = document.querySelector('.diagram-container svg');
@@ -925,6 +962,7 @@
           var selected = option.getAttribute('data-preset-value') === preset;
           option.setAttribute('aria-checked', String(selected));
         });
+        if (Archify.sketchSurface) Archify.sketchSurface.sync();
         return true;
       }
       function cycle() { return apply(nextAfter(current())); }
@@ -949,6 +987,7 @@
       }
 
       apply(authored);
+      if (Archify.sketchSurface) Archify.sketchSurface.sync();
       btn.addEventListener('click', function (e) {
         e.stopPropagation();
         if (isOpen()) close(false);
@@ -1036,6 +1075,7 @@
         html.setAttribute('data-theme', theme);
         label.textContent = viewerText(theme === 'dark' ? 'viewer.theme.dark' : 'viewer.theme.light');
         btn.setAttribute('aria-pressed', theme === 'light' ? 'true' : 'false');
+        if (Archify.sketchSurface) Archify.sketchSurface.sync();
       }
 
       function toggle() {

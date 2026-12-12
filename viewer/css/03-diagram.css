@@ -78,6 +78,31 @@ html[data-embed="true"][data-preset="editorial"] .diagram-container::after { dis
    diagram, so the standalone badges stay off, as the embedded plate does. */
 html[data-hosted="explainer"][data-preset] .header-row::after,
 html[data-hosted="explainer"][data-preset="editorial"] .diagram-container::after { display: none; }
+
+html:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .diagram-container {
+  border-color: var(--panel-border);
+  border-radius: 0.95rem;
+  background: var(--panel);
+  box-shadow: none;
+}
+html[data-preset="sketch"][data-theme="dark"] .diagram-container {
+  background-color: var(--panel);
+  background-image:
+    radial-gradient(ellipse at 30% 24%, rgba(255, 255, 255, 0.045), transparent 58%),
+    radial-gradient(ellipse at 76% 78%, rgba(255, 255, 255, 0.03), transparent 54%);
+}
+html:is([data-preset="pastel"], [data-preset="playbook"])[data-theme="light"] .diagram-container {
+  background-color: var(--panel);
+  background-image: radial-gradient(rgba(100, 116, 139, 0.16) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+html[data-preset="notebook"] .diagram-container {
+  background-color: var(--panel);
+  background-image:
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
 html[data-motion-capable="true"][data-preset="signal-flow"][data-ambient-entry="running"] .diagram-container::before {
   content: "";
   position: absolute;

@@ -8,9 +8,10 @@ export const NODE_CARD_ATTR = 'data-node-ui=""';
 export function nodeCardStyle() {
   const all = 'svg[data-node-ui]';
   const solid = `${all}:is([data-preset="classic"], [data-preset="signal-flow"], [data-preset="editorial"])`;
+  const classicDark = `${all}:is([data-preset="classic"], [data-preset="signal-flow"], [data-preset="blueprint"], [data-preset="editorial"])`;
   const blueprint = `${all}[data-preset="blueprint"]`;
   const editorial = `${all}[data-preset="editorial"]`;
-  const dark = `:is([data-theme="dark"] ${all}, ${all}[data-theme="dark"])`;
+  const dark = `:is([data-theme="dark"] ${classicDark}, ${classicDark}[data-theme="dark"])`;
   const node = '[data-node-id] > rect:not(.c-mask)';
   const frameLabel = '[data-graph-role="structural-frame-label-mask"]';
   const edgeLabel = 'g[data-edge-from] > rect.c-mask';

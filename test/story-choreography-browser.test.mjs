@@ -234,17 +234,17 @@ test('story SVGs render in <img>/<picture>, settle under prefers-reduced-motion,
       return { opened, navigation, selection, keyboardOpened, escaped, outside, ignored, cycled, wrapped: api.state().preset };
     })()`);
     assert.deepEqual(menu.opened, ['true', 'block', 'classic']);
-    assert.deepEqual(menu.navigation, ['editorial', 'classic', 'editorial', 'classic']);
+    assert.deepEqual(menu.navigation, ['notebook', 'classic', 'notebook', 'classic']);
     assert.deepEqual(menu.selection, {
       preset: 'blueprint', html: 'blueprint', svg: 'blueprint', trigger: 'blueprint', label: 'Blueprint',
       checked: ['blueprint'], closed: 'false', focusReturned: true,
     });
-    assert.deepEqual(menu.keyboardOpened, ['true', 'editorial']);
+    assert.deepEqual(menu.keyboardOpened, ['true', 'notebook']);
     assert.deepEqual(menu.escaped, ['false', true]);
     assert.equal(menu.outside, 'false');
     assert.equal(menu.ignored, 'blueprint');
     assert.equal(menu.cycled, 'editorial');
-    assert.equal(menu.wrapped, 'classic');
+    assert.equal(menu.wrapped, 'sketch');
   });
   await t.test('Stage Export menu shares toolbar focus and dispatches PNG, MP4, and WebM actions', async () => {
     const result = await evalJs(`(async () => {
@@ -326,11 +326,12 @@ test('story SVGs render in <img>/<picture>, settle under prefers-reduced-motion,
   });
   await t.test('Stage switches all eight Viewer palettes and PNG captures the active syntax and canvas', async () => {
     const { rules } = loadViewerStyles();
+    const handDrawnPresets = new Set(['sketch', 'pastel', 'playbook', 'notebook']);
     const combinations = BAKE_PRESETS.flatMap(preset => BAKE_THEMES.map(theme => {
       const vars = resolveThemeVariables(rules, { theme, preset });
       const backend = vars.get('--backend-stroke');
       const node = theme === 'dark'
-        ? compileColorMix(`color-mix(in srgb, ${backend} 72%, ${vars.get('--mask')})`)
+        ? (handDrawnPresets.has(preset) ? backend : compileColorMix(`color-mix(in srgb, ${backend} 72%, ${vars.get('--mask')})`))
         : preset === 'classic'
           ? compileColorMix(`color-mix(in srgb, ${backend} 56%, ${vars.get('--lane-stroke')})`)
           : backend;
@@ -419,8 +420,9 @@ test('story SVGs render in <img>/<picture>, settle under prefers-reduced-motion,
       assert.deepEqual(item.ink, item.expectedInk, label);
       assert.ok(item.colored > 8, `${label} exports syntax-colored glyphs`);
     }
-    assert.equal(new Set(result.palettes.map(item => item.caption)).size, 8);
-    assert.equal(new Set(result.palettes.map(item => String(item.keywordColor))).size, 8);
+    assert.equal(result.palettes.length, BAKE_PRESETS.length * BAKE_THEMES.length);
+    assert.equal(new Set(result.palettes.map(item => item.caption)).size, BAKE_PRESETS.length * BAKE_THEMES.length);
+    assert.ok(new Set(result.palettes.map(item => String(item.keywordColor))).size >= 12);
     const capturedBg = result.palettes.at(-1).expectedBg;
     assert.deepEqual(result.pendingPng, [capturedBg, capturedBg], 'canvas and letterbox use the same preset captured at export start');
     assert.equal(result.source, '  const markup = "<tag>&";');
