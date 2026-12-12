@@ -3,8 +3,8 @@ import { spawn } from 'node:child_process';
 import { ChromeVisualBrowser } from '../../archify/bin/visual-check.mjs';
 import { daemonEnabled, pointerSettings } from '../../scripts/chrome-daemon.mjs';
 
-export function desktopBrowser(chrome) {
-  if (process.env.ARCHIFY_CHROME_DESKTOP_DAEMON && daemonEnabled()) {
+export function desktopBrowser(chrome, { isolatedProcess = false } = {}) {
+  if (!isolatedProcess && process.env.ARCHIFY_CHROME_DESKTOP_DAEMON && daemonEnabled()) {
     return new ChromeVisualBrowser(chrome, { desktop: true });
   }
   return new ChromeVisualBrowser(chrome, {
