@@ -326,12 +326,11 @@ test('story SVGs render in <img>/<picture>, settle under prefers-reduced-motion,
   });
   await t.test('Stage switches all eight Viewer palettes and PNG captures the active syntax and canvas', async () => {
     const { rules } = loadViewerStyles();
-    const handDrawnPresets = new Set(['sketch', 'pastel', 'playbook', 'notebook']);
     const combinations = BAKE_PRESETS.flatMap(preset => BAKE_THEMES.map(theme => {
       const vars = resolveThemeVariables(rules, { theme, preset });
       const backend = vars.get('--backend-stroke');
       const node = theme === 'dark'
-        ? (handDrawnPresets.has(preset) ? backend : compileColorMix(`color-mix(in srgb, ${backend} 72%, ${vars.get('--mask')})`))
+        ? compileColorMix(`color-mix(in srgb, ${backend} 72%, ${vars.get('--mask')})`)
         : preset === 'classic'
           ? compileColorMix(`color-mix(in srgb, ${backend} 56%, ${vars.get('--lane-stroke')})`)
           : backend;

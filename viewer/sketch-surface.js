@@ -203,6 +203,10 @@
           node.setAttribute('d', node.getAttribute('data-sk-orig-d'));
           node.removeAttribute('data-sk-orig-d');
         });
+        Array.prototype.forEach.call(svg.querySelectorAll('[data-sk-orig-sw]'), function (node) {
+          node.setAttribute('stroke-width', node.getAttribute('data-sk-orig-sw'));
+          node.removeAttribute('data-sk-orig-sw');
+        });
         var backup = markerBackups && markerBackups.get(svg);
         if (backup) {
           Array.prototype.forEach.call(svg.querySelectorAll('defs marker'), function (m) {
@@ -318,11 +322,15 @@
         Array.prototype.forEach.call(svg.querySelectorAll('g[data-node-id]'), function (nodeG) {
           if (nodeG.hasAttribute('data-change') || nodeG.hasAttribute('data-change-context') || nodeG.closest('[data-change], [data-change-context]')) return;
           if (nodeG.hasAttribute('data-waterfall-start')) return;
-          var kind = nodeG.getAttribute('data-node-kind') || 'external';
-          if (TONES.indexOf(kind) < 0) kind = 'external';
-          var shapeRect = nodeG.querySelector(':scope > rect.c-' + kind) || nodeG.querySelector(':scope > rect:not(.c-mask)');
+          var rawKind = nodeG.getAttribute('data-node-kind') || '';
+          var shapeRect = (TONES.indexOf(rawKind) >= 0 && nodeG.querySelector(':scope > rect.c-' + rawKind)) || nodeG.querySelector(':scope > rect:not(.c-mask)');
           if (!shapeRect) return;
           if (shapeRect.classList.contains('wf-open') || shapeRect.classList.contains('wf-span') || shapeRect.classList.contains('wf-solid')) return;
+          var kind = '';
+          for (var ti = 0; ti < TONES.length; ti++) {
+            if (shapeRect.classList.contains('c-' + TONES[ti])) { kind = TONES[ti]; break; }
+          }
+          if (!kind) kind = TONES.indexOf(rawKind) >= 0 ? rawKind : 'external';
           var x = parseFloat(shapeRect.getAttribute('x') || '0');
           var y = parseFloat(shapeRect.getAttribute('y') || '0');
           var w = parseFloat(shapeRect.getAttribute('width') || '0');
@@ -417,9 +425,20 @@
           if (!edge.hasAttribute('data-edge-from') && !edge.closest('[data-edge-from]') && !edge.classList.contains('tree-edge')) return;
 
           edge.classList.add('sk-edge');
+          var isChangeEdge = edge.hasAttribute('data-change') || Boolean(edge.closest('[data-change]'));
+          // Scale authored stroke-width proportionally so thinner/thicker links retain
+          // their relative hierarchy instead of flattening to one fixed width.
+          var origSw = edge.getAttribute('stroke-width');
+          if (origSw && !isChangeEdge && !edge.hasAttribute('data-emphasis')) {
+            var swNum = parseFloat(origSw);
+            if (Number.isFinite(swNum) && swNum > 0) {
+              edge.setAttribute('data-sk-orig-sw', origSw);
+              edge.setAttribute('stroke-width', (swNum * (cfg.edgeW / 1.4)).toFixed(2));
+            }
+          }
           // Shared class-hierarchy buses reverse their path and use marker-start;
-          // rewriting from forward-order composition points would invert the arrow.
-          if (edge.hasAttribute('marker-start')) return;
+          // explicit straight routes must preserve their single direct segment.
+          if (edge.hasAttribute('marker-start') || edge.getAttribute('data-composition-route') === 'straight') return;
           var pts = extractPathPoints(edge);
           if (!pts) return;
 
@@ -431,7 +450,6 @@
           edge.setAttribute('data-sk-orig-d', rawD);
           edge.setAttribute('d', d1);
 
-          var isChangeEdge = edge.hasAttribute('data-change') || Boolean(edge.closest('[data-change]'));
           var computedDash = typeof getComputedStyle === 'function' ? getComputedStyle(edge).strokeDasharray : 'none';
           var isDashedEdge = Boolean(edge.getAttribute('stroke-dasharray')) ||
             (computedDash && computedDash !== 'none') ||

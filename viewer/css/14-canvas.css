@@ -148,8 +148,7 @@ svg[data-preset="notebook"] [data-node-id] > rect.c-mask {
   rx: 6px;
   ry: 6px;
 }
-svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) g[data-edge-from] > rect.c-mask,
-svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) g[data-detail="context"] > rect.c-mask {
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) g[data-edge-from] > rect.c-mask {
   fill: var(--mask);
   stroke: none;
   opacity: 0.9;
@@ -165,7 +164,7 @@ svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"],
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) path.sk-edge:not([data-change]):not([data-emphasis]) {
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) path.sk-edge:not([data-change]):not([data-emphasis]):not([stroke-width]) {
   stroke-width: var(--sketch-edge-width, 2.05px);
 }
 svg:is([data-focus-active], [data-reach-active], [data-route-active], [data-lens-active], [data-legend-preview-active], [data-relationship-direct-active], [data-intent-trace-active], [data-share-route], [data-share-reach]) [data-sketch-edge-pass] {

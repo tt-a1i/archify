@@ -25,6 +25,11 @@ test('Hand-drawn presets render deterministically, preserve semantics/isolation/
   const treeHtml = path.join(dir, 'tree.html');
   const classHtml = path.join(dir, 'class.html');
   const wfHtml = path.join(dir, 'waterfall.html');
+  const lifeHtml = path.join(dir, 'lifecycle.html');
+  execFileSync(process.execPath, [
+    path.join(skill, 'bin/archify.mjs'), 'render', 'lifecycle',
+    path.join(skill, 'examples/agent-run.lifecycle.json'), lifeHtml,
+  ], { stdio: 'pipe' });
   execFileSync(process.execPath, [
     path.join(skill, 'bin/archify.mjs'), 'render', 'architecture',
     path.join(skill, 'examples/web-app.architecture.json'), archHtml,
@@ -338,4 +343,21 @@ test('Hand-drawn presets render deterministically, preserve semantics/isolation/
   })()`);
   assert.ok(changeResult.changeRects > 0, 'change-review diagram has change-annotated rectangles');
   assert.equal(changeResult.hiddenChangeRects, 0, 'change-review nodes and boundaries keep their authored status paint');
+
+  // 11. Lifecycle state cards resolve semantic paint tone from rect.c-* class (not fallback external)
+  const loadedLife = browser.cdp.waitFor('Page.loadEventFired', session, 20000);
+  await send('Page.navigate', { url: pathToFileURL(lifeHtml).href });
+  await loadedLife;
+  const lifeResult = await evalJs(`(async () => {
+    await document.fonts.ready;
+    Archify.preset.apply('sketch');
+    const securityCard = document.querySelector('svg g[data-node-id]:has(> rect.c-security)');
+    const outline = securityCard ? securityCard.querySelector('[data-sketch-art] path.sk-outline') : null;
+    return {
+      found: Boolean(securityCard),
+      strokeAttr: outline ? outline.getAttribute('stroke') : '',
+    };
+  })()`);
+  assert.equal(lifeResult.found, true, 'lifecycle fixture has a failure/security state card');
+  assert.equal(lifeResult.strokeAttr, 'var(--security-stroke)', 'lifecycle failure card preserves security stroke token');
 });
