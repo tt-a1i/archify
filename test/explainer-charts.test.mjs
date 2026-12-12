@@ -416,6 +416,39 @@ test('a quoted frontmatter key or a comment still keeps a horizontal numeric axi
   assert.match(vertical.svg, /transform="rotate\(-45 [\d.]+ [\d.]+\)">a much longer first category<\/text>/, 'a quoted vertical config still gets its labels fitted');
 });
 
+test('a config key nested under another key does not turn the chart horizontal', async () => {
+  const { compileExplainerChart } = await import('../archify/explainer/charts.mjs');
+  const chart = compileExplainerChart('---\ntheme:\n  config:\n    xyChart:\n      chartOrientation: horizontal\n---\nxychart-beta\n  x-axis ["a much longer first category", "ok", "B", "C", "D", "E"]\n  bar [1, 2, 3, 4, 5, 6]');
+  assert.match(chart.svg, /transform="rotate\(-45 [\d.]+ [\d.]+\)">a much longer first category<\/text>/, 'the nested key is not the chart direction, so the vertical labels are fitted');
+});
+
+test('a later xyChart config is the one the chart is drawn with', async () => {
+  const { compileExplainerChart } = await import('../archify/explainer/charts.mjs');
+  const chartBody = 'x-axis ["a much longer first category", "ok", "B", "C", "D", "E"]\n  bar [1, 2, 3, 4, 5, 6]';
+  const horizontal = compileExplainerChart(`---\ntheme:\n  config:\n    xyChart:\n      chartOrientation: vertical\nconfig:\n  xyChart:\n    chartOrientation: horizontal\n---\nxychart-beta\n  ${chartBody}`);
+  assert.match(horizontal.svg, /text-anchor="middle">0<\/text>/, 'the later horizontal config keeps numeric ticks');
+  assert.doesNotMatch(horizontal.svg, /text-anchor="middle">ok<\/text>/);
+  assert.doesNotMatch(horizontal.svg, /rotate\(-45|writing-mode="vertical-rl"/);
+  const vertical = compileExplainerChart(`---\nconfig:\n  xyChart: {chartOrientation: horizontal}\n  xyChart:\n    chartOrientation: vertical\n---\nxychart-beta\n  ${chartBody}`);
+  assert.match(vertical.svg, /transform="rotate\(-45 [\d.]+ [\d.]+\)">a much longer first category<\/text>/, 'the later vertical config still gets its labels fitted');
+});
+
+test('a frontmatter key named xychart does not hide a horizontal chart', async () => {
+  const { compileExplainerChart } = await import('../archify/explainer/charts.mjs');
+  const chart = compileExplainerChart('---\nconfig:\n  xyChart:\n    chartOrientation: horizontal\n  xychart: notes\n---\nxychart-beta\n  x-axis ["a much longer first category", "ok", "B", "C", "D", "E"]\n  bar [1, 2, 3, 4, 5, 6]');
+  assert.match(chart.svg, /text-anchor="middle">0<\/text>/, 'the value ticks stay numeric');
+  assert.doesNotMatch(chart.svg, /text-anchor="middle">ok<\/text>/);
+  assert.doesNotMatch(chart.svg, /rotate\(-45|writing-mode="vertical-rl"/);
+});
+
+test('a horizontal chart whose header line also carries a title keeps its numeric axis', async () => {
+  const { compileExplainerChart } = await import('../archify/explainer/charts.mjs');
+  const chart = compileExplainerChart('---\nconfig:\n  xyChart:\n    chartOrientation: horizontal\n---\nxychart-beta title "Sales"\n  x-axis ["a much longer first category", "ok", "B", "C", "D", "E"]\n  bar [1, 2, 3, 4, 5, 6]');
+  assert.match(chart.svg, /text-anchor="middle">0<\/text>/, 'the value ticks stay numeric');
+  assert.doesNotMatch(chart.svg, /text-anchor="middle">ok<\/text>/);
+  assert.doesNotMatch(chart.svg, /rotate\(-45|writing-mode="vertical-rl"/);
+});
+
 test('a top-level chartOrientation key does not override the drawn orientation', async () => {
   const { compileExplainerChart } = await import('../archify/explainer/charts.mjs');
   const topLevel = compileExplainerChart('---\nchartOrientation: horizontal\n---\nxychart-beta\n  x-axis ["a much longer first category", "ok", "B", "C", "D", "E"]\n  bar [1, 2, 3, 4, 5, 6]');
