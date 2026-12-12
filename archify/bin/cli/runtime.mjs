@@ -163,8 +163,20 @@ function runNode(args, options = {}) {
   return result;
 }
 
+function mergeStageEnv(base, overrides) {
+  if (!overrides) return { ...base };
+  const merged = { ...base };
+  if (process.platform === 'win32') {
+    const overrideLower = new Set(Object.keys(overrides).map(k => k.toLowerCase()));
+    for (const key of Object.keys(merged)) {
+      if (overrideLower.has(key.toLowerCase())) delete merged[key];
+    }
+  }
+  return { ...merged, ...overrides };
+}
+
 export async function runArtifactStage(args, options = {}) {
-  const env = { ...cliEnv(), ...options.env };
+  const env = mergeStageEnv(cliEnv(), options.env);
   const cwd = options.cwd || cliCwd();
   // An imported CLI may be hosted by a wrapper that intercepts child processes.
   if (cliContext()?.subprocess || spawnSync.name !== 'spawnSync'

@@ -832,9 +832,13 @@ async function runDiagramWorker(renderer, input, output, options, checking) {
     env: options.env, execArgv: [],
   });
   let timer;
+  let timedOut = false;
   try {
     return await new Promise((resolve, reject) => {
-      timer = setTimeout(() => reject(new Error('Native diagram tool timed out.')), NATIVE_TIMEOUT);
+      timer = setTimeout(() => {
+        timedOut = true;
+        reject(new Error('Native diagram tool timed out.'));
+      }, NATIVE_TIMEOUT);
       worker.once('error', reject);
       worker.once('exit', code => reject(new Error(`Native diagram worker exited without a result (${code}).`)));
       worker.on('message', result => {
@@ -847,7 +851,14 @@ async function runDiagramWorker(renderer, input, output, options, checking) {
     });
   } finally {
     clearTimeout(timer);
-    await worker.terminate();
+    if (timedOut) {
+      // A worker blocked inside synchronous git verification cannot settle
+      // terminate() until that child returns; unref and terminate in background.
+      worker.unref();
+      void worker.terminate().catch(() => {});
+    } else {
+      await worker.terminate();
+    }
   }
 }
 
