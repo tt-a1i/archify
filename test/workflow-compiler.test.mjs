@@ -400,6 +400,60 @@ function compileSuccessfully(workflow, qualityProfile) {
   return result;
 }
 
+test('a collapsed handoff offers one verified horizontal placement with every branch intact', async t => {
+  const mainPath = ['pick', 'open', 'inspect', 'route'];
+  const outcomes = ['text', 'table', 'image'];
+  const workflow = {
+    schema_version: 2, diagram_type: 'workflow',
+    meta: { title: 'Preview', output: 'preview.html', quality_profile: 'showcase' },
+    lanes: ['user', 'app', 'errors'].map(id => ({ id, label: id })),
+    mainPath,
+    nodes: [...mainPath, ...outcomes, 'error'].map((id, index) => ({
+      id, label: id, type: 'backend', lane: index < 2 ? 'user' : id === 'error' ? 'errors' : 'app',
+      col: outcomes.indexOf(id) + 1,
+    })),
+    edges: [
+      ...mainPath.slice(1).map((to, index) => ({ from: mainPath[index], to, role: 'main' })),
+      ...outcomes.map(to => ({ from: 'route', to, label: to, role: 'branch' })),
+      { from: 'inspect', to: 'error', label: 'invalid', role: 'error' },
+    ],
+  };
+  const validate = fastShowcase(t, 'workflow');
+  const result = await validate(workflow);
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.diagnostics.map(d => d.code), ['workflow/node-overlap', 'workflow/node-overlap']);
+  const { verifiedRepair } = result.diagnostics[0].evidence;
+  assert.equal(verifiedRepair.scope, 'complete-workflow-compile');
+  assert.equal(verifiedRepair.kind, 'optional-node-placement');
+  for (const change of verifiedRepair.changes) assert.match(change.path, /^\/nodes\/\d+\/(col|yOffset)$/);
+  applyRepairChanges(workflow, verifiedRepair.changes);
+  const byId = new Map(workflow.nodes.map(node => [node.id, node]));
+  assert.deepEqual(mainPath.map(id => byId.get(id).col), [0, 1, 1, 2]);
+  assert.equal(new Set(outcomes.map(id => byId.get(id).col)).size, outcomes.length);
+  assert.ok(outcomes.every(id => byId.get(id).yOffset < byId.get('route').yOffset));
+  const { receipt } = compileSuccessfully(workflow);
+  assert.equal(receipt.nodes.length, workflow.nodes.length);
+  assert.equal(receipt.edges.length, workflow.edges.length);
+});
+
+test('a diagonal handoff can run between two rows without leaving the lane', () => {
+  const workflow = {
+    schema_version: 2, diagram_type: 'workflow',
+    meta: { title: 'Two rows', output: 'rows.html', quality_profile: 'showcase' },
+    lanes: [{ id: 'one', label: 'Work' }],
+    nodes: Array.from({ length: 6 }, (_, i) => ({
+      id: 's' + i, label: 'Step ' + i, type: 'backend', lane: 'one', col: i % 3, yOffset: i < 3 ? -60 : 60,
+    })),
+    edges: [{ from: 's0', to: 's5', label: 'path' }],
+  };
+  const { nodes, edges } = compileSuccessfully(workflow).receipt;
+  const upper = nodes.find(node => node.id === 's0');
+  const lower = nodes.find(node => node.id === 's5');
+  const middle = (upper.y + upper.height + lower.y) / 2;
+  const { points } = edges[0];
+  assert.ok(points.some(([x, y], i) => y === middle && points[i + 1]?.[1] === y && points[i + 1][0] > x));
+});
+
 function adjacentWorkflow({
   fromCol = 1,
   toCol = fromCol + 1,

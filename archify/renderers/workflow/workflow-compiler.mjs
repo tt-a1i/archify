@@ -36,8 +36,8 @@ import {
 } from './workflow-migration-geometry.mjs';
 import { hasAuthoredRouteAssertions } from './workflow-pins.mjs';
 import {
-  cloneWorkflowForRepair, proposeStackExitRepairs, proposeWorkflowPlacement, rankedWorkflowPlacement,
-  separateWorkflowCellPeers,
+  cloneWorkflowForRepair, proposeNodeOverlapRepairs, proposeStackExitRepairs,
+  proposeWorkflowPlacement, rankedWorkflowPlacement,
 } from './workflow-placement-repair.mjs';
 import { WorkflowLayoutFeedback, createWorkflowRouter } from './workflow-routing.mjs';
 import { groupCaptionAdvisories, renderWorkflowSvg, workflowCornerRadius } from './workflow-svg.mjs';
@@ -1005,6 +1005,7 @@ function compileWorkflowInternal({
     if (sizing) diagnostics.push(sizing);
     const failure = compilerFailure(layout.contract, diagnostics, sizing ? `${error.message}\n${sizing.message}` : error.message);
     if (scene.labelRepairProblems) failure.labelRepairProblems = scene.labelRepairProblems;
+    if (discoverFixes && diagnostics.some(d => d.code === 'workflow/node-overlap')) failure.measuredNodes = nodes;
     failure.measureRepairGeometry = measureBaselineRepairGeometry;
     failure.expectsVisibleLegend = workflowLegendEntries.length > 0;
     if (scene.measuredPlanReady) {
@@ -1393,7 +1394,7 @@ function addVerifiedPlacementRepair(result, options) {
   if (!routeConflict && !nodeOverlap) return result;
   if (options.verifyRenderedSvg) {
     const candidates = nodeOverlap
-      ? [separateWorkflowCellPeers(workflow, errors)]
+      ? proposeNodeOverlapRepairs(workflow, errors, result.measuredNodes)
       : proposeStackExitRepairs(workflow, errors);
     let triedStackRepair = false;
     for (const proposal of candidates) {
@@ -1403,7 +1404,7 @@ function addVerifiedPlacementRepair(result, options) {
       if (nodeOverlap) {
         addVerifiedSceneRepair(workflow, errors, {
           kind: 'optional-node-placement', changes: proposal.changes,
-          condition: 'If the authored row offsets are flexible, ',
+          condition: proposal.condition ?? 'If the authored row offsets are flexible, ',
         });
       } else {
         errors[0].evidence.verifiedRepair = {
@@ -1583,6 +1584,7 @@ export function compileWorkflow({ workflow, qualityProfile, sourceEvidence, veri
       if (diagnostic.code === 'workflow/group-caption-obscured') recordDiagnostic(diagnostic);
     }
   }
+  delete result.measuredNodes;
   delete result.measureRepairGeometry;
   delete result.expectsVisibleLegend;
   return result;

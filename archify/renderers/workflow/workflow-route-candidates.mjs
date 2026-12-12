@@ -772,6 +772,18 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
         { family: 'column-gap-corridor', via: corridorViaX(start, end, fromSide, toSide, midX + offset) },
       ]),
     );
+    // Only facing vertical ports can turn into the gap without a side detour.
+    const facingRows = from.cy < to.cy ? fromSide === 'bottom' && toSide === 'top'
+      : fromSide === 'top' && toSide === 'bottom';
+    if (from.lane === to.lane && facingRows && independentAutomaticRoute(edge)) {
+      const [upper, lower] = from.cy < to.cy ? [from, to] : [to, from];
+      const y = (upper.y + upper.height + lower.y) / 2;
+      const { interior } = HARD_ROUTE_RHYTHM;
+      if (![...nodes.values()].some(node => node.lane === from.lane
+        && node.y < y + interior && node.y + node.height > y - interior)) {
+        rawCandidates.push({ family: 'interior-row-corridor', via: corridorViaY(start, end, fromSide, toSide, y) });
+      }
+    }
     // Diagnostics also inspect the geometry of rejected candidates.
     for (const candidate of rawCandidates) candidate.points = joinRoutePoints(start, candidate.via, end);
     const candidates = rawCandidates.map((candidate, ordinal) => ({
