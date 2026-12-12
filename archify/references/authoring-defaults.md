@@ -100,13 +100,17 @@ For fresh placement, budget vertical space for that note before placing the next
 
 For a fresh Dataflow assign each node to one of 2 to 5 stages. Omit `row` for automatic placement or pin a row (0–4) for a required order. Follow the [Dataflow canvas and showcase defaults](authoring-contract.md#dataflow). Adjacent stage centres sit 215px apart and default nodes are 112px wide, leaving about 100px between them, so keep a flow label within about 17 text units, counting CJK as two, and move further detail into a card; add dimensions or route controls for supplied geometry or a measured constraint.
 
+Keep single-line node sublabels short, especially in the first stage, where automatic Showcase sizing allows at most 152px including padding. Prefer automatic rows or distinct `(stage, row)` slots. When repairing a label, first release optional coordinates and check that readers can still associate it with its own arrow.
+
 For Dataflow lineage, work backward from every requested output to the values its producer actually consumes. A transformation that combines a raw payload with derived configuration receives a separate labelled input for each; each upstream node may forward only values it actually outputs. Use `database` for an evidenced storage endpoint, naming the file or store. Represent a computed in-memory result through its producing `backend` operation and name the resulting fields in its label or sublabel.
 
 Dataflow requires a non-empty `label` on every flow. Choose `variant` by the meaning its default legend tells the reader: omitted/`default` is ordinary data flow, `emphasis` is primary data, `security` is policy/PII, and `dashed` is async batch. Use `default` for an ordinary dependency, return or fallback; use `security` or `dashed` only when the source supports that meaning. If the user requests a different visual convention, give the affected `meta.legend.entries.<variant>.label` wording that truthfully describes every flow using that variant, following the [legend contract](authoring-contract.md#legend-contract).
 
 ## Lifecycle
 
-For Lifecycle use schema v3: list the happy path in `mainPath` and author every transition, including the main path; the renderer places all other states and routes. Preserve each exit's label, note and variant; [eligible equivalent exits](../renderers/lifecycle/README.md#layout) share routing automatically. Keep transition labels short; a recoverable failure needs a real transition back.
+For Lifecycle use schema v3: list the happy path in `mainPath` and author every transition, including the main path; the renderer places all other states and routes. Preserve each exit's label, note and variant; [eligible equivalent exits](../renderers/lifecycle/README.md#layout) share routing automatically. Keep transition labels short. Keep behavior-changing guards in the transition label. Notes can widen the same label box and are hidden in the default Read view.
+
+Before drawing a retry loop, check which identifier survives. If the same attempt can resume, a recoverable failure needs a real transition back. If retry creates a new attempt, show that handoff explicitly and preserve the previous attempt's terminal state.
 
 ## Class
 

@@ -154,9 +154,36 @@ test('repository guidance follows task identity through the recipient’s read',
   assert.match(guidance, /different objects or scopes/i);
 });
 
+test('repository cards and edge notes retain source-dependent qualifiers', () => {
+  const evidence = authoringSection(repositoryAuthoring, /^## Explore on demand\r?$/m);
+  assert.match(evidence, /every factual claim[^.]*cards and edge notes[^.]*consumes the value or enforces the rule/i);
+  assert.match(evidence, /provider[^.]*format[^.]*mode[^.]*completion time[^.]*changes? the claim/i);
+  assert.match(evidence, /preserve the qualifier/i);
+  assert.match(evidence, /defaults from limits/i);
+  assert.match(evidence, /ordered pairs from sets/i);
+  assert.match(evidence, /declared fields from returned values/i);
+});
+
 test('Sequence drafts specify the minimum message position', () => {
   const sequence = authoringSection(defaults, '## Sequence');
   assert.match(sequence, /every message[^.]*numeric `y`[^.]*at least `160`/i);
+});
+
+test('Dataflow drafts budget sublabels and keep repaired labels with their arrows', () => {
+  const dataflow = authoringSection(defaults, /^## Dataflow\r?$/m);
+  assert.match(dataflow, /single-line node sublabels[^.]*first stage[^.]*automatic Showcase[^.]*at most 152\s*px[^.]*including padding/i);
+  assert.match(dataflow, /automatic rows or distinct `\(stage, row\)` slots/i);
+  assert.match(dataflow, /repairing a label[^.]*first release optional coordinates/i);
+  assert.match(dataflow, /readers[^.]*associate[^.]*own arrow/i);
+});
+
+test('Lifecycle drafts keep guards visible and distinguish retries from new attempts', () => {
+  const lifecycle = authoringSection(defaults, /^## Lifecycle\r?$/m);
+  assert.match(lifecycle, /behavior-changing guards[^.]*transition label/i);
+  assert.match(lifecycle, /notes[^.]*widen the same label box[^.]*hidden in (?:the default )?Read view/i);
+  assert.match(lifecycle, /before drawing a retry loop[^.]*which identifier survives/i);
+  assert.match(lifecycle, /same attempt can resume[^.]*recoverable failure/i);
+  assert.match(lifecycle, /new attempt[^.]*handoff explicitly[^.]*preserve[^.]*previous attempt['’]s terminal state/i);
 });
 
 test('the Viewer starts in Still without a saved preference', () => {
