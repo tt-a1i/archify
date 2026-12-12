@@ -7,7 +7,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const START_INSTALL_URL = 'https://archify.si/start#install';
-const FALLBACK_INSTALL_COMMAND = 'npx -y skills@latest add https://archify.si --skill archify --copy';
+const PROJECT_INSTALL_COMMAND = 'npx -y skills@latest add https://archify.si --skill archify --copy';
+const GLOBAL_INSTALL_COMMAND = 'npx -y skills@latest add https://archify.si --skill archify --global --copy';
 const args = process.argv.slice(2);
 const wantsJson = args.includes('--json');
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -60,7 +61,9 @@ function missingCore({ error, searched }) {
     ? `${error}. Install the archify core Skill or point ARCHIFY_BIN at its bin/archify.mjs.`
     : 'The archify core Skill was not found. Install it or point ARCHIFY_BIN at its bin/archify.mjs.';
   const supportedFixes = [
-    `choose your target agent and scope at ${START_INSTALL_URL}, or run interactively from the same project/scope as archify-pr (omit --global on native Windows for Devin): ${FALLBACK_INSTALL_COMMAND}`,
+    `choose your explicit --agent flag and scope at ${START_INSTALL_URL} (use --skill archify to add the core Skill); inside agent sessions Skills CLI may skip prompts, so pass --global explicitly for global installs`,
+    `project-scoped core install (run in the target repository; required for Devin on native Windows): ${PROJECT_INSTALL_COMMAND}`,
+    `global core install (omit --global on native Windows for Devin): ${GLOBAL_INSTALL_COMMAND}`,
     'set ARCHIFY_BIN to the absolute path of archify/bin/archify.mjs, then rerun',
   ];
   if (wantsJson) {
@@ -80,9 +83,12 @@ function missingCore({ error, searched }) {
     console.error([
       `archify-pr: ${message}`,
       '',
-      `Choose your target agent and scope at ${START_INSTALL_URL}, or run interactively:`,
-      `  ${FALLBACK_INSTALL_COMMAND}`,
-      '  (Match the same agent and scope as archify-pr; run in the target repository for a project install, and omit --global on native Windows for Devin.)',
+      `Choose your exact --agent flag and scope at ${START_INSTALL_URL} (with --skill archify).`,
+      'Inside agent sessions Skills CLI may skip prompts, so pass the matching scope explicitly:',
+      '  Project install (run in the target repository; required for Devin on native Windows):',
+      `    ${PROJECT_INSTALL_COMMAND}`,
+      '  Global install (omit --global on native Windows for Devin):',
+      `    ${GLOBAL_INSTALL_COMMAND}`,
       '',
       'Or point at an existing checkout or installation:',
       '  ARCHIFY_BIN=/absolute/path/to/archify/bin/archify.mjs archify-pr <command>',

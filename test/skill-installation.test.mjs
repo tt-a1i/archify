@@ -238,6 +238,7 @@ test('real Skills CLI keeps source and ZIP installs scoped to the requested Skil
     const fixes = receipt.diagnostics[0].supportedFixes.join('\n');
     assert.match(fixes, /https:\/\/archify\.si\/start#install/);
     assert.match(fixes, /npx -y skills@latest add https:\/\/archify\.si --skill archify --copy/);
+    assert.match(fixes, /npx -y skills@latest add https:\/\/archify\.si --skill archify --global --copy/);
     assert.doesNotMatch(fixes, /<agent>/, 'suggested repair must not emit unescaped shell redirection placeholders');
     assert.deepEqual(installedNames(cwd), ['archify-pr']);
     const text = runWrapper(cwd, 'archify-pr', ['doctor']);
