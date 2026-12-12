@@ -51,7 +51,11 @@ lower-priority message and fails no render; `validate`/`render`/`deliver`
 report rejected entries and the final resolved coverage to stderr.
 `visual_preset` accepts `classic` (the stable default), `signal-flow` (luminous
 motion-forward presentation), `blueprint` (high-contrast engineering review),
-or `editorial` (warm publication-style design review and documentation).
+`editorial` (warm publication-style design review and documentation), or the
+four hand-drawn / illustrated presets: `sketch` (Excalidraw-inspired whiteboard
+in light mode and chalkboard in dark mode), `pastel` (soft modern sketch),
+`playbook` (crisp illustrated cards with bold ink and offset shadows), and
+`notebook` (graph paper and ink wash).
 Presets change only viewer styling; they do not alter semantic IDs or geometry.
 Every diagram page, and the Explainer footer, ends with a quiet line linking to email
 feedback, GitHub Issues and the GitHub repository (star). Set `meta.feedback_links: false`

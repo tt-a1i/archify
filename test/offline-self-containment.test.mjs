@@ -27,6 +27,7 @@ test('the viewer template carries its own font and readable provenance', () => {
   assert.ok(inspectDocuments(template)[0].styles.some((css) => css.includes(license)), 'standalone font CSS must carry the full license');
   const notices = fs.readFileSync(path.join(skillRoot, 'THIRD_PARTY_NOTICES.md'), 'utf8');
   assert.match(notices, /## JetBrains Mono/);
+  assert.match(notices, /## Excalifont/);
   assert.match(notices, /assets\/JetBrainsMono-OFL\.txt/);
 });
 

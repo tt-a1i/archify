@@ -31,6 +31,7 @@ const fragments = [
   ['/* ARCHIFY:VIEWER_CSS */', viewerCssSources, 4],
   ['/* ARCHIFY:ANALYSIS_ENTRY_CSS */', '../archify/modules/code-analysis/overlay/client/entry.css', 4],
   ['/* ARCHIFY:EXPORT */', 'export.js'],
+  ['/* ARCHIFY:SKETCH_SURFACE */', 'sketch-surface.js'],
   ['/* ARCHIFY:READER_LAYOUT */', 'reader-layout.js'],
   ['/* ARCHIFY:CHROME_LAYOUT */', 'viewer-chrome-layout.js'],
   ['/* ARCHIFY:CAMERA */', 'viewer-camera.js'],

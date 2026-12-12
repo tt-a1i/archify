@@ -166,11 +166,23 @@ test('baked SVGs use the same stylesheet variables the Viewer resolves per theme
   const blueprint = resolveThemeVariables(styles.rules, { theme: 'dark', preset: 'blueprint' });
   assert.notEqual(blueprint.get('--bg'), dark.get('--bg'), 'preset overrides land on top of theme');
   const canonical = extractCanonicalSvg(await renderHtml('sequence'));
-  for (const preset of ['classic', 'signal-flow', 'blueprint', 'editorial']) {
+  for (const preset of ['classic', 'signal-flow', 'blueprint', 'editorial', 'sketch', 'pastel', 'playbook', 'notebook']) {
     const svg = bakeSvg(canonical, { theme: 'dark', preset, diagramType: 'sequence', styles });
     assert.equal(rootAttributes(svg)['data-preset'], preset);
     assert.doesNotThrow(() => parseXml(svg));
-    assert.match(styleText(svg), new RegExp(`svg\\[data-preset="${preset}"\\]`), 'preset rules are rescoped to the root');
+    assert.match(styleText(svg), new RegExp(`data-preset="${preset}"`), 'preset rules are rescoped to the root');
+  }
+  const treeCanonical = extractCanonicalSvg(await renderHtml('tree'));
+  for (const preset of ['sketch', 'pastel', 'playbook', 'notebook']) {
+    for (const theme of ['light', 'dark']) {
+      const bakedTree = bakeSvg(treeCanonical, { theme, preset, diagramType: 'tree', styles });
+      assert.equal(rootAttributes(bakedTree)['data-sketch-rendered'], undefined, `${preset}/${theme} headless tree bake has no DOM sketch layer`);
+      assert.doesNotMatch(
+        styleText(bakedTree),
+        /svg:is\([^)]*sketch[^)]*\)\s*\.tree-hue-root\s+\.tree-label/,
+        `${preset}/${theme} headless tree root label must not be forced onto the root background color`,
+      );
+    }
   }
 });
 
@@ -181,7 +193,7 @@ test('baked stage and lane headings meet AA contrast on their lane surface in ev
   ];
   for (const [type, kind] of cases) {
     const canonical = extractCanonicalSvg(await renderHtml(type));
-    for (const preset of ['classic', 'signal-flow', 'blueprint', 'editorial']) {
+    for (const preset of ['classic', 'signal-flow', 'blueprint', 'editorial', 'sketch', 'pastel', 'playbook', 'notebook']) {
       for (const theme of ['light', 'dark']) {
         const svg = bakeSvg(canonical, { theme, preset, diagramType: type, styles });
         const css = styleText(svg);
@@ -208,7 +220,7 @@ test('a light export from a dark viewer keeps heading contrast (probe inheritanc
   const lightDeclaresHeading = styles.rules.some((rule) => !rule.media
     && rule.selector.split(',').some((part) => part.includes('[data-theme="light"]'))
     && rule.declarations.some((declaration) => declaration.property === '--text-heading'));
-  for (const preset of ['classic', 'signal-flow', 'blueprint', 'editorial']) {
+  for (const preset of ['classic', 'signal-flow', 'blueprint', 'editorial', 'sketch', 'pastel', 'playbook', 'notebook']) {
     const light = resolveThemeVariables(styles.rules, { theme: 'light', preset });
     const dark = resolveThemeVariables(styles.rules, { theme: 'dark', preset });
     const probeHeading = lightDeclaresHeading ? light.get('--text-heading') : dark.get('--text-heading');
