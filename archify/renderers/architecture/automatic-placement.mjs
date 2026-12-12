@@ -600,6 +600,7 @@ function fitSiblingLayout(items, edges, allowParallel, viewBox, options) {
 function boundaryHierarchy(boundaries, byId) {
   const root = { children: [], edges: [], pad: 0, topPad: 0, titleWidth: 0 };
   const groups = boundaries.map((boundary) => ({
+    kind: boundary.kind ?? 'region',
     members: new Set(asArray(boundary.wraps).map((id) => byId.get(id)).filter(Boolean)),
     children: [],
     edges: [],
@@ -699,7 +700,17 @@ function placeParallelPeer(group) {
   };
 }
 
-function idealPositions(root, { allowParallel, viewBox, relocatesLabels, ...options }) {
+// Sibling regions in the packing tree are disjoint. Anchoring the spine
+// on another target can push the upstream center outside the downstream span.
+function regionsOutOfProjection(edges) {
+  return edges.some(({ from, to }) => {
+    if (from.kind !== 'region' || to.kind !== 'region' || from.y + from.height > to.y) return false;
+    const center = from.x + from.width / 2;
+    return center < to.x || center > to.x + to.width;
+  });
+}
+
+function idealPositions(root, { allowParallel, viewBox, relocatesLabels, balanceRegions, ...options }) {
   const groups = [root];
   for (const group of groups) {
     for (const child of group.children) {
@@ -708,7 +719,17 @@ function idealPositions(root, { allowParallel, viewBox, relocatesLabels, ...opti
   }
   for (const group of [...groups].reverse()) {
     group.children.sort((a, b) => a.index - b.index);
-    const layout = fitSiblingLayout(group.children, group.edges, allowParallel, viewBox, options);
+    let layout = fitSiblingLayout(group.children, group.edges, allowParallel, viewBox, options);
+    if (group === root && balanceRegions && layout.vertical && regionsOutOfProjection(group.edges)) {
+      const positions = group.children.map(({ x, y }) => [x, y]);
+      const balanced = fitSiblingLayout(group.children, group.edges, allowParallel, viewBox,
+        { ...options, balanceFanOut: true });
+      if (balanced.width < layout.width && balanced.height <= layout.height && !regionsOutOfProjection(group.edges)) {
+        layout = balanced;
+      } else {
+        for (const [index, item] of group.children.entries()) [item.x, item.y] = positions[index];
+      }
+    }
     group.parallel = layout.parallel;
     group.vertical = layout.vertical;
     const parallelPeer = placeParallelPeer(group);
@@ -958,10 +979,12 @@ export function automaticComponentPositions(arch, defaultSize = [defaultComponen
       && !edge?.labelAt && edge?.labelDx == null && edge?.labelDy == null && edge?.labelSegment == null
       && (!edge?.route || edge.route === 'auto'));
   const viewBox = isPoint(arch.meta?.viewBox) ? arch.meta.viewBox : undefined;
-  const orderTerminalSources = allowParallel && !boundaries.length && !balanceFanOut
-    && byId.size >= 24 && byId.size <= 40 && connections.length <= 64
+  const unconstrained = allowParallel && !balanceFanOut
     && connections.every(edge => edge?.channelX === undefined && edge?.channelY === undefined);
+  const orderTerminalSources = unconstrained && !boundaries.length
+    && byId.size >= 24 && byId.size <= 40 && connections.length <= 64;
   idealPositions(root, { allowParallel, viewBox, balanceFanOut, orderTerminalSources,
+    balanceRegions: unconstrained && boundaries.length > 1 && ![...byId.values()].some(item => item.hasOmittedBoundary),
     relocatesLabels: (arch.qualityProfile ?? arch.meta?.quality_profile) === 'showcase' });
   avoidPinnedComponents(byId, connections, boundaries, viewBox, Boolean(arch.meta?.quality_profile),
     viewBox && fixedCanvasRecovery);
