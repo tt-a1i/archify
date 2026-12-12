@@ -1,44 +1,78 @@
 import { normalizeRoutePoints, roundedPathSegments } from './geometry.mjs';
 import { prepareCrossingPath } from './route-crossings.mjs';
 
-// Route points are immutable once installed in a router or scene.
-const normalizedPoints = new WeakMap();
-const roundedSegments = new WeakMap();
-const crossingPaths = new WeakMap();
-const polylineBounds = new WeakMap();
+// Cache derived geometry per points array, validating the current coordinates
+// so callers that mutate coordinates in place never observe stale shapes.
+const entries = new WeakMap();
+
+function snapshotCoords(points) {
+  const coords = new Float64Array(points.length * 2);
+  for (let i = 0; i < points.length; i++) {
+    coords[i * 2] = points[i][0];
+    coords[i * 2 + 1] = points[i][1];
+  }
+  return coords;
+}
+
+function coordsMatch(points, coords) {
+  if (points.length * 2 !== coords.length) return false;
+  for (let i = 0; i < points.length; i++) {
+    const x = points[i][0];
+    const y = points[i][1];
+    const cx = coords[i * 2];
+    const cy = coords[i * 2 + 1];
+    if ((x !== cx && !(Number.isNaN(x) && Number.isNaN(cx))) ||
+        (y !== cy && !(Number.isNaN(y) && Number.isNaN(cy)))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function entryFor(points) {
+  let entry = entries.get(points);
+  if (!entry || !coordsMatch(points, entry.coords)) {
+    entry = { coords: snapshotCoords(points), normalized: undefined, rounded: undefined, crossing: undefined, bounds: undefined };
+    entries.set(points, entry);
+  }
+  return entry;
+}
 
 export function cachedNormalizedRoutePoints(points) {
-  let normalized = normalizedPoints.get(points);
-  if (!normalized) normalizedPoints.set(points, normalized = normalizeRoutePoints(points));
-  return normalized;
+  const entry = entryFor(points);
+  if (entry.normalized === undefined) entry.normalized = normalizeRoutePoints(points);
+  return entry.normalized;
 }
 
 export function cachedRoundedPathSegments(points) {
-  let segments = roundedSegments.get(points);
-  if (!segments) roundedSegments.set(points, segments = roundedPathSegments(points, 8));
-  return segments;
+  const entry = entryFor(points);
+  if (entry.rounded === undefined) entry.rounded = roundedPathSegments(points, 8);
+  return entry.rounded;
 }
 
 export function cachedCrossingPath(points) {
-  let path = crossingPaths.get(points);
-  if (!path) crossingPaths.set(points, path = prepareCrossingPath(cachedRoundedPathSegments(points)));
-  return path;
+  const entry = entryFor(points);
+  if (entry.crossing === undefined) {
+    if (entry.rounded === undefined) entry.rounded = roundedPathSegments(points, 8);
+    entry.crossing = prepareCrossingPath(entry.rounded);
+  }
+  return entry.crossing;
 }
 
 export function cachedPolylinesBounds(points) {
-  let bounds = polylineBounds.get(points);
-  if (bounds !== undefined) return bounds;
+  const entry = entryFor(points);
+  if (entry.bounds !== undefined) return entry.bounds;
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (const [x, y] of points) {
     if (!(Number.isFinite(x) && Number.isFinite(y))) {
-      polylineBounds.set(points, bounds = null);
-      return bounds;
+      entry.bounds = null;
+      return null;
     }
     if (x < minX) minX = x;
     if (x > maxX) maxX = x;
     if (y < minY) minY = y;
     if (y > maxY) maxY = y;
   }
-  polylineBounds.set(points, bounds = { minX, maxX, minY, maxY });
-  return bounds;
+  entry.bounds = { minX, maxX, minY, maxY };
+  return entry.bounds;
 }
