@@ -385,12 +385,18 @@ export function sharedNeighborCandidates({ boxes, routes, viewBox, titles }, spa
   return moves.sort((a, b) => b.gain - a.gain);
 }
 
-export function foldedChain({ boxes, routes, titles, viewBox }) {
+function foldedRank(index, split, length) {
+  // Align the turn at the bottom even when the return lane is longer.
+  const rank = index < split ? index : 2 * split - index - 1;
+  return rank + Math.max(0, length - 2 * split);
+}
+
+export function* foldedChain({ boxes, routes, titles, viewBox }) {
   if (boxes.size < 7 || titles.boundaries.length || routes.length !== boxes.size - 1
-      || viewBox[1] < foldedChainMinimumHeight || viewBox[1] < viewBox[0] * 2.6) return null;
+      || viewBox[1] < foldedChainMinimumHeight || viewBox[1] < viewBox[0] * 2.6) return;
   const outgoing = new Map(routes.map(route => [route.relation.from, route.relation]));
   const targets = new Set(routes.map(route => route.relation.to));
-  if (outgoing.size !== routes.length || targets.size !== routes.length) return null;
+  if (outgoing.size !== routes.length || targets.size !== routes.length) return;
   const order = [];
   const seen = new Set();
   let id = [...boxes.keys()].find(key => !targets.has(key));
@@ -399,20 +405,21 @@ export function foldedChain({ boxes, routes, titles, viewBox }) {
     order.push(boxes.get(id));
     id = outgoing.get(id)?.to;
   }
-  if (order.length !== boxes.size) return null;
-  const split = Math.ceil(order.length / 2);
+  if (order.length !== boxes.size) return;
+  const midpoint = Math.ceil(order.length / 2);
   const height = Math.max(...order.map(box => box.height));
-  const leftWidth = Math.max(...order.slice(0, split).map(box => box.width));
-  const rightWidth = Math.max(...order.slice(split).map(box => box.width));
-  const gap = Math.max(72, horizontalLabelClearance(outgoing.get(order[split - 1].id)));
-  const moved = new Map(boxes);
-  for (const [index, box] of order.entries()) {
-    const left = index < split;
-    const y = left ? index : split * 2 - index - 1;
-    moved.set(box.id, move(box, 48 + (left ? (leftWidth - box.width) / 2
-      : leftWidth + gap + (rightWidth - box.width) / 2), 48 + y * (height + 60)));
+  for (const split of [midpoint, midpoint - 1, midpoint + 1]) {
+    const leftWidth = Math.max(...order.slice(0, split).map(box => box.width));
+    const rightWidth = Math.max(...order.slice(split).map(box => box.width));
+    const gap = Math.max(72, horizontalLabelClearance(outgoing.get(order[split - 1].id)));
+    const moved = new Map(boxes);
+    for (const [index, box] of order.entries()) {
+      const y = foldedRank(index, split, order.length);
+      moved.set(box.id, move(box, 48 + (index < split ? (leftWidth - box.width) / 2
+        : leftWidth + gap + (rightWidth - box.width) / 2), 48 + y * (height + 60)));
+    }
+    yield moved;
   }
-  return moved;
 }
 
 function layerOrder(components, connections, frames, vertical, bestOnly = false) {
@@ -1089,9 +1096,8 @@ export function* chainReflowCandidates({ boxes, routes, viewBox: [width, height]
         const moved = new Map(boxes);
         for (const [index, box] of order.entries()) {
           const firstLane = index < split;
-          const rank = firstLane ? index : 2 * split - index - 1;
-          const offset = Math.max(0, order.length - 2 * split);
-          moved.set(box.id, place(box, 48 + (rank + offset) * step + (slotDepth - box[depth]) / 2,
+          const rank = foldedRank(index, split, order.length);
+          moved.set(box.id, place(box, 48 + rank * step + (slotDepth - box[depth]) / 2,
             48 + (firstLane ? 0 : laneBreadth + laneGap) + (laneBreadth - box[breadth]) / 2));
         }
         for (const [i, box] of sides.entries()) {
