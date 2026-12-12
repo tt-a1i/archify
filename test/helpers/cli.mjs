@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { prepareCli } from '../../archify/bin/cli/dispatch.mjs';
+import { canInlineStage, checkerPath, runInlineStage } from '../../archify/renderers/shared/artifact-stages.mjs';
+import { prepareCli, runCli } from '../../archify/bin/cli/dispatch.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const skillRoot = path.resolve(__dirname, '..', '..', 'archify');
@@ -20,20 +21,67 @@ test.afterEach(() => {
 
 export function run(args, options = {}) {
   return spawnSync(process.execPath, [cli, ...args], {
-    cwd: options.cwd || skillRoot,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
-    env: options.env || process.env,
+    ...options,
+    cwd: options.cwd || skillRoot,
   });
 }
 
-export async function runFast(args, options = {}) {
-  const runner = process.env.ARCHIFY_TEST_CLI_RUNNER || 'auto';
-  if (runner === 'spawn' || options.env || Object.keys(options).some(key => key !== 'cwd')) return run(args, options);
-  const prepared = await prepareCli(args, { cwd: options.cwd });
-  if (prepared.kind === 'operation') return run(args, options);
-  const { status, stdout, stderr } = prepared;
+const inlineCommands = new Set(['render', 'validate', 'inspect', 'deliver', 'compare', 'check', 'guide', 'help', '-h', '--help']);
+
+function inlineCwd(options, env) {
+  if (process.env.ARCHIFY_TEST_CLI_RUNNER === 'spawn'
+    || Object.keys(options).some(key => key !== 'cwd' && key !== 'env')
+    || env.ARCHIFY_TEST_OPEN_LOG || env.ARCHIFY_CHECK_MAX_BUFFER || env.ARCHIFY_CLI_SUBPROCESS === '1'
+    || (options.env && env.NODE_OPTIONS)
+    || ['PATH', 'TMPDIR', 'TEMP', 'TMP', 'TZ'].some(key => env[key] !== undefined && env[key] !== process.env[key])) return null;
+  if (!options.cwd) return process.cwd();
+  try {
+    // POSIX getcwd() reports the physical directory, including for /var on macOS.
+    if (!fs.statSync(options.cwd).isDirectory()) return null;
+    return process.platform === 'win32' ? path.resolve(options.cwd) : fs.realpathSync.native(options.cwd);
+  } catch {
+    // Let spawnSync report an inaccessible working directory.
+    return null;
+  }
+}
+
+function captured({ status, stdout, stderr }) {
   return { status, signal: null, stdout, stderr, output: [null, stdout, stderr], error: undefined };
+}
+
+export async function runCliInProcess(args, options = {}) {
+  const env = { ...(options.env || process.env) };
+  const cwd = inlineCwd(options, env);
+  // Ordinary delivery tests run offline in both modes. Update and opener
+  // tests use run() directly.
+  if (args[0] === 'deliver' && !args.includes('--open')) env.ARCHIFY_UPDATE_CHECK_DISABLED ??= '1';
+  const fallback = () => run(args, { cwd: process.cwd(), ...options, env });
+  if (!cwd || args.includes('--open')) return fallback();
+  if (!inlineCommands.has(args[0]) || env.NODE_OPTIONS) {
+    // Keep the existing parser-only fast path, including subcommand help.
+    const prepared = await prepareCli(args, { cwd, env });
+    return prepared.kind === 'operation' ? fallback() : captured(prepared);
+  }
+  return captured(await runCli(args, { cwd, env, capture: true }));
+}
+
+export async function runFast(args, options = {}) {
+  return runCliInProcess(args, { cwd: skillRoot, ...options });
+}
+
+export async function runRendererInProcess([script, ...args], options = {}) {
+  const env = { ...(options.env || process.env) };
+  const cwd = inlineCwd(options, env);
+  const fileCheck = script === checkerPath;
+  if (cwd && (!fileCheck || (args[0] && !args[0].startsWith('-')))
+      && canInlineStage(script, env)) {
+    const input = fileCheck ? [path.resolve(cwd, args[0]), ...args.slice(1)] : args;
+    const result = await runInlineStage([script, ...input], { cwd, env });
+    if (result) return captured(result);
+  }
+  return spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', ...options });
 }
 
 export function sha256(file) {

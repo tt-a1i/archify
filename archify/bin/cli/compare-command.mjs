@@ -603,6 +603,7 @@ async function commandCompare(args, { prepare = false } = {}) {
   let outputPath;
   try {
     ({ outputPath } = resolveOutputPath({
+      cwd: cliCwd(),
       requestedOutput,
       defaultOutput: 'architecture-delta.html',
       inputPaths: [basePath, headPath],
@@ -631,6 +632,7 @@ async function commandCompare(args, { prepare = false } = {}) {
   if (explicitReceiptTarget) {
     try {
       ({ outputPath: receiptPath } = resolveOutputPath({
+        cwd: cliCwd(),
         requestedOutput: options.receipt,
         defaultOutput: options.receipt,
         requiredExtension: '.json',
@@ -693,7 +695,7 @@ async function commandCompare(args, { prepare = false } = {}) {
 
   for (const [side, document] of [['base', base], ['head', head]]) {
     try {
-      validateAuthoredOutputPath(document?.meta?.output);
+      validateAuthoredOutputPath(document?.meta?.output, { cwd: cliCwd() });
     } catch (error) {
       const diagnosticEntry = error.archifyDiagnostics?.[0];
       reportCompareFailure({
@@ -1034,12 +1036,14 @@ async function commandCompare(args, { prepare = false } = {}) {
 
     try {
       const currentOutput = resolveOutputPath({
+        cwd: cliCwd(),
         requestedOutput,
         defaultOutput: 'architecture-delta.html',
         inputPaths: [basePath, headPath],
         otherOutputPaths: [requestedReceiptPath],
       }).outputPath;
       resolveOutputPath({
+        cwd: cliCwd(),
         requestedOutput: options.receipt || compareReceiptPath(currentOutput),
         defaultOutput: compareReceiptPath(currentOutput),
         requiredExtension: '.json',

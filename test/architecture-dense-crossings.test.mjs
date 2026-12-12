@@ -1,5 +1,5 @@
+import { runRendererInProcess } from './helpers/cli.mjs';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,8 +15,8 @@ import { denseArchitecture } from './helpers/dense-architecture.mjs';
 const renderer = fileURLToPath(new URL('../archify/renderers/architecture/render-architecture.mjs', import.meta.url));
 const checker = fileURLToPath(new URL('../archify/scripts/check-render-output.mjs', import.meta.url));
 
-function run(script, args, env = process.env) {
-  const result = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', env });
+async function run(script, args, env = process.env) {
+  const result = await runRendererInProcess([script, ...args], { env });
   assert.equal(result.status, 0, result.error?.message ?? (result.stderr || result.stdout));
   return result.stdout;
 }
@@ -35,33 +35,33 @@ const cases = [
 ];
 
 for (const { cards, seed, previous, improved } of cases) {
-  test(`automatic layout with ${cards} cards (seed ${seed}) keeps or reduces rendered crossings`, t => {
+  test(`automatic layout with ${cards} cards (seed ${seed}) keeps or reduces rendered crossings`, async t => {
     const directory = mkdtempSync(join(tmpdir(), 'archify-dense-'));
     t.after(() => rmSync(directory, { recursive: true, force: true }));
     const input = join(directory, 'input.json');
     const output = join(directory, 'chart.html');
     writeFileSync(input, JSON.stringify(denseArchitecture(seed, cards)));
-    run(renderer, [input, output]);
-    const { composition: { metrics } } = JSON.parse(run(checker, [output, '--json']));
+    await run(renderer, [input, output]);
+    const { composition: { metrics } } = JSON.parse(await run(checker, [output, '--json']));
     const crossings = metrics.resolvedCrossovers + metrics.properCrossings;
     assert.ok(crossings <= previous, `previously ${previous} crossings, now ${crossings}`);
     if (improved) assert.ok(crossings < previous, 'a misplaced shared store should no longer cross the other route');
 
     const first = readFileSync(output, 'utf8');
-    run(renderer, [input, output]);
+    await run(renderer, [input, output]);
     assert.equal(readFileSync(output, 'utf8'), first);
   });
 }
 
-test('two independent terminal crossings are removed in a 14-card layout', t => {
+test('two independent terminal crossings are removed in a 14-card layout', async t => {
   // One pair crosses at the shared reporting sink and the other at the record store.
-  const { metrics } = renderDense(t, denseArchitecture(7, 14)).check();
+  const { metrics } = (await renderDense(t, denseArchitecture(7, 14))).composition;
   assert.equal(metrics.resolvedCrossovers + metrics.properCrossings, 0);
 });
 
-test('an uncrossed side leaf moves out of the skip-link corridor', t => {
-  const diagram = renderDense(t, denseArchitecture(5, 12));
-  const { metrics } = diagram.check();
+test('an uncrossed side leaf moves out of the skip-link corridor', async t => {
+  const diagram = await renderDense(t, denseArchitecture(5, 12));
+  const { metrics } = diagram.composition;
   const layout = diagram.layout();
   // The skip link card-2 -> card-7 crosses the branch card-3 -> card-11
   // while the uncrossed leaf card-8 occupies a lane beside card-5.
@@ -71,10 +71,10 @@ test('an uncrossed side leaf moves out of the skip-link corridor', t => {
   assert.ok(leaf.y >= intermediate.y + intermediate.height, 'the leaf clears the route beside the intermediate card');
 });
 
-test('shared external sinks route without crossings and stay outside the frame', t => {
+test('shared external sinks route without crossings and stay outside the frame', async t => {
   const wraps = ['api', 'worker'];
   const sinks = ['queue', 'db', 'media', 'ml'];
-  const diagram = renderDense(t, {
+  const diagram = await renderDense(t, {
     schema_version: 1,
     diagram_type: 'architecture',
     layout: { mode: 'auto' },
@@ -86,7 +86,7 @@ test('shared external sinks route without crossings and stay outside the frame',
       ['worker', 'queue'], ['worker', 'ml'], ['worker', 'media'], ['worker', 'db'], ['api', 'queue'],
     ].map(([from, to]) => ({ from, to, variant: to === 'queue' ? 'dashed' : undefined })),
   });
-  const { metrics } = diagram.check();
+  const { metrics } = diagram.composition;
   assert.equal(metrics.resolvedCrossovers + metrics.properCrossings, 0);
   const { boundaries: [frame], components } = diagram.layout();
   assert.deepEqual(frame.wraps, wraps);
@@ -101,8 +101,8 @@ test('shared external sinks route without crossings and stay outside the frame',
   }
 });
 
-test('compacting a shared sink opens a slot for a crossed leaf', t => {
-  const diagram = renderDense(t, {
+test('compacting a shared sink opens a slot for a crossed leaf', async t => {
+  const diagram = await renderDense(t, {
     schema_version: 1,
     diagram_type: 'architecture',
     layout: { mode: 'auto' },
@@ -115,17 +115,17 @@ test('compacting a shared sink opens a slot for a crossed leaf', t => {
       ['render', 'writer'], ['engine', 'writer'],
     ].map(([from, to]) => ({ from, to })),
   });
-  const { metrics } = diagram.check();
+  const { metrics } = diagram.composition;
   assert.equal(metrics.resolvedCrossovers + metrics.properCrossings, 0);
 });
 
-test('labeled shared targets use a compact canvas outside their common source frame', t => {
+test('labeled shared targets use a compact canvas outside their common source frame', async t => {
   const wraps = ['request', 'worker'];
   const cards = [
     ['client', 128], ['request', 120], ['worker', 135], ['queue', 120],
     ['records', 120], ['files', 120], ['service', 135],
   ];
-  const diagram = renderDense(t, {
+  const diagram = await renderDense(t, {
     schema_version: 1,
     diagram_type: 'architecture',
     layout: { mode: 'auto' },
@@ -144,14 +144,14 @@ test('labeled shared targets use a compact canvas outside their common source fr
       ['request', 'service', 'Analyze cache misses'],
     ].map(([from, to, label, variant]) => ({ from, to, label, variant })),
   });
-  const { metrics } = diagram.check();
+  const { metrics } = diagram.composition;
   assert.equal(metrics.resolvedCrossovers + metrics.properCrossings, 0);
   assert.equal(metrics.routesOverSuggestedBends + metrics.routesOverSuggestedStretch, 0);
   const { viewBox: [width, height], nodes } = diagram.drawn();
   const cardArea = nodes.reduce((area, card) => area + card.width * card.height, 0);
   assert.ok(cardArea / (width * height) > 0.11, 'the cards should occupy more than 11% of the canvas');
 
-  const padded = renderDense(t, {
+  const padded = await renderDense(t, {
     schema_version: 1,
     diagram_type: 'architecture',
     layout: { mode: 'auto' },
@@ -170,7 +170,7 @@ test('labeled shared targets use a compact canvas outside their common source fr
       ['request', 'service', 'Analyze cache misses'],
     ].map(([from, to, label, variant]) => ({ from, to, label, variant })),
   });
-  const paddedMetrics = padded.check().metrics;
+  const paddedMetrics = padded.composition.metrics;
   assert.equal(paddedMetrics.resolvedCrossovers + paddedMetrics.properCrossings, 0);
   const { boundaries: [runtimeFrame], components: paddedNodes } = padded.layout();
   const client = paddedNodes.find(card => card.id === 'client');
@@ -183,12 +183,12 @@ test('labeled shared targets use a compact canvas outside their common source fr
   );
 });
 
-test('a labeled forward shortcut and its return clear both branches of the request spine', t => {
+test('a labeled forward shortcut and its return clear both branches of the request spine', async t => {
   const cards = [
     ['server', 174], ['dispatch', 192], ['table', 192], ['register', 210],
     ['handle', 210], ['decode', 178], ['format', 210], ['reply', 192],
   ];
-  const diagram = renderDense(t, {
+  const diagram = await renderDense(t, {
     schema_version: 1,
     diagram_type: 'architecture',
     layout: { mode: 'auto' },
@@ -207,7 +207,7 @@ test('a labeled forward shortcut and its return clear both branches of the reque
       ['reply', 'server', 'HTTP reply', 'emphasis'],
     ].map(([from, to, label, variant]) => ({ from, to, label, variant })),
   });
-  const { metrics } = diagram.check();
+  const { metrics } = diagram.composition;
   assert.equal(metrics.resolvedCrossovers + metrics.properCrossings, 0);
   assert.equal(metrics.routesOverSuggestedBends + metrics.routesOverSuggestedStretch, 0);
   const { nodes } = diagram.drawn();
@@ -219,7 +219,7 @@ test('a labeled forward shortcut and its return clear both branches of the reque
   assert.ok(verticalSpine || horizontalSpine, 'the request spine should stay aligned and ordered along one axis');
 });
 
-test('a nine-card fan-out keeps the entry above the bottom band and fills the leading region', t => {
+test('a nine-card fan-out keeps the entry above the bottom band and fills the leading region', async t => {
   const cards = [
     ['client', 135], ['entry', 156], ['collect', 120], ['search', 120], ['update', 128],
     ['samples', 120], ['files', 156], ['index', 142], ['history', 135],
@@ -246,8 +246,8 @@ test('a nine-card fan-out keeps the entry above the bottom band and fills the le
     components: cards.map(([id, width]) => ({ id, label: id, type: 'backend', size: [width, 60] })),
     connections: links.map(([from, to, label, variant]) => ({ from, to, label, variant })),
   };
-  const diagram = renderDense(t, spec);
-  const { metrics } = diagram.check();
+  const diagram = await renderDense(t, spec);
+  const { metrics } = diagram.composition;
   assert.ok(metrics.resolvedCrossovers + metrics.properCrossings <= 1);
   const { nodes, edges, viewBox } = diagram.drawn();
   const boxes = new Map(nodes.map(card => [card.id, { ...card, cy: card.y + card.height / 2 }]));
@@ -265,7 +265,7 @@ test('a nine-card fan-out keeps the entry above the bottom band and fills the le
   assert.equal(routePoints('update', 'history').length, 2);
 });
 
-test('a crossed framed scene with an unknown boundary member still emits its layout diagnostic', t => {
+test('a crossed framed scene with an unknown boundary member still emits its layout diagnostic', async t => {
   const directory = mkdtempSync(join(tmpdir(), 'archify-dense-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const input = join(directory, 'input.json');
@@ -281,15 +281,15 @@ test('a crossed framed scene with an unknown boundary member still emits its lay
       ['worker', 'queue'], ['worker', 'ml'], ['worker', 'media'], ['worker', 'db'], ['api', 'queue'],
     ].map(([from, to]) => ({ from, to, variant: to === 'queue' ? 'dashed' : undefined })),
   }));
-  const result = spawnSync(process.execPath, [renderer, input, '--layout-json'], { encoding: 'utf8' });
+  const result = await runRendererInProcess([renderer, input, '--layout-json']);
   assert.equal(result.status, 1);
   const report = JSON.parse(result.stdout);
   assert.equal(report.ok, false);
   assert.ok(Array.isArray(report.diagnostics) && report.diagnostics.length > 0);
 });
 
-test('a cyclic dual-hub service topology resolves its K2,3 spoke and satellite connections without crossings', t => {
-  const diagram = renderDense(t, {
+test('a cyclic dual-hub service topology resolves its K2,3 spoke and satellite connections without crossings', async t => {
+  const diagram = await renderDense(t, {
     schema_version: 1,
     diagram_type: 'architecture',
     layout: { mode: 'auto' },
@@ -317,7 +317,7 @@ test('a cyclic dual-hub service topology resolves its K2,3 spoke and satellite c
       { id: 'wk-out', from: 'worker', to: 'peers', label: 'Signed POST', variant: 'dashed' },
     ],
   });
-  const { metrics, issues } = diagram.check();
+  const { metrics, issues } = diagram.composition;
   assert.equal(metrics.properCrossings + metrics.resolvedCrossovers, 0);
   assert.deepEqual(issues.filter((issue) => issue.severity === 'error'), []);
 });
@@ -349,8 +349,8 @@ test('a 68px fan-out gap can use narrow rails when both ordinary channels are bl
   assert.ok(compact.planIsClear([1000, 600]));
 });
 
-test('renderer compact fan-out retry eliminates an over-bend detour on inferred row fan-outs', t => {
-  const diagram = renderDense(t, {
+test('renderer compact fan-out retry eliminates an over-bend detour on inferred row fan-outs', async t => {
+  const diagram = await renderDense(t, {
     schema_version: 1,
     diagram_type: 'architecture',
     layout: { mode: 'auto' },
@@ -376,14 +376,14 @@ test('renderer compact fan-out retry eliminates an over-bend detour on inferred 
       ['workspace', 'agent', 'Plan tasks'],
     ].map(([from, to, label, variant]) => ({ from, to, label, ...(variant ? { variant } : {}) })),
   });
-  const { metrics, issues } = diagram.check();
+  const { metrics, issues } = diagram.composition;
   assert.equal(metrics.properCrossings + metrics.resolvedCrossovers, 0);
   assert.equal(metrics.routesOverSuggestedBends, 0);
   assert.deepEqual(issues.filter(issue => issue.severity === 'error'), []);
 });
 
-test('compact fan-out retry leaves finished incident repairs in budget', t => {
-  const diagram = renderDense(t, {
+test('compact fan-out retry leaves finished incident repairs in budget', async t => {
+  const diagram = await renderDense(t, {
     schema_version: 1,
     diagram_type: 'architecture',
     layout: { mode: 'auto' },
@@ -423,7 +423,7 @@ test('compact fan-out retry leaves finished incident repairs in budget', t => {
       { kind: 'security-group', pad: 14, label: 'Scope 4', wraps: ['s10'] },
     ],
   });
-  const { metrics } = diagram.check();
+  const { metrics } = diagram.composition;
   assert.equal(metrics.routesOverSuggestedBends, 0);
 });
 
@@ -508,8 +508,8 @@ test('a pinned self-loop leaves its neighboring port outside the loop', () => {
   assert.ok(router.planIsClear([700, 600]));
 });
 
-test('an unpinned loop leaves a blocked vertical spine for a clear side face', t => {
-  const diagram = renderDense(t, {
+test('an unpinned loop leaves a blocked vertical spine for a clear side face', async t => {
+  const diagram = await renderDense(t, {
     schema_version: 1,
     diagram_type: 'architecture',
     layout: { mode: 'auto' },
@@ -531,12 +531,12 @@ test('an unpinned loop leaves a blocked vertical spine for a clear side face', t
   assert.ok(loop.points[0][0] === 240 || loop.points[0][0] === 332);
   assert.equal(spine.points.length, 2);
   assert.equal(spine.points.at(-1)[1], 240);
-  const { metrics } = diagram.check();
+  const { metrics } = diagram.composition;
   assert.equal(metrics.resolvedCrossovers + metrics.properCrossings, 0);
 });
 
-test('inferred placement removes a crossing while honoring authored endpoint sides', t => {
-  const diagram = renderDense(t, {
+test('inferred placement removes a crossing while honoring authored endpoint sides', async t => {
+  const diagram = await renderDense(t, {
     schema_version: 1,
     diagram_type: 'architecture',
     layout: { mode: 'auto' },
@@ -554,7 +554,7 @@ test('inferred placement removes a crossing while honoring authored endpoint sid
       { from: 'queue', to: 'source', toSide: 'bottom' },
     ],
   });
-  const { metrics } = diagram.check();
+  const { metrics } = diagram.composition;
   assert.equal(metrics.resolvedCrossovers + metrics.properCrossings, 0);
   const layoutReport = diagram.layout();
   assert.ok(layoutReport.routedPlacementCandidates > 0);
@@ -587,11 +587,11 @@ for (const { name, cards, links, maxBends } of [
     maxBends: 1,
   },
 ]) {
-  test(name, t => {
+  test(name, async t => {
     const connections = links.map(([from, to, fromSide, toSide, label]) => ({ from, to, fromSide, toSide, label }));
     const authoredIndex = connections.findIndex(({ fromSide }) => fromSide);
     const { fromSide, toSide } = connections[authoredIndex];
-    const diagram = renderDense(t, {
+    const diagram = await renderDense(t, {
       schema_version: 1,
       diagram_type: 'architecture',
       layout: { mode: 'auto' },
@@ -599,7 +599,7 @@ for (const { name, cards, links, maxBends } of [
       components: cards.map(id => ({ id, label: id, type: 'backend', size: [120, 60] })),
       connections,
     });
-    const { metrics } = diagram.check();
+    const { metrics } = diagram.composition;
     assert.equal(metrics.resolvedCrossovers + metrics.properCrossings, 0);
     assert.equal(metrics.routesOverSuggestedBends, 0);
     const { points } = diagram.layout().connections[authoredIndex];
@@ -624,7 +624,7 @@ for (const { name, widths, spineLength, links, maxBends } of [
     maxBends: 2,
   },
 ]) {
-  test(`a vertical spine folds to clear over-budget routes with ${name}`, t => {
+  test(`a vertical spine folds to clear over-budget routes with ${name}`, async t => {
     const components = widths.map((width, index) => ({
       id: `n${index + 1}`, label: `Stage ${index + 1}`, type: 'backend', size: [width, 70],
     }));
@@ -632,14 +632,14 @@ for (const { name, widths, spineLength, links, maxBends } of [
     const authored = links.map(([from, to, fromSide, toSide]) => ({
       from: components[from].id, to: components[to].id, fromSide, toSide,
     }));
-    const diagram = renderDense(t, {
+    const diagram = await renderDense(t, {
       schema_version: 1,
       diagram_type: 'architecture',
       layout: { mode: 'auto' },
       meta: { title: 'Folded stages', output: 'chart.html', quality_profile: 'showcase' },
       components, connections: [...spine, ...authored],
     });
-    const { metrics } = diagram.check();
+    const { metrics } = diagram.composition;
     assert.equal(metrics.resolvedCrossovers + metrics.properCrossings, 0);
     assert.equal(metrics.routesOverSuggestedBends, 0);
     const layout = diagram.layout();
@@ -654,8 +654,8 @@ for (const { name, widths, spineLength, links, maxBends } of [
   });
 }
 
-test('adjacent framed sources and their staggered terminal slots trade places to clear a crossing', t => {
-  const diagram = renderDense(t, {
+test('adjacent framed sources and their staggered terminal slots trade places to clear a crossing', async t => {
+  const diagram = await renderDense(t, {
     schema_version: 1,
     diagram_type: 'architecture',
     layout: { mode: 'auto' },
@@ -674,7 +674,7 @@ test('adjacent framed sources and their staggered terminal slots trade places to
     ].map(([from, to, label, side], index) => ({ id: `e${index + 1}`, from, to, label, fromSide: side, toSide: side })),
     boundaries: [{ kind: 'region', label: 'Group', wraps: ['n2', 'n3', 'n6'] }],
   });
-  const { metrics } = diagram.check();
+  const { metrics } = diagram.composition;
   assert.equal(metrics.resolvedCrossovers + metrics.properCrossings, 0);
   assert.equal(metrics.routesOverSuggestedBends, 0);
   const layout = diagram.layout();
@@ -683,14 +683,14 @@ test('adjacent framed sources and their staggered terminal slots trade places to
   assert.ok(routeHonorsEndpointSides(authored.points, 'bottom', 'bottom'));
 });
 
-test('removing a crossing leaves a pinned label and fixed diagram coordinates in place', t => {
+test('removing a crossing leaves a pinned label and fixed diagram coordinates in place', async t => {
   const viewBox = [1166, 500];
   const labelAt = [450, 289];
   const components = [
     ['source', 740, 48, 112], ['router', 740, 204, 112], ['transform', 944, 204, 112],
     ['store', 516, 204, 132], ['queue', 292, 204, 132], ['reader', 48, 204, 152],
   ].map(([id, x, y, width]) => ({ id, label: id, type: 'backend', pos: [x, y], size: [width, 60] }));
-  const diagram = renderDense(t, {
+  const diagram = await renderDense(t, {
     schema_version: 1,
     diagram_type: 'architecture',
     layout: { mode: 'auto' },
@@ -706,7 +706,7 @@ test('removing a crossing leaves a pinned label and fixed diagram coordinates in
       { from: 'store', to: 'router' },
     ],
   });
-  const { metrics } = diagram.check();
+  const { metrics } = diagram.composition;
   // The original fixed layout has two visible crossings.
   assert.ok(metrics.resolvedCrossovers + metrics.properCrossings <= 1);
   assert.equal(metrics.labelRouteClearanceIssues, 0);
@@ -717,32 +717,22 @@ test('removing a crossing leaves a pinned label and fixed diagram coordinates in
   assert.equal(layout.connections[0].points[0][0], 48);
 });
 
-function renderDense(t, spec) {
+async function renderDense(t, spec) {
   const directory = mkdtempSync(join(tmpdir(), 'archify-dense-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const input = join(directory, 'input.json');
   const output = join(directory, 'chart.html');
   const report = join(directory, 'layout.json');
   writeFileSync(input, JSON.stringify(spec));
-  let rendered = false;
-  const render = () => {
-    if (rendered) return;
-    // Use the same report sidecar as public validate --with-layout so the
-    // artifact and placement assertions examine a single routing pass.
-    run(renderer, [input, output], { ...process.env, ARCHIFY_LAYOUT_REPORT_PATH: report });
-    rendered = true;
-  };
+  // Inspect the checked artifact and its layout sidecar from one routing pass.
+  await run(renderer, [input, output], { ...process.env, ARCHIFY_LAYOUT_REPORT_PATH: report });
+  const { composition } = JSON.parse(await run(checker, [output, '--json']));
   return {
-    check() {
-      render();
-      return JSON.parse(run(checker, [output, '--json'])).composition;
-    },
+    composition,
     drawn() {
-      render();
       return layoutReportFromSvg(extractCanonicalSvg(readFileSync(output, 'utf8')), 'architecture');
     },
     layout() {
-      render();
       return JSON.parse(readFileSync(report, 'utf8'));
     },
   };
