@@ -193,7 +193,7 @@ export function compileTimeline(tl, {
     cardPadX: 10,
     cardAccent: 12,
     titleFont: 12.5,
-    titleLine: 15,
+    titleLine: 18,
     timeFont: 10.5,
     legendFont: 11,
     minTickPx: 84,
