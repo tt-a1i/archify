@@ -800,49 +800,15 @@
     viewerDialog.dataset.nativeReady = 'false'; delete viewerDialog.dataset.nativeFocus;
     const frame = document.createElement('iframe'); frame.addEventListener('load',()=>{viewerDialog.dataset.nativeLoaded = id;}); frame.title = byId('diagram-dialog-title').textContent;
     frame.setAttribute('sandbox','allow-scripts allow-downloads allow-modals');
-    const script = `<script>(()=>{
-      // The page around this Viewer names the diagram, so the preset's standalone badges stay off.
-      document.documentElement.dataset.hosted='explainer';
-      const token=${JSON.stringify(token)}, protocol=${JSON.stringify(viewerProtocol)};
-      const post=(kind,data={})=>parent.postMessage({kind:protocol+kind,token,...data},'*');
-      const afterPaint=run=>requestAnimationFrame(()=>requestAnimationFrame(run));
-      let pending=null;
-      const settle=data=>requestAnimationFrame(()=>{
-        if(pending!==data)return;
-        if(Array.isArray(data.edges)&&data.edges.length&&Array.isArray(data.nodes)){
-          if(window.Archify?.focus?.setMany)window.Archify.focus.setMany(data.nodes,{toggle:false,mode:'selection',updateUrl:false});
-          document.querySelectorAll('[data-edge-id]').forEach(edge=>{if(data.edges.includes(edge.dataset.edgeId))edge.setAttribute('data-focus-match','');else edge.removeAttribute('data-focus-match');});
-        }
-        afterPaint(()=>{
-          if(pending!==data)return;
-          pending=null;
-          const active=document.querySelector('svg[data-focus-active]');
-          const selected=Array.from(document.querySelectorAll('[data-focus-selected]')).map(node=>node.dataset.nodeId);
-          const matched=Array.from(document.querySelectorAll('[data-edge-id][data-focus-match]')).map(edge=>edge.dataset.edgeId);
-          post('focus-result',{nodes:[...new Set(selected)],edges:[...new Set(matched)],active:active?.dataset.focusActive||''});
-        });
-      });
-      // The native hash listeners restore focus before the explicit host selection.
-      addEventListener('hashchange',()=>{if(pending&&location.hash.slice(1)===pending.hash)settle(pending);});
-      addEventListener('message',event=>{
-        const data=event.data;
-        if(event.source!==parent||data?.kind!==protocol+'host'||data.token!==token)return;
-        if(['light','dark'].includes(data.theme))document.documentElement.dataset.theme=data.theme;
-        if(['classic','editorial'].includes(data.preset))window.Archify?.preset?.apply?.(data.preset);
-        if(typeof data.hash!=='string'||!/^(?:|focus=[^&]+|route=[^&]+~[^&]+)$/.test(data.hash))return;
-        pending=data;
-        if(location.hash.slice(1)===data.hash)dispatchEvent(new HashChangeEvent('hashchange'));
-        else location.hash=data.hash;
-      });
-      addEventListener('keydown',event=>{if(event.key==='Escape')post('escape');},true);
-      const ready=()=>afterPaint(()=>post('ready'));
-      if(document.readyState==='complete')ready();else addEventListener('load',ready,{once:true});
-    })();<\/script>`;
+    const script=`<script>(()=>{document.documentElement.dataset.hosted='explainer';const token=${JSON.stringify(token)},protocol=${JSON.stringify(viewerProtocol)},post=(k,d={})=>parent.postMessage({kind:protocol+k,token,...d},'*'),afterPaint=r=>requestAnimationFrame(()=>requestAnimationFrame(r));let pending=null;const settle=d=>requestAnimationFrame(()=>{if(pending!==d)return;if(Array.isArray(d.edges)&&d.edges.length&&Array.isArray(d.nodes)){window.Archify?.focus?.setMany?.(d.nodes,{toggle:false,mode:'selection',updateUrl:false});document.querySelectorAll('[data-edge-id]').forEach(e=>{if(d.edges.includes(e.dataset.edgeId))e.setAttribute('data-focus-match','');else e.removeAttribute('data-focus-match');});}afterPaint(()=>{if(pending!==d)return;pending=null;const a=document.querySelector('svg[data-focus-active]'),s=Array.from(document.querySelectorAll('[data-focus-selected]')).map(n=>n.dataset.nodeId),m=Array.from(document.querySelectorAll('[data-edge-id][data-focus-match]')).map(e=>e.dataset.edgeId);post('focus-result',{nodes:[...new Set(s)],edges:[...new Set(m)],active:a?.dataset.focusActive||''});});});addEventListener('hashchange',()=>{if(pending&&location.hash.slice(1)===pending.hash)settle(pending);});addEventListener('message',e=>{const d=e.data;if(e.source!==parent||d?.kind!==protocol+'host'||d.token!==token)return;if(['light','dark'].includes(d.theme))document.documentElement.dataset.theme=d.theme;if(['classic','editorial'].includes(d.preset))window.Archify?.preset?.apply?.(d.preset);if(typeof d.hash!=='string'||!/^(?:|focus=[^&]+|route=[^&]+~[^&]+)$/.test(d.hash))return;pending=d;if(location.hash.slice(1)===d.hash)dispatchEvent(new HashChangeEvent('hashchange'));else location.hash=d.hash;});addEventListener('keydown',e=>{if(e.key==='Escape')post('escape');},true);const ready=()=>afterPaint(()=>post('ready'));if(document.readyState==='complete')ready();else addEventListener('load',ready,{once:true});})();<\/script>`;
     viewer = {id,frame,token,hash,nodes:requestedNodes,edges:requestedEdges,ready:false};
     viewerDialog.querySelector('.dialog-loading').hidden = false;
     viewerDialog.append(frame);
     nativeHtml(diagram).then(html=>{
       if (viewer?.frame !== frame) return;
+      // Seed host preset in <head> before load so first measurement uses the final mode (#1178).
+      const preset=root.dataset.style==='editorial'?'editorial':'classic',headMatch=/<\/head>/i.exec(html);
+      if(headMatch)html=html.slice(0,headMatch.index)+`<script>document.documentElement.dataset.preset=${JSON.stringify(preset)};<\/script>`+html.slice(headMatch.index);
       const end = html.toLowerCase().lastIndexOf('<\/body>');
       frame.srcdoc = end < 0 ? html + script : html.slice(0,end) + script + html.slice(end);
     },()=>notify(messages.diagramOpenFailed));
