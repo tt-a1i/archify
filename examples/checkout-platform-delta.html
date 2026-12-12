@@ -18542,6 +18542,10 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       var svg = container &amp;&amp; container.querySelector(&#39;:scope &gt; svg&#39;);
       var nav = container &amp;&amp; container.querySelector(&#39;.diagram-nav&#39;);
       var legend = svg &amp;&amp; svg.querySelector(&#39;[data-legend]&#39;);
+      var diagramType = svg &amp;&amp; svg.dataset.diagramType;
+      var architecture = diagramType === &#39;architecture&#39; || (svg &amp;&amp; !diagramType &amp;&amp; svg.dataset.readerPrimaryText === &#39;14&#39;);
+      var workflow = diagramType === &#39;workflow&#39; || (svg &amp;&amp; !diagramType &amp;&amp; !architecture &amp;&amp;
+        Boolean(svg.querySelector(&#39;[data-composition-frame-kind=&quot;lane&quot;]&#39;)));
       var frame = 0;
       var settleFrame = 0;
       var reserve = 0;
@@ -18725,13 +18729,31 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         }
         return true;
       }
-      function coversArchitecture(dock, amount) {
-        if (window.scrollY &gt; 1 || (svg.dataset.diagramType !== &#39;architecture&#39; &amp;&amp; svg.dataset.readerPrimaryText !== &#39;14&#39;)) return false;
+      function visibleWorkflowContent(element) {
+        // Detail levels can hide the entire label group while its children still have bounds.
+        for (var part = element; part; part = part.parentElement) {
+          var style = window.getComputedStyle(part);
+          if (part.hasAttribute(&#39;hidden&#39;) || style.display === &#39;none&#39; || style.visibility === &#39;hidden&#39; || style.opacity === &#39;0&#39;) return false;
+          if (part === svg) break;
+        }
+        return true;
+      }
+      function coversDiagram(dock, amount) {
+        if (window.scrollY &gt; 1 || (!architecture &amp;&amp; !workflow)) return false;
         var lifted = { left: dock.left, right: dock.right, top: dock.top - amount, bottom: dock.bottom - amount };
         if (!intersectionArea(lifted, protectedStageRect())) return false;
-        var content = svg.querySelectorAll(&#39;g[data-node-id], g[data-edge-from] &gt; rect, [data-boundary-label]&#39;);
-        if (Array.from(content).some(function (element) { return intersectionArea(lifted, element.getBoundingClientRect()) &gt; 0; })) return true;
-        return Array.from(svg.querySelectorAll(&#39;path[data-composition-points]&#39;)).some(function (edge) {
+        // Measure step bodies and individual labels, leaving empty lane space available.
+        var content = svg.querySelectorAll(workflow
+          ? &#39;g[data-node-id] &gt; rect, g[data-edge-from] &gt; rect, text&#39;
+          : &#39;g[data-node-id], g[data-edge-from] &gt; rect, [data-boundary-label]&#39;);
+        if (Array.from(content).some(function (element) {
+          return intersectionArea(lifted, element.getBoundingClientRect()) &gt; 0 &amp;&amp; (!workflow || visibleWorkflowContent(element));
+        })) return true;
+        // Transparent hit targets copy the route points but omit data-edge-from.
+        var routes = svg.querySelectorAll(workflow
+          ? &#39;path[data-edge-from][data-composition-points]&#39;
+          : &#39;path[data-composition-points]&#39;);
+        return Array.from(routes).some(function (edge) {
           var matrix = edge.getScreenCTM();
           if (!matrix) return false;
           var scale = Math.max(Math.hypot(matrix.a, matrix.b), Math.hypot(matrix.c, matrix.d));
@@ -18741,7 +18763,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             var coords = point.split(&#39;,&#39;).map(Number);
             return [matrix.a * coords[0] + matrix.c * coords[1] + matrix.e, matrix.b * coords[0] + matrix.d * coords[1] + matrix.f];
           });
-          return points.slice(1).some(function (end, index) {
+          var reachesDock = points.slice(1).some(function (end, index) {
             var start = points[index];
             // On short approaches a wide arrowhead can extend past the
             // last corner. Include that overhang as well as the stroke.
@@ -18750,6 +18772,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
               : pad;
             return segmentReachesDock(start, end, lifted, margin);
           });
+          return reachesDock &amp;&amp; (!workflow || visibleWorkflowContent(edge));
         });
       }
       function updateLift() {
@@ -18759,7 +18782,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           var rest = restingNavRect();
           var box = container.getBoundingClientRect();
           next = Math.round(Math.max(0, Math.min(rest.bottom - (window.innerHeight - 16), rest.top - box.top - 16)));
-          if (next &amp;&amp; coversArchitecture(rest, next)) next = 0;
+          if (next &amp;&amp; coversDiagram(rest, next)) next = 0;
         }
         if (next === lift) return;
         lift = next;
@@ -35612,6 +35635,10 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       var svg = container &amp;&amp; container.querySelector(&#39;:scope &gt; svg&#39;);
       var nav = container &amp;&amp; container.querySelector(&#39;.diagram-nav&#39;);
       var legend = svg &amp;&amp; svg.querySelector(&#39;[data-legend]&#39;);
+      var diagramType = svg &amp;&amp; svg.dataset.diagramType;
+      var architecture = diagramType === &#39;architecture&#39; || (svg &amp;&amp; !diagramType &amp;&amp; svg.dataset.readerPrimaryText === &#39;14&#39;);
+      var workflow = diagramType === &#39;workflow&#39; || (svg &amp;&amp; !diagramType &amp;&amp; !architecture &amp;&amp;
+        Boolean(svg.querySelector(&#39;[data-composition-frame-kind=&quot;lane&quot;]&#39;)));
       var frame = 0;
       var settleFrame = 0;
       var reserve = 0;
@@ -35795,13 +35822,31 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         }
         return true;
       }
-      function coversArchitecture(dock, amount) {
-        if (window.scrollY &gt; 1 || (svg.dataset.diagramType !== &#39;architecture&#39; &amp;&amp; svg.dataset.readerPrimaryText !== &#39;14&#39;)) return false;
+      function visibleWorkflowContent(element) {
+        // Detail levels can hide the entire label group while its children still have bounds.
+        for (var part = element; part; part = part.parentElement) {
+          var style = window.getComputedStyle(part);
+          if (part.hasAttribute(&#39;hidden&#39;) || style.display === &#39;none&#39; || style.visibility === &#39;hidden&#39; || style.opacity === &#39;0&#39;) return false;
+          if (part === svg) break;
+        }
+        return true;
+      }
+      function coversDiagram(dock, amount) {
+        if (window.scrollY &gt; 1 || (!architecture &amp;&amp; !workflow)) return false;
         var lifted = { left: dock.left, right: dock.right, top: dock.top - amount, bottom: dock.bottom - amount };
         if (!intersectionArea(lifted, protectedStageRect())) return false;
-        var content = svg.querySelectorAll(&#39;g[data-node-id], g[data-edge-from] &gt; rect, [data-boundary-label]&#39;);
-        if (Array.from(content).some(function (element) { return intersectionArea(lifted, element.getBoundingClientRect()) &gt; 0; })) return true;
-        return Array.from(svg.querySelectorAll(&#39;path[data-composition-points]&#39;)).some(function (edge) {
+        // Measure step bodies and individual labels, leaving empty lane space available.
+        var content = svg.querySelectorAll(workflow
+          ? &#39;g[data-node-id] &gt; rect, g[data-edge-from] &gt; rect, text&#39;
+          : &#39;g[data-node-id], g[data-edge-from] &gt; rect, [data-boundary-label]&#39;);
+        if (Array.from(content).some(function (element) {
+          return intersectionArea(lifted, element.getBoundingClientRect()) &gt; 0 &amp;&amp; (!workflow || visibleWorkflowContent(element));
+        })) return true;
+        // Transparent hit targets copy the route points but omit data-edge-from.
+        var routes = svg.querySelectorAll(workflow
+          ? &#39;path[data-edge-from][data-composition-points]&#39;
+          : &#39;path[data-composition-points]&#39;);
+        return Array.from(routes).some(function (edge) {
           var matrix = edge.getScreenCTM();
           if (!matrix) return false;
           var scale = Math.max(Math.hypot(matrix.a, matrix.b), Math.hypot(matrix.c, matrix.d));
@@ -35811,7 +35856,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             var coords = point.split(&#39;,&#39;).map(Number);
             return [matrix.a * coords[0] + matrix.c * coords[1] + matrix.e, matrix.b * coords[0] + matrix.d * coords[1] + matrix.f];
           });
-          return points.slice(1).some(function (end, index) {
+          var reachesDock = points.slice(1).some(function (end, index) {
             var start = points[index];
             // On short approaches a wide arrowhead can extend past the
             // last corner. Include that overhang as well as the stroke.
@@ -35820,6 +35865,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
               : pad;
             return segmentReachesDock(start, end, lifted, margin);
           });
+          return reachesDock &amp;&amp; (!workflow || visibleWorkflowContent(edge));
         });
       }
       function updateLift() {
@@ -35829,7 +35875,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           var rest = restingNavRect();
           var box = container.getBoundingClientRect();
           next = Math.round(Math.max(0, Math.min(rest.bottom - (window.innerHeight - 16), rest.top - box.top - 16)));
-          if (next &amp;&amp; coversArchitecture(rest, next)) next = 0;
+          if (next &amp;&amp; coversDiagram(rest, next)) next = 0;
         }
         if (next === lift) return;
         lift = next;
