@@ -50,8 +50,9 @@ if (clear) {
   console.error('Cleared repository test cache.');
   if (!args.length && !argv.includes('--cache')) process.exit(0);
 }
-const useCache = cache && !options.shard && !args.some(arg => arg.startsWith('--test-name-pattern='))
-  && !process.env.ARCHIFY_CHROME && !process.env.CI && !process.env.NODE_V8_COVERAGE
+const ciCacheOptIn = process.env.ARCHIFY_TEST_CACHE_CI === '1';
+const useCache = cache && (!options.shard || ciCacheOptIn) && !args.some(arg => arg.startsWith('--test-name-pattern='))
+  && !process.env.ARCHIFY_CHROME && (!process.env.CI || ciCacheOptIn) && !process.env.NODE_V8_COVERAGE
   && !process.env.NODE_OPTIONS && options.concurrency !== 'Node default';
 if (cache && !useCache) console.error('Test cache bypassed for filtered, sharded, browser, CI or instrumented runs, or unsupported Node.');
 console.error(`Repository tests: ${options.files.length} files, concurrency ${options.concurrency}${options.shard ? `, shard ${options.shard.index}/${options.shard.count}` : ''}`);
@@ -71,6 +72,7 @@ try {
   }
   // Nested runner calls (including contract probes) must opt in independently.
   delete env.ARCHIFY_TEST_CACHE;
+  delete env.ARCHIFY_TEST_CACHE_CI;
   if (useCache) {
     const { runWithTestCache } = await import('./test-cache.mjs');
     result = await runWithTestCache(repoRoot, options, env);
