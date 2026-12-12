@@ -2,6 +2,7 @@ import { rendererEnv, rendererContext } from '../shared/renderer-context.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { esc, renderDefinitions, textUnits } from '../shared/utils.mjs';
+import { balanceLines } from '../shared/balance-lines.mjs';
 import { loadDiagram, writeDiagram } from '../shared/cli.mjs';
 import {
   animateAttr,
@@ -535,7 +536,7 @@ export function compileTimeline(tl, {
       }
     }
     if (current.trim()) lines.push(current.trim());
-    return lines;
+    return balanceLines(text, lines, limit);
   }
 
   const measuredCards = events.map((event) => {

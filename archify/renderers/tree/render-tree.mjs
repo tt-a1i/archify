@@ -2,6 +2,7 @@ import { rendererEnv, rendererContext } from '../shared/renderer-context.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { esc, renderDefinitions, textUnits } from '../shared/utils.mjs';
+import { balanceLines } from '../shared/balance-lines.mjs';
 import { loadDiagram, writeDiagram } from '../shared/cli.mjs';
 import {
   animateAttr,
@@ -182,8 +183,10 @@ export function compileTree(tree, {
     return tokens.length ? tokens : [String(text)];
   }
 
+  const lineLimit = (font, maxWidth) => Math.max(4, Math.floor(maxWidth / (font * ADVANCE)));
+
   function wrapText(text, font, maxWidth) {
-    const limit = Math.max(4, Math.floor(maxWidth / (font * ADVANCE)));
+    const limit = lineLimit(font, maxWidth);
     if (textUnits(text) <= limit) return [text];
     // Prefer whole words (including file extensions). Only open up path
     // separators when the token cannot fit on a line of its own.
@@ -346,6 +349,13 @@ export function compileTree(tree, {
   for (const [id, node] of measured) {
     if (node.stacked) continue;
     measured.set(id, down ? { ...node, height: bandSize[node.depth] } : { ...node, width: bandSize[node.depth] });
+  }
+
+  // Shared columns and stacks may now have room to keep a token together.
+  for (const node of measured.values()) {
+    const available = node.width - layout.padX * 2;
+    node.labelLines = balanceLines(node.label, node.labelLines, lineLimit(node.labelFont * 1.06, available));
+    node.sublabelLines = balanceLines(node.sublabel, node.sublabelLines, lineLimit(layout.sublabelFont, available));
   }
 
   const groupSpan = (group) => (group.stack ? group.indent + group.width : span.get(group.single));

@@ -475,6 +475,24 @@ test('tree: long paths wrap at separators while preserving every segment', () =>
   assert.deepEqual(linesFor('Supported formats .markdown'), ['Supported formats', '.markdown']);
 });
 
+test('tree: use shared column width to keep sublabel tokens intact in two lines', () => {
+  const svg = compileTree({
+    ...small, layout: { direction: 'right' },
+    nodes: [
+      { id: 'root', label: 'Root' },
+      { id: 'formats', parent: 'root', label: 'Formats', sublabel: 'Notebook / SVG / 证书 / 描述文件 / 字体' },
+      { id: 'text', parent: 'root', label: 'Text', sublabel: '53 种语言 + 纯文本；diff / log' },
+      { id: 'wide', parent: 'root', label: 'ApplicationConfiguration' },
+    ],
+  }).renderSvg();
+  const sublabels = [...svg.matchAll(/<text [^>]*tree-sublabel[^>]*>(.*?)<\/text>/g)]
+    .map(([, text]) => [...text.matchAll(/<tspan [^>]*>(.*?)<\/tspan>/g)].map(match => match[1]));
+  assert.deepEqual(sublabels, [
+    ['Notebook / SVG /', '证书 / 描述文件 / 字体'],
+    ['53 种语言 +', '纯文本；diff / log'],
+  ]);
+});
+
 test('tree: long labels wrap between words instead of overflowing', async () => {
   const diagram = clone(small);
   diagram.nodes.find((node) => node.id === 'refunds').label = 'Refund handling for partially captured multi-currency orders';

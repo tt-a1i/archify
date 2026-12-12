@@ -18,6 +18,22 @@ const small = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'payme
 const large = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'archify-dev-activity.timeline.json'), 'utf8'));
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
+test('timeline: prefer separators and move a whole token off an orphaned final line', () => {
+  function linesFor(title) {
+    const svg = compileTimeline({
+      meta: small.meta,
+      events: [{ id: 'release', at: '2026-01-01T00:00:00Z', title, kind: 'change' }],
+    }).renderSvg();
+    return [...svg.matchAll(/<tspan [^>]*>(.*?)<\/tspan>/g)].map(match => match[1]);
+  }
+  assert.deepEqual(linesFor('v0.9.0：共识、辩论与分工'), ['v0.9.0：共识、', '辩论与分工']);
+  assert.deepEqual(linesFor('Release/DatabaseMigration'), ['Release/', 'DatabaseMigration']);
+  assert.deepEqual(linesFor('Alpha beta checkpoints X'), ['Alpha beta', 'checkpoints X']);
+  assert.deepEqual(linesFor('abcdefghijklmnopqrstuvw'), ['abcdefghijklmnopqrst', 'uvw']);
+  // The complete token cannot move without overflowing the second line.
+  assert.deepEqual(linesFor('abcdefghijklmnopqrstuv x'), ['abcdefghijklmnopqrstuv', 'x']);
+});
+
 test('timeline: verifies a single-edit lane and an omitted lane with one declaration', async t => {
   const draft = clone(small);
   const validate = axisShowcase(t, 'timeline', renderer, compileTimeline);
