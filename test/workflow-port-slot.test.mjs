@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
+import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 
 const fixture = new URL('./fixtures/workflow-first-draft/automatic-port-slot.workflow.json', import.meta.url);
 
@@ -84,4 +85,57 @@ test('a cross-lane handoff clears the central branch port without looping above 
   assert.deepEqual(placed.label, { ...top.label, y: top.label.y + 2 });
   const pinned = routes({ fromSide: 'top', toSide: 'top', channelY: 70 });
   assert.deepEqual(pinned.main.slice(1, -1).map(point => point[1]), [70, 70]);
+});
+
+function checkHandoffs(nodes, edges) {
+  const workflow = {
+    schema_version: 2, diagram_type: 'workflow',
+    meta: { title: 'Handoffs', output: 'handoffs.html' },
+    lanes: ['top', 'middle', 'bottom'].map(id => ({ id, label: id })),
+    nodes: nodes.map(node => ({ type: 'backend', label: node.id, ...node })),
+    edges,
+  };
+  const result = compileWorkflow({ workflow, qualityProfile: 'showcase' });
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  assert.deepEqual(result.receipt.diagnostics, []);
+  const pairs = routes => routes.map(({ from, to }) => [from, to]).sort();
+  assert.deepEqual(pairs(result.receipt.edges), pairs(edges));
+  const checked = checkRenderOutputHtml(`<html><body>${result.svg}</body></html>`);
+  assert.equal(checked.ok, true, JSON.stringify(checked.checks));
+  assert.deepEqual(checked.composition.issues, []);
+}
+
+test('a clear departure on a crowded source still leaves room for both incoming arrows', () => {
+  // The right-side slot on n6 put the dashed arrow just 7px from the solid one at n8.
+  checkHandoffs([
+    { id: 'n5', lane: 'middle', col: 2 },
+    { id: 'n6', lane: 'bottom', col: 2, height: 70 },
+    { id: 'n7', lane: 'top', col: 3 },
+    { id: 'n8', lane: 'middle', col: 3 },
+    { id: 'n9', lane: 'bottom', col: 3 },
+  ], [
+    { from: 'n5', to: 'n8' },
+    { from: 'n6', to: 'n7', variant: 'dashed' },
+    { from: 'n6', to: 'n8', variant: 'dashed' },
+    { from: 'n6', to: 'n9' },
+  ]);
+});
+
+test('a crowded destination keeps a crossing-free route for an unrelated handoff', () => {
+  // The spare card n3 blocks the upper corridor. Changing the arrivals
+  // at n11 forced n5 -> n6 across n2 -> n11 even after route reordering.
+  checkHandoffs([
+    { id: 'n1', lane: 'middle', col: 0 },
+    { id: 'n2', lane: 'bottom', col: 0 },
+    { id: 'n3', lane: 'top', col: 1 },
+    { id: 'n5', lane: 'bottom', col: 1 },
+    { id: 'n6', lane: 'top', col: 2 },
+    { id: 'n7', lane: 'middle', col: 2 },
+    { id: 'n11', lane: 'bottom', col: 3, height: 70 },
+  ], [
+    { from: 'n2', to: 'n7' },
+    { from: 'n1', to: 'n11' },
+    { from: 'n5', to: 'n6' },
+    { from: 'n2', to: 'n11' },
+  ]);
 });

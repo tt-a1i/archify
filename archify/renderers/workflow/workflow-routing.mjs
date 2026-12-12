@@ -715,8 +715,11 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       if (candidates.length >= 2) return candidates.slice(0, 2);
     }
     // A clear slot can lie entirely between the last pitch and the corner gutter.
-    if (!candidates.length && limit > 0 && limit % TRACK_PITCH_PX !== 0
-      && independent && !hasAuthoredLabelPlacement(edge)) tryOffset(limit);
+    if (layoutFeedback.portProbe && !candidates.length && limit > 0 && limit % TRACK_PITCH_PX !== 0
+      && independent && !hasAuthoredLabelPlacement(edge)) {
+      tryOffset(limit);
+      if (candidates.length) layoutFeedback.portProbe.used = true;
+    }
     return candidates.length ? candidates : [preferred];
   }
 
