@@ -650,20 +650,51 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
         with:
           workspace: website
+      - name: Cache website pnpm store
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/archify-pnpm-store
+          key: archify-website-pnpm-store-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('website/pnpm-lock.yaml') }}
+          restore-keys: |
+            archify-website-pnpm-store-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: Install website dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --ignore-scripts --store-dir "${{ runner.temp }}/archify-pnpm-store"
         working-directory: website
+      - name: Cache website Astro build state
+        if: matrix.target == 'pages'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            website/.astro
+            website/node_modules/.vite
+          key: archify-website-astro-v1-${{ runner.os }}-${{ hashFiles('website/pnpm-lock.yaml', 'website/astro.config.mjs', 'website/src/**', 'website/tsconfig.json') }}
+          restore-keys: |
+            archify-website-astro-v1-${{ runner.os }}-
       - name: Typecheck and build website
         if: matrix.target == 'pages'
         run: pnpm run check && pnpm run build && pnpm test
         working-directory: website
       - uses: ./.github/actions/setup-chrome
         id: website-chrome
+      - name: Cache Chinese font coverage for website screenshots
+        id: zh-font-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/fonts/archify-noto-cjk
+          key: archify-zh-font-v1-${{ runner.os }}-${{ runner.arch }}
       - name: Install Chinese font coverage for website screenshots
         run: |
+          if [[ "${{ steps.zh-font-cache.outputs.cache-hit }}" == "true" && -d ~/.local/share/fonts/archify-noto-cjk ]]; then
+            fc-cache -f ~/.local/share/fonts/archify-noto-cjk
+          fi
           if ! fc-list :lang=zh-cn | grep -q 'Noto Sans CJK'; then
             sudo apt-get update
             sudo apt-get install --yes --no-install-recommends fonts-noto-cjk
+            mkdir -p ~/.local/share/fonts/archify-noto-cjk
+            while IFS= read -r font; do
+              cp -f "$font" ~/.local/share/fonts/archify-noto-cjk/
+            done < <(fc-list --format='%{file}\n' :lang=zh-cn | grep -i 'Noto' | sort -u)
+            fc-cache -f ~/.local/share/fonts/archify-noto-cjk
           fi
           fc-match 'sans-serif:lang=zh-cn'
       - name: Verify checked-in site language and navigation

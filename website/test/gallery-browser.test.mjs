@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { ChromeVisualBrowser, findChrome } from '../../archify/bin/visual-check.mjs';
+import { findChrome } from '../../archify/bin/visual-check.mjs';
 import { CASES } from '../src/data/gallery-presentation.mjs';
+import { runWithBrowserPool, startStaticSiteServer } from './helpers/browser-harness.mjs';
 
 const website = fileURLToPath(new URL('../', import.meta.url));
 const enabled = process.env.ARCHIFY_SITE_INTEGRATION === '1';
@@ -21,21 +21,7 @@ test('real Chrome: gallery evidence limits and life-card entry points stay reada
 }, async () => {
   const chrome = findChrome();
   assert.ok(chrome, 'The requested gallery gate requires usable Chrome.');
-  const server = http.createServer((request, response) => {
-    const url = new URL(request.url, 'http://127.0.0.1');
-    if (mount && !url.pathname.startsWith(`${mount}/`)) return response.writeHead(404).end();
-    let relative = url.pathname.slice(mount.length).replace(/^\/+/, '') || 'index.html';
-    // Resolve actual static HTML routes, never an SPA fallback.
-    if (!path.extname(relative) && fs.existsSync(path.join(root, `${relative}.html`))) relative += '.html';
-    const file = path.resolve(root, relative);
-    if (!file.startsWith(`${root}${path.sep}`)) return response.writeHead(404).end();
-    try {
-      const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
-      response.setHeader('Content-Type', types[path.extname(file)] || 'application/octet-stream');
-      response.end(fs.readFileSync(file));
-    } catch { response.writeHead(404).end(); }
-  });
-  let browser;
+  const server = await startStaticSiteServer({ root, mount });
   fs.mkdirSync(output, { recursive: true });
   const event = process.env.GITHUB_EVENT_PATH ? JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')) : null;
   const manifest = {
@@ -43,30 +29,19 @@ test('real Chrome: gallery evidence limits and life-card entry points stay reada
     checkoutSha: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: website, encoding: 'utf8' }).trim(),
     pullRequestHead: event?.pull_request?.head?.sha || null,
     runId: process.env.GITHUB_RUN_ID || null,
-    screenshots: [], navigation: [], entryPoints: [],
+    screenshots: [], navigation: [], entryPoints: [], citations: [],
   };
   const saveManifest = () => fs.writeFileSync(path.join(output, 'gallery-manifest.json'), JSON.stringify(manifest, null, 2));
+  const scenarios = [1440, 390, 320].flatMap(width => ['en', 'zh'].map(lang => ({ width, lang })));
   try {
-    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-    browser = new ChromeVisualBrowser(chrome);
-    const session = await browser.sessionPromise;
-    const evaluate = async expression => {
-      const result = await browser.cdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, session);
-      assert.ok(!result.exceptionDetails, JSON.stringify(result.exceptionDetails));
-      return result.result.value;
-    };
-    const settled = () => evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
-    const loadedAction = async action => {
-      const loaded = browser.cdp.waitFor('Page.loadEventFired', session);
-      loaded.catch(() => {});
-      await action();
-      await loaded;
-      await evaluate('document.fonts.ready');
-    };
-    const urlFor = lang => `http://127.0.0.1:${server.address().port}${mount}/${lang === 'zh' ? 'zh/' : ''}gallery${mount ? '.html' : ''}`;
-    const navigate = url => loadedAction(() => browser.cdp.send('Page.navigate', { url }, session));
-    await browser.cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, session);
-    for (const width of [1440, 390, 320]) for (const lang of ['en', 'zh']) {
+    const urlFor = lang => `http://127.0.0.1:${server.port}${mount}/${lang === 'zh' ? 'zh/' : ''}gallery${mount ? '.html' : ''}`;
+    const results = await runWithBrowserPool(chrome, scenarios, 2, async (
+      { width, lang },
+      { browser, session, evaluate, navigate, capturePng },
+    ) => {
+      const screenshots = [];
+      const entryPoints = [];
+      const citations = [];
       await browser.cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 1000, deviceScaleFactor: 1, mobile: width < 768 }, session);
       await navigate(urlFor(lang));
       for (const theme of ['light', 'dark']) {
@@ -77,11 +52,11 @@ test('real Chrome: gallery evidence limits and life-card entry points stay reada
         })()`);
         for (const region of ['limit', 'life-0', 'life-1', 'life-2', 'life-3']) {
           const selector = region === 'limit' ? '#gallery-evidence-limit' : `.life-section:not(#pages) .life-card:nth-child(${Number(region.slice(-1)) + 1})`;
-          await evaluate(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:'center',behavior:'instant'})`);
-          await settled();
-          const receipt = await evaluate(`(() => {
-            const region = document.querySelector(${JSON.stringify(selector)});
-            const nodes = ${JSON.stringify(region)} === 'limit' ? [region] : [...region.querySelectorAll('.life-q, .life-links a')];
+          const receipt = await evaluate(`(async () => {
+            const target = document.querySelector(${JSON.stringify(selector)});
+            target.scrollIntoView({block:'center',behavior:'instant'});
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            const nodes = ${JSON.stringify(region)} === 'limit' ? [target] : [...target.querySelectorAll('.life-q, .life-links a')];
             return { lang: document.documentElement.lang, theme: document.documentElement.dataset.theme, width: innerWidth, pageWidth: document.documentElement.scrollWidth,
               nodes: nodes.map(node => { const r = node.getBoundingClientRect(), style = getComputedStyle(node); return {
                 text: node.innerText, href: node.getAttribute('href'), height: r.height,
@@ -91,9 +66,9 @@ test('real Chrome: gallery evidence limits and life-card entry points stay reada
               }; }) };
           })()`);
           const name = `gallery-${lang}-${width}-${theme}-${region}.png`;
-          const image = await browser.cdp.send('Page.captureScreenshot', { format: 'png' }, session);
+          const image = await capturePng();
           fs.writeFileSync(path.join(output, name), Buffer.from(image.data, 'base64'));
-          manifest.screenshots.push({ file: name, width, lang, theme, region, receipt }); saveManifest();
+          screenshots.push({ file: name, width, lang, theme, region, receipt });
           assert.equal(receipt.lang, lang === 'zh' ? 'zh-Hans' : 'en');
           assert.equal(receipt.theme, theme);
           assert.ok(receipt.pageWidth <= width + 1, `${name}: no page overflow`);
@@ -112,7 +87,7 @@ test('real Chrome: gallery evidence limits and life-card entry points stay reada
             links: [...card.querySelectorAll('.life-links a')].map(link => ({ href: link.getAttribute('href'), target: link.target })),
           };
         })()`);
-        manifest.entryPoints.push({ width, lang, type, card }); saveManifest();
+        entryPoints.push({ width, lang, type, card });
         assert.ok(card.primary, `${lang} ${width} ${type}: life card offers a primary artifact link`);
         assert.equal(card.links.length, 2, `${lang} ${width} ${type}: artifact and source stay reachable`);
         for (const link of card.links) {
@@ -125,50 +100,64 @@ test('real Chrome: gallery evidence limits and life-card entry points stay reada
         const cardSelector = `#proof-${entry.id}`;
         const expected = `[${entry.titleEn} — interactive diagram](https://archify.si/gallery/artifacts/${entry.output.replace(/\.html$/, '')})`;
         const citation = await evaluate(`(() => { const button = document.querySelector(${JSON.stringify(cardSelector)} + ' [data-copy-markdown]'); return { text: button.dataset.copyMarkdown, label: button.textContent, statusId: button.getAttribute('aria-describedby'), role: document.getElementById(button.getAttribute('aria-describedby')).getAttribute('role') }; })()`);
-        manifest.citations ||= [];
-        manifest.citations.push({ width, lang, id: entry.id, ...citation });
+        citations.push({ width, lang, id: entry.id, ...citation });
         assert.equal(citation.text, expected);
         assert.equal(citation.label, lang === 'zh' ? '复制 Markdown 引用' : 'Copy Markdown link');
         assert.equal(citation.role, 'status');
         assert.ok(!/[?&](utm_|gclid|fbclid)/i.test(citation.text));
-        for (const [api, fallback] of [['success', 'false'], ['missing', 'true'], ['missing', 'false'], ['reject', 'true']]) {
-          const receipt = await evaluate(`(async () => {
-            const button = document.querySelector(${JSON.stringify(cardSelector)} + ' [data-copy-markdown]');
-            const status = document.getElementById(button.getAttribute('aria-describedby'));
-            const writes = [], legacy = [];
-            Object.defineProperty(navigator, 'clipboard', { configurable: true, value: ${JSON.stringify(api)} === 'missing' ? undefined : { writeText: async text => { writes.push(text); if (${JSON.stringify(api)} === 'reject') throw Error('denied'); } } });
-            document.execCommand = command => { legacy.push({ command, text: document.activeElement.value }); return ${JSON.stringify(fallback)} === 'true'; };
-            status.textContent = '';
-            const details = button.closest('.card-cite').querySelector('.card-cite-details');
-            const manual = details.querySelector('code');
-            details.open = true;
-            const range = document.createRange(); range.selectNodeContents(manual);
-            const manualReceipt = { text: manual.textContent, visible: manual.getClientRects().length > 0, selectable: range.getClientRects().length > 0 && getComputedStyle(manual).userSelect !== 'none' };
-            details.open = false;
-            button.scrollIntoView({ block: 'center', behavior: 'instant' }); button.focus({ preventScroll: true });
-            const before = { scroll: scrollY };
-            button.click();
-            for (let i = 0; !status.textContent && i < 30; i++) await new Promise(resolve => setTimeout(resolve, 10));
-            return { writes, legacy, status: status.textContent, statusVisible: status.getBoundingClientRect().width > 10 && getComputedStyle(status).clipPath === 'none', focus: document.activeElement === button, scrollDelta: scrollY - before.scroll, overflow: document.documentElement.scrollWidth - innerWidth, areas: document.querySelectorAll('textarea').length, manual: manualReceipt };
+        const copyBatches = entry.id === 'cache-miss'
+          ? [[['success', 'false']], [['missing', 'true'], ['missing', 'false'], ['reject', 'true']]]
+          : [[['success', 'false'], ['missing', 'true'], ['missing', 'false'], ['reject', 'true']]];
+        for (const batch of copyBatches) {
+          const receipts = await evaluate(`(async () => {
+            const out = [];
+            for (const [api, fallback] of ${JSON.stringify(batch)}) {
+              const button = document.querySelector(${JSON.stringify(cardSelector)} + ' [data-copy-markdown]');
+              const status = document.getElementById(button.getAttribute('aria-describedby'));
+              const writes = [], legacy = [];
+              Object.defineProperty(navigator, 'clipboard', { configurable: true, value: api === 'missing' ? undefined : { writeText: async text => { writes.push(text); if (api === 'reject') throw Error('denied'); } } });
+              document.execCommand = command => { legacy.push({ command, text: document.activeElement.value }); return fallback === 'true'; };
+              status.textContent = '';
+              const details = button.closest('.card-cite').querySelector('.card-cite-details');
+              const manual = details.querySelector('code');
+              details.open = true;
+              const range = document.createRange(); range.selectNodeContents(manual);
+              const manualReceipt = { text: manual.textContent, visible: manual.getClientRects().length > 0, selectable: range.getClientRects().length > 0 && getComputedStyle(manual).userSelect !== 'none' };
+              details.open = false;
+              button.scrollIntoView({ block: 'center', behavior: 'instant' }); button.focus({ preventScroll: true });
+              const before = { scroll: scrollY };
+              button.click();
+              for (let i = 0; !status.textContent && i < 30; i++) await new Promise(resolve => setTimeout(resolve, 10));
+              out.push({ api, fallback, writes, legacy, status: status.textContent, statusVisible: status.getBoundingClientRect().width > 10 && getComputedStyle(status).clipPath === 'none', focus: document.activeElement === button, scrollDelta: scrollY - before.scroll, overflow: document.documentElement.scrollWidth - innerWidth, areas: document.querySelectorAll('textarea').length, manual: manualReceipt });
+            }
+            return out;
           })()`);
-          const ok = api === 'success' || fallback === 'true';
-          assert.deepEqual(receipt.writes, api === 'missing' ? [] : [expected]);
-          assert.deepEqual(receipt.legacy, api === 'success' ? [] : [{ command: 'copy', text: expected }]);
-          assert.equal(receipt.status, lang === 'zh' ? (ok ? '已复制到剪贴板。' : '复制失败，请手动选择文本。') : (ok ? 'Copied to clipboard.' : 'Copy failed. Select the text manually.'));
-          assert.equal(receipt.statusVisible, true, `${lang}/${width}/${entry.id}: populated copy status must be visible`);
-          assert.equal(receipt.focus, true); assert.equal(receipt.areas, 0); assert.equal(receipt.scrollDelta, 0);
-          assert.deepEqual(receipt.manual, { text: expected, visible: true, selectable: true });
-          assert.ok(receipt.overflow <= 0, `${lang}/${width}/${entry.id}: citation overflow ${receipt.overflow}px`);
-          if (api === 'success' && entry.id === 'cache-miss') {
-            const image = await browser.cdp.send('Page.captureScreenshot', { format: 'png' }, session);
-            fs.writeFileSync(path.join(output, `gallery-citation-${lang}-${width}.png`), Buffer.from(image.data, 'base64'));
+          for (const receipt of receipts) {
+            const { api, fallback } = receipt;
+            const ok = api === 'success' || fallback === 'true';
+            assert.deepEqual(receipt.writes, api === 'missing' ? [] : [expected]);
+            assert.deepEqual(receipt.legacy, api === 'success' ? [] : [{ command: 'copy', text: expected }]);
+            assert.equal(receipt.status, lang === 'zh' ? (ok ? '已复制到剪贴板。' : '复制失败，请手动选择文本。') : (ok ? 'Copied to clipboard.' : 'Copy failed. Select the text manually.'));
+            assert.equal(receipt.statusVisible, true, `${lang}/${width}/${entry.id}: populated copy status must be visible`);
+            assert.equal(receipt.focus, true); assert.equal(receipt.areas, 0); assert.equal(receipt.scrollDelta, 0);
+            assert.deepEqual(receipt.manual, { text: expected, visible: true, selectable: true });
+            assert.ok(receipt.overflow <= 0, `${lang}/${width}/${entry.id}: citation overflow ${receipt.overflow}px`);
+            if (api === 'success' && entry.id === 'cache-miss') {
+              const image = await capturePng();
+              fs.writeFileSync(path.join(output, `gallery-citation-${lang}-${width}.png`), Buffer.from(image.data, 'base64'));
+            }
           }
         }
-        saveManifest();
       }
+      return { screenshots, entryPoints, citations };
+    });
+    for (const result of results) {
+      manifest.screenshots.push(...result.screenshots);
+      manifest.entryPoints.push(...result.entryPoints);
+      manifest.citations.push(...result.citations);
     }
   } finally {
-    if (browser) await browser.close();
-    await new Promise(resolve => server.close(resolve));
+    saveManifest();
+    await server.close();
   }
 });

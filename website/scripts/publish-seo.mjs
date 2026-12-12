@@ -19,6 +19,7 @@ const escape = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;
 // This narrowly scoped removal lets byte-parity checks retain the standalone
 // renderer contract while allowing publication-only discovery metadata.
 export function stripPublishedArtifactMetadata(html) {
+  if (!html.includes(SEO_BLOCK_START)) return html;
   return html.replace(/<!-- archify:published-artifact-metadata:start -->\n[\s\S]*?<!-- archify:published-artifact-metadata:end -->\n/g, '');
 }
 
@@ -54,8 +55,11 @@ export function selectedArtifacts(root) {
     assert.equal(entry.artifact, `gallery/artifacts/${presentation.output}`);
     assert.equal(entry.input, `gallery/sources/${presentation.input}`);
     assert.ok(entry.checks.length > 0 && entry.checks.every(check => check.ok === true), `Unproven artifact: ${entry.id}`);
-    const html = fs.readFileSync(path.join(root, entry.artifact), 'utf8');
-    assert.equal(sha256(stripPublishedArtifactMetadata(html)), entry.artifactSha256, `Artifact proof hash mismatch: ${entry.id}`);
+    const raw = fs.readFileSync(path.join(root, entry.artifact));
+    const artifactHash = raw.includes(SEO_BLOCK_START)
+      ? sha256(stripPublishedArtifactMetadata(raw.toString('utf8')))
+      : sha256(raw);
+    assert.equal(artifactHash, entry.artifactSha256, `Artifact proof hash mismatch: ${entry.id}`);
     assert.equal(sha256(fs.readFileSync(path.join(root, entry.input))), entry.sourceSha256, `Source proof hash mismatch: ${entry.id}`);
     return { entry, presentation };
   });
@@ -173,19 +177,24 @@ export function publishSeo(root, target) {
     const file = route === '' || route.endsWith('/') ? `${route}index.html` : `${route}.html`;
     assert.ok(fs.existsSync(path.join(root, file)), `Missing indexable page: ${file}`);
   }
-  const selected = selectedArtifacts(root);
-  validateTaskCases(taskCases, selected, { root });
-  // Check the explicit case inventory before writing any publication metadata.
-  // These are existing authored examples, not new generation or proof receipts.
   for (const entry of PUBLISHED_CASES) {
     const files = entry.input === null ? [entry.artifact] : [entry.artifact, entry.input];
     for (const file of files) {
       assert.ok(fs.existsSync(path.join(root, file)), `Missing published case: ${file}`);
     }
+  }
+  const selected = selectedArtifacts(root);
+  validateTaskCases(taskCases, selected, { root });
+  // Check the explicit case inventory before writing any publication metadata.
+  // These are existing authored examples, not new generation or proof receipts.
+  const strippedCases = new Map();
+  for (const entry of PUBLISHED_CASES) {
     const original = stripPublishedArtifactMetadata(fs.readFileSync(path.join(root, entry.artifact), 'utf8'));
-    assert.match(original, /<\/head>/i, `Artifact missing head: ${entry.artifact}`);
-    const hasDescription = /<meta\b[^>]*name=["']description["']/i.test(original);
+    const headClose = original.search(/<\/head>/i);
+    assert.ok(headClose >= 0, `Artifact missing head: ${entry.artifact}`);
+    const hasDescription = /<meta\b[^>]*name=["']description["']/i.test(original.slice(0, headClose));
     assert.equal(hasDescription, entry.documentDescription === true, `${entry.artifact}: documentDescription must match the artifact <head>`);
+    strippedCases.set(entry.artifact, original);
   }
   validateSourceCases(sourceCases, { root });
   const publications = [
@@ -194,7 +203,7 @@ export function publishSeo(root, target) {
   ];
   for (const { entry, metadata } of publications) {
     const file = path.join(root, entry.artifact);
-    const original = stripPublishedArtifactMetadata(fs.readFileSync(file, 'utf8'));
+    const original = strippedCases.get(entry.artifact) ?? stripPublishedArtifactMetadata(fs.readFileSync(file, 'utf8'));
     assert.match(original, /<\/head>/i, `Artifact missing head: ${entry.artifact}`);
     // Callback insertion keeps authored $ replacement tokens literal (#826),
     // and retains the original closing tag bytes, including its letter case.

@@ -168,7 +168,10 @@ test('real Chrome: task answers stay static, responsive, anchored, and language-
     } catch { response.writeHead(404).end(); }
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise(resolve => server.close(resolve)));
+  t.after(() => {
+    server.closeAllConnections?.();
+    return new Promise(resolve => server.close(resolve));
+  });
   const browser = new ChromeVisualBrowser(chrome);
   t.after(() => browser.close());
   const session = await browser.sessionPromise;
@@ -188,10 +191,8 @@ test('real Chrome: task answers stay static, responsive, anchored, and language-
   const receipts = [];
   for (const width of [1440, 320]) for (const lang of ['en', 'zh']) {
     await browser.cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 1000, deviceScaleFactor: 1, mobile: width < 768 }, session);
-    await navigate(urlFor(lang));
     await browser.cdp.send('Emulation.setScriptExecutionDisabled', { value: true }, session);
-    await browser.cdp.send('Page.reload', { ignoreCache: true }, session);
-    await new Promise(resolve => setTimeout(resolve, 100));
+    await navigate(urlFor(lang));
     const staticState = await evaluate(`({ lang: document.documentElement.lang, h1: document.querySelectorAll('article h1').length, answer: [...document.querySelectorAll('#answer > p')].map(node => node.textContent.trim()).join(''), overflow: document.documentElement.scrollWidth - innerWidth, citation: document.getElementById('task-markdown-citation').textContent, citationVisible: document.querySelector('.markdown-citation').open && document.getElementById('task-markdown-citation').getBoundingClientRect().width > 0 })`);
     const expectedCitation = `[${lang === 'zh' ? taskCases[0].zh.question.replace(/[？?]$/, '') : taskCases[0].en.title.replace(/ — Archify$/, '')}](${canonicalUrl(taskCases[0].page, lang)})\n\n${lang === 'zh' ? 'Archify 任务答案，附有经校验的源文件支撑图解。' : 'Archify task answer with a verified source-backed diagram.'}`;
     assert.equal(staticState.citation, expectedCitation);
@@ -225,7 +226,7 @@ test('real Chrome: task answers stay static, responsive, anchored, and language-
       assert.equal(receipt.focus, true); assert.equal(receipt.areas, 0); assert.equal(receipt.scrollDelta, 0);
       assert.ok(receipt.overflow <= 0, `${lang}/${width}: copy feedback overflow ${receipt.overflow}px`);
       if (api === 'success') {
-        const image = await browser.cdp.send('Page.captureScreenshot', { format: 'png' }, session);
+        const image = await browser.cdp.send('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true }, session);
         fs.writeFileSync(path.join(evidenceDir, `task-case-citation-${lang}-${width}.png`), Buffer.from(image.data, 'base64'));
       }
     }
@@ -250,7 +251,7 @@ test('real Chrome: task answers stay static, responsive, anchored, and language-
     assert.equal(await evaluate('document.querySelector(".article-toc").textContent.includes(' + JSON.stringify(other === 'zh' ? '先说结论' : 'Short answer') + ')'), true);
     assert.equal(await evaluate('document.querySelector(".nav-logo-path").textContent.trim()'), other === 'zh' ? '/ 任务答案' : '/ task answer');
     assert.equal(await evaluate('document.querySelector("[data-language-switch]").textContent.trim()'), other === 'zh' ? 'EN' : '中文');
-    const screenshot = await browser.cdp.send('Page.captureScreenshot', { format: 'png' }, session);
+    const screenshot = await browser.cdp.send('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true }, session);
     fs.writeFileSync(path.join(evidenceDir, `task-case-${other}-${width}.png`), Buffer.from(screenshot.data, 'base64'));
     receipts.push({ width, from: lang, toc, switchedTo: other, result: 'passed' });
   }
