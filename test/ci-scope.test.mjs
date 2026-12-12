@@ -1055,21 +1055,32 @@ test('CLI dispatch covers command families and maintenance stays local to its co
 
 test('CI CAS test cache is gated strictly to non-full-ci pull requests targeting dev', () => {
   const pinnedCacheAction = 'actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9';
-  const expectedKey = "archify-node-test-cache-v1-${{ runner.os }}-node22-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-${{ github.run_id }}-${{ matrix.shard || 'core' }}";
-  const expectedRestoreKey = "archify-node-test-cache-v1-${{ runner.os }}-node22-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-";
+  const expected = {
+    'full-regression': {
+      key: "archify-node-test-cache-v1-${{ runner.os }}-node22-shard-${{ matrix.shard }}-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-${{ github.run_id }}",
+      restore: "archify-node-test-cache-v1-${{ runner.os }}-node22-shard-${{ matrix.shard }}-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-",
+    },
+    'canonical-test': {
+      key: "archify-node-test-cache-v1-${{ runner.os }}-node22-core-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-${{ github.run_id }}",
+      restore: "archify-node-test-cache-v1-${{ runner.os }}-node22-core-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-",
+    },
+  };
   const prDevNoFullCi = "github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci')";
 
   // Only full-regression (root shards) and canonical-test (Node 22) may use the CI CAS test cache.
   for (const [jobName, job] of Object.entries(workflow.jobs)) {
-    const cacheSteps = (job.steps ?? []).filter(step => step.uses?.startsWith('actions/cache@'));
+    const cacheSteps = (job.steps ?? []).filter(
+      step => step.uses?.startsWith('actions/cache@') && step.with?.path === '${{ runner.temp }}/archify-test-cache-ci',
+    );
     const cacheEnvSteps = (job.steps ?? []).filter(step => step.env?.ARCHIFY_TEST_CACHE_CI !== undefined || step.env?.ARCHIFY_TEST_CACHE !== undefined);
     if (jobName === 'full-regression' || jobName === 'canonical-test') {
-      assert.equal(cacheSteps.length, 1, `${jobName} must declare exactly one actions/cache step`);
+      assert.equal(cacheSteps.length, 1, `${jobName} must declare exactly one Node test cache step`);
       const [cacheStep] = cacheSteps;
       assert.equal(cacheStep.uses, pinnedCacheAction);
       assert.equal(cacheStep.with.path, '${{ runner.temp }}/archify-test-cache-ci');
-      assert.equal(cacheStep.with.key, expectedKey);
-      assert.equal(cacheStep.with['restore-keys'].trim(), expectedRestoreKey);
+      assert.equal(cacheStep.with.key, expected[jobName].key);
+      assert.equal(cacheStep.with['restore-keys'].trim(), expected[jobName].restore);
+      assert.notEqual(expected['full-regression'].restore, expected['canonical-test'].restore);
       assert.ok(cacheStep.if.includes(prDevNoFullCi), `${jobName} cache step must gate on dev PR without full-ci`);
       if (jobName === 'full-regression') {
         assert.ok(cacheStep.if.includes('!matrix.module-shard'), 'analysis shards must not use root test cache');

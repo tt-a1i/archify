@@ -149,9 +149,9 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/archify-test-cache-ci
-          key: archify-node-test-cache-v1-${{ runner.os }}-node22-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-${{ github.run_id }}-${{ matrix.shard || 'core' }}
+          key: archify-node-test-cache-v1-${{ runner.os }}-node22-shard-${{ matrix.shard }}-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-${{ github.run_id }}
           restore-keys: |
-            archify-node-test-cache-v1-${{ runner.os }}-node22-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-
+            archify-node-test-cache-v1-${{ runner.os }}-node22-shard-${{ matrix.shard }}-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-
       - name: Ensure Node test cache permissions
         if: "!matrix.module-shard && github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci')"
         shell: bash
@@ -252,9 +252,9 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/archify-test-cache-ci
-          key: archify-node-test-cache-v1-${{ runner.os }}-node22-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-${{ github.run_id }}-${{ matrix.shard || 'core' }}
+          key: archify-node-test-cache-v1-${{ runner.os }}-node22-core-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-${{ github.run_id }}
           restore-keys: |
-            archify-node-test-cache-v1-${{ runner.os }}-node22-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-
+            archify-node-test-cache-v1-${{ runner.os }}-node22-core-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-
       - name: Ensure Node test cache permissions
         if: "needs.scope.outputs.scope == 'core' && github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci')"
         shell: bash
