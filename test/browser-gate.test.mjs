@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { browserTestFiles } from '../scripts/browser-test-inventory.mjs';
-import { createSharedVisualBrowser } from './helpers/isolated-visual-browser.mjs';
+import { createSharedVisualBrowser, forEachBrowserCase } from './helpers/isolated-visual-browser.mjs';
 
 const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'archify');
 const repoRoot = path.dirname(skillRoot);
@@ -71,6 +71,23 @@ export async function load(url, context, nextLoad) {
   assert.match(result.stdout, /# tests \d+/, 'the nested runner must execute the suites');
   assert.equal(fs.existsSync(receipt), false,
     fs.existsSync(receipt) ? fs.readFileSync(receipt, 'utf8') : '');
+});
+
+test('browser cases keep separate workspaces and drain active checks after a failure', async () => {
+  const directories = new Set();
+  const finished = [];
+  await assert.rejects(forEachBrowserCase([1, 2, 3], async (item, directory) => {
+    directories.add(directory);
+    const output = path.join(directory, 'same-name.html');
+    fs.writeFileSync(output, String(item), { flag: 'wx' });
+    if (item === 1) throw new Error('fixture failed');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(fs.readFileSync(output, 'utf8'), String(item));
+    finished.push(item);
+  }), /fixture failed/);
+  assert.deepEqual(finished.sort(), [2, 3]);
+  assert.equal(directories.size, 3);
+  for (const directory of directories) assert.equal(fs.existsSync(directory), false);
 });
 
 test('shared visual browser stays lazy without ARCHIFY_CHROME and closes without launching', async () => {
@@ -485,21 +502,29 @@ test('WebM checks the sandbox and installs FFmpeg only when absent', () => {
 
 test('browser shards are deterministic, nonempty, disjoint and cover the full maintained inventory', (t) => {
   const full = JSON.parse(interceptedRun(t, { status: 0 }).stdout).args.filter(arg => !arg.startsWith('--'));
-  const shards = [1, 2, 3, 4].map(index => {
-    const result = interceptedRun(t, { status: 0 }, [`--shard=${index}/4`]);
+  const shards = [1, 2, 3, 4, 5, 6].map(index => {
+    const result = interceptedRun(t, { status: 0 }, [`--shard=${index}/6`]);
     assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stderr, new RegExp(`shard ${index}/4`));
+    assert.match(result.stderr, new RegExp(`shard ${index}/6`));
     const files = JSON.parse(result.stdout).args.filter(arg => !arg.startsWith('--'));
-    assert.deepEqual(files, full.filter((_, fileIndex) => fileIndex % 4 === index - 1));
+    const listed = spawnSync(process.execPath, [runner, `--shard=${index}/6`, '--list'], {
+      encoding: 'utf8', env: { ...process.env, ARCHIFY_CHROME: '' },
+    });
+    assert.equal(listed.status, 0, listed.stderr);
+    assert.equal(listed.stderr, '');
+    assert.deepEqual(listed.stdout.trim().split('\n'), files);
     assert.ok(files.length > 0);
     return files;
   });
+  const sizes = shards.map(files => files.length);
+  assert.ok(Math.max(...sizes) - Math.min(...sizes) <= 1);
   assert.equal(new Set(shards.flat()).size, full.length);
   assert.equal(shards.flat().length, full.length);
   assert.deepEqual(shards.flat().sort(), [...full].sort());
   const owner = file => shards.findIndex(files => files.some(entry => path.basename(entry) === file));
-  assert.notEqual(owner('desktop-reader-browser.test.mjs'), owner('i18n-browser.test.mjs'));
-  assert.notEqual(owner('desktop-reader-browser.test.mjs'), owner('packaged-examples-browser.test.mjs'));
+  const heavy = ['explainer-browser', 'i18n-browser', 'visual-check', 'code-analysis-review-browser',
+    'packaged-examples-browser', 'desktop-reader-browser'];
+  assert.deepEqual(heavy.map(name => owner(`${name}.test.mjs`)).sort(), [0, 1, 2, 3, 4, 5]);
   assert.notEqual(owner('viewer-chrome-layout.test.mjs'), owner('reader-layout-browser.test.mjs'));
 });
 
@@ -510,28 +535,26 @@ test('CI browser profiles preserve the exact Atlas and media test inventories ac
   const listedFiles = result => result.stdout.trim().split('\n').map(file => path.basename(file));
   const full = listedFiles(list());
   const cases = [
-    [{ CI_BROWSER_PROFILE: 'atlas' }, full.filter(file => file.startsWith('code-analysis-'))],
-    [{ CI_STORY_BROWSER_OWNER: 'webm' }, full.filter(file => file !== 'story-browser.test.mjs')],
+    [{ CI_BROWSER_PROFILE: 'atlas' }, 4, full.filter(file => file.startsWith('code-analysis-'))],
+    [{ CI_STORY_BROWSER_OWNER: 'webm' }, 6, full.filter(file => file !== 'story-browser.test.mjs')],
   ];
-  for (const [env, expected] of cases) {
-    const selected = [];
-    for (const index of [1, 2, 3, 4]) {
-      const result = list(env, [`--shard=${index}/4`]);
+  assert.ok(full.includes('story-browser.test.mjs'));
+  for (const [env, count, expected] of cases) {
+    const shards = Array.from({ length: count }, (_, i) => {
+      const result = list(env, [`--shard=${i + 1}/${count}`]);
       assert.equal(result.status, 0, result.stderr);
       const files = listedFiles(result);
       assert.ok(files.every(Boolean));
-      selected.push(...files);
+      return files;
+    });
+    assert.deepEqual(shards.flat().sort(), expected.sort());
+    if (env.CI_STORY_BROWSER_OWNER === 'webm') {
+      assert.notEqual(
+        shards.findIndex(files => files.includes('desktop-reader-browser.test.mjs')),
+        shards.findIndex(files => files.includes('packaged-examples-browser.test.mjs')),
+      );
     }
-    assert.deepEqual(selected.sort(), expected.sort());
   }
-  assert.ok(full.includes('story-browser.test.mjs'));
-  const mediaShards = [1, 2, 3, 4].map(index => listedFiles(list(
-    { CI_STORY_BROWSER_OWNER: 'webm' }, [`--shard=${index}/4`],
-  )));
-  assert.notEqual(
-    mediaShards.findIndex(files => files.includes('desktop-reader-browser.test.mjs')),
-    mediaShards.findIndex(files => files.includes('packaged-examples-browser.test.mjs')),
-  );
   for (const env of [{ CI_BROWSER_PROFILE: 'atals' }, { CI_STORY_BROWSER_OWNER: 'unknown' }]) {
     assert.notEqual(list(env).status, 0);
   }
@@ -557,13 +580,17 @@ test('changed browser profile runs only maintained suites and rejects invalid se
   assert.equal(listed.status, 0, listed.stderr);
   assert.deepEqual(listed.stdout.trim().split('\n').sort(), files.map(file => path.normalize(file)).sort());
   assert.match(run(JSON.stringify(files), ['--shard=1/1']).stderr, /require an executable Chrome\/Chromium/);
-  const larger = [...files, 'test/story-choreography-browser.test.mjs'];
-  const acrossShards = [1, 2, 3, 4].flatMap(index => {
-    const result = run(JSON.stringify(larger), ['--list', `--shard=${index}/4`]);
-    assert.equal(result.status, 0, result.stderr);
-    return result.stdout.trim().split('\n');
-  });
-  assert.deepEqual(acrossShards.sort(), larger.map(file => path.normalize(file)).sort());
+  const larger = [...files, 'test/story-choreography-browser.test.mjs', 'test/reader-layout-browser.test.mjs',
+    'test/motion-governor-browser.test.mjs'];
+  for (const count of [2, 3, 4]) {
+    const acrossShards = Array.from({ length: count }, (_, i) => {
+      const result = run(JSON.stringify(larger), ['--list', `--shard=${i + 1}/${count}`]);
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout.trim().split('\n');
+    });
+    assert.ok(acrossShards.every(shard => shard.length > 0));
+    assert.deepEqual(acrossShards.flat().sort(), larger.map(file => path.normalize(file)).sort());
+  }
   const heavy = ['visual-check', 'desktop-reader-browser', 'reader-layout-browser', 'packaged-examples-browser']
     .map(name => `test/${name}.test.mjs`);
   const focused = [...heavy, 'test/workflow-edge-label-contrast-browser.test.mjs', 'test/motion-governor-browser.test.mjs'];
@@ -578,20 +605,6 @@ test('changed browser profile runs only maintained suites and rejects invalid se
     const result = run(selection, ['--list', '--shard=1/1']);
     assert.equal(result.status, 1, selection);
     assert.equal(result.stdout, '', selection);
-  }
-});
-
-test('browser shard listing requires neither Chrome nor test execution', () => {
-  const full = spawnSync(process.execPath, [runner, '--list'], {
-    encoding: 'utf8', env: { ...process.env, ARCHIFY_CHROME: '' },
-  }).stdout.trim().split('\n');
-  for (const index of [1, 2, 3, 4]) {
-    const result = spawnSync(process.execPath, [runner, `--shard=${index}/4`, '--list'], {
-      encoding: 'utf8', env: { ...process.env, ARCHIFY_CHROME: '' },
-    });
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stderr, '');
-    assert.deepEqual(result.stdout.trim().split('\n'), full.filter((_, fileIndex) => fileIndex % 4 === index - 1));
   }
 });
 
@@ -624,8 +637,8 @@ test('sharded browser gates retain Chrome requirements and propagate child failu
 test('CI media gates fail closed and run only for their affected responsibility', () => {
   const jobs = parse(fs.readFileSync(path.join(repoRoot, '.github/workflows/ci.yml'), 'utf8')).jobs;
   assert.equal(jobs['browser-regression'].strategy['fail-fast'], false);
-  assert.equal(jobs['browser-regression'].strategy.matrix.shard,
-    "${{ fromJSON((needs.scope.outputs.browserProfile != 'changed' || fromJSON(needs.scope.outputs.browserTests || '[]')[4]) && '[1,2,3,4]' || '[1]') }}");
+  assert.equal(jobs.scope.outputs.browserShards, '${{ steps.classify.outputs.browserShards }}');
+  assert.equal(jobs['browser-regression'].strategy.matrix.shard, '${{ fromJSON(needs.scope.outputs.browserShards) }}');
   for (const [name, flag] of [['browser-regression', 'browser'], ['webm-decode', 'webm']]) {
     const job = jobs[name];
     assert.equal(job.needs, 'scope');

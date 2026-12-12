@@ -164,7 +164,7 @@ Add the `full-ci` label to request complete CI. Changing the label or PR base
 re-evaluates the plan. PRs targeting `main`, pushes to `main`, manual CI runs,
 tag releases and Nightly all require the full matrix regardless of changed
 paths. It covers all four Node versions, six root and two Code Analysis shards,
-four browser shards, WebM, all three package platforms, five Windows profiles
+six browser shards, WebM, all three package platforms, five Windows profiles
 and both website targets. Release also runs the unsharded `test:full` before
 publication. Only pushes to `main` can deploy the website.
 
@@ -351,12 +351,13 @@ On Ubuntu the browser jobs use preinstalled Google Chrome 120 or newer when
 available. The pinned setup action installs stable Chrome and dependencies as
 a fallback. WebM verifies sandbox startup and installs FFmpeg only if absent.
 
-PR CI divides broad browser coverage into four disjoint file shards. Atlas-only
+PR CI divides broad browser coverage into six disjoint file shards. Atlas-only
 client changes run the Code Analysis browser inventory, the related Node suites,
 and package validation. Shared and mixed browser-impacting changes keep the full
 browser inventory. When a change touches only tests already in the browser
 inventory, Chrome runs the changed suites, including their Node-only cases. Up
-to four such suites share one job. Larger selections run in four shards.
+to four such suites share one job. Larger selections use two shards for 5–6
+files, three for 7–9 and four for 10 or more. Atlas keeps four shards.
 Deleted, renamed, or type-changed root test files trigger full Node regression.
 Changes confined to known Viewer interactions run the Viewer artifact checks,
 including live WebM decode. Rebuilt Viewer HTML, golden files and the package
