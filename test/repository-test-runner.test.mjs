@@ -12,7 +12,7 @@ const runner = path.join(repoRoot, 'scripts/run-tests.mjs');
 const [nodeMajor, nodeMinor] = process.versions.node.split('.').map(Number);
 const supportsConcurrency = nodeMajor > 18 || (nodeMajor === 18 && nodeMinor >= 19);
 const supportsNamePattern = nodeMajor > 18 || (nodeMajor === 18 && nodeMinor >= 11);
-const defaultConcurrency = process.env.ARCHIFY_CHROME ? 2 : Math.max(1, Math.min(4, os.availableParallelism?.() ?? os.cpus().length));
+const defaultConcurrency = process.env.ARCHIFY_CHROME ? 2 : Math.max(1, Math.min(8, os.availableParallelism?.() ?? os.cpus().length));
 
 function interceptedRun(t, args = [], outcome = { status: 0 }, nodeVersion = process.versions.node, runtime = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-runner-'));
@@ -92,8 +92,8 @@ test('supported older Node retains default operation and rejects explicit concur
   assert.match(override.stderr, /requires Node 18\.19 or newer/);
 });
 
-test('default Node concurrency uses available CPUs with a four-file ceiling and a separate Chrome limit', (t) => {
-  for (const [parallelism, chrome, expected] of [[1, '', 1], [2, '', 2], [8, '', 4], [8, 'chrome', 2]]) {
+test('default Node concurrency uses available CPUs with an eight-file ceiling and a separate Chrome limit', (t) => {
+  for (const [parallelism, chrome, expected] of [[1, '', 1], [2, '', 2], [4, '', 4], [8, '', 8], [16, '', 8], [8, 'chrome', 2]]) {
     const result = interceptedRun(t, ['test/repository-test-runner.test.mjs'], { status: 0 }, '22.0.0', { parallelism, chrome });
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(JSON.parse(result.stdout).args, ['--test', `--test-concurrency=${expected}`, path.join('test', 'repository-test-runner.test.mjs')]);

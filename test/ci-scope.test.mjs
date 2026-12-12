@@ -9,6 +9,7 @@ import { parse } from 'yaml';
 import { classifyPaths, comparisonPlan } from '../scripts/ci-scope.mjs';
 import { selectAffectedTests } from '../scripts/run-affected-tests.mjs';
 import { testRunnerOptions } from '../scripts/test-runner-options.mjs';
+import { browserTestFiles } from '../scripts/browser-test-inventory.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const workflow = parse(fs.readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8'));
@@ -92,6 +93,7 @@ test('Atlas-only changes keep CLI, overlay, browser and package checks without u
     'archify/modules/code-analysis/docs/USAGE.md', 'archify.zip', 'test/code-analysis-browser.test.mjs'];
   const plan = classifyPaths(paths);
   assert.equal(plan.scope, 'core');
+  assert.equal(plan.codeAnalysis, false);
   assert.equal(plan.browserProfile, 'atlas');
   assert.deepEqual(plan.owners, ['atlas']);
   assert.ok(plan.browser && plan.package);
@@ -105,11 +107,16 @@ test('Atlas-only changes keep CLI, overlay, browser and package checks without u
   assert.equal(classifyPaths([...paths, 'viewer/fonts.css']).browserProfile, 'full');
   assert.equal(classifyPaths([...paths, 'test/export-browser.test.mjs']).browserProfile, 'full');
   for (const extra of ['archify/modules/code-analysis/extract/ts/index.mjs',
-    'archify/modules/code-analysis/overlay/inject.mjs', 'archify/modules/code-analysis/overlay/client/atlas3d.js']) {
+    'archify/modules/code-analysis/overlay/inject.mjs']) {
     const mixed = classifyPaths([...paths, extra]);
-    assert.equal(mixed.scope, 'full', extra);
-    assert.equal(mixed.browserProfile, 'full', extra);
+    assert.equal(mixed.scope, 'core', extra);
+    assert.equal(mixed.codeAnalysis, true, extra);
+    assert.equal(mixed.windows, true, extra);
+    assert.equal(mixed.browserProfile, 'atlas', extra);
   }
+  const atlas3d = classifyPaths([...paths, 'archify/modules/code-analysis/overlay/client/atlas3d.js']);
+  assert.equal(atlas3d.scope, 'full');
+  assert.equal(atlas3d.browserProfile, 'full');
   assert.equal(classifyPaths(['test/story-browser.test.mjs']).webm, true);
 });
 
@@ -219,21 +226,77 @@ test('media fixtures and Story inputs select the check that reads them', () => {
   assert.equal(siteFixture.webm, false);
 });
 
-test('independent product areas keep broader regressions while omitting both media checks', () => {
-  const sets = [
-    ['archify/modules/code-analysis/extract/ts/index.mjs', 'test/code-analysis-browser.test.mjs', 'archify.zip'],
-  ];
-  for (const paths of sets) {
-    const plan = classifyPaths(paths);
-    assert.equal(plan.scope, 'full', paths.join(', '));
-    assert.ok(plan.generated && plan.browser && plan.package && plan.windows);
-    assert.equal(plan.webm, false);
-    assert.equal(plan.webmProfile, 'full');
-    for (const extra of ['archify/assets/template.html', 'archify/story/story-export.js', 'test/fixtures/new.json',
-      'package.json', '.github/workflows/ci.yml', 'unknown.txt']) {
-      const mixed = classifyPaths([...paths, extra]);
-      assert.ok(mixed.webm, extra);
-      assert.equal(mixed.webmProfile, 'full', extra);
+test('pure code-analysis changes keep analysis shards, root and Atlas coverage without unrelated lanes', () => {
+  const browser = 'test/code-analysis-browser.test.mjs';
+  const node = 'test/code-analysis.test.mjs';
+  const paths = ['archify/modules/code-analysis/extract/py/parser.mjs', 'archify.zip', 'CHANGELOG.md', browser, node];
+  const plan = classifyPaths(paths);
+  assert.equal(plan.scope, 'core');
+  assert.equal(plan.codeAnalysis, true);
+  assert.deepEqual(plan.owners, ['code-analysis', 'changelog']);
+  assert.equal(plan.browserProfile, 'atlas');
+  assert.ok(plan.browser && plan.package && plan.windows && plan.compatibility);
+  for (const gate of ['generated', 'webm', 'manifest', 'website']) assert.equal(plan[gate], false, gate);
+  assert.ok(plan.changedTests.includes('test/browser-gate.test.mjs'));
+  assert.ok(!plan.changedTests.includes(browser));
+  assert.deepEqual(selectAffectedTests(plan.owners, plan.changedTests, [
+    'test/browser-gate.test.mjs', node, 'test/finalize.test.mjs',
+    'test/repository-directory-evidence.test.mjs', 'test/export-browser.test.mjs',
+  ]), ['test/browser-gate.test.mjs', node, 'test/finalize.test.mjs', 'test/repository-directory-evidence.test.mjs']);
+  const browserFiles = new Set(browserTestFiles.map(file => `test/${file}`));
+  const nodeInventory = fs.readdirSync(path.join(repoRoot, 'test'))
+    .filter(file => /^code-analysis.*\.test\.mjs$/.test(file) && !browserFiles.has(`test/${file}`))
+    .map(file => `test/${file}`);
+  assert.deepEqual(selectAffectedTests(plan.owners, plan.changedTests, nodeInventory), nodeInventory);
+  for (const language of ['py', 'rust', 'go', 'cpp', 'c']) {
+    const independent = classifyPaths([`archify/modules/code-analysis/extract/${language}/parser.mjs`]);
+    assert.equal(independent.scope, 'core', language);
+    assert.equal(independent.codeAnalysis, true, language);
+    assert.equal(independent.windows, false, language);
+    assert.ok(independent.browser && independent.package && independent.compatibility, language);
+    assert.equal(independent.generated, false, language);
+    assert.equal(independent.webm, false, language);
+    assert.equal(independent.website, false, language);
+  }
+  for (const source of ['archify/modules/code-analysis/extract/java/parser.mjs',
+    'archify/modules/code-analysis/extract/ts/parser.mjs',
+    'archify/modules/code-analysis/extract/shared/parser.mjs',
+    'archify/modules/code-analysis/lib/parser.mjs',
+    'archify/modules/code-analysis/overlay/inject.mjs',
+    'archify/modules/code-analysis/bin/task.mjs', 'benchmarks/java-binding-probe/probe.mjs', node]) {
+    const native = classifyPaths([source]);
+    assert.equal(native.scope, 'core', source);
+    assert.equal(native.codeAnalysis, true, source);
+    assert.equal(native.windows, true, source);
+    assert.equal(native.browserProfile, 'atlas', source);
+    assert.equal(native.compatibility, true, source);
+  }
+  const browserOnly = classifyPaths([browser]);
+  assert.equal(browserOnly.scope, 'core');
+  assert.equal(browserOnly.codeAnalysis, false);
+  assert.equal(browserOnly.browserProfile, 'changed');
+  assert.deepEqual(browserOnly.browserTests, [browser]);
+  const mixedBrowserOnly = classifyPaths([browser, 'test/export-browser.test.mjs']);
+  assert.equal(mixedBrowserOnly.scope, 'core');
+  assert.equal(mixedBrowserOnly.codeAnalysis, false);
+  assert.equal(mixedBrowserOnly.browserProfile, 'changed');
+  assert.deepEqual(mixedBrowserOnly.browserTests, [browser, 'test/export-browser.test.mjs']);
+  const regression = workflow.jobs['full-regression'];
+  assert.equal(regression.if, "needs.scope.outputs.scope == 'full' || needs.scope.outputs.codeAnalysis == 'true'");
+  assert.equal(regression.strategy.matrix.include,
+    "${{ fromJSON(needs.scope.outputs.codeAnalysis == 'true' && '[{\"shard\":\"analysis-1\",\"module-shard\":1},{\"shard\":\"analysis-2\",\"module-shard\":2}]' || '[{\"shard\":1},{\"shard\":2},{\"shard\":3},{\"shard\":4},{\"shard\":\"analysis-1\",\"module-shard\":1},{\"shard\":\"analysis-2\",\"module-shard\":2}]') }}");
+});
+
+test('mixed code-analysis changes fail closed to every regression lane', () => {
+  for (const source of ['archify/modules/code-analysis/extract/py/parser.mjs', 'test/code-analysis.test.mjs',
+    'benchmarks/java-binding-probe/probe.mjs']) {
+    for (const extra of ['viewer/css/01-theme.css', 'archify/renderers/workflow/render-workflow.mjs',
+      'archify/assets/template.html', 'package.json', '.github/workflows/ci.yml', 'unknown.txt']) {
+      const plan = classifyPaths([source, extra]);
+      assert.equal(plan.scope, 'full', extra);
+      assert.equal(plan.codeAnalysis, false, extra);
+      assert.equal(plan.browserProfile, 'full', extra);
+      assert.ok(plan.generated && plan.browser && plan.webm && plan.package && plan.windows && plan.compatibility, extra);
     }
   }
 });
@@ -599,6 +662,7 @@ test('required jobs fail when classification fails or returns an unknown scope',
           ...process.env,
           SCOPE_RESULT: result,
           CI_SCOPE: scope,
+          CI_CODE_ANALYSIS: 'false',
           RUN_WINDOWS: 'true',
           RUN_MANIFEST: 'true',
           CI_COMPATIBILITY: scope === 'docs' ? 'false' : 'true',
@@ -623,7 +687,7 @@ test('package smoke requires a bound candidate only when packaging is selected',
   assert.equal(producerGuard.env.RUN_PACKAGE, '${{ needs.scope.outputs.package }}');
   for (const [scope, flag] of [['core', ''], ['core', 'unexpected'], ['full', 'false'], ['docs', 'true']]) {
     const result = spawnSync('bash', ['-e', '-c', producerGuard.run], {
-      env: { ...process.env, SCOPE_RESULT: 'success', CI_SCOPE: scope, RUN_PACKAGE: flag },
+      env: { ...process.env, SCOPE_RESULT: 'success', CI_SCOPE: scope, RUN_PACKAGE: flag, CI_CODE_ANALYSIS: 'false' },
     });
     assert.equal(result.status, 1, `${scope}/${flag}`);
   }
@@ -632,6 +696,8 @@ test('package smoke requires a bound candidate only when packaging is selected',
   const digest = 'b'.repeat(64);
   for (const [overrides, expected] of [
     [{}, 0],
+    [{ CI_CODE_ANALYSIS: 'true', RUN_PACKAGE: 'true', ARCHIVE_SHA: sha, ARCHIVE_SHA256: digest }, 0],
+    [{ CI_CODE_ANALYSIS: 'true' }, 1],
     [{ RUN_PACKAGE: 'true', ARCHIVE_SHA: sha, ARCHIVE_SHA256: digest }, 0],
     [{ ZIP_RESULT: 'failure' }, 1],
     [{ ZIP_RESULT: 'skipped' }, 1],
@@ -645,6 +711,7 @@ test('package smoke requires a bound candidate only when packaging is selected',
         ...process.env,
         SCOPE_RESULT: 'success',
         CI_SCOPE: 'core',
+        CI_CODE_ANALYSIS: 'false',
         RUN_PACKAGE: 'false',
         ZIP_RESULT: 'success',
         EXPECTED_ARCHIVE_SHA: sha,
@@ -796,7 +863,7 @@ for (const [job, gate, variable] of [
     assert.equal(guard.env[variable], '${{ needs.scope.outputs.' + gate + ' }}');
     for (const flag of ['', 'false', 'true']) {
       const run = spawnSync('bash', ['-e', '-c', guard.run], {
-        env: { ...process.env, SCOPE_RESULT: 'success', CI_SCOPE: 'full', [variable]: flag },
+        env: { ...process.env, SCOPE_RESULT: 'success', CI_SCOPE: 'full', [variable]: flag, CI_CODE_ANALYSIS: 'false' },
       });
       assert.equal(run.status, flag === 'true' ? 0 : 1, `full scope with ${gate}=${JSON.stringify(flag)}`);
     }
@@ -849,13 +916,20 @@ test('canonical Node cannot pass full CI with failed, cancelled or skipped regre
   assert.equal(step.if, undefined, 'every canonical check must validate its complete regression dependency');
   assert.equal(step.env.REGRESSION_RESULT, '${{ needs.full-regression.result }}');
   assert.equal(step.env.CI_SCOPE, '${{ needs.scope.outputs.scope }}');
+  assert.equal(step.env.CI_CODE_ANALYSIS, '${{ needs.scope.outputs.codeAnalysis }}');
   for (const scope of ['full', 'core', 'docs', '', 'unknown']) {
     for (const result of ['success', 'failure', 'cancelled', 'skipped', '']) {
       const expected = scope === 'full' ? result === 'success' : ['core', 'docs'].includes(scope) && result === 'skipped';
       const run = spawnSync('bash', ['-e', '-c', step.run], {
-        env: { ...process.env, CI_SCOPE: scope, REGRESSION_RESULT: result },
+        env: { ...process.env, CI_SCOPE: scope, REGRESSION_RESULT: result, CI_CODE_ANALYSIS: 'false' },
       });
       assert.equal(run.status, expected ? 0 : 1, `${scope}/${result}`);
     }
+  }
+  for (const result of ['success', 'failure', 'cancelled', 'skipped', '']) {
+    const run = spawnSync('bash', ['-e', '-c', step.run], {
+      env: { ...process.env, CI_SCOPE: 'core', REGRESSION_RESULT: result, CI_CODE_ANALYSIS: 'true' },
+    });
+    assert.equal(run.status, result === 'success' ? 0 : 1, `codeAnalysis/${result}`);
   }
 });
