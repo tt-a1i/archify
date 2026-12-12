@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'parse5';
-import { ChromeVisualBrowser, findChrome } from '../../archify/bin/visual-check.mjs';
+import { findChrome } from '../../archify/bin/visual-check.mjs';
+import { runWithBrowserPool, startStaticSiteServer } from './helpers/browser-harness.mjs';
 import { sourceCases, githubPermalink } from '../src/data/source-cases.mjs';
 import { canonicalUrl } from '../src/data/site-urls.mjs';
 import { validateSourceCases } from '../scripts/publish-seo.mjs';
@@ -189,112 +189,99 @@ test('real Chrome: source articles stay static, responsive, selectable, and lang
   const targetName = extensionless ? 'cloudflare' : 'github';
   const evidenceDir = path.join(website, '.browser-evidence', targetName);
   fs.mkdirSync(evidenceDir, { recursive: true });
-  const server = http.createServer((request, response) => {
-    const url = new URL(request.url, 'http://127.0.0.1');
-    if (mount && !url.pathname.startsWith(`${mount}/`)) return response.writeHead(404).end();
-    let relative = url.pathname.slice(mount.length).replace(/^\/+/, '') || 'index.html';
-    if (!path.extname(relative) && fs.existsSync(path.join(root, `${relative}.html`))) relative += '.html';
-    const file = path.resolve(root, relative);
-    if (!file.startsWith(`${root}${path.sep}`)) return response.writeHead(403).end();
-    try {
-      const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
-      response.setHeader('Content-Type', types[path.extname(file)] || 'application/octet-stream');
-      response.end(fs.readFileSync(file));
-    } catch { response.writeHead(404).end(); }
-  });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise(resolve => server.close(resolve)));
-  const browser = new ChromeVisualBrowser(chrome);
-  t.after(() => browser.close());
-  const session = await browser.sessionPromise;
-  const evaluate = async expression => {
-    const result = await browser.cdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, session);
-    assert.ok(!result.exceptionDetails, JSON.stringify(result.exceptionDetails));
-    return result.result.value;
-  };
-  const urlFor = (item, lang) => `http://127.0.0.1:${server.address().port}${mount}/${lang === 'zh' ? 'zh/' : ''}${item.page}${extensionless ? '' : '.html'}`;
-  const loadedAction = async action => {
-    const loaded = browser.cdp.waitFor('Page.loadEventFired', session);
-    loaded.catch(() => {});
-    await action();
-    await loaded;
-    await evaluate('document.fonts.ready');
-  };
-  const navigate = url => loadedAction(() => browser.cdp.send('Page.navigate', { url }, session));
-  const receipts = [];
-  await browser.cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, session);
-  for (const item of sourceCases) for (const width of [1440, 320]) for (const lang of ['en', 'zh']) {
-    await browser.cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 1000, deviceScaleFactor: 1, mobile: width < 768 }, session);
-    await navigate(urlFor(item, lang));
-    await browser.cdp.send('Emulation.setScriptExecutionDisabled', { value: true }, session);
-    await loadedAction(() => browser.cdp.send('Page.reload', { ignoreCache: true }, session));
-    const expectedCitation = `[${lang === 'zh' ? item[lang].question.replace(/[？?]$/, '') : item[lang].title.replace(/ — Archify$/, '')}](${canonicalUrl(item.page, lang)})\n\n${lang === 'zh' ? 'Archify 独立静态源码专题，结论仅限固定提交。' : 'Archify independent static source analysis, limited to the pinned commit.'}`;
-    const staticState = await evaluate(`(() => {
-      const citation = document.getElementById('source-markdown-citation');
-      const range = document.createRange(); range.selectNodeContents(citation);
-      const toc = [...document.querySelectorAll('.article-toc a')];
-      return {
-        lang: document.documentElement.lang,
-        h1: document.querySelectorAll('article h1').length,
-        answer: [...document.querySelectorAll('#answer > p')].map(node => node.textContent.trim()).join(''),
-        rows: document.querySelectorAll('.source-evidence tbody tr').length,
-        citation: citation.textContent,
-        citationVisible: document.querySelector('.markdown-citation').open && citation.getBoundingClientRect().width > 0,
-        citationSelectable: range.getClientRects().length > 0 && getComputedStyle(citation).userSelect !== 'none',
-        toc: toc.map(link => ({ hash: link.hash, exists: !!document.getElementById(link.hash.slice(1)) })),
-        overflow: document.documentElement.scrollWidth - innerWidth,
-        nav: document.querySelector('.nav-logo-path').textContent.trim(),
-      };
-    })()`);
-    assert.equal(staticState.lang, lang === 'zh' ? 'zh-Hans' : 'en');
-    assert.equal(staticState.h1, 1);
-    assert.equal(staticState.answer, item[lang].shortAnswer.join(''));
-    assert.equal(staticState.rows, item[lang].evidence.length);
-    assert.equal(staticState.citation, expectedCitation);
-    assert.equal(staticState.citationVisible, true);
-    assert.equal(staticState.citationSelectable, true);
-    assert.equal(staticState.toc.length, 7);
-    assert.ok(staticState.toc.every(link => link.exists));
-    assert.ok(staticState.overflow <= 0, `${item.slug}/${lang}/${width}: horizontal overflow ${staticState.overflow}px`);
-    assert.equal(staticState.nav, lang === 'zh' ? '/ 源码专题' : '/ source case');
-
-    await browser.cdp.send('Emulation.setScriptExecutionDisabled', { value: false }, session);
-    await navigate(urlFor(item, lang));
-    for (const [api, fallback] of [['success', 'false'], ['missing', 'true'], ['missing', 'false'], ['reject', 'true']]) {
-      const receipt = await evaluate(`(async () => {
-        const button = document.querySelector('[data-copy-markdown]');
-        const status = document.getElementById(button.getAttribute('aria-describedby'));
-        const expected = document.getElementById('source-markdown-citation').textContent;
-        const writes = [], legacy = [];
-        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: ${JSON.stringify(api)} === 'missing' ? undefined : { writeText: async text => { writes.push(text); if (${JSON.stringify(api)} === 'reject') throw Error('denied'); } } });
-        document.execCommand = command => { legacy.push({ command, text: document.activeElement.value }); return ${JSON.stringify(fallback)} === 'true'; };
-        status.textContent = '';
-        button.scrollIntoView({ block: 'center', behavior: 'instant' }); button.focus({ preventScroll: true });
-        button.click();
-        for (let i = 0; !status.textContent && i < 30; i++) await new Promise(resolve => setTimeout(resolve, 10));
-        return { expected, writes, legacy, status: status.textContent, focus: document.activeElement === button, overflow: document.documentElement.scrollWidth - innerWidth, areas: document.querySelectorAll('textarea').length };
+  const server = await startStaticSiteServer({ root, mount, escapeStatus: 403 });
+  t.after(() => server.close());
+  const urlFor = (item, lang) => `http://127.0.0.1:${server.port}${mount}/${lang === 'zh' ? 'zh/' : ''}${item.page}${extensionless ? '' : '.html'}`;
+  const itemReceipts = await runWithBrowserPool(chrome, sourceCases, 2, async (
+    item,
+    { browser, session, evaluate, navigate, capturePng },
+  ) => {
+    const receipts = [];
+    for (const width of [1440, 320]) for (const lang of ['en', 'zh']) {
+      await browser.cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 1000, deviceScaleFactor: 1, mobile: width < 768 }, session);
+      await browser.cdp.send('Emulation.setScriptExecutionDisabled', { value: true }, session);
+      await navigate(urlFor(item, lang));
+      const expectedCitation = `[${lang === 'zh' ? item[lang].question.replace(/[？?]$/, '') : item[lang].title.replace(/ — Archify$/, '')}](${canonicalUrl(item.page, lang)})\n\n${lang === 'zh' ? 'Archify 独立静态源码专题，结论仅限固定提交。' : 'Archify independent static source analysis, limited to the pinned commit.'}`;
+      const staticState = await evaluate(`(() => {
+        const citation = document.getElementById('source-markdown-citation');
+        const range = document.createRange(); range.selectNodeContents(citation);
+        const toc = [...document.querySelectorAll('.article-toc a')];
+        return {
+          lang: document.documentElement.lang,
+          h1: document.querySelectorAll('article h1').length,
+          answer: [...document.querySelectorAll('#answer > p')].map(node => node.textContent.trim()).join(''),
+          rows: document.querySelectorAll('.source-evidence tbody tr').length,
+          citation: citation.textContent,
+          citationVisible: document.querySelector('.markdown-citation').open && citation.getBoundingClientRect().width > 0,
+          citationSelectable: range.getClientRects().length > 0 && getComputedStyle(citation).userSelect !== 'none',
+          toc: toc.map(link => ({ hash: link.hash, exists: !!document.getElementById(link.hash.slice(1)) })),
+          overflow: document.documentElement.scrollWidth - innerWidth,
+          nav: document.querySelector('.nav-logo-path').textContent.trim(),
+        };
       })()`);
-      const ok = api === 'success' || fallback === 'true';
-      assert.deepEqual(receipt.writes, api === 'missing' ? [] : [expectedCitation]);
-      assert.deepEqual(receipt.legacy, api === 'success' ? [] : [{ command: 'copy', text: expectedCitation }]);
-      assert.equal(receipt.status, lang === 'zh' ? (ok ? '已复制到剪贴板。' : '复制失败，请手动选择文本。') : (ok ? 'Copied to clipboard.' : 'Copy failed. Select the text manually.'));
-      assert.equal(receipt.focus, true);
-      assert.equal(receipt.areas, 0);
-      assert.ok(receipt.overflow <= 0, `${item.slug}/${lang}/${width}: copy feedback overflow ${receipt.overflow}px`);
+      assert.equal(staticState.lang, lang === 'zh' ? 'zh-Hans' : 'en');
+      assert.equal(staticState.h1, 1);
+      assert.equal(staticState.answer, item[lang].shortAnswer.join(''));
+      assert.equal(staticState.rows, item[lang].evidence.length);
+      assert.equal(staticState.citation, expectedCitation);
+      assert.equal(staticState.citationVisible, true);
+      assert.equal(staticState.citationSelectable, true);
+      assert.equal(staticState.toc.length, 7);
+      assert.ok(staticState.toc.every(link => link.exists));
+      assert.ok(staticState.overflow <= 0, `${item.slug}/${lang}/${width}: horizontal overflow ${staticState.overflow}px`);
+      assert.equal(staticState.nav, lang === 'zh' ? '/ 源码专题' : '/ source case');
+
+      await browser.cdp.send('Emulation.setScriptExecutionDisabled', { value: false }, session);
+      await navigate(urlFor(item, lang));
+      const copyCases = [['success', 'false'], ['missing', 'true'], ['missing', 'false'], ['reject', 'true']];
+      const copyReceipts = await evaluate(`(async () => {
+        const cases = ${JSON.stringify(copyCases)};
+        const out = [];
+        for (const [api, fallback] of cases) {
+          const button = document.querySelector('[data-copy-markdown]');
+          const status = document.getElementById(button.getAttribute('aria-describedby'));
+          const expected = document.getElementById('source-markdown-citation').textContent;
+          const writes = [], legacy = [];
+          Object.defineProperty(navigator, 'clipboard', { configurable: true, value: api === 'missing' ? undefined : { writeText: async text => { writes.push(text); if (api === 'reject') throw Error('denied'); } } });
+          document.execCommand = command => { legacy.push({ command, text: document.activeElement.value }); return fallback === 'true'; };
+          status.textContent = '';
+          button.scrollIntoView({ block: 'center', behavior: 'instant' }); button.focus({ preventScroll: true });
+          button.click();
+          for (let i = 0; !status.textContent && i < 30; i++) await new Promise(resolve => setTimeout(resolve, 10));
+          out.push({ api, fallback, expected, writes, legacy, status: status.textContent, focus: document.activeElement === button, overflow: document.documentElement.scrollWidth - innerWidth, areas: document.querySelectorAll('textarea').length });
+        }
+        return out;
+      })()`);
+      for (const receipt of copyReceipts) {
+        const { api, fallback } = receipt;
+        const ok = api === 'success' || fallback === 'true';
+        assert.deepEqual(receipt.writes, api === 'missing' ? [] : [expectedCitation]);
+        assert.deepEqual(receipt.legacy, api === 'success' ? [] : [{ command: 'copy', text: expectedCitation }]);
+        assert.equal(receipt.status, lang === 'zh' ? (ok ? '已复制到剪贴板。' : '复制失败，请手动选择文本。') : (ok ? 'Copied to clipboard.' : 'Copy failed. Select the text manually.'));
+        assert.equal(receipt.focus, true);
+        assert.equal(receipt.areas, 0);
+        assert.ok(receipt.overflow <= 0, `${item.slug}/${lang}/${width}: copy feedback overflow ${receipt.overflow}px`);
+      }
+      await evaluate(`document.querySelector('.article-toc a[href$="#evidence"]').click()`);
+      await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+      assert.equal(await evaluate('location.hash'), '#evidence');
+      const other = lang === 'zh' ? 'en' : 'zh';
+      const switched = browser.cdp.waitFor('Page.loadEventFired', session);
+      switched.catch(() => {});
+      await evaluate(`document.querySelector('[data-language-switch]').click()`);
+      await switched;
+      await evaluate('document.fonts.ready');
+      assert.equal(await evaluate('location.pathname'), new URL(urlFor(item, other)).pathname);
+      assert.equal(await evaluate('document.documentElement.lang'), other === 'zh' ? 'zh-Hans' : 'en');
+      assert.equal(await evaluate('location.hash'), '#evidence');
+      assert.equal(await evaluate('document.querySelector("article h1").textContent.trim()'), item[other].question);
+      assert.equal(await evaluate('document.querySelector(".nav-logo-path").textContent.trim()'), other === 'zh' ? '/ 源码专题' : '/ source case');
+      const image = await capturePng();
+      fs.writeFileSync(path.join(evidenceDir, `source-case-${item.slug}-${other}-${width}.png`), Buffer.from(image.data, 'base64'));
+      receipts.push({ slug: item.slug, width, from: lang, switchedTo: other, result: 'passed' });
     }
-    await evaluate(`document.querySelector('.article-toc a[href$="#evidence"]').click()`);
-    await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
-    assert.equal(await evaluate('location.hash'), '#evidence');
-    const other = lang === 'zh' ? 'en' : 'zh';
-    await loadedAction(() => evaluate(`document.querySelector('[data-language-switch]').click()`));
-    assert.equal(await evaluate('location.pathname'), new URL(urlFor(item, other)).pathname);
-    assert.equal(await evaluate('document.documentElement.lang'), other === 'zh' ? 'zh-Hans' : 'en');
-    assert.equal(await evaluate('location.hash'), '#evidence');
-    assert.equal(await evaluate('document.querySelector("article h1").textContent.trim()'), item[other].question);
-    assert.equal(await evaluate('document.querySelector(".nav-logo-path").textContent.trim()'), other === 'zh' ? '/ 源码专题' : '/ source case');
-    const image = await browser.cdp.send('Page.captureScreenshot', { format: 'png' }, session);
-    fs.writeFileSync(path.join(evidenceDir, `source-case-${item.slug}-${other}-${width}.png`), Buffer.from(image.data, 'base64'));
-    receipts.push({ slug: item.slug, width, from: lang, switchedTo: other, result: 'passed' });
-  }
+    return receipts;
+  });
+  const receipts = itemReceipts.flat();
   fs.writeFileSync(path.join(evidenceDir, 'source-case-manifest.json'), JSON.stringify({ target: targetName, receipts }, null, 2));
 });
