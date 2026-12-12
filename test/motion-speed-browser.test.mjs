@@ -4,7 +4,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { once } from 'node:events';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ChromeVisualBrowser, findChrome } from '../archify/bin/visual-check.mjs';
 
@@ -13,6 +12,7 @@ const chrome = process.env.ARCHIFY_CHROME ? findChrome() : null;
 
 test('Live motion speed rescales every choreography and respects reader context', {
   skip: chrome ? false : 'Set ARCHIFY_CHROME to run real-browser motion checks.',
+  timeout: 120000,
 }, async (t) => {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-speed-'));
   t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
@@ -40,14 +40,7 @@ test('Live motion speed rescales every choreography and respects reader context'
   fs.writeFileSync(files.recording, fs.readFileSync(files.architecture, 'utf8').replace('<html', '<html data-motion-render=""'));
 
   const browser = new ChromeVisualBrowser(chrome);
-  t.after(async () => {
-    if (browser.child.exitCode === null && browser.child.signalCode === null) {
-      const exited = once(browser.child, 'exit', { signal: AbortSignal.timeout(5000) }).catch(() => {});
-      await Promise.race([browser.cdp.send('Browser.close').catch(() => {}), exited]);
-      await exited;
-    }
-    await browser.close();
-  });
+  t.after(() => browser.close());
   await browser.sessionPromise;
 
   let session;
