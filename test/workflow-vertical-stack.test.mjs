@@ -101,6 +101,71 @@ test('five terminal outcomes keep every branch and remeasure automatic text afte
   assert.deepEqual(compile(document).receipt, receipt);
 });
 
+function verifiedStackRepair(input, expected, conflict) {
+  const original = structuredClone(input);
+  const { svg, receipt } = compile(expected);
+  assert.deepEqual(receipt.edges.map(e => [e.from, e.to]).sort(), input.edges.map(e => [e.from, e.to]).sort());
+  function probe(accept) {
+    function verifyRenderedSvg(rendered, options) {
+      if (!options?.complete) return false;
+      assert.deepEqual(options.diagram, expected);
+      assert.equal(rendered, svg);
+      return accept;
+    }
+    const result = compileWorkflow({ workflow: input, verifyRenderedSvg });
+    assert.deepEqual(input, original);
+    assert.equal(result.ok, false);
+    assert.ok(result.diagnostics.some(d => d.code === conflict));
+    const diagnostic = result.diagnostics.find(d => d.evidence.verifiedRepair);
+    if (!diagnostic) return;
+    assert.equal(diagnostic, result.diagnostics.find(d => d.severity !== 'warning'));
+    return { repair: diagnostic.evidence.verifiedRepair, instruction: diagnostic.supportedFixes[0] };
+  }
+  assert.equal(probe(false), undefined);
+  return probe(true);
+}
+
+test('manual offsets can be removed together only after every branch verifies', () => {
+  const { document, stages } = releaseStack();
+  const automatic = structuredClone(document);
+  document.nodes.forEach((node, i) => { node.yOffset = 110 * (i % stages.length); });
+  const { repair } = verifiedStackRepair(document, automatic, 'composition/ambiguous-corridor');
+  const changes = document.nodes.map((_, i) => ({ op: 'remove', path: `/nodes/${i}/yOffset` }));
+  assert.deepEqual(repair, { scope: 'complete-workflow-compile', kind: 'optional-stack-spacing', changes });
+});
+
+test('a terminal column swap preserves wide stages and respects fixed exit routes', () => {
+  const { document } = releaseStack();
+  document.nodes = document.nodes.filter(n => n.id !== 'invalid');
+  document.edges.find(e => e.to === 'invalid').to = 'blocked';
+  for (const edge of document.edges) delete edge.id;
+  const undo = document.nodes.find(n => n.id === 'undo');
+  delete undo.sublabel;
+  undo.width = 96;
+  const swapped = structuredClone(document);
+  const changes = ['blocked', 'declined'].map((id, i) => {
+    const index = swapped.nodes.findIndex(n => n.id === id);
+    swapped.nodes[index].col = 1 - i;
+    return { op: 'replace', path: `/nodes/${index}/col`, value: 1 - i };
+  });
+  const forward = verifiedStackRepair(document, swapped, 'composition/proper-crossing');
+  assert.deepEqual(forward.repair, { scope: 'complete-workflow-compile', kind: 'optional-node-placement', changes });
+
+  // The first crossing now involves two arrivals at help, not the columns to swap.
+  document.edges.reverse();
+  swapped.edges.reverse();
+  assert.deepEqual(verifiedStackRepair(document, swapped, 'composition/proper-crossing'), forward);
+
+  swapped.nodes.find(n => n.id === 'finish').width = 200;
+  assert.deepEqual(compile(swapped).receipt.labels.map(l => l.label).sort(),
+    document.edges.flatMap(e => e.label ?? []).sort());
+
+  document.edges.find(e => e.from === 'validate' && e.to === 'blocked').route = 'drop';
+  const pinned = compileWorkflow({ workflow: document, verifyRenderedSvg: () => true });
+  assert.deepEqual(pinned.diagnostics.map(d => d.code), ['workflow/route-preset-conflict']);
+  assert.equal(pinned.diagnostics[0].evidence.verifiedRepair, undefined);
+});
+
 test('relative offsets move only the chosen label on converging exits', () => {
   const { document } = releaseStack();
   const { receipt } = compile(document);
