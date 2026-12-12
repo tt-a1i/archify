@@ -545,7 +545,7 @@ export function createPlacementPasses({
 
   function evaluateCandidateScene(boxes, {
     bounds = boundsFor(boxes), routingOptions, useAllowance = false, repairFixedCanvas = true, labelOptions,
-    checkDesktopFloor = false, checkEnclosures = false, checkRoundedComponents = false, tryIncidentRepairs = false,
+    checkDesktopFloor = false, desktopFloorBaseline, checkEnclosures = false, checkRoundedComponents = false, tryIncidentRepairs = false,
     countAllCrossings = false, checkLabels, canFinish, earlyReject = false,
   }) {
     if (earlyReject && !useAllowance && !preservesDirectedColumns(boxes)) return null;
@@ -558,7 +558,7 @@ export function createPlacementPasses({
     if (earlyReject && (
       !preservesDirectedColumns(boxes)
       || (checkEnclosures && frameEnclosures(boxes, composed.titles.boundaries).length > 0)
-      || (checkDesktopFloor && !meetsDesktopTextFloor(composed))
+      || (checkDesktopFloor && !meetsDesktopTextFloor(composed, undefined, desktopFloorBaseline))
       || (canFinish && !canFinish(composed))
     )) return null;
     const placed = finishAutomaticLabels(composed, repairFixedCanvas, labelOptions?.(composed));
@@ -566,7 +566,7 @@ export function createPlacementPasses({
     const crossings = measuredCrossingPairs(next.routes, { countAll: countAllCrossings });
     return { candidate, next, ...measureCandidateScene(next, crossings), isValid: () =>
       preservesDirectedColumns(boxes)
-      && (!checkDesktopFloor || meetsDesktopTextFloor(next))
+      && (!checkDesktopFloor || meetsDesktopTextFloor(next, undefined, desktopFloorBaseline))
       && candidate.planIsClear(next.viewBox, { checkProvisionalLabels: false, checkRoundedComponents })
       && (!checkEnclosures || !frameEnclosures(boxes, next.titles.boundaries).length)
       && checkLabels(next) && validatesCandidateScene(next, candidate) };
@@ -673,8 +673,9 @@ export function createPlacementPasses({
   }
 
   function tryFacingLabelSpacing(current, { moved, relations }, bounds, routingOptions) {
+    // Even ordinary gap expansion can shrink fitted text below the desktop floor.
     const { next, candidate, crossings, budget, isValid } = evaluateCandidateScene(moved, {
-      bounds, routingOptions, useAllowance: true, checkDesktopFloor: Boolean(routingOptions?.sideFor),
+      bounds, routingOptions, useAllowance: true, checkDesktopFloor: true, desktopFloorBaseline: current,
       checkLabels: candidateLabelCheck(current),
       labelOptions(composed) {
         const routes = new Map(composed.routes.map(route => [route.relation, route]));

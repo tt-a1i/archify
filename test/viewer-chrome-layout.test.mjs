@@ -99,6 +99,8 @@ async function waitForLayout(browser, sessionId) {
           sampledFrames += 1;
           var container = document.querySelector('.diagram-container');
           var current = [
+            rect(document.querySelector('.header-row')),
+            rect(document.querySelector('.toolbar')),
             rect(container),
             rect(container && container.querySelector(':scope > svg')),
             rect(document.querySelector('.diagram-nav')),
@@ -1009,6 +1011,14 @@ test('Chrome Layout preserves scheduling, mode restoration and Reader handoffs',
       const initial = await state('threshold-initial');
       for (const width of [719, 720, 721, 1023, 1024, 1025, 720, 1440]) {
         await resize(width);
+        const placement = await run(`(() => {
+          const row = document.querySelector('.header-row').getBoundingClientRect();
+          const tools = document.querySelector('.toolbar').getBoundingClientRect();
+          if (!row.width || !tools.width) return 'missing';
+          if (row.top >= tools.bottom) return 'below';
+          return row.right <= tools.left ? 'beside' : 'overlap';
+        })()`);
+        assert.equal(placement, width <= 721 ? 'below' : 'beside', `title at ${width}px`);
         const current = await state(`threshold-${width}-${observations.length}`);
         assert.equal(current.geometry.receiptEligible, width > 720);
         assert.equal(current.reader, width >= 1024 ? 'adaptive' : null);
