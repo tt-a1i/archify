@@ -1,3 +1,4 @@
+import { rendererEnv, rendererContext } from '../shared/renderer-context.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkRenderOutputHtml } from '../../scripts/check-render-output.mjs';
@@ -6,7 +7,8 @@ import { recordDiagnostic, throwDiagnosticError, withIsolatedDiagnosticRecording
 import { compileWorkflow } from './workflow-compiler.mjs';
 import { sameEntry } from '../shared/path-semantics.mjs';
 
-if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match') {
+export async function renderFile() {
+  const runtime = rendererContext() ?? process;
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
   const { diagram: workflow, template, outPath, sourceEvidence } = await loadDiagramWithBrandMarks({
     rendererDir: __dirname,
@@ -22,7 +24,7 @@ if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match
   try {
     compiled = withIsolatedDiagnosticRecording(() => compileWorkflow({
       workflow,
-      qualityProfile: process.env.ARCHIFY_QUALITY_PROFILE || workflow.meta?.quality_profile,
+      qualityProfile: rendererEnv().ARCHIFY_QUALITY_PROFILE || workflow.meta?.quality_profile,
       sourceEvidence,
       verifyRenderedSvg(candidateSvg, { complete = false, diagram = workflow } = {}) {
         const checked = checkRenderOutputHtml(renderDiagramHtml({
@@ -42,12 +44,12 @@ if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match
     throw error;
   }
 
-  const layoutJson = process.argv.includes('--layout-json');
+  const layoutJson = runtime.argv.includes('--layout-json');
   const layoutReport = () => ({ ok: compiled.ok, diagram_type: 'workflow', ...compiled.receipt });
 
   if (layoutJson) {
-    process.stdout.write(`${JSON.stringify(layoutReport(), null, 2)}\n`);
-    if (!compiled.ok) process.exitCode = 1;
+    runtime.stdout.write(`${JSON.stringify(layoutReport(), null, 2)}\n`);
+    if (!compiled.ok) runtime.exitCode = 1;
   } else if (!compiled.ok) {
     throwDiagnosticError(compiled.error || 'Workflow compilation failed.', compiled.diagnostics);
   } else {
@@ -59,8 +61,12 @@ if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match
       svg: compiled.svg,
       layoutReport,
     });
-    if (diagnostics.length && process.env.ARCHIFY_DIAGNOSTIC_FORMAT === 'json') {
-      process.stderr.write(`${JSON.stringify({ schemaVersion: 1, ok: true, source: 'renderer', diagnostics })}\n`);
+    if (diagnostics.length && rendererEnv().ARCHIFY_DIAGNOSTIC_FORMAT === 'json') {
+      runtime.stderr.write(`${JSON.stringify({ schemaVersion: 1, ok: true, source: 'renderer', diagnostics })}\n`);
     }
   }
+}
+
+if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match') {
+  await renderFile();
 }

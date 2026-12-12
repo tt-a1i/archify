@@ -9,8 +9,9 @@ import { ChromeVisualBrowser, findChrome } from '../../archify/bin/visual-check.
 
 const website = fileURLToPath(new URL('../', import.meta.url));
 const enabled = process.env.ARCHIFY_SITE_INTEGRATION === '1';
-const root = path.resolve(process.env.ARCHIFY_SITE_ROOT || path.join(website, 'dist'));
-const mount = process.env.ARCHIFY_SITE_BASE ?? '/archify';
+const cloudflare = process.env.ARCHIFY_SITE_TARGET === 'cloudflare';
+const root = path.resolve(process.env.ARCHIFY_SITE_ROOT || path.join(website, cloudflare ? 'dist-cloudflare' : 'dist'));
+const mount = process.env.ARCHIFY_SITE_BASE ?? (cloudflare ? '' : '/archify');
 const target = mount ? 'github' : 'cloudflare';
 const output = path.join(website, '.browser-evidence', target);
 
@@ -123,7 +124,8 @@ test('real Chrome: agent guide stays readable and navigable in both languages, t
           ['description-workflow', 'description-workflow', 'mermaid-input'],
           ['mermaid-input', 'mermaid-input', 'cache-scenarios'],
           ['cache-example', 'cache-scenarios', 'repository-evidence'],
-          ['review-limits', 'review-and-share', 'questions'],
+          ['review-limits', 'review-and-share', 'pr-diff'],
+          ['pr-diff', 'pr-diff', 'questions'],
         ]) {
           const bounds = await evaluate(`(() => {
             const article = document.querySelector('.article-body');

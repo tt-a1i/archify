@@ -116,7 +116,7 @@ test('source-case publication fails closed for missing, empty, or revision-misma
 test('all built source articles publish static evidence, reciprocal metadata, and discovery entries', () => {
   const sitemapUrls = parseSitemap(fs.readFileSync(path.join(output, 'sitemap.xml'), 'utf8'));
   const llms = fs.readFileSync(path.join(output, 'llms-full.txt'), 'utf8');
-  assert.equal(sitemapUrls.length, 293);
+  assert.equal(sitemapUrls.length, 294);
   assert.doesNotMatch(llms, /\[\[SOURCE_CASE_ARTICLES\]\]/);
   for (const item of sourceCases) for (const lang of ['en', 'zh']) {
     const file = `${lang === 'zh' ? 'zh/' : ''}${item.page}.html`;
@@ -138,6 +138,18 @@ test('all built source articles publish static evidence, reciprocal metadata, an
     const rows = nodes(article).filter(node => node.tagName === 'tr' && node.parentNode?.tagName === 'tbody');
     assert.equal(rows.length, copy.evidence.length, `${file}: complete evidence table`);
     const hrefs = nodes(article).filter(node => node.tagName === 'a').map(node => attr(node, 'href'));
+    const pageHref = page => `${lang === 'zh' ? 'zh/' : ''}${page}${cloudflare ? '' : '.html'}`;
+    const start = `${pageHref('start')}?type=${item.diagramType}&input=repository`;
+    const sectionLinks = id => nodes(nodes(article).find(node => attr(node, 'id') === id))
+      .filter(node => node.tagName === 'a').map(node => attr(node, 'href'));
+    assert.deepEqual(sectionLinks('answer'), [item.artifact, `${pageHref(item.page)}#evidence`, start]);
+    assert.ok(sectionLinks('reuse').includes(start));
+    const related = sectionLinks('related');
+    assert.equal(related.length, 5);
+    assert.equal(sourceCases.filter(other => other !== item && related.includes(pageHref(other.page))).length, 2);
+    assert.ok(['cases/mco-runtime', 'cases/cache-miss-flow'].some(page => related.includes(pageHref(page))));
+    assert.ok(['repository-evidence', 'pr-diff'].some(id => related.includes(`${pageHref('agent-diagrams')}#${id}`)));
+    assert.ok(related.includes(pageHref('compare')));
     for (const evidence of [...copy.evidence, ...copy.boundaries].flatMap(row => row.sources)) {
       assert.ok(hrefs.includes(githubPermalink(item.repository, evidence)), `${file}: missing exact permalink`);
     }

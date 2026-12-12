@@ -1,3 +1,4 @@
+import { rendererContext } from './renderer-context.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -124,7 +125,8 @@ export function throwDiagnosticProblems(prefix, problems, {
 }
 
 function fallbackDiagnostic(error) {
-  const input = process.argv[2] ? path.resolve(process.argv[2]) : undefined;
+  const runtime = rendererContext() ?? process;
+  const input = runtime.argv[2] ? path.resolve(runtime.cwd(), runtime.argv[2]) : undefined;
   return normalizedDiagnostic({
     code: 'internal/unclassified',
     severity: 'error',
@@ -171,7 +173,7 @@ export function rendererFailure(error) {
 
 // Match the public CLI's text format without making its standalone doctor
 // bootstrap depend on this renderer runtime being present.
-function formatDiagnostics(error, diagnostics = []) {
+export function formatDiagnostics(error, diagnostics = []) {
   if (!diagnostics.length) return error;
   return [
     error,

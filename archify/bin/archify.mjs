@@ -172,7 +172,7 @@ if (command === 'doctor' && args.length === 0) {
     process.exitCode = 1;
   }
   if (runCli) {
-    const result = await runCli([command, ...args], { env });
+    const result = await runCli([command, ...args], { env, subprocess: import.meta.main === false });
     if (result.status !== 0 || process.exitCode == null) {
       process.exitCode = result.status;
     }

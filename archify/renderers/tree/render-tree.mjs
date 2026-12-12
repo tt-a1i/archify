@@ -1,3 +1,4 @@
+import { rendererEnv, rendererContext } from '../shared/renderer-context.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { esc, renderDefinitions, textUnits } from '../shared/utils.mjs';
@@ -768,7 +769,7 @@ export function compileTree(tree, {
   function renderSvg() {
     const readerFit = authoredCanvas ? '' : ` data-reader-fit="intrinsic-height" data-reader-min-text="${READER_MIN_TEXT}"`;
     const expandAll = esc(i18nText(locale, 'tree.expandAll'));
-    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(tree.meta, qualityProfile, process.env.ARCHIFY_QUALITY_PROFILE)} data-tree-ui="" data-tree-direction="${direction}"${readerFit}>
+    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(tree.meta, qualityProfile, rendererEnv().ARCHIFY_QUALITY_PROFILE)} data-tree-ui="" data-tree-direction="${direction}"${readerFit}>
 ${svgAccessibleText(tree.meta, 'tree')}
 ${renderDefinitions()}
         <style>
@@ -846,9 +847,10 @@ ${all.map(renderToggle).filter(Boolean).join('\n')}
   return { renderSvg, buildLayoutReport, hasVisibleLegend: legendEntries.length > 0 && tree.meta?.legend?.mode !== 'hidden' };
 }
 
-if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match') {
-  const layoutJsonMode = process.argv.includes('--layout-json');
-  const cliArgs = process.argv.filter((arg) => arg !== '--layout-json');
+export async function renderFile() {
+  const runtime = rendererContext() ?? process;
+  const layoutJsonMode = runtime.argv.includes('--layout-json');
+  const cliArgs = runtime.argv.filter((arg) => arg !== '--layout-json');
   const { diagram: tree, template, outPath, sourceEvidence } = loadDiagram({
     rendererDir: path.dirname(fileURLToPath(import.meta.url)),
     diagramType: 'tree',
@@ -856,12 +858,12 @@ if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match
     argv: cliArgs,
   });
   const { renderSvg, buildLayoutReport } = compileTree(tree, {
-    template, sourceEvidence, qualityProfile: process.env.ARCHIFY_QUALITY_PROFILE || tree.meta?.quality_profile,
+    template, sourceEvidence, qualityProfile: rendererEnv().ARCHIFY_QUALITY_PROFILE || tree.meta?.quality_profile,
   });
   if (layoutJsonMode) {
     // No process.exit() here: let the write drain first, since exit would
     // discard the part of the report still buffered for a pipe.
-    process.stdout.write(`${JSON.stringify(buildLayoutReport(), null, 2)}\n`);
+    runtime.stdout.write(`${JSON.stringify(buildLayoutReport(), null, 2)}\n`);
   } else {
     writeDiagram({
       outPath,
@@ -874,4 +876,8 @@ if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match
       layoutReport: buildLayoutReport,
     });
   }
+}
+
+if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match') {
+  await renderFile();
 }

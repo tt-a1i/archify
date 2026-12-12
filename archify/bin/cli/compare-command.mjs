@@ -16,7 +16,7 @@ import {
   rendererFailure,
   rendererPath,
   rejectCliArgument,
-  runNode,
+  runArtifactStage,
   setCliExitCode,
   skillRoot,
   sourceEvidenceFromArtifact,
@@ -463,8 +463,8 @@ function commitComparePair({
   }
 }
 
-function renderValidatedArchitecture(inputPath, outputPath, quality, repoRoot, captureStagingFile) {
-  const render = runNode([rendererPath('architecture'), inputPath, outputPath], {
+async function renderValidatedArchitecture(inputPath, outputPath, quality, repoRoot, captureStagingFile) {
+  const render = await runArtifactStage([rendererPath('architecture'), inputPath, outputPath], {
     stdio: 'pipe',
     env: rendererEnv(quality, repoRoot, true),
   });
@@ -482,7 +482,7 @@ function renderValidatedArchitecture(inputPath, outputPath, quality, repoRoot, c
     captureStagingFile(outputPath, artifactIdentity(artifact));
   }
   const checkMaxBuffer = artifactCheckMaxBuffer();
-  const check = runNode([path.join(skillRoot, 'scripts/check-render-output.mjs'), outputPath], {
+  const check = await runArtifactStage([path.join(skillRoot, 'scripts/check-render-output.mjs'), outputPath], {
     stdio: 'pipe',
     maxBuffer: checkMaxBuffer,
   });
@@ -921,7 +921,7 @@ async function commandCompare(args, { prepare = false } = {}) {
       { side: 'head', input: headPath, frozenInput: rawHeadInput, candidate: rawHeadCandidate },
     ]) {
       try {
-        renderValidatedArchitecture(frozenInput, candidate, qualityArgs.quality, repoArgs.repoRoot, captureCompareStagingFile);
+        await renderValidatedArchitecture(frozenInput, candidate, qualityArgs.quality, repoArgs.repoRoot, captureCompareStagingFile);
       } catch (error) {
         // The frozen snapshot has the same pointers as the authored input.
         // Preserve the entire array so repair links still reach the primary diagnostic.
@@ -954,14 +954,14 @@ async function commandCompare(args, { prepare = false } = {}) {
     captureCompareStagingFile(canonicalBaseInput, artifactIdentity(canonicalBaseBytes));
     fs.writeFileSync(canonicalHeadInput, canonicalHeadBytes);
     captureCompareStagingFile(canonicalHeadInput, artifactIdentity(canonicalHeadBytes));
-    baseResult = renderValidatedArchitecture(
+    baseResult = await renderValidatedArchitecture(
       canonicalBaseInput,
       baseCandidate,
       qualityArgs.quality,
       repoArgs.repoRoot,
       captureCompareStagingFile,
     );
-    headResult = renderValidatedArchitecture(
+    headResult = await renderValidatedArchitecture(
       canonicalHeadInput,
       headCandidate,
       qualityArgs.quality,

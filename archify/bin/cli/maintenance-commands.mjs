@@ -18,6 +18,7 @@ import {
   rendererEnv,
   rendererFailure,
   rendererPath,
+  runArtifactStage,
   runNode,
   setCliExitCode,
   skillRoot,
@@ -152,7 +153,7 @@ async function commandBrands(args) {
   }
 }
 
-function commandDemo(args) {
+async function commandDemo(args) {
   const unknown = args.find((arg) => arg.startsWith('--'));
   if (unknown) fail(`Unknown demo option "${unknown}".`);
   if (args.length > 1) fail(usage());
@@ -167,7 +168,7 @@ function commandDemo(args) {
     fail(`Could not create demo directory "${outputDirectory}": ${error.message}`, 1);
   }
 
-  const result = runNode([rendererPath('architecture'), input, output]);
+  const result = await runArtifactStage([rendererPath('architecture'), input, output]);
   if (result.status !== 0) exitFrom(result);
 
   cliConsole().log(`\nDemo ready: ${output}`);
@@ -486,7 +487,7 @@ async function commandMigrate(args) {
       },
     );
     candidateBinding = candidateCapture.binding;
-    const render = runNode([rendererPath('workflow'), candidatePath, artifactPath], {
+    const render = await runArtifactStage([rendererPath('workflow'), candidatePath, artifactPath], {
       stdio: 'pipe',
       env: rendererEnv(activeQualityProfile, repoArgs.repoRoot, true),
     });
@@ -506,7 +507,7 @@ async function commandMigrate(args) {
     });
 
     const checkMaxBuffer = artifactCheckMaxBuffer();
-    const check = runNode([path.join(skillRoot, 'scripts/check-render-output.mjs'), artifactPath], {
+    const check = await runArtifactStage([path.join(skillRoot, 'scripts/check-render-output.mjs'), artifactPath], {
       stdio: 'pipe',
       maxBuffer: checkMaxBuffer,
     });

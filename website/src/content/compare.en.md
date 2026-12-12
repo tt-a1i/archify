@@ -22,10 +22,24 @@ That makes Archify a different category from syntax renderers or blank whiteboar
 | Visual polish & checks | 10 types, routing + browser check | Host renderer dependent | Manual / canvas adjustment | Auto layout, no browser check |
 | Interactive exploration | Focus, reach, path trace, themes | Usually static | Static on export | Usually static |
 | One-page explainer | 4 styles, synced diagrams & sources | No | No | No |
-| Delivery & extend | Zero-dep HTML + image/PDF export | Markdown host embed | App or share link | CI image artifact |
+| Delivery & extend | Zero-dep HTML + image/PDF export | Markdown host embed | App or share link | Local CLI or CI image export |
 | Best fit | Explain anything with polish & speed | Small inline diagrams | Live group sketching | Text-diff CI diagrams |
 
 The table describes default strengths, not rigid limits. Skilled authors can polish Mermaid, and a five-minute Excalidraw sketch often sparks great team discussion. Pick the artifact your readers actually need.
+
+### Engineering decisions for a checkout change
+
+| Review question | Mermaid | draw.io | D2 | Archify |
+| --- | --- | --- | --- | --- |
+| Source and Git diff | Markdown or .mmd, one edge per line | .drawio XML, coordinates or compression can obscure changes | .d2 text, diff relations | Typed JSON, diff IDs and edges |
+| Overlapping lines | Try Dagre or ELK if the host supports it | Drag bends and endpoints | Local CLI, compare dagre, ELK or optional TALA | Deterministic routing and real browser checks for native diagrams |
+| Drag after generation? | Edit text and render again | Yes, reopen .drawio | Edit text and render again | Edit JSON and rebuild, viewer is for tracing |
+| Authoring and offline reading | Local tools need no account, save an image for offline use | Desktop can edit and read local files without login | Local CLI and offline SVG need no cloud account | Agent access varies, local Node.js build, offline HTML needs no login |
+| Native GitHub README? | Yes, a mermaid fence | Embed an exported image | Embed an exported image | Embed an image and link the HTML |
+| Architecture PR evidence | Link the changed edge to code | Compare renders and annotate the source revision | Diff text and inspect the CI image against code | Diff JSON and trace paths to supplied file and commit references |
+| Who checks the facts? | Author checks conditions | Designer checks handoffs | Maintainer checks dependencies | Reviewer checks claims against the pinned code |
+
+PlantUML and D2 can render locally or in CI. With the [D2 CLI](https://www.d2lang.com/tour/exports/), `d2 order.d2` writes `order.svg` by default. Run `d2 layout` to list [installed engines](https://d2lang.com/tour/layouts/) before comparing routes.
 
 <span id="boundaries" class="section-anchor" aria-hidden="true"></span>
 
@@ -37,11 +51,16 @@ The table describes default strengths, not rigid limits. Skilled authors can pol
 - **Use PlantUML or D2** when your team already maintains diagrams as plain text in Git, wants line-by-line DSL diffs in review, or needs deep formal UML notation beyond Archify's `class` and `sequence` modes.
 - **Use LikeC4** when your team wants a dedicated C4-style architecture-as-code DSL maintained as structured model files across a repository.
 - **Use a BI or observability tool** when you need live metrics, telemetry dashboards, or real-time trace streaming. Archify produces an authored artifact, not a live monitor.
-- **Use a hosted collaboration service such as Eraser.io** when several users need simultaneous cloud editing, shared workspaces, and role permissions. Archify is not a hosted SaaS editor.
 
 When comparing open-source **coding-agent diagramming skills**, choose [Diagram Design](https://github.com/cathrynlavery/diagram-design) for brand-matched editorial graphics across 50+ diagram types, with onboarding that pulls the palette and typography from your website. Choose [drawio-skill](https://github.com/Agents365-ai/drawio-skill) when teammates need to keep dragging shapes in diagrams.net, preserve manual layout across source refreshes, or review `.drawio` changes for infrastructure in CI. Choose [Fireworks Tech Graph](https://github.com/yizhiyanhua-ai/fireworks-tech-graph) for styled technical SVGs or validated looping GIFs, with diagram interchange for Draw.io and Excalidraw. Choose **Archify** when reviewers need to open a zero-dependency offline HTML diagram, search and trace affected upstream and downstream paths, and inspect pinned source evidence behind a repository diagnosis finding or a code-diff PR walkthrough such as the [checkout queue demo PR](https://github.com/tt-a1i/pr-lens-demo/pull/5).
 
-Archify also does not promise lossless parsing of every Mermaid construct, automatic discovery of arbitrary systems without guidance, or proof that claims match runtime reality. Validation guarantees a clean, non-overlapping, browser-verified deliverable — human review still owns factual accuracy.
+### Can the team follow a failed payment?
+
+Start with the same checkout design in three tools. In **Excalidraw**, sketch alternatives together and move the review step between teams. In **Mermaid**, put the agreed retry conditions beside the code in a README. In **Archify**, hand an offline file to a reviewer who needs to isolate the failure path and trace it back to its owner.
+
+Before migrating, shorten labels and compare `flowchart LR` with `flowchart TD`. Try [Dagre and ELK](https://mermaid.js.org/config/layouts) where the host version and configuration allow them. Preview in the actual README. If readers can distinguish the evidence return from the bank retry and find both exits, keep Mermaid. A local preview alone cannot establish what the host renders.
+
+Choose **Eraser.io** or **ProcessOn** if comments, permissions and simultaneous editing must stay with a shared document. Check guest access before sharing. An offline export captures one revision and will miss later edits.
 
 <span id="workflows" class="section-anchor" aria-hidden="true"></span>
 
@@ -53,7 +72,48 @@ Because a codebase is optional, Archify shines whenever a topic has too many mov
 
 ### 2. Untangle a crowded Mermaid draft
 
-Paste messy Mermaid source into your configured agent and ask it to re-author the relationships as a clean, non-overlapping Archify diagram with focus and path tracing. The [Mermaid input guide](agent-diagrams.html#mermaid-input) shows the workflow, exact prompt, and review checklist. Note that this is not a lossless converter: the agent understands your relationships and generates fresh typed JSON rather than preserving arbitrary Mermaid directives.
+In this worked example, checkout escalates risky orders to a reviewer. Missing proof goes back for review. Only transient bank failures within the retry budget return to payment. A decline or exhausted budget cancels the order.
+
+```mermaid
+flowchart LR
+  subgraph Review
+    proof[Collect proof]
+    review{Manual review}
+    deny[Record denial]
+    cancel[Cancel order]
+  end
+  subgraph Checkout
+    submit[Submit order]
+    risk{Risk screen}
+    pay[Request payment]
+    ship[Release order]
+  end
+  subgraph Payments
+    wait[Back off]
+    result{Bank response}
+    fail[Log failure]
+    receipt[Issue receipt]
+  end
+  submit --> risk
+  risk -->|Clear| pay
+  pay --> result
+  result -->|Paid| receipt
+  receipt --> ship
+  risk -->|Escalate| review
+  review -->|Approve| pay
+  review -->|Reject| deny
+  deny --> cancel
+  review -->|Incomplete| proof
+  proof -->|Resubmit| review
+  result -->|Retryable| wait
+  wait -->|Retry| pay
+  result -->|Final| fail
+  fail --> cancel
+```
+
+Open the [checked workflow](cases/mermaid-migration.workflow.html) beside its [workflow JSON](cases/mermaid-migration.workflow.json). Match the three subgraphs to lanes by name. The redraw preserves 12 nodes, 15 directed edges and all 8 branch labels across 3 decisions. Follow `Incomplete` back through `proof` to `review`, then follow `Retryable` through `wait` to `pay`. Check that `Final` reaches cancellation without another charge.
+
+The [Mermaid input guide](agent-diagrams.html#mermaid-input) explains how to request a semantic redraw. This is not a lossless converter. Mermaid `classDef` styles, `click` callbacks and host-specific layout settings do not carry over. The JSON passed `finalize --quality showcase` including validation, delivery, artifact checks and a real browser check. The order owner still needs to verify the retry policy.
 
 ### 3. Answer a multi-part question on one page (Explainer)
 

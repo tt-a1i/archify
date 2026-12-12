@@ -50,6 +50,7 @@ function makeContext(argv, context, capture) {
     env: { ...(context.env || process.env) },
     cwd: context.cwd || process.cwd(),
     exitCode: 0,
+    subprocess: context.subprocess,
     console: context.console || console,
   };
   for (const name of Object.keys(state.env)) {
@@ -120,7 +121,7 @@ async function executeCommand(command, args) {
       throw new CliExit(result.status ?? 1);
     }
     case 'render':
-      commandRender(args);
+      await commandRender(args);
       return;
     case 'story':
       await (await import('../../story/cli.mjs')).commandStory(args);
@@ -181,7 +182,7 @@ async function executeCommand(command, args) {
       return;
     }
     case 'demo':
-      commandDemo(args);
+      await commandDemo(args);
       return;
     default:
       fail(`Unknown command "${command}".\n\n${usage()}`);

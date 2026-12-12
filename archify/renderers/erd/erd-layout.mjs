@@ -1,3 +1,4 @@
+import { rendererEnv } from '../shared/renderer-context.mjs';
 import { esc, textUnits } from '../shared/utils.mjs';
 
 import { meetsDesktopReadabilityFloor } from '../shared/desktop-readability.mjs';
@@ -71,7 +72,7 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes })
   }
 
   const grid = erGridLayout(er);
-  const qualityProfile = process.env.ARCHIFY_QUALITY_PROFILE || er.meta?.quality_profile;
+  const qualityProfile = rendererEnv().ARCHIFY_QUALITY_PROFILE || er.meta?.quality_profile;
   const showcaseQuality = qualityProfile === 'showcase';
   const readerMinimumTextPx = 7.5;
   const ENTITY_OVERLAP_PADDING = 0;

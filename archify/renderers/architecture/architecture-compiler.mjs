@@ -1,3 +1,4 @@
+import { rendererEnv } from '../shared/renderer-context.mjs';
 import { gridLayout, resolveComponentPos } from './grid.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { resolveNodeDrilldowns } from '../shared/svg-semantics.mjs';
@@ -64,7 +65,7 @@ export function compileArchitecture(arch, { discoverFixes = true } = {}) {
   }
 
   const auto = arch.layout?.mode === 'auto';
-  const qualityProfile = process.env.ARCHIFY_QUALITY_PROFILE || arch.meta?.quality_profile;
+  const qualityProfile = rendererEnv().ARCHIFY_QUALITY_PROFILE || arch.meta?.quality_profile;
   const whollyInferred = auto && !arch.meta?.viewBox && arch.components.every(component => !component.pos);
   const automaticLabelOwnershipMargin = 4;
   const requiresNestedBoundaryMembership = arch.meta?.engineering_profile === 'deployment-ownership';

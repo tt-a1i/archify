@@ -24,7 +24,7 @@ import {
   rendererFailure,
   rendererPath,
   rendererWarnings,
-  runNode,
+  runArtifactStage,
   setCliExitCode,
   skillRoot,
   sourceEvidenceFromArtifact,
@@ -578,7 +578,7 @@ async function commandDeliver(args, { prepare = false } = {}) {
         return;
       }
     }
-    const render = runNode([renderer, specificationSnapshotPath, candidatePath], {
+    const render = await runArtifactStage([renderer, specificationSnapshotPath, candidatePath], {
       stdio: 'pipe',
       // The page is rendered in staging; paths inside it are written relative to where it is delivered.
       env: { ...rendererEnv(qualityArgs.quality, repoArgs.repoRoot, true), ...(preparedBundlePath ? { ARCHIFY_EXPLAINER_PREPARED: preparedBundlePath, ARCHIFY_EXPLAINER_SNAPSHOT_INPUT: inputPath, ARCHIFY_EXPLAINER_PAGE_DIR: path.dirname(outputPath) } : {}) },
@@ -640,7 +640,7 @@ async function commandDeliver(args, { prepare = false } = {}) {
     }
 
     const checkMaxBuffer = artifactCheckMaxBuffer();
-    const check = runNode([path.join(skillRoot, 'scripts/check-render-output.mjs'), candidatePath], {
+    const check = await runArtifactStage([path.join(skillRoot, 'scripts/check-render-output.mjs'), candidatePath], {
       stdio: 'pipe',
       maxBuffer: checkMaxBuffer,
     });
