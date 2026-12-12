@@ -93,7 +93,7 @@ test('task-case publication rejects changed artifact and source bytes before met
 
 test('all six built task answers publish static content, reciprocal metadata, and discovery entries', () => {
   const sitemapUrls = parseSitemap(fs.readFileSync(path.join(output, 'sitemap.xml'), 'utf8'));
-  assert.equal(sitemapUrls.length, 293);
+  assert.equal(sitemapUrls.length, 294);
   const llms = fs.readFileSync(path.join(output, 'llms-full.txt'), 'utf8');
   assert.ok(!llms.includes('[[TASK_CASE_ANSWERS]]'));
   assert.ok(!sitemapUrls.some(url => /p99.*(?:task|answer)/.test(url)));
