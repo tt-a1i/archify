@@ -149,72 +149,36 @@ function placeCategoryTitle(svg, depth, fontSize) {
   return { svg: svg.slice(0, at) + text + svg.slice(at + match[0].length), depth: y + fontSize * 0.35 };
 }
 
-// A header value wins. Only the nested xyChart key counts, and a top-level chartOrientation is ignored.
-function bracedBody(text, open) {
-  let depth = 0;
-  for (let at = open; at < text.length; at++) {
-    if (text[at] === '{') depth++;
-    else if (text[at] === '}' && --depth === 0) return text.slice(open + 1, at);
-  }
-  return null;
+const CHART_RENDER_OPTIONS = { padding: 8, fontSize: 13, links: false, images: false, config: { xyChart: { width: 480, height: 260, showDataLabel: true }, quadrantChart: { chartWidth: 400, chartHeight: 400 } } };
+
+function uprightCjkAxisTitle(svg) {
+  return svg.replace(/<g transform="translate\(([\d.-]+),([\d.-]+)\) rotate\(-90\)"><text x="0" y="[\d.-]+" text-anchor="middle">([^<]*\p{Script=Han}[^<]*)<\/text><\/g>/gu, (_, x, y, label) => `<text x="${x}" y="${y}" text-anchor="middle" writing-mode="vertical-rl">${label}</text>`);
 }
 
-function yamlKey(name) {
-  return `(?:${name}|["']${name}["'])`;
+// Frontmatter comes first, so a config key that starts a line is never mistaken for the header.
+function forceVerticalHeader(text) {
+  const frontMatter = /^---\r?\n[\s\S]*?\r?\n(?:---|\.\.\.)/u.exec(text)?.[0].length ?? 0;
+  return text.slice(0, frontMatter) + text.slice(frontMatter).replace(/^(\s*xychart(?:-beta)?)(?:[ \t]+(?:horizontal|vertical))?/mu, '$1 vertical');
 }
 
-function directiveDirection(text) {
-  let direction;
-  for (const [, body] of text.replace(/'/gu, '"').matchAll(/%%\{([\s\S]*?)\}%%/gu)) {
-    for (const xy of body.matchAll(/"xyChart"\s*:\s*\{/gu)) {
-      const inner = bracedBody(body, xy.index + xy[0].length - 1);
-      if (inner === null) continue;
-      for (const [, value] of inner.matchAll(/"chartOrientation"\s*:\s*"(horizontal|vertical)"/gu)) direction = value;
-    }
+function chartDrawnHorizontal(svg, model, text) {
+  if (model?.orientation === 'horizontal') return true;
+  if (model?.orientation === 'vertical') return false;
+  const pinned = forceVerticalHeader(text);
+  if (pinned === text) return false;
+  try {
+    return uprightCjkAxisTitle(render(pinned, CHART_RENDER_OPTIONS).svg) !== svg;
+  } catch (error) {
+    // A rewritten header that no longer parses leaves the direction unknown, so leave the chart alone.
+    if (!(error instanceof PeleError)) throw error;
+    return true;
   }
-  if (direction) return direction;
-  const frontMatter = /^---\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)/u.exec(text)?.[1];
-  if (!frontMatter) return direction;
-  const configAt = new RegExp(`^\\s*${yamlKey('config')}\\s*:`, 'mu').exec(frontMatter)?.index;
-  if (configAt !== undefined) {
-    const afterConfig = frontMatter.slice(configAt);
-    const flowChart = new RegExp(`${yamlKey('xyChart')}\\s*:\\s*\\{`, 'gu');
-    const flowDirection = new RegExp(`${yamlKey('chartOrientation')}\\s*:\\s*["']?(horizontal|vertical)["']?`, 'gu');
-    for (const xy of afterConfig.matchAll(flowChart)) {
-      const inner = bracedBody(afterConfig, xy.index + xy[0].length - 1);
-      if (inner === null) continue;
-      for (const [, value] of inner.matchAll(flowDirection)) direction = value;
-    }
-    if (direction) return direction;
-  }
-  const configLine = new RegExp(`^\\s*${yamlKey('config')}\\s*:`, 'u');
-  const chartLine = new RegExp(`^\\s*${yamlKey('xyChart')}\\s*:`, 'u');
-  const directionLine = new RegExp(`^\\s*${yamlKey('chartOrientation')}\\s*:\\s*["']?(horizontal|vertical)["']?`, 'u');
-  let configIndent = -1, xyIndent = -1;
-  for (const line of frontMatter.split(/\r?\n/u)) {
-    if (line.trim().startsWith('#')) continue;
-    const indent = line.length - line.trimStart().length;
-    if (configIndent < 0) {
-      if (configLine.test(line)) configIndent = indent;
-      continue;
-    }
-    if (xyIndent < 0) {
-      if (indent > configIndent && chartLine.test(line)) xyIndent = indent;
-      else if (line.trim() && indent <= configIndent) break;
-      continue;
-    }
-    if (line.trim() && indent <= xyIndent) break;
-    const value = directionLine.exec(line)?.[1];
-    if (value) direction = value;
-  }
-  return direction;
 }
 
 // Wide CJK names stand upright so each character stays readable; wide Latin names hang away from
 // the plot. The viewBox grows downward, and grows left when a diagonal would cross the left edge.
 function fitXychartCategoryLabels(svg, model, text) {
-  const direction = model?.orientation ?? directiveDirection(text);
-  if (direction === 'horizontal' || model?.xAxis?.type !== 'band' || !model.xAxis.categories?.length) return null;
+  if (model?.xAxis?.type !== 'band' || !model.xAxis.categories?.length || chartDrawnHorizontal(svg, model, text)) return null;
   const group = /<g class="pele-axis-labels"[^>]*>[\s\S]*?<\/g>/u.exec(svg);
   const axis = /<path class="pele-axis" d="M([\d.-]+),[\d.-]+V([\d.-]+)M[\d.-]+,([\d.-]+)H([\d.-]+)/u.exec(svg);
   const box = /viewBox="([\d.-]+) ([\d.-]+) ([\d.-]+) ([\d.-]+)"/u.exec(svg);
@@ -299,9 +263,9 @@ export function compileExplainerChart(text) {
   if (type && NATIVE[type]) return { error: `Mermaid ${type} is drawn with the native ${NATIVE[type]} shorthand, which Archify validates and lets readers explore.`, example: `@${NATIVE[type].split(' ')[0]} id=...` };
   try {
     const input = type === 'pie' ? pieLegend(parse(pieInput(text))) : text;
-    const result = render(input, { padding: 8, fontSize: 13, links: false, images: false, config: { xyChart: { width: 480, height: 260, showDataLabel: true }, quadrantChart: { chartWidth: 400, chartHeight: 400 } } });
+    const result = render(input, CHART_RENDER_OPTIONS);
     // A rotated CJK axis title lies on its side; vertical writing keeps the characters upright.
-    const svg = result.svg.replace(/<g transform="translate\(([\d.-]+),([\d.-]+)\) rotate\(-90\)"><text x="0" y="[\d.-]+" text-anchor="middle">([^<]*\p{Script=Han}[^<]*)<\/text><\/g>/gu, (_, x, y, label) => `<text x="${x}" y="${y}" text-anchor="middle" writing-mode="vertical-rl">${label}</text>`);
+    const svg = uprightCjkAxisTitle(result.svg);
     // The parsed model is read only here: rendering it instead of the text changes the layout.
     const fitted = type === 'xychart' ? fitXychartCategoryLabels(svg, parse(text), text) : null;
     return { svg: fitted?.svg ?? svg, width: fitted?.width ?? result.width, height: fitted?.height ?? result.height, type: result.type };
