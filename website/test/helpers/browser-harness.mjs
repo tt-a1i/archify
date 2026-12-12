@@ -69,12 +69,14 @@ export async function createBrowserHelpers(browser, { reducedMotion = true } = {
   const capturePng = () => browser.cdp.send('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true }, session);
   const assertSectionVisible = async () => {
     const position = await evaluate(`(async () => {
-      // Let native smooth fragment navigation finish, without overriding it.
+      // Reduced motion normally makes fragment jumps instant. Keep the longer
+      // stability window if the page actually uses smooth scrolling.
+      const smooth = getComputedStyle(document.documentElement).scrollBehavior === 'smooth';
       const started = performance.now(); let last = scrollY, stable = 0;
       while (performance.now() - started < 2500) {
         await new Promise(resolve => requestAnimationFrame(resolve));
         stable = Math.abs(scrollY - last) < .5 ? stable + 1 : 0; last = scrollY;
-        if (stable >= 5 && performance.now() - started > 200) break;
+        if (smooth ? stable >= 5 && performance.now() - started > 200 : stable >= 2) break;
       }
       const anchor = document.getElementById(location.hash.slice(1));
       const boundary = anchor?.parentElement.tagName === 'P' ? anchor.parentElement : anchor;

@@ -435,9 +435,10 @@ test('CI and release share the browser, WebM and site integration gates', () => 
   const media = jobs['webm-decode'].steps.find(step => step.env?.CI_WEBM_PROFILE);
   assert.equal(media?.env.CI_WEBM_PROFILE, '${{ needs.scope.outputs.webmProfile }}');
   assert.equal(media.run, 'node test/webm-artifact.smoke.mjs "$CI_WEBM_PROFILE"');
-  const language = jobs.website.steps.find(step => step.run === 'node --test test/site-language-integration.mjs');
-  assert.equal(language?.if, "matrix.target == 'pages'", 'the site contract must survive a Pages-only PR');
-  for (const job of [jobs['browser-regression'], jobs['webm-decode'], jobs.website]) {
+  const website = jobs['website-verify'];
+  const language = website.steps.find(step => step.run === 'node --test test/site-language-integration.mjs');
+  assert.equal(language?.if, "matrix.shard == 'checks'", 'the site contract must survive a Pages-only PR');
+  for (const job of [jobs['browser-regression'], jobs['webm-decode'], website]) {
     const setup = job.steps.find(step => step.uses === './.github/actions/setup-chrome');
     const checks = job.steps.filter(step => step.env?.ARCHIFY_CHROME);
     assert.ok(checks.length);
@@ -714,14 +715,56 @@ test('CI media gates fail closed and run only for their affected responsibility'
 });
 
 
-test('website CI uses the maintained browser script including community security coverage', () => {
-  const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, 'website/package.json'), 'utf8'));
-  const source = fs.readFileSync(path.join(repoRoot, '.github/workflows/ci.yml'), 'utf8');
-  const gate = source.match(/ {6}- name: Verify built website navigation and language continuity\n([\s\S]*?)(?=\n {6}- |\n {2}[\w-]+:|$)/)?.[1];
-  assert.ok(gate, 'website must run its browser regression gate');
-  assert.match(gate, /run: pnpm run test:browser\n/);
-  assert.match(gate, /working-directory: website/);
-  assert.match(gate, /ARCHIFY_SITE_INTEGRATION: '1'/);
-  assert.match(manifest.scripts['test:browser'], /site-language-continuity\.test\.mjs/);
-  assert.match(manifest.scripts['test:browser'], /community-browser\.test\.mjs/);
+test('website browser shards cover every real Chrome suite exactly once without probing Chrome to list', () => {
+  const cwd = path.join(repoRoot, 'website');
+  const manifest = JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf8'));
+  assert.equal(manifest.scripts['test:browser'], 'node scripts/run-browser-tests.mjs');
+  const list = (...args) => spawnSync(process.execPath, ['scripts/run-browser-tests.mjs', '--list', ...args], {
+    cwd, encoding: 'utf8', env: { ...process.env, ARCHIFY_SITE_INTEGRATION: '1', ARCHIFY_CHROME: '' },
+  });
+  const files = (...args) => {
+    const result = list(...args);
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim().split(/\r?\n/);
+  };
+  const expected = fs.readdirSync(path.join(cwd, 'test'))
+    .filter(file => file.endsWith('.test.mjs') && fs.readFileSync(path.join(cwd, 'test', file), 'utf8').includes('real Chrome'))
+    .map(file => `test/${file}`);
+  expected.push('../test/site-language-continuity.test.mjs');
+  assert.ok(expected.includes('test/community-browser.test.mjs'));
+  assert.deepEqual(files().sort(), expected.sort());
+  const shards = [1, 2].map(index => files(`--shard=${index}/2`));
+  assert.deepEqual(shards.map(shard => shard.length), [5, 5]);
+  assert.deepEqual(shards.flat().sort(), expected);
+  assert.notEqual(shards.findIndex(shard => shard.includes('test/agent-diagrams-browser.test.mjs')),
+    shards.findIndex(shard => shard.includes('../test/site-language-continuity.test.mjs')));
+  for (const invalid of [['--shard=0/2'], ['--shard=3/2'], ['--shard=1/11'], ['--shard=01/2'],
+    ['--shard=1/2', '--shard=2/2'], ['--shard=1/2', 'test/gallery-browser.test.mjs'], ['--unknown']]) {
+    const result = list(...invalid);
+    assert.equal(result.status, 1, invalid.join(' '));
+    assert.equal(result.stdout, '');
+  }
+});
+
+test('website CI runs both browser shards and preserves one evidence artifact per target', () => {
+  const jobs = parse(fs.readFileSync(path.join(repoRoot, '.github/workflows/ci.yml'), 'utf8')).jobs;
+  const verify = jobs['website-verify'];
+  assert.equal(verify.strategy['fail-fast'], false);
+  assert.deepEqual(verify.strategy.matrix.shard, [1, 2]);
+  const gate = verify.steps.find(step => step.env?.ARCHIFY_SITE_ROOT?.endsWith('/website/dist'));
+  assert.equal(gate.if, "matrix.target == 'pages' && matrix.shard != 'checks'");
+  assert.equal(gate.run, 'pnpm run test:browser --shard=${{ matrix.shard }}/2');
+  assert.equal(gate['working-directory'], 'website');
+  assert.equal(gate.env.ARCHIFY_SITE_INTEGRATION, '1');
+  const results = verify.steps.find(step => step.with?.name?.startsWith('website-results-'));
+  assert.equal(results.if, 'always()');
+  assert.equal(results.with.name, 'website-results-${{ matrix.target }}-${{ matrix.shard }}');
+  const collect = jobs.website.steps.find(step => step.with?.pattern);
+  assert.equal(collect.with.pattern, 'website-results-${{ matrix.target }}-*');
+  assert.equal(collect.with['merge-multiple'], true);
+  const evidence = jobs.website.steps.find(step => step.with?.name?.startsWith('website-homepage-evidence'));
+  assert.equal(evidence.if, 'always()');
+  assert.equal(evidence.with.name, "website-homepage-evidence${{ matrix.target == 'cloudflare' && '-cloudflare' || '' }}");
+  assert.equal(evidence.with.path, 'website/.browser-evidence');
+  assert.equal(collect.with.path, evidence.with.path);
 });

@@ -399,7 +399,8 @@ test('GitHub Pages deploys the verified website artifact only after every reposi
     'cd2ce8fcbc39b97be8ca5fce6e763baed58fa128',
     'v5.0.0',
   );
-  const website = workflowJob(workflow, 'website');
+  assert.ok(jobs.website.needs.includes('website-verify'));
+  const website = workflowJob(workflow, 'website-verify');
   assert.match(website, /pnpm run check && pnpm run build && pnpm test/);
   assert.match(website, /ARCHIFY_SITE_ROOT:.*website\/dist/);
   assertPinnedAction(
