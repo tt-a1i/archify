@@ -57,6 +57,20 @@ in light mode and chalkboard in dark mode), `pastel` (soft modern sketch),
 `playbook` (crisp illustrated cards with bold ink and offset shadows), and
 `notebook` (graph paper and ink wash).
 Presets change only viewer styling; they do not alter semantic IDs or geometry.
+
+The Viewer’s **Excalidraw (.excalidraw)** menu item exports an editable drawing
+with the active theme and preset. The CLI accepts either the original diagram
+JSON or a standalone HTML artifact and defaults to light Sketch.
+
+```sh
+archify export-excalidraw architecture app.json app.excalidraw --json
+archify export-excalidraw app.html app.excalidraw --theme dark --preset blueprint
+```
+
+Use `--style sketch` to add hatching while retaining the selected palette.
+The native drawing keeps space for brand marks during layout and omits image
+assets, so exporting JSON with pinned brand URLs also works offline.
+
 Every diagram page, and the Explainer footer, ends with a quiet line linking to email
 feedback, GitHub Issues and the GitHub repository (star). Set `meta.feedback_links: false`
 to omit it, for example in a client-facing document; Explainer shorthand uses

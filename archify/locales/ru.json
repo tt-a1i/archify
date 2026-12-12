@@ -157,6 +157,8 @@
   "viewer.export.svg.light.hint": "Всегда светлая",
   "viewer.export.svg.dark": "SVG · Тёмная",
   "viewer.export.svg.dark.hint": "Всегда тёмная",
+  "viewer.export.excalidraw": "Excalidraw (.excalidraw)",
+  "viewer.export.excalidraw.hint": "Редактируемые фигуры и текст",
   "viewer.export.motion6s": "Анимация 6 с",
   "viewer.export.unsupported": "Не поддерживается этим браузером",
   "viewer.export.clipboardUnsupported": "Этот браузер не поддерживает запись изображений в буфер обмена",

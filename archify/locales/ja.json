@@ -157,6 +157,8 @@
   "viewer.export.svg.light.hint": "常にライト",
   "viewer.export.svg.dark": "SVG · ダーク",
   "viewer.export.svg.dark.hint": "常にダーク",
+  "viewer.export.excalidraw": "Excalidraw (.excalidraw)",
+  "viewer.export.excalidraw.hint": "図形とテキストを編集可能",
   "viewer.export.motion6s": "6秒のモーション",
   "viewer.export.unsupported": "このブラウザではサポートされていません",
   "viewer.export.clipboardUnsupported": "このブラウザはクリップボードへの画像書き込みに対応していません",

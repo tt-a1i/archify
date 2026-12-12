@@ -157,6 +157,8 @@
   "viewer.export.svg.light.hint": "Sempre claro",
   "viewer.export.svg.dark": "SVG · Escuro",
   "viewer.export.svg.dark.hint": "Sempre escuro",
+  "viewer.export.excalidraw": "Excalidraw (.excalidraw)",
+  "viewer.export.excalidraw.hint": "Formas e texto editáveis",
   "viewer.export.motion6s": "Animação de 6 s",
   "viewer.export.unsupported": "Indisponível neste navegador",
   "viewer.export.clipboardUnsupported": "Este navegador não permite copiar imagens para a área de transferência",

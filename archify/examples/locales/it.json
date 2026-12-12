@@ -137,6 +137,8 @@
   "viewer.export.vectorMotion": "Vettoriale e animazione",
   "viewer.export.vectorMotion.heading": "Vettoriale e animazione",
   "viewer.export.editable": "Vettoriale modificabile",
+  "viewer.export.excalidraw": "Excalidraw (.excalidraw)",
+  "viewer.export.excalidraw.hint": "Forme e testo modificabili",
   "viewer.export.motion6s": "Animazione di 6s",
   "viewer.export.unsupported": "Non supportato da questo browser",
   "viewer.export.clipboardUnsupported": "La scrittura di immagini negli appunti non è supportata da questo browser",

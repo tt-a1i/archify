@@ -12,7 +12,7 @@ and legend previews, `route-probe.js` for directed paths and Route Journey,
 `pastel`, `playbook`, and `notebook` presets (and lossless teardown back to the
 engineering/editorial presets; headless `svg-bake` and Story Stage bake the
 matching palettes and Excalifont typography without DOM-rewritten overlays),
-`export.js` for export menus, serialization, images, cards, clipboard and WebM,
+`export.js` for export menus, serialization, images, cards, clipboard, Excalidraw and WebM,
 `export-cleanup.js` for its private SVG clone cleanup, `css/` for the ordered
 main Viewer stylesheet fragments, `fonts.css` for the licensed embedded WOFF2
 subsets, and `template.source.html` for the remaining shell.
@@ -101,6 +101,14 @@ are part of the interface, not normalized by the extraction.
   cross-origin cssRules catches, embedded fonts and temporary theme probes stay
   unchanged. Moving CSS can change export output even when the live page looks
   similar; styles remain in the main template.
+- **Excalidraw (.excalidraw)** saves editable shapes, routed arrows and bound
+  text from the cleaned SVG in the active preset and theme. It runs offline.
+  The standalone script embeds `excalidrawScene` from
+  [the shared converter](../archify/renderers/shared/excalidraw-export.mjs).
+  When editing that function, copy its declaration without `export` into the
+  marked block in `export.js` with six spaces of indentation. Run
+  `node --test test/excalidraw-export.test.mjs` from the repository root to
+  check parity before generating the Viewer.
 - Cleanup affects the clone. Canonical output excludes transient camera/focus/
   preview/route state; semantic cards intentionally apply their own share
   markers and styles afterwards. This does not promise that menu-driven focus
@@ -140,7 +148,9 @@ paths; it does not add universal recovery from arbitrary browser API exceptions.
 auto-open/themes, real semantic cards, clipboard call order/fallback, raster
 failures/retry, synchronous serialization failure, real WebM decode and recorder
 failure cleanup. It intercepts download and clipboard boundaries without changing
-production serialization. `export-cleanup-browser.test.mjs` supplies five-mode
+production serialization. `excalidraw-export-browser.test.mjs` compares offline
+downloads against the CLI after theme, preset and focus changes.
+`export-cleanup-browser.test.mjs` supplies five-mode
 canonical SVG and real raster/theme coverage. Existing share-card and WebM smoke
 checks retain their broader artifact contracts. Set ARCHIFY_CHROME for browser
 checks; ARCHIFY_EXPORT_RUNTIME_EVIDENCE optionally saves runtime observations,
@@ -911,9 +921,10 @@ authored geometry/IDs and line styles.
 
 ## Export cleanup contract
 
-`cleanExportClone(clone)` lives inside the Export closure. Its sole caller is
-`serializeSvg`: clone the live SVG, clean it, apply an explicitly requested
-Route/Reach snapshot, then add dimensions, theme/font styles and serialize.
+`cleanExportClone(clone)` lives inside the Export closure. Both `serializeSvg`
+and `downloadExcalidraw` call it on a detached copy of the live SVG.
+`serializeSvg` then applies any requested Route/Reach snapshot and adds
+dimensions and theme/font styles before serialization.
 It mutates only the supplied SVG clone and returns the existing
 `canonicalStateClean` boolean. It neither reads live selection nor calls a
 Viewer capability or changes the live DOM. No new `Archify` interface is exposed.

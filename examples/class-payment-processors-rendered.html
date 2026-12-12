@@ -5170,7 +5170,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       outline: 1.5px solid color-mix(in srgb, var(--frontend-stroke) 55%, transparent);
       outline-offset: -1.5px;
     }
-    /* Name and format hint share one line, so each row stays compact. */
+    /* Short format names share a line with the hint. */
     .export-item-copy {
       display: flex;
       align-items: baseline;
@@ -5190,6 +5190,11 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       color: var(--text-faint);
       font-size: 0.6875rem;
       font-weight: 450;
+    }
+    .export-editable .export-item-copy {
+      display: grid;
+      gap: 0.1rem;
+      white-space: normal;
     }
     .toolbar .export-menu button::before {
       position: static;
@@ -5226,6 +5231,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5 2.5h7l3 3v12H5zM12 2.5v3h3' fill='none' stroke='black' stroke-width='1.7'/%3E%3Cpath d='M7.5 14l2-2 1.5 1.5 1.5-1.5' fill='none' stroke='black' stroke-width='1.7'/%3E%3C/svg%3E");
     }
     .toolbar .export-menu button[data-format^="svg"]::before,
+    .toolbar .export-menu button[data-format="excalidraw"]::before,
     .toolbar .export-menu button[data-format="webm"]::before {
       -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M10 2.5l7 4v7l-7 4-7-4v-7zM3 6.5l7 4 7-4M10 10.5v7' fill='none' stroke='black' stroke-width='1.7'/%3E%3C/svg%3E");
       mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M10 2.5l7 4v7l-7 4-7-4v-7zM3 6.5l7 4 7-4M10 10.5v7' fill='none' stroke='black' stroke-width='1.7'/%3E%3C/svg%3E");
@@ -7021,6 +7027,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <button data-format="svg" type="button" role="menuitem" tabindex="-1"><span class="export-item-copy"><strong>SVG · Auto</strong><small class="hint">Matches host theme</small></span></button>
           <button data-format="svg-light" type="button" role="menuitem" tabindex="-1"><span class="export-item-copy"><strong>SVG · Light</strong><small class="hint">Always light</small></span></button>
           <button data-format="svg-dark" type="button" role="menuitem" tabindex="-1"><span class="export-item-copy"><strong>SVG · Dark</strong><small class="hint">Always dark</small></span></button>
+          <button class="export-editable" data-format="excalidraw" type="button" role="menuitem" tabindex="-1"><span class="export-item-copy"><strong>Excalidraw (.excalidraw)</strong><small class="hint">Editable shapes and text</small></span></button>
           <button data-format="webm" type="button" role="menuitem" tabindex="-1"><span class="export-item-copy"><strong>WebM</strong><small class="hint">6s motion</small></span></button>
         </div>
       </div>
@@ -7049,7 +7056,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
 
 
 
-    <script id="archify-i18n-data" type="application/json">{"locale":"en","messages":{"viewer.kind.frontend":"Frontend","viewer.kind.backend":"Backend","viewer.kind.database":"Database","viewer.kind.cloud":"Cloud","viewer.kind.security":"Security","viewer.kind.messagebus":"Message bus","viewer.kind.external":"External","viewer.kind.neutral":"Neutral","viewer.kind.node":"Node","viewer.kind.start":"Start","viewer.kind.active":"Active","viewer.kind.waiting":"Waiting","viewer.kind.decision":"Decision","viewer.kind.success":"Success","viewer.kind.failure":"Failure","viewer.toolbar.actions":"Diagram actions","viewer.diagnosis.button":"Code Analysis","viewer.diagnosis.title":"Architecture Diagnosis","viewer.diagnosis.local":"Built into Archify, runs locally","viewer.diagnosis.starMapTitle":"Radial star map","viewer.diagnosis.starMap":"Explore dependencies across files and functions in a radial star map.","viewer.diagnosis.modelTitle":"Rotatable 3D model","viewer.diagnosis.model":"Rotate a 3D model to see how modules connect.","viewer.diagnosis.countsTitle":"Issues per component","viewer.diagnosis.counts":"See issue counts on each component in this diagram, including the most crowded areas, dependency cycles, and dependencies the diagram doesn’t show.","viewer.diagnosis.findingsTitle":"Source and AI fixes","viewer.diagnosis.findings":"Open the source behind each finding and hand it to an AI as a fix task.","viewer.diagnosis.ask":"Ask your AI assistant:","viewer.diagnosis.prompt":"Use Archify to create an architecture diagram for this project and start Architecture Diagnosis.","viewer.diagnosis.copy":"Copy prompt","viewer.theme.toggle.title":"Toggle theme (T)","viewer.theme.toggle":"Toggle color theme","viewer.theme.dark":"Dark","viewer.theme.light":"Light","viewer.preset.choose.title":"Choose visual style (S cycles)","viewer.preset.choose":"Choose visual style","viewer.preset.style":"Style","viewer.preset.menu":"Visual style","viewer.preset.identity":"Visual identity","viewer.preset.cycles":"to cycle","viewer.preset.classic":"Classic","viewer.preset.classic.short":"Classic","viewer.preset.classic.hint":"Stable technical default","viewer.preset.flow":"Signal Flow","viewer.preset.flow.short":"Flow","viewer.preset.flow.hint":"Motion-forward presentation","viewer.preset.blueprint":"Blueprint","viewer.preset.blueprint.hint":"Engineering review","viewer.preset.editorial":"Editorial","viewer.preset.editorial.hint":"Publication and launch notes","viewer.preset.group.technical":"Engineering \u0026 editorial","viewer.preset.group.handdrawn":"Hand-drawn \u0026 illustrated","viewer.preset.sketch":"Sketch","viewer.preset.sketch.hint":"Whiteboard \u0026 chalkboard","viewer.preset.pastel":"Pastel","viewer.preset.pastel.hint":"Soft modern sketch","viewer.preset.playbook":"Playbook","viewer.preset.playbook.hint":"Crisp illustrated cards","viewer.preset.notebook":"Notebook","viewer.preset.notebook.hint":"Graph paper \u0026 ink wash","viewer.preset.badge.signalFlow":"SIGNAL FLOW","viewer.preset.badge.blueprint":"BLUEPRINT / REV 01","viewer.preset.badge.editorial":"EDITORIAL / FIELD NOTE","viewer.preset.badge.editorialPlate":"ARCHIFY / PLATE 04","viewer.preset.current":"Visual style: {style}. Choose visual style","viewer.motion.live":"Live","viewer.motion.still":"Still","viewer.motion.pause":"Pause motion","viewer.motion.resume":"Resume motion","viewer.motion.reduced":"Motion paused by reduced-motion preference","viewer.motion.hidden":"Motion paused while this page is hidden","viewer.motion.yielding":"Pause motion; currently yielding to {owner}","viewer.motion.yielding.title":"Live preview enabled · yielding to {owner}","viewer.owner.route":"Route Probe","viewer.owner.lens":"Semantic Lens","viewer.owner.relationship":"Relationship Preview","viewer.owner.intent":"Intent Trace","viewer.owner.focus":"semantic focus","viewer.owner.legend":"legend preview","viewer.owner.reader":"reader interaction","viewer.present.enter":"Enter presentation stage","viewer.present.enter.title":"Presentation stage (F)","viewer.present.exit":"Exit presentation stage","viewer.present.exit.title":"Exit presentation stage (F or Escape)","viewer.present.present":"Present","viewer.present.exit.label":"Exit","viewer.export.button":"Export","viewer.export.button.title":"Export diagram (E)","viewer.export.diagram":"Export diagram","viewer.export.menu":"Export","viewer.export.subtitle":"Portable, clean outputs","viewer.export.share":"Share","viewer.export.shareCard":"Share Card","viewer.export.routeShareCard":"Route Share Card","viewer.export.reachShareCard":"Reach Share Card","viewer.export.copyDiagram":"Copy diagram","viewer.export.clipboardPng":"PNG to clipboard","viewer.export.raster":"Raster images","viewer.export.image":"Image","viewer.export.lossless":"Lossless image","viewer.export.compact":"Compact image","viewer.export.modern":"Modern image","viewer.export.vectorMotion":"Vector and motion","viewer.export.vectorMotion.heading":"Vector \u0026 motion","viewer.export.editable":"Editable vector","viewer.export.svg.auto":"SVG · Auto","viewer.export.svg.auto.hint":"Matches host theme","viewer.export.svg.light":"SVG · Light","viewer.export.svg.light.hint":"Always light","viewer.export.svg.dark":"SVG · Dark","viewer.export.svg.dark.hint":"Always dark","viewer.export.motion6s":"6s motion","viewer.export.unsupported":"Not supported by this browser","viewer.export.clipboardUnsupported":"Clipboard image write not supported by this browser","viewer.export.clipboardUnsupported.short":"Clipboard image write not supported in this browser.","viewer.export.motionUnavailable":"Motion capture unavailable in this browser","viewer.export.webmUnavailable":"WebM unavailable in this browser","viewer.export.failed":"Export failed: {message}","viewer.export.unknownVariant":"Unknown Share Card variant: {variant}","viewer.export.routeRequired":"Trace a route before exporting a Route Share Card","viewer.export.reachRequired":"Trace authored reach before exporting a Reach Share Card","viewer.export.unknown":"unknown","viewer.export.routeFailed":"Route Share Card export failed: {message}","viewer.export.reachFailed":"Reach Share Card export failed: {message}","viewer.export.copyFailed":"Copy failed: {message}","viewer.export.copiedPng":"Copied PNG to clipboard","viewer.export.downloadedRoute":"Downloaded Route Share Card","viewer.export.downloadedReach":"Downloaded Reach Share Card","viewer.export.downloadedWebm":"Downloaded WebM","viewer.export.recording":"Recording 6 seconds of motion…","viewer.export.card.routeSummary.one":"Path: {source} → {target} · {count} step","viewer.export.card.routeSummary.other":"Path: {source} → {target} · {count} steps","viewer.export.card.reachSummary":"Authored {direction} from {origin} · {nodes} · {links} · max {hops}","viewer.export.card.node.one":"{count} node","viewer.export.card.node.other":"{count} nodes","viewer.export.card.link.one":"{count} link","viewer.export.card.link.other":"{count} links","viewer.export.card.hop.one":"{count} hop","viewer.export.card.hop.other":"{count} hops","viewer.export.card.routeBadge":"ARCHIFY · ROUTE · {hops}","viewer.export.card.reachBadge":"ARCHIFY · {direction} REACH","viewer.export.direction.upstream":"Upstream","viewer.export.direction.downstream":"Downstream","viewer.export.error.canvasUnavailable":"Canvas unavailable for {label}","viewer.export.error.contextUnavailable":"2D canvas context unavailable for {label}","viewer.export.error.toBlobUnavailable":"canvas.toBlob unavailable for {label}","viewer.export.error.toBlobNull":"canvas.toBlob returned no data for {label}","viewer.export.error.variantsCombined":"Share Card variants cannot be combined","viewer.export.error.viewerState":"Share Card export could not remove temporary viewer state","viewer.export.error.routeState":"Route Card export could not preserve the resolved route safely","viewer.export.error.reachState":"Reach Card export could not preserve authored reach safely","viewer.export.error.webmRequirements":"WebM motion export requires a trace animation and browser MediaRecorder support","viewer.export.error.mediaRecorder":"MediaRecorder failed","viewer.export.error.emptyWebm":"MediaRecorder produced an empty WebM","viewer.export.error.webmBackground":"SVG background could not be loaded for WebM export","viewer.guide.title":"Explore this system","viewer.focus.selectedNodes":"{count} selected nodes","viewer.guide.eyebrow":"Diagram guide","viewer.guide.close":"Close diagram guide","viewer.guide.inspecting":"Inspecting compiled semantics","viewer.guide.actions":"Diagram exploration actions","viewer.guide.find":"Find any node","viewer.guide.find.hint":"Search labels, responsibilities, kinds, and stable IDs.","viewer.guide.route":"Trace a route","viewer.guide.route.aria":"Trace a directed route","viewer.guide.route.hint":"Ask how two semantic nodes connect in authored direction.","viewer.guide.map":"See the whole system","viewer.guide.map.hint":"Open Semantic Radar with a live viewport and stable nodes.","viewer.guide.lens":"Compare semantic kinds","viewer.guide.lens.hint":"Count roles, reveal their traffic, and compare direct authored links.","viewer.guide.present":"Enter Presentation Stage","viewer.guide.present.hint":"Give the live diagram the viewport without changing export.","viewer.guide.shortcuts":"Additional keyboard shortcuts","viewer.guide.shortcut.export":"Export","viewer.guide.shortcut.theme":"Theme","viewer.guide.shortcut.style":"Style","viewer.guide.shortcut.reset":"Reset","viewer.guide.shortcut.zoomIn":"Zoom in","viewer.guide.shortcut.zoomOut":"Zoom out","viewer.guide.shortcut.close":"Close","viewer.guide.credit":"Find Archify useful? A star on GitHub helps","viewer.guide.star":"Star","viewer.feedback.label":"Feedback and support","viewer.feedback.tagline":"Turn anything you want to understand, plan, or share into an interactive visual.","viewer.feedback.trigger":"Feedback","viewer.feedback.issue":"Open an issue","viewer.feedback.issueHint":"Bug report or suggestion","viewer.feedback.email":"Send email","viewer.feedback.copyEmail":"Copy email address","viewer.feedback.starPrompt":"If Archify helped you","viewer.feedback.star":"Star","viewer.feedback.starLabel":"Star Archify on GitHub","viewer.feedback.starTitle":"Support Archify on GitHub","viewer.feedback.starBody":"Every star helps us keep building and sharing it openly.","viewer.guide.facts":"{nodes} · {relationships}","viewer.guide.fact.node.one":"{count} semantic node","viewer.guide.fact.node.other":"{count} semantic nodes","viewer.guide.fact.relationship.one":"{count} relationship","viewer.guide.fact.relationship.other":"{count} relationships","viewer.guide.open":"Open diagram guide","viewer.finder.title":"Find a node","viewer.finder.close":"Close node finder","viewer.finder.placeholder":"Search labels or IDs","viewer.finder.search":"Search diagram nodes","viewer.finder.results":"Diagram nodes","viewer.finder.empty":"No matching nodes","viewer.finder.result.focus":"Focus {label}","viewer.finder.result.routeStart":"Choose {label} as route start","viewer.finder.result.routeTarget":"Choose {label} as route destination, {links}","viewer.finder.status.empty":"No matching nodes","viewer.finder.status.count.one":"{count} matching node","viewer.finder.status.count.other":"{count} matching nodes","viewer.finder.noun.nodes":"nodes","viewer.finder.link.one":"{count} link","viewer.finder.link.other":"{count} links","viewer.finder.result.focus.one":"Focus {label}, {count} related connection","viewer.finder.result.focus.other":"Focus {label}, {count} related connections","viewer.finder.status.filtered":"{visible} of {available} {noun}","viewer.finder.status.all":"{available} {noun}","viewer.passport.eyebrow":"Semantic passport","viewer.passport.metadata":"Node metadata","viewer.passport.evidence":"Verified source evidence","viewer.passport.verified":"Verified source","viewer.passport.verificationScope":"Verified against local Git at the pinned revision. Remote access has not been checked.","viewer.passport.payload":"Payload","viewer.passport.payload.role.request":"Request","viewer.passport.payload.role.response":"Response","viewer.passport.payload.role.flow":"Flow","viewer.passport.payload.diff":"{added} added · {removed} removed · {modified} changed · {unchanged} unchanged","viewer.passport.payload.unchanged":"{count} unchanged fields","viewer.passport.payload.sample":"Sample payload (read-only)","viewer.passport.payload.after":"Payload after this change (read-only)","viewer.passport.payload.before":"Payload before this change (read-only)","viewer.passport.payload.field.added":"Added {path}: {after}","viewer.passport.payload.field.removed":"Removed {path}: {before}","viewer.passport.payload.field.modified":"Changed {path}: {before} → {after}","viewer.passport.payload.field.unchanged":"{path}: {after}","viewer.passport.reach":"Authored reach","viewer.passport.reach.trace":"Trace authored reachability","viewer.passport.upstream":"Upstream","viewer.passport.downstream":"Downstream","viewer.passport.upstream.trace":"Trace upstream authored reachability","viewer.passport.downstream.trace":"Trace downstream authored reachability","viewer.passport.close":"Close semantic passport","viewer.passport.move":"Move semantic passport. Drag, use arrow keys, or press Home to reset.","viewer.passport.copy":"Copy link","viewer.passport.copy.focus":"Copy link to focused node","viewer.passport.relations":"Relations","viewer.passport.relations.show":"Show connected relationships","viewer.passport.relations.hide":"Hide connected relationships","viewer.passport.relations.list":"Connected relationships","viewer.passport.copyRelation":"Copy relation","viewer.passport.copyNode":"Copy node","viewer.passport.copyPinned":"Copy link to pinned relationship","viewer.passport.copySource":"Copy link to source node","viewer.passport.copy.focused.success":"Focused node link copied","viewer.passport.copy.pinned.success":"Pinned relationship link copied","viewer.passport.copy.focused.failed":"Could not copy focused node link","viewer.passport.copy.pinned.failed":"Could not copy pinned relationship link","viewer.passport.relationship.none":"No connected relationships","viewer.passport.relationship.count.one":"{count} relation","viewer.passport.relationship.count.other":"{count} relations","viewer.passport.relationship.show.one":"Show {count} connected relationship","viewer.passport.relationship.show.other":"Show {count} connected relationships","viewer.passport.relationship.summary":"{out} outgoing · {in} incoming{loops}","viewer.passport.relationship.loops":" · {count} loop","viewer.passport.relationship.explorer":"Direct relationship explorer","viewer.passport.relationship.help":"Use arrow keys to explore relationships. Press Enter or Space to pin details; Escape clears.","viewer.passport.relationship.loopsBack":"loops back","viewer.passport.relationship.connectsTo":"connects to","viewer.passport.relationship.connectsFrom":"connects from","viewer.passport.relationship.pinned":"Pinned relationship · {from} → {to} · {label}","viewer.passport.relationship.inspect":"Inspect relationship {index} of {total}: {from} to {to}, {label}. Press Enter for details.","viewer.passport.relationship.group.out":"Outgoing","viewer.passport.relationship.group.in":"Incoming","viewer.passport.relationship.group.loop":"Self loops","viewer.passport.relationship.row":"{group}: {relationship}, {neighbor}","viewer.passport.relationship.direction.out":"OUT →","viewer.passport.relationship.direction.in":"← IN","viewer.passport.relationship.direction.loop":"LOOP","viewer.passport.sourceCount.one":"{count} verified source reference","viewer.passport.sourceCount.other":"{count} verified source references","viewer.passport.repository.open":"Open verified repository revision {revision}","viewer.passport.source.open":"Open verified source {path} at revision {revision}","viewer.passport.source.openLink":"Open ↗","viewer.passport.reach.upstream.one":"Trace {count} upstream authored node","viewer.passport.reach.upstream.other":"Trace {count} upstream authored nodes","viewer.passport.reach.downstream.one":"Trace {count} downstream authored node","viewer.passport.reach.downstream.other":"Trace {count} downstream authored nodes","viewer.passport.reach.noUpstream":"No upstream authored nodes","viewer.passport.reach.noDownstream":"No downstream authored nodes","viewer.passport.reach.status":"{direction} · {nodes} nodes · {links} links · max {hops} hops","viewer.route.eyebrow":"Path","viewer.route.start":"Click where the path starts","viewer.route.start.find":"Find start","viewer.route.start.find.aria":"Find a route start","viewer.route.copy":"Copy link","viewer.route.copy.aria":"Copy link to traced route","viewer.route.clear":"Clear","viewer.route.clear.aria":"Clear route probe","viewer.route.traced":"Path","viewer.route.pickTwo":"Click two nodes on the diagram","viewer.route.pickOne":"Click a node on the diagram","viewer.route.controls":"Route journey controls","viewer.route.previous":"Previous route position","viewer.route.play":"Play route journey","viewer.route.pause":"Pause route journey","viewer.route.replay":"Replay route journey","viewer.route.next":"Next route position","viewer.route.journey":"Journey","viewer.route.pause.label":"Pause","viewer.route.replay.label":"Replay","viewer.route.overview":"Overview","viewer.route.overview.aria":"Show complete route overview","viewer.route.instructions":"Click a start, then an end. Paths follow the arrows.","viewer.route.destination":"Where does the path from {label} end?","viewer.route.destination.find":"Find target","viewer.route.destination.find.aria":"Find a reachable route destination","viewer.route.differentDestination":"Choose a different destination","viewer.route.distinct":"Pick two different nodes.","viewer.route.unreachable":"Cannot reach {label} from here","viewer.route.unreachable.detail":"{target} cannot be reached from {source} along the arrows. Pick a highlighted node.","viewer.route.start.instructions":"Next, pick the end. Only nodes you can reach will light up.","viewer.route.copy.success":"Traced route link copied","viewer.route.copy.failed":"Could not copy traced route link","viewer.route.position":"Route position {index} of {total}: {label}","viewer.route.step":"Step {index} of {total} · {phase} · {label}","viewer.route.motionRequired":"Automatic journey requires Live motion","viewer.route.trigger.clear":"Clear traced route","viewer.route.overview.status":"{nodes} · {hops} · shortest path","viewer.route.overview.node.one":"{count} node","viewer.route.overview.node.other":"{count} nodes","viewer.route.overview.hop.one":"{count} step","viewer.route.overview.hop.other":"{count} steps","viewer.route.phase.playing":"Playing","viewer.route.phase.complete":"Complete","viewer.route.phase.inspecting":"Inspecting","viewer.route.destination.count.one":"{count} reachable node is highlighted. Click it.","viewer.route.destination.count.other":"{count} reachable nodes are highlighted. Click one.","viewer.route.noOutgoing":"No arrows lead out of this node. Clear it and pick another start.","viewer.route.result.title":"{source} to {target}","viewer.route.finder.source.title":"Choose route start","viewer.route.finder.source.placeholder":"Search route sources","viewer.route.finder.source.empty":"No matching route sources","viewer.route.finder.source.results":"Nodes that can start a route","viewer.route.finder.source.noun":"route sources","viewer.route.finder.source.badge":"start","viewer.route.finder.target.title":"Destination from {label}","viewer.route.finder.target.placeholder":"Search reachable destinations","viewer.route.finder.target.empty":"No matching reachable destinations","viewer.route.finder.target.results":"Reachable route destinations","viewer.route.finder.target.noun":"reachable destinations","viewer.route.hop.one":"{count} hop","viewer.route.hop.other":"{count} hops","viewer.lens.eyebrow":"Semantic lens","viewer.lens.title":"Compare system roles","viewer.lens.close":"Close semantic lens","viewer.lens.instruction":"Choose up to two semantic kinds. One reveals its real traffic; two compare only direct authored relationships.","viewer.lens.kinds":"Semantic kinds","viewer.lens.choose":"Choose a kind to inspect its nodes and touching relationships.","viewer.lens.copy":"Copy link to semantic lens","viewer.lens.clear":"Clear semantic lens","viewer.lens.open":"Open semantic lens","viewer.lens.openActive":"Open active semantic lens","viewer.lens.legend":"Semantic legend","viewer.lens.legend.inspect.one":"Inspect {label}, {count} node","viewer.lens.legend.inspect.other":"Inspect {label}, {count} nodes","viewer.lens.kind.count.one":"{label}, {count} node","viewer.lens.kind.count.other":"{label}, {count} nodes","viewer.lens.compare.one":"{first} → {second}: {forward} · {second} → {first}: {reverse} · {count} direct relationship","viewer.lens.compare.other":"{first} → {second}: {forward} · {second} → {first}: {reverse} · {count} direct relationships","viewer.lens.single":"{nodes} · {relationships} · connected peers remain visible","viewer.lens.node.one":"{count} {label} node","viewer.lens.node.other":"{count} {label} nodes","viewer.lens.relationship.one":"{count} touching relationship","viewer.lens.relationship.other":"{count} touching relationships","viewer.radar.title":"Semantic radar","viewer.radar.building":"Building overview","viewer.radar.openFull":"Open full semantic radar","viewer.radar.open":"Open radar","viewer.radar.close":"Close semantic radar","viewer.radar.surface":"Diagram overview. Click a node to focus it, or use arrow keys to pan.","viewer.radar.click":"Click node","viewer.radar.drag":"Drag to pan","viewer.radar.space":"Semantic radar needs more MAP space.","viewer.radar.nodes":"Semantic diagram radar nodes","viewer.radar.focus":"Focus {label} from Semantic Radar","viewer.radar.status":"{count} nodes · {viewport}","viewer.radar.fullMap":"{count} nodes · full map","viewer.radar.compacted":"Radar compacted to avoid covering the Semantic Passport or MAP controls.","viewer.radar.cancelWaiting":"Cancel semantic radar waiting for more MAP space","viewer.radar.needsSpace":"Semantic radar needs more visible MAP space","viewer.radar.viewport.full":"full map","viewer.radar.viewport.width":"{percent}% width","viewer.radar.viewport.scale":"{percent}% viewport","viewer.nav.controls":"Diagram view controls","viewer.nav.route":"Trace a directed route","viewer.nav.route.title":"Trace route (R)","viewer.nav.route.short":"ROUTE","viewer.nav.radar":"Open semantic radar","viewer.nav.radar.title":"Semantic radar (M)","viewer.nav.radar.short":"MAP","viewer.nav.lens":"Open semantic lens","viewer.nav.lens.title":"Semantic lens (L)","viewer.nav.lens.short":"LENS","viewer.nav.find":"Find a node","viewer.nav.find.title":"Find a node (/)","viewer.outline.title":"Node index","viewer.rail.show":"Notes \u0026 index","viewer.rail.controls":"Side panel","viewer.rail.collapse":"Collapse side panel","viewer.rail.bottom":"Move panel below the diagram","viewer.rail.right":"Move panel beside the diagram","viewer.nav.guide":"Open diagram guide","viewer.nav.guide.title":"Diagram guide (?)","viewer.nav.zoomOut":"Zoom out","viewer.nav.zoomOut.title":"Zoom out (-)","viewer.nav.reset":"Reset diagram view","viewer.nav.reset.title":"Reset view (0)","viewer.nav.read":"READ","viewer.nav.zoomIn":"Zoom in","viewer.nav.zoomIn.title":"Zoom in (+)","viewer.nav.camera":"{hint}. Reset diagram view","viewer.nav.camera.title":"{semantic}{hint} · reset view (0)","viewer.nav.camera.semantic":"Semantic camera active · ","viewer.nav.level.map":"MAP","viewer.nav.level.read":"READ","viewer.nav.level.full":"FULL","viewer.nav.level.auto":"AUTO","viewer.nav.detail.map":"Zoom in to reveal relationship labels and node context","viewer.nav.detail.read":"Zoom in again to reveal tags and annotations","viewer.nav.detail.full":"Full diagram detail","viewer.intent.summary":"{label}. {out} outgoing, {in} incoming{loops}. {total} connections. Press Enter for details.","viewer.intent.loops":", {count} self loop","viewer.common.copied":"Copied","viewer.common.copyFailed":"Copy failed","viewer.common.copyLink":"Copy link","viewer.common.clear":"Clear","viewer.common.close":"Close","viewer.passport.explain":"Explain","viewer.passport.explain.show":"Show the explanation for this node","viewer.passport.explanation":"Explanation","viewer.passport.explanation.back":"{label} explanation. Activate to return to the passport","viewer.passport.explanation.backLink":"Back to passport","viewer.passport.drilldowns":"Child diagrams","viewer.passport.drilldowns.list":"Open a child diagram","viewer.passport.drilldowns.hint":"Ctrl+click or double-click opens the first entry","viewer.passport.drilldowns.open":"Open {label}","viewer.passport.back":"Back to parent","viewer.passport.back.aria":"Return to the parent diagram","viewer.nav.back":"Back","viewer.nav.back.title":"Return to the parent diagram"}}</script>
+    <script id="archify-i18n-data" type="application/json">{"locale":"en","messages":{"viewer.kind.frontend":"Frontend","viewer.kind.backend":"Backend","viewer.kind.database":"Database","viewer.kind.cloud":"Cloud","viewer.kind.security":"Security","viewer.kind.messagebus":"Message bus","viewer.kind.external":"External","viewer.kind.neutral":"Neutral","viewer.kind.node":"Node","viewer.kind.start":"Start","viewer.kind.active":"Active","viewer.kind.waiting":"Waiting","viewer.kind.decision":"Decision","viewer.kind.success":"Success","viewer.kind.failure":"Failure","viewer.toolbar.actions":"Diagram actions","viewer.diagnosis.button":"Code Analysis","viewer.diagnosis.title":"Architecture Diagnosis","viewer.diagnosis.local":"Built into Archify, runs locally","viewer.diagnosis.starMapTitle":"Radial star map","viewer.diagnosis.starMap":"Explore dependencies across files and functions in a radial star map.","viewer.diagnosis.modelTitle":"Rotatable 3D model","viewer.diagnosis.model":"Rotate a 3D model to see how modules connect.","viewer.diagnosis.countsTitle":"Issues per component","viewer.diagnosis.counts":"See issue counts on each component in this diagram, including the most crowded areas, dependency cycles, and dependencies the diagram doesn’t show.","viewer.diagnosis.findingsTitle":"Source and AI fixes","viewer.diagnosis.findings":"Open the source behind each finding and hand it to an AI as a fix task.","viewer.diagnosis.ask":"Ask your AI assistant:","viewer.diagnosis.prompt":"Use Archify to create an architecture diagram for this project and start Architecture Diagnosis.","viewer.diagnosis.copy":"Copy prompt","viewer.theme.toggle.title":"Toggle theme (T)","viewer.theme.toggle":"Toggle color theme","viewer.theme.dark":"Dark","viewer.theme.light":"Light","viewer.preset.choose.title":"Choose visual style (S cycles)","viewer.preset.choose":"Choose visual style","viewer.preset.style":"Style","viewer.preset.menu":"Visual style","viewer.preset.identity":"Visual identity","viewer.preset.cycles":"to cycle","viewer.preset.classic":"Classic","viewer.preset.classic.short":"Classic","viewer.preset.classic.hint":"Stable technical default","viewer.preset.flow":"Signal Flow","viewer.preset.flow.short":"Flow","viewer.preset.flow.hint":"Motion-forward presentation","viewer.preset.blueprint":"Blueprint","viewer.preset.blueprint.hint":"Engineering review","viewer.preset.editorial":"Editorial","viewer.preset.editorial.hint":"Publication and launch notes","viewer.preset.group.technical":"Engineering \u0026 editorial","viewer.preset.group.handdrawn":"Hand-drawn \u0026 illustrated","viewer.preset.sketch":"Sketch","viewer.preset.sketch.hint":"Whiteboard \u0026 chalkboard","viewer.preset.pastel":"Pastel","viewer.preset.pastel.hint":"Soft modern sketch","viewer.preset.playbook":"Playbook","viewer.preset.playbook.hint":"Crisp illustrated cards","viewer.preset.notebook":"Notebook","viewer.preset.notebook.hint":"Graph paper \u0026 ink wash","viewer.preset.badge.signalFlow":"SIGNAL FLOW","viewer.preset.badge.blueprint":"BLUEPRINT / REV 01","viewer.preset.badge.editorial":"EDITORIAL / FIELD NOTE","viewer.preset.badge.editorialPlate":"ARCHIFY / PLATE 04","viewer.preset.current":"Visual style: {style}. Choose visual style","viewer.motion.live":"Live","viewer.motion.still":"Still","viewer.motion.pause":"Pause motion","viewer.motion.resume":"Resume motion","viewer.motion.reduced":"Motion paused by reduced-motion preference","viewer.motion.hidden":"Motion paused while this page is hidden","viewer.motion.yielding":"Pause motion; currently yielding to {owner}","viewer.motion.yielding.title":"Live preview enabled · yielding to {owner}","viewer.owner.route":"Route Probe","viewer.owner.lens":"Semantic Lens","viewer.owner.relationship":"Relationship Preview","viewer.owner.intent":"Intent Trace","viewer.owner.focus":"semantic focus","viewer.owner.legend":"legend preview","viewer.owner.reader":"reader interaction","viewer.present.enter":"Enter presentation stage","viewer.present.enter.title":"Presentation stage (F)","viewer.present.exit":"Exit presentation stage","viewer.present.exit.title":"Exit presentation stage (F or Escape)","viewer.present.present":"Present","viewer.present.exit.label":"Exit","viewer.export.button":"Export","viewer.export.button.title":"Export diagram (E)","viewer.export.diagram":"Export diagram","viewer.export.menu":"Export","viewer.export.subtitle":"Portable, clean outputs","viewer.export.share":"Share","viewer.export.shareCard":"Share Card","viewer.export.routeShareCard":"Route Share Card","viewer.export.reachShareCard":"Reach Share Card","viewer.export.copyDiagram":"Copy diagram","viewer.export.clipboardPng":"PNG to clipboard","viewer.export.raster":"Raster images","viewer.export.image":"Image","viewer.export.lossless":"Lossless image","viewer.export.compact":"Compact image","viewer.export.modern":"Modern image","viewer.export.vectorMotion":"Vector and motion","viewer.export.vectorMotion.heading":"Vector \u0026 motion","viewer.export.editable":"Editable vector","viewer.export.svg.auto":"SVG · Auto","viewer.export.svg.auto.hint":"Matches host theme","viewer.export.svg.light":"SVG · Light","viewer.export.svg.light.hint":"Always light","viewer.export.svg.dark":"SVG · Dark","viewer.export.svg.dark.hint":"Always dark","viewer.export.excalidraw":"Excalidraw (.excalidraw)","viewer.export.excalidraw.hint":"Editable shapes and text","viewer.export.motion6s":"6s motion","viewer.export.unsupported":"Not supported by this browser","viewer.export.clipboardUnsupported":"Clipboard image write not supported by this browser","viewer.export.clipboardUnsupported.short":"Clipboard image write not supported in this browser.","viewer.export.motionUnavailable":"Motion capture unavailable in this browser","viewer.export.webmUnavailable":"WebM unavailable in this browser","viewer.export.failed":"Export failed: {message}","viewer.export.unknownVariant":"Unknown Share Card variant: {variant}","viewer.export.routeRequired":"Trace a route before exporting a Route Share Card","viewer.export.reachRequired":"Trace authored reach before exporting a Reach Share Card","viewer.export.unknown":"unknown","viewer.export.routeFailed":"Route Share Card export failed: {message}","viewer.export.reachFailed":"Reach Share Card export failed: {message}","viewer.export.copyFailed":"Copy failed: {message}","viewer.export.copiedPng":"Copied PNG to clipboard","viewer.export.downloadedRoute":"Downloaded Route Share Card","viewer.export.downloadedReach":"Downloaded Reach Share Card","viewer.export.downloadedWebm":"Downloaded WebM","viewer.export.recording":"Recording 6 seconds of motion…","viewer.export.card.routeSummary.one":"Path: {source} → {target} · {count} step","viewer.export.card.routeSummary.other":"Path: {source} → {target} · {count} steps","viewer.export.card.reachSummary":"Authored {direction} from {origin} · {nodes} · {links} · max {hops}","viewer.export.card.node.one":"{count} node","viewer.export.card.node.other":"{count} nodes","viewer.export.card.link.one":"{count} link","viewer.export.card.link.other":"{count} links","viewer.export.card.hop.one":"{count} hop","viewer.export.card.hop.other":"{count} hops","viewer.export.card.routeBadge":"ARCHIFY · ROUTE · {hops}","viewer.export.card.reachBadge":"ARCHIFY · {direction} REACH","viewer.export.direction.upstream":"Upstream","viewer.export.direction.downstream":"Downstream","viewer.export.error.canvasUnavailable":"Canvas unavailable for {label}","viewer.export.error.contextUnavailable":"2D canvas context unavailable for {label}","viewer.export.error.toBlobUnavailable":"canvas.toBlob unavailable for {label}","viewer.export.error.toBlobNull":"canvas.toBlob returned no data for {label}","viewer.export.error.variantsCombined":"Share Card variants cannot be combined","viewer.export.error.viewerState":"Share Card export could not remove temporary viewer state","viewer.export.error.routeState":"Route Card export could not preserve the resolved route safely","viewer.export.error.reachState":"Reach Card export could not preserve authored reach safely","viewer.export.error.webmRequirements":"WebM motion export requires a trace animation and browser MediaRecorder support","viewer.export.error.mediaRecorder":"MediaRecorder failed","viewer.export.error.emptyWebm":"MediaRecorder produced an empty WebM","viewer.export.error.webmBackground":"SVG background could not be loaded for WebM export","viewer.guide.title":"Explore this system","viewer.focus.selectedNodes":"{count} selected nodes","viewer.guide.eyebrow":"Diagram guide","viewer.guide.close":"Close diagram guide","viewer.guide.inspecting":"Inspecting compiled semantics","viewer.guide.actions":"Diagram exploration actions","viewer.guide.find":"Find any node","viewer.guide.find.hint":"Search labels, responsibilities, kinds, and stable IDs.","viewer.guide.route":"Trace a route","viewer.guide.route.aria":"Trace a directed route","viewer.guide.route.hint":"Ask how two semantic nodes connect in authored direction.","viewer.guide.map":"See the whole system","viewer.guide.map.hint":"Open Semantic Radar with a live viewport and stable nodes.","viewer.guide.lens":"Compare semantic kinds","viewer.guide.lens.hint":"Count roles, reveal their traffic, and compare direct authored links.","viewer.guide.present":"Enter Presentation Stage","viewer.guide.present.hint":"Give the live diagram the viewport without changing export.","viewer.guide.shortcuts":"Additional keyboard shortcuts","viewer.guide.shortcut.export":"Export","viewer.guide.shortcut.theme":"Theme","viewer.guide.shortcut.style":"Style","viewer.guide.shortcut.reset":"Reset","viewer.guide.shortcut.zoomIn":"Zoom in","viewer.guide.shortcut.zoomOut":"Zoom out","viewer.guide.shortcut.close":"Close","viewer.guide.credit":"Find Archify useful? A star on GitHub helps","viewer.guide.star":"Star","viewer.feedback.label":"Feedback and support","viewer.feedback.tagline":"Turn anything you want to understand, plan, or share into an interactive visual.","viewer.feedback.trigger":"Feedback","viewer.feedback.issue":"Open an issue","viewer.feedback.issueHint":"Bug report or suggestion","viewer.feedback.email":"Send email","viewer.feedback.copyEmail":"Copy email address","viewer.feedback.starPrompt":"If Archify helped you","viewer.feedback.star":"Star","viewer.feedback.starLabel":"Star Archify on GitHub","viewer.feedback.starTitle":"Support Archify on GitHub","viewer.feedback.starBody":"Every star helps us keep building and sharing it openly.","viewer.guide.facts":"{nodes} · {relationships}","viewer.guide.fact.node.one":"{count} semantic node","viewer.guide.fact.node.other":"{count} semantic nodes","viewer.guide.fact.relationship.one":"{count} relationship","viewer.guide.fact.relationship.other":"{count} relationships","viewer.guide.open":"Open diagram guide","viewer.finder.title":"Find a node","viewer.finder.close":"Close node finder","viewer.finder.placeholder":"Search labels or IDs","viewer.finder.search":"Search diagram nodes","viewer.finder.results":"Diagram nodes","viewer.finder.empty":"No matching nodes","viewer.finder.result.focus":"Focus {label}","viewer.finder.result.routeStart":"Choose {label} as route start","viewer.finder.result.routeTarget":"Choose {label} as route destination, {links}","viewer.finder.status.empty":"No matching nodes","viewer.finder.status.count.one":"{count} matching node","viewer.finder.status.count.other":"{count} matching nodes","viewer.finder.noun.nodes":"nodes","viewer.finder.link.one":"{count} link","viewer.finder.link.other":"{count} links","viewer.finder.result.focus.one":"Focus {label}, {count} related connection","viewer.finder.result.focus.other":"Focus {label}, {count} related connections","viewer.finder.status.filtered":"{visible} of {available} {noun}","viewer.finder.status.all":"{available} {noun}","viewer.passport.eyebrow":"Semantic passport","viewer.passport.metadata":"Node metadata","viewer.passport.evidence":"Verified source evidence","viewer.passport.verified":"Verified source","viewer.passport.verificationScope":"Verified against local Git at the pinned revision. Remote access has not been checked.","viewer.passport.payload":"Payload","viewer.passport.payload.role.request":"Request","viewer.passport.payload.role.response":"Response","viewer.passport.payload.role.flow":"Flow","viewer.passport.payload.diff":"{added} added · {removed} removed · {modified} changed · {unchanged} unchanged","viewer.passport.payload.unchanged":"{count} unchanged fields","viewer.passport.payload.sample":"Sample payload (read-only)","viewer.passport.payload.after":"Payload after this change (read-only)","viewer.passport.payload.before":"Payload before this change (read-only)","viewer.passport.payload.field.added":"Added {path}: {after}","viewer.passport.payload.field.removed":"Removed {path}: {before}","viewer.passport.payload.field.modified":"Changed {path}: {before} → {after}","viewer.passport.payload.field.unchanged":"{path}: {after}","viewer.passport.reach":"Authored reach","viewer.passport.reach.trace":"Trace authored reachability","viewer.passport.upstream":"Upstream","viewer.passport.downstream":"Downstream","viewer.passport.upstream.trace":"Trace upstream authored reachability","viewer.passport.downstream.trace":"Trace downstream authored reachability","viewer.passport.close":"Close semantic passport","viewer.passport.move":"Move semantic passport. Drag, use arrow keys, or press Home to reset.","viewer.passport.copy":"Copy link","viewer.passport.copy.focus":"Copy link to focused node","viewer.passport.relations":"Relations","viewer.passport.relations.show":"Show connected relationships","viewer.passport.relations.hide":"Hide connected relationships","viewer.passport.relations.list":"Connected relationships","viewer.passport.copyRelation":"Copy relation","viewer.passport.copyNode":"Copy node","viewer.passport.copyPinned":"Copy link to pinned relationship","viewer.passport.copySource":"Copy link to source node","viewer.passport.copy.focused.success":"Focused node link copied","viewer.passport.copy.pinned.success":"Pinned relationship link copied","viewer.passport.copy.focused.failed":"Could not copy focused node link","viewer.passport.copy.pinned.failed":"Could not copy pinned relationship link","viewer.passport.relationship.none":"No connected relationships","viewer.passport.relationship.count.one":"{count} relation","viewer.passport.relationship.count.other":"{count} relations","viewer.passport.relationship.show.one":"Show {count} connected relationship","viewer.passport.relationship.show.other":"Show {count} connected relationships","viewer.passport.relationship.summary":"{out} outgoing · {in} incoming{loops}","viewer.passport.relationship.loops":" · {count} loop","viewer.passport.relationship.explorer":"Direct relationship explorer","viewer.passport.relationship.help":"Use arrow keys to explore relationships. Press Enter or Space to pin details; Escape clears.","viewer.passport.relationship.loopsBack":"loops back","viewer.passport.relationship.connectsTo":"connects to","viewer.passport.relationship.connectsFrom":"connects from","viewer.passport.relationship.pinned":"Pinned relationship · {from} → {to} · {label}","viewer.passport.relationship.inspect":"Inspect relationship {index} of {total}: {from} to {to}, {label}. Press Enter for details.","viewer.passport.relationship.group.out":"Outgoing","viewer.passport.relationship.group.in":"Incoming","viewer.passport.relationship.group.loop":"Self loops","viewer.passport.relationship.row":"{group}: {relationship}, {neighbor}","viewer.passport.relationship.direction.out":"OUT →","viewer.passport.relationship.direction.in":"← IN","viewer.passport.relationship.direction.loop":"LOOP","viewer.passport.sourceCount.one":"{count} verified source reference","viewer.passport.sourceCount.other":"{count} verified source references","viewer.passport.repository.open":"Open verified repository revision {revision}","viewer.passport.source.open":"Open verified source {path} at revision {revision}","viewer.passport.source.openLink":"Open ↗","viewer.passport.reach.upstream.one":"Trace {count} upstream authored node","viewer.passport.reach.upstream.other":"Trace {count} upstream authored nodes","viewer.passport.reach.downstream.one":"Trace {count} downstream authored node","viewer.passport.reach.downstream.other":"Trace {count} downstream authored nodes","viewer.passport.reach.noUpstream":"No upstream authored nodes","viewer.passport.reach.noDownstream":"No downstream authored nodes","viewer.passport.reach.status":"{direction} · {nodes} nodes · {links} links · max {hops} hops","viewer.route.eyebrow":"Path","viewer.route.start":"Click where the path starts","viewer.route.start.find":"Find start","viewer.route.start.find.aria":"Find a route start","viewer.route.copy":"Copy link","viewer.route.copy.aria":"Copy link to traced route","viewer.route.clear":"Clear","viewer.route.clear.aria":"Clear route probe","viewer.route.traced":"Path","viewer.route.pickTwo":"Click two nodes on the diagram","viewer.route.pickOne":"Click a node on the diagram","viewer.route.controls":"Route journey controls","viewer.route.previous":"Previous route position","viewer.route.play":"Play route journey","viewer.route.pause":"Pause route journey","viewer.route.replay":"Replay route journey","viewer.route.next":"Next route position","viewer.route.journey":"Journey","viewer.route.pause.label":"Pause","viewer.route.replay.label":"Replay","viewer.route.overview":"Overview","viewer.route.overview.aria":"Show complete route overview","viewer.route.instructions":"Click a start, then an end. Paths follow the arrows.","viewer.route.destination":"Where does the path from {label} end?","viewer.route.destination.find":"Find target","viewer.route.destination.find.aria":"Find a reachable route destination","viewer.route.differentDestination":"Choose a different destination","viewer.route.distinct":"Pick two different nodes.","viewer.route.unreachable":"Cannot reach {label} from here","viewer.route.unreachable.detail":"{target} cannot be reached from {source} along the arrows. Pick a highlighted node.","viewer.route.start.instructions":"Next, pick the end. Only nodes you can reach will light up.","viewer.route.copy.success":"Traced route link copied","viewer.route.copy.failed":"Could not copy traced route link","viewer.route.position":"Route position {index} of {total}: {label}","viewer.route.step":"Step {index} of {total} · {phase} · {label}","viewer.route.motionRequired":"Automatic journey requires Live motion","viewer.route.trigger.clear":"Clear traced route","viewer.route.overview.status":"{nodes} · {hops} · shortest path","viewer.route.overview.node.one":"{count} node","viewer.route.overview.node.other":"{count} nodes","viewer.route.overview.hop.one":"{count} step","viewer.route.overview.hop.other":"{count} steps","viewer.route.phase.playing":"Playing","viewer.route.phase.complete":"Complete","viewer.route.phase.inspecting":"Inspecting","viewer.route.destination.count.one":"{count} reachable node is highlighted. Click it.","viewer.route.destination.count.other":"{count} reachable nodes are highlighted. Click one.","viewer.route.noOutgoing":"No arrows lead out of this node. Clear it and pick another start.","viewer.route.result.title":"{source} to {target}","viewer.route.finder.source.title":"Choose route start","viewer.route.finder.source.placeholder":"Search route sources","viewer.route.finder.source.empty":"No matching route sources","viewer.route.finder.source.results":"Nodes that can start a route","viewer.route.finder.source.noun":"route sources","viewer.route.finder.source.badge":"start","viewer.route.finder.target.title":"Destination from {label}","viewer.route.finder.target.placeholder":"Search reachable destinations","viewer.route.finder.target.empty":"No matching reachable destinations","viewer.route.finder.target.results":"Reachable route destinations","viewer.route.finder.target.noun":"reachable destinations","viewer.route.hop.one":"{count} hop","viewer.route.hop.other":"{count} hops","viewer.lens.eyebrow":"Semantic lens","viewer.lens.title":"Compare system roles","viewer.lens.close":"Close semantic lens","viewer.lens.instruction":"Choose up to two semantic kinds. One reveals its real traffic; two compare only direct authored relationships.","viewer.lens.kinds":"Semantic kinds","viewer.lens.choose":"Choose a kind to inspect its nodes and touching relationships.","viewer.lens.copy":"Copy link to semantic lens","viewer.lens.clear":"Clear semantic lens","viewer.lens.open":"Open semantic lens","viewer.lens.openActive":"Open active semantic lens","viewer.lens.legend":"Semantic legend","viewer.lens.legend.inspect.one":"Inspect {label}, {count} node","viewer.lens.legend.inspect.other":"Inspect {label}, {count} nodes","viewer.lens.kind.count.one":"{label}, {count} node","viewer.lens.kind.count.other":"{label}, {count} nodes","viewer.lens.compare.one":"{first} → {second}: {forward} · {second} → {first}: {reverse} · {count} direct relationship","viewer.lens.compare.other":"{first} → {second}: {forward} · {second} → {first}: {reverse} · {count} direct relationships","viewer.lens.single":"{nodes} · {relationships} · connected peers remain visible","viewer.lens.node.one":"{count} {label} node","viewer.lens.node.other":"{count} {label} nodes","viewer.lens.relationship.one":"{count} touching relationship","viewer.lens.relationship.other":"{count} touching relationships","viewer.radar.title":"Semantic radar","viewer.radar.building":"Building overview","viewer.radar.openFull":"Open full semantic radar","viewer.radar.open":"Open radar","viewer.radar.close":"Close semantic radar","viewer.radar.surface":"Diagram overview. Click a node to focus it, or use arrow keys to pan.","viewer.radar.click":"Click node","viewer.radar.drag":"Drag to pan","viewer.radar.space":"Semantic radar needs more MAP space.","viewer.radar.nodes":"Semantic diagram radar nodes","viewer.radar.focus":"Focus {label} from Semantic Radar","viewer.radar.status":"{count} nodes · {viewport}","viewer.radar.fullMap":"{count} nodes · full map","viewer.radar.compacted":"Radar compacted to avoid covering the Semantic Passport or MAP controls.","viewer.radar.cancelWaiting":"Cancel semantic radar waiting for more MAP space","viewer.radar.needsSpace":"Semantic radar needs more visible MAP space","viewer.radar.viewport.full":"full map","viewer.radar.viewport.width":"{percent}% width","viewer.radar.viewport.scale":"{percent}% viewport","viewer.nav.controls":"Diagram view controls","viewer.nav.route":"Trace a directed route","viewer.nav.route.title":"Trace route (R)","viewer.nav.route.short":"ROUTE","viewer.nav.radar":"Open semantic radar","viewer.nav.radar.title":"Semantic radar (M)","viewer.nav.radar.short":"MAP","viewer.nav.lens":"Open semantic lens","viewer.nav.lens.title":"Semantic lens (L)","viewer.nav.lens.short":"LENS","viewer.nav.find":"Find a node","viewer.nav.find.title":"Find a node (/)","viewer.outline.title":"Node index","viewer.rail.show":"Notes \u0026 index","viewer.rail.controls":"Side panel","viewer.rail.collapse":"Collapse side panel","viewer.rail.bottom":"Move panel below the diagram","viewer.rail.right":"Move panel beside the diagram","viewer.nav.guide":"Open diagram guide","viewer.nav.guide.title":"Diagram guide (?)","viewer.nav.zoomOut":"Zoom out","viewer.nav.zoomOut.title":"Zoom out (-)","viewer.nav.reset":"Reset diagram view","viewer.nav.reset.title":"Reset view (0)","viewer.nav.read":"READ","viewer.nav.zoomIn":"Zoom in","viewer.nav.zoomIn.title":"Zoom in (+)","viewer.nav.camera":"{hint}. Reset diagram view","viewer.nav.camera.title":"{semantic}{hint} · reset view (0)","viewer.nav.camera.semantic":"Semantic camera active · ","viewer.nav.level.map":"MAP","viewer.nav.level.read":"READ","viewer.nav.level.full":"FULL","viewer.nav.level.auto":"AUTO","viewer.nav.detail.map":"Zoom in to reveal relationship labels and node context","viewer.nav.detail.read":"Zoom in again to reveal tags and annotations","viewer.nav.detail.full":"Full diagram detail","viewer.intent.summary":"{label}. {out} outgoing, {in} incoming{loops}. {total} connections. Press Enter for details.","viewer.intent.loops":", {count} self loop","viewer.common.copied":"Copied","viewer.common.copyFailed":"Copy failed","viewer.common.copyLink":"Copy link","viewer.common.clear":"Clear","viewer.common.close":"Close","viewer.passport.explain":"Explain","viewer.passport.explain.show":"Show the explanation for this node","viewer.passport.explanation":"Explanation","viewer.passport.explanation.back":"{label} explanation. Activate to return to the passport","viewer.passport.explanation.backLink":"Back to passport","viewer.passport.drilldowns":"Child diagrams","viewer.passport.drilldowns.list":"Open a child diagram","viewer.passport.drilldowns.hint":"Ctrl+click or double-click opens the first entry","viewer.passport.drilldowns.open":"Open {label}","viewer.passport.back":"Back to parent","viewer.passport.back.aria":"Return to the parent diagram","viewer.nav.back":"Back","viewer.nav.back.title":"Return to the parent diagram"}}</script>
     <!-- Main Diagram -->
     <div class="diagram-container" data-detail-level="read"
          data-preset-badge-editorial-plate="ARCHIFY / PLATE 04">
@@ -8614,7 +8621,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     })();
 
     /* ============================================================
-       Export — Share Card / PNG / JPEG / WebP / SVG / WebM and clipboard
+       Export — Share Card / PNG / JPEG / WebP / SVG / Excalidraw / WebM and clipboard
 
        Raster exports are always rendered at 4x source resolution for
        maximum sharpness. The trick: we set the serialized SVG's
@@ -9249,6 +9256,451 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         a.click();
         a.remove();
         setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      }
+
+      // BEGIN bundled excalidrawScene from archify/renderers/shared/excalidraw-export.mjs
+      function excalidrawScene(svg, { preset, style, variable }) {
+        const sketch = preset === 'sketch' || style === 'sketch';
+        const roughness = sketch || ['pastel', 'playbook', 'notebook'].includes(preset) ? 1 : 0;
+        const elements = [];
+        const ids = new Set();
+        const nodes = [];
+        const frames = [];
+        const edges = new Map();
+        const directions = new Set();
+        const captions = [];
+        const guides = [];
+        const accents = [];
+        const sequence = attr(svg, 'data-sequence-column-fit') !== null;
+
+        function attr(el, name) {
+          return el?.getAttribute ? el.getAttribute(name) : el?.attrs?.find(a => a.name === name)?.value ?? null;
+        }
+        function has(el, cls) {
+          return (attr(el, 'class') || '').split(/\s+/).includes(cls);
+        }
+        function children(el) {
+          return Array.from(el.childNodes).filter(child => child.tagName);
+        }
+        function content(el, nested = false) {
+          if (!el) return '';
+          if (el.nodeName === '#text') return el.nodeValue ?? el.value;
+          const value = Array.from(el.childNodes || [], child => {
+            const gap = attr(child, 'dy') || attr(child, 'y') ? '\n' : attr(child, 'dx') ? ' ' : '';
+            return gap + content(child, true);
+          }).join('');
+          return nested ? value : value.trim();
+        }
+        function finite(value) {
+          const number = Number(value);
+          if (value == null || value === '' || !Number.isFinite(number)) throw new Error('Invalid SVG geometry.');
+          return number;
+        }
+        function box(rect) {
+          const x = finite(attr(rect, 'x') ?? 0);
+          const y = finite(attr(rect, 'y') ?? 0);
+          const width = finite(attr(rect, 'width'));
+          const height = finite(attr(rect, 'height'));
+          if (width <= 0 || height <= 0) throw new Error('Invalid diagram rectangle.');
+          return { x, y, width, height };
+        }
+
+        // Only emit literal colors. Eight-digit hex carries the palette's alpha
+        // independently of the outline, including translucent lane backgrounds.
+        function color(name, fallback = '#1e1e1e') {
+          const paint = variable('--' + name)?.trim();
+          if (/^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i.test(paint)) return paint;
+          const channels = paint?.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)$/);
+          if (!channels) return fallback;
+          const hex = n => Math.round(n).toString(16).padStart(2, '0');
+          return '#' + channels.slice(1, 4).map(hex).join('') + (channels[4] ? hex(255 * Number(channels[4])) : '');
+        }
+        function tone(el, prefix) {
+          return (attr(el, 'class') || '').split(/\s+/).find(cls => cls.startsWith(prefix))?.slice(prefix.length);
+        }
+        function textColor(el) {
+          const key = tone(el, 't-');
+          if (key === 'muted' || key === 'dim') return color('text-' + key, color('text-muted'));
+          if (key?.startsWith('edge-')) return color(key === 'edge-default' ? 'edge-label' : 'arrow-' + key.slice(5));
+          return key ? color(key + '-stroke', color('text')) : color('text');
+        }
+        function hash(id) {
+          let value = 2166136261;
+          for (let i = 0; i < id.length; i++) value = Math.imul(value ^ id.charCodeAt(i), 16777619);
+          return (value & 0x7fffffff) || 1;
+        }
+        function add(type, id, fields) {
+          if (ids.has(id)) throw new Error('Duplicate diagram element: ' + id);
+          ids.add(id);
+          const element = {
+            id, type, angle: 0, strokeColor: color('text'), backgroundColor: 'transparent',
+            fillStyle: 'solid', strokeWidth: 1, strokeStyle: 'solid', roughness,
+            opacity: 100, groupIds: [], frameId: null, index: null, roundness: null,
+            seed: hash(id), version: 1, versionNonce: hash('version-' + id),
+            isDeleted: false, boundElements: [], updated: 1, link: null, locked: false,
+            ...fields,
+          };
+          for (const n of [element.x, element.y, element.width, element.height]) finite(n);
+          if (element.width < 0 || element.height < 0 || (!element.width && !element.height)) {
+            throw new Error('Empty or invalid diagram element: ' + id);
+          }
+          elements.push(element);
+          return element;
+        }
+
+        // Deterministic advances avoid a canvas/font-loading dependency in either
+        // host. Leave the editor room to remeasure Excalifont and CJK fallbacks.
+        function advance(line) {
+          let width = 0;
+          for (const ch of line) {
+            width += /[^\u0000-\u02ff]/.test(ch) ? 1 : /[ilj.,'! |:]/.test(ch) ? 0.32 : /[MW@%]/.test(ch) ? 0.92 : 0.62;
+          }
+          return width;
+        }
+        function wrap(line, limit) {
+          const lines = [];
+          let part = '';
+          let width = 0;
+          for (const word of line.split(' ')) {
+            const next = advance(word);
+            if (part && width + advance(' ') + next > limit) {
+              lines.push(part);
+              part = '';
+              width = 0;
+            }
+            width += (part ? advance(' ') : 0) + next;
+            part += (part ? ' ' : '') + word;
+          }
+          return [...lines, part];
+        }
+        function longest(lines) {
+          return lines.reduce((width, line) => Math.max(width, advance(line)), 1);
+        }
+        function text(value, x, y, size, strokeColor, align = 'left', container = null) {
+          if (!value) return;
+          let lines = value.split('\n');
+          let units = longest(lines);
+          const lineHeight = 1.25;
+          let fontSize = size;
+          if (container?.type === 'rectangle') {
+            const w = Math.max(1, container.width - 12);
+            const h = Math.max(1, container.height - 10);
+            fontSize = Math.min(size, w / units, h / (lineHeight * lines.length));
+            // Wrap long descriptions when a second line buys a larger readable
+            // label. Keep the authored line breaks for subsequent text edits.
+            for (let candidate = Math.min(10, size); candidate > fontSize + 0.5; candidate -= 0.5) {
+              const wrapped = lines.flatMap(line => wrap(line, w / candidate));
+              if (wrapped.length * lineHeight * candidate > h) continue;
+              const widest = longest(wrapped);
+              if (widest * candidate > w) continue;
+              units = widest;
+              lines = wrapped;
+              fontSize = candidate;
+              break;
+            }
+          }
+          const width = units * fontSize;
+          const height = fontSize * lineHeight * lines.length;
+          const id = container ? 'text-' + container.id : 'caption-' + elements.length;
+          if (container) container.boundElements.push({ type: 'text', id });
+          return add('text', id, {
+            groupIds: container?.groupIds ?? [],
+            x: x - (align === 'center' ? width / 2 : align === 'right' ? width : 0),
+            y: y - (container ? height / 2 : fontSize), width, height,
+            strokeColor, fontFamily: 5, fontSize, lineHeight, text: lines.join('\n'), originalText: value,
+            textAlign: align, verticalAlign: container ? 'middle' : 'top',
+            containerId: container?.id ?? null, autoResize: true,
+          });
+        }
+        function caption(el) {
+          const first = children(el)[0];
+          const anchor = attr(el, 'text-anchor');
+          return text(content(el), finite(attr(el, 'x') ?? attr(first, 'x') ?? 0), finite(attr(el, 'y') ?? attr(first, 'y') ?? 0),
+            finite(attr(el, 'font-size') || 12), textColor(el), anchor === 'middle' ? 'center' : anchor === 'end' ? 'right' : 'left');
+        }
+
+        function frame(rect, index) {
+          const region = has(rect, 'c-region');
+          const security = has(rect, 'c-security-group');
+          const kind = region ? 'cloud' : security ? 'security' : 'lane';
+          const paint = region ? 'sketch-region' : security ? 'sketch-sg' : 'lane';
+          const fill = color(paint + '-fill', color(kind + '-fill'));
+          const boundary = add('rectangle', 'frame-' + index, {
+            ...box(rect), strokeStyle: 'dashed', roundness: { type: 3 },
+            strokeColor: color(paint + '-stroke', color(kind + '-stroke')),
+            backgroundColor: fill.length === 7 ? fill + '30' : fill,
+          });
+          const title = attr(rect, 'data-composition-frame-label');
+          if (title && !captionValues.has(title)) {
+            text(title, boundary.x + 10, boundary.y + 16, 11, boundary.strokeColor);
+          }
+        }
+
+        function paintedRect(rect, id, kind, fillStyle = 'solid') {
+          const width = finite(attr(rect, 'stroke-width') || 1);
+          return add('rectangle', id, {
+            ...box(rect), roundness: { type: 3 }, fillStyle,
+            strokeColor: color(kind + '-stroke', color('external-stroke')),
+            backgroundColor: color(kind + '-fill', color('external-fill')),
+            // Fractional SVG pen widths can leave empty hachures in the editor.
+            strokeWidth: fillStyle === 'hachure' ? Math.max(1, Math.round(width)) : width || 1,
+          });
+        }
+
+        function node(group) {
+          const parts = children(group);
+          const rect = parts.find(el => el.tagName === 'rect' && attr(el, 'data-animate') === 'node')
+            || parts.find(el => el.tagName === 'rect' && !has(el, 'c-mask') && attr(el, 'data-tree-stack') === null);
+          const kind = tone(rect, 'c-') || attr(group, 'data-node-kind') || 'external';
+          const id = 'node-' + attr(group, 'data-node-id');
+          const card = paintedRect(rect, id, kind, sketch ? 'hachure' : 'solid');
+          const labels = parts.filter(el => el.tagName === 'text');
+          const heading = labels.find(el => attr(el, 'data-node-label') !== null) || labels[0];
+          const label = attr(group, 'data-node-label') || content(heading);
+          const sublabel = attr(group, 'data-node-sublabel') || content(labels.find(el =>
+            el !== heading && (has(el, 't-muted') || !attr(el, 'class'))));
+          const size = finite(attr(heading, 'font-size') || 14);
+          // A Waterfall bar encodes duration and can be narrower than one glyph.
+          // Bind the name in its own column and group it with the unscaled bar
+          // and duration. The full timing description stays on the bar.
+          if (attr(group, 'data-waterfall-start') !== null && timeAxis && heading) {
+            card.groupIds = ['row-' + id];
+            card.customData = { sublabel };
+            const row = box(parts.find(el => has(el, 'wf-row')));
+            const x = finite(attr(heading, 'x')) - 6;
+            const cell = add('rectangle', 'operation-' + id, {
+              x, y: row.y, width: finite(attr(timeAxis, 'x1')) - x - 4, height: row.height,
+              strokeColor: 'transparent', groupIds: card.groupIds,
+            });
+            text(label, cell.x + cell.width / 2, cell.y + cell.height / 2, size, color('text'), 'center', cell);
+            for (const el of labels) {
+              if (el === heading) continue;
+              const entry = caption(el);
+              if (entry) entry.groupIds = card.groupIds;
+            }
+            return;
+          }
+          const time = labels.find(el => has(el, 'tl-time'));
+          const tag = attr(group, 'data-node-tag');
+          const lines = [time ? content(time) + ' · ' + label : label, sublabel].filter(Boolean);
+          if (tag && !lines.includes(tag) && labels.some(el => content(el) === tag)) lines.push(tag);
+          // ER fields and Class signatures share a baseline across several text
+          // runs. Keep one editable row per baseline inside the bound label.
+          for (const section of parts) {
+            if (attr(section, 'data-er-row') === null && attr(section, 'data-class-compartment') === null) continue;
+            const rows = new Map();
+            for (const run of children(section).filter(el => el.tagName === 'text')) {
+              const y = attr(run, 'y');
+              rows.set(y, [rows.get(y), content(run)].filter(Boolean).join(' '));
+            }
+            lines.push(...rows.values());
+          }
+          text(lines.join('\n'), card.x + card.width / 2, card.y + card.height / 2, size, color('text'), 'center', card);
+        }
+
+        // Archify's composition points are the route before corner rounding and
+        // crossover masks. Older paths and Waterfall guides carry only SVG commands.
+        function route(path) {
+          const encoded = attr(path, 'data-composition-points');
+          if (encoded) return encoded.split(';').map(pair => {
+            const values = pair.split(',');
+            if (values.length !== 2) throw new Error('Invalid SVG route points.');
+            return values.map(finite);
+          });
+          const d = attr(path, 'data-sk-orig-d') || attr(path, 'd') || '';
+          const tokens = d.match(/[a-z]|[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi) || [];
+          const points = [];
+          let command, x = 0, y = 0;
+          for (let i = 0; i < tokens.length;) {
+            if (/^[a-z]$/i.test(tokens[i])) command = tokens[i++];
+            if (!command || !/^[MLHVQ]$/i.test(command)) throw new Error('Unsupported diagram path.');
+            const relative = command === command.toLowerCase();
+            const originX = relative ? x : 0;
+            const originY = relative ? y : 0;
+            if (/q/i.test(command)) {
+              points.push([originX + finite(tokens[i++]), originY + finite(tokens[i++])]);
+            }
+            if (!/v/i.test(command)) x = originX + finite(tokens[i++]);
+            if (!/h/i.test(command)) y = originY + finite(tokens[i++]);
+            points.push([x, y]);
+          }
+          return points;
+        }
+        function arrowhead(marker) {
+          if (!marker || marker === 'none') return null;
+          if (marker.includes('#cl-triangle')) return 'triangle_outline';
+          if (marker.includes('#cl-diamond')) return marker.includes('hollow') ? 'diamond_outline' : 'diamond';
+          if (marker.includes('#er-many')) return marker.includes('optional') ? 'cardinality_zero_or_many' : 'cardinality_many';
+          if (marker.includes('#er-one')) return marker.includes('optional') ? 'cardinality_zero_or_one' : 'cardinality_one';
+          return 'arrow';
+        }
+        function linear(type, id, coords, fields) {
+          if (coords.length < 2) throw new Error('Incomplete diagram route.');
+          const [x, y] = coords[0];
+          const points = coords.map(([px, py]) => [finite(px - x), finite(py - y)]);
+          const span = axis => points.reduce((max, p) => Math.max(max, p[axis]), 0)
+            - points.reduce((min, p) => Math.min(min, p[axis]), 0);
+          return add(type, id, {
+            x, y, width: span(0), height: span(1), points,
+            startBinding: null, endBinding: null, startArrowhead: null, endArrowhead: null,
+            lastCommittedPoint: null, ...fields,
+          });
+        }
+        function edgePaint(path, group) {
+          const key = name => attr(path, name) ?? attr(group, name);
+          const variant = tone(path, 'a-') || key('data-edge-variant');
+          const dash = key('stroke-dasharray');
+          const dashed = (dash && dash !== 'none') || ['security', 'dashed', 'return'].includes(variant)
+            || has(path, 'cl-dashed') || key('data-edge-role') === 'return';
+          const hue = tone(path, 'tree-hue-');
+          const stroke = color('arrow-' + variant, color('arrow'));
+          return {
+            strokeStyle: dashed ? 'dashed' : 'solid',
+            strokeWidth: finite(key('data-sk-orig-sw') || key('stroke-width') || 1.5),
+            strokeColor: hue ? color(hue + '-stroke', stroke) : stroke,
+          };
+        }
+        function arrow({ path, group, labels }, index) {
+          if (!path) throw new Error('Missing diagram edge path.');
+          const key = name => attr(path, name) ?? attr(group, name);
+          const id = key('data-edge-id') ? 'edge-' + key('data-edge-id') : 'route-' + (key('data-edge-key') || index);
+          const coords = route(path);
+          let startArrowhead = arrowhead(key('marker-start'));
+          let endArrowhead = arrowhead(key('marker-end'));
+          // The Class renderer reverses the painted bus, but leaves the original
+          // composition points in logical source-to-target order.
+          if (key('data-class-bus') && key('data-composition-points')) [startArrowhead, endArrowhead] = [endArrowhead, startArrowhead];
+          if (!startArrowhead && key('marker-end') === null && !has(path, 'cl-relationship') && !has(path, 'wf-guide')) endArrowhead = 'arrow';
+          // A smooth spline through right-angle bends can cut through a card.
+          // Excalidraw's elbow arrows keep the original orthogonal segments.
+          const elbowed = coords.length > 2 && coords.every(([x, y], i) =>
+            !i || x === coords[i - 1][0] || y === coords[i - 1][1]);
+          const edge = linear('arrow', id, coords, {
+            startArrowhead, endArrowhead, roundness: { type: 2 }, elbowed, ...edgePaint(path, group),
+          });
+          const label = labels[0];
+          const lines = [key('data-edge-label') || content(label)];
+          for (const extra of labels.slice(1)) {
+            // The classification moves with the Dataflow label. Use its semantic
+            // class because Viewer cleanup removes progressive detail attributes.
+            if (!sequence && has(extra, 't-dim')) lines.push(content(extra));
+            else captions.push(extra);
+          }
+          const value = lines.filter(Boolean).join('\n');
+          if (value) {
+            const size = finite(attr(label, 'font-size') || 11);
+            const center = Math.floor(coords.length / 2);
+            const mid = axis => (coords[center][axis] + coords[Math.floor((coords.length - 1) / 2)][axis]) / 2;
+            const tx = finite(attr(label, 'x') ?? mid(0));
+            const ty = attr(label, 'y') === null ? mid(1) : finite(attr(label, 'y')) - size * 0.35;
+            const bound = text(value, tx, ty, size, label ? textColor(label) : edge.strokeColor, 'center', edge);
+            // Native labels snap to the arrow midpoint. Stagger reciprocal vertical
+            // transitions towards their respective sources so the labels stay legible.
+            if (!edge.width && edge.height && directions.has(JSON.stringify([key('data-edge-to'), key('data-edge-from')]))) {
+              bound.labelPosition = Math.max(0.3, 0.5 - bound.height / edge.height);
+              bound.x = edge.x - bound.width / 2;
+              bound.y = edge.y + edge.points.at(-1)[1] * bound.labelPosition - bound.height / 2;
+            }
+          }
+        }
+
+        function edgeFor(el) {
+          const from = attr(el, 'data-edge-from');
+          const to = attr(el, 'data-edge-to');
+          if (from && to) directions.add(JSON.stringify([from, to]));
+          const index = attr(el, 'data-edge-key');
+          const key = index !== null ? 'index-' + index : attr(el, 'data-edge-id') ? 'id-' + attr(el, 'data-edge-id') : el;
+          if (!edges.has(key)) edges.set(key, { labels: [] });
+          return edges.get(key);
+        }
+        function accent(el, index) {
+          const id = 'accent-' + index;
+          if (el.tagName === 'rect') {
+            paintedRect(el, id, tone(el, 'c-'));
+          } else if (el.tagName === 'path') {
+            linear('line', id, route(el), edgePaint(el));
+          } else {
+            const r = finite(attr(el, 'r'));
+            const fill = tone(el, 't-') ? textColor(el) : color('arrow-emphasis');
+            add('rectangle', id, {
+              x: finite(attr(el, 'cx')) - r, y: finite(attr(el, 'cy')) - r, width: 2 * r, height: 2 * r,
+              strokeColor: fill, backgroundColor: fill, roundness: { type: 3 },
+            });
+          }
+        }
+        function visit(el, edge) {
+          const tag = el.tagName;
+          if (['defs', 'style', 'script', 'metadata', 'symbol', 'marker', 'svg'].includes(tag)
+            || ['data-sketch-art', 'data-tree-toggle', 'data-tree-expand-all', 'data-ambient-flow-overlay']
+              .some(name => attr(el, name) !== null)) return;
+          if (tag === 'g' && attr(el, 'data-node-id') !== null) {
+            nodes.push(el);
+            return;
+          }
+          if (tag === 'g' && attr(el, 'data-edge-from') !== null) {
+            edge = edgeFor(el);
+            edge.group = el;
+          }
+          if (tag === 'g' && attr(el, 'data-legend-semantic-kind') !== null) {
+            const swatch = children(el).find(item => item.tagName === 'circle'
+              || (item.tagName === 'rect' && tone(item, 'c-')) || (item.tagName === 'path' && tone(item, 'a-')));
+            if (swatch) accents.push(swatch);
+          }
+          if (tag === 'rect' && ['c-region', 'c-security-group', 'c-lane', 'tl-lane'].some(cls => has(el, cls))) {
+            frames.push(el);
+          } else if (sequence && tag === 'rect' && el.parentNode === svg && tone(el, 'c-') && !has(el, 'c-mask')) {
+            accents.push(el);
+          } else if (tag === 'path' && (edge || attr(el, 'data-edge-from') !== null || attr(el, 'data-composition-edge-from') !== null || has(el, 'tree-edge'))) {
+            (edge || edgeFor(el)).path = el;
+          } else if (tag === 'text') {
+            (edge ? edge.labels : captions).push(el);
+          } else if (tag === 'line' && ['tl-lane-line', 'tl-stem', 'tl-axis', 'wf-axis'].some(cls => has(el, cls))) {
+            guides.push([[finite(attr(el, 'x1')), finite(attr(el, 'y1'))], [finite(attr(el, 'x2')), finite(attr(el, 'y2'))]]);
+          } else if (sequence && tag === 'path' && el.parentNode === svg && has(el, 'a-default') && attr(el, 'stroke-dasharray')) {
+            guides.push(route(el));
+          }
+          if (tag === 'g' || tag === 'a') {
+            for (const child of children(el)) visit(child, edge);
+          }
+        }
+        const roots = children(svg);
+        const timeAxis = roots.find(el => has(el, 'wf-axis'));
+        for (const el of roots) visit(el);
+        if (!nodes.length) throw new Error('The diagram SVG contains no Archify nodes.');
+        const captionValues = new Set(captions.map(el => content(el)));
+        frames.forEach(frame);
+        guides.forEach((points, index) => linear('line', 'guide-' + index, points, {
+          strokeColor: color('lane-stroke'), strokeStyle: sequence ? 'dashed' : 'solid',
+          roughness: 0,
+        }));
+        accents.forEach(accent);
+        Array.from(edges.values()).forEach(arrow);
+        nodes.forEach(node);
+        const title = content(roots.find(el => el.tagName === 'title'));
+        if (title && !captionValues.has(title)) {
+          const [x, y] = (attr(svg, 'viewBox') || '0 0').trim().split(/[\s,]+/).map(finite);
+          text(title, x + 24, y - 16, 22, color('text'));
+        }
+        captions.forEach(caption);
+        return {
+          type: 'excalidraw', version: 2, source: 'https://archify.si', elements,
+          appState: { viewBackgroundColor: color('bg', '#ffffff'), gridSize: null }, files: {},
+        };
+      }
+      // END bundled excalidrawScene
+
+      function downloadExcalidraw(base) {
+        var clone = document.querySelector('.diagram-container svg').cloneNode(true);
+        var canonical = cleanExportClone(clone);
+        var root = document.documentElement;
+        var colors = getComputedStyle(root);
+        var scene = excalidrawScene(clone, {
+          preset: root.getAttribute('data-preset') || 'classic',
+          variable: function (name) { return colors.getPropertyValue(name); }
+        });
+        var blob = new Blob([JSON.stringify(scene, null, 2) + '\n'], { type: 'application/vnd.excalidraw+json' });
+        recordExportReceipt('excalidraw', blob, canonical);
+        download(blob, base + '.excalidraw');
       }
 
       // Conservative upper bound on total canvas pixels. Older Safari on iOS
@@ -9919,7 +10371,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       // canvas.toBlob('image/webp') silently returns a PNG on browsers without
       // WebP encoding (older Safari), so detect explicitly.
       function supports(format) {
-        if (format === 'svg' || format === 'svg-light' || format === 'svg-dark' || format === 'png') return true;
+        if (format === 'svg' || format === 'svg-light' || format === 'svg-dark' || format === 'png' || format === 'excalidraw') return true;
         if (format === 'webm') return canRecordMotion();
         var mime = format === 'jpeg' ? 'image/jpeg' : 'image/webp';
         try {
@@ -10027,7 +10479,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       });
 
       function runExport(format) {
-        if (['svg', 'svg-light', 'svg-dark', 'png', 'jpeg', 'webp', 'webm'].indexOf(format) === -1) {
+        if (['svg', 'svg-light', 'svg-dark', 'png', 'jpeg', 'webp', 'excalidraw', 'webm'].indexOf(format) === -1) {
           return Promise.reject(exportError('viewer.export.unsupported'));
         }
         var base = diagramFilename();
@@ -10043,6 +10495,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
               recordExportReceipt('svg', blob, d.canonicalStateClean);
               download(blob, base + (svgTheme === 'auto' ? '' : '-' + svgTheme) + '.svg');
             })
+          : format === 'excalidraw'
+            ? Promise.resolve().then(function () { downloadExcalidraw(base); })
           : format === 'webm'
             ? recordWebm().then(function (blob) {
                 document.documentElement.setAttribute('data-last-motion-bytes', String(blob.size));

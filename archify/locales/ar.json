@@ -157,6 +157,8 @@
   "viewer.export.svg.light.hint": "فاتحٌ دومًا",
   "viewer.export.svg.dark": "SVG · داكن",
   "viewer.export.svg.dark.hint": "داكنٌ دومًا",
+  "viewer.export.excalidraw": "Excalidraw (.excalidraw)",
+  "viewer.export.excalidraw.hint": "أشكال ونصوص قابلة للتعديل",
   "viewer.export.motion6s": "حركة ٦ ثوانٍ",
   "viewer.export.unsupported": "لا يدعمه هذا المتصفح",
   "viewer.export.clipboardUnsupported": "كتابةُ صورة في الحافظة لا يدعمها هذا المتصفح",

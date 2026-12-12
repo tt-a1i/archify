@@ -137,6 +137,8 @@
   "viewer.export.vectorMotion": "Vektor und Bewegung",
   "viewer.export.vectorMotion.heading": "Vektor & Bewegung",
   "viewer.export.editable": "Editierbarer Vektor",
+  "viewer.export.excalidraw": "Excalidraw (.excalidraw)",
+  "viewer.export.excalidraw.hint": "Bearbeitbare Formen und Texte",
   "viewer.export.motion6s": "6-Sekunden-Bewegung",
   "viewer.export.unsupported": "Von diesem Browser nicht unterstützt",
   "viewer.export.clipboardUnsupported": "Bild-Zwischenablage wird von diesem Browser nicht unterstützt",
