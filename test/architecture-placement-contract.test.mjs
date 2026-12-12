@@ -109,6 +109,60 @@ test('automatic architecture keeps reciprocal elbows separate on a shared endpoi
     properSegmentIntersection(outgoing[index], end, incoming[otherIndex], otherEnd))));
 });
 
+function assertOrderIndependentLayout(ids, links, permutation, size) {
+  const edges = links.map(([from, to, label, variant]) => ({ from, to, label, variant }));
+  function layout(connections) {
+    const compiled = compileArchitecture({
+      schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
+      meta: { title: 'Service flow', quality_profile: 'showcase' },
+      components: ids.map(id => ({ id, label: id, type: 'backend', size })),
+      connections: Object.freeze(connections),
+    });
+    compiled.validateArchitecture();
+    const report = compiled.buildLayoutReport();
+    assert.deepEqual(report.connections.map(({ from, to, label }) => [from, to, label]),
+      connections.map(({ from, to, label }) => [from, to, label ?? null]));
+    assert.deepEqual(compiled.composition.labels.map(({ relationIndex, label }) => [relationIndex, label]),
+      connections.flatMap((edge, i) => edge.label ? [[i, edge.label]] : []));
+    return { components: report.components, routes: edges.map(edge => report.connections[connections.indexOf(edge)]) };
+  }
+  const original = layout(edges);
+  assert.deepEqual(layout(permutation.map(i => edges[i])), original);
+  return original;
+}
+
+test('competing automatic labels on a return path keep their anchors when two links trade places', () => {
+  assertOrderIndependentLayout(['parser', 'store', 'queue', 'worker'], [
+    ['parser', 'store', 'Save post', 'emphasis'],
+    ['store', 'queue', 'Send notice', 'emphasis'],
+    ['queue', 'worker', 'Dispatch', 'emphasis'],
+    ['worker', 'store', 'Store final result', 'emphasis'],
+    ['queue', 'parser', 'Try once'],
+  ], [2, 1, 0, 3, 4], [160, 70]);
+});
+
+test('parallel links without IDs keep their own routes and label indices after an unlabeled link', () => {
+  assertOrderIndependentLayout(['client', 'api', 'db'], [
+    ['client', 'api'], ['api', 'db', 'Read'], ['api', 'db', 'Write'],
+  ], [0, 2, 1]);
+});
+
+test('swapping unlabeled leaves keeps the first terminal component on the straight path', () => {
+  const { routes } = assertOrderIndependentLayout(['client', 'api', 'worker', 'db', 'log'], [
+    ['client', 'api'], ['api', 'worker'], ['worker', 'db'], ['worker', 'log'],
+  ], [0, 1, 3, 2]);
+  assert.equal(routes.find(route => route.to === 'db').points.length, 2);
+});
+
+test('equal branches joining a shared store need at most one bend per link in either order', () => {
+  const { routes } = assertOrderIndependentLayout(['intake', 'parse', 'index', 'store', 'backup', 'client'], [
+    ['intake', 'parse', undefined, 'emphasis'], ['parse', 'store', undefined, 'emphasis'],
+    ['intake', 'index', undefined, 'emphasis'], ['index', 'store', undefined, 'emphasis'],
+    ['client', 'backup', undefined, 'emphasis'], ['backup', 'store'],
+  ], [0, 3, 2, 1, 4, 5], [150, 70]);
+  assert.ok(routes.every(route => route.points.length <= 3));
+});
+
 test('architecture placement reports conflicting grid fields before publishing an artifact', async t => {
   const { input, output, run } = workspace(t);
   const spec = mixedPlacementSpec();
