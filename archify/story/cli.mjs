@@ -24,7 +24,7 @@ import {
 import { publishStorySvgOutputs, writeStoryOutput } from './output.mjs';
 import { compileBrief, MAX_BRIEF_EXCERPT_LINES } from './story-plan.mjs';
 import { buildStoryPptx } from './story-pptx.mjs';
-import { buildStoryStageHtml } from './story-stage-html.mjs';
+import { buildStoryStageHtml, stageDimensions } from './story-stage-html.mjs';
 import { compileStorySvg, createCompiledStoryTheme } from './story-svg.mjs';
 import { BAKE_PRESETS, BAKE_THEMES, authoredPreset, bakeSvg, extractCanonicalSvg, loadViewerStyles } from './svg-bake.mjs';
 import { buildStory, draftStory, readStoryView, scanStory } from './tool.mjs';
@@ -36,7 +36,7 @@ const CHOREO_ACTIONS = new Set(['validate', 'svg', 'stage', 'video', 'pptx']);
 const PPTX_USAGE = 'archify story pptx <story.json|choreography.json> <output.pptx> [--theme light|dark] [--preset name] [--repo-root path] [--json]\n'
   + '  archify story pptx <native.html> <brief.json|plan.json> <output.pptx> [options]\n'
   + 'A standalone Story needs diagram facts in the JSON or the .source.json file from story draft.';
-const VALUE_FLAGS = new Set(['--repo-root', '--theme', '--preset', '--quality', '--format', '--fps', '--start', '--seconds']);
+const VALUE_FLAGS = new Set(['--repo-root', '--theme', '--preset', '--quality', '--aspect', '--format', '--fps', '--start', '--seconds']);
 
 function runGit(repoRoot, args) {
   return spawnSync('git', ['--no-replace-objects', '-C', repoRoot, ...args], {
@@ -217,7 +217,7 @@ function takeFlagValue(name, args, index) {
 function parseChoreographyArgs(args, action) {
   const options = {
     json: false, still: false, repoRoot: undefined, theme: undefined, preset: undefined, quality: undefined,
-    format: undefined, fps: undefined, start: undefined, seconds: undefined, positional: [],
+    aspect: undefined, format: undefined, fps: undefined, start: undefined, seconds: undefined, positional: [],
   };
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
@@ -233,6 +233,12 @@ function parseChoreographyArgs(args, action) {
     }
     if (arg === '--theme') { options.theme = takeFlagValue('--theme', args, i); i += 1; continue; }
     if (arg === '--preset') { options.preset = parseEnumFlag('--preset', takeFlagValue('--preset', args, i), BAKE_PRESETS); i += 1; continue; }
+    if (arg === '--aspect') {
+      if (action !== 'stage' && action !== 'video') throw new Error('--aspect is supported for story stage and video only.');
+      if (options.aspect) throw new Error('--aspect may only be specified once.');
+      options.aspect = parseEnumFlag(arg, takeFlagValue(arg, args, i), ['16:9', '9:16']);
+      i += 1; continue;
+    }
     if (arg === '--quality') { options.quality = parseEnumFlag('--quality', takeFlagValue('--quality', args, i), ['standard', 'showcase']); i += 1; continue; }
     if (arg === '--format') {
       if (action !== 'video') throw new Error('--format is supported for story video only.');
@@ -778,14 +784,14 @@ async function runStorySvgCommand(spec, opts) {
   return result;
 }
 
-function compileStoryStage(bundle, defaultTheme) {
+function compileStoryStage(bundle, defaultTheme, aspect) {
   const stageSvg = compileStorySvg({
     plan: bundle.plan, bakedViews: bundle.bakedViews, viewTypes: bundle.viewTypes,
     theme: defaultTheme, preset: bundle.resolvedPreset, styles: bundle.styles,
-    reducedMotionFallback: false, switchable: true,
+    reducedMotionFallback: false, switchable: true, aspect,
   }).svg;
   return buildStoryStageHtml({
-    plan: bundle.plan, stageSvg, defaultTheme, preset: bundle.resolvedPreset, styles: bundle.styles,
+    plan: bundle.plan, stageSvg, defaultTheme, preset: bundle.resolvedPreset, styles: bundle.styles, aspect,
   });
 }
 
@@ -880,7 +886,7 @@ async function runStoryVideoCommand(spec, opts, defaultTheme) {
     });
   }
 
-  const html = compileStoryStage(bundle, defaultTheme);
+  const html = compileStoryStage(bundle, defaultTheme, opts.aspect);
 
   const buffer = await renderStageVideoViaChrome({ html, format, fps, start, seconds });
   const safeVideo = writeValidatedStoryFile({
@@ -896,8 +902,8 @@ async function runStoryVideoCommand(spec, opts, defaultTheme) {
     id: bundle.plan.id,
     title: bundle.plan.title,
     format,
-    width: 1920,
-    height: 1080,
+    ...(opts.aspect === '9:16' ? { aspect: opts.aspect } : {}),
+    ...stageDimensions(opts.aspect),
     fps,
     start,
     seconds,
@@ -915,7 +921,7 @@ async function runStoryVideoCommand(spec, opts, defaultTheme) {
 async function runStoryStageCommand(spec, opts, defaultTheme) {
   const bundle = await prepareStageBundle(spec, opts, defaultTheme);
   const allInputPaths = [...new Set([...spec.inputPaths, ...bundle.inputPaths])];
-  const html = compileStoryStage(bundle, defaultTheme);
+  const html = compileStoryStage(bundle, defaultTheme, opts.aspect);
   const safeHtml = writeValidatedStoryFile({
     requestedOutput: opts.positional.at(-1),
     requiredExtension: '.html',
@@ -926,6 +932,7 @@ async function runStoryStageCommand(spec, opts, defaultTheme) {
     ok: true,
     command: 'story',
     action: 'stage',
+    ...(opts.aspect === '9:16' ? { aspect: opts.aspect, ...stageDimensions(opts.aspect) } : {}),
     id: bundle.plan.id,
     title: bundle.plan.title,
     duration: bundle.plan.duration,
@@ -962,6 +969,11 @@ export async function commandStory(args) {
     }
 
     if (action === 'pptx' && args.length === 2 && args[1] === '--help') return cliConsole().log(PPTX_USAGE);
+    if (['stage', 'video'].includes(action) && args.length === 2 && args[1] === '--help') {
+      const output = action === 'stage' ? '<output.html>' : '<output.mp4|output.webm> [--format mp4|webm] [--fps 1-120] [--start seconds] [--seconds seconds]';
+      return cliConsole().log(`archify story ${action} <choreography.json | native.html brief.json> ${output} [--aspect 16:9|9:16] [--theme light|dark] [--preset name] [--quality standard|showcase] [--repo-root path] [--json]\n`
+        + 'Export landscape 1920 × 1080 by default or use --aspect 9:16 for portrait 1080 × 1920.');
+    }
     const opts = parseChoreographyArgs(args, action);
     [action] = opts.positional;
     inputForError = opts.positional[1] && path.resolve(cliCwd(), opts.positional[1]);

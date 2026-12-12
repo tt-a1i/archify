@@ -1267,3 +1267,34 @@ test('camera framing respects timed focus ops, wide targets, detail backdrop, de
   const cdSvg = cdCompiled.renderAnimatedSvg().svg;
   assert.ok(cdSvg.includes(':not([data-edge-id="e_mw"] *)'), 'edge dim selector excludes nested descendants to avoid double dimming');
 });
+
+test('portrait connect framing bounds H/V waterfall links instead of falling back to overview', () => {
+  const wfSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 700">
+    <g data-node-id="r1"><rect x="40" y="40" width="220" height="40"/></g>
+    <g data-node-id="r2"><rect x="80" y="100" width="220" height="40"/></g>
+    <g data-node-id="r8"><rect x="640" y="620" width="220" height="40"/></g>
+    <g data-edge-id="r1-r2" data-from="r1" data-to="r2"><path d="M 60 80 V 120 H 80"/></g>
+  </svg>`;
+  const styles = loadViewerStyles();
+  const baked = bakeSvg(wfSvg, { theme: 'light', preset: 'classic', styles });
+  const bakedViews = new Map([['wf', new Map([['light', baked]])]]);
+  const viewTypes = new Map([['wf', 'waterfall']]);
+  const plan = normalizeChoreographySpec({
+    schema_version: 1,
+    views: [{ id: 'wf', type: 'waterfall', input: 'wf.json' }],
+    steps: [
+      { view: 'wf', duration: 3, title: 'Overview', body: 'Full waterfall.' },
+      { view: 'wf', duration: 3, title: 'Adjacent link', body: 'Zoom on parent-child link.', connect: ['r1-r2'] },
+    ],
+  }, { declaredViews: ['wf'], baseDir: os.tmpdir() });
+  const compiled = createCompiledStoryTheme({ plan, bakedViews, viewTypes, theme: 'light', preset: 'classic', styles, aspect: '9:16' });
+  const parseScale = (svg) => {
+    const m = /#camera-wf\{[^}]*transform:translate\(([-\d.]+)px,\s*([-\d.]+)px\) scale\(([-\d.]+)\)/.exec(svg)
+      || /id="camera-wf" style="transform:translate\(([-\d.]+)px,([-\d.]+)px\) scale\(([-\d.]+)\)/.exec(svg);
+    assert.ok(m, 'camera transform present');
+    return Number(m[3]);
+  };
+  const overviewScale = parseScale(compiled.renderStillSvg(1).svg);
+  const linkScale = parseScale(compiled.renderStillSvg(5).svg);
+  assert.ok(linkScale > overviewScale * 1.4, `portrait waterfall H/V connect zooms into adjacent rows (${overviewScale} -> ${linkScale})`);
+});

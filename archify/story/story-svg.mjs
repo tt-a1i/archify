@@ -12,6 +12,7 @@ import {
 } from './component-stage.mjs';
 import { failChoreography, validatePlanAgainstParts } from './choreography-plan.mjs';
 import { highlightSourceLines } from './code-highlight.mjs';
+import { portraitBadge, portraitCaption, portraitCode, portraitHeader, portraitLayout } from './story-portrait.mjs';
 import { BAKE_PRESETS, BAKE_THEMES, assertCamoSafeSvg, compileColorMix, loadViewerStyles, parseColor, resolveThemeVariables } from './svg-bake.mjs';
 
 export const CANVAS_WIDTH = 960;
@@ -315,12 +316,6 @@ function wrapSourceLines(text, maxUnits = 27.5) {
 
 function collectWrappedDetailRows(detail) {
   const fileLines = detail.fileLines;
-  if (!fileLines) {
-    failChoreography('story/source-not-found', 'views', `story detail source lines for "${detail.path}" were not loaded.`, {
-      subject: { path: detail.path },
-      supportedFixes: ['pass --repo-root or place the cited file relative to the choreography spec'],
-    });
-  }
   const rows = [];
   const highlights = new Set(detail.highlight || []);
   const rawMaxUnits = detail.lines.reduce((max, num) => Math.max(max, textUnits(fileLines[num - 1] ?? '')), 0);
@@ -356,16 +351,7 @@ function addDetailHighlightTrack(id, sourceLine, selections, timeline, duration)
   timeline.add(`#${id}`, 'opacity', pts);
 }
 
-function buildDetailMarkup(detail, detailIndex, totalDetails, timeline, duration, palette) {
-  const { rows, rowStartY, font, gap } = collectWrappedDetailRows(detail);
-  const tokensByLine = highlightSourceLines(detail.path, detail.fileLines, detail.lines);
-  const selections = detail.selections?.length
-    ? detail.selections
-    : [{ at: detail.start, lines: detail.highlight || [] }];
-
-  const panelId = totalDetails === 1 ? 'story-source-detail' : `story-source-detail-${detailIndex}`;
-  const hlPrefix = totalDetails === 1 ? 'story-source-hl' : `story-source-hl-${detailIndex}`;
-
+function landscapeCode(detail, panelId, palette) {
   const backdropId = `${panelId}-backdrop`;
   let content = `<defs><linearGradient id="${backdropId}" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="${palette.bg}" stop-opacity="0"/><stop offset="1" stop-color="${palette.bg}" stop-opacity="1"/></linearGradient></defs>`;
   content += `<rect x="${CODE_DIVIDER_X - 34}" y="${VIEWPORT.y}" width="34" height="${VIEWPORT.height}" fill="url(#${backdropId})"/>`;
@@ -375,16 +361,37 @@ function buildDetailMarkup(detail, detailIndex, totalDetails, timeline, duration
   if (detail.note) {
     content += `<text x="${CODE_X}" y="${CODE_Y + 25}" font-size="${fitFontSize(detail.note, CODE_WIDTH, 11.5, 9)}" fill="${palette.muted}">${escapeXml(detail.note)}</text>`;
   }
+  return { ...collectWrappedDetailRows(detail), heading: content, x: CODE_X, width: CODE_WIDTH, gutter: 34, numberSize: 10.5 };
+}
+
+function buildDetailMarkup(detail, detailIndex, totalDetails, timeline, duration, palette, portrait) {
+  if (!detail.fileLines) {
+    failChoreography('story/source-not-found', 'views', `story detail source lines for "${detail.path}" were not loaded.`, {
+      subject: { path: detail.path },
+      supportedFixes: ['pass --repo-root or place the cited file relative to the choreography spec'],
+    });
+  }
+  const tokensByLine = highlightSourceLines(detail.path, detail.fileLines, detail.lines);
+  const selections = detail.selections?.length
+    ? detail.selections
+    : [{ at: detail.start, lines: detail.highlight || [] }];
+
+  const panelId = totalDetails === 1 ? 'story-source-detail' : `story-source-detail-${detailIndex}`;
+  const hlPrefix = totalDetails === 1 ? 'story-source-hl' : `story-source-hl-${detailIndex}`;
+  const { rows, heading, x, width, gutter, numberSize, rowStartY, font, gap } = portrait
+    ? portraitCode(detail, portrait, palette)
+    : landscapeCode(detail, panelId, palette);
+  let content = heading;
 
   rows.forEach((row, index) => {
     const yy = rowStartY + index * gap;
     if (selections.some((sel) => sel.lines.includes(row.sourceLine))) {
       const id = `${hlPrefix}-${index}`;
       const initialOpacity = selections[0].lines.includes(row.sourceLine) ? 1 : 0;
-      content += `<rect id="${id}" x="${CODE_X + 29}" y="${yy - Math.round(gap * 0.68)}" width="${CODE_WIDTH - 29}" height="${gap}" fill="${palette.accent}" fill-opacity="0.1" style="opacity:${initialOpacity}"/>`;
+      content += `<rect id="${id}" x="${x + gutter - 5}" y="${yy - Math.round(gap * 0.68)}" width="${width - gutter + 5}" height="${gap}" fill="${palette.accent}" fill-opacity="0.1" style="opacity:${initialOpacity}"/>`;
       addDetailHighlightTrack(id, row.sourceLine, selections, timeline, duration);
     }
-    if (row.line) content += `<text x="${CODE_X}" y="${yy}" font-size="10.5" fill="${palette.muted}">${row.line}</text>`;
+    if (row.line) content += `<text x="${x}" y="${yy}" font-size="${numberSize}" fill="${portrait ? palette.code.comment : palette.muted}">${row.line}</text>`;
     let code = '';
     let cursor = 0;
     for (const token of tokensByLine.get(row.sourceLine) || []) {
@@ -396,8 +403,20 @@ function buildDetailMarkup(detail, detailIndex, totalDetails, timeline, duration
       cursor = end;
     }
     code += escapeXml(row.text.slice(cursor));
-    content += `<text x="${CODE_X + 34}" y="${yy}" font-size="${font}" fill="${palette.text}" xml:space="preserve" style="font-family:${CODE_FONT_FAMILY};white-space:pre">${code}</text>`;
+    content += `<text x="${x + gutter}" y="${yy}" font-size="${font}" fill="${palette.text}" xml:space="preserve" style="font-family:${CODE_FONT_FAMILY};white-space:pre">${code}</text>`;
   });
+
+  if (portrait) {
+    const fade = Math.min(0.35, (detail.end - detail.start) / 3);
+    const pts = [
+      { t: 0, styleText: 'opacity:0' }, { t: detail.start, styleText: 'opacity:0' },
+      { t: detail.start + fade, styleText: 'opacity:1' },
+    ];
+    if (detail.end < duration) pts.push({ t: detail.end - fade, styleText: 'opacity:1' }, { t: detail.end, styleText: 'opacity:0' });
+    pts.push({ t: duration, styleText: detail.end < duration ? 'opacity:0' : 'opacity:1' });
+    timeline.add(`#${panelId}`, 'opacity', pts);
+    return `<g id="${panelId}" class="story-source-detail" style="opacity:0">${content}</g>`;
+  }
 
   const inAt = Math.min(duration, detail.start + 0.5);
   const inDone = Math.min(duration, detail.start + 1.5);
@@ -522,15 +541,17 @@ function attachStoryMetrics(plan, parts, timeline, duration, palette) {
   }
 }
 
-function computeInitialCameras(plan, parts) {
+function computeInitialCameras(plan, parts, portrait) {
+  const plot = portrait?.plot || PLOT;
+  const maxScale = portrait?.overviewScale ?? 1.5;
   const pairTr = plan.transitions.find((tr) => tr.isPair);
   const pairCamera = pairTr
-    ? fitCamera(boundsOf([parts[pairTr.from].contentBox, parts[pairTr.to].contentBox]), PLOT, 1.5)
+    ? fitCamera(boundsOf([parts[pairTr.from].contentBox, parts[pairTr.to].contentBox]), plot, maxScale)
     : null;
   const cameras = {};
   for (const stage of plan.stages) {
     const isPaired = pairTr && (stage.view === pairTr.from || stage.view === pairTr.to);
-    cameras[stage.view] = isPaired ? pairCamera : fitCamera(parts[stage.view].contentBox, PLOT, 1.5);
+    cameras[stage.view] = isPaired ? pairCamera : fitCamera(parts[stage.view].contentBox, plot, maxScale);
   }
   return cameras;
 }
@@ -599,13 +620,70 @@ function stepWindowAt(plan, view, at) {
 
 const inWindow = (t, win) => t >= win.start - 0.01 && t < win.end;
 
-// Bounding box of an absolute-coordinate edge path; null when the path uses commands we cannot bound cheaply.
+// Bounding box of an SVG edge path (M/L/H/V/C/S/Q/T/Z, absolute or relative); null on arcs or malformed paths.
 function pathBounds(d) {
-  if (!d || /[a-zHVAhva]/.test(d.replace(/e[-+]?\d/gi, ''))) return null;
-  const nums = (d.match(/-?\d*\.?\d+(?:e[-+]?\d+)?/gi) || []).map(Number);
-  if (nums.length < 4 || nums.length % 2) return null;
-  const xs = nums.filter((_, i) => i % 2 === 0);
-  const ys = nums.filter((_, i) => i % 2 === 1);
+  if (!d) return null;
+  const tokens = d.match(/[a-zA-Z]|-?\d*\.?\d+(?:e[-+]?\d+)?/gi);
+  if (!tokens) return null;
+  const xs = [];
+  const ys = [];
+  let cx = 0;
+  let cy = 0;
+  let sx = 0;
+  let sy = 0;
+  let cmd = '';
+  let i = 0;
+  const push = (x, y) => {
+    xs.push(x);
+    ys.push(y);
+  };
+  const nextNum = () => (i < tokens.length && !/^[a-zA-Z]$/.test(tokens[i]) ? Number(tokens[i++]) : NaN);
+  while (i < tokens.length) {
+    if (/^[a-zA-Z]$/.test(tokens[i])) cmd = tokens[i++];
+    if (!cmd) return null;
+    const upper = cmd.toUpperCase();
+    const rel = cmd !== upper;
+    if (upper === 'Z') {
+      cx = sx;
+      cy = sy;
+      cmd = '';
+      continue;
+    }
+    if (upper === 'H') {
+      const v = nextNum();
+      if (!Number.isFinite(v)) return null;
+      cx = rel ? cx + v : v;
+      push(cx, cy);
+      continue;
+    }
+    if (upper === 'V') {
+      const v = nextNum();
+      if (!Number.isFinite(v)) return null;
+      cy = rel ? cy + v : v;
+      push(cx, cy);
+      continue;
+    }
+    const pairs = upper === 'C' ? 3 : upper === 'Q' || upper === 'S' ? 2 : upper === 'M' || upper === 'L' || upper === 'T' ? 1 : 0;
+    if (!pairs) return null;
+    let x = cx;
+    let y = cy;
+    for (let p = 0; p < pairs; p++) {
+      const nx = nextNum();
+      const ny = nextNum();
+      if (!Number.isFinite(nx) || !Number.isFinite(ny)) return null;
+      x = rel ? cx + nx : nx;
+      y = rel ? cy + ny : ny;
+      push(x, y);
+    }
+    cx = x;
+    cy = y;
+    if (upper === 'M') {
+      sx = cx;
+      sy = cy;
+      cmd = rel ? 'l' : 'L';
+    }
+  }
+  if (xs.length < 2) return null;
   const minX = Math.min(...xs);
   const minY = Math.min(...ys);
   return { x: minX, y: minY, width: Math.max(1, Math.max(...xs) - minX), height: Math.max(1, Math.max(...ys) - minY) };
@@ -682,7 +760,7 @@ function viewEntranceAt(plan, view) {
   return stage?.windows?.[0]?.start ?? stage?.start ?? 0;
 }
 
-function applyFocusCameraTracks(plan, parts, cameras, timeline, duration) {
+function applyFocusCameraTracks(plan, parts, cameras, timeline, duration, portrait) {
   const cameraMoves = Object.fromEntries(plan.stages.map((s) => [s.view, [{ t: 0, camera: cameras[s.view] }]]));
   const autoDetailFocus = plan.details
     .filter((d) => !plan.focus.some((f) => f.view === d.view && Math.abs(f.at - d.start) <= 0.35))
@@ -690,7 +768,27 @@ function applyFocusCameraTracks(plan, parts, cameras, timeline, duration) {
   const focusOps = [
     ...plan.focus.map((f) => ({ ...f, kind: 'focus' })),
     ...autoDetailFocus,
-  ].sort((a, b) => a.at - b.at);
+  ];
+  if (portrait) {
+    // An unmarked shot following a close-up needs its own framing. Include
+    // timed entrances and connections, or return to the view's overview.
+    for (const step of plan.steps) {
+      const during = op => op.view === step.view && op.at >= step.at && op.at < step.tEnd;
+      if (focusOps.some(during)) continue;
+      const nodes = new Set(plan.enter.filter(during).flatMap(op => op.nodes));
+      for (const op of [...plan.metrics, ...plan.relabel].filter(during)) nodes.add(op.node);
+      const edgeBoxes = [];
+      for (const edge of plan.connect.filter(during).flatMap(op => op.edges)) {
+        const route = parts[step.view].paths.get(edge);
+        if (!route) continue;
+        nodes.add(route.from);
+        nodes.add(route.to);
+        edgeBoxes.push(pathBounds(route.d) ?? parts[step.view].contentBox);
+      }
+      focusOps.push({ view: step.view, at: step.at, nodes, edgeBoxes, fromStep: true });
+    }
+  }
+  focusOps.sort((a, b) => a.at - b.at);
 
   for (const op of focusOps) {
     const part = parts[op.view];
@@ -705,7 +803,7 @@ function applyFocusCameraTracks(plan, parts, cameras, timeline, duration) {
         }
       : win;
     const narration = stepNarration(plan, part, op.view, opWin, { includeFocus: false });
-    const selected = [...narration.edgeBoxes];
+    const selected = [...narration.edgeBoxes, ...(op.edgeBoxes ?? [])];
     const frameNode = (nodeId) => {
       const node = part.nodes.find((n) => n.id === nodeId);
       if (!node || !Number.isFinite(node.x)) return;
@@ -715,24 +813,24 @@ function applyFocusCameraTracks(plan, parts, cameras, timeline, duration) {
     op.nodes.forEach(frameNode);
     // Trace endpoints and active detail nodes of this beat stay in frame, not other timed focus ops.
     narration.nodes.forEach(frameNode);
-    const selection = boundsOf(selected);
+    const selection = portrait && !selected.length ? part.contentBox : boundsOf(selected);
     const activeDetails = plan.details.filter((d) => d.view === op.view && d.start < opWin.end && d.end > opWin.start);
     const detailNodes = activeDetails.flatMap((d) => d.nodes);
     const anchorBoxes = detailNodes.map((id) => part.nodes.find((n) => n.id === id)).filter(Boolean).map((n) => nodeFrameBox(part, n));
     const anchor = anchorBoxes.length ? boundsOf(anchorBoxes) : selection;
     // When a code panel is active during this beat, frame inside LEFT_PLOT so the opaque code
     // backdrop never covers focused nodes or labels (even if focus.area was explicitly "center").
-    const area = (op.area === 'left' || activeDetails.length > 0) ? LEFT_PLOT : PLOT;
+    const area = portrait?.plot || ((op.area === 'left' || activeDetails.length > 0) ? LEFT_PLOT : PLOT);
     // When the selection cannot fit at a readable scale AND a sequential trace walks it hop by hop,
     // crop at MIN_FOCUS_SCALE to follow the trace and settle on the anchor. Without a sequential
     // trace, cropping would permanently hide explicit focus targets, so fit the entire selection.
-    const fitSelection = fitCamera(selection, area, MAX_FOCUS_SCALE);
+    const fitSelection = fitCamera(selection, area, portrait?.focusScale ?? MAX_FOCUS_SCALE);
     const cropped = fitSelection.scale < MIN_FOCUS_SCALE;
     const sequential = narration.hops.length > 1 && narration.hops.every((h, i) => i === 0 || h.t - narration.hops[i - 1].t >= 0.5);
-    let nextCamera = sequential ? focusCamera(selection, anchor, area) : fitSelection;
+    let nextCamera = cropped && sequential ? focusCamera(selection, anchor, area) : fitSelection;
     if (area !== LEFT_PLOT) {
       // Focusing nearly the whole view would only crop its edges; keep the overview framing instead.
-      const overview = fitCamera(part.contentBox, PLOT, 1.5);
+      const overview = fitCamera(part.contentBox, area, portrait?.overviewScale ?? 1.5);
       const spansView = selection.width >= part.contentBox.width * 0.75 || selection.height >= part.contentBox.height * 0.75;
       if (spansView && nextCamera.scale <= overview.scale * 1.15) nextCamera = overview;
     }
@@ -741,7 +839,7 @@ function applyFocusCameraTracks(plan, parts, cameras, timeline, duration) {
       : [];
     const firstCamera = follow.length ? follow[0].camera : nextCamera;
     const prevCamera = cameraMoves[op.view].at(-1).camera;
-    const panEnd = Math.min(duration, op.at + 1.45);
+    const panEnd = Math.min(duration, op.at + (portrait ? Math.min(1.15, (opWin.end - op.at) / 2) : 1.45));
     // A view's entrance focus frames it directly instead of panning while fading in;
     // explicit top-level focus times after entrance keep their scheduled pan from the overview.
     const entranceAt = viewEntranceAt(plan, op.view);
@@ -986,7 +1084,7 @@ function applyFadeOps(plan, parts, timeline, duration) {
   }
 }
 
-function buildDetailOverlays(plan, parts, hiddenByView, timeline, duration, palette) {
+function buildDetailOverlays(plan, parts, hiddenByView, timeline, duration, palette, portrait) {
   let detailMarkup = '';
   for (const [di, detail] of plan.details.entries()) {
     const part = parts[detail.view];
@@ -1024,7 +1122,7 @@ function buildDetailOverlays(plan, parts, hiddenByView, timeline, duration, pale
       );
     }
     addDetailFade(`#view-${detail.view} text.t-dim, #view-${detail.view} [data-graph-role="structural-frame"], #view-${detail.view} [data-domain-band]`);
-    detailMarkup += buildDetailMarkup(detail, di, plan.details.length, timeline, duration, palette);
+    detailMarkup += buildDetailMarkup(detail, di, plan.details.length, timeline, duration, palette, portrait);
   }
   return detailMarkup;
 }
@@ -1106,7 +1204,7 @@ function buildStageLayers(plan, parts, cameras, stageOpacity, tokenMarkupByView)
   });
 }
 
-function buildCaptionLayers(plan, timeline, duration, palette) {
+function buildCaptionLayers(plan, timeline, duration, palette, portrait) {
   const totalSteps = plan.steps.length;
   const pillPitch = totalSteps > 7 ? Math.floor(136 / totalSteps) : 19;
   const pillW = Math.max(6, Math.min(13, pillPitch - 5));
@@ -1116,7 +1214,9 @@ function buildCaptionLayers(plan, timeline, duration, palette) {
     const id = `story-caption-${index}`;
     const fadesOut = index + 1 < totalSteps || step.tEnd < duration;
     const end = fadesOut ? Math.max(step.at + 0.5, step.tEnd - 0.55) : duration;
-    const inner = buildCaptionHeader(step, index, totalSteps, pillStartX, pillPitch, pillW, plan.chrome, plan.badge, palette);
+    const inner = portrait
+      ? portraitCaption(plan, step, portrait, palette)
+      : buildCaptionHeader(step, index, totalSteps, pillStartX, pillPitch, pillW, plan.chrome, plan.badge, palette);
 
     const pts = step.at === 0
       ? [{ t: 0, styleText: 'opacity:1;transform:translateY(0px)' }]
@@ -1132,7 +1232,8 @@ function buildCaptionLayers(plan, timeline, duration, palette) {
     } else {
       pts.push({ t: duration, styleText: 'opacity:1;transform:translateY(0px)' });
     }
-    timeline.add(`#${id}`, 'motion', pts, 'cubic-bezier(.22,.7,.2,1)');
+    const selector = portrait ? `#${id}, #story-badge-${index}` : `#${id}`;
+    timeline.add(selector, 'motion', pts, 'cubic-bezier(.22,.7,.2,1)');
     return `<g id="${id}" class="story-caption" style="opacity:${step.at === 0 ? 1 : 0}">${inner}</g>`;
   });
 }
@@ -1154,7 +1255,7 @@ function buildReducedMotionRule(plan, cameras) {
   ].join('');
 }
 
-function assembleStorySvgMarkup({ plan, theme, preset, palette, staticCss, timelineCss, stageLayers, sharedLayers, detailMarkup, captionLayers, stillAt, switchable }) {
+function assembleStorySvgMarkup({ plan, theme, preset, palette, staticCss, timelineCss, stageLayers, sharedLayers, detailMarkup, captionLayers, stillAt, switchable, portrait }) {
   const css = [...staticCss, ...timelineCss].join('\n');
   if (css.includes(']]>')) {
     throw new Error('story-svg: generated stylesheet contains forbidden CDATA terminator');
@@ -1165,15 +1266,19 @@ function assembleStorySvgMarkup({ plan, theme, preset, palette, staticCss, timel
   const bakeKind = stillAt === null ? 'story' : 'story-still';
   const loopAttr = stillAt === null ? ` data-story-loop="${plan.loop ? 'infinite' : 'finite'}"` : ` data-story-still="${stillAt}"`;
   const switchableAttr = switchable ? ' data-story-switchable=""' : '';
+  const { width, height, viewport } = portrait || { width: CANVAS_WIDTH, height: CANVAS_HEIGHT, viewport: VIEWPORT };
+  const header = portrait ? portraitHeader(plan, portrait, palette)
+    + plan.steps.map((step, index) => portraitBadge(step, index, plan.steps.length, palette)).join('') : '';
 
   const svg = `<?xml version="1.0" encoding="UTF-8"?>\n`
-    + `<svg xmlns="http://www.w3.org/2000/svg" width="${CANVAS_WIDTH}" height="${CANVAS_HEIGHT}" viewBox="0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}" role="img" aria-labelledby="archify-story-title archify-story-desc" data-theme="${theme}" data-preset="${escapeXml(preset)}" data-archify-bake="${bakeKind}"${loopAttr}${switchableAttr}>`
+    + `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-labelledby="archify-story-title archify-story-desc" data-theme="${theme}" data-preset="${escapeXml(preset)}" data-archify-bake="${bakeKind}"${loopAttr}${switchableAttr}>`
     + `<title id="archify-story-title">${escapeXml(storyTitle)}</title>`
     + `<desc id="archify-story-desc">${escapeXml(storyDesc)}</desc>`
     + `<style><![CDATA[\n${css}\n]]></style>`
-    + `<defs><clipPath id="story-diagram-viewport" clipPathUnits="userSpaceOnUse"><rect x="${VIEWPORT.x}" y="${VIEWPORT.y}" width="${VIEWPORT.width}" height="${VIEWPORT.height}"/></clipPath></defs>`
-    + `<rect width="${CANVAS_WIDTH}" height="${CANVAS_HEIGHT}" fill="${palette.bg}"/>`
-    + `<g data-story-layer="diagram" clip-path="url(#story-diagram-viewport)">${stageLayers.join('')}${sharedLayers.join('')}${detailMarkup}</g>`
+    + `<defs><clipPath id="story-diagram-viewport" clipPathUnits="userSpaceOnUse"><rect x="${viewport.x}" y="${viewport.y}" width="${viewport.width}" height="${viewport.height}"/></clipPath></defs>`
+    + `<rect width="${width}" height="${height}" fill="${palette.bg}"/>${header}`
+    + `<g data-story-layer="diagram" clip-path="url(#story-diagram-viewport)">${stageLayers.join('')}${sharedLayers.join('')}${portrait ? '' : detailMarkup}</g>`
+    + (portrait ? detailMarkup : '')
     + `<g data-story-layer="captions">${captionLayers.join('')}</g>`
     + `${metadata}</svg>\n`;
 
@@ -1185,8 +1290,8 @@ function assembleStorySvgMarkup({ plan, theme, preset, palette, staticCss, timel
     duration: plan.duration,
     loop: plan.loop,
     steps: plan.steps.map((s) => ({ at: s.at, title: s.title, body: s.body })),
-    captionBandBottom: CAPTION_BAND_BOTTOM,
-    viewportTop: VIEWPORT.y,
+    captionBandBottom: portrait?.bottom ?? CAPTION_BAND_BOTTOM,
+    viewportTop: viewport.y,
   };
 }
 
@@ -1194,8 +1299,9 @@ function assembleStorySvgMarkup({ plan, theme, preset, palette, staticCss, timel
 // allowing animated SVG and arbitrary static still snapshots without repeating AST passes.
 export function createCompiledStoryTheme({
   plan, bakedViews, viewTypes = new Map(), theme, preset = 'classic',
-  styles = loadViewerStyles(), reducedMotionFallback = true, switchable = false,
+  styles = loadViewerStyles(), reducedMotionFallback = true, switchable = false, aspect,
 }) {
+  const portrait = aspect === '9:16' ? portraitLayout(plan) : null;
   const duration = plan.duration;
   const iteration = plan.loop === false ? '1 both' : 'infinite';
   const colors = storyPalette(theme, preset, styles);
@@ -1233,12 +1339,12 @@ export function createCompiledStoryTheme({
   }
 
   attachStoryMetrics(plan, parts, timeline, duration, palette);
-  const cameras = computeInitialCameras(plan, parts);
+  const cameras = computeInitialCameras(plan, parts, portrait);
   const overviewCameras = { ...cameras };
   const incomingTr = new Map(plan.transitions.map((tr) => [tr.to, tr]));
   const outgoingTr = new Map(plan.transitions.map((tr) => [tr.from, tr]));
   const stageOpacity = applyStageOpacityTracks(plan, incomingTr, outgoingTr, timeline, duration);
-  const cameraMoves = applyFocusCameraTracks(plan, parts, cameras, timeline, duration);
+  const cameraMoves = applyFocusCameraTracks(plan, parts, cameras, timeline, duration, portrait);
   applyRelabelOps(plan, parts, timeline, duration, palette);
   const { sharedLayers, hiddenByView } = buildSharedTransitionLayers({
     plan, parts, cameras, cameraMoves, incomingTr, outgoingTr, timeline, staticCss, duration, palette,
@@ -1248,12 +1354,12 @@ export function createCompiledStoryTheme({
   applyConnectOps(plan, parts, timeline, duration);
   applyFadeOps(plan, parts, timeline, duration);
 
-  const detailMarkup = buildDetailOverlays(plan, parts, hiddenByView, timeline, duration, palette);
+  const detailMarkup = buildDetailOverlays(plan, parts, hiddenByView, timeline, duration, palette, portrait);
   const tokenMarkupByView = buildTraceTokenLayers(plan, parts, timeline, staticCss, duration, palette);
   const stageLayers = buildStageLayers(plan, parts, cameras, stageOpacity, tokenMarkupByView);
-  const captionLayers = buildCaptionLayers(plan, timeline, duration, palette);
+  const captionLayers = buildCaptionLayers(plan, timeline, duration, palette, portrait);
   let cachedAnimatedCss = null;
-  const baseMarkup = { plan, theme, preset, palette, staticCss, stageLayers, sharedLayers, detailMarkup, captionLayers, switchable };
+  const baseMarkup = { plan, theme, preset, palette, staticCss, stageLayers, sharedLayers, detailMarkup, captionLayers, switchable, portrait };
 
   return {
     meta: {
@@ -1262,8 +1368,8 @@ export function createCompiledStoryTheme({
       duration,
       loop: plan.loop,
       steps: plan.steps.map((s) => ({ at: s.at, title: s.title, body: s.body })),
-      captionBandBottom: CAPTION_BAND_BOTTOM,
-      viewportTop: VIEWPORT.y,
+      captionBandBottom: portrait?.bottom ?? CAPTION_BAND_BOTTOM,
+      viewportTop: portrait?.viewport.y ?? VIEWPORT.y,
     },
     renderAnimatedSvg() {
       if (!cachedAnimatedCss) {

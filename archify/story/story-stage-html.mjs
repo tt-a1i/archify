@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { localizeTemplate, translateMessage } from '../renderers/shared/i18n.mjs';
 import { softwareNoticesHtml } from '../renderers/shared/software-notices.mjs';
 import { BAKE_PRESETS, BAKE_THEMES, loadViewerStyles, resolveThemeVariables } from './svg-bake.mjs';
+import { PORTRAIT_FRAME } from './story-portrait.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const escapeHtml = (value) => String(value ?? '')
@@ -108,9 +109,34 @@ function stageToolbar(toolbar, locale, labels, switchable) {
   return { markup: localize(markup), css };
 }
 
+export function stageDimensions(aspect) {
+  return aspect === '9:16' ? PORTRAIT_FRAME : { width: 1920, height: 1080 };
+}
+
+const portraitCss = `
+body:not(.is-presenting) .shell{width:min(840px,100%)}
+.bar h1{max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+body:not(.is-presenting) .canvas-wrap{align-self:center;width:min(100%,max(200px,calc((100dvh - 190px)*9/16 + 22px)))}
+.is-presenting .stage-pane.is-active{display:flex;justify-content:center;align-items:center}
+.is-presenting .stage-pane>svg{height:min(100%,calc(100vw * 16/9));width:auto;max-width:100%;aspect-ratio:9/16}
+@media(max-width:660px){
+  body:not(.is-presenting){padding:10px}
+  .bar{gap:6px}
+  .bar h1{font-size:15px}
+  body:not(.is-presenting) .canvas-wrap{width:min(100%,max(190px,calc((100dvh - 248px)*9/16 + 14px)));padding:6px}
+}
+`;
+
 // CLI output uses a single switchable SVG. Fixed-theme SVG pairs remain supported.
-export function buildStoryStageHtml({ plan, stageSvg, lightSvg, darkSvg, defaultTheme = 'light', preset = 'classic', styles = loadViewerStyles() }) {
-  const { containerCode, runtimeCode } = loadStageRuntimeAssets();
+export function buildStoryStageHtml({ plan, stageSvg, lightSvg, darkSvg, defaultTheme = 'light', preset = 'classic', styles = loadViewerStyles(), aspect }) {
+  const { containerCode, runtimeCode: template } = loadStageRuntimeAssets();
+  const portrait = aspect === '9:16';
+  const frame = stageDimensions(aspect);
+  // Portrait uses the same dimensions for its SVG and capture canvas. Only
+  // specialize marked literals to keep the landscape script byte-identical.
+  const settings = { ...frame, held: '.story-caption,.story-badge,.story-source-detail' };
+  const runtimeCode = template.replace(/\/\*stage:(\w+)\*\/(\d+|'[^']+')/g,
+    (_, key, original) => portrait ? JSON.stringify(settings[key]) : original);
   const title = plan.title || 'Archify Story Stage';
   const isZh = (plan.locale || '').toLowerCase().startsWith('zh');
   const locale = isZh ? 'zh-CN' : 'en';
@@ -124,6 +150,10 @@ export function buildStoryStageHtml({ plan, stageSvg, lightSvg, darkSvg, default
     : BAKE_THEMES.map(theme => `<div class="stage-pane${theme === defaultTheme ? ' is-active' : ''}" data-stage-theme="${theme}">${stripXml(theme === 'light' ? lightSvg : darkSvg)}</div>`).join('\n');
   const presets = stageSvg ? BAKE_PRESETS : [];
   const toolbar = stageToolbar(styles.toolbar ?? loadViewerStyles().toolbar, locale, labels, Boolean(stageSvg));
+  if (portrait) {
+    for (const key of ['hint', 'exporting']) labels[key] = labels[key].replace('1080p', '1080 × 1920');
+    toolbar.markup = toolbar.markup.replaceAll('1080p', '1080 × 1920');
+  }
   const presetLabels = Object.fromEntries(presets.map(value => {
     const key = { classic: 'classic.short', 'signal-flow': 'flow.short' }[value] || value;
     const label = translateMessage(locale, `viewer.preset.${key}`);
@@ -131,6 +161,7 @@ export function buildStoryStageHtml({ plan, stageSvg, lightSvg, darkSvg, default
   }));
   const meta = JSON.stringify({
     title,
+    ...(portrait ? { aspect, ...frame } : {}),
     duration: plan.duration,
     loop: plan.loop,
     preset,
@@ -159,7 +190,7 @@ export function buildStoryStageHtml({ plan, stageSvg, lightSvg, darkSvg, default
   )).join('');
 
   return `<!doctype html>
-<html lang="${escapeHtml(plan.locale || 'en')}" data-theme="${defaultTheme}" data-preset="${escapeHtml(preset)}">
+<html lang="${escapeHtml(plan.locale || 'en')}" data-theme="${defaultTheme}" data-preset="${escapeHtml(preset)}"${portrait ? ' data-aspect="9:16"' : ''}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -281,7 +312,7 @@ body.is-presenting{padding:0;overflow:hidden}
 .is-presenting #stage-present{position:absolute;right:0}
 @media(forced-colors:active){.timeline{appearance:auto}}
 @media (prefers-reduced-motion:reduce){.controls button,.timeline::-webkit-slider-thumb{transition:none}.controls button:active{transform:none}.timeline:hover::-webkit-slider-thumb,.timeline:focus-visible::-webkit-slider-thumb{transform:none}}
-</style>
+${portrait ? portraitCss : ''}</style>
 </head>
 <body>
 <main class="shell">
