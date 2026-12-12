@@ -13988,6 +13988,9 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         var scale = 0;
         if (nodeMinimum != null) scale = Math.max(scale, requestedMinimumText / nodeMinimum);
         if (edgeMinimum != null) scale = Math.max(scale, edgeTarget / edgeMinimum);
+        // Width-first diagrams may give up enlargement, never source size
+        // or a larger declared text minimum, to fit the initial stage.
+        if (widthFirstReading) return Math.max(1, scale);
         return scale > 0 ? Math.min(1, scale) : 1;
       }
       var sourcePrimary = null;
@@ -14207,27 +14210,17 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         }
         var chrome = chromeMetrics();
         var viewportCap = Math.max(0, window.innerWidth - chrome.bodyX);
-        // Sequence first-screen fitting preserves source text sizes instead
-        // of shrinking to the shared hard readability floor.
         var readableWidth = viewBox && viewBox.width > 0
-          ? viewBox.width * (automaticSequence ? 1 : minimumReadableScale()) + chrome.diagramX
+          ? viewBox.width * minimumReadableScale() + chrome.diagramX
           : MIN_READER_WIDTH;
         var maxWidth = Math.min(MAX_READER_WIDTH, viewportCap);
-        var readableMinimumWidth = automaticSequence || measuredHeightFit && ratio < WIDE_RATIO
-          ? readableWidth
-          : measuredHeightFit && ratio >= WIDE_RATIO && Number.isFinite(declaredMinimumText)
-            ? Math.max(MIN_READER_WIDTH, readableWidth)
-            : MIN_READER_WIDTH;
-        var minWidth;
-        if (automaticSequence) {
-          minWidth = Math.min(readableMinimumWidth, maxWidth);
-        } else if (measuredHeightFit && ratio < WIDE_RATIO) {
-          minWidth = Math.min(readableMinimumWidth, viewportCap);
-        } else if (measuredHeightFit && ratio >= WIDE_RATIO && Number.isFinite(declaredMinimumText)) {
-          minWidth = Math.min(readableMinimumWidth, maxWidth);
-        } else {
-          minWidth = Math.min(readableMinimumWidth, viewportCap);
-        }
+        // Compact sequences can use a narrower centred SVG. Other width-first
+        // diagrams keep the desktop reading floor, subject to the upscale cap.
+        var declaredWide = measuredHeightFit && ratio >= WIDE_RATIO && Number.isFinite(declaredMinimumText);
+        var readableMinimumWidth = automaticSequence ? readableWidth
+          : widthFirstReading || declaredWide ? Math.max(MIN_READER_WIDTH, readableWidth)
+          : measuredHeightFit && ratio < WIDE_RATIO ? readableWidth : MIN_READER_WIDTH;
+        var minWidth = Math.min(readableMinimumWidth, widthFirstReading || declaredWide ? maxWidth : viewportCap);
         var primaryWidth = primaryReadingWidth();
         var railExtra = RAIL_WIDTH + RAIL_GAP;
         var mode = null;
@@ -14246,7 +14239,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         // Height-fit families with notes below the fold may shrink to their
         // readable floor. Width-first families choose their reading width
         // below and retain page scrolling instead.
-        if (mode === 'bottom') primaryWidth = 0;
+        if (mode === 'bottom' && !widthFirstReading) primaryWidth = 0;
         if (primaryWidth > 0) minWidth = Math.max(minWidth, Math.min(maxWidth, primaryWidth + chrome.diagramX));
         var docked = mode === 'true';
         setRail(mode);
@@ -14263,17 +14256,16 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           outerHeight(header) + stackedBelow;
         var availableSvgHeight = Math.max(1, window.innerHeight - fixedHeight);
         var desiredWidth = availableSvgHeight * ratio + chrome.diagramX + (docked ? railExtra : 0);
-        // Compact automatic sequences fit the first screen without shrinking
-        // their authored text. Longer sequences retain reading width and page
-        // scroll; other width-first families keep their existing strategy.
         // Body and stage padding already bound the actual viewport. The
         // optional bottom gap may yield to the source-text floor; otherwise
         // a late header reflow can select an enlarged, scrolling diagram
         // even though its original size still fits the screen.
-        var sequenceFits = automaticSequence && Math.min(desiredWidth + SAFE_BOTTOM_GAP * ratio, maxWidth) >=
-          readableWidth + (docked ? railExtra : 0);
-        readingScroll = widthFirstReading && !sequenceFits;
-        if (readingScroll) desiredWidth = maxWidth;
+        var fitFloor = Math.max(readableWidth, primaryWidth + chrome.diagramX) + (docked ? railExtra : 0);
+        readingScroll = widthFirstReading && Math.min(desiredWidth + SAFE_BOTTOM_GAP * ratio, maxWidth) < fitFloor;
+        if (readingScroll) {
+          desiredWidth = maxWidth;
+          settledCap = 0;
+        }
         // Only a binding enlargement cap needs a separate normal reader area.
         // Uncapped diagrams keep their existing natural height and Chrome fit.
         automaticAreaHeight = availableSvgHeight + chrome.diagramY;

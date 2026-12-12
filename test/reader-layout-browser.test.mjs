@@ -592,6 +592,32 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
         fs.writeFileSync(file, original.slice(0, svgStart) + svg + original.slice(svgEnd));
         return file;
       }
+      // Width-first layouts can give up enlargement, but never source size
+      // or a larger declared reading floor, to keep the stage on screen.
+      for (const [name, height, floor, fits] of [
+        ['horizontal', 672, '', true],
+        ['above-source-height', 800, '', false],
+        ['larger-text-required', 672, 'data-reader-min-text="16"', false],
+        ['primary-text-required', 672, 'data-reader-primary-text="16"', false],
+      ]) {
+        const width = 1106;
+        await load(readerFixture(name, width, height, `data-reader-fit="width-first" ${floor}`));
+        const state = await snapshot(name);
+        const stage = await evaluate(`(function () {
+          var svg = document.querySelector('.diagram-container > svg');
+          return { width: svg.getBoundingClientRect().width, bottom: svg.parentElement.getBoundingClientRect().bottom };
+        })()`);
+        assert.ok(stage.width >= width, name);
+        if (floor) assert.ok(14 * stage.width / width >= 16, name);
+        assert.equal(stage.bottom <= state.innerHeight, fits, JSON.stringify(stage));
+        if (fits) {
+          assert.ok(stage.width > width, 'use spare height for readable enlargement');
+          assert.equal(state.overflow, null);
+        } else {
+          assert.equal(state.overflow, 'authored');
+          assert.ok(stage.width >= 1250, 'retain desktop reading width when a fit would shrink text');
+        }
+      }
       const samples = [
         // Family names do not alter this synthetic SVG. Real sequence and
         // waterfall declarations are exercised by the following renderer case.
