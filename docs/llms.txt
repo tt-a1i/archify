@@ -1,6 +1,6 @@
 # Archify
 
-> Turn any idea, everyday plan, concept, workflow, Mermaid draft, or codebase into a polished interactive HTML diagram (ten diagram types: architecture, workflow, sequence, dataflow, lifecycle, ERD, class, tree, timeline, waterfall) or a 4-style one-page explainer, plus built-in Architecture Diagnosis for codebases and 1080p Story video export — zero diagram syntax, layout-checked, offline HTML. Free and open source (Apache-2.0).
+> Turn any idea, everyday plan, concept, workflow, Mermaid draft, or codebase into a polished interactive HTML diagram (ten diagram types: architecture, workflow, sequence, dataflow, lifecycle, ERD, class, tree, timeline, waterfall) or a 4-style one-page explainer, plus Architecture Diagnosis and 1080p Story video export — zero syntax, layout-checked, offline HTML. Free and open source (Apache-2.0).
 
 Version: 3.3.5
 Repository: https://github.com/tt-a1i/archify
@@ -19,11 +19,11 @@ Confirm this scope first:
 
    `npx -y skills@latest add https://archify.si --list --full-depth`
 
-   Stop unless the listing contains exactly two skills, named `archify` and `archify-pr`.
+   Stop unless the listing contains exactly two skills, named `archify` and `archify-pr`. `archify` is the core Skill (diagrams, explainers, Diagnosis, Story video); `archify-pr` is the companion PR/MR Skill and requires `archify`.
 
 2. Before either install command, inspect every selected agent destination. If an existing `archify` or `archify-pr` destination contains unmanaged files, stop and report the conflict before running the installer; preserve those files.
 
-   Install those skills for the confirmed agent. `--copy` copies files instead of symlinking. Leave unmanaged files in place. If the installer reports a conflict with existing unmanaged files, stop and tell the user; do not delete them. `--yes` only skips prompts for the scope they already confirmed.
+   Install those skills for the confirmed agent (`--copy` copies files instead of symlinking; leave unmanaged files in place and stop on conflict; `--yes` only skips prompts for the confirmed scope):
 
    One agent:
 
@@ -35,7 +35,7 @@ Confirm this scope first:
 
    Omit `--global` for a project-only install. Do not add other skills, agents, sources, or force flags. On native Windows, install Devin in its own command without `--global`.
 
-3. Verify with the installed package. `<installed-path>` is the directory the installer reported for `archify` (a global copy is often under a `skills/archify` directory the agent already scans; a project copy is often `.agents/skills/archify`). The companion is installed beside it as `archify-pr`.
+3. Verify with the installed package (`<installed-path>` is the directory reported for `archify`; `archify-pr` installs beside it):
 
    `node <installed-path>/bin/archify.mjs doctor`
 

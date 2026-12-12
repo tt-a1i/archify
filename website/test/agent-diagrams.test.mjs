@@ -240,5 +240,15 @@ test('setup answers are readable without scripts and distinguish prerequisites f
     const helpLink = nodes(help).find(node => node.tagName === 'a');
     assert.match(text(helpLink), lang === 'en' ? /environment requirements/ : /环境要求/);
     assert.equal(new URL(attr(helpLink, 'href'), base).href, origin + `${prefix}agent-diagrams${cloudflare ? '' : '.html'}#setup`);
+    const matrix = start.find(node => attr(node, 'id') === 'all-agent-commands');
+    assert.ok(matrix, `${prefix}start: static no-JS 6-agent install reference must exist`);
+    const matrixText = text(matrix);
+    for (const agentId of ['claude-code', 'codex', 'cursor', 'opencode', 'github-copilot', 'devin']) {
+      assert.ok(
+        matrixText.includes(`npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent ${agentId} --global --copy --yes`),
+        `${prefix}start: static no-JS reference must include ${agentId}`,
+      );
+    }
+    assert.match(matrixText, /Windows/i, `${prefix}start: native Windows Devin note must appear in static reference`);
   }
 });
