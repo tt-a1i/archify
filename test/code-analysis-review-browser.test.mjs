@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { once } from 'node:events';
 import { test } from 'node:test';
 import { ChromeVisualBrowser, findChrome } from '../archify/bin/visual-check.mjs';
 import { startAnalysisView } from '../archify/modules/code-analysis/bin/serve.mjs';
@@ -32,14 +31,7 @@ test('Code Analysis retries locked source reads and respects a closed reader', {
   const view = await startAnalysisView([root, '--ir', ir, '--map', map, '--out', out, '--language', 'ts']);
   t.after(() => new Promise(resolve => { view.server.close(resolve); view.server.closeAllConnections(); }));
   const browser = new ChromeVisualBrowser(chrome);
-  t.after(async () => {
-    if (browser.child.exitCode === null && browser.child.signalCode === null) {
-      const exited = once(browser.child, 'exit', { signal: AbortSignal.timeout(5000) }).catch(() => {});
-      await Promise.race([browser.cdp.send('Browser.close').catch(() => {}), exited]);
-      await exited;
-    }
-    await browser.close();
-  });
+  t.after(() => browser.close());
   const session = await browser.sessionPromise;
   const send = (method, params) => browser.cdp.send(method, params, session);
   const run = async expression => {
@@ -135,14 +127,7 @@ test('Java root build module survives an earlier-sorting source after re-analysi
   view.server.on('connection', socket => { sockets.add(socket); socket.on('close', () => sockets.delete(socket)); });
   t.after(() => new Promise(resolve => { view.server.close(resolve); for (const socket of sockets) socket.destroy(); }));
   const browser = new ChromeVisualBrowser(chrome);
-  t.after(async () => {
-    if (browser.child.exitCode === null && browser.child.signalCode === null) {
-      const exited = once(browser.child, 'exit', { signal: AbortSignal.timeout(5000) }).catch(() => {});
-      await Promise.race([browser.cdp.send('Browser.close').catch(() => {}), exited]);
-      await exited;
-    }
-    await browser.close();
-  });
+  t.after(() => browser.close());
   const session = await browser.sessionPromise;
   const send = (method, params = {}) => browser.cdp.send(method, params, session);
   const run = async expression => { const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); assert.equal(r.exceptionDetails, undefined, r.exceptionDetails?.exception?.description); return r.result?.value; };
@@ -274,14 +259,7 @@ test('Code Analysis marks baseline findings, re-analyzes without a restart, and 
   view.server.on('connection', socket => { sockets.add(socket); socket.on('close', () => sockets.delete(socket)); });
   t.after(() => new Promise(resolve => { view.server.close(resolve); for (const socket of sockets) socket.destroy(); }));
   const browser = new ChromeVisualBrowser(chrome);
-  t.after(async () => {
-    if (browser.child.exitCode === null && browser.child.signalCode === null) {
-      const exited = once(browser.child, 'exit', { signal: AbortSignal.timeout(5000) }).catch(() => {});
-      await Promise.race([browser.cdp.send('Browser.close').catch(() => {}), exited]);
-      await exited;
-    }
-    await browser.close();
-  });
+  t.after(() => browser.close());
   const session = await browser.sessionPromise;
   const send = (method, params = {}) => browser.cdp.send(method, params, session);
   const run = async expression => {

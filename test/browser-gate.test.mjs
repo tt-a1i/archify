@@ -37,7 +37,7 @@ test('ordinary Node browser suites never probe for an implicit system Chrome', (
   assert.deepEqual(unguarded, [], `Unguarded findChrome() calls bypass ARCHIFY_CHROME:\n${unguarded.join('\n')}`);
 
   // Runtime loader probe on representative formerly-unguarded suites verifies
-  // zero implicit system Chrome probing without re-executing all 68 suites.
+  // zero implicit system Chrome probing without re-executing the entire inventory.
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-browser-probe-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const loader = path.join(directory, 'chrome-probe-loader.mjs');
@@ -227,7 +227,7 @@ test('browser gate rejects an unavailable explicit browser instead of skipping',
 
 // Observe the public runner's child invocation without starting real browsers
 // in the ordinary Node matrix. The explicit browser gate supplies real coverage.
-function interceptedRun(t, outcome, args = []) {
+function interceptedRun(t, outcome, args = [], { daemon = false } = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-browser-gate-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const userCache = path.join(directory, 'user-cache');
@@ -236,28 +236,62 @@ function interceptedRun(t, outcome, args = []) {
   const preload = path.join(directory, 'capture-runner.cjs');
   fs.writeFileSync(preload, `
 const childProcess = require('node:child_process');
-childProcess.spawnSync = (command, args, options) => {
+childProcess.spawn = (command, args, options) => {
+  const child = new (require('node:events').EventEmitter)();
+  if (args.includes('--remote-debugging-port=0')) {
+    const kind = args.some(arg => arg.startsWith('--blink-settings=')) ? 'desktop' : 'standard';
+    child.stderr = new (require('node:stream').PassThrough)();
+    child.pid = 42;
+    child.exitCode = child.signalCode = null;
+    child.kill = signal => child.emit('exit', null, signal);
+    setImmediate(() => {
+      child.stderr.write('DevTools list');
+      child.stderr.write('ening on ws://127.0.0.1:1234/devtools/browser/' + kind + '\\n');
+    });
+    return child;
+  }
   const updateCache = options.env.ARCHIFY_UPDATE_CACHE_DIRECTORY;
   require('node:fs').writeFileSync(require('node:path').join(updateCache, 'fixture-update'), 'test receipt');
-  console.log(JSON.stringify({ command, args, cwd: options.cwd, chrome: options.env.ARCHIFY_CHROME, updateCache }));
-  return ${JSON.stringify(outcome)};
+  console.log(JSON.stringify({ command, args, cwd: options.cwd, chrome: options.env.ARCHIFY_CHROME, updateCache,
+    standard: options.env.ARCHIFY_CHROME_WS_URL, desktop: options.env.ARCHIFY_CHROME_DESKTOP_WS_URL }));
+  const outcome = ${JSON.stringify(outcome)};
+  setImmediate(() => child.emit('close', outcome.status, outcome.signal));
+  return child;
 };
 require('node:module').syncBuiltinESMExports();
 `);
   const result = spawnSync(process.execPath, ['--require', preload, runner, ...args], {
     cwd: directory,
     encoding: 'utf8',
-    env: { ...process.env, ARCHIFY_CHROME: process.execPath, ARCHIFY_UPDATE_CACHE_DIRECTORY: userCache },
+    env: { ...process.env, ARCHIFY_CHROME: process.execPath, ARCHIFY_CHROME_NO_DAEMON: daemon ? '0' : '1',
+      ARCHIFY_CHROME_WS_URL: 'stale', ARCHIFY_CHROME_DESKTOP_WS_URL: 'stale', ARCHIFY_UPDATE_CACHE_DIRECTORY: userCache },
   });
   assert.equal(fs.readFileSync(path.join(userCache, 'preserved'), 'utf8'), 'existing cache');
   assert.deepEqual(fs.readdirSync(userCache), ['preserved']);
   if (result.stdout.startsWith('{')) {
     const call = JSON.parse(result.stdout);
+    if (!daemon) {
+      assert.equal(call.standard, undefined);
+      assert.equal(call.desktop, undefined);
+    }
     assert.notEqual(call.updateCache, userCache, 'the browser gate must isolate update state');
     assert.equal(fs.existsSync(call.updateCache), false, 'temporary cache must be cleaned on success, failure and child termination');
   }
   return result;
 }
+
+test('browser gate shares one endpoint per requested pointer mode with native WebSocket', t => {
+  for (const desktop of [false, true]) {
+    const file = desktop ? 'test/focus-browser.test.mjs' : 'test/i18n-browser.test.mjs';
+    const result = interceptedRun(t, { status: 0 }, [file], { daemon: true });
+    assert.equal(result.status, 0, result.stderr);
+    const call = JSON.parse(result.stdout);
+    const enabled = typeof WebSocket === 'function';
+    if (supportsConcurrency) assert.ok(call.args.includes(`--test-concurrency=${enabled ? 4 : 2}`));
+    assert.equal(call.standard, enabled ? 'ws://127.0.0.1:1234/devtools/browser/standard' : undefined);
+    assert.equal(call.desktop, enabled && desktop ? 'ws://127.0.0.1:1234/devtools/browser/desktop' : undefined);
+  }
+});
 
 test('browser gate includes every browser suite without repeating ordinary Node suites', (t) => {
   const result = interceptedRun(t, { status: 0, signal: null });
