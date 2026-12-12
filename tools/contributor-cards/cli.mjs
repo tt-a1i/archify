@@ -46,7 +46,15 @@ async function main() {
     if (externalStorage) {
       const targetRepo = await storageApi(`/repos/${storageRepository}`);
       if (targetRepo.private) throw new Error('Public image publication is supported only for public storage repositories.');
-      const defaultRef = await storageApi(`/repos/${storageRepository}/git/ref/heads/${targetRepo.default_branch}`, { allow404: true });
+      const defaultBranch = String(targetRepo.default_branch || '').split('/').map(encodeURIComponent).join('/');
+      let defaultRef = null;
+      try {
+        defaultRef = defaultBranch
+          ? await storageApi(`/repos/${storageRepository}/git/ref/heads/${defaultBranch}`, { allow404: true })
+          : null;
+      } catch (error) {
+        if (!/\(409\)/.test(error.message)) throw error;
+      }
       if (!defaultRef) throw new Error(`Storage repository ${storageRepository} must have at least one initial commit before publishing contributor cards.`);
     }
   }
