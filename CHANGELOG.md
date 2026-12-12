@@ -12,6 +12,7 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 ### Fixed
 
+- **Workflow controls.** Desktop controls stay below the diagram if they would cover a step, label or route on first view. Scroll down to reach them.
 - **Desktop diagram titles.** In reading and presentation modes, titles move below the toolbar when localized controls such as Code Analysis and Return leave too little room.
 - **Architecture quality-profile override.** Automatic boundary enclosure recovery now follows the effective CLI `--quality` override instead of only reading `meta.quality_profile`, keeping placement aligned with validation.
 - **Delivery guidance.** `finalize --candidate-sha256` reports an out-of-range citation without rewriting the input and keeps layout advice read-only. Omit the digest on an editable draft to allow the existing end-line correction. An unreadable input no longer prompts an in-place edit.

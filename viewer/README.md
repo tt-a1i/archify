@@ -663,10 +663,15 @@ threshold. Presentation is eligible when its navigation is visible. A hidden or
 absent legend does not disable protection of the SVG stage. `stageRect` removes
 camera scale/translation from measured geometry; it never rewrites SVG geometry.
 
-Resize, load, print, font readiness and the existing observers retain their
-original roles. ResizeObserver watches the toolbar, header, navigation, SVG
-and legend. A separate
-container-size observation updates dock lift when Camera changes page flow,
+On the first screen of an Architecture or Workflow diagram, the desktop dock
+stays below the stage if lifting it would cover a node, label or route.
+Empty swimlane space and hidden Workflow content leave room for the dock to
+float. Scrolling brings the controls into view.
+
+ResizeObserver watches the toolbar, header, navigation, SVG and legend.
+The observer schedules measurement for the next animation frame so the
+header can move below the toolbar without changing layout in the callback.
+A separate container-size observation updates dock lift when Camera changes page flow,
 without remeasuring the baseline rail. The stability waiter includes that lift
 frame and its final value.
 MutationObserver watches legend content and the root embed/presentation/preset/
