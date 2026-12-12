@@ -413,8 +413,10 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
       .map(({ to }) => to),
     ...asArray(sequence.segments).map((segment) => segment.to),
   );
-  const legendSpace = legendEntries.length ? LEGEND_CONTENT_GAP + LEGEND_BLOCK_HEIGHT
-    + legendFootprint(legendEntries, { width: canvasWidth - 80 }).extraHeight : 0;
+  const explicitLegend = sequence.meta?.legend !== undefined;
+  const legendWidth = canvasWidth - 80;
+  const footprint = legendFootprint(legendEntries, { width: legendWidth });
+  const legendSpace = legendEntries.length ? LEGEND_CONTENT_GAP + LEGEND_BLOCK_HEIGHT + footprint.extraHeight : 0;
   const legendRequiredHeight = bottom => legendSpace ? Math.ceil(bottom + legendSpace) : 0;
   const legendHeight = legendRequiredHeight(contentBottom);
 
@@ -451,9 +453,11 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
   const maxMessageY = layout.lifelineBottom - 18;
   const noteFloor = layout.lifelineBottom + 20;
 
-  function implicitLegendOverflows(bottom) {
-    return readableMessages && sequence.meta?.legend === undefined
-      && legendRequiredHeight(bottom) > viewBox[1] && !measureLegend(legendEntries, legendLayout('hide', bottom));
+  function legendOverflowsVertically(bottom) {
+    if (!legendEntries.length) return false;
+    // An oversized label prevents measurement at any y. Still reserve its rows.
+    if (footprint.minWidth > legendWidth) return legendRequiredHeight(bottom) > viewBox[1];
+    return !measureLegend(legendEntries, legendLayout('hide', bottom));
   }
 
   const participantBoxWidthNote = automaticWidth
@@ -684,12 +688,7 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
       // Only a new lowest point can crowd the legend further. Unchanged rows
       // and frames may already exceed the authored canvas.
       const bottom = messageBottom(moved);
-      if (bottom > contentBottom) {
-        if (implicitLegendOverflows(bottom)) return false;
-        // Rendering requires an explicitly configured legend to fit in either profile.
-        if (sequence.meta?.legend !== undefined && legendEntries.length > 0
-          && !measureLegend(legendEntries, legendLayout('hide', bottom))) return false;
-      }
+      if (bottom > contentBottom && (readableMessages || explicitLegend) && legendOverflowsVertically(bottom)) return false;
     }
     const movedNote = noteRect(moved);
     if (!preservesMessageRegions(sequence, message, moved, noteRect(message), movedNote)) return false;
@@ -1242,7 +1241,7 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
 
     // Showcase must not silently drop the implicit legend because late content
     // leaves no room for it; give the exact canvas height instead.
-    if (implicitLegendOverflows(contentBottom)) {
+    if (readableMessages && !explicitLegend && legendHeight > viewBox[1] && legendOverflowsVertically(contentBottom)) {
       exceedsTimelineHeight = true;
       reportHeight(`Sequence content ends at y=${contentBottom}, leaving no room for the legend below it — set meta.viewBox[1] to at least ${legendHeight} or omit meta.viewBox so the canvas grows.`);
     }
@@ -1482,11 +1481,11 @@ ${messageLabel(message, start, end)}${noteBackdrop(message)}${note}
   }
 
 
-  function legendLayout(unfit = sequence.meta?.legend === undefined ? 'hide' : 'error', bottom = contentBottom) {
+  function legendLayout(unfit = explicitLegend ? 'error' : 'hide', bottom = contentBottom) {
     return {
       x: 40,
       baselineY: layout.legendY,
-      width: viewBox[0] - 80,
+      width: legendWidth,
       // The same content-based budget as legendRequiredHeight(): a wrapped
       // legend may use any rows it needs as long as it stays below the content.
       minTitleY: Math.max(layout.lifelineTop, bottom + LEGEND_CONTENT_GAP),

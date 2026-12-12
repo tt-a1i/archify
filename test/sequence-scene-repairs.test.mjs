@@ -249,6 +249,38 @@ test('Sequence note repairs respect the moved row, note and legend limits', () =
   }
 });
 
+test('Sequence note repairs reserve height even when an explicit legend is already too wide', async t => {
+  const validate = fastShowcase(t, 'sequence');
+  const diagram = {
+    meta: { viewBox: [480, 480], legend: { entries: { default: { label: 'W'.repeat(77) } } } },
+    participants: [
+      { id: 'api', label: 'API', type: 'backend', sublabel: 'W'.repeat(60) },
+      { id: 'db', label: 'Store', type: 'database' },
+    ],
+    messages: [
+      { from: 'api', to: 'db', label: 'Query', y: 285, note: 'Read the matching records. '.repeat(4) },
+      { from: 'db', to: 'api', label: 'Rows', y: 317 },
+    ],
+  };
+  const mixed = await validate(diagram);
+  const overflow = 'sequence/participant-sublabel-overflow';
+  failedDiagnostic(mixed, overflow);
+  const overlap = failedDiagnostic(mixed, 'sequence/note-overlap');
+  assert.deepEqual(overlap.supportedFixes, ['set /messages/1/y to 351']);
+
+  // Moving to 377 would fit the timeline but require 481px with the legend.
+  const late = structuredClone(diagram);
+  for (const message of late.messages) message.y += 26;
+  const blocked = failedDiagnostic(await validate(late), 'sequence/note-overlap');
+  assert.equal(blocked.evidence.requiredY, 377);
+  assert.deepEqual(blocked.supportedFixes, []);
+
+  diagram.messages[1].y = overlap.evidence.requiredY;
+  assert.deepEqual((await validate(diagram)).diagnostics.map(({ code }) => code), [overflow]);
+  delete diagram.participants[0].sublabel;
+  failedDiagnostic(await validate(diagram), 'legend/label-too-wide');
+});
+
 test('Sequence note repairs leave room for the legend below the moved note', async t => {
   // At exactly the required height the arrow fits, but its own note would not.
   const validate = fastShowcase(t, 'sequence');
