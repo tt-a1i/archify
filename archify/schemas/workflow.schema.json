@@ -71,6 +71,7 @@
             "notebook"
           ]
         },
+        "motion": { "$ref": "common.schema.json#/$defs/motion" },
         "quality_profile": {
           "enum": [
             "standard",

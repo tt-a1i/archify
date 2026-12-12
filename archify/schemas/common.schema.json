@@ -42,6 +42,19 @@
         "notebook"
       ]
     },
+    "motion": {
+      "description": "Optional author hint that scales the Viewer's Live motion timeline. Omit for the default pace; only \"slow\" changes playback.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pace": {
+          "enum": [
+            "slow",
+            "normal"
+          ]
+        }
+      }
+    },
     "qualityProfile": {
       "enum": [
         "standard",
