@@ -90,7 +90,10 @@ async function commandExportSvg(args) {
   }
   const { exportSvgArtifacts, SvgExportError } = await import('../../renderers/shared/svg-export.mjs');
   try {
-    const receipt = await exportSvgArtifacts({ type, input, output, theme, preset, animateFlow, env: rendererEnv(qualityArgs.quality, repoArgs.repoRoot) });
+    const receipt = await exportSvgArtifacts({
+      type, input: path.resolve(cliCwd(), input), output: path.resolve(cliCwd(), output),
+      theme, preset, animateFlow, env: rendererEnv(qualityArgs.quality, repoArgs.repoRoot),
+    });
     if (json) cliConsole().log(JSON.stringify(receipt, null, 2));
     else for (const entry of receipt.outputs) cliConsole().log(entry.path);
   } catch (error) {
@@ -138,7 +141,7 @@ async function commandPatch(rawArgs, cliPath) {
     const { preparePanelPatch } = await import('../../explainer/patch.mjs');
     const prepared = await preparePanelPatch({artifactPath:path.resolve(cliCwd(), artifact),panelId,replacementPath:path.resolve(cliCwd(), replacement),repoRoot:repoArgs.repoRoot,quality:qualityArgs.quality,writingMode:writingArgs.writingMode,expectedArtifact:originalCheck.artifact});
     const { resolveOutputPath } = await import('../../renderers/shared/output-path.mjs');
-    resolveOutputPath({requestedOutput:output,inputPaths:[path.resolve(cliCwd(), replacement),prepared.sourcePath]});
+    resolveOutputPath({cwd:cliCwd(),requestedOutput:output,inputPaths:[path.resolve(cliCwd(), replacement),prepared.sourcePath]});
     const { createOwnedTempDirectory } = await import('../../renderers/shared/owned-temp-directory.mjs');
     const { writePreparedBundle } = await import('../../explainer/prepare.mjs');
     temporary=createOwnedTempDirectory('archify-explainer-patch-');
@@ -158,7 +161,7 @@ const { computeExplainerRevision } = await import('../../explainer/revision.mjs'
 let deliveredRevision = computeExplainerRevision(prepared.bundle);
 if (delivery.status === 0) {
   const { scanHtml } = await import('../../explainer/check.mjs');
-  const deliveredManifest = JSON.parse(scanHtml(fs.readFileSync(output, 'utf8')).scripts.find(script => script.attrs.id === 'explainer-manifest').text);
+  const deliveredManifest = JSON.parse(scanHtml(fs.readFileSync(path.resolve(cliCwd(), output), 'utf8')).scripts.find(script => script.attrs.id === 'explainer-manifest').text);
   deliveredRevision = deliveredManifest.revision;
 }
     const result={...receipt,command:'patch',panelId,original:{path:path.resolve(cliCwd(), artifact),revision:prepared.previousRevision,sourceSha256:prepared.previousSourceSha256},replacement:{path:path.resolve(cliCwd(), replacement)},revision:deliveredRevision,sourceSha256:prepared.bundle.source.sha256};

@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { cliConsole, cliCwd, cliEnv, setCliExitCode } from '../bin/cli/runtime.mjs';
 import { ChromeVisualBrowser, findChrome } from '../bin/visual-check.mjs';
 import { withoutCardMessage, withoutCardRepairs } from '../renderers/shared/diagnostics.mjs';
 import { resolveOutputPath } from '../renderers/shared/output-path.mjs';
@@ -34,9 +35,10 @@ const VALUE_FLAGS = new Set(['--repo-root', '--theme', '--preset', '--quality', 
 
 function runGit(repoRoot, args) {
   return spawnSync('git', ['--no-replace-objects', '-C', repoRoot, ...args], {
+    cwd: cliCwd(),
     encoding: 'utf8',
     maxBuffer: 16 * 1024 * 1024,
-    env: { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' },
+    env: { ...cliEnv(), GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' },
   });
 }
 
@@ -76,7 +78,7 @@ function themesFor(selection = 'both') {
 }
 
 function exportOutputPaths(output, themes) {
-  const resolved = path.resolve(output);
+  const resolved = path.resolve(cliCwd(), output);
   const hasSvgExt = path.extname(resolved).toLowerCase() === '.svg';
   const stem = hasSvgExt ? resolved.slice(0, -4) : resolved;
   if (themes.length === 1) {
@@ -94,10 +96,11 @@ function renderDiagramToHtml({ type, input, out, env = {} }) {
   }
   const renderer = path.join(skillRoot, 'renderers', type, `render-${type}.mjs`);
   const result = spawnSync(process.execPath, [renderer, input, out], {
+    cwd: cliCwd(),
     encoding: 'utf8',
     stdio: 'pipe',
     maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, ARCHIFY_DIAGNOSTIC_FORMAT: 'json', ...env },
+    env: { ...cliEnv(), ARCHIFY_DIAGNOSTIC_FORMAT: 'json', ...env },
   });
   if (result.error || result.status !== 0) {
     let diagnostics = [];
@@ -220,7 +223,7 @@ function parseChoreographyArgs(args, action) {
     }
     if (arg === '--repo-root') {
       if (options.repoRoot) throw new Error('--repo-root may only be specified once.');
-      options.repoRoot = path.resolve(takeFlagValue('--repo-root', args, i));
+      options.repoRoot = path.resolve(cliCwd(), takeFlagValue('--repo-root', args, i));
       i += 1; continue;
     }
     if (arg === '--theme') { options.theme = takeFlagValue('--theme', args, i); i += 1; continue; }
@@ -434,7 +437,7 @@ async function prepareChoreographyBundle({
 
 function buildInputSpec(positional, action, repoRoot) {
   if (positional.length === (action === 'validate' ? 2 : 3)) {
-    const specPath = path.resolve(positional[1]);
+    const specPath = path.resolve(cliCwd(), positional[1]);
     const rawSpec = readJsonFile(specPath);
     return {
       mode: 'choreography',
@@ -446,8 +449,8 @@ function buildInputSpec(positional, action, repoRoot) {
     };
   }
   if ((action === 'svg' || action === 'stage' || action === 'video') && positional.length === 4) {
-    const htmlPath = path.resolve(positional[1]);
-    const briefPath = path.resolve(positional[2]);
+    const htmlPath = path.resolve(cliCwd(), positional[1]);
+    const briefPath = path.resolve(cliCwd(), positional[2]);
     if (!fs.existsSync(htmlPath)) {
       failChoreography('input/not-found', 'input', `Source HTML not found: "${htmlPath}".`, {
         subject: { input: htmlPath },
@@ -483,7 +486,7 @@ function buildInputSpec(positional, action, repoRoot) {
 }
 
 function stillOutputPath({ outputArg, themes, theme, stillCount, stillIndex }) {
-  const resolved = path.resolve(outputArg);
+  const resolved = path.resolve(cliCwd(), outputArg);
   const hasSvgExt = /\.svg$/i.test(resolved);
   const stem = hasSvgExt ? resolved.slice(0, -4) : resolved;
   if (stillCount === 0) {
@@ -598,6 +601,7 @@ async function renderStageVideoViaChrome({ html, format, fps, start, seconds }) 
 
 function writeValidatedStoryFile({ requestedOutput, requiredExtension, inputPaths, content, otherOutputPaths = [] }) {
   const guardReq = {
+    cwd: cliCwd(),
     requestedOutput,
     requiredExtension,
     inputPaths,
@@ -617,7 +621,7 @@ function runLegacyStoryCommand(args, json) {
     if (value === '--json') continue;
     if (value === '--repo-root') {
       if (repoRoot || !args[index + 1] || args[index + 1].startsWith('--')) throw new Error('--repo-root requires one repository path.');
-      repoRoot = path.resolve(args[++index]);
+      repoRoot = path.resolve(cliCwd(), args[++index]);
       continue;
     }
     if (value.startsWith('--')) throw new Error(`Unknown story option ${value}`);
@@ -630,13 +634,13 @@ function runLegacyStoryCommand(args, json) {
   }
   if (repoRoot && action !== 'attach') throw new Error('--repo-root is supported for story attach code excerpts only.');
   const result = action === 'scan'
-    ? scanStory(path.resolve(input))
+    ? scanStory(path.resolve(cliCwd(), input))
     : action === 'draft'
-      ? draftStory(path.resolve(input), path.resolve(second))
-      : buildStory(path.resolve(input), path.resolve(second), path.resolve(third), { repoRoot });
-  if (json || action === 'scan') console.log(JSON.stringify({ ok: true, command: 'story', action, ...result }, null, 2));
-  else if (action === 'draft') console.log(`Brief: ${result.brief}\nSource map: ${result.sourceMap}`);
-  else console.log(result.output);
+      ? draftStory(path.resolve(cliCwd(), input), path.resolve(cliCwd(), second))
+      : buildStory(path.resolve(cliCwd(), input), path.resolve(cliCwd(), second), path.resolve(cliCwd(), third), { repoRoot });
+  if (json || action === 'scan') cliConsole().log(JSON.stringify({ ok: true, command: 'story', action, ...result }, null, 2));
+  else if (action === 'draft') cliConsole().log(`Brief: ${result.brief}\nSource map: ${result.sourceMap}`);
+  else cliConsole().log(result.output);
   return result;
 }
 
@@ -664,8 +668,8 @@ async function runStoryValidateCommand(spec, opts) {
     stages: plan.stages.map((s) => s.view),
     steps: plan.steps.length,
   };
-  if (opts.json) console.log(JSON.stringify(result, null, 2));
-  else console.log(`archify story validate: ${result.stages.length} stage(s), ${result.steps} step(s), ${result.duration}s`);
+  if (opts.json) cliConsole().log(JSON.stringify(result, null, 2));
+  else cliConsole().log(`archify story validate: ${result.stages.length} stage(s), ${result.steps} step(s), ${result.duration}s`);
   return result;
 }
 
@@ -759,10 +763,10 @@ async function runStorySvgCommand(spec, opts) {
     outputs,
     stills,
   };
-  if (opts.json) console.log(JSON.stringify(result, null, 2));
+  if (opts.json) cliConsole().log(JSON.stringify(result, null, 2));
   else {
-    for (const item of outputs) console.log(item.path);
-    for (const item of stills) console.log(item.path);
+    for (const item of outputs) cliConsole().log(item.path);
+    for (const item of stills) cliConsole().log(item.path);
   }
   return result;
 }
@@ -840,8 +844,8 @@ async function runStoryVideoCommand(spec, opts, defaultTheme) {
     bytes: buffer.length,
     sha256: sha256(buffer),
   };
-  if (opts.json) console.log(JSON.stringify(result, null, 2));
-  else console.log(safeVideo);
+  if (opts.json) cliConsole().log(JSON.stringify(result, null, 2));
+  else cliConsole().log(safeVideo);
   return result;
 }
 
@@ -880,8 +884,8 @@ async function runStoryStageCommand(spec, opts, defaultTheme) {
     bytes: Buffer.byteLength(html, 'utf8'),
     sha256: sha256(html),
   };
-  if (opts.json) console.log(JSON.stringify(result, null, 2));
-  else console.log(safeHtml);
+  if (opts.json) cliConsole().log(JSON.stringify(result, null, 2));
+  else cliConsole().log(safeHtml);
   return result;
 }
 
@@ -900,15 +904,15 @@ export async function commandStory(args) {
       throw new Error('Use story scan|draft|attach|validate|svg|stage|video ...');
     }
     if (LEGACY_ACTIONS.has(action)) {
-      inputForError = positional[1] && path.resolve(positional[1]);
-      briefForError = positional[2] && path.resolve(positional[2]);
+      inputForError = positional[1] && path.resolve(cliCwd(), positional[1]);
+      briefForError = positional[2] && path.resolve(cliCwd(), positional[2]);
       return runLegacyStoryCommand(args, json);
     }
 
     const opts = parseChoreographyArgs(args, action);
     [action] = opts.positional;
-    inputForError = opts.positional[1] && path.resolve(opts.positional[1]);
-    briefForError = opts.positional.length >= 4 ? path.resolve(opts.positional[2]) : undefined;
+    inputForError = opts.positional[1] && path.resolve(cliCwd(), opts.positional[1]);
+    briefForError = opts.positional.length >= 4 ? path.resolve(cliCwd(), opts.positional[2]) : undefined;
     const spec = buildInputSpec(opts.positional, action, opts.repoRoot);
 
     if (action === 'validate') return await runStoryValidateCommand(spec, opts);
@@ -935,9 +939,9 @@ export async function commandStory(args) {
       evidence: { reason: error.code || error.message },
       supportedFixes: ['Use valid inputs, source IDs and distinct output paths; read references/story-authoring.md.'],
     }];
-    if (json) console.log(JSON.stringify({ ok: false, command: 'story', action, diagnostics }, null, 2));
-    else console.error(error.message);
-    process.exitCode = 1;
+    if (json) cliConsole().log(JSON.stringify({ ok: false, command: 'story', action, diagnostics }, null, 2));
+    else cliConsole().error(error.message);
+    setCliExitCode(1);
   }
   return undefined;
 }

@@ -1,13 +1,12 @@
+import { runFast } from './helpers/cli.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const skillRoot = fileURLToPath(new URL('../archify/', import.meta.url));
-const cli = path.join(skillRoot, 'bin/archify.mjs');
 
 function fixture(translations, locale = 'zh-CN') {
   return {
@@ -32,13 +31,10 @@ function workspace(t) {
 
 function run(directory, document, command = 'render') {
   fs.writeFileSync(path.join(directory, 'input.json'), JSON.stringify(document));
-  const args = [cli, command, 'erd', 'input.json'];
+  const args = [command, 'erd', 'input.json'];
   if (command !== 'validate') args.push('diagram.html');
   if (command !== 'render') args.push('--json');
-  return spawnSync(process.execPath, args, {
-    cwd: directory, encoding: 'utf8',
-    env: { ...process.env, ARCHIFY_UPDATE_CHECK_DISABLED: '1' },
-  });
+  return runFast(args, { cwd: directory, env: { ...process.env, ARCHIFY_UPDATE_CHECK_DISABLED: '1' } });
 }
 
 function html(directory) {
@@ -51,12 +47,12 @@ function messages(artifact) {
   return JSON.parse(match[1]);
 }
 
-test('ERD accepts partial translations through validate, render and deliver', t => {
+test('ERD accepts partial translations through validate, render and deliver', async t => {
   const directory = workspace(t);
   const document = fixture({ 'viewer.common.close': '关闭面板' });
   const chinese = JSON.parse(fs.readFileSync(path.join(skillRoot, 'locales/zh-CN.json'), 'utf8'));
   for (const command of ['validate', 'render', 'deliver']) {
-    const result = run(directory, document, command);
+    const result = await run(directory, document, command);
     assert.equal(result.status, 0, `${command}: ${result.stderr || result.stdout}`);
     if (command !== 'render') assert.equal(JSON.parse(result.stdout).ok, true);
     if (command === 'validate') continue;
@@ -72,7 +68,7 @@ test('ERD accepts partial translations through validate, render and deliver', t 
   }
 });
 
-test('ERD renders the bundled Arabic cardinality legend and preserves authored names', t => {
+test('ERD renders the bundled Arabic cardinality legend and preserves authored names', async t => {
   const directory = workspace(t);
   const document = fixture(undefined, 'ar');
   document.entities.push({
@@ -83,7 +79,7 @@ test('ERD renders the bundled Arabic cardinality legend and preserves authored n
     id: 'users_accounts', from: 'users', to: 'accounts',
     fromCardinality: 'many', toCardinality: 'one',
   }];
-  const result = run(directory, document);
+  const result = await run(directory, document);
   assert.equal(result.status, 0, result.stderr);
   const artifact = html(directory);
   assert.equal(messages(artifact).locale, 'ar');
@@ -93,21 +89,21 @@ test('ERD renders the bundled Arabic cardinality legend and preserves authored n
   assert.match(artifact, />Authored accounts<\/text>/);
 });
 
-test('ERD empty translations preserve locale-only artifacts byte for byte', t => {
+test('ERD empty translations preserve locale-only artifacts byte for byte', async t => {
   const directory = workspace(t);
   for (const locale of ['en', 'zh-CN', 'zh-TW', 'es', 'ko', 'ar', 'ru', 'th', 'ja', 'pt-BR']) {
-    const baseline = run(directory, fixture(undefined, locale));
+    const baseline = await run(directory, fixture(undefined, locale));
     assert.equal(baseline.status, 0, baseline.stderr);
     const before = html(directory);
-    const empty = run(directory, fixture({}, locale));
+    const empty = await run(directory, fixture({}, locale));
     assert.equal(empty.status, 0, empty.stderr);
     assert.equal(html(directory), before, locale);
   }
 });
 
-test('ERD unbundled translations retain supplied messages and disclose English fallback', t => {
+test('ERD unbundled translations retain supplied messages and disclose English fallback', async t => {
   const directory = workspace(t);
-  const result = run(directory, fixture({ 'viewer.common.close': 'Fermer' }, 'fr'));
+  const result = await run(directory, fixture({ 'viewer.common.close': 'Fermer' }, 'fr'));
   assert.equal(result.status, 0, result.stderr);
   const embedded = messages(html(directory));
   assert.equal(embedded.locale, 'fr');
@@ -117,18 +113,18 @@ test('ERD unbundled translations retain supplied messages and disclose English f
   assert.match(result.stderr, /fall back to English/);
 });
 
-test('ERD invalid override keys and placeholders keep bundled messages with diagnostics', t => {
+test('ERD invalid override keys and placeholders keep bundled messages with diagnostics', async t => {
   const directory = workspace(t);
   const document = fixture({
     'viewer.common.close': '关闭 {panel}',
     'viewer.common.closee': '未知',
     'viewer.common.clear': '清除选择',
   });
-  const validation = run(directory, document, 'validate');
+  const validation = await run(directory, document, 'validate');
   assert.equal(validation.status, 0, validation.stderr || validation.stdout);
   const receipt = JSON.parse(validation.stdout);
   assert.ok(receipt.diagnostics.some(entry => entry.code === 'i18n/invalid-translation'));
-  const result = run(directory, document);
+  const result = await run(directory, document);
   assert.equal(result.status, 0, result.stderr);
   const embedded = messages(html(directory));
   const chinese = JSON.parse(fs.readFileSync(path.join(skillRoot, 'locales/zh-CN.json'), 'utf8'));
@@ -138,11 +134,11 @@ test('ERD invalid override keys and placeholders keep bundled messages with diag
   assert.match(result.stderr, /1 unknown, 1 placeholder mismatch/);
 });
 
-test('ERD malformed translations fail schema validation before publishing an artifact', t => {
+test('ERD malformed translations fail schema validation before publishing an artifact', async t => {
   const directory = workspace(t);
   for (const translations of [null, [], 'invalid', { 'viewer.common.close': 42 }, { 'viewer.common.close': '' }]) {
     for (const command of ['validate', 'deliver']) {
-      const result = run(directory, fixture(translations), command);
+      const result = await run(directory, fixture(translations), command);
       assert.notEqual(result.status, 0);
       const receipt = JSON.parse(result.stdout);
       assert.equal(receipt.ok, false);

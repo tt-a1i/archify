@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { failedDiagnostic, showcase } from './helpers/showcase-validation.mjs';
+import { failedDiagnostic, fastShowcase } from './helpers/showcase-validation.mjs';
 
 const direction = 'clean-flow/endpoint-side-direction';
 const repairKind = 'optional-endpoint-sides';
@@ -50,57 +50,57 @@ for (const [type, collection, attached, mask] of [
   ['architecture', 'connections', [264, 90], [332, 102]],
   ['dataflow', 'flows', [205, 142], [241, 157]],
 ]) {
-  test(`${type} verifies joint side removal with authored-order receipts`, t => {
-    const validate = showcase(t, type);
+  test(`${type} verifies joint side removal with authored-order receipts`, async t => {
+    const validate = fastShowcase(t, type);
     const diagram = pairedRows(type, 4);
     // Put the target pin first in the authored object. The direction check
     // normally reports the source first.
     const { fromSide, ...edge } = diagram[collection][0];
     diagram[collection][0] = { ...edge, toSide: 'right', fromSide };
     const paths = [`/${collection}/0/toSide`, ...Array.from({ length: 4 }, (_, index) => `/${collection}/${index}/fromSide`)];
-    const repair = verifyBundle(validate(diagram), paths);
+    const repair = verifyBundle(await validate(diagram), paths);
     assert.equal(repair.scope, `complete-${type}-compile`);
     assert.ok(repair.changes.every(({ op }) => op === 'remove'));
-    assert.equal(validate(applySides(diagram, repair)).ok, true);
+    assert.equal((await validate(applySides(diagram, repair))).ok, true);
     assert.equal(diagram[collection][0].fromSide, 'left');
   });
 
-  test(`${type} preserves label geometry and declines more than four side repairs`, t => {
-    const validate = showcase(t, type);
-    const oversized = validate(pairedRows(type, 5));
+  test(`${type} preserves label geometry and declines more than four side repairs`, async t => {
+    const validate = fastShowcase(t, type);
+    const oversized = await validate(pairedRows(type, 5));
     assert.equal(oversized.diagnostics.filter(({ code }) => code === direction).length, 5);
     assert.ok(oversized.diagnostics.every(({ evidence }) => evidence.verifiedRepair === undefined));
 
     const diagram = pairedRows(type);
     diagram[collection][0].labelAt = attached;
-    const repair = verifyBundle(validate(diagram), [`/${collection}/0/fromSide`]);
+    const repair = verifyBundle(await validate(diagram), [`/${collection}/0/fromSide`]);
     const candidate = applySides(diagram, repair);
     assert.deepEqual(candidate[collection][0].labelAt, attached);
-    assert.equal(validate(candidate).ok, true);
+    assert.equal((await validate(candidate)).ok, true);
 
     diagram[collection][0].labelAt = [30, 30];
-    const detached = failedDiagnostic(validate(diagram), direction);
+    const detached = failedDiagnostic(await validate(diagram), direction);
     assert.equal(detached.evidence.verifiedRepair, undefined);
 
     diagram[collection][0] = { ...diagram[collection][0], label: 'x', toSide: 'right', labelAt: mask };
     delete diagram[collection][0].fromSide;
-    const masked = failedDiagnostic(validate(diagram), direction);
+    const masked = failedDiagnostic(await validate(diagram), direction);
     assert.equal(masked.evidence.verifiedRepair, undefined);
     delete diagram[collection][0].toSide;
-    assert.equal(validate(diagram).ok, true, 'the compiler alone would accept the arrowhead mask');
+    assert.equal((await validate(diagram)).ok, true, 'the compiler alone would accept the arrowhead mask');
   });
 }
 
-test('Dataflow replaces contradictory bottom-channel pins when removing them leaves tangent endpoints', t => {
-  const validate = showcase(t, 'dataflow');
+test('Dataflow replaces contradictory bottom-channel pins when removing them leaves tangent endpoints', async t => {
+  const validate = fastShowcase(t, 'dataflow');
   const diagram = pairedRows('dataflow');
   Object.assign(diagram.flows[0], { route: 'bottom-channel', fromSide: 'right', toSide: 'left' });
   const paths = ['/flows/0/fromSide', '/flows/0/toSide'];
-  const repair = verifyBundle(validate(diagram), paths);
+  const repair = verifyBundle(await validate(diagram), paths);
   assert.deepEqual(repair.changes, paths.map(path => ({ op: 'replace', path, value: 'bottom' })));
-  assert.equal(validate(applySides(diagram, repair)).ok, true);
+  assert.equal((await validate(applySides(diagram, repair))).ok, true);
   const removed = applySides(diagram, { changes: paths.map(path => ({ op: 'remove', path })) });
-  assert.equal(validate(removed).ok, true, 'the named route alone does not enforce the resolved directions');
+  assert.equal((await validate(removed)).ok, true, 'the named route alone does not enforce the resolved directions');
 });
 
 function selfLoop(size, pins, label = 'Worker') {
@@ -111,15 +111,15 @@ function selfLoop(size, pins, label = 'Worker') {
   };
 }
 
-test('Architecture releases the minimum authored pins on a cramped self-loop', t => {
-  const validate = showcase(t, 'architecture');
+test('Architecture releases the minimum authored pins on a cramped self-loop', async t => {
+  const validate = fastShowcase(t, 'architecture');
   for (const [diagram, fields] of [
     [selfLoop([120, 60], { fromSide: 'bottom', label: 'Retry' }), ['fromSide']],
     [selfLoop([120, 60], { toSide: 'top', label: 'Retry' }), ['toSide']],
     [selfLoop([120, 60], { fromSide: 'top', toSide: 'top', label: 'Retry' }), ['toSide']],
     [selfLoop([18, 42], { fromSide: 'left', toSide: 'left' }, 'x'), ['fromSide', 'toSide']],
   ]) {
-    const failed = validate(diagram);
+    const failed = await validate(diagram);
     const loop = failedDiagnostic(failed, 'layout/self-loop-ports');
     const short = failedDiagnostic(failed, 'composition/short-interior-segment');
     const changes = fields.map(field => ({ op: 'remove', path: `/connections/0/${field}` }));
@@ -131,20 +131,20 @@ test('Architecture releases the minimum authored pins on a cramped self-loop', t
     if (fields.length === 2) {
       for (const change of changes) {
         const one = applySides(diagram, { changes: [change] });
-        const cramped = failedDiagnostic(validate(one), 'layout/self-loop-ports');
+        const cramped = failedDiagnostic(await validate(one), 'layout/self-loop-ports');
         assert.equal(cramped.evidence.distancePx, 23);
       }
     }
-    assert.equal(validate(applySides(diagram, loop.evidence.verifiedRepair)).ok, true);
+    assert.equal((await validate(applySides(diagram, loop.evidence.verifiedRepair))).ok, true);
   }
 });
 
-test('Architecture leaves two cramped loops to whole-scene repair', t => {
-  const validate = showcase(t, 'architecture');
+test('Architecture leaves two cramped loops to whole-scene repair', async t => {
+  const validate = fastShowcase(t, 'architecture');
   const diagram = selfLoop([120, 60], { fromSide: 'bottom', toSide: 'bottom', label: 'Retry' });
   diagram.components.push({ ...diagram.components[0], id: 'other', pos: [400, 100] });
   diagram.connections.push({ from: 'other', to: 'other', fromSide: 'top', toSide: 'top' });
-  const twoLoops = validate(diagram);
+  const twoLoops = await validate(diagram);
   assert.equal(twoLoops.diagnostics.filter(({ code }) => code === 'layout/self-loop-ports').length, 2);
   assert.ok(twoLoops.diagnostics.every(({ evidence }) => !evidence.verifiedRepair && !evidence.verifiedRepairAt));
 });
