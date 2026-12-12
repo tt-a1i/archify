@@ -16171,13 +16171,13 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         var duration = Math.max(250, Number(options.duration) || MOTION_DURATION);
         var fps = Math.max(1, Number(options.fps) || MOTION_FPS);
         var svg = document.querySelector(&#39;.diagram-container svg&#39;);
+        var durationScale = svg.getAttribute(&#39;data-motion-pace&#39;) === &#39;slow&#39; ? 2 : 1;
         var vb = svg.viewBox.baseVal;
         var scale = Math.min(1, 1280 / vb.width);
         var data = serializeSvg(scale);
         var sequence = Archify.motionGovernor &amp;&amp; Archify.motionGovernor.sequenceRecordingPlan
           ? Archify.motionGovernor.sequenceRecordingPlan() : null;
-        // Keep the requested WebM duration. Scale the complete live Sequence
-        // cycle into it so handoffs and the final arrival remain visible.
+        // Fit the complete Sequence cycle into the recording’s normal timeline.
         var secondsPerPlanSecond = sequence ? duration / (1000 * sequence.cycle) : 1;
 
         function createMotionScene(root) {
@@ -16396,7 +16396,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
                   if (settled) return;
                   try {
                     var elapsed = Math.max(0, ((Number(now) || performance.now()) - startedAt) / 1000);
-                    drawMotionFrame(ctx, backgroundImage, motionScene, elapsed);
+                    drawMotionFrame(ctx, backgroundImage, motionScene, elapsed / durationScale);
                     raf = requestAnimationFrame(draw);
                   } catch (error) { finish(error); }
                 }
@@ -16429,7 +16429,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
                     try { if (recorder.state !== &#39;inactive&#39;) recorder.stop(); }
                     catch (error) { finish(error); }
                   }, 120);
-                }, duration);
+                }, duration * durationScale);
               } catch (error) { finish(error); }
             };
             backgroundImage.onerror = function () {
@@ -17282,21 +17282,23 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           };
         }
         writeKeyframes(active, windows, extras, cycle);
-        svg.style.setProperty(&#39;--flow-cycle&#39;, cycle.toFixed(3) + &#39;s&#39;);
-        html.style.setProperty(&#39;--flow-cycle-chrome&#39;, cycle.toFixed(3) + &#39;s&#39;);
+        var durationScale = svg.getAttribute(&#39;data-motion-pace&#39;) === &#39;slow&#39; ? 2 : 1;
+        var duration = (cycle * durationScale).toFixed(3) + &#39;s&#39;;
+        svg.style.setProperty(&#39;--flow-cycle&#39;, duration);
+        html.style.setProperty(&#39;--flow-cycle-chrome&#39;, duration);
         active.forEach(function (record) {
           var gap = Math.min(0.22, record.travel * 0.28);
           record.layers.forEach(function (layer) {
             var flow = layer.flow;
             flow.style.setProperty(&#39;--flow-len&#39;, record.len.toFixed(1) + &#39;px&#39;);
-            flow.style.setProperty(&#39;--flow-delay&#39;, (record.depart + (layer.packet || 0) * gap).toFixed(3) + &#39;s&#39;);
+            flow.style.setProperty(&#39;--flow-delay&#39;, ((record.depart + (layer.packet || 0) * gap) * durationScale).toFixed(3) + &#39;s&#39;);
             flow.style.setProperty(&#39;--flow-dash&#39;, layer.dash.toFixed(1) + &#39;px&#39;);
             flow.style.setProperty(&#39;--flow-shift&#39;, layer.shift.toFixed(1) + &#39;px&#39;);
             flow.style.setProperty(&#39;--flow-name&#39;, &#39;archify-relay-&#39; + layer.kind + &#39;-&#39; + record.index);
             if (layer.dasharray) flow.style.setProperty(&#39;--flow-dasharray&#39;, layer.dasharray);
           });
           if (record.ripple) {
-            record.ripple.style.setProperty(&#39;--flow-delay&#39;, (record.depart + record.travel).toFixed(3) + &#39;s&#39;);
+            record.ripple.style.setProperty(&#39;--flow-delay&#39;, ((record.depart + record.travel) * durationScale).toFixed(3) + &#39;s&#39;);
             record.ripple.style.setProperty(&#39;--flow-name&#39;, &#39;archify-relay-ripple&#39;);
           }
         });
@@ -34559,13 +34561,13 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         var duration = Math.max(250, Number(options.duration) || MOTION_DURATION);
         var fps = Math.max(1, Number(options.fps) || MOTION_FPS);
         var svg = document.querySelector(&#39;.diagram-container svg&#39;);
+        var durationScale = svg.getAttribute(&#39;data-motion-pace&#39;) === &#39;slow&#39; ? 2 : 1;
         var vb = svg.viewBox.baseVal;
         var scale = Math.min(1, 1280 / vb.width);
         var data = serializeSvg(scale);
         var sequence = Archify.motionGovernor &amp;&amp; Archify.motionGovernor.sequenceRecordingPlan
           ? Archify.motionGovernor.sequenceRecordingPlan() : null;
-        // Keep the requested WebM duration. Scale the complete live Sequence
-        // cycle into it so handoffs and the final arrival remain visible.
+        // Fit the complete Sequence cycle into the recording’s normal timeline.
         var secondsPerPlanSecond = sequence ? duration / (1000 * sequence.cycle) : 1;
 
         function createMotionScene(root) {
@@ -34784,7 +34786,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
                   if (settled) return;
                   try {
                     var elapsed = Math.max(0, ((Number(now) || performance.now()) - startedAt) / 1000);
-                    drawMotionFrame(ctx, backgroundImage, motionScene, elapsed);
+                    drawMotionFrame(ctx, backgroundImage, motionScene, elapsed / durationScale);
                     raf = requestAnimationFrame(draw);
                   } catch (error) { finish(error); }
                 }
@@ -34817,7 +34819,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
                     try { if (recorder.state !== &#39;inactive&#39;) recorder.stop(); }
                     catch (error) { finish(error); }
                   }, 120);
-                }, duration);
+                }, duration * durationScale);
               } catch (error) { finish(error); }
             };
             backgroundImage.onerror = function () {
@@ -35670,21 +35672,23 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           };
         }
         writeKeyframes(active, windows, extras, cycle);
-        svg.style.setProperty(&#39;--flow-cycle&#39;, cycle.toFixed(3) + &#39;s&#39;);
-        html.style.setProperty(&#39;--flow-cycle-chrome&#39;, cycle.toFixed(3) + &#39;s&#39;);
+        var durationScale = svg.getAttribute(&#39;data-motion-pace&#39;) === &#39;slow&#39; ? 2 : 1;
+        var duration = (cycle * durationScale).toFixed(3) + &#39;s&#39;;
+        svg.style.setProperty(&#39;--flow-cycle&#39;, duration);
+        html.style.setProperty(&#39;--flow-cycle-chrome&#39;, duration);
         active.forEach(function (record) {
           var gap = Math.min(0.22, record.travel * 0.28);
           record.layers.forEach(function (layer) {
             var flow = layer.flow;
             flow.style.setProperty(&#39;--flow-len&#39;, record.len.toFixed(1) + &#39;px&#39;);
-            flow.style.setProperty(&#39;--flow-delay&#39;, (record.depart + (layer.packet || 0) * gap).toFixed(3) + &#39;s&#39;);
+            flow.style.setProperty(&#39;--flow-delay&#39;, ((record.depart + (layer.packet || 0) * gap) * durationScale).toFixed(3) + &#39;s&#39;);
             flow.style.setProperty(&#39;--flow-dash&#39;, layer.dash.toFixed(1) + &#39;px&#39;);
             flow.style.setProperty(&#39;--flow-shift&#39;, layer.shift.toFixed(1) + &#39;px&#39;);
             flow.style.setProperty(&#39;--flow-name&#39;, &#39;archify-relay-&#39; + layer.kind + &#39;-&#39; + record.index);
             if (layer.dasharray) flow.style.setProperty(&#39;--flow-dasharray&#39;, layer.dasharray);
           });
           if (record.ripple) {
-            record.ripple.style.setProperty(&#39;--flow-delay&#39;, (record.depart + record.travel).toFixed(3) + &#39;s&#39;);
+            record.ripple.style.setProperty(&#39;--flow-delay&#39;, ((record.depart + record.travel) * durationScale).toFixed(3) + &#39;s&#39;);
             record.ripple.style.setProperty(&#39;--flow-name&#39;, &#39;archify-relay-ripple&#39;);
           }
         });

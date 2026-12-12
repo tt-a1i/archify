@@ -80,7 +80,11 @@ test('a public story attaches once, follows native appearance and retains source
 },async t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'archify-story-browser-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   const source=path.join(dir,'source.html'),plan=path.join(dir,'brief.json'),output=path.join(dir,'enhanced.html'),cli=path.join(skill,'bin/archify.mjs');
-  execFileSync(process.execPath,[cli,'render','workflow',path.join(skill,'examples/agent-tool-call.workflow.json'),source]);
+  const input=path.join(dir,'source.json');
+  const model=JSON.parse(fs.readFileSync(path.join(skill,'examples/agent-tool-call.workflow.json'),'utf8'));
+  model.meta.motion={pace:'slow'};
+  fs.writeFileSync(input,JSON.stringify(model));
+  execFileSync(process.execPath,[cli,'render','workflow',input,source]);
   // Existing native files may carry unconditional reduced-motion rules.
   fs.writeFileSync(source,fs.readFileSync(source,'utf8').replace('</head>','<style>@media (prefers-reduced-motion: reduce){.ambient-edge-flow{--test-motion-policy:legacy;display:none!important;animation:none!important;}svg[data-animation="trace"] [data-animate]{animation:none!important;}}</style></head>'));
   const receipt=JSON.parse(execFileSync(process.execPath,[cli,'story','draft',source,plan,'--json'],{encoding:'utf8'})),facts=JSON.parse(fs.readFileSync(receipt.sourceMap,'utf8')),branches=facts.edges.filter(edge=>edge.from==='approval');
@@ -180,16 +184,21 @@ test('a public story attaches once, follows native appearance and retains source
   assert.deepEqual(await evaluate(`(${motionState})(window)`),reducedPolicy,'the enhanced native Viewer also respects reduced motion when Live is requested');
   await evaluate('Archify.story.setView("story")',true);
   assert.deepEqual(await evaluate(`(${motionState})(document.querySelector('.story-panel iframe').contentWindow)`),reducedPolicy,'interactive Story playback keeps its original reduced-motion policy');
+  const sourceCycle=await evaluate('parseFloat(document.querySelector(".diagram-container svg").style.getPropertyValue("--flow-cycle"))');
+  assert.ok(sourceCycle>0);
   const rendered=await evaluate(`(async()=>{
     let result;await Archify.story.exportVideo({format:'webm',seconds:.05,onProgress:()=>{
       if(result)return;const win=document.querySelector('.story-render-frame').contentWindow,start=win.Story.shots[1].start;
       Object.defineProperty(win.document,'hidden',{configurable:true,get:()=>true});win.document.dispatchEvent(new win.Event('visibilitychange'));
       result={first:win.Story.seek(start+.1).camera,next:win.Story.seek(start+.8).camera,wash:win.document.querySelector('.transition-light').style.opacity,
+        pace:win.document.querySelector('.diagram-container svg').getAttribute('data-motion-pace'),
+        cycle:parseFloat(win.document.querySelector('.diagram-container svg').style.getPropertyValue('--flow-cycle')),
         ...(${motionState})(win)};
     }});return result;
   })()`,true);
   assert.notDeepEqual(rendered.first,rendered.next,'export keeps authored camera motion despite the viewer preference');assert.ok(Number(rendered.wash)>0);
   assert.ok(rendered.transfers>0,'export retains native connection animations under reduced motion and hidden-document suspension');assert.equal(rendered.mode,'live');
+  assert.equal(rendered.pace,'slow');assert.equal(rendered.cycle,sourceCycle);
   assert.equal(rendered.render,true);assert.equal(rendered.reduced,false);assert.equal(rendered.media,'not all','the export override belongs to its isolated stylesheet');
   assert.equal(await evaluate('document.querySelectorAll(".story-render-frame").length'),0,'the export context is removed after completion');
   assert.deepEqual(await evaluate(`(${motionState})(window)`),reducedPolicy,'export leaves the parent Viewer and its stylesheet unchanged');

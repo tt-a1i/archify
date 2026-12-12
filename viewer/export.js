@@ -820,13 +820,13 @@
         var duration = Math.max(250, Number(options.duration) || MOTION_DURATION);
         var fps = Math.max(1, Number(options.fps) || MOTION_FPS);
         var svg = document.querySelector('.diagram-container svg');
+        var durationScale = svg.getAttribute('data-motion-pace') === 'slow' ? 2 : 1;
         var vb = svg.viewBox.baseVal;
         var scale = Math.min(1, 1280 / vb.width);
         var data = serializeSvg(scale);
         var sequence = Archify.motionGovernor && Archify.motionGovernor.sequenceRecordingPlan
           ? Archify.motionGovernor.sequenceRecordingPlan() : null;
-        // Keep the requested WebM duration. Scale the complete live Sequence
-        // cycle into it so handoffs and the final arrival remain visible.
+        // Fit the complete Sequence cycle into the recording’s normal timeline.
         var secondsPerPlanSecond = sequence ? duration / (1000 * sequence.cycle) : 1;
 
         function createMotionScene(root) {
@@ -1045,7 +1045,7 @@
                   if (settled) return;
                   try {
                     var elapsed = Math.max(0, ((Number(now) || performance.now()) - startedAt) / 1000);
-                    drawMotionFrame(ctx, backgroundImage, motionScene, elapsed);
+                    drawMotionFrame(ctx, backgroundImage, motionScene, elapsed / durationScale);
                     raf = requestAnimationFrame(draw);
                   } catch (error) { finish(error); }
                 }
@@ -1078,7 +1078,7 @@
                     try { if (recorder.state !== 'inactive') recorder.stop(); }
                     catch (error) { finish(error); }
                   }, 120);
-                }, duration);
+                }, duration * durationScale);
               } catch (error) { finish(error); }
             };
             backgroundImage.onerror = function () {

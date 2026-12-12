@@ -74,4 +74,5 @@ export const browserTestFiles = [
   'return-link-browser.test.mjs',
   'hand-drawn-presets-browser.test.mjs',
   'chrome-daemon.test.mjs',
+  'motion-pace-browser.test.mjs',
 ];

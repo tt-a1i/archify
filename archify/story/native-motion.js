@@ -481,21 +481,23 @@
           };
         }
         writeKeyframes(active, windows, extras, cycle);
-        svg.style.setProperty('--flow-cycle', cycle.toFixed(3) + 's');
-        html.style.setProperty('--flow-cycle-chrome', cycle.toFixed(3) + 's');
+        var durationScale = svg.getAttribute('data-motion-pace') === 'slow' ? 2 : 1;
+        var duration = (cycle * durationScale).toFixed(3) + 's';
+        svg.style.setProperty('--flow-cycle', duration);
+        html.style.setProperty('--flow-cycle-chrome', duration);
         active.forEach(function (record) {
           var gap = Math.min(0.22, record.travel * 0.28);
           record.layers.forEach(function (layer) {
             var flow = layer.flow;
             flow.style.setProperty('--flow-len', record.len.toFixed(1) + 'px');
-            flow.style.setProperty('--flow-delay', (record.depart + (layer.packet || 0) * gap).toFixed(3) + 's');
+            flow.style.setProperty('--flow-delay', ((record.depart + (layer.packet || 0) * gap) * durationScale).toFixed(3) + 's');
             flow.style.setProperty('--flow-dash', layer.dash.toFixed(1) + 'px');
             flow.style.setProperty('--flow-shift', layer.shift.toFixed(1) + 'px');
             flow.style.setProperty('--flow-name', 'archify-relay-' + layer.kind + '-' + record.index);
             if (layer.dasharray) flow.style.setProperty('--flow-dasharray', layer.dasharray);
           });
           if (record.ripple) {
-            record.ripple.style.setProperty('--flow-delay', (record.depart + record.travel).toFixed(3) + 's');
+            record.ripple.style.setProperty('--flow-delay', ((record.depart + record.travel) * durationScale).toFixed(3) + 's');
             record.ripple.style.setProperty('--flow-name', 'archify-relay-ripple');
           }
         });

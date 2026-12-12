@@ -280,10 +280,11 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
     }
   });
 
-  for (const duration of [6000, 3300]) await t.test('Sequence WebM preserves authored order at ' + duration + ' ms', async () => {
+  for (const [duration, pace] of [[6000, 'normal'], [3300, 'normal'], [3300, 'slow']]) await t.test(`Sequence WebM preserves authored order at ${duration} ms (${pace})`, async () => {
     await load('sequence');
     const result = await run(`(async () => {
       const svg = document.querySelector('.diagram-container svg');
+      if (${JSON.stringify(pace)} === 'slow') svg.setAttribute('data-motion-pace', 'slow');
       const edges = [...svg.querySelectorAll('[data-animate="edge"]')];
       const edgeRow = element => Math.round(element.getPointAtLength(element.getTotalLength() / 2).y);
       const rows = edges.map(edgeRow).sort((a, b) => a - b);
@@ -343,8 +344,10 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
     assert.ok(result.size > 1000);
     assert.deepEqual(result.seen, result.rows);
     assert.equal(result.peak, 1);
-    assert.ok(result.elapsed >= duration && result.elapsed < duration + 2200, 'recording uses the requested duration');
-    assert.ok(result.last > duration * 0.61, 'the final authored message remains animated near the end of the timeline');
+    const recordingDuration = duration * (pace === 'slow' ? 2 : 1);
+    assert.ok(result.elapsed >= recordingDuration && result.elapsed < recordingDuration + 2200,
+      'recording duration follows the authored pace');
+    assert.ok(result.last > recordingDuration * 0.61, 'the final authored message remains animated near the end of the timeline');
     assert.ok(new Set(result.pulses.map(pulse => pulse.id)).size >= 2, 'sender and receiver participants pulse during the recording');
     assert.ok(result.pulses.some(pulse => pulse.id === 'trace'), 'the receive-only trace participant pulses when the message arrives');
     assert.equal(result.traceRows.length, 1, 'fixture has exactly one message addressed to trace');

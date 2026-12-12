@@ -46,6 +46,7 @@
         "animation": {
           "$ref": "common.schema.json#/$defs/animation"
         },
+        "motion": { "$ref": "common.schema.json#/$defs/motion" },
         "feedback_links": {
           "type": "boolean",
           "description": "false hides the page footer with feedback and GitHub star links."

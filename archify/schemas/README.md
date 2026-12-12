@@ -30,7 +30,12 @@ Omit `meta.animation` in new diagrams. Generated HTML includes the Viewer's
 Live/Still control. The Viewer starts in Still when the reader has no saved
 preference, and respects reduced motion. The legacy values `"trace"` and
 `"none"` remain valid inputs and have no effect on playback.
-It also accepts `locale`, any well-formed language tag (schema pattern
+
+Set `meta.motion: { "pace": "slow" }` to run ambient motion at half speed in
+the Viewer, shared links, and GIF/WebM recordings. Use `"normal"` or omit
+`meta.motion` for the default pace.
+
+The metadata also accepts `locale`, any well-formed language tag (schema pattern
 `^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$`). The field selects the fixed Viewer UI,
 renderer-owned default legend and accessibility copy, document-title suffix,
 and `<html lang>` value; it does not translate authored strings. The bundled
