@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { compileDataflow } from '../archify/renderers/dataflow/dataflow-compiler.mjs';
 import { labelPoint, rectsOverlap, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
 
 const fixture = JSON.parse(fs.readFileSync(new URL('./fixtures/dataflow-label-visibility.json', import.meta.url)));
@@ -60,7 +61,9 @@ for (const pin of [{ labelAt: [207.5, 147] }, { labelDx: 0 }, { labelDy: 0 }, { 
 test('single-line labels retain their existing geometry', async t => {
   const diagram = structuredClone(fixture);
   delete diagram.flows[0].classification;
-  assert.deepEqual(flow(await render(t, diagram)).mask, { x: 164.75, y: 136, width: 85.5, height: 16 });
+  const html = await render(t, diagram);
+  assert.deepEqual(flow(html).mask, { x: 164.75, y: 136, width: 85.5, height: 16 });
+  assert.doesNotMatch(html, /<g [^>]*--archify-read-clip/);
 });
 test('a neighboring pinned label does not push the two-line label back over its connector', async t => {
   const diagram = structuredClone(fixture);
@@ -91,6 +94,32 @@ test('a neighboring route cannot push the two-line label back over either connec
   assert.ok(clearRoute(launch.mask, launch.points), JSON.stringify(launch));
   assert.ok(clearRoute(launch.mask, neighbor.points), JSON.stringify({ launch, neighbor }));
 });
+test('automatic Dataflow labels swap sides only when the parallel route is closer', () => {
+  function place(otherX) {
+    const diagram = structuredClone(fixture);
+    delete diagram.meta.viewBox;
+    diagram.meta.quality_profile = 'showcase';
+    diagram.nodes = [0, 1, 0, 1].map((row, i) => ({
+      id: 'n' + i, type: 'backend', label: 'Node ' + i, stage: i < 2 ? 1 : 0, row,
+    }));
+    diagram.flows = [
+      { id: 'main', from: 'n0', to: 'n1', label: 'Main', classification: 'Info' },
+      { id: 'other', from: 'n2', to: 'n3', label: 'Side', labelAt: [180, 186],
+        fromSide: 'bottom', toSide: 'top', via: [[100, 196], [otherX, 196], [otherX, 230], [100, 230]] },
+    ];
+    return flow(compileDataflow({ dataflow: diagram }), 'main');
+  }
+  // The default left plate has a 6px gap to its own vertical segment.
+  const { points, mask: left } = place(268);
+  const ownerX = points[0][0];
+  assert.ok(left.x + left.width < ownerX);
+  assert.ok(left.x - 268 > ownerX - left.x - left.width);
+  assert.deepEqual(place(269).mask, left, 'a tie keeps the first clear candidate');
+  const { mask: right } = place(270);
+  assert.ok(left.x - 270 < ownerX - left.x - left.width);
+  assert.deepEqual(right, { ...left, x: 2 * ownerX - left.x - left.width });
+});
+
 test('a classified vertical label already beside its own connector retains its placement', async t => {
   const diagram = structuredClone(fixture);
   delete diagram.meta.viewBox;
@@ -120,6 +149,10 @@ test('a two-line dogleg label clears the horizontal leg even when its first line
   assert.match(html, />argv \/ JSON-RPC<\/text>/);
   assert.match(html, />Record classification retained across stages<\/text>/);
   assert.equal(mask.height, 27);
+  const group = html.match(/<g data-detail="context"[^>]*data-edge-id="launch"[^>]*>[\s\S]*?<\/g>/)[0];
+  assert.equal(group.match(/<rect\b/g).length, 1);
+  const side = Number(group.match(/--archify-read-clip:inset\(0px ([\d.]+)px 11px/)[1]);
+  assert.equal(mask.width - 2 * side, 85.5, 'Read retains the width of the primary line alone');
   assert.ok(clearRoute(mask, points), JSON.stringify({ mask, points }));
 });
 
