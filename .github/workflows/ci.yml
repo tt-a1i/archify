@@ -4,7 +4,16 @@ on:
   push:
     branches: [main, dev]
   pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled, edited]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        default: ''
+
+permissions:
+  contents: read
 
 # Cancel obsolete PR runs, but never interrupt main verification/deployment.
 concurrency:
@@ -15,6 +24,10 @@ jobs:
   scope:
     runs-on: ubuntu-latest
     outputs:
+      sha: ${{ steps.checkout.outputs.commit }}
+      nodeMatrix: ${{ steps.classify.outputs.nodeMatrix }}
+      nativePackage: ${{ steps.classify.outputs.nativePackage }}
+      cloudflare: ${{ steps.classify.outputs.cloudflare }}
       scope: ${{ steps.classify.outputs.scope }}
       codeAnalysis: ${{ steps.classify.outputs.codeAnalysis }}
       compatibility: ${{ steps.classify.outputs.compatibility }}
@@ -33,7 +46,9 @@ jobs:
     steps:
       # Classification compares two trees, not their shared history.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        id: checkout
         with:
+          ref: ${{ inputs.ref || github.sha }}
           fetch-depth: 1
       - name: Fetch PR comparison base
         if: github.event_name == 'pull_request'
@@ -63,6 +78,8 @@ jobs:
           CI_EVENT_NAME: ${{ github.event_name }}
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           CI_REF: ${{ github.ref }}
+          CI_BASE_REF: ${{ github.base_ref }}
+          CI_FULL: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
       - uses: ./.github/actions/setup-pnpm
         if: steps.classify.outputs.scope == 'docs' && (contains(fromJSON(steps.classify.outputs.owners), 'readme') || contains(fromJSON(steps.classify.outputs.owners), 'changelog'))
       - name: Install documentation check dependencies
@@ -82,9 +99,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.scope.outputs.codeAnalysis == 'true' && '[{"shard":"analysis-1","module-shard":1},{"shard":"analysis-2","module-shard":2}]' || '[{"shard":1},{"shard":2},{"shard":3},{"shard":4},{"shard":"analysis-1","module-shard":1},{"shard":"analysis-2","module-shard":2}]') }}
+        include: ${{ fromJSON(needs.scope.outputs.codeAnalysis == 'true' && '[{"shard":"analysis-1","module-shard":1},{"shard":"analysis-2","module-shard":2}]' || '[{"shard":1},{"shard":2},{"shard":3},{"shard":4},{"shard":5},{"shard":6},{"shard":"analysis-1","module-shard":1},{"shard":"analysis-2","module-shard":2}]') }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ needs.scope.outputs.sha }}
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           package-manager-cache: false
@@ -127,13 +146,14 @@ jobs:
           ARCHIFY_CPP_REQUIRED: '1'
       - name: Run a complete regression shard
         if: '!matrix.module-shard'
-        run: node scripts/run-tests.mjs --shard=${{ matrix.shard }}/4
+        run: node scripts/run-tests.mjs --shard=${{ matrix.shard }}/6
 
   test:
     needs: scope
-    if: always() && !cancelled()
+    if: needs.scope.outputs.nodeMatrix == 'true'
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         node-version: [18, 20, 24]
     steps:
@@ -149,19 +169,16 @@ jobs:
           test "$SCOPE_RESULT" = success
           case "$CI_SCOPE:$CI_COMPATIBILITY:$CI_CODE_ANALYSIS" in docs:false:false|core:false:false|core:true:false|core:true:true|full:true:false) ;; *) exit 1 ;; esac
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        if: needs.scope.outputs.compatibility == 'true'
+        with:
+          ref: ${{ needs.scope.outputs.sha }}
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        if: needs.scope.outputs.compatibility == 'true'
         with:
           package-manager-cache: false
           node-version: ${{ matrix.node-version }}
       - uses: ./.github/actions/setup-pnpm
-        if: needs.scope.outputs.compatibility == 'true'
       - name: Install renderer dependencies
-        if: needs.scope.outputs.compatibility == 'true'
         run: pnpm install --frozen-lockfile
       - name: Supported Node runtime compatibility
-        if: needs.scope.outputs.compatibility == 'true'
         run: pnpm run test:compat
 
   canonical-test:
@@ -193,6 +210,8 @@ jobs:
           esac
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         if: needs.scope.outputs.scope == 'core'
+        with:
+          ref: ${{ needs.scope.outputs.sha }}
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         if: needs.scope.outputs.scope == 'core'
         with:
@@ -230,16 +249,14 @@ jobs:
         shard: ${{ fromJSON((needs.scope.outputs.browserProfile != 'changed' || fromJSON(needs.scope.outputs.browserTests || '[]')[4]) && '[1,2,3,4]' || '[1]') }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ needs.scope.outputs.sha }}
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           package-manager-cache: false
           node-version: 22
-      - name: Provision a known Chrome runtime
+      - uses: ./.github/actions/setup-chrome
         id: setup-chrome
-        uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
-        with:
-          chrome-version: stable
-          install-dependencies: true
       - uses: ./.github/actions/setup-pnpm
       - name: Install browser test dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
@@ -258,16 +275,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ needs.scope.outputs.sha }}
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           package-manager-cache: false
           node-version: 22
-      - name: Provision a known Chrome runtime
+      - uses: ./.github/actions/setup-chrome
         id: setup-chrome
-        uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
-        with:
-          chrome-version: stable
-          install-dependencies: true
       # Some ubuntu-latest hosts set kernel.apparmor_restrict_unprivileged_userns=1,
       # which denies the unconfined Chrome for Testing binary the user namespace its
       # sandbox needs ("No usable sandbox!"). Grant exactly that binary the userns
@@ -276,11 +291,12 @@ jobs:
       - name: Let the provisioned Chrome start with its sandbox
         env:
           CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
+          SYSTEM_CHROME: ${{ steps.setup-chrome.outputs.system }}
         shell: bash
         run: |
           restrict="$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)"
           echo "kernel.apparmor_restrict_unprivileged_userns=$restrict"
-          if [ "$restrict" = 1 ]; then
+          if [[ "$restrict" = 1 && -z "$SYSTEM_CHROME" ]]; then
             chrome_binary="$(readlink -f "$CHROME_PATH")"
             sudo tee /etc/apparmor.d/archify-ci-chrome >/dev/null <<EOF
           abi <abi/4.0>,
@@ -298,7 +314,11 @@ jobs:
           timeout 60 "$CHROME_PATH" --headless=new --disable-gpu --user-data-dir="$profile_dir" --dump-dom about:blank >/dev/null
           rm -rf "$profile_dir"
       - name: Install the WebM decoder
-        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y ffmpeg
+        run: |
+          if ! command -v ffmpeg; then
+            sudo apt-get update
+            sudo apt-get install --no-install-recommends -y ffmpeg
+          fi
       - name: Verify selected media exports with FFmpeg
         run: node test/webm-artifact.smoke.mjs "$CI_WEBM_PROFILE"
         env:
@@ -367,6 +387,8 @@ jobs:
           case "$CI_SCOPE:$RUN_PACKAGE:$CI_CODE_ANALYSIS" in docs:false:false|core:false:false|core:true:false|core:true:true|full:true:false) ;; *) exit 1 ;; esac
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         if: needs.scope.outputs.package == 'true'
+        with:
+          ref: ${{ needs.scope.outputs.sha }}
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         if: needs.scope.outputs.package == 'true'
         with:
@@ -376,7 +398,7 @@ jobs:
         id: rebuild
         if: needs.scope.outputs.package == 'true'
         env:
-          ARCHIVE_SHA: ${{ github.sha }}
+          ARCHIVE_SHA: ${{ needs.scope.outputs.sha }}
         run: |
           candidate_dir="$RUNNER_TEMP/candidate-package"
           mkdir -p "$candidate_dir"
@@ -418,6 +440,8 @@ jobs:
           test "$RUN_MANIFEST" = true
           case "$CI_SCOPE:$CI_CODE_ANALYSIS" in docs:false|core:false|core:true|full:false) ;; *) exit 1 ;; esac
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ needs.scope.outputs.sha }}
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           package-manager-cache: false
@@ -481,7 +505,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: ${{ fromJSON(needs.scope.outputs.nativePackage == 'false' && '["ubuntu-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       # Keep every required matrix check present; fail closed if classification/checks fail.
@@ -494,7 +518,7 @@ jobs:
           ZIP_RESULT: ${{ needs.zip-freshness.result }}
           ARCHIVE_SHA: ${{ needs.zip-freshness.outputs.archive_sha }}
           ARCHIVE_SHA256: ${{ needs.zip-freshness.outputs.archive_sha256 }}
-          EXPECTED_ARCHIVE_SHA: ${{ github.sha }}
+          EXPECTED_ARCHIVE_SHA: ${{ needs.scope.outputs.sha }}
         shell: bash
         run: |
           test "$SCOPE_RESULT" = success
@@ -512,6 +536,8 @@ jobs:
           path: ${{ runner.temp }}/archify-candidate
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         if: needs.scope.outputs.package == 'true' || (needs.scope.outputs.windows == 'true' && runner.os != 'Linux')
+        with:
+          ref: ${{ needs.scope.outputs.sha }}
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         if: needs.scope.outputs.package == 'true' || (needs.scope.outputs.windows == 'true' && runner.os != 'Linux')
         with:
@@ -612,9 +638,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [pages, cloudflare]
+        target: ${{ fromJSON(needs.scope.outputs.cloudflare == 'false' && '["pages"]' || '["pages","cloudflare"]') }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ needs.scope.outputs.sha }}
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           package-manager-cache: false
@@ -629,17 +657,17 @@ jobs:
         if: matrix.target == 'pages'
         run: pnpm run check && pnpm run build && pnpm test
         working-directory: website
-      - uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
+      - uses: ./.github/actions/setup-chrome
         id: website-chrome
-        with:
-          chrome-version: stable
-          install-dependencies: true
       - name: Install Chinese font coverage for website screenshots
         run: |
-          sudo apt-get install --yes --no-install-recommends fonts-noto-cjk
+          if ! fc-list :lang=zh-cn | grep -q 'Noto Sans CJK'; then
+            sudo apt-get update
+            sudo apt-get install --yes --no-install-recommends fonts-noto-cjk
+          fi
           fc-match 'sans-serif:lang=zh-cn'
       - name: Verify checked-in site language and navigation
-        if: matrix.target == 'cloudflare'
+        if: matrix.target == 'pages'
         run: node --test test/site-language-integration.mjs
         env:
           ARCHIFY_CHROME: ${{ steps.website-chrome.outputs.chrome-path }}
@@ -691,10 +719,7 @@ jobs:
 
   windows-test-portability:
     needs: scope
-    # Reserve Windows runners for relevant changes and fail if classification is invalid.
-    if: >-
-      always() && !cancelled() && !(needs.scope.result == 'success' && needs.scope.outputs.windows == 'false'
-      && (needs.scope.outputs.scope == 'docs' || needs.scope.outputs.scope == 'core'))
+    if: needs.scope.outputs.windows == 'true'
     name: Windows test portability (Node ${{ matrix.node-version }})${{ matrix.suffix }}
     strategy:
       fail-fast: false
@@ -728,6 +753,8 @@ jobs:
           test "$RUN_WINDOWS" = true
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         if: needs.scope.outputs.windows == 'true'
+        with:
+          ref: ${{ needs.scope.outputs.sha }}
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         if: needs.scope.outputs.windows == 'true'
         with:

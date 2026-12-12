@@ -40,7 +40,9 @@ test('Cloudflare publishes only the checked artifact at the current main SHA', (
   assert.equal(browser.env.ARCHIFY_SITE_BASE, '');
   assert.equal(browser.env.ARCHIFY_SITE_INTEGRATION, '1');
   assert.equal(browser.run, 'pnpm run test:browser');
-  assert.deepEqual(workflow.jobs.website.strategy.matrix.target, ['pages', 'cloudflare']);
+  assert.equal(workflow.jobs.website.if, "needs.scope.outputs.website == 'true'");
+  assert.equal(workflow.jobs.website.strategy.matrix.target,
+    `\${{ fromJSON(needs.scope.outputs.cloudflare == 'false' && '["pages"]' || '["pages","cloudflare"]') }}`);
   const upload = workflow.jobs.website.steps.find(step => step.with?.name === download.with.name);
   assert.equal(upload.if, "matrix.target == 'cloudflare'");
   assert.equal(upload.with.path, download.with.path);

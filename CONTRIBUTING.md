@@ -139,46 +139,63 @@ The default mode needs no browser; `--browser-check` runs `finalize` with Chrome
 
 ### CI by affected responsibility
 
-CI uses the ownership groups in `scripts/ci-scope.mjs`. Product changes run core
-CLI coverage on the maintained Node versions and the affected regression suites.
-Renderer and Viewer changes also run the real browser gate and generated-output
-checks. Filesystem, process, dependency, build, and workflow changes retain the
-full regression and relevant Windows/package gates. New or modified test files
-are executed; test helpers and fixtures take the conservative full path.
-Repository prose and website-only changes use their own checks. Changes limited
-to the five root README languages, `CHANGELOG.md`, repository policy Markdown,
-and community badge assets use the documentation path. It installs root check dependencies only for README/changelog changes, verifies release identity for README/changelog changes, and
-runs existing README contracts and the website's README entry-point check when
-README content changes. Policy-only changes reuse the intake/process contract;
-community badge changes retain the README showcase checks. Neither requires
-dependency installation. README and changelog files are not website build inputs.
-Mixed product changes retain those documentation checks alongside product gates;
-changed tests still run through the core path. Unknown README language names and
-other Markdown paths do not automatically qualify for this fast path.
-The DeepSeek Harness README and its docs contract use the documentation path
-and run that contract. The separate DSH workflow still runs its adapter and
-distribution checks. Isolated Explainer rendering changes run the Explainer
-Node suites and Chrome suite, core CLI compatibility, and packaged delivery on
-Linux, macOS, and Windows. Shared or unclassified Explainer changes retain full CI.
+For ordinary PRs targeting `dev`, configure branch protection with exactly these
+four required checks. Each runs even if classification fails. Each validates
+the plan and requires the work selected by `scripts/ci-scope.mjs` to succeed.
 
-Unknown paths, an empty comparison, and an unavailable development-push base
-select full coverage. An invalid PR comparison fails classification. Changes confined to Code Analysis modules, Java binding benchmarks, or root
-`test/code-analysis*.test.mjs` can accompany `archify.zip` and `CHANGELOG.md`.
-They retain the `analysis-1` and `analysis-2` regression jobs, all root Code
-Analysis Node cases, the Atlas browser inventory, Node 18/20/24 compatibility,
-ZIP freshness, and three-OS package smoke. The package jobs also retain native
-macOS/Windows JS/TS checks and Linux TypeScript 5.6.3/6.0.3 boundaries. Java,
-shared core, task shell/CLI, overlay, TypeScript extraction, and root Code
-Analysis test changes retain the Windows gate; only independent Python, Rust,
-Go, C, and C++ extractors can omit it. These scopes skip the four root
-regression shards, unrelated browser suites, website jobs, and WebM decode.
-Mixing these inputs with Viewer, renderer, package, workflow, or unknown paths
-fails closed to full coverage. The package job still compares the regenerated
-ZIP when a change includes the archive. Required job names remain present,
-and `test (22)` requires both analysis jobs to succeed in this scope. Failed
-classification blocks the required checks. Main pushes and manual
-CI runs use complete coverage. Releases explicitly run `test:full`. New pushes
-cancel obsolete CI runs for the same PR.
+- `test (22)` runs affected suites and the public CLI smoke for product changes.
+  It requires all selected regression shards to pass.
+- `webm-artifact` checks the results of the browser and WebM jobs.
+- `zip-freshness` compares the rebuilt archive byte for byte when packaging applies.
+- `package smoke (ubuntu-latest)` verifies the candidate SHA and digest before
+  testing the extracted package. Code Analysis and full scopes also check
+  TypeScript 5.6.3 and 6.0.3 on Linux.
+
+Additional jobs start only for relevant inputs on these PRs. Node 18, 20 and
+24 run for `package.json`, `pnpm-lock.yaml`, `archify/package.json` or
+`test/core-smoke.test.mjs`. Native path and delivery-lock changes also select
+macOS and Windows package jobs. Windows portability runs for path, lock, Java,
+shell and CI infrastructure changes. Website changes run Pages, including the
+checked-in language integration. Cloudflare deployment inputs also run the
+Cloudflare build and browser checks. Optional checks should stay outside the
+four required names so a skipped matrix does not block a PR.
+
+Add the `full-ci` label to request complete CI. Changing the label or PR base
+re-evaluates the plan. PRs targeting `main`, pushes to `main`, manual CI runs,
+tag releases and Nightly all require the full matrix regardless of changed
+paths. It covers all four Node versions, six root and two Code Analysis shards,
+four browser shards, WebM, all three package platforms, five Windows profiles
+and both website targets. Release also runs the unsharded `test:full` before
+publication. Only pushes to `main` can deploy the website.
+
+Nightly runs at 19:00 UTC (03:00 Beijing time the next day) and supports manual
+dispatch. The scheduled workflow must be on the default branch. It resolves
+`dev` once and uses that commit for every checkout and archive check. A push
+to `dev` retains path-based verification. An unavailable push base selects
+complete coverage. An invalid PR comparison fails classification. A newer PR
+run cancels the obsolete one.
+
+Unknown inputs, empty comparisons, deleted root tests and type changes select
+full Node regression. On an ordinary `dev` PR the extra matrices still follow
+their input rules. Renderer changes select generated checks, browser suites for
+the affected families and their shared callers, and packaging. Viewer and
+shared renderer changes keep the full browser inventory. CLI dispatch and
+maintenance changes select command regressions. Shared runtime, transaction
+and unclassified CLI changes retain full regression. Changed tests run directly.
+
+Isolated Explainer presentation changes select Explainer Node and browser
+suites. Changes confined to Code Analysis, Java binding benchmarks or root
+Code Analysis tests can include `archify.zip` and `CHANGELOG.md`. They keep the
+two module shards, root Code Analysis cases, Atlas browser suites and package
+checks. Mixed changes with shared code or unknown paths select full regression.
+
+The five root README languages, `CHANGELOG.md`, repository policy Markdown and
+community badge assets use documentation checks. README and changelog changes
+install check dependencies and verify release identity. README changes also run
+the website entry-point contract. Policy and badge checks need no install.
+The DeepSeek Harness README and docs contract run their own documentation
+check. The separate DSH workflow covers the adapter and distribution. Mixed
+product changes retain the applicable documentation checks.
 
 ## Product and compatibility contracts
 
@@ -238,21 +255,20 @@ their responsibility is affected and in complete verification. The separate
 browser, WebM, Windows, and package gates retain their distinct claims. Do not
 repeat an unchanged complete run locally just because CI is also running it.
 
-For full CI, Node 22 runs the root suite across four shards with
-`node scripts/run-tests.mjs --shard=1/4` through `--shard=4/4`. One shard also runs
+For full CI, Node 22 runs the root suite across six shards with
+`node scripts/run-tests.mjs --shard=1/6` through `--shard=6/6`. One shard also runs
 generated checks and the Hermes adapter contract. Two parallel jobs share the
 Code Analysis module suite and provision its external tools. The existing `test (22)`
-check requires every job in the matrix to succeed. Other scopes do not
-start these shards. Node 18, 20 and 24 compatibility checks start after scope
-classification, without waiting for the complete regression shards.
+check requires every job in the matrix to succeed. Isolated Code Analysis
+changes start only the two module shards. When selected, Node 18, 20 and 24
+compatibility checks start after classification, in parallel with regression.
 `--list --shard=1/2` shows the selected files; shards cannot
 be combined with explicit files or test-name filtering. Locally and in tagged
 releases, `pnpm run test:full` still runs the complete inventory without sharding.
 
 The Windows Node 22 lane owns the complete filesystem and fault-injection
 matrices. Node 24 runs the core CLI smoke instead of repeating those matrices.
-CI starts the Windows portability runners only when the affected scope needs
-them or when classification requires an explicit failure.
+CI starts the Windows portability runners for affected changes and complete verification.
 Both lanes, including tagged releases, still run the controlled case-sensitive
 NTFS, UNC, extended-path, and 8.3-path scenarios. Use
 `node scripts/run-windows-path-tests.mjs --list` (or `--smoke --list`) to inspect
@@ -316,13 +332,17 @@ Story media, and checked-in site-language integration. Website CI runs the
 site-language integration. When render inputs change without a website job,
 the generated-output job also exercises the site builders without Chrome.
 
+On Ubuntu the browser jobs use preinstalled Google Chrome 120 or newer when
+available. The pinned setup action installs stable Chrome and dependencies as
+a fallback. WebM verifies sandbox startup and installs FFmpeg only if absent.
+
 PR CI divides broad browser coverage into four disjoint file shards. Atlas-only
 client changes run the Code Analysis browser inventory, the related Node suites,
 and package validation. Shared and mixed browser-impacting changes keep the full
 browser inventory. When a change touches only tests already in the browser
 inventory, Chrome runs the changed suites, including their Node-only cases. Up
 to four such suites share one job. Larger selections run in four shards.
-Deleted, renamed, or type-changed root test files trigger full CI.
+Deleted, renamed, or type-changed root test files trigger full Node regression.
 Changes confined to known Viewer interactions run the Viewer artifact checks,
 including live WebM decode. Rebuilt Viewer HTML, golden files and the package
 still go through the generated-output and package checks. Story-only changes

@@ -401,31 +401,83 @@ for (const outcome of [{ status: 7, signal: null }, { status: null, signal: 'SIG
   });
 }
 
-test('CI and release use the same browser command and retain WebM decoding', () => {
+test('CI and release share the browser, WebM and site integration gates', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
   assert.equal(manifest.scripts['test:browser'], 'node scripts/run-browser-tests.mjs');
-  for (const [workflow, browserJob, webmJob, browserCommand] of [
-    ['ci.yml', 'browser-regression', 'webm-decode', 'pnpm run test:browser --shard=${{ matrix.shard }}/${{ strategy.job-total }}'],
-    ['release.yml', 'release', 'release', 'pnpm run test:browser'],
-  ]) {
-    const jobs = parse(fs.readFileSync(path.join(repoRoot, '.github/workflows', workflow), 'utf8')).jobs;
-    const gate = jobs[browserJob].steps.find(step => step.name === 'Run shared browser regression gate');
-    assert.equal(gate?.run, browserCommand, `${workflow} must invoke the shared gate`);
-    assert.equal(gate['working-directory'], undefined);
-    assert.equal(gate.env.ARCHIFY_CHROME, '${{ steps.setup-chrome.outputs.chrome-path }}');
-    if (workflow === 'ci.yml') {
-      const media = jobs[webmJob].steps.find(step => step.env?.CI_WEBM_PROFILE);
-      assert.equal(media?.env.CI_WEBM_PROFILE, '${{ needs.scope.outputs.webmProfile }}');
-      assert.equal(media.run, 'node test/webm-artifact.smoke.mjs "$CI_WEBM_PROFILE"');
-      const language = jobs.website.steps.find(step => step.run === 'node --test test/site-language-integration.mjs');
-      assert.equal(language?.if, "matrix.target == 'cloudflare'");
-      assert.ok(language.env.ARCHIFY_CHROME);
-      const builders = jobs['canonical-test'].steps.find(step => step.run?.includes("--test-name-pattern='custom site builders'"));
-      assert.equal(builders?.if, "needs.scope.outputs.scope == 'core' && needs.scope.outputs.generated == 'true' && needs.scope.outputs.website == 'false'");
-    } else {
-      assert.ok(jobs[webmJob].steps.some(step => step.run === 'pnpm run test:webm'));
-      assert.equal(manifest.scripts['test:webm'], 'node test/webm-artifact.smoke.mjs && node --test test/site-language-integration.mjs');
+  assert.equal(manifest.scripts['test:webm'], 'node test/webm-artifact.smoke.mjs && node --test test/site-language-integration.mjs');
+  const jobs = parse(fs.readFileSync(path.join(repoRoot, '.github/workflows/ci.yml'), 'utf8')).jobs;
+  const release = parse(fs.readFileSync(path.join(repoRoot, '.github/workflows/release.yml'), 'utf8')).jobs;
+  assert.equal(release[release.release.needs].uses, './.github/workflows/ci.yml');
+  const gate = jobs['browser-regression'].steps.find(step => step.name === 'Run shared browser regression gate');
+  assert.equal(gate.run, 'pnpm run test:browser --shard=${{ matrix.shard }}/${{ strategy.job-total }}');
+  assert.equal(gate['working-directory'], undefined);
+  assert.equal(gate.env.CI_BROWSER_PROFILE, '${{ needs.scope.outputs.browserProfile }}');
+  assert.equal(gate.env.CI_BROWSER_TESTS, '${{ needs.scope.outputs.browserTests }}');
+  const media = jobs['webm-decode'].steps.find(step => step.env?.CI_WEBM_PROFILE);
+  assert.equal(media?.env.CI_WEBM_PROFILE, '${{ needs.scope.outputs.webmProfile }}');
+  assert.equal(media.run, 'node test/webm-artifact.smoke.mjs "$CI_WEBM_PROFILE"');
+  const language = jobs.website.steps.find(step => step.run === 'node --test test/site-language-integration.mjs');
+  assert.equal(language?.if, "matrix.target == 'pages'", 'the site contract must survive a Pages-only PR');
+  for (const job of [jobs['browser-regression'], jobs['webm-decode'], jobs.website]) {
+    const setup = job.steps.find(step => step.uses === './.github/actions/setup-chrome');
+    const checks = job.steps.filter(step => step.env?.ARCHIFY_CHROME);
+    assert.ok(checks.length);
+    for (const step of checks) {
+      assert.ok(job.steps.indexOf(setup) < job.steps.indexOf(step));
+      assert.equal(step.env.ARCHIFY_CHROME, '${{ steps.' + setup.id + '.outputs.chrome-path }}');
     }
+  }
+  const builders = jobs['canonical-test'].steps.find(step => step.run?.includes("--test-name-pattern='custom site builders'"));
+  assert.equal(builders?.if, "needs.scope.outputs.scope == 'core' && needs.scope.outputs.generated == 'true' && needs.scope.outputs.website == 'false'");
+});
+
+test('Chrome uses a working system version from 120 onward and otherwise provisions stable Chrome', t => {
+  const action = parse(fs.readFileSync(path.join(repoRoot, '.github/actions/setup-chrome/action.yml'), 'utf8'));
+  const [probe, fallback] = action.runs.steps;
+  assert.equal(fallback.if, "steps.system.outputs.path == ''");
+  assert.match(fallback.uses, /^browser-actions\/setup-chrome@[0-9a-f]{40}$/);
+  assert.deepEqual(fallback.with, { 'chrome-version': 'stable', 'install-dependencies': true });
+  assert.equal(action.outputs['chrome-path'].value, '${{ steps.system.outputs.path || steps.fallback.outputs.chrome-path }}');
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-chrome-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const chrome = path.join(directory, 'google-chrome');
+  const output = path.join(directory, 'output');
+  for (const [version, usable] of [['119.9', false], ['120.0', true], ['150.8', true], ['invalid', false],
+    ['broken', false], ['130.0', false]]) {
+    fs.writeFileSync(chrome, `#!/bin/sh
+      if [ "$1" = --version ]; then
+        echo 'Google Chrome ${version}'
+        exit ${version === 'broken' ? 1 : 0}
+      fi
+      exit ${version === '130.0' ? 1 : 0}
+    `, { mode: 0o755 });
+    fs.writeFileSync(output, '');
+    const result = spawnSync('bash', ['-eo', 'pipefail', '-c', `timeout() { shift; "$@"; }
+${probe.run}`], {
+      encoding: 'utf8', env: { ...process.env, PATH: directory + path.delimiter + process.env.PATH, GITHUB_OUTPUT: output },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(fs.readFileSync(output, 'utf8').trim(), usable ? `path=${chrome}` : '', version);
+  }
+});
+
+test('WebM checks the sandbox and installs FFmpeg only when absent', () => {
+  const jobs = parse(fs.readFileSync(path.join(repoRoot, '.github/workflows/ci.yml'), 'utf8')).jobs;
+  const steps = jobs['webm-decode'].steps;
+  const sandbox = steps.find(step => step.env?.CHROME_PATH);
+  assert.match(sandbox.run, /apparmor_restrict_unprivileged_userns/);
+  assert.match(sandbox.run, /apparmor_parser -r/);
+  assert.match(sandbox.run, /--dump-dom about:blank/);
+  assert.doesNotMatch(sandbox.run, /--no-sandbox/);
+  const install = steps.find(step => step.name === 'Install the WebM decoder');
+  for (const installed of [true, false]) {
+    const run = spawnSync('bash', ['-e', '-c', `
+      command() { [[ "$*" = "-v ffmpeg" ]] && return ${installed ? 0 : 1}; }
+      sudo() { echo "$*"; }
+      ${install.run}`], { encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stderr);
+    if (installed) assert.equal(run.stdout, '');
+    else assert.match(run.stdout, /apt-get update\napt-get install .* ffmpeg/);
   }
 });
 
@@ -482,15 +534,12 @@ test('CI browser profiles preserve the exact Atlas and media test inventories ac
     assert.notEqual(list(env).status, 0);
   }
   const ci = parse(fs.readFileSync(path.join(repoRoot, '.github/workflows/ci.yml'), 'utf8')).jobs;
-  const release = parse(fs.readFileSync(path.join(repoRoot, '.github/workflows/release.yml'), 'utf8')).jobs.release;
   const browser = job => job.steps.find(step => step.name === 'Run shared browser regression gate');
   assert.equal(browser(ci['browser-regression']).env.CI_BROWSER_PROFILE, '${{ needs.scope.outputs.browserProfile }}');
   assert.equal(browser(ci['browser-regression']).env.CI_BROWSER_TESTS, '${{ needs.scope.outputs.browserTests }}');
   assert.equal(ci.scope.outputs.browserTests, '${{ steps.classify.outputs.browserTests }}');
   assert.equal(browser(ci['browser-regression']).env.CI_STORY_BROWSER_OWNER,
     "${{ needs.scope.outputs.webm == 'true' && needs.scope.outputs.webmProfile != 'viewer' && 'webm' || 'browser' }}");
-  assert.equal(browser(release).env.CI_STORY_BROWSER_OWNER, 'webm');
-  assert.ok(release.steps.findIndex(step => step.run === 'pnpm run test:webm') < release.steps.indexOf(browser(release)));
 });
 
 test('changed browser profile runs only maintained suites and rejects invalid selections before launch', () => {
@@ -504,7 +553,7 @@ test('changed browser profile runs only maintained suites and rejects invalid se
   });
   const listed = run(JSON.stringify(files), ['--list', '--shard=1/1']);
   assert.equal(listed.status, 0, listed.stderr);
-  assert.deepEqual(listed.stdout.trim().split('\n'), files.map(file => path.normalize(file)));
+  assert.deepEqual(listed.stdout.trim().split('\n').sort(), files.map(file => path.normalize(file)).sort());
   assert.match(run(JSON.stringify(files), ['--shard=1/1']).stderr, /require an executable Chrome\/Chromium/);
   const larger = [...files, 'test/story-choreography-browser.test.mjs'];
   const acrossShards = [1, 2, 3, 4].flatMap(index => {
@@ -513,6 +562,15 @@ test('changed browser profile runs only maintained suites and rejects invalid se
     return result.stdout.trim().split('\n');
   });
   assert.deepEqual(acrossShards.sort(), larger.map(file => path.normalize(file)).sort());
+  const heavy = ['visual-check', 'desktop-reader-browser', 'reader-layout-browser', 'packaged-examples-browser']
+    .map(name => `test/${name}.test.mjs`);
+  const focused = [...heavy, 'test/workflow-edge-label-contrast-browser.test.mjs', 'test/motion-governor-browser.test.mjs'];
+  for (let index = 1; index <= 4; index++) {
+    const shard = run(JSON.stringify(focused), ['--list', `--shard=${index}/4`]);
+    assert.equal(shard.status, 0, shard.stderr);
+    const paths = shard.stdout.trim().split('\n');
+    assert.equal(heavy.filter(file => paths.includes(path.normalize(file))).length, 1);
+  }
   for (const selection of ['', '[]', 'false', 'garbage', '["test/story-browser.test.mjs"]',
     '["test/missing-browser.test.mjs"]', '["test/geometry.test.mjs"]', JSON.stringify([files[0], files[0]])]) {
     const result = run(selection, ['--list', '--shard=1/1']);
