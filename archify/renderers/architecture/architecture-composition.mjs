@@ -16,7 +16,9 @@ import { cachedCrossingPath, cachedRoundedPathSegments } from '../shared/route-s
 import { measuredCrossingPairs, routeSpanMeasures, compositionImbalance } from './automatic-placement-candidates.mjs';
 import { junctionBends } from './junction-placement.mjs';
 import { resolveNodeDrilldowns } from '../shared/svg-semantics.mjs';
-import { declaredWideReadabilityBudget, minimumReadableSourceTextPx } from '../shared/desktop-readability.mjs';
+import {
+  MIN_PROJECTED_NODE_TEXT_PX, declaredWideReadabilityBudget, projectedNodeTextPx,
+} from '../shared/desktop-readability.mjs';
 import { paintedRouteStrokeWidth } from '../shared/route-proposal-clearance.mjs';
 import { minimumNodeTextWidth, fittedNodeFontSize } from '../shared/text-fit.mjs';
 import { brandLabelFitWidth } from '../shared/brand-marks.mjs';
@@ -32,7 +34,13 @@ export const componentTextFit = {
   tagMinimum: 6,
 };
 
-export const scalableComponentText = /^[ -~·←↑→↓、。！？：；「」，“”\p{Unified_Ideograph}\u3041-\u3096\u30A1-\u30FA\uAC00-\uD7A3]+$/u;
+// Keep the extra punctuation local to edge labels. Component text also
+// determines automatic card widths and can change the entire layout.
+const scalableCharacters = String.raw` -~·←↑→↓、。！？：；「」，“”\p{Unified_Ideograph}\u3041-\u3096\u30A1-\u30FA\uAC00-\uD7A3`;
+export const scalableComponentText = new RegExp(`^[${scalableCharacters}]+$`, 'u');
+const scalableConnectionText = new RegExp(
+  `^[${scalableCharacters}\\p{P}\\u3000-\\u303F\\uFF01-\\uFF60\\uFFE0-\\uFFE6]+$`, 'u',
+);
 
 export const readerMinimumTextPx = 7.5;
 
@@ -283,13 +291,20 @@ export function minimumArchitectureSourceTextPx({ boxes, labels, titles }) {
   return minimumFont;
 }
 
-export function meetsDesktopTextFloor(scene, requestedMinimumTextPx = readerMinimumTextPx) {
+function projectedArchitectureTextPx(scene, requestedMinimumTextPx) {
   const [width, height] = scene.viewBox;
   const minimumFont = minimumArchitectureSourceTextPx(scene);
   const declared = declaredWideReadabilityBudget({
     viewBoxWidth: width, viewBoxHeight: height, minimumSourceTextPx: minimumFont, requestedMinimumTextPx,
   });
-  return declared?.hardFloorMet ?? (minimumFont >= minimumReadableSourceTextPx(width));
+  return declared?.projectedMinimumTextPx ?? projectedNodeTextPx(minimumFont, width);
+}
+
+export function meetsDesktopTextFloor(scene, requestedMinimumTextPx = readerMinimumTextPx, baselineScene) {
+  const projected = projectedArchitectureTextPx(scene, requestedMinimumTextPx);
+  if (projected >= MIN_PROJECTED_NODE_TEXT_PX) return true;
+  if (!baselineScene) return false;
+  return projected + 1e-9 >= projectedArchitectureTextPx(baselineScene, requestedMinimumTextPx);
 }
 
 export function exceedsRouteBudget(before, after) {
@@ -341,7 +356,7 @@ export function connectionLabelTextFit(conn, width) {
   // Fit the bundled monospace glyphs to the existing mask. Keep CJK glyphs at
   // their natural proportions and leave other fallback text at its old size.
   let fontSize = mono ? preferredSize : 8;
-  if (!mono && /^[ -~·←↑→↓、。！？：「」，“”\p{Unified_Ideograph}\u3041-\u3096\u30A1-\u30FA\uAC00-\uD7A3]+$/u.test(label)) {
+  if (!mono && scalableConnectionText.test(label)) {
     // East Asian fallback glyphs typically use a full em. Leave extra room
     // for platform font differences and round the fitted size down.
     const lastLatin1CodePoint = 0xff;
