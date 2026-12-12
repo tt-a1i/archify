@@ -171,17 +171,58 @@ test('an inferred relationship label keeps the marker on its short final approac
   }
 });
 
-test('a tall inferred chain folds once while keeping the sequence of links', async t => {
-  const components = Array.from({ length: 7 }, (_, index) => ({
+function stageChain(length, longEdges = []) {
+  const components = Array.from({ length }, (_, index) => ({
     id: `card${index}`, type: 'frontend', label: `Stage ${index + 1}`, size: [180, 70],
   }));
   const connections = components.slice(1).map(({ id }, index) => ({
-    from: components[index].id, to: id, label: '下一步',
+    from: components[index].id, to: id,
+    label: longEdges.includes(index + 1) ? 'writeObject（本地路径字符串）' : '下一步',
   }));
+  return { components, connections };
+}
+
+test('a tall inferred chain folds once while keeping the sequence of links', async t => {
+  const { components, connections } = stageChain(7);
   const layout = await inferredLayout(t, components, connections);
   assert.ok(layout.viewBox[1] <= 650, JSON.stringify(layout.viewBox));
   assert.equal(new Set(layout.components.map(({ x }) => x)).size, 2);
   assert.deepEqual(layout.connections.map(({ from, to }) => [from, to]), connections.map(({ from, to }) => [from, to]));
+});
+
+test('a wide middle label can stay on a vertical link while a neighboring link turns the chain', async t => {
+  const { components, connections } = stageChain(7, [4]);
+  const layout = await inferredLayout(t, components, connections);
+  assert.ok(layout.viewBox[1] <= 650, JSON.stringify(layout.viewBox));
+  assert.equal(new Set(layout.components.map(({ x }) => x)).size, 2);
+  assert.deepEqual(layout.components.map(card => card.label), components.map(card => card.label));
+  assert.deepEqual(layout.connections.map(({ from, to, label }) => ({ from, to, label })), connections);
+  assert.deepEqual(layout.labels.map(label => label.text), connections.map(link => link.label));
+  for (const { points } of layout.connections) {
+    assert.equal(points.length, 2);
+    assert.ok(points[0][0] === points[1][0] || points[0][1] === points[1][1]);
+  }
+  const turns = layout.connections.filter(({ points: [a, b] }) => a[1] === b[1]);
+  assert.deepEqual(turns.map(link => link.label), ['下一步']);
+  const routes = layout.connections.map(relation => ({ relation, d: roundedPath(relation.points, 8) }));
+  assert.equal(measuredCrossingPairs(routes).length, 0);
+  assert.ok(layout.routedPlacementCandidates <= 3);
+});
+
+test('a wide label keeps its midpoint turn when the fold fits the area budget', async t => {
+  const { components, connections } = stageChain(8, [4]);
+  const layout = await inferredLayout(t, components, connections);
+  const [a, b] = layout.connections[3].points;
+  assert.equal(a[1], b[1]);
+  assert.equal(layout.routedPlacementCandidates, 1);
+});
+
+test('six stages and chains with no affordable turn keep a single column', async t => {
+  for (const { components, connections } of [stageChain(6, [4]), stageChain(7, [3, 4, 5])]) {
+    const layout = await inferredLayout(t, components, connections);
+    assert.equal(new Set(layout.components.map(({ x }) => x)).size, 1);
+    assert.deepEqual(layout.labels.map(label => label.text), connections.map(link => link.label));
+  }
 });
 
 test('two close arrivals get room between their arrowheads on the same face', async t => {
