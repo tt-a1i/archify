@@ -395,6 +395,30 @@ function independentRequests() {
   };
 }
 
+test('shortening a phase cannot send its title behind a participant header', async t => {
+  const validate = fastShowcase(t, 'sequence');
+  const diagram = independentRequests();
+  diagram.meta.viewBox = [1080, 480];
+  const [request, , fetch] = diagram.messages;
+  diagram.messages = [{ ...request, y: 160 }, { ...fetch, y: 200 }];
+  diagram.segments = [{ label: 'A'.repeat(24), from: 129, to: 198 }];
+  const issue = failedDiagnostic(await validate(diagram), 'sequence/segment-message-border-run');
+  assert.deepEqual(issue.supportedFixes, []);
+  assert.doesNotMatch(issue.message, /196/);
+  assert.equal(issue.evidence.verifiedRepair, undefined);
+
+  // Clear the arrow independently to compare both title slots.
+  diagram.messages[1].y = 202;
+  assert.ok(labels((await render(diagram)).html)[0].y >= PARTICIPANT_BOTTOM);
+  diagram.segments[0].to = 196;
+  assert.ok(labels((await render(diagram)).html)[0].y < PARTICIPANT_BOTTOM);
+
+  // An unchanged header overlap does not block an otherwise safe edit.
+  diagram.messages[1].y = 198;
+  const existing = failedDiagnostic(await validate(diagram), issue.code);
+  assert.deepEqual(existing.evidence.verifiedRepair?.changes, [{ op: 'replace', path: '/segments/0/to', value: 194 }]);
+});
+
 test('a verified schedule cannot move a forward ahead of its request', async () => {
   const diagram = independentRequests();
   diagram.messages = [

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { renderSequence } from '../archify/renderers/sequence/render-sequence.mjs';
+import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 import { applyVerifiedRepair, diagramCheck } from './helpers/scene-repairs.mjs';
 import { failedDiagnostic, fastShowcase } from './helpers/showcase-validation.mjs';
 
@@ -70,6 +71,49 @@ test('Sequence border fixes keep arrows on their authored side, including arrows
     assert.deepEqual(members(), original);
     assert.equal((await validate(diagram)).ok, true);
   }
+});
+
+test('Sequence repairs shared and nested borders together without reversing their order', async t => {
+  const validate = fastShowcase(t, 'sequence');
+  const check = diagramCheck(t, 'sequence');
+  for (const other of [{ label: 'Next', from: 202, to: 300 }, { label: 'Outer', from: 135, to: 203 }]) {
+    const diagram = phaseBoundary(150, 202);
+    diagram.messages[1].y = 250;
+    diagram.segments.push(other);
+    const receipt = await validate(diagram);
+    const issue = failedDiagnostic(receipt, borderRun);
+    assert.doesNotMatch(issue.message, /move the edge/);
+    assert.match(issue.supportedFixes[0], /together/);
+    assert.ok(receipt.diagnostics.every(d => !d.supportedFixes.some(fix => fix.startsWith('set /segments/0/to'))));
+    const repaired = applyVerifiedRepair(diagram, issue, 'sequence', 'optional-vertical-schedule', issue.evidence.verifiedRepair?.changes);
+    const [phase, neighbour] = repaired.segments;
+    if (other.from === 202) assert.equal(phase.to, neighbour.from);
+    else assert.ok(neighbour.from <= phase.from && phase.to <= neighbour.to);
+    await check(repaired);
+  }
+});
+
+test('Sequence border fixes distinguish rendered note text from reserved clearance', async t => {
+  const validate = fastShowcase(t, 'sequence');
+  const check = diagramCheck(t, 'sequence');
+  const diagram = phaseBoundary(150, 197);
+  Object.assign(diagram.messages[0], { y: 176, note: 'Received' });
+  diagram.messages[1].y = 199;
+  const issue = failedDiagnostic(await validate(diagram), borderRun);
+  assert.deepEqual(issue.supportedFixes, []);
+  assert.doesNotMatch(issue.message, /195/);
+  assert.equal(issue.evidence.verifiedRepair, undefined);
+
+  diagram.messages[1].y = 201;
+  assert.equal(checkRenderOutputHtml(await check(diagram)).composition.sequenceNoteBorders, undefined);
+  diagram.segments[0].to = 195;
+  const [crossing] = checkRenderOutputHtml(await check(diagram)).composition.sequenceNoteBorders;
+  assert.equal(crossing.code, 'sequence/note-segment-border');
+
+  diagram.messages[1].y = 250;
+  diagram.segments.push({ label: 'Later', from: 248, to: 300 });
+  const later = failedDiagnostic(await validate(diagram), borderRun);
+  assert.deepEqual(later.evidence.verifiedRepair?.changes, [{ op: 'replace', path: '/segments/1/from', value: 246 }]);
 });
 
 test('Sequence bottom edge fixes respect the timeline floor and preserve existing legend diagnostics', async t => {

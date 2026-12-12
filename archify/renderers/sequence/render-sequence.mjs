@@ -724,16 +724,34 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
     if (moved.from < layout.topY || moved.from >= moved.to) return false;
     if (edge === 'to' && Array.isArray(sequence.meta?.viewBox)
       && (moved.to > noteFloor || crowdsLegendFurther(moved.to))) return false;
+    // Keep the same boundary order as mapScheduleBoundaries. Shared edges move together.
+    if (segments.some(other => other !== segment && [other.from, other.to].some(boundary =>
+      Math.sign(segment[edge] - boundary) !== Math.sign(value - boundary)))) return false;
     const messages = asArray(sequence.messages);
     for (const message of messages) {
       if (Math.abs(value - message.y) < SEGMENT_CLEARANCE) return false;
       if (regionOrder(segment, message.y) !== regionOrder(moved, message.y)) return false;
       const note = noteRect(message);
-      if (note && !preservesNoteSide(note, segment[edge], note, value)) return false;
+      if (!note) continue;
+      if (!preservesNoteSide(note, segment[edge], note, value)) return false;
+      // A border inside the reserved padding may still clear the rendered text.
+      // Match collectSequenceNoteBorders and textBox for this stationary note.
+      if (edge === 'to' && message.y >= segment.from) {
+        const { baseline, lines, fontSize } = noteLayout(message);
+        const bottom = baseline + (lines.length - 1) * NOTE_LINE_HEIGHT + fontSize * 0.25;
+        const crosses = y => message.y < y && baseline - fontSize < y && bottom > y + 0.5;
+        if (crosses(value) && !crosses(segment.to)) return false;
+      }
     }
     // Either edge can change an inside title slot, including a neighbour's.
     const frames = segments.map((frame, i) => i === index ? moved : frame);
     return segmentTitlesFit(frameScene(originalScene.occupants, frames));
+  }
+
+  function hitsNewHeader(index, placement) {
+    const original = segmentLabelBox(segments[index]);
+    return placement.rects.some((box, i) => headers.some(header =>
+      rectsOverlap(box, header, 0) && !rectsOverlap(original.rects[i], header, 0)));
   }
 
   function segmentTitlesFit(scene, movedRects = []) {
@@ -746,7 +764,8 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
       }
       // Check both earlier and later titles whenever this edit displaced one.
       if (placement.rects.some(rect => rect.x + rect.width > viewBox[0] - 48)) return false;
-      if (segmentLabelBlocker(placement, scene) || scene.frames.some(other => other !== segment
+      if (hitsNewHeader(index, placement) || segmentLabelBlocker(placement, scene)) return false;
+      if (scene.frames.some(other => other !== segment
         && segmentLabelBox(other, scene).rects.some(rect => segmentLabelOverlaps(placement, rect, 0)))) return false;
     }
     return true;
@@ -1104,8 +1123,7 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
           const path = `/segments/${segmentIndex}/${edge}`;
           for (const [messageIndex, message] of messageList.entries()) {
             if (!Number.isFinite(message.y) || Math.abs(border - message.y) >= SEGMENT_CLEARANCE) continue;
-            const above = messageBeforeEdge(message.y, edge, border);
-            const value = message.y + (above ? SEGMENT_CLEARANCE : -SEGMENT_CLEARANCE);
+            const { above, value } = clearSegmentEdge(message.y, edge, border);
             const move = discoverFixes && segmentEdgeFitsAt(segmentIndex, edge, value)
               ? `to ${value} to leave the message ${above ? 'above' : 'below'} it` : null;
             const advice = move ? `move the edge ${move}`
@@ -1579,7 +1597,7 @@ ${legend}
     return withIsolatedDiagnosticRecording(() => {
       validateSequence();
       const legend = renderLegend();
-      return { svg: renderSvg(legend), hasVisibleLegend: Boolean(legend.trim()), getNoteRects, layout, viewBox };
+      return { svg: renderSvg(legend), hasVisibleLegend: Boolean(legend.trim()), getNoteRects, segmentLabelBox, layout, viewBox };
     }, { capture: discoverFixes });
   } catch (error) {
     if (!error.archifyDiagnostics?.length) throw error;
@@ -1590,7 +1608,7 @@ ${legend}
     const expectsVisibleLegend = legendEntries.length > 0;
     const requiredHeight = Math.ceil(automaticHeight);
     return { error, hasVisibleLegend, expectsVisibleLegend, proposeSchedule, canShareScheduleRow, getNoteRects,
-      segmentClearCandidates, layout, exceedsTimelineHeight, requiredHeight, renderUncheckedSvg };
+      segmentClearCandidates, hitsNewHeader, layout, exceedsTimelineHeight, requiredHeight, renderUncheckedSvg };
   }
 }
 
@@ -1635,6 +1653,11 @@ const SEGMENT_CLEARANCE = 4;
 function messageBeforeEdge(y, edge, border) {
   // Both endpoints belong to the phase.
   return edge === 'to' ? y <= border : y < border;
+}
+
+function clearSegmentEdge(y, edge, border) {
+  const above = messageBeforeEdge(y, edge, border);
+  return { above, value: y + (above ? SEGMENT_CLEARANCE : -SEGMENT_CLEARANCE) };
 }
 
 function preservesNoteSide(note, border, movedNote, movedBorder) {
@@ -1901,7 +1924,7 @@ function addReferenceRepairs(sequence, diagnostics, verifyReference) {
 }
 
 function addVerifiedSchedule(sequence, diagnostics, {
-  proposeSchedule, canShareScheduleRow, getNoteRects, layout, hasVisibleLegend: initialHasVisibleLegend, renderUncheckedSvg,
+  proposeSchedule, canShareScheduleRow, getNoteRects, hitsNewHeader, layout, hasVisibleLegend: initialHasVisibleLegend, renderUncheckedSvg,
 }, { template, sourceEvidence, qualityProfile }) {
   const rows = groupScheduleRows(sequence.messages, canShareScheduleRow);
   const segments = asArray(sequence.segments);
@@ -1937,6 +1960,7 @@ function addVerifiedSchedule(sequence, diagnostics, {
         }
       }
     }
+    if (segments.some((_, i) => hitsNewHeader(i, result.segmentLabelBox(candidate.segments[i])))) return {};
     const candidateNotes = segments.length ? result.getNoteRects() : [];
     if (!sequence.messages.every((message, i) =>
       preservesMessageRegions(sequence, message, candidate.messages[i], originalNotes[i], candidateNotes[i], candidate))) return {};
@@ -1975,6 +1999,21 @@ function addVerifiedSchedule(sequence, diagnostics, {
   }
   if (verifiedSingleEdit || !rows) return;
 
+  const primary = diagnostics[0];
+  function recordRepair(changes) {
+    primary.evidence.verifiedRepair = { kind: 'optional-vertical-schedule', scope: 'complete-sequence-compile', changes };
+  }
+
+  // Only a complete one-edge repair can replace the joint schedule.
+  const border = diagnostics.find(d => d.code === 'sequence/segment-message-border-run' && d.supportedFixes.length);
+  if (border) {
+    const { index, path } = border.subject;
+    const { messageY, edge, borderY } = border.evidence;
+    const { value } = clearSegmentEdge(messageY, edge, borderY);
+    const frames = segments.map((frame, i) => i === index ? { ...frame, [edge]: value } : frame);
+    if (verify({ ...sequence, segments: frames }).ok) return recordRepair([{ op: 'replace', path, value }]);
+  }
+
   let proposal = proposeSchedule(rows, preferredRowGap);
   if (!proposal) return;
   let verified = verify(proposal.candidate);
@@ -1984,18 +2023,7 @@ function addVerifiedSchedule(sequence, diagnostics, {
     verified = verify(proposal.candidate);
   }
   if (!verified.ok) return;
-  const primary = diagnostics[0];
-  primary.evidence.verifiedRepair = {
-    kind: 'optional-vertical-schedule',
-    scope: 'complete-sequence-compile',
-    changes: proposal.changes,
-  };
-  // A schedule can confirm the exact edge edit already offered on the border.
-  if (proposal.changes.length === 1) {
-    const [{ path, value }] = proposal.changes;
-    if (diagnostics.some(issue => issue.code === 'sequence/segment-message-border-run'
-      && issue.supportedFixes.some(fix => fix.startsWith(`set ${path} to ${value} `)))) return;
-  }
+  recordRepair(proposal.changes);
   const instructions = proposal.changes.length <= 8
     ? `set ${proposal.changes.map(({ path, value }) => `${path} to ${value}`).join(', ')} together`
     : 'run validate sequence <input> --json and apply all changes in evidence.verifiedRepair together';
