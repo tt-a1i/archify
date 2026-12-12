@@ -363,6 +363,9 @@ test('five README languages and changelog use documentation checks and preserve 
     for (const gate of ['generated', 'browser', 'webm', 'package', 'windows', 'manifest', 'website']) assert.equal(plan[gate], false, `${file}: ${gate}`);
   }
   assert.deepEqual(selectAffectedTests(classifyPaths(['CONTRIBUTING.md']).owners, [], available), ['test/community-proof-intake.test.mjs']);
+  const evidenceOnly = classifyPaths(['docs/evidence/review/shot.png']);
+  assert.deepEqual(selectAffectedTests(evidenceOnly.owners, [], available), ['test/community-proof-intake.test.mjs']);
+  assert.equal(evidenceOnly.website, false);
   assert.deepEqual(selectAffectedTests(classifyPaths(['docs/assets/community/qq.svg']).owners, [], available), ['test/readme-showcase.test.mjs']);
   const changelog = classifyPaths(['CHANGELOG.md']);
   assert.equal(changelog.scope, 'docs');
