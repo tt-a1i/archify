@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const INSTALL_COMMAND = 'npx -y skills add tt-a1i/archify --skill archify --global --copy --yes';
+const INSTALL_COMMAND = 'npx -y skills@latest add https://archify.si --skill archify --agent <agent> --copy --yes';
 const args = process.argv.slice(2);
 const wantsJson = args.includes('--json');
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -59,7 +59,7 @@ function missingCore({ error, searched }) {
     ? `${error}. Install the archify core Skill or point ARCHIFY_BIN at its bin/archify.mjs.`
     : 'The archify core Skill was not found. Install it or point ARCHIFY_BIN at its bin/archify.mjs.';
   const supportedFixes = [
-    `install the core Skill: ${INSTALL_COMMAND}`,
+    `install the core Skill for the same agent and scope as archify-pr (add --global only for a global install; omit --global on native Windows for Devin): ${INSTALL_COMMAND}`,
     'set ARCHIFY_BIN to the absolute path of archify/bin/archify.mjs, then rerun',
   ];
   if (wantsJson) {
@@ -79,7 +79,7 @@ function missingCore({ error, searched }) {
     console.error([
       `archify-pr: ${message}`,
       '',
-      'Install the core Skill:',
+      'Install the core Skill (match your target agent and scope; add --global only for a global install, and omit --global on native Windows for Devin):',
       `  ${INSTALL_COMMAND}`,
       '',
       'Or point at an existing checkout or installation:',

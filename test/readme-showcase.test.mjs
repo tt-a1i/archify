@@ -413,7 +413,7 @@ test('all README languages show the brand mark and localized launch video', () =
     assert.ok(!readme.includes('docs/assets/archify-live-proof.gif'), `${filename}: obsolete preview remains`);
     assert.match(readme, filename === 'README_ZH.md'
       ? /https:\/\/archify\.si\/zh\/gallery(?=[?#)"])/
-      : /https:\/\/archify\.si\/gallery\.html/);
+      : /https:\/\/archify\.si\/gallery(?=[?#)"])/);
   }
   assert.equal(
     fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8'),
