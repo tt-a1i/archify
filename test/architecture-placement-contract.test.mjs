@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { compileArchitecture } from '../archify/renderers/architecture/architecture-compiler.mjs';
 import { automaticComponentPositions } from '../archify/renderers/architecture/automatic-placement.mjs';
 import { createArchitectureRouter } from '../archify/renderers/architecture/routing.mjs';
 import { properSegmentIntersection } from '../archify/renderers/shared/geometry.mjs';
@@ -362,6 +363,33 @@ test('architecture auto placement keeps overlapping scopes on the canvas', async
   assert.deepEqual(report.boundaries.map(frame => frame.wraps), spec.boundaries.map(frame => frame.wraps));
   assert.ok(report.boundaries.every(frame => frame.x >= 0 && frame.y >= 0));
   assert.ok(report.components.every(card => !Object.hasOwn(card, 'pos')));
+});
+
+test('architecture auto placement leaves a gap and a clear title above nested frames with default padding', () => {
+  const spec = mixedPlacementSpec();
+  spec.components = ['api', 'db'].map(id => ({ id, type: 'backend', label: id, tag: 'OPS' }));
+  spec.connections = [];
+  spec.boundaries = [
+    { kind: 'security-group', label: 'API', wraps: ['api'] },
+    { kind: 'region', label: 'Region', wraps: ['api', 'db'] },
+    { kind: 'security-group', label: 'Data', wraps: ['db'] },
+  ];
+  const minimumGap = 8;
+  for (const profile of [undefined, 'deployment-ownership']) {
+    const meta = { ...spec.meta, engineering_profile: profile };
+    const [api, region, data] = compileArchitecture({ ...spec, meta }).composition.titles.boundaries;
+    for (const group of [api, data]) {
+      assert.ok(region.x + minimumGap <= group.x && region.y + minimumGap <= group.y);
+      assert.ok(region.x + region.width >= group.x + group.width + minimumGap);
+      assert.ok(region.y + region.height >= group.y + group.height + minimumGap);
+      assert.ok(region.title.y + region.title.height < group.y);
+    }
+  }
+
+  spec.meta.engineering_profile = 'deployment-ownership';
+  spec.boundaries[1].pad = 30;
+  const { components, boundaries } = compileArchitecture(spec).buildLayoutReport();
+  assert.equal(boundaries[1].x, Math.min(...components.map(box => box.x)) - spec.boundaries[1].pad);
 });
 
 test('architecture auto placement contains deployment frames whose child needs larger padding', async t => {

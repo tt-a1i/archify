@@ -69,8 +69,6 @@ export function compileArchitecture(arch, { discoverFixes = true } = {}) {
   const whollyInferred = auto && !arch.meta?.viewBox && arch.components.every(component => !component.pos);
   const automaticLabelOwnershipMargin = 4;
   const requiresNestedBoundaryMembership = arch.meta?.engineering_profile === 'deployment-ownership';
-  const fitInferredBoundaryNesting = auto && requiresNestedBoundaryMembership && !arch.meta?.viewBox
-    && arch.components.every(c => !c.pos);
   const sizedComponents = asArray(arch.components).map(c => [
     c, c.size ?? (auto ? automaticComponentSize(c) : [layout.defaultW, layout.defaultH]),
   ]);
@@ -115,7 +113,7 @@ export function compileArchitecture(arch, { discoverFixes = true } = {}) {
   ];
 
   const boundaryLayout = createBoundaryLayout({
-    enforcesBoundaryTitleComposition, fitInferredBoundaryNesting, architectureLegendEntries, arch,
+    enforcesBoundaryTitleComposition, requiresNestedBoundaryMembership, architectureLegendEntries, arch,
     whollyInferred, changeMarkedDiagram,
   });
   const { boundsFor } = boundaryLayout;
