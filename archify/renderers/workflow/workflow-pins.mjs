@@ -801,9 +801,7 @@ export function createWorkflowPinChecks(scene, routeAccess, acceptsFix) {
           verifiedAutomaticRouteFix(edge, { clearSides: true }),
         ]);
       }
-      const hasPinnedRoute = Array.isArray(edge.via)
-        || edge.channelX !== undefined
-        || edge.channelY !== undefined;
+      const hasPinnedRoute = hasAbsoluteRoutePins(edge);
       const points = pathFor(edge).points;
       if (hasPinnedRoute) {
         const invalidPointIndex = points.findIndex((point) => (

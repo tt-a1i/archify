@@ -134,7 +134,7 @@ test('manual offsets can be removed together only after every branch verifies', 
   assert.deepEqual(repair, { scope: 'complete-workflow-compile', kind: 'optional-stack-spacing', changes });
 });
 
-test('a terminal column swap preserves wide stages and respects fixed exit routes', () => {
+function fourOutcomeStack() {
   const { document } = releaseStack();
   document.nodes = document.nodes.filter(n => n.id !== 'invalid');
   document.edges.find(e => e.to === 'invalid').to = 'blocked';
@@ -142,6 +142,28 @@ test('a terminal column swap preserves wide stages and respects fixed exit route
   const undo = document.nodes.find(n => n.id === 'undo');
   delete undo.sublabel;
   undo.width = 96;
+  return document;
+}
+
+test('interleaved arrivals keep their terminal columns without a wide detour', () => {
+  const document = fourOutcomeStack();
+  const { receipt } = compile(document);
+  assert.deepEqual(receipt.diagnostics, []);
+  assert.deepEqual(receipt.nodes.map(n => [n.id, n.lane, n.col, n.width]).sort(),
+    document.nodes.map(n => [n.id, n.lane, n.col, n.width]).sort());
+  assert.deepEqual(receipt.edges.map(e => [e.from, e.to]).sort(), document.edges.map(e => [e.from, e.to]).sort());
+  assert.deepEqual(receipt.labels.map(l => l.label).sort(), document.edges.flatMap(e => e.label ?? []).sort());
+  const right = receipt.nodes.find(n => n.id === 'help');
+  assert.ok(receipt.viewBox[0] - (right.x + right.width) < right.width, 'leave less than one extra column');
+  document.edges.reverse();
+  document.nodes.reverse();
+  assert.deepEqual(compile(document).receipt, receipt);
+});
+
+test('a terminal column swap preserves wide stages and respects fixed exit routes', () => {
+  const document = fourOutcomeStack();
+  // A pinned lane-gap bias rules out the automatic passage between outcomes.
+  document.edges.at(-1).bias = 0.5;
   const swapped = structuredClone(document);
   const changes = ['blocked', 'declined'].map((id, i) => {
     const index = swapped.nodes.findIndex(n => n.id === id);

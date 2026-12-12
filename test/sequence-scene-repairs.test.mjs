@@ -17,6 +17,60 @@ test('renderSequence applies qualityProfile consistently to layout, validation, 
   });
 });
 
+test('Sequence note repairs keep the database result before the client reply', async t => {
+  const validate = fastShowcase(t, 'sequence');
+  const diagram = {
+    meta: { viewBox: [920, 480] },
+    participants: [
+      { id: 'client', label: 'Client', type: 'backend', sublabel: 'W'.repeat(60) },
+      { id: 'api', label: 'API', type: 'backend' },
+      { id: 'db', label: 'Store', type: 'database' },
+    ],
+    messages: [
+      { from: 'api', to: 'db', label: 'Query', y: 200, note: 'Read the matching records. '.repeat(6) },
+      { from: 'db', to: 'api', label: 'Rows', y: 232 },
+      { from: 'api', to: 'client', label: 'Reply', y: 244 },
+    ],
+  };
+  const code = 'sequence/note-overlap';
+  const mixed = await validate(diagram);
+  failedDiagnostic(mixed, 'sequence/participant-sublabel-overflow');
+  const overlap = failedDiagnostic(mixed, code);
+  const { blocker, requiredY } = overlap.evidence;
+  assert.equal(blocker.path, '/messages/1/y');
+  assert.ok(requiredY > diagram.messages[2].y);
+  assert.deepEqual(overlap.supportedFixes, []);
+
+  const later = structuredClone(diagram);
+  later.messages[2].y = requiredY;
+  assert.deepEqual(failedDiagnostic(await validate(later), code).supportedFixes, []);
+  later.messages[2].y += 30;
+  assert.deepEqual(failedDiagnostic(await validate(later), code).supportedFixes, [`set /messages/1/y to ${requiredY}`]);
+
+  delete diagram.participants[0].sublabel;
+  const inverted = structuredClone(diagram);
+  inverted.messages[2].y = 220;
+  assert.deepEqual(failedDiagnostic(await validate(inverted), code).supportedFixes, []);
+
+  diagram.messages[2].y = 232;
+  const equal = failedDiagnostic(await validate(diagram), code);
+  const equalChanges = equal.evidence.verifiedRepair?.changes;
+  const equalRepaired = applyVerifiedRepair(diagram, equal, 'sequence', 'optional-vertical-schedule', equalChanges);
+  assert.equal(equalRepaired.messages[1].y, equalRepaired.messages[2].y);
+  assert.equal((await validate(equalRepaired)).ok, true);
+
+  // The smallest gap above 232 can round away when shifted past 256.
+  for (const replyY of [244, 232.00000000000003]) {
+    diagram.messages[2].y = replyY;
+    const vertical = failedDiagnostic(await validate(diagram), code);
+    const changes = vertical.evidence.verifiedRepair?.changes;
+    const repaired = applyVerifiedRepair(diagram, vertical, 'sequence', 'optional-vertical-schedule', changes);
+    const [, rows, reply] = repaired.messages;
+    assert.ok(rows.y >= vertical.evidence.requiredY && rows.y < reply.y);
+    assert.equal((await validate(repaired)).ok, true);
+  }
+});
+
 test('Sequence verifies canvas growth for both column fits and preserves the lifelines and legend', async t => {
   const validate = fastShowcase(t, 'sequence');
   const check = diagramCheck(t, 'sequence');

@@ -451,7 +451,7 @@ export function componentTextRows(c, drilldowns) {
 }
 
 export function createArchitectureComposition({
-  changeReview, qualityProfile, connections, arch, whollyInferred, auto, automaticLabelOwnershipMargin,
+  changeReview, qualityProfile, connections, plan, arch, whollyInferred, auto, automaticLabelOwnershipMargin,
   architectureLegendEntries, boundaryLayout,
 }) {
   const { boundsFor, resolveBoundaryTitles, autoViewBoxFor } = boundaryLayout;
@@ -514,7 +514,9 @@ export function createArchitectureComposition({
   // Run the same title, canvas and label placement for a route proposal and
   // for the SVG. The router's provisional label reservations only prune probes.
   function resolveConnectionComposition(boxes, routeFor, measuredBoundaries = boundsFor(boxes), fixedScene) {
-    const routes = connections.flatMap((relation, relationIndex) => {
+    // A successful label takes a slot away from its neighbors. Keep both
+    // label passes and the candidate generators in the same planning order.
+    const routes = plan.flatMap(({ relation, relationIndex }) => {
       if (!boxes.has(relation.from) || !boxes.has(relation.to)) return [];
       const routed = routeFor(relation);
       if (routed.points.length < 2) return [];
