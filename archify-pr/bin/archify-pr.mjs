@@ -6,7 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const INSTALL_COMMAND = 'npx -y skills@latest add https://archify.si --skill archify --agent <agent> --copy --yes';
+const START_INSTALL_URL = 'https://archify.si/start#install';
+const FALLBACK_INSTALL_COMMAND = 'npx -y skills@latest add https://archify.si --skill archify --copy';
 const args = process.argv.slice(2);
 const wantsJson = args.includes('--json');
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -54,12 +55,46 @@ function resolveCore() {
   return core ? { core, searched } : { error: null, searched };
 }
 
+function inferInstallTarget() {
+  const normalized = path.resolve(skillRoot);
+  const resolvedHome = path.resolve(home);
+  const exactGlobal = [
+    [path.join(resolvedHome, '.claude', 'skills', 'archify-pr'), 'claude-code', true],
+    [path.join(resolvedHome, '.codex', 'skills', 'archify-pr'), 'codex', true],
+    [path.join(resolvedHome, '.cursor', 'skills', 'archify-pr'), 'cursor', true],
+    [path.join(resolvedHome, '.config', 'devin', 'skills', 'archify-pr'), 'devin', process.platform !== 'win32'],
+  ];
+  for (const [candidate, agent, isGlobal] of exactGlobal) {
+    if (normalized === path.resolve(candidate)) return { agent, isGlobal };
+  }
+  const parts = normalized.split(path.sep);
+  const parentDir = parts.length >= 3 ? parts[parts.length - 3] : '';
+  const skillsDir = parts.length >= 2 ? parts[parts.length - 2] : '';
+  if (skillsDir === 'skills') {
+    if (parentDir === '.claude') return { agent: 'claude-code', isGlobal: false };
+    if (parentDir === '.codex') return { agent: 'codex', isGlobal: false };
+    if (parentDir === '.cursor') return { agent: 'cursor', isGlobal: false };
+    if (parentDir === '.devin') return { agent: 'devin', isGlobal: false };
+  }
+  return null;
+}
+
+function suggestedInstallCommand() {
+  const inferred = inferInstallTarget();
+  if (!inferred) return null;
+  const scopeFlag = inferred.isGlobal ? ' --global' : '';
+  return `npx -y skills@latest add https://archify.si --skill archify --agent ${inferred.agent}${scopeFlag} --copy --yes`;
+}
+
 function missingCore({ error, searched }) {
   const message = error
     ? `${error}. Install the archify core Skill or point ARCHIFY_BIN at its bin/archify.mjs.`
     : 'The archify core Skill was not found. Install it or point ARCHIFY_BIN at its bin/archify.mjs.';
+  const exactCommand = suggestedInstallCommand();
   const supportedFixes = [
-    `install the core Skill for the same agent and scope as archify-pr (add --global only for a global install; omit --global on native Windows for Devin): ${INSTALL_COMMAND}`,
+    exactCommand
+      ? `install the core Skill for this agent and scope: ${exactCommand}`
+      : `select your agent and scope at ${START_INSTALL_URL}, or run interactively: ${FALLBACK_INSTALL_COMMAND} (match archify-pr's scope; omit --global on native Windows for Devin)`,
     'set ARCHIFY_BIN to the absolute path of archify/bin/archify.mjs, then rerun',
   ];
   if (wantsJson) {
@@ -79,8 +114,13 @@ function missingCore({ error, searched }) {
     console.error([
       `archify-pr: ${message}`,
       '',
-      'Install the core Skill (match your target agent and scope; add --global only for a global install, and omit --global on native Windows for Devin):',
-      `  ${INSTALL_COMMAND}`,
+      ...(exactCommand
+        ? ['Install the core Skill:', `  ${exactCommand}`]
+        : [
+            `Select your agent and scope at ${START_INSTALL_URL}, or run interactively:`,
+            `  ${FALLBACK_INSTALL_COMMAND}`,
+            '  (Match the same agent and scope as archify-pr; omit --global on native Windows for Devin.)',
+          ]),
       '',
       'Or point at an existing checkout or installation:',
       '  ARCHIFY_BIN=/absolute/path/to/archify/bin/archify.mjs archify-pr <command>',
