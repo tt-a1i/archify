@@ -38,13 +38,28 @@ for (const lang of ['en', 'zh']) {
     assert.match(visible, lang === 'en' ? /not a lossless converter|not a Mermaid parser/i : /不是无损转换/);
     assert.doesNotMatch(visible, /aggregateRating|reviewCount|ratingValue/);
 
-    const table = nodes(article).find(node => node.tagName === 'table');
+    const [table, engineering] = nodes(article).filter(node => node.tagName === 'table');
     assert.ok(table, `${lang}: semantic comparison table`);
     const rows = nodes(table).filter(node => node.tagName === 'tr');
-    assert.ok(rows.length >= 9, `${lang}: header plus all comparison dimensions`);
+    assert.equal(rows.length, 9);
     const header = nodes(rows[0]).filter(node => node.tagName === 'th').map(node => text(node).trim());
     assert.equal(header.length, 5, `${lang}: four tools plus the dimension column`);
     for (const tool of ['Archify', 'Mermaid', 'Excalidraw', 'PlantUML / D2']) assert.ok(header.includes(tool), `${lang}: ${tool} column`);
+
+    assert.ok(engineering, `${lang}: engineering decisions`);
+    const tools = ['Mermaid', 'draw.io', 'D2', 'Archify'];
+    if (lang === 'zh') tools.push('ProcessOn');
+    assert.deepEqual(nodes(engineering).filter(node => node.tagName === 'th').slice(1).map(text), tools);
+    const dimensions = nodes(engineering).filter(node => node.tagName === 'tr').slice(1);
+    assert.equal(dimensions.length, 7);
+    for (const row of dimensions) {
+      assert.equal(nodes(row).filter(node => node.tagName === 'td' && text(node).trim()).length, tools.length + 1);
+    }
+    for (const term of ['Git diff', 'Dagre', 'ELK', 'TALA', 'CLI', 'GitHub README', 'PR']) {
+      assert.ok(text(engineering).includes(term), `${lang}: ${term}`);
+    }
+    const layoutAdvice = nodes(article).find(node => node.tagName === 'p' && text(node).includes('ELK'));
+    assert.match(text(layoutAdvice), lang === 'en' ? /host version.*keep Mermaid/ : /宿主版本.*保留 Mermaid/);
 
     const ids = new Set(all.map(node => attr(node, 'id')).filter(Boolean));
     for (const id of ['answer', 'matrix', 'boundaries', 'workflows', 'limits']) assert.ok(ids.has(id), `${lang}: stable section ${id}`);
@@ -67,6 +82,30 @@ for (const lang of ['en', 'zh']) {
       assert.ok(articleLinks.some(link => text(link).trim() === skill), `${lang}: linked agent skill ${skill}`);
     }
     const links = articleLinks.map(node => new URL(attr(node, 'href'), base));
+    const migration = 'cases/mermaid-migration.workflow';
+    for (const ext of ['html', 'json']) {
+      const expected = new URL(`${migration}.${ext}`, origin);
+      assert.ok(links.some(link => link.href === expected.href), `${lang}: missing ${expected.href}`);
+    }
+    const workflow = JSON.parse(fs.readFileSync(path.join(output, migration + '.json'), 'utf8'));
+    const source = text(nodes(article).find(node => node.tagName === 'pre' && text(node).startsWith('flowchart LR')));
+    const lines = source.split('\n').map(line => line.trim());
+    assert.equal(workflow.nodes.length, 12);
+    assert.equal(workflow.edges.length, 15);
+    const decisions = workflow.nodes.filter(node => workflow.edges.filter(edge => edge.from === node.id).length > 1);
+    assert.equal(decisions.length, 3);
+    const branches = workflow.edges.filter(edge => decisions.some(node => node.id === edge.from));
+    assert.equal(branches.filter(edge => edge.label).length, 8);
+    for (const lane of workflow.lanes) {
+      const start = lines.indexOf(`subgraph ${lane.label}`);
+      assert.ok(start > 0, `${lang}: ${lane.label}`);
+      const members = lines.slice(start + 1, lines.indexOf('end', start));
+      const expected = workflow.nodes.filter(node => node.lane === lane.id).map(node =>
+        decisions.includes(node) ? `${node.id}{${node.label}}` : `${node.id}[${node.label}]`);
+      assert.deepEqual(members.sort(), expected.sort());
+    }
+    const edges = workflow.edges.map(({ from, to, label }) => `${from} -->${label ? `|${label}|` : ''} ${to}`);
+    assert.deepEqual(lines.filter(line => line.includes('-->')).sort(), edges.sort());
     const required = [`agent-diagrams${extension}#mermaid-input`, `start${extension}?type=workflow&input=description`, `cases/mco-runtime${extension}`, 'cases/mco-runtime.architecture.html', 'cases/explainer/p99-tail-latency.html', 'cases/explainer/tls-first-visit.html', 'cases/explainer/first-rental.html', 'cases/life/leave-plan.workflow.html', 'cases/community/shanghai-citywalk.html'];
     for (const target of required) {
       const url = new URL(target, base);

@@ -33,6 +33,13 @@ export const PUBLISHED_CASES = [
     lang: 'zh-CN',
   },
   {
+    artifact: 'cases/mermaid-migration.workflow.html',
+    input: 'cases/mermaid-migration.workflow.json',
+    title: 'Order Review and Payment Retries',
+    description: 'Trace a Mermaid checkout flow redrawn in Archify. Follow risk escalation, missing evidence and payment retries, then compare each path with the workflow JSON.',
+    lang: 'en',
+  },
+  {
     artifact: 'cases/mco-runtime.architecture.html',
     input: 'cases/mco-runtime.architecture.json',
     title: 'MCO Runtime Architecture',
