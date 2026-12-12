@@ -163,6 +163,34 @@ function runNode(args, options = {}) {
   return result;
 }
 
+export async function runArtifactStage(args, options = {}) {
+  const env = { ...cliEnv(), ...options.env };
+  const cwd = options.cwd || cliCwd();
+  // An imported CLI may be hosted by a wrapper that intercepts child processes.
+  if (cliContext()?.subprocess || spawnSync.name !== 'spawnSync'
+      || (options.maxBuffer !== undefined && options.maxBuffer !== DEFAULT_MAX_BUFFER)) {
+    return runNode(args, options);
+  }
+  let stages;
+  try {
+    stages = await import('../../renderers/shared/artifact-stages.mjs');
+  } catch (error) {
+    if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error;
+    return runNode(args, options);
+  }
+  if (!stages.canInlineStage(args[0], env)) return runNode(args, options);
+  const piped = options.stdio === 'pipe';
+  const result = await stages.runInlineStage(args, {
+    env, cwd, maxBuffer: piped ? options.maxBuffer ?? DEFAULT_MAX_BUFFER : undefined,
+  });
+  if (!result) return runNode(args, options);
+  if (!piped) {
+    if (result.stderr) cliStderr().write(result.stderr);
+    if (result.stdout) cliStdout().write(result.stdout);
+  }
+  return result;
+}
+
 // The artifact checker prints its whole receipt on stdout; a dense,
 // warning-heavy diagram can grow that receipt past spawnSync's 1 MiB
 // default, which kills the child before it reports a verdict. Deliver,

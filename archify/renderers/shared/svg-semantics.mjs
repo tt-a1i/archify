@@ -1,7 +1,8 @@
+import { rendererEnv } from './renderer-context.mjs';
 import { escapeHtml as esc, resolveLocale, translateMessage } from './i18n.mjs';
 
 // Accessible name for the generated diagram SVG.
-export function svgRootAttrs(meta, explicitQualityProfile, envQualityProfile = process.env.ARCHIFY_QUALITY_PROFILE) {
+export function svgRootAttrs(meta, explicitQualityProfile, envQualityProfile = rendererEnv().ARCHIFY_QUALITY_PROFILE) {
   // Motion is a Viewer capability for every diagram; Live/Still controls playback.
   const animation = ' data-animation="trace"';
   const preset = ` data-preset="${esc(meta.visual_preset || 'classic')}"`;

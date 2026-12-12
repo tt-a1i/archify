@@ -26,6 +26,7 @@ import {
   rendererWarnings,
   reportArtifactFailure,
   rejectCliArgument,
+  runArtifactStage,
   runNode,
   setCliExitCode,
   skillRoot,
@@ -39,7 +40,7 @@ import {
   verifyDeliveryUnchanged,
 } from './delivery-provenance.mjs';
 
-function commandRender(args) {
+async function commandRender(args) {
   const qualityArgs = extractQualityArgs(args);
   const repoArgs = extractRepoRootArgs(qualityArgs.rest);
   // render takes no options of its own once --quality and --repo-root are
@@ -51,7 +52,7 @@ function commandRender(args) {
   if (unknown.length) fail(`Unknown render option "${unknown[0]}".`);
   const [type, input, output] = repoArgs.rest;
   if (!type || !input || repoArgs.rest.length > 3) fail(usage());
-  const result = runNode([rendererPath(type), input, ...(output ? [output] : [])], {
+  const result = await runArtifactStage([rendererPath(type), input, ...(output ? [output] : [])], {
     env: rendererEnv(qualityArgs.quality, repoArgs.repoRoot),
   });
   if (result.status !== 0) exitFrom(result);
@@ -126,7 +127,7 @@ async function commandPatch(rawArgs, cliPath) {
   }
   let temporary;
   try {
-    const checked = runNode([path.join(skillRoot,'scripts/check-render-output.mjs'),path.resolve(cliCwd(), artifact)], {stdio:'pipe',maxBuffer:artifactCheckMaxBuffer()});
+    const checked = await runArtifactStage([path.join(skillRoot,'scripts/check-render-output.mjs'),path.resolve(cliCwd(), artifact)], {stdio:'pipe',maxBuffer:artifactCheckMaxBuffer()});
     let originalCheck; try { originalCheck=JSON.parse(checked.stdout); } catch {}
     const originalErrors = (originalCheck?.diagnostics || []).filter(entry => entry?.severity === 'error');
     const recoverableLegacySourceRevision = checked.status !== 0 && Boolean(originalCheck?.artifact)
@@ -244,7 +245,7 @@ async function commandCheck(args, { prepare = false } = {}) {
     return;
   }
   const checkMaxBuffer = artifactCheckMaxBuffer();
-  const result = runNode([path.join(skillRoot, 'scripts/check-render-output.mjs'), artifactPath], {
+  const result = await runArtifactStage([path.join(skillRoot, 'scripts/check-render-output.mjs'), artifactPath], {
     stdio: 'pipe',
     maxBuffer: checkMaxBuffer,
   });
@@ -396,7 +397,7 @@ async function commandValidate(args, invocation = {}) {
   if (layoutJson) {
     // Layout mode emits JSON without writing HTML; keep its unused target typed.
     const layoutOutput = path.join(os.tmpdir(), `archify-layout-${process.pid}-${type}.html`);
-    const result = runNode([renderer, input, layoutOutput, '--layout-json'], {
+    const result = await runArtifactStage([renderer, input, layoutOutput, '--layout-json'], {
       stdio: 'pipe',
       env: rendererEnv(quality, repoRoot, true),
     });
@@ -446,7 +447,7 @@ async function commandValidate(args, invocation = {}) {
       const { writePreparedBundle } = await import('../../explainer/prepare.mjs');
       preparedBundlePath = writePreparedBundle(tmp, explainerBundle);
     }
-    const render = runNode([renderer, snapshot, out], {
+    const render = await runArtifactStage([renderer, snapshot, out], {
       stdio: 'pipe',
       env: {
         ...rendererEnv(quality, repoRoot, true),
@@ -474,7 +475,7 @@ async function commandValidate(args, invocation = {}) {
       ];
       for (const warning of warnings) cliStderr().write(`archify: ${warning.message}\n`);
       const checkMaxBuffer = artifactCheckMaxBuffer();
-      const check = runNode([path.join(skillRoot, 'scripts/check-render-output.mjs'), out], {
+      const check = await runArtifactStage([path.join(skillRoot, 'scripts/check-render-output.mjs'), out], {
         stdio: 'pipe',
         maxBuffer: checkMaxBuffer,
       });
