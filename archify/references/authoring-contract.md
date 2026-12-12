@@ -549,6 +549,11 @@ Keep the main path to the phases a reader follows, at most about six states,
 and keep transition labels short. A recoverable failure needs a real transition
 back to an active state; a card saying “retry” is not topology.
 
+A state may name the group it belongs to with `group`, and `groups[]` declares
+each `id` and `label` at the top level. The group's label becomes that state's
+reader context line, so a diagram can still say which group a state belongs to
+without adding geometry. A `group` that no entry declares is a structure error.
+
 Pick each state's `type` by what the reader should notice, since color and the
 corner sigil follow it: `waiting` for a pause on a person, time, or input;
 `decision` for a review or branch point; `success` or `failure` for a good or
