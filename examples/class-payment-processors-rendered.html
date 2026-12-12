@@ -14525,14 +14525,16 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         if (!toolbar || !title || window.innerWidth <= MOBILE_MAX_WIDTH) return;
         var tools = toolbar.getBoundingClientRect();
         if (!usable(tools)) return;
-        // Compute the side-by-side budget even when the toolbar is above the title.
+        var headerRect = header.getBoundingClientRect();
+        var gap = parseFloat(window.getComputedStyle(row).columnGap);
+        var space = Math.max(0, Math.ceil(headerRect.right - tools.left + gap));
+        // Keep the CSS fallback as a floor for stacking, even when the toolbar is above the title.
         var defaultSpace = Number(window.getComputedStyle(header).getPropertyValue('--archify-toolbar-reserve-rem'))
           * parseFloat(window.getComputedStyle(html).fontSize);
-        var space = Math.max(defaultSpace, tools.width + parseFloat(window.getComputedStyle(row).columnGap));
         // The fit-content row includes the dot, gaps and any localized preset badge.
         var extras = row.getBoundingClientRect().width - title.getBoundingClientRect().width;
         var minimum = MIN_TITLE_EM * parseFloat(window.getComputedStyle(title).fontSize) + extras;
-        var stack = header.clientWidth - space < minimum;
+        var stack = header.clientWidth - Math.max(defaultSpace, space) < minimum;
         header.style.setProperty('--archify-toolbar-space', space + 'px');
         header.style.setProperty('--archify-toolbar-height', tools.height + 'px');
         header.toggleAttribute('data-toolbar-above', stack);
