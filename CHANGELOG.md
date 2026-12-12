@@ -13,6 +13,7 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 ### Fixed
 
 - **Desktop diagram titles.** In reading and presentation modes, titles move below the toolbar when localized controls such as Code Analysis and Return leave too little room.
+- **Architecture quality-profile override.** Automatic boundary enclosure recovery now follows the effective CLI `--quality` override instead of only reading `meta.quality_profile`, keeping placement aligned with validation.
 - **Delivery guidance.** `finalize --candidate-sha256` reports an out-of-range citation without rewriting the input and keeps layout advice read-only. Omit the digest on an editable draft to allow the existing end-line correction. An unreadable input no longer prompts an in-place edit.
 - **Architecture crossover review guidance.** A passing crossover advisory now asks authors to trace the affected arrows before moving nodes, avoiding unnecessary edits on already clear layouts.
 - **Automatic Architecture layout.** For an unframed diagram with automatic placement and routing, declaring a reply first is less likely to disrupt the request path. The renderer keeps the original direction and order of every relationship.
@@ -27,6 +28,7 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 - **Architecture examples.** The Skill's Type router now points to system and deployment examples that use automatic layout and routing.
 - **Diagram first drafts.** The Skill now leads with automatic Architecture layout and deployment ownership checks. ERD rules and manual placement formulas have separate sections.
+- **Diagram authoring.** The Skill clarifies how to verify recipients, failure states and legend labels, distinguish source and output paths, and find relevant Architecture schema fields.
 - **Workflow standard route clearance.** On schema 2, a label that covers another route fails at `standard` as well as `showcase`. The route stays put. Schema 1 standard still accepts that label. The diagnostic code is `composition/label-route-clearance`, and the edge, clearance, and repair hint are in the structured fields.
 - **Devin agent-switcher target (#1634, #1635).** The homepage quick start, Start page switcher, `llms.txt` install brief, and README quick starts add `devin` (installed by the Skills CLI to `.devin/skills`); the homepage "Works with" row leads with Devin, and the nav CTA reads "Install".
 
