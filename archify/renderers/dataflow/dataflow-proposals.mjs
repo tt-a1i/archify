@@ -134,14 +134,18 @@ export function createDataflowProposals({
       return options.sort((a, b) => b.savedCrossings - a.savedCrossings || b.savedLength - a.savedLength).slice(0, 4);
     }
 
+    let markerScales;
+    function markerScaleFor(flow) {
+      markerScales ??= fixedArrowheadScales(changeMarkers);
+      return markerScales.get(flowMarkerId(flow)) ?? flowStrokeWidth(flow);
+    }
+
     let measuredNodeEditGeometry;
     function currentArrowheadMasks(labels) {
-      const markerScales = fixedArrowheadScales(changeMarkers);
       const arrowheads = dataflow.flows.flatMap((flow, relationIndex) => {
         if (!nodes.has(flow.from) || !nodes.has(flow.to)) return [];
         const { points } = pathFor(flow);
-        const scale = markerScales.get(flowMarkerId(flow)) ?? flowStrokeWidth(flow);
-        return [{ relationIndex, marker: arrowheadForPath(segmentsOf(points), scale) }];
+        return [{ relationIndex, marker: arrowheadForPath(segmentsOf(points), markerScaleFor(flow)) }];
       });
       return new Set(labelArrowheadMaskPairs(labels, arrowheads));
     }
@@ -152,7 +156,9 @@ export function createDataflowProposals({
       for (const [index, flow] of dataflow.flows.entries()) {
         if (nodes.has(flow.from) && nodes.has(flow.to)) {
           const { points } = pathFor(flow);
-          routedRelations.push({ relation: flow, relationIndex: index, points });
+          // The collision collector reads relation.width as the marker scale.
+          const relation = { ...flow, width: markerScaleFor(flow) };
+          routedRelations.push({ relation, relationIndex: index, points });
           paths.set(index, prepareCrossingPath(segmentsOf(points)));
         }
       }
@@ -226,7 +232,6 @@ export function createDataflowProposals({
       const routes = new Map(), crossedPairs = new Map();
       const crossedFlows = new Set();
       const labels = new Map(resolvedLabelRects.map(rect => [rect.relation, rect]));
-      const markerScales = fixedArrowheadScales(changeMarkers);
       for (const [index, flow] of routable.entries()) {
         const points = pathFor(flow).points;
         const routeBends = Math.max(0, normalizeRoutePoints(points).length - 2);
@@ -243,7 +248,7 @@ export function createDataflowProposals({
         const direct = length([points[0], points.at(-1)]);
         const distance = length(points);
         const strokeWidth = flowStrokeWidth(flow);
-        const markerScale = markerScales.get(flowMarkerId(flow)) ?? strokeWidth;
+        const markerScale = markerScaleFor(flow);
         const stroke = Math.max(paintedRouteStrokeWidth(flow, strokeWidth),
           resolvedCrossoverFlows.has(flow) ? strokeWidth + 4 : 0);
         routes.set(flow, { points, sides: flowSides(flow), rect: labels.get(flow), length: distance, bends: routeBends,

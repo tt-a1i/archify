@@ -95,6 +95,43 @@ test('Dataflow retains a relative repair when an absolute pin would merge incomi
   }
 });
 
+function crowdedLabelRepair(rows, width, outputRow, yOffset) {
+  const inputs = rows.map(row => flowNode(`input${row}`, 0, row));
+  return {
+    stages,
+    nodes: [...inputs, flowNode('combine', 1, 2), flowNode('output', 1, outputRow, { yOffset })],
+    flows: [
+      ...inputs.map(({ id }) => ({ from: id, to: 'combine', label: id, width, emphasis: true })),
+      { from: 'combine', to: 'output', label: 'ConsolidatedTransactionSummaryForRegionalReportingExports' },
+    ],
+  };
+}
+
+test('Dataflow rejects a label pin that crowds fixed arrowheads on thin inputs', async t => {
+  const validate = fastShowcase(t, 'dataflow');
+  const diagram = crowdedLabelRepair([0, 1, 3, 4], 1.2, 3, -16);
+  const issue = failedDiagnostic(await validate(diagram), 'layout/constraint');
+  assert.equal(issue.evidence.obstacleId, 'combine');
+  // Pinning shrinks the node from 65 to 58px. The 8.67px gaps fit
+  // stroke-scaled 8.4px arrows, but not the fixed 9.8px markers.
+  assert.doesNotMatch(issue.message, /set labelAt \[/);
+  assert.ok(issue.supportedFixes.every(fix => !fix.includes('/labelAt')));
+  for (const flow of diagram.flows.slice(0, 4)) delete flow.emphasis;
+  const ordinary = failedDiagnostic(await validate(diagram), 'layout/constraint');
+  assert.ok(ordinary.supportedFixes.some(fix => fix.includes('/flows/4/labelAt')));
+});
+
+test('Dataflow retains a relative label repair when fixed arrowheads fit on thick inputs', async t => {
+  const validate = fastShowcase(t, 'dataflow');
+  const diagram = crowdedLabelRepair([0, 1, 3], 2.5, 1, 14);
+  const issue = failedDiagnostic(await validate(diagram), 'layout/constraint');
+  // The new 13px gaps fit fixed 9.8px markers despite the 2.5px shafts.
+  assert.match(issue.message, /set labelDy -?\d+/);
+  const fix = issue.supportedFixes.find(text => text.includes('/flows/3/labelDy'));
+  assert.ok(fix, issue.message);
+  assert.equal((await validate(applyExactFix(diagram, fix))).ok, true);
+});
+
 test('Dataflow verifies a joint removal of the offsets that cross the vertical bounds', async t => {
   const validate = fastShowcase(t, 'dataflow');
   const diagram = { ...threeStageFlow(), meta: { viewBox: [920, 400] } };
