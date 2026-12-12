@@ -18,6 +18,7 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 ### Changed
 
+- **Diagram first drafts.** The Skill now leads with automatic Architecture layout and deployment ownership checks. ERD rules and manual placement formulas have separate sections.
 - **Workflow standard route clearance.** On schema 2, a label that covers another route fails at `standard` as well as `showcase`. The route stays put. Schema 1 standard still accepts that label. The diagnostic code is `composition/label-route-clearance`, and the edge, clearance, and repair hint are in the structured fields.
 - **Devin agent-switcher target (#1634, #1635).** The homepage quick start, Start page switcher, `llms.txt` install brief, and README quick starts add `devin` (installed by the Skills CLI to `.devin/skills`); the homepage "Works with" row leads with Devin, and the nav CTA reads "Install".
 
