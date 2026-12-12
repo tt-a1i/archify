@@ -32,9 +32,11 @@ try {
   }
   if (!testFiles.length) throw new Error('The browser test profile selected no tests');
   if (new Set(testFiles).size !== testFiles.length) throw new Error('Browser inventory contains duplicate files');
+  const cpuCount = typeof os.availableParallelism === 'function' ? os.availableParallelism() : os.cpus().length;
+  const daemonConcurrency = Math.min(4, Math.max(2, cpuCount - 1));
   options = testRunnerOptions(process.argv.slice(2), {
     repoRoot, testFiles: testFiles.map(file => path.join('test', file)), allowShards: true,
-    defaultConcurrency: daemonEnabled() ? 4 : 2,
+    defaultConcurrency: daemonEnabled() ? daemonConcurrency : 2,
     // Filtering changes modulo positions. Spread the slow renderer checks again.
     shardFirst: profile === 'changed' ? [
       'visual-check', 'desktop-reader-browser', 'reader-layout-browser', 'packaged-examples-browser',

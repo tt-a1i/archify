@@ -300,7 +300,9 @@ test('browser gate shares one authenticated daemon endpoint per requested pointe
     const result = interceptedRun(t, { status: 0 }, [file], { daemon: true });
     assert.equal(result.status, 0, result.stderr);
     const call = JSON.parse(result.stdout);
-    if (supportsConcurrency) assert.ok(call.args.includes('--test-concurrency=4'));
+    const cpuCount = typeof os.availableParallelism === 'function' ? os.availableParallelism() : os.cpus().length;
+    const expectedConcurrency = Math.min(4, Math.max(2, cpuCount - 1));
+    if (supportsConcurrency) assert.ok(call.args.includes(`--test-concurrency=${expectedConcurrency}`));
     const std = JSON.parse(call.standard);
     assert.equal(typeof std.socket, 'string');
     assert.match(std.token, /^[a-f0-9]{64}$/);

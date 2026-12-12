@@ -84,7 +84,7 @@ test('class: hierarchy bus motion follows from-to while retaining aligned visual
       return point;
     };
     try {
-      const blob = await Archify.motion.recordWebm({ duration: 250, fps: 10 });
+      const blob = await Archify.motion.recordWebm({ duration: 600, fps: 10 });
       return { type: blob.type, size: blob.size, samples };
     } finally { SVGGeometryElement.prototype.getPointAtLength = original; }
   })()`);
