@@ -620,13 +620,70 @@ function stepWindowAt(plan, view, at) {
 
 const inWindow = (t, win) => t >= win.start - 0.01 && t < win.end;
 
-// Bounding box of an absolute-coordinate edge path; null when the path uses commands we cannot bound cheaply.
+// Bounding box of an SVG edge path (M/L/H/V/C/S/Q/T/Z, absolute or relative); null on arcs or malformed paths.
 function pathBounds(d) {
-  if (!d || /[a-zHVAhva]/.test(d.replace(/e[-+]?\d/gi, ''))) return null;
-  const nums = (d.match(/-?\d*\.?\d+(?:e[-+]?\d+)?/gi) || []).map(Number);
-  if (nums.length < 4 || nums.length % 2) return null;
-  const xs = nums.filter((_, i) => i % 2 === 0);
-  const ys = nums.filter((_, i) => i % 2 === 1);
+  if (!d) return null;
+  const tokens = d.match(/[a-zA-Z]|-?\d*\.?\d+(?:e[-+]?\d+)?/gi);
+  if (!tokens) return null;
+  const xs = [];
+  const ys = [];
+  let cx = 0;
+  let cy = 0;
+  let sx = 0;
+  let sy = 0;
+  let cmd = '';
+  let i = 0;
+  const push = (x, y) => {
+    xs.push(x);
+    ys.push(y);
+  };
+  const nextNum = () => (i < tokens.length && !/^[a-zA-Z]$/.test(tokens[i]) ? Number(tokens[i++]) : NaN);
+  while (i < tokens.length) {
+    if (/^[a-zA-Z]$/.test(tokens[i])) cmd = tokens[i++];
+    if (!cmd) return null;
+    const upper = cmd.toUpperCase();
+    const rel = cmd !== upper;
+    if (upper === 'Z') {
+      cx = sx;
+      cy = sy;
+      cmd = '';
+      continue;
+    }
+    if (upper === 'H') {
+      const v = nextNum();
+      if (!Number.isFinite(v)) return null;
+      cx = rel ? cx + v : v;
+      push(cx, cy);
+      continue;
+    }
+    if (upper === 'V') {
+      const v = nextNum();
+      if (!Number.isFinite(v)) return null;
+      cy = rel ? cy + v : v;
+      push(cx, cy);
+      continue;
+    }
+    const pairs = upper === 'C' ? 3 : upper === 'Q' || upper === 'S' ? 2 : upper === 'M' || upper === 'L' || upper === 'T' ? 1 : 0;
+    if (!pairs) return null;
+    let x = cx;
+    let y = cy;
+    for (let p = 0; p < pairs; p++) {
+      const nx = nextNum();
+      const ny = nextNum();
+      if (!Number.isFinite(nx) || !Number.isFinite(ny)) return null;
+      x = rel ? cx + nx : nx;
+      y = rel ? cy + ny : ny;
+      push(x, y);
+    }
+    cx = x;
+    cy = y;
+    if (upper === 'M') {
+      sx = cx;
+      sy = cy;
+      cmd = rel ? 'l' : 'L';
+    }
+  }
+  if (xs.length < 2) return null;
   const minX = Math.min(...xs);
   const minY = Math.min(...ys);
   return { x: minX, y: minY, width: Math.max(1, Math.max(...xs) - minX), height: Math.max(1, Math.max(...ys) - minY) };
