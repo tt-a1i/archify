@@ -65,6 +65,11 @@
           if (text) {
             edge.plate = text.parentElement;
             registerLabel(edge, 'label', text);
+            const pill = edge.plate.querySelector(':scope > rect.c-mask');
+            if (pill) {
+              edge.pill = pill;
+              edge.visibility = pill.getAttribute('visibility');
+            }
           }
         });
         svg.querySelectorAll('[data-relationship-hit-key]').forEach(hit => {
@@ -213,6 +218,25 @@
         restore(text, 'textLength', length);
         restore(text, 'lengthAdjust', adjust);
       }
+      function alignPrimary(node, sublabel) {
+        const primary = node.label.text;
+        if (sublabel) {
+          if (node.alignment) {
+            restore(primary, 'transform', node.alignment.transform);
+            restore(primary, 'data-detail-anchor', node.alignment.anchor);
+            node.alignment = null;
+          }
+          return;
+        }
+        // Replace the map zoom shift with SVG geometry that also survives export.
+        const transform = primary.getAttribute('transform');
+        node.alignment = { transform, anchor: primary.getAttribute('data-detail-anchor') };
+        primary.removeAttribute('data-detail-anchor');
+        const card = (node.el.querySelector(':scope > rect.c-mask') || node.el).getBBox();
+        const line = primary.getBBox();
+        const dy = round(card.y + card.height / 2 - line.y - line.height / 2);
+        primary.setAttribute('transform', 'translate(0 ' + dy + ')' + (transform ? ' ' + transform : ''));
+      }
       function writeLabel(field, value) {
         const { owner, key, text, name, original } = field;
         if (!field.attrs) field.attrs = (owner.parts || [owner.el]).map(el => [el, el.getAttribute(name)]);
@@ -222,6 +246,7 @@
         // Preserve the original positioned tspans for Reset, and keep the
         // first baseline and any authored change badge when replacing text.
         if (reset) text.replaceChildren(...field.children);
+        else if (!value) text.replaceChildren();
         else {
           const line = field.children.find(child => child.nodeType === 1 && child.hasAttribute('x'));
           const target = line && !text.hasAttribute('y') ? line.cloneNode(false) : text;
@@ -232,6 +257,8 @@
           if (target !== text) text.replaceChildren(target);
         }
         fitLabel(field);
+        if (owner.pill) restore(owner.pill, 'visibility', value ? owner.visibility : 'hidden');
+        if (key === 'sublabel' && owner.label) alignPrimary(owner, value);
         if (owner.el) {
           const outline = document.querySelector('[data-outline-node="' + CSS.escape(owner.id) + '"] ' + (key === 'label' ? 'strong' : 'small'));
           if (outline) outline.textContent = value;
@@ -247,7 +274,8 @@
             for (const item of fields) {
               const index = source.indexOf(item.original, start);
               if (index < 0) continue;
-              out += source.slice(start, index) + item.value;
+              const separator = source.slice(start, index);
+              if (item.value || !/^[, ·]+$/.test(separator)) out += separator + item.value;
               start = index + item.original.length;
             }
             return out + source.slice(start);
@@ -328,7 +356,8 @@
       function positionEditor() {
         const field = editing || selected;
         if (!field) return;
-        const rect = field.text.getBoundingClientRect();
+        const anchor = field.value ? field.text : field.owner.pill || field.owner.el || field.text;
+        const rect = anchor.getBoundingClientRect();
         const control = editing ? input : popup;
         if (editing) {
           const style = getComputedStyle(field.text);
@@ -376,12 +405,20 @@
         editing = null;
         input.hidden = true;
         const value = input.value.trim();
-        if (save && value && value !== field.value) commit(writeLabel, field, field.value, value);
+        const required = field.owner.el && field.key === 'label';
+        if (save && (value || !required) && value !== field.value) commit(writeLabel, field, field.value, value);
       }
       function handleClick(event) {
         event.preventDefault();
         event.stopPropagation();
-        const field = labels.get(event.target.closest('text'));
+        let field = labels.get(event.target.closest('text'));
+        if (event.target.matches('rect.c-mask[visibility="hidden"]')) {
+          field = labels.get(event.target.parentElement.querySelector(':scope > text'));
+        }
+        if (!field && event.type === 'dblclick') {
+          const node = nodes.get(event.target.closest('g[data-node-id]')?.dataset.nodeId);
+          if (node?.sublabel?.value === '') field = node.sublabel;
+        }
         if (!field) return;
         if (event.type === 'dblclick') startText(field);
         else if (field.owner.plate) selectEdge(field);
@@ -409,7 +446,7 @@
         if (event.button !== 0 || !event.isPrimary || drag) return;
         const group = event.target.closest('g[data-node-id]');
         if (!group && !labels.has(event.target.closest('text'))) return;
-        event.preventDefault();
+        if (!fixedLayout || event.pointerType !== 'touch') event.preventDefault();
         event.stopPropagation();
         finishText(true);
         if (!group || fixedLayout) return;
@@ -440,7 +477,7 @@
         if (save) previewDrag(event);
         const { node, before, target, pointer, moved } = drag;
         drag = null;
-        html.dataset.directEdit = 'true';
+        html.dataset.directEdit = 'movable';
         if (target.hasPointerCapture(pointer)) target.releasePointerCapture(pointer);
         if (!moved) return;
         if (!save) move(node, before);
@@ -529,7 +566,7 @@
         window.addEventListener('resize', positionEditor, capture);
         window.addEventListener('scroll', positionEditor, capture);
         window.addEventListener('blur', cancelDrag, { signal: session.signal });
-        html.dataset.directEdit = fixedLayout ? 'labels' : 'true';
+        html.dataset.directEdit = fixedLayout ? 'labels' : 'movable';
         button.setAttribute('aria-pressed', 'true');
         bar.hidden = false;
         updateBar();

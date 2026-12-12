@@ -56,7 +56,7 @@
   }
   html[data-direct-edit="labels"] .diagram-container svg g[data-node-id] { cursor: default; }
   /* Chrome checks the painted SVG child when deciding to start a scroll. */
-  html[data-direct-edit] .diagram-container svg g[data-node-id] * { touch-action: none; }
+  html:is([data-direct-edit="movable"], [data-direct-edit="dragging"]) .diagram-container svg g[data-node-id] * { touch-action: none; }
   /* A preset's hover lift must yield to the SVG transform attribute,
      including after Done. */
   html[data-direct-edit] svg g[data-node-id]:hover,
@@ -73,6 +73,7 @@
   }
   html[data-direct-edit] .diagram-container svg [data-detail-anchor] { transform: none; }
   html[data-direct-edit] svg g[data-node-id] > :is(text[data-node-label], text.t-muted[data-detail="context"]),
+  html[data-direct-edit] svg g[data-edge-from] rect.c-mask[visibility="hidden"],
   html[data-direct-edit] svg g[data-edge-from] text:first-of-type:not([data-detail="context"]) {
     cursor: text;
     user-select: none;

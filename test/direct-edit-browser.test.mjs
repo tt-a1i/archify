@@ -33,12 +33,12 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
     const code = key.length === 1 ? 'Key' + key.toUpperCase() : key;
     for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code, modifiers });
   }
-  async function point(selector) {
+  async function point(selector, fractionY = 0.5) {
     return run(`(() => {
       const el = document.querySelector(${JSON.stringify(selector)});
       const rect = el.getBoundingClientRect();
       if (!rect.width || !rect.height) throw Error('Invisible control: ' + el.outerHTML.slice(0, 120));
-      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height * ${fractionY} };
     })()`);
   }
   function mouse(type, where, clickCount = 1, modifiers = 0) {
@@ -47,7 +47,7 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
     });
   }
   async function click(selector, count = 1) {
-    const where = await point(selector);
+    const where = typeof selector === 'string' ? await point(selector) : selector;
     for (let i = 1; i <= count; i++) {
       await mouse('mousePressed', where, i);
       await mouse('mouseReleased', where, i);
@@ -67,10 +67,15 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
     await mouse('mouseMoved', end, 1, modifiers);
     await mouse('mouseReleased', end, 1, modifiers);
   }
+  const content = selector => run(`document.querySelector('${selector}').textContent`);
   async function change(selector, value, action = 'Enter') {
     await click(selector, 2);
     assert.equal(await run('document.activeElement.id'), 'direct-edit-input', selector);
-    await send('Input.insertText', { text: value });
+    if (value === '') {
+      assert.equal(await run('document.activeElement.value'), await content(selector));
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Backspace', commands: ['deleteBackward'] });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Backspace' });
+    } else await send('Input.insertText', { text: value });
     if (action === 'blur') await run('document.activeElement.blur()');
     else await key(action);
     assert.equal(await run("document.getElementById('direct-edit-input').hidden"), true);
@@ -136,6 +141,61 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
   assert.deepEqual(await mode(), [true, true, false]);
   assert.equal(await focused(), 'edit-done');
   assert.deepEqual(await download('svg'), originalSvg, 'opening Edit is inert for serialization');
+  const box = api + ' > rect.c-backend';
+  const originalTitle = await point(title);
+  for (const action of ['Enter', 'blur']) {
+    await t.test('clear and restore the second line via ' + action, async () => {
+      await change(subtitle, '', action);
+      assert.equal(await content(subtitle), '');
+      assert.deepEqual(await run('Archify.directEdit.patch().nodes.api'), { dx: 0, dy: 0, sublabel: '' });
+      const centered = await point(title);
+      assert.ok(centered.y > originalTitle.y && Math.abs(centered.y - (await point(box)).y) < 1);
+      await download('svg');
+      const exported = await run(`(() => {
+        const doc = new DOMParser().parseFromString(body, 'image/svg+xml');
+        const label = doc.querySelector('${title}');
+        const scale = document.querySelector('.diagram-container > svg').getScreenCTM().d;
+        return { subtitle: doc.querySelector('${subtitle}').textContent,
+          shift: label.transform.baseVal.consolidate().matrix.f * scale };
+      })()`);
+      assert.equal(exported.subtitle, '');
+      assert.ok(Math.abs(exported.shift - (centered.y - originalTitle.y)) < 0.1);
+      await change(title, '');
+      assert.equal(await content(title), 'API Server');
+      if (action === 'Enter') {
+        await click('#edit-undo');
+      } else {
+        await change(await point(box, 0.8), 'New subtitle');
+        assert.equal(await content(subtitle), 'New subtitle');
+        assert.deepEqual(await point(title), originalTitle);
+        await click('#edit-undo');
+        assert.deepEqual(await point(title), centered);
+        await click('#edit-reset');
+      }
+      assert.equal(await content(subtitle), 'FastAPI :8000');
+      assert.deepEqual(await point(title), originalTitle);
+      assert.deepEqual(await download('svg'), originalSvg);
+    });
+  }
+  await t.test('clear and re-edit an edge label and its pill', async () => {
+    const pill = 'g[data-edge-id="api-sql"] rect';
+    const visible = () => run(`document.querySelector('${pill}').checkVisibility({
+      visibilityProperty: true, opacityProperty: true
+    })`);
+    await change(sql, '');
+    assert.equal(await content(sql), '');
+    assert.deepEqual(await run('Archify.directEdit.patch().edges["api-sql"]'), { label: '' });
+    assert.equal(await visible(), false);
+    await click('#edit-undo');
+    assert.equal(await visible(), true);
+    await click('#edit-redo');
+    await change(pill, 'Query');
+    assert.equal(await content(sql), 'Query');
+    assert.equal(await visible(), true);
+    await click('#edit-undo');
+    await click('#edit-reset');
+    assert.deepEqual(await download('svg'), originalSvg);
+  });
   await run('Archify.view.zoomIn(); Archify.layoutStability.whenStable()');
   const camera = await run('Archify.view.state()');
   assert.ok(camera.scale > 1);
@@ -404,4 +464,15 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
   assert.ok(Math.abs(end.x - start.x - 24) < 0.1 && Math.abs(end.y - start.y - 32) < 0.1);
   assert.equal(await run("document.querySelector('.diagram-container').scrollLeft"), 0);
   assert.deepEqual(await run('errors'), []);
+
+  await open('', path.join(tmp, 'direct-edit-sequence.html'));
+  await key('E', shift);
+  await run('Archify.layoutStability.whenStable()');
+  const participant = await point('g[data-node-id="web"] > text[data-node-label]');
+  assert.equal(await run(`document.elementFromPoint(${participant.x}, ${participant.y})
+    ?.closest('g[data-node-id]')?.dataset.nodeId`), 'web');
+  await touch('touchStart', [participant]);
+  for (const dx of [20, 40, 60]) await touch('touchMove', [{ x: participant.x - dx, y: participant.y }]);
+  await touch('touchEnd', []);
+  assert.ok(await run("document.querySelector('.diagram-container').scrollLeft") > 0, 'sequence participant allows native scrolling');
 });
