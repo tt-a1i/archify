@@ -99,7 +99,7 @@ async function executeCommand(command, args) {
         output.log(`Usage: archify start ${COMMAND_USAGE.start}`);
         return;
       }
-      const { startAnalysisView } = await import('../modules/code-analysis/bin/serve.mjs');
+      const { startAnalysisView } = await import('../../modules/code-analysis/bin/serve.mjs');
       const launchArgs = [...args];
       if (!launchArgs.includes('--out')) launchArgs.push('--out', fs.mkdtempSync(path.join(os.tmpdir(), 'archify-' + createHash('sha256').update(path.resolve(cliCwd(), args[0])).digest('hex').slice(0, 16) + '-')));
       let view;

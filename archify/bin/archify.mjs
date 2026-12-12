@@ -151,10 +151,10 @@ async function commandDoctor() {
 
 // Only validate --with-layout may supply this internal path to a renderer.
 // Strip inherited spellings before dispatch, including Windows case aliases.
-const env = { ...process.env };
-for (const name of Object.keys(env)) {
-  if (name.toUpperCase() === 'ARCHIFY_LAYOUT_REPORT_PATH') delete env[name];
+for (const name of Object.keys(process.env)) {
+  if (name.toUpperCase() === 'ARCHIFY_LAYOUT_REPORT_PATH') delete process.env[name];
 }
+const env = { ...process.env };
 
 const [command, ...args] = process.argv.slice(2);
 if (command === 'doctor' && args.length === 0) {
@@ -173,6 +173,8 @@ if (command === 'doctor' && args.length === 0) {
   }
   if (runCli) {
     const result = await runCli([command, ...args], { env });
-    process.exitCode = result.status;
+    if (result.status !== 0 || process.exitCode == null) {
+      process.exitCode = result.status;
+    }
   }
 }
