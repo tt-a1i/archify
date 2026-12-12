@@ -185,13 +185,16 @@ test('a synchronous renderer delay does not turn a completed check into a timeou
 test('a killed checker holding the cache claim can be followed by a new check', async (t) => {
   const testFixture = fixture(t);
   const blockedChecker = path.join(testFixture.root, 'blocked-checker.mjs');
+  const entered = path.join(testFixture.root, 'entered-fetch');
   fs.writeFileSync(blockedChecker, `
+    import fs from 'node:fs';
     import { checkForUpdate } from ${JSON.stringify(new URL('../archify/scripts/check-update.mjs', import.meta.url).href)};
     await checkForUpdate({
       releasePath: ${JSON.stringify(testFixture.releasePath)},
       cacheDirectory: ${JSON.stringify(testFixture.cacheDirectory)},
       fetchImpl: async () => {
-        process.stdout.write('entered fetch\\n');
+        // The parent closes stdout at the delivery deadline, before SIGKILL.
+        fs.writeFileSync(${JSON.stringify(entered)}, 'entered');
         return new Promise(() => {});
       },
     });
@@ -203,6 +206,7 @@ test('a killed checker holding the cache claim can be followed by a new check', 
   });
   assert.equal(killed.reason, 'timeout');
   assert.equal((await refreshExit(refresh)).signal, 'SIGKILL');
+  assert.equal(fs.readFileSync(entered, 'utf8'), 'entered');
   const fresh = await seed(testFixture);
   assert.equal(fresh.status, 'update_available');
   assert.equal(fresh.source, 'network');

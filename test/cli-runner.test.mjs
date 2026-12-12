@@ -87,7 +87,7 @@ test('cli runner: spawn override and unsupported options use the real entry poin
     assert.equal(fs.existsSync(marker), false);
     assertSameResult(fast, expected);
 
-    const fallback = await runFast(['--help'], { env: { ...process.env, NODE_OPTIONS: nodeOptions } });
+    const fallback = await runFast(['--help'], { env: { ...process.env, NODE_OPTIONS: nodeOptions }, maxBuffer: 1024 * 1024 });
     assert.equal(fs.readFileSync(marker, 'utf8'), 'spawned');
     assertSameResult(fallback, expected);
     assert.deepEqual((await prepareCli(['validate', 'workflow', 'input.json'])).kind, 'operation');
@@ -197,6 +197,42 @@ test('cli runner: a replacement renderer and explicit buffer limits retain proce
   const result = await runRendererInProcess([script]);
   assert.equal(result.status, 7);
   assert.notEqual(Number(result.stdout), process.pid);
-  const limited = await runFast(['--help'], { maxBuffer: 16 });
+  const limited = run(['--help'], { maxBuffer: 16 });
   assert.equal(limited.error.code, 'ENOBUFS');
+});
+
+test('cli runner: explicit capacity counts UTF-8 bytes on each output stream', async () => {
+  for (const [args, stream] of [
+    [['guide', '展示 Kafka 消费者组'], 'stdout'],
+    [['validate', '未知类型', 'input.json'], 'stderr'],
+  ]) {
+    const expected = run(args);
+    const maxBuffer = Buffer.byteLength(expected[stream]);
+    assert.ok(maxBuffer > expected[stream].length);
+    assertSameResult(await runFast(args, { maxBuffer }), expected);
+    const limited = await runFast(args, { maxBuffer: maxBuffer - 1 });
+    if (process.env.ARCHIFY_TEST_CLI_RUNNER === 'spawn') {
+      assert.equal(limited.error.code, 'ENOBUFS');
+    } else {
+      assert.equal(limited.error.code, 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER');
+      assert.match(limited.error.message, new RegExp(stream));
+      assert.equal(limited.status, null);
+      assert.equal(limited[stream], expected[stream].slice(0, -1));
+      const prefix = expected[stream].split(/[^\x00-\x7f]/u, 1)[0];
+      const partial = await runFast(args, { maxBuffer: prefix.length + 1 });
+      assert.equal(partial[stream], prefix);
+      assert.equal(partial.output[stream === 'stdout' ? 1 : 2], prefix);
+    }
+  }
+});
+
+test('cli runner: story and PR diagnostics and relative paths are local to the invocation', async () => {
+  for (const args of [
+    ['story', 'scan', '不存在.html', '--json'],
+    ['pr', 'validate', 'missing.json', '--json'],
+    ['pr', 'build', 'missing.json', '--out-dir', 'out', '--json'],
+  ]) {
+    assertSameResult(await runFast(args, { cwd: tmp }), run(args, { cwd: tmp }));
+  }
+  assert.equal(process.exitCode, undefined);
 });

@@ -1,10 +1,10 @@
+import { runFast, runRendererInProcess } from './helpers/cli.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
 import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
-import { failedDiagnostic, showcase } from './helpers/showcase-validation.mjs';
-import { spawnSync } from 'node:child_process';
+import { failedDiagnostic, fastShowcase } from './helpers/showcase-validation.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -968,8 +968,8 @@ test('readable-v2 preset label repair respects authored zero-valued controls', (
   }
 });
 
-test('workflow validate prefers a verified label segment on the authored edge index', t => {
-  const validate = showcase(t, 'workflow');
+test('workflow validate prefers a verified label segment on the authored edge index', async t => {
+  const validate = fastShowcase(t, 'workflow');
   const document = outsideRightLabelWorkflow();
   document.lanes.push({ id: 'other', label: 'Other' });
   document.nodes.push(
@@ -980,7 +980,7 @@ test('workflow validate prefers a verified label segment on the authored edge in
   const original = clone(document);
   const bare = presetLabelDiagnostic(compileWorkflow({ workflow: document, qualityProfile: 'showcase' }));
   assert.equal(bare.evidence.verifiedRepair, undefined);
-  const diagnostic = presetLabelDiagnostic(validate(document));
+  const diagnostic = presetLabelDiagnostic(await validate(document));
   assert.equal(diagnostic.subject.path, '/edges/0/route');
   assert.deepEqual(diagnostic.supportedFixes.slice(1), bare.supportedFixes);
   assert.ok(bare.supportedFixes.some(fix => fix.startsWith('remove route ')));
@@ -991,15 +991,15 @@ test('workflow validate prefers a verified label segment on the authored edge in
   });
   assert.deepEqual(document, original);
   applyRepairChanges(document, repair.changes);
-  const verified = validate(document);
+  const verified = await validate(document);
   assert.equal(verified.ok, true);
   assert.ok(verified.checks.length > 0 && verified.checks.every((check) => check.ok));
   assert.equal(document.edges[0].route, 'outside-right');
   assert.deepEqual(document.edges[1], original.edges[1]);
 });
 
-test('workflow validate verifies removal of only the infeasible straight preset', t => {
-  const validate = showcase(t, 'workflow');
+test('workflow validate verifies removal of only the infeasible straight preset', async t => {
+  const validate = fastShowcase(t, 'workflow');
   const document = workflow({
     lanes: [{ id: 'source', label: 'Source' }, { id: 'target', label: 'Target' }],
     nodes: [
@@ -1008,7 +1008,7 @@ test('workflow validate verifies removal of only the infeasible straight preset'
     ],
     edges: [{ id: 'ab', from: 'a', to: 'b', route: 'straight' }],
   });
-  const diagnostic = failedDiagnostic(validate(document), 'workflow/route-preset-conflict');
+  const diagnostic = failedDiagnostic(await validate(document), 'workflow/route-preset-conflict');
   assert.equal(diagnostic.subject.path, '/edges/0/route');
   assert.deepEqual(diagnostic.evidence.verifiedRepair, {
     kind: 'optional-route-preset', scope: 'complete-workflow-compile',
@@ -1016,7 +1016,7 @@ test('workflow validate verifies removal of only the infeasible straight preset'
   });
   assert.ok(diagnostic.supportedFixes.some(fix => fix.includes('verified preset ')));
   applyRepairChanges(document, diagnostic.evidence.verifiedRepair.changes);
-  assert.equal(validate(document).ok, true);
+  assert.equal((await validate(document)).ok, true);
   const missing = compileWorkflow({ workflow: null, verifyRenderedSvg: () => true });
   assert.equal(missing.ok, false);
   assert.equal(missing.diagnostics[0]?.code, 'workflow/input-contract');
@@ -2447,7 +2447,7 @@ function validationParityWorkflow() {
   });
 }
 
-test('compileWorkflow applies the shared cross-collection contracts the renderer enforces', (t) => {
+test('compileWorkflow applies the shared cross-collection contracts the renderer enforces', async (t) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-compiler-parity-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   for (const { expectedCode, mutate } of [
@@ -2460,13 +2460,10 @@ test('compileWorkflow applies the shared cross-collection contracts the renderer
     mutate(document);
     const input = path.join(directory, 'input.json');
     fs.writeFileSync(input, JSON.stringify(document));
-    const rendered = spawnSync(process.execPath, [
+    const rendered = await runRendererInProcess([
       fileURLToPath(new URL('../archify/renderers/workflow/render-workflow.mjs', import.meta.url)),
       input, path.join(directory, 'output.html'),
-    ], {
-      encoding: 'utf8',
-      env: { ...process.env, ARCHIFY_DIAGNOSTIC_FORMAT: 'json', ARCHIFY_QUALITY_PROFILE: 'standard' },
-    });
+    ], { env: { ...process.env, ARCHIFY_DIAGNOSTIC_FORMAT: 'json', ARCHIFY_QUALITY_PROFILE: 'standard' } });
     assert.equal(rendered.status, 1, rendered.stderr);
     assert.deepEqual(JSON.parse(rendered.stderr).diagnostics.map(({ code }) => code), [expectedCode]);
 
@@ -2715,7 +2712,7 @@ test('rejected layout receipt retains complete fixed-v1 geometry and authored la
   assert.deepEqual(compileWorkflow({ workflow: document }).receipt, result.receipt);
 });
 
-test('rejected layout CLI receipt preserves failure diagnostics and writes no HTML', (t) => {
+test('rejected layout CLI receipt preserves failure diagnostics and writes no HTML', async (t) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-rejected-layout-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const input = path.join(directory, 'workflow.json');
@@ -2723,11 +2720,8 @@ test('rejected layout CLI receipt preserves failure diagnostics and writes no HT
   document.meta.output = 'must-not-write.html';
   const original = JSON.stringify(document);
   fs.writeFileSync(input, original);
-  const cli = fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url));
   for (const flags of [['--layout-json'], ['--layout-json', '--json']]) {
-    const result = spawnSync(process.execPath, [cli, 'validate', 'workflow', input, ...flags], {
-      encoding: 'utf8', cwd: directory,
-    });
+    const result = await runFast(['validate', 'workflow', input, ...flags], { cwd: directory });
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.equal(result.stderr, '');
     const receipt = JSON.parse(result.stdout);
@@ -2780,7 +2774,7 @@ test('early causal failures retain diagnostic-only receipts after a complete rej
 });
 
 
-test('rejected layout receipt belongs to the selected best route-order attempt', (t) => {
+test('rejected layout receipt belongs to the selected best route-order attempt', async (t) => {
   // K3,3 cannot be drawn without a crossing, a shared corridor, or a reversed
   // entry. A better automatic route may change the failure, but cannot make
   // this graph planar. This keeps receipt/diagnostic binding covered without
@@ -2844,19 +2838,18 @@ test('rejected layout receipt belongs to the selected best route-order attempt',
   const input = path.join(directory, 'workflow.json');
   const inputBytes = JSON.stringify(document);
   fs.writeFileSync(input, inputBytes);
-  const cli = fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url));
-  const failures = [[], ['--layout-json']].map((flags) => {
-    const validation = spawnSync(process.execPath, [
-      cli, 'validate', 'workflow', input, '--quality', 'showcase', '--json', ...flags,
-    ], { encoding: 'utf8', cwd: directory });
+  const failures = [];
+  for (const flags of [[], ['--layout-json']]) {
+    const validation = await runFast(['validate', 'workflow', input, '--quality', 'showcase', '--json', ...flags,
+    ], { cwd: directory });
     assert.equal(validation.status, 1, validation.stdout + validation.stderr);
     assert.equal(validation.stderr, '');
     const failure = JSON.parse(validation.stdout);
     assert.equal(failure.ok, false);
     assert.equal(fs.readFileSync(input, 'utf8'), inputBytes);
     assert.deepEqual(fs.readdirSync(directory), ['workflow.json']);
-    return failure;
-  });
+    failures.push(failure);
+  }
   // Both public views must describe the selected routes. Discarded attempts
   // cannot contribute a repair target absent from the returned layout.
   assert.deepEqual(failures[1].diagnostics, result.diagnostics);
