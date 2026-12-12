@@ -40,7 +40,8 @@ test('real Chrome: Guide native keyboard activation retains focus and exposes se
   fs.mkdirSync(output, { recursive: true });
   try {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-    browser = new ChromeVisualBrowser(chrome);
+    // Compositor-driven smooth scroll settling needs an uncontested Chrome process.
+    browser = new ChromeVisualBrowser(chrome, { isolatedProcess: true });
     const session = await browser.sessionPromise;
     const evaluate = async expression => {
       const result = await browser.cdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, session);
