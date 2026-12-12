@@ -182,7 +182,7 @@ function losesPlotPrecision(rawLexeme, parsedNumber) {
 
 // A data file becomes chart text: CSV with a header row, or JSON as an array of objects. Labels come
 // from column x and one series from each column in y; a pie takes the first y column as its values.
-export function chartFromData(bytes, filePath, { kind, x, y, unit }, { quality } = {}) {
+export function chartFromData(bytes, filePath, { kind, x, y, unit, orientation, series: seriesKinds }, { quality } = {}) {
   let rows;
   const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/^\uFEFF/u, '');
   const isJson = /\.json$/iu.test(filePath);
@@ -255,5 +255,9 @@ export function chartFromData(bytes, filePath, { kind, x, y, unit }, { quality }
   if (invalidSeries) return invalidSeries;
   const axis = unit ? dataLabel(unit, 'Chart unit') : null;
   if (axis?.error) return axis;
-  return { text: `xychart-beta\n  x-axis [${labels.map(label => label.text).join(', ')}]\n${axis ? `  y-axis ${axis.text}\n` : ''}${y.map((column, index) => `  ${kind} ${series[index].text} [${numbers(column).join(', ')}]`).join('\n')}` };
+  // Per-value-column kinds: `series=[bar,line]` picks each column's mark; otherwise
+  // every column keeps the uniform `kind`. `horizontal` flips the whole xychart.
+  const kinds = Array.isArray(seriesKinds) && seriesKinds.length === y.length ? seriesKinds : y.map(() => kind);
+  const orientationFlag = orientation === 'horizontal' ? ' horizontal' : '';
+  return { text: `xychart-beta${orientationFlag}\n  x-axis [${labels.map(label => label.text).join(', ')}]\n${axis ? `  y-axis ${axis.text}\n` : ''}${y.map((column, index) => `  ${kinds[index]} ${series[index].text} [${numbers(column).join(', ')}]`).join('\n')}` };
 }
