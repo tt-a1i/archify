@@ -57,13 +57,19 @@
           "type": "boolean",
           "description": "false hides the page footer with feedback and GitHub star links."
         },
-        "return": { "$ref": "common.schema.json#/$defs/returnLink" },
+        "return": {
+          "$ref": "common.schema.json#/$defs/returnLink"
+        },
         "visual_preset": {
           "enum": [
             "classic",
             "signal-flow",
             "blueprint",
-            "editorial"
+            "editorial",
+            "sketch",
+            "pastel",
+            "playbook",
+            "notebook"
           ]
         },
         "quality_profile": {
@@ -72,7 +78,9 @@
             "showcase"
           ]
         },
-        "parentHref": { "$ref": "common.schema.json#/$defs/parentHref" },
+        "parentHref": {
+          "$ref": "common.schema.json#/$defs/parentHref"
+        },
         "repository": {
           "$ref": "common.schema.json#/$defs/repository"
         },
@@ -83,18 +91,34 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "mode": { "$ref": "common.schema.json#/$defs/legendMode" },
+            "mode": {
+              "$ref": "common.schema.json#/$defs/legendMode"
+            },
             "entries": {
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "frontend": { "$ref": "common.schema.json#/$defs/legendEntry" },
-                "backend": { "$ref": "common.schema.json#/$defs/legendEntry" },
-                "database": { "$ref": "common.schema.json#/$defs/legendEntry" },
-                "cloud": { "$ref": "common.schema.json#/$defs/legendEntry" },
-                "security": { "$ref": "common.schema.json#/$defs/legendEntry" },
-                "messagebus": { "$ref": "common.schema.json#/$defs/legendEntry" },
-                "external": { "$ref": "common.schema.json#/$defs/legendEntry" }
+                "frontend": {
+                  "$ref": "common.schema.json#/$defs/legendEntry"
+                },
+                "backend": {
+                  "$ref": "common.schema.json#/$defs/legendEntry"
+                },
+                "database": {
+                  "$ref": "common.schema.json#/$defs/legendEntry"
+                },
+                "cloud": {
+                  "$ref": "common.schema.json#/$defs/legendEntry"
+                },
+                "security": {
+                  "$ref": "common.schema.json#/$defs/legendEntry"
+                },
+                "messagebus": {
+                  "$ref": "common.schema.json#/$defs/legendEntry"
+                },
+                "external": {
+                  "$ref": "common.schema.json#/$defs/legendEntry"
+                }
               }
             }
           }
@@ -128,8 +152,12 @@
           "label"
         ],
         "properties": {
-          "change": { "$ref": "common.schema.json#/$defs/changeStatus" },
-          "emphasis": { "$ref": "common.schema.json#/$defs/emphasis" },
+          "change": {
+            "$ref": "common.schema.json#/$defs/changeStatus"
+          },
+          "emphasis": {
+            "$ref": "common.schema.json#/$defs/emphasis"
+          },
           "id": {
             "$ref": "common.schema.json#/$defs/id"
           },
@@ -199,8 +227,12 @@
           "toCol"
         ],
         "properties": {
-          "change": { "$ref": "common.schema.json#/$defs/changeStatus" },
-          "emphasis": { "$ref": "common.schema.json#/$defs/emphasis" },
+          "change": {
+            "$ref": "common.schema.json#/$defs/changeStatus"
+          },
+          "emphasis": {
+            "$ref": "common.schema.json#/$defs/emphasis"
+          },
           "id": {
             "$ref": "common.schema.json#/$defs/id"
           },
@@ -284,8 +316,12 @@
           "label"
         ],
         "properties": {
-          "change": { "$ref": "common.schema.json#/$defs/changeStatus" },
-          "emphasis": { "$ref": "common.schema.json#/$defs/emphasis" },
+          "change": {
+            "$ref": "common.schema.json#/$defs/changeStatus"
+          },
+          "emphasis": {
+            "$ref": "common.schema.json#/$defs/emphasis"
+          },
           "id": {
             "$ref": "common.schema.json#/$defs/id"
           },
@@ -304,19 +340,29 @@
             "type": "string",
             "minLength": 1
           },
-          "explanation": { "type": "string", "minLength": 1, "maxLength": 1200 },
+          "explanation": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1200
+          },
           "sublabel": {
             "type": "string"
           },
           "tag": {
             "type": "string"
           },
-          "icon": { "$ref": "common.schema.json#/$defs/nodeIcon" },
+          "icon": {
+            "$ref": "common.schema.json#/$defs/nodeIcon"
+          },
           "brand": {
             "$ref": "common.schema.json#/$defs/brandMark"
           },
-          "drilldowns": { "$ref": "common.schema.json#/$defs/drilldowns" },
-          "href": { "$ref": "common.schema.json#/$defs/nodeHrefSugar" },
+          "drilldowns": {
+            "$ref": "common.schema.json#/$defs/drilldowns"
+          },
+          "href": {
+            "$ref": "common.schema.json#/$defs/nodeHrefSugar"
+          },
           "sources": {
             "$ref": "common.schema.json#/$defs/sourceReferences"
           },
@@ -344,8 +390,12 @@
           "to"
         ],
         "properties": {
-          "change": { "$ref": "common.schema.json#/$defs/changeStatus" },
-          "emphasis": { "$ref": "common.schema.json#/$defs/emphasis" },
+          "change": {
+            "$ref": "common.schema.json#/$defs/changeStatus"
+          },
+          "emphasis": {
+            "$ref": "common.schema.json#/$defs/emphasis"
+          },
           "id": {
             "$ref": "common.schema.json#/$defs/id"
           },

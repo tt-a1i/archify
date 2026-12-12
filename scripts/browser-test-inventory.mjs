@@ -72,6 +72,7 @@ export const browserTestFiles = [
   'export-svg-delivery.test.mjs',
   'node-index-route-browser.test.mjs',
   'return-link-browser.test.mjs',
+  'hand-drawn-presets-browser.test.mjs',
   'chrome-daemon.test.mjs',
   'motion-pace-browser.test.mjs',
 ];

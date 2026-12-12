@@ -282,3 +282,20 @@ html[data-preset="editorial"] .header-row::after {
   white-space: nowrap;
 }
 
+html:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) h1,
+html:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .card h3 {
+  font-family: 'Excalifont', 'Xiaolai', 'Yuanti SC', 'Kaiti SC', 'STKaiti', 'Chalkboard SE', cursive, sans-serif;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+html:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .pulse-dot {
+  animation: none;
+}
+html[data-preset="notebook"] body {
+  background-image:
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 20px 20px;
+  background-attachment: fixed;
+}
+

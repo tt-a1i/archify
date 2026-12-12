@@ -10,7 +10,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-edge-label-color-'));
 
-const PRESETS = ['classic', 'signal-flow', 'blueprint', 'editorial'];
+const PRESETS = ['classic', 'signal-flow', 'blueprint', 'editorial', 'sketch', 'pastel', 'playbook', 'notebook'];
 const VARIANTS = ['default', 'emphasis', 'security', 'dashed'];
 const CASES = {
   architecture: {

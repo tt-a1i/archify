@@ -8,6 +8,10 @@ motion mode and ownership, `node-finder.js` for node search and endpoint picking
 and legend previews, `route-probe.js` for directed paths and Route Journey,
 `focus.js` for semantic selection, relationships, reachability and shared flow tokens,
 `tree-branches.js` for hierarchy expand/collapse (active only on tree diagrams),
+`sketch-surface.js` for deterministic hand-drawn SVG decoration on `sketch`,
+`pastel`, `playbook`, and `notebook` presets (and lossless teardown back to the
+engineering/editorial presets; headless `svg-bake` and Story Stage bake the
+matching palettes and Excalifont typography without DOM-rewritten overlays),
 `export.js` for export menus, serialization, images, cards, clipboard and WebM,
 `export-cleanup.js` for its private SVG clone cleanup, `css/` for the ordered
 main Viewer stylesheet fragments, `fonts.css` for the licensed embedded WOFF2

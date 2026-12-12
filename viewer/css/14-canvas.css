@@ -104,6 +104,162 @@ html[data-preset="classic"]:not([data-motion="still"]) .diagram-container > svg 
   transform: translateY(-1.5px);
 }
 
+/* Hand-drawn and illustrated presets (sketch, pastel, playbook, notebook).
+   Prefixed with svg[data-preset=...] so standalone SVG, raster, Share Card,
+   and headless svg-bake exports preserve the exact visual identity. */
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) {
+  font-family: 'Excalifont', 'Xiaolai', 'Yuanti SC', 'Kaiti SC', 'STKaiti', 'Chalkboard SE', 'Segoe Print', cursive, sans-serif;
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) text {
+  font-family: 'Excalifont', 'Xiaolai', 'Yuanti SC', 'Kaiti SC', 'STKaiti', 'Chalkboard SE', 'Segoe Print', cursive, sans-serif;
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .c-grid {
+  stroke: transparent;
+}
+svg[data-preset="notebook"] .c-grid {
+  stroke: var(--grid);
+  opacity: 0.7;
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .t-primary {
+  font-weight: 500;
+}
+/* Change review can retain the native root fill inside a sketched tree. */
+svg[data-sketch-rendered] .tree-hue-root:has(> rect.sk-hide) .tree-label {
+  fill: var(--text) !important;
+}
+svg[data-sketch-rendered] .tree-hue-root:has(> rect.sk-hide) .tree-sublabel {
+  fill: var(--text-muted) !important;
+}
+svg[data-sketch-rendered] [data-tree-stack] {
+  opacity: 0;
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-hide {
+  opacity: 0 !important;
+}
+svg:is([data-preset="sketch"], [data-preset="playbook"]) [data-node-id] > rect.c-mask {
+  rx: 10px;
+  ry: 10px;
+}
+svg[data-preset="pastel"] [data-node-id] > rect.c-mask {
+  rx: 14px;
+  ry: 14px;
+}
+svg[data-preset="notebook"] [data-node-id] > rect.c-mask {
+  rx: 6px;
+  ry: 6px;
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) g[data-edge-from] > rect.c-mask {
+  fill: var(--mask);
+  stroke: none;
+  opacity: 0.9;
+  rx: 6px;
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-stroke {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-edge {
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) path.sk-edge:not([data-change]):not([data-emphasis]):not([stroke-width]) {
+  stroke-width: var(--sketch-edge-width, 2.05px);
+}
+svg:is([data-focus-active], [data-reach-active], [data-route-active], [data-lens-active], [data-legend-preview-active], [data-relationship-direct-active], [data-intent-trace-active], [data-share-route], [data-share-reach]) [data-sketch-edge-pass] {
+  opacity: 0;
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-fill {
+  stroke: none;
+  pointer-events: none;
+}
+svg[data-preset="sketch"] .sk-fill-hachured {
+  opacity: var(--sketch-hachure-fill-opacity, 0.52);
+}
+svg[data-preset="sketch"] .sk-fill-hachured-extra {
+  opacity: var(--sketch-hachure-extra-fill-opacity, 1);
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-hachure {
+  fill: none;
+  stroke-linecap: round;
+  pointer-events: none;
+  opacity: var(--sketch-hachure-opacity, 0.34);
+}
+svg[data-preset="sketch"] .sk-hachure-extra {
+  display: var(--sketch-hachure-extra-display, none);
+}
+svg[data-preset="pastel"] .sk-soft-shadow-node {
+  flood-color: var(--sketch-soft-shadow-color, #1f2328);
+  flood-opacity: var(--sketch-soft-shadow-opacity, 0.09);
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-edge-default {
+  stroke: var(--arrow);
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-edge-emphasis {
+  stroke: var(--arrow-emphasis);
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-edge-security {
+  stroke: var(--arrow-security);
+  stroke-dasharray: 8 6;
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-edge-dashed {
+  stroke: var(--arrow-dashed);
+  stroke-dasharray: 8 6;
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-m-default {
+  stroke: var(--arrow);
+  fill: none;
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-m-emphasis {
+  stroke: var(--arrow-emphasis);
+  fill: none;
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-m-security {
+  stroke: var(--arrow-security);
+  fill: none;
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-m-dashed {
+  stroke: var(--arrow-dashed);
+  fill: none;
+}
+svg[data-preset="playbook"] .sk-m-default { fill: var(--arrow); }
+svg[data-preset="playbook"] .sk-m-emphasis { fill: var(--arrow-emphasis); }
+svg[data-preset="playbook"] .sk-m-security { fill: var(--arrow-security); }
+svg[data-preset="playbook"] .sk-m-dashed { fill: var(--arrow-dashed); }
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-region-fill {
+  fill: var(--sketch-region-fill);
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-region-stroke {
+  stroke: var(--sketch-region-stroke);
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-sg-fill {
+  fill: var(--sketch-sg-fill);
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-sg-stroke {
+  stroke: var(--sketch-sg-stroke);
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-lane-fill {
+  fill: var(--lane-fill);
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-lane-stroke {
+  stroke: var(--lane-stroke);
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-shadow {
+  fill: var(--sketch-shadow, rgba(31, 35, 40, 0.14));
+  stroke: none;
+  pointer-events: none;
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-ink {
+  stroke: var(--sketch-ink, var(--text));
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) [data-node-id] {
+  transition: opacity 0.18s ease, filter 0.18s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+html:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]):not([data-motion="still"]) .diagram-container > svg [data-node-id]:hover {
+  transform: translateY(-1.5px);
+}
+
 /* Semantic Sigils are small authored role stamps, not icons from a brand
    pack and not viewer controls. Prefix selectors with svg so the canonical
    export's SVG-only stylesheet collector keeps them automatically. */

@@ -46,7 +46,7 @@ test('all five renderers expose one reader-controlled visual style picker', asyn
     assert.match(html, /id="preset-label"/, mode);
     assert.match(html, /title="Choose visual style \(S cycles\)"/, mode);
     assert.match(html, /id="preset-menu" role="menu" aria-label="Visual style"/, mode);
-    for (const preset of ['classic', 'signal-flow', 'blueprint', 'editorial']) {
+    for (const preset of ['classic', 'signal-flow', 'blueprint', 'editorial', 'sketch', 'pastel', 'playbook', 'notebook']) {
       assert.match(html, new RegExp(`data-preset-value="${preset}"[^>]+role="menuitemradio"`), `${mode}: ${preset}`);
     }
     assert.match(html, /Archify\.preset = \(function \(\)/, mode);
@@ -57,7 +57,7 @@ test('all five renderers expose one reader-controlled visual style picker', asyn
 test('style selection synchronizes page, picker, and canonical SVG without touching geometry', async () => {
   const html = await render('architecture');
   const runtime = presetRuntime(html);
-  assert.match(runtime, /\['classic', 'signal-flow', 'blueprint', 'editorial'\]/);
+  assert.match(runtime, /\['classic', 'signal-flow', 'blueprint', 'editorial', 'sketch', 'pastel', 'playbook', 'notebook'\]/);
   assert.match(runtime, /html\.setAttribute\('data-preset', preset\)/);
   assert.match(runtime, /svg\.setAttribute\('data-preset', preset\)/);
   assert.match(runtime, /data-preset-option/);
@@ -102,15 +102,15 @@ test('style try-on is session-only and unavailable to passive embeds', async () 
   assert.match(html, /@media print/);
 });
 
-test('same topology keeps identical canonical SVG geometry across all four styles', async () => {
-  const normalize = (svg) => svg.replace(/ data-preset="(?:classic|signal-flow|blueprint|editorial)"/, '');
+test('same topology keeps identical canonical SVG geometry across all eight styles', async () => {
+  const normalize = (svg) => svg.replace(/ data-preset="(?:classic|signal-flow|blueprint|editorial|sketch|pastel|playbook|notebook)"/, '');
   const variants = [];
-  for (const preset of ['classic', 'signal-flow', 'blueprint', 'editorial']) {
+  for (const preset of ['classic', 'signal-flow', 'blueprint', 'editorial', 'sketch', 'pastel', 'playbook', 'notebook']) {
     variants.push(normalize(svgBlock(await render('architecture', preset))));
   }
-  assert.equal(variants[1], variants[0]);
-  assert.equal(variants[2], variants[0]);
-  assert.equal(variants[3], variants[0]);
+  for (let i = 1; i < variants.length; i += 1) {
+    assert.equal(variants[i], variants[0]);
+  }
 });
 
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
