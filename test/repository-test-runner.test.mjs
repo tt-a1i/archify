@@ -179,6 +179,7 @@ test('Code Analysis runs each listed shard from the module and propagates failur
 
 test('repository shards execute exactly their listed inventory and together cover every suite once', (t) => {
   const full = interceptedRun(t, ['--list']).stdout.trim().split('\n');
+  const cliSuites = ['cli', 'cli-delivery', 'cli-validation'].map(name => path.join('test', `${name}.test.mjs`));
   for (const count of [2, 3, 6]) {
     const shards = [];
     for (let index = 1; index <= count; index++) {
@@ -192,6 +193,7 @@ test('repository shards execute exactly their listed inventory and together cove
       assert.equal(executed.status, 0, executed.stderr);
       assert.deepEqual(JSON.parse(executed.stdout).args.filter(arg => !arg.startsWith('--')), files);
       assert.ok(executed.stderr.includes(`shard ${index}/${count}`));
+      if (count === 6) assert.ok(cliSuites.filter(file => files.includes(file)).length <= 1, argument);
       shards.push(...files);
     }
     assert.equal(new Set(shards).size, shards.length, 'no test may execute in two shards');

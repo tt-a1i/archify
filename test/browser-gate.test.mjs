@@ -20,7 +20,7 @@ test('ordinary Node browser suites never probe for an implicit system Chrome', (
   // Static guard across the entire maintained browser inventory: every bare
   // findChrome() call must sit behind an explicit ARCHIFY_CHROME gate.
   const unguarded = [];
-  for (const file of browserTestFiles) {
+  for (const file of [...browserTestFiles, 'helpers/explainer-browser.mjs', 'helpers/i18n-browser.mjs']) {
     const source = fs.readFileSync(path.join(repoRoot, 'test', file), 'utf8');
     const lines = source.split('\n');
     for (let i = 0; i < lines.length; i++) {
@@ -525,6 +525,10 @@ test('browser shards are deterministic, nonempty, disjoint and cover the full ma
   const heavy = ['explainer-browser', 'i18n-browser', 'visual-check', 'code-analysis-review-browser',
     'packaged-examples-browser', 'desktop-reader-browser'];
   assert.deepEqual(heavy.map(name => owner(`${name}.test.mjs`)).sort(), [0, 1, 2, 3, 4, 5]);
+  const split = ['explainer-browser', 'explainer-embeds-browser', 'i18n-browser', 'i18n-locales-browser'];
+  const owners = split.map(name => owner(`${name}.test.mjs`));
+  assert.ok(owners.every(index => index >= 0));
+  assert.equal(new Set(owners).size, split.length);
   assert.notEqual(owner('viewer-chrome-layout.test.mjs'), owner('reader-layout-browser.test.mjs'));
 });
 

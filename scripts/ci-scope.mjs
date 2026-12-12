@@ -12,12 +12,12 @@ const rendererBrowser = {
   architecture: [...desktopBrowser, 'architecture-reading-size-browser', 'edge-label-contrast-browser',
     'compact-header-clearance', 'joint-layout-browser', 'reader-readability-maintained-browser',
     'reader-layout-settle-browser', 'reader-cards-overflow-browser', 'semantic-passport-move-browser',
-    'crossover-state-browser', 'svg-export-img-browser', 'finalize-browser', 'explainer-browser'],
+    'crossover-state-browser', 'svg-export-img-browser', 'finalize-browser', 'explainer-embeds-browser'],
   workflow: [...desktopBrowser, 'workflow-edge-label-contrast-browser', 'diagram-quality-e2e-browser',
-    'explainer-browser', 'story-browser'],
+    'explainer-embeds-browser', 'story-browser'],
   sequence: [...desktopBrowser, 'sequence-width-default-browser', 'sequence-header-clearance',
     'sequence-segment-contrast-browser', 'sequence-note-export-browser', 'viewer-radar-scroll-browser',
-    'svg-export-img-browser', 'explainer-browser'],
+    'svg-export-img-browser', 'explainer-embeds-browser'],
   dataflow: [...desktopBrowser, 'dataflow-label-visibility-browser', 'crossover-state-browser'],
   lifecycle: [...desktopBrowser, 'lifecycle-note-contrast-browser'],
   erd: ['semantic-passport-move-browser', 'svg-export-img-browser'],
@@ -46,7 +46,7 @@ const storyTest = `test/${storyMediaBrowserTest}`;
 const viewerTemplate = 'archify/assets/template.html';
 const atlasBrowserTest = name => name.startsWith('test/code-analysis-') && maintainedBrowserTests.has(name);
 const sharedSvgBaker = 'archify/renderers/shared/svg-bake.mjs';
-const explainerBrowserTest = 'test/explainer-browser.test.mjs';
+const explainerBrowser = ['explainer-browser', 'explainer-embeds-browser'];
 const explainerPresentation = /^archify\/explainer\/(?:browser-check\.mjs|diagrams\.mjs|layout\.mjs|reader\.(?:css|js)|render\.mjs|writing\.mjs)$/;
 const dshDocs = new Set([
   'integrations/deepseek-harness/README.md', 'integrations/deepseek-harness/test/docs-contract.test.mjs',
@@ -274,7 +274,7 @@ export function classifyPaths(paths, onFullPath) {
   if (focused && (families.length || plan.owners.includes('cli'))) {
     const suites = families.length ? [...commonBrowser, ...families.flatMap(owner => rendererBrowser[owner])] : [];
     if (plan.owners.includes('cli')) suites.push('visual-check', 'finalize-browser', 'diagram-quality-e2e-browser',
-      'explainer-browser', 'story-browser', 'code-analysis-task-browser', 'export-svg-delivery');
+      ...explainerBrowser, 'story-browser', 'code-analysis-task-browser', 'export-svg-delivery');
     const selected = new Set([...suites.map(name => `test/${name}.test.mjs`), ...paths.filter(name => maintainedBrowserTests.has(name))]);
     if (plan.webm) selected.delete(storyTest);
     plan.browserProfile = 'changed';
@@ -282,7 +282,8 @@ export function classifyPaths(paths, onFullPath) {
     plan.changedTests = plan.changedTests.filter(name => !maintainedBrowserTests.has(name));
   } else if (explainerPresentationOnly) {
     plan.browserProfile = 'changed';
-    plan.browserTests = [...new Set([explainerBrowserTest, ...paths.filter(name => maintainedBrowserTests.has(name))])];
+    const suites = explainerBrowser.map(name => `test/${name}.test.mjs`);
+    plan.browserTests = [...new Set([...suites, ...paths.filter(name => maintainedBrowserTests.has(name))])];
     plan.changedTests = plan.changedTests.filter(name => !plan.browserTests.includes(name));
   } else if (!plan.codeAnalysis && paths.every(name => maintainedBrowserTests.has(name))) {
     // These suites also run their Node-only cases with Chrome available.

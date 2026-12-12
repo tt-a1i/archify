@@ -3,6 +3,7 @@ export const storyMediaBrowserTest = 'story-browser.test.mjs';
 // The browser runner applies shard priorities after profile selection.
 export const browserTestFiles = [
   'i18n-browser.test.mjs',
+  'i18n-locales-browser.test.mjs',
   'export-browser.test.mjs',
   'packaged-examples-browser.test.mjs',
   'reader-layout-browser.test.mjs',
@@ -57,6 +58,7 @@ export const browserTestFiles = [
   'code-analysis-standalone-browser.test.mjs',
   'code-analysis-browser.test.mjs',
   'explainer-browser.test.mjs',
+  'explainer-embeds-browser.test.mjs',
   'bottom-node-index-browser.test.mjs',
   'update-notice-browser.test.mjs',
   'code-analysis-boundary-browser.test.mjs',

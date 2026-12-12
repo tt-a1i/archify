@@ -91,28 +91,23 @@ async function loadArtifact(browser, artifactPath, { width = 1440, height = 900 
 }
 
 async function radarRects(browser, sessionId, setup) {
-  return evaluate(browser, sessionId, `(function () {
+  return evaluate(browser, sessionId, `(async function () {
     ${setup}
-    return new Promise(function (resolve) {
-      requestAnimationFrame(function () {
-        requestAnimationFrame(function () {
-          var radar = document.getElementById('overview-map').getBoundingClientRect();
-          var controls = document.querySelector('.diagram-nav').getBoundingClientRect();
-          var passport = document.getElementById('focus-chip');
-          var passportRect = passport && !passport.hidden ? passport.getBoundingClientRect() : null;
-          resolve({
-            radar: { left: radar.left, top: radar.top, right: radar.right, bottom: radar.bottom },
-            controls: { left: controls.left, top: controls.top, right: controls.right, bottom: controls.bottom },
-            passport: passportRect ? {
-              left: passportRect.left,
-              top: passportRect.top,
-              right: passportRect.right,
-              bottom: passportRect.bottom
-            } : null
-          });
-        });
-      });
-    });
+    await Archify.layoutStability.whenStable();
+    var radar = document.getElementById('overview-map').getBoundingClientRect();
+    var controls = document.querySelector('.diagram-nav').getBoundingClientRect();
+    var passport = document.getElementById('focus-chip');
+    var passportRect = passport && !passport.hidden ? passport.getBoundingClientRect() : null;
+    return {
+      radar: { left: radar.left, top: radar.top, right: radar.right, bottom: radar.bottom },
+      controls: { left: controls.left, top: controls.top, right: controls.right, bottom: controls.bottom },
+      passport: passportRect ? {
+        left: passportRect.left,
+        top: passportRect.top,
+        right: passportRect.right,
+        bottom: passportRect.bottom
+      } : null
+    };
   })()`, true);
 }
 
@@ -463,6 +458,9 @@ test('Semantic Radar automatically avoids a tall Semantic Passport', {
       var container = document.querySelector('.diagram-container');
       window.scrollTo(0, Math.max(0, container.offsetTop));
       Archify.focus.set('hub', { toggle: false });
+      // Scrolling lifts the navigation dock on a separate frame. Open against
+      // its final bounds so the drag target is valid when the pointer moves.
+      await Archify.layoutStability.whenStable();
       Archify.radar.open();
     `);
     assert.ok(rects.passport, JSON.stringify(rects, null, 2));

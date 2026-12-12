@@ -37,16 +37,19 @@ try {
   options = testRunnerOptions(process.argv.slice(2), {
     repoRoot, testFiles: testFiles.map(file => path.join('test', file)), allowShards: true,
     defaultConcurrency: daemonEnabled() ? daemonConcurrency : 2,
-    // Select heavy files after filtering so smaller profiles also spread their
-    // longest suites. With snake ordering, the two light layout checks land
-    // alongside Explainer in both full and architecture-renderer shards.
+    // Filter before snake filling. Keep the two locale and two Explainer
+    // suites on separate full shards, with lighter checks alongside Atlas review.
     shardFirst: [
-      'explainer-browser', 'i18n-browser', 'visual-check', 'code-analysis-review-browser',
-      'packaged-examples-browser', 'desktop-reader-browser', 'code-analysis-workbench-browser',
-      'reader-layout-browser', 'motion-governor-browser', 'export-browser', 'focus-browser',
-      'reader-layout-settle-browser', 'compact-header-clearance', 'diagram-quality-e2e-browser',
-      'code-analysis-task-browser', 'viewer-chrome-layout', 'viewer-camera-browser',
-      'finalize-browser', 'code-analysis-browser', 'joint-layout-browser',
+      'explainer-browser', 'i18n-browser', 'visual-check',
+      'code-analysis-review-browser', 'packaged-examples-browser', 'desktop-reader-browser',
+      'i18n-locales-browser', 'code-analysis-workbench-browser', 'reader-layout-settle-browser',
+      'explainer-embeds-browser', 'focus-browser', 'diagram-quality-e2e-browser',
+      'viewer-chrome-layout', 'reader-layout-browser', 'code-analysis-task-browser',
+      'compact-header-clearance', 'viewer-camera-browser', 'joint-layout-browser',
+      'finalize-browser', 'route-probe-browser', 'intent-trace-browser',
+      'motion-governor-browser', 'semantic-lens-browser', 'tree-timeline-showcase-layout',
+      'export-cleanup-browser', 'sequence-width-default-browser', 'code-analysis-browser',
+      'semantic-radar', 'export-browser', 'code-analysis-standalone-browser',
     ].map(name => path.join('test', `${name}.test.mjs`)),
     snakeShards: true,
   });
