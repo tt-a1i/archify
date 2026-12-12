@@ -7,7 +7,7 @@ import {
   cleanEndpointSideProblems, cleanFlowProblems, cleanLabelCanvasContainmentProblems,
   cleanLabelRouteClearanceProblems, cleanRouteRhythmProblems, collectArrowheadCollisions,
   isFinitePoint, measureLabelObstacleFix, rectsOverlap, relationshipSubject,
-  reversedEntryOverlaps, sameReversedEntrySpan, suggestLabelObstacleFix, suggestLabelPairFix,
+  reversedEntryOverlaps, sameReversedEntrySpan, suggestLabelPairFix,
 } from '../shared/geometry.mjs';
 import { availableNodeTextWidth, minimumNodeTextWidth } from '../shared/text-fit.mjs';
 import { textUnits } from '../shared/utils.mjs';
@@ -164,7 +164,7 @@ export function createWorkflowValidation(scene, router, {
     resolvedQualityProfile, qualityResolvedWorkflow, workflow, sourceIndexes, layout,
     laneHeight, laneGroupHeaderH, laneTop, legendY, nodeTextFit, nodes,
     workflowCompositionFrames, phaseSpan, workflowDiagnostics, discoverFixes,
-    edgeIndexByEdge, workflowSceneLabelObstacles,
+    labelRepairIndex, workflowSceneLabelObstacles,
   } = scene;
   const { edgeSides, pathFor, labelRectFor } = router;
 
@@ -182,23 +182,6 @@ export function createWorkflowValidation(scene, router, {
         return [paint.chip, paint.rule];
       }),
     ];
-  }
-
-  // A move can clear this label while another label still covers its own
-  // heading. That document does not compile, and the move is still the repair
-  // for this label when the only remaining errors are other heading overlaps
-  // and errors the document already had. A new label collision, route error,
-  // or node error drops the move. Both labels may carry the same text, so the
-  // surviving heading diagnostics are matched by the authored edge pointer.
-  function headingRepairSurvives(edgeIndex, authoredPointer, edit, preExisting) {
-    const result = compileLabelRepair(edgeIndex, edit);
-    if (!result) return false;
-    if (result.ok) return result.preservesGeometry;
-    const diagnostics = result.diagnostics || [];
-    if (diagnostics.length === 0) return false;
-    return diagnostics.every((diagnostic) => (diagnostic.code === 'workflow/label-heading-overlap'
-      ? diagnostic.subject?.path !== authoredPointer
-      : preExisting.has(diagnostic.message)));
   }
 
   function phaseIntervalConflicts() {
@@ -696,82 +679,58 @@ export function createWorkflowValidation(scene, router, {
       const labelRect = labelRectFor(edge, edgeIndex);
       if (labelRect) labelRects.push(labelRect);
     }
+    // Collect the whole scene before probing any edit. Identify collisions
+    // by authored edge and obstacle, since text can repeat and pinning a
+    // label can change the coordinates in another diagnostic.
+    const overlaps = [];
+    const labelProblemKeys = new Map();
+    function addOverlap(rect, obstacle, kind, blockers) {
+      const edgeIndex = sourceIndexes.edges.get(rect.relation);
+      const index = problems.length;
+      labelProblemKeys.set(index, JSON.stringify([edgeIndex, kind, obstacle.id]));
+      const name = obstacle.id ? ` "${obstacle.id}"` : '';
+      problems.push(`Label "${rect.label}" overlaps ${kind}${name} — adjust labelDx/labelDy/labelSegment or set labelAt.`);
+      overlaps.push({ index, edgeIndex, rect, obstacle, kind, blockers });
+    }
     for (const rect of labelRects) {
       for (const node of nodes.values()) {
-        if (rectsOverlap(rect, node, -2)) {
-          problems.push(`Label "${rect.label}" overlaps node "${node.id}" — adjust labelDx/labelDy/labelSegment or set labelAt.\n${suggestLabelObstacleFix(rect, rect.lx, rect.ly, node, 'node', scene.viewBox, nodes.values())}`);
-        }
+        if (rectsOverlap(rect, node, -2)) addOverlap(rect, node, 'node', nodes.values());
       }
     }
     for (let i = 0; i < labelRects.length; i += 1) {
       for (let j = i + 1; j < labelRects.length; j += 1) {
         if (rectsOverlap(labelRects[i], labelRects[j], -2)) {
+          const pair = [labelRects[i], labelRects[j]].map(rect => sourceIndexes.edges.get(rect.relation));
+          labelProblemKeys.set(problems.length, JSON.stringify(['pair', ...pair.sort((a, b) => a - b)]));
           problems.push(`Labels "${labelRects[i].label}" and "${labelRects[j].label}" overlap — adjust labelDx/labelDy/labelSegment or route one relationship through a separate corridor.\n${suggestLabelPairFix(labelRects[i], labelRects[j])}`);
         }
       }
     }
+    // V1 standard keeps its acceptance policy. Require the edited label
+    // alone to pass the same 4px clearance check during a repair probe.
+    const probeV1 = labelRepairIndex !== undefined && workflow.schema_version === 1
+      && resolvedQualityProfile !== 'showcase';
     problems.push(...cleanLabelRouteClearanceProblems({
       relations: authoredEdges,
       labels: labelRects.map((rect) => ({
         // The rect remembers canonical edge order. The diagnostic has to name the authored edge.
         ...rect,
         relationIndex: sourceIndexes.edges.get(rect.relation) ?? rect.relationIndex,
-      })),
+      })).filter(rect => !probeV1 || rect.relationIndex === labelRepairIndex),
       endpointIds: new Set(nodes.keys()),
       pathFor,
       diagramType: 'workflow',
       relationCollection: 'edges',
       profile: workflow.meta?.quality_profile,
       profileIsAuthoritative: true,
-      // Schema 1 keeps the showcase-only check. Schema 2 also checks standard.
-      showcaseOnly: workflow.schema_version !== 2,
+      showcaseOnly: workflow.schema_version !== 2 && !probeV1,
       onDiagnostic: (diagnostic) => workflowDiagnostics.push(diagnostic),
     }));
     if (workflow.schema_version === 2) {
       const sceneObstacles = renderedHeadingObstacles();
-      const routePhaseBands = workflowSceneLabelObstacles().filter((candidate) => candidate.kind === 'phase-header');
-      // A heading probe must not blame the move for errors the document
-      // already reported before the move.
-      const preExistingProblems = new Set(problems);
       for (const rect of labelRects) {
         const obstacle = sceneObstacles.find((candidate) => rectsOverlap(rect, candidate));
-        if (!obstacle) continue;
-        const name = obstacle.id ? ` "${obstacle.id}"` : '';
-        const edgeIndex = edgeIndexByEdge.get(rect.relation);
-        // This label's repair is judged by the authored pointer, not its text,
-        // because two edges may share the label text.
-        const authoredPath = `/edges/${sourceIndexes.edges.get(rect.relation)}`;
-        const repairFits = (edit) => {
-          if (discoverFixes && edgeIndex !== undefined) {
-            return headingRepairSurvives(edgeIndex, authoredPath, edit, preExistingProblems);
-          }
-          if (!edit.labelAt) return true;
-          const [x, y] = edit.labelAt;
-          const placed = {
-            x: x + rect.x - rect.lx, y: y + rect.y - rect.ly, width: rect.width, height: rect.height,
-          };
-          return routePhaseBands.every((band) => !rectsOverlap(placed, band, -2));
-        };
-        const message = `Label "${rect.label}" overlaps ${obstacle.kind}${name} — adjust labelDx/labelDy/labelSegment or set labelAt.\n${measureLabelObstacleFix(rect, rect.lx, rect.ly, obstacle, obstacle.kind, scene.viewBox, sceneObstacles, { repairFits }).message}`;
-        problems.push(message);
-        workflowDiagnostics.push({
-          code: 'workflow/label-heading-overlap',
-          severity: 'error',
-          message,
-          subject: {
-            diagramType: 'workflow',
-            path: authoredPath,
-            edge: rect.relation.id ?? null,
-            label: rect.label,
-            obstacle: obstacle.kind,
-            obstacleId: obstacle.id ?? null,
-          },
-          evidence: {
-            labelRect: [rect.x, rect.y, rect.width, rect.height],
-            obstacleRect: [obstacle.x, obstacle.y, obstacle.width, obstacle.height],
-          },
-          supportedFixes: [],
-        });
+        if (obstacle) addOverlap(rect, obstacle, obstacle.kind, sceneObstacles);
       }
     }
 
@@ -791,6 +750,49 @@ export function createWorkflowValidation(scene, router, {
         profile: workflow.meta?.quality_profile,
         profileIsAuthoritative: true,
       }));
+    }
+
+    if (overlaps.length || labelRepairIndex !== undefined) {
+      const keys = problems.map((message, index) => labelProblemKeys.get(index) ?? message);
+      if (labelRepairIndex !== undefined && !overlaps.some(hit => hit.edgeIndex === labelRepairIndex)) {
+        scene.labelRepairProblems = keys;
+      }
+      const preExistingProblems = new Set(keys);
+      // Separate budgets keep a batch of node collisions from crowding out
+      // heading repairs. Each label has at most four independent edits.
+      const remaining = { node: 8, heading: 8 };
+      for (const { index, edgeIndex, rect, obstacle, kind, blockers } of overlaps) {
+        const budget = kind === 'node' ? 'node' : 'heading';
+        const repairFits = (edit) => {
+          if (!discoverFixes || !remaining[budget]) return false;
+          remaining[budget]--;
+          return compileLabelRepair(edgeIndex, edit, preExistingProblems);
+        };
+        const hint = measureLabelObstacleFix(rect, rect.lx, rect.ly, obstacle, kind, scene.viewBox, blockers, {
+          repairFits, exactOnly: !discoverFixes || !remaining[budget],
+        });
+        problems[index] += `\n${hint.message}`;
+        if (kind === 'node') continue;
+        const message = problems[index];
+        workflowDiagnostics.push({
+          code: 'workflow/label-heading-overlap',
+          severity: 'error',
+          message,
+          subject: {
+            diagramType: 'workflow',
+            path: `/edges/${edgeIndex}`,
+            edge: rect.relation.id ?? null,
+            label: rect.label,
+            obstacle: obstacle.kind,
+            obstacleId: obstacle.id ?? null,
+          },
+          evidence: {
+            labelRect: [rect.x, rect.y, rect.width, rect.height],
+            obstacleRect: [obstacle.x, obstacle.y, obstacle.width, obstacle.height],
+          },
+          supportedFixes: [],
+        });
+      }
     }
 
     for (const { node, rail: { widthPx }, message, requiredWidthPx, textFitProblems } of brandRailFailures) {

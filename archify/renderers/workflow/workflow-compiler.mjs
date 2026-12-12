@@ -240,7 +240,7 @@ function verifiedCandidateGeometry(candidate, verifyRenderedSvg) {
   return candidate.measureRepairGeometry();
 }
 
-function preservesRepairGeometry(candidate, measureBaseline) {
+function preservesRepairGeometry(candidate, measureBaseline, movedLabelIndex) {
   if (!candidate) return false;
   if (!candidate.arrowheadMasks.size && !candidate.pinnedLabels.size) return true;
   const baseline = measureBaseline?.();
@@ -251,6 +251,9 @@ function preservesRepairGeometry(candidate, measureBaseline) {
     const before = baseline?.pinnedLabels.get(index);
     if (!before) continue;
     if (before.distance >= before.halfStroke && after.distance < after.halfStroke) return false;
+    // The pin being replaced may need to move away from its own route
+    // to clear the node. Keep proximity checks for every unchanged pin.
+    if (index === movedLabelIndex) continue;
     if (before.distance > MAX_PINNED_LABEL_ROUTE_DISTANCE) continue;
     if (after.distance > Math.max(16, before.distance + 2)
       || hasNewPinnedLabelCompetitor(index, { ...before, paths: baseline.paths },
@@ -265,6 +268,7 @@ function compileWorkflowInternal({
   sourceEvidence,
   verifyRenderedSvg,
   fixResults,
+  labelRepairIndex,
   discoverFixes = true,
   layoutFeedback = {},
   widthOverrides,
@@ -468,7 +472,7 @@ function compileWorkflowInternal({
   // Each routing or sizing retry owns its measured scene and final canvas.
   const scene = {
     workflow, qualityResolvedWorkflow, resolvedQualityProfile, sourceEvidence, sourceIndexes,
-    discoverFixes, layoutFeedback, workflowDiagnostics,
+    discoverFixes, labelRepairIndex, layoutFeedback, workflowDiagnostics,
     layout, nodes, nodeTextFit, nodeContext, minimumCanvasWidth, autoHeight,
     laneTop, laneHeight, laneGroupHeaderH, gapYBetween, phaseSpan, groupSpan, groupCaptionBox,
     workflowCompositionFrames, workflowSceneLabelObstacles,
@@ -510,43 +514,27 @@ function compileWorkflowInternal({
     return preservesRepairGeometry(fixResults.get(key), measureBaselineRepairGeometry);
   }
 
-  // Heading repairs stay outside the eight-probe cache. Two labels can each
-  // cover a heading, and each probe has to see the other label still there.
-  function compileLabelRepair(edgeIndex, edit) {
-    const candidate = cloneWorkflowForRepair(workflow);
-    const edge = asArray(candidate.edges)[edgeIndex];
-    if (!edge) return null;
-    if (edit.labelAt) {
-      edge.labelAt = [...edit.labelAt];
-      delete edge.labelDx;
-      delete edge.labelDy;
-    } else {
-      delete edge.labelAt;
-      if (Object.hasOwn(edit, 'labelDx')) edge.labelDx = edit.labelDx;
-      if (Object.hasOwn(edit, 'labelDy')) edge.labelDy = edit.labelDy;
-    }
-    const authoredEdges = [];
-    workflow.edges.forEach((authored, index) => {
-      authoredEdges[sourceIndexes.edges.get(authored)] = candidate.edges[index];
-    });
-    candidate.edges = authoredEdges;
+  // Apply exactly the fields in the hint to the authored document. In
+  // particular, setting labelAt leaves any authored offsets in the JSON.
+  function compileLabelRepair(edgeIndex, edit, preExistingProblems) {
+    if (!discoverFixes || !Number.isInteger(edgeIndex)) return false;
+    const candidate = cloneWorkflowForRepair(inputWorkflow);
+    Object.assign(candidate.edges[edgeIndex], edit);
     const result = withDiagnosticRecordingSuppressed(() => compileWorkflowWithFeedback({
       workflow: candidate,
       qualityProfile: resolvedQualityProfile,
       sourceEvidence,
       discoverFixes: false,
+      labelRepairIndex: edgeIndex,
     }));
-    if (result.ok) {
-      return {
-        ok: true,
-        diagnostics: [],
-        preservesGeometry: preservesRepairGeometry(
-          verifiedCandidateGeometry(result, verifyRenderedSvg),
-          measureBaselineRepairGeometry,
-        ),
-      };
-    }
-    return { ok: false, diagnostics: result.diagnostics, preservesGeometry: false };
+    // Only a completed validation can prove that the remaining errors
+    // predate this edit. Schema, pin and solver failures never qualify.
+    if (!result.ok && (!result.labelRepairProblems?.length
+      || result.labelRepairProblems.some(problem => !preExistingProblems.has(problem)))) return false;
+    const geometry = result.ok
+      ? verifiedCandidateGeometry(result, verifyRenderedSvg && (svg => verifyRenderedSvg(svg, { diagram: candidate })))
+      : result.measureRepairGeometry();
+    return preservesRepairGeometry(geometry, measureBaselineRepairGeometry, edgeIndex);
   }
 
   function repointReferences(document, unknownId, nodeId) {
@@ -1016,6 +1004,7 @@ function compileWorkflowInternal({
     ].includes(code)) ? absoluteGeometrySizingDiagnostic() : null;
     if (sizing) diagnostics.push(sizing);
     const failure = compilerFailure(layout.contract, diagnostics, sizing ? `${error.message}\n${sizing.message}` : error.message);
+    if (scene.labelRepairProblems) failure.labelRepairProblems = scene.labelRepairProblems;
     failure.measureRepairGeometry = measureBaselineRepairGeometry;
     failure.expectsVisibleLegend = workflowLegendEntries.length > 0;
     if (scene.measuredPlanReady) {
