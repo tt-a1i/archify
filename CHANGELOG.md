@@ -12,6 +12,7 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 ### Fixed
 
+- **Workflow controls.** Desktop controls stay below the diagram if they would cover a step, label or route on first view. Scroll down to reach them.
 - **Workflow vertical chains.** Automatic layout now spaces stages with branches that end in other lanes and separates routes that converge on a shared outcome.
 - **Automatic Architecture layout.** Tall chains can now fold at a neighboring link when a wide label at the midpoint would make the diagram too large.
 - **Architecture edge labels.** Mixed CJK labels with common punctuation such as `（）` and `；` now fit the available space. Automatic spacing keeps the fitted text readable on desktop.
