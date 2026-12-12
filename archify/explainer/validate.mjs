@@ -162,6 +162,15 @@ export function validateExplainer(document, {sourceMap = {}, inputPath, writingM
       if(component==='diff')diagnostics.push(...parseExplainerDiff(block.text,{...location(`${bp}/text`,component,panel.id),input:inputPath}).diagnostics);
       if(component==='chart'&&(block.text===undefined)===(block.data===undefined))fail('chart',`${bp}`,component,'A chart has either fence text or a data file, not both or neither.','@chart type=bar data=latency.csv x=day y=p99',panel.id);
       if(component==='chart'&&block.text!==undefined){const chart=compileExplainerChart(block.text);if(chart.error){const before=diagnostics.length;fail('chart',`${bp}/text`,component,chart.error,chart.example,panel.id);if(chart.line>0)diagnostics[before].subject.line+=chart.line-1;}}
+      if(component==='chart'&&block.data){const data=block.data;const kind=data.kind||'bar';
+        // Cross-field rules shared by Markdown directives and typed JSON drafts.
+        if(data.series!==undefined&&kind!=='pie'){
+          if(data.series.some(entry=>!['bar','line'].includes(entry)))fail('chart-series',`${bp}/data/series`,component,'Each series= entry must be bar or line.','@chart type=bar data=latency.csv x=day y=p50,p99 series=bar,line',panel.id);
+          else if(Array.isArray(data.y)&&data.series.length!==data.y.length)fail('chart-series',`${bp}/data/series`,component,`series= names ${data.series.length} kind(s) but y= selects ${data.y.length} column(s); give one kind per value column.`,'@chart type=bar data=latency.csv x=day y=p50,p99 series=bar,line',panel.id);
+        }
+        if(data.series!==undefined&&kind==='pie')fail('chart-series',`${bp}/data/series`,component,'A pie chart plots one value column; series= applies to bar and line charts.','@chart type=bar data=latency.csv x=day y=p50,p99 series=bar,line',panel.id);
+        if(data.orientation==='horizontal'&&kind==='pie')fail('chart-orientation',`${bp}/data/orientation`,component,'orientation=horizontal applies to bar and line charts, not pie.','@chart type=bar data=latency.csv x=day y=p50 orientation=horizontal',panel.id);
+      }
       for(const key of ['text','title','label','note','caption','alt'])if(!['diff','snippet','chart'].includes(component)||key!=='text')text(block[key],`${bp}/${key}`,component,panel.id);
       if(component==='list')block.items.forEach((item,i)=>text(item,`${bp}/items/${i}`,component,panel.id));
       if(component==='facts')block.entries.forEach((item,i)=>{text(item.key,`${bp}/entries/${i}/key`,component,panel.id);text(item.value,`${bp}/entries/${i}/value`,component,panel.id);});

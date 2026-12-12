@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chartFromData } from '../archify/explainer/charts.mjs';
 import { parseExplainer } from '../archify/explainer/parse.mjs';
+import { parseValidatedExplainer } from '../archify/explainer/prepare.mjs';
 
 const csv = 'name,throughput,p99\nA,100,1.5\nB,200,2.5\nC,300,3.5\n';
 
@@ -53,4 +54,22 @@ test('the @chart directive rejects mismatched series, pie misuse and unknown ori
   for (const [chart, pattern] of cases) {
     assert.ok(messages(parseExplainer(draft(chart))).some((m) => pattern.test(m)), chart);
   }
+});
+
+test('a typed JSON draft rejects the same invalid chart combinations', () => {
+  const json = (data) => JSON.stringify({
+    schema_version: 1, diagram_type: 'explainer',
+    meta: { id: 'm', title: 'T', locale: 'en' },
+    answer: { summary: 'S' },
+    panels: [{ id: 'p', title: 'P', blocks: [{ id: 'b', type: 'chart', title: 'c', data }] }],
+    sources: [],
+  });
+  const codes = (data) => {
+    try { parseValidatedExplainer(json(data)); return []; }
+    catch (error) { return (error.archifyDiagnostics ?? []).map((d) => d.code); }
+  };
+  assert.deepEqual(codes({ path: 'p.csv', kind: 'bar', x: 'day', y: ['p50', 'p99'], series: ['bar', 'line'] }), []);
+  assert.ok(codes({ path: 'p.csv', kind: 'bar', x: 'day', y: ['p50', 'p99'], series: ['line'] }).includes('explainer/chart-series'));
+  assert.ok(codes({ path: 'p.csv', kind: 'pie', x: 'day', y: ['p50'], series: ['bar'] }).includes('explainer/chart-series'));
+  assert.ok(codes({ path: 'p.csv', kind: 'pie', x: 'day', y: ['p50'], orientation: 'horizontal' }).includes('explainer/chart-orientation'));
 });
