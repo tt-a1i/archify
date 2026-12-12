@@ -85,19 +85,15 @@ test('Class: a label clamped to the canvas offers both offsets as one edit', asy
 test('Class: label conflicts and exhausted repair budgets leave only qualitative advice', async t => {
   const validate = fastShowcase(t, 'class');
   const diagram = labelOnType();
-  async function assertOnlyAdvice(count, blockedTypes = []) {
+  async function assertOnlyAdvice(count) {
     const issues = (await validate(diagram)).diagnostics.filter(issue => issue.message.includes('overlaps type'));
     assert.equal(issues.length, count);
-    const blocked = issues.filter(issue => issue.message.includes('no placement directly above or below'));
-    assert.deepEqual(blocked.map(issue => issue.evidence.typeId), blockedTypes);
     for (const issue of issues) {
       assert.match(issue.message, /adjust labelDx/);
       assert.match(issue.message, /label rect: \[/);
       assert.ok(issue.message.includes(`type "${issue.evidence.typeId}" rect: [`), issue.message);
-      if (!blocked.includes(issue)) {
-        assert.match(issue.message, /move the label to an open area with labelAt and revalidate/);
-      }
-      assert.doesNotMatch(issue.message, /set labelAt \[|set labelD[xy]/);
+      assert.match(issue.message, /move the label to an open area with labelAt and revalidate/);
+      assert.doesNotMatch(issue.message, /set labelAt \[|set labelD[xy]|no placement directly above or below/);
       assert.deepEqual(issue.supportedFixes, []);
     }
   }
@@ -122,8 +118,37 @@ test('Class: label conflicts and exhausted repair budgets leave only qualitative
   // No probes remain for d. Its incoming marker blocks the upper slot.
   diagram.relationships.push({ from: 'c', to: 'd', kind: 'association', label: 'writes', labelAt: [360, 320] });
   await assertOnlyAdvice(4);
-  diagram.types.push(classType('below', [300, 351], { width: 120 }));
-  await assertOnlyAdvice(4, ['d']);
+  diagram.types.push(classType('below', [300, 347], { width: 120 }));
+  await assertOnlyAdvice(4);
+});
+
+test('Class: a 14px label fits the 16px gap below a type with or without repair probes', async t => {
+  const validate = fastShowcase(t, 'class');
+  const type = (id, pos) => classType(id, pos, { width: 120 });
+  const extraTypes = Array.from({ length: 21 }, (_, i) =>
+    type(`t${i}`, [480 + 160 * (i % 4), 60 + 80 * Math.floor(i / 4)]));
+  for (const extra of [[], extraTypes]) {
+    const diagram = {
+      meta: { viewBox: [1200, 600], legend: { mode: 'hidden' } },
+      types: [
+        type('b', [300, 110]), type('c', [40, 300]),
+        type('d', [300, 300]), type('below', [300, 350]), ...extra,
+      ],
+      relationships: [
+        { from: 'b', to: 'd', kind: 'association' },
+        { from: 'c', to: 'd', kind: 'association', label: 'writes', labelAt: [360, 320] },
+      ],
+    };
+    const issue = failedDiagnostic(await validate(diagram), 'layout/constraint');
+    assert.equal(issue.evidence.typeId, 'd');
+    assert.match(issue.message, /move the label to an open area with labelAt and revalidate/);
+    assert.doesNotMatch(issue.message, /no placement directly above or below/);
+    assert.deepEqual(issue.supportedFixes, []);
+
+    // The incoming marker blocks the upper slot. Below d, y=335..349 leaves 1px on each side.
+    diagram.relationships[1].labelAt = [360, 345];
+    assert.equal((await validate(diagram)).ok, true);
+  }
 });
 
 test('Class: a type flush with a decimal canvas edge is not clipped, a real overflow still is', async t => {
