@@ -27,6 +27,7 @@ import { commandBrands, commandDemo, commandExamples, commandGuide, commandMigra
 const cliPath = fileURLToPath(new URL('../archify.mjs', import.meta.url));
 const skillRoot = path.resolve(cliCwd(), path.dirname(cliPath), '..');
 
+COMMAND_USAGE.explainer = 'cards <input.md|input.json|input.html> <output.html> [--theme light|dark] [--preset name] [--png-dir dir] [--repo-root path] [--json]';
 COMMAND_USAGE['export-excalidraw'] = [
   '<type> <input.json> <output.excalidraw> [--theme light|dark] [--preset name] [--style sketch] [--json] [--quality standard|showcase] [--repo-root path]',
   '<artifact.html> <output.excalidraw> [--theme light|dark] [--preset name] [--style sketch] [--json]',
@@ -127,6 +128,9 @@ async function executeCommand(command, args) {
     }
     case 'render':
       await commandRender(args);
+      return;
+    case 'explainer':
+      await (await import('../../explainer/cards-cli.mjs')).commandExplainerCards(args);
       return;
     case 'story':
       await (await import('../../story/cli.mjs')).commandStory(args);
