@@ -378,7 +378,7 @@ async function commandValidate(args, invocation = {}) {
       import('../../renderers/shared/output-path.mjs'),
       import('../../renderers/shared/validator.mjs'),
     ]);
-    if (document?.meta?.output !== undefined) validateAuthoredOutputPath(document.meta.output);
+    if (document?.meta?.output !== undefined) validateAuthoredOutputPath(document.meta.output, { cwd: cliCwd() });
     else if (type !== 'explainer') validateSchema(type, document);
   } catch (error) {
     const diagnostics = error.archifyDiagnostics || [inputDiagnostic(error, inputPath)];
