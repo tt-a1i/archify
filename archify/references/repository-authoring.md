@@ -71,6 +71,11 @@ fact has supporting source evidence.
    Check publication filters before grouping updates on one arrow. A saved
    progress event may appear in a history query but never reach live subscribers.
 
+   For task-specific status or progress, trace the same request, job, or
+   dispatch identifier from creation through storage to the recipient's query
+   or subscription. Verify any identifier mappings. Keep identically named
+   statuses separate when they describe different objects or scopes.
+
    For each rejection, cancellation or failure, read the branch that sets or
    preserves state. A refused request may leave state unchanged, while a
    failed write may leave partial changes that require rollback. An error

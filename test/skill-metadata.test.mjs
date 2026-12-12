@@ -11,6 +11,7 @@ const skill = readFileSync(path.join(skillRoot, 'SKILL.md'), 'utf8');
 const defaults = readFileSync(path.join(skillRoot, 'references', 'authoring-defaults.md'), 'utf8');
 const updateAwareness = readFileSync(path.join(skillRoot, 'references', 'update-awareness.md'), 'utf8');
 const authoringContract = readFileSync(path.join(skillRoot, 'references', 'authoring-contract.md'), 'utf8');
+const repositoryAuthoring = readFileSync(path.join(skillRoot, 'references', 'repository-authoring.md'), 'utf8');
 const explainerAuthoring = readFileSync(path.join(skillRoot, 'references', 'explainer-authoring.md'), 'utf8');
 const repositoryRoot = path.join(skillRoot, '..');
 const frontmatter = skill.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
@@ -121,6 +122,48 @@ test('skill keeps the title hierarchy compact by default', () => {
   assert.match(defaults, /Explicit styles and a subtitle require a user request/);
   assert.match(authoringContract, /never use it to restate the title, nodes, edges,\s+or cards/);
   assert.match(authoringContract, /omitted or blank subtitle must not leave an empty visual row/);
+});
+
+function authoringSection(source, heading) {
+  return source.split(heading)[1]?.split(/^#/m)[0].replace(/\s+/g, ' ') ?? '';
+}
+
+test('Workflow drafts and repairs keep phase lanes and automatic vertical spacing', () => {
+  const layout = authoringSection(authoringContract, '## Workflow layout contracts');
+  assert.match(layout, /omit [^.]*every `yOffset`/i);
+  assert.match(layout, /`yOffset` only[^.]*manual/i);
+  assert.doesNotMatch(layout, /-90\s*\/\s*0\s*\/\s*90/);
+  for (const source of [defaults, authoringContract]) {
+    const workflow = authoringSection(source, /^#{2,3} Workflow\r?$/m);
+    assert.match(workflow, /responsibility[^.]*phase/i);
+    assert.match(workflow, /avoid [^.]*one lane per step/i);
+    assert.match(workflow, /same lane and column/i);
+    assert.match(workflow, /terminal outcomes in other lanes/i);
+    assert.match(workflow, /omit (?:all|every) `yOffset`[^.]*including[^.]*outcomes/i);
+    assert.match(workflow, /rejection[^.]*cancellation[^.]*rollback[^.]*recovery/i);
+    assert.match(workflow, /`evidence\.verifiedRepair`[^.]*before[^.]*route/i);
+    assert.match(workflow, /only if[^.]*positions can change/i);
+  }
+});
+
+test('repository guidance follows task identity through the recipient’s read', () => {
+  const guidance = repositoryAuthoring.replace(/\s+/g, ' ');
+  assert.match(guidance, /same request, job,? or dispatch identifier[^.]*creation[^.]*storage/i);
+  assert.match(guidance, /recipient['’]s query or subscription/i);
+  assert.match(guidance, /verify (?:any )?identifier mappings/i);
+  assert.match(guidance, /different objects or scopes/i);
+});
+
+test('Sequence drafts specify the minimum message position', () => {
+  const sequence = authoringSection(defaults, '## Sequence');
+  assert.match(sequence, /every message[^.]*numeric `y`[^.]*at least `160`/i);
+});
+
+test('the Viewer starts in Still without a saved preference', () => {
+  for (const source of [skill, defaults]) {
+    assert.match(source, /starts in Still[^.]*no saved preference/i);
+    assert.doesNotMatch(source, /Motion is enabled automatically/i);
+  }
 });
 
 // The review Skill remains available to repository maintainers, but must not

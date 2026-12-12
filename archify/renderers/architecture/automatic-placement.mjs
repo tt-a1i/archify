@@ -907,7 +907,7 @@ export function automaticComponentPositions(arch, defaultSize = [defaultComponen
     && byId.size >= 24 && byId.size <= 40 && connections.length <= 64
     && connections.every(edge => edge?.channelX === undefined && edge?.channelY === undefined);
   idealPositions(root, { allowParallel, viewBox, balanceFanOut, orderTerminalSources,
-    relocatesLabels: arch.meta?.quality_profile === 'showcase' });
+    relocatesLabels: (arch.qualityProfile ?? arch.meta?.quality_profile) === 'showcase' });
   avoidPinnedComponents(byId, connections, boundaries, viewBox, Boolean(arch.meta?.quality_profile),
     viewBox && fixedCanvasRecovery);
   return new Map([...byId].map(([id, item]) => [id, item.pin ?? [item.x, item.y]]));
