@@ -155,17 +155,19 @@ function uprightCjkAxisTitle(svg) {
   return svg.replace(/<g transform="translate\(([\d.-]+),([\d.-]+)\) rotate\(-90\)"><text x="0" y="[\d.-]+" text-anchor="middle">([^<]*\p{Script=Han}[^<]*)<\/text><\/g>/gu, (_, x, y, label) => `<text x="${x}" y="${y}" text-anchor="middle" writing-mode="vertical-rl">${label}</text>`);
 }
 
-// Frontmatter comes first, so a config key that starts a line is never mistaken for the header.
+// Frontmatter comes first. An init directive may share the header line, and an existing direction word is replaced.
 function forceVerticalHeader(text) {
   const frontMatter = /^---\r?\n[\s\S]*?\r?\n(?:---|\.\.\.)/u.exec(text)?.[0].length ?? 0;
-  return text.slice(0, frontMatter) + text.slice(frontMatter).replace(/^(\s*xychart(?:-beta)?)(?:[ \t]+(?:horizontal|vertical))?/mu, '$1 vertical');
+  const body = text.slice(frontMatter);
+  const rewritten = body.replace(/^((?:\s*%%\{[\s\S]*?\}%%)*)(\s*)(xychart(?:-beta)?)(?:[ \t]+(?:horizontal|vertical))?/mu, '$1$2$3 vertical');
+  return text.slice(0, frontMatter) + rewritten;
 }
 
 function chartDrawnHorizontal(svg, model, text) {
   if (model?.orientation === 'horizontal') return true;
   if (model?.orientation === 'vertical') return false;
   const pinned = forceVerticalHeader(text);
-  if (pinned === text) return false;
+  if (pinned === text) return true;
   try {
     return uprightCjkAxisTitle(render(pinned, CHART_RENDER_OPTIONS).svg) !== svg;
   } catch (error) {
