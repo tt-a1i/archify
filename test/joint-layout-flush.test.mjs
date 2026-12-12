@@ -16,12 +16,12 @@ test('font readiness and same-value preset do not drop the chrome baseline', () 
   assert.match(chrome, /var presetChanged = currentPreset !== lastPreset/);
 });
 
-test('explainer iframe seeds the host preset before load and has a fixed max-height box', () => {
+test('explainer iframe seeds the host preset before load and fills the fixed-height dialog', () => {
   const reader = read('archify/explainer/reader.js');
   const css = read('archify/explainer/reader.css');
   assert.match(reader, /document\.documentElement\.dataset\.preset=\$\{JSON\.stringify\(preset\)\}/);
   assert.match(reader, /headMatch/);
-  assert.match(css, /\.viewer-dialog iframe\{[^}]*max-height:min\(72vh,820px\)/);
+  assert.doesNotMatch(css, /\.viewer-dialog iframe\{[^}]*max-height/);
 });
 
 test('README records the narrowed reprobe contract', () => {
