@@ -1,0 +1,232 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Order Review and Payment Retries",
+    "quality_profile": "showcase",
+    "output": "mermaid-migration.workflow.html"
+  },
+  "lanes": [
+    {
+      "id": "review",
+      "label": "Review"
+    },
+    {
+      "id": "checkout",
+      "label": "Checkout"
+    },
+    {
+      "id": "payments",
+      "label": "Payments"
+    }
+  ],
+  "mainPath": [
+    "submit",
+    "risk",
+    "pay",
+    "result",
+    "receipt",
+    "ship"
+  ],
+  "nodes": [
+    {
+      "id": "proof",
+      "lane": "review",
+      "col": 1,
+      "type": "security",
+      "label": "Collect proof"
+    },
+    {
+      "id": "review",
+      "lane": "review",
+      "col": 2,
+      "type": "security",
+      "label": "Manual review"
+    },
+    {
+      "id": "deny",
+      "lane": "review",
+      "col": 3,
+      "type": "security",
+      "label": "Record denial"
+    },
+    {
+      "id": "cancel",
+      "lane": "review",
+      "col": 4,
+      "type": "security",
+      "label": "Cancel order"
+    },
+    {
+      "id": "submit",
+      "lane": "checkout",
+      "col": 0,
+      "type": "backend",
+      "label": "Submit order"
+    },
+    {
+      "id": "risk",
+      "lane": "checkout",
+      "col": 1,
+      "type": "backend",
+      "label": "Risk screen"
+    },
+    {
+      "id": "pay",
+      "lane": "checkout",
+      "col": 2,
+      "type": "backend",
+      "label": "Request payment"
+    },
+    {
+      "id": "ship",
+      "lane": "checkout",
+      "col": 5,
+      "type": "backend",
+      "label": "Release order"
+    },
+    {
+      "id": "wait",
+      "lane": "payments",
+      "col": 2,
+      "type": "external",
+      "label": "Back off"
+    },
+    {
+      "id": "result",
+      "lane": "payments",
+      "col": 3,
+      "type": "external",
+      "label": "Bank response"
+    },
+    {
+      "id": "fail",
+      "lane": "payments",
+      "col": 4,
+      "type": "external",
+      "label": "Log failure"
+    },
+    {
+      "id": "receipt",
+      "lane": "payments",
+      "col": 5,
+      "type": "external",
+      "label": "Issue receipt"
+    }
+  ],
+  "edges": [
+    {
+      "id": "submit-risk",
+      "from": "submit",
+      "to": "risk"
+    },
+    {
+      "id": "risk-pay",
+      "from": "risk",
+      "to": "pay",
+      "label": "Clear"
+    },
+    {
+      "id": "pay-result",
+      "from": "pay",
+      "to": "result"
+    },
+    {
+      "id": "result-receipt",
+      "from": "result",
+      "to": "receipt",
+      "label": "Paid"
+    },
+    {
+      "id": "receipt-ship",
+      "from": "receipt",
+      "to": "ship"
+    },
+    {
+      "id": "risk-review",
+      "from": "risk",
+      "to": "review",
+      "label": "Escalate",
+      "role": "branch"
+    },
+    {
+      "id": "review-pay",
+      "from": "review",
+      "to": "pay",
+      "label": "Approve",
+      "role": "branch"
+    },
+    {
+      "id": "review-deny",
+      "from": "review",
+      "to": "deny",
+      "label": "Reject",
+      "role": "branch"
+    },
+    {
+      "id": "deny-cancel",
+      "from": "deny",
+      "to": "cancel",
+      "role": "branch"
+    },
+    {
+      "id": "review-proof",
+      "from": "review",
+      "to": "proof",
+      "label": "Incomplete",
+      "role": "branch"
+    },
+    {
+      "id": "proof-review",
+      "from": "proof",
+      "to": "review",
+      "label": "Resubmit",
+      "role": "return"
+    },
+    {
+      "id": "result-wait",
+      "from": "result",
+      "to": "wait",
+      "label": "Retryable",
+      "role": "branch"
+    },
+    {
+      "id": "wait-pay",
+      "from": "wait",
+      "to": "pay",
+      "label": "Retry",
+      "role": "return"
+    },
+    {
+      "id": "result-fail",
+      "from": "result",
+      "to": "fail",
+      "label": "Final",
+      "role": "branch"
+    },
+    {
+      "id": "fail-cancel",
+      "from": "fail",
+      "to": "cancel",
+      "role": "branch"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "rose",
+      "title": "Review",
+      "items": [
+        "Missing evidence returns to the reviewer.",
+        "A denial cancels the order."
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Payment",
+      "items": [
+        "Retry only transient failures within budget.",
+        "A decline or exhausted budget is final."
+      ]
+    }
+  ]
+}
