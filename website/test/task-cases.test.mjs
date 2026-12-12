@@ -234,7 +234,7 @@ test('real Chrome: task answers stay static, responsive, anchored, and language-
     assert.equal(toc.length, 6);
     assert.ok(toc.every(link => link.exists));
     await evaluate(`document.querySelector('.article-toc a[href$="#evidence"]').click()`);
-    await new Promise(resolve => setTimeout(resolve, 300));
+    await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
     assert.equal(await evaluate('location.hash'), '#evidence');
     const loaded = browser.cdp.waitFor('Page.loadEventFired', session);
     loaded.catch(() => {});

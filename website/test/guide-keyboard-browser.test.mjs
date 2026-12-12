@@ -118,7 +118,9 @@ test('real Chrome: Guide native keyboard activation retains focus and exposes se
       await evaluate(`document.fonts.ready`);
       await evaluate(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}`);
       // Let existing theme transitions settle before taking visual evidence.
-      await evaluate('new Promise(resolve => setTimeout(resolve, 300))');
+      await evaluate(`Promise.all(document.getAnimations()
+        .filter(animation => animation instanceof CSSTransition && Number.isFinite(animation.effect.getComputedTiming().endTime))
+        .map(animation => animation.finished))`);
       // Pointer smoke is separate from the native keyboard regressions below.
       await click('[data-filter="workflow"]');
       assert.equal(await active(), 'workflow');

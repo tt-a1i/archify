@@ -1011,6 +1011,12 @@ test('dev PRs decide Node, native package, Windows and Cloudflare runners indepe
   }
   const website = devPr('website/src/pages/index.astro');
   assert.ok(website.website && !website.cloudflare);
+  const verify = workflow.jobs['website-verify'];
+  assert.equal(verify.needs, 'scope');
+  assert.equal(verify.if, "needs.scope.outputs.website == 'true'");
+  assert.equal(verify.strategy.matrix.target, workflow.jobs.website.strategy.matrix.target);
+  assert.deepEqual(verify.strategy.matrix.include, [{ target: 'pages', shard: 'checks' }]);
+  assert.equal(workflow.jobs.website.if, "always() && !cancelled() && needs.scope.outputs.website == 'true'");
   for (const path of ['website/scripts/check-cloudflare-output.mjs', 'website/scripts/site-target.mjs',
     'website/astro.config.mjs', 'website/test/deployment-target.test.mjs', '.github/workflows/ci.yml']) {
     const plan = devPr(path);
