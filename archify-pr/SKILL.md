@@ -9,7 +9,7 @@ metadata:
 
 # Archify PR
 
-> **Prerequisite:** This Skill requires the core `archify` Skill (`archify/bin/archify.mjs`). Install both together with `npx -y skills add tt-a1i/archify`.
+> **Prerequisite:** This Skill requires the core `archify` Skill (`archify/bin/archify.mjs`). Install both together for your target agent with `npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent <agent> --global --copy --yes` (omit `--global` for a project-only install; on native Windows, install Devin without `--global`).
 
 Turn a branch change or pull request into diagrams that show what changed, where it propagates, and with what neighbours. Read the code as the authority; report evidence, never a risk verdict.
 
