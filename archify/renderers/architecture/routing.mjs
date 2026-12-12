@@ -17,7 +17,6 @@ import {
   normalizeRoutePoints,
   rectsOverlap,
   roundedPath,
-  roundedPathSegments,
   collectBorderRuns,
   collectRouteRhythmIssues,
   frameBorderSegments,
@@ -26,7 +25,8 @@ import {
 } from '../shared/geometry.mjs';
 import { shortestOrthogonalGridRoute } from '../shared/route-quality.mjs';
 import { reservedLabelRect } from '../shared/automatic-labels.mjs';
-import { drawnPathViolatesClearance, prepareCrossingPath, visibleCrossings } from '../shared/route-crossings.mjs';
+import { drawnPathViolatesClearance, visibleCrossings } from '../shared/route-crossings.mjs';
+import { cachedCrossingPath, cachedPolylinesBounds } from '../shared/route-shape-cache.mjs';
 
 import {
   AUTOMATIC_PORT_CORNER_GUTTER,
@@ -1153,10 +1153,8 @@ export function createRouter(components, connections = [], {
       && !routeOverlapsResolved(conn, routed.points, resolvedRoutes);
   }
 
-  const crossingPaths = new WeakMap();
   function crossingPath(points) {
-    if (!crossingPaths.has(points)) crossingPaths.set(points, prepareCrossingPath(roundedPathSegments(points, 8)));
-    return crossingPaths.get(points);
+    return cachedCrossingPath(points);
   }
 
   function roundedPathClearsComponents({ conn, points }) {
@@ -1169,28 +1167,12 @@ export function createRouter(components, connections = [], {
   }
 
   function polylinesBoundsOverlap(a, b) {
-    let aMinX = Infinity, aMaxX = -Infinity, aMinY = Infinity, aMaxY = -Infinity;
-    for (let i = 0, len = a.length; i < len; i += 1) {
-      const x = a[i][0], y = a[i][1];
-      if (!(Number.isFinite(x) && Number.isFinite(y))) return true;
-      if (x < aMinX) aMinX = x;
-      if (x > aMaxX) aMaxX = x;
-      if (y < aMinY) aMinY = y;
-      if (y > aMaxY) aMaxY = y;
-    }
-    let bMinX = Infinity, bMaxX = -Infinity, bMinY = Infinity, bMaxY = -Infinity;
-    for (let i = 0, len = b.length; i < len; i += 1) {
-      const x = b[i][0], y = b[i][1];
-      if (!(Number.isFinite(x) && Number.isFinite(y))) return true;
-      if (x < bMinX) bMinX = x;
-      if (x > bMaxX) bMaxX = x;
-      if (y < bMinY) bMinY = y;
-      if (y > bMaxY) bMaxY = y;
-    }
+    const aBounds = cachedPolylinesBounds(a), bBounds = cachedPolylinesBounds(b);
+    if (!aBounds || !bBounds) return true;
     // Keep the exact 1e-6 EPSILON margin used by overlaps() in route-crossings.mjs
     // so tangent or nearly-touching rounded paths are never skipped.
-    return aMinX <= bMaxX + 1e-6 && bMinX <= aMaxX + 1e-6
-      && aMinY <= bMaxY + 1e-6 && bMinY <= aMaxY + 1e-6;
+    return aBounds.minX <= bBounds.maxX + 1e-6 && bBounds.minX <= aBounds.maxX + 1e-6
+      && aBounds.minY <= bBounds.maxY + 1e-6 && bBounds.minY <= aBounds.maxY + 1e-6;
   }
 
   function crossingPoints(points, other, limit = Infinity) {

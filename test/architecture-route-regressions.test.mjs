@@ -800,17 +800,23 @@ for (const [name, text] of [
 ]) {
   test(`automatic labels clear strokes and markers without moving pinned geometry in ${name}`, t => {
     const input = load(name);
-    const { status, receipt } = validate(fileURLToPath(fixtureUrl(name)),
-      input.meta.quality_profile ?? 'standard', '--layout-json');
-    assert.equal(status, 0, JSON.stringify(receipt.diagnostics));
-    assert.deepEqual(receipt.components.map(({ x, y }) => [x, y]), input.components.map(({ pos }) => pos));
-    const points = receipt.connections.map(route => route.points);
-    const ownerIndex = receipt.connections.findIndex(({ label }) => label === text);
     const scratch = mkdtempSync(join(tmpdir(), 'archify-label-mask-'));
     t.after(() => rmSync(scratch, { recursive: true, force: true }));
     const artifact = join(scratch, 'chart.html');
-    const rendered = spawnSync(process.execPath, [renderer, fileURLToPath(fixtureUrl(name)), artifact], { encoding: 'utf8' });
+    const layout = join(scratch, 'layout.json');
+    const rendered = spawnSync(process.execPath, [renderer, fileURLToPath(fixtureUrl(name)), artifact], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        ARCHIFY_LAYOUT_REPORT_PATH: layout,
+        ARCHIFY_QUALITY_PROFILE: input.meta.quality_profile ?? 'standard',
+      },
+    });
     assert.equal(rendered.status, 0, rendered.stdout + rendered.stderr);
+    const receipt = JSON.parse(readFileSync(layout, 'utf8'));
+    assert.deepEqual(receipt.components.map(({ x, y }) => [x, y]), input.components.map(({ pos }) => pos));
+    const points = receipt.connections.map(route => route.points);
+    const ownerIndex = receipt.connections.findIndex(({ label }) => label === text);
     // Layout receipts round anchors for display. Read the drawn mask so
     // rounding cannot erase a fractional pixel of valid ownership clearance.
     const html = readFileSync(artifact, 'utf8');
