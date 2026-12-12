@@ -3,14 +3,47 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { containedBy } from '../archify/renderers/shared/path-semantics.mjs';
 import { createTestGraph } from './test-dep-graph.mjs';
+
+const currentUid = typeof process.getuid === 'function' ? process.getuid() : null;
+
+function defaultCacheBase() {
+  const leaf = currentUid === null ? 'archify-test-cache' : `archify-test-cache-${currentUid}`;
+  return path.join(os.tmpdir(), leaf);
+}
+
+function isTrustedOwnerAndMode(stat) {
+  if (currentUid === null) return true;
+  return stat.uid === currentUid && (stat.mode & 0o022) === 0;
+}
+
+function isTrustedDirectory(targetPath) {
+  const stat = fs.lstatSync(targetPath, { throwIfNoEntry: false });
+  if (!stat) return true;
+  if (stat.isSymbolicLink() || !stat.isDirectory()) return false;
+  return isTrustedOwnerAndMode(stat);
+}
+
+function ensureTrustedCacheTree(base, directory) {
+  if (!isTrustedDirectory(base) || !isTrustedDirectory(directory)) {
+    throw new Error('Refusing an untrusted or shared-writable test cache directory');
+  }
+}
 
 // Resolve existing parents before creating anything, including when the
 // override goes through a symlink or the OS temp directory is customized.
 function cacheDirectory(root) {
-  const base = path.resolve(process.env.ARCHIFY_TEST_CACHE_DIR || path.join(os.tmpdir(), 'archify-test-cache'));
+  const base = path.resolve(process.env.ARCHIFY_TEST_CACHE_DIR || defaultCacheBase());
   const namespace = createHash('sha256').update(root).digest('hex');
   const directory = path.join(base, namespace);
+  if (containedBy(root, directory).status !== 'different') {
+    throw new Error('ARCHIFY_TEST_CACHE_DIR must be outside the repository');
+  }
+  if (fs.lstatSync(base, { throwIfNoEntry: false })?.isSymbolicLink()
+    || fs.lstatSync(directory, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    throw new Error('Refusing a symlinked test cache');
+  }
   let parent = directory;
   while (!fs.existsSync(parent)) {
     const next = path.dirname(parent);
@@ -18,28 +51,27 @@ function cacheDirectory(root) {
     parent = next;
   }
   const resolved = path.resolve(fs.realpathSync(parent), path.relative(parent, directory));
-  const relative = path.relative(root, resolved);
-  if (!(relative.startsWith('..' + path.sep) || path.isAbsolute(relative))) {
+  if (containedBy(root, resolved).status !== 'different') {
     throw new Error('ARCHIFY_TEST_CACHE_DIR must be outside the repository');
   }
-  if (fs.lstatSync(directory, { throwIfNoEntry: false })?.isSymbolicLink()) {
-    throw new Error('Refusing a symlinked test cache');
-  }
-  return resolved;
+  return { base, directory: resolved };
 }
 
 export function clearTestCache(root) {
-  const directory = cacheDirectory(root);
+  const { base, directory } = cacheDirectory(root);
   if (!fs.existsSync(directory)) return;
+  ensureTrustedCacheTree(base, directory);
   for (const name of fs.readdirSync(directory)) {
     if (/^[a-f0-9]{64}\.json$/.test(name)) fs.unlinkSync(path.join(directory, name));
   }
 }
 
-function hit(directory, fingerprint, test) {
+function hit(base, directory, fingerprint, test) {
   try {
+    if (!isTrustedDirectory(base) || !isTrustedDirectory(directory)) return false;
     const file = path.join(directory, fingerprint + '.json');
-    if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isFile()) return false;
+    const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (!stat?.isFile() || !isTrustedOwnerAndMode(stat)) return false;
     const entry = JSON.parse(fs.readFileSync(file, 'utf8'));
     return entry.file === test && entry.fingerprint === fingerprint && entry.exitCode === 0 && entry.skipped === 0
       && Number.isSafeInteger(entry.pass) && entry.pass > 0
@@ -49,8 +81,13 @@ function hit(directory, fingerprint, test) {
   }
 }
 
-function save(directory, entry) {
+function save(base, directory, entry) {
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  if (currentUid !== null) {
+    fs.chmodSync(base, 0o700);
+    fs.chmodSync(directory, 0o700);
+  }
+  ensureTrustedCacheTree(base, directory);
   const temp = path.join(directory, randomUUID() + '.tmp');
   try {
     fs.writeFileSync(temp, JSON.stringify(entry), { flag: 'wx', mode: 0o600 });
@@ -83,12 +120,12 @@ function runFile(file, root, env) {
 }
 
 export async function runWithTestCache(root, { files, concurrency }, env) {
-  const directory = cacheDirectory(root);
+  const { base, directory } = cacheDirectory(root);
   const graph = createTestGraph(root);
   const pending = [];
   for (const file of files) {
     const fingerprint = graph.fingerprint(file);
-    if (!fingerprint || !hit(directory, fingerprint, file)) pending.push({ file, fingerprint });
+    if (!fingerprint || !hit(base, directory, fingerprint, file)) pending.push({ file, fingerprint });
   }
   const cached = files.length - pending.length;
   const completed = [];
@@ -107,7 +144,7 @@ export async function runWithTestCache(root, { files, concurrency }, env) {
   // Do not publish a result against an old key if inputs changed mid-run.
   const after = createTestGraph(root);
   for (const entry of completed) {
-    if (after.fingerprint(entry.file) === entry.fingerprint) save(directory, entry);
+    if (after.fingerprint(entry.file) === entry.fingerprint) save(base, directory, entry);
   }
   console.error(`cached: ${cached} files skipped (hit rate ${Math.round(cached * 100 / files.length)}%), ran: ${pending.length} files`);
   return { status };

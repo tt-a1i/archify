@@ -25,6 +25,8 @@ function fixture(t) {
   for (const script of ['run-tests', 'test-runner-options', 'test-dep-graph', 'test-cache']) {
     write(`scripts/${script}.mjs`, fs.readFileSync(new URL(`../scripts/${script}.mjs`, import.meta.url)));
   }
+  write('archify/renderers/shared/path-semantics.mjs',
+    fs.readFileSync(new URL('../archify/renderers/shared/path-semantics.mjs', import.meta.url)));
   write(first, `import test from 'node:test';
     import assert from 'node:assert/strict';
     import { value } from './helpers/value.mjs';
@@ -110,6 +112,22 @@ test('a local helper change runs its transitive consumers and preserves broader 
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /from helper/);
   assert.match(result.stderr, /Repository tests: 1 files/);
+
+  // A helper shared by Code Analysis and ordinary Node + browser suites runs
+  // every consumer without tripping CI's mixed-source guard.
+  const browserReceipt = path.join(root, 'browser-receipt.json');
+  write('scripts/run-browser-tests.mjs', `import fs from 'node:fs';
+    fs.writeFileSync(${JSON.stringify(browserReceipt)}, JSON.stringify(process.argv.slice(2)));`);
+  write('test/offline-font-browser.test.mjs', "import './helpers/value.mjs';");
+  write('test/code-analysis-browser.test.mjs', "import './helpers/value.mjs';");
+  const mixedHelper = local();
+  assert.equal(mixedHelper.status, 0, mixedHelper.stderr);
+  assert.match(mixedHelper.stdout, /from helper/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(browserReceipt, 'utf8')).sort(),
+    ['test/code-analysis-browser.test.mjs', 'test/offline-font-browser.test.mjs']);
+  fs.unlinkSync(path.join(root, 'test/offline-font-browser.test.mjs'));
+  fs.unlinkSync(path.join(root, 'test/code-analysis-browser.test.mjs'));
+
   execFileSync('git', ['add', '-f', second], { cwd: root });
   assert.notEqual(local().status, 0, 'a directly changed failing test must still run');
   execFileSync('git', ['add', '-f', deep], { cwd: root });
@@ -189,4 +207,13 @@ test('cache opt-in, incompatible invocations and clearing respect isolation', ne
   const inside = path.join(root, 'cache');
   assert.notEqual(run([second], { ...optIn, ARCHIFY_TEST_CACHE_DIR: inside }).status, 0);
   assert.equal(fs.existsSync(inside), false);
+  if (process.platform !== 'win32') {
+    const sharedDir = path.join(path.dirname(cache), 'world-writable-cache');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    assert.match(run([second], { ...optIn, ARCHIFY_TEST_CACHE_DIR: sharedDir }).stderr, /ran: 1 files/);
+    fs.chmodSync(sharedDir, 0o777);
+    const untrusted = run([second], { ...optIn, ARCHIFY_TEST_CACHE_DIR: sharedDir });
+    assert.equal(untrusted.status, 0, untrusted.stderr);
+    assert.match(untrusted.stderr, /ran: 1 files/, 'group/world-writable cache directory must not suppress test execution');
+  }
 });

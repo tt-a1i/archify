@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { isBuiltin } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { containedBy } from '../archify/renderers/shared/path-semantics.mjs';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const globals = ['package.json', 'pnpm-lock.yaml', 'scripts/run-tests.mjs', 'scripts/test-runner-options.mjs',
@@ -110,7 +111,7 @@ function inputs(name, source) {
     const file = path.posix.join(...parts);
     if (base === '__dirname' || base === 'import.meta.dirname') record(match, local(file));
     else if (base === 'skillRoot' || (base === 'root' && packaged)) record(match, path.posix.join('archify', file));
-    else if (base || /^(archify|test\/(helpers|fixtures))\//.test(file) || (match[0].startsWith('path.') && !file.startsWith('test/'))) record(match, file);
+    else if (base || /^(archify|test\/(helpers|fixtures))\//.test(file) || (match[0].startsWith('path.') && !/^test\//.test(file))) record(match, file);
   }
   for (const [, file] of source.matchAll(/['"`]((?:archify|test\/fixtures)\/[\w./-]+\.[\w-]+)['"`]/g)) add(path.posix.normalize(file));
 
@@ -140,7 +141,12 @@ export function createTestGraph(root = repo) {
   function digest(name, parse = false) {
     if (outside(name) || /(^|\/)(?:\.git|node_modules|\.env[^/]*)(\/|$)/.test(name)) throw new Error('Unsafe input');
     const file = path.join(root, name);
-    if (fs.realpathSync.native(file) !== file) throw new Error('Linked input');
+    let cursor = root;
+    for (const part of name.split('/')) {
+      cursor = path.join(cursor, part);
+      if (fs.lstatSync(cursor).isSymbolicLink()) throw new Error('Linked input');
+    }
+    if (containedBy(root, file).status !== 'match') throw new Error('Linked input');
     const stat = fs.statSync(file);
     if (stat.isDirectory()) {
       if (parse) throw new Error('Directory reference');
@@ -229,7 +235,10 @@ export function createTestGraph(root = repo) {
 }
 
 function testRoot(file) {
-  if (file && path.isAbsolute(file) && path.basename(path.dirname(file)) === 'test') return path.dirname(path.dirname(file));
+  if (file && path.isAbsolute(file)) {
+    const folder = path.basename(path.dirname(file));
+    if (folder === 'test') return path.dirname(path.dirname(file));
+  }
   return repo;
 }
 
