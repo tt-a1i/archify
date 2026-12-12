@@ -82,7 +82,7 @@ test('offline Excalidraw downloads match the CLI under live theme, preset and fo
     const scene = JSON.parse(file.body);
     assert.equal(scene.type, 'excalidraw');
     assert.equal(scene.version, 2);
-    assert.deepEqual(scene, svgToExcalidraw(html, { theme, preset }));
+    assert.equal(file.body, JSON.stringify(svgToExcalidraw(html, { theme, preset }), null, 2) + '\n');
     return scene;
   }
 
@@ -111,5 +111,12 @@ test('offline Excalidraw downloads match the CLI under live theme, preset and fo
   const flow = await open('dataflow', 'product-analytics');
   const classic = await download(flow, 'light', 'classic', 'product-analytics-data-flow.excalidraw');
   assert.ok(classic.elements.some(el => el.containerId && el.text === 'clickstream\nuser events'));
+  for (const [type, example, filename] of [
+    ['architecture', 'checkout-ledger', 'checkout-platform-ledger-rollout.excalidraw'],
+    ['tree', 'payment-platform', 'payment-platform-capabilities.excalidraw'],
+    ['lifecycle', 'deployment-release', 'deployment-release-lifecycle.excalidraw'],
+  ]) {
+    await download(await open(type, example), 'light', 'sketch', filename);
+  }
   assert.deepEqual(requests, []);
 });

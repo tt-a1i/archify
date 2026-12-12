@@ -9373,14 +9373,21 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         }
 
         function frame(rect, index) {
+          const outline = { ...box(rect), strokeStyle: 'dashed', roundness: { type: 3 } };
+          if (attr(rect, 'data-lifecycle-frame') !== null) {
+            add('rectangle', 'frame-' + index, {
+              ...outline, strokeColor: color('arrow'),
+              opacity: Math.round(100 * finite(attr(rect, 'stroke-opacity') ?? 1)),
+            });
+            return;
+          }
           const region = has(rect, 'c-region');
           const security = has(rect, 'c-security-group');
           const kind = region ? 'cloud' : security ? 'security' : 'lane';
           const paint = region ? 'sketch-region' : security ? 'sketch-sg' : 'lane';
           const fill = color(paint + '-fill', color(kind + '-fill'));
           const boundary = add('rectangle', 'frame-' + index, {
-            ...box(rect), strokeStyle: 'dashed', roundness: { type: 3 },
-            strokeColor: color(paint + '-stroke', color(kind + '-stroke')),
+            ...outline, strokeColor: color(paint + '-stroke', color(kind + '-stroke')),
             backgroundColor: fill.length === 7 ? fill + '30' : fill,
           });
           const title = attr(rect, 'data-composition-frame-label');
@@ -9400,6 +9407,14 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           });
         }
 
+        function changeLabel(change, metadata, el) {
+          const mark = change === 'added' ? '+' : change === 'modified' ? '~' : change === 'removed' ? '−' : '';
+          const value = metadata || content(el);
+          // Without metadata the visible SVG label may already include the badge.
+          if (!mark || (!metadata && (value === mark || value.startsWith(mark + ' ')))) return value;
+          return value ? mark + ' ' + value : mark;
+        }
+
         function node(group) {
           const parts = children(group);
           const rect = parts.find(el => el.tagName === 'rect' && attr(el, 'data-animate') === 'node')
@@ -9409,7 +9424,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           const card = paintedRect(rect, id, kind, sketch ? 'hachure' : 'solid');
           const labels = parts.filter(el => el.tagName === 'text');
           const heading = labels.find(el => attr(el, 'data-node-label') !== null) || labels[0];
-          const label = attr(group, 'data-node-label') || content(heading);
+          const label = changeLabel(attr(group, 'data-change'), attr(group, 'data-node-label'), heading);
           const sublabel = attr(group, 'data-node-sublabel') || content(labels.find(el =>
             el !== heading && (has(el, 't-muted') || !attr(el, 'class'))));
           const size = finite(attr(heading, 'font-size') || 14);
@@ -9523,7 +9538,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           // The Class renderer reverses the painted bus, but leaves the original
           // composition points in logical source-to-target order.
           if (key('data-class-bus') && key('data-composition-points')) [startArrowhead, endArrowhead] = [endArrowhead, startArrowhead];
-          if (!startArrowhead && key('marker-end') === null && !has(path, 'cl-relationship') && !has(path, 'wf-guide')) endArrowhead = 'arrow';
+          if (!startArrowhead && key('marker-end') === null
+            && !['cl-relationship', 'wf-guide', 'tree-edge'].some(cls => has(path, cls))) endArrowhead = 'arrow';
           // A smooth spline through right-angle bends can cut through a card.
           // Excalidraw's elbow arrows keep the original orthogonal segments.
           const elbowed = coords.length > 2 && coords.every(([x, y], i) =>
@@ -9532,7 +9548,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
             startArrowhead, endArrowhead, roundness: { type: 2 }, elbowed, ...edgePaint(path, group),
           });
           const label = labels[0];
-          const lines = [key('data-edge-label') || content(label)];
+          const lines = [changeLabel(key('data-change'), key('data-edge-label'), label)];
           for (const extra of labels.slice(1)) {
             // The classification moves with the Dataflow label. Use its semantic
             // class because Viewer cleanup removes progressive detail attributes.
@@ -9599,7 +9615,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
               || (item.tagName === 'rect' && tone(item, 'c-')) || (item.tagName === 'path' && tone(item, 'a-')));
             if (swatch) accents.push(swatch);
           }
-          if (tag === 'rect' && ['c-region', 'c-security-group', 'c-lane', 'tl-lane'].some(cls => has(el, cls))) {
+          if (tag === 'rect' && (attr(el, 'data-lifecycle-frame') !== null
+            || ['c-region', 'c-security-group', 'c-lane', 'tl-lane'].some(cls => has(el, cls)))) {
             frames.push(el);
           } else if (sequence && tag === 'rect' && el.parentNode === svg && tone(el, 'c-') && !has(el, 'c-mask')) {
             accents.push(el);

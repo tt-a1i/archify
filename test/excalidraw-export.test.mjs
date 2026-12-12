@@ -168,6 +168,52 @@ test('the same SVG and offline artifact preserve full routed geometry, decoded l
   assert.deepEqual(ofType(scene, 'arrow')[1].points, [[0, 0], [-30, 0], [-30, 30]]);
 });
 
+test('checkout ledger changes stay visible in bound node and edge labels', async () => {
+  const input = path.join(skillRoot, 'examples/checkout-ledger.architecture.json');
+  const output = path.join(tmp, 'ledger.excalidraw');
+  const result = await runCli(['export-excalidraw', 'architecture', input, output], { capture: true });
+  assert.equal(result.status, 0, result.stderr);
+  const scene = JSON.parse(fs.readFileSync(output, 'utf8'));
+  checkScene(scene);
+  for (const value of ['+ Ledger service', '− Audit service', '~ Checkout API']) {
+    assert.equal(labeled(scene, value).type, 'rectangle');
+  }
+  for (const value of ['+ append entry', '− log event', '+ insert', '− insert', 'HTTPS']) {
+    assert.equal(labeled(scene, value).type, 'arrow');
+  }
+});
+
+test('changed edges retain a mark without a label and never duplicate an SVG prefix', () => {
+  const scene = svgToExcalidraw('<svg><g data-node-id="a"><rect width="80" height="40"/></g>' +
+    '<path data-edge-from="a" data-change="removed" d="M80 20 L180 20"/>' +
+    '<g data-edge-from="a" data-change="modified"><path d="M80 35 L180 35"/>' +
+    '<text x="130" y="35"><tspan class="t-change-badge-modified">~ </tspan>sync</text></g></svg>');
+  assert.equal(labeled(scene, '−').type, 'arrow');
+  assert.equal(labeled(scene, '~ sync').type, 'arrow');
+});
+
+test('the shared abort exit keeps its outlined frame behind the deployment states and routes', () => {
+  const html = fs.readFileSync(path.join(skillRoot, '../docs/gallery/artifacts/deployment-release.lifecycle.html'), 'utf8');
+  const scene = svgToExcalidraw(html);
+  const frame = ofType(scene, 'rectangle').find(el => el.strokeStyle === 'dashed');
+  assert.ok(frame);
+  assert.deepEqual([frame.x, frame.y, frame.width, frame.height], [266, 60, 404, 84]);
+  assert.equal(frame.backgroundColor, 'transparent');
+  assert.equal(frame.opacity, 55);
+  for (const state of ['Building', 'Verifying']) {
+    const card = labeled(scene, state);
+    assert.ok(scene.elements.indexOf(frame) < scene.elements.indexOf(card));
+    assert.ok(frame.x < card.x && frame.x + frame.width > card.x + card.width);
+  }
+  const exits = ofType(scene, 'text').filter(el => el.text === 'abort');
+  assert.ok(exits.length);
+  for (const label of exits) {
+    const exit = scene.elements.find(el => el.id === label.containerId);
+    assert.ok(scene.elements.indexOf(frame) < scene.elements.indexOf(exit));
+    assert.equal(exit.y, frame.y + frame.height);
+  }
+});
+
 test('remaining renderers preserve diagram-specific text and routes without interactive decorations', () => {
   for (const [name, label, edgeCount] of [
     ['dataflow-product-analytics', 'clickstream', 10],
@@ -182,6 +228,12 @@ test('remaining renderers preserve diagram-specific text and routes without inte
     assert.ok(texts.some(el => el.originalText.includes(label)), name);
     assert.ok(!texts.some(el => el.text === 'Expand all'));
     assert.equal(ofType(scene, 'arrow').length, edgeCount);
+    if (name.startsWith('tree')) {
+      for (const link of ofType(scene, 'arrow')) {
+        assert.equal(link.startArrowhead, null);
+        assert.equal(link.endArrowhead, null);
+      }
+    }
     if (name.startsWith('dataflow')) {
       const edge = labeled(scene, 'clickstream');
       assert.equal(labeled(scene, 'user events'), edge);

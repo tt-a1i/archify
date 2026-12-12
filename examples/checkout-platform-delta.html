@@ -15984,14 +15984,21 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         }
 
         function frame(rect, index) {
+          const outline = { ...box(rect), strokeStyle: &#39;dashed&#39;, roundness: { type: 3 } };
+          if (attr(rect, &#39;data-lifecycle-frame&#39;) !== null) {
+            add(&#39;rectangle&#39;, &#39;frame-&#39; + index, {
+              ...outline, strokeColor: color(&#39;arrow&#39;),
+              opacity: Math.round(100 * finite(attr(rect, &#39;stroke-opacity&#39;) ?? 1)),
+            });
+            return;
+          }
           const region = has(rect, &#39;c-region&#39;);
           const security = has(rect, &#39;c-security-group&#39;);
           const kind = region ? &#39;cloud&#39; : security ? &#39;security&#39; : &#39;lane&#39;;
           const paint = region ? &#39;sketch-region&#39; : security ? &#39;sketch-sg&#39; : &#39;lane&#39;;
           const fill = color(paint + &#39;-fill&#39;, color(kind + &#39;-fill&#39;));
           const boundary = add(&#39;rectangle&#39;, &#39;frame-&#39; + index, {
-            ...box(rect), strokeStyle: &#39;dashed&#39;, roundness: { type: 3 },
-            strokeColor: color(paint + &#39;-stroke&#39;, color(kind + &#39;-stroke&#39;)),
+            ...outline, strokeColor: color(paint + &#39;-stroke&#39;, color(kind + &#39;-stroke&#39;)),
             backgroundColor: fill.length === 7 ? fill + &#39;30&#39; : fill,
           });
           const title = attr(rect, &#39;data-composition-frame-label&#39;);
@@ -16011,6 +16018,14 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           });
         }
 
+        function changeLabel(change, metadata, el) {
+          const mark = change === &#39;added&#39; ? &#39;+&#39; : change === &#39;modified&#39; ? &#39;~&#39; : change === &#39;removed&#39; ? &#39;−&#39; : &#39;&#39;;
+          const value = metadata || content(el);
+          // Without metadata the visible SVG label may already include the badge.
+          if (!mark || (!metadata &amp;&amp; (value === mark || value.startsWith(mark + &#39; &#39;)))) return value;
+          return value ? mark + &#39; &#39; + value : mark;
+        }
+
         function node(group) {
           const parts = children(group);
           const rect = parts.find(el =&gt; el.tagName === &#39;rect&#39; &amp;&amp; attr(el, &#39;data-animate&#39;) === &#39;node&#39;)
@@ -16020,7 +16035,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           const card = paintedRect(rect, id, kind, sketch ? &#39;hachure&#39; : &#39;solid&#39;);
           const labels = parts.filter(el =&gt; el.tagName === &#39;text&#39;);
           const heading = labels.find(el =&gt; attr(el, &#39;data-node-label&#39;) !== null) || labels[0];
-          const label = attr(group, &#39;data-node-label&#39;) || content(heading);
+          const label = changeLabel(attr(group, &#39;data-change&#39;), attr(group, &#39;data-node-label&#39;), heading);
           const sublabel = attr(group, &#39;data-node-sublabel&#39;) || content(labels.find(el =&gt;
             el !== heading &amp;&amp; (has(el, &#39;t-muted&#39;) || !attr(el, &#39;class&#39;))));
           const size = finite(attr(heading, &#39;font-size&#39;) || 14);
@@ -16134,7 +16149,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           // The Class renderer reverses the painted bus, but leaves the original
           // composition points in logical source-to-target order.
           if (key(&#39;data-class-bus&#39;) &amp;&amp; key(&#39;data-composition-points&#39;)) [startArrowhead, endArrowhead] = [endArrowhead, startArrowhead];
-          if (!startArrowhead &amp;&amp; key(&#39;marker-end&#39;) === null &amp;&amp; !has(path, &#39;cl-relationship&#39;) &amp;&amp; !has(path, &#39;wf-guide&#39;)) endArrowhead = &#39;arrow&#39;;
+          if (!startArrowhead &amp;&amp; key(&#39;marker-end&#39;) === null
+            &amp;&amp; ![&#39;cl-relationship&#39;, &#39;wf-guide&#39;, &#39;tree-edge&#39;].some(cls =&gt; has(path, cls))) endArrowhead = &#39;arrow&#39;;
           // A smooth spline through right-angle bends can cut through a card.
           // Excalidraw&#39;s elbow arrows keep the original orthogonal segments.
           const elbowed = coords.length &gt; 2 &amp;&amp; coords.every(([x, y], i) =&gt;
@@ -16143,7 +16159,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
             startArrowhead, endArrowhead, roundness: { type: 2 }, elbowed, ...edgePaint(path, group),
           });
           const label = labels[0];
-          const lines = [key(&#39;data-edge-label&#39;) || content(label)];
+          const lines = [changeLabel(key(&#39;data-change&#39;), key(&#39;data-edge-label&#39;), label)];
           for (const extra of labels.slice(1)) {
             // The classification moves with the Dataflow label. Use its semantic
             // class because Viewer cleanup removes progressive detail attributes.
@@ -16210,7 +16226,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
               || (item.tagName === &#39;rect&#39; &amp;&amp; tone(item, &#39;c-&#39;)) || (item.tagName === &#39;path&#39; &amp;&amp; tone(item, &#39;a-&#39;)));
             if (swatch) accents.push(swatch);
           }
-          if (tag === &#39;rect&#39; &amp;&amp; [&#39;c-region&#39;, &#39;c-security-group&#39;, &#39;c-lane&#39;, &#39;tl-lane&#39;].some(cls =&gt; has(el, cls))) {
+          if (tag === &#39;rect&#39; &amp;&amp; (attr(el, &#39;data-lifecycle-frame&#39;) !== null
+            || [&#39;c-region&#39;, &#39;c-security-group&#39;, &#39;c-lane&#39;, &#39;tl-lane&#39;].some(cls =&gt; has(el, cls)))) {
             frames.push(el);
           } else if (sequence &amp;&amp; tag === &#39;rect&#39; &amp;&amp; el.parentNode === svg &amp;&amp; tone(el, &#39;c-&#39;) &amp;&amp; !has(el, &#39;c-mask&#39;)) {
             accents.push(el);
@@ -34826,14 +34843,21 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         }
 
         function frame(rect, index) {
+          const outline = { ...box(rect), strokeStyle: &#39;dashed&#39;, roundness: { type: 3 } };
+          if (attr(rect, &#39;data-lifecycle-frame&#39;) !== null) {
+            add(&#39;rectangle&#39;, &#39;frame-&#39; + index, {
+              ...outline, strokeColor: color(&#39;arrow&#39;),
+              opacity: Math.round(100 * finite(attr(rect, &#39;stroke-opacity&#39;) ?? 1)),
+            });
+            return;
+          }
           const region = has(rect, &#39;c-region&#39;);
           const security = has(rect, &#39;c-security-group&#39;);
           const kind = region ? &#39;cloud&#39; : security ? &#39;security&#39; : &#39;lane&#39;;
           const paint = region ? &#39;sketch-region&#39; : security ? &#39;sketch-sg&#39; : &#39;lane&#39;;
           const fill = color(paint + &#39;-fill&#39;, color(kind + &#39;-fill&#39;));
           const boundary = add(&#39;rectangle&#39;, &#39;frame-&#39; + index, {
-            ...box(rect), strokeStyle: &#39;dashed&#39;, roundness: { type: 3 },
-            strokeColor: color(paint + &#39;-stroke&#39;, color(kind + &#39;-stroke&#39;)),
+            ...outline, strokeColor: color(paint + &#39;-stroke&#39;, color(kind + &#39;-stroke&#39;)),
             backgroundColor: fill.length === 7 ? fill + &#39;30&#39; : fill,
           });
           const title = attr(rect, &#39;data-composition-frame-label&#39;);
@@ -34853,6 +34877,14 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           });
         }
 
+        function changeLabel(change, metadata, el) {
+          const mark = change === &#39;added&#39; ? &#39;+&#39; : change === &#39;modified&#39; ? &#39;~&#39; : change === &#39;removed&#39; ? &#39;−&#39; : &#39;&#39;;
+          const value = metadata || content(el);
+          // Without metadata the visible SVG label may already include the badge.
+          if (!mark || (!metadata &amp;&amp; (value === mark || value.startsWith(mark + &#39; &#39;)))) return value;
+          return value ? mark + &#39; &#39; + value : mark;
+        }
+
         function node(group) {
           const parts = children(group);
           const rect = parts.find(el =&gt; el.tagName === &#39;rect&#39; &amp;&amp; attr(el, &#39;data-animate&#39;) === &#39;node&#39;)
@@ -34862,7 +34894,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           const card = paintedRect(rect, id, kind, sketch ? &#39;hachure&#39; : &#39;solid&#39;);
           const labels = parts.filter(el =&gt; el.tagName === &#39;text&#39;);
           const heading = labels.find(el =&gt; attr(el, &#39;data-node-label&#39;) !== null) || labels[0];
-          const label = attr(group, &#39;data-node-label&#39;) || content(heading);
+          const label = changeLabel(attr(group, &#39;data-change&#39;), attr(group, &#39;data-node-label&#39;), heading);
           const sublabel = attr(group, &#39;data-node-sublabel&#39;) || content(labels.find(el =&gt;
             el !== heading &amp;&amp; (has(el, &#39;t-muted&#39;) || !attr(el, &#39;class&#39;))));
           const size = finite(attr(heading, &#39;font-size&#39;) || 14);
@@ -34976,7 +35008,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           // The Class renderer reverses the painted bus, but leaves the original
           // composition points in logical source-to-target order.
           if (key(&#39;data-class-bus&#39;) &amp;&amp; key(&#39;data-composition-points&#39;)) [startArrowhead, endArrowhead] = [endArrowhead, startArrowhead];
-          if (!startArrowhead &amp;&amp; key(&#39;marker-end&#39;) === null &amp;&amp; !has(path, &#39;cl-relationship&#39;) &amp;&amp; !has(path, &#39;wf-guide&#39;)) endArrowhead = &#39;arrow&#39;;
+          if (!startArrowhead &amp;&amp; key(&#39;marker-end&#39;) === null
+            &amp;&amp; ![&#39;cl-relationship&#39;, &#39;wf-guide&#39;, &#39;tree-edge&#39;].some(cls =&gt; has(path, cls))) endArrowhead = &#39;arrow&#39;;
           // A smooth spline through right-angle bends can cut through a card.
           // Excalidraw&#39;s elbow arrows keep the original orthogonal segments.
           const elbowed = coords.length &gt; 2 &amp;&amp; coords.every(([x, y], i) =&gt;
@@ -34985,7 +35018,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
             startArrowhead, endArrowhead, roundness: { type: 2 }, elbowed, ...edgePaint(path, group),
           });
           const label = labels[0];
-          const lines = [key(&#39;data-edge-label&#39;) || content(label)];
+          const lines = [changeLabel(key(&#39;data-change&#39;), key(&#39;data-edge-label&#39;), label)];
           for (const extra of labels.slice(1)) {
             // The classification moves with the Dataflow label. Use its semantic
             // class because Viewer cleanup removes progressive detail attributes.
@@ -35052,7 +35085,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
               || (item.tagName === &#39;rect&#39; &amp;&amp; tone(item, &#39;c-&#39;)) || (item.tagName === &#39;path&#39; &amp;&amp; tone(item, &#39;a-&#39;)));
             if (swatch) accents.push(swatch);
           }
-          if (tag === &#39;rect&#39; &amp;&amp; [&#39;c-region&#39;, &#39;c-security-group&#39;, &#39;c-lane&#39;, &#39;tl-lane&#39;].some(cls =&gt; has(el, cls))) {
+          if (tag === &#39;rect&#39; &amp;&amp; (attr(el, &#39;data-lifecycle-frame&#39;) !== null
+            || [&#39;c-region&#39;, &#39;c-security-group&#39;, &#39;c-lane&#39;, &#39;tl-lane&#39;].some(cls =&gt; has(el, cls)))) {
             frames.push(el);
           } else if (sequence &amp;&amp; tag === &#39;rect&#39; &amp;&amp; el.parentNode === svg &amp;&amp; tone(el, &#39;c-&#39;) &amp;&amp; !has(el, &#39;c-mask&#39;)) {
             accents.push(el);
