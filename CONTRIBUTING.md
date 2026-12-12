@@ -205,6 +205,16 @@ product changes retain the applicable documentation checks.
 
 ## Local setup and verification
 
+To avoid downloading historical binary blobs when cloning this repository, prefer a blobless partial clone (full Git history, blobs fetched on demand) or a single-branch shallow clone:
+
+```sh
+git clone --filter=blob:none https://github.com/tt-a1i/archify.git
+# Or start directly on dev:
+git clone --filter=blob:none --branch dev https://github.com/tt-a1i/archify.git
+# Or inspect only the latest snapshot:
+git clone --depth=1 --single-branch https://github.com/tt-a1i/archify.git
+```
+
 Use the pnpm version pinned in the root `package.json`. On a machine with Node and npm, `npm install --global pnpm@12.21.0` installs that version. A root install provisions the repository tests, renderer and Code Analysis. Run `pnpm --dir website install --frozen-lockfile` for the separate website workspace. Its dependency changes can run website CI independently. The packaged Code Analysis module ships its parser and schema packages pre-bundled in `vendor/`; after changing those pinned versions, run `pnpm run build:vendor` in `archify/modules/code-analysis` (CI checks freshness).
 
 ```sh
@@ -410,7 +420,6 @@ Review source and focused tests before regenerating artifacts. Regenerate only o
 node scripts/build-gallery.mjs docs
 node scripts/build-guide.mjs docs/guide.html
 node scripts/build-start.mjs docs/start.html
-node scripts/build-readme-showcase.mjs
 scripts/build-zip.sh /tmp/archify-contrib.zip
 ```
 
