@@ -3451,7 +3451,7 @@ test('visual-check fails Showcase readability for a dark-only primary label coll
 });
 
 test('real Chrome checks computed Showcase text size in light and dark themes', async t => {
-  const chromePath = findChrome();
+  const chromePath = process.env.ARCHIFY_CHROME ? findChrome() : null;
   if (!chromePath) return t.skip('Chrome/Chromium is unavailable');
   const golden = fs.readFileSync(path.join(skillRoot, '..', 'examples', 'tree-payment-platform-rendered.html'), 'utf8');
   const controlPath = artifact('showcase-font-control.html');
@@ -3502,7 +3502,7 @@ test('real Chrome checks computed Showcase text size in light and dark themes', 
 });
 
 test('visual-check detects a Showcase Waterfall label overlapping an incomplete timing bar in real Chrome', async t => {
-  const chromePath = findChrome();
+  const chromePath = process.env.ARCHIFY_CHROME ? findChrome() : null;
   if (!chromePath) return t.skip('Chrome/Chromium is unavailable');
   const dir = fs.mkdtempSync(path.join(tmp, 'waterfall-open-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -3633,7 +3633,7 @@ function damageNativeLabels(family, captions) {
 
 for (const [family, scene, captions] of nativeShowcase) {
   test(`real Chrome checks Showcase ${family} card containment, visible marks, and sibling rows`, async t => {
-    const chromePath = findChrome();
+    const chromePath = process.env.ARCHIFY_CHROME ? findChrome() : null;
     if (!chromePath) return t.skip('Chrome/Chromium is unavailable');
     const dir = fs.mkdtempSync(path.join(tmp, `${family}-labels-`));
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -3676,7 +3676,7 @@ for (const [family, scene, captions] of nativeShowcase) {
 }
 
 test('real Chrome detects wrapped Tree title rows sharing a baseline', async t => {
-  const chromePath = findChrome();
+  const chromePath = process.env.ARCHIFY_CHROME ? findChrome() : null;
   if (!chromePath) return t.skip('Chrome/Chromium is unavailable');
   const dir = fs.mkdtempSync(path.join(tmp, 'tree-own-line-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -3696,7 +3696,7 @@ test('real Chrome detects wrapped Tree title rows sharing a baseline', async t =
 });
 
 test('real Chrome detects a Timeline lane label under a later event card inside its lane', async t => {
-  const chromePath = findChrome();
+  const chromePath = process.env.ARCHIFY_CHROME ? findChrome() : null;
   if (!chromePath) return t.skip('Chrome/Chromium is unavailable');
   const dir = fs.mkdtempSync(path.join(tmp, 'timeline-lane-card-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -3717,7 +3717,7 @@ test('real Chrome detects a Timeline lane label under a later event card inside 
 });
 
 test('real Chrome reports unavailable when no primary-label geometry was measured', async t => {
-  const chromePath = findChrome();
+  const chromePath = process.env.ARCHIFY_CHROME ? findChrome() : null;
   if (!chromePath) return t.skip('Chrome/Chromium is unavailable');
   const dir = fs.mkdtempSync(path.join(tmp, 'labels-unmeasurable-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -3737,7 +3737,7 @@ test('real Chrome reports unavailable when no primary-label geometry was measure
 });
 
 test('real Chrome identifies frame-free Dataflow and reports unavailable for unknown or ambiguous signatures', async t => {
-  const chromePath = findChrome();
+  const chromePath = process.env.ARCHIFY_CHROME ? findChrome() : null;
   if (!chromePath) return t.skip('Chrome/Chromium is unavailable');
   const dir = fs.mkdtempSync(path.join(tmp, 'dataflow-dispatch-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -3759,7 +3759,7 @@ test('real Chrome identifies frame-free Dataflow and reports unavailable for unk
 });
 
 test('real Chrome warns about the published Workflow group captions only when cards paint over them', async t => {
-  const chromePath = findChrome();
+  const chromePath = process.env.ARCHIFY_CHROME ? findChrome() : null;
   if (!chromePath) return t.skip('Chrome/Chromium is unavailable');
   const dir = fs.mkdtempSync(path.join(tmp, 'workflow-caption-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

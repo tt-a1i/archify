@@ -162,11 +162,21 @@ Node suites and Chrome suite, core CLI compatibility, and packaged delivery on
 Linux, macOS, and Windows. Shared or unclassified Explainer changes retain full CI.
 
 Unknown paths, an empty comparison, and an unavailable development-push base
-select full coverage. An invalid PR comparison fails classification. Changes
-confined to independent Code Analysis inputs can retain full regression without
-running the Viewer and Story media checks. The package job still compares the
-regenerated ZIP when a change includes the archive. Required job names remain present,
-and failed classification blocks the required checks. Main pushes and manual
+select full coverage. An invalid PR comparison fails classification. Changes confined to Code Analysis modules, Java binding benchmarks, or root
+`test/code-analysis*.test.mjs` can accompany `archify.zip` and `CHANGELOG.md`.
+They retain the `analysis-1` and `analysis-2` regression jobs, all root Code
+Analysis Node cases, the Atlas browser inventory, Node 18/20/24 compatibility,
+ZIP freshness, and three-OS package smoke. The package jobs also retain native
+macOS/Windows JS/TS checks and Linux TypeScript 5.6.3/6.0.3 boundaries. Java,
+shared core, task shell/CLI, overlay, TypeScript extraction, and root Code
+Analysis test changes retain the Windows gate; only independent Python, Rust,
+Go, C, and C++ extractors can omit it. These scopes skip the four root
+regression shards, unrelated browser suites, website jobs, and WebM decode.
+Mixing these inputs with Viewer, renderer, package, workflow, or unknown paths
+fails closed to full coverage. The package job still compares the regenerated
+ZIP when a change includes the archive. Required job names remain present,
+and `test (22)` requires both analysis jobs to succeed in this scope. Failed
+classification blocks the required checks. Main pushes and manual
 CI runs use complete coverage. Releases explicitly run `test:full`. New pushes
 cancel obsolete CI runs for the same PR.
 
@@ -251,7 +261,7 @@ the selected groups without running tests or creating Windows fixtures.
 The test runners accept `--concurrency=N` to tune the number of simultaneous
 test files on Node 18.19+, for example `pnpm run test:focus test/geometry.test.mjs --concurrency=4`. Headless
 repository and compatibility runs default to the available CPU count, capped
-at 4. Setting `ARCHIFY_CHROME` or running `test:browser` keeps the default at 2.
+at 8. Setting `ARCHIFY_CHROME` or running `test:browser` keeps the default at 2.
 Older Node versions that lack this concurrency option retain Node's default.
 Compare timing and results on the same machine before increasing concurrency;
 browser tests can become slower or unstable under CPU contention.
@@ -319,11 +329,13 @@ the full browser inventory across the browser and WebM commands. An unqualified
 combined with explicit files or test-name filtering; every selected file runs
 in exactly one shard, and every executing shard still requires Chrome.
 
-Only set `ARCHIFY_CHROME` for the browser run when you also plan to run the full
-browser gate: many browser suites are included in `test:full` and would otherwise
-execute again. The canonical regression suite, Node compatibility matrix, and
-required browser gate establish their respective coverage. Reuse the applicable
-final-head CI results instead of repeating an unchanged full suite locally.
+Browser suites included in ordinary Node runs do not probe for an implicit
+system Chrome. Set `ARCHIFY_CHROME` only when those Node-only cases should also
+execute real Chrome integrations; an empty or invalid explicit path fails
+instead of falling back. The canonical regression suite, Node compatibility
+matrix, and required browser gate establish their respective coverage, so do not
+repeat an unchanged complete run locally. Reuse the applicable final-head CI
+results instead of repeating an unchanged full suite locally.
 
 ## Packages and generated artifacts
 

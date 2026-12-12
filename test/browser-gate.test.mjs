@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
+import { browserTestFiles } from '../scripts/browser-test-inventory.mjs';
 
 const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'archify');
 const repoRoot = path.dirname(skillRoot);
@@ -13,6 +14,63 @@ const runner = path.join(repoRoot, 'scripts/run-browser-tests.mjs');
 const [nodeMajor, nodeMinor] = process.versions.node.split('.').map(Number);
 const supportsConcurrency = nodeMajor > 18 || (nodeMajor === 18 && nodeMinor >= 19);
 const supportsNamePattern = nodeMajor > 18 || (nodeMajor === 18 && nodeMinor >= 11);
+
+test('ordinary Node browser suites never probe for an implicit system Chrome', (t) => {
+  // Static guard across the entire maintained browser inventory: every bare
+  // findChrome() call must sit behind an explicit ARCHIFY_CHROME gate.
+  const unguarded = [];
+  for (const file of browserTestFiles) {
+    const source = fs.readFileSync(path.join(repoRoot, 'test', file), 'utf8');
+    const lines = source.split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (!/\bfindChrome\(\s*\)/.test(line)) continue;
+      const trimmed = line.trim();
+      if (trimmed.startsWith('//') || trimmed.startsWith('*')) continue;
+      const context = lines.slice(Math.max(0, i - 30), i + 1).join('\n');
+      if (!/ARCHIFY_CHROME/.test(context) && !/ARCHIFY_CHROME/.test(source.slice(0, 1200))) {
+        unguarded.push(`${file}:${i + 1}: ${trimmed}`);
+      }
+    }
+  }
+  assert.deepEqual(unguarded, [], `Unguarded findChrome() calls bypass ARCHIFY_CHROME:\n${unguarded.join('\n')}`);
+
+  // Runtime loader probe on representative formerly-unguarded suites verifies
+  // zero implicit system Chrome probing without re-executing all 68 suites.
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-browser-probe-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const loader = path.join(directory, 'chrome-probe-loader.mjs');
+  const receipt = path.join(directory, 'probes');
+  fs.writeFileSync(loader, `
+export async function load(url, context, nextLoad) {
+  const result = await nextLoad(url, context);
+  if (!url.endsWith('/archify/bin/visual-check-browser.mjs')) return result;
+  const source = result.source.toString()
+    .replace('export function findChrome(', 'function uninstrumentedFindChrome(')
+    + '\\nimport { appendFileSync as recordChromeProbe } from "node:fs";\\n'
+    + 'export function findChrome(...args) {\\n'
+    + '  const caller = new Error().stack.split("\\\\n")[2] || "";\\n'
+    + '  if (!args.length && !Object.hasOwn(process.env, "ARCHIFY_CHROME") && caller.includes("/test/")) {\\n'
+    + '    recordChromeProbe(process.env.ARCHIFY_CHROME_PROBE_RECEIPT, new Error("implicit Chrome probe").stack + "\\\\n");\\n'
+    + '    return null;\\n'
+    + '  }\\n'
+    + '  return uninstrumentedFindChrome(...args);\\n'
+    + '}\\n';
+  return { ...result, source };
+}
+`);
+  const { NODE_TEST_CONTEXT, ...baseEnv } = process.env;
+  const env = { ...baseEnv, ARCHIFY_CHROME_PROBE_RECEIPT: receipt };
+  delete env.ARCHIFY_CHROME;
+  const probeFiles = ['test/tree-timeline-showcase-layout.test.mjs', 'test/export-svg-delivery.test.mjs'];
+  const result = spawnSync(process.execPath, [
+    '--experimental-loader', loader, '--test', '--test-concurrency=2', ...probeFiles,
+  ], { cwd: repoRoot, encoding: 'utf8', env });
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  assert.match(result.stdout, /# tests \d+/, 'the nested runner must execute the suites');
+  assert.equal(fs.existsSync(receipt), false,
+    fs.existsSync(receipt) ? fs.readFileSync(receipt, 'utf8') : '');
+});
 
 test('browser gate rejects an unavailable explicit browser instead of skipping', (t) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-browser-gate-'));
@@ -239,8 +297,8 @@ test('CI browser profiles preserve the exact Atlas and media test inventories ac
 });
 
 test('changed browser profile runs only maintained suites and rejects invalid selections before launch', () => {
-  const files = ['test/desktop-reader-browser.test.mjs', 'test/viewer-chrome-layout.test.mjs',
-    'test/i18n-browser.test.mjs', 'test/export-browser.test.mjs'];
+  const files = ['test/i18n-browser.test.mjs', 'test/export-browser.test.mjs',
+    'test/desktop-reader-browser.test.mjs', 'test/viewer-chrome-layout.test.mjs'];
   const run = (selection, args = []) => spawnSync(process.execPath, [runner, ...args], {
     encoding: 'utf8', env: {
       ...process.env, ARCHIFY_CHROME: '', CI_BROWSER_PROFILE: 'changed',
@@ -327,12 +385,13 @@ test('CI media gates fail closed and run only for their affected responsibility'
   assert.equal(step.env.CI_BROWSER_PROFILE, '${{ needs.scope.outputs.browserProfile }}');
   assert.equal(step.env.CI_WEBM, '${{ needs.scope.outputs.webm }}');
   assert.equal(step.env.CI_WEBM_PROFILE, '${{ needs.scope.outputs.webmProfile }}');
+  assert.equal(step.env.CI_CODE_ANALYSIS, '${{ needs.scope.outputs.codeAnalysis }}');
   assert.equal(step.env.BROWSER_RESULT, '${{ needs.browser-regression.result }}');
   assert.equal(step.env.WEBM_RESULT, '${{ needs.webm-decode.result }}');
   const runAggregate = overrides => spawnSync('bash', ['-e', '-u', '-o', 'pipefail', '-c', step.run], {
     encoding: 'utf8', env: {
       ...process.env, SCOPE_RESULT: 'success', CI_SCOPE: 'full', CI_BROWSER: 'true',
-      CI_BROWSER_PROFILE: 'full', CI_WEBM: 'true', CI_WEBM_PROFILE: 'full',
+      CI_BROWSER_PROFILE: 'full', CI_WEBM: 'true', CI_WEBM_PROFILE: 'full', CI_CODE_ANALYSIS: 'false',
       BROWSER_RESULT: 'success', WEBM_RESULT: 'success', ...overrides,
     },
   });
@@ -356,6 +415,13 @@ test('CI media gates fail closed and run only for their affected responsibility'
           `${JSON.stringify(plan)} with ${key}=${result}`);
       }
     }
+  }
+  const analysisPlan = { CI_CODE_ANALYSIS: 'true', CI_SCOPE: 'core', CI_BROWSER_PROFILE: 'atlas', CI_BROWSER: 'true',
+    CI_WEBM: 'false', CI_WEBM_PROFILE: 'full', BROWSER_RESULT: 'success', WEBM_RESULT: 'skipped' };
+  assert.equal(runAggregate(analysisPlan).status, 0);
+  for (const [key, value] of [['CI_SCOPE', 'full'], ['CI_BROWSER_PROFILE', 'full'], ['CI_BROWSER', 'false'],
+    ['CI_WEBM', 'true'], ['WEBM_RESULT', 'success'], ['BROWSER_RESULT', 'skipped']]) {
+    assert.equal(runAggregate({ ...analysisPlan, [key]: value }).status, 1, `${key}=${value}`);
   }
   for (const plan of [
     { CI_SCOPE: '' }, { CI_SCOPE: 'unknown' }, { CI_SCOPE: 'docs' },

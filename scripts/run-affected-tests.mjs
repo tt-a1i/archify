@@ -20,7 +20,7 @@ const semanticsTests = {
 };
 export function selectAffectedTests(owners, changed, available) {
   if (!Array.isArray(owners) || !Array.isArray(changed)) throw new Error('CI test selection must contain arrays');
-  const allowed = new Set(['renderer', 'viewer', 'viewer-artifacts', 'authoring', 'schema', 'pr', 'atlas', 'site', 'artifact', 'delta', 'readme', 'llms', 'changelog', 'policy', 'readme-assets', 'explainer', 'dsh-docs', 'corpus-replay', 'architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle', 'erd', 'class', 'tree', 'timeline', 'waterfall', ...Object.keys(semanticsTests)]);
+  const allowed = new Set(['code-analysis', 'renderer', 'viewer', 'viewer-artifacts', 'authoring', 'schema', 'pr', 'atlas', 'site', 'artifact', 'delta', 'readme', 'llms', 'changelog', 'policy', 'readme-assets', 'explainer', 'dsh-docs', 'corpus-replay', 'architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle', 'erd', 'class', 'tree', 'timeline', 'waterfall', ...Object.keys(semanticsTests)]);
   if (owners.some(owner => !allowed.has(owner))) throw new Error('Unknown CI test owner');
   if (changed.some(name => !/^test\/[^/]+\.test\.mjs$/.test(name))) throw new Error('Invalid changed test path');
   return available.filter(file => {
@@ -31,6 +31,7 @@ export function selectAffectedTests(owners, changed, available) {
         : owner === 'viewer' ? viewer.test(name)
           : owner === 'viewer-artifacts' ? ['gallery.test.mjs', 'readme-showcase.test.mjs', 'architecture-delta.test.mjs'].includes(name)
           : owner === 'atlas' ? name === 'code-analysis.test.mjs'
+          : owner === 'code-analysis' ? /^code-analysis.*\.test\.mjs$/.test(name)
           : owner === 'authoring' ? /^(authoring-|skill-|diagram-guide|delivery-contract|workflow-semantic-contract|ordinary-model-floor|guide|gallery|start-page)/.test(name)
             : owner === 'site' ? /^(gallery|guide-page|start-page|generated-artifact-xml)\.test\.mjs$/.test(name)
             : owner === 'artifact' ? name === 'generated-artifact-xml.test.mjs'
