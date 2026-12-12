@@ -140,6 +140,19 @@ for (const reciprocal of [false, true]) for (const hasTail of [false, true]) {
   });
 }
 
+test('declaring a reply first keeps the request and both proxy links direct', async t => {
+  const links = [
+    ['client', 'proxy', 'Request'], ['proxy', 'api', 'Forward'], ['api', 'proxy', 'Reply'],
+  ];
+  for (const order of [links, [...links].reverse()]) {
+    const layout = await render(t, [['client'], ['proxy'], ['api']], order);
+    assert.deepEqual(layout.connections.map(({ from, to }) => [from, to]),
+      order.map(([from, to]) => [from, to]), 'the report keeps the authored order and directions');
+    assertDirectLink(layout, 'client', 'proxy');
+    assertDirectLink(layout, 'proxy', 'api', true);
+  }
+});
+
 test('a displaced intermediate card keeps its reciprocal neighbor aligned', async t => {
   const layout = await render(t, [...triangleCards, ['d', [125, 60]], ['e', [150, 60]],
     ...['g', 'h', 'i'].map(id => [id, [140, 60]])], [
