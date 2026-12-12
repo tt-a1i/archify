@@ -542,13 +542,20 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
     return frameScene(occupants, segments);
   }
 
-  // Both placement passes depend on the frames as well as the messages.
   function frameScene(occupants, frames) {
-    return { occupants, frames, legacy: new WeakMap(), placements: new WeakMap() };
+    const scene = { occupants, frames, placements: new WeakMap() };
+    // Resolve message-driven moves before adjusting adjacent titles. Each
+    // adjustment reserves its new slot for all subsequent titles in the scene.
+    for (const frame of frames) {
+      scene.placements.set(frame, placeLegacySegmentLabel(frame, frame, scene));
+    }
+    for (const frame of frames) {
+      scene.placements.set(frame, placeSegmentLabel(frame, frame, scene));
+    }
+    return scene;
   }
 
   const segments = asArray(sequence.segments);
-  const originalScene = segments.length ? segmentLabelScene(asArray(sequence.messages)) : null;
 
   function segmentLabelPlacement(segment, label) {
     if (!isChangeMarked(segment)) return { label, rects: [label] };
@@ -564,57 +571,62 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
 
   const segmentLabelOverlaps = (placement, rect, gap) => placement.rects.some(box => rectsOverlap(box, rect, gap));
 
-  function legacySegmentLabelBox(segment, scene) {
-    let placement = scene.legacy.get(segment);
-    if (!placement) {
-      placement = placeLegacySegmentLabel(segment, segment, scene);
-      scene.legacy.set(segment, placement);
-    }
-    return placement;
+  const behindHeaders = label => layout.topY + layout.participantH - label.y > label.height / 2;
+  const mostlyInFrame = (label, frame) =>
+    Math.min(label.y + label.height, frame.to) - Math.max(label.y, frame.from) > label.height / 2;
+  const originalScene = segments.length ? segmentLabelScene(asArray(sequence.messages)) : null;
+
+  function nominalSegmentLabel(segment) {
+    return segmentLabelPlacement(segment, { x: 56, y: segment.from - 22, width: segmentLabelWidth(segment), height: 18 });
   }
 
-  function placeLegacySegmentLabel(segment, sourceSegment, { occupants: occupied, frames }) {
-    const labelW = segmentLabelWidth(segment);
-    let label = { x: 56, y: segment.from - 22, width: labelW, height: 18 };
-    let placement = segmentLabelPlacement(segment, label);
+  function titleObstacles(scene, sourceSegment, placementFor = other => segmentLabelBox(other, scene)) {
+    return [
+      ...scene.occupants.map(({ rect }) => rect),
+      ...headers,
+      ...scene.frames.filter(other => other !== sourceSegment).flatMap(other => placementFor(other).rects),
+    ];
+  }
+
+  function placeLegacySegmentLabel(segment, sourceSegment, scene) {
+    let placement = nominalSegmentLabel(segment);
     for (let attempt = 0; attempt < 4; attempt += 1) {
-      if (!occupied.some(({ rect }) => segmentLabelOverlaps(placement, rect, 2))) break;
-      label = { ...label, y: label.y - 22 };
-      placement = segmentLabelPlacement(segment, label);
+      if (!scene.occupants.some(({ rect }) => segmentLabelOverlaps(placement, rect, 2))) break;
+      placement = segmentLabelPlacement(segment, { ...placement.label, y: placement.label.y - 22 });
     }
-    if (!segmentLabelMisplaced(label, segment, sourceSegment, frames)) return placement;
-    // Abutting segments can leave no room on the border: the badge climbed
-    // behind the participant headers or into the previous segment, where it
-    // names the wrong phase. Its own frame's top-left corner, clear of messages,
-    // names the right one.
-    // Another segment's title normally sits on that segment's own top border,
-    // so its strip is taken too.
-    const otherTitles = frames.filter((other) => other !== sourceSegment)
-      .flatMap((other) => segmentLabelPlacement(other, { x: 56, y: other.from - 22, width: segmentLabelWidth(other), height: 18 }).rects);
-    const obstacles = [...occupied.map(({ rect }) => rect), ...otherTitles, ...headers];
+    const { label } = placement;
+    const climbedIntoFrame = label.y < segment.from - 22
+      && scene.frames.some(other => other !== sourceSegment && mostlyInFrame(label, other));
+    if (!behindHeaders(label) && !climbedIntoFrame) return placement;
+    // The first pass reserves nominal title strips while resolving upward moves.
+    return placeInsideSegment(segment, placement, titleObstacles(scene, sourceSegment, nominalSegmentLabel));
+  }
+
+  function placeInsideSegment(segment, fallback, obstacles) {
     for (let attempt = 0; attempt < 4; attempt += 1) {
-      const inside = { x: 56, y: segment.from + 4 + attempt * 22, width: labelW, height: 18 };
+      const inside = { ...fallback.label, y: segment.from + 4 + attempt * 22 };
       if (inside.y + inside.height > segment.to - 2) break;
       const candidate = segmentLabelPlacement(segment, inside);
-      if (!segmentLabelMisplaced(inside, segment, sourceSegment, frames)
+      if (!behindHeaders(inside)
         && !obstacles.some(rect => segmentLabelOverlaps(candidate, rect, 2))) return candidate;
     }
-    return placement;
+    return fallback;
   }
 
   function segmentLabelBox(segment, scene = originalScene) {
-    let placement = scene.placements.get(segment);
-    if (!placement) {
-      placement = placeSegmentLabel(segment, segment, scene);
-      scene.placements.set(segment, placement);
-    }
-    return placement;
+    return scene.placements.get(segment);
   }
 
   function placeSegmentLabel(segment, sourceSegment, scene = originalScene) {
-    const legacy = sourceSegment === segment ? legacySegmentLabelBox(segment, scene)
+    const legacy = sourceSegment === segment ? segmentLabelBox(segment, scene)
       : placeLegacySegmentLabel(segment, sourceSegment, scene);
     const { label } = legacy;
+    // A nominal title can name the preceding phase across a narrow gap.
+    // Overlapping frames alone don't qualify a nested title for this move.
+    if (label.y === segment.from - 22 && scene.frames.some(other => other !== sourceSegment
+      && other.to <= segment.from && mostlyInFrame(label, other))) {
+      return placeInsideSegment(segment, legacy, titleObstacles(scene, sourceSegment));
+    }
     const coveredHeaders = headers.filter(header => segmentLabelOverlaps(legacy, header, 0));
     if (!coveredHeaders.length || label.y + label.height > segment.from) return legacy;
 
@@ -630,13 +642,7 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
     // moving it deep into the phase would name the wrong part of the timeline.
     if (candidate.y > segment.from || bottom < segment.from || bottom > segment.to - 2) return legacy;
 
-    const obstacles = [
-      ...scene.occupants.map(({ rect }) => rect),
-      ...headers,
-      // Use actual legacy placements: another title may have climbed above its
-      // nominal slot. Using legacy placements keeps this non-recursive.
-      ...others.flatMap(other => legacySegmentLabelBox(other, scene).rects),
-    ];
+    const obstacles = titleObstacles(scene, sourceSegment);
     const placement = segmentLabelPlacement(segment, candidate);
     if (!obstacles.some(rect => segmentLabelOverlaps(placement, rect, 2))) return placement;
 
@@ -780,18 +786,6 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
     return scene.occupants.find(({ rect }) => hits(rect, 2))
       ?? (placement.badge && headerOccupants.find(({ rect }) => rectsOverlap(placement.badge, rect, 0)))
       ?? null;
-  }
-
-  // Even at its nominal position a title can sit mostly in the preceding
-  // segment. Only titles pushed upward need to check overlapping frames too.
-  function segmentLabelMisplaced(label, segment, sourceSegment, frames) {
-    const half = label.height / 2;
-    if (layout.topY + layout.participantH - label.y > half) return true;
-    const nominal = segment.from - 22;
-    if (label.y > nominal) return false;
-    return frames.some((other) => other !== sourceSegment
-      && (label.y < nominal || other.to <= segment.from)
-      && Math.min(label.y + label.height, other.to) - Math.max(label.y, other.from) > half);
   }
 
   const compositionFrames = asArray(sequence.segments).map((segment, index) => ({
