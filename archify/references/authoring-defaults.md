@@ -120,7 +120,9 @@ If retry creates a new attempt ID, leave the old attempt’s `failed` state with
 
 ## Class
 
-For Class omit `meta.viewBox` and keep the grid to three columns, or four only while types stay near the 180px default width: long members grow a type toward `layout.typeMaxW` (300px), and every extra column widens the canvas and shrinks all text toward the readability floor, so add rows instead. `layout.gapX` and `layout.typeMaxW` are the width controls.
+For a fresh Class grid, omit `meta.viewBox` and use three columns, or four when types stay near the 180px default. Aim for a canvas at most 1472px wide to keep desktop text above 6px. Long members can widen types to `layout.typeMaxW` (300px), so add rows before adding columns. Check `layout.gapX` and `layout.typeMaxW` if the grid is too wide.
+
+Place a protocol or base class and its subtypes in adjacent columns. Keep shared contract types in an outer column so dependencies avoid crossing inheritance routes. Use short relationship labels and omit dependency labels already expressed by typed fields or method signatures.
 
 ## Tree
 
