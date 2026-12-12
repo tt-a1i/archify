@@ -238,22 +238,36 @@ function interceptedRun(t, outcome, args = [], { daemon = false } = {}) {
 const childProcess = require('node:child_process');
 childProcess.spawn = (command, args, options) => {
   const child = new (require('node:events').EventEmitter)();
-  if (args.includes('--remote-debugging-port=0')) {
-    const kind = args.some(arg => arg.startsWith('--blink-settings=')) ? 'desktop' : 'standard';
-    child.stderr = new (require('node:stream').PassThrough)();
+  if (args.includes('--remote-debugging-pipe')) {
+    const { PassThrough } = require('node:stream');
+    const writePipe = new PassThrough();
+    const readPipe = new PassThrough();
+    child.stderr = new PassThrough();
+    child.stdio = [null, null, child.stderr, writePipe, readPipe];
     child.pid = 42;
     child.exitCode = child.signalCode = null;
     child.kill = signal => child.emit('exit', null, signal);
-    setImmediate(() => {
-      child.stderr.write('DevTools list');
-      child.stderr.write('ening on ws://127.0.0.1:1234/devtools/browser/' + kind + '\\n');
+    let buf = '';
+    writePipe.setEncoding('utf8');
+    writePipe.on('data', chunk => {
+      buf += chunk;
+      let idx;
+      while ((idx = buf.indexOf('\\0')) >= 0) {
+        const raw = buf.slice(0, idx);
+        buf = buf.slice(idx + 1);
+        if (!raw) continue;
+        const msg = JSON.parse(raw);
+        if (msg.method === 'Target.getTargets') {
+          readPipe.write(JSON.stringify({ id: msg.id, result: { targetInfos: [] } }) + '\\0');
+        }
+      }
     });
     return child;
   }
   const updateCache = options.env.ARCHIFY_UPDATE_CACHE_DIRECTORY;
   require('node:fs').writeFileSync(require('node:path').join(updateCache, 'fixture-update'), 'test receipt');
   console.log(JSON.stringify({ command, args, cwd: options.cwd, chrome: options.env.ARCHIFY_CHROME, updateCache,
-    standard: options.env.ARCHIFY_CHROME_WS_URL, desktop: options.env.ARCHIFY_CHROME_DESKTOP_WS_URL }));
+    standard: options.env.ARCHIFY_CHROME_DAEMON, desktop: options.env.ARCHIFY_CHROME_DESKTOP_DAEMON }));
   const outcome = ${JSON.stringify(outcome)};
   setImmediate(() => child.emit('close', outcome.status, outcome.signal));
   return child;
@@ -264,7 +278,7 @@ require('node:module').syncBuiltinESMExports();
     cwd: directory,
     encoding: 'utf8',
     env: { ...process.env, ARCHIFY_CHROME: process.execPath, ARCHIFY_CHROME_NO_DAEMON: daemon ? '0' : '1',
-      ARCHIFY_CHROME_WS_URL: 'stale', ARCHIFY_CHROME_DESKTOP_WS_URL: 'stale', ARCHIFY_UPDATE_CACHE_DIRECTORY: userCache },
+      ARCHIFY_CHROME_DAEMON: 'stale', ARCHIFY_CHROME_DESKTOP_DAEMON: 'stale', ARCHIFY_UPDATE_CACHE_DIRECTORY: userCache },
   });
   assert.equal(fs.readFileSync(path.join(userCache, 'preserved'), 'utf8'), 'existing cache');
   assert.deepEqual(fs.readdirSync(userCache), ['preserved']);
@@ -280,16 +294,25 @@ require('node:module').syncBuiltinESMExports();
   return result;
 }
 
-test('browser gate shares one endpoint per requested pointer mode with native WebSocket', t => {
+test('browser gate shares one authenticated daemon endpoint per requested pointer mode', t => {
   for (const desktop of [false, true]) {
     const file = desktop ? 'test/focus-browser.test.mjs' : 'test/i18n-browser.test.mjs';
     const result = interceptedRun(t, { status: 0 }, [file], { daemon: true });
     assert.equal(result.status, 0, result.stderr);
     const call = JSON.parse(result.stdout);
-    const enabled = typeof WebSocket === 'function';
-    if (supportsConcurrency) assert.ok(call.args.includes(`--test-concurrency=${enabled ? 4 : 2}`));
-    assert.equal(call.standard, enabled ? 'ws://127.0.0.1:1234/devtools/browser/standard' : undefined);
-    assert.equal(call.desktop, enabled && desktop ? 'ws://127.0.0.1:1234/devtools/browser/desktop' : undefined);
+    if (supportsConcurrency) assert.ok(call.args.includes('--test-concurrency=4'));
+    const std = JSON.parse(call.standard);
+    assert.equal(typeof std.socket, 'string');
+    assert.match(std.token, /^[a-f0-9]{64}$/);
+    if (desktop) {
+      const desk = JSON.parse(call.desktop);
+      assert.equal(typeof desk.socket, 'string');
+      assert.notEqual(desk.socket, std.socket);
+      assert.match(desk.token, /^[a-f0-9]{64}$/);
+      assert.notEqual(desk.token, std.token);
+    } else {
+      assert.equal(call.desktop, undefined);
+    }
   }
 });
 

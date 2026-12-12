@@ -300,13 +300,14 @@ ARCHIFY_CHROME="/path/to/chrome" pnpm run test:browser
 ```
 
 This command requires a usable Chrome/Chromium and fails when none is available.
-With native WebSocket support, the root and website browser gates share a
-headless Chrome process across files in one invocation. Each browser instance
-uses a separate incognito context. Suites that need desktop pointer settings
-share a second process. Set `ARCHIFY_CHROME_NO_DAEMON=1` to compare with
-independent processes. Tests requiring a fresh profile or process can pass
-`{ isolatedProcess: true }` to `ChromeVisualBrowser`. Custom launchers and
-environments always use the dedicated DevTools pipe.
+The root and website browser gates share a headless Chrome process over a
+private, token-authenticated local IPC daemon (`--remote-debugging-pipe`)
+across files in one invocation. Each browser instance uses a separate incognito
+context. Suites that need desktop pointer settings share a second process. Set
+`ARCHIFY_CHROME_NO_DAEMON=1` to compare with independent processes. Tests
+requiring a fresh profile or process can pass `{ isolatedProcess: true }` to
+`ChromeVisualBrowser`. Custom launchers and environments always use the
+dedicated DevTools pipe.
 
 The root gate's maintained file list is in `scripts/browser-test-inventory.mjs`; add new browser
 suites there so both workflows keep the same coverage. `pnpm run test:full`

@@ -8,4 +8,7 @@ if (integration && !chrome) throw new Error('Website browser tests require Chrom
 const files = process.argv.slice(2);
 const args = ['--test', '--test-name-pattern=real Chrome'];
 if (chrome && daemonEnabled()) args.push('--test-concurrency=10');
-process.exitCode = await runBrowserTests([...args, ...files], { chrome, cwd: process.cwd() });
+process.exitCode = await runBrowserTests([...args, ...files], {
+  chrome, cwd: process.cwd(),
+  explicitChrome: Object.prototype.hasOwnProperty.call(process.env, 'ARCHIFY_CHROME'),
+});

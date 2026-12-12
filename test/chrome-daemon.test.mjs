@@ -3,9 +3,10 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import test from 'node:test';
 import { ChromeVisualBrowser, findChrome, PipeCdp } from '../archify/bin/visual-check-browser.mjs';
-import { daemonEnabled, startChromeDaemon } from '../scripts/chrome-daemon.mjs';
+import { daemonEnabled, runBrowserTests, startChromeDaemon } from '../scripts/chrome-daemon.mjs';
 
 const chrome = process.env.ARCHIFY_CHROME ? findChrome() : null;
 
@@ -21,7 +22,7 @@ function setEnv(t, name, value) {
 test('custom launches, offline font checks and visual-check fault injection never use a daemon', async t => {
   // A bogus endpoint makes accidental reuse fail even without Chrome installed.
   setEnv(t, 'ARCHIFY_CHROME', process.execPath);
-  setEnv(t, 'ARCHIFY_CHROME_WS_URL', 'invalid');
+  setEnv(t, 'ARCHIFY_CHROME_DAEMON', 'invalid');
   setEnv(t, 'ARCHIFY_CHROME_NO_DAEMON', '0');
   let injected = false;
   const spawnImpl = (command, args, options) => {
@@ -41,12 +42,58 @@ test('custom launches, offline font checks and visual-check fault injection neve
   assert.ok(injected);
 });
 
+test('auto-discovered macOS desktop Chrome preserves Codex sandbox guard with or without daemon', async () => {
+  const macChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+  await assert.rejects(
+    startChromeDaemon(macChrome, { platform: 'darwin', env: { CODEX_SANDBOX: 'seatbelt' } }),
+    /macOS Codex sandbox/,
+  );
+  if (process.platform === 'darwin') {
+    const previousChrome = process.env.ARCHIFY_CHROME;
+    const previousSandbox = process.env.CODEX_SANDBOX;
+    const previousNoDaemon = process.env.ARCHIFY_CHROME_NO_DAEMON;
+    delete process.env.ARCHIFY_CHROME;
+    process.env.CODEX_SANDBOX = 'seatbelt';
+    try {
+      for (const noDaemon of ['0', '1']) {
+        process.env.ARCHIFY_CHROME_NO_DAEMON = noDaemon;
+        await assert.rejects(
+          runBrowserTests(['--version'], { chrome: macChrome, cwd: process.cwd(), explicitChrome: false }),
+          /macOS Codex sandbox/,
+        );
+      }
+    } finally {
+      if (previousChrome === undefined) delete process.env.ARCHIFY_CHROME;
+      else process.env.ARCHIFY_CHROME = previousChrome;
+      if (previousSandbox === undefined) delete process.env.CODEX_SANDBOX;
+      else process.env.CODEX_SANDBOX = previousSandbox;
+      if (previousNoDaemon === undefined) delete process.env.ARCHIFY_CHROME_NO_DAEMON;
+      else process.env.ARCHIFY_CHROME_NO_DAEMON = previousNoDaemon;
+    }
+  }
+});
+
 test('shared Chrome isolates same-origin state and emulation and releases contexts, process and profile', {
-  skip: chrome && daemonEnabled() ? false : 'Set ARCHIFY_CHROME and enable native WebSocket for daemon coverage.',
+  skip: chrome && daemonEnabled() ? false : 'Set ARCHIFY_CHROME and enable the Chrome daemon for coverage.',
 }, async t => {
   const daemon = await startChromeDaemon(chrome);
   t.after(() => daemon.stop());
-  setEnv(t, 'ARCHIFY_CHROME_WS_URL', daemon.url);
+  // Unauthenticated or wrong-token callers must be rejected immediately.
+  const rogue = net.createConnection(daemon.socketPath);
+  rogue.write(`${JSON.stringify({ auth: '0'.repeat(64) })}\0`);
+  const [rogueData] = await Promise.all([
+    new Promise((resolve) => {
+      let buf = '';
+      rogue.on('data', (chunk) => { buf += chunk; });
+      rogue.once('close', () => resolve(buf));
+      rogue.on('error', () => {});
+    }),
+  ]);
+  assert.equal(rogueData, '');
+  if (process.platform !== 'win32') {
+    assert.equal(fs.statSync(daemon.socketPath).mode & 0o777, 0o600);
+  }
+  setEnv(t, 'ARCHIFY_CHROME_DAEMON', daemon.endpoint);
   const server = http.createServer((req, res) => res.end('<!doctype html><title>shared origin</title>'));
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');

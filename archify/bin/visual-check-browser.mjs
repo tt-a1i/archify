@@ -1,8 +1,10 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createOwnedTempDirectory } from '../renderers/shared/owned-temp-directory.mjs';
+import { sameEntry } from '../renderers/shared/path-semantics.mjs';
 import { REMOVE_UPDATE_NOTICE_SCRIPT } from './update-notice.mjs';
 import {
   CHROME_NO_SANDBOX_ENV,
@@ -287,41 +289,83 @@ export class PipeCdp extends Cdp {
   }
 }
 
-class WsCdp extends Cdp {
-  constructor(endpoint, timeoutMs) {
+class DaemonCdp extends Cdp {
+  constructor(rawEndpoint, timeoutMs) {
     super();
-    if (!/^ws:\/\/127\.0\.0\.1:\d+\/devtools\/browser\/[\w-]+$/.test(endpoint)) {
-      throw new Error('Expected a loopback Chrome browser WebSocket endpoint');
+    let endpoint;
+    try {
+      endpoint = JSON.parse(rawEndpoint);
+    } catch {
+      throw new Error('Expected a JSON Chrome daemon endpoint');
     }
-    const socket = new WebSocket(endpoint);
+    if (!endpoint || typeof endpoint.socket !== 'string' || !endpoint.socket
+      || typeof endpoint.token !== 'string' || !/^[a-f0-9]{64}$/.test(endpoint.token)) {
+      throw new Error('Expected an authenticated local Chrome daemon endpoint');
+    }
+    this.buffer = '';
+    this.authenticated = false;
+    const socket = net.createConnection(endpoint.socket);
     this.socket = socket;
+    socket.setEncoding('utf8');
+    let settled = false;
     this.ready = new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
-        reject(new Error('Chrome DevTools WebSocket connection timed out'));
-        socket.close();
+        if (settled) return;
+        settled = true;
+        reject(new Error('Chrome DevTools daemon connection timed out'));
+        socket.destroy();
       }, timeoutMs);
-      socket.onopen = () => {
+      const fail = (error) => {
         clearTimeout(timer);
-        resolve();
-      };
-      socket.onerror = socket.onclose = () => {
-        clearTimeout(timer);
-        const error = new Error('Chrome DevTools WebSocket disconnected');
-        reject(error);
+        if (!settled) {
+          settled = true;
+          reject(error);
+        }
         this.failAll(error);
       };
+      this.onReady = () => {
+        clearTimeout(timer);
+        if (!settled) {
+          settled = true;
+          resolve();
+        }
+      };
+      socket.once('connect', () => {
+        socket.write(`${JSON.stringify({ auth: endpoint.token })}\0`);
+      });
+      socket.on('data', (chunk) => this.consume(chunk));
+      socket.on('error', (error) => fail(this.failure('daemon socket', error)));
+      socket.once('close', () => fail(new Error('Chrome DevTools daemon disconnected')));
     });
-    socket.onmessage = ({ data }) => {
+  }
+
+  consume(chunk) {
+    this.buffer += chunk;
+    let boundary;
+    while ((boundary = this.buffer.indexOf('\0')) >= 0) {
+      const raw = this.buffer.slice(0, boundary);
+      this.buffer = this.buffer.slice(boundary + 1);
+      if (!raw) continue;
       let message;
       try {
-        message = JSON.parse(data);
+        message = JSON.parse(raw);
       } catch (error) {
         this.failAll(error);
         this.close();
         return;
       }
+      if (!this.authenticated) {
+        if (message?.auth === 'ok') {
+          this.authenticated = true;
+          this.onReady();
+          continue;
+        }
+        this.failAll(new Error('Chrome DevTools daemon authentication failed'));
+        this.close();
+        return;
+      }
       this.dispatch(message);
-    };
+    }
   }
 
   failure(stage, error) {
@@ -331,20 +375,25 @@ class WsCdp extends Cdp {
 
   write(message, pending) {
     try {
-      if (this.socket.readyState !== WebSocket.OPEN) throw new Error('Chrome WebSocket is closed');
+      if (!this.authenticated || this.socket.destroyed || !this.socket.writable) {
+        throw new Error('Chrome daemon socket is closed');
+      }
       if (message.method === 'Browser.close') throw new Error('Cannot close a shared Chrome process');
       // Existing download callers omit the context when using a dedicated process.
       if (message.method === 'Browser.setDownloadBehavior') {
         message.params = { browserContextId: this.browserContextId, ...message.params };
       }
-      this.socket.send(JSON.stringify(message));
+      this.socket.write(`${JSON.stringify(message)}\0`, (error) => {
+        if (error) pending.fail(this.failure('daemon write', error));
+        else pending.writeCompleted = true;
+      });
     } catch (error) {
       pending.fail(error);
     }
   }
 
   close() {
-    this.socket.close();
+    if (!this.socket.destroyed) this.socket.end();
   }
 }
 
@@ -465,6 +514,20 @@ function isMacAppExecutable(file) {
   }
 }
 
+export function assertDesktopBrowserLaunchAllowed(chromePath, {
+  platform = process.platform,
+  env = process.env,
+} = {}) {
+  // Even in headless mode, a desktop Chromium app registers with macOS
+  // before its first DevTools reply. A restricted Codex launch can abort
+  // there and display a system crash dialog. Keep explicit runtimes usable.
+  if (platform === 'darwin' && env.CODEX_SANDBOX === 'seatbelt'
+    && !env.ARCHIFY_CHROME && isMacAppExecutable(chromePath)) {
+    throw new Error('Archify did not launch a desktop browser in the macOS Codex sandbox. '
+      + 'Retry this browser operation in an approved session outside the command sandbox.');
+  }
+}
+
 export class ChromeVisualBrowser {
   #profile;
   constructor(chromePath, options = {}) {
@@ -476,23 +539,16 @@ export class ChromeVisualBrowser {
       startupTimeoutMs = CHROME_STARTUP_TIMEOUT_MS,
       shutdownTimeoutMs = 1500,
     } = options;
-    // Even in headless mode, a desktop Chromium app registers with macOS
-    // before its first DevTools reply. A restricted Codex launch can abort
-    // there and display a system crash dialog. Keep explicit runtimes usable.
-    if (platform === 'darwin' && env.CODEX_SANDBOX === 'seatbelt'
-      && !env.ARCHIFY_CHROME && isMacAppExecutable(chromePath)) {
-      throw new Error('Archify did not launch a desktop browser in the macOS Codex sandbox. '
-        + 'Retry this browser operation in an approved session outside the command sandbox.');
-    }
-    const endpoint = options.desktop ? process.env.ARCHIFY_CHROME_DESKTOP_WS_URL : process.env.ARCHIFY_CHROME_WS_URL;
-    const shared = endpoint && typeof WebSocket === 'function' && process.env.ARCHIFY_CHROME_NO_DAEMON !== '1'
+    assertDesktopBrowserLaunchAllowed(chromePath, { platform, env });
+    const endpoint = options.desktop ? process.env.ARCHIFY_CHROME_DESKTOP_DAEMON : process.env.ARCHIFY_CHROME_DAEMON;
+    const shared = endpoint && process.env.ARCHIFY_CHROME_NO_DAEMON !== '1'
       && !options.isolatedProcess && !('spawnImpl' in options) && !('env' in options) && !('userDataDir' in options)
-      && (!env.ARCHIFY_CHROME || path.resolve(env.ARCHIFY_CHROME) === path.resolve(chromePath));
+      && (!env.ARCHIFY_CHROME || sameEntry(env.ARCHIFY_CHROME, chromePath).status === 'match');
     this.shutdownTimeoutMs = shutdownTimeoutMs;
     this.startupTimeoutMs = startupTimeoutMs;
     this.stderr = '';
     if (shared) {
-      this.cdp = new WsCdp(endpoint, startupTimeoutMs);
+      this.cdp = new DaemonCdp(endpoint, startupTimeoutMs);
       this.sessionPromise = this.attach();
       this.sessionPromise.catch(() => this.cdp.close());
       return;
@@ -543,7 +599,7 @@ export class ChromeVisualBrowser {
 
   async attach() {
     let target;
-    if (this.cdp instanceof WsCdp) {
+    if (this.cdp instanceof DaemonCdp) {
       await this.cdp.ready;
       const { browserContextId } = await this.cdp.send('Target.createBrowserContext', { disposeOnDetach: true });
       this.cdp.browserContextId = browserContextId;
@@ -905,7 +961,7 @@ export class ChromeVisualBrowser {
   }
 
   async finishClose() {
-    if (this.cdp instanceof WsCdp) {
+    if (this.cdp instanceof DaemonCdp) {
       try {
         if (this.browserContextId) {
           await this.cdp.send('Target.disposeBrowserContext', { browserContextId: this.browserContextId });
