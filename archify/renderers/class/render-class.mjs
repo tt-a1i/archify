@@ -44,6 +44,7 @@ import {
   isFinitePoint,
   legacyDefaultFromSide,
   legacyDefaultToSide,
+  measureLabelObstacleFix,
   normalizeRoutePoints,
   polylineSegments,
   properSegmentIntersection,
@@ -53,7 +54,6 @@ import {
   roundedPathSegments,
   routePointsValue,
   segmentIntersectsRect,
-  suggestLabelObstacleFix,
 } from '../shared/geometry.mjs';
 import { createRouter, hasAuthoredLabelPlacement } from '../architecture/routing.mjs';
 import { fallbackLabelRouteDistance, placeAutomaticLabels } from '../shared/automatic-labels.mjs';
@@ -950,11 +950,11 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
   }
 
   let pinnedLabelClearances;
-  function pinnedClassLabelsPreserved(candidate, candidateRelationships = relationships) {
+  function pinnedClassLabelsPreserved(candidate, candidateRelationships = relationships, movedLabelIndex) {
     const pinned = labelPlacement.labels.filter(({ relation }) => hasAuthoredLabelPlacement(relation));
     const newPins = candidateRelationships === relationships ? [] : candidateRelationships.flatMap((relation, index) =>
       relation.label && hasAuthoredLabelPlacement(relation) && !renderableRelationship(relationships[index]) ? [index] : []);
-    if (!pinned.length && !newPins.length) return true;
+    if (!pinned.length && !newPins.length && movedLabelIndex === undefined) return true;
     const halfStrokeFor = relation =>
       paintedRouteStrokeWidth(relation, RELATIONSHIP_STROKE_WIDTH, { removedOverridesEmphasis: true }) / 2;
     const tieTolerance = 0.0001;
@@ -982,6 +982,16 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
     const nextPaths = paths(candidateRelationships === relationships
       ? routeForPinnedLabel(candidate.pathFor, routable) : candidate.pathFor, candidateRelationships);
     const nextLabels = new Map(candidate.labelPlacement.labels.map(label => [label.relation, label]));
+    // An intentional label move may be far from its own route. Keep the mask
+    // clear of the painted line and competing routes without ranking distances.
+    if (movedLabelIndex !== undefined) {
+      const relation = candidateRelationships[movedLabelIndex];
+      const rect = nextLabels.get(relation);
+      if (!rect || !nextPaths.has(movedLabelIndex)) return false;
+      for (const [index, path] of nextPaths) {
+        if (drawnPathViolatesClearance(path, rect, index === movedLabelIndex ? halfStrokeFor(relation) : 4)) return false;
+      }
+    }
     for (const index of newPins) {
       const relation = candidateRelationships[index];
       const rect = nextLabels.get(relation);
@@ -992,6 +1002,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
         halfStrokeFor(relation), NEW_PINNED_LABEL_ROUTE_DISTANCE)) return false;
     }
     return pinnedLabelClearances.every(({ label, index, own, competingRoutes }) => {
+      if (index === movedLabelIndex) return true;
       const next = nextLabels.get(candidateRelationships[index]);
       const fixedPosition = Array.isArray(label.relation.labelAt);
       if (!next || (fixedPosition && (next.lx !== label.lx || next.ly !== label.ly))) return false;
@@ -1016,7 +1027,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
     });
   }
 
-  function classRelationshipSceneFits(candidate, boxes, canvas) {
+  function classRelationshipSceneFits(candidate, boxes, canvas, movedLabelIndex) {
     const { pathFor, connectionEndpointSide, labelPlacement: { labels, markers } } = candidate;
     if (hasMarkerCapacityViolation(boxes, candidate.inferredSides, candidate.busPaths)) return false;
     for (const relationship of routable) {
@@ -1033,11 +1044,13 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
       if (collectLabelCanvasOverflow({ labels: glyphs, viewBox: canvas, tolerance: 0 }).length) return false;
     }
     const typeBoxes = [...boxes.values()];
+    const movedLabel = labels.find(label => label.relationIndex === movedLabelIndex);
     if (markers.some(marker => typeBoxes.some(box => box.id !== marker.typeId && rectsOverlap(marker, box)))) return false;
     if (collectLabelCanvasOverflow({ labels, viewBox: canvas, tolerance: 0 }).length
-      || labels.some((label, index) => typeBoxes.some(box => rectsOverlap(label, box, -2))
+      || labels.some((label, index) => typeBoxes.some(box => rectsOverlap(label, box, label === movedLabel ? 0 : -2))
         || markers.some(box => rectsOverlap(label, box))
-        || labels.slice(index + 1).some(other => rectsOverlap(label, other, -2)))) return false;
+        || labels.slice(index + 1).some(other =>
+          rectsOverlap(label, other, label === movedLabel || other === movedLabel ? 0 : -2)))) return false;
     const shared = {
       relations: routable,
       endpointIds: new Set(boxes.keys()),
@@ -1061,7 +1074,10 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
       }).length
       || cleanAmbiguousCorridorProblems(shared).length
       || cleanRouteRhythmProblems(shared).length
-      || cleanLabelRouteClearanceProblems({ ...shared, labels }).length
+      || cleanLabelRouteClearanceProblems({
+        ...shared, labels: movedLabel && qualityProfile !== 'showcase' ? [movedLabel] : labels,
+        showcaseOnly: !movedLabel,
+      }).length
     ));
     if (hasRouteProblems || !pinnedClassLabelsPreserved(candidate)) return false;
     if (qualityProfile === 'showcase'
@@ -1086,15 +1102,16 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
   function compileRepairCandidate(diagram, options) {
     const candidate = compileClass(diagram, options);
     candidate.validateClassDiagram();
-    if (candidate.repairSceneFits() && pinnedClassLabelsPreserved(candidate.plan, candidate.relationships)) return candidate;
+    if (candidate.repairSceneFits(options.movedLabelIndex)
+        && pinnedClassLabelsPreserved(candidate.plan, candidate.relationships, options.movedLabelIndex)) return candidate;
   }
 
-  function verifyClassChanges(changes, { requireVisibleLegend = false } = {}) {
+  function verifyClassChanges(changes, { requireVisibleLegend = false, movedLabelIndex } = {}) {
     if (!canVerifyClassRepair()) return { exact: false, verified: false };
     exactEditProbes += 1;
     const probe = referenceProbe(cd, 'relationships', compileRepairCandidate, {
       template, sourceEvidence, qualityProfile, hasVisibleLegend: requireVisibleLegend || hasVisibleLegend(),
-      includeExactResult: true,
+      includeExactResult: true, movedLabelIndex,
     });
     return probe(changes, applyRepairChanges);
   }
@@ -1486,14 +1503,36 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
     problems.push(...cleanRouteRhythmProblems({ ...shared, routeHint: 'widen layout.gapX/gapY so every turn has room to read' }));
 
     const labelObstacles = [...types.values(), ...markers];
+    let remainingLabelProbes = 4;
+    const canProbeLabel = () => remainingLabelProbes > 0 && canVerifyClassRepair();
     for (const rect of labels) {
       for (const type of types.values()) {
         if (!rectsOverlap(rect, type, -2)) continue;
-        const hint = finiteTypeGeometry
-          ? `\n${suggestLabelObstacleFix(rect, rect.lx, rect.ly, type, 'type', viewBox, labelObstacles, {
-            strictObstacles: true,
-          })}` : '';
-        problems.push(`Label "${rect.label}" overlaps type "${type.id}" — adjust labelDx/labelDy/labelSegment or set labelAt.${hint}`);
+        const index = rect.relationIndex;
+        const path = `/relationships/${index}`;
+        const supportedFixes = [];
+        const repairFits = edit => {
+          if (!canProbeLabel()) return false;
+          remainingLabelProbes -= 1;
+          // labelAt overrides offsets and segment selection. Leave every field
+          // outside this particular suggestion exactly as the author supplied it.
+          const changes = Object.entries(edit).map(([field, value]) => ({
+            op: Object.hasOwn(rect.relation, field) ? 'replace' : 'add', path: `${path}/${field}`, value,
+          }));
+          if (!verifyClassChanges(changes, { movedLabelIndex: index }).verified) return false;
+          supportedFixes.push(changes.map(({ path, value }) =>
+            `set ${path} to ${Array.isArray(value) ? `[${value.join(', ')}]` : value}`).join(' and '));
+          return true;
+        };
+        const measured = finiteTypeGeometry && canProbeLabel()
+          ? measureLabelObstacleFix(rect, rect.lx, rect.ly, type, 'type', viewBox, labelObstacles, {
+            strictObstacles: true, repairFits,
+          }) : null;
+        // Exhausting the budget cannot establish that both slots are blocked.
+        const hint = measured && (supportedFixes.length || canProbeLabel()) ? `\n${measured.message}` : '';
+        fail(detail('layout/constraint',
+          `Label "${rect.label}" overlaps type "${type.id}" — adjust labelDx/labelDy/labelSegment or set labelAt.${hint}`,
+          { path, relationshipIndex: index }, { typeId: type.id }, supportedFixes));
       }
     }
     problems.push(...cleanLabelRouteClearanceProblems({ ...shared, labels }));
@@ -1877,10 +1916,10 @@ ${renderLegend()}
   }
 
   const plan = { busPaths, pathFor: routeForPinnedLabel(pathFor, routable), connectionEndpointSide, inferredSides, labelPlacement };
-  function repairSceneFits() {
+  function repairSceneFits(movedLabelIndex) {
     return [...types.values()].every(({ x, y, width, height }) =>
       isFinitePoint(x, y, width, height) && x >= 0 && y >= 0 && x + width <= viewBox[0] && y + height <= viewBox[1])
-      && classRelationshipSceneFits(plan, types, viewBox);
+      && classRelationshipSceneFits(plan, types, viewBox, movedLabelIndex);
   }
 
   return { validateClassDiagram, buildLayoutReport, renderSvg, repairSceneFits, plan, relationships };

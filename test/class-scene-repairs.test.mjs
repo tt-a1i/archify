@@ -7,6 +7,103 @@ function classType(id, pos, extra = {}) {
   return { id, label: id, kind: 'class', ...(pos && { pos }), ...extra };
 }
 
+function labelOnType() {
+  return {
+    meta: { viewBox: [800, 500], legend: { mode: 'hidden' } },
+    types: [
+      classType('a', [40, 110], { width: 120 }),
+      classType('b', [300, 110], { width: 120 }),
+      classType('c', [40, 300], { width: 120 }),
+    ],
+    relationships: [
+      { from: 'a', to: 'b', kind: 'association', label: 'owns', labelAt: [100, 130] },
+      { from: 'a', to: 'c', kind: 'association' },
+    ],
+  };
+}
+
+test('Class: label repairs avoid the competing route in both profiles', async t => {
+  const validate = fastShowcase(t, 'class');
+  const diagram = labelOnType();
+  const blocked = structuredClone(diagram);
+  blocked.relationships[0].labelAt = [100, 158];
+  assert.equal(failedDiagnostic(await validate(blocked), 'composition/label-route-clearance').evidence.clearancePx, 0);
+
+  for (const profile of ['showcase', 'standard']) {
+    const issue = failedDiagnostic(await validate(diagram, profile), 'layout/constraint');
+    assert.doesNotMatch(issue.message, /set labelAt \[100, 158\]/);
+    assert.match(issue.message, /set labelAt \[100, 102\]/);
+    assert.deepEqual(issue.supportedFixes, ['set /relationships/0/labelAt to [100, 102]']);
+    const repaired = applyExactFix(diagram, issue.supportedFixes[0]);
+    assert.equal((await validate(repaired, profile)).ok, true);
+  }
+
+  // Standard still allows a different pinned label 3px from the horizontal route.
+  Object.assign(diagram.relationships[1], { label: 'uses', labelAt: [220, 120] });
+  const issue = failedDiagnostic(await validate(diagram, 'standard'), 'layout/constraint');
+  assert.match(issue.message, /set labelAt \[100, 102\]/);
+  assert.doesNotMatch(issue.message, /set labelAt \[100, 158\]/);
+});
+
+test('Class: rounded absolute and relative label repairs must each clear the route by 4px', async t => {
+  const validate = fastShowcase(t, 'class');
+  // Only the lower slot fits. The 30px mask lands 4px or 3.75px from the vertical
+  // route depending on whether we round the anchor or retain the offset.
+  for (const [left, right, hint, fix] of [
+    [40, 299.5, 'set labelAt [119, 60]', 'set /relationships/0/labelAt to [119, 60]'],
+    [40.25, 300.25, 'set labelDy 37', 'set /relationships/0/labelDy to 37'],
+  ]) {
+    const diagram = labelOnType();
+    diagram.types[0].pos = [left, 12];
+    diagram.types[1].pos = [right, 12];
+    diagram.types[2].pos[0] = left;
+    delete diagram.relationships[0].labelAt;
+    Object.assign(diagram.relationships[0], { label: 'tag', labelDx: -111, labelDy: 9, labelSegment: 0 });
+    const issue = failedDiagnostic(await validate(diagram, 'standard'), 'layout/constraint');
+    assert.ok(issue.message.includes(hint), issue.message);
+    assert.doesNotMatch(issue.message, hint.includes('labelAt') ? /set labelDy/ : /set labelAt \[/);
+    assert.deepEqual(issue.supportedFixes, [fix]);
+    assert.equal((await validate(applyExactFix(diagram, fix))).ok, true);
+  }
+});
+
+test('Class: a label clamped to the canvas offers both offsets as one edit', async t => {
+  const validate = fastShowcase(t, 'class');
+  const diagram = labelOnType();
+  diagram.types[0].pos = [2, 12];
+  diagram.types[1].pos = [300, 12];
+  diagram.types[2].pos[0] = 2;
+  delete diagram.relationships[0].labelAt;
+  Object.assign(diagram.relationships[0], { label: 'tag', labelDx: -207, labelDy: 9 });
+  const issue = failedDiagnostic(await validate(diagram), 'layout/constraint');
+  assert.match(issue.message, /set labelDx -196 with labelDy 37/);
+  const offsets = issue.supportedFixes.filter(fix => fix.includes('labelD'));
+  assert.deepEqual(offsets, ['set /relationships/0/labelDx to -196 and set /relationships/0/labelDy to 37']);
+  assert.equal((await validate(applyExactFix(diagram, offsets[0]))).ok, true);
+});
+
+test('Class: label conflicts and exhausted repair budgets leave only qualitative advice', async t => {
+  const validate = fastShowcase(t, 'class');
+  const diagram = labelOnType();
+  Object.assign(diagram.relationships[1], { label: 'uses', labelAt: [100, 102] });
+  const crowded = failedDiagnostic(await validate(diagram), 'layout/constraint');
+  assert.doesNotMatch(crowded.message, /set labelAt \[/);
+  assert.deepEqual(crowded.supportedFixes, []);
+
+  // The marker above c rules out one slot, leaving five candidates for four probes.
+  diagram.relationships[1].labelAt = [100, 320];
+  diagram.types.push(classType('d', [300, 300], { width: 120 }));
+  diagram.relationships.push({ from: 'b', to: 'd', kind: 'association', label: 'reads', labelAt: [360, 130] });
+  const issues = (await validate(diagram)).diagnostics.filter(issue => issue.message.includes('overlaps type'));
+  assert.equal(issues.length, 3);
+  // Once the four probes are spent, don't claim to have ruled out untested slots.
+  assert.doesNotMatch(issues[2].message, /no placement directly above or below/);
+  for (const issue of issues) {
+    assert.match(issue.message, /adjust labelDx/);
+    assert.doesNotMatch(issue.message, /set labelAt \[/);
+    assert.deepEqual(issue.supportedFixes, []);
+  }
+});
 
 test('Class: a type flush with a decimal canvas edge is not clipped, a real overflow still is', async t => {
   // 80.4 + 240.3 is 320.7 in decimal and 320.70000000000005 in binary, so an exact comparison
