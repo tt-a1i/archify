@@ -10558,8 +10558,11 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       // plans the timeline and per-element keyframes; viewer.css owns looks.
       var SVG_NS = 'http://www.w3.org/2000/svg';
       var choreography = svg ? (svg.getAttribute('data-motion-choreography') || 'relay') : 'relay';
-      // Authors can slow the planned timeline to the calm pace (0.5x speed =
-      // 2x duration). Everything downstream scales from this one factor.
+      // Authors can slow the Live timetable to the calm pace: the planned
+      // timeline and its keyframe percentages stay on the normal clock, and
+      // only the emitted CSS duration and absolute delays stretch by `pace`
+      // (2x for "slow"). Keeping the plan clock unscaled leaves window merging,
+      // node-pulse continuity and the Story shot clock untouched.
       var pace = svg && svg.getAttribute('data-motion-pace') === 'slow' ? 2 : 1;
       var RELAY = {
         speed: 280,
@@ -10672,29 +10675,6 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           windows[id].forEach(function (window) { window.start *= scale; window.end *= scale; });
         });
         return span * scale;
-      }
-      // Slow motion is a uniform stretch of the finished timeline: every second
-      // value (departures, travel, windows, playhead, replay fills) and the
-      // cycle grow by the same factor, so keyframe percentages and absolute
-      // delays stay in lockstep. Layout and geometry never see this.
-      function paceScalePlan(records, windows, extras, span) {
-        if (pace === 1) return span;
-        records.forEach(function (record) {
-          if (!record.active) return;
-          record.depart *= pace;
-          record.travel *= pace;
-        });
-        Object.keys(windows).forEach(function (id) {
-          windows[id].forEach(function (window) { window.start *= pace; window.end *= pace; });
-        });
-        extras.forEach(function (element) {
-          if (!element.timing) return;
-          element.timing.start *= pace;
-          element.timing.end *= pace;
-          element.timing.settle *= pace;
-        });
-        if (extras.playhead) { extras.playhead.lead *= pace; extras.playhead.sweep *= pace; }
-        return span * pace;
       }
       function nodeShapes() {
         var shapes = Object.create(null);
@@ -10997,7 +10977,6 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           }, 0);
           span = scalePlan(records, windows, span);
         }
-        span = paceScalePlan(records, windows, extras, span);
         records.forEach(function (record) {
           if (record.active) return;
           record.layers.forEach(function (layer) { layer.flow.remove(); });
@@ -11005,7 +10984,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         });
         var active = records.filter(function (record) { return record.active; });
         if (!active.length && !extras.length) return;
-        var cycle = Math.max(RELAY.minCycle * pace, span + (RELAY.land + RELAY.rest) * pace);
+        var cycle = Math.max(RELAY.minCycle, span + RELAY.land + RELAY.rest);
         if (choreography === 'sequence') {
           sequencePlan = {
             cycle: cycle,
@@ -11016,21 +10995,21 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           };
         }
         writeKeyframes(active, windows, extras, cycle);
-        svg.style.setProperty('--flow-cycle', cycle.toFixed(3) + 's');
-        html.style.setProperty('--flow-cycle-chrome', cycle.toFixed(3) + 's');
+        svg.style.setProperty('--flow-cycle', (cycle * pace).toFixed(3) + 's');
+        html.style.setProperty('--flow-cycle-chrome', (cycle * pace).toFixed(3) + 's');
         active.forEach(function (record) {
           var gap = Math.min(0.22, record.travel * 0.28);
           record.layers.forEach(function (layer) {
             var flow = layer.flow;
             flow.style.setProperty('--flow-len', record.len.toFixed(1) + 'px');
-            flow.style.setProperty('--flow-delay', (record.depart + (layer.packet || 0) * gap).toFixed(3) + 's');
+            flow.style.setProperty('--flow-delay', ((record.depart + (layer.packet || 0) * gap) * pace).toFixed(3) + 's');
             flow.style.setProperty('--flow-dash', layer.dash.toFixed(1) + 'px');
             flow.style.setProperty('--flow-shift', layer.shift.toFixed(1) + 'px');
             flow.style.setProperty('--flow-name', 'archify-relay-' + layer.kind + '-' + record.index);
             if (layer.dasharray) flow.style.setProperty('--flow-dasharray', layer.dasharray);
           });
           if (record.ripple) {
-            record.ripple.style.setProperty('--flow-delay', (record.depart + record.travel).toFixed(3) + 's');
+            record.ripple.style.setProperty('--flow-delay', ((record.depart + record.travel) * pace).toFixed(3) + 's');
             record.ripple.style.setProperty('--flow-name', 'archify-relay-ripple');
           }
         });

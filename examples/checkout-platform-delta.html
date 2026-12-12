@@ -17346,6 +17346,12 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       // plans the timeline and per-element keyframes; viewer.css owns looks.
       var SVG_NS = &#39;http://www.w3.org/2000/svg&#39;;
       var choreography = svg ? (svg.getAttribute(&#39;data-motion-choreography&#39;) || &#39;relay&#39;) : &#39;relay&#39;;
+      // Authors can slow the Live timetable to the calm pace: the planned
+      // timeline and its keyframe percentages stay on the normal clock, and
+      // only the emitted CSS duration and absolute delays stretch by `pace`
+      // (2x for &quot;slow&quot;). Keeping the plan clock unscaled leaves window merging,
+      // node-pulse continuity and the Story shot clock untouched.
+      var pace = svg &amp;&amp; svg.getAttribute(&#39;data-motion-pace&#39;) === &#39;slow&#39; ? 2 : 1;
       var RELAY = {
         speed: 280,
         minTravel: 0.42,
@@ -17777,21 +17783,21 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           };
         }
         writeKeyframes(active, windows, extras, cycle);
-        svg.style.setProperty(&#39;--flow-cycle&#39;, cycle.toFixed(3) + &#39;s&#39;);
-        html.style.setProperty(&#39;--flow-cycle-chrome&#39;, cycle.toFixed(3) + &#39;s&#39;);
+        svg.style.setProperty(&#39;--flow-cycle&#39;, (cycle * pace).toFixed(3) + &#39;s&#39;);
+        html.style.setProperty(&#39;--flow-cycle-chrome&#39;, (cycle * pace).toFixed(3) + &#39;s&#39;);
         active.forEach(function (record) {
           var gap = Math.min(0.22, record.travel * 0.28);
           record.layers.forEach(function (layer) {
             var flow = layer.flow;
             flow.style.setProperty(&#39;--flow-len&#39;, record.len.toFixed(1) + &#39;px&#39;);
-            flow.style.setProperty(&#39;--flow-delay&#39;, (record.depart + (layer.packet || 0) * gap).toFixed(3) + &#39;s&#39;);
+            flow.style.setProperty(&#39;--flow-delay&#39;, ((record.depart + (layer.packet || 0) * gap) * pace).toFixed(3) + &#39;s&#39;);
             flow.style.setProperty(&#39;--flow-dash&#39;, layer.dash.toFixed(1) + &#39;px&#39;);
             flow.style.setProperty(&#39;--flow-shift&#39;, layer.shift.toFixed(1) + &#39;px&#39;);
             flow.style.setProperty(&#39;--flow-name&#39;, &#39;archify-relay-&#39; + layer.kind + &#39;-&#39; + record.index);
             if (layer.dasharray) flow.style.setProperty(&#39;--flow-dasharray&#39;, layer.dasharray);
           });
           if (record.ripple) {
-            record.ripple.style.setProperty(&#39;--flow-delay&#39;, (record.depart + record.travel).toFixed(3) + &#39;s&#39;);
+            record.ripple.style.setProperty(&#39;--flow-delay&#39;, ((record.depart + record.travel) * pace).toFixed(3) + &#39;s&#39;);
             record.ripple.style.setProperty(&#39;--flow-name&#39;, &#39;archify-relay-ripple&#39;);
           }
         });
@@ -36216,6 +36222,12 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       // plans the timeline and per-element keyframes; viewer.css owns looks.
       var SVG_NS = &#39;http://www.w3.org/2000/svg&#39;;
       var choreography = svg ? (svg.getAttribute(&#39;data-motion-choreography&#39;) || &#39;relay&#39;) : &#39;relay&#39;;
+      // Authors can slow the Live timetable to the calm pace: the planned
+      // timeline and its keyframe percentages stay on the normal clock, and
+      // only the emitted CSS duration and absolute delays stretch by `pace`
+      // (2x for &quot;slow&quot;). Keeping the plan clock unscaled leaves window merging,
+      // node-pulse continuity and the Story shot clock untouched.
+      var pace = svg &amp;&amp; svg.getAttribute(&#39;data-motion-pace&#39;) === &#39;slow&#39; ? 2 : 1;
       var RELAY = {
         speed: 280,
         minTravel: 0.42,
@@ -36647,21 +36659,21 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           };
         }
         writeKeyframes(active, windows, extras, cycle);
-        svg.style.setProperty(&#39;--flow-cycle&#39;, cycle.toFixed(3) + &#39;s&#39;);
-        html.style.setProperty(&#39;--flow-cycle-chrome&#39;, cycle.toFixed(3) + &#39;s&#39;);
+        svg.style.setProperty(&#39;--flow-cycle&#39;, (cycle * pace).toFixed(3) + &#39;s&#39;);
+        html.style.setProperty(&#39;--flow-cycle-chrome&#39;, (cycle * pace).toFixed(3) + &#39;s&#39;);
         active.forEach(function (record) {
           var gap = Math.min(0.22, record.travel * 0.28);
           record.layers.forEach(function (layer) {
             var flow = layer.flow;
             flow.style.setProperty(&#39;--flow-len&#39;, record.len.toFixed(1) + &#39;px&#39;);
-            flow.style.setProperty(&#39;--flow-delay&#39;, (record.depart + (layer.packet || 0) * gap).toFixed(3) + &#39;s&#39;);
+            flow.style.setProperty(&#39;--flow-delay&#39;, ((record.depart + (layer.packet || 0) * gap) * pace).toFixed(3) + &#39;s&#39;);
             flow.style.setProperty(&#39;--flow-dash&#39;, layer.dash.toFixed(1) + &#39;px&#39;);
             flow.style.setProperty(&#39;--flow-shift&#39;, layer.shift.toFixed(1) + &#39;px&#39;);
             flow.style.setProperty(&#39;--flow-name&#39;, &#39;archify-relay-&#39; + layer.kind + &#39;-&#39; + record.index);
             if (layer.dasharray) flow.style.setProperty(&#39;--flow-dasharray&#39;, layer.dasharray);
           });
           if (record.ripple) {
-            record.ripple.style.setProperty(&#39;--flow-delay&#39;, (record.depart + record.travel).toFixed(3) + &#39;s&#39;);
+            record.ripple.style.setProperty(&#39;--flow-delay&#39;, ((record.depart + record.travel) * pace).toFixed(3) + &#39;s&#39;);
             record.ripple.style.setProperty(&#39;--flow-name&#39;, &#39;archify-relay-ripple&#39;);
           }
         });
