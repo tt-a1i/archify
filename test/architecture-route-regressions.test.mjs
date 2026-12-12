@@ -6,12 +6,13 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { compileArchitecture } from '../archify/renderers/architecture/architecture-compiler.mjs';
 import { automaticComponentPositions } from '../archify/renderers/architecture/automatic-placement.mjs';
 import { placeAutomaticLabels } from '../archify/renderers/shared/automatic-labels.mjs';
 import { arrowheadTriangle, maskCoversArrowhead } from '../archify/renderers/shared/arrowhead.mjs';
 import { drawnPathRectClearance, prepareCrossingPath } from '../archify/renderers/shared/route-crossings.mjs';
 import { measuredCrossingPairs, routeSpanMeasures, sharedNeighborCandidates } from '../archify/renderers/architecture/automatic-placement-candidates.mjs';
-import { connectionLabelBoxAt, createArchitectureRouter, parallelRunMeasures } from '../archify/renderers/architecture/routing.mjs';
+import { connectionLabelBoxAt, createArchitectureRouter, parallelRunMeasures, routeStrokeWidth } from '../archify/renderers/architecture/routing.mjs';
 import { frameBorderSegments, properSegmentIntersection, rectsOverlap, roundedPath, roundedPathSegments, segmentRectClearance } from '../archify/renderers/shared/geometry.mjs';
 
 const fixtureUrl = name => new URL(`fixtures/architecture-route-regressions/${name}.json`, import.meta.url);
@@ -570,6 +571,15 @@ for (const name of ['fixed-canvas-overflow', 'fixed-canvas-false-membership', 'f
     }
   });
 }
+
+test('inferred boundary titles clear the incoming arrowhead as well as its shaft', () => {
+  const spec = JSON.parse(readFileSync(new URL('../archify/examples/deployment-auto.architecture.json', import.meta.url)));
+  const { composition } = compileArchitecture(spec);
+  const { title } = composition.titles.boundaries.find(frame => frame.wraps.includes('db') && frame.wraps.length === 1);
+  const { points, relation } = composition.routes.find(route => route.relation.to === 'db');
+  const { bounds } = arrowheadTriangle(points.at(-1), points.at(-2), routeStrokeWidth(relation));
+  assert.ok(!rectsOverlap(title, bounds, 4), JSON.stringify({ title, bounds }));
+});
 
 for (const name of ['label-masks-neighbor-arrowhead', 'label-relocation-masks-return-arrowhead', 'pin-skips-arrowhead-clearance', 'repeated-endpoint-arrowhead']) {
   test(`automatic labels keep every arrowhead visible in ${name}`, async () => {

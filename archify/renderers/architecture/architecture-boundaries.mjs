@@ -173,13 +173,14 @@ export function createBoundaryLayout({
   // text. Keep the left rail position when it is clear; otherwise slide the title
   // along its rail to the nearest clear position inside the frame.
   function slideTitleOffRoutes(boundary, title, placedTitles, {
-    titleRouteSegments, boxes, connectionLabels, allowBottomRail = whollyInferred || changeMarkedDiagram,
+    titleRouteSegments, boxes, connectionLabels, arrowBounds = [], allowBottomRail = whollyInferred || changeMarkedDiagram,
   }) {
     if (!enforcesBoundaryTitleComposition && !changeMarkedDiagram) return;
     const footprint = title.width + changeFrameBadgeWidth(boundary);
     const clear = (x, y = title.y) => {
       const rect = { ...title, x, y, width: footprint };
       return !titleRouteSegments.some((segment) => segmentIntersectsRect(segment, rect, 2))
+        && !arrowBounds.some(bounds => rectsOverlap(rect, bounds, layout.boundaryLabelClearance))
         && ![...placedTitles, ...boxes.values(), ...connectionLabels].some((other) => rectsOverlap(rect, other));
     };
     if (clear(title.x)) return;
@@ -188,7 +189,7 @@ export function createBoundaryLayout({
     const band = titleRouteSegments.filter(({ start, end }) => (
       Math.max(start[1], end[1]) >= title.y - 2 && Math.min(start[1], end[1]) <= title.y + title.height + 2
     ));
-    const labelBlockers = connectionLabels.filter((label) => (
+    const labelBlockers = [...connectionLabels, ...arrowBounds].filter((label) => (
       label.y < title.y + title.height && label.y + label.height > title.y
     ));
     const x = [right, ...band.flatMap(({ start, end }) => [

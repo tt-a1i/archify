@@ -542,6 +542,7 @@ export function createArchitectureComposition({
       relation, relationIndex, label: relation.label,
       ...connectionLabelBoxAt(relation, labelAt || labelPoint(relation, points)),
     }] : []);
+    const arrowheads = auto && !arch.meta?.viewBox ? routeArrowheads(routes) : [];
     let { titles, viewBox } = fixedScene ?? {};
     if (titles == null || viewBox == null) {
       // Include route extents too. Fitting cards and labels alone can clip an
@@ -550,6 +551,7 @@ export function createArchitectureComposition({
       titles ??= resolveBoundaryTitles({
         boxes,
         connectionLabels: labels,
+        arrowBounds: whollyInferred ? arrowheads.flatMap(({ marker }) => marker ? [marker.bounds] : []) : [],
         titleRouteSegments: routes.flatMap(({ points }) => polylineSegments(points)),
       }, geometry, measuredBoundaries);
       viewBox ??= arch.meta?.viewBox || autoViewBoxFor(boxes, titles.boundaries, geometry);
@@ -558,7 +560,6 @@ export function createArchitectureComposition({
     const protectedEndpoints = new Map(whollyInferred ? routes
       .filter(({ relation }) => relation.label && hasAutomaticRouteGeometry(relation))
       .map(route => [route.relationIndex, endpointLabelZones(route)]) : []);
-    const arrowheads = auto && !arch.meta?.viewBox ? routeArrowheads(routes) : [];
     const showcase = qualityProfile === 'showcase';
     const hitEndpoint = !showcase && labels.some(label => protectedEndpoints.get(label.relationIndex)
       ?.some(zone => rectsOverlap(label, zone)) || arrowheads.some(({ marker }) => maskCoversArrowhead(label, marker)));
