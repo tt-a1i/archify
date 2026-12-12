@@ -2,7 +2,7 @@ import { arrowheadForPath, fixedArrowheadScales, labelArrowheadMaskPairs } from 
 import { changeMarkerDefinitions, changeMarkerFor } from '../shared/change-marks.mjs';
 import { validateCrossCollectionContracts } from '../shared/diagram-semantics.mjs';
 import {
-  recordDiagnostic, throwDiagnosticError, withDiagnosticRecordingSuppressed,
+  recordDiagnostic, throwDiagnosticError, withDiagnosticRecordingSuppressed, withIsolatedDiagnosticRecording,
 } from '../shared/diagnostics.mjs';
 import { validateEngineeringProfile } from '../shared/engineering-profiles.mjs';
 import {
@@ -1243,6 +1243,25 @@ function stackExitPassage(workflow, chain) {
 }
 
 function compileWorkflowWithFeedback(options) {
+  // A clear port can crowd a later arrival or force a crossing elsewhere.
+  // Track probes across all layout retries, then replay the original scene
+  // once without them only if the complete plan failed.
+  const portProbe = { used: false };
+  const diagnostics = [];
+  const first = withIsolatedDiagnosticRecording(() => compileWithStackExitFeedback({
+    ...options, layoutFeedback: { ...options.layoutFeedback, portProbe },
+  }), { diagnostics });
+  if (!first.ok && portProbe.used) {
+    const fallback = withDiagnosticRecordingSuppressed(() => compileWithStackExitFeedback({
+      ...options, discoverFixes: false,
+    }));
+    if (fallback.ok) return fallback;
+  }
+  for (const diagnostic of diagnostics) recordDiagnostic(diagnostic);
+  return first;
+}
+
+function compileWithStackExitFeedback(options) {
   const first = compileWithAutomaticSizing(options);
   const { workflow } = options;
   if (first.ok || workflow?.schema_version !== 2) return first;

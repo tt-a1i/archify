@@ -1,7 +1,7 @@
 import { throwDiagnosticError, withDiagnosticRecordingSuppressed } from '../shared/diagnostics.mjs';
 import {
   anchor, automaticPortSpread, chosenSide, collectAmbiguousCorridors,
-  collectArrowheadCollisions, isFinitePoint, joinRoutePoints,
+  collectArrowheadCollisions, hasAuthoredLabelPlacement, isFinitePoint, joinRoutePoints,
   legacyDefaultFromSide as defaultFromSide, legacyDefaultToSide as defaultToSide,
   normalizeRoutePoints, polylineBendContacts, polylinePath, rectsOverlap,
   routeHonorsEndpointSides, segmentRectClearance,
@@ -690,7 +690,8 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
   }
 
   function automaticPortCandidates(edge, node, side, preferred, counterpart) {
-    if ((!independentAutomaticRoute(edge) && !layoutFeedback.reverseSourcePorts)
+    const independent = independentAutomaticRoute(edge);
+    if ((!independent && !layoutFeedback.reverseSourcePorts)
       || !isReadableAutomaticRoute(edge) || edge.labelAt) return [preferred];
     const clear = automaticPortClearance(edge, node, side);
     if (clear(preferred)) return [preferred];
@@ -699,14 +700,25 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     const center = anchor(node, side);
     const candidates = [];
     const extent = verticalSide ? node.height : node.width;
+    const cornerGutter = 16;
+    const limit = extent / 2 - cornerGutter;
     const direction = (verticalSide ? counterpart.cy : counterpart.cx) >= center[axis] ? 1 : -1;
-    for (let offset = 0; offset <= extent / 2 - 16; offset += TRACK_PITCH_PX) {
+    function tryOffset(offset) {
       for (const sign of [direction, -direction]) {
         const point = [...center];
         point[axis] += sign * offset;
         if (clear(point) && !candidates.some((candidate) => candidate[axis] === point[axis])) candidates.push(point);
       }
+    }
+    for (let offset = 0; offset <= limit; offset += TRACK_PITCH_PX) {
+      tryOffset(offset);
       if (candidates.length >= 2) return candidates.slice(0, 2);
+    }
+    // A clear slot can lie entirely between the last pitch and the corner gutter.
+    if (layoutFeedback.portProbe && !candidates.length && limit > 0 && limit % TRACK_PITCH_PX !== 0
+      && independent && !hasAuthoredLabelPlacement(edge)) {
+      tryOffset(limit);
+      if (candidates.length) layoutFeedback.portProbe.used = true;
     }
     return candidates.length ? candidates : [preferred];
   }
