@@ -6,7 +6,7 @@ import {
 } from '../shared/diagnostics.mjs';
 import { validateEngineeringProfile } from '../shared/engineering-profiles.mjs';
 import {
-  arrowClassMap, asArray, hasAuthoredLabelPlacement, isFinitePoint, rectsOverlap, roundedPathSegments,
+  arrowClassMap, asArray, isFinitePoint, rectsOverlap, roundedPathSegments,
 } from '../shared/geometry.mjs';
 import { measureLegend } from '../shared/legend.mjs';
 import {
@@ -1223,19 +1223,22 @@ function acceptInwardGapOrRestore(result, options) {
 function compileWorkflowWithFeedback(options) {
   const first = compileWithAutomaticSizing(options);
   const { workflow } = options;
-  if (first.ok || workflow?.schema_version !== 2
-    || first.diagnostics.some(d => d.severity !== 'warning' && !ROUTE_ORDER_CODES.has(d.code))
+  if (first.ok || workflow?.schema_version !== 2) return first;
+  const errors = first.diagnostics.filter(d => d.severity !== 'warning');
+  const arrowCollision = 'composition/arrowhead-collision';
+  if (errors.some(d => !ROUTE_ORDER_CODES.has(d.code) && d.code !== arrowCollision)
     || (singleColumnChain(workflow)?.exits.length ?? 0) < 2
     || workflow.edges.some(edge => hasAuthoredRouteAssertions(edge)
-      || hasAuthoredLabelPlacement(edge) || edge.bias !== undefined)) return first;
+      || edge.labelAt !== undefined || edge.labelSegment !== undefined || edge.bias !== undefined)) return first;
 
-  // One-edge retries cannot untangle several arrivals at a shared outcome.
-  // Nest the exits together, including a fresh width pass for sublabels on
-  // the new canvas. Keep the original diagnostics unless the whole plan passes.
-  const nested = withDiagnosticRecordingSuppressed(() => compileWithAutomaticSizing({
-    ...options, discoverFixes: false, layoutFeedback: { ...options.layoutFeedback, nestStackExits: true },
+  // Short exits can crowd out other arrowheads. Retry in canonical order
+  // for those collisions, or nest the exits to separate crossing routes.
+  const retry = errors.some(d => d.code === arrowCollision)
+    ? { canonicalStackExits: true } : { nestStackExits: true };
+  const candidate = withDiagnosticRecordingSuppressed(() => compileWithAutomaticSizing({
+    ...options, discoverFixes: false, layoutFeedback: { ...options.layoutFeedback, ...retry },
   }));
-  return nested.ok ? nested : first;
+  return candidate.ok ? candidate : first;
 }
 
 function compileWithAutomaticSizing(options) {

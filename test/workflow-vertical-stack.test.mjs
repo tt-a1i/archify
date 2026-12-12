@@ -101,6 +101,20 @@ test('five terminal outcomes keep every branch and remeasure automatic text afte
   assert.deepEqual(compile(document).receipt, receipt);
 });
 
+test('relative offsets move only the chosen label on converging exits', () => {
+  const { document } = releaseStack();
+  const { receipt } = compile(document);
+  for (const offset of [{ labelDx: 0 }, { labelDx: 1 }, { labelDy: 1 }]) {
+    const input = structuredClone(document);
+    const exit = Object.assign(input.edges.at(-1), offset);
+    const expected = structuredClone(receipt);
+    const label = expected.labels.find(label => label.edge === exit.id);
+    label.x += offset.labelDx ?? 0;
+    label.y += offset.labelDy ?? 0;
+    assert.deepEqual(compile(input).receipt, expected);
+  }
+});
+
 test('a failed nested layout keeps the original route conflicts when text width is fixed', () => {
   const { document } = releaseStack();
   document.nodes.find(n => n.id === 'undo').width = 92;
@@ -109,8 +123,8 @@ test('a failed nested layout keeps the original route conflicts when text width 
   assert.deepEqual(document, before);
   assert.equal(result.ok, false);
   assert.ok(result.diagnostics.some(d => d.code === 'composition/proper-crossing'));
-  // An explicit zero keeps the label in place and rules out the nested attempt.
-  document.edges.at(-1).labelDx = 0;
+  // Pin the default lane-gap bias to rule out nesting without moving the exit.
+  document.edges.at(-1).bias = 0.5;
   const ordinary = compileWorkflow({ workflow: document });
   assert.deepEqual(result.diagnostics, ordinary.diagnostics);
 });
@@ -122,6 +136,27 @@ function workflowWithExit() {
   document.edges.push({ from: 'review', to: 'cancel' });
   return document;
 }
+
+test('compact stacks keep automatic exits clear at a shared outcome below either side', () => {
+  for (const [ids, col, targetCol] of [['abcd', 2, 1], ['abcdef', 1, 2]]) {
+    const stages = [...ids];
+    const document = workflowWithExit();
+    document.groups = [];
+    const target = document.nodes.at(-1);
+    target.col = targetCol;
+    document.nodes = [
+      ...stages.map(id => ({ id, label: id, type: 'backend', lane: 'release', col })),
+      target,
+    ];
+    document.edges = [
+      ...stages.slice(1).map((to, i) => ({ from: stages[i], to })),
+      ...stages.map(from => ({ from, to: target.id })),
+    ];
+    const { receipt } = compile(document);
+    assert.deepEqual(receipt.diagnostics, []);
+    assert.equal(receipt.edges.filter(edge => edge.to === target.id).length, stages.length);
+  }
+});
 
 test('a terminal branch respects explicit ports and keeps the single-lane stage spacing', () => {
   const document = workflowWithExit();
