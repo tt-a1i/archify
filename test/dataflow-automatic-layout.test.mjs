@@ -1092,6 +1092,76 @@ function dataflowFailure(options) {
   return { failure, diagnostics };
 }
 
+function crowdedStage() {
+  return {
+    schema_version: 1, diagram_type: 'dataflow',
+    meta: { title: 'Stage capacity', output: 'diagram.html', viewBox: [800, 370] },
+    stages: [{ label: 'Input' }, { label: 'Output' }],
+    nodes: [
+      { id: 'a', label: 'A', type: 'backend', stage: 0, row: 0 },
+      { id: 'c', label: 'C', type: 'backend', stage: 0 },
+    ],
+    flows: [],
+  };
+}
+
+function assertMoveOnly(issue) {
+  assert.equal(issue.code, 'dataflow/stage-capacity');
+  assert.deepEqual(issue.supportedFixes, ['Move node "c" to a stage with a free row and at least 10px of node clearance.']);
+  assert.ok(issue.message.includes(issue.supportedFixes[0]));
+  assert.doesNotMatch(issue.message, /Set row|yOffset|-46/);
+}
+
+test('stage capacity filters an offset that leaves a short flow and an overlapping label', async t => {
+  const diagram = crowdedStage();
+  diagram.flows.push({ from: 'a', to: 'c', label: 'Logs' });
+  const { receipt } = await inspect(t, diagram);
+  assertMoveOnly(receipt.diagnostics[0]);
+  Object.assign(diagram.nodes[1], { row: 1, yOffset: -46 });
+  const { receipt: rejected } = await inspect(t, diagram);
+  assert.ok(rejected.diagnostics.some(({ message }) => /too short \(10px; minimum 34px\)/.test(message)));
+  assert.ok(rejected.diagnostics.some(({ message }) => /Label "Logs" overlaps node "a"/.test(message)));
+});
+
+for (const connected of [false, true]) {
+  test(`stage capacity offers a row and offset that validate and render ${connected ? 'after a rejected slot' : 'without flows'}`, async t => {
+    const diagram = crowdedStage();
+    if (connected) {
+      // The taller neighbor supplies a second candidate with room for the flow.
+      diagram.nodes.push({ id: 'b', label: 'B', type: 'backend', stage: 1, row: 0, height: 96 });
+      diagram.flows.push({ from: 'a', to: 'c', label: 'Logs', labelDy: 30 });
+    }
+    const { receipt } = await inspect(t, diagram);
+    const issue = receipt.diagnostics.find(d => d.code === 'dataflow/stage-capacity');
+    const fix = issue.supportedFixes[1];
+    assert.equal(fix, `Set row to 1 and yOffset to ${connected ? -8 : -46} on node "c".`);
+    assert.ok(issue.message.includes(fix));
+    const [row, yOffset] = fix.match(/-?\d+/g).map(Number);
+    Object.assign(diagram.nodes[1], { row, yOffset });
+    const repaired = await inspect(t, diagram);
+    assert.equal(repaired.receipt.ok, true, JSON.stringify(repaired.receipt.diagnostics));
+    const rendered = await runCliInProcess(['render', 'dataflow', repaired.input, repaired.output], { env: repaired.env });
+    assert.equal(rendered.status, 0, rendered.stderr);
+  });
+}
+
+test('stage capacity checks the whole diagram even without an SVG verifier', () => {
+  const dataflow = crowdedStage();
+  const capacity = options => dataflowFailure({ dataflow, ...options }).failure.diagnostics[0];
+  assertMoveOnly(capacity({ discoverFixes: false }));
+  assertMoveOnly(capacity({ verifyRenderedSvg: (_svg, _diagram, { complete }) => !complete }));
+  assert.equal(capacity().supportedFixes[1], 'Set row to 1 and yOffset to -46 on node "c".');
+  dataflow.nodes.push({ id: 'b', label: 'B', type: 'backend', stage: 1, row: 0 });
+  // Both pins compile, but one covers the arrowhead and the other is detached.
+  for (const labelAt of [[239, 170], [208, 238]]) {
+    dataflow.flows = [{ from: 'a', to: 'b', label: 'Logs', labelAt }];
+    assertMoveOnly(capacity());
+  }
+  dataflow.flows = [];
+  dataflow.nodes.push({ id: 'd', label: 'D', type: 'backend', stage: 1, row: 0 });
+  assertMoveOnly(capacity());
+});
+
 test('rowless rejected-grid recovery needs a complete Showcase check and keeps inferred rows off the input', async t => {
   const dataflow = rowlessDataflow('rejected-grid-recovery');
   const original = structuredClone(dataflow);

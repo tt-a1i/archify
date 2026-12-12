@@ -50,28 +50,33 @@ function compileRepairCandidate(dataflow, options) {
 
 function compileDataflowScene({ verifyRenderedSvg, discoverFixes = true, measureNodeEditGeometry = false, ...options }) {
   const { nodes } = options.dataflow;
+  function compileNodeEdit(index, edit, complete) {
+    const dataflow = {
+      ...options.dataflow,
+      nodes: nodes.map((node, i) => i === index ? { ...node, ...edit } : node),
+    };
+    try {
+      return withIsolatedDiagnosticRecording(() => {
+        const next = compileDataflowScene({
+          ...options,
+          dataflow,
+          discoverFixes: false,
+          measureNodeEditGeometry: true,
+        });
+        if (verifyRenderedSvg && !verifyRenderedSvg(next.svg, dataflow, { complete })) return null;
+        return next.nodeEditGeometry;
+      });
+    } catch (error) {
+      if (!error.archifyDiagnostics?.length) throw error;
+      return null;
+    }
+  }
   const tested = new Map();
   const verifyNodeRowEdit = discoverFixes && verifyRenderedSvg ? (index, row, measureBaseline) => {
     const key = `${index}/${row}`;
     if (!tested.has(key)) {
       if (tested.size >= (rowTops.length - 1) * 2) return false;
-      const dataflow = {
-        ...options.dataflow,
-        nodes: nodes.map((node, i) => i === index ? { ...node, row } : node),
-      };
-      let nextGeometry = null;
-      try {
-        const next = withIsolatedDiagnosticRecording(() => compileDataflowScene({
-          ...options,
-          dataflow,
-          discoverFixes: false,
-          measureNodeEditGeometry: true,
-        }));
-        if (verifyRenderedSvg(next.svg, dataflow)) nextGeometry = next.nodeEditGeometry;
-      } catch (error) {
-        if (!error.archifyDiagnostics?.length) throw error;
-      }
-      tested.set(key, nextGeometry);
+      tested.set(key, compileNodeEdit(index, { row }, false));
     }
     const nextGeometry = tested.get(key);
     return Boolean(nextGeometry && nodeEditPreservesLabels(measureBaseline(), nextGeometry));
@@ -100,7 +105,12 @@ function compileDataflowScene({ verifyRenderedSvg, discoverFixes = true, measure
   const compilation = { ...options, discoverFixes, verifyNodeRowEdit, verifyLabelEdit, measureNodeEditGeometry, measurePresentationEdit };
   const geometry = measureDataflow(options.dataflow, options.qualityProfile);
   if (!nodes.some(node => node.row === undefined)) return compileAtRows(compilation, geometry);
-  const { baseline, ordered } = assignMissingStageRows(options.dataflow, geometry);
+  const { baseline, ordered } = assignMissingStageRows(options.dataflow, geometry, {
+    verifyPlacement: discoverFixes ? (index, edit) => {
+      const next = compileNodeEdit(index, edit, true);
+      return Boolean(next && nodeEditPreservesLabels(null, next));
+    } : null,
+  });
   const eligibleSpread = geometry.automaticShowcase && Boolean(verifyRenderedSvg) && nodes.length <= 24
     && options.dataflow.flows.length <= 32 && nodes.every(node => node.row === undefined && node.yOffset === undefined)
     && !options.dataflow.flows.some(hasPinnedFlowGeometry) && !Array.isArray(options.dataflow.meta?.viewBox);
