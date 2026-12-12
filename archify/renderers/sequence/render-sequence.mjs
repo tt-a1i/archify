@@ -667,12 +667,22 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
       const to = participants.get(message.to)?.cx;
       return [Math.min(from, to), Math.max(from, to)];
     };
-    const currentY = messages[messageIndex].y;
-    const moved = { ...messages[messageIndex], y };
+    const message = messages[messageIndex];
+    const currentY = message.y;
+    const moved = { ...message, y };
+    const movedNote = noteRect(moved);
+    if (!preservesMessageRegions(sequence, message, moved, noteRect(message), movedNote)) return false;
     const [left, right] = span(moved);
-    const movedRects = [messageLabelBox(moved), messageRouteBox(moved), noteRect(moved)].filter(Boolean);
+    const movedRects = [messageLabelBox(moved), messageRouteBox(moved), movedNote].filter(Boolean);
+    for (const segment of asArray(sequence.segments)) {
+      if (Math.abs(y - segment.from) < SEGMENT_CLEARANCE || Math.abs(y - segment.to) < SEGMENT_CLEARANCE) return false;
+      const placement = segmentLabelBox(segment);
+      if (movedRects.some(rect => segmentLabelOverlaps(placement, rect, 2))) return false;
+    }
     return messages.every((other, otherIndex) => {
       if (otherIndex === messageIndex || !Number.isFinite(other.y)) return true;
+      // Only a full schedule can move simultaneous messages together.
+      if (sameScheduleTime(message, other)) return false;
       // Even disjoint arrows must keep their original strict time order.
       if ((currentY < other.y && y >= other.y) || (currentY > other.y && y <= other.y)) return false;
       const [otherLeft, otherRight] = span(other);
@@ -1521,11 +1531,15 @@ ${legend}
   }
 }
 
+function sameScheduleTime(message, other) {
+  return message.y === other?.y;
+}
+
 function groupScheduleRows(messages, canShareRow) {
   const rows = [];
   let sameTime = [];
   for (const [index, message] of messages.entries()) {
-    if (message.y !== messages[index - 1]?.y) sameTime = [];
+    if (!sameScheduleTime(message, messages[index - 1])) sameTime = [];
     const matches = sameTime.filter(row => row.some(i => canShareRow(messages[i], message)));
     const [row] = matches;
     if (!row) {
@@ -1553,10 +1567,31 @@ function noteSideOfBoundary(note, boundary) {
   return 0;
 }
 
+const SEGMENT_CLEARANCE = 4;
+
+function regionOrder(region, y) {
+  return y < region.from ? -1 : y > region.to ? 1 : 0;
+}
+
+function preservesMessageRegions(sequence, message, moved, note, movedNote, candidate = sequence) {
+  for (const collection of ['segments', 'activations']) {
+    for (const [index, original] of asArray(sequence[collection]).entries()) {
+      const region = candidate[collection][index];
+      if (regionOrder(original, message.y) !== regionOrder(region, moved.y)) return false;
+      if (collection !== 'segments' || !note) continue;
+      for (const edge of ['from', 'to']) {
+        const originalSide = noteSideOfBoundary(note, original[edge]);
+        if (originalSide && originalSide !== noteSideOfBoundary(movedNote, region[edge])) return false;
+      }
+    }
+  }
+  return true;
+}
+
 function mapScheduleBoundaries(sequence, ys, newY, notes, showcase) {
   const boundaries = new Map();
   for (const collection of ['segments', 'activations']) {
-    const clearance = showcase && collection === 'segments' ? 4 : 0;
+    const clearance = showcase && collection === 'segments' ? SEGMENT_CLEARANCE : 0;
     for (const region of asArray(sequence[collection])) {
       for (const side of ['from', 'to']) {
         const original = region[side];
@@ -1807,24 +1842,6 @@ function addVerifiedSchedule(sequence, diagnostics, {
     cards: diagram.cards, sourceEvidence, diagram, svg,
   }));
 
-  function preservesRegions(candidate, candidateNotes) {
-    const regionOrder = (region, y) => (y < region.from ? -1 : y > region.to ? 1 : 0);
-    for (const collection of ['segments', 'activations']) {
-      for (const [index, original] of asArray(sequence[collection]).entries()) {
-        const moved = candidate[collection][index];
-        for (const [i, message] of sequence.messages.entries()) {
-          if (regionOrder(original, message.y) !== regionOrder(moved, candidate.messages[i].y)) return false;
-          if (collection !== 'segments' || !originalNotes[i]) continue;
-          for (const edge of ['from', 'to']) {
-            const originalSide = noteSideOfBoundary(originalNotes[i], original[edge]);
-            if (originalSide && originalSide !== noteSideOfBoundary(candidateNotes[i], moved[edge])) return false;
-          }
-        }
-      }
-    }
-    return true;
-  }
-
   function verify(candidate) {
     for (let i = 1; i < candidate.messages.length; i++) {
       const gap = candidate.messages[i].y - candidate.messages[i - 1].y;
@@ -1848,7 +1865,9 @@ function addVerifiedSchedule(sequence, diagnostics, {
         }
       }
     }
-    if (!preservesRegions(candidate, segments.length ? result.getNoteRects() : [])) return {};
+    const candidateNotes = segments.length ? result.getNoteRects() : [];
+    if (!sequence.messages.every((message, i) =>
+      preservesMessageRegions(sequence, message, candidate.messages[i], originalNotes[i], candidateNotes[i], candidate))) return {};
     const checked = checkArtifact(candidate, result.svg);
     if (!checked.ok || checked.composition.issues.length) return {};
     const noteBorders = checked.composition.sequenceNoteBorders ?? [];

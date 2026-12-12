@@ -17,9 +17,8 @@ test('renderSequence applies qualityProfile consistently to layout, validation, 
   });
 });
 
-test('Sequence note repairs keep the database result before the client reply', async t => {
-  const validate = fastShowcase(t, 'sequence');
-  const diagram = {
+function crowdedQuery(replyY) {
+  return {
     meta: { viewBox: [920, 480] },
     participants: [
       { id: 'client', label: 'Client', type: 'backend', sublabel: 'W'.repeat(60) },
@@ -29,9 +28,14 @@ test('Sequence note repairs keep the database result before the client reply', a
     messages: [
       { from: 'api', to: 'db', label: 'Query', y: 200, note: 'Read the matching records. '.repeat(6) },
       { from: 'db', to: 'api', label: 'Rows', y: 232 },
-      { from: 'api', to: 'client', label: 'Reply', y: 244 },
+      { from: 'api', to: 'client', label: 'Reply', y: replyY },
     ],
   };
+}
+
+test('Sequence note repairs keep the database result before the client reply', async t => {
+  const validate = fastShowcase(t, 'sequence');
+  const diagram = crowdedQuery(244);
   const code = 'sequence/note-overlap';
   const mixed = await validate(diagram);
   failedDiagnostic(mixed, 'sequence/participant-sublabel-overflow');
@@ -69,6 +73,52 @@ test('Sequence note repairs keep the database result before the client reply', a
     assert.ok(rows.y >= vertical.evidence.requiredY && rows.y < reply.y);
     assert.equal((await validate(repaired)).ok, true);
   }
+});
+
+test('Sequence mixed diagnostics only offer single moves that preserve the row and its regions', async t => {
+  const validate = fastShowcase(t, 'sequence');
+  const code = 'sequence/note-overlap';
+  const activation = { participant: 'db', from: 190, to: 245 };
+  const segment = { label: 'Read', from: 160, to: 266 };
+  const safe = {
+    ...crowdedQuery(296),
+    activations: [{ ...activation, to: 280 }],
+    segments: [{ ...segment, to: 280 }],
+  };
+  const allowed = failedDiagnostic(await validate(safe), code);
+  assert.deepEqual(allowed.supportedFixes, [`set /messages/1/y to ${allowed.evidence.requiredY}`]);
+
+  const noted = crowdedQuery(296);
+  noted.messages[1].note = 'Matched';
+  noted.segments = safe.segments;
+  const nextPhase = crowdedQuery(296);
+  nextPhase.participants.reverse();
+  nextPhase.segments = [{ label: 'Prepare the next phase', from: 278, to: 360 }];
+  for (const [name, diagram] of [
+    ['split a simultaneous row', crowdedQuery(232)],
+    ['leave an activation', { ...crowdedQuery(296), activations: [activation] }],
+    ['leave a segment', { ...crowdedQuery(296), segments: [{ ...segment, to: 250 }] }],
+    ['land on the segment border', { ...crowdedQuery(296), segments: [segment] }],
+    ['push a note through the segment border', noted],
+    ['cover the next segment title', nextPhase],
+  ]) {
+    await t.test(name, async () => {
+      const mixed = await validate(diagram);
+      failedDiagnostic(mixed, 'sequence/participant-sublabel-overflow');
+      const overlap = failedDiagnostic(mixed, code);
+      assert.equal(overlap.evidence.blocker.path, '/messages/1/y');
+      assert.deepEqual(overlap.supportedFixes, []);
+    });
+  }
+
+  const combined = { ...crowdedQuery(232), activations: [activation], segments: [segment] };
+  delete combined.participants[0].sublabel;
+  const issue = failedDiagnostic(await validate(combined), code);
+  const repaired = applyVerifiedRepair(combined, issue, 'sequence', 'optional-vertical-schedule', issue.evidence.verifiedRepair?.changes);
+  const y = repaired.messages[1].y;
+  assert.equal(y, repaired.messages[2].y);
+  assert.ok(y >= issue.evidence.requiredY && y <= repaired.activations[0].to && y < repaired.segments[0].to);
+  assert.equal((await validate(repaired)).ok, true);
 });
 
 test('Sequence verifies canvas growth for both column fits and preserves the lifelines and legend', async t => {
