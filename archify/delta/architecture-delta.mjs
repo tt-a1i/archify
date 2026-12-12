@@ -243,6 +243,7 @@ function presentation({ meta, layout, cards }) {
     feedback_links: meta.feedback_links,
     legend: meta.legend,
     viewBox: meta.viewBox,
+    motion: meta.motion,
     layout,
     cards,
   };
