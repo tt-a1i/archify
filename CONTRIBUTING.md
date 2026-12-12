@@ -155,15 +155,12 @@ Additional jobs start only for relevant inputs on these PRs. Node 18, 20 and
 24 run for `package.json`, `pnpm-lock.yaml`, `archify/package.json` or
 `test/core-smoke.test.mjs`. Native path and delivery-lock changes also select
 macOS and Windows package jobs. Windows portability runs for path, lock, Java,
-shell and CI infrastructure changes. Website changes run Pages, including the
-checked-in language integration. Cloudflare deployment inputs also run the
-Cloudflare build and browser checks. Optional checks should stay outside the
-four required names so a skipped matrix does not block a PR.
+shell and CI infrastructure changes. Website changes run parallel `website-verify` build/browser shards and a fail-closed `website` gate that compares per-file SHA-256 build manifests across shards before allowing deployment, including the checked-in language integration. Cloudflare deployment inputs also run the Cloudflare build and browser shards. Optional checks should stay outside the four required names so a skipped matrix does not block a PR.
 
 Add the `full-ci` label to request complete CI. Changing the label or PR base
 re-evaluates the plan. PRs targeting `main`, pushes to `main`, manual CI runs,
 tag releases and Nightly all require the full matrix regardless of changed
-paths. It covers all four Node versions, six root and two Code Analysis shards,
+paths. It covers all four Node versions, six root and four Code Analysis shards,
 six browser shards, WebM, all three package platforms, five Windows profiles
 and both website targets. Release also runs the unsharded `test:full` before
 publication. Only pushes to `main` can deploy the website.
@@ -186,7 +183,7 @@ and unclassified CLI changes retain full regression. Changed tests run directly.
 Isolated Explainer presentation changes select Explainer Node and browser
 suites. Changes confined to Code Analysis, Java binding benchmarks or root
 Code Analysis tests can include `archify.zip` and `CHANGELOG.md`. They keep the
-two module shards, root Code Analysis cases, Atlas browser suites and package
+four module shards, root Code Analysis cases, Atlas browser suites and package
 checks. Mixed changes with shared code or unknown paths select full regression.
 
 The five root README languages, `CHANGELOG.md`, repository policy Markdown and
@@ -239,8 +236,10 @@ For repeated local runs, use `pnpm run test:fast` with optional exact test
 files. It runs the root Node inventory by default. Only successful files with
 no skips or pending tests and identifiable inputs can be reused. Dynamic or
 external inputs can force a rerun. Renderer tests can depend on the entire
-`archify/` tree. CI, sharding, name filters, Chrome and instrumentation bypass
-reuse. Keep `test:full` for complete verification.
+`archify/` tree. Name filters, Chrome and instrumentation bypass reuse; ordinary
+non-`full-ci` `dev` PRs opt into shard-isolated CI caching via
+`ARCHIFY_TEST_CACHE_CI=1`, while `main`, `full-ci`, releases and Nightly remain
+cold. Keep `test:full` for complete verification.
 
 The root runner also accepts `--cache` or `ARCHIFY_TEST_CACHE=1`. Use
 `--no-cache` to override either. Results live under the system temporary
@@ -272,14 +271,20 @@ repeat an unchanged complete run locally just because CI is also running it.
 
 For full CI, Node 22 runs the root suite across six shards with
 `node scripts/run-tests.mjs --shard=1/6` through `--shard=6/6`. One shard also runs
-generated checks and the Hermes adapter contract. Two parallel jobs share the
-Code Analysis module suite and provision its external tools. The existing `test (22)`
+generated checks and the Hermes adapter contract. Four parallel jobs share the
+Code Analysis module suite (`scripts/run-code-analysis-tests.mjs --shard=1/4`
+through `--shard=4/4`) and provision its external tools. The existing `test (22)`
 check requires every job in the matrix to succeed. Isolated Code Analysis
-changes start only the two module shards. When selected, Node 18, 20 and 24
+changes start only the four module shards. When selected, Node 18, 20 and 24
 compatibility checks start after classification, in parallel with regression.
 `--list --shard=1/2` shows the selected files; shards cannot
 be combined with explicit files or test-name filtering. Locally and in tagged
 releases, `pnpm run test:full` still runs the complete inventory without sharding.
+When adding or splitting heavy suites, update `shardFirst` in
+`scripts/run-tests.mjs` or `scripts/run-browser-tests.mjs` so tail suites land
+on separate shards. For ordinary CLI regressions that do not test process
+startup, signals or custom environments, prefer `runFast()` from
+`test/helpers/cli.mjs` over spawning a fresh Node process per assertion.
 
 The Windows Node 22 lane owns the complete filesystem and fault-injection
 matrices. Node 24 runs the core CLI smoke instead of repeating those matrices.
@@ -335,13 +340,20 @@ The root and website browser gates share a headless Chrome process over a
 private, token-authenticated local IPC daemon (`--remote-debugging-pipe`)
 across files in one invocation. Each browser instance uses a separate incognito
 context. Suites that need desktop pointer settings share a second process. Set
-`ARCHIFY_CHROME_NO_DAEMON=1` to compare with independent processes. Tests
-requiring a fresh profile or process can pass `{ isolatedProcess: true }` to
-`ChromeVisualBrowser`. Custom launchers and environments always use the
-dedicated DevTools pipe.
+`ARCHIFY_CHROME_NO_DAEMON=1` to compare with independent processes. Tests requiring a fresh profile, process or uncontested compositor (such as
+`MediaRecorder` WebM capture) should pass `{ isolatedProcess: true }` to
+`ChromeVisualBrowser` or `desktopBrowser`. Suites that dispatch cross-frame
+`Tab` or keyboard navigation under shared Chrome should enable
+`Emulation.setFocusEmulationEnabled`, and layout assertions after scrolling or
+resizing should await real settlement signals (such as
+`Archify.layoutStability.whenStable()`) rather than fixed delays or frame
+counts. Custom launchers and environments always use the dedicated DevTools
+pipe.
 
 The root gate's maintained file list is in `scripts/browser-test-inventory.mjs`; add new browser
-suites there so both workflows keep the same coverage. `pnpm run test:full`
+suites there so both workflows keep the same coverage. Website browser suites
+support `pnpm --dir website run test:browser --list` and `--shard=1/2` /
+`--shard=2/2`, while omitting `--shard` runs all ten files locally. `pnpm run test:full`
 retains optional browser skips. `pnpm run test:webm` runs the Viewer artifacts,
 Story media, and checked-in site-language integration. Website CI runs the
 site-language integration. When render inputs change without a website job,
