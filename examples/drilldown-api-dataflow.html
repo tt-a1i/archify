@@ -12474,6 +12474,10 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       var svg = container && container.querySelector(':scope > svg');
       var nav = container && container.querySelector('.diagram-nav');
       var legend = svg && svg.querySelector('[data-legend]');
+      var diagramType = svg && svg.dataset.diagramType;
+      var architecture = diagramType === 'architecture' || (svg && !diagramType && svg.dataset.readerPrimaryText === '14');
+      var workflow = diagramType === 'workflow' || (svg && !diagramType && !architecture &&
+        Boolean(svg.querySelector('[data-composition-frame-kind="lane"]')));
       var frame = 0;
       var settleFrame = 0;
       var reserve = 0;
@@ -12657,13 +12661,31 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         }
         return true;
       }
-      function coversArchitecture(dock, amount) {
-        if (window.scrollY > 1 || (svg.dataset.diagramType !== 'architecture' && svg.dataset.readerPrimaryText !== '14')) return false;
+      function visibleWorkflowContent(element) {
+        // Detail levels can hide the entire label group while its children still have bounds.
+        for (var part = element; part; part = part.parentElement) {
+          var style = window.getComputedStyle(part);
+          if (part.hasAttribute('hidden') || style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
+          if (part === svg) break;
+        }
+        return true;
+      }
+      function coversDiagram(dock, amount) {
+        if (window.scrollY > 1 || (!architecture && !workflow)) return false;
         var lifted = { left: dock.left, right: dock.right, top: dock.top - amount, bottom: dock.bottom - amount };
         if (!intersectionArea(lifted, protectedStageRect())) return false;
-        var content = svg.querySelectorAll('g[data-node-id], g[data-edge-from] > rect, [data-boundary-label]');
-        if (Array.from(content).some(function (element) { return intersectionArea(lifted, element.getBoundingClientRect()) > 0; })) return true;
-        return Array.from(svg.querySelectorAll('path[data-composition-points]')).some(function (edge) {
+        // Measure step bodies and individual labels, leaving empty lane space available.
+        var content = svg.querySelectorAll(workflow
+          ? 'g[data-node-id] > rect, g[data-edge-from] > rect, text'
+          : 'g[data-node-id], g[data-edge-from] > rect, [data-boundary-label]');
+        if (Array.from(content).some(function (element) {
+          return intersectionArea(lifted, element.getBoundingClientRect()) > 0 && (!workflow || visibleWorkflowContent(element));
+        })) return true;
+        // Transparent hit targets copy the route points but omit data-edge-from.
+        var routes = svg.querySelectorAll(workflow
+          ? 'path[data-edge-from][data-composition-points]'
+          : 'path[data-composition-points]');
+        return Array.from(routes).some(function (edge) {
           var matrix = edge.getScreenCTM();
           if (!matrix) return false;
           var scale = Math.max(Math.hypot(matrix.a, matrix.b), Math.hypot(matrix.c, matrix.d));
@@ -12673,7 +12695,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             var coords = point.split(',').map(Number);
             return [matrix.a * coords[0] + matrix.c * coords[1] + matrix.e, matrix.b * coords[0] + matrix.d * coords[1] + matrix.f];
           });
-          return points.slice(1).some(function (end, index) {
+          var reachesDock = points.slice(1).some(function (end, index) {
             var start = points[index];
             // On short approaches a wide arrowhead can extend past the
             // last corner. Include that overhang as well as the stroke.
@@ -12682,6 +12704,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
               : pad;
             return segmentReachesDock(start, end, lifted, margin);
           });
+          return reachesDock && (!workflow || visibleWorkflowContent(edge));
         });
       }
       function updateLift() {
@@ -12691,7 +12714,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           var rest = restingNavRect();
           var box = container.getBoundingClientRect();
           next = Math.round(Math.max(0, Math.min(rest.bottom - (window.innerHeight - 16), rest.top - box.top - 16)));
-          if (next && coversArchitecture(rest, next)) next = 0;
+          if (next && coversDiagram(rest, next)) next = 0;
         }
         if (next === lift) return;
         lift = next;
