@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { compileArchitecture } from '../archify/renderers/architecture/architecture-compiler.mjs';
 import { automaticComponentPositions } from '../archify/renderers/architecture/automatic-placement.mjs';
 import { createArchitectureRouter } from '../archify/renderers/architecture/routing.mjs';
 import { properSegmentIntersection } from '../archify/renderers/shared/geometry.mjs';
@@ -362,6 +363,58 @@ test('architecture auto placement keeps overlapping scopes on the canvas', async
   assert.deepEqual(report.boundaries.map(frame => frame.wraps), spec.boundaries.map(frame => frame.wraps));
   assert.ok(report.boundaries.every(frame => frame.x >= 0 && frame.y >= 0));
   assert.ok(report.components.every(card => !Object.hasOwn(card, 'pos')));
+});
+
+test('architecture auto placement fits nested padding within overlapping scopes before validation', async t => {
+  const { input, run } = workspace(t);
+  const spec = {
+    schema_version: 1,
+    diagram_type: 'architecture',
+    meta: { title: 'Overlapping scopes', output: 'diagram.html' },
+    layout: { mode: 'auto' },
+    components: ['a', 'b', 'c', 'd'].map(id => ({ id, type: 'backend', label: id })),
+    connections: [],
+    boundaries: [
+      { kind: 'region', label: 'Runtime', wraps: ['a', 'c', 'd'], pad: 0 },
+      { kind: 'region', label: 'Compliance', wraps: ['a', 'b', 'c'] },
+      { kind: 'security-group', label: 'Private', wraps: ['a', 'b'], pad: 60 },
+    ],
+  };
+  fs.writeFileSync(input, JSON.stringify(spec));
+  const report = await run(['validate', 'architecture', input, '--layout-json'], 0);
+  assert.equal(report.ok, true);
+  assert.ok(report.boundaries.every(frame => frame.x >= 0 && frame.y >= 0));
+  const [, outer, inner] = report.boundaries;
+  assert.ok(outer.x + 8 <= inner.x && outer.y + 24 <= inner.y);
+  assert.ok(outer.x + outer.width >= inner.x + inner.width + 8);
+  assert.ok(outer.y + outer.height >= inner.y + inner.height + 8);
+});
+
+test('architecture auto placement leaves a gap and a clear title above nested frames with default padding', () => {
+  const spec = mixedPlacementSpec();
+  spec.components = ['api', 'db'].map(id => ({ id, type: 'backend', label: id, tag: 'OPS' }));
+  spec.connections = [];
+  spec.boundaries = [
+    { kind: 'security-group', label: 'API', wraps: ['api'] },
+    { kind: 'region', label: 'Region', wraps: ['api', 'db'] },
+    { kind: 'security-group', label: 'Data', wraps: ['db'] },
+  ];
+  const minimumGap = 8;
+  for (const profile of [undefined, 'deployment-ownership']) {
+    const meta = { ...spec.meta, engineering_profile: profile };
+    const [api, region, data] = compileArchitecture({ ...spec, meta }).composition.titles.boundaries;
+    for (const group of [api, data]) {
+      assert.ok(region.x + minimumGap <= group.x && region.y + minimumGap <= group.y);
+      assert.ok(region.x + region.width >= group.x + group.width + minimumGap);
+      assert.ok(region.y + region.height >= group.y + group.height + minimumGap);
+      assert.ok(region.title.y + region.title.height < group.y);
+    }
+  }
+
+  spec.meta.engineering_profile = 'deployment-ownership';
+  spec.boundaries[1].pad = 30;
+  const { components, boundaries } = compileArchitecture(spec).buildLayoutReport();
+  assert.equal(boundaries[1].x, Math.min(...components.map(box => box.x)) - spec.boundaries[1].pad);
 });
 
 test('architecture auto placement contains deployment frames whose child needs larger padding', async t => {

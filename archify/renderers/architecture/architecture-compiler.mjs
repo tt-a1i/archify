@@ -24,7 +24,7 @@ import { createArchitectureOutput } from './architecture-output.mjs';
 import {
   scalableComponentText, componentTextFit, hasAutomaticRouteGeometry, labelProblems, preservesLabels,
   componentTextRows, meetsDesktopTextFloor, roundedRoutePaths, frameEnclosures, readerMinimumTextPx,
-  createArchitectureComposition,
+  createArchitectureComposition, refitBoxesToMargin,
 } from './architecture-composition.mjs';
 import { layout, forRouting, rectContains, createBoundaryLayout } from './architecture-boundaries.mjs';
 import { createPlacementPasses } from './architecture-placement.mjs';
@@ -69,8 +69,6 @@ export function compileArchitecture(arch, { discoverFixes = true } = {}) {
   const whollyInferred = auto && !arch.meta?.viewBox && arch.components.every(component => !component.pos);
   const automaticLabelOwnershipMargin = 4;
   const requiresNestedBoundaryMembership = arch.meta?.engineering_profile === 'deployment-ownership';
-  const fitInferredBoundaryNesting = auto && requiresNestedBoundaryMembership && !arch.meta?.viewBox
-    && arch.components.every(c => !c.pos);
   const sizedComponents = asArray(arch.components).map(c => [
     c, c.size ?? (auto ? automaticComponentSize(c) : [layout.defaultW, layout.defaultH]),
   ]);
@@ -92,7 +90,7 @@ export function compileArchitecture(arch, { discoverFixes = true } = {}) {
     return { ...c, x, y, width: w, height: h, cx: x + w / 2, cy: y + h / 2 };
   }
 
-  const components = new Map(sizedComponents.map(([c, size]) => [c.id, measureComponent(c, size)]));
+  const initialComponents = new Map(sizedComponents.map(([c, size]) => [c.id, measureComponent(c, size)]));
   const enforcesBoundaryTitleComposition = Boolean(arch.meta?.quality_profile);
 
   // Change-marked reviews also keep routes off boundary titles (and their change
@@ -118,18 +116,24 @@ export function compileArchitecture(arch, { discoverFixes = true } = {}) {
     ...reviewLegendEntries(changeReview, resolveLegend(
       arch.meta?.legend,
       LEGEND_CATALOG,
-      new Set([...components.values()].map((component) => component.type)),
+      new Set([...initialComponents.values()].map((component) => component.type)),
     ), arch.meta?.legend, LEGEND_CATALOG.map((entry) => entry.kind)),
     ...changeLegendEntries(changeReview, arch.meta?.legend, arch.meta.locale),
   ];
 
   const boundaryLayout = createBoundaryLayout({
-    enforcesBoundaryTitleComposition, fitInferredBoundaryNesting, architectureLegendEntries, arch,
+    enforcesBoundaryTitleComposition, requiresNestedBoundaryMembership, architectureLegendEntries, arch,
     whollyInferred, changeMarkedDiagram,
   });
   const { boundsFor } = boundaryLayout;
 
-  const state = { components, rawBoundaries: boundsFor(components) };
+  // Nested frames can extend past the padding reserved for individual scopes.
+  // Shift only overflowing axes before routing against the remeasured frames.
+  const initialBounds = boundsFor(initialComponents);
+  const components = inferredStructure && initialBounds.length > 1
+    ? refitBoxesToMargin(initialComponents, initialBounds, { margin: [0, 0], maximumShift: 0 })
+    : initialComponents;
+  const state = { components, rawBoundaries: components === initialComponents ? initialBounds : boundsFor(components) };
   const routingFrames = forRouting(state.rawBoundaries);
 
   const sceneTools = createArchitectureComposition({
