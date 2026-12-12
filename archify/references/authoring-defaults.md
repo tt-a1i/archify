@@ -41,7 +41,9 @@ For a real repository, follow [Repository authoring](repository-authoring.md) wh
 
 Use examples for field shape. Choose fresh IDs, wording and layout unless the user supplied them. Follow the defaults here instead of copying optional showcase fields (`meta.subtitle`, `meta.viewBox`, `meta.column_fit`, `via`, `labelAt`) or example facts.
 
-Read the mode schema and shared definition before adding a field, enum, or constrained text. In particular, inspect Architecture boundary kinds. Keep longer evidence in a card while retaining the fact. See [Schema lookup](authoring-contract.md#schema-lookup) for details.
+For Architecture, start with the top-level rules, `components` and `connections` in [architecture.schema.json](../schemas/architecture.schema.json). If you draw boundaries, check `boundaries[].kind` and `wraps`. Follow relevant `$ref` links into [common.schema.json](../schemas/common.schema.json). You can skip unrelated sections of both schemas.
+
+In every mode, check each new field, enum and constrained text against its [schema definition](authoring-contract.md#schema-lookup), even when it appears in the example. Keep longer evidence in a card while retaining the fact.
 
 Go straight to the candidate. Skip preliminary help, doctor, starter validation, temporary diagrams and output-path listings.
 
@@ -52,6 +54,8 @@ Motion is enabled automatically. Omit `meta.animation`; use the Viewer’s Live/
 Use one primary authored language from the user's choice or the request/conversation. Set `meta.locale`; `en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`, `ru`, `th`, `ja`, and `pt-BR` select a bundled Viewer catalog with nothing further. For other languages, supply `meta.translations` with reusable UI translations, or disclose the fixed Viewer UI and `<html lang>` English fallback. Keep exact product, code, protocol, command, API, and environment names while localizing surrounding explanation. See [Language consistency](authoring-contract.md#language-consistency) for bilingual cases.
 
 Omit `meta.visual_preset` for classic, `meta.subtitle` for a title-only header and `meta.legend` for a truthful automatic [legend](authoring-contract.md#legend-contract). Explicit styles and a subtitle require a user request.
+
+In Architecture and Workflow, check each legend label against every node of that color. When a default such as “Database” or “Agent logic” misleads, choose the closest supported type and set `meta.legend.entries.<kind>.label` to an accurate shared name, such as “Storage” for databases and temporary logs. If labels and lanes already convey the distinction, `meta.legend.mode: "hidden"` omits the redundant key.
 
 Query brands only for an explicitly requested mark on a real product. For an unknown mark with a user-provided URL, follow [Brand marks](brand-marks.md). Never let a badge replace semantic type, label, or relationship facts.
 
@@ -71,8 +75,6 @@ For a schema-first ERD with more than 8 tables or 50 fields, start the complete-
 - **Sizing.** For a grid ERD with automatic canvas, placement and routing, omit `layout.entityW` and entity `width` to fit fields. With a fixed view box, pinned table or manual route, size wide tables explicitly. A tall ERD with an automatic canvas can scroll vertically to keep fields legible.
 
 ## Workflow
-
-Read the Workflow color legend as part of the diagram. Its default labels describe software roles such as “Agent logic” and “External system”. When colors distinguish steps or outcomes in a different domain, use `meta.legend.entries.<kind>.label` to name their actual roles. If the labels and lanes already convey the distinction, `meta.legend.mode: "hidden"` omits the redundant key.
 
 For a fresh Workflow use schema v2 and omit `meta.viewBox` so the compiler measures the real footprint; do not add empty canvas just to satisfy a viewport ratio. Preserve supplied fixed geometry and v1 sources. For a [top-to-bottom chain](../renderers/workflow/README.md#vertical-workflows), place successive steps in one lane and column and connect them in order. Omit `yOffset` and route controls to let the compiler space the steps and their arrows. In an unpinned draft, omit node `width`: a node starts at 92px and grows to fit its label, sublabel and tag up to 200px. Explicit canvases and absolute route or label pins retain the previous geometry contract. Use its [layout contracts](../renderers/workflow/README.md#layout-contracts) when lane or group geometry needs detail.
 

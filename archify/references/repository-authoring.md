@@ -54,6 +54,8 @@ fact has supporting source evidence.
    discovering an implementation role does not automatically add it to the overview.
    A configured provider, an injected adapter, a local stub, and a durable
    service are different claims; label the one the source supports.
+   Check where messages are queued and consumed before drawing a separate
+   message service. An inbox can live entirely within one process.
 
 4. **Record evidence while reading.** Keep exact repository-relative paths and
    inclusive line ranges for each component and meaningful relationship. Follow
@@ -64,12 +66,15 @@ fact has supporting source evidence.
    site and the conditions that permit it; an upstream caller alone does not
    establish those conditions.
 
-   Trace each direction of a round trip separately, including the return
-   through any relay. If the interface fetches state on a separate channel,
-   show how that update reaches the reader's endpoint. For a state transition,
-   read the branch that assigns the next state. An error reported to the user
-   can accompany an ordinary transition, so an error label alone does not
-   establish a separate state.
+   Trace requests and replies separately. For each update, follow the
+   recipient's read or subscription back through any relay to the writer.
+   Check publication filters before grouping updates on one arrow. A saved
+   progress event may appear in a history query but never reach live subscribers.
+
+   For each rejection, cancellation or failure, read the branch that sets or
+   preserves state. A refused request may leave state unchanged, while a
+   failed write may leave partial changes that require rollback. An error
+   message alone does not establish a separate state.
 
    For a shortcut or fallback, read the entire condition at the call site.
    Preserve each clause whose absence would change which path runs. Check the
@@ -165,16 +170,10 @@ viewBox sizing work first. Keep the primary path readable, put exception paths
 beside their owner, and leave filesystem stores outside a control boundary when
 the source shows a separate responsibility.
 
-An existing example teaches field shape, not facts or arbitrary values. It does
-not authorize a new boundary kind, a long note, a viewBox size, or a route
-control. Consult the specific mode schema and `schemas/common.schema.json`
-whether or not the selected example already contains the field; use the
-schema's enum, length, identifier, and repository rules. Architecture
-boundaries currently use `kind: "region"` or `kind: "security-group"`; source
-references use `path`, `line`, and optional `end_line`.
+Follow [Evidence and schema](authoring-defaults.md#evidence-and-schema) for
+field checks. For `meta.repository` and `sources`, inspect the `repository`
+and `sourceReferences` definitions in [common.schema.json](../schemas/common.schema.json).
+Use repository-relative `path`, `line` and optional `end_line` for code evidence.
 
-Repository-backed components need concise, truthful `sources` references. Preserve
-control ownership when summarizing filesystem I/O: the code that reads or writes
-a file owns that action, while a pure in-memory transform receives and returns
-values. This fact-check does not require a separate overview node for every helper. Use the existing examples for valid field shape, then replace all
-identifiers, wording, source paths, and claims with inspected repository facts.
+Attribute file I/O to the code that reads or writes the file. A pure in-memory
+transform receives and returns values and need not appear as a separate node.
