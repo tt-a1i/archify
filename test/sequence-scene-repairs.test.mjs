@@ -76,10 +76,15 @@ test('Sequence border fixes keep arrows on their authored side, including arrows
 test('Sequence repairs shared and nested borders together without reversing their order', async t => {
   const validate = fastShowcase(t, 'sequence');
   const check = diagramCheck(t, 'sequence');
-  for (const other of [{ label: 'Next', from: 202, to: 300 }, { label: 'Outer', from: 135, to: 203 }]) {
+  for (const other of [
+    { label: 'Next', from: 202, to: 300 },
+    { label: 'Outer', from: 135, to: 203 },
+    { participant: 'b', from: 170, to: 202 },
+  ]) {
     const diagram = phaseBoundary(150, 202);
     diagram.messages[1].y = 250;
-    diagram.segments.push(other);
+    if (other.participant) diagram.activations = [other];
+    else diagram.segments.push(other);
     const receipt = await validate(diagram);
     const issue = failedDiagnostic(receipt, borderRun);
     assert.doesNotMatch(issue.message, /move the edge/);
@@ -87,7 +92,10 @@ test('Sequence repairs shared and nested borders together without reversing thei
     assert.ok(receipt.diagnostics.every(d => !d.supportedFixes.some(fix => fix.startsWith('set /segments/0/to'))));
     const repaired = applyVerifiedRepair(diagram, issue, 'sequence', 'optional-vertical-schedule', issue.evidence.verifiedRepair?.changes);
     const [phase, neighbour] = repaired.segments;
-    if (other.from === 202) assert.equal(phase.to, neighbour.from);
+    if (other.participant) {
+      assert.equal(phase.to, 204);
+      assert.equal(repaired.activations[0].to, phase.to);
+    } else if (other.from === 202) assert.equal(phase.to, neighbour.from);
     else assert.ok(neighbour.from <= phase.from && phase.to <= neighbour.to);
     await check(repaired);
   }

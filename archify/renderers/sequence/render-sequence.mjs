@@ -725,8 +725,8 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
     if (edge === 'to' && Array.isArray(sequence.meta?.viewBox)
       && (moved.to > noteFloor || crowdsLegendFurther(moved.to))) return false;
     // Keep the same boundary order as mapScheduleBoundaries. Shared edges move together.
-    if (segments.some(other => other !== segment && [other.from, other.to].some(boundary =>
-      Math.sign(segment[edge] - boundary) !== Math.sign(value - boundary)))) return false;
+    if ([...segments, ...asArray(sequence.activations)].some(other => other !== segment && [other.from, other.to].some(boundary =>
+      Number.isFinite(boundary) && Math.sign(segment[edge] - boundary) !== Math.sign(value - boundary)))) return false;
     const messages = asArray(sequence.messages);
     for (const message of messages) {
       if (Math.abs(value - message.y) < SEGMENT_CLEARANCE) return false;
