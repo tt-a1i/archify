@@ -20,6 +20,7 @@ export function createDataflowValidation({
   verifyNodeRowEdit, verifyLabelEdit, getNodeEditGeometry, measureStageHeader, pathFor, flowSides, resolvedCrossoverFlows,  getResolvedLabelRects, getCompositionFrames,
 }) {
     function validateDataflow(referenceLabelGeometry) {
+      const gateProfile = { profile: qualityProfile, profileIsAuthoritative: true };
       const problems = [];
       const diagnostics = [];
       const duplicateNodeIds = new Set();
@@ -364,7 +365,7 @@ export function createDataflowValidation({
         pathFor,
         diagramType: 'dataflow',
         relationCollection: 'flows',
-        profile: dataflow.meta?.quality_profile,
+        ...gateProfile,
         mergeForwardCollinearWaypoints: true,
         crossingResolved: (left, right) => resolvedCrossoverFlows.has(left) && resolvedCrossoverFlows.has(right),
         routeHint: 'adjust route/via or channelX/channelY so the flows use separate stage corridors'
@@ -375,7 +376,7 @@ export function createDataflowValidation({
         pathFor,
         diagramType: 'dataflow',
         relationCollection: 'flows',
-        profile: dataflow.meta?.quality_profile,
+        ...gateProfile,
         routeHint: 'adjust route/via or channelX/channelY so unrelated flows do not visually merge'
       }));
       problems.push(...cleanBorderRunProblems({
@@ -385,7 +386,7 @@ export function createDataflowValidation({
         pathFor,
         diagramType: 'dataflow',
         relationCollection: 'flows',
-        profile: dataflow.meta?.quality_profile,
+        ...gateProfile,
         routeHint: 'adjust route/via or channelX/channelY so the flow crosses the stage perpendicularly instead of following its border'
       }));
       problems.push(...cleanRouteRhythmProblems({
@@ -394,7 +395,7 @@ export function createDataflowValidation({
         pathFor,
         diagramType: 'dataflow',
         relationCollection: 'flows',
-        profile: dataflow.meta?.quality_profile,
+        ...gateProfile,
         routeHint: 'adjust route/via or channelX/channelY so each turn uses a clear inter-stage corridor'
       }));
 
@@ -440,7 +441,7 @@ export function createDataflowValidation({
         pathFor,
         diagramType: 'dataflow',
         relationCollection: 'flows',
-        profile: dataflow.meta?.quality_profile,
+        ...gateProfile,
         routeHint: 'adjust labelAt, labelDx, labelDy, or labelSegment; otherwise adjust the other flow route/via/channelX/channelY'
       }));
       problems.push(...cleanLabelCanvasContainmentProblems({
@@ -448,7 +449,7 @@ export function createDataflowValidation({
         viewBox,
         diagramType: 'dataflow',
         relationCollection: 'flows',
-        profile: dataflow.meta?.quality_profile,
+        ...gateProfile,
       }));
 
       const lastStageX = stageX(stageCount - 1);

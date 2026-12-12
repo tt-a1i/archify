@@ -1,4 +1,5 @@
 import { withIsolatedDiagnosticRecording, rendererFailure } from '../shared/diagnostics.mjs';
+import { rendererEnv } from '../shared/renderer-context.mjs';
 import { addEndpointSideRepair, canProbeSceneRepairs } from '../shared/reference-repair.mjs';
 
 import { assignMissingStageRows, layout, layoutFailure, measureDataflow, rowTops, stageX, flowStrokeWidth, portSpan } from './dataflow-layout.mjs';
@@ -15,9 +16,11 @@ import { asArray, anchor, segmentIntersectsRect, routeHonorsEndpointSides, norma
 
 const repairs = createDataflowRepairs({ compileDataflowScene, compileRepairCandidate, measureDataflow });
 
-export function compileDataflow(options) {
-  const { dataflow, qualityProfile, verifyRenderedSvg } = options;
+export function compileDataflow(input) {
+  const { dataflow, verifyRenderedSvg } = input;
   const { nodes, flows, meta } = dataflow;
+  const qualityProfile = input.qualityProfile || rendererEnv().ARCHIFY_QUALITY_PROFILE || meta?.quality_profile;
+  const options = { ...input, qualityProfile };
   const eligible = options.discoverFixes !== false && verifyRenderedSvg && qualityProfile === 'showcase'
     && nodes.length <= 40 && flows.length <= 64 && meta?.viewBox === undefined
     && nodes.some(node => node.row !== undefined)
@@ -270,7 +273,7 @@ function compileAtRows({
     });
     const { labelPoint, resolvedLabelPoints, resolvedLabelRects, compositionFrames } = labelState;
     const output = createDataflowOutput({
-      dataflow, nodes, viewBox, contextFontMinimum, sourceEvidence, compositionFrames,
+      dataflow, nodes, viewBox, qualityProfile, contextFontMinimum, sourceEvidence, compositionFrames,
       pathFor, flowSides, resolvedCrossoverFlows, resolvedLabelPoints, resolvedLabelRects,
       labelPoint, nodeSteps, automaticPorts,
     });

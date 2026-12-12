@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { compileDataflow } from '../archify/renderers/dataflow/dataflow-compiler.mjs';
 import { hasPinnedFlowGeometry } from '../archify/renderers/dataflow/joint-label-routing.mjs';
 import { renderDiagramHtml } from '../archify/renderers/shared/cli.mjs';
+import { withRendererContext } from '../archify/renderers/shared/renderer-context.mjs';
 import { recordDiagnostic, withIsolatedDiagnosticRecording } from '../archify/renderers/shared/diagnostics.mjs';
 import { collectArrowheadCollisions, labelPoint, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
@@ -417,6 +418,53 @@ function smallFootprintDiagram(flow) {
     flows: [{ from: 'a', to: 'b', label: 'data', ...flow }],
   };
 }
+
+for (const [authored, qualityProfile, environment, expected] of [
+  ['standard', 'showcase', undefined, 'showcase'],
+  ['showcase', 'standard', undefined, 'standard'],
+  [undefined, 'showcase', undefined, 'showcase'],
+  [undefined, undefined, undefined, undefined],
+  ['showcase', undefined, undefined, 'showcase'],
+  ['standard', undefined, 'showcase', 'showcase'],
+  ['standard', 'showcase', 'standard', 'showcase'],
+  ['showcase', 'standard', 'showcase', 'standard'],
+]) {
+  test(`compileDataflow quality (JSON ${authored}, option ${qualityProfile}, env ${environment})`, () => {
+    const dataflow = smallFootprintDiagram();
+    if (authored === undefined) delete dataflow.meta.quality_profile;
+    else dataflow.meta.quality_profile = authored;
+    const env = environment ? { ARCHIFY_QUALITY_PROFILE: environment } : {};
+    const compile = () => withRendererContext({ env }, () => compileDataflow({ dataflow, qualityProfile }));
+    const original = structuredClone(dataflow);
+    const svg = compile();
+    const root = svg.match(/<svg\b[^>]*>/)[0];
+    assert.equal(root.match(/data-quality-profile="([^"]+)"/)[1], expected ?? 'standard');
+    assert.equal(root.match(/data-quality-gates="([^"]*)"/)?.[1], expected === undefined ? 'advisory' : undefined);
+    if (qualityProfile === undefined && expected) {
+      assert.equal(svg, compileDataflow({ dataflow, qualityProfile: expected }), 'inherited quality must also select the same layout');
+    }
+    assert.deepEqual(dataflow, original);
+
+    // Pin the first label across the vertical route to the archive.
+    dataflow.nodes.push({ id: 'archive', type: 'database', label: 'Archive', stage: 0, row: 2 });
+    dataflow.flows.push({ from: 'a', to: 'archive', label: 'Logs', fromSide: 'bottom', toSide: 'top', labelAt: [100, 270] });
+    dataflow.flows[0].labelAt = [100, 201];
+    const pinned = structuredClone(dataflow);
+    if (expected === 'showcase') assert.throws(compile, /\[composition\/label-route-clearance\] showcase dataflow/);
+    else assert.doesNotThrow(compile);
+    assert.deepEqual(dataflow, pinned);
+  });
+}
+
+test('compileDataflow enforces stage border runs only for a declared profile', () => {
+  const dataflow = smallFootprintDiagram({ via: [[184, 157], [184, 271]] });
+  delete dataflow.meta.quality_profile;
+  dataflow.nodes[1].row = 1;
+  withRendererContext({ env: {} }, () => {
+    assert.doesNotThrow(() => compileDataflow({ dataflow }));
+    assert.throws(() => compileDataflow({ dataflow, qualityProfile: 'standard' }), /\[composition\/container-border-run\]/);
+  });
+});
 
 async function footprintSvg(t, diagram, options) {
   const { result, input, output, env, qualityArgs } = await inspect(t, diagram, options);
