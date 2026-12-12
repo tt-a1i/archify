@@ -190,6 +190,7 @@
           var rendered = sampleRenderedState();
           syncPageFlow(rendered);
           clipToViewport(rendered);
+          if (Archify.directEdit && Archify.directEdit.active()) Archify.directEdit.schedulePosition();
           if (Archify.radar && Archify.radar.isOpen()) Archify.radar.sync();
           if (Archify.readerLayout && typeof Archify.readerLayout.syncLegend === 'function') Archify.readerLayout.syncLegend();
           if (!cameraSettled(rendered)) clipFrame = requestAnimationFrame(sample);
@@ -575,7 +576,8 @@
       outBtn.addEventListener('click', function () { zoom(state.scale - 0.25); });
       resetBtn.addEventListener('click', reset);
       container.addEventListener('pointerdown', function (event) {
-        if (state.scale <= 1 || event.button !== 0 || event.target.closest('.diagram-nav, .focus-chip, .node-finder, .diagram-guide, .overview-map, .route-probe, .semantic-lens') || event.target.closest('[data-node-id]') || event.target.closest('[data-relationship-hit-key]')) return;
+        if (state.scale <= 1 || event.button !== 0 || event.target.closest('.diagram-nav, .focus-chip, .node-finder, .diagram-guide, .overview-map, .route-probe, .semantic-lens')) return;
+        if (event.target.closest('[data-node-id], [data-relationship-hit-key]') && !document.documentElement.hasAttribute('data-edit-pan')) return;
         interruptCamera();
         drag = { startX: event.clientX, startY: event.clientY, x: state.x, y: state.y, moved: false };
         container.classList.add('is-panning');

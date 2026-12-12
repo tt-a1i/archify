@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { findChrome } from '../archify/bin/visual-check.mjs';
@@ -7,7 +8,7 @@ import { renderFixture, skillRoot, tmp } from './helpers/cli.mjs';
 import { desktopBrowser } from './helpers/desktop-browser.mjs';
 
 const chrome = process.env.ARCHIFY_CHROME ? findChrome() : null;
-const shift = 8, control = 2, meta = 4;
+const alt = 1, control = 2, meta = 4, shift = 8;
 
 test('offline direct editing keeps the camera, history, patch and exports in sync', {
   skip: chrome ? false : 'Set ARCHIFY_CHROME to exercise direct editing in Chrome.',
@@ -46,11 +47,11 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
       type, ...where, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount, modifiers,
     });
   }
-  async function click(selector, count = 1) {
+  async function click(selector, count = 1, modifiers = 0) {
     const where = typeof selector === 'string' ? await point(selector) : selector;
     for (let i = 1; i <= count; i++) {
-      await mouse('mousePressed', where, i);
-      await mouse('mouseReleased', where, i);
+      await mouse('mousePressed', where, i, modifiers);
+      await mouse('mouseReleased', where, i, modifiers);
     }
   }
   const api = 'g[data-node-id="api"]';
@@ -58,6 +59,30 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
   const subtitle = api + ' > text.t-muted';
   const sql = 'g[data-edge-id="api-sql"] text';
   const cache = 'g[data-edge-id="cache-read-through"] text';
+  const db = 'g[data-node-id="db"] > text[data-node-label]';
+  const edits = () => run('Archify.directEdit.patch()');
+  const screenPoint = (x, y) => run(`(() => {
+    const p = new DOMPoint(${x}, ${y}).matrixTransform(document.querySelector('.diagram-container > svg').getScreenCTM());
+    return { x: p.x, y: p.y };
+  })()`);
+  async function choosePatch(json) {
+    const filename = path.join(tmp, 'saved.patch.json');
+    fs.writeFileSync(filename, json);
+    const { root } = await send('DOM.getDocument');
+    const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector: '#edit-file' });
+    await run(`window.imported = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(Error('Patch not processed')), 3000);
+      const status = document.getElementById('direct-edit-status');
+      const observer = new MutationObserver(() => {
+        observer.disconnect();
+        clearTimeout(timer);
+        resolve(status.textContent);
+      });
+      observer.observe(status, { childList: true });
+    }); void 0`);
+    await send('DOM.setFileInputFiles', { nodeId, files: [filename] });
+    return run('imported');
+  }
   async function drag(dx, dy, modifiers = 0, selector = title) {
     const start = await point(selector);
     const scale = await run("document.querySelector('.diagram-container > svg').getScreenCTM().a");
@@ -194,6 +219,269 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
     assert.equal(await visible(), true);
     await click('#edit-undo');
     await click('#edit-reset');
+    assert.deepEqual(await download('svg'), originalSvg);
+  });
+  await t.test('smart guides use screen pixels, Alt releases the snap, and Space pans over nodes', async () => {
+    await run('Archify.view.zoomIn(); Archify.layoutStability.whenStable()');
+    const scale = await run("document.querySelector('.diagram-container > svg').getScreenCTM().a");
+    const start = await point(title);
+    const near = { x: start.x + 20 * scale, y: start.y + 2 * scale };
+    const preview = async modifiers => {
+      await mouse('mouseMoved', near, 1, modifiers);
+      await run('new Promise(requestAnimationFrame)');
+      return run(`[Archify.directEdit.patch().nodes.api,
+        Array.from(document.querySelectorAll('[data-edit-guide]')).some(line =>
+          line.getBoundingClientRect().width > 100 && getComputedStyle(line).stroke !== 'none')]`);
+    };
+    await mouse('mousePressed', start);
+    assert.deepEqual(await preview(0), [{ dx: 20, dy: 0 }, true]);
+    await download('svg');
+    assert.equal(await run('/data-edit-|direct-edit/.test(body)'), false, 'no live guides in a download');
+    assert.deepEqual(await preview(alt), [{ dx: 20, dy: 2 }, false]);
+    assert.deepEqual(await preview(0), [{ dx: 20, dy: 0 }, true]);
+    await mouse('mouseReleased', near);
+    assert.deepEqual((await edits()).nodes.api, { dx: 20, dy: 0 });
+    assert.equal(await run("document.querySelector('[data-edit-guide]') === null"), true);
+    await key('z', control);
+    assert.deepEqual(await edits(), empty);
+    const camera = await run('Archify.view.state()');
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space' });
+    await drag(-16, 12);
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space' });
+    assert.notDeepEqual(await run('Archify.view.state()'), camera);
+    assert.deepEqual(await edits(), empty);
+    assert.equal(await run("document.getElementById('direct-edit-input').hidden"), true);
+    await run('Archify.view.reset(); Archify.directEdit.reset(); Archify.layoutStability.whenStable()');
+  });
+  await t.test('toggle and marquee selection share rigid group movement and atomic alignment history', async () => {
+    const moved = (dx, dy) => ({ api: { dx, dy }, db: { dx, dy } });
+    await click(title);
+    await click(db, 1, shift);
+    await click(title, 1, shift);
+    await key('ArrowRight');
+    assert.deepEqual((await edits()).nodes, { db: { dx: 1, dy: 0 } });
+    await click(title, 1, shift);
+    await key('ArrowDown', shift);
+    assert.deepEqual((await edits()).nodes, { api: { dx: 0, dy: 8 }, db: { dx: 1, dy: 8 } });
+    await key('z', control);
+    assert.deepEqual((await edits()).nodes, { db: { dx: 1, dy: 0 } });
+    await key('z', control);
+    const midpoint = await point(sql);
+    const scale = await run("document.querySelector('.diagram-container > svg').getScreenCTM().a");
+    await drag(12, -16, alt);
+    assert.deepEqual((await edits()).nodes, moved(12, -16));
+    const after = await point(sql);
+    assert.ok(Math.abs(after.x - midpoint.x - 12 * scale) < 0.1 && Math.abs(after.y - midpoint.y + 16 * scale) < 0.1);
+    await key('z', control);
+    assert.deepEqual(await edits(), empty);
+    await click(await screenPoint(200, 180));
+    const end = await screenPoint(1020, 376);
+    await mouse('mousePressed', await screenPoint(658, 292), 1, shift);
+    await mouse('mouseMoved', end, 1, shift);
+    await mouse('mouseReleased', end, 1, shift);
+    await key('ArrowUp');
+    assert.deepEqual((await edits()).nodes, moved(0, -1));
+    await click('g[data-node-id="queue"] > text[data-node-label]', 1, shift);
+    await click('[data-align="center-y"]');
+    const centers = await Promise.all(['api', 'db', 'queue'].map(id => point('g[data-node-id="' + id + '"] > rect.c-mask')));
+    assert.ok(centers.every(p => Math.abs(p.y - centers[0].y) < 0.1));
+    await key('z', control);
+    assert.deepEqual((await edits()).nodes, moved(0, -1), 'one undo restores all three positions');
+    await click('#edit-reset');
+    const row = ['users', 'cdn', 'db'];
+    for (const id of row) await click('g[data-node-id="' + id + '"] > text[data-node-label]', 1, shift);
+    await click('[data-align="distribute-x"]');
+    const gaps = await run(`(() => {
+      const boxes = ${JSON.stringify(row)}.map(id => document.getElementById('node-' + id).getBoundingClientRect());
+      return [boxes[1].left - boxes[0].right, boxes[2].left - boxes[1].right];
+    })()`);
+    assert.ok(Math.abs(gaps[0] - gaps[1]) < 0.1, 'unequal widths get equal free space');
+    assert.deepEqual(Object.keys((await edits()).nodes), ['cdn']);
+    await key('z', control);
+    assert.deepEqual(await edits(), empty);
+    assert.deepEqual(await download('svg'), originalSvg);
+  });
+  await t.test('inline fields, local paint and frame titles survive file roundtrip and all three exports', async () => {
+    const frame = 'g[data-composition-frame-id="0"] > text';
+    await click(title);
+    assert.equal(await run("document.getElementById('edit-reset-node').disabled"), true);
+    await click('#edit-text');
+    await send('Input.insertText', { text: 'Gateway <v2>' });
+    await key('Tab');
+    assert.equal(await content(title), 'Gateway <v2>');
+    assert.equal(await run('document.activeElement.value'), 'FastAPI :8000');
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Backspace', commands: ['deleteBackward'] });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Backspace' });
+    await key('Tab', shift);
+    assert.equal(await content(subtitle), '');
+    assert.equal(await run('document.activeElement.value'), 'Gateway <v2>');
+    await key('Enter');
+    await click('#edit-tone');
+    await click('#edit-swatches [data-tone="security"]');
+    await click('#edit-reset-node');
+    assert.deepEqual(await edits(), empty);
+    await key('z', meta);
+    await click(db, 1, shift);
+    await key('ArrowRight', shift);
+    await change(frame, 'Production');
+    assert.equal(await run(`document.querySelector('${api}').dataset.nodeContext`), 'Production › sg-api :443/:8000');
+    assert.equal(await run(`document.querySelector('[data-outline-node="api"]').style.getPropertyValue('--outline-tone')`),
+      'var(--security-stroke)');
+    await click(await screenPoint(848, 330));
+    await click('#edit-style');
+    await click('#edit-reset-edge');
+    assert.deepEqual((await edits()).edges, {});
+    await key('z', meta);
+    await click(cache);
+    await click('#edit-visibility');
+    const expected = {
+      ...empty,
+      nodes: { api: { dx: 8, dy: 0, label: 'Gateway <v2>', sublabel: '', tone: 'security' }, db: { dx: 8, dy: 0 } },
+      edges: { 'api-sql': { dashed: true }, 'cache-read-through': { hidden: true } },
+      groups: { 0: { label: 'Production' } },
+    };
+    assert.deepEqual(await edits(), expected);
+    const svg = await download('svg');
+    assert.deepEqual(await run(`(() => {
+      const doc = new DOMParser().parseFromString(body, 'image/svg+xml');
+      const arrow = doc.querySelector('path[data-edge-id="api-sql"]');
+      return [doc.querySelector('${title}').textContent, doc.querySelector('${subtitle}').textContent,
+        doc.querySelector('${api} > rect.c-security') !== null, arrow.style.strokeDasharray !== 'none' && !!arrow.style.strokeDasharray,
+        doc.querySelector('${frame}').textContent, doc.querySelector('rect[data-composition-frame-id="0"]').dataset.compositionFrameLabel,
+        arrow.getPointAtLength(0).x, arrow.getPointAtLength(arrow.getTotalLength()).x, /data-edit-|direct-edit/.test(body)];
+    })()`), ['Gateway <v2>', '', true, true, 'Production', 'Production', 808, 888, false]);
+    const scene = await download('excalidraw');
+    assert.deepEqual(await run(`(() => {
+      const elements = JSON.parse(body).elements;
+      const arrow = elements.find(el => el.id === 'edge-api-sql');
+      return [elements.find(el => el.id === 'node-api').strokeColor === getComputedStyle(document.documentElement).getPropertyValue('--security-stroke').trim(),
+        elements.find(el => el.containerId === 'node-api').originalText, arrow.strokeStyle, arrow.x, arrow.x + arrow.points.at(-1)[0],
+        elements.some(el => el.originalText === 'Production'), elements.some(el => el.containerId === 'edge-cache-read-through')];
+    })()`), [true, 'Gateway <v2>', 'dashed', 808, 888, true, false]);
+    const raster = await download('png');
+    assert.deepEqual(await run(`(async () => {
+      const image = await createImageBitmap(png);
+      const ctx = new OffscreenCanvas(image.width, image.height).getContext('2d');
+      ctx.drawImage(image, 0, 0);
+      const vb = document.querySelector('.diagram-container svg').viewBox.baseVal;
+      const pad = (image.width - 4 * vb.width) / 2;
+      const sample = (x, y) => ctx.getImageData(pad + x * 4, image.height - pad - (vb.height - y) * 4, 1, 1).data;
+      const [r,g] = sample(705, 300);
+      const ink = Array.from({length:40}, (_, i) => sample(820+i, 330)[0] < 180);
+      return [r > g + 70, ink.some(Boolean), ink.includes(false)];
+    })()`), [true, true, true], 'security-colored stroke and separated dash segments are in the PNG');
+    await run(`Object.defineProperty(navigator, 'clipboard', {
+      configurable: true, value: { writeText: async text => { window.copiedPatch = text; } }
+    }); void 0`);
+    await click('#edit-copy');
+    await click('#edit-patch');
+    await download();
+    const json = await run('body');
+    assert.equal(await run('copiedPatch'), json);
+    assert.deepEqual(JSON.parse(json), expected);
+    await click('#edit-reset');
+    const invalid = { ...expected, edges: { 'api-sql': { dashed: 'yes' } } };
+    assert.match(await choosePatch(JSON.stringify(invalid)), /invalid/i);
+    assert.deepEqual(await edits(), empty, 'a late invalid field cannot partly apply');
+    for (const value of [{ ...empty, diagramTitle: 'Unrelated' }, { ...empty, schemaVersion: 2 },
+      { ...empty, nodes: { api: { dx: 1000000 } } }, { ...empty, nodes: { api: { tone: 'other' } } },
+      { ...empty, nodes: { unknown: { label: 'not here' } } }]) {
+      assert.equal(await run(`Archify.directEdit.applyPatch(${JSON.stringify(value)})`), false);
+    }
+    assert.equal(await run("document.getElementById('edit-undo').disabled"), true);
+    assert.match(await choosePatch(json), /applied/i);
+    assert.deepEqual(await edits(), expected);
+    assert.deepEqual(await download('svg'), svg);
+    assert.deepEqual(await download('excalidraw'), scene);
+    assert.deepEqual(await download('png'), raster);
+    await key('z', control);
+    assert.deepEqual(await edits(), empty, 'one undo reverts the entire file import');
+    await key('Z', control | shift);
+    await open();
+    assert.deepEqual(await edits(), empty, 'drafts leave the initial reading view untouched');
+    assert.deepEqual(await download('svg'), originalSvg);
+    await key('E', shift);
+    await click('#edit-restore');
+    assert.deepEqual(await edits(), expected);
+    await key('z', control);
+    assert.deepEqual(await edits(), empty);
+    await key('Z', control | shift);
+    await click('#edit-reset');
+    await open();
+    await key('E', shift);
+    assert.equal(await run("document.getElementById('direct-edit-draft').hidden"), true);
+    assert.deepEqual(await download('svg'), originalSvg);
+    assert.deepEqual(await download('png'), originalPng);
+    assert.deepEqual(await download('excalidraw'), originalScene);
+    assert.deepEqual(await run('errors'), []);
+  });
+  await t.test('an unanswered recovery offer survives new work, discarding is explicit and storage is optional', async () => {
+    await click(title, 2);
+    await send('Input.insertText', { text: 'Last edit before reload' });
+    await open();
+    await key('E', shift);
+    await click(db);
+    await key('ArrowUp');
+    await open();
+    assert.deepEqual(await edits(), empty);
+    await key('E', shift);
+    await click('#edit-restore');
+    assert.deepEqual((await edits()).nodes, {
+      api: { dx: 0, dy: 0, label: 'Last edit before reload' }, db: { dx: 0, dy: -1 },
+    });
+    await key('z', control);
+    assert.deepEqual((await edits()).nodes, { db: { dx: 0, dy: -1 } });
+    await open();
+    await key('E', shift);
+    await click('#edit-discard');
+    await open();
+    await key('E', shift);
+    assert.equal(await run("document.getElementById('direct-edit-draft').hidden"), true);
+    await key('Escape');
+    await run(`Object.defineProperty(window, 'localStorage', {get() {throw new DOMException('Blocked', 'SecurityError')}}); void 0`);
+    await key('E', shift);
+    await key('?', shift);
+    assert.equal(await run("document.getElementById('direct-edit-help').hidden"), false);
+    await key('Escape');
+    assert.deepEqual(await mode(), [true, true, false]);
+    await click(title);
+    await key('ArrowRight');
+    assert.deepEqual((await edits()).nodes.api, { dx: 1, dy: 0 });
+    await click('#edit-reset');
+    assert.deepEqual(await run('errors'), []);
+    await open();
+    await key('E', shift);
+  });
+  await t.test('a new edge label and a solid override stay attached through sketch repaint and reset', async () => {
+    await run("Archify.preset.apply('sketch'); Archify.layoutStability.whenStable()");
+    const sketch = await download('svg');
+    await click(await screenPoint(420, 330));
+    await key('Enter');
+    assert.equal(await focused(), 'direct-edit-input');
+    await send('Input.insertText', { text: 'TLS' });
+    await key('Enter');
+    await click('g[data-edge-id="enqueue-job"] text');
+    await click('#edit-style');
+    assert.deepEqual((await edits()).edges, { 'cdn-to-lb': { label: 'TLS' }, 'enqueue-job': { dashed: false } });
+    await drag(25, -12, alt);
+    await click('#edit-tone');
+    await click('#edit-swatches [data-tone="cloud"]');
+    assert.deepEqual(await run(`(() => {
+      const path = document.querySelector('path[data-edge-id="enqueue-job"]');
+      const pass = path.nextElementSibling;
+      const ends = p => [p.getPointAtLength(0), p.getPointAtLength(p.getTotalLength())]
+        .map(pt => [Math.round(pt.x), Math.round(pt.y)]);
+      return [getComputedStyle(path).strokeDasharray, pass.hasAttribute('data-sketch-edge-pass'), ends(path), ends(pass)];
+    })()`), ['none', true, [[760, 348], [735, 440]], [[760, 348], [735, 440]]]);
+    await download('excalidraw');
+    assert.deepEqual(await run(`(() => {
+      const elements = JSON.parse(body).elements;
+      return [elements.find(el => el.id === 'edge-enqueue-job').strokeStyle,
+        elements.find(el => el.containerId === 'edge-cdn-to-lb')?.originalText];
+    })()`), ['solid', 'TLS']);
+    await click('#edit-reset');
+    assert.deepEqual(await download('svg'), sketch);
+    await run("Archify.preset.apply('classic'); Archify.layoutStability.whenStable()");
     assert.deepEqual(await download('svg'), originalSvg);
   });
   await run('Archify.view.zoomIn(); Archify.layoutStability.whenStable()');
@@ -394,7 +682,17 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
       })()`), true, 'branch control stays on the moved connector');
       await click('#edit-reset');
       assert.equal(await run(`document.querySelector('[data-tree-toggle="platform"]').hasAttribute('transform')`), false);
+      const original = await download('svg');
+      await click('g[data-node-id="create_order"] > text[data-node-label]', 2);
+      await key('Tab');
+      await send('Input.insertText', { text: 'New detail' });
+      await key('Enter');
+      assert.equal(await content('g[data-node-id="create_order"] > text.t-muted'), 'New detail');
+      await key('z', control);
+      assert.deepEqual(await download('svg'), original);
     } else {
+      assert.equal(await run("document.getElementById('edit-locked').checkVisibility()"), true);
+      assert.equal(await run(`Archify.directEdit.applyPatch({...Archify.directEdit.patch(), nodes: {'${id}': {dx: 2}}})`), false);
       await run(`document.querySelector('${group}').focus()`);
       await key('ArrowRight');
       assert.deepEqual(await point(label), start, kind + ' stays aligned with its fixed geometry');
@@ -432,6 +730,49 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
       assert.equal(await search('Gateway'), null);
     }
     assert.deepEqual(await run('errors'), []);
+  }
+
+  for (const [kind, fixture, id, edge] of [
+    ['class', 'payments', 'card_gateway', 'card_implements'],
+    ['erd', 'orders', 'order_item', 'order_item_order'],
+    ['lifecycle', 'deployment-release', 'building', 'building-aborted'],
+  ]) {
+    await t.test(kind + ' shared paths follow their source and restore the authored route', async () => {
+      const artifact = path.join(tmp, 'direct-edit-' + kind + '.html');
+      await renderFixture(kind, path.join(skillRoot, 'examples', fixture + '.' + kind + '.json'), artifact);
+      await open('', artifact);
+      const original = await download('svg');
+      await key('E', shift);
+      const endpoints = () => run(`(() => {
+        const path = document.querySelector('path[data-edge-id="${edge}"]');
+        const points = [path.getPointAtLength(0), path.getPointAtLength(path.getTotalLength())].map(p => [p.x, p.y]);
+        return path.hasAttribute('data-class-bus') ? points.reverse() : points;
+      })()`);
+      const [[x, y], target] = await endpoints();
+      assert.equal(await run(`Archify.directEdit.applyPatch({...Archify.directEdit.patch(),
+        nodes: {'${id}': {dx: -20, dy: 12, tone: 'security'}}})`), true);
+      if (kind === 'lifecycle') {
+        assert.deepEqual(await endpoints(), [[x - 10, y + 12], target], 'shared exit stays centered on its frame');
+        assert.equal(await run(`document.querySelector('path[data-edge-id="${edge}"]').getAttribute('d') ===
+          document.querySelector('path[data-edge-id="verifying-aborted"]').getAttribute('d')`), true);
+        await click('g[data-edge-id="building-aborted"] text');
+        await click('#edit-style');
+        await click('#edit-visibility');
+        await download('excalidraw');
+        assert.deepEqual(await run(`JSON.parse(body).elements
+          .filter(el => /^(edge-building|edge-verifying)-aborted$/.test(el.containerId || el.id))
+          .map(el => [el.type, el.strokeStyle])`), [['arrow', 'dashed'], ['arrow', 'dashed']]);
+        await key('z', control);
+        await key('z', control);
+      } else {
+        assert.deepEqual(await endpoints(), [[x - 20, y + 12], target]);
+        if (kind === 'erd') assert.equal(await run(`document.querySelector('path[data-edge-id="${edge}"]')
+          .getAttribute('d').includes(' M ')`), false, 'split branch no longer relies on the old trunk');
+      }
+      await key('z', control);
+      assert.deepEqual(await download('svg'), original);
+      assert.deepEqual(await run('errors'), []);
+    });
   }
 
   // Extra dock width can keep the entire toolbar below the fold when a tall
@@ -475,4 +816,20 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
   for (const dx of [20, 40, 60]) await touch('touchMove', [{ x: participant.x - dx, y: participant.y }]);
   await touch('touchEnd', []);
   assert.ok(await run("document.querySelector('.diagram-container').scrollLeft") > 0, 'sequence participant allows native scrolling');
+  assert.equal(await run("document.getElementById('direct-edit-node').hidden"), true, 'a swipe does not select the participant');
+  await open('', path.join(tmp, 'direct-edit-sequence.html'));
+  await key('E', shift);
+  await touch('touchStart', [participant]);
+  await touch('touchEnd', []);
+  assert.equal(await run("document.getElementById('edit-text').checkVisibility()"), true, 'a tap does select it');
+
+  // At the first width with zoom controls, the layout hint must yield room
+  // for the whole dock, even when switching out of the compact file menu.
+  await send('Emulation.setDeviceMetricsOverride', { width: 721, height: 660, deviceScaleFactor: 1, mobile: false });
+  await run('Archify.layoutStability.whenStable()');
+  assert.equal(await run(`(() => {
+    const dock = document.querySelector('.diagram-nav');
+    return document.getElementById('edit-locked').checkVisibility() &&
+      dock.querySelector('[data-view="in"]').checkVisibility() && dock.scrollWidth <= dock.clientWidth;
+  })()`), true, 'the layout hint and zoom controls fit together');
 });

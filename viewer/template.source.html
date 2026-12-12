@@ -553,10 +553,15 @@
         <button id="btn-node-finder" type="button" aria-label="{{i18n:viewer.nav.find}}" aria-haspopup="dialog" aria-expanded="false" aria-controls="node-finder" title="{{i18n:viewer.nav.find.title}}" data-node-finder-trigger><span class="diagram-nav-icon find" aria-hidden="true"></span></button>
         <button id="btn-diagram-guide" type="button" aria-label="{{i18n:viewer.nav.guide}}" aria-haspopup="dialog" aria-expanded="false" aria-controls="diagram-guide" title="{{i18n:viewer.nav.guide.title}}"><span class="diagram-nav-icon guide" aria-hidden="true"></span></button>
         <div id="direct-edit-bar" role="group" hidden aria-label="{{i18n:viewer.edit.hint}}">
+          <span id="edit-locked" hidden>{{i18n:viewer.edit.locked}}</span>
           <button id="edit-undo" type="button" disabled aria-keyshortcuts="Control+Z Meta+Z" title="{{i18n:viewer.edit.undo}} (Ctrl/⌘ Z)" aria-label="{{i18n:viewer.edit.undo}}"><span class="diagram-nav-icon" aria-hidden="true"></span><span>{{i18n:viewer.edit.undo}}</span></button>
           <button id="edit-redo" type="button" disabled aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z" title="{{i18n:viewer.edit.redo}} (Ctrl/⌘ Shift+Z)" aria-label="{{i18n:viewer.edit.redo}}"><span class="diagram-nav-icon" aria-hidden="true"></span><span>{{i18n:viewer.edit.redo}}</span></button>
           <button id="edit-reset" type="button" disabled title="{{i18n:viewer.edit.reset}}" aria-label="{{i18n:viewer.edit.reset}}"><span class="diagram-nav-icon" aria-hidden="true"></span><span>{{i18n:viewer.edit.reset}}</span></button>
-          <button id="edit-patch" type="button" disabled title="{{i18n:viewer.edit.patch}} (.json)" aria-label="{{i18n:viewer.edit.patch}} (.json)"><span class="diagram-nav-icon" aria-hidden="true"></span><span>{{i18n:viewer.edit.patch}} (.json)</span></button>
+          <button id="edit-copy" type="button" disabled title="{{i18n:viewer.edit.copy}}" aria-label="{{i18n:viewer.edit.copy}}"><span class="diagram-nav-icon" aria-hidden="true"></span><span>{{i18n:viewer.edit.copy}}</span></button>
+          <button id="edit-patch" type="button" disabled title="{{i18n:viewer.edit.patch}} (.json)" aria-label="{{i18n:viewer.edit.patch}} (.json)"><span class="diagram-nav-icon" aria-hidden="true"></span><span>{{i18n:viewer.edit.patch}}</span></button>
+          <button id="edit-import" type="button" title="{{i18n:viewer.edit.import}} (.json)" aria-label="{{i18n:viewer.edit.import}} (.json)"><span class="diagram-nav-icon" aria-hidden="true"></span><span>{{i18n:viewer.edit.import}}</span></button>
+          <button id="edit-files" type="button" hidden aria-controls="direct-edit-files" aria-expanded="false" aria-label="{{i18n:viewer.edit.files}}" title="{{i18n:viewer.edit.files}}"><span class="diagram-nav-icon" aria-hidden="true"></span></button>
+          <button id="edit-help" type="button" aria-controls="direct-edit-help" aria-expanded="false" aria-label="{{i18n:viewer.edit.shortcuts}}" title="{{i18n:viewer.edit.shortcuts}} (?)">?</button>
           <button id="edit-done" type="button" aria-keyshortcuts="Escape" title="{{i18n:viewer.edit.done}} (Esc)">{{i18n:viewer.edit.done}}</button>
         </div>
         <button data-view="out" type="button" aria-label="{{i18n:viewer.nav.zoomOut}}" title="{{i18n:viewer.nav.zoomOut.title}}"><span class="diagram-nav-icon minus" aria-hidden="true"></span></button>
@@ -623,11 +628,53 @@
 
   </div>
 
-  <input id="direct-edit-input" class="no-print" type="text" hidden autocomplete="off" aria-label="{{i18n:viewer.edit.label}}">
-  <div id="direct-edit-edge" class="no-print" role="group" hidden aria-label="{{i18n:viewer.edit.label}}">
+  <input id="direct-edit-input" class="no-print" type="text" hidden autocomplete="off" maxlength="2048" aria-label="{{i18n:viewer.edit.label}}">
+  <input id="edit-file" type="file" accept=".json,application/json" hidden>
+  <div id="direct-edit-files" class="edit-panel no-print" role="group" hidden aria-label="{{i18n:viewer.edit.files}}"></div>
+  <div id="direct-edit-node" class="edit-panel no-print" role="group" hidden aria-label="{{i18n:viewer.edit.text}}">
+    <button id="edit-tone" type="button" aria-controls="edit-swatches" aria-expanded="false" aria-label="{{i18n:viewer.edit.tone}}" title="{{i18n:viewer.edit.tone}}"><span class="edit-dot"></span></button>
+    <button id="edit-text" type="button">{{i18n:viewer.edit.text}}</button>
+    <button id="edit-reset-node" type="button" title="{{i18n:viewer.edit.resetNode}}" aria-label="{{i18n:viewer.edit.resetNode}}"><span class="diagram-nav-icon" aria-hidden="true"></span></button>
+    <div id="edit-swatches" role="group" hidden aria-label="{{i18n:viewer.edit.tone}}"></div>
+  </div>
+  <div id="direct-edit-edge" class="edit-panel no-print" role="group" hidden aria-label="{{i18n:viewer.edit.label}}">
     <button id="edit-label" type="button">{{i18n:viewer.edit.label}}</button>
     <button id="edit-visibility" type="button">{{i18n:viewer.edit.hide}}</button>
+    <button id="edit-style" type="button" aria-pressed="false" title="{{i18n:viewer.edit.style}}"><span class="edit-line"></span><span id="edit-line-style"></span></button>
+    <button id="edit-reset-edge" type="button" title="{{i18n:viewer.edit.resetEdge}}" aria-label="{{i18n:viewer.edit.resetEdge}}"><span class="diagram-nav-icon" aria-hidden="true"></span></button>
   </div>
+  <div id="direct-edit-align" class="edit-panel no-print" role="group" hidden aria-label="{{i18n:viewer.edit.align}}">
+    <span id="edit-count"></span>
+    <button type="button" data-align="left" title="{{i18n:viewer.edit.left}}" aria-label="{{i18n:viewer.edit.left}}"><span class="diagram-nav-icon" aria-hidden="true"></span></button>
+    <button type="button" data-align="center-x" title="{{i18n:viewer.edit.centerX}}" aria-label="{{i18n:viewer.edit.centerX}}"><span class="diagram-nav-icon" aria-hidden="true"></span></button>
+    <button type="button" data-align="center-y" title="{{i18n:viewer.edit.centerY}}" aria-label="{{i18n:viewer.edit.centerY}}"><span class="diagram-nav-icon" aria-hidden="true"></span></button>
+    <button type="button" data-align="distribute-x" title="{{i18n:viewer.edit.distributeX}}" aria-label="{{i18n:viewer.edit.distributeX}}"><span class="diagram-nav-icon" aria-hidden="true"></span></button>
+    <button type="button" data-align="distribute-y" title="{{i18n:viewer.edit.distributeY}}" aria-label="{{i18n:viewer.edit.distributeY}}"><span class="diagram-nav-icon" aria-hidden="true"></span></button>
+  </div>
+  <div id="direct-edit-draft" class="edit-panel no-print" role="group" hidden aria-label="{{i18n:viewer.edit.restore}}">
+    <button id="edit-restore" type="button">{{i18n:viewer.edit.restore}}</button>
+    <button id="edit-discard" type="button">{{i18n:viewer.edit.discard}}</button>
+  </div>
+  <div id="direct-edit-help" class="edit-panel no-print" role="region" tabindex="-1" hidden aria-labelledby="edit-shortcuts">
+    <strong id="edit-shortcuts">{{i18n:viewer.edit.shortcuts}}</strong>
+    <dl>
+      <dt>{{i18n:viewer.edit.move}}</dt><dd><kbd>{{i18n:viewer.edit.drag}}</kbd></dd>
+      <dt>{{i18n:viewer.edit.grid}}</dt><dd><kbd>Shift</kbd> + {{i18n:viewer.edit.drag}}</dd>
+      <dt>{{i18n:viewer.edit.free}}</dt><dd><kbd>Alt / ⌥</kbd> + {{i18n:viewer.edit.drag}}</dd>
+      <dt>{{i18n:viewer.edit.multi}}</dt><dd><kbd>Shift</kbd> + {{i18n:viewer.edit.click}}</dd>
+      <dt>{{i18n:viewer.edit.marquee}}</dt><dd><kbd>Shift</kbd> + {{i18n:viewer.edit.drag}}</dd>
+      <dt>{{i18n:viewer.edit.nudge}}</dt><dd><kbd>← ↑ ↓ →</kbd> / <kbd>⇧ ↑</kbd></dd>
+    </dl>
+    <dl>
+      <dt>{{i18n:viewer.edit.pan}}</dt><dd><kbd>{{i18n:viewer.edit.space}}</kbd> + {{i18n:viewer.edit.drag}}</dd>
+      <dt>{{i18n:viewer.edit.text}}</dt><dd><kbd>{{i18n:viewer.edit.doubleClick}}</kbd></dd>
+      <dt>{{i18n:viewer.edit.field}}</dt><dd><kbd>Tab</kbd> / <kbd>⇧ Tab</kbd></dd>
+      <dt>{{i18n:viewer.edit.undo}}</dt><dd><kbd>Ctrl / ⌘ Z</kbd></dd>
+      <dt>{{i18n:viewer.edit.redo}}</dt><dd><kbd>Ctrl / ⌘ ⇧ Z</kbd></dd>
+      <dt>{{i18n:viewer.edit.done}}</dt><dd><kbd>Esc</kbd></dd>
+    </dl>
+  </div>
+  <div id="direct-edit-status" class="edit-panel no-print" hidden role="status"></div>
 
   <!-- ARCHIFY:FEEDBACK_START -->
   <footer class="page-feedback no-print" aria-label="{{i18n:viewer.feedback.label}}">
