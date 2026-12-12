@@ -51,12 +51,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          fetch-depth: 0
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           package-manager-cache: false
           node-version: 22
+      - name: Fetch pinned DSH history commits
+        shell: bash
+        run: |
+          source_commit="$(node -p "require('./integrations/deepseek-harness/release.json').sourceCommit")"
+          git fetch --no-tags --depth=1 origin "$source_commit" 7158026e852f3aa6578c741e673b46d7878c92c1
+          git cat-file -e "${source_commit}^{commit}"
+          git cat-file -e "7158026e852f3aa6578c741e673b46d7878c92c1^{commit}"
       - name: Static adapter contracts
         run: node --test integrations/deepseek-harness/test/*.test.mjs
 
@@ -67,12 +72,17 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          fetch-depth: 0
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           package-manager-cache: false
           node-version: 22
+      - name: Fetch pinned DSH history commits
+        shell: bash
+        run: |
+          source_commit="$(node -p "require('./integrations/deepseek-harness/release.json').sourceCommit")"
+          git fetch --no-tags --depth=1 origin "$source_commit" 7158026e852f3aa6578c741e673b46d7878c92c1
+          git cat-file -e "${source_commit}^{commit}"
+          git cat-file -e "7158026e852f3aa6578c741e673b46d7878c92c1^{commit}"
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
         with:
           version: 10
@@ -97,12 +107,17 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          fetch-depth: 0
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           package-manager-cache: false
           node-version: 22
+      - name: Fetch pinned DSH history commits
+        shell: bash
+        run: |
+          source_commit="$(node -p "require('./integrations/deepseek-harness/release.json').sourceCommit")"
+          git fetch --no-tags --depth=1 origin "$source_commit" 7158026e852f3aa6578c741e673b46d7878c92c1
+          git cat-file -e "${source_commit}^{commit}"
+          git cat-file -e "7158026e852f3aa6578c741e673b46d7878c92c1^{commit}"
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
         with:
           version: 10
@@ -126,12 +141,16 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          fetch-depth: 0
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           package-manager-cache: false
           node-version: 22
+      - name: Fetch pinned DSH source commit
+        shell: bash
+        run: |
+          source_commit="$(node -p "require('./integrations/deepseek-harness/release.json').sourceCommit")"
+          git fetch --no-tags --depth=1 origin "$source_commit"
+          git cat-file -e "${source_commit}^{commit}"
       # Trusted publishing needs an npm CLI that performs the OIDC exchange.
       - name: Use an npm CLI with trusted publishing
         run: |
