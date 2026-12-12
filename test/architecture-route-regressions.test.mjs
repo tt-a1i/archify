@@ -624,6 +624,30 @@ test('an inferred frame can compact its members to clear two falsely enclosed ca
   }
 });
 
+test('enclosure recovery follows the effective CLI quality profile when it overrides meta.quality_profile', async t => {
+  const source = load('two-frame-outsiders');
+  const dir = mkdtempSync(join(tmpdir(), 'archify-effective-profile-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const standardDraft = join(dir, 'standard.json');
+  writeFileSync(standardDraft, JSON.stringify({ ...source, meta: { ...source.meta, quality_profile: 'standard' } }));
+  const showcaseDraft = join(dir, 'showcase.json');
+  writeFileSync(showcaseDraft, JSON.stringify({ ...source, meta: { ...source.meta, quality_profile: 'showcase' } }));
+
+  const upgraded = await validate(standardDraft, 'showcase', '--layout-json');
+  assert.equal(upgraded.status, 0, JSON.stringify(upgraded.receipt.diagnostics));
+  assert.deepEqual(upgraded.receipt.boundaries.map(frame => frame.wraps), source.boundaries.map(frame => frame.wraps));
+  const support = upgraded.receipt.boundaries.find(frame => frame.label === 'Support');
+  for (const { x, y, width, height } of upgraded.receipt.components.filter(box => ['b', 'e'].includes(box.id))) {
+    assert.ok(x >= support.x + support.width || x + width <= support.x
+      || y >= support.y + support.height || y + height <= support.y);
+  }
+
+  const downgraded = await validate(showcaseDraft, 'standard', '--layout-json');
+  const baselineStandard = await validate(standardDraft, 'standard', '--layout-json');
+  assert.equal(downgraded.status, baselineStandard.status);
+  assert.deepEqual(downgraded.receipt.components, baselineStandard.receipt.components);
+});
+
 test('automatic enclosure recovery can keep a partial improvement and fix another scope next', async t => {
   const source = load('two-frame-outsiders');
   const diagram = { ...source, components: [], connections: [], boundaries: [] };
