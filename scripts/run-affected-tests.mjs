@@ -18,7 +18,8 @@ const semanticsTests = {
   'svg-semantics': ['drilldown-navigation.test.mjs', 'settled-flow.test.mjs'],
   'diagram-semantics': ['explainer-validation.test.mjs', 'passport-explanation.test.mjs',
     'relationship-permalink.test.mjs', 'reference-bundle-repairs.test.mjs'],
-  'package-archive': ['package-archive.test.mjs', 'skill-installation.test.mjs', 'cursor-onboarding.test.mjs'],
+  'package-archive': ['package-archive.test.mjs', 'skill-installation.test.mjs', 'cursor-onboarding.test.mjs',
+    'release-package-gates.test.mjs'],
 };
 export function selectAffectedTests(owners, changed, available) {
   if (!Array.isArray(owners) || !Array.isArray(changed)) throw new Error('CI test selection must contain arrays');

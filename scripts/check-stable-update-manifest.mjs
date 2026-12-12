@@ -3,10 +3,11 @@
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { validateStableUpdateManifest } from '../archify/scripts/update-contract.mjs';
+import { compareSemver, validateStableUpdateManifest } from '../archify/scripts/update-contract.mjs';
 
 const scriptRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -59,26 +60,21 @@ if (version) {
   }
 }
 
+const tagRef = `refs/tags/${tag}`;
+function git(...args) {
+  return execFileSync('git', ['-C', repoRoot, ...args], {
+    encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
+}
+
 let taggerTime = null;
 if (version) {
-  const tagRef = `refs/tags/${tag}`;
   try {
-    const objectType = execFileSync('git', ['-C', repoRoot, 'cat-file', '-t', tagRef], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    }).trim();
+    const objectType = git('cat-file', '-t', tagRef);
     if (objectType !== 'tag') {
       fail(`${tag} must be an annotated tag; found Git object type ${objectType || '(missing)'}.`);
     } else {
-      const epochSource = execFileSync('git', [
-        '-C', repoRoot,
-        'for-each-ref',
-        '--format=%(taggerdate:unix)',
-        tagRef,
-      ], {
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'pipe'],
-      }).trim();
+      const epochSource = git('for-each-ref', '--format=%(taggerdate:unix)', tagRef);
       if (!/^\d+$/.test(epochSource)) throw new Error('tagger time is missing');
       const epochSeconds = Number(epochSource);
       if (!Number.isSafeInteger(epochSeconds)) throw new Error('tagger time is out of range');
@@ -94,10 +90,10 @@ if (taggerTime && manifest?.publishedAt !== taggerTime) {
 
 let treeSha = null;
 try {
-  treeSha = execFileSync('git', ['-C', repoRoot, 'rev-parse', `${sourceRef}:archify`], {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  }).trim();
+  treeSha = git('rev-parse', `${sourceRef === 'HEAD' ? 'HEAD' : tagRef}:archify`);
+  if (sourceRef === 'HEAD' && git('rev-parse', `${tagRef}:archify`) !== treeSha) {
+    fail(`HEAD:archify does not match ${tag}:archify.`);
+  }
 } catch {
   fail(`could not resolve the release Skill tree at ${sourceRef}.`);
 }
@@ -105,16 +101,64 @@ if (treeSha && manifest?.source?.treeSha !== treeSha) {
   fail(`stable update manifest treeSha ${manifest?.source?.treeSha || '(missing)'} does not match ${sourceRef}:archify ${treeSha}.`);
 }
 
+let archiveBytes;
 let archiveSha = null;
 if (archivePath) {
   try {
-    archiveSha = crypto.createHash('sha256').update(fs.readFileSync(path.resolve(archivePath))).digest('hex');
+    archiveBytes = fs.readFileSync(path.resolve(archivePath));
+    archiveSha = crypto.createHash('sha256').update(archiveBytes).digest('hex');
   } catch {
     fail(`release archive is missing or unreadable: ${archivePath}.`);
   }
 }
 if (archiveSha && manifest?.artifact?.sha256 !== archiveSha) {
   fail(`stable update manifest archive sha256 ${manifest?.artifact?.sha256 || '(missing)'} does not match ${archiveSha}.`);
+}
+
+// Select the contract by version. A missing object or builder is never a
+// signal to fall back to a different release protocol.
+function verifyPublishedArchive() {
+  const entry = git('ls-tree', tagRef, '--', 'archify.zip');
+  if (compareSemver(version, '3.3.5') <= 0) {
+    if (!/^100(644|755) blob /.test(entry)) throw new Error(`${tag} must track archify.zip`);
+    const tagged = execFileSync('git', ['-C', repoRoot, 'cat-file', 'blob', `${tagRef}:archify.zip`], {
+      maxBuffer: archiveBytes.length + 1,
+    });
+    if (!tagged.equals(archiveBytes)) throw new Error(`Release asset differs from ${tag}:archify.zip`);
+    if (version === '2.15.0') return; // Bootstrap release predates the deterministic builder.
+  } else if (entry) {
+    throw new Error(`${tag} must not track archify.zip`);
+  }
+
+  for (const file of ['build-zip.sh', 'stage-clean-skill.mjs', 'write-deterministic-zip.mjs']) {
+    if (!git('ls-tree', tagRef, '--', `scripts/${file}`)) {
+      throw new Error(`${tag} is missing the deterministic archive builder: ${file}`);
+    }
+  }
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-release-check-'));
+  const checkout = path.join(scratch, 'source');
+  const rebuilt = path.join(scratch, 'rebuilt.zip');
+  try {
+    git('worktree', 'add', '--detach', checkout, tagRef);
+    try {
+      execFileSync('bash', ['scripts/build-zip.sh', rebuilt], { cwd: checkout, stdio: 'pipe' });
+      if (!archiveBytes.equals(fs.readFileSync(rebuilt))) {
+        throw new Error(`Release asset differs from the deterministic build of ${tag}`);
+      }
+    } finally {
+      git('worktree', 'remove', '--force', checkout);
+    }
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+if (!failures.length) {
+  try {
+    verifyPublishedArchive();
+  } catch (error) {
+    fail(error.message);
+  }
 }
 
 if (failures.length > 0) {

@@ -271,6 +271,8 @@ node bin/archify.mjs validate workflow examples/agent-tool-call.workflow.json --
 
 ## 설치 옵션
 
+직접 업로드하려면 [GitHub Releases](https://github.com/tt-a1i/archify/releases)에서 Archify 최신 안정 버전의 `archify.zip` 파일을 다운로드하세요.
+
 | 환경 | 설치 위치 또는 방법 | 기능 |
 |---|---|---|
 | Claude Code | `~/.claude/skills/` 또는 `.claude/skills/` | 전체 렌더러와 검증 워크플로 |

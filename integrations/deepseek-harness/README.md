@@ -66,11 +66,12 @@ On a release branch, bump `package.json`, update `release.json` with the full so
 
 ```bash
 node --test integrations/deepseek-harness/test/*.test.mjs
-node integrations/deepseek-harness/scripts/distribution-acceptance.mjs
+scripts/build-zip.sh /tmp/archify-dsh.zip
+node integrations/deepseek-harness/scripts/distribution-acceptance.mjs --archive /tmp/archify-dsh.zip
 node integrations/deepseek-harness/scripts/pack.mjs --out /tmp/archify-dsh.tgz --json
 ```
 
-Distribution acceptance requires Node 22 for the canonical ZIP regression check and pnpm 10.
+Distribution acceptance requires official Node 22 with bundled zlib `1.3.1-e00f703` and pnpm 10. Supply the candidate via `--archive` or `ARCHIFY_PACKAGE_ARCHIVE`.
 
 Publishing runs in CI without a long-lived npm token or an OTP: after the three-platform gate passes, the `publish` job in [`.github/workflows/dsh.yml`](../../.github/workflows/dsh.yml) publishes the tagged tarball with npm Trusted Publishing (OIDC) and records the GitHub Release. One-time setup is required on npmjs.com: open the package's **Trusted Publishing** settings and add a GitHub Actions publisher for repository `tt-a1i/archify` and workflow `dsh.yml`. Until that binding exists the job fails closed and nothing is published.
 

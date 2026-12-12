@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
@@ -118,8 +119,48 @@ test('contributor and pull-request guides keep proof changes reproducible and st
   assert.match(contributing, /screenshots, recordings, or reproducible steps/i);
   assert.match(contributing, /same input/i);
   assert.match(contributing, /automated or browser evidence separately from perceptual review/i);
+  assert.match(contributing, /docs\/evidence\//);
   assert.match(pullRequest, /screenshots, recordings, or reproducible steps/i);
   assert.match(pullRequest, /automated or browser evidence separately from perceptual review/i);
   assert.doesNotMatch(contributing, /must reach `passed` before final review or merge/i);
   assert.doesNotMatch(pullRequest, /must reach `passed` before final review or merge/i);
+});
+
+test('docs/evidence rejects new binary media assets outside the retained product-feature set', () => {
+  const binaryEvidencePattern = /\.(?:png|jpe?g|gif|webp|mp4|webm|mov|avi|zip)$/i;
+  const retainedProductEvidence = new Set([
+    'docs/evidence/class-bus-routing/bus-with-dependency-after-dark.png',
+    'docs/evidence/class-bus-routing/bus-with-dependency-after-light.png',
+    'docs/evidence/class-bus-routing/bus-with-dependency-before-dark.png',
+    'docs/evidence/class-bus-routing/bus-with-dependency-before-light.png',
+    'docs/evidence/class-bus-routing/first-draft-shapes-after-dark.png',
+    'docs/evidence/class-bus-routing/first-draft-shapes-after-light.png',
+    'docs/evidence/class-bus-routing/first-draft-shapes-before-dark.png',
+    'docs/evidence/class-bus-routing/first-draft-shapes-before-light.png',
+    'docs/evidence/class-bus-routing/interleaved-after-dark.png',
+    'docs/evidence/class-bus-routing/interleaved-after-light.png',
+    'docs/evidence/class-bus-routing/interleaved-before-dark.png',
+    'docs/evidence/class-bus-routing/interleaved-before-light.png',
+    'docs/evidence/hosted-viewer-badges/after.1440x900.light.png',
+    'docs/evidence/hosted-viewer-badges/before.1440x900.light.png',
+    'docs/evidence/hosted-viewer-badges/presets/blueprint-after.1440x900.light.png',
+    'docs/evidence/hosted-viewer-badges/presets/blueprint-before.1440x900.light.png',
+    'docs/evidence/hosted-viewer-badges/presets/signal-flow-after.1440x900.light.png',
+    'docs/evidence/hosted-viewer-badges/presets/signal-flow-before.1440x900.light.png',
+    'docs/evidence/node-icons/after.1440x900.dark.png',
+    'docs/evidence/node-icons/after.1440x900.light.png',
+    'docs/evidence/node-icons/before.1440x900.dark.png',
+    'docs/evidence/node-icons/before.1440x900.light.png',
+  ]);
+  const tracked = execFileSync('git', ['ls-files', '-z', '--', 'docs/evidence'], {
+    cwd: repoRoot, encoding: 'utf8',
+  }).split('\0').filter(Boolean);
+  const disallowed = tracked.filter(
+    file => binaryEvidencePattern.test(file) && !retainedProductEvidence.has(file),
+  );
+  assert.deepEqual(
+    disallowed,
+    [],
+    `Do not commit new binary media into docs/evidence/ (use PR attachments or CI artifacts instead): ${disallowed.join(', ')}`,
+  );
 });
