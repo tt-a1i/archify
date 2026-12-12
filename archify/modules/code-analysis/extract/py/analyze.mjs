@@ -13755,14 +13755,14 @@ function reachingBindings(scope, name, at) {
     }
     return state;
   }
-  const scan = (nodes, input, limit) => {
+  const scan = (nodes, input, limit, exits) => {
     let state = input;
     for (const node of nodes) {
       if (!state || node.start >= limit) break;
       if (--fuel < 0) return { values: [void 0], guards: [] };
       const d = node.d, inside = limit <= endOf(node);
       if (node.nodeType === 47 /* StatementList */ || node.nodeType === 50 /* Suite */) {
-        state = scan(body(node), state, limit);
+        state = scan(body(node), state, limit, exits);
       } else if (node.nodeType === 2 /* Assert */) {
         const { testExpr, exceptionExpr } = node.d;
         if (inside) {
@@ -13774,8 +13774,8 @@ function reachingBindings(scope, name, at) {
       } else if (node.nodeType === 22 /* If */) {
         if (inside && limit <= endOf(d.testExpr)) return beforeTest(state, d.testExpr, limit);
         const yes = confirmed(state, d.testExpr, true), no = confirmed(state, d.testExpr, false);
-        if (inside) return limit >= d.ifSuite.start && limit <= endOf(d.ifSuite) ? scan(body(d.ifSuite), yes, limit) : d.elseSuite ? scan([d.elseSuite], no, limit) : no;
-        state = merge([scan(body(d.ifSuite), yes, Infinity), d.elseSuite ? scan([d.elseSuite], no, Infinity) : no]);
+        if (inside) return limit >= d.ifSuite.start && limit <= endOf(d.ifSuite) ? scan(body(d.ifSuite), yes, limit, exits) : d.elseSuite ? scan([d.elseSuite], no, limit, exits) : no;
+        state = merge([scan(body(d.ifSuite), yes, Infinity, exits), d.elseSuite ? scan([d.elseSuite], no, Infinity, exits) : no]);
       } else if (node.nodeType === 29 /* For */ || node.nodeType === 57 /* While */) {
         const suite = d.forSuite || d.whileSuite;
         if (inside && limit < suite.start) return node.nodeType === 57 /* While */ ? possibleStores(state, suite) : state;
@@ -13783,27 +13783,59 @@ function reachingBindings(scope, name, at) {
         const carried = possibleStores(state, suite);
         const entry = node.nodeType === 29 /* For */ ? assigned(carried, node) : carried;
         if (inside && limit <= endOf(suite)) return scan(body(suite), entry, limit);
-        state = merge([state, scan(body(suite), entry, Infinity)]);
-        if (state && d.elseSuite) state = merge([state, scan(body(d.elseSuite), state, inside ? limit : Infinity)]);
+        const loopExits = { breaks: [], continues: [] };
+        const fallthrough = scan(body(suite), entry, Infinity, loopExits);
+        const exhausted = merge([state, fallthrough, ...loopExits.continues]);
+        if (d.elseSuite) {
+          if (inside) return scan(body(d.elseSuite), exhausted, limit, exits);
+          state = merge([scan(body(d.elseSuite), exhausted, Infinity, exits), ...loopExits.breaks]);
+        } else state = merge([exhausted, ...loopExits.breaks]);
+      } else if (node.nodeType === 63 /* Match */) {
+        const subject = opaqueStores(state, d.expr, limit, true);
+        if (inside && limit <= endOf(d.expr)) return subject;
+        const entry = (arm) => {
+          const captured = events.filter((event) => event.node.start >= arm.d.pattern.start && event.at <= endOf(arm.d.pattern));
+          const bound = captured.length ? { values: captured, guards: subject.guards.filter((guard) => guard.test.start > arm.d.pattern.start) } : subject;
+          return arm.d.guardExpr ? opaqueStores(bound, arm.d.guardExpr, limit, true) : bound;
+        };
+        if (inside) {
+          const arm = d.cases.find((arm2) => limit >= arm2.start && limit <= endOf(arm2));
+          if (!arm) return subject;
+          return limit >= arm.d.suite.start ? scan(body(arm.d.suite), entry(arm), limit, exits) : entry(arm);
+        }
+        state = merge([subject, ...d.cases.map((arm) => scan(body(arm.d.suite), entry(arm), Infinity, exits))]);
       } else if (node.nodeType === 58 /* With */) {
         for (const item of d.withItems) if (item.start < limit) state = assigned(state, item);
         if (inside && limit < d.suite.start) return state;
         const entered = state;
-        state = scan(body(d.suite), entered, limit);
+        state = scan(body(d.suite), entered, limit, exits);
         if (!inside) state = merge([entered, state]);
       } else if (node.nodeType === 53 /* Try */) {
-        if (inside && limit <= endOf(d.trySuite)) return scan(body(d.trySuite), state, limit);
+        if (inside && limit <= endOf(d.trySuite)) return scan(body(d.trySuite), state, limit, exits);
         const interrupted = possibleStores(state, d.trySuite);
-        const success = scan(body(d.trySuite), state, Infinity);
+        const breakCount = exits ? exits.breaks.length : 0, continueCount = exits ? exits.continues.length : 0;
+        const success = scan(body(d.trySuite), state, Infinity, exits);
         if (inside && d.elseSuite && limit >= d.elseSuite.start && limit <= endOf(d.elseSuite))
-          return success && scan(body(d.elseSuite), success, limit);
-        const branches = [success && d.elseSuite ? scan(body(d.elseSuite), success, Infinity) : success];
+          return success && scan(body(d.elseSuite), success, limit, exits);
+        const branches = [success && d.elseSuite ? scan(body(d.elseSuite), success, Infinity, exits) : success];
         for (const handler of d.exceptClauses) {
-          if (inside && limit >= handler.start && limit <= endOf(handler)) return scan(body(handler.d.exceptSuite), assigned(interrupted, handler), limit);
-          branches.push(scan(body(handler.d.exceptSuite), assigned(interrupted, handler), Infinity));
+          if (inside && limit >= handler.start && limit <= endOf(handler)) return scan(body(handler.d.exceptSuite), assigned(interrupted, handler), limit, exits);
+          branches.push(scan(body(handler.d.exceptSuite), assigned(interrupted, handler), Infinity, exits));
         }
         state = merge(branches);
-        if (d.finallySuite) state = scan(body(d.finallySuite), merge([state, interrupted]), inside ? limit : Infinity);
+        if (d.finallySuite) {
+          if (exits) {
+            for (const exit of exits.breaks.splice(breakCount)) {
+              const after = scan(body(d.finallySuite), exit, Infinity, exits);
+              if (after) exits.breaks.push(after);
+            }
+            for (const exit of exits.continues.splice(continueCount)) {
+              const after = scan(body(d.finallySuite), exit, Infinity, exits);
+              if (after) exits.continues.push(after);
+            }
+          }
+          state = scan(body(d.finallySuite), merge([state, interrupted]), inside ? limit : Infinity, exits);
+        }
       } else if ([31 /* Function */, 10 /* Class */, 33 /* Lambda */].includes(node.nodeType)) {
         if (!inside) state = assigned(state, node);
       } else if (node.nodeType === 3 /* Assignment */ && !inside) {
@@ -13815,7 +13847,11 @@ function reachingBindings(scope, name, at) {
       } else {
         state = opaqueStores(state, node, limit);
         if (!inside) state = assigned(state, node);
-        if (!inside && [44 /* Return */, 43 /* Raise */, 8 /* Break */, 15 /* Continue */].includes(node.nodeType)) return;
+        if (!inside && [44 /* Return */, 43 /* Raise */].includes(node.nodeType)) return;
+        if (!inside && [8 /* Break */, 15 /* Continue */].includes(node.nodeType)) {
+          if (exits) (node.nodeType === 8 /* Break */ ? exits.breaks : exits.continues).push(state);
+          return;
+        }
       }
       if (inside) return state;
     }
