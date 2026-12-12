@@ -79,8 +79,10 @@ export function compileArchitecture(arch, { discoverFixes = true } = {}) {
   // Keep authored order for labels, diagnostics, animation and output.
   const planningOrder = inferredStructure && !asArray(arch.boundaries).length
     ? automaticConnectionOrder(connections) : connections;
+  // Retries and repair probes reuse this input. Keep the effective profile
+  // separate from the authored metadata that selects legacy boundary geometry.
   const placementInput = auto ? {
-    ...arch, connections: planningOrder, components: sizedComponents.map(([c, size]) => ({ ...c, size })),
+    ...arch, qualityProfile, connections: planningOrder, components: sizedComponents.map(([c, size]) => ({ ...c, size })),
   } : null;
   const automaticPositions = placementInput ? automaticComponentPositions(placementInput) : null;
 
@@ -257,7 +259,7 @@ export function compileArchitecture(arch, { discoverFixes = true } = {}) {
   } = placement;
 
   const validateScene = createArchitectureValidator({
-    discoverFixes, arch, auto, connections, architectureLegendEntries, sceneValidationDiagnostics,
+    discoverFixes, arch, auto, qualityProfile, connections, architectureLegendEntries, sceneValidationDiagnostics,
     enforcesBoundaryTitleComposition, requiresNestedBoundaryMembership, compileArchitecture,
     sceneTools, boundaryLayout, placement, measurements, routing,
   });

@@ -87,13 +87,57 @@ for (const control of [{ labelDx: 0 }, { labelDy: 0 }, { labelSegment: 0 }, { la
   });
 }
 
-test('standard preserves default placement and failure', async t => {
-  const diagram = vertical();
-  diagram.meta.quality_profile = 'standard';
-  const { result, report } = await inspect(t, diagram);
-  assert.equal(result.status, 1);
-  assert.deepEqual(report.connections[0].labelAt, [180, 120]);
-});
+for (const quality of ['standard', 'showcase']) {
+  test(`--quality ${quality} controls automatic labels on a fixed canvas`, async t => {
+    const diagram = vertical();
+    diagram.meta.quality_profile = quality;
+    const expected = await inspect(t, diagram);
+    if (quality === 'standard') {
+      assert.equal(expected.result.status, 1);
+      assert.deepEqual(expected.report.connections[0].labelAt, [180, 120]);
+    } else {
+      assert.equal(expected.result.status, 0);
+      assertLabelsClear(diagram, expected.report);
+    }
+    for (const declared of [undefined, 'standard', 'showcase']) {
+      diagram.meta.quality_profile = declared;
+      const { result, report } = await inspect(t, diagram, ['--quality', quality]);
+      assert.deepEqual(report.labels, expected.report.labels, `JSON profile: ${declared}`);
+      assert.equal(result.status, expected.result.status);
+    }
+  });
+
+  test(`--quality ${quality} controls a labeled dashed terminal without opting legacy frames into title composition`, async t => {
+    const diagram = {
+      schema_version: 1, diagram_type: 'architecture',
+      meta: { title: 'Request logging', output: 'diagram.html', quality_profile: quality },
+      layout: { mode: 'auto' },
+      components: ['api', 'worker', 'store', 'logs'].map(id => ({ id, type: 'backend', label: id, size: [300, 60] })),
+      boundaries: [{ kind: 'region', label: 'Platform', wraps: ['api', 'worker'], pad: 16 }],
+      connections: [
+        { from: 'api', to: 'worker' }, { from: 'worker', to: 'store' },
+        { from: 'api', to: 'logs', variant: 'dashed', label: 'Log' },
+      ],
+    };
+    const { report: expected } = await inspect(t, diagram);
+    const [api, , store, logs] = expected.components;
+    // Only showcase can relocate the label above the start of a straight downward route.
+    if (quality === 'showcase') {
+      assert.equal(logs.x, api.x);
+      assert.ok(logs.y < store.y);
+    } else {
+      assert.equal(logs.y, store.y);
+    }
+    for (const declared of [undefined, 'standard', 'showcase']) {
+      diagram.meta.quality_profile = declared;
+      const { result, report } = await inspect(t, diagram, ['--quality', quality]);
+      assert.equal(result.status, 0, result.stdout);
+      assert.deepEqual(report.components, expected.components, `JSON profile: ${declared}`);
+      assert.deepEqual(report.labels, expected.labels);
+      assert.equal(report.components[0].y - report.boundaries[0].y, declared ? 24 : 22);
+    }
+  });
+}
 
 test('clear horizontal label and explicit route points stay unchanged', async t => {
   const diagram = vertical();
