@@ -557,7 +557,11 @@ function boundaryHierarchy(boundaries, byId) {
   for (const group of groups) {
     const first = group.members.values().next().value;
     const parent = owners.get(first) ?? root;
-    if ([...group.members].some((item) => (owners.get(item) ?? root) !== parent)) continue;
+    if ([...group.members].some((item) => (owners.get(item) ?? root) !== parent)) {
+      // Moving a member can still expand the rendered boundary around a non-member.
+      for (const item of group.members) item.hasOmittedBoundary = true;
+      continue;
+    }
     if (parent.members?.size === group.members.size) {
       parent.pad = Math.max(parent.pad, group.pad);
       parent.topPad = Math.max(parent.pad, 24);
