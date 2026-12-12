@@ -236,11 +236,11 @@ export function placementOrigin(boxes, boundaries = []) {
 }
 
 export function refitBoxesToMargin(boxes, boundaries, {
-  margin = [layout.margin, layout.margin], axes = [0, 1], minimumShift = -Infinity,
+  margin = [layout.margin, layout.margin], axes = [0, 1], minimumShift = -Infinity, maximumShift = Infinity,
 } = {}) {
   const [dx, dy] = placementOrigin(boxes, boundaries).map((start, axis) => {
     const shift = start - margin[axis];
-    return axes.includes(axis) && shift >= minimumShift ? shift : 0;
+    return axes.includes(axis) && shift >= minimumShift && shift <= maximumShift ? shift : 0;
   });
   return dx || dy ? new Map([...boxes].map(([id, box]) => [id, {
     ...box, x: box.x - dx, y: box.y - dy, cx: box.cx - dx, cy: box.cy - dy,
