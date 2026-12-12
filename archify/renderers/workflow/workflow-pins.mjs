@@ -180,7 +180,7 @@ export function routeContainsChannelPin(points, field, value) {
 
 export function createWorkflowPinChecks(scene, routeAccess, acceptsFix) {
   const {
-    discoverFixes, layoutFeedback, workflow, sourceIndexes, workflowLegendRects, nodes,
+    discoverFixes, layout, layoutFeedback, workflow, sourceIndexes, workflowLegendRects, nodes,
     workflowCompositionFrames, workflowSceneLabelObstacles,
   } = scene;
   const {
@@ -747,6 +747,18 @@ export function createWorkflowPinChecks(scene, routeAccess, acceptsFix) {
       const edge = workflow.edges.find((candidate) => sourceIndexes.edges.get(candidate) === index);
       if (!edge || !nodes.has(edge.from) || !nodes.has(edge.to) || !independentAutomaticRoute(edge)) continue;
       pathFor(edge);
+    }
+    // Nest the short exits next to the stack before longer branches take
+    // their only clear approach. When nesting right-hand wraps, reserve
+    // the innermost turn for the rightmost outcome at a fork.
+    if (layout.stackExits.length > 1 && !layoutFeedback.canonicalStackExits) {
+      const span = edge => Math.abs(nodes.get(edge.from).cy - nodes.get(edge.to).cy);
+      const order = (a, b) => span(a) - span(b)
+        || (layoutFeedback.nestStackExits ? nodes.get(b.to).cx - nodes.get(a.to).cx : 0);
+      for (const edge of [...layout.stackExits].sort(order)) {
+        validateReadableRouteControls(edge);
+        pathFor(edge);
+      }
     }
     for (const edge of workflow.edges) {
       if (!nodes.has(edge.from) || !nodes.has(edge.to)) continue;

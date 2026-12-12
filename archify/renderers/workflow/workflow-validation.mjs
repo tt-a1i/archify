@@ -504,7 +504,7 @@ export function createWorkflowValidation(scene, router, {
       if (!nodes.has(edge.to)) problems.push(`Edge "${edge.label || edge.to}" references unknown target "${edge.to}".`);
       if (nodes.has(edge.from) && nodes.has(edge.to)) {
         const routed = pathFor(edge);
-        if (layout.nodeOffsets && routed.points.length > 2) {
+        if (layout.nodeOffsets?.has(edge.from) && layout.nodeOffsets.has(edge.to) && routed.points.length > 2) {
           const from = nodes.get(edge.from);
           const to = nodes.get(edge.to);
           const gapPx = to.y - (from.y + from.height);
@@ -527,7 +527,7 @@ export function createWorkflowValidation(scene, router, {
         code: 'workflow/vertical-stack-clearance',
         severity: 'warning',
         message: `${shortStackGaps.length} connection(s) in the vertical stack bend around nodes because the authored gaps are below the ${requiredGapPx}px straight-arrow minimum.`,
-        subject: { diagramType: 'workflow', lane: workflow.lanes[0].id },
+        subject: { diagramType: 'workflow', lane: nodes.get(shortStackGaps[0].from).lane },
         evidence: { requiredGapPx, connections: shortStackGaps },
         supportedFixes: [
           'If spacing is flexible, omit yOffset from every node so the compiler places the steps in edge order with room for straight arrows.',
