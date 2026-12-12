@@ -5,6 +5,7 @@ import {
   segmentIntersectsRect, segmentRectClearanceWithin,
 } from '../shared/geometry.mjs';
 import { shortestOrthogonalGridRoute } from '../shared/route-quality.mjs';
+import { flowLabelSize } from './label-capacity.mjs';
 
 const related = (a, b) => [a.from, a.to].some(id => id === b.from || id === b.to);
 export const hasPinnedFlowGeometry = flow => Boolean(flow.via || (flow.route && flow.route !== 'auto')
@@ -66,17 +67,44 @@ export function repairLabelRoutes({ labels, routes, nodes, titles, frames, viewB
         || collectAmbiguousCorridors({ routedRelations: [route, currentRoutes.find(r => r.relationIndex === other.relationIndex)],
           includeSharedEndpoints: () => true }).length > 0);
   };
+
+  // Read clips the classification row and centres the remaining mask on the same anchor.
+  // Its distance can exceed the full plate's 36px search radius.
+  function ownershipRefinement(own, label) {
+    if (!own.relation.classification) return;
+    const read = flowLabelSize({ ...own.relation, classification: '' }, label.lines);
+    const readMask = rect => ({ ...read, x: rect.lx - read.width / 2, y: rect.y });
+    const original = readMask(label);
+    const fullDistance = distance(own.points, label, Infinity);
+    const readDistance = distance(own.points, original, Infinity);
+    if (!currentRoutes.some(route => route !== own && route.relation.from === own.relation.from
+      && distance(route.points, label, fullDistance) < fullDistance
+      && distance(route.points, original, readDistance) < readDistance)) return;
+
+    return (rect, ownDistance) => {
+      if (ownDistance >= fullDistance) return false;
+      const clipped = readMask(rect);
+      const next = distance(own.points, clipped, readDistance);
+      return next < readDistance && currentRoutes.every(route => route === own
+        || distance(route.points, clipped, next) > next);
+    };
+  }
+
   for (const [labelIndex, label] of currentLabels.entries()) {
     if (searches >= maximumSearches) break;
     const own = currentRoutes.find(route => route.relationIndex === label.relationIndex);
-    if (!own || hasPinnedFlowGeometry(own.relation)
-      || (!currentRoutes.some(route => route !== own && masks(route.points, label))
-        && !nodes.some(node => rectsOverlap(label, node, -2)))) continue;
-    const { fromSide, toSide } = sideFor(own.relation);
+    if (!own || hasPinnedFlowGeometry(own.relation)) continue;
+    const collision = currentRoutes.some(route => route !== own && masks(route.points, label))
+      || nodes.some(node => rectsOverlap(label, node, -2));
+    const refine = collision ? null : ownershipRefinement(own, label);
+    if (!collision && !refine) continue;
     const ownOptions = new Map([[JSON.stringify(own.points), own.points]]);
-    for (const endpointStubPx of [24, 16]) automaticPortRhythmBridge(own.points[0], own.points.at(-1), fromSide, toSide, {
-      endpointStubPx, accept: points => { ownOptions.set(JSON.stringify(points), points); return false; },
-    });
+    if (collision) {
+      const { fromSide, toSide } = sideFor(own.relation);
+      for (const endpointStubPx of [24, 16]) automaticPortRhythmBridge(own.points[0], own.points.at(-1), fromSide, toSide, {
+        endpointStubPx, accept: points => { ownOptions.set(JSON.stringify(points), points); return false; },
+      });
+    }
     const xs = new Set([label.x]), ys = new Set([label.y]);
     for (const points of ownOptions.values()) for (const { start, end } of cachedSegments(points)) {
       for (const x of [start[0], end[0], (start[0] + end[0]) / 2]) xs.add(x - label.width / 2);
@@ -120,15 +148,21 @@ export function repairLabelRoutes({ labels, routes, nodes, titles, frames, viewB
           }
           if (!bridgeClear) continue;
           const blocked = currentRoutes.filter(route => route !== own && masks(route.points, rect));
+          if (refine && (blocked.length || !refine(rect, ownDistance))) continue;
           if (blocked.length > 4 || blocked.some(route => hasPinnedFlowGeometry(route.relation))) continue;
           const stableDistance = Math.min(...currentRoutes.filter(route => route !== own && !blocked.includes(route))
             .map(route => distance(route.points, rect)));
-          if (ownDistance > stableDistance + 0.0001) continue;
+          if (refine ? ownDistance >= stableDistance : ownDistance > stableDistance + 0.0001) continue;
           candidates.push({ rect, points, blocked, ownDistance, move: Math.hypot(x - label.x, y - label.y) });
         }
       }
     }
     candidates.sort((a, b) => a.blocked.length - b.blocked.length || a.ownDistance - b.ownDistance || a.move - b.move);
+    if (refine) {
+      // An ownership improvement may move only this plate. Skip all route proposals.
+      if (candidates.length) currentLabels = currentLabels.map((other, i) => i === labelIndex ? candidates[0].rect : other);
+      continue;
+    }
     const chosen = [];
     // Avoid spending every search on virtually identical neighbouring slots.
     for (const c of candidates) {

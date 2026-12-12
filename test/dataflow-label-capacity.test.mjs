@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { repairLabelRoutes } from '../archify/renderers/dataflow/joint-label-routing.mjs';
 import { flowLabelSize, wrapBlockedFlowLabels } from '../archify/renderers/dataflow/label-capacity.mjs';
 import { rectsOverlap, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
 
@@ -58,4 +59,37 @@ test('classification retains its own full row and an unavailable slot remains a 
   assert.equal(result.lines.join(''), classified.labels[0].label);
   const blocked = fixture(); blocked.components.push({ x: 205, y: 0, width: 92, height: 300 });
   assert.deepEqual(wrapBlockedFlowLabels(blocked), blocked.labels, 'do not silently clip or drop text when capacity is exhausted');
+});
+
+test('a classified label moves closer to its own fixed route in both Full and Read', () => {
+  const relation = { from: 'source', to: 'detail', label: 'Details', classification: 'Internal' };
+  const size = flowLabelSize(relation);
+  const label = { relation, relationIndex: 0, ...size, x: 100, y: 38, lx: 100 + size.width / 2, ly: 49 };
+  const routes = [
+    { relation, relationIndex: 0, points: [[100, 100], [250, 100]] },
+    { relation: { from: 'source', to: 'summary' }, relationIndex: 1, points: [[100, 90], [175, 90], [175, 20], [250, 20]] },
+  ];
+  const scene = {
+    labels: [label], routes, nodes: [], titles: [], frames: [], viewBox: [350, 200], placementBottom: 180,
+    sideFor: () => ({ fromSide: 'right', toSide: 'left' }),
+  };
+  const before = structuredClone(routes);
+  const result = repairLabelRoutes(scene);
+  assert.deepEqual(result.routes, before);
+  const distance = (route, rect) => Math.min(...route.points.slice(1).map((end, i) =>
+    segmentRectClearanceWithin({ start: route.points[i], end }, rect, Infinity)));
+  for (const mask of [size, flowLabelSize({ ...relation, classification: '' })]) {
+    const plate = rect => ({ ...mask, x: rect.lx - mask.width / 2, y: rect.y });
+    const original = plate(label), moved = plate(result.labels[0]);
+    assert.ok(distance(routes[1], original) < distance(routes[0], original));
+    assert.ok(distance(routes[0], moved) < distance(routes[0], original));
+    assert.ok(distance(routes[0], moved) < distance(routes[1], moved));
+  }
+  // Lowering the sibling rail leaves a slot that works for Full alone.
+  // Read loses the bottom row and would still point to the sibling.
+  const narrow = { ...scene, viewBox: [250, 150], placementBottom: 100,
+    routes: [routes[0], { ...routes[1], points: [[100, 90], [175, 90], [175, 60], [250, 60]] }] };
+  assert.deepEqual(repairLabelRoutes(narrow).labels, [label]);
+  relation.labelAt = [label.lx, label.ly];
+  assert.deepEqual(repairLabelRoutes(scene).labels, [label]);
 });
