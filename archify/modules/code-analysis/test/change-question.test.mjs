@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
+import { captureCommand } from './cli.mjs';
+import { runTaskCli } from '../bin/task.mjs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
@@ -30,8 +32,11 @@ function setup(t, a = { 'entry.mjs': source, 'caller.mjs': caller }, b = { 'entr
 function capture(args, config = loadConfig(null)) {
   return { ...args, config, base: captureChangeSide(args.baseRoot, config, changeEntryLanguage(args.entry)), head: captureChangeSide(args.root, config, changeEntryLanguage(args.entry)) };
 }
-function run(args, extra = []) {
-  return spawnSync(process.execPath, [cli, 'code-analysis', 'task', '--question', args.question, '--base-root', args.baseRoot, '--root', args.root, '--entry', args.entry, '--format', 'json', ...extra], { encoding: 'utf8' });
+function taskArgs(args, extra = []) {
+  return ['--question', args.question, '--base-root', args.baseRoot, '--root', args.root, '--entry', args.entry, '--format', 'json', ...extra];
+}
+function run(args, extra) {
+  return spawnSync(process.execPath, [cli, 'code-analysis', 'task', ...taskArgs(args, extra)], { encoding: 'utf8' });
 }
 
 test('paired multi-SDK captures disclose a changed subproject version', t => {
@@ -228,19 +233,19 @@ test('new source candidates may change known binding without a configuration mis
   assert.ok(brief.fileChanges.items.some(x => x.file === 'entry.ts' && x.status === 'head-only'));
 });
 
-test('fresh mode rejects incompatible options and protects either root from output overwrite', t => {
+test('fresh mode rejects incompatible options and protects either root from output overwrite', async t => {
   const args = setup(t);
   for (const extra of [['analysis'], ['--function', 'selected'], ['--finding', 'F-1'], ['--verify', 'task.json']]) {
-    const r = run(args, [...extra, '--json']); assert.equal(r.status, 2); assert.equal(JSON.parse(r.stdout).diagnostics[0].code, 'cli/usage');
+    const r = await captureCommand(runTaskCli, taskArgs(args, [...extra, '--json'])); assert.equal(r.status, 2); assert.equal(JSON.parse(r.stdout).diagnostics[0].code, 'cli/usage');
   }
   for (const root of [args.baseRoot, args.root]) {
     const original = fs.readFileSync(path.join(root, 'entry.mjs'));
-    const r = run(args, ['--out', path.join(root, 'entry.mjs'), '--json']);
+    const r = await captureCommand(runTaskCli, taskArgs(args, ['--out', path.join(root, 'entry.mjs'), '--json']));
     assert.equal(r.status, 2); assert.equal(JSON.parse(r.stdout).diagnostics[0].code, 'task/output-conflict');
     assert.deepEqual(fs.readFileSync(path.join(root, 'entry.mjs')), original);
   }
   const configPath = path.join(args.dir, 'analysis.json'); fs.writeFileSync(configPath, '{"exclude":["**/caller.mjs"]}');
-  const conflict = run(args, ['--config', configPath, '--out', configPath, '--json']);
+  const conflict = await captureCommand(runTaskCli, taskArgs(args, ['--config', configPath, '--out', configPath, '--json']));
   assert.equal(conflict.status, 2); assert.equal(JSON.parse(conflict.stdout).diagnostics[0].code, 'task/output-conflict');
   const r = run(args, ['--config', configPath]); assert.equal(r.status, 0, r.stderr);
   assert.equal(JSON.parse(r.stdout).changedDefinitions.items[0].head.knownReferences.total, 0);
@@ -448,10 +453,10 @@ test('non-TS duplicate slots and bounded outgoing imports keep uncertainty and o
   for (const record of brief.outgoingImports.base.items) assert.deepEqual(record.fact, captured.base.facts.imports[record.factIndex]);
 });
 
-test('paired mode rejects unsupported suffixes and invalid entry paths before capture', t => {
+test('paired mode rejects unsupported suffixes and invalid entry paths before capture', async t => {
   const args = setup(t);
   for (const entry of ['entry.pyi', 'Entry.kt', 'entry.txt', '../entry.py', '/tmp/entry.py', './entry.py', 'folder/../entry.java', 'folder\\entry.py']) {
-    const r = run({ ...args, entry }, ['--json']);
+    const r = await captureCommand(runTaskCli, taskArgs({ ...args, entry }, ['--json']));
     assert.equal(r.status, 2, entry + r.stderr);
     assert.equal(JSON.parse(r.stdout).diagnostics[0].code, 'task/entry-invalid', entry);
   }

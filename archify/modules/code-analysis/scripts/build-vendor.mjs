@@ -11,7 +11,9 @@ const vendor = path.join(root, 'vendor');
 const bundles = {
   'typescript.cjs': "module.exports = require('typescript');",
   'deps.cjs': [
-    "export { lexAndParse } from 'java-parser';",
+    // Ajv and DOM users should not initialize the Java grammar. esbuild
+    // bundles this static require but defers it until the first Java parse.
+    "export function lexAndParse(...args) { return require('java-parser').lexAndParse(...args); }",
     "export { DOMParser } from '@xmldom/xmldom';",
     "export { default as Ajv2020 } from 'ajv/dist/2020.js';",
     "export { default as AjvDraft04 } from 'ajv-draft-04';",
@@ -30,7 +32,8 @@ for (const [name, contents] of Object.entries(bundles)) {
   });
   // Module paths in esbuild comments and wrapper keys must not depend on where or how packages were installed.
   const code = result.outputFiles[0].text.replace(/^(\/\/ |  ")(?:\.\.\/)*node_modules\/(?:\.pnpm\/[^/]+\/node_modules\/)?/gm, '$1node_modules/');
-  outputs.set(name, Buffer.from(code));
+  // esbuild indents empty comment lines inside lazy module wrappers.
+  outputs.set(name, Buffer.from(name === 'deps.cjs' ? code.replace(/^ +$/gm, '') : code));
   for (const input of Object.keys(result.metafile.inputs)) {
     // pnpm nests packages under node_modules/.pnpm/<id>/node_modules/<name>; the last segment names the package.
     const posix = input.split(path.sep).join('/');

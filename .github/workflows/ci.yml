@@ -99,7 +99,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.scope.outputs.codeAnalysis == 'true' && '[{"shard":"analysis-1","module-shard":1},{"shard":"analysis-2","module-shard":2}]' || '[{"shard":1},{"shard":2},{"shard":3},{"shard":4},{"shard":5},{"shard":6},{"shard":"analysis-1","module-shard":1},{"shard":"analysis-2","module-shard":2}]') }}
+        include: ${{ fromJSON(needs.scope.outputs.codeAnalysis == 'true' && '[{"shard":"analysis-1","module-shard":1},{"shard":"analysis-2","module-shard":2},{"shard":"analysis-3","module-shard":3},{"shard":"analysis-4","module-shard":4}]' || '[{"shard":1},{"shard":2},{"shard":3},{"shard":4},{"shard":5},{"shard":6},{"shard":"analysis-1","module-shard":1},{"shard":"analysis-2","module-shard":2},{"shard":"analysis-3","module-shard":3},{"shard":"analysis-4","module-shard":4}]') }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -138,7 +138,7 @@ jobs:
         working-directory: archify/modules/code-analysis
       - name: Code Analysis module suite
         if: matrix.module-shard
-        run: node --test --test-shard=${{ matrix.module-shard }}/2 test/*.test.mjs
+        run: node ../../../scripts/run-code-analysis-tests.mjs --shard=${{ matrix.module-shard }}/4
         working-directory: archify/modules/code-analysis
         env:
           ARCHIFY_TEST_JSCPD: ${{ runner.temp }}/archify-jscpd/node_modules/.bin/jscpd

@@ -8,7 +8,8 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { formatText } from '../bin/check.mjs';
+import { captureCommand } from './cli.mjs';
+import { formatText, runCheckCli } from '../bin/check.mjs';
 import { selectAdapter } from '../extract/index.mjs';
 import { loadConfig } from '../lib/analysis.mjs';
 
@@ -26,6 +27,12 @@ function fixture(t, files) {
 }
 
 function check(root, args) {
+  return captureCommand(runCheckCli, [root, ...args]);
+}
+
+// Keep real pipes and process status for usage, terminal escaping and a
+// representative JSON/text pair. The other cases exercise the same handler.
+function checkProcess(root, args) {
   return spawnSync(process.execPath, [CHECK, root, ...args], { encoding: 'utf8', timeout: 60000 });
 }
 
@@ -34,13 +41,13 @@ function prepare(root, out, args = []) {
     { encoding: 'utf8', timeout: 60000 });
 }
 
-test('new-only rejects a different repository or subtree and accepts equivalent or unrecorded origins', t => {
+test('new-only rejects a different repository or subtree and accepts equivalent or unrecorded origins', async t => {
   const root = fixture(t, { 'one.py': 'import two\n', 'two.py': 'import one\n' });
   execFileSync('git', ['init', '-q', root]);
   execFileSync('git', ['-C', root, 'remote', 'add', 'origin', 'ssh://git@github.com/org/repo.git']);
   const out = path.join(root, 'analysis');
   const options = ['--language', 'py', '--json'];
-  const initial = check(root, [...options, '--out', out]);
+  const initial = await check(root, [...options, '--out', out]);
   assert.equal(initial.status, 1, initial.stdout + initial.stderr);
   const previous = path.join(out, 'findings.json');
   const findings = JSON.parse(fs.readFileSync(previous, 'utf8'));
@@ -56,18 +63,18 @@ test('new-only rejects a different repository or subtree and accepts equivalent 
     [{ root: 'packages/subtree' }, true],
   ]) {
     fs.writeFileSync(previous, JSON.stringify({ ...findings, repository: { ...findings.repository, ...repository } }));
-    const result = check(root, [...args, '--new-only']);
+    const result = await check(root, [...args, '--new-only']);
     assert.equal(result.status, mismatch ? 2 : 0, result.stdout + result.stderr);
     if (mismatch) assert.equal(JSON.parse(result.stdout).diagnostics[0].code, 'check/comparison-source-mismatch');
   }
-  const nonGating = check(root, [...args, '--fail-on', 'never']);
+  const nonGating = await check(root, [...args, '--fail-on', 'never']);
   assert.equal(nonGating.status, 0, nonGating.stdout + nonGating.stderr);
   assert.deepEqual(JSON.parse(nonGating.stdout).comparisonReasons, [{
     code: 'repository-scope-changed', message: 'The analyzed repository origin or root subtree changed.',
   }]);
 });
 
-test('prepare: a dominant adapter is selected and the workbench discloses other languages', (t) => {
+test('prepare: a dominant adapter is selected and the workbench discloses other languages', async (t) => {
   const root = fixture(t, {
     ...Object.fromEntries(Array.from({ length: 19 }, (_, i) => [`src/file${i}.ts`, 'export const value = 1;'])),
     'helpers/script.py': 'value = 1',
@@ -84,7 +91,7 @@ test('prepare: a dominant adapter is selected and the workbench discloses other 
   const overview = JSON.parse(fs.readFileSync(path.join(out, 'analysis', 'overview.json'), 'utf8'));
   assert.deepEqual(overview.coverage.otherLanguages, expected);
 
-  const explicit = check(root, ['--language', 'py', '--json']);
+  const explicit = await check(root, ['--language', 'py', '--json']);
   assert.equal(explicit.status, 0, explicit.stdout + explicit.stderr);
   assert.deepEqual(JSON.parse(explicit.stdout).coverage.otherLanguages, [
     { adapter: 'ts', files: 19 }, { adapter: 'rust', files: 1 },
@@ -93,7 +100,7 @@ test('prepare: a dominant adapter is selected and the workbench discloses other 
   fs.unlinkSync(path.join(root, 'src/file18.ts'));
   assert.equal(selectAdapter(root, loadConfig()).id, 'ts', '18 of 20 files meets the cutoff');
   fs.unlinkSync(path.join(root, 'src/file17.ts'));
-  const mixed = check(root, ['--json']);
+  const mixed = await check(root, ['--json']);
   assert.equal(mixed.status, 2, '17 of 19 files falls below the cutoff: ' + mixed.stdout + mixed.stderr);
   assert.equal(JSON.parse(mixed.stdout).diagnostics[0].code, 'extract/adapter-ambiguous');
 });
@@ -109,24 +116,24 @@ for (const [language, extension, source, manifest, manifestText, missingCode] of
   ['go', 'go', 'package backend', 'go.mod', 'module example.test/backend\n', 'extract/go-module-missing'],
   ['rust', 'rs', 'pub fn run() {}', 'Cargo.toml', '[package]\nname = "backend"\nversion = "0.1.0"\n', 'extract/rust-manifest-missing'],
 ]) {
-  test(`check: ${language} dominance requires a manifest at the analysis root`, (t) => {
+  test(`check: ${language} dominance requires a manifest at the analysis root`, async (t) => {
     const root = fixture(t, {
       ...Object.fromEntries(Array.from({ length: 19 }, (_, i) => [`backend/src/file${i}.${extension}`, source])),
       [`backend/${manifest}`]: manifestText,
       'frontend/index.ts': 'export const value = 1;',
     });
 
-    const automatic = check(root, ['--json']);
+    const automatic = await check(root, ['--json']);
     assert.equal(automatic.status, 2, automatic.stdout + automatic.stderr);
     const [diagnostic] = JSON.parse(automatic.stdout).diagnostics;
     assert.equal(diagnostic.code, 'extract/adapter-ambiguous');
     assert.ok(diagnostic.supportedFixes.includes('pass --language ts (1 file)'));
 
-    const explicit = check(root, ['--language', language, '--json']);
+    const explicit = await check(root, ['--language', language, '--json']);
     assert.equal(explicit.status, 2, explicit.stdout + explicit.stderr);
     assert.equal(JSON.parse(explicit.stdout).diagnostics[0].code, missingCode);
 
-    const alternate = check(root, ['--language', 'ts', '--json']);
+    const alternate = await check(root, ['--language', 'ts', '--json']);
     assert.equal(alternate.status, 0, alternate.stdout + alternate.stderr);
     assert.deepEqual(JSON.parse(alternate.stdout).coverage.otherLanguages, [{ adapter: language, files: 19 }]);
 
@@ -172,14 +179,14 @@ test('check: terminal diagnostics escape controls in a TypeScript config error',
     'main.ts': 'export const value = 1;',
     'tsconfig.json': JSON.stringify({ extends: missingConfig }),
   });
-  const text = check(root, []);
+  const text = checkProcess(root, []);
   assert.equal(text.status, 2, text.stdout + text.stderr);
   assert.match(text.stderr, /\[extract\/tsconfig-invalid\] .*tsconfig\.json/);
   assert.ok(text.stderr.includes('missing-framework/strict\\u0009\\u001b]fixture\\u0007config'));
   assert.match(text.stderr, /control characters escaped.*--json/i);
   assert.doesNotMatch(text.stderr, /[\t\u001b\u0007]/);
 
-  const json = check(root, ['--json']);
+  const json = checkProcess(root, ['--json']);
   assert.equal(json.status, 2, json.stdout + json.stderr);
   const [diagnostic] = JSON.parse(json.stdout).diagnostics;
   assert.ok(diagnostic.message.includes(missingConfig));
@@ -188,9 +195,9 @@ test('check: terminal diagnostics escape controls in a TypeScript config error',
 
 test('check: argument errors preserve built-in usage layout and escape option text', () => {
   const option = '--unknown\toption\nmore\u001b\u009d';
-  const help = check('--help', []);
+  const help = checkProcess('--help', []);
   assert.equal(help.status, 0);
-  const text = check('.', [option]);
+  const text = checkProcess('.', [option]);
   assert.equal(text.status, 2);
   const firstLine = '[cli/usage] Invalid option: --unknown\\u0009option\\u000amore\\u001b\\u009d';
   const [message, notice, ...usage] = text.stderr.split('\n');
@@ -198,7 +205,7 @@ test('check: argument errors preserve built-in usage layout and escape option te
   assert.match(notice, /^\s*control characters escaped.*--json/i);
   assert.equal(usage.join('\n'), help.stdout);
 
-  const json = check('.', [option, '--json']);
+  const json = checkProcess('.', [option, '--json']);
   assert.equal(json.status, 2);
   assert.doesNotMatch(json.stdout, /[\u001b\u009d]/);
   const [diagnostic] = JSON.parse(json.stdout).diagnostics;
@@ -214,7 +221,7 @@ test('check: the summary shows a parse failure and a language that was not analy
   });
   const out = path.join(root, 'out');
 
-  const json = check(root, ['--language', 'py', '--out', out, '--json']);
+  const json = checkProcess(root, ['--language', 'py', '--out', out, '--json']);
   assert.equal(json.status, 0, json.stdout + json.stderr);
   const receipt = JSON.parse(json.stdout);
   assert.deepEqual(receipt.coverage.parseErrors, ['src/broken.py']);
@@ -226,17 +233,17 @@ test('check: the summary shows a parse failure and a language that was not analy
   assert.equal(receipt.coverage.analyzedFiles, overview.coverage.files.analyzed);
   assert.deepEqual(receipt.coverage.otherLanguages, overview.coverage.otherLanguages);
 
-  const text = check(root, ['--language', 'py']);
+  const text = checkProcess(root, ['--language', 'py']);
   assert.equal(text.status, 0, text.stdout + text.stderr);
   assert.match(text.stdout, /Not analyzed, parse failed: src\/broken\.py/);
   assert.match(text.stdout, /Not analyzed, other language: 1 java/);
 });
 
-test('check: a retained TypeScript source with only recovery facts is excluded from analyzed coverage', (t) => {
+test('check: a retained TypeScript source with only recovery facts is excluded from analyzed coverage', async (t) => {
   const root = fixture(t, { 'src/broken.ts': 'export const broken = ;\n' });
   const out = path.join(root, 'out');
   const args = ['--language', 'ts', '--out', out];
-  const result = check(root, [...args, '--json']);
+  const result = await check(root, [...args, '--json']);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const receipt = JSON.parse(result.stdout);
   const overview = JSON.parse(fs.readFileSync(path.join(out, 'overview.json'), 'utf8'));
@@ -250,20 +257,20 @@ test('check: a retained TypeScript source with only recovery facts is excluded f
   assert.match(formatText(receipt), /Graph\/rule scope: 0 source files analyzed/);
 });
 
-test('check: a clean run says nothing about coverage and the gate is unchanged', (t) => {
+test('check: a clean run says nothing about coverage and the gate is unchanged', async (t) => {
   const root = fixture(t, { 'src/ok.py': 'value = 1\n' });
-  const json = check(root, ['--language', 'py', '--json']);
+  const json = await check(root, ['--language', 'py', '--json']);
   assert.equal(json.status, 0, json.stdout + json.stderr);
   const receipt = JSON.parse(json.stdout);
   assert.deepEqual(receipt.coverage, { parseErrors: [], otherLanguages: [] });
   assert.equal(receipt.status, 'ok');
 
-  const text = check(root, ['--language', 'py']);
+  const text = await check(root, ['--language', 'py']);
   assert.equal(text.status, 0, text.stdout + text.stderr);
   assert.doesNotMatch(text.stdout, /Not analyzed/);
 });
 
-test('check: threshold errors stay errors and partial coverage does not change the finding gate', (t) => {
+test('check: threshold errors stay errors and partial coverage does not change the finding gate', async (t) => {
   const root = fixture(t, {
     'src/ok.py': 'def answer():\n    return 42\n',
     'src/broken.py': 'value = 1\0\n',
@@ -275,7 +282,7 @@ test('check: threshold errors stay errors and partial coverage does not change t
   }));
   const args = ['--language', 'py', '--config', config, '--json'];
   configure('oops');
-  const invalid = check(root, [...args, '--fail-on', 'never']);
+  const invalid = await check(root, [...args, '--fail-on', 'never']);
   assert.equal(invalid.status, 2, invalid.stdout + invalid.stderr);
   const error = JSON.parse(invalid.stdout);
   assert.equal(error.status, 'error');
@@ -283,7 +290,7 @@ test('check: threshold errors stay errors and partial coverage does not change t
 
   configure(0);
   for (const [failOn, exit] of [['warning', 1], ['never', 0]]) {
-    const result = check(root, [...args, '--fail-on', failOn]);
+    const result = await check(root, [...args, '--fail-on', failOn]);
     assert.equal(result.status, exit, result.stdout + result.stderr);
     const receipt = JSON.parse(result.stdout);
     assert.ok(receipt.counts.warning > 0, 'the valid zero threshold still reports the function');
@@ -295,13 +302,13 @@ test('check: threshold errors stay errors and partial coverage does not change t
   }
 });
 
-test('check: investigation leads carry the message, location and a task command', (t) => {
+test('check: investigation leads carry the message, location and a task command', async (t) => {
   const root = fixture(t, { 'src/app.py': 'def f(x):\n    if x:\n        return 1\n    return 0\n' });
   const out = path.join(root, 'out');
   const config = path.join(root, 'analysis.json');
   fs.writeFileSync(config, JSON.stringify({ rules: { complexity: { function: { warning: { complexity: 0 } } } } }));
 
-  const json = check(root, ['--language', 'py', '--config', config, '--out', out, '--json']);
+  const json = await check(root, ['--language', 'py', '--config', config, '--out', out, '--json']);
   const receipt = JSON.parse(json.stdout);
   assert.equal(receipt.investigation.leads.length, receipt.priorities.length);
   const lead = receipt.investigation.leads[0];
@@ -318,16 +325,16 @@ test('check: investigation leads carry the message, location and a task command'
   assert.deepEqual(overview.investigation.leads.map((l) => l.id), receipt.priorities);
   assert.equal(overview.investigation.leads[0].where, 'src/app.py:1');
 
-  const text = check(root, ['--language', 'py', '--config', config, '--out', path.join(root, 'text-out')]);
+  const text = await check(root, ['--language', 'py', '--config', config, '--out', path.join(root, 'text-out')]);
   assert.match(text.stdout, /Start here: 1 ranked lead\./);
   assert.match(text.stdout, /Drill down \((?:cmd\.exe|POSIX sh)\):\nnode /);
 
-  const noOut = check(root, ['--language', 'py', '--config', config]);
+  const noOut = await check(root, ['--language', 'py', '--config', config]);
   assert.match(noOut.stdout, /Re-run with --out <dir>/);
   assert.equal(receipt.counts.offDiagram, null, 'without --ir no finding is claimed to be off a diagram');
 });
 
-test('check: --ir aligns findings and modules with architecture components and reports undeclared edges', (t) => {
+test('check: --ir aligns findings and modules with architecture components and reports undeclared edges', async (t) => {
   const root = fixture(t, {
     'src/app/main.py': 'from src.auth import token\n\ndef run(x):\n    if x:\n        return token.issue()\n    return None\n',
     'src/auth/token.py': 'def issue():\n    return "ok"\n',
@@ -348,9 +355,9 @@ test('check: --ir aligns findings and modules with architecture components and r
   const config = path.join(root, 'analysis.json');
   fs.writeFileSync(config, JSON.stringify({ rules: { complexity: { function: { warning: { complexity: 0 } } } } }));
 
-  assert.equal(check(root, ['--language', 'py', '--map', ir]).status, 2, '--map without --ir is rejected');
+  assert.equal((await check(root, ['--language', 'py', '--map', ir])).status, 2, '--map without --ir is rejected');
 
-  const json = check(root, ['--language', 'py', '--config', config, '--ir', ir, '--fail-on', 'never', '--json']);
+  const json = await check(root, ['--language', 'py', '--config', config, '--ir', ir, '--fail-on', 'never', '--json']);
   assert.equal(json.status, 0, json.stdout + json.stderr);
   const receipt = JSON.parse(json.stdout);
   assert.equal(receipt.counts.offDiagram, 1, 'only the unmapped tools/orphan.py finding is off the diagram');
@@ -364,7 +371,7 @@ test('check: --ir aligns findings and modules with architecture components and r
     undeclaredEdges: [{ from: 'app', to: 'auth', weight: 1, sample: 'src/app/main.py:1' }],
   });
 
-  const failed = check(root, ['--language', 'py', '--config', config, '--ir', ir, '--json']);
+  const failed = await check(root, ['--language', 'py', '--config', config, '--ir', ir, '--json']);
   assert.equal(failed.status, 1, failed.stdout + failed.stderr);
   const failingReceipt = JSON.parse(failed.stdout);
   assert.ok(failingReceipt.gate.adopt, 'baseline guidance also accompanies a diagram-aligned failed gate');
@@ -372,13 +379,13 @@ test('check: --ir aligns findings and modules with architecture components and r
   assert.deepEqual(failingReceipt.investigation.architecture, receipt.investigation.architecture);
   assert.deepEqual(failingReceipt.coverage, receipt.coverage);
 
-  const text = check(root, ['--language', 'py', '--config', config, '--ir', ir, '--fail-on', 'never']);
+  const text = await check(root, ['--language', 'py', '--config', config, '--ir', ir, '--fail-on', 'never']);
   assert.equal(text.status, 0, text.stdout + text.stderr);
   assert.match(text.stdout, /Diagram alignment: 2\/3 components mapped · 1 unmapped module · 1 finding off diagram/);
   assert.match(text.stdout, /undeclared component imports: app -> auth \(1\)/);
 });
 
-test('check: shared module sources report ambiguity without inventing a component import', (t) => {
+test('check: shared module sources report ambiguity without inventing a component import', async (t) => {
   const root = fixture(t, {
     'src/client/index.mjs': 'import { a } from "../shared/a.mjs";\nexport const run = a;\n',
     'src/shared/a.mjs': 'export const a = 1;\n',
@@ -392,17 +399,17 @@ test('check: shared module sources report ambiguity without inventing a componen
   ];
   for (const order of [components, [components[0], components[2], components[1]]]) {
     fs.writeFileSync(ir, JSON.stringify({ diagram_type: 'architecture', components: order, connections: [{ from: 'client', to: 'a' }] }));
-    const json = check(root, ['--language', 'ts', '--ir', ir, '--fail-on', 'never', '--json']);
+    const json = await check(root, ['--language', 'ts', '--ir', ir, '--fail-on', 'never', '--json']);
     assert.equal(json.status, 0, json.stdout + json.stderr);
     const diagram = JSON.parse(json.stdout).diagram;
     assert.deepEqual(diagram.undeclaredEdges, []);
     assert.deepEqual(diagram.ambiguousModules, [{ id: 'src-shared', components: ['a', 'b'] }]);
   }
-  const text = check(root, ['--language', 'ts', '--ir', ir, '--fail-on', 'never']);
+  const text = await check(root, ['--language', 'ts', '--ir', ir, '--fail-on', 'never']);
   assert.match(text.stdout, /ambiguous component mapping: src-shared \(a, b\)/);
 });
 
-test('check --ir rejects malformed source references with actionable schema diagnostics', t => {
+test('check --ir rejects malformed source references with actionable schema diagnostics', async t => {
   const root = fixture(t, { 'src/cli/main.mjs': 'export const main = 1;\n' });
   const ir = path.join(root, 'architecture.json');
   for (const [sources, code, pointer] of [
@@ -413,19 +420,19 @@ test('check --ir rejects malformed source references with actionable schema diag
     [[{ path: 'src/cli', endLine: 3 }], 'schema/additionalProperties', '/components/0/sources/0'],
   ]) {
     fs.writeFileSync(ir, JSON.stringify({ diagram_type: 'architecture', components: [{ id: 'cli', sources }] }));
-    const result = check(root, ['--language', 'ts', '--ir', ir, '--fail-on', 'never', '--json']);
+    const result = await check(root, ['--language', 'ts', '--ir', ir, '--fail-on', 'never', '--json']);
     assert.equal(result.status, 2, result.stdout + result.stderr);
     const diagnostic = JSON.parse(result.stdout).diagnostics.find(d => d.code === code);
     assert.equal(diagnostic?.subject.path, pointer);
     assert.ok(diagnostic.supportedFixes.length);
   }
   fs.writeFileSync(ir, JSON.stringify({ diagram_type: 'architecture', components: [{ id: 'cli', sources: [{ path: 'src/cli' }] }] }));
-  const repaired = check(root, ['--language', 'ts', '--ir', ir, '--fail-on', 'never', '--json']);
+  const repaired = await check(root, ['--language', 'ts', '--ir', ir, '--fail-on', 'never', '--json']);
   assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
   assert.equal(JSON.parse(repaired.stdout).diagram.mappedComponents, 1);
 });
 
-test('check: role exclusions and ambiguous-language file counts are visible on first contact', (t) => {
+test('check: role exclusions and ambiguous-language file counts are visible on first contact', async (t) => {
   const root = fixture(t, {
     'src/app.py': 'value = 1\n',
     'src/extra.py': 'value = 2\n',
@@ -434,7 +441,7 @@ test('check: role exclusions and ambiguous-language file counts are visible on f
     'scripts/helper.ts': 'export const helper = 1;\n',
   });
 
-  const ambiguous = check(root, ['--json']);
+  const ambiguous = await check(root, ['--json']);
   assert.equal(ambiguous.status, 2);
   const err = JSON.parse(ambiguous.stdout);
   assert.equal(err.diagnostics[0].code, 'extract/adapter-ambiguous');
@@ -444,7 +451,7 @@ test('check: role exclusions and ambiguous-language file counts are visible on f
   ]);
   assert.deepEqual(err.diagnostics[0].supportedFixes, ['pass --language py (4 files)', 'pass --language ts (1 file)']);
 
-  const pyJson = check(root, ['--language', 'py', '--json']);
+  const pyJson = await check(root, ['--language', 'py', '--json']);
   assert.equal(pyJson.status, 0, pyJson.stdout + pyJson.stderr);
   const receipt = JSON.parse(pyJson.stdout);
   assert.equal(receipt.files, 4);
@@ -452,12 +459,12 @@ test('check: role exclusions and ambiguous-language file counts are visible on f
   assert.equal(receipt.coverage.excludedByRole, 2);
   assert.deepEqual(receipt.coverage.excludedRoleCounts, { generated: 1, test: 1 });
 
-  const pyText = check(root, ['--language', 'py']);
+  const pyText = await check(root, ['--language', 'py']);
   assert.equal(pyText.status, 0, pyText.stdout + pyText.stderr);
   assert.match(pyText.stdout, /Graph\/rule scope: 2 source files analyzed, 2 excluded by role \(1 generated, 1 test\)/);
 });
 
-test('check: investigation.architecture surfaces module topology and structural signals outside top complexity leads', (t) => {
+test('check: investigation.architecture surfaces module topology and structural signals outside top complexity leads', async (t) => {
   const root = fixture(t, {
     'src/app/a.py': 'from src.core import secret\n\ndef fa(x):\n    if x:\n        return secret.TOKEN\n    return ""\n',
     'src/app/b.py': 'def fb(x):\n    if x:\n        return 1\n    return 0\n',
@@ -469,7 +476,7 @@ test('check: investigation.architecture surfaces module topology and structural 
   const config = path.join(root, 'analysis.json');
   fs.writeFileSync(config, JSON.stringify({ rules: { complexity: { function: { warning: { complexity: 0 } } } } }));
 
-  const json = check(root, ['--language', 'py', '--config', config, '--out', out, '--fail-on', 'never', '--json']);
+  const json = await check(root, ['--language', 'py', '--config', config, '--out', out, '--fail-on', 'never', '--json']);
   assert.equal(json.status, 0, json.stdout + json.stderr);
   const receipt = JSON.parse(json.stdout);
   assert.equal(receipt.investigation.leads.length, 3);
@@ -486,20 +493,20 @@ test('check: investigation.architecture surfaces module topology and structural 
   assert.equal(arch.structuralSignals[0].where, 'src/app/a.py:1');
   assert.match(arch.structuralSignals[0].task, /--finding [A-Z]+-[0-9a-f]{12}$/);
 
-  const text = check(root, ['--language', 'py', '--config', config, '--out', path.join(root, 'text-out'), '--fail-on', 'never']);
+  const text = await check(root, ['--language', 'py', '--config', config, '--out', path.join(root, 'text-out'), '--fail-on', 'never']);
   assert.equal(text.status, 0, text.stdout + text.stderr);
   assert.match(text.stdout, /Architecture signals \(outside top leads\):/);
   assert.match(text.stdout, /- info\s+coupling\/internal-leak\s+src\/app\/a\.py:1\s+\[[A-Z]+-[0-9a-f]{12}\]/);
 });
 
-test('architecture reading order puts substantial imported source ahead of a highly connected small script', t => {
+test('architecture reading order puts substantial imported source ahead of a highly connected small script', async t => {
   const root = fixture(t, {
     'src/server/main.mjs': 'export const server = 1;\n' + '// source context\n'.repeat(100),
     'src/shared/value.mjs': 'export const value = 1;\n' + '// shared context\n'.repeat(60),
     'scripts/build.mjs': "import '../src/server/main.mjs';\nimport '../src/shared/value.mjs';\nimport '../client/page/main.mjs';\n",
     'client/page/main.mjs': "import '../../src/server/main.mjs';\nimport '../../src/shared/value.mjs';\n",
   });
-  const result = check(root, ['--language', 'ts', '--fail-on', 'never', '--json']);
+  const result = await check(root, ['--language', 'ts', '--fail-on', 'never', '--json']);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const architecture = JSON.parse(result.stdout).investigation.architecture;
   assert.equal(architecture.hotspots[0].id, 'src-server');

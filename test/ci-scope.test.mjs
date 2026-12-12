@@ -904,6 +904,29 @@ test('six root shards cover the discovered inventory once and separate priority 
   assert.equal(new Set(heaviest.map(file => shards.findIndex(shard => shard.includes(file)))).size, heaviest.length);
 });
 
+test('four analysis shards cover the module exactly once and separate the slowest suites', () => {
+  const root = path.join(repoRoot, 'archify', 'modules', 'code-analysis');
+  const inventory = fs.readdirSync(path.join(root, 'test')).filter(file => file.endsWith('.test.mjs'))
+    .sort().map(file => path.join('test', file));
+  const step = workflow.jobs['full-regression'].steps.find(step => step.name === 'Code Analysis module suite');
+  const shards = [1, 2, 3, 4].map(index => {
+    const [node, ...args] = step.run.replace('${{ matrix.module-shard }}', String(index)).split(' ');
+    assert.equal(node, 'node');
+    const result = spawnSync(process.execPath, [...args, '--list'], {
+      cwd: path.join(repoRoot, step['working-directory']), encoding: 'utf8',
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim().split('\n');
+  });
+  assert.deepEqual(shards.flat().sort(), inventory);
+  assert.equal(new Set(shards.flat()).size, inventory.length);
+  const heavy = ['extract-self', 'external-workflow', 'output-recovery', 'pull-request'];
+  assert.deepEqual(shards.map(files => files[0]).sort(), heavy.map(name => path.join('test', name + '.test.mjs')).sort());
+  const native = ['go-calls', 'go-module', 'comparability', 'duplicate-languages', 'rust-calls'];
+  assert.ok(shards.some(files => native.every(name => files.includes(path.join('test', name + '.test.mjs')))),
+    'Go and Rust helper builds should be shared on one runner');
+});
+
 test('shardFirst preserves Array and Set ordering with opt-in snake filling and a modulo default', () => {
   const repoRoot = process.cwd();
   const testFiles = ['a', 'b', 'c', 'd', 'e', 'f'].map(name => path.join('test', `${name}.test.mjs`));
