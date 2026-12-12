@@ -11154,6 +11154,9 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       // plans the timeline and per-element keyframes; viewer.css owns looks.
       var SVG_NS = 'http://www.w3.org/2000/svg';
       var choreography = svg ? (svg.getAttribute('data-motion-choreography') || 'relay') : 'relay';
+      // Authors can slow the planned timeline to the calm pace (0.5x speed =
+      // 2x duration). Everything downstream scales from this one factor.
+      var pace = svg && svg.getAttribute('data-motion-pace') === 'slow' ? 2 : 1;
       var RELAY = {
         speed: 280,
         minTravel: 0.42,
@@ -11265,6 +11268,29 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           windows[id].forEach(function (window) { window.start *= scale; window.end *= scale; });
         });
         return span * scale;
+      }
+      // Slow motion is a uniform stretch of the finished timeline: every second
+      // value (departures, travel, windows, playhead, replay fills) and the
+      // cycle grow by the same factor, so keyframe percentages and absolute
+      // delays stay in lockstep. Layout and geometry never see this.
+      function paceScalePlan(records, windows, extras, span) {
+        if (pace === 1) return span;
+        records.forEach(function (record) {
+          if (!record.active) return;
+          record.depart *= pace;
+          record.travel *= pace;
+        });
+        Object.keys(windows).forEach(function (id) {
+          windows[id].forEach(function (window) { window.start *= pace; window.end *= pace; });
+        });
+        extras.forEach(function (element) {
+          if (!element.timing) return;
+          element.timing.start *= pace;
+          element.timing.end *= pace;
+          element.timing.settle *= pace;
+        });
+        if (extras.playhead) { extras.playhead.lead *= pace; extras.playhead.sweep *= pace; }
+        return span * pace;
       }
       function nodeShapes() {
         var shapes = Object.create(null);
@@ -11567,6 +11593,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           }, 0);
           span = scalePlan(records, windows, span);
         }
+        span = paceScalePlan(records, windows, extras, span);
         records.forEach(function (record) {
           if (record.active) return;
           record.layers.forEach(function (layer) { layer.flow.remove(); });
@@ -11574,7 +11601,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         });
         var active = records.filter(function (record) { return record.active; });
         if (!active.length && !extras.length) return;
-        var cycle = Math.max(RELAY.minCycle, span + RELAY.land + RELAY.rest);
+        var cycle = Math.max(RELAY.minCycle * pace, span + (RELAY.land + RELAY.rest) * pace);
         if (choreography === 'sequence') {
           sequencePlan = {
             cycle: cycle,
