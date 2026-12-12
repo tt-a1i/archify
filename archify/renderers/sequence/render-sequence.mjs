@@ -544,12 +544,13 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
 
   function frameScene(occupants, frames) {
     const scene = { occupants, frames, placements: new WeakMap() };
-    // Resolve message-driven moves before adjusting adjacent titles. Each
-    // adjustment reserves its new slot for all subsequent titles in the scene.
+    // Resolve message-driven moves before adjusting adjacent titles.
     for (const frame of frames) {
       scene.placements.set(frame, placeLegacySegmentLabel(frame, frame, scene));
     }
-    for (const frame of frames) {
+    // Let later phases vacate the strip above them before earlier phases
+    // try to use it. Keep the authored frame order for drawing.
+    for (const frame of [...frames].sort((a, b) => b.from - a.from)) {
       scene.placements.set(frame, placeSegmentLabel(frame, frame, scene));
     }
     return scene;

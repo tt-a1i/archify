@@ -153,6 +153,33 @@ test('titles across 10px gaps move inside their own frames even without a messag
   assert.ok(badge.y >= placed[1].y && badge.y + badge.height <= placed[1].y + placed[1].height);
 });
 
+test('adjacent phase titles stay in their own frames regardless of declaration order', () => {
+  const setup = { from: 150, to: 300, label: 'Setup' };
+  const sync = { from: 310, to: 350, label: 'Sync' };
+  const wrap = { from: 350, to: 500, label: 'Wrap-up' };
+
+  function titlePositions(segments) {
+    const placed = labels(renderSequence({
+      meta: { quality_profile: 'showcase' },
+      participants: ['a', 'b'].map(id => ({ id, type: 'backend', label: id })),
+      messages: [{ from: 'a', to: 'b', y: 420, label: 'Done' }],
+      segments: [...segments],
+    }));
+    assert.deepEqual(placed.map(title => title.index), [0, 1, 2], 'draw titles in declaration order');
+    return Object.fromEntries(placed.map(({ index, y, height }) => {
+      const { from, to, label } = segments[index];
+      if (segments[index] !== setup) {
+        assert.ok(y >= from && y + height <= to, `${label} at ${y}..${y + height} should be inside ${from}..${to}`);
+      }
+      return [label, y];
+    }));
+  }
+
+  const chronological = titlePositions([setup, sync, wrap]);
+  assert.deepEqual(titlePositions([setup, wrap, sync]), chronological);
+  assert.deepEqual(titlePositions([wrap, sync, setup]), chronological);
+});
+
 function nestedTransfer() {
   return {
     meta: { viewBox: [920, 760], quality_profile: 'showcase' },
