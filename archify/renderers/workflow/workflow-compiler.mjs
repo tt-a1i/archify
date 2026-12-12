@@ -23,7 +23,7 @@ import { validateSchema } from '../shared/validator.mjs';
 import {
   EDGE_LABEL_HEIGHT, GROUP_FRAME_BOTTOM_INSET, GROUP_FRAME_TOP_INSET,
   GROUP_LABEL_BASELINE_OFFSET, GROUP_LABEL_INSET, GROUP_LABEL_MASK_ASCENT, GROUP_LABEL_MASK_H,
-  LEGACY_COLUMN_CENTERS, canonicalReadableWorkflow,
+  HARD_ROUTE_RHYTHM, LEGACY_COLUMN_CENTERS, canonicalReadableWorkflow,
   compareWorkflowEdges, createLegacyLayout, createReadableLayout, createWorkflowLaneGeometry,
   createWorkflowStepIndexes, documentExemptsInwardGap, hasAbsoluteWorkflowPins,
   hasVerticalStack, measureWorkflowNodes, placeGroupCaptions, readableGroupBounds,
@@ -1222,14 +1222,35 @@ function acceptInwardGapOrRestore(result, options) {
   return restored.ok ? restored : result;
 }
 
+// For adjacent outcomes, look for an exit to the left one both inside and
+// below the right one's incoming span. The lower exit can pass through the
+// next column gap and return underneath. Indexes survive text-sizing clones.
+function stackExitPassage(workflow, chain) {
+  const stages = new Map(chain.nodes.map((node, i) => [node.id, i]));
+  const row = workflow.nodes.filter(node => !stages.has(node.id)).sort((a, b) => a.col - b.col);
+  if (chain.nodes[0].lane !== workflow.lanes[0].id || row.some(node => node.lane !== row[0].lane)) return;
+  const arrivals = new Map(row.map(node => [node.id, []]));
+  workflow.edges.forEach((edge, index) => arrivals.get(edge.to)?.push(index));
+  const stage = index => stages.get(workflow.edges[index].from);
+  for (const group of arrivals.values()) group.sort((a, b) => stage(b) - stage(a));
+  for (let i = 1; i < row.length - 1; i++) {
+    const [lower, ...earlier] = arrivals.get(row[i - 1].id);
+    const fan = arrivals.get(row[i].id);
+    if (!earlier.length || fan.length < 2 || stage(lower) <= stage(fan[0])) continue;
+    const outer = earlier.filter(index => stage(index) > stage(fan.at(-1)) && stage(index) < stage(fan[0]));
+    if (outer.length) return { lower, fan, outer, turn: row[i].id, next: row[i + 1].id };
+  }
+}
+
 function compileWorkflowWithFeedback(options) {
   const first = compileWithAutomaticSizing(options);
   const { workflow } = options;
   if (first.ok || workflow?.schema_version !== 2) return first;
   const errors = first.diagnostics.filter(d => d.severity !== 'warning');
   const arrowCollision = 'composition/arrowhead-collision';
-  if (errors.some(d => !ROUTE_ORDER_CODES.has(d.code) && d.code !== arrowCollision)
-    || (singleColumnChain(workflow)?.exits.length ?? 0) < 2
+  if (errors.some(d => !ROUTE_ORDER_CODES.has(d.code) && d.code !== arrowCollision)) return first;
+  const chain = singleColumnChain(workflow);
+  if (!chain || chain.exits.length < 2
     || workflow.edges.some(edge => hasAuthoredRouteAssertions(edge)
       || edge.labelAt !== undefined || edge.labelSegment !== undefined || edge.bias !== undefined)) return first;
 
@@ -1237,10 +1258,18 @@ function compileWorkflowWithFeedback(options) {
   // for those collisions, or nest the exits to separate crossing routes.
   const retry = errors.some(d => d.code === arrowCollision)
     ? { canonicalStackExits: true } : { nestStackExits: true };
-  const candidate = withDiagnosticRecordingSuppressed(() => compileWithAutomaticSizing({
-    ...options, discoverFixes: false, layoutFeedback: { ...options.layoutFeedback, ...retry },
+  const attempt = feedback => withDiagnosticRecordingSuppressed(() => compileWithAutomaticSizing({
+    ...options, discoverFixes: false, layoutFeedback: { ...options.layoutFeedback, ...retry, ...feedback },
   }));
-  return candidate.ok ? candidate : first;
+  const candidate = attempt();
+  if (candidate.ok) return candidate;
+  const passage = retry.nestStackExits && stackExitPassage(workflow, chain);
+  if (!passage) return first;
+  // A direct run leaves room for the horizontal label above each track
+  // (10px baseline offset + 10px ascent) and an endpoint's worth of clearance.
+  const laneGapMin = (passage.fan.length + 1) * HARD_ROUTE_RHYTHM.direct + HARD_ROUTE_RHYTHM.endpoint;
+  const alternate = attempt({ passage, laneGapMin });
+  return alternate.ok ? alternate : first;
 }
 
 function compileWithAutomaticSizing(options) {
