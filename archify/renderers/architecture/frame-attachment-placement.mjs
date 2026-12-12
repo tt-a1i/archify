@@ -63,18 +63,41 @@ export function* sharedFrameTargetPlacements({ boxes, routes, titles }, crossing
   }
 }
 
+function hasClearAttachment(item, links, [across, span, inset, along, depth]) {
+  // Edges leaving an enclosing frame live on the common ancestor.
+  for (let group = item.parent?.parent; group; group = group.parent) {
+    if (group.edges.some(edge => edge.originalFrom === item || edge.originalTo === item)) return false;
+  }
+  const [{ peer, target: endpoint }] = links.get(item);
+  const before = item[along] + item[depth] <= peer[along];
+  if (!before && item[along] < peer[along] + peer[depth]) return false;
+  if (links.get(peer).some(link => link.member === endpoint && link.peer !== item
+    && (link.peer[along] < peer[along]) === before)) return false;
+
+  const track = endpoint[across] + endpoint[span] / 2;
+  const covers = (box, center) => center >= box[across] && center <= box[across] + box[span];
+  if (peer.children.some(other => other !== endpoint && covers(other, track)
+    && (before ? other[along] < endpoint[along] : other[along] > endpoint[along]))) return false;
+  const near = before ? item[along] + item[depth] : peer[along] + peer[depth];
+  const far = before ? peer[along] : item[along];
+  return ![...links.keys()].some(other => other[along] < far && other[along] + other[depth] > near
+    && covers(other, peer[across] + peer[inset] + track));
+}
+
 function placeLeavesByAttachment(frames, links, layout, adjustedPeers, axes) {
   const [across, span, inset, along, depth] = axes;
   const ranks = new Map();
   for (const [item, attachments] of links) {
-    if (item.children || attachments.length !== 1) continue;
-    const [{ member, peer, target }] = attachments;
-    if (!frames.includes(peer) || adjustedPeers.has(peer) || member !== item || target.parent !== peer) continue;
+    if (item.children || !attachments.length) continue;
+    const [{ member, peer, target: endpoint }] = attachments;
+    if (!frames.includes(peer) || adjustedPeers.has(peer) || member !== item || endpoint.parent !== peer
+      || attachments.some(link => link.target !== endpoint)) continue;
     if (!ranks.has(peer)) ranks.set(peer, new Map());
-    const key = `${item[along]}:${item[depth]}:${item[span]}`;
+    // Keep round trips out of the slot exchange for single connections.
+    const key = attachments.length === 1 ? `${item[along]}:${item[depth]}:${item[span]}` : item;
     const byRank = ranks.get(peer);
     if (!byRank.has(key)) byRank.set(key, []);
-    const desired = peer[across] + peer[inset] + target[across] + (target[span] - item[span]) / 2;
+    const desired = peer[across] + peer[inset] + endpoint[across] + (endpoint[span] - item[span]) / 2;
     byRank.get(key).push({ item, desired });
   }
 
@@ -82,7 +105,7 @@ function placeLeavesByAttachment(frames, links, layout, adjustedPeers, axes) {
   // order as the real attachment points, then translate the rank as a unit.
   const sameSizeRanks = Array.from(ranks.values(), (byRank) => [...byRank.values()]).flat();
   for (const leaves of sameSizeRanks) {
-    if (leaves.length < 2 || leaves.every(({ desired }) => desired === leaves[0].desired)) continue;
+    if (leaves.length > 1 && leaves.every(({ desired }) => desired === leaves[0].desired)) continue;
     const byPosition = leaves.sort((a, b) => a.item[across] - b.item[across]);
     const slots = byPosition.map(({ item }) => item[across]);
     const ordered = [...byPosition].sort((a, b) => a.desired - b.desired);
@@ -94,6 +117,20 @@ function placeLeavesByAttachment(frames, links, layout, adjustedPeers, axes) {
 
     const lower = -slots[0];
     const upper = layout[span] - slots.at(-1) - item[span];
+    if (leaves.length === 1) {
+      const [{ desired }] = leaves;
+      const offset = desired - item[across];
+      if (!offset || offset < lower || offset > upper || item.hasSelfConnection
+        || item.hasOmittedBoundary || !hasClearAttachment(item, links, axes)) continue;
+
+      // Check the whole slide, even when the destination itself is open.
+      const start = Math.min(item[across], desired);
+      const end = Math.max(item[across], desired) + item[span];
+      if (blockers.some(other => start < other[across] + other[span] + attachmentGap
+        && end + attachmentGap > other[across])) continue;
+      item[across] = desired;
+      continue;
+    }
     const candidates = [0, lower, upper, ...ordered.map(({ desired }, i) => desired - slots[i])];
     for (const other of blockers) {
       for (const slot of slots) {
