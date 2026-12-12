@@ -1232,16 +1232,25 @@ function stackExitPassage(workflow, chain) {
 }
 
 function compileWorkflowWithFeedback(options) {
-  // A clear port can crowd a later arrival or force a crossing elsewhere.
-  // Track probes across all layout retries, then replay the original scene
-  // once without them only if the complete plan failed.
-  const portProbe = { used: false };
+  // Exhaust ordinary routing feedback before restoring the original tracks
+  // and rightward recovery for all bottom bypasses.
+  return compileWithOptionalProbe(options, 'bottomBypassProbe', compileWithPortFeedback);
+}
+
+function compileWithPortFeedback(options) {
+  return compileWithOptionalProbe(options, 'portProbe', compileWithStackExitFeedback);
+}
+
+// A locally clear port or bypass can crowd a later route. Replay once without
+// the probe only if it affected the search and the complete plan failed.
+function compileWithOptionalProbe(options, key, compile) {
+  const probe = { used: false };
   const diagnostics = [];
-  const first = withIsolatedDiagnosticRecording(() => compileWithStackExitFeedback({
-    ...options, layoutFeedback: { ...options.layoutFeedback, portProbe },
+  const first = withIsolatedDiagnosticRecording(() => compile({
+    ...options, layoutFeedback: { ...options.layoutFeedback, [key]: probe },
   }), { diagnostics });
-  if (!first.ok && portProbe.used) {
-    const fallback = withDiagnosticRecordingSuppressed(() => compileWithStackExitFeedback({
+  if (!first.ok && probe.used) {
+    const fallback = withDiagnosticRecordingSuppressed(() => compile({
       ...options, discoverFixes: false,
     }));
     if (fallback.ok) return fallback;

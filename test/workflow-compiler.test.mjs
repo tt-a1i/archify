@@ -2103,10 +2103,8 @@ function assertBottomLabelClearance(svg, workflow, edge) {
   assert.equal(mask.y - (lane.y + lane.height), 4, edge);
 }
 
-test('an outside-right branch clears the output lane before widening the canvas', () => {
-  // The middle output blocks the label of the far branch. Expanding right
-  // until it clears all three outputs made every sublabel too small to read.
-  const workflow = {
+function deliveryWorkflow() {
+  return {
     schema_version: 2, diagram_type: 'workflow',
     meta: { title: 'Delivery', output: 'delivery.html' },
     lanes: ['input', 'process', 'output'].map(id => ({ id, label: id })),
@@ -2125,9 +2123,42 @@ test('an outside-right branch clears the output lane before widening the canvas'
       { id: 'save', from: 'dispatch', to: 'store', role: 'branch', label: 'Internal document archive' },
     ],
   };
+}
+
+test('an outside-right branch clears the output lane before widening the canvas', () => {
+  // The middle output blocks the label of the far branch. Expanding right
+  // until it clears all three outputs made every sublabel too small to read.
+  const workflow = deliveryWorkflow();
   const { svg, receipt } = compileSuccessfully(workflow, 'showcase');
   assert.equal(receipt.edges.length, workflow.edges.length);
   assertBottomLabelClearance(svg, workflow, 'send');
+});
+
+test('outside-right recovery can expand when lowering send crosses the print return', () => {
+  const workflow = deliveryWorkflow();
+  workflow.meta.legend = { mode: 'hidden' };
+  const placement = {
+    authorize: { col: 4 },
+    email: { width: 174, yOffset: 8 },
+    print: { width: 160, yOffset: 7 },
+    store: { width: 150, yOffset: 2 },
+  };
+  workflow.nodes = workflow.nodes.map(({ sublabel, ...node }) => ({ ...node, ...placement[node.id] }));
+  workflow.edges.push(
+    { id: 'store-print', from: 'store', to: 'print', role: 'return', label: 'Retry' },
+    { id: 'print-authorize', from: 'print', to: 'authorize', role: 'return', label: 'Record status' },
+  );
+  const { receipt } = compileSuccessfully(workflow, 'showcase');
+  assert.equal(receipt.edges.length, workflow.edges.length);
+  assert.equal(receipt.labels.find(({ edge }) => edge === 'print-authorize').label, 'Record status');
+});
+
+test('a bottom bypass can keep its track when lowering it forces a later shared corridor', () => {
+  const workflow = readJson(path.join(__dirname, 'fixtures', 'workflow-dense-automatic.json'));
+  workflow.edges.push({ id: 'extra', from: 'stream', to: 'native', role: 'branch', label: 'Record status' });
+  const { receipt } = compileSuccessfully(workflow, 'showcase');
+  assert.equal(receipt.edges.length, workflow.edges.length);
+  assert.equal(receipt.labels.find(({ edge }) => edge === 'extra').label, 'Record status');
 });
 
 test('a selected bottom bypass moves only its label track and respects authored controls', () => {
