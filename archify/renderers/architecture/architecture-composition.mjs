@@ -541,7 +541,7 @@ export function createArchitectureComposition({
       .filter(({ relation }) => relation.label && hasAutomaticRouteGeometry(relation))
       .map(route => [route.relationIndex, endpointLabelZones(route)]) : []);
     const arrowheads = auto && !arch.meta?.viewBox ? routeArrowheads(routes) : [];
-    const showcase = arch.meta?.quality_profile === 'showcase';
+    const showcase = qualityProfile === 'showcase';
     const hitEndpoint = !showcase && labels.some(label => protectedEndpoints.get(label.relationIndex)
       ?.some(zone => rectsOverlap(label, zone)) || arrowheads.some(({ marker }) => maskCoversArrowhead(label, marker)));
     const placed = showcase || hitEndpoint ? placeAutomaticLabels({
@@ -667,7 +667,7 @@ export function createArchitectureComposition({
     return {
       x: layout.margin,
       fixedViewBox: arch.meta?.viewBox,
-      qualityProfile: arch.meta?.quality_profile,
+      qualityProfile,
       baselineY: viewBox[1] - 16,
       width: viewBox[0] - layout.margin * 2,
       minTitleY: contentBottom + 8,
