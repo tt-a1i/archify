@@ -5902,6 +5902,14 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     .diagram-container[data-detail-level="map"] svg [data-detail-anchor] {
       transform: translateY(8px);
     }
+    @media screen {
+      :where(.diagram-container[data-detail-level="read"]) svg g[data-edge-from][data-detail="context"] {
+        --archify-active-label-clip: var(--archify-read-clip, none);
+      }
+      svg g[data-edge-from] > rect.c-mask {
+        clip-path: var(--archify-active-label-clip, none);
+      }
+    }
 
     /* Focus, lens, preview, route, and story states are stronger reader intent than
        the global zoom level. Reveal only their exact semantic matches. */
@@ -5921,6 +5929,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     svg[data-relationship-preview-active] [data-relationship-preview] [data-detail],
     svg [data-node-id]:hover [data-detail],
     svg [data-node-id]:focus-visible [data-detail] {
+      --archify-active-label-clip: none;
       opacity: 1;
       pointer-events: auto;
     }
@@ -7276,62 +7285,62 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         </g>
 
         <!-- Flow labels -->
-        <g data-detail="context" data-edge-from="checkout" data-edge-to="orders" data-edge-label="OrderPlaced" data-edge-key="0">
+        <g data-detail="context" data-edge-from="checkout" data-edge-to="orders" data-edge-label="OrderPlaced" data-edge-key="0" style="--archify-read-clip:inset(0px 0px 11px round 4px) fill-box">
           <rect x="174.55" y="353" width="65.9" height="27" rx="4" class="c-mask"/>
           <text x="207.5" y="364" class="t-edge-emphasis" font-size="8" text-anchor="middle">OrderPlaced</text>
         <text data-detail="fine" x="207.5" y="375" class="t-dim" font-size="7" text-anchor="middle">schema v1</text>
         </g>
-        <g data-detail="context" data-edge-from="billing" data-edge-to="payments" data-edge-label="PaymentCaptured" data-edge-key="1">
+        <g data-detail="context" data-edge-from="billing" data-edge-to="payments" data-edge-label="PaymentCaptured" data-edge-key="1" style="--archify-read-clip:inset(0px 0px 11px round 4px) fill-box">
           <rect x="164.75" y="125" width="85.5" height="27" rx="4" class="c-mask"/>
           <text x="207.5" y="136" class="t-edge-emphasis" font-size="8" text-anchor="middle">PaymentCaptured</text>
         <text data-detail="fine" x="207.5" y="147" class="t-dim" font-size="7" text-anchor="middle">schema v2</text>
         </g>
-        <g data-detail="context" data-edge-from="orders" data-edge-to="validate" data-edge-label="ordered orders" data-edge-key="2">
+        <g data-detail="context" data-edge-from="orders" data-edge-to="validate" data-edge-label="ordered orders" data-edge-key="2" style="--archify-read-clip:inset(0px 0px 11px round 4px) fill-box">
           <rect x="382.2" y="353" width="80.6" height="27" rx="4" class="c-mask"/>
           <text x="422.5" y="364" class="t-edge-emphasis" font-size="8" text-anchor="middle">ordered orders</text>
         <text data-detail="fine" x="422.5" y="375" class="t-dim" font-size="7" text-anchor="middle">consumer group</text>
         </g>
-        <g data-detail="context" data-edge-from="payments" data-edge-to="enrich" data-edge-label="payment facts" data-edge-key="3">
+        <g data-detail="context" data-edge-from="payments" data-edge-to="enrich" data-edge-label="payment facts" data-edge-key="3" style="--archify-read-clip:inset(0px 0px 11px round 4px) fill-box">
           <rect x="384.65" y="125" width="75.7" height="27" rx="4" class="c-mask"/>
           <text x="422.5" y="136" class="t-edge-emphasis" font-size="8" text-anchor="middle">payment facts</text>
         <text data-detail="fine" x="422.5" y="147" class="t-dim" font-size="7" text-anchor="middle">at-least-once</text>
         </g>
-        <g data-detail="context" data-edge-from="validate" data-edge-to="state" data-edge-label="valid order" data-edge-key="4">
+        <g data-detail="context" data-edge-from="validate" data-edge-to="state" data-edge-label="valid order" data-edge-key="4" style="--archify-read-clip:inset(0px 0px 11px round 4px) fill-box">
           <rect x="597.05" y="307" width="65.9" height="27" rx="4" class="c-mask"/>
           <text x="630" y="318" class="t-edge-emphasis" font-size="8" text-anchor="middle">valid order</text>
         <text data-detail="fine" x="630" y="329" class="t-dim" font-size="7" text-anchor="middle">idempotent</text>
         </g>
-        <g data-detail="context" data-edge-from="enrich" data-edge-to="state" data-edge-label="enriched payment" data-edge-key="5">
+        <g data-detail="context" data-edge-from="enrich" data-edge-to="state" data-edge-label="enriched payment" data-edge-key="5" style="--archify-read-clip:inset(0px 0px 11px round 4px) fill-box">
           <rect x="590.8" y="176" width="90.4" height="27" rx="4" class="c-mask"/>
           <text x="636" y="187" class="t-edge-default" font-size="8" text-anchor="middle">enriched payment</text>
         <text data-detail="fine" x="636" y="198" class="t-dim" font-size="7" text-anchor="middle">idempotent</text>
         </g>
-        <g data-detail="context" data-edge-from="state" data-edge-to="fulfillment" data-edge-label="ready orders" data-edge-key="6">
+        <g data-detail="context" data-edge-from="state" data-edge-to="fulfillment" data-edge-label="ready orders" data-edge-key="6" style="--archify-read-clip:inset(0px 0px 11px round 4px) fill-box">
           <rect x="809.6" y="227" width="70.8" height="27" rx="4" class="c-mask"/>
           <text x="845" y="238" class="t-edge-emphasis" font-size="8" text-anchor="middle">ready orders</text>
         <text data-detail="fine" x="845" y="249" class="t-dim" font-size="7" text-anchor="middle">read model</text>
         </g>
-        <g data-detail="context" data-edge-from="state" data-edge-to="analytics" data-edge-label="order facts" data-edge-key="7">
+        <g data-detail="context" data-edge-from="state" data-edge-to="analytics" data-edge-label="order facts" data-edge-key="7" style="--archify-read-clip:inset(0px 0px 11px round 4px) fill-box">
           <rect x="791.55" y="353" width="65.9" height="27" rx="4" class="c-mask"/>
           <text x="824.5" y="364" class="t-edge-default" font-size="8" text-anchor="middle">order facts</text>
         <text data-detail="fine" x="824.5" y="375" class="t-dim" font-size="7" text-anchor="middle">non-PII</text>
         </g>
-        <g data-detail="context" data-edge-from="validate" data-edge-to="dlq" data-edge-label="invalid event" data-edge-key="8">
+        <g data-detail="context" data-edge-from="validate" data-edge-to="dlq" data-edge-label="invalid event" data-edge-key="8" style="--archify-read-clip:inset(0px 0px 11px round 4px) fill-box">
           <rect x="571.65" y="508" width="75.7" height="27" rx="4" class="c-mask"/>
           <text x="609.5" y="519" class="t-edge-security" font-size="8" text-anchor="middle">invalid event</text>
         <text data-detail="fine" x="609.5" y="530" class="t-dim" font-size="7" text-anchor="middle">dead letter</text>
         </g>
-        <g data-detail="context" data-edge-from="enrich" data-edge-to="dlq" data-edge-label="poison event" data-edge-key="9">
+        <g data-detail="context" data-edge-from="enrich" data-edge-to="dlq" data-edge-label="poison event" data-edge-key="9" style="--archify-read-clip:inset(0px 0px 11px round 4px) fill-box">
           <rect x="824.6" y="123" width="70.8" height="27" rx="4" class="c-mask"/>
           <text x="860" y="134" class="t-edge-security" font-size="8" text-anchor="middle">poison event</text>
         <text data-detail="fine" x="860" y="145" class="t-dim" font-size="7" text-anchor="middle">dead letter</text>
         </g>
-        <g data-detail="context" data-edge-from="dlq" data-edge-to="ops" data-edge-label="failure sample" data-edge-key="10">
+        <g data-detail="context" data-edge-from="dlq" data-edge-to="ops" data-edge-label="failure sample" data-edge-key="10" style="--archify-read-clip:inset(0px 0px 11px round 4px) fill-box">
           <rect x="811.7" y="499.5" width="80.6" height="27" rx="4" class="c-mask"/>
           <text x="852" y="510.5" class="t-edge-security" font-size="8" text-anchor="middle">failure sample</text>
         <text data-detail="fine" x="852" y="521.5" class="t-dim" font-size="7" text-anchor="middle">restricted</text>
         </g>
-        <g data-detail="context" data-edge-from="dlq" data-edge-to="replay" data-edge-label="approved replay" data-edge-key="11">
+        <g data-detail="context" data-edge-from="dlq" data-edge-to="replay" data-edge-label="approved replay" data-edge-key="11" style="--archify-read-clip:inset(0px 0px 11px round 4px) fill-box">
           <rect x="816.5" y="559" width="85.5" height="27" rx="4" class="c-mask"/>
           <text x="859.25" y="570" class="t-edge-dashed" font-size="8" text-anchor="middle">approved replay</text>
         <text data-detail="fine" x="859.25" y="581" class="t-dim" font-size="7" text-anchor="middle">audited batch</text>

@@ -14,7 +14,7 @@ export function placeAutomaticLabels({
   gridSweep = false, maxOwnRouteDistance = Infinity, protectedEndpoints = new Map(), onlyProtectedEndpoints = false,
   arrowheads = [], clearanceBorders = [], ownershipMargin = 0, repairOwnership = false, searchBand = false,
   coversRouteStroke = () => false, coversOwnShaft, coversFrame, preferShaftAttachment = false,
-  blockedShafts, pureBandChecks = false,
+  blockedShafts, pureBandChecks = false, preferClearOwnerSide = false,
   canMove = () => true, allowsPlacement = () => true, requiresPlacement = () => false,
 }) {
   const preferRouteMidpoint = Boolean(coversOwnShaft);
@@ -79,6 +79,11 @@ export function placeAutomaticLabels({
       distance = Math.min(distance, segmentRectClearanceWithin(segment, rect, distance));
     }
     return distance;
+  };
+  const closerToOtherRoute = (rect, ownSegments) => {
+    const ownGap = distanceToOwner(rect, ownSegments);
+    return segmentsNear(rect, ownGap).some(segment => segment.relationIndex !== rect.relationIndex
+      && segmentRectClearanceWithin(segment, rect, ownGap) < ownGap);
   };
   const cardDistance = (rect, limit) => {
     let distance = limit;
@@ -468,7 +473,8 @@ export function placeAutomaticLabels({
         return;
       }
     }
-    for (const segment of segments.filter(segment => segment.relationIndex === label.relationIndex)) {
+    const ownSegments = segments.filter(segment => segment.relationIndex === label.relationIndex);
+    for (const segment of ownSegments) {
       const [a, b] = [segment.start, segment.end];
       let candidates = [];
       // These candidates sit beside the line. They need the same 2px node
@@ -524,23 +530,30 @@ export function placeAutomaticLabels({
         const middle = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + 3];
         if (Math.hypot(a[0] - b[0], a[1] - b[1]) >= 28) candidates.push(middle);
       }
-      const replacement = candidates.map(([lx, ly]) => rectAt(label, lx, ly))
-        .find(rect => clear(rect, index));
+      const positions = candidates.map(([lx, ly]) => rectAt(label, lx, ly));
+      let replacement = positions.find(rect => clear(rect, index));
       if (replacement) {
+        // Only break a tie between existing mirror positions on this segment.
+        // Horizontal baseline offsets need not be symmetric for a tall plate.
+        if (preferClearOwnerSide && closerToOtherRoute(replacement, ownSegments)) {
+          const opposite = positions.find(rect => rect !== replacement && (a[0] === b[0]
+            ? rect.ly === replacement.ly && Math.abs(rect.lx + replacement.lx - 2 * a[0]) < 0.0001
+            : rect.lx === replacement.lx && Math.abs(rect.y + replacement.y + rect.height - 2 * a[1]) < 0.0001));
+          if (opposite && clear(opposite, index) && !closerToOtherRoute(opposite, ownSegments)) replacement = opposite;
+        }
         placed[index] = replacement;
         break;
       }
     }
     if (placed[index] !== label) return;
-    const sliding = segments.filter(segment => segment.relationIndex === label.relationIndex)
+    const sliding = ownSegments
       .flatMap(segment => slidingCandidates(label, index, segment)).find(rect => clear(rect, index));
     if (sliding) {
       placed[index] = sliding;
       return;
     }
     if (searchBand) {
-      const own = segments.filter(segment => segment.relationIndex === label.relationIndex);
-      const fromBand = searchOwnedBand(label, index, own);
+      const fromBand = searchOwnedBand(label, index, ownSegments);
       if (fromBand) {
         placed[index] = fromBand;
         return;
@@ -555,7 +568,6 @@ export function placeAutomaticLabels({
     // Architecture opts into keeping the mask within two label heights of
     // its own route; shared callers retain their existing policy. If no nearby
     // slot fits, retain the collision so validation can request more space.
-    const ownSegments = segments.filter(segment => segment.relationIndex === label.relationIndex);
     const baseAnchors = [
       [label.lx, label.ly],
       ...ownSegments.map(segment => [

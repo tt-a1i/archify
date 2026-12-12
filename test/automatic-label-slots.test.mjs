@@ -38,6 +38,23 @@ for (const vertical of [false, true]) {
   });
 }
 
+test('the owner-side preference needs a clear mirror at least as close to its own route', () => {
+  const scene = {
+    labels: [{ relation: {}, relationIndex: 0, x: -1, y: 0, width: 34, height: 27 }],
+    routes: [100, 55].map((x, relationIndex) => ({ relationIndex, points: [[x, 0], [x, 120]] })),
+    components: [], titles: [], viewBox: [200, 120],
+  };
+  const [first] = placeAutomaticLabels(scene);
+  assert.equal(first.x, 60, 'without the opt-in the first clear plate wins');
+  const place = (x, components = []) => placeAutomaticLabels({
+    ...scene, components, preferClearOwnerSide: true,
+    routes: [...scene.routes, { relationIndex: 2, points: [[x, 0], [x, 120]] }],
+  })[0];
+  assert.deepEqual(place(145), first, 'both sides are closer to other routes');
+  assert.deepEqual(place(146, [{ x: 110, y: 50, width: 10, height: 10 }]), first, 'the mirror is blocked');
+  assert.deepEqual(place(146), { ...first, x: 106, lx: 123 }, 'an equal gap on the opposite side is sufficient');
+});
+
 test('a pinned label keeps its position even when a nearby free slot exists', () => {
   for (const pin of [{ labelAt: [207.5, 251] }, { labelDx: 0 }, { labelDy: 0 }, { labelSegment: 0 }]) {
     const scene = narrowSlot();
