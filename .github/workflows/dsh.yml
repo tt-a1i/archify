@@ -59,7 +59,9 @@ jobs:
         shell: bash
         run: |
           source_commit="$(node -p "require('./integrations/deepseek-harness/release.json').sourceCommit")"
-          git fetch --no-tags --depth=1 origin "$source_commit" 7158026e852f3aa6578c741e673b46d7878c92c1
+          git fetch --no-tags --depth=1 origin \
+            "${source_commit}:refs/tags/dsh-pinned-source" \
+            "7158026e852f3aa6578c741e673b46d7878c92c1:refs/tags/dsh-pinned-shadow"
           git cat-file -e "${source_commit}^{commit}"
           git cat-file -e "7158026e852f3aa6578c741e673b46d7878c92c1^{commit}"
       - name: Static adapter contracts
@@ -80,7 +82,9 @@ jobs:
         shell: bash
         run: |
           source_commit="$(node -p "require('./integrations/deepseek-harness/release.json').sourceCommit")"
-          git fetch --no-tags --depth=1 origin "$source_commit" 7158026e852f3aa6578c741e673b46d7878c92c1
+          git fetch --no-tags --depth=1 origin \
+            "${source_commit}:refs/tags/dsh-pinned-source" \
+            "7158026e852f3aa6578c741e673b46d7878c92c1:refs/tags/dsh-pinned-shadow"
           git cat-file -e "${source_commit}^{commit}"
           git cat-file -e "7158026e852f3aa6578c741e673b46d7878c92c1^{commit}"
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
@@ -115,7 +119,9 @@ jobs:
         shell: bash
         run: |
           source_commit="$(node -p "require('./integrations/deepseek-harness/release.json').sourceCommit")"
-          git fetch --no-tags --depth=1 origin "$source_commit" 7158026e852f3aa6578c741e673b46d7878c92c1
+          git fetch --no-tags --depth=1 origin \
+            "${source_commit}:refs/tags/dsh-pinned-source" \
+            "7158026e852f3aa6578c741e673b46d7878c92c1:refs/tags/dsh-pinned-shadow"
           git cat-file -e "${source_commit}^{commit}"
           git cat-file -e "7158026e852f3aa6578c741e673b46d7878c92c1^{commit}"
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
@@ -149,7 +155,7 @@ jobs:
         shell: bash
         run: |
           source_commit="$(node -p "require('./integrations/deepseek-harness/release.json').sourceCommit")"
-          git fetch --no-tags --depth=1 origin "$source_commit"
+          git fetch --no-tags --depth=1 origin "${source_commit}:refs/tags/dsh-pinned-source"
           git cat-file -e "${source_commit}^{commit}"
       # Trusted publishing needs an npm CLI that performs the OIDC exchange.
       - name: Use an npm CLI with trusted publishing

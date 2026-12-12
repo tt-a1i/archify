@@ -24,7 +24,7 @@ async function main() {
   }
   const repository = validRepository(options.repo);
   const storageRepository = options.storageRepo.trim() ? validRepository(options.storageRepo.trim()) : repository;
-  const externalStorage = storageRepository !== repository;
+  const externalStorage = storageRepository.toLowerCase() !== repository.toLowerCase();
   const number = prNumber(options.pr || process.env.CARD_PR);
   const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN || execFileSync('gh', ['auth', 'token'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   const api = githubClient(token, repository);
@@ -42,8 +42,13 @@ async function main() {
   }
   const record = recordFromPull(pull, repository, repo.default_branch);
   if (options.publish) {
-    const targetRepo = externalStorage ? await storageApi(`/repos/${storageRepository}`) : repo;
-    if (targetRepo.private) throw new Error('Public image publication is supported only for public repositories.');
+    if (repo.private) throw new Error('Public image publication is supported only for public repositories.');
+    if (externalStorage) {
+      const targetRepo = await storageApi(`/repos/${storageRepository}`);
+      if (targetRepo.private) throw new Error('Public image publication is supported only for public storage repositories.');
+      const defaultRef = await storageApi(`/repos/${storageRepository}/git/ref/heads/${targetRepo.default_branch}`, { allow404: true });
+      if (!defaultRef) throw new Error(`Storage repository ${storageRepository} must have at least one initial commit before publishing contributor cards.`);
+    }
   }
   const contributors = await fs.readFile(new URL('../../website/src/data/contributors.json', import.meta.url), 'utf8')
     .then(data => JSON.parse(data).people)
