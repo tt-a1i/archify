@@ -18,7 +18,10 @@ export function svgRootAttrs(meta, explicitQualityProfile, envQualityProfile = r
   const requestedProfile = explicitQualityProfile || envQualityProfile || meta.quality_profile;
   const qualityProfile = requestedProfile === 'showcase' ? 'showcase' : 'standard';
   const advisory = requestedProfile ? '' : ' data-quality-gates="advisory"';
-  return `role="img" lang="${esc(resolveLocale(meta.locale))}" aria-labelledby="archify-diagram-title archify-diagram-description"${animation}${preset}${engineeringProfile}${parentHref} data-quality-profile="${esc(qualityProfile)}"${advisory}`;
+  // An author can slow the planned Live timeline; only "slow" is meaningful,
+  // so every other diagram stays byte-identical.
+  const motionPace = meta.motion && meta.motion.pace === 'slow' ? ' data-motion-pace="slow"' : '';
+  return `role="img" lang="${esc(resolveLocale(meta.locale))}" aria-labelledby="archify-diagram-title archify-diagram-description"${animation}${preset}${engineeringProfile}${parentHref}${motionPace} data-quality-profile="${esc(qualityProfile)}"${advisory}`;
 }
 
 // Keep the accessible name inside the SVG so it survives standalone SVG
