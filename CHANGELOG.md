@@ -12,6 +12,7 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 ### Fixed
 
+- **Automatic Architecture layout.** Tall chains can now fold at a neighboring link when a wide label at the midpoint would make the diagram too large.
 - **Architecture edge labels.** Mixed CJK labels with common punctuation such as `（）` and `；` now fit the available space. Automatic spacing keeps the fitted text readable on desktop.
 - **Desktop diagram titles.** In reading and presentation modes, titles move below the toolbar when localized controls such as Code Analysis and Return leave too little room.
 - **Architecture quality-profile override.** Automatic boundary enclosure recovery now follows the effective CLI `--quality` override instead of only reading `meta.quality_profile`, keeping placement aligned with validation.

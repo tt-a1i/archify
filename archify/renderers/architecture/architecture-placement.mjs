@@ -112,13 +112,25 @@ export function createPlacementPasses({
     }
     const baseline = measure(initial, crossings);
     let best = { ...baseline, enclosures, scene: initial, router: state.router };
+    const fitsFold = (height, area) => height < best.scene.viewBox[1] * 0.75 && area <= best.area * 1.25;
+    let checkFoldLabels;
+    function keepsLabels(scene, kind) {
+      if (kind !== 'fold') return preservesLabels(labels, labelProblems(scene));
+      // Compare settled labels on both sides. A label may cover its own straight shaft.
+      checkFoldLabels ??= candidateLabelCheck(finishAutomaticLabels(best.scene),
+        placed => drawnLabelProblems(placed, { allowOwnShaftMask: true }));
+      return checkFoldLabels(scene);
+    }
     function consider(moved, enclosureLimit = 0, kind = '', routingOptions) {
       if (!state.remainingPlacementRoutes || !preservesDirectedColumns(moved)) return;
       const bounds = boundsFor(moved);
+      if (kind === 'fold') {
+        const { height, area } = minimumFinalViewBox(moved, bounds);
+        if (!fitsFold(height, area)) return;
+      }
       const candidate = routePlacement(moved, bounds, routingOptions);
       const composed = resolveConnectionComposition(moved, candidate.pathFor, bounds);
-      // Compare the finished labels on rearranged branches and their new corridors.
-      const scene = kind === 'fan-out' || kind === 'terminal' ? finishAutomaticLabels(composed) : composed;
+      const scene = kind === 'fan-out' || kind === 'terminal' || kind === 'fold' ? finishAutomaticLabels(composed) : composed;
       const next = measure(scene);
       const nextCrossings = next.crossings;
       if (next.bends > baseline.bends || next.stretch > baseline.stretch) return;
@@ -158,13 +170,13 @@ export function createPlacementPasses({
             || debt.length > old.length + corridorLengthTolerance || debt.border > old.border + borderDebtTolerance || debt.debt > old.debt + corridorDebtTolerance
             || (debt.debt >= old.debt - corridorDebtTolerance && debt.border >= old.border - borderDebtTolerance)) return;
       } else if (kind === 'fold') {
-        if (nextCrossings.length > best.crossings.length || next.bends > best.bends || next.stretch > best.stretch
-            || scene.viewBox[1] >= best.scene.viewBox[1] * 0.75 || next.area > best.area * 1.25) return;
+        if (addsCrossings(best.crossings, nextCrossings) || next.bends > best.bends || next.stretch > best.stretch
+            || !fitsFold(scene.viewBox[1], next.area) || !meetsDesktopTextFloor(scene)) return;
       } else if (order >= 0 || nextCrossings.length >= crossings.length || next.length > baseline.length + routeLengthTolerance
           || scene.viewBox.some((size, axis) => size > initial.viewBox[axis])) return;
       if ((kind === 'fan-out' && frameEnclosures(moved, scene.titles.boundaries).length)
           || !candidate.planIsClear(scene.viewBox, { checkProvisionalLabels: false })
-          || !preservesLabels(labels, labelProblems(scene))) return;
+          || !keepsLabels(scene, kind)) return;
       if (!validatesCandidateScene(scene, candidate, d => nextEnclosures.length
           && d.code === 'layout/boundary-encloses-non-member')) return;
       best = { ...next, enclosures: nextEnclosures, scene, router: candidate, routingOptions };
@@ -239,8 +251,12 @@ export function createPlacementPasses({
         consider(best.scene.boxes, 0, 'spacing', { frameClearance: 8 });
         if (debt.portDebt) consider(best.scene.boxes, 0, 'spacing', { frameClearance: 8, readablePorts: true });
       }
-      const folded = foldedChain(best.scene);
-      if (folded) consider(folded, 0, 'fold');
+      const unfolded = best;
+      for (const moved of foldedChain(unfolded.scene)) {
+        if (!state.remainingPlacementRoutes) break;
+        consider(moved, 0, 'fold');
+        if (best !== unfolded) break;
+      }
       const corridor = corridorMeasures(best.scene);
       if (corridor.length || corridor.border) {
         consider(best.scene.boxes, 0, 'corridor', { ...best.routingOptions, separateRuns: true });
