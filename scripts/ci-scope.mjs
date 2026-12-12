@@ -11,6 +11,10 @@ const renderShared = /^(geometry|utils|i18n|route-quality|diagnostics|brand-mark
 const reviewExport = /^(archify\/renderers\/shared\/svg-(?:bake|export)\.mjs|archify\/pr\/[^/]+\.mjs)$/;
 const atlasClient = /^archify\/modules\/code-analysis\/overlay\/client\/atlas\.(?:js|css)$/;
 const atlasGuide = 'archify/modules/code-analysis/docs/USAGE.md';
+const codeAnalysisRoot = 'archify/modules/code-analysis/';
+const javaBindingBenchmark = /^benchmarks\/java-binding-probe\//;
+const codeAnalysisTest = /^test\/code-analysis[^/]*\.test\.mjs$/;
+const independentCodeAnalysisExtractor = /^archify\/modules\/code-analysis\/extract\/(?:py|rust|go|cpp|c)\//;
 const rootTest = /^test\/[^/]+\.test\.mjs$/;
 const maintainedBrowserTests = new Set(browserTestFiles.map(name => `test/${name}`));
 const browserGateTest = 'test/browser-gate.test.mjs';
@@ -66,7 +70,7 @@ function independentMediaPath(name) {
 }
 
 export function classifyPaths(paths, onFullPath) {
-  const plan = { scope: 'core', browserProfile: 'full', browserTests: [], webmProfile: 'full', owners: [], changedTests: [], ...Object.fromEntries(gates.map(name => [name, false])) };
+  const plan = { scope: 'core', codeAnalysis: false, browserProfile: 'full', browserTests: [], webmProfile: 'full', owners: [], changedTests: [], ...Object.fromEntries(gates.map(name => [name, false])) };
   const full = (webm = true) => ({ ...plan, scope: 'full', ...Object.fromEntries(gates.map(name => [name, true])), webm, compatibility: true });
   if (!paths.length) return full();
   const own = owner => { if (!plan.owners.includes(owner)) plan.owners.push(owner); };
@@ -117,6 +121,15 @@ export function classifyPaths(paths, onFullPath) {
       plan.website = true;
       if (/^docs\/(gallery(?:\/|\.html$)|guide\.html$|start\.html$)/.test(name)) own('site');
       if (/^docs\/skill-updates\//.test(name)) plan.manifest = true;
+      continue;
+    }
+    if (javaBindingBenchmark.test(name)) {
+      own('code-analysis'); plan.windows = true;
+      continue;
+    }
+    if (name.startsWith(codeAnalysisRoot) && !name.startsWith('archify/modules/code-analysis/overlay/client/') && name !== atlasGuide) {
+      own('code-analysis'); plan.package = true;
+      if (!independentCodeAnalysisExtractor.test(name)) plan.windows = true;
       continue;
     }
     if (atlasClient.test(name) || name === atlasGuide) {
@@ -196,10 +209,32 @@ export function classifyPaths(paths, onFullPath) {
     requireFull = true;
     onFullPath?.(name);
   }
-  const unownedArchive = archiveChanged && !plan.owners.some(owner => ['renderer', 'viewer', 'authoring', 'schema', 'pr', 'atlas', 'explainer', ...modes.split('|')].includes(owner));
+  const unownedArchive = archiveChanged && !plan.owners.some(owner => ['renderer', 'viewer', 'authoring', 'schema', 'pr', 'atlas', 'code-analysis', 'explainer', ...modes.split('|')].includes(owner));
   if (unownedArchive) onFullPath?.('archify.zip');
   if (requireFull) return full(!paths.every(independentMediaPath));
   if (unownedArchive) return full();
+  const browserTestsOnly = paths.every(name => maintainedBrowserTests.has(name));
+  const atlasOnlyCompanion = name => atlasClient.test(name) || name === atlasGuide || name === 'archify.zip' || atlasBrowserTest(name);
+  const codeAnalysisSource = name => (name.startsWith(codeAnalysisRoot) &&
+    !name.startsWith('archify/modules/code-analysis/overlay/client/') && name !== atlasGuide) || javaBindingBenchmark.test(name);
+  const codeAnalysisCompanion = name => name.startsWith(codeAnalysisRoot) || javaBindingBenchmark.test(name) || codeAnalysisTest.test(name) ||
+    name === 'archify.zip' || name === 'CHANGELOG.md';
+  const mixedCodeAnalysis = !browserTestsOnly && paths.find(name => (paths.some(codeAnalysisSource) || paths.some(testName => codeAnalysisTest.test(testName))) &&
+    !codeAnalysisCompanion(name));
+  if (mixedCodeAnalysis) {
+    onFullPath?.(mixedCodeAnalysis);
+    return full(!paths.every(independentMediaPath));
+  }
+  const atlasOnlyScope = paths.some(name => atlasClient.test(name) || name === atlasGuide) && paths.every(atlasOnlyCompanion);
+  plan.codeAnalysis = !browserTestsOnly && (paths.some(codeAnalysisSource) ||
+    (paths.some(name => codeAnalysisTest.test(name)) && !atlasOnlyScope)) && paths.every(codeAnalysisCompanion);
+  if (plan.codeAnalysis) {
+    own('code-analysis');
+    plan.browser = plan.package = plan.compatibility = true;
+    plan.browserProfile = 'atlas';
+    if (paths.some(name => codeAnalysisTest.test(name))) plan.windows = true;
+    plan.changedTests = plan.changedTests.filter(name => !maintainedBrowserTests.has(name));
+  }
   plan.webm = media.size > 0;
   if (media.size === 1 && !sharedRenderChanged) [plan.webmProfile] = media;
   if (explainerPresentationOnly) {
@@ -207,7 +242,7 @@ export function classifyPaths(paths, onFullPath) {
     plan.browserProfile = 'changed';
     plan.browserTests = [...new Set([explainerBrowserTest, ...paths.filter(name => maintainedBrowserTests.has(name))])];
     plan.changedTests = plan.changedTests.filter(name => !plan.browserTests.includes(name));
-  } else if (paths.every(name => maintainedBrowserTests.has(name))) {
+  } else if (!plan.codeAnalysis && paths.every(name => maintainedBrowserTests.has(name))) {
     // These suites also run their Node-only cases with Chrome available.
     plan.changedTests = [browserGateTest];
     plan.browserTests = paths.filter(name => name !== storyTest); // test:webm runs Story with FFmpeg.
@@ -220,10 +255,10 @@ export function classifyPaths(paths, onFullPath) {
   if (plan.owners.every(owner => ['readme', 'llms', 'changelog', 'policy', 'readme-assets', 'dsh-docs'].includes(owner)) && !plan.changedTests.length && !gates.some(name => plan[name])) plan.scope = 'docs';
   // These inputs cannot change the public CLI or its compatibility smoke.
   // A change to the smoke itself must still exercise every supported runtime.
-  plan.compatibility = plan.scope !== 'docs' && paths.some(name =>
+  plan.compatibility = plan.codeAnalysis || (plan.scope !== 'docs' && paths.some(name =>
     name === 'test/core-smoke.test.mjs' ||
     !(name === 'scripts/package-archive.mjs' || name === 'scripts/replay-corpus.mjs' || rootTest.test(name) || /^(website\/|docs\/|journal\/geo-)/.test(name) ||
-      name === 'llms.txt' || /^[^/]+\.md$/.test(name)));
+      name === 'llms.txt' || /^[^/]+\.md$/.test(name))));
   return plan;
 }
 
