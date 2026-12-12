@@ -9,7 +9,7 @@ import { extractSvgs, parseXml } from './helpers/xml.mjs';
 import { bipartiteArchitectureSpec } from './helpers/dense-fixture.mjs';
 import {
   assertCheckFailureReceipt, cli, deliveryPendingPath, deliveryProvenancePath,
-  makeFakeOpeners, run, sha256, skillRoot, tmp,
+  makeFakeOpeners, run, runFast, sha256, skillRoot, tmp,
 } from './helpers/cli.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -44,8 +44,8 @@ function copyInstalledSkill(target, sourceRoot = skillRoot) {
   });
 }
 
-test('cli: help lists commands and diagram types', () => {
-  const result = run(['--help']);
+test('cli: help lists commands and diagram types', async () => {
+  const result = await runFast(['--help']);
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /archify render <type>/);
   assert.match(result.stdout, /archify compare architecture <base\.json> <head\.json>/);
@@ -63,16 +63,16 @@ test('cli: help lists commands and diagram types', () => {
   assert.match(result.stdout, /architecture, workflow, sequence, dataflow, lifecycle/);
 });
 
-test('cli: sole subcommand --help returns canonical usage without operations', (t) => {
+test('cli: sole subcommand --help returns canonical usage without operations', async (t) => {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-cli-help-'));
   t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
-  const global = run(['--help'], { cwd: scratch });
+  const global = await runFast(['--help'], { cwd: scratch });
   assert.equal(global.status, 0, global.stderr);
   const commands = ['render', 'compare', 'deliver', 'finalize', 'preview', 'validate',
     'migrate', 'inspect', 'check', 'browser-check', 'visual-check', 'guide', 'brands',
     'examples', 'doctor', 'demo'];
   for (const command of commands) {
-    const result = run([command, '--help'], { cwd: scratch });
+    const result = await runFast([command, '--help'], { cwd: scratch });
     assert.equal(result.status, 0, `${command}: ${result.stderr}`);
     assert.equal(result.stderr, '', command);
     assert.equal(result.stdout, global.stdout, `${command} uses canonical help bytes`);
@@ -80,8 +80,8 @@ test('cli: sole subcommand --help returns canonical usage without operations', (
   }
 });
 
-test('cli: subcommand help keeps unknown and mixed arguments failing', () => {
-  const unknown = run(['not-a-command', '--help']);
+test('cli: subcommand help keeps unknown and mixed arguments failing', async () => {
+  const unknown = await runFast(['not-a-command', '--help']);
   assert.equal(unknown.status, 2);
   assert.equal(unknown.stdout, '');
   assert.match(unknown.stderr, /Unknown command "not-a-command"/);
@@ -89,7 +89,7 @@ test('cli: subcommand help keeps unknown and mixed arguments failing', () => {
   assert.equal(mixed.status, 1);
   assert.equal(mixed.stdout, '');
   assert.equal(mixed.stderr, 'Unknown visual-check option "--help".\n');
-  const json = run(['validate', '--help', '--json']);
+  const json = await runFast(['validate', '--help', '--json']);
   assert.equal(json.status, 2);
   assert.equal(json.stderr, '');
   const receipt = JSON.parse(json.stdout);
@@ -241,20 +241,20 @@ test('cli: examples renders from an installed skill', () => {
   }
 });
 
-test('cli: argument-free commands reject trailing arguments', () => {
+test('cli: argument-free commands reject trailing arguments', async () => {
   for (const command of ['examples', 'doctor']) {
-    const extra = run([command, 'ignored-extra']);
+    const extra = await runFast([command, 'ignored-extra']);
     assert.equal(extra.status, 2, command);
     assert.match(extra.stderr, /Usage:/, command);
 
-    const unknown = run([command, '--bogus']);
+    const unknown = await runFast([command, '--bogus']);
     assert.equal(unknown.status, 2, command);
     assert.match(unknown.stderr, new RegExp(`Unknown ${command} option "--bogus"`), command);
   }
 });
 
-test('cli: guide lists all scenario recipes by diagram type', () => {
-  const result = run(['guide']);
+test('cli: guide lists all scenario recipes by diagram type', async () => {
+  const result = await runFast(['guide']);
 
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /Archify scenario recipes \(17\)/);
@@ -263,8 +263,8 @@ test('cli: guide lists all scenario recipes by diagram type', () => {
   }
 });
 
-test('cli: guide recommends a scenario as structured json', () => {
-  const result = run(['guide', 'Show an API request with Redis cache miss', '--json']);
+test('cli: guide recommends a scenario as structured json', async () => {
+  const result = await runFast(['guide', 'Show an API request with Redis cache miss', '--json']);
 
   assert.equal(result.status, 0, result.stderr);
   const parsed = JSON.parse(result.stdout);
@@ -275,8 +275,8 @@ test('cli: guide recommends a scenario as structured json', () => {
   assert.equal(parsed.recommendation.type, 'sequence');
 });
 
-test('cli: guide detects Chinese and explains the recommendation boundary', () => {
-  const result = run(['guide', '展示 Kafka topic 消费者组和死信队列']);
+test('cli: guide detects Chinese and explains the recommendation boundary', async () => {
+  const result = await runFast(['guide', '展示 Kafka topic 消费者组和死信队列']);
 
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /推荐: 事件流拓扑  \[dataflow\]/);
@@ -299,8 +299,8 @@ test('cli: guide works from an installed skill without node_modules', () => {
   assert.equal(JSON.parse(result.stdout).recommendation.id, 'incident-runbook');
 });
 
-test('cli: guide returns repair steps, via semantics, and viewport checks as JSON', () => {
-  const result = run(['guide', 'viewport overflow', '--json']);
+test('cli: guide returns repair steps, via semantics, and viewport checks as JSON', async () => {
+  const result = await runFast(['guide', 'viewport overflow', '--json']);
   assert.equal(result.status, 0, result.stderr);
   const parsed = JSON.parse(result.stdout);
   assert.equal(parsed.recommendation.id, 'layout-repair');
@@ -316,12 +316,12 @@ test('cli: guide returns repair steps, via semantics, and viewport checks as JSO
   assert.match(prompt, /validate.*diagnostics\[\].*supportedFixes/);
 });
 
-test('cli: guide prints localized repair advice, including an explicit language override', () => {
+test('cli: guide prints localized repair advice, including an explicit language override', async () => {
   for (const args of [
     ['guide', '视口溢出，标签重叠，修复顺序'],
     ['guide', 'how do via waypoints work', '--lang', 'zh'],
   ]) {
-    const result = run(args);
+    const result = await runFast(args);
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /推荐: 布局修复/);
     assert.match(result.stdout, /schema.*重叠.*方向.*交叉.*标签/s);
@@ -353,11 +353,11 @@ test('cli: demo defaults to the current directory', () => {
   assert.equal(fs.existsSync(path.join(workingDirectory, 'archify-demo.html')), true);
 });
 
-test('cli: demo rejects a mistyped option without creating an output directory', () => {
+test('cli: demo rejects a mistyped option without creating an output directory', async () => {
   const workingDirectory = path.join(tmp, 'demo-option-guard');
   fs.mkdirSync(workingDirectory);
 
-  const result = run(['demo', '--typo'], { cwd: workingDirectory });
+  const result = await runFast(['demo', '--typo'], { cwd: workingDirectory });
 
   assert.equal(result.status, 2);
   assert.match(result.stderr, /Unknown demo option "--typo"/);
@@ -1790,12 +1790,12 @@ test('cli: check validates rendered html', () => {
   assert.match(result.stdout, /"ok": true/);
 });
 
-test('cli: check rejects unknown options and extra positionals', () => {
+test('cli: check rejects unknown options and extra positionals', async () => {
   const out = path.join(tmp, 'workflow-check-args.html');
   const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   assert.equal(run(['render', 'workflow', input, out]).status, 0);
 
-  const unknown = run(['check', '--strict-json', out]);
+  const unknown = await runFast(['check', '--strict-json', out]);
   assert.equal(unknown.status, 2);
   assert.match(unknown.stderr, /Unknown check option "--strict-json"/);
 
@@ -1803,7 +1803,7 @@ test('cli: check rejects unknown options and extra positionals', () => {
   assert.equal(strict.status, 1);
   assert.equal(JSON.parse(strict.stdout).diagnostics[0].code, 'delivery/provenance-required');
 
-  const extra = run(['check', out, 'ignored-extra']);
+  const extra = await runFast(['check', out, 'ignored-extra']);
   assert.equal(extra.status, 2);
   assert.match(extra.stderr, /Usage:/);
 });
@@ -1934,27 +1934,27 @@ test('cli: --quality overrides the source profile for render, validate, and deli
   assert.equal(JSON.parse(delivered.stdout).validation.compositionProfile, 'standard');
 });
 
-test('cli: rejects an unknown quality profile', () => {
+test('cli: rejects an unknown quality profile', async () => {
   const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
-  const result = run(['validate', 'workflow', input, '--quality', 'hero']);
+  const result = await runFast(['validate', 'workflow', input, '--quality', 'hero']);
   assert.equal(result.status, 2);
   assert.match(result.stderr, /Expected standard or showcase/);
 });
 
-test('cli: rejects a quality flag without a value', () => {
+test('cli: rejects a quality flag without a value', async () => {
   const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   for (const args of [
     ['validate', 'workflow', input, '--quality'],
     ['deliver', 'workflow', input, '--quality='],
     ['validate', 'workflow', input, '--quality='],
   ]) {
-    const result = run(args);
+    const result = await runFast(args);
     assert.equal(result.status, 2);
     assert.match(result.stderr, /--quality requires standard or showcase/);
   }
 });
 
-test('cli: validate rejects unknown flags, layout-json assignment typos, and extra positionals', () => {
+test('cli: validate rejects unknown flags, layout-json assignment typos, and extra positionals', async () => {
   const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const cases = [
     {
@@ -1972,7 +1972,7 @@ test('cli: validate rejects unknown flags, layout-json assignment typos, and ext
   ];
 
   for (const { args, pattern } of cases) {
-    const result = run(args);
+    const result = await runFast(args);
     assert.equal(result.status, 2, `${args.join(' ')}\n${result.stderr}\n${result.stdout}`);
     assert.equal(result.stdout, '');
     assert.match(result.stderr, pattern);
@@ -2121,14 +2121,14 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
   assert.deepEqual(fs.readdirSync(validateTemp), [], 'a failed check must leave no temporary files');
 });
 
-test('cli: validate --with-layout requires --json, excludes --layout-json and explainer, and keeps failure receipts', () => {
+test('cli: validate --with-layout requires --json, excludes --layout-json and explainer, and keeps failure receipts', async () => {
   const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   for (const [args, pattern] of [
     [['validate', 'workflow', input, '--with-layout'], /--with-layout requires --json/],
     [['validate', 'workflow', input, '--json', '--with-layout', '--layout-json'], /cannot be combined with --layout-json/],
     [['validate', 'explainer', path.join(skillRoot, 'examples/delivery.explainer.json'), '--json', '--with-layout'], /explainer has no layout report/],
   ]) {
-    const result = run(args);
+    const result = await runFast(args);
     assert.equal(result.status, 2, `${args.join(' ')}\n${result.stderr}\n${result.stdout}`);
     assert.match(`${result.stdout}${result.stderr}`, pattern);
   }
@@ -2142,7 +2142,7 @@ test('cli: validate --with-layout requires --json, excludes --layout-json and ex
   assert.deepEqual(JSON.parse(result.stdout), JSON.parse(expected.stdout));
 });
 
-test('cli: validate, deliver, and inspect keep argument failures machine-readable with --json', () => {
+test('cli: validate, deliver, and inspect keep argument failures machine-readable with --json', async () => {
   const workflow = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const architecture = path.join(skillRoot, 'examples/web-app.architecture.json');
   const cases = [
@@ -2253,7 +2253,7 @@ test('cli: validate, deliver, and inspect keep argument failures machine-readabl
   ];
 
   for (const { args, command, code, subject = {} } of cases) {
-    const result = run(args);
+    const result = await runFast(args);
     assert.equal(result.status, 2, `${args.join(' ')}\n${result.stderr}\n${result.stdout}`);
     assert.equal(result.stderr, '');
     const failure = JSON.parse(result.stdout);
@@ -2273,7 +2273,7 @@ test('cli: validate, deliver, and inspect keep argument failures machine-readabl
   }
 });
 
-test('cli: compare argument failures return a JSON receipt or a human error', () => {
+test('cli: compare argument failures return a JSON receipt or a human error', async () => {
   const cases = [
     {
       args: ['architecture'],
@@ -2324,7 +2324,7 @@ test('cli: compare argument failures return a JSON receipt or a human error', ()
     },
   ];
   for (const { args, code, option, subject, hint, fixHint } of cases) {
-    const result = run(['compare', ...args, '--json']);
+    const result = await runFast(['compare', ...args, '--json']);
     assert.equal(result.status, 2, `${args.join(' ')}: ${result.stderr || result.stdout}`);
     assert.equal(result.stderr, '');
     const receipt = JSON.parse(result.stdout);
@@ -2342,19 +2342,19 @@ test('cli: compare argument failures return a JSON receipt or a human error', ()
     assert.ok(issue.supportedFixes.some(fix => fixHint.test(fix)), JSON.stringify(issue.supportedFixes));
     if (option === '--quality') assert.equal(issue.evidence.value, 'bogus');
 
-    const human = run(['compare', ...args]);
+    const human = await runFast(['compare', ...args]);
     assert.equal(human.status, 2, human.stderr);
     assert.equal(human.stdout, '');
     assert.match(human.stderr, hint);
   }
 });
 
-test('cli: inspect argument failures exit 2 with a clean, truthful diagnostic', () => {
+test('cli: inspect argument failures exit 2 with a clean, truthful diagnostic', async () => {
   const architecture = path.join(skillRoot, 'examples/web-app.architecture.json');
 
   // Without `await`, the delegated async validate call rejects past the
   // top-level catch: exit 1, a raw Node stack trace, and a "validate" message.
-  const unknown = run(['inspect', 'architecture', architecture, '--bogus']);
+  const unknown = await runFast(['inspect', 'architecture', architecture, '--bogus']);
   assert.equal(unknown.status, 2, unknown.stderr);
   assert.equal(unknown.stdout, '');
   assert.equal(unknown.stderr.trim(), 'Unknown inspect option "--bogus".');
@@ -2365,7 +2365,7 @@ test('cli: inspect argument failures exit 2 with a clean, truthful diagnostic', 
     ['inspect', 'architecture'],
     ['inspect', 'architecture', architecture, 'extra.json'],
   ]) {
-    const result = run(args);
+    const result = await runFast(args);
     assert.equal(result.status, 2, `${args.join(' ')}\n${result.stderr}\n${result.stdout}`);
     assert.equal(result.stdout, '');
     assert.match(result.stderr, /^Usage:/m);
@@ -2386,9 +2386,9 @@ test('cli: inspect emits architecture layout json', () => {
   assert.ok(parsed.connections.length >= 1);
 });
 
-test('cli: inspect remains architecture-only while workflow uses validate --layout-json', () => {
+test('cli: inspect remains architecture-only while workflow uses validate --layout-json', async () => {
   const input = path.join(skillRoot, 'examples', 'agent-tool-call.workflow.json');
-  const result = run(['inspect', 'workflow', input]);
+  const result = await runFast(['inspect', 'workflow', input]);
   assert.equal(result.status, 2);
   assert.match(result.stderr, /inspect is currently supported for architecture diagrams only/);
   assert.equal(result.stdout, '');
@@ -2396,7 +2396,7 @@ test('cli: inspect remains architecture-only while workflow uses validate --layo
 
   // `--json` must reach the same machine-readable argument receipt as every
   // other rejected `inspect` invocation instead of exiting before it.
-  const json = run(['inspect', 'workflow', input, '--json']);
+  const json = await runFast(['inspect', 'workflow', input, '--json']);
   assert.equal(json.status, 2, json.stderr || json.stdout);
   assert.equal(json.stderr, '');
   const failure = JSON.parse(json.stdout);
