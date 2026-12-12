@@ -4,8 +4,31 @@ import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { browserTestFiles, storyMediaBrowserTest } from './browser-test-inventory.mjs';
 
-const modes = 'architecture|workflow|sequence|dataflow|lifecycle|erd|class|tree|timeline|waterfall';
-const rendererPath = new RegExp(`^archify/(?:renderers/(${modes})/|schemas/(${modes})\\.schema\\.json$)`);
+// Renderer-local checks exercise the output, layout and export surfaces. Shared
+// Viewer interactions and unrelated products stay in the full browser inventory.
+const commonBrowser = ['packaged-examples-browser', 'visual-check', 'reader-layout-browser', 'motion-governor-browser'];
+const desktopBrowser = ['desktop-reader-browser', 'export-browser', 'viewer-camera-browser', 'route-probe-browser'];
+const rendererBrowser = {
+  architecture: [...desktopBrowser, 'architecture-reading-size-browser', 'edge-label-contrast-browser',
+    'compact-header-clearance', 'joint-layout-browser', 'reader-readability-maintained-browser',
+    'reader-layout-settle-browser', 'reader-cards-overflow-browser', 'semantic-passport-move-browser',
+    'crossover-state-browser', 'svg-export-img-browser', 'finalize-browser'],
+  workflow: [...desktopBrowser, 'workflow-edge-label-contrast-browser', 'diagram-quality-e2e-browser'],
+  sequence: [...desktopBrowser, 'sequence-width-default-browser', 'sequence-header-clearance',
+    'sequence-segment-contrast-browser', 'sequence-note-export-browser', 'viewer-radar-scroll-browser',
+    'svg-export-img-browser'],
+  dataflow: [...desktopBrowser, 'dataflow-label-visibility-browser', 'crossover-state-browser'],
+  lifecycle: [...desktopBrowser, 'lifecycle-note-contrast-browser'],
+  erd: ['semantic-passport-move-browser', 'svg-export-img-browser'],
+  class: ['class-motion-browser', 'svg-export-img-browser'],
+  tree: ['tree-branches-browser', 'tree-timeline-showcase-layout', 'svg-export-img-browser'],
+  timeline: ['tree-timeline-showcase-layout', 'svg-export-img-browser'],
+  waterfall: ['desktop-reader-browser', 'svg-export-img-browser'],
+};
+const modes = Object.keys(rendererBrowser);
+const rendererPath = new RegExp(`^archify/(?:renderers/(${modes.join('|')})/|schemas/(${modes.join('|')})\\.schema\\.json$)`);
+const dispatch = 'archify/bin/cli/dispatch.mjs';
+const maintenance = 'archify/bin/cli/maintenance-commands.mjs';
 const renderShared = /^(geometry|utils|i18n|route-quality|diagnostics|brand-marks|generated-validators|legend|layout-report|engineering-profiles|validator|generated-brand-marks|desktop-readability|text-fit|svg-path-analysis|automatic-labels|spatial-grid|change-marks|svg-semantics|diagram-semantics)\.mjs$/;
 // Review export and PR pack code renders through the Viewer styles and ships in the package.
 const reviewExport = /^(archify\/renderers\/shared\/svg-(?:bake|export)\.mjs|archify\/pr\/[^/]+\.mjs)$/;
@@ -142,6 +165,12 @@ export function classifyPaths(paths, onFullPath) {
       plan.browser = plan.package = true;
       continue;
     }
+    if (name === dispatch || name === maintenance) {
+      own(name === dispatch ? 'cli' : 'maintenance');
+      plan.package = true;
+      if (name === dispatch) plan.browser = true;
+      continue;
+    }
     const renderer = name.match(rendererPath);
     if (renderer) {
       sharedRenderChanged = true;
@@ -209,7 +238,7 @@ export function classifyPaths(paths, onFullPath) {
     requireFull = true;
     onFullPath?.(name);
   }
-  const unownedArchive = archiveChanged && !plan.owners.some(owner => ['renderer', 'viewer', 'authoring', 'schema', 'pr', 'atlas', 'code-analysis', 'explainer', ...modes.split('|')].includes(owner));
+  const unownedArchive = archiveChanged && !plan.owners.some(owner => ['renderer', 'viewer', 'authoring', 'schema', 'pr', 'atlas', 'code-analysis', 'explainer', 'cli', 'maintenance', ...modes].includes(owner));
   if (unownedArchive) onFullPath?.('archify.zip');
   if (requireFull) return full(!paths.every(independentMediaPath));
   if (unownedArchive) return full();
@@ -237,8 +266,20 @@ export function classifyPaths(paths, onFullPath) {
   }
   plan.webm = media.size > 0;
   if (media.size === 1 && !sharedRenderChanged) [plan.webmProfile] = media;
-  if (explainerPresentationOnly) {
-    // The packaged smoke also verifies Explainer on all three operating systems.
+  const families = plan.owners.filter(owner => Object.hasOwn(rendererBrowser, owner));
+  const focused = paths.every(name => rendererPath.test(name) || name === dispatch || name === maintenance ||
+    name === 'archify.zip' || name === 'CHANGELOG.md' || (rootTest.test(name) &&
+      (!name.endsWith('-browser.test.mjs') || maintainedBrowserTests.has(name))));
+  if (focused && (families.length || plan.owners.includes('cli'))) {
+    const suites = families.length ? [...commonBrowser, ...families.flatMap(owner => rendererBrowser[owner])] : [];
+    if (plan.owners.includes('cli')) suites.push('visual-check', 'finalize-browser', 'diagram-quality-e2e-browser',
+      'explainer-browser', 'story-browser', 'code-analysis-task-browser', 'export-svg-delivery');
+    const selected = new Set([...suites.map(name => `test/${name}.test.mjs`), ...paths.filter(name => maintainedBrowserTests.has(name))]);
+    if (plan.webm) selected.delete(storyTest);
+    plan.browserProfile = 'changed';
+    plan.browserTests = [...selected];
+    plan.changedTests = plan.changedTests.filter(name => !maintainedBrowserTests.has(name));
+  } else if (explainerPresentationOnly) {
     plan.browserProfile = 'changed';
     plan.browserTests = [...new Set([explainerBrowserTest, ...paths.filter(name => maintainedBrowserTests.has(name))])];
     plan.changedTests = plan.changedTests.filter(name => !plan.browserTests.includes(name));
@@ -262,31 +303,71 @@ export function classifyPaths(paths, onFullPath) {
   return plan;
 }
 
-export function comparisonPlan({ event, ref, base }, git = args => execFileSync('git', args, { encoding: 'utf8' })) {
-  if (event === 'workflow_dispatch' || (event === 'push' && ref === 'refs/heads/main')) return classifyPaths([]);
-  if (!['pull_request', 'push'].includes(event)) return classifyPaths([]);
+const nodeInputs = new Set(['package.json', 'pnpm-lock.yaml', 'archify/package.json', 'test/core-smoke.test.mjs']);
+const nativePaths = [
+  /^archify\/renderers\/shared\/(?:path-semantics|portable-path|output-path|sidecar-path|atomic-output)\.mjs$/,
+  /^archify\/bin\/(?:cli\/(?:delivery-[^/]+|staging|finalize-command)|visual-check-paths|open-artifact|recover-output)\.mjs$/,
+  /^scripts\/(?:run-windows-path-tests|windows-path-fixtures|package-archive|stage-clean-skill|build-zip)\./,
+  /^test\/(?:cli-delivery-lock|repository-evidence-replacement|(?:native-|portable-|output-|sidecar-|delivery-sidecar-)?path(?:-[^/]+)?|atomic-output-recovery|renderer-atomic-write|open-artifact)\.test\.mjs$/,
+];
+const windowsInputs = [
+  /^\.github\/(?:workflows\/(?:ci|nightly|release)\.yml|actions\/setup-pnpm\/)/,
+  /^scripts\/(?:ci-scope|run-tests|run-affected-tests|test-runner-options)\.mjs$/,
+  /^archify\/modules\/code-analysis\/(?:extract\/(?:java|kotlin)\/|bin\/task\.|lib\/task(?:-command)?\.|test\/(?:java-|task-command))/,
+  /^archify\/(?:bin\/(?:archify|cli\/(?:runtime|maintenance-commands))\.mjs|story\/(?:output|cli|tool)\.mjs|scripts\/check-update\.mjs)/,
+  /(?:^|[-/])(?:windows|shell)(?:[-./]|$)|\.(?:cmd|ps1|bat|sh|java)$/,
+  javaBindingBenchmark,
+];
+const cloudflareInputs = [
+  /(?:^|\/)cloudflare\//,
+  /(?:^|\/)(?:[^/]*cloudflare[^/]*|wrangler\.[^/]+|_headers|_redirects|_routes\.json)$/,
+  /^website\/(?:astro\.config\.mjs|scripts\/(?:site-target|publish-seo)\.mjs|src\/(?:data\/(?:site-urls|localize-html)\.mjs|layouts\/SiteLayout\.astro|scripts\/site-language\.js)|test\/deployment-target\.test\.mjs)$/,
+  /^\.github\/workflows\/ci\.yml$/,
+];
+
+function matrixPlan(paths, { tiered, forceFull } = {}) {
+  const plan = classifyPaths(forceFull ? [] : paths);
+  if (!tiered) return { ...plan, nodeMatrix: plan.compatibility, nativePackage: true, cloudflare: plan.website };
+
+  // Unknown inputs retain complete Node and media coverage. Native and
+  // compatibility runners are independently selected by their actual inputs.
+  const touches = patterns => paths.some(name => patterns.some(pattern => pattern.test(name)));
+  plan.nodeMatrix = paths.some(name => nodeInputs.has(name));
+  plan.nativePackage = touches(nativePaths);
+  plan.windows = plan.nativePackage || touches(windowsInputs);
+  plan.cloudflare = touches(cloudflareInputs);
+  if (plan.cloudflare) plan.website = true;
+  return plan;
+}
+
+export function comparisonPlan({ event, ref, base, baseRef, fullCi }, git = args => execFileSync('git', args, { encoding: 'utf8' })) {
+  const pr = event === 'pull_request';
+  const devPush = event === 'push' && ref === 'refs/heads/dev';
+  if ((!pr && !devPush) || baseRef === 'main' || fullCi) return matrixPlan([]);
   if (!/^[0-9a-f]{40}$/.test(base || '') || /^0+$/.test(base)) {
-    if (event === 'push') return classifyPaths([]);
+    if (!pr) return matrixPlan([]);
     throw new Error('Missing or invalid PR base SHA');
   }
   try {
     // Renames retain both source and destination owners; compare trees, not merge-base.
     const changes = git(['diff', '--no-renames', '--name-status', '-z', base, 'HEAD']).split('\0');
     const paths = [];
+    let forceFull = false;
     for (let index = 0; index < changes.length - 1; index += 2) {
       const [status, name] = changes.slice(index, index + 2);
-      if (status === 'T' || (rootTest.test(name) && status === 'D')) return classifyPaths([]);
+      if (status === 'T' || (rootTest.test(name) && status === 'D')) forceFull = true;
       paths.push(name);
     }
-    return classifyPaths(paths);
+    return matrixPlan(paths, { tiered: pr && baseRef === 'dev', forceFull });
   } catch (error) {
-    if (event === 'push') return classifyPaths([]);
+    if (!pr) return matrixPlan([]);
     throw error;
   }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const plan = comparisonPlan({ event: process.env.CI_EVENT_NAME, ref: process.env.CI_REF, base: process.env.CI_BASE_SHA });
+  const plan = comparisonPlan({ event: process.env.CI_EVENT_NAME, ref: process.env.CI_REF, base: process.env.CI_BASE_SHA,
+    baseRef: process.env.CI_BASE_REF, fullCi: process.env.CI_FULL === 'true' });
   console.log(`CI plan: ${JSON.stringify(plan)}`);
   if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT,
     Object.entries(plan).map(([name, value]) => `${name}=${Array.isArray(value) ? JSON.stringify(value) : value}\n`).join(''));

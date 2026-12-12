@@ -14,8 +14,8 @@ const testFiles = fs.readdirSync(testRoot)
   .sort()
   .map((entry) => path.join('test', entry));
 
-// Hosted Node 22 timings put the first four suites on separate shards. The
-// remaining order follows measured costs; alternating rows avoid CPU clustering.
+// Spread expensive suites across the six root shards. Alternating rows
+// avoid clustering the remaining CPU-heavy suites on the same runners.
 const shardFirst = [
   'architecture-dense-crossings', 'architecture-route-regressions', 'visual-check', 'cli',
   'architecture-delta', 'story', 'finalize', 'explainer-renderer',
