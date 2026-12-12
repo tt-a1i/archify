@@ -12,6 +12,7 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 ### Fixed
 
+- **Architecture edge labels.** Mixed CJK labels with common punctuation such as `（）` and `；` now fit the available space. Automatic spacing keeps the fitted text readable on desktop.
 - **Delivery guidance.** `finalize --candidate-sha256` reports an out-of-range citation without rewriting the input and keeps layout advice read-only. Omit the digest on an editable draft to allow the existing end-line correction. An unreadable input no longer prompts an in-place edit.
 - **Architecture crossover review guidance.** A passing crossover advisory now asks authors to trace the affected arrows before moving nodes, avoiding unnecessary edits on already clear layouts.
 - **Automatic Architecture layout.** For an unframed diagram with automatic placement and routing, declaring a reply first is less likely to disrupt the request path. The renderer keeps the original direction and order of every relationship.
