@@ -213,7 +213,7 @@ test('cache opt-in, incompatible invocations and clearing respect isolation', ne
     assert.match(run([second], { ...optIn, ARCHIFY_TEST_CACHE_DIR: sharedDir }).stderr, /ran: 1 files/);
     fs.chmodSync(sharedDir, 0o777);
     const untrusted = run([second], { ...optIn, ARCHIFY_TEST_CACHE_DIR: sharedDir });
-    assert.equal(untrusted.status, 0, untrusted.stderr);
-    assert.match(untrusted.stderr, /ran: 1 files/, 'group/world-writable cache directory must not suppress test execution');
+    assert.notEqual(untrusted.status, 0, 'refusing to write into an untrusted cache directory');
+    assert.match(untrusted.stderr, /untrusted|shared-writable/i);
   }
 });

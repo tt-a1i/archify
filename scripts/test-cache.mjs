@@ -82,11 +82,8 @@ function hit(base, directory, fingerprint, test) {
 }
 
 function save(base, directory, entry) {
+  ensureTrustedCacheTree(base, directory);
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-  if (currentUid !== null) {
-    fs.chmodSync(base, 0o700);
-    fs.chmodSync(directory, 0o700);
-  }
   ensureTrustedCacheTree(base, directory);
   const temp = path.join(directory, randomUUID() + '.tmp');
   try {
