@@ -50,7 +50,9 @@ ARCHIFY_CHROME="/path/to/chrome" \
 pnpm run test:browser
 ```
 
-CI builds/tests the website when website inputs change and on every main push. It uploads `website-dist`; the existing protected Pages deployment downloads that exact verified artifact. Build output, caches and staged assets are ignored by Git. Existing GitHub required checks and obsolete-deployment protection remain in place.
+Use `pnpm run test:browser --list` to inspect the inventory without Chrome. Append `--shard=1/2` or `--shard=2/2` to the list command or the integration command above to select one half. Omitting the shard runs the full inventory.
+
+CI runs the Pages checks and both browser shards in separate workspaces at the same commit. The `website` gate compares SHA-256 manifests for every built file and combines the screenshots into `website-homepage-evidence`. The protected Pages deployment downloads `website-dist` from the checks workspace only after all checks pass and the builds match. Build output, caches and staged assets are ignored by Git.
 
 ## Cloudflare Pages migration
 
@@ -66,7 +68,7 @@ ARCHIFY_SITE_INTEGRATION=1 ARCHIFY_CHROME="/path/to/chrome" pnpm run test:browse
 
 This writes `dist-cloudflare/`; the default build still writes `dist/` for GitHub Pages. Cloudflare uses root asset paths, formal-domain sharing/canonical URLs, and a top-level `404.html` so unknown URLs do not silently return the homepage. Keep file-format pages: changing to directory-format pages would change the base used by relative proof and asset links. Pages redirects `.html` routes to extensionless routes; verify the actual Pages preview, especially `/gallery`, `/gallery.html`, `/gallery/`, standalone diagrams, query strings and fragments.
 
-The `website` CI job verifies both artifacts. The optional `deploy-cloudflare` job runs only on `main` after the same test/package/manifest gates as GitHub Pages, rejects an obsolete source revision, and uploads the verified `website-cloudflare-dist` artifact. Enable it with repository variables `CLOUDFLARE_PAGES_PROJECT` and `CLOUDFLARE_ACCOUNT_ID`, plus secret `CLOUDFLARE_API_TOKEN` restricted to **Account / Cloudflare Pages / Edit** on the selected account. Never commit the token or put it in build artifacts.
+When Cloudflare is selected, both browser shards also verify that target. The `website` gate requires their builds to match before deployment. The optional `deploy-cloudflare` job runs only on `main` after the same test/package/manifest gates as GitHub Pages, rejects an obsolete source revision, and uploads the verified `website-cloudflare-dist` artifact. Enable it with repository variables `CLOUDFLARE_PAGES_PROJECT` and `CLOUDFLARE_ACCOUNT_ID`, plus secret `CLOUDFLARE_API_TOKEN` restricted to **Account / Cloudflare Pages / Edit** on the selected account. Never commit the token or put it in build artifacts.
 
 When using a Git-connected Pages project, disable automatic production and preview deployments before enabling CI uploads, so Cloudflare does not publish an unchecked parallel build. A Direct Upload project can also receive these GitHub Actions uploads, but cannot later be converted to Git integration. Both approaches retain GitHub as the source and provide automatic deployment from the gated workflow. See [Git integration](https://developers.cloudflare.com/pages/get-started/git-integration/) and [CI uploads](https://developers.cloudflare.com/pages/how-to/use-direct-upload-with-continuous-integration/).
 

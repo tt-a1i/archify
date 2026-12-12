@@ -684,7 +684,9 @@ jobs:
               archify/modules/code-analysis/test/ts-official-definitions.test.mjs
           done
 
-  website:
+  # Start both browser shards alongside the Pages checks. Each runner builds
+  # the pinned checkout locally. The website gate compares every output byte.
+  website-verify:
     needs: scope
     if: needs.scope.outputs.website == 'true'
     runs-on: ubuntu-latest
@@ -692,6 +694,10 @@ jobs:
       fail-fast: false
       matrix:
         target: ${{ fromJSON(needs.scope.outputs.cloudflare == 'false' && '["pages"]' || '["pages","cloudflare"]') }}
+        shard: [1, 2]
+        include:
+          - target: pages
+            shard: checks
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -714,7 +720,7 @@ jobs:
         run: pnpm install --frozen-lockfile --ignore-scripts --store-dir "${{ runner.temp }}/archify-pnpm-store"
         working-directory: website
       - name: Cache website Astro build state
-        if: matrix.target == 'pages'
+        if: matrix.shard == 'checks'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -724,8 +730,12 @@ jobs:
           restore-keys: |
             archify-website-astro-v1-${{ runner.os }}-
       - name: Typecheck and build website
-        if: matrix.target == 'pages'
+        if: matrix.shard == 'checks'
         run: pnpm run check && pnpm run build && pnpm test
+        working-directory: website
+      - name: Build Pages for the browser shard
+        if: matrix.target == 'pages' && matrix.shard != 'checks'
+        run: pnpm run build
         working-directory: website
       - uses: ./.github/actions/setup-chrome
         id: website-chrome
@@ -751,28 +761,34 @@ jobs:
           fi
           fc-match 'sans-serif:lang=zh-cn'
       - name: Verify checked-in site language and navigation
-        if: matrix.target == 'pages'
+        if: matrix.shard == 'checks'
         run: node --test test/site-language-integration.mjs
         env:
           ARCHIFY_CHROME: ${{ steps.website-chrome.outputs.chrome-path }}
       - name: Verify built website navigation and language continuity
-        if: matrix.target == 'pages'
-        run: pnpm run test:browser
+        if: matrix.target == 'pages' && matrix.shard != 'checks'
+        run: pnpm run test:browser --shard=${{ matrix.shard }}/2
         working-directory: website
         env:
           ARCHIFY_SITE_ROOT: ${{ github.workspace }}/website/dist
           ARCHIFY_SITE_INTEGRATION: '1'
           ARCHIFY_CHROME: ${{ steps.website-chrome.outputs.chrome-path }}
           ARCHIFY_CHROME_NO_SANDBOX: '1'
-      - name: Build and validate the Cloudflare static website
+      - name: Build the Cloudflare static website
         if: matrix.target == 'cloudflare'
-        run: pnpm run build && node scripts/check-cloudflare-output.mjs && node --test test/deployment-target.test.mjs
+        run: pnpm run build
+        working-directory: website
+        env:
+          ARCHIFY_SITE_TARGET: cloudflare
+      - name: Validate the Cloudflare deployment build
+        if: matrix.target == 'cloudflare' && matrix.shard == 1
+        run: node scripts/check-cloudflare-output.mjs && node --test test/deployment-target.test.mjs
         working-directory: website
         env:
           ARCHIFY_SITE_TARGET: cloudflare
       - name: Verify Cloudflare navigation and language continuity
         if: matrix.target == 'cloudflare'
-        run: pnpm run test:browser
+        run: pnpm run test:browser --shard=${{ matrix.shard }}/2
         working-directory: website
         env:
           ARCHIFY_SITE_ROOT: ${{ github.workspace }}/website/dist-cloudflare
@@ -780,26 +796,74 @@ jobs:
           ARCHIFY_SITE_INTEGRATION: '1'
           ARCHIFY_CHROME: ${{ steps.website-chrome.outputs.chrome-path }}
           ARCHIFY_CHROME_NO_SANDBOX: '1'
+      - name: Record the tested website files
+        shell: bash
+        working-directory: website
+        run: |
+          mkdir -p .browser-evidence
+          cd "${{ matrix.target == 'cloudflare' && 'dist-cloudflare' || 'dist' }}"
+          find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum > "../.browser-evidence/${{ matrix.shard }}.sha256"
+      - name: Upload website verification results
+        if: always()
+        uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.3.3
+        with:
+          name: website-results-${{ matrix.target }}-${{ matrix.shard }}
+          path: website/.browser-evidence
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+      - uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.3.3
+        if: matrix.shard == 'checks'
+        with:
+          name: website-dist
+          path: website/dist
+          include-hidden-files: true
+          if-no-files-found: error
+      - uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.3.3
+        if: matrix.target == 'cloudflare' && matrix.shard == 1
+        with:
+          name: website-cloudflare-dist
+          path: website/dist-cloudflare
+          include-hidden-files: true
+          if-no-files-found: error
+
+  website:
+    needs: [scope, website-verify]
+    if: always() && !cancelled() && needs.scope.outputs.website == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.scope.outputs.cloudflare == 'false' && '["pages"]' || '["pages","cloudflare"]') }}
+    steps:
+      - name: Collect website verification results
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: website-results-${{ matrix.target }}-*
+          path: website/.browser-evidence
+          merge-multiple: true
+      - name: Require both browser shards to match the deployment build
+        working-directory: website/.browser-evidence
+        env:
+          VERIFY_RESULT: ${{ needs.website-verify.result }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          test "$VERIFY_RESULT" = success
+          test -s 1.sha256
+          cmp 1.sha256 2.sha256
+          if [[ "$TARGET" == pages ]]; then
+            cmp 1.sha256 checks.sha256
+          fi
       - name: Upload homepage visual evidence
         if: always()
         uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.3.3
         with:
           name: website-homepage-evidence${{ matrix.target == 'cloudflare' && '-cloudflare' || '' }}
           path: website/.browser-evidence
+          # The screenshots are already compressed PNGs.
+          compression-level: 0
+          overwrite: true
           if-no-files-found: warn
-      - uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.3.3
-        if: matrix.target == 'pages'
-        with:
-          name: website-dist
-          path: website/dist
-          include-hidden-files: true
-      - uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.3.3
-        if: matrix.target == 'cloudflare'
-        with:
-          name: website-cloudflare-dist
-          path: website/dist-cloudflare
-          include-hidden-files: true
-          if-no-files-found: error
 
   windows-test-portability:
     needs: scope
