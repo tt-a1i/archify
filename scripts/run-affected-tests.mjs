@@ -59,7 +59,12 @@ function fullScopeGuidance(paths) {
     + '\nUse test:focus for a specific check or test:full for the complete Node suite.';
 }
 
-function localPlan(args) {
+function testInventory() {
+  return fs.readdirSync(path.join(root, 'test'))
+    .filter(name => name.endsWith('.test.mjs')).map(name => `test/${name}`);
+}
+
+async function localPlan(args) {
   if (args.length > 1 || (args.length && !/^--base=.+$/.test(args[0]))) {
     throw new Error('Use pnpm run test:changed --base=<ref> to include committed changes.');
   }
@@ -86,6 +91,16 @@ function localPlan(args) {
   const dirty = git(['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames']);
   for (const entry of dirty.split('\0').filter(Boolean)) add(entry.slice(0, 2), entry.slice(3));
   if (!paths.size) throw new Error('No changed files. Use pnpm test for the core smoke or supply --base=<ref> for a committed branch.');
+  // Only local helper edits use the reverse graph. Feed the resulting test
+  // paths through normal ownership so browser and WebM gates still apply.
+  const helpers = [...paths].filter(file => /^test\/helpers\/[^/]+\.mjs$/.test(file));
+  if (helpers.length) {
+    const { selectTestsByDepGraph } = await import('./test-dep-graph.mjs');
+    const selection = selectTestsByDepGraph(helpers, testInventory());
+    if (selection.mode === 'full' || !selection.files.length) throw new Error(fullScopeGuidance(helpers));
+    for (const helper of helpers) paths.delete(helper);
+    for (const file of selection.files) paths.add(file);
+  }
   const fullPaths = [];
   const plan = classifyPaths([...paths], file => fullPaths.push(file));
   if (plan.scope === 'full') {
@@ -111,7 +126,7 @@ if (process.argv[1] && sameEntry(process.argv[1], fileURLToPath(import.meta.url)
   let plan;
   if (local) {
     try {
-      plan = localPlan(args.slice(1));
+      plan = await localPlan(args.slice(1));
     } catch (error) {
       console.error(error.message);
       process.exit(1);
@@ -121,8 +136,7 @@ if (process.argv[1] && sameEntry(process.argv[1], fileURLToPath(import.meta.url)
   if (!local && (args.length || (!CI_TEST_OWNERS && !CI_CHANGED_TESTS))) {
     throw new Error('Use pnpm run test:changed for local changes. The CI runner needs its scope outputs.');
   }
-  const available = fs.readdirSync(path.join(root, 'test'))
-    .filter(name => name.endsWith('.test.mjs')).map(name => `test/${name}`)
+  const available = testInventory()
     .filter(file => !plan?.browserFiles.includes(file));
   const owners = plan?.owners ?? JSON.parse(CI_TEST_OWNERS || '[]');
   const files = selectAffectedTests(owners, plan?.changedTests ?? JSON.parse(CI_CHANGED_TESTS || '[]'), available);
