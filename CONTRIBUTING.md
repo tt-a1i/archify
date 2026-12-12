@@ -231,7 +231,22 @@ affected Node suites, focused browser selections, and directly changed suites
 in the browser inventory. It lists other checks selected by CI, such as the
 core CLI smoke or generated output checks. If the selection is empty or the
 changes need wider verification, it exits with guidance on choosing the
-relevant checks.
+relevant checks. For local edits to `test/helpers/*.mjs`, it follows imports
+back to the consuming suites before applying the usual ownership rules.
+An unknown helper still requires broader verification.
+
+For repeated local runs, use `pnpm run test:fast` with optional exact test
+files. It runs the root Node inventory by default. Only successful files with
+no skips or pending tests and identifiable inputs can be reused. Dynamic or
+external inputs can force a rerun. Renderer tests can depend on the entire
+`archify/` tree. CI, sharding, name filters, Chrome and instrumentation bypass
+reuse. Keep `test:full` for complete verification.
+
+The root runner also accepts `--cache` or `ARCHIFY_TEST_CACHE=1`. Use
+`--no-cache` to override either. Results live under the system temporary
+directory, separated by checkout. Set `ARCHIFY_TEST_CACHE_DIR` to a directory
+outside the checkout to change the parent. Run
+`node scripts/run-tests.mjs --clear-cache` to clear this checkout's entries.
 
 To narrow a large file further, add a quoted Node test-name pattern (Node 18.11+):
 
