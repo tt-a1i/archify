@@ -11,6 +11,23 @@ interface Props { item: typeof sourceCases[number]; lang: 'en' | 'zh' }
 const { item, lang } = Astro.props;
 const copy = item[lang];
 const zh = lang === 'zh';
+const startUrl = `start.html?type=${item.diagramType}&input=repository`;
+const relatedSlugs: Record<string, string[]> = {
+  'astron-agent-runtime': ['dify-plugin-sandbox', 'ollama-host-proxy-scheduler-runner'],
+  'cobra-genman': ['cline-plugin-hook-sandbox', 'gemini-cli-policy-trust-sandbox'],
+  'dify-plugin-sandbox': ['n8n-task-runner-broker-sandbox', 'mcp-ts-sdk-http-auth-session'],
+  'browser-use-repl-guard': ['dify-plugin-sandbox', 'n8n-task-runner-broker-sandbox'],
+  'cline-plugin-hook-sandbox': ['codex-approval-guardian-sandbox', 'open-webui-tool-approval-monty-sandbox'],
+  'opencode-permission-policy-auth': ['cobra-genman', 'mcp-ts-sdk-http-auth-session'],
+  'mcp-ts-sdk-http-auth-session': ['astron-agent-runtime', 'browser-use-repl-guard'],
+  'langgraph-pregel-interrupt-checkpoint': ['open-webui-tool-approval-monty-sandbox', 'astron-agent-runtime'],
+  'codex-approval-guardian-sandbox': ['langgraph-pregel-interrupt-checkpoint', 'opencode-permission-policy-auth'],
+  'n8n-task-runner-broker-sandbox': ['astron-agent-runtime', 'ollama-host-proxy-scheduler-runner'],
+  'open-webui-tool-approval-monty-sandbox': ['browser-use-repl-guard', 'opencode-permission-policy-auth'],
+  'gemini-cli-policy-trust-sandbox': ['codex-approval-guardian-sandbox', 'cline-plugin-hook-sandbox'],
+  'ollama-host-proxy-scheduler-runner': ['mcp-ts-sdk-http-auth-session', 'cobra-genman'],
+};
+const related = relatedSlugs[item.slug].map(slug => sourceCases.find(other => other.slug === slug)!);
 const sections = [
   { id: 'answer', label: zh ? '先说结论' : 'Short answer' },
   { id: 'evidence', label: zh ? '固定提交证据表' : 'Pinned-commit evidence' },
@@ -45,6 +62,12 @@ const sourceLabel = (source: { path: string; line: number; endLine?: number }) =
         <section id="answer">
           <h2>{sections[0].label}</h2>
           {copy.shortAnswer.map(paragraph => <p>{paragraph}</p>)}
+          <div class="case-quick-actions">
+            <div>
+              <a href={item.artifact}>{zh ? '打开固定提交交互图' : 'Open the pinned diagram'}</a> · <a href="#evidence">{zh ? '查看源码证据' : 'Check source evidence'}</a>
+            </div>
+            <a href={startUrl}>{zh ? '用自己的仓库生成架构图' : 'Diagram your own repository'} →</a>
+          </div>
         </section>
         <section id="evidence">
           <h2>{sections[1].label}</h2>
@@ -90,14 +113,16 @@ const sourceLabel = (source: { path: string; line: number; endLine?: number }) =
               <p id="source-copy-status" class="copy-status" role="status" aria-live="polite"></p>
             </div>
           </details>
-          <p><a href={`start.html?type=${item.diagramType}`}>{zh ? `用 ${item.diagramType} 图型开始制作` : `Start with the ${item.diagramType} diagram type`} →</a></p>
+          <p><a href={startUrl}>{zh ? `用 ${item.diagramType} 图型开始制作` : `Start with the ${item.diagramType} diagram type`} →</a></p>
         </section>
         <section id="related">
           <h2>{sections[6].label}</h2>
           <ul>
-            {sourceCases.filter(other => other.slug !== item.slug).map(other => <li><a href={`${other.page}.html`}>{other[lang].question}</a></li>)}
+            {related.map(other => <li><a href={`${other.page}.html`}>{other[lang].question}</a></li>)}
             <li><a href="cases/mco-runtime.html">{zh ? 'MCO 运行时源码案例' : 'MCO runtime source-backed case'}</a></li>
-            <li><a href="agent-diagrams.html">{zh ? 'Agent 画图指南' : 'Agent diagramming guide'}</a></li>
+            {item.slug === 'langgraph-pregel-interrupt-checkpoint' || item.slug === 'dify-plugin-sandbox'
+              ? <li><a href="agent-diagrams.html#pr-diff">{zh ? '用变更图审查 PR' : 'Review a PR diff with a diagram'}</a></li>
+              : <li><a href="agent-diagrams.html#repository-evidence">{zh ? '如何核对仓库源码证据' : 'Verify repository evidence'}</a></li>}
             <li><a href="compare.html">{zh ? 'Archify 与手动画图、文本绘图工具的对比' : 'Compare Archify with manual, text, and hosted diagram tools'}</a></li>
           </ul>
         </section>

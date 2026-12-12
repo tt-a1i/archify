@@ -34,6 +34,12 @@ try {
   if (new Set(testFiles).size !== testFiles.length) throw new Error('Browser inventory contains duplicate files');
   options = testRunnerOptions(process.argv.slice(2), {
     repoRoot, testFiles: testFiles.map(file => path.join('test', file)), allowShards: true,
+    // Filtering changes modulo positions. Spread the slow renderer checks again.
+    shardFirst: profile === 'changed' ? [
+      'visual-check', 'desktop-reader-browser', 'reader-layout-browser', 'packaged-examples-browser',
+      'motion-governor-browser', 'viewer-camera-browser', 'export-browser',
+    ].map(name => path.join('test', `${name}.test.mjs`)) : undefined,
+    snakeShards: profile === 'changed',
   });
 } catch (error) {
   console.error(error.message);
