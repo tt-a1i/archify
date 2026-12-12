@@ -44,6 +44,96 @@ function erLink(from, to, extra = {}) {
   return { from, to, fromCardinality: 'many', toCardinality: 'one', ...extra };
 }
 
+function labelTable(id, x, y) {
+  return { id, label: id, pos: [x, y], width: 120, attributes: [erColumn('id', { type: 'int', key: 'pk' })] };
+}
+
+test('ERD: label repairs omit the competing route and the opposite slot renders in one edit', async t => {
+  const validate = showcase(t, 'erd');
+  const diagram = {
+    meta: { viewBox: [800, 500], legend: { mode: 'hidden' } },
+    entities: [labelTable('a', 40, 110), labelTable('b', 440, 110), labelTable('c', 40, 320)],
+    relationships: [erLink('a', 'b', { label: 'owns', labelAt: [100, 130], labelDx: 999, labelDy: 999, labelSegment: 7 }), erLink('a', 'c')],
+  };
+  const issue = failedDiagnostic(await validate(diagram), 'layout/constraint');
+  assert.match(issue.message, /overlaps entity "a"/);
+  assert.doesNotMatch([issue.message, ...issue.supportedFixes].join(' '), /\[100,\s*180\]/);
+  assert.equal(issue.supportedFixes.length, 1);
+  const repaired = applyExactFix(diagram, issue.supportedFixes[0]);
+  const labelAt = repaired.relationships[0].labelAt;
+  assert.ok(issue.message.includes(`set labelAt [${labelAt.join(', ')}]`), issue.message);
+  await diagramCheck(t, 'erd')(repaired);
+
+  // A second label takes the only free slot.
+  Object.assign(diagram.relationships[1], { label: 'links', labelAt });
+  const blocked = failedDiagnostic(await validate(diagram), 'layout/constraint');
+  assert.doesNotMatch([blocked.message, ...blocked.supportedFixes].join(' '), /labelAt (?:to )?\[/);
+});
+
+test('ERD: absolute and relative label repairs independently clear other routes even in standard', async t => {
+  const validate = showcase(t, 'erd');
+  // Rounding x to 84 puts the mask 3.84px from one vertical route and
+  // 4.09px from the other. Keeping the fractional labelDx reverses the result.
+  for (const [left, labelDx, absoluteFits] of [[4, -235.75, false], [3.75, -236.25, true]]) {
+    const diagram = {
+      meta: { viewBox: [800, 500], legend: { mode: 'hidden' } },
+      entities: [labelTable('a', 80, 110), labelTable('b', 440, 110), labelTable('c', left, 320), labelTable('d', left, 10)],
+      relationships: [erLink('a', 'b', { label: 'owns', labelDx, labelDy: 2 }), erLink('d', 'c')],
+    };
+    for (const profile of ['standard', 'showcase']) {
+      const issue = failedDiagnostic(await validate(diagram, profile), 'layout/constraint');
+      const advice = [issue.message, ...issue.supportedFixes].join(' ');
+      assert.match(issue.message, absoluteFits ? /set labelAt \[/ : /set labelDy -?\d/);
+      assert.doesNotMatch(advice, absoluteFits ? /labelDy (?:to )?-?\d/ : /labelAt (?:to )?\[/);
+      assert.ok(issue.supportedFixes.length);
+      for (const fix of issue.supportedFixes) {
+        assert.equal((await validate(applyExactFix(diagram, fix))).ok, true, fix);
+      }
+    }
+    Object.assign(diagram.relationships[0], absoluteFits ? { labelDy: 52 } : { labelAt: [84, 180] });
+    failedDiagnostic(await validate(diagram), 'composition/label-route-clearance');
+  }
+});
+
+test('ERD: a labelAt repair preserves another pinned label when grid geometry changes', async t => {
+  const validate = showcase(t, 'erd');
+  const table = (id, row, col, width = 120) => ({
+    id, label: id, row, col, width, attributes: [erColumn('id', { type: 'int', key: 'pk' })],
+  });
+  const diagram = {
+    meta: { legend: { mode: 'hidden' } },
+    layout: { mode: 'grid', gapX: 200, gapY: 180 },
+    entities: [table('a', 0, 1), table('b', 1, 1, 100), table('c', 1, 2, 100), table('d', 2, 0, 140)],
+    relationships: [
+      erLink('b', 'c', { label: 'owns', labelDx: -413, labelDy: 213 }),
+      erLink('a', 'c', { label: 'links', labelDx: 0 }),
+    ],
+  };
+  const issue = failedDiagnostic(await validate(diagram, 'standard'), 'layout/constraint');
+  assert.match(issue.message, /overlaps entity "d"/);
+  assert.ok(issue.supportedFixes.some(fix => fix.includes('/labelDy')), issue.supportedFixes.join('\n'));
+  assert.ok(issue.supportedFixes.every(fix => !fix.includes('/labelAt')), issue.supportedFixes.join('\n'));
+  for (const fix of issue.supportedFixes) {
+    assert.equal((await validate(applyExactFix(diagram, fix), 'standard')).ok, true, fix);
+  }
+
+  const unpinned = structuredClone(diagram);
+  delete unpinned.relationships[1].labelDx;
+  const control = failedDiagnostic(await validate(unpinned, 'standard'), 'layout/constraint');
+  assert.ok(control.supportedFixes.some(fix => fix.includes('/labelAt')), control.supportedFixes.join('\n'));
+});
+
+test('ERD: label repairs give no coordinates beyond the scene probe budget', async t => {
+  const validate = showcase(t, 'erd');
+  const diagram = {
+    meta: { viewBox: [1000, 650], legend: { mode: 'hidden' } },
+    entities: Array.from({ length: 25 }, (_, i) => labelTable(`t${i}`, 40 + 190 * (i % 5), 70 + 110 * Math.floor(i / 5))),
+    relationships: [erLink('t0', 't1', { label: 'owns', labelAt: [100, 100] })],
+  };
+  const issue = failedDiagnostic(await validate(diagram, 'standard'), 'layout/constraint');
+  assert.match(issue.message, /overlaps entity "t0"/);
+  assert.doesNotMatch([issue.message, ...issue.supportedFixes].join(' '), /labelAt (?:to )?\[/);
+});
 
 test('ERD: an entity flush with a decimal canvas edge is not clipped, a real overflow still is', async t => {
   // 80.4 + 240.3 is 320.7 in decimal and 320.70000000000005 in binary, so an exact comparison
