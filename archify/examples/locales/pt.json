@@ -137,6 +137,8 @@
   "viewer.export.vectorMotion": "Vetor e movimento",
   "viewer.export.vectorMotion.heading": "Vetor e movimento",
   "viewer.export.editable": "Vetor editável",
+  "viewer.export.excalidraw": "Excalidraw (.excalidraw)",
+  "viewer.export.excalidraw.hint": "Formas e texto editáveis",
   "viewer.export.motion6s": "Movimento de 6s",
   "viewer.export.unsupported": "Não suportado por este navegador",
   "viewer.export.clipboardUnsupported": "Este navegador não suporta gravação de imagem na área de transferência",

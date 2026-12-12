@@ -157,6 +157,8 @@
   "viewer.export.svg.light.hint": "สว่างเสมอ",
   "viewer.export.svg.dark": "SVG · มืด",
   "viewer.export.svg.dark.hint": "มืดเสมอ",
+  "viewer.export.excalidraw": "Excalidraw (.excalidraw)",
+  "viewer.export.excalidraw.hint": "แก้ไขรูปร่างและข้อความได้",
   "viewer.export.motion6s": "เคลื่อนไหว 6 วินาที",
   "viewer.export.unsupported": "เบราว์เซอร์นี้ไม่รองรับ",
   "viewer.export.clipboardUnsupported": "เบราว์เซอร์นี้ไม่รองรับการคัดลอกรูปภาพไปยังคลิปบอร์ด",

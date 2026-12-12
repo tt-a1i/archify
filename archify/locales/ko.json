@@ -163,6 +163,8 @@
   "viewer.export.vectorMotion": "벡터 및 동작",
   "viewer.export.vectorMotion.heading": "벡터 및 동작",
   "viewer.export.editable": "편집 가능한 벡터",
+  "viewer.export.excalidraw": "Excalidraw (.excalidraw)",
+  "viewer.export.excalidraw.hint": "편집 가능한 도형과 텍스트",
   "viewer.export.motion6s": "6초 동작",
   "viewer.export.unsupported": "이 브라우저에서 지원하지 않습니다",
   "viewer.export.clipboardUnsupported": "이 브라우저는 이미지 클립보드 쓰기를 지원하지 않습니다",

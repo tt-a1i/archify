@@ -5,6 +5,7 @@ export const browserTestFiles = [
   'i18n-browser.test.mjs',
   'i18n-locales-browser.test.mjs',
   'export-browser.test.mjs',
+  'excalidraw-export-browser.test.mjs',
   'packaged-examples-browser.test.mjs',
   'reader-layout-browser.test.mjs',
   'code-analysis-workbench-browser.test.mjs',

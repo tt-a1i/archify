@@ -157,6 +157,8 @@
   "viewer.export.svg.light.hint": "一律淺色",
   "viewer.export.svg.dark": "SVG · 深色",
   "viewer.export.svg.dark.hint": "一律深色",
+  "viewer.export.excalidraw": "Excalidraw (.excalidraw)",
+  "viewer.export.excalidraw.hint": "可編輯的圖形與文字",
   "viewer.export.motion6s": "6 秒動畫",
   "viewer.export.unsupported": "目前瀏覽器不支援",
   "viewer.export.clipboardUnsupported": "目前瀏覽器不支援寫入圖片剪貼簿",

@@ -157,6 +157,8 @@
   "viewer.export.svg.light.hint": "Always light",
   "viewer.export.svg.dark": "SVG · Dark",
   "viewer.export.svg.dark.hint": "Always dark",
+  "viewer.export.excalidraw": "Excalidraw (.excalidraw)",
+  "viewer.export.excalidraw.hint": "Editable shapes and text",
   "viewer.export.motion6s": "6s motion",
   "viewer.export.unsupported": "Not supported by this browser",
   "viewer.export.clipboardUnsupported": "Clipboard image write not supported by this browser",

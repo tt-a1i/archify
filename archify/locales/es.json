@@ -169,6 +169,8 @@
   "viewer.export.svg.light.hint": "Siempre claro",
   "viewer.export.svg.dark": "SVG · Oscuro",
   "viewer.export.svg.dark.hint": "Siempre oscuro",
+  "viewer.export.excalidraw": "Excalidraw (.excalidraw)",
+  "viewer.export.excalidraw.hint": "Formas y texto editables",
   "viewer.export.motion6s": "Movimiento de 6 s",
   "viewer.export.unsupported": "No compatible con este navegador",
   "viewer.export.clipboardUnsupported": "Este navegador no admite escribir imágenes en el portapapeles",

@@ -19,13 +19,18 @@ import {
 } from './runtime.mjs';
 import { commandCompare } from './compare-command.mjs';
 import { commandDeliver } from './delivery-command.mjs';
-import { commandCheck, commandPatch, commandPreview, commandRender, commandValidate } from './artifact-commands.mjs';
+import { commandCheck, commandExport, commandPatch, commandPreview, commandRender, commandValidate } from './artifact-commands.mjs';
 import { commandBrowserCheck, commandVisualCheck } from './browser-evidence.mjs';
 import { commandFinalize } from './finalize-command.mjs';
 import { commandBrands, commandDemo, commandExamples, commandGuide, commandMigrate } from './maintenance-commands.mjs';
 
 const cliPath = fileURLToPath(new URL('../archify.mjs', import.meta.url));
 const skillRoot = path.resolve(cliCwd(), path.dirname(cliPath), '..');
+
+COMMAND_USAGE['export-excalidraw'] = [
+  '<type> <input.json> <output.excalidraw> [--theme light|dark] [--preset name] [--style sketch] [--json] [--quality standard|showcase] [--repo-root path]',
+  '<artifact.html> <output.excalidraw> [--theme light|dark] [--preset name] [--style sketch] [--json]',
+];
 
 function captureConsole() {
   const chunks = { stdout: [], stderr: [] };
@@ -145,7 +150,8 @@ async function executeCommand(command, args) {
       await commandValidate(args);
       return;
     case 'export-svg':
-      await (await import('./artifact-commands.mjs')).commandExportSvg(args);
+    case 'export-excalidraw':
+      await commandExport(command, args);
       return;
     case 'pr':
       await (await import('../../pr/cli.mjs')).commandPr(args, { rejectCliArgument, usage });
@@ -252,7 +258,7 @@ async function withinInvocation(argv, context, capture, callback) {
 
 async function reportArgumentFailure(command, args, error) {
   if (!error.archifyArgument) throw error;
-  if (['validate', 'deliver', 'finalize', 'inspect', 'patch', 'export-svg', 'pr', 'compare'].includes(command) && args.includes('--json')) {
+  if (['validate', 'deliver', 'finalize', 'inspect', 'patch', 'export-svg', 'export-excalidraw', 'pr', 'compare'].includes(command) && args.includes('--json')) {
     reportArtifactArgumentFailure(command, error);
   } else {
     fail(error.message);
