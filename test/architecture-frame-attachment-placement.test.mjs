@@ -2,7 +2,64 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { automaticComponentPositions } from '../archify/renderers/architecture/automatic-placement.mjs';
 import { placeFrameAttachments } from '../archify/renderers/architecture/frame-attachment-placement.mjs';
+import { createArchitectureRouter } from '../archify/renderers/architecture/routing.mjs';
 import { rectsOverlap } from '../archify/renderers/shared/geometry.mjs';
+
+for (const reciprocal of [false, true]) {
+  test(`a lone client faces its gateway for a ${reciprocal ? 'round trip' : 'one-way request'}`, () => {
+    const components = ['client', 'gateway', 'orders', 'billing']
+      .map(id => ({ id, size: id === 'client' ? [160, 70] : [140, 60] }));
+    const boundaries = [{ label: 'Platform', wraps: ['gateway', 'orders', 'billing'] }];
+    const request = { from: 'client', to: 'gateway' };
+    const connections = [request, { from: 'gateway', to: 'orders' }, { from: 'gateway', to: 'billing' }];
+    if (reciprocal) connections.push({ from: 'gateway', to: 'client' });
+
+    const positions = automaticComponentPositions({ components, boundaries, connections });
+    const boxes = new Map(components.map(({ id, size: [width, height] }) => {
+      const [x, y] = positions.get(id);
+      return [id, { id, x, y, width, height, cx: x + width / 2, cy: y + height / 2 }];
+    }));
+    const client = boxes.get('client');
+    const gateway = boxes.get('gateway');
+    assert.ok(client.cy === gateway.cy || client.cx === gateway.cx);
+    assert.ok(!rectsOverlap(client, gateway));
+    const { pathFor } = createArchitectureRouter(boxes, connections, { automaticPlacement: true });
+    assert.equal(pathFor(request).points.length, 2);
+    if (reciprocal) assert.equal(pathFor(connections.at(-1)).points.length, 2);
+  });
+}
+
+test('a client slides only when it has a clear, unshared approach to one frame member', () => {
+  const card = (x, y) => ({ x, y, width: 100, height: 60 });
+  const frame = { x: 0, y: 200, width: 800, height: 300, leftInset: 30 };
+  const gateway = { ...card(20, 140), parent: frame };
+  const other = { ...card(300, 0), parent: frame };
+  frame.children = [gateway, other];
+  const client = card(440, 0);
+  const start = client.x;
+  const link = originalTo => ({ from: client, to: frame, originalFrom: client, originalTo });
+  const place = (edges, blockers = []) => placeFrameAttachments({
+    children: [client, frame, ...blockers], edges,
+  }, { vertical: true, width: frame.width });
+
+  place([link(gateway), link(other)]);
+  assert.equal(client.x, start, 'the client has two targets');
+  const neighbor = { ...card(620, 0), width: 140 };
+  place([link(gateway), { ...link(gateway), from: neighbor, originalFrom: neighbor }], [neighbor]);
+  assert.ok(!rectsOverlap(client, neighbor));
+  assert.equal(client.x, start, 'two clients share the entrance');
+  place([link(gateway)], [card(230, 0)]);
+  assert.equal(client.x, start, 'the client cannot slide through a neighbor');
+  place([link(gateway)], [card(50, 110)]);
+  assert.equal(client.x, start, 'a card between ranks blocks the approach');
+  const clearX = other.x;
+  other.x = gateway.x;
+  place([link(gateway)]);
+  assert.equal(client.x, start, 'another member blocks the entrance');
+  other.x = clearX;
+  place([link(gateway)]);
+  assert.equal(client.x + client.width / 2, frame.leftInset + gateway.x + gateway.width / 2);
+});
 
 test('automatic frame placement faces the request and return endpoints across the frame gap', () => {
   const size = [188, 62];
