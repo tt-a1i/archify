@@ -652,7 +652,7 @@ function placementHints({ crossings = [], detours = [], crowdedSides = [] }) {
   for (const crossing of crossings) {
     const shared = crossing.sharedNode;
     if (!shared) {
-      hints.push(`${name(crossing.left)} crosses ${name(crossing.right)}: move the node of whichever is a branch, return, or second entrance to the other side of the main path, so that relationship runs through an empty corridor.`);
+      hints.push(`${name(crossing.left)} crosses ${name(crossing.right)}. If the arrows are hard to follow, try moving a branch or return to an open lane across the main path.`);
       continue;
     }
     const leftNeighbour = other(crossing.left, shared);
@@ -660,11 +660,11 @@ function placementHints({ crossings = [], detours = [], crowdedSides = [] }) {
     const location = `${name(crossing.left)} and ${name(crossing.right)} cross next to ${shared}`;
     hints.push(leftNeighbour === rightNeighbour
       ? `${location}: trace both routes near ${shared} and check whether each has room for a separate approach.`
-      : `${location}: move node ${leftNeighbour} or ${rightNeighbour} so the two reach ${shared} from different sides (for example one level with it, one directly above or below it).`);
+      : `${location}. If the approaches are hard to distinguish, move node ${leftNeighbour} or ${rightNeighbour} so the two reach ${shared} from different sides.`);
   }
   for (const detour of detours) {
     if (detour.directCorridorBlockers?.length) continue;
-    hints.push(`${name(detour.relationship)} needs ${detour.bends} bends: move node ${detour.relationship.from} or ${detour.relationship.to} so they share a row or column with matching centers, or sit diagonally with a clear corner.`);
+    hints.push(`${name(detour.relationship)} needs ${detour.bends} bends. If the detour is confusing, move node ${detour.relationship.from} or ${detour.relationship.to} to align their centers on one row or column.`);
   }
   return [...new Set(hints)].slice(0, 8);
 }
@@ -672,7 +672,7 @@ function placementHints({ crossings = [], detours = [], crowdedSides = [] }) {
 // Route failures call for a connected-scene repair; size and text failures do not.
 const ROUTE_DIAGNOSTIC = /^(clean-flow\/|composition\/(proper-crossing|ambiguous-corridor|border-run|container-border-run|excessive-route-detour|route-rhythm|arrowhead-collision))/;
 
-export function compactFinalizeReceipt(receipt) {
+export function compactFinalizeReceipt(receipt, { frozen = false } = {}) {
   const gates = {};
   for (const stage of FINALIZE_STAGES) gates[stage] = receipt.stages?.[stage]?.status || 'not-run';
   const allDiagnostics = receipt.diagnostics || [];
@@ -803,10 +803,20 @@ export function compactFinalizeReceipt(receipt) {
     .map((key) => [key, metrics[key]]));
   if (receipt.ok && Object.keys(reviewSignals).length) {
     const routeReview = receipt.stages?.check?.receipt?.composition?.routeReview;
-    const hints = routeReview ? placementHints(routeReview) : [];
     const cardinalityPorts = routeReview?.coincidentCardinalityPorts || [];
     // Modes without free node placement cannot act on node-move hints.
-    const advisoryOnly = Boolean(receipt.type) && receipt.type !== 'architecture';
+    const canMoveNodes = !frozen && (!receipt.type || receipt.type === 'architecture');
+    const hints = routeReview && canMoveNodes ? placementHints(routeReview) : [];
+    let repair;
+    if (frozen) {
+      repair = 'Trace these relationships at desktop size. Keep the frozen candidate unchanged and report any unclear paths.';
+    } else if (canMoveNodes) {
+      repair = 'Trace each path to its arrowhead at desktop size. Keep clear paths and user-fixed geometry. Only if a path is hard to follow in an editable draft, try one placement repair from references/architecture-layout-repair.md and rerun finalize.';
+    } else if (cardinalityPorts.length) {
+      repair = 'Trace the named relationships. If a free side has a clear route, set the named fromSide or toSide on one relationship to use it and check both ends. If that would tangle the routes, move the adjacent tables to open a clear corridor. Keep the relationships and cardinalities, then rerun finalize.';
+    } else {
+      repair = 'Advisory only: this mode places or routes these relationships itself. Report them; do not remove relationships or meaning to reduce crossings.';
+    }
     compact.visualReviewRecommendation = {
       action: 'inspect-route-readability',
       signals: reviewSignals,
@@ -823,12 +833,8 @@ export function compactFinalizeReceipt(receipt) {
           truncated: routeReview.crossings.length > 8 || routeReview.detours.length > 8
             || cardinalityPorts.length > 8 || cardinalityPorts.some(port => port.ends.length > 8),
         },
-        ...(hints.length && !advisoryOnly ? { hints } : {}),
-        repair: !advisoryOnly
-          ? 'Trace these relationships at the desktop viewport. For Architecture, use references/architecture-layout-repair.md: reflow a blocked main path or tangled connected scene, and repair an isolated defect locally only when the surrounding composition is accepted. Preserve all semantic content and user-fixed geometry. Rerun finalize once after the edit.'
-          : cardinalityPorts.length
-            ? 'Trace the named relationships. If a free side has a clear route, set the named fromSide or toSide on one relationship to use it and check both ends. If that would tangle the routes, move the adjacent tables to open a clear corridor. Keep the relationships and cardinalities, then rerun finalize.'
-            : 'Advisory only: this mode places or routes these relationships itself. Report them; do not remove relationships or meaning to reduce crossings.',
+        ...(hints.length ? { hints } : {}),
+        repair,
       } : {}),
     };
   }
@@ -850,11 +856,15 @@ export function compactFinalizeReceipt(receipt) {
       repair: 'Check whether the explicit fixed column geometry is intentional. Only when changing that geometry is authorized, save the passing fixed candidate, set only meta.column_fit to "spread", and rerun the complete finalize once with --out-dir <folder>/width-review. If that attempt fails, restore the saved candidate and finalize it with --out-dir <folder>/width-restore; report the remaining suggestion instead of iterating. Preserve participant order, every message, its y position, labels, notes, sources and canvas dimensions. Retain intentional fixed layouts; report the suggestion instead of changing them automatically.',
     };
   }
-  if (!receipt.ok && receipt.status === 'fail' && receipt.failedStage === 'validate') {
+  if (frozen && compact.layoutReviewRecommendation) {
+    compact.layoutReviewRecommendation.repair = 'Check whether the unused space is intentional. Keep the frozen candidate unchanged and report any readability issue.';
+  }
+  if (!frozen && !receipt.ok && receipt.status === 'fail' && receipt.failedStage === 'validate'
+    && !allDiagnostics.some(entry => entry.code === 'input/read')) {
     compact.nextAction = {
       action: 'edit-in-place',
       candidate: receipt.specification?.path,
-      constraint: receipt.type === 'architecture' && (receipt.diagnostics || []).some((entry) => ROUTE_DIAGNOSTIC.test(entry.code || ''))
+      constraint: receipt.type === 'architecture' && allDiagnostics.some(entry => ROUTE_DIAGNOSTIC.test(entry.code || ''))
         ? 'Preserve all semantics and user-fixed geometry. Use references/architecture-layout-repair.md to choose a local repair or connected-scene reflow; edit the existing candidate.'
         : 'Preserve unaffected semantics and geometry; apply each diagnostic\'s supportedFixes, or the fix its message names, and do not replace the whole candidate.',
       then: 'finalize-once',
@@ -1084,6 +1094,7 @@ export async function runFinalize({
     evidence: { receipt: resolvedReceipt, summaryReceipt: resolvedSummary },
     visualReview: 'not-requested',
   };
+  const summary = () => compactFinalizeReceipt(receipt, { frozen: Boolean(candidateSha256) });
   const persistReceipts = () => {
     if (type === 'explainer') receipt.diagnostics = (receipt.diagnostics || []).map(entry => {
       if (entry.code?.startsWith('finalize/')) return entry;
@@ -1097,7 +1108,7 @@ export async function runFinalize({
       if (current.status !== 'match') throw receiptWriteError(file, current);
     }
     receiptCapture = writeJsonAtomic(resolvedReceipt, receipt, receiptCapture, assertReceiptPaths);
-    summaryCapture = writeJsonAtomic(resolvedSummary, compactFinalizeReceipt(receipt), summaryCapture, assertReceiptPaths);
+    summaryCapture = writeJsonAtomic(resolvedSummary, summary(), summaryCapture, assertReceiptPaths);
   };
   persistReceipts();
   if (prepareCandidate) {
@@ -1120,7 +1131,7 @@ export async function runFinalize({
       receipt.finishedAt = new Date().toISOString();
       receipt.durationMs = durationMs(started);
       persistReceipts();
-      return { exitCode: 1, receipt, summary: compactFinalizeReceipt(receipt) };
+      return { exitCode: 1, receipt, summary: summary() };
     }
   }
   const expectedExplainer = preparedExplainer && explainerDeliveryEvidence(preparedExplainer);
@@ -1341,7 +1352,7 @@ export async function runFinalize({
         }
         persistReceipts();
       }
-      if (attempt === 0 && exitCode !== 0 && receipt.failedStage === 'validate') {
+      if (!candidateSha256 && attempt === 0 && exitCode !== 0 && receipt.failedStage === 'validate') {
         repair = repairSourceRanges(resolvedInput, receipt.diagnostics, specification, specificationCapture);
         if (repair) {
           specification = { path: resolvedInput, sha256: sha256(repair.capture.bytes), bytes: repair.capture.bytes.byteLength };
@@ -1431,7 +1442,7 @@ export async function runFinalize({
     receipt.durationMs = durationMs(started);
     receipt.update = await updateCheck;
     persistReceipts();
-    return { exitCode, receipt, summary: compactFinalizeReceipt(receipt) };
+    return { exitCode, receipt, summary: summary() };
   } catch (error) {
     restoreRepair();
     if (repair) error.finalizeEvidence = { ...error.finalizeEvidence, autoRepair: receipt.autoRepair };

@@ -30,7 +30,7 @@ For a native diagram of a real codebase, read [Repository authoring](references/
 
 ## Existing candidate handoff
 
-When the user supplies a frozen candidate, run `finalize` first as one CLI invocation. Its passing receipt completes the automated gates; follow any visual review recommendation under Delivery before claiming visual quality. For repair, follow step 5.
+When the user supplies a frozen candidate, run `finalize` first as one CLI invocation with `--candidate-sha256 <digest>`. Use the supplied SHA-256 or compute it from the original file bytes. Its passing receipt completes the automated gates; follow any visual review recommendation under Delivery before claiming visual quality. Keep the input unchanged even on failure. Report the failing gate and diagnostic. If a revision is authorized, use a separate editable copy and follow step 5 without the old digest.
 
 `finalize` includes a bounded update check in its delivery receipt; see Update awareness.
 
