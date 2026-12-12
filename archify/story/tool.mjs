@@ -161,6 +161,9 @@ export function buildStory(file,planFile,out,{standalone=false,repoRoot}={}){
     const motion=source.svg.attrs.find(attribute=>attribute.name==='data-motion-choreography');
     if(motion)motion.value=plan.motion;else source.svg.attrs.push({name:'data-motion-choreography',value:plan.motion});
   }
+  // Story owns its fixed, author-paced shot clock; the Live pace hint (meta.motion.pace)
+  // would double the inferred native timing and blow non-opening shots past their deadline.
+  source.svg.attrs=(source.svg.attrs||[]).filter(attribute=>attribute.name!=='data-motion-pace');
   // Feedback and star links follow the source page: a diagram whose author turned them off stays without them.
   const storyZh=/^zh/i.test(attr(source.tree.find(node=>node.tagName==='html'),'lang')||'');
   const fb=storyZh?{label:'反馈与支持',tagline:'把你想理解、规划或分享的事，变成可以互动的可视化作品。',trigger:'反馈',issue:'提交 Issue',issueHint:'反馈问题或功能建议',email:'发邮件反馈',copyEmail:'复制邮箱地址',copied:'已复制',starPrompt:'如果 Archify 帮到了你',star:'点个 Star',starLabel:'在 GitHub 给 Archify 点 Star',starTitle:'在 GitHub 支持 Archify',starBody:'你的每一颗 Star，都是我们持续开源打磨的最大动力。'}:{label:'Feedback and support',tagline:'Turn anything you want to understand, plan, or share into an interactive visual.',trigger:'Feedback',issue:'Open an issue',issueHint:'Bug report or suggestion',email:'Send email',copyEmail:'Copy email address',copied:'Copied',starPrompt:'If Archify helped you',star:'Star',starLabel:'Star Archify on GitHub',starTitle:'Support Archify on GitHub',starBody:'Every star helps us keep building and sharing it openly.'};
