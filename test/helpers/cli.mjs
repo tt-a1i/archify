@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { prepareCli } from '../../archify/bin/cli/dispatch.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const skillRoot = path.resolve(__dirname, '..', '..', 'archify');
@@ -24,6 +25,15 @@ export function run(args, options = {}) {
     maxBuffer: 64 * 1024 * 1024,
     env: options.env || process.env,
   });
+}
+
+export async function runFast(args, options = {}) {
+  const runner = process.env.ARCHIFY_TEST_CLI_RUNNER || 'auto';
+  if (runner === 'spawn' || options.env || Object.keys(options).some(key => key !== 'cwd')) return run(args, options);
+  const prepared = await prepareCli(args, { cwd: options.cwd });
+  if (prepared.kind === 'operation') return run(args, options);
+  const { status, stdout, stderr } = prepared;
+  return { status, signal: null, stdout, stderr, output: [null, stdout, stderr], error: undefined };
 }
 
 export function sha256(file) {
