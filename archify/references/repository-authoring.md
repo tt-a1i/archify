@@ -86,6 +86,12 @@ fact has supporting source evidence.
    arrow, its label, and any explanatory card against a case where just one
    of those clauses changes.
 
+   Verify every factual claim in cards and edge notes against the code that
+   consumes the value or enforces the rule. Check whether a different provider,
+   format, mode or completion time changes the claim. Preserve the qualifier
+   and distinguish defaults from limits, ordered pairs from sets, and declared
+   fields from returned values.
+
 5. **Name uncertainty.** Write unresolved questions beside the claim they
    affect: for example, “`writeFile` is called here; durability is unknown.”
    Resolve a question by reading the next relevant source range or preserve it
