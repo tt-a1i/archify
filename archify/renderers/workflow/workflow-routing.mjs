@@ -901,7 +901,39 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     return plans;
   }
 
+  function stackExitPlan(edge, from, to, index, { lower, fan, turn, next }) {
+    // The lowest source has the innermost rail. Each higher source turns
+    // farther left and lower, arriving to the left of the occupied top ports.
+    const rank = fan.indexOf(index) + 1;
+    if (!rank && index !== lower) return;
+    const { interior, endpoint, direct } = HARD_ROUTE_RHYTHM;
+    const [start] = automaticPortCandidates(edge, from, 'left', anchor(from, 'left'), to);
+    const toSide = rank ? 'top' : 'bottom';
+    const end = automaticPortCandidates(edge, to, toSide, anchor(to, toSide), from)
+      .sort((a, b) => a[0] - b[0])[0];
+    const x = leftmostNodeEdge - interior - rank * endpoint;
+    const y = scene.laneTop(from.lane) + scene.laneHeight(from.lane) + (rank + 1) * direct;
+    const points = [start, [x, start[1]], [x, y]];
+    if (index === lower) {
+      const far = nodes.get(turn);
+      const gap = (far.x + far.width + nodes.get(next).x) / 2;
+      const below = Math.max(end[1], far.y + far.height) + interior;
+      points.push([gap, y], [gap, below], [end[0], below]);
+    } else {
+      points.push([end[0], y]);
+    }
+    points.push(end);
+    if (!readableCandidateIsFeasible(edge, points, from, to, 'left', toSide)) return;
+    return { points, fromSide: 'left', toSide };
+  }
+
   function readableAutomaticRoute(edge, from, to, primarySides, primaryPorts) {
+    const { passage } = layoutFeedback;
+    const index = passage && sourceIndexes.edges.get(edge);
+    if (passage) {
+      const plan = stackExitPlan(edge, from, to, index, passage);
+      if (plan) return plan;
+    }
     const authoredFrom = edge.fromSide && edge.fromSide !== 'auto' ? edge.fromSide : null;
     const authoredTo = edge.toSide && edge.toSide !== 'auto' ? edge.toSide : null;
     const sideOrder = ['right', 'bottom', 'left', 'top'];
@@ -1090,6 +1122,12 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       }
       plans.push(...readableFreeSpacePlans(edge, plans[0], from, to, naturalFromSide, naturalToSide));
       plans.sort((a, b) => compareCost(a.cost, b.cost));
+      // A departure between the fan's sources would cut across its left rails.
+      // Use the best existing wrap on the opposite side for this retry.
+      if (passage?.outer.includes(index)) {
+        const wrap = plans.find(plan => plan.fromSide === 'right' && plan.toSide === 'bottom');
+        if (wrap) return wrap;
+      }
       let selected = plans[0];
       if (independentAutomaticRoute(edge) && selected.points.length > 4
         && from.lane !== to.lane && from.col === to.col
@@ -1169,9 +1207,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
 
   function isReadableControlledRoute(edge) {
     return workflow.schema_version === 2 && (
-      Array.isArray(edge.via)
-      || edge.channelX !== undefined
-      || edge.channelY !== undefined
+      hasAbsoluteRoutePins(edge)
       || (edge.route && edge.route !== 'auto')
     );
   }
@@ -1201,13 +1237,11 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       seen.add(key);
       return true;
     });
-    const hasAbsoluteRoutePins = Array.isArray(edge.via)
-      || edge.channelX !== undefined
-      || edge.channelY !== undefined;
+    const absolutePins = hasAbsoluteRoutePins(edge);
     // Relative presets constrain the route family and endpoint directions, not
     // one shared center point. Reuse the already measured spread only on its
     // matching side; absolute geometry retains its original anchors.
-    const ports = hasAbsoluteRoutePins ? null : automaticPorts.get(edge);
+    const ports = absolutePins ? null : automaticPorts.get(edge);
     const portSides = ports ? allocatedPortSides(edge) : null;
     const candidates = [];
     const diagnosticCandidates = [];
@@ -1226,7 +1260,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
         { validateReadablePreset: false },
       );
       const authoredPoints = [start, ...via, end];
-      const points = hasAbsoluteRoutePins
+      const points = absolutePins
         ? authoredPoints
         : normalizeRoutePoints(authoredPoints);
       const materialized = { points, fromSide, toSide, ordinal };
@@ -1268,7 +1302,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     // best endpoint-side inference so validation can diagnose the authored
     // segment or preset that actually failed instead of silently falling back to
     // default sides and changing the route's meaning.
-    if (hasAbsoluteRoutePins) {
+    if (absolutePins) {
       return diagnosticCandidates[0] || materializedCandidates[0] || null;
     }
 
@@ -1358,10 +1392,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     const start = ports?.from || anchor(from, fromSide);
     const end = ports?.to || anchor(to, toSide);
     const authoredPoints = [start, ...routeVia(edge, from, to, start, end, fromSide, toSide), end];
-    const hasAbsoluteRoutePins = Array.isArray(edge.via)
-      || edge.channelX !== undefined
-      || edge.channelY !== undefined;
-    const points = workflow.schema_version === 2 && !hasAbsoluteRoutePins
+    const points = workflow.schema_version === 2 && !hasAbsoluteRoutePins(edge)
       ? normalizeRoutePoints(authoredPoints)
       : authoredPoints;
     const routed = { d: polylinePath(points), points };
